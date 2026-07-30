@@ -1,7 +1,12 @@
 #include "Core/Protocol.h"
 #include "Core/HelmetProfiles.h"
 
+#include <array>
+#include <cctype>
+#include <cmath>
 #include <cstdlib>
+#include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <string>
 #include <sstream>
@@ -58,6 +63,102 @@ namespace
 	}
 
 #define CHECK(expr) do { if (!(expr)) Fail(#expr, __LINE__); } while (false)
+
+	// The test binary may be run from the project root or from its build output
+	// directory, so locate the tree by the only file guaranteed to sit at its top.
+	std::filesystem::path FindProjectRoot()
+	{
+		auto directory = std::filesystem::current_path();
+		for (int depth = 0; depth < 8; ++depth) {
+			if (std::filesystem::exists(directory / "xmake.lua")) {
+				return directory;
+			}
+			if (!directory.has_parent_path() || directory.parent_path() == directory) {
+				break;
+			}
+			directory = directory.parent_path();
+		}
+		return {};
+	}
+
+	bool ReadFileText(const std::filesystem::path& a_path, std::string& a_text)
+	{
+		std::ifstream stream{ a_path };
+		if (!stream) {
+			return false;
+		}
+		std::ostringstream buffer;
+		buffer << stream.rdbuf();
+		a_text = buffer.str();
+		return true;
+	}
+
+	// Returns every number assigned to a top-level Python constant, so that both
+	// scalars and tuples are handled by one reader.
+	std::vector<double> PythonConstant(const std::string& a_source, std::string_view a_name)
+	{
+		std::vector<double> values;
+
+		std::size_t at = 0;
+		while (true) {
+			at = a_source.find(a_name, at);
+			if (at == std::string::npos) {
+				return values;
+			}
+			const auto after = at + a_name.size();
+			const bool ownsLine = at == 0 || a_source[at - 1] == '\n';
+			if (ownsLine && after < a_source.size() && a_source[after] == ' ') {
+				break;
+			}
+			at = after;
+		}
+
+		auto end = a_source.find('\n', at);
+		if (end == std::string::npos) {
+			end = a_source.size();
+		}
+		const auto assignment = a_source.find('=', at);
+		if (assignment == std::string::npos || assignment > end) {
+			return values;
+		}
+
+		for (auto i = assignment + 1; i < end;) {
+			const auto character = static_cast<unsigned char>(a_source[i]);
+			const bool signedNumber =
+				(character == '-' || character == '+' || character == '.') && i + 1 < end &&
+				std::isdigit(static_cast<unsigned char>(a_source[i + 1])) != 0;
+			if (std::isdigit(character) != 0 || signedNumber) {
+				const char* begin = a_source.c_str() + i;
+				char*       stop = nullptr;
+				values.push_back(std::strtod(begin, &stop));
+				i += static_cast<std::size_t>(stop - begin);
+			} else {
+				++i;
+			}
+		}
+		return values;
+	}
+
+	// The authoring script stores degrees and meters as decimal text, so compare
+	// against the runtime floats with a tolerance rather than for equality.
+	bool Matches(const std::vector<double>& a_values, const std::array<float, 3>& a_expected)
+	{
+		if (a_values.size() != a_expected.size()) {
+			return false;
+		}
+		for (std::size_t i = 0; i < a_expected.size(); ++i) {
+			if (std::fabs(a_values[i] - static_cast<double>(a_expected[i])) > 1e-4) {
+				return false;
+			}
+		}
+		return true;
+	}
+
+	bool Matches(const std::vector<double>& a_values, float a_expected)
+	{
+		return a_values.size() == 1 &&
+		       std::fabs(a_values[0] - static_cast<double>(a_expected)) <= 1e-4;
+	}
 
 	Context Ctx(double time, bool unsafe = false, bool stable = true, bool animation = true)
 	{
@@ -333,6 +434,45 @@ namespace
 		CHECK(profiles.Profiles().front().stow.scale == 0.915F);
 	}
 
+	// The default placement is duplicated in two sources the compiler never sees:
+	// the shipped example profile and the Blender authoring script. Tuning the
+	// header alone would leave the authored clip animating to a stale pose, so
+	// pin all three together here.
+	void TestAuthoringSourcesMatchDefaultProfile()
+	{
+		const auto root = FindProjectRoot();
+		CHECK(!root.empty());
+
+		const auto& expected = HelmetProfileSet::Default();
+
+		HelmetProfileSet example;
+		std::string      error;
+		CHECK(example.Load(
+			root / "dist" / "SFSE" / "Plugins" / "SuitProtocol" / "profiles.example.json",
+			error));
+		CHECK(error.empty());
+		CHECK(example.Profiles().size() == 1);
+
+		const auto& shipped = example.Profiles().front();
+		CHECK(shipped.hand.node == expected.hand.node);
+		CHECK(shipped.hand.position == expected.hand.position);
+		CHECK(shipped.hand.rotation == expected.hand.rotation);
+		CHECK(shipped.hand.scale == expected.hand.scale);
+		CHECK(shipped.stow.node == expected.stow.node);
+		CHECK(shipped.stow.position == expected.stow.position);
+		CHECK(shipped.stow.rotation == expected.stow.rotation);
+		CHECK(shipped.stow.scale == expected.stow.scale);
+
+		std::string script;
+		CHECK(ReadFileText(root / "authoring" / "build_blender_scene.py", script));
+		CHECK(Matches(PythonConstant(script, "HAND_TRANSLATION"), expected.hand.position));
+		CHECK(Matches(PythonConstant(script, "HAND_ROTATION_DEG"), expected.hand.rotation));
+		CHECK(Matches(PythonConstant(script, "HAND_SCALE"), expected.hand.scale));
+		CHECK(Matches(PythonConstant(script, "STOW_TRANSLATION"), expected.stow.position));
+		CHECK(Matches(PythonConstant(script, "STOW_ROTATION_DEG"), expected.stow.rotation));
+		CHECK(Matches(PythonConstant(script, "STOW_SCALE"), expected.stow.scale));
+	}
+
 	void TestHelmetProfilesRejectDuplicates()
 	{
 		std::istringstream input{ R"json(
@@ -364,6 +504,7 @@ int main()
 	TestTransientProxyCueCleansHandProxy();
 	TestHelmetProfilesLoadLegacyAndExplicitAttachments();
 	TestDefaultHelmetProfileUsesReadTheRoomHip();
+	TestAuthoringSourcesMatchDefaultProfile();
 	TestHelmetProfilesRejectDuplicates();
 	std::cout << "Suit Protocol core tests: PASS\n";
 	return 0;

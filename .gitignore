@@ -10,3 +10,11 @@ vsxmake*/
 
 *.pex
 release
+
+__pycache__/
+*.pyc
+
+# Local Blender authoring output. These contain assets extracted from the user's
+# own Starfield installation and must never be redistributed.
+/authoring/local-assets/
+/authoring/local/
