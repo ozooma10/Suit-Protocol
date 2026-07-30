@@ -42,3 +42,19 @@ The result is `authoring/local/SuitProtocol_HelmetAuthoring.blend`.
 
 Open the embedded `SP_README_FIRST` text inside Blender for the short interactive
 workflow and export instructions.
+
+## OSF Studio preview mesh
+
+`export_suit_preview_glb.py` exports the Constellation suit as a rig-driven preview GLB
+for OSF Studio's Animate surface (bones renamed to native Starfield names; cloth and
+backpack helper bones stay at rest):
+
+```powershell
+& 'C:\Program Files\Blender Foundation\Blender 5.1\blender.exe' `
+  -b 'C:\Modding\Starfield\Suit Protocol\authoring\local\SuitProtocol_HelmetAuthoring.blend' `
+  -P 'C:\Modding\Starfield\Suit Protocol\authoring\export_suit_preview_glb.py'
+```
+
+The output `authoring/local/constellation_suit_preview.glb` embeds vanilla meshes: keep it
+local, never redistribute it. Load it in Studio via Animate → Preview mesh → "Load body /
+suit GLB…" — it is stored only in the browser.
