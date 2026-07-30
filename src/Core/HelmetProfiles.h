@@ -36,10 +36,8 @@ namespace SuitProtocol
 		};
 		ProxyAttachment   stow{
 			.node = "C_Hips",
-			// .position = { 0.140104F, 0.157672F, -0.063064F },
-			// .rotation = { -38.583557F, -37.638661F, 96.0364F },
-			.position = { 0.F,0.F,0.F },
-			.rotation = { 0.F,0.F,0.F },
+			.position = { 0.168112F, 0.234543F, -0.108735F },
+			.rotation = { 180.F,-90.F,0.F },
 			.scale = 1.0F
 		};
 
@@ -62,10 +60,20 @@ namespace SuitProtocol
 			return _profiles;
 		}
 
+		// Placement used by every helmet without its own `profiles` entry, i.e.
+		// by all of them on a stock install. Starts as Default() and is replaced
+		// by the file's optional root `default` block, which is what makes stow
+		// tuning a text edit instead of a rebuild.
+		[[nodiscard]] const HelmetProfile& Fallback() const noexcept
+		{
+			return _fallback;
+		}
+
 		[[nodiscard]] static const HelmetProfile& Default() noexcept;
 		[[nodiscard]] static std::string_view KindName(HelmetProfileKind a_kind) noexcept;
 
 	private:
 		std::vector<HelmetProfile> _profiles;
+		HelmetProfile              _fallback;
 	};
 }

@@ -95,6 +95,33 @@ $flags = 'C:\Modding\Starfield\PapyrusSource\Starfield_Papyrus_Flags.flg'
 If the flags file is instead installed under the game directory, point
 `$flags` at `Data\Scripts\Source\Starfield_Papyrus_Flags.flg`.
 
+## Tuning the stow transform live
+
+`profiles.json` is re-stat'd roughly once a second from `TickProxyMaintenance`
+(`kProfilesPollFrames`, gated on `proxy.profilesHotReload`). When the write time
+or size changes it is reparsed and `ReapplyProxyPlacement` re-attaches the
+existing proxy at the new transform, so the iteration loop is: unseal, alt-tab
+out, edit `default.stowAttachment`, save, alt-tab back — the helmet has already
+moved. Edit the *deployed* copy; `xmake`'s deploy skips `profiles.json` when the
+destination already exists precisely so a rebuild cannot discard the session.
+
+Because the game pauses on focus loss, the reload lands on the first frame after
+you refocus, not while you are in the editor.
+
+A failed parse keeps the previously loaded set — `HelmetProfileSet::Load` swaps
+`_profiles`/`_fallback` only on success, so the pointers in `_resolvedProfiles`
+never dangle — and logs once, because the poll records the new stamp before
+attempting the load.
+
+`dist/.../profiles.json` is the tuning surface and its numbers are deliberately
+unpinned; only its structure is tested. The values that survive tuning belong in
+three places that no compiler checks against each other, pinned together by
+`TestAuthoringSourcesMatchDefaultProfile`: `HelmetProfile::stow` in
+`src/Core/HelmetProfiles.h`, `dist/.../profiles.example.json`, and `STOW_*` in
+`authoring/build_blender_scene.py`. Bake all three at once, once the numbers
+stop moving — the authored clip animates to that pose, so a header-only edit
+leaves the animation ending somewhere the stow no longer is.
+
 ## Persistent stow validation sequence
 
 With a vanilla helmet equipped, run these individually from the console:
@@ -121,6 +148,31 @@ live-game reference pose for `C_Hips`; the runtime attaches to the actual
 `C_Hips` node so the helmet inherits pelvis and body animation. Local guide
 values under either node are native NiNode transforms: copy hand values into
 the OSF action and stow values into the helmet profile.
+
+### Authored rotation convention
+
+An authored `rotation` triple means what the authoring tool means by it. Getting
+there needs one correction, proven in game on 2026-07-30: `RotationFromRadians`
+builds the textbook right-handed `Rz*Ry*Rx` for column vectors, that exact
+matrix reaches `local.rotate` (the transform diagnostic confirms it), and the
+engine renders its **inverse**. Identity is indistinguishable, so the flip only
+shows once a non-identity angle is authored — `Rx(+90)`, `Ry(+90)` and `Rz(+90)`
+each rendered as their negative, and all three matched after transposing.
+`RotationFromDegrees` therefore transposes its result, and that is the single
+place the convention is corrected.
+
+Two consequences when re-deriving a value:
+
+- Inverting a rotation reverses composition order, so a pre-correction
+  multi-axis triple does **not** convert by negating each angle. Re-derive it.
+- The transpose is deliberately not inside `RotationFromRadians`. The procedural
+  swing feeds that directly and composes its own result; whether the swing's
+  `parentRotation` conjugation wants the same correction is untested, and its
+  tuning was not part of this change.
+
+Do not "fix" an authored angle by flipping its sign in the file. If a new angle
+comes out mirrored, the convention regressed, and the fix belongs in
+`RotationFromDegrees`.
 
 `TESBoundObject::Clone3D` provides the smallest safe detached-object spike, but
 it may expose an inventory/world model rather than the worn ARMA geometry and

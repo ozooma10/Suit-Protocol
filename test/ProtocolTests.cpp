@@ -618,6 +618,115 @@ namespace
 		CHECK(Matches(PythonConstant(script, "STOW_SCALE"), expected.stow.scale));
 	}
 
+	// The `default` block is the whole point of the live-reload tuning loop: on a
+	// stock install no helmet has an entry, so the fallback is what every stow
+	// actually uses and it has to be reachable from the file.
+	void TestHelmetProfilesDefaultBlockRehomesFallback()
+	{
+		std::istringstream input{ R"json(
+		{
+		  "schema": 1,
+		  "default": {
+		    "stowAttachment": {
+		      "node": "C_BackPack",
+		      "position": [0.5, 0.25, -0.125],
+		      "rotation": [180.0, -90.0, 0.0],
+		      "scale": 0.75
+		    }
+		  },
+		  "profiles": [
+		    { "form": "InheritsTheDefault" },
+		    { "form": "OverridesOneField", "rotation": [0.0, 0.0, 90.0] }
+		  ]
+		})json" };
+		HelmetProfileSet profiles;
+		std::string      error;
+		CHECK(profiles.Load(input, error));
+		CHECK(error.empty());
+
+		const auto& fallback = profiles.Fallback();
+		CHECK(fallback.stow.node == "C_BackPack");
+		CHECK(fallback.stow.position[0] == 0.5F);
+		CHECK(fallback.stow.rotation[0] == 180.0F);
+		CHECK(fallback.stow.scale == 0.75F);
+		// The default block never touches what it does not name.
+		CHECK(fallback.hand.node == HelmetProfileSet::Default().hand.node);
+		CHECK(fallback.SupportsProxy());
+
+		CHECK(profiles.Profiles().size() == 2);
+		const auto& inherited = profiles.Profiles()[0];
+		CHECK(inherited.stow.node == "C_BackPack");
+		CHECK(inherited.stow.position == fallback.stow.position);
+		CHECK(inherited.stow.scale == 0.75F);
+
+		const auto& overridden = profiles.Profiles()[1];
+		CHECK(overridden.stow.node == "C_BackPack");
+		CHECK(overridden.stow.position == fallback.stow.position);
+		CHECK(overridden.stow.rotation[2] == 90.0F);
+	}
+
+	// A live reload runs against a file someone is actively editing, so half a
+	// save must not become half a profile set: a rejected load has to leave both
+	// the entries and the fallback exactly as they were.
+	void TestRejectedHelmetProfileLoadKeepsPreviousValues()
+	{
+		std::istringstream good{ R"json(
+		{
+		  "schema": 1,
+		  "default": { "stowAttachment": { "node": "C_BackPack", "scale": 0.5 } },
+		  "profiles": [ { "form": "HelmetA" } ]
+		})json" };
+		HelmetProfileSet profiles;
+		std::string      error;
+		CHECK(profiles.Load(good, error));
+
+		std::istringstream truncated{ R"json({ "schema": 1, "default": { "stow)json" };
+		CHECK(!profiles.Load(truncated, error));
+		CHECK(!error.empty());
+		CHECK(profiles.Fallback().stow.node == "C_BackPack");
+		CHECK(profiles.Fallback().stow.scale == 0.5F);
+		CHECK(profiles.Profiles().size() == 1);
+
+		std::istringstream badDefault{ R"json(
+		{
+		  "schema": 1,
+		  "default": { "stowAttachment": { "scale": 40.0 } },
+		  "profiles": []
+		})json" };
+		CHECK(!profiles.Load(badDefault, error));
+		CHECK(error.find("default") != std::string::npos);
+		CHECK(profiles.Fallback().stow.node == "C_BackPack");
+		CHECK(profiles.Profiles().size() == 1);
+	}
+
+	// The shipped profiles.json is the file the live-reload loop tells people to
+	// edit, so it must parse and must actually carry the `default` block the
+	// docs point at - a file shipped without one silently sends every edit to a
+	// key nothing reads. The transform values are deliberately NOT pinned here:
+	// this file is the tuning surface, and it is expected to differ from the
+	// built-in until the numbers settle and get baked back into the header.
+	void TestShippedProfilesFileCarriesADefaultBlock()
+	{
+		const auto root = FindProjectRoot();
+		const auto path =
+			root / "dist" / "SFSE" / "Plugins" / "SuitProtocol" / "profiles.json";
+		CHECK(!root.empty());
+
+		HelmetProfileSet shipped;
+		std::string      error;
+		CHECK(shipped.Load(path, error));
+		CHECK(error.empty());
+		CHECK(shipped.Profiles().empty());
+		CHECK(!shipped.Fallback().stow.node.empty());
+		CHECK(shipped.Fallback().SupportsProxy());
+
+		std::string text;
+		CHECK(ReadFileText(path, text));
+		const auto document = nlohmann::json::parse(text, nullptr, true, true);
+		CHECK(document.contains("default"));
+		CHECK(document["default"]["stowAttachment"]["node"].is_string());
+	}
+
 	void TestHelmetProfilesRejectDuplicates()
 	{
 		std::istringstream input{ R"json(
@@ -855,6 +964,7 @@ namespace
 
 		CHECK(document["proxy"]["profilesFile"] ==
 			"Data/SFSE/Plugins/SuitProtocol/profiles.json");
+		CHECK(document["proxy"]["profilesHotReload"] == true);
 		CHECK(document["integration"]["hideHelmetActorValue"] ==
 			"ActorShouldHideSpacesuitHelmetCosmeticBreathable_AV");
 		CHECK(document["integration"]["sealScene"] == "suitprotocol.transition.seal");
@@ -1109,6 +1219,9 @@ int main()
 	Run("TestHelmetProfilesLoadLegacyAndExplicitAttachments", TestHelmetProfilesLoadLegacyAndExplicitAttachments);
 	Run("TestDefaultHelmetProfileUsesNativeAttachmentAxes", TestDefaultHelmetProfileUsesNativeAttachmentAxes);
 	Run("TestAuthoringSourcesMatchDefaultProfile", TestAuthoringSourcesMatchDefaultProfile);
+	Run("TestHelmetProfilesDefaultBlockRehomesFallback", TestHelmetProfilesDefaultBlockRehomesFallback);
+	Run("TestRejectedHelmetProfileLoadKeepsPreviousValues", TestRejectedHelmetProfileLoadKeepsPreviousValues);
+	Run("TestShippedProfilesFileCarriesADefaultBlock", TestShippedProfilesFileCarriesADefaultBlock);
 	Run("TestHelmetProfilesRejectDuplicates", TestHelmetProfilesRejectDuplicates);
 	Run("TestProceduralSpringStartsAtRest", TestProceduralSpringStartsAtRest);
 	Run("TestProceduralSpringLagsAcceleration", TestProceduralSpringLagsAcceleration);

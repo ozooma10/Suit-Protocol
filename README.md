@@ -65,11 +65,46 @@ requires changing the tested transaction logic.
 
 ## Helmet profiles
 
-`Data/SFSE/Plugins/SuitProtocol/profiles.json` is optional. Unknown helmets use
-the standard Read-the-Room-style `C_Hips` placement for the persistent stow.
-See `profiles.example.json` for the schema. The animation prop's `R_Wrist`
-transform is authored in `suitprotocol.osf.json`, because that object belongs
-to OSF's scene rather than to the persistent profile owner.
+`Data/SFSE/Plugins/SuitProtocol/profiles.json` is optional. Its root `default`
+block is the placement every helmet without its own entry uses — on a stock
+install, every helmet — and entries under `profiles` inherit it and override
+only the fields they name. Without the file, the built-in Read-the-Room-style
+`C_Hips` placement applies. See `profiles.example.json` for the schema. The
+animation prop's `R_Wrist` transform is authored in `suitprotocol.osf.json`,
+because that object belongs to OSF's scene rather than to the persistent
+profile owner.
+
+### Tuning the stow without restarting
+
+`profiles.json` is watched while the game runs. Save it and, within about a
+second, an already-stowed helmet moves to the new transform — no restart and no
+rebuild:
+
+1. Unseal so the helmet is stowed on the hip, and stand where you can see it.
+2. Edit `default.stowAttachment` in the *deployed* copy (under your mod
+   manager's `Suit Protocol/SFSE/Plugins/SuitProtocol/`, not `dist/`) and save.
+3. The log line `[Proxy] helmet ... attached to 'C_Hips' at (...)` confirms each
+   reload, followed by the transform diagnostic block.
+
+If nothing reloads, the mod manager's virtual filesystem is likely serving a
+snapshot of the file rather than the file itself. Point `proxy.profilesFile` at
+a real absolute path outside the virtual tree (forward slashes are fine) and
+edit that instead:
+
+```json
+"profilesFile": "C:/Modding/Starfield/Suit Protocol/dist/SFSE/Plugins/SuitProtocol/profiles.json"
+```
+
+A save caught mid-write, or one that does not parse, is reported once as
+`[Proxy] live reload ... failed` and the previous values stay live, so a
+half-written file never blanks the helmet. Deploys deliberately do not
+overwrite an existing deployed `profiles.json`, so a rebuild will not discard a
+session of tuning. Copy the values you settle on back into `dist/`.
+
+`HelmetProfileSet::Default()` in `src/Core/HelmetProfiles.h` remains the
+built-in used when the file is absent, and a test pins the shipped
+`profiles.json` to it. Set `proxy.profilesHotReload` to `false` in
+`settings.json` to stop the watcher.
 
 A profile `form` may be an editor ID, a full runtime FormID, or
 `Plugin.esm|LocalFormID`. The current CommonLibSF `TESFile` layout cannot resolve
@@ -98,9 +133,11 @@ rest; starting, stopping, and turning are what make it swing.
 ## Settings
 
 `Data/SFSE/Plugins/SuitProtocol/settings.json` now holds only load-time keys:
-`proxy.profilesFile`, `integration.hideHelmetActorValue`,
-`integration.sealScene`, and `integration.unsealScene`. They are read once at
-startup and cannot change while the game runs.
+`proxy.profilesFile`, `proxy.profilesHotReload`,
+`integration.hideHelmetActorValue`, `integration.sealScene`, and
+`integration.unsealScene`. They are read once at startup and cannot change
+while the game runs. (`profilesHotReload` governs whether the *profiles* file
+is re-read live; the setting itself is not.)
 
 Every other key moved to the in-game OSF UI settings menu under **Suit
 Protocol** (mod id `osf.suit-protocol`), which is the sole owner of the control

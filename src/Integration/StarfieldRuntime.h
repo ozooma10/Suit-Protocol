@@ -47,6 +47,12 @@ namespace SuitProtocol
 		};
 
 		void LoadHelmetProfiles();
+		void ResolveHelmetProfiles();
+		// Cheap once-a-second stat of the profiles file; reloads and re-places a
+		// live stow when it changed. See ReapplyProxyPlacement.
+		void PollHelmetProfilesFile();
+		[[nodiscard]] bool HelmetProfilesFileChanged(std::string& a_text);
+		void ReapplyProxyPlacement();
 		[[nodiscard]] RE::TESObjectARMO* ResolveEquippedHelmet() const;
 		[[nodiscard]] RE::NiPointer<RE::NiAVObject> ResolvePlayerRoot() const;
 		[[nodiscard]] std::optional<std::uint32_t> ResolveProfileForm(
@@ -75,6 +81,9 @@ namespace SuitProtocol
 		std::uint32_t                  _stowedRetryHelmetForm{ 0 };
 		HelmetProfileSet              _profiles;
 		std::unordered_map<std::uint32_t, const HelmetProfile*> _resolvedProfiles;
+		std::size_t                   _profilesHash{ 0 };
+		bool                          _profilesFilePresent{ false };
+		std::uint16_t                 _profilesPollCountdown{ 0 };
 		RE::NiPointer<RE::NiAVObject> _proxy;
 		RE::NiPointer<RE::NiAVObject> _proxyActorRoot;
 		std::uint32_t                 _proxyHelmetForm{ 0 };

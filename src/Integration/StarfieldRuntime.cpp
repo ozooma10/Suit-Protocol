@@ -13,6 +13,9 @@ namespace SuitProtocol
 			"ArmorTypeSpacesuitHelmet";
 		constexpr std::string_view kHelmetKeywordEditorID = "ArmorTypeHelmet";
 		constexpr float kDegreesToRadians = 0.01745329251994329577F;
+		// ~1s at 60fps. A stat call is cheap, but not cheap enough to run on
+		// every frame of a game that also has to render.
+		constexpr std::uint16_t kProfilesPollFrames = 60;
 
 		RE::ActorValueInfo* LookupActorValue(std::string_view a_editorID)
 		{
@@ -86,6 +89,19 @@ namespace SuitProtocol
 			return rotateZ * rotateY * rotateX;
 		}
 
+		// Authored XYZ degrees, in the authoring tool's sense of them.
+		//
+		// RotationFromRadians builds the textbook right-handed Rz*Ry*Rx for
+		// column vectors, and the log confirms that exact matrix reaches
+		// local.rotate - but the engine renders its INVERSE. Proven in game
+		// 2026-07-30: identity is indistinguishable between Studio and the game,
+		// while an authored Rx(+90) needed Rx(-90) in the file to match Studio's
+		// Rx(+90). Transposing (= inverting, for a pure rotation) is what makes
+		// an authored angle mean the same thing on both sides.
+		//
+		// Deliberately NOT applied inside RotationFromRadians: the procedural
+		// swing feeds that directly and composes its own result, and its tuning
+		// is not part of this correction.
 		[[nodiscard]] RE::NiMatrix3 RotationFromDegrees(
 			const std::array<float, 3>& a_rotation)
 		{
@@ -93,7 +109,7 @@ namespace SuitProtocol
 				a_rotation[0] * kDegreesToRadians,
 				a_rotation[1] * kDegreesToRadians,
 				a_rotation[2] * kDegreesToRadians
-			});
+			}).Transpose();
 		}
 
 		void LogTransform(
@@ -209,6 +225,12 @@ namespace SuitProtocol
 			return;
 		}
 
+		// Unconditional: the baseline the hot-reload poll compares against has to
+		// exist even when this load fails, or a file that never becomes valid
+		// would re-report its parse error once a second forever.
+		std::string text;
+		(void) HelmetProfilesFileChanged(text);
+
 		std::string error;
 		if (!_profiles.Load(_settings.helmetProfilesFile, error)) {
 			REX::WARN("[Proxy] profile file '{}' was not loaded: {}; using standard fallback",
@@ -216,6 +238,16 @@ namespace SuitProtocol
 			return;
 		}
 
+		ResolveHelmetProfiles();
+		if (_settings.helmetProfilesHotReload) {
+			REX::INFO("[Proxy] watching '{}' for live edits",
+				_settings.helmetProfilesFile);
+		}
+	}
+
+	void StarfieldRuntime::ResolveHelmetProfiles()
+	{
+		_resolvedProfiles.clear();
 		for (const auto& profile : _profiles.Profiles()) {
 			const auto formID = ResolveProfileForm(profile.form);
 			if (!formID) {
@@ -230,8 +262,106 @@ namespace SuitProtocol
 			REX::INFO("[Proxy] profile '{}' ({}) -> {:08X}", profile.form,
 				HelmetProfileSet::KindName(profile.kind), *formID);
 		}
-		REX::INFO("[Proxy] loaded {} profile(s), resolved {}",
-			_profiles.Profiles().size(), _resolvedProfiles.size());
+		const auto& fallback = _profiles.Fallback();
+		REX::INFO("[Proxy] loaded {} profile(s), resolved {}; fallback stow '{}' pos ({:.6f}, {:.6f}, {:.6f}) rot ({:.3f}, {:.3f}, {:.3f}) scale {:.3f}",
+			_profiles.Profiles().size(), _resolvedProfiles.size(),
+			fallback.stow.node,
+			fallback.stow.position[0], fallback.stow.position[1],
+			fallback.stow.position[2],
+			fallback.stow.rotation[0], fallback.stow.rotation[1],
+			fallback.stow.rotation[2], fallback.stow.scale);
+	}
+
+	// Reads the profiles file and reports whether its CONTENT differs from the
+	// last read. Content, not the write timestamp: a mod manager's virtual
+	// filesystem does not always report a faithful mtime, and an editor can
+	// touch the file several times per save - the log showed three writes inside
+	// 1.2s for one edit. Hashing the bytes makes a reload mean "the values
+	// actually changed" and costs one read of a sub-kilobyte file per second.
+	bool StarfieldRuntime::HelmetProfilesFileChanged(std::string& a_text)
+	{
+		a_text.clear();
+		std::ifstream input{
+			std::filesystem::path{ _settings.helmetProfilesFile }, std::ios::binary
+		};
+		const bool present = static_cast<bool>(input);
+		if (present) {
+			a_text.assign(
+				std::istreambuf_iterator<char>{ input },
+				std::istreambuf_iterator<char>{});
+		}
+
+		const std::size_t hash = present ?
+			std::hash<std::string>{}(a_text) : 0;
+		const bool changed =
+			present != _profilesFilePresent || hash != _profilesHash;
+		_profilesFilePresent = present;
+		_profilesHash = hash;
+		return changed;
+	}
+
+	void StarfieldRuntime::PollHelmetProfilesFile()
+	{
+		if (!_settings.helmetProfilesHotReload || !_settings.helmetProxyEnabled ||
+		    !_sceneGraphProxySupported) {
+			return;
+		}
+		if (_profilesPollCountdown > 0) {
+			--_profilesPollCountdown;
+			return;
+		}
+		_profilesPollCountdown = kProfilesPollFrames;
+
+		std::string text;
+		if (!HelmetProfilesFileChanged(text)) {
+			return;
+		}
+		if (!_profilesFilePresent) {
+			REX::WARN("[Proxy] profile file '{}' disappeared; keeping the loaded profiles",
+				_settings.helmetProfilesFile);
+			return;
+		}
+
+		// The hash is already updated, so a save caught mid-write reports its
+		// parse error exactly once and the next save is picked up normally. The
+		// previous profiles stay live meanwhile: HelmetProfileSet::Load leaves
+		// itself untouched when it fails, so the pointers in _resolvedProfiles
+		// stay valid.
+		std::istringstream input{ text };
+		std::string        error;
+		if (!_profiles.Load(input, error)) {
+			REX::WARN("[Proxy] live reload of '{}' failed: {}; keeping the previous profiles",
+				_settings.helmetProfilesFile, error);
+			return;
+		}
+
+		ResolveHelmetProfiles();
+		ReapplyProxyPlacement();
+	}
+
+	// Moves an already-attached proxy onto the placement the freshly loaded
+	// profiles describe, so an edit shows up without re-equipping the helmet.
+	void StarfieldRuntime::ReapplyProxyPlacement()
+	{
+		if (!_proxy || _proxyLocation == ProxyLocation::kDestroyed) {
+			// A stow the previous profile refused (integrated/unsupported) may be
+			// allowed now: let maintenance retry on the next frame instead of
+			// after the remainder of a 300-frame backoff.
+			_stowedRetryFrames = 0;
+			return;
+		}
+
+		const auto& profile = ResolveProfile(_proxyHelmetForm);
+		if (!profile.SupportsProxy()) {
+			REX::INFO("[Proxy] reloaded profile for {:08X} no longer creates a proxy",
+				_proxyHelmetForm);
+			DestroyAllProxies();
+			return;
+		}
+
+		const auto location = _proxyLocation;
+		(void) AttachProxy(location, location == ProxyLocation::kHand ?
+			profile.hand : profile.stow);
 	}
 
 	std::optional<std::uint32_t> StarfieldRuntime::ResolveProfileForm(
@@ -369,7 +499,10 @@ namespace SuitProtocol
 		std::uint32_t a_formID) const
 	{
 		const auto it = _resolvedProfiles.find(a_formID);
-		return it != _resolvedProfiles.end() ? *it->second : HelmetProfileSet::Default();
+		// Fallback(), not Default(): the loaded file's `default` block is what
+		// every helmet without its own entry uses, and on a stock install that
+		// is every helmet.
+		return it != _resolvedProfiles.end() ? *it->second : _profiles.Fallback();
 	}
 
 	bool StarfieldRuntime::EnsureProxy()
@@ -679,6 +812,8 @@ namespace SuitProtocol
 
 	void StarfieldRuntime::TickProxyMaintenance()
 	{
+		PollHelmetProfilesFile();
+
 		if (!_proxy) {
 			if (!_stowedHelmetDesired) {
 				return;

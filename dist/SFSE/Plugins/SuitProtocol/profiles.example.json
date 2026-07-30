@@ -1,5 +1,17 @@
 {
   "schema": 1,
+  // Placement for every helmet without an entry below. This is the block to
+  // edit while tuning: profiles.json is re-read about once a second and an
+  // already-stowed helmet moves to the new transform without a restart.
+  // Entries in "profiles" inherit it and override only the fields they name.
+  "default": {
+    "stowAttachment": {
+      "node": "C_Hips",
+      "position": [0.187279, 0.100272, -0.071982],
+      "rotation": [16.745165, -150.558502, -58.589766],
+      "scale": 1.0
+    }
+  },
   "profiles": [
     {
       "form": "ExampleMod.esm|001234",

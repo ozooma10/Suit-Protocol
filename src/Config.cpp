@@ -20,6 +20,15 @@ namespace SuitProtocol
 				a_value = it->get_ref<const std::string&>();
 			}
 		}
+
+		void ReadBool(
+			const nlohmann::json& a_json, std::string_view a_key, bool& a_value)
+		{
+			const auto it = a_json.find(a_key);
+			if (it != a_json.end() && it->is_boolean()) {
+				a_value = it->get<bool>();
+			}
+		}
 	}
 
 	Settings LoadSettings(const std::filesystem::path& a_path)
@@ -53,6 +62,7 @@ namespace SuitProtocol
 
 			if (const auto it = root.find("proxy"); it != root.end() && it->is_object()) {
 				ReadString(*it, "profilesFile", settings.helmetProfilesFile);
+				ReadBool(*it, "profilesHotReload", settings.helmetProfilesHotReload);
 			}
 
 			if (const auto it = root.find("integration"); it != root.end() && it->is_object()) {

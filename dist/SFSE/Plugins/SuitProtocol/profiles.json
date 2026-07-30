@@ -1,4 +1,23 @@
 {
+  // LIVE-RELOADED. Save this file while the game is running and the stowed
+  // helmet snaps to the new transform within about a second - no restart, no
+  // rebuild. A save caught mid-write, or one that does not parse, is named in
+  // the SFSE log once and the previous values stay live.
+  //
+  // `default` is the placement every helmet without its own `profiles` entry
+  // uses, which on a stock install is every helmet. Entries in `profiles`
+  // inherit it and override only the fields they name.
+  //
+  // position: scene-graph units. rotation: XYZ degrees. scale: (0, 10].
+  // Turn the watcher off with "profilesHotReload": false in settings.json.
   "schema": 1,
+  "default": {
+    "stowAttachment": {
+      "node": "C_Hips",
+      "position": [0.1785382, 0.23772, -0.1438624923],
+      "rotation": [-90.0, -67.0, 90.0],
+      "scale": 1.0
+    }
+  },
   "profiles": []
 }

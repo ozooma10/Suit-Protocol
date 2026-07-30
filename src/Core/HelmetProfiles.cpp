@@ -105,6 +105,60 @@ namespace SuitProtocol
 			}
 			return std::string{ a_value };
 		}
+
+		// Every placement field, shared by a `profiles[]` entry and by the root
+		// `default` block: the two carry identical geometry and only `form` is
+		// entry-only. a_out arrives pre-seeded, so an absent key keeps its value.
+		[[nodiscard]] bool ReadProfileBody(
+			const Json& a_value, HelmetProfile& a_out, std::string& a_error)
+		{
+			if (const auto it = a_value.find("profile"); it != a_value.end()) {
+				const std::string kind = it->is_string() ?
+					it->get<std::string>() : std::string{};
+				if (!ParseKind(kind, a_out.kind)) {
+					a_error = "unknown classification '" + kind + "'";
+					return false;
+				}
+			}
+
+			// Schema-1 legacy fields describe the stowed transform.
+			if (const auto it = a_value.find("stow"); it != a_value.end() &&
+			    it->is_string()) {
+				a_out.stow.node = LegacyStowNode(it->get_ref<const std::string&>());
+			}
+			if (const auto it = a_value.find("position"); it != a_value.end() &&
+			    !ReadVector(*it, a_out.stow.position)) {
+				a_error = "position must contain three finite numbers";
+				return false;
+			}
+			if (const auto it = a_value.find("rotation"); it != a_value.end() &&
+			    !ReadVector(*it, a_out.stow.rotation)) {
+				a_error = "rotation must contain three finite numbers";
+				return false;
+			}
+			if (const auto it = a_value.find("scale"); it != a_value.end()) {
+				if (!it->is_number()) {
+					a_error = "scale must be numeric";
+					return false;
+				}
+				const float scale = it->get<float>();
+				if (!std::isfinite(scale) || scale <= 0.0F || scale > 10.0F) {
+					a_error = "scale must be finite and in (0, 10]";
+					return false;
+				}
+				a_out.stow.scale = scale;
+			}
+
+			if (const auto it = a_value.find("handAttachment"); it != a_value.end() &&
+			    !ReadAttachment(*it, a_out.hand, a_error)) {
+				return false;
+			}
+			if (const auto it = a_value.find("stowAttachment"); it != a_value.end() &&
+			    !ReadAttachment(*it, a_out.stow, a_error)) {
+				return false;
+			}
+			return true;
+		}
 	}
 
 	bool HelmetProfileSet::Load(
@@ -131,6 +185,21 @@ namespace SuitProtocol
 				return false;
 			}
 
+			// The optional root `default` block re-homes the fallback placement
+			// every helmet without its own entry uses. Parsed before `profiles`
+			// so each entry inherits it and only overrides what it names.
+			HelmetProfile fallback = Default();
+			if (const auto it = root.find("default"); it != root.end()) {
+				if (!it->is_object()) {
+					a_error = "default must be an object";
+					return false;
+				}
+				if (!ReadProfileBody(*it, fallback, a_error)) {
+					a_error = "default: " + a_error;
+					return false;
+				}
+			}
+
 			const auto profilesIt = root.find("profiles");
 			if (profilesIt == root.end() || !profilesIt->is_array()) {
 				a_error = "profiles must be an array";
@@ -148,7 +217,7 @@ namespace SuitProtocol
 					return false;
 				}
 
-				HelmetProfile profile = Default();
+				HelmetProfile profile = fallback;
 				const auto formIt = value.find("form");
 				if (formIt == value.end() || !formIt->is_string() ||
 				    formIt->get_ref<const std::string&>().empty()) {
@@ -162,54 +231,7 @@ namespace SuitProtocol
 					return false;
 				}
 
-				const std::string kind = value.value("profile", "standard");
-				if (!ParseKind(kind, profile.kind)) {
-					a_error = "profile " + std::to_string(index) +
-					          " has unknown classification '" + kind + "'";
-					return false;
-				}
-
-				// Schema-1 legacy fields describe the stowed transform.
-				if (const auto it = value.find("stow"); it != value.end() &&
-				    it->is_string()) {
-					profile.stow.node = LegacyStowNode(it->get_ref<const std::string&>());
-				}
-				if (const auto it = value.find("position"); it != value.end() &&
-				    !ReadVector(*it, profile.stow.position)) {
-					a_error = "profile " + std::to_string(index) +
-					          " position must contain three finite numbers";
-					return false;
-				}
-				if (const auto it = value.find("rotation"); it != value.end() &&
-				    !ReadVector(*it, profile.stow.rotation)) {
-					a_error = "profile " + std::to_string(index) +
-					          " rotation must contain three finite numbers";
-					return false;
-				}
-				if (const auto it = value.find("scale"); it != value.end()) {
-					if (!it->is_number()) {
-						a_error = "profile " + std::to_string(index) +
-						          " scale must be numeric";
-						return false;
-					}
-					const float scale = it->get<float>();
-					if (!std::isfinite(scale) || scale <= 0.0F || scale > 10.0F) {
-						a_error = "profile " + std::to_string(index) +
-						          " scale must be finite and in (0, 10]";
-						return false;
-					}
-					profile.stow.scale = scale;
-				}
-
-				if (const auto it = value.find("handAttachment");
-				    it != value.end() &&
-				    !ReadAttachment(*it, profile.hand, a_error)) {
-					a_error = "profile " + std::to_string(index) + ": " + a_error;
-					return false;
-				}
-				if (const auto it = value.find("stowAttachment");
-				    it != value.end() &&
-				    !ReadAttachment(*it, profile.stow, a_error)) {
+				if (!ReadProfileBody(value, profile, a_error)) {
 					a_error = "profile " + std::to_string(index) + ": " + a_error;
 					return false;
 				}
@@ -218,6 +240,7 @@ namespace SuitProtocol
 			}
 
 			_profiles = std::move(parsed);
+			_fallback = std::move(fallback);
 			a_error.clear();
 			return true;
 		} catch (const std::exception& e) {

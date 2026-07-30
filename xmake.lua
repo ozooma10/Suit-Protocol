@@ -56,11 +56,20 @@ target("Suit Protocol")
             end
         end
 
+        -- Deployed copies a user tunes in place. profiles.json is live-reloaded
+        -- by the running game, so overwriting it on every build would throw away
+        -- the stow transform someone spent a session dialing in.
+        local preserved = { ["SFSE/Plugins/SuitProtocol/profiles.json"] = true }
+
         for _, source in ipairs(os.files(path.join(os.projectdir(), "dist", "**"))) do
             local relative = path.relative(source, path.join(os.projectdir(), "dist"))
             local destination = path.join(dataroot, relative)
-            os.mkdir(path.directory(destination))
-            os.trycp(source, destination)
+            if preserved[relative:gsub("\\", "/")] and os.isfile(destination) then
+                cprint("${dim}[Suit Protocol] keeping edited %s", relative)
+            else
+                os.mkdir(path.directory(destination))
+                os.trycp(source, destination)
+            end
         end
     end)
 
