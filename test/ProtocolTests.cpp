@@ -845,6 +845,10 @@ namespace
 		nlohmann::json document;
 		stream >> document;
 
+		// Helmet gestures run only while drawn/aimed weapons are blocked, so OSF
+		// must leave the player's equipped primary weapon alone for these scenes.
+		CHECK(document.at("clearHeldItems") == false);
+
 		// OSF executes the action lane locally, but cues reach the protocol
 		// through Papyrus and are then drained from the native game-thread
 		// queue. Keep the animated prop alive for 100 ms after the replacement

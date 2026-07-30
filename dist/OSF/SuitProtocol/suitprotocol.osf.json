@@ -4,6 +4,7 @@
   "unlisted": true,
   "clipRoot": "OSF/SuitProtocol/Animations",
   "stripActors": false,
+  "clearHeldItems": false,
   "lockPlayer": false,
   "fade": false,
   "camera": "none",
