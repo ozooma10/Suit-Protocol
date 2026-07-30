@@ -28,7 +28,8 @@ every interruption to a valid state.
 - Manual/external native Papyrus API.
 - Worn helmet discovery through biped slot 36 plus the vanilla helmet keyword.
 - An OSF scene-scoped helmet prop, selected from the equipped armor and attached
-  to `R_Wrist` only while the transition animation owns it. OSF destroys it on
+  to `R_AnimObject1` — a bone the transition clip animates directly — only while
+  the transition animation owns it. OSF destroys it on
   every scene-end path before notifying Suit Protocol.
 - A separate Suit Protocol-owned persistent stow visual attached to `C_Hips`
   only while the stable state is unsealed, riding the pelvis at its authored
@@ -70,7 +71,7 @@ block is the placement every helmet without its own entry uses — on a stock
 install, every helmet — and entries under `profiles` inherit it and override
 only the fields they name. Without the file, the built-in Read-the-Room-style
 `C_Hips` placement applies. See `profiles.example.json` for the schema. The
-animation prop's `R_Wrist` transform is authored in `suitprotocol.osf.json`,
+animation prop's `R_AnimObject1` transform is authored in `suitprotocol.osf.json`,
 because that object belongs to OSF's scene rather than to the persistent
 profile owner.
 

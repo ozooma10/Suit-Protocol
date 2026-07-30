@@ -49,11 +49,11 @@ LAST_FRAME = 98
 
 # These are the actual runtime defaults in Suit Protocol.
 HAND_TRANSLATION = (0.0, 0.0, 0.0)
-HAND_ROTATION_DEG = (0.0, -90.0, -90.0)
+HAND_ROTATION_DEG = (0.0, -90.0, 0.0)
 HAND_SCALE = 1.0
 
-STOW_TRANSLATION = (0.187279, 0.100272, -0.071982)
-STOW_ROTATION_DEG = (16.745165, -150.558502, -58.589766)
+STOW_TRANSLATION = (0.168112, 0.234543, -0.108735)
+STOW_ROTATION_DEG = (180.0, -90.0, 0.0)
 STOW_SCALE = 1.0
 
 # Live C_Hips-from-player-root matrix from the reference idle, converted into
@@ -494,14 +494,16 @@ def main() -> None:
     for obj in reversed(hierarchy(source_prop_root)):
         bpy.data.objects.remove(obj, do_unlink=True)
 
-    wrist_node = make_bone_node("SP_R_Wrist_Node", deform, "R_Wrist", guide_collection)
+    hand_node = make_bone_node(
+        "SP_R_AnimObject1_Node", deform, "R_AnimObject1", guide_collection
+    )
     make_bone_node(
         "SP_C_Hips_Animation_Node", deform, "C_Hips", guide_collection
     )
     stow_node = make_stow_idle_node("SP_C_Hips_Node", guide_collection)
     hand_guide = make_attachment(
         "SP_Hand_Attachment_EDIT_ME",
-        wrist_node,
+        hand_node,
         HAND_TRANSLATION,
         HAND_ROTATION_DEG,
         HAND_SCALE,
@@ -583,7 +585,7 @@ WHAT IS ALREADY SET UP
 HOW TO ANIMATE
 1. Select "{CONTROL_RIG}" and enter Pose Mode.
 2. Work mainly at frames 0, 24, 50, 75, 89, and 98.
-3. At frame 24 OSF creates a scene-owned prop under R_Wrist.
+3. At frame 24 OSF creates a scene-owned prop under R_AnimObject1.
 4. Make the right fingers close around the helmet rim/handle and keep contact stable.
 5. At frame 89 OSF destroys that prop and Suit Protocol creates a different
    persistent visual at the rear stow guide.

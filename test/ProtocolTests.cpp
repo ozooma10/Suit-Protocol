@@ -539,21 +539,21 @@ namespace
 	void TestDefaultHelmetProfileUsesNativeAttachmentAxes()
 	{
 		const auto& profile = HelmetProfileSet::Default();
-		CHECK(profile.hand.node == "R_Wrist");
+		CHECK(profile.hand.node == "R_AnimObject1");
 		CHECK(profile.hand.position[0] == 0.0F);
 		CHECK(profile.hand.position[1] == 0.0F);
 		CHECK(profile.hand.position[2] == 0.0F);
 		CHECK(profile.hand.rotation[0] == 0.0F);
 		CHECK(profile.hand.rotation[1] == -90.0F);
-		CHECK(profile.hand.rotation[2] == -90.0F);
+		CHECK(profile.hand.rotation[2] == 0.0F);
 		CHECK(profile.hand.scale == 1.0F);
 		CHECK(profile.stow.node == "C_Hips");
-		CHECK(profile.stow.position[0] == 0.187279F);
-		CHECK(profile.stow.position[1] == 0.100272F);
-		CHECK(profile.stow.position[2] == -0.071982F);
-		CHECK(profile.stow.rotation[0] == 16.745165F);
-		CHECK(profile.stow.rotation[1] == -150.558502F);
-		CHECK(profile.stow.rotation[2] == -58.589766F);
+		CHECK(profile.stow.position[0] == 0.168112F);
+		CHECK(profile.stow.position[1] == 0.234543F);
+		CHECK(profile.stow.position[2] == -0.108735F);
+		CHECK(profile.stow.rotation[0] == 180.0F);
+		CHECK(profile.stow.rotation[1] == -90.0F);
+		CHECK(profile.stow.rotation[2] == 0.0F);
 		CHECK(profile.stow.scale == 1.0F);
 
 		std::istringstream input{ R"json(

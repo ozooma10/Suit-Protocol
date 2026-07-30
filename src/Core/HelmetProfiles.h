@@ -31,8 +31,8 @@ namespace SuitProtocol
 		std::string       form;
 		HelmetProfileKind kind{ HelmetProfileKind::kStandard };
 		ProxyAttachment   hand{
-			.node = "R_Wrist",
-			.rotation = { 0.0F, -90.0F, -90.0F }
+			.node = "R_AnimObject1",
+			.rotation = { 0.0F, -90.0F, 0.0F }
 		};
 		ProxyAttachment   stow{
 			.node = "C_Hips",

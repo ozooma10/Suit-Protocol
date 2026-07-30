@@ -18,7 +18,7 @@ game / auto-hide mod / manual API / OSF UI hotkey + settings
               scene action lane   equipped ARMO
                      |              Clone3D
               OSF scene prop           |
-                  R_Wrist             C_Hips
+              R_AnimObject1           C_Hips
                      |                 |
               scene-handle life   stable-state life
                      |
@@ -121,14 +121,14 @@ cgf "SuitProtocolNative.DebugClearProxies"
 Inspect `Suit Protocol.log` after each command. Do not tune transforms until the
 log confirms a clone and the intended target node. `DebugShowHandProxy` is only
 a low-level scene-graph smoke test; production animation hand props are created
-from the OSF action lane. The artist-authored hand pose turns the ground-model
-frame -90 degrees around local Y so the wrist meets the helmet's neck rim; its
-authored action also includes the -90-degree local-Z
-bone-axis conversion described below.
+from the OSF action lane. The prop rides `R_AnimObject1`, a bone the equip clip
+animates directly, so the authored action only turns the ground-model frame -90
+degrees around local Y; the extra -90-degree local-Z wrist bone-axis conversion
+went away with the `R_Wrist` attachment.
 The standard attachment transforms were measured against the exact
 Constellation suit and helmet in Blender. Starfield Animation IO gives Blender
 bones a -90-degree local-Z display-axis correction. The hand guide cancels that
-correction on `SP_R_Wrist_Node`. The persistent stow guide uses a captured
+correction on `SP_R_AnimObject1_Node`. The persistent stow guide uses a captured
 live-game reference pose for `C_Hips`; the runtime attaches to the actual
 `C_Hips` node so the helmet inherits pelvis and body animation. Local guide
 values under either node are native NiNode transforms: copy hand values into
@@ -167,7 +167,7 @@ a reference, touch inventory, or detach a node owned by vanilla.
 
 ## Next technical spikes
 
-1. Validate OSF's scene-owned `Clone3D` / `R_Wrist` prop and Suit Protocol's
+1. Validate OSF's scene-owned `Clone3D` / `R_AnimObject1` prop and Suit Protocol's
    separate `Clone3D` / `C_Hips` stow with representative helmets, then tune
    persistent outliers in `profiles.json`.
 2. If `Clone3D` has no usable visual, add a verified asynchronous BSModelDB/ARMA
