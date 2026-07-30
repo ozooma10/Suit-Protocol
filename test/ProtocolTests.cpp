@@ -1,5 +1,6 @@
 #include "Core/Protocol.h"
 #include "Core/HelmetProfiles.h"
+#include "Core/ProceduralSpring.h"
 
 #include <array>
 #include <cctype>
@@ -546,6 +547,76 @@ namespace
 		CHECK(!profiles.Load(input, error));
 		CHECK(error.find("duplicate") != std::string::npos);
 	}
+
+	void TestProceduralSpringStartsAtRest()
+	{
+		ProceduralSpring spring;
+		const ProceduralSpringSettings settings;
+		const auto first = spring.Update(1.0F / 60.0F, {}, settings);
+		const auto still = spring.Update(1.0F / 60.0F, {}, settings);
+		CHECK(first.xRadians == 0.0F);
+		CHECK(first.yRadians == 0.0F);
+		CHECK(still.xRadians == 0.0F);
+		CHECK(still.yRadians == 0.0F);
+	}
+
+	void TestProceduralSpringLagsAcceleration()
+	{
+		ProceduralSpring spring;
+		ProceduralSpringSettings settings;
+		settings.accelerationSmoothing = 1000.0F;
+		(void) spring.Update(0.1F, {}, settings);
+		const auto moved = spring.Update(
+			0.1F, { 0.1F, 0.0F, 0.0F }, settings);
+		CHECK(moved.yRadians > 0.0F);
+		CHECK(std::fabs(moved.xRadians) < 1.0e-6F);
+	}
+
+	void TestProceduralSpringRespectsConeLimit()
+	{
+		ProceduralSpring spring;
+		ProceduralSpringSettings settings;
+		settings.movementResponse = 100.0F;
+		settings.stiffness = 200.0F;
+		settings.damping = 0.0F;
+		settings.accelerationSmoothing = 1000.0F;
+		settings.maxAngleDegrees = 10.0F;
+		(void) spring.Update(0.01F, {}, settings);
+		for (int i = 1; i < 200; ++i) {
+			const float position = (i % 2 == 0) ? 0.0F : 0.5F;
+			const auto angles = spring.Update(
+				0.01F, { position, position, 0.0F }, settings);
+			CHECK(std::hypot(angles.xRadians, angles.yRadians) <=
+				10.0F * 0.01745329251994329577F + 1.0e-5F);
+		}
+	}
+
+	void TestProceduralSpringSettlesAndResetsOnDiscontinuity()
+	{
+		ProceduralSpring spring;
+		ProceduralSpringSettings settings;
+		settings.accelerationSmoothing = 1000.0F;
+		(void) spring.Update(0.01F, {}, settings);
+		(void) spring.Update(0.01F, { 0.01F, 0.0F, 0.0F }, settings);
+		for (int i = 0; i < 600; ++i) {
+			(void) spring.Update(
+				0.01F, { 0.01F, 0.0F, 0.0F }, settings);
+		}
+		const auto settled = spring.Angles();
+		CHECK(std::hypot(settled.xRadians, settled.yRadians) < 1.0e-3F);
+
+		const auto teleported = spring.Update(
+			0.01F, { 100.0F, 100.0F, 0.0F }, settings);
+		CHECK(teleported.xRadians == 0.0F);
+		CHECK(teleported.yRadians == 0.0F);
+
+		(void) spring.Update(
+			0.01F, { 100.01F, 100.0F, 0.0F }, settings);
+		const auto hitch = spring.Update(
+			1.0F, { 100.02F, 100.0F, 0.0F }, settings);
+		CHECK(hitch.xRadians == 0.0F);
+		CHECK(hitch.yRadians == 0.0F);
+	}
 }
 
 int main()
@@ -567,6 +638,10 @@ int main()
 	TestDefaultHelmetProfileUsesNativeAttachmentAxes();
 	TestAuthoringSourcesMatchDefaultProfile();
 	TestHelmetProfilesRejectDuplicates();
+	TestProceduralSpringStartsAtRest();
+	TestProceduralSpringLagsAcceleration();
+	TestProceduralSpringRespectsConeLimit();
+	TestProceduralSpringSettlesAndResetsOnDiscontinuity();
 	std::cout << "Suit Protocol core tests: PASS\n";
 	return 0;
 }

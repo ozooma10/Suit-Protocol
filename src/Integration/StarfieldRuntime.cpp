@@ -55,12 +55,12 @@ namespace SuitProtocol
 			return result;
 		}
 
-		[[nodiscard]] RE::NiMatrix3 RotationFromDegrees(
+		[[nodiscard]] RE::NiMatrix3 RotationFromRadians(
 			const std::array<float, 3>& a_rotation)
 		{
-			const float x = a_rotation[0] * kDegreesToRadians;
-			const float y = a_rotation[1] * kDegreesToRadians;
-			const float z = a_rotation[2] * kDegreesToRadians;
+			const float x = a_rotation[0];
+			const float y = a_rotation[1];
+			const float z = a_rotation[2];
 			const float sx = std::sin(x);
 			const float cx = std::cos(x);
 			const float sy = std::sin(y);
@@ -84,6 +84,16 @@ namespace SuitProtocol
 				0.0F, 0.0F, 1.0F, 0.0F
 			};
 			return rotateZ * rotateY * rotateX;
+		}
+
+		[[nodiscard]] RE::NiMatrix3 RotationFromDegrees(
+			const std::array<float, 3>& a_rotation)
+		{
+			return RotationFromRadians({
+				a_rotation[0] * kDegreesToRadians,
+				a_rotation[1] * kDegreesToRadians,
+				a_rotation[2] * kDegreesToRadians
+			});
 		}
 
 		void LogTransform(
@@ -493,6 +503,10 @@ namespace SuitProtocol
 		}
 
 		_proxyLocation = a_location;
+		if (a_location == ProxyLocation::kStow) {
+			_stowRestAttachment = a_attachment;
+		}
+		ResetStowSpring();
 		// DrainCommands invokes maintenance in the same tick. Wait through that
 		// call and one subsequent game frame so the renderer populates world.
 		_proxyTransformLogDelay = 2;
@@ -596,6 +610,60 @@ namespace SuitProtocol
 		_proxyHelmetForm = 0;
 		_proxyLocation = ProxyLocation::kDestroyed;
 		_proxyTransformLogDelay = 0;
+		ResetStowSpring();
+	}
+
+	void StarfieldRuntime::ResetStowSpring()
+	{
+		_stowSpring.Reset();
+		_stowSpringTimestamp = {};
+		_stowSpringClockInitialized = false;
+	}
+
+	void StarfieldRuntime::TickStowSpring()
+	{
+		if (!_settings.helmetDangleEnabled ||
+		    !_proxy ||
+		    _proxyLocation != ProxyLocation::kStow) {
+			return;
+		}
+
+		auto* parent = OSF::RE::GetParent(_proxy.get());
+		if (!parent) {
+			ResetStowSpring();
+			return;
+		}
+
+		const auto now = std::chrono::steady_clock::now();
+		const SpringPoint anchor{
+			parent->world.translate.x,
+			parent->world.translate.y,
+			parent->world.translate.z
+		};
+		if (!_stowSpringClockInitialized) {
+			_stowSpringTimestamp = now;
+			_stowSpringClockInitialized = true;
+			(void) _stowSpring.Update(0.0F, anchor, _settings.helmetDangle);
+			return;
+		}
+
+		const float deltaSeconds =
+			std::chrono::duration<float>(now - _stowSpringTimestamp).count();
+		_stowSpringTimestamp = now;
+		const auto angles = _stowSpring.Update(
+			deltaSeconds, anchor, _settings.helmetDangle);
+
+		// The solver produces a world-horizontal inertial rotation. Conjugating
+		// by the live pelvis orientation converts that rotation into C_Hips local
+		// space before it is layered over the authored rest transform.
+		const auto worldSwing = RotationFromRadians({
+			angles.xRadians, angles.yRadians, 0.0F
+		});
+		const auto parentRotation = parent->world.rotate;
+		const auto localSwing =
+			parentRotation.Transpose() * worldSwing * parentRotation;
+		_proxy->local.rotate =
+			localSwing * RotationFromDegrees(_stowRestAttachment.rotation);
 	}
 
 	void StarfieldRuntime::TickProxyMaintenance()
@@ -642,6 +710,8 @@ namespace SuitProtocol
 			}
 			return;
 		}
+
+		TickStowSpring();
 
 		if (_proxyTransformLogDelay > 0 && --_proxyTransformLogDelay == 0) {
 			auto* parent = OSF::RE::GetParent(_proxy.get());

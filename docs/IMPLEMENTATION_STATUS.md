@@ -14,7 +14,7 @@
 | Helmet profile parsing | Implemented and unit tested | Per-form classification and hand/stow transforms |
 | Actual helmet proxy | `Clone3D` feasibility spike implemented | Exact ownership, hand/stow attachment, cleanup, debug commands; ARMA fallback remains |
 | Equipment/3D invalidation | Implemented for owned proxy | Destroys proxy when helmet or player root changes |
-| Hip stow | Implemented | Defaults to Read-the-Room-style `C_Hips` placement; per-helmet tuning remains available |
+| Hip stow | Implemented | `C_Hips` placement plus bounded procedural spring; per-helmet placement tuning remains available |
 | Airlock anticipation | Not started | Must not intercept arbitrary doors |
 | First-person visor/audio | Not started | Feedback cues already exist |
 | Flashlight preservation | Snapshot seam only | Needs verified native access |

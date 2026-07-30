@@ -65,6 +65,22 @@ namespace SuitProtocol
 			if (const auto it = root.find("proxy"); it != root.end() && it->is_object()) {
 				Read(*it, "enabled", settings.helmetProxyEnabled);
 				Read(*it, "profilesFile", settings.helmetProfilesFile);
+				if (const auto spring = it->find("spring");
+				    spring != it->end() && spring->is_object()) {
+					Read(*spring, "enabled", settings.helmetDangleEnabled);
+					Read(*spring, "stiffness", settings.helmetDangle.stiffness);
+					Read(*spring, "damping", settings.helmetDangle.damping);
+					Read(*spring, "movementResponse",
+						settings.helmetDangle.movementResponse);
+					Read(*spring, "accelerationSmoothing",
+						settings.helmetDangle.accelerationSmoothing);
+					Read(*spring, "maxAngleDegrees",
+						settings.helmetDangle.maxAngleDegrees);
+					Read(*spring, "teleportDistance",
+						settings.helmetDangle.teleportDistance);
+					Read(*spring, "resetDeltaSeconds",
+						settings.helmetDangle.resetDeltaSeconds);
+				}
 			}
 
 			if (const auto it = root.find("integration"); it != root.end() && it->is_object()) {

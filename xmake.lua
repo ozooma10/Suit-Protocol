@@ -69,6 +69,7 @@ target("suit-protocol-test")
     set_default(false)
     set_languages("c++23")
     add_packages("nlohmann_json")
-    add_files("src/Core/Protocol.cpp", "src/Core/HelmetProfiles.cpp", "test/ProtocolTests.cpp")
+    add_files("src/Core/Protocol.cpp", "src/Core/HelmetProfiles.cpp",
+              "src/Core/ProceduralSpring.cpp", "test/ProtocolTests.cpp")
     add_includedirs("src")
 

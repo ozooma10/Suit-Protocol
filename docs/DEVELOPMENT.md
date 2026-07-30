@@ -41,6 +41,11 @@ The two helmet visuals never share identity or lifetime:
   stable state is the source of truth: unsealed means visible, sealed means
   absent. Swap cues briefly suspend or resume it at the animation handoff, while
   `Finish`, rollback, and reconciliation always reassert the stable result.
+- While stowed, a bounded damped spring derives a world-horizontal inertial
+  rotation from live `C_Hips` acceleration. The rotation is conjugated into the
+  current pelvis-local frame and layered over the authored profile transform,
+  so the anchor follows the body without Euler interpolation or flip-prone
+  animation keys. Teleports and long tick gaps reset the simulation.
 
 The persistent owner retains its exact cloned `NiAVObject` and player 3D root.
 Cleanup removes only that pointer from its recorded parent. An equipment change

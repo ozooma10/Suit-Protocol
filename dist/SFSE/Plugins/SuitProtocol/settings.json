@@ -14,7 +14,17 @@
   },
   "proxy": {
     "enabled": true,
-    "profilesFile": "Data/SFSE/Plugins/SuitProtocol/profiles.json"
+    "profilesFile": "Data/SFSE/Plugins/SuitProtocol/profiles.json",
+    "spring": {
+      "enabled": true,
+      "stiffness": 24.0,
+      "damping": 6.5,
+      "movementResponse": 0.035,
+      "accelerationSmoothing": 12.0,
+      "maxAngleDegrees": 22.0,
+      "teleportDistance": 2.0,
+      "resetDeltaSeconds": 0.25
+    }
   },
   "integration": {
     "hideHelmetActorValue": "ActorShouldHideSpacesuitHelmetCosmeticBreathable_AV",

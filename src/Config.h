@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Core/ProceduralSpring.h"
 #include "Core/Types.h"
 
 #include <filesystem>
@@ -23,6 +24,8 @@ namespace SuitProtocol
 		float fullAnimationSpeed{ 1.0f };
 		float quickAnimationSpeed{ 3.5f };
 		bool helmetProxyEnabled{ true };
+		bool helmetDangleEnabled{ true };
+		ProceduralSpringSettings helmetDangle;
 		std::string helmetProfilesFile{
 			"Data/SFSE/Plugins/SuitProtocol/profiles.json" };
 		std::string hideHelmetActorValue{

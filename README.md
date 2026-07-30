@@ -29,7 +29,8 @@ every interruption to a valid state.
   to `R_Wrist` only while the transition animation owns it. OSF destroys it on
   every scene-end path before notifying Suit Protocol.
 - A separate Suit Protocol-owned persistent stow visual attached to `C_Hips`
-  only while the stable state is unsealed.
+  only while the stable state is unsealed, with a configurable procedural
+  spring that lags behind pelvis acceleration.
 - Exact smart-pointer ownership plus equipment-change and player-3D
   invalidation cleanup for the persistent stow.
 - Validated JSON helmet profiles with per-form classification and stow
@@ -76,6 +77,13 @@ not use it.
 Classifications are `standard`, `compact`, `oversized`, `integrated`, and
 `unsupported`. Integrated and unsupported profiles deliberately create no
 persistent stow.
+
+The `proxy.spring` block in `settings.json` controls the stowed helmet's
+procedural motion. `stiffness` controls how quickly it returns, `damping`
+removes bounce, `movementResponse` controls swing strength,
+`accelerationSmoothing` controls how quickly movement impulses are accepted,
+and `maxAngleDegrees` is the hard swing cone. The spring resets after a
+teleport, a long frame gap, an equipment change, or a player-3D rebuild.
 
 ## Requirements
 
