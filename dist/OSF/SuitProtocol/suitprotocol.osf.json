@@ -44,7 +44,7 @@
               "rotation": [0.0, -90.0, 0.0],
               "scale": 1.0
             },
-            { "at": 0.7576, "type": "osf.prop.destroy", "prop": "helmet" }
+            { "at": 0.7880, "type": "osf.prop.destroy", "prop": "helmet" }
           ],
           "cue": [
             { "at": 0.1010, "id": "suitprotocol.stow.suspend" },
@@ -84,12 +84,12 @@
               "rotation": [0.0, -90.0, 0.0],
               "scale": 1.0
             },
-            { "at": 0.8990, "type": "osf.prop.destroy", "prop": "helmet" }
+            { "at": 0.9294, "type": "osf.prop.destroy", "prop": "helmet" }
           ],
           "cue": [
-            { "at": 0.2424, "id": "suitprotocol.helmet.hide_head" },
-            { "at": 0.2424, "id": "suitprotocol.transition.commit" },
             { "at": 0.2424, "id": "suitprotocol.audio.unseal" },
+            { "at": 0.3636, "id": "suitprotocol.helmet.hide_head" },
+            { "at": 0.3636, "id": "suitprotocol.transition.commit" },
             { "at": 0.8990, "id": "suitprotocol.stow.resume" }
           ]
         }

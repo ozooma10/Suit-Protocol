@@ -608,6 +608,107 @@ namespace
 		CHECK(Matches(PythonConstant(script, "STOW_ROTATION_DEG"), expected.stow.rotation));
 		CHECK(Matches(PythonConstant(script, "STOW_SCALE"), expected.stow.scale));
 	}
+	void TestScenePropHandoffsAllowAsyncCueDelivery()
+
+	{
+		const auto root = FindProjectRoot();
+		CHECK(!root.empty());
+
+		std::ifstream stream{
+			root / "dist" / "OSF" / "SuitProtocol" / "suitprotocol.osf.json"
+		};
+		CHECK(stream.good());
+
+		nlohmann::json document;
+		stream >> document;
+
+		// OSF executes the action lane locally, but cues reach the protocol
+		// through Papyrus and are then drained from the native game-thread
+		// queue. Keep the animated prop alive for 100 ms after the replacement
+		// visibility cue so that async delivery cannot produce blank frames.
+		constexpr double kMinimumHandoffSeconds = 0.1;
+
+		const auto checkHandoff =
+			[&](const char* a_sceneID, const char* a_cueID) {
+				const nlohmann::json* stage = nullptr;
+				for (const auto& scene : document.at("scenes")) {
+					if (scene.at("id") == a_sceneID) {
+						stage = &scene.at("stages").at(0);
+						break;
+					}
+				}
+				CHECK(stage != nullptr);
+
+				double destroyAt = -1.0;
+				for (const auto& action : stage->at("action")) {
+					if (action.at("type") == "osf.prop.destroy" &&
+					    action.at("prop") == "helmet") {
+						destroyAt = action.at("at").get<double>();
+						break;
+					}
+				}
+				CHECK(destroyAt >= 0.0);
+
+				double cueAt = -1.0;
+				for (const auto& cue : stage->at("cue")) {
+					if (cue.at("id") == a_cueID) {
+						cueAt = cue.at("at").get<double>();
+						break;
+					}
+				}
+				CHECK(cueAt >= 0.0);
+
+				const double stageSeconds =
+					stage->at("clips").at(0).at("sec").get<double>();
+				CHECK(
+					(destroyAt - cueAt) * stageSeconds >=
+					kMinimumHandoffSeconds - 1e-6);
+			};
+
+		checkHandoff(
+			"suitprotocol.transition.seal",
+			"suitprotocol.helmet.show_head");
+		checkHandoff(
+			"suitprotocol.transition.unseal",
+			"suitprotocol.stow.resume");
+
+		// The unequip prop must exist before the real helmet is cosmetically
+		// hidden. That brief overlap keeps Starfield's equipped-helmet light alive
+		// while the proxy is still against the face, without extending the overlap
+		// into the clearly separated part of the animation.
+		const nlohmann::json* unsealStage = nullptr;
+		for (const auto& scene : document.at("scenes")) {
+			if (scene.at("id") == "suitprotocol.transition.unseal") {
+				unsealStage = &scene.at("stages").at(0);
+				break;
+			}
+		}
+		CHECK(unsealStage != nullptr);
+
+		double attachAt = -1.0;
+		for (const auto& action : unsealStage->at("action")) {
+			if (action.at("type") == "osf.prop.attach" &&
+			    action.at("prop") == "helmet") {
+				attachAt = action.at("at").get<double>();
+				break;
+			}
+		}
+		double hideAt = -1.0;
+		double commitAt = -1.0;
+		for (const auto& cue : unsealStage->at("cue")) {
+			if (cue.at("id") == "suitprotocol.helmet.hide_head") {
+				hideAt = cue.at("at").get<double>();
+			} else if (cue.at("id") == "suitprotocol.transition.commit") {
+				commitAt = cue.at("at").get<double>();
+			}
+		}
+		CHECK(attachAt >= 0.0);
+		CHECK(hideAt > attachAt);
+		CHECK(std::fabs(commitAt - hideAt) <= 1e-6);
+		const double unsealSeconds =
+			unsealStage->at("clips").at(0).at("sec").get<double>();
+		CHECK((hideAt - attachAt) * unsealSeconds >= 0.35);
+	}
 
 	// The `default` block is the whole point of the live-reload tuning loop: on a
 	// stock install no helmet has an entry, so the fallback is what every stow
@@ -1055,6 +1156,7 @@ int main()
 	Run("TestHelmetProfilesLoadLegacyAndExplicitAttachments", TestHelmetProfilesLoadLegacyAndExplicitAttachments);
 	Run("TestDefaultHelmetProfileUsesNativeAttachmentAxes", TestDefaultHelmetProfileUsesNativeAttachmentAxes);
 	Run("TestAuthoringSourcesMatchDefaultProfile", TestAuthoringSourcesMatchDefaultProfile);
+	Run("TestScenePropHandoffsAllowAsyncCueDelivery", TestScenePropHandoffsAllowAsyncCueDelivery);
 	Run("TestHelmetProfilesDefaultBlockRehomesFallback", TestHelmetProfilesDefaultBlockRehomesFallback);
 	Run("TestRejectedHelmetProfileLoadKeepsPreviousValues", TestRejectedHelmetProfileLoadKeepsPreviousValues);
 	Run("TestShippedProfilesFileCarriesADefaultBlock", TestShippedProfilesFileCarriesADefaultBlock);

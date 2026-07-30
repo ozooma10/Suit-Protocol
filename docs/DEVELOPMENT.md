@@ -47,6 +47,12 @@ The two helmet visuals never share identity or lifetime:
   stable state is the source of truth: unsealed means visible, sealed means
   absent. Swap cues briefly suspend or resume it at the animation handoff, while
   `Finish`, rollback, and reconciliation always reassert the stable result.
+- Cue delivery crosses Papyrus and the native game-thread queue, so an OSF
+  `osf.prop.destroy` action must not share the replacement-visibility cue's
+  timestamp. The shipped scenes retain the aligned animation prop for 100 ms
+  after `helmet.show_head` or `stow.resume`; that short overlap prevents a
+  blank-frame handoff without changing either owner's lifetime rules.
+
 - The stow is rigid: the clone sits at the authored profile transform under
   `C_Hips` and inherits pelvis and body animation, and nothing writes
   `local.rotate` per frame. An earlier release layered a procedural damped

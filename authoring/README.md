@@ -40,9 +40,10 @@ The result is `authoring/local/SuitProtocol_HelmetAuthoring.blend`.
   stow transform is copied to Suit Protocol's helmet profile.
 - The stow guide uses a captured live-game `C_Hips` reference pose. The runtime
   attaches to the actual `C_Hips` node so the helmet follows pelvis and body motion.
-- Unequip cues are at frame 24 (OSF hand prop, helmet swap, commit) and frame 89
-  (OSF prop destruction plus persistent-stow creation). Equip cues are also
-  marked at frames 10 and 75.
+- Unequip cues are at frame 24 (OSF hand prop), frame 36 (hide the worn helmet
+  and commit after the near-face light-preserving overlap), and frame 89 (OSF
+  prop destruction plus persistent-stow creation). Equip cues are also marked
+  at frames 10 and 75.
 
 Open the embedded `SP_README_FIRST` text inside Blender for the short interactive
 workflow and export instructions.

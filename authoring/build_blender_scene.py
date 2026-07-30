@@ -67,6 +67,7 @@ STOW_IDLE_NODE_MATRIX = (
 
 # suitprotocol.osf.json cue times converted to a 0..98, 30-fps clip.
 UNSEAL_HAND_FRAME = 24
+UNSEAL_HEAD_FRAME = 36
 UNSEAL_STOW_FRAME = 89
 SEAL_HAND_FRAME = 10
 SEAL_HEAD_FRAME = 75
@@ -397,7 +398,8 @@ def add_markers(scene: bpy.types.Scene) -> None:
     scene.timeline_markers.clear()
     for name, frame in (
         ("SEAL • OSF hand prop + suspend stow", SEAL_HAND_FRAME),
-        ("UNSEAL • OSF hand prop + hide head + commit", UNSEAL_HAND_FRAME),
+        ("UNSEAL • OSF hand prop", UNSEAL_HAND_FRAME),
+        ("UNSEAL • hide head + commit", UNSEAL_HEAD_FRAME),
         ("SEAL • destroy OSF prop + show head + commit", SEAL_HEAD_FRAME),
         ("UNSEAL • destroy OSF prop + create persistent stow", UNSEAL_STOW_FRAME),
     ):
@@ -473,7 +475,7 @@ def main() -> None:
     worn_helmet = style_reference_meshes(suit_objects, suit_white, visor)
     key_visibility(
         worn_helmet,
-        ((0, True), (UNSEAL_HAND_FRAME - 1, True), (UNSEAL_HAND_FRAME, False)),
+        ((0, True), (UNSEAL_HEAD_FRAME - 1, True), (UNSEAL_HEAD_FRAME, False)),
     )
 
     prop_objects = import_nifs((PROP_NIF,))
@@ -584,10 +586,12 @@ WHAT IS ALREADY SET UP
 
 HOW TO ANIMATE
 1. Select "{CONTROL_RIG}" and enter Pose Mode.
-2. Work mainly at frames 0, 24, 50, 75, 89, and 98.
+2. Work mainly at frames 0, 24, 36, 50, 75, 89, and 98.
 3. At frame 24 OSF creates a scene-owned prop under R_AnimObject1.
-4. Make the right fingers close around the helmet rim/handle and keep contact stable.
-5. At frame 89 OSF destroys that prop and Suit Protocol creates a different
+4. The worn helmet remains visible until frame 36 so its active face light survives
+   the initial near-face handoff; keep the proxy closely aligned through that frame.
+5. Make the right fingers close around the helmet rim/handle and keep contact stable.
+6. At frame 89 OSF destroys that prop and Suit Protocol creates a different
    persistent visual at the rear stow guide.
 
 HOW TO TUNE PLACEMENT
