@@ -65,6 +65,8 @@ local, never redistribute):
 - `constellation_helmet_prop_preview.glb` — the helmet GO as an identity-rooted prop for
   Animate → Sockets & props → "Load prop GLB…". Studio sockets use the same profile
   fields as the attachment guides here (bone-local translation, XYZ degrees, uniform
-  scale), so hand/stow values copy verbatim between the profile, this scene, and Studio.
+  scale) and support `$ActorRoot` for actor-root-relative stow, so hand/stow values copy
+  verbatim between the profile, this scene, and Studio. A socket's "Copy JSON" button
+  emits a ready-to-paste `handAttachment`/`stowAttachment` block.
 
 Set `INCLUDE_WORN_HELMET = True` in the script for a suit that always wears the helmet.
