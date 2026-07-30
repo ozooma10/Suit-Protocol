@@ -28,8 +28,6 @@ namespace SuitProtocol
 		{
 			TargetState  stable{ TargetState::kSealed };
 			bool         visualSealed{ true };
-			bool         flashlightEnabled{ false };
-			std::uint32_t helmetForm{ 0 };
 		};
 
 		struct Transition
@@ -45,7 +43,7 @@ namespace SuitProtocol
 		void Commit(Transition& a_transition);
 		void Finish(TargetState a_target);
 		void Abort(bool a_forceDesired);
-		void CleanupTransition(const Transition& a_transition);
+		void Restore(const Snapshot& a_snapshot);
 		void Queue(Request a_request);
 		[[nodiscard]] static bool AtLeast(Priority a_lhs, Priority a_rhs);
 

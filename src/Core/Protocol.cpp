@@ -173,18 +173,17 @@ namespace SuitProtocol
 			return;
 		}
 
-		Transition transition;
-		transition.request = a_request;
-		transition.snapshot.stable = _stable;
-		transition.snapshot.visualSealed = _runtime.VisualSealed();
-		transition.snapshot.flashlightEnabled = _runtime.FlashlightEnabled();
-		transition.snapshot.helmetForm = _runtime.EquippedHelmetForm();
+		Transition transition{
+			.request = a_request,
+			.snapshot = {
+				.stable = _stable,
+				.visualSealed = _runtime.VisualSealed()
+			}
+		};
 		transition.sceneHandle =
 			_runtime.StartTransition(a_request.target, a_request.style, a_request.serial);
 
 		if (transition.sceneHandle == 0) {
-			// Sealing must be decisive. Unsealing may also resolve immediately here because
-			// CanStart has already proven the environment and actor state are safe.
 			Finish(a_request.target);
 			return;
 		}
@@ -226,11 +225,6 @@ namespace SuitProtocol
 		}
 	}
 
-	void Protocol::CleanupTransition(const Transition& a_transition)
-	{
-		_runtime.RestoreFlashlight(a_transition.snapshot.flashlightEnabled);
-	}
-
 	void Protocol::Finish(TargetState a_target)
 	{
 		_runtime.SetVisualSealed(IsSealed(a_target));
@@ -238,6 +232,16 @@ namespace SuitProtocol
 		_stable = a_target;
 		_desired = _pending ? _pending->target : a_target;
 		_phase = a_target == TargetState::kSealed ? Phase::kSealed : Phase::kUnsealed;
+		_lastFinishAt = _lastTickAt;
+	}
+
+	void Protocol::Restore(const Snapshot& a_snapshot)
+	{
+		_runtime.SetVisualSealed(a_snapshot.visualSealed);
+		_runtime.SetStowedHelmetVisible(a_snapshot.stable == TargetState::kUnsealed);
+		_stable = a_snapshot.stable;
+		_phase = IsSealed(_stable) ? Phase::kSealed : Phase::kUnsealed;
+		_desired = _pending ? _pending->target : _stable;
 		_lastFinishAt = _lastTickAt;
 	}
 
@@ -249,22 +253,14 @@ namespace SuitProtocol
 
 		Transition finished = *_active;
 		_active.reset();
-		CleanupTransition(finished);
 
 		if (finished.committed) {
 			Finish(finished.request.target);
 		} else if (a_runtimeSucceeded &&
 		           finished.request.target == TargetState::kSealed) {
-			// A missing/late commit cue must never leave an exposure request unsealed.
 			Finish(TargetState::kSealed);
 		} else {
-			_runtime.SetVisualSealed(finished.snapshot.visualSealed);
-			_runtime.SetStowedHelmetVisible(
-				finished.snapshot.stable == TargetState::kUnsealed);
-			_stable = finished.snapshot.stable;
-			_phase = _stable == TargetState::kSealed ? Phase::kSealed : Phase::kUnsealed;
-			_desired = _pending ? _pending->target : _stable;
-			_lastFinishAt = _lastTickAt;
+			Restore(finished.snapshot);
 		}
 	}
 
@@ -275,9 +271,8 @@ namespace SuitProtocol
 		}
 
 		Transition interrupted = *_active;
-		_active.reset();  // Scene-end callback caused by Stop is now stale by construction.
+		_active.reset();
 		_runtime.StopTransition(interrupted.sceneHandle);
-		CleanupTransition(interrupted);
 
 		const bool safetySeal =
 			interrupted.request.target == TargetState::kSealed &&
@@ -285,13 +280,7 @@ namespace SuitProtocol
 		if (interrupted.committed || a_forceDesired || safetySeal) {
 			Finish(interrupted.request.target);
 		} else {
-			_runtime.SetVisualSealed(interrupted.snapshot.visualSealed);
-			_runtime.SetStowedHelmetVisible(
-				interrupted.snapshot.stable == TargetState::kUnsealed);
-			_stable = interrupted.snapshot.stable;
-			_phase = _stable == TargetState::kSealed ? Phase::kSealed : Phase::kUnsealed;
-			_desired = _pending ? _pending->target : _stable;
-			_lastFinishAt = _lastTickAt;
+			Restore(interrupted.snapshot);
 		}
 	}
 
@@ -318,9 +307,6 @@ namespace SuitProtocol
 		_phase = resolved == TargetState::kSealed ? Phase::kSealed : Phase::kUnsealed;
 	}
 
-	// Live tuning only. Transaction state (_safeSince, _lastFinishAt, _pending,
-	// _active) is deliberately left alone: this runs under the caller's lock and
-	// may land mid-transition, where resetting it would be a correctness bug.
 	void Protocol::SetConfig(ProtocolConfig a_config)
 	{
 		_config = a_config;
@@ -328,11 +314,12 @@ namespace SuitProtocol
 
 	Status Protocol::GetStatus() const
 	{
-		Status result;
-		result.phase = _phase;
-		result.stable = _stable;
-		result.desired = _desired;
-		result.pending = _pending;
+		Status result{
+			.phase = _phase,
+			.stable = _stable,
+			.desired = _desired,
+			.pending = _pending
+		};
 		if (_active) {
 			result.sceneHandle = _active->sceneHandle;
 			result.committed = _active->committed;

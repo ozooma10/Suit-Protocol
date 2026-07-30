@@ -26,7 +26,6 @@ namespace
 	struct FakeRuntime final : IRuntime
 	{
 		bool visualSealed{ false };
-		bool flashlight{ true };
 		std::int32_t nextHandle{ 100 };
 		bool failStart{ false };
 		bool stowedHelmetVisible{ false };
@@ -37,13 +36,6 @@ namespace
 		{
 			visualSealed = value;
 			events.push_back(value ? "visual:sealed" : "visual:unsealed");
-		}
-		std::uint32_t EquippedHelmetForm() const override { return 0x1234; }
-		bool FlashlightEnabled() const override { return flashlight; }
-		void RestoreFlashlight(bool value) override
-		{
-			flashlight = value;
-			events.push_back("flashlight:restore");
 		}
 		std::int32_t StartTransition(
 			TargetState target, AnimationStyle, std::uint64_t) override

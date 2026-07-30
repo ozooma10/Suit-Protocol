@@ -642,16 +642,6 @@ namespace SuitProtocol
 		return true;
 	}
 
-	bool StarfieldRuntime::FlashlightEnabled() const
-	{
-		// The actor-value presentation seam does not deliberately touch the light.
-		// A verified engine getter/setter can replace this no-op snapshot later.
-		return false;
-	}
-
-	void StarfieldRuntime::RestoreFlashlight(bool)
-	{}
-
 	std::int32_t StarfieldRuntime::StartTransition(
 		TargetState a_target, AnimationStyle a_style, std::uint64_t)
 	{

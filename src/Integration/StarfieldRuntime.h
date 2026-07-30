@@ -17,9 +17,6 @@ namespace SuitProtocol
 
 		[[nodiscard]] bool VisualSealed() const override;
 		void SetVisualSealed(bool a_sealed) override;
-		[[nodiscard]] std::uint32_t EquippedHelmetForm() const override;
-		[[nodiscard]] bool FlashlightEnabled() const override;
-		void RestoreFlashlight(bool a_enabled) override;
 		[[nodiscard]] std::int32_t StartTransition(
 			TargetState a_target, AnimationStyle a_style, std::uint64_t a_generation) override;
 		void StopTransition(std::int32_t a_handle) override;
@@ -54,6 +51,7 @@ namespace SuitProtocol
 		[[nodiscard]] bool HelmetProfilesFileChanged(std::string& a_text);
 		void ReapplyProxyPlacement();
 		[[nodiscard]] RE::TESObjectARMO* ResolveEquippedHelmet() const;
+		[[nodiscard]] std::uint32_t EquippedHelmetForm() const;
 		[[nodiscard]] RE::NiPointer<RE::NiAVObject> ResolvePlayerRoot() const;
 		[[nodiscard]] std::optional<std::uint32_t> ResolveProfileForm(
 			std::string_view a_form) const;

@@ -15,10 +15,6 @@ namespace SuitProtocol
 		[[nodiscard]] virtual bool VisualSealed() const = 0;
 		virtual void SetVisualSealed(bool a_sealed) = 0;
 
-		[[nodiscard]] virtual std::uint32_t EquippedHelmetForm() const = 0;
-		[[nodiscard]] virtual bool FlashlightEnabled() const = 0;
-		virtual void RestoreFlashlight(bool a_enabled) = 0;
-
 		[[nodiscard]] virtual std::int32_t StartTransition(
 			TargetState a_target, AnimationStyle a_style, std::uint64_t a_generation) = 0;
 		virtual void StopTransition(std::int32_t a_handle) = 0;

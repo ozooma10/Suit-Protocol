@@ -95,12 +95,7 @@ namespace SuitProtocol
 
 	RuntimeService& RuntimeService::GetSingleton()
 	{
-		// Deliberately leaked. The OSF UI settings and hotkey sinks
-		// (src/Integration/UISettings.cpp) are never unsubscribed, so OSFUI.dll
-		// may still pump a change or a key press after this DLL's atexit
-		// handlers would have run. A function-local static with a non-trivial
-		// destructor would leave _commandLock/_commands destroyed under those
-		// callbacks; a leaked instance has true process lifetime instead.
+		// UI callbacks are never unsubscribed, so the service needs process lifetime.
 		static RuntimeService* const singleton = new RuntimeService();
 		return *singleton;
 	}
@@ -145,11 +140,6 @@ namespace SuitProtocol
 				static_cast<RE::BSTEventSink<RE::TESLoadGameEvent>*>(this));
 		}
 
-		// A runtime gate, not `if constexpr`: both paths always compile, so the
-		// feature can never be silently optimized out of a build by a dependency
-		// the repo does not pin. On an unverified game build the ID is not known
-		// to map to the right function, and resolving a missing one terminates
-		// the process, so the hook stays dormant and says so.
 		if (!_gameVersionVerified) {
 			REX::WARN(
 				"[Airlock] ramp-down anticipation disabled: address-library ID {} "
@@ -173,70 +163,68 @@ namespace SuitProtocol
 		return true;
 	}
 
-	void RuntimeService::QueueRequest(Request a_request)
+	void RuntimeService::Enqueue(Command a_command)
 	{
 		std::scoped_lock lock{ _commandLock };
-		_commands.emplace_back(a_request);
+		_commands.push_back(std::move(a_command));
+	}
+
+	void RuntimeService::QueueRequest(Request a_request)
+	{
+		Enqueue(std::move(a_request));
 	}
 
 	void RuntimeService::QueueToggle()
 	{
-		std::scoped_lock lock{ _commandLock };
-		_commands.emplace_back(ToggleCommand{});
+		Enqueue(Action::kToggle);
 	}
 
 	void RuntimeService::QueueEnvironment(bool a_unsafe)
 	{
-		std::scoped_lock lock{ _commandLock };
-		_commands.emplace_back(EnvironmentCommand{ a_unsafe });
+		Enqueue(EnvironmentCommand{ a_unsafe });
 	}
 
 	void RuntimeService::QueueCue(std::int32_t a_handle, std::string a_cue)
 	{
-		std::scoped_lock lock{ _commandLock };
-		_commands.emplace_back(CueCommand{ a_handle, std::move(a_cue) });
+		Enqueue(CueCommand{ a_handle, std::move(a_cue) });
 	}
 
 	void RuntimeService::QueueRampDown()
 	{
 		std::scoped_lock lock{ _commandLock };
 		for (const auto& command : _commands) {
-			if (std::holds_alternative<RampDownCommand>(command)) {
+			if (const auto* action = std::get_if<Action>(&command);
+				action && *action == Action::kRampDown) {
 				return;
 			}
 		}
-		_commands.emplace_back(RampDownCommand{});
+		_commands.emplace_back(Action::kRampDown);
 	}
 
 	void RuntimeService::QueueSceneEnd(std::int32_t a_handle, bool a_success)
 	{
-		std::scoped_lock lock{ _commandLock };
-		_commands.emplace_back(EndCommand{ a_handle, a_success });
+		Enqueue(EndCommand{ a_handle, a_success });
 	}
 
 	void RuntimeService::QueueInterrupt(
 		InterruptReason a_reason, bool a_forceDesired)
 	{
-		std::scoped_lock lock{ _commandLock };
-		_commands.emplace_back(InterruptCommand{ a_reason, a_forceDesired });
+		Enqueue(InterruptCommand{ a_reason, a_forceDesired });
 	}
 
 	void RuntimeService::QueueReconcile()
 	{
-		std::scoped_lock lock{ _commandLock };
-		_commands.emplace_back(ReconcileCommand{});
+		Enqueue(Action::kReconcile);
 	}
 
 	void RuntimeService::QueueProxyHand()
 	{
-		std::scoped_lock lock{ _commandLock };
-		_commands.emplace_back(ProxyHandCommand{});
+		Enqueue(Action::kProxyHand);
 	}
 
 	void RuntimeService::QueueProxyStow()
 	{
-		std::scoped_lock lock{ _commandLock };
-		_commands.emplace_back(ProxyStowCommand{});
+		Enqueue(Action::kProxyStow);
 	}
 
 	void RuntimeService::ObservePlayerShip(RE::PlayerCharacter* a_player)
@@ -286,30 +274,24 @@ namespace SuitProtocol
 
 	void RuntimeService::QueueProxyClear()
 	{
-		std::scoped_lock lock{ _commandLock };
-		_commands.emplace_back(ProxyClearCommand{});
+		Enqueue(Action::kProxyClear);
 	}
 
 	void RuntimeService::QueueHelmetDiagnostics()
 	{
-		std::scoped_lock lock{ _commandLock };
-		_commands.emplace_back(HelmetDiagnosticsCommand{});
+		Enqueue(Action::kHelmetDiagnostics);
 	}
 
-	// OSF UI's settings sink fires once per KEY, not once per commit, so the
-	// subscribe replay delivers every value back to back. Coalescing turns that
-	// burst into a single command and bounds the queue at one apply forever -
-	// which also matters when Initialize() failed and Tick never drains.
 	void RuntimeService::QueueApplySettings(LiveSettings a_settings)
 	{
 		std::scoped_lock lock{ _commandLock };
 		for (auto& command : _commands) {
 			if (auto* existing = std::get_if<ApplySettingsCommand>(&command)) {
-				existing->settings = a_settings;
+				existing->settings = std::move(a_settings);
 				return;
 			}
 		}
-		_commands.emplace_back(ApplySettingsCommand{ a_settings });
+		_commands.emplace_back(ApplySettingsCommand{ std::move(a_settings) });
 	}
 
 	Status RuntimeService::GetStatus() const
@@ -330,7 +312,7 @@ namespace SuitProtocol
 
 	void RuntimeService::DrainCommands()
 	{
-		std::deque<Command> commands;
+		std::vector<Command> commands;
 		{
 			std::scoped_lock lock{ _commandLock };
 			commands.swap(_commands);
@@ -344,22 +326,7 @@ namespace SuitProtocol
 			std::visit([this](auto& value) {
 				using T = std::decay_t<decltype(value)>;
 				if constexpr (std::is_same_v<T, Request>) {
-					if (value.priority == Priority::kVeryLow &&
-						value.reason != RequestReason::kCosmetic) {
-						value.priority = DefaultPriority(value.reason);
-					}
 					_protocol->Submit(value);
-				} else if constexpr (std::is_same_v<T, ToggleCommand>) {
-					const auto status = _protocol->GetStatus();
-					Request request;
-					request.target = status.desired == TargetState::kSealed ?
-						TargetState::kUnsealed : TargetState::kSealed;
-					request.reason = RequestReason::kManual;
-					request.priority = Priority::kHigh;
-					request.style = _settings.manualStyle;
-					REX::INFO("[Command] ToggleManual -> {}",
-						request.target == TargetState::kSealed ? "SEALED" : "UNSEALED");
-					_protocol->Submit(request);
 				} else if constexpr (std::is_same_v<T, EnvironmentCommand>) {
 					const bool changed = _environmentUnsafe != value.unsafe;
 					_environmentUnsafe = value.unsafe;
@@ -381,40 +348,12 @@ namespace SuitProtocol
 					_protocol->OnSceneEnd(value.handle, value.success);
 				} else if constexpr (std::is_same_v<T, InterruptCommand>) {
 					_protocol->Interrupt(value.reason, value.forceDesired);
-				} else if constexpr (std::is_same_v<T, ReconcileCommand>) {
-					REX::INFO("[Command] ForceReconciliation");
-					_protocol->Reconcile();
-					_rampDownAnticipation.Reset();
-					_bridgeInitialized = false;
-				} else if constexpr (std::is_same_v<T, RampDownCommand>) {
-					HandleRampDown();
-				} else if constexpr (std::is_same_v<T, ProxyHandCommand>) {
-					REX::INFO("[Command] DebugShowHandProxy");
-					_runtime->ShowHandProxy();
-				} else if constexpr (std::is_same_v<T, ProxyStowCommand>) {
-					REX::INFO("[Command] DebugStowProxy");
-					_runtime->SetStowedHelmetVisible(true);
-				} else if constexpr (std::is_same_v<T, ProxyClearCommand>) {
-					REX::INFO("[Command] DebugClearProxies");
-					_runtime->SetStowedHelmetVisible(false);
-				} else if constexpr (std::is_same_v<T, HelmetDiagnosticsCommand>) {
-					_runtime->LogHelmetDiagnostics();
 				} else if constexpr (std::is_same_v<T, ApplySettingsCommand>) {
-					// Config lives in three copies, all by value. Omit any one
-					// and the change silently half-applies.
 					const bool autoUnsealWas = _settings.autoUnsealWhenSafe;
 					static_cast<LiveSettings&>(_settings) = value.settings;
 					_protocol->SetConfig(value.settings.protocol);
 					_runtime->ApplySettings(value.settings);
 
-					// autoUnsealWhenSafe is otherwise read only on an
-
-					// environment CHANGE. Turning it on from the settings menu
-					// while already in a safe area would do nothing at all
-					// until some external mod drove a full unsafe->safe cycle,
-					// so re-evaluate it on the off->on edge. Idempotent: the
-					// request is Low priority and Protocol drops it once the
-					// helmet is already unsealed.
 					if (!autoUnsealWas && _settings.autoUnsealWhenSafe &&
 						!_environmentUnsafe) {
 						REX::INFO(
@@ -422,10 +361,56 @@ namespace SuitProtocol
 							"re-evaluating");
 						SubmitAutomaticSafeUnseal();
 					}
+				} else if constexpr (std::is_same_v<T, Action>) {
+					Execute(value);
 				} else {
-					static_assert(sizeof(T) == 0, "unhandled command alternative");
+					static_assert(sizeof(T) == 0, "unhandled command");
 				}
 			}, command);
+		}
+	}
+
+	void RuntimeService::Execute(Action a_action)
+	{
+		switch (a_action) {
+		case Action::kToggle: {
+			const auto status = _protocol->GetStatus();
+			const auto target = IsSealed(status.desired) ?
+				TargetState::kUnsealed : TargetState::kSealed;
+			REX::INFO("[Command] ToggleManual -> {}",
+				IsSealed(target) ? "SEALED" : "UNSEALED");
+			_protocol->Submit(Request{
+				.target = target,
+				.reason = RequestReason::kManual,
+				.priority = Priority::kHigh,
+				.style = _settings.manualStyle
+			});
+			break;
+		}
+		case Action::kReconcile:
+			REX::INFO("[Command] ForceReconciliation");
+			_protocol->Reconcile();
+			_rampDownAnticipation.Reset();
+			_bridgeInitialized = false;
+			break;
+		case Action::kRampDown:
+			HandleRampDown();
+			break;
+		case Action::kProxyHand:
+			REX::INFO("[Command] DebugShowHandProxy");
+			_runtime->ShowHandProxy();
+			break;
+		case Action::kProxyStow:
+			REX::INFO("[Command] DebugStowProxy");
+			_runtime->SetStowedHelmetVisible(true);
+			break;
+		case Action::kProxyClear:
+			REX::INFO("[Command] DebugClearProxies");
+			_runtime->SetStowedHelmetVisible(false);
+			break;
+		case Action::kHelmetDiagnostics:
+			_runtime->LogHelmetDiagnostics();
+			break;
 		}
 	}
 

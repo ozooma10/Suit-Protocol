@@ -8,17 +8,6 @@ namespace SuitProtocol
 {
 	namespace
 	{
-		// "behavior.safeDwellSeconds" -> the JSON pointer
-		// "/behavior/safeDwellSeconds".
-		// Mirrors Config.cpp's presence semantics: a key counts as present only
-		// when every parent is an object and the leaf exists and is non-null, so
-		// the warning never fires on a key the old parser would also have
-		// skipped. contains() reports false for a non-object root, which is why
-		// FindRetiredSettingKeys needs no is_object() guard of its own.
-		//
-		// Safe because every RetiredSettingKeys() entry is a fixed literal with
-		// no '/' or '~'; a future key containing either would need the pointer
-		// escaping this translation deliberately does not do.
 		[[nodiscard]] bool HasDottedKey(
 			const nlohmann::json& a_root, std::string_view a_key)
 		{
@@ -27,6 +16,49 @@ namespace SuitProtocol
 			std::replace(path.begin(), path.end(), '.', '/');
 			const nlohmann::json::json_pointer pointer{ path };
 			return a_root.contains(pointer) && !a_root.at(pointer).is_null();
+		}
+
+		[[nodiscard]] bool IsSettingKey(std::string_view a_key)
+		{
+			const auto& keys = RetiredSettingKeys();
+			return a_key == "behavior.rampDownAnticipation" ||
+			       std::find(keys.begin(), keys.end(), a_key) != keys.end();
+		}
+
+		UISettingApply ApplyBool(const nlohmann::json& a_value, bool& a_setting)
+		{
+			if (!a_value.is_boolean()) {
+				return UISettingApply::kBadValue;
+			}
+			a_setting = a_value.get<bool>();
+			return UISettingApply::kApplied;
+		}
+
+		template <class T>
+		UISettingApply ApplyNumber(const nlohmann::json& a_value, T& a_setting)
+		{
+			if (!a_value.is_number()) {
+				return UISettingApply::kBadValue;
+			}
+			a_setting = static_cast<T>(a_value.get<double>());
+			return UISettingApply::kApplied;
+		}
+
+		template <class T>
+		UISettingApply ApplyEnum(
+			const nlohmann::json& a_value,
+			T& a_setting,
+			std::optional<T> (*a_parse)(std::string_view) noexcept)
+		{
+			if (!a_value.is_string()) {
+				return UISettingApply::kBadValue;
+			}
+			const auto parsed = a_parse(a_value.get_ref<const std::string&>());
+			if (!parsed) {
+				return UISettingApply::kBadValue;
+			}
+			a_setting = *parsed;
+			return UISettingApply::kApplied;
 		}
 	}
 
@@ -60,108 +92,56 @@ namespace SuitProtocol
 		std::string_view a_valueJson,
 		LiveSettings& a_settings) noexcept
 	{
-		// "hotkeys.toggle" is a key-typed setting, so the subscribe replay
-		// delivers it here too. It carries no live state; swallow it before
-		// parsing so an empty binding never looks like a bad value.
 		if (a_key == "hotkeys.toggle") {
 			return UISettingApply::kIgnored;
 		}
-
-		// allow_exceptions = false reports failure through is_discarded()
-		// instead of throwing, so that check below IS the error path.
-		const auto value = nlohmann::json::parse(a_valueJson, nullptr, false);
-		if (value.is_discarded()) {
-			// Unparseable input for a key we do not own is still just an
-			// unknown key; only our own keys deserve the value diagnostic.
-			const auto& owned = RetiredSettingKeys();
-			const bool ours =
-				a_key == "behavior.rampDownAnticipation" ||
-				std::find(owned.begin(), owned.end(), a_key) != owned.end();
-			return ours ? UISettingApply::kBadValue : UISettingApply::kUnknownKey;
-		}
-
-		if (a_key == "mode") {
-			if (!value.is_string()) {
-				return UISettingApply::kBadValue;
-			}
-			// An unrecognized option string is a bad value, not a silent
-			// downgrade: report it so the caller keeps the current mode and
-			// logs, exactly like every other typed key here.
-			const auto mode = ParseBehaviorMode(value.get_ref<const std::string&>());
-			if (!mode) {
-				return UISettingApply::kBadValue;
-			}
-			a_settings.mode = *mode;
-		} else if (a_key == "behavior.autoUnsealWhenSafe") {
-			if (!value.is_boolean()) {
-				return UISettingApply::kBadValue;
-			}
-			a_settings.autoUnsealWhenSafe = value.get<bool>();
-		} else if (a_key == "behavior.rampDownAnticipation") {
-			if (!value.is_boolean()) {
-				return UISettingApply::kBadValue;
-			}
-			a_settings.rampDownAnticipationEnabled = value.get<bool>();
-		} else if (a_key == "behavior.safeDwellSeconds") {
-			if (!value.is_number()) {
-				return UISettingApply::kBadValue;
-			}
-			a_settings.protocol.safeDwellSeconds = value.get<double>();
-		} else if (a_key == "behavior.transitionCooldownSeconds") {
-			if (!value.is_number()) {
-				return UISettingApply::kBadValue;
-			}
-			a_settings.protocol.transitionCooldownSeconds = value.get<double>();
-		} else if (a_key == "behavior.rejectUnsafeUnseal") {
-			if (!value.is_boolean()) {
-				return UISettingApply::kBadValue;
-			}
-			a_settings.protocol.rejectUnsafeUnseal = value.get<bool>();
-		} else if (a_key == "animation.automaticStyle") {
-			if (!value.is_string()) {
-				return UISettingApply::kBadValue;
-			}
-			const auto style = ParseAnimationStyle(value.get_ref<const std::string&>());
-			if (!style) {
-				return UISettingApply::kBadValue;
-			}
-			a_settings.automaticStyle = *style;
-		} else if (a_key == "animation.manualStyle") {
-			if (!value.is_string()) {
-				return UISettingApply::kBadValue;
-			}
-			const auto style = ParseAnimationStyle(value.get_ref<const std::string&>());
-			if (!style) {
-				return UISettingApply::kBadValue;
-			}
-			a_settings.manualStyle = *style;
-		} else if (a_key == "animation.fullSpeed") {
-			if (!value.is_number()) {
-				return UISettingApply::kBadValue;
-			}
-			a_settings.fullAnimationSpeed = static_cast<float>(value.get<double>());
-		} else if (a_key == "animation.quickSpeed") {
-			if (!value.is_number()) {
-				return UISettingApply::kBadValue;
-			}
-			a_settings.quickAnimationSpeed = static_cast<float>(value.get<double>());
-		} else if (a_key == "proxy.enabled") {
-			if (!value.is_boolean()) {
-				return UISettingApply::kBadValue;
-			}
-			a_settings.helmetProxyEnabled = value.get<bool>();
-		} else {
+		if (!IsSettingKey(a_key)) {
 			return UISettingApply::kUnknownKey;
 		}
 
-		return UISettingApply::kApplied;
+		const auto value = nlohmann::json::parse(a_valueJson, nullptr, false);
+		if (value.is_discarded()) {
+			return UISettingApply::kBadValue;
+		}
+
+		if (a_key == "mode") {
+			return ApplyEnum(value, a_settings.mode, ParseBehaviorMode);
+		}
+		if (a_key == "behavior.autoUnsealWhenSafe") {
+			return ApplyBool(value, a_settings.autoUnsealWhenSafe);
+		}
+		if (a_key == "behavior.rampDownAnticipation") {
+			return ApplyBool(value, a_settings.rampDownAnticipationEnabled);
+		}
+		if (a_key == "behavior.safeDwellSeconds") {
+			return ApplyNumber(value, a_settings.protocol.safeDwellSeconds);
+		}
+		if (a_key == "behavior.transitionCooldownSeconds") {
+			return ApplyNumber(value, a_settings.protocol.transitionCooldownSeconds);
+		}
+		if (a_key == "behavior.rejectUnsafeUnseal") {
+			return ApplyBool(value, a_settings.protocol.rejectUnsafeUnseal);
+		}
+		if (a_key == "animation.automaticStyle") {
+			return ApplyEnum(value, a_settings.automaticStyle, ParseAnimationStyle);
+		}
+		if (a_key == "animation.manualStyle") {
+			return ApplyEnum(value, a_settings.manualStyle, ParseAnimationStyle);
+		}
+		if (a_key == "animation.fullSpeed") {
+			return ApplyNumber(value, a_settings.fullAnimationSpeed);
+		}
+		if (a_key == "animation.quickSpeed") {
+			return ApplyNumber(value, a_settings.quickAnimationSpeed);
+		}
+		if (a_key == "proxy.enabled") {
+			return ApplyBool(value, a_settings.helmetProxyEnabled);
+		}
+		return UISettingApply::kUnknownKey;
 	}
 
 	const std::vector<std::string>& RetiredSettingKeys()
 	{
-		// Survivors deliberately absent: proxy.profilesFile,
-		// integration.hideHelmetActorValue, integration.sealScene,
-		// integration.unsealScene.
 		static const std::vector<std::string> keys{
 			"mode",
 			"behavior.autoUnsealWhenSafe",

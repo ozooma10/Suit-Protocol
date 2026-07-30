@@ -5,9 +5,9 @@
 #include "Core/RampDownAnticipation.h"
 #include "Integration/StarfieldRuntime.h"
 
-#include <deque>
 #include <mutex>
 #include <variant>
+#include <vector>
 
 namespace SuitProtocol
 {
@@ -18,9 +18,6 @@ namespace SuitProtocol
 	public:
 		static RuntimeService& GetSingleton();
 
-		// Call from SFSE_PLUGIN_LOAD, before Initialize(). Hooks pinned to an
-		// address-library ID only bind on the build their ID was proven against;
-		// resolving one the running library lacks terminates the process.
 		void SetGameVersionVerified(bool a_verified);
 		bool Initialize();
 		void Tick();
@@ -47,28 +44,30 @@ namespace SuitProtocol
 			RE::BSTEventSource<RE::Spaceship::RampDownEvent>*) override;
 
 	private:
-		struct ToggleCommand {};
 		struct EnvironmentCommand { bool unsafe; };
 		struct CueCommand { std::int32_t handle; std::string cue; };
 		struct EndCommand { std::int32_t handle; bool success; };
 		struct InterruptCommand { InterruptReason reason; bool forceDesired; };
-		struct ReconcileCommand {};
-		struct ProxyHandCommand {};
-		struct RampDownCommand {};
-		struct ProxyStowCommand {};
-		struct ProxyClearCommand {};
-		struct HelmetDiagnosticsCommand {};
 		struct ApplySettingsCommand { LiveSettings settings; };
-		using Command = std::variant<Request, ToggleCommand, EnvironmentCommand,
-			CueCommand, EndCommand, InterruptCommand, ReconcileCommand,
-			RampDownCommand, ProxyHandCommand, ProxyStowCommand, ProxyClearCommand,
-			HelmetDiagnosticsCommand, ApplySettingsCommand>;
+
+		enum class Action : std::uint8_t
+		{
+			kToggle,
+			kReconcile,
+			kRampDown,
+			kProxyHand,
+			kProxyStow,
+			kProxyClear,
+			kHelmetDiagnostics
+		};
+
+		using Command = std::variant<Request, EnvironmentCommand, CueCommand,
+			EndCommand, InterruptCommand, ApplySettingsCommand, Action>;
 
 		RuntimeService() = default;
+		void Enqueue(Command a_command);
 		void DrainCommands();
-		// Shared by the safe-environment edge and by the settings live-apply,
-		// so enabling autoUnsealWhenSafe while already safe is not inert.
-		// Caller holds _protocolLock and has checked !_environmentUnsafe.
+		void Execute(Action a_action);
 		void SubmitAutomaticSafeUnseal();
 		[[nodiscard]] bool RegisterOSFBridge();
 		[[nodiscard]] static double NowSeconds();
@@ -79,10 +78,10 @@ namespace SuitProtocol
 		Settings                           _settings;
 		std::unique_ptr<StarfieldRuntime>  _runtime;
 		std::unique_ptr<Protocol>          _protocol;
-		mutable std::mutex                 _commandLock;
+		std::mutex                         _commandLock;
 		mutable std::mutex                 _protocolLock;
 		RampDownAnticipation               _rampDownAnticipation;
-		std::deque<Command>                _commands;
+		std::vector<Command>               _commands;
 		bool                               _gameVersionVerified{ false };
 		bool                               _environmentUnsafe{ false };
 		bool                               _bridgeInitialized{ false };
