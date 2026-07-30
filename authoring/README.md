@@ -37,9 +37,8 @@ The result is `authoring/local/SuitProtocol_HelmetAuthoring.blend`.
 - The orange `SP_Hand_Attachment_EDIT_ME` and `SP_Stow_Attachment_EDIT_ME` empties use
   the same local translation, XYZ rotation, and uniform scale fields as Suit Protocol's
   runtime profile.
-- The stow guide is parented to a captured live-game idle `C_Hips` transform. This
-  keeps its viewport placement representative of the persistent in-game proxy after
-  the unequip animation ends.
+- The stow guide is actor-root-relative. This keeps idle-pose hip rotation from
+  moving the persistent in-game proxy into the torso.
 - Unequip cues are at frame 24 (hand proxy, helmet swap, commit) and frame 89 (rear
   stow). Equip cues are also marked at frames 10 and 75.
 
@@ -58,6 +57,14 @@ backpack helper bones stay at rest):
   -P 'C:\Modding\Starfield\Suit Protocol\authoring\export_suit_preview_glb.py'
 ```
 
-The output `authoring/local/constellation_suit_preview.glb` embeds vanilla meshes: keep it
-local, never redistribute it. Load it in Studio via Animate → Preview mesh → "Load body /
-suit GLB…" — it is stored only in the browser.
+The script writes two GLBs to `authoring/local/` (both embed vanilla meshes: keep them
+local, never redistribute):
+
+- `constellation_suit_preview.glb` — the suit without the worn helmet, for Animate →
+  Preview mesh → "Load body / suit GLB…".
+- `constellation_helmet_prop_preview.glb` — the helmet GO as an identity-rooted prop for
+  Animate → Sockets & props → "Load prop GLB…". Studio sockets use the same profile
+  fields as the attachment guides here (bone-local translation, XYZ degrees, uniform
+  scale), so hand/stow values copy verbatim between the profile, this scene, and Studio.
+
+Set `INCLUDE_WORN_HELMET = True` in the script for a suit that always wears the helmet.
