@@ -595,8 +595,9 @@ HOW TO ANIMATE
 2. Work mainly at frames 0, 24, 36, 50, 75, 89, and 98.
 3. At frame 24 OSF creates a scene-owned prop under R_AnimObject1.
 4. The worn helmet remains visible until frame 36 so its active face light survives
-   the initial near-face handoff; the retimer holds the complete upper-body grip pose
-   so the worn helmet and proxy remain coincident through that frame.
+   the initial near-face handoff; the retimer holds the complete upper-body grip pose,
+   co-locates the R_AnimObject1 carrier for the swap, then eases the proxy back onto
+   its authored path.
 5. Make the right fingers close around the helmet rim/handle and keep contact stable.
 6. At frame 89 OSF destroys that prop and Suit Protocol creates a different
    persistent visual at the rear stow guide.

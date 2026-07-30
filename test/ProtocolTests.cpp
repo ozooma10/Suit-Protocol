@@ -613,7 +613,10 @@ namespace
 		CHECK(ReadFileText(root / "authoring" / "retime_helmet_handoff.py", retimer));
 		CHECK(Matches(PythonConstant(retimer, "HANDOFF_SOURCE_FRAME"), 24.0F));
 		CHECK(Matches(PythonConstant(retimer, "HANDOFF_SWAP_FRAME"), 36.0F));
+		CHECK(Matches(PythonConstant(retimer, "ALIGN_RELEASE_FRAME"), 48.0F));
 		CHECK(Matches(PythonConstant(retimer, "LAST_FRAME"), 98.0F));
+		CHECK(Matches(PythonConstant(retimer, "HELMET_ALIGN_LOCAL_OFFSET"),
+		              std::array<float, 3>{ -0.0084F, 0.1284F, -0.2235F }));
 	}
 	void TestScenePropHandoffsAllowAsyncCueDelivery()
 

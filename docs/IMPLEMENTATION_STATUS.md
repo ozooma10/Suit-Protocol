@@ -17,5 +17,5 @@
 | Hip stow | Implemented | Rigid `C_Hips` placement inheriting pelvis animation; per-helmet placement tuning remains available |
 | Player-ship ramp anticipation | Implemented, needs in-game validation | Payload-less native ramp event is gated to the current ship observed in space; generic doors remain untouched |
 | First-person visor/audio | Not started | Feedback cues already exist |
-| Flashlight preservation | Initial unequip handoff, needs in-game validation | Frames 24–36 hold the hands and proxy coincident with the live worn helmet; preservation after the visual hide still needs verified native access |
+| Flashlight preservation | Initial unequip handoff, needs in-game validation | Frames 24–36 keep the live worn helmet visible while the hand proxy carrier is co-located for the frame-36 swap; the carrier eases onto its authored path by frame 48. Preservation after the visual hide still needs verified native access |
 | OSF UI settings/hotkey | Implemented | OSF UI owns every tunable and live-applies through the command queue; settings.json is load-time-only; degrades silently when OSF UI is absent |

@@ -26,9 +26,11 @@ Run:
 
 The result is `authoring/local/SuitProtocol_HelmetAuthoring.blend`.
 The build retimes the upper-body action in memory: frame 24 is held through
-frame 36, then the remaining motion is resampled to finish at frame 98. This
-keeps the hands, animation proxy, and worn helmet coincident until the visual
-swap instead of exposing two separated helmets.
+frame 36, then the remaining motion is resampled to finish at frame 98. Because
+the source proxy is offset from the worn helmet at frame 24, the retimer also
+moves the `R_AnimObject1` carrier onto the worn helmet for the visual swap and
+eases that correction out through frame 48. The overlap therefore presents one
+helmet shell instead of two separated helmets.
 
 To export the shipped light-preserving clip directly from the verified source:
 
