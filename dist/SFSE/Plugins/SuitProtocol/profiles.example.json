@@ -4,10 +4,10 @@
     {
       "form": "ExampleMod.esm|001234",
       "profile": "standard",
-      "stow": "boostpack_right",
-      "position": [0.0, 0.0, 0.0],
-      "rotation": [0.0, 0.0, 0.0],
-      "scale": 1.0,
+      "stow": "hip_right",
+      "position": [0.128, -0.1025, -0.0065],
+      "rotation": [-52.9, 15.0, 94.45],
+      "scale": 0.915,
       "handAttachment": {
         "node": "R_Wrist",
         "position": [0.0, 0.0, 0.0],
@@ -15,10 +15,10 @@
         "scale": 1.0
       },
       "stowAttachment": {
-        "node": "C_BackPack",
-        "position": [0.0, 0.0, 0.0],
-        "rotation": [0.0, 0.0, 0.0],
-        "scale": 1.0
+        "node": "C_Hips",
+        "position": [0.128, -0.1025, -0.0065],
+        "rotation": [-52.9, 15.0, 94.45],
+        "scale": 0.915
       }
     }
   ]

@@ -63,6 +63,7 @@ namespace SuitProtocol
 		RE::BGSKeyword*                _helmetKeyword{ nullptr };
 		OSF::API::IOSFSceneAPI*        _osf{ nullptr };
 		bool                           _lastVisualSealed{ true };
+		bool                           _sceneGraphProxySupported{ false };
 		HelmetProfileSet              _profiles;
 		std::unordered_map<std::uint32_t, const HelmetProfile*> _resolvedProfiles;
 		RE::NiPointer<RE::NiAVObject> _proxy;

@@ -299,6 +299,32 @@ namespace
 		CHECK(profile.stow.scale == 1.25F);
 	}
 
+	void TestDefaultHelmetProfileUsesReadTheRoomHip()
+	{
+		const auto& profile = HelmetProfileSet::Default();
+		CHECK(profile.stow.node == "C_Hips");
+		CHECK(profile.stow.position[0] == 0.128F);
+		CHECK(profile.stow.position[1] == -0.1025F);
+		CHECK(profile.stow.position[2] == -0.0065F);
+		CHECK(profile.stow.rotation[0] == -52.9F);
+		CHECK(profile.stow.rotation[1] == 15.0F);
+		CHECK(profile.stow.rotation[2] == 94.45F);
+		CHECK(profile.stow.scale == 0.915F);
+
+		std::istringstream input{ R"json(
+		{
+		  "schema": 1,
+		  "profiles": [
+		    { "form": "Starfield.esm|005678", "stow": "hip_right" }
+		  ]
+		})json" };
+		HelmetProfileSet profiles;
+		std::string error;
+		CHECK(profiles.Load(input, error));
+		CHECK(profiles.Profiles().front().stow.node == "C_Hips");
+		CHECK(profiles.Profiles().front().stow.scale == 0.915F);
+	}
+
 	void TestHelmetProfilesRejectDuplicates()
 	{
 		std::istringstream input{ R"json(
@@ -329,6 +355,7 @@ int main()
 	TestStaleCueIsIgnored();
 	TestTransientProxyCueCleansHandProxy();
 	TestHelmetProfilesLoadLegacyAndExplicitAttachments();
+	TestDefaultHelmetProfileUsesReadTheRoomHip();
 	TestHelmetProfilesRejectDuplicates();
 	std::cout << "Suit Protocol core tests: PASS\n";
 	return 0;

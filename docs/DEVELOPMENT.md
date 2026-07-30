@@ -22,7 +22,7 @@ game / auto-hide mod / manual API
               |
        equipped ARMO Clone3D
               |
-        R_Wrist / C_BackPack
+          R_Wrist / C_Hips
 ```
 
 The core never calls Starfield or OSF directly. `IRuntime` is the only side
@@ -65,8 +65,9 @@ cgf "SuitProtocolNative.DebugClearProxies"
 ```
 
 Inspect `Suit Protocol.log` after each command. Do not tune transforms until the
-log confirms a clone and the intended target node. Zero transforms deliberately
-place the model at the attachment-node origin.
+log confirms a clone and the intended target node. The standard stow transform
+uses Read the Room's pelvis placement translated to Starfield's `C_Hips` node,
+with Skyrim/IED position units converted to Starfield's meter-scale skeleton.
 
 `TESBoundObject::Clone3D` provides the smallest safe detached-object spike, but
 it may expose an inventory/world model rather than the worn ARMA geometry and
@@ -76,8 +77,8 @@ a reference, touch inventory, or detach a node owned by vanilla.
 
 ## Next technical spikes
 
-1. Validate `Clone3D`, `R_Wrist`, and `C_BackPack` with one vanilla helmet, then
-   tune that helmet in `profiles.json`.
+1. Validate `Clone3D`, `R_Wrist`, and `C_Hips` with representative helmets, then
+   tune outliers in `profiles.json`.
 2. If `Clone3D` has no usable visual, add a verified asynchronous BSModelDB/ARMA
    loader rather than calling unknown relocations.
 3. Verify cleanup across equipment changes, cell transitions, save/load, and

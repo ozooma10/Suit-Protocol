@@ -22,9 +22,9 @@ every interruption to a valid state.
 - Load reconciliation and transient-proxy cleanup seams.
 - Manual/external native Papyrus API.
 - Worn helmet discovery through biped slot 36 plus the vanilla helmet keyword.
-- A conservative detached-proxy spike using the equipped armor's `Clone3D`
-  representation, exact smart-pointer ownership, and `R_Wrist`/`C_BackPack`
-  attachment nodes.
+- A detached proxy using the equipped armor's verified world-model `Clone3D`
+  representation, fingerprinted scene-graph operations, exact smart-pointer
+  ownership, and `R_Wrist`/`C_Hips` attachment nodes.
 - Equipment-change and player-3D invalidation cleanup for owned proxies.
 - Validated JSON helmet profiles with per-form classification and independent
   hand/stow transforms.
@@ -54,8 +54,8 @@ requires changing the tested transaction logic.
 ## Helmet profiles
 
 `Data/SFSE/Plugins/SuitProtocol/profiles.json` is optional. Unknown helmets use
-the standard fallback (`R_Wrist` for the hand and `C_BackPack` for stow, with
-identity transforms). See `profiles.example.json` for the schema.
+the standard fallback: `R_Wrist` for the hand and a Read-the-Room-style
+`C_Hips` placement for stow. See `profiles.example.json` for the schema.
 
 A profile `form` may be an editor ID, a full runtime FormID, or
 `Plugin.esm|LocalFormID`. The current CommonLibSF `TESFile` layout cannot resolve

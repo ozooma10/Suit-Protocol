@@ -31,7 +31,12 @@ namespace SuitProtocol
 		std::string       form;
 		HelmetProfileKind kind{ HelmetProfileKind::kStandard };
 		ProxyAttachment   hand{ .node = "R_Wrist" };
-		ProxyAttachment   stow{ .node = "C_BackPack" };
+		ProxyAttachment   stow{
+			.node = "C_Hips",
+			.position = { 0.128F, -0.1025F, -0.0065F },
+			.rotation = { -52.9F, 15.0F, 94.45F },
+			.scale = 0.915F
+		};
 
 		[[nodiscard]] bool SupportsProxy() const noexcept
 		{

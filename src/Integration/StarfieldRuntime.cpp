@@ -1,6 +1,7 @@
 #include "Integration/StarfieldRuntime.h"
 
 #include "RE/B/BSScriptUtil.h"
+#include "Util/SceneGraph.h"
 
 namespace SuitProtocol
 {
@@ -136,6 +137,14 @@ namespace SuitProtocol
 				_spacesuitHelmetKeyword != nullptr, _helmetKeyword != nullptr);
 		}
 
+		std::string sceneGraphError;
+		_sceneGraphProxySupported = OSF::RE::EnsureResolved(&sceneGraphError);
+		if (_sceneGraphProxySupported) {
+			REX::INFO("[Proxy] verified scene-graph API: {}", OSF::RE::StatusText());
+		} else if (_settings.helmetProxyEnabled) {
+			REX::ERROR("[Proxy] disabled: {}", sceneGraphError);
+		}
+
 		LoadHelmetProfiles();
 		AcquireOSF();
 		_lastVisualSealed = VisualSealed();
@@ -160,6 +169,10 @@ namespace SuitProtocol
 		_resolvedProfiles.clear();
 		if (!_settings.helmetProxyEnabled) {
 			REX::INFO("[Proxy] helmet proxy support disabled by settings");
+			return;
+		}
+		if (!_sceneGraphProxySupported) {
+			REX::WARN("[Proxy] helmet proxy support is unavailable on this runtime");
 			return;
 		}
 
@@ -328,7 +341,7 @@ namespace SuitProtocol
 
 	bool StarfieldRuntime::EnsureProxy()
 	{
-		if (!_settings.helmetProxyEnabled) {
+		if (!_settings.helmetProxyEnabled || !_sceneGraphProxySupported) {
 			return false;
 		}
 		auto* player = RE::PlayerCharacter::GetSingleton();
@@ -357,14 +370,11 @@ namespace SuitProtocol
 		}
 
 		RE::NiPointer<RE::NiAVObject> clone;
-		helmet->Clone3D(player, clone);
-		if (!clone) {
-			REX::WARN("[Proxy] Clone3D returned no visual for helmet {:08X}; ARMA model loading is required for this helmet",
-				helmet->formID);
-			return false;
-		}
-		if (clone->parent) {
-			REX::ERROR("[Proxy] Clone3D returned an already-parented object; refusing to take ownership");
+		std::string cloneError;
+		if (!OSF::RE::CreateEquippedHelmetVisual(
+				player, helmet, clone, &cloneError)) {
+			REX::WARN("[Proxy] helmet {:08X} visual creation failed: {}",
+				helmet->formID, cloneError);
 			return false;
 		}
 
@@ -393,14 +403,17 @@ namespace SuitProtocol
 
 	bool StarfieldRuntime::DetachProxy()
 	{
-		if (!_proxy || !_proxy->parent) {
+		if (!_proxy) {
 			return true;
 		}
-		RE::NiPointer<RE::NiNode> parent{ _proxy->parent };
-		parent->RemoveChild(_proxy.get());
-		if (_proxy->parent == parent.get()) {
-			REX::WARN("[Proxy] parent '{}' did not detach owned proxy",
-				parent->name.c_str());
+		auto* parent = OSF::RE::GetParent(_proxy.get());
+		if (!parent) {
+			return true;
+		}
+
+		std::string error;
+		if (!OSF::RE::DetachChild(parent, _proxy.get(), &error)) {
+			REX::ERROR("[Proxy] DetachChild failed: {}", error);
 			return false;
 		}
 		return true;
@@ -428,15 +441,22 @@ namespace SuitProtocol
 			return false;
 		}
 
-		if (_proxy->parent != targetNode) {
-			(void) DetachProxy();
-			if (_proxy->parent) {
+		auto* currentParent = OSF::RE::GetParent(_proxy.get());
+		if (currentParent != targetNode) {
+			ApplyTransform(*_proxy, a_attachment);
+
+			std::string error;
+			const bool attached = currentParent ?
+				OSF::RE::Reparent(_proxy.get(), targetNode, &error) :
+				OSF::RE::AttachChild(targetNode, _proxy.get(), &error);
+			if (!attached) {
+				REX::ERROR("[Proxy] {}('{}') failed: {}",
+					currentParent ? "Reparent" : "AttachChild",
+					a_attachment.node, error);
 				return false;
 			}
-			ApplyTransform(*_proxy, a_attachment);
-			targetNode->AddChild(_proxy.get());
-			if (_proxy->parent != targetNode) {
-				REX::ERROR("[Proxy] AddChild('{}') did not parent the cloned helmet",
+			if (OSF::RE::GetParent(_proxy.get()) != targetNode) {
+				REX::ERROR("[Proxy] verified attachment to '{}' did not retain the expected parent",
 					a_attachment.node);
 				return false;
 			}

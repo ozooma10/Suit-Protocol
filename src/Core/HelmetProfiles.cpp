@@ -98,7 +98,7 @@ namespace SuitProtocol
 				return "C_BackPack";
 			}
 			if (a_value == "hip_right") {
-				return "C_Waist";
+				return "C_Hips";
 			}
 			return std::string{ a_value };
 		}

@@ -12,7 +12,7 @@
     {
       "name": "player",
       "poseMode": "additive",
-      "poseWeight": 1.0,
+      "poseWeight": 1,
       "preserveBones": [
         "Root_",
         "Root",
@@ -36,7 +36,9 @@
         "R_Calf",
         "R_CalfMass",
         "R_Foot",
-        "R_Toe"
+        "R_Toe",
+        "L_Clavicle",
+        "R_Clavicle"
       ]
     }
   ],
@@ -55,9 +57,9 @@
             }
           ],
           "cue": [
-            { "at": 0.1010, "id": "suitprotocol.proxy.show_hand" },
+	            { "at": 0.1010, "id": "suitprotocol.proxy.show_hand" },
             { "at": 0.7576, "id": "suitprotocol.helmet.show_head" },
-            { "at": 0.7576, "id": "suitprotocol.proxy.clear_transient" },
+	            { "at": 0.7576, "id": "suitprotocol.proxy.clear_transient" },
             { "at": 0.7576, "id": "suitprotocol.transition.commit" },
             { "at": 0.7576, "id": "suitprotocol.audio.seal" }
           ]
@@ -78,11 +80,11 @@
             }
           ],
           "cue": [
-            { "at": 0.2424, "id": "suitprotocol.proxy.show_hand" },
+	            { "at": 0.2424, "id": "suitprotocol.proxy.show_hand" },
             { "at": 0.2424, "id": "suitprotocol.helmet.hide_head" },
             { "at": 0.2424, "id": "suitprotocol.transition.commit" },
-            { "at": 0.2424, "id": "suitprotocol.audio.unseal" },
-            { "at": 0.8990, "id": "suitprotocol.proxy.attach_stow" }
+	            { "at": 0.2424, "id": "suitprotocol.audio.unseal" },
+	            { "at": 0.8990, "id": "suitprotocol.proxy.attach_stow" }
           ]
         }
       ]
