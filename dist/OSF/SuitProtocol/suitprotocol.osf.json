@@ -41,7 +41,7 @@
               },
               "node": "R_AnimObject1",
               "position": [0.0, 0.0, 0.0],
-              "rotation": [0.0, 90.0, 0.0],
+              "rotation": [0.0, -90.0, 0.0],
               "scale": 1.0
             },
             { "at": 0.7576, "type": "osf.prop.destroy", "prop": "helmet" }
@@ -81,7 +81,7 @@
               },
               "node": "R_AnimObject1",
               "position": [0.0, 0.0, 0.0],
-              "rotation": [0.0, 90.0, 0.0],
+              "rotation": [0.0, -90.0, 0.0],
               "scale": 1.0
             },
             { "at": 0.8990, "type": "osf.prop.destroy", "prop": "helmet" }

@@ -159,6 +159,14 @@ Do not "fix" an authored angle by flipping its sign in the file. If a new angle
 comes out mirrored, the convention regressed, and the fix belongs in
 `RotationFromDegrees`.
 
+OSF Animation's `osf.prop.attach` path (`PropService::RotationFromDegrees`)
+carries the same transpose since 2026-07-30, so a rotation triple means the same
+thing in a helmet profile, in `suitprotocol.osf.json`, in Blender, and in
+Studio. Before that fix the scene file compensated by hand — the hand prop's
+`(0, +90, 0)` meant the corrected side's `(0, -90, 0)` — so any pre-fix OSF
+scene rotation found in history needs the multi-axis re-derivation warning
+above, not a sign flip.
+
 `TESBoundObject::Clone3D` provides the smallest safe detached-object spike, but
 it may expose an inventory/world model rather than the worn ARMA geometry and
 may return no visual for armor without an inventory representation. The runtime
