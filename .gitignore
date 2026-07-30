@@ -1,0 +1,12 @@
+.vs/
+.vscode/
+.xmake/
+build/
+compile_commands.json
+vsxmake*/
+*.user
+*.VC.db
+*.VC.opendb
+
+*.pex
+release

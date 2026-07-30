@@ -1,0 +1,22 @@
+{
+  "mode": "follow_game",
+  "behavior": {
+    "autoUnsealWhenSafe": false,
+    "safeDwellSeconds": 1.5,
+    "transitionCooldownSeconds": 0.4,
+    "rejectUnsafeUnseal": true
+  },
+  "animation": {
+    "automaticStyle": "full",
+    "manualStyle": "full",
+    "fullSpeed": 1.0,
+    "quickSpeed": 3.5,
+    "lockPlayerForFull": true
+  },
+  "integration": {
+    "hideHelmetActorValue": "ActorShouldHideSpacesuitHelmetCosmeticBreathable_AV",
+    "sealScene": "suitprotocol.transition.seal",
+    "unsealScene": "suitprotocol.transition.unseal"
+  }
+}
+

@@ -1,0 +1,65 @@
+#pragma once
+
+#include "Core/Runtime.h"
+
+#include <limits>
+#include <optional>
+#include <string_view>
+
+namespace SuitProtocol
+{
+	class Protocol
+	{
+	public:
+		explicit Protocol(IRuntime& a_runtime, ProtocolConfig a_config = {});
+
+		void Submit(Request a_request);
+		void Tick(const Context& a_context);
+		void OnCue(std::int32_t a_sceneHandle, std::string_view a_cue);
+		void OnSceneEnd(std::int32_t a_sceneHandle, bool a_runtimeSucceeded);
+		void Interrupt(InterruptReason a_reason, bool a_forceDesired = false);
+		void Reconcile(std::optional<TargetState> a_forcedState = std::nullopt);
+
+		[[nodiscard]] Status GetStatus() const;
+
+	private:
+		struct Snapshot
+		{
+			TargetState  stable{ TargetState::kSealed };
+			bool         visualSealed{ true };
+			bool         flashlightEnabled{ false };
+			std::uint32_t helmetForm{ 0 };
+		};
+
+		struct Transition
+		{
+			Request      request;
+			Snapshot     snapshot;
+			std::int32_t sceneHandle{ 0 };
+			bool         committed{ false };
+		};
+
+		[[nodiscard]] bool CanStart(const Request& a_request, const Context& a_context);
+		void Start(const Request& a_request, const Context& a_context);
+		void Commit(Transition& a_transition);
+		void Finish(TargetState a_target);
+		void Abort(bool a_forceDesired);
+		void CleanupTransition(const Transition& a_transition);
+		void Queue(Request a_request);
+		[[nodiscard]] static bool AtLeast(Priority a_lhs, Priority a_rhs);
+
+		IRuntime&                 _runtime;
+		ProtocolConfig            _config;
+		Phase                     _phase{ Phase::kReconciling };
+		TargetState               _stable{ TargetState::kSealed };
+		TargetState               _desired{ TargetState::kSealed };
+		std::optional<Request>     _pending;
+		std::optional<Transition>  _active;
+		std::uint64_t              _nextSerial{ 1 };
+		double                     _safeSince{ -1.0 };
+		double                     _lastFinishAt{ -std::numeric_limits<double>::infinity() };
+		double                     _lastTickAt{ 0.0 };
+		bool                       _unsafe{ false };
+	};
+}
+

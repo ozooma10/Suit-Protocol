@@ -1,0 +1,14 @@
+{
+  "schema": 1,
+  "profiles": [
+    {
+      "form": "ExampleMod.esm|001234",
+      "profile": "standard",
+      "stow": "boostpack_right",
+      "position": [0.0, 2.1, -1.4],
+      "rotation": [8.0, 94.0, 12.0],
+      "scale": 1.0
+    }
+  ]
+}
+

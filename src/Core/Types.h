@@ -1,0 +1,123 @@
+#pragma once
+
+#include <cstdint>
+#include <optional>
+#include <string>
+
+namespace SuitProtocol
+{
+	enum class TargetState : std::uint8_t
+	{
+		kUnsealed,
+		kSealed
+	};
+
+	enum class Phase : std::uint8_t
+	{
+		kUnsealed,
+		kSealing,
+		kSealed,
+		kUnsealing,
+		kReconciling
+	};
+
+	enum class RequestReason : std::uint8_t
+	{
+		kUnsafeEnvironment,
+		kManual,
+		kCombat,
+		kExternalPolicy,
+		kAutomaticSafeArea,
+		kCosmetic
+	};
+
+	enum class Priority : std::uint8_t
+	{
+		kVeryLow = 10,
+		kLow = 20,
+		kMedium = 30,
+		kMediumHigh = 40,
+		kHigh = 50,
+		kCritical = 60
+	};
+
+	enum class AnimationStyle : std::uint8_t
+	{
+		kFull,
+		kQuick,
+		kInstant
+	};
+
+	enum class InterruptReason : std::uint8_t
+	{
+		kMovement,
+		kHit,
+		kCombat,
+		kWeaponDrawn,
+		kCellChanged,
+		kEquipmentChanged,
+		kLoading,
+		kExternalScene
+	};
+
+	struct Request
+	{
+		TargetState    target{ TargetState::kSealed };
+		RequestReason  reason{ RequestReason::kExternalPolicy };
+		Priority       priority{ Priority::kMedium };
+		AnimationStyle style{ AnimationStyle::kFull };
+		std::uint64_t  serial{ 0 };
+	};
+
+	struct Context
+	{
+		double nowSeconds{ 0.0 };
+		bool   environmentUnsafe{ false };
+		bool   playerStable{ true };
+		bool   animationAvailable{ true };
+		bool   loading{ false };
+	};
+
+	struct ProtocolConfig
+	{
+		double safeDwellSeconds{ 1.5 };
+		double transitionCooldownSeconds{ 0.4 };
+		bool   rejectUnsafeUnseal{ true };
+	};
+
+	struct Status
+	{
+		Phase                 phase{ Phase::kReconciling };
+		TargetState           stable{ TargetState::kSealed };
+		TargetState           desired{ TargetState::kSealed };
+		std::int32_t          sceneHandle{ 0 };
+		bool                  committed{ false };
+		bool                  transitioning{ false };
+		std::optional<Request> pending;
+	};
+
+	[[nodiscard]] constexpr Priority DefaultPriority(RequestReason a_reason)
+	{
+		switch (a_reason) {
+		case RequestReason::kUnsafeEnvironment:
+			return Priority::kCritical;
+		case RequestReason::kManual:
+			return Priority::kHigh;
+		case RequestReason::kCombat:
+			return Priority::kMediumHigh;
+		case RequestReason::kExternalPolicy:
+			return Priority::kMedium;
+		case RequestReason::kAutomaticSafeArea:
+			return Priority::kLow;
+		case RequestReason::kCosmetic:
+		default:
+			return Priority::kVeryLow;
+		}
+	}
+
+	[[nodiscard]] constexpr bool IsSealed(TargetState a_state)
+	{
+		return a_state == TargetState::kSealed;
+	}
+}
+
