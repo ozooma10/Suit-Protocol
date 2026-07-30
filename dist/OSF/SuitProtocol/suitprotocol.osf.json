@@ -11,35 +11,13 @@
   "roles": [
     {
       "name": "player",
-      "poseMode": "additive",
-      "poseWeight": 1,
-      "preserveBones": [
-        "Root_",
-        "Root",
-        "COM",
-        "C_Hips",
-        "C_Waist",
-        "L_Butt",
-        "L_Thigh",
-        "L_Thigh_Twist",
-        "L_Thigh_Twist1",
-        "L_Knee",
-        "L_Calf",
-        "L_CalfMass",
-        "L_Foot",
-        "L_Toe",
-        "R_Butt",
-        "R_Thigh",
-        "R_Thigh_Twist",
-        "R_Thigh_Twist1",
-        "R_Knee",
-        "R_Calf",
-        "R_CalfMass",
-        "R_Foot",
-        "R_Toe",
-        "L_Clavicle",
-        "R_Clavicle"
-      ]
+      // Named driven-bone whitelist (OSF Animation > 1.4.0): the clip OWNS the arm/chest/head
+      // chain absolutely while the engine keeps full ownership of the pelvis/legs — the
+      // Read-the-Room behavior-graph look. The feathered spine seam (C_Spine 0.25 -> C_Chest 1.0)
+      // lets run/walk torso sway survive under the gesture. This replaces the previous
+      // additive + lower-body preserveBones blacklist, whose delta-over-locomotion math left
+      // the arms visibly still "running" during the transition.
+      "mask": "upperBody"
     }
   ],
   "scenes": [

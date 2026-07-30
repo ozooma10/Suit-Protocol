@@ -16,7 +16,9 @@ every interruption to a valid state.
   `ActorShouldHideSpacesuitHelmetCosmeticBreathable`; no equip/unequip calls.
 - OSF Animation native scene startup plus asynchronous Papyrus cue/end bridge.
 - Locomotion-friendly playback: OSF leaves the vanilla camera and player input
-  alone while a lower-body preserve mask keeps movement engine-driven.
+  alone while the scene role's named `"mask": "upperBody"` drives only the
+  arm/chest/head chain — movement stays engine-driven and the transition plays
+  over walking or running instead of fighting it.
 - Follow-Game observation: an external display-policy change is restored,
   animated, and committed.
 - Load reconciliation and transient-proxy cleanup seams.
@@ -72,7 +74,10 @@ proxy.
 
 - Starfield 1.16.244 (the build currently verified by the local CommonLibSF).
 - A matching SFSE and Address Library.
-- OSF Animation with native Scene API ABI 1.2 or later.
+- OSF Animation with native Scene API ABI 1.2 or later, and named bone-mask
+  role support (`"mask": "upperBody"`, first available after OSF Animation
+  1.4.0) — an older OSF ignores the mask and would freeze the whole body
+  during transitions.
 - XMake 3.0+ and a C++23 MSVC toolchain to build.
 - CommonLibSF beside this directory, or `COMMONLIBSF_PATH` set to its checkout.
 

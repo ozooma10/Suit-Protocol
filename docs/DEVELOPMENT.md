@@ -92,7 +92,8 @@ a reference, touch inventory, or detach a node owned by vanilla.
    loader rather than calling unknown relocations.
 3. Verify cleanup across equipment changes, cell transitions, save/load, and
    player 3D regeneration.
-4. Replace the temporary salute scenes with authored additive clips and align
+4. Replace the temporary salute scenes with authored upper-body clips (played
+   absolutely under the role's `"mask": "upperBody"` whitelist) and align
    their prop-hand pose to the tuned profile.
 5. Add ship transition registration only after a reliable player-ship exit
    discovery spike. Unknown doors must remain untouched.
