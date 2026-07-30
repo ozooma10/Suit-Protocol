@@ -8,6 +8,7 @@ namespace SuitProtocol
 	namespace
 	{
 		constexpr std::array kZoneNames{
+			"environmentProbe",
 			"drainCommands",
 			"proxyMaintenance",
 			"availabilityCheck",

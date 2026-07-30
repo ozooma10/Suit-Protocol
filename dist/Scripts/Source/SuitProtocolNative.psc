@@ -8,7 +8,7 @@ bool Function RequestState(bool abSealed, int aiReason = 3, int aiPriority = 30,
 
 bool Function ToggleManual() Global Native
 Function SetEnvironmentUnsafe(bool abUnsafe) Global Native
-; Environment: 0 unknown, 1 breathable, 2 exposed
+; Environment: 0 release to automatic classifier, 1 explicit breathable, 2 explicit exposed
 Function SetEnvironmentState(int aiEnvironment) Global Native
 
 ; Called only by SuitProtocol_OSFBridge.

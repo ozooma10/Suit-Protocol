@@ -1,6 +1,7 @@
 #include "Integration/StarfieldRuntime.h"
 
 #include "RE/B/BSScriptUtil.h"
+#include "RE/S/Script.h"
 #include "Util/FrameProfiler.h"
 #include "Util/SceneGraph.h"
 
@@ -13,6 +14,10 @@ namespace SuitProtocol
 		constexpr std::string_view kSpacesuitHelmetKeywordEditorID =
 			"ArmorTypeSpacesuitHelmet";
 		constexpr std::string_view kHelmetKeywordEditorID = "ArmorTypeHelmet";
+		constexpr std::string_view kNotSealedEnvironmentKeywordEditorID =
+			"ENV_Loc_NotSealedEnvironment";
+		constexpr std::string_view kBreathableAtmosphereConditionEditorID =
+			"ENV_CND_NotSealedLocationDoorScript_BreathableAtmosphere";
 		constexpr float kDegreesToRadians = 0.01745329251994329577F;
 		// ~1s at 60fps. A stat call is cheap, but not cheap enough to run on
 		// every frame of a game that also has to render.
@@ -34,6 +39,34 @@ namespace SuitProtocol
 		[[nodiscard]] bool EqualNoCase(
 			std::string_view a_lhs, std::string_view a_rhs)
 		{
+		[[nodiscard]] const char* FormEditorID(const RE::TESForm* a_form)
+		{
+			const char* editorID = a_form ? a_form->GetFormEditorID() : nullptr;
+			return editorID && *editorID ? editorID : "<none>";
+		}
+
+		[[nodiscard]] bool HasKeywordInLocationHierarchy(
+			RE::BGSLocation* a_location, RE::BGSKeyword* a_keyword)
+		{
+			if (!a_keyword) {
+				return false;
+			}
+
+			// Location parent chains are expected to be shallow. The cap also
+			// protects diagnostics/classification from malformed mod data.
+			for (std::uint8_t depth = 0; a_location && depth < 32; ++depth) {
+				if (a_location->HasKeyword(a_keyword)) {
+					return true;
+				}
+				auto* parent = a_location->parentLocation.get();
+				if (parent == a_location) {
+					break;
+				}
+				a_location = parent;
+			}
+			return false;
+		}
+
 			if (a_lhs.size() != a_rhs.size()) {
 				return false;
 			}
@@ -192,6 +225,24 @@ namespace SuitProtocol
 		std::string sceneGraphError;
 		_sceneGraphProxySupported = OSF::RE::EnsureResolved(&sceneGraphError);
 		if (_sceneGraphProxySupported) {
+		_notSealedEnvironmentKeyword =
+			RE::TESForm::LookupByEditorID<RE::BGSKeyword>(RE::BSFixedString(
+				kNotSealedEnvironmentKeywordEditorID.data()));
+		_breathableAtmosphereCondition =
+			RE::TESForm::LookupByEditorID<RE::BGSConditionForm>(RE::BSFixedString(
+				kBreathableAtmosphereConditionEditorID.data()));
+		if (!_notSealedEnvironmentKeyword || !_breathableAtmosphereCondition) {
+			REX::WARN(
+				"[Environment] vanilla forms incomplete: not-sealed keyword={} atmosphere condition={}",
+				_notSealedEnvironmentKeyword != nullptr,
+				_breathableAtmosphereCondition != nullptr);
+		} else {
+			REX::INFO(
+				"[Environment] vanilla not-sealed keyword {:08X} and atmosphere condition {:08X} resolved",
+				_notSealedEnvironmentKeyword->formID,
+				_breathableAtmosphereCondition->formID);
+		}
+
 			REX::INFO("[Proxy] verified scene-graph API: {}", OSF::RE::StatusText());
 		} else if (_settings.helmetProxyEnabled) {
 			REX::ERROR("[Proxy] disabled: {}", sceneGraphError);
@@ -495,6 +546,128 @@ namespace SuitProtocol
 	bool StarfieldRuntime::VisualSealed() const
 	{
 		auto* player = RE::PlayerCharacter::GetSingleton();
+	EnvironmentIdentity StarfieldRuntime::ReadEnvironmentIdentity() const
+	{
+		EnvironmentIdentity result;
+		auto* player = RE::PlayerCharacter::GetSingleton();
+		if (!player) {
+			return result;
+		}
+
+		auto* ship = player->GetSpaceship(false);
+		result.cellFormID = player->parentCell ? player->parentCell->formID : 0;
+		result.locationFormID =
+			player->currentLocation ? player->currentLocation->formID : 0;
+		result.shipFormID = ship ? ship->formID : 0;
+		return result;
+	}
+
+	EnvironmentProbe StarfieldRuntime::ProbeEnvironment() const
+	{
+		EnvironmentProbe result;
+		auto* player = RE::PlayerCharacter::GetSingleton();
+		if (!player) {
+			return result;
+		}
+
+		result.playerPresent = true;
+		auto* cell = player->parentCell;
+		auto* location = player->currentLocation;
+		auto* ship = player->GetSpaceship(false);
+		result.identity = {
+			.cellFormID = cell ? cell->formID : 0,
+			.locationFormID = location ? location->formID : 0,
+			.shipFormID = ship ? ship->formID : 0
+		};
+
+		if (cell) {
+			result.cellAttached = cell->IsAttached();
+			result.cellInterior = cell->IsInterior();
+			result.cellExterior = cell->IsExterior();
+			result.usesPlanetGravity = cell->UsesPlanetGravity();
+			result.worldspaceFormID =
+				cell->cellWorldspace ? cell->cellWorldspace->formID : 0;
+		}
+
+		if (_hideHelmetAV) {
+			result.vanillaHideValue = player->GetActorValue(*_hideHelmetAV);
+		}
+		result.locationNotSealed = HasKeywordInLocationHierarchy(
+			location, _notSealedEnvironmentKeyword);
+
+		if (ship) {
+			result.shipNotSealed =
+				_notSealedEnvironmentKeyword &&
+				ship->HasKeyword(_notSealedEnvironmentKeyword);
+			result.shipInSpace = ship->IsInSpace(true);
+		}
+
+		// Bethesda uses this same condition form to decide whether an exterior
+		// door's location needs ENV_Loc_NotSealedEnvironment. Its negative
+		// result only proves exposure in an exterior cell; a sealed interior on
+		// an airless planet remains deliberately UNKNOWN unless another signal
+		// confirms it. Starfield.esm form 0x20E1D9 has one outer CTDA, which
+		// delegates the complete atmosphere test to
+		// ENV_CND_InBreathableAtmosphere_Any (0x23C7B8), so evaluating the head
+		// evaluates the complete outer condition form.
+		if (result.cellExterior && _breathableAtmosphereCondition &&
+			_breathableAtmosphereCondition->conditions.head) {
+			RE::ConditionCheckParams params{};
+			params.actionRef.reset(player);
+			result.breathablePlanetAtmosphere =
+				_breathableAtmosphereCondition->conditions.head->IsTrue(params);
+		}
+
+		return result;
+	}
+
+	void StarfieldRuntime::LogEnvironmentDiagnostics(
+		const EnvironmentProbe& a_probe) const
+	{
+		auto* cell = a_probe.identity.cellFormID ?
+			RE::TESForm::LookupByID<RE::TESObjectCELL>(
+				a_probe.identity.cellFormID) : nullptr;
+		auto* location = a_probe.identity.locationFormID ?
+			RE::TESForm::LookupByID<RE::BGSLocation>(
+				a_probe.identity.locationFormID) : nullptr;
+		auto* worldspace = a_probe.worldspaceFormID ?
+			RE::TESForm::LookupByID<RE::TESWorldSpace>(
+				a_probe.worldspaceFormID) : nullptr;
+		auto* ship = a_probe.identity.shipFormID ?
+			RE::TESForm::LookupByID<RE::TESObjectREFR>(
+				a_probe.identity.shipFormID) : nullptr;
+		const char* atmosphere = a_probe.breathablePlanetAtmosphere ?
+			(*a_probe.breathablePlanetAtmosphere ?
+				"BREATHABLE" : "NOT_BREATHABLE") :
+			"UNAVAILABLE";
+
+		REX::INFO(
+			"[EnvironmentProbe] player={} cell={:08X} '{}' location={:08X} '{}' "
+			"worldspace={:08X} '{}' ship={:08X} '{}'",
+			a_probe.playerPresent,
+			a_probe.identity.cellFormID, FormEditorID(cell),
+			a_probe.identity.locationFormID, FormEditorID(location),
+			a_probe.worldspaceFormID, FormEditorID(worldspace),
+			a_probe.identity.shipFormID, FormEditorID(ship));
+		REX::INFO(
+			"[EnvironmentProbe] cell attached={} interior={} exterior={} "
+			"planetGravity={} atmosphere={} locationNotSealed={} "
+			"shipNotSealed={}",
+			a_probe.cellAttached,
+			a_probe.cellInterior,
+			a_probe.cellExterior,
+			a_probe.usesPlanetGravity,
+			atmosphere,
+			a_probe.locationNotSealed,
+			a_probe.shipNotSealed);
+		REX::INFO(
+			"[EnvironmentProbe] ship inSpace={} "
+			"vanillaHideAV={:.3f} visual={}",
+			a_probe.shipInSpace,
+			a_probe.vanillaHideValue,
+			a_probe.vanillaHideValue < 0.5F ? "SEALED" : "UNSEALED");
+	}
+
 		if (!player || !_hideHelmetAV) {
 			return _lastVisualSealed;
 		}

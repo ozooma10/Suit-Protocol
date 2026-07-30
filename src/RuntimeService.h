@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Config.h"
+#include "Core/EnvironmentClassifier.h"
 #include "Core/Protocol.h"
 #include "Core/RampDownAnticipation.h"
 #include "Integration/StarfieldRuntime.h"
@@ -74,6 +75,12 @@ namespace SuitProtocol
 		void DrainCommands();
 		void Execute(Action a_action);
 		void SubmitAutomaticSafeUnseal();
+		void ApplyEnvironmentClassification(
+			const EnvironmentClassification& a_classification);
+		void ReclassifyEnvironment();
+		void UpdateEnvironmentProbe(
+			const EnvironmentProbe& a_probe, bool a_identityChanged);
+		void ResetEnvironmentEvidence();
 		[[nodiscard]] bool RegisterOSFBridge();
 		[[nodiscard]] static double NowSeconds();
 		void QueueRampDown();
@@ -89,8 +96,15 @@ namespace SuitProtocol
 		mutable std::mutex                 _protocolLock;
 		RampDownAnticipation               _rampDownAnticipation;
 		std::vector<Command>               _commands;
+		std::optional<EnvironmentClass>     _explicitEnvironment;
+		EnvironmentSource                   _environmentSource{ EnvironmentSource::kUnknown };
+		EnvironmentIdentity                 _environmentIdentity;
+		EnvironmentProbe                    _environmentProbe;
 		bool                               _gameVersionVerified{ false };
 		EnvironmentClass                   _environmentClass{ EnvironmentClass::kUnknown };
+		std::uint16_t                      _environmentProbeCountdown{ 0 };
+		bool                               _haveEnvironmentProbe{ false };
+		bool                               _vanillaBreathableEvidence{ false };
 		bool                               _bridgeInitialized{ false };
 		bool                               _protocolDiagnosticsFollowup{ false };
 		bool                               _initialized{ false };

@@ -37,6 +37,35 @@ space, consumes one event per landing, and resets on reconciliation. The event
 queues a medium-high quick seal; the external unsafe-environment path remains
 the critical instant fallback. No door activation or exit interception is used.
 
+The environment classifier is deliberately proof-driven. Its precedence is:
+
+1. Explicit non-`UNKNOWN` API report.
+2. Bethesda's dynamic `ENV_Loc_NotSealedEnvironment` keyword on the current
+   location hierarchy or owning ship reference.
+3. Bethesda's
+   `ENV_CND_NotSealedLocationDoorScript_BreathableAtmosphere` condition, but
+   only while the player cell is exterior. A false planet-atmosphere result
+   does not classify a sealed interior as exposed.
+4. An unsuppressed vanilla breathable helmet-hide policy edge.
+5. `UNKNOWN`.
+
+The cheap cell/location/ship identity is checked every frame; the complete
+keyword/condition probe is refreshed on an identity edge and every 15 frames.
+An identity edge invalidates explicit and inferred evidence before queued API
+reports are drained, so a report for the new environment can win in the same
+tick without stale state surviving from the old one. Loading and reconciliation
+clear the same evidence. `SetEnvironmentState(0)` releases the explicit report
+and re-runs the current evidence rather than pinning an artificial unknown.
+The probe reads `PlayerCharacter::currentLocation` and mapped relocations only;
+CommonLibSF's unmapped `GetCurrentLocation`, `IsSpaceshipLanded`, and
+`IsSpaceshipDocked` helpers must not be called.
+
+In `Starfield.esm`, the outer breathable-atmosphere condition form
+(`0x20E1D9`) contains one CTDA delegating to
+`ENV_CND_InBreathableAtmosphere_Any` (`0x23C7B8`). Evaluating that outer item
+therefore runs Bethesda's complete low/high/normal-O2 test rather than sampling
+only one of its constituent atmosphere checks.
+
 The two helmet visuals never share identity or lifetime:
 
 - OSF Animation creates the hand prop from the equipped armor at an authored
@@ -262,13 +291,18 @@ standard C++, unit-tested in `test/ProtocolTests.cpp`.
 | priority | `10`, `20`, `30`, `40`, `50`, `60` |
 | style | `0` full, `1` quick, `2` instant |
 
-`SuitProtocolNative.SetEnvironmentState` accepts `0` unknown, `1` breathable,
-or `2` exposed. `UNKNOWN` never satisfies an automatic unseal request but never
-blocks a manual one — only an environment actually *reported* `EXPOSED` refuses
-the manual toggle, and only while `behavior.rejectUnsafeUnseal` is on. Turning
-that off is the player's "unseal anywhere" opt-out. `EXPOSED` always drives the
-critical sealing path. `SetEnvironmentUnsafe` remains as a
-compatibility wrapper: `true` maps to exposed and `false` to breathable.
+`SuitProtocolNative.SetEnvironmentState` accepts `0` release-to-classifier,
+`1` explicit breathable, or `2` explicit exposed. Non-`UNKNOWN` reports outrank
+automatic evidence until another report, an environment-identity edge,
+loading, or reconciliation. Releasing can immediately resolve back to a known
+state from the current probe.
+
+A classified `UNKNOWN` never satisfies an automatic unseal request but never
+blocks a manual one — only `EXPOSED` refuses the manual toggle, and only while
+`behavior.rejectUnsafeUnseal` is on. Turning that off is the player's "unseal
+anywhere" opt-out. `EXPOSED` always drives the critical sealing path.
+`SetEnvironmentUnsafe` remains a compatibility wrapper: `true` maps to explicit
+exposed and `false` to explicit breathable.
 
 A manual request installs an override that rejects conflicting non-critical
 policy requests. Exposure, ramp anticipation, loading, and reconciliation end

@@ -1,4 +1,5 @@
 #include "Core/Protocol.h"
+#include "Core/EnvironmentClassifier.h"
 #include "Core/HelmetProfiles.h"
 #include "Core/RampDownAnticipation.h"
 #include "Core/SettingsBridge.h"
@@ -1433,6 +1434,60 @@ namespace
 		CHECK(sawCloneRow);
 	}
 
+	void TestEnvironmentClassifierIsConservative()
+	{
+		auto classified = ClassifyEnvironment({});
+		CHECK(classified.environment == EnvironmentClass::kUnknown);
+		CHECK(classified.source == EnvironmentSource::kUnknown);
+
+		classified = ClassifyEnvironment(EnvironmentEvidence{
+			.exterior = false,
+			.breathablePlanetAtmosphere = false
+		});
+		CHECK(classified.environment == EnvironmentClass::kUnknown);
+
+		classified = ClassifyEnvironment(EnvironmentEvidence{
+			.exterior = true,
+			.breathablePlanetAtmosphere = false
+		});
+		CHECK(classified.environment == EnvironmentClass::kExposed);
+		CHECK(classified.source == EnvironmentSource::kPlanetAtmosphere);
+
+		classified = ClassifyEnvironment(EnvironmentEvidence{
+			.exterior = true,
+			.breathablePlanetAtmosphere = true
+		});
+		CHECK(classified.environment == EnvironmentClass::kBreathable);
+		CHECK(classified.source == EnvironmentSource::kPlanetAtmosphere);
+
+		classified = ClassifyEnvironment(EnvironmentEvidence{
+			.vanillaBreathablePolicy = true
+		});
+		CHECK(classified.environment == EnvironmentClass::kBreathable);
+		CHECK(classified.source == EnvironmentSource::kVanillaPolicy);
+
+		classified = ClassifyEnvironment(EnvironmentEvidence{
+			.notSealedEnvironment = true,
+			.vanillaBreathablePolicy = true
+		});
+		CHECK(classified.environment == EnvironmentClass::kExposed);
+		CHECK(classified.source == EnvironmentSource::kNotSealedKeyword);
+
+		classified = ClassifyEnvironment(EnvironmentEvidence{
+			.explicitReport = EnvironmentClass::kBreathable,
+			.notSealedEnvironment = true
+		});
+		CHECK(classified.environment == EnvironmentClass::kBreathable);
+		CHECK(classified.source == EnvironmentSource::kExplicit);
+
+		classified = ClassifyEnvironment(EnvironmentEvidence{
+			.explicitReport = EnvironmentClass::kUnknown,
+			.notSealedEnvironment = true
+		});
+		CHECK(classified.environment == EnvironmentClass::kExposed);
+		CHECK(classified.source == EnvironmentSource::kNotSealedKeyword);
+	}
+
 	void TestFrameProfilerResetClears()
 	{
 		FrameProfiler profiler{ 1.0 };
@@ -1496,6 +1551,7 @@ int main()
 	Run("TestUISchemaDefaultsMatchRuntimeDefaults", TestUISchemaDefaultsMatchRuntimeDefaults);
 	Run("TestUISchemaDefaultsMatchPreMigrationSettingsFile", TestUISchemaDefaultsMatchPreMigrationSettingsFile);
 	Run("TestUISettingValueParsing", TestUISettingValueParsing);
+	Run("TestEnvironmentClassifierIsConservative", TestEnvironmentClassifierIsConservative);
 	Run("TestFrameProfilerAccumulatesZoneStats", TestFrameProfilerAccumulatesZoneStats);
 	Run("TestFrameProfilerSpikeAndWorstFrame", TestFrameProfilerSpikeAndWorstFrame);
 	Run("TestFrameProfilerResetClears", TestFrameProfilerResetClears);

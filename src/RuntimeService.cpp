@@ -44,6 +44,7 @@ namespace SuitProtocol
 		// NOT a callable relocation: it resolves to an unrelated two-argument
 		// function and crashes dereferencing its missing second argument.
 		constexpr std::uint64_t kRampDownEventSourceID{ 120538 };
+		constexpr std::uint16_t kEnvironmentProbePollFrames{ 15 };
 
 		template <class Enum, std::size_t Size>
 		[[nodiscard]] const char* EnumName(
@@ -58,6 +59,10 @@ namespace SuitProtocol
 		};
 		constexpr std::array kEnvironmentNames{
 			"UNKNOWN", "BREATHABLE", "EXPOSED"
+		};
+		constexpr std::array kEnvironmentSourceNames{
+			"UNKNOWN", "EXPLICIT", "NOT_SEALED_KEYWORD",
+			"PLANET_ATMOSPHERE", "VANILLA_POLICY"
 		};
 		constexpr std::array kModeNames{
 			"FOLLOW_GAME", "MANUAL"
@@ -372,12 +377,13 @@ namespace SuitProtocol
 
 		REX::INFO(
 			"[ProtocolDump] state phase={} stable={} desired={} visual={} "
-			"environment={} mode={} override={} transitioning={}",
+			"environment={} source={} mode={} override={} transitioning={}",
 			EnumName(status.phase, kPhaseNames),
 			EnumName(status.stable, kTargetNames),
 			EnumName(status.desired, kTargetNames),
 			_runtime->VisualSealed() ? "SEALED" : "UNSEALED",
 			EnumName(_environmentClass, kEnvironmentNames),
+			EnumName(_environmentSource, kEnvironmentSourceNames),
 			EnumName(_settings.mode, kModeNames),
 			overrideName,
 			status.transitioning);
@@ -427,6 +433,12 @@ namespace SuitProtocol
 			_settings.rampDownAnticipationEnabled,
 			_suppressPolicyObservation,
 			_confirmEnvironmentFromAdoption);
+
+		if (_haveEnvironmentProbe) {
+			_runtime->LogEnvironmentDiagnostics(_environmentProbe);
+		} else {
+			REX::INFO("[EnvironmentProbe] no sample available");
+		}
 	}
 
 	void RuntimeService::SubmitAutomaticSafeUnseal()
@@ -437,6 +449,91 @@ namespace SuitProtocol
 			.priority = Priority::kLow,
 			.style = _settings.automaticStyle
 		});
+	}
+
+	void RuntimeService::ApplyEnvironmentClassification(
+		const EnvironmentClassification& a_classification)
+	{
+		const auto previousEnvironment = _environmentClass;
+		const bool environmentChanged =
+			previousEnvironment != a_classification.environment;
+		const bool sourceChanged = _environmentSource != a_classification.source;
+		if (!environmentChanged && !sourceChanged) {
+			return;
+		}
+
+		_environmentClass = a_classification.environment;
+		_environmentSource = a_classification.source;
+		_protocol->SetEnvironment(_environmentClass);
+		REX::INFO(
+			"[Environment] classification -> {} source={}",
+			EnumName(_environmentClass, kEnvironmentNames),
+			EnumName(_environmentSource, kEnvironmentSourceNames));
+
+		if (environmentChanged && IsExposed(_environmentClass)) {
+			_protocol->Submit(Request{
+				.target = TargetState::kSealed,
+				.reason = RequestReason::kUnsafeEnvironment,
+				.priority = Priority::kCritical,
+				.style = AnimationStyle::kQuick
+			});
+		} else if (environmentChanged && IsBreathable(_environmentClass) &&
+			_environmentSource != EnvironmentSource::kVanillaPolicy &&
+			_settings.autoUnsealWhenSafe) {
+			SubmitAutomaticSafeUnseal();
+		}
+	}
+
+	void RuntimeService::ReclassifyEnvironment()
+	{
+		EnvironmentEvidence evidence{
+			.explicitReport = _explicitEnvironment,
+			.notSealedEnvironment =
+				_haveEnvironmentProbe && _environmentProbe.NotSealedEnvironment(),
+			.exterior =
+				_haveEnvironmentProbe && _environmentProbe.cellExterior,
+			.breathablePlanetAtmosphere = _haveEnvironmentProbe ?
+				_environmentProbe.breathablePlanetAtmosphere : std::nullopt,
+			.vanillaBreathablePolicy = _vanillaBreathableEvidence
+		};
+		ApplyEnvironmentClassification(ClassifyEnvironment(evidence));
+	}
+
+	void RuntimeService::UpdateEnvironmentProbe(
+		const EnvironmentProbe& a_probe, bool a_identityChanged)
+	{
+		if (a_identityChanged) {
+			if (_environmentIdentity != EnvironmentIdentity{}) {
+				REX::INFO(
+					"[Environment] identity changed cell {:08X}->{:08X} "
+					"location {:08X}->{:08X} ship {:08X}->{:08X}; "
+					"invalidating prior evidence",
+					_environmentIdentity.cellFormID,
+					a_probe.identity.cellFormID,
+					_environmentIdentity.locationFormID,
+					a_probe.identity.locationFormID,
+					_environmentIdentity.shipFormID,
+					a_probe.identity.shipFormID);
+			}
+			_explicitEnvironment.reset();
+			_vanillaBreathableEvidence = false;
+		}
+
+		_environmentIdentity = a_probe.identity;
+		_environmentProbe = a_probe;
+		_haveEnvironmentProbe = a_probe.playerPresent;
+		ReclassifyEnvironment();
+	}
+
+	void RuntimeService::ResetEnvironmentEvidence()
+	{
+		_explicitEnvironment.reset();
+		_vanillaBreathableEvidence = false;
+		_environmentIdentity = {};
+		_environmentProbe = {};
+		_haveEnvironmentProbe = false;
+		_environmentProbeCountdown = 0;
+		ApplyEnvironmentClassification({});
 	}
 
 	void RuntimeService::DrainCommands()
@@ -457,27 +554,16 @@ namespace SuitProtocol
 				if constexpr (std::is_same_v<T, Request>) {
 					_protocol->Submit(value);
 				} else if constexpr (std::is_same_v<T, EnvironmentCommand>) {
-					const bool changed = _environmentClass != value.environment;
-					_environmentClass = value.environment;
-					_protocol->SetEnvironment(_environmentClass);
-					const char* environmentName = "UNKNOWN";
-					if (IsBreathable(_environmentClass)) {
-						environmentName = "BREATHABLE";
-					} else if (IsExposed(_environmentClass)) {
-						environmentName = "EXPOSED";
+					if (value.environment == EnvironmentClass::kUnknown) {
+						_explicitEnvironment.reset();
+						REX::INFO(
+							"[Command] explicit environment released to classifier");
+					} else {
+						_explicitEnvironment = value.environment;
+						REX::INFO("[Command] explicit environment -> {}",
+							EnumName(value.environment, kEnvironmentNames));
 					}
-					REX::INFO("[Command] environment -> {}", environmentName);
-					if (IsExposed(_environmentClass)) {
-						_protocol->Submit(Request{
-							.target = TargetState::kSealed,
-							.reason = RequestReason::kUnsafeEnvironment,
-							.priority = Priority::kCritical,
-							.style = AnimationStyle::kQuick
-						});
-					} else if (changed && IsBreathable(_environmentClass) &&
-						_settings.autoUnsealWhenSafe) {
-						SubmitAutomaticSafeUnseal();
-					}
+					ReclassifyEnvironment();
 				} else if constexpr (std::is_same_v<T, CueCommand>) {
 					_protocol->OnCue(value.handle, value.cue);
 				} else if constexpr (std::is_same_v<T, EndCommand>) {
@@ -526,8 +612,7 @@ namespace SuitProtocol
 		case Action::kReconcile:
 			REX::INFO("[Command] ForceReconciliation");
 			_protocol->Reconcile();
-			_environmentClass = EnvironmentClass::kUnknown;
-			_protocol->SetEnvironment(_environmentClass);
+			ResetEnvironmentEvidence();
 			_rampDownAnticipation.Reset();
 			_bridgeInitialized = false;
 			// Reconciliation adopts the observed visual state, so a vanilla
@@ -588,8 +673,37 @@ namespace SuitProtocol
 		if (animationAvailable && !_bridgeInitialized) {
 			_bridgeInitialized = RegisterOSFBridge();
 		}
+		bool loading{ false };
+		std::optional<EnvironmentProbe> environmentProbe;
+		bool environmentIdentityChanged{ false };
+		{
+			FrameProfiler::Scope scope{ profiler, PerfZone::kEnvironmentProbe };
+			loading = _runtime->IsLoading();
+			if (!loading) {
+				const auto identity = _runtime->ReadEnvironmentIdentity();
+				environmentIdentityChanged = identity != _environmentIdentity;
+				if (environmentIdentityChanged || _environmentProbeCountdown == 0) {
+					environmentProbe = _runtime->ProbeEnvironment();
+					environmentIdentityChanged =
+						environmentProbe->identity != _environmentIdentity;
+					_environmentProbeCountdown = kEnvironmentProbePollFrames;
+				} else {
+					--_environmentProbeCountdown;
+				}
+			}
+		}
 
 		std::scoped_lock lock{ _protocolLock };
+		if (loading) {
+			if (_haveEnvironmentProbe || _explicitEnvironment ||
+				_environmentClass != EnvironmentClass::kUnknown ||
+				_environmentIdentity != EnvironmentIdentity{}) {
+				ResetEnvironmentEvidence();
+			}
+		} else if (environmentProbe) {
+			UpdateEnvironmentProbe(
+				*environmentProbe, environmentIdentityChanged);
+		}
 		{
 			FrameProfiler::Scope scope{ profiler, PerfZone::kDrainCommands };
 			DrainCommands();
@@ -601,11 +715,6 @@ namespace SuitProtocol
 
 		auto* player = RE::PlayerCharacter::GetSingleton();
 		ObservePlayerShip(player);
-		const bool loading = _runtime->IsLoading();
-		if (loading && _environmentClass != EnvironmentClass::kUnknown) {
-			_environmentClass = EnvironmentClass::kUnknown;
-			_protocol->SetEnvironment(_environmentClass);
-		}
 
 		auto status = _protocol->GetStatus();
 		InterruptReason unavailableReason = InterruptReason::kLoading;
@@ -637,25 +746,20 @@ namespace SuitProtocol
 					TargetState::kSealed : TargetState::kUnsealed;
 				if (observed == status.stable && _confirmEnvironmentFromAdoption) {
 					_confirmEnvironmentFromAdoption = false;
-					if (!IsSealed(observed) &&
-						_environmentClass == EnvironmentClass::kUnknown) {
-						_environmentClass = EnvironmentClass::kBreathable;
-						_protocol->SetEnvironment(_environmentClass);
+					if (!IsSealed(observed)) {
+						_vanillaBreathableEvidence = true;
+						ReclassifyEnvironment();
 						REX::INFO(
-							"[Policy] reconciled vanilla hide state confirmed "
-							"breathable environment");
+							"[Policy] reconciled vanilla hide state supplied "
+							"breathable evidence");
 					}
 				}
 				if (observed != status.stable) {
 					_confirmEnvironmentFromAdoption = false;
-					if (!IsSealed(observed) &&
-						_environmentClass == EnvironmentClass::kUnknown) {
-						_environmentClass = EnvironmentClass::kBreathable;
-						_protocol->SetEnvironment(_environmentClass);
-						REX::INFO(
-							"[Policy] vanilla hide request confirmed breathable "
-							"environment");
-					}
+					_vanillaBreathableEvidence = !IsSealed(observed);
+					ReclassifyEnvironment();
+					REX::INFO("[Policy] vanilla presentation request {} updated evidence",
+						EnumName(observed, kTargetNames));
 
 					_suppressPolicyObservation = true;
 					_runtime->SetVisualSealed(IsSealed(status.stable));
@@ -712,7 +816,6 @@ namespace SuitProtocol
 		const RE::TESLoadGameEvent&,
 		RE::BSTEventSource<RE::TESLoadGameEvent>*)
 	{
-		QueueEnvironment(EnvironmentClass::kUnknown);
 		QueueReconcile();
 		return RE::BSEventNotifyControl::kContinue;
 	}

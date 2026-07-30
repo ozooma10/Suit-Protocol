@@ -10,9 +10,15 @@ every interruption to a valid state.
 - Native `UNSEALED → SEALING → SEALED → UNSEALING` state machine.
 - Priority-aware requests and decisive critical sealing.
 - Patient automatic unsealing with a configurable safe-area dwell.
-- Explicit `UNKNOWN` / `BREATHABLE` / `EXPOSED` environment state. Automatic
-  unsealing requires confirmed breathable; the manual toggle only refuses when
-  the environment was actually reported exposed (and the advanced guard is on).
+- Conservative automatic `UNKNOWN` / `BREATHABLE` / `EXPOSED` classification.
+  Bethesda's dynamic `ENV_Loc_NotSealedEnvironment` marker proves exposure in
+  decompressed locations and ships; its breathable-atmosphere condition proves
+  exterior planet state; vanilla helmet policy can prove breathable interiors.
+  Unproven interiors stay `UNKNOWN`, and cell/location/ship changes invalidate
+  stale evidence before new reports are processed.
+- Explicit non-`UNKNOWN` environment reports take precedence over automatic
+  evidence. Automatic unsealing still requires confirmed breathable; the manual
+  toggle only refuses confirmed exposed state (and only with the guard enabled).
 - Persistent manual overrides: ordinary game policy cannot immediately undo a
   player choice; exposure, ramp anticipation, loading, or reconciliation clears
   the override.
@@ -68,9 +74,6 @@ animation assets.
 - Authored helmet handling animations.
 - Generic airlock registration for non-ship doors.
 - Verified flashlight state access, Wwise audio, and visor overlay.
-- Automatic environment classification. External callers can feed the explicit
-  state through `SuitProtocolNative.SetEnvironmentState`; the older
-  `SetEnvironmentUnsafe` boolean remains compatible.
 
 The remaining engine-sensitive work is isolated behind runtime interfaces; none
 requires changing the tested transaction logic.
@@ -215,9 +218,11 @@ cgf "SuitProtocolNative.DebugDumpProtocol"
 ```
 
 Run `DebugDumpProtocol` at any point. The `[ProtocolDump]` log lines report the
-stable, desired, visual, active, and pending states; environment and manual
-override; the exact availability blocker; and the policy settings that control
-the next decision.
+stable, desired, visual, active, and pending states; environment, classifier
+source, and manual override; the exact availability blocker; and the policy
+settings that control the next decision. Its `[EnvironmentProbe]` lines include
+the current cell/location/worldspace/ship IDs, exterior flags, vanilla
+atmosphere result, no-oxygen markers, and the raw helmet-policy actor value.
 When invoked from the console, it also writes one automatic follow-up after the
 console closes so `MENU` does not hide an underlying gameplay blocker.
 
@@ -249,10 +254,16 @@ initial `Clone3D` spike intentionally does not fabricate inventory objects or
 load unknown model resources. If it reports that `Clone3D` returned no visual,
 the helmet needs the later ARMA-model loading path.
 
-Environment state `0` is unknown, `1` is breathable, and `2` is exposed.
-Unknown never permits automatic unsealing but never blocks the manual toggle.
-Exposed always schedules a critical seal, and blocks manual unsealing while
-"Refuse to unseal while unsafe" is on.
+Environment state `1` is an explicit breathable report and `2` is explicit
+exposed. Those reports take precedence until the cell/location/ship identity
+changes, loading or reconciliation clears them, or another report arrives.
+State `0` releases the explicit report and immediately returns control to the
+automatic classifier; it may therefore resolve straight back to breathable or
+exposed when current evidence is conclusive.
+
+Automatic `UNKNOWN` never permits automatic unsealing but never blocks the
+manual toggle. Automatic or explicit `EXPOSED` always schedules a critical
+seal, and blocks manual unsealing while "Refuse to unseal while unsafe" is on.
 The compatibility call `SetEnvironmentUnsafe(true)` means exposed and `false`
 means breathable. With the default OSF UI settings, becoming breathable does
 not automatically unseal.

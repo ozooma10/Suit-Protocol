@@ -7,11 +7,12 @@
 | Render-only presentation | Implemented | Helmet remains equipped; actor value only |
 | Manual toggle and override | Implemented and unit tested | Conflicting ambient policy is ignored until exposure, ramp anticipation, loading, or reconciliation clears the override |
 | Follow-Game mode | Prototype implemented | Observes presentation changes and applies safe dwell before unsealing |
-| Critical exposed seal | Implemented | Explicit exposed state takes the instant fallback even while player activity blocks animation |
-| Delayed breathable unseal | Implemented and unit tested | Explicit unknown/breathable/exposed input; unknown never satisfies automatic unsealing, only exposed blocks the manual toggle |
+| Automatic environment classifier | Implemented and unit tested; needs in-game validation | Explicit report > vanilla no-oxygen keyword > exterior atmosphere condition > vanilla breathable policy > unknown; identity changes invalidate stale evidence |
+| Critical exposed seal | Implemented | Automatic or explicit exposed state takes the instant fallback even while player activity blocks animation |
+| Delayed breathable unseal | Implemented and unit tested | Requires classified breathable; unknown never satisfies automatic unsealing, and only exposed blocks the manual toggle |
 | Load reconciliation | Implemented | Resets environment knowledge and overrides; never restores an in-flight serialized transition |
 | Player availability gate | Implemented, needs broad in-game validation | Blocks or transactionally interrupts for menus, dialogue, furniture, death, combat, drawn/aimed weapons, loading, and other OSF scenes |
-| Protocol diagnostics | Implemented | Queued `DebugDumpProtocol` command logs transaction, environment, override, active/pending requests, exact availability blocker, and decision settings |
+| Protocol diagnostics | Implemented | `DebugDumpProtocol` logs transaction state, environment source, raw cell/location/worldspace/ship probe, atmosphere/no-oxygen evidence, override, requests, blocker, and decision settings |
 | Performance profiling | Implemented and unit tested | Always-on per-zone frame timing of the game-thread tick; >=1 ms frames log an immediate attributed breakdown; `DebugDumpPerf` dumps and resets the cumulative summary |
 | Equipped helmet identity | Implemented, needs broad in-game validation | Worn slot 36 plus vanilla helmet keyword |
 | Helmet profile parsing | Implemented and unit tested | Per-form classification and hand/stow transforms |

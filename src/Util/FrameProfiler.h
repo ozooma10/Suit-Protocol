@@ -17,6 +17,7 @@ namespace SuitProtocol
 	{
 		// Disjoint phases of RuntimeService::Tick; their sum plus "other" is
 		// the frame total.
+		kEnvironmentProbe,
 		kDrainCommands,
 		kProxyMaintenance,
 		kAvailabilityCheck,
