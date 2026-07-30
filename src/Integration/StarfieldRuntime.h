@@ -44,6 +44,10 @@ namespace SuitProtocol
 
 		bool Initialize();
 		[[nodiscard]] bool AnimationAvailable();
+		[[nodiscard]] std::uint64_t RegisterSceneEventCallback(
+			OSF::API::OSFSceneEventCallback a_callback, void* a_context,
+			std::int32_t a_sceneFilter, std::int32_t a_eventMask);
+		[[nodiscard]] bool UnregisterSceneEventCallback(std::uint64_t a_token);
 		[[nodiscard]] bool IsLoading() const;
 		[[nodiscard]] bool PlayerAvailableForTransition(
 			std::int32_t a_ownSceneHandle,

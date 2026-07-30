@@ -26,8 +26,6 @@ namespace SuitProtocol
 		void QueueToggle();
 		void QueueEnvironment(bool a_unsafe);
 		void QueueEnvironment(EnvironmentClass a_environment);
-		void QueueCue(std::int32_t a_handle, std::string a_cue);
-		void QueueSceneEnd(std::int32_t a_handle, bool a_success);
 		void QueueInterrupt(InterruptReason a_reason, bool a_forceDesired);
 		void QueueReconcile();
 		void QueueProxyHand();
@@ -49,8 +47,6 @@ namespace SuitProtocol
 
 	private:
 		struct EnvironmentCommand { EnvironmentClass environment; };
-		struct CueCommand { std::int32_t handle; std::string cue; };
-		struct EndCommand { std::int32_t handle; bool success; };
 		struct InterruptCommand { InterruptReason reason; bool forceDesired; };
 		struct ApplySettingsCommand { LiveSettings settings; };
 
@@ -67,8 +63,8 @@ namespace SuitProtocol
 			kPerfDiagnostics
 		};
 
-		using Command = std::variant<Request, EnvironmentCommand, CueCommand,
-			EndCommand, InterruptCommand, ApplySettingsCommand, Action>;
+		using Command = std::variant<Request, EnvironmentCommand,
+			InterruptCommand, ApplySettingsCommand, Action>;
 
 		RuntimeService() = default;
 		void Enqueue(Command a_command);
@@ -81,7 +77,10 @@ namespace SuitProtocol
 		void UpdateEnvironmentProbe(
 			const EnvironmentProbe& a_probe, bool a_identityChanged);
 		void ResetEnvironmentEvidence();
-		[[nodiscard]] bool RegisterOSFBridge();
+		[[nodiscard]] bool RegisterOSFNativeEvents();
+		static void OnOSFSceneEvent(
+			const OSF::API::OSFSceneEvent* a_event, void* a_context);
+		void HandleOSFSceneEvent(const OSF::API::OSFSceneEvent& a_event);
 		[[nodiscard]] static double NowSeconds();
 		void QueueRampDown();
 		void ObservePlayerShip(RE::PlayerCharacter* a_player);
@@ -93,7 +92,7 @@ namespace SuitProtocol
 		std::unique_ptr<StarfieldRuntime>  _runtime;
 		std::unique_ptr<Protocol>          _protocol;
 		std::mutex                         _commandLock;
-		mutable std::mutex                 _protocolLock;
+		mutable std::recursive_mutex       _protocolLock;
 		RampDownAnticipation               _rampDownAnticipation;
 		std::vector<Command>               _commands;
 		std::optional<EnvironmentClass>     _explicitEnvironment;
@@ -105,7 +104,7 @@ namespace SuitProtocol
 		std::uint16_t                      _environmentProbeCountdown{ 0 };
 		bool                               _haveEnvironmentProbe{ false };
 		bool                               _vanillaBreathableEvidence{ false };
-		bool                               _bridgeInitialized{ false };
+		std::uint64_t                      _osfSceneEventToken{ 0 };
 		bool                               _protocolDiagnosticsFollowup{ false };
 		bool                               _initialized{ false };
 		bool                               _suppressPolicyObservation{ false };

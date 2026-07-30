@@ -832,7 +832,7 @@ namespace
 		CHECK(Matches(PythonConstant(retimer, "HELMET_ALIGN_LOCAL_OFFSET"),
 		              std::array<float, 3>{ -0.0084F, 0.1284F, -0.2235F }));
 	}
-	void TestScenePropHandoffsAllowAsyncCueDelivery()
+	void TestScenePropHandoffsUseNativeLaneOrdering()
 
 	{
 		const auto root = FindProjectRoot();
@@ -850,11 +850,11 @@ namespace
 		// must leave the player's equipped primary weapon alone for these scenes.
 		CHECK(document.at("clearHeldItems") == false);
 
-		// OSF executes the action lane locally, but cues reach the protocol
-		// through Papyrus and are then drained from the native game-thread
-		// queue. Keep the animated prop alive for 100 ms after the replacement
-		// visibility cue so that async delivery cannot produce blank frames.
-		constexpr double kMinimumHandoffSeconds = 0.1;
+		// OSF executes actions before cues at a shared authored mark and invokes
+		// native callbacks inline. Keep the animated prop alive for 100 ms after
+		// the replacement becomes visible as a renderer-facing overlap, not as
+		// compensation for callback latency.
+		constexpr double kMinimumRenderOverlapSeconds = 0.1;
 
 		const auto checkHandoff =
 			[&](const char* a_sceneID, const char* a_cueID) {
@@ -890,7 +890,7 @@ namespace
 					stage->at("clips").at(0).at("sec").get<double>();
 				CHECK(
 					(destroyAt - cueAt) * stageSeconds >=
-					kMinimumHandoffSeconds - 1e-6);
+					kMinimumRenderOverlapSeconds - 1e-6);
 			};
 
 		checkHandoff(
@@ -900,10 +900,9 @@ namespace
 			"suitprotocol.transition.unseal",
 			"suitprotocol.stow.resume");
 
-		// The unequip prop must exist before the real helmet is cosmetically
-		// hidden. That brief overlap keeps Starfield's equipped-helmet light alive
-		// while the proxy is still against the face, without extending the overlap
-		// into the clearly separated part of the animation.
+		// The unequip prop attaches at the same authored mark that hides the real
+		// helmet. OSF's action-before-cue lane order guarantees the proxy exists
+		// when the synchronous native callback changes helmet presentation.
 		const nlohmann::json* unsealStage = nullptr;
 		for (const auto& scene : document.at("scenes")) {
 			if (scene.at("id") == "suitprotocol.transition.unseal") {
@@ -931,14 +930,11 @@ namespace
 			}
 		}
 		CHECK(attachAt >= 0.0);
-		CHECK(hideAt > attachAt);
+		CHECK(std::fabs(hideAt - attachAt) <= 1e-6);
 		CHECK(std::fabs(commitAt - hideAt) <= 1e-6);
 		const double unsealSeconds =
 			unsealStage->at("clips").at(0).at("sec").get<double>();
-		const double overlapSeconds = (hideAt - attachAt) * unsealSeconds;
-		CHECK(overlapSeconds >= 0.35);
-		CHECK(overlapSeconds <= 0.45);
-		CHECK(std::fabs(hideAt * unsealSeconds * 30.0 - 36.0) <= 0.01);
+		CHECK(std::fabs(hideAt * unsealSeconds * 30.0 - 24.0) <= 0.01);
 	}
 
 	// The `default` block is the whole point of the live-reload tuning loop: on a
@@ -1541,7 +1537,7 @@ int main()
 	Run("TestHelmetProfilesLoadLegacyAndExplicitAttachments", TestHelmetProfilesLoadLegacyAndExplicitAttachments);
 	Run("TestDefaultHelmetProfileUsesNativeAttachmentAxes", TestDefaultHelmetProfileUsesNativeAttachmentAxes);
 	Run("TestAuthoringSourcesMatchDefaultProfile", TestAuthoringSourcesMatchDefaultProfile);
-	Run("TestScenePropHandoffsAllowAsyncCueDelivery", TestScenePropHandoffsAllowAsyncCueDelivery);
+	Run("TestScenePropHandoffsUseNativeLaneOrdering", TestScenePropHandoffsUseNativeLaneOrdering);
 	Run("TestHelmetProfilesDefaultBlockRehomesFallback", TestHelmetProfilesDefaultBlockRehomesFallback);
 	Run("TestRejectedHelmetProfileLoadKeepsPreviousValues", TestRejectedHelmetProfileLoadKeepsPreviousValues);
 	Run("TestShippedProfilesFileCarriesADefaultBlock", TestShippedProfilesFileCarriesADefaultBlock);

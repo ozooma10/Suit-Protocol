@@ -26,7 +26,7 @@ every interruption to a valid state.
   rejection, and idempotent cleanup.
 - Render-only helmet control through
   `ActorShouldHideSpacesuitHelmetCosmeticBreathable`; no equip/unequip calls.
-- OSF Animation native scene startup plus asynchronous Papyrus cue/end bridge.
+- OSF Animation native scene startup plus synchronous native cue/end callbacks.
 - Locomotion-friendly playback: OSF leaves the vanilla camera and player input
   alone while the scene role's named `"mask": "upperBody"` drives only the
   arm/chest/head chain — movement stays engine-driven and the transition plays
@@ -174,7 +174,7 @@ an actual unsafe-environment report still performs the critical instant fallback
 
 - Starfield 1.16.244 (the build currently verified by the local CommonLibSF).
 - A matching SFSE and Address Library.
-- OSF Animation with native Scene API ABI 1.2 or later, named bone-mask role
+- OSF Animation with native Scene API ABI 1.3 or later, named bone-mask role
   support (`"mask": "upperBody"`), and the `osf.prop.attach` /
   `osf.prop.destroy` scene actions. Build and deploy the companion OSF Animation
   changes in this workspace before running these scenes. An older OSF build

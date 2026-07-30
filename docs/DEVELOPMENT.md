@@ -24,7 +24,7 @@ game / auto-hide mod / manual API / OSF UI hotkey + settings
                      |
               timed cues/end
                      |
-              static Papyrus bridge
+          synchronous native callback
 ```
 
 The core never calls Starfield or OSF directly. `IRuntime` is the only side
@@ -84,11 +84,12 @@ The two helmet visuals never share identity or lifetime:
   `DebugClearProxies` still truly destroy, stashed or not. Swap cues briefly
   suspend or resume it at the animation handoff, while `Finish`, rollback,
   and reconciliation always reassert the stable result.
-- Cue delivery crosses Papyrus and the native game-thread queue, so an OSF
-  `osf.prop.destroy` action must not share the replacement-visibility cue's
-  timestamp. The shipped scenes retain the aligned animation prop for 100 ms
-  after `helmet.show_head` or `stow.resume`; that short overlap prevents a
-  blank-frame handoff without changing either owner's lifetime rules.
+- OSF invokes Suit Protocol's native callback synchronously on the game thread,
+  before it queues the equivalent Papyrus event. At a shared timestamp the OSF
+  action lane runs before the cue lane, so `osf.prop.attach` completes before
+  `stow.suspend` hides the persistent mesh. The shipped scenes still retain the
+  animation prop for 100 ms after `helmet.show_head` or `stow.resume`; that is a
+  renderer-facing overlap against blank-frame sampling, not callback latency.
 
 - The stow is rigid: the clone sits at the authored profile transform under
   `C_Hips` and inherits pelvis and body animation, and nothing writes
@@ -111,13 +112,11 @@ Run from the project root:
 $compiler = 'C:\Program Files (x86)\Steam\steamapps\common\Starfield\Tools\Papyrus Compiler\PapyrusCompiler.exe'
 $imports = @(
   "$PWD\dist\Scripts\Source",
-  'C:\Modding\Starfield\OSF Animation\dist\Scripts\Source',
   'C:\Modding\Starfield\PapyrusSource'
 ) -join ';'
 $flags = 'C:\Modding\Starfield\PapyrusSource\Starfield_Papyrus_Flags.flg'
 
 & $compiler SuitProtocolNative.psc "-i=$imports" "-f=$flags" "-o=$PWD\dist\Scripts"
-& $compiler SuitProtocol_OSFBridge.psc "-i=$imports" "-f=$flags" "-o=$PWD\dist\Scripts"
 ```
 
 If the flags file is instead installed under the game directory, point
@@ -308,9 +307,11 @@ A manual request installs an override that rejects conflicting non-critical
 policy requests. Exposure, ramp anticipation, loading, and reconciliation end
 that override so safety and lifecycle boundaries remain authoritative.
 
-Mutation is queued and drained on the game thread, so Papyrus callers never
-invoke OSF, actor-value writes, inventory reads, or scene-graph mutations from a
-VM worker thread.
+External Papyrus/API mutation is queued and drained on the game thread, so VM
+callers never invoke OSF, actor-value writes, inventory reads, or scene-graph
+mutations from a worker thread. OSF scene events take the separate synchronous
+native path; OSF emits authored events on the game thread and the callback acts
+immediately before returning to the scene runtime.
 
 ## OSF UI settings
 

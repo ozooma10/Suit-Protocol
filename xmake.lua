@@ -48,6 +48,16 @@ target("Suit Protocol")
             return
         end
 
+        -- This release retired the OSF -> Papyrus -> native scene-event bridge.
+        -- Copy-only deploys do not remove vanished dist files, so clean the two
+        -- legacy artifacts explicitly during migration.
+        for _, legacy in ipairs({
+            "Scripts/SuitProtocol_OSFBridge.pex",
+            "Scripts/Source/SuitProtocol_OSFBridge.psc"
+        }) do
+            os.tryrm(path.join(dataroot, legacy))
+        end
+
         local plugindir = path.join(dataroot, "SFSE", "Plugins")
         os.mkdir(plugindir)
         for _, source in ipairs({ target:targetfile(), target:symbolfile() }) do

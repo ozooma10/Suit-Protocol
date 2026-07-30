@@ -267,6 +267,20 @@ namespace SuitProtocol
 		}
 	}
 
+	std::uint64_t StarfieldRuntime::RegisterSceneEventCallback(
+		OSF::API::OSFSceneEventCallback a_callback, void* a_context,
+		std::int32_t a_sceneFilter, std::int32_t a_eventMask)
+	{
+		AcquireOSF();
+		return _osf ? _osf->RegisterSceneEventCallback(
+			a_callback, a_context, a_sceneFilter, a_eventMask) : 0;
+	}
+
+	bool StarfieldRuntime::UnregisterSceneEventCallback(std::uint64_t a_token)
+	{
+		return _osf && _osf->UnregisterSceneEventCallback(a_token);
+	}
+
 	void StarfieldRuntime::LoadHelmetProfiles()
 	{
 		_resolvedProfiles.clear();

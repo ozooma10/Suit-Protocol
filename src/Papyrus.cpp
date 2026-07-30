@@ -57,16 +57,6 @@ namespace SuitProtocol::Papyrus
 			RuntimeService::GetSingleton().QueueEnvironment(environment);
 		}
 
-		void OnOSFEvent(
-			VM&, std::uint32_t, std::monostate, std::int32_t a_handle,
-			std::int32_t a_eventType, RE::BSFixedString a_cue, std::int32_t a_result)
-		{
-			if (a_eventType == 4) {
-				RuntimeService::GetSingleton().QueueCue(a_handle, a_cue.c_str());
-			} else if (a_eventType == 16) {
-				RuntimeService::GetSingleton().QueueSceneEnd(a_handle, a_result == 0);
-			}
-		}
 
 		void Interrupt(
 			VM&, std::uint32_t, std::monostate,
@@ -133,7 +123,6 @@ namespace SuitProtocol::Papyrus
 		a_vm->BindNativeMethod(kScript, "ToggleManual", &ToggleManual, false, false);
 		a_vm->BindNativeMethod(kScript, "SetEnvironmentUnsafe", &SetEnvironmentUnsafe, false, false);
 		a_vm->BindNativeMethod(kScript, "SetEnvironmentState", &SetEnvironmentState, false, false);
-		a_vm->BindNativeMethod(kScript, "OnOSFEvent", &OnOSFEvent, false, false);
 		a_vm->BindNativeMethod(kScript, "Interrupt", &Interrupt, false, false);
 		a_vm->BindNativeMethod(kScript, "ForceReconciliation", &ForceReconciliation, false, false);
 		a_vm->BindNativeMethod(kScript, "DebugShowHandProxy", &DebugShowHandProxy, false, false);

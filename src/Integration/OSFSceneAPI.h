@@ -1,6 +1,6 @@
 #pragma once
 
-// Copy of OSF Animation's public ABI v1.2 consumer surface. This header links
+// Copy of OSF Animation's public ABI v1.3 consumer surface. This header links
 // nothing and discovers OSF Animation.dll at runtime.
 
 #include "RE/Starfield.h"
@@ -10,7 +10,7 @@
 
 namespace OSF::API
 {
-	inline constexpr std::uint32_t kOSFSceneAPIVersion = (1u << 16) | 2u;
+	inline constexpr std::uint32_t kOSFSceneAPIVersion = (1u << 16) | 3u;
 	inline constexpr const wchar_t* kOSFModuleName = L"OSF Animation.dll";
 	inline constexpr const char* kRequestExportName = "OSF_RequestSceneAPI";
 
@@ -34,6 +34,37 @@ namespace OSF::API
 		RE::TESObjectREFR* anchorRef = nullptr;
 		std::int32_t inPlaceMode = -1;
 	};
+
+	namespace SceneEventType
+	{
+		inline constexpr std::int32_t kNodeEnter = 0x01;
+		inline constexpr std::int32_t kNodeExit = 0x02;
+		inline constexpr std::int32_t kCue = 0x04;
+		inline constexpr std::int32_t kAction = 0x08;
+		inline constexpr std::int32_t kSceneEnd = 0x10;
+		inline constexpr std::int32_t kSceneBegin = 0x20;
+		inline constexpr std::int32_t kAll = 0xFFFF;
+	}
+
+	struct OSFSceneEvent
+	{
+		std::uint32_t size = sizeof(OSFSceneEvent);
+		std::int32_t sceneHandle = 0;
+		std::int32_t eventType = 0;
+		const char* node = "";
+		const char* edge = "";
+		const char* cue = "";
+		const char* actionType = "";
+		RE::Actor* actor = nullptr;
+		const char* role = "";
+		std::int32_t loopIndex = -1;
+		float time = -1.0f;
+		const char* anchor = "";
+		std::int32_t result = 0;
+	};
+
+	using OSFSceneEventCallback = void (*)(
+		const OSFSceneEvent* a_event, void* a_context);
 
 	struct IOSFSceneAPI
 	{
@@ -62,6 +93,10 @@ namespace OSF::API
 		virtual std::int32_t GetSceneStage(std::int32_t) = 0;
 		virtual std::uint32_t GetSceneParticipants(
 			std::int32_t, RE::Actor**, std::uint32_t) = 0;
+		virtual std::uint64_t RegisterSceneEventCallback(
+			OSFSceneEventCallback, void*, std::int32_t = 0,
+			std::int32_t = SceneEventType::kAll) = 0;
+		virtual bool UnregisterSceneEventCallback(std::uint64_t) = 0;
 
 	protected:
 		~IOSFSceneAPI() = default;

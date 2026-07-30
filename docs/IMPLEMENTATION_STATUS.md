@@ -3,7 +3,7 @@
 | Feature | Status | Notes |
 |---|---|---|
 | Transactional state machine | Implemented and unit tested | Includes queued requests and priority preemption |
-| Cue-time helmet visibility | Implemented | OSF cue → Papyrus bridge → native game-thread queue |
+| Cue-time helmet visibility | Implemented | OSF invokes a synchronous native callback at the authored cue; no Papyrus/frame-queue delay |
 | Render-only presentation | Implemented | Helmet remains equipped; actor value only |
 | Manual toggle and override | Implemented and unit tested | Conflicting ambient policy is ignored until exposure, ramp anticipation, loading, or reconciliation clears the override |
 | Follow-Game mode | Prototype implemented | Observes presentation changes and applies safe dwell before unsealing |

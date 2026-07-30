@@ -1,6 +1,5 @@
 #include "RuntimeService.h"
 
-#include "RE/B/BSScriptUtil.h"
 #include "RE/B/BSService.h"
 #include "RE/M/Main.h"
 
@@ -233,10 +232,6 @@ namespace SuitProtocol
 	}
 
 
-	void RuntimeService::QueueCue(std::int32_t a_handle, std::string a_cue)
-	{
-		Enqueue(CueCommand{ a_handle, std::move(a_cue) });
-	}
 
 	void RuntimeService::QueueRampDown()
 	{
@@ -250,10 +245,6 @@ namespace SuitProtocol
 		_commands.emplace_back(Action::kRampDown);
 	}
 
-	void RuntimeService::QueueSceneEnd(std::int32_t a_handle, bool a_success)
-	{
-		Enqueue(EndCommand{ a_handle, a_success });
-	}
 
 	void RuntimeService::QueueInterrupt(
 		InterruptReason a_reason, bool a_forceDesired)
@@ -564,10 +555,6 @@ namespace SuitProtocol
 							EnumName(value.environment, kEnvironmentNames));
 					}
 					ReclassifyEnvironment();
-				} else if constexpr (std::is_same_v<T, CueCommand>) {
-					_protocol->OnCue(value.handle, value.cue);
-				} else if constexpr (std::is_same_v<T, EndCommand>) {
-					_protocol->OnSceneEnd(value.handle, value.success);
 				} else if constexpr (std::is_same_v<T, InterruptCommand>) {
 					_protocol->Interrupt(value.reason, value.forceDesired);
 				} else if constexpr (std::is_same_v<T, ApplySettingsCommand>) {
@@ -614,7 +601,6 @@ namespace SuitProtocol
 			_protocol->Reconcile();
 			ResetEnvironmentEvidence();
 			_rampDownAnticipation.Reset();
-			_bridgeInitialized = false;
 			// Reconciliation adopts the observed visual state, so a vanilla
 			// breathable-hide that was already in effect never produces the
 			// observed != stable edge below. Confirm it on the next stable tick.
@@ -670,8 +656,8 @@ namespace SuitProtocol
 		profiler.BeginFrame();
 
 		const bool animationAvailable = _runtime->AnimationAvailable();
-		if (animationAvailable && !_bridgeInitialized) {
-			_bridgeInitialized = RegisterOSFBridge();
+		if (animationAvailable && _osfSceneEventToken == 0) {
+			(void) RegisterOSFNativeEvents();
 		}
 		bool loading{ false };
 		std::optional<EnvironmentProbe> environmentProbe;
@@ -792,24 +778,45 @@ namespace SuitProtocol
 		}
 	}
 
-	bool RuntimeService::RegisterOSFBridge()
+	bool RuntimeService::RegisterOSFNativeEvents()
 	{
-		auto* game = RE::GameVM::GetSingleton();
-		auto* vm = game ? game->GetVM() : nullptr;
-		if (!vm) {
-			return false;
+		const auto mask = OSF::API::SceneEventType::kCue |
+			OSF::API::SceneEventType::kSceneEnd;
+		_osfSceneEventToken = _runtime->RegisterSceneEventCallback(
+			&RuntimeService::OnOSFSceneEvent, this, 0, mask);
+		if (_osfSceneEventToken != 0) {
+			REX::INFO(
+				"[Runtime] registered synchronous OSF native scene events "
+				"(token {:#018x})",
+				_osfSceneEventToken);
 		}
-		const bool dispatched = vm->DispatchStaticCall(
-			"SuitProtocol_OSFBridge", "Initialize",
-			[](RE::BSScrapArray<RE::BSScript::Variable>& a_args) {
-				a_args.clear();
-				return true;
-			},
-			RE::BSTSmartPointer<RE::BSScript::IStackCallbackFunctor>(), 0);
-		if (!dispatched) {
-			REX::WARN("[Runtime] OSF Papyrus bridge initialization dispatch failed");
+		return _osfSceneEventToken != 0;
+	}
+
+	void RuntimeService::OnOSFSceneEvent(
+		const OSF::API::OSFSceneEvent* a_event, void* a_context)
+	{
+		if (!a_event || a_event->size < sizeof(OSF::API::OSFSceneEvent) ||
+			!a_context) {
+			return;
 		}
-		return dispatched;
+		static_cast<RuntimeService*>(a_context)->HandleOSFSceneEvent(*a_event);
+	}
+
+	void RuntimeService::HandleOSFSceneEvent(
+		const OSF::API::OSFSceneEvent& a_event)
+	{
+		std::scoped_lock lock{ _protocolLock };
+		if (!_protocol) {
+			return;
+		}
+		if (a_event.eventType == OSF::API::SceneEventType::kCue) {
+			_protocol->OnCue(
+				a_event.sceneHandle, a_event.cue ? a_event.cue : "");
+		} else if (a_event.eventType ==
+			OSF::API::SceneEventType::kSceneEnd) {
+			_protocol->OnSceneEnd(a_event.sceneHandle, a_event.result == 0);
+		}
 	}
 
 	RE::BSEventNotifyControl RuntimeService::ProcessEvent(

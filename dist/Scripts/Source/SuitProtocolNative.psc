@@ -11,9 +11,6 @@ Function SetEnvironmentUnsafe(bool abUnsafe) Global Native
 ; Environment: 0 release to automatic classifier, 1 explicit breathable, 2 explicit exposed
 Function SetEnvironmentState(int aiEnvironment) Global Native
 
-; Called only by SuitProtocol_OSFBridge.
-Function OnOSFEvent(int aiHandle, int aiEventType, string asCue, int aiResult) Global Native
-
 ; Reason: 0 movement, 1 hit, 2 combat, 3 weapon, 4 cell, 5 equipment, 6 loading, 7 external scene, 8 menu, 9 dialogue, 10 furniture
 Function Interrupt(int aiReason, bool abForceDesired = false) Global Native
 Function ForceReconciliation() Global Native
