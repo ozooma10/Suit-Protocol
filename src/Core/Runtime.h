@@ -23,10 +23,7 @@ namespace SuitProtocol
 			TargetState a_target, AnimationStyle a_style, std::uint64_t a_generation) = 0;
 		virtual void StopTransition(std::int32_t a_handle) = 0;
 
-		virtual void ShowHandProxy() = 0;
-		virtual void AttachStowedProxy() = 0;
-		virtual void CleanupTransientProxy() = 0;
-		virtual void DestroyAllProxies() = 0;
+		virtual void SetStowedHelmetVisible(bool a_visible) = 0;
 
 		virtual void PlaySealFeedback() = 0;
 		virtual void PlayUnsealFeedback() = 0;

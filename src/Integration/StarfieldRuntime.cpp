@@ -455,9 +455,14 @@ namespace SuitProtocol
 			return false;
 		}
 
-		const RE::BSFixedString nodeName{ a_attachment.node.c_str() };
-		auto* targetObject = root->GetObjectByName(nodeName);
-		auto* targetNode = targetObject ? targetObject->GetAsNiNode() : nullptr;
+		RE::NiNode* targetNode{};
+		if (a_attachment.node == "$ActorRoot") {
+			targetNode = root->GetAsNiNode();
+		} else {
+			const RE::BSFixedString nodeName{ a_attachment.node.c_str() };
+			auto* targetObject = root->GetObjectByName(nodeName);
+			targetNode = targetObject ? targetObject->GetAsNiNode() : nullptr;
+		}
 		if (!targetNode) {
 			REX::WARN("[Proxy] target node '{}' was not found or is not attachable",
 				a_attachment.node);
@@ -543,6 +548,21 @@ namespace SuitProtocol
 		}
 	}
 
+	void StarfieldRuntime::SetStowedHelmetVisible(bool a_visible)
+	{
+		_stowedHelmetDesired = a_visible;
+		_stowedRetryFrames = 0;
+		_stowedRetryHelmetForm = EquippedHelmetForm();
+		if (a_visible) {
+			AttachStowedProxy();
+			if (!_proxy) {
+				_stowedRetryFrames = 60;
+			}
+		} else {
+			DestroyAllProxies();
+		}
+	}
+
 	void StarfieldRuntime::ShowHandProxy()
 	{
 		if (!EnsureProxy()) {
@@ -559,14 +579,6 @@ namespace SuitProtocol
 		}
 		const auto& profile = ResolveProfile(_proxyHelmetForm);
 		(void) AttachProxy(ProxyLocation::kStow, profile.stow);
-	}
-
-	void StarfieldRuntime::CleanupTransientProxy()
-	{
-		if (_proxyLocation == ProxyLocation::kHand) {
-			REX::DEBUG("[Proxy] cleaning transient hand proxy");
-			DestroyAllProxies();
-		}
 	}
 
 	void StarfieldRuntime::DestroyAllProxies()
@@ -589,6 +601,27 @@ namespace SuitProtocol
 	void StarfieldRuntime::TickProxyMaintenance()
 	{
 		if (!_proxy) {
+			if (!_stowedHelmetDesired) {
+				return;
+			}
+			const auto helmetForm = EquippedHelmetForm();
+			if (helmetForm != _stowedRetryHelmetForm) {
+				_stowedRetryHelmetForm = helmetForm;
+				_stowedRetryFrames = 0;
+			}
+			if (helmetForm == 0 ||
+			    !ResolveProfile(helmetForm).SupportsProxy()) {
+				return;
+			}
+			if (_stowedRetryFrames > 0) {
+				--_stowedRetryFrames;
+				return;
+			}
+			AttachStowedProxy();
+			if (!_proxy) {
+				// Retry transient 3D/load failures without logging every frame.
+				_stowedRetryFrames = 300;
+			}
 			return;
 		}
 		const auto root = ResolvePlayerRoot();
@@ -599,6 +632,14 @@ namespace SuitProtocol
 				(!root || root.get() != _proxyActorRoot.get()) ? "player 3D change" : "",
 				(helmetForm != _proxyHelmetForm) ? "equipment change" : "");
 			DestroyAllProxies();
+			if (_stowedHelmetDesired) {
+				_stowedRetryHelmetForm = helmetForm;
+				_stowedRetryFrames = 0;
+				AttachStowedProxy();
+				if (!_proxy) {
+					_stowedRetryFrames = 60;
+				}
+			}
 			return;
 		}
 

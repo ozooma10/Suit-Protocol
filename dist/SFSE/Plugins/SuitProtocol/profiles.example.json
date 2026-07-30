@@ -5,8 +5,8 @@
       "form": "ExampleMod.esm|001234",
       "profile": "standard",
       "stow": "hip_right",
-      "position": [-0.087692, 0.099492, -0.234008],
-      "rotation": [355.605, 36.4273, 184.594],
+      "position": [0.187279, 0.100272, -0.071982],
+      "rotation": [16.745165, -150.558502, -58.589766],
       "scale": 1.0,
       "handAttachment": {
         "node": "R_Wrist",
@@ -16,8 +16,8 @@
       },
       "stowAttachment": {
         "node": "C_Hips",
-        "position": [-0.087692, 0.099492, -0.234008],
-        "rotation": [355.605, 36.4273, 184.594],
+        "position": [0.187279, 0.100272, -0.071982],
+        "rotation": [16.745165, -150.558502, -58.589766],
         "scale": 1.0
       }
     }

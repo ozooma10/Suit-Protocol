@@ -35,12 +35,14 @@ The result is `authoring/local/SuitProtocol_HelmetAuthoring.blend`.
   Extra cloth/backpack bones that are not part of the 97-bone animation rig remain at
   their imported rest pose.
 - The orange `SP_Hand_Attachment_EDIT_ME` and `SP_Stow_Attachment_EDIT_ME` empties use
-  the same local translation, XYZ rotation, and uniform scale fields as Suit Protocol's
-  runtime profile.
-- The stow guide is actor-root-relative. This keeps idle-pose hip rotation from
-  moving the persistent in-game proxy into the torso.
-- Unequip cues are at frame 24 (hand proxy, helmet swap, commit) and frame 89 (rear
-  stow). Equip cues are also marked at frames 10 and 75.
+  the same local translation, XYZ rotation, and uniform scale fields as their
+  runtime owners: the hand transform is copied to OSF's scene action, while the
+  stow transform is copied to Suit Protocol's helmet profile.
+- The stow guide uses a captured live-game `C_Hips` reference pose. The runtime
+  attaches to the actual `C_Hips` node so the helmet follows pelvis and body motion.
+- Unequip cues are at frame 24 (OSF hand prop, helmet swap, commit) and frame 89
+  (OSF prop destruction plus persistent-stow creation). Equip cues are also
+  marked at frames 10 and 75.
 
 Open the embedded `SP_README_FIRST` text inside Blender for the short interactive
 workflow and export instructions.

@@ -52,16 +52,16 @@ HAND_TRANSLATION = (0.0, 0.0, 0.0)
 HAND_ROTATION_DEG = (0.0, -90.0, -90.0)
 HAND_SCALE = 1.0
 
-STOW_TRANSLATION = (-0.087692, 0.099492, -0.234008)
-STOW_ROTATION_DEG = (355.605, 36.4273, 184.594)
+STOW_TRANSLATION = (0.187279, 0.100272, -0.071982)
+STOW_ROTATION_DEG = (16.745165, -150.558502, -58.589766)
 STOW_SCALE = 1.0
 
-# Live C_Hips-from-player-root matrix measured in Starfield's idle animation,
-# converted into the Blender display basis (180 degrees around world Z).
+# Live C_Hips-from-player-root matrix from the reference idle, converted into
+# Blender's display basis (180 degrees around world Z).
 STOW_IDLE_NODE_MATRIX = (
-    (-0.043153, -0.230539, 0.972106, -0.002417),
-    (0.142663, 0.961619, 0.234385, 0.033412),
-    (-0.988830, 0.148798, -0.008607, 1.046022),
+    (0.048797, 0.081547, 0.995474, 0.014341),
+    (0.555126, 0.826335, -0.094903, 0.006347),
+    (-0.830334, 0.557244, -0.004946, 1.049272),
     (0.0, 0.0, 0.0, 1.0),
 )
 
@@ -234,7 +234,8 @@ def make_stow_idle_node(
     node.empty_display_size = 0.07
     node.show_name = True
     node["native_starfield_basis"] = True
-    node["calibration"] = "live game C_Hips idle pose"
+    node["runtime_node"] = "C_Hips"
+    node["calibration"] = "captured live-game reference idle"
     return node
 
 
@@ -291,11 +292,28 @@ def clone_hierarchy(
     return clone
 
 
-def parent_preserving_local(root: bpy.types.Object, parent: bpy.types.Object) -> None:
-    local = root.matrix_basis.copy()
+def clone_proxy_hierarchy(
+    source: bpy.types.Object,
+    name: str,
+    suffix: str,
+    target_collection: bpy.types.Collection,
+) -> bpy.types.Object:
+    root = bpy.data.objects.new(name, None)
+    target_collection.objects.link(root)
+    for child in source.children:
+        clone_hierarchy(child, suffix, target_collection, root)
+    return root
+
+
+def parent_at_attachment_origin(root: bpy.types.Object, parent: bpy.types.Object) -> None:
+    bpy.context.view_layer.update()
     root.parent = parent
     root.matrix_parent_inverse = Matrix.Identity(4)
-    root.matrix_basis = local
+    root.location = (0.0, 0.0, 0.0)
+    root.rotation_mode = "XYZ"
+    root.rotation_euler = (0.0, 0.0, 0.0)
+    root.scale = (1.0, 1.0, 1.0)
+    bpy.context.view_layer.update()
 
 
 def key_visibility(
@@ -378,10 +396,10 @@ def create_floor(target_collection: bpy.types.Collection, material: bpy.types.Ma
 def add_markers(scene: bpy.types.Scene) -> None:
     scene.timeline_markers.clear()
     for name, frame in (
-        ("SEAL • show hand proxy", SEAL_HAND_FRAME),
-        ("UNSEAL • show hand proxy + hide head + commit", UNSEAL_HAND_FRAME),
-        ("SEAL • show head + commit", SEAL_HEAD_FRAME),
-        ("UNSEAL • attach rear stow", UNSEAL_STOW_FRAME),
+        ("SEAL • OSF hand prop + suspend stow", SEAL_HAND_FRAME),
+        ("UNSEAL • OSF hand prop + hide head + commit", UNSEAL_HAND_FRAME),
+        ("SEAL • destroy OSF prop + show head + commit", SEAL_HEAD_FRAME),
+        ("UNSEAL • destroy OSF prop + create persistent stow", UNSEAL_STOW_FRAME),
     ):
         scene.timeline_markers.new(name, frame=frame)
 
@@ -419,7 +437,7 @@ def main() -> None:
     scene.unit_settings.system = "METRIC"
     scene.unit_settings.scale_length = 1.0
     scene["sp_clip"] = "helmet_unequip"
-    scene["sp_note"] = "Frame 24: hand proxy/commit. Frame 89: rear stow."
+    scene["sp_note"] = "Frame 24: OSF hand prop/commit. Frame 89: separate persistent stow."
 
     deform = require_object(DEFORM_RIG, "ARMATURE")
     control = require_object(CONTROL_RIG, "ARMATURE")
@@ -459,8 +477,7 @@ def main() -> None:
     )
 
     prop_objects = import_nifs((PROP_NIF,))
-    hand_root = find_prop_root(prop_objects)
-    hand_root.name = "SP_Helmet_Hand_Proxy"
+    source_prop_root = find_prop_root(prop_objects)
     for obj in prop_objects:
         move_to_collection(obj, prop_collection)
         if obj.type == "MESH":
@@ -468,12 +485,20 @@ def main() -> None:
                 obj,
                 visor if obj.name.endswith(":1") else helmet_white,
             )
+    hand_root = clone_proxy_hierarchy(
+        source_prop_root, "SP_Helmet_Hand_Proxy", "HAND", prop_collection
+    )
+    stow_root = clone_proxy_hierarchy(
+        source_prop_root, "SP_Helmet_Stow_Proxy", "STOW", prop_collection
+    )
+    for obj in reversed(hierarchy(source_prop_root)):
+        bpy.data.objects.remove(obj, do_unlink=True)
 
     wrist_node = make_bone_node("SP_R_Wrist_Node", deform, "R_Wrist", guide_collection)
     make_bone_node(
         "SP_C_Hips_Animation_Node", deform, "C_Hips", guide_collection
     )
-    hip_node = make_stow_idle_node("SP_C_Hips_Node", guide_collection)
+    stow_node = make_stow_idle_node("SP_C_Hips_Node", guide_collection)
     hand_guide = make_attachment(
         "SP_Hand_Attachment_EDIT_ME",
         wrist_node,
@@ -484,17 +509,15 @@ def main() -> None:
     )
     stow_guide = make_attachment(
         "SP_Stow_Attachment_EDIT_ME",
-        hip_node,
+        stow_node,
         STOW_TRANSLATION,
         STOW_ROTATION_DEG,
         STOW_SCALE,
         guide_collection,
     )
 
-    stow_root = clone_hierarchy(hand_root, "STOW", prop_collection)
-    stow_root.name = "SP_Helmet_Stow_Proxy"
-    parent_preserving_local(hand_root, hand_guide)
-    parent_preserving_local(stow_root, stow_guide)
+    parent_at_attachment_origin(hand_root, hand_guide)
+    parent_at_attachment_origin(stow_root, stow_guide)
 
     key_visibility(
         hierarchy(hand_root),
@@ -560,17 +583,18 @@ WHAT IS ALREADY SET UP
 HOW TO ANIMATE
 1. Select "{CONTROL_RIG}" and enter Pose Mode.
 2. Work mainly at frames 0, 24, 50, 75, 89, and 98.
-3. At frame 24 the real runtime proxy appears under R_Wrist.
+3. At frame 24 OSF creates a scene-owned prop under R_Wrist.
 4. Make the right fingers close around the helmet rim/handle and keep contact stable.
-5. At frame 89 the proxy switches to the rear C_Hips stow guide.
+5. At frame 89 OSF destroys that prop and Suit Protocol creates a different
+   persistent visual at the rear stow guide.
 
 HOW TO TUNE PLACEMENT
 - Select "SP_Hand_Attachment_EDIT_ME" or "SP_Stow_Attachment_EDIT_ME".
 - Edit its LOCAL Location / Rotation XYZ / Scale.
-- Those values correspond directly to Suit Protocol's profile attachment transform.
+- Copy hand values to the OSF action and stow values to the Suit Protocol profile.
 - The parent node cancels Animation IO's 90-degree Blender bone-axis correction.
-- The stow parent uses a live-game idle C_Hips calibration so the persistent
-  stow pose matches Starfield after the transition animation has ended.
+- The stow parent uses a captured live-game C_Hips reference pose. In game the
+  persistent visual remains parented to C_Hips so it follows pelvis and body animation.
 - Do not move the helmet mesh children to tune the mod; move the guide.
 
 EXPORT

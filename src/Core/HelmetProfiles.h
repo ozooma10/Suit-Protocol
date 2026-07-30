@@ -36,8 +36,8 @@ namespace SuitProtocol
 		};
 		ProxyAttachment   stow{
 			.node = "C_Hips",
-			.position = { -0.087692F, 0.099492F, -0.234008F },
-			.rotation = { 355.605F, 36.4273F, 184.594F },
+			.position = { 0.187279F, 0.100272F, -0.071982F },
+			.rotation = { 16.745165F, -150.558502F, -58.589766F },
 			.scale = 1.0F
 		};
 

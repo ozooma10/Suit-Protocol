@@ -23,10 +23,13 @@ namespace SuitProtocol
 		[[nodiscard]] std::int32_t StartTransition(
 			TargetState a_target, AnimationStyle a_style, std::uint64_t a_generation) override;
 		void StopTransition(std::int32_t a_handle) override;
-		void ShowHandProxy() override;
-		void AttachStowedProxy() override;
-		void CleanupTransientProxy() override;
-		void DestroyAllProxies() override;
+		void SetStowedHelmetVisible(bool a_visible) override;
+
+		// Backward-compatible, game-thread diagnostic commands. Production
+		// animation props are owned by OSF; only the stow path is persistent.
+		void ShowHandProxy();
+		void AttachStowedProxy();
+		void DestroyAllProxies();
 		void PlaySealFeedback() override;
 		void PlayUnsealFeedback() override;
 		void Notify(std::string_view a_message) override;
@@ -64,6 +67,9 @@ namespace SuitProtocol
 		OSF::API::IOSFSceneAPI*        _osf{ nullptr };
 		bool                           _lastVisualSealed{ true };
 		bool                           _sceneGraphProxySupported{ false };
+		bool                           _stowedHelmetDesired{ false };
+		std::uint16_t                  _stowedRetryFrames{ 0 };
+		std::uint32_t                  _stowedRetryHelmetForm{ 0 };
 		HelmetProfileSet              _profiles;
 		std::unordered_map<std::uint32_t, const HelmetProfile*> _resolvedProfiles;
 		RE::NiPointer<RE::NiAVObject> _proxy;

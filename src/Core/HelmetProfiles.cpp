@@ -100,6 +100,9 @@ namespace SuitProtocol
 			if (a_value == "hip_right") {
 				return "C_Hips";
 			}
+			if (a_value == "actor_root") {
+				return "$ActorRoot";
+			}
 			return std::string{ a_value };
 		}
 	}

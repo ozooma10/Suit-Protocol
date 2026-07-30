@@ -109,6 +109,7 @@ namespace SuitProtocol
 			if (_active) {
 				Interrupt(InterruptReason::kLoading, true);
 			}
+			_runtime.SetStowedHelmetVisible(false);
 			_phase = Phase::kReconciling;
 			return;
 		}
@@ -208,12 +209,10 @@ namespace SuitProtocol
 			return;
 		}
 
-		if (a_cue == "suitprotocol.proxy.show_hand") {
-			_runtime.ShowHandProxy();
-		} else if (a_cue == "suitprotocol.proxy.attach_stow") {
-			_runtime.AttachStowedProxy();
-		} else if (a_cue == "suitprotocol.proxy.clear_transient") {
-			_runtime.CleanupTransientProxy();
+		if (a_cue == "suitprotocol.stow.suspend") {
+			_runtime.SetStowedHelmetVisible(false);
+		} else if (a_cue == "suitprotocol.stow.resume") {
+			_runtime.SetStowedHelmetVisible(true);
 		} else if (a_cue == "suitprotocol.helmet.show_head") {
 			_runtime.SetVisualSealed(true);
 		} else if (a_cue == "suitprotocol.helmet.hide_head") {
@@ -229,16 +228,13 @@ namespace SuitProtocol
 
 	void Protocol::CleanupTransition(const Transition& a_transition)
 	{
-		_runtime.CleanupTransientProxy();
 		_runtime.RestoreFlashlight(a_transition.snapshot.flashlightEnabled);
-		if (a_transition.request.target == TargetState::kSealed) {
-			_runtime.DestroyAllProxies();
-		}
 	}
 
 	void Protocol::Finish(TargetState a_target)
 	{
 		_runtime.SetVisualSealed(IsSealed(a_target));
+		_runtime.SetStowedHelmetVisible(a_target == TargetState::kUnsealed);
 		_stable = a_target;
 		_desired = _pending ? _pending->target : a_target;
 		_phase = a_target == TargetState::kSealed ? Phase::kSealed : Phase::kUnsealed;
@@ -263,6 +259,8 @@ namespace SuitProtocol
 			Finish(TargetState::kSealed);
 		} else {
 			_runtime.SetVisualSealed(finished.snapshot.visualSealed);
+			_runtime.SetStowedHelmetVisible(
+				finished.snapshot.stable == TargetState::kUnsealed);
 			_stable = finished.snapshot.stable;
 			_phase = _stable == TargetState::kSealed ? Phase::kSealed : Phase::kUnsealed;
 			_desired = _pending ? _pending->target : _stable;
@@ -288,6 +286,8 @@ namespace SuitProtocol
 			Finish(interrupted.request.target);
 		} else {
 			_runtime.SetVisualSealed(interrupted.snapshot.visualSealed);
+			_runtime.SetStowedHelmetVisible(
+				interrupted.snapshot.stable == TargetState::kUnsealed);
 			_stable = interrupted.snapshot.stable;
 			_phase = _stable == TargetState::kSealed ? Phase::kSealed : Phase::kUnsealed;
 			_desired = _pending ? _pending->target : _stable;
@@ -307,12 +307,11 @@ namespace SuitProtocol
 		}
 
 		_phase = Phase::kReconciling;
-		_runtime.CleanupTransientProxy();
-		_runtime.DestroyAllProxies();
 
 		const TargetState resolved = a_forcedState.value_or(
 			_runtime.VisualSealed() ? TargetState::kSealed : TargetState::kUnsealed);
 		_runtime.SetVisualSealed(IsSealed(resolved));
+		_runtime.SetStowedHelmetVisible(resolved == TargetState::kUnsealed);
 		_stable = resolved;
 		_desired = resolved;
 		_pending.reset();

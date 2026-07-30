@@ -34,10 +34,27 @@
               "sec": 3.3
             }
           ],
+          "action": [
+            {
+              "at": 0.1010,
+              "type": "osf.prop.attach",
+              "role": "player",
+              "prop": "helmet",
+              "source": {
+                "equippedArmor": {
+                  "keyword": ["ArmorTypeSpacesuitHelmet", "ArmorTypeHelmet"]
+                }
+              },
+              "node": "R_Wrist",
+              "position": [0.0, 0.0, 0.0],
+              "rotation": [0.0, -90.0, -90.0],
+              "scale": 1.0
+            },
+            { "at": 0.7576, "type": "osf.prop.destroy", "prop": "helmet" }
+          ],
           "cue": [
-	            { "at": 0.1010, "id": "suitprotocol.proxy.show_hand" },
+            { "at": 0.1010, "id": "suitprotocol.stow.suspend" },
             { "at": 0.7576, "id": "suitprotocol.helmet.show_head" },
-	            { "at": 0.7576, "id": "suitprotocol.proxy.clear_transient" },
             { "at": 0.7576, "id": "suitprotocol.transition.commit" },
             { "at": 0.7576, "id": "suitprotocol.audio.seal" }
           ]
@@ -57,12 +74,29 @@
               "sec": 3.3
             }
           ],
+          "action": [
+            {
+              "at": 0.2424,
+              "type": "osf.prop.attach",
+              "role": "player",
+              "prop": "helmet",
+              "source": {
+                "equippedArmor": {
+                  "keyword": ["ArmorTypeSpacesuitHelmet", "ArmorTypeHelmet"]
+                }
+              },
+              "node": "R_Wrist",
+              "position": [0.0, 0.0, 0.0],
+              "rotation": [0.0, -90.0, -90.0],
+              "scale": 1.0
+            },
+            { "at": 0.8990, "type": "osf.prop.destroy", "prop": "helmet" }
+          ],
           "cue": [
-	            { "at": 0.2424, "id": "suitprotocol.proxy.show_hand" },
             { "at": 0.2424, "id": "suitprotocol.helmet.hide_head" },
             { "at": 0.2424, "id": "suitprotocol.transition.commit" },
-	            { "at": 0.2424, "id": "suitprotocol.audio.unseal" },
-	            { "at": 0.8990, "id": "suitprotocol.proxy.attach_stow" }
+            { "at": 0.2424, "id": "suitprotocol.audio.unseal" },
+            { "at": 0.8990, "id": "suitprotocol.stow.resume" }
           ]
         }
       ]

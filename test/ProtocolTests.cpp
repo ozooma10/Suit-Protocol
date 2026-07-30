@@ -22,6 +22,7 @@ namespace
 		bool flashlight{ true };
 		std::int32_t nextHandle{ 100 };
 		bool failStart{ false };
+		bool stowedHelmetVisible{ false };
 		std::vector<std::string> events;
 
 		bool VisualSealed() const override { return visualSealed; }
@@ -44,10 +45,11 @@ namespace
 			return failStart ? 0 : nextHandle++;
 		}
 		void StopTransition(std::int32_t) override { events.push_back("scene:stop"); }
-		void ShowHandProxy() override { events.push_back("proxy:hand"); }
-		void AttachStowedProxy() override { events.push_back("proxy:stow"); }
-		void CleanupTransientProxy() override { events.push_back("proxy:cleanup"); }
-		void DestroyAllProxies() override { events.push_back("proxy:destroy"); }
+		void SetStowedHelmetVisible(bool value) override
+		{
+			stowedHelmetVisible = value;
+			events.push_back(value ? "stow:visible" : "stow:hidden");
+		}
 		void PlaySealFeedback() override { events.push_back("audio:seal"); }
 		void PlayUnsealFeedback() override { events.push_back("audio:unseal"); }
 		void Notify(std::string_view message) override
@@ -185,6 +187,7 @@ namespace
 		protocol.Tick(Ctx(1.0, true, false));
 		CHECK(protocol.GetStatus().stable == TargetState::kSealed);
 		CHECK(runtime.visualSealed);
+		CHECK(!runtime.stowedHelmetVisible);
 		CHECK(!protocol.GetStatus().transitioning);
 	}
 
@@ -278,9 +281,13 @@ namespace
 		});
 		protocol.Tick(Ctx(1.0));
 		CHECK(protocol.GetStatus().transitioning);
+		const auto handle = protocol.GetStatus().sceneHandle;
+		protocol.OnCue(handle, "suitprotocol.stow.suspend");
+		CHECK(!runtime.stowedHelmetVisible);
 		protocol.Interrupt(InterruptReason::kMovement);
 		CHECK(protocol.GetStatus().stable == TargetState::kUnsealed);
 		CHECK(!runtime.visualSealed);
+		CHECK(runtime.stowedHelmetVisible);
 		CHECK(!protocol.GetStatus().transitioning);
 	}
 
@@ -302,6 +309,7 @@ namespace
 		protocol.Interrupt(InterruptReason::kHit);
 		CHECK(protocol.GetStatus().stable == TargetState::kSealed);
 		CHECK(runtime.visualSealed);
+		CHECK(!runtime.stowedHelmetVisible);
 	}
 
 	void TestUnsafeManualUnsealIsRejected()
@@ -337,6 +345,7 @@ namespace
 		protocol.Tick(Ctx(1.0));
 		CHECK(protocol.GetStatus().stable == TargetState::kSealed);
 		CHECK(runtime.visualSealed);
+		CHECK(!runtime.stowedHelmetVisible);
 	}
 
 	void TestStaleCueIsIgnored()
@@ -348,11 +357,37 @@ namespace
 		CHECK(!runtime.visualSealed);
 	}
 
-	void TestTransientProxyCueCleansHandProxy()
+	void TestPersistentStowFollowsReconciledState()
 	{
 		FakeRuntime runtime;
 		Protocol protocol{ runtime };
 		protocol.Reconcile(TargetState::kUnsealed);
+		CHECK(runtime.stowedHelmetVisible);
+		protocol.Reconcile(TargetState::kSealed);
+		CHECK(!runtime.stowedHelmetVisible);
+	}
+
+	void TestLoadingSuspendsStowUntilReconciliation()
+	{
+		FakeRuntime runtime;
+		Protocol protocol{ runtime };
+		protocol.Reconcile(TargetState::kUnsealed);
+		CHECK(runtime.stowedHelmetVisible);
+		auto loading = Ctx(1.0);
+		loading.loading = true;
+		protocol.Tick(loading);
+		CHECK(!runtime.stowedHelmetVisible);
+		CHECK(protocol.GetStatus().phase == Phase::kReconciling);
+		protocol.Reconcile(TargetState::kUnsealed);
+		CHECK(runtime.stowedHelmetVisible);
+	}
+
+	void TestStowCueControlsOnlyPersistentStow()
+	{
+		FakeRuntime runtime;
+		Protocol protocol{ runtime };
+		protocol.Reconcile(TargetState::kUnsealed);
+		CHECK(runtime.stowedHelmetVisible);
 		protocol.Submit(Request{
 			.target = TargetState::kSealed,
 			.reason = RequestReason::kManual,
@@ -361,8 +396,31 @@ namespace
 		});
 		protocol.Tick(Ctx(1.0));
 		const auto handle = protocol.GetStatus().sceneHandle;
-		protocol.OnCue(handle, "suitprotocol.proxy.clear_transient");
-		CHECK(runtime.events.back() == "proxy:cleanup");
+		protocol.OnCue(handle, "suitprotocol.stow.suspend");
+		CHECK(!runtime.stowedHelmetVisible);
+		protocol.OnCue(handle, "suitprotocol.stow.resume");
+		CHECK(runtime.stowedHelmetVisible);
+	}
+
+	void TestCommittedUnsealRestoresPersistentStow()
+	{
+		FakeRuntime runtime;
+		runtime.visualSealed = true;
+		Protocol protocol{ runtime };
+		protocol.Reconcile(TargetState::kSealed);
+		CHECK(!runtime.stowedHelmetVisible);
+		protocol.Submit(Request{
+			.target = TargetState::kUnsealed,
+			.reason = RequestReason::kManual,
+			.priority = Priority::kHigh,
+			.style = AnimationStyle::kFull
+		});
+		protocol.Tick(Ctx(1.0));
+		const auto handle = protocol.GetStatus().sceneHandle;
+		protocol.OnCue(handle, "suitprotocol.transition.commit");
+		protocol.OnSceneEnd(handle, true);
+		CHECK(protocol.GetStatus().stable == TargetState::kUnsealed);
+		CHECK(runtime.stowedHelmetVisible);
 	}
 
 	void TestHelmetProfilesLoadLegacyAndExplicitAttachments()
@@ -412,12 +470,12 @@ namespace
 		CHECK(profile.hand.rotation[2] == -90.0F);
 		CHECK(profile.hand.scale == 1.0F);
 		CHECK(profile.stow.node == "C_Hips");
-		CHECK(profile.stow.position[0] == -0.087692F);
-		CHECK(profile.stow.position[1] == 0.099492F);
-		CHECK(profile.stow.position[2] == -0.234008F);
-		CHECK(profile.stow.rotation[0] == 355.605F);
-		CHECK(profile.stow.rotation[1] == 36.4273F);
-		CHECK(profile.stow.rotation[2] == 184.594F);
+		CHECK(profile.stow.position[0] == 0.187279F);
+		CHECK(profile.stow.position[1] == 0.100272F);
+		CHECK(profile.stow.position[2] == -0.071982F);
+		CHECK(profile.stow.rotation[0] == 16.745165F);
+		CHECK(profile.stow.rotation[1] == -150.558502F);
+		CHECK(profile.stow.rotation[2] == -58.589766F);
 		CHECK(profile.stow.scale == 1.0F);
 
 		std::istringstream input{ R"json(
@@ -501,7 +559,10 @@ int main()
 	TestUnsafeManualUnsealIsRejected();
 	TestSceneFailureFallsBack();
 	TestStaleCueIsIgnored();
-	TestTransientProxyCueCleansHandProxy();
+	TestPersistentStowFollowsReconciledState();
+	TestLoadingSuspendsStowUntilReconciliation();
+	TestStowCueControlsOnlyPersistentStow();
+	TestCommittedUnsealRestoresPersistentStow();
 	TestHelmetProfilesLoadLegacyAndExplicitAttachments();
 	TestDefaultHelmetProfileUsesNativeAttachmentAxes();
 	TestAuthoringSourcesMatchDefaultProfile();

@@ -21,16 +21,20 @@ every interruption to a valid state.
   over walking or running instead of fighting it.
 - Follow-Game observation: an external display-policy change is restored,
   animated, and committed.
-- Load reconciliation and transient-proxy cleanup seams.
+- Load reconciliation that derives the persistent stow directly from the
+  resolved stable state.
 - Manual/external native Papyrus API.
 - Worn helmet discovery through biped slot 36 plus the vanilla helmet keyword.
-- A detached proxy using the equipped armor's verified world-model `Clone3D`
-  representation, fingerprinted scene-graph operations, exact smart-pointer
-  ownership, and `R_Wrist`/`C_Hips` attachment nodes.
-- Equipment-change and player-3D invalidation cleanup for owned proxies.
-- Validated JSON helmet profiles with per-form classification and independent
-  hand/stow transforms.
-- Game-thread-safe proxy diagnostic and smoke-test commands.
+- An OSF scene-scoped helmet prop, selected from the equipped armor and attached
+  to `R_Wrist` only while the transition animation owns it. OSF destroys it on
+  every scene-end path before notifying Suit Protocol.
+- A separate Suit Protocol-owned persistent stow visual attached to `C_Hips`
+  only while the stable state is unsealed.
+- Exact smart-pointer ownership plus equipment-change and player-3D
+  invalidation cleanup for the persistent stow.
+- Validated JSON helmet profiles with per-form classification and stow
+  transforms; the hand transform remains available to low-level diagnostics.
+- Game-thread-safe persistent-stow diagnostic and smoke-test commands.
 - Offline unit tests for safety, timing, interruption, fallback behavior, and
   profile parsing.
 
@@ -56,28 +60,32 @@ requires changing the tested transaction logic.
 ## Helmet profiles
 
 `Data/SFSE/Plugins/SuitProtocol/profiles.json` is optional. Unknown helmets use
-the standard fallback: a grip-oriented `R_Wrist` placement for the hand and a
-Read-the-Room-style `C_Hips` placement for stow. See `profiles.example.json`
-for the schema.
+the standard Read-the-Room-style `C_Hips` placement for the persistent stow.
+See `profiles.example.json` for the schema. The animation prop's `R_Wrist`
+transform is authored in `suitprotocol.osf.json`, because that object belongs
+to OSF's scene rather than to the persistent profile owner.
 
 A profile `form` may be an editor ID, a full runtime FormID, or
 `Plugin.esm|LocalFormID`. The current CommonLibSF `TESFile` layout cannot resolve
 medium/light-plugin sub-indices; use an editor ID or full runtime FormID for
 those plugins. Position values are scene-graph units, rotation values are
-XYZ degrees, and scale must be in `(0, 10]`.
+XYZ degrees, and scale must be in `(0, 10]`. `handAttachment` remains accepted
+for the `DebugShowHandProxy` scene-graph smoke test; production transitions do
+not use it.
 
 Classifications are `standard`, `compact`, `oversized`, `integrated`, and
 `unsupported`. Integrated and unsupported profiles deliberately create no
-proxy.
+persistent stow.
 
 ## Requirements
 
 - Starfield 1.16.244 (the build currently verified by the local CommonLibSF).
 - A matching SFSE and Address Library.
-- OSF Animation with native Scene API ABI 1.2 or later, and named bone-mask
-  role support (`"mask": "upperBody"`, first available after OSF Animation
-  1.4.0) — an older OSF ignores the mask and would freeze the whole body
-  during transitions.
+- OSF Animation with native Scene API ABI 1.2 or later, named bone-mask role
+  support (`"mask": "upperBody"`), and the `osf.prop.attach` /
+  `osf.prop.destroy` scene actions. Build and deploy the companion OSF Animation
+  changes in this workspace before running these scenes. An older OSF build
+  rejects the prop actions at scene-load time.
 - XMake 3.0+ and a C++23 MSVC toolchain to build.
 - CommonLibSF beside this directory, or `COMMONLIBSF_PATH` set to its checkout.
 

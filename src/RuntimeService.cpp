@@ -258,10 +258,10 @@ namespace SuitProtocol
 					_runtime->ShowHandProxy();
 				} else if constexpr (std::is_same_v<T, ProxyStowCommand>) {
 					REX::INFO("[Command] DebugStowProxy");
-					_runtime->AttachStowedProxy();
+					_runtime->SetStowedHelmetVisible(true);
 				} else if constexpr (std::is_same_v<T, ProxyClearCommand>) {
 					REX::INFO("[Command] DebugClearProxies");
-					_runtime->DestroyAllProxies();
+					_runtime->SetStowedHelmetVisible(false);
 				} else if constexpr (std::is_same_v<T, HelmetDiagnosticsCommand>) {
 					_runtime->LogHelmetDiagnostics();
 				}
