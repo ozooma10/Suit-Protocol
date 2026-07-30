@@ -15,6 +15,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <iostream>
 #include <map>
 #include <string>
@@ -31,6 +32,7 @@ namespace
 		std::int32_t nextHandle{ 100 };
 		bool failStart{ false };
 		bool stowedHelmetVisible{ false };
+		std::function<void(std::int32_t)> onStart;
 		std::vector<std::string> events;
 
 		bool VisualSealed() const override { return visualSealed; }
@@ -43,7 +45,14 @@ namespace
 			TargetState target, AnimationStyle, std::uint64_t) override
 		{
 			events.push_back(target == TargetState::kSealed ? "start:seal" : "start:unseal");
-			return failStart ? 0 : nextHandle++;
+			if (failStart) {
+				return 0;
+			}
+			const auto handle = nextHandle++;
+			if (onStart) {
+				onStart(handle);
+			}
+			return handle;
 		}
 		void StopTransition(std::int32_t) override { events.push_back("scene:stop"); }
 		void SetStowedHelmetVisible(bool value) override
@@ -228,6 +237,35 @@ namespace
 		CHECK(!protocol.GetStatus().transitioning);
 	}
 
+	void TestLowerPrioritySealCannotDowngradePendingCriticalSeal()
+	{
+		FakeRuntime runtime;
+		Protocol protocol{ runtime };
+		protocol.Reconcile(TargetState::kUnsealed);
+		protocol.Submit(Request{
+			.target = TargetState::kSealed,
+			.reason = RequestReason::kUnsafeEnvironment,
+			.priority = Priority::kCritical,
+			.style = AnimationStyle::kQuick
+		});
+		protocol.Submit(Request{
+			.target = TargetState::kSealed,
+			.reason = RequestReason::kCombat,
+			.priority = Priority::kMediumHigh,
+			.style = AnimationStyle::kFull
+		});
+
+		const auto pending = protocol.GetStatus().pending;
+		CHECK(pending.has_value());
+		CHECK(pending->priority == Priority::kCritical);
+		CHECK(pending->reason == RequestReason::kUnsafeEnvironment);
+
+		protocol.Tick(Ctx(1.0, true));
+		CHECK(protocol.GetStatus().stable == TargetState::kSealed);
+		CHECK(std::find(runtime.events.begin(), runtime.events.end(), "start:seal") ==
+			runtime.events.end());
+	}
+
 	void TestCriticalSealPreemptsActiveUnseal()
 	{
 		FakeRuntime runtime;
@@ -336,6 +374,165 @@ namespace
 		CHECK(!runtime.visualSealed);
 	}
 
+	void TestAdaptiveStyleRespondsToActivity()
+	{
+		{
+			FakeRuntime runtime;
+			Protocol protocol{ runtime };
+			protocol.Reconcile(TargetState::kUnsealed);
+			protocol.Submit(Request{
+				.target = TargetState::kSealed,
+				.reason = RequestReason::kManual,
+				.priority = Priority::kHigh,
+				.style = AnimationStyle::kAdaptive
+			});
+			protocol.Tick(Ctx(1.0));
+			CHECK(protocol.GetStatus().active->style == AnimationStyle::kFull);
+		}
+
+		{
+			FakeRuntime runtime;
+			Protocol protocol{ runtime };
+			protocol.Reconcile(TargetState::kUnsealed);
+			protocol.Submit(Request{
+				.target = TargetState::kSealed,
+				.reason = RequestReason::kManual,
+				.priority = Priority::kHigh,
+				.style = AnimationStyle::kAdaptive
+			});
+			auto moving = Ctx(1.0);
+			moving.playerMoving = true;
+			protocol.Tick(moving);
+			CHECK(protocol.GetStatus().active->style == AnimationStyle::kQuick);
+		}
+
+		{
+			FakeRuntime runtime;
+			runtime.visualSealed = true;
+			Protocol protocol{ runtime,
+				ProtocolConfig{ .safeDwellSeconds = 0.0 } };
+			protocol.Reconcile(TargetState::kSealed);
+			protocol.Submit(Request{
+				.target = TargetState::kUnsealed,
+				.reason = RequestReason::kAutomaticSafeArea,
+				.priority = Priority::kLow,
+				.style = AnimationStyle::kAdaptive
+			});
+			protocol.Tick(Ctx(1.0));
+			CHECK(protocol.GetStatus().active->style == AnimationStyle::kQuick);
+		}
+	}
+
+	void TestAdaptiveCombatSealUsesInstantFallback()
+	{
+		FakeRuntime runtime;
+		Protocol protocol{ runtime };
+		protocol.Reconcile(TargetState::kUnsealed);
+		protocol.Submit(Request{
+			.target = TargetState::kSealed,
+			.reason = RequestReason::kCombat,
+			.priority = Priority::kMediumHigh,
+			.style = AnimationStyle::kAdaptive
+		});
+		auto combat = Ctx(1.0, false, false);
+		combat.inCombat = true;
+		protocol.Tick(combat);
+
+		CHECK(protocol.GetStatus().stable == TargetState::kSealed);
+		CHECK(!protocol.GetStatus().transitioning);
+		CHECK(runtime.visualSealed);
+		CHECK(std::find(runtime.events.begin(), runtime.events.end(), "audio:seal") !=
+			runtime.events.end());
+		CHECK(std::find(runtime.events.begin(), runtime.events.end(), "start:seal") ==
+			runtime.events.end());
+	}
+
+	void TestTacticalHoldDelaysOnlyAutomaticUnseal()
+	{
+		FakeRuntime runtime;
+		runtime.visualSealed = true;
+		Protocol protocol{ runtime,
+			ProtocolConfig{ .safeDwellSeconds = 0.0 } };
+		protocol.Reconcile(TargetState::kSealed);
+		protocol.Submit(Request{
+			.target = TargetState::kUnsealed,
+			.reason = RequestReason::kAutomaticSafeArea,
+			.priority = Priority::kLow,
+			.style = AnimationStyle::kAdaptive
+		});
+		auto held = Ctx(1.0);
+		held.automaticUnsealHeld = true;
+		protocol.Tick(held);
+		CHECK(!protocol.GetStatus().transitioning);
+		CHECK(protocol.GetStatus().pending.has_value());
+
+		held.nowSeconds = 1.1;
+		held.automaticUnsealHeld = false;
+		protocol.Tick(held);
+		CHECK(protocol.GetStatus().transitioning);
+		CHECK(protocol.GetStatus().active->style == AnimationStyle::kQuick);
+	}
+
+	void TestManualCountermandCancelsBeforeCommit()
+	{
+		FakeRuntime runtime;
+		Protocol protocol{ runtime };
+		protocol.Reconcile(TargetState::kUnsealed);
+		protocol.Submit(Request{
+			.target = TargetState::kSealed,
+			.reason = RequestReason::kManual,
+			.priority = Priority::kHigh,
+			.style = AnimationStyle::kFull
+		});
+		protocol.Tick(Ctx(1.0));
+		CHECK(protocol.GetStatus().transitioning);
+
+		protocol.Submit(Request{
+			.target = TargetState::kUnsealed,
+			.reason = RequestReason::kManual,
+			.priority = Priority::kHigh,
+			.style = AnimationStyle::kAdaptive
+		});
+		const auto status = protocol.GetStatus();
+		CHECK(!status.transitioning);
+		CHECK(!status.pending.has_value());
+		CHECK(status.stable == TargetState::kUnsealed);
+		CHECK(status.desired == TargetState::kUnsealed);
+		CHECK(runtime.events.back() == "stow:visible");
+		CHECK(std::find(runtime.events.begin(), runtime.events.end(), "scene:stop") !=
+			runtime.events.end());
+	}
+
+	void TestManualCountermandReversesAfterCommitWithoutCooldown()
+	{
+		FakeRuntime runtime;
+		Protocol protocol{ runtime };
+		protocol.Reconcile(TargetState::kUnsealed);
+		protocol.Submit(Request{
+			.target = TargetState::kSealed,
+			.reason = RequestReason::kManual,
+			.priority = Priority::kHigh,
+			.style = AnimationStyle::kFull
+		});
+		protocol.Tick(Ctx(1.0));
+		const auto handle = protocol.GetStatus().sceneHandle;
+		protocol.OnCue(handle, "suitprotocol.transition.commit");
+
+		protocol.Submit(Request{
+			.target = TargetState::kUnsealed,
+			.reason = RequestReason::kManual,
+			.priority = Priority::kHigh,
+			.style = AnimationStyle::kAdaptive
+		});
+		CHECK(protocol.GetStatus().stable == TargetState::kSealed);
+		CHECK(protocol.GetStatus().pending.has_value());
+
+		protocol.Tick(Ctx(1.05));
+		CHECK(protocol.GetStatus().transitioning);
+		CHECK(protocol.GetStatus().phase == Phase::kUnsealing);
+		CHECK(protocol.GetStatus().active->style == AnimationStyle::kFull);
+	}
+
 	void TestRampDownAnticipationRequiresObservedSpaceflight()
 	{
 		constexpr std::uint32_t shipA = 0x100;
@@ -422,6 +619,29 @@ namespace
 		protocol.Tick(Ctx(1.0, true));
 		CHECK(protocol.GetStatus().stable == TargetState::kSealed);
 		CHECK(!protocol.GetStatus().pending);
+		CHECK(!protocol.GetStatus().manualOverride);
+		CHECK(runtime.events.back() == "EXTERNAL ENVIRONMENT UNSAFE");
+	}
+
+	void TestManualUnsealIsRejectedBeforeInstallingOverrideWhenAlreadyExposed()
+	{
+		FakeRuntime runtime;
+		runtime.visualSealed = true;
+		Protocol protocol{ runtime };
+		protocol.Reconcile(TargetState::kSealed);
+		protocol.Tick(Ctx(0.0, true));
+
+		protocol.Submit(Request{
+			.target = TargetState::kUnsealed,
+			.reason = RequestReason::kManual,
+			.priority = Priority::kHigh,
+			.style = AnimationStyle::kFull
+		});
+
+		const auto status = protocol.GetStatus();
+		CHECK(status.stable == TargetState::kSealed);
+		CHECK(!status.pending);
+		CHECK(!status.manualOverride);
 		CHECK(runtime.events.back() == "EXTERNAL ENVIRONMENT UNSAFE");
 	}
 
@@ -630,6 +850,33 @@ namespace
 		CHECK(protocol.GetStatus().stable == TargetState::kSealed);
 		CHECK(runtime.visualSealed);
 		CHECK(!runtime.stowedHelmetVisible);
+	}
+
+	void TestSynchronousStartEventsReplayAfterHandleBinding()
+	{
+		FakeRuntime runtime;
+		runtime.visualSealed = true;
+		Protocol protocol{ runtime };
+		protocol.Reconcile(TargetState::kSealed);
+		runtime.onStart = [&protocol](std::int32_t a_handle) {
+			protocol.OnCue(a_handle, "suitprotocol.helmet.hide_head");
+			protocol.OnCue(a_handle, "suitprotocol.transition.commit");
+			protocol.OnSceneEnd(a_handle, true);
+		};
+
+		protocol.Submit(Request{
+			.target = TargetState::kUnsealed,
+			.reason = RequestReason::kManual,
+			.priority = Priority::kHigh,
+			.style = AnimationStyle::kFull
+		});
+		protocol.Tick(Ctx(1.0));
+
+		const auto status = protocol.GetStatus();
+		CHECK(status.stable == TargetState::kUnsealed);
+		CHECK(!status.transitioning);
+		CHECK(!runtime.visualSealed);
+		CHECK(runtime.stowedHelmetVisible);
 	}
 
 	void TestStaleCueIsIgnored()
@@ -1164,7 +1411,7 @@ namespace
 	{
 		const auto schema = nlohmann::json::parse(kUISettingsSchemaJson);
 		CHECK(schema["id"] == "osf.suit-protocol");
-		CHECK(schema["version"] == 3);
+		CHECK(schema["version"] == 4);
 		CHECK(schema["targetVersion"] == "1.5.0");
 
 		// Start from a deliberately wrong state: only a complete set of applied
@@ -1176,7 +1423,9 @@ namespace
 		applied.protocol.rejectUnsafeUnseal = false;
 		applied.automaticStyle = AnimationStyle::kInstant;
 		applied.manualStyle = AnimationStyle::kQuick;
-		applied.autoUnsealWhenSafe = true;
+		applied.autoUnsealWhenSafe = false;
+		applied.tacticalSealInCombat = false;
+		applied.combatUnsealHoldSeconds = 9.0F;
 		applied.rampDownAnticipationEnabled = false;
 		applied.fullAnimationSpeed = 2.5F;
 		applied.quickAnimationSpeed = 7.0F;
@@ -1215,12 +1464,14 @@ namespace
 		// and exactly one control may claim the toggle.
 		CHECK(keyControls == 1);
 
-		// Two-way completeness: the schema contains every migrated tunable,
-		// plus the hotkey and the new ramp-down-only setting.
-		CHECK(schemaKeys.size() == RetiredSettingKeys().size() + 2);
+		// Two-way completeness: every migrated tunable plus the hotkey and the
+		// three native Smart-mode settings appears exactly once.
+		CHECK(schemaKeys.size() == RetiredSettingKeys().size() + 4);
 		for (const auto& key : schemaKeys) {
 			CHECK(key == "hotkeys.toggle" ||
 				key == "behavior.rampDownAnticipation" ||
+				key == "behavior.tacticalSealInCombat" ||
+				key == "behavior.combatUnsealHoldSeconds" ||
 				Contains(RetiredSettingKeys(), key));
 		}
 		for (const auto& key : RetiredSettingKeys()) {
@@ -1233,12 +1484,9 @@ namespace
 		CHECK(!schema.contains("presets"));
 	}
 
-	// TestUISchemaDefaultsMatchRuntimeDefaults only pins the schema to the C++
-	// defaults, so both sides can drift together in one commit and silently
-	// change behavior for an untouched install. This is the outside anchor: the
-	// literal values dist/SFSE/Plugins/SuitProtocol/settings.json shipped
-	// BEFORE the migration, which is what the migration promised to preserve.
-	void TestUISchemaDefaultsMatchPreMigrationSettingsFile()
+	// Pin the deliberate Smart defaults independently so changing both sources
+	// together cannot silently weaken fresh-install behavior.
+	void TestUISchemaSmartDefaultsArePinned()
 	{
 		const auto schema = nlohmann::json::parse(kUISettingsSchemaJson);
 
@@ -1262,16 +1510,17 @@ namespace
 		};
 
 		expect("mode", "follow_game");
-		expect("behavior.autoUnsealWhenSafe", false);
-		// New after the migration; pin its deliberate default separately.
+		expect("behavior.autoUnsealWhenSafe", true);
 		expect("behavior.rampDownAnticipation", true);
-		expect("behavior.safeDwellSeconds", 1.5);
-		expect("behavior.transitionCooldownSeconds", 0.4);
+		expect("behavior.tacticalSealInCombat", true);
+		expect("behavior.combatUnsealHoldSeconds", 4.0);
+		expect("behavior.safeDwellSeconds", 0.6);
+		expect("behavior.transitionCooldownSeconds", 0.25);
 		expect("behavior.rejectUnsafeUnseal", true);
-		expect("animation.automaticStyle", "full");
-		expect("animation.manualStyle", "full");
+		expect("animation.automaticStyle", "adaptive");
+		expect("animation.manualStyle", "adaptive");
 		expect("animation.fullSpeed", 1.0);
-		expect("animation.quickSpeed", 3.5);
+		expect("animation.quickSpeed", 5.5);
 		expect("proxy.enabled", true);
 
 		// The pre-migration file also shipped a proxy.spring block. That
@@ -1325,6 +1574,7 @@ namespace
 		// a renamed schema option produced a silent no-op with no log line.
 		CHECK(!ParseAnimationStyle("Quick").has_value());
 		CHECK(ParseAnimationStyle("quick") == AnimationStyle::kQuick);
+		CHECK(ParseAnimationStyle("adaptive") == AnimationStyle::kAdaptive);
 		CHECK(ApplyUISetting("animation.manualStyle", "\"garbage\"", settings) ==
 			UISettingApply::kBadValue);
 		CHECK(settings.manualStyle == AnimationStyle::kQuick);
@@ -1333,6 +1583,13 @@ namespace
 		CHECK(ApplyUISetting("mode", "\"follow_game\"", settings) ==
 			UISettingApply::kApplied);
 		CHECK(settings.mode == BehaviorMode::kFollowGame);
+
+		CHECK(ApplyUISetting("behavior.tacticalSealInCombat", "false", settings) ==
+			UISettingApply::kApplied);
+		CHECK(!settings.tacticalSealInCombat);
+		CHECK(ApplyUISetting("behavior.combatUnsealHoldSeconds", "2.5", settings) ==
+			UISettingApply::kApplied);
+		CHECK(settings.combatUnsealHoldSeconds == 2.5F);
 
 		CHECK(ApplyUISetting("proxy.enabled", "false", settings) ==
 			UISettingApply::kApplied);
@@ -1501,8 +1758,8 @@ namespace
 		CHECK(profiler.SummaryLines().size() == 1);
 		CHECK(profiler.SummaryLines()[0] == "no frames recorded");
 
-		// An EndFrame with no matching BeginFrame (the dump command resets
-		// mid-frame) is dropped rather than recorded as a garbage frame.
+		// An EndFrame with no matching BeginFrame is dropped rather than
+		// recorded as a garbage frame.
 		CHECK(profiler.EndFrameAt(100.0) == 0.0);
 		CHECK(profiler.Frames() == 0);
 	}
@@ -1511,14 +1768,24 @@ namespace
 int main()
 {
 	Run("TestCriticalSealIsImmediateWhenUnstable", TestCriticalSealIsImmediateWhenUnstable);
+	Run("TestLowerPrioritySealCannotDowngradePendingCriticalSeal",
+		TestLowerPrioritySealCannotDowngradePendingCriticalSeal);
 	Run("TestCriticalSealPreemptsActiveUnseal", TestCriticalSealPreemptsActiveUnseal);
 	Run("TestCriticalSealAcceleratesActiveSeal", TestCriticalSealAcceleratesActiveSeal);
 	Run("TestAutomaticUnsealWaitsForDwell", TestAutomaticUnsealWaitsForDwell);
 	Run("TestAnticipatedExposureStartsQuickAnimatedSeal", TestAnticipatedExposureStartsQuickAnimatedSeal);
+	Run("TestAdaptiveStyleRespondsToActivity", TestAdaptiveStyleRespondsToActivity);
+	Run("TestAdaptiveCombatSealUsesInstantFallback", TestAdaptiveCombatSealUsesInstantFallback);
+	Run("TestTacticalHoldDelaysOnlyAutomaticUnseal", TestTacticalHoldDelaysOnlyAutomaticUnseal);
+	Run("TestManualCountermandCancelsBeforeCommit", TestManualCountermandCancelsBeforeCommit);
+	Run("TestManualCountermandReversesAfterCommitWithoutCooldown",
+		TestManualCountermandReversesAfterCommitWithoutCooldown);
 	Run("TestRampDownAnticipationRequiresObservedSpaceflight", TestRampDownAnticipationRequiresObservedSpaceflight);
 	Run("TestPreCommitInterruptRollsBack", TestPreCommitInterruptRollsBack);
 	Run("TestPostCommitInterruptFinalizes", TestPostCommitInterruptFinalizes);
 	Run("TestUnsafeManualUnsealIsRejected", TestUnsafeManualUnsealIsRejected);
+	Run("TestManualUnsealIsRejectedBeforeInstallingOverrideWhenAlreadyExposed",
+		TestManualUnsealIsRejectedBeforeInstallingOverrideWhenAlreadyExposed);
 	Run("TestUnknownEnvironmentNeverStartsAutomaticUnseal", TestUnknownEnvironmentNeverStartsAutomaticUnseal);
 	Run("TestUnknownManualUnsealIsAllowed", TestUnknownManualUnsealIsAllowed);
 	Run("TestUnknownManualUnsealAllowedWhenGuardDisabled",
@@ -1529,6 +1796,8 @@ int main()
 	Run("TestReconciliationClearsManualOverride", TestReconciliationClearsManualOverride);
 	Run("TestTransientAvailabilityInterruptRetriesPreCommit", TestTransientAvailabilityInterruptRetriesPreCommit);
 	Run("TestSceneFailureFallsBack", TestSceneFailureFallsBack);
+	Run("TestSynchronousStartEventsReplayAfterHandleBinding",
+		TestSynchronousStartEventsReplayAfterHandleBinding);
 	Run("TestStaleCueIsIgnored", TestStaleCueIsIgnored);
 	Run("TestPersistentStowFollowsReconciledState", TestPersistentStowFollowsReconciledState);
 	Run("TestLoadingSuspendsStowUntilReconciliation", TestLoadingSuspendsStowUntilReconciliation);
@@ -1545,7 +1814,7 @@ int main()
 	Run("TestRetiredSettingKeysAreDetected", TestRetiredSettingKeysAreDetected);
 	Run("TestShippedSettingsFileIsLoadTimeOnly", TestShippedSettingsFileIsLoadTimeOnly);
 	Run("TestUISchemaDefaultsMatchRuntimeDefaults", TestUISchemaDefaultsMatchRuntimeDefaults);
-	Run("TestUISchemaDefaultsMatchPreMigrationSettingsFile", TestUISchemaDefaultsMatchPreMigrationSettingsFile);
+	Run("TestUISchemaSmartDefaultsArePinned", TestUISchemaSmartDefaultsArePinned);
 	Run("TestUISettingValueParsing", TestUISettingValueParsing);
 	Run("TestEnvironmentClassifierIsConservative", TestEnvironmentClassifierIsConservative);
 	Run("TestFrameProfilerAccumulatesZoneStats", TestFrameProfilerAccumulatesZoneStats);

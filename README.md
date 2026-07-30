@@ -236,7 +236,7 @@ cgf "SuitProtocolNative.DebugClearProxies"
 ```
 
 Performance is measured continuously: any game-thread frame where the plugin
-spends 1 ms or more writes an attributed `[Perf] slow frame` breakdown to the
+spends 4 ms or more writes an attributed `[Perf] slow frame` breakdown to the
 log the moment it happens, and
 
 ```text

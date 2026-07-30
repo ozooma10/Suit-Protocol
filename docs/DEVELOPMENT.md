@@ -72,24 +72,30 @@ The two helmet visuals never share identity or lifetime:
   `osf.prop.attach` mark. It records the exact clone in the scene handle's undo
   ledger and destroys it before scene-end dispatch, including interrupts and
   load teardown.
-- Suit Protocol creates a different clone for the persistent `C_Hips` stow. Its
-  stable state is the source of truth: unsealed means attached and visible,
-  sealed means detached but *cached* — hiding stashes the clone (detach from
-  `C_Hips`, ownership retained) instead of destroying it, because the first
-  attach of a fresh clone costs ~70 ms of one-time engine init (measured
-  2026-07-30) and destroying on every seal made every unseal pay clone +
-  first-attach again. Detach is the hide lever because it is the only proven
-  scene-graph primitive; no verified cull-flag contract exists on this
-  runtime. Equipment changes, player-3D regeneration, and
-  `DebugClearProxies` still truly destroy, stashed or not. Swap cues briefly
-  suspend or resume it at the animation handoff, while `Finish`, rollback,
-  and reconciliation always reassert the stable result.
+- Suit Protocol creates a different clone for the persistent `C_Hips` stow.
+  The clone attaches once — pre-warmed by maintenance the moment a supported
+  helmet is equipped, hidden by an immediate same-tick stash — and then STAYS
+  attached: unsealed means the profile transform, sealed/hidden means stashed
+  in place at sub-pixel scale (0.0001). Hide/show is a local-transform write
+  because topology changes are the measured hitch source on this subtree
+  (2026-07-30: fresh `AttachChild` ~72 ms, reattach ~145 ms, `DetachChild`
+  35–45 ms — a detach-based stash was tried and reverted for exactly this),
+  and no verified cull-flag contract exists on this runtime. The pre-warm
+  deliberately lands the one-time attach cost on the equip frame, where the
+  vanilla pipeline is already synchronously loading suit models. Equipment
+  changes, player-3D regeneration, and `DebugClearProxies` still truly
+  destroy. Swap cues briefly suspend or resume it at the animation handoff,
+  while `Finish`, rollback, and reconciliation always reassert the stable
+  result.
 - OSF invokes Suit Protocol's native callback synchronously on the game thread,
   before it queues the equivalent Papyrus event. At a shared timestamp the OSF
   action lane runs before the cue lane, so `osf.prop.attach` completes before
   `stow.suspend` hides the persistent mesh. The shipped scenes still retain the
   animation prop for 100 ms after `helmet.show_head` or `stow.resume`; that is a
   renderer-facing overlap against blank-frame sampling, not callback latency.
+  Lifecycle events emitted inline by `StartScene` are copied while startup is
+  in progress and replayed only after its returned handle binds them to the new
+  protocol transition.
 
 - The stow is rigid: the clone sits at the authored profile transform under
   `C_Hips` and inherits pelvis and body animation, and nothing writes
@@ -245,10 +251,13 @@ setting to forget before measuring.
 
 Two outputs, both in `Suit Protocol.log`:
 
-- Any Tick that costs >= 1 ms (`FrameProfiler::kDefaultSpikeThresholdMs`)
+- Any Tick that costs >= 4 ms (`FrameProfiler::kDefaultSpikeThresholdMs`)
   immediately logs `[Perf] slow frame: total ... | zone ...` with every
   nonzero zone, so a hitch is attributed the moment it happens. `other` is
-  the frame remainder no phase zone accounts for.
+  the frame remainder no phase zone accounts for. The threshold sits above
+  the benign 1-2 ms OSF `sceneStart` launches so a logged spike always
+  means something worth reading; sub-threshold cost still lands in the
+  `DebugDumpPerf` summary.
 - `cgf "SuitProtocolNative.DebugDumpPerf"` logs the cumulative summary —
   per-zone call counts, totals, averages, maxima, the spike count, and the
   worst frame's full breakdown — then resets the counters. That reset makes
@@ -264,20 +273,25 @@ slow-frame line and the summary's worst frame stays sub-millisecond, the cost
 is elsewhere (OSF's own prop attach lane, the vanilla equip pipeline, or
 another mod).
 
-Measured baseline (2026-07-30, Constellation helmet): the first unseal after
-a helmet is equipped pays `proxyClone` ~12.6 ms + `proxyAttach` ~72.8 ms in
-one frame — the attach dominates because the engine initializes
-never-rendered geometry synchronously inside `AttachChild`. That is why the
-stow now stashes on hide instead of destroying (see the architecture notes):
-only the first unseal per clone pays it, and every later hide/show should be
-a cheap detach/reattach. `proxyDetach` and the reattach's `proxyAttach` are
-the zones to watch when validating that claim in game; if reattach turns out
-to repeat the first-attach cost, the next step is an OSF RE spike for a
-verified cull-flag hide instead.
+Measured baseline (2026-07-30, Constellation helmet): every scene-graph
+topology change on the stow subtree is expensive on the game thread —
+`proxyClone` ~1–13 ms, fresh `proxyAttach` ~72 ms, reattach of a previously
+attached clone ~145 ms, `proxyDetach` 35–45 ms. A detach-based hide was
+tried first and measured strictly worse than destroy-and-reclone; the
+numbers above are why hide/show is now a transform write on a permanently
+attached clone, pre-warmed on the equip frame (see the architecture notes).
+Expected steady state after the pre-warm lands: one `proxyClone` +
+`proxyAttach` slow frame at helmet equip (masked by the vanilla equip load),
+then NO topology zones during seal/unseal at all — a toggle cycle that still
+logs `proxyAttach`/`proxyDetach` spikes means the stash regressed. If the
+sub-pixel-scale hide ever proves visually insufficient, the fallback is an
+OSF RE spike for a verified cull-flag contract.
 
 The profiler is single-threaded by design — recording and the dump both run
 on the game thread via the command queue — and `FrameProfiler` itself is pure
 standard C++, unit-tested in `test/ProtocolTests.cpp`.
+Counter dumps schedule their reset for the end of the current profiled frame,
+so scope destructors cannot leak unframed zone data into the next window.
 
 ## External request API
 
@@ -295,6 +309,9 @@ standard C++, unit-tested in `test/ProtocolTests.cpp`.
 automatic evidence until another report, an environment-identity edge,
 loading, or reconciliation. Releasing can immediately resolve back to a known
 state from the current probe.
+Queued reports carry the current environment generation. Identity and load
+boundaries advance it, reject older reports, and suppress reports submitted
+during loading so old-cell evidence cannot become authoritative in a new cell.
 
 A classified `UNKNOWN` never satisfies an automatic unseal request but never
 blocks a manual one — only `EXPOSED` refuses the manual toggle, and only while
@@ -309,7 +326,8 @@ that override so safety and lifecycle boundaries remain authoritative.
 
 External Papyrus/API mutation is queued and drained on the game thread, so VM
 callers never invoke OSF, actor-value writes, inventory reads, or scene-graph
-mutations from a worker thread. OSF scene events take the separate synchronous
+mutations from a worker thread. Request priority is preserved while queued;
+OSF scene events take the separate synchronous
 native path; OSF emits authored events on the game thread and the callback acts
 immediately before returning to the scene runtime.
 

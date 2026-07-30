@@ -17,7 +17,7 @@ namespace SuitProtocol::Papyrus
 				a_sealed ? "SEALED" : "UNSEALED", a_reason, a_priority, a_style);
 			const auto reason = a_reason >= 0 && a_reason <= 6 ?
 				static_cast<RequestReason>(a_reason) : RequestReason::kExternalPolicy;
-			const auto style = a_style >= 0 && a_style <= 2 ?
+			const auto style = a_style >= 0 && a_style <= 3 ?
 				static_cast<AnimationStyle>(a_style) : AnimationStyle::kFull;
 			const auto priority = a_priority >= 10 && a_priority <= 60 ?
 				static_cast<Priority>(a_priority) : DefaultPriority(reason);

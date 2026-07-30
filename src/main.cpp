@@ -30,9 +30,9 @@ SFSE_PLUGIN_LOAD(const SFSE::LoadInterface* a_sfse)
 		kVerifiedGameVersion.string(), runtime.string());
 	const bool verified = runtime == kVerifiedGameVersion;
 	if (!verified) {
-		REX::WARN("[Boot] game version has not been verified; render behavior may differ");
+		REX::WARN("[Boot] game version has not been verified; pinned native integrations will be disabled");
 	}
-	// Gates the address-library-pinned hooks; the render path stays version-agnostic.
+	// Gates every address-library-pinned hook and scene-graph integration.
 	SuitProtocol::RuntimeService::GetSingleton().SetGameVersionVerified(verified);
 	SFSE::GetMessagingInterface()->RegisterListener(OnMessage);
 	return true;

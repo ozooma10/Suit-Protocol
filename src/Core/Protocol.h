@@ -4,7 +4,9 @@
 
 #include <limits>
 #include <optional>
+#include <string>
 #include <string_view>
+#include <vector>
 
 namespace SuitProtocol
 {
@@ -40,8 +42,19 @@ namespace SuitProtocol
 			bool         committed{ false };
 		};
 
+		struct DeferredSceneEvent
+		{
+			std::int32_t sceneHandle{ 0 };
+			std::string  cue;
+			bool         sceneEnd{ false };
+			bool         runtimeSucceeded{ false };
+		};
+
 		[[nodiscard]] bool CanStart(const Request& a_request, const Context& a_context);
+		[[nodiscard]] AnimationStyle ResolveStyle(
+			const Request& a_request, const Context& a_context) const;
 		void Start(const Request& a_request, const Context& a_context);
+		void ReplayDeferredSceneEvents(std::int32_t a_sceneHandle);
 		void Commit(Transition& a_transition);
 		void Finish(TargetState a_target);
 		void Abort(bool a_forceDesired);
@@ -62,6 +75,8 @@ namespace SuitProtocol
 		double                     _lastTickAt{ 0.0 };
 		EnvironmentClass           _environment{ EnvironmentClass::kUnknown };
 		std::optional<TargetState> _manualOverride;
+		std::vector<DeferredSceneEvent> _deferredSceneEvents;
+		bool                       _sceneStartInProgress{ false };
 	};
 }
 

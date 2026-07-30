@@ -584,15 +584,30 @@ namespace OSF::RE
         RawIncRef(a_child);  // survive the detach window
         bool ok = true;
         const auto oldParent = GetParent(a_child);
+        auto* oldParentNode = reinterpret_cast<::RE::NiNode*>(oldParent);
+        std::string operationError;
         if (oldParent == a_newParent) {
-            Fail(a_err, "child already attached to newParent");
+            operationError = "child already attached to newParent";
             ok = false;
         }
         if (ok && oldParent != nullptr) {
-            ok = DetachChild(reinterpret_cast<::RE::NiNode*>(oldParent), a_child, a_err);
+            ok = DetachChild(oldParentNode, a_child, &operationError);
         }
         if (ok) {
-            ok = AttachChild(a_newParent, a_child, a_err);
+            ok = AttachChild(a_newParent, a_child, &operationError);
+        }
+
+        if (!ok && oldParentNode && GetParent(a_child) == nullptr) {
+            std::string rollbackError;
+            if (AttachChild(oldParentNode, a_child, &rollbackError)) {
+                Fail(a_err, std::format("{}; restored old parent", operationError));
+            } else {
+                Fail(a_err, std::format(
+                    "{}; rollback to old parent failed: {}",
+                    operationError, rollbackError));
+            }
+        } else if (!ok) {
+            Fail(a_err, operationError);
         }
         RawDecRef(r, a_child);
         return ok;

@@ -22,6 +22,8 @@ namespace SuitProtocol
 		{
 			const auto& keys = RetiredSettingKeys();
 			return a_key == "behavior.rampDownAnticipation" ||
+			       a_key == "behavior.tacticalSealInCombat" ||
+			       a_key == "behavior.combatUnsealHoldSeconds" ||
 			       std::find(keys.begin(), keys.end(), a_key) != keys.end();
 		}
 
@@ -73,6 +75,9 @@ namespace SuitProtocol
 		if (a_value == "instant") {
 			return AnimationStyle::kInstant;
 		}
+		if (a_value == "adaptive") {
+			return AnimationStyle::kAdaptive;
+		}
 		return std::nullopt;
 	}
 
@@ -112,6 +117,12 @@ namespace SuitProtocol
 		}
 		if (a_key == "behavior.rampDownAnticipation") {
 			return ApplyBool(value, a_settings.rampDownAnticipationEnabled);
+		}
+		if (a_key == "behavior.tacticalSealInCombat") {
+			return ApplyBool(value, a_settings.tacticalSealInCombat);
+		}
+		if (a_key == "behavior.combatUnsealHoldSeconds") {
+			return ApplyNumber(value, a_settings.combatUnsealHoldSeconds);
 		}
 		if (a_key == "behavior.safeDwellSeconds") {
 			return ApplyNumber(value, a_settings.protocol.safeDwellSeconds);

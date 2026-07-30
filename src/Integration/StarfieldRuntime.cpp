@@ -16,12 +16,17 @@ namespace SuitProtocol
 		constexpr std::string_view kHelmetKeywordEditorID = "ArmorTypeHelmet";
 		constexpr std::string_view kNotSealedEnvironmentKeywordEditorID =
 			"ENV_Loc_NotSealedEnvironment";
+		constexpr RE::TESFormID kBreathableAtmosphereConditionFormID =
+			0x0020E1D9;
 		constexpr std::string_view kBreathableAtmosphereConditionEditorID =
 			"ENV_CND_NotSealedLocationDoorScript_BreathableAtmosphere";
 		constexpr float kDegreesToRadians = 0.01745329251994329577F;
 		// ~1s at 60fps. A stat call is cheap, but not cheap enough to run on
 		// every frame of a game that also has to render.
 		constexpr std::uint16_t kProfilesPollFrames = 60;
+		// Hidden-stow scale: sub-pixel at any distance, but far enough from
+		// zero that nothing in the engine divides by a degenerate scale.
+		constexpr float kStashedProxyScale = 0.0001F;
 
 		RE::ActorValueInfo* LookupActorValue(std::string_view a_editorID)
 		{
@@ -36,9 +41,6 @@ namespace SuitProtocol
 			return ui && ui->IsMenuOpen(RE::BSFixedString(a_name));
 		}
 
-		[[nodiscard]] bool EqualNoCase(
-			std::string_view a_lhs, std::string_view a_rhs)
-		{
 		[[nodiscard]] const char* FormEditorID(const RE::TESForm* a_form)
 		{
 			const char* editorID = a_form ? a_form->GetFormEditorID() : nullptr;
@@ -67,6 +69,9 @@ namespace SuitProtocol
 			return false;
 		}
 
+		[[nodiscard]] bool EqualNoCase(
+			std::string_view a_lhs, std::string_view a_rhs)
+		{
 			if (a_lhs.size() != a_rhs.size()) {
 				return false;
 			}
@@ -172,8 +177,10 @@ namespace SuitProtocol
 		}
 	}
 
-	StarfieldRuntime::StarfieldRuntime(const Settings& a_settings) :
-		_settings(a_settings)
+	StarfieldRuntime::StarfieldRuntime(
+		const Settings& a_settings, bool a_gameVersionVerified) :
+		_settings(a_settings),
+		_gameVersionVerified(a_gameVersionVerified)
 	{}
 
 	bool StarfieldRuntime::Initialize()
@@ -222,15 +229,20 @@ namespace SuitProtocol
 				_spacesuitHelmetKeyword != nullptr, _helmetKeyword != nullptr);
 		}
 
-		std::string sceneGraphError;
-		_sceneGraphProxySupported = OSF::RE::EnsureResolved(&sceneGraphError);
-		if (_sceneGraphProxySupported) {
 		_notSealedEnvironmentKeyword =
 			RE::TESForm::LookupByEditorID<RE::BGSKeyword>(RE::BSFixedString(
 				kNotSealedEnvironmentKeywordEditorID.data()));
 		_breathableAtmosphereCondition =
 			RE::TESForm::LookupByEditorID<RE::BGSConditionForm>(RE::BSFixedString(
 				kBreathableAtmosphereConditionEditorID.data()));
+		if (!_breathableAtmosphereCondition) {
+			// CNDF records are not consistently present in the runtime editor-ID
+			// index. This Starfield.esm FormID is the verified outer condition
+			// whose single CTDA delegates to the complete atmosphere test.
+			_breathableAtmosphereCondition =
+				RE::TESForm::LookupByID<RE::BGSConditionForm>(
+					kBreathableAtmosphereConditionFormID);
+		}
 		if (!_notSealedEnvironmentKeyword || !_breathableAtmosphereCondition) {
 			REX::WARN(
 				"[Environment] vanilla forms incomplete: not-sealed keyword={} atmosphere condition={}",
@@ -243,9 +255,17 @@ namespace SuitProtocol
 				_breathableAtmosphereCondition->formID);
 		}
 
-			REX::INFO("[Proxy] verified scene-graph API: {}", OSF::RE::StatusText());
+		if (_gameVersionVerified) {
+			std::string sceneGraphError;
+			_sceneGraphProxySupported = OSF::RE::EnsureResolved(&sceneGraphError);
+			if (_sceneGraphProxySupported) {
+				REX::INFO("[Proxy] verified scene-graph API: {}", OSF::RE::StatusText());
+			} else if (_settings.helmetProxyEnabled) {
+				REX::ERROR("[Proxy] disabled: {}", sceneGraphError);
+			}
 		} else if (_settings.helmetProxyEnabled) {
-			REX::ERROR("[Proxy] disabled: {}", sceneGraphError);
+			REX::WARN(
+				"[Proxy] disabled on an unverified game version; address-library IDs were not resolved");
 		}
 
 		LoadHelmetProfiles();
@@ -431,8 +451,8 @@ namespace SuitProtocol
 		}
 
 		if (_proxyLocation == ProxyLocation::kStashed) {
-			// Not in the scene graph; the next attach applies the new
-			// transform anyway.
+			// Hidden in place; the next show applies the reloaded transform
+			// (or reparents if the stow node changed).
 			return;
 		}
 
@@ -557,9 +577,6 @@ namespace SuitProtocol
 	}
 
 
-	bool StarfieldRuntime::VisualSealed() const
-	{
-		auto* player = RE::PlayerCharacter::GetSingleton();
 	EnvironmentIdentity StarfieldRuntime::ReadEnvironmentIdentity() const
 	{
 		EnvironmentIdentity result;
@@ -682,6 +699,9 @@ namespace SuitProtocol
 			a_probe.vanillaHideValue < 0.5F ? "SEALED" : "UNSEALED");
 	}
 
+	bool StarfieldRuntime::VisualSealed() const
+	{
+		auto* player = RE::PlayerCharacter::GetSingleton();
 		if (!player || !_hideHelmetAV) {
 			return _lastVisualSealed;
 		}
@@ -898,11 +918,15 @@ namespace SuitProtocol
 				REX::ERROR("[Proxy] {}('{}') failed: {}",
 					currentParent ? "Reparent" : "AttachChild",
 					a_attachment.node, error);
+				// Do not retain a detached or ambiguously parented clone. A null
+				// proxy makes maintenance recreate and retry it on a later frame.
+				DestroyAllProxies();
 				return false;
 			}
 			if (OSF::RE::GetParent(_proxy.get()) != targetNode) {
 				REX::ERROR("[Proxy] verified attachment to '{}' did not retain the expected parent",
 					a_attachment.node);
+				DestroyAllProxies();
 				return false;
 			}
 		} else {
@@ -995,29 +1019,31 @@ namespace SuitProtocol
 		(void) AttachProxy(ProxyLocation::kStow, profile.stow);
 	}
 
-	// Hides the stow without giving up the clone. Detach is the only proven
-	// hide lever on this runtime (no verified NiAVObject cull-flag contract
-	// exists, and CLSF node-state declarations have burned this project
-	// before), and it makes the next show a plain reattach of
-	// already-initialized geometry instead of a fresh clone + first attach.
+	// Hides the stow without touching scene-graph topology. Detach looked
+	// like the natural hide lever but measured as the hitch itself
+	// (2026-07-30: DetachChild 35–45 ms, reattach 145 ms — every topology
+	// change on this subtree is expensive, not just the first). There is no
+	// verified cull-flag contract on this runtime, so hidden means "attached
+	// with sub-pixel scale": smaller than a pixel at any distance, nonzero to
+	// stay clear of degenerate-scale math. Showing again is AttachProxy's
+	// same-parent branch, which rewrites the full profile transform.
 	// Maintenance still destroys a stashed clone on equipment or player-3D
-	// changes, exactly like an attached one.
+	// changes, exactly like a visible one.
 	void StarfieldRuntime::StashProxy()
 	{
-		if (!_proxy) {
+		if (!_proxy || _proxyLocation == ProxyLocation::kStashed) {
 			return;
 		}
-		if (_proxyLocation == ProxyLocation::kStashed) {
+		if (_proxyLocation == ProxyLocation::kDestroyed) {
+			// A clone that never attached is not in the scene graph; there
+			// is nothing to hide.
 			return;
 		}
-		if (!DetachProxy()) {
-			REX::ERROR("[Proxy] stash failed to detach; destroying instead");
-			DestroyAllProxies();
-			return;
-		}
+		_proxy->local.scale = kStashedProxyScale;
 		_proxyLocation = ProxyLocation::kStashed;
 		_proxyTransformLogDelay = 0;
-		REX::DEBUG("[Proxy] stashed helmet {:08X} for reuse", _proxyHelmetForm);
+		REX::DEBUG("[Proxy] stashed helmet {:08X} in place (scale {})",
+			_proxyHelmetForm, kStashedProxyScale);
 	}
 
 	void StarfieldRuntime::DestroyAllProxies()
@@ -1042,7 +1068,15 @@ namespace SuitProtocol
 		PollHelmetProfilesFile();
 
 		if (!_proxy) {
-			if (!_stowedHelmetDesired) {
+			// Pre-warm: create and attach the proxy as soon as a helmet is
+			// equipped, even while the stable state keeps it hidden. The
+			// clone + first attach costs ~85 ms of topology work (measured
+			// 2026-07-30), and the equip pipeline is already synchronously
+			// loading the suit models on this exact frame, so this is where
+			// the one-time cost hides. Attach and stash run inside the same
+			// queued main-thread task, so the renderer never sees the
+			// intermediate visible state.
+			if (!_settings.helmetProxyEnabled || !_sceneGraphProxySupported) {
 				return;
 			}
 			const auto helmetForm = EquippedHelmetForm();
@@ -1062,6 +1096,10 @@ namespace SuitProtocol
 			if (!_proxy) {
 				// Retry transient 3D/load failures without logging every frame.
 				_stowedRetryFrames = 300;
+				return;
+			}
+			if (!_stowedHelmetDesired) {
+				StashProxy();
 			}
 			return;
 		}

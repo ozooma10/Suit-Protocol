@@ -43,7 +43,10 @@ namespace SuitProtocol
 		// NOT a callable relocation: it resolves to an unrelated two-argument
 		// function and crashes dereferencing its missing second argument.
 		constexpr std::uint64_t kRampDownEventSourceID{ 120538 };
-		constexpr std::uint16_t kEnvironmentProbePollFrames{ 15 };
+		// Decompression matters most while the helmet is open. Poll that state
+		// aggressively while retaining the cheaper sealed cadence.
+		constexpr std::uint16_t kUnsealedEnvironmentProbePollFrames{ 3 };
+		constexpr std::uint16_t kSealedEnvironmentProbePollFrames{ 15 };
 
 		template <class Enum, std::size_t Size>
 		[[nodiscard]] const char* EnumName(
@@ -64,7 +67,7 @@ namespace SuitProtocol
 			"PLANET_ATMOSPHERE", "VANILLA_POLICY"
 		};
 		constexpr std::array kModeNames{
-			"FOLLOW_GAME", "MANUAL"
+			"SMART", "MANUAL"
 		};
 		constexpr std::array kPhaseNames{
 			"UNSEALED", "SEALING", "SEALED", "UNSEALING", "RECONCILING"
@@ -74,7 +77,7 @@ namespace SuitProtocol
 			"AUTOMATIC_SAFE_AREA", "COSMETIC", "ANTICIPATED_EXPOSURE"
 		};
 		constexpr std::array kStyleNames{
-			"FULL", "QUICK", "INSTANT"
+			"FULL", "QUICK", "INSTANT", "ADAPTIVE"
 		};
 		constexpr std::array kInterruptReasonNames{
 			"MOVEMENT", "HIT", "COMBAT", "WEAPON_DRAWN", "CELL_CHANGED",
@@ -169,7 +172,7 @@ namespace SuitProtocol
 		_settings = LoadSettings(
 			std::filesystem::path("Data") / "SFSE" / "Plugins" /
 			"SuitProtocol" / "settings.json");
-		_runtime = std::make_unique<StarfieldRuntime>(_settings);
+		_runtime = std::make_unique<StarfieldRuntime>(_settings, _gameVersionVerified);
 		if (!_runtime->Initialize()) {
 			return false;
 		}
@@ -228,7 +231,13 @@ namespace SuitProtocol
 
 	void RuntimeService::QueueEnvironment(EnvironmentClass a_environment)
 	{
-		Enqueue(EnvironmentCommand{ a_environment });
+		if (!_environmentReportsAccepted.load(std::memory_order_acquire)) {
+			return;
+		}
+		Enqueue(EnvironmentCommand{
+			a_environment,
+			_environmentGeneration.load(std::memory_order_acquire)
+		});
 	}
 
 
@@ -280,6 +289,80 @@ namespace SuitProtocol
 
 		_rampDownAnticipation.ObservePlayerShip(
 			ship->GetFormID(), ship->IsInSpace(true));
+	}
+
+	void RuntimeService::ResetPlayerActivity()
+	{
+		_playerMoving = false;
+		_playerInCombat = false;
+		_playerWasInCombat = false;
+		_tacticalSealActive = false;
+		_combatHoldUntil = -1.0;
+		_havePlayerPosition = false;
+		_lastPlayerPosition = {};
+	}
+
+	void RuntimeService::UpdatePlayerActivity(
+		RE::PlayerCharacter* a_player, double a_nowSeconds, bool a_resetMovement)
+	{
+		if (!a_player) {
+			ResetPlayerActivity();
+			return;
+		}
+
+		const auto position = a_player->GetPosition();
+		if (_havePlayerPosition && !a_resetMovement) {
+			const float dx = position.x - _lastPlayerPosition.x;
+			const float dy = position.y - _lastPlayerPosition.y;
+			const float dz = position.z - _lastPlayerPosition.z;
+			_playerMoving = (dx * dx + dy * dy + dz * dz) > 0.25F;
+		} else {
+			_playerMoving = false;
+		}
+		_lastPlayerPosition = position;
+		_havePlayerPosition = true;
+
+		_playerInCombat = a_player->combatController != nullptr;
+		if (_playerInCombat == _playerWasInCombat) {
+			return;
+		}
+
+		if (_playerInCombat) {
+			_combatHoldUntil = -1.0;
+			if (_settings.mode == BehaviorMode::kFollowGame &&
+				_settings.tacticalSealInCombat &&
+				IsBreathable(_environmentClass)) {
+				const auto status = _protocol->GetStatus();
+				const bool manualKeepsOpen =
+					status.manualOverride == TargetState::kUnsealed;
+				if (status.desired == TargetState::kUnsealed && !manualKeepsOpen) {
+					REX::INFO(
+						"[Tactical] combat entered in breathable environment; "
+						"requesting emergency seal");
+					_protocol->Submit(Request{
+						.target = TargetState::kSealed,
+						.reason = RequestReason::kCombat,
+						.priority = Priority::kMediumHigh,
+						.style = AnimationStyle::kAdaptive
+					});
+					_tacticalSealActive = true;
+				}
+			}
+		} else if (_tacticalSealActive) {
+			const double holdSeconds = _settings.combatUnsealHoldSeconds > 0.0F ?
+				static_cast<double>(_settings.combatUnsealHoldSeconds) : 0.0;
+			_combatHoldUntil = a_nowSeconds + holdSeconds;
+			_tacticalSealActive = false;
+			REX::INFO(
+				"[Tactical] combat ended; automatic unseal held for {:.2f}s",
+				holdSeconds);
+			if (_settings.mode == BehaviorMode::kFollowGame &&
+				_settings.autoUnsealWhenSafe && IsBreathable(_environmentClass)) {
+				SubmitAutomaticSafeUnseal();
+			}
+		}
+
+		_playerWasInCombat = _playerInCombat;
 	}
 
 	void RuntimeService::HandleRampDown()
@@ -411,7 +494,8 @@ namespace SuitProtocol
 		REX::INFO(
 			"[ProtocolDump] availability={} blocker={} loading={} animation={} "
 			"autoUnseal={} rejectUnsafeUnseal={} safeDwell={:.2f}s "
-			"cooldown={:.2f}s rampAnticipation={} suppressObservation={} "
+			"cooldown={:.2f}s rampAnticipation={} tactical={} combat={} "
+			"combatHoldUntil={:.3f} suppressObservation={} "
 			"adoptionCheck={}",
 			available ? "AVAILABLE" : "BLOCKED",
 			available ? "NONE" : EnumName(blocker, kInterruptReasonNames),
@@ -422,6 +506,9 @@ namespace SuitProtocol
 			_settings.protocol.safeDwellSeconds,
 			_settings.protocol.transitionCooldownSeconds,
 			_settings.rampDownAnticipationEnabled,
+			_settings.tacticalSealInCombat,
+			_playerInCombat,
+			_combatHoldUntil,
 			_suppressPolicyObservation,
 			_confirmEnvironmentFromAdoption);
 
@@ -506,6 +593,7 @@ namespace SuitProtocol
 					_environmentIdentity.shipFormID,
 					a_probe.identity.shipFormID);
 			}
+			_environmentGeneration.fetch_add(1, std::memory_order_acq_rel);
 			_explicitEnvironment.reset();
 			_vanillaBreathableEvidence = false;
 		}
@@ -518,6 +606,7 @@ namespace SuitProtocol
 
 	void RuntimeService::ResetEnvironmentEvidence()
 	{
+		_environmentGeneration.fetch_add(1, std::memory_order_acq_rel);
 		_explicitEnvironment.reset();
 		_vanillaBreathableEvidence = false;
 		_environmentIdentity = {};
@@ -527,7 +616,7 @@ namespace SuitProtocol
 		ApplyEnvironmentClassification({});
 	}
 
-	void RuntimeService::DrainCommands()
+	void RuntimeService::DrainCommands(bool a_acceptEnvironmentReports)
 	{
 		std::vector<Command> commands;
 		{
@@ -540,11 +629,24 @@ namespace SuitProtocol
 		}
 
 		for (auto& command : commands) {
-			std::visit([this](auto& value) {
+			std::visit([this, a_acceptEnvironmentReports](auto& value) {
 				using T = std::decay_t<decltype(value)>;
 				if constexpr (std::is_same_v<T, Request>) {
 					_protocol->Submit(value);
 				} else if constexpr (std::is_same_v<T, EnvironmentCommand>) {
+					if (!a_acceptEnvironmentReports) {
+						REX::INFO(
+							"[Command] discarded explicit environment during loading");
+						return;
+					}
+					const auto currentGeneration =
+						_environmentGeneration.load(std::memory_order_acquire);
+					if (value.generation != currentGeneration) {
+						REX::INFO(
+							"[Command] discarded stale explicit environment generation {} (current {})",
+							value.generation, currentGeneration);
+						return;
+					}
 					if (value.environment == EnvironmentClass::kUnknown) {
 						_explicitEnvironment.reset();
 						REX::INFO(
@@ -559,6 +661,7 @@ namespace SuitProtocol
 					_protocol->Interrupt(value.reason, value.forceDesired);
 				} else if constexpr (std::is_same_v<T, ApplySettingsCommand>) {
 					const bool autoUnsealWas = _settings.autoUnsealWhenSafe;
+					const bool tacticalWas = _settings.tacticalSealInCombat;
 					static_cast<LiveSettings&>(_settings) = value.settings;
 					_protocol->SetConfig(value.settings.protocol);
 					_runtime->ApplySettings(value.settings);
@@ -569,6 +672,14 @@ namespace SuitProtocol
 							"[Command] auto-unseal enabled while safe -> "
 							"re-evaluating");
 						SubmitAutomaticSafeUnseal();
+					}
+					if (tacticalWas && !_settings.tacticalSealInCombat) {
+						_tacticalSealActive = false;
+						_combatHoldUntil = -1.0;
+						if (_settings.autoUnsealWhenSafe &&
+							IsBreathable(_environmentClass)) {
+							SubmitAutomaticSafeUnseal();
+						}
 					}
 				} else if constexpr (std::is_same_v<T, Action>) {
 					Execute(value);
@@ -601,6 +712,7 @@ namespace SuitProtocol
 			_protocol->Reconcile();
 			ResetEnvironmentEvidence();
 			_rampDownAnticipation.Reset();
+			ResetPlayerActivity();
 			// Reconciliation adopts the observed visual state, so a vanilla
 			// breathable-hide that was already in effect never produces the
 			// observed != stable edge below. Confirm it on the next stable tick.
@@ -642,8 +754,7 @@ namespace SuitProtocol
 		for (const auto& line : profiler.SummaryLines()) {
 			REX::INFO("[Perf] {}", line);
 		}
-		profiler.Reset();
-		REX::INFO("[Perf] counters reset");
+		_perfResetPending = true;
 	}
 
 	void RuntimeService::Tick()
@@ -654,6 +765,7 @@ namespace SuitProtocol
 
 		auto& profiler = GetFrameProfiler();
 		profiler.BeginFrame();
+		const double nowSeconds = NowSeconds();
 
 		const bool animationAvailable = _runtime->AnimationAvailable();
 		if (animationAvailable && _osfSceneEventToken == 0) {
@@ -672,27 +784,28 @@ namespace SuitProtocol
 					environmentProbe = _runtime->ProbeEnvironment();
 					environmentIdentityChanged =
 						environmentProbe->identity != _environmentIdentity;
-					_environmentProbeCountdown = kEnvironmentProbePollFrames;
+					_environmentProbeCountdown = _runtime->VisualSealed() ?
+						kSealedEnvironmentProbePollFrames :
+						kUnsealedEnvironmentProbePollFrames;
 				} else {
 					--_environmentProbeCountdown;
 				}
 			}
 		}
+		_environmentReportsAccepted.store(!loading, std::memory_order_release);
 
 		std::scoped_lock lock{ _protocolLock };
 		if (loading) {
-			if (_haveEnvironmentProbe || _explicitEnvironment ||
-				_environmentClass != EnvironmentClass::kUnknown ||
-				_environmentIdentity != EnvironmentIdentity{}) {
-				ResetEnvironmentEvidence();
-			}
+			// Advance the report generation on every loading frame, even when
+			// no cached evidence exists, so delayed pre-load enqueues go stale.
+			ResetEnvironmentEvidence();
 		} else if (environmentProbe) {
 			UpdateEnvironmentProbe(
 				*environmentProbe, environmentIdentityChanged);
 		}
 		{
 			FrameProfiler::Scope scope{ profiler, PerfZone::kDrainCommands };
-			DrainCommands();
+			DrainCommands(!loading);
 		}
 		{
 			FrameProfiler::Scope scope{ profiler, PerfZone::kProxyMaintenance };
@@ -701,6 +814,11 @@ namespace SuitProtocol
 
 		auto* player = RE::PlayerCharacter::GetSingleton();
 		ObservePlayerShip(player);
+		if (loading) {
+			ResetPlayerActivity();
+		} else {
+			UpdatePlayerActivity(player, nowSeconds, environmentIdentityChanged);
+		}
 
 		auto status = _protocol->GetStatus();
 		InterruptReason unavailableReason = InterruptReason::kLoading;
@@ -764,9 +882,13 @@ namespace SuitProtocol
 		{
 			FrameProfiler::Scope scope{ profiler, PerfZone::kProtocolTick };
 			_protocol->Tick(Context{
-				.nowSeconds = NowSeconds(),
+				.nowSeconds = nowSeconds,
 				.environment = _environmentClass,
 				.playerStable = stable,
+				.playerMoving = _playerMoving,
+				.inCombat = _playerInCombat,
+				.automaticUnsealHeld =
+					_playerInCombat || nowSeconds < _combatHoldUntil,
 				.animationAvailable = animationAvailable,
 				.loading = loading
 			});
@@ -775,6 +897,11 @@ namespace SuitProtocol
 		const double frameMs = profiler.EndFrame();
 		if (frameMs >= profiler.SpikeThresholdMs()) {
 			REX::INFO("[Perf] slow frame: {}", profiler.FormatLastFrame());
+		}
+		if (_perfResetPending) {
+			profiler.Reset();
+			_perfResetPending = false;
+			REX::INFO("[Perf] counters reset at frame boundary");
 		}
 	}
 

@@ -17,7 +17,7 @@ namespace SuitProtocol
   "id": "osf.suit-protocol",
   "title": "Suit Protocol",
   "description": "Transactional, render-only helmet sealing and the stowed-helmet visual.",
-  "version": 3,
+  "version": 4,
   "targetVersion": "1.5.0",
   "pages": [
     { "id": "general", "label": "General" },
@@ -34,10 +34,10 @@ namespace SuitProtocol
           "type": "enum",
           "default": "follow_game",
           "options": ["follow_game", "manual"],
-          "optionLabels": ["Follow game", "Manual"],
+          "optionLabels": ["Smart", "Manual"],
           "widget": "segmented",
           "label": "Control mode",
-          "hint": "Follow game: the game decides when the helmet is sealed and Suit Protocol animates the change it observes. Manual: only the toggle hotkey and the script API change it."
+          "hint": "Smart follows environmental safety and game policy, anticipates ship egress, and can seal tactically for combat. Manual limits changes to the toggle hotkey and script API."
         },
         {
           "key": "hotkeys.toggle",
@@ -50,11 +50,11 @@ namespace SuitProtocol
         {
           "key": "animation.manualStyle",
           "type": "enum",
-          "default": "full",
-          "options": ["full", "quick", "instant"],
-          "optionLabels": ["Full", "Quick", "Instant"],
+          "default": "adaptive",
+          "options": ["adaptive", "full", "quick", "instant"],
+          "optionLabels": ["Adaptive", "Full", "Quick", "Instant"],
           "label": "Manual transition style",
-          "hint": "Playback used by the toggle hotkey and by manual script requests. Instant skips the animation entirely."
+          "hint": "Adaptive uses the full animation while idle and the quick animation while moving. Instant skips animation entirely."
         }
       ]
     },
@@ -71,6 +71,26 @@ namespace SuitProtocol
           "hint": "In Follow game mode, starts a quick seal while you are still aboard after the current player ship lands. The actual unsafe-environment signal remains the instant safety fallback."
         },
         {
+          "key": "behavior.tacticalSealInCombat",
+          "type": "bool",
+          "default": true,
+          "label": "Seal for combat",
+          "hint": "In Smart mode, entering actual combat seals the helmet in breathable areas. A manual unsealed choice still wins."
+        },
+        {
+          "key": "behavior.combatUnsealHoldSeconds",
+          "type": "float",
+          "default": 4.0,
+          "min": 0.0,
+          "max": 15.0,
+          "step": 0.25,
+          "widget": "slider",
+          "format": { "suffix": " s", "decimals": 2 },
+          "enabledWhen": { "key": "behavior.tacticalSealInCombat", "truthy": true },
+          "label": "Post-combat seal hold",
+          "hint": "How long a tactical seal remains after combat ends before automatic safe unsealing may begin."
+        },
+        {
           "key": "behavior.rejectUnsafeUnseal",
           "type": "bool",
           "default": true,
@@ -80,14 +100,14 @@ namespace SuitProtocol
         {
           "key": "behavior.autoUnsealWhenSafe",
           "type": "bool",
-          "default": false,
+          "default": true,
           "label": "Unseal automatically when safe",
-          "hint": "Unseals on its own once the environment has been safe for the dwell below. Off by default: becoming safe leaves the helmet as it is."
+          "hint": "In Smart mode, unseals once a confirmed breathable environment remains stable for the dwell below. Manual choices remain sticky."
         },
         {
           "key": "behavior.safeDwellSeconds",
           "type": "float",
-          "default": 1.5,
+          "default": 0.6,
           "min": 0.0,
           "max": 15.0,
           "step": 0.1,
@@ -100,11 +120,11 @@ namespace SuitProtocol
         {
           "key": "animation.automaticStyle",
           "type": "enum",
-          "default": "full",
-          "options": ["full", "quick", "instant"],
-          "optionLabels": ["Full", "Quick", "Instant"],
+          "default": "adaptive",
+          "options": ["adaptive", "full", "quick", "instant"],
+          "optionLabels": ["Adaptive", "Full", "Quick", "Instant"],
           "label": "Automatic transition style",
-          "hint": "Playback used for automatic unsealing and for helmet changes the game itself makes in Follow game mode."
+          "hint": "Adaptive uses quick playback for automatic, predictive, and tactical changes."
         }
       ]
     },
@@ -128,26 +148,26 @@ namespace SuitProtocol
         {
           "key": "animation.quickSpeed",
           "type": "float",
-          "default": 3.5,
+          "default": 5.5,
           "min": 0.5,
           "max": 8.0,
           "step": 0.1,
           "widget": "slider",
           "format": { "suffix": "x", "decimals": 2 },
           "label": "Quick animation speed",
-          "hint": "Playback rate of quick transitions, including the critical seal fired when the environment turns unsafe."
+          "hint": "Playback rate of predictive and moving transitions. Confirmed exposure and activity-blocked tactical seals remain instant."
         },
         {
           "key": "behavior.transitionCooldownSeconds",
           "type": "float",
-          "default": 0.4,
+          "default": 0.25,
           "min": 0.0,
           "max": 5.0,
           "step": 0.05,
           "widget": "slider",
           "format": { "suffix": " s", "decimals": 2 },
           "label": "Cooldown between transitions",
-          "hint": "Minimum gap after a finished transition before the next one may start. Critical seals ignore it."
+          "hint": "Minimum gap after a finished transition before ambient policy may start another. Manual, predictive, tactical, and critical seals bypass it."
         }
       ]
     },

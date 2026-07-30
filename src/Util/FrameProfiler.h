@@ -42,8 +42,10 @@ namespace SuitProtocol
 	{
 	public:
 		// One rendered frame at 60 fps is ~16.7 ms and steady-state mod work
-		// is microseconds, so anything past 1 ms deserves a logged breakdown.
-		static constexpr double kDefaultSpikeThresholdMs = 1.0;
+		// is microseconds. 4 ms (a quarter of the frame budget) separates
+		// real regressions from the benign 1-2 ms OSF scene launches that a
+		// 1 ms threshold logged on every transition.
+		static constexpr double kDefaultSpikeThresholdMs = 4.0;
 
 		struct ZoneStats
 		{

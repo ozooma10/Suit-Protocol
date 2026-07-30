@@ -59,7 +59,11 @@ namespace SuitProtocol
 	{
 		kFull,
 		kQuick,
-		kInstant
+		kInstant,
+		// Resolves at transition start: deliberate idle manual actions use the
+		// full scene, movement/ambient policy uses quick, and activity-blocked
+		// combat sealing uses the instant presentation fallback.
+		kAdaptive
 	};
 
 	enum class InterruptReason : std::uint8_t
@@ -91,14 +95,17 @@ namespace SuitProtocol
 		double           nowSeconds{ 0.0 };
 		EnvironmentClass environment{ EnvironmentClass::kUnknown };
 		bool             playerStable{ true };
+		bool             playerMoving{ false };
+		bool             inCombat{ false };
+		bool             automaticUnsealHeld{ false };
 		bool             animationAvailable{ true };
 		bool             loading{ false };
 	};
 
 	struct ProtocolConfig
 	{
-		double safeDwellSeconds{ 1.5 };
-		double transitionCooldownSeconds{ 0.4 };
+		double safeDwellSeconds{ 0.6 };
+		double transitionCooldownSeconds{ 0.25 };
 		bool   rejectUnsafeUnseal{ true };
 
 		bool operator==(const ProtocolConfig&) const = default;

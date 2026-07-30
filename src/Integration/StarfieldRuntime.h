@@ -40,7 +40,7 @@ namespace SuitProtocol
 	class StarfieldRuntime final : public IRuntime
 	{
 	public:
-		explicit StarfieldRuntime(const Settings& a_settings);
+		StarfieldRuntime(const Settings& a_settings, bool a_gameVersionVerified);
 
 		bool Initialize();
 		[[nodiscard]] bool AnimationAvailable();
@@ -83,11 +83,11 @@ namespace SuitProtocol
 			kDestroyed,
 			kHand,
 			kStow,
-			// Alive and owned but detached from the scene graph. The first
-			// attach of a fresh clone costs ~70 ms (measured 2026-07-30:
-			// one-time engine init of never-rendered geometry), so hiding the
-			// stow keeps the clone for cheap reattachment instead of paying
-			// clone + first-attach again on every unseal.
+			// Still attached to the stow node, hidden by a sub-pixel scale.
+			// Measured 2026-07-30: scene-graph topology changes on this
+			// subtree are the hitch — AttachChild ~72 ms fresh / ~145 ms on
+			// reattach, DetachChild 35–45 ms — so hide/show must not touch
+			// topology. A local-transform write is the proven cheap lever.
 			kStashed
 		};
 
@@ -114,6 +114,7 @@ namespace SuitProtocol
 		void AcquireOSF();
 
 		Settings                       _settings;
+		bool                           _gameVersionVerified{ false };
 		RE::ActorValueInfo*            _hideHelmetAV{ nullptr };
 		RE::BGSKeyword*                _notSealedEnvironmentKeyword{ nullptr };
 		RE::BGSConditionForm*          _breathableAtmosphereCondition{ nullptr };

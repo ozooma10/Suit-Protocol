@@ -21,8 +21,9 @@ namespace SuitProtocol
 			a_request.serial = _nextSerial++;
 		}
 
-		if (!_pending || AtLeast(a_request.priority, _pending->priority) ||
-			a_request.target == _pending->target) {
+		// A same-target request is not automatically stronger. In particular,
+		// ordinary policy must never downgrade a critical pending safety seal.
+		if (!_pending || AtLeast(a_request.priority, _pending->priority)) {
 			_pending = a_request;
 			_desired = a_request.target;
 		}
@@ -33,6 +34,13 @@ namespace SuitProtocol
 		if (a_request.priority == Priority::kVeryLow &&
 			a_request.reason != RequestReason::kCosmetic) {
 			a_request.priority = DefaultPriority(a_request.reason);
+		}
+
+		if (a_request.reason == RequestReason::kManual &&
+			a_request.target == TargetState::kUnsealed &&
+			IsExposed(_environment) && _config.rejectUnsafeUnseal) {
+			_runtime.Notify("EXTERNAL ENVIRONMENT UNSAFE");
+			return;
 		}
 
 		if (a_request.reason == RequestReason::kUnsafeEnvironment ||
@@ -67,6 +75,22 @@ namespace SuitProtocol
 				return;
 			}
 
+			// A second manual press is a countermand, not a request to patiently
+			// finish the wrong animation and then play another one. Before the
+			// cue-gated commit this restores the starting snapshot. After commit
+			// it finalizes the visible result and queues the inverse for the same
+			// protocol tick; manual requests bypass the ordinary cooldown below.
+			if (a_request.reason == RequestReason::kManual) {
+				_pending.reset();
+				Abort(false);
+				if (a_request.target == _stable) {
+					_desired = _stable;
+				} else {
+					Queue(a_request);
+				}
+				return;
+			}
+
 			Queue(a_request);
 			if (a_request.target == TargetState::kSealed &&
 				a_request.priority == Priority::kCritical) {
@@ -94,7 +118,8 @@ namespace SuitProtocol
 		}
 
 		if (a_request.target == TargetState::kSealed) {
-			if (a_request.priority == Priority::kCritical) {
+			if (a_request.priority == Priority::kCritical ||
+				a_request.reason == RequestReason::kCombat) {
 				return true;
 			}
 			return a_context.playerStable;
@@ -117,9 +142,31 @@ namespace SuitProtocol
 		if (a_request.reason == RequestReason::kAutomaticSafeArea ||
 			a_request.reason == RequestReason::kExternalPolicy) {
 			return _safeSince >= 0.0 &&
-			       (a_context.nowSeconds - _safeSince) >= _config.safeDwellSeconds;
+			       (a_context.nowSeconds - _safeSince) >= _config.safeDwellSeconds &&
+			       !a_context.automaticUnsealHeld;
 		}
 		return true;
+	}
+
+	AnimationStyle Protocol::ResolveStyle(
+		const Request& a_request, const Context& a_context) const
+	{
+		if (a_request.style != AnimationStyle::kAdaptive) {
+			return a_request.style;
+		}
+
+		if (a_request.target == TargetState::kSealed &&
+			(a_request.priority == Priority::kCritical ||
+			 (a_request.reason == RequestReason::kCombat && a_context.inCombat))) {
+			return AnimationStyle::kInstant;
+		}
+
+		if (a_request.reason == RequestReason::kManual &&
+			a_context.playerStable && !a_context.playerMoving) {
+			return AnimationStyle::kFull;
+		}
+
+		return AnimationStyle::kQuick;
 	}
 
 	void Protocol::Tick(const Context& a_context)
@@ -162,6 +209,7 @@ namespace SuitProtocol
 			 _config.rejectUnsafeUnseal)) {
 			if (request.reason == RequestReason::kManual) {
 				_runtime.Notify("EXTERNAL ENVIRONMENT UNSAFE");
+				_manualOverride.reset();
 			}
 			_pending.reset();
 			_desired = _stable;
@@ -174,7 +222,12 @@ namespace SuitProtocol
 
 		const bool coolingDown =
 			(a_context.nowSeconds - _lastFinishAt) < _config.transitionCooldownSeconds;
-		if (coolingDown && request.priority != Priority::kCritical) {
+		const bool responsiveRequest =
+			request.reason == RequestReason::kManual ||
+			request.reason == RequestReason::kAnticipatedExposure ||
+			request.reason == RequestReason::kCombat;
+		if (coolingDown && request.priority != Priority::kCritical &&
+			!responsiveRequest) {
 			return;
 		}
 
@@ -184,37 +237,71 @@ namespace SuitProtocol
 
 	void Protocol::Start(const Request& a_request, const Context& a_context)
 	{
+		Request resolvedRequest = a_request;
+		resolvedRequest.style = ResolveStyle(a_request, a_context);
 		const bool urgentSeal =
 			a_request.target == TargetState::kSealed &&
 			(a_request.priority == Priority::kCritical || !a_context.playerStable);
 		const bool instant =
-			a_request.style == AnimationStyle::kInstant ||
+			resolvedRequest.style == AnimationStyle::kInstant ||
 			!a_context.animationAvailable ||
 			urgentSeal;
 
 		if (instant) {
+			if (a_request.target == TargetState::kSealed) {
+				_runtime.PlaySealFeedback();
+			} else {
+				_runtime.PlayUnsealFeedback();
+			}
 			Finish(a_request.target);
 			return;
 		}
 
 		Transition transition{
-			.request = a_request,
+			.request = resolvedRequest,
 			.snapshot = {
 				.stable = _stable,
 				.visualSealed = _runtime.VisualSealed()
 			}
 		};
+		_deferredSceneEvents.clear();
+		_sceneStartInProgress = true;
 		transition.sceneHandle =
-			_runtime.StartTransition(a_request.target, a_request.style, a_request.serial);
+			_runtime.StartTransition(
+				resolvedRequest.target, resolvedRequest.style, resolvedRequest.serial);
+		_sceneStartInProgress = false;
 
 		if (transition.sceneHandle == 0) {
+			_deferredSceneEvents.clear();
+			if (resolvedRequest.target == TargetState::kSealed) {
+				_runtime.PlaySealFeedback();
+			} else {
+				_runtime.PlayUnsealFeedback();
+			}
 			Finish(a_request.target);
 			return;
 		}
 
 		_phase = a_request.target == TargetState::kSealed ?
 			Phase::kSealing : Phase::kUnsealing;
-		_active = transition;
+		_active = std::move(transition);
+		ReplayDeferredSceneEvents(_active->sceneHandle);
+	}
+
+	void Protocol::ReplayDeferredSceneEvents(std::int32_t a_sceneHandle)
+	{
+		auto events = std::move(_deferredSceneEvents);
+		_deferredSceneEvents.clear();
+		for (const auto& event : events) {
+			if (event.sceneHandle != a_sceneHandle) {
+				continue;
+			}
+			if (event.sceneEnd) {
+				OnSceneEnd(event.sceneHandle, event.runtimeSucceeded);
+			} else {
+				OnCue(event.sceneHandle, event.cue);
+			}
+		}
 	}
 
 	void Protocol::Commit(Transition& a_transition)
@@ -228,6 +315,16 @@ namespace SuitProtocol
 
 	void Protocol::OnCue(std::int32_t a_sceneHandle, std::string_view a_cue)
 	{
+		if (_sceneStartInProgress) {
+			// OSF can synchronously emit lifecycle cues before StartScene
+			// returns its handle. Copy the borrowed cue and bind it only after
+			// the returned handle identifies this transition.
+			_deferredSceneEvents.push_back(DeferredSceneEvent{
+				.sceneHandle = a_sceneHandle,
+				.cue = std::string(a_cue)
+			});
+			return;
+		}
 		if (!_active || _active->sceneHandle != a_sceneHandle) {
 			return;
 		}
@@ -271,6 +368,14 @@ namespace SuitProtocol
 
 	void Protocol::OnSceneEnd(std::int32_t a_sceneHandle, bool a_runtimeSucceeded)
 	{
+		if (_sceneStartInProgress) {
+			_deferredSceneEvents.push_back(DeferredSceneEvent{
+				.sceneHandle = a_sceneHandle,
+				.sceneEnd = true,
+				.runtimeSucceeded = a_runtimeSucceeded
+			});
+			return;
+		}
 		if (!_active || _active->sceneHandle != a_sceneHandle) {
 			return;
 		}

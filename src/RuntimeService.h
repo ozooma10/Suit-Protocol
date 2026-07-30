@@ -6,6 +6,7 @@
 #include "Core/RampDownAnticipation.h"
 #include "Integration/StarfieldRuntime.h"
 
+#include <atomic>
 #include <mutex>
 #include <variant>
 #include <vector>
@@ -46,7 +47,11 @@ namespace SuitProtocol
 			RE::BSTEventSource<RE::Spaceship::RampDownEvent>*) override;
 
 	private:
-		struct EnvironmentCommand { EnvironmentClass environment; };
+		struct EnvironmentCommand
+		{
+			EnvironmentClass environment;
+			std::uint64_t generation;
+		};
 		struct InterruptCommand { InterruptReason reason; bool forceDesired; };
 		struct ApplySettingsCommand { LiveSettings settings; };
 
@@ -68,7 +73,7 @@ namespace SuitProtocol
 
 		RuntimeService() = default;
 		void Enqueue(Command a_command);
-		void DrainCommands();
+		void DrainCommands(bool a_acceptEnvironmentReports);
 		void Execute(Action a_action);
 		void SubmitAutomaticSafeUnseal();
 		void ApplyEnvironmentClassification(
@@ -84,6 +89,9 @@ namespace SuitProtocol
 		[[nodiscard]] static double NowSeconds();
 		void QueueRampDown();
 		void ObservePlayerShip(RE::PlayerCharacter* a_player);
+		void UpdatePlayerActivity(
+			RE::PlayerCharacter* a_player, double a_nowSeconds, bool a_resetMovement);
+		void ResetPlayerActivity();
 		void HandleRampDown();
 		void LogProtocolDiagnostics();
 		void LogPerfDiagnostics();
@@ -93,6 +101,8 @@ namespace SuitProtocol
 		std::unique_ptr<Protocol>          _protocol;
 		std::mutex                         _commandLock;
 		mutable std::recursive_mutex       _protocolLock;
+		std::atomic_uint64_t               _environmentGeneration{ 1 };
+		std::atomic_bool                   _environmentReportsAccepted{ true };
 		RampDownAnticipation               _rampDownAnticipation;
 		std::vector<Command>               _commands;
 		std::optional<EnvironmentClass>     _explicitEnvironment;
@@ -109,5 +119,13 @@ namespace SuitProtocol
 		bool                               _initialized{ false };
 		bool                               _suppressPolicyObservation{ false };
 		bool                               _confirmEnvironmentFromAdoption{ false };
+		bool                               _playerMoving{ false };
+		bool                               _playerInCombat{ false };
+		bool                               _playerWasInCombat{ false };
+		bool                               _tacticalSealActive{ false };
+		double                             _combatHoldUntil{ -1.0 };
+		bool                               _havePlayerPosition{ false };
+		RE::NiPoint3                       _lastPlayerPosition;
+		bool                               _perfResetPending{ false };
 	};
 }

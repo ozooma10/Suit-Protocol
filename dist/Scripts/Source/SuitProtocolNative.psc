@@ -3,7 +3,7 @@ ScriptName SuitProtocolNative Native Hidden
 ; Target: false = UNSEALED, true = SEALED
 ; Reason: 0 unsafe, 1 manual, 2 combat, 3 external policy, 4 automatic safe area, 5 cosmetic, 6 anticipated exposure
 ; Priority: 10 very-low, 20 low, 30 medium, 40 medium-high, 50 high, 60 critical
-; Style: 0 full, 1 quick, 2 instant
+; Style: 0 full, 1 quick, 2 instant, 3 adaptive
 bool Function RequestState(bool abSealed, int aiReason = 3, int aiPriority = 30, int aiStyle = 0) Global Native
 
 bool Function ToggleManual() Global Native
@@ -26,7 +26,7 @@ Function DebugDumpProtocol() Global Native
 
 ; Per-frame cost summary (per-zone totals, worst frame breakdown) in
 ; Suit Protocol.log, then resets the counters so the next dump covers a
-; fresh measurement window. Frames whose cost exceeds 1 ms are also logged
+; fresh measurement window. Frames whose cost exceeds 4 ms are also logged
 ; the moment they happen as "[Perf] slow frame".
 Function DebugDumpPerf() Global Native
 
