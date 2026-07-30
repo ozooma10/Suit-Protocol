@@ -618,6 +618,9 @@ namespace SuitProtocol
 		_stowSpring.Reset();
 		_stowSpringTimestamp = {};
 		_stowSpringClockInitialized = false;
+		// _stowSpringMotionConfirmed is deliberately NOT cleared: it gates a
+		// one-shot bring-up diagnostic for the process, and this function runs
+		// on every proxy (re)creation, teleport, hitch and equipment change.
 	}
 
 	void StarfieldRuntime::TickStowSpring()
@@ -652,6 +655,14 @@ namespace SuitProtocol
 		_stowSpringTimestamp = now;
 		const auto angles = _stowSpring.Update(
 			deltaSeconds, anchor, _settings.helmetDangle);
+		const float swingRadians = std::hypot(
+			angles.xRadians, angles.yRadians);
+		if (!_stowSpringMotionConfirmed &&
+		    swingRadians > 1.0F * kDegreesToRadians) {
+			_stowSpringMotionConfirmed = true;
+			REX::INFO("[Proxy] procedural stow spring active: {:.2f} degree swing",
+				swingRadians / kDegreesToRadians);
+		}
 
 		// The solver produces a world-horizontal inertial rotation. Conjugating
 		// by the live pelvis orientation converts that rotation into C_Hips local
@@ -733,6 +744,43 @@ namespace SuitProtocol
 			LogTransform("proxy world", _proxy->world);
 			LogTransform("proxy from root", proxyFromRoot);
 			LogTransform("computed proxy from root", computedProxyFromRoot);
+		}
+	}
+
+	// Live-apply of the OSF-UI-owned subset. Most fields are read per use and
+	// need nothing but the assignment; two are edge-triggered and would leave
+	// the stow visibly wrong without explicit handling.
+	void StarfieldRuntime::ApplySettings(const LiveSettings& a_live)
+	{
+		const bool proxyWas = _settings.helmetProxyEnabled;
+		const bool dangleWas = _settings.helmetDangleEnabled;
+
+		// Assigns only the OSF-UI-owned subset; the four load-time strings
+		// resolved at Initialize() are untouched by construction.
+		static_cast<LiveSettings&>(_settings) = a_live;
+
+		if (!proxyWas && _settings.helmetProxyEnabled) {
+			// LoadHelmetProfiles() early-returns while the proxy is disabled,
+			// so _resolvedProfiles is empty and every helmet would silently
+			// fall back to the default placement instead of its authored
+			// offsets. Populate it now.
+			LoadHelmetProfiles();
+		} else if (proxyWas && !_settings.helmetProxyEnabled) {
+			DestroyAllProxies();
+			_stowedRetryFrames = 0;
+			// _stowedHelmetDesired is deliberately KEPT so re-enabling the
+			// proxy restores the stow without a reconcile. EnsureProxy()
+			// already refuses while the flag is off, so the maintenance retry
+			// path stays inert meanwhile.
+		}
+
+		if (dangleWas && !_settings.helmetDangleEnabled &&
+		    _proxy && _proxyLocation == ProxyLocation::kStow) {
+			// TickStowSpring returns before writing local.rotate, so without
+			// this the helmet freezes at last frame's tilt forever.
+			_proxy->local.rotate =
+				RotationFromDegrees(_stowRestAttachment.rotation);
+			ResetStowSpring();
 		}
 	}
 

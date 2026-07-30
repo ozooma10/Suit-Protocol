@@ -60,11 +60,11 @@ namespace SuitProtocol
 	void ProceduralSpring::Reset() noexcept
 	{
 		_previousPosition = {};
-		_previousVelocity = {};
-		_filteredTarget = {};
+		_filteredVelocity = {};
 		_angles = {};
 		_angularVelocity = {};
 		_initialized = false;
+		_velocityPrimed = false;
 	}
 
 	SpringAngles ProceduralSpring::Update(
@@ -106,32 +106,42 @@ namespace SuitProtocol
 			displacement.y / a_deltaSeconds,
 			displacement.z / a_deltaSeconds
 		};
-		const SpringPoint acceleration{
-			(velocity.x - _previousVelocity.x) / a_deltaSeconds,
-			(velocity.y - _previousVelocity.y) / a_deltaSeconds,
-			(velocity.z - _previousVelocity.z) / a_deltaSeconds
-		};
 		_previousPosition = a_anchorWorld;
-		_previousVelocity = velocity;
 
 		const float maxAngle = std::max(
 			a_settings.maxAngleDegrees, 0.0F) * kDegreesToRadians;
-		const float response = std::max(a_settings.movementResponse, 0.0F);
-		SpringAngles target{
-			.xRadians = -acceleration.y * response,
-			.yRadians = acceleration.x * response
-		};
-		ClampCone(target, maxAngle);
-
 		const float smoothing = std::max(
 			a_settings.accelerationSmoothing, 0.0F);
 		const float blend = smoothing > 0.0F ?
 			1.0F - std::exp(-smoothing * a_deltaSeconds) : 1.0F;
-		_filteredTarget.xRadians +=
-			(target.xRadians - _filteredTarget.xRadians) * blend;
-		_filteredTarget.yRadians +=
-			(target.yRadians - _filteredTarget.yRadians) * blend;
-		ClampCone(_filteredTarget, maxAngle);
+		// Seed the filter with the first measured velocity. Left at zero it
+		// would report the anchor's entire current speed as a velocity CHANGE
+		// on the frame after every reset -- a spring reset while sprinting
+		// (equip change, 3D rebuild, load, hitch > resetDeltaSeconds) would slam
+		// the helmet to the cone limit even at constant velocity, where a
+		// pendulum whose support moves uniformly must stay at rest.
+		if (!_velocityPrimed) {
+			_filteredVelocity = velocity;
+			_velocityPrimed = true;
+		}
+
+		const SpringPoint previousFilteredVelocity = _filteredVelocity;
+		_filteredVelocity.x +=
+			(velocity.x - _filteredVelocity.x) * blend;
+		_filteredVelocity.y +=
+			(velocity.y - _filteredVelocity.y) * blend;
+		_filteredVelocity.z +=
+			(velocity.z - _filteredVelocity.z) * blend;
+
+		// A support point changing velocity gives a pendulum an instantaneous
+		// inertial impulse. Applying that delta directly to angular velocity is
+		// both physically closer and much more visible than briefly moving the
+		// spring's rest target and integrating the impulse away twice.
+		const float response = std::max(a_settings.movementResponse, 0.0F);
+		_angularVelocity.xRadians +=
+			-(_filteredVelocity.y - previousFilteredVelocity.y) * response;
+		_angularVelocity.yRadians +=
+			(_filteredVelocity.x - previousFilteredVelocity.x) * response;
 
 		if (maxAngle <= 0.0F) {
 			_angles = {};
@@ -147,11 +157,11 @@ namespace SuitProtocol
 		const float step = a_deltaSeconds / static_cast<float>(steps);
 		for (int i = 0; i < steps; ++i) {
 			_angularVelocity.xRadians +=
-				(stiffness * (_filteredTarget.xRadians - _angles.xRadians) -
+				(-stiffness * _angles.xRadians -
 				 damping * _angularVelocity.xRadians) *
 				step;
 			_angularVelocity.yRadians +=
-				(stiffness * (_filteredTarget.yRadians - _angles.yRadians) -
+				(-stiffness * _angles.yRadians -
 				 damping * _angularVelocity.yRadians) *
 				step;
 			_angles.xRadians += _angularVelocity.xRadians * step;

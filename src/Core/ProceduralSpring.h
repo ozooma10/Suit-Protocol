@@ -13,11 +13,13 @@ namespace SuitProtocol
 	{
 		float stiffness{ 24.0F };
 		float damping{ 6.5F };
-		float movementResponse{ 0.035F };
+		float movementResponse{ 0.55F };
 		float accelerationSmoothing{ 12.0F };
 		float maxAngleDegrees{ 22.0F };
 		float teleportDistance{ 2.0F };
 		float resetDeltaSeconds{ 0.25F };
+
+		bool operator==(const ProceduralSpringSettings&) const = default;
 	};
 
 	struct SpringAngles
@@ -40,10 +42,14 @@ namespace SuitProtocol
 
 	private:
 		SpringPoint _previousPosition;
-		SpringPoint _previousVelocity;
-		SpringAngles _filteredTarget;
+		SpringPoint _filteredVelocity;
 		SpringAngles _angles;
 		SpringAngles _angularVelocity;
 		bool _initialized{ false };
+		// _filteredVelocity is seeded from the FIRST measured velocity, not from
+		// zero. Starting the filter at zero would read the anchor's whole
+		// current speed as a velocity change on the frame after every reset and
+		// inject a large false impulse (see Update).
+		bool _velocityPrimed{ false };
 	};
 }

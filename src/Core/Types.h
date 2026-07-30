@@ -12,6 +12,12 @@ namespace SuitProtocol
 		kSealed
 	};
 
+	enum class BehaviorMode : std::uint8_t
+	{
+		kFollowGame,
+		kManual
+	};
+
 	enum class Phase : std::uint8_t
 	{
 		kUnsealed,
@@ -28,7 +34,8 @@ namespace SuitProtocol
 		kCombat,
 		kExternalPolicy,
 		kAutomaticSafeArea,
-		kCosmetic
+		kCosmetic,
+		kAnticipatedExposure
 	};
 
 	enum class Priority : std::uint8_t
@@ -83,6 +90,8 @@ namespace SuitProtocol
 		double safeDwellSeconds{ 1.5 };
 		double transitionCooldownSeconds{ 0.4 };
 		bool   rejectUnsafeUnseal{ true };
+
+		bool operator==(const ProtocolConfig&) const = default;
 	};
 
 	struct Status
@@ -104,6 +113,7 @@ namespace SuitProtocol
 		case RequestReason::kManual:
 			return Priority::kHigh;
 		case RequestReason::kCombat:
+		case RequestReason::kAnticipatedExposure:
 			return Priority::kMediumHigh;
 		case RequestReason::kExternalPolicy:
 			return Priority::kMedium;

@@ -5,7 +5,7 @@
 | Transactional state machine | Implemented and unit tested | Includes queued requests and priority preemption |
 | Cue-time helmet visibility | Implemented | OSF cue → Papyrus bridge → native game-thread queue |
 | Render-only presentation | Implemented | Helmet remains equipped; actor value only |
-| Manual toggle | Implemented as Papyrus/console API | UI hotkey registration remains |
+| Manual toggle | Implemented | Papyrus/console API plus the OSF UI "Toggle helmet" hotkey (unbound by default) |
 | Follow-Game mode | Prototype implemented | Observes presentation changes between transitions |
 | Critical unsafe seal | Implemented | Instant fallback while player is unstable |
 | Delayed safe unseal | Implemented | Requires an external safe/unsafe signal |
@@ -14,8 +14,8 @@
 | Helmet profile parsing | Implemented and unit tested | Per-form classification and hand/stow transforms |
 | Actual helmet proxy | `Clone3D` feasibility spike implemented | Exact ownership, hand/stow attachment, cleanup, debug commands; ARMA fallback remains |
 | Equipment/3D invalidation | Implemented for owned proxy | Destroys proxy when helmet or player root changes |
-| Hip stow | Implemented | `C_Hips` placement plus bounded procedural spring; per-helmet placement tuning remains available |
-| Airlock anticipation | Not started | Must not intercept arbitrary doors |
+| Hip stow | Implemented | `C_Hips` placement plus bounded procedural spring (pendulum model: velocity-change impulse, rest target zero); per-helmet placement tuning remains available |
+| Player-ship ramp anticipation | Implemented, needs in-game validation | Payload-less native ramp event is gated to the current ship observed in space; generic doors remain untouched |
 | First-person visor/audio | Not started | Feedback cues already exist |
 | Flashlight preservation | Snapshot seam only | Needs verified native access |
-| OSF UI settings/hotkey | Not started | JSON settings are active |
+| OSF UI settings/hotkey | Implemented | OSF UI owns every tunable and live-applies through the command queue; settings.json is load-time-only; degrades silently when OSF UI is absent |

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Core/LiveSettings.h"
 #include "Core/ProceduralSpring.h"
 #include "Core/Types.h"
 
@@ -8,24 +9,11 @@
 
 namespace SuitProtocol
 {
-	enum class BehaviorMode : std::uint8_t
+	// Everything OSF UI owns lives in the LiveSettings base, so a live apply is
+	// `static_cast<LiveSettings&>(settings) = live;` and the four load-time-only
+	// strings below are untouched by construction.
+	struct Settings : LiveSettings
 	{
-		kFollowGame,
-		kManual
-	};
-
-	struct Settings
-	{
-		BehaviorMode mode{ BehaviorMode::kFollowGame };
-		ProtocolConfig protocol;
-		AnimationStyle automaticStyle{ AnimationStyle::kFull };
-		AnimationStyle manualStyle{ AnimationStyle::kFull };
-		bool autoUnsealWhenSafe{ false };
-		float fullAnimationSpeed{ 1.0f };
-		float quickAnimationSpeed{ 3.5f };
-		bool helmetProxyEnabled{ true };
-		bool helmetDangleEnabled{ true };
-		ProceduralSpringSettings helmetDangle;
 		std::string helmetProfilesFile{
 			"Data/SFSE/Plugins/SuitProtocol/profiles.json" };
 		std::string hideHelmetActorValue{

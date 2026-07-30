@@ -3,7 +3,7 @@
 ## Architecture
 
 ```text
-game / auto-hide mod / manual API
+game / auto-hide mod / manual API / OSF UI hotkey + settings
               |
               v
        RuntimeService queue
@@ -31,6 +31,12 @@ The core never calls Starfield or OSF directly. `IRuntime` is the only side
 effect boundary, which lets interruption behavior run in an ordinary test
 process.
 
+`Spaceship::RampDownEvent` is global and carries no ship payload. RuntimeService
+therefore accepts it only after the current player ship has been observed in
+space, consumes one event per landing, and resets on reconciliation. The event
+queues a medium-high quick seal; the external unsafe-environment path remains
+the critical instant fallback. No door activation or exit interception is used.
+
 The two helmet visuals never share identity or lifetime:
 
 - OSF Animation creates the hand prop from the equipped armor at an authored
@@ -41,11 +47,28 @@ The two helmet visuals never share identity or lifetime:
   stable state is the source of truth: unsealed means visible, sealed means
   absent. Swap cues briefly suspend or resume it at the animation handoff, while
   `Finish`, rollback, and reconciliation always reassert the stable result.
-- While stowed, a bounded damped spring derives a world-horizontal inertial
-  rotation from live `C_Hips` acceleration. The rotation is conjugated into the
+- While stowed, a bounded damped spring produces a world-horizontal inertial
+  rotation driven by live `C_Hips` motion. The rotation is conjugated into the
   current pelvis-local frame and layered over the authored profile transform,
   so the anchor follows the body without Euler interpolation or flip-prone
   animation keys. Teleports and long tick gaps reset the simulation.
+- The solver models a pendulum hanging from the pelvis, so its rest target is
+  always zero and the *change* in low-pass-filtered anchor velocity is injected
+  straight into angular velocity (`ProceduralSpring::Update`). This replaced an
+  earlier model that moved the rest target by smoothed acceleration and
+  integrated the impulse away twice. Two consequences to preserve:
+  - `movementResponse` changed units with that rework. Its default moved from
+    `0.035` (the pre-migration `settings.json` value) to `0.55`; it is the only
+    migrated default that is not identical, and
+    `TestUISchemaDefaultsMatchPreMigrationSettingsFile` pins it as an explicit
+    exception.
+  - `_filteredVelocity` is seeded from the FIRST measured velocity after every
+    reset, never from zero. Seeded at zero, the frame after a reset reads the
+    anchor's whole current speed as a velocity change and injects a large false
+    impulse — a reset while sprinting (equipment change, 3D rebuild, load, hitch
+    longer than `resetDeltaSeconds`) slammed the helmet to the cone limit at
+    constant velocity, where a pendulum must hang still.
+    `TestProceduralSpringIgnoresConstantVelocity` guards this.
 
 The persistent owner retains its exact cloned `NiAVObject` and player 3D root.
 Cleanup removes only that pointer from its recorded parent. An equipment change
@@ -117,8 +140,9 @@ a reference, touch inventory, or detach a node owned by vanilla.
 4. Replace the temporary salute scenes with authored upper-body clips (played
    absolutely under the role's `"mask": "upperBody"` whitelist) and align
    their prop-hand pose to the authored OSF action transform.
-5. Add ship transition registration only after a reliable player-ship exit
-   discovery spike. Unknown doors must remain untouched.
+5. Validate the payload-less player-ship ramp-down event across landing, docking,
+   save/load, ship switching, and nearby NPC ships. Add generic airlocks only
+   after a reliable door-identity discovery spike; unknown doors stay untouched.
 
 ## External request API
 
@@ -134,3 +158,90 @@ a reference, touch inventory, or detach a node owned by vanilla.
 Mutation is queued and drained on the game thread, so Papyrus callers never
 invoke OSF, actor-value writes, inventory reads, or scene-graph mutations from a
 VM worker thread.
+
+## OSF UI settings
+
+Mod id `osf.suit-protocol`, values file `osf.suit-protocol.json`. The schema
+literal lives in `src/Core/SettingsSchema.h` and is registered at runtime through
+`RegisterSettingsSchema`; it is deliberately not shipped as a
+`settings/osf.suit-protocol.json` drop-in, so there is no schema file under
+`dist/`.
+
+OSF UI owns every tunable. `settings.json` keeps only the four load-time keys it
+resolves at `Initialize()`. The schema defaults MUST equal the C++ defaults in
+`src/Core/LiveSettings.h`, because those defaults are the only remaining source
+of truth for a user who never opens the menu.
+`TestUISchemaDefaultsMatchRuntimeDefaults` in `test/ProtocolTests.cpp` pins the
+two together, and `TestShippedSettingsFileIsLoadTimeOnly` pins the shipped file.
+Those two alone would let both sides drift together in one commit, so
+`TestUISchemaDefaultsMatchPreMigrationSettingsFile` is the outside anchor: a
+literal table of the values `settings.json` shipped before the migration, with
+`proxy.spring.movementResponse` called out as the single deliberate exception.
+
+`CHECK` failures in that suite are non-fatal by design — the harness records the
+failure, aborts only the current test, and exits nonzero at the end. An earlier
+`std::exit(1)` on first failure meant an unrelated red test hid every parity
+guard below it.
+
+A live change must reach all THREE by-value config copies:
+
+- `RuntimeService::_settings`
+- `Protocol::_config` (via `Protocol::SetConfig`)
+- `StarfieldRuntime::_settings` (via `StarfieldRuntime::ApplySettings`)
+
+It does so in one place, the `ApplySettingsCommand` arm of `DrainCommands`, which
+already runs under `_protocolLock`. Updating only the first logs as if it worked
+while the protocol and the runtime keep stale values.
+
+`OnSetting` and `OnHotkey` run on the game main thread and must stay cheap, so
+they only mutate a shadow `LiveSettings` and queue. `QueueApplySettings`
+coalesces: OSF UI fires the sink once per key, not once per commit, so the
+subscribe replay would otherwise queue one command per setting.
+
+`SubscribeSettings` does **not** replay synchronously. Per OSF UI's contract
+(`docs/native-plugin-api.md` §7, "any thread, applied next tick") it only marks
+the subscription for replay; `SettingsSubscriptions::Pump` dispatches the current
+values from a later main-thread tick, and the same value can arrive twice around
+that window (replay plus a queued change event). Two rules follow:
+
+- The apply path is idempotent by construction: plain assignments plus
+  edge-triggered work keyed on old != new inside
+  `StarfieldRuntime::ApplySettings`. Never make the sink or the arm do something
+  non-idempotent (no toggle, no scene restart, no unconditional reconcile or
+  profile reload).
+- `InstallUISettings()` must remain the LAST statement of the `kPostDataLoad`
+  case, after `RuntimeService::Initialize()` — **not** because the sinks fire
+  inline (they do not), but because they call
+  `RuntimeService::GetSingleton()` and queue commands, so the runtime has to
+  exist before the first `Pump`.
+
+Because the replay is deferred, the plugin runs on the schema defaults for the
+frames between `kPostDataLoad` and that first `Pump`. That is why the schema
+defaults have to be the real shipped behavior rather than placeholders, and it is
+a further reason not to add a startup action that depends on the user's stored
+values already being present.
+
+Three fields are edge-triggered rather than merely assigned. The first two live
+in `StarfieldRuntime::ApplySettings`: `LoadHelmetProfiles()` early-returns while
+the proxy is disabled, so enabling it at runtime must reload profiles or every
+helmet silently falls back to the default placement; and `TickStowSpring()`
+returns before writing `local.rotate`, so disabling the spring at runtime must
+restore the authored rest rotation or the stowed helmet freezes at its last tilt.
+
+The third is `behavior.autoUnsealWhenSafe`, handled in the
+`ApplySettingsCommand` arm itself. It is otherwise read only when the
+environment *changes*, so turning it on from the settings menu while already in
+a safe area would do nothing until some external mod drove a full unsafe → safe
+cycle. The arm re-submits the automatic-unseal request on the off → on edge when
+`!_environmentUnsafe`. That stays idempotent: the request is `Priority::kLow`
+and `Protocol::Submit` drops any request whose target already equals the stable
+state.
+
+### Testing without OSF UI
+
+The plugin is fully functional with `OSFUI.dll` absent: a default-constructed
+`LiveSettings` is the shipped behavior, so "no OSF UI" and "OSF UI with untouched
+settings" are the same program state. To verify, rename or remove `OSFUI.dll` and
+confirm the single INFO line `[Config] OSF UI not present`, that no setting
+changes, and that the Papyrus API still toggles. Confirm the retired-key warning
+by restoring an old `settings.json` that still contains the moved keys.

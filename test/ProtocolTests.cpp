@@ -1,7 +1,13 @@
 #include "Core/Protocol.h"
 #include "Core/HelmetProfiles.h"
 #include "Core/ProceduralSpring.h"
+#include "Core/RampDownAnticipation.h"
+#include "Core/SettingsBridge.h"
+#include "Core/SettingsSchema.h"
 
+#include <nlohmann/json.hpp>
+
+#include <algorithm>
 #include <array>
 #include <cctype>
 #include <cmath>
@@ -9,6 +15,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <map>
 #include <string>
 #include <sstream>
 #include <vector>
@@ -59,13 +66,38 @@ namespace
 		}
 	};
 
+	// Deliberately NOT fatal. std::exit on the first failure meant one broken
+	// assertion hid every later test in the file -- the schema/default parity
+	// guards sit at the very end and never ran while an unrelated helmet-profile
+	// check was red. A failing CHECK aborts its own test and the run still
+	// exits nonzero, but the remaining tests report.
+	int g_failures{ 0 };
+
+	struct TestAborted
+	{};
+
 	[[noreturn]] void Fail(const char* expression, int line)
 	{
 		std::cerr << "FAIL line " << line << ": " << expression << '\n';
-		std::exit(1);
+		++g_failures;
+		throw TestAborted{};
 	}
 
 #define CHECK(expr) do { if (!(expr)) Fail(#expr, __LINE__); } while (false)
+
+	template <class Fn>
+	void Run(const char* name, Fn a_test)
+	{
+		try {
+			a_test();
+		} catch (const TestAborted&) {
+			std::cerr << "  (aborted test " << name << ")\n";
+		} catch (const std::exception& e) {
+			std::cerr << "FAIL " << name << ": unexpected exception: "
+			          << e.what() << '\n';
+			++g_failures;
+		}
+	}
 
 	// The test binary may be run from the project root or from its build output
 	// directory, so locate the tree by the only file guaranteed to sit at its top.
@@ -267,6 +299,60 @@ namespace
 		protocol.Tick(Ctx(11.6));
 		CHECK(protocol.GetStatus().transitioning);
 		CHECK(protocol.GetStatus().phase == Phase::kUnsealing);
+	}
+
+	void TestAnticipatedExposureStartsQuickAnimatedSeal()
+	{
+		FakeRuntime runtime;
+		Protocol protocol{ runtime };
+		protocol.Reconcile(TargetState::kUnsealed);
+
+		protocol.Submit(Request{
+			.target = TargetState::kSealed,
+			.reason = RequestReason::kAnticipatedExposure,
+			.priority = Priority::kVeryLow,
+			.style = AnimationStyle::kQuick
+		});
+
+		const auto queued = protocol.GetStatus();
+		CHECK(queued.pending.has_value());
+		CHECK(queued.pending->priority == Priority::kMediumHigh);
+		CHECK(queued.pending->style == AnimationStyle::kQuick);
+		CHECK(queued.stable == TargetState::kUnsealed);
+
+		protocol.Tick(Ctx(1.0));
+		const auto active = protocol.GetStatus();
+		CHECK(active.transitioning);
+		CHECK(active.phase == Phase::kSealing);
+		CHECK(active.stable == TargetState::kUnsealed);
+		CHECK(!runtime.visualSealed);
+	}
+
+	void TestRampDownAnticipationRequiresObservedSpaceflight()
+	{
+		constexpr std::uint32_t shipA = 0x100;
+		constexpr std::uint32_t shipB = 0x200;
+		RampDownAnticipation anticipation;
+
+		// Loading or boarding while already grounded must never arm it.
+		anticipation.ObservePlayerShip(shipA, false);
+		CHECK(!anticipation.OnRampDown(shipA, false));
+
+		anticipation.Reset();
+		anticipation.ObservePlayerShip(shipA, true);
+		CHECK(!anticipation.OnRampDown(shipA, true));
+		CHECK(anticipation.OnRampDown(shipA, false));
+		CHECK(!anticipation.OnRampDown(shipA, false));
+
+		// Observing the same ship in space starts a new landing cycle.
+		anticipation.ObservePlayerShip(shipA, true);
+		CHECK(anticipation.OnRampDown(shipA, false));
+
+		// Switching to a different ship while grounded remains conservative.
+		anticipation.ObservePlayerShip(shipB, false);
+		CHECK(!anticipation.OnRampDown(shipB, false));
+		anticipation.Reset();
+		CHECK(!anticipation.OnRampDown(shipA, false));
 	}
 
 	void TestPreCommitInterruptRollsBack()
@@ -566,10 +652,75 @@ namespace
 		ProceduralSpringSettings settings;
 		settings.accelerationSmoothing = 1000.0F;
 		(void) spring.Update(0.1F, {}, settings);
-		const auto moved = spring.Update(
+		// Primes the velocity filter at 1.0 u/s and must not swing by itself.
+		const auto primed = spring.Update(
 			0.1F, { 0.1F, 0.0F, 0.0F }, settings);
+		CHECK(std::fabs(primed.xRadians) < 1.0e-6F);
+		CHECK(std::fabs(primed.yRadians) < 1.0e-6F);
+		// Now the anchor accelerates to 2.0 u/s, which is what tilts it.
+		const auto moved = spring.Update(
+			0.1F, { 0.3F, 0.0F, 0.0F }, settings);
 		CHECK(moved.yRadians > 0.0F);
 		CHECK(std::fabs(moved.xRadians) < 1.0e-6F);
+	}
+
+	// A pendulum whose support moves at CONSTANT velocity feels no inertial
+	// force and must hang still. Seeding the velocity filter from zero used to
+	// read the anchor's whole speed as a velocity change on the frame after
+	// every reset (equipment change, 3D rebuild, load, hitch), slamming the
+	// stowed helmet to the cone limit while the player merely ran in a straight
+	// line.
+	void TestProceduralSpringIgnoresConstantVelocity()
+	{
+		constexpr float deltaSeconds = 1.0F / 60.0F;
+		for (const float speed : { 50.0F, 150.0F, 300.0F }) {
+			ProceduralSpring spring;
+			const ProceduralSpringSettings settings;
+			SpringPoint position;
+			// The reset path, exactly as a hitch or a reattach leaves it.
+			(void) spring.Update(deltaSeconds, position, settings);
+
+			float largestSwing{};
+			for (int i = 0; i < 120; ++i) {
+				position.x += speed * deltaSeconds;
+				const auto angles =
+					spring.Update(deltaSeconds, position, settings);
+				largestSwing = std::max(largestSwing,
+					std::hypot(angles.xRadians, angles.yRadians));
+			}
+			CHECK(largestSwing < 1.0e-4F);
+		}
+	}
+
+	// Starting to walk IS a velocity change, and must still read clearly.
+	void TestProceduralSpringProducesVisibleWalkingImpulse()
+	{
+		ProceduralSpring spring;
+		const ProceduralSpringSettings settings;
+		constexpr float deltaSeconds = 1.0F / 60.0F;
+		constexpr float kDegrees = 0.01745329251994329577F;
+		SpringPoint position;
+		for (int i = 0; i < 10; ++i) {
+			(void) spring.Update(deltaSeconds, position, settings);
+		}
+
+		float largestSwing{};
+		for (int i = 0; i < 60; ++i) {
+			position.x += 120.0F * deltaSeconds;
+			const auto angles = spring.Update(deltaSeconds, position, settings);
+			largestSwing = std::max(largestSwing,
+				std::hypot(angles.xRadians, angles.yRadians));
+		}
+		CHECK(largestSwing > 4.0F * kDegrees);
+		CHECK(largestSwing <= settings.maxAngleDegrees * kDegrees + 1.0e-5F);
+
+		// ... and once the speed is steady again it settles back to rest.
+		for (int i = 0; i < 240; ++i) {
+			position.x += 120.0F * deltaSeconds;
+			(void) spring.Update(deltaSeconds, position, settings);
+		}
+		const auto settled = spring.Angles();
+		CHECK(std::hypot(settled.xRadians, settled.yRadians) < 1.0F * kDegrees);
 	}
 
 	void TestProceduralSpringRespectsConeLimit()
@@ -617,32 +768,357 @@ namespace
 		CHECK(hitch.xRadians == 0.0F);
 		CHECK(hitch.yRadians == 0.0F);
 	}
+
+	bool Contains(const std::vector<std::string>& a_keys, std::string_view a_key)
+	{
+		return std::find(a_keys.begin(), a_keys.end(), a_key) != a_keys.end();
+	}
+
+	// Every tunable moved into the OSF UI settings menu. A settings.json left
+	// over from an older install must be detected key by key, and a clean file
+	// must never trip the warning.
+	void TestRetiredSettingKeysAreDetected()
+	{
+		const auto legacy = nlohmann::json::parse(R"json({
+		  "mode": "follow_game",
+		  "behavior": {
+		    "autoUnsealWhenSafe": false,
+		    "safeDwellSeconds": 1.5,
+		    "transitionCooldownSeconds": 0.4,
+		    "rejectUnsafeUnseal": true
+		  },
+		  "animation": {
+		    "automaticStyle": "full",
+		    "manualStyle": "full",
+		    "fullSpeed": 1.0,
+		    "quickSpeed": 3.5
+		  },
+		  "proxy": {
+		    "enabled": true,
+		    "profilesFile": "Data/SFSE/Plugins/SuitProtocol/profiles.json",
+		    "spring": {
+		      "enabled": true,
+		      "stiffness": 24.0,
+		      "damping": 6.5,
+		      "movementResponse": 0.55,
+		      "accelerationSmoothing": 12.0,
+		      "maxAngleDegrees": 22.0,
+		      "teleportDistance": 2.0,
+		      "resetDeltaSeconds": 0.25
+		    }
+		  },
+		  "integration": {
+		    "hideHelmetActorValue": "ActorShouldHideSpacesuitHelmetCosmeticBreathable_AV",
+		    "sealScene": "suitprotocol.transition.seal",
+		    "unsealScene": "suitprotocol.transition.unseal"
+		  }
+		})json",
+			nullptr, true, true);
+
+		const auto retired = FindRetiredSettingKeys(legacy);
+		CHECK(retired.size() == 18);
+		CHECK(retired.size() == RetiredSettingKeys().size());
+		CHECK(Contains(retired, "mode"));
+		CHECK(Contains(retired, "behavior.safeDwellSeconds"));
+		CHECK(Contains(retired, "animation.quickSpeed"));
+		CHECK(Contains(retired, "proxy.enabled"));
+		CHECK(Contains(retired, "proxy.spring.movementResponse"));
+		CHECK(!Contains(retired, "proxy.profilesFile"));
+		CHECK(!Contains(retired, "integration.sealScene"));
+
+		const auto reduced = nlohmann::json::parse(R"json({
+		  "proxy": { "profilesFile": "Data/SFSE/Plugins/SuitProtocol/profiles.json" },
+		  "integration": {
+		    "hideHelmetActorValue": "ActorShouldHideSpacesuitHelmetCosmeticBreathable_AV",
+		    "sealScene": "suitprotocol.transition.seal",
+		    "unsealScene": "suitprotocol.transition.unseal"
+		  }
+		})json",
+			nullptr, true, true);
+		CHECK(FindRetiredSettingKeys(reduced).empty());
+	}
+
+	// The shipped file must stay load-time-only: OSF UI owns every tunable, and
+	// a stray key here would both warn on a clean install and read as authority.
+	void TestShippedSettingsFileIsLoadTimeOnly()
+	{
+		const auto root = FindProjectRoot();
+		CHECK(!root.empty());
+
+		std::string text;
+		CHECK(ReadFileText(
+			root / "dist" / "SFSE" / "Plugins" / "SuitProtocol" / "settings.json", text));
+
+		// Same flags LoadSettings uses: the shipped file carries // comments.
+		const auto document = nlohmann::json::parse(text, nullptr, true, true);
+		CHECK(FindRetiredSettingKeys(document).empty());
+
+		CHECK(document["proxy"]["profilesFile"] ==
+			"Data/SFSE/Plugins/SuitProtocol/profiles.json");
+		CHECK(document["integration"]["hideHelmetActorValue"] ==
+			"ActorShouldHideSpacesuitHelmetCosmeticBreathable_AV");
+		CHECK(document["integration"]["sealScene"] == "suitprotocol.transition.seal");
+		CHECK(document["integration"]["unsealScene"] == "suitprotocol.transition.unseal");
+	}
+
+	// The schema defaults are now the ONLY source of truth for every tunable, so
+	// drift between them and the C++ defaults silently changes behavior for a
+	// user who never opened the menu. Pin them together.
+	void TestUISchemaDefaultsMatchRuntimeDefaults()
+	{
+		const auto schema = nlohmann::json::parse(kUISettingsSchemaJson);
+		CHECK(schema["id"] == "osf.suit-protocol");
+		CHECK(schema["version"] == 2);
+		CHECK(schema["targetVersion"] == "1.5.0");
+
+		// Start from a deliberately wrong state: only a complete set of applied
+		// defaults can bring it back to a default-constructed LiveSettings.
+		LiveSettings applied;
+		applied.mode = BehaviorMode::kManual;
+		applied.protocol.safeDwellSeconds = 9.0;
+		applied.protocol.transitionCooldownSeconds = 3.0;
+		applied.protocol.rejectUnsafeUnseal = false;
+		applied.automaticStyle = AnimationStyle::kInstant;
+		applied.manualStyle = AnimationStyle::kQuick;
+		applied.autoUnsealWhenSafe = true;
+		applied.rampDownAnticipationEnabled = false;
+		applied.fullAnimationSpeed = 2.5F;
+		applied.quickAnimationSpeed = 7.0F;
+		applied.helmetProxyEnabled = false;
+		applied.helmetDangleEnabled = false;
+		applied.helmetDangle = ProceduralSpringSettings{
+			1.5F, 2.5F, 1.75F, 55.0F, 45.0F, 33.0F, 0.75F
+		};
+		CHECK(!(applied == LiveSettings{}));
+
+		std::vector<std::string> schemaKeys;
+		std::size_t keyControls{};
+		for (const auto& group : schema["groups"]) {
+			for (const auto& item : group["settings"]) {
+				const std::string type = item.value("type", "");
+				if (type == "note" || type == "image" || type == "action") {
+					continue;
+				}
+				const std::string key = item.at("key").get<std::string>();
+				CHECK(!Contains(schemaKeys, key));
+				schemaKeys.push_back(key);
+
+				if (type == "key") {
+					++keyControls;
+					CHECK(key == "hotkeys.toggle");
+					CHECK(item.at("default") == "");
+					CHECK(item.at("allowUnbound") == true);
+				}
+
+				const auto result =
+					ApplyUISetting(key, item.at("default").dump(), applied);
+				CHECK(result == UISettingApply::kApplied ||
+					result == UISettingApply::kIgnored);
+			}
+		}
+
+		CHECK(applied == LiveSettings{});
+
+		// allowUnbound is the only thing that makes an empty key default legal,
+		// and exactly one control may claim the toggle.
+		CHECK(keyControls == 1);
+
+		// Two-way completeness: the schema contains every migrated tunable,
+		// plus the hotkey and the new ramp-down-only setting.
+		CHECK(schemaKeys.size() == RetiredSettingKeys().size() + 2);
+		for (const auto& key : schemaKeys) {
+			CHECK(key == "hotkeys.toggle" ||
+				key == "behavior.rampDownAnticipation" ||
+				Contains(RetiredSettingKeys(), key));
+		}
+		for (const auto& key : RetiredSettingKeys()) {
+			CHECK(std::count(schemaKeys.begin(), schemaKeys.end(), key) == 1);
+		}
+
+		// Every preset value must name a real setting and sit inside its range.
+		for (const auto& preset : schema["presets"]) {
+			for (const auto& [key, value] : preset["values"].items()) {
+				CHECK(Contains(schemaKeys, key));
+				LiveSettings scratch;
+				CHECK(ApplyUISetting(key, value.dump(), scratch) ==
+					UISettingApply::kApplied);
+			}
+		}
+	}
+
+	// TestUISchemaDefaultsMatchRuntimeDefaults only pins the schema to the C++
+	// defaults, so both sides can drift together in one commit and silently
+	// change behavior for an untouched install. This is the outside anchor: the
+	// literal values dist/SFSE/Plugins/SuitProtocol/settings.json shipped
+	// BEFORE the migration, which is what the migration promised to preserve.
+	void TestUISchemaDefaultsMatchPreMigrationSettingsFile()
+	{
+		const auto schema = nlohmann::json::parse(kUISettingsSchemaJson);
+
+		std::map<std::string, nlohmann::json> defaults;
+		for (const auto& group : schema["groups"]) {
+			for (const auto& item : group["settings"]) {
+				const std::string type = item.value("type", "");
+				if (type == "note" || type == "image" || type == "action") {
+					continue;
+				}
+				defaults.emplace(
+					item.at("key").get<std::string>(), item.at("default"));
+			}
+		}
+
+		const auto expect = [&defaults](const char* a_key,
+			const nlohmann::json& a_value) {
+			const auto it = defaults.find(a_key);
+			CHECK(it != defaults.end());
+			CHECK(it->second == a_value);
+		};
+
+		expect("mode", "follow_game");
+		expect("behavior.autoUnsealWhenSafe", false);
+		// New after the migration; pin its deliberate default separately.
+		expect("behavior.rampDownAnticipation", true);
+		expect("behavior.safeDwellSeconds", 1.5);
+		expect("behavior.transitionCooldownSeconds", 0.4);
+		expect("behavior.rejectUnsafeUnseal", true);
+		expect("animation.automaticStyle", "full");
+		expect("animation.manualStyle", "full");
+		expect("animation.fullSpeed", 1.0);
+		expect("animation.quickSpeed", 3.5);
+		expect("proxy.enabled", true);
+		expect("proxy.spring.enabled", true);
+		expect("proxy.spring.stiffness", 24.0);
+		expect("proxy.spring.damping", 6.5);
+		expect("proxy.spring.accelerationSmoothing", 12.0);
+		expect("proxy.spring.maxAngleDegrees", 22.0);
+		expect("proxy.spring.teleportDistance", 2.0);
+		expect("proxy.spring.resetDeltaSeconds", 0.25);
+
+		// THE ONE DELIBERATE EXCEPTION. The pre-migration file shipped 0.035,
+		// but that number fed a different solver: movementResponse used to
+		// scale an acceleration into a rest-target offset, and now scales a
+		// velocity delta straight into angular velocity. 0.035 in the new units
+		// is visually dead. Retuned to 0.55 in the same change, and called out
+		// in README.md and docs/DEVELOPMENT.md. If you change this, change the
+		// docs too.
+		expect("proxy.spring.movementResponse", 0.55);
+	}
+
+	// The delivery format has two traps: a float default can arrive
+	// integer-shaped, and string-shaped values arrive quoted.
+	void TestUISettingValueParsing()
+	{
+		LiveSettings settings;
+
+		CHECK(ApplyUISetting("behavior.rampDownAnticipation", "false", settings) ==
+			UISettingApply::kApplied);
+		CHECK(!settings.rampDownAnticipationEnabled);
+		CHECK(ApplyUISetting("behavior.rampDownAnticipation", "true", settings) ==
+			UISettingApply::kApplied);
+		CHECK(settings.rampDownAnticipationEnabled);
+		CHECK(ApplyUISetting("behavior.rampDownAnticipation", "1", settings) ==
+			UISettingApply::kBadValue);
+		CHECK(settings.rampDownAnticipationEnabled);
+
+		CHECK(ApplyUISetting("animation.fullSpeed", "1", settings) ==
+			UISettingApply::kApplied);
+		CHECK(settings.fullAnimationSpeed == 1.0F);
+		settings.fullAnimationSpeed = 0.0F;
+		CHECK(ApplyUISetting("animation.fullSpeed", "1.0", settings) ==
+			UISettingApply::kApplied);
+		CHECK(settings.fullAnimationSpeed == 1.0F);
+
+		CHECK(ApplyUISetting("animation.manualStyle", "\"quick\"", settings) ==
+			UISettingApply::kApplied);
+		CHECK(settings.manualStyle == AnimationStyle::kQuick);
+		CHECK(ApplyUISetting("animation.manualStyle", "quick", settings) ==
+			UISettingApply::kBadValue);
+		CHECK(settings.manualStyle == AnimationStyle::kQuick);
+
+		CHECK(ApplyUISetting("mode", "\"manual\"", settings) ==
+			UISettingApply::kApplied);
+		CHECK(settings.mode == BehaviorMode::kManual);
+		// An unrecognized option string must NOT silently hand a Manual-mode
+		// user back to Follow Game; it is a bad value like every other key's.
+		CHECK(ApplyUISetting("mode", "\"garbage\"", settings) ==
+			UISettingApply::kBadValue);
+		CHECK(settings.mode == BehaviorMode::kManual);
+		CHECK(ParseBehaviorMode("garbage", BehaviorMode::kManual) ==
+			BehaviorMode::kManual);
+		CHECK(ParseBehaviorMode("follow_game", BehaviorMode::kManual) ==
+			BehaviorMode::kFollowGame);
+		CHECK(ApplyUISetting("mode", "\"follow_game\"", settings) ==
+			UISettingApply::kApplied);
+		CHECK(settings.mode == BehaviorMode::kFollowGame);
+
+		CHECK(ApplyUISetting("proxy.enabled", "false", settings) ==
+			UISettingApply::kApplied);
+		CHECK(!settings.helmetProxyEnabled);
+		CHECK(ApplyUISetting("proxy.enabled", "true", settings) ==
+			UISettingApply::kApplied);
+		CHECK(settings.helmetProxyEnabled);
+
+		// The hotkey is delivered as a setting too; treating it as unknown
+		// would log a spurious warning on every boot.
+		CHECK(ApplyUISetting("hotkeys.toggle", "\"F10\"", settings) ==
+			UISettingApply::kIgnored);
+		CHECK(ApplyUISetting("hotkeys.toggle", "\"\"", settings) ==
+			UISettingApply::kIgnored);
+
+		const float stiffnessWas = settings.helmetDangle.stiffness;
+		CHECK(ApplyUISetting("proxy.spring.stiffness", "true", settings) ==
+			UISettingApply::kBadValue);
+		CHECK(settings.helmetDangle.stiffness == stiffnessWas);
+
+		CHECK(ApplyUISetting("nonsense.key", "1", settings) ==
+			UISettingApply::kUnknownKey);
+		CHECK(ApplyUISetting("proxy.enabled", "{oops", settings) ==
+			UISettingApply::kBadValue);
+		CHECK(settings.helmetProxyEnabled);
+		CHECK(ApplyUISetting("behavior.rampDownAnticipation", "{oops", settings) ==
+			UISettingApply::kBadValue);
+		CHECK(settings.rampDownAnticipationEnabled);
+	}
 }
 
 int main()
 {
-	TestCriticalSealIsImmediateWhenUnstable();
-	TestCriticalSealPreemptsActiveUnseal();
-	TestCriticalSealAcceleratesActiveSeal();
-	TestAutomaticUnsealWaitsForDwell();
-	TestPreCommitInterruptRollsBack();
-	TestPostCommitInterruptFinalizes();
-	TestUnsafeManualUnsealIsRejected();
-	TestSceneFailureFallsBack();
-	TestStaleCueIsIgnored();
-	TestPersistentStowFollowsReconciledState();
-	TestLoadingSuspendsStowUntilReconciliation();
-	TestStowCueControlsOnlyPersistentStow();
-	TestCommittedUnsealRestoresPersistentStow();
-	TestHelmetProfilesLoadLegacyAndExplicitAttachments();
-	TestDefaultHelmetProfileUsesNativeAttachmentAxes();
-	TestAuthoringSourcesMatchDefaultProfile();
-	TestHelmetProfilesRejectDuplicates();
-	TestProceduralSpringStartsAtRest();
-	TestProceduralSpringLagsAcceleration();
-	TestProceduralSpringRespectsConeLimit();
-	TestProceduralSpringSettlesAndResetsOnDiscontinuity();
+	Run("TestCriticalSealIsImmediateWhenUnstable", TestCriticalSealIsImmediateWhenUnstable);
+	Run("TestCriticalSealPreemptsActiveUnseal", TestCriticalSealPreemptsActiveUnseal);
+	Run("TestCriticalSealAcceleratesActiveSeal", TestCriticalSealAcceleratesActiveSeal);
+	Run("TestAutomaticUnsealWaitsForDwell", TestAutomaticUnsealWaitsForDwell);
+	Run("TestAnticipatedExposureStartsQuickAnimatedSeal", TestAnticipatedExposureStartsQuickAnimatedSeal);
+	Run("TestRampDownAnticipationRequiresObservedSpaceflight", TestRampDownAnticipationRequiresObservedSpaceflight);
+	Run("TestPreCommitInterruptRollsBack", TestPreCommitInterruptRollsBack);
+	Run("TestPostCommitInterruptFinalizes", TestPostCommitInterruptFinalizes);
+	Run("TestUnsafeManualUnsealIsRejected", TestUnsafeManualUnsealIsRejected);
+	Run("TestSceneFailureFallsBack", TestSceneFailureFallsBack);
+	Run("TestStaleCueIsIgnored", TestStaleCueIsIgnored);
+	Run("TestPersistentStowFollowsReconciledState", TestPersistentStowFollowsReconciledState);
+	Run("TestLoadingSuspendsStowUntilReconciliation", TestLoadingSuspendsStowUntilReconciliation);
+	Run("TestStowCueControlsOnlyPersistentStow", TestStowCueControlsOnlyPersistentStow);
+	Run("TestCommittedUnsealRestoresPersistentStow", TestCommittedUnsealRestoresPersistentStow);
+	Run("TestHelmetProfilesLoadLegacyAndExplicitAttachments", TestHelmetProfilesLoadLegacyAndExplicitAttachments);
+	Run("TestDefaultHelmetProfileUsesNativeAttachmentAxes", TestDefaultHelmetProfileUsesNativeAttachmentAxes);
+	Run("TestAuthoringSourcesMatchDefaultProfile", TestAuthoringSourcesMatchDefaultProfile);
+	Run("TestHelmetProfilesRejectDuplicates", TestHelmetProfilesRejectDuplicates);
+	Run("TestProceduralSpringStartsAtRest", TestProceduralSpringStartsAtRest);
+	Run("TestProceduralSpringLagsAcceleration", TestProceduralSpringLagsAcceleration);
+	Run("TestProceduralSpringIgnoresConstantVelocity", TestProceduralSpringIgnoresConstantVelocity);
+	Run("TestProceduralSpringProducesVisibleWalkingImpulse", TestProceduralSpringProducesVisibleWalkingImpulse);
+	Run("TestProceduralSpringRespectsConeLimit", TestProceduralSpringRespectsConeLimit);
+	Run("TestProceduralSpringSettlesAndResetsOnDiscontinuity", TestProceduralSpringSettlesAndResetsOnDiscontinuity);
+	Run("TestRetiredSettingKeysAreDetected", TestRetiredSettingKeysAreDetected);
+	Run("TestShippedSettingsFileIsLoadTimeOnly", TestShippedSettingsFileIsLoadTimeOnly);
+	Run("TestUISchemaDefaultsMatchRuntimeDefaults", TestUISchemaDefaultsMatchRuntimeDefaults);
+	Run("TestUISchemaDefaultsMatchPreMigrationSettingsFile", TestUISchemaDefaultsMatchPreMigrationSettingsFile);
+	Run("TestUISettingValueParsing", TestUISettingValueParsing);
+
+	if (g_failures != 0) {
+		std::cerr << "Suit Protocol core tests: " << g_failures
+		          << " FAILURE(S)\n";
+		return 1;
+	}
 	std::cout << "Suit Protocol core tests: PASS\n";
 	return 0;
 }
-

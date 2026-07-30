@@ -1,30 +1,9 @@
 {
-  "mode": "follow_game",
-  "behavior": {
-    "autoUnsealWhenSafe": false,
-    "safeDwellSeconds": 1.5,
-    "transitionCooldownSeconds": 0.4,
-    "rejectUnsafeUnseal": true
-  },
-  "animation": {
-    "automaticStyle": "full",
-    "manualStyle": "full",
-    "fullSpeed": 1.0,
-    "quickSpeed": 3.5
-  },
+  // Load-time-only settings. Every tunable now lives in the OSF UI settings
+  // menu under "Suit Protocol" (mod id osf.suit-protocol); keys removed from
+  // this file are ignored and named once in a startup warning.
   "proxy": {
-    "enabled": true,
-    "profilesFile": "Data/SFSE/Plugins/SuitProtocol/profiles.json",
-    "spring": {
-      "enabled": true,
-      "stiffness": 24.0,
-      "damping": 6.5,
-      "movementResponse": 0.035,
-      "accelerationSmoothing": 12.0,
-      "maxAngleDegrees": 22.0,
-      "teleportDistance": 2.0,
-      "resetDeltaSeconds": 0.25
-    }
+    "profilesFile": "Data/SFSE/Plugins/SuitProtocol/profiles.json"
   },
   "integration": {
     "hideHelmetActorValue": "ActorShouldHideSpacesuitHelmetCosmeticBreathable_AV",
@@ -32,4 +11,3 @@
     "unsealScene": "suitprotocol.transition.unseal"
   }
 }
-

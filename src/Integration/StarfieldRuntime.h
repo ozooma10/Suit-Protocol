@@ -35,6 +35,7 @@ namespace SuitProtocol
 		void Notify(std::string_view a_message) override;
 
 		void TickProxyMaintenance();
+		void ApplySettings(const LiveSettings& a_live);
 		void LogHelmetDiagnostics() const;
 
 	private:
@@ -83,6 +84,9 @@ namespace SuitProtocol
 		ProceduralSpring              _stowSpring;
 		std::chrono::steady_clock::time_point _stowSpringTimestamp;
 		bool                           _stowSpringClockInitialized{ false };
+		// One-shot for the process, not per proxy: ResetStowSpring() must leave
+		// it set or the bring-up line repeats on every fast travel and hitch.
+		bool                           _stowSpringMotionConfirmed{ false };
 	};
 }
 

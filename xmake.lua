@@ -10,7 +10,7 @@ end
 includes(commonlibsf)
 
 set_project("Suit Protocol")
-set_version("0.1.12")
+set_version("0.1.13")
 set_license("GPL-3.0-or-later")
 set_languages("c++23")
 set_warnings("allextra")
@@ -70,6 +70,8 @@ target("suit-protocol-test")
     set_languages("c++23")
     add_packages("nlohmann_json")
     add_files("src/Core/Protocol.cpp", "src/Core/HelmetProfiles.cpp",
-              "src/Core/ProceduralSpring.cpp", "test/ProtocolTests.cpp")
+              "src/Core/ProceduralSpring.cpp", "src/Core/RampDownAnticipation.cpp",
+              "src/Core/SettingsBridge.cpp",
+              "test/ProtocolTests.cpp")
     add_includedirs("src")
 

@@ -2,6 +2,7 @@
 
 #include "Config.h"
 #include "Core/Protocol.h"
+#include "Core/RampDownAnticipation.h"
 #include "Integration/StarfieldRuntime.h"
 
 #include <deque>
@@ -11,7 +12,8 @@
 namespace SuitProtocol
 {
 	class RuntimeService final :
-		public RE::BSTEventSink<RE::TESLoadGameEvent>
+		public RE::BSTEventSink<RE::TESLoadGameEvent>,
+		public RE::BSTEventSink<RE::Spaceship::RampDownEvent>
 	{
 	public:
 		static RuntimeService& GetSingleton();
@@ -29,11 +31,16 @@ namespace SuitProtocol
 		void QueueProxyStow();
 		void QueueProxyClear();
 		void QueueHelmetDiagnostics();
+		void QueueApplySettings(LiveSettings a_settings);
 		[[nodiscard]] Status GetStatus() const;
 
 		RE::BSEventNotifyControl ProcessEvent(
 			const RE::TESLoadGameEvent&,
 			RE::BSTEventSource<RE::TESLoadGameEvent>*) override;
+
+		RE::BSEventNotifyControl ProcessEvent(
+			const RE::Spaceship::RampDownEvent&,
+			RE::BSTEventSource<RE::Spaceship::RampDownEvent>*) override;
 
 	private:
 		struct ToggleCommand {};
@@ -43,24 +50,34 @@ namespace SuitProtocol
 		struct InterruptCommand { InterruptReason reason; bool forceDesired; };
 		struct ReconcileCommand {};
 		struct ProxyHandCommand {};
+		struct RampDownCommand {};
 		struct ProxyStowCommand {};
 		struct ProxyClearCommand {};
 		struct HelmetDiagnosticsCommand {};
+		struct ApplySettingsCommand { LiveSettings settings; };
 		using Command = std::variant<Request, ToggleCommand, EnvironmentCommand,
 			CueCommand, EndCommand, InterruptCommand, ReconcileCommand,
-			ProxyHandCommand, ProxyStowCommand, ProxyClearCommand,
-			HelmetDiagnosticsCommand>;
+			RampDownCommand, ProxyHandCommand, ProxyStowCommand, ProxyClearCommand,
+			HelmetDiagnosticsCommand, ApplySettingsCommand>;
 
 		RuntimeService() = default;
 		void DrainCommands();
+		// Shared by the safe-environment edge and by the settings live-apply,
+		// so enabling autoUnsealWhenSafe while already safe is not inert.
+		// Caller holds _protocolLock and has checked !_environmentUnsafe.
+		void SubmitAutomaticSafeUnseal();
 		[[nodiscard]] bool RegisterOSFBridge();
 		[[nodiscard]] static double NowSeconds();
+		void QueueRampDown();
+		void ObservePlayerShip(RE::PlayerCharacter* a_player);
+		void HandleRampDown();
 
 		Settings                           _settings;
 		std::unique_ptr<StarfieldRuntime>  _runtime;
 		std::unique_ptr<Protocol>          _protocol;
 		mutable std::mutex                 _commandLock;
 		mutable std::mutex                 _protocolLock;
+		RampDownAnticipation               _rampDownAnticipation;
 		std::deque<Command>                _commands;
 		bool                               _environmentUnsafe{ false };
 		bool                               _bridgeInitialized{ false };

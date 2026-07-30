@@ -1,3 +1,4 @@
+#include "Integration/UISettings.h"
 #include "Papyrus.h"
 #include "RuntimeService.h"
 
@@ -16,6 +17,12 @@ namespace
 		if (!SuitProtocol::RuntimeService::GetSingleton().Initialize()) {
 			REX::ERROR("[Boot] Suit Protocol runtime failed to initialize");
 		}
+		// LAST, and unconditional. The subscribe replay lands on a later
+		// main-thread Pump, not inside the call, but the sinks still queue onto
+		// RuntimeService, so the runtime must exist before the first Pump.
+		// Registering the schema even after a failed Initialize keeps the
+		// settings menu populated instead of blank.
+		SuitProtocol::API::InstallUISettings();
 	}
 }
 

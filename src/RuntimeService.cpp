@@ -28,6 +28,15 @@ namespace SuitProtocol
 			return true;
 		}
 
+		[[nodiscard]] RE::BSTEventSource<RE::Spaceship::RampDownEvent>* GetRampDownEventSource()
+		{
+			// CommonLibSF annotates this source as Address Library ID 174582,
+			// but its generated ID constant is currently zero.
+			using func_t = decltype(&RE::Spaceship::RampDownEvent::GetEventSource);
+			static REL::Relocation<func_t> func{ REL::ID(174582) };
+			return func();
+		}
+
 		class FrameTickTask final : public SFSE::ITaskDelegate
 		{
 		public:
@@ -69,8 +78,14 @@ namespace SuitProtocol
 
 	RuntimeService& RuntimeService::GetSingleton()
 	{
-		static RuntimeService singleton;
-		return singleton;
+		// Deliberately leaked. The OSF UI settings and hotkey sinks
+		// (src/Integration/UISettings.cpp) are never unsubscribed, so OSFUI.dll
+		// may still pump a change or a key press after this DLL's atexit
+		// handlers would have run. A function-local static with a non-trivial
+		// destructor would leave _commandLock/_commands destroyed under those
+		// callbacks; a leaked instance has true process lifetime instead.
+		static RuntimeService* const singleton = new RuntimeService();
+		return *singleton;
 	}
 
 	double RuntimeService::NowSeconds()
@@ -108,6 +123,14 @@ namespace SuitProtocol
 				static_cast<RE::BSTEventSink<RE::TESLoadGameEvent>*>(this));
 		}
 
+		if (auto* source = GetRampDownEventSource()) {
+			source->RegisterSink(
+				static_cast<RE::BSTEventSink<RE::Spaceship::RampDownEvent>*>(this));
+			REX::INFO("[Airlock] registered player-ship ramp-down anticipation");
+		} else {
+			REX::WARN("[Airlock] ramp-down event source unavailable");
+		}
+
 		static FrameTickTask frameTickTask;
 		tasks->AddPermanentTask(&frameTickTask);
 		REX::INFO("[Runtime] per-frame tick registered via SFSE TaskInterface v{}",
@@ -142,6 +165,17 @@ namespace SuitProtocol
 		_commands.emplace_back(CueCommand{ a_handle, std::move(a_cue) });
 	}
 
+	void RuntimeService::QueueRampDown()
+	{
+		std::scoped_lock lock{ _commandLock };
+		for (const auto& command : _commands) {
+			if (std::holds_alternative<RampDownCommand>(command)) {
+				return;
+			}
+		}
+		_commands.emplace_back(RampDownCommand{});
+	}
+
 	void RuntimeService::QueueSceneEnd(std::int32_t a_handle, bool a_success)
 	{
 		std::scoped_lock lock{ _commandLock };
@@ -173,6 +207,51 @@ namespace SuitProtocol
 		_commands.emplace_back(ProxyStowCommand{});
 	}
 
+	void RuntimeService::ObservePlayerShip(RE::PlayerCharacter* a_player)
+	{
+		if (!a_player) {
+			return;
+		}
+
+		auto* ship = a_player->GetSpaceship();
+		if (!ship) {
+			return;
+		}
+
+		_rampDownAnticipation.ObservePlayerShip(
+			ship->GetFormID(), ship->IsInSpace(true));
+	}
+
+	void RuntimeService::HandleRampDown()
+	{
+		auto* player = RE::PlayerCharacter::GetSingleton();
+		auto* ship = player ? player->GetSpaceship() : nullptr;
+		if (!ship || !_rampDownAnticipation.OnRampDown(
+			ship->GetFormID(), ship->IsInSpace(true))) {
+			return;
+		}
+
+		if (!_settings.rampDownAnticipationEnabled ||
+			_settings.mode != BehaviorMode::kFollowGame || _environmentUnsafe) {
+			return;
+		}
+
+		const auto status = _protocol->GetStatus();
+		if (status.desired == TargetState::kSealed) {
+			return;
+		}
+
+		REX::INFO(
+			"[Airlock] player ship {:08X} ramp lowered; anticipating exposure",
+			ship->GetFormID());
+		_protocol->Submit(Request{
+			.target = TargetState::kSealed,
+			.reason = RequestReason::kAnticipatedExposure,
+			.priority = Priority::kMediumHigh,
+			.style = AnimationStyle::kQuick
+		});
+	}
+
 	void RuntimeService::QueueProxyClear()
 	{
 		std::scoped_lock lock{ _commandLock };
@@ -185,10 +264,36 @@ namespace SuitProtocol
 		_commands.emplace_back(HelmetDiagnosticsCommand{});
 	}
 
+	// OSF UI's settings sink fires once per KEY, not once per commit, so the
+	// subscribe replay delivers every value back to back. Coalescing turns that
+	// burst into a single command and bounds the queue at one apply forever -
+	// which also matters when Initialize() failed and Tick never drains.
+	void RuntimeService::QueueApplySettings(LiveSettings a_settings)
+	{
+		std::scoped_lock lock{ _commandLock };
+		for (auto& command : _commands) {
+			if (auto* existing = std::get_if<ApplySettingsCommand>(&command)) {
+				existing->settings = a_settings;
+				return;
+			}
+		}
+		_commands.emplace_back(ApplySettingsCommand{ a_settings });
+	}
+
 	Status RuntimeService::GetStatus() const
 	{
 		std::scoped_lock lock{ _protocolLock };
 		return _protocol ? _protocol->GetStatus() : Status{};
+	}
+
+	void RuntimeService::SubmitAutomaticSafeUnseal()
+	{
+		_protocol->Submit(Request{
+			.target = TargetState::kUnsealed,
+			.reason = RequestReason::kAutomaticSafeArea,
+			.priority = Priority::kLow,
+			.style = _settings.automaticStyle
+		});
 	}
 
 	void RuntimeService::DrainCommands()
@@ -236,12 +341,7 @@ namespace SuitProtocol
 							.style = AnimationStyle::kQuick
 						});
 					} else if (changed && _settings.autoUnsealWhenSafe) {
-						_protocol->Submit(Request{
-							.target = TargetState::kUnsealed,
-							.reason = RequestReason::kAutomaticSafeArea,
-							.priority = Priority::kLow,
-							.style = _settings.automaticStyle
-						});
+						SubmitAutomaticSafeUnseal();
 					}
 				} else if constexpr (std::is_same_v<T, CueCommand>) {
 					_protocol->OnCue(value.handle, value.cue);
@@ -252,7 +352,10 @@ namespace SuitProtocol
 				} else if constexpr (std::is_same_v<T, ReconcileCommand>) {
 					REX::INFO("[Command] ForceReconciliation");
 					_protocol->Reconcile();
+					_rampDownAnticipation.Reset();
 					_bridgeInitialized = false;
+				} else if constexpr (std::is_same_v<T, RampDownCommand>) {
+					HandleRampDown();
 				} else if constexpr (std::is_same_v<T, ProxyHandCommand>) {
 					REX::INFO("[Command] DebugShowHandProxy");
 					_runtime->ShowHandProxy();
@@ -264,6 +367,31 @@ namespace SuitProtocol
 					_runtime->SetStowedHelmetVisible(false);
 				} else if constexpr (std::is_same_v<T, HelmetDiagnosticsCommand>) {
 					_runtime->LogHelmetDiagnostics();
+				} else if constexpr (std::is_same_v<T, ApplySettingsCommand>) {
+					// Config lives in three copies, all by value. Omit any one
+					// and the change silently half-applies.
+					const bool autoUnsealWas = _settings.autoUnsealWhenSafe;
+					static_cast<LiveSettings&>(_settings) = value.settings;
+					_protocol->SetConfig(value.settings.protocol);
+					_runtime->ApplySettings(value.settings);
+
+					// autoUnsealWhenSafe is otherwise read only on an
+
+					// environment CHANGE. Turning it on from the settings menu
+					// while already in a safe area would do nothing at all
+					// until some external mod drove a full unsafe->safe cycle,
+					// so re-evaluate it on the off->on edge. Idempotent: the
+					// request is Low priority and Protocol drops it once the
+					// helmet is already unsealed.
+					if (!autoUnsealWas && _settings.autoUnsealWhenSafe &&
+						!_environmentUnsafe) {
+						REX::INFO(
+							"[Command] auto-unseal enabled while safe -> "
+							"re-evaluating");
+						SubmitAutomaticSafeUnseal();
+					}
+				} else {
+					static_assert(sizeof(T) == 0, "unhandled command alternative");
 				}
 			}, command);
 		}
@@ -285,6 +413,7 @@ namespace SuitProtocol
 		_runtime->TickProxyMaintenance();
 
 		auto* player = RE::PlayerCharacter::GetSingleton();
+		ObservePlayerShip(player);
 		const bool paused = [] {
 			auto* main = RE::Main::GetSingleton();
 			return main && main->isGameMenuPaused;
@@ -351,6 +480,14 @@ namespace SuitProtocol
 		RE::BSTEventSource<RE::TESLoadGameEvent>*)
 	{
 		QueueReconcile();
+		return RE::BSEventNotifyControl::kContinue;
+	}
+
+	RE::BSEventNotifyControl RuntimeService::ProcessEvent(
+		const RE::Spaceship::RampDownEvent&,
+		RE::BSTEventSource<RE::Spaceship::RampDownEvent>*)
+	{
+		QueueRampDown();
 		return RE::BSEventNotifyControl::kContinue;
 	}
 }

@@ -19,6 +19,7 @@ namespace SuitProtocol
 		void OnSceneEnd(std::int32_t a_sceneHandle, bool a_runtimeSucceeded);
 		void Interrupt(InterruptReason a_reason, bool a_forceDesired = false);
 		void Reconcile(std::optional<TargetState> a_forcedState = std::nullopt);
+		void SetConfig(ProtocolConfig a_config);
 
 		[[nodiscard]] Status GetStatus() const;
 

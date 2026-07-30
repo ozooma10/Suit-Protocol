@@ -318,6 +318,14 @@ namespace SuitProtocol
 		_phase = resolved == TargetState::kSealed ? Phase::kSealed : Phase::kUnsealed;
 	}
 
+	// Live tuning only. Transaction state (_safeSince, _lastFinishAt, _pending,
+	// _active) is deliberately left alone: this runs under the caller's lock and
+	// may land mid-transition, where resetting it would be a correctness bug.
+	void Protocol::SetConfig(ProtocolConfig a_config)
+	{
+		_config = a_config;
+	}
+
 	Status Protocol::GetStatus() const
 	{
 		Status result;
