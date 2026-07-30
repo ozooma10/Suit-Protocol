@@ -54,8 +54,9 @@ requires changing the tested transaction logic.
 ## Helmet profiles
 
 `Data/SFSE/Plugins/SuitProtocol/profiles.json` is optional. Unknown helmets use
-the standard fallback: `R_Wrist` for the hand and a Read-the-Room-style
-`C_Hips` placement for stow. See `profiles.example.json` for the schema.
+the standard fallback: a grip-oriented `R_Wrist` placement for the hand and a
+Read-the-Room-style `C_Hips` placement for stow. See `profiles.example.json`
+for the schema.
 
 A profile `form` may be an editor ID, a full runtime FormID, or
 `Plugin.esm|LocalFormID`. The current CommonLibSF `TESFile` layout cannot resolve

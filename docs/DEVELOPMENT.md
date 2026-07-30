@@ -65,9 +65,14 @@ cgf "SuitProtocolNative.DebugClearProxies"
 ```
 
 Inspect `Suit Protocol.log` after each command. Do not tune transforms until the
-log confirms a clone and the intended target node. The standard stow transform
-uses Read the Room's pelvis placement translated to Starfield's `C_Hips` node,
-with Skyrim/IED position units converted to Starfield's meter-scale skeleton.
+log confirms a clone and the intended target node. The standard hand transform
+turns the ground-model frame -90 degrees around local Y so the wrist meets the
+helmet's neck rim and the helmet extends away from the forearm instead of
+presenting it in its ground orientation.
+The standard stow transform uses Read the Room's pelvis placement translated to
+Starfield's `C_Hips` node, with Skyrim/IED position units converted to
+Starfield's meter-scale skeleton and its front/back axis mirrored into the
+rear-right quadrant.
 
 `TESBoundObject::Clone3D` provides the smallest safe detached-object spike, but
 it may expose an inventory/world model rather than the worn ARMA geometry and

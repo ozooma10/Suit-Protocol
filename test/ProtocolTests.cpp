@@ -302,9 +302,17 @@ namespace
 	void TestDefaultHelmetProfileUsesReadTheRoomHip()
 	{
 		const auto& profile = HelmetProfileSet::Default();
+		CHECK(profile.hand.node == "R_Wrist");
+		CHECK(profile.hand.position[0] == 0.0F);
+		CHECK(profile.hand.position[1] == 0.0F);
+		CHECK(profile.hand.position[2] == 0.0F);
+		CHECK(profile.hand.rotation[0] == 0.0F);
+		CHECK(profile.hand.rotation[1] == -90.0F);
+		CHECK(profile.hand.rotation[2] == 0.0F);
+		CHECK(profile.hand.scale == 1.0F);
 		CHECK(profile.stow.node == "C_Hips");
 		CHECK(profile.stow.position[0] == 0.128F);
-		CHECK(profile.stow.position[1] == -0.1025F);
+		CHECK(profile.stow.position[1] == 0.1025F);
 		CHECK(profile.stow.position[2] == -0.0065F);
 		CHECK(profile.stow.rotation[0] == -52.9F);
 		CHECK(profile.stow.rotation[1] == 15.0F);
