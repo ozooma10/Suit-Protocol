@@ -65,14 +65,18 @@ cgf "SuitProtocolNative.DebugClearProxies"
 ```
 
 Inspect `Suit Protocol.log` after each command. Do not tune transforms until the
-log confirms a clone and the intended target node. The standard hand transform
-turns the ground-model frame -90 degrees around local Y so the wrist meets the
-helmet's neck rim and the helmet extends away from the forearm instead of
-presenting it in its ground orientation.
-The standard stow transform uses Read the Room's pelvis placement translated to
-Starfield's `C_Hips` node, with Skyrim/IED position units converted to
-Starfield's meter-scale skeleton and its front/back axis mirrored into the
-rear-right quadrant.
+log confirms a clone and the intended target node. The artist-authored hand
+pose turns the ground-model frame -90 degrees around local Y so the wrist meets
+the helmet's neck rim; its native profile also includes the -90-degree local-Z
+bone-axis conversion described below.
+The standard attachment transforms were measured against the exact
+Constellation suit and helmet in Blender. Starfield Animation IO gives Blender
+bones a -90-degree local-Z display-axis correction. The hand guide cancels that
+correction on `SP_R_Wrist_Node`. The persistent stow guide instead uses a
+captured live-game idle `C_Hips`-from-root matrix because the animation rig's
+late-clip hip pose differs from Starfield's idle pose. Local guide values under
+either node are native NiNode transforms and can be copied directly into a
+helmet profile.
 
 `TESBoundObject::Clone3D` provides the smallest safe detached-object spike, but
 it may expose an inventory/world model rather than the worn ARMA geometry and

@@ -85,6 +85,29 @@ namespace SuitProtocol
 			};
 			return rotateZ * rotateY * rotateX;
 		}
+
+		void LogTransform(
+			std::string_view a_label, const RE::NiTransform& a_transform)
+		{
+			REX::INFO(
+				"[Proxy] transform {}: T ({:.6f}, {:.6f}, {:.6f}) S {:.6f} "
+				"R [{:.6f}, {:.6f}, {:.6f}; {:.6f}, {:.6f}, {:.6f}; "
+				"{:.6f}, {:.6f}, {:.6f}]",
+				a_label,
+				a_transform.translate.x,
+				a_transform.translate.y,
+				a_transform.translate.z,
+				a_transform.scale,
+				a_transform.rotate[0].x,
+				a_transform.rotate[0].y,
+				a_transform.rotate[0].z,
+				a_transform.rotate[1].x,
+				a_transform.rotate[1].y,
+				a_transform.rotate[1].z,
+				a_transform.rotate[2].x,
+				a_transform.rotate[2].y,
+				a_transform.rotate[2].z);
+		}
 	}
 
 	StarfieldRuntime::StarfieldRuntime(const Settings& a_settings) :
@@ -465,6 +488,9 @@ namespace SuitProtocol
 		}
 
 		_proxyLocation = a_location;
+		// DrainCommands invokes maintenance in the same tick. Wait through that
+		// call and one subsequent game frame so the renderer populates world.
+		_proxyTransformLogDelay = 2;
 		REX::INFO("[Proxy] helmet {:08X} attached to '{}' at ({:.3f}, {:.3f}, {:.3f}), scale {:.3f}",
 			_proxyHelmetForm, a_attachment.node,
 			a_attachment.position[0], a_attachment.position[1], a_attachment.position[2],
@@ -557,6 +583,7 @@ namespace SuitProtocol
 		_proxyActorRoot.reset();
 		_proxyHelmetForm = 0;
 		_proxyLocation = ProxyLocation::kDestroyed;
+		_proxyTransformLogDelay = 0;
 	}
 
 	void StarfieldRuntime::TickProxyMaintenance()
@@ -572,6 +599,29 @@ namespace SuitProtocol
 				(!root || root.get() != _proxyActorRoot.get()) ? "player 3D change" : "",
 				(helmetForm != _proxyHelmetForm) ? "equipment change" : "");
 			DestroyAllProxies();
+			return;
+		}
+
+		if (_proxyTransformLogDelay > 0 && --_proxyTransformLogDelay == 0) {
+			auto* parent = OSF::RE::GetParent(_proxy.get());
+			if (!parent || !_proxyActorRoot) {
+				REX::WARN("[Proxy] transform diagnostic could not resolve parent/root");
+				return;
+			}
+
+			const auto parentFromRoot =
+				_proxyActorRoot->world.Inverse() * parent->world;
+			const auto proxyFromRoot =
+				_proxyActorRoot->world.Inverse() * _proxy->world;
+			const auto computedProxyFromRoot = parentFromRoot * _proxy->local;
+
+			LogTransform("actor root world", _proxyActorRoot->world);
+			LogTransform("attachment parent local", parent->local);
+			LogTransform("attachment parent from root", parentFromRoot);
+			LogTransform("proxy local", _proxy->local);
+			LogTransform("proxy world", _proxy->world);
+			LogTransform("proxy from root", proxyFromRoot);
+			LogTransform("computed proxy from root", computedProxyFromRoot);
 		}
 	}
 

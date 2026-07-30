@@ -5,20 +5,20 @@
       "form": "ExampleMod.esm|001234",
       "profile": "standard",
       "stow": "hip_right",
-      "position": [0.128, 0.1025, -0.0065],
-      "rotation": [-52.9, 15.0, 94.45],
-      "scale": 0.915,
+      "position": [-0.087692, 0.099492, -0.234008],
+      "rotation": [355.605, 36.4273, 184.594],
+      "scale": 1.0,
       "handAttachment": {
         "node": "R_Wrist",
         "position": [0.0, 0.0, 0.0],
-        "rotation": [0.0, -90.0, 0.0],
+        "rotation": [0.0, -90.0, -90.0],
         "scale": 1.0
       },
       "stowAttachment": {
         "node": "C_Hips",
-        "position": [0.128, 0.1025, -0.0065],
-        "rotation": [-52.9, 15.0, 94.45],
-        "scale": 0.915
+        "position": [-0.087692, 0.099492, -0.234008],
+        "rotation": [355.605, 36.4273, 184.594],
+        "scale": 1.0
       }
     }
   ]

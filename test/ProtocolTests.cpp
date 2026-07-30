@@ -400,7 +400,7 @@ namespace
 		CHECK(profile.stow.scale == 1.25F);
 	}
 
-	void TestDefaultHelmetProfileUsesReadTheRoomHip()
+	void TestDefaultHelmetProfileUsesNativeAttachmentAxes()
 	{
 		const auto& profile = HelmetProfileSet::Default();
 		CHECK(profile.hand.node == "R_Wrist");
@@ -409,16 +409,16 @@ namespace
 		CHECK(profile.hand.position[2] == 0.0F);
 		CHECK(profile.hand.rotation[0] == 0.0F);
 		CHECK(profile.hand.rotation[1] == -90.0F);
-		CHECK(profile.hand.rotation[2] == 0.0F);
+		CHECK(profile.hand.rotation[2] == -90.0F);
 		CHECK(profile.hand.scale == 1.0F);
 		CHECK(profile.stow.node == "C_Hips");
-		CHECK(profile.stow.position[0] == 0.128F);
-		CHECK(profile.stow.position[1] == 0.1025F);
-		CHECK(profile.stow.position[2] == -0.0065F);
-		CHECK(profile.stow.rotation[0] == -52.9F);
-		CHECK(profile.stow.rotation[1] == 15.0F);
-		CHECK(profile.stow.rotation[2] == 94.45F);
-		CHECK(profile.stow.scale == 0.915F);
+		CHECK(profile.stow.position[0] == -0.087692F);
+		CHECK(profile.stow.position[1] == 0.099492F);
+		CHECK(profile.stow.position[2] == -0.234008F);
+		CHECK(profile.stow.rotation[0] == 355.605F);
+		CHECK(profile.stow.rotation[1] == 36.4273F);
+		CHECK(profile.stow.rotation[2] == 184.594F);
+		CHECK(profile.stow.scale == 1.0F);
 
 		std::istringstream input{ R"json(
 		{
@@ -431,7 +431,7 @@ namespace
 		std::string error;
 		CHECK(profiles.Load(input, error));
 		CHECK(profiles.Profiles().front().stow.node == "C_Hips");
-		CHECK(profiles.Profiles().front().stow.scale == 0.915F);
+		CHECK(profiles.Profiles().front().stow.scale == 1.0F);
 	}
 
 	// The default placement is duplicated in two sources the compiler never sees:
@@ -503,7 +503,7 @@ int main()
 	TestStaleCueIsIgnored();
 	TestTransientProxyCueCleansHandProxy();
 	TestHelmetProfilesLoadLegacyAndExplicitAttachments();
-	TestDefaultHelmetProfileUsesReadTheRoomHip();
+	TestDefaultHelmetProfileUsesNativeAttachmentAxes();
 	TestAuthoringSourcesMatchDefaultProfile();
 	TestHelmetProfilesRejectDuplicates();
 	std::cout << "Suit Protocol core tests: PASS\n";

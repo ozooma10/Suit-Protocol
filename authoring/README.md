@@ -37,6 +37,9 @@ The result is `authoring/local/SuitProtocol_HelmetAuthoring.blend`.
 - The orange `SP_Hand_Attachment_EDIT_ME` and `SP_Stow_Attachment_EDIT_ME` empties use
   the same local translation, XYZ rotation, and uniform scale fields as Suit Protocol's
   runtime profile.
+- The stow guide is parented to a captured live-game idle `C_Hips` transform. This
+  keeps its viewport placement representative of the persistent in-game proxy after
+  the unequip animation ends.
 - Unequip cues are at frame 24 (hand proxy, helmet swap, commit) and frame 89 (rear
   stow). Equip cues are also marked at frames 10 and 75.
 

@@ -25,11 +25,69 @@ sys.path.insert(0, AUTHORING_ROOT)
 from build_blender_scene import DEFORM_RIG, starfield_target_name  # noqa: E402
 
 OUTPUT_GLB = os.path.join(AUTHORING_ROOT, "local", "constellation_suit_preview.glb")
+OUTPUT_PROP_GLB = os.path.join(AUTHORING_ROOT, "local", "constellation_helmet_prop_preview.glb")
 SUIT_RIG = "SP_ExactSuit_ReferenceRig"
+HELMET_PROXY = "SP_Helmet_Hand_Proxy"
+WORN_HELMET_NIF = "spacesuit_constellation_helmet_m.nif"
+
+# The worn helmet is excluded from the suit so Studio can author it as a socket-attached
+# prop instead (head/hand/stow). Flip to True for a suit that always wears the helmet.
+INCLUDE_WORN_HELMET = False
 
 
 class ExportError(RuntimeError):
     pass
+
+
+def hierarchy(root: bpy.types.Object) -> list[bpy.types.Object]:
+    result = [root]
+    for child in root.children:
+        result.extend(hierarchy(child))
+    return result
+
+
+def worn_helmet_meshes() -> set[bpy.types.Object]:
+    meshes: set[bpy.types.Object] = set()
+    for obj in bpy.data.objects:
+        import_path = str(obj.get("Import_Nif_Path", "")).lower()
+        if import_path.endswith(WORN_HELMET_NIF):
+            meshes.update(child for child in hierarchy(obj) if child.type == "MESH")
+    return meshes
+
+
+def export_selection(filepath: str, objects: list[bpy.types.Object], active: bpy.types.Object) -> None:
+    bpy.ops.object.select_all(action="DESELECT")
+    for obj in objects:
+        obj.select_set(True)
+    bpy.context.view_layer.objects.active = active
+    os.makedirs(os.path.dirname(filepath), exist_ok=True)
+    bpy.ops.export_scene.gltf(
+        filepath=filepath,
+        export_format="GLB",
+        use_selection=True,
+        export_animations=False,
+        export_skins=True,
+        export_yup=True,
+        export_apply=False,
+    )
+
+
+def export_helmet_prop() -> None:
+    proxy = bpy.data.objects.get(HELMET_PROXY)
+    if proxy is None:
+        raise ExportError(f"helmet proxy root not found: {HELMET_PROXY}")
+    subtree = hierarchy(proxy)
+    for obj in subtree:
+        obj.animation_data_clear()
+        obj.hide_viewport = False
+        obj.hide_render = False
+        obj.hide_set(False)
+    # Identity root: the socket transform in Studio places the prop entirely.
+    proxy.parent = None
+    proxy.matrix_basis.identity()
+    export_selection(OUTPUT_PROP_GLB, subtree, proxy)
+    size = os.path.getsize(OUTPUT_PROP_GLB)
+    print(f"[suit-preview] wrote {OUTPUT_PROP_GLB} ({size / 1024 / 1024:.1f} MiB)")
 
 
 def main() -> None:
@@ -41,10 +99,12 @@ def main() -> None:
         raise ExportError(f"deform rig not found: {DEFORM_RIG}")
     target_bones = set(deform.pose.bones.keys())
 
+    worn = worn_helmet_meshes() if not INCLUDE_WORN_HELMET else set()
     meshes = [
         obj
         for obj in bpy.data.objects
         if obj.type == "MESH"
+        and obj not in worn
         and any(mod.type == "ARMATURE" and mod.object == rig for mod in obj.modifiers)
     ]
     if not meshes:
@@ -80,25 +140,14 @@ def main() -> None:
         renamed += 1
 
     bpy.context.scene.frame_set(0)
-    bpy.ops.object.select_all(action="DESELECT")
-    rig.select_set(True)
-    for obj in meshes:
-        obj.select_set(True)
-    bpy.context.view_layer.objects.active = rig
-
-    os.makedirs(os.path.dirname(OUTPUT_GLB), exist_ok=True)
-    bpy.ops.export_scene.gltf(
-        filepath=OUTPUT_GLB,
-        export_format="GLB",
-        use_selection=True,
-        export_animations=False,
-        export_skins=True,
-        export_yup=True,
-        export_apply=False,
-    )
+    export_selection(OUTPUT_GLB, [rig, *meshes], rig)
     size = os.path.getsize(OUTPUT_GLB)
     print(f"[suit-preview] wrote {OUTPUT_GLB} ({size / 1024 / 1024:.1f} MiB)")
     print(f"[suit-preview] {renamed} bones use Starfield names; {len(unmapped)} stay at rest: {unmapped}")
+    if not INCLUDE_WORN_HELMET:
+        print(f"[suit-preview] excluded {len(worn)} worn-helmet meshes (authored as a socket prop instead)")
+
+    export_helmet_prop()
 
 
 if __name__ == "__main__":

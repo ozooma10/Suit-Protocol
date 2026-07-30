@@ -49,12 +49,21 @@ LAST_FRAME = 98
 
 # These are the actual runtime defaults in Suit Protocol.
 HAND_TRANSLATION = (0.0, 0.0, 0.0)
-HAND_ROTATION_DEG = (0.0, -90.0, 0.0)
+HAND_ROTATION_DEG = (0.0, -90.0, -90.0)
 HAND_SCALE = 1.0
 
-STOW_TRANSLATION = (0.128, 0.1025, -0.0065)
-STOW_ROTATION_DEG = (-52.9, 15.0, 94.45)
-STOW_SCALE = 0.915
+STOW_TRANSLATION = (-0.087692, 0.099492, -0.234008)
+STOW_ROTATION_DEG = (355.605, 36.4273, 184.594)
+STOW_SCALE = 1.0
+
+# Live C_Hips-from-player-root matrix measured in Starfield's idle animation,
+# converted into the Blender display basis (180 degrees around world Z).
+STOW_IDLE_NODE_MATRIX = (
+    (-0.043153, -0.230539, 0.972106, -0.002417),
+    (0.142663, 0.961619, 0.234385, 0.033412),
+    (-0.988830, 0.148798, -0.008607, 1.046022),
+    (0.0, 0.0, 0.0, 1.0),
+)
 
 # suitprotocol.osf.json cue times converted to a 0..98, 30-fps clip.
 UNSEAL_HAND_FRAME = 24
@@ -184,17 +193,48 @@ def make_bone_node(
     bone: str,
     target_collection: bpy.types.Collection,
 ) -> bpy.types.Object:
-    node = bpy.data.objects.new(name, None)
-    target_collection.objects.link(node)
-    node.empty_display_type = "PLAIN_AXES"
-    node.empty_display_size = 0.07
-    node.show_name = True
-    constraint = node.constraints.new("COPY_TRANSFORMS")
+    blender_basis = bpy.data.objects.new(f"{name}_BlenderBoneBasis", None)
+    target_collection.objects.link(blender_basis)
+    blender_basis.empty_display_type = "PLAIN_AXES"
+    blender_basis.empty_display_size = 0.035
+    blender_basis.show_name = False
+    blender_basis.hide_render = True
+    constraint = blender_basis.constraints.new("COPY_TRANSFORMS")
     constraint.name = f"Follow {bone}"
     constraint.target = rig
     constraint.subtarget = bone
     constraint.owner_space = "WORLD"
     constraint.target_space = "WORLD"
+
+    # Animation IO represents Starfield bones with a -90-degree local Z
+    # display-axis correction. Cancel it here so child local transforms are
+    # native NiNode transforms and can be copied into profiles verbatim.
+    node = bpy.data.objects.new(name, None)
+    target_collection.objects.link(node)
+    node.parent = blender_basis
+    node.matrix_parent_inverse = Matrix.Identity(4)
+    node.rotation_mode = "XYZ"
+    node.rotation_euler.z = math.radians(90.0)
+    node.empty_display_type = "PLAIN_AXES"
+    node.empty_display_size = 0.07
+    node.show_name = True
+    node["native_starfield_basis"] = True
+    node["blender_bone_axis_correction_degrees"] = 90.0
+    return node
+
+
+def make_stow_idle_node(
+    name: str,
+    target_collection: bpy.types.Collection,
+) -> bpy.types.Object:
+    node = bpy.data.objects.new(name, None)
+    target_collection.objects.link(node)
+    node.matrix_world = Matrix(STOW_IDLE_NODE_MATRIX)
+    node.empty_display_type = "PLAIN_AXES"
+    node.empty_display_size = 0.07
+    node.show_name = True
+    node["native_starfield_basis"] = True
+    node["calibration"] = "live game C_Hips idle pose"
     return node
 
 
@@ -288,12 +328,15 @@ def style_reference_meshes(
     suit_material: bpy.types.Material,
     visor_material: bpy.types.Material,
 ) -> list[bpy.types.Object]:
-    worn_helmet = []
+    worn_helmet = set()
+    for obj in objects:
+        import_path = str(obj.get("Import_Nif_Path", "")).lower()
+        if import_path.endswith("spacesuit_constellation_helmet_m.nif"):
+            worn_helmet.update(child for child in hierarchy(obj) if child.type == "MESH")
+
     for obj in objects:
         if obj.type != "MESH":
             continue
-        if "Helmet_M" in obj.name:
-            worn_helmet.append(obj)
         material_names = " ".join(
             slot.material.name.lower()
             for slot in obj.material_slots
@@ -303,7 +346,7 @@ def style_reference_meshes(
             obj,
             visor_material if "glass" in material_names or "visor" in material_names else suit_material,
         )
-    return worn_helmet
+    return list(worn_helmet)
 
 
 def create_camera(
@@ -427,7 +470,10 @@ def main() -> None:
             )
 
     wrist_node = make_bone_node("SP_R_Wrist_Node", deform, "R_Wrist", guide_collection)
-    hip_node = make_bone_node("SP_C_Hips_Node", deform, "C_Hips", guide_collection)
+    make_bone_node(
+        "SP_C_Hips_Animation_Node", deform, "C_Hips", guide_collection
+    )
+    hip_node = make_stow_idle_node("SP_C_Hips_Node", guide_collection)
     hand_guide = make_attachment(
         "SP_Hand_Attachment_EDIT_ME",
         wrist_node,
@@ -474,17 +520,17 @@ def main() -> None:
     create_floor(stage_collection, floor_material)
     hand_camera = create_camera(
         "SP_Camera_Hand",
-        (2.45, -2.75, 1.42),
-        (0.0, 0.0, 1.03),
+        (1.85, -2.25, 1.48),
+        (-0.1, -0.03, 1.2),
         stage_collection,
-        lens=62.0,
+        lens=68.0,
     )
     stow_camera = create_camera(
         "SP_Camera_RearStow",
-        (-2.25, 2.8, 1.32),
-        (0.0, 0.0, 0.92),
+        (-1.05, 1.45, 1.12),
+        (-0.12, 0.08, 0.9),
         stage_collection,
-        lens=58.0,
+        lens=70.0,
     )
 
     add_markers(scene)
@@ -522,6 +568,9 @@ HOW TO TUNE PLACEMENT
 - Select "SP_Hand_Attachment_EDIT_ME" or "SP_Stow_Attachment_EDIT_ME".
 - Edit its LOCAL Location / Rotation XYZ / Scale.
 - Those values correspond directly to Suit Protocol's profile attachment transform.
+- The parent node cancels Animation IO's 90-degree Blender bone-axis correction.
+- The stow parent uses a live-game idle C_Hips calibration so the persistent
+  stow pose matches Starfield after the transition animation has ended.
 - Do not move the helmet mesh children to tune the mod; move the guide.
 
 EXPORT

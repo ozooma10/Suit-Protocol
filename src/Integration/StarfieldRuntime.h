@@ -70,6 +70,7 @@ namespace SuitProtocol
 		RE::NiPointer<RE::NiAVObject> _proxyActorRoot;
 		std::uint32_t                 _proxyHelmetForm{ 0 };
 		ProxyLocation                 _proxyLocation{ ProxyLocation::kDestroyed };
+		std::uint8_t                  _proxyTransformLogDelay{ 0 };
 	};
 }
 

@@ -32,13 +32,13 @@ namespace SuitProtocol
 		HelmetProfileKind kind{ HelmetProfileKind::kStandard };
 		ProxyAttachment   hand{
 			.node = "R_Wrist",
-			.rotation = { 0.0F, -90.0F, 0.0F }
+			.rotation = { 0.0F, -90.0F, -90.0F }
 		};
 		ProxyAttachment   stow{
 			.node = "C_Hips",
-			.position = { 0.128F, 0.1025F, -0.0065F },
-			.rotation = { -52.9F, 15.0F, 94.45F },
-			.scale = 0.915F
+			.position = { -0.087692F, 0.099492F, -0.234008F },
+			.rotation = { 355.605F, 36.4273F, 184.594F },
+			.scale = 1.0F
 		};
 
 		[[nodiscard]] bool SupportsProxy() const noexcept
