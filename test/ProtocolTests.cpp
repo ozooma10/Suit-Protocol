@@ -601,12 +601,19 @@ namespace
 
 		std::string script;
 		CHECK(ReadFileText(root / "authoring" / "build_blender_scene.py", script));
+		CHECK(Contains(script, "retime_action()"));
 		CHECK(Matches(PythonConstant(script, "HAND_TRANSLATION"), expected.hand.position));
 		CHECK(Matches(PythonConstant(script, "HAND_ROTATION_DEG"), expected.hand.rotation));
 		CHECK(Matches(PythonConstant(script, "HAND_SCALE"), expected.hand.scale));
 		CHECK(Matches(PythonConstant(script, "STOW_TRANSLATION"), expected.stow.position));
 		CHECK(Matches(PythonConstant(script, "STOW_ROTATION_DEG"), expected.stow.rotation));
 		CHECK(Matches(PythonConstant(script, "STOW_SCALE"), expected.stow.scale));
+
+		std::string retimer;
+		CHECK(ReadFileText(root / "authoring" / "retime_helmet_handoff.py", retimer));
+		CHECK(Matches(PythonConstant(retimer, "HANDOFF_SOURCE_FRAME"), 24.0F));
+		CHECK(Matches(PythonConstant(retimer, "HANDOFF_SWAP_FRAME"), 36.0F));
+		CHECK(Matches(PythonConstant(retimer, "LAST_FRAME"), 98.0F));
 	}
 	void TestScenePropHandoffsAllowAsyncCueDelivery()
 
@@ -707,7 +714,10 @@ namespace
 		CHECK(std::fabs(commitAt - hideAt) <= 1e-6);
 		const double unsealSeconds =
 			unsealStage->at("clips").at(0).at("sec").get<double>();
-		CHECK((hideAt - attachAt) * unsealSeconds >= 0.35);
+		const double overlapSeconds = (hideAt - attachAt) * unsealSeconds;
+		CHECK(overlapSeconds >= 0.35);
+		CHECK(overlapSeconds <= 0.45);
+		CHECK(std::fabs(hideAt * unsealSeconds * 30.0 - 36.0) <= 0.01);
 	}
 
 	// The `default` block is the whole point of the live-reload tuning loop: on a

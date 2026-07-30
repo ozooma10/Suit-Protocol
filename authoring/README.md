@@ -25,6 +25,22 @@ Run:
 ```
 
 The result is `authoring/local/SuitProtocol_HelmetAuthoring.blend`.
+The build retimes the upper-body action in memory: frame 24 is held through
+frame 36, then the remaining motion is resampled to finish at frame 98. This
+keeps the hands, animation proxy, and worn helmet coincident until the visual
+swap instead of exposing two separated helmets.
+
+To export the shipped light-preserving clip directly from the verified source:
+
+```powershell
+& 'C:\Program Files\Blender Foundation\Blender 5.1\blender.exe' `
+  -b 'C:\Modding\Starfield\OSF Animation Tools\_phaseA_work\helmet_unequip_edited.blend' `
+  -P 'C:\Modding\Starfield\Suit Protocol\authoring\retime_helmet_handoff.py' `
+  -- 'C:\Modding\Starfield\Suit Protocol\dist\OSF\SuitProtocol\Animations\helmet_unequip.af'
+```
+
+The retimer modifies only the in-memory action; it does not save or overwrite
+the external source `.blend`.
 
 ## Scene conventions
 
@@ -41,9 +57,9 @@ The result is `authoring/local/SuitProtocol_HelmetAuthoring.blend`.
 - The stow guide uses a captured live-game `C_Hips` reference pose. The runtime
   attaches to the actual `C_Hips` node so the helmet follows pelvis and body motion.
 - Unequip cues are at frame 24 (OSF hand prop), frame 36 (hide the worn helmet
-  and commit after the near-face light-preserving overlap), and frame 89 (OSF
-  prop destruction plus persistent-stow creation). Equip cues are also marked
-  at frames 10 and 75.
+  and commit after the held, near-face light-preserving overlap), and frame 89
+  (OSF prop destruction plus persistent-stow creation). Equip cues are also
+  marked at frames 10 and 75.
 
 Open the embedded `SP_README_FIRST` text inside Blender for the short interactive
 workflow and export instructions.

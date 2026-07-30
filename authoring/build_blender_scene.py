@@ -15,6 +15,7 @@ from __future__ import annotations
 import math
 import os
 import shutil
+import sys
 
 import bpy
 from mathutils import Matrix, Vector
@@ -22,6 +23,10 @@ from mathutils import Matrix, Vector
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 AUTHORING_ROOT = os.path.join(REPO_ROOT, "authoring")
+if AUTHORING_ROOT not in sys.path:
+    sys.path.insert(0, AUTHORING_ROOT)
+from retime_helmet_handoff import retime_action
+
 ASSET_ROOT = os.path.join(AUTHORING_ROOT, "local-assets")
 NIF_ROOT = os.path.join(ASSET_ROOT, "nif")
 OUTPUT_ROOT = os.path.join(AUTHORING_ROOT, "local")
@@ -425,6 +430,7 @@ def render_preview(
 
 
 def main() -> None:
+    retimed_curves = retime_action()
     os.makedirs(OUTPUT_ROOT, exist_ok=True)
     require_file(EXPORT_SCRIPT)
     require_file(SOURCE_RIG)
@@ -589,7 +595,8 @@ HOW TO ANIMATE
 2. Work mainly at frames 0, 24, 36, 50, 75, 89, and 98.
 3. At frame 24 OSF creates a scene-owned prop under R_AnimObject1.
 4. The worn helmet remains visible until frame 36 so its active face light survives
-   the initial near-face handoff; keep the proxy closely aligned through that frame.
+   the initial near-face handoff; the retimer holds the complete upper-body grip pose
+   so the worn helmet and proxy remain coincident through that frame.
 5. Make the right fingers close around the helmet rim/handle and keep contact stable.
 6. At frame 89 OSF destroys that prop and Suit Protocol creates a different
    persistent visual at the rear stow guide.
@@ -624,6 +631,7 @@ EXPORT
     bpy.ops.wm.save_as_mainfile(filepath=OUTPUT_BLEND, compress=True)
 
     print(f"[scene] saved {OUTPUT_BLEND}")
+    print(f"[scene] light-preserving handoff retimed {retimed_curves} curves")
     print(f"[scene] suit reference mapped {mapped} bones; {len(unmapped)} remain at imported rest")
     print(f"[scene] previews {PREVIEW_HAND} and {PREVIEW_STOW}")
 
