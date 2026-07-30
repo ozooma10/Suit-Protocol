@@ -16,6 +16,11 @@ Function OnOSFEvent(int aiHandle, int aiEventType, string asCue, int aiResult) G
 Function Interrupt(int aiReason, bool abForceDesired = false) Global Native
 Function ForceReconciliation() Global Native
 
+; Proxy feasibility-spike commands. Results and failure reasons are written to Suit Protocol.log.
+bool Function DebugShowHandProxy() Global Native
+bool Function DebugStowProxy() Global Native
+bool Function DebugClearProxies() Global Native
+Function DebugDumpHelmet() Global Native
+
 ; 0 unsealed, 1 sealing, 2 sealed, 3 unsealing, 4 reconciling
 int Function GetPhase() Global Native
-

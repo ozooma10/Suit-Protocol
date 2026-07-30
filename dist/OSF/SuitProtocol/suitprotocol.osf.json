@@ -5,16 +5,45 @@
   "clipRoot": "meshes/actors/human/animations",
   "stripActors": false,
   "lockPlayer": false,
+  "fade": false,
   "camera": "none",
   "inPlace": true,
   "roles": [
-    { "name": "player" }
+    {
+      "name": "player",
+      "preserveBones": [
+        "Root_",
+        "Root",
+        "COM",
+        "C_Hips",
+        "C_Waist",
+        "L_Butt",
+        "L_Thigh",
+        "L_Thigh_Twist",
+        "L_Thigh_Twist1",
+        "L_Knee",
+        "L_Calf",
+        "L_CalfMass",
+        "L_Foot",
+        "L_Toe",
+        "R_Butt",
+        "R_Thigh",
+        "R_Thigh_Twist",
+        "R_Thigh_Twist1",
+        "R_Knee",
+        "R_Calf",
+        "R_CalfMass",
+        "R_Foot",
+        "R_Toe"
+      ]
+    }
   ],
   "scenes": [
     {
       "id": "suitprotocol.transition.seal",
       "name": "Suit Protocol — Seal",
       "tags": [ "suitprotocol", "helmet", "seal" ],
+      "playerControl": false,
       "stages": [
         {
           "clips": [
@@ -36,6 +65,7 @@
       "id": "suitprotocol.transition.unseal",
       "name": "Suit Protocol — Unseal",
       "tags": [ "suitprotocol", "helmet", "unseal" ],
+      "playerControl": false,
       "stages": [
         {
           "clips": [

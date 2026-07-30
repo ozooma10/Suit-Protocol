@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Config.h"
+#include "Core/HelmetProfiles.h"
 #include "Core/Runtime.h"
 #include "Integration/OSFSceneAPI.h"
 
@@ -30,13 +31,42 @@ namespace SuitProtocol
 		void PlayUnsealFeedback() override;
 		void Notify(std::string_view a_message) override;
 
+		void TickProxyMaintenance();
+		void LogHelmetDiagnostics() const;
+
 	private:
+		enum class ProxyLocation
+		{
+			kDestroyed,
+			kHand,
+			kStow
+		};
+
+		void LoadHelmetProfiles();
+		[[nodiscard]] RE::TESObjectARMO* ResolveEquippedHelmet() const;
+		[[nodiscard]] RE::NiPointer<RE::NiAVObject> ResolvePlayerRoot() const;
+		[[nodiscard]] std::optional<std::uint32_t> ResolveProfileForm(
+			std::string_view a_form) const;
+		[[nodiscard]] const HelmetProfile& ResolveProfile(
+			std::uint32_t a_formID) const;
+		[[nodiscard]] bool EnsureProxy();
+		[[nodiscard]] bool AttachProxy(
+			ProxyLocation a_location, const ProxyAttachment& a_attachment);
+		[[nodiscard]] bool DetachProxy();
+		void ApplyTransform(
+			RE::NiAVObject& a_object, const ProxyAttachment& a_attachment) const;
 		void AcquireOSF();
 
 		Settings                       _settings;
 		RE::ActorValueInfo*            _hideHelmetAV{ nullptr };
 		OSF::API::IOSFSceneAPI*        _osf{ nullptr };
 		bool                           _lastVisualSealed{ true };
+		HelmetProfileSet              _profiles;
+		std::unordered_map<std::uint32_t, const HelmetProfile*> _resolvedProfiles;
+		RE::NiPointer<RE::NiAVObject> _proxy;
+		RE::NiPointer<RE::NiAVObject> _proxyActorRoot;
+		std::uint32_t                 _proxyHelmetForm{ 0 };
+		ProxyLocation                 _proxyLocation{ ProxyLocation::kDestroyed };
 	};
 }
 

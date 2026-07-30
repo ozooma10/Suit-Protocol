@@ -8,22 +8,30 @@ game / auto-hide mod / manual API
               v
        RuntimeService queue
               |
-              v (PlayerUpdateEvent, game thread)
+              v (game-thread task)
      transactional Protocol core
         |                 |
         v                 v
  helmet display AV   OSF native scene API
-                          |
-                    timed OSF cues/end
-                          |
-                    static Papyrus bridge
-                          |
-                          +----> RuntimeService queue
+        |                 |
+        |            timed OSF cues/end
+        |                 |
+        |            static Papyrus bridge
+        |                 |
+        +---- proxy owner <+
+              |
+       equipped ARMO Clone3D
+              |
+        R_Wrist / C_BackPack
 ```
 
 The core never calls Starfield or OSF directly. `IRuntime` is the only side
 effect boundary, which lets interruption behavior run in an ordinary test
 process.
+
+The proxy owner retains the exact cloned `NiAVObject` and the player 3D root
+that owned it. Cleanup removes only that pointer from its recorded parent. An
+equipment change or player-root regeneration invalidates and destroys it.
 
 ## Papyrus compilation
 
@@ -45,16 +53,37 @@ $flags = 'C:\Modding\Starfield\PapyrusSource\Starfield_Papyrus_Flags.flg'
 If the flags file is instead installed under the game directory, point
 `$flags` at `Data\Scripts\Source\Starfield_Papyrus_Flags.flg`.
 
+## Proxy validation sequence
+
+With a vanilla helmet equipped, run these individually from the console:
+
+```text
+cgf "SuitProtocolNative.DebugDumpHelmet"
+cgf "SuitProtocolNative.DebugShowHandProxy"
+cgf "SuitProtocolNative.DebugStowProxy"
+cgf "SuitProtocolNative.DebugClearProxies"
+```
+
+Inspect `Suit Protocol.log` after each command. Do not tune transforms until the
+log confirms a clone and the intended target node. Zero transforms deliberately
+place the model at the attachment-node origin.
+
+`TESBoundObject::Clone3D` provides the smallest safe detached-object spike, but
+it may expose an inventory/world model rather than the worn ARMA geometry and
+may return no visual for armor without an inventory representation. The runtime
+logs all ARMA model paths needed for the next loader spike. It does not fabricate
+a reference, touch inventory, or detach a node owned by vanilla.
+
 ## Next technical spikes
 
-1. Confirm the helmet display actor value applies promptly in first and third
-   person across breathable interiors, exterior hazards, and 3D rebuilds.
-2. Replace the temporary salute scenes with authored full and quick clips.
-3. Resolve the worn slot-36 `TESObjectARMO`, enumerate its `TESObjectARMA`
-   display models, and determine which vanilla/modded geometries can be cloned
-   into a detached proxy without skinning artifacts.
-4. Add a proxy owner with only three legal locations: hand, stow, destroyed.
-   Every method must remain idempotent.
+1. Validate `Clone3D`, `R_Wrist`, and `C_BackPack` with one vanilla helmet, then
+   tune that helmet in `profiles.json`.
+2. If `Clone3D` has no usable visual, add a verified asynchronous BSModelDB/ARMA
+   loader rather than calling unknown relocations.
+3. Verify cleanup across equipment changes, cell transitions, save/load, and
+   player 3D regeneration.
+4. Replace the temporary salute scenes with authored additive clips and align
+   their prop-hand pose to the tuned profile.
 5. Add ship transition registration only after a reliable player-ship exit
    discovery spike. Unknown doors must remain untouched.
 
@@ -69,6 +98,6 @@ If the flags file is instead installed under the game directory, point
 | priority | `10`, `20`, `30`, `40`, `50`, `60` |
 | style | `0` full, `1` quick, `2` instant |
 
-Mutation is queued and drained on `PlayerUpdateEvent`, so Papyrus callers never
-invoke OSF or actor-value writes from a VM worker thread.
-
+Mutation is queued and drained on the game thread, so Papyrus callers never
+invoke OSF, actor-value writes, inventory reads, or scene-graph mutations from a
+VM worker thread.

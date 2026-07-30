@@ -10,10 +10,12 @@
 | Critical unsafe seal | Implemented | Instant fallback while player is unstable |
 | Delayed safe unseal | Implemented | Requires an external safe/unsafe signal |
 | Load reconciliation | Implemented | Never restores an in-flight serialized transition |
-| Actual helmet proxy | Interface/cues only | Mesh extraction is the next feasibility spike |
-| Boostpack stow | Interface/cues only | Depends on the proxy spike |
+| Equipped helmet identity | Implemented, needs broad in-game validation | Worn slot 36 plus vanilla helmet keyword |
+| Helmet profile parsing | Implemented and unit tested | Per-form classification and hand/stow transforms |
+| Actual helmet proxy | `Clone3D` feasibility spike implemented | Exact ownership, hand/stow attachment, cleanup, debug commands; ARMA fallback remains |
+| Equipment/3D invalidation | Implemented for owned proxy | Destroys proxy when helmet or player root changes |
+| Boostpack stow | Feasibility spike implemented | Defaults to `C_BackPack`; transforms need helmet-by-helmet tuning |
 | Airlock anticipation | Not started | Must not intercept arbitrary doors |
 | First-person visor/audio | Not started | Feedback cues already exist |
 | Flashlight preservation | Snapshot seam only | Needs verified native access |
 | OSF UI settings/hotkey | Not started | JSON settings are active |
-

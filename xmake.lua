@@ -10,7 +10,7 @@ end
 includes(commonlibsf)
 
 set_project("Suit Protocol")
-set_version("0.1.3")
+set_version("0.1.5")
 set_license("GPL-3.0-or-later")
 set_languages("c++23")
 set_warnings("allextra")
@@ -68,6 +68,7 @@ target("suit-protocol-test")
     set_kind("binary")
     set_default(false)
     set_languages("c++23")
-    add_files("src/Core/Protocol.cpp", "test/ProtocolTests.cpp")
+    add_packages("nlohmann_json")
+    add_files("src/Core/Protocol.cpp", "src/Core/HelmetProfiles.cpp", "test/ProtocolTests.cpp")
     add_includedirs("src")
 

@@ -25,6 +25,10 @@ namespace SuitProtocol
 		void QueueSceneEnd(std::int32_t a_handle, bool a_success);
 		void QueueInterrupt(InterruptReason a_reason, bool a_forceDesired);
 		void QueueReconcile();
+		void QueueProxyHand();
+		void QueueProxyStow();
+		void QueueProxyClear();
+		void QueueHelmetDiagnostics();
 		[[nodiscard]] Status GetStatus() const;
 
 		RE::BSEventNotifyControl ProcessEvent(
@@ -38,8 +42,14 @@ namespace SuitProtocol
 		struct EndCommand { std::int32_t handle; bool success; };
 		struct InterruptCommand { InterruptReason reason; bool forceDesired; };
 		struct ReconcileCommand {};
+		struct ProxyHandCommand {};
+		struct ProxyStowCommand {};
+		struct ProxyClearCommand {};
+		struct HelmetDiagnosticsCommand {};
 		using Command = std::variant<Request, ToggleCommand, EnvironmentCommand,
-			CueCommand, EndCommand, InterruptCommand, ReconcileCommand>;
+			CueCommand, EndCommand, InterruptCommand, ReconcileCommand,
+			ProxyHandCommand, ProxyStowCommand, ProxyClearCommand,
+			HelmetDiagnosticsCommand>;
 
 		RuntimeService() = default;
 		void DrainCommands();
@@ -58,4 +68,3 @@ namespace SuitProtocol
 		bool                               _suppressPolicyObservation{ false };
 	};
 }
-

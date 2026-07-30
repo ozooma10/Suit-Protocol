@@ -1,8 +1,10 @@
 #include "Core/Protocol.h"
+#include "Core/HelmetProfiles.h"
 
 #include <cstdlib>
 #include <iostream>
 #include <string>
+#include <sstream>
 #include <vector>
 
 namespace
@@ -244,6 +246,57 @@ namespace
 		protocol.OnCue(999, "suitprotocol.helmet.show_head");
 		CHECK(!runtime.visualSealed);
 	}
+
+	void TestHelmetProfilesLoadLegacyAndExplicitAttachments()
+	{
+		std::istringstream input{ R"json(
+		{
+		  "schema": 1,
+		  "profiles": [
+		    {
+		      "form": "Starfield.esm|001234",
+		      "profile": "oversized",
+		      "stow": "boostpack_right",
+		      "position": [0.1, 0.2, 0.3],
+		      "rotation": [10.0, 20.0, 30.0],
+		      "scale": 1.25,
+		      "handAttachment": {
+		        "node": "R_AnimObject1",
+		        "position": [1.0, 2.0, 3.0]
+		      }
+		    }
+		  ]
+		})json" };
+		HelmetProfileSet profiles;
+		std::string error;
+		CHECK(profiles.Load(input, error));
+		CHECK(error.empty());
+		CHECK(profiles.Profiles().size() == 1);
+		const auto& profile = profiles.Profiles().front();
+		CHECK(profile.kind == HelmetProfileKind::kOversized);
+		CHECK(profile.SupportsProxy());
+		CHECK(profile.hand.node == "R_AnimObject1");
+		CHECK(profile.hand.position[2] == 3.0F);
+		CHECK(profile.stow.node == "C_BackPack");
+		CHECK(profile.stow.rotation[1] == 20.0F);
+		CHECK(profile.stow.scale == 1.25F);
+	}
+
+	void TestHelmetProfilesRejectDuplicates()
+	{
+		std::istringstream input{ R"json(
+		{
+		  "schema": 1,
+		  "profiles": [
+		    { "form": "HelmetA", "profile": "standard" },
+		    { "form": "HelmetA", "profile": "integrated" }
+		  ]
+		})json" };
+		HelmetProfileSet profiles;
+		std::string error;
+		CHECK(!profiles.Load(input, error));
+		CHECK(error.find("duplicate") != std::string::npos);
+	}
 }
 
 int main()
@@ -257,6 +310,8 @@ int main()
 	TestUnsafeManualUnsealIsRejected();
 	TestSceneFailureFallsBack();
 	TestStaleCueIsIgnored();
+	TestHelmetProfilesLoadLegacyAndExplicitAttachments();
+	TestHelmetProfilesRejectDuplicates();
 	std::cout << "Suit Protocol core tests: PASS\n";
 	return 0;
 }

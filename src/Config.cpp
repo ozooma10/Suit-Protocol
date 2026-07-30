@@ -60,7 +60,11 @@ namespace SuitProtocol
 				settings.manualStyle = ParseStyle(manual, settings.manualStyle);
 				Read(*it, "fullSpeed", settings.fullAnimationSpeed);
 				Read(*it, "quickSpeed", settings.quickAnimationSpeed);
-				Read(*it, "lockPlayerForFull", settings.lockPlayerForFullAnimation);
+			}
+
+			if (const auto it = root.find("proxy"); it != root.end() && it->is_object()) {
+				Read(*it, "enabled", settings.helmetProxyEnabled);
+				Read(*it, "profilesFile", settings.helmetProfilesFile);
 			}
 
 			if (const auto it = root.find("integration"); it != root.end() && it->is_object()) {

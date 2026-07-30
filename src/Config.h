@@ -22,7 +22,9 @@ namespace SuitProtocol
 		bool autoUnsealWhenSafe{ false };
 		float fullAnimationSpeed{ 1.0f };
 		float quickAnimationSpeed{ 3.5f };
-		bool lockPlayerForFullAnimation{ true };
+		bool helmetProxyEnabled{ true };
+		std::string helmetProfilesFile{
+			"Data/SFSE/Plugins/SuitProtocol/profiles.json" };
 		std::string hideHelmetActorValue{
 			"ActorShouldHideSpacesuitHelmetCosmeticBreathable_AV"
 		};

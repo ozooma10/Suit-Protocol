@@ -10,8 +10,11 @@
     "automaticStyle": "full",
     "manualStyle": "full",
     "fullSpeed": 1.0,
-    "quickSpeed": 3.5,
-    "lockPlayerForFull": true
+    "quickSpeed": 3.5
+  },
+  "proxy": {
+    "enabled": true,
+    "profilesFile": "Data/SFSE/Plugins/SuitProtocol/profiles.json"
   },
   "integration": {
     "hideHelmetActorValue": "ActorShouldHideSpacesuitHelmetCosmeticBreathable_AV",

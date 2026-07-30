@@ -72,6 +72,29 @@ namespace SuitProtocol::Papyrus
 			RuntimeService::GetSingleton().QueueReconcile();
 		}
 
+		bool DebugShowHandProxy(VM&, std::uint32_t, std::monostate)
+		{
+			RuntimeService::GetSingleton().QueueProxyHand();
+			return true;
+		}
+
+		bool DebugStowProxy(VM&, std::uint32_t, std::monostate)
+		{
+			RuntimeService::GetSingleton().QueueProxyStow();
+			return true;
+		}
+
+		bool DebugClearProxies(VM&, std::uint32_t, std::monostate)
+		{
+			RuntimeService::GetSingleton().QueueProxyClear();
+			return true;
+		}
+
+		void DebugDumpHelmet(VM&, std::uint32_t, std::monostate)
+		{
+			RuntimeService::GetSingleton().QueueHelmetDiagnostics();
+		}
+
 		std::int32_t GetPhase(VM&, std::uint32_t, std::monostate)
 		{
 			const auto phase = static_cast<std::int32_t>(
@@ -89,6 +112,10 @@ namespace SuitProtocol::Papyrus
 		a_vm->BindNativeMethod(kScript, "OnOSFEvent", &OnOSFEvent, false, false);
 		a_vm->BindNativeMethod(kScript, "Interrupt", &Interrupt, false, false);
 		a_vm->BindNativeMethod(kScript, "ForceReconciliation", &ForceReconciliation, false, false);
+		a_vm->BindNativeMethod(kScript, "DebugShowHandProxy", &DebugShowHandProxy, false, false);
+		a_vm->BindNativeMethod(kScript, "DebugStowProxy", &DebugStowProxy, false, false);
+		a_vm->BindNativeMethod(kScript, "DebugClearProxies", &DebugClearProxies, false, false);
+		a_vm->BindNativeMethod(kScript, "DebugDumpHelmet", &DebugDumpHelmet, false, false);
 		a_vm->BindNativeMethod(kScript, "GetPhase", &GetPhase, false, false);
 		REX::INFO("[Papyrus] registered natives on script '{}'", kScript);
 	}
@@ -104,4 +131,3 @@ namespace SuitProtocol::Papyrus
 		return true;
 	}
 }
-

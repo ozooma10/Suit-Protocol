@@ -7,12 +7,79 @@ namespace SuitProtocol
 	namespace
 	{
 		constexpr RE::TESFormID kVanillaHideHelmetActorValueFormID = 0x000B120B;
+		constexpr std::uint32_t kHelmetSlotMask = 1U << (36U - 30U);
+		constexpr float kDegreesToRadians = 0.01745329251994329577F;
 
 		RE::ActorValueInfo* LookupActorValue(std::string_view a_editorID)
 		{
 			const std::string editorID{ a_editorID };
 			return RE::TESForm::LookupByEditorID<RE::ActorValueInfo>(
 				RE::BSFixedString(editorID.c_str()));
+		}
+
+		[[nodiscard]] bool EqualNoCase(
+			std::string_view a_lhs, std::string_view a_rhs)
+		{
+			if (a_lhs.size() != a_rhs.size()) {
+				return false;
+			}
+			for (std::size_t i = 0; i < a_lhs.size(); ++i) {
+				const auto lhs = static_cast<unsigned char>(a_lhs[i]);
+				const auto rhs = static_cast<unsigned char>(a_rhs[i]);
+				if (std::tolower(lhs) != std::tolower(rhs)) {
+					return false;
+				}
+			}
+			return true;
+		}
+
+		[[nodiscard]] std::optional<std::uint32_t> ParseHex(
+			std::string_view a_value)
+		{
+			if (a_value.starts_with("0x") || a_value.starts_with("0X")) {
+				a_value.remove_prefix(2);
+			}
+			if (a_value.empty()) {
+				return std::nullopt;
+			}
+			std::uint32_t result{};
+			const auto [end, error] = std::from_chars(
+				a_value.data(), a_value.data() + a_value.size(), result, 16);
+			if (error != std::errc{} || end != a_value.data() + a_value.size()) {
+				return std::nullopt;
+			}
+			return result;
+		}
+
+		[[nodiscard]] RE::NiMatrix3 RotationFromDegrees(
+			const std::array<float, 3>& a_rotation)
+		{
+			const float x = a_rotation[0] * kDegreesToRadians;
+			const float y = a_rotation[1] * kDegreesToRadians;
+			const float z = a_rotation[2] * kDegreesToRadians;
+			const float sx = std::sin(x);
+			const float cx = std::cos(x);
+			const float sy = std::sin(y);
+			const float cy = std::cos(y);
+			const float sz = std::sin(z);
+			const float cz = std::cos(z);
+
+			const RE::NiMatrix3 rotateX{
+				1.0F, 0.0F, 0.0F, 0.0F,
+				0.0F, cx, -sx, 0.0F,
+				0.0F, sx, cx, 0.0F
+			};
+			const RE::NiMatrix3 rotateY{
+				cy, 0.0F, sy, 0.0F,
+				0.0F, 1.0F, 0.0F, 0.0F,
+				-sy, 0.0F, cy, 0.0F
+			};
+			const RE::NiMatrix3 rotateZ{
+				cz, -sz, 0.0F, 0.0F,
+				sz, cz, 0.0F, 0.0F,
+				0.0F, 0.0F, 1.0F, 0.0F
+			};
+			return rotateZ * rotateY * rotateX;
 		}
 	}
 
@@ -52,6 +119,8 @@ namespace SuitProtocol
 				_settings.hideHelmetActorValue);
 			return false;
 		}
+
+		LoadHelmetProfiles();
 		AcquireOSF();
 		_lastVisualSealed = VisualSealed();
 		REX::INFO("[Runtime] render-only helmet actor value resolved to {:08X}",
@@ -68,6 +137,84 @@ namespace SuitProtocol
 					_osf->GetInterfaceVersion());
 			}
 		}
+	}
+
+	void StarfieldRuntime::LoadHelmetProfiles()
+	{
+		_resolvedProfiles.clear();
+		if (!_settings.helmetProxyEnabled) {
+			REX::INFO("[Proxy] helmet proxy support disabled by settings");
+			return;
+		}
+
+		std::string error;
+		if (!_profiles.Load(_settings.helmetProfilesFile, error)) {
+			REX::WARN("[Proxy] profile file '{}' was not loaded: {}; using standard fallback",
+				_settings.helmetProfilesFile, error);
+			return;
+		}
+
+		for (const auto& profile : _profiles.Profiles()) {
+			const auto formID = ResolveProfileForm(profile.form);
+			if (!formID) {
+				REX::WARN("[Proxy] profile form '{}' could not be resolved", profile.form);
+				continue;
+			}
+			if (_resolvedProfiles.contains(*formID)) {
+				REX::WARN("[Proxy] multiple entries resolve to {:08X}; last profile wins",
+					*formID);
+			}
+			_resolvedProfiles[*formID] = std::addressof(profile);
+			REX::INFO("[Proxy] profile '{}' ({}) -> {:08X}", profile.form,
+				HelmetProfileSet::KindName(profile.kind), *formID);
+		}
+		REX::INFO("[Proxy] loaded {} profile(s), resolved {}",
+			_profiles.Profiles().size(), _resolvedProfiles.size());
+	}
+
+	std::optional<std::uint32_t> StarfieldRuntime::ResolveProfileForm(
+		std::string_view a_form) const
+	{
+		if (const auto separator = a_form.find('|'); separator != std::string_view::npos) {
+			const std::string_view plugin = a_form.substr(0, separator);
+			const auto localID = ParseHex(a_form.substr(separator + 1));
+			auto* dataHandler = RE::TESDataHandler::GetSingleton();
+			if (!localID || plugin.empty() || !dataHandler) {
+				return std::nullopt;
+			}
+
+			for (auto* file : dataHandler->files) {
+				if (!file || !EqualNoCase(file->fileName, plugin)) {
+					continue;
+				}
+				// The current CommonLibSF TESFile layout exposes only the regular
+				// compile index. Medium/light plugin sub-indices need a later layout.
+				if (file->compileIndex >= 0xFE) {
+					REX::WARN("[Proxy] profile '{}' uses a medium/light plugin; use an editor ID or full runtime FormID",
+						a_form);
+					return std::nullopt;
+				}
+				const std::uint32_t formID =
+					(static_cast<std::uint32_t>(file->compileIndex) << 24U) |
+					(*localID & 0x00FFFFFFU);
+				return RE::TESForm::LookupByID<RE::TESObjectARMO>(formID) ?
+					std::optional{ formID } : std::nullopt;
+			}
+			return std::nullopt;
+		}
+
+		if (const auto formID = ParseHex(a_form)) {
+			if (RE::TESForm::LookupByID<RE::TESObjectARMO>(*formID)) {
+				return formID;
+			}
+		}
+
+		const std::string editorID{ a_form };
+		if (auto* armor = RE::TESForm::LookupByEditorID<RE::TESObjectARMO>(
+				RE::BSFixedString(editorID.c_str()))) {
+			return armor->formID;
+		}
+		return std::nullopt;
 	}
 
 	bool StarfieldRuntime::AnimationAvailable()
@@ -102,11 +249,187 @@ namespace SuitProtocol
 		REX::DEBUG("[Runtime] helmet presentation -> {}", a_sealed ? "SEALED" : "UNSEALED");
 	}
 
+	RE::TESObjectARMO* StarfieldRuntime::ResolveEquippedHelmet() const
+	{
+		auto* player = RE::PlayerCharacter::GetSingleton();
+		if (!player) {
+			return nullptr;
+		}
+
+		RE::BGSKeyword* helmetKeyword{};
+		if (auto* defaults = RE::BGSDefaultObjectManager::GetSingleton()) {
+			helmetKeyword = defaults->GetDefaultObject<RE::BGSKeyword>(
+				RE::DEFAULT_OBJECT::kHelmetItemKeyword);
+		}
+
+		RE::TESObjectARMO* result{};
+		player->ForEachEquippedItem([&](const RE::BGSInventoryItem& a_item) {
+			auto* armor = a_item.object ? a_item.object->As<RE::TESObjectARMO>() : nullptr;
+			if (!armor) {
+				return RE::BSContainer::ForEachResult::kContinue;
+			}
+			const bool occupiesHelmetSlot =
+				(armor->bipedModelData.bipedObjectSlots & kHelmetSlotMask) != 0;
+			const bool hasHelmetKeyword =
+				helmetKeyword && armor->HasKeyword(helmetKeyword);
+			if (!occupiesHelmetSlot && !hasHelmetKeyword) {
+				return RE::BSContainer::ForEachResult::kContinue;
+			}
+			result = armor;
+			return RE::BSContainer::ForEachResult::kStop;
+		});
+		return result;
+	}
+
 	std::uint32_t StarfieldRuntime::EquippedHelmetForm() const
 	{
-		// Runtime proxy extraction is intentionally isolated behind this seam. Until
-		// the mesh feasibility spike lands, no inventory object is fabricated.
-		return 0;
+		const auto* helmet = ResolveEquippedHelmet();
+		return helmet ? helmet->formID : 0;
+	}
+
+	RE::NiPointer<RE::NiAVObject> StarfieldRuntime::ResolvePlayerRoot() const
+	{
+		RE::NiPointer<RE::NiAVObject> root;
+		if (auto* player = RE::PlayerCharacter::GetSingleton()) {
+			const auto loaded = player->loadedData.LockRead();
+			if (*loaded) {
+				root = (*loaded)->data3D;
+			}
+		}
+		return root;
+	}
+
+	const HelmetProfile& StarfieldRuntime::ResolveProfile(
+		std::uint32_t a_formID) const
+	{
+		const auto it = _resolvedProfiles.find(a_formID);
+		return it != _resolvedProfiles.end() ? *it->second : HelmetProfileSet::Default();
+	}
+
+	bool StarfieldRuntime::EnsureProxy()
+	{
+		if (!_settings.helmetProxyEnabled) {
+			return false;
+		}
+		auto* player = RE::PlayerCharacter::GetSingleton();
+		auto* helmet = ResolveEquippedHelmet();
+		const auto root = ResolvePlayerRoot();
+		if (!player || !helmet || !root) {
+			REX::WARN("[Proxy] cannot create proxy: player, equipped helmet, or player 3D is unavailable");
+			return false;
+		}
+
+		if (_proxy && _proxyHelmetForm == helmet->formID &&
+		    _proxyActorRoot.get() == root.get()) {
+			return true;
+		}
+		DestroyAllProxies();
+		if (_proxy) {
+			REX::ERROR("[Proxy] previous proxy could not be released; refusing to replace it");
+			return false;
+		}
+
+		const auto& profile = ResolveProfile(helmet->formID);
+		if (!profile.SupportsProxy()) {
+			REX::INFO("[Proxy] helmet {:08X} profile '{}' does not create a proxy",
+				helmet->formID, HelmetProfileSet::KindName(profile.kind));
+			return false;
+		}
+
+		RE::NiPointer<RE::NiAVObject> clone;
+		helmet->Clone3D(player, clone);
+		if (!clone) {
+			REX::WARN("[Proxy] Clone3D returned no visual for helmet {:08X}; ARMA model loading is required for this helmet",
+				helmet->formID);
+			return false;
+		}
+		if (clone->parent) {
+			REX::ERROR("[Proxy] Clone3D returned an already-parented object; refusing to take ownership");
+			return false;
+		}
+
+		clone->name = "SuitProtocol_HelmetProxy";
+		_proxy = std::move(clone);
+		_proxyActorRoot = root;
+		_proxyHelmetForm = helmet->formID;
+		_proxyLocation = ProxyLocation::kDestroyed;
+		REX::INFO("[Proxy] cloned helmet {:08X} '{}' using {} profile",
+			helmet->formID, helmet->GetFormEditorID(),
+			HelmetProfileSet::KindName(profile.kind));
+		return true;
+	}
+
+	void StarfieldRuntime::ApplyTransform(
+		RE::NiAVObject& a_object, const ProxyAttachment& a_attachment) const
+	{
+		a_object.local.translate = {
+			a_attachment.position[0],
+			a_attachment.position[1],
+			a_attachment.position[2]
+		};
+		a_object.local.rotate = RotationFromDegrees(a_attachment.rotation);
+		a_object.local.scale = a_attachment.scale;
+	}
+
+	bool StarfieldRuntime::DetachProxy()
+	{
+		if (!_proxy || !_proxy->parent) {
+			return true;
+		}
+		RE::NiPointer<RE::NiNode> parent{ _proxy->parent };
+		parent->RemoveChild(_proxy.get());
+		if (_proxy->parent == parent.get()) {
+			REX::WARN("[Proxy] parent '{}' did not detach owned proxy",
+				parent->name.c_str());
+			return false;
+		}
+		return true;
+	}
+
+	bool StarfieldRuntime::AttachProxy(
+		ProxyLocation a_location, const ProxyAttachment& a_attachment)
+	{
+		if (!_proxy && !EnsureProxy()) {
+			return false;
+		}
+		const auto root = ResolvePlayerRoot();
+		if (!root || root.get() != _proxyActorRoot.get()) {
+			REX::WARN("[Proxy] player 3D changed before attachment");
+			DestroyAllProxies();
+			return false;
+		}
+
+		const RE::BSFixedString nodeName{ a_attachment.node.c_str() };
+		auto* targetObject = root->GetObjectByName(nodeName);
+		auto* targetNode = targetObject ? targetObject->GetAsNiNode() : nullptr;
+		if (!targetNode) {
+			REX::WARN("[Proxy] target node '{}' was not found or is not attachable",
+				a_attachment.node);
+			return false;
+		}
+
+		if (_proxy->parent != targetNode) {
+			(void) DetachProxy();
+			if (_proxy->parent) {
+				return false;
+			}
+			ApplyTransform(*_proxy, a_attachment);
+			targetNode->AddChild(_proxy.get());
+			if (_proxy->parent != targetNode) {
+				REX::ERROR("[Proxy] AddChild('{}') did not parent the cloned helmet",
+					a_attachment.node);
+				return false;
+			}
+		} else {
+			ApplyTransform(*_proxy, a_attachment);
+		}
+
+		_proxyLocation = a_location;
+		REX::INFO("[Proxy] helmet {:08X} attached to '{}' at ({:.3f}, {:.3f}, {:.3f}), scale {:.3f}",
+			_proxyHelmetForm, a_attachment.node,
+			a_attachment.position[0], a_attachment.position[1], a_attachment.position[2],
+			a_attachment.scale);
+		return true;
 	}
 
 	bool StarfieldRuntime::FlashlightEnabled() const
@@ -133,8 +456,8 @@ namespace SuitProtocol
 		options.fadeMode = 0;
 		options.inPlaceMode = 1;
 		options.playerControlMode = 0;
-		options.lockPlayerMode =
-			(a_style == AnimationStyle::kFull && _settings.lockPlayerForFullAnimation) ? 1 : 0;
+		options.lockPlayerMode = 0;
+		std::copy_n("none", 5, options.camera);
 		options.speed = a_style == AnimationStyle::kQuick ?
 			_settings.quickAnimationSpeed : _settings.fullAnimationSpeed;
 		options.blendIn = a_style == AnimationStyle::kQuick ? 0.1f : 0.25f;
@@ -156,22 +479,98 @@ namespace SuitProtocol
 
 	void StarfieldRuntime::ShowHandProxy()
 	{
-		REX::TRACE("[Proxy] show-hand cue (proxy spike not enabled)");
+		if (!EnsureProxy()) {
+			return;
+		}
+		const auto& profile = ResolveProfile(_proxyHelmetForm);
+		(void) AttachProxy(ProxyLocation::kHand, profile.hand);
 	}
 
 	void StarfieldRuntime::AttachStowedProxy()
 	{
-		REX::TRACE("[Proxy] attach-stow cue (proxy spike not enabled)");
+		if (!EnsureProxy()) {
+			return;
+		}
+		const auto& profile = ResolveProfile(_proxyHelmetForm);
+		(void) AttachProxy(ProxyLocation::kStow, profile.stow);
 	}
 
 	void StarfieldRuntime::CleanupTransientProxy()
 	{
-		REX::TRACE("[Proxy] transient cleanup");
+		if (_proxyLocation == ProxyLocation::kHand) {
+			REX::DEBUG("[Proxy] cleaning transient hand proxy");
+			DestroyAllProxies();
+		}
 	}
 
 	void StarfieldRuntime::DestroyAllProxies()
 	{
-		REX::TRACE("[Proxy] destroy all owned proxies");
+		if (_proxy) {
+			if (!DetachProxy()) {
+				REX::ERROR("[Proxy] retaining ownership because detach failed");
+				return;
+			}
+			REX::DEBUG("[Proxy] destroying owned helmet proxy {:08X}",
+				_proxyHelmetForm);
+		}
+		_proxy.reset();
+		_proxyActorRoot.reset();
+		_proxyHelmetForm = 0;
+		_proxyLocation = ProxyLocation::kDestroyed;
+	}
+
+	void StarfieldRuntime::TickProxyMaintenance()
+	{
+		if (!_proxy) {
+			return;
+		}
+		const auto root = ResolvePlayerRoot();
+		const auto helmetForm = EquippedHelmetForm();
+		if (!root || root.get() != _proxyActorRoot.get() ||
+		    helmetForm != _proxyHelmetForm) {
+			REX::INFO("[Proxy] invalidated by {}{}",
+				(!root || root.get() != _proxyActorRoot.get()) ? "player 3D change" : "",
+				(helmetForm != _proxyHelmetForm) ? "equipment change" : "");
+			DestroyAllProxies();
+		}
+	}
+
+	void StarfieldRuntime::LogHelmetDiagnostics() const
+	{
+		auto* helmet = ResolveEquippedHelmet();
+		if (!helmet) {
+			REX::INFO("[Proxy] diagnostic: no equipped slot-36/helmet-keyword armor");
+			return;
+		}
+
+		const auto& profile = ResolveProfile(helmet->formID);
+		const bool customProfile = _resolvedProfiles.contains(helmet->formID);
+		REX::INFO("[Proxy] diagnostic: helmet {:08X} '{}', slots {:#010x}, {} {} profile",
+			helmet->formID, helmet->GetFormEditorID(),
+			helmet->bipedModelData.bipedObjectSlots,
+			customProfile ? "custom" : "fallback",
+			HelmetProfileSet::KindName(profile.kind));
+		REX::INFO("[Proxy] hand node '{}' pos ({:.3f}, {:.3f}, {:.3f}) rot ({:.1f}, {:.1f}, {:.1f}) scale {:.3f}",
+			profile.hand.node,
+			profile.hand.position[0], profile.hand.position[1], profile.hand.position[2],
+			profile.hand.rotation[0], profile.hand.rotation[1], profile.hand.rotation[2],
+			profile.hand.scale);
+		REX::INFO("[Proxy] stow node '{}' pos ({:.3f}, {:.3f}, {:.3f}) rot ({:.1f}, {:.1f}, {:.1f}) scale {:.3f}",
+			profile.stow.node,
+			profile.stow.position[0], profile.stow.position[1], profile.stow.position[2],
+			profile.stow.rotation[0], profile.stow.rotation[1], profile.stow.rotation[2],
+			profile.stow.scale);
+
+		for (const auto& entry : helmet->modelArray) {
+			const auto* addon = entry.armorAddon;
+			if (!addon) {
+				continue;
+			}
+			REX::INFO("[Proxy] ARMA {:08X} '{}' slots {:#010x}; model[0]='{}', model[1]='{}'",
+				addon->formID, addon->GetFormEditorID(),
+				addon->bipedModelData.bipedObjectSlots,
+				addon->bipedModel[0].model.c_str(), addon->bipedModel[1].model.c_str());
+		}
 	}
 
 	void StarfieldRuntime::PlaySealFeedback()
@@ -204,4 +603,3 @@ namespace SuitProtocol
 			RE::BSTSmartPointer<RE::BSScript::IStackCallbackFunctor>(), 0);
 	}
 }
-

@@ -161,6 +161,30 @@ namespace SuitProtocol
 		_commands.emplace_back(ReconcileCommand{});
 	}
 
+	void RuntimeService::QueueProxyHand()
+	{
+		std::scoped_lock lock{ _commandLock };
+		_commands.emplace_back(ProxyHandCommand{});
+	}
+
+	void RuntimeService::QueueProxyStow()
+	{
+		std::scoped_lock lock{ _commandLock };
+		_commands.emplace_back(ProxyStowCommand{});
+	}
+
+	void RuntimeService::QueueProxyClear()
+	{
+		std::scoped_lock lock{ _commandLock };
+		_commands.emplace_back(ProxyClearCommand{});
+	}
+
+	void RuntimeService::QueueHelmetDiagnostics()
+	{
+		std::scoped_lock lock{ _commandLock };
+		_commands.emplace_back(HelmetDiagnosticsCommand{});
+	}
+
 	Status RuntimeService::GetStatus() const
 	{
 		std::scoped_lock lock{ _protocolLock };
@@ -229,6 +253,17 @@ namespace SuitProtocol
 					REX::INFO("[Command] ForceReconciliation");
 					_protocol->Reconcile();
 					_bridgeInitialized = false;
+				} else if constexpr (std::is_same_v<T, ProxyHandCommand>) {
+					REX::INFO("[Command] DebugShowHandProxy");
+					_runtime->ShowHandProxy();
+				} else if constexpr (std::is_same_v<T, ProxyStowCommand>) {
+					REX::INFO("[Command] DebugStowProxy");
+					_runtime->AttachStowedProxy();
+				} else if constexpr (std::is_same_v<T, ProxyClearCommand>) {
+					REX::INFO("[Command] DebugClearProxies");
+					_runtime->DestroyAllProxies();
+				} else if constexpr (std::is_same_v<T, HelmetDiagnosticsCommand>) {
+					_runtime->LogHelmetDiagnostics();
 				}
 			}, command);
 		}
@@ -247,6 +282,7 @@ namespace SuitProtocol
 
 		std::scoped_lock lock{ _protocolLock };
 		DrainCommands();
+		_runtime->TickProxyMaintenance();
 
 		auto* player = RE::PlayerCharacter::GetSingleton();
 		const bool paused = [] {

@@ -15,12 +15,22 @@ every interruption to a valid state.
 - Render-only helmet control through
   `ActorShouldHideSpacesuitHelmetCosmeticBreathable`; no equip/unequip calls.
 - OSF Animation native scene startup plus asynchronous Papyrus cue/end bridge.
+- Locomotion-friendly playback: OSF leaves the vanilla camera and player input
+  alone while a lower-body preserve mask keeps movement engine-driven.
 - Follow-Game observation: an external display-policy change is restored,
   animated, and committed.
 - Load reconciliation and transient-proxy cleanup seams.
 - Manual/external native Papyrus API.
-- Comment-tolerant JSON settings and a helmet-profile schema example.
-- Offline unit tests for safety, timing, interruption, and fallback behavior.
+- Worn helmet discovery through biped slot 36 plus the vanilla helmet keyword.
+- A conservative detached-proxy spike using the equipped armor's `Clone3D`
+  representation, exact smart-pointer ownership, and `R_Wrist`/`C_BackPack`
+  attachment nodes.
+- Equipment-change and player-3D invalidation cleanup for owned proxies.
+- Validated JSON helmet profiles with per-form classification and independent
+  hand/stow transforms.
+- Game-thread-safe proxy diagnostic and smoke-test commands.
+- Offline unit tests for safety, timing, interruption, fallback behavior, and
+  profile parsing.
 
 The bundled OSF scenes deliberately use vanilla salute animations as temporary
 technical-spike content. They prove precise cue handling but are not release
@@ -28,7 +38,9 @@ animation assets.
 
 ## Not implemented yet
 
-- Runtime extraction and attachment of the equipped helmet mesh.
+- An ARMA biped-model loader for helmets whose armor/world `Clone3D` produces no
+  detached visual, and instance-specific material/mod replication.
+- Final hand/stow transforms validated across vanilla and modded helmets.
 - Authored helmet handling animations.
 - Ship-exit anticipation and generic airlock registration.
 - Verified flashlight state access, Wwise audio, visor overlay, and OSF UI
@@ -36,8 +48,24 @@ animation assets.
 - Automatic environment classification. External callers can already feed the
   safety state through `SuitProtocolNative.SetEnvironmentUnsafe`.
 
-These omissions are isolated behind runtime interfaces; none require changing
-the tested transaction logic.
+The remaining engine-sensitive work is isolated behind runtime interfaces; none
+requires changing the tested transaction logic.
+
+## Helmet profiles
+
+`Data/SFSE/Plugins/SuitProtocol/profiles.json` is optional. Unknown helmets use
+the standard fallback (`R_Wrist` for the hand and `C_BackPack` for stow, with
+identity transforms). See `profiles.example.json` for the schema.
+
+A profile `form` may be an editor ID, a full runtime FormID, or
+`Plugin.esm|LocalFormID`. The current CommonLibSF `TESFile` layout cannot resolve
+medium/light-plugin sub-indices; use an editor ID or full runtime FormID for
+those plugins. Position values are scene-graph units, rotation values are
+XYZ degrees, and scale must be in `(0, 10]`.
+
+Classifications are `standard`, `compact`, `oversized`, `integrated`, and
+`unsupported`. Integrated and unsupported profiles deliberately create no
+proxy.
 
 ## Requirements
 
@@ -74,6 +102,21 @@ cgf "SuitProtocolNative.SetEnvironmentUnsafe" false
 cgf "SuitProtocolNative.ForceReconciliation"
 ```
 
+Proxy testing is independent of OSF animation playback:
+
+```text
+cgf "SuitProtocolNative.DebugDumpHelmet"
+cgf "SuitProtocolNative.DebugShowHandProxy"
+cgf "SuitProtocolNative.DebugStowProxy"
+cgf "SuitProtocolNative.DebugClearProxies"
+```
+
+Run `DebugDumpHelmet` first. The SFSE log reports the resolved helmet FormID,
+classification, transforms, ARMA model paths, and precise failure reason. The
+initial `Clone3D` spike intentionally does not fabricate inventory objects or
+load unknown model resources. If it reports that `Clone3D` returned no visual,
+the helmet needs the later ARMA-model loading path.
+
 `SetEnvironmentUnsafe(true)` always schedules a critical seal. With the default
 settings, becoming safe does not automatically unseal.
 
@@ -81,4 +124,3 @@ settings, becoming safe does not automatically unseal.
 
 GPL-3.0-or-later. CommonLibSF and OSF Animation carry their own GPL terms and
 modding/linking exceptions.
-
