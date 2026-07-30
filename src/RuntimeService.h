@@ -18,6 +18,10 @@ namespace SuitProtocol
 	public:
 		static RuntimeService& GetSingleton();
 
+		// Call from SFSE_PLUGIN_LOAD, before Initialize(). Hooks pinned to an
+		// address-library ID only bind on the build their ID was proven against;
+		// resolving one the running library lacks terminates the process.
+		void SetGameVersionVerified(bool a_verified);
 		bool Initialize();
 		void Tick();
 		void QueueRequest(Request a_request);
@@ -79,6 +83,7 @@ namespace SuitProtocol
 		mutable std::mutex                 _protocolLock;
 		RampDownAnticipation               _rampDownAnticipation;
 		std::deque<Command>                _commands;
+		bool                               _gameVersionVerified{ false };
 		bool                               _environmentUnsafe{ false };
 		bool                               _bridgeInitialized{ false };
 		bool                               _initialized{ false };

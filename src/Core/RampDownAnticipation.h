@@ -17,8 +17,9 @@ namespace SuitProtocol
 		void Reset() noexcept;
 
 	private:
+		// _armed alone carries "observed aboard this ship in space, and this
+		// landing's ramp event has not been spent yet".
 		std::uint32_t _shipForm{ 0 };
 		bool          _armed{ false };
-		bool          _consumed{ false };
 	};
 }

@@ -8,12 +8,16 @@ namespace SuitProtocol
 {
 	namespace
 	{
-		template <class T>
-		void Read(const nlohmann::json& a_json, std::string_view a_key, T& a_value)
+		// Every surviving settings.json key is a string since the tunables moved
+		// to OSF UI. Checking the type instead of letting get<std::string>()
+		// throw matters: one wrong-typed value used to unwind to the catch below
+		// and silently abandon every read after it.
+		void ReadString(
+			const nlohmann::json& a_json, std::string_view a_key, std::string& a_value)
 		{
 			const auto it = a_json.find(a_key);
-			if (it != a_json.end() && !it->is_null()) {
-				a_value = it->get<T>();
+			if (it != a_json.end() && it->is_string()) {
+				a_value = it->get_ref<const std::string&>();
 			}
 		}
 	}
@@ -48,13 +52,13 @@ namespace SuitProtocol
 			}
 
 			if (const auto it = root.find("proxy"); it != root.end() && it->is_object()) {
-				Read(*it, "profilesFile", settings.helmetProfilesFile);
+				ReadString(*it, "profilesFile", settings.helmetProfilesFile);
 			}
 
 			if (const auto it = root.find("integration"); it != root.end() && it->is_object()) {
-				Read(*it, "hideHelmetActorValue", settings.hideHelmetActorValue);
-				Read(*it, "sealScene", settings.sealScene);
-				Read(*it, "unsealScene", settings.unsealScene);
+				ReadString(*it, "hideHelmetActorValue", settings.hideHelmetActorValue);
+				ReadString(*it, "sealScene", settings.sealScene);
+				ReadString(*it, "unsealScene", settings.unsealScene);
 			}
 		} catch (const std::exception& e) {
 			REX::ERROR("[Config] failed to parse '{}': {}", a_path.string(), e.what());

@@ -33,9 +33,12 @@ SFSE_PLUGIN_LOAD(const SFSE::LoadInterface* a_sfse)
 	REX::INFO("[Boot] {} v{} loading; verified on Starfield {}, running {}",
 		SFSE::GetPluginName(), SFSE::GetPluginVersion().string(),
 		kVerifiedGameVersion.string(), runtime.string());
-	if (runtime != kVerifiedGameVersion) {
+	const bool verified = runtime == kVerifiedGameVersion;
+	if (!verified) {
 		REX::WARN("[Boot] game version has not been verified; render behavior may differ");
 	}
+	// Gates the address-library-pinned hooks; the render path stays version-agnostic.
+	SuitProtocol::RuntimeService::GetSingleton().SetGameVersionVerified(verified);
 	SFSE::GetMessagingInterface()->RegisterListener(OnMessage);
 	return true;
 }

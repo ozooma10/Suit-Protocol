@@ -3,45 +3,33 @@
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
-#include <memory>
 
 namespace SuitProtocol
 {
 	namespace
 	{
-		// Splits "proxy.spring.stiffness" and walks the parsed document one
-		// segment at a time. Mirrors Config.cpp's Read() presence semantics: a
-		// key counts as present only when every parent is an object and the
-		// leaf itself exists and is non-null, so the warning never fires on a
-		// key the old parser would also have skipped.
+		// "proxy.spring.stiffness" -> the JSON pointer "/proxy/spring/stiffness".
+		// Mirrors Config.cpp's presence semantics: a key counts as present only
+		// when every parent is an object and the leaf exists and is non-null, so
+		// the warning never fires on a key the old parser would also have
+		// skipped. contains() reports false for a non-object root, which is why
+		// FindRetiredSettingKeys needs no is_object() guard of its own.
+		//
+		// Safe because every RetiredSettingKeys() entry is a fixed literal with
+		// no '/' or '~'; a future key containing either would need the pointer
+		// escaping this translation deliberately does not do.
 		[[nodiscard]] bool HasDottedKey(
 			const nlohmann::json& a_root, std::string_view a_key)
 		{
-			const nlohmann::json* node = std::addressof(a_root);
-			std::size_t at = 0;
-			while (at <= a_key.size()) {
-				const auto dot = a_key.find('.', at);
-				const auto segment = a_key.substr(
-					at, dot == std::string_view::npos ? std::string_view::npos : dot - at);
-				if (!node->is_object()) {
-					return false;
-				}
-				const auto it = node->find(segment);
-				if (it == node->end() || it->is_null()) {
-					return false;
-				}
-				if (dot == std::string_view::npos) {
-					return true;
-				}
-				node = std::addressof(*it);
-				at = dot + 1;
-			}
-			return false;
+			std::string path{ '/' };
+			path.append(a_key);
+			std::replace(path.begin(), path.end(), '.', '/');
+			const nlohmann::json::json_pointer pointer{ path };
+			return a_root.contains(pointer) && !a_root.at(pointer).is_null();
 		}
 	}
 
-	AnimationStyle ParseAnimationStyle(
-		std::string_view a_value, AnimationStyle a_fallback) noexcept
+	std::optional<AnimationStyle> ParseAnimationStyle(std::string_view a_value) noexcept
 	{
 		if (a_value == "full") {
 			return AnimationStyle::kFull;
@@ -52,11 +40,10 @@ namespace SuitProtocol
 		if (a_value == "instant") {
 			return AnimationStyle::kInstant;
 		}
-		return a_fallback;
+		return std::nullopt;
 	}
 
-	BehaviorMode ParseBehaviorMode(
-		std::string_view a_value, BehaviorMode a_fallback) noexcept
+	std::optional<BehaviorMode> ParseBehaviorMode(std::string_view a_value) noexcept
 	{
 		if (a_value == "manual") {
 			return BehaviorMode::kManual;
@@ -64,11 +51,7 @@ namespace SuitProtocol
 		if (a_value == "follow_game") {
 			return BehaviorMode::kFollowGame;
 		}
-		// Keep-current-value, same as ParseAnimationStyle. Silently resolving an
-		// unrecognized string to Follow Game would hand a Manual-mode user back
-		// to the game's automatic helmet policy with no diagnostic if a schema
-		// revision ever renamed an option or a stale stored value arrived.
-		return a_fallback;
+		return std::nullopt;
 	}
 
 	UISettingApply ApplyUISetting(
@@ -83,12 +66,9 @@ namespace SuitProtocol
 			return UISettingApply::kIgnored;
 		}
 
-		nlohmann::json value;
-		try {
-			value = nlohmann::json::parse(a_valueJson, nullptr, false);
-		} catch (...) {
-			return UISettingApply::kBadValue;
-		}
+		// allow_exceptions = false reports failure through is_discarded()
+		// instead of throwing, so that check below IS the error path.
+		const auto value = nlohmann::json::parse(a_valueJson, nullptr, false);
 		if (value.is_discarded()) {
 			// Unparseable input for a key we do not own is still just an
 			// unknown key; only our own keys deserve the value diagnostic.
@@ -99,27 +79,18 @@ namespace SuitProtocol
 			return ours ? UISettingApply::kBadValue : UISettingApply::kUnknownKey;
 		}
 
-		const auto asString = [&value]() noexcept -> std::string {
-			try {
-				return value.get<std::string>();
-			} catch (...) {
-				return {};
-			}
-		};
-
 		if (a_key == "mode") {
 			if (!value.is_string()) {
 				return UISettingApply::kBadValue;
 			}
-			const auto text = asString();
-			const auto mode = ParseBehaviorMode(text, a_settings.mode);
 			// An unrecognized option string is a bad value, not a silent
 			// downgrade: report it so the caller keeps the current mode and
 			// logs, exactly like every other typed key here.
-			if (text != "manual" && text != "follow_game") {
+			const auto mode = ParseBehaviorMode(value.get_ref<const std::string&>());
+			if (!mode) {
 				return UISettingApply::kBadValue;
 			}
-			a_settings.mode = mode;
+			a_settings.mode = *mode;
 		} else if (a_key == "behavior.autoUnsealWhenSafe") {
 			if (!value.is_boolean()) {
 				return UISettingApply::kBadValue;
@@ -149,14 +120,20 @@ namespace SuitProtocol
 			if (!value.is_string()) {
 				return UISettingApply::kBadValue;
 			}
-			a_settings.automaticStyle =
-				ParseAnimationStyle(asString(), a_settings.automaticStyle);
+			const auto style = ParseAnimationStyle(value.get_ref<const std::string&>());
+			if (!style) {
+				return UISettingApply::kBadValue;
+			}
+			a_settings.automaticStyle = *style;
 		} else if (a_key == "animation.manualStyle") {
 			if (!value.is_string()) {
 				return UISettingApply::kBadValue;
 			}
-			a_settings.manualStyle =
-				ParseAnimationStyle(asString(), a_settings.manualStyle);
+			const auto style = ParseAnimationStyle(value.get_ref<const std::string&>());
+			if (!style) {
+				return UISettingApply::kBadValue;
+			}
+			a_settings.manualStyle = *style;
 		} else if (a_key == "animation.fullSpeed") {
 			if (!value.is_number()) {
 				return UISettingApply::kBadValue;
@@ -255,9 +232,6 @@ namespace SuitProtocol
 	std::vector<std::string> FindRetiredSettingKeys(const nlohmann::json& a_root)
 	{
 		std::vector<std::string> found;
-		if (!a_root.is_object()) {
-			return found;
-		}
 		for (const auto& key : RetiredSettingKeys()) {
 			if (HasDottedKey(a_root, key)) {
 				found.push_back(key);

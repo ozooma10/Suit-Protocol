@@ -28,12 +28,29 @@ namespace SuitProtocol
 			return true;
 		}
 
-		[[nodiscard]] RE::BSTEventSource<RE::Spaceship::RampDownEvent>* GetRampDownEventSource()
+		// Address Library ID for RE::Spaceship::RampDownEvent::GetEventSource,
+		// proven on Starfield 1.16.244.0. Pinned HERE rather than read from
+		// CommonLibSF: upstream ships 0 for this mapping, so taking it from the
+		// sibling checkout would make a shipped feature's existence depend on an
+		// unpinned dependency — the same source built against clean CommonLibSF
+		// would silently lose ramp-down anticipation while the settings menu
+		// still offered the toggle.
+		//
+		// The 174582 annotated beside the upstream constant is legacy metadata,
+		// NOT a callable relocation: it resolves to an unrelated two-argument
+		// function and crashes dereferencing its missing second argument.
+		constexpr std::uint64_t kRampDownEventSourceID{ 120538 };
+
+		// Resolving an ID the running address library does not carry is fatal
+		// (REL::IDDB::offset -> REX::FAIL -> TerminateProcess), so this is only
+		// ever called behind Initialize()'s verified-build gate.
+		[[nodiscard]] RE::BSTEventSource<RE::Spaceship::RampDownEvent>*
+			RampDownEventSource()
 		{
-			// CommonLibSF annotates this source as Address Library ID 174582,
-			// but its generated ID constant is currently zero.
 			using func_t = decltype(&RE::Spaceship::RampDownEvent::GetEventSource);
-			static REL::Relocation<func_t> func{ REL::ID(174582) };
+			static const REL::Relocation<func_t> func{
+				REL::ID(kRampDownEventSourceID)
+			};
 			return func();
 		}
 
@@ -95,6 +112,11 @@ namespace SuitProtocol
 			clock::now().time_since_epoch()).count();
 	}
 
+	void RuntimeService::SetGameVersionVerified(bool a_verified)
+	{
+		_gameVersionVerified = a_verified;
+	}
+
 	bool RuntimeService::Initialize()
 	{
 		if (_initialized) {
@@ -123,7 +145,17 @@ namespace SuitProtocol
 				static_cast<RE::BSTEventSink<RE::TESLoadGameEvent>*>(this));
 		}
 
-		if (auto* source = GetRampDownEventSource()) {
+		// A runtime gate, not `if constexpr`: both paths always compile, so the
+		// feature can never be silently optimized out of a build by a dependency
+		// the repo does not pin. On an unverified game build the ID is not known
+		// to map to the right function, and resolving a missing one terminates
+		// the process, so the hook stays dormant and says so.
+		if (!_gameVersionVerified) {
+			REX::WARN(
+				"[Airlock] ramp-down anticipation disabled: address-library ID {} "
+				"is only proven on the verified game build",
+				kRampDownEventSourceID);
+		} else if (auto* source = RampDownEventSource()) {
 			source->RegisterSink(
 				static_cast<RE::BSTEventSink<RE::Spaceship::RampDownEvent>*>(this));
 			REX::INFO("[Airlock] registered player-ship ramp-down anticipation");

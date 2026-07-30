@@ -1043,10 +1043,18 @@ namespace
 		CHECK(ApplyUISetting("mode", "\"garbage\"", settings) ==
 			UISettingApply::kBadValue);
 		CHECK(settings.mode == BehaviorMode::kManual);
-		CHECK(ParseBehaviorMode("garbage", BehaviorMode::kManual) ==
-			BehaviorMode::kManual);
-		CHECK(ParseBehaviorMode("follow_game", BehaviorMode::kManual) ==
-			BehaviorMode::kFollowGame);
+		CHECK(!ParseBehaviorMode("garbage").has_value());
+		CHECK(ParseBehaviorMode("follow_game") == BehaviorMode::kFollowGame);
+		// The style keys report an unrecognized option the same way "mode"
+		// does; they used to keep the current value and return kApplied, so
+		// a renamed schema option produced a silent no-op with no log line.
+		CHECK(!ParseAnimationStyle("Quick").has_value());
+		CHECK(ParseAnimationStyle("quick") == AnimationStyle::kQuick);
+		CHECK(ApplyUISetting("animation.manualStyle", "\"garbage\"", settings) ==
+			UISettingApply::kBadValue);
+		CHECK(settings.manualStyle == AnimationStyle::kQuick);
+		CHECK(ApplyUISetting("animation.automaticStyle", "\"garbage\"", settings) ==
+			UISettingApply::kBadValue);
 		CHECK(ApplyUISetting("mode", "\"follow_game\"", settings) ==
 			UISettingApply::kApplied);
 		CHECK(settings.mode == BehaviorMode::kFollowGame);

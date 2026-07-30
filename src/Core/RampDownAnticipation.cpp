@@ -12,13 +12,11 @@ namespace SuitProtocol
 		if (a_shipForm != _shipForm) {
 			_shipForm = a_shipForm;
 			_armed = a_inSpace;
-			_consumed = !a_inSpace;
 			return;
 		}
 
 		if (a_inSpace) {
 			_armed = true;
-			_consumed = false;
 		}
 	}
 
@@ -26,12 +24,11 @@ namespace SuitProtocol
 		std::uint32_t a_shipForm, bool a_inSpace) noexcept
 	{
 		ObservePlayerShip(a_shipForm, a_inSpace);
-		if (a_shipForm == 0 || a_inSpace || !_armed || _consumed) {
+		if (a_shipForm == 0 || a_inSpace || !_armed) {
 			return false;
 		}
 
 		_armed = false;
-		_consumed = true;
 		return true;
 	}
 
@@ -39,6 +36,5 @@ namespace SuitProtocol
 	{
 		_shipForm = 0;
 		_armed = false;
-		_consumed = false;
 	}
 }
