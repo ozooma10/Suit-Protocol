@@ -247,6 +247,23 @@ namespace
 		CHECK(!runtime.visualSealed);
 	}
 
+	void TestTransientProxyCueCleansHandProxy()
+	{
+		FakeRuntime runtime;
+		Protocol protocol{ runtime };
+		protocol.Reconcile(TargetState::kUnsealed);
+		protocol.Submit(Request{
+			.target = TargetState::kSealed,
+			.reason = RequestReason::kManual,
+			.priority = Priority::kHigh,
+			.style = AnimationStyle::kFull
+		});
+		protocol.Tick(Ctx(1.0));
+		const auto handle = protocol.GetStatus().sceneHandle;
+		protocol.OnCue(handle, "suitprotocol.proxy.clear_transient");
+		CHECK(runtime.events.back() == "proxy:cleanup");
+	}
+
 	void TestHelmetProfilesLoadLegacyAndExplicitAttachments()
 	{
 		std::istringstream input{ R"json(
@@ -310,6 +327,7 @@ int main()
 	TestUnsafeManualUnsealIsRejected();
 	TestSceneFailureFallsBack();
 	TestStaleCueIsIgnored();
+	TestTransientProxyCueCleansHandProxy();
 	TestHelmetProfilesLoadLegacyAndExplicitAttachments();
 	TestHelmetProfilesRejectDuplicates();
 	std::cout << "Suit Protocol core tests: PASS\n";

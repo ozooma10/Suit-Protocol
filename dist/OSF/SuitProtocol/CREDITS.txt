@@ -1,0 +1,10 @@
+ANIMATION CREDIT
+================
+
+Helmet equip and unequip animations:
+Read the Room by istayzoomin
+https://www.nexusmods.com/skyrimspecialedition/mods/77605
+
+Converted and modified for Starfield/Suit Protocol.
+Used under the original author's stated permissions for asset reuse,
+modification, and conversion to other games with credit. Noncommercial use.

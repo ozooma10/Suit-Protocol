@@ -212,6 +212,8 @@ namespace SuitProtocol
 			_runtime.ShowHandProxy();
 		} else if (a_cue == "suitprotocol.proxy.attach_stow") {
 			_runtime.AttachStowedProxy();
+		} else if (a_cue == "suitprotocol.proxy.clear_transient") {
+			_runtime.CleanupTransientProxy();
 		} else if (a_cue == "suitprotocol.helmet.show_head") {
 			_runtime.SetVisualSealed(true);
 		} else if (a_cue == "suitprotocol.helmet.hide_head") {

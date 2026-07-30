@@ -2,7 +2,7 @@
   "schema": 1,
   "name": "Suit Protocol — Prototype Transitions",
   "unlisted": true,
-  "clipRoot": "meshes/actors/human/animations",
+  "clipRoot": "OSF/SuitProtocol/Animations",
   "stripActors": false,
   "lockPlayer": false,
   "fade": false,
@@ -11,6 +11,8 @@
   "roles": [
     {
       "name": "player",
+      "poseMode": "additive",
+      "poseWeight": 1.0,
       "preserveBones": [
         "Root_",
         "Root",
@@ -48,15 +50,16 @@
         {
           "clips": [
             {
-              "file": "furniture/salute/looseanim_salute01.af",
-              "sec": 3.4
+              "file": "helmet_equip.af",
+              "sec": 3.3
             }
           ],
           "cue": [
-            { "at": 0.08, "id": "suitprotocol.proxy.show_hand" },
-            { "at": 0.50, "id": "suitprotocol.helmet.show_head" },
-            { "at": 0.52, "id": "suitprotocol.transition.commit" },
-            { "at": 0.56, "id": "suitprotocol.audio.seal" }
+            { "at": 0.1010, "id": "suitprotocol.proxy.show_hand" },
+            { "at": 0.7576, "id": "suitprotocol.helmet.show_head" },
+            { "at": 0.7576, "id": "suitprotocol.proxy.clear_transient" },
+            { "at": 0.7576, "id": "suitprotocol.transition.commit" },
+            { "at": 0.7576, "id": "suitprotocol.audio.seal" }
           ]
         }
       ]
@@ -70,16 +73,16 @@
         {
           "clips": [
             {
-              "file": "furniture/salute/looseanim_salute02.af",
-              "sec": 4.0
+              "file": "helmet_unequip.af",
+              "sec": 3.3
             }
           ],
           "cue": [
-            { "at": 0.24, "id": "suitprotocol.audio.unseal" },
-            { "at": 0.46, "id": "suitprotocol.helmet.hide_head" },
-            { "at": 0.48, "id": "suitprotocol.proxy.show_hand" },
-            { "at": 0.50, "id": "suitprotocol.transition.commit" },
-            { "at": 0.82, "id": "suitprotocol.proxy.attach_stow" }
+            { "at": 0.2424, "id": "suitprotocol.proxy.show_hand" },
+            { "at": 0.2424, "id": "suitprotocol.helmet.hide_head" },
+            { "at": 0.2424, "id": "suitprotocol.transition.commit" },
+            { "at": 0.2424, "id": "suitprotocol.audio.unseal" },
+            { "at": 0.8990, "id": "suitprotocol.proxy.attach_stow" }
           ]
         }
       ]

@@ -8,6 +8,9 @@ namespace SuitProtocol
 	{
 		constexpr RE::TESFormID kVanillaHideHelmetActorValueFormID = 0x000B120B;
 		constexpr std::uint32_t kHelmetSlotMask = 1U << (36U - 30U);
+		constexpr std::string_view kSpacesuitHelmetKeywordEditorID =
+			"ArmorTypeSpacesuitHelmet";
+		constexpr std::string_view kHelmetKeywordEditorID = "ArmorTypeHelmet";
 		constexpr float kDegreesToRadians = 0.01745329251994329577F;
 
 		RE::ActorValueInfo* LookupActorValue(std::string_view a_editorID)
@@ -118,6 +121,19 @@ namespace SuitProtocol
 			REX::ERROR("[Runtime] actor value '{}' was not found; helmet rendering is unavailable",
 				_settings.hideHelmetActorValue);
 			return false;
+		}
+
+		_spacesuitHelmetKeyword =
+			RE::TESForm::LookupByEditorID<RE::BGSKeyword>(
+				RE::BSFixedString(kSpacesuitHelmetKeywordEditorID.data()));
+		_helmetKeyword =
+			RE::TESForm::LookupByEditorID<RE::BGSKeyword>(
+				RE::BSFixedString(kHelmetKeywordEditorID.data()));
+		if (!_spacesuitHelmetKeyword && !_helmetKeyword) {
+			REX::WARN("[Runtime] helmet keywords were not found; equipped-helmet detection will use biped slots only");
+		} else {
+			REX::INFO("[Runtime] helmet keywords resolved: spacesuit={}, generic={}",
+				_spacesuitHelmetKeyword != nullptr, _helmetKeyword != nullptr);
 		}
 
 		LoadHelmetProfiles();
@@ -256,12 +272,6 @@ namespace SuitProtocol
 			return nullptr;
 		}
 
-		RE::BGSKeyword* helmetKeyword{};
-		if (auto* defaults = RE::BGSDefaultObjectManager::GetSingleton()) {
-			helmetKeyword = defaults->GetDefaultObject<RE::BGSKeyword>(
-				RE::DEFAULT_OBJECT::kHelmetItemKeyword);
-		}
-
 		RE::TESObjectARMO* result{};
 		player->ForEachEquippedItem([&](const RE::BGSInventoryItem& a_item) {
 			auto* armor = a_item.object ? a_item.object->As<RE::TESObjectARMO>() : nullptr;
@@ -269,9 +279,19 @@ namespace SuitProtocol
 				return RE::BSContainer::ForEachResult::kContinue;
 			}
 			const bool occupiesHelmetSlot =
-				(armor->bipedModelData.bipedObjectSlots & kHelmetSlotMask) != 0;
+				([&] {
+					std::uint32_t slots = armor->bipedModelData.bipedObjectSlots;
+					for (const auto& entry : armor->modelArray) {
+						if (entry.armorAddon) {
+							slots |= entry.armorAddon->bipedModelData.bipedObjectSlots;
+						}
+					}
+					return slots;
+				}() & kHelmetSlotMask) != 0;
 			const bool hasHelmetKeyword =
-				helmetKeyword && armor->HasKeyword(helmetKeyword);
+				(_spacesuitHelmetKeyword &&
+					armor->HasKeyword(_spacesuitHelmetKeyword)) ||
+				(_helmetKeyword && armor->HasKeyword(_helmetKeyword));
 			if (!occupiesHelmetSlot && !hasHelmetKeyword) {
 				return RE::BSContainer::ForEachResult::kContinue;
 			}
@@ -537,9 +557,41 @@ namespace SuitProtocol
 
 	void StarfieldRuntime::LogHelmetDiagnostics() const
 	{
+		auto* player = RE::PlayerCharacter::GetSingleton();
+		std::size_t equippedArmorCount{};
+		if (player) {
+			player->ForEachEquippedItem([&](const RE::BGSInventoryItem& a_item) {
+				auto* armor =
+					a_item.object ? a_item.object->As<RE::TESObjectARMO>() : nullptr;
+				if (!armor) {
+					return RE::BSContainer::ForEachResult::kContinue;
+				}
+				++equippedArmorCount;
+				std::uint32_t addonSlots{};
+				for (const auto& entry : armor->modelArray) {
+					if (entry.armorAddon) {
+						addonSlots |= entry.armorAddon->bipedModelData.bipedObjectSlots;
+					}
+				}
+				const bool spacesuitKeyword =
+					_spacesuitHelmetKeyword &&
+					armor->HasKeyword(_spacesuitHelmetKeyword);
+				const bool genericHelmetKeyword =
+					_helmetKeyword && armor->HasKeyword(_helmetKeyword);
+				REX::INFO("[Proxy] diagnostic: equipped ARMO {:08X} '{}', base slots {:#010x}, addon slots {:#010x}, spacesuit keyword {}, generic helmet keyword {}",
+					armor->formID, armor->GetFormEditorID(),
+					armor->bipedModelData.bipedObjectSlots, addonSlots,
+					spacesuitKeyword, genericHelmetKeyword);
+				return RE::BSContainer::ForEachResult::kContinue;
+			});
+		}
+		if (equippedArmorCount == 0) {
+			REX::INFO("[Proxy] diagnostic: no equipped ARMO records were found");
+		}
+
 		auto* helmet = ResolveEquippedHelmet();
 		if (!helmet) {
-			REX::INFO("[Proxy] diagnostic: no equipped slot-36/helmet-keyword armor");
+			REX::INFO("[Proxy] diagnostic: no equipped helmet matched slots or keywords");
 			return;
 		}
 

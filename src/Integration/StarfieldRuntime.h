@@ -59,6 +59,8 @@ namespace SuitProtocol
 
 		Settings                       _settings;
 		RE::ActorValueInfo*            _hideHelmetAV{ nullptr };
+		RE::BGSKeyword*                _spacesuitHelmetKeyword{ nullptr };
+		RE::BGSKeyword*                _helmetKeyword{ nullptr };
 		OSF::API::IOSFSceneAPI*        _osf{ nullptr };
 		bool                           _lastVisualSealed{ true };
 		HelmetProfileSet              _profiles;
