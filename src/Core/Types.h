@@ -12,6 +12,13 @@ namespace SuitProtocol
 		kSealed
 	};
 
+	enum class EnvironmentClass : std::uint8_t
+	{
+		kUnknown,
+		kBreathable,
+		kExposed
+	};
+
 	enum class BehaviorMode : std::uint8_t
 	{
 		kFollowGame,
@@ -64,7 +71,10 @@ namespace SuitProtocol
 		kCellChanged,
 		kEquipmentChanged,
 		kLoading,
-		kExternalScene
+		kExternalScene,
+		kMenu,
+		kDialogue,
+		kFurniture
 	};
 
 	struct Request
@@ -78,11 +88,11 @@ namespace SuitProtocol
 
 	struct Context
 	{
-		double nowSeconds{ 0.0 };
-		bool   environmentUnsafe{ false };
-		bool   playerStable{ true };
-		bool   animationAvailable{ true };
-		bool   loading{ false };
+		double           nowSeconds{ 0.0 };
+		EnvironmentClass environment{ EnvironmentClass::kUnknown };
+		bool             playerStable{ true };
+		bool             animationAvailable{ true };
+		bool             loading{ false };
 	};
 
 	struct ProtocolConfig
@@ -103,6 +113,7 @@ namespace SuitProtocol
 		bool                  committed{ false };
 		bool                  transitioning{ false };
 		std::optional<Request> pending;
+		std::optional<TargetState> manualOverride;
 	};
 
 	[[nodiscard]] constexpr Priority DefaultPriority(RequestReason a_reason)
@@ -128,6 +139,16 @@ namespace SuitProtocol
 	[[nodiscard]] constexpr bool IsSealed(TargetState a_state)
 	{
 		return a_state == TargetState::kSealed;
+	}
+
+	[[nodiscard]] constexpr bool IsBreathable(EnvironmentClass a_environment)
+	{
+		return a_environment == EnvironmentClass::kBreathable;
+	}
+
+	[[nodiscard]] constexpr bool IsExposed(EnvironmentClass a_environment)
+	{
+		return a_environment == EnvironmentClass::kExposed;
 	}
 }
 

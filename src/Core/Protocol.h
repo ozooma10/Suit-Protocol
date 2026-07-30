@@ -20,6 +20,8 @@ namespace SuitProtocol
 		void Interrupt(InterruptReason a_reason, bool a_forceDesired = false);
 		void Reconcile(std::optional<TargetState> a_forcedState = std::nullopt);
 		void SetConfig(ProtocolConfig a_config);
+		void SetEnvironment(EnvironmentClass a_environment);
+		void ClearManualOverride();
 
 		[[nodiscard]] Status GetStatus() const;
 
@@ -58,7 +60,8 @@ namespace SuitProtocol
 		double                     _safeSince{ -1.0 };
 		double                     _lastFinishAt{ -std::numeric_limits<double>::infinity() };
 		double                     _lastTickAt{ 0.0 };
-		bool                       _unsafe{ false };
+		EnvironmentClass           _environment{ EnvironmentClass::kUnknown };
+		std::optional<TargetState> _manualOverride;
 	};
 }
 

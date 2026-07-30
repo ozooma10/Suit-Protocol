@@ -24,6 +24,7 @@ namespace SuitProtocol
 		void QueueRequest(Request a_request);
 		void QueueToggle();
 		void QueueEnvironment(bool a_unsafe);
+		void QueueEnvironment(EnvironmentClass a_environment);
 		void QueueCue(std::int32_t a_handle, std::string a_cue);
 		void QueueSceneEnd(std::int32_t a_handle, bool a_success);
 		void QueueInterrupt(InterruptReason a_reason, bool a_forceDesired);
@@ -44,7 +45,7 @@ namespace SuitProtocol
 			RE::BSTEventSource<RE::Spaceship::RampDownEvent>*) override;
 
 	private:
-		struct EnvironmentCommand { bool unsafe; };
+		struct EnvironmentCommand { EnvironmentClass environment; };
 		struct CueCommand { std::int32_t handle; std::string cue; };
 		struct EndCommand { std::int32_t handle; bool success; };
 		struct InterruptCommand { InterruptReason reason; bool forceDesired; };
@@ -83,7 +84,7 @@ namespace SuitProtocol
 		RampDownAnticipation               _rampDownAnticipation;
 		std::vector<Command>               _commands;
 		bool                               _gameVersionVerified{ false };
-		bool                               _environmentUnsafe{ false };
+		EnvironmentClass                   _environmentClass{ EnvironmentClass::kUnknown };
 		bool                               _bridgeInitialized{ false };
 		bool                               _initialized{ false };
 		bool                               _suppressPolicyObservation{ false };

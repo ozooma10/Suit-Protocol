@@ -35,6 +35,19 @@ namespace SuitProtocol
 			a_request.priority = DefaultPriority(a_request.reason);
 		}
 
+		if (a_request.reason == RequestReason::kUnsafeEnvironment ||
+			a_request.reason == RequestReason::kAnticipatedExposure) {
+			_manualOverride.reset();
+		} else if (a_request.reason == RequestReason::kManual) {
+			_manualOverride = a_request.target;
+		} else if (_manualOverride &&
+			a_request.target != *_manualOverride &&
+			a_request.priority != Priority::kCritical) {
+			// Ambient policy must not immediately undo an explicit player choice.
+			// Safety and ship-exit requests clear the override above.
+			return;
+		}
+
 		if (_active) {
 			if (a_request.target == _active->request.target) {
 				if (AtLeast(a_request.priority, _active->request.priority)) {
@@ -87,13 +100,19 @@ namespace SuitProtocol
 			return a_context.playerStable;
 		}
 
-		if (_config.rejectUnsafeUnseal && a_context.environmentUnsafe) {
-			return false;
-		}
 		if (!a_context.playerStable) {
 			return false;
 		}
-		if (a_request.reason == RequestReason::kAutomaticSafeArea) {
+
+		if (!IsBreathable(_environment)) {
+			// UNKNOWN is never breathable. Manual unsealing while exposed is the
+			// one deliberate escape hatch when its advanced guard is disabled.
+			return a_request.reason == RequestReason::kManual &&
+			       IsExposed(_environment) && !_config.rejectUnsafeUnseal;
+		}
+
+		if (a_request.reason == RequestReason::kAutomaticSafeArea ||
+			a_request.reason == RequestReason::kExternalPolicy) {
 			return _safeSince >= 0.0 &&
 			       (a_context.nowSeconds - _safeSince) >= _config.safeDwellSeconds;
 		}
@@ -103,18 +122,18 @@ namespace SuitProtocol
 	void Protocol::Tick(const Context& a_context)
 	{
 		_lastTickAt = a_context.nowSeconds;
-		_unsafe = a_context.environmentUnsafe;
+		SetEnvironment(a_context.environment);
 
 		if (a_context.loading) {
 			if (_active) {
-				Interrupt(InterruptReason::kLoading, true);
+				Interrupt(InterruptReason::kLoading, false);
 			}
 			_runtime.SetStowedHelmetVisible(false);
 			_phase = Phase::kReconciling;
 			return;
 		}
 
-		if (!_unsafe && a_context.playerStable) {
+		if (IsBreathable(_environment) && a_context.playerStable) {
 			if (_safeSince < 0.0) {
 				_safeSince = a_context.nowSeconds;
 			}
@@ -133,14 +152,25 @@ namespace SuitProtocol
 			return;
 		}
 
-		if (_config.rejectUnsafeUnseal &&
-			request.target == TargetState::kUnsealed &&
-			a_context.environmentUnsafe) {
+		if (request.target == TargetState::kUnsealed &&
+			IsExposed(_environment) &&
+			(request.reason != RequestReason::kManual ||
+			 _config.rejectUnsafeUnseal)) {
 			if (request.reason == RequestReason::kManual) {
 				_runtime.Notify("EXTERNAL ENVIRONMENT UNSAFE");
-				_pending.reset();
-				_desired = _stable;
 			}
+			_pending.reset();
+			_desired = _stable;
+			return;
+		}
+
+		if (request.target == TargetState::kUnsealed &&
+			_environment == EnvironmentClass::kUnknown &&
+			request.reason == RequestReason::kManual) {
+			_runtime.Notify("ENVIRONMENT NOT CONFIRMED BREATHABLE");
+			_pending.reset();
+			_desired = _stable;
+			_manualOverride.reset();
 			return;
 		}
 
@@ -284,9 +314,29 @@ namespace SuitProtocol
 		}
 	}
 
-	void Protocol::Interrupt(InterruptReason, bool a_forceDesired)
+	void Protocol::Interrupt(InterruptReason a_reason, bool a_forceDesired)
 	{
+		std::optional<Request> retry;
+		if (_active && !_active->committed && !a_forceDesired) {
+			switch (a_reason) {
+			case InterruptReason::kMovement:
+			case InterruptReason::kHit:
+			case InterruptReason::kCombat:
+			case InterruptReason::kWeaponDrawn:
+			case InterruptReason::kExternalScene:
+			case InterruptReason::kMenu:
+			case InterruptReason::kDialogue:
+			case InterruptReason::kFurniture:
+				retry = _active->request;
+				break;
+			default:
+				break;
+			}
+		}
 		Abort(a_forceDesired);
+		if (retry) {
+			Queue(*retry);
+		}
 	}
 
 	void Protocol::Reconcile(std::optional<TargetState> a_forcedState)
@@ -296,6 +346,7 @@ namespace SuitProtocol
 		}
 
 		_phase = Phase::kReconciling;
+		_manualOverride.reset();
 
 		const TargetState resolved = a_forcedState.value_or(
 			_runtime.VisualSealed() ? TargetState::kSealed : TargetState::kUnsealed);
@@ -305,6 +356,49 @@ namespace SuitProtocol
 		_desired = resolved;
 		_pending.reset();
 		_phase = resolved == TargetState::kSealed ? Phase::kSealed : Phase::kUnsealed;
+	}
+
+	void Protocol::SetEnvironment(EnvironmentClass a_environment)
+	{
+		if (_environment == a_environment) {
+			return;
+		}
+
+		_environment = a_environment;
+		_safeSince = -1.0;
+
+		if (IsExposed(_environment)) {
+			_manualOverride.reset();
+			if (_active && _active->request.target == TargetState::kUnsealed) {
+				Abort(false);
+			}
+			return;
+		}
+
+		if (_environment != EnvironmentClass::kUnknown) {
+			return;
+		}
+
+		// Transitional state retains the last stable presentation. A cosmetic
+		// request from the previous cell must not survive into the next one.
+		if (_pending && _pending->target == TargetState::kUnsealed) {
+			if (_pending->reason == RequestReason::kManual) {
+				_manualOverride.reset();
+			}
+			_pending.reset();
+			_desired = _stable;
+		}
+		if (_active && _active->request.target == TargetState::kUnsealed) {
+			if (_active->request.reason == RequestReason::kManual) {
+				_manualOverride.reset();
+			}
+			Abort(false);
+		}
+	}
+
+	void Protocol::ClearManualOverride()
+	{
+		_manualOverride.reset();
 	}
 
 	void Protocol::SetConfig(ProtocolConfig a_config)
@@ -318,7 +412,8 @@ namespace SuitProtocol
 			.phase = _phase,
 			.stable = _stable,
 			.desired = _desired,
-			.pending = _pending
+			.pending = _pending,
+			.manualOverride = _manualOverride
 		};
 		if (_active) {
 			result.sceneHandle = _active->sceneHandle;

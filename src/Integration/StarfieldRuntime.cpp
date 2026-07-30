@@ -24,6 +24,12 @@ namespace SuitProtocol
 				RE::BSFixedString(editorID.c_str()));
 		}
 
+		[[nodiscard]] bool IsMenuOpen(const char* a_name)
+		{
+			auto* ui = RE::UI::GetSingleton();
+			return ui && ui->IsMenuOpen(RE::BSFixedString(a_name));
+		}
+
 		[[nodiscard]] bool EqualNoCase(
 			std::string_view a_lhs, std::string_view a_rhs)
 		{
@@ -410,6 +416,71 @@ namespace SuitProtocol
 		AcquireOSF();
 		return _osf && _osf->IsReady();
 	}
+	bool StarfieldRuntime::IsLoading() const
+	{
+		return !RE::PlayerCharacter::GetSingleton() || IsMenuOpen("LoadingMenu");
+	}
+
+	bool StarfieldRuntime::PlayerAvailableForTransition(
+		std::int32_t a_ownSceneHandle, InterruptReason& a_reason)
+	{
+		auto* player = RE::PlayerCharacter::GetSingleton();
+		if (!player || IsLoading() || !ResolvePlayerRoot()) {
+			a_reason = InterruptReason::kLoading;
+			return false;
+		}
+
+		if (IsMenuOpen("DialogueMenu")) {
+			a_reason = InterruptReason::kDialogue;
+			return false;
+		}
+		auto* main = RE::Main::GetSingleton();
+		if ((main && main->isGameMenuPaused) || IsMenuOpen("Console") ||
+			IsMenuOpen("PhotoModeMenu")) {
+			a_reason = InterruptReason::kMenu;
+			return false;
+		}
+
+		if (player->IsDead()) {
+			a_reason = InterruptReason::kExternalScene;
+			return false;
+		}
+		if (player->combatController) {
+			a_reason = InterruptReason::kCombat;
+			return false;
+		}
+
+		auto* process = player->currentProcess;
+		if (!process || !process->high || !process->middleHigh) {
+			a_reason = InterruptReason::kLoading;
+			return false;
+		}
+		if (process->high->dialoguewithPlayer) {
+			a_reason = InterruptReason::kDialogue;
+			return false;
+		}
+		if (process->middleHigh->currentFurniture ||
+			process->middleHigh->occupiedFurniture) {
+			a_reason = InterruptReason::kFurniture;
+			return false;
+		}
+		if (process->high->weaponAlertDrawn || process->middleHigh->aimingTarget) {
+			a_reason = InterruptReason::kWeaponDrawn;
+			return false;
+		}
+
+		AcquireOSF();
+		if (_osf && _osf->IsReady()) {
+			const auto scene = _osf->GetSceneForActor(player);
+			if (scene != 0 && scene != a_ownSceneHandle) {
+				a_reason = InterruptReason::kExternalScene;
+				return false;
+			}
+		}
+
+		return true;
+	}
+
 
 	bool StarfieldRuntime::VisualSealed() const
 	{

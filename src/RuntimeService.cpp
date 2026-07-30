@@ -181,8 +181,15 @@ namespace SuitProtocol
 
 	void RuntimeService::QueueEnvironment(bool a_unsafe)
 	{
-		Enqueue(EnvironmentCommand{ a_unsafe });
+		QueueEnvironment(a_unsafe ?
+			EnvironmentClass::kExposed : EnvironmentClass::kBreathable);
 	}
+
+	void RuntimeService::QueueEnvironment(EnvironmentClass a_environment)
+	{
+		Enqueue(EnvironmentCommand{ a_environment });
+	}
+
 
 	void RuntimeService::QueueCue(std::int32_t a_handle, std::string a_cue)
 	{
@@ -252,7 +259,7 @@ namespace SuitProtocol
 		}
 
 		if (!_settings.rampDownAnticipationEnabled ||
-			_settings.mode != BehaviorMode::kFollowGame || _environmentUnsafe) {
+			_settings.mode != BehaviorMode::kFollowGame || IsExposed(_environmentClass)) {
 			return;
 		}
 
@@ -264,6 +271,7 @@ namespace SuitProtocol
 		REX::INFO(
 			"[Airlock] player ship {:08X} ramp lowered; anticipating exposure",
 			ship->GetFormID());
+		_protocol->ClearManualOverride();
 		_protocol->Submit(Request{
 			.target = TargetState::kSealed,
 			.reason = RequestReason::kAnticipatedExposure,

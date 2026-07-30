@@ -19,11 +19,20 @@ import bpy
 
 
 CONTROL_RIG = "rig"
+HELMET_CARRIER_LOCATION = 'pose.bones["R_AnimObject1"].location'
 HANDOFF_SOURCE_FRAME = 24
 HANDOFF_SWAP_FRAME = 36
+ALIGN_RELEASE_FRAME = 48
 LAST_FRAME = 98
 FPS = 30
 RETIME_MARKER = "suit_protocol_light_handoff_retime"
+
+# At source frame 24, the hand proxy's combined helmet/visor bounds are offset
+# from the worn helmet by roughly (+0.2229, +0.0807, +0.1014) in world space.
+# Expressed in the carrier bone's parent space, this translation makes both
+# helmets coincident during the visual swap. It then fades out while the proxy
+# resumes its authored trajectory.
+HELMET_ALIGN_LOCAL_OFFSET = (-0.0084, 0.1284, -0.2235)
 
 TOOLS_ROOT = r"C:\Modding\Starfield\OSF Animation Tools"
 EXPORT_SCRIPT = os.path.join(TOOLS_ROOT, "blender", "export_af.py")
@@ -67,10 +76,26 @@ def _source_frame(target_frame: int) -> float:
     )
 
 
+def _alignment_weight(target_frame: int) -> float:
+    if target_frame < HANDOFF_SOURCE_FRAME:
+        return 0.0
+    if target_frame <= HANDOFF_SWAP_FRAME:
+        return 1.0
+    if target_frame >= ALIGN_RELEASE_FRAME:
+        return 0.0
+    return 1.0 - (
+        (target_frame - HANDOFF_SWAP_FRAME)
+        / (ALIGN_RELEASE_FRAME - HANDOFF_SWAP_FRAME)
+    )
+
+
 def retime_action() -> int:
     """Retime the open source action and return the number of changed curves."""
     action, fcurves = _active_action_and_fcurves()
-    marker = f"{HANDOFF_SOURCE_FRAME}:{HANDOFF_SWAP_FRAME}:{LAST_FRAME}"
+    marker = (
+        f"{HANDOFF_SOURCE_FRAME}:{HANDOFF_SWAP_FRAME}:{ALIGN_RELEASE_FRAME}:"
+        f"{LAST_FRAME}:{HELMET_ALIGN_LOCAL_OFFSET}"
+    )
     if action.get(RETIME_MARKER) == marker:
         return 0
     if action.get(RETIME_MARKER) is not None:
@@ -94,6 +119,15 @@ def retime_action() -> int:
             frame: fcurve.evaluate(_source_frame(frame))
             for frame in target_frames
         }
+        if (
+            fcurve.data_path == HELMET_CARRIER_LOCATION
+            and 0 <= fcurve.array_index < len(HELMET_ALIGN_LOCAL_OFFSET)
+        ):
+            offset = HELMET_ALIGN_LOCAL_OFFSET[fcurve.array_index]
+            values = {
+                frame: value + offset * _alignment_weight(frame)
+                for frame, value in values.items()
+            }
         for frame, value in values.items():
             key = points.get(frame)
             if key is None:
@@ -144,7 +178,8 @@ def export_retimed_af(path: str) -> None:
         raise RetimeError(f"AF export failed: {result}")
     print(
         f"[handoff] retimed {changed} curves; held frame {HANDOFF_SOURCE_FRAME} "
-        f"through {HANDOFF_SWAP_FRAME}; exported {path}"
+        f"through {HANDOFF_SWAP_FRAME}; aligned carrier through "
+        f"{ALIGN_RELEASE_FRAME}; exported {path}"
     )
 
 

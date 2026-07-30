@@ -14,6 +14,10 @@ namespace SuitProtocol
 
 		bool Initialize();
 		[[nodiscard]] bool AnimationAvailable();
+		[[nodiscard]] bool IsLoading() const;
+		[[nodiscard]] bool PlayerAvailableForTransition(
+			std::int32_t a_ownSceneHandle,
+			InterruptReason& a_reason);
 
 		[[nodiscard]] bool VisualSealed() const override;
 		void SetVisualSealed(bool a_sealed) override;
