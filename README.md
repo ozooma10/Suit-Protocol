@@ -31,8 +31,8 @@ every interruption to a valid state.
   to `R_Wrist` only while the transition animation owns it. OSF destroys it on
   every scene-end path before notifying Suit Protocol.
 - A separate Suit Protocol-owned persistent stow visual attached to `C_Hips`
-  only while the stable state is unsealed, with a configurable procedural
-  spring that swings it like a pendulum hung from the pelvis.
+  only while the stable state is unsealed, riding the pelvis at its authored
+  transform.
 - Exact smart-pointer ownership plus equipment-change and player-3D
   invalidation cleanup for the persistent stow.
 - Validated JSON helmet profiles with per-form classification and stow
@@ -118,17 +118,10 @@ Classifications are `standard`, `compact`, `oversized`, `integrated`, and
 `unsupported`. Integrated and unsupported profiles deliberately create no
 persistent stow.
 
-The **Motion tuning** group in the OSF UI settings menu (mod id
-`osf.suit-protocol`) controls the stowed helmet's
-procedural motion. `stiffness` controls how quickly it returns, `damping`
-removes bounce, `movementResponse` controls swing strength,
-`accelerationSmoothing` controls how quickly movement impulses are accepted,
-and `maxAngleDegrees` is the hard swing cone. The spring resets after a
-teleport, a long frame gap, an equipment change, or a player-3D rebuild.
-
-The helmet hangs from the pelvis like a pendulum: only a *change* in pelvis
-velocity kicks it. Running in a straight line at a steady speed leaves it at
-rest; starting, stopping, and turning are what make it swing.
+The stowed helmet is rigid. It sits at its authored transform under `C_Hips`
+and inherits pelvis and body animation, with no procedural motion layered on
+top. **Show the stowed helmet** in the OSF UI settings menu is the only control
+over it.
 
 ## Settings
 
@@ -142,11 +135,10 @@ is re-read live; the setting itself is not.)
 Every other key moved to the in-game OSF UI settings menu under **Suit
 Protocol** (mod id `osf.suit-protocol`), which is the sole owner of the control
 mode, transition styles and speeds, automatic-sealing behavior, and the stowed
-helmet and its procedural motion. Changes there apply immediately to the running
-protocol. A retired key left in `settings.json` is ignored, and one startup
-warning names every retired key it found. Without OSF UI installed the plugin
-runs on the schema defaults, which are the values the file used to ship — with
-one deliberate exception, `proxy.spring.movementResponse` (see below).
+helmet. Changes there apply immediately to the running protocol. A retired key
+left in `settings.json` is ignored, and one startup warning names every retired
+key it found. Without OSF UI installed the plugin runs on the schema defaults,
+which are the values the file used to ship.
 
 The default-on **Seal when the landing ramp lowers** setting applies only in
 Follow Game mode. It uses the quick animation as an anticipatory convenience;
@@ -154,16 +146,12 @@ an actual unsafe-environment report still performs the critical instant fallback
 
 ### Changed in this release
 
-- The stowed helmet's procedural motion was reworked. It used to derive a rest
-  target from smoothed pelvis *acceleration*; it now applies the *change* in
-  smoothed pelvis velocity to the pendulum's angular velocity directly, which
-  is closer to how a hanging object actually behaves and reads far better in
-  motion.
-- Because of that rework, `movementResponse` changed units, and its default
-  moved from `0.035` to `0.55`. Every other migrated default is unchanged. If
-  you preferred the old, nearly motionless stow, set **Movement response** to
-  `0` (or turn **Procedural motion** off) in the settings menu.
-- All other tunables moved from `settings.json` into the OSF UI settings menu.
+- The stowed helmet's procedural spring was removed. It did not look good in
+  motion, so the helmet now rides the hip rigidly at its authored transform.
+  The **Procedural motion** toggle, the **Motion tuning** group, and the
+  **Subdued**/**Lively** stow presets are gone with it, and any
+  `proxy.spring.*` values left in a settings file are ignored.
+- All tunables moved from `settings.json` into the OSF UI settings menu.
   Existing files keep working; the retired keys are ignored and named once at
   startup.
 

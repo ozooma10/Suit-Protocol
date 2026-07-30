@@ -1,7 +1,6 @@
 #pragma once
 
 #include "Core/LiveSettings.h"
-#include "Core/ProceduralSpring.h"
 #include "Core/Types.h"
 
 #include <filesystem>

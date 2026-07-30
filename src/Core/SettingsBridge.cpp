@@ -8,7 +8,8 @@ namespace SuitProtocol
 {
 	namespace
 	{
-		// "proxy.spring.stiffness" -> the JSON pointer "/proxy/spring/stiffness".
+		// "behavior.safeDwellSeconds" -> the JSON pointer
+		// "/behavior/safeDwellSeconds".
 		// Mirrors Config.cpp's presence semantics: a key counts as present only
 		// when every parent is an object and the leaf exists and is non-null, so
 		// the warning never fires on a key the old parser would also have
@@ -149,51 +150,6 @@ namespace SuitProtocol
 				return UISettingApply::kBadValue;
 			}
 			a_settings.helmetProxyEnabled = value.get<bool>();
-		} else if (a_key == "proxy.spring.enabled") {
-			if (!value.is_boolean()) {
-				return UISettingApply::kBadValue;
-			}
-			a_settings.helmetDangleEnabled = value.get<bool>();
-		} else if (a_key == "proxy.spring.stiffness") {
-			if (!value.is_number()) {
-				return UISettingApply::kBadValue;
-			}
-			a_settings.helmetDangle.stiffness = static_cast<float>(value.get<double>());
-		} else if (a_key == "proxy.spring.damping") {
-			if (!value.is_number()) {
-				return UISettingApply::kBadValue;
-			}
-			a_settings.helmetDangle.damping = static_cast<float>(value.get<double>());
-		} else if (a_key == "proxy.spring.movementResponse") {
-			if (!value.is_number()) {
-				return UISettingApply::kBadValue;
-			}
-			a_settings.helmetDangle.movementResponse =
-				static_cast<float>(value.get<double>());
-		} else if (a_key == "proxy.spring.accelerationSmoothing") {
-			if (!value.is_number()) {
-				return UISettingApply::kBadValue;
-			}
-			a_settings.helmetDangle.accelerationSmoothing =
-				static_cast<float>(value.get<double>());
-		} else if (a_key == "proxy.spring.maxAngleDegrees") {
-			if (!value.is_number()) {
-				return UISettingApply::kBadValue;
-			}
-			a_settings.helmetDangle.maxAngleDegrees =
-				static_cast<float>(value.get<double>());
-		} else if (a_key == "proxy.spring.teleportDistance") {
-			if (!value.is_number()) {
-				return UISettingApply::kBadValue;
-			}
-			a_settings.helmetDangle.teleportDistance =
-				static_cast<float>(value.get<double>());
-		} else if (a_key == "proxy.spring.resetDeltaSeconds") {
-			if (!value.is_number()) {
-				return UISettingApply::kBadValue;
-			}
-			a_settings.helmetDangle.resetDeltaSeconds =
-				static_cast<float>(value.get<double>());
 		} else {
 			return UISettingApply::kUnknownKey;
 		}
@@ -216,15 +172,7 @@ namespace SuitProtocol
 			"animation.manualStyle",
 			"animation.fullSpeed",
 			"animation.quickSpeed",
-			"proxy.enabled",
-			"proxy.spring.enabled",
-			"proxy.spring.stiffness",
-			"proxy.spring.damping",
-			"proxy.spring.movementResponse",
-			"proxy.spring.accelerationSmoothing",
-			"proxy.spring.maxAngleDegrees",
-			"proxy.spring.teleportDistance",
-			"proxy.spring.resetDeltaSeconds"
+			"proxy.enabled"
 		};
 		return keys;
 	}

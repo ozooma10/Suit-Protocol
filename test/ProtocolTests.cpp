@@ -1,6 +1,5 @@
 #include "Core/Protocol.h"
 #include "Core/HelmetProfiles.h"
-#include "Core/ProceduralSpring.h"
 #include "Core/RampDownAnticipation.h"
 #include "Core/SettingsBridge.h"
 #include "Core/SettingsSchema.h"
@@ -743,141 +742,6 @@ namespace
 		CHECK(error.find("duplicate") != std::string::npos);
 	}
 
-	void TestProceduralSpringStartsAtRest()
-	{
-		ProceduralSpring spring;
-		const ProceduralSpringSettings settings;
-		const auto first = spring.Update(1.0F / 60.0F, {}, settings);
-		const auto still = spring.Update(1.0F / 60.0F, {}, settings);
-		CHECK(first.xRadians == 0.0F);
-		CHECK(first.yRadians == 0.0F);
-		CHECK(still.xRadians == 0.0F);
-		CHECK(still.yRadians == 0.0F);
-	}
-
-	void TestProceduralSpringLagsAcceleration()
-	{
-		ProceduralSpring spring;
-		ProceduralSpringSettings settings;
-		settings.accelerationSmoothing = 1000.0F;
-		(void) spring.Update(0.1F, {}, settings);
-		// Primes the velocity filter at 1.0 u/s and must not swing by itself.
-		const auto primed = spring.Update(
-			0.1F, { 0.1F, 0.0F, 0.0F }, settings);
-		CHECK(std::fabs(primed.xRadians) < 1.0e-6F);
-		CHECK(std::fabs(primed.yRadians) < 1.0e-6F);
-		// Now the anchor accelerates to 2.0 u/s, which is what tilts it.
-		const auto moved = spring.Update(
-			0.1F, { 0.3F, 0.0F, 0.0F }, settings);
-		CHECK(moved.yRadians > 0.0F);
-		CHECK(std::fabs(moved.xRadians) < 1.0e-6F);
-	}
-
-	// A pendulum whose support moves at CONSTANT velocity feels no inertial
-	// force and must hang still. Seeding the velocity filter from zero used to
-	// read the anchor's whole speed as a velocity change on the frame after
-	// every reset (equipment change, 3D rebuild, load, hitch), slamming the
-	// stowed helmet to the cone limit while the player merely ran in a straight
-	// line.
-	void TestProceduralSpringIgnoresConstantVelocity()
-	{
-		constexpr float deltaSeconds = 1.0F / 60.0F;
-		for (const float speed : { 50.0F, 150.0F, 300.0F }) {
-			ProceduralSpring spring;
-			const ProceduralSpringSettings settings;
-			SpringPoint position;
-			// The reset path, exactly as a hitch or a reattach leaves it.
-			(void) spring.Update(deltaSeconds, position, settings);
-
-			float largestSwing{};
-			for (int i = 0; i < 120; ++i) {
-				position.x += speed * deltaSeconds;
-				const auto angles =
-					spring.Update(deltaSeconds, position, settings);
-				largestSwing = std::max(largestSwing,
-					std::hypot(angles.xRadians, angles.yRadians));
-			}
-			CHECK(largestSwing < 1.0e-4F);
-		}
-	}
-
-	// Starting to walk IS a velocity change, and must still read clearly.
-	void TestProceduralSpringProducesVisibleWalkingImpulse()
-	{
-		ProceduralSpring spring;
-		const ProceduralSpringSettings settings;
-		constexpr float deltaSeconds = 1.0F / 60.0F;
-		constexpr float kDegrees = 0.01745329251994329577F;
-		SpringPoint position;
-		for (int i = 0; i < 10; ++i) {
-			(void) spring.Update(deltaSeconds, position, settings);
-		}
-
-		float largestSwing{};
-		for (int i = 0; i < 60; ++i) {
-			position.x += 120.0F * deltaSeconds;
-			const auto angles = spring.Update(deltaSeconds, position, settings);
-			largestSwing = std::max(largestSwing,
-				std::hypot(angles.xRadians, angles.yRadians));
-		}
-		CHECK(largestSwing > 4.0F * kDegrees);
-		CHECK(largestSwing <= settings.maxAngleDegrees * kDegrees + 1.0e-5F);
-
-		// ... and once the speed is steady again it settles back to rest.
-		for (int i = 0; i < 240; ++i) {
-			position.x += 120.0F * deltaSeconds;
-			(void) spring.Update(deltaSeconds, position, settings);
-		}
-		const auto settled = spring.Angles();
-		CHECK(std::hypot(settled.xRadians, settled.yRadians) < 1.0F * kDegrees);
-	}
-
-	void TestProceduralSpringRespectsConeLimit()
-	{
-		ProceduralSpring spring;
-		ProceduralSpringSettings settings;
-		settings.movementResponse = 100.0F;
-		settings.stiffness = 200.0F;
-		settings.damping = 0.0F;
-		settings.accelerationSmoothing = 1000.0F;
-		settings.maxAngleDegrees = 10.0F;
-		(void) spring.Update(0.01F, {}, settings);
-		for (int i = 1; i < 200; ++i) {
-			const float position = (i % 2 == 0) ? 0.0F : 0.5F;
-			const auto angles = spring.Update(
-				0.01F, { position, position, 0.0F }, settings);
-			CHECK(std::hypot(angles.xRadians, angles.yRadians) <=
-				10.0F * 0.01745329251994329577F + 1.0e-5F);
-		}
-	}
-
-	void TestProceduralSpringSettlesAndResetsOnDiscontinuity()
-	{
-		ProceduralSpring spring;
-		ProceduralSpringSettings settings;
-		settings.accelerationSmoothing = 1000.0F;
-		(void) spring.Update(0.01F, {}, settings);
-		(void) spring.Update(0.01F, { 0.01F, 0.0F, 0.0F }, settings);
-		for (int i = 0; i < 600; ++i) {
-			(void) spring.Update(
-				0.01F, { 0.01F, 0.0F, 0.0F }, settings);
-		}
-		const auto settled = spring.Angles();
-		CHECK(std::hypot(settled.xRadians, settled.yRadians) < 1.0e-3F);
-
-		const auto teleported = spring.Update(
-			0.01F, { 100.0F, 100.0F, 0.0F }, settings);
-		CHECK(teleported.xRadians == 0.0F);
-		CHECK(teleported.yRadians == 0.0F);
-
-		(void) spring.Update(
-			0.01F, { 100.01F, 100.0F, 0.0F }, settings);
-		const auto hitch = spring.Update(
-			1.0F, { 100.02F, 100.0F, 0.0F }, settings);
-		CHECK(hitch.xRadians == 0.0F);
-		CHECK(hitch.yRadians == 0.0F);
-	}
-
 	bool Contains(const std::vector<std::string>& a_keys, std::string_view a_key)
 	{
 		return std::find(a_keys.begin(), a_keys.end(), a_key) != a_keys.end();
@@ -925,13 +789,15 @@ namespace
 			nullptr, true, true);
 
 		const auto retired = FindRetiredSettingKeys(legacy);
-		CHECK(retired.size() == 18);
+		CHECK(retired.size() == 10);
 		CHECK(retired.size() == RetiredSettingKeys().size());
 		CHECK(Contains(retired, "mode"));
 		CHECK(Contains(retired, "behavior.safeDwellSeconds"));
 		CHECK(Contains(retired, "animation.quickSpeed"));
 		CHECK(Contains(retired, "proxy.enabled"));
-		CHECK(Contains(retired, "proxy.spring.movementResponse"));
+		// The procedural stow spring was removed outright, so its keys are not
+		// "moved to the OSF UI menu" and must not be named by that warning.
+		CHECK(!Contains(retired, "proxy.spring.movementResponse"));
 		CHECK(!Contains(retired, "proxy.profilesFile"));
 		CHECK(!Contains(retired, "integration.sealScene"));
 
@@ -978,7 +844,7 @@ namespace
 	{
 		const auto schema = nlohmann::json::parse(kUISettingsSchemaJson);
 		CHECK(schema["id"] == "osf.suit-protocol");
-		CHECK(schema["version"] == 2);
+		CHECK(schema["version"] == 3);
 		CHECK(schema["targetVersion"] == "1.5.0");
 
 		// Start from a deliberately wrong state: only a complete set of applied
@@ -995,10 +861,6 @@ namespace
 		applied.fullAnimationSpeed = 2.5F;
 		applied.quickAnimationSpeed = 7.0F;
 		applied.helmetProxyEnabled = false;
-		applied.helmetDangleEnabled = false;
-		applied.helmetDangle = ProceduralSpringSettings{
-			1.5F, 2.5F, 1.75F, 55.0F, 45.0F, 33.0F, 0.75F
-		};
 		CHECK(!(applied == LiveSettings{}));
 
 		std::vector<std::string> schemaKeys;
@@ -1045,15 +907,10 @@ namespace
 			CHECK(std::count(schemaKeys.begin(), schemaKeys.end(), key) == 1);
 		}
 
-		// Every preset value must name a real setting and sit inside its range.
-		for (const auto& preset : schema["presets"]) {
-			for (const auto& [key, value] : preset["values"].items()) {
-				CHECK(Contains(schemaKeys, key));
-				LiveSettings scratch;
-				CHECK(ApplyUISetting(key, value.dump(), scratch) ==
-					UISettingApply::kApplied);
-			}
-		}
+		// The stowed helmet's procedural spring was removed, and with it the
+		// only presets the schema had. An empty preset list would still render
+		// a dead control, so the key itself must be gone.
+		CHECK(!schema.contains("presets"));
 	}
 
 	// TestUISchemaDefaultsMatchRuntimeDefaults only pins the schema to the C++
@@ -1096,22 +953,10 @@ namespace
 		expect("animation.fullSpeed", 1.0);
 		expect("animation.quickSpeed", 3.5);
 		expect("proxy.enabled", true);
-		expect("proxy.spring.enabled", true);
-		expect("proxy.spring.stiffness", 24.0);
-		expect("proxy.spring.damping", 6.5);
-		expect("proxy.spring.accelerationSmoothing", 12.0);
-		expect("proxy.spring.maxAngleDegrees", 22.0);
-		expect("proxy.spring.teleportDistance", 2.0);
-		expect("proxy.spring.resetDeltaSeconds", 0.25);
 
-		// THE ONE DELIBERATE EXCEPTION. The pre-migration file shipped 0.035,
-		// but that number fed a different solver: movementResponse used to
-		// scale an acceleration into a rest-target offset, and now scales a
-		// velocity delta straight into angular velocity. 0.035 in the new units
-		// is visually dead. Retuned to 0.55 in the same change, and called out
-		// in README.md and docs/DEVELOPMENT.md. If you change this, change the
-		// docs too.
-		expect("proxy.spring.movementResponse", 0.55);
+		// The pre-migration file also shipped a proxy.spring block. That
+		// feature was removed outright, so there is nothing left to anchor.
+		CHECK(defaults.find("proxy.spring.enabled") == defaults.end());
 	}
 
 	// The delivery format has two traps: a float default can arrive
@@ -1183,10 +1028,9 @@ namespace
 		CHECK(ApplyUISetting("hotkeys.toggle", "\"\"", settings) ==
 			UISettingApply::kIgnored);
 
-		const float stiffnessWas = settings.helmetDangle.stiffness;
-		CHECK(ApplyUISetting("proxy.spring.stiffness", "true", settings) ==
-			UISettingApply::kBadValue);
-		CHECK(settings.helmetDangle.stiffness == stiffnessWas);
+		// A stored value for the removed spring is just an unknown key now.
+		CHECK(ApplyUISetting("proxy.spring.stiffness", "24.0", settings) ==
+			UISettingApply::kUnknownKey);
 
 		CHECK(ApplyUISetting("nonsense.key", "1", settings) ==
 			UISettingApply::kUnknownKey);
@@ -1223,12 +1067,6 @@ int main()
 	Run("TestRejectedHelmetProfileLoadKeepsPreviousValues", TestRejectedHelmetProfileLoadKeepsPreviousValues);
 	Run("TestShippedProfilesFileCarriesADefaultBlock", TestShippedProfilesFileCarriesADefaultBlock);
 	Run("TestHelmetProfilesRejectDuplicates", TestHelmetProfilesRejectDuplicates);
-	Run("TestProceduralSpringStartsAtRest", TestProceduralSpringStartsAtRest);
-	Run("TestProceduralSpringLagsAcceleration", TestProceduralSpringLagsAcceleration);
-	Run("TestProceduralSpringIgnoresConstantVelocity", TestProceduralSpringIgnoresConstantVelocity);
-	Run("TestProceduralSpringProducesVisibleWalkingImpulse", TestProceduralSpringProducesVisibleWalkingImpulse);
-	Run("TestProceduralSpringRespectsConeLimit", TestProceduralSpringRespectsConeLimit);
-	Run("TestProceduralSpringSettlesAndResetsOnDiscontinuity", TestProceduralSpringSettlesAndResetsOnDiscontinuity);
 	Run("TestRetiredSettingKeysAreDetected", TestRetiredSettingKeysAreDetected);
 	Run("TestShippedSettingsFileIsLoadTimeOnly", TestShippedSettingsFileIsLoadTimeOnly);
 	Run("TestUISchemaDefaultsMatchRuntimeDefaults", TestUISchemaDefaultsMatchRuntimeDefaults);

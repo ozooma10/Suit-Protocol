@@ -47,28 +47,13 @@ The two helmet visuals never share identity or lifetime:
   stable state is the source of truth: unsealed means visible, sealed means
   absent. Swap cues briefly suspend or resume it at the animation handoff, while
   `Finish`, rollback, and reconciliation always reassert the stable result.
-- While stowed, a bounded damped spring produces a world-horizontal inertial
-  rotation driven by live `C_Hips` motion. The rotation is conjugated into the
-  current pelvis-local frame and layered over the authored profile transform,
-  so the anchor follows the body without Euler interpolation or flip-prone
-  animation keys. Teleports and long tick gaps reset the simulation.
-- The solver models a pendulum hanging from the pelvis, so its rest target is
-  always zero and the *change* in low-pass-filtered anchor velocity is injected
-  straight into angular velocity (`ProceduralSpring::Update`). This replaced an
-  earlier model that moved the rest target by smoothed acceleration and
-  integrated the impulse away twice. Two consequences to preserve:
-  - `movementResponse` changed units with that rework. Its default moved from
-    `0.035` (the pre-migration `settings.json` value) to `0.55`; it is the only
-    migrated default that is not identical, and
-    `TestUISchemaDefaultsMatchPreMigrationSettingsFile` pins it as an explicit
-    exception.
-  - `_filteredVelocity` is seeded from the FIRST measured velocity after every
-    reset, never from zero. Seeded at zero, the frame after a reset reads the
-    anchor's whole current speed as a velocity change and injects a large false
-    impulse — a reset while sprinting (equipment change, 3D rebuild, load, hitch
-    longer than `resetDeltaSeconds`) slammed the helmet to the cone limit at
-    constant velocity, where a pendulum must hang still.
-    `TestProceduralSpringIgnoresConstantVelocity` guards this.
+- The stow is rigid: the clone sits at the authored profile transform under
+  `C_Hips` and inherits pelvis and body animation, and nothing writes
+  `local.rotate` per frame. An earlier release layered a procedural damped
+  spring over that rest pose to make the helmet swing like a pendulum. It was
+  removed in full — solver, settings, UI group and presets — because it never
+  looked right in motion. Do not reintroduce a per-frame rotation write here
+  without a visual bar it has actually cleared.
 
 The persistent owner retains its exact cloned `NiAVObject` and player 3D root.
 Cleanup removes only that pointer from its recorded parent. An equipment change
@@ -165,10 +150,10 @@ Two consequences when re-deriving a value:
 
 - Inverting a rotation reverses composition order, so a pre-correction
   multi-axis triple does **not** convert by negating each angle. Re-derive it.
-- The transpose is deliberately not inside `RotationFromRadians`. The procedural
-  swing feeds that directly and composes its own result; whether the swing's
-  `parentRotation` conjugation wants the same correction is untested, and its
-  tuning was not part of this change.
+- The transpose is deliberately not inside `RotationFromRadians`, which stays
+  the uncorrected textbook builder. `RotationFromDegrees` is the single place
+  the authoring convention is applied, so a future caller that needs the raw
+  matrix does not have to undo a hidden correction.
 
 Do not "fix" an authored angle by flipping its sign in the file. If a new angle
 comes out mirrored, the convention regressed, and the fix belongs in
@@ -227,8 +212,9 @@ of truth for a user who never opens the menu.
 two together, and `TestShippedSettingsFileIsLoadTimeOnly` pins the shipped file.
 Those two alone would let both sides drift together in one commit, so
 `TestUISchemaDefaultsMatchPreMigrationSettingsFile` is the outside anchor: a
-literal table of the values `settings.json` shipped before the migration, with
-`proxy.spring.movementResponse` called out as the single deliberate exception.
+literal table of the values `settings.json` shipped before the migration. The
+`proxy.spring.*` rows are gone from it along with the feature; every surviving
+migrated default is identical to the pre-migration file.
 
 `CHECK` failures in that suite are non-fatal by design — the harness records the
 failure, aborts only the current test, and exits nonzero at the end. An earlier
@@ -273,14 +259,12 @@ defaults have to be the real shipped behavior rather than placeholders, and it i
 a further reason not to add a startup action that depends on the user's stored
 values already being present.
 
-Three fields are edge-triggered rather than merely assigned. The first two live
-in `StarfieldRuntime::ApplySettings`: `LoadHelmetProfiles()` early-returns while
+Two fields are edge-triggered rather than merely assigned. The first lives in
+`StarfieldRuntime::ApplySettings`: `LoadHelmetProfiles()` early-returns while
 the proxy is disabled, so enabling it at runtime must reload profiles or every
-helmet silently falls back to the default placement; and `TickStowSpring()`
-returns before writing `local.rotate`, so disabling the spring at runtime must
-restore the authored rest rotation or the stowed helmet freezes at its last tilt.
+helmet silently falls back to the default placement.
 
-The third is `behavior.autoUnsealWhenSafe`, handled in the
+The second is `behavior.autoUnsealWhenSafe`, handled in the
 `ApplySettingsCommand` arm itself. It is otherwise read only when the
 environment *changes*, so turning it on from the settings menu while already in
 a safe area would do nothing until some external mod drove a full unsafe → safe

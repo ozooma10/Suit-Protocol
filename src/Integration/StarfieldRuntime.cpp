@@ -98,10 +98,6 @@ namespace SuitProtocol
 		// while an authored Rx(+90) needed Rx(-90) in the file to match Studio's
 		// Rx(+90). Transposing (= inverting, for a pure rotation) is what makes
 		// an authored angle mean the same thing on both sides.
-		//
-		// Deliberately NOT applied inside RotationFromRadians: the procedural
-		// swing feeds that directly and composes its own result, and its tuning
-		// is not part of this correction.
 		[[nodiscard]] RE::NiMatrix3 RotationFromDegrees(
 			const std::array<float, 3>& a_rotation)
 		{
@@ -636,10 +632,6 @@ namespace SuitProtocol
 		}
 
 		_proxyLocation = a_location;
-		if (a_location == ProxyLocation::kStow) {
-			_stowRestAttachment = a_attachment;
-		}
-		ResetStowSpring();
 		// DrainCommands invokes maintenance in the same tick. Wait through that
 		// call and one subsequent game frame so the renderer populates world.
 		_proxyTransformLogDelay = 2;
@@ -743,71 +735,6 @@ namespace SuitProtocol
 		_proxyHelmetForm = 0;
 		_proxyLocation = ProxyLocation::kDestroyed;
 		_proxyTransformLogDelay = 0;
-		ResetStowSpring();
-	}
-
-	void StarfieldRuntime::ResetStowSpring()
-	{
-		_stowSpring.Reset();
-		_stowSpringTimestamp = {};
-		_stowSpringClockInitialized = false;
-		// _stowSpringMotionConfirmed is deliberately NOT cleared: it gates a
-		// one-shot bring-up diagnostic for the process, and this function runs
-		// on every proxy (re)creation, teleport, hitch and equipment change.
-	}
-
-	void StarfieldRuntime::TickStowSpring()
-	{
-		if (!_settings.helmetDangleEnabled ||
-		    !_proxy ||
-		    _proxyLocation != ProxyLocation::kStow) {
-			return;
-		}
-
-		auto* parent = OSF::RE::GetParent(_proxy.get());
-		if (!parent) {
-			ResetStowSpring();
-			return;
-		}
-
-		const auto now = std::chrono::steady_clock::now();
-		const SpringPoint anchor{
-			parent->world.translate.x,
-			parent->world.translate.y,
-			parent->world.translate.z
-		};
-		if (!_stowSpringClockInitialized) {
-			_stowSpringTimestamp = now;
-			_stowSpringClockInitialized = true;
-			(void) _stowSpring.Update(0.0F, anchor, _settings.helmetDangle);
-			return;
-		}
-
-		const float deltaSeconds =
-			std::chrono::duration<float>(now - _stowSpringTimestamp).count();
-		_stowSpringTimestamp = now;
-		const auto angles = _stowSpring.Update(
-			deltaSeconds, anchor, _settings.helmetDangle);
-		const float swingRadians = std::hypot(
-			angles.xRadians, angles.yRadians);
-		if (!_stowSpringMotionConfirmed &&
-		    swingRadians > 1.0F * kDegreesToRadians) {
-			_stowSpringMotionConfirmed = true;
-			REX::INFO("[Proxy] procedural stow spring active: {:.2f} degree swing",
-				swingRadians / kDegreesToRadians);
-		}
-
-		// The solver produces a world-horizontal inertial rotation. Conjugating
-		// by the live pelvis orientation converts that rotation into C_Hips local
-		// space before it is layered over the authored rest transform.
-		const auto worldSwing = RotationFromRadians({
-			angles.xRadians, angles.yRadians, 0.0F
-		});
-		const auto parentRotation = parent->world.rotate;
-		const auto localSwing =
-			parentRotation.Transpose() * worldSwing * parentRotation;
-		_proxy->local.rotate =
-			localSwing * RotationFromDegrees(_stowRestAttachment.rotation);
 	}
 
 	void StarfieldRuntime::TickProxyMaintenance()
@@ -857,8 +784,6 @@ namespace SuitProtocol
 			return;
 		}
 
-		TickStowSpring();
-
 		if (_proxyTransformLogDelay > 0 && --_proxyTransformLogDelay == 0) {
 			auto* parent = OSF::RE::GetParent(_proxy.get());
 			if (!parent || !_proxyActorRoot) {
@@ -883,12 +808,11 @@ namespace SuitProtocol
 	}
 
 	// Live-apply of the OSF-UI-owned subset. Most fields are read per use and
-	// need nothing but the assignment; two are edge-triggered and would leave
+	// need nothing but the assignment; one is edge-triggered and would leave
 	// the stow visibly wrong without explicit handling.
 	void StarfieldRuntime::ApplySettings(const LiveSettings& a_live)
 	{
 		const bool proxyWas = _settings.helmetProxyEnabled;
-		const bool dangleWas = _settings.helmetDangleEnabled;
 
 		// Assigns only the OSF-UI-owned subset; the four load-time strings
 		// resolved at Initialize() are untouched by construction.
@@ -907,15 +831,6 @@ namespace SuitProtocol
 			// proxy restores the stow without a reconcile. EnsureProxy()
 			// already refuses while the flag is off, so the maintenance retry
 			// path stays inert meanwhile.
-		}
-
-		if (dangleWas && !_settings.helmetDangleEnabled &&
-		    _proxy && _proxyLocation == ProxyLocation::kStow) {
-			// TickStowSpring returns before writing local.rotate, so without
-			// this the helmet freezes at last frame's tilt forever.
-			_proxy->local.rotate =
-				RotationFromDegrees(_stowRestAttachment.rotation);
-			ResetStowSpring();
 		}
 	}
 

@@ -65,8 +65,6 @@ namespace SuitProtocol
 		[[nodiscard]] bool DetachProxy();
 		void ApplyTransform(
 			RE::NiAVObject& a_object, const ProxyAttachment& a_attachment) const;
-		void ResetStowSpring();
-		void TickStowSpring();
 		void AcquireOSF();
 
 		Settings                       _settings;
@@ -89,13 +87,6 @@ namespace SuitProtocol
 		std::uint32_t                 _proxyHelmetForm{ 0 };
 		ProxyLocation                 _proxyLocation{ ProxyLocation::kDestroyed };
 		std::uint8_t                  _proxyTransformLogDelay{ 0 };
-		ProxyAttachment               _stowRestAttachment;
-		ProceduralSpring              _stowSpring;
-		std::chrono::steady_clock::time_point _stowSpringTimestamp;
-		bool                           _stowSpringClockInitialized{ false };
-		// One-shot for the process, not per proxy: ResetStowSpring() must leave
-		// it set or the bring-up line repeats on every fast travel and hitch.
-		bool                           _stowSpringMotionConfirmed{ false };
 	};
 }
 

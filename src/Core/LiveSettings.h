@@ -1,6 +1,5 @@
 #pragma once
 
-#include "Core/ProceduralSpring.h"
 #include "Core/Types.h"
 
 namespace SuitProtocol
@@ -25,8 +24,6 @@ namespace SuitProtocol
 		float fullAnimationSpeed{ 1.0F };
 		float quickAnimationSpeed{ 3.5F };
 		bool  helmetProxyEnabled{ true };
-		bool  helmetDangleEnabled{ true };
-		ProceduralSpringSettings helmetDangle;
 
 		bool operator==(const LiveSettings&) const = default;
 	};

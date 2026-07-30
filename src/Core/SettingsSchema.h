@@ -17,34 +17,8 @@ namespace SuitProtocol
   "id": "osf.suit-protocol",
   "title": "Suit Protocol",
   "description": "Transactional, render-only helmet sealing and the stowed-helmet visual.",
-  "version": 2,
+  "version": 3,
   "targetVersion": "1.5.0",
-  "presets": [
-    {
-      "id": "stow-subdued",
-      "label": "Subdued stow",
-      "description": "Tight, quickly settling helmet motion.",
-      "values": {
-        "proxy.spring.stiffness": 34.0,
-        "proxy.spring.damping": 9.0,
-        "proxy.spring.movementResponse": 0.3,
-        "proxy.spring.accelerationSmoothing": 16.0,
-        "proxy.spring.maxAngleDegrees": 12.0
-      }
-    },
-    {
-      "id": "stow-lively",
-      "label": "Lively stow",
-      "description": "Loose, wide helmet swing.",
-      "values": {
-        "proxy.spring.stiffness": 16.0,
-        "proxy.spring.damping": 4.5,
-        "proxy.spring.movementResponse": 0.85,
-        "proxy.spring.accelerationSmoothing": 9.0,
-        "proxy.spring.maxAngleDegrees": 30.0
-      }
-    }
-  ],
   "pages": [
     { "id": "general", "label": "General" },
     { "id": "stow", "label": "Stowed helmet" }
@@ -188,120 +162,6 @@ namespace SuitProtocol
           "default": true,
           "label": "Show the stowed helmet",
           "hint": "Attaches a copy of the equipped helmet to the hip while the helmet is unsealed. Turning this off removes it immediately."
-        },
-        {
-          "key": "proxy.spring.enabled",
-          "type": "bool",
-          "default": true,
-          "enabledWhen": { "key": "proxy.enabled", "truthy": true },
-          "label": "Procedural motion",
-          "hint": "Lets the stowed helmet lag behind pelvis movement instead of sitting rigid. Turning this off restores the authored rest pose."
-        }
-      ]
-    },
-    {
-      "id": "spring",
-      "label": "Motion tuning",
-      "page": "stow",
-      "collapsed": true,
-      "visibleWhen": { "key": "proxy.enabled", "truthy": true },
-      "settings": [
-        {
-          "type": "note",
-          "id": "spring.note",
-          "style": "info",
-          "text": "Advanced tuning for the stowed helmet's procedural swing. The **Subdued** and **Lively** presets are good starting points."
-        },
-        {
-          "key": "proxy.spring.stiffness",
-          "type": "float",
-          "default": 24.0,
-          "min": 1.0,
-          "max": 80.0,
-          "step": 0.5,
-          "widget": "slider",
-          "format": { "decimals": 1 },
-          "enabledWhen": { "key": "proxy.spring.enabled", "truthy": true },
-          "label": "Stiffness",
-          "hint": "How strongly the helmet is pulled back to its rest pose. Higher settles faster."
-        },
-        {
-          "key": "proxy.spring.damping",
-          "type": "float",
-          "default": 6.5,
-          "min": 0.5,
-          "max": 30.0,
-          "step": 0.1,
-          "widget": "slider",
-          "format": { "decimals": 1 },
-          "enabledWhen": { "key": "proxy.spring.enabled", "truthy": true },
-          "label": "Damping",
-          "hint": "How much bounce is removed. Higher stops the swing sooner."
-        },
-        {
-          "key": "proxy.spring.movementResponse",
-          "type": "float",
-          "default": 0.55,
-          "min": 0.0,
-          "max": 2.0,
-          "step": 0.01,
-          "widget": "slider",
-          "format": { "decimals": 2 },
-          "enabledWhen": { "key": "proxy.spring.enabled", "truthy": true },
-          "label": "Movement response",
-          "hint": "How hard a change in pelvis velocity kicks the helmet. 0 leaves it still."
-        },
-        {
-          "key": "proxy.spring.accelerationSmoothing",
-          "type": "float",
-          "default": 12.0,
-          "min": 1.0,
-          "max": 60.0,
-          "step": 0.5,
-          "widget": "slider",
-          "format": { "decimals": 1 },
-          "enabledWhen": { "key": "proxy.spring.enabled", "truthy": true },
-          "label": "Acceleration smoothing",
-          "hint": "How quickly movement impulses are accepted. Higher reacts sooner but is jumpier."
-        },
-        {
-          "key": "proxy.spring.maxAngleDegrees",
-          "type": "float",
-          "default": 22.0,
-          "min": 0.0,
-          "max": 60.0,
-          "step": 1.0,
-          "widget": "slider",
-          "format": { "suffix": " deg", "decimals": 0 },
-          "enabledWhen": { "key": "proxy.spring.enabled", "truthy": true },
-          "label": "Maximum swing",
-          "hint": "Hard cone the swing is clamped to. 0 pins the helmet to its rest pose."
-        },
-        {
-          "key": "proxy.spring.teleportDistance",
-          "type": "float",
-          "default": 2.0,
-          "min": 0.1,
-          "max": 50.0,
-          "step": 0.1,
-          "widget": "slider",
-          "format": { "decimals": 2 },
-          "enabledWhen": { "key": "proxy.spring.enabled", "truthy": true },
-          "label": "Teleport threshold",
-          "hint": "Anchor jump per frame, in game units, treated as a teleport. The spring resets instead of swinging wildly."
-        },
-        {
-          "key": "proxy.spring.resetDeltaSeconds",
-          "type": "float",
-          "default": 0.25,
-          "min": 0.05,
-          "max": 1.0,
-          "step": 0.01,
-          "widget": "slider",
-          "format": { "suffix": " s", "decimals": 2 },
-          "enabledWhen": { "key": "proxy.spring.enabled", "truthy": true },
-          "label": "Frame-gap reset",
-          "hint": "Frame gap longer than this is treated as a hitch or a load, and the spring resets."
         }
       ]
     }

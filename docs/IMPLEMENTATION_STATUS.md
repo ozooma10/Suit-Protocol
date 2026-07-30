@@ -14,7 +14,7 @@
 | Helmet profile parsing | Implemented and unit tested | Per-form classification and hand/stow transforms |
 | Actual helmet proxy | `Clone3D` feasibility spike implemented | Exact ownership, hand/stow attachment, cleanup, debug commands; ARMA fallback remains |
 | Equipment/3D invalidation | Implemented for owned proxy | Destroys proxy when helmet or player root changes |
-| Hip stow | Implemented | `C_Hips` placement plus bounded procedural spring (pendulum model: velocity-change impulse, rest target zero); per-helmet placement tuning remains available |
+| Hip stow | Implemented | Rigid `C_Hips` placement inheriting pelvis animation; per-helmet placement tuning remains available |
 | Player-ship ramp anticipation | Implemented, needs in-game validation | Payload-less native ramp event is gated to the current ship observed in space; generic doors remain untouched |
 | First-person visor/audio | Not started | Feedback cues already exist |
 | Flashlight preservation | Snapshot seam only | Needs verified native access |
