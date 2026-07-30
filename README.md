@@ -10,6 +10,12 @@ every interruption to a valid state.
 - Native `UNSEALED → SEALING → SEALED → UNSEALING` state machine.
 - Priority-aware requests and decisive critical sealing.
 - Patient automatic unsealing with a configurable safe-area dwell.
+- Explicit `UNKNOWN` / `BREATHABLE` / `EXPOSED` environment state. Automatic
+  unsealing requires confirmed breathable; the manual toggle only refuses when
+  the environment was actually reported exposed (and the advanced guard is on).
+- Persistent manual overrides: ordinary game policy cannot immediately undo a
+  player choice; exposure, ramp anticipation, loading, or reconciliation clears
+  the override.
 - Cue-gated commit, pre-commit rollback, post-commit finalization, stale-event
   rejection, and idempotent cleanup.
 - Render-only helmet control through
@@ -19,6 +25,10 @@ every interruption to a valid state.
   alone while the scene role's named `"mask": "upperBody"` drives only the
   arm/chest/head chain — movement stays engine-driven and the transition plays
   over walking or running instead of fighting it.
+- Player-availability gating for loading, paused menus, dialogue, furniture,
+  death, combat, drawn/aimed weapons, and other OSF scenes. A transient block
+  rolls an uncommitted transition back and retries it once the player is
+  available again.
 - Follow-Game observation: an external display-policy change is restored,
   animated, and committed.
 - Player-ship ramp-down anticipation: after the current ship has been observed
@@ -58,8 +68,9 @@ animation assets.
 - Authored helmet handling animations.
 - Generic airlock registration for non-ship doors.
 - Verified flashlight state access, Wwise audio, and visor overlay.
-- Automatic environment classification. External callers can already feed the
-  safety state through `SuitProtocolNative.SetEnvironmentUnsafe`.
+- Automatic environment classification. External callers can feed the explicit
+  state through `SuitProtocolNative.SetEnvironmentState`; the older
+  `SetEnvironmentUnsafe` boolean remains compatible.
 
 The remaining engine-sensitive work is isolated behind runtime interfaces; none
 requires changing the tested transaction logic.
@@ -194,10 +205,21 @@ console without an ESM:
 
 ```text
 cgf "SuitProtocolNative.ToggleManual"
+cgf "SuitProtocolNative.SetEnvironmentState" 0
+cgf "SuitProtocolNative.SetEnvironmentState" 1
+cgf "SuitProtocolNative.SetEnvironmentState" 2
 cgf "SuitProtocolNative.SetEnvironmentUnsafe" true
 cgf "SuitProtocolNative.SetEnvironmentUnsafe" false
 cgf "SuitProtocolNative.ForceReconciliation"
+cgf "SuitProtocolNative.DebugDumpProtocol"
 ```
+
+Run `DebugDumpProtocol` at any point. The `[ProtocolDump]` log lines report the
+stable, desired, visual, active, and pending states; environment and manual
+override; the exact availability blocker; and the policy settings that control
+the next decision.
+When invoked from the console, it also writes one automatic follow-up after the
+console closes so `MENU` does not hide an underlying gameplay blocker.
 
 Proxy testing is independent of OSF animation playback:
 
@@ -208,14 +230,32 @@ cgf "SuitProtocolNative.DebugStowProxy"
 cgf "SuitProtocolNative.DebugClearProxies"
 ```
 
+Performance is measured continuously: any game-thread frame where the plugin
+spends 1 ms or more writes an attributed `[Perf] slow frame` breakdown to the
+log the moment it happens, and
+
+```text
+cgf "SuitProtocolNative.DebugDumpPerf"
+```
+
+dumps the cumulative per-zone summary (worst frame included) and resets the
+counters, so dump–act–dump brackets a single action such as one helmet unseal.
+See "Performance validation" in
+[`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md).
+
 Run `DebugDumpHelmet` first. The SFSE log reports the resolved helmet FormID,
 classification, transforms, ARMA model paths, and precise failure reason. The
 initial `Clone3D` spike intentionally does not fabricate inventory objects or
 load unknown model resources. If it reports that `Clone3D` returned no visual,
 the helmet needs the later ARMA-model loading path.
 
-`SetEnvironmentUnsafe(true)` always schedules a critical seal. With the default
-OSF UI settings, becoming safe does not automatically unseal.
+Environment state `0` is unknown, `1` is breathable, and `2` is exposed.
+Unknown never permits automatic unsealing but never blocks the manual toggle.
+Exposed always schedules a critical seal, and blocks manual unsealing while
+"Refuse to unseal while unsafe" is on.
+The compatibility call `SetEnvironmentUnsafe(true)` means exposed and `false`
+means breathable. With the default OSF UI settings, becoming breathable does
+not automatically unseal.
 
 For ramp anticipation, fly the current player ship, land with the helmet
 unsealed, and wait for the ramp to lower. The log should report

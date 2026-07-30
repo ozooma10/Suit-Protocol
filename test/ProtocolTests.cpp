@@ -3,6 +3,7 @@
 #include "Core/RampDownAnticipation.h"
 #include "Core/SettingsBridge.h"
 #include "Core/SettingsSchema.h"
+#include "Util/FrameProfiler.h"
 
 #include <nlohmann/json.hpp>
 
@@ -190,7 +191,18 @@ namespace
 	{
 		return Context{
 			.nowSeconds = time,
-			.environmentUnsafe = unsafe,
+			.environment = unsafe ? EnvironmentClass::kExposed : EnvironmentClass::kBreathable,
+			.playerStable = stable,
+			.animationAvailable = animation,
+			.loading = false
+		};
+	}
+
+	Context UnknownCtx(double time, bool stable = true, bool animation = true)
+	{
+		return Context{
+			.nowSeconds = time,
+			.environment = EnvironmentClass::kUnknown,
 			.playerStable = stable,
 			.animationAvailable = animation,
 			.loading = false
@@ -314,6 +326,10 @@ namespace
 		protocol.Tick(Ctx(1.0));
 		const auto active = protocol.GetStatus();
 		CHECK(active.transitioning);
+		CHECK(active.active.has_value());
+		CHECK(active.active->reason == RequestReason::kAnticipatedExposure);
+		CHECK(active.active->priority == Priority::kMediumHigh);
+		CHECK(!active.pending.has_value());
 		CHECK(active.phase == Phase::kSealing);
 		CHECK(active.stable == TargetState::kUnsealed);
 		CHECK(!runtime.visualSealed);
@@ -408,6 +424,195 @@ namespace
 		CHECK(runtime.events.back() == "EXTERNAL ENVIRONMENT UNSAFE");
 	}
 
+	void TestUnknownEnvironmentNeverStartsAutomaticUnseal()
+	{
+		FakeRuntime runtime;
+		runtime.visualSealed = true;
+		Protocol protocol{ runtime, ProtocolConfig{ .safeDwellSeconds = 0.0 } };
+		protocol.Reconcile(TargetState::kSealed);
+		protocol.Submit(Request{
+			.target = TargetState::kUnsealed,
+			.reason = RequestReason::kAutomaticSafeArea,
+			.priority = Priority::kLow,
+			.style = AnimationStyle::kInstant
+		});
+		protocol.Tick(UnknownCtx(10.0));
+
+		const auto status = protocol.GetStatus();
+		CHECK(status.stable == TargetState::kSealed);
+		CHECK(status.pending.has_value());
+		CHECK(!status.transitioning);
+	}
+
+	void TestUnknownManualUnsealIsAllowed()
+	{
+		// UNKNOWN was never reported unsafe: the explicit player toggle works
+		// even with the default rejectUnsafeUnseal guard enabled.
+		FakeRuntime runtime;
+		runtime.visualSealed = true;
+		Protocol protocol{ runtime };
+		protocol.Reconcile(TargetState::kSealed);
+		protocol.Submit(Request{
+			.target = TargetState::kUnsealed,
+			.reason = RequestReason::kManual,
+			.priority = Priority::kHigh,
+			.style = AnimationStyle::kInstant
+		});
+		protocol.Tick(UnknownCtx(1.0));
+
+		const auto status = protocol.GetStatus();
+		CHECK(status.stable == TargetState::kUnsealed);
+		CHECK(!status.pending.has_value());
+		CHECK(status.manualOverride.has_value());
+		CHECK(*status.manualOverride == TargetState::kUnsealed);
+	}
+
+	void TestUnknownManualUnsealAllowedWhenGuardDisabled()
+	{
+		FakeRuntime runtime;
+		runtime.visualSealed = true;
+		Protocol protocol{ runtime,
+			ProtocolConfig{ .rejectUnsafeUnseal = false } };
+		protocol.Reconcile(TargetState::kSealed);
+		protocol.Submit(Request{
+			.target = TargetState::kUnsealed,
+			.reason = RequestReason::kManual,
+			.priority = Priority::kHigh,
+			.style = AnimationStyle::kInstant
+		});
+		protocol.Tick(UnknownCtx(1.0));
+
+		const auto status = protocol.GetStatus();
+		CHECK(status.stable == TargetState::kUnsealed);
+		CHECK(!status.pending.has_value());
+		CHECK(status.manualOverride.has_value());
+		CHECK(*status.manualOverride == TargetState::kUnsealed);
+	}
+
+	void TestExternalPolicyUnsealWaitsForDwell()
+	{
+		FakeRuntime runtime;
+		runtime.visualSealed = true;
+		Protocol protocol{ runtime, ProtocolConfig{ .safeDwellSeconds = 1.5 } };
+		protocol.Reconcile(TargetState::kSealed);
+		protocol.Submit(Request{
+			.target = TargetState::kUnsealed,
+			.reason = RequestReason::kExternalPolicy,
+			.priority = Priority::kMedium,
+			.style = AnimationStyle::kFull
+		});
+		protocol.Tick(Ctx(10.0));
+		CHECK(!protocol.GetStatus().transitioning);
+		protocol.Tick(Ctx(11.4));
+		CHECK(!protocol.GetStatus().transitioning);
+		protocol.Tick(Ctx(11.6));
+		CHECK(protocol.GetStatus().transitioning);
+		CHECK(protocol.GetStatus().phase == Phase::kUnsealing);
+	}
+
+	void TestManualOverrideBlocksAmbientPolicy()
+	{
+		FakeRuntime runtime;
+		runtime.visualSealed = true;
+		Protocol protocol{ runtime };
+		protocol.Reconcile(TargetState::kSealed);
+		protocol.Submit(Request{
+			.target = TargetState::kUnsealed,
+			.reason = RequestReason::kManual,
+			.priority = Priority::kHigh,
+			.style = AnimationStyle::kInstant
+		});
+		protocol.Tick(Ctx(1.0));
+		const auto afterManual = protocol.GetStatus();
+		CHECK(afterManual.stable == TargetState::kUnsealed);
+		CHECK(afterManual.manualOverride == TargetState::kUnsealed);
+
+		protocol.Submit(Request{
+			.target = TargetState::kSealed,
+			.reason = RequestReason::kExternalPolicy,
+			.priority = Priority::kMedium,
+			.style = AnimationStyle::kInstant
+		});
+		const auto status = protocol.GetStatus();
+		CHECK(status.stable == TargetState::kUnsealed);
+		CHECK(status.desired == TargetState::kUnsealed);
+		CHECK(!status.pending.has_value());
+	}
+
+	void TestSafetyClearsManualOverride()
+	{
+		FakeRuntime runtime;
+		runtime.visualSealed = true;
+		Protocol protocol{ runtime };
+		protocol.Reconcile(TargetState::kSealed);
+		protocol.Submit(Request{
+			.target = TargetState::kUnsealed,
+			.reason = RequestReason::kManual,
+			.priority = Priority::kHigh,
+			.style = AnimationStyle::kInstant
+		});
+		protocol.Tick(Ctx(1.0));
+		CHECK(protocol.GetStatus().manualOverride == TargetState::kUnsealed);
+		protocol.Submit(Request{
+			.target = TargetState::kSealed,
+			.reason = RequestReason::kUnsafeEnvironment,
+			.priority = Priority::kCritical,
+			.style = AnimationStyle::kQuick
+		});
+		protocol.Tick(Ctx(2.0, true, false));
+		const auto status = protocol.GetStatus();
+		CHECK(status.stable == TargetState::kSealed);
+		CHECK(!status.manualOverride.has_value());
+		CHECK(runtime.visualSealed);
+	}
+
+	void TestReconciliationClearsManualOverride()
+	{
+		FakeRuntime runtime;
+		runtime.visualSealed = true;
+		Protocol protocol{ runtime };
+		protocol.Reconcile(TargetState::kSealed);
+		protocol.Submit(Request{
+			.target = TargetState::kUnsealed,
+			.reason = RequestReason::kManual,
+			.priority = Priority::kHigh,
+			.style = AnimationStyle::kInstant
+		});
+		protocol.Tick(Ctx(1.0));
+		CHECK(protocol.GetStatus().manualOverride == TargetState::kUnsealed);
+		protocol.Reconcile(TargetState::kSealed);
+		const auto status = protocol.GetStatus();
+		CHECK(status.stable == TargetState::kSealed);
+		CHECK(status.desired == TargetState::kSealed);
+		CHECK(!status.pending.has_value());
+		CHECK(!status.manualOverride.has_value());
+	}
+
+	void TestTransientAvailabilityInterruptRetriesPreCommit()
+	{
+		FakeRuntime runtime;
+		Protocol protocol{ runtime };
+		protocol.Reconcile(TargetState::kUnsealed);
+		protocol.Submit(Request{
+			.target = TargetState::kSealed,
+			.reason = RequestReason::kManual,
+			.priority = Priority::kHigh,
+			.style = AnimationStyle::kFull
+		});
+		protocol.Tick(Ctx(1.0));
+		CHECK(protocol.GetStatus().transitioning);
+		protocol.Interrupt(InterruptReason::kMenu, false);
+		const auto interrupted = protocol.GetStatus();
+		CHECK(!interrupted.transitioning);
+		CHECK(interrupted.stable == TargetState::kUnsealed);
+		CHECK(interrupted.pending.has_value());
+		protocol.Tick(Ctx(1.2, false, false));
+		CHECK(!protocol.GetStatus().transitioning);
+		protocol.Tick(Ctx(1.5));
+		CHECK(protocol.GetStatus().transitioning);
+		CHECK(protocol.GetStatus().phase == Phase::kSealing);
+	}
+
 	void TestSceneFailureFallsBack()
 	{
 		FakeRuntime runtime;
@@ -451,11 +656,19 @@ namespace
 		Protocol protocol{ runtime };
 		protocol.Reconcile(TargetState::kUnsealed);
 		CHECK(runtime.stowedHelmetVisible);
+		protocol.Submit(Request{
+			.target = TargetState::kUnsealed,
+			.reason = RequestReason::kManual,
+			.priority = Priority::kHigh,
+			.style = AnimationStyle::kInstant
+		});
+		CHECK(protocol.GetStatus().manualOverride == TargetState::kUnsealed);
 		auto loading = Ctx(1.0);
 		loading.loading = true;
 		protocol.Tick(loading);
 		CHECK(!runtime.stowedHelmetVisible);
 		CHECK(protocol.GetStatus().phase == Phase::kReconciling);
+		CHECK(!protocol.GetStatus().manualOverride.has_value());
 		protocol.Reconcile(TargetState::kUnsealed);
 		CHECK(runtime.stowedHelmetVisible);
 	}
@@ -601,7 +814,7 @@ namespace
 
 		std::string script;
 		CHECK(ReadFileText(root / "authoring" / "build_blender_scene.py", script));
-		CHECK(Contains(script, "retime_action()"));
+		CHECK(script.find("retime_action()") != std::string::npos);
 		CHECK(Matches(PythonConstant(script, "HAND_TRANSLATION"), expected.hand.position));
 		CHECK(Matches(PythonConstant(script, "HAND_ROTATION_DEG"), expected.hand.rotation));
 		CHECK(Matches(PythonConstant(script, "HAND_SCALE"), expected.hand.scale));
@@ -1147,6 +1360,97 @@ namespace
 			UISettingApply::kBadValue);
 		CHECK(settings.rampDownAnticipationEnabled);
 	}
+
+	void TestFrameProfilerAccumulatesZoneStats()
+	{
+		FrameProfiler profiler{ 1.0 };
+
+		profiler.BeginFrameAt(0.0);
+		profiler.Record(PerfZone::kProxyClone, 2.0);
+		profiler.Record(PerfZone::kProxyClone, 3.0);
+		profiler.Record(PerfZone::kDrainCommands, 0.5);
+		CHECK(profiler.EndFrameAt(6.0) == 6.0);
+
+		const auto& clone = profiler.Zone(PerfZone::kProxyClone);
+		CHECK(clone.calls == 2);
+		CHECK(clone.totalMs == 5.0);
+		CHECK(clone.maxMs == 3.0);
+		CHECK(profiler.Frames() == 1);
+
+		// Zone stats keep accumulating for work recorded outside a frame,
+		// but must not corrupt the last-frame breakdown.
+		profiler.Record(PerfZone::kProxyClone, 7.0);
+		CHECK(profiler.Zone(PerfZone::kProxyClone).calls == 3);
+		CHECK(profiler.Zone(PerfZone::kProxyClone).maxMs == 7.0);
+		CHECK(profiler.Frames() == 1);
+	}
+
+	void TestFrameProfilerSpikeAndWorstFrame()
+	{
+		FrameProfiler profiler{ 1.0 };
+
+		profiler.BeginFrameAt(0.0);
+		profiler.Record(PerfZone::kProtocolTick, 0.2);
+		CHECK(profiler.EndFrameAt(0.25) == 0.25);
+		CHECK(profiler.Spikes() == 0);
+
+		profiler.BeginFrameAt(10.0);
+		profiler.Record(PerfZone::kDrainCommands, 4.5);
+		profiler.Record(PerfZone::kProxyClone, 4.0);
+		CHECK(profiler.EndFrameAt(15.0) == 5.0);
+		CHECK(profiler.Spikes() == 1);
+		CHECK(profiler.WorstFrameMs() == 5.0);
+
+		// A later cheaper frame must not displace the worst-frame snapshot.
+		profiler.BeginFrameAt(20.0);
+		profiler.EndFrameAt(20.5);
+		CHECK(profiler.Frames() == 3);
+		CHECK(profiler.WorstFrameMs() == 5.0);
+
+		// The breakdown names the zones so a log reader can attribute the
+		// spike, and "other" carries the unattributed remainder of the
+		// phase zones (5.0 total - 4.5 drain; the clone nests inside).
+		const std::string last = profiler.FormatLastFrame();
+		CHECK(last.find("total 0.500 ms") != std::string::npos);
+		const auto summary = profiler.SummaryLines();
+		CHECK(summary.size() >= 3);
+		CHECK(summary[1].find("drainCommands 4.500") != std::string::npos);
+		CHECK(summary[1].find("proxyClone 4.000") != std::string::npos);
+		CHECK(summary[1].find("other 0.500") != std::string::npos);
+
+		bool sawCloneRow = false;
+		for (const auto& line : summary) {
+			if (line.starts_with("zone proxyClone:")) {
+				sawCloneRow = true;
+				CHECK(line.find("calls 1") != std::string::npos);
+				CHECK(line.find("max 4.000 ms") != std::string::npos);
+			}
+		}
+		CHECK(sawCloneRow);
+	}
+
+	void TestFrameProfilerResetClears()
+	{
+		FrameProfiler profiler{ 1.0 };
+		profiler.BeginFrameAt(0.0);
+		profiler.Record(PerfZone::kSceneStart, 3.0);
+		profiler.EndFrameAt(4.0);
+		CHECK(profiler.Frames() == 1);
+		CHECK(profiler.Spikes() == 1);
+
+		profiler.Reset();
+		CHECK(profiler.Frames() == 0);
+		CHECK(profiler.Spikes() == 0);
+		CHECK(profiler.WorstFrameMs() == 0.0);
+		CHECK(profiler.Zone(PerfZone::kSceneStart).calls == 0);
+		CHECK(profiler.SummaryLines().size() == 1);
+		CHECK(profiler.SummaryLines()[0] == "no frames recorded");
+
+		// An EndFrame with no matching BeginFrame (the dump command resets
+		// mid-frame) is dropped rather than recorded as a garbage frame.
+		CHECK(profiler.EndFrameAt(100.0) == 0.0);
+		CHECK(profiler.Frames() == 0);
+	}
 }
 
 int main()
@@ -1160,6 +1464,15 @@ int main()
 	Run("TestPreCommitInterruptRollsBack", TestPreCommitInterruptRollsBack);
 	Run("TestPostCommitInterruptFinalizes", TestPostCommitInterruptFinalizes);
 	Run("TestUnsafeManualUnsealIsRejected", TestUnsafeManualUnsealIsRejected);
+	Run("TestUnknownEnvironmentNeverStartsAutomaticUnseal", TestUnknownEnvironmentNeverStartsAutomaticUnseal);
+	Run("TestUnknownManualUnsealIsAllowed", TestUnknownManualUnsealIsAllowed);
+	Run("TestUnknownManualUnsealAllowedWhenGuardDisabled",
+		TestUnknownManualUnsealAllowedWhenGuardDisabled);
+	Run("TestExternalPolicyUnsealWaitsForDwell", TestExternalPolicyUnsealWaitsForDwell);
+	Run("TestManualOverrideBlocksAmbientPolicy", TestManualOverrideBlocksAmbientPolicy);
+	Run("TestSafetyClearsManualOverride", TestSafetyClearsManualOverride);
+	Run("TestReconciliationClearsManualOverride", TestReconciliationClearsManualOverride);
+	Run("TestTransientAvailabilityInterruptRetriesPreCommit", TestTransientAvailabilityInterruptRetriesPreCommit);
 	Run("TestSceneFailureFallsBack", TestSceneFailureFallsBack);
 	Run("TestStaleCueIsIgnored", TestStaleCueIsIgnored);
 	Run("TestPersistentStowFollowsReconciledState", TestPersistentStowFollowsReconciledState);
@@ -1179,6 +1492,9 @@ int main()
 	Run("TestUISchemaDefaultsMatchRuntimeDefaults", TestUISchemaDefaultsMatchRuntimeDefaults);
 	Run("TestUISchemaDefaultsMatchPreMigrationSettingsFile", TestUISchemaDefaultsMatchPreMigrationSettingsFile);
 	Run("TestUISettingValueParsing", TestUISettingValueParsing);
+	Run("TestFrameProfilerAccumulatesZoneStats", TestFrameProfilerAccumulatesZoneStats);
+	Run("TestFrameProfilerSpikeAndWorstFrame", TestFrameProfilerSpikeAndWorstFrame);
+	Run("TestFrameProfilerResetClears", TestFrameProfilerResetClears);
 
 	if (g_failures != 0) {
 		std::cerr << "Suit Protocol core tests: " << g_failures

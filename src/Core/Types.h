@@ -113,6 +113,7 @@ namespace SuitProtocol
 		bool                  committed{ false };
 		bool                  transitioning{ false };
 		std::optional<Request> pending;
+		std::optional<Request> active;
 		std::optional<TargetState> manualOverride;
 	};
 

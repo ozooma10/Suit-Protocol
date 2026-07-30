@@ -75,7 +75,7 @@ namespace SuitProtocol
           "type": "bool",
           "default": true,
           "label": "Refuse to unseal while unsafe",
-          "hint": "Blocks every unseal request while an external mod reports the environment as unsafe. Turning this off lets you unseal anywhere."
+          "hint": "Blocks every unseal request while the environment is reported as unsafe. An unknown, unreported environment never blocks the manual toggle. Turning this off lets you unseal even while exposed."
         },
         {
           "key": "behavior.autoUnsealWhenSafe",

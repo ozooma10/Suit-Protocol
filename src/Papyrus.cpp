@@ -15,7 +15,7 @@ namespace SuitProtocol::Papyrus
 		{
 			REX::INFO("[Papyrus] RequestState({}, reason {}, priority {}, style {})",
 				a_sealed ? "SEALED" : "UNSEALED", a_reason, a_priority, a_style);
-			const auto reason = a_reason >= 0 && a_reason <= 5 ?
+			const auto reason = a_reason >= 0 && a_reason <= 6 ?
 				static_cast<RequestReason>(a_reason) : RequestReason::kExternalPolicy;
 			const auto style = a_style >= 0 && a_style <= 2 ?
 				static_cast<AnimationStyle>(a_style) : AnimationStyle::kFull;
@@ -44,6 +44,19 @@ namespace SuitProtocol::Papyrus
 			RuntimeService::GetSingleton().QueueEnvironment(a_unsafe);
 		}
 
+		void SetEnvironmentState(
+			VM&, std::uint32_t, std::monostate, std::int32_t a_environment)
+		{
+			if (a_environment < 0 || a_environment > 2) {
+				REX::WARN("[Papyrus] SetEnvironmentState ignored invalid value {}",
+					a_environment);
+				return;
+			}
+			const auto environment = static_cast<EnvironmentClass>(a_environment);
+			REX::INFO("[Papyrus] SetEnvironmentState({})", a_environment);
+			RuntimeService::GetSingleton().QueueEnvironment(environment);
+		}
+
 		void OnOSFEvent(
 			VM&, std::uint32_t, std::monostate, std::int32_t a_handle,
 			std::int32_t a_eventType, RE::BSFixedString a_cue, std::int32_t a_result)
@@ -61,7 +74,7 @@ namespace SuitProtocol::Papyrus
 		{
 			REX::INFO("[Papyrus] Interrupt(reason {}, force {})",
 				a_reason, a_forceDesired);
-			const auto reason = a_reason >= 0 && a_reason <= 7 ?
+			const auto reason = a_reason >= 0 && a_reason <= 10 ?
 				static_cast<InterruptReason>(a_reason) : InterruptReason::kMovement;
 			RuntimeService::GetSingleton().QueueInterrupt(reason, a_forceDesired);
 		}
@@ -95,6 +108,16 @@ namespace SuitProtocol::Papyrus
 			RuntimeService::GetSingleton().QueueHelmetDiagnostics();
 		}
 
+		void DebugDumpProtocol(VM&, std::uint32_t, std::monostate)
+		{
+			RuntimeService::GetSingleton().QueueProtocolDiagnostics();
+		}
+
+		void DebugDumpPerf(VM&, std::uint32_t, std::monostate)
+		{
+			RuntimeService::GetSingleton().QueuePerfDiagnostics();
+		}
+
 		std::int32_t GetPhase(VM&, std::uint32_t, std::monostate)
 		{
 			const auto phase = static_cast<std::int32_t>(
@@ -109,6 +132,7 @@ namespace SuitProtocol::Papyrus
 		a_vm->BindNativeMethod(kScript, "RequestState", &RequestState, false, false);
 		a_vm->BindNativeMethod(kScript, "ToggleManual", &ToggleManual, false, false);
 		a_vm->BindNativeMethod(kScript, "SetEnvironmentUnsafe", &SetEnvironmentUnsafe, false, false);
+		a_vm->BindNativeMethod(kScript, "SetEnvironmentState", &SetEnvironmentState, false, false);
 		a_vm->BindNativeMethod(kScript, "OnOSFEvent", &OnOSFEvent, false, false);
 		a_vm->BindNativeMethod(kScript, "Interrupt", &Interrupt, false, false);
 		a_vm->BindNativeMethod(kScript, "ForceReconciliation", &ForceReconciliation, false, false);
@@ -116,6 +140,8 @@ namespace SuitProtocol::Papyrus
 		a_vm->BindNativeMethod(kScript, "DebugStowProxy", &DebugStowProxy, false, false);
 		a_vm->BindNativeMethod(kScript, "DebugClearProxies", &DebugClearProxies, false, false);
 		a_vm->BindNativeMethod(kScript, "DebugDumpHelmet", &DebugDumpHelmet, false, false);
+		a_vm->BindNativeMethod(kScript, "DebugDumpProtocol", &DebugDumpProtocol, false, false);
+		a_vm->BindNativeMethod(kScript, "DebugDumpPerf", &DebugDumpPerf, false, false);
 		a_vm->BindNativeMethod(kScript, "GetPhase", &GetPhase, false, false);
 		REX::INFO("[Papyrus] registered natives on script '{}'", kScript);
 	}

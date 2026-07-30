@@ -4,6 +4,10 @@
 #include "RE/B/BSService.h"
 #include "RE/M/Main.h"
 
+#include "Util/FrameProfiler.h"
+
+#include <array>
+
 namespace SuitProtocol
 {
 	namespace
@@ -40,6 +44,39 @@ namespace SuitProtocol
 		// NOT a callable relocation: it resolves to an unrelated two-argument
 		// function and crashes dereferencing its missing second argument.
 		constexpr std::uint64_t kRampDownEventSourceID{ 120538 };
+
+		template <class Enum, std::size_t Size>
+		[[nodiscard]] const char* EnumName(
+			Enum a_value, const std::array<const char*, Size>& a_names)
+		{
+			const auto index = static_cast<std::size_t>(a_value);
+			return index < a_names.size() ? a_names[index] : "INVALID";
+		}
+
+		constexpr std::array kTargetNames{
+			"UNSEALED", "SEALED"
+		};
+		constexpr std::array kEnvironmentNames{
+			"UNKNOWN", "BREATHABLE", "EXPOSED"
+		};
+		constexpr std::array kModeNames{
+			"FOLLOW_GAME", "MANUAL"
+		};
+		constexpr std::array kPhaseNames{
+			"UNSEALED", "SEALING", "SEALED", "UNSEALING", "RECONCILING"
+		};
+		constexpr std::array kRequestReasonNames{
+			"UNSAFE_ENVIRONMENT", "MANUAL", "COMBAT", "EXTERNAL_POLICY",
+			"AUTOMATIC_SAFE_AREA", "COSMETIC", "ANTICIPATED_EXPOSURE"
+		};
+		constexpr std::array kStyleNames{
+			"FULL", "QUICK", "INSTANT"
+		};
+		constexpr std::array kInterruptReasonNames{
+			"MOVEMENT", "HIT", "COMBAT", "WEAPON_DRAWN", "CELL_CHANGED",
+			"EQUIPMENT_CHANGED", "LOADING", "EXTERNAL_SCENE", "MENU",
+			"DIALOGUE", "FURNITURE"
+		};
 
 		// Resolving an ID the running address library does not carry is fatal
 		// (REL::IDDB::offset -> REX::FAIL -> TerminateProcess), so this is only
@@ -290,6 +327,16 @@ namespace SuitProtocol
 		Enqueue(Action::kHelmetDiagnostics);
 	}
 
+	void RuntimeService::QueueProtocolDiagnostics()
+	{
+		Enqueue(Action::kProtocolDiagnostics);
+	}
+
+	void RuntimeService::QueuePerfDiagnostics()
+	{
+		Enqueue(Action::kPerfDiagnostics);
+	}
+
 	void RuntimeService::QueueApplySettings(LiveSettings a_settings)
 	{
 		std::scoped_lock lock{ _commandLock };
@@ -306,6 +353,80 @@ namespace SuitProtocol
 	{
 		std::scoped_lock lock{ _protocolLock };
 		return _protocol ? _protocol->GetStatus() : Status{};
+	}
+
+	void RuntimeService::LogProtocolDiagnostics()
+	{
+		const auto status = _protocol->GetStatus();
+		const bool loading = _runtime->IsLoading();
+		InterruptReason blocker = InterruptReason::kLoading;
+		const bool available = _runtime->PlayerAvailableForTransition(
+			status.sceneHandle, blocker);
+		const bool animationAvailable = _runtime->AnimationAvailable();
+		if (!available && blocker == InterruptReason::kMenu) {
+			_protocolDiagnosticsFollowup = true;
+		}
+
+		const char* overrideName = status.manualOverride ?
+			EnumName(*status.manualOverride, kTargetNames) : "NONE";
+
+		REX::INFO(
+			"[ProtocolDump] state phase={} stable={} desired={} visual={} "
+			"environment={} mode={} override={} transitioning={}",
+			EnumName(status.phase, kPhaseNames),
+			EnumName(status.stable, kTargetNames),
+			EnumName(status.desired, kTargetNames),
+			_runtime->VisualSealed() ? "SEALED" : "UNSEALED",
+			EnumName(_environmentClass, kEnvironmentNames),
+			EnumName(_settings.mode, kModeNames),
+			overrideName,
+			status.transitioning);
+
+		if (status.active) {
+			const auto& request = *status.active;
+			REX::INFO(
+				"[ProtocolDump] active target={} reason={} priority={} style={} "
+				"serial={} handle={} committed={}",
+				EnumName(request.target, kTargetNames),
+				EnumName(request.reason, kRequestReasonNames),
+				static_cast<unsigned>(request.priority),
+				EnumName(request.style, kStyleNames),
+				request.serial,
+				status.sceneHandle,
+				status.committed);
+		} else {
+			REX::INFO("[ProtocolDump] active=NONE");
+		}
+
+		if (status.pending) {
+			const auto& request = *status.pending;
+			REX::INFO(
+				"[ProtocolDump] pending target={} reason={} priority={} style={} serial={}",
+				EnumName(request.target, kTargetNames),
+				EnumName(request.reason, kRequestReasonNames),
+				static_cast<unsigned>(request.priority),
+				EnumName(request.style, kStyleNames),
+				request.serial);
+		} else {
+			REX::INFO("[ProtocolDump] pending=NONE");
+		}
+
+		REX::INFO(
+			"[ProtocolDump] availability={} blocker={} loading={} animation={} "
+			"autoUnseal={} rejectUnsafeUnseal={} safeDwell={:.2f}s "
+			"cooldown={:.2f}s rampAnticipation={} suppressObservation={} "
+			"adoptionCheck={}",
+			available ? "AVAILABLE" : "BLOCKED",
+			available ? "NONE" : EnumName(blocker, kInterruptReasonNames),
+			loading,
+			animationAvailable,
+			_settings.autoUnsealWhenSafe,
+			_settings.protocol.rejectUnsafeUnseal,
+			_settings.protocol.safeDwellSeconds,
+			_settings.protocol.transitionCooldownSeconds,
+			_settings.rampDownAnticipationEnabled,
+			_suppressPolicyObservation,
+			_confirmEnvironmentFromAdoption);
 	}
 
 	void RuntimeService::SubmitAutomaticSafeUnseal()
@@ -336,18 +457,25 @@ namespace SuitProtocol
 				if constexpr (std::is_same_v<T, Request>) {
 					_protocol->Submit(value);
 				} else if constexpr (std::is_same_v<T, EnvironmentCommand>) {
-					const bool changed = _environmentUnsafe != value.unsafe;
-					_environmentUnsafe = value.unsafe;
-					REX::INFO("[Command] environment -> {}",
-						value.unsafe ? "UNSAFE" : "SAFE");
-					if (value.unsafe) {
+					const bool changed = _environmentClass != value.environment;
+					_environmentClass = value.environment;
+					_protocol->SetEnvironment(_environmentClass);
+					const char* environmentName = "UNKNOWN";
+					if (IsBreathable(_environmentClass)) {
+						environmentName = "BREATHABLE";
+					} else if (IsExposed(_environmentClass)) {
+						environmentName = "EXPOSED";
+					}
+					REX::INFO("[Command] environment -> {}", environmentName);
+					if (IsExposed(_environmentClass)) {
 						_protocol->Submit(Request{
 							.target = TargetState::kSealed,
 							.reason = RequestReason::kUnsafeEnvironment,
 							.priority = Priority::kCritical,
 							.style = AnimationStyle::kQuick
 						});
-					} else if (changed && _settings.autoUnsealWhenSafe) {
+					} else if (changed && IsBreathable(_environmentClass) &&
+						_settings.autoUnsealWhenSafe) {
 						SubmitAutomaticSafeUnseal();
 					}
 				} else if constexpr (std::is_same_v<T, CueCommand>) {
@@ -363,7 +491,7 @@ namespace SuitProtocol
 					_runtime->ApplySettings(value.settings);
 
 					if (!autoUnsealWas && _settings.autoUnsealWhenSafe &&
-						!_environmentUnsafe) {
+						IsBreathable(_environmentClass)) {
 						REX::INFO(
 							"[Command] auto-unseal enabled while safe -> "
 							"re-evaluating");
@@ -398,8 +526,14 @@ namespace SuitProtocol
 		case Action::kReconcile:
 			REX::INFO("[Command] ForceReconciliation");
 			_protocol->Reconcile();
+			_environmentClass = EnvironmentClass::kUnknown;
+			_protocol->SetEnvironment(_environmentClass);
 			_rampDownAnticipation.Reset();
 			_bridgeInitialized = false;
+			// Reconciliation adopts the observed visual state, so a vanilla
+			// breathable-hide that was already in effect never produces the
+			// observed != stable edge below. Confirm it on the next stable tick.
+			_confirmEnvironmentFromAdoption = true;
 			break;
 		case Action::kRampDown:
 			HandleRampDown();
@@ -414,12 +548,31 @@ namespace SuitProtocol
 			break;
 		case Action::kProxyClear:
 			REX::INFO("[Command] DebugClearProxies");
+			// The debug command means "really release everything", not the
+			// production hide, which stashes the clone for reuse.
 			_runtime->SetStowedHelmetVisible(false);
+			_runtime->DestroyAllProxies();
 			break;
 		case Action::kHelmetDiagnostics:
 			_runtime->LogHelmetDiagnostics();
 			break;
+		case Action::kProtocolDiagnostics:
+			LogProtocolDiagnostics();
+			break;
+		case Action::kPerfDiagnostics:
+			LogPerfDiagnostics();
+			break;
 		}
+	}
+
+	void RuntimeService::LogPerfDiagnostics()
+	{
+		auto& profiler = GetFrameProfiler();
+		for (const auto& line : profiler.SummaryLines()) {
+			REX::INFO("[Perf] {}", line);
+		}
+		profiler.Reset();
+		REX::INFO("[Perf] counters reset");
 	}
 
 	void RuntimeService::Tick()
@@ -428,56 +581,111 @@ namespace SuitProtocol
 			return;
 		}
 
+		auto& profiler = GetFrameProfiler();
+		profiler.BeginFrame();
+
 		const bool animationAvailable = _runtime->AnimationAvailable();
 		if (animationAvailable && !_bridgeInitialized) {
 			_bridgeInitialized = RegisterOSFBridge();
 		}
 
 		std::scoped_lock lock{ _protocolLock };
-		DrainCommands();
-		_runtime->TickProxyMaintenance();
+		{
+			FrameProfiler::Scope scope{ profiler, PerfZone::kDrainCommands };
+			DrainCommands();
+		}
+		{
+			FrameProfiler::Scope scope{ profiler, PerfZone::kProxyMaintenance };
+			_runtime->TickProxyMaintenance();
+		}
 
 		auto* player = RE::PlayerCharacter::GetSingleton();
 		ObservePlayerShip(player);
-		const bool paused = [] {
-			auto* main = RE::Main::GetSingleton();
-			return main && main->isGameMenuPaused;
-		}();
-		// CommonLibSF currently leaves Actor::IsJumping bound to REL::ID(0).
-		// Restore jump gating only after that predicate has a verified relocation.
-		// Actor::IsInCombat()'s virtual slot is unreliable on 1.16.244. OSF's
-		// runtime-proven guard reads the combat-controller member directly.
-		const bool stable = player && !paused &&
-			player->combatController == nullptr;
+		const bool loading = _runtime->IsLoading();
+		if (loading && _environmentClass != EnvironmentClass::kUnknown) {
+			_environmentClass = EnvironmentClass::kUnknown;
+			_protocol->SetEnvironment(_environmentClass);
+		}
+
+		auto status = _protocol->GetStatus();
+		InterruptReason unavailableReason = InterruptReason::kLoading;
+		bool stable{};
+		{
+			FrameProfiler::Scope scope{ profiler, PerfZone::kAvailabilityCheck };
+			stable = _runtime->PlayerAvailableForTransition(
+				status.sceneHandle, unavailableReason);
+		}
+		if (status.transitioning && !stable) {
+			_protocol->Interrupt(unavailableReason, false);
+			status = _protocol->GetStatus();
+		}
+
+		if (_protocolDiagnosticsFollowup &&
+			(stable || unavailableReason != InterruptReason::kMenu)) {
+			_protocolDiagnosticsFollowup = false;
+			REX::INFO("[ProtocolDump] follow-up after diagnostic menu closed");
+			LogProtocolDiagnostics();
+		}
 
 		// Follow Game is presentation-layer interception: observe a policy change,
 		// restore the last committed state, then schedule the visual transition.
-		const auto status = _protocol->GetStatus();
-		if (_settings.mode == BehaviorMode::kFollowGame &&
-			!status.transitioning && !_suppressPolicyObservation) {
-			const TargetState observed = _runtime->VisualSealed() ?
-				TargetState::kSealed : TargetState::kUnsealed;
-			if (observed != status.stable) {
-				_suppressPolicyObservation = true;
-				_runtime->SetVisualSealed(IsSealed(status.stable));
-				_protocol->Submit(Request{
-					.target = observed,
-					.reason = RequestReason::kExternalPolicy,
-					.priority = Priority::kMedium,
-					.style = _settings.automaticStyle
-				});
+		{
+			FrameProfiler::Scope scope{ profiler, PerfZone::kPolicyObservation };
+			if (_settings.mode == BehaviorMode::kFollowGame &&
+				!loading && !status.transitioning && !_suppressPolicyObservation) {
+				const TargetState observed = _runtime->VisualSealed() ?
+					TargetState::kSealed : TargetState::kUnsealed;
+				if (observed == status.stable && _confirmEnvironmentFromAdoption) {
+					_confirmEnvironmentFromAdoption = false;
+					if (!IsSealed(observed) &&
+						_environmentClass == EnvironmentClass::kUnknown) {
+						_environmentClass = EnvironmentClass::kBreathable;
+						_protocol->SetEnvironment(_environmentClass);
+						REX::INFO(
+							"[Policy] reconciled vanilla hide state confirmed "
+							"breathable environment");
+					}
+				}
+				if (observed != status.stable) {
+					_confirmEnvironmentFromAdoption = false;
+					if (!IsSealed(observed) &&
+						_environmentClass == EnvironmentClass::kUnknown) {
+						_environmentClass = EnvironmentClass::kBreathable;
+						_protocol->SetEnvironment(_environmentClass);
+						REX::INFO(
+							"[Policy] vanilla hide request confirmed breathable "
+							"environment");
+					}
+
+					_suppressPolicyObservation = true;
+					_runtime->SetVisualSealed(IsSealed(status.stable));
+					_protocol->Submit(Request{
+						.target = observed,
+						.reason = RequestReason::kExternalPolicy,
+						.priority = Priority::kMedium,
+						.style = _settings.automaticStyle
+					});
+				}
+			} else {
+				_suppressPolicyObservation = false;
 			}
-		} else {
-			_suppressPolicyObservation = false;
 		}
 
-		_protocol->Tick(Context{
-			.nowSeconds = NowSeconds(),
-			.environmentUnsafe = _environmentUnsafe,
-			.playerStable = stable,
-			.animationAvailable = animationAvailable,
-			.loading = false
-		});
+		{
+			FrameProfiler::Scope scope{ profiler, PerfZone::kProtocolTick };
+			_protocol->Tick(Context{
+				.nowSeconds = NowSeconds(),
+				.environment = _environmentClass,
+				.playerStable = stable,
+				.animationAvailable = animationAvailable,
+				.loading = loading
+			});
+		}
+
+		const double frameMs = profiler.EndFrame();
+		if (frameMs >= profiler.SpikeThresholdMs()) {
+			REX::INFO("[Perf] slow frame: {}", profiler.FormatLastFrame());
+		}
 	}
 
 	bool RuntimeService::RegisterOSFBridge()
@@ -504,6 +712,7 @@ namespace SuitProtocol
 		const RE::TESLoadGameEvent&,
 		RE::BSTEventSource<RE::TESLoadGameEvent>*)
 	{
+		QueueEnvironment(EnvironmentClass::kUnknown);
 		QueueReconcile();
 		return RE::BSEventNotifyControl::kContinue;
 	}

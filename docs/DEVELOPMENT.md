@@ -44,9 +44,17 @@ The two helmet visuals never share identity or lifetime:
   ledger and destroys it before scene-end dispatch, including interrupts and
   load teardown.
 - Suit Protocol creates a different clone for the persistent `C_Hips` stow. Its
-  stable state is the source of truth: unsealed means visible, sealed means
-  absent. Swap cues briefly suspend or resume it at the animation handoff, while
-  `Finish`, rollback, and reconciliation always reassert the stable result.
+  stable state is the source of truth: unsealed means attached and visible,
+  sealed means detached but *cached* — hiding stashes the clone (detach from
+  `C_Hips`, ownership retained) instead of destroying it, because the first
+  attach of a fresh clone costs ~70 ms of one-time engine init (measured
+  2026-07-30) and destroying on every seal made every unseal pay clone +
+  first-attach again. Detach is the hide lever because it is the only proven
+  scene-graph primitive; no verified cull-flag contract exists on this
+  runtime. Equipment changes, player-3D regeneration, and
+  `DebugClearProxies` still truly destroy, stashed or not. Swap cues briefly
+  suspend or resume it at the animation handoff, while `Finish`, rollback,
+  and reconciliation always reassert the stable result.
 - Cue delivery crosses Papyrus and the native game-thread queue, so an OSF
   `osf.prop.destroy` action must not share the replacement-visibility cue's
   timestamp. The shipped scenes retain the aligned animation prop for 100 ms
@@ -122,6 +130,7 @@ cgf "SuitProtocolNative.DebugDumpHelmet"
 cgf "SuitProtocolNative.DebugShowHandProxy"
 cgf "SuitProtocolNative.DebugStowProxy"
 cgf "SuitProtocolNative.DebugClearProxies"
+cgf "SuitProtocolNative.DebugDumpPerf"
 ```
 
 Inspect `Suit Protocol.log` after each command. Do not tune transforms until the
@@ -195,6 +204,53 @@ a reference, touch inventory, or detach a node owned by vanilla.
    save/load, ship switching, and nearby NPC ships. Add generic airlocks only
    after a reliable door-identity discovery spike; unknown doors stay untouched.
 
+## Performance validation
+
+Everything the plugin does per frame runs inside `RuntimeService::Tick` on the
+game thread, so `Util/FrameProfiler.h` treats one Tick as one frame and
+attributes its wall time to zones: the disjoint Tick phases (`drainCommands`,
+`proxyMaintenance`, `availabilityCheck`, `policyObservation`, `protocolTick`)
+plus one-shot detail zones that nest inside them (`proxyClone`, `proxyAttach`,
+`proxyDetach`, `sceneStart`, `sceneStop`, `profilesPoll`). Profiling is
+always on; its cost is two `steady_clock` reads per zone, so there is no
+setting to forget before measuring.
+
+Two outputs, both in `Suit Protocol.log`:
+
+- Any Tick that costs >= 1 ms (`FrameProfiler::kDefaultSpikeThresholdMs`)
+  immediately logs `[Perf] slow frame: total ... | zone ...` with every
+  nonzero zone, so a hitch is attributed the moment it happens. `other` is
+  the frame remainder no phase zone accounts for.
+- `cgf "SuitProtocolNative.DebugDumpPerf"` logs the cumulative summary —
+  per-zone call counts, totals, averages, maxima, the spike count, and the
+  worst frame's full breakdown — then resets the counters. That reset makes
+  the workflow: dump once to clear, perform the action under test (e.g. one
+  unseal), dump again and read a window containing just that action.
+
+To validate a suspected hitch (a few dropped frames is ~30+ ms): reproduce it,
+then check the log. If Suit Protocol caused it, there is a matching
+`[Perf] slow frame` line at that moment naming the guilty zone — the known
+candidates are `proxyClone` (synchronous `Clone3D` of the helmet) plus
+`proxyAttach`, and `sceneStart` (OSF scene launch). If the hitch shows no
+slow-frame line and the summary's worst frame stays sub-millisecond, the cost
+is elsewhere (OSF's own prop attach lane, the vanilla equip pipeline, or
+another mod).
+
+Measured baseline (2026-07-30, Constellation helmet): the first unseal after
+a helmet is equipped pays `proxyClone` ~12.6 ms + `proxyAttach` ~72.8 ms in
+one frame — the attach dominates because the engine initializes
+never-rendered geometry synchronously inside `AttachChild`. That is why the
+stow now stashes on hide instead of destroying (see the architecture notes):
+only the first unseal per clone pays it, and every later hide/show should be
+a cheap detach/reattach. `proxyDetach` and the reattach's `proxyAttach` are
+the zones to watch when validating that claim in game; if reattach turns out
+to repeat the first-attach cost, the next step is an OSF RE spike for a
+verified cull-flag hide instead.
+
+The profiler is single-threaded by design — recording and the dump both run
+on the game thread via the command queue — and `FrameProfiler` itself is pure
+standard C++, unit-tested in `test/ProtocolTests.cpp`.
+
 ## External request API
 
 `SuitProtocolNative.RequestState` arguments:
@@ -202,9 +258,21 @@ a reference, touch inventory, or detach a node owned by vanilla.
 | Argument | Values |
 |---|---|
 | sealed | `false` unsealed, `true` sealed |
-| reason | `0` unsafe, `1` manual, `2` combat, `3` external, `4` safe-area, `5` cosmetic |
+| reason | `0` unsafe, `1` manual, `2` combat, `3` external, `4` safe-area, `5` cosmetic, `6` anticipated exposure |
 | priority | `10`, `20`, `30`, `40`, `50`, `60` |
 | style | `0` full, `1` quick, `2` instant |
+
+`SuitProtocolNative.SetEnvironmentState` accepts `0` unknown, `1` breathable,
+or `2` exposed. `UNKNOWN` never satisfies an automatic unseal request but never
+blocks a manual one — only an environment actually *reported* `EXPOSED` refuses
+the manual toggle, and only while `behavior.rejectUnsafeUnseal` is on. Turning
+that off is the player's "unseal anywhere" opt-out. `EXPOSED` always drives the
+critical sealing path. `SetEnvironmentUnsafe` remains as a
+compatibility wrapper: `true` maps to exposed and `false` to breathable.
+
+A manual request installs an override that rejects conflicting non-critical
+policy requests. Exposure, ramp anticipation, loading, and reconciliation end
+that override so safety and lifecycle boundaries remain authoritative.
 
 Mutation is queued and drained on the game thread, so Papyrus callers never
 invoke OSF, actor-value writes, inventory reads, or scene-graph mutations from a
@@ -280,11 +348,12 @@ helmet silently falls back to the default placement.
 
 The second is `behavior.autoUnsealWhenSafe`, handled in the
 `ApplySettingsCommand` arm itself. It is otherwise read only when the
-environment *changes*, so turning it on from the settings menu while already in
-a safe area would do nothing until some external mod drove a full unsafe → safe
-cycle. The arm re-submits the automatic-unseal request on the off → on edge when
-`!_environmentUnsafe`. That stays idempotent: the request is `Priority::kLow`
-and `Protocol::Submit` drops any request whose target already equals the stable
+environment *changes*, so turning it on from the settings menu while already
+breathable would otherwise do nothing until an external caller changed the
+environment again. The arm re-submits the automatic-unseal request on the
+off → on edge only when `IsBreathable(_environmentClass)`. `UNKNOWN` is never
+accepted as safe. The request remains idempotent at `Priority::kLow`, and
+`Protocol::Submit` drops any request whose target already equals the stable
 state.
 
 ### Testing without OSF UI

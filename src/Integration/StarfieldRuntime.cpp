@@ -1,6 +1,7 @@
 #include "Integration/StarfieldRuntime.h"
 
 #include "RE/B/BSScriptUtil.h"
+#include "Util/FrameProfiler.h"
 #include "Util/SceneGraph.h"
 
 namespace SuitProtocol
@@ -314,6 +315,9 @@ namespace SuitProtocol
 		}
 		_profilesPollCountdown = kProfilesPollFrames;
 
+		// Covers the once-a-second file read plus any resulting reload; the
+		// skipped countdown frames above stay unmeasured on purpose.
+		FrameProfiler::Scope scope{ GetFrameProfiler(), PerfZone::kProfilesPoll };
 		std::string text;
 		if (!HelmetProfilesFileChanged(text)) {
 			return;
@@ -358,6 +362,12 @@ namespace SuitProtocol
 			REX::INFO("[Proxy] reloaded profile for {:08X} no longer creates a proxy",
 				_proxyHelmetForm);
 			DestroyAllProxies();
+			return;
+		}
+
+		if (_proxyLocation == ProxyLocation::kStashed) {
+			// Not in the scene graph; the next attach applies the new
+			// transform anyway.
 			return;
 		}
 
@@ -604,8 +614,16 @@ namespace SuitProtocol
 
 		RE::NiPointer<RE::NiAVObject> clone;
 		std::string cloneError;
-		if (!OSF::RE::CreateEquippedHelmetVisual(
-				player, helmet, clone, &cloneError)) {
+		bool cloned{};
+		{
+			// The Clone3D path can synchronously touch model data, making it
+			// the prime hitch suspect on the seal/unseal edge.
+			FrameProfiler::Scope scope{
+				GetFrameProfiler(), PerfZone::kProxyClone };
+			cloned = OSF::RE::CreateEquippedHelmetVisual(
+				player, helmet, clone, &cloneError);
+		}
+		if (!cloned) {
 			REX::WARN("[Proxy] helmet {:08X} visual creation failed: {}",
 				helmet->formID, cloneError);
 			return false;
@@ -644,6 +662,7 @@ namespace SuitProtocol
 			return true;
 		}
 
+		FrameProfiler::Scope scope{ GetFrameProfiler(), PerfZone::kProxyDetach };
 		std::string error;
 		if (!OSF::RE::DetachChild(parent, _proxy.get(), &error)) {
 			REX::ERROR("[Proxy] DetachChild failed: {}", error);
@@ -655,6 +674,7 @@ namespace SuitProtocol
 	bool StarfieldRuntime::AttachProxy(
 		ProxyLocation a_location, const ProxyAttachment& a_attachment)
 	{
+		FrameProfiler::Scope scope{ GetFrameProfiler(), PerfZone::kProxyAttach };
 		if (!_proxy && !EnsureProxy()) {
 			return false;
 		}
@@ -736,7 +756,12 @@ namespace SuitProtocol
 		RE::Actor* actors[]{ player };
 		const char* scene = a_target == TargetState::kSealed ?
 			_settings.sealScene.c_str() : _settings.unsealScene.c_str();
-		const auto handle = _osf->StartScene(actors, 1, scene, options);
+		std::int32_t handle{};
+		{
+			FrameProfiler::Scope scope{
+				GetFrameProfiler(), PerfZone::kSceneStart };
+			handle = _osf->StartScene(actors, 1, scene, options);
+		}
 		REX::INFO("[Runtime] OSF scene '{}' -> handle {:#010x}", scene, handle);
 		return handle;
 	}
@@ -744,6 +769,8 @@ namespace SuitProtocol
 	void StarfieldRuntime::StopTransition(std::int32_t a_handle)
 	{
 		if (_osf && a_handle != 0) {
+			FrameProfiler::Scope scope{
+				GetFrameProfiler(), PerfZone::kSceneStop };
 			_osf->StopScene(a_handle);
 		}
 	}
@@ -759,7 +786,7 @@ namespace SuitProtocol
 				_stowedRetryFrames = 60;
 			}
 		} else {
-			DestroyAllProxies();
+			StashProxy();
 		}
 	}
 
@@ -779,6 +806,31 @@ namespace SuitProtocol
 		}
 		const auto& profile = ResolveProfile(_proxyHelmetForm);
 		(void) AttachProxy(ProxyLocation::kStow, profile.stow);
+	}
+
+	// Hides the stow without giving up the clone. Detach is the only proven
+	// hide lever on this runtime (no verified NiAVObject cull-flag contract
+	// exists, and CLSF node-state declarations have burned this project
+	// before), and it makes the next show a plain reattach of
+	// already-initialized geometry instead of a fresh clone + first attach.
+	// Maintenance still destroys a stashed clone on equipment or player-3D
+	// changes, exactly like an attached one.
+	void StarfieldRuntime::StashProxy()
+	{
+		if (!_proxy) {
+			return;
+		}
+		if (_proxyLocation == ProxyLocation::kStashed) {
+			return;
+		}
+		if (!DetachProxy()) {
+			REX::ERROR("[Proxy] stash failed to detach; destroying instead");
+			DestroyAllProxies();
+			return;
+		}
+		_proxyLocation = ProxyLocation::kStashed;
+		_proxyTransformLogDelay = 0;
+		REX::DEBUG("[Proxy] stashed helmet {:08X} for reuse", _proxyHelmetForm);
 	}
 
 	void StarfieldRuntime::DestroyAllProxies()

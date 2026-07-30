@@ -105,10 +105,13 @@ namespace SuitProtocol
 		}
 
 		if (!IsBreathable(_environment)) {
-			// UNKNOWN is never breathable. Manual unsealing while exposed is the
-			// one deliberate escape hatch when its advanced guard is disabled.
-			return a_request.reason == RequestReason::kManual &&
-			       IsExposed(_environment) && !_config.rejectUnsafeUnseal;
+			// Automatic policy always waits for a confirmed-safe reading.
+			if (a_request.reason != RequestReason::kManual) {
+				return false;
+			}
+			// UNKNOWN was never *reported* unsafe, so an explicit player request
+			// wins there. EXPOSED honors the advanced guard.
+			return !IsExposed(_environment) || !_config.rejectUnsafeUnseal;
 		}
 
 		if (a_request.reason == RequestReason::kAutomaticSafeArea ||
@@ -125,6 +128,7 @@ namespace SuitProtocol
 		SetEnvironment(a_context.environment);
 
 		if (a_context.loading) {
+			_manualOverride.reset();
 			if (_active) {
 				Interrupt(InterruptReason::kLoading, false);
 			}
@@ -161,16 +165,6 @@ namespace SuitProtocol
 			}
 			_pending.reset();
 			_desired = _stable;
-			return;
-		}
-
-		if (request.target == TargetState::kUnsealed &&
-			_environment == EnvironmentClass::kUnknown &&
-			request.reason == RequestReason::kManual) {
-			_runtime.Notify("ENVIRONMENT NOT CONFIRMED BREATHABLE");
-			_pending.reset();
-			_desired = _stable;
-			_manualOverride.reset();
 			return;
 		}
 
@@ -416,6 +410,7 @@ namespace SuitProtocol
 			.manualOverride = _manualOverride
 		};
 		if (_active) {
+			result.active = _active->request;
 			result.sceneHandle = _active->sceneHandle;
 			result.committed = _active->committed;
 			result.transitioning = true;

@@ -81,6 +81,7 @@ target("suit-protocol-test")
     add_files("src/Core/Protocol.cpp", "src/Core/HelmetProfiles.cpp",
               "src/Core/RampDownAnticipation.cpp",
               "src/Core/SettingsBridge.cpp",
+              "src/Util/FrameProfiler.cpp",
               "test/ProtocolTests.cpp")
     add_includedirs("src")
 

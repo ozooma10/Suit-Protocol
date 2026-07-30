@@ -33,6 +33,8 @@ namespace SuitProtocol
 		void QueueProxyStow();
 		void QueueProxyClear();
 		void QueueHelmetDiagnostics();
+		void QueueProtocolDiagnostics();
+		void QueuePerfDiagnostics();
 		void QueueApplySettings(LiveSettings a_settings);
 		[[nodiscard]] Status GetStatus() const;
 
@@ -59,7 +61,9 @@ namespace SuitProtocol
 			kProxyHand,
 			kProxyStow,
 			kProxyClear,
-			kHelmetDiagnostics
+			kHelmetDiagnostics,
+			kProtocolDiagnostics,
+			kPerfDiagnostics
 		};
 
 		using Command = std::variant<Request, EnvironmentCommand, CueCommand,
@@ -75,6 +79,8 @@ namespace SuitProtocol
 		void QueueRampDown();
 		void ObservePlayerShip(RE::PlayerCharacter* a_player);
 		void HandleRampDown();
+		void LogProtocolDiagnostics();
+		void LogPerfDiagnostics();
 
 		Settings                           _settings;
 		std::unique_ptr<StarfieldRuntime>  _runtime;
@@ -86,7 +92,9 @@ namespace SuitProtocol
 		bool                               _gameVersionVerified{ false };
 		EnvironmentClass                   _environmentClass{ EnvironmentClass::kUnknown };
 		bool                               _bridgeInitialized{ false };
+		bool                               _protocolDiagnosticsFollowup{ false };
 		bool                               _initialized{ false };
 		bool                               _suppressPolicyObservation{ false };
+		bool                               _confirmEnvironmentFromAdoption{ false };
 	};
 }

@@ -30,6 +30,7 @@ namespace SuitProtocol
 		// animation props are owned by OSF; only the stow path is persistent.
 		void ShowHandProxy();
 		void AttachStowedProxy();
+		void StashProxy();
 		void DestroyAllProxies();
 		void PlaySealFeedback() override;
 		void PlayUnsealFeedback() override;
@@ -44,7 +45,13 @@ namespace SuitProtocol
 		{
 			kDestroyed,
 			kHand,
-			kStow
+			kStow,
+			// Alive and owned but detached from the scene graph. The first
+			// attach of a fresh clone costs ~70 ms (measured 2026-07-30:
+			// one-time engine init of never-rendered geometry), so hiding the
+			// stow keeps the clone for cheap reattachment instead of paying
+			// clone + first-attach again on every unseal.
+			kStashed
 		};
 
 		void LoadHelmetProfiles();
