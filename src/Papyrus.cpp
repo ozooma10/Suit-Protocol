@@ -15,11 +15,11 @@ namespace SuitProtocol::Papyrus
 		{
 			REX::INFO("[Papyrus] RequestState({}, reason {}, priority {}, style {})",
 				a_sealed ? "SEALED" : "UNSEALED", a_reason, a_priority, a_style);
-			const auto reason = a_reason >= 0 && a_reason <= 6 ?
+			const auto reason = IsValidEnumValue<RequestReason>(a_reason) ?
 				static_cast<RequestReason>(a_reason) : RequestReason::kExternalPolicy;
-			const auto style = a_style >= 0 && a_style <= 3 ?
+			const auto style = IsValidEnumValue<AnimationStyle>(a_style) ?
 				static_cast<AnimationStyle>(a_style) : AnimationStyle::kFull;
-			const auto priority = a_priority >= 10 && a_priority <= 60 ?
+			const auto priority = IsValidPriority(a_priority) ?
 				static_cast<Priority>(a_priority) : DefaultPriority(reason);
 			RuntimeService::GetSingleton().QueueRequest(Request{
 				.target = a_sealed ? TargetState::kSealed : TargetState::kUnsealed,
@@ -47,7 +47,7 @@ namespace SuitProtocol::Papyrus
 		void SetEnvironmentState(
 			VM&, std::uint32_t, std::monostate, std::int32_t a_environment)
 		{
-			if (a_environment < 0 || a_environment > 2) {
+			if (!IsValidEnumValue<EnvironmentClass>(a_environment)) {
 				REX::WARN("[Papyrus] SetEnvironmentState ignored invalid value {}",
 					a_environment);
 				return;
@@ -64,7 +64,7 @@ namespace SuitProtocol::Papyrus
 		{
 			REX::INFO("[Papyrus] Interrupt(reason {}, force {})",
 				a_reason, a_forceDesired);
-			const auto reason = a_reason >= 0 && a_reason <= 10 ?
+			const auto reason = IsValidEnumValue<InterruptReason>(a_reason) ?
 				static_cast<InterruptReason>(a_reason) : InterruptReason::kMovement;
 			RuntimeService::GetSingleton().QueueInterrupt(reason, a_forceDesired);
 		}

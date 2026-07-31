@@ -990,7 +990,7 @@ namespace SuitProtocol
 	}
 
 	std::int32_t StarfieldRuntime::StartTransition(
-		TargetState a_target, AnimationStyle a_style, std::uint64_t)
+		TargetState a_target, AnimationStyle, std::uint64_t)
 	{
 		AcquireOSF();
 		auto* player = RE::PlayerCharacter::GetSingleton();
@@ -1005,9 +1005,11 @@ namespace SuitProtocol
 		options.playerControlMode = 0;
 		options.lockPlayerMode = 0;
 		std::copy_n("none", 5, options.camera);
-		options.speed = a_style == AnimationStyle::kQuick ?
-			_settings.quickAnimationSpeed : _settings.fullAnimationSpeed;
-		options.blendIn = a_style == AnimationStyle::kQuick ? 0.1f : 0.25f;
+		// Suit Protocol has one animated presentation: the authored scene at
+		// normal speed. Legacy "quick" requests are normalized by Protocol, and
+		// this hard pin prevents stale settings from accelerating playback.
+		options.speed = 1.0f;
+		options.blendIn = 0.25f;
 
 		RE::Actor* actors[]{ player };
 		const char* scene = a_target == TargetState::kSealed ?

@@ -17,7 +17,7 @@ namespace SuitProtocol
   "id": "osf.suit-protocol",
   "title": "Suit Protocol",
   "description": "Transactional, render-only helmet sealing and the stowed-helmet visual.",
-  "version": 4,
+  "version": 6,
   "targetVersion": "1.5.0",
   "pages": [
     { "id": "general", "label": "General" },
@@ -51,10 +51,10 @@ namespace SuitProtocol
           "key": "animation.manualStyle",
           "type": "enum",
           "default": "adaptive",
-          "options": ["adaptive", "full", "quick", "instant"],
-          "optionLabels": ["Adaptive", "Full", "Quick", "Instant"],
+          "options": ["adaptive", "full", "instant"],
+          "optionLabels": ["Adaptive", "Full", "Instant"],
           "label": "Manual transition style",
-          "hint": "Adaptive uses the full animation while idle and the quick animation while moving. Instant skips animation entirely."
+          "hint": "Animated transitions always play at their authored normal speed. Instant skips animation entirely."
         }
       ]
     },
@@ -64,11 +64,11 @@ namespace SuitProtocol
       "page": "general",
       "settings": [
         {
-          "key": "behavior.rampDownAnticipation",
+          "key": "behavior.shipExitAnticipation",
           "type": "bool",
           "default": true,
-          "label": "Seal when the landing ramp lowers",
-          "hint": "In Follow game mode, starts a quick seal while you are still aboard after the current player ship lands. The actual unsafe-environment signal remains the instant safety fallback."
+          "label": "Seal when exiting the ship",
+          "hint": "In Smart mode, selecting Exit Ship starts a normal-speed seal before the loading screen. Hatch exits are caught at the ship boundary, while confirmed exposure remains the instant safety fallback."
         },
         {
           "key": "behavior.tacticalSealInCombat",
@@ -121,10 +121,10 @@ namespace SuitProtocol
           "key": "animation.automaticStyle",
           "type": "enum",
           "default": "adaptive",
-          "options": ["adaptive", "full", "quick", "instant"],
-          "optionLabels": ["Adaptive", "Full", "Quick", "Instant"],
+          "options": ["adaptive", "full", "instant"],
+          "optionLabels": ["Adaptive", "Full", "Instant"],
           "label": "Automatic transition style",
-          "hint": "Adaptive uses quick playback for automatic, predictive, and tactical changes."
+          "hint": "Adaptive uses normal-speed animation for ordinary changes and keeps instant safety and tactical fallbacks."
         }
       ]
     },
@@ -133,30 +133,7 @@ namespace SuitProtocol
       "label": "Playback",
       "page": "general",
       "settings": [
-        {
-          "key": "animation.fullSpeed",
-          "type": "float",
-          "default": 1.0,
-          "min": 0.25,
-          "max": 3.0,
-          "step": 0.05,
-          "widget": "slider",
-          "format": { "suffix": "x", "decimals": 2 },
-          "label": "Full animation speed",
-          "hint": "Playback rate of the full seal and unseal scenes."
-        },
-        {
-          "key": "animation.quickSpeed",
-          "type": "float",
-          "default": 5.5,
-          "min": 0.5,
-          "max": 8.0,
-          "step": 0.1,
-          "widget": "slider",
-          "format": { "suffix": "x", "decimals": 2 },
-          "label": "Quick animation speed",
-          "hint": "Playback rate of predictive and moving transitions. Confirmed exposure and activity-blocked tactical seals remain instant."
-        },
+
         {
           "key": "behavior.transitionCooldownSeconds",
           "type": "float",

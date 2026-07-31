@@ -21,7 +21,7 @@ namespace SuitProtocol
 		[[nodiscard]] bool IsSettingKey(std::string_view a_key)
 		{
 			const auto& keys = RetiredSettingKeys();
-			return a_key == "behavior.rampDownAnticipation" ||
+			return a_key == "behavior.shipExitAnticipation" ||
 			       a_key == "behavior.tacticalSealInCombat" ||
 			       a_key == "behavior.combatUnsealHoldSeconds" ||
 			       std::find(keys.begin(), keys.end(), a_key) != keys.end();
@@ -97,7 +97,11 @@ namespace SuitProtocol
 		std::string_view a_valueJson,
 		LiveSettings& a_settings) noexcept
 	{
-		if (a_key == "hotkeys.toggle") {
+		if (a_key == "hotkeys.toggle" ||
+			a_key == "animation.fullSpeed" ||
+			a_key == "animation.quickSpeed") {
+			// Playback speed controls were retired. Ignore any stale OSF UI replay
+			// so old persisted values can never override normal 1.0x playback.
 			return UISettingApply::kIgnored;
 		}
 		if (!IsSettingKey(a_key)) {
@@ -115,8 +119,8 @@ namespace SuitProtocol
 		if (a_key == "behavior.autoUnsealWhenSafe") {
 			return ApplyBool(value, a_settings.autoUnsealWhenSafe);
 		}
-		if (a_key == "behavior.rampDownAnticipation") {
-			return ApplyBool(value, a_settings.rampDownAnticipationEnabled);
+		if (a_key == "behavior.shipExitAnticipation") {
+			return ApplyBool(value, a_settings.shipExitAnticipationEnabled);
 		}
 		if (a_key == "behavior.tacticalSealInCombat") {
 			return ApplyBool(value, a_settings.tacticalSealInCombat);
@@ -139,12 +143,7 @@ namespace SuitProtocol
 		if (a_key == "animation.manualStyle") {
 			return ApplyEnum(value, a_settings.manualStyle, ParseAnimationStyle);
 		}
-		if (a_key == "animation.fullSpeed") {
-			return ApplyNumber(value, a_settings.fullAnimationSpeed);
-		}
-		if (a_key == "animation.quickSpeed") {
-			return ApplyNumber(value, a_settings.quickAnimationSpeed);
-		}
+
 		if (a_key == "proxy.enabled") {
 			return ApplyBool(value, a_settings.helmetProxyEnabled);
 		}

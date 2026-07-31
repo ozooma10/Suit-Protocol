@@ -31,18 +31,18 @@ namespace SuitProtocol
 			return true;
 		}
 
-		// Address Library ID for RE::Spaceship::RampDownEvent::GetEventSource,
-		// proven on Starfield 1.16.244.0. Pinned HERE rather than read from
+		// Address Library ID for RE::TakeoffMenu_ExitShip::GetEventSource, proven
+		// on Starfield 1.16.244.0. Pinned here rather than read from
 		// CommonLibSF: upstream ships 0 for this mapping, so taking it from the
 		// sibling checkout would make a shipped feature's existence depend on an
 		// unpinned dependency — the same source built against clean CommonLibSF
-		// would silently lose ramp-down anticipation while the settings menu
-		// still offered the toggle.
-		//
-		// The 174582 annotated beside the upstream constant is legacy metadata,
-		// NOT a callable relocation: it resolves to an unrelated two-argument
-		// function and crashes dereferencing its missing second argument.
-		constexpr std::uint64_t kRampDownEventSourceID{ 120538 };
+		// would silently lose ship-exit anticipation. PE verification linked the
+		// function at RVA 0x1678CF0 to the ExitShip event-source vtable.
+		constexpr std::uint64_t kTakeoffMenuExitShipEventSourceID{ 93873 };
+		// This Address Library entry resolves directly to the 0x28-byte
+		// TESActorActivatedRefEvent source object at RVA 0x5977888; its first
+		// pointer is the verified 0x4B98800 event-source vtable.
+		constexpr std::uint64_t kActorActivatedRefEventSourceID{ 838217 };
 		// Decompression matters most while the helmet is open. Poll that state
 		// aggressively while retaining the cheaper sealed cadence.
 		constexpr std::uint16_t kUnsealedEnvironmentProbePollFrames{ 3 };
@@ -88,14 +88,23 @@ namespace SuitProtocol
 		// Resolving an ID the running address library does not carry is fatal
 		// (REL::IDDB::offset -> REX::FAIL -> TerminateProcess), so this is only
 		// ever called behind Initialize()'s verified-build gate.
-		[[nodiscard]] RE::BSTEventSource<RE::Spaceship::RampDownEvent>*
-			RampDownEventSource()
+		[[nodiscard]] RE::BSTEventSource<RE::TakeoffMenu_ExitShip>*
+			TakeoffMenuExitShipEventSource()
 		{
-			using func_t = decltype(&RE::Spaceship::RampDownEvent::GetEventSource);
+			using func_t = decltype(&RE::TakeoffMenu_ExitShip::GetEventSource);
 			static const REL::Relocation<func_t> func{
-				REL::ID(kRampDownEventSourceID)
+				REL::ID(kTakeoffMenuExitShipEventSourceID)
 			};
 			return func();
+		}
+
+		[[nodiscard]] RE::BSTEventSource<RE::TESActorActivatedRefEvent>*
+			ActorActivatedRefEventSource()
+		{
+			static const REL::Relocation<
+				RE::BSTEventSource<RE::TESActorActivatedRefEvent>*> source{
+				REL::ID(kActorActivatedRefEventSourceID) };
+			return source.get();
 		}
 
 		class FrameTickTask final : public SFSE::ITaskDelegate
@@ -186,15 +195,26 @@ namespace SuitProtocol
 
 		if (!_gameVersionVerified) {
 			REX::WARN(
-				"[Airlock] ramp-down anticipation disabled: address-library ID {} "
-				"is only proven on the verified game build",
-				kRampDownEventSourceID);
-		} else if (auto* source = RampDownEventSource()) {
+				"[ShipBoundary] exit anticipation disabled: address-library IDs {} "
+				"and {} are only proven on the verified game build",
+				kTakeoffMenuExitShipEventSourceID,
+				kActorActivatedRefEventSourceID);
+		} else if (auto* source = TakeoffMenuExitShipEventSource()) {
 			source->RegisterSink(
-				static_cast<RE::BSTEventSink<RE::Spaceship::RampDownEvent>*>(this));
-			REX::INFO("[Airlock] registered player-ship ramp-down anticipation");
+				static_cast<RE::BSTEventSink<RE::TakeoffMenu_ExitShip>*>(this));
+			REX::INFO("[ShipBoundary] registered cockpit Exit Ship anticipation");
 		} else {
-			REX::WARN("[Airlock] ramp-down event source unavailable");
+			REX::WARN("[ShipBoundary] Exit Ship event source unavailable");
+		}
+
+		if (_gameVersionVerified) {
+			if (auto* source = ActorActivatedRefEventSource()) {
+				source->RegisterSink(static_cast<
+					RE::BSTEventSink<RE::TESActorActivatedRefEvent>*>(this));
+				REX::INFO("[ShipBoundary] registered player ship-door activation anticipation");
+			} else {
+				REX::WARN("[ShipBoundary] actor-activation event source unavailable");
+			}
 		}
 
 		static FrameTickTask frameTickTask;
@@ -203,7 +223,7 @@ namespace SuitProtocol
 			tasks->Version());
 		_initialized = true;
 		REX::INFO("[Runtime] Suit Protocol initialized in {} mode",
-			_settings.mode == BehaviorMode::kFollowGame ? "Follow Game" : "Manual");
+			_settings.mode == BehaviorMode::kFollowGame ? "Smart" : "Manual");
 		return true;
 	}
 
@@ -236,22 +256,22 @@ namespace SuitProtocol
 		}
 		Enqueue(EnvironmentCommand{
 			a_environment,
-			_environmentGeneration.load(std::memory_order_acquire)
+			_evidence.Generation()
 		});
 	}
 
 
 
-	void RuntimeService::QueueRampDown()
+	void RuntimeService::QueueShipExitIntent()
 	{
 		std::scoped_lock lock{ _commandLock };
 		for (const auto& command : _commands) {
 			if (const auto* action = std::get_if<Action>(&command);
-				action && *action == Action::kRampDown) {
+				action && *action == Action::kShipExitIntent) {
 				return;
 			}
 		}
-		_commands.emplace_back(Action::kRampDown);
+		_commands.emplace_back(Action::kShipExitIntent);
 	}
 
 
@@ -263,6 +283,7 @@ namespace SuitProtocol
 
 	void RuntimeService::QueueReconcile()
 	{
+		_shipBoundaryAdoptionPending.store(true, std::memory_order_release);
 		Enqueue(Action::kReconcile);
 	}
 
@@ -276,59 +297,23 @@ namespace SuitProtocol
 		Enqueue(Action::kProxyStow);
 	}
 
-	void RuntimeService::ObservePlayerShip(RE::PlayerCharacter* a_player)
-	{
-		if (!a_player) {
-			return;
-		}
-
-		auto* ship = a_player->GetSpaceship();
-		if (!ship) {
-			return;
-		}
-
-		_rampDownAnticipation.ObservePlayerShip(
-			ship->GetFormID(), ship->IsInSpace(true));
-	}
-
-	void RuntimeService::ResetPlayerActivity()
-	{
-		_playerMoving = false;
-		_playerInCombat = false;
-		_playerWasInCombat = false;
-		_tacticalSealActive = false;
-		_combatHoldUntil = -1.0;
-		_havePlayerPosition = false;
-		_lastPlayerPosition = {};
-	}
 
 	void RuntimeService::UpdatePlayerActivity(
 		RE::PlayerCharacter* a_player, double a_nowSeconds, bool a_resetMovement)
 	{
-		if (!a_player) {
-			ResetPlayerActivity();
-			return;
+		PlayerActivityTracker::Sample sample;
+		if (a_player) {
+			const auto position = a_player->GetPosition();
+			sample = PlayerActivityTracker::Sample{
+				.playerPresent = true,
+				.position = { position.x, position.y, position.z },
+				.inCombat = a_player->combatController != nullptr,
+				.resetMovement = a_resetMovement
+			};
 		}
 
-		const auto position = a_player->GetPosition();
-		if (_havePlayerPosition && !a_resetMovement) {
-			const float dx = position.x - _lastPlayerPosition.x;
-			const float dy = position.y - _lastPlayerPosition.y;
-			const float dz = position.z - _lastPlayerPosition.z;
-			_playerMoving = (dx * dx + dy * dy + dz * dz) > 0.25F;
-		} else {
-			_playerMoving = false;
-		}
-		_lastPlayerPosition = position;
-		_havePlayerPosition = true;
-
-		_playerInCombat = a_player->combatController != nullptr;
-		if (_playerInCombat == _playerWasInCombat) {
-			return;
-		}
-
-		if (_playerInCombat) {
-			_combatHoldUntil = -1.0;
+		switch (_activity.Update(sample)) {
+		case PlayerActivityTracker::CombatEdge::kEntered:
 			if (_settings.mode == BehaviorMode::kFollowGame &&
 				_settings.tacticalSealInCombat &&
 				IsBreathable(_environmentClass)) {
@@ -345,37 +330,35 @@ namespace SuitProtocol
 						.priority = Priority::kMediumHigh,
 						.style = AnimationStyle::kAdaptive
 					});
-					_tacticalSealActive = true;
+					_activity.ArmTacticalSeal();
 				}
 			}
-		} else if (_tacticalSealActive) {
+			break;
+		case PlayerActivityTracker::CombatEdge::kExited: {
 			const double holdSeconds = _settings.combatUnsealHoldSeconds > 0.0F ?
 				static_cast<double>(_settings.combatUnsealHoldSeconds) : 0.0;
-			_combatHoldUntil = a_nowSeconds + holdSeconds;
-			_tacticalSealActive = false;
-			REX::INFO(
-				"[Tactical] combat ended; automatic unseal held for {:.2f}s",
-				holdSeconds);
-			if (_settings.mode == BehaviorMode::kFollowGame &&
-				_settings.autoUnsealWhenSafe && IsBreathable(_environmentClass)) {
+			if (_activity.EndTacticalSeal(a_nowSeconds, holdSeconds)) {
+				REX::INFO(
+					"[Tactical] combat ended; automatic unseal held for {:.2f}s",
+					holdSeconds);
 				SubmitAutomaticSafeUnseal();
 			}
+			break;
 		}
-
-		_playerWasInCombat = _playerInCombat;
+		case PlayerActivityTracker::CombatEdge::kNone:
+			break;
+		}
 	}
 
-	void RuntimeService::HandleRampDown()
+	void RuntimeService::HandleShipExitIntent()
 	{
-		auto* player = RE::PlayerCharacter::GetSingleton();
-		auto* ship = player ? player->GetSpaceship() : nullptr;
-		if (!ship || !_rampDownAnticipation.OnRampDown(
-			ship->GetFormID(), ship->IsInSpace(true))) {
+		if (!_settings.shipExitAnticipationEnabled ||
+			_settings.mode != BehaviorMode::kFollowGame) {
 			return;
 		}
 
-		if (!_settings.rampDownAnticipationEnabled ||
-			_settings.mode != BehaviorMode::kFollowGame || IsExposed(_environmentClass)) {
+		const auto identity = _runtime->ReadEnvironmentIdentity();
+		if (identity.shipFormID == 0) {
 			return;
 		}
 
@@ -385,14 +368,15 @@ namespace SuitProtocol
 		}
 
 		REX::INFO(
-			"[Airlock] player ship {:08X} ramp lowered; anticipating exposure",
-			ship->GetFormID());
+			"[ShipBoundary] ship exit requested aboard {:08X}; requesting anticipatory seal",
+			identity.shipFormID);
 		_protocol->ClearManualOverride();
+		_shipExitSealRequested = true;
 		_protocol->Submit(Request{
 			.target = TargetState::kSealed,
 			.reason = RequestReason::kAnticipatedExposure,
 			.priority = Priority::kMediumHigh,
-			.style = AnimationStyle::kQuick
+			.style = AnimationStyle::kFull
 		});
 	}
 
@@ -494,7 +478,7 @@ namespace SuitProtocol
 		REX::INFO(
 			"[ProtocolDump] availability={} blocker={} loading={} animation={} "
 			"autoUnseal={} rejectUnsafeUnseal={} safeDwell={:.2f}s "
-			"cooldown={:.2f}s rampAnticipation={} tactical={} combat={} "
+			"cooldown={:.2f}s shipExitAnticipation={} tactical={} combat={} "
 			"combatHoldUntil={:.3f} suppressObservation={} "
 			"adoptionCheck={}",
 			available ? "AVAILABLE" : "BLOCKED",
@@ -505,22 +489,35 @@ namespace SuitProtocol
 			_settings.protocol.rejectUnsafeUnseal,
 			_settings.protocol.safeDwellSeconds,
 			_settings.protocol.transitionCooldownSeconds,
-			_settings.rampDownAnticipationEnabled,
+			_settings.shipExitAnticipationEnabled,
 			_settings.tacticalSealInCombat,
-			_playerInCombat,
-			_combatHoldUntil,
+			_activity.InCombat(),
+			_activity.HoldUntil(),
 			_suppressPolicyObservation,
 			_confirmEnvironmentFromAdoption);
 
-		if (_haveEnvironmentProbe) {
-			_runtime->LogEnvironmentDiagnostics(_environmentProbe);
+		if (_evidence.HaveProbe()) {
+			_runtime->LogEnvironmentDiagnostics(_evidence.Probe());
 		} else {
 			REX::INFO("[EnvironmentProbe] no sample available");
 		}
 	}
 
+	// The single precondition for any automatic unseal. Every caller used to
+	// repeat these three terms, and a caller that forgot the mode check
+	// unsealed a Manual-mode player's helmet on its own.
+	bool RuntimeService::AutomaticUnsealAllowed() const
+	{
+		return _settings.mode == BehaviorMode::kFollowGame &&
+		       _settings.autoUnsealWhenSafe &&
+		       IsBreathable(_environmentClass);
+	}
+
 	void RuntimeService::SubmitAutomaticSafeUnseal()
 	{
+		if (!AutomaticUnsealAllowed()) {
+			return;
+		}
 		_protocol->Submit(Request{
 			.target = TargetState::kUnsealed,
 			.reason = RequestReason::kAutomaticSafeArea,
@@ -553,65 +550,112 @@ namespace SuitProtocol
 				.target = TargetState::kSealed,
 				.reason = RequestReason::kUnsafeEnvironment,
 				.priority = Priority::kCritical,
-				.style = AnimationStyle::kQuick
+				.style = AnimationStyle::kFull
 			});
 		} else if (environmentChanged && IsBreathable(_environmentClass) &&
-			_environmentSource != EnvironmentSource::kVanillaPolicy &&
-			_settings.autoUnsealWhenSafe) {
+			_environmentSource != EnvironmentSource::kVanillaPolicy) {
 			SubmitAutomaticSafeUnseal();
 		}
 	}
 
 	void RuntimeService::ReclassifyEnvironment()
 	{
-		EnvironmentEvidence evidence{
-			.explicitReport = _explicitEnvironment,
-			.notSealedEnvironment =
-				_haveEnvironmentProbe && _environmentProbe.NotSealedEnvironment(),
-			.exterior =
-				_haveEnvironmentProbe && _environmentProbe.cellExterior,
-			.breathablePlanetAtmosphere = _haveEnvironmentProbe ?
-				_environmentProbe.breathablePlanetAtmosphere : std::nullopt,
-			.vanillaBreathablePolicy = _vanillaBreathableEvidence
-		};
-		ApplyEnvironmentClassification(ClassifyEnvironment(evidence));
+		ApplyEnvironmentClassification(_evidence.Classify());
 	}
 
 	void RuntimeService::UpdateEnvironmentProbe(
 		const EnvironmentProbe& a_probe, bool a_identityChanged)
 	{
-		if (a_identityChanged) {
-			if (_environmentIdentity != EnvironmentIdentity{}) {
-				REX::INFO(
-					"[Environment] identity changed cell {:08X}->{:08X} "
-					"location {:08X}->{:08X} ship {:08X}->{:08X}; "
-					"invalidating prior evidence",
-					_environmentIdentity.cellFormID,
-					a_probe.identity.cellFormID,
-					_environmentIdentity.locationFormID,
-					a_probe.identity.locationFormID,
-					_environmentIdentity.shipFormID,
+		ShipBoundaryTransition shipTransition;
+		if (a_probe.playerPresent) {
+			if (_shipBoundaryAdoptionPending.exchange(
+					false, std::memory_order_acq_rel)) {
+				_shipBoundary.Adopt(a_probe.identity.shipFormID);
+			} else {
+				shipTransition = _shipBoundary.Observe(
 					a_probe.identity.shipFormID);
 			}
-			_environmentGeneration.fetch_add(1, std::memory_order_acq_rel);
-			_explicitEnvironment.reset();
-			_vanillaBreathableEvidence = false;
 		}
 
-		_environmentIdentity = a_probe.identity;
-		_environmentProbe = a_probe;
-		_haveEnvironmentProbe = a_probe.playerPresent;
+		if (a_identityChanged &&
+			_evidence.Identity() != EnvironmentIdentity{}) {
+			const auto& previous = _evidence.Identity();
+			REX::INFO(
+				"[Environment] identity changed cell {:08X}->{:08X} "
+				"location {:08X}->{:08X} ship {:08X}->{:08X}; "
+				"invalidating prior evidence",
+				previous.cellFormID,
+				a_probe.identity.cellFormID,
+				previous.locationFormID,
+				a_probe.identity.locationFormID,
+				previous.shipFormID,
+				a_probe.identity.shipFormID);
+		}
+
+		_evidence.UpdateProbe(a_probe, a_identityChanged);
 		ReclassifyEnvironment();
+		HandleShipBoundary(shipTransition);
+	}
+
+	void RuntimeService::HandleShipBoundary(
+		const ShipBoundaryTransition& a_transition)
+	{
+		switch (a_transition.edge) {
+		case ShipBoundaryEdge::kNone:
+			return;
+		case ShipBoundaryEdge::kEntered:
+			REX::INFO(
+				"[ShipBoundary] entered ship interior {:08X}; waiting for breathable confirmation",
+				a_transition.currentShipForm);
+			_shipExitSealRequested = false;
+			SubmitAutomaticSafeUnseal();
+			return;
+		case ShipBoundaryEdge::kChanged:
+			REX::INFO(
+				"[ShipBoundary] ship interior changed {:08X}->{:08X}; re-evaluating safety",
+				a_transition.previousShipForm,
+				a_transition.currentShipForm);
+			_shipExitSealRequested = false;
+			SubmitAutomaticSafeUnseal();
+			return;
+		case ShipBoundaryEdge::kExited:
+			REX::INFO(
+				"[ShipBoundary] exited ship interior {:08X}; environment={} anticipated={}",
+				a_transition.previousShipForm,
+				EnumName(_environmentClass, kEnvironmentNames),
+				_shipExitSealRequested);
+			break;
+		}
+
+		_shipExitSealRequested = false;
+		if (!_settings.shipExitAnticipationEnabled ||
+			_settings.mode != BehaviorMode::kFollowGame ||
+			IsExposed(_environmentClass)) {
+			return;
+		}
+		if (IsBreathable(_environmentClass)) {
+			SubmitAutomaticSafeUnseal();
+			return;
+		}
+
+		const auto status = _protocol->GetStatus();
+		if (status.desired == TargetState::kSealed) {
+			return;
+		}
+		REX::INFO(
+			"[ShipBoundary] exterior safety unknown; requesting conservative seal");
+		_protocol->ClearManualOverride();
+		_protocol->Submit(Request{
+			.target = TargetState::kSealed,
+			.reason = RequestReason::kAnticipatedExposure,
+			.priority = Priority::kMediumHigh,
+			.style = AnimationStyle::kFull
+		});
 	}
 
 	void RuntimeService::ResetEnvironmentEvidence()
 	{
-		_environmentGeneration.fetch_add(1, std::memory_order_acq_rel);
-		_explicitEnvironment.reset();
-		_vanillaBreathableEvidence = false;
-		_environmentIdentity = {};
-		_environmentProbe = {};
-		_haveEnvironmentProbe = false;
+		_evidence.Reset();
 		_environmentProbeCountdown = 0;
 		ApplyEnvironmentClassification({});
 	}
@@ -639,20 +683,17 @@ namespace SuitProtocol
 							"[Command] discarded explicit environment during loading");
 						return;
 					}
-					const auto currentGeneration =
-						_environmentGeneration.load(std::memory_order_acquire);
-					if (value.generation != currentGeneration) {
+					if (!_evidence.ApplyExplicitReport(
+							value.environment, value.generation)) {
 						REX::INFO(
 							"[Command] discarded stale explicit environment generation {} (current {})",
-							value.generation, currentGeneration);
+							value.generation, _evidence.Generation());
 						return;
 					}
 					if (value.environment == EnvironmentClass::kUnknown) {
-						_explicitEnvironment.reset();
 						REX::INFO(
 							"[Command] explicit environment released to classifier");
 					} else {
-						_explicitEnvironment = value.environment;
 						REX::INFO("[Command] explicit environment -> {}",
 							EnumName(value.environment, kEnvironmentNames));
 					}
@@ -666,20 +707,15 @@ namespace SuitProtocol
 					_protocol->SetConfig(value.settings.protocol);
 					_runtime->ApplySettings(value.settings);
 
-					if (!autoUnsealWas && _settings.autoUnsealWhenSafe &&
-						IsBreathable(_environmentClass)) {
+					if (!autoUnsealWas && AutomaticUnsealAllowed()) {
 						REX::INFO(
 							"[Command] auto-unseal enabled while safe -> "
 							"re-evaluating");
 						SubmitAutomaticSafeUnseal();
 					}
 					if (tacticalWas && !_settings.tacticalSealInCombat) {
-						_tacticalSealActive = false;
-						_combatHoldUntil = -1.0;
-						if (_settings.autoUnsealWhenSafe &&
-							IsBreathable(_environmentClass)) {
-							SubmitAutomaticSafeUnseal();
-						}
+						_activity.CancelTacticalHold();
+						SubmitAutomaticSafeUnseal();
 					}
 				} else if constexpr (std::is_same_v<T, Action>) {
 					Execute(value);
@@ -711,15 +747,15 @@ namespace SuitProtocol
 			REX::INFO("[Command] ForceReconciliation");
 			_protocol->Reconcile();
 			ResetEnvironmentEvidence();
-			_rampDownAnticipation.Reset();
-			ResetPlayerActivity();
+			_shipExitSealRequested = false;
+			_activity.Reset();
 			// Reconciliation adopts the observed visual state, so a vanilla
 			// breathable-hide that was already in effect never produces the
 			// observed != stable edge below. Confirm it on the next stable tick.
 			_confirmEnvironmentFromAdoption = true;
 			break;
-		case Action::kRampDown:
-			HandleRampDown();
+		case Action::kShipExitIntent:
+			HandleShipExitIntent();
 			break;
 		case Action::kProxyHand:
 			REX::INFO("[Command] DebugShowHandProxy");
@@ -779,11 +815,11 @@ namespace SuitProtocol
 			loading = _runtime->IsLoading();
 			if (!loading) {
 				const auto identity = _runtime->ReadEnvironmentIdentity();
-				environmentIdentityChanged = identity != _environmentIdentity;
+				environmentIdentityChanged = identity != _evidence.Identity();
 				if (environmentIdentityChanged || _environmentProbeCountdown == 0) {
 					environmentProbe = _runtime->ProbeEnvironment();
 					environmentIdentityChanged =
-						environmentProbe->identity != _environmentIdentity;
+						environmentProbe->identity != _evidence.Identity();
 					_environmentProbeCountdown = _runtime->VisualSealed() ?
 						kSealedEnvironmentProbePollFrames :
 						kUnsealedEnvironmentProbePollFrames;
@@ -813,9 +849,8 @@ namespace SuitProtocol
 		}
 
 		auto* player = RE::PlayerCharacter::GetSingleton();
-		ObservePlayerShip(player);
 		if (loading) {
-			ResetPlayerActivity();
+			_activity.Reset();
 		} else {
 			UpdatePlayerActivity(player, nowSeconds, environmentIdentityChanged);
 		}
@@ -840,7 +875,7 @@ namespace SuitProtocol
 			LogProtocolDiagnostics();
 		}
 
-		// Follow Game is presentation-layer interception: observe a policy change,
+		// Smart mode is presentation-layer interception: observe a policy change,
 		// restore the last committed state, then schedule the visual transition.
 		{
 			FrameProfiler::Scope scope{ profiler, PerfZone::kPolicyObservation };
@@ -851,7 +886,7 @@ namespace SuitProtocol
 				if (observed == status.stable && _confirmEnvironmentFromAdoption) {
 					_confirmEnvironmentFromAdoption = false;
 					if (!IsSealed(observed)) {
-						_vanillaBreathableEvidence = true;
+						_evidence.SetVanillaBreathableEvidence(true);
 						ReclassifyEnvironment();
 						REX::INFO(
 							"[Policy] reconciled vanilla hide state supplied "
@@ -860,7 +895,7 @@ namespace SuitProtocol
 				}
 				if (observed != status.stable) {
 					_confirmEnvironmentFromAdoption = false;
-					_vanillaBreathableEvidence = !IsSealed(observed);
+					_evidence.SetVanillaBreathableEvidence(!IsSealed(observed));
 					ReclassifyEnvironment();
 					REX::INFO("[Policy] vanilla presentation request {} updated evidence",
 						EnumName(observed, kTargetNames));
@@ -885,10 +920,9 @@ namespace SuitProtocol
 				.nowSeconds = nowSeconds,
 				.environment = _environmentClass,
 				.playerStable = stable,
-				.playerMoving = _playerMoving,
-				.inCombat = _playerInCombat,
-				.automaticUnsealHeld =
-					_playerInCombat || nowSeconds < _combatHoldUntil,
+				.playerMoving = _activity.Moving(),
+				.inCombat = _activity.InCombat(),
+				.automaticUnsealHeld = _activity.AutomaticUnsealHeld(nowSeconds),
 				.animationAvailable = animationAvailable,
 				.loading = loading
 			});
@@ -955,11 +989,37 @@ namespace SuitProtocol
 	}
 
 	RE::BSEventNotifyControl RuntimeService::ProcessEvent(
-		const RE::Spaceship::RampDownEvent&,
-		RE::BSTEventSource<RE::Spaceship::RampDownEvent>*)
+		const RE::TakeoffMenu_ExitShip&,
+		RE::BSTEventSource<RE::TakeoffMenu_ExitShip>*)
 	{
-		QueueRampDown();
+		REX::INFO("[ShipBoundary] cockpit Exit Ship selected");
+		QueueShipExitIntent();
 		return RE::BSEventNotifyControl::kContinue;
 	}
-}
 
+	RE::BSEventNotifyControl RuntimeService::ProcessEvent(
+		const RE::TESActorActivatedRefEvent& a_event,
+		RE::BSTEventSource<RE::TESActorActivatedRefEvent>*)
+	{
+		auto* player = RE::PlayerCharacter::GetSingleton();
+		auto* target = a_event.target.get();
+		if (!player || a_event.actor.get() != player || !target) {
+			return RE::BSEventNotifyControl::kContinue;
+		}
+
+		auto* playerShip = player->GetSpaceship(false);
+		const auto base = target->GetBaseObject();
+		if (!playerShip || !base || !base->Is(RE::FormType::kDOOR) ||
+			target->IsLocked() || target->GetSpaceship(false) != playerShip) {
+			return RE::BSEventNotifyControl::kContinue;
+		}
+
+		REX::INFO(
+			"[ShipBoundary] player activated ship door {:08X} aboard {:08X}",
+			target->GetFormID(),
+			playerShip->GetFormID());
+		QueueShipExitIntent();
+		return RE::BSEventNotifyControl::kContinue;
+	}
+
+}

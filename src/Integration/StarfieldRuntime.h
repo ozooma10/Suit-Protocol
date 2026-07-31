@@ -1,42 +1,13 @@
 #pragma once
 
 #include "Config.h"
+#include "Core/EnvironmentEvidenceTracker.h"
 #include "Core/HelmetProfiles.h"
 #include "Core/Runtime.h"
 #include "Integration/OSFSceneAPI.h"
 
 namespace SuitProtocol
 {
-	struct EnvironmentIdentity
-	{
-		std::uint32_t cellFormID{ 0 };
-		std::uint32_t locationFormID{ 0 };
-		std::uint32_t shipFormID{ 0 };
-
-		bool operator==(const EnvironmentIdentity&) const = default;
-	};
-
-	struct EnvironmentProbe
-	{
-		EnvironmentIdentity identity;
-		std::uint32_t       worldspaceFormID{ 0 };
-		bool                playerPresent{ false };
-		bool                cellAttached{ false };
-		bool                cellInterior{ false };
-		bool                cellExterior{ false };
-		bool                usesPlanetGravity{ false };
-		bool                locationNotSealed{ false };
-		bool                shipNotSealed{ false };
-		bool                shipInSpace{ false };
-		std::optional<bool> breathablePlanetAtmosphere;
-		float               vanillaHideValue{ 0.0F };
-
-		[[nodiscard]] bool NotSealedEnvironment() const
-		{
-			return locationNotSealed || shipNotSealed;
-		}
-	};
-
 	class StarfieldRuntime final : public IRuntime
 	{
 	public:

@@ -31,11 +31,20 @@ The core never calls Starfield or OSF directly. `IRuntime` is the only side
 effect boundary, which lets interruption behavior run in an ordinary test
 process.
 
-`Spaceship::RampDownEvent` is global and carries no ship payload. RuntimeService
-therefore accepts it only after the current player ship has been observed in
-space, consumes one event per landing, and resets on reconciliation. The event
-queues a medium-high quick seal; the external unsafe-environment path remains
-the critical instant fallback. No door activation or exit interception is used.
+Ship egress is driven by player intent rather than ship machinery.
+`TakeoffMenu_ExitShip` covers the cockpit choice. `TESActorActivatedRefEvent`
+covers walk-up hatches only when the actor is the player, the target base is a
+door, and both target and player resolve to the same current ship. Both event
+sources are gated to Starfield 1.16.244: Address Library ID 93873 is the
+PE-verified `TakeoffMenu_ExitShip::GetEventSource` function at RVA 0x1678CF0;
+ID 838217 is the direct actor-activation source object at RVA 0x5977888 with the
+expected event-source vtable.
+
+The exit intent queues a medium-high normal-speed seal. Separate ship-identity
+boundary tracking survives the loading screen, conservatively seals an unknown
+exterior, leaves confirmed exposure to the critical path, and waits for
+confirmed breathable air after entry before permitting automatic unseal. Ramp
+state is not observed.
 
 The environment classifier is deliberately proof-driven. Its precedence is:
 
@@ -234,9 +243,10 @@ a reference, touch inventory, or detach a node owned by vanilla.
 4. Replace the temporary salute scenes with authored upper-body clips (played
    absolutely under the role's `"mask": "upperBody"` whitelist) and align
    their prop-hand pose to the authored OSF action transform.
-5. Validate the payload-less player-ship ramp-down event across landing, docking,
-   save/load, ship switching, and nearby NPC ships. Add generic airlocks only
-   after a reliable door-identity discovery spike; unknown doors stay untouched.
+5. Validate cockpit exit, player-owned hatch activation, docking doors,
+   breathable/exposed exteriors, save/load, and ship switching. Confirm generic
+   doors and landing-ramp motion remain inert, and that modded hatches failing
+   the ownership filter still receive only the post-load boundary fallback.
 
 ## Performance validation
 
@@ -309,7 +319,7 @@ so scope destructors cannot leak unframed zone data into the next window.
 | sealed | `false` unsealed, `true` sealed |
 | reason | `0` unsafe, `1` manual, `2` combat, `3` external, `4` safe-area, `5` cosmetic, `6` anticipated exposure |
 | priority | `10`, `20`, `30`, `40`, `50`, `60` |
-| style | `0` full, `1` quick, `2` instant |
+| style | `0` full, `1` legacy quick alias (normal speed), `2` instant, `3` adaptive |
 
 `SuitProtocolNative.SetEnvironmentState` accepts `0` release-to-classifier,
 `1` explicit breathable, or `2` explicit exposed. Non-`UNKNOWN` reports outrank
@@ -328,7 +338,7 @@ anywhere" opt-out. `EXPOSED` always drives the critical sealing path.
 exposed and `false` to explicit breathable.
 
 A manual request installs an override that rejects conflicting non-critical
-policy requests. Exposure, ramp anticipation, loading, and reconciliation end
+policy requests. Exposure, ship-exit intent, loading, and reconciliation end
 that override so safety and lifecycle boundaries remain authoritative.
 
 External Papyrus/API mutation is queued and drained on the game thread, so VM
@@ -410,8 +420,9 @@ The second is `behavior.autoUnsealWhenSafe`, handled in the
 `ApplySettingsCommand` arm itself. It is otherwise read only when the
 environment *changes*, so turning it on from the settings menu while already
 breathable would otherwise do nothing until an external caller changed the
-environment again. The arm re-submits the automatic-unseal request on the
-off → on edge only when `IsBreathable(_environmentClass)`. `UNKNOWN` is never
+environment again. In Smart mode, the arm re-submits the automatic-unseal
+request on the off → on edge only when `IsBreathable(_environmentClass)`.
+Manual mode does not originate automatic safe unseals. `UNKNOWN` is never
 accepted as safe. The request remains idempotent at `Priority::kLow`, and
 `Protocol::Submit` drops any request whose target already equals the stable
 state.

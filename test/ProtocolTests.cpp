@@ -1,7 +1,9 @@
 #include "Core/Protocol.h"
 #include "Core/EnvironmentClassifier.h"
+#include "Core/EnvironmentEvidenceTracker.h"
 #include "Core/HelmetProfiles.h"
-#include "Core/RampDownAnticipation.h"
+#include "Core/PlayerActivityTracker.h"
+#include "Core/ShipBoundaryTracker.h"
 #include "Core/SettingsBridge.h"
 #include "Core/SettingsSchema.h"
 #include "Util/FrameProfiler.h"
@@ -343,7 +345,7 @@ namespace
 		CHECK(protocol.GetStatus().phase == Phase::kUnsealing);
 	}
 
-	void TestAnticipatedExposureStartsQuickAnimatedSeal()
+	void TestAnticipatedExposureStartsNormalSpeedAnimatedSeal()
 	{
 		FakeRuntime runtime;
 		Protocol protocol{ runtime };
@@ -353,13 +355,13 @@ namespace
 			.target = TargetState::kSealed,
 			.reason = RequestReason::kAnticipatedExposure,
 			.priority = Priority::kVeryLow,
-			.style = AnimationStyle::kQuick
+			.style = AnimationStyle::kFull
 		});
 
 		const auto queued = protocol.GetStatus();
 		CHECK(queued.pending.has_value());
 		CHECK(queued.pending->priority == Priority::kMediumHigh);
-		CHECK(queued.pending->style == AnimationStyle::kQuick);
+		CHECK(queued.pending->style == AnimationStyle::kFull);
 		CHECK(queued.stable == TargetState::kUnsealed);
 
 		protocol.Tick(Ctx(1.0));
@@ -374,7 +376,7 @@ namespace
 		CHECK(!runtime.visualSealed);
 	}
 
-	void TestAdaptiveStyleRespondsToActivity()
+	void TestAdaptiveStyleUsesNormalPlayback()
 	{
 		{
 			FakeRuntime runtime;
@@ -403,7 +405,7 @@ namespace
 			auto moving = Ctx(1.0);
 			moving.playerMoving = true;
 			protocol.Tick(moving);
-			CHECK(protocol.GetStatus().active->style == AnimationStyle::kQuick);
+			CHECK(protocol.GetStatus().active->style == AnimationStyle::kFull);
 		}
 
 		{
@@ -419,8 +421,25 @@ namespace
 				.style = AnimationStyle::kAdaptive
 			});
 			protocol.Tick(Ctx(1.0));
-			CHECK(protocol.GetStatus().active->style == AnimationStyle::kQuick);
+			CHECK(protocol.GetStatus().active->style == AnimationStyle::kFull);
 		}
+	}
+
+	void TestLegacyQuickStyleUsesNormalPlayback()
+	{
+		FakeRuntime runtime;
+		Protocol protocol{ runtime };
+		protocol.Reconcile(TargetState::kUnsealed);
+		protocol.Submit(Request{
+			.target = TargetState::kSealed,
+			.reason = RequestReason::kManual,
+			.priority = Priority::kHigh,
+			.style = AnimationStyle::kQuick
+		});
+		protocol.Tick(Ctx(1.0));
+
+		CHECK(protocol.GetStatus().transitioning);
+		CHECK(protocol.GetStatus().active->style == AnimationStyle::kFull);
 	}
 
 	void TestAdaptiveCombatSealUsesInstantFallback()
@@ -470,7 +489,7 @@ namespace
 		held.automaticUnsealHeld = false;
 		protocol.Tick(held);
 		CHECK(protocol.GetStatus().transitioning);
-		CHECK(protocol.GetStatus().active->style == AnimationStyle::kQuick);
+		CHECK(protocol.GetStatus().active->style == AnimationStyle::kFull);
 	}
 
 	void TestManualCountermandCancelsBeforeCommit()
@@ -533,31 +552,35 @@ namespace
 		CHECK(protocol.GetStatus().active->style == AnimationStyle::kFull);
 	}
 
-	void TestRampDownAnticipationRequiresObservedSpaceflight()
+	void TestShipBoundaryTrackerRecognizesEntryExitAndAdoption()
 	{
 		constexpr std::uint32_t shipA = 0x100;
 		constexpr std::uint32_t shipB = 0x200;
-		RampDownAnticipation anticipation;
+		ShipBoundaryTracker tracker;
 
-		// Loading or boarding while already grounded must never arm it.
-		anticipation.ObservePlayerShip(shipA, false);
-		CHECK(!anticipation.OnRampDown(shipA, false));
+		// The first sample adopts a loaded save without inventing a transition.
+		CHECK(tracker.Observe(shipA).edge == ShipBoundaryEdge::kNone);
 
-		anticipation.Reset();
-		anticipation.ObservePlayerShip(shipA, true);
-		CHECK(!anticipation.OnRampDown(shipA, true));
-		CHECK(anticipation.OnRampDown(shipA, false));
-		CHECK(!anticipation.OnRampDown(shipA, false));
+		tracker.Reset();
+		CHECK(tracker.Observe(0).edge == ShipBoundaryEdge::kNone);
+		const auto entered = tracker.Observe(shipA);
+		CHECK(entered.edge == ShipBoundaryEdge::kEntered);
+		CHECK(entered.previousShipForm == 0);
+		CHECK(entered.currentShipForm == shipA);
+		CHECK(tracker.Observe(shipA).edge == ShipBoundaryEdge::kNone);
 
-		// Observing the same ship in space starts a new landing cycle.
-		anticipation.ObservePlayerShip(shipA, true);
-		CHECK(anticipation.OnRampDown(shipA, false));
+		const auto changed = tracker.Observe(shipB);
+		CHECK(changed.edge == ShipBoundaryEdge::kChanged);
+		CHECK(changed.previousShipForm == shipA);
+		CHECK(changed.currentShipForm == shipB);
 
-		// Switching to a different ship while grounded remains conservative.
-		anticipation.ObservePlayerShip(shipB, false);
-		CHECK(!anticipation.OnRampDown(shipB, false));
-		anticipation.Reset();
-		CHECK(!anticipation.OnRampDown(shipA, false));
+		const auto exited = tracker.Observe(0);
+		CHECK(exited.edge == ShipBoundaryEdge::kExited);
+		CHECK(exited.previousShipForm == shipB);
+		CHECK(exited.currentShipForm == 0);
+
+		tracker.Adopt(shipA);
+		CHECK(tracker.Observe(0).edge == ShipBoundaryEdge::kExited);
 	}
 
 	void TestPreCommitInterruptRollsBack()
@@ -1411,7 +1434,7 @@ namespace
 	{
 		const auto schema = nlohmann::json::parse(kUISettingsSchemaJson);
 		CHECK(schema["id"] == "osf.suit-protocol");
-		CHECK(schema["version"] == 4);
+		CHECK(schema["version"] == 6);
 		CHECK(schema["targetVersion"] == "1.5.0");
 
 		// Start from a deliberately wrong state: only a complete set of applied
@@ -1426,9 +1449,7 @@ namespace
 		applied.autoUnsealWhenSafe = false;
 		applied.tacticalSealInCombat = false;
 		applied.combatUnsealHoldSeconds = 9.0F;
-		applied.rampDownAnticipationEnabled = false;
-		applied.fullAnimationSpeed = 2.5F;
-		applied.quickAnimationSpeed = 7.0F;
+		applied.shipExitAnticipationEnabled = false;
 		applied.helmetProxyEnabled = false;
 		CHECK(!(applied == LiveSettings{}));
 
@@ -1464,18 +1485,21 @@ namespace
 		// and exactly one control may claim the toggle.
 		CHECK(keyControls == 1);
 
-		// Two-way completeness: every migrated tunable plus the hotkey and the
-		// three native Smart-mode settings appears exactly once.
-		CHECK(schemaKeys.size() == RetiredSettingKeys().size() + 4);
+		// Every live tunable plus the hotkey and the three native Smart-mode
+		// settings appears exactly once. The two retired speed keys remain in
+		// settings.json diagnostics but deliberately have no UI control.
+		CHECK(schemaKeys.size() + 2 == RetiredSettingKeys().size() + 4);
 		for (const auto& key : schemaKeys) {
 			CHECK(key == "hotkeys.toggle" ||
-				key == "behavior.rampDownAnticipation" ||
+				key == "behavior.shipExitAnticipation" ||
 				key == "behavior.tacticalSealInCombat" ||
 				key == "behavior.combatUnsealHoldSeconds" ||
 				Contains(RetiredSettingKeys(), key));
 		}
 		for (const auto& key : RetiredSettingKeys()) {
-			CHECK(std::count(schemaKeys.begin(), schemaKeys.end(), key) == 1);
+			const auto expected =
+				key == "animation.fullSpeed" || key == "animation.quickSpeed" ? 0 : 1;
+			CHECK(std::count(schemaKeys.begin(), schemaKeys.end(), key) == expected);
 		}
 
 		// The stowed helmet's procedural spring was removed, and with it the
@@ -1511,7 +1535,7 @@ namespace
 
 		expect("mode", "follow_game");
 		expect("behavior.autoUnsealWhenSafe", true);
-		expect("behavior.rampDownAnticipation", true);
+		expect("behavior.shipExitAnticipation", true);
 		expect("behavior.tacticalSealInCombat", true);
 		expect("behavior.combatUnsealHoldSeconds", 4.0);
 		expect("behavior.safeDwellSeconds", 0.6);
@@ -1519,9 +1543,9 @@ namespace
 		expect("behavior.rejectUnsafeUnseal", true);
 		expect("animation.automaticStyle", "adaptive");
 		expect("animation.manualStyle", "adaptive");
-		expect("animation.fullSpeed", 1.0);
-		expect("animation.quickSpeed", 5.5);
 		expect("proxy.enabled", true);
+		CHECK(defaults.find("animation.fullSpeed") == defaults.end());
+		CHECK(defaults.find("animation.quickSpeed") == defaults.end());
 
 		// The pre-migration file also shipped a proxy.spring block. That
 		// feature was removed outright, so there is nothing left to anchor.
@@ -1534,23 +1558,20 @@ namespace
 	{
 		LiveSettings settings;
 
-		CHECK(ApplyUISetting("behavior.rampDownAnticipation", "false", settings) ==
+		CHECK(ApplyUISetting("behavior.shipExitAnticipation", "false", settings) ==
 			UISettingApply::kApplied);
-		CHECK(!settings.rampDownAnticipationEnabled);
-		CHECK(ApplyUISetting("behavior.rampDownAnticipation", "true", settings) ==
+		CHECK(!settings.shipExitAnticipationEnabled);
+		CHECK(ApplyUISetting("behavior.shipExitAnticipation", "true", settings) ==
 			UISettingApply::kApplied);
-		CHECK(settings.rampDownAnticipationEnabled);
-		CHECK(ApplyUISetting("behavior.rampDownAnticipation", "1", settings) ==
+		CHECK(settings.shipExitAnticipationEnabled);
+		CHECK(ApplyUISetting("behavior.shipExitAnticipation", "1", settings) ==
 			UISettingApply::kBadValue);
-		CHECK(settings.rampDownAnticipationEnabled);
+		CHECK(settings.shipExitAnticipationEnabled);
 
-		CHECK(ApplyUISetting("animation.fullSpeed", "1", settings) ==
-			UISettingApply::kApplied);
-		CHECK(settings.fullAnimationSpeed == 1.0F);
-		settings.fullAnimationSpeed = 0.0F;
-		CHECK(ApplyUISetting("animation.fullSpeed", "1.0", settings) ==
-			UISettingApply::kApplied);
-		CHECK(settings.fullAnimationSpeed == 1.0F);
+		CHECK(ApplyUISetting("animation.fullSpeed", "8.0", settings) ==
+			UISettingApply::kIgnored);
+		CHECK(ApplyUISetting("animation.quickSpeed", "8.0", settings) ==
+			UISettingApply::kIgnored);
 
 		CHECK(ApplyUISetting("animation.manualStyle", "\"quick\"", settings) ==
 			UISettingApply::kApplied);
@@ -1563,7 +1584,7 @@ namespace
 			UISettingApply::kApplied);
 		CHECK(settings.mode == BehaviorMode::kManual);
 		// An unrecognized option string must NOT silently hand a Manual-mode
-		// user back to Follow Game; it is a bad value like every other key's.
+		// user back to Smart; it is a bad value like every other key's.
 		CHECK(ApplyUISetting("mode", "\"garbage\"", settings) ==
 			UISettingApply::kBadValue);
 		CHECK(settings.mode == BehaviorMode::kManual);
@@ -1614,9 +1635,12 @@ namespace
 		CHECK(ApplyUISetting("proxy.enabled", "{oops", settings) ==
 			UISettingApply::kBadValue);
 		CHECK(settings.helmetProxyEnabled);
-		CHECK(ApplyUISetting("behavior.rampDownAnticipation", "{oops", settings) ==
+		CHECK(ApplyUISetting("behavior.shipExitAnticipation", "{oops", settings) ==
 			UISettingApply::kBadValue);
-		CHECK(settings.rampDownAnticipationEnabled);
+		CHECK(settings.shipExitAnticipationEnabled);
+		CHECK(ApplyUISetting("behavior.rampDownAnticipation", "true", settings) ==
+			UISettingApply::kUnknownKey);
+
 	}
 
 	void TestFrameProfilerAccumulatesZoneStats()
@@ -1741,6 +1765,173 @@ namespace
 		CHECK(classified.source == EnvironmentSource::kNotSealedKeyword);
 	}
 
+	void TestEvidenceTrackerRejectsStaleReportsAcrossIdentityChange()
+	{
+		EnvironmentEvidenceTracker tracker;
+		const auto generation = tracker.Generation();
+
+		EnvironmentProbe probe;
+		probe.playerPresent = true;
+		probe.identity = { .cellFormID = 0x1000 };
+		tracker.UpdateProbe(probe, false);
+		CHECK(tracker.Generation() == generation);
+
+		// A report stamped before the identity change must not land after it.
+		probe.identity = { .cellFormID = 0x2000 };
+		tracker.UpdateProbe(probe, true);
+		CHECK(tracker.Generation() == generation + 1);
+		CHECK(!tracker.ApplyExplicitReport(
+			EnvironmentClass::kBreathable, generation));
+		CHECK(tracker.Classify().environment == EnvironmentClass::kUnknown);
+
+		CHECK(tracker.ApplyExplicitReport(
+			EnvironmentClass::kBreathable, tracker.Generation()));
+		CHECK(tracker.Classify().environment == EnvironmentClass::kBreathable);
+		CHECK(tracker.Classify().source == EnvironmentSource::kExplicit);
+	}
+
+	void TestEvidenceTrackerIdentityChangeInvalidatesEvidence()
+	{
+		EnvironmentEvidenceTracker tracker;
+		EnvironmentProbe probe;
+		probe.playerPresent = true;
+		probe.identity = { .cellFormID = 0x1000 };
+		tracker.UpdateProbe(probe, false);
+
+		CHECK(tracker.ApplyExplicitReport(
+			EnvironmentClass::kExposed, tracker.Generation()));
+		tracker.SetVanillaBreathableEvidence(true);
+		CHECK(tracker.Classify().environment == EnvironmentClass::kExposed);
+		CHECK(tracker.Classify().source == EnvironmentSource::kExplicit);
+
+		// Crossing a cell boundary drops both the explicit report and the
+		// vanilla-policy evidence; the new cell starts from the probe alone.
+		probe.identity = { .cellFormID = 0x2000 };
+		tracker.UpdateProbe(probe, true);
+		CHECK(tracker.Classify().environment == EnvironmentClass::kUnknown);
+
+		// kUnknown releases an explicit report without invalidating the rest.
+		tracker.SetVanillaBreathableEvidence(true);
+		CHECK(tracker.ApplyExplicitReport(
+			EnvironmentClass::kExposed, tracker.Generation()));
+		CHECK(tracker.Classify().environment == EnvironmentClass::kExposed);
+		CHECK(tracker.ApplyExplicitReport(
+			EnvironmentClass::kUnknown, tracker.Generation()));
+		CHECK(tracker.Classify().environment == EnvironmentClass::kBreathable);
+		CHECK(tracker.Classify().source == EnvironmentSource::kVanillaPolicy);
+	}
+
+	void TestEvidenceTrackerResetClearsEverythingAndAdvancesGeneration()
+	{
+		EnvironmentEvidenceTracker tracker;
+		EnvironmentProbe probe;
+		probe.playerPresent = true;
+		probe.locationNotSealed = true;
+		tracker.UpdateProbe(probe, false);
+		CHECK(tracker.HaveProbe());
+		CHECK(tracker.Classify().environment == EnvironmentClass::kExposed);
+
+		const auto generation = tracker.Generation();
+		tracker.Reset();
+		CHECK(tracker.Generation() == generation + 1);
+		CHECK(!tracker.HaveProbe());
+		CHECK(tracker.Identity() == EnvironmentIdentity{});
+		CHECK(tracker.Classify().environment == EnvironmentClass::kUnknown);
+
+		// A probe without the player carries no usable evidence.
+		EnvironmentProbe empty;
+		empty.locationNotSealed = true;
+		tracker.UpdateProbe(empty, false);
+		CHECK(!tracker.HaveProbe());
+		CHECK(tracker.Classify().environment == EnvironmentClass::kUnknown);
+	}
+
+	void TestActivityTrackerMovementThresholdAndTeleportReset()
+	{
+		PlayerActivityTracker tracker;
+		using Sample = PlayerActivityTracker::Sample;
+
+		// The first sample only establishes the baseline.
+		CHECK(tracker.Update(Sample{
+			.playerPresent = true, .position = { 0.0F, 0.0F, 0.0F } }) ==
+			PlayerActivityTracker::CombatEdge::kNone);
+		CHECK(!tracker.Moving());
+
+		// 0.4 units in one frame is under the 0.25 squared threshold.
+		(void) tracker.Update(Sample{
+			.playerPresent = true, .position = { 0.4F, 0.0F, 0.0F } });
+		CHECK(!tracker.Moving());
+
+		(void) tracker.Update(Sample{
+			.playerPresent = true, .position = { 1.4F, 0.0F, 0.0F } });
+		CHECK(tracker.Moving());
+
+		// An identity change spans a teleport; the delta must not count.
+		(void) tracker.Update(Sample{
+			.playerPresent = true,
+			.position = { 500.0F, 500.0F, 0.0F },
+			.resetMovement = true });
+		CHECK(!tracker.Moving());
+
+		// A vanished player resets the baseline entirely.
+		(void) tracker.Update(Sample{ .playerPresent = false });
+		CHECK(!tracker.Moving());
+		(void) tracker.Update(Sample{
+			.playerPresent = true, .position = { 900.0F, 0.0F, 0.0F } });
+		CHECK(!tracker.Moving());
+	}
+
+	void TestActivityTrackerCombatEdgesAndHoldWindow()
+	{
+		PlayerActivityTracker tracker;
+		using Sample = PlayerActivityTracker::Sample;
+		using Edge = PlayerActivityTracker::CombatEdge;
+
+		CHECK(tracker.Update(Sample{ .playerPresent = true }) == Edge::kNone);
+		CHECK(tracker.Update(Sample{
+			.playerPresent = true, .inCombat = true }) == Edge::kEntered);
+		CHECK(tracker.InCombat());
+		CHECK(tracker.AutomaticUnsealHeld(0.0));
+		// Staying in combat is not another edge.
+		CHECK(tracker.Update(Sample{
+			.playerPresent = true, .inCombat = true }) == Edge::kNone);
+
+		// A combat the caller never sealed for must not hold the unseal.
+		CHECK(tracker.Update(Sample{ .playerPresent = true }) == Edge::kExited);
+		CHECK(!tracker.EndTacticalSeal(10.0, 4.0));
+		CHECK(!tracker.AutomaticUnsealHeld(10.0));
+
+		// An armed tactical seal starts the hold window on exit.
+		CHECK(tracker.Update(Sample{
+			.playerPresent = true, .inCombat = true }) == Edge::kEntered);
+		tracker.ArmTacticalSeal();
+		CHECK(tracker.TacticalSealActive());
+		CHECK(tracker.Update(Sample{ .playerPresent = true }) == Edge::kExited);
+		CHECK(tracker.EndTacticalSeal(10.0, 4.0));
+		CHECK(!tracker.TacticalSealActive());
+		CHECK(tracker.AutomaticUnsealHeld(13.9));
+		CHECK(!tracker.AutomaticUnsealHeld(14.0));
+
+		// Re-entering combat clears a leftover hold; negative hold clamps to 0.
+		CHECK(tracker.Update(Sample{
+			.playerPresent = true, .inCombat = true }) == Edge::kEntered);
+		tracker.ArmTacticalSeal();
+		CHECK(tracker.HoldUntil() == -1.0);
+		CHECK(tracker.Update(Sample{ .playerPresent = true }) == Edge::kExited);
+		CHECK(tracker.EndTacticalSeal(20.0, -1.0));
+		CHECK(!tracker.AutomaticUnsealHeld(20.0));
+
+		// Turning the setting off drops both the armed seal and the hold.
+		CHECK(tracker.Update(Sample{
+			.playerPresent = true, .inCombat = true }) == Edge::kEntered);
+		tracker.ArmTacticalSeal();
+		CHECK(tracker.Update(Sample{ .playerPresent = true }) == Edge::kExited);
+		CHECK(tracker.EndTacticalSeal(30.0, 8.0));
+		CHECK(tracker.AutomaticUnsealHeld(31.0));
+		tracker.CancelTacticalHold();
+		CHECK(!tracker.AutomaticUnsealHeld(31.0));
+	}
+
 	void TestEnvironmentProbeUsesVerifiedLocationAccessor()
 	{
 		const auto root = FindProjectRoot();
@@ -1831,14 +2022,16 @@ int main()
 	Run("TestCriticalSealPreemptsActiveUnseal", TestCriticalSealPreemptsActiveUnseal);
 	Run("TestCriticalSealAcceleratesActiveSeal", TestCriticalSealAcceleratesActiveSeal);
 	Run("TestAutomaticUnsealWaitsForDwell", TestAutomaticUnsealWaitsForDwell);
-	Run("TestAnticipatedExposureStartsQuickAnimatedSeal", TestAnticipatedExposureStartsQuickAnimatedSeal);
-	Run("TestAdaptiveStyleRespondsToActivity", TestAdaptiveStyleRespondsToActivity);
+	Run("TestAnticipatedExposureStartsNormalSpeedAnimatedSeal", TestAnticipatedExposureStartsNormalSpeedAnimatedSeal);
+	Run("TestAdaptiveStyleUsesNormalPlayback", TestAdaptiveStyleUsesNormalPlayback);
+	Run("TestLegacyQuickStyleUsesNormalPlayback", TestLegacyQuickStyleUsesNormalPlayback);
 	Run("TestAdaptiveCombatSealUsesInstantFallback", TestAdaptiveCombatSealUsesInstantFallback);
 	Run("TestTacticalHoldDelaysOnlyAutomaticUnseal", TestTacticalHoldDelaysOnlyAutomaticUnseal);
 	Run("TestManualCountermandCancelsBeforeCommit", TestManualCountermandCancelsBeforeCommit);
 	Run("TestManualCountermandReversesAfterCommitWithoutCooldown",
 		TestManualCountermandReversesAfterCommitWithoutCooldown);
-	Run("TestRampDownAnticipationRequiresObservedSpaceflight", TestRampDownAnticipationRequiresObservedSpaceflight);
+	Run("TestShipBoundaryTrackerRecognizesEntryExitAndAdoption",
+		TestShipBoundaryTrackerRecognizesEntryExitAndAdoption);
 	Run("TestPreCommitInterruptRollsBack", TestPreCommitInterruptRollsBack);
 	Run("TestPostCommitInterruptFinalizes", TestPostCommitInterruptFinalizes);
 	Run("TestUnsafeManualUnsealIsRejected", TestUnsafeManualUnsealIsRejected);
@@ -1875,6 +2068,16 @@ int main()
 	Run("TestUISchemaSmartDefaultsArePinned", TestUISchemaSmartDefaultsArePinned);
 	Run("TestUISettingValueParsing", TestUISettingValueParsing);
 	Run("TestEnvironmentClassifierIsConservative", TestEnvironmentClassifierIsConservative);
+	Run("TestEvidenceTrackerRejectsStaleReportsAcrossIdentityChange",
+		TestEvidenceTrackerRejectsStaleReportsAcrossIdentityChange);
+	Run("TestEvidenceTrackerIdentityChangeInvalidatesEvidence",
+		TestEvidenceTrackerIdentityChangeInvalidatesEvidence);
+	Run("TestEvidenceTrackerResetClearsEverythingAndAdvancesGeneration",
+		TestEvidenceTrackerResetClearsEverythingAndAdvancesGeneration);
+	Run("TestActivityTrackerMovementThresholdAndTeleportReset",
+		TestActivityTrackerMovementThresholdAndTeleportReset);
+	Run("TestActivityTrackerCombatEdgesAndHoldWindow",
+		TestActivityTrackerCombatEdgesAndHoldWindow);
 	Run("TestEnvironmentProbeUsesVerifiedLocationAccessor",
 		TestEnvironmentProbeUsesVerifiedLocationAccessor);
 	Run("TestProxyHitchGuardsStayOffHotPath", TestProxyHitchGuardsStayOffHotPath);

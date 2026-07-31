@@ -2,8 +2,10 @@
 
 #include "Config.h"
 #include "Core/EnvironmentClassifier.h"
+#include "Core/EnvironmentEvidenceTracker.h"
+#include "Core/PlayerActivityTracker.h"
 #include "Core/Protocol.h"
-#include "Core/RampDownAnticipation.h"
+#include "Core/ShipBoundaryTracker.h"
 #include "Integration/StarfieldRuntime.h"
 
 #include <atomic>
@@ -15,7 +17,8 @@ namespace SuitProtocol
 {
 	class RuntimeService final :
 		public RE::BSTEventSink<RE::TESLoadGameEvent>,
-		public RE::BSTEventSink<RE::Spaceship::RampDownEvent>
+		public RE::BSTEventSink<RE::TakeoffMenu_ExitShip>,
+		public RE::BSTEventSink<RE::TESActorActivatedRefEvent>
 	{
 	public:
 		static RuntimeService& GetSingleton();
@@ -43,8 +46,12 @@ namespace SuitProtocol
 			RE::BSTEventSource<RE::TESLoadGameEvent>*) override;
 
 		RE::BSEventNotifyControl ProcessEvent(
-			const RE::Spaceship::RampDownEvent&,
-			RE::BSTEventSource<RE::Spaceship::RampDownEvent>*) override;
+			const RE::TakeoffMenu_ExitShip&,
+			RE::BSTEventSource<RE::TakeoffMenu_ExitShip>*) override;
+
+		RE::BSEventNotifyControl ProcessEvent(
+			const RE::TESActorActivatedRefEvent&,
+			RE::BSTEventSource<RE::TESActorActivatedRefEvent>*) override;
 
 	private:
 		struct EnvironmentCommand
@@ -59,7 +66,7 @@ namespace SuitProtocol
 		{
 			kToggle,
 			kReconcile,
-			kRampDown,
+			kShipExitIntent,
 			kProxyHand,
 			kProxyStow,
 			kProxyClear,
@@ -75,24 +82,24 @@ namespace SuitProtocol
 		void Enqueue(Command a_command);
 		void DrainCommands(bool a_acceptEnvironmentReports);
 		void Execute(Action a_action);
+		[[nodiscard]] bool AutomaticUnsealAllowed() const;
 		void SubmitAutomaticSafeUnseal();
 		void ApplyEnvironmentClassification(
 			const EnvironmentClassification& a_classification);
 		void ReclassifyEnvironment();
 		void UpdateEnvironmentProbe(
 			const EnvironmentProbe& a_probe, bool a_identityChanged);
+		void HandleShipBoundary(const ShipBoundaryTransition& a_transition);
 		void ResetEnvironmentEvidence();
 		[[nodiscard]] bool RegisterOSFNativeEvents();
 		static void OnOSFSceneEvent(
 			const OSF::API::OSFSceneEvent* a_event, void* a_context);
 		void HandleOSFSceneEvent(const OSF::API::OSFSceneEvent& a_event);
 		[[nodiscard]] static double NowSeconds();
-		void QueueRampDown();
-		void ObservePlayerShip(RE::PlayerCharacter* a_player);
+		void QueueShipExitIntent();
 		void UpdatePlayerActivity(
 			RE::PlayerCharacter* a_player, double a_nowSeconds, bool a_resetMovement);
-		void ResetPlayerActivity();
-		void HandleRampDown();
+		void HandleShipExitIntent();
 		void LogProtocolDiagnostics();
 		void LogPerfDiagnostics();
 
@@ -101,31 +108,22 @@ namespace SuitProtocol
 		std::unique_ptr<Protocol>          _protocol;
 		std::mutex                         _commandLock;
 		mutable std::recursive_mutex       _protocolLock;
-		std::atomic_uint64_t               _environmentGeneration{ 1 };
 		std::atomic_bool                   _environmentReportsAccepted{ true };
-		RampDownAnticipation               _rampDownAnticipation;
+		std::atomic_bool                   _shipBoundaryAdoptionPending{ false };
+		EnvironmentEvidenceTracker         _evidence;
+		PlayerActivityTracker              _activity;
+		ShipBoundaryTracker                _shipBoundary;
 		std::vector<Command>               _commands;
-		std::optional<EnvironmentClass>     _explicitEnvironment;
 		EnvironmentSource                   _environmentSource{ EnvironmentSource::kUnknown };
-		EnvironmentIdentity                 _environmentIdentity;
-		EnvironmentProbe                    _environmentProbe;
 		bool                               _gameVersionVerified{ false };
 		EnvironmentClass                   _environmentClass{ EnvironmentClass::kUnknown };
 		std::uint16_t                      _environmentProbeCountdown{ 0 };
-		bool                               _haveEnvironmentProbe{ false };
-		bool                               _vanillaBreathableEvidence{ false };
 		std::uint64_t                      _osfSceneEventToken{ 0 };
 		bool                               _protocolDiagnosticsFollowup{ false };
 		bool                               _initialized{ false };
 		bool                               _suppressPolicyObservation{ false };
 		bool                               _confirmEnvironmentFromAdoption{ false };
-		bool                               _playerMoving{ false };
-		bool                               _playerInCombat{ false };
-		bool                               _playerWasInCombat{ false };
-		bool                               _tacticalSealActive{ false };
-		double                             _combatHoldUntil{ -1.0 };
-		bool                               _havePlayerPosition{ false };
-		RE::NiPoint3                       _lastPlayerPosition;
+		bool                               _shipExitSealRequested{ false };
 		bool                               _perfResetPending{ false };
 	};
 }

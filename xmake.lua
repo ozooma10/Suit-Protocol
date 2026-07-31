@@ -89,7 +89,9 @@ target("suit-protocol-test")
     set_languages("c++23")
     add_packages("nlohmann_json")
     add_files("src/Core/Protocol.cpp", "src/Core/HelmetProfiles.cpp",
-              "src/Core/RampDownAnticipation.cpp",
+              "src/Core/EnvironmentEvidenceTracker.cpp",
+              "src/Core/PlayerActivityTracker.cpp",
+              "src/Core/ShipBoundaryTracker.cpp",
               "src/Core/SettingsBridge.cpp",
               "src/Util/FrameProfiler.cpp",
               "test/ProtocolTests.cpp")

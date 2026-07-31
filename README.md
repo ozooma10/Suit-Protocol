@@ -9,7 +9,7 @@ every interruption to a valid state.
 
 - Native `UNSEALED → SEALING → SEALED → UNSEALING` state machine.
 - Priority-aware requests and decisive critical sealing.
-- Patient automatic unsealing with a configurable safe-area dwell.
+- Responsive automatic unsealing after a short, configurable safe-area dwell.
 - Conservative automatic `UNKNOWN` / `BREATHABLE` / `EXPOSED` classification.
   Bethesda's dynamic `ENV_Loc_NotSealedEnvironment` marker proves exposure in
   decompressed locations and ships; its breathable-atmosphere condition proves
@@ -20,7 +20,7 @@ every interruption to a valid state.
   evidence. Automatic unsealing still requires confirmed breathable; the manual
   toggle only refuses confirmed exposed state (and only with the guard enabled).
 - Persistent manual overrides: ordinary game policy cannot immediately undo a
-  player choice; exposure, ramp anticipation, loading, or reconciliation clears
+  player choice; exposure, ship-exit intent, loading, or reconciliation clears
   the override.
 - Cue-gated commit, pre-commit rollback, post-commit finalization, stale-event
   rejection, and idempotent cleanup.
@@ -35,10 +35,13 @@ every interruption to a valid state.
   death, combat, drawn/aimed weapons, and other OSF scenes. A transient block
   rolls an uncommitted transition back and retries it once the player is
   available again.
-- Follow-Game observation: an external display-policy change is restored,
-  animated, and committed.
-- Player-ship ramp-down anticipation: after the current ship has been observed
-  in space, lowering its ramp starts a quick seal before the player exits.
+- Smart-mode observation: an external display-policy change is restored,
+  resolved to the appropriate transition style, and committed transactionally.
+- Player-intent ship egress: selecting **Exit Ship** from the cockpit or
+  activating the current ship's load door starts a normal-speed seal before traversal.
+  The actual ship-interior boundary survives the loading screen, catches direct
+  exits conservatively, and permits unsealing only after boarding into confirmed
+  breathable air. Landing-ramp state is not used.
 - Load reconciliation that derives the persistent stow directly from the
   resolved stable state.
 - Manual/external native Papyrus API.
@@ -61,6 +64,35 @@ every interruption to a valid state.
   the running protocol through the same game-thread command queue. OSF UI owns
   every tunable; the plugin runs on the schema defaults when OSF UI is absent.
 - One OSF UI hotkey, "Toggle helmet", unbound by default.
+
+## Default Smart behavior
+
+Every non-instant transition plays the authored animation at normal speed. Smart
+behavior still distinguishes ordinary animated changes from instant safety
+fallbacks:
+
+- **Confirmed exposure:** seal instantly. Survival never waits for an animation.
+- **Exit Ship or ship hatch activated:** begin a normal-speed seal immediately,
+  while the player's input still feels causally connected to the helmet motion.
+- **Ship interior entered:** wait for breathable confirmation, then use the
+  normal safe unseal. The loading screen itself never proves safety.
+- **Combat begins in breathable air:** seal instantly, unless the player
+  deliberately chose to remain unsealed. After combat, hold the seal for four
+  seconds before allowing the normal safe unseal.
+- **Breathable environment:** wait 0.6 seconds for a stable safe reading, then
+  use a normal-speed unseal. Unknown environments never trigger it.
+- **Manual toggle while idle:** play the normal-speed handling animation.
+- **Manual toggle while moving:** play that same normal-speed animation; the
+  upper-body mask keeps locomotion under game control.
+- **Second press during a transition:** countermand immediately. Before the
+  visibility cue it rolls back; after the cue it cleanly finishes the visible
+  state and reverses.
+
+Every animated transition requests exactly 1.0x OSF playback, so cues follow the
+authored scene timing. The former full-speed and quick-speed settings are
+retired and ignored. Manual choices remain sticky against ordinary policy;
+confirmed exposure, ship-exit intent, loading, and reconciliation are the
+deliberate safety/lifecycle boundaries that clear them.
 
 The bundled OSF scenes deliberately use vanilla salute animations as temporary
 technical-spike content. They prove precise cue handling but are not release
@@ -151,17 +183,25 @@ is re-read live; the setting itself is not.)
 
 Every other key moved to the in-game OSF UI settings menu under **Suit
 Protocol** (mod id `osf.suit-protocol`), which is the sole owner of the control
-mode, transition styles and speeds, automatic-sealing behavior, and the stowed
+mode, transition styles, automatic-sealing behavior, and the stowed
 helmet. Changes there apply immediately to the running protocol. A retired key
 left in `settings.json` is ignored, and one startup warning names every retired
 key it found. Without OSF UI installed the plugin runs on the schema defaults,
 which are the values the file used to ship.
 
-The default-on **Seal when the landing ramp lowers** setting applies only in
-Follow Game mode. It uses the quick animation as an anticipatory convenience;
-an actual unsafe-environment report still performs the critical instant fallback.
+The default **Smart** mode enables ship-exit anticipation, automatic safe
+unsealing, adaptive transition handling, and tactical combat sealing. **Manual**
+mode limits changes to the toggle hotkey and script API, apart from the critical
+exposure-seal safety path. The default-on **Seal when exiting the ship** setting
+applies only in Smart mode. It starts the normal-speed animation when the player
+chooses to leave; an actual unsafe-environment report still performs the
+critical instant fallback.
 
 ### Changed in this release
+
+- All animated transitions now use the authored 1.0x timing. The old quick style
+  remains an API compatibility alias for normal playback, and both animation
+  speed sliders have been removed.
 
 - The stowed helmet's procedural spring was removed. It did not look good in
   motion, so the helmet now rides the hip rigidly at its authored transform.
@@ -171,6 +211,10 @@ an actual unsafe-environment report still performs the critical instant fallback
 - All tunables moved from `settings.json` into the OSF UI settings menu.
   Existing files keep working; the retired keys are ignored and named once at
   startup.
+- Landing-ramp anticipation was replaced by player-intent ship egress. The
+  cockpit **Exit Ship** choice and the player's own current-ship load-door
+  activation now start the seal; ship-interior boundary tracking owns the
+  post-load safety fallback and breathable re-entry.
 
 ## Requirements
 
@@ -267,12 +311,32 @@ Automatic `UNKNOWN` never permits automatic unsealing but never blocks the
 manual toggle. Automatic or explicit `EXPOSED` always schedules a critical
 seal, and blocks manual unsealing while "Refuse to unseal while unsafe" is on.
 The compatibility call `SetEnvironmentUnsafe(true)` means exposed and `false`
-means breathable. With the default OSF UI settings, becoming breathable does
-not automatically unseal.
+means breathable. With the default OSF UI settings, confirmed breathable state
+in Smart mode schedules the automatic unseal after the configured safe dwell;
+`UNKNOWN` never does.
 
-For ramp anticipation, fly the current player ship, land with the helmet
-unsealed, and wait for the ramp to lower. The log should report
-`[Airlock] ... anticipating exposure` before any exit activation or loading screen.
+For ship-exit anticipation, use an unsealed helmet in Smart mode with **Seal
+when exiting the ship** enabled:
+
+1. Sit in a landed ship and choose **Exit Ship**. Before the loading screen,
+   expect `cockpit Exit Ship selected`, then `ship exit requested`.
+2. Re-enter, walk to the ship hatch, and activate it. Expect `player activated
+   ship door`, then `ship exit requested`, before traversal.
+3. Exit onto an exposed world. Expect `exited ship interior ... EXPOSED`; the
+   critical exposure request remains authoritative even if the early animation
+   was interrupted by loading.
+4. Exit onto a breathable world. A pre-seal may begin, but confirmed breathable
+   state should schedule the normal safe unseal rather than leave the helmet
+   closed unnecessarily.
+5. Board the ship again. Expect `entered ship interior ... waiting for
+   breathable confirmation`; unsealing must not begin until breathable evidence
+   arrives.
+6. Activate an ordinary non-ship door and lower/raise the landing ramp. Neither
+   should produce a ship-exit anticipation log or change the helmet.
+
+Modded hatches that do not identify as doors owned by the current ship still
+receive the post-load boundary fallback; they deliberately do not trigger a
+guessed pre-exit animation.
 
 ## License
 

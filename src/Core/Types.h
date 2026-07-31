@@ -16,7 +16,8 @@ namespace SuitProtocol
 	{
 		kUnknown,
 		kBreathable,
-		kExposed
+		kExposed,
+		kCount
 	};
 
 	enum class BehaviorMode : std::uint8_t
@@ -42,7 +43,8 @@ namespace SuitProtocol
 		kExternalPolicy,
 		kAutomaticSafeArea,
 		kCosmetic,
-		kAnticipatedExposure
+		kAnticipatedExposure,
+		kCount
 	};
 
 	enum class Priority : std::uint8_t
@@ -58,12 +60,15 @@ namespace SuitProtocol
 	enum class AnimationStyle : std::uint8_t
 	{
 		kFull,
+		// Retained as a public/API compatibility value. Protocol normalizes it
+		// to kFull so every animated transition uses the authored 1.0x timing.
 		kQuick,
 		kInstant,
-		// Resolves at transition start: deliberate idle manual actions use the
-		// full scene, movement/ambient policy uses quick, and activity-blocked
-		// combat sealing uses the instant presentation fallback.
-		kAdaptive
+		// Resolves at transition start: ordinary transitions use the full scene,
+		// while critical and activity-blocked combat sealing may use the instant
+		// presentation fallback.
+		kAdaptive,
+		kCount
 	};
 
 	enum class InterruptReason : std::uint8_t
@@ -78,7 +83,8 @@ namespace SuitProtocol
 		kExternalScene,
 		kMenu,
 		kDialogue,
-		kFurniture
+		kFurniture,
+		kCount
 	};
 
 	struct Request
@@ -142,6 +148,24 @@ namespace SuitProtocol
 		default:
 			return Priority::kVeryLow;
 		}
+	}
+
+	// Bounds for values that arrive as raw integers across the Papyrus
+	// boundary. Contiguous enums carry a kCount sentinel so adding an
+	// enumerator widens the accepted range automatically; Priority is
+	// deliberately sparse, so its range is derived from the outermost rungs
+	// and any value between them stays acceptable, as before.
+	template <class Enum>
+	[[nodiscard]] constexpr bool IsValidEnumValue(std::int32_t a_value)
+	{
+		return a_value >= 0 &&
+		       a_value < static_cast<std::int32_t>(Enum::kCount);
+	}
+
+	[[nodiscard]] constexpr bool IsValidPriority(std::int32_t a_value)
+	{
+		return a_value >= static_cast<std::int32_t>(Priority::kVeryLow) &&
+		       a_value <= static_cast<std::int32_t>(Priority::kCritical);
 	}
 
 	[[nodiscard]] constexpr bool IsSealed(TargetState a_state)

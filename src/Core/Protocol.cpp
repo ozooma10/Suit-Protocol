@@ -151,8 +151,13 @@ namespace SuitProtocol
 	AnimationStyle Protocol::ResolveStyle(
 		const Request& a_request, const Context& a_context) const
 	{
+		if (a_request.style == AnimationStyle::kInstant) {
+			return AnimationStyle::kInstant;
+		}
 		if (a_request.style != AnimationStyle::kAdaptive) {
-			return a_request.style;
+			// kQuick is a legacy/API alias. There is only one animated playback
+			// path, using the scene's authored timing at normal speed.
+			return AnimationStyle::kFull;
 		}
 
 		if (a_request.target == TargetState::kSealed &&
@@ -161,12 +166,7 @@ namespace SuitProtocol
 			return AnimationStyle::kInstant;
 		}
 
-		if (a_request.reason == RequestReason::kManual &&
-			a_context.playerStable && !a_context.playerMoving) {
-			return AnimationStyle::kFull;
-		}
-
-		return AnimationStyle::kQuick;
+		return AnimationStyle::kFull;
 	}
 
 	void Protocol::Tick(const Context& a_context)
