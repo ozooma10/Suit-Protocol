@@ -20,6 +20,21 @@ Converted files:
 
 ## Code
 
+### CommonLibSF
+
+- Project: https://github.com/ozooma10/commonlibsf
+- Build revision: `9e62d8fdd503143fcb8b43edb9ef1faf939340aa`
+- License: GPL-3.0-or-later with the project's modding/linking exceptions
+- Suit Protocol links against CommonLibSF; the library remains under its own
+  license and corresponding-source requirements.
+
+### OSF Animation (Scene API header)
+
+- Project: https://github.com/ozooma10/osf-animation
+- License: GPL-3.0-or-later with the project's modding/linking exception
+- Vendored file: `src/Integration/OSFSceneAPI.h`, the ABI 1.3 consumer surface
+  used for runtime discovery of `OSF Animation.dll`.
+
 ### OSF UI (SDK header)
 
 - Author: ozooma10 / OSF UI project

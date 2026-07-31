@@ -216,15 +216,26 @@ critical instant fallback.
   activation now start the seal; ship-interior boundary tracking owns the
   post-load safety fallback and breathable re-entry.
 
+## Installation
+
+1. Install SFSE and the Address Library matching Starfield 1.16.244.
+2. Install OSF Animation 1.4.0 or later.
+3. Install the Suit Protocol archive with Mod Organizer 2 or Vortex as a normal
+   Data-root mod, then enable it. Suit Protocol has no ESM and no load-order
+   position.
+4. Optionally install OSF UI 1.5.0 or later for the settings menu and toggle
+   hotkey. Without it, the native plugin uses its defaults and remains
+   controllable through Papyrus/console calls.
+
+Remove an older prototype install before upgrading so deleted bridge scripts or
+backup animation files cannot survive an in-place file overlay.
+
 ## Requirements
 
 - Starfield 1.16.244 (the build currently verified by the local CommonLibSF).
 - A matching SFSE and Address Library.
-- OSF Animation with native Scene API ABI 1.3 or later, named bone-mask role
-  support (`"mask": "upperBody"`), and the `osf.prop.attach` /
-  `osf.prop.destroy` scene actions. Build and deploy the companion OSF Animation
-  changes in this workspace before running these scenes. An older OSF build
-  rejects the prop actions at scene-load time.
+- **OSF Animation 1.4.0+**, providing native Scene API ABI 1.3, the named
+  `"upperBody"` bone mask, and scene-owned prop actions.
 - **OSF UI 1.5.0+** (bridge ABI 1.4+), optional. It hosts the settings menu and
   the toggle hotkey. Without it Suit Protocol runs silently on the schema
   defaults, and the Papyrus/console API remains the manual entry point. Settings
@@ -245,7 +256,9 @@ Set `XSE_SF_MODS_PATH` to deploy into a Mod Organizer/Vortex mods directory, or
 `XSE_SF_GAME_PATH` to deploy under the game's `Data` folder.
 
 Papyrus source must be compiled after changes. See
-[`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md).
+[`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md). For a clean, verified distribution
+archive, run `packaging\build-archive.ps1`; it rebuilds, tests, recompiles
+Papyrus, stages an explicit allowlist, and verifies the final ZIP.
 
 ## In-game smoke test
 
