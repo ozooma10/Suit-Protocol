@@ -1741,6 +1741,29 @@ namespace
 		CHECK(classified.source == EnvironmentSource::kNotSealedKeyword);
 	}
 
+	void TestEnvironmentProbeUsesVerifiedLocationAccessor()
+	{
+		const auto root = FindProjectRoot();
+		CHECK(!root.empty());
+		std::string source;
+		CHECK(ReadFileText(
+			root / "src" / "Integration" / "StarfieldRuntime.cpp", source));
+
+		// Direct access compiled to PlayerCharacter+0xF20 and caused the
+		// 1.16.244 crash. Keep both environment reads on the verified engine
+		// accessor instead.
+		CHECK(source.find("player->currentLocation") == std::string::npos);
+		CHECK(source.find("kGetCurrentLocationID{ 63412 }") != std::string::npos);
+
+		const std::string accessorCall = "ResolveCurrentLocation(player)";
+		std::size_t uses{};
+		for (auto at = source.find(accessorCall); at != std::string::npos;
+			 at = source.find(accessorCall, at + accessorCall.size())) {
+			++uses;
+		}
+		CHECK(uses == 2);
+	}
+
 	void TestFrameProfilerResetClears()
 	{
 		FrameProfiler profiler{ 1.0 };
@@ -1817,6 +1840,8 @@ int main()
 	Run("TestUISchemaSmartDefaultsArePinned", TestUISchemaSmartDefaultsArePinned);
 	Run("TestUISettingValueParsing", TestUISettingValueParsing);
 	Run("TestEnvironmentClassifierIsConservative", TestEnvironmentClassifierIsConservative);
+	Run("TestEnvironmentProbeUsesVerifiedLocationAccessor",
+		TestEnvironmentProbeUsesVerifiedLocationAccessor);
 	Run("TestFrameProfilerAccumulatesZoneStats", TestFrameProfilerAccumulatesZoneStats);
 	Run("TestFrameProfilerSpikeAndWorstFrame", TestFrameProfilerSpikeAndWorstFrame);
 	Run("TestFrameProfilerResetClears", TestFrameProfilerResetClears);

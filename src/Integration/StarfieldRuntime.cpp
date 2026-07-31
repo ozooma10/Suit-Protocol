@@ -20,6 +20,9 @@ namespace SuitProtocol
 			0x0020E1D9;
 		constexpr std::string_view kBreathableAtmosphereConditionEditorID =
 			"ENV_CND_NotSealedLocationDoorScript_BreathableAtmosphere";
+		// Starfield 1.16.244: RVA 0x00B4E650. Recovered from the registered
+		// Papyrus GetCurrentLocation native and verified against versionlib.
+		constexpr std::uint64_t kGetCurrentLocationID{ 63412 };
 		constexpr float kDegreesToRadians = 0.01745329251994329577F;
 		// ~1s at 60fps. A stat call is cheap, but not cheap enough to run on
 		// every frame of a game that also has to render.
@@ -45,6 +48,23 @@ namespace SuitProtocol
 		{
 			const char* editorID = a_form ? a_form->GetFormEditorID() : nullptr;
 			return editorID && *editorID ? editorID : "<none>";
+		}
+
+		[[nodiscard]] RE::BGSLocation* ResolveCurrentLocation(
+			RE::TESObjectREFR* a_reference)
+		{
+			if (!a_reference) {
+				return nullptr;
+			}
+
+			// The current CommonLibSF PlayerCharacter layout places its declared
+			// location member over unrelated runtime data. Calling the engine
+			// accessor avoids interpreting that data as a BGSLocation pointer.
+			using func_t = decltype(&RE::TESObjectREFR::GetCurrentLocation);
+			static REL::Relocation<func_t> func{
+				REL::ID(kGetCurrentLocationID)
+			};
+			return func(a_reference);
 		}
 
 		[[nodiscard]] bool HasKeywordInLocationHierarchy(
@@ -586,9 +606,9 @@ namespace SuitProtocol
 		}
 
 		auto* ship = player->GetSpaceship(false);
+		auto* location = ResolveCurrentLocation(player);
 		result.cellFormID = player->parentCell ? player->parentCell->formID : 0;
-		result.locationFormID =
-			player->currentLocation ? player->currentLocation->formID : 0;
+		result.locationFormID = location ? location->formID : 0;
 		result.shipFormID = ship ? ship->formID : 0;
 		return result;
 	}
@@ -603,7 +623,7 @@ namespace SuitProtocol
 
 		result.playerPresent = true;
 		auto* cell = player->parentCell;
-		auto* location = player->currentLocation;
+		auto* location = ResolveCurrentLocation(player);
 		auto* ship = player->GetSpaceship(false);
 		result.identity = {
 			.cellFormID = cell ? cell->formID : 0,
