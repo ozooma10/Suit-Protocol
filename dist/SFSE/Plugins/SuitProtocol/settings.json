@@ -12,6 +12,11 @@
   "integration": {
     "hideHelmetActorValue": "ActorShouldHideSpacesuitHelmetCosmeticBreathable_AV",
     "sealScene": "suitprotocol.transition.seal",
-    "unsealScene": "suitprotocol.transition.unseal"
+    "unsealScene": "suitprotocol.transition.unseal",
+    "sealFromHoldScene": "suitprotocol.transition.seal.from_hold",
+    "manualUnsealHoldMaleScene": "suitprotocol.transition.unseal_hold.male",
+    "manualUnsealHoldFemaleScene": "suitprotocol.transition.unseal_hold.female",
+    "helmetHoldMaleScene": "suitprotocol.gesture.helmet_hold.male",
+    "helmetHoldFemaleScene": "suitprotocol.gesture.helmet_hold.female"
   }
 }

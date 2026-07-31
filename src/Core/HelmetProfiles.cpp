@@ -73,6 +73,27 @@ namespace SuitProtocol
 			return true;
 		}
 
+		[[nodiscard]] bool ReadMilliseconds(
+			const Json& a_value, std::string_view a_key,
+			std::uint32_t& a_out, std::string& a_error)
+		{
+			const auto it = a_value.find(a_key);
+			if (it == a_value.end()) {
+				return true;
+			}
+			if (!it->is_number_integer()) {
+				a_error = std::string{ a_key } + " must be an integer in [0, 5000]";
+				return false;
+			}
+			const auto value = it->get<std::int64_t>();
+			if (value < 0 || value > 5000) {
+				a_error = std::string{ a_key } + " must be an integer in [0, 5000]";
+				return false;
+			}
+			a_out = static_cast<std::uint32_t>(value);
+			return true;
+		}
+
 		[[nodiscard]] bool ParseKind(
 			std::string_view a_value, HelmetProfileKind& a_out)
 		{
@@ -149,12 +170,16 @@ namespace SuitProtocol
 				a_out.stow.scale = scale;
 			}
 
-			if (const auto it = a_value.find("handAttachment"); it != a_value.end() &&
-			    !ReadAttachment(*it, a_out.hand, a_error)) {
-				return false;
-			}
 			if (const auto it = a_value.find("stowAttachment"); it != a_value.end() &&
 			    !ReadAttachment(*it, a_out.stow, a_error)) {
+				return false;
+			}
+			if (const auto it = a_value.find("handoffAttachment");
+			    it != a_value.end() && !ReadAttachment(*it, a_out.handoff, a_error)) {
+				return false;
+			}
+			if (!ReadMilliseconds(a_value, "handoffHoldMs", a_out.handoffHoldMs, a_error) ||
+			    !ReadMilliseconds(a_value, "handoffSettleMs", a_out.handoffSettleMs, a_error)) {
 				return false;
 			}
 			return true;

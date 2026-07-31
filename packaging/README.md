@@ -19,5 +19,4 @@ packaging\build-archive.ps1 -SkipBuild -Tag rc1
 ```
 
 `-SkipBuild` is intended only for a DLL already built and verified from the
-current commit. Backup and `old_` animation files under `dist/` are deliberately
-excluded from every archive.
+current commit.

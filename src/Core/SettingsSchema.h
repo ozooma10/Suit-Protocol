@@ -16,8 +16,8 @@ namespace SuitProtocol
 	inline constexpr const char* kUISettingsSchemaJson = R"json({
   "id": "osf.suit-protocol",
   "title": "Suit Protocol",
-  "description": "Transactional, render-only helmet sealing and the stowed-helmet visual.",
-  "version": 6,
+  "description": "Transactional helmet sealing, contextual handoff, and stow.",
+  "version": 8,
   "targetVersion": "1.5.0",
   "pages": [
     { "id": "general", "label": "General" },

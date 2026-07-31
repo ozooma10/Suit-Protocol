@@ -42,13 +42,53 @@
               },
               "node": "R_AnimObject1",
               "position": [0.0, 0.0, 0.0],
-              "rotation": [0.0, -90.0, 0.0],
+              "rotation": [0.0, 0.0, 0.0],
               "scale": 1.0
             },
             { "at": 0.7880, "type": "osf.prop.destroy", "prop": "helmet" }
           ],
           "cue": [
             { "at": 0.1010, "id": "suitprotocol.stow.suspend" },
+            { "at": 0.7576, "id": "suitprotocol.helmet.show_head" },
+            { "at": 0.7576, "id": "suitprotocol.transition.commit" },
+            { "at": 0.7576, "id": "suitprotocol.audio.seal" }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "suitprotocol.transition.seal.from_hold",
+      "name": "Suit Protocol - Seal from Hand",
+      "tags": [ "suitprotocol", "helmet", "seal", "hold", "manual" ],
+      "playerControl": false,
+      "stages": [
+        {
+          "clips": [
+            {
+              "file": "helmet_equip.af",
+              "sec": 3.3
+            }
+          ],
+          "action": [
+            {
+              "at": 0.0,
+              "type": "osf.prop.attach",
+              "role": "player",
+              "prop": "helmet",
+              "source": {
+                "equippedArmor": {
+                  "keyword": ["ArmorTypeSpacesuitHelmet", "ArmorTypeHelmet"]
+                }
+              },
+              "node": "R_AnimObject1",
+              "position": [0.0, 0.0, 0.0],
+              "rotation": [0.0, 0.0, 0.0],
+              "scale": 1.0
+            },
+            { "at": 0.7880, "type": "osf.prop.destroy", "prop": "helmet" }
+          ],
+          "cue": [
+            { "at": 0.0, "id": "suitprotocol.stow.suspend" },
             { "at": 0.7576, "id": "suitprotocol.helmet.show_head" },
             { "at": 0.7576, "id": "suitprotocol.transition.commit" },
             { "at": 0.7576, "id": "suitprotocol.audio.seal" }
@@ -82,7 +122,7 @@
               },
               "node": "R_AnimObject1",
               "position": [0.0, 0.0, 0.0],
-              "rotation": [0.0, -90.0, 0.0],
+              "rotation": [0.0, 0.0, 0.0],
               "scale": 1.0
             },
             { "at": 0.9294, "type": "osf.prop.destroy", "prop": "helmet" }
@@ -91,7 +131,7 @@
             { "at": 0.2424, "id": "suitprotocol.audio.unseal" },
             { "at": 0.2424, "id": "suitprotocol.helmet.hide_head" },
             { "at": 0.2424, "id": "suitprotocol.transition.commit" },
-            { "at": 0.8990, "id": "suitprotocol.stow.resume" }
+            { "at": 0.8990, "id": "suitprotocol.stow.handoff" }
           ]
         }
       ]

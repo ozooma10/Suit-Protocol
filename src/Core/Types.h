@@ -2,7 +2,6 @@
 
 #include <cstdint>
 #include <optional>
-#include <string>
 
 namespace SuitProtocol
 {
@@ -93,7 +92,7 @@ namespace SuitProtocol
 		RequestReason  reason{ RequestReason::kExternalPolicy };
 		Priority       priority{ Priority::kMedium };
 		AnimationStyle style{ AnimationStyle::kFull };
-		std::uint64_t  serial{ 0 };
+		bool           fromHelmetHold{ false };
 	};
 
 	struct Context
@@ -101,7 +100,6 @@ namespace SuitProtocol
 		double           nowSeconds{ 0.0 };
 		EnvironmentClass environment{ EnvironmentClass::kUnknown };
 		bool             playerStable{ true };
-		bool             playerMoving{ false };
 		bool             inCombat{ false };
 		bool             automaticUnsealHeld{ false };
 		bool             animationAvailable{ true };
@@ -123,8 +121,8 @@ namespace SuitProtocol
 		TargetState           stable{ TargetState::kSealed };
 		TargetState           desired{ TargetState::kSealed };
 		std::int32_t          sceneHandle{ 0 };
+		std::int32_t          helmetHoldSceneHandle{ 0 };
 		bool                  committed{ false };
-		bool                  transitioning{ false };
 		std::optional<Request> pending;
 		std::optional<Request> active;
 		std::optional<TargetState> manualOverride;

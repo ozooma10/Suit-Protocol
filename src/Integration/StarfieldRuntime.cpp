@@ -173,6 +173,24 @@ namespace SuitProtocol
 			}).Transpose();
 		}
 
+		[[nodiscard]] float LerpDegrees(float a_from, float a_to, float a_t)
+		{
+			return a_from + std::remainder(a_to - a_from, 360.0F) * a_t;
+		}
+
+		[[nodiscard]] ProxyAttachment InterpolateAttachment(
+			const ProxyAttachment& a_from, const ProxyAttachment& a_to, float a_t)
+		{
+			ProxyAttachment result = a_from;
+			for (std::size_t i = 0; i < result.position.size(); ++i) {
+				result.position[i] = std::lerp(a_from.position[i], a_to.position[i], a_t);
+				result.rotation[i] = LerpDegrees(
+					a_from.rotation[i], a_to.rotation[i], a_t);
+			}
+			result.scale = std::lerp(a_from.scale, a_to.scale, a_t);
+			return result;
+		}
+
 		void LogTransform(
 			std::string_view a_label, const RE::NiTransform& a_transform)
 		{
@@ -276,12 +294,12 @@ namespace SuitProtocol
 		}
 
 		if (_gameVersionVerified) {
-			std::string sceneGraphError;
-			_sceneGraphProxySupported = OSF::RE::EnsureResolved(&sceneGraphError);
+			std::string sceneGraphStatus;
+			_sceneGraphProxySupported = OSF::RE::EnsureResolved(&sceneGraphStatus);
 			if (_sceneGraphProxySupported) {
-				REX::INFO("[Proxy] verified scene-graph API: {}", OSF::RE::StatusText());
+				REX::INFO("[Proxy] verified scene-graph API: {}", sceneGraphStatus);
 			} else if (_settings.helmetProxyEnabled) {
-				REX::ERROR("[Proxy] disabled: {}", sceneGraphError);
+				REX::ERROR("[Proxy] disabled: {}", sceneGraphStatus);
 			}
 		} else if (_settings.helmetProxyEnabled) {
 			REX::WARN(
@@ -314,11 +332,6 @@ namespace SuitProtocol
 		AcquireOSF();
 		return _osf ? _osf->RegisterSceneEventCallback(
 			a_callback, a_context, a_sceneFilter, a_eventMask) : 0;
-	}
-
-	bool StarfieldRuntime::UnregisterSceneEventCallback(std::uint64_t a_token)
-	{
-		return _osf && _osf->UnregisterSceneEventCallback(a_token);
 	}
 
 	void StarfieldRuntime::LoadHelmetProfiles()
@@ -454,7 +467,8 @@ namespace SuitProtocol
 	// profiles describe, so an edit shows up without re-equipping the helmet.
 	void StarfieldRuntime::ReapplyProxyPlacement()
 	{
-		if (!_proxy || _proxyLocation == ProxyLocation::kDestroyed) {
+		CancelStowHandoff();
+		if (!_proxy || _proxyLocation == ProxyLocation::kDetached) {
 			// A stow the previous profile refused (integrated/unsupported) may be
 			// allowed now: let maintenance retry on the next frame instead of
 			// after the remainder of a 300-frame backoff.
@@ -466,7 +480,7 @@ namespace SuitProtocol
 		if (!profile.SupportsProxy()) {
 			REX::INFO("[Proxy] reloaded profile for {:08X} no longer creates a proxy",
 				_proxyHelmetForm);
-			DestroyAllProxies();
+			DestroyProxy();
 			return;
 		}
 
@@ -476,9 +490,7 @@ namespace SuitProtocol
 			return;
 		}
 
-		const auto location = _proxyLocation;
-		(void) AttachProxy(location, location == ProxyLocation::kHand ?
-			profile.hand : profile.stow);
+		(void) AttachProxy(profile.stow);
 	}
 
 	std::optional<std::uint32_t> StarfieldRuntime::ResolveProfileForm(
@@ -809,24 +821,21 @@ namespace SuitProtocol
 		return it != _resolvedProfiles.end() ? *it->second : _profiles.Fallback();
 	}
 
-	bool StarfieldRuntime::EnsureProxy()
+	bool StarfieldRuntime::EnsureProxy(bool a_loading)
 	{
 		if (!_settings.helmetProxyEnabled || !_sceneGraphProxySupported) {
 			return false;
 		}
-		auto* player = RE::PlayerCharacter::GetSingleton();
 		auto* helmet = ResolveEquippedHelmet();
-		const auto root = ResolvePlayerRoot();
-		if (!player || !helmet || !root) {
-			REX::WARN("[Proxy] cannot create proxy: player, equipped helmet, or player 3D is unavailable");
+		if (!helmet) {
+			REX::WARN("[Proxy] cannot create proxy: equipped helmet is unavailable");
 			return false;
 		}
 
-		if (_proxy && _proxyHelmetForm == helmet->formID &&
-		    _proxyActorRoot.get() == root.get()) {
+		if (_proxy && _proxyHelmetForm == helmet->formID) {
 			return true;
 		}
-		DestroyAllProxies();
+		DestroyProxy();
 		if (_proxy) {
 			REX::ERROR("[Proxy] previous proxy could not be released; refusing to replace it");
 			return false;
@@ -848,7 +857,7 @@ namespace SuitProtocol
 			FrameProfiler::Scope scope{
 				GetFrameProfiler(), PerfZone::kProxyClone };
 			cloned = OSF::RE::CreateEquippedHelmetVisual(
-				player, helmet, clone, &cloneError);
+				helmet, clone, &cloneError);
 		}
 		if (!cloned) {
 			REX::WARN("[Proxy] helmet {:08X} visual creation failed: {}",
@@ -858,12 +867,14 @@ namespace SuitProtocol
 
 		clone->name = "SuitProtocol_HelmetProxy";
 		_proxy = std::move(clone);
-		_proxyActorRoot = root;
 		_proxyHelmetForm = helmet->formID;
-		_proxyLocation = ProxyLocation::kDestroyed;
-		REX::INFO("[Proxy] cloned helmet {:08X} '{}' using {} profile",
+		// Clone3D(nullptr, ...) is independent of the player's current 3D. Keep
+		// the owned clone unbound until a live root is available for attachment.
+		ClearProxyBinding();
+		REX::INFO("[Proxy] cloned helmet {:08X} '{}' using {} profile during {}",
 			helmet->formID, helmet->GetFormEditorID(),
-			HelmetProfileSet::KindName(profile.kind));
+			HelmetProfileSet::KindName(profile.kind),
+			a_loading ? "loading" : "gameplay");
 		return true;
 	}
 
@@ -894,6 +905,32 @@ namespace SuitProtocol
 		if (!OSF::RE::DetachChild(parent, _proxy.get(), &error)) {
 			REX::ERROR("[Proxy] DetachChild failed: {}", error);
 			return false;
+		}
+		return true;
+	}
+
+	void StarfieldRuntime::ClearProxyBinding()
+	{
+		_proxyActorRoot.reset();
+		_proxyTarget.reset();
+		_proxyTargetName.clear();
+		_proxyLocation = ProxyLocation::kDetached;
+	}
+
+	bool StarfieldRuntime::DetachProxyForRebind()
+	{
+		if (!_proxy) {
+			return true;
+		}
+		if (!DetachProxy()) {
+			return false;
+		}
+		// Suit Protocol still owns the unparented clone. Only the attachment
+		// belongs to the retired player 3D, so a same-helmet regeneration does
+		// not need another synchronous Clone3D call.
+		ClearProxyBinding();
+		if (_stowHandoffPhase == StowHandoffPhase::kActive) {
+			_stowHandoffPhase = StowHandoffPhase::kPending;
 		}
 		return true;
 	}
@@ -930,17 +967,24 @@ namespace SuitProtocol
 	}
 
 	bool StarfieldRuntime::AttachProxy(
-		ProxyLocation a_location, const ProxyAttachment& a_attachment)
+		const ProxyAttachment& a_attachment, bool a_loading)
 	{
-		if (!_proxy && !EnsureProxy()) {
+		if (!_proxy && !EnsureProxy(a_loading)) {
 			return false;
 		}
 		const auto root = ResolvePlayerRoot();
-		if (!root || root.get() != _proxyActorRoot.get()) {
-			REX::WARN("[Proxy] player 3D changed before attachment");
-			DestroyAllProxies();
+		if (!root) {
+			REX::WARN("[Proxy] player 3D unavailable before attachment");
+			(void) DetachProxyForRebind();
 			return false;
 		}
+		if (_proxyActorRoot && root.get() != _proxyActorRoot.get()) {
+			REX::INFO("[Proxy] rebinding owned helmet clone to regenerated player 3D");
+			if (!DetachProxyForRebind()) {
+				return false;
+			}
+		}
+		_proxyActorRoot = root;
 
 		auto* targetNode = ResolveProxyTarget(root, a_attachment.node);
 		if (!targetNode) {
@@ -968,20 +1012,23 @@ namespace SuitProtocol
 					a_attachment.node, error);
 				// Do not retain a detached or ambiguously parented clone. A null
 				// proxy makes maintenance recreate and retry it on a later frame.
-				DestroyAllProxies();
+				DestroyProxy();
 				return false;
 			}
 			if (OSF::RE::GetParent(_proxy.get()) != targetNode) {
 				REX::ERROR("[Proxy] verified attachment to '{}' did not retain the expected parent",
 					a_attachment.node);
-				DestroyAllProxies();
+				DestroyProxy();
 				return false;
 			}
+			REX::INFO("[Proxy] topology attached helmet {:08X} to '{}' during {}",
+				_proxyHelmetForm, a_attachment.node,
+				a_loading ? "loading" : "gameplay");
 		} else {
 			ApplyTransform(*_proxy, a_attachment);
 		}
 
-		_proxyLocation = a_location;
+		_proxyLocation = ProxyLocation::kStow;
 		REX::DEBUG("[Proxy] helmet {:08X} placed on '{}' at ({:.3f}, {:.3f}, {:.3f}), scale {:.3f}",
 			_proxyHelmetForm, a_attachment.node,
 			a_attachment.position[0], a_attachment.position[1], a_attachment.position[2],
@@ -989,8 +1036,7 @@ namespace SuitProtocol
 		return true;
 	}
 
-	std::int32_t StarfieldRuntime::StartTransition(
-		TargetState a_target, AnimationStyle, std::uint64_t)
+	std::int32_t StarfieldRuntime::StartPlayerScene(const std::string& a_scene)
 	{
 		AcquireOSF();
 		auto* player = RE::PlayerCharacter::GetSingleton();
@@ -1005,23 +1051,50 @@ namespace SuitProtocol
 		options.playerControlMode = 0;
 		options.lockPlayerMode = 0;
 		std::copy_n("none", 5, options.camera);
-		// Suit Protocol has one animated presentation: the authored scene at
-		// normal speed. Legacy "quick" requests are normalized by Protocol, and
-		// this hard pin prevents stale settings from accelerating playback.
 		options.speed = 1.0f;
 		options.blendIn = 0.25f;
 
 		RE::Actor* actors[]{ player };
-		const char* scene = a_target == TargetState::kSealed ?
-			_settings.sealScene.c_str() : _settings.unsealScene.c_str();
 		std::int32_t handle{};
 		{
 			FrameProfiler::Scope scope{
 				GetFrameProfiler(), PerfZone::kSceneStart };
-			handle = _osf->StartScene(actors, 1, scene, options);
+			handle = _osf->StartScene(actors, 1, a_scene.c_str(), options);
 		}
-		REX::INFO("[Runtime] OSF scene '{}' -> handle {:#010x}", scene, handle);
+		REX::INFO("[Runtime] OSF scene '{}' -> handle {:#010x}", a_scene, handle);
 		return handle;
+	}
+
+	std::int32_t StarfieldRuntime::StartTransition(
+		const Request& a_request)
+	{
+		if (a_request.target == TargetState::kSealed) {
+			return StartPlayerScene(a_request.fromHelmetHold ?
+				_settings.sealFromHoldScene : _settings.sealScene);
+		}
+
+		if (a_request.reason != RequestReason::kManual) {
+			return StartPlayerScene(_settings.unsealScene);
+		}
+
+		auto* player = RE::PlayerCharacter::GetSingleton();
+		const auto* npc = player ? player->GetNPC() : nullptr;
+		return StartPlayerScene(npc && npc->IsFemale() ?
+			_settings.manualUnsealHoldFemaleScene :
+			_settings.manualUnsealHoldMaleScene);
+	}
+
+	std::int32_t StarfieldRuntime::StartHelmetHold()
+	{
+		auto* player = RE::PlayerCharacter::GetSingleton();
+		if (!player || !ResolveEquippedHelmet()) {
+			REX::INFO("[Runtime] helmet hold unavailable: no equipped helmet");
+			return 0;
+		}
+
+		const auto* npc = player->GetNPC();
+		return StartPlayerScene(npc && npc->IsFemale() ?
+			_settings.helmetHoldFemaleScene : _settings.helmetHoldMaleScene);
 	}
 
 	void StarfieldRuntime::StopTransition(std::int32_t a_handle)
@@ -1037,7 +1110,7 @@ namespace SuitProtocol
 	{
 		const bool alreadyResolved = a_visible ?
 			(_proxy && _proxyLocation == ProxyLocation::kStow) :
-			(!_proxy || _proxyLocation == ProxyLocation::kDestroyed ||
+			(!_proxy || _proxyLocation == ProxyLocation::kDetached ||
 			 _proxyLocation == ProxyLocation::kStashed);
 		if (_stowedHelmetDesired == a_visible && alreadyResolved) {
 			return;
@@ -1047,6 +1120,7 @@ namespace SuitProtocol
 		_stowedRetryFrames = 0;
 		if (!a_visible) {
 			StashProxy();
+			CancelStowHandoff();
 			return;
 		}
 
@@ -1058,22 +1132,79 @@ namespace SuitProtocol
 		}
 	}
 
-	void StarfieldRuntime::ShowHandProxy()
+	void StarfieldRuntime::BeginStowedHelmetHandoff()
 	{
-		if (!EnsureProxy()) {
-			return;
-		}
-		const auto& profile = ResolveProfile(_proxyHelmetForm);
-		(void) AttachProxy(ProxyLocation::kHand, profile.hand);
+		_stowedHelmetDesired = true;
+		_stowedRetryFrames = 0;
+		_stowHandoffPhase = StowHandoffPhase::kPending;
+		TickStowHandoff();
 	}
 
-	void StarfieldRuntime::AttachStowedProxy()
+	void StarfieldRuntime::AttachStowedProxy(bool a_loading)
 	{
-		if (!EnsureProxy()) {
+		if (!EnsureProxy(a_loading)) {
 			return;
 		}
 		const auto& profile = ResolveProfile(_proxyHelmetForm);
-		(void) AttachProxy(ProxyLocation::kStow, profile.stow);
+		(void) AttachProxy(profile.stow, a_loading);
+	}
+
+	void StarfieldRuntime::TickStowHandoff(bool a_loading)
+	{
+		if (_stowHandoffPhase == StowHandoffPhase::kInactive ||
+		    !_stowedHelmetDesired) {
+			return;
+		}
+
+		if (!_proxy && !EnsureProxy(a_loading)) {
+			return;
+		}
+		const auto& profile = ResolveProfile(_proxyHelmetForm);
+		if (profile.handoff.node != profile.stow.node ||
+		    (profile.handoffHoldMs == 0 && profile.handoffSettleMs == 0)) {
+			if (profile.handoff.node != profile.stow.node) {
+				REX::WARN("[Proxy] handoff node '{}' differs from stow node '{}'; using immediate stow",
+					profile.handoff.node, profile.stow.node);
+			}
+			CancelStowHandoff();
+			(void) AttachProxy(profile.stow, a_loading);
+			return;
+		}
+
+		if (_stowHandoffPhase == StowHandoffPhase::kPending) {
+			if (!AttachProxy(profile.handoff, a_loading)) {
+				return;
+			}
+			_stowHandoffStarted = std::chrono::steady_clock::now();
+			_stowHandoffPhase = StowHandoffPhase::kActive;
+			return;
+		}
+		if (_proxyLocation != ProxyLocation::kStow) {
+			_stowHandoffPhase = StowHandoffPhase::kPending;
+			return;
+		}
+
+		const float elapsedMs = std::chrono::duration<float, std::milli>(
+			std::chrono::steady_clock::now() - _stowHandoffStarted).count();
+		if (elapsedMs < static_cast<float>(profile.handoffHoldMs)) {
+			return;
+		}
+		const float settleMs = static_cast<float>(profile.handoffSettleMs);
+		if (settleMs <= 0.0F || elapsedMs >= profile.handoffHoldMs + settleMs) {
+			CancelStowHandoff();
+			(void) AttachProxy(profile.stow, a_loading);
+			return;
+		}
+
+		const float linear = (elapsedMs - profile.handoffHoldMs) / settleMs;
+		const float eased = linear * linear * (3.0F - 2.0F * linear);
+		ApplyTransform(*_proxy, InterpolateAttachment(
+			profile.handoff, profile.stow, eased));
+	}
+
+	void StarfieldRuntime::CancelStowHandoff()
+	{
+		_stowHandoffPhase = StowHandoffPhase::kInactive;
 	}
 
 	// Hides the stow without touching scene-graph topology. Detach looked
@@ -1084,14 +1215,14 @@ namespace SuitProtocol
 	// with sub-pixel scale": smaller than a pixel at any distance, nonzero to
 	// stay clear of degenerate-scale math. Showing again is AttachProxy's
 	// same-parent branch, which rewrites the full profile transform.
-	// Maintenance still destroys a stashed clone on equipment or player-3D
-	// changes, exactly like a visible one.
+	// Equipment changes destroy it; player-3D regeneration detaches and rebinds
+	// the same owned clone.
 	void StarfieldRuntime::StashProxy()
 	{
 		if (!_proxy || _proxyLocation == ProxyLocation::kStashed) {
 			return;
 		}
-		if (_proxyLocation == ProxyLocation::kDestroyed) {
+		if (_proxyLocation == ProxyLocation::kDetached) {
 			// A clone that never attached is not in the scene graph; there
 			// is nothing to hide.
 			return;
@@ -1102,8 +1233,9 @@ namespace SuitProtocol
 			_proxyHelmetForm, kStashedProxyScale);
 	}
 
-	void StarfieldRuntime::DestroyAllProxies()
+	void StarfieldRuntime::DestroyProxy()
 	{
+		CancelStowHandoff();
 		if (_proxy) {
 			if (!DetachProxy()) {
 				REX::ERROR("[Proxy] retaining ownership because detach failed");
@@ -1113,22 +1245,18 @@ namespace SuitProtocol
 				_proxyHelmetForm);
 		}
 		_proxy.reset();
-		_proxyActorRoot.reset();
-		_proxyTarget.reset();
-		_proxyTargetName.clear();
+		ClearProxyBinding();
 		_proxyHelmetForm = 0;
-		_proxyLocation = ProxyLocation::kDestroyed;
 	}
 
-	void StarfieldRuntime::TickProxyMaintenance()
+	void StarfieldRuntime::TickProxyMaintenance(bool a_loading)
 	{
 		PollHelmetProfilesFile();
 
 		if (!_proxy) {
-			// Pre-warm in stages instead of cloning, resolving a skeleton node,
-			// and changing topology in one game-thread frame. The engine calls
-			// remain synchronous, but their costs no longer compound into the
-			// 132 ms reconciliation frame observed in the live profiler.
+			// Clone independently of player 3D so loading can pay this cost as soon
+			// as inventory is ready. Target lookup and topology attachment remain
+			// staged on later game-thread ticks when a live root exists.
 			if (!_settings.helmetProxyEnabled || !_sceneGraphProxySupported) {
 				return;
 			}
@@ -1145,44 +1273,71 @@ namespace SuitProtocol
 				--_stowedRetryFrames;
 				return;
 			}
-			if (!EnsureProxy()) {
-				// Retry transient 3D/load failures without logging every frame.
-				_stowedRetryFrames = 300;
+			if (!EnsureProxy(a_loading)) {
+				// Loading can expose the form before its model is ready. Retry there
+				// soon enough to keep the work behind the loading screen; throttle
+				// ordinary gameplay failures more heavily to avoid log spam.
+				_stowedRetryFrames = a_loading ? 30 : 300;
 			}
 			return;
 		}
 
 		const auto root = ResolvePlayerRoot();
 		const auto helmetForm = EquippedHelmetForm();
-		if (!root || root.get() != _proxyActorRoot.get() ||
-		    helmetForm != _proxyHelmetForm) {
-			REX::INFO("[Proxy] invalidated by {}{}",
-				(!root || root.get() != _proxyActorRoot.get()) ? "player 3D change" : "",
-				(helmetForm != _proxyHelmetForm) ? "equipment change" : "");
-			DestroyAllProxies();
-			// Never compound detach with clone/attach in this frame. Maintenance
-			// starts the replacement pipeline on a later tick.
+		if (helmetForm != _proxyHelmetForm) {
+			REX::INFO("[Proxy] invalidated by equipment change");
+			DestroyProxy();
 			_stowedRetryHelmetForm = helmetForm;
 			_stowedRetryFrames = 0;
 			return;
 		}
+		if (_proxyActorRoot &&
+		    (!root || root.get() != _proxyActorRoot.get())) {
+			REX::INFO("[Proxy] invalidated by player 3D change; retaining owned clone");
+			if (!DetachProxyForRebind()) {
+				return;
+			}
+			// Never compound detach with lookup/attach in this frame. The same
+			// clone resumes its preparation pipeline on a later game-thread tick.
+			_stowedRetryHelmetForm = helmetForm;
+			_stowedRetryFrames = 0;
+			return;
+		}
+		if (!root) {
+			// A loading tick may already have cloned the inventory model while the
+			// replacement actor root is not ready. Retain it until that root exists.
+			return;
+		}
+		if (!_proxyActorRoot) {
+			// Bind the target cache to this exact root before skeleton lookup.
+			_proxyActorRoot = root;
+		}
 
 		const auto& profile = ResolveProfile(_proxyHelmetForm);
-		if (_proxyLocation == ProxyLocation::kDestroyed) {
+		const bool useHandoff = _stowHandoffPhase != StowHandoffPhase::kInactive &&
+			profile.handoff.node == profile.stow.node &&
+			(profile.handoffHoldMs > 0 || profile.handoffSettleMs > 0);
+		const auto& requestedAttachment = useHandoff ?
+			profile.handoff : profile.stow;
+		if (_proxyLocation == ProxyLocation::kDetached) {
 			if (_stowedRetryFrames > 0) {
 				--_stowedRetryFrames;
 				return;
 			}
-			if (!_proxyTarget || _proxyTargetName != profile.stow.node) {
-				if (!ResolveProxyTarget(root, profile.stow.node)) {
+			if (!_proxyTarget || _proxyTargetName != requestedAttachment.node) {
+				if (!ResolveProxyTarget(root, requestedAttachment.node)) {
 					REX::WARN("[Proxy] stow target '{}' was not found or is not attachable",
-						profile.stow.node);
+						requestedAttachment.node);
 					_stowedRetryFrames = 60;
 				}
 				return;
 			}
 
-			AttachStowedProxy();
+			if (_stowHandoffPhase != StowHandoffPhase::kInactive) {
+				TickStowHandoff(a_loading);
+			} else {
+				AttachStowedProxy(a_loading);
+			}
 			if (!_proxy) {
 				_stowedRetryFrames = 60;
 				return;
@@ -1195,11 +1350,13 @@ namespace SuitProtocol
 
 		// Stable show/hide requests are idempotent. In particular, Finish()
 		// reasserting the stow after the authored resume cue does no work.
-		if (_stowedHelmetDesired) {
-			if (_proxyLocation != ProxyLocation::kStow) {
-				AttachStowedProxy();
-			}
-		} else if (_proxyLocation != ProxyLocation::kStashed) {
+		if (_stowedHelmetDesired &&
+		    _stowHandoffPhase != StowHandoffPhase::kInactive) {
+			TickStowHandoff(a_loading);
+		} else if (_stowedHelmetDesired && _proxyLocation != ProxyLocation::kStow) {
+			AttachStowedProxy(a_loading);
+		} else if (!_stowedHelmetDesired &&
+		           _proxyLocation != ProxyLocation::kStashed) {
 			StashProxy();
 		}
 	}
@@ -1222,7 +1379,7 @@ namespace SuitProtocol
 			// offsets. Populate it now.
 			LoadHelmetProfiles();
 		} else if (proxyWas && !_settings.helmetProxyEnabled) {
-			DestroyAllProxies();
+			DestroyProxy();
 			_stowedRetryFrames = 0;
 			// _stowedHelmetDesired is deliberately KEPT so re-enabling the
 			// proxy restores the stow without a reconcile. EnsureProxy()
@@ -1278,11 +1435,6 @@ namespace SuitProtocol
 			helmet->bipedModelData.bipedObjectSlots,
 			customProfile ? "custom" : "fallback",
 			HelmetProfileSet::KindName(profile.kind));
-		REX::INFO("[Proxy] hand node '{}' pos ({:.3f}, {:.3f}, {:.3f}) rot ({:.1f}, {:.1f}, {:.1f}) scale {:.3f}",
-			profile.hand.node,
-			profile.hand.position[0], profile.hand.position[1], profile.hand.position[2],
-			profile.hand.rotation[0], profile.hand.rotation[1], profile.hand.rotation[2],
-			profile.hand.scale);
 		REX::INFO("[Proxy] stow node '{}' pos ({:.3f}, {:.3f}, {:.3f}) rot ({:.1f}, {:.1f}, {:.1f}) scale {:.3f}",
 			profile.stow.node,
 			profile.stow.position[0], profile.stow.position[1], profile.stow.position[2],
@@ -1299,18 +1451,15 @@ namespace SuitProtocol
 				addon->bipedModelData.bipedObjectSlots,
 				addon->bipedModel[0].model.c_str(), addon->bipedModel[1].model.c_str());
 		}
-		const char* location = "destroyed";
+		const char* location = "detached";
 		switch (_proxyLocation) {
-		case ProxyLocation::kHand:
-			location = "hand";
-			break;
 		case ProxyLocation::kStow:
 			location = "stow";
 			break;
 		case ProxyLocation::kStashed:
 			location = "stashed";
 			break;
-		case ProxyLocation::kDestroyed:
+		case ProxyLocation::kDetached:
 			break;
 		}
 		REX::INFO("[Proxy] diagnostic: proxy={} location={} desiredVisible={} cachedTarget='{}'",
@@ -1339,16 +1488,6 @@ namespace SuitProtocol
 		LogTransform("proxy world", _proxy->world);
 		LogTransform("proxy from root", proxyFromRoot);
 		LogTransform("computed proxy from root", computedProxyFromRoot);
-	}
-
-	void StarfieldRuntime::PlaySealFeedback()
-	{
-		REX::DEBUG("[Feedback] seal cue");
-	}
-
-	void StarfieldRuntime::PlayUnsealFeedback()
-	{
-		REX::DEBUG("[Feedback] unseal cue");
 	}
 
 	void StarfieldRuntime::Notify(std::string_view a_message)

@@ -98,6 +98,7 @@ namespace SuitProtocol
 		LiveSettings& a_settings) noexcept
 	{
 		if (a_key == "hotkeys.toggle" ||
+			a_key == "hotkeys.holdHelmet" ||
 			a_key == "animation.fullSpeed" ||
 			a_key == "animation.quickSpeed") {
 			// Playback speed controls were retired. Ignore any stale OSF UI replay

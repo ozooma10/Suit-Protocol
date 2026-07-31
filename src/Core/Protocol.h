@@ -16,6 +16,7 @@ namespace SuitProtocol
 		explicit Protocol(IRuntime& a_runtime, ProtocolConfig a_config = {});
 
 		void Submit(Request a_request);
+		[[nodiscard]] bool ToggleHelmetHold();
 		void Tick(const Context& a_context);
 		void OnCue(std::int32_t a_sceneHandle, std::string_view a_cue);
 		void OnSceneEnd(std::int32_t a_sceneHandle, bool a_runtimeSucceeded);
@@ -23,7 +24,6 @@ namespace SuitProtocol
 		void Reconcile(std::optional<TargetState> a_forcedState = std::nullopt);
 		void SetConfig(ProtocolConfig a_config);
 		void SetEnvironment(EnvironmentClass a_environment);
-		void ClearManualOverride();
 
 		[[nodiscard]] Status GetStatus() const;
 
@@ -40,6 +40,7 @@ namespace SuitProtocol
 			Snapshot     snapshot;
 			std::int32_t sceneHandle{ 0 };
 			bool         committed{ false };
+			bool         holdingHelmet{ false };
 		};
 
 		struct DeferredSceneEvent
@@ -56,8 +57,9 @@ namespace SuitProtocol
 		void Start(const Request& a_request, const Context& a_context);
 		void ReplayDeferredSceneEvents(std::int32_t a_sceneHandle);
 		void Commit(Transition& a_transition);
-		void Finish(TargetState a_target);
-		void Abort(bool a_forceDesired);
+		void Finish(TargetState a_target, bool a_restoreStow = true);
+		void Abort(bool a_forceDesired, bool a_preserveHelmetHandoff = false);
+		void EndHelmetHold(bool a_restoreStow);
 		void Restore(const Snapshot& a_snapshot);
 		void Queue(Request a_request);
 		[[nodiscard]] static bool AtLeast(Priority a_lhs, Priority a_rhs);
@@ -69,7 +71,7 @@ namespace SuitProtocol
 		TargetState               _desired{ TargetState::kSealed };
 		std::optional<Request>     _pending;
 		std::optional<Transition>  _active;
-		std::uint64_t              _nextSerial{ 1 };
+		std::int32_t               _helmetHoldSceneHandle{ 0 };
 		double                     _safeSince{ -1.0 };
 		double                     _lastFinishAt{ -std::numeric_limits<double>::infinity() };
 		double                     _lastTickAt{ 0.0 };

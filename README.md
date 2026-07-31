@@ -47,23 +47,27 @@ every interruption to a valid state.
 - Manual/external native Papyrus API.
 - Worn helmet discovery through biped slot 36 plus the vanilla helmet keyword.
 - An OSF scene-scoped helmet prop, selected from the equipped armor and attached
-  to `R_AnimObject1` — a bone the transition clip animates directly — only while
-  the transition animation owns it. OSF destroys it on
+  to `R_AnimObject1` — a carrier bone the authored clip animates directly — only
+  while its animation owns it. OSF destroys it on
   every scene-end path before notifying Suit Protocol.
+- A contextual manual handoff: unsealing keeps the scene-owned helmet in hand,
+  flows directly into one shared hold pose sourced from the female native `UnityAstronaut` idle,
+  then hands it to the persistent hip stow. Toggling again during that pause
+  routes directly from the hand into the seal animation. Automatic transitions
+  keep the shorter original path.
 - A separate Suit Protocol-owned persistent stow visual attached to `C_Hips`
   only while the stable state is unsealed, riding the pelvis at its authored
   transform.
 - Exact smart-pointer ownership plus equipment-change and player-3D
   invalidation cleanup for the persistent stow.
-- Validated JSON helmet profiles with per-form classification and stow
-  transforms; the hand transform remains available to low-level diagnostics.
+- Validated JSON helmet profiles with per-form classification and stow transforms.
 - Game-thread-safe persistent-stow diagnostic and smoke-test commands.
 - Offline unit tests for safety, timing, interruption, fallback behavior, and
   profile parsing.
 - OSF UI settings registration under mod id `osf.suit-protocol`, live-applied to
   the running protocol through the same game-thread command queue. OSF UI owns
   every tunable; the plugin runs on the schema defaults when OSF UI is absent.
-- One OSF UI hotkey, "Toggle helmet", unbound by default.
+- One OSF UI "Toggle helmet" hotkey, unbound by default.
 
 ## Default Smart behavior
 
@@ -121,6 +125,21 @@ animation prop's `R_AnimObject1` transform is authored in `suitprotocol.osf.json
 because that object belongs to OSF's scene rather than to the persistent
 profile owner.
 
+For a clean animated handoff, the profile can also declare
+`handoffAttachment`, `handoffHoldMs`, and `handoffSettleMs`.
+`handoffAttachment` is the exact `C_Hips`-local transform that the animation's
+`R_AnimObject1` carrier matches at the `suitprotocol.stow.handoff` cue. Suit
+Protocol shows its persistent clone there while the OSF prop remains alive,
+holds it for the configured overlap, then smoothsteps translation, shortest-path
+XYZ rotation, and scale to `stowAttachment`. The handoff and final stow must use
+the same node; a mismatch safely falls back to an immediate final stow.
+
+The animation therefore bakes only the carrier bone's keyed pose. The target
+transform and settle timing remain declarative profile data, so a helmet may
+have its own final stow fit without re-authoring the shared handoff animation.
+Older profiles without the three handoff fields retain the immediate-swap
+behavior.
+
 ### Tuning the stow without restarting
 
 `profiles.json` is watched while the game runs. Save it and, within about a
@@ -159,9 +178,9 @@ A profile `form` may be an editor ID, a full runtime FormID, or
 `Plugin.esm|LocalFormID`. The current CommonLibSF `TESFile` layout cannot resolve
 medium/light-plugin sub-indices; use an editor ID or full runtime FormID for
 those plugins. Position values are scene-graph units, rotation values are
-XYZ degrees, and scale must be in `(0, 10]`. `handAttachment` remains accepted
-for the `DebugShowHandProxy` scene-graph smoke test; production transitions do
-not use it.
+XYZ degrees, and scale must be in `(0, 10]`. These values configure only the
+persistent stow; OSF owns the animated hand prop and its transform in the scene
+definition.
 
 Classifications are `standard`, `compact`, `oversized`, `integrated`, and
 `unsupported`. Integrated and unsupported profiles deliberately create no
@@ -176,10 +195,13 @@ over it.
 
 `Data/SFSE/Plugins/SuitProtocol/settings.json` now holds only load-time keys:
 `proxy.profilesFile`, `proxy.profilesHotReload`,
-`integration.hideHelmetActorValue`, `integration.sealScene`, and
-`integration.unsealScene`. They are read once at startup and cannot change
-while the game runs. (`profilesHotReload` governs whether the *profiles* file
-is re-read live; the setting itself is not.)
+`integration.hideHelmetActorValue`, `integration.sealScene`,
+`integration.unsealScene`, `integration.sealFromHoldScene`,
+`integration.manualUnsealHoldMaleScene`,
+`integration.manualUnsealHoldFemaleScene`, `integration.helmetHoldMaleScene`,
+and `integration.helmetHoldFemaleScene`. They are read once at startup and cannot
+change while the game runs. (`profilesHotReload` governs whether the
+*profiles* file is re-read live; the setting itself is not.)
 
 Every other key moved to the in-game OSF UI settings menu under **Suit
 Protocol** (mod id `osf.suit-protocol`), which is the sole owner of the control
@@ -192,13 +214,19 @@ which are the values the file used to ship.
 The default **Smart** mode enables ship-exit anticipation, automatic safe
 unsealing, adaptive transition handling, and tactical combat sealing. **Manual**
 mode limits changes to the toggle hotkey and script API, apart from the critical
-exposure-seal safety path. The default-on **Seal when exiting the ship** setting
-applies only in Smart mode. It starts the normal-speed animation when the player
-chooses to leave; an actual unsafe-environment report still performs the
-critical instant fallback.
+exposure-seal safety path. The native hold now follows an animated manual
+unseal instead of being a separate UI action. The default-on **Seal when exiting
+the ship** setting applies only in Smart mode. It starts the normal-speed animation
+when the player chooses to leave; an actual unsafe-environment report still
+performs the critical instant fallback.
 
 ### Changed in this release
 
+- Manual animated unseals now flow into one unisex helmet-hold pose sourced
+  from the female native `UnityAstronaut` animation before stowing. A second toggle during the
+  pose seals directly from the hand; automatic transitions skip the flourish.
+  The standalone `ToggleHelmetHold` Papyrus call remains available as an
+  advanced diagnostic, but its separate OSF UI hotkey was removed.
 - All animated transitions now use the authored 1.0x timing. The old quick style
   remains an API compatibility alias for normal playback, and both animation
   speed sliders have been removed.
@@ -223,8 +251,8 @@ critical instant fallback.
 3. Install the Suit Protocol archive with Mod Organizer 2 or Vortex as a normal
    Data-root mod, then enable it. Suit Protocol has no ESM and no load-order
    position.
-4. Optionally install OSF UI 1.5.0 or later for the settings menu and toggle
-   hotkey. Without it, the native plugin uses its defaults and remains
+4. Optionally install OSF UI 1.5.0 or later for the settings menu and action
+   hotkeys. Without it, the native plugin uses its defaults and remains
    controllable through Papyrus/console calls.
 
 Remove an older prototype install before upgrading so deleted bridge scripts or
@@ -237,9 +265,9 @@ backup animation files cannot survive an in-place file overlay.
 - **OSF Animation 1.4.0+**, providing native Scene API ABI 1.3, the named
   `"upperBody"` bone mask, and scene-owned prop actions.
 - **OSF UI 1.5.0+** (bridge ABI 1.4+), optional. It hosts the settings menu and
-  the toggle hotkey. Without it Suit Protocol runs silently on the schema
+  the action hotkeys. Without it Suit Protocol runs silently on the schema
   defaults, and the Papyrus/console API remains the manual entry point. Settings
-  need bridge MINOR 2; the hotkey needs MINOR 4.
+  need bridge MINOR 2; hotkeys need MINOR 4.
 - XMake 3.0+ and a C++23 MSVC toolchain to build.
 - CommonLibSF beside this directory, or `COMMONLIBSF_PATH` set to its checkout.
 
@@ -265,8 +293,12 @@ Papyrus, stages an explicit allowlist, and verifies the final ZIP.
 The public API is a global native Papyrus script, so it can be called from the
 console without an ESM:
 
+`ToggleHelmetHold` below isolates the native pose for diagnostics; normal
+gameplay uses `ToggleManual` and the contextual handoff.
+
 ```text
 cgf "SuitProtocolNative.ToggleManual"
+cgf "SuitProtocolNative.ToggleHelmetHold"
 cgf "SuitProtocolNative.SetEnvironmentState" 0
 cgf "SuitProtocolNative.SetEnvironmentState" 1
 cgf "SuitProtocolNative.SetEnvironmentState" 2
@@ -289,7 +321,6 @@ Proxy testing is independent of OSF animation playback:
 
 ```text
 cgf "SuitProtocolNative.DebugDumpHelmet"
-cgf "SuitProtocolNative.DebugShowHandProxy"
 cgf "SuitProtocolNative.DebugStowProxy"
 cgf "SuitProtocolNative.DebugClearProxies"
 ```

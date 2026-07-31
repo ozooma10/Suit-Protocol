@@ -2,37 +2,18 @@
 
 namespace SuitProtocol
 {
-	namespace
-	{
-		// Squared scene-graph units per frame. Matches the pre-extraction
-		// threshold: half a unit of travel in one frame reads as movement.
-		constexpr float kMovementThresholdSq = 0.25F;
-	}
-
 	PlayerActivityTracker::CombatEdge PlayerActivityTracker::Update(
-		const Sample& a_sample) noexcept
+		bool a_playerPresent, bool a_inCombat) noexcept
 	{
-		if (!a_sample.playerPresent) {
+		if (!a_playerPresent) {
 			Reset();
 			return CombatEdge::kNone;
 		}
 
-		if (_havePosition && !a_sample.resetMovement) {
-			const float dx = a_sample.position[0] - _lastPosition[0];
-			const float dy = a_sample.position[1] - _lastPosition[1];
-			const float dz = a_sample.position[2] - _lastPosition[2];
-			_moving = (dx * dx + dy * dy + dz * dz) > kMovementThresholdSq;
-		} else {
-			_moving = false;
-		}
-		_lastPosition = a_sample.position;
-		_havePosition = true;
-
-		_inCombat = a_sample.inCombat;
-		if (_inCombat == _wasInCombat) {
+		if (a_inCombat == _inCombat) {
 			return CombatEdge::kNone;
 		}
-		_wasInCombat = _inCombat;
+		_inCombat = a_inCombat;
 
 		if (_inCombat) {
 			_holdUntil = -1.0;
@@ -60,12 +41,8 @@ namespace SuitProtocol
 
 	void PlayerActivityTracker::Reset() noexcept
 	{
-		_moving = false;
 		_inCombat = false;
-		_wasInCombat = false;
 		_tacticalSealActive = false;
 		_holdUntil = -1.0;
-		_havePosition = false;
-		_lastPosition = { 0.0F, 0.0F, 0.0F };
 	}
 }

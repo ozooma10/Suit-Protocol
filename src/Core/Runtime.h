@@ -16,13 +16,13 @@ namespace SuitProtocol
 		virtual void SetVisualSealed(bool a_sealed) = 0;
 
 		[[nodiscard]] virtual std::int32_t StartTransition(
-			TargetState a_target, AnimationStyle a_style, std::uint64_t a_generation) = 0;
+			const Request& a_request) = 0;
+		[[nodiscard]] virtual std::int32_t StartHelmetHold() = 0;
 		virtual void StopTransition(std::int32_t a_handle) = 0;
 
 		virtual void SetStowedHelmetVisible(bool a_visible) = 0;
+		virtual void BeginStowedHelmetHandoff() = 0;
 
-		virtual void PlaySealFeedback() = 0;
-		virtual void PlayUnsealFeedback() = 0;
 		virtual void Notify(std::string_view a_message) = 0;
 	};
 }

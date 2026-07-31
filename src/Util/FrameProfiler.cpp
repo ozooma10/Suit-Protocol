@@ -34,12 +34,6 @@ namespace SuitProtocol
 		constexpr double kDisplayFloorMs = 0.001;
 	}
 
-	const char* PerfZoneName(PerfZone a_zone)
-	{
-		const auto index = static_cast<std::size_t>(a_zone);
-		return index < kZoneNames.size() ? kZoneNames[index] : "INVALID";
-	}
-
 	FrameProfiler::FrameProfiler(double a_spikeThresholdMs) :
 		_spikeThresholdMs(a_spikeThresholdMs)
 	{}

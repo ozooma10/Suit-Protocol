@@ -1,8 +1,5 @@
 #include "Core/Protocol.h"
 
-#include <cmath>
-#include <limits>
-
 namespace SuitProtocol
 {
 	Protocol::Protocol(IRuntime& a_runtime, ProtocolConfig a_config) :
@@ -17,16 +14,43 @@ namespace SuitProtocol
 
 	void Protocol::Queue(Request a_request)
 	{
-		if (a_request.serial == 0) {
-			a_request.serial = _nextSerial++;
-		}
-
 		// A same-target request is not automatically stronger. In particular,
 		// ordinary policy must never downgrade a critical pending safety seal.
 		if (!_pending || AtLeast(a_request.priority, _pending->priority)) {
 			_pending = a_request;
 			_desired = a_request.target;
 		}
+	}
+
+	bool Protocol::ToggleHelmetHold()
+	{
+		if (_helmetHoldSceneHandle != 0) {
+			EndHelmetHold(true);
+			return true;
+		}
+
+		if (_active || _pending ||
+			_stable != TargetState::kUnsealed ||
+			_desired != TargetState::kUnsealed ||
+			_runtime.VisualSealed()) {
+			_runtime.Notify("UNSEAL HELMET FIRST");
+			return false;
+		}
+
+		_deferredSceneEvents.clear();
+		_sceneStartInProgress = true;
+		const auto handle = _runtime.StartHelmetHold();
+		_sceneStartInProgress = false;
+		if (handle == 0) {
+			_deferredSceneEvents.clear();
+			_runtime.Notify("HELMET HOLD UNAVAILABLE");
+			return false;
+		}
+
+		_helmetHoldSceneHandle = handle;
+		_runtime.SetStowedHelmetVisible(false);
+		ReplayDeferredSceneEvents(handle);
+		return true;
 	}
 
 	void Protocol::Submit(Request a_request)
@@ -56,6 +80,12 @@ namespace SuitProtocol
 			return;
 		}
 
+		if (a_request.target == TargetState::kSealed &&
+			_helmetHoldSceneHandle != 0) {
+			a_request.fromHelmetHold = true;
+			EndHelmetHold(false);
+		}
+
 		if (_active) {
 			if (a_request.target == _active->request.target) {
 				if (AtLeast(a_request.priority, _active->request.priority)) {
@@ -81,8 +111,11 @@ namespace SuitProtocol
 			// it finalizes the visible result and queues the inverse for the same
 			// protocol tick; manual requests bypass the ordinary cooldown below.
 			if (a_request.reason == RequestReason::kManual) {
+				const bool fromHelmetHold =
+					a_request.target == TargetState::kSealed && _active->holdingHelmet;
+				a_request.fromHelmetHold = fromHelmetHold;
 				_pending.reset();
-				Abort(false);
+				Abort(false, fromHelmetHold);
 				if (a_request.target == _stable) {
 					_desired = _stable;
 				} else {
@@ -175,6 +208,7 @@ namespace SuitProtocol
 		SetEnvironment(a_context.environment);
 
 		if (a_context.loading) {
+			EndHelmetHold(false);
 			_manualOverride.reset();
 			if (_active) {
 				Interrupt(InterruptReason::kLoading, false);
@@ -248,11 +282,6 @@ namespace SuitProtocol
 			urgentSeal;
 
 		if (instant) {
-			if (a_request.target == TargetState::kSealed) {
-				_runtime.PlaySealFeedback();
-			} else {
-				_runtime.PlayUnsealFeedback();
-			}
 			Finish(a_request.target);
 			return;
 		}
@@ -266,18 +295,11 @@ namespace SuitProtocol
 		};
 		_deferredSceneEvents.clear();
 		_sceneStartInProgress = true;
-		transition.sceneHandle =
-			_runtime.StartTransition(
-				resolvedRequest.target, resolvedRequest.style, resolvedRequest.serial);
+		transition.sceneHandle = _runtime.StartTransition(resolvedRequest);
 		_sceneStartInProgress = false;
 
 		if (transition.sceneHandle == 0) {
 			_deferredSceneEvents.clear();
-			if (resolvedRequest.target == TargetState::kSealed) {
-				_runtime.PlaySealFeedback();
-			} else {
-				_runtime.PlayUnsealFeedback();
-			}
 			Finish(a_request.target);
 			return;
 		}
@@ -325,31 +347,40 @@ namespace SuitProtocol
 			});
 			return;
 		}
+
+		if (_helmetHoldSceneHandle == a_sceneHandle) {
+			if (a_cue == "suitprotocol.hold.stow.resume") {
+				_runtime.SetStowedHelmetVisible(true);
+			}
+			return;
+		}
 		if (!_active || _active->sceneHandle != a_sceneHandle) {
 			return;
 		}
 
-		if (a_cue == "suitprotocol.stow.suspend") {
+		if (a_cue == "suitprotocol.hold.enter") {
+			_active->holdingHelmet = true;
+			_runtime.SetStowedHelmetVisible(false);
+		} else if (a_cue == "suitprotocol.stow.suspend") {
 			_runtime.SetStowedHelmetVisible(false);
 		} else if (a_cue == "suitprotocol.stow.resume") {
 			_runtime.SetStowedHelmetVisible(true);
+		} else if (a_cue == "suitprotocol.stow.handoff") {
+			_runtime.BeginStowedHelmetHandoff();
 		} else if (a_cue == "suitprotocol.helmet.show_head") {
 			_runtime.SetVisualSealed(true);
 		} else if (a_cue == "suitprotocol.helmet.hide_head") {
 			_runtime.SetVisualSealed(false);
-		} else if (a_cue == "suitprotocol.audio.seal") {
-			_runtime.PlaySealFeedback();
-		} else if (a_cue == "suitprotocol.audio.unseal") {
-			_runtime.PlayUnsealFeedback();
 		} else if (a_cue == "suitprotocol.transition.commit") {
 			Commit(*_active);
 		}
 	}
 
-	void Protocol::Finish(TargetState a_target)
+	void Protocol::Finish(TargetState a_target, bool a_restoreStow)
 	{
 		_runtime.SetVisualSealed(IsSealed(a_target));
-		_runtime.SetStowedHelmetVisible(a_target == TargetState::kUnsealed);
+		_runtime.SetStowedHelmetVisible(
+			a_restoreStow && a_target == TargetState::kUnsealed);
 		_stable = a_target;
 		_desired = _pending ? _pending->target : a_target;
 		_phase = a_target == TargetState::kSealed ? Phase::kSealed : Phase::kUnsealed;
@@ -376,6 +407,15 @@ namespace SuitProtocol
 			});
 			return;
 		}
+
+		if (_helmetHoldSceneHandle == a_sceneHandle) {
+			_helmetHoldSceneHandle = 0;
+			if (_stable == TargetState::kUnsealed &&
+				_desired == TargetState::kUnsealed) {
+				_runtime.SetStowedHelmetVisible(true);
+			}
+			return;
+		}
 		if (!_active || _active->sceneHandle != a_sceneHandle) {
 			return;
 		}
@@ -393,7 +433,7 @@ namespace SuitProtocol
 		}
 	}
 
-	void Protocol::Abort(bool a_forceDesired)
+	void Protocol::Abort(bool a_forceDesired, bool a_preserveHelmetHandoff)
 	{
 		if (!_active) {
 			return;
@@ -407,14 +447,29 @@ namespace SuitProtocol
 			interrupted.request.target == TargetState::kSealed &&
 			interrupted.request.priority == Priority::kCritical;
 		if (interrupted.committed || a_forceDesired || safetySeal) {
-			Finish(interrupted.request.target);
+			Finish(interrupted.request.target, !a_preserveHelmetHandoff);
 		} else {
 			Restore(interrupted.snapshot);
 		}
 	}
 
+	void Protocol::EndHelmetHold(bool a_restoreStow)
+	{
+		if (_helmetHoldSceneHandle == 0) {
+			return;
+		}
+
+		const auto handle = _helmetHoldSceneHandle;
+		_helmetHoldSceneHandle = 0;
+		if (a_restoreStow && _stable == TargetState::kUnsealed) {
+			_runtime.SetStowedHelmetVisible(true);
+		}
+		_runtime.StopTransition(handle);
+	}
+
 	void Protocol::Interrupt(InterruptReason a_reason, bool a_forceDesired)
 	{
+		EndHelmetHold(true);
 		std::optional<Request> retry;
 		if (_active && !_active->committed && !a_forceDesired) {
 			switch (a_reason) {
@@ -434,12 +489,14 @@ namespace SuitProtocol
 		}
 		Abort(a_forceDesired);
 		if (retry) {
+			retry->fromHelmetHold = false;
 			Queue(*retry);
 		}
 	}
 
 	void Protocol::Reconcile(std::optional<TargetState> a_forcedState)
 	{
+		EndHelmetHold(false);
 		if (_active) {
 			Abort(false);
 		}
@@ -467,6 +524,7 @@ namespace SuitProtocol
 		_safeSince = -1.0;
 
 		if (IsExposed(_environment)) {
+			EndHelmetHold(true);
 			_manualOverride.reset();
 			if (_active && _active->request.target == TargetState::kUnsealed) {
 				Abort(false);
@@ -477,6 +535,7 @@ namespace SuitProtocol
 		if (_environment != EnvironmentClass::kUnknown) {
 			return;
 		}
+		EndHelmetHold(true);
 
 		// Transitional state retains the last stable presentation. A cosmetic
 		// request from the previous cell must not survive into the next one.
@@ -495,11 +554,6 @@ namespace SuitProtocol
 		}
 	}
 
-	void Protocol::ClearManualOverride()
-	{
-		_manualOverride.reset();
-	}
-
 	void Protocol::SetConfig(ProtocolConfig a_config)
 	{
 		_config = a_config;
@@ -511,6 +565,7 @@ namespace SuitProtocol
 			.phase = _phase,
 			.stable = _stable,
 			.desired = _desired,
+			.helmetHoldSceneHandle = _helmetHoldSceneHandle,
 			.pending = _pending,
 			.manualOverride = _manualOverride
 		};
@@ -518,7 +573,6 @@ namespace SuitProtocol
 			result.active = _active->request;
 			result.sceneHandle = _active->sceneHandle;
 			result.committed = _active->committed;
-			result.transitioning = true;
 		}
 		return result;
 	}

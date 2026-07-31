@@ -243,6 +243,11 @@ namespace SuitProtocol
 		Enqueue(Action::kToggle);
 	}
 
+	void RuntimeService::QueueHelmetHold()
+	{
+		Enqueue(Action::kHelmetHold);
+	}
+
 	void RuntimeService::QueueEnvironment(bool a_unsafe)
 	{
 		QueueEnvironment(a_unsafe ?
@@ -284,12 +289,13 @@ namespace SuitProtocol
 	void RuntimeService::QueueReconcile()
 	{
 		_shipBoundaryAdoptionPending.store(true, std::memory_order_release);
-		Enqueue(Action::kReconcile);
+		Enqueue(ReconcileCommand{ ReconcileOrigin::kForced });
 	}
 
-	void RuntimeService::QueueProxyHand()
+	void RuntimeService::QueueLoadReconcile()
 	{
-		Enqueue(Action::kProxyHand);
+		_shipBoundaryAdoptionPending.store(true, std::memory_order_release);
+		Enqueue(ReconcileCommand{ ReconcileOrigin::kLoad });
 	}
 
 	void RuntimeService::QueueProxyStow()
@@ -297,22 +303,11 @@ namespace SuitProtocol
 		Enqueue(Action::kProxyStow);
 	}
 
-
 	void RuntimeService::UpdatePlayerActivity(
-		RE::PlayerCharacter* a_player, double a_nowSeconds, bool a_resetMovement)
+		RE::PlayerCharacter* a_player, double a_nowSeconds)
 	{
-		PlayerActivityTracker::Sample sample;
-		if (a_player) {
-			const auto position = a_player->GetPosition();
-			sample = PlayerActivityTracker::Sample{
-				.playerPresent = true,
-				.position = { position.x, position.y, position.z },
-				.inCombat = a_player->combatController != nullptr,
-				.resetMovement = a_resetMovement
-			};
-		}
-
-		switch (_activity.Update(sample)) {
+		switch (_activity.Update(
+			a_player != nullptr, a_player && a_player->combatController)) {
 		case PlayerActivityTracker::CombatEdge::kEntered:
 			if (_settings.mode == BehaviorMode::kFollowGame &&
 				_settings.tacticalSealInCombat &&
@@ -370,7 +365,6 @@ namespace SuitProtocol
 		REX::INFO(
 			"[ShipBoundary] ship exit requested aboard {:08X}; requesting anticipatory seal",
 			identity.shipFormID);
-		_protocol->ClearManualOverride();
 		_shipExitSealRequested = true;
 		_protocol->Submit(Request{
 			.target = TargetState::kSealed,
@@ -423,8 +417,10 @@ namespace SuitProtocol
 		const auto status = _protocol->GetStatus();
 		const bool loading = _runtime->IsLoading();
 		InterruptReason blocker = InterruptReason::kLoading;
+		const auto ownedSceneHandle = status.sceneHandle != 0 ?
+			status.sceneHandle : status.helmetHoldSceneHandle;
 		const bool available = _runtime->PlayerAvailableForTransition(
-			status.sceneHandle, blocker);
+			ownedSceneHandle, blocker);
 		const bool animationAvailable = _runtime->AnimationAvailable();
 		if (!available && blocker == InterruptReason::kMenu) {
 			_protocolDiagnosticsFollowup = true;
@@ -435,7 +431,8 @@ namespace SuitProtocol
 
 		REX::INFO(
 			"[ProtocolDump] state phase={} stable={} desired={} visual={} "
-			"environment={} source={} mode={} override={} transitioning={}",
+			"environment={} source={} mode={} override={} active={} "
+			"helmetHold={} holdHandle={}",
 			EnumName(status.phase, kPhaseNames),
 			EnumName(status.stable, kTargetNames),
 			EnumName(status.desired, kTargetNames),
@@ -444,18 +441,19 @@ namespace SuitProtocol
 			EnumName(_environmentSource, kEnvironmentSourceNames),
 			EnumName(_settings.mode, kModeNames),
 			overrideName,
-			status.transitioning);
+			status.active.has_value(),
+			status.helmetHoldSceneHandle != 0,
+			status.helmetHoldSceneHandle);
 
 		if (status.active) {
 			const auto& request = *status.active;
 			REX::INFO(
 				"[ProtocolDump] active target={} reason={} priority={} style={} "
-				"serial={} handle={} committed={}",
+				"handle={} committed={}",
 				EnumName(request.target, kTargetNames),
 				EnumName(request.reason, kRequestReasonNames),
 				static_cast<unsigned>(request.priority),
 				EnumName(request.style, kStyleNames),
-				request.serial,
 				status.sceneHandle,
 				status.committed);
 		} else {
@@ -465,12 +463,11 @@ namespace SuitProtocol
 		if (status.pending) {
 			const auto& request = *status.pending;
 			REX::INFO(
-				"[ProtocolDump] pending target={} reason={} priority={} style={} serial={}",
+				"[ProtocolDump] pending target={} reason={} priority={} style={}",
 				EnumName(request.target, kTargetNames),
 				EnumName(request.reason, kRequestReasonNames),
 				static_cast<unsigned>(request.priority),
-				EnumName(request.style, kStyleNames),
-				request.serial);
+				EnumName(request.style, kStyleNames));
 		} else {
 			REX::INFO("[ProtocolDump] pending=NONE");
 		}
@@ -644,7 +641,6 @@ namespace SuitProtocol
 		}
 		REX::INFO(
 			"[ShipBoundary] exterior safety unknown; requesting conservative seal");
-		_protocol->ClearManualOverride();
 		_protocol->Submit(Request{
 			.target = TargetState::kSealed,
 			.reason = RequestReason::kAnticipatedExposure,
@@ -717,6 +713,8 @@ namespace SuitProtocol
 						_activity.CancelTacticalHold();
 						SubmitAutomaticSafeUnseal();
 					}
+				} else if constexpr (std::is_same_v<T, ReconcileCommand>) {
+					ExecuteReconciliation(value.origin);
 				} else if constexpr (std::is_same_v<T, Action>) {
 					Execute(value);
 				} else {
@@ -724,6 +722,21 @@ namespace SuitProtocol
 				}
 			}, command);
 		}
+	}
+
+	void RuntimeService::ExecuteReconciliation(
+		ReconcileOrigin a_origin)
+	{
+		REX::INFO("[Command] {}", a_origin == ReconcileOrigin::kLoad ?
+			"LoadReconciliation" : "ForceReconciliation");
+		_protocol->Reconcile();
+		ResetEnvironmentEvidence();
+		_shipExitSealRequested = false;
+		_activity.Reset();
+		// Reconciliation adopts the observed visual state, so a vanilla
+		// breathable-hide that was already in effect never produces the
+		// observed != stable edge below. Confirm it on the next stable tick.
+		_confirmEnvironmentFromAdoption = true;
 	}
 
 	void RuntimeService::Execute(Action a_action)
@@ -743,23 +756,12 @@ namespace SuitProtocol
 			});
 			break;
 		}
-		case Action::kReconcile:
-			REX::INFO("[Command] ForceReconciliation");
-			_protocol->Reconcile();
-			ResetEnvironmentEvidence();
-			_shipExitSealRequested = false;
-			_activity.Reset();
-			// Reconciliation adopts the observed visual state, so a vanilla
-			// breathable-hide that was already in effect never produces the
-			// observed != stable edge below. Confirm it on the next stable tick.
-			_confirmEnvironmentFromAdoption = true;
+		case Action::kHelmetHold:
+			REX::INFO("[Command] ToggleHelmetHold");
+			(void) _protocol->ToggleHelmetHold();
 			break;
 		case Action::kShipExitIntent:
 			HandleShipExitIntent();
-			break;
-		case Action::kProxyHand:
-			REX::INFO("[Command] DebugShowHandProxy");
-			_runtime->ShowHandProxy();
 			break;
 		case Action::kProxyStow:
 			REX::INFO("[Command] DebugStowProxy");
@@ -770,7 +772,7 @@ namespace SuitProtocol
 			// The debug command means "really release everything", not the
 			// production hide, which stashes the clone for reuse.
 			_runtime->SetStowedHelmetVisible(false);
-			_runtime->DestroyAllProxies();
+			_runtime->DestroyProxy();
 			break;
 		case Action::kHelmetDiagnostics:
 			_runtime->LogHelmetDiagnostics();
@@ -845,25 +847,27 @@ namespace SuitProtocol
 		}
 		{
 			FrameProfiler::Scope scope{ profiler, PerfZone::kProxyMaintenance };
-			_runtime->TickProxyMaintenance();
+			_runtime->TickProxyMaintenance(loading);
 		}
 
 		auto* player = RE::PlayerCharacter::GetSingleton();
 		if (loading) {
 			_activity.Reset();
 		} else {
-			UpdatePlayerActivity(player, nowSeconds, environmentIdentityChanged);
+			UpdatePlayerActivity(player, nowSeconds);
 		}
 
 		auto status = _protocol->GetStatus();
 		InterruptReason unavailableReason = InterruptReason::kLoading;
+		const auto ownedSceneHandle = status.sceneHandle != 0 ?
+			status.sceneHandle : status.helmetHoldSceneHandle;
 		bool stable{};
 		{
 			FrameProfiler::Scope scope{ profiler, PerfZone::kAvailabilityCheck };
 			stable = _runtime->PlayerAvailableForTransition(
-				status.sceneHandle, unavailableReason);
+				ownedSceneHandle, unavailableReason);
 		}
-		if (status.transitioning && !stable) {
+		if ((status.active || status.helmetHoldSceneHandle != 0) && !stable) {
 			_protocol->Interrupt(unavailableReason, false);
 			status = _protocol->GetStatus();
 		}
@@ -880,7 +884,7 @@ namespace SuitProtocol
 		{
 			FrameProfiler::Scope scope{ profiler, PerfZone::kPolicyObservation };
 			if (_settings.mode == BehaviorMode::kFollowGame &&
-				!loading && !status.transitioning && !_suppressPolicyObservation) {
+				!loading && !status.active && !_suppressPolicyObservation) {
 				const TargetState observed = _runtime->VisualSealed() ?
 					TargetState::kSealed : TargetState::kUnsealed;
 				if (observed == status.stable && _confirmEnvironmentFromAdoption) {
@@ -920,7 +924,6 @@ namespace SuitProtocol
 				.nowSeconds = nowSeconds,
 				.environment = _environmentClass,
 				.playerStable = stable,
-				.playerMoving = _activity.Moving(),
 				.inCombat = _activity.InCombat(),
 				.automaticUnsealHeld = _activity.AutomaticUnsealHeld(nowSeconds),
 				.animationAvailable = animationAvailable,
@@ -984,7 +987,7 @@ namespace SuitProtocol
 		const RE::TESLoadGameEvent&,
 		RE::BSTEventSource<RE::TESLoadGameEvent>*)
 	{
-		QueueReconcile();
+		QueueLoadReconcile();
 		return RE::BSEventNotifyControl::kContinue;
 	}
 

@@ -8,7 +8,6 @@ namespace RE
     class NiAVObject;
     class NiNode;
     class TESBoundObject;
-    class TESObjectREFR;
 
     template <class T>
     class NiPointer;
@@ -47,10 +46,8 @@ namespace RE
 //                +0x0E u16 firstAvail scan hint (nodes only)
 //                +0x38 NiNode* parent
 //                +0x118 u64 flags
-//     NiNode     +0x130 NiTObjectArray vtbl (REL::ID 497983)
-//                +0x138 NiAVObject** m_pBase
+//     NiNode     +0x138 NiAVObject** m_pBase
 //                +0x140 u16 maxSize  +0x142 u16 size (used range)
-//                +0x144 u16 freeCount +0x146 u16 growBy
 //
 //   Ownership: AttachChild increfs the child (the parent's array holds one
 //   ref). DetachChild(out&) transfers that ref to the caller; the no-out
@@ -73,27 +70,12 @@ namespace RE
 // before any engine call.
 namespace OSF::RE
 {
-    // Idempotent; resolves + verifies the vtable contract. Returns false (and
-    // formats a_err) on an unsupported runtime. Called implicitly by the ops.
-    [[nodiscard]] bool EnsureResolved(std::string* a_err = nullptr);
-
-    // One-line resolution summary for diagnostics.
-    [[nodiscard]] std::string StatusText();
-
-    // True if a_obj's engine NiRTTI chain contains NiNode.
-    [[nodiscard]] bool IsNiNode(::RE::NiAVObject* a_obj);
+    // Idempotent; resolves + verifies the vtable contract. Returns false on an
+    // unsupported runtime. a_status receives the one-line resolution summary.
+    [[nodiscard]] bool EnsureResolved(std::string* a_status = nullptr);
 
     // Raw-layout readbacks (guarded; safe on any thread).
     [[nodiscard]] ::RE::NiNode* GetParent(::RE::NiAVObject* a_obj);
-    [[nodiscard]] std::uint16_t GetChildIndex(::RE::NiAVObject* a_obj);
-    [[nodiscard]] std::uint32_t GetRefCount(::RE::NiAVObject* a_obj);
-    // Occurrences of a_child in a_parent's child array (0 = absent, >1 = dup).
-    [[nodiscard]] int CountChildEntries(::RE::NiNode* a_parent, ::RE::NiAVObject* a_child);
-
-    // Manual strong refs mirroring the engine's release exactly
-    // (lock xadd; on 1->0 calls vtbl[1] DeleteThis).
-    void IncRef(::RE::NiAVObject* a_obj);
-    void DecRef(::RE::NiAVObject* a_obj);
 
     // Attach a parentless child to a node. Rejects null/self/cycles, a child
     // that already has a parent (use Reparent), and duplicate entries.
@@ -127,15 +109,7 @@ namespace OSF::RE
     // fingerprint, the result's unparented/rc=1/has-children state, and that
     // the form's +0x260..0x298 region is unchanged. On success a_out owns one
     // strong ref. Main thread only.
-    [[nodiscard]] bool CreateEquippedHelmetVisual(::RE::TESObjectREFR* a_requester,
-        ::RE::TESBoundObject* a_helmet, ::RE::NiPointer<::RE::NiAVObject>& a_out,
+    [[nodiscard]] bool CreateEquippedHelmetVisual(::RE::TESBoundObject* a_helmet,
+        ::RE::NiPointer<::RE::NiAVObject>& a_out,
         std::string* a_err = nullptr);
-
-    // Engine-faithful construction of a fresh, empty NiNode (refcount 1,
-    // owned by the caller; release with DecRef). Mirrors the engine's inlined
-    // construction at 0x14031608E: alloc(0x150, ID 37205) -> NiAVObject ctor
-    // (ID 147220) -> install NiNode vtable (ID 497979) -> init the children
-    // NiTObjectArray (vtbl ID 497983, empty, growBy 1). Returns null on an
-    // unsupported runtime. Main thread only.
-    [[nodiscard]] ::RE::NiNode* CreateNiNode(std::string* a_err = nullptr);
 }

@@ -63,7 +63,7 @@ namespace SuitProtocol::API
 
 		if (!g_bridge.Init()) {
 			REX::INFO(
-				"[Config] OSF UI not present - settings menu + toggle hotkey unavailable, "
+				"[Config] OSF UI not present - settings menu + action hotkeys unavailable, "
 				"defaults in effect");
 			return;
 		}
@@ -93,7 +93,7 @@ namespace SuitProtocol::API
 		} else {
 			REX::WARN(
 				"[Feature] OSF UI settings CONNECTED, but hotkey dispatch needs OSF UI "
-				"bridge MINOR >= 4 - the toggle hotkey is inert");
+				"bridge MINOR >= 4 - action hotkeys are inert");
 		}
 	}
 }

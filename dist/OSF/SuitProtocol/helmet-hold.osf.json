@@ -1,0 +1,247 @@
+{
+  "schema": 1,
+  "name": "Suit Protocol - Helmet Hold",
+  "unlisted": true,
+  "stripActors": false,
+  "clearHeldItems": false,
+  "lockPlayer": false,
+  "fade": false,
+  "camera": "none",
+  "inPlace": true,
+  "scenes": [
+    {
+      "id": "suitprotocol.gesture.helmet_hold.male",
+      "name": "Suit Protocol - Hold Helmet (Male)",
+      "tags": [ "suitprotocol", "helmet", "hold", "gesture" ],
+      "playerControl": false,
+      "roles": [
+        {
+          "name": "player",
+          "gender": "male",
+          "mask": "upperBody"
+        }
+      ],
+      "stages": [
+        {
+          "loops": 1,
+          "clips": [ "meshes/actors/human/animations/furniture/unityastronaut/female/idle.af" ],
+          "action": [
+            {
+              "at": 0.0,
+              "type": "osf.prop.attach",
+              "role": "player",
+              "prop": "helmet",
+              "source": {
+                "equippedArmor": {
+                  "keyword": [ "ArmorTypeSpacesuitHelmet", "ArmorTypeHelmet" ]
+                }
+              },
+              "node": "R_AnimObject1",
+              "position": [ 0.0, 0.0, 0.0 ],
+              "rotation": [ 0.0, 0.0, 0.0 ],
+              "scale": 1.0
+            },
+            { "at": 0.995, "type": "osf.prop.destroy", "prop": "helmet" }
+          ],
+          "cue": [
+            { "at": 0.97, "id": "suitprotocol.hold.stow.resume" }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "suitprotocol.gesture.helmet_hold.female",
+      "name": "Suit Protocol - Hold Helmet (Female)",
+      "tags": [ "suitprotocol", "helmet", "hold", "gesture" ],
+      "playerControl": false,
+      "roles": [
+        {
+          "name": "player",
+          "gender": "female",
+          "mask": "upperBody"
+        }
+      ],
+      "stages": [
+        {
+          "loops": 1,
+          "clips": [ "meshes/actors/human/animations/furniture/unityastronaut/female/idle.af" ],
+          "action": [
+            {
+              "at": 0.0,
+              "type": "osf.prop.attach",
+              "role": "player",
+              "prop": "helmet",
+              "source": {
+                "equippedArmor": {
+                  "keyword": [ "ArmorTypeSpacesuitHelmet", "ArmorTypeHelmet" ]
+                }
+              },
+              "node": "R_AnimObject1",
+              "position": [ 0.0, 0.0, 0.0 ],
+              "rotation": [ 0.0, 0.0, 0.0 ],
+              "scale": 1.0
+            },
+            { "at": 0.995, "type": "osf.prop.destroy", "prop": "helmet" }
+          ],
+          "cue": [
+            { "at": 0.97, "id": "suitprotocol.hold.stow.resume" }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "suitprotocol.transition.unseal_hold.male",
+      "name": "Suit Protocol - Unseal and Hold (Male)",
+      "tags": [ "suitprotocol", "helmet", "unseal", "hold", "manual" ],
+      "playerControl": false,
+      "roles": [
+        {
+          "name": "player",
+          "gender": "male",
+          "mask": "upperBody"
+        }
+      ],
+      "stages": [
+        {
+          "loops": 1,
+          "clips": [
+            {
+              "file": "OSF/SuitProtocol/Animations/helmet_unequip.af",
+              "sec": 3.3
+            }
+          ],
+          "action": [
+            {
+              "at": 0.2424,
+              "type": "osf.prop.attach",
+              "role": "player",
+              "prop": "helmet",
+              "source": {
+                "equippedArmor": {
+                  "keyword": [ "ArmorTypeSpacesuitHelmet", "ArmorTypeHelmet" ]
+                }
+              },
+              "node": "R_AnimObject1",
+              "position": [ 0.0, 0.0, 0.0 ],
+              "rotation": [ 0.0, 0.0, 0.0 ],
+              "scale": 1.0
+            }
+          ],
+          "cue": [
+            { "at": 0.2424, "id": "suitprotocol.audio.unseal" },
+            { "at": 0.2424, "id": "suitprotocol.helmet.hide_head" },
+            { "at": 0.2424, "id": "suitprotocol.transition.commit" }
+          ]
+        },
+        {
+          "loops": 1,
+          "clips": [
+            {
+              "file": "meshes/actors/human/animations/furniture/unityastronaut/female/idle.af",
+              "sec": 4.7
+            }
+          ],
+          "action": [
+            {
+              "at": 0.0,
+              "type": "osf.prop.attach",
+              "role": "player",
+              "prop": "helmet",
+              "source": {
+                "equippedArmor": {
+                  "keyword": [ "ArmorTypeSpacesuitHelmet", "ArmorTypeHelmet" ]
+                }
+              },
+              "node": "R_AnimObject1",
+              "position": [ 0.0, 0.0, 0.0 ],
+              "rotation": [ 0.0, 0.0, 0.0 ],
+              "scale": 1.0
+            },
+            { "at": 0.995, "type": "osf.prop.destroy", "prop": "helmet" }
+          ],
+          "cue": [
+            { "at": 0.0, "id": "suitprotocol.hold.enter" },
+            { "at": 0.97, "id": "suitprotocol.stow.resume" }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "suitprotocol.transition.unseal_hold.female",
+      "name": "Suit Protocol - Unseal and Hold (Female)",
+      "tags": [ "suitprotocol", "helmet", "unseal", "hold", "manual" ],
+      "playerControl": false,
+      "roles": [
+        {
+          "name": "player",
+          "gender": "female",
+          "mask": "upperBody"
+        }
+      ],
+      "stages": [
+        {
+          "loops": 1,
+          "clips": [
+            {
+              "file": "OSF/SuitProtocol/Animations/helmet_unequip.af",
+              "sec": 3.3
+            }
+          ],
+          "action": [
+            {
+              "at": 0.2424,
+              "type": "osf.prop.attach",
+              "role": "player",
+              "prop": "helmet",
+              "source": {
+                "equippedArmor": {
+                  "keyword": [ "ArmorTypeSpacesuitHelmet", "ArmorTypeHelmet" ]
+                }
+              },
+              "node": "R_AnimObject1",
+              "position": [ 0.0, 0.0, 0.0 ],
+              "rotation": [ 0.0, 0.0, 0.0 ],
+              "scale": 1.0
+            }
+          ],
+          "cue": [
+            { "at": 0.2424, "id": "suitprotocol.audio.unseal" },
+            { "at": 0.2424, "id": "suitprotocol.helmet.hide_head" },
+            { "at": 0.2424, "id": "suitprotocol.transition.commit" }
+          ]
+        },
+        {
+          "loops": 1,
+          "clips": [
+            {
+              "file": "meshes/actors/human/animations/furniture/unityastronaut/female/idle.af",
+              "sec": 4.7
+            }
+          ],
+          "action": [
+            {
+              "at": 0.0,
+              "type": "osf.prop.attach",
+              "role": "player",
+              "prop": "helmet",
+              "source": {
+                "equippedArmor": {
+                  "keyword": [ "ArmorTypeSpacesuitHelmet", "ArmorTypeHelmet" ]
+                }
+              },
+              "node": "R_AnimObject1",
+              "position": [ 0.0, 0.0, 0.0 ],
+              "rotation": [ 0.0, 0.0, 0.0 ],
+              "scale": 1.0
+            },
+            { "at": 0.995, "type": "osf.prop.destroy", "prop": "helmet" }
+          ],
+          "cue": [
+            { "at": 0.0, "id": "suitprotocol.hold.enter" },
+            { "at": 0.97, "id": "suitprotocol.stow.resume" }
+          ]
+        }
+      ]
+    }
+  ]
+}

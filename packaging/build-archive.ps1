@@ -91,21 +91,24 @@ try {
     New-Item -ItemType Directory -Force -Path $stage | Out-Null
     $dist = Join-Path $repo 'dist'
 
+    $distFiles = @(
+        'SFSE\Plugins\SuitProtocol\settings.json',
+        'SFSE\Plugins\SuitProtocol\profiles.json',
+        'SFSE\Plugins\SuitProtocol\profiles.example.json',
+        'OSF\SuitProtocol\suitprotocol.osf.json',
+        'OSF\SuitProtocol\helmet-hold.osf.json',
+        'OSF\SuitProtocol\CREDITS.txt',
+        'OSF\SuitProtocol\Animations\helmet_equip.af',
+        'OSF\SuitProtocol\Animations\helmet_unequip.af'
+    )
+
     Step 'Staging the release allowlist'
     Copy-Required $dll (Join-Path $stage 'SFSE\Plugins\Suit Protocol.dll')
     if ($IncludePdb) {
         Copy-Required $pdb (Join-Path $stage 'SFSE\Plugins\Suit Protocol.pdb')
     }
 
-    foreach ($relative in @(
-        'SFSE\Plugins\SuitProtocol\settings.json',
-        'SFSE\Plugins\SuitProtocol\profiles.json',
-        'SFSE\Plugins\SuitProtocol\profiles.example.json',
-        'OSF\SuitProtocol\suitprotocol.osf.json',
-        'OSF\SuitProtocol\CREDITS.txt',
-        'OSF\SuitProtocol\Animations\helmet_equip.af',
-        'OSF\SuitProtocol\Animations\helmet_unequip.af'
-    )) {
+    foreach ($relative in $distFiles) {
         Copy-Required (Join-Path $dist $relative) (Join-Path $stage $relative)
     }
 
@@ -134,35 +137,23 @@ try {
     $pex = Join-Path $scriptOutput 'SuitProtocolNative.pex'
     if (-not (Test-Path -LiteralPath $pex -PathType Leaf)) { Die 'Papyrus compiler produced no SuitProtocolNative.pex.' }
     $pexText = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($pex))
-    foreach ($native in @('RequestState', 'ToggleManual', 'SetEnvironmentState', 'DebugDumpProtocol', 'DebugDumpPerf')) {
+    foreach ($native in @('RequestState', 'ToggleManual', 'ToggleHelmetHold', 'SetEnvironmentState', 'DebugDumpProtocol', 'DebugDumpPerf')) {
         if (-not $pexText.Contains($native)) { Die "Compiled PEX is missing native '$native'." }
     }
 
     # Parse the strict scene JSON. Comment-bearing settings/profile files are
     # validated by the core test suite run above using the production parser.
     Get-Content -LiteralPath (Join-Path $stage 'OSF\SuitProtocol\suitprotocol.osf.json') -Raw | ConvertFrom-Json | Out-Null
-
-    $animations = @(Get-ChildItem -LiteralPath (Join-Path $stage 'OSF\SuitProtocol\Animations') -File)
-    if ($animations.Count -ne 2 -or $animations.Name -contains 'helmet_equip - Copy.af' -or
-        $animations.Name -contains 'helmet_unequip - Copy.af') {
-        Die 'The staged animation directory is not the two-file release allowlist.'
-    }
+    Get-Content -LiteralPath (Join-Path $stage 'OSF\SuitProtocol\helmet-hold.osf.json') -Raw | ConvertFrom-Json | Out-Null
 
     $required = @(
         'SFSE\Plugins\Suit Protocol.dll',
-        'SFSE\Plugins\SuitProtocol\settings.json',
-        'SFSE\Plugins\SuitProtocol\profiles.json',
-        'SFSE\Plugins\SuitProtocol\profiles.example.json',
         'SFSE\Plugins\SuitProtocol\README.md',
         'SFSE\Plugins\SuitProtocol\LICENSE',
         'SFSE\Plugins\SuitProtocol\THIRD_PARTY.md',
         'Scripts\SuitProtocolNative.pex',
-        'Scripts\Source\SuitProtocolNative.psc',
-        'OSF\SuitProtocol\suitprotocol.osf.json',
-        'OSF\SuitProtocol\CREDITS.txt',
-        'OSF\SuitProtocol\Animations\helmet_equip.af',
-        'OSF\SuitProtocol\Animations\helmet_unequip.af'
-    )
+        'Scripts\Source\SuitProtocolNative.psc'
+    ) + $distFiles
     $missing = $required | Where-Object { -not (Test-Path -LiteralPath (Join-Path $stage $_) -PathType Leaf) }
     if ($missing) { Die ("Staged payload is missing:`n  " + ($missing -join "`n  ")) }
 

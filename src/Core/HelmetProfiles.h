@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <cstdint>
 #include <filesystem>
 #include <istream>
 #include <string>
@@ -30,16 +31,15 @@ namespace SuitProtocol
 	{
 		std::string       form;
 		HelmetProfileKind kind{ HelmetProfileKind::kStandard };
-		ProxyAttachment   hand{
-			.node = "R_AnimObject1",
-			.rotation = { 0.0F, -90.0F, 0.0F }
-		};
 		ProxyAttachment   stow{
 			.node = "C_Hips",
 			.position = { 0.168112F, 0.234543F, -0.108735F },
 			.rotation = { 180.F,-90.F,0.F },
 			.scale = 1.0F
 		};
+		ProxyAttachment   handoff{ stow };
+		std::uint32_t     handoffHoldMs{ 0 };
+		std::uint32_t     handoffSettleMs{ 0 };
 
 		[[nodiscard]] bool SupportsProxy() const noexcept
 		{

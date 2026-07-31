@@ -28,11 +28,11 @@ namespace SuitProtocol
 		void Tick();
 		void QueueRequest(Request a_request);
 		void QueueToggle();
+		void QueueHelmetHold();
 		void QueueEnvironment(bool a_unsafe);
 		void QueueEnvironment(EnvironmentClass a_environment);
 		void QueueInterrupt(InterruptReason a_reason, bool a_forceDesired);
 		void QueueReconcile();
-		void QueueProxyHand();
 		void QueueProxyStow();
 		void QueueProxyClear();
 		void QueueHelmetDiagnostics();
@@ -61,13 +61,18 @@ namespace SuitProtocol
 		};
 		struct InterruptCommand { InterruptReason reason; bool forceDesired; };
 		struct ApplySettingsCommand { LiveSettings settings; };
+		enum class ReconcileOrigin : std::uint8_t
+		{
+			kForced,
+			kLoad
+		};
+		struct ReconcileCommand { ReconcileOrigin origin; };
 
 		enum class Action : std::uint8_t
 		{
 			kToggle,
-			kReconcile,
+			kHelmetHold,
 			kShipExitIntent,
-			kProxyHand,
 			kProxyStow,
 			kProxyClear,
 			kHelmetDiagnostics,
@@ -76,12 +81,14 @@ namespace SuitProtocol
 		};
 
 		using Command = std::variant<Request, EnvironmentCommand,
-			InterruptCommand, ApplySettingsCommand, Action>;
+			InterruptCommand, ApplySettingsCommand, ReconcileCommand, Action>;
 
 		RuntimeService() = default;
 		void Enqueue(Command a_command);
+		void QueueLoadReconcile();
 		void DrainCommands(bool a_acceptEnvironmentReports);
 		void Execute(Action a_action);
+		void ExecuteReconciliation(ReconcileOrigin a_origin);
 		[[nodiscard]] bool AutomaticUnsealAllowed() const;
 		void SubmitAutomaticSafeUnseal();
 		void ApplyEnvironmentClassification(
@@ -98,7 +105,7 @@ namespace SuitProtocol
 		[[nodiscard]] static double NowSeconds();
 		void QueueShipExitIntent();
 		void UpdatePlayerActivity(
-			RE::PlayerCharacter* a_player, double a_nowSeconds, bool a_resetMovement);
+			RE::PlayerCharacter* a_player, double a_nowSeconds);
 		void HandleShipExitIntent();
 		void LogProtocolDiagnostics();
 		void LogPerfDiagnostics();

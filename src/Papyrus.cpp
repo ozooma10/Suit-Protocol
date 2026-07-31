@@ -37,6 +37,13 @@ namespace SuitProtocol::Papyrus
 			return true;
 		}
 
+		bool ToggleHelmetHold(VM&, std::uint32_t, std::monostate)
+		{
+			REX::INFO("[Papyrus] ToggleHelmetHold()");
+			RuntimeService::GetSingleton().QueueHelmetHold();
+			return true;
+		}
+
 		void SetEnvironmentUnsafe(
 			VM&, std::uint32_t, std::monostate, bool a_unsafe)
 		{
@@ -57,7 +64,6 @@ namespace SuitProtocol::Papyrus
 			RuntimeService::GetSingleton().QueueEnvironment(environment);
 		}
 
-
 		void Interrupt(
 			VM&, std::uint32_t, std::monostate,
 			std::int32_t a_reason, bool a_forceDesired)
@@ -73,12 +79,6 @@ namespace SuitProtocol::Papyrus
 		{
 			REX::INFO("[Papyrus] ForceReconciliation()");
 			RuntimeService::GetSingleton().QueueReconcile();
-		}
-
-		bool DebugShowHandProxy(VM&, std::uint32_t, std::monostate)
-		{
-			RuntimeService::GetSingleton().QueueProxyHand();
-			return true;
 		}
 
 		bool DebugStowProxy(VM&, std::uint32_t, std::monostate)
@@ -121,11 +121,11 @@ namespace SuitProtocol::Papyrus
 	{
 		a_vm->BindNativeMethod(kScript, "RequestState", &RequestState, false, false);
 		a_vm->BindNativeMethod(kScript, "ToggleManual", &ToggleManual, false, false);
+		a_vm->BindNativeMethod(kScript, "ToggleHelmetHold", &ToggleHelmetHold, false, false);
 		a_vm->BindNativeMethod(kScript, "SetEnvironmentUnsafe", &SetEnvironmentUnsafe, false, false);
 		a_vm->BindNativeMethod(kScript, "SetEnvironmentState", &SetEnvironmentState, false, false);
 		a_vm->BindNativeMethod(kScript, "Interrupt", &Interrupt, false, false);
 		a_vm->BindNativeMethod(kScript, "ForceReconciliation", &ForceReconciliation, false, false);
-		a_vm->BindNativeMethod(kScript, "DebugShowHandProxy", &DebugShowHandProxy, false, false);
 		a_vm->BindNativeMethod(kScript, "DebugStowProxy", &DebugStowProxy, false, false);
 		a_vm->BindNativeMethod(kScript, "DebugClearProxies", &DebugClearProxies, false, false);
 		a_vm->BindNativeMethod(kScript, "DebugDumpHelmet", &DebugDumpHelmet, false, false);

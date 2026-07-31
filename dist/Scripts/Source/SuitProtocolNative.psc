@@ -7,6 +7,8 @@ ScriptName SuitProtocolNative Native Hidden
 bool Function RequestState(bool abSealed, int aiReason = 3, int aiPriority = 30, int aiStyle = 0) Global Native
 
 bool Function ToggleManual() Global Native
+; Advanced diagnostic: isolate the native helmet-hold pose; call again to stop.
+bool Function ToggleHelmetHold() Global Native
 Function SetEnvironmentUnsafe(bool abUnsafe) Global Native
 ; Environment: 0 release to automatic classifier, 1 explicit breathable, 2 explicit exposed
 Function SetEnvironmentState(int aiEnvironment) Global Native
@@ -15,8 +17,7 @@ Function SetEnvironmentState(int aiEnvironment) Global Native
 Function Interrupt(int aiReason, bool abForceDesired = false) Global Native
 Function ForceReconciliation() Global Native
 
-; Proxy feasibility-spike commands. Results and failure reasons are written to Suit Protocol.log.
-bool Function DebugShowHandProxy() Global Native
+; Persistent-stow diagnostics. Results and failure reasons are written to Suit Protocol.log.
 bool Function DebugStowProxy() Global Native
 bool Function DebugClearProxies() Global Native
 Function DebugDumpHelmet() Global Native

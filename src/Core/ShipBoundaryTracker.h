@@ -28,7 +28,6 @@ namespace SuitProtocol
 		[[nodiscard]] ShipBoundaryTransition Observe(
 			std::uint32_t a_shipForm) noexcept;
 		void Adopt(std::uint32_t a_shipForm) noexcept;
-		void Reset() noexcept;
 
 	private:
 		std::uint32_t _shipForm{ 0 };

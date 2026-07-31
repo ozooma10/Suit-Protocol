@@ -12,6 +12,14 @@
   // Turn the watcher off with "profilesHotReload": false in settings.json.
   "schema": 1,
   "default": {
+    "handoffAttachment": {
+      "node": "C_Hips",
+      "position": [0.187279, 0.100272, -0.071982],
+      "rotation": [16.745165, -150.558502, -58.589766],
+      "scale": 1.0
+    },
+    "handoffHoldMs": 133,
+    "handoffSettleMs": 167,
     "stowAttachment": {
       "node": "C_Hips",
       "position": [0.1785382, 0.23772, -0.1438624923],

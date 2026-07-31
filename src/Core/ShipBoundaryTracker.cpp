@@ -39,10 +39,4 @@ namespace SuitProtocol
 		_shipForm = a_shipForm;
 		_initialized = true;
 	}
-
-	void ShipBoundaryTracker::Reset() noexcept
-	{
-		_shipForm = 0;
-		_initialized = false;
-	}
 }

@@ -3,6 +3,8 @@
 #include "Config.h"
 #include "Core/EnvironmentEvidenceTracker.h"
 #include "Core/HelmetProfiles.h"
+
+#include <chrono>
 #include "Core/Runtime.h"
 #include "Integration/OSFSceneAPI.h"
 
@@ -18,7 +20,6 @@ namespace SuitProtocol
 		[[nodiscard]] std::uint64_t RegisterSceneEventCallback(
 			OSF::API::OSFSceneEventCallback a_callback, void* a_context,
 			std::int32_t a_sceneFilter, std::int32_t a_eventMask);
-		[[nodiscard]] bool UnregisterSceneEventCallback(std::uint64_t a_token);
 		[[nodiscard]] bool IsLoading() const;
 		[[nodiscard]] bool PlayerAvailableForTransition(
 			std::int32_t a_ownSceneHandle,
@@ -30,29 +31,24 @@ namespace SuitProtocol
 		[[nodiscard]] bool VisualSealed() const override;
 		void SetVisualSealed(bool a_sealed) override;
 		[[nodiscard]] std::int32_t StartTransition(
-			TargetState a_target, AnimationStyle a_style, std::uint64_t a_generation) override;
+			const Request& a_request) override;
+		[[nodiscard]] std::int32_t StartHelmetHold() override;
 		void StopTransition(std::int32_t a_handle) override;
 		void SetStowedHelmetVisible(bool a_visible) override;
+		void BeginStowedHelmetHandoff() override;
 
-		// Backward-compatible, game-thread diagnostic commands. Production
-		// animation props are owned by OSF; only the stow path is persistent.
-		void ShowHandProxy();
-		void AttachStowedProxy();
-		void StashProxy();
-		void DestroyAllProxies();
-		void PlaySealFeedback() override;
-		void PlayUnsealFeedback() override;
+		// Game-thread diagnostic command for clearing the persistent stow clone.
+		void DestroyProxy();
 		void Notify(std::string_view a_message) override;
 
-		void TickProxyMaintenance();
+		void TickProxyMaintenance(bool a_loading);
 		void ApplySettings(const LiveSettings& a_live);
 		void LogHelmetDiagnostics() const;
 
 	private:
 		enum class ProxyLocation
 		{
-			kDestroyed,
-			kHand,
+			kDetached,
 			kStow,
 			// Still attached to the stow node, hidden by a sub-pixel scale.
 			// Measured 2026-07-30: scene-graph topology changes on this
@@ -61,6 +57,13 @@ namespace SuitProtocol
 			// topology. A local-transform write is the proven cheap lever.
 			kStashed
 		};
+		enum class StowHandoffPhase
+		{
+			kInactive,
+			kPending,
+			kActive
+		};
+
 
 		void LoadHelmetProfiles();
 		void ResolveHelmetProfiles();
@@ -76,17 +79,24 @@ namespace SuitProtocol
 			std::string_view a_form) const;
 		[[nodiscard]] const HelmetProfile& ResolveProfile(
 			std::uint32_t a_formID) const;
-		[[nodiscard]] bool EnsureProxy();
+		[[nodiscard]] bool EnsureProxy(bool a_loading = false);
+		void AttachStowedProxy(bool a_loading = false);
+		void StashProxy();
+		void TickStowHandoff(bool a_loading = false);
+		void CancelStowHandoff();
+		void ClearProxyBinding();
 		[[nodiscard]] RE::NiNode* ResolveProxyTarget(
 			const RE::NiPointer<RE::NiAVObject>& a_root,
 			std::string_view a_node);
 		[[nodiscard]] bool AttachProxy(
-			ProxyLocation a_location, const ProxyAttachment& a_attachment);
+			const ProxyAttachment& a_attachment, bool a_loading = false);
 		[[nodiscard]] bool DetachProxy();
+		[[nodiscard]] bool DetachProxyForRebind();
 		void ApplyTransform(
 			RE::NiAVObject& a_object, const ProxyAttachment& a_attachment) const;
 		void AcquireOSF();
 
+		[[nodiscard]] std::int32_t StartPlayerScene(const std::string& a_scene);
 		Settings                       _settings;
 		bool                           _gameVersionVerified{ false };
 		RE::ActorValueInfo*            _hideHelmetAV{ nullptr };
@@ -100,6 +110,8 @@ namespace SuitProtocol
 		bool                           _stowedHelmetDesired{ false };
 		std::uint16_t                  _stowedRetryFrames{ 0 };
 		std::uint32_t                  _stowedRetryHelmetForm{ 0 };
+		StowHandoffPhase              _stowHandoffPhase{ StowHandoffPhase::kInactive };
+		std::chrono::steady_clock::time_point _stowHandoffStarted{};
 		HelmetProfileSet              _profiles;
 		std::unordered_map<std::uint32_t, const HelmetProfile*> _resolvedProfiles;
 		std::size_t                   _profilesHash{ 0 };
@@ -108,7 +120,7 @@ namespace SuitProtocol
 		RE::NiPointer<RE::NiAVObject> _proxy;
 		RE::NiPointer<RE::NiAVObject> _proxyActorRoot;
 		std::uint32_t                 _proxyHelmetForm{ 0 };
-		ProxyLocation                 _proxyLocation{ ProxyLocation::kDestroyed };
+		ProxyLocation                 _proxyLocation{ ProxyLocation::kDetached };
 		RE::NiPointer<RE::NiAVObject> _proxyTarget;
 		std::string                   _proxyTargetName;
 	};

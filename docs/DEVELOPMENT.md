@@ -31,6 +31,16 @@ The core never calls Starfield or OSF directly. `IRuntime` is the only side
 effect boundary, which lets interruption behavior run in an ordinary test
 process.
 
+An animated manual unseal is one two-stage OSF scene. Its first stage runs the
+authored unequip clip and creates the scene-owned helmet; its second stage
+reattaches that same named prop with one shared pose sourced from
+`UnityAstronaut/female/idle.af`. `suitprotocol.hold.enter` marks the hand-held
+phase. If the player toggles there, `Protocol` interrupts without restoring the
+hip stow and routes the request through `suitprotocol.transition.seal.from_hold`.
+Automatic unseals retain the original one-stage scene. The Papyrus-only
+`ToggleHelmetHold` diagnostic remains a separately tracked finite gesture for
+isolating the native pose.
+
 Ship egress is driven by player intent rather than ship machinery.
 `TakeoffMenu_ExitShip` covers the cockpit choice. `TESActorActivatedRefEvent`
 covers walk-up hatches only when the actor is the player, the target base is a
@@ -82,18 +92,22 @@ The two helmet visuals never share identity or lifetime:
   ledger and destroys it before scene-end dispatch, including interrupts and
   load teardown.
 - Suit Protocol creates a different clone for the persistent `C_Hips` stow.
-  Initial preparation is staged over successive maintenance ticks — clone,
-  skeleton-target lookup, then the one topology attachment — so those
-  synchronous engine costs cannot stack into one reconciliation frame. The
+  `Clone3D(nullptr, ...)` does not depend on player 3D, so maintenance now owns
+  the clone as soon as the equipped inventory model is readable, including
+  loading ticks before the replacement actor root exists. Skeleton-target
+  lookup and the one topology attachment remain staged on later game-thread
+  ticks, so those synchronous costs cannot stack into one frame. The
   clone then STAYS attached: unsealed means the profile transform,
   sealed/hidden means stashed in place at sub-pixel scale (0.0001). Hide/show
   is a cached same-parent local-transform write because topology changes are
   the measured hitch source on this subtree (2026-07-30: fresh `AttachChild`
   72–112 ms, reattach ~145 ms, `DetachChild` 35–45 ms — a detach-based stash
   was tried and reverted for exactly this), and no verified cull-flag contract
-  exists on this runtime. Equipment changes and player-3D regeneration detach
-  on one tick and begin staged replacement later, never compounding teardown
-  with recreation. `DebugClearProxies` still truly destroys. Swap cues briefly
+  exists on this runtime. Equipment changes detach and destroy the obsolete
+  visual before staged replacement. Player-3D regeneration safely detaches but
+  retains the same Suit-Protocol-owned clone unparented, then rebinds it to the
+  replacement root without another `Clone3D`. `DebugClearProxies` still truly
+  destroys. Swap cues briefly
   suspend or resume the stow at the animation handoff, while `Finish`, rollback,
   and reconciliation may reassert the stable result idempotently.
 - OSF invokes Suit Protocol's native callback synchronously on the game thread,
@@ -116,8 +130,8 @@ The two helmet visuals never share identity or lifetime:
 
 The persistent owner retains its exact cloned `NiAVObject` and player 3D root.
 Cleanup removes only that pointer from its recorded parent. An equipment change
-or player-root regeneration invalidates and destroys it; when the stable state
-still requests a stow, maintenance creates a new clone against the new 3D.
+destroys it; player-root regeneration detaches it and rebinds the same owned
+clone after the replacement 3D becomes available.
 
 ## Papyrus compilation
 
@@ -170,17 +184,16 @@ With a vanilla helmet equipped, run these individually from the console:
 
 ```text
 cgf "SuitProtocolNative.DebugDumpHelmet"
-cgf "SuitProtocolNative.DebugShowHandProxy"
 cgf "SuitProtocolNative.DebugStowProxy"
 cgf "SuitProtocolNative.DebugClearProxies"
 cgf "SuitProtocolNative.DebugDumpPerf"
 ```
 
 Inspect `Suit Protocol.log` after each command. Do not tune transforms until the
-log confirms a clone and the intended target node. `DebugShowHandProxy` is only
-a low-level scene-graph smoke test; production animation hand props are created
-from the OSF action lane. The prop rides `R_AnimObject1`, a bone the equip clip
-animates directly, so the authored action only turns the ground-model frame -90
+log confirms a clone and the intended target node. Production animation hand
+props are created from the OSF action lane and ride `R_AnimObject1`, a bone the
+equip clip animates directly, so the authored action only turns the ground-model
+frame -90
 degrees around local Y; the extra -90-degree local-Z wrist bone-axis conversion
 went away with the `R_Wrist` attachment.
 The standard attachment transforms were measured against the exact
@@ -295,10 +308,13 @@ only in explicit `DebugDumpHelmet`; normal attachment logging is debug-level,
 and duplicate stable visibility requests return before inventory or graph work.
 
 Preparation now spans clone, cached target lookup, and topology attachment over
-separate ticks. This guarantees those costs do not compound into the observed
-132 ms frame, but it does not make the engine's indivisible `AttachChild` call
-asynchronous. In-game validation must therefore confirm the new isolated
-`proxyAttach` maximum. Expected steady state after preparation: no
+separate ticks. Clone ownership no longer waits for player 3D, so the log's
+`during loading`/`during gameplay` suffix shows whether that cost landed behind
+the loading screen. `LoadReconciliation` and `ForceReconciliation` are also
+distinct command lines. A same-helmet player-3D replacement should log
+`proxyDetach` and `proxyAttach`, but no second `proxyClone`; equipment changes
+still require a new clone. None of this makes the engine's indivisible
+`AttachChild` call asynchronous. Expected steady state after preparation: no
 `proxyTargetLookup`, `proxyAttach`, `proxyDetach`, automatic transform dump, or
 >=4 ms `proxyMaintenance` frame during a toggle cycle. If the isolated initial
 attach remains unacceptable, the next step is a verified engine cull/attachment

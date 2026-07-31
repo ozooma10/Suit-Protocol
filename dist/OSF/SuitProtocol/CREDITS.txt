@@ -8,3 +8,7 @@ https://www.nexusmods.com/skyrimspecialedition/mods/77605
 Converted and modified for Starfield/Suit Protocol.
 Used under the original author's stated permissions for asset reuse,
 modification, and conversion to other games with credit. Noncommercial use.
+
+Helmet hold gesture:
+Starfield base-game UnityAstronaut idle animations by Bethesda Game Studios.
+Referenced in place from the installed archives; no native animation file is redistributed.

@@ -1,10 +1,8 @@
 #pragma once
 
-#include <array>
-
 namespace SuitProtocol
 {
-	// Movement detection, combat edge detection, and the tactical-seal /
+	// Combat edge detection and the tactical-seal /
 	// post-combat-hold window, extracted from RuntimeService so the timing
 	// logic is offline-testable. The tracker reports edges; deciding what a
 	// tactical seal requires (mode, settings, protocol status) stays with the
@@ -12,16 +10,6 @@ namespace SuitProtocol
 	class PlayerActivityTracker
 	{
 	public:
-		struct Sample
-		{
-			bool                 playerPresent{ false };
-			std::array<float, 3> position{ 0.0F, 0.0F, 0.0F };
-			bool                 inCombat{ false };
-			// True when the frame crossed a cell/location/ship boundary; the
-			// position delta spans a teleport and must not read as movement.
-			bool                 resetMovement{ false };
-		};
-
 		enum class CombatEdge
 		{
 			kNone,
@@ -31,7 +19,8 @@ namespace SuitProtocol
 
 		// Folds one frame's observation in. Entering combat clears any
 		// leftover post-combat hold before the edge is reported.
-		CombatEdge Update(const Sample& a_sample) noexcept;
+		CombatEdge Update(
+			bool a_playerPresent, bool a_inCombat) noexcept;
 
 		// The caller decided an armed tactical seal was warranted this combat.
 		void ArmTacticalSeal() noexcept { _tacticalSealActive = true; }
@@ -48,12 +37,7 @@ namespace SuitProtocol
 
 		void Reset() noexcept;
 
-		[[nodiscard]] bool Moving() const noexcept { return _moving; }
 		[[nodiscard]] bool InCombat() const noexcept { return _inCombat; }
-		[[nodiscard]] bool TacticalSealActive() const noexcept
-		{
-			return _tacticalSealActive;
-		}
 		[[nodiscard]] double HoldUntil() const noexcept { return _holdUntil; }
 		[[nodiscard]] bool AutomaticUnsealHeld(double a_nowSeconds) const noexcept
 		{
@@ -61,12 +45,8 @@ namespace SuitProtocol
 		}
 
 	private:
-		bool                 _moving{ false };
-		bool                 _inCombat{ false };
-		bool                 _wasInCombat{ false };
-		bool                 _tacticalSealActive{ false };
-		double               _holdUntil{ -1.0 };
-		bool                 _havePosition{ false };
-		std::array<float, 3> _lastPosition{ 0.0F, 0.0F, 0.0F };
+		bool   _inCombat{ false };
+		bool   _tacticalSealActive{ false };
+		double _holdUntil{ -1.0 };
 	};
 }

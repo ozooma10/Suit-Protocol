@@ -17,11 +17,13 @@
 | Protocol diagnostics | Implemented | `DebugDumpProtocol` logs transaction state, environment source, raw cell/location/worldspace/ship probe, atmosphere/no-oxygen evidence, override, requests, blocker, and decision settings |
 | Performance profiling | Implemented and unit tested | Always-on per-zone frame timing of the game-thread tick; >=4 ms frames log an immediate attributed breakdown; proxy target lookup and topology mutation are separate zones; `DebugDumpPerf` dumps and resets the cumulative summary |
 | Equipped helmet identity | Implemented, needs broad in-game validation | Worn slot 36 plus vanilla helmet keyword |
-| Helmet profile parsing | Implemented and unit tested | Per-form classification and hand/stow transforms |
-| Actual helmet proxy | `Clone3D` feasibility spike implemented | Exact ownership, hand/stow attachment, cleanup, debug commands; ARMA fallback remains |
-| Equipment/3D invalidation | Implemented for owned proxy | Destroys proxy when helmet or player root changes |
+| Contextual helmet hold | Implemented and unit tested; needs in-game validation | Animated manual unseal advances into one shared female-sourced UnityAstronaut pose with the same scene-owned prop for either actor gender, then stows; a second toggle during the hold routes hand-to-seal; automatic unseals skip it; standalone Papyrus diagnostic remains |
+| Helmet profile parsing | Implemented and unit tested | Per-form classification, final stow, exact handoff attachment, overlap hold, and settle duration |
+| Proxy-to-stow handoff | Implemented and native-build verified; needs in-game validation | `suitprotocol.stow.handoff` reveals the persistent clone at the authored match, holds through OSF-prop destruction, then smoothsteps to the per-helmet final stow; older profiles fall back immediately |
+| Actual helmet proxy | `Clone3D` persistent-stow path implemented | Exact clone ownership, stow attachment, cleanup, and debug commands; OSF owns animated hand props; ARMA fallback remains |
+| Equipment/3D invalidation | Implemented for owned proxy | Helmet changes destroy the clone; player-root regeneration detaches and rebinds the same owned clone |
 | Hip stow | Implemented, needs in-game performance validation | Rigid `C_Hips` placement inheriting pelvis animation; clone, target lookup, and first attachment are staged across ticks, then visibility is an idempotent cached transform write; automatic transform dumps were removed from the hot path |
 | Player-intent ship egress | Implemented and native-build verified; needs in-game validation | Cockpit Exit Ship and player activation of a door owned by the current ship start a normal-speed seal; a load-persistent ship boundary handles direct exits and breathable re-entry; landing-ramp state and generic doors remain untouched |
 | First-person visor/audio | Not started | Feedback cues already exist |
 | Flashlight preservation | Not implemented | The visual handoff keeps the worn helmet visible through the authored swap, but preserving lamp intent after the hide still needs verified native state access |
-| OSF UI settings/hotkey | Implemented | OSF UI owns every tunable and live-applies through the command queue; settings.json is load-time-only; degrades silently when OSF UI is absent |
+| OSF UI settings/hotkeys | Implemented | OSF UI owns every tunable and live-applies through the command queue; the single toggle action is unbound by default; settings.json is load-time-only; degrades silently when OSF UI is absent |

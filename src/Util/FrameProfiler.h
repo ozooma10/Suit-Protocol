@@ -37,7 +37,6 @@ namespace SuitProtocol
 		kCount
 	};
 
-	[[nodiscard]] const char* PerfZoneName(PerfZone a_zone);
 
 	class FrameProfiler
 	{
