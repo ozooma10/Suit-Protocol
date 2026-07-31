@@ -1764,6 +1764,41 @@ namespace
 		CHECK(uses == 2);
 	}
 
+	void TestProxyHitchGuardsStayOffHotPath()
+	{
+		const auto root = FindProjectRoot();
+		CHECK(!root.empty());
+		std::string source;
+		CHECK(ReadFileText(
+			root / "src" / "Integration" / "StarfieldRuntime.cpp", source));
+
+		CHECK(source.find("_proxyTransformLogDelay") == std::string::npos);
+
+		const auto maintenance =
+			source.find("void StarfieldRuntime::TickProxyMaintenance()");
+		const auto settings =
+			source.find("void StarfieldRuntime::ApplySettings", maintenance);
+		CHECK(maintenance != std::string::npos);
+		CHECK(settings != std::string::npos);
+		CHECK(source.substr(maintenance, settings - maintenance)
+			.find("LogTransform(") == std::string::npos);
+
+		const auto visibility =
+			source.find("void StarfieldRuntime::SetStowedHelmetVisible");
+		const auto hand = source.find("void StarfieldRuntime::ShowHandProxy", visibility);
+		CHECK(visibility != std::string::npos);
+		CHECK(hand != std::string::npos);
+		const auto visibilityBody = source.substr(visibility, hand - visibility);
+		CHECK(visibilityBody.find("alreadyResolved") != std::string::npos);
+		CHECK(visibilityBody.find("EquippedHelmetForm") == std::string::npos);
+
+		const auto diagnostics =
+			source.find("void StarfieldRuntime::LogHelmetDiagnostics");
+		CHECK(diagnostics != std::string::npos);
+		CHECK(source.find("LogTransform(\"actor root world\"", diagnostics) !=
+			std::string::npos);
+		CHECK(source.find("PerfZone::kProxyTargetLookup") != std::string::npos);
+	}
 	void TestFrameProfilerResetClears()
 	{
 		FrameProfiler profiler{ 1.0 };
@@ -1842,6 +1877,7 @@ int main()
 	Run("TestEnvironmentClassifierIsConservative", TestEnvironmentClassifierIsConservative);
 	Run("TestEnvironmentProbeUsesVerifiedLocationAccessor",
 		TestEnvironmentProbeUsesVerifiedLocationAccessor);
+	Run("TestProxyHitchGuardsStayOffHotPath", TestProxyHitchGuardsStayOffHotPath);
 	Run("TestFrameProfilerAccumulatesZoneStats", TestFrameProfilerAccumulatesZoneStats);
 	Run("TestFrameProfilerSpikeAndWorstFrame", TestFrameProfilerSpikeAndWorstFrame);
 	Run("TestFrameProfilerResetClears", TestFrameProfilerResetClears);

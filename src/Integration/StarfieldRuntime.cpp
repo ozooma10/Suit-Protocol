@@ -898,10 +898,40 @@ namespace SuitProtocol
 		return true;
 	}
 
+	RE::NiNode* StarfieldRuntime::ResolveProxyTarget(
+		const RE::NiPointer<RE::NiAVObject>& a_root, std::string_view a_node)
+	{
+		if (!a_root) {
+			return nullptr;
+		}
+		if (_proxyTarget && _proxyTargetName == a_node) {
+			return _proxyTarget->GetAsNiNode();
+		}
+
+		FrameProfiler::Scope scope{
+			GetFrameProfiler(), PerfZone::kProxyTargetLookup };
+		RE::NiNode* targetNode{};
+		if (a_node == "$ActorRoot") {
+			targetNode = a_root->GetAsNiNode();
+		} else {
+			const std::string node{ a_node };
+			const RE::BSFixedString nodeName{ node.c_str() };
+			auto* targetObject = a_root->GetObjectByName(nodeName);
+			targetNode = targetObject ? targetObject->GetAsNiNode() : nullptr;
+		}
+
+		if (targetNode) {
+			_proxyTarget = RE::NiPointer<RE::NiAVObject>{ targetNode };
+		} else {
+			_proxyTarget.reset();
+		}
+		_proxyTargetName = targetNode ? std::string{ a_node } : std::string{};
+		return targetNode;
+	}
+
 	bool StarfieldRuntime::AttachProxy(
 		ProxyLocation a_location, const ProxyAttachment& a_attachment)
 	{
-		FrameProfiler::Scope scope{ GetFrameProfiler(), PerfZone::kProxyAttach };
 		if (!_proxy && !EnsureProxy()) {
 			return false;
 		}
@@ -912,14 +942,7 @@ namespace SuitProtocol
 			return false;
 		}
 
-		RE::NiNode* targetNode{};
-		if (a_attachment.node == "$ActorRoot") {
-			targetNode = root->GetAsNiNode();
-		} else {
-			const RE::BSFixedString nodeName{ a_attachment.node.c_str() };
-			auto* targetObject = root->GetObjectByName(nodeName);
-			targetNode = targetObject ? targetObject->GetAsNiNode() : nullptr;
-		}
+		auto* targetNode = ResolveProxyTarget(root, a_attachment.node);
 		if (!targetNode) {
 			REX::WARN("[Proxy] target node '{}' was not found or is not attachable",
 				a_attachment.node);
@@ -931,9 +954,14 @@ namespace SuitProtocol
 			ApplyTransform(*_proxy, a_attachment);
 
 			std::string error;
-			const bool attached = currentParent ?
-				OSF::RE::Reparent(_proxy.get(), targetNode, &error) :
-				OSF::RE::AttachChild(targetNode, _proxy.get(), &error);
+			bool attached{};
+			{
+				FrameProfiler::Scope scope{
+					GetFrameProfiler(), PerfZone::kProxyAttach };
+				attached = currentParent ?
+					OSF::RE::Reparent(_proxy.get(), targetNode, &error) :
+					OSF::RE::AttachChild(targetNode, _proxy.get(), &error);
+			}
 			if (!attached) {
 				REX::ERROR("[Proxy] {}('{}') failed: {}",
 					currentParent ? "Reparent" : "AttachChild",
@@ -954,10 +982,7 @@ namespace SuitProtocol
 		}
 
 		_proxyLocation = a_location;
-		// DrainCommands invokes maintenance in the same tick. Wait through that
-		// call and one subsequent game frame so the renderer populates world.
-		_proxyTransformLogDelay = 2;
-		REX::INFO("[Proxy] helmet {:08X} attached to '{}' at ({:.3f}, {:.3f}, {:.3f}), scale {:.3f}",
+		REX::DEBUG("[Proxy] helmet {:08X} placed on '{}' at ({:.3f}, {:.3f}, {:.3f}), scale {:.3f}",
 			_proxyHelmetForm, a_attachment.node,
 			a_attachment.position[0], a_attachment.position[1], a_attachment.position[2],
 			a_attachment.scale);
@@ -1008,16 +1033,26 @@ namespace SuitProtocol
 
 	void StarfieldRuntime::SetStowedHelmetVisible(bool a_visible)
 	{
+		const bool alreadyResolved = a_visible ?
+			(_proxy && _proxyLocation == ProxyLocation::kStow) :
+			(!_proxy || _proxyLocation == ProxyLocation::kDestroyed ||
+			 _proxyLocation == ProxyLocation::kStashed);
+		if (_stowedHelmetDesired == a_visible && alreadyResolved) {
+			return;
+		}
+
 		_stowedHelmetDesired = a_visible;
 		_stowedRetryFrames = 0;
-		_stowedRetryHelmetForm = EquippedHelmetForm();
-		if (a_visible) {
-			AttachStowedProxy();
-			if (!_proxy) {
-				_stowedRetryFrames = 60;
-			}
-		} else {
+		if (!a_visible) {
 			StashProxy();
+			return;
+		}
+
+		// A parentless clone is completed by staged maintenance. A normal
+		// stashed show stays synchronous so the authored cue remains exact,
+		// but it is only a transform write on the already-cached parent.
+		if (_proxy && _proxyLocation == ProxyLocation::kStashed) {
+			AttachStowedProxy();
 		}
 	}
 
@@ -1061,7 +1096,6 @@ namespace SuitProtocol
 		}
 		_proxy->local.scale = kStashedProxyScale;
 		_proxyLocation = ProxyLocation::kStashed;
-		_proxyTransformLogDelay = 0;
 		REX::DEBUG("[Proxy] stashed helmet {:08X} in place (scale {})",
 			_proxyHelmetForm, kStashedProxyScale);
 	}
@@ -1078,9 +1112,10 @@ namespace SuitProtocol
 		}
 		_proxy.reset();
 		_proxyActorRoot.reset();
+		_proxyTarget.reset();
+		_proxyTargetName.clear();
 		_proxyHelmetForm = 0;
 		_proxyLocation = ProxyLocation::kDestroyed;
-		_proxyTransformLogDelay = 0;
 	}
 
 	void StarfieldRuntime::TickProxyMaintenance()
@@ -1088,14 +1123,10 @@ namespace SuitProtocol
 		PollHelmetProfilesFile();
 
 		if (!_proxy) {
-			// Pre-warm: create and attach the proxy as soon as a helmet is
-			// equipped, even while the stable state keeps it hidden. The
-			// clone + first attach costs ~85 ms of topology work (measured
-			// 2026-07-30), and the equip pipeline is already synchronously
-			// loading the suit models on this exact frame, so this is where
-			// the one-time cost hides. Attach and stash run inside the same
-			// queued main-thread task, so the renderer never sees the
-			// intermediate visible state.
+			// Pre-warm in stages instead of cloning, resolving a skeleton node,
+			// and changing topology in one game-thread frame. The engine calls
+			// remain synchronous, but their costs no longer compound into the
+			// 132 ms reconciliation frame observed in the live profiler.
 			if (!_settings.helmetProxyEnabled || !_sceneGraphProxySupported) {
 				return;
 			}
@@ -1112,17 +1143,13 @@ namespace SuitProtocol
 				--_stowedRetryFrames;
 				return;
 			}
-			AttachStowedProxy();
-			if (!_proxy) {
+			if (!EnsureProxy()) {
 				// Retry transient 3D/load failures without logging every frame.
 				_stowedRetryFrames = 300;
-				return;
-			}
-			if (!_stowedHelmetDesired) {
-				StashProxy();
 			}
 			return;
 		}
+
 		const auto root = ResolvePlayerRoot();
 		const auto helmetForm = EquippedHelmetForm();
 		if (!root || root.get() != _proxyActorRoot.get() ||
@@ -1131,37 +1158,47 @@ namespace SuitProtocol
 				(!root || root.get() != _proxyActorRoot.get()) ? "player 3D change" : "",
 				(helmetForm != _proxyHelmetForm) ? "equipment change" : "");
 			DestroyAllProxies();
-			if (_stowedHelmetDesired) {
-				_stowedRetryHelmetForm = helmetForm;
-				_stowedRetryFrames = 0;
-				AttachStowedProxy();
-				if (!_proxy) {
+			// Never compound detach with clone/attach in this frame. Maintenance
+			// starts the replacement pipeline on a later tick.
+			_stowedRetryHelmetForm = helmetForm;
+			_stowedRetryFrames = 0;
+			return;
+		}
+
+		const auto& profile = ResolveProfile(_proxyHelmetForm);
+		if (_proxyLocation == ProxyLocation::kDestroyed) {
+			if (_stowedRetryFrames > 0) {
+				--_stowedRetryFrames;
+				return;
+			}
+			if (!_proxyTarget || _proxyTargetName != profile.stow.node) {
+				if (!ResolveProxyTarget(root, profile.stow.node)) {
+					REX::WARN("[Proxy] stow target '{}' was not found or is not attachable",
+						profile.stow.node);
 					_stowedRetryFrames = 60;
 				}
+				return;
+			}
+
+			AttachStowedProxy();
+			if (!_proxy) {
+				_stowedRetryFrames = 60;
+				return;
+			}
+			if (!_stowedHelmetDesired) {
+				StashProxy();
 			}
 			return;
 		}
 
-		if (_proxyTransformLogDelay > 0 && --_proxyTransformLogDelay == 0) {
-			auto* parent = OSF::RE::GetParent(_proxy.get());
-			if (!parent || !_proxyActorRoot) {
-				REX::WARN("[Proxy] transform diagnostic could not resolve parent/root");
-				return;
+		// Stable show/hide requests are idempotent. In particular, Finish()
+		// reasserting the stow after the authored resume cue does no work.
+		if (_stowedHelmetDesired) {
+			if (_proxyLocation != ProxyLocation::kStow) {
+				AttachStowedProxy();
 			}
-
-			const auto parentFromRoot =
-				_proxyActorRoot->world.Inverse() * parent->world;
-			const auto proxyFromRoot =
-				_proxyActorRoot->world.Inverse() * _proxy->world;
-			const auto computedProxyFromRoot = parentFromRoot * _proxy->local;
-
-			LogTransform("actor root world", _proxyActorRoot->world);
-			LogTransform("attachment parent local", parent->local);
-			LogTransform("attachment parent from root", parentFromRoot);
-			LogTransform("proxy local", _proxy->local);
-			LogTransform("proxy world", _proxy->world);
-			LogTransform("proxy from root", proxyFromRoot);
-			LogTransform("computed proxy from root", computedProxyFromRoot);
+		} else if (_proxyLocation != ProxyLocation::kStashed) {
+			StashProxy();
 		}
 	}
 
@@ -1260,6 +1297,46 @@ namespace SuitProtocol
 				addon->bipedModelData.bipedObjectSlots,
 				addon->bipedModel[0].model.c_str(), addon->bipedModel[1].model.c_str());
 		}
+		const char* location = "destroyed";
+		switch (_proxyLocation) {
+		case ProxyLocation::kHand:
+			location = "hand";
+			break;
+		case ProxyLocation::kStow:
+			location = "stow";
+			break;
+		case ProxyLocation::kStashed:
+			location = "stashed";
+			break;
+		case ProxyLocation::kDestroyed:
+			break;
+		}
+		REX::INFO("[Proxy] diagnostic: proxy={} location={} desiredVisible={} cachedTarget='{}'",
+			_proxy ? "present" : "absent", location, _stowedHelmetDesired,
+			_proxyTargetName);
+		if (!_proxy) {
+			return;
+		}
+
+		auto* parent = OSF::RE::GetParent(_proxy.get());
+		if (!parent || !_proxyActorRoot) {
+			REX::WARN("[Proxy] transform diagnostic could not resolve parent/root");
+			return;
+		}
+
+		const auto parentFromRoot =
+			_proxyActorRoot->world.Inverse() * parent->world;
+		const auto proxyFromRoot =
+			_proxyActorRoot->world.Inverse() * _proxy->world;
+		const auto computedProxyFromRoot = parentFromRoot * _proxy->local;
+
+		LogTransform("actor root world", _proxyActorRoot->world);
+		LogTransform("attachment parent local", parent->local);
+		LogTransform("attachment parent from root", parentFromRoot);
+		LogTransform("proxy local", _proxy->local);
+		LogTransform("proxy world", _proxy->world);
+		LogTransform("proxy from root", proxyFromRoot);
+		LogTransform("computed proxy from root", computedProxyFromRoot);
 	}
 
 	void StarfieldRuntime::PlaySealFeedback()

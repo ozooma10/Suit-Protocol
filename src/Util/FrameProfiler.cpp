@@ -15,6 +15,7 @@ namespace SuitProtocol
 			"policyObservation",
 			"protocolTick",
 			"proxyClone",
+			"proxyTargetLookup",
 			"proxyAttach",
 			"proxyDetach",
 			"sceneStart",

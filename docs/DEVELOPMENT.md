@@ -73,20 +73,20 @@ The two helmet visuals never share identity or lifetime:
   ledger and destroys it before scene-end dispatch, including interrupts and
   load teardown.
 - Suit Protocol creates a different clone for the persistent `C_Hips` stow.
-  The clone attaches once — pre-warmed by maintenance the moment a supported
-  helmet is equipped, hidden by an immediate same-tick stash — and then STAYS
-  attached: unsealed means the profile transform, sealed/hidden means stashed
-  in place at sub-pixel scale (0.0001). Hide/show is a local-transform write
-  because topology changes are the measured hitch source on this subtree
-  (2026-07-30: fresh `AttachChild` ~72 ms, reattach ~145 ms, `DetachChild`
-  35–45 ms — a detach-based stash was tried and reverted for exactly this),
-  and no verified cull-flag contract exists on this runtime. The pre-warm
-  deliberately lands the one-time attach cost on the equip frame, where the
-  vanilla pipeline is already synchronously loading suit models. Equipment
-  changes, player-3D regeneration, and `DebugClearProxies` still truly
-  destroy. Swap cues briefly suspend or resume it at the animation handoff,
-  while `Finish`, rollback, and reconciliation always reassert the stable
-  result.
+  Initial preparation is staged over successive maintenance ticks — clone,
+  skeleton-target lookup, then the one topology attachment — so those
+  synchronous engine costs cannot stack into one reconciliation frame. The
+  clone then STAYS attached: unsealed means the profile transform,
+  sealed/hidden means stashed in place at sub-pixel scale (0.0001). Hide/show
+  is a cached same-parent local-transform write because topology changes are
+  the measured hitch source on this subtree (2026-07-30: fresh `AttachChild`
+  72–112 ms, reattach ~145 ms, `DetachChild` 35–45 ms — a detach-based stash
+  was tried and reverted for exactly this), and no verified cull-flag contract
+  exists on this runtime. Equipment changes and player-3D regeneration detach
+  on one tick and begin staged replacement later, never compounding teardown
+  with recreation. `DebugClearProxies` still truly destroys. Swap cues briefly
+  suspend or resume the stow at the animation handoff, while `Finish`, rollback,
+  and reconciliation may reassert the stable result idempotently.
 - OSF invokes Suit Protocol's native callback synchronously on the game thread,
   before it queues the equivalent Papyrus event. At a shared timestamp the OSF
   action lane runs before the cue lane, so `osf.prop.attach` completes before
@@ -244,8 +244,9 @@ Everything the plugin does per frame runs inside `RuntimeService::Tick` on the
 game thread, so `Util/FrameProfiler.h` treats one Tick as one frame and
 attributes its wall time to zones: the disjoint Tick phases (`drainCommands`,
 `proxyMaintenance`, `availabilityCheck`, `policyObservation`, `protocolTick`)
-plus one-shot detail zones that nest inside them (`proxyClone`, `proxyAttach`,
-`proxyDetach`, `sceneStart`, `sceneStop`, `profilesPoll`). Profiling is
+plus one-shot detail zones that nest inside them (`proxyClone`,
+`proxyTargetLookup`, `proxyAttach`, `proxyDetach`, `sceneStart`, `sceneStop`,
+`profilesPoll`). Profiling is
 always on; its cost is two `steady_clock` reads per zone, so there is no
 setting to forget before measuring.
 
@@ -267,25 +268,31 @@ Two outputs, both in `Suit Protocol.log`:
 To validate a suspected hitch (a few dropped frames is ~30+ ms): reproduce it,
 then check the log. If Suit Protocol caused it, there is a matching
 `[Perf] slow frame` line at that moment naming the guilty zone — the known
-candidates are `proxyClone` (synchronous `Clone3D` of the helmet) plus
-`proxyAttach`, and `sceneStart` (OSF scene launch). If the hitch shows no
+candidates are `proxyClone` (synchronous `Clone3D`), `proxyTargetLookup`
+(skeleton traversal), `proxyAttach` (actual topology mutation), and
+`sceneStart` (OSF scene launch). If the hitch shows no
 slow-frame line and the summary's worst frame stays sub-millisecond, the cost
 is elsewhere (OSF's own prop attach lane, the vanilla equip pipeline, or
 another mod).
 
-Measured baseline (2026-07-30, Constellation helmet): every scene-graph
-topology change on the stow subtree is expensive on the game thread —
-`proxyClone` ~1–13 ms, fresh `proxyAttach` ~72 ms, reattach of a previously
-attached clone ~145 ms, `proxyDetach` 35–45 ms. A detach-based hide was
-tried first and measured strictly worse than destroy-and-reclone; the
-numbers above are why hide/show is now a transform write on a permanently
-attached clone, pre-warmed on the equip frame (see the architecture notes).
-Expected steady state after the pre-warm lands: one `proxyClone` +
-`proxyAttach` slow frame at helmet equip (masked by the vanilla equip load),
-then NO topology zones during seal/unseal at all — a toggle cycle that still
-logs `proxyAttach`/`proxyDetach` spikes means the stash regressed. If the
-sub-pixel-scale hide ever proves visually insufficient, the fallback is an
-OSF RE spike for a verified cull-flag contract.
+Measured baseline (2026-07-30, Constellation and Miner helmets): every
+scene-graph topology change on the stow subtree is expensive on the game
+thread. The worst captured setup frame was 132.152 ms: `proxyClone` 20.083 ms
+plus `proxyAttach` 111.903 ms. Reattach measured ~145 ms and `proxyDetach`
+35–45 ms. The same run exposed a second, unrelated regression: the automatic
+seven-line transform dump cost 6–17 ms twice per unseal. That dump now exists
+only in explicit `DebugDumpHelmet`; normal attachment logging is debug-level,
+and duplicate stable visibility requests return before inventory or graph work.
+
+Preparation now spans clone, cached target lookup, and topology attachment over
+separate ticks. This guarantees those costs do not compound into the observed
+132 ms frame, but it does not make the engine's indivisible `AttachChild` call
+asynchronous. In-game validation must therefore confirm the new isolated
+`proxyAttach` maximum. Expected steady state after preparation: no
+`proxyTargetLookup`, `proxyAttach`, `proxyDetach`, automatic transform dump, or
+>=4 ms `proxyMaintenance` frame during a toggle cycle. If the isolated initial
+attach remains unacceptable, the next step is a verified engine cull/attachment
+alternative rather than moving the same topology operation to another cue.
 
 The profiler is single-threaded by design — recording and the dump both run
 on the game thread via the command queue — and `FrameProfiler` itself is pure

@@ -28,6 +28,7 @@ namespace SuitProtocol
 		// rows already contain them; they exist to attribute a spike to the
 		// specific expensive call.
 		kProxyClone,
+		kProxyTargetLookup,
 		kProxyAttach,
 		kProxyDetach,
 		kSceneStart,

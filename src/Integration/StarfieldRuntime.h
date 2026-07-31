@@ -106,6 +106,9 @@ namespace SuitProtocol
 		[[nodiscard]] const HelmetProfile& ResolveProfile(
 			std::uint32_t a_formID) const;
 		[[nodiscard]] bool EnsureProxy();
+		[[nodiscard]] RE::NiNode* ResolveProxyTarget(
+			const RE::NiPointer<RE::NiAVObject>& a_root,
+			std::string_view a_node);
 		[[nodiscard]] bool AttachProxy(
 			ProxyLocation a_location, const ProxyAttachment& a_attachment);
 		[[nodiscard]] bool DetachProxy();
@@ -135,7 +138,8 @@ namespace SuitProtocol
 		RE::NiPointer<RE::NiAVObject> _proxyActorRoot;
 		std::uint32_t                 _proxyHelmetForm{ 0 };
 		ProxyLocation                 _proxyLocation{ ProxyLocation::kDestroyed };
-		std::uint8_t                  _proxyTransformLogDelay{ 0 };
+		RE::NiPointer<RE::NiAVObject> _proxyTarget;
+		std::string                   _proxyTargetName;
 	};
 }
 

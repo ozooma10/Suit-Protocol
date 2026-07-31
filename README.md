@@ -98,8 +98,10 @@ rebuild:
 1. Unseal so the helmet is stowed on the hip, and stand where you can see it.
 2. Edit `default.stowAttachment` in the *deployed* copy (under your mod
    manager's `Suit Protocol/SFSE/Plugins/SuitProtocol/`, not `dist/`) and save.
-3. The log line `[Proxy] helmet ... attached to 'C_Hips' at (...)` confirms each
-   reload, followed by the transform diagnostic block.
+3. The `[Proxy] loaded ...` line confirms the reload. Run
+   `cgf "SuitProtocolNative.DebugDumpHelmet"` when you need the full resolved
+   placement and transform block; normal show/hide no longer writes it on the
+   game thread.
 
 If nothing reloads, the mod manager's virtual filesystem is likely serving a
 snapshot of the file rather than the file itself. Point `proxy.profilesFile` at
