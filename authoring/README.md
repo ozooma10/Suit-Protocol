@@ -1,11 +1,11 @@
-# Suit Protocol Blender authoring
+# Suit Protocol helmet authoring
 
-This directory contains the reproducible setup for a local Blender 5.1 helmet-animation
-scene. The generated scene embeds vanilla Starfield meshes and is therefore written to
-the gitignored `authoring/local/` directory. Never redistribute that `.blend` or the
-contents of `authoring/local-assets/`.
+The normal transition workflow uses OSF Studio and the existing `.af` files. It does
+not require Blender or any `.blend` file. The Blender scripts documented below are
+legacy, optional tools for regenerating local preview assets; they are not part of the
+animation-editing workflow and their generated assets must never be redistributed.
 
-## Build
+## Legacy Blender build (optional)
 
 The following local inputs are expected:
 
@@ -84,10 +84,51 @@ local, never redistribute):
 - `constellation_suit_preview.glb` — the suit without the worn helmet, for Animate →
   Preview mesh → "Load body / suit GLB…".
 - `constellation_helmet_prop_preview.glb` — the helmet GO as an identity-rooted prop for
-  Animate → Sockets & props → "Load prop GLB…". Studio sockets use the same profile
-  fields as the attachment guides here (bone-local translation, XYZ degrees, uniform
-  scale) and support `$ActorRoot` for actor-root-relative stow, so hand/stow values copy
-  verbatim between the profile, this scene, and Studio. A socket's "Copy JSON" button
-  emits a ready-to-paste `handAttachment`/`stowAttachment` block.
+  Animate → Sockets & props → "Load prop GLB…". Studio sockets use the same
+  fields as the attachment guides here (bone-local translation, XYZ degrees,
+  uniform scale) and support `$ActorRoot` for actor-root-relative stow. Copy
+  hand values into the OSF prop action and stow values into
+  `stowAttachment`; Studio's "Copy JSON" button supplies the socket transform.
 
-Set `INCLUDE_WORN_HELMET = True` in the script for a suit that always wears the helmet.
+### Editing the shared transitions in OSF Studio
+
+Use one unisex set. The shared Hold pose is the female native Unity Astronaut
+pose selected for both body types. The helmet GLB is optional and Blender is not
+part of this workflow.
+
+#### Unequip → Hold
+
+1. In OSF Studio, open **Animate** and click **Import…**.
+2. Choose `dist/OSF/SuitProtocol/Animations/helmet_unequip.af`.
+3. In Simple mode, open **Helmet animation** and click **Blend end into Hold**.
+4. Studio keeps the imported animation as the Base layer. It creates identity
+   adjustment keys 18 frames before the end and shared-Hold keys on the final
+   frame, so only that edge changes.
+5. Scrub the final 18 frames, select the body/hand bones that need work, and
+   adjust those keys. Keep `R_AnimObject1` as the helmet carrier.
+6. Export the result as `helmet_unequip.af`.
+
+#### Hold → Equip (or another destination)
+
+1. Import `dist/OSF/SuitProtocol/Animations/helmet_equip.af`.
+2. Click **Blend start from Hold**.
+3. Studio keys the shared Hold pose on frame 0 and returns to the untouched base
+   clip by frame 18. Polish that short opening blend, then export
+   `helmet_equip.af`.
+
+If the second clip should end at the hip stow instead of re-equipping, import
+that destination clip and use the same **Blend start from Hold** action. The
+button describes the edge being fixed; it does not assume what the rest of the
+base animation does.
+
+#### Optional helmet preview and Suit handoff
+
+Load `constellation_helmet_prop_preview.glb` only when you want to see the
+helmet or author the final OSF-prop → `C_Hips` handoff. Studio then exposes
+**Match handoff** and **Copy Suit handoff**. The match frame is calculated from
+the imported clip's duration, and the solver keys `R_AnimObject1` so its
+world-space prop transform agrees with the Suit Protocol socket before the
+runtime ownership swap.
+
+The preview GLB calibration is display-only. Never bake it into the carrier or
+copy it into Suit Protocol; runtime models use their own native pivots.
