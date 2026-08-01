@@ -28,13 +28,55 @@
         {
           "clips": [
             {
-              "file": "OSF/SuitProtocol/Animations/helmet_equip.af",
+              "file": "OSF/SuitProtocol/Animations/helmet_stow_to_held.af",
+              "sec": 2.3
+            }
+          ],
+          "action": [
+            {
+              "at": 0.058,
+              "type": "osf.prop.attach",
+              "role": "player",
+              "prop": "helmet",
+              "source": {
+                "equippedArmor": {
+                  "keyword": [
+                    "ArmorTypeSpacesuitHelmet",
+                    "ArmorTypeHelmet"
+                  ]
+                }
+              },
+              "node": "R_AnimObject1",
+              "position": [
+                0,
+                0,
+                0
+              ],
+              "rotation": [
+                0,
+                0,
+                0
+              ],
+              "scale": 1
+            }
+          ],
+          "cue": [
+            {
+              "at": 0.058,
+              "id": "suitprotocol.stow.suspend"
+            }
+          ]
+        },
+        {
+          "clips": [
+            {
+              "file": "OSF/SuitProtocol/Animations/helmet_held_to_head.af",
               "sec": 3.3
             }
           ],
           "action": [
             {
-              "at": 0.101,
+              "at": 0,
               "type": "osf.prop.attach",
               "role": "player",
               "prop": "helmet",
@@ -66,10 +108,6 @@
             }
           ],
           "cue": [
-            {
-              "at": 0.101,
-              "id": "suitprotocol.stow.suspend"
-            },
             {
               "at": 0.7576,
               "id": "suitprotocol.helmet.show_head"
@@ -119,7 +157,18 @@
                   ]
                 }
               },
-              "node": "R_AnimObject1"
+              "node": "R_AnimObject1",
+              "position": [
+                0,
+                0,
+                0
+              ],
+              "rotation": [
+                0,
+                0,
+                0
+              ],
+              "scale": 1
             },
             {
               "at": 0.798,
@@ -161,7 +210,7 @@
         {
           "clips": [
             {
-              "file": "OSF/SuitProtocol/Animations/helmet_unequip.af",
+              "file": "OSF/SuitProtocol/Animations/helmet_head_to_held.af",
               "sec": 3.3
             }
           ],
@@ -179,12 +228,18 @@
                   ]
                 }
               },
-              "node": "R_AnimObject1"
-            },
-            {
-              "at": 0.9394,
-              "type": "osf.prop.destroy",
-              "prop": "helmet"
+              "node": "R_AnimObject1",
+              "position": [
+                0,
+                0,
+                0
+              ],
+              "rotation": [
+                0,
+                0,
+                0
+              ],
+              "scale": 1
             }
           ],
           "cue": [
@@ -199,9 +254,52 @@
             {
               "at": 0.2424,
               "id": "suitprotocol.transition.commit"
+            }
+          ]
+        },
+        {
+          "clips": [
+            {
+              "file": "OSF/SuitProtocol/Animations/helmet_held_to_stow.af",
+              "sec": 2.3
+            }
+          ],
+          "action": [
+            {
+              "at": 0,
+              "type": "osf.prop.attach",
+              "role": "player",
+              "prop": "helmet",
+              "source": {
+                "equippedArmor": {
+                  "keyword": [
+                    "ArmorTypeSpacesuitHelmet",
+                    "ArmorTypeHelmet"
+                  ]
+                }
+              },
+              "node": "R_AnimObject1",
+              "position": [
+                0,
+                0,
+                0
+              ],
+              "rotation": [
+                0,
+                0,
+                0
+              ],
+              "scale": 1
             },
             {
-              "at": 0.899,
+              "at": 0.9999,
+              "type": "osf.prop.destroy",
+              "prop": "helmet"
+            }
+          ],
+          "cue": [
+            {
+              "at": 0.942,
               "id": "suitprotocol.stow.handoff"
             }
           ]
@@ -241,7 +339,18 @@
                   ]
                 }
               },
-              "node": "R_AnimObject1"
+              "node": "R_AnimObject1",
+              "position": [
+                0,
+                0,
+                0
+              ],
+              "rotation": [
+                0,
+                0,
+                0
+              ],
+              "scale": 1
             }
           ],
           "cue": [
@@ -281,7 +390,60 @@
                   ]
                 }
               },
-              "node": "R_AnimObject1"
+              "node": "R_AnimObject1",
+              "position": [
+                0,
+                0,
+                0
+              ],
+              "rotation": [
+                0,
+                0,
+                0
+              ],
+              "scale": 1
+            }
+          ],
+          "cue": [
+            {
+              "at": 0,
+              "id": "suitprotocol.hold.enter"
+            }
+          ]
+        },
+        {
+          "clips": [
+            {
+              "file": "OSF/SuitProtocol/Animations/helmet_held_to_stow.af",
+              "sec": 2.3
+            }
+          ],
+          "action": [
+            {
+              "at": 0,
+              "type": "osf.prop.attach",
+              "role": "player",
+              "prop": "helmet",
+              "source": {
+                "equippedArmor": {
+                  "keyword": [
+                    "ArmorTypeSpacesuitHelmet",
+                    "ArmorTypeHelmet"
+                  ]
+                }
+              },
+              "node": "R_AnimObject1",
+              "position": [
+                0,
+                0,
+                0
+              ],
+              "rotation": [
+                0,
+                0,
+                0
+              ],
+              "scale": 1
             },
             {
               "at": 0.9999,
@@ -291,11 +453,7 @@
           ],
           "cue": [
             {
-              "at": 0,
-              "id": "suitprotocol.hold.enter"
-            },
-            {
-              "at": 0.9716,
+              "at": 0.942,
               "id": "suitprotocol.stow.resume"
             }
           ]
@@ -335,7 +493,54 @@
                   ]
                 }
               },
-              "node": "R_AnimObject1"
+              "node": "R_AnimObject1",
+              "position": [
+                0,
+                0,
+                0
+              ],
+              "rotation": [
+                0,
+                0,
+                0
+              ],
+              "scale": 1
+            }
+          ]
+        },
+        {
+          "clips": [
+            {
+              "file": "OSF/SuitProtocol/Animations/helmet_held_to_stow.af",
+              "sec": 2.3
+            }
+          ],
+          "action": [
+            {
+              "at": 0,
+              "type": "osf.prop.attach",
+              "role": "player",
+              "prop": "helmet",
+              "source": {
+                "equippedArmor": {
+                  "keyword": [
+                    "ArmorTypeSpacesuitHelmet",
+                    "ArmorTypeHelmet"
+                  ]
+                }
+              },
+              "node": "R_AnimObject1",
+              "position": [
+                0,
+                0,
+                0
+              ],
+              "rotation": [
+                0,
+                0,
+                0
+              ],
+              "scale": 1
             },
             {
               "at": 0.9999,
@@ -345,7 +550,7 @@
           ],
           "cue": [
             {
-              "at": 0.9716,
+              "at": 0.942,
               "id": "suitprotocol.hold.stow.resume"
             }
           ]

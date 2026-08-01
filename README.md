@@ -54,8 +54,9 @@ every interruption to a valid state.
   flows directly into one shared Held station loop currently sourced from the
   female native `UnityAstronaut` idle,
   then hands it to the persistent hip stow. Toggling again during that pause
-  routes directly from the hand into the seal animation. Automatic transitions
-  keep the shorter original path.
+  routes directly from the hand into the seal animation. Every animated
+  Stowed/Head transition now chains the authored Stowed -> Held and Held -> Head
+  edges (or the exact reverse); automatic transitions only skip the Held pause.
 - A separate Suit Protocol-owned persistent stow visual attached to `C_Hips`
   only while the stable state is unsealed, riding the pelvis at its authored
   transform.

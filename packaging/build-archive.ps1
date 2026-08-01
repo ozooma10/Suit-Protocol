@@ -110,8 +110,10 @@ try {
         'SFSE\Plugins\SuitProtocol\profiles.example.json',
         'OSF\SuitProtocol\suitprotocol.routes.osf.json',
         'OSF\SuitProtocol\CREDITS.txt',
-        'OSF\SuitProtocol\Animations\helmet_equip.af',
-        'OSF\SuitProtocol\Animations\helmet_unequip.af'
+        'OSF\SuitProtocol\Animations\helmet_head_to_held.af',
+        'OSF\SuitProtocol\Animations\helmet_held_to_stow.af',
+        'OSF\SuitProtocol\Animations\helmet_stow_to_held.af',
+        'OSF\SuitProtocol\Animations\helmet_held_to_head.af'
     )
 
     Step 'Staging the release allowlist'

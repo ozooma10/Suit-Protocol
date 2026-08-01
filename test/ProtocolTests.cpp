@@ -1075,12 +1075,14 @@ namespace
 		for (std::size_t index = 0; index < sceneIDs.size(); ++index) {
 			CHECK(document["scenes"][index]["id"] == sceneIDs[index]);
 			CHECK(settings["integration"][settingKeys[index]] == sceneIDs[index]);
-			const auto& clip = document["scenes"][index]["stages"][0]["clips"][0];
-			CHECK(clip.is_object());
-			const auto file = clip["file"].get<std::string>();
-			CHECK(file.find('/') != std::string::npos);
-			if (file.starts_with("OSF/")) {
-				CHECK(std::filesystem::exists(root / "dist" / file));
+			for (const auto& stage : document["scenes"][index]["stages"]) {
+				const auto& clip = stage["clips"][0];
+				CHECK(clip.is_object());
+				const auto file = clip["file"].get<std::string>();
+				CHECK(file.find('/') != std::string::npos);
+				if (file.starts_with("OSF/")) {
+					CHECK(std::filesystem::exists(root / "dist" / file));
+				}
 			}
 		}
 
@@ -1101,31 +1103,67 @@ namespace
 				});
 		};
 
-		const auto& carried = findScene(
-			"suitprotocol.route.helmet.head_to_held");
-		CHECK(carried["stages"].size() == 2);
-		const auto& carriedFrom = carried["stages"][0];
-		const auto& carriedTo = carried["stages"][1];
+		constexpr auto kHeadToHeldClip =
+			"OSF/SuitProtocol/Animations/helmet_head_to_held.af";
+		constexpr auto kHeldToStowClip =
+			"OSF/SuitProtocol/Animations/helmet_held_to_stow.af";
+		constexpr auto kStowToHeldClip =
+			"OSF/SuitProtocol/Animations/helmet_stow_to_held.af";
+		constexpr auto kHeldToHeadClip =
+			"OSF/SuitProtocol/Animations/helmet_held_to_head.af";
 		constexpr auto kHeldLoopClip =
 			"meshes/actors/human/animations/furniture/unityastronaut/female/idle.af";
+
+		const auto& seal = findScene(
+			"suitprotocol.route.helmet.stowed_to_head");
+		CHECK(seal["stages"].size() == 2);
+		CHECK(seal["stages"][0]["clips"][0]["file"] == kStowToHeldClip);
+		CHECK(seal["stages"][1]["clips"][0]["file"] == kHeldToHeadClip);
+		CHECK(countAction(seal["stages"][0], "osf.prop.destroy") == 0);
+		CHECK(seal["stages"][1]["action"][0]["at"] == 0.0);
+
+		const auto& unseal = findScene(
+			"suitprotocol.route.helmet.head_to_stowed");
+		CHECK(unseal["stages"].size() == 2);
+		CHECK(unseal["stages"][0]["clips"][0]["file"] == kHeadToHeldClip);
+		CHECK(unseal["stages"][1]["clips"][0]["file"] == kHeldToStowClip);
+		CHECK(countAction(unseal["stages"][0], "osf.prop.destroy") == 0);
+		CHECK(unseal["stages"][1]["action"][0]["at"] == 0.0);
+
+		const auto& carried = findScene(
+			"suitprotocol.route.helmet.head_to_held");
+		CHECK(carried["stages"].size() == 3);
+		const auto& carriedFrom = carried["stages"][0];
+		const auto& carriedLoop = carried["stages"][1];
+		const auto& carriedTo = carried["stages"][2];
+		CHECK(carriedFrom["clips"][0]["file"] == kHeadToHeldClip);
 		CHECK(countAction(carriedFrom, "osf.prop.attach") == 1);
 		CHECK(countAction(carriedFrom, "osf.prop.destroy") == 0);
-		CHECK(carriedTo["loops"] == 1);
-		CHECK(carriedTo["clips"][0]["file"] == kHeldLoopClip);
+		CHECK(carriedLoop["loops"] == 1);
+		CHECK(carriedLoop["clips"][0]["file"] == kHeldLoopClip);
+		CHECK(countAction(carriedLoop, "osf.prop.destroy") == 0);
+		CHECK(carriedTo["clips"][0]["file"] == kHeldToStowClip);
 		CHECK(countAction(carriedTo, "osf.prop.attach") == 1);
 		CHECK(countAction(carriedTo, "osf.prop.destroy") == 1);
 		CHECK(carriedTo["action"][0]["at"] == 0.0);
 
 		auto firstAttach = carriedFrom["action"][0];
-		auto secondAttach = carriedTo["action"][0];
+		auto secondAttach = carriedLoop["action"][0];
+		auto thirdAttach = carriedTo["action"][0];
 		firstAttach.erase("at");
 		secondAttach.erase("at");
+		thirdAttach.erase("at");
 		CHECK(firstAttach == secondAttach);
+		CHECK(secondAttach == thirdAttach);
 
 		const auto& hold = findScene("suitprotocol.route.helmet.hold");
-		CHECK(hold["stages"].size() == 1);
+		CHECK(hold["stages"].size() == 2);
 		CHECK(hold["stages"][0]["loops"] == 1);
 		CHECK(hold["stages"][0]["clips"][0]["file"] == kHeldLoopClip);
+		CHECK(hold["stages"][1]["clips"][0]["file"] == kHeldToStowClip);
+
+		CHECK(text.find("helmet_equip.af") == std::string::npos);
+		CHECK(text.find("helmet_unequip.af") == std::string::npos);
 	}
 	void TestStaleCueIsIgnored()
 	{

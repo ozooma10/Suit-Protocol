@@ -3,7 +3,7 @@
     "schemaVersion": 1,
     "kind": "prop-route",
     "id": "osf.helmet-route",
-    "version": 2,
+    "version": 3,
     "name": "Helmet route",
     "description": "Moves a helmet between its worn, held, and stowed stations.",
     "fps": 30,
@@ -17,6 +17,20 @@
         "label": "Head",
         "ownership": {
           "kind": "equipped-armor"
+        },
+        "matchTarget": {
+          "bone": "C_Head",
+          "translation": [
+            0,
+            0,
+            0
+          ],
+          "rotationDegrees": [
+            0,
+            0,
+            0
+          ],
+          "scale": 1
         },
         "bodyPose": {
           "AnimObjectA": [
@@ -3031,8 +3045,8 @@
         "id": "held-to-stowed",
         "from": "held",
         "to": "stowed",
-        "defaultEventFraction": 0.9716312056737588,
-        "defaultDurationFrames": 141,
+        "defaultEventFraction": 0.9420289855072463,
+        "defaultDurationFrames": 69,
         "holdFrames": 4,
         "edgeBlends": {
           "start": 18
@@ -3042,7 +3056,6 @@
         "id": "stowed-to-held",
         "from": "stowed",
         "to": "held",
-        "clipMode": "topology",
         "defaultEventFraction": 0.057971014492753624,
         "defaultDurationFrames": 69,
         "holdFrames": 4,
@@ -3076,7 +3089,7 @@
     "id": "route:suitprotocol-helmet",
     "name": "Suit Protocol helmet route",
     "definitionId": "osf.helmet-route",
-    "definitionVersion": 2,
+    "definitionVersion": 3,
     "stations": [
       {
         "id": "head",
@@ -3125,7 +3138,7 @@
         "id": "head-to-held",
         "from": "head",
         "to": "held",
-        "clipId": "helmet-unequip",
+        "clipId": "helmet-head-to-held",
         "eventFrame": 24,
         "holdFrames": 4,
         "edgeBlends": {
@@ -3136,7 +3149,8 @@
         "id": "held-to-stowed",
         "from": "held",
         "to": "stowed",
-        "eventFrame": 137,
+        "clipId": "helmet-held-to-stow",
+        "eventFrame": 65,
         "holdFrames": 4,
         "edgeBlends": {
           "start": 18
@@ -3146,6 +3160,7 @@
         "id": "stowed-to-held",
         "from": "stowed",
         "to": "held",
+        "clipId": "helmet-stow-to-held",
         "eventFrame": 4,
         "holdFrames": 4,
         "edgeBlends": {
@@ -3156,7 +3171,7 @@
         "id": "held-to-head",
         "from": "held",
         "to": "head",
-        "clipId": "helmet-equip",
+        "clipId": "helmet-held-to-head",
         "eventFrame": 75,
         "holdFrames": 4,
         "edgeBlends": {
@@ -3177,13 +3192,23 @@
   },
   "clips": [
     {
-      "clipId": "helmet-unequip",
-      "gamePath": "OSF/SuitProtocol/Animations/helmet_unequip.af",
+      "clipId": "helmet-head-to-held",
+      "gamePath": "OSF/SuitProtocol/Animations/helmet_head_to_held.af",
       "durationSeconds": 3.3
     },
     {
-      "clipId": "helmet-equip",
-      "gamePath": "OSF/SuitProtocol/Animations/helmet_equip.af",
+      "clipId": "helmet-held-to-stow",
+      "gamePath": "OSF/SuitProtocol/Animations/helmet_held_to_stow.af",
+      "durationSeconds": 2.3
+    },
+    {
+      "clipId": "helmet-stow-to-held",
+      "gamePath": "OSF/SuitProtocol/Animations/helmet_stow_to_held.af",
+      "durationSeconds": 2.3
+    },
+    {
+      "clipId": "helmet-held-to-head",
+      "gamePath": "OSF/SuitProtocol/Animations/helmet_held_to_head.af",
       "durationSeconds": 3.3
     },
     {
