@@ -3,7 +3,7 @@
     "schemaVersion": 1,
     "kind": "prop-route",
     "id": "osf.helmet-route",
-    "version": 1,
+    "version": 2,
     "name": "Helmet route",
     "description": "Moves a helmet between its worn, held, and stowed stations.",
     "fps": 30,
@@ -765,6 +765,10 @@
         "ownership": {
           "kind": "carrier",
           "bone": "R_AnimObject1"
+        },
+        "loop": {
+          "exitTransitionId": "held-to-stowed",
+          "defaultDurationFrames": 141
         },
         "bodyPose": {
           "AnimObjectA": [
@@ -3027,8 +3031,8 @@
         "id": "held-to-stowed",
         "from": "held",
         "to": "stowed",
-        "defaultEventFraction": 0.9420289855072463,
-        "defaultDurationFrames": 69,
+        "defaultEventFraction": 0.9716312056737588,
+        "defaultDurationFrames": 141,
         "holdFrames": 4,
         "edgeBlends": {
           "start": 18
@@ -3038,6 +3042,7 @@
         "id": "stowed-to-held",
         "from": "stowed",
         "to": "held",
+        "clipMode": "topology",
         "defaultEventFraction": 0.057971014492753624,
         "defaultDurationFrames": 69,
         "holdFrames": 4,
@@ -3071,7 +3076,7 @@
     "id": "route:suitprotocol-helmet",
     "name": "Suit Protocol helmet route",
     "definitionId": "osf.helmet-route",
-    "definitionVersion": 1,
+    "definitionVersion": 2,
     "stations": [
       {
         "id": "head",
@@ -3086,6 +3091,11 @@
         "ownership": {
           "kind": "carrier",
           "bone": "R_AnimObject1"
+        },
+        "loop": {
+          "exitTransitionId": "held-to-stowed",
+          "defaultDurationFrames": 141,
+          "clipId": "helmet-hold"
         }
       },
       {
@@ -3126,7 +3136,6 @@
         "id": "held-to-stowed",
         "from": "held",
         "to": "stowed",
-        "clipId": "helmet-hold",
         "eventFrame": 137,
         "holdFrames": 4,
         "edgeBlends": {
@@ -3137,7 +3146,6 @@
         "id": "stowed-to-held",
         "from": "stowed",
         "to": "held",
-        "clipId": "helmet-pickup",
         "eventFrame": 4,
         "holdFrames": 4,
         "edgeBlends": {
@@ -3182,11 +3190,6 @@
       "clipId": "helmet-hold",
       "gamePath": "meshes/actors/human/animations/furniture/unityastronaut/female/idle.af",
       "durationSeconds": 4.7
-    },
-    {
-      "clipId": "helmet-pickup",
-      "gamePath": "OSF/SuitProtocol/Animations/helmet_equip.af",
-      "durationSeconds": 3.3
     }
   ]
 }

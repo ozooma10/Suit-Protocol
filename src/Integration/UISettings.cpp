@@ -51,8 +51,11 @@ namespace SuitProtocol::API
 		// (console closed, no text capture, no rebind armed). Game main thread.
 		void OnHotkey(const char* /*a_modId*/, const char* a_key, void*) noexcept
 		{
-			if (std::string_view{ a_key ? a_key : "" } == "hotkeys.toggle") {
+			const std::string_view key{ a_key ? a_key : "" };
+			if (key == "hotkeys.toggle") {
 				RuntimeService::GetSingleton().QueueToggle();
+			} else if (key == "hotkeys.holdHelmet") {
+				RuntimeService::GetSingleton().QueueHelmetHold();
 			}
 		}
 	}
@@ -87,9 +90,10 @@ namespace SuitProtocol::API
 
 		if (g_bridge.Has(Feature::kHotkeys)) {
 			g_bridge.SubscribeHotkey(kModId, "hotkeys.toggle", &OnHotkey, nullptr);
+			g_bridge.SubscribeHotkey(kModId, "hotkeys.holdHelmet", &OnHotkey, nullptr);
 			REX::INFO(
 				"[Feature] OSF UI settings CONNECTED "
-				"(schema 'osf.suit-protocol' registered, 1 hotkey subscribed)");
+				"(schema 'osf.suit-protocol' registered, 2 hotkeys subscribed)");
 		} else {
 			REX::WARN(
 				"[Feature] OSF UI settings CONNECTED, but hotkey dispatch needs OSF UI "

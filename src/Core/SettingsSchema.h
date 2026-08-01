@@ -17,7 +17,7 @@ namespace SuitProtocol
   "id": "osf.suit-protocol",
   "title": "Suit Protocol",
   "description": "Transactional helmet sealing, contextual handoff, and stow.",
-  "version": 8,
+  "version": 9,
   "targetVersion": "1.5.0",
   "pages": [
     { "id": "general", "label": "General" },
@@ -46,6 +46,14 @@ namespace SuitProtocol
           "allowUnbound": true,
           "label": "Toggle helmet",
           "hint": "Seals or unseals the helmet. Unbound by default."
+        },
+        {
+          "key": "hotkeys.holdHelmet",
+          "type": "key",
+          "default": "",
+          "allowUnbound": true,
+          "label": "Toggle held helmet",
+          "hint": "Moves an unsealed helmet between its stowed and held poses. Unbound by default."
         },
         {
           "key": "animation.manualStyle",

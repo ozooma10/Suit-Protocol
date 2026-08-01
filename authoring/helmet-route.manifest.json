@@ -91,6 +91,7 @@
         },
         {
           "transitionId": "held-to-stowed",
+          "loopStationId": "held",
           "path": ["held-to-stowed"],
           "loops": 1,
           "cues": [
@@ -107,6 +108,7 @@
       "playerControl": false,
       "stages": [{
         "transitionId": "held-to-stowed",
+        "loopStationId": "held",
         "path": ["held-to-stowed"],
         "loops": 1,
         "cues": [

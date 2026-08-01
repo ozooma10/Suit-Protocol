@@ -33,14 +33,15 @@ process.
 
 An animated manual unseal is one two-stage OSF scene. Its first stage runs the
 authored unequip clip and creates the scene-owned helmet; its second stage
-reattaches that same named prop with one shared pose sourced from
-`UnityAstronaut/female/idle.af`. `suitprotocol.hold.enter` marks the hand-held
+reattaches that same named prop and plays the route's first-class Held station
+loop, currently sourced from `UnityAstronaut/female/idle.af`.
+`suitprotocol.hold.enter` marks the hand-held
 phase. If the player toggles there, `Protocol` interrupts without restoring the
 hip stow and routes the request through
 `suitprotocol.route.helmet.held_to_head`.
 Automatic unseals retain the original one-stage scene. The Papyrus-only
-`ToggleHelmetHold` diagnostic remains a separately tracked finite gesture for
-isolating the native pose.
+`ToggleHelmetHold` remains a separately tracked finite gesture for isolating the
+native pose and is exposed by the **Toggle held helmet** OSF UI hotkey.
 
 Ship egress is driven by player intent rather than ship machinery.
 `TakeoffMenu_ExitShip` covers the cockpit choice. `TESActorActivatedRefEvent`

@@ -101,7 +101,7 @@
         {
           "clips": [
             {
-              "file": "OSF/SuitProtocol/Animations/helmet_equip.af",
+              "file": "OSF/SuitProtocol/Animations/helmet_held_to_head.af",
               "sec": 3.3
             }
           ],
@@ -119,18 +119,7 @@
                   ]
                 }
               },
-              "node": "R_AnimObject1",
-              "position": [
-                0,
-                0,
-                0
-              ],
-              "rotation": [
-                0,
-                0,
-                0
-              ],
-              "scale": 1
+              "node": "R_AnimObject1"
             },
             {
               "at": 0.798,
@@ -190,18 +179,7 @@
                   ]
                 }
               },
-              "node": "R_AnimObject1",
-              "position": [
-                0,
-                0,
-                0
-              ],
-              "rotation": [
-                0,
-                0,
-                0
-              ],
-              "scale": 1
+              "node": "R_AnimObject1"
             },
             {
               "at": 0.9394,
@@ -245,7 +223,7 @@
         {
           "clips": [
             {
-              "file": "OSF/SuitProtocol/Animations/helmet_unequip.af",
+              "file": "OSF/SuitProtocol/Animations/helmet_head_to_held.af",
               "sec": 3.3
             }
           ],
@@ -263,18 +241,7 @@
                   ]
                 }
               },
-              "node": "R_AnimObject1",
-              "position": [
-                0,
-                0,
-                0
-              ],
-              "rotation": [
-                0,
-                0,
-                0
-              ],
-              "scale": 1
+              "node": "R_AnimObject1"
             }
           ],
           "cue": [
@@ -314,18 +281,7 @@
                   ]
                 }
               },
-              "node": "R_AnimObject1",
-              "position": [
-                0,
-                0,
-                0
-              ],
-              "rotation": [
-                0,
-                0,
-                0
-              ],
-              "scale": 1
+              "node": "R_AnimObject1"
             },
             {
               "at": 0.9999,
@@ -379,18 +335,7 @@
                   ]
                 }
               },
-              "node": "R_AnimObject1",
-              "position": [
-                0,
-                0,
-                0
-              ],
-              "rotation": [
-                0,
-                0,
-                0
-              ],
-              "scale": 1
+              "node": "R_AnimObject1"
             },
             {
               "at": 0.9999,

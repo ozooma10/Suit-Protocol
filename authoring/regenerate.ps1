@@ -31,6 +31,35 @@ foreach ($input in @($route, $manifest)) {
     }
 }
 
+$installedDefinition = Join-Path $StudioDir 'src\authoring\routes\helmet-route.json'
+if (-not (Test-Path -LiteralPath $installedDefinition -PathType Leaf)) {
+    throw "OSF Studio helmet route definition is missing: $installedDefinition"
+}
+
+function ConvertTo-CanonicalJsonValue {
+    param([AllowNull()] [object] $Value)
+    if ($null -eq $Value) { return $null }
+    if ($Value -is [Collections.IDictionary]) {
+        $sorted = [ordered] @{}
+        foreach ($key in @($Value.Keys | Sort-Object -CaseSensitive)) {
+            $sorted[[string] $key] = ConvertTo-CanonicalJsonValue $Value[$key]
+        }
+        return $sorted
+    }
+    if ($Value -is [Collections.IEnumerable] -and $Value -isnot [string]) {
+        return , @($Value | ForEach-Object { ConvertTo-CanonicalJsonValue $_ })
+    }
+    return $Value
+}
+
+$exportDefinition = (Get-Content -Raw -LiteralPath $route | ConvertFrom-Json -AsHashtable -Depth 100)['definition']
+$installed = Get-Content -Raw -LiteralPath $installedDefinition | ConvertFrom-Json -AsHashtable -Depth 100
+$exportCanonical = ConvertTo-CanonicalJsonValue $exportDefinition | ConvertTo-Json -Compress -Depth 100
+$installedCanonical = ConvertTo-CanonicalJsonValue $installed | ConvertTo-Json -Compress -Depth 100
+if ($exportCanonical -cne $installedCanonical) {
+    throw 'Suit Protocol route definition does not match the installed OSF Studio helmet route definition.'
+}
+
 $tempRoot = [IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd('\') + '\'
 $generated = [IO.Path]::GetFullPath((Join-Path $tempRoot "suit-protocol-route-$([guid]::NewGuid().ToString('N'))"))
 if (-not $generated.StartsWith($tempRoot, [StringComparison]::OrdinalIgnoreCase)) {

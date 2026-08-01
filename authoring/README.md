@@ -39,6 +39,12 @@ must preserve at least 100 ms of renderer overlap. The composed pickup at frame 
 and stow handoff at frame 89 are intentionally documented in the manifest rather
 than hidden in generated JSON.
 
+Definition version 2 treats the Held animation as a station loop. The two finite
+hold stages set `loopStationId: "held"`; `held-to-stowed` remains their explicit
+lifecycle exit for the resume cue and delayed prop destruction, but it no longer
+selects the stage clip. The checked-in loop binding still points to the same vanilla
+idle, so this contract migration is runtime-byte-neutral.
+
 `profiles-default.json` verifies only the route-derived handoff attachment and
 hold/settle timing. Regeneration never rewrites the live-tuned
 `dist/SFSE/Plugins/SuitProtocol/profiles.json`, its `stowAttachment`, comments, or
@@ -134,6 +140,35 @@ local, never redistribute):
 Use one unisex set. The shared Hold pose is the female native Unity Astronaut
 pose selected for both body types. The helmet GLB is optional and Blender is not
 part of this workflow.
+
+Routes asks for the three animation assets the Suit scenes actually play:
+`helmet_unequip.af`, `helmet_equip.af`, and the Held loop. **Stowed → Held** is
+shown as a topology-only edge because the equip scene composes that pickup into
+`helmet_equip.af`; it does not need a duplicate library clip.
+
+#### Held station loop
+
+The hold is a station loop, not the `held-to-stowed` transition. For now the Held
+station's `loop.clipId` resolves to the shipped vanilla idle metadata. To author its
+replacement:
+
+1. Open **Routes**, select the Held station's **Hold loop**, and click **Start loop
+   in Animate**.
+2. Studio creates a 141-frame, 30 FPS project with the shared Held pose already
+   keyed at both ends. Author the motion between those keys, then use the
+   loop-seam drift/blend/preview tools until the seam is clean.
+3. Click **Add to Library**. Studio validates and files the normal-speed `.af` and
+   automatically binds that library clip back to the Held station loop.
+4. Set the library entry's Data-relative game path to
+   `OSF/SuitProtocol/Animations/helmet_hold.af`, use **Download .af** for the release
+   file, then export the route again.
+
+**Link existing loop** remains the advanced fallback for an already-filed clip;
+**Attach project in Animate** adopts a saved stand-alone project. Neither workflow
+should bind the loop clip to the `held-to-stowed` edge: that edge is reserved for
+the finite exit event and handoff policy. The `.af` is an authored release input,
+not a regeneration output; when it lands, add it to the package allowlist and update
+the animation credit/provenance.
 
 #### Unequip → Hold
 

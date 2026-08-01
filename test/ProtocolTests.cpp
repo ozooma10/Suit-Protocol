@@ -1077,7 +1077,11 @@ namespace
 			CHECK(settings["integration"][settingKeys[index]] == sceneIDs[index]);
 			const auto& clip = document["scenes"][index]["stages"][0]["clips"][0];
 			CHECK(clip.is_object());
-			CHECK(clip["file"].get<std::string>().find('/') != std::string::npos);
+			const auto file = clip["file"].get<std::string>();
+			CHECK(file.find('/') != std::string::npos);
+			if (file.starts_with("OSF/")) {
+				CHECK(std::filesystem::exists(root / "dist" / file));
+			}
 		}
 
 		const auto findScene = [&](std::string_view a_id) -> const nlohmann::json& {
@@ -1102,9 +1106,12 @@ namespace
 		CHECK(carried["stages"].size() == 2);
 		const auto& carriedFrom = carried["stages"][0];
 		const auto& carriedTo = carried["stages"][1];
+		constexpr auto kHeldLoopClip =
+			"meshes/actors/human/animations/furniture/unityastronaut/female/idle.af";
 		CHECK(countAction(carriedFrom, "osf.prop.attach") == 1);
 		CHECK(countAction(carriedFrom, "osf.prop.destroy") == 0);
 		CHECK(carriedTo["loops"] == 1);
+		CHECK(carriedTo["clips"][0]["file"] == kHeldLoopClip);
 		CHECK(countAction(carriedTo, "osf.prop.attach") == 1);
 		CHECK(countAction(carriedTo, "osf.prop.destroy") == 1);
 		CHECK(carriedTo["action"][0]["at"] == 0.0);
@@ -1118,6 +1125,7 @@ namespace
 		const auto& hold = findScene("suitprotocol.route.helmet.hold");
 		CHECK(hold["stages"].size() == 1);
 		CHECK(hold["stages"][0]["loops"] == 1);
+		CHECK(hold["stages"][0]["clips"][0]["file"] == kHeldLoopClip);
 	}
 	void TestStaleCueIsIgnored()
 	{
@@ -1693,7 +1701,7 @@ namespace
 	{
 		const auto schema = nlohmann::json::parse(kUISettingsSchemaJson);
 		CHECK(schema["id"] == "osf.suit-protocol");
-		CHECK(schema["version"] == 8);
+		CHECK(schema["version"] == 9);
 		CHECK(schema["targetVersion"] == "1.5.0");
 
 		// Start from a deliberately wrong state: only a complete set of applied
@@ -1726,7 +1734,8 @@ namespace
 
 				if (type == "key") {
 					++keyControls;
-					CHECK(key == "hotkeys.toggle");
+					CHECK(key == "hotkeys.toggle" ||
+						key == "hotkeys.holdHelmet");
 					CHECK(item.at("default") == "");
 					CHECK(item.at("allowUnbound") == true);
 				}
@@ -1741,15 +1750,16 @@ namespace
 		CHECK(applied == LiveSettings{});
 
 		// allowUnbound is the only thing that makes an empty key default legal.
-		// The single action hotkey intentionally starts unbound.
-		CHECK(keyControls == 1);
+		// Both action hotkeys intentionally start unbound.
+		CHECK(keyControls == 2);
 
-		// Every live tunable plus the toggle and the three native Smart-mode
+		// Every live tunable plus both hotkeys and the three native Smart-mode
 		// settings appears exactly once. The two retired speed keys remain in
 		// settings.json diagnostics but deliberately have no UI control.
-		CHECK(schemaKeys.size() == RetiredSettingKeys().size() + 2);
+		CHECK(schemaKeys.size() == RetiredSettingKeys().size() + 3);
 		for (const auto& key : schemaKeys) {
 			CHECK(key == "hotkeys.toggle" ||
+				key == "hotkeys.holdHelmet" ||
 				key == "behavior.shipExitAnticipation" ||
 				key == "behavior.tacticalSealInCombat" ||
 				key == "behavior.combatUnsealHoldSeconds" ||
@@ -1794,7 +1804,7 @@ namespace
 
 		expect("mode", "follow_game");
 		expect("hotkeys.toggle", "");
-		CHECK(defaults.find("hotkeys.holdHelmet") == defaults.end());
+		expect("hotkeys.holdHelmet", "");
 		expect("behavior.autoUnsealWhenSafe", true);
 		expect("behavior.shipExitAnticipation", true);
 		expect("behavior.tacticalSealInCombat", true);

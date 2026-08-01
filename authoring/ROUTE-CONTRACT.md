@@ -30,7 +30,8 @@ It has these document-level properties:
 - One document-level role named `player`, with `mask: "upperBody"` and no
   `gender` selector.
 - No `clipRoot`. Every clip reference is a normalized, Data-relative full game
-  path supplied by the route export.
+  path supplied by either a transition or station-loop binding in the route
+  export.
 - Exactly the five scene IDs below. There are no gendered duplicates and no old-ID
   aliases.
 - Stable serialization: fixed key order, two-space indentation, LF line endings,
@@ -130,8 +131,10 @@ The generated result is invalid unless all of these hold:
 
 1. Route paths are continuous: each edge's destination is the next edge's source,
    and every referenced station and transition exists exactly once.
-2. Every referenced transition has a bound clip with a non-empty normalized game
-   path, a finite positive duration, and `durationFrames >= 1`.
+2. Every stage-selected transition or station loop has a bound clip with a
+   non-empty normalized game path, a finite positive duration, and
+   `durationFrames >= 1`. A transition used only as a station loop's lifecycle
+   exit does not need its own clip binding.
 3. The document contains exactly the five IDs above, one `player` role, the
    `upperBody` mask, no gender selector, and no `clipRoot`.
 4. `osf.prop.attach` uses the route's role and prop ID, an `equippedArmor` source
@@ -162,14 +165,33 @@ owns:
 
 - the route definition/version and saved route;
 - Head/Held/Stowed ownership topology and station sockets;
-- transition clip bindings, game paths, durations, and optional hashes;
+- transition and station-loop clip bindings, game paths, durations, and optional
+  hashes;
 - authored `eventFrame`, `holdFrames`, `edgeBlends`, role, prop ID, equipped-armor
   keywords, and Suit handoff hold/settle timings.
+
+Definition version 2 declares the Held station loop as
+`{exitTransitionId: "held-to-stowed", defaultDurationFrames: 141}`. The saved
+route copies that declaration and adds `clipId: "helmet-hold"`. The
+`held-to-stowed` edge intentionally has no `clipId`: it provides the loop's finite
+exit event and overlap policy, not the loop animation. The clip table currently
+keeps `helmet-hold` pointed at the shipped vanilla idle, so adopting this first-class
+binding does not change generated runtime bytes. A future authored
+`helmet_hold.af` changes the loop clip metadata and release payload, not this
+lifecycle topology.
+
+Definition version 2 also marks `stowed-to-held` with `clipMode: "topology"`.
+That edge describes the pickup step in composed scene paths but owns no animation
+bytes. The `stowed_to_head` scene sources `helmet-equip` from `held-to-head` and
+uses its explicit frame-10 attach override, so the route needs three physical
+animation assets rather than a duplicate `helmet-pickup` library record.
 
 The checked-in `authoring/helmet-route.manifest.json` is the Suit adapter. It owns:
 
 - the five Suit scene IDs and their ordered path/stage composition;
 - opaque Suit cue-ID to semantic-anchor bindings;
+- `loopStationId` on finite Held stages whose animation comes from the Held
+  station loop rather than the lifecycle exit transition;
 - `carryPropForward` where a prop crosses a stage boundary;
 - the acknowledged stow-pickup `attachOverride` at frame 10 in
   `stowed_to_head`;
@@ -334,6 +356,7 @@ mapping are part of the contract; Suit Protocol checks in the values below as
         },
         {
           "transitionId": "held-to-stowed",
+          "loopStationId": "held",
           "path": ["held-to-stowed"],
           "loops": 1,
           "cues": [
@@ -357,6 +380,7 @@ mapping are part of the contract; Suit Protocol checks in the values below as
       "stages": [
         {
           "transitionId": "held-to-stowed",
+          "loopStationId": "held",
           "path": ["held-to-stowed"],
           "loops": 1,
           "cues": [
@@ -372,11 +396,21 @@ mapping are part of the contract; Suit Protocol checks in the values below as
 }
 ```
 
-`transitionId` selects the bound clip and supplies the stage's base event frame.
-`path` is the continuous ordered topology represented by that clip; it always
-contains `transitionId`. A one-edge stage repeats the same ID in both fields on
-purpose. This makes clip selection explicit while allowing the two existing clips
-that already represent composed paths to remain single OSF stages.
+`transitionId` supplies the stage's base ownership-event frame and identifies the
+base edge in `path`. By default it also selects the transition's bound clip.
+`loopStationId` is an optional, mutually exclusive clip-source override: it selects
+that station's `loop.clipId` while leaving `transitionId` responsible for the
+finite exit event, cues, and destroy timing. The selected loop's
+`exitTransitionId` must equal `transitionId`, and the path must start at the loop
+station. This is how both finite Held presentations use the Held loop without
+pretending that the loop is the Held -> Stowed transition clip.
+
+`path` is the continuous ordered lifecycle topology represented by the stage; it
+always contains `transitionId`. A one-edge stage repeats the transition ID in both
+fields on purpose. This keeps lifecycle and clip selection explicit while allowing
+the two existing clips that already represent composed paths to remain single OSF
+stages. A definition transition with `clipMode: "topology"` can appear in such a
+path but cannot be selected as the stage's base clip source.
 
 An anchor reference has this closed shape:
 
@@ -405,14 +439,19 @@ errors so misspelled adapter data cannot silently disappear.
 
 ### Stage emission rules
 
-For each manifest stage, `transitionId` resolves through the route's clip binding and
-the export's clip table. The emitted clip is always the object form
+For each manifest stage, the compiler resolves the clip through either the base
+transition binding or, when `loopStationId` is present, the selected station's loop
+binding. The base transition still supplies the event frame. The emitted clip is
+always the object form
 `{"file": <full-game-path>, "sec": <duration-seconds>}`; the compiler does not
 fall back to a filename, `clipRoot`, or guessed duration.
 
 Anchor/action resolution is deterministic:
 
-1. The base transition's ownership event uses its authored `eventFrame`. A named
+1. The base transition's ownership event uses its authored `eventFrame`, including
+   when a station loop supplies the stage clip. The compiler validates that frame
+   against the selected clip's duration and that the station loop declares the base
+   transition as its exit. A named
    `eventRemap` supplies the event frame for the one non-base transition in a
    compressed path. An unreferenced non-base carrier-entry may instead contribute
    only path continuity plus the `attachOverride`; no implicit proportional remap is
@@ -477,8 +516,9 @@ The generated contract remains shippable only while all of these gates pass:
    Companion fixtures must reject a bad mask, zero scale, malformed source, and a
    numeric `at` outside `[0, 1)`.
 2. Studio unit tests must cover every anchor rule, path continuity, missing clip
-   metadata, four-place rounding, destroy overlap, carry-over, exceptional manifest
-   overrides, and byte-for-byte deterministic output. Studio's compact golden
+   metadata, transition and station-loop clip selection, loop/exit mismatch,
+   four-place rounding, destroy overlap, carry-over, exceptional manifest overrides,
+   and byte-for-byte deterministic output. Studio's compact golden
    fixture and Suit Protocol's full production export/manifest compile to identical
    contract bytes.
 3. `authoring/regenerate.ps1 -Check` must report no diff. Packaging runs this check

@@ -51,7 +51,8 @@ every interruption to a valid state.
   while its animation owns it. OSF destroys it on
   every scene-end path before notifying Suit Protocol.
 - A contextual manual handoff: unsealing keeps the scene-owned helmet in hand,
-  flows directly into one shared hold pose sourced from the female native `UnityAstronaut` idle,
+  flows directly into one shared Held station loop currently sourced from the
+  female native `UnityAstronaut` idle,
   then hands it to the persistent hip stow. Toggling again during that pause
   routes directly from the hand into the seal animation. Automatic transitions
   keep the shorter original path.
@@ -67,7 +68,7 @@ every interruption to a valid state.
 - OSF UI settings registration under mod id `osf.suit-protocol`, live-applied to
   the running protocol through the same game-thread command queue. OSF UI owns
   every tunable; the plugin runs on the schema defaults when OSF UI is absent.
-- One OSF UI "Toggle helmet" hotkey, unbound by default.
+- OSF UI hotkeys for "Toggle helmet" and "Toggle held helmet", both unbound by default.
 
 ## Default Smart behavior
 
@@ -211,7 +212,7 @@ which are the values the file used to ship.
 
 The default **Smart** mode enables ship-exit anticipation, automatic safe
 unsealing, adaptive transition handling, and tactical combat sealing. **Manual**
-mode limits changes to the toggle hotkey and script API, apart from the critical
+mode limits changes to the helmet hotkeys and script API, apart from the critical
 exposure-seal safety path. The native hold now follows an animated manual
 unseal instead of being a separate UI action. The default-on **Seal when exiting
 the ship** setting applies only in Smart mode. It starts the normal-speed animation
@@ -220,11 +221,11 @@ performs the critical instant fallback.
 
 ### Changed in this release
 
-- Manual animated unseals now flow into one unisex helmet-hold pose sourced
-  from the female native `UnityAstronaut` animation before stowing. A second toggle during the
-  pose seals directly from the hand; automatic transitions skip the flourish.
-  The standalone `ToggleHelmetHold` Papyrus call remains available as an
-  advanced diagnostic, but its separate OSF UI hotkey was removed.
+- Manual animated unseals now flow into one unisex Held station loop sourced
+  from the female native `UnityAstronaut` animation before stowing. A second
+  toggle during the pose seals directly from the hand; automatic transitions skip the flourish.
+  **Toggle held helmet** exposes the same standalone held-pose control as
+  `ToggleHelmetHold`; it requires the helmet to be stably unsealed.
 - All animated transitions now use the authored 1.0x timing. The old quick style
   remains an API compatibility alias for normal playback, and both animation
   speed sliders have been removed.
