@@ -18,6 +18,21 @@ Converted files:
 - `helmet_equip.af`
 - `helmet_unequip.af`
 
+### Helmet seal and unseal sounds
+
+Suit Protocol's helmet sound cues are edited, filtered, and layered derivatives
+of these Creative Commons CC0 1.0 recordings from Freesound:
+
+- **Click of a Motorcycle Helmet Visor** by **rylandbrooks**
+  https://freesound.org/people/rylandbrooks/sounds/328103/
+- **Steam/hiss** by **wubitog**
+  https://freesound.org/people/wubitog/sounds/234782/
+
+Distributed derivatives:
+
+- `Sound/OSF/SuitProtocol/seal.wav`
+- `Sound/OSF/SuitProtocol/unseal.wav`
+
 ## Code
 
 ### CommonLibSF

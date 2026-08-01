@@ -75,10 +75,10 @@ The adapter bindings are:
 | Scene scope | Suit cue ID | Bound anchor | Native meaning |
 |---|---|---|---|
 | `stowed_to_head`, `held_to_head` | `suitprotocol.stow.suspend` | `prop.attached` | Hide (or idempotently keep hidden) the persistent stow only once the animated prop exists. |
-| `stowed_to_head`, `held_to_head` | `suitprotocol.audio.seal` | `destination.shown(head)` | Preserve the existing seal audio cue namespace. |
+| `stowed_to_head`, `held_to_head` | `suitprotocol.audio.seal` | `destination.shown(head)` | Preserve the seal feedback namespace beside the anchored sound lane. |
 | `stowed_to_head`, `held_to_head` | `suitprotocol.helmet.show_head` | `destination.shown(head)` | Show the real equipped helmet. |
 | `stowed_to_head`, `held_to_head` | `suitprotocol.transition.commit` | `destination.shown(head)` | Commit the native transaction to Sealed. |
-| `head_to_stowed`, `head_to_held` | `suitprotocol.audio.unseal` | `source.hidden(head)` | Preserve the existing unseal audio cue namespace. |
+| `head_to_stowed`, `head_to_held` | `suitprotocol.audio.unseal` | `source.hidden(head)` | Preserve the unseal feedback namespace beside the anchored sound lane. |
 | `head_to_stowed`, `head_to_held` | `suitprotocol.helmet.hide_head` | `source.hidden(head)` | Hide the real equipped helmet only after the OSF attach action at this mark. |
 | `head_to_stowed`, `head_to_held` | `suitprotocol.transition.commit` | `source.hidden(head)` | Commit the native transaction to Unsealed. |
 | `head_to_stowed` | `suitprotocol.stow.handoff` | `handoff.begin(stowed)` | Begin the profiled native handoff/settle sequence. |
@@ -94,6 +94,14 @@ lane. This ordering is required: on a Head exit the OSF proxy must exist before
 Each required cue appears once per applicable scene occurrence. Reusing a cue ID in
 different scenes is intentional; duplicating it within the same anchor occurrence is
 an error.
+
+The four helmet ownership stages also bind one listener-relative sound at the same
+semantic anchor as the matching audio cue. Seal stages use
+`Sound/OSF/SuitProtocol/seal.wav`; unseal stages use
+`Sound/OSF/SuitProtocol/unseal.wav`. The compiler emits these as OSF `sound` lanes,
+so OSF decodes the loose WAV and posts it through the game's Wwise external-source
+path before dispatching the same-mark cue. The cue remains available to native
+consumers and is not itself responsible for playback.
 
 ## Canonical timing
 
@@ -260,6 +268,14 @@ mapping are part of the contract; Suit Protocol checks in the values below as
               "id": "suitprotocol.audio.seal",
               "anchor": {"kind": "destination.shown", "stationId": "head"}
             }
+          ],
+          "sounds": [
+            {
+              "spec": "Sound/OSF/SuitProtocol/seal.wav",
+              "role": "player",
+              "emitter": "listener",
+              "anchor": {"kind": "destination.shown", "stationId": "head"}
+            }
           ]
         }
       ]
@@ -288,6 +304,14 @@ mapping are part of the contract; Suit Protocol checks in the values below as
             },
             {
               "id": "suitprotocol.audio.seal",
+              "anchor": {"kind": "destination.shown", "stationId": "head"}
+            }
+          ],
+          "sounds": [
+            {
+              "spec": "Sound/OSF/SuitProtocol/seal.wav",
+              "role": "player",
+              "emitter": "listener",
               "anchor": {"kind": "destination.shown", "stationId": "head"}
             }
           ]
@@ -325,6 +349,14 @@ mapping are part of the contract; Suit Protocol checks in the values below as
               "id": "suitprotocol.stow.handoff",
               "anchor": {"kind": "handoff.begin", "stationId": "stowed"}
             }
+          ],
+          "sounds": [
+            {
+              "spec": "Sound/OSF/SuitProtocol/unseal.wav",
+              "role": "player",
+              "emitter": "listener",
+              "anchor": {"kind": "source.hidden", "stationId": "head"}
+            }
           ]
         }
       ]
@@ -350,6 +382,14 @@ mapping are part of the contract; Suit Protocol checks in the values below as
             },
             {
               "id": "suitprotocol.transition.commit",
+              "anchor": {"kind": "source.hidden", "stationId": "head"}
+            }
+          ],
+          "sounds": [
+            {
+              "spec": "Sound/OSF/SuitProtocol/unseal.wav",
+              "role": "player",
+              "emitter": "listener",
               "anchor": {"kind": "source.hidden", "stationId": "head"}
             }
           ]
@@ -437,6 +477,12 @@ It does not transfer ownership to Suit Protocol or reuse the persistent stow clo
 accepts only `loops: 1` for these finite hold stages. Unknown manifest fields are
 errors so misspelled adapter data cannot silently disappear.
 
+An optional `sounds` array uses the same semantic `anchor` shape as `cues`. Each
+entry requires a normalized Data-relative audio `spec`; `role` may name the route
+role and `emitter` may be `listener` or `role`. Duplicate identical sounds at the
+same anchor, unresolved anchors, unsupported file types, and mismatched roles are
+compile errors.
+
 ### Stage emission rules
 
 For each manifest stage, the compiler resolves the clip through either the base
@@ -446,7 +492,7 @@ always the object form
 `{"file": <full-game-path>, "sec": <duration-seconds>}`; the compiler does not
 fall back to a filename, `clipRoot`, or guessed duration.
 
-Anchor/action resolution is deterministic:
+Anchor/action/sound resolution is deterministic:
 
 1. The base transition's ownership event uses its authored `eventFrame`, including
    when a station loop supplies the stage clip. The compiler validates that frame
@@ -476,13 +522,14 @@ Anchor/action resolution is deterministic:
    event plus its `holdFrames`. With `carryPropForward`, the intermediate stage emits
    no destroy and the next stage re-attaches the same scene-local prop at `0.0` before
    any cue at that mark.
-7. Cue entries are emitted in manifest order. Action entries at the same mark are
-   still guaranteed to execute first by OSF's cross-lane ordering.
+7. Sound and cue entries are emitted in manifest order. OSF's fixed same-mark lane
+   order is action, camera, sound, cue, so the helmet visual changes, the Wwise
+   external-source post, and the semantic feedback cue remain deterministic.
 
-The compiler owns mechanics: anchor derivation, action payload construction,
-fraction conversion, destroy-overlap derivation, path validation, and deterministic
-serialization. It must not know Suit scene IDs, cue IDs, profile filenames, or old
-gender routing.
+The compiler owns mechanics: anchor derivation, action and sound payload
+construction, fraction conversion, destroy-overlap derivation, path validation,
+and deterministic serialization. It must not know Suit scene IDs, cue IDs, sound
+filenames, profile filenames, or old gender routing.
 
 ## Profile and release boundaries
 
@@ -503,8 +550,9 @@ deliberately does not compare or regenerate `stowAttachment`.
 
 The authoring export, adapter manifest, generator scripts, and verification sidecars
 remain repository inputs and are not release payload. The release allowlist carries
-the generated `suitprotocol.routes.osf.json`, settings/profiles, clips, credits,
-native binary, and Papyrus API. It does not carry the two deleted scene documents.
+the generated `suitprotocol.routes.osf.json`, settings/profiles, clips, seal/unseal
+WAVs, credits, native binary, and Papyrus API. It does not carry the two deleted
+scene documents.
 
 ## Validation gates
 

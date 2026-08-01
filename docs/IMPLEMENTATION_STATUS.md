@@ -24,6 +24,6 @@
 | Equipment/3D invalidation | Implemented for owned proxy | Helmet changes destroy the clone; player-root regeneration detaches and rebinds the same owned clone |
 | Hip stow | Implemented, needs in-game performance validation | Rigid `C_Hips` placement inheriting pelvis animation; clone, target lookup, and first attachment are staged across ticks, then visibility is an idempotent cached transform write; automatic transform dumps were removed from the hot path |
 | Player-intent ship egress | Implemented and native-build verified; needs in-game validation | Cockpit Exit Ship and player activation of a door owned by the current ship start a normal-speed seal; a load-persistent ship boundary handles direct exits and breathable re-entry; landing-ramp state and generic doors remain untouched |
-| First-person visor/audio | Not started | Feedback cues already exist |
+| First-person visor/audio | Audio integrated offline; visor not started | Generated route sound lanes play listener-relative seal/unseal WAVs through OSF's engine-mixed Wwise external-source path; in-game validation pending |
 | Flashlight preservation | Not implemented | The visual handoff keeps the worn helmet visible through the authored swap, but preserving lamp intent after the hide still needs verified native state access |
 | OSF UI settings/hotkeys | Implemented | OSF UI owns every tunable and live-applies through the command queue; helmet and held-state toggles are unbound by default; settings.json is load-time-only; degrades silently when OSF UI is absent |

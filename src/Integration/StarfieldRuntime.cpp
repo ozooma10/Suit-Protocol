@@ -742,6 +742,41 @@ namespace SuitProtocol
 		return player->GetActorValue(*_hideHelmetAV) < 0.5f;
 	}
 
+	bool StarfieldRuntime::HasEquippedHelmet() const
+	{
+		return ResolveEquippedHelmet() != nullptr;
+	}
+
+	bool StarfieldRuntime::StowedHelmetDesired() const noexcept
+	{
+		return _stowedHelmetDesired;
+	}
+
+	void StarfieldRuntime::SetStudioAttachments(const Studio::Setup& a_setup)
+	{
+		auto convert = [](const Studio::Attachment& a_source) {
+			ProxyAttachment result;
+			const auto length = strnlen(a_source.node, sizeof(a_source.node));
+			result.node.assign(a_source.node, length);
+			std::copy_n(a_source.position, 3, result.position.begin());
+			std::copy_n(a_source.rotation, 3, result.rotation.begin());
+			result.scale = a_source.scale;
+			return result;
+		};
+		_studioStowOverride = convert(a_setup.stowed);
+		_studioHandoffOverride = convert(a_setup.handoff);
+		_studioHandoffHoldMs = a_setup.handoffHoldMs;
+		_studioHandoffSettleMs = a_setup.handoffSettleMs;
+	}
+
+	void StarfieldRuntime::ClearStudioAttachments()
+	{
+		_studioStowOverride.reset();
+		_studioHandoffOverride.reset();
+		_studioHandoffHoldMs = 0;
+		_studioHandoffSettleMs = 0;
+	}
+
 	void StarfieldRuntime::SetVisualSealed(bool a_sealed)
 	{
 		if (_lastVisualSealed == a_sealed && VisualSealed() == a_sealed) {
@@ -1140,7 +1175,7 @@ namespace SuitProtocol
 			return;
 		}
 		const auto& profile = ResolveProfile(_proxyHelmetForm);
-		(void) AttachProxy(profile.stow, a_loading);
+		(void) AttachProxy(_studioStowOverride.value_or(profile.stow), a_loading);
 	}
 
 	void StarfieldRuntime::TickStowHandoff(bool a_loading)
@@ -1154,19 +1189,22 @@ namespace SuitProtocol
 			return;
 		}
 		const auto& profile = ResolveProfile(_proxyHelmetForm);
-		if (profile.handoff.node != profile.stow.node ||
-		    (profile.handoffHoldMs == 0 && profile.handoffSettleMs == 0)) {
-			if (profile.handoff.node != profile.stow.node) {
+		const auto& handoff = _studioHandoffOverride.value_or(profile.handoff);
+		const auto& stow = _studioStowOverride.value_or(profile.stow);
+		const auto holdMilliseconds = _studioHandoffOverride ? _studioHandoffHoldMs : profile.handoffHoldMs;
+		const auto settleMilliseconds = _studioHandoffOverride ? _studioHandoffSettleMs : profile.handoffSettleMs;
+		if (handoff.node != stow.node || (holdMilliseconds == 0 && settleMilliseconds == 0)) {
+			if (handoff.node != stow.node) {
 				REX::WARN("[Proxy] handoff node '{}' differs from stow node '{}'; using immediate stow",
-					profile.handoff.node, profile.stow.node);
+					handoff.node, stow.node);
 			}
 			CancelStowHandoff();
-			(void) AttachProxy(profile.stow, a_loading);
+			(void) AttachProxy(stow, a_loading);
 			return;
 		}
 
 		if (_stowHandoffPhase == StowHandoffPhase::kPending) {
-			if (!AttachProxy(profile.handoff, a_loading)) {
+			if (!AttachProxy(handoff, a_loading)) {
 				return;
 			}
 			_stowHandoffStarted = std::chrono::steady_clock::now();
@@ -1180,20 +1218,20 @@ namespace SuitProtocol
 
 		const float elapsedMs = std::chrono::duration<float, std::milli>(
 			std::chrono::steady_clock::now() - _stowHandoffStarted).count();
-		if (elapsedMs < static_cast<float>(profile.handoffHoldMs)) {
+		if (elapsedMs < static_cast<float>(holdMilliseconds)) {
 			return;
 		}
-		const float settleMs = static_cast<float>(profile.handoffSettleMs);
-		if (settleMs <= 0.0F || elapsedMs >= profile.handoffHoldMs + settleMs) {
+		const float settleMs = static_cast<float>(settleMilliseconds);
+		if (settleMs <= 0.0F || elapsedMs >= holdMilliseconds + settleMs) {
 			CancelStowHandoff();
-			(void) AttachProxy(profile.stow, a_loading);
+			(void) AttachProxy(stow, a_loading);
 			return;
 		}
 
-		const float linear = (elapsedMs - profile.handoffHoldMs) / settleMs;
+		const float linear = (elapsedMs - holdMilliseconds) / settleMs;
 		const float eased = linear * linear * (3.0F - 2.0F * linear);
 		ApplyTransform(*_proxy, InterpolateAttachment(
-			profile.handoff, profile.stow, eased));
+			handoff, stow, eased));
 	}
 
 	void StarfieldRuntime::CancelStowHandoff()

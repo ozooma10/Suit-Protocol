@@ -12,3 +12,19 @@ modification, and conversion to other games with credit. Noncommercial use.
 Helmet hold gesture:
 Starfield base-game UnityAstronaut idle animations by Bethesda Game Studios.
 Referenced in place from the installed archives; no native animation file is redistributed.
+
+SOUND CREDIT
+============
+
+Helmet visor click:
+"Click of a Motorcycle Helmet Visor" by rylandbrooks
+https://freesound.org/people/rylandbrooks/sounds/328103/
+Creative Commons CC0 1.0.
+
+Pressure hiss:
+"Steam/hiss" by wubitog
+https://freesound.org/people/wubitog/sounds/234782/
+Creative Commons CC0 1.0.
+
+The Suit Protocol seal and unseal cues are edited, filtered, and layered
+derivatives of these two sounds.

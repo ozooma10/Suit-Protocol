@@ -7,6 +7,7 @@
 #include <chrono>
 #include "Core/Runtime.h"
 #include "Integration/OSFSceneAPI.h"
+#include "Integration/StudioHelmetPreviewAPI.h"
 
 namespace SuitProtocol
 {
@@ -44,6 +45,10 @@ namespace SuitProtocol
 		void TickProxyMaintenance(bool a_loading);
 		void ApplySettings(const LiveSettings& a_live);
 		void LogHelmetDiagnostics() const;
+		[[nodiscard]] bool HasEquippedHelmet() const;
+		[[nodiscard]] bool StowedHelmetDesired() const noexcept;
+		void SetStudioAttachments(const Studio::Setup& a_setup);
+		void ClearStudioAttachments();
 
 	private:
 		enum class ProxyLocation
@@ -123,6 +128,10 @@ namespace SuitProtocol
 		ProxyLocation                 _proxyLocation{ ProxyLocation::kDetached };
 		RE::NiPointer<RE::NiAVObject> _proxyTarget;
 		std::string                   _proxyTargetName;
+		std::optional<ProxyAttachment> _studioStowOverride;
+		std::optional<ProxyAttachment> _studioHandoffOverride;
+		std::uint32_t                  _studioHandoffHoldMs{};
+		std::uint32_t                  _studioHandoffSettleMs{};
 	};
 }
 

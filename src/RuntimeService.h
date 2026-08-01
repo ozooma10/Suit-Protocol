@@ -7,6 +7,7 @@
 #include "Core/Protocol.h"
 #include "Core/ShipBoundaryTracker.h"
 #include "Integration/StarfieldRuntime.h"
+#include "Integration/StudioHelmetPreviewAPI.h"
 
 #include <atomic>
 #include <mutex>
@@ -40,6 +41,13 @@ namespace SuitProtocol
 		void QueuePerfDiagnostics();
 		void QueueApplySettings(LiveSettings a_settings);
 		[[nodiscard]] Status GetStatus() const;
+		[[nodiscard]] bool BeginStudioHelmetPreview(
+			const Studio::Setup& a_setup, std::string& a_error);
+		[[nodiscard]] bool ApplyStudioHelmetState(
+			Studio::HelmetState a_state, std::string& a_error);
+		[[nodiscard]] bool RenewStudioHelmetPreview(
+			std::uint32_t a_leaseMs, std::string& a_error);
+		void StopStudioHelmetPreview();
 
 		RE::BSEventNotifyControl ProcessEvent(
 			const RE::TESLoadGameEvent&,
@@ -132,5 +140,12 @@ namespace SuitProtocol
 		bool                               _confirmEnvironmentFromAdoption{ false };
 		bool                               _shipExitSealRequested{ false };
 		bool                               _perfResetPending{ false };
+		struct StudioPreview
+		{
+			bool active{};
+			bool visualSealed{};
+			bool stowedVisible{};
+			double expiresAt{};
+		} _studioPreview;
 	};
 }

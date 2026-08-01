@@ -37,6 +37,9 @@
             { "id": "suitprotocol.helmet.show_head", "anchor": { "kind": "destination.shown", "stationId": "head" } },
             { "id": "suitprotocol.transition.commit", "anchor": { "kind": "destination.shown", "stationId": "head" } },
             { "id": "suitprotocol.audio.seal", "anchor": { "kind": "destination.shown", "stationId": "head" } }
+          ],
+          "sounds": [
+            { "spec": "Sound/OSF/SuitProtocol/seal.wav", "role": "player", "emitter": "listener", "anchor": { "kind": "destination.shown", "stationId": "head" } }
           ]
         }
       ]
@@ -54,6 +57,9 @@
           { "id": "suitprotocol.helmet.show_head", "anchor": { "kind": "destination.shown", "stationId": "head" } },
           { "id": "suitprotocol.transition.commit", "anchor": { "kind": "destination.shown", "stationId": "head" } },
           { "id": "suitprotocol.audio.seal", "anchor": { "kind": "destination.shown", "stationId": "head" } }
+        ],
+        "sounds": [
+          { "spec": "Sound/OSF/SuitProtocol/seal.wav", "role": "player", "emitter": "listener", "anchor": { "kind": "destination.shown", "stationId": "head" } }
         ]
       }]
     },
@@ -71,6 +77,9 @@
             { "id": "suitprotocol.audio.unseal", "anchor": { "kind": "source.hidden", "stationId": "head" } },
             { "id": "suitprotocol.helmet.hide_head", "anchor": { "kind": "source.hidden", "stationId": "head" } },
             { "id": "suitprotocol.transition.commit", "anchor": { "kind": "source.hidden", "stationId": "head" } }
+          ],
+          "sounds": [
+            { "spec": "Sound/OSF/SuitProtocol/unseal.wav", "role": "player", "emitter": "listener", "anchor": { "kind": "source.hidden", "stationId": "head" } }
           ]
         },
         {
@@ -96,6 +105,9 @@
             { "id": "suitprotocol.audio.unseal", "anchor": { "kind": "source.hidden", "stationId": "head" } },
             { "id": "suitprotocol.helmet.hide_head", "anchor": { "kind": "source.hidden", "stationId": "head" } },
             { "id": "suitprotocol.transition.commit", "anchor": { "kind": "source.hidden", "stationId": "head" } }
+          ],
+          "sounds": [
+            { "spec": "Sound/OSF/SuitProtocol/unseal.wav", "role": "player", "emitter": "listener", "anchor": { "kind": "source.hidden", "stationId": "head" } }
           ]
         },
         {

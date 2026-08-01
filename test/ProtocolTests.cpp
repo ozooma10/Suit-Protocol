@@ -1368,6 +1368,8 @@ namespace
 		// latest replacement cue in that stage.
 		constexpr double kMinimumRenderOverlapSeconds = 0.1;
 		std::size_t destroyCount = 0;
+		std::size_t sealSoundCount = 0;
+		std::size_t unsealSoundCount = 0;
 		for (const auto& scene : document.at("scenes")) {
 			for (const auto& stage : scene.at("stages")) {
 				CHECK(stage.at("clips").size() == 1);
@@ -1378,6 +1380,7 @@ namespace
 
 				const auto actions = stage.value("action", nlohmann::json::array());
 				const auto cues = stage.value("cue", nlohmann::json::array());
+				const auto sounds = stage.value("sound", nlohmann::json::array());
 				double previousActionAt = -1.0;
 				for (const auto& action : actions) {
 					const double actionAt = action.at("at").get<double>();
@@ -1413,9 +1416,37 @@ namespace
 					CHECK(cueAt >= previousCueAt);
 					previousCueAt = cueAt;
 				}
+
+				for (const auto& sound : sounds) {
+					CHECK(sound.at("at").is_number());
+					CHECK(sound.at("role") == "player");
+					CHECK(sound.at("emitter") == "listener");
+					const auto spec = sound.at("spec").get<std::string>();
+					const bool seal = spec == "Sound/OSF/SuitProtocol/seal.wav";
+					const bool unseal = spec == "Sound/OSF/SuitProtocol/unseal.wav";
+					CHECK(seal || unseal);
+					sealSoundCount += seal ? 1 : 0;
+					unsealSoundCount += unseal ? 1 : 0;
+					CHECK(std::filesystem::is_regular_file(root / "dist" / spec));
+
+					const auto expectedCue = seal ?
+						"suitprotocol.audio.seal" : "suitprotocol.audio.unseal";
+					bool cueAligned = false;
+					for (const auto& cue : cues) {
+						if (cue.at("id") == expectedCue && cue.at("at").is_number() &&
+						    std::fabs(cue.at("at").get<double>() -
+						              sound.at("at").get<double>()) <= 1e-6) {
+							cueAligned = true;
+							break;
+						}
+					}
+					CHECK(cueAligned);
+				}
 			}
 		}
 		CHECK(destroyCount == 5);
+		CHECK(sealSoundCount == 2);
+		CHECK(unsealSoundCount == 2);
 
 		// On the composed automatic unseal, the action lane must create the OSF
 		// prop at the exact mark where the cue lane hides the equipped helmet.

@@ -412,6 +412,96 @@ namespace SuitProtocol
 		return _protocol ? _protocol->GetStatus() : Status{};
 	}
 
+	bool RuntimeService::BeginStudioHelmetPreview(
+		const Studio::Setup& a_setup, std::string& a_error)
+	{
+		std::scoped_lock lock{ _protocolLock };
+		if (!_initialized || !_runtime || !_protocol) {
+			a_error = "Suit Protocol is not initialized";
+			return false;
+		}
+		const auto status = _protocol->GetStatus();
+		if (status.active || status.pending || status.helmetHoldSceneHandle != 0) {
+			a_error = "Suit Protocol is already running a non-Studio helmet transition";
+			return false;
+		}
+		InterruptReason reason = InterruptReason::kLoading;
+		if (!_runtime->PlayerAvailableForTransition(0, reason)) {
+			a_error = "The player is unavailable for a Studio helmet preview";
+			return false;
+		}
+		if (!_runtime->HasEquippedHelmet()) {
+			a_error = "The player has no equipped helmet to preview";
+			return false;
+		}
+		if (_studioPreview.active) {
+			StopStudioHelmetPreview();
+		}
+		_studioPreview = {
+			.active = true,
+			.visualSealed = _runtime->VisualSealed(),
+			.stowedVisible = _runtime->StowedHelmetDesired(),
+			.expiresAt = NowSeconds() +
+				static_cast<double>((std::clamp)(a_setup.leaseMs, 1000u, 30000u)) / 1000.0
+		};
+		_runtime->SetStudioAttachments(a_setup);
+		REX::INFO("[Studio] helmet-preview lease started");
+		return true;
+	}
+
+	bool RuntimeService::ApplyStudioHelmetState(
+		Studio::HelmetState a_state, std::string& a_error)
+	{
+		std::scoped_lock lock{ _protocolLock };
+		if (!_studioPreview.active || !_runtime) {
+			a_error = "No Suit Protocol Studio preview lease is active";
+			return false;
+		}
+		switch (a_state) {
+		case Studio::HelmetState::kEquipped:
+			_runtime->SetStowedHelmetVisible(false);
+			_runtime->SetVisualSealed(true);
+			break;
+		case Studio::HelmetState::kHeld:
+			_runtime->SetStowedHelmetVisible(false);
+			_runtime->SetVisualSealed(false);
+			break;
+		case Studio::HelmetState::kStowed:
+			_runtime->SetVisualSealed(false);
+			_runtime->SetStowedHelmetVisible(true);
+			break;
+		default:
+			a_error = "Studio requested an invalid helmet state";
+			return false;
+		}
+		return true;
+	}
+
+	bool RuntimeService::RenewStudioHelmetPreview(
+		std::uint32_t a_leaseMs, std::string& a_error)
+	{
+		std::scoped_lock lock{ _protocolLock };
+		if (!_studioPreview.active) {
+			a_error = "No Suit Protocol Studio preview lease is active";
+			return false;
+		}
+		_studioPreview.expiresAt = NowSeconds() +
+			static_cast<double>((std::clamp)(a_leaseMs, 1000u, 30000u)) / 1000.0;
+		return true;
+	}
+
+	void RuntimeService::StopStudioHelmetPreview()
+	{
+		std::scoped_lock lock{ _protocolLock };
+		if (!_studioPreview.active || !_runtime) return;
+		const auto snapshot = _studioPreview;
+		_studioPreview = {};
+		_runtime->ClearStudioAttachments();
+		_runtime->SetVisualSealed(snapshot.visualSealed);
+		_runtime->SetStowedHelmetVisible(snapshot.stowedVisible);
+		REX::INFO("[Studio] helmet-preview lease restored the prior presentation");
+	}
+
 	void RuntimeService::LogProtocolDiagnostics()
 	{
 		const auto status = _protocol->GetStatus();
@@ -833,6 +923,19 @@ namespace SuitProtocol
 		_environmentReportsAccepted.store(!loading, std::memory_order_release);
 
 		std::scoped_lock lock{ _protocolLock };
+		if (_studioPreview.active) {
+			InterruptReason reason = InterruptReason::kLoading;
+			if (NowSeconds() >= _studioPreview.expiresAt ||
+				!_runtime->PlayerAvailableForTransition(0, reason)) {
+				REX::WARN("[Studio] helmet-preview lease expired or lost the player");
+				StopStudioHelmetPreview();
+			}
+			if (_studioPreview.active) {
+				_runtime->TickProxyMaintenance(loading);
+				profiler.EndFrame();
+				return;
+			}
+		}
 		if (loading) {
 			// Advance the report generation on every loading frame, even when
 			// no cached evidence exists, so delayed pre-load enqueues go stale.

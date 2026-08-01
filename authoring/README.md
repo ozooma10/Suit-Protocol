@@ -27,6 +27,10 @@ generator writes `dist/OSF/SuitProtocol/suitprotocol.routes.osf.json` plus
 `authoring/generated/scene-ids.json` and `profiles-default.json`. Do not hand-edit
 those outputs.
 
+Helmet ownership stages carry anchored `sound` lanes for
+`Sound/OSF/SuitProtocol/seal.wav` and `unseal.wav`. These remain listener-relative
+and fire at the same semantic marks as the stable `suitprotocol.audio.*` cues.
+
 All numeric scene marks use the one canonical calculation:
 
 ```text

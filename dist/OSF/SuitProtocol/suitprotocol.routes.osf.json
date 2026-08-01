@@ -107,6 +107,14 @@
               "prop": "helmet"
             }
           ],
+          "sound": [
+            {
+              "at": 0.7576,
+              "spec": "Sound/OSF/SuitProtocol/seal.wav",
+              "role": "player",
+              "emitter": "listener"
+            }
+          ],
           "cue": [
             {
               "at": 0.7576,
@@ -176,6 +184,14 @@
               "prop": "helmet"
             }
           ],
+          "sound": [
+            {
+              "at": 0.7576,
+              "spec": "Sound/OSF/SuitProtocol/seal.wav",
+              "role": "player",
+              "emitter": "listener"
+            }
+          ],
           "cue": [
             {
               "at": 0,
@@ -240,6 +256,14 @@
                 0
               ],
               "scale": 1
+            }
+          ],
+          "sound": [
+            {
+              "at": 0.2424,
+              "spec": "Sound/OSF/SuitProtocol/unseal.wav",
+              "role": "player",
+              "emitter": "listener"
             }
           ],
           "cue": [
@@ -351,6 +375,14 @@
                 0
               ],
               "scale": 1
+            }
+          ],
+          "sound": [
+            {
+              "at": 0.2424,
+              "spec": "Sound/OSF/SuitProtocol/unseal.wav",
+              "role": "player",
+              "emitter": "listener"
             }
           ],
           "cue": [

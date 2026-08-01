@@ -57,7 +57,10 @@ carrier and handoff transforms — carries into the route asset unchanged.
 - [ ] ARMA biped-model loader + material/mod replication (broad modded-helmet
   coverage).
 - [ ] Generic airlock registration for non-ship doors.
-- [ ] Flashlight preservation, first-person visor, Wwise audio cues.
+- [ ] Flashlight preservation.
+- [ ] First-person visor.
+- [x] Wwise audio cues through OSF listener-relative scene sound lanes; in-game
+  validation remains pending.
 
 ## M2 — route as source of truth (RFC Phase 0; OSF Animation + Studio)
 
