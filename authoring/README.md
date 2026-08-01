@@ -5,6 +5,45 @@ not require Blender or any `.blend` file. The Blender scripts documented below a
 legacy, optional tools for regenerating local preview assets; they are not part of the
 animation-editing workflow and their generated assets must never be redistributed.
 
+## Route compiler pipeline
+
+The checked-in route inputs are `helmet-route.export.json` (portable Studio route,
+stations, bindings, and clip metadata) and `helmet-route.manifest.json` (Suit
+Protocol's five scene IDs, cue bindings, and acknowledged adapter overrides). From
+the repository root, regenerate the runtime contract and verification sidecars with:
+
+```powershell
+.\authoring\regenerate.ps1
+```
+
+CI and packaging use the non-writing parity check:
+
+```powershell
+.\authoring\regenerate.ps1 -Check
+```
+
+Pass `-StudioDir <path>` when Studio is not in the usual sibling workspace. The
+generator writes `dist/OSF/SuitProtocol/suitprotocol.routes.osf.json` plus
+`authoring/generated/scene-ids.json` and `profiles-default.json`. Do not hand-edit
+those outputs.
+
+All numeric scene marks use the one canonical calculation:
+
+```text
+durationFrames = round(durationSeconds * fps)
+at = round4(frame / durationFrames)
+```
+
+Destroy marks use the transition event plus `holdFrames`, clamp below `1.0`, and
+must preserve at least 100 ms of renderer overlap. The composed pickup at frame 10
+and stow handoff at frame 89 are intentionally documented in the manifest rather
+than hidden in generated JSON.
+
+`profiles-default.json` verifies only the route-derived handoff attachment and
+hold/settle timing. Regeneration never rewrites the live-tuned
+`dist/SFSE/Plugins/SuitProtocol/profiles.json`, its `stowAttachment`, comments, or
+per-form profiles.
+
 ## Legacy Blender build (optional)
 
 The following local inputs are expected:
@@ -58,10 +97,10 @@ the external source `.blend`.
   stow transform is copied to Suit Protocol's helmet profile.
 - The stow guide uses a captured live-game `C_Hips` reference pose. The runtime
   attaches to the actual `C_Hips` node so the helmet follows pelvis and body motion.
-- Unequip cues are at frame 24 (OSF hand prop), frame 36 (hide the worn helmet
-  and commit after the held, near-face light-preserving overlap), and frame 89
-  (OSF prop destruction plus persistent-stow creation). Equip cues are also
-  marked at frames 10 and 75.
+- Author integer event frames in Studio. The route compiler derives every runtime
+  fraction using the formula above; never maintain `frame / 99` values by hand in a
+  scene document. The current composed clips retain their documented frame-10
+  pickup, frame-24 unseal event, frame-75 seal event, and frame-89 stow handoff.
 
 Open the embedded `SP_README_FIRST` text inside Blender for the short interactive
 workflow and export instructions.

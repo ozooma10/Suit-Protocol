@@ -1,0 +1,118 @@
+{
+  "schemaVersion": 1,
+  "kind": "prop-route-compile-manifest",
+  "document": {
+    "schema": 1,
+    "name": "Suit Protocol - Helmet Routes",
+    "unlisted": true,
+    "stripActors": false,
+    "clearHeldItems": false,
+    "lockPlayer": false,
+    "fade": false,
+    "camera": "none",
+    "inPlace": true,
+    "roles": [
+      { "name": "player", "mask": "upperBody" }
+    ]
+  },
+  "scenes": [
+    {
+      "id": "suitprotocol.route.helmet.stowed_to_head",
+      "name": "Suit Protocol - Stowed to Head",
+      "tags": ["suitprotocol", "helmet", "seal"],
+      "playerControl": false,
+      "stages": [{
+        "transitionId": "held-to-head",
+        "path": ["stowed-to-held", "held-to-head"],
+        "attachOverride": {
+          "frame": 10,
+          "notes": "The equip clip contains the composed pickup; keep its established frame-10 mark."
+        },
+        "cues": [
+          { "id": "suitprotocol.stow.suspend", "anchor": { "kind": "prop.attached" } },
+          { "id": "suitprotocol.helmet.show_head", "anchor": { "kind": "destination.shown", "stationId": "head" } },
+          { "id": "suitprotocol.transition.commit", "anchor": { "kind": "destination.shown", "stationId": "head" } },
+          { "id": "suitprotocol.audio.seal", "anchor": { "kind": "destination.shown", "stationId": "head" } }
+        ]
+      }]
+    },
+    {
+      "id": "suitprotocol.route.helmet.held_to_head",
+      "name": "Suit Protocol - Held to Head",
+      "tags": ["suitprotocol", "helmet", "seal", "hold", "manual"],
+      "playerControl": false,
+      "stages": [{
+        "transitionId": "held-to-head",
+        "path": ["held-to-head"],
+        "cues": [
+          { "id": "suitprotocol.stow.suspend", "anchor": { "kind": "prop.attached" } },
+          { "id": "suitprotocol.helmet.show_head", "anchor": { "kind": "destination.shown", "stationId": "head" } },
+          { "id": "suitprotocol.transition.commit", "anchor": { "kind": "destination.shown", "stationId": "head" } },
+          { "id": "suitprotocol.audio.seal", "anchor": { "kind": "destination.shown", "stationId": "head" } }
+        ]
+      }]
+    },
+    {
+      "id": "suitprotocol.route.helmet.head_to_stowed",
+      "name": "Suit Protocol - Head to Stowed",
+      "tags": ["suitprotocol", "helmet", "unseal"],
+      "playerControl": false,
+      "stages": [{
+        "transitionId": "head-to-held",
+        "path": ["head-to-held", "held-to-stowed"],
+        "eventRemap": {
+          "transitionId": "held-to-stowed",
+          "frame": 89,
+          "notes": "The unequip clip contains the composed stow handoff; keep its established frame-89 mark."
+        },
+        "cues": [
+          { "id": "suitprotocol.audio.unseal", "anchor": { "kind": "source.hidden", "stationId": "head" } },
+          { "id": "suitprotocol.helmet.hide_head", "anchor": { "kind": "source.hidden", "stationId": "head" } },
+          { "id": "suitprotocol.transition.commit", "anchor": { "kind": "source.hidden", "stationId": "head" } },
+          { "id": "suitprotocol.stow.handoff", "anchor": { "kind": "handoff.begin", "stationId": "stowed" } }
+        ]
+      }]
+    },
+    {
+      "id": "suitprotocol.route.helmet.head_to_held",
+      "name": "Suit Protocol - Head to Held",
+      "tags": ["suitprotocol", "helmet", "unseal", "hold", "manual"],
+      "playerControl": false,
+      "stages": [
+        {
+          "transitionId": "head-to-held",
+          "path": ["head-to-held"],
+          "carryPropForward": true,
+          "cues": [
+            { "id": "suitprotocol.audio.unseal", "anchor": { "kind": "source.hidden", "stationId": "head" } },
+            { "id": "suitprotocol.helmet.hide_head", "anchor": { "kind": "source.hidden", "stationId": "head" } },
+            { "id": "suitprotocol.transition.commit", "anchor": { "kind": "source.hidden", "stationId": "head" } }
+          ]
+        },
+        {
+          "transitionId": "held-to-stowed",
+          "path": ["held-to-stowed"],
+          "loops": 1,
+          "cues": [
+            { "id": "suitprotocol.hold.enter", "anchor": { "kind": "station.entered", "stationId": "held" } },
+            { "id": "suitprotocol.stow.resume", "anchor": { "kind": "handoff.begin", "stationId": "stowed" } }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "suitprotocol.route.helmet.hold",
+      "name": "Suit Protocol - Hold Helmet",
+      "tags": ["suitprotocol", "helmet", "hold", "gesture"],
+      "playerControl": false,
+      "stages": [{
+        "transitionId": "held-to-stowed",
+        "path": ["held-to-stowed"],
+        "loops": 1,
+        "cues": [
+          { "id": "suitprotocol.hold.stow.resume", "anchor": { "kind": "handoff.begin", "stationId": "stowed" } }
+        ]
+      }]
+    }
+  ]
+}

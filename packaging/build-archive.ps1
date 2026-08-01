@@ -39,6 +39,19 @@ if (-not $Version) {
 }
 $versionLabel = if ($Tag) { "$Version-$Tag" } else { $Version }
 
+$routeRegenerator = Join-Path $repo 'authoring\regenerate.ps1'
+if (-not (Test-Path -LiteralPath $routeRegenerator -PathType Leaf)) {
+    Die "Route regeneration wrapper is missing: $routeRegenerator"
+}
+$studioDir = Join-Path (Split-Path $repo -Parent) 'OSF Web Services\sites\studio'
+if ((Test-Path -LiteralPath (Join-Path $studioDir 'package.json') -PathType Leaf) -and
+    (Test-Path -LiteralPath (Join-Path $studioDir 'scripts\compile-route.ts') -PathType Leaf)) {
+    Step 'Checking generated helmet route contract'
+    & $routeRegenerator -StudioDir $studioDir -Check
+} else {
+    Write-Warning "OSF Studio is absent at $studioDir; skipping generated route parity check."
+}
+
 if (-not $SkipBuild) {
     if (-not (Get-Command xmake -ErrorAction SilentlyContinue)) { Die 'xmake is not on PATH.' }
     $savedModsPath = $env:XSE_SF_MODS_PATH
@@ -95,8 +108,7 @@ try {
         'SFSE\Plugins\SuitProtocol\settings.json',
         'SFSE\Plugins\SuitProtocol\profiles.json',
         'SFSE\Plugins\SuitProtocol\profiles.example.json',
-        'OSF\SuitProtocol\suitprotocol.osf.json',
-        'OSF\SuitProtocol\helmet-hold.osf.json',
+        'OSF\SuitProtocol\suitprotocol.routes.osf.json',
         'OSF\SuitProtocol\CREDITS.txt',
         'OSF\SuitProtocol\Animations\helmet_equip.af',
         'OSF\SuitProtocol\Animations\helmet_unequip.af'
@@ -143,8 +155,7 @@ try {
 
     # Parse the strict scene JSON. Comment-bearing settings/profile files are
     # validated by the core test suite run above using the production parser.
-    Get-Content -LiteralPath (Join-Path $stage 'OSF\SuitProtocol\suitprotocol.osf.json') -Raw | ConvertFrom-Json | Out-Null
-    Get-Content -LiteralPath (Join-Path $stage 'OSF\SuitProtocol\helmet-hold.osf.json') -Raw | ConvertFrom-Json | Out-Null
+    Get-Content -LiteralPath (Join-Path $stage 'OSF\SuitProtocol\suitprotocol.routes.osf.json') -Raw | ConvertFrom-Json | Out-Null
 
     $required = @(
         'SFSE\Plugins\Suit Protocol.dll',

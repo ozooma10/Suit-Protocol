@@ -16,19 +16,17 @@ namespace SuitProtocol
 		std::string hideHelmetActorValue{
 			"ActorShouldHideSpacesuitHelmetCosmeticBreathable_AV"
 		};
-		std::string sealScene{ "suitprotocol.transition.seal" };
-		std::string unsealScene{ "suitprotocol.transition.unseal" };
-		std::string sealFromHoldScene{ "suitprotocol.transition.seal.from_hold" };
-		std::string manualUnsealHoldMaleScene{
-			"suitprotocol.transition.unseal_hold.male" };
-		std::string manualUnsealHoldFemaleScene{
-			"suitprotocol.transition.unseal_hold.female" };
-		std::string helmetHoldMaleScene{
-			"suitprotocol.gesture.helmet_hold.male" };
-		std::string helmetHoldFemaleScene{
-			"suitprotocol.gesture.helmet_hold.female" };
+		std::string sealScene{
+			"suitprotocol.route.helmet.stowed_to_head" };
+		std::string unsealScene{
+			"suitprotocol.route.helmet.head_to_stowed" };
+		std::string sealFromHoldScene{
+			"suitprotocol.route.helmet.held_to_head" };
+		std::string unsealHoldScene{
+			"suitprotocol.route.helmet.head_to_held" };
+		std::string helmetHoldScene{
+			"suitprotocol.route.helmet.hold" };
 	};
 
 	[[nodiscard]] Settings LoadSettings(const std::filesystem::path& a_path);
 }
-

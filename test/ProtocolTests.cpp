@@ -1029,13 +1029,16 @@ namespace
 		CHECK(runtime.startedTransitions[1].fromHelmetHold);
 	}
 
-	void TestHelmetHoldSceneUsesSharedUnityAstronautClip()
+	void TestGeneratedRouteDocumentShape()
 	{
 		const auto root = FindProjectRoot();
 		CHECK(!root.empty());
+
 		std::string text;
 		CHECK(ReadFileText(
-			root / "dist" / "OSF" / "SuitProtocol" / "helmet-hold.osf.json", text));
+			root / "dist" / "OSF" / "SuitProtocol" /
+				"suitprotocol.routes.osf.json",
+			text));
 		const auto document = nlohmann::json::parse(text);
 
 		CHECK(document["schema"] == 1);
@@ -1047,57 +1050,74 @@ namespace
 		CHECK(document["fade"] == false);
 		CHECK(document["camera"] == "none");
 		CHECK(document["inPlace"] == true);
-		CHECK(document["scenes"].size() == 4);
+		CHECK(document["roles"] == nlohmann::json::array({
+			{ { "name", "player" }, { "mask", "upperBody" } } }));
+		CHECK(document["scenes"].size() == 5);
+		CHECK(text.find("\"gender\"") == std::string::npos);
 
-		const auto findScene = [&](const std::string& a_id) -> const nlohmann::json& {
+		std::string sceneIDsText;
+		CHECK(ReadFileText(
+			root / "authoring" / "generated" / "scene-ids.json", sceneIDsText));
+		const auto sceneIDs = nlohmann::json::parse(sceneIDsText);
+		CHECK(sceneIDs.is_array());
+		CHECK(sceneIDs.size() == document["scenes"].size());
+
+		std::string settingsText;
+		CHECK(ReadFileText(
+			root / "dist" / "SFSE" / "Plugins" / "SuitProtocol" /
+				"settings.json",
+			settingsText));
+		const auto settings = nlohmann::json::parse(settingsText, nullptr, true, true);
+		const std::array<const char*, 5> settingKeys{
+			"sealScene", "sealFromHoldScene", "unsealScene",
+			"unsealHoldScene", "helmetHoldScene"
+		};
+		for (std::size_t index = 0; index < sceneIDs.size(); ++index) {
+			CHECK(document["scenes"][index]["id"] == sceneIDs[index]);
+			CHECK(settings["integration"][settingKeys[index]] == sceneIDs[index]);
+			const auto& clip = document["scenes"][index]["stages"][0]["clips"][0];
+			CHECK(clip.is_object());
+			CHECK(clip["file"].get<std::string>().find('/') != std::string::npos);
+		}
+
+		const auto findScene = [&](std::string_view a_id) -> const nlohmann::json& {
 			for (const auto& scene : document["scenes"]) {
-				if (scene["id"] == a_id) {
+				if (scene["id"].get_ref<const std::string&>() == a_id) {
 					return scene;
 				}
 			}
 			CHECK(false);
 			return document;
 		};
+		const auto countAction = [](const nlohmann::json& a_stage, std::string_view a_type) {
+			return std::count_if(
+				a_stage["action"].begin(), a_stage["action"].end(),
+				[&](const auto& action) {
+					return action["type"].template get_ref<const std::string&>() == a_type;
+				});
+		};
 
-		for (const std::string gender : { "male", "female" }) {
-			const std::string nativeClip = "meshes/actors/human/animations/furniture/unityastronaut/female/idle.af";
+		const auto& carried = findScene(
+			"suitprotocol.route.helmet.head_to_held");
+		CHECK(carried["stages"].size() == 2);
+		const auto& carriedFrom = carried["stages"][0];
+		const auto& carriedTo = carried["stages"][1];
+		CHECK(countAction(carriedFrom, "osf.prop.attach") == 1);
+		CHECK(countAction(carriedFrom, "osf.prop.destroy") == 0);
+		CHECK(carriedTo["loops"] == 1);
+		CHECK(countAction(carriedTo, "osf.prop.attach") == 1);
+		CHECK(countAction(carriedTo, "osf.prop.destroy") == 1);
+		CHECK(carriedTo["action"][0]["at"] == 0.0);
 
-			const auto& gesture = findScene(
-				"suitprotocol.gesture.helmet_hold." + gender);
-			CHECK(gesture["roles"][0]["gender"] == gender);
-			CHECK(gesture["roles"][0]["mask"] == "upperBody");
-			CHECK(gesture["playerControl"] == false);
-			CHECK(gesture["stages"].size() == 1);
-			const auto& gestureStage = gesture["stages"][0];
-			CHECK(gestureStage["clips"][0] == nativeClip);
-			CHECK(gestureStage["action"][0]["rotation"] ==
-				nlohmann::json::array({ 0.0, 0.0, 0.0 }));
-			CHECK(gestureStage["cue"][0]["id"] ==
-				"suitprotocol.hold.stow.resume");
+		auto firstAttach = carriedFrom["action"][0];
+		auto secondAttach = carriedTo["action"][0];
+		firstAttach.erase("at");
+		secondAttach.erase("at");
+		CHECK(firstAttach == secondAttach);
 
-			const auto& contextual = findScene(
-				"suitprotocol.transition.unseal_hold." + gender);
-			CHECK(contextual["roles"][0]["gender"] == gender);
-			CHECK(contextual["roles"][0]["mask"] == "upperBody");
-			CHECK(contextual["stages"].size() == 2);
-			const auto& unsealStage = contextual["stages"][0];
-			const auto& holdStage = contextual["stages"][1];
-			CHECK(unsealStage["clips"][0]["file"] ==
-				"OSF/SuitProtocol/Animations/helmet_unequip.af");
-			CHECK(unsealStage["action"].size() == 1);
-			CHECK(unsealStage["action"][0]["prop"] == "helmet");
-			CHECK(unsealStage["action"][0]["rotation"] ==
-				nlohmann::json::array({ 0.0, 0.0, 0.0 }));
-			CHECK(holdStage["clips"][0]["file"] == nativeClip);
-			CHECK(holdStage["action"][0]["type"] == "osf.prop.attach");
-			CHECK(holdStage["action"][0]["prop"] == "helmet");
-			CHECK(holdStage["action"][0]["rotation"] ==
-				nlohmann::json::array({ 0.0, 0.0, 0.0 }));
-			CHECK(holdStage["cue"][0]["id"] == "suitprotocol.hold.enter");
-			CHECK(holdStage["cue"][1]["id"] == "suitprotocol.stow.resume");
-			CHECK(holdStage["action"][1]["type"] == "osf.prop.destroy");
-			CHECK((0.995 - 0.97) * 4.7 >= 0.1);
-		}
+		const auto& hold = findScene("suitprotocol.route.helmet.hold");
+		CHECK(hold["stages"].size() == 1);
+		CHECK(hold["stages"][0]["loops"] == 1);
 	}
 	void TestStaleCueIsIgnored()
 	{
@@ -1282,82 +1302,80 @@ namespace
 		              std::array<float, 3>{ -0.0084F, 0.1284F, -0.2235F }));
 	}
 
-	void TestScenePropHandoffsUseNativeLaneOrdering()
+	void TestGeneratedRouteLaneOrdering()
 	{
 		const auto root = FindProjectRoot();
 		CHECK(!root.empty());
 
 		std::ifstream stream{
-			root / "dist" / "OSF" / "SuitProtocol" / "suitprotocol.osf.json"
+			root / "dist" / "OSF" / "SuitProtocol" /
+				"suitprotocol.routes.osf.json"
 		};
 		CHECK(stream.good());
 
 		nlohmann::json document;
 		stream >> document;
-
-		// Helmet gestures run only while drawn/aimed weapons are blocked, so OSF
-		// must leave the player's equipped primary weapon alone for these scenes.
 		CHECK(document.at("clearHeldItems") == false);
 
-		// OSF executes actions before cues at a shared authored mark and invokes
-		// native callbacks inline. Keep the animated prop alive for 100 ms after
-		// the replacement becomes visible as a renderer-facing overlap, not as
-		// compensation for callback latency.
+		// OSF executes actions before cues at a shared mark. Every generated
+		// destroy must retain the animated prop for at least 100 ms after the
+		// latest replacement cue in that stage.
 		constexpr double kMinimumRenderOverlapSeconds = 0.1;
+		std::size_t destroyCount = 0;
+		for (const auto& scene : document.at("scenes")) {
+			for (const auto& stage : scene.at("stages")) {
+				CHECK(stage.at("clips").size() == 1);
+				const auto& clip = stage.at("clips").at(0);
+				CHECK(clip.is_object());
+				const double stageSeconds = clip.at("sec").get<double>();
+				CHECK(stageSeconds > 0.0);
 
-		const auto checkHandoff =
-			[&](const char* a_sceneID, const char* a_cueID) {
-				const nlohmann::json* stage = nullptr;
-				for (const auto& scene : document.at("scenes")) {
-					if (scene.at("id") == a_sceneID) {
-						stage = &scene.at("stages").at(0);
-						break;
+				const auto actions = stage.value("action", nlohmann::json::array());
+				const auto cues = stage.value("cue", nlohmann::json::array());
+				double previousActionAt = -1.0;
+				for (const auto& action : actions) {
+					const double actionAt = action.at("at").get<double>();
+					CHECK(actionAt >= previousActionAt);
+					previousActionAt = actionAt;
+					if (action.at("type") != "osf.prop.destroy") {
+						continue;
 					}
-				}
-				CHECK(stage != nullptr);
 
-				double destroyAt = -1.0;
-				for (const auto& action : stage->at("action")) {
-					if (action.at("type") == "osf.prop.destroy" &&
-					    action.at("prop") == "helmet") {
-						destroyAt = action.at("at").get<double>();
-						break;
+					++destroyCount;
+					double replacementAt = -1.0;
+					for (const auto& cue : cues) {
+						if (!cue.at("at").is_number()) {
+							continue;
+						}
+						const double cueAt = cue.at("at").get<double>();
+						if (cueAt <= actionAt) {
+							replacementAt = std::max(replacementAt, cueAt);
+						}
 					}
+					CHECK(replacementAt >= 0.0);
+					CHECK(
+						(actionAt - replacementAt) * stageSeconds >=
+						kMinimumRenderOverlapSeconds - 1e-6);
 				}
-				CHECK(destroyAt >= 0.0);
 
-				double cueAt = -1.0;
-				for (const auto& cue : stage->at("cue")) {
-					if (cue.at("id") == a_cueID) {
-						cueAt = cue.at("at").get<double>();
-						break;
+				double previousCueAt = -1.0;
+				for (const auto& cue : cues) {
+					if (!cue.at("at").is_number()) {
+						continue;
 					}
+					const double cueAt = cue.at("at").get<double>();
+					CHECK(cueAt >= previousCueAt);
+					previousCueAt = cueAt;
 				}
-				CHECK(cueAt >= 0.0);
+			}
+		}
+		CHECK(destroyCount == 5);
 
-				const double stageSeconds =
-					stage->at("clips").at(0).at("sec").get<double>();
-				CHECK(
-					(destroyAt - cueAt) * stageSeconds >=
-					kMinimumRenderOverlapSeconds - 1e-6);
-			};
-
-		checkHandoff(
-			"suitprotocol.transition.seal",
-			"suitprotocol.helmet.show_head");
-		checkHandoff(
-			"suitprotocol.transition.seal.from_hold",
-			"suitprotocol.helmet.show_head");
-		checkHandoff(
-			"suitprotocol.transition.unseal",
-			"suitprotocol.stow.handoff");
-
-		// The unequip prop attaches at the same authored mark that hides the real
-		// helmet. OSF's action-before-cue lane order guarantees the proxy exists
-		// when the synchronous native callback changes helmet presentation.
+		// On the composed automatic unseal, the action lane must create the OSF
+		// prop at the exact mark where the cue lane hides the equipped helmet.
 		const nlohmann::json* unsealStage = nullptr;
 		for (const auto& scene : document.at("scenes")) {
-			if (scene.at("id") == "suitprotocol.transition.unseal") {
+			if (scene.at("id") == "suitprotocol.route.helmet.head_to_stowed") {
 				unsealStage = &scene.at("stages").at(0);
 				break;
 			}
@@ -1373,20 +1391,54 @@ namespace
 			}
 		}
 		double hideAt = -1.0;
-		double commitAt = -1.0;
 		for (const auto& cue : unsealStage->at("cue")) {
 			if (cue.at("id") == "suitprotocol.helmet.hide_head") {
 				hideAt = cue.at("at").get<double>();
-			} else if (cue.at("id") == "suitprotocol.transition.commit") {
-				commitAt = cue.at("at").get<double>();
+				break;
 			}
 		}
 		CHECK(attachAt >= 0.0);
 		CHECK(std::fabs(hideAt - attachAt) <= 1e-6);
-		CHECK(std::fabs(commitAt - hideAt) <= 1e-6);
-		const double unsealSeconds =
-			unsealStage->at("clips").at(0).at("sec").get<double>();
-		CHECK(std::fabs(hideAt * unsealSeconds * 30.0 - 24.0) <= 0.01);
+	}
+
+	void TestProfilesDefaultMatchesRouteDerivedValues()
+	{
+		const auto root = FindProjectRoot();
+		CHECK(!root.empty());
+
+		HelmetProfileSet profiles;
+		std::string error;
+		CHECK(profiles.Load(
+			root / "dist" / "SFSE" / "Plugins" / "SuitProtocol" /
+				"profiles.json",
+			error));
+		CHECK(error.empty());
+
+		std::ifstream stream{
+			root / "authoring" / "generated" / "profiles-default.json"
+		};
+		CHECK(stream.good());
+		nlohmann::json generated;
+		stream >> generated;
+		const auto& expected = generated.at("default");
+		CHECK(!expected.contains("stowAttachment"));
+
+		const auto& attachment = expected.at("handoffAttachment");
+		const auto& fallback = profiles.Fallback();
+		CHECK(attachment.at("node") == fallback.handoff.node);
+		for (std::size_t index = 0; index < 3; ++index) {
+			CHECK(std::fabs(
+				attachment.at("position").at(index).get<double>() -
+				static_cast<double>(fallback.handoff.position[index])) <= 1e-5);
+			CHECK(std::fabs(
+				attachment.at("rotation").at(index).get<double>() -
+				static_cast<double>(fallback.handoff.rotation[index])) <= 1e-5);
+		}
+		CHECK(std::fabs(
+			attachment.at("scale").get<double>() -
+			static_cast<double>(fallback.handoff.scale)) <= 1e-5);
+		CHECK(expected.at("handoffHoldMs") == fallback.handoffHoldMs);
+		CHECK(expected.at("handoffSettleMs") == fallback.handoffSettleMs);
 	}
 
 	// The `default` block is the whole point of the live-reload tuning loop: on a
@@ -1571,8 +1623,8 @@ namespace
 		  },
 		  "integration": {
 		    "hideHelmetActorValue": "ActorShouldHideSpacesuitHelmetCosmeticBreathable_AV",
-		    "sealScene": "suitprotocol.transition.seal",
-		    "unsealScene": "suitprotocol.transition.unseal"
+		    "sealScene": "suitprotocol.route.helmet.stowed_to_head",
+		    "unsealScene": "suitprotocol.route.helmet.head_to_stowed"
 		  }
 		})json",
 			nullptr, true, true);
@@ -1594,8 +1646,8 @@ namespace
 		  "proxy": { "profilesFile": "Data/SFSE/Plugins/SuitProtocol/profiles.json" },
 		  "integration": {
 		    "hideHelmetActorValue": "ActorShouldHideSpacesuitHelmetCosmeticBreathable_AV",
-		    "sealScene": "suitprotocol.transition.seal",
-		    "unsealScene": "suitprotocol.transition.unseal"
+		    "sealScene": "suitprotocol.route.helmet.stowed_to_head",
+		    "unsealScene": "suitprotocol.route.helmet.head_to_stowed"
 		  }
 		})json",
 			nullptr, true, true);
@@ -1622,18 +1674,16 @@ namespace
 		CHECK(document["proxy"]["profilesHotReload"] == true);
 		CHECK(document["integration"]["hideHelmetActorValue"] ==
 			"ActorShouldHideSpacesuitHelmetCosmeticBreathable_AV");
-		CHECK(document["integration"]["sealScene"] == "suitprotocol.transition.seal");
-		CHECK(document["integration"]["unsealScene"] == "suitprotocol.transition.unseal");
+		CHECK(document["integration"]["sealScene"] ==
+			"suitprotocol.route.helmet.stowed_to_head");
+		CHECK(document["integration"]["unsealScene"] ==
+			"suitprotocol.route.helmet.head_to_stowed");
 		CHECK(document["integration"]["sealFromHoldScene"] ==
-			"suitprotocol.transition.seal.from_hold");
-		CHECK(document["integration"]["manualUnsealHoldMaleScene"] ==
-			"suitprotocol.transition.unseal_hold.male");
-		CHECK(document["integration"]["manualUnsealHoldFemaleScene"] ==
-			"suitprotocol.transition.unseal_hold.female");
-		CHECK(document["integration"]["helmetHoldMaleScene"] ==
-			"suitprotocol.gesture.helmet_hold.male");
-		CHECK(document["integration"]["helmetHoldFemaleScene"] ==
-			"suitprotocol.gesture.helmet_hold.female");
+			"suitprotocol.route.helmet.held_to_head");
+		CHECK(document["integration"]["unsealHoldScene"] ==
+			"suitprotocol.route.helmet.head_to_held");
+		CHECK(document["integration"]["helmetHoldScene"] ==
+			"suitprotocol.route.helmet.hold");
 	}
 
 	// The schema defaults are now the ONLY source of truth for every tunable, so
@@ -2275,8 +2325,7 @@ int main()
 		TestSealRequestEndsHelmetHoldBeforeTransition);
 	Run("TestManualHoldCountermandSealsDirectlyFromHand",
 		TestManualHoldCountermandSealsDirectlyFromHand);
-	Run("TestHelmetHoldSceneUsesSharedUnityAstronautClip",
-		TestHelmetHoldSceneUsesSharedUnityAstronautClip);
+	Run("TestGeneratedRouteDocumentShape", TestGeneratedRouteDocumentShape);
 	Run("TestStaleCueIsIgnored", TestStaleCueIsIgnored);
 	Run("TestPersistentStowFollowsReconciledState", TestPersistentStowFollowsReconciledState);
 	Run("TestLoadingSuspendsStowUntilReconciliation", TestLoadingSuspendsStowUntilReconciliation);
@@ -2285,7 +2334,9 @@ int main()
 	Run("TestHelmetProfilesLoadLegacyStowPlacement", TestHelmetProfilesLoadLegacyStowPlacement);
 	Run("TestDefaultHelmetProfileUsesNativeStowAxes", TestDefaultHelmetProfileUsesNativeStowAxes);
 	Run("TestAuthoringSourcesMatchDefaultProfile", TestAuthoringSourcesMatchDefaultProfile);
-	Run("TestScenePropHandoffsUseNativeLaneOrdering", TestScenePropHandoffsUseNativeLaneOrdering);
+	Run("TestGeneratedRouteLaneOrdering", TestGeneratedRouteLaneOrdering);
+	Run("TestProfilesDefaultMatchesRouteDerivedValues",
+		TestProfilesDefaultMatchesRouteDerivedValues);
 	Run("TestHelmetProfilesDefaultBlockRehomesFallback", TestHelmetProfilesDefaultBlockRehomesFallback);
 	Run("TestRejectedHelmetProfileLoadKeepsPreviousValues", TestRejectedHelmetProfileLoadKeepsPreviousValues);
 	Run("TestShippedProfilesFileCarriesADefaultBlock", TestShippedProfilesFileCarriesADefaultBlock);

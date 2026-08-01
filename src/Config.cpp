@@ -56,10 +56,8 @@ namespace SuitProtocol
 				ReadValue(*it, "sealScene", settings.sealScene);
 				ReadValue(*it, "unsealScene", settings.unsealScene);
 				ReadValue(*it, "sealFromHoldScene", settings.sealFromHoldScene);
-				ReadValue(*it, "manualUnsealHoldMaleScene", settings.manualUnsealHoldMaleScene);
-				ReadValue(*it, "manualUnsealHoldFemaleScene", settings.manualUnsealHoldFemaleScene);
-				ReadValue(*it, "helmetHoldMaleScene", settings.helmetHoldMaleScene);
-				ReadValue(*it, "helmetHoldFemaleScene", settings.helmetHoldFemaleScene);
+				ReadValue(*it, "unsealHoldScene", settings.unsealHoldScene);
+				ReadValue(*it, "helmetHoldScene", settings.helmetHoldScene);
 			}
 		} catch (const std::exception& e) {
 			REX::ERROR("[Config] failed to parse '{}': {}", a_path.string(), e.what());

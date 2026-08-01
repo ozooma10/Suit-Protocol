@@ -48,12 +48,13 @@ target("Suit Protocol")
             return
         end
 
-        -- This release retired the OSF -> Papyrus -> native scene-event bridge.
-        -- Copy-only deploys do not remove vanished dist files, so clean the two
-        -- legacy artifacts explicitly during migration.
+        -- Copy-only deploys do not remove vanished dist files. Clean retired
+        -- bridge and hand-authored scene artifacts explicitly during migration.
         for _, legacy in ipairs({
             "Scripts/SuitProtocol_OSFBridge.pex",
-            "Scripts/Source/SuitProtocol_OSFBridge.psc"
+            "Scripts/Source/SuitProtocol_OSFBridge.psc",
+            "OSF/SuitProtocol/suitprotocol.osf.json",
+            "OSF/SuitProtocol/helmet-hold.osf.json"
         }) do
             os.tryrm(path.join(dataroot, legacy))
         end
@@ -96,4 +97,3 @@ target("suit-protocol-test")
               "src/Util/FrameProfiler.cpp",
               "test/ProtocolTests.cpp")
     add_includedirs("src")
-

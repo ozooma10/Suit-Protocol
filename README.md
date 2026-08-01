@@ -121,9 +121,9 @@ block is the placement every helmet without its own entry uses — on a stock
 install, every helmet — and entries under `profiles` inherit it and override
 only the fields they name. Without the file, the built-in Read-the-Room-style
 `C_Hips` placement applies. See `profiles.example.json` for the schema. The
-animation prop's `R_AnimObject1` transform is authored in `suitprotocol.osf.json`,
-because that object belongs to OSF's scene rather than to the persistent
-profile owner.
+animation prop's `R_AnimObject1` transform is authored through the checked-in
+route export and generated `suitprotocol.routes.osf.json`, because that object
+belongs to OSF's scene rather than to the persistent profile owner.
 
 For a clean animated handoff, the profile can also declare
 `handoffAttachment`, `handoffHoldMs`, and `handoffSettleMs`.
@@ -197,11 +197,9 @@ over it.
 `proxy.profilesFile`, `proxy.profilesHotReload`,
 `integration.hideHelmetActorValue`, `integration.sealScene`,
 `integration.unsealScene`, `integration.sealFromHoldScene`,
-`integration.manualUnsealHoldMaleScene`,
-`integration.manualUnsealHoldFemaleScene`, `integration.helmetHoldMaleScene`,
-and `integration.helmetHoldFemaleScene`. They are read once at startup and cannot
-change while the game runs. (`profilesHotReload` governs whether the
-*profiles* file is re-read live; the setting itself is not.)
+`integration.unsealHoldScene`, and `integration.helmetHoldScene`. They are read
+once at startup and cannot change while the game runs. (`profilesHotReload`
+governs whether the *profiles* file is re-read live; the setting itself is not.)
 
 Every other key moved to the in-game OSF UI settings menu under **Suit
 Protocol** (mod id `osf.suit-protocol`), which is the sole owner of the control

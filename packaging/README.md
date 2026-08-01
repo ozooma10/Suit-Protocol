@@ -11,6 +11,10 @@ The script performs a pinned ReleaseDebug build, runs the core tests, compiles
 public release allowlist, verifies the final ZIP entry-for-entry, and writes the
 archive plus SHA-256 under `packaging/out/`.
 
+When the sibling OSF Studio checkout is available, packaging first runs
+`authoring\regenerate.ps1 -Check` and rejects stale route outputs. A standalone
+release checkout prints an explicit warning when Studio is absent.
+
 Useful options:
 
 ```powershell

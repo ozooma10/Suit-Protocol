@@ -70,7 +70,8 @@ STOW_IDLE_NODE_MATRIX = (
     (0.0, 0.0, 0.0, 1.0),
 )
 
-# suitprotocol.osf.json cue times converted to a 0..98, 30-fps clip.
+# Legacy Blender preview markers on the retimed 0..98, 30-fps clip. Runtime
+# route frames are authored and compiled separately.
 UNSEAL_HAND_FRAME = 24
 UNSEAL_HEAD_FRAME = 36
 UNSEAL_STOW_FRAME = 89
@@ -588,7 +589,7 @@ WHAT IS ALREADY SET UP
 - Starfield export skeleton: object "{DEFORM_RIG}".
 - Exact Constellation suit and helmet geometry at game scale.
 - Current unequip animation on the control rig.
-- Runtime cue markers from suitprotocol.osf.json.
+- Legacy preview markers for the route handoff workflow.
 
 HOW TO ANIMATE
 1. Select "{CONTROL_RIG}" and enter Pose Mode.

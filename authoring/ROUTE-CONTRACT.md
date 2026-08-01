@@ -1,0 +1,500 @@
+# Suit Protocol compiled helmet-route contract
+
+Status: current generated clean-break contract for M2. This document is normative
+for the Studio route compiler and describes the checked-in Suit Protocol inputs and
+outputs. Suit Protocol now loads the five generated scene IDs from
+`suitprotocol.routes.osf.json`; the two hand-authored scene documents are retired.
+
+## Purpose
+
+Studio owns the generic Head / Held / Stowed prop route. A Suit-owned adapter
+manifest gives that route its runtime vocabulary and selects the five scenes Suit
+Protocol needs. The compiler combines those two inputs into one deterministic OSF
+scene document.
+
+This is a clean break at the scene-ID and settings boundary. The old seven IDs are
+deleted rather than aliased, while the existing cue IDs remain stable so
+`Protocol::OnCue` does not change.
+
+## Generated document envelope
+
+The only runtime scene document is:
+
+`Data/OSF/SuitProtocol/suitprotocol.routes.osf.json`
+
+It has these document-level properties:
+
+- `schema: 1`, `unlisted: true`, `camera: "none"`, and `inPlace: true`.
+- `stripActors: false`, `clearHeldItems: false`, `lockPlayer: false`, and
+  `fade: false` preserve the current gameplay integration.
+- One document-level role named `player`, with `mask: "upperBody"` and no
+  `gender` selector.
+- No `clipRoot`. Every clip reference is a normalized, Data-relative full game
+  path supplied by the route export.
+- Exactly the five scene IDs below. There are no gendered duplicates and no old-ID
+  aliases.
+- Stable serialization: fixed key order, two-space indentation, LF line endings,
+  one trailing newline, and no timestamps or machine-local paths.
+
+## Five-scene set
+
+Scene names describe the path Suit Protocol requests, not a new persistent runtime
+state. In particular, Held remains a transient presentation state in M2; the native
+protocol still converges to Sealed or Unsealed.
+
+| Scene ID | Native selection | Compiled route behavior |
+|---|---|---|
+| `suitprotocol.route.helmet.stowed_to_head` | Seal when no held-helmet handoff is active | Composed Stowed -> Held -> Head path. Suspend the persistent stow when the OSF prop takes over, reveal the equipped helmet and commit together, then retain the OSF prop for the renderer overlap before destroying it. |
+| `suitprotocol.route.helmet.held_to_head` | Seal after a manual-unseal hold or stand-alone hold is countermanded | Held -> Head path. The OSF prop is present from scene entry; reveal and commit together, then destroy it only after the overlap. |
+| `suitprotocol.route.helmet.head_to_stowed` | Non-manual unseal | Composed Head -> Held -> Stowed path. Attach the OSF prop before hiding the equipped helmet, commit at that same mark, begin the native stow handoff at the authored stow mark, then destroy the OSF prop after the overlap. |
+| `suitprotocol.route.helmet.head_to_held` | Manual unseal | Head -> Held followed by the finite hold/stow completion used by today's `unseal_hold` scene. `carryPropForward` keeps ownership visually continuous across the stage boundary; Held entry is reported, then the persistent stow resumes before the OSF prop is destroyed. The scene ultimately converges to native Unsealed/Stowed even though the ID names its primary edge. |
+| `suitprotocol.route.helmet.hold` | Stand-alone helmet-hold gesture while already unsealed | Finite Stowed -> Held -> Stowed presentation. The persistent stow is already suspended by the native caller. Resume it before destroying the OSF prop so the scene ends with the normal persistent stow visible. |
+
+Every manifest-declared finite hold stage uses `loops: 1`. An unbounded
+`loops: 0` hold is outside this M2 contract.
+
+## Semantic anchors and Suit cues
+
+The compiler derives generic anchors from route topology. It must not contain
+`suitprotocol.*` strings. The Suit adapter binds the existing opaque cue IDs to an
+anchor occurrence in a particular scene/path.
+
+| Semantic anchor | Meaning |
+|---|---|
+| `start` / `end` | Start or end of the selected scene stage. |
+| `prop.attached` | The generated `osf.prop.attach` action has taken ownership of the scene-local prop. |
+| `prop.destroyed` | The generated `osf.prop.destroy` action releases the scene-local prop. |
+| `source.hidden` | Ownership event on an edge leaving `equipped-armor`; the real helmet may now be hidden. |
+| `destination.shown` | Ownership event on an edge arriving at `equipped-armor`; the real helmet may now be shown. |
+| `handoff.begin` | Ownership event on an edge arriving at `socket-clone`; Suit Protocol may create/reveal its persistent clone. |
+| `station.entered` / `station.exiting` | Entry to or exit from the selected route station. The manifest must name the station when the path has more than one occurrence. |
+
+The adapter bindings are:
+
+| Scene scope | Suit cue ID | Bound anchor | Native meaning |
+|---|---|---|---|
+| `stowed_to_head`, `held_to_head` | `suitprotocol.stow.suspend` | `prop.attached` | Hide (or idempotently keep hidden) the persistent stow only once the animated prop exists. |
+| `stowed_to_head`, `held_to_head` | `suitprotocol.audio.seal` | `destination.shown(head)` | Preserve the existing seal audio cue namespace. |
+| `stowed_to_head`, `held_to_head` | `suitprotocol.helmet.show_head` | `destination.shown(head)` | Show the real equipped helmet. |
+| `stowed_to_head`, `held_to_head` | `suitprotocol.transition.commit` | `destination.shown(head)` | Commit the native transaction to Sealed. |
+| `head_to_stowed`, `head_to_held` | `suitprotocol.audio.unseal` | `source.hidden(head)` | Preserve the existing unseal audio cue namespace. |
+| `head_to_stowed`, `head_to_held` | `suitprotocol.helmet.hide_head` | `source.hidden(head)` | Hide the real equipped helmet only after the OSF attach action at this mark. |
+| `head_to_stowed`, `head_to_held` | `suitprotocol.transition.commit` | `source.hidden(head)` | Commit the native transaction to Unsealed. |
+| `head_to_stowed` | `suitprotocol.stow.handoff` | `handoff.begin(stowed)` | Begin the profiled native handoff/settle sequence. |
+| `head_to_held` | `suitprotocol.hold.enter` | `station.entered(held)` | Mark the active transition as holding the helmet for countermand routing. |
+| `head_to_held` | `suitprotocol.stow.resume` | `handoff.begin(stowed)` | Reveal the persistent stow near the end of the finite hold. |
+| `hold` | `suitprotocol.hold.stow.resume` | `handoff.begin(stowed)` | Reveal the persistent stow near the end of the stand-alone gesture. |
+
+`prop.attached` and `prop.destroyed` normally produce action-lane entries rather
+than Suit cues. At a shared numeric mark, OSF executes the action lane before the cue
+lane. This ordering is required: on a Head exit the OSF proxy must exist before
+`suitprotocol.helmet.hide_head` synchronously hides the real helmet.
+
+Each required cue appears once per applicable scene occurrence. Reusing a cue ID in
+different scenes is intentional; duplicating it within the same anchor occurrence is
+an error.
+
+## Canonical timing
+
+Clip metadata is converted to integer frame duration before any mark is emitted:
+
+```text
+durationFrames = round(durationSeconds * fps)
+at             = round4(frame / durationFrames)
+round4(x)       = decimal rounding to four places
+```
+
+Frames are zero-based authored marks and `durationFrames` is the final-frame
+denominator. For example, frame 24 of a 3.3-second clip at 30 fps is
+`round4(24 / 99) = 0.2424`.
+
+The destroy frame is derived, not independently authored:
+
+```text
+destroyFrame = eventFrame + holdFrames
+destroyAt    = min(0.9999, round4(destroyFrame / durationFrames))
+```
+
+The compiler must reject the scene if clamping leaves less than 0.100 seconds
+between the replacement/handoff cue and prop destruction. The shipped route uses
+`holdFrames: 4` at 30 fps (133 ms), so the new destroy marks are one frame later
+than today's approximately 100 ms marks by design.
+
+All other numeric lane positions must be finite and in `[0, 1)`. Lifecycle strings
+such as `"enter"` are allowed only where the OSF schema explicitly accepts them; they
+do not bypass the frame formula for authored route events.
+
+## Contract invariants
+
+The generated result is invalid unless all of these hold:
+
+1. Route paths are continuous: each edge's destination is the next edge's source,
+   and every referenced station and transition exists exactly once.
+2. Every referenced transition has a bound clip with a non-empty normalized game
+   path, a finite positive duration, and `durationFrames >= 1`.
+3. The document contains exactly the five IDs above, one `player` role, the
+   `upperBody` mask, no gender selector, and no `clipRoot`.
+4. `osf.prop.attach` uses the route's role and prop ID, an `equippedArmor` source
+   with the route's keyword fallbacks, the destination carrier node and three-number
+   position/rotation arrays, and a finite scale in `(0, 10]`.
+5. Every Head-exit attach mark equals the `source.hidden(head)` mark. OSF's
+   action-before-cue ordering is part of this safety invariant.
+6. A prop destroy follows the cue that makes its replacement visible by at least
+   0.100 seconds after four-place rounding and any `< 1.0` clamp.
+7. `carryPropForward` suppresses the first stage's destroy and emits a stage-2
+   attach at `0.0`. The prop ID and payload remain identical across the boundary.
+8. `suitprotocol.transition.commit` shares the exact mark with
+   `helmet.show_head` or `helmet.hide_head`; it is emitted once and never after the
+   associated prop has been destroyed.
+9. All holds are finite (`loops: 1`), player control remains disabled, and the
+   document-level no-strip/no-clear/no-lock/no-fade policy is preserved.
+10. Serialization is deterministic. Recompiling identical route export and manifest
+    bytes produces identical contract and verification sidecars.
+
+The route's `edgeBlends` remain authored data but are not emitted by the M2 scene
+compiler. Suit Protocol continues to request `blendIn = 0.25`; changing that is a
+separate contract decision.
+
+## Manifest boundary
+
+The checked-in `authoring/helmet-route.export.json` is generic Studio output. It
+owns:
+
+- the route definition/version and saved route;
+- Head/Held/Stowed ownership topology and station sockets;
+- transition clip bindings, game paths, durations, and optional hashes;
+- authored `eventFrame`, `holdFrames`, `edgeBlends`, role, prop ID, equipped-armor
+  keywords, and Suit handoff hold/settle timings.
+
+The checked-in `authoring/helmet-route.manifest.json` is the Suit adapter. It owns:
+
+- the five Suit scene IDs and their ordered path/stage composition;
+- opaque Suit cue-ID to semantic-anchor bindings;
+- `carryPropForward` where a prop crosses a stage boundary;
+- the acknowledged stow-pickup `attachOverride` at frame 10 in
+  `stowed_to_head`;
+- the acknowledged composed `head_to_stowed` handoff-event remap at frame 89;
+- human-readable `notes` explaining both exceptional frame overrides.
+
+Those two frame values are adapter facts required to preserve today's composed-clip
+behavior. They are not generic route defaults and must not be hidden in compiler
+code. Any future exception likewise requires an explicit manifest field and note.
+
+### Normative manifest shape
+
+The B2 compiler consumes this version-1, strict-JSON shape. Field names and stage
+mapping are part of the contract; Suit Protocol checks in the values below as
+`authoring/helmet-route.manifest.json`.
+
+```json
+{
+  "schemaVersion": 1,
+  "kind": "prop-route-compile-manifest",
+  "document": {
+    "schema": 1,
+    "name": "Suit Protocol - Helmet Routes",
+    "unlisted": true,
+    "stripActors": false,
+    "clearHeldItems": false,
+    "lockPlayer": false,
+    "fade": false,
+    "camera": "none",
+    "inPlace": true,
+    "roles": [
+      {
+        "name": "player",
+        "mask": "upperBody"
+      }
+    ]
+  },
+  "scenes": [
+    {
+      "id": "suitprotocol.route.helmet.stowed_to_head",
+      "name": "Suit Protocol - Stowed to Head",
+      "tags": ["suitprotocol", "helmet", "seal"],
+      "playerControl": false,
+      "stages": [
+        {
+          "transitionId": "held-to-head",
+          "path": ["stowed-to-held", "held-to-head"],
+          "attachOverride": {
+            "frame": 10,
+            "notes": "The shipped equip clip represents the composed stowed-to-head path; frame 10 preserves the existing stow-to-OSF pickup mark."
+          },
+          "cues": [
+            {
+              "id": "suitprotocol.stow.suspend",
+              "anchor": {"kind": "prop.attached"}
+            },
+            {
+              "id": "suitprotocol.helmet.show_head",
+              "anchor": {"kind": "destination.shown", "stationId": "head"}
+            },
+            {
+              "id": "suitprotocol.transition.commit",
+              "anchor": {"kind": "destination.shown", "stationId": "head"}
+            },
+            {
+              "id": "suitprotocol.audio.seal",
+              "anchor": {"kind": "destination.shown", "stationId": "head"}
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "suitprotocol.route.helmet.held_to_head",
+      "name": "Suit Protocol - Held to Head",
+      "tags": ["suitprotocol", "helmet", "seal", "hold", "manual"],
+      "playerControl": false,
+      "stages": [
+        {
+          "transitionId": "held-to-head",
+          "path": ["held-to-head"],
+          "cues": [
+            {
+              "id": "suitprotocol.stow.suspend",
+              "anchor": {"kind": "prop.attached"}
+            },
+            {
+              "id": "suitprotocol.helmet.show_head",
+              "anchor": {"kind": "destination.shown", "stationId": "head"}
+            },
+            {
+              "id": "suitprotocol.transition.commit",
+              "anchor": {"kind": "destination.shown", "stationId": "head"}
+            },
+            {
+              "id": "suitprotocol.audio.seal",
+              "anchor": {"kind": "destination.shown", "stationId": "head"}
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "suitprotocol.route.helmet.head_to_stowed",
+      "name": "Suit Protocol - Head to Stowed",
+      "tags": ["suitprotocol", "helmet", "unseal"],
+      "playerControl": false,
+      "stages": [
+        {
+          "transitionId": "head-to-held",
+          "path": ["head-to-held", "held-to-stowed"],
+          "eventRemap": {
+            "transitionId": "held-to-stowed",
+            "frame": 89,
+            "notes": "The shipped unequip clip represents the composed head-to-stowed path; frame 89 preserves the existing OSF-to-native stow handoff mark."
+          },
+          "cues": [
+            {
+              "id": "suitprotocol.audio.unseal",
+              "anchor": {"kind": "source.hidden", "stationId": "head"}
+            },
+            {
+              "id": "suitprotocol.helmet.hide_head",
+              "anchor": {"kind": "source.hidden", "stationId": "head"}
+            },
+            {
+              "id": "suitprotocol.transition.commit",
+              "anchor": {"kind": "source.hidden", "stationId": "head"}
+            },
+            {
+              "id": "suitprotocol.stow.handoff",
+              "anchor": {"kind": "handoff.begin", "stationId": "stowed"}
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "suitprotocol.route.helmet.head_to_held",
+      "name": "Suit Protocol - Head to Held",
+      "tags": ["suitprotocol", "helmet", "unseal", "hold", "manual"],
+      "playerControl": false,
+      "stages": [
+        {
+          "transitionId": "head-to-held",
+          "path": ["head-to-held"],
+          "carryPropForward": true,
+          "cues": [
+            {
+              "id": "suitprotocol.audio.unseal",
+              "anchor": {"kind": "source.hidden", "stationId": "head"}
+            },
+            {
+              "id": "suitprotocol.helmet.hide_head",
+              "anchor": {"kind": "source.hidden", "stationId": "head"}
+            },
+            {
+              "id": "suitprotocol.transition.commit",
+              "anchor": {"kind": "source.hidden", "stationId": "head"}
+            }
+          ]
+        },
+        {
+          "transitionId": "held-to-stowed",
+          "path": ["held-to-stowed"],
+          "loops": 1,
+          "cues": [
+            {
+              "id": "suitprotocol.hold.enter",
+              "anchor": {"kind": "station.entered", "stationId": "held"}
+            },
+            {
+              "id": "suitprotocol.stow.resume",
+              "anchor": {"kind": "handoff.begin", "stationId": "stowed"}
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "suitprotocol.route.helmet.hold",
+      "name": "Suit Protocol - Hold Helmet",
+      "tags": ["suitprotocol", "helmet", "hold", "gesture"],
+      "playerControl": false,
+      "stages": [
+        {
+          "transitionId": "held-to-stowed",
+          "path": ["held-to-stowed"],
+          "loops": 1,
+          "cues": [
+            {
+              "id": "suitprotocol.hold.stow.resume",
+              "anchor": {"kind": "handoff.begin", "stationId": "stowed"}
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
+```
+
+`transitionId` selects the bound clip and supplies the stage's base event frame.
+`path` is the continuous ordered topology represented by that clip; it always
+contains `transitionId`. A one-edge stage repeats the same ID in both fields on
+purpose. This makes clip selection explicit while allowing the two existing clips
+that already represent composed paths to remain single OSF stages.
+
+An anchor reference has this closed shape:
+
+```text
+{ "kind": <anchor-kind>, "stationId"?: <route-station-id> }
+```
+
+`stationId` is required for `source.hidden`, `destination.shown`,
+`handoff.begin`, `station.entered`, and `station.exiting`; it is forbidden for
+`start`, `end`, `prop.attached`, and `prop.destroyed`. The compiler resolves every
+reference to exactly one occurrence in that stage or reports a named problem.
+
+`attachOverride` changes only the generated attach/action anchor for its stage.
+`eventRemap` changes the ownership event of the named non-base transition within a
+composed path; all topology-derived anchors for that event move together. Both
+objects require an integer in-range `frame` and non-empty `notes`.
+
+`carryPropForward: true` is legal only when the stage ends at a carrier station and
+the next stage starts at that same carrier station. It suppresses the first stage's
+destroy and generates an identical-prop attach at frame 0 of the following stage.
+It does not transfer ownership to Suit Protocol or reuse the persistent stow clone.
+
+`loops` is copied to the OSF stage and is otherwise omitted. The version-1 manifest
+accepts only `loops: 1` for these finite hold stages. Unknown manifest fields are
+errors so misspelled adapter data cannot silently disappear.
+
+### Stage emission rules
+
+For each manifest stage, `transitionId` resolves through the route's clip binding and
+the export's clip table. The emitted clip is always the object form
+`{"file": <full-game-path>, "sec": <duration-seconds>}`; the compiler does not
+fall back to a filename, `clipRoot`, or guessed duration.
+
+Anchor/action resolution is deterministic:
+
+1. The base transition's ownership event uses its authored `eventFrame`. A named
+   `eventRemap` supplies the event frame for the one non-base transition in a
+   compressed path. An unreferenced non-base carrier-entry may instead contribute
+   only path continuity plus the `attachOverride`; no implicit proportional remap is
+   allowed.
+2. A stage whose path starts at a carrier station emits `osf.prop.attach` at `0.0`.
+   A path that enters a carrier emits it at that edge's event frame, or at
+   `attachOverride.frame` when present. In both cases `prop.attached` resolves to the
+   actual attach mark.
+3. The attach payload is derived entirely from route data: route role/prop ID,
+   equipped-armor keyword source, carrier bone/socket transform, and scale. Even a
+   Stowed-origin scene clones the equipped armor visual; it never asks OSF to own or
+   clone Suit Protocol's persistent stow object.
+4. `source.hidden`, `destination.shown`, and `handoff.begin` resolve at the matching
+   topology event. `station.exiting` and destination `station.entered` resolve at
+   that same event. The source station of a stage also has a `station.entered`
+   occurrence at numeric `0.0`, which is how stage 2 of `head_to_held` emits
+   `suitprotocol.hold.enter`.
+5. `start` emits the OSF lifecycle anchor `"enter"`; `end` emits `"end"`.
+   `prop.destroyed` resolves to the generated numeric destroy mark. Other authored
+   route anchors use the canonical numeric frame formula.
+6. A final transition to Head or Stowed derives destroy from that transition's
+   event plus its `holdFrames`. With `carryPropForward`, the intermediate stage emits
+   no destroy and the next stage re-attaches the same scene-local prop at `0.0` before
+   any cue at that mark.
+7. Cue entries are emitted in manifest order. Action entries at the same mark are
+   still guaranteed to execute first by OSF's cross-lane ordering.
+
+The compiler owns mechanics: anchor derivation, action payload construction,
+fraction conversion, destroy-overlap derivation, path validation, and deterministic
+serialization. It must not know Suit scene IDs, cue IDs, profile filenames, or old
+gender routing.
+
+## Profile and release boundaries
+
+Compilation produces these verification artifacts:
+
+- `authoring/generated/scene-ids.json`, used to prove C++/settings defaults match
+  the generated scene set;
+- `authoring/generated/profiles-default.json`, containing only the route-derived
+  `default.handoffAttachment`, `default.handoffHoldMs`, and
+  `default.handoffSettleMs` values.
+
+The compiler never overwrites
+`dist/SFSE/Plugins/SuitProtocol/profiles.json`. Its
+`default.stowAttachment`, every per-form profile, comments, and hot-reload-friendly
+format remain hand-tuned runtime configuration. Suit Protocol compares the three
+route-derived `default.handoff*` values through the production JSONC parser and
+deliberately does not compare or regenerate `stowAttachment`.
+
+The authoring export, adapter manifest, generator scripts, and verification sidecars
+remain repository inputs and are not release payload. The release allowlist carries
+the generated `suitprotocol.routes.osf.json`, settings/profiles, clips, credits,
+native binary, and Papyrus API. It does not carry the two deleted scene documents.
+
+## Validation gates
+
+The generated contract remains shippable only while all of these gates pass:
+
+1. OSF Animation registry fixtures must accept the document envelope, full clip
+   paths, `upperBody` mask, cue/action lanes, equipped-armor prop source, three-value
+   transforms, scale, lifecycle anchors, two-stage carry-over shape, and `loops: 1`.
+   Companion fixtures must reject a bad mask, zero scale, malformed source, and a
+   numeric `at` outside `[0, 1)`.
+2. Studio unit tests must cover every anchor rule, path continuity, missing clip
+   metadata, four-place rounding, destroy overlap, carry-over, exceptional manifest
+   overrides, and byte-for-byte deterministic output. Studio's compact golden
+   fixture and Suit Protocol's full production export/manifest compile to identical
+   contract bytes.
+3. `authoring/regenerate.ps1 -Check` must report no diff. Packaging runs this check
+   when Studio is available and emits an explicit warning when the external Studio
+   checkout is unavailable.
+4. Suit Protocol tests must parse the generated document and sweep all five scenes:
+   IDs match `scene-ids.json` and the five settings defaults; no gender field exists;
+   required holds use `loops: 1`; the carry-over boundary is pinned; every replacement
+   has at least 100 ms of overlap; and every Head-exit attach equals the hide-head cue.
+5. Suit Protocol tests must parse the shipped JSONC profile with the production
+   parser and compare only the route-derived `default.handoff*` values against
+   `profiles-default.json`.
+6. Release packaging must stage and strictly parse only
+   `suitprotocol.routes.osf.json`, remove both old scene filenames from its allowlist,
+   and still verify the final archive entry-for-entry.
+
+These are static contract gates, not runtime proof. The offline numeric comparison is
+recorded in `BEHAVIORAL-PARITY.md`; its two-profile in-game seal, unseal, transient
+hold, handoff, countermand, interruption, and save/load sign-off remains pending.

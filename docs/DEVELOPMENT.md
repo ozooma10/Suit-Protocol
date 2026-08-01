@@ -36,7 +36,8 @@ authored unequip clip and creates the scene-owned helmet; its second stage
 reattaches that same named prop with one shared pose sourced from
 `UnityAstronaut/female/idle.af`. `suitprotocol.hold.enter` marks the hand-held
 phase. If the player toggles there, `Protocol` interrupts without restoring the
-hip stow and routes the request through `suitprotocol.transition.seal.from_hold`.
+hip stow and routes the request through
+`suitprotocol.route.helmet.held_to_head`.
 Automatic unseals retain the original one-stage scene. The Papyrus-only
 `ToggleHelmetHold` diagnostic remains a separately tracked finite gesture for
 isolating the native pose.
@@ -232,7 +233,7 @@ comes out mirrored, the convention regressed, and the fix belongs in
 
 OSF Animation's `osf.prop.attach` path (`PropService::RotationFromDegrees`)
 carries the same transpose since 2026-07-30, so a rotation triple means the same
-thing in a helmet profile, in `suitprotocol.osf.json`, in Blender, and in
+thing in a helmet profile, in `suitprotocol.routes.osf.json`, in Blender, and in
 Studio. Before that fix the scene file compensated by hand — the hand prop's
 `(0, +90, 0)` meant the corrected side's `(0, -90, 0)` — so any pre-fix OSF
 scene rotation found in history needs the multi-axis re-derivation warning

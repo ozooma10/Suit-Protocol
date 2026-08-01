@@ -1,0 +1,411 @@
+{
+  "schema": 1,
+  "name": "Suit Protocol - Helmet Routes",
+  "unlisted": true,
+  "stripActors": false,
+  "clearHeldItems": false,
+  "lockPlayer": false,
+  "fade": false,
+  "camera": "none",
+  "inPlace": true,
+  "roles": [
+    {
+      "name": "player",
+      "mask": "upperBody"
+    }
+  ],
+  "scenes": [
+    {
+      "id": "suitprotocol.route.helmet.stowed_to_head",
+      "name": "Suit Protocol - Stowed to Head",
+      "tags": [
+        "suitprotocol",
+        "helmet",
+        "seal"
+      ],
+      "playerControl": false,
+      "stages": [
+        {
+          "clips": [
+            {
+              "file": "OSF/SuitProtocol/Animations/helmet_equip.af",
+              "sec": 3.3
+            }
+          ],
+          "action": [
+            {
+              "at": 0.101,
+              "type": "osf.prop.attach",
+              "role": "player",
+              "prop": "helmet",
+              "source": {
+                "equippedArmor": {
+                  "keyword": [
+                    "ArmorTypeSpacesuitHelmet",
+                    "ArmorTypeHelmet"
+                  ]
+                }
+              },
+              "node": "R_AnimObject1",
+              "position": [
+                0,
+                0,
+                0
+              ],
+              "rotation": [
+                0,
+                0,
+                0
+              ],
+              "scale": 1
+            },
+            {
+              "at": 0.798,
+              "type": "osf.prop.destroy",
+              "prop": "helmet"
+            }
+          ],
+          "cue": [
+            {
+              "at": 0.101,
+              "id": "suitprotocol.stow.suspend"
+            },
+            {
+              "at": 0.7576,
+              "id": "suitprotocol.helmet.show_head"
+            },
+            {
+              "at": 0.7576,
+              "id": "suitprotocol.transition.commit"
+            },
+            {
+              "at": 0.7576,
+              "id": "suitprotocol.audio.seal"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "suitprotocol.route.helmet.held_to_head",
+      "name": "Suit Protocol - Held to Head",
+      "tags": [
+        "suitprotocol",
+        "helmet",
+        "seal",
+        "hold",
+        "manual"
+      ],
+      "playerControl": false,
+      "stages": [
+        {
+          "clips": [
+            {
+              "file": "OSF/SuitProtocol/Animations/helmet_equip.af",
+              "sec": 3.3
+            }
+          ],
+          "action": [
+            {
+              "at": 0,
+              "type": "osf.prop.attach",
+              "role": "player",
+              "prop": "helmet",
+              "source": {
+                "equippedArmor": {
+                  "keyword": [
+                    "ArmorTypeSpacesuitHelmet",
+                    "ArmorTypeHelmet"
+                  ]
+                }
+              },
+              "node": "R_AnimObject1",
+              "position": [
+                0,
+                0,
+                0
+              ],
+              "rotation": [
+                0,
+                0,
+                0
+              ],
+              "scale": 1
+            },
+            {
+              "at": 0.798,
+              "type": "osf.prop.destroy",
+              "prop": "helmet"
+            }
+          ],
+          "cue": [
+            {
+              "at": 0,
+              "id": "suitprotocol.stow.suspend"
+            },
+            {
+              "at": 0.7576,
+              "id": "suitprotocol.helmet.show_head"
+            },
+            {
+              "at": 0.7576,
+              "id": "suitprotocol.transition.commit"
+            },
+            {
+              "at": 0.7576,
+              "id": "suitprotocol.audio.seal"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "suitprotocol.route.helmet.head_to_stowed",
+      "name": "Suit Protocol - Head to Stowed",
+      "tags": [
+        "suitprotocol",
+        "helmet",
+        "unseal"
+      ],
+      "playerControl": false,
+      "stages": [
+        {
+          "clips": [
+            {
+              "file": "OSF/SuitProtocol/Animations/helmet_unequip.af",
+              "sec": 3.3
+            }
+          ],
+          "action": [
+            {
+              "at": 0.2424,
+              "type": "osf.prop.attach",
+              "role": "player",
+              "prop": "helmet",
+              "source": {
+                "equippedArmor": {
+                  "keyword": [
+                    "ArmorTypeSpacesuitHelmet",
+                    "ArmorTypeHelmet"
+                  ]
+                }
+              },
+              "node": "R_AnimObject1",
+              "position": [
+                0,
+                0,
+                0
+              ],
+              "rotation": [
+                0,
+                0,
+                0
+              ],
+              "scale": 1
+            },
+            {
+              "at": 0.9394,
+              "type": "osf.prop.destroy",
+              "prop": "helmet"
+            }
+          ],
+          "cue": [
+            {
+              "at": 0.2424,
+              "id": "suitprotocol.audio.unseal"
+            },
+            {
+              "at": 0.2424,
+              "id": "suitprotocol.helmet.hide_head"
+            },
+            {
+              "at": 0.2424,
+              "id": "suitprotocol.transition.commit"
+            },
+            {
+              "at": 0.899,
+              "id": "suitprotocol.stow.handoff"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "suitprotocol.route.helmet.head_to_held",
+      "name": "Suit Protocol - Head to Held",
+      "tags": [
+        "suitprotocol",
+        "helmet",
+        "unseal",
+        "hold",
+        "manual"
+      ],
+      "playerControl": false,
+      "stages": [
+        {
+          "clips": [
+            {
+              "file": "OSF/SuitProtocol/Animations/helmet_unequip.af",
+              "sec": 3.3
+            }
+          ],
+          "action": [
+            {
+              "at": 0.2424,
+              "type": "osf.prop.attach",
+              "role": "player",
+              "prop": "helmet",
+              "source": {
+                "equippedArmor": {
+                  "keyword": [
+                    "ArmorTypeSpacesuitHelmet",
+                    "ArmorTypeHelmet"
+                  ]
+                }
+              },
+              "node": "R_AnimObject1",
+              "position": [
+                0,
+                0,
+                0
+              ],
+              "rotation": [
+                0,
+                0,
+                0
+              ],
+              "scale": 1
+            }
+          ],
+          "cue": [
+            {
+              "at": 0.2424,
+              "id": "suitprotocol.audio.unseal"
+            },
+            {
+              "at": 0.2424,
+              "id": "suitprotocol.helmet.hide_head"
+            },
+            {
+              "at": 0.2424,
+              "id": "suitprotocol.transition.commit"
+            }
+          ]
+        },
+        {
+          "loops": 1,
+          "clips": [
+            {
+              "file": "meshes/actors/human/animations/furniture/unityastronaut/female/idle.af",
+              "sec": 4.7
+            }
+          ],
+          "action": [
+            {
+              "at": 0,
+              "type": "osf.prop.attach",
+              "role": "player",
+              "prop": "helmet",
+              "source": {
+                "equippedArmor": {
+                  "keyword": [
+                    "ArmorTypeSpacesuitHelmet",
+                    "ArmorTypeHelmet"
+                  ]
+                }
+              },
+              "node": "R_AnimObject1",
+              "position": [
+                0,
+                0,
+                0
+              ],
+              "rotation": [
+                0,
+                0,
+                0
+              ],
+              "scale": 1
+            },
+            {
+              "at": 0.9999,
+              "type": "osf.prop.destroy",
+              "prop": "helmet"
+            }
+          ],
+          "cue": [
+            {
+              "at": 0,
+              "id": "suitprotocol.hold.enter"
+            },
+            {
+              "at": 0.9716,
+              "id": "suitprotocol.stow.resume"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "suitprotocol.route.helmet.hold",
+      "name": "Suit Protocol - Hold Helmet",
+      "tags": [
+        "suitprotocol",
+        "helmet",
+        "hold",
+        "gesture"
+      ],
+      "playerControl": false,
+      "stages": [
+        {
+          "loops": 1,
+          "clips": [
+            {
+              "file": "meshes/actors/human/animations/furniture/unityastronaut/female/idle.af",
+              "sec": 4.7
+            }
+          ],
+          "action": [
+            {
+              "at": 0,
+              "type": "osf.prop.attach",
+              "role": "player",
+              "prop": "helmet",
+              "source": {
+                "equippedArmor": {
+                  "keyword": [
+                    "ArmorTypeSpacesuitHelmet",
+                    "ArmorTypeHelmet"
+                  ]
+                }
+              },
+              "node": "R_AnimObject1",
+              "position": [
+                0,
+                0,
+                0
+              ],
+              "rotation": [
+                0,
+                0,
+                0
+              ],
+              "scale": 1
+            },
+            {
+              "at": 0.9999,
+              "type": "osf.prop.destroy",
+              "prop": "helmet"
+            }
+          ],
+          "cue": [
+            {
+              "at": 0.9716,
+              "id": "suitprotocol.hold.stow.resume"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

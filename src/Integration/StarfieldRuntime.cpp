@@ -1077,11 +1077,7 @@ namespace SuitProtocol
 			return StartPlayerScene(_settings.unsealScene);
 		}
 
-		auto* player = RE::PlayerCharacter::GetSingleton();
-		const auto* npc = player ? player->GetNPC() : nullptr;
-		return StartPlayerScene(npc && npc->IsFemale() ?
-			_settings.manualUnsealHoldFemaleScene :
-			_settings.manualUnsealHoldMaleScene);
+		return StartPlayerScene(_settings.unsealHoldScene);
 	}
 
 	std::int32_t StarfieldRuntime::StartHelmetHold()
@@ -1092,9 +1088,7 @@ namespace SuitProtocol
 			return 0;
 		}
 
-		const auto* npc = player->GetNPC();
-		return StartPlayerScene(npc && npc->IsFemale() ?
-			_settings.helmetHoldFemaleScene : _settings.helmetHoldMaleScene);
+		return StartPlayerScene(_settings.helmetHoldScene);
 	}
 
 	void StarfieldRuntime::StopTransition(std::int32_t a_handle)

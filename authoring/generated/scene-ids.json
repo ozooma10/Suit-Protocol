@@ -1,0 +1,7 @@
+[
+  "suitprotocol.route.helmet.stowed_to_head",
+  "suitprotocol.route.helmet.held_to_head",
+  "suitprotocol.route.helmet.head_to_stowed",
+  "suitprotocol.route.helmet.head_to_held",
+  "suitprotocol.route.helmet.hold"
+]

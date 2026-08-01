@@ -11,12 +11,10 @@
   },
   "integration": {
     "hideHelmetActorValue": "ActorShouldHideSpacesuitHelmetCosmeticBreathable_AV",
-    "sealScene": "suitprotocol.transition.seal",
-    "unsealScene": "suitprotocol.transition.unseal",
-    "sealFromHoldScene": "suitprotocol.transition.seal.from_hold",
-    "manualUnsealHoldMaleScene": "suitprotocol.transition.unseal_hold.male",
-    "manualUnsealHoldFemaleScene": "suitprotocol.transition.unseal_hold.female",
-    "helmetHoldMaleScene": "suitprotocol.gesture.helmet_hold.male",
-    "helmetHoldFemaleScene": "suitprotocol.gesture.helmet_hold.female"
+    "sealScene": "suitprotocol.route.helmet.stowed_to_head",
+    "unsealScene": "suitprotocol.route.helmet.head_to_stowed",
+    "sealFromHoldScene": "suitprotocol.route.helmet.held_to_head",
+    "unsealHoldScene": "suitprotocol.route.helmet.head_to_held",
+    "helmetHoldScene": "suitprotocol.route.helmet.hold"
   }
 }
