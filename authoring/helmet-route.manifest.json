@@ -87,6 +87,7 @@
         {
           "transitionId": "held-to-stowed",
           "loopStationId": "held",
+          "mask": "rightArm",
           "path": [],
           "loops": 1,
           "carryPropForward": true,
@@ -125,6 +126,7 @@
         {
           "transitionId": "held-to-stowed",
           "loopStationId": "held",
+          "mask": "rightArm",
           "path": [],
           "loops": 1,
           "carryPropForward": true,
@@ -158,6 +160,7 @@
         {
           "transitionId": "held-to-stowed",
           "loopStationId": "held",
+          "mask": "rightArm",
           "path": [],
           "loops": 1,
           "carryPropForward": true,

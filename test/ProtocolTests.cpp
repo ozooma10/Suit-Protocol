@@ -1249,19 +1249,27 @@ namespace
 			"sealScene", "sealFromHoldScene", "unsealScene",
 			"unsealHoldScene", "helmetHoldScene"
 		};
+		std::size_t maskedHoldCount = 0;
 		for (std::size_t index = 0; index < sceneIDs.size(); ++index) {
 			CHECK(document["scenes"][index]["id"] == sceneIDs[index]);
 			CHECK(settings["integration"][settingKeys[index]] == sceneIDs[index]);
 			for (const auto& stage : document["scenes"][index]["stages"]) {
 				const auto& clip = stage["clips"][0];
-				CHECK(clip.is_string());
-				const auto file = clip.get<std::string>();
+				CHECK(clip.is_string() || clip.is_object());
+				const auto file = clip.is_string() ? clip.get<std::string>() : clip.at("file").get<std::string>();
+				if (clip.is_object()) {
+					CHECK(clip.size() == 2);
+					CHECK(file == "OSF/SuitProtocol/Animations/helmet_hold.af");
+					CHECK(clip.at("mask") == "rightArm");
+					++maskedHoldCount;
+				}
 				CHECK(file.find('/') != std::string::npos);
 				if (file.starts_with("OSF/")) {
 					CHECK(std::filesystem::exists(root / "dist" / file));
 				}
 			}
 		}
+		CHECK(maskedHoldCount == 3);
 
 		const auto findScene = [&](std::string_view a_id) -> const nlohmann::json& {
 			for (const auto& scene : document["scenes"]) {
@@ -1321,7 +1329,8 @@ namespace
 			"suitprotocol.route.helmet.head_to_stowed");
 		CHECK(unseal["stages"].size() == 3);
 		CHECK(unseal["stages"][0]["clips"][0] == kHeadToHeldClip);
-		CHECK(unseal["stages"][1]["clips"][0] == kHeldLoopClip);
+		CHECK(unseal["stages"][1]["clips"][0]["file"] == kHeldLoopClip);
+		CHECK(unseal["stages"][1]["clips"][0]["mask"] == "rightArm");
 		CHECK(unseal["stages"][1]["loops"] == 1);
 		CHECK(unseal["stages"][2]["clips"][0] == kHeldToStowClip);
 		CHECK(countAction(unseal["stages"][0], "osf.prop.destroy") == 0);
@@ -1341,7 +1350,8 @@ namespace
 		CHECK(countAction(carriedFrom, "osf.prop.attach") == 1);
 		CHECK(countAction(carriedFrom, "osf.prop.destroy") == 0);
 		CHECK(carriedLoop["loops"] == 1);
-		CHECK(carriedLoop["clips"][0] == kHeldLoopClip);
+		CHECK(carriedLoop["clips"][0]["file"] == kHeldLoopClip);
+		CHECK(carriedLoop["clips"][0]["mask"] == "rightArm");
 		CHECK(countAction(carriedLoop, "osf.prop.destroy") == 0);
 		CHECK(carriedTo["clips"][0] == kHeldToStowClip);
 		CHECK(countAction(carriedTo, "osf.prop.attach") == 1);
@@ -1361,7 +1371,8 @@ namespace
 		CHECK(hold["stages"].size() == 3);
 		CHECK(hold["stages"][0]["clips"][0] == kStowToHeldClip);
 		CHECK(hold["stages"][1]["loops"] == 1);
-		CHECK(hold["stages"][1]["clips"][0] == kHeldLoopClip);
+		CHECK(hold["stages"][1]["clips"][0]["file"] == kHeldLoopClip);
+		CHECK(hold["stages"][1]["clips"][0]["mask"] == "rightArm");
 		CHECK(hold["stages"][2]["clips"][0] == kHeldToStowClip);
 		CHECK(hasCue(hold["stages"][1], "suitprotocol.hold.enter", 0));
 		CHECK(hasCue(hold["stages"][2], "suitprotocol.stow.handoff", 16));
@@ -1601,7 +1612,9 @@ namespace
 			for (const auto& stage : scene.at("stages")) {
 				CHECK(stage.at("clips").size() == 1);
 				const auto& clip = stage.at("clips").at(0);
-				CHECK(clip.is_string());
+				CHECK(clip.is_string() ||
+				      (clip.is_object() && clip.at("file") == "OSF/SuitProtocol/Animations/helmet_hold.af" &&
+				       clip.at("mask") == "rightArm"));
 
 				const auto actions = stage.value("action", nlohmann::json::array());
 				const auto cues = stage.value("cue", nlohmann::json::array());

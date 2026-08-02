@@ -45,6 +45,8 @@ Definition version 7 treats Held as a transient presentation station. Every unse
 and the stand-alone gesture plays the dedicated 90-frame `helmet_hold.af` once at
 30 FPS, then exits through `held-to-stowed`. Sealing composes Stowed -> Held -> Head
 without the loop stage, while countermand sealing selects Held -> Head directly.
+The Held loop alone uses the `rightArm` runtime mask so Starfield continues driving
+the torso, head, and left arm; transition clips retain the route's `upperBody` mask.
 
 `profiles-default.json` verifies only the route-derived handoff attachment and
 hold/settle timing. Regeneration never rewrites the live-tuned

@@ -197,7 +197,10 @@
         {
           "loops": 1,
           "clips": [
-            "OSF/SuitProtocol/Animations/helmet_hold.af"
+            {
+              "file": "OSF/SuitProtocol/Animations/helmet_hold.af",
+              "mask": "rightArm"
+            }
           ],
           "action": [
             {
@@ -241,6 +244,11 @@
     {
       "id": "suitprotocol.route.helmet.head_to_held",
       "name": "Suit Protocol - Head to Held",
+      "tags": [
+        "unseal",
+        "hold",
+        "manual"
+      ],
       "stages": [
         {
           "clips": [
@@ -279,7 +287,10 @@
         {
           "loops": 1,
           "clips": [
-            "OSF/SuitProtocol/Animations/helmet_hold.af"
+            {
+              "file": "OSF/SuitProtocol/Animations/helmet_hold.af",
+              "mask": "rightArm"
+            }
           ],
           "action": [
             {
@@ -292,6 +303,29 @@
             {
               "atFrame": 0,
               "id": "suitprotocol.hold.enter"
+            }
+          ]
+        },
+        {
+          "clips": [
+            "OSF/SuitProtocol/Animations/helmet_held_to_stow.af"
+          ],
+          "action": [
+            {
+              "atFrame": 0,
+              "type": "osf.prop.attach",
+              "prop": "helmet"
+            },
+            {
+              "atFrame": 17,
+              "type": "osf.prop.destroy",
+              "prop": "helmet"
+            }
+          ],
+          "cue": [
+            {
+              "atFrame": 16,
+              "id": "suitprotocol.stow.handoff"
             }
           ]
         }
@@ -326,7 +360,10 @@
         {
           "loops": 1,
           "clips": [
-            "OSF/SuitProtocol/Animations/helmet_hold.af"
+            {
+              "file": "OSF/SuitProtocol/Animations/helmet_hold.af",
+              "mask": "rightArm"
+            }
           ],
           "action": [
             {

@@ -183,6 +183,8 @@ The checked-in `authoring/helmet-route.manifest.json` is the Suit adapter. It ow
 - opaque Suit cue-ID to semantic-anchor bindings;
 - `loopStationId` on finite Held stages whose animation comes from the Held
   station loop rather than the lifecycle exit transition;
+- `mask: "rightArm"` on those Held loop stages, leaving the document-level
+  `upperBody` mask in force for every transition clip;
 - `carryPropForward` where a prop crosses a stage boundary.
 
 ### Normative manifest shape
@@ -372,6 +374,7 @@ mapping are part of the contract; Suit Protocol checks in the values below as
         {
           "transitionId": "held-to-stowed",
           "loopStationId": "held",
+          "mask": "rightArm",
           "path": ["held-to-stowed"],
           "loops": 1,
           "cues": [
@@ -396,6 +399,7 @@ mapping are part of the contract; Suit Protocol checks in the values below as
         {
           "transitionId": "held-to-stowed",
           "loopStationId": "held",
+          "mask": "rightArm",
           "path": ["held-to-stowed"],
           "loops": 1,
           "cues": [
@@ -448,9 +452,11 @@ the next stage starts at that same carrier station. It suppresses the first stag
 destroy and generates an identical-prop attach at frame 0 of the following stage.
 It does not transfer ownership to Suit Protocol or reuse the persistent stow clone.
 
-`loops` is copied to the OSF stage and is otherwise omitted. The version-1 manifest
-accepts only `loops: 1` for these finite hold stages. Unknown manifest fields are
-errors so misspelled adapter data cannot silently disappear.
+`mask` is optional and copied into that stage's object-form clip. It must name a
+known OSF route mask; omission inherits the document role mask. `loops` is copied
+to the OSF stage and is otherwise omitted. The version-1 manifest accepts only
+`loops: 1` for these finite hold stages. Unknown manifest fields are errors so
+misspelled adapter data cannot silently disappear.
 
 An optional `sounds` array uses the same semantic `anchor` shape as `cues`. Each
 entry requires a normalized Data-relative audio `spec`; `role` may name the route
