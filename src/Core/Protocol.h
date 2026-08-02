@@ -72,6 +72,7 @@ namespace SuitProtocol
 		std::optional<Request>     _pending;
 		std::optional<Transition>  _active;
 		std::int32_t               _helmetHoldSceneHandle{ 0 };
+		bool                       _helmetHoldEntered{ false };
 		double                     _safeSince{ -1.0 };
 		double                     _lastFinishAt{ -std::numeric_limits<double>::infinity() };
 		double                     _lastTickAt{ 0.0 };
@@ -81,4 +82,3 @@ namespace SuitProtocol
 		bool                       _sceneStartInProgress{ false };
 	};
 }
-

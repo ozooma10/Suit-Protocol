@@ -52,8 +52,8 @@ namespace SuitProtocol
           "type": "key",
           "default": "",
           "allowUnbound": true,
-          "label": "Toggle held helmet",
-          "hint": "Moves an unsealed helmet between its stowed and held poses. Unbound by default."
+		  "label": "Hold helmet briefly",
+		  "hint": "Plays a three-second stowed-to-held-to-stowed gesture. Press again to stow immediately. Unbound by default."
         },
         {
           "key": "animation.manualStyle",

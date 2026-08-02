@@ -39,6 +39,7 @@ namespace
 		std::function<void(std::int32_t)> onStart;
 		std::vector<std::string> events;
 		std::function<void(std::int32_t)> onHoldStart;
+		std::function<void(std::int32_t)> onStop;
 
 		bool VisualSealed() const override { return visualSealed; }
 		void SetVisualSealed(bool value) override
@@ -71,7 +72,13 @@ namespace
 			}
 			return handle;
 		}
-		void StopTransition(std::int32_t) override { events.push_back("scene:stop"); }
+		void StopTransition(std::int32_t handle) override
+		{
+			events.push_back("scene:stop");
+			if (onStop) {
+				onStop(handle);
+			}
+		}
 		void SetStowedHelmetVisible(bool value) override
 		{
 			stowedHelmetVisible = value;
@@ -363,7 +370,7 @@ namespace
 		CHECK(protocol.GetStatus().phase == Phase::kUnsealing);
 	}
 
-	void TestAnticipatedExposureStartsNormalSpeedAnimatedSeal()
+	void TestAnticipatedExposureSealsImmediately()
 	{
 		FakeRuntime runtime;
 		Protocol protocol{ runtime };
@@ -383,14 +390,13 @@ namespace
 		CHECK(queued.stable == TargetState::kUnsealed);
 
 		protocol.Tick(Ctx(1.0));
-		const auto active = protocol.GetStatus();
-		CHECK(active.active);
-		CHECK(active.active->reason == RequestReason::kAnticipatedExposure);
-		CHECK(active.active->priority == Priority::kMediumHigh);
-		CHECK(!active.pending.has_value());
-		CHECK(active.phase == Phase::kSealing);
-		CHECK(active.stable == TargetState::kUnsealed);
-		CHECK(!runtime.visualSealed);
+		const auto sealed = protocol.GetStatus();
+		CHECK(!sealed.active);
+		CHECK(!sealed.pending.has_value());
+		CHECK(sealed.phase == Phase::kSealed);
+		CHECK(sealed.stable == TargetState::kSealed);
+		CHECK(runtime.visualSealed);
+		CHECK(runtime.startedTransitions.empty());
 	}
 
 	void TestAdaptiveStyleUsesNormalPlayback()
@@ -911,13 +917,22 @@ namespace
 
 		CHECK(protocol.ToggleHelmetHold());
 		CHECK(protocol.GetStatus().helmetHoldSceneHandle == 100);
-		CHECK(!runtime.stowedHelmetVisible);
+		CHECK(!protocol.GetStatus().holdingHelmet);
+		CHECK(runtime.stowedHelmetVisible);
+		CHECK(runtime.events.size() == 1);
 		CHECK(runtime.events[0] == "start:hold");
-		CHECK(runtime.events[1] == "stow:hidden");
 
+		protocol.OnCue(100, "suitprotocol.stow.suspend");
+		CHECK(!runtime.stowedHelmetVisible);
+		protocol.OnCue(100, "suitprotocol.hold.enter");
+		CHECK(protocol.GetStatus().holdingHelmet);
+		runtime.onStop = [&protocol](std::int32_t stopped) {
+			protocol.OnSceneEnd(stopped, true);
+		};
 		runtime.events.clear();
 		CHECK(protocol.ToggleHelmetHold());
 		CHECK(protocol.GetStatus().helmetHoldSceneHandle == 0);
+		CHECK(!protocol.GetStatus().holdingHelmet);
 		CHECK(runtime.stowedHelmetVisible);
 		CHECK(runtime.events.size() == 2);
 		CHECK(runtime.events[0] == "stow:visible");
@@ -949,13 +964,171 @@ namespace
 		Protocol protocol{ runtime };
 		protocol.Reconcile(TargetState::kUnsealed);
 		runtime.onHoldStart = [&protocol](std::int32_t a_handle) {
-			protocol.OnCue(a_handle, "suitprotocol.hold.stow.resume");
+			protocol.OnCue(a_handle, "suitprotocol.hold.enter");
+			protocol.OnCue(a_handle, "suitprotocol.stow.handoff");
 			protocol.OnSceneEnd(a_handle, true);
 		};
 
 		CHECK(protocol.ToggleHelmetHold());
 		CHECK(protocol.GetStatus().helmetHoldSceneHandle == 0);
+		CHECK(!protocol.GetStatus().holdingHelmet);
 		CHECK(runtime.stowedHelmetVisible);
+	}
+
+	void TestSealBeforeHeldUsesStowedRoute()
+	{
+		FakeRuntime runtime;
+		Protocol protocol{ runtime };
+		protocol.Reconcile(TargetState::kUnsealed);
+		CHECK(protocol.ToggleHelmetHold());
+		CHECK(!protocol.GetStatus().holdingHelmet);
+
+		protocol.Submit(Request{
+			.target = TargetState::kSealed,
+			.reason = RequestReason::kManual,
+			.priority = Priority::kHigh,
+			.style = AnimationStyle::kFull
+		});
+		CHECK(runtime.stowedHelmetVisible);
+		protocol.Tick(Ctx(1.0));
+
+		CHECK(protocol.GetStatus().active);
+		CHECK(!runtime.startedTransitions.back().fromHelmetHold);
+	}
+
+	void TestHelmetHoldCompletesThroughNativeStowHandoff()
+	{
+		FakeRuntime runtime;
+		Protocol protocol{ runtime };
+		protocol.Reconcile(TargetState::kUnsealed);
+		CHECK(protocol.ToggleHelmetHold());
+		const auto handle = protocol.GetStatus().helmetHoldSceneHandle;
+
+		protocol.OnCue(handle, "suitprotocol.hold.enter");
+		CHECK(protocol.GetStatus().holdingHelmet);
+		protocol.OnCue(handle, "suitprotocol.stow.handoff");
+		CHECK(!protocol.GetStatus().holdingHelmet);
+		CHECK(runtime.stowedHelmetVisible);
+		CHECK(runtime.events.back() == "stow:handoff");
+		protocol.OnSceneEnd(handle, true);
+
+		CHECK(protocol.GetStatus().helmetHoldSceneHandle == 0);
+		CHECK(!protocol.GetStatus().holdingHelmet);
+		CHECK(runtime.stowedHelmetVisible);
+	}
+
+	void TestHeldInterruptDoesNotResumeOrRetry()
+	{
+		constexpr std::array reasons{
+			InterruptReason::kEquipmentChanged,
+			InterruptReason::kWeaponDrawn,
+			InterruptReason::kMovement,
+			InterruptReason::kExternalScene
+		};
+		for (const auto reason : reasons) {
+			FakeRuntime runtime;
+			runtime.visualSealed = true;
+			Protocol protocol{ runtime };
+			protocol.Reconcile(TargetState::kSealed);
+			protocol.Submit(Request{
+				.target = TargetState::kUnsealed,
+				.reason = RequestReason::kManual,
+				.priority = Priority::kHigh,
+				.style = AnimationStyle::kFull
+			});
+			protocol.Tick(Ctx(1.0));
+			const auto handle = protocol.GetStatus().sceneHandle;
+			protocol.OnCue(handle, "suitprotocol.helmet.hide_head");
+			protocol.OnCue(handle, "suitprotocol.transition.commit");
+			protocol.OnCue(handle, "suitprotocol.hold.enter");
+			CHECK(protocol.GetStatus().holdingHelmet);
+
+			runtime.onStop = [&protocol](std::int32_t stopped) {
+				protocol.OnSceneEnd(stopped, true);
+			};
+			protocol.Interrupt(reason, false);
+
+			const auto status = protocol.GetStatus();
+			CHECK(status.stable == TargetState::kUnsealed);
+			CHECK(!status.active);
+			CHECK(!status.pending);
+			CHECK(!status.holdingHelmet);
+			CHECK(runtime.stowedHelmetVisible);
+		}
+	}
+
+	void TestTacticalCombatReplacesHoldAccordingToManualOverride()
+	{
+		{
+			FakeRuntime runtime;
+			Protocol protocol{ runtime };
+			protocol.Reconcile(TargetState::kUnsealed);
+			CHECK(protocol.ToggleHelmetHold());
+			protocol.OnCue(100, "suitprotocol.hold.enter");
+			protocol.Submit(Request{
+				.target = TargetState::kSealed,
+				.reason = RequestReason::kCombat,
+				.priority = Priority::kMediumHigh,
+				.style = AnimationStyle::kAdaptive
+			});
+			auto combat = Ctx(1.0, false, false);
+			combat.inCombat = true;
+			protocol.Tick(combat);
+			CHECK(protocol.GetStatus().stable == TargetState::kSealed);
+			CHECK(!protocol.GetStatus().active);
+			CHECK(runtime.visualSealed);
+			CHECK(!runtime.stowedHelmetVisible);
+		}
+
+		{
+			FakeRuntime runtime;
+			runtime.visualSealed = true;
+			Protocol protocol{ runtime };
+			protocol.Reconcile(TargetState::kSealed);
+			protocol.Submit(Request{
+				.target = TargetState::kUnsealed,
+				.reason = RequestReason::kManual,
+				.priority = Priority::kHigh,
+				.style = AnimationStyle::kInstant
+			});
+			protocol.Tick(Ctx(1.0));
+			CHECK(protocol.ToggleHelmetHold());
+			protocol.OnCue(100, "suitprotocol.hold.enter");
+			protocol.Submit(Request{
+				.target = TargetState::kSealed,
+				.reason = RequestReason::kCombat,
+				.priority = Priority::kMediumHigh,
+				.style = AnimationStyle::kAdaptive
+			});
+			CHECK(protocol.GetStatus().helmetHoldSceneHandle == 100);
+			protocol.Interrupt(InterruptReason::kCombat, false);
+			CHECK(protocol.GetStatus().stable == TargetState::kUnsealed);
+			CHECK(protocol.GetStatus().manualOverride == TargetState::kUnsealed);
+			CHECK(runtime.stowedHelmetVisible);
+		}
+	}
+
+	void TestCriticalExposureReplacesHeldPresentationImmediately()
+	{
+		FakeRuntime runtime;
+		Protocol protocol{ runtime };
+		protocol.Reconcile(TargetState::kUnsealed);
+		CHECK(protocol.ToggleHelmetHold());
+		protocol.OnCue(100, "suitprotocol.hold.enter");
+		protocol.SetEnvironment(EnvironmentClass::kExposed);
+		protocol.Submit(Request{
+			.target = TargetState::kSealed,
+			.reason = RequestReason::kUnsafeEnvironment,
+			.priority = Priority::kCritical,
+			.style = AnimationStyle::kFull
+		});
+		protocol.Tick(Ctx(1.0, true, false));
+
+		CHECK(protocol.GetStatus().stable == TargetState::kSealed);
+		CHECK(!protocol.GetStatus().holdingHelmet);
+		CHECK(!protocol.GetStatus().manualOverride);
+		CHECK(runtime.visualSealed);
+		CHECK(!runtime.stowedHelmetVisible);
 	}
 
 	void TestSealRequestEndsHelmetHoldBeforeTransition()
@@ -964,6 +1137,8 @@ namespace
 		Protocol protocol{ runtime };
 		protocol.Reconcile(TargetState::kUnsealed);
 		CHECK(protocol.ToggleHelmetHold());
+		protocol.OnCue(100, "suitprotocol.hold.enter");
+		CHECK(protocol.GetStatus().holdingHelmet);
 		runtime.events.clear();
 
 		protocol.Submit(Request{
@@ -1049,7 +1224,9 @@ namespace
 		CHECK(document["lockPlayer"] == false);
 		CHECK(document["fade"] == false);
 		CHECK(document["camera"] == "none");
+		CHECK(document["playerControl"] == false);
 		CHECK(document["inPlace"] == true);
+		CHECK(document["tags"] == nlohmann::json::array({ "suitprotocol", "helmet" }));
 		CHECK(document["roles"] == nlohmann::json::array({
 			{ { "name", "player" }, { "mask", "upperBody" } } }));
 		CHECK(document["scenes"].size() == 5);
@@ -1077,8 +1254,8 @@ namespace
 			CHECK(settings["integration"][settingKeys[index]] == sceneIDs[index]);
 			for (const auto& stage : document["scenes"][index]["stages"]) {
 				const auto& clip = stage["clips"][0];
-				CHECK(clip.is_object());
-				const auto file = clip["file"].get<std::string>();
+				CHECK(clip.is_string());
+				const auto file = clip.get<std::string>();
 				CHECK(file.find('/') != std::string::npos);
 				if (file.starts_with("OSF/")) {
 					CHECK(std::filesystem::exists(root / "dist" / file));
@@ -1096,11 +1273,22 @@ namespace
 			return document;
 		};
 		const auto countAction = [](const nlohmann::json& a_stage, std::string_view a_type) {
+			const auto actions = a_stage.value("action", nlohmann::json::array());
 			return std::count_if(
-				a_stage["action"].begin(), a_stage["action"].end(),
+				actions.begin(), actions.end(),
 				[&](const auto& action) {
 					return action["type"].template get_ref<const std::string&>() == a_type;
 				});
+		};
+		const auto hasCue = [](const nlohmann::json& a_stage, std::string_view a_id,
+			std::int32_t a_frame) {
+			for (const auto& cue : a_stage.value("cue", nlohmann::json::array())) {
+				if (cue["id"].get_ref<const std::string&>() == a_id &&
+					cue["atFrame"] == a_frame) {
+					return true;
+				}
+			}
+			return false;
 		};
 
 		constexpr auto kHeadToHeldClip =
@@ -1112,55 +1300,92 @@ namespace
 		constexpr auto kHeldToHeadClip =
 			"OSF/SuitProtocol/Animations/helmet_held_to_head.af";
 		constexpr auto kHeldLoopClip =
-			"meshes/actors/human/animations/furniture/unityastronaut/female/idle.af";
+			"OSF/SuitProtocol/Animations/helmet_hold.af";
 
 		const auto& seal = findScene(
 			"suitprotocol.route.helmet.stowed_to_head");
 		CHECK(seal["stages"].size() == 2);
-		CHECK(seal["stages"][0]["clips"][0]["file"] == kStowToHeldClip);
-		CHECK(seal["stages"][1]["clips"][0]["file"] == kHeldToHeadClip);
+		CHECK(seal["stages"][0]["clips"][0] == kStowToHeldClip);
+		CHECK(seal["stages"][1]["clips"][0] == kHeldToHeadClip);
 		CHECK(countAction(seal["stages"][0], "osf.prop.destroy") == 0);
-		CHECK(seal["stages"][1]["action"][0]["at"] == 0.0);
+		CHECK(seal["stages"][1]["action"][0]["atFrame"] == 0);
+		CHECK(!hasCue(seal["stages"][0], "suitprotocol.hold.enter", 0));
+
+		const auto& heldToHead = findScene(
+			"suitprotocol.route.helmet.held_to_head");
+		CHECK(heldToHead["stages"].size() == 1);
+		CHECK(heldToHead["stages"][0]["clips"][0] == kHeldToHeadClip);
+		CHECK(hasCue(heldToHead["stages"][0], "suitprotocol.helmet.show_head", 56));
 
 		const auto& unseal = findScene(
 			"suitprotocol.route.helmet.head_to_stowed");
-		CHECK(unseal["stages"].size() == 2);
-		CHECK(unseal["stages"][0]["clips"][0]["file"] == kHeadToHeldClip);
-		CHECK(unseal["stages"][1]["clips"][0]["file"] == kHeldToStowClip);
+		CHECK(unseal["stages"].size() == 3);
+		CHECK(unseal["stages"][0]["clips"][0] == kHeadToHeldClip);
+		CHECK(unseal["stages"][1]["clips"][0] == kHeldLoopClip);
+		CHECK(unseal["stages"][1]["loops"] == 1);
+		CHECK(unseal["stages"][2]["clips"][0] == kHeldToStowClip);
 		CHECK(countAction(unseal["stages"][0], "osf.prop.destroy") == 0);
-		CHECK(unseal["stages"][1]["action"][0]["at"] == 0.0);
+		CHECK(hasCue(unseal["stages"][0], "suitprotocol.transition.commit", 25));
+		CHECK(hasCue(unseal["stages"][1], "suitprotocol.hold.enter", 0));
+		CHECK(hasCue(unseal["stages"][2], "suitprotocol.stow.handoff", 16));
+		CHECK(unseal["stages"][2]["action"][1]["atFrame"] == 17);
 
 		const auto& carried = findScene(
 			"suitprotocol.route.helmet.head_to_held");
 		CHECK(carried["stages"].size() == 3);
+		CHECK(carried["stages"] == unseal["stages"]);
 		const auto& carriedFrom = carried["stages"][0];
 		const auto& carriedLoop = carried["stages"][1];
 		const auto& carriedTo = carried["stages"][2];
-		CHECK(carriedFrom["clips"][0]["file"] == kHeadToHeldClip);
+		CHECK(carriedFrom["clips"][0] == kHeadToHeldClip);
 		CHECK(countAction(carriedFrom, "osf.prop.attach") == 1);
 		CHECK(countAction(carriedFrom, "osf.prop.destroy") == 0);
 		CHECK(carriedLoop["loops"] == 1);
-		CHECK(carriedLoop["clips"][0]["file"] == kHeldLoopClip);
+		CHECK(carriedLoop["clips"][0] == kHeldLoopClip);
 		CHECK(countAction(carriedLoop, "osf.prop.destroy") == 0);
-		CHECK(carriedTo["clips"][0]["file"] == kHeldToStowClip);
+		CHECK(carriedTo["clips"][0] == kHeldToStowClip);
 		CHECK(countAction(carriedTo, "osf.prop.attach") == 1);
 		CHECK(countAction(carriedTo, "osf.prop.destroy") == 1);
-		CHECK(carriedTo["action"][0]["at"] == 0.0);
+		CHECK(carriedTo["action"][0]["atFrame"] == 0);
 
 		auto firstAttach = carriedFrom["action"][0];
 		auto secondAttach = carriedLoop["action"][0];
 		auto thirdAttach = carriedTo["action"][0];
-		firstAttach.erase("at");
-		secondAttach.erase("at");
-		thirdAttach.erase("at");
+		firstAttach.erase("atFrame");
+		secondAttach.erase("atFrame");
+		thirdAttach.erase("atFrame");
 		CHECK(firstAttach == secondAttach);
 		CHECK(secondAttach == thirdAttach);
 
 		const auto& hold = findScene("suitprotocol.route.helmet.hold");
-		CHECK(hold["stages"].size() == 2);
-		CHECK(hold["stages"][0]["loops"] == 1);
-		CHECK(hold["stages"][0]["clips"][0]["file"] == kHeldLoopClip);
-		CHECK(hold["stages"][1]["clips"][0]["file"] == kHeldToStowClip);
+		CHECK(hold["stages"].size() == 3);
+		CHECK(hold["stages"][0]["clips"][0] == kStowToHeldClip);
+		CHECK(hold["stages"][1]["loops"] == 1);
+		CHECK(hold["stages"][1]["clips"][0] == kHeldLoopClip);
+		CHECK(hold["stages"][2]["clips"][0] == kHeldToStowClip);
+		CHECK(hasCue(hold["stages"][1], "suitprotocol.hold.enter", 0));
+		CHECK(hasCue(hold["stages"][2], "suitprotocol.stow.handoff", 16));
+
+		std::string routeText;
+		CHECK(ReadFileText(root / "authoring" / "helmet-route.export.json", routeText));
+		const auto route = nlohmann::json::parse(routeText);
+		CHECK(route["definition"]["version"] == 7);
+		CHECK(route["route"]["definitionVersion"] == 7);
+		for (const auto& station : route["definition"]["stations"]) {
+			if (station["id"] == "held") {
+				CHECK(station["loop"]["defaultDurationFrames"] == 90);
+			}
+		}
+		bool foundHoldClip = false;
+		for (const auto& clip : route["clips"]) {
+			if (clip["gamePath"] == kHeldLoopClip) {
+				foundHoldClip = true;
+				CHECK(std::fabs(clip["durationSeconds"].get<double>() - 3.0) <= 1e-6);
+				CHECK(std::filesystem::is_regular_file(
+					root / "dist" / clip["gamePath"].get<std::string>()));
+			}
+		}
+		CHECK(foundHoldClip);
 
 		CHECK(text.find("helmet_equip.af") == std::string::npos);
 		CHECK(text.find("helmet_unequip.af") == std::string::npos);
@@ -1197,11 +1422,15 @@ namespace
 			.style = AnimationStyle::kInstant
 		});
 		CHECK(protocol.GetStatus().manualOverride == TargetState::kUnsealed);
+		CHECK(protocol.ToggleHelmetHold());
+		protocol.OnCue(100, "suitprotocol.hold.enter");
+		CHECK(protocol.GetStatus().holdingHelmet);
 		auto loading = Ctx(1.0);
 		loading.loading = true;
 		protocol.Tick(loading);
 		CHECK(!runtime.stowedHelmetVisible);
 		CHECK(protocol.GetStatus().phase == Phase::kReconciling);
+		CHECK(!protocol.GetStatus().holdingHelmet);
 		CHECK(!protocol.GetStatus().manualOverride.has_value());
 		protocol.Reconcile(TargetState::kUnsealed);
 		CHECK(runtime.stowedHelmetVisible);
@@ -1363,10 +1592,8 @@ namespace
 		stream >> document;
 		CHECK(document.at("clearHeldItems") == false);
 
-		// OSF executes actions before cues at a shared mark. Every generated
-		// destroy must retain the animated prop for at least 100 ms after the
-		// latest replacement cue in that stage.
-		constexpr double kMinimumRenderOverlapSeconds = 0.1;
+		// OSF executes actions before cues at a shared frame, so the native
+		// replacement cue must precede prop destruction by at least one frame.
 		std::size_t destroyCount = 0;
 		std::size_t sealSoundCount = 0;
 		std::size_t unsealSoundCount = 0;
@@ -1374,16 +1601,14 @@ namespace
 			for (const auto& stage : scene.at("stages")) {
 				CHECK(stage.at("clips").size() == 1);
 				const auto& clip = stage.at("clips").at(0);
-				CHECK(clip.is_object());
-				const double stageSeconds = clip.at("sec").get<double>();
-				CHECK(stageSeconds > 0.0);
+				CHECK(clip.is_string());
 
 				const auto actions = stage.value("action", nlohmann::json::array());
 				const auto cues = stage.value("cue", nlohmann::json::array());
 				const auto sounds = stage.value("sound", nlohmann::json::array());
-				double previousActionAt = -1.0;
+				std::int32_t previousActionAt = -1;
 				for (const auto& action : actions) {
-					const double actionAt = action.at("at").get<double>();
+					const auto actionAt = action.at("atFrame").get<std::int32_t>();
 					CHECK(actionAt >= previousActionAt);
 					previousActionAt = actionAt;
 					if (action.at("type") != "osf.prop.destroy") {
@@ -1391,34 +1616,32 @@ namespace
 					}
 
 					++destroyCount;
-					double replacementAt = -1.0;
+					std::int32_t replacementAt = -1;
 					for (const auto& cue : cues) {
-						if (!cue.at("at").is_number()) {
+						if (!cue.at("atFrame").is_number_integer()) {
 							continue;
 						}
-						const double cueAt = cue.at("at").get<double>();
+						const auto cueAt = cue.at("atFrame").get<std::int32_t>();
 						if (cueAt <= actionAt) {
 							replacementAt = std::max(replacementAt, cueAt);
 						}
 					}
-					CHECK(replacementAt >= 0.0);
-					CHECK(
-						(actionAt - replacementAt) * stageSeconds >=
-						kMinimumRenderOverlapSeconds - 1e-6);
+					CHECK(replacementAt >= 0);
+					CHECK(actionAt > replacementAt);
 				}
 
-				double previousCueAt = -1.0;
+				std::int32_t previousCueAt = -1;
 				for (const auto& cue : cues) {
-					if (!cue.at("at").is_number()) {
+					if (!cue.at("atFrame").is_number_integer()) {
 						continue;
 					}
-					const double cueAt = cue.at("at").get<double>();
+					const auto cueAt = cue.at("atFrame").get<std::int32_t>();
 					CHECK(cueAt >= previousCueAt);
 					previousCueAt = cueAt;
 				}
 
 				for (const auto& sound : sounds) {
-					CHECK(sound.at("at").is_number());
+					CHECK(sound.at("atFrame").is_number_integer());
 					CHECK(sound.at("role") == "player");
 					CHECK(sound.at("emitter") == "listener");
 					const auto spec = sound.at("spec").get<std::string>();
@@ -1433,9 +1656,8 @@ namespace
 						"suitprotocol.audio.seal" : "suitprotocol.audio.unseal";
 					bool cueAligned = false;
 					for (const auto& cue : cues) {
-						if (cue.at("id") == expectedCue && cue.at("at").is_number() &&
-						    std::fabs(cue.at("at").get<double>() -
-						              sound.at("at").get<double>()) <= 1e-6) {
+						if (cue.at("id") == expectedCue &&
+							cue.at("atFrame") == sound.at("atFrame")) {
 							cueAligned = true;
 							break;
 						}
@@ -1459,23 +1681,23 @@ namespace
 		}
 		CHECK(unsealStage != nullptr);
 
-		double attachAt = -1.0;
+		std::int32_t attachAt = -1;
 		for (const auto& action : unsealStage->at("action")) {
 			if (action.at("type") == "osf.prop.attach" &&
 			    action.at("prop") == "helmet") {
-				attachAt = action.at("at").get<double>();
+				attachAt = action.at("atFrame").get<std::int32_t>();
 				break;
 			}
 		}
-		double hideAt = -1.0;
+		std::int32_t hideAt = -1;
 		for (const auto& cue : unsealStage->at("cue")) {
 			if (cue.at("id") == "suitprotocol.helmet.hide_head") {
-				hideAt = cue.at("at").get<double>();
+				hideAt = cue.at("atFrame").get<std::int32_t>();
 				break;
 			}
 		}
-		CHECK(attachAt >= 0.0);
-		CHECK(std::fabs(hideAt - attachAt) <= 1e-6);
+		CHECK(attachAt >= 0);
+		CHECK(hideAt == attachAt);
 	}
 
 	void TestProfilesDefaultMatchesRouteDerivedValues()
@@ -2328,12 +2550,28 @@ namespace
 		const auto loadEvent = serviceSource.find(
 			"const RE::TESLoadGameEvent&");
 		const auto nextEvent = serviceSource.find(
-			"const RE::TakeoffMenu_ExitShip&", loadEvent);
+			"const RE::TESEquipEvent&", loadEvent);
 		CHECK(loadEvent != std::string::npos);
 		CHECK(nextEvent != std::string::npos);
 		const auto loadEventBody = serviceSource.substr(loadEvent, nextEvent - loadEvent);
 		CHECK(loadEventBody.find("QueueLoadReconcile()") != std::string::npos);
 		CHECK(loadEventBody.find("QueueReconcile()") == std::string::npos);
+
+		const auto equipEnd = serviceSource.find(
+			"const RE::TakeoffMenu_ExitShip&", nextEvent);
+		CHECK(equipEnd != std::string::npos);
+		const auto equipEventBody = serviceSource.substr(nextEvent, equipEnd - nextEvent);
+		CHECK(equipEventBody.find("a_event.equipped") != std::string::npos);
+		CHECK(equipEventBody.find("a_event.actor.get() != player") != std::string::npos);
+		CHECK(equipEventBody.find("LookupByID<RE::TESObjectWEAP>") != std::string::npos);
+		CHECK(equipEventBody.find(
+			"QueueInterrupt(InterruptReason::kEquipmentChanged, false)") !=
+			std::string::npos);
+		CHECK(equipEventBody.find("LookupByID<RE::TESObjectARMO>") != std::string::npos);
+		CHECK(equipEventBody.find("QueueReconcile()") != std::string::npos);
+		CHECK(serviceSource.find("RE::TESEquipEvent::GetEventSource()") !=
+			std::string::npos);
+		CHECK(serviceSource.find("HANDS BUSY") != std::string::npos);
 	}
 
 	void TestFrameProfilerResetClears()
@@ -2368,7 +2606,7 @@ int main()
 	Run("TestCriticalSealPreemptsActiveUnseal", TestCriticalSealPreemptsActiveUnseal);
 	Run("TestCriticalSealAcceleratesActiveSeal", TestCriticalSealAcceleratesActiveSeal);
 	Run("TestAutomaticUnsealWaitsForDwell", TestAutomaticUnsealWaitsForDwell);
-	Run("TestAnticipatedExposureStartsNormalSpeedAnimatedSeal", TestAnticipatedExposureStartsNormalSpeedAnimatedSeal);
+	Run("TestAnticipatedExposureSealsImmediately", TestAnticipatedExposureSealsImmediately);
 	Run("TestAdaptiveStyleUsesNormalPlayback", TestAdaptiveStyleUsesNormalPlayback);
 	Run("TestLegacyQuickStyleUsesNormalPlayback", TestLegacyQuickStyleUsesNormalPlayback);
 	Run("TestAdaptiveCombatSealUsesInstantFallback", TestAdaptiveCombatSealUsesInstantFallback);
@@ -2396,10 +2634,19 @@ int main()
 	Run("TestSynchronousStartEventsReplayAfterHandleBinding",
 		TestSynchronousStartEventsReplayAfterHandleBinding);
 	Run("TestHelmetHoldTogglesAndRestoresStow", TestHelmetHoldTogglesAndRestoresStow);
+	Run("TestSealBeforeHeldUsesStowedRoute", TestSealBeforeHeldUsesStowedRoute);
 	Run("TestHelmetHoldRejectsSealedStateAndFailedStart",
 		TestHelmetHoldRejectsSealedStateAndFailedStart);
 	Run("TestHelmetHoldSynchronousEndReplaysAfterBinding",
 		TestHelmetHoldSynchronousEndReplaysAfterBinding);
+	Run("TestHelmetHoldCompletesThroughNativeStowHandoff",
+		TestHelmetHoldCompletesThroughNativeStowHandoff);
+	Run("TestHeldInterruptDoesNotResumeOrRetry",
+		TestHeldInterruptDoesNotResumeOrRetry);
+	Run("TestTacticalCombatReplacesHoldAccordingToManualOverride",
+		TestTacticalCombatReplacesHoldAccordingToManualOverride);
+	Run("TestCriticalExposureReplacesHeldPresentationImmediately",
+		TestCriticalExposureReplacesHeldPresentationImmediately);
 	Run("TestSealRequestEndsHelmetHoldBeforeTransition",
 		TestSealRequestEndsHelmetHoldBeforeTransition);
 	Run("TestManualHoldCountermandSealsDirectlyFromHand",

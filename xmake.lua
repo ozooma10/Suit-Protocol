@@ -54,7 +54,9 @@ target("Suit Protocol")
             "Scripts/SuitProtocol_OSFBridge.pex",
             "Scripts/Source/SuitProtocol_OSFBridge.psc",
             "OSF/SuitProtocol/suitprotocol.osf.json",
-            "OSF/SuitProtocol/helmet-hold.osf.json"
+            "OSF/SuitProtocol/helmet-hold.osf.json",
+            "OSF/SuitProtocol/Animations/helmet_equip.af",
+            "OSF/SuitProtocol/Animations/helmet_unequip.af"
         }) do
             os.tryrm(path.join(dataroot, legacy))
         end

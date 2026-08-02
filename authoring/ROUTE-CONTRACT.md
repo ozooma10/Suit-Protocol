@@ -24,7 +24,9 @@ The only runtime scene document is:
 
 It has these document-level properties:
 
-- `schema: 1`, `unlisted: true`, `camera: "none"`, and `inPlace: true`.
+- `schema: 1`, `unlisted: true`, `camera: "none"`, `playerControl: false`, and
+  `inPlace: true`.
+- Document tags are `suitprotocol` and `helmet`.
 - `stripActors: false`, `clearHeldItems: false`, `lockPlayer: false`, and
   `fade: false` preserve the current gameplay integration.
 - One document-level role named `player`, with `mask: "upperBody"` and no
@@ -47,9 +49,9 @@ protocol still converges to Sealed or Unsealed.
 |---|---|---|
 | `suitprotocol.route.helmet.stowed_to_head` | Seal when no held-helmet handoff is active | Composed Stowed -> Held -> Head path. Suspend the persistent stow when the OSF prop takes over, reveal the equipped helmet and commit together, then retain the OSF prop for the renderer overlap before destroying it. |
 | `suitprotocol.route.helmet.held_to_head` | Seal after a manual-unseal hold or stand-alone hold is countermanded | Held -> Head path. The OSF prop is present from scene entry; reveal and commit together, then destroy it only after the overlap. |
-| `suitprotocol.route.helmet.head_to_stowed` | Non-manual unseal | Composed Head -> Held -> Stowed path. Attach the OSF prop before hiding the equipped helmet, commit at that same mark, begin the native stow handoff at the authored stow mark, then destroy the OSF prop after the overlap. |
-| `suitprotocol.route.helmet.head_to_held` | Manual unseal | Head -> Held followed by the finite hold/stow completion used by today's `unseal_hold` scene. `carryPropForward` keeps ownership visually continuous across the stage boundary; Held entry is reported, then the persistent stow resumes before the OSF prop is destroyed. The scene ultimately converges to native Unsealed/Stowed even though the ID names its primary edge. |
-| `suitprotocol.route.helmet.hold` | Stand-alone helmet-hold gesture while already unsealed | Finite Stowed -> Held -> Stowed presentation. The persistent stow is already suspended by the native caller. Resume it before destroying the OSF prop so the scene ends with the normal persistent stow visible. |
+| `suitprotocol.route.helmet.head_to_stowed` | Automatic/external unseal | Head -> Held -> one three-second Hold loop -> Stowed. Attach before hiding and committing, emit Held entry, begin the native stow handoff, then destroy the OSF prop one frame later. |
+| `suitprotocol.route.helmet.head_to_held` | Manual-unseal compatibility ID | Same complete Head -> Held -> three-second Hold -> Stowed behavior as `head_to_stowed`; the historical ID remains stable. |
+| `suitprotocol.route.helmet.hold` | Stand-alone helmet-hold gesture while already unsealed | Finite Stowed -> Held -> three-second Hold -> Stowed presentation. Suspend the persistent stow at pickup and install its native replacement before scene-prop destruction. |
 
 Every manifest-declared finite hold stage uses `loops: 1`. An unbounded
 `loops: 0` hold is outside this M2 contract.
@@ -81,10 +83,8 @@ The adapter bindings are:
 | `head_to_stowed`, `head_to_held` | `suitprotocol.audio.unseal` | `source.hidden(head)` | Preserve the unseal feedback namespace beside the anchored sound lane. |
 | `head_to_stowed`, `head_to_held` | `suitprotocol.helmet.hide_head` | `source.hidden(head)` | Hide the real equipped helmet only after the OSF attach action at this mark. |
 | `head_to_stowed`, `head_to_held` | `suitprotocol.transition.commit` | `source.hidden(head)` | Commit the native transaction to Unsealed. |
-| `head_to_stowed` | `suitprotocol.stow.handoff` | `handoff.begin(stowed)` | Begin the profiled native handoff/settle sequence. |
-| `head_to_held` | `suitprotocol.hold.enter` | `station.entered(held)` | Mark the active transition as holding the helmet for countermand routing. |
-| `head_to_held` | `suitprotocol.stow.resume` | `handoff.begin(stowed)` | Reveal the persistent stow near the end of the finite hold. |
-| `hold` | `suitprotocol.hold.stow.resume` | `handoff.begin(stowed)` | Reveal the persistent stow near the end of the stand-alone gesture. |
+| `head_to_stowed`, `head_to_held`, `hold` | `suitprotocol.hold.enter` | `station.entered(held)` | Mark that the active finite presentation has reached Held for diagnostics and countermand policy. |
+| `head_to_stowed`, `head_to_held`, `hold` | `suitprotocol.stow.handoff` | `handoff.begin(stowed)` | Install the profiled native persistent stow before the OSF scene prop is destroyed. |
 
 `prop.attached` and `prop.destroyed` normally produce action-lane entries rather
 than Suit cues. At a shared numeric mark, OSF executes the action lane before the cue
@@ -105,33 +105,27 @@ consumers and is not itself responsible for playback.
 
 ## Canonical timing
 
-Clip metadata is converted to integer frame duration before any mark is emitted:
+Clip metadata is validated against integer frame duration before exact frame marks
+are emitted:
 
 ```text
 durationFrames = round(durationSeconds * fps)
-at             = round4(frame / durationFrames)
-round4(x)       = decimal rounding to four places
+atFrame        = authoredFrame
 ```
 
-Frames are zero-based authored marks and `durationFrames` is the final-frame
-denominator. For example, frame 24 of a 3.3-second clip at 30 fps is
-`round4(24 / 99) = 0.2424`.
+Frames are zero-based authored marks. No normalized-time rounding is used in the
+generated OSF document.
 
 The destroy frame is derived, not independently authored:
 
 ```text
 destroyFrame = eventFrame + holdFrames
-destroyAt    = min(0.9999, round4(destroyFrame / durationFrames))
 ```
 
-The compiler must reject the scene if clamping leaves less than 0.100 seconds
-between the replacement/handoff cue and prop destruction. The shipped route uses
-`holdFrames: 4` at 30 fps (133 ms), so the new destroy marks are one frame later
-than today's approximately 100 ms marks by design.
-
-All other numeric lane positions must be finite and in `[0, 1)`. Lifecycle strings
-such as `"enter"` are allowed only where the OSF schema explicitly accepts them; they
-do not bypass the frame formula for authored route events.
+The compiler rejects a final ownership edge when destruction would fall outside the
+clip. The v7 Head and Stowed exits use `holdFrames: 1`, ensuring the replacement cue
+is delivered one frame before destruction because OSF executes actions before cues
+at a shared frame.
 
 ## Contract invariants
 
@@ -150,8 +144,8 @@ The generated result is invalid unless all of these hold:
    position/rotation arrays, and a finite scale in `(0, 10]`.
 5. Every Head-exit attach mark equals the `source.hidden(head)` mark. OSF's
    action-before-cue ordering is part of this safety invariant.
-6. A prop destroy follows the cue that makes its replacement visible by at least
-   0.100 seconds after four-place rounding and any `< 1.0` clamp.
+6. A prop destroy follows the cue that installs its replacement by at least one
+   exact animation frame.
 7. `carryPropForward` suppresses the first stage's destroy and emits a stage-2
    attach at `0.0`. The prop ID and payload remain identical across the boundary.
 8. `suitprotocol.transition.commit` shares the exact mark with
@@ -178,21 +172,10 @@ owns:
 - authored `eventFrame`, `holdFrames`, `edgeBlends`, role, prop ID, equipped-armor
   keywords, and Suit handoff hold/settle timings.
 
-Definition version 2 declares the Held station loop as
-`{exitTransitionId: "held-to-stowed", defaultDurationFrames: 141}`. The saved
-route copies that declaration and adds `clipId: "helmet-hold"`. The
-`held-to-stowed` edge intentionally has no `clipId`: it provides the loop's finite
-exit event and overlap policy, not the loop animation. The clip table currently
-keeps `helmet-hold` pointed at the shipped vanilla idle, so adopting this first-class
-binding does not change generated runtime bytes. A future authored
-`helmet_hold.af` changes the loop clip metadata and release payload, not this
-lifecycle topology.
-
-Definition version 2 also marks `stowed-to-held` with `clipMode: "topology"`.
-That edge describes the pickup step in composed scene paths but owns no animation
-bytes. The `stowed_to_head` scene sources `helmet-equip` from `held-to-head` and
-uses its explicit frame-10 attach override, so the route needs three physical
-animation assets rather than a duplicate `helmet-pickup` library record.
+Definition version 7 declares the Held station loop as
+`{exitTransitionId: "held-to-stowed", defaultDurationFrames: 90}` and binds it to
+the dedicated three-second `helmet_hold.af`. All four route edges also have direct
+normal-speed clip bindings, giving the route five physical animation assets total.
 
 The checked-in `authoring/helmet-route.manifest.json` is the Suit adapter. It owns:
 
@@ -200,15 +183,7 @@ The checked-in `authoring/helmet-route.manifest.json` is the Suit adapter. It ow
 - opaque Suit cue-ID to semantic-anchor bindings;
 - `loopStationId` on finite Held stages whose animation comes from the Held
   station loop rather than the lifecycle exit transition;
-- `carryPropForward` where a prop crosses a stage boundary;
-- the acknowledged stow-pickup `attachOverride` at frame 10 in
-  `stowed_to_head`;
-- the acknowledged composed `head_to_stowed` handoff-event remap at frame 89;
-- human-readable `notes` explaining both exceptional frame overrides.
-
-Those two frame values are adapter facts required to preserve today's composed-clip
-behavior. They are not generic route defaults and must not be hidden in compiler
-code. Any future exception likewise requires an explicit manifest field and note.
+- `carryPropForward` where a prop crosses a stage boundary.
 
 ### Normative manifest shape
 
@@ -565,7 +540,7 @@ The generated contract remains shippable only while all of these gates pass:
    numeric `at` outside `[0, 1)`.
 2. Studio unit tests must cover every anchor rule, path continuity, missing clip
    metadata, transition and station-loop clip selection, loop/exit mismatch,
-   four-place rounding, destroy overlap, carry-over, exceptional manifest overrides,
+   exact-frame placement, destroy ordering, carry-over, manifest validation,
    and byte-for-byte deterministic output. Studio's compact golden
    fixture and Suit Protocol's full production export/manifest compile to identical
    contract bytes.
@@ -575,7 +550,7 @@ The generated contract remains shippable only while all of these gates pass:
 4. Suit Protocol tests must parse the generated document and sweep all five scenes:
    IDs match `scene-ids.json` and the five settings defaults; no gender field exists;
    required holds use `loops: 1`; the carry-over boundary is pinned; every replacement
-   has at least 100 ms of overlap; and every Head-exit attach equals the hide-head cue.
+   cue precedes destruction; and every Head-exit attach equals the hide-head cue.
 5. Suit Protocol tests must parse the shipped JSONC profile with the production
    parser and compare only the route-derived `default.handoff*` values against
    `profiles-default.json`.

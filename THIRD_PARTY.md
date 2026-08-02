@@ -4,7 +4,7 @@
 
 ### Read the Room
 
-Suit Protocol's helmet equip and unequip animations are converted and modified
+Suit Protocol's helmet route and hold animations are converted and modified
 from **Read the Room** by **istayzoomin**:
 
 https://www.nexusmods.com/skyrimspecialedition/mods/77605
@@ -15,8 +15,11 @@ permitted under the author's stated permissions.
 
 Converted files:
 
-- `helmet_equip.af`
-- `helmet_unequip.af`
+- `helmet_head_to_held.af`
+- `helmet_held_to_stow.af`
+- `helmet_stow_to_held.af`
+- `helmet_held_to_head.af`
+- `helmet_hold.af`
 
 ### Helmet seal and unseal sounds
 

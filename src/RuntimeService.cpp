@@ -192,6 +192,11 @@ namespace SuitProtocol
 			source->RegisterSink(
 				static_cast<RE::BSTEventSink<RE::TESLoadGameEvent>*>(this));
 		}
+		if (auto* source = RE::TESEquipEvent::GetEventSource()) {
+			source->RegisterSink(
+				static_cast<RE::BSTEventSink<RE::TESEquipEvent>*>(this));
+			REX::INFO("[Runtime] registered player weapon-equip interruption");
+		}
 
 		if (!_gameVersionVerified) {
 			REX::WARN(
@@ -532,7 +537,7 @@ namespace SuitProtocol
 			EnumName(_settings.mode, kModeNames),
 			overrideName,
 			status.active.has_value(),
-			status.helmetHoldSceneHandle != 0,
+			status.holdingHelmet,
 			status.helmetHoldSceneHandle);
 
 		if (status.active) {
@@ -846,10 +851,21 @@ namespace SuitProtocol
 			});
 			break;
 		}
-		case Action::kHelmetHold:
+		case Action::kHelmetHold: {
 			REX::INFO("[Command] ToggleHelmetHold");
+			const auto status = _protocol->GetStatus();
+			if (status.helmetHoldSceneHandle == 0) {
+				InterruptReason reason = InterruptReason::kLoading;
+				if (!_runtime->PlayerAvailableForTransition(0, reason)) {
+					REX::INFO("[Command] helmet hold rejected: {}",
+						EnumName(reason, kInterruptReasonNames));
+					_runtime->Notify("HANDS BUSY");
+					break;
+				}
+			}
 			(void) _protocol->ToggleHelmetHold();
 			break;
+		}
 		case Action::kShipExitIntent:
 			HandleShipExitIntent();
 			break;
@@ -1091,6 +1107,35 @@ namespace SuitProtocol
 		RE::BSTEventSource<RE::TESLoadGameEvent>*)
 	{
 		QueueLoadReconcile();
+		return RE::BSEventNotifyControl::kContinue;
+	}
+
+	RE::BSEventNotifyControl RuntimeService::ProcessEvent(
+		const RE::TESEquipEvent& a_event,
+		RE::BSTEventSource<RE::TESEquipEvent>*)
+	{
+		auto* player = RE::PlayerCharacter::GetSingleton();
+		if (!player || a_event.actor.get() != player) {
+			return RE::BSEventNotifyControl::kContinue;
+		}
+		if (a_event.equipped &&
+			RE::TESForm::LookupByID<RE::TESObjectWEAP>(a_event.baseObject)) {
+			REX::INFO("[Runtime] player equipped weapon {:08X}; interrupting helmet presentation",
+				a_event.baseObject);
+			QueueInterrupt(InterruptReason::kEquipmentChanged, false);
+			return RE::BSEventNotifyControl::kContinue;
+		}
+
+		if (RE::TESForm::LookupByID<RE::TESObjectARMO>(a_event.baseObject)) {
+			const auto equippedHelmet = _runtime ? _runtime->EquippedHelmetForm() : 0;
+			const bool helmetChanged = a_event.baseObject == equippedHelmet ||
+				(!a_event.equipped && equippedHelmet == 0);
+			if (helmetChanged) {
+				REX::INFO("[Runtime] player helmet equipment changed {:08X}; reconciling",
+					a_event.baseObject);
+				QueueReconcile();
+			}
+		}
 		return RE::BSEventNotifyControl::kContinue;
 	}
 

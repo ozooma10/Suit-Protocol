@@ -18,6 +18,7 @@ namespace SuitProtocol
 {
 	class RuntimeService final :
 		public RE::BSTEventSink<RE::TESLoadGameEvent>,
+		public RE::BSTEventSink<RE::TESEquipEvent>,
 		public RE::BSTEventSink<RE::TakeoffMenu_ExitShip>,
 		public RE::BSTEventSink<RE::TESActorActivatedRefEvent>
 	{
@@ -52,6 +53,10 @@ namespace SuitProtocol
 		RE::BSEventNotifyControl ProcessEvent(
 			const RE::TESLoadGameEvent&,
 			RE::BSTEventSource<RE::TESLoadGameEvent>*) override;
+
+		RE::BSEventNotifyControl ProcessEvent(
+			const RE::TESEquipEvent&,
+			RE::BSTEventSource<RE::TESEquipEvent>*) override;
 
 		RE::BSEventNotifyControl ProcessEvent(
 			const RE::TakeoffMenu_ExitShip&,

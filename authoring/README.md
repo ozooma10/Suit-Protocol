@@ -31,23 +31,20 @@ Helmet ownership stages carry anchored `sound` lanes for
 `Sound/OSF/SuitProtocol/seal.wav` and `unseal.wav`. These remain listener-relative
 and fire at the same semantic marks as the stable `suitprotocol.audio.*` cues.
 
-All numeric scene marks use the one canonical calculation:
+All generated scene marks use exact integer animation frames:
 
 ```text
-durationFrames = round(durationSeconds * fps)
-at = round4(frame / durationFrames)
+atFrame = authoredFrame
 ```
 
-Destroy marks use the transition event plus `holdFrames`, clamp below `1.0`, and
-must preserve at least 100 ms of renderer overlap. The composed pickup at frame 10
-and stow handoff at frame 89 are intentionally documented in the manifest rather
-than hidden in generated JSON.
+Destroy marks use the transition event plus `holdFrames`. The v7 stow exits use one
+hold frame so OSF delivers `suitprotocol.stow.handoff` before destroying the scene
+prop; the native persistent stow is therefore installed first.
 
-Definition version 2 treats the Held animation as a station loop. The two finite
-hold stages set `loopStationId: "held"`; `held-to-stowed` remains their explicit
-lifecycle exit for the resume cue and delayed prop destruction, but it no longer
-selects the stage clip. The checked-in loop binding still points to the same vanilla
-idle, so this contract migration is runtime-byte-neutral.
+Definition version 7 treats Held as a transient presentation station. Every unseal
+and the stand-alone gesture plays the dedicated 90-frame `helmet_hold.af` once at
+30 FPS, then exits through `held-to-stowed`. Sealing composes Stowed -> Held -> Head
+without the loop stage, while countermand sealing selects Held -> Head directly.
 
 `profiles-default.json` verifies only the route-derived handoff attachment and
 hold/settle timing. Regeneration never rewrites the live-tuned
@@ -141,58 +138,54 @@ local, never redistribute):
 
 ### Editing the shared transitions in OSF Studio
 
-Use one unisex set. The shared Hold pose is the female native Unity Astronaut
-pose selected for both body types. The helmet GLB is optional and Blender is not
-part of this workflow.
+Use one unisex set with matching Held endpoints. The helmet GLB is optional and
+Blender is not part of this workflow.
 
-Routes asks for the three animation assets the Suit scenes actually play:
-`helmet_unequip.af`, `helmet_equip.af`, and the Held loop. **Stowed → Held** is
-shown as a topology-only edge because the equip scene composes that pickup into
-`helmet_equip.af`; it does not need a duplicate library clip.
+Routes binds the five assets the Suit scenes play: `helmet_head_to_held.af`,
+`helmet_held_to_stow.af`, `helmet_stow_to_held.af`,
+`helmet_held_to_head.af`, and `helmet_hold.af`.
 
 #### Held station loop
 
-The hold is a station loop, not the `held-to-stowed` transition. For now the Held
-station's `loop.clipId` resolves to the shipped vanilla idle metadata. To author its
-replacement:
+The hold is the Held station loop, not the `held-to-stowed` exit transition:
 
 1. Open **Routes**, select the Held station's **Hold loop**, and click **Start loop
    in Animate**.
-2. Studio creates a 141-frame, 30 FPS project with the shared Held pose already
+2. Studio creates a 90-frame, 30 FPS project with the shared Held pose already
    keyed at both ends. Author the motion between those keys, then use the
    loop-seam drift/blend/preview tools until the seam is clean.
 3. Click **Add to Library**. Studio validates and files the normal-speed `.af` and
    automatically binds that library clip back to the Held station loop.
-4. Set the library entry's Data-relative game path to
+4. Keep the library entry's Data-relative game path at
    `OSF/SuitProtocol/Animations/helmet_hold.af`, use **Download .af** for the release
-   file, then export the route again.
+   file, then export the route again. The checked-in release file already uses this
+   binding and is included in the package allowlist.
 
 **Link existing loop** remains the advanced fallback for an already-filed clip;
 **Attach project in Animate** adopts a saved stand-alone project. Neither workflow
 should bind the loop clip to the `held-to-stowed` edge: that edge is reserved for
 the finite exit event and handoff policy. The `.af` is an authored release input,
-not a regeneration output; when it lands, add it to the package allowlist and update
-the animation credit/provenance.
+not a regeneration output.
 
-#### Unequip → Hold
+#### Head → Held
 
 1. In OSF Studio, open **Animate** and click **Import…**.
-2. Choose `dist/OSF/SuitProtocol/Animations/helmet_unequip.af`.
+2. Choose `dist/OSF/SuitProtocol/Animations/helmet_head_to_held.af`.
 3. In Simple mode, open **Helmet animation** and click **Blend end into Hold**.
 4. Studio keeps the imported animation as the Base layer. It creates identity
    adjustment keys 18 frames before the end and shared-Hold keys on the final
    frame, so only that edge changes.
 5. Scrub the final 18 frames, select the body/hand bones that need work, and
    adjust those keys. Keep `R_AnimObject1` as the helmet carrier.
-6. Export the result as `helmet_unequip.af`.
+6. Export the result as `helmet_head_to_held.af`.
 
-#### Hold → Equip (or another destination)
+#### Held → Head (or Stowed)
 
-1. Import `dist/OSF/SuitProtocol/Animations/helmet_equip.af`.
+1. Import `dist/OSF/SuitProtocol/Animations/helmet_held_to_head.af`.
 2. Click **Blend start from Hold**.
 3. Studio keys the shared Hold pose on frame 0 and returns to the untouched base
    clip by frame 18. Polish that short opening blend, then export
-   `helmet_equip.af`.
+   `helmet_held_to_head.af`.
 
 If the second clip should end at the hip stow instead of re-equipping, import
 that destination clip and use the same **Blend start from Hold** action. The

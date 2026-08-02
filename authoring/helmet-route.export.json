@@ -3,10 +3,11 @@
     "schemaVersion": 1,
     "kind": "prop-route",
     "id": "osf.helmet-route",
-    "version": 3,
+    "version": 7,
     "name": "Helmet route",
     "description": "Moves a helmet between its worn, held, and stowed stations.",
     "fps": 30,
+    "roleMask": "upperBody",
     "suit": {
       "holdMs": 133,
       "settleMs": 167
@@ -782,7 +783,7 @@
         },
         "loop": {
           "exitTransitionId": "held-to-stowed",
-          "defaultDurationFrames": 141
+          "defaultDurationFrames": 90
         },
         "bodyPose": {
           "AnimObjectA": [
@@ -3034,8 +3035,8 @@
         "id": "head-to-held",
         "from": "head",
         "to": "held",
-        "defaultEventFraction": 0.24242424242424243,
-        "defaultDurationFrames": 99,
+        "defaultEventFraction": 0.33783783783783783,
+        "defaultDurationFrames": 74,
         "holdFrames": 4,
         "edgeBlends": {
           "end": 18
@@ -3045,9 +3046,9 @@
         "id": "held-to-stowed",
         "from": "held",
         "to": "stowed",
-        "defaultEventFraction": 0.9420289855072463,
-        "defaultDurationFrames": 69,
-        "holdFrames": 4,
+        "defaultEventFraction": 0.6666666666666666,
+        "defaultDurationFrames": 24,
+        "holdFrames": 1,
         "edgeBlends": {
           "start": 18
         }
@@ -3056,8 +3057,8 @@
         "id": "stowed-to-held",
         "from": "stowed",
         "to": "held",
-        "defaultEventFraction": 0.057971014492753624,
-        "defaultDurationFrames": 69,
+        "defaultEventFraction": 0.625,
+        "defaultDurationFrames": 24,
         "holdFrames": 4,
         "edgeBlends": {
           "end": 18
@@ -3067,9 +3068,9 @@
         "id": "held-to-head",
         "from": "held",
         "to": "head",
-        "defaultEventFraction": 0.7575757575757576,
-        "defaultDurationFrames": 99,
-        "holdFrames": 4,
+        "defaultEventFraction": 0.7567567567567568,
+        "defaultDurationFrames": 74,
+        "holdFrames": 1,
         "edgeBlends": {
           "start": 18
         }
@@ -3089,7 +3090,7 @@
     "id": "route:suitprotocol-helmet",
     "name": "Suit Protocol helmet route",
     "definitionId": "osf.helmet-route",
-    "definitionVersion": 3,
+    "definitionVersion": 7,
     "stations": [
       {
         "id": "head",
@@ -3107,7 +3108,7 @@
         },
         "loop": {
           "exitTransitionId": "held-to-stowed",
-          "defaultDurationFrames": 141,
+          "defaultDurationFrames": 90,
           "clipId": "helmet-hold"
         }
       },
@@ -3139,7 +3140,7 @@
         "from": "head",
         "to": "held",
         "clipId": "helmet-head-to-held",
-        "eventFrame": 24,
+        "eventFrame": 25,
         "holdFrames": 4,
         "edgeBlends": {
           "end": 18
@@ -3150,8 +3151,8 @@
         "from": "held",
         "to": "stowed",
         "clipId": "helmet-held-to-stow",
-        "eventFrame": 65,
-        "holdFrames": 4,
+        "eventFrame": 16,
+        "holdFrames": 1,
         "edgeBlends": {
           "start": 18
         }
@@ -3161,7 +3162,7 @@
         "from": "stowed",
         "to": "held",
         "clipId": "helmet-stow-to-held",
-        "eventFrame": 4,
+        "eventFrame": 15,
         "holdFrames": 4,
         "edgeBlends": {
           "end": 18
@@ -3172,8 +3173,8 @@
         "from": "held",
         "to": "head",
         "clipId": "helmet-held-to-head",
-        "eventFrame": 75,
-        "holdFrames": 4,
+        "eventFrame": 56,
+        "holdFrames": 1,
         "edgeBlends": {
           "start": 18
         }
@@ -3194,27 +3195,27 @@
     {
       "clipId": "helmet-head-to-held",
       "gamePath": "OSF/SuitProtocol/Animations/helmet_head_to_held.af",
-      "durationSeconds": 3.3
+      "durationSeconds": 2.466666666666667
     },
     {
       "clipId": "helmet-held-to-stow",
       "gamePath": "OSF/SuitProtocol/Animations/helmet_held_to_stow.af",
-      "durationSeconds": 2.3
+      "durationSeconds": 0.8
     },
     {
       "clipId": "helmet-stow-to-held",
       "gamePath": "OSF/SuitProtocol/Animations/helmet_stow_to_held.af",
-      "durationSeconds": 2.3
+      "durationSeconds": 0.8
     },
     {
       "clipId": "helmet-held-to-head",
       "gamePath": "OSF/SuitProtocol/Animations/helmet_held_to_head.af",
-      "durationSeconds": 3.3
+      "durationSeconds": 2.466666666666667
     },
     {
       "clipId": "helmet-hold",
-      "gamePath": "meshes/actors/human/animations/furniture/unityastronaut/female/idle.af",
-      "durationSeconds": 4.7
+      "gamePath": "OSF/SuitProtocol/Animations/helmet_hold.af",
+      "durationSeconds": 3
     }
   ]
 }

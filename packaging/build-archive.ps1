@@ -114,6 +114,7 @@ try {
         'OSF\SuitProtocol\Animations\helmet_held_to_stow.af',
         'OSF\SuitProtocol\Animations\helmet_stow_to_held.af',
         'OSF\SuitProtocol\Animations\helmet_held_to_head.af',
+        'OSF\SuitProtocol\Animations\helmet_hold.af',
         'Sound\OSF\SuitProtocol\seal.wav',
         'Sound\OSF\SuitProtocol\unseal.wav'
     )

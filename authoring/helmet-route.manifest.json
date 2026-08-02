@@ -10,7 +10,9 @@
     "lockPlayer": false,
     "fade": false,
     "camera": "none",
+    "playerControl": false,
     "inPlace": true,
+    "tags": ["suitprotocol", "helmet"],
     "roles": [
       { "name": "player", "mask": "upperBody" }
     ]
@@ -84,6 +86,16 @@
         },
         {
           "transitionId": "held-to-stowed",
+          "loopStationId": "held",
+          "path": [],
+          "loops": 1,
+          "carryPropForward": true,
+          "cues": [
+            { "id": "suitprotocol.hold.enter", "anchor": { "kind": "station.entered", "stationId": "held" } }
+          ]
+        },
+        {
+          "transitionId": "held-to-stowed",
           "path": ["held-to-stowed"],
           "cues": [
             { "id": "suitprotocol.stow.handoff", "anchor": { "kind": "handoff.begin", "stationId": "stowed" } }
@@ -124,7 +136,7 @@
           "transitionId": "held-to-stowed",
           "path": ["held-to-stowed"],
           "cues": [
-            { "id": "suitprotocol.stow.resume", "anchor": { "kind": "handoff.begin", "stationId": "stowed" } }
+            { "id": "suitprotocol.stow.handoff", "anchor": { "kind": "handoff.begin", "stationId": "stowed" } }
           ]
         }
       ]
@@ -136,18 +148,28 @@
       "playerControl": false,
       "stages": [
         {
+          "transitionId": "stowed-to-held",
+          "path": ["stowed-to-held"],
+          "carryPropForward": true,
+          "cues": [
+            { "id": "suitprotocol.stow.suspend", "anchor": { "kind": "prop.attached" } }
+          ]
+        },
+        {
           "transitionId": "held-to-stowed",
           "loopStationId": "held",
           "path": [],
           "loops": 1,
           "carryPropForward": true,
-          "cues": []
+          "cues": [
+            { "id": "suitprotocol.hold.enter", "anchor": { "kind": "station.entered", "stationId": "held" } }
+          ]
         },
         {
           "transitionId": "held-to-stowed",
           "path": ["held-to-stowed"],
           "cues": [
-            { "id": "suitprotocol.hold.stow.resume", "anchor": { "kind": "handoff.begin", "stationId": "stowed" } }
+            { "id": "suitprotocol.stow.handoff", "anchor": { "kind": "handoff.begin", "stationId": "stowed" } }
           ]
         }
       ]

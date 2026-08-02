@@ -123,6 +123,7 @@ namespace SuitProtocol
 		std::int32_t          sceneHandle{ 0 };
 		std::int32_t          helmetHoldSceneHandle{ 0 };
 		bool                  committed{ false };
+		bool                  holdingHelmet{ false };
 		std::optional<Request> pending;
 		std::optional<Request> active;
 		std::optional<TargetState> manualOverride;

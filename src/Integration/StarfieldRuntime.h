@@ -46,6 +46,7 @@ namespace SuitProtocol
 		void ApplySettings(const LiveSettings& a_live);
 		void LogHelmetDiagnostics() const;
 		[[nodiscard]] bool HasEquippedHelmet() const;
+		[[nodiscard]] std::uint32_t EquippedHelmetForm() const;
 		[[nodiscard]] bool StowedHelmetDesired() const noexcept;
 		void SetStudioAttachments(const Studio::Setup& a_setup);
 		void ClearStudioAttachments();
@@ -78,7 +79,6 @@ namespace SuitProtocol
 		[[nodiscard]] bool HelmetProfilesFileChanged(std::string& a_text);
 		void ReapplyProxyPlacement();
 		[[nodiscard]] RE::TESObjectARMO* ResolveEquippedHelmet() const;
-		[[nodiscard]] std::uint32_t EquippedHelmetForm() const;
 		[[nodiscard]] RE::NiPointer<RE::NiAVObject> ResolvePlayerRoot() const;
 		[[nodiscard]] std::optional<std::uint32_t> ResolveProfileForm(
 			std::string_view a_form) const;
