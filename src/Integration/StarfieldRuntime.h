@@ -3,9 +3,11 @@
 #include "Config.h"
 #include "Core/EnvironmentEvidenceTracker.h"
 #include "Core/HelmetProfiles.h"
+#include "Core/OverlayRouteFlow.h"
 
 #include <chrono>
 #include "Core/Runtime.h"
+#include "Integration/OSFOverlayAPI.h"
 #include "Integration/OSFSceneAPI.h"
 #include "Integration/StudioHelmetPreviewAPI.h"
 
@@ -21,10 +23,16 @@ namespace SuitProtocol
 		[[nodiscard]] std::uint64_t RegisterSceneEventCallback(
 			OSF::API::OSFSceneEventCallback a_callback, void* a_context,
 			std::int32_t a_sceneFilter, std::int32_t a_eventMask);
+		[[nodiscard]] std::uint64_t RegisterOverlayEventCallback(
+			OSF::API::OSFOverlayCallback a_callback, void* a_context);
+		[[nodiscard]] OverlayRouteEffect ConsumeOverlayEvent(
+			const OSF::API::OSFOverlayEvent& a_event, double a_nowSeconds);
+		[[nodiscard]] OverlayRouteEffect TickOverlayRoute(double a_nowSeconds);
 		[[nodiscard]] bool IsLoading() const;
 		[[nodiscard]] bool PlayerAvailableForTransition(
 			std::int32_t a_ownSceneHandle,
-			InterruptReason& a_reason);
+			InterruptReason& a_reason,
+			bool a_allowSceneSuspension = false);
 		[[nodiscard]] EnvironmentIdentity ReadEnvironmentIdentity() const;
 		[[nodiscard]] EnvironmentProbe ProbeEnvironment() const;
 		void LogEnvironmentDiagnostics(const EnvironmentProbe& a_probe) const;
@@ -101,6 +109,10 @@ namespace SuitProtocol
 			RE::NiAVObject& a_object, const ProxyAttachment& a_attachment) const;
 		void AcquireOSF();
 
+		[[nodiscard]] std::int32_t StartOverlayRoute(
+			OverlayRouteIntent a_intent, std::string_view a_initialStation,
+			std::string_view a_destination);
+		void RetireOverlayRoute(std::int32_t a_handle, bool a_notifyOSF);
 		[[nodiscard]] std::int32_t StartPlayerScene(const std::string& a_scene);
 		Settings                       _settings;
 		bool                           _gameVersionVerified{ false };
@@ -110,6 +122,11 @@ namespace SuitProtocol
 		RE::BGSKeyword*                _spacesuitHelmetKeyword{ nullptr };
 		RE::BGSKeyword*                _helmetKeyword{ nullptr };
 		OSF::API::IOSFSceneAPI*        _osf{ nullptr };
+		OSF::API::IOSFOverlayAPI*      _overlay{ nullptr };
+		std::uint64_t                  _overlayOwner{};
+		bool                           _overlayOwnerRegistrationFailed{};
+		std::uint64_t                  _overlayRequestToken{ 1 };
+		OverlayRouteFlow               _overlayFlow;
 		bool                           _lastVisualSealed{ true };
 		bool                           _sceneGraphProxySupported{ false };
 		bool                           _stowedHelmetDesired{ false };

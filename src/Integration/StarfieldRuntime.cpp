@@ -323,6 +323,13 @@ namespace SuitProtocol
 					_osf->GetInterfaceVersion());
 			}
 		}
+		if (!_overlay) {
+			_overlay = OSF::API::RequestOverlayAPI();
+			if (_overlay) {
+				REX::INFO("[Runtime] OSF Animation overlay API connected (ABI {:#x})",
+					_overlay->GetInterfaceVersion());
+			}
+		}
 	}
 
 	std::uint64_t StarfieldRuntime::RegisterSceneEventCallback(
@@ -332,6 +339,20 @@ namespace SuitProtocol
 		AcquireOSF();
 		return _osf ? _osf->RegisterSceneEventCallback(
 			a_callback, a_context, a_sceneFilter, a_eventMask) : 0;
+	}
+
+	std::uint64_t StarfieldRuntime::RegisterOverlayEventCallback(
+		OSF::API::OSFOverlayCallback a_callback, void* a_context)
+	{
+		AcquireOSF();
+		if (_overlayOwner != 0) return _overlayOwner;
+		if (!_overlay || !_overlay->IsReady() || _overlayOwnerRegistrationFailed) return 0;
+		_overlayOwner = _overlay->AcquireOwner("suit-protocol", a_callback, a_context);
+		if (_overlayOwner == 0) {
+			_overlayOwnerRegistrationFailed = true;
+			REX::WARN("[Runtime] OSF overlay owner registration failed; using scene fallback");
+		}
+		return _overlayOwner;
 	}
 
 	void StarfieldRuntime::LoadHelmetProfiles()
@@ -541,7 +562,8 @@ namespace SuitProtocol
 	bool StarfieldRuntime::AnimationAvailable()
 	{
 		AcquireOSF();
-		return _osf && _osf->IsReady();
+		return (_overlay && _overlay->IsReady() && !_overlayOwnerRegistrationFailed) ||
+			(_osf && _osf->IsReady());
 	}
 	bool StarfieldRuntime::IsLoading() const
 	{
@@ -549,7 +571,8 @@ namespace SuitProtocol
 	}
 
 	bool StarfieldRuntime::PlayerAvailableForTransition(
-		std::int32_t a_ownSceneHandle, InterruptReason& a_reason)
+		std::int32_t a_ownSceneHandle, InterruptReason& a_reason,
+		bool a_allowSceneSuspension)
 	{
 		auto* player = RE::PlayerCharacter::GetSingleton();
 		if (!player || IsLoading() || !ResolvePlayerRoot()) {
@@ -597,7 +620,7 @@ namespace SuitProtocol
 		}
 
 		AcquireOSF();
-		if (_osf && _osf->IsReady()) {
+		if (!a_allowSceneSuspension && _osf && _osf->IsReady()) {
 			const auto scene = _osf->GetSceneForActor(player);
 			if (scene != 0 && scene != a_ownSceneHandle) {
 				a_reason = InterruptReason::kExternalScene;
@@ -1071,6 +1094,108 @@ namespace SuitProtocol
 		return true;
 	}
 
+	std::int32_t StarfieldRuntime::StartOverlayRoute(
+		OverlayRouteIntent a_intent, std::string_view a_initialStation,
+		std::string_view a_destination)
+	{
+		AcquireOSF();
+		auto* player = RE::PlayerCharacter::GetSingleton();
+		if (!_overlay || !_overlay->IsReady() || _overlayOwner == 0 || !player) return 0;
+
+		auto handle = _overlayFlow.Handle();
+		if (handle != 0) {
+			OSF::API::OSFOverlayRouteState state;
+			if (!_overlay->QueryRoute(handle, state) || state.actor != player) {
+				_overlayFlow.Reset();
+				handle = 0;
+			}
+		}
+		if (handle == 0) {
+			const auto begun = _overlay->BeginRoute(
+				_overlayOwner, player, _settings.helmetRoute.c_str(),
+				std::string(a_initialStation).c_str());
+			if (begun.routeHandle == 0 ||
+				begun.disposition == OSF::API::OverlayRequestDisposition::kRejected) {
+				REX::WARN("[Runtime] OSF overlay route '{}' start rejected (reason {})",
+					_settings.helmetRoute, static_cast<std::uint32_t>(begun.reason));
+				return 0;
+			}
+			handle = begun.routeHandle;
+		}
+
+		_overlayFlow.Begin(handle, a_intent);
+		std::uint64_t token = _overlayRequestToken++;
+		if (token == 0) token = _overlayRequestToken++;
+		const auto requested = _overlay->RequestStation(
+			handle, std::string(a_destination).c_str(), token);
+		if (requested.disposition == OSF::API::OverlayRequestDisposition::kRejected) {
+			REX::WARN("[Runtime] OSF overlay route '{}' request '{}' rejected (reason {})",
+				_settings.helmetRoute, a_destination,
+				static_cast<std::uint32_t>(requested.reason));
+			RetireOverlayRoute(handle, true);
+			return 0;
+		}
+		REX::INFO("[Runtime] OSF overlay route '{}' -> '{}' (handle {:#010x}, outcome {}, reason {})",
+			_settings.helmetRoute, a_destination, handle,
+			static_cast<std::uint32_t>(requested.disposition),
+			static_cast<std::uint32_t>(requested.reason));
+		return handle;
+	}
+
+	void StarfieldRuntime::RetireOverlayRoute(std::int32_t a_handle, bool a_endOSF)
+	{
+		_overlayFlow.Reset(a_handle);
+		if (a_endOSF && _overlay && a_handle != 0) {
+			(void)_overlay->EndRoute(a_handle, false);
+		}
+	}
+
+	OverlayRouteEffect StarfieldRuntime::ConsumeOverlayEvent(
+		const OSF::API::OSFOverlayEvent& a_event, double a_nowSeconds)
+	{
+		OverlayRouteEvent event;
+		event.handle = a_event.routeHandle;
+		event.marker = a_event.marker ? a_event.marker : "";
+		event.toStation = a_event.toStation ? a_event.toStation : "";
+		switch (a_event.type) {
+		case OSF::API::OverlayEventType::kCommit:
+			event.type = OverlayRouteEventType::kCommit;
+			break;
+		case OSF::API::OverlayEventType::kMarker:
+			event.type = OverlayRouteEventType::kMarker;
+			break;
+		case OSF::API::OverlayEventType::kReached:
+			event.type = OverlayRouteEventType::kReached;
+			break;
+		case OSF::API::OverlayEventType::kFailed:
+			event.type = OverlayRouteEventType::kFailed;
+			break;
+		default:
+			return {};
+		}
+		auto effect = _overlayFlow.OnEvent(event, a_nowSeconds);
+		if (effect.type == OverlayRouteEffectType::kFailed && _overlay) {
+			(void)_overlay->EndRoute(effect.handle, false);
+		}
+		return effect;
+	}
+
+	OverlayRouteEffect StarfieldRuntime::TickOverlayRoute(double a_nowSeconds)
+	{
+		auto effect = _overlayFlow.Tick(a_nowSeconds);
+		if (effect.type != OverlayRouteEffectType::kRequestStation || !_overlay) return effect;
+		std::uint64_t token = _overlayRequestToken++;
+		if (token == 0) token = _overlayRequestToken++;
+		const auto requested = _overlay->RequestStation(
+			effect.handle, effect.value.c_str(), token);
+		if (requested.disposition != OSF::API::OverlayRequestDisposition::kRejected) return {};
+		const auto failedHandle = effect.handle;
+		REX::ERROR("[Runtime] OSF overlay Held continuation failed (reason {})",
+			static_cast<std::uint32_t>(requested.reason));
+		RetireOverlayRoute(failedHandle, true);
+		return { OverlayRouteEffectType::kFailed, failedHandle, {} };
+	}
+
 	std::int32_t StarfieldRuntime::StartPlayerScene(const std::string& a_scene)
 	{
 		AcquireOSF();
@@ -1103,6 +1228,14 @@ namespace SuitProtocol
 	std::int32_t StarfieldRuntime::StartTransition(
 		const Request& a_request)
 	{
+		const auto overlayHandle = StartOverlayRoute(
+			a_request.target == TargetState::kSealed ?
+				OverlayRouteIntent::kSeal : OverlayRouteIntent::kUnseal,
+			a_request.fromHelmetHold ? "held" :
+				(a_request.target == TargetState::kSealed ? "stowed" : "head"),
+			a_request.target == TargetState::kSealed ? "head" : "held");
+		if (overlayHandle != 0) return overlayHandle;
+
 		if (a_request.target == TargetState::kSealed) {
 			return StartPlayerScene(a_request.fromHelmetHold ?
 				_settings.sealFromHoldScene : _settings.sealScene);
@@ -1123,11 +1256,19 @@ namespace SuitProtocol
 			return 0;
 		}
 
+		if (const auto handle = StartOverlayRoute(
+				OverlayRouteIntent::kHelmetHold, "stowed", "held"); handle != 0) {
+			return handle;
+		}
 		return StartPlayerScene(_settings.helmetHoldScene);
 	}
 
 	void StarfieldRuntime::StopTransition(std::int32_t a_handle)
 	{
+		if (a_handle != 0 && a_handle == _overlayFlow.Handle()) {
+			RetireOverlayRoute(a_handle, true);
+			return;
+		}
 		if (_osf && a_handle != 0) {
 			FrameProfiler::Scope scope{
 				GetFrameProfiler(), PerfZone::kSceneStop };

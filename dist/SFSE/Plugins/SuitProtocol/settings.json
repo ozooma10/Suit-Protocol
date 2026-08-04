@@ -11,6 +11,9 @@
   },
   "integration": {
     "hideHelmetActorValue": "ActorShouldHideSpacesuitHelmetCosmeticBreathable_AV",
+    // Native overlay ABI 1.0 uses this persistent Head/Held/Stowed controller.
+    // The scene ids below remain the compatibility fallback for older OSF builds.
+    "helmetRoute": "suitprotocol.helmet",
     "sealScene": "suitprotocol.route.helmet.stowed_to_head",
     "unsealScene": "suitprotocol.route.helmet.head_to_stowed",
     "sealFromHoldScene": "suitprotocol.route.helmet.held_to_head",

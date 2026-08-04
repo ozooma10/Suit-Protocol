@@ -3,7 +3,8 @@
 | Feature | Status | Notes |
 |---|---|---|
 | Transactional state machine | Implemented and unit tested | Includes queued requests, priority preservation/preemption, and start-time callback replay |
-| Cue-time helmet visibility | Implemented | OSF invokes a synchronous native callback at the authored cue; lifecycle callbacks emitted inside scene startup are buffered until handle binding |
+| Native overlay route | Implemented and unit tested offline; needs in-game validation | Feature-detects Overlay API v1.0, acquires owner `suit-protocol`, keeps one Head/Held/Stowed route alive across requests, and falls back to the generated Scene API contract if the export or route is unavailable |
+| Cue-time helmet visibility | Implemented | Overlay commit callbacks synchronously apply and acknowledge the transaction; marker callbacks retain the existing visibility/stow cue vocabulary. Scene-start callback buffering remains for the compatibility path |
 | Render-only presentation | Implemented | Helmet remains equipped; actor value only |
 | Manual toggle, countermand, and override | Implemented and unit tested | A second press rolls back before commit or finalizes and reverses after commit; conflicting ambient policy is ignored until exposure, ship-exit intent, loading, or reconciliation clears the override |
 | Smart mode | Prototype implemented | Observes presentation changes, anticipates ship egress, seals tactically for combat, and automatically unseals after confirmed safety |
@@ -13,11 +14,11 @@
 | Normal-speed transition policy | Implemented and unit tested | Every animated manual, automatic, and predictive change uses authored 1.0x playback; legacy quick requests normalize to full; critical and in-combat seals can still resolve instantly |
 | Tactical combat seal | Implemented and unit tested; needs in-game validation | Smart mode seals on the combat edge in breathable areas unless a manual-unsealed override is active, then holds four seconds after combat before safe unsealing |
 | Load reconciliation | Implemented | Resets environment knowledge and overrides; never restores an in-flight serialized transition |
-| Player availability gate | Implemented, needs broad in-game validation | Blocks or transactionally interrupts for menus, dialogue, furniture, death, combat, weapon equip/draw/aim, loading, and other OSF scenes; helmet equipment changes stop and reconcile |
+| Player availability gate | Implemented, needs broad in-game validation | Blocks or transactionally interrupts for menus, dialogue, furniture, death, combat, weapon equip/draw/aim, and loading. Cinematic OSF scenes suspend/resume the overlay; the fallback scene path still blocks. Studio previews always keep the strict scene blocker |
 | Protocol diagnostics | Implemented | `DebugDumpProtocol` logs transaction state, environment source, raw cell/location/worldspace/ship probe, atmosphere/no-oxygen evidence, override, requests, blocker, and decision settings |
 | Performance profiling | Implemented and unit tested | Always-on per-zone frame timing of the game-thread tick; >=4 ms frames log an immediate attributed breakdown; proxy target lookup and topology mutation are separate zones; `DebugDumpPerf` dumps and resets the cumulative summary |
 | Equipped helmet identity | Implemented, needs broad in-game validation | Worn slot 36 plus vanilla helmet keyword |
-| Transient helmet hold | Implemented and unit tested; needs in-game validation | Every manual and automatic unseal passes through Held, plays the dedicated 90-frame/30-FPS `helmet_hold.af` once, and stows; sealing passes through Held without dwelling; the finite hotkey gesture can be cancelled, and Held interruptions resolve immediately to Head or Stowed according to tactical/safety policy |
+| Transient helmet hold | Implemented and unit tested; needs in-game validation | The native driver requests Held, owns the three-second dwell, then requests Stowed; sealing requests Head directly and the route planner crosses Held without dwelling. The generated finite scene behavior remains the fallback |
 | Helmet profile parsing | Implemented and unit tested | Per-form classification, final stow, exact handoff attachment, overlap hold, and settle duration |
 | Proxy-to-stow handoff | Implemented and native-build verified; needs in-game validation | `suitprotocol.stow.handoff` reveals the persistent clone at the authored match, holds through OSF-prop destruction, then smoothsteps to the per-helmet final stow; older profiles fall back immediately |
 | Actual helmet proxy | `Clone3D` persistent-stow path implemented | Exact clone ownership, stow attachment, cleanup, and debug commands; OSF owns animated hand props; ARMA fallback remains |

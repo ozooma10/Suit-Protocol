@@ -2,6 +2,7 @@
 #include "Core/EnvironmentClassifier.h"
 #include "Core/EnvironmentEvidenceTracker.h"
 #include "Core/HelmetProfiles.h"
+#include "Core/OverlayRouteFlow.h"
 #include "Core/PlayerActivityTracker.h"
 #include "Core/ShipBoundaryTracker.h"
 #include "Core/SettingsBridge.h"
@@ -233,6 +234,47 @@ namespace
 			.animationAvailable = animation,
 			.loading = false
 		};
+	}
+
+	void TestOverlayRouteFlowMapsTransactionsAndHeldDwell()
+	{
+		OverlayRouteFlow flow;
+		flow.Begin(42, OverlayRouteIntent::kSeal);
+		auto effect = flow.OnEvent({ 42, OverlayRouteEventType::kReached, {}, "held" }, 1.0);
+		CHECK(effect.type == OverlayRouteEffectType::kNone);
+		effect = flow.OnEvent({ 42, OverlayRouteEventType::kCommit,
+			"suitprotocol.helmet.show_head", "head" }, 2.0);
+		CHECK(effect.type == OverlayRouteEffectType::kCommit);
+		CHECK(effect.value == "suitprotocol.helmet.show_head");
+		effect = flow.OnEvent({ 42, OverlayRouteEventType::kReached, {}, "head" }, 3.0);
+		CHECK(effect.type == OverlayRouteEffectType::kComplete);
+		CHECK(flow.Handle() == 42);
+		CHECK(flow.Intent() == OverlayRouteIntent::kNone);
+
+		flow.Begin(42, OverlayRouteIntent::kUnseal);
+		effect = flow.OnEvent({ 42, OverlayRouteEventType::kCommit,
+			"suitprotocol.helmet.hide_head", "held" }, 10.0);
+		CHECK(effect.type == OverlayRouteEffectType::kCommit);
+		effect = flow.OnEvent({ 42, OverlayRouteEventType::kReached, {}, "held" }, 11.0);
+		CHECK(effect.type == OverlayRouteEffectType::kCue);
+		CHECK(effect.value == "suitprotocol.hold.enter");
+		CHECK(flow.Tick(13.99).type == OverlayRouteEffectType::kNone);
+		effect = flow.Tick(14.0);
+		CHECK(effect.type == OverlayRouteEffectType::kRequestStation);
+		CHECK(effect.value == "stowed");
+		effect = flow.OnEvent({ 42, OverlayRouteEventType::kMarker,
+			"suitprotocol.stow.handoff", "stowed" }, 14.5);
+		CHECK(effect.type == OverlayRouteEffectType::kCue);
+		effect = flow.OnEvent({ 42, OverlayRouteEventType::kReached, {}, "stowed" }, 15.0);
+		CHECK(effect.type == OverlayRouteEffectType::kComplete);
+
+		CHECK(flow.OnEvent({ 99, OverlayRouteEventType::kMarker,
+			"stale", {} }, 16.0).type == OverlayRouteEffectType::kNone);
+		flow.Begin(42, OverlayRouteIntent::kHelmetHold);
+		effect = flow.OnEvent({ 42, OverlayRouteEventType::kFailed, {}, {} }, 17.0);
+		CHECK(effect.type == OverlayRouteEffectType::kFailed);
+		CHECK(effect.handle == 42);
+		CHECK(flow.Handle() == 0);
 	}
 
 	Context UnknownCtx(double time, bool stable = true, bool animation = true)
@@ -1230,7 +1272,33 @@ namespace
 		CHECK(document["roles"] == nlohmann::json::array({
 			{ { "name", "player" }, { "mask", "upperBody" } } }));
 		CHECK(document["scenes"].size() == 5);
+		CHECK(document["routes"].size() == 1);
+		const auto& overlay = document["routes"][0];
+		CHECK(overlay["id"] == "suitprotocol.helmet");
+		CHECK(overlay["stations"].size() == 3);
+		CHECK(overlay["transitions"].size() == 4);
+		CHECK(overlay["stations"][1]["id"] == "held");
+		CHECK(overlay["stations"][1]["layer"]["mask"] == "rightArm");
+		CHECK(overlay["stations"][1]["layer"]["holdAt"] == 1.0);
+		for (const auto& transition : overlay["transitions"]) {
+			CHECK(transition["layer"]["mask"] == "upperBody");
+			for (const auto& marker : transition.value("markers", nlohmann::json::array())) {
+				CHECK(!marker.contains("lifetime"));
+			}
+			for (const auto& sound : transition.value("sound", nlohmann::json::array())) {
+				CHECK(!sound.contains("lifetime"));
+			}
+			for (const auto& prop : transition.value("props", nlohmann::json::array())) {
+				CHECK(prop.contains("lifetime"));
+			}
+		}
 		CHECK(text.find("\"gender\"") == std::string::npos);
+
+		std::string overlaySourceText;
+		CHECK(ReadFileText(root / "authoring" / "helmet-route.overlay.osf.json",
+			overlaySourceText));
+		const auto overlaySource = nlohmann::json::parse(overlaySourceText);
+		CHECK(overlaySource["routes"] == document["routes"]);
 
 		std::string sceneIDsText;
 		CHECK(ReadFileText(
@@ -1245,6 +1313,7 @@ namespace
 				"settings.json",
 			settingsText));
 		const auto settings = nlohmann::json::parse(settingsText, nullptr, true, true);
+		CHECK(settings["integration"]["helmetRoute"] == "suitprotocol.helmet");
 		const std::array<const char*, 5> settingKeys{
 			"sealScene", "sealFromHoldScene", "unsealScene",
 			"unsealHoldScene", "helmetHoldScene"
@@ -1986,6 +2055,7 @@ namespace
 		CHECK(document["proxy"]["profilesHotReload"] == true);
 		CHECK(document["integration"]["hideHelmetActorValue"] ==
 			"ActorShouldHideSpacesuitHelmetCosmeticBreathable_AV");
+		CHECK(document["integration"]["helmetRoute"] == "suitprotocol.helmet");
 		CHECK(document["integration"]["sealScene"] ==
 			"suitprotocol.route.helmet.stowed_to_head");
 		CHECK(document["integration"]["unsealScene"] ==
@@ -2613,6 +2683,8 @@ namespace
 
 int main()
 {
+	Run("TestOverlayRouteFlowMapsTransactionsAndHeldDwell",
+		TestOverlayRouteFlowMapsTransactionsAndHeldDwell);
 	Run("TestCriticalSealIsImmediateWhenUnstable", TestCriticalSealIsImmediateWhenUnstable);
 	Run("TestLowerPrioritySealCannotDowngradePendingCriticalSeal",
 		TestLowerPrioritySealCannotDowngradePendingCriticalSeal);

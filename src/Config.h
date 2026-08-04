@@ -16,6 +16,7 @@ namespace SuitProtocol
 		std::string hideHelmetActorValue{
 			"ActorShouldHideSpacesuitHelmetCosmeticBreathable_AV"
 		};
+		std::string helmetRoute{ "suitprotocol.helmet" };
 		std::string sealScene{
 			"suitprotocol.route.helmet.stowed_to_head" };
 		std::string unsealScene{

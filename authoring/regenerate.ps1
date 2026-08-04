@@ -25,7 +25,8 @@ if (-not $npm) { throw 'npm is required to run the OSF Studio route compiler.' }
 
 $route = Join-Path $PSScriptRoot 'helmet-route.export.json'
 $manifest = Join-Path $PSScriptRoot 'helmet-route.manifest.json'
-foreach ($input in @($route, $manifest)) {
+$overlay = Join-Path $PSScriptRoot 'helmet-route.overlay.osf.json'
+foreach ($input in @($route, $manifest, $overlay)) {
     if (-not (Test-Path -LiteralPath $input -PathType Leaf)) {
         throw "Route compiler input is missing: $input"
     }
@@ -74,14 +75,27 @@ try {
             --route $route `
             --manifest $manifest `
             --out-dir $generated
-        if ($LASTEXITCODE -ne 0) {
-            throw "OSF Studio route compiler failed with exit code $LASTEXITCODE."
-        }
-    } finally {
-        Pop-Location
-    }
+		if ($LASTEXITCODE -ne 0) {
+			throw "OSF Studio route compiler failed with exit code $LASTEXITCODE."
+		}
+	} finally {
+		Pop-Location
+	}
 
-    $outputs = @(
+	# Until Studio's dedicated routes target ships, dual-ship its compiled scene
+	# fallback with the reviewed native overlay contract. Keeping this merge in
+	# the generator makes -Check catch drift instead of allowing hand edits in dist.
+	$contractPath = Join-Path $generated 'route-contract.osf.json'
+	$contract = Get-Content -Raw -LiteralPath $contractPath |
+		ConvertFrom-Json -AsHashtable -Depth 100
+	$overlayContract = Get-Content -Raw -LiteralPath $overlay |
+		ConvertFrom-Json -AsHashtable -Depth 100
+	$contract['routes'] = $overlayContract['routes']
+	$contractText = (($contract | ConvertTo-Json -Depth 100) -replace "`r`n", "`n") + "`n"
+	[IO.File]::WriteAllText(
+		$contractPath, $contractText, [Text.UTF8Encoding]::new($false))
+
+	$outputs = @(
         @{
             Source = Join-Path $generated 'route-contract.osf.json'
             Destination = Join-Path $repo 'dist\OSF\SuitProtocol\suitprotocol.routes.osf.json'

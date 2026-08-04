@@ -1,6 +1,7 @@
 # Helmet route work plan
 
-Status: proposed 2026-07-31. Companion to
+Status: updated 2026-08-04. M3 integration is implemented offline; the route
+path and interruption matrix still require in-game validation. Companion to
 [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md) and OSF Animation's
 [actor-runtime RFC](../../OSF%20Animation/docs/RFC-actor-animation-runtime.md).
 
@@ -79,29 +80,31 @@ worth compiling.
 - [ ] Parity test: generated scenes reproduce M1 behavior exactly (same cues,
   same timing) before the old config path is removed.
 
-## M3 — actor route runtime (RFC Phase 1; OSF Animation, then Suit Protocol)
+## M3 — actor overlay route runtime (RFC Phase 1; OSF Animation, then Suit Protocol)
 
 Gate: start when the Held-occupies-the-scene-slot limitation actually bites,
 or when the first restraint-style consumer begins — whichever comes first.
 
-- [ ] OSF Animation: owner-scoped route instances, zero-animation stations,
+- [x] OSF Animation: owner-scoped route instances, zero-animation stations,
   `RequestStation`, typed lifecycle events, reversal, suspension around
   cinematic scenes, route-owned prop leases (RFC Phase 1 scope).
-- [ ] Suit Protocol: swap the StarfieldRuntime integration layer from
-  StartScene calls to `CreateRoute`/`RequestStation`; the transaction core is
-  untouched.
+- [x] Suit Protocol: prefer Overlay API v1.0 `BeginRoute`/`RequestStation` in
+  the StarfieldRuntime integration layer; the transaction core is untouched and
+  the generated scenes remain a feature-detected compatibility fallback.
 - [ ] Delete what the runtime absorbs: from-hold edge routing
   (`sealFromHoldScene`), the gendered scene-ID pairs (skeleton-family
   selection), and the other-OSF-scene special case in the availability gate
-  (Held suspends as cosmetic and reconciles).
+  (Held suspends as cosmetic and reconciles). This waits until OSF 1.4 scene
+  fallback support is intentionally dropped.
 - [ ] Re-run the M1 item-4/5 validation matrix on the route path.
 
 ## Standing rules while this plan runs
 
 - No eighth scene ID. A new posture or edge is authored as a station/edge in
   Studio and is the forcing function to start M2, not more settings glue.
-- No route-runtime abstractions inside Suit Protocol ahead of M3; the runtime
-  interface isolation that exists today is the migration seam.
+- Keep overlay-specific state in the StarfieldRuntime integration seam. The
+  transaction core consumes neutral route effects and remains independent of
+  OSF ABI types.
 - Never persist clip time or OSF handles; callbacks stay idempotent;
   reasserting the desired state must always converge (this is also the repair
   path the RFC's handoff contract assumes).

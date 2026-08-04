@@ -2,8 +2,10 @@
 
 Suit Protocol is a Starfield SFSE/CommonLibSF prototype for transactional,
 render-only helmet transitions. The helmet stays equipped. OSF Animation owns
-the scene; Suit Protocol commits visibility only at authored cues and resolves
-every interruption to a valid state.
+one persistent Head / Held / Stowed overlay route; Suit Protocol commits
+visibility only at authored route marks and resolves every interruption to a
+valid state. The generated five-scene contract remains a compatibility fallback
+when Overlay API v1.0 or the route asset is unavailable.
 
 ## Implemented in this prototype
 
@@ -26,15 +28,17 @@ every interruption to a valid state.
   rejection, and idempotent cleanup.
 - Render-only helmet control through
   `ActorShouldHideSpacesuitHelmetCosmeticBreathable`; no equip/unequip calls.
-- OSF Animation native scene startup plus synchronous native cue/end callbacks.
+- OSF Animation Overlay API v1.0 startup plus synchronous marker, commit,
+  station, and failure callbacks. Older OSF builds automatically use the
+  generated native-scene callback path.
 - Locomotion-friendly playback: OSF leaves the vanilla camera and player input
   alone while the scene role's named `"mask": "upperBody"` drives only the
   arm/chest/head chain — movement stays engine-driven and the transition plays
   over walking or running instead of fighting it.
 - Player-availability gating for loading, paused menus, dialogue, furniture,
-  death, combat, drawn/aimed weapons, and other OSF scenes. A transient block
-  rolls an uncommitted transition back and retries it once the player is
-  available again.
+  death, combat, and drawn/aimed weapons. Cinematic OSF scenes suspend the
+  cosmetic overlay route and it resumes afterward; the scene fallback retains
+  the older block-and-retry behavior.
 - Smart-mode observation: an external display-policy change is restored,
   resolved to the appropriate transition style, and committed transactionally.
 - Player-intent ship egress: selecting **Exit Ship** from the cockpit or
@@ -197,11 +201,15 @@ over it.
 
 `Data/SFSE/Plugins/SuitProtocol/settings.json` now holds only load-time keys:
 `proxy.profilesFile`, `proxy.profilesHotReload`,
-`integration.hideHelmetActorValue`, `integration.sealScene`,
+`integration.hideHelmetActorValue`, `integration.helmetRoute`,
+`integration.sealScene`,
 `integration.unsealScene`, `integration.sealFromHoldScene`,
 `integration.unsealHoldScene`, and `integration.helmetHoldScene`. They are read
 once at startup and cannot change while the game runs. (`profilesHotReload`
 governs whether the *profiles* file is re-read live; the setting itself is not.)
+`helmetRoute` selects the persistent overlay route. The five scene IDs are
+compatibility fallbacks and may be removed after the minimum OSF version includes
+Overlay API v1.0 everywhere Suit Protocol is supported.
 
 Every other key moved to the in-game OSF UI settings menu under **Suit
 Protocol** (mod id `osf.suit-protocol`), which is the sole owner of the control
@@ -222,6 +230,10 @@ performs the critical instant fallback.
 
 ### Changed in this release
 
+- Helmet presentation now uses one persistent OSF overlay route with Head,
+  Held, and Stowed stations. Commit acknowledgement remains synchronous, Held
+  dwell remains native policy, and cinematic scenes suspend/resume the cosmetic
+  route. The generated five-scene document is retained as an automatic fallback.
 - Manual animated unseals now flow into one unisex Held station loop sourced
   from the female native `UnityAstronaut` animation before stowing. A second
   toggle during the pose seals directly from the hand; automatic transitions skip the flourish.
@@ -247,7 +259,8 @@ performs the critical instant fallback.
 ## Installation
 
 1. Install SFSE and the Address Library matching Starfield 1.16.244.
-2. Install OSF Animation 1.4.0 or later.
+2. Install OSF Animation 1.5.0 or later for the persistent overlay route.
+   Version 1.4.x remains usable through the generated-scene fallback.
 3. Install the Suit Protocol archive with Mod Organizer 2 or Vortex as a normal
    Data-root mod, then enable it. Suit Protocol has no ESM and no load-order
    position.
@@ -262,8 +275,9 @@ backup animation files cannot survive an in-place file overlay.
 
 - Starfield 1.16.244 (the build currently verified by the local CommonLibSF).
 - A matching SFSE and Address Library.
-- **OSF Animation 1.4.0+**, providing native Scene API ABI 1.3, the named
-  `"upperBody"` bone mask, and scene-owned prop actions.
+- **OSF Animation 1.5.0+** recommended, providing Overlay API ABI 1.0. The
+  integration feature-detects the export and falls back to Scene API ABI 1.3 on
+  OSF Animation 1.4.x.
 - **OSF UI 1.5.0+** (bridge ABI 1.4+), optional. It hosts the settings menu and
   the action hotkeys. Without it Suit Protocol runs silently on the schema
   defaults, and the Papyrus/console API remains the manual entry point. Settings

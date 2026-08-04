@@ -515,7 +515,7 @@ namespace SuitProtocol
 		const auto ownedSceneHandle = status.sceneHandle != 0 ?
 			status.sceneHandle : status.helmetHoldSceneHandle;
 		const bool available = _runtime->PlayerAvailableForTransition(
-			ownedSceneHandle, blocker);
+			ownedSceneHandle, blocker, _osfOverlayOwner != 0);
 		const bool animationAvailable = _runtime->AnimationAvailable();
 		if (!available && blocker == InterruptReason::kMenu) {
 			_protocolDiagnosticsFollowup = true;
@@ -856,7 +856,8 @@ namespace SuitProtocol
 			const auto status = _protocol->GetStatus();
 			if (status.helmetHoldSceneHandle == 0) {
 				InterruptReason reason = InterruptReason::kLoading;
-				if (!_runtime->PlayerAvailableForTransition(0, reason)) {
+				if (!_runtime->PlayerAvailableForTransition(
+						0, reason, _osfOverlayOwner != 0)) {
 					REX::INFO("[Command] helmet hold rejected: {}",
 						EnumName(reason, kInterruptReasonNames));
 					_runtime->Notify("HANDS BUSY");
@@ -912,6 +913,9 @@ namespace SuitProtocol
 		const double nowSeconds = NowSeconds();
 
 		const bool animationAvailable = _runtime->AnimationAvailable();
+		if (animationAvailable && _osfOverlayOwner == 0) {
+			(void) RegisterOSFOverlayEvents();
+		}
 		if (animationAvailable && _osfSceneEventToken == 0) {
 			(void) RegisterOSFNativeEvents();
 		}
@@ -968,6 +972,10 @@ namespace SuitProtocol
 			FrameProfiler::Scope scope{ profiler, PerfZone::kProxyMaintenance };
 			_runtime->TickProxyMaintenance(loading);
 		}
+		if (const auto effect = _runtime->TickOverlayRoute(nowSeconds);
+			effect.type != OverlayRouteEffectType::kNone) {
+			(void)ApplyOverlayEffect(effect);
+		}
 
 		auto* player = RE::PlayerCharacter::GetSingleton();
 		if (loading) {
@@ -984,7 +992,7 @@ namespace SuitProtocol
 		{
 			FrameProfiler::Scope scope{ profiler, PerfZone::kAvailabilityCheck };
 			stable = _runtime->PlayerAvailableForTransition(
-				ownedSceneHandle, unavailableReason);
+				ownedSceneHandle, unavailableReason, _osfOverlayOwner != 0);
 		}
 		if ((status.active || status.helmetHoldSceneHandle != 0) && !stable) {
 			_protocol->Interrupt(unavailableReason, false);
@@ -1076,6 +1084,17 @@ namespace SuitProtocol
 		return _osfSceneEventToken != 0;
 	}
 
+	bool RuntimeService::RegisterOSFOverlayEvents()
+	{
+		_osfOverlayOwner = _runtime->RegisterOverlayEventCallback(
+			&RuntimeService::OnOSFOverlayEvent, this);
+		if (_osfOverlayOwner != 0) {
+			REX::INFO("[Runtime] registered OSF overlay owner (token {:#018x})",
+				_osfOverlayOwner);
+		}
+		return _osfOverlayOwner != 0;
+	}
+
 	void RuntimeService::OnOSFSceneEvent(
 		const OSF::API::OSFSceneEvent* a_event, void* a_context)
 	{
@@ -1100,6 +1119,50 @@ namespace SuitProtocol
 			OSF::API::SceneEventType::kSceneEnd) {
 			_protocol->OnSceneEnd(a_event.sceneHandle, a_event.result == 0);
 		}
+	}
+
+	bool RuntimeService::OnOSFOverlayEvent(
+		const OSF::API::OSFOverlayEvent* a_event, void* a_context)
+	{
+		if (!a_event || a_event->size < sizeof(OSF::API::OSFOverlayEvent) || !a_context) {
+			return false;
+		}
+		return static_cast<RuntimeService*>(a_context)->HandleOSFOverlayEvent(*a_event);
+	}
+
+	bool RuntimeService::HandleOSFOverlayEvent(
+		const OSF::API::OSFOverlayEvent& a_event)
+	{
+		std::scoped_lock lock{ _protocolLock };
+		if (!_protocol || !_runtime) return false;
+		const auto effect = _runtime->ConsumeOverlayEvent(a_event, NowSeconds());
+		return ApplyOverlayEffect(effect);
+	}
+
+	bool RuntimeService::ApplyOverlayEffect(const OverlayRouteEffect& a_effect)
+	{
+		if (!_protocol) return false;
+		switch (a_effect.type) {
+		case OverlayRouteEffectType::kNone:
+			return false;
+		case OverlayRouteEffectType::kCue:
+			_protocol->OnCue(a_effect.handle, a_effect.value);
+			return true;
+		case OverlayRouteEffectType::kCommit:
+			if (a_effect.value.empty()) return false;
+			_protocol->OnCue(a_effect.handle, a_effect.value);
+			_protocol->OnCue(a_effect.handle, "suitprotocol.transition.commit");
+			return true;
+		case OverlayRouteEffectType::kComplete:
+			_protocol->OnSceneEnd(a_effect.handle, true);
+			return true;
+		case OverlayRouteEffectType::kFailed:
+			_protocol->OnSceneEnd(a_effect.handle, false);
+			return true;
+		case OverlayRouteEffectType::kRequestStation:
+			return false;
+		}
+		return false;
 	}
 
 	RE::BSEventNotifyControl RuntimeService::ProcessEvent(

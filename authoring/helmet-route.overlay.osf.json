@@ -1,0 +1,91 @@
+{
+  "routes": [
+    {
+      "id": "suitprotocol.helmet",
+      "stations": [
+        { "id": "head" },
+        {
+          "id": "held",
+          "layer": {
+            "clip": "OSF/SuitProtocol/Animations/helmet_hold.af",
+            "mask": "rightArm",
+            "holdAt": 1.0
+          }
+        },
+        { "id": "stowed" }
+      ],
+      "transitions": [
+        {
+          "id": "stowed-to-held",
+          "from": "stowed",
+          "to": "held",
+          "layer": {
+            "clip": "OSF/SuitProtocol/Animations/helmet_stow_to_held.af",
+            "mask": "upperBody"
+          },
+          "markers": [
+            { "atFrame": 15, "id": "suitprotocol.stow.suspend" }
+          ],
+          "props": [
+            { "attachAtFrame": 15, "prop": "helmet", "lifetime": "station" }
+          ]
+        },
+        {
+          "id": "held-to-stowed",
+          "from": "held",
+          "to": "stowed",
+          "layer": {
+            "clip": "OSF/SuitProtocol/Animations/helmet_held_to_stow.af",
+            "mask": "upperBody"
+          },
+          "markers": [
+            { "atFrame": 16, "id": "suitprotocol.stow.handoff" }
+          ],
+          "props": [
+            { "attachAtFrame": 0, "prop": "helmet", "lifetime": "transition" },
+            { "destroyAtFrame": 17, "prop": "helmet", "lifetime": "transition" }
+          ]
+        },
+        {
+          "id": "head-to-held",
+          "from": "head",
+          "to": "held",
+          "layer": {
+            "clip": "OSF/SuitProtocol/Animations/helmet_head_to_held.af",
+            "mask": "upperBody"
+          },
+          "commit": {
+            "atFrame": 25,
+            "marker": "suitprotocol.helmet.hide_head"
+          },
+          "props": [
+            { "attachAtFrame": 25, "prop": "helmet", "lifetime": "station" }
+          ],
+          "sound": [
+            { "atFrame": 25, "spec": "Sound/OSF/SuitProtocol/unseal.wav" }
+          ]
+        },
+        {
+          "id": "held-to-head",
+          "from": "held",
+          "to": "head",
+          "layer": {
+            "clip": "OSF/SuitProtocol/Animations/helmet_held_to_head.af",
+            "mask": "upperBody"
+          },
+          "commit": {
+            "atFrame": 56,
+            "marker": "suitprotocol.helmet.show_head"
+          },
+          "props": [
+            { "attachAtFrame": 0, "prop": "helmet", "lifetime": "transition" },
+            { "destroyAtFrame": 57, "prop": "helmet", "lifetime": "transition" }
+          ],
+          "sound": [
+            { "atFrame": 56, "spec": "Sound/OSF/SuitProtocol/seal.wav" }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -1,24 +1,43 @@
 # Suit Protocol compiled helmet-route contract
 
-Status: current generated clean-break contract for M2. This document is normative
-for the Studio route compiler and describes the checked-in Suit Protocol inputs and
-outputs. Suit Protocol now loads the five generated scene IDs from
-`suitprotocol.routes.osf.json`; the two hand-authored scene documents are retired.
+Status: current dual-shipped M2/M3 contract. This document is normative for the
+Studio route compiler and describes the checked-in Suit Protocol inputs and
+outputs. Suit Protocol prefers the native `suitprotocol.helmet` overlay route in
+`suitprotocol.routes.osf.json`; five generated scene IDs in the same file remain
+the compatibility fallback. The two hand-authored scene documents are retired.
+
+## Native overlay delivery
+
+`authoring/helmet-route.overlay.osf.json` is the temporary checked-in M3 bridge.
+It contains the runtime `routes` array until Studio's prop-route target emits the
+OSF overlay schema directly. `authoring/regenerate.ps1` first invokes the Studio
+M2 scene compiler, then merges that exact `routes` array into the generated OSF
+document. Check mode validates the merged output, so the bridge cannot drift from
+the shipped asset unnoticed.
+
+The native route has three stations: Head, Held, and Stowed. Its four directed
+edges carry the same upper-body clips and semantic marks as the generated scene
+set. Suit Protocol owns the three-second Held dwell as transaction policy; OSF
+owns route navigation, clip playback, suspension, and prop/sound lifetimes.
+Visibility changes are authored as commit marks and must be acknowledged by the
+native callback. Diagnostic and stow-handoff points are ordinary marker events.
+The hand prop is station-owned while Held and transition-owned on the final edge,
+so it survives the zero-animation station without leaking after completion.
 
 ## Purpose
 
 Studio owns the generic Head / Held / Stowed prop route. A Suit-owned adapter
-manifest gives that route its runtime vocabulary and selects the five scenes Suit
-Protocol needs. The compiler combines those two inputs into one deterministic OSF
-scene document.
+manifest gives that route its runtime vocabulary and selects the five fallback
+scenes Suit Protocol needs. The compiler combines those two inputs, plus the
+temporary native-overlay bridge, into one deterministic OSF document.
 
-This is a clean break at the scene-ID and settings boundary. The old seven IDs are
-deleted rather than aliased, while the existing cue IDs remain stable so
-`Protocol::OnCue` does not change.
+This is a clean break at the old scene-ID boundary. The old seven IDs are deleted
+rather than aliased. Existing cue IDs stay stable across overlay marker/commit
+callbacks and fallback scene callbacks, so `Protocol::OnCue` does not change.
 
 ## Generated document envelope
 
-The only runtime scene document is:
+The only runtime animation document is:
 
 `Data/OSF/SuitProtocol/suitprotocol.routes.osf.json`
 
@@ -34,8 +53,8 @@ It has these document-level properties:
 - No `clipRoot`. Every clip reference is a normalized, Data-relative full game
   path supplied by either a transition or station-loop binding in the route
   export.
-- Exactly the five scene IDs below. There are no gendered duplicates and no old-ID
-  aliases.
+- Exactly one native overlay route and the five fallback scene IDs below. There
+  are no gendered duplicates and no old-ID aliases.
 - Stable serialization: fixed key order, two-space indentation, LF line endings,
   one trailing newline, and no timestamps or machine-local paths.
 

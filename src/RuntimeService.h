@@ -112,9 +112,15 @@ namespace SuitProtocol
 		void HandleShipBoundary(const ShipBoundaryTransition& a_transition);
 		void ResetEnvironmentEvidence();
 		[[nodiscard]] bool RegisterOSFNativeEvents();
+		[[nodiscard]] bool RegisterOSFOverlayEvents();
 		static void OnOSFSceneEvent(
 			const OSF::API::OSFSceneEvent* a_event, void* a_context);
 		void HandleOSFSceneEvent(const OSF::API::OSFSceneEvent& a_event);
+		static bool OnOSFOverlayEvent(
+			const OSF::API::OSFOverlayEvent* a_event, void* a_context);
+		[[nodiscard]] bool HandleOSFOverlayEvent(
+			const OSF::API::OSFOverlayEvent& a_event);
+		[[nodiscard]] bool ApplyOverlayEffect(const OverlayRouteEffect& a_effect);
 		[[nodiscard]] static double NowSeconds();
 		void QueueShipExitIntent();
 		void UpdatePlayerActivity(
@@ -139,6 +145,7 @@ namespace SuitProtocol
 		EnvironmentClass                   _environmentClass{ EnvironmentClass::kUnknown };
 		std::uint16_t                      _environmentProbeCountdown{ 0 };
 		std::uint64_t                      _osfSceneEventToken{ 0 };
+		std::uint64_t                      _osfOverlayOwner{ 0 };
 		bool                               _protocolDiagnosticsFollowup{ false };
 		bool                               _initialized{ false };
 		bool                               _suppressPolicyObservation{ false };
