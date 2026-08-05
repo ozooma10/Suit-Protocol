@@ -52,7 +52,23 @@
           "to": "held",
           "layer": {
             "clip": "OSF/SuitProtocol/Animations/helmet_head_to_held.af",
-            "mask": "upperBody"
+            "mask": "arms"
+          },
+          "reach": {
+        "atFrame": 25,
+        "target": { "bone": "C_Head", "translation": [0, 0, 0], "rotationDegrees": [0, 0, 0], "scale": 1 },
+        "carrierBone": "R_AnimObject1",
+        "primaryLimb": "rightArm",
+        "secondaryLimbs": ["leftArm"],
+        "tracking": "freeze-at-contact",
+        "approachFrames": 12,
+        "contactLeadFrames": 2,
+        "contactTrailFrames": 1,
+        "releaseFrames": 7,
+        "maxCorrectionCm": 25,
+        "maxCorrectionDegrees": 60,
+        "maxResidualCm": 2,
+        "maxResidualDegrees": 5
           },
           "commit": {
             "atFrame": 25,
@@ -71,7 +87,23 @@
           "to": "head",
           "layer": {
             "clip": "OSF/SuitProtocol/Animations/helmet_held_to_head.af",
-            "mask": "upperBody"
+            "mask": "arms"
+          },
+          "reach": {
+        "atFrame": 56,
+        "target": { "bone": "C_Head", "translation": [0, 0, 0], "rotationDegrees": [0, 0, 0], "scale": 1 },
+        "carrierBone": "R_AnimObject1",
+        "primaryLimb": "rightArm",
+        "secondaryLimbs": ["leftArm"],
+        "tracking": "live-through-window",
+        "approachFrames": 12,
+        "contactLeadFrames": 2,
+        "contactTrailFrames": 1,
+        "releaseFrames": 7,
+        "maxCorrectionCm": 25,
+        "maxCorrectionDegrees": 60,
+        "maxResidualCm": 2,
+        "maxResidualDegrees": 5
           },
           "commit": {
             "atFrame": 56,

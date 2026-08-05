@@ -3,7 +3,7 @@
     "schemaVersion": 1,
     "kind": "prop-route",
     "id": "osf.helmet-route",
-    "version": 7,
+    "version": 8,
     "name": "Helmet route",
     "description": "Moves a helmet between its worn, held, and stowed stations.",
     "fps": 30,
@@ -3038,6 +3038,11 @@
         "defaultEventFraction": 0.33783783783783783,
         "defaultDurationFrames": 74,
         "holdFrames": 4,
+        "liveReach": {
+          "targetStationId": "head", "primaryLimb": "rightArm", "secondaryLimbs": ["leftArm"],
+          "approachFrames": 12, "contactLeadFrames": 2, "contactTrailFrames": 1, "releaseFrames": 7,
+          "maxCorrectionCm": 25, "maxCorrectionDegrees": 60, "maxResidualCm": 2, "maxResidualDegrees": 5
+        },
         "edgeBlends": {
           "end": 18
         }
@@ -3071,6 +3076,11 @@
         "defaultEventFraction": 0.7567567567567568,
         "defaultDurationFrames": 74,
         "holdFrames": 1,
+        "liveReach": {
+          "targetStationId": "head", "primaryLimb": "rightArm", "secondaryLimbs": ["leftArm"],
+          "approachFrames": 12, "contactLeadFrames": 2, "contactTrailFrames": 1, "releaseFrames": 7,
+          "maxCorrectionCm": 25, "maxCorrectionDegrees": 60, "maxResidualCm": 2, "maxResidualDegrees": 5
+        },
         "edgeBlends": {
           "start": 18
         }
@@ -3090,7 +3100,7 @@
     "id": "route:suitprotocol-helmet",
     "name": "Suit Protocol helmet route",
     "definitionId": "osf.helmet-route",
-    "definitionVersion": 7,
+    "definitionVersion": 8,
     "stations": [
       {
         "id": "head",
@@ -3142,6 +3152,11 @@
         "clipId": "helmet-head-to-held",
         "eventFrame": 25,
         "holdFrames": 4,
+        "liveReach": {
+          "targetStationId": "head", "primaryLimb": "rightArm", "secondaryLimbs": ["leftArm"],
+          "approachFrames": 12, "contactLeadFrames": 2, "contactTrailFrames": 1, "releaseFrames": 7,
+          "maxCorrectionCm": 25, "maxCorrectionDegrees": 60, "maxResidualCm": 2, "maxResidualDegrees": 5
+        },
         "edgeBlends": {
           "end": 18
         }
@@ -3175,6 +3190,11 @@
         "clipId": "helmet-held-to-head",
         "eventFrame": 56,
         "holdFrames": 1,
+        "liveReach": {
+          "targetStationId": "head", "primaryLimb": "rightArm", "secondaryLimbs": ["leftArm"],
+          "approachFrames": 12, "contactLeadFrames": 2, "contactTrailFrames": 1, "releaseFrames": 7,
+          "maxCorrectionCm": 25, "maxCorrectionDegrees": 60, "maxResidualCm": 2, "maxResidualDegrees": 5
+        },
         "edgeBlends": {
           "start": 18
         }
