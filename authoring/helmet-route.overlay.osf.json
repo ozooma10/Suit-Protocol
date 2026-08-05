@@ -21,7 +21,7 @@
           "to": "held",
           "layer": {
             "clip": "OSF/SuitProtocol/Animations/helmet_stow_to_held.af",
-            "mask": "upperBody"
+            "mask": "rightArm"
           },
           "markers": [
             { "atFrame": 15, "id": "suitprotocol.stow.suspend" }
@@ -36,7 +36,7 @@
           "to": "stowed",
           "layer": {
             "clip": "OSF/SuitProtocol/Animations/helmet_held_to_stow.af",
-            "mask": "upperBody"
+            "mask": "rightArm"
           },
           "markers": [
             { "atFrame": 16, "id": "suitprotocol.stow.handoff" }

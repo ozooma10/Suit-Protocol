@@ -1289,7 +1289,8 @@ namespace
 			}
 			const bool headHandEdge = transitionID == "head-to-held" ||
 				transitionID == "held-to-head";
-			CHECK(transition["layer"]["mask"] == (headHandEdge ? "arms" : "upperBody"));
+			const auto expectedMask = headHandEdge ? "arms" : "rightArm";
+			CHECK(transition["layer"]["mask"] == expectedMask);
 			for (const auto& marker : transition.value("markers", nlohmann::json::array())) {
 				CHECK(!marker.contains("lifetime"));
 			}
