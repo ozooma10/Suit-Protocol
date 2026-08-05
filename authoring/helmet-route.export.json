@@ -3,7 +3,7 @@
     "schemaVersion": 1,
     "kind": "prop-route",
     "id": "osf.helmet-route",
-    "version": 8,
+    "version": 9,
     "name": "Helmet route",
     "description": "Moves a helmet between its worn, held, and stowed stations.",
     "fps": 30,
@@ -3038,10 +3038,10 @@
         "defaultEventFraction": 0.33783783783783783,
         "defaultDurationFrames": 74,
         "holdFrames": 4,
-        "liveReach": {
-          "targetStationId": "head", "primaryLimb": "rightArm", "secondaryLimbs": ["leftArm"],
-          "approachFrames": 12, "contactLeadFrames": 2, "contactTrailFrames": 1, "releaseFrames": 7,
-          "maxCorrectionCm": 25, "maxCorrectionDegrees": 60, "maxResidualCm": 2, "maxResidualDegrees": 5
+        "contactPose": {
+          "bones": ["C_Neck", "C_Neck1", "C_Head"],
+          "approachFrames": 12, "fullBeforeFrames": 2, "fullAfterFrames": 2,
+          "releaseFrames": 12, "curve": "smoothstep"
         },
         "edgeBlends": {
           "end": 18
@@ -3076,10 +3076,10 @@
         "defaultEventFraction": 0.7567567567567568,
         "defaultDurationFrames": 74,
         "holdFrames": 1,
-        "liveReach": {
-          "targetStationId": "head", "primaryLimb": "rightArm", "secondaryLimbs": ["leftArm"],
-          "approachFrames": 12, "contactLeadFrames": 2, "contactTrailFrames": 1, "releaseFrames": 7,
-          "maxCorrectionCm": 25, "maxCorrectionDegrees": 60, "maxResidualCm": 2, "maxResidualDegrees": 5
+        "contactPose": {
+          "bones": ["C_Neck", "C_Neck1", "C_Head"],
+          "approachFrames": 12, "fullBeforeFrames": 2, "fullAfterFrames": 2,
+          "releaseFrames": 12, "curve": "smoothstep"
         },
         "edgeBlends": {
           "start": 18
@@ -3100,7 +3100,7 @@
     "id": "route:suitprotocol-helmet",
     "name": "Suit Protocol helmet route",
     "definitionId": "osf.helmet-route",
-    "definitionVersion": 8,
+    "definitionVersion": 9,
     "stations": [
       {
         "id": "head",
@@ -3152,10 +3152,10 @@
         "clipId": "helmet-head-to-held",
         "eventFrame": 25,
         "holdFrames": 4,
-        "liveReach": {
-          "targetStationId": "head", "primaryLimb": "rightArm", "secondaryLimbs": ["leftArm"],
-          "approachFrames": 12, "contactLeadFrames": 2, "contactTrailFrames": 1, "releaseFrames": 7,
-          "maxCorrectionCm": 25, "maxCorrectionDegrees": 60, "maxResidualCm": 2, "maxResidualDegrees": 5
+        "contactPose": {
+          "bones": ["C_Neck", "C_Neck1", "C_Head"],
+          "approachFrames": 12, "fullBeforeFrames": 2, "fullAfterFrames": 2,
+          "releaseFrames": 12, "curve": "smoothstep"
         },
         "edgeBlends": {
           "end": 18
@@ -3190,10 +3190,10 @@
         "clipId": "helmet-held-to-head",
         "eventFrame": 56,
         "holdFrames": 1,
-        "liveReach": {
-          "targetStationId": "head", "primaryLimb": "rightArm", "secondaryLimbs": ["leftArm"],
-          "approachFrames": 12, "contactLeadFrames": 2, "contactTrailFrames": 1, "releaseFrames": 7,
-          "maxCorrectionCm": 25, "maxCorrectionDegrees": 60, "maxResidualCm": 2, "maxResidualDegrees": 5
+        "contactPose": {
+          "bones": ["C_Neck", "C_Neck1", "C_Head"],
+          "approachFrames": 12, "fullBeforeFrames": 2, "fullAfterFrames": 2,
+          "releaseFrames": 12, "curve": "smoothstep"
         },
         "edgeBlends": {
           "start": 18

@@ -24,14 +24,14 @@ native callback. Diagnostic and stow-handoff points are ordinary marker events.
 The hand prop is station-owned while Held and transition-owned on the final edge,
 so it survives the zero-animation station without leaking after completion.
 
-Head-to-Held and Held-to-Head use the `arms` mask plus optional native `reach`
-metadata. OSF samples the authored arms, reads the current engine-owned `C_Head`
-transform, solves the right wrist/carrier toward that live target, and then solves
-the left wrist relative to the corrected carrier. The correction ramps over the
-authored contact window and is capped at 25 cm / 60 degrees, with only a 2 cm /
-5 degree carrier residual. Missing or incompatible rig bones disable reach for
-that playback without cancelling the route or its commit. Head-to-Held freezes
-the target at contact; Held-to-Head tracks it through proxy destruction.
+Head-to-Held and Held-to-Head use the `arms` mask plus native `contactPose`
+metadata. OSF leaves the game-owned neck and head untouched for most of each
+clip, then blends only `C_Neck`, `C_Neck1`, and `C_Head` from their captured live
+local poses into the authored contact pose. A 12-frame smoothstep approach reaches
+full weight two frames before the ownership handoff, remains full through two
+frames after it, and smoothsteps back to exactly zero over 12 frames. This path
+does no world-space targeting or IK; the normal game pose is fully restored before
+the transition graph is torn down.
 
 ## Purpose
 
@@ -151,7 +151,7 @@ destroyFrame = eventFrame + holdFrames
 ```
 
 The compiler rejects a final ownership edge when destruction would fall outside the
-clip. The v8 Head and Stowed exits use `holdFrames: 1`, ensuring the replacement cue
+clip. The v9 Head and Stowed exits use `holdFrames: 1`, ensuring the replacement cue
 is delivered one frame before destruction because OSF executes actions before cues
 at a shared frame.
 
@@ -197,10 +197,10 @@ owns:
 - Head/Held/Stowed ownership topology and station sockets;
 - transition and station-loop clip bindings, game paths, durations, and optional
   hashes;
-- authored `eventFrame`, `holdFrames`, `edgeBlends`, optional `liveReach`, role, prop ID, equipped-armor
+- authored `eventFrame`, `holdFrames`, `edgeBlends`, optional `contactPose`, role, prop ID, equipped-armor
   keywords, and Suit handoff hold/settle timings.
 
-Definition version 8 declares the Held station loop as
+Definition version 9 declares the Held station loop as
 `{exitTransitionId: "held-to-stowed", defaultDurationFrames: 90}` and binds it to
 the dedicated three-second `helmet_hold.af`. All four route edges also have direct
 normal-speed clip bindings, giving the route five physical animation assets total.
