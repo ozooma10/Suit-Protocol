@@ -97,7 +97,7 @@
           },
           "props": [
             { "attachAtFrame": 0, "prop": "helmet", "lifetime": "transition" },
-            { "destroyAtFrame": 57, "prop": "helmet", "lifetime": "transition" }
+            { "destroyAtFrame": 59, "prop": "helmet", "lifetime": "transition" }
           ],
           "sound": [
             { "atFrame": 56, "spec": "Sound/OSF/SuitProtocol/seal.wav" }

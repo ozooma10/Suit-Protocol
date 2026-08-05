@@ -1,12 +1,19 @@
 # Helmet transition handoff — 2026-08-05
 
-This document is the resume point for the Suit Protocol Head ↔ Held helmet-transition work.
-The implementation is committed and pushed in all three repositories. The only remaining product
-gate is a fresh in-game smoke test of the replacement contact-pose approach.
+> Live follow-up: timing the hide ahead of prop creation traded duplication for an
+> empty-head interval, so the route now uses intentional registered overlap. Head ->
+> Held attaches/hides at F25 and matches `R_AnimObject1` to `C_Neck` through F27.
+> Held -> Head reveals at F56, stays matched through F58, and destroys the prop at F59.
 
-Transfer note: at creation time, this handoff file itself is untracked. Commit/push it or copy it
-off the old PC before retiring that machine. The implementation commits listed below are already
-on their remotes.
+This document is the resume point for the Suit Protocol Head ↔ Held helmet-transition work.
+The original contact-pose implementation is committed and pushed in all three repositories. The
+live follow-up above is currently in the Suit Protocol and OSF Web Services working trees. The
+route and both corrected transition clips are deployed to MO2. The current Starfield process
+started after those assets were written, so they should be loaded. The remaining product gate is
+an in-game smoke test of the registered overlap.
+
+Transfer note: the registered-overlap follow-up is not committed or pushed yet. The implementation
+commits listed below cover the earlier contact-pose baseline and are already on their remotes.
 
 ## Current outcome
 
@@ -118,19 +125,19 @@ git -C 'C:\Modding\Starfield\OSF Animation' submodule update --init --recursive
   - upgrades saved v8 routes by deleting `liveReach` and installing `contactPose`;
   - keeps the old type only for migration compatibility.
 - `sites/studio/src/authoring/routeExport.ts`
-  - upgrades v7/v8 portable exports through the current definition.
+  - upgrades v7/v8/v9 portable exports through the current definition.
 - `sites/studio/src/authoring/routes/helmet-route.json`
-  - current built-in route definition, version 9.
+  - current built-in route definition, version 10.
 - `sites/studio/tests/propRoute.test.ts`, `propRouteRepository.test.ts`, and
   `routeExport.test.ts`
-  - cover current v9 data and legacy migration.
+  - cover current v10 data and legacy migration.
 
 ### Suit Protocol
 
 - `authoring/helmet-route.overlay.osf.json`
   - source of native route `contactPose` blocks at frames 25 and 56.
 - `authoring/helmet-route.export.json`
-  - Studio route definition/saved route, both version 9.
+  - Studio route definition/saved route, both version 10.
 - `authoring/ROUTE-CONTRACT.md`
   - normative description of the contact-pose behavior.
 - `dist/OSF/SuitProtocol/suitprotocol.routes.osf.json`
@@ -167,14 +174,13 @@ xmake f -m releasedbg
 xmake
 ```
 
-The last successful verification on the old PC was:
+The latest successful verification is:
 
 - OSF Animation: all seven native test suites passed.
-- Studio: 474 tests passed, one local-only parity test skipped, then typecheck and production build
+- Studio: 475 tests passed, one local-only parity test skipped, then typecheck and production build
   passed.
-- Suit Protocol: `authoring/regenerate.ps1 -Check` passed; `xmake test` reported no configured
-  tests.
-- `git diff --check` passed in all three repositories.
+- Suit Protocol: `authoring/regenerate.ps1 -Check` and `suit-protocol-test` passed.
+- `git diff --check` passed in the two modified repositories.
 
 The deployed old-PC hashes were:
 
@@ -186,10 +192,20 @@ The deployed old-PC hashes were:
 Those hashes prove the old PC's build/install agreement only. A new build may have different bytes;
 compare each new build to its own deployed MO2 copy instead of expecting these historical hashes.
 
+The registered-overlap deployment hashes (dist and MO2 copies matched) are:
+
+- route: `83CE052EE36C18EA676ADAA3A5056B8FB74F714F25D557AE60FBEB64B77B1002`
+- Head -> Held AF: `AD7BF7E956E209F7CE7F2DE8DCAEF8F305B57660D3E680C81495A8F7FE93FFF6`
+- Held -> Head AF: `5983E174A4D47ADB6FE5D4AA193EA441B820136957642AC3CFF1B29A7F6F2757`
+
+The Suit Protocol DLL rebuild succeeded but its MO2 overwrite was blocked by the running Starfield
+process. `src/RuntimeService.cpp` has no working-tree diff, so the registered-overlap fix does not
+depend on a new native DLL; rebuild/deploy it after exiting the game for complete artifact parity.
+
 ## Remaining live smoke test
 
-Starfield was not running after the final deployment, so the new contact-pose behavior has not yet
-been visually proven in game.
+The current Starfield process started after the new route and AF files were deployed, but this exact
+build has not yet been visually proven in game. Test it in the current session.
 
 1. Start Starfield fresh so the newly built OSF Animation DLL and Suit route are loaded.
 2. Enter third person and turn the camera/player head clearly off axis, ideally 45–90 degrees.
@@ -225,10 +241,9 @@ that evidence before changing envelope timing.
 - Do not edit the generated Suit runtime JSON directly; edit authoring inputs and regenerate.
 - Preserve the live-base cache/rebind protection in OSF Animation.
 - Keep build/deploy/hash evidence separate from an actual in-game result.
-- The current changes are committed and pushed; begin from the exact repository heads above.
+- The contact-pose baseline is committed and pushed; the registered-overlap follow-up is not.
 
 ## First resume action
 
-Clone/pull the three exact commits, build and deploy in the order above, restart Starfield, and run
-the two-direction off-axis smoke test. The next decision should be based on that fresh visual result
-and its matching OSF Animation log.
+Run the two-direction off-axis smoke test in the current post-deployment Starfield session. The next
+decision should be based on that fresh visual result and its matching OSF Animation log.

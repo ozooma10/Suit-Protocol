@@ -1,6 +1,7 @@
 #include "RuntimeService.h"
 
 #include "RE/B/BSService.h"
+#include "RE/E/ExtraLock.h"
 #include "RE/M/Main.h"
 
 #include "Util/FrameProfiler.h"
@@ -105,6 +106,23 @@ namespace SuitProtocol
 				RE::BSTEventSource<RE::TESActorActivatedRefEvent>*> source{
 				REL::ID(kActorActivatedRefEventSourceID) };
 			return source.get();
+		}
+
+		[[nodiscard]] bool IsReferenceLocked(const RE::TESObjectREFR* a_reference)
+		{
+			if (!a_reference) {
+				return false;
+			}
+
+			// CommonLibSF's TESObjectREFR::IsLocked() routes through GetLock(),
+			// whose Address Library ID is intentionally unmapped (0) on the
+			// supported 1.16.244 build. Reading ExtraLock uses the guarded extra-data
+			// list and REFR_LOCK::IsLocked() is a direct flag test, so neither step
+			// performs a relocation lookup.
+			const auto* extraData = a_reference->extraDataList.get();
+			const auto* extraLock = extraData ?
+				extraData->GetByType<RE::ExtraLock>() : nullptr;
+			return extraLock && extraLock->lock && extraLock->lock->IsLocked();
 		}
 
 		class FrameTickTask final : public SFSE::ITaskDelegate
@@ -1224,7 +1242,7 @@ namespace SuitProtocol
 		auto* playerShip = player->GetSpaceship(false);
 		const auto base = target->GetBaseObject();
 		if (!playerShip || !base || !base->Is(RE::FormType::kDOOR) ||
-			target->IsLocked() || target->GetSpaceship(false) != playerShip) {
+			IsReferenceLocked(target) || target->GetSpaceship(false) != playerShip) {
 			return RE::BSEventNotifyControl::kContinue;
 		}
 

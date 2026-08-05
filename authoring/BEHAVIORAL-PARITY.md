@@ -1,6 +1,21 @@
 # Helmet route behavioral parity
 
-## Offline numeric result
+## Head-to-Held registered-overlap follow-up
+
+The attempted frame-23 visibility lead removed duplication but exposed an empty-head
+interval, so it was retired. The native overlay again attaches the prop and requests
+the real helmet hide together at frame 25. Studio now keeps `R_AnimObject1` registered
+exactly to the equipped `C_Neck` socket through frame 27, making the renderer-latency
+overlap visually coincident instead of trying to predict when the actor value lands.
+
+## Held-to-Head overlap follow-up
+
+Held -> Head uses the same strategy in reverse. The equipped helmet is requested at
+frame 56, the carrier remains exactly registered through frame 58, and the hand prop is
+destroyed at frame 59. This covers the delayed reveal without an empty frame or a
+spatially separated duplicate.
+
+## Original offline numeric result
 
 The temporary Studio parity test compared every generated action and cue mark with
 the two retired hand-authored scene documents. It passed and was removed after the
@@ -13,9 +28,10 @@ sign-off run, as planned.
 | Legacy `0.97` hold/resume cues | +7.52 ms |
 | Every other action and cue | At most 0.0005 clip fraction |
 
-The destroy changes come from the canonical `eventFrame + holdFrames` calculation
-and preserve the required renderer overlap. The hold/resume change is the canonical
-integer-frame representation of the authored mark.
+The historical destroy changes came from the canonical `eventFrame + holdFrames`
+calculation. The hold/resume change is the canonical integer-frame representation of
+the authored mark. The two live follow-ups above supersede the old overlap policy at
+the Head boundary.
 
 ## Live A/B checklist — pending
 

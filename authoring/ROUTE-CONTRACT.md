@@ -75,8 +75,8 @@ protocol still converges to Sealed or Unsealed.
 
 | Scene ID | Native selection | Compiled route behavior |
 |---|---|---|
-| `suitprotocol.route.helmet.stowed_to_head` | Seal when no held-helmet handoff is active | Composed Stowed -> Held -> Head path. Suspend the persistent stow when the OSF prop takes over, reveal the equipped helmet and commit together, then retain the OSF prop for the renderer overlap before destroying it. |
-| `suitprotocol.route.helmet.held_to_head` | Seal after a manual-unseal hold or stand-alone hold is countermanded | Held -> Head path. The OSF prop is present from scene entry; reveal and commit together, then destroy it only after the overlap. |
+| `suitprotocol.route.helmet.stowed_to_head` | Seal when no held-helmet handoff is active | Composed Stowed -> Held -> Head path. Suspend the persistent stow when the OSF prop takes over, then destroy the hand prop and reveal the equipped helmet at one ordered ownership mark. |
+| `suitprotocol.route.helmet.held_to_head` | Seal after a manual-unseal hold or stand-alone hold is countermanded | Held -> Head path. The OSF prop is present from scene entry, then its destruction and the equipped-helmet reveal share one ordered ownership mark. |
 | `suitprotocol.route.helmet.head_to_stowed` | Automatic/external unseal | Head -> Held -> one three-second Hold loop -> Stowed. Attach before hiding and committing, emit Held entry, begin the native stow handoff, then destroy the OSF prop one frame later. |
 | `suitprotocol.route.helmet.head_to_held` | Manual-unseal compatibility ID | Same complete Head -> Held -> three-second Hold -> Stowed behavior as `head_to_stowed`; the historical ID remains stable. |
 | `suitprotocol.route.helmet.hold` | Stand-alone helmet-hold gesture while already unsealed | Finite Stowed -> Held -> three-second Hold -> Stowed presentation. Suspend the persistent stow at pickup and install its native replacement before scene-prop destruction. |
@@ -116,8 +116,13 @@ The adapter bindings are:
 
 `prop.attached` and `prop.destroyed` normally produce action-lane entries rather
 than Suit cues. At a shared numeric mark, OSF executes the action lane before the cue
-lane. This ordering is required: on a Head exit the OSF proxy must exist before
-`suitprotocol.helmet.hide_head` synchronously hides the real helmet.
+lane. Head -> Held therefore creates the hand prop before the same-frame commit hides
+the equipped helmet. The carrier remains exactly registered to the equipped socket
+through frame 27, covering the renderer's delayed hide without an empty frame.
+
+Held -> Head requests the equipped helmet at frame 56, keeps the registered hand prop
+through frame 58, and destroys it at frame 59. Both directions intentionally allow a
+brief coincident overlap instead of trying to predict the renderer update frame.
 
 Each required cue appears once per applicable scene occurrence. Reusing a cue ID in
 different scenes is intentional; duplicating it within the same anchor occurrence is
@@ -151,9 +156,10 @@ destroyFrame = eventFrame + holdFrames
 ```
 
 The compiler rejects a final ownership edge when destruction would fall outside the
-clip. The v9 Head and Stowed exits use `holdFrames: 1`, ensuring the replacement cue
-is delivered one frame before destruction because OSF executes actions before cues
-at a shared frame.
+clip. The v10 Stowed exit uses `holdFrames: 1`, ensuring the persistent replacement is
+installed one frame before destruction. The Head arrival uses `holdFrames: 3`: reveal
+at frame 56, exact registered overlap through frame 58, and prop destruction at frame
+59.
 
 ## Contract invariants
 
@@ -171,14 +177,14 @@ The generated result is invalid unless all of these hold:
    with the route's keyword fallbacks, the destination carrier node and three-number
    position/rotation arrays, and a finite scale in `(0, 10]`.
 5. Every Head-exit attach mark equals the `source.hidden(head)` mark. OSF's
-   action-before-cue ordering is part of this safety invariant.
-6. A prop destroy follows the cue that installs its replacement by at least one
-   exact animation frame.
+   action-before-commit ordering ensures a replacement exists before the hide request.
+6. A Stowed-arrival prop destroy follows the cue that installs its persistent
+   replacement by at least one exact animation frame. A Head-arrival prop destroy is
+   three frames after reveal and one frame after the exact registration window.
 7. `carryPropForward` suppresses the first stage's destroy and emits a stage-2
    attach at `0.0`. The prop ID and payload remain identical across the boundary.
-8. `suitprotocol.transition.commit` shares the exact mark with
-   `helmet.show_head` or `helmet.hide_head`; it is emitted once and never after the
-   associated prop has been destroyed.
+8. `suitprotocol.transition.commit` shares the exact visibility/ownership mark and is
+   emitted once. Presentation overlap never moves transaction ownership.
 9. All holds are finite (`loops: 1`), player control remains disabled, and the
    document-level no-strip/no-clear/no-lock/no-fade policy is preserved.
 10. Serialization is deterministic. Recompiling identical route export and manifest
@@ -200,7 +206,7 @@ owns:
 - authored `eventFrame`, `holdFrames`, `edgeBlends`, optional `contactPose`, role, prop ID, equipped-armor
   keywords, and Suit handoff hold/settle timings.
 
-Definition version 9 declares the Held station loop as
+Definition version 10 declares the Held station loop as
 `{exitTransitionId: "held-to-stowed", defaultDurationFrames: 90}` and binds it to
 the dedicated three-second `helmet_hold.af`. All four route edges also have direct
 normal-speed clip bindings, giving the route five physical animation assets total.
@@ -583,8 +589,9 @@ The generated contract remains shippable only while all of these gates pass:
    checkout is unavailable.
 4. Suit Protocol tests must parse the generated document and sweep all five scenes:
    IDs match `scene-ids.json` and the five settings defaults; no gender field exists;
-   required holds use `loops: 1`; the carry-over boundary is pinned; every replacement
-   cue precedes destruction; and every Head-exit attach equals the hide-head cue.
+   required holds use `loops: 1`; the carry-over boundary is pinned; Stowed replacement
+   cues precede destruction; Head arrival destroys at frame 59 after the frame-56 reveal;
+   and every Head-exit attach equals its hide/commit mark.
 5. Suit Protocol tests must parse the shipped JSONC profile with the production
    parser and compare only the route-derived `default.handoff*` values against
    `profiles-default.json`.

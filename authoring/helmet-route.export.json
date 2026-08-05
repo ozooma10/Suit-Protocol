@@ -3,7 +3,7 @@
     "schemaVersion": 1,
     "kind": "prop-route",
     "id": "osf.helmet-route",
-    "version": 9,
+    "version": 10,
     "name": "Helmet route",
     "description": "Moves a helmet between its worn, held, and stowed stations.",
     "fps": 30,
@@ -3075,7 +3075,7 @@
         "to": "head",
         "defaultEventFraction": 0.7567567567567568,
         "defaultDurationFrames": 74,
-        "holdFrames": 1,
+        "holdFrames": 3,
         "contactPose": {
           "bones": ["C_Neck", "C_Neck1", "C_Head"],
           "approachFrames": 12, "fullBeforeFrames": 2, "fullAfterFrames": 2,
@@ -3100,7 +3100,7 @@
     "id": "route:suitprotocol-helmet",
     "name": "Suit Protocol helmet route",
     "definitionId": "osf.helmet-route",
-    "definitionVersion": 9,
+    "definitionVersion": 10,
     "stations": [
       {
         "id": "head",
@@ -3189,7 +3189,7 @@
         "to": "head",
         "clipId": "helmet-held-to-head",
         "eventFrame": 56,
-        "holdFrames": 1,
+        "holdFrames": 3,
         "contactPose": {
           "bones": ["C_Neck", "C_Neck1", "C_Head"],
           "approachFrames": 12, "fullBeforeFrames": 2, "fullAfterFrames": 2,

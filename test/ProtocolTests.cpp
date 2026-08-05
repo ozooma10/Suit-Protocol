@@ -255,6 +255,7 @@ namespace
 		effect = flow.OnEvent({ 42, OverlayRouteEventType::kCommit,
 			"suitprotocol.helmet.hide_head", "held" }, 10.0);
 		CHECK(effect.type == OverlayRouteEffectType::kCommit);
+		CHECK(effect.value == "suitprotocol.helmet.hide_head");
 		effect = flow.OnEvent({ 42, OverlayRouteEventType::kReached, {}, "held" }, 11.0);
 		CHECK(effect.type == OverlayRouteEffectType::kCue);
 		CHECK(effect.value == "suitprotocol.hold.enter");
@@ -1280,8 +1281,15 @@ namespace
 		CHECK(overlay["stations"][1]["id"] == "held");
 		CHECK(overlay["stations"][1]["layer"]["mask"] == "rightArm");
 		CHECK(overlay["stations"][1]["layer"]["holdAt"] == 1.0);
+		const nlohmann::json* headToHeld = nullptr;
 		for (const auto& transition : overlay["transitions"]) {
-			CHECK(transition["layer"]["mask"] == "upperBody");
+			const auto& transitionID = transition["id"].get_ref<const std::string&>();
+			if (transitionID == "head-to-held") {
+				headToHeld = &transition;
+			}
+			const bool headHandEdge = transitionID == "head-to-held" ||
+				transitionID == "held-to-head";
+			CHECK(transition["layer"]["mask"] == (headHandEdge ? "arms" : "upperBody"));
 			for (const auto& marker : transition.value("markers", nlohmann::json::array())) {
 				CHECK(!marker.contains("lifetime"));
 			}
@@ -1291,6 +1299,13 @@ namespace
 			for (const auto& prop : transition.value("props", nlohmann::json::array())) {
 				CHECK(prop.contains("lifetime"));
 			}
+		}
+		CHECK(headToHeld != nullptr);
+		if (headToHeld) {
+			CHECK(!headToHeld->contains("markers"));
+			CHECK((*headToHeld)["commit"]["marker"] == "suitprotocol.helmet.hide_head");
+			CHECK((*headToHeld)["commit"]["atFrame"] == 25);
+			CHECK((*headToHeld)["props"][0]["attachAtFrame"] == 25);
 		}
 		CHECK(text.find("\"gender\"") == std::string::npos);
 
@@ -1393,6 +1408,8 @@ namespace
 		CHECK(heldToHead["stages"].size() == 1);
 		CHECK(heldToHead["stages"][0]["clips"][0] == kHeldToHeadClip);
 		CHECK(hasCue(heldToHead["stages"][0], "suitprotocol.helmet.show_head", 56));
+		CHECK(heldToHead["stages"][0]["action"][1]["type"] == "osf.prop.destroy");
+		CHECK(heldToHead["stages"][0]["action"][1]["atFrame"] == 59);
 
 		const auto& unseal = findScene(
 			"suitprotocol.route.helmet.head_to_stowed");
@@ -1449,8 +1466,8 @@ namespace
 		std::string routeText;
 		CHECK(ReadFileText(root / "authoring" / "helmet-route.export.json", routeText));
 		const auto route = nlohmann::json::parse(routeText);
-		CHECK(route["definition"]["version"] == 7);
-		CHECK(route["route"]["definitionVersion"] == 7);
+		CHECK(route["definition"]["version"] == 10);
+		CHECK(route["route"]["definitionVersion"] == 10);
 		for (const auto& station : route["definition"]["stations"]) {
 			if (station["id"] == "held") {
 				CHECK(station["loop"]["defaultDurationFrames"] == 90);
@@ -2559,6 +2576,21 @@ namespace
 		CHECK(uses == 2);
 	}
 
+	void TestShipDoorLockCheckAvoidsUnmappedRelocation()
+	{
+		const auto root = FindProjectRoot();
+		CHECK(!root.empty());
+		std::string source;
+		CHECK(ReadFileText(root / "src" / "RuntimeService.cpp", source));
+
+		// CommonLibSF leaves TESObjectREFR::GetLock at Address Library ID 0 on
+		// 1.16.244. IsLocked() delegates to it and fatally terminates the game.
+		CHECK(source.find("target->IsLocked()") == std::string::npos);
+		CHECK(source.find("IsReferenceLocked(target)") != std::string::npos);
+		CHECK(source.find("GetByType<RE::ExtraLock>()") != std::string::npos);
+		CHECK(source.find("extraLock->lock->IsLocked()") != std::string::npos);
+	}
+
 	void TestProxyHitchGuardsStayOffHotPath()
 	{
 		const auto root = FindProjectRoot();
@@ -2768,6 +2800,8 @@ int main()
 		TestActivityTrackerCombatEdgesAndHoldWindow);
 	Run("TestEnvironmentProbeUsesVerifiedLocationAccessor",
 		TestEnvironmentProbeUsesVerifiedLocationAccessor);
+	Run("TestShipDoorLockCheckAvoidsUnmappedRelocation",
+		TestShipDoorLockCheckAvoidsUnmappedRelocation);
 	Run("TestProxyHitchGuardsStayOffHotPath", TestProxyHitchGuardsStayOffHotPath);
 	Run("TestFrameProfilerAccumulatesZoneStats", TestFrameProfilerAccumulatesZoneStats);
 	Run("TestFrameProfilerSpikeAndWorstFrame", TestFrameProfilerSpikeAndWorstFrame);

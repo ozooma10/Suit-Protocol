@@ -37,11 +37,21 @@ All generated scene marks use exact integer animation frames:
 atFrame = authoredFrame
 ```
 
-Destroy marks use the transition event plus `holdFrames`. The v7 stow exits use one
+Destroy marks use the transition event plus `holdFrames`. The v10 Stowed exit uses one
 hold frame so OSF delivers `suitprotocol.stow.handoff` before destroying the scene
 prop; the native persistent stow is therefore installed first.
 
-Definition version 7 treats Held as a transient presentation station. Every unseal
+Head -> Held attaches the hand prop and requests the equipped-helmet hide together at
+frame 25. Held -> Head reveals the equipped helmet at frame 56 and keeps the hand prop
+through frame 58, destroying it at frame 59 (`holdFrames: 3`). There is therefore no
+authored empty interval in either direction.
+
+The overlap is intentional and registered: Studio keys `R_AnimObject1` exactly to the
+equipped `C_Neck` socket for frames 25-27 in Head -> Held and frames 56-58 in Held ->
+Head. Starfield may render both copies while its equipment actor value catches up, but
+their socket world transforms remain identical until only the new owner remains.
+
+Definition version 10 treats Held as a transient presentation station. Every unseal
 and the stand-alone gesture plays the dedicated 90-frame `helmet_hold.af` once at
 30 FPS, then exits through `held-to-stowed`. Sealing composes Stowed -> Held -> Head
 without the loop stage, while countermand sealing selects Held -> Head directly.

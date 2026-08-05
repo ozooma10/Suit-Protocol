@@ -69,7 +69,7 @@
               "prop": "helmet"
             },
             {
-              "atFrame": 57,
+              "atFrame": 59,
               "type": "osf.prop.destroy",
               "prop": "helmet"
             }
@@ -119,7 +119,7 @@
               "prop": "helmet"
             },
             {
-              "atFrame": 57,
+              "atFrame": 59,
               "type": "osf.prop.destroy",
               "prop": "helmet"
             }
@@ -431,7 +431,7 @@
           "to": "held",
           "layer": {
             "clip": "OSF/SuitProtocol/Animations/helmet_stow_to_held.af",
-            "mask": "upperBody"
+            "mask": "rightArm"
           },
           "markers": [
             {
@@ -453,7 +453,7 @@
           "to": "stowed",
           "layer": {
             "clip": "OSF/SuitProtocol/Animations/helmet_held_to_stow.af",
-            "mask": "upperBody"
+            "mask": "rightArm"
           },
           "markers": [
             {
@@ -545,7 +545,7 @@
               "lifetime": "transition"
             },
             {
-              "destroyAtFrame": 57,
+              "destroyAtFrame": 59,
               "prop": "helmet",
               "lifetime": "transition"
             }
