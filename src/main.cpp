@@ -1,4 +1,5 @@
 #include "Integration/UISettings.h"
+#include "Integration/OSFSceneAPI.h"
 #include "Papyrus.h"
 #include "RuntimeService.h"
 
@@ -10,6 +11,13 @@ namespace
 	{
 		if (a_message->type != SFSE::MessagingInterface::kPostDataLoad) {
 			return;
+		}
+		const auto minimumOSF = OSF::API::ReportMinimumVersion(
+			"Suit Protocol", 1, 5, 0);
+		if (minimumOSF == OSF::API::MinimumVersionResult::kUpgradeRequired) {
+			REX::ERROR("[Boot] installed OSF Animation is older than required 1.5.0");
+		} else if (minimumOSF == OSF::API::MinimumVersionResult::kUnavailable) {
+			REX::INFO("[Boot] OSF Animation is unavailable; animation integration will remain optional");
 		}
 		if (!SuitProtocol::Papyrus::Register()) {
 			REX::ERROR("[Boot] Papyrus VM unavailable; native functions were not registered");

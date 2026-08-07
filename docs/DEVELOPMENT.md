@@ -39,7 +39,8 @@ loop, currently sourced from `UnityAstronaut/female/idle.af`.
 phase. If the player toggles there, `Protocol` interrupts without restoring the
 hip stow and routes the request through
 `suitprotocol.route.helmet.held_to_head`.
-Automatic unseals retain the original one-stage scene. The Papyrus-only
+Overlay-driven automatic unseals traverse the same Held station and native dwell.
+The generated scene fallback retains its authored Held loop. The Papyrus-only
 `ToggleHelmetHold` remains a separately tracked finite gesture for isolating the
 native pose and is exposed by the **Toggle held helmet** OSF UI hotkey.
 
@@ -160,8 +161,9 @@ If the flags file is instead installed under the game directory, point
 or size changes it is reparsed and `ReapplyProxyPlacement` re-attaches the
 existing proxy at the new transform, so the iteration loop is: unseal, alt-tab
 out, edit `default.stowAttachment`, save, alt-tab back — the helmet has already
-moved. Edit the *deployed* copy; `xmake`'s deploy skips `profiles.json` when the
-destination already exists precisely so a rebuild cannot discard the session.
+moved. Edit the *deployed* copy; the explicit `suit-protocol-deploy` target skips
+`profiles.json` when the destination already exists, so a later deploy cannot
+discard the session.
 
 Because the game pauses on focus loss, the reload lands on the first frame after
 you refocus, not while you are in the editor.

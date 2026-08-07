@@ -11,16 +11,19 @@ The script performs a pinned ReleaseDebug build, runs the core tests, compiles
 public release allowlist, verifies the final ZIP entry-for-entry, and writes the
 archive plus SHA-256 under `packaging/out/`.
 
-When the sibling OSF Studio checkout is available, packaging first runs
-`authoring\regenerate.ps1 -Check` and rejects stale route outputs. A standalone
-release checkout prints an explicit warning when Studio is absent.
+Packaging first runs `authoring\regenerate.ps1 -Check` and rejects stale direct-route
+outputs. The check is local and does not depend on a sibling OSF Studio checkout.
 
 Useful options:
 
 ```powershell
 packaging\build-archive.ps1 -IncludePdb
 packaging\build-archive.ps1 -SkipBuild -Tag rc1
+packaging\build-archive.ps1 -SkipRouteParity
 ```
 
 `-SkipBuild` is intended only for a DLL already built and verified from the
-current commit.
+current commit. `-SkipRouteParity` is an explicit emergency escape hatch and is
+never implied by a missing external checkout. Override Papyrus discovery with
+`-PapyrusCompiler`, `-PapyrusSourceDir`, or the corresponding
+`STARFIELD_PAPYRUS_COMPILER` / `STARFIELD_PAPYRUS_SOURCE` environment variables.

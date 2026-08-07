@@ -3,6 +3,8 @@
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
+#include <array>
+#include <cmath>
 
 namespace SuitProtocol
 {
@@ -18,15 +20,6 @@ namespace SuitProtocol
 			return a_root.contains(pointer) && !a_root.at(pointer).is_null();
 		}
 
-		[[nodiscard]] bool IsSettingKey(std::string_view a_key)
-		{
-			const auto& keys = RetiredSettingKeys();
-			return a_key == "behavior.shipExitAnticipation" ||
-			       a_key == "behavior.tacticalSealInCombat" ||
-			       a_key == "behavior.combatUnsealHoldSeconds" ||
-			       std::find(keys.begin(), keys.end(), a_key) != keys.end();
-		}
-
 		UISettingApply ApplyBool(const nlohmann::json& a_value, bool& a_setting)
 		{
 			if (!a_value.is_boolean()) {
@@ -37,12 +30,18 @@ namespace SuitProtocol
 		}
 
 		template <class T>
-		UISettingApply ApplyNumber(const nlohmann::json& a_value, T& a_setting)
+		UISettingApply ApplyNumber(
+			const nlohmann::json& a_value, T& a_setting,
+			double a_minimum, double a_maximum)
 		{
 			if (!a_value.is_number()) {
 				return UISettingApply::kBadValue;
 			}
-			a_setting = static_cast<T>(a_value.get<double>());
+			const auto parsed = a_value.get<double>();
+			if (!std::isfinite(parsed) || parsed < a_minimum || parsed > a_maximum) {
+				return UISettingApply::kBadValue;
+			}
+			a_setting = static_cast<T>(parsed);
 			return UISettingApply::kApplied;
 		}
 
@@ -61,6 +60,58 @@ namespace SuitProtocol
 			}
 			a_setting = *parsed;
 			return UISettingApply::kApplied;
+		}
+
+		using ApplySetting = UISettingApply (*)(
+			const nlohmann::json&, LiveSettings&);
+		struct SettingDescriptor
+		{
+			std::string_view key;
+			ApplySetting apply;
+		};
+
+		const std::array<SettingDescriptor, 11> kSettingDescriptors{
+			SettingDescriptor{ "mode", +[](const nlohmann::json& value, LiveSettings& settings) {
+				return ApplyEnum(value, settings.mode, ParseBehaviorMode);
+			} },
+			SettingDescriptor{ "behavior.autoUnsealWhenSafe", +[](const nlohmann::json& value, LiveSettings& settings) {
+				return ApplyBool(value, settings.autoUnsealWhenSafe);
+			} },
+			SettingDescriptor{ "behavior.shipExitAnticipation", +[](const nlohmann::json& value, LiveSettings& settings) {
+				return ApplyBool(value, settings.shipExitAnticipationEnabled);
+			} },
+			SettingDescriptor{ "behavior.tacticalSealInCombat", +[](const nlohmann::json& value, LiveSettings& settings) {
+				return ApplyBool(value, settings.tacticalSealInCombat);
+			} },
+			SettingDescriptor{ "behavior.combatUnsealHoldSeconds", +[](const nlohmann::json& value, LiveSettings& settings) {
+				return ApplyNumber(value, settings.combatUnsealHoldSeconds, 0.0, 15.0);
+			} },
+			SettingDescriptor{ "behavior.safeDwellSeconds", +[](const nlohmann::json& value, LiveSettings& settings) {
+				return ApplyNumber(value, settings.protocol.safeDwellSeconds, 0.0, 15.0);
+			} },
+			SettingDescriptor{ "behavior.transitionCooldownSeconds", +[](const nlohmann::json& value, LiveSettings& settings) {
+				return ApplyNumber(value, settings.protocol.transitionCooldownSeconds, 0.0, 5.0);
+			} },
+			SettingDescriptor{ "behavior.rejectUnsafeUnseal", +[](const nlohmann::json& value, LiveSettings& settings) {
+				return ApplyBool(value, settings.protocol.rejectUnsafeUnseal);
+			} },
+			SettingDescriptor{ "animation.automaticStyle", +[](const nlohmann::json& value, LiveSettings& settings) {
+				return ApplyEnum(value, settings.automaticStyle, ParseAnimationStyle);
+			} },
+			SettingDescriptor{ "animation.manualStyle", +[](const nlohmann::json& value, LiveSettings& settings) {
+				return ApplyEnum(value, settings.manualStyle, ParseAnimationStyle);
+			} },
+			SettingDescriptor{ "proxy.enabled", +[](const nlohmann::json& value, LiveSettings& settings) {
+				return ApplyBool(value, settings.helmetProxyEnabled);
+			} }
+		};
+
+		[[nodiscard]] const SettingDescriptor* FindSetting(std::string_view a_key)
+		{
+			const auto it = std::find_if(
+				kSettingDescriptors.begin(), kSettingDescriptors.end(),
+				[a_key](const auto& descriptor) { return descriptor.key == a_key; });
+			return it == kSettingDescriptors.end() ? nullptr : &*it;
 		}
 	}
 
@@ -105,7 +156,8 @@ namespace SuitProtocol
 			// so old persisted values can never override normal 1.0x playback.
 			return UISettingApply::kIgnored;
 		}
-		if (!IsSettingKey(a_key)) {
+		const auto* descriptor = FindSetting(a_key);
+		if (!descriptor) {
 			return UISettingApply::kUnknownKey;
 		}
 
@@ -114,41 +166,11 @@ namespace SuitProtocol
 			return UISettingApply::kBadValue;
 		}
 
-		if (a_key == "mode") {
-			return ApplyEnum(value, a_settings.mode, ParseBehaviorMode);
+		try {
+			return descriptor->apply(value, a_settings);
+		} catch (...) {
+			return UISettingApply::kBadValue;
 		}
-		if (a_key == "behavior.autoUnsealWhenSafe") {
-			return ApplyBool(value, a_settings.autoUnsealWhenSafe);
-		}
-		if (a_key == "behavior.shipExitAnticipation") {
-			return ApplyBool(value, a_settings.shipExitAnticipationEnabled);
-		}
-		if (a_key == "behavior.tacticalSealInCombat") {
-			return ApplyBool(value, a_settings.tacticalSealInCombat);
-		}
-		if (a_key == "behavior.combatUnsealHoldSeconds") {
-			return ApplyNumber(value, a_settings.combatUnsealHoldSeconds);
-		}
-		if (a_key == "behavior.safeDwellSeconds") {
-			return ApplyNumber(value, a_settings.protocol.safeDwellSeconds);
-		}
-		if (a_key == "behavior.transitionCooldownSeconds") {
-			return ApplyNumber(value, a_settings.protocol.transitionCooldownSeconds);
-		}
-		if (a_key == "behavior.rejectUnsafeUnseal") {
-			return ApplyBool(value, a_settings.protocol.rejectUnsafeUnseal);
-		}
-		if (a_key == "animation.automaticStyle") {
-			return ApplyEnum(value, a_settings.automaticStyle, ParseAnimationStyle);
-		}
-		if (a_key == "animation.manualStyle") {
-			return ApplyEnum(value, a_settings.manualStyle, ParseAnimationStyle);
-		}
-
-		if (a_key == "proxy.enabled") {
-			return ApplyBool(value, a_settings.helmetProxyEnabled);
-		}
-		return UISettingApply::kUnknownKey;
 	}
 
 	const std::vector<std::string>& RetiredSettingKeys()

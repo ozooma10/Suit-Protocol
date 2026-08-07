@@ -27,6 +27,10 @@ namespace SuitProtocol
 		float                scale{ 1.0F };
 	};
 
+	[[nodiscard]] bool ValidateProxyAttachment(
+		const ProxyAttachment& a_attachment, std::string& a_error,
+		std::string_view a_label = "attachment") noexcept;
+
 	struct HelmetProfile
 	{
 		std::string       form;

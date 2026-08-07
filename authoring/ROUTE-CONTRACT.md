@@ -1,19 +1,18 @@
-# Suit Protocol compiled helmet-route contract
+# Suit Protocol helmet-route contract
 
 Status: current dual-shipped M2/M3 contract. This document is normative for the
-Studio route compiler and describes the checked-in Suit Protocol inputs and
+direct Studio route document and describes the checked-in Suit Protocol inputs and
 outputs. Suit Protocol prefers the native `suitprotocol.helmet` overlay route in
 `suitprotocol.routes.osf.json`; five generated scene IDs in the same file remain
 the compatibility fallback. The two hand-authored scene documents are retired.
 
 ## Native overlay delivery
 
-`authoring/helmet-route.overlay.osf.json` is the temporary checked-in M3 bridge.
-It contains the runtime `routes` array until Studio's prop-route target emits the
-OSF overlay schema directly. `authoring/regenerate.ps1` first invokes the Studio
-M2 scene compiler, then merges that exact `routes` array into the generated OSF
-document. Check mode validates the merged output, so the bridge cannot drift from
-the shipped asset unnoticed.
+`authoring/helmet-route.overlay.osf.json` contains the authoritative runtime
+`routes` array exported by Studio. `authoring/regenerate.ps1` merges that array
+into the dual-shipped OSF document and derives its local verification sidecars.
+Check mode compares the values canonically and has no external compiler dependency,
+so packaging cannot silently skip route parity.
 
 The native route has three stations: Head, Held, and Stowed. Its four directed
 edges carry the same upper-body clips and semantic marks as the generated scene
@@ -584,9 +583,8 @@ The generated contract remains shippable only while all of these gates pass:
    and byte-for-byte deterministic output. Studio's compact golden
    fixture and Suit Protocol's full production export/manifest compile to identical
    contract bytes.
-3. `authoring/regenerate.ps1 -Check` must report no diff. Packaging runs this check
-   when Studio is available and emits an explicit warning when the external Studio
-   checkout is unavailable.
+3. `authoring/regenerate.ps1 -Check` must report no diff. Packaging runs this local
+   check by default and can skip it only through the explicit `-SkipRouteParity` flag.
 4. Suit Protocol tests must parse the generated document and sweep all five scenes:
    IDs match `scene-ids.json` and the five settings defaults; no gender field exists;
    required holds use `loops: 1`; the carry-over boundary is pinned; Stowed replacement

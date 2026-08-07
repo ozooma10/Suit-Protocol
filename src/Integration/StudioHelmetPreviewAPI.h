@@ -34,6 +34,8 @@ namespace SuitProtocol::Studio
 
 	struct HelmetPreviewAPI
 	{
+		// Calls may originate on any native thread. Suit Protocol marshals their
+		// engine mutations to the game main thread before returning.
 		std::uint32_t version;
 		bool (*Begin)(const Setup*, char*, std::size_t);
 		bool (*ApplyState)(HelmetState, char*, std::size_t);

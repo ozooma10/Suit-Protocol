@@ -10,6 +10,7 @@
 #include "Integration/StudioHelmetPreviewAPI.h"
 
 #include <atomic>
+#include <functional>
 #include <mutex>
 #include <variant>
 #include <vector>
@@ -95,11 +96,17 @@ namespace SuitProtocol
 
 		using Command = std::variant<Request, EnvironmentCommand,
 			InterruptCommand, ApplySettingsCommand, ReconcileCommand, Action>;
+		struct CommandEnvelope
+		{
+			Command command;
+			std::uint64_t epoch{};
+		};
 
 		RuntimeService() = default;
 		void Enqueue(Command a_command);
 		void QueueLoadReconcile();
-		void DrainCommands(bool a_acceptEnvironmentReports);
+		void DrainCommands(bool a_acceptEnvironmentReports,
+			bool a_acceptGameplayCommands, std::uint64_t a_epoch);
 		void Execute(Action a_action);
 		void ExecuteReconciliation(ReconcileOrigin a_origin);
 		[[nodiscard]] bool AutomaticUnsealAllowed() const;
@@ -128,6 +135,16 @@ namespace SuitProtocol
 		void HandleShipExitIntent();
 		void LogProtocolDiagnostics();
 		void LogPerfDiagnostics();
+		using StudioOperation = std::function<bool(std::string&)>;
+		[[nodiscard]] bool InvokeStudioOperation(
+			StudioOperation a_operation, std::string& a_error);
+		[[nodiscard]] bool BeginStudioHelmetPreviewOnMainThread(
+			const ValidatedStudioPreviewSetup& a_setup, std::string& a_error);
+		[[nodiscard]] bool ApplyStudioHelmetStateOnMainThread(
+			Studio::HelmetState a_state, std::string& a_error);
+		[[nodiscard]] bool RenewStudioHelmetPreviewOnMainThread(
+			std::uint32_t a_leaseMs, std::string& a_error);
+		void StopStudioHelmetPreviewOnMainThread();
 
 		Settings                           _settings;
 		std::unique_ptr<StarfieldRuntime>  _runtime;
@@ -139,7 +156,8 @@ namespace SuitProtocol
 		EnvironmentEvidenceTracker         _evidence;
 		PlayerActivityTracker              _activity;
 		ShipBoundaryTracker                _shipBoundary;
-		std::vector<Command>               _commands;
+		std::vector<CommandEnvelope>       _commands;
+		std::atomic<std::uint64_t>          _commandEpoch{ 1 };
 		EnvironmentSource                   _environmentSource{ EnvironmentSource::kUnknown };
 		bool                               _gameVersionVerified{ false };
 		EnvironmentClass                   _environmentClass{ EnvironmentClass::kUnknown };
@@ -152,12 +170,14 @@ namespace SuitProtocol
 		bool                               _confirmEnvironmentFromAdoption{ false };
 		bool                               _shipExitSealRequested{ false };
 		bool                               _perfResetPending{ false };
+		bool                               _wasLoading{ false };
 		struct StudioPreview
 		{
 			bool active{};
 			bool visualSealed{};
 			bool stowedVisible{};
 			double expiresAt{};
+			EnvironmentIdentity identity;
 		} _studioPreview;
 	};
 }

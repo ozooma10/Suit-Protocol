@@ -1,40 +1,29 @@
 #requires -Version 7.0
 [CmdletBinding()]
 param(
+    # Retained for compatibility with older invocations. Routes are now direct
+    # runtime documents, so Studio is no longer a build-time dependency.
     [string] $StudioDir,
     [switch] $Check
 )
 
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path $PSScriptRoot -Parent
-if (-not $StudioDir) {
-    $workspace = Split-Path $repo -Parent
-    $StudioDir = Join-Path $workspace 'OSF Web Services\sites\studio'
-}
-$StudioDir = [IO.Path]::GetFullPath($StudioDir)
+$routeExportPath = Join-Path $PSScriptRoot 'helmet-route.export.json'
+$overlayPath = Join-Path $PSScriptRoot 'helmet-route.overlay.osf.json'
+$contractPath = Join-Path $repo 'dist\OSF\SuitProtocol\suitprotocol.routes.osf.json'
+$sceneIdsPath = Join-Path $PSScriptRoot 'generated\scene-ids.json'
+$profilesDefaultPath = Join-Path $PSScriptRoot 'generated\profiles-default.json'
 
-$package = Join-Path $StudioDir 'package.json'
-$compiler = Join-Path $StudioDir 'scripts\compile-route.ts'
-if (-not (Test-Path -LiteralPath $package -PathType Leaf) -or
-    -not (Test-Path -LiteralPath $compiler -PathType Leaf)) {
-    throw "OSF Studio route compiler not found at $StudioDir"
-}
-
-$npm = Get-Command npm -ErrorAction SilentlyContinue
-if (-not $npm) { throw 'npm is required to run the OSF Studio route compiler.' }
-
-$route = Join-Path $PSScriptRoot 'helmet-route.export.json'
-$manifest = Join-Path $PSScriptRoot 'helmet-route.manifest.json'
-$overlay = Join-Path $PSScriptRoot 'helmet-route.overlay.osf.json'
-foreach ($input in @($route, $manifest, $overlay)) {
+foreach ($input in @($routeExportPath, $overlayPath, $contractPath)) {
     if (-not (Test-Path -LiteralPath $input -PathType Leaf)) {
-        throw "Route compiler input is missing: $input"
+        throw "Required route input is missing: $input"
     }
 }
 
-$installedDefinition = Join-Path $StudioDir 'src\authoring\routes\helmet-route.json'
-if (-not (Test-Path -LiteralPath $installedDefinition -PathType Leaf)) {
-    throw "OSF Studio helmet route definition is missing: $installedDefinition"
+function Read-JsonHashtable([string] $Path) {
+    return Get-Content -Raw -LiteralPath $Path |
+        ConvertFrom-Json -AsHashtable -Depth 100
 }
 
 function ConvertTo-CanonicalJsonValue {
@@ -53,91 +42,81 @@ function ConvertTo-CanonicalJsonValue {
     return $Value
 }
 
-$exportDefinition = (Get-Content -Raw -LiteralPath $route | ConvertFrom-Json -AsHashtable -Depth 100)['definition']
-$installed = Get-Content -Raw -LiteralPath $installedDefinition | ConvertFrom-Json -AsHashtable -Depth 100
-$exportCanonical = ConvertTo-CanonicalJsonValue $exportDefinition | ConvertTo-Json -Compress -Depth 100
-$installedCanonical = ConvertTo-CanonicalJsonValue $installed | ConvertTo-Json -Compress -Depth 100
-if ($exportCanonical -cne $installedCanonical) {
-    throw 'Suit Protocol route definition does not match the installed OSF Studio helmet route definition.'
+function ConvertTo-CanonicalJson([AllowNull()] [object] $Value) {
+    return ConvertTo-CanonicalJsonValue $Value | ConvertTo-Json -Compress -Depth 100
 }
 
-$tempRoot = [IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd('\') + '\'
-$generated = [IO.Path]::GetFullPath((Join-Path $tempRoot "suit-protocol-route-$([guid]::NewGuid().ToString('N'))"))
-if (-not $generated.StartsWith($tempRoot, [StringComparison]::OrdinalIgnoreCase)) {
-    throw "Refusing unsafe route output path: $generated"
+function Write-JsonFile([string] $Path, [object] $Value) {
+    $parent = Split-Path $Path -Parent
+    if ($parent) { New-Item -ItemType Directory -Force -Path $parent | Out-Null }
+    $text = (($Value | ConvertTo-Json -Depth 100) -replace "`r`n", "`n") + "`n"
+    [IO.File]::WriteAllText($Path, $text, [Text.UTF8Encoding]::new($false))
 }
 
-try {
-    New-Item -ItemType Directory -Force -Path $generated | Out-Null
-    Push-Location $StudioDir
-    try {
-        & $npm.Source run compile:route -- `
-            --route $route `
-            --manifest $manifest `
-            --out-dir $generated
-		if ($LASTEXITCODE -ne 0) {
-			throw "OSF Studio route compiler failed with exit code $LASTEXITCODE."
-		}
-	} finally {
-		Pop-Location
-	}
+$routeExport = Read-JsonHashtable $routeExportPath
+$overlay = Read-JsonHashtable $overlayPath
+$contract = Read-JsonHashtable $contractPath
+$routes = @($overlay['routes'])
+if ($routes.Count -eq 0) { throw 'The direct overlay document contains no routes.' }
+$routeIds = @($routes | ForEach-Object { [string] $_['id'] })
+if ($routeIds -contains '' -or @($routeIds | Sort-Object -Unique).Count -ne $routeIds.Count) {
+    throw 'Every direct overlay route must have a unique non-empty id.'
+}
 
-	# Until Studio's dedicated routes target ships, dual-ship its compiled scene
-	# fallback with the reviewed native overlay contract. Keeping this merge in
-	# the generator makes -Check catch drift instead of allowing hand edits in dist.
-	$contractPath = Join-Path $generated 'route-contract.osf.json'
-	$contract = Get-Content -Raw -LiteralPath $contractPath |
-		ConvertFrom-Json -AsHashtable -Depth 100
-	$overlayContract = Get-Content -Raw -LiteralPath $overlay |
-		ConvertFrom-Json -AsHashtable -Depth 100
-	$contract['routes'] = $overlayContract['routes']
-	$contractText = (($contract | ConvertTo-Json -Depth 100) -replace "`r`n", "`n") + "`n"
-	[IO.File]::WriteAllText(
-		$contractPath, $contractText, [Text.UTF8Encoding]::new($false))
+$scenes = @($contract['scenes'])
+$expectedSceneIds = @($scenes | ForEach-Object { [string] $_['id'] })
+if ($expectedSceneIds -contains '' -or
+    @($expectedSceneIds | Sort-Object -Unique).Count -ne $expectedSceneIds.Count) {
+    throw 'Every fallback scene must have a unique non-empty id.'
+}
 
-	$outputs = @(
-        @{
-            Source = Join-Path $generated 'route-contract.osf.json'
-            Destination = Join-Path $repo 'dist\OSF\SuitProtocol\suitprotocol.routes.osf.json'
-        },
-        @{
-            Source = Join-Path $generated 'scene-ids.json'
-            Destination = Join-Path $PSScriptRoot 'generated\scene-ids.json'
-        },
-        @{
-            Source = Join-Path $generated 'profiles-default.json'
-            Destination = Join-Path $PSScriptRoot 'generated\profiles-default.json'
+$definition = $routeExport['definition']
+$stowed = @($definition['stations'] | Where-Object { $_['id'] -eq 'stowed' })
+if ($stowed.Count -ne 1) { throw 'The portable route must contain exactly one stowed station.' }
+$socket = $stowed[0]['ownership']['socket']
+if (-not $socket -or -not $socket['bone']) {
+    throw 'The stowed station must provide a socket attachment.'
+}
+$suit = $definition['suit']
+$expectedProfilesDefault = [ordered] @{
+    default = [ordered] @{
+        handoffAttachment = [ordered] @{
+            node = $socket['bone']
+            position = @($socket['translation'])
+            rotation = @($socket['rotationDegrees'])
+            scale = $socket['scale']
         }
-    )
-
-    if ($Check) {
-        $stale = foreach ($output in $outputs) {
-            if (-not (Test-Path -LiteralPath $output.Destination -PathType Leaf)) {
-                $output.Destination
-                continue
-            }
-            $expected = (Get-FileHash -LiteralPath $output.Source -Algorithm SHA256).Hash
-            $actual = (Get-FileHash -LiteralPath $output.Destination -Algorithm SHA256).Hash
-            if ($actual -ne $expected) { $output.Destination }
-        }
-        if ($stale) {
-            throw "Generated route outputs are stale:`n  $($stale -join "`n  ")"
-        }
-        Write-Host 'OK  Suit Protocol route outputs are current' -ForegroundColor Green
-    } else {
-        foreach ($output in $outputs) {
-            $parent = Split-Path $output.Destination -Parent
-            New-Item -ItemType Directory -Force -Path $parent | Out-Null
-            Copy-Item -LiteralPath $output.Source -Destination $output.Destination -Force
-        }
-        Write-Host 'OK  Regenerated Suit Protocol route contract and verification sidecars' -ForegroundColor Green
-    }
-} finally {
-    if (Test-Path -LiteralPath $generated) {
-        $resolved = [IO.Path]::GetFullPath($generated)
-        if (-not $resolved.StartsWith($tempRoot, [StringComparison]::OrdinalIgnoreCase)) {
-            throw "Refusing unsafe route cleanup path: $resolved"
-        }
-        Remove-Item -LiteralPath $resolved -Recurse -Force
+        handoffHoldMs = $suit['holdMs']
+        handoffSettleMs = $suit['settleMs']
     }
 }
+
+$stale = [Collections.Generic.List[string]]::new()
+if ((ConvertTo-CanonicalJson $contract['routes']) -cne
+    (ConvertTo-CanonicalJson $routes)) {
+    $stale.Add($contractPath)
+}
+if (-not (Test-Path -LiteralPath $sceneIdsPath -PathType Leaf) -or
+    (ConvertTo-CanonicalJson (Read-JsonHashtable $sceneIdsPath)) -cne
+    (ConvertTo-CanonicalJson $expectedSceneIds)) {
+    $stale.Add($sceneIdsPath)
+}
+if (-not (Test-Path -LiteralPath $profilesDefaultPath -PathType Leaf) -or
+    (ConvertTo-CanonicalJson (Read-JsonHashtable $profilesDefaultPath)) -cne
+    (ConvertTo-CanonicalJson $expectedProfilesDefault)) {
+    $stale.Add($profilesDefaultPath)
+}
+
+if ($Check) {
+    if ($stale.Count -ne 0) {
+        throw "Generated route outputs are stale:`n  $($stale -join "`n  ")"
+    }
+    Write-Host 'OK  Suit Protocol direct route contract and sidecars are current' -ForegroundColor Green
+    return
+}
+
+$contract['routes'] = $routes
+Write-JsonFile $contractPath $contract
+Write-JsonFile $sceneIdsPath $expectedSceneIds
+Write-JsonFile $profilesDefaultPath $expectedProfilesDefault
+Write-Host 'OK  Regenerated Suit Protocol direct route contract and verification sidecars' -ForegroundColor Green

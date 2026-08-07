@@ -286,31 +286,41 @@ namespace OSF::RE
             if (!ReadChildArray(a_parent, arr)) {
                 return -1;
             }
-            int hits = 0;
-            for (std::uint16_t i = 0; i < arr.size; ++i) {
-                std::uintptr_t entry = 0;
-                if (Util::SafeReadQword(arr.base + i * sizeof(void*), entry) &&
-                    entry == Addr(a_child)) {
-                    ++hits;
-                }
-            }
-            return hits;
-        }
+			int hits = 0;
+			for (std::uint16_t i = 0; i < arr.size; ++i) {
+				std::uintptr_t entry = 0;
+				if (!Util::SafeReadQword(arr.base + i * sizeof(void*), entry)) {
+					return -1;
+				}
+				if (entry == Addr(a_child)) {
+					++hits;
+				}
+			}
+			return hits;
+		}
 
-        // a_node or any of its ancestors == a_candidate? (cycle guard)
-        [[nodiscard]] bool IsSelfOrAncestor(const void* a_node, const void* a_candidate)
-        {
-            auto cursor = Addr(a_node);
-            for (int i = 0; i < kMaxAncestorHops && cursor != 0; ++i) {
-                if (cursor == Addr(a_candidate)) {
-                    return true;
-                }
-                if (!Util::SafeReadQword(cursor + kParent, cursor)) {
-                    return false;
-                }
-            }
-            return false;
-        }
+		enum class AncestorResult
+		{
+			kNo,
+			kYes,
+			kUnknown
+		};
+
+		// a_node or any of its ancestors == a_candidate? (cycle guard)
+		[[nodiscard]] AncestorResult IsSelfOrAncestor(
+			const void* a_node, const void* a_candidate)
+		{
+			auto cursor = Addr(a_node);
+			for (int i = 0; i < kMaxAncestorHops && cursor != 0; ++i) {
+				if (cursor == Addr(a_candidate)) {
+					return AncestorResult::kYes;
+				}
+				if (!Util::SafeReadQword(cursor + kParent, cursor)) {
+					return AncestorResult::kUnknown;
+				}
+			}
+			return cursor == 0 ? AncestorResult::kNo : AncestorResult::kUnknown;
+		}
 
         void RawIncRef(const void* a_obj) noexcept
         {
@@ -420,9 +430,12 @@ namespace OSF::RE
             Fail(a_err, "child already has a parent (use Reparent)");
             return false;
         }
-        if (IsSelfOrAncestor(a_parent, a_child)) {
-            Fail(a_err, "attach would create a cycle (child is an ancestor of parent)");
-            return false;
+		const auto ancestor = IsSelfOrAncestor(a_parent, a_child);
+		if (ancestor != AncestorResult::kNo) {
+			Fail(a_err, ancestor == AncestorResult::kYes ?
+				"attach would create a cycle (child is an ancestor of parent)" :
+				"could not prove attach cycle safety");
+			return false;
         }
         if (CountEntries(a_parent, a_child) != 0) {
             Fail(a_err, "child already present in parent's child array");
@@ -523,8 +536,11 @@ namespace OSF::RE
             Fail(a_err, "null child/newParent");
             return false;
         }
-        if (IsSelfOrAncestor(a_newParent, a_child)) {
-            Fail(a_err, "reparent would create a cycle");
+		const auto ancestor = IsSelfOrAncestor(a_newParent, a_child);
+		if (ancestor != AncestorResult::kNo) {
+			Fail(a_err, ancestor == AncestorResult::kYes ?
+				"reparent would create a cycle" :
+				"could not prove reparent cycle safety");
             return false;
         }
 
@@ -593,9 +609,13 @@ namespace OSF::RE
         }
 
         // Base-form integrity snapshot (+0x260..0x298 — runtime-proven invariant).
-        std::array<std::uintptr_t, 8> before{};
-        for (std::size_t i = 0; i < before.size(); ++i) {
-            (void)Util::SafeReadQword(Addr(a_helmet) + 0x260 + i * 8, before[i]);
+		std::array<std::uintptr_t, 8> before{};
+		for (std::size_t i = 0; i < before.size(); ++i) {
+			if (!Util::SafeReadQword(Addr(a_helmet) + 0x260 + i * 8, before[i])) {
+				Fail(a_err, std::format(
+					"helmet base-form snapshot unreadable at +0x{:X}", 0x260 + i * 8));
+				return false;
+			}
         }
 
         // NULL requester selects the world-model path. Passing an actor routes
@@ -625,9 +645,14 @@ namespace OSF::RE
             a_out.reset();
             return false;
         }
-        for (std::size_t i = 0; i < before.size(); ++i) {
-            std::uintptr_t now = 0;
-            (void)Util::SafeReadQword(Addr(a_helmet) + 0x260 + i * 8, now);
+		for (std::size_t i = 0; i < before.size(); ++i) {
+			std::uintptr_t now = 0;
+			if (!Util::SafeReadQword(Addr(a_helmet) + 0x260 + i * 8, now)) {
+				Fail(a_err, std::format(
+					"helmet base-form verification unreadable at +0x{:X}", 0x260 + i * 8));
+				a_out.reset();
+				return false;
+			}
             if (now != before[i]) {
                 Fail(a_err, std::format("helmet base form mutated at +0x{:X} — refusing", 0x260 + i * 8));
                 a_out.reset();

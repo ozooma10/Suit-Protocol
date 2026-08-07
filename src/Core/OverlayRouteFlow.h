@@ -60,6 +60,11 @@ namespace SuitProtocol
 		[[nodiscard]] OverlayRouteEffect OnEvent(
 			const OverlayRouteEvent& a_event, double a_nowSeconds);
 		[[nodiscard]] OverlayRouteEffect Tick(double a_nowSeconds);
+		[[nodiscard]] std::int32_t PendingRetirement() const noexcept
+		{
+			return _pendingRetirement;
+		}
+		void CompleteRetirement(std::int32_t a_handle) noexcept;
 
 		[[nodiscard]] std::int32_t Handle() const noexcept { return _handle; }
 		[[nodiscard]] OverlayRouteIntent Intent() const noexcept { return _intent; }
@@ -69,5 +74,6 @@ namespace SuitProtocol
 		OverlayRouteIntent _intent{ OverlayRouteIntent::kNone };
 		double _heldUntil{};
 		bool _heldDwellPending{};
+		std::int32_t _pendingRetirement{};
 	};
 }

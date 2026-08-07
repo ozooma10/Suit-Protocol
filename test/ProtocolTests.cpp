@@ -7,6 +7,7 @@
 #include "Core/ShipBoundaryTracker.h"
 #include "Core/SettingsBridge.h"
 #include "Core/SettingsSchema.h"
+#include "Core/StudioPreviewValidation.h"
 #include "Util/FrameProfiler.h"
 
 #include <nlohmann/json.hpp>
@@ -21,6 +22,7 @@
 #include <functional>
 #include <iostream>
 #include <map>
+#include <limits>
 #include <string>
 #include <sstream>
 #include <vector>
@@ -276,6 +278,11 @@ namespace
 		CHECK(effect.type == OverlayRouteEffectType::kFailed);
 		CHECK(effect.handle == 42);
 		CHECK(flow.Handle() == 0);
+		CHECK(flow.PendingRetirement() == 42);
+		flow.CompleteRetirement(99);
+		CHECK(flow.PendingRetirement() == 42);
+		flow.CompleteRetirement(42);
+		CHECK(flow.PendingRetirement() == 0);
 	}
 
 	Context UnknownCtx(double time, bool stable = true, bool animation = true)
@@ -413,7 +420,7 @@ namespace
 		CHECK(protocol.GetStatus().phase == Phase::kUnsealing);
 	}
 
-	void TestAnticipatedExposureSealsImmediately()
+	void TestAnticipatedExposureUsesNormalAnimation()
 	{
 		FakeRuntime runtime;
 		Protocol protocol{ runtime };
@@ -433,13 +440,15 @@ namespace
 		CHECK(queued.stable == TargetState::kUnsealed);
 
 		protocol.Tick(Ctx(1.0));
-		const auto sealed = protocol.GetStatus();
-		CHECK(!sealed.active);
-		CHECK(!sealed.pending.has_value());
-		CHECK(sealed.phase == Phase::kSealed);
-		CHECK(sealed.stable == TargetState::kSealed);
-		CHECK(runtime.visualSealed);
-		CHECK(runtime.startedTransitions.empty());
+		const auto sealing = protocol.GetStatus();
+		CHECK(sealing.active);
+		CHECK(!sealing.pending.has_value());
+		CHECK(sealing.phase == Phase::kSealing);
+		CHECK(sealing.stable == TargetState::kUnsealed);
+		CHECK(!runtime.visualSealed);
+		CHECK(runtime.startedTransitions.size() == 1);
+		CHECK(runtime.startedTransitions[0].style == AnimationStyle::kFull);
+		CHECK(runtime.startedTransitions[0].reason == RequestReason::kAnticipatedExposure);
 	}
 
 	void TestAdaptiveStyleUsesNormalPlayback()
@@ -1534,6 +1543,26 @@ namespace
 		CHECK(runtime.stowedHelmetVisible);
 	}
 
+	void TestLoadingDiscardsPendingGameplayRequest()
+	{
+		FakeRuntime runtime;
+		Protocol protocol{ runtime };
+		protocol.Reconcile(TargetState::kUnsealed);
+		protocol.Submit(Request{
+			.target = TargetState::kSealed,
+			.reason = RequestReason::kManual,
+			.priority = Priority::kHigh,
+			.style = AnimationStyle::kFull
+		});
+		CHECK(protocol.GetStatus().pending.has_value());
+
+		auto loading = Ctx(1.0);
+		loading.loading = true;
+		protocol.Tick(loading);
+		CHECK(!protocol.GetStatus().pending.has_value());
+		CHECK(protocol.GetStatus().phase == Phase::kReconciling);
+	}
+
 	void TestStowCueControlsOnlyPersistentStow()
 	{
 		FakeRuntime runtime;
@@ -1982,6 +2011,35 @@ namespace
 		CHECK(error.find("duplicate") != std::string::npos);
 	}
 
+	void TestStudioPreviewSetupValidationIsFailClosed()
+	{
+		Studio::Setup setup;
+		std::copy(std::begin("C_Hips"), std::end("C_Hips"),
+			std::begin(setup.stowed.node));
+		std::copy(std::begin("R_AnimObject1"), std::end("R_AnimObject1"),
+			std::begin(setup.handoff.node));
+		setup.handoffHoldMs = 133;
+		setup.handoffSettleMs = 167;
+		ValidatedStudioPreviewSetup validated;
+		std::string error;
+		CHECK(ValidateStudioPreviewSetup(setup, validated, error));
+		CHECK(validated.stowed.node == "C_Hips");
+		CHECK(validated.handoffHoldMs == 133);
+
+		setup.stowed.scale = std::numeric_limits<float>::quiet_NaN();
+		CHECK(!ValidateStudioPreviewSetup(setup, validated, error));
+		setup.stowed.scale = 1.0F;
+		setup.handoffSettleMs = 5001;
+		CHECK(!ValidateStudioPreviewSetup(setup, validated, error));
+		setup.handoffSettleMs = 167;
+		setup.leaseMs = 999;
+		CHECK(!ValidateStudioPreviewSetup(setup, validated, error));
+
+		setup.leaseMs = 30000;
+		std::fill(std::begin(setup.handoff.node), std::end(setup.handoff.node), 'x');
+		CHECK(!ValidateStudioPreviewSetup(setup, validated, error));
+	}
+
 	bool Contains(const std::vector<std::string>& a_keys, std::string_view a_key)
 	{
 		return std::find(a_keys.begin(), a_keys.end(), a_key) != a_keys.end();
@@ -2276,6 +2334,13 @@ namespace
 		CHECK(ApplyUISetting("behavior.combatUnsealHoldSeconds", "2.5", settings) ==
 			UISettingApply::kApplied);
 		CHECK(settings.combatUnsealHoldSeconds == 2.5F);
+		CHECK(ApplyUISetting("behavior.combatUnsealHoldSeconds", "16.0", settings) ==
+			UISettingApply::kBadValue);
+		CHECK(settings.combatUnsealHoldSeconds == 2.5F);
+		CHECK(ApplyUISetting("behavior.safeDwellSeconds", "-0.1", settings) ==
+			UISettingApply::kBadValue);
+		CHECK(ApplyUISetting("behavior.transitionCooldownSeconds", "6.0", settings) ==
+			UISettingApply::kBadValue);
 
 		CHECK(ApplyUISetting("proxy.enabled", "false", settings) ==
 			UISettingApply::kApplied);
@@ -2724,7 +2789,7 @@ int main()
 	Run("TestCriticalSealPreemptsActiveUnseal", TestCriticalSealPreemptsActiveUnseal);
 	Run("TestCriticalSealAcceleratesActiveSeal", TestCriticalSealAcceleratesActiveSeal);
 	Run("TestAutomaticUnsealWaitsForDwell", TestAutomaticUnsealWaitsForDwell);
-	Run("TestAnticipatedExposureSealsImmediately", TestAnticipatedExposureSealsImmediately);
+	Run("TestAnticipatedExposureUsesNormalAnimation", TestAnticipatedExposureUsesNormalAnimation);
 	Run("TestAdaptiveStyleUsesNormalPlayback", TestAdaptiveStyleUsesNormalPlayback);
 	Run("TestLegacyQuickStyleUsesNormalPlayback", TestLegacyQuickStyleUsesNormalPlayback);
 	Run("TestAdaptiveCombatSealUsesInstantFallback", TestAdaptiveCombatSealUsesInstantFallback);
@@ -2773,6 +2838,7 @@ int main()
 	Run("TestStaleCueIsIgnored", TestStaleCueIsIgnored);
 	Run("TestPersistentStowFollowsReconciledState", TestPersistentStowFollowsReconciledState);
 	Run("TestLoadingSuspendsStowUntilReconciliation", TestLoadingSuspendsStowUntilReconciliation);
+	Run("TestLoadingDiscardsPendingGameplayRequest", TestLoadingDiscardsPendingGameplayRequest);
 	Run("TestStowCueControlsOnlyPersistentStow", TestStowCueControlsOnlyPersistentStow);
 	Run("TestCommittedUnsealRestoresPersistentStow", TestCommittedUnsealRestoresPersistentStow);
 	Run("TestHelmetProfilesLoadLegacyStowPlacement", TestHelmetProfilesLoadLegacyStowPlacement);
@@ -2785,6 +2851,8 @@ int main()
 	Run("TestRejectedHelmetProfileLoadKeepsPreviousValues", TestRejectedHelmetProfileLoadKeepsPreviousValues);
 	Run("TestShippedProfilesFileCarriesADefaultBlock", TestShippedProfilesFileCarriesADefaultBlock);
 	Run("TestHelmetProfilesRejectDuplicates", TestHelmetProfilesRejectDuplicates);
+	Run("TestStudioPreviewSetupValidationIsFailClosed",
+		TestStudioPreviewSetupValidationIsFailClosed);
 	Run("TestRetiredSettingKeysAreDetected", TestRetiredSettingKeysAreDetected);
 	Run("TestShippedSettingsFileIsLoadTimeOnly", TestShippedSettingsFileIsLoadTimeOnly);
 	Run("TestUISchemaDefaultsMatchRuntimeDefaults", TestUISchemaDefaultsMatchRuntimeDefaults);

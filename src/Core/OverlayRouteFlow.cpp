@@ -31,6 +31,7 @@ namespace SuitProtocol
 		}
 		if (a_event.type == OverlayRouteEventType::kFailed) {
 			const auto handle = _handle;
+			_pendingRetirement = handle;
 			Reset();
 			return { OverlayRouteEffectType::kFailed, handle, {} };
 		}
@@ -60,5 +61,12 @@ namespace SuitProtocol
 		if (_handle == 0 || !_heldDwellPending || a_nowSeconds < _heldUntil) return {};
 		_heldDwellPending = false;
 		return { OverlayRouteEffectType::kRequestStation, _handle, "stowed" };
+	}
+
+	void OverlayRouteFlow::CompleteRetirement(std::int32_t a_handle) noexcept
+	{
+		if (a_handle == _pendingRetirement) {
+			_pendingRetirement = 0;
+		}
 	}
 }

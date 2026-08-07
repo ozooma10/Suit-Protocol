@@ -4,6 +4,7 @@
 #include "Core/EnvironmentEvidenceTracker.h"
 #include "Core/HelmetProfiles.h"
 #include "Core/OverlayRouteFlow.h"
+#include "Core/StudioPreviewValidation.h"
 
 #include <chrono>
 #include "Core/Runtime.h"
@@ -56,7 +57,7 @@ namespace SuitProtocol
 		[[nodiscard]] bool HasEquippedHelmet() const;
 		[[nodiscard]] std::uint32_t EquippedHelmetForm() const;
 		[[nodiscard]] bool StowedHelmetDesired() const noexcept;
-		void SetStudioAttachments(const Studio::Setup& a_setup);
+		void SetStudioAttachments(const ValidatedStudioPreviewSetup& a_setup);
 		void ClearStudioAttachments();
 
 	private:
@@ -124,9 +125,10 @@ namespace SuitProtocol
 		OSF::API::IOSFSceneAPI*        _osf{ nullptr };
 		OSF::API::IOSFOverlayAPI*      _overlay{ nullptr };
 		std::uint64_t                  _overlayOwner{};
-		bool                           _overlayOwnerRegistrationFailed{};
+		std::uint16_t                  _overlayOwnerRetryFrames{};
 		std::uint64_t                  _overlayRequestToken{ 1 };
 		OverlayRouteFlow               _overlayFlow;
+		std::uint16_t                  _overlayRetirementRetryFrames{};
 		bool                           _lastVisualSealed{ true };
 		bool                           _sceneGraphProxySupported{ false };
 		bool                           _stowedHelmetDesired{ false };

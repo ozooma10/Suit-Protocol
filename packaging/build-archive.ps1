@@ -14,7 +14,10 @@ param(
     [string] $Tag = '',
     [ValidateSet('releasedbg', 'release')] [string] $DllFlavor = 'releasedbg',
     [switch] $SkipBuild,
+    [switch] $SkipRouteParity,
     [switch] $IncludePdb,
+    [string] $PapyrusCompiler = $env:STARFIELD_PAPYRUS_COMPILER,
+    [string] $PapyrusSourceDir = $env:STARFIELD_PAPYRUS_SOURCE,
     [string] $OutDir = "$PSScriptRoot\out"
 )
 
@@ -33,8 +36,9 @@ function Copy-Required([string] $Source, [string] $Destination) {
 }
 
 if (-not $Version) {
-    $match = Select-String -Path (Join-Path $repo 'xmake.lua') -Pattern 'set_version\("([^"]+)"\)' | Select-Object -First 1
-    if (-not $match) { Die 'Could not parse set_version from xmake.lua.' }
+    $match = Select-String -Path (Join-Path $repo 'xmake.lua') `
+        -Pattern 'local\s+project_version\s*=\s*"([^"]+)"' | Select-Object -First 1
+    if (-not $match) { Die 'Could not parse project_version from xmake.lua.' }
     $Version = $match.Matches[0].Groups[1].Value
 }
 $versionLabel = if ($Tag) { "$Version-$Tag" } else { $Version }
@@ -43,13 +47,11 @@ $routeRegenerator = Join-Path $repo 'authoring\regenerate.ps1'
 if (-not (Test-Path -LiteralPath $routeRegenerator -PathType Leaf)) {
     Die "Route regeneration wrapper is missing: $routeRegenerator"
 }
-$studioDir = Join-Path (Split-Path $repo -Parent) 'OSF Web Services\sites\studio'
-if ((Test-Path -LiteralPath (Join-Path $studioDir 'package.json') -PathType Leaf) -and
-    (Test-Path -LiteralPath (Join-Path $studioDir 'scripts\compile-route.ts') -PathType Leaf)) {
+if (-not $SkipRouteParity) {
     Step 'Checking generated helmet route contract'
-    & $routeRegenerator -StudioDir $studioDir -Check
+    & $routeRegenerator -Check
 } else {
-    Write-Warning "OSF Studio is absent at $studioDir; skipping generated route parity check."
+    Write-Warning 'Skipping generated route parity by explicit request.'
 }
 
 if (-not $SkipBuild) {
@@ -138,16 +140,20 @@ try {
     $stagedSource = Join-Path $stage 'Scripts\Source\SuitProtocolNative.psc'
     Copy-Required $sourceScript $stagedSource
 
-    $compiler = 'C:\Program Files (x86)\Steam\steamapps\common\Starfield\Tools\Papyrus Compiler\PapyrusCompiler.exe'
-    $papyrusBase = 'C:\Modding\Starfield\PapyrusSource'
-    $flags = Join-Path $papyrusBase 'Starfield_Papyrus_Flags.flg'
-    if (-not (Test-Path -LiteralPath $compiler -PathType Leaf)) { Die "Papyrus compiler not found: $compiler" }
+    if (-not $PapyrusCompiler) {
+        $PapyrusCompiler = 'C:\Program Files (x86)\Steam\steamapps\common\Starfield\Tools\Papyrus Compiler\PapyrusCompiler.exe'
+    }
+    if (-not $PapyrusSourceDir) {
+        $PapyrusSourceDir = Join-Path (Split-Path $repo -Parent) 'PapyrusSource'
+    }
+    $flags = Join-Path $PapyrusSourceDir 'Starfield_Papyrus_Flags.flg'
+    if (-not (Test-Path -LiteralPath $PapyrusCompiler -PathType Leaf)) { Die "Papyrus compiler not found: $PapyrusCompiler" }
     if (-not (Test-Path -LiteralPath $flags -PathType Leaf)) { Die "Papyrus flags not found: $flags" }
 
     Step 'Compiling the Papyrus native API into the clean stage'
     $scriptOutput = Join-Path $stage 'Scripts'
-    & $compiler (Split-Path $sourceScript -Parent) `
-        "-i=$(Split-Path $sourceScript -Parent);$papyrusBase" `
+    & $PapyrusCompiler (Split-Path $sourceScript -Parent) `
+        "-i=$(Split-Path $sourceScript -Parent);$PapyrusSourceDir" `
         "-o=$scriptOutput" "-f=$flags" -all
     if ($LASTEXITCODE -ne 0) { Die 'Papyrus compilation failed.' }
 

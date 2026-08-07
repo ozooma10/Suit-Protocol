@@ -1,18 +1,80 @@
 #pragma once
 
-// Copy of OSF Animation's public ABI v1.3 consumer surface. This header links
-// nothing and discovers OSF Animation.dll at runtime.
+// Copy of OSF Animation's public ABI v1.3 consumer surface. Mutating calls must
+// run on the game thread. Read-only queries are internally locked. Scene event
+// callbacks are synchronous game-thread calls with borrowed payload storage.
 
 #include "RE/Starfield.h"
 #include "REX/W32/KERNEL32.h"
 
 #include <cstdint>
+#include <string>
 
 namespace OSF::API
 {
 	inline constexpr std::uint32_t kOSFSceneAPIVersion = (1u << 16) | 3u;
 	inline constexpr const wchar_t* kOSFModuleName = L"OSF Animation.dll";
 	inline constexpr const char* kRequestExportName = "OSF_RequestSceneAPI";
+	inline constexpr const char* kReportMinimumVersionExportName = "OSF_ReportMinimumVersion";
+
+	enum class MinimumVersionResult : std::uint32_t
+	{
+		kSupported = 0,
+		kUpgradeRequired = 1,
+		kUnavailable = 2,
+		kInvalidRequest = 3
+	};
+
+	using ReportMinimumVersion_t = std::uint32_t (*)(
+		const char*, std::uint32_t, std::uint32_t, std::uint32_t);
+
+	inline MinimumVersionResult ReportMinimumVersion(
+		const char* a_consumer, std::uint32_t a_major,
+		std::uint32_t a_minor = 0, std::uint32_t a_patch = 0) noexcept
+	{
+		const auto module = REX::W32::GetModuleHandleW(kOSFModuleName);
+		if (!module) return MinimumVersionResult::kUnavailable;
+		if (const auto report = reinterpret_cast<ReportMinimumVersion_t>(
+				REX::W32::GetProcAddress(module, kReportMinimumVersionExportName))) {
+			return static_cast<MinimumVersionResult>(
+				report(a_consumer, a_major, a_minor, a_patch));
+		}
+
+		struct PluginVersionPrefix
+		{
+			std::uint32_t dataVersion;
+			std::uint32_t pluginVersion;
+		};
+		const auto* metadata = reinterpret_cast<const PluginVersionPrefix*>(
+			REX::W32::GetProcAddress(module, "SFSEPlugin_Version"));
+		if (!metadata) return MinimumVersionResult::kUnavailable;
+		const auto packed = metadata->pluginVersion;
+		const auto installedMajor = (packed >> 24) & 0xFFu;
+		const auto installedMinor = (packed >> 16) & 0xFFu;
+		const auto installedPatch = (packed >> 4) & 0xFFFu;
+		const bool supported =
+			installedMajor != a_major ? installedMajor > a_major :
+			installedMinor != a_minor ? installedMinor > a_minor :
+			installedPatch >= a_patch;
+		if (supported) return MinimumVersionResult::kSupported;
+
+		try {
+			if (auto* source = RE::ShowHUDMessageEvent::GetEventSource()) {
+				const std::string name = a_consumer && a_consumer[0] ?
+					a_consumer : "An installed mod";
+				const std::string text = name + " requires OSF Animation v" +
+					std::to_string(a_major) + "." + std::to_string(a_minor) + "." +
+					std::to_string(a_patch) + " or newer. Upgrade OSF Animation.";
+				RE::ShowHUDMessageEvent event{};
+				event.text = RE::BSFixedString(text.c_str());
+				event.canThrottle = true;
+				event.isWarning = true;
+				source->Notify(event);
+			}
+		} catch (...) {
+		}
+		return MinimumVersionResult::kUpgradeRequired;
+	}
 
 	struct OSFStartOptions
 	{
@@ -63,6 +125,8 @@ namespace OSF::API
 		std::int32_t result = 0;
 	};
 
+	// Borrowed event/string storage is valid only during this callback. Do not
+	// retain pointers or throw across the DLL boundary.
 	using OSFSceneEventCallback = void (*)(
 		const OSFSceneEvent* a_event, void* a_context);
 

@@ -5,12 +5,13 @@ not require Blender or any `.blend` file. The Blender scripts documented below a
 legacy, optional tools for regenerating local preview assets; they are not part of the
 animation-editing workflow and their generated assets must never be redistributed.
 
-## Route compiler pipeline
+## Direct route pipeline
 
-The checked-in route inputs are `helmet-route.export.json` (portable Studio route,
-stations, bindings, and clip metadata) and `helmet-route.manifest.json` (Suit
-Protocol's five scene IDs, cue bindings, and acknowledged adapter overrides). From
-the repository root, regenerate the runtime contract and verification sidecars with:
+Studio now edits runtime overlay documents directly. The checked-in route source is
+`helmet-route.overlay.osf.json`; `helmet-route.export.json` retains the portable
+station/socket metadata used to derive the profile sidecar. The five legacy scenes
+inside the runtime document remain the compatibility fallback. From the repository
+root, synchronize the direct route and verification sidecars with:
 
 ```powershell
 .\authoring\regenerate.ps1
@@ -22,8 +23,9 @@ CI and packaging use the non-writing parity check:
 .\authoring\regenerate.ps1 -Check
 ```
 
-Pass `-StudioDir <path>` when Studio is not in the usual sibling workspace. The
-generator writes `dist/OSF/SuitProtocol/suitprotocol.routes.osf.json` plus
+The check is local and fail-closed; it has no sibling Studio or npm dependency. The
+generator updates the `routes` array in
+`dist/OSF/SuitProtocol/suitprotocol.routes.osf.json` plus
 `authoring/generated/scene-ids.json` and `profiles-default.json`. Do not hand-edit
 those outputs.
 
@@ -117,9 +119,8 @@ the external source `.blend`.
   stow transform is copied to Suit Protocol's helmet profile.
 - The stow guide uses a captured live-game `C_Hips` reference pose. The runtime
   attaches to the actual `C_Hips` node so the helmet follows pelvis and body motion.
-- Author integer event frames in Studio. The route compiler derives every runtime
-  fraction using the formula above; never maintain `frame / 99` values by hand in a
-  scene document. The current composed clips retain their documented frame-10
+- Author integer event frames in Studio's direct route document; never maintain
+  normalized `frame / 99` values by hand. The current composed clips retain their documented frame-10
   pickup, frame-24 unseal event, frame-75 seal event, and frame-89 stow handoff.
 
 Open the embedded `SP_README_FIRST` text inside Blender for the short interactive

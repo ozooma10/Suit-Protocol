@@ -60,7 +60,8 @@ when Overlay API v1.0 or the route asset is unavailable.
   then hands it to the persistent hip stow. Toggling again during that pause
   routes directly from the hand into the seal animation. Every animated
   Stowed/Head transition now chains the authored Stowed -> Held and Held -> Head
-  edges (or the exact reverse); automatic transitions only skip the Held pause.
+  edges (or the exact reverse). Overlay transitions use the same native Held dwell
+  for manual and automatic unseals; the scene fallback retains its authored loop.
 - A separate Suit Protocol-owned persistent stow visual attached to `C_Hips`
   only while the stable state is unsealed, riding the pelvis at its authored
   transform.
@@ -236,7 +237,8 @@ performs the critical instant fallback.
   route. The generated five-scene document is retained as an automatic fallback.
 - Manual animated unseals now flow into one unisex Held station loop sourced
   from the female native `UnityAstronaut` animation before stowing. A second
-  toggle during the pose seals directly from the hand; automatic transitions skip the flourish.
+  toggle during the pose seals directly from the hand. Overlay-driven automatic
+  unseals traverse the same Held station and dwell.
   **Toggle held helmet** exposes the same standalone held-pose control as
   `ToggleHelmetHold`; it requires the helmet to be stably unsealed.
 - All animated transitions now use the authored 1.0x timing. The old quick style
@@ -294,8 +296,14 @@ xmake build suit-protocol-test
 xmake run suit-protocol-test
 ```
 
-Set `XSE_SF_MODS_PATH` to deploy into a Mod Organizer/Vortex mods directory, or
-`XSE_SF_GAME_PATH` to deploy under the game's `Data` folder.
+Building never deploys. To deploy explicitly, set `XSE_SF_MODS_PATH` for a Mod
+Organizer/Vortex mods directory or `XSE_SF_GAME_PATH` for the game root, then run:
+
+```powershell
+xmake build suit-protocol-deploy
+```
+
+The deploy target fails on copy/removal errors and verifies every copied file.
 
 Papyrus source must be compiled after changes. See
 [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md). For a clean, verified distribution

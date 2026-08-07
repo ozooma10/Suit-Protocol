@@ -99,6 +99,7 @@ namespace OSF::API
 	};
 
 	// Return true to acknowledge a commit handoff. Results are ignored for informational events.
+	// Do not call this interface from the callback; schedule route mutations after it returns.
 	using OSFOverlayCallback = bool (*)(const OSFOverlayEvent* a_event, void* a_context);
 
 	struct OSFOverlayRouteState
@@ -119,6 +120,7 @@ namespace OSF::API
 
 	struct IOSFOverlayAPI
 	{
+		// ABI 1.0 is append-only: never remove or reorder these virtual slots.
 		virtual std::uint32_t GetInterfaceVersion() = 0;
 		virtual bool IsReady() = 0;
 		virtual std::uint64_t AcquireOwner(const char* a_pluginId, OSFOverlayCallback a_callback, void* a_context) = 0;

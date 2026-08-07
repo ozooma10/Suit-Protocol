@@ -210,6 +210,7 @@ namespace SuitProtocol
 		if (a_context.loading) {
 			EndHelmetHold(false);
 			_manualOverride.reset();
+			_pending.reset();
 			if (_active) {
 				Interrupt(InterruptReason::kLoading, false);
 			}
@@ -276,7 +277,6 @@ namespace SuitProtocol
 		const bool urgentSeal =
 			a_request.target == TargetState::kSealed &&
 			(a_request.priority == Priority::kCritical ||
-			 a_request.reason == RequestReason::kAnticipatedExposure ||
 			 !a_context.playerStable);
 		const bool instant =
 			resolvedRequest.style == AnimationStyle::kInstant ||

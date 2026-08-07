@@ -70,7 +70,7 @@ namespace SuitProtocol
 				}
 				a_out.scale = scale;
 			}
-			return true;
+			return ValidateProxyAttachment(a_out, a_error);
 		}
 
 		[[nodiscard]] bool ReadMilliseconds(
@@ -184,6 +184,34 @@ namespace SuitProtocol
 			}
 			return true;
 		}
+	}
+
+	bool ValidateProxyAttachment(
+		const ProxyAttachment& a_attachment, std::string& a_error,
+		std::string_view a_label) noexcept
+	{
+		if (a_attachment.node.empty()) {
+			a_error = std::string{ a_label } + " node must be non-empty";
+			return false;
+		}
+		for (const auto value : a_attachment.position) {
+			if (!std::isfinite(value)) {
+				a_error = std::string{ a_label } + " position must contain finite values";
+				return false;
+			}
+		}
+		for (const auto value : a_attachment.rotation) {
+			if (!std::isfinite(value)) {
+				a_error = std::string{ a_label } + " rotation must contain finite values";
+				return false;
+			}
+		}
+		if (!std::isfinite(a_attachment.scale) ||
+			a_attachment.scale <= 0.0F || a_attachment.scale > 10.0F) {
+			a_error = std::string{ a_label } + " scale must be finite and in (0, 10]";
+			return false;
+		}
+		return true;
 	}
 
 	bool HelmetProfileSet::Load(

@@ -346,11 +346,15 @@ namespace SuitProtocol
 	{
 		AcquireOSF();
 		if (_overlayOwner != 0) return _overlayOwner;
-		if (!_overlay || !_overlay->IsReady() || _overlayOwnerRegistrationFailed) return 0;
+		if (!_overlay || !_overlay->IsReady()) return 0;
+		if (_overlayOwnerRetryFrames != 0) {
+			--_overlayOwnerRetryFrames;
+			return 0;
+		}
 		_overlayOwner = _overlay->AcquireOwner("suit-protocol", a_callback, a_context);
 		if (_overlayOwner == 0) {
-			_overlayOwnerRegistrationFailed = true;
-			REX::WARN("[Runtime] OSF overlay owner registration failed; using scene fallback");
+			_overlayOwnerRetryFrames = 300;
+			REX::WARN("[Runtime] OSF overlay owner registration failed; retrying after backoff");
 		}
 		return _overlayOwner;
 	}
@@ -562,7 +566,7 @@ namespace SuitProtocol
 	bool StarfieldRuntime::AnimationAvailable()
 	{
 		AcquireOSF();
-		return (_overlay && _overlay->IsReady() && !_overlayOwnerRegistrationFailed) ||
+		return (_overlay && _overlay->IsReady()) ||
 			(_osf && _osf->IsReady());
 	}
 	bool StarfieldRuntime::IsLoading() const
@@ -775,19 +779,10 @@ namespace SuitProtocol
 		return _stowedHelmetDesired;
 	}
 
-	void StarfieldRuntime::SetStudioAttachments(const Studio::Setup& a_setup)
+	void StarfieldRuntime::SetStudioAttachments(const ValidatedStudioPreviewSetup& a_setup)
 	{
-		auto convert = [](const Studio::Attachment& a_source) {
-			ProxyAttachment result;
-			const auto length = strnlen(a_source.node, sizeof(a_source.node));
-			result.node.assign(a_source.node, length);
-			std::copy_n(a_source.position, 3, result.position.begin());
-			std::copy_n(a_source.rotation, 3, result.rotation.begin());
-			result.scale = a_source.scale;
-			return result;
-		};
-		_studioStowOverride = convert(a_setup.stowed);
-		_studioHandoffOverride = convert(a_setup.handoff);
+		_studioStowOverride = a_setup.stowed;
+		_studioHandoffOverride = a_setup.handoff;
 		_studioHandoffHoldMs = a_setup.handoffHoldMs;
 		_studioHandoffSettleMs = a_setup.handoffSettleMs;
 	}
@@ -1101,6 +1096,10 @@ namespace SuitProtocol
 		AcquireOSF();
 		auto* player = RE::PlayerCharacter::GetSingleton();
 		if (!_overlay || !_overlay->IsReady() || _overlayOwner == 0 || !player) return 0;
+		if (_overlayFlow.PendingRetirement() != 0) {
+			REX::WARN("[Runtime] OSF overlay route start deferred until failed route retires");
+			return 0;
+		}
 
 		auto handle = _overlayFlow.Handle();
 		if (handle != 0) {
@@ -1174,14 +1173,28 @@ namespace SuitProtocol
 			return {};
 		}
 		auto effect = _overlayFlow.OnEvent(event, a_nowSeconds);
-		if (effect.type == OverlayRouteEffectType::kFailed && _overlay) {
-			(void)_overlay->EndRoute(effect.handle, false);
-		}
 		return effect;
 	}
 
 	OverlayRouteEffect StarfieldRuntime::TickOverlayRoute(double a_nowSeconds)
 	{
+		if (const auto handle = _overlayFlow.PendingRetirement(); handle != 0) {
+			if (_overlayRetirementRetryFrames != 0) {
+				--_overlayRetirementRetryFrames;
+				return {};
+			}
+			bool retired = !_overlay || _overlay->EndRoute(handle, false);
+			if (!retired && _overlay) {
+				OSF::API::OSFOverlayRouteState state;
+				retired = !_overlay->QueryRoute(handle, state);
+			}
+			if (retired) {
+				_overlayFlow.CompleteRetirement(handle);
+				REX::INFO("[Runtime] retired failed OSF overlay route {:#010x}", handle);
+			} else {
+				_overlayRetirementRetryFrames = 30;
+			}
+		}
 		auto effect = _overlayFlow.Tick(a_nowSeconds);
 		if (effect.type != OverlayRouteEffectType::kRequestStation || !_overlay) return effect;
 		std::uint64_t token = _overlayRequestToken++;
