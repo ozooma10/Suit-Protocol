@@ -3075,7 +3075,7 @@
         "to": "head",
         "defaultEventFraction": 0.7567567567567568,
         "defaultDurationFrames": 74,
-        "holdFrames": 3,
+        "holdFrames": 2,
         "contactPose": {
           "bones": ["C_Neck", "C_Neck1", "C_Head"],
           "approachFrames": 12, "fullBeforeFrames": 2, "fullAfterFrames": 2,
@@ -3189,7 +3189,7 @@
         "to": "head",
         "clipId": "helmet-held-to-head",
         "eventFrame": 56,
-        "holdFrames": 3,
+        "holdFrames": 2,
         "contactPose": {
           "bones": ["C_Neck", "C_Neck1", "C_Head"],
           "approachFrames": 12, "fullBeforeFrames": 2, "fullAfterFrames": 2,

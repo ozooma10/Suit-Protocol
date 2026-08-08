@@ -11,8 +11,9 @@ overlap visually coincident instead of trying to predict when the actor value la
 ## Held-to-Head overlap follow-up
 
 Held -> Head uses the same strategy in reverse. The equipped helmet is requested at
-frame 56, the carrier remains exactly registered through frame 58, and the hand prop is
-destroyed at frame 59. This covers the delayed reveal without an empty frame or a
+frame 56, the carrier remains exactly registered through frame 58, and the hand prop's
+destroy mark fires after the frame-58 pose. Cleanup therefore completes before the
+carrier departs at frame 59. This covers the delayed reveal without an empty frame or a
 spatially separated duplicate.
 
 ## Original offline numeric result

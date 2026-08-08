@@ -3,7 +3,8 @@
 > Live follow-up: timing the hide ahead of prop creation traded duplication for an
 > empty-head interval, so the route now uses intentional registered overlap. Head ->
 > Held attaches/hides at F25 and matches `R_AnimObject1` to `C_Neck` through F27.
-> Held -> Head reveals at F56, stays matched through F58, and destroys the prop at F59.
+> Held -> Head reveals at F56, stays matched through F58, and fires its post-pose
+> destroy mark at F58 before the carrier departs at F59.
 
 This document is the resume point for the Suit Protocol Head ↔ Held helmet-transition work.
 The original contact-pose implementation is committed and pushed in all three repositories. The

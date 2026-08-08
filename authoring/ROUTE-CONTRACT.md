@@ -119,9 +119,10 @@ lane. Head -> Held therefore creates the hand prop before the same-frame commit 
 the equipped helmet. The carrier remains exactly registered to the equipped socket
 through frame 27, covering the renderer's delayed hide without an empty frame.
 
-Held -> Head requests the equipped helmet at frame 56, keeps the registered hand prop
-through frame 58, and destroys it at frame 59. Both directions intentionally allow a
-brief coincident overlap instead of trying to predict the renderer update frame.
+Held -> Head requests the equipped helmet at frame 56 and keeps the registered hand
+prop through frame 58. The destroy mark fires after the frame-58 pose so cleanup
+completes before the carrier departs at frame 59. Both directions intentionally allow
+a brief coincident overlap instead of trying to predict the renderer update frame.
 
 Each required cue appears once per applicable scene occurrence. Reusing a cue ID in
 different scenes is intentional; duplicating it within the same anchor occurrence is
@@ -156,9 +157,9 @@ destroyFrame = eventFrame + holdFrames
 
 The compiler rejects a final ownership edge when destruction would fall outside the
 clip. The v10 Stowed exit uses `holdFrames: 1`, ensuring the persistent replacement is
-installed one frame before destruction. The Head arrival uses `holdFrames: 3`: reveal
-at frame 56, exact registered overlap through frame 58, and prop destruction at frame
-59.
+installed one frame before destruction. The Head arrival uses `holdFrames: 2`: reveal
+at frame 56, exact registered overlap through frame 58, then post-pose destruction
+before the frame-59 carrier departure.
 
 ## Contract invariants
 
@@ -588,8 +589,8 @@ The generated contract remains shippable only while all of these gates pass:
 4. Suit Protocol tests must parse the generated document and sweep all five scenes:
    IDs match `scene-ids.json` and the five settings defaults; no gender field exists;
    required holds use `loops: 1`; the carry-over boundary is pinned; Stowed replacement
-   cues precede destruction; Head arrival destroys at frame 59 after the frame-56 reveal;
-   and every Head-exit attach equals its hide/commit mark.
+   cues precede destruction; Head arrival schedules destruction at frame 58 after the
+   frame-56 reveal; and every Head-exit attach equals its hide/commit mark.
 5. Suit Protocol tests must parse the shipped JSONC profile with the production
    parser and compare only the route-derived `default.handoff*` values against
    `profiles-default.json`.

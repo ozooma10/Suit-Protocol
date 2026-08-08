@@ -45,8 +45,10 @@ prop; the native persistent stow is therefore installed first.
 
 Head -> Held attaches the hand prop and requests the equipped-helmet hide together at
 frame 25. Held -> Head reveals the equipped helmet at frame 56 and keeps the hand prop
-through frame 58, destroying it at frame 59 (`holdFrames: 3`). There is therefore no
-authored empty interval in either direction.
+registered through frame 58. Its destroy mark is also authored at frame 58
+(`holdFrames: 2`): timed side effects run after that frame's pose, removing the prop
+before the carrier departs the head at frame 59. There is therefore no authored empty
+interval in either direction.
 
 The overlap is intentional and registered: Studio keys `R_AnimObject1` exactly to the
 equipped `C_Neck` socket for frames 25-27 in Head -> Held and frames 56-58 in Held ->
