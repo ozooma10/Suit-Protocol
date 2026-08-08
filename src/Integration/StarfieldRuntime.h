@@ -29,6 +29,7 @@ namespace SuitProtocol
 		[[nodiscard]] OverlayRouteEffect ConsumeOverlayEvent(
 			const OSF::API::OSFOverlayEvent& a_event, double a_nowSeconds);
 		[[nodiscard]] OverlayRouteEffect TickOverlayRoute(double a_nowSeconds);
+		[[nodiscard]] bool EngineMutationBlocked() const noexcept;
 		[[nodiscard]] bool IsLoading() const;
 		[[nodiscard]] bool PlayerAvailableForTransition(
 			std::int32_t a_ownSceneHandle,

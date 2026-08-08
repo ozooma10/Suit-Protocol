@@ -1158,6 +1158,10 @@ namespace SuitProtocol
 				"tid={} ownerTid={} enabled=true",
 				drain.currentThreadID, drain.ownerThreadID);
 		}
+		if (_runtime->EngineMutationBlocked()) {
+			_environmentReportsAccepted.store(false, std::memory_order_release);
+			return;
+		}
 
 		auto& profiler = GetFrameProfiler();
 		profiler.BeginFrame();

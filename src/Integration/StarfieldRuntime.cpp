@@ -569,9 +569,17 @@ namespace SuitProtocol
 		return (_overlay && _overlay->IsReady()) ||
 			(_osf && _osf->IsReady());
 	}
+
+	bool StarfieldRuntime::EngineMutationBlocked() const noexcept
+	{
+		auto* main = RE::Main::GetSingleton();
+		return !main || main->quitGame || main->resetGame;
+	}
+
 	bool StarfieldRuntime::IsLoading() const
 	{
-		return !RE::PlayerCharacter::GetSingleton() || IsMenuOpen("LoadingMenu");
+		return EngineMutationBlocked() ||
+			!RE::PlayerCharacter::GetSingleton() || IsMenuOpen("LoadingMenu");
 	}
 
 	bool StarfieldRuntime::PlayerAvailableForTransition(
@@ -760,6 +768,9 @@ namespace SuitProtocol
 
 	bool StarfieldRuntime::VisualSealed() const
 	{
+		if (EngineMutationBlocked()) {
+			return _lastVisualSealed;
+		}
 		auto* player = RE::PlayerCharacter::GetSingleton();
 		if (!player || !_hideHelmetAV) {
 			return _lastVisualSealed;
@@ -797,12 +808,20 @@ namespace SuitProtocol
 
 	void StarfieldRuntime::SetVisualSealed(bool a_sealed)
 	{
+		if (EngineMutationBlocked()) {
+			return;
+		}
 		if (_lastVisualSealed == a_sealed && VisualSealed() == a_sealed) {
 			return;
 		}
 		auto* player = RE::PlayerCharacter::GetSingleton();
 		if (!player || !_hideHelmetAV) {
 			_lastVisualSealed = a_sealed;
+			return;
+		}
+		// Quit/reset can begin while this task is already in flight. Recheck at
+		// the final engine-call boundary.
+		if (EngineMutationBlocked()) {
 			return;
 		}
 		player->SetActorValue(*_hideHelmetAV, a_sealed ? 0.0f : 1.0f);

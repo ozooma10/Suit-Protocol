@@ -1291,10 +1291,13 @@ namespace
 		CHECK(overlay["stations"][1]["layer"]["mask"] == "rightArm");
 		CHECK(overlay["stations"][1]["layer"]["holdAt"] == 1.0);
 		const nlohmann::json* headToHeld = nullptr;
+		const nlohmann::json* overlayHeldToHead = nullptr;
 		for (const auto& transition : overlay["transitions"]) {
 			const auto& transitionID = transition["id"].get_ref<const std::string&>();
 			if (transitionID == "head-to-held") {
 				headToHeld = &transition;
+			} else if (transitionID == "held-to-head") {
+				overlayHeldToHead = &transition;
 			}
 			const bool headHandEdge = transitionID == "head-to-held" ||
 				transitionID == "held-to-head";
@@ -1316,6 +1319,13 @@ namespace
 			CHECK((*headToHeld)["commit"]["marker"] == "suitprotocol.helmet.hide_head");
 			CHECK((*headToHeld)["commit"]["atFrame"] == 25);
 			CHECK((*headToHeld)["props"][0]["attachAtFrame"] == 25);
+		}
+		CHECK(overlayHeldToHead != nullptr);
+		if (overlayHeldToHead) {
+			CHECK((*overlayHeldToHead)["commit"]["marker"] ==
+				"suitprotocol.helmet.show_head");
+			CHECK((*overlayHeldToHead)["commit"]["atFrame"] == 56);
+			CHECK((*overlayHeldToHead)["props"][1]["destroyAtFrame"] == 58);
 		}
 		CHECK(text.find("\"gender\"") == std::string::npos);
 
@@ -2777,6 +2787,27 @@ namespace
 		CHECK(profiler.EndFrameAt(100.0) == 0.0);
 		CHECK(profiler.Frames() == 0);
 	}
+
+	void TestRuntimeShutdownGuardsPrecedeEngineMutation()
+	{
+		const auto root = FindProjectRoot();
+		std::string runtimeSource;
+		CHECK(ReadFileText(root / "src" / "Integration" /
+			"StarfieldRuntime.cpp", runtimeSource));
+		CHECK(runtimeSource.find(
+			"return !main || main->quitGame || main->resetGame;") !=
+			std::string::npos);
+		const auto setter = runtimeSource.find(
+			"void StarfieldRuntime::SetVisualSealed");
+		CHECK(runtimeSource.find("EngineMutationBlocked()", setter) <
+			runtimeSource.find("player->SetActorValue", setter));
+
+		std::string serviceSource;
+		CHECK(ReadFileText(root / "src" / "RuntimeService.cpp", serviceSource));
+		const auto tick = serviceSource.find("void RuntimeService::Tick()");
+		CHECK(serviceSource.find("_runtime->EngineMutationBlocked()", tick) <
+			serviceSource.find("_runtime->SetVisualSealed", tick));
+	}
 }
 
 int main()
@@ -2875,6 +2906,8 @@ int main()
 	Run("TestFrameProfilerAccumulatesZoneStats", TestFrameProfilerAccumulatesZoneStats);
 	Run("TestFrameProfilerSpikeAndWorstFrame", TestFrameProfilerSpikeAndWorstFrame);
 	Run("TestFrameProfilerResetClears", TestFrameProfilerResetClears);
+	Run("TestRuntimeShutdownGuardsPrecedeEngineMutation",
+		TestRuntimeShutdownGuardsPrecedeEngineMutation);
 
 	if (g_failures != 0) {
 		std::cerr << "Suit Protocol core tests: " << g_failures
