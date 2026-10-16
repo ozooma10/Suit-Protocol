@@ -62,9 +62,9 @@ namespace RE
 //   Threading: the ops take no locks (only the refcounts are atomic). They
 //   must run on the game's main thread while the scene-graph update /
 //   render-visibility jobs are not walking the tree — i.e. exactly where the
-//   engine's own equip pipeline mutates node children. A queued
-//   per-frame main-thread service (SFSE task queue / CommandFile pump)
-//   satisfies this.
+//   engine's own equip pipeline mutates node children. Suit Protocol uses
+//   OSF Animation's verified frame drain; an arbitrary main-thread task alone
+//   does not establish that context.
 //
 // Every wrapper validates the version contract once (REL::ID-resolved vtable
 // slots must match the AddrLib function IDs above) and refuses to operate on
@@ -76,14 +76,15 @@ namespace OSF::RE
     // unsupported runtime. a_status receives the one-line resolution summary.
     [[nodiscard]] bool EnsureResolved(std::string* a_status = nullptr);
 
-    // Raw-layout readbacks (guarded; safe on any thread).
+    // Raw-layout readbacks (guarded; retained object in the frame drain).
     [[nodiscard]] ::RE::NiNode* GetParent(::RE::NiAVObject* a_obj);
 
     // Bounded, retained snapshot using the verified NiTObjectArray layout.
     // Does not use CommonLibSF's incorrect NiNode::children declaration.
     // Main-thread frame drain only; returns false rather than a partial tree.
     // Caller retains a live root. SEH/image/RTTI/bounds guards avoid per-field
-    // VirtualQuery on this hot path; attach/detach diagnostic guards stay intact.
+    // VirtualQuery on this hot path. Attach/detach also guard their reads without
+    // per-field VirtualQuery, preserving type, topology, and ownership checks.
     [[nodiscard]] bool CollectObjects(::RE::NiAVObject* a_root,
         std::vector<::RE::NiPointer<::RE::NiAVObject>>& a_objects);
 

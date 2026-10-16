@@ -40,6 +40,11 @@ namespace SuitProtocol
 		kHairMatch,
 		kHairUpdate,
 		kHoodLookup,
+		// Native calls only, nested inside proxyClone/proxyAttach/proxyDetach.
+		// Their parent zone includes validation and postconditions as well.
+		kProxyCloneNative,
+		kProxyAttachNative,
+		kProxyDetachNative,
 		kCount
 	};
 

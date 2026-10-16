@@ -26,6 +26,20 @@ ordinary root regeneration rebinds it. Clone, target lookup, and attachment are
 staged across frames. Stow is rigid; do not reintroduce the rejected spring motion.
 See `authoring/SCENE-CONTRACT.md` for masks and cues.
 
+Proxy setup validation also uses bounded SEH-protected reads (`SceneGraphRead`)
+instead of per-field VirtualQuery. The old clone/attach/detach timing zones
+included those diagnostic queries, so their 9/59 ms setup spikes in the
+2026-10-16 13:45 playtest did not isolate native engine cost. Keep the runtime
+fingerprints, NiRTTI, cycle/duplicate, child-index, ownership, and postcondition
+checks. Range probes check every byte, reject overflow/oversized ranges, and
+retain no cached page permissions. This requires the same retained objects and
+verified frame drain; it does not permit worker-thread mutations.
+`proxyCloneNative`, `proxyAttachNative`, and `proxyDetachNative` now time only
+the native calls inside the existing zones. Successful setup logs total and
+native costs even below the slow-frame threshold. Clone/lookup/attach staging,
+stashed reuse, animations, cues, and hair/hood cleanup are unchanged. Fresh
+in-game setup timings remain the performance acceptance gate.
+
 Scalp hair has an independent, temporary render override: removal F62-66 and
 equipping F68-71 for the integrated Lin clips. The hood/hair swap now occurs near shell contact instead of
 after full clearance; see `authoring/SCENE-CONTRACT.md` for the trajectory basis
@@ -41,7 +55,8 @@ incorrect CommonLibSF NiNode::children declaration.
 Hair snapshots use bounded SEH-protected reads with image/RTTI validation in the
 verified frame drain. Do not use the diagnostic VirtualQuery helpers per node or
 per field here: the first live hair candidate produced 160-804 ms ticks on that
-path. Other attach/detach validation is unchanged. Match scalp names only when
+path. Proxy validation now uses the same guarded-read approach described above.
+Match scalp names only when
 the retained facegen object list changes; reapply native hiding to cached scalp targets.
 The profiler exposes hairMaintenance plus nested hairUpdate, hairLookup,
 hairSnapshot, and hairMatch costs. Release logs also report update timing and

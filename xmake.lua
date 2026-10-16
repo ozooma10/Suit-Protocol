@@ -132,5 +132,7 @@ target("suit-protocol-test")
               "src/Core/ShipBoundaryTracker.cpp",
               "src/Core/SettingsBridge.cpp",
               "src/Util/FrameProfiler.cpp",
+              "src/Util/SceneGraphRead.cpp",
               "test/ProtocolTests.cpp")
     add_includedirs("src")
+    add_defines("NOMINMAX", "WIN32_LEAN_AND_MEAN")

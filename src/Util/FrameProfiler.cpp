@@ -26,7 +26,10 @@ namespace SuitProtocol
 			"hairSnapshot",
 			"hairMatch",
 			"hairUpdate",
-			"hoodLookup"
+			"hoodLookup",
+			"proxyCloneNative",
+			"proxyAttachNative",
+			"proxyDetachNative"
 		};
 		static_assert(kZoneNames.size() ==
 			static_cast<std::size_t>(PerfZone::kCount));

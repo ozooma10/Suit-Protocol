@@ -1,6 +1,8 @@
 #include "pch.h"
 
 #include "Util/SceneGraph.h"
+#include "Util/SceneGraphRead.h"
+#include "Util/FrameProfiler.h"
 #include "Core/ExclusiveVisibilityParents.h"
 
 #include "Util/StarfieldRuntime.h"
@@ -89,20 +91,12 @@ namespace OSF::RE
 
         [[nodiscard]] bool ReadU16(const std::uintptr_t a_addr, std::uint16_t& a_out)
         {
-            if (!Util::IsReadableRange(a_addr, sizeof(a_out))) {
-                return false;
-            }
-            std::memcpy(&a_out, reinterpret_cast<const void*>(a_addr), sizeof(a_out));
-            return true;
+            return GraphRead::U16(a_addr, a_out);
         }
 
         [[nodiscard]] bool ReadU32(const std::uintptr_t a_addr, std::uint32_t& a_out)
         {
-            if (!Util::IsReadableRange(a_addr, sizeof(a_out))) {
-                return false;
-            }
-            std::memcpy(&a_out, reinterpret_cast<const void*>(a_addr), sizeof(a_out));
-            return true;
+            return GraphRead::U32(a_addr, a_out);
         }
 
         void Fail(std::string* a_err, std::string a_msg)
@@ -240,11 +234,16 @@ namespace OSF::RE
             return g_resolved;
         }
 
+        // Retained objects in the frame drain: guard the reads themselves.
+        // Avoid the per-field VirtualQuery overhead found in the old hair scan
+        // and included in proxy setup timings. Type, cycle, duplicate, layout,
+        // and postcondition checks remain.
+        // Startup's one-time executable fingerprints keep diagnostic readers.
         // Guarded object sanity: vtable readable and inside the image.
         [[nodiscard]] bool ReadVtbl(const Resolved& a_r, const void* a_obj, std::uintptr_t& a_vtbl)
         {
             return a_obj != nullptr &&
-                   Util::SafeReadQword(Addr(a_obj), a_vtbl) &&
+                   GraphRead::Pointer(Addr(a_obj), a_vtbl) &&
                    InImage(a_r, a_vtbl);
         }
 
@@ -258,7 +257,7 @@ namespace OSF::RE
                 return false;
             }
             std::uintptr_t getRtti = 0;
-            if (!Util::SafeReadQword(vtbl + kSlotGetRtti, getRtti) || !InImage(a_r, getRtti)) {
+            if (!GraphRead::Pointer(vtbl + kSlotGetRtti, getRtti) || !InImage(a_r, getRtti)) {
                 return false;
             }
             auto rtti = Addr(reinterpret_cast<GetRttiFn>(getRtti)(const_cast<void*>(a_obj)));
@@ -266,7 +265,7 @@ namespace OSF::RE
                 if (rtti == Addr(a_target)) {
                     return true;
                 }
-                if (!Util::SafeReadQword(rtti + 8, rtti)) {
+                if (!GraphRead::Pointer(rtti + 8, rtti)) {
                     return false;
                 }
             }
@@ -283,7 +282,7 @@ namespace OSF::RE
                 return 0;
             }
             std::uintptr_t fn = 0;
-            if (!Util::SafeReadQword(vtbl + a_slot, fn) || !InImage(a_r, fn)) {
+            if (!GraphRead::Pointer(vtbl + a_slot, fn) || !InImage(a_r, fn)) {
                 return 0;
             }
             return fn;
@@ -301,7 +300,7 @@ namespace OSF::RE
         {
             const auto node = Addr(a_node);
             std::uintptr_t base = 0;
-            if (!Util::SafeReadQword(node + kChildrenBase, base)) {
+            if (!GraphRead::Pointer(node + kChildrenBase, base)) {
                 return false;
             }
             std::uint16_t size = 0;
@@ -310,7 +309,7 @@ namespace OSF::RE
                 return false;
             }
             if (size > maxSize ||
-                (size != 0 && (base == 0 || !Util::IsReadableRange(base, size * sizeof(void*))))) {
+                (size != 0 && (base == 0 || !GraphRead::ReadableRange(base, size * sizeof(void*))))) {
                 return false;
             }
             a_out = { base, size, maxSize };
@@ -326,7 +325,7 @@ namespace OSF::RE
 			int hits = 0;
 			for (std::uint16_t i = 0; i < arr.size; ++i) {
 				std::uintptr_t entry = 0;
-				if (!Util::SafeReadQword(arr.base + i * sizeof(void*), entry)) {
+				if (!GraphRead::Pointer(arr.base + i * sizeof(void*), entry)) {
 					return -1;
 				}
 				if (entry == Addr(a_child)) {
@@ -352,7 +351,7 @@ namespace OSF::RE
 				if (cursor == Addr(a_candidate)) {
 					return AncestorResult::kYes;
 				}
-				if (!Util::SafeReadQword(cursor + kParent, cursor)) {
+				if (!GraphRead::Pointer(cursor + kParent, cursor)) {
 					return AncestorResult::kUnknown;
 				}
 			}
@@ -374,8 +373,8 @@ namespace OSF::RE
             if (old == 1) {
                 std::uintptr_t vtbl = 0;
                 std::uintptr_t deleter = 0;
-                if (Util::SafeReadQword(Addr(a_obj), vtbl) &&
-                    Util::SafeReadQword(vtbl + kSlotDeleteThis, deleter) &&
+                if (GraphRead::Pointer(Addr(a_obj), vtbl) &&
+                    GraphRead::Pointer(vtbl + kSlotDeleteThis, deleter) &&
                     InImage(a_r, deleter)) {
                     reinterpret_cast<DeleteThisFn>(deleter)(const_cast<void*>(a_obj));
                 }
@@ -394,8 +393,8 @@ namespace OSF::RE
                 Fail(a_err, "parent == child");
                 return false;
             }
-            if (!Util::IsReadableRange(Addr(a_parent), kNiNodeSize) ||
-                !Util::IsReadableRange(Addr(a_child), 0x130)) {
+            if (!GraphRead::ReadableRange(Addr(a_parent), kNiNodeSize) ||
+                !GraphRead::ReadableRange(Addr(a_child), 0x130)) {
                 Fail(a_err, "parent/child memory unreadable");
                 return false;
             }
@@ -424,7 +423,7 @@ namespace OSF::RE
     ::RE::NiNode* GetParent(::RE::NiAVObject* a_obj)
     {
         std::uintptr_t parent = 0;
-        if (!a_obj || !Util::SafeReadQword(Addr(a_obj) + kParent, parent)) {
+        if (!a_obj || !GraphRead::Pointer(Addr(a_obj) + kParent, parent)) {
             return nullptr;
         }
         return reinterpret_cast<::RE::NiNode*>(parent);
@@ -654,7 +653,11 @@ namespace OSF::RE
             Fail(a_err, "parent AttachChild slot unreadable/out of image");
             return false;
         }
-        reinterpret_cast<AttachChildFn>(fn)(a_parent, a_child, true);
+        {
+            SuitProtocol::FrameProfiler::Scope scope{
+                SuitProtocol::GetFrameProfiler(), SuitProtocol::PerfZone::kProxyAttachNative };
+            reinterpret_cast<AttachChildFn>(fn)(a_parent, a_child, true);
+        }
 
         // Post-conditions.
         if (GetParent(a_child) != a_parent) {
@@ -691,7 +694,7 @@ namespace OSF::RE
             return false;
         }
         std::uintptr_t slotValue = 0;
-        if (!Util::SafeReadQword(arr.base + idx * sizeof(void*), slotValue) ||
+        if (!GraphRead::Pointer(arr.base + idx * sizeof(void*), slotValue) ||
             slotValue != Addr(a_child)) {
             Fail(a_err, "parent's array slot does not hold the child");
             return false;
@@ -708,7 +711,11 @@ namespace OSF::RE
         // release it after verification.
         RawIncRef(a_child);
         void* transferred = nullptr;
-        reinterpret_cast<DetachChildOutFn>(fn)(a_parent, a_child, &transferred);
+        {
+            SuitProtocol::FrameProfiler::Scope scope{
+                SuitProtocol::GetFrameProfiler(), SuitProtocol::PerfZone::kProxyDetachNative };
+            reinterpret_cast<DetachChildOutFn>(fn)(a_parent, a_child, &transferred);
+        }
 
         bool ok = true;
         if (GetParent(a_child) != nullptr) {
@@ -802,8 +809,8 @@ namespace OSF::RE
 
         // Version fingerprint: the object's Clone3D slot must be the proven thunk.
         std::uintptr_t vt = 0, slotFn = 0;
-        if (!Util::SafeReadQword(Addr(a_helmet), vt) || !InImage(r, vt) ||
-            !Util::SafeReadQword(vt + kClone3DSlot, slotFn)) {
+        if (!GraphRead::Pointer(Addr(a_helmet), vt) || !InImage(r, vt) ||
+            !GraphRead::Pointer(vt + kClone3DSlot, slotFn)) {
             Fail(a_err, "helmet form vtable unreadable");
             return false;
         }
@@ -818,7 +825,7 @@ namespace OSF::RE
         // Base-form integrity snapshot (+0x260..0x298 — runtime-proven invariant).
 		std::array<std::uintptr_t, 8> before{};
 		for (std::size_t i = 0; i < before.size(); ++i) {
-			if (!Util::SafeReadQword(Addr(a_helmet) + 0x260 + i * 8, before[i])) {
+			if (!GraphRead::Pointer(Addr(a_helmet) + 0x260 + i * 8, before[i])) {
 				Fail(a_err, std::format(
 					"helmet base-form snapshot unreadable at +0x{:X}", 0x260 + i * 8));
 				return false;
@@ -827,7 +834,11 @@ namespace OSF::RE
 
         // NULL requester selects the world-model path. Passing an actor routes
         // ARMO clones into a bare skeleton without geometry.
-        a_helmet->Clone3D(nullptr, a_out);
+        {
+            SuitProtocol::FrameProfiler::Scope scope{
+                SuitProtocol::GetFrameProfiler(), SuitProtocol::PerfZone::kProxyCloneNative };
+            a_helmet->Clone3D(nullptr, a_out);
+        }
 
         if (!a_out) {
             Fail(a_err, "Clone3D produced no visual (model not loadable for this form?)");
@@ -854,7 +865,7 @@ namespace OSF::RE
         }
 		for (std::size_t i = 0; i < before.size(); ++i) {
 			std::uintptr_t now = 0;
-			if (!Util::SafeReadQword(Addr(a_helmet) + 0x260 + i * 8, now)) {
+			if (!GraphRead::Pointer(Addr(a_helmet) + 0x260 + i * 8, now)) {
 				Fail(a_err, std::format(
 					"helmet base-form verification unreadable at +0x{:X}", 0x260 + i * 8));
 				a_out.reset();

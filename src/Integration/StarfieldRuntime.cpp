@@ -914,6 +914,9 @@ namespace SuitProtocol
 		RE::NiPointer<RE::NiAVObject> clone;
 		std::string cloneError;
 		bool cloned{};
+		auto& profiler = GetFrameProfiler();
+		const double cloneBefore = profiler.Zone(PerfZone::kProxyClone).totalMs;
+		const double nativeBefore = profiler.Zone(PerfZone::kProxyCloneNative).totalMs;
 		{
 			// The Clone3D path can synchronously touch model data, making it
 			// the prime hitch suspect on the seal/unseal edge.
@@ -934,10 +937,12 @@ namespace SuitProtocol
 		// Clone3D(nullptr, ...) is independent of the player's current 3D. Keep
 		// the owned clone unbound until a live root is available for attachment.
 		ClearProxyBinding();
-		REX::INFO("[Proxy] cloned helmet {:08X} '{}' using {} profile during {}",
+		REX::INFO("[Proxy] cloned helmet {:08X} '{}' using {} profile during {} (total {:.3f} ms, native {:.3f} ms)",
 			helmet->formID, helmet->GetFormEditorID(),
 			HelmetProfileSet::KindName(profile.kind),
-			a_loading ? "loading" : "gameplay");
+			a_loading ? "loading" : "gameplay",
+			profiler.Zone(PerfZone::kProxyClone).totalMs - cloneBefore,
+			profiler.Zone(PerfZone::kProxyCloneNative).totalMs - nativeBefore);
 		return true;
 	}
 
@@ -1062,6 +1067,10 @@ namespace SuitProtocol
 
 			std::string error;
 			bool attached{};
+			auto& profiler = GetFrameProfiler();
+			const double attachBefore = profiler.Zone(PerfZone::kProxyAttach).totalMs;
+			const double nativeBefore = profiler.Zone(PerfZone::kProxyAttachNative).totalMs +
+				profiler.Zone(PerfZone::kProxyDetachNative).totalMs;
 			{
 				FrameProfiler::Scope scope{
 					GetFrameProfiler(), PerfZone::kProxyAttach };
@@ -1084,9 +1093,12 @@ namespace SuitProtocol
 				DestroyProxy();
 				return false;
 			}
-			REX::INFO("[Proxy] topology attached helmet {:08X} to '{}' during {}",
+			REX::INFO("[Proxy] topology attached helmet {:08X} to '{}' during {} (total {:.3f} ms, native {:.3f} ms)",
 				_proxyHelmetForm, a_attachment.node,
-				a_loading ? "loading" : "gameplay");
+				a_loading ? "loading" : "gameplay",
+				profiler.Zone(PerfZone::kProxyAttach).totalMs - attachBefore,
+				profiler.Zone(PerfZone::kProxyAttachNative).totalMs +
+					profiler.Zone(PerfZone::kProxyDetachNative).totalMs - nativeBefore);
 		} else {
 			ApplyTransform(*_proxy, a_attachment);
 		}
@@ -1272,11 +1284,12 @@ namespace SuitProtocol
 	}
 
 	// Hides the stow without touching scene-graph topology. Detach looked
-	// like the natural hide lever but measured as the hitch itself
+	// like the natural hide lever but its guarded wrapper measured as a hitch
 	// (2026-07-30: DetachChild 35–45 ms, reattach 145 ms — every topology
-	// change on this subtree is expensive, not just the first). There is no
-	// verified cull-flag contract on this runtime, so hidden means "attached
-	// with sub-pixel scale": smaller than a pixel at any distance, nonzero to
+	// operation on this subtree was expensive, not just the first). Those
+	// timings included per-field VirtualQuery validation; native-only profiling
+	// now separates the two. Keep the accepted hide/show behavior unchanged:
+	// "attached with sub-pixel scale", smaller than a pixel at any distance, nonzero to
 	// stay clear of degenerate-scale math. Showing again is AttachProxy's
 	// same-parent branch, which rewrites the full profile transform.
 	// Equipment changes destroy it; player-3D regeneration detaches and rebinds

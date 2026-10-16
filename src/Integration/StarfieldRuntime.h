@@ -58,10 +58,10 @@ namespace SuitProtocol
 			kDetached,
 			kStow,
 			// Still attached to the stow node, hidden by a sub-pixel scale.
-			// Measured 2026-07-30: scene-graph topology changes on this
-			// subtree are the hitch — AttachChild ~72 ms fresh / ~145 ms on
-			// reattach, DetachChild 35–45 ms — so hide/show must not touch
-			// topology. A local-transform write is the proven cheap lever.
+			// The 2026-07-30 guarded attach/detach timings included validation
+			// overhead (~72/145 ms attach, 35–45 ms detach). Keep the accepted
+			// transform-only hide/show path; native-only profiling now separates
+			// engine cost from the wrapper's checks.
 			kStashed
 		};
 		enum class StowHandoffPhase

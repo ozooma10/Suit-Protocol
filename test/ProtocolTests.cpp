@@ -10,6 +10,9 @@
 #include "Core/ShipBoundaryTracker.h"
 #include "Core/SettingsBridge.h"
 #include "Util/FrameProfiler.h"
+#include "Util/SceneGraphRead.h"
+
+#include <Windows.h>
 
 #include <nlohmann/json.hpp>
 
@@ -18,6 +21,7 @@
 #include <cctype>
 #include <cmath>
 #include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <functional>
@@ -2727,6 +2731,55 @@ namespace
 
 	}
 
+	void TestSceneGraphReadsRejectInaccessibleMemory()
+	{
+		namespace Read = OSF::RE::GraphRead;
+		SYSTEM_INFO system{};
+		GetSystemInfo(&system);
+		const auto page = static_cast<std::size_t>(system.dwPageSize);
+		const auto release = [](unsigned char* p) { if (p) VirtualFree(p, 0, MEM_RELEASE); };
+		const std::unique_ptr<unsigned char, decltype(release)> memory{
+			static_cast<unsigned char*>(VirtualAlloc(nullptr, 3 * page,
+				MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE)), release };
+		CHECK(memory != nullptr);
+		std::memset(memory.get(), 0x5A, 3 * page);
+		const auto base = reinterpret_cast<std::uintptr_t>(memory.get());
+		std::uint16_t small{};
+		std::uint32_t word{};
+		std::uintptr_t pointer{};
+		CHECK(Read::U16(base + 1, small) && small == 0x5A5A);
+		CHECK(Read::U32(base + 1, word) && word == 0x5A5A5A5A);
+		CHECK(Read::Pointer(base + 1, pointer) && pointer == 0x5A5A5A5A5A5A5A5AULL);
+		CHECK(Read::ReadableRange(base, 3 * page));
+
+		CHECK(!Read::Pointer(0, pointer));
+		CHECK(!Read::Pointer(1, pointer));
+		CHECK(!Read::Pointer(std::numeric_limits<std::uintptr_t>::max() - 2, pointer));
+		CHECK(pointer == 0x5A5A5A5A5A5A5A5AULL);
+		CHECK(!Read::ReadableRange(base, 0));
+		CHECK(!Read::ReadableRange(0, 1));
+		CHECK(!Read::ReadableRange(base, Read::kMaxRange + 1));
+		CHECK(!Read::ReadableRange(std::numeric_limits<std::uintptr_t>::max() - 2, 8));
+
+		DWORD oldProtect{};
+		CHECK(VirtualProtect(memory.get(), page, PAGE_READONLY, &oldProtect));
+		CHECK(Read::Pointer(base, pointer));
+		CHECK(Read::ReadableRange(base, page));
+		CHECK(VirtualProtect(memory.get() + page, page, PAGE_NOACCESS, &oldProtect));
+		// Readable endpoints are not proof that the interior is readable.
+		CHECK(Read::ReadableRange(base, page));
+		CHECK(Read::ReadableRange(base + 2 * page, page));
+		CHECK(!Read::ReadableRange(base, 3 * page));
+		CHECK(!Read::U16(base + page - 1, small));
+		CHECK(!Read::U32(base + page - 2, word));
+		CHECK(!Read::Pointer(base + page - 4, pointer));
+		CHECK(small == 0x5A5A && word == 0x5A5A5A5A);
+		CHECK(pointer == 0x5A5A5A5A5A5A5A5AULL);
+		CHECK(VirtualFree(memory.get() + page, page, MEM_DECOMMIT));
+		CHECK(!Read::Pointer(base + page, pointer));
+		CHECK(!Read::ReadableRange(base, 3 * page));
+	}
+
 	void TestFrameProfilerAccumulatesZoneStats()
 	{
 		FrameProfiler profiler{ 1.0 };
@@ -2763,6 +2816,9 @@ namespace
 		profiler.BeginFrameAt(10.0);
 		profiler.Record(PerfZone::kDrainCommands, 4.5);
 		profiler.Record(PerfZone::kProxyClone, 4.0);
+		profiler.Record(PerfZone::kProxyCloneNative, 0.5);
+		profiler.Record(PerfZone::kProxyAttachNative, 0.25);
+		profiler.Record(PerfZone::kProxyDetachNative, 0.125);
 		CHECK(profiler.EndFrameAt(15.0) == 5.0);
 		CHECK(profiler.Spikes() == 1);
 		CHECK(profiler.WorstFrameMs() == 5.0);
@@ -2782,6 +2838,9 @@ namespace
 		CHECK(summary.size() >= 3);
 		CHECK(summary[1].find("drainCommands 4.500") != std::string::npos);
 		CHECK(summary[1].find("proxyClone 4.000") != std::string::npos);
+		CHECK(summary[1].find("proxyCloneNative 0.500") != std::string::npos);
+		CHECK(summary[1].find("proxyAttachNative 0.250") != std::string::npos);
+		CHECK(summary[1].find("proxyDetachNative 0.125") != std::string::npos);
 		CHECK(summary[1].find("other 0.500") != std::string::npos);
 
 		bool sawCloneRow = false;
@@ -3286,6 +3345,7 @@ int main()
 		TestShipDoorLockCheckAvoidsUnmappedRelocation);
 	Run("TestProxyHitchGuardsStayOffHotPath", TestProxyHitchGuardsStayOffHotPath);
 	Run("TestFrameProfilerAccumulatesZoneStats", TestFrameProfilerAccumulatesZoneStats);
+	Run("TestSceneGraphReadsRejectInaccessibleMemory", TestSceneGraphReadsRejectInaccessibleMemory);
 	Run("TestFrameProfilerSpikeAndWorstFrame", TestFrameProfilerSpikeAndWorstFrame);
 	Run("TestFrameProfilerResetClears", TestFrameProfilerResetClears);
 	Run("TestRuntimeShutdownGuardsPrecedeEngineMutation",
