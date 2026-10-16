@@ -1,221 +1,70 @@
-# Suit Protocol helmet authoring
+# Helmet animation sources
 
-The normal transition workflow uses OSF Studio and the existing `.af` files. It does
-not require Blender or any `.blend` file. The Blender scripts documented below are
-legacy, optional tools for regenerating local preview assets; they are not part of the
-animation-editing workflow and their generated assets must never be redistributed.
+For current behavior, see [SCENE-CONTRACT.md](SCENE-CONTRACT.md). The five shipped
+`.af` files are authored inputs. Read the Room conversions and the locally derived
+Lin equip/removal motion are credited in `THIRD_PARTY.md`; old salute spikes and Studio route exports are not
+the current animation set.
 
-## Direct route pipeline
+The Python helpers are retained as historical Blender tools, not build or
+packaging steps. They may need path updates before reuse:
 
-Studio now edits runtime overlay documents directly. The checked-in route source is
-`helmet-route.overlay.osf.json`; `helmet-route.export.json` retains the portable
-station/socket metadata used to derive the profile sidecar. The five legacy scenes
-inside the runtime document remain the compatibility fallback. From the repository
-root, synchronize the direct route and verification sidecars with:
+- `build_blender_scene.py`: assembles the Constellation suit/helmet reference from locally extracted NIF/mesh assets and the earlier control rig.
+- `retime_helmet_handoff.py`: retimes the earlier head handoff action in memory.
+- `export_suit_preview_glb.py`: exports preview meshes for the retired Studio workflow; source material, not a supported live-game integration.
 
-```powershell
-.\authoring\regenerate.ps1
-```
+Private inputs live in `authoring/local-assets/` and `authoring/local/`. Game
+geometry must come from the user's installation and is not a release asset.
+The generator, route export/manifest/overlay, and sidecars were removed because
+current Animation no longer consumes them. Edit the scene JSON directly and run
+the core suite; visual acceptance remains a separate game session.
 
-CI and packaging use the non-writing parity check:
+`align_helmet_contact.py` produced the previous removal and equip
+clip. It derives the ground-model-to-head transform from matching Constellation
+shell vertices and the worn NIF's skin binding, then replaces only the packed
+`R_AnimObject1` track. See [contact alignment](../docs/HELMET_CONTACT_ALIGNMENT.md)
+for inputs, reproduction, and the remaining live acceptance gate.
 
-```powershell
-.\authoring\regenerate.ps1 -Check
-```
+`clip_native_animation.py` crops locally extracted native AF motion with sparse-key
+boundary interpolation, original timing, source/output hashes, and a round-trip
+motion comparison. It also runs the OSF native AF importer and can render a skeletal
+preview. The MQ101 Lin/Heller equip candidates and their exact crop/handoff frames
+are documented in `local/mq101-helmet-equip/README.md`. They are private authoring
+inputs. The accepted Lin candidate now supplies the normal equip clip:
 
-The check is local and fail-closed; it has no sibling Studio or npm dependency. The
-generator updates the `routes` array in
-`dist/OSF/SuitProtocol/suitprotocol.routes.osf.json` plus
-`authoring/generated/scene-ids.json` and `profiles-default.json`. Do not hand-edit
-those outputs.
+- `prepare_mq101_preview.py` fits the native carrier to Constellation and rebases
+  it onto `R_AnimObject1`; the isolated console preview remains available.
+- `integrate_lin_equip.py` adds the 12-frame pickup/held blend lead-in, checks the
+  entire motion round trip and seated fit, and runs the native AF importer.
+- Its verified `build/lin-equip/helmet_held_to_head.af` is copied to
+  `dist/OSF/SuitProtocol/Animations/helmet_held_to_head.af`. The scene cues use
+  hide F68, release/reveal/seal F71, and prop destruction F73.
 
-Helmet ownership stages carry anchored `sound` lanes for
-`Sound/OSF/SuitProtocol/seal.wav` and `unseal.wav`. These remain listener-relative
-and fire at the same semantic marks as the stable `suitprotocol.audio.*` cues.
+The pre-integration equip AF and scene JSON are retained in
+`build/lin-equip/before/`. Pickup, hold, stow, and native cleanup are unchanged.
+These are locally derived game assets for this test deployment;
+source extracts and preview payloads stay outside release packaging.
 
-All generated scene marks use exact integer animation frames:
+`prepare_lin_removal_preview.py` builds a separate removal candidate under
+`local/lin-removal-preview/Data`, with evidence in `build/lin-removal-preview`.
+It reverses fitted Lin frames 140-120, blends across the repeated chin adjustment
+to frame 82 over eight frames, then reverses 82-0. Twelve leading frames allow
+the native entry blend; eighteen trailing frames blend into the preserved pre-Lin
+endpoint. The contact clip is 141 frames / 4.667 seconds; existing hold and stow
+stages follow it. Hair/hood suppress at F62, the seated helmet handoff commits at
+F63, and hair returns at F66 while the shell still overlaps the head.
 
-```text
-atFrame = authoredFrame
-```
+After installing the separately generated pack and current native DLL/PEX,
+start with the Constellation helmet visibly sealed, open the console, run
+`cgf "SuitProtocolNative.DebugPreviewLinRemoval"`, and close the console.
+The private scene is carried by one protocol request; normal toggle scene IDs
+are unchanged. The usual safety checks, interruption cleanup, load reset,
+countermand, and stow handling apply. The preview finishes unsealed; use the
+normal toggle to equip again.
 
-Destroy marks use the transition event plus `holdFrames`. The v10 Stowed exit uses one
-hold frame so OSF delivers `suitprotocol.stow.handoff` before destroying the scene
-prop; the native persistent stow is therefore installed first.
-
-Head -> Held attaches the hand prop and requests the equipped-helmet hide together at
-frame 25. Held -> Head reveals the equipped helmet at frame 56 and keeps the hand prop
-registered through frame 58. Its destroy mark is also authored at frame 58
-(`holdFrames: 2`): timed side effects run after that frame's pose, removing the prop
-before the carrier departs the head at frame 59. There is therefore no authored empty
-interval in either direction.
-
-The overlap is intentional and registered: Studio keys `R_AnimObject1` exactly to the
-equipped `C_Neck` socket for frames 25-27 in Head -> Held and frames 56-58 in Held ->
-Head. Starfield may render both copies while its equipment actor value catches up, but
-their socket world transforms remain identical until only the new owner remains.
-
-Definition version 10 treats Held as a transient presentation station. Every unseal
-and the stand-alone gesture plays the dedicated 90-frame `helmet_hold.af` once at
-30 FPS, then exits through `held-to-stowed`. Sealing composes Stowed -> Held -> Head
-without the loop stage, while countermand sealing selects Held -> Head directly.
-The Held loop and both Stowed <-> Held transitions use the `rightArm` runtime mask so
-Starfield continues driving the torso, head, and left arm. The Head <-> Held transitions
-use the `arms` mask because their contact pose also guides the neck and head at the seal.
-
-`profiles-default.json` verifies only the route-derived handoff attachment and
-hold/settle timing. Regeneration never rewrites the live-tuned
-`dist/SFSE/Plugins/SuitProtocol/profiles.json`, its `stowAttachment`, comments, or
-per-form profiles.
-
-## Legacy Blender build (optional)
-
-The following local inputs are expected:
-
-- `authoring/local-assets/nif/` — the Constellation male suit NIFs and
-  `spacesuit_constellation_helmet_go.nif`.
-- `authoring/local-assets/geometries/` — only the external `.mesh` files referenced by
-  those NIFs, extracted from the user's own Starfield BA2 archives.
-- `C:\Modding\Starfield\OSF Animation Tools\_phaseA_work\helmet_unequip_edited.blend`
-  — the verified Starfield/Auto-Rig Pro control-rig scene.
-
-Run:
-
-```powershell
-& 'C:\Program Files\Blender Foundation\Blender 5.1\blender.exe' `
-  -b 'C:\Modding\Starfield\OSF Animation Tools\_phaseA_work\helmet_unequip_edited.blend' `
-  -P 'C:\Modding\Starfield\Suit Protocol\authoring\build_blender_scene.py'
-```
-
-The result is `authoring/local/SuitProtocol_HelmetAuthoring.blend`.
-The build retimes the upper-body action in memory: frame 24 is held through
-frame 36, then the remaining motion is resampled to finish at frame 98. Because
-the source proxy is offset from the worn helmet at frame 24, the retimer also
-moves the `R_AnimObject1` carrier onto the worn helmet for the visual swap and
-eases that correction out through frame 48. The overlap therefore presents one
-helmet shell instead of two separated helmets.
-
-To export the shipped light-preserving clip directly from the verified source:
-
-```powershell
-& 'C:\Program Files\Blender Foundation\Blender 5.1\blender.exe' `
-  -b 'C:\Modding\Starfield\OSF Animation Tools\_phaseA_work\helmet_unequip_edited.blend' `
-  -P 'C:\Modding\Starfield\Suit Protocol\authoring\retime_helmet_handoff.py' `
-  -- 'C:\Modding\Starfield\Suit Protocol\dist\OSF\SuitProtocol\Animations\helmet_unequip.af'
-```
-
-The retimer modifies only the in-memory action; it does not save or overwrite
-the external source `.blend`.
-
-## Scene conventions
-
-- 30 fps, frames 0 through 98 (3.3 seconds).
-- Animate the Auto-Rig Pro object named `rig`; export the evaluated Starfield deform
-  armature named `armature_obj`.
-- The Constellation suit is a visual clearance reference driven from the deform rig.
-  Extra cloth/backpack bones that are not part of the 97-bone animation rig remain at
-  their imported rest pose.
-- The orange `SP_Hand_Attachment_EDIT_ME` and `SP_Stow_Attachment_EDIT_ME` empties use
-  the same local translation, XYZ rotation, and uniform scale fields as their
-  runtime owners: the hand transform is copied to OSF's scene action, while the
-  stow transform is copied to Suit Protocol's helmet profile.
-- The stow guide uses a captured live-game `C_Hips` reference pose. The runtime
-  attaches to the actual `C_Hips` node so the helmet follows pelvis and body motion.
-- Author integer event frames in Studio's direct route document; never maintain
-  normalized `frame / 99` values by hand. The current composed clips retain their documented frame-10
-  pickup, frame-24 unseal event, frame-75 seal event, and frame-89 stow handoff.
-
-Open the embedded `SP_README_FIRST` text inside Blender for the short interactive
-workflow and export instructions.
-
-## OSF Studio preview mesh
-
-`export_suit_preview_glb.py` exports the Constellation suit as a rig-driven preview GLB
-for OSF Studio's Animate surface (bones renamed to native Starfield names; cloth and
-backpack helper bones stay at rest):
-
-```powershell
-& 'C:\Program Files\Blender Foundation\Blender 5.1\blender.exe' `
-  -b 'C:\Modding\Starfield\Suit Protocol\authoring\local\SuitProtocol_HelmetAuthoring.blend' `
-  -P 'C:\Modding\Starfield\Suit Protocol\authoring\export_suit_preview_glb.py'
-```
-
-The script writes two GLBs to `authoring/local/` (both embed vanilla meshes: keep them
-local, never redistribute):
-
-- `constellation_suit_preview.glb` — the suit without the worn helmet, for Animate →
-  Preview mesh → "Load body / suit GLB…".
-- `constellation_helmet_prop_preview.glb` — the helmet GO as an identity-rooted prop for
-  Animate → Sockets & props → "Load prop GLB…". Studio sockets use the same
-  fields as the attachment guides here (bone-local translation, XYZ degrees,
-  uniform scale) and support `$ActorRoot` for actor-root-relative stow. Copy
-  hand values into the OSF prop action and stow values into
-  `stowAttachment`; Studio's "Copy JSON" button supplies the socket transform.
-
-### Editing the shared transitions in OSF Studio
-
-Use one unisex set with matching Held endpoints. The helmet GLB is optional and
-Blender is not part of this workflow.
-
-Routes binds the five assets the Suit scenes play: `helmet_head_to_held.af`,
-`helmet_held_to_stow.af`, `helmet_stow_to_held.af`,
-`helmet_held_to_head.af`, and `helmet_hold.af`.
-
-#### Held station loop
-
-The hold is the Held station loop, not the `held-to-stowed` exit transition:
-
-1. Open **Routes**, select the Held station's **Hold loop**, and click **Start loop
-   in Animate**.
-2. Studio creates a 90-frame, 30 FPS project with the shared Held pose already
-   keyed at both ends. Author the motion between those keys, then use the
-   loop-seam drift/blend/preview tools until the seam is clean.
-3. Click **Add to Library**. Studio validates and files the normal-speed `.af` and
-   automatically binds that library clip back to the Held station loop.
-4. Keep the library entry's Data-relative game path at
-   `OSF/SuitProtocol/Animations/helmet_hold.af`, use **Download .af** for the release
-   file, then export the route again. The checked-in release file already uses this
-   binding and is included in the package allowlist.
-
-**Link existing loop** remains the advanced fallback for an already-filed clip;
-**Attach project in Animate** adopts a saved stand-alone project. Neither workflow
-should bind the loop clip to the `held-to-stowed` edge: that edge is reserved for
-the finite exit event and handoff policy. The `.af` is an authored release input,
-not a regeneration output.
-
-#### Head → Held
-
-1. In OSF Studio, open **Animate** and click **Import…**.
-2. Choose `dist/OSF/SuitProtocol/Animations/helmet_head_to_held.af`.
-3. In Simple mode, open **Helmet animation** and click **Blend end into Hold**.
-4. Studio keeps the imported animation as the Base layer. It creates identity
-   adjustment keys 18 frames before the end and shared-Hold keys on the final
-   frame, so only that edge changes.
-5. Scrub the final 18 frames, select the body/hand bones that need work, and
-   adjust those keys. Keep `R_AnimObject1` as the helmet carrier.
-6. Export the result as `helmet_head_to_held.af`.
-
-#### Held → Head (or Stowed)
-
-1. Import `dist/OSF/SuitProtocol/Animations/helmet_held_to_head.af`.
-2. Click **Blend start from Hold**.
-3. Studio keys the shared Hold pose on frame 0 and returns to the untouched base
-   clip by frame 18. Polish that short opening blend, then export
-   `helmet_held_to_head.af`.
-
-If the second clip should end at the hip stow instead of re-equipping, import
-that destination clip and use the same **Blend start from Hold** action. The
-button describes the edge being fixed; it does not assume what the rest of the
-base animation does.
-
-#### Optional helmet preview and Suit handoff
-
-Load `constellation_helmet_prop_preview.glb` only when you want to see the
-helmet or author the final OSF-prop → `C_Hips` handoff. Studio then exposes
-**Match handoff** and **Copy Suit handoff**. The match frame is calculated from
-the imported clip's duration, and the solver keys `R_AnimObject1` so its
-world-space prop transform agrees with the Suit Protocol socket before the
-runtime ownership swap.
-
-The preview GLB calibration is display-only. Never bake it into the carrier or
-copy it into Suit Protocol; runtime models use their own native pivots.
+The user accepted this preview in game. Its exact AF bytes now supply the normal
+`helmet_head_to_held.af`, with the same F62/63/66 cues in both removal scenes.
+The private command remains available, but ordinary toggles need no preview
+command. The old clip and scene JSON are backed up under `build/lin-removal/before`.
+The builder reads its pinned endpoint from
+`local/lin-removal-preview/original_removal_endpoint.af` so future regeneration
+does not accidentally consume the promoted clip as its own source.
