@@ -30,7 +30,9 @@ alone does not establish geometry or animation feel.
 
 ## Later work
 
-Validate Smart mode, decompression, ship boundaries, and combat; expand helmet
-profiles; add ARMA loading for demonstrated clone failures; preserve flashlight
-intent; evaluate first person. A new editor integration or replacement route
+The ordered roadmap is in [DESIGN.md](DESIGN.md): automatic mode as the default,
+the arrival beat, first-person audio and visor, companions, then anticipatory
+sealing. Supporting work: validate decompression, ship boundaries, and combat
+deferral; expand helmet profiles; add ARMA loading for demonstrated clone
+failures; preserve flashlight intent; test first-person skeleton playback. A new editor integration or replacement route
 runtime is not required. Existing authoring helpers remain historical references.

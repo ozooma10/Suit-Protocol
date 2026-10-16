@@ -99,7 +99,8 @@ cgf "SuitProtocolNative.ForceReconciliation"
 Logs are in the Windows Documents folder under `My Games/Starfield/SFSE/Logs`.
 Use the [acceptance checklist](docs/PLAN-helmet-route.md) and
 [current status](docs/IMPLEMENTATION_STATUS.md) to distinguish offline checks
-from in-game proof.
+from in-game proof. The player fantasy and roadmap are in
+[docs/DESIGN.md](docs/DESIGN.md).
 
 ## License
 
