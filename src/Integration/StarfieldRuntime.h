@@ -3,14 +3,11 @@
 #include "Config.h"
 #include "Core/EnvironmentEvidenceTracker.h"
 #include "Core/HelmetProfiles.h"
-#include "Core/OverlayRouteFlow.h"
-#include "Core/StudioPreviewValidation.h"
+#include "Integration/HairVisibility.h"
 
 #include <chrono>
 #include "Core/Runtime.h"
-#include "Integration/OSFOverlayAPI.h"
 #include "Integration/OSFSceneAPI.h"
-#include "Integration/StudioHelmetPreviewAPI.h"
 
 namespace SuitProtocol
 {
@@ -24,23 +21,20 @@ namespace SuitProtocol
 		[[nodiscard]] std::uint64_t RegisterSceneEventCallback(
 			OSF::API::OSFSceneEventCallback a_callback, void* a_context,
 			std::int32_t a_sceneFilter, std::int32_t a_eventMask);
-		[[nodiscard]] std::uint64_t RegisterOverlayEventCallback(
-			OSF::API::OSFOverlayCallback a_callback, void* a_context);
-		[[nodiscard]] OverlayRouteEffect ConsumeOverlayEvent(
-			const OSF::API::OSFOverlayEvent& a_event, double a_nowSeconds);
-		[[nodiscard]] OverlayRouteEffect TickOverlayRoute(double a_nowSeconds);
 		[[nodiscard]] bool EngineMutationBlocked() const noexcept;
 		[[nodiscard]] bool IsLoading() const;
 		[[nodiscard]] bool PlayerAvailableForTransition(
 			std::int32_t a_ownSceneHandle,
-			InterruptReason& a_reason,
-			bool a_allowSceneSuspension = false);
+			InterruptReason& a_reason);
 		[[nodiscard]] EnvironmentIdentity ReadEnvironmentIdentity() const;
 		[[nodiscard]] EnvironmentProbe ProbeEnvironment() const;
 		void LogEnvironmentDiagnostics(const EnvironmentProbe& a_probe) const;
 
 		[[nodiscard]] bool VisualSealed() const override;
 		void SetVisualSealed(bool a_sealed) override;
+		void SetHairSuppressed(bool a_suppressed) override;
+		void TickHairVisibility(bool a_loading);
+		void ResetHairVisibilityForLoad();
 		[[nodiscard]] std::int32_t StartTransition(
 			const Request& a_request) override;
 		[[nodiscard]] std::int32_t StartHelmetHold() override;
@@ -57,9 +51,6 @@ namespace SuitProtocol
 		void LogHelmetDiagnostics() const;
 		[[nodiscard]] bool HasEquippedHelmet() const;
 		[[nodiscard]] std::uint32_t EquippedHelmetForm() const;
-		[[nodiscard]] bool StowedHelmetDesired() const noexcept;
-		void SetStudioAttachments(const ValidatedStudioPreviewSetup& a_setup);
-		void ClearStudioAttachments();
 
 	private:
 		enum class ProxyLocation
@@ -111,10 +102,6 @@ namespace SuitProtocol
 			RE::NiAVObject& a_object, const ProxyAttachment& a_attachment) const;
 		void AcquireOSF();
 
-		[[nodiscard]] std::int32_t StartOverlayRoute(
-			OverlayRouteIntent a_intent, std::string_view a_initialStation,
-			std::string_view a_destination);
-		void RetireOverlayRoute(std::int32_t a_handle, bool a_notifyOSF);
 		[[nodiscard]] std::int32_t StartPlayerScene(const std::string& a_scene);
 		Settings                       _settings;
 		bool                           _gameVersionVerified{ false };
@@ -124,13 +111,8 @@ namespace SuitProtocol
 		RE::BGSKeyword*                _spacesuitHelmetKeyword{ nullptr };
 		RE::BGSKeyword*                _helmetKeyword{ nullptr };
 		OSF::API::IOSFSceneAPI*        _osf{ nullptr };
-		OSF::API::IOSFOverlayAPI*      _overlay{ nullptr };
-		std::uint64_t                  _overlayOwner{};
-		std::uint16_t                  _overlayOwnerRetryFrames{};
-		std::uint64_t                  _overlayRequestToken{ 1 };
-		OverlayRouteFlow               _overlayFlow;
-		std::uint16_t                  _overlayRetirementRetryFrames{};
 		bool                           _lastVisualSealed{ true };
+		HairVisibility                 _hairVisibility;
 		bool                           _sceneGraphProxySupported{ false };
 		bool                           _stowedHelmetDesired{ false };
 		std::uint16_t                  _stowedRetryFrames{ 0 };
@@ -148,10 +130,6 @@ namespace SuitProtocol
 		ProxyLocation                 _proxyLocation{ ProxyLocation::kDetached };
 		RE::NiPointer<RE::NiAVObject> _proxyTarget;
 		std::string                   _proxyTargetName;
-		std::optional<ProxyAttachment> _studioStowOverride;
-		std::optional<ProxyAttachment> _studioHandoffOverride;
-		std::uint32_t                  _studioHandoffHoldMs{};
-		std::uint32_t                  _studioHandoffSettleMs{};
 	};
 }
 

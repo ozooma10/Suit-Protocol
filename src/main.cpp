@@ -1,4 +1,4 @@
-#include "Integration/UISettings.h"
+#include "Integration/Settings.h"
 #include "Integration/OSFSceneAPI.h"
 #include "Papyrus.h"
 #include "RuntimeService.h"
@@ -9,6 +9,10 @@ namespace
 
 	void OnMessage(SFSE::MessagingInterface::Message* a_message)
 	{
+		if (a_message->type == SFSE::MessagingInterface::kPostLoad) {
+			SuitProtocol::API::InstallSettings();
+			return;
+		}
 		if (a_message->type != SFSE::MessagingInterface::kPostDataLoad) {
 			return;
 		}
@@ -17,7 +21,7 @@ namespace
 		if (minimumOSF == OSF::API::MinimumVersionResult::kUpgradeRequired) {
 			REX::ERROR("[Boot] installed OSF Animation is older than required 1.5.0");
 		} else if (minimumOSF == OSF::API::MinimumVersionResult::kUnavailable) {
-			REX::INFO("[Boot] OSF Animation is unavailable; animation integration will remain optional");
+			REX::ERROR("[Boot] OSF Animation 1.5.0 is required; runtime cannot start without its frame service");
 		}
 		if (!SuitProtocol::Papyrus::Register()) {
 			REX::ERROR("[Boot] Papyrus VM unavailable; native functions were not registered");
@@ -25,7 +29,6 @@ namespace
 		if (!SuitProtocol::RuntimeService::GetSingleton().Initialize()) {
 			REX::ERROR("[Boot] Suit Protocol runtime failed to initialize");
 		}
-		SuitProtocol::API::InstallUISettings();
 	}
 }
 

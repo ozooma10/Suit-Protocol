@@ -7,10 +7,8 @@
 #include "Core/Protocol.h"
 #include "Core/ShipBoundaryTracker.h"
 #include "Integration/StarfieldRuntime.h"
-#include "Integration/StudioHelmetPreviewAPI.h"
 
 #include <atomic>
-#include <functional>
 #include <mutex>
 #include <variant>
 #include <vector>
@@ -32,6 +30,7 @@ namespace SuitProtocol
 		void QueueRequest(Request a_request);
 		void QueueToggle();
 		void QueueHelmetHold();
+		void QueueLinRemovalPreview();
 		void QueueEnvironment(bool a_unsafe);
 		void QueueEnvironment(EnvironmentClass a_environment);
 		void QueueInterrupt(InterruptReason a_reason, bool a_forceDesired);
@@ -43,14 +42,6 @@ namespace SuitProtocol
 		void QueuePerfDiagnostics();
 		void QueueApplySettings(LiveSettings a_settings);
 		[[nodiscard]] Status GetStatus() const;
-		[[nodiscard]] bool BeginStudioHelmetPreview(
-			const Studio::Setup& a_setup, std::string& a_error);
-		[[nodiscard]] bool ApplyStudioHelmetState(
-			Studio::HelmetState a_state, std::string& a_error);
-		[[nodiscard]] bool RenewStudioHelmetPreview(
-			std::uint32_t a_leaseMs, std::string& a_error);
-		void StopStudioHelmetPreview();
-
 		RE::BSEventNotifyControl ProcessEvent(
 			const RE::TESLoadGameEvent&,
 			RE::BSTEventSource<RE::TESLoadGameEvent>*) override;
@@ -86,6 +77,7 @@ namespace SuitProtocol
 		{
 			kToggle,
 			kHelmetHold,
+			kLinRemovalPreview,
 			kShipExitIntent,
 			kProxyStow,
 			kProxyClear,
@@ -103,6 +95,7 @@ namespace SuitProtocol
 		};
 
 		RuntimeService() = default;
+		bool InitializeOnFrame();
 		void Enqueue(Command a_command);
 		void QueueLoadReconcile();
 		void DrainCommands(bool a_acceptEnvironmentReports,
@@ -119,15 +112,9 @@ namespace SuitProtocol
 		void HandleShipBoundary(const ShipBoundaryTransition& a_transition);
 		void ResetEnvironmentEvidence();
 		[[nodiscard]] bool RegisterOSFNativeEvents();
-		[[nodiscard]] bool RegisterOSFOverlayEvents();
 		static void OnOSFSceneEvent(
 			const OSF::API::OSFSceneEvent* a_event, void* a_context);
 		void HandleOSFSceneEvent(const OSF::API::OSFSceneEvent& a_event);
-		static bool OnOSFOverlayEvent(
-			const OSF::API::OSFOverlayEvent* a_event, void* a_context);
-		[[nodiscard]] bool HandleOSFOverlayEvent(
-			const OSF::API::OSFOverlayEvent& a_event);
-		[[nodiscard]] bool ApplyOverlayEffect(const OverlayRouteEffect& a_effect);
 		[[nodiscard]] static double NowSeconds();
 		void QueueShipExitIntent();
 		void UpdatePlayerActivity(
@@ -135,17 +122,6 @@ namespace SuitProtocol
 		void HandleShipExitIntent();
 		void LogProtocolDiagnostics();
 		void LogPerfDiagnostics();
-		using StudioOperation = std::function<bool(std::string&)>;
-		[[nodiscard]] bool InvokeStudioOperation(
-			StudioOperation a_operation, std::string& a_error);
-		[[nodiscard]] bool BeginStudioHelmetPreviewOnMainThread(
-			const ValidatedStudioPreviewSetup& a_setup, std::string& a_error);
-		[[nodiscard]] bool ApplyStudioHelmetStateOnMainThread(
-			Studio::HelmetState a_state, std::string& a_error);
-		[[nodiscard]] bool RenewStudioHelmetPreviewOnMainThread(
-			std::uint32_t a_leaseMs, std::string& a_error);
-		void StopStudioHelmetPreviewOnMainThread();
-
 		Settings                           _settings;
 		std::unique_ptr<StarfieldRuntime>  _runtime;
 		std::unique_ptr<Protocol>          _protocol;
@@ -163,21 +139,16 @@ namespace SuitProtocol
 		EnvironmentClass                   _environmentClass{ EnvironmentClass::kUnknown };
 		std::uint16_t                      _environmentProbeCountdown{ 0 };
 		std::uint64_t                      _osfSceneEventToken{ 0 };
-		std::uint64_t                      _osfOverlayOwner{ 0 };
 		bool                               _protocolDiagnosticsFollowup{ false };
 		bool                               _initialized{ false };
+		bool                               _tickInstalled{ false };
+		bool                               _needsReconcile{ true };
+		std::atomic_bool                   _worldResetPending{ false };
+		std::uint64_t                      _engineEventToken{};
 		bool                               _suppressPolicyObservation{ false };
 		bool                               _confirmEnvironmentFromAdoption{ false };
 		bool                               _shipExitSealRequested{ false };
 		bool                               _perfResetPending{ false };
 		bool                               _wasLoading{ false };
-		struct StudioPreview
-		{
-			bool active{};
-			bool visualSealed{};
-			bool stowedVisible{};
-			double expiresAt{};
-			EnvironmentIdentity identity;
-		} _studioPreview;
 	};
 }

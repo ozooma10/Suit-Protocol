@@ -23,6 +23,7 @@ namespace SuitProtocol
 		kAvailabilityCheck,
 		kPolicyObservation,
 		kProtocolTick,
+		kHairMaintenance,
 		// One-shot operations. These nest INSIDE the phases above (a helmet
 		// clone triggered by a cue runs under kDrainCommands), so the phase
 		// rows already contain them; they exist to attribute a spike to the
@@ -34,6 +35,11 @@ namespace SuitProtocol
 		kSceneStart,
 		kSceneStop,
 		kProfilesPoll,
+		kHairLookup,
+		kHairSnapshot,
+		kHairMatch,
+		kHairUpdate,
+		kHoodLookup,
 		kCount
 	};
 

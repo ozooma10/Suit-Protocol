@@ -41,7 +41,7 @@ namespace SuitProtocol
 				}
 				REX::WARN(
 					"[Config] {} setting(s) in '{}' are NO LONGER READ and were ignored: {} "
-					"- they moved to the in-game OSF UI settings menu under \"Suit Protocol\" "
+					"- they moved to the in-game OSF Settings menu under \"Suit Protocol\" "
 					"(delete them to silence this)",
 					retired.size(), a_path.string(), list);
 			}
@@ -53,7 +53,6 @@ namespace SuitProtocol
 
 			if (const auto it = root.find("integration"); it != root.end() && it->is_object()) {
 				ReadValue(*it, "hideHelmetActorValue", settings.hideHelmetActorValue);
-				ReadValue(*it, "helmetRoute", settings.helmetRoute);
 				ReadValue(*it, "sealScene", settings.sealScene);
 				ReadValue(*it, "unsealScene", settings.unsealScene);
 				ReadValue(*it, "sealFromHoldScene", settings.sealFromHoldScene);

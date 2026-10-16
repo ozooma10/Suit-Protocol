@@ -44,6 +44,11 @@ namespace SuitProtocol::Papyrus
 			return true;
 		}
 
+		void DebugPreviewLinRemoval(VM&, std::uint32_t, std::monostate)
+		{
+			RuntimeService::GetSingleton().QueueLinRemovalPreview();
+		}
+
 		void SetEnvironmentUnsafe(
 			VM&, std::uint32_t, std::monostate, bool a_unsafe)
 		{
@@ -122,6 +127,7 @@ namespace SuitProtocol::Papyrus
 		a_vm->BindNativeMethod(kScript, "RequestState", &RequestState, false, false);
 		a_vm->BindNativeMethod(kScript, "ToggleManual", &ToggleManual, false, false);
 		a_vm->BindNativeMethod(kScript, "ToggleHelmetHold", &ToggleHelmetHold, false, false);
+		a_vm->BindNativeMethod(kScript, "DebugPreviewLinRemoval", &DebugPreviewLinRemoval, false, false);
 		a_vm->BindNativeMethod(kScript, "SetEnvironmentUnsafe", &SetEnvironmentUnsafe, false, false);
 		a_vm->BindNativeMethod(kScript, "SetEnvironmentState", &SetEnvironmentState, false, false);
 		a_vm->BindNativeMethod(kScript, "Interrupt", &Interrupt, false, false);

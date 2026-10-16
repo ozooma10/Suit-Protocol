@@ -14,13 +14,19 @@ namespace SuitProtocol
 			"availabilityCheck",
 			"policyObservation",
 			"protocolTick",
+			"hairMaintenance",
 			"proxyClone",
 			"proxyTargetLookup",
 			"proxyAttach",
 			"proxyDetach",
 			"sceneStart",
 			"sceneStop",
-			"profilesPoll"
+			"profilesPoll",
+			"hairLookup",
+			"hairSnapshot",
+			"hairMatch",
+			"hairUpdate",
+			"hoodLookup"
 		};
 		static_assert(kZoneNames.size() ==
 			static_cast<std::size_t>(PerfZone::kCount));

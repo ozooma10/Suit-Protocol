@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <optional>
+#include <string>
 
 namespace SuitProtocol
 {
@@ -93,6 +94,9 @@ namespace SuitProtocol
 		Priority       priority{ Priority::kMedium };
 		AnimationStyle style{ AnimationStyle::kFull };
 		bool           fromHelmetHold{ false };
+		// Private authoring previews travel with this request, never a global
+		// armed override that could leak into a later gameplay transition.
+		std::string    sceneOverride{};
 	};
 
 	struct Context

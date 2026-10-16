@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "name": "Suit Protocol - Helmet Routes",
+  "name": "Suit Protocol - Helmet Handling",
   "unlisted": true,
   "stripActors": false,
   "clearHeldItems": false,
@@ -42,7 +42,10 @@
       "stages": [
         {
           "clips": [
-            "OSF/SuitProtocol/Animations/helmet_stow_to_held.af"
+            {
+              "file": "OSF/SuitProtocol/Animations/helmet_stow_to_held.af",
+              "mask": "rightArm"
+            }
           ],
           "action": [
             {
@@ -60,7 +63,10 @@
         },
         {
           "clips": [
-            "OSF/SuitProtocol/Animations/helmet_held_to_head.af"
+            {
+              "file": "OSF/SuitProtocol/Animations/helmet_held_to_head.af",
+              "mask": "upperBody"
+            }
           ],
           "action": [
             {
@@ -69,14 +75,14 @@
               "prop": "helmet"
             },
             {
-              "atFrame": 59,
+              "atFrame": 73,
               "type": "osf.prop.destroy",
               "prop": "helmet"
             }
           ],
           "sound": [
             {
-              "atFrame": 56,
+              "atFrame": 71,
               "spec": "Sound/OSF/SuitProtocol/seal.wav",
               "role": "player",
               "emitter": "listener"
@@ -84,15 +90,23 @@
           ],
           "cue": [
             {
-              "atFrame": 56,
+              "atFrame": 68,
+              "id": "suitprotocol.hair.hide"
+            },
+            {
+              "atFrame": 71,
               "id": "suitprotocol.helmet.show_head"
             },
             {
-              "atFrame": 56,
+              "atFrame": 71,
+              "id": "suitprotocol.hair.release"
+            },
+            {
+              "atFrame": 71,
               "id": "suitprotocol.transition.commit"
             },
             {
-              "atFrame": 56,
+              "atFrame": 71,
               "id": "suitprotocol.audio.seal"
             }
           ]
@@ -110,7 +124,10 @@
       "stages": [
         {
           "clips": [
-            "OSF/SuitProtocol/Animations/helmet_held_to_head.af"
+            {
+              "file": "OSF/SuitProtocol/Animations/helmet_held_to_head.af",
+              "mask": "upperBody"
+            }
           ],
           "action": [
             {
@@ -119,14 +136,14 @@
               "prop": "helmet"
             },
             {
-              "atFrame": 59,
+              "atFrame": 73,
               "type": "osf.prop.destroy",
               "prop": "helmet"
             }
           ],
           "sound": [
             {
-              "atFrame": 56,
+              "atFrame": 71,
               "spec": "Sound/OSF/SuitProtocol/seal.wav",
               "role": "player",
               "emitter": "listener"
@@ -138,15 +155,23 @@
               "id": "suitprotocol.stow.suspend"
             },
             {
-              "atFrame": 56,
+              "atFrame": 68,
+              "id": "suitprotocol.hair.hide"
+            },
+            {
+              "atFrame": 71,
               "id": "suitprotocol.helmet.show_head"
             },
             {
-              "atFrame": 56,
+              "atFrame": 71,
+              "id": "suitprotocol.hair.release"
+            },
+            {
+              "atFrame": 71,
               "id": "suitprotocol.transition.commit"
             },
             {
-              "atFrame": 56,
+              "atFrame": 71,
               "id": "suitprotocol.audio.seal"
             }
           ]
@@ -162,18 +187,21 @@
       "stages": [
         {
           "clips": [
-            "OSF/SuitProtocol/Animations/helmet_head_to_held.af"
+            {
+              "file": "OSF/SuitProtocol/Animations/helmet_head_to_held.af",
+              "mask": "upperBody"
+            }
           ],
           "action": [
             {
-              "atFrame": 25,
+              "atFrame": 63,
               "type": "osf.prop.attach",
               "prop": "helmet"
             }
           ],
           "sound": [
             {
-              "atFrame": 25,
+              "atFrame": 63,
               "spec": "Sound/OSF/SuitProtocol/unseal.wav",
               "role": "player",
               "emitter": "listener"
@@ -181,16 +209,24 @@
           ],
           "cue": [
             {
-              "atFrame": 25,
+              "atFrame": 62,
+              "id": "suitprotocol.hair.hide"
+            },
+            {
+              "atFrame": 63,
               "id": "suitprotocol.audio.unseal"
             },
             {
-              "atFrame": 25,
+              "atFrame": 63,
               "id": "suitprotocol.helmet.hide_head"
             },
             {
-              "atFrame": 25,
+              "atFrame": 63,
               "id": "suitprotocol.transition.commit"
+            },
+            {
+              "atFrame": 66,
+              "id": "suitprotocol.hair.release"
             }
           ]
         },
@@ -218,7 +254,10 @@
         },
         {
           "clips": [
-            "OSF/SuitProtocol/Animations/helmet_held_to_stow.af"
+            {
+              "file": "OSF/SuitProtocol/Animations/helmet_held_to_stow.af",
+              "mask": "rightArm"
+            }
           ],
           "action": [
             {
@@ -233,6 +272,10 @@
             }
           ],
           "cue": [
+            {
+              "atFrame": 0,
+              "id": "suitprotocol.hold.exit"
+            },
             {
               "atFrame": 16,
               "id": "suitprotocol.stow.handoff"
@@ -252,18 +295,21 @@
       "stages": [
         {
           "clips": [
-            "OSF/SuitProtocol/Animations/helmet_head_to_held.af"
+            {
+              "file": "OSF/SuitProtocol/Animations/helmet_head_to_held.af",
+              "mask": "upperBody"
+            }
           ],
           "action": [
             {
-              "atFrame": 25,
+              "atFrame": 63,
               "type": "osf.prop.attach",
               "prop": "helmet"
             }
           ],
           "sound": [
             {
-              "atFrame": 25,
+              "atFrame": 63,
               "spec": "Sound/OSF/SuitProtocol/unseal.wav",
               "role": "player",
               "emitter": "listener"
@@ -271,16 +317,24 @@
           ],
           "cue": [
             {
-              "atFrame": 25,
+              "atFrame": 62,
+              "id": "suitprotocol.hair.hide"
+            },
+            {
+              "atFrame": 63,
               "id": "suitprotocol.audio.unseal"
             },
             {
-              "atFrame": 25,
+              "atFrame": 63,
               "id": "suitprotocol.helmet.hide_head"
             },
             {
-              "atFrame": 25,
+              "atFrame": 63,
               "id": "suitprotocol.transition.commit"
+            },
+            {
+              "atFrame": 66,
+              "id": "suitprotocol.hair.release"
             }
           ]
         },
@@ -308,7 +362,10 @@
         },
         {
           "clips": [
-            "OSF/SuitProtocol/Animations/helmet_held_to_stow.af"
+            {
+              "file": "OSF/SuitProtocol/Animations/helmet_held_to_stow.af",
+              "mask": "rightArm"
+            }
           ],
           "action": [
             {
@@ -323,6 +380,10 @@
             }
           ],
           "cue": [
+            {
+              "atFrame": 0,
+              "id": "suitprotocol.hold.exit"
+            },
             {
               "atFrame": 16,
               "id": "suitprotocol.stow.handoff"
@@ -341,7 +402,10 @@
       "stages": [
         {
           "clips": [
-            "OSF/SuitProtocol/Animations/helmet_stow_to_held.af"
+            {
+              "file": "OSF/SuitProtocol/Animations/helmet_stow_to_held.af",
+              "mask": "rightArm"
+            }
           ],
           "action": [
             {
@@ -381,7 +445,10 @@
         },
         {
           "clips": [
-            "OSF/SuitProtocol/Animations/helmet_held_to_stow.af"
+            {
+              "file": "OSF/SuitProtocol/Animations/helmet_held_to_stow.af",
+              "mask": "rightArm"
+            }
           ],
           "action": [
             {
@@ -397,163 +464,12 @@
           ],
           "cue": [
             {
-              "atFrame": 16,
-              "id": "suitprotocol.stow.handoff"
-            }
-          ]
-        }
-      ]
-    }
-  ],
-  "routes": [
-    {
-      "id": "suitprotocol.helmet",
-      "stations": [
-        {
-          "id": "head"
-        },
-        {
-          "id": "held",
-          "layer": {
-            "clip": "OSF/SuitProtocol/Animations/helmet_hold.af",
-            "mask": "rightArm",
-            "holdAt": 1.0
-          }
-        },
-        {
-          "id": "stowed"
-        }
-      ],
-      "transitions": [
-        {
-          "id": "stowed-to-held",
-          "from": "stowed",
-          "to": "held",
-          "layer": {
-            "clip": "OSF/SuitProtocol/Animations/helmet_stow_to_held.af",
-            "mask": "rightArm"
-          },
-          "markers": [
-            {
-              "atFrame": 15,
-              "id": "suitprotocol.stow.suspend"
-            }
-          ],
-          "props": [
-            {
-              "attachAtFrame": 15,
-              "prop": "helmet",
-              "lifetime": "station"
-            }
-          ]
-        },
-        {
-          "id": "held-to-stowed",
-          "from": "held",
-          "to": "stowed",
-          "layer": {
-            "clip": "OSF/SuitProtocol/Animations/helmet_held_to_stow.af",
-            "mask": "rightArm"
-          },
-          "markers": [
+              "atFrame": 0,
+              "id": "suitprotocol.hold.exit"
+            },
             {
               "atFrame": 16,
               "id": "suitprotocol.stow.handoff"
-            }
-          ],
-          "props": [
-            {
-              "attachAtFrame": 0,
-              "prop": "helmet",
-              "lifetime": "transition"
-            },
-            {
-              "destroyAtFrame": 17,
-              "prop": "helmet",
-              "lifetime": "transition"
-            }
-          ]
-        },
-        {
-          "id": "head-to-held",
-          "from": "head",
-          "to": "held",
-          "layer": {
-            "clip": "OSF/SuitProtocol/Animations/helmet_head_to_held.af",
-            "mask": "arms"
-          },
-          "contactPose": {
-            "atFrame": 25,
-            "bones": [
-              "C_Neck",
-              "C_Neck1",
-              "C_Head"
-            ],
-            "approachFrames": 12,
-            "fullBeforeFrames": 2,
-            "fullAfterFrames": 2,
-            "releaseFrames": 12,
-            "curve": "smoothstep"
-          },
-          "commit": {
-            "atFrame": 25,
-            "marker": "suitprotocol.helmet.hide_head"
-          },
-          "props": [
-            {
-              "attachAtFrame": 25,
-              "prop": "helmet",
-              "lifetime": "station"
-            }
-          ],
-          "sound": [
-            {
-              "atFrame": 25,
-              "spec": "Sound/OSF/SuitProtocol/unseal.wav"
-            }
-          ]
-        },
-        {
-          "id": "held-to-head",
-          "from": "held",
-          "to": "head",
-          "layer": {
-            "clip": "OSF/SuitProtocol/Animations/helmet_held_to_head.af",
-            "mask": "arms"
-          },
-          "contactPose": {
-            "atFrame": 56,
-            "bones": [
-              "C_Neck",
-              "C_Neck1",
-              "C_Head"
-            ],
-            "approachFrames": 12,
-            "fullBeforeFrames": 2,
-            "fullAfterFrames": 2,
-            "releaseFrames": 12,
-            "curve": "smoothstep"
-          },
-          "commit": {
-            "atFrame": 56,
-            "marker": "suitprotocol.helmet.show_head"
-          },
-          "props": [
-            {
-              "attachAtFrame": 0,
-              "prop": "helmet",
-              "lifetime": "transition"
-            },
-            {
-              "destroyAtFrame": 58,
-              "prop": "helmet",
-              "lifetime": "transition"
-            }
-          ],
-          "sound": [
-            {
-              "atFrame": 56,
-              "spec": "Sound/OSF/SuitProtocol/seal.wav"
             }
           ]
         }

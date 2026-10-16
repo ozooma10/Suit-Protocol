@@ -6,6 +6,10 @@ if not commonlibsf or #commonlibsf == 0 then
     commonlibsf = path.join(os.projectdir(), "..", "commonlibsf")
 end
 
+if not os.isdir(commonlibsf) and not os.getenv("COMMONLIBSF_PATH") then
+    commonlibsf = path.join(os.projectdir(), "..", "..", "commonlibsf")
+end
+
 if not os.isdir(commonlibsf) then
     raise("CommonLibSF was not found. Set COMMONLIBSF_PATH or clone it beside this project.")
 end
@@ -13,7 +17,7 @@ end
 includes(commonlibsf)
 
 set_project("Suit Protocol")
-local project_version = "0.1.15"
+local project_version = "0.2.0"
 local version_major, version_minor, version_patch = project_version:match("^(%d+)%.(%d+)%.(%d+)$")
 set_version(project_version)
 set_license("GPL-3.0-or-later")
@@ -23,64 +27,6 @@ set_warnings("allextra")
 add_rules("mode.debug", "mode.releasedbg")
 add_rules("plugin.vsxmake.autoupdate")
 add_requires("nlohmann_json 3.11.3")
-
-local function verified_copy(source, destination)
-    os.mkdir(path.directory(destination))
-    os.cp(source, destination)
-    if io.readfile(source) ~= io.readfile(destination) then
-        raise("deployed file verification failed: %s", destination)
-    end
-end
-
-local function deploy_suit_protocol(plugin)
-    local dataroot = nil
-
-    if deploy_modsroot and #deploy_modsroot > 0 then
-        dataroot = path.join(deploy_modsroot, plugin:name())
-    elseif deploy_gameroot and #deploy_gameroot > 0 then
-        dataroot = path.join(deploy_gameroot, "Data")
-    else
-        raise("set XSE_SF_MODS_PATH or XSE_SF_GAME_PATH before running the deploy target")
-    end
-
-    -- Copy-only deploys do not remove vanished dist files. Clean retired
-    -- bridge and hand-authored scene artifacts explicitly during migration.
-    for _, legacy in ipairs({
-        "Scripts/SuitProtocol_OSFBridge.pex",
-        "Scripts/Source/SuitProtocol_OSFBridge.psc",
-        "OSF/SuitProtocol/suitprotocol.osf.json",
-        "OSF/SuitProtocol/helmet-hold.osf.json",
-        "OSF/SuitProtocol/Animations/helmet_equip.af",
-        "OSF/SuitProtocol/Animations/helmet_unequip.af"
-    }) do
-        local retired = path.join(dataroot, legacy)
-        if os.isfile(retired) then
-            os.rm(retired)
-        end
-    end
-
-    local plugindir = path.join(dataroot, "SFSE", "Plugins")
-    for _, source in ipairs({ plugin:targetfile(), plugin:symbolfile() }) do
-        if source and os.isfile(source) then
-            verified_copy(source, path.join(plugindir, path.filename(source)))
-        end
-    end
-
-    -- Deployed copies a user tunes in place. profiles.json is live-reloaded
-    -- by the running game, so overwriting it would discard that work.
-    local preserved = { ["SFSE/Plugins/SuitProtocol/profiles.json"] = true }
-    local distroot = path.join(os.projectdir(), "dist")
-    for _, source in ipairs(os.files(path.join(distroot, "**"))) do
-        local relative = path.relative(source, distroot)
-        local destination = path.join(dataroot, relative)
-        if preserved[relative:gsub("\\", "/")] and os.isfile(destination) then
-            cprint("${dim}[Suit Protocol] keeping edited %s", relative)
-        else
-            verified_copy(source, destination)
-        end
-    end
-    cprint("${green}[Suit Protocol] deployment copied and verified at %s", dataroot)
-end
 
 target("Suit Protocol")
     -- Use the base CommonLib plugin rule for DLL/resource configuration, but
@@ -114,6 +60,64 @@ target("suit-protocol-deploy")
     set_default(false)
     add_deps("Suit Protocol")
     on_build(function(target)
+        -- File mutations require the build callback sandbox, not project scope.
+        local function verified_copy(source, destination)
+            os.mkdir(path.directory(destination))
+            os.cp(source, destination)
+            if io.readfile(source) ~= io.readfile(destination) then
+                raise("deployed file verification failed: %s", destination)
+            end
+        end
+
+        local function deploy_suit_protocol(plugin)
+            local dataroot = nil
+
+            if deploy_modsroot and #deploy_modsroot > 0 then
+                dataroot = path.join(deploy_modsroot, plugin:name())
+            elseif deploy_gameroot and #deploy_gameroot > 0 then
+                dataroot = path.join(deploy_gameroot, "Data")
+            else
+                raise("set XSE_SF_MODS_PATH or XSE_SF_GAME_PATH before running the deploy target")
+            end
+
+            -- Copy-only deploys do not remove vanished dist files. Clean retired
+            -- bridge and hand-authored scene artifacts explicitly during migration.
+            for _, legacy in ipairs({
+                "Scripts/SuitProtocol_OSFBridge.pex",
+                "Scripts/Source/SuitProtocol_OSFBridge.psc",
+                "OSF/SuitProtocol/suitprotocol.routes.osf.json",
+                "OSF/SuitProtocol/helmet-hold.osf.json",
+                "OSF/SuitProtocol/Animations/helmet_equip.af",
+                "OSF/SuitProtocol/Animations/helmet_unequip.af"
+            }) do
+                local retired = path.join(dataroot, legacy)
+                if os.isfile(retired) then
+                    os.rm(retired)
+                end
+            end
+
+            local plugindir = path.join(dataroot, "SFSE", "Plugins")
+            for _, source in ipairs({ plugin:targetfile(), plugin:symbolfile() }) do
+                if source and os.isfile(source) then
+                    verified_copy(source, path.join(plugindir, path.filename(source)))
+                end
+            end
+
+            -- Deployed copies a user tunes in place. profiles.json is live-reloaded
+            -- by the running game, so overwriting it would discard that work.
+            local preserved = { ["SFSE/Plugins/SuitProtocol/profiles.json"] = true }
+            local distroot = path.join(os.projectdir(), "dist")
+            for _, source in ipairs(os.files(path.join(distroot, "**"))) do
+                local relative = path.relative(source, distroot)
+                local destination = path.join(dataroot, relative)
+                if preserved[relative:gsub("\\", "/")] and os.isfile(destination) then
+                    cprint("${dim}[Suit Protocol] keeping edited %s", relative)
+                else
+                    verified_copy(source, destination)
+                end
+            end
+            cprint("${green}[Suit Protocol] deployment copied and verified at %s", dataroot)
+        end
         deploy_suit_protocol(target:dep("Suit Protocol"))
     end)
 
@@ -123,8 +127,6 @@ target("suit-protocol-test")
     set_languages("c++23")
     add_packages("nlohmann_json")
     add_files("src/Core/Protocol.cpp", "src/Core/HelmetProfiles.cpp",
-              "src/Core/StudioPreviewValidation.cpp",
-              "src/Core/OverlayRouteFlow.cpp",
               "src/Core/EnvironmentEvidenceTracker.cpp",
               "src/Core/PlayerActivityTracker.cpp",
               "src/Core/ShipBoundaryTracker.cpp",

@@ -6,7 +6,7 @@ namespace SuitProtocol
 {
 	struct LiveSettings
 	{
-		BehaviorMode   mode{ BehaviorMode::kFollowGame };
+		BehaviorMode   mode{ BehaviorMode::kManual };
 		ProtocolConfig protocol;
 		AnimationStyle automaticStyle{ AnimationStyle::kAdaptive };
 		AnimationStyle manualStyle{ AnimationStyle::kAdaptive };

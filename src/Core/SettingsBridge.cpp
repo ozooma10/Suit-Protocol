@@ -20,49 +20,49 @@ namespace SuitProtocol
 			return a_root.contains(pointer) && !a_root.at(pointer).is_null();
 		}
 
-		UISettingApply ApplyBool(const nlohmann::json& a_value, bool& a_setting)
+		SettingApply ApplyBool(const nlohmann::json& a_value, bool& a_setting)
 		{
 			if (!a_value.is_boolean()) {
-				return UISettingApply::kBadValue;
+				return SettingApply::kBadValue;
 			}
 			a_setting = a_value.get<bool>();
-			return UISettingApply::kApplied;
+			return SettingApply::kApplied;
 		}
 
 		template <class T>
-		UISettingApply ApplyNumber(
+		SettingApply ApplyNumber(
 			const nlohmann::json& a_value, T& a_setting,
 			double a_minimum, double a_maximum)
 		{
 			if (!a_value.is_number()) {
-				return UISettingApply::kBadValue;
+				return SettingApply::kBadValue;
 			}
 			const auto parsed = a_value.get<double>();
 			if (!std::isfinite(parsed) || parsed < a_minimum || parsed > a_maximum) {
-				return UISettingApply::kBadValue;
+				return SettingApply::kBadValue;
 			}
 			a_setting = static_cast<T>(parsed);
-			return UISettingApply::kApplied;
+			return SettingApply::kApplied;
 		}
 
 		template <class T>
-		UISettingApply ApplyEnum(
+		SettingApply ApplyEnum(
 			const nlohmann::json& a_value,
 			T& a_setting,
 			std::optional<T> (*a_parse)(std::string_view) noexcept)
 		{
 			if (!a_value.is_string()) {
-				return UISettingApply::kBadValue;
+				return SettingApply::kBadValue;
 			}
 			const auto parsed = a_parse(a_value.get_ref<const std::string&>());
 			if (!parsed) {
-				return UISettingApply::kBadValue;
+				return SettingApply::kBadValue;
 			}
 			a_setting = *parsed;
-			return UISettingApply::kApplied;
+			return SettingApply::kApplied;
 		}
 
-		using ApplySetting = UISettingApply (*)(
+		using ApplySetting = SettingApply (*)(
 			const nlohmann::json&, LiveSettings&);
 		struct SettingDescriptor
 		{
@@ -143,7 +143,7 @@ namespace SuitProtocol
 		return std::nullopt;
 	}
 
-	UISettingApply ApplyUISetting(
+	SettingApply ApplySetting(
 		std::string_view a_key,
 		std::string_view a_valueJson,
 		LiveSettings& a_settings) noexcept
@@ -152,24 +152,24 @@ namespace SuitProtocol
 			a_key == "hotkeys.holdHelmet" ||
 			a_key == "animation.fullSpeed" ||
 			a_key == "animation.quickSpeed") {
-			// Playback speed controls were retired. Ignore any stale OSF UI replay
+			// Playback speed controls were retired. Ignore any stale settings replay
 			// so old persisted values can never override normal 1.0x playback.
-			return UISettingApply::kIgnored;
+			return SettingApply::kIgnored;
 		}
 		const auto* descriptor = FindSetting(a_key);
 		if (!descriptor) {
-			return UISettingApply::kUnknownKey;
+			return SettingApply::kUnknownKey;
 		}
 
 		const auto value = nlohmann::json::parse(a_valueJson, nullptr, false);
 		if (value.is_discarded()) {
-			return UISettingApply::kBadValue;
+			return SettingApply::kBadValue;
 		}
 
 		try {
 			return descriptor->apply(value, a_settings);
 		} catch (...) {
-			return UISettingApply::kBadValue;
+			return SettingApply::kBadValue;
 		}
 	}
 

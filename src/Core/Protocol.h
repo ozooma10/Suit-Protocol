@@ -22,6 +22,8 @@ namespace SuitProtocol
 		void OnSceneEnd(std::int32_t a_sceneHandle, bool a_runtimeSucceeded);
 		void Interrupt(InterruptReason a_reason, bool a_forceDesired = false);
 		void Reconcile(std::optional<TargetState> a_forcedState = std::nullopt);
+		// World replacement invalidates scene handles; never stop or restore the outgoing world.
+		void ResetForLoad();
 		void SetConfig(ProtocolConfig a_config);
 		void SetEnvironment(EnvironmentClass a_environment);
 

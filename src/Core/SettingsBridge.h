@@ -12,7 +12,7 @@
 
 namespace SuitProtocol
 {
-	enum class UISettingApply : std::uint8_t
+	enum class SettingApply : std::uint8_t
 	{
 		kApplied,
 		kIgnored,
@@ -25,7 +25,7 @@ namespace SuitProtocol
 	[[nodiscard]] std::optional<BehaviorMode> ParseBehaviorMode(
 		std::string_view a_value) noexcept;
 
-	[[nodiscard]] UISettingApply ApplyUISetting(
+	[[nodiscard]] SettingApply ApplySetting(
 		std::string_view a_key,
 		std::string_view a_valueJson,
 		LiveSettings& a_settings) noexcept;

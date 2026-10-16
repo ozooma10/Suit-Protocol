@@ -1,92 +1,18 @@
 #include "RuntimeService.h"
 
-#include "RE/B/BSService.h"
+#include "Integration/OSFEngineAPI.h"
 #include "RE/E/ExtraLock.h"
 #include "RE/M/Main.h"
 
 #include "Util/FrameProfiler.h"
 
 #include <array>
-#include <condition_variable>
-#include <cstring>
 #include <memory>
 
 namespace SuitProtocol
 {
 	namespace
 	{
-		// Starfield 1.16.244's native BSService command stream identifies its
-		// owning game-thread context through the drain lock, not a process-lifetime
-		// thread ID. The frame loop can migrate between OS threads across frames.
-		constexpr std::uint64_t kTaskQueueEnableByteID{ 810305 };
-		constexpr std::uint64_t kTaskQueueDrainLockID{ 923104 };
-
-		struct NativeDrainContext
-		{
-			bool          queueEnabled{};
-			std::uint32_t currentThreadID{};
-			std::uint32_t ownerThreadID{};
-
-			[[nodiscard]] bool OwnsDrain() const noexcept
-			{
-				return queueEnabled && ownerThreadID != 0 &&
-					currentThreadID == ownerThreadID;
-			}
-		};
-
-		[[nodiscard]] NativeDrainContext ReadNativeDrainContext() noexcept
-		{
-			static const REL::Relocation<std::uintptr_t> enableByte{
-				REL::ID(kTaskQueueEnableByteID) };
-			static const REL::Relocation<std::uintptr_t> drainLock{
-				REL::ID(kTaskQueueDrainLockID) };
-
-			NativeDrainContext result;
-			std::uint8_t enabled{};
-			std::memcpy(&enabled,
-				reinterpret_cast<const void*>(enableByte.address()), sizeof(enabled));
-			std::memcpy(&result.ownerThreadID,
-				reinterpret_cast<const void*>(drainLock.address()),
-				sizeof(result.ownerThreadID));
-			result.queueEnabled = enabled == 1;
-			result.currentThreadID = REX::W32::GetCurrentThreadId();
-			return result;
-		}
-
-		std::atomic_bool g_nativeDrainProofLogged{ false };
-		std::atomic_bool g_nativeDrainRejectionLogged{ false };
-
-		struct StudioOperationCompletion
-		{
-			std::mutex mutex;
-			std::condition_variable ready;
-			bool cancelled{};
-			bool started{};
-			bool done{};
-			bool result{};
-			std::string error;
-		};
-
-		template <class Fn>
-			requires(std::invocable<std::remove_cvref_t<Fn>&>)
-		[[nodiscard]] bool TryQueueNativeDrain(Fn&& a_fn)
-		{
-			auto* queue = RE::BSService::TaskQueue::GetSingleton();
-			if (!queue) {
-				return false;
-			}
-
-			RE::BSService::QueuedDelegate* task =
-				new RE::BSService::detail::QueuedFunctorDelegate<
-					std::remove_cvref_t<Fn>>(std::forward<Fn>(a_fn));
-			queue->QueueTask(task);
-			if (task) {
-				delete task;
-				return false;
-			}
-			return true;
-		}
-
 		// Address Library ID for RE::TakeoffMenu_ExitShip::GetEventSource, proven
 		// on Starfield 1.16.244.0. Pinned here rather than read from
 		// CommonLibSF: upstream ships 0 for this mapping, so taking it from the
@@ -180,48 +106,36 @@ namespace SuitProtocol
 			return extraLock && extraLock->lock && extraLock->lock->IsLocked();
 		}
 
-		// SFSE permanent tasks rotate across worker threads. This task only
-		// coalesces frame notifications and posts the real Tick through the
-		// engine's native command stream. Tick independently verifies that its
-		// callback owns that stream's drain before touching runtime state.
+		// SFSE supplies a beat, never an engine execution context. Animation owns
+		// the verified frame drain and cancels queued work on world replacement.
 		class FrameTickTask final : public SFSE::ITaskDelegate
 		{
 		public:
+			explicit FrameTickTask(const OSF::API::OSFEngineAPI* engine) : _engine(engine) {}
 			void Run() override
 			{
-				if (!_firstTickLogged.exchange(true, std::memory_order_acq_rel)) {
-					REX::INFO("[Runtime] first SFSE permanent frame task received");
-				}
-
-				if (_tickPending.exchange(true, std::memory_order_acq_rel)) {
-					return;
-				}
-
-				if (!TryQueueNativeDrain([this]() { RunOnNativeDrain(); })) {
-					_tickPending.store(false, std::memory_order_release);
-				}
+				if (_pending.exchange(true, std::memory_order_acq_rel)) return;
+				if (!_engine->Post([](void* context, bool execute) {
+					auto& self = *static_cast<FrameTickTask*>(context);
+					try {
+						if (execute) RuntimeService::GetSingleton().Tick();
+					} catch (...) {
+						REX::ERROR("[Runtime] helmet frame processing failed");
+					}
+					self._pending.store(false, std::memory_order_release);
+				}, this)) _pending.store(false, std::memory_order_release);
 			}
-
-			void Destroy() override
-			{
-				// SFSE permanent tasks have process lifetime and are never destroyed.
-			}
-
+			void Destroy() override {} // Permanent task and callback context have process lifetime.
 		private:
-			void RunOnNativeDrain()
-			{
-				RuntimeService::GetSingleton().Tick();
-				_tickPending.store(false, std::memory_order_release);
-			}
-
-			std::atomic_bool _firstTickLogged{ false };
-			std::atomic_bool _tickPending{ false };
+			const OSF::API::OSFEngineAPI* _engine;
+			std::atomic_bool _pending{ false };
 		};
+
 	}
 
 	RuntimeService& RuntimeService::GetSingleton()
 	{
-		// UI callbacks are never unsubscribed, so the service needs process lifetime.
+		// Settings and Animation callbacks retain this process-lifetime service.
 		static RuntimeService* const singleton = new RuntimeService();
 		return *singleton;
 	}
@@ -240,17 +154,38 @@ namespace SuitProtocol
 
 	bool RuntimeService::Initialize()
 	{
-		if (_initialized) {
-			return true;
-		}
-
-		const auto* tasks = SFSE::GetTaskInterface();
-		if (!tasks || tasks->Version() < SFSE::TaskInterface::kVersion) {
-			REX::ERROR(
-				"[Runtime] SFSE TaskInterface unavailable; per-frame protocol processing cannot start");
+		if (_tickInstalled) return true;
+		if (!_gameVersionVerified) {
+			REX::ERROR("[Runtime] unsupported game version; Suit Protocol is disabled");
 			return false;
 		}
+		const auto* tasks = SFSE::GetTaskInterface();
+		const auto* engine = OSF::API::RequestEngineAPI();
+		if (!tasks || tasks->Version() < SFSE::TaskInterface::kVersion || !engine) {
+			REX::ERROR("[Runtime] SFSE tasks and OSF Animation 1.5 Engine API 3.0 are required");
+			return false;
+		}
+		_engineEventToken = engine->Subscribe([](OSF::API::EngineEvent event, void* context) {
+			if (event != OSF::API::EngineEvent::WorldReset) return;
+			auto& self = *static_cast<RuntimeService*>(context);
+			self._environmentReportsAccepted.store(false, std::memory_order_release);
+			self._commandEpoch.fetch_add(1, std::memory_order_acq_rel);
+			self._worldResetPending.store(true, std::memory_order_release);
+		}, this);
+		if (_engineEventToken == 0) {
+			REX::ERROR("[Runtime] Animation world-reset subscription failed");
+			return false;
+		}
+		static FrameTickTask frameTickTask{ engine };
+		tasks->AddPermanentTask(&frameTickTask);
+		_tickInstalled = true;
+		REX::INFO("[Runtime] helmet processing scheduled through OSF Animation's frame service");
+		return true;
+	}
 
+	bool RuntimeService::InitializeOnFrame()
+	{
+		std::scoped_lock lock{ _protocolLock };
 		_settings = LoadSettings(
 			std::filesystem::path("Data") / "SFSE" / "Plugins" /
 			"SuitProtocol" / "settings.json");
@@ -259,7 +194,6 @@ namespace SuitProtocol
 			return false;
 		}
 		_protocol = std::make_unique<Protocol>(*_runtime, _settings.protocol);
-		_protocol->Reconcile();
 
 		if (auto* source = RE::TESLoadGameEvent::GetEventSource()) {
 			source->RegisterSink(
@@ -295,10 +229,6 @@ namespace SuitProtocol
 			}
 		}
 
-		static FrameTickTask frameTickTask;
-		tasks->AddPermanentTask(&frameTickTask);
-		REX::INFO("[Runtime] per-frame tick producer registered via SFSE TaskInterface v{}",
-			tasks->Version());
 		_initialized = true;
 		REX::INFO("[Runtime] Suit Protocol initialized in {} mode",
 			_settings.mode == BehaviorMode::kFollowGame ? "Smart" : "Manual");
@@ -327,6 +257,11 @@ namespace SuitProtocol
 	void RuntimeService::QueueHelmetHold()
 	{
 		Enqueue(Action::kHelmetHold);
+	}
+
+	void RuntimeService::QueueLinRemovalPreview()
+	{
+		Enqueue(Action::kLinRemovalPreview);
 	}
 
 	void RuntimeService::QueueEnvironment(bool a_unsafe)
@@ -498,219 +433,6 @@ namespace SuitProtocol
 		return _protocol ? _protocol->GetStatus() : Status{};
 	}
 
-	bool RuntimeService::InvokeStudioOperation(
-		StudioOperation a_operation, std::string& a_error)
-	{
-		if (!_gameVersionVerified) {
-			a_error =
-				"Suit Protocol's native task-drain dispatcher is unavailable on this game version";
-			return false;
-		}
-		if (ReadNativeDrainContext().OwnsDrain()) {
-			return a_operation(a_error);
-		}
-
-		auto completion = std::make_shared<StudioOperationCompletion>();
-		if (!TryQueueNativeDrain([
-				operation = std::move(a_operation), completion]() mutable {
-				{
-					std::scoped_lock lock{ completion->mutex };
-					if (completion->cancelled) return;
-					completion->started = true;
-				}
-
-				std::string error;
-				bool result{};
-				if (!ReadNativeDrainContext().OwnsDrain()) {
-					error = "Suit Protocol rejected a Studio operation outside the native task drain";
-				} else {
-					try {
-						result = operation(error);
-					} catch (const std::exception& exception) {
-						error = std::string{ "Studio helmet-preview operation failed: " } +
-							exception.what();
-					} catch (...) {
-						error = "Studio helmet-preview operation failed unexpectedly";
-					}
-				}
-				{
-					std::scoped_lock lock{ completion->mutex };
-					completion->result = result;
-					completion->error = std::move(error);
-					completion->done = true;
-				}
-				completion->ready.notify_one();
-			})) {
-			a_error = "Suit Protocol could not queue the Studio operation on the native task drain";
-			return false;
-		}
-
-		std::unique_lock lock{ completion->mutex };
-		if (!completion->ready.wait_for(lock, std::chrono::seconds{ 2 }, [&]() {
-				return completion->done;
-			})) {
-			if (!completion->started) {
-				completion->cancelled = true;
-				a_error = "Suit Protocol timed out waiting for the native task drain";
-				return false;
-			}
-			// Once an engine mutation has started, preserve the synchronous API
-			// contract instead of reporting failure while it completes later.
-			completion->ready.wait(lock, [&]() { return completion->done; });
-		}
-		a_error = std::move(completion->error);
-		return completion->result;
-	}
-
-	bool RuntimeService::BeginStudioHelmetPreview(
-		const Studio::Setup& a_setup, std::string& a_error)
-	{
-		ValidatedStudioPreviewSetup setup;
-		if (!ValidateStudioPreviewSetup(a_setup, setup, a_error)) {
-			return false;
-		}
-		return InvokeStudioOperation([
-			this, setup = std::move(setup)](std::string& error) {
-				return BeginStudioHelmetPreviewOnMainThread(setup, error);
-			}, a_error);
-	}
-
-	bool RuntimeService::BeginStudioHelmetPreviewOnMainThread(
-		const ValidatedStudioPreviewSetup& a_setup, std::string& a_error)
-	{
-		std::scoped_lock lock{ _protocolLock };
-		if (!_initialized || !_runtime || !_protocol) {
-			a_error = "Suit Protocol is not initialized";
-			return false;
-		}
-		const auto status = _protocol->GetStatus();
-		if (status.active || status.pending || status.helmetHoldSceneHandle != 0) {
-			a_error = "Suit Protocol is already running a non-Studio helmet transition";
-			return false;
-		}
-		InterruptReason reason = InterruptReason::kLoading;
-		if (!_runtime->PlayerAvailableForTransition(0, reason)) {
-			a_error = "The player is unavailable for a Studio helmet preview";
-			return false;
-		}
-		if (!_runtime->HasEquippedHelmet()) {
-			a_error = "The player has no equipped helmet to preview";
-			return false;
-		}
-		if (IsExposed(_environmentClass)) {
-			a_error = "Studio helmet preview is unavailable in confirmed exposure";
-			return false;
-		}
-		if (_studioPreview.active) {
-			StopStudioHelmetPreviewOnMainThread();
-		}
-		_studioPreview = {
-			.active = true,
-			.visualSealed = _runtime->VisualSealed(),
-			.stowedVisible = _runtime->StowedHelmetDesired(),
-			.expiresAt = NowSeconds() +
-				static_cast<double>(a_setup.leaseMs) / 1000.0,
-			.identity = _runtime->ReadEnvironmentIdentity()
-		};
-		_runtime->SetStudioAttachments(a_setup);
-		REX::INFO("[Studio] helmet-preview lease started");
-		return true;
-	}
-
-	bool RuntimeService::ApplyStudioHelmetState(
-		Studio::HelmetState a_state, std::string& a_error)
-	{
-		if (a_state != Studio::HelmetState::kEquipped &&
-			a_state != Studio::HelmetState::kHeld &&
-			a_state != Studio::HelmetState::kStowed) {
-			a_error = "Studio requested an invalid helmet state";
-			return false;
-		}
-		return InvokeStudioOperation([this, a_state](std::string& error) {
-			return ApplyStudioHelmetStateOnMainThread(a_state, error);
-		}, a_error);
-	}
-
-	bool RuntimeService::ApplyStudioHelmetStateOnMainThread(
-		Studio::HelmetState a_state, std::string& a_error)
-	{
-		std::scoped_lock lock{ _protocolLock };
-		if (!_studioPreview.active || !_runtime) {
-			a_error = "No Suit Protocol Studio preview lease is active";
-			return false;
-		}
-		if (IsExposed(_environmentClass)) {
-			a_error = "Studio helmet preview ended because the environment is exposed";
-			StopStudioHelmetPreviewOnMainThread();
-			return false;
-		}
-		switch (a_state) {
-		case Studio::HelmetState::kEquipped:
-			_runtime->SetStowedHelmetVisible(false);
-			_runtime->SetVisualSealed(true);
-			break;
-		case Studio::HelmetState::kHeld:
-			_runtime->SetStowedHelmetVisible(false);
-			_runtime->SetVisualSealed(false);
-			break;
-		case Studio::HelmetState::kStowed:
-			_runtime->SetVisualSealed(false);
-			_runtime->SetStowedHelmetVisible(true);
-			break;
-		default:
-			a_error = "Studio requested an invalid helmet state";
-			return false;
-		}
-		return true;
-	}
-
-	bool RuntimeService::RenewStudioHelmetPreview(
-		std::uint32_t a_leaseMs, std::string& a_error)
-	{
-		if (!ValidateStudioPreviewLease(a_leaseMs, a_error)) {
-			return false;
-		}
-		return InvokeStudioOperation([this, a_leaseMs](std::string& error) {
-			return RenewStudioHelmetPreviewOnMainThread(a_leaseMs, error);
-		}, a_error);
-	}
-
-	bool RuntimeService::RenewStudioHelmetPreviewOnMainThread(
-		std::uint32_t a_leaseMs, std::string& a_error)
-	{
-		std::scoped_lock lock{ _protocolLock };
-		if (!_studioPreview.active) {
-			a_error = "No Suit Protocol Studio preview lease is active";
-			return false;
-		}
-		_studioPreview.expiresAt = NowSeconds() +
-			static_cast<double>(a_leaseMs) / 1000.0;
-		return true;
-	}
-
-	void RuntimeService::StopStudioHelmetPreview()
-	{
-		std::string error;
-		if (!InvokeStudioOperation([this](std::string&) {
-				StopStudioHelmetPreviewOnMainThread();
-				return true;
-			}, error) && !error.empty()) {
-			REX::WARN("[Studio] failed to stop helmet-preview lease: {}", error);
-		}
-	}
-
-	void RuntimeService::StopStudioHelmetPreviewOnMainThread()
-	{
-		std::scoped_lock lock{ _protocolLock };
-		if (!_studioPreview.active || !_runtime) return;
-		const auto snapshot = _studioPreview;
-		_studioPreview = {};
-		_runtime->ClearStudioAttachments();
-		_runtime->SetVisualSealed(snapshot.visualSealed);
-		_runtime->SetStowedHelmetVisible(snapshot.stowedVisible);
-		REX::INFO("[Studio] helmet-preview lease restored the prior presentation");
-	}
-
 	void RuntimeService::LogProtocolDiagnostics()
 	{
 		const auto status = _protocol->GetStatus();
@@ -719,7 +441,7 @@ namespace SuitProtocol
 		const auto ownedSceneHandle = status.sceneHandle != 0 ?
 			status.sceneHandle : status.helmetHoldSceneHandle;
 		const bool available = _runtime->PlayerAvailableForTransition(
-			ownedSceneHandle, blocker, _osfOverlayOwner != 0);
+			ownedSceneHandle, blocker);
 		const bool animationAvailable = _runtime->AnimationAvailable();
 		if (!available && blocker == InterruptReason::kMenu) {
 			_protocolDiagnosticsFollowup = true;
@@ -848,7 +570,7 @@ namespace SuitProtocol
 				.priority = Priority::kCritical,
 				.style = AnimationStyle::kFull
 			});
-		} else if (environmentChanged && !_studioPreview.active &&
+		} else if (environmentChanged &&
 			IsBreathable(_environmentClass) &&
 			_environmentSource != EnvironmentSource::kVanillaPolicy) {
 			SubmitAutomaticSafeUnseal();
@@ -1030,6 +752,10 @@ namespace SuitProtocol
 						REX::INFO("[Command] discarded stale or lifecycle-blocked reconciliation");
 						return;
 					}
+					if (!a_acceptGameplayCommands) {
+						_needsReconcile = true;
+						return;
+					}
 					ExecuteReconciliation(value.origin);
 				} else if constexpr (std::is_same_v<T, Action>) {
 					const bool diagnostic = value == Action::kHelmetDiagnostics ||
@@ -1066,6 +792,10 @@ namespace SuitProtocol
 	{
 		switch (a_action) {
 		case Action::kToggle: {
+			if (!_runtime->HasEquippedHelmet()) {
+				_runtime->Notify("EQUIP A HELMET FIRST");
+				break;
+			}
 			const auto status = _protocol->GetStatus();
 			const auto target = IsSealed(status.desired) ?
 				TargetState::kUnsealed : TargetState::kSealed;
@@ -1085,7 +815,7 @@ namespace SuitProtocol
 			if (status.helmetHoldSceneHandle == 0) {
 				InterruptReason reason = InterruptReason::kLoading;
 				if (!_runtime->PlayerAvailableForTransition(
-						0, reason, _osfOverlayOwner != 0)) {
+						0, reason)) {
 					REX::INFO("[Command] helmet hold rejected: {}",
 						EnumName(reason, kInterruptReasonNames));
 					_runtime->Notify("HANDS BUSY");
@@ -1093,6 +823,27 @@ namespace SuitProtocol
 				}
 			}
 			(void) _protocol->ToggleHelmetHold();
+			break;
+		}
+		case Action::kLinRemovalPreview: {
+			const auto status = _protocol->GetStatus();
+			if (status.phase != Phase::kSealed || status.active || status.pending ||
+				status.helmetHoldSceneHandle != 0 || !_runtime->VisualSealed()) {
+				_runtime->Notify("SEAL HELMET BEFORE REMOVAL PREVIEW");
+				break;
+			}
+			if (_runtime->EquippedHelmetForm() != 0x001E2B17) {
+				_runtime->Notify("EQUIP CONSTELLATION HELMET FOR THIS PREVIEW");
+				break;
+			}
+			REX::INFO("[Command] Lin removal preview through protocol lifecycle");
+			_protocol->Submit(Request{
+				.target = TargetState::kUnsealed,
+				.reason = RequestReason::kManual,
+				.priority = Priority::kHigh,
+				.style = AnimationStyle::kFull,
+				.sceneOverride = "suitprotocol.preview.lin_removal"
+			});
 			break;
 		}
 		case Action::kShipExitIntent:
@@ -1132,32 +883,9 @@ namespace SuitProtocol
 
 	void RuntimeService::Tick()
 	{
-		if (!_protocol || !_runtime) {
-			return;
-		}
-		if (!_gameVersionVerified) {
-			if (!g_nativeDrainRejectionLogged.exchange(true, std::memory_order_acq_rel)) {
-				REX::CRITICAL(
-					"[Runtime] refusing protocol Tick: native task-drain ownership is unverified on this game version");
-			}
-			return;
-		}
-		const auto drain = ReadNativeDrainContext();
-		if (!drain.OwnsDrain()) {
-			if (!g_nativeDrainRejectionLogged.exchange(true, std::memory_order_acq_rel)) {
-				REX::CRITICAL(
-					"[Runtime] refusing protocol Tick outside native task drain "
-					"tid={} ownerTid={} enabled={}",
-					drain.currentThreadID, drain.ownerThreadID, drain.queueEnabled);
-			}
-			return;
-		}
-		if (!g_nativeDrainProofLogged.exchange(true, std::memory_order_acq_rel)) {
-			REX::INFO(
-				"[Runtime] first verified native-drain protocol tick "
-				"tid={} ownerTid={} enabled=true",
-				drain.currentThreadID, drain.ownerThreadID);
-		}
+		const auto* main = RE::Main::GetSingleton();
+		if (!main || main->quitGame || main->resetGame) return;
+		if (!_initialized && !InitializeOnFrame()) return;
 		if (_runtime->EngineMutationBlocked()) {
 			_environmentReportsAccepted.store(false, std::memory_order_release);
 			return;
@@ -1167,13 +895,11 @@ namespace SuitProtocol
 		profiler.BeginFrame();
 		const double nowSeconds = NowSeconds();
 
-		const bool animationAvailable = _runtime->AnimationAvailable();
-		if (animationAvailable && _osfOverlayOwner == 0) {
-			(void) RegisterOSFOverlayEvents();
-		}
-		if (animationAvailable && _osfSceneEventToken == 0) {
+		const bool animationReady = _runtime->AnimationAvailable();
+		if (animationReady && _osfSceneEventToken == 0) {
 			(void) RegisterOSFNativeEvents();
 		}
+		const bool animationAvailable = animationReady && _osfSceneEventToken != 0;
 		bool loading{ false };
 		EnvironmentIdentity environmentIdentity;
 		std::optional<EnvironmentProbe> environmentProbe;
@@ -1207,17 +933,16 @@ namespace SuitProtocol
 		const auto commandEpoch = _commandEpoch.load(std::memory_order_acquire);
 
 		std::scoped_lock lock{ _protocolLock };
-		const bool previewWasActive = _studioPreview.active;
-		if (previewWasActive) {
-			InterruptReason reason = InterruptReason::kLoading;
-			if (NowSeconds() >= _studioPreview.expiresAt ||
-				loading ||
-				(!loading && environmentIdentity != _studioPreview.identity) ||
-				!_runtime->PlayerAvailableForTransition(0, reason)) {
-				REX::WARN(
-					"[Studio] helmet-preview lease expired or crossed a player/loading boundary");
-				StopStudioHelmetPreviewOnMainThread();
-			}
+		if (_worldResetPending.exchange(false, std::memory_order_acq_rel)) {
+			_protocol->ResetForLoad();
+			_runtime->ResetHairVisibilityForLoad();
+			_runtime->DestroyProxy();
+			ResetEnvironmentEvidence();
+			_needsReconcile = true;
+		}
+		if (_needsReconcile && !loading) {
+			ExecuteReconciliation(ReconcileOrigin::kLoad);
+			_needsReconcile = false;
 		}
 		if (loading) {
 			// Advance the report generation on every loading frame, even when
@@ -1229,25 +954,12 @@ namespace SuitProtocol
 		}
 		{
 			FrameProfiler::Scope scope{ profiler, PerfZone::kDrainCommands };
-			DrainCommands(!loading, !loading && !previewWasActive, commandEpoch);
-		}
-		if (_studioPreview.active && IsExposed(_environmentClass)) {
-			REX::WARN("[Studio] ending helmet-preview lease for confirmed exposure");
-			StopStudioHelmetPreviewOnMainThread();
+			DrainCommands(!loading, !loading, commandEpoch);
 		}
 		{
 			FrameProfiler::Scope scope{ profiler, PerfZone::kProxyMaintenance };
 			_runtime->TickProxyMaintenance(loading);
 		}
-		if (_studioPreview.active) {
-			profiler.EndFrame();
-			return;
-		}
-		if (const auto effect = _runtime->TickOverlayRoute(nowSeconds);
-			effect.type != OverlayRouteEffectType::kNone) {
-			(void)ApplyOverlayEffect(effect);
-		}
-
 		auto* player = RE::PlayerCharacter::GetSingleton();
 		if (loading) {
 			_activity.Reset();
@@ -1263,7 +975,7 @@ namespace SuitProtocol
 		{
 			FrameProfiler::Scope scope{ profiler, PerfZone::kAvailabilityCheck };
 			stable = _runtime->PlayerAvailableForTransition(
-				ownedSceneHandle, unavailableReason, _osfOverlayOwner != 0);
+				ownedSceneHandle, unavailableReason);
 		}
 		if ((status.active || status.helmetHoldSceneHandle != 0) && !stable) {
 			_protocol->Interrupt(unavailableReason, false);
@@ -1329,6 +1041,10 @@ namespace SuitProtocol
 			});
 		}
 
+		{
+			FrameProfiler::Scope scope{ profiler, PerfZone::kHairMaintenance };
+			_runtime->TickHairVisibility(loading);
+		}
 		const double frameMs = profiler.EndFrame();
 		if (frameMs >= profiler.SpikeThresholdMs()) {
 			REX::INFO("[Perf] slow frame: {}", profiler.FormatLastFrame());
@@ -1355,17 +1071,6 @@ namespace SuitProtocol
 		return _osfSceneEventToken != 0;
 	}
 
-	bool RuntimeService::RegisterOSFOverlayEvents()
-	{
-		_osfOverlayOwner = _runtime->RegisterOverlayEventCallback(
-			&RuntimeService::OnOSFOverlayEvent, this);
-		if (_osfOverlayOwner != 0) {
-			REX::INFO("[Runtime] registered OSF overlay owner (token {:#018x})",
-				_osfOverlayOwner);
-		}
-		return _osfOverlayOwner != 0;
-	}
-
 	void RuntimeService::OnOSFSceneEvent(
 		const OSF::API::OSFSceneEvent* a_event, void* a_context)
 	{
@@ -1373,14 +1078,19 @@ namespace SuitProtocol
 			!a_context) {
 			return;
 		}
-		static_cast<RuntimeService*>(a_context)->HandleOSFSceneEvent(*a_event);
+		try {
+			static_cast<RuntimeService*>(a_context)->HandleOSFSceneEvent(*a_event);
+		} catch (...) {
+			REX::ERROR("[Runtime] helmet scene callback failed");
+		}
 	}
 
 	void RuntimeService::HandleOSFSceneEvent(
 		const OSF::API::OSFSceneEvent& a_event)
 	{
 		std::scoped_lock lock{ _protocolLock };
-		if (!_protocol) {
+		if (!_protocol || _worldResetPending.load(std::memory_order_acquire) ||
+			_needsReconcile || _runtime->EngineMutationBlocked()) {
 			return;
 		}
 		if (a_event.eventType == OSF::API::SceneEventType::kCue) {
@@ -1390,50 +1100,6 @@ namespace SuitProtocol
 			OSF::API::SceneEventType::kSceneEnd) {
 			_protocol->OnSceneEnd(a_event.sceneHandle, a_event.result == 0);
 		}
-	}
-
-	bool RuntimeService::OnOSFOverlayEvent(
-		const OSF::API::OSFOverlayEvent* a_event, void* a_context)
-	{
-		if (!a_event || a_event->size < sizeof(OSF::API::OSFOverlayEvent) || !a_context) {
-			return false;
-		}
-		return static_cast<RuntimeService*>(a_context)->HandleOSFOverlayEvent(*a_event);
-	}
-
-	bool RuntimeService::HandleOSFOverlayEvent(
-		const OSF::API::OSFOverlayEvent& a_event)
-	{
-		std::scoped_lock lock{ _protocolLock };
-		if (!_protocol || !_runtime) return false;
-		const auto effect = _runtime->ConsumeOverlayEvent(a_event, NowSeconds());
-		return ApplyOverlayEffect(effect);
-	}
-
-	bool RuntimeService::ApplyOverlayEffect(const OverlayRouteEffect& a_effect)
-	{
-		if (!_protocol) return false;
-		switch (a_effect.type) {
-		case OverlayRouteEffectType::kNone:
-			return false;
-		case OverlayRouteEffectType::kCue:
-			_protocol->OnCue(a_effect.handle, a_effect.value);
-			return true;
-		case OverlayRouteEffectType::kCommit:
-			if (a_effect.value.empty()) return false;
-			_protocol->OnCue(a_effect.handle, a_effect.value);
-			_protocol->OnCue(a_effect.handle, "suitprotocol.transition.commit");
-			return true;
-		case OverlayRouteEffectType::kComplete:
-			_protocol->OnSceneEnd(a_effect.handle, true);
-			return true;
-		case OverlayRouteEffectType::kFailed:
-			_protocol->OnSceneEnd(a_effect.handle, false);
-			return true;
-		case OverlayRouteEffectType::kRequestStation:
-			return false;
-		}
-		return false;
 	}
 
 	RE::BSEventNotifyControl RuntimeService::ProcessEvent(

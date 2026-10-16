@@ -1,6 +1,7 @@
 #include "pch.h"
 
 #include "Util/SceneGraph.h"
+#include "Core/ExclusiveVisibilityParents.h"
 
 #include "Util/StarfieldRuntime.h"
 
@@ -46,6 +47,9 @@ namespace OSF::RE
         constexpr std::uint64_t kIdSetAt = 147174;            // 0x2BD1820
         constexpr std::uint64_t kIdDetachChildOut = 147178;   // 0x2BD1B20
         constexpr std::uint64_t kIdDetachChild = 147177;      // 0x2BD1AD0
+        constexpr std::uint64_t kIdNiAVObjectVtbl = 497991;   // 0x4EEFED8
+        constexpr std::uint64_t kIdSetAppCulled = 147242;     // 0x2BD4FF0
+        constexpr std::uint64_t kIdSetAppCulledImpl = 147241; // 0x2BD4F00
 
         constexpr std::size_t kNiNodeSize = 0x150;
         constexpr std::uint16_t kDetachedIndex = 0xFFFF;
@@ -55,6 +59,7 @@ namespace OSF::RE
         using DetachChildOutFn = void (*)(void* a_node, void* a_child, void** a_out);
         using DeleteThisFn = void (*)(void* a_obj);
         using GetRttiFn = void* (*)(void* a_obj);
+        using SetAppCulledFn = void (*)(void* a_obj, bool a_culled);
 
         struct Resolved
         {
@@ -63,6 +68,7 @@ namespace OSF::RE
             std::uintptr_t niNodeVtbl{ 0 };
             std::uintptr_t attachChild{ 0 };
             std::uintptr_t detachChildOut{ 0 };
+            std::uintptr_t setAppCulled{ 0 };
             const void* niNodeRtti{ nullptr };  // canonical NiRTTI for the chain walk
             std::uintptr_t textBegin{ 0 };
             std::uintptr_t textEnd{ 0 };
@@ -190,11 +196,42 @@ namespace OSF::RE
                 return;
             }
 
+            // 1.16.244 static proof: vslot 0x1E8 -> (this, bool) wrapper,
+            // which sets r8=false and tail-calls the visibility worker. The
+            // worker changes APP_CULLED, visits vslot 0x1E0 on the subtree
+            // (BSGeometry updates renderer flag 4), then dirties ancestors.
+            // A raw flags write skips those renderer side effects.
+            r.setAppCulled = resolve(kIdSetAppCulled);
+            const auto cullImpl = resolve(kIdSetAppCulledImpl);
+            const auto avVtbl = resolve(kIdNiAVObjectVtbl);
+            std::uintptr_t cullSlot{};
+            constexpr std::array<std::uint8_t, 4> thunkPrefix{ 0x45, 0x33, 0xC0, 0xE9 };
+            constexpr std::array<std::uint8_t, 20> implPrefix{
+                0x40, 0x53, 0x48, 0x83, 0xEC, 0x30, 0x0F, 0xB6, 0x81, 0x18,
+                0x01, 0x00, 0x00, 0x48, 0x8B, 0xD9, 0x24, 0x01, 0x3A, 0xC2
+            };
+            std::int32_t displacement{};
+            if (!InImage(r, r.setAppCulled) || !InImage(r, cullImpl) ||
+                !Util::SafeReadQword(avVtbl + 0x1E8, cullSlot) || cullSlot != r.setAppCulled ||
+                !Util::IsReadableRange(r.setAppCulled, 8) ||
+                !Util::IsReadableRange(cullImpl, implPrefix.size()) ||
+                std::memcmp(reinterpret_cast<const void*>(r.setAppCulled), thunkPrefix.data(), thunkPrefix.size()) != 0 ||
+                std::memcmp(reinterpret_cast<const void*>(cullImpl), implPrefix.data(), implPrefix.size()) != 0) {
+                r.detail = "native visibility setter contract mismatch";
+                return;
+            }
+            std::memcpy(&displacement, reinterpret_cast<const void*>(r.setAppCulled + 4), sizeof(displacement));
+            if (r.setAppCulled + 8 + displacement != cullImpl) {
+                r.detail = "native visibility thunk target mismatch";
+                return;
+            }
+
             r.ok = true;
             r.detail = std::format(
-                "ok: NiNode vtbl=0x{:X} AttachChild=0x{:X} DetachChild(out)=0x{:X} rtti=0x{:X}",
+                "ok: NiNode vtbl=0x{:X} AttachChild=0x{:X} DetachChild(out)=0x{:X} rtti=0x{:X} SetAppCulled=0x{:X}",
                 Util::ToRva(r.niNodeVtbl), Util::ToRva(r.attachChild),
-                Util::ToRva(r.detachChildOut), Util::ToRva(Addr(r.niNodeRtti)));
+                Util::ToRva(r.detachChildOut), Util::ToRva(Addr(r.niNodeRtti)),
+                Util::ToRva(r.setAppCulled));
         }
 
         [[nodiscard]] const Resolved& Resolve()
@@ -391,6 +428,176 @@ namespace OSF::RE
             return nullptr;
         }
         return reinterpret_cast<::RE::NiNode*>(parent);
+    }
+
+    namespace
+    {
+        // Live, retained graph snapshots run in the engine frame drain. Keep
+        // guarded reads and image/RTTI checks, but do not call VirtualQuery for
+        // each field: that diagnostic path stalled the game for 160-804 ms per
+        // hair tick. SEH helpers contain only POD, never owning C++ objects.
+        [[nodiscard]] bool ReadSnapshotObject(const Resolved& a_r,
+            const void* a_object, bool& a_isNode)
+        {
+            a_isNode = false;
+            if (!a_object) return false;
+            __try {
+                const auto vtbl = *reinterpret_cast<const std::uintptr_t*>(a_object);
+                if (!InImage(a_r, vtbl)) return false;
+                const auto getRtti = *reinterpret_cast<const std::uintptr_t*>(vtbl + kSlotGetRtti);
+                if (!InImage(a_r, getRtti)) return false;
+                auto rtti = Addr(reinterpret_cast<GetRttiFn>(getRtti)(const_cast<void*>(a_object)));
+                for (int i = 0; i < 32 && rtti != 0; ++i) {
+                    if (!InImage(a_r, rtti)) return false;
+                    if (rtti == Addr(a_r.niNodeRtti)) {
+                        a_isNode = true;
+                        return true;
+                    }
+                    rtti = *reinterpret_cast<const std::uintptr_t*>(rtti + 8);
+                }
+                return rtti == 0;
+            } __except (EXCEPTION_EXECUTE_HANDLER) {
+                return false;
+            }
+        }
+
+        [[nodiscard]] bool ReadSnapshotChildren(const void* a_node,
+            std::array<std::uintptr_t, 512>& a_children, std::uint16_t& a_size)
+        {
+            __try {
+                const auto node = Addr(a_node);
+                const auto base = *reinterpret_cast<const std::uintptr_t*>(node + kChildrenBase);
+                const auto size = *reinterpret_cast<const std::uint16_t*>(node + kChildrenSize);
+                const auto maxSize = *reinterpret_cast<const std::uint16_t*>(node + kChildrenMax);
+                if (size > maxSize || size > a_children.size() || (size && !base)) return false;
+                if (size) std::memcpy(a_children.data(), reinterpret_cast<const void*>(base), size * sizeof(void*));
+                a_size = size;
+                return true;
+            } __except (EXCEPTION_EXECUTE_HANDLER) {
+                return false;
+            }
+        }
+
+        [[nodiscard]] void* ReadSnapshotParent(const void* a_object)
+        {
+            __try {
+                return *reinterpret_cast<void* const*>(Addr(a_object) + kParent);
+            } __except (EXCEPTION_EXECUTE_HANDLER) {
+                return nullptr;
+            }
+        }
+    }
+
+    bool CollectObjects(::RE::NiAVObject* a_root,
+        std::vector<::RE::NiPointer<::RE::NiAVObject>>& a_objects)
+    {
+        a_objects.clear();
+        const auto& r = Resolve();
+        if (!r.ok || !a_root) return false;
+        bool rootIsNode{};
+        if (!ReadSnapshotObject(r, a_root, rootIsNode)) return false;
+        struct PendingObject
+        {
+            ::RE::NiPointer<::RE::NiAVObject> object;
+            bool isNode;
+        };
+        std::vector<PendingObject> pending;
+        pending.push_back({ ::RE::NiPointer<::RE::NiAVObject>{ a_root }, rootIsNode });
+        std::array<std::uintptr_t, 512> children{};
+        while (!pending.empty()) {
+            auto entry = std::move(pending.back());
+            pending.pop_back();
+            auto& object = entry.object;
+            if (a_objects.size() >= 512) {
+                a_objects.clear();
+                return false;
+            }
+            // Also refuses cycles/duplicate children in a malformed subtree.
+            if (std::ranges::any_of(a_objects, [&](const auto& seen) { return seen.get() == object.get(); })) {
+                a_objects.clear();
+                return false;
+            }
+            a_objects.push_back(object);
+            if (!entry.isNode) continue;
+            std::uint16_t childCount{};
+            if (!ReadSnapshotChildren(object.get(), children, childCount)) {
+                a_objects.clear();
+                return false;
+            }
+            for (std::uint16_t i = 0; i < childCount; ++i) {
+                const auto child = children[i];
+                if (!child) continue;
+                auto* pointer = reinterpret_cast<::RE::NiAVObject*>(child);
+                bool isNode{};
+                if (!ReadSnapshotObject(r, pointer, isNode) ||
+                    pending.size() + a_objects.size() >= 512) {
+                    a_objects.clear();
+                    return false;
+                }
+                pending.push_back({ ::RE::NiPointer<::RE::NiAVObject>{ pointer }, isNode });
+            }
+        }
+        return true;
+    }
+
+    void AppendExclusiveParents(::RE::NiAVObject* a_root,
+        std::vector<::RE::NiPointer<::RE::NiAVObject>>& a_objects)
+    {
+        const auto& r = Resolve();
+        if (!r.ok || !a_root) return;
+        using Ref = ::RE::NiPointer<::RE::NiAVObject>;
+        SuitProtocol::AppendExclusiveVisibilityParents(a_objects, Ref{ a_root },
+            [&](const Ref& object) -> Ref {
+                auto* parent = static_cast<::RE::NiAVObject*>(ReadSnapshotParent(object.get()));
+                bool isNode{};
+                if (!parent || parent == a_root || !ReadSnapshotObject(r, parent, isNode) ||
+                    !isNode || !IsInSubtree(parent, a_root)) return {};
+                return Ref{ parent };
+            },
+            [&](const Ref& parent, const auto& selected) {
+                std::array<std::uintptr_t, 512> children{};
+                std::uint16_t count{};
+                if (!ReadSnapshotChildren(parent.get(), children, count)) return false;
+                bool foundChild = false;
+                for (std::uint16_t i = 0; i < count; ++i) {
+                    if (!children[i]) continue;
+                    foundChild = true;
+                    if (std::ranges::none_of(selected, [&](const Ref& object) {
+                        return Addr(object.get()) == children[i];
+                    })) return false;
+                }
+                return foundChild;
+            });
+    }
+
+    bool IsInSubtree(::RE::NiAVObject* a_object, ::RE::NiAVObject* a_root)
+    {
+        const auto& r = Resolve();
+        if (!r.ok || !a_object || !a_root) return false;
+        __try {
+            auto current = Addr(a_object);
+            for (int i = 0; current && i < kMaxAncestorHops; ++i) {
+                if (current == Addr(a_root)) return true;
+                if (!InImage(r, *reinterpret_cast<const std::uintptr_t*>(current))) return false;
+                current = *reinterpret_cast<const std::uintptr_t*>(current + kParent);
+            }
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+            return false;
+        }
+        return false;
+    }
+
+    bool SetAppCulled(::RE::NiAVObject* a_object, bool a_culled)
+    {
+        const auto& r = Resolve();
+        if (!r.ok || !r.setAppCulled || !a_object) return false;
+        bool isNode{};
+        if (!ReadSnapshotObject(r, a_object, isNode)) return false;
+        // The caller retains the object and owns the frame-drain context.
+        // Do not pre-write the bit: the native function returns early when
+        // the requested bit already matches, skipping renderer propagation.
+        reinterpret_cast<SetAppCulledFn>(r.setAppCulled)(a_object, a_culled);
+        return ((a_object->flags & 1ULL) != 0) == a_culled;
     }
 
     static std::uint16_t GetChildIndex(::RE::NiAVObject* a_obj)

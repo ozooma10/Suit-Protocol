@@ -323,13 +323,7 @@ namespace SuitProtocol
 					_osf->GetInterfaceVersion());
 			}
 		}
-		if (!_overlay) {
-			_overlay = OSF::API::RequestOverlayAPI();
-			if (_overlay) {
-				REX::INFO("[Runtime] OSF Animation overlay API connected (ABI {:#x})",
-					_overlay->GetInterfaceVersion());
-			}
-		}
+
 	}
 
 	std::uint64_t StarfieldRuntime::RegisterSceneEventCallback(
@@ -339,24 +333,6 @@ namespace SuitProtocol
 		AcquireOSF();
 		return _osf ? _osf->RegisterSceneEventCallback(
 			a_callback, a_context, a_sceneFilter, a_eventMask) : 0;
-	}
-
-	std::uint64_t StarfieldRuntime::RegisterOverlayEventCallback(
-		OSF::API::OSFOverlayCallback a_callback, void* a_context)
-	{
-		AcquireOSF();
-		if (_overlayOwner != 0) return _overlayOwner;
-		if (!_overlay || !_overlay->IsReady()) return 0;
-		if (_overlayOwnerRetryFrames != 0) {
-			--_overlayOwnerRetryFrames;
-			return 0;
-		}
-		_overlayOwner = _overlay->AcquireOwner("suit-protocol", a_callback, a_context);
-		if (_overlayOwner == 0) {
-			_overlayOwnerRetryFrames = 300;
-			REX::WARN("[Runtime] OSF overlay owner registration failed; retrying after backoff");
-		}
-		return _overlayOwner;
 	}
 
 	void StarfieldRuntime::LoadHelmetProfiles()
@@ -566,8 +542,7 @@ namespace SuitProtocol
 	bool StarfieldRuntime::AnimationAvailable()
 	{
 		AcquireOSF();
-		return (_overlay && _overlay->IsReady()) ||
-			(_osf && _osf->IsReady());
+		return _osf && _osf->IsReady();
 	}
 
 	bool StarfieldRuntime::EngineMutationBlocked() const noexcept
@@ -583,8 +558,7 @@ namespace SuitProtocol
 	}
 
 	bool StarfieldRuntime::PlayerAvailableForTransition(
-		std::int32_t a_ownSceneHandle, InterruptReason& a_reason,
-		bool a_allowSceneSuspension)
+		std::int32_t a_ownSceneHandle, InterruptReason& a_reason)
 	{
 		auto* player = RE::PlayerCharacter::GetSingleton();
 		if (!player || IsLoading() || !ResolvePlayerRoot()) {
@@ -632,7 +606,7 @@ namespace SuitProtocol
 		}
 
 		AcquireOSF();
-		if (!a_allowSceneSuspension && _osf && _osf->IsReady()) {
+		if (_osf && _osf->IsReady()) {
 			const auto scene = _osf->GetSceneForActor(player);
 			if (scene != 0 && scene != a_ownSceneHandle) {
 				a_reason = InterruptReason::kExternalScene;
@@ -785,33 +759,16 @@ namespace SuitProtocol
 		return ResolveEquippedHelmet() != nullptr;
 	}
 
-	bool StarfieldRuntime::StowedHelmetDesired() const noexcept
-	{
-		return _stowedHelmetDesired;
-	}
-
-	void StarfieldRuntime::SetStudioAttachments(const ValidatedStudioPreviewSetup& a_setup)
-	{
-		_studioStowOverride = a_setup.stowed;
-		_studioHandoffOverride = a_setup.handoff;
-		_studioHandoffHoldMs = a_setup.handoffHoldMs;
-		_studioHandoffSettleMs = a_setup.handoffSettleMs;
-	}
-
-	void StarfieldRuntime::ClearStudioAttachments()
-	{
-		_studioStowOverride.reset();
-		_studioHandoffOverride.reset();
-		_studioHandoffHoldMs = 0;
-		_studioHandoffSettleMs = 0;
-	}
-
 	void StarfieldRuntime::SetVisualSealed(bool a_sealed)
 	{
 		if (EngineMutationBlocked()) {
 			return;
 		}
 		if (_lastVisualSealed == a_sealed && VisualSealed() == a_sealed) {
+			if (a_sealed && _hairVisibility.Suppressed()) {
+				TickHairVisibility(false);
+				if (!EngineMutationBlocked()) _hairVisibility.HandOffToHelmet();
+			}
 			return;
 		}
 		auto* player = RE::PlayerCharacter::GetSingleton();
@@ -827,6 +784,40 @@ namespace SuitProtocol
 		player->SetActorValue(*_hideHelmetAV, a_sealed ? 0.0f : 1.0f);
 		_lastVisualSealed = a_sealed;
 		REX::DEBUG("[Runtime] helmet presentation -> {}", a_sealed ? "SEALED" : "UNSEALED");
+		// Catch synchronous hair exposure during the actor-value handoff.
+		if (_hairVisibility.Suppressed()) {
+			TickHairVisibility(false);
+			// The new native helmet state owns scalp/hood visibility. Do not
+			// restore the saved helmet-off appearance while that update settles.
+			if (a_sealed && !EngineMutationBlocked()) _hairVisibility.HandOffToHelmet();
+		}
+	}
+
+	void StarfieldRuntime::SetHairSuppressed(bool a_suppressed)
+	{
+		_hairVisibility.SetSuppressed(a_suppressed);
+		TickHairVisibility(false);
+	}
+
+	void StarfieldRuntime::ResetHairVisibilityForLoad()
+	{
+		_hairVisibility.ResetForLoad();
+	}
+
+	void StarfieldRuntime::TickHairVisibility(bool a_loading)
+	{
+		if (!_hairVisibility.HasWork()) return;
+		FrameProfiler::Scope scope{ GetFrameProfiler(), PerfZone::kHairUpdate };
+		if (EngineMutationBlocked()) return;
+		if (a_loading || IsLoading()) {
+			_hairVisibility.ResetForLoad();
+			return;
+		}
+		if (!_sceneGraphProxySupported) return;
+		auto root = ResolvePlayerRoot();
+		auto* player = RE::PlayerCharacter::GetSingleton();
+		if (!root || !player || EngineMutationBlocked()) return;
+		_hairVisibility.Tick(root, player->GetNPC(), ResolveEquippedHelmet());
 	}
 
 	RE::TESObjectARMO* StarfieldRuntime::ResolveEquippedHelmet() const
@@ -1108,126 +1099,6 @@ namespace SuitProtocol
 		return true;
 	}
 
-	std::int32_t StarfieldRuntime::StartOverlayRoute(
-		OverlayRouteIntent a_intent, std::string_view a_initialStation,
-		std::string_view a_destination)
-	{
-		AcquireOSF();
-		auto* player = RE::PlayerCharacter::GetSingleton();
-		if (!_overlay || !_overlay->IsReady() || _overlayOwner == 0 || !player) return 0;
-		if (_overlayFlow.PendingRetirement() != 0) {
-			REX::WARN("[Runtime] OSF overlay route start deferred until failed route retires");
-			return 0;
-		}
-
-		auto handle = _overlayFlow.Handle();
-		if (handle != 0) {
-			OSF::API::OSFOverlayRouteState state;
-			if (!_overlay->QueryRoute(handle, state) || state.actor != player) {
-				_overlayFlow.Reset();
-				handle = 0;
-			}
-		}
-		if (handle == 0) {
-			const auto begun = _overlay->BeginRoute(
-				_overlayOwner, player, _settings.helmetRoute.c_str(),
-				std::string(a_initialStation).c_str());
-			if (begun.routeHandle == 0 ||
-				begun.disposition == OSF::API::OverlayRequestDisposition::kRejected) {
-				REX::WARN("[Runtime] OSF overlay route '{}' start rejected (reason {})",
-					_settings.helmetRoute, static_cast<std::uint32_t>(begun.reason));
-				return 0;
-			}
-			handle = begun.routeHandle;
-		}
-
-		_overlayFlow.Begin(handle, a_intent);
-		std::uint64_t token = _overlayRequestToken++;
-		if (token == 0) token = _overlayRequestToken++;
-		const auto requested = _overlay->RequestStation(
-			handle, std::string(a_destination).c_str(), token);
-		if (requested.disposition == OSF::API::OverlayRequestDisposition::kRejected) {
-			REX::WARN("[Runtime] OSF overlay route '{}' request '{}' rejected (reason {})",
-				_settings.helmetRoute, a_destination,
-				static_cast<std::uint32_t>(requested.reason));
-			RetireOverlayRoute(handle, true);
-			return 0;
-		}
-		REX::INFO("[Runtime] OSF overlay route '{}' -> '{}' (handle {:#010x}, outcome {}, reason {})",
-			_settings.helmetRoute, a_destination, handle,
-			static_cast<std::uint32_t>(requested.disposition),
-			static_cast<std::uint32_t>(requested.reason));
-		return handle;
-	}
-
-	void StarfieldRuntime::RetireOverlayRoute(std::int32_t a_handle, bool a_endOSF)
-	{
-		_overlayFlow.Reset(a_handle);
-		if (a_endOSF && _overlay && a_handle != 0) {
-			(void)_overlay->EndRoute(a_handle, false);
-		}
-	}
-
-	OverlayRouteEffect StarfieldRuntime::ConsumeOverlayEvent(
-		const OSF::API::OSFOverlayEvent& a_event, double a_nowSeconds)
-	{
-		OverlayRouteEvent event;
-		event.handle = a_event.routeHandle;
-		event.marker = a_event.marker ? a_event.marker : "";
-		event.toStation = a_event.toStation ? a_event.toStation : "";
-		switch (a_event.type) {
-		case OSF::API::OverlayEventType::kCommit:
-			event.type = OverlayRouteEventType::kCommit;
-			break;
-		case OSF::API::OverlayEventType::kMarker:
-			event.type = OverlayRouteEventType::kMarker;
-			break;
-		case OSF::API::OverlayEventType::kReached:
-			event.type = OverlayRouteEventType::kReached;
-			break;
-		case OSF::API::OverlayEventType::kFailed:
-			event.type = OverlayRouteEventType::kFailed;
-			break;
-		default:
-			return {};
-		}
-		auto effect = _overlayFlow.OnEvent(event, a_nowSeconds);
-		return effect;
-	}
-
-	OverlayRouteEffect StarfieldRuntime::TickOverlayRoute(double a_nowSeconds)
-	{
-		if (const auto handle = _overlayFlow.PendingRetirement(); handle != 0) {
-			if (_overlayRetirementRetryFrames != 0) {
-				--_overlayRetirementRetryFrames;
-				return {};
-			}
-			bool retired = !_overlay || _overlay->EndRoute(handle, false);
-			if (!retired && _overlay) {
-				OSF::API::OSFOverlayRouteState state;
-				retired = !_overlay->QueryRoute(handle, state);
-			}
-			if (retired) {
-				_overlayFlow.CompleteRetirement(handle);
-				REX::INFO("[Runtime] retired failed OSF overlay route {:#010x}", handle);
-			} else {
-				_overlayRetirementRetryFrames = 30;
-			}
-		}
-		auto effect = _overlayFlow.Tick(a_nowSeconds);
-		if (effect.type != OverlayRouteEffectType::kRequestStation || !_overlay) return effect;
-		std::uint64_t token = _overlayRequestToken++;
-		if (token == 0) token = _overlayRequestToken++;
-		const auto requested = _overlay->RequestStation(
-			effect.handle, effect.value.c_str(), token);
-		if (requested.disposition != OSF::API::OverlayRequestDisposition::kRejected) return {};
-		const auto failedHandle = effect.handle;
-		REX::ERROR("[Runtime] OSF overlay Held continuation failed (reason {})",
-			static_cast<std::uint32_t>(requested.reason));
-		RetireOverlayRoute(failedHandle, true);
-		return { OverlayRouteEffectType::kFailed, failedHandle, {} };
-	}
-
 	std::int32_t StarfieldRuntime::StartPlayerScene(const std::string& a_scene)
 	{
 		AcquireOSF();
@@ -1260,17 +1131,13 @@ namespace SuitProtocol
 	std::int32_t StarfieldRuntime::StartTransition(
 		const Request& a_request)
 	{
-		const auto overlayHandle = StartOverlayRoute(
-			a_request.target == TargetState::kSealed ?
-				OverlayRouteIntent::kSeal : OverlayRouteIntent::kUnseal,
-			a_request.fromHelmetHold ? "held" :
-				(a_request.target == TargetState::kSealed ? "stowed" : "head"),
-			a_request.target == TargetState::kSealed ? "head" : "held");
-		if (overlayHandle != 0) return overlayHandle;
-
 		if (a_request.target == TargetState::kSealed) {
 			return StartPlayerScene(a_request.fromHelmetHold ?
 				_settings.sealFromHoldScene : _settings.sealScene);
+		}
+
+		if (!a_request.sceneOverride.empty()) {
+			return StartPlayerScene(a_request.sceneOverride);
 		}
 
 		if (a_request.reason != RequestReason::kManual) {
@@ -1288,19 +1155,11 @@ namespace SuitProtocol
 			return 0;
 		}
 
-		if (const auto handle = StartOverlayRoute(
-				OverlayRouteIntent::kHelmetHold, "stowed", "held"); handle != 0) {
-			return handle;
-		}
 		return StartPlayerScene(_settings.helmetHoldScene);
 	}
 
 	void StarfieldRuntime::StopTransition(std::int32_t a_handle)
 	{
-		if (a_handle != 0 && a_handle == _overlayFlow.Handle()) {
-			RetireOverlayRoute(a_handle, true);
-			return;
-		}
 		if (_osf && a_handle != 0) {
 			FrameProfiler::Scope scope{
 				GetFrameProfiler(), PerfZone::kSceneStop };
@@ -1348,7 +1207,7 @@ namespace SuitProtocol
 			return;
 		}
 		const auto& profile = ResolveProfile(_proxyHelmetForm);
-		(void) AttachProxy(_studioStowOverride.value_or(profile.stow), a_loading);
+		(void) AttachProxy(profile.stow, a_loading);
 	}
 
 	void StarfieldRuntime::TickStowHandoff(bool a_loading)
@@ -1362,10 +1221,10 @@ namespace SuitProtocol
 			return;
 		}
 		const auto& profile = ResolveProfile(_proxyHelmetForm);
-		const auto& handoff = _studioHandoffOverride.value_or(profile.handoff);
-		const auto& stow = _studioStowOverride.value_or(profile.stow);
-		const auto holdMilliseconds = _studioHandoffOverride ? _studioHandoffHoldMs : profile.handoffHoldMs;
-		const auto settleMilliseconds = _studioHandoffOverride ? _studioHandoffSettleMs : profile.handoffSettleMs;
+		const auto& handoff = profile.handoff;
+		const auto& stow = profile.stow;
+		const auto holdMilliseconds = profile.handoffHoldMs;
+		const auto settleMilliseconds = profile.handoffSettleMs;
 		if (handoff.node != stow.node || (holdMilliseconds == 0 && settleMilliseconds == 0)) {
 			if (handoff.node != stow.node) {
 				REX::WARN("[Proxy] handoff node '{}' differs from stow node '{}'; using immediate stow",
@@ -1566,14 +1425,14 @@ namespace SuitProtocol
 		}
 	}
 
-	// Live-apply of the OSF-UI-owned subset. Most fields are read per use and
+	// Live-apply of the OSF-Settings-owned subset. Most fields are read per use and
 	// need nothing but the assignment; one is edge-triggered and would leave
 	// the stow visibly wrong without explicit handling.
 	void StarfieldRuntime::ApplySettings(const LiveSettings& a_live)
 	{
 		const bool proxyWas = _settings.helmetProxyEnabled;
 
-		// Assigns only the OSF-UI-owned subset; the four load-time strings
+		// Assigns only the OSF-Settings-owned subset; the four load-time strings
 		// resolved at Initialize() are untouched by construction.
 		static_cast<LiveSettings&>(_settings) = a_live;
 
@@ -1595,6 +1454,8 @@ namespace SuitProtocol
 
 	void StarfieldRuntime::LogHelmetDiagnostics() const
 	{
+		REX::INFO("[Hair] diagnostic: suppression={} retainedVisibilityBits={} hoodVisibilityOverrides={}",
+			_hairVisibility.Suppressed(), _hairVisibility.OwnedCount(), _hairVisibility.HoodOwnedCount());
 		auto* player = RE::PlayerCharacter::GetSingleton();
 		std::size_t equippedArmorCount{};
 		if (player) {

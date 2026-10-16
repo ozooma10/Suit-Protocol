@@ -1,0 +1,125 @@
+{
+  "schemaVersion": 1,
+  "title": "Suit Protocol",
+  "description": "Manual helmet handling and optional Smart policy.",
+  "groups": {
+    "Helmet control": [
+      {
+        "key": "mode",
+        "type": "enum",
+        "default": "manual",
+        "options": {
+          "manual": "Manual",
+          "follow_game": "Smart"
+        },
+        "label": "Control mode",
+        "hint": "Manual uses your toggle; confirmed exposure still seals instantly. Smart also follows safe-area, combat, and ship-exit policy."
+      },
+      {
+        "key": "animation.manualStyle",
+        "type": "enum",
+        "default": "adaptive",
+        "options": {
+          "adaptive": "Adaptive",
+          "full": "Full",
+          "instant": "Instant"
+        },
+        "label": "Manual transition style",
+        "hint": "Animated transitions always play at their authored normal speed. Instant skips animation entirely."
+      }
+    ],
+    "Automatic sealing": [
+      {
+        "key": "behavior.shipExitAnticipation",
+        "type": "bool",
+        "default": true,
+        "label": "Seal when exiting the ship",
+        "hint": "In Smart mode, selecting Exit Ship starts a normal-speed seal before the loading screen. Hatch exits are caught at the ship boundary, while confirmed exposure remains the instant safety fallback."
+      },
+      {
+        "key": "behavior.tacticalSealInCombat",
+        "type": "bool",
+        "default": true,
+        "label": "Seal for combat",
+        "hint": "In Smart mode, entering actual combat seals the helmet in breathable areas. A manual unsealed choice still wins."
+      },
+      {
+        "key": "behavior.combatUnsealHoldSeconds",
+        "type": "float",
+        "default": 4.0,
+        "min": 0.0,
+        "max": 15.0,
+        "step": 0.25,
+        "label": "Post-combat seal hold",
+        "hint": "How long a tactical seal remains after combat ends before automatic safe unsealing may begin."
+      },
+      {
+        "key": "behavior.rejectUnsafeUnseal",
+        "type": "bool",
+        "default": true,
+        "label": "Refuse to unseal while unsafe",
+        "hint": "Blocks every unseal request while the environment is reported as unsafe. An unknown, unreported environment never blocks the manual toggle. Turning this off lets you unseal even while exposed."
+      },
+      {
+        "key": "behavior.autoUnsealWhenSafe",
+        "type": "bool",
+        "default": true,
+        "label": "Unseal automatically when safe",
+        "hint": "In Smart mode, unseals once a confirmed breathable environment remains stable for the dwell below. Manual choices remain sticky."
+      },
+      {
+        "key": "behavior.safeDwellSeconds",
+        "type": "float",
+        "default": 0.6,
+        "min": 0.0,
+        "max": 15.0,
+        "step": 0.1,
+        "label": "Safe dwell before unsealing",
+        "hint": "How long the environment must stay safe and the player steady before an automatic unseal is allowed to start."
+      },
+      {
+        "key": "animation.automaticStyle",
+        "type": "enum",
+        "default": "adaptive",
+        "options": {
+          "adaptive": "Adaptive",
+          "full": "Full",
+          "instant": "Instant"
+        },
+        "label": "Automatic transition style",
+        "hint": "Adaptive uses normal-speed animation for ordinary changes and keeps instant safety and tactical fallbacks."
+      }
+    ],
+    "Playback": [
+      {
+        "key": "behavior.transitionCooldownSeconds",
+        "type": "float",
+        "default": 0.25,
+        "min": 0.0,
+        "max": 5.0,
+        "step": 0.05,
+        "label": "Cooldown between transitions",
+        "hint": "Minimum gap after a finished transition before ambient policy may start another. Manual, predictive, tactical, and critical seals bypass it."
+      }
+    ],
+    "Stowed helmet": [
+      {
+        "key": "proxy.enabled",
+        "type": "bool",
+        "default": true,
+        "label": "Show the stowed helmet",
+        "hint": "Attaches a copy of the equipped helmet to the hip while the helmet is unsealed. Turning this off removes it immediately."
+      }
+    ]
+  },
+  "hotkeys": {
+    "toggle": {
+      "label": "Toggle helmet",
+      "group": "Helmet control"
+    },
+    "holdHelmet": {
+      "label": "Hold helmet briefly",
+      "group": "Helmet control"
+    }
+  }
+}

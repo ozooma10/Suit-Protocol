@@ -208,6 +208,7 @@ namespace SuitProtocol
 		SetEnvironment(a_context.environment);
 
 		if (a_context.loading) {
+			_runtime.SetHairSuppressed(false);
 			EndHelmetHold(false);
 			_manualOverride.reset();
 			_pending.reset();
@@ -283,6 +284,16 @@ namespace SuitProtocol
 			!a_context.animationAvailable ||
 			urgentSeal;
 
+		// A missing runtime must not hide the real helmet without a handoff.
+		// Explicit instant mode is deliberate; sealing still has a safe fallback.
+		if (!a_context.animationAvailable && a_request.target == TargetState::kUnsealed &&
+			resolvedRequest.style != AnimationStyle::kInstant) {
+			_desired = _stable;
+			_manualOverride.reset();
+			_runtime.Notify("HELMET ANIMATION UNAVAILABLE");
+			return;
+		}
+
 		if (instant) {
 			Finish(a_request.target);
 			return;
@@ -302,7 +313,13 @@ namespace SuitProtocol
 
 		if (transition.sceneHandle == 0) {
 			_deferredSceneEvents.clear();
-			Finish(a_request.target);
+			if (a_request.target == TargetState::kSealed) {
+				Finish(TargetState::kSealed);
+			} else {
+				Restore(transition.snapshot);
+				_manualOverride.reset();
+				_runtime.Notify("HELMET ANIMATION FAILED");
+			}
 			return;
 		}
 
@@ -356,6 +373,8 @@ namespace SuitProtocol
 			} else if (a_cue == "suitprotocol.hold.enter") {
 				_helmetHoldEntered = true;
 				_runtime.SetStowedHelmetVisible(false);
+			} else if (a_cue == "suitprotocol.hold.exit") {
+				_helmetHoldEntered = false;
 			} else if (a_cue == "suitprotocol.stow.handoff") {
 				_helmetHoldEntered = false;
 				_runtime.BeginStowedHelmetHandoff();
@@ -371,9 +390,15 @@ namespace SuitProtocol
 			return;
 		}
 
-		if (a_cue == "suitprotocol.hold.enter") {
+		if (a_cue == "suitprotocol.hair.hide") {
+			_runtime.SetHairSuppressed(true);
+		} else if (a_cue == "suitprotocol.hair.release") {
+			_runtime.SetHairSuppressed(false);
+		} else if (a_cue == "suitprotocol.hold.enter") {
 			_active->holdingHelmet = true;
 			_runtime.SetStowedHelmetVisible(false);
+		} else if (a_cue == "suitprotocol.hold.exit") {
+			_active->holdingHelmet = false;
 		} else if (a_cue == "suitprotocol.stow.suspend") {
 			_runtime.SetStowedHelmetVisible(false);
 		} else if (a_cue == "suitprotocol.stow.resume") {
@@ -382,7 +407,11 @@ namespace SuitProtocol
 			_active->holdingHelmet = false;
 			_runtime.BeginStowedHelmetHandoff();
 		} else if (a_cue == "suitprotocol.helmet.show_head") {
+			// Reveal while the scalp/hood guard is still active. The runtime
+			// transfers its current visibility to the native helmet rather than
+			// briefly restoring the old helmet-off hair. Release is idempotent.
 			_runtime.SetVisualSealed(true);
+			_runtime.SetHairSuppressed(false);
 		} else if (a_cue == "suitprotocol.helmet.hide_head") {
 			_runtime.SetVisualSealed(false);
 		} else if (a_cue == "suitprotocol.transition.commit") {
@@ -392,6 +421,7 @@ namespace SuitProtocol
 
 	void Protocol::Finish(TargetState a_target, bool a_restoreStow)
 	{
+		_runtime.SetHairSuppressed(false);
 		_runtime.SetVisualSealed(IsSealed(a_target));
 		_runtime.SetStowedHelmetVisible(
 			a_restoreStow && a_target == TargetState::kUnsealed);
@@ -403,6 +433,7 @@ namespace SuitProtocol
 
 	void Protocol::Restore(const Snapshot& a_snapshot)
 	{
+		_runtime.SetHairSuppressed(false);
 		_runtime.SetVisualSealed(a_snapshot.visualSealed);
 		_runtime.SetStowedHelmetVisible(a_snapshot.stable == TargetState::kUnsealed);
 		_stable = a_snapshot.stable;
@@ -485,6 +516,7 @@ namespace SuitProtocol
 
 	void Protocol::Interrupt(InterruptReason a_reason, bool a_forceDesired)
 	{
+		_runtime.SetHairSuppressed(false);
 		EndHelmetHold(true);
 		std::optional<Request> retry;
 		if (_active && !_active->committed && !_active->holdingHelmet &&
@@ -511,8 +543,24 @@ namespace SuitProtocol
 		}
 	}
 
+	void Protocol::ResetForLoad()
+	{
+		_active.reset();
+		_pending.reset();
+		_manualOverride.reset();
+		_helmetHoldSceneHandle = 0;
+		_helmetHoldEntered = false;
+		_deferredSceneEvents.clear();
+		_sceneStartInProgress = false;
+		_environment = EnvironmentClass::kUnknown;
+		_safeSince = -1.0;
+		_lastFinishAt = -std::numeric_limits<double>::infinity();
+		_phase = Phase::kReconciling;
+	}
+
 	void Protocol::Reconcile(std::optional<TargetState> a_forcedState)
 	{
+		_runtime.SetHairSuppressed(false);
 		EndHelmetHold(false);
 		if (_active) {
 			Abort(false);

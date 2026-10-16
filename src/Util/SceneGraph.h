@@ -1,5 +1,7 @@
 #pragma once
 
+#include <vector>
+
 #include <cstdint>
 #include <string>
 
@@ -76,6 +78,31 @@ namespace OSF::RE
 
     // Raw-layout readbacks (guarded; safe on any thread).
     [[nodiscard]] ::RE::NiNode* GetParent(::RE::NiAVObject* a_obj);
+
+    // Bounded, retained snapshot using the verified NiTObjectArray layout.
+    // Does not use CommonLibSF's incorrect NiNode::children declaration.
+    // Main-thread frame drain only; returns false rather than a partial tree.
+    // Caller retains a live root. SEH/image/RTTI/bounds guards avoid per-field
+    // VirtualQuery on this hot path; attach/detach diagnostic guards stay intact.
+    [[nodiscard]] bool CollectObjects(::RE::NiAVObject* a_root,
+        std::vector<::RE::NiPointer<::RE::NiAVObject>>& a_objects);
+
+    // Append only ancestors composed entirely of selected objects/containers,
+    // never the actor root. Recheck each active tick before revealing parents:
+    // native equipment work can change the children of a cached container.
+    // Retained current-root objects and frame drain only; fast guarded reads.
+    void AppendExclusiveParents(::RE::NiAVObject* a_root,
+        std::vector<::RE::NiPointer<::RE::NiAVObject>>& a_objects);
+
+    // Bounded, guarded parent-chain check for cached retained objects. Frame
+    // drain only; no per-field VirtualQuery and no mutation or reparenting.
+    [[nodiscard]] bool IsInSubtree(::RE::NiAVObject* a_object, ::RE::NiAVObject* a_root);
+
+    // Native hide/show with renderer propagation. Verified 1.16.244 wrapper
+    // ID147242 -> ID147241; checks the vtable slot, thunk and worker prefix
+    // once in EnsureResolved. Caller retains a live object in the frame drain.
+    // Bit readback proves the native call completed, not rendered visibility.
+    [[nodiscard]] bool SetAppCulled(::RE::NiAVObject* a_object, bool a_culled);
 
     // Attach a parentless child to a node. Rejects null/self/cycles, a child
     // that already has a parent (use Reparent), and duplicate entries.
