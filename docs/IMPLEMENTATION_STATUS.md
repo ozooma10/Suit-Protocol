@@ -1,8 +1,68 @@
 # Implementation status
 
 Updated 2026-10-16 for the 0.2.0 revival. Scope: a manual cycle on the vanilla
-Constellation Space Helmet. This is a local candidate, not a published release
-or a fresh in-game acceptance result.
+Constellation Space Helmet, plus Automatic mode as the new default (roadmap
+step 2, below). This is a local candidate, not a published release or a fresh
+in-game acceptance result.
+
+## Automatic mode (roadmap step 2)
+
+Automatic is now the shipped default; Manual stays selectable. Vanilla's
+`ActorShouldHideSpacesuitHelmetCosmeticBreathable_AV` flip is the only trigger.
+`VanillaPresentationObserver` writes the committed state back and submits the
+decision as an automatic request. `Protocol` performs it as motion, defers it,
+or yields to the silent instant swap. Combat, drawn weapon, sprinting,
+airborne (jump, fall, jetpack), swimming, menu, loading, dialogue, furniture,
+scripted scene, another OSF scene, and an unfitted helmet all defer motion.
+**Wait for a clean moment** (5 s) bounds the wait. An unfitted helmet, failed
+scene, or unavailable animation swaps instantly. Smart's tactical seal, safe-area
+unseal, and ship-exit seal were retired. In Automatic, confirmed exposure
+submits an ordinary deferrable seal instead of the critical instant one.
+
+A 2026-10-16 15:54 crash in the deployed 14:31 DLL (pre-Automatic) faulted at
+`Starfield.exe+197775F`. The fault is in the lock-free cached read of
+`ActorValueOwner::GetActorValue` (RVA 0x19776F0). `ProbeEnvironment`
+read the hide value while a helmet and weapon equip, dispatched on another
+thread, rebuilt that cache. All hide-value reads now use
+`StarfieldRuntime::ReadHideActorValue`. It repeats that fast path through
+SEH-guarded reads, after verifying vslot 1 is the 1.16.244 function. A fault
+keeps the last state and logs once; dirty or uncached values still use the
+engine accessor. The race window itself is not reproduced offline.
+
+Offline-verified (native DLL build and all 94 core test groups pass):
+
+- Vanilla hide plays the removal; vanilla show on exposure plays the equip.
+  Nothing changes on screen before the commit.
+- Each deferral holds motion in both directions; motion starts animated once
+  the window is clean. Manual and Instant-style requests are never deferred.
+- The timeout falls back to the instant swap in both directions. Vanilla
+  reasserting a decision does not restart it. The fallback never unseals
+  without a confirmed breathable reading.
+- Unfitted helmets, failed scene starts, failed scene ends, and unavailable
+  animation all reach vanilla's state silently.
+- A manual press countermands running automatic motion and cancels deferred
+  motion. The override survives vanilla reasserts and yields to the next new
+  decision after `Forget()`.
+- Kinematic sprint and airborne classification covers ramp walking, latches,
+  warps, cell changes, and stalled frames.
+- Schema defaults match C++ (`mode` = `follow_game` / Automatic). Retired keys
+  replay as ignored.
+
+Not verified, and needing the in-game checks in
+[PLAN-helmet-route.md](PLAN-helmet-route.md#milestone-2-automatic-mode):
+
+- How vanilla writes the actor value: once per area change, or reasserted every
+  frame. Check the `[Policy] vanilla decided/reasserted` lines and look for a
+  visible fight with the write-back.
+- That an identity change, or the exposure backstop, covers a vanilla write
+  masked by the write-back (for example, walking straight back out during a
+  deferral).
+- Sprint (6.5 m/s horizontal) and airborne (2.5 m/s vertical) thresholds.
+  `DebugDumpProtocol` prints measured speeds.
+- The `boolBits` swimming and scene-extra bits (scripted scene) on the player,
+  including false positives at rest.
+- Walking-pace removal on the ship ramp and through building doors, and the
+  equip on the exposed side, are still visual checks.
 
 The current candidate adds up to 8 cm lift, 1.5 cm forward clearance, and 18 degrees
 of rear-rim tilt to both Lin contact motions. Six arm rotation tracks keep both
@@ -287,7 +347,7 @@ and missing handoff fields added; the original is backed up at
 | Head contact | Lin equip with 12-frame pickup blend lead-in; upperBody clips, rightArm elsewhere; seal prop cleanup F73 | Isolated Lin motion accepted; normal-toggle blend and both rigs need visuals |
 | Scalp hair/hood | Removal F24-29, equip F68-71; fitted hood and exclusive parent reveal; native ownership/cleanup | Hood shows and timed restores verified live at low cost; Lin swap concealment, active interruptions, and loads need playtest |
 | Hip prop | Owned Clone3D, exact detach, cached attachment, profile handoff/settle | Retained implementation; Constellation geometry needs live check |
-| Smart/exposure | Classifier, combat hold, ship exit retained; default Manual | Core coverage; broad gameplay checks deferred |
+| Automatic/exposure | Default. Vanilla AV flip triggers motion; deferral list, 5 s timeout, instant fallback. Classifier gates unseals; Manual keeps the instant exposure seal | 94 core groups; arrival/exit beats, AV write cadence, motion thresholds, and body bits need live check |
 | Audio | Existing listener-relative seal/unseal WAVs | Live audio unverified |
 | Broader helmets | Per-form profiles supported | ARMA fallback, material instances, and other fits deferred |
 

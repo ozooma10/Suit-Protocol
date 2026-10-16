@@ -85,7 +85,7 @@ namespace SuitProtocol::API
 	{
 		using OSFSettings::API::Status;
 		if (!g_settings.Init() || !g_settings.IsReady()) {
-			REX::ERROR("[Config] OSF Settings is required for settings and hotkeys; using Manual defaults");
+			REX::ERROR("[Config] OSF Settings is required for settings and hotkeys; using Automatic defaults");
 			return;
 		}
 		const auto status = g_settings.Subscribe(kModId, &OnSetting, nullptr, &g_subscription);

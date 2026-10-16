@@ -4,6 +4,9 @@
 #include "RE/S/Script.h"
 #include "Util/FrameProfiler.h"
 #include "Util/SceneGraph.h"
+#include "Util/SceneGraphRead.h"
+
+#include <bit>
 
 namespace SuitProtocol
 {
@@ -27,6 +30,25 @@ namespace SuitProtocol
 		// ~1s at 60fps. A stat call is cheap, but not cheap enough to run on
 		// every frame of a game that also has to render.
 		constexpr std::uint16_t kProfilesPollFrames = 60;
+		// ActorValueOwner::GetActorValue (vslot 1) on 1.16.244, RVA 0x19776F0.
+		// For a cached actor value, which includes the render-only hide value,
+		// its fast path reads this chain without a lock:
+		//   info+0x15C bit 4 = cached; info+0x168 = int32 slot (negative: none);
+		//   owner+0x1B8 -> +0x58 -> +0x40 -> { float value; u8 dirty; }[slot].
+		// An equipment change on a worker thread can rebuild that cache while
+		// the frame drain reads it. The 2026-10-16 crash faulted at
+		// Starfield.exe+197775F on the entry array during a helmet+weapon equip.
+		// The same reads go through SEH here; a fault keeps the last state.
+		constexpr std::uintptr_t kGetActorValueRVA = 0x19776F0;
+		constexpr std::uintptr_t kActorValueInfoFlags = 0x15C;
+		constexpr std::uint32_t  kActorValueCachedFlag = 1U << 4;
+		constexpr std::uintptr_t kActorValueInfoCacheSlot = 0x168;
+		constexpr std::uintptr_t kOwnerCacheHolder = 0x1B8;
+		constexpr std::uintptr_t kHolderCache = 0x58;
+		constexpr std::uintptr_t kCacheEntries = 0x40;
+		constexpr std::uintptr_t kCacheEntrySize = 8;
+		constexpr std::uintptr_t kCacheEntryDirty = 4;
+
 		// Hidden-stow scale: sub-pixel at any distance, but far enough from
 		// zero that nothing in the engine divides by a degenerate scale.
 		constexpr float kStashedProxyScale = 0.0001F;
@@ -662,7 +684,8 @@ namespace SuitProtocol
 		}
 
 		if (_hideHelmetAV) {
-			result.vanillaHideValue = player->GetActorValue(*_hideHelmetAV);
+			result.vanillaHideValue =
+				ReadHideActorValue(*player).value_or(_lastVisualSealed ? 0.0F : 1.0F);
 		}
 		result.locationNotSealed = HasKeywordInLocationHierarchy(
 			location, _notSealedEnvironmentKeyword);
@@ -751,7 +774,80 @@ namespace SuitProtocol
 		}
 		// Zero means vanilla should show the equipped helmet; one is the breathable
 		// cosmetic-hide request. Equipment itself is never removed.
-		return player->GetActorValue(*_hideHelmetAV) < 0.5f;
+		const auto value = ReadHideActorValue(*player);
+		return value ? *value < 0.5f : _lastVisualSealed;
+	}
+
+	std::optional<float> StarfieldRuntime::ReadHideActorValue(
+		RE::PlayerCharacter& a_player) const
+	{
+		namespace Read = OSF::RE::GraphRead;
+		auto* owner = static_cast<RE::ActorValueOwner*>(&a_player);
+		const auto ownerAddress = reinterpret_cast<std::uintptr_t>(owner);
+		const auto info = reinterpret_cast<std::uintptr_t>(_hideHelmetAV);
+
+		if (_hideValueFastPath == 0) {
+			// Trust the offsets only where vslot 1 is the verified function.
+			std::uintptr_t vtable{};
+			std::uintptr_t function{};
+			const bool verified = _gameVersionVerified &&
+				Read::Pointer(ownerAddress, vtable) &&
+				Read::Pointer(vtable + sizeof(void*), function) &&
+				function == REL::Offset(kGetActorValueRVA).address();
+			_hideValueFastPath = verified ? 1 : -1;
+			REX::INFO("[Runtime] guarded hide-value read {}",
+				verified ? "verified" : "unavailable; using the engine accessor");
+		}
+
+		if (_hideValueFastPath > 0) {
+			std::uint32_t flags{};
+			std::uint32_t slot{};
+			std::uintptr_t holder{};
+			std::uintptr_t cache{};
+			std::uintptr_t entries{};
+			std::uint32_t valueBits{};
+			std::uint32_t dirtyWord{};
+			const auto fault = [&]() -> std::optional<float> {
+				if (_hideValueFaults++ == 0) {
+					REX::WARN(
+						"[Runtime] hide-helmet value cache was being rebuilt; "
+						"kept the last presentation state");
+				}
+				return std::nullopt;
+			};
+
+			if (!Read::U32(info + kActorValueInfoFlags, flags) ||
+				!Read::U32(info + kActorValueInfoCacheSlot, slot) ||
+				!Read::Pointer(ownerAddress + kOwnerCacheHolder, holder)) {
+				return fault();
+			}
+			const auto index = static_cast<std::int32_t>(slot);
+			if ((flags & kActorValueCachedFlag) != 0 && holder != 0 && index >= 0) {
+				if (!Read::Pointer(holder + kHolderCache, cache)) {
+					return fault();
+				}
+				if (cache != 0) {
+					const auto entry = static_cast<std::uintptr_t>(index) * kCacheEntrySize;
+					if (!Read::Pointer(cache + kCacheEntries, entries) || entries == 0 ||
+						!Read::U32(entries + entry, valueBits) ||
+						!Read::U32(entries + entry + kCacheEntryDirty, dirtyWord)) {
+						return fault();
+					}
+					const auto value = std::bit_cast<float>(valueBits);
+					if ((dirtyWord & 0xFF) == 0) {
+						// A rebuilt array can briefly hold anything; the hide
+						// value is only ever 0 or 1.
+						if (!std::isfinite(value) || value < -0.01F || value > 1.01F) {
+							return fault();
+						}
+						return value;
+					}
+				}
+			}
+			// Not cached, or marked dirty: the engine recomputes it, exactly
+			// as vanilla's own callers do.
+		}
+		return owner->GetActorValue(*_hideHelmetAV);
 	}
 
 	bool StarfieldRuntime::HasEquippedHelmet() const
@@ -860,6 +956,34 @@ namespace SuitProtocol
 	{
 		const auto* helmet = ResolveEquippedHelmet();
 		return helmet ? helmet->formID : 0;
+	}
+
+	bool StarfieldRuntime::EquippedHelmetFitted() const
+	{
+		const auto* helmet = ResolveEquippedHelmet();
+		if (!helmet) {
+			return false;
+		}
+		const auto it = _resolvedProfiles.find(helmet->formID);
+		return HasFittedProfile(helmet->formID,
+			it != _resolvedProfiles.end() ? it->second : nullptr);
+	}
+
+	DeferralReason StarfieldRuntime::ReadBodyDeferral() const
+	{
+		const auto* player = RE::PlayerCharacter::GetSingleton();
+		if (!player) {
+			return DeferralReason::kLoading;
+		}
+		// Same verified boolBits word that IsDead() reads; plain bit tests,
+		// no relocation. Both bits still need in-game confirmation.
+		if (player->boolBits.all(RE::Actor::BOOL_BITS::kSwimming)) {
+			return DeferralReason::kSwimming;
+		}
+		if (player->boolBits.all(RE::Actor::BOOL_BITS::kHasSceneExtra)) {
+			return DeferralReason::kScriptedScene;
+		}
+		return DeferralReason::kNone;
 	}
 
 	RE::NiPointer<RE::NiAVObject> StarfieldRuntime::ResolvePlayerRoot() const

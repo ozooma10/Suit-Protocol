@@ -49,7 +49,12 @@ namespace SuitProtocol
 			"PLANET_ATMOSPHERE", "VANILLA_POLICY"
 		};
 		constexpr std::array kModeNames{
-			"SMART", "MANUAL"
+			"AUTOMATIC", "MANUAL"
+		};
+		constexpr std::array kDeferralNames{
+			"NONE", "COMBAT", "WEAPON_DRAWN", "SPRINTING", "AIRBORNE",
+			"SWIMMING", "MENU", "LOADING", "DIALOGUE", "FURNITURE",
+			"SCRIPTED_SCENE", "EXTERNAL_SCENE", "NO_FITTED_PROFILE"
 		};
 		constexpr std::array kPhaseNames{
 			"UNSEALED", "SEALING", "SEALED", "UNSEALING", "RECONCILING"
@@ -231,7 +236,7 @@ namespace SuitProtocol
 
 		_initialized = true;
 		REX::INFO("[Runtime] Suit Protocol initialized in {} mode",
-			_settings.mode == BehaviorMode::kFollowGame ? "Smart" : "Manual");
+			_settings.mode == BehaviorMode::kAutomatic ? "Automatic" : "Manual");
 		return true;
 	}
 
@@ -327,34 +332,18 @@ namespace SuitProtocol
 		switch (_activity.Update(
 			a_player != nullptr, a_player && a_player->combatController)) {
 		case PlayerActivityTracker::CombatEdge::kEntered:
-			if (_settings.mode == BehaviorMode::kFollowGame &&
-				_settings.tacticalSealInCombat &&
-				IsBreathable(_environmentClass)) {
-				const auto status = _protocol->GetStatus();
-				const bool manualKeepsOpen =
-					status.manualOverride == TargetState::kUnsealed;
-				if (status.desired == TargetState::kUnsealed && !manualKeepsOpen) {
-					REX::INFO(
-						"[Tactical] combat entered in breathable environment; "
-						"requesting emergency seal");
-					_protocol->Submit(Request{
-						.target = TargetState::kSealed,
-						.reason = RequestReason::kCombat,
-						.priority = Priority::kMediumHigh,
-						.style = AnimationStyle::kAdaptive
-					});
-					_activity.ArmTacticalSeal();
-				}
+			// Combat is a deferral, never a reason to seal: vanilla decides.
+			if (_settings.mode == BehaviorMode::kAutomatic) {
+				_activity.ArmPostCombatHold();
 			}
 			break;
 		case PlayerActivityTracker::CombatEdge::kExited: {
 			const double holdSeconds = _settings.combatUnsealHoldSeconds > 0.0F ?
 				static_cast<double>(_settings.combatUnsealHoldSeconds) : 0.0;
-			if (_activity.EndTacticalSeal(a_nowSeconds, holdSeconds)) {
+			if (_activity.StartPostCombatHold(a_nowSeconds, holdSeconds)) {
 				REX::INFO(
-					"[Tactical] combat ended; automatic unseal held for {:.2f}s",
+					"[Automatic] combat ended; automatic motion waits {:.2f}s",
 					holdSeconds);
-				SubmitAutomaticSafeUnseal();
 			}
 			break;
 		}
@@ -365,31 +354,15 @@ namespace SuitProtocol
 
 	void RuntimeService::HandleShipExitIntent()
 	{
-		if (!_settings.shipExitAnticipationEnabled ||
-			_settings.mode != BehaviorMode::kFollowGame) {
-			return;
-		}
-
+		// Anticipatory sealing before the door is a later roadmap step. Until
+		// then the intent is only recorded: vanilla shows the helmet on the
+		// exposed side and Automatic mode performs that as motion.
 		const auto identity = _runtime->ReadEnvironmentIdentity();
-		if (identity.shipFormID == 0) {
-			return;
+		if (identity.shipFormID != 0) {
+			REX::INFO(
+				"[ShipBoundary] ship exit requested aboard {:08X}; no anticipatory seal",
+				identity.shipFormID);
 		}
-
-		const auto status = _protocol->GetStatus();
-		if (status.desired == TargetState::kSealed) {
-			return;
-		}
-
-		REX::INFO(
-			"[ShipBoundary] ship exit requested aboard {:08X}; requesting anticipatory seal",
-			identity.shipFormID);
-		_shipExitSealRequested = true;
-		_protocol->Submit(Request{
-			.target = TargetState::kSealed,
-			.reason = RequestReason::kAnticipatedExposure,
-			.priority = Priority::kMediumHigh,
-			.style = AnimationStyle::kFull
-		});
 	}
 
 	void RuntimeService::QueueProxyClear()
@@ -493,26 +466,34 @@ namespace SuitProtocol
 			REX::INFO("[ProtocolDump] pending=NONE");
 		}
 
+		const auto deferral = ReadAutomaticDeferral(
+			available, blocker, NowSeconds());
+		const auto intent = _vanilla.Intent();
 		REX::INFO(
 			"[ProtocolDump] availability={} blocker={} loading={} animation={} "
-			"autoUnseal={} rejectUnsafeUnseal={} safeDwell={:.2f}s "
-			"cooldown={:.2f}s shipExitAnticipation={} tactical={} combat={} "
-			"combatHoldUntil={:.3f} suppressObservation={} "
-			"adoptionCheck={}",
+			"rejectUnsafeUnseal={} safeDwell={:.2f}s cooldown={:.2f}s "
+			"combat={} combatHoldUntil={:.3f} adoptionCheck={}",
 			available ? "AVAILABLE" : "BLOCKED",
 			available ? "NONE" : EnumName(blocker, kInterruptReasonNames),
 			loading,
 			animationAvailable,
-			_settings.autoUnsealWhenSafe,
 			_settings.protocol.rejectUnsafeUnseal,
 			_settings.protocol.safeDwellSeconds,
 			_settings.protocol.transitionCooldownSeconds,
-			_settings.shipExitAnticipationEnabled,
-			_settings.tacticalSealInCombat,
 			_activity.InCombat(),
 			_activity.HoldUntil(),
-			_suppressPolicyObservation,
 			_confirmEnvironmentFromAdoption);
+		REX::INFO(
+			"[ProtocolDump] automatic vanillaIntent={} deferral={} "
+			"timeout={:.2f}s fallbacks={} fitted={} speed={:.2f}m/s "
+			"vertical={:.2f}m/s",
+			intent ? EnumName(*intent, kTargetNames) : "UNKNOWN",
+			EnumName(deferral, kDeferralNames),
+			_settings.protocol.deferralTimeoutSeconds,
+			status.automaticFallbacks,
+			_runtime->EquippedHelmetFitted(),
+			_motion.HorizontalSpeed(),
+			_motion.VerticalSpeed());
 
 		if (_evidence.HaveProbe()) {
 			_runtime->LogEnvironmentDiagnostics(_evidence.Probe());
@@ -521,27 +502,71 @@ namespace SuitProtocol
 		}
 	}
 
-	// The single precondition for any automatic unseal. Every caller used to
-	// repeat these three terms, and a caller that forgot the mode check
-	// unsealed a Manual-mode player's helmet on its own.
-	bool RuntimeService::AutomaticUnsealAllowed() const
+	// Every reason automatic motion should wait, in DESIGN.md order. An
+	// unfitted helmet comes first: waiting cannot fix it, so the protocol
+	// yields to the instant swap at once.
+	DeferralReason RuntimeService::ReadAutomaticDeferral(
+		bool a_available, InterruptReason a_unavailableReason,
+		double a_nowSeconds)
 	{
-		return _settings.mode == BehaviorMode::kFollowGame &&
-		       _settings.autoUnsealWhenSafe &&
-		       IsBreathable(_environmentClass);
+		if (!a_available && a_unavailableReason == InterruptReason::kLoading) {
+			return DeferralReason::kLoading;
+		}
+		if (!_runtime->EquippedHelmetFitted()) {
+			return DeferralReason::kNoFittedProfile;
+		}
+		if (!a_available) {
+			return DeferralFromInterrupt(a_unavailableReason);
+		}
+		if (_activity.AutomaticUnsealHeld(a_nowSeconds)) {
+			return DeferralReason::kCombat;
+		}
+		if (const auto motion = _motion.Deferral(a_nowSeconds);
+			motion != DeferralReason::kNone) {
+			return motion;
+		}
+		return _runtime->ReadBodyDeferral();
 	}
 
-	void RuntimeService::SubmitAutomaticSafeUnseal()
+	void RuntimeService::ForgetVanillaDecision()
 	{
-		if (!AutomaticUnsealAllowed()) {
+		_vanilla.Forget();
+		_motion.Reset();
+	}
+
+	// Automatic mode's trigger: vanilla's actor-value decision, performed as
+	// motion. Also supplies the weakest breathable evidence, as before.
+	void RuntimeService::ObserveVanillaPresentation(const Status& a_status)
+	{
+		const TargetState observed = _runtime->VisualSealed() ?
+			TargetState::kSealed : TargetState::kUnsealed;
+		if (!a_status.active && observed == a_status.stable &&
+			_confirmEnvironmentFromAdoption) {
+			_confirmEnvironmentFromAdoption = false;
+			if (!IsSealed(observed)) {
+				_evidence.SetVanillaBreathableEvidence(true);
+				ReclassifyEnvironment();
+				REX::INFO(
+					"[Policy] reconciled vanilla hide state supplied "
+					"breathable evidence");
+			}
+		}
+
+		const auto edge = _vanilla.Observe(
+			*_protocol, *_runtime, _settings.automaticStyle);
+		if (edge == VanillaEdge::kNone) {
 			return;
 		}
-		_protocol->Submit(Request{
-			.target = TargetState::kUnsealed,
-			.reason = RequestReason::kAutomaticSafeArea,
-			.priority = Priority::kLow,
-			.style = _settings.automaticStyle
-		});
+		_confirmEnvironmentFromAdoption = false;
+		_evidence.SetVanillaBreathableEvidence(!IsSealed(observed));
+		ReclassifyEnvironment();
+		// Vanilla may rewrite its decision every frame; report that once.
+		if (edge == VanillaEdge::kDecision || !_vanillaReassertLogged) {
+			REX::INFO("[Policy] vanilla {} {}; performing it as automatic motion",
+				edge == VanillaEdge::kDecision ? "decided" : "reasserted",
+				EnumName(observed, kTargetNames));
+		}
+		_vanillaReassertLogged = edge == VanillaEdge::kReasserted;
 	}
 
 	void RuntimeService::ApplyEnvironmentClassification(
@@ -564,16 +589,18 @@ namespace SuitProtocol
 			EnumName(_environmentSource, kEnvironmentSourceNames));
 
 		if (environmentChanged && IsExposed(_environmentClass)) {
+			// Manual mode keeps the instant safety seal. Automatic mirrors the
+			// vanilla rule as an ordinary automatic request instead, so the
+			// equip still plays on the exposed side, defers, or falls back to
+			// the instant swap. It backstops a vanilla show that the committed
+			// write-back masked, and merges with the observed decision.
+			const bool automatic = _settings.mode == BehaviorMode::kAutomatic;
 			_protocol->Submit(Request{
 				.target = TargetState::kSealed,
 				.reason = RequestReason::kUnsafeEnvironment,
-				.priority = Priority::kCritical,
-				.style = AnimationStyle::kFull
+				.priority = automatic ? Priority::kHigh : Priority::kCritical,
+				.style = automatic ? _settings.automaticStyle : AnimationStyle::kFull
 			});
-		} else if (environmentChanged &&
-			IsBreathable(_environmentClass) &&
-			_environmentSource != EnvironmentSource::kVanillaPolicy) {
-			SubmitAutomaticSafeUnseal();
 		}
 	}
 
@@ -611,6 +638,11 @@ namespace SuitProtocol
 				a_probe.identity.shipFormID);
 		}
 
+		if (a_identityChanged) {
+			// Vanilla re-decides on area changes, possibly with the value the
+			// committed write-back already holds; that write is invisible.
+			_vanilla.Forget();
+		}
 		_evidence.UpdateProbe(a_probe, a_identityChanged);
 		ReclassifyEnvironment();
 		HandleShipBoundary(shipTransition);
@@ -619,56 +651,26 @@ namespace SuitProtocol
 	void RuntimeService::HandleShipBoundary(
 		const ShipBoundaryTransition& a_transition)
 	{
+		// Boundaries are logged for diagnostics only. Vanilla's own helmet
+		// decision on either side is what Automatic mode performs.
 		switch (a_transition.edge) {
 		case ShipBoundaryEdge::kNone:
 			return;
 		case ShipBoundaryEdge::kEntered:
-			REX::INFO(
-				"[ShipBoundary] entered ship interior {:08X}; waiting for breathable confirmation",
+			REX::INFO("[ShipBoundary] entered ship interior {:08X}",
 				a_transition.currentShipForm);
-			_shipExitSealRequested = false;
-			SubmitAutomaticSafeUnseal();
 			return;
 		case ShipBoundaryEdge::kChanged:
-			REX::INFO(
-				"[ShipBoundary] ship interior changed {:08X}->{:08X}; re-evaluating safety",
+			REX::INFO("[ShipBoundary] ship interior changed {:08X}->{:08X}",
 				a_transition.previousShipForm,
 				a_transition.currentShipForm);
-			_shipExitSealRequested = false;
-			SubmitAutomaticSafeUnseal();
 			return;
 		case ShipBoundaryEdge::kExited:
-			REX::INFO(
-				"[ShipBoundary] exited ship interior {:08X}; environment={} anticipated={}",
+			REX::INFO("[ShipBoundary] exited ship interior {:08X}; environment={}",
 				a_transition.previousShipForm,
-				EnumName(_environmentClass, kEnvironmentNames),
-				_shipExitSealRequested);
-			break;
-		}
-
-		_shipExitSealRequested = false;
-		if (!_settings.shipExitAnticipationEnabled ||
-			_settings.mode != BehaviorMode::kFollowGame ||
-			IsExposed(_environmentClass)) {
+				EnumName(_environmentClass, kEnvironmentNames));
 			return;
 		}
-		if (IsBreathable(_environmentClass)) {
-			SubmitAutomaticSafeUnseal();
-			return;
-		}
-
-		const auto status = _protocol->GetStatus();
-		if (status.desired == TargetState::kSealed) {
-			return;
-		}
-		REX::INFO(
-			"[ShipBoundary] exterior safety unknown; requesting conservative seal");
-		_protocol->Submit(Request{
-			.target = TargetState::kSealed,
-			.reason = RequestReason::kAnticipatedExposure,
-			.priority = Priority::kMediumHigh,
-			.style = AnimationStyle::kFull
-		});
 	}
 
 	void RuntimeService::ResetEnvironmentEvidence()
@@ -730,21 +732,19 @@ namespace SuitProtocol
 					}
 					_protocol->Interrupt(value.reason, value.forceDesired);
 				} else if constexpr (std::is_same_v<T, ApplySettingsCommand>) {
-					const bool autoUnsealWas = _settings.autoUnsealWhenSafe;
-					const bool tacticalWas = _settings.tacticalSealInCombat;
+					const auto modeWas = _settings.mode;
 					static_cast<LiveSettings&>(_settings) = value.settings;
 					_protocol->SetConfig(value.settings.protocol);
 					_runtime->ApplySettings(value.settings);
 
-					if (!autoUnsealWas && AutomaticUnsealAllowed()) {
-						REX::INFO(
-							"[Command] auto-unseal enabled while safe -> "
-							"re-evaluating");
-						SubmitAutomaticSafeUnseal();
-					}
-					if (tacticalWas && !_settings.tacticalSealInCombat) {
-						_activity.CancelTacticalHold();
-						SubmitAutomaticSafeUnseal();
+					if (modeWas != _settings.mode) {
+						REX::INFO("[Command] mode -> {}",
+							EnumName(_settings.mode, kModeNames));
+						// Entering Automatic adopts whatever vanilla shows now.
+						ForgetVanillaDecision();
+						if (_settings.mode != BehaviorMode::kAutomatic) {
+							_activity.CancelPostCombatHold();
+						}
 					}
 				} else if constexpr (std::is_same_v<T, ReconcileCommand>) {
 					if (value.origin != ReconcileOrigin::kLoad &&
@@ -780,7 +780,7 @@ namespace SuitProtocol
 			"LoadReconciliation" : "ForceReconciliation");
 		_protocol->Reconcile();
 		ResetEnvironmentEvidence();
-		_shipExitSealRequested = false;
+		ForgetVanillaDecision();
 		_activity.Reset();
 		// Reconciliation adopts the observed visual state, so a vanilla
 		// breathable-hide that was already in effect never produces the
@@ -938,6 +938,7 @@ namespace SuitProtocol
 			_runtime->ResetHairVisibilityForLoad();
 			_runtime->DestroyProxy();
 			ResetEnvironmentEvidence();
+			ForgetVanillaDecision();
 			_needsReconcile = true;
 		}
 		if (_needsReconcile && !loading) {
@@ -963,8 +964,15 @@ namespace SuitProtocol
 		auto* player = RE::PlayerCharacter::GetSingleton();
 		if (loading) {
 			_activity.Reset();
+			ForgetVanillaDecision();
 		} else {
 			UpdatePlayerActivity(player, nowSeconds);
+			if (player && _settings.mode == BehaviorMode::kAutomatic) {
+				const auto& location = player->data.location;
+				_motion.Observe(nowSeconds,
+					{ location.x, location.y, location.z },
+					player->parentCell ? player->parentCell->formID : 0);
+			}
 		}
 
 		auto status = _protocol->GetStatus();
@@ -989,43 +997,31 @@ namespace SuitProtocol
 			LogProtocolDiagnostics();
 		}
 
-		// Smart mode is presentation-layer interception: observe a policy change,
-		// restore the last committed state, then schedule the visual transition.
+		// Automatic mode is presentation-layer interception: observe vanilla's
+		// decision, hold the committed state, then perform it as motion.
 		{
 			FrameProfiler::Scope scope{ profiler, PerfZone::kPolicyObservation };
-			if (_settings.mode == BehaviorMode::kFollowGame &&
-				!loading && !status.active && !_suppressPolicyObservation) {
-				const TargetState observed = _runtime->VisualSealed() ?
-					TargetState::kSealed : TargetState::kUnsealed;
-				if (observed == status.stable && _confirmEnvironmentFromAdoption) {
-					_confirmEnvironmentFromAdoption = false;
-					if (!IsSealed(observed)) {
-						_evidence.SetVanillaBreathableEvidence(true);
-						ReclassifyEnvironment();
-						REX::INFO(
-							"[Policy] reconciled vanilla hide state supplied "
-							"breathable evidence");
-					}
-				}
-				if (observed != status.stable) {
-					_confirmEnvironmentFromAdoption = false;
-					_evidence.SetVanillaBreathableEvidence(!IsSealed(observed));
-					ReclassifyEnvironment();
-					REX::INFO("[Policy] vanilla presentation request {} updated evidence",
-						EnumName(observed, kTargetNames));
-
-					_suppressPolicyObservation = true;
-					_runtime->SetVisualSealed(IsSealed(status.stable));
-					_protocol->Submit(Request{
-						.target = observed,
-						.reason = RequestReason::kExternalPolicy,
-						.priority = Priority::kMedium,
-						.style = _settings.automaticStyle
-					});
-				}
-			} else {
-				_suppressPolicyObservation = false;
+			if (_settings.mode == BehaviorMode::kAutomatic && !loading) {
+				ObserveVanillaPresentation(status);
+				status = _protocol->GetStatus();
 			}
+		}
+
+		// Deferral only matters while automatic motion is waiting to start.
+		DeferralReason deferral = DeferralReason::kNone;
+		if (!loading && status.pending && !status.active &&
+			IsAutomaticRequest(*status.pending)) {
+			deferral = ReadAutomaticDeferral(stable, unavailableReason, nowSeconds);
+		}
+		if (deferral != _loggedDeferral) {
+			if (deferral != DeferralReason::kNone) {
+				REX::INFO("[Automatic] motion waiting for a clean moment: {}",
+					EnumName(deferral, kDeferralNames));
+			} else if (status.pending) {
+				REX::INFO("[Automatic] clean moment after {}",
+					EnumName(_loggedDeferral, kDeferralNames));
+			}
+			_loggedDeferral = deferral;
 		}
 
 		{
@@ -1037,8 +1033,16 @@ namespace SuitProtocol
 				.inCombat = _activity.InCombat(),
 				.automaticUnsealHeld = _activity.AutomaticUnsealHeld(nowSeconds),
 				.animationAvailable = animationAvailable,
-				.loading = loading
+				.loading = loading,
+				.deferral = deferral
 			});
+		}
+		if (const auto fallbacks = _protocol->GetStatus().automaticFallbacks;
+			fallbacks != _loggedFallbacks) {
+			REX::INFO(
+				"[Automatic] used the vanilla instant swap (deferral={}, total={})",
+				EnumName(deferral, kDeferralNames), fallbacks);
+			_loggedFallbacks = fallbacks;
 		}
 
 		{

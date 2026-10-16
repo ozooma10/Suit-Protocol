@@ -22,27 +22,27 @@ namespace SuitProtocol
 		return CombatEdge::kExited;
 	}
 
-	bool PlayerActivityTracker::EndTacticalSeal(
+	bool PlayerActivityTracker::StartPostCombatHold(
 		double a_nowSeconds, double a_holdSeconds) noexcept
 	{
-		if (!_tacticalSealActive) {
+		if (!_holdArmed) {
 			return false;
 		}
-		_tacticalSealActive = false;
+		_holdArmed = false;
 		_holdUntil = a_nowSeconds + (a_holdSeconds > 0.0 ? a_holdSeconds : 0.0);
 		return true;
 	}
 
-	void PlayerActivityTracker::CancelTacticalHold() noexcept
+	void PlayerActivityTracker::CancelPostCombatHold() noexcept
 	{
-		_tacticalSealActive = false;
+		_holdArmed = false;
 		_holdUntil = -1.0;
 	}
 
 	void PlayerActivityTracker::Reset() noexcept
 	{
 		_inCombat = false;
-		_tacticalSealActive = false;
+		_holdArmed = false;
 		_holdUntil = -1.0;
 	}
 }

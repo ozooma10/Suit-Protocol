@@ -1,6 +1,6 @@
 # Manual helmet revival plan
 
-Updated 2026-10-15. Supersedes the August M1/M2/M3 route-runtime plan.
+Updated 2026-10-16. Supersedes the August M1/M2/M3 route-runtime plan.
 The goal remains an equipped helmet that moves convincingly between head, hand,
 and hip. The supported OSF scene API is the current mechanism.
 
@@ -27,6 +27,56 @@ Manual mode, and vanilla automatic helmet hiding off:
 
 The milestone is accepted after these live checks. Build/test/deployment success
 alone does not establish geometry or animation feel.
+
+## Milestone 2: Automatic mode
+
+- [x] Automatic (`follow_game`) is the schema and C++ default; Manual stays selectable.
+- [x] Vanilla's hide-helmet actor value flip triggers the removal and the equip.
+- [x] The DESIGN.md deferral list, a bounded timeout, and a silent instant fallback.
+- [x] Manual override, countermand, failure, and world-reset paths stay the floor.
+- [x] Native build and all 94 core test groups pass.
+
+In-game acceptance: deploy with Starfield closed. Use Automatic mode with
+vanilla automatic helmet hiding on, the Constellation helmet, third person, and
+the weapon holstered. Read `[Policy]` and `[Automatic]` lines in the SFSE log.
+
+Arrival beat:
+
+- [ ] **Ship ramp onto a breathable planet**, walking: the helmet stays on through
+  the load. On the exterior side, the removal plays while you keep walking and
+  ends on the hip. Expect `[Policy] vanilla decided UNSEALED` and no `used the
+  vanilla instant swap` line.
+- [ ] The same exit while sprinting: the log shows `waiting for a clean moment:
+  SPRINTING`. The removal plays once you walk, or after 5 s the helmet
+  disappears instantly. No partial helmet.
+- [ ] **Building entry from an exposed exterior** (airless world, pressurized
+  interior): helmet on outside; the removal plays inside after the door.
+- [ ] Leaving again for vacuum: the equip plays on the exposed side and ends
+  sealed. Automatic mode does not use the critical instant seal here.
+- [ ] Turning straight back through the door during the wait: each side ends
+  where vanilla puts it. No helmet off in vacuum, none stuck on indoors.
+- [ ] No fight with vanilla: no flicker while the old state is held, and at
+  most one `vanilla reasserted` line per decision.
+
+Deferrals and overrides:
+
+- [ ] Weapon drawn on arrival waits (`WEAPON_DRAWN`) and plays after holstering.
+  Dialogue started at once shows no motion inside it. Combat waits for the
+  4 s post-combat calm.
+- [ ] Furniture, another OSF scene, and the jetpack each defer. Any non-Constellation
+  helmet without a profile swaps instantly (`NO_FITTED_PROFILE`).
+- [ ] The toggle mid-removal countermands it. A helmet toggled on stays on in
+  that area and follows vanilla again after the next area change.
+- [ ] `DebugDumpProtocol` at rest with a pending change reports `deferral=NONE`
+  (no false swimming or scripted-scene bits). Record walking, running,
+  sprinting, and jetpack speeds to calibrate the 6.5 m/s and 2.5 m/s thresholds.
+- [ ] Equip and unequip the helmet and a weapon together (inventory, or
+  OSF Defeat recovery) repeatedly: no crash. At most one `hide-helmet value
+  cache was being rebuilt` warning per session, and the log reports
+  `guarded hide-value read verified` once.
+- [ ] Upgrade: a saved Manual selection stays Manual, and an unsaved one becomes
+  Automatic. The menu shows **Wait for a clean moment** and **Post-combat calm**,
+  and none of the three retired Smart toggles.
 
 ## Later work
 

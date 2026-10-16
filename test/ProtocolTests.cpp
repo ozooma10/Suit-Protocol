@@ -8,6 +8,8 @@
 #include "Core/HelmetProfiles.h"
 #include "Core/PlayerActivityTracker.h"
 #include "Core/ShipBoundaryTracker.h"
+#include "Core/MotionDeferralTracker.h"
+#include "Core/VanillaPresentation.h"
 #include "Core/SettingsBridge.h"
 #include "Util/FrameProfiler.h"
 #include "Util/SceneGraphRead.h"
@@ -2514,16 +2516,14 @@ namespace
 		// Start from a deliberately wrong state: only a complete set of applied
 		// defaults can bring it back to a default-constructed LiveSettings.
 		LiveSettings applied;
-		applied.mode = BehaviorMode::kFollowGame;
+		applied.mode = BehaviorMode::kManual;
 		applied.protocol.safeDwellSeconds = 9.0;
 		applied.protocol.transitionCooldownSeconds = 3.0;
 		applied.protocol.rejectUnsafeUnseal = false;
+		applied.protocol.deferralTimeoutSeconds = 20.0;
 		applied.automaticStyle = AnimationStyle::kInstant;
 		applied.manualStyle = AnimationStyle::kQuick;
-		applied.autoUnsealWhenSafe = false;
-		applied.tacticalSealInCombat = false;
 		applied.combatUnsealHoldSeconds = 9.0F;
-		applied.shipExitAnticipationEnabled = false;
 		applied.helmetProxyEnabled = false;
 		CHECK(!(applied == LiveSettings{}));
 
@@ -2563,22 +2563,28 @@ namespace
 		CHECK(!schema.at("hotkeys").at("toggle").contains("default"));
 		CHECK(!schema.at("hotkeys").at("holdHelmet").contains("default"));
 
-		// Every live tunable plus both hotkeys and the three native Smart-mode
-		// settings appears exactly once. The two retired speed keys remain in
-		// settings.json diagnostics but deliberately have no UI control.
-		CHECK(schemaKeys.size() == RetiredSettingKeys().size() + 1);
-		for (const auto& key : schemaKeys) {
-			CHECK(key == "hotkeys.toggle" ||
-				key == "hotkeys.holdHelmet" ||
-				key == "behavior.shipExitAnticipation" ||
-				key == "behavior.tacticalSealInCombat" ||
-				key == "behavior.combatUnsealHoldSeconds" ||
-				Contains(RetiredSettingKeys(), key));
+		// Every live tunable appears exactly once. The two retired speed keys
+		// remain in settings.json diagnostics but deliberately have no UI
+		// control, and Smart mode's own seal/unseal rules were retired with it.
+		const std::vector<std::string> expectedKeys{
+			"mode",
+			"animation.manualStyle",
+			"behavior.deferralTimeoutSeconds",
+			"behavior.combatUnsealHoldSeconds",
+			"behavior.safeDwellSeconds",
+			"animation.automaticStyle",
+			"behavior.rejectUnsafeUnseal",
+			"behavior.transitionCooldownSeconds",
+			"proxy.enabled"
+		};
+		CHECK(schemaKeys.size() == expectedKeys.size());
+		for (const auto& key : expectedKeys) {
+			CHECK(Contains(schemaKeys, key));
 		}
-		for (const auto& key : RetiredSettingKeys()) {
-			const auto expected =
-				key == "animation.fullSpeed" || key == "animation.quickSpeed" ? 0 : 1;
-			CHECK(std::count(schemaKeys.begin(), schemaKeys.end(), key) == expected);
+		for (const auto* retired : { "animation.fullSpeed", "animation.quickSpeed",
+				 "behavior.autoUnsealWhenSafe", "behavior.tacticalSealInCombat",
+				 "behavior.shipExitAnticipation" }) {
+			CHECK(!Contains(schemaKeys, retired));
 		}
 
 		// The stowed helmet's procedural spring was removed, and with it the
@@ -2587,8 +2593,8 @@ namespace
 		CHECK(!schema.contains("presets"));
 	}
 
-	// Pin the deliberate Smart defaults independently so changing both sources
-	// together cannot silently weaken fresh-install behavior.
+	// Pin the deliberate Automatic defaults independently so changing both
+	// sources together cannot silently weaken fresh-install behavior.
 	void TestSettingsDefaultsArePinned()
 	{
 		const auto schema = ReadSettingsSchema();
@@ -2612,10 +2618,10 @@ namespace
 			CHECK(it->second == a_value);
 		};
 
-		expect("mode", "manual");
-		expect("behavior.autoUnsealWhenSafe", true);
-		expect("behavior.shipExitAnticipation", true);
-		expect("behavior.tacticalSealInCombat", true);
+		// Automatic keeps the former Smart option id so saved selections carry
+		// over; a saved "manual" stays Manual.
+		expect("mode", "follow_game");
+		expect("behavior.deferralTimeoutSeconds", 5.0);
 		expect("behavior.combatUnsealHoldSeconds", 4.0);
 		expect("behavior.safeDwellSeconds", 0.6);
 		expect("behavior.transitionCooldownSeconds", 0.25);
@@ -2625,6 +2631,32 @@ namespace
 		expect("proxy.enabled", true);
 		CHECK(defaults.find("animation.fullSpeed") == defaults.end());
 		CHECK(defaults.find("animation.quickSpeed") == defaults.end());
+		CHECK(defaults.find("behavior.autoUnsealWhenSafe") == defaults.end());
+		CHECK(defaults.find("behavior.tacticalSealInCombat") == defaults.end());
+		CHECK(defaults.find("behavior.shipExitAnticipation") == defaults.end());
+
+		// Both modes stay selectable, Automatic first.
+		bool sawMode = false;
+		for (const auto& group : schema["groups"]) {
+			for (const auto& item : group) {
+				if (item.value("key", "") != "mode") {
+					continue;
+				}
+				sawMode = true;
+				const auto& options = item.at("options");
+				CHECK(options.size() == 2);
+				CHECK(options.at("follow_game") == "Automatic");
+				CHECK(options.at("manual") == "Manual");
+				CHECK(ParseBehaviorMode("follow_game") == BehaviorMode::kAutomatic);
+				CHECK(ParseBehaviorMode("manual") == BehaviorMode::kManual);
+			}
+		}
+		CHECK(sawMode);
+		std::string schemaText;
+		CHECK(ReadFileText(FindProjectRoot() /
+			"dist/SFSE/Plugins/OSF/Settings/schemas/osf.suit-protocol.json", schemaText));
+		CHECK(schemaText.find("\"follow_game\": \"Automatic\"") <
+			schemaText.find("\"manual\": \"Manual\""));
 
 		// The pre-migration file also shipped a proxy.spring block. That
 		// feature was removed outright, so there is nothing left to anchor.
@@ -2637,15 +2669,25 @@ namespace
 	{
 		LiveSettings settings;
 
-		CHECK(ApplySetting("behavior.shipExitAnticipation", "false", settings) ==
+		CHECK(ApplySetting("behavior.deferralTimeoutSeconds", "8", settings) ==
 			SettingApply::kApplied);
-		CHECK(!settings.shipExitAnticipationEnabled);
-		CHECK(ApplySetting("behavior.shipExitAnticipation", "true", settings) ==
-			SettingApply::kApplied);
-		CHECK(settings.shipExitAnticipationEnabled);
-		CHECK(ApplySetting("behavior.shipExitAnticipation", "1", settings) ==
+		CHECK(settings.protocol.deferralTimeoutSeconds == 8.0);
+		CHECK(ApplySetting("behavior.deferralTimeoutSeconds", "0.5", settings) ==
 			SettingApply::kBadValue);
-		CHECK(settings.shipExitAnticipationEnabled);
+		CHECK(ApplySetting("behavior.deferralTimeoutSeconds", "31", settings) ==
+			SettingApply::kBadValue);
+		CHECK(settings.protocol.deferralTimeoutSeconds == 8.0);
+
+		// Smart mode's own rules were retired. A replayed saved value is not
+		// an error, and it changes nothing.
+		const LiveSettings beforeRetired = settings;
+		for (const auto* retired : { "behavior.autoUnsealWhenSafe",
+				 "behavior.tacticalSealInCombat",
+				 "behavior.shipExitAnticipation" }) {
+			CHECK(ApplySetting(retired, "false", settings) ==
+				SettingApply::kIgnored);
+		}
+		CHECK(settings == beforeRetired);
 
 		CHECK(ApplySetting("animation.fullSpeed", "8.0", settings) ==
 			SettingApply::kIgnored);
@@ -2670,7 +2712,8 @@ namespace
 			SettingApply::kBadValue);
 		CHECK(settings.mode == BehaviorMode::kManual);
 		CHECK(!ParseBehaviorMode("garbage").has_value());
-		CHECK(ParseBehaviorMode("follow_game") == BehaviorMode::kFollowGame);
+		CHECK(ParseBehaviorMode("follow_game") == BehaviorMode::kAutomatic);
+		CHECK(!ParseBehaviorMode("automatic").has_value());
 		// The style keys report an unrecognized option the same way "mode"
 		// does; they used to keep the current value and return kApplied, so
 		// a renamed schema option produced a silent no-op with no log line.
@@ -2684,11 +2727,7 @@ namespace
 			SettingApply::kBadValue);
 		CHECK(ApplySetting("mode", "\"follow_game\"", settings) ==
 			SettingApply::kApplied);
-		CHECK(settings.mode == BehaviorMode::kFollowGame);
-
-		CHECK(ApplySetting("behavior.tacticalSealInCombat", "false", settings) ==
-			SettingApply::kApplied);
-		CHECK(!settings.tacticalSealInCombat);
+		CHECK(settings.mode == BehaviorMode::kAutomatic);
 		CHECK(ApplySetting("behavior.combatUnsealHoldSeconds", "2.5", settings) ==
 			SettingApply::kApplied);
 		CHECK(settings.combatUnsealHoldSeconds == 2.5F);
@@ -2723,9 +2762,9 @@ namespace
 		CHECK(ApplySetting("proxy.enabled", "{oops", settings) ==
 			SettingApply::kBadValue);
 		CHECK(settings.helmetProxyEnabled);
-		CHECK(ApplySetting("behavior.shipExitAnticipation", "{oops", settings) ==
+		CHECK(ApplySetting("behavior.deferralTimeoutSeconds", "{oops", settings) ==
 			SettingApply::kBadValue);
-		CHECK(settings.shipExitAnticipationEnabled);
+		CHECK(settings.protocol.deferralTimeoutSeconds == 8.0);
 		CHECK(ApplySetting("behavior.rampDownAnticipation", "true", settings) ==
 			SettingApply::kUnknownKey);
 
@@ -3001,34 +3040,34 @@ namespace
 		// Staying in combat is not another edge.
 		CHECK(tracker.Update(true, true) == Edge::kNone);
 
-		// A combat the caller never sealed for must not hold the unseal.
+		// A combat the caller never armed must not hold automatic motion.
 		CHECK(tracker.Update(true, false) == Edge::kExited);
-		CHECK(!tracker.EndTacticalSeal(10.0, 4.0));
+		CHECK(!tracker.StartPostCombatHold(10.0, 4.0));
 		CHECK(!tracker.AutomaticUnsealHeld(10.0));
 
-		// An armed tactical seal starts the hold window on exit.
+		// An armed hold starts its window on exit.
 		CHECK(tracker.Update(true, true) == Edge::kEntered);
-		tracker.ArmTacticalSeal();
+		tracker.ArmPostCombatHold();
 		CHECK(tracker.Update(true, false) == Edge::kExited);
-		CHECK(tracker.EndTacticalSeal(10.0, 4.0));
+		CHECK(tracker.StartPostCombatHold(10.0, 4.0));
 		CHECK(tracker.AutomaticUnsealHeld(13.9));
 		CHECK(!tracker.AutomaticUnsealHeld(14.0));
 
 		// Re-entering combat clears a leftover hold; negative hold clamps to 0.
 		CHECK(tracker.Update(true, true) == Edge::kEntered);
-		tracker.ArmTacticalSeal();
+		tracker.ArmPostCombatHold();
 		CHECK(tracker.HoldUntil() == -1.0);
 		CHECK(tracker.Update(true, false) == Edge::kExited);
-		CHECK(tracker.EndTacticalSeal(20.0, -1.0));
+		CHECK(tracker.StartPostCombatHold(20.0, -1.0));
 		CHECK(!tracker.AutomaticUnsealHeld(20.0));
 
-		// Turning the setting off drops both the armed seal and the hold.
+		// Leaving Automatic mode drops both the armed hold and the window.
 		CHECK(tracker.Update(true, true) == Edge::kEntered);
-		tracker.ArmTacticalSeal();
+		tracker.ArmPostCombatHold();
 		CHECK(tracker.Update(true, false) == Edge::kExited);
-		CHECK(tracker.EndTacticalSeal(30.0, 8.0));
+		CHECK(tracker.StartPostCombatHold(30.0, 8.0));
 		CHECK(tracker.AutomaticUnsealHeld(31.0));
-		tracker.CancelTacticalHold();
+		tracker.CancelPostCombatHold();
 		CHECK(!tracker.AutomaticUnsealHeld(31.0));
 	}
 
@@ -3220,6 +3259,28 @@ namespace
 		CHECK(line.find("other 1.000") != std::string::npos); // Nested details aren't double-counted.
 	}
 
+	// 2026-10-16 crash: the engine's lock-free cached read of the hide value
+	// faulted while an equipment change rebuilt the cache. Every per-frame
+	// read must go through the guarded helper, never the bare accessor.
+	void TestHideValueReadsAreGuarded()
+	{
+		std::string source;
+		CHECK(ReadFileText(FindProjectRoot() / "src" / "Integration" /
+			"StarfieldRuntime.cpp", source));
+		CHECK(source.find("player->GetActorValue(") == std::string::npos);
+		const auto visual = source.find("bool StarfieldRuntime::VisualSealed()");
+		CHECK(visual != std::string::npos);
+		CHECK(source.find("ReadHideActorValue(*player)", visual) <
+			source.find("bool StarfieldRuntime::HasEquippedHelmet()", visual));
+		const auto probe = source.find("EnvironmentProbe StarfieldRuntime::ProbeEnvironment()");
+		CHECK(source.find("ReadHideActorValue(*player)", probe) <
+			source.find("void StarfieldRuntime::LogEnvironmentDiagnostics", probe));
+		// The fast path is trusted only where vslot 1 is the verified function.
+		CHECK(source.find("kGetActorValueRVA = 0x19776F0") != std::string::npos);
+		CHECK(source.find("function == REL::Offset(kGetActorValueRVA).address()") !=
+			std::string::npos);
+	}
+
 	void TestRuntimeShutdownGuardsPrecedeEngineMutation()
 	{
 		const auto root = FindProjectRoot();
@@ -3239,6 +3300,487 @@ namespace
 		const auto tick = serviceSource.find("void RuntimeService::Tick()");
 		CHECK(serviceSource.find("_runtime->EngineMutationBlocked()", tick) <
 			serviceSource.find("_runtime->SetVisualSealed", tick));
+	}
+
+	Context WithDeferral(Context a_context, DeferralReason a_reason)
+	{
+		a_context.deferral = a_reason;
+		return a_context;
+	}
+
+	// Notifications are the only uppercase FakeRuntime events. Automatic
+	// fallbacks must stay silent.
+	bool Notified(const FakeRuntime& a_runtime)
+	{
+		return std::any_of(a_runtime.events.begin(), a_runtime.events.end(),
+			[](const std::string& a_event) {
+				return !a_event.empty() &&
+				       std::isupper(static_cast<unsigned char>(a_event[0])) != 0;
+			});
+	}
+
+	VanillaEdge ObserveVanilla(VanillaPresentationObserver& a_vanilla,
+		Protocol& a_protocol, FakeRuntime& a_runtime)
+	{
+		return a_vanilla.Observe(a_protocol, a_runtime, AnimationStyle::kAdaptive);
+	}
+
+	void FinishActiveScene(Protocol& a_protocol)
+	{
+		const auto handle = a_protocol.GetStatus().sceneHandle;
+		CHECK(handle != 0);
+		a_protocol.OnCue(handle, "suitprotocol.transition.commit");
+		a_protocol.OnSceneEnd(handle, true);
+	}
+
+	// Vanilla's actor-value decision is the only trigger. The committed state
+	// is held until the motion commits; the final state is always vanilla's.
+	void TestAutomaticVanillaFlipTriggersRemovalAndEquip()
+	{
+		FakeRuntime runtime;
+		runtime.visualSealed = true;
+		Protocol protocol{ runtime, ProtocolConfig{ .safeDwellSeconds = 0.0 } };
+		protocol.Reconcile(TargetState::kSealed);
+		VanillaPresentationObserver vanilla;
+
+		CHECK(ObserveVanilla(vanilla, protocol, runtime) == VanillaEdge::kNone);
+		CHECK(vanilla.Intent() == TargetState::kSealed);
+		protocol.Tick(Ctx(1.0));
+		CHECK(!protocol.GetStatus().active && !protocol.GetStatus().pending);
+
+		// Breathable air: vanilla hides the helmet.
+		runtime.visualSealed = false;
+		CHECK(ObserveVanilla(vanilla, protocol, runtime) == VanillaEdge::kDecision);
+		CHECK(runtime.visualSealed);
+		CHECK(vanilla.Intent() == TargetState::kUnsealed);
+		protocol.Tick(Ctx(1.1));
+		auto status = protocol.GetStatus();
+		CHECK(status.active.has_value());
+		CHECK(status.active->target == TargetState::kUnsealed);
+		CHECK(status.active->reason == RequestReason::kExternalPolicy);
+		CHECK(status.active->style == AnimationStyle::kFull);
+		CHECK(runtime.visualSealed);
+		// The running scene's cues own the actor value.
+		CHECK(ObserveVanilla(vanilla, protocol, runtime) == VanillaEdge::kNone);
+		FinishActiveScene(protocol);
+		status = protocol.GetStatus();
+		CHECK(!status.active && status.stable == TargetState::kUnsealed);
+		CHECK(!runtime.visualSealed && runtime.stowedHelmetVisible);
+		CHECK(ObserveVanilla(vanilla, protocol, runtime) == VanillaEdge::kNone);
+
+		// Far side of a load door: vanilla shows the helmet on exposure.
+		runtime.visualSealed = true;
+		CHECK(ObserveVanilla(vanilla, protocol, runtime) == VanillaEdge::kDecision);
+		CHECK(!runtime.visualSealed);
+		protocol.Tick(Ctx(3.0, true));
+		status = protocol.GetStatus();
+		CHECK(status.active.has_value());
+		CHECK(status.active->target == TargetState::kSealed);
+		CHECK(status.active->style == AnimationStyle::kFull);
+		FinishActiveScene(protocol);
+		status = protocol.GetStatus();
+		CHECK(status.stable == TargetState::kSealed && runtime.visualSealed);
+		CHECK(!runtime.stowedHelmetVisible);
+		CHECK(status.automaticFallbacks == 0);
+		CHECK(runtime.startedTransitions.size() == 2);
+		CHECK(!Notified(runtime));
+	}
+
+	// Automatic mode mirrors vanilla's exposure rule as ordinary automatic
+	// motion: it animates, defers, and only then swaps instantly.
+	void TestAutomaticExposureSealIsAnimatedAndDeferrable()
+	{
+		const Request exposure{
+			.target = TargetState::kSealed,
+			.reason = RequestReason::kUnsafeEnvironment,
+			.priority = Priority::kHigh,
+			.style = AnimationStyle::kAdaptive
+		};
+		{
+			FakeRuntime runtime;
+			Protocol protocol{ runtime };
+			protocol.Reconcile(TargetState::kUnsealed);
+			protocol.Submit(Request{ .target = TargetState::kUnsealed,
+				.reason = RequestReason::kManual, .priority = Priority::kHigh });
+			CHECK(protocol.GetStatus().manualOverride == TargetState::kUnsealed);
+			protocol.Submit(exposure);
+			CHECK(!protocol.GetStatus().manualOverride);
+			protocol.Tick(Ctx(1.0, true));
+			const auto status = protocol.GetStatus();
+			CHECK(status.active.has_value());
+			CHECK(status.active->style == AnimationStyle::kFull);
+		}
+		{
+			FakeRuntime runtime;
+			Protocol protocol{ runtime, ProtocolConfig{ .deferralTimeoutSeconds = 2.0 } };
+			protocol.Reconcile(TargetState::kUnsealed);
+			protocol.Submit(exposure);
+			protocol.Tick(WithDeferral(Ctx(1.0, true), DeferralReason::kSprinting));
+			protocol.Tick(WithDeferral(Ctx(2.9, true), DeferralReason::kSprinting));
+			CHECK(!runtime.visualSealed && protocol.GetStatus().pending);
+			protocol.Tick(WithDeferral(Ctx(3.0, true), DeferralReason::kSprinting));
+			const auto status = protocol.GetStatus();
+			CHECK(status.stable == TargetState::kSealed && runtime.visualSealed);
+			CHECK(status.automaticFallbacks == 1);
+			CHECK(runtime.startedTransitions.empty());
+		}
+	}
+
+	// Every DESIGN.md deferral holds automatic motion in both directions and
+	// releases it, still animated, once the window is clean.
+	void TestAutomaticMotionWaitsOutEachDeferral()
+	{
+		constexpr std::array reasons{
+			DeferralReason::kCombat, DeferralReason::kWeaponDrawn,
+			DeferralReason::kSprinting, DeferralReason::kAirborne,
+			DeferralReason::kSwimming, DeferralReason::kMenu,
+			DeferralReason::kLoading, DeferralReason::kDialogue,
+			DeferralReason::kFurniture, DeferralReason::kScriptedScene,
+			DeferralReason::kExternalScene
+		};
+		// kNone and the permanent kNoFittedProfile are covered separately.
+		static_assert(reasons.size() + 2 ==
+			static_cast<std::size_t>(DeferralReason::kCount));
+
+		for (const auto reason : reasons) {
+			CHECK(!IsPermanentDeferral(reason));
+			for (const bool removal : { true, false }) {
+				FakeRuntime runtime;
+				runtime.visualSealed = removal;
+				Protocol protocol{ runtime, ProtocolConfig{ .safeDwellSeconds = 0.0 } };
+				protocol.Reconcile(removal ? TargetState::kSealed : TargetState::kUnsealed);
+				VanillaPresentationObserver vanilla;
+				CHECK(ObserveVanilla(vanilla, protocol, runtime) == VanillaEdge::kNone);
+
+				runtime.visualSealed = !removal;
+				CHECK(ObserveVanilla(vanilla, protocol, runtime) == VanillaEdge::kDecision);
+				protocol.Tick(WithDeferral(Ctx(1.0), reason));
+				protocol.Tick(WithDeferral(Ctx(5.9), reason));
+				auto status = protocol.GetStatus();
+				CHECK(!status.active && status.pending.has_value());
+				CHECK(runtime.visualSealed == removal);
+				CHECK(runtime.startedTransitions.empty());
+
+				protocol.Tick(Ctx(5.95));
+				status = protocol.GetStatus();
+				CHECK(status.active.has_value());
+				CHECK(status.active->target ==
+					(removal ? TargetState::kUnsealed : TargetState::kSealed));
+				CHECK(status.active->style == AnimationStyle::kFull);
+				CHECK(status.automaticFallbacks == 0);
+			}
+		}
+
+		// Availability blockers shared with interruption map onto the list.
+		CHECK(DeferralFromInterrupt(InterruptReason::kCombat) == DeferralReason::kCombat);
+		CHECK(DeferralFromInterrupt(InterruptReason::kWeaponDrawn) == DeferralReason::kWeaponDrawn);
+		CHECK(DeferralFromInterrupt(InterruptReason::kMenu) == DeferralReason::kMenu);
+		CHECK(DeferralFromInterrupt(InterruptReason::kDialogue) == DeferralReason::kDialogue);
+		CHECK(DeferralFromInterrupt(InterruptReason::kFurniture) == DeferralReason::kFurniture);
+		CHECK(DeferralFromInterrupt(InterruptReason::kExternalScene) == DeferralReason::kExternalScene);
+		CHECK(DeferralFromInterrupt(InterruptReason::kLoading) == DeferralReason::kLoading);
+
+		// The player's own toggle is never deferred.
+		{
+			FakeRuntime runtime;
+			runtime.visualSealed = true;
+			Protocol protocol{ runtime };
+			protocol.Reconcile(TargetState::kSealed);
+			protocol.Submit(Request{ .target = TargetState::kUnsealed,
+				.reason = RequestReason::kManual, .priority = Priority::kHigh,
+				.style = AnimationStyle::kFull });
+			protocol.Tick(WithDeferral(Ctx(1.0), DeferralReason::kSprinting));
+			CHECK(protocol.GetStatus().active.has_value());
+		}
+		// An Instant automatic style has nothing to wait for.
+		{
+			FakeRuntime runtime;
+			runtime.visualSealed = true;
+			Protocol protocol{ runtime, ProtocolConfig{ .safeDwellSeconds = 0.0 } };
+			protocol.Reconcile(TargetState::kSealed);
+			protocol.Submit(Request{ .target = TargetState::kUnsealed,
+				.reason = RequestReason::kExternalPolicy, .priority = Priority::kMedium,
+				.style = AnimationStyle::kInstant });
+			protocol.Tick(WithDeferral(Ctx(1.0), DeferralReason::kCombat));
+			const auto status = protocol.GetStatus();
+			CHECK(status.stable == TargetState::kUnsealed && !runtime.visualSealed);
+			CHECK(runtime.startedTransitions.empty());
+			CHECK(status.automaticFallbacks == 0);
+		}
+	}
+
+	// Waiting cannot fit a helmet, so an unfitted one swaps instantly at once.
+	void TestAutomaticWithoutFittedProfileUsesInstantSwap()
+	{
+		CHECK(HasFittedProfile(kDefaultProfileFittedHelmet, nullptr));
+		CHECK(!HasFittedProfile(0x00012345, nullptr));
+		HelmetProfile fitted;
+		CHECK(HasFittedProfile(0x00012345, &fitted));
+		HelmetProfile integrated;
+		integrated.kind = HelmetProfileKind::kIntegrated;
+		CHECK(!HasFittedProfile(kDefaultProfileFittedHelmet, &integrated));
+		CHECK(IsPermanentDeferral(DeferralReason::kNoFittedProfile));
+
+		for (const bool removal : { true, false }) {
+			FakeRuntime runtime;
+			runtime.visualSealed = removal;
+			Protocol protocol{ runtime, ProtocolConfig{ .safeDwellSeconds = 0.0 } };
+			protocol.Reconcile(removal ? TargetState::kSealed : TargetState::kUnsealed);
+			VanillaPresentationObserver vanilla;
+			(void) ObserveVanilla(vanilla, protocol, runtime);
+			runtime.visualSealed = !removal;
+			CHECK(ObserveVanilla(vanilla, protocol, runtime) == VanillaEdge::kDecision);
+			protocol.Tick(WithDeferral(Ctx(1.0), DeferralReason::kNoFittedProfile));
+
+			const auto status = protocol.GetStatus();
+			const auto target = removal ? TargetState::kUnsealed : TargetState::kSealed;
+			CHECK(!status.active && !status.pending);
+			CHECK(status.stable == target);
+			CHECK(runtime.visualSealed == !removal);
+			CHECK(runtime.stowedHelmetVisible == removal);
+			CHECK(status.automaticFallbacks == 1);
+			CHECK(runtime.startedTransitions.empty());
+			CHECK(!Notified(runtime));
+			CHECK(ObserveVanilla(vanilla, protocol, runtime) == VanillaEdge::kNone);
+		}
+	}
+
+	// A deferral that outlasts the timeout yields to the silent instant swap;
+	// vanilla reasserting its decision does not restart the clock.
+	void TestAutomaticDeferralTimeoutFallsBackToInstantSwap()
+	{
+		FakeRuntime runtime;
+		runtime.visualSealed = true;
+		Protocol protocol{ runtime, ProtocolConfig{
+			.safeDwellSeconds = 0.0, .deferralTimeoutSeconds = 5.0 } };
+		protocol.Reconcile(TargetState::kSealed);
+		VanillaPresentationObserver vanilla;
+		(void) ObserveVanilla(vanilla, protocol, runtime);
+
+		runtime.visualSealed = false;
+		CHECK(ObserveVanilla(vanilla, protocol, runtime) == VanillaEdge::kDecision);
+		protocol.Tick(WithDeferral(Ctx(10.0), DeferralReason::kSprinting));
+		runtime.visualSealed = false;
+		CHECK(ObserveVanilla(vanilla, protocol, runtime) == VanillaEdge::kReasserted);
+		CHECK(runtime.visualSealed);
+		protocol.Tick(WithDeferral(Ctx(12.0), DeferralReason::kAirborne));
+		protocol.Tick(WithDeferral(Ctx(14.9), DeferralReason::kCombat));
+		CHECK(protocol.GetStatus().pending.has_value());
+		CHECK(runtime.visualSealed);
+
+		protocol.Tick(WithDeferral(Ctx(15.0), DeferralReason::kCombat));
+		auto status = protocol.GetStatus();
+		CHECK(!status.active && !status.pending);
+		CHECK(status.stable == TargetState::kUnsealed);
+		CHECK(!runtime.visualSealed && runtime.stowedHelmetVisible);
+		CHECK(status.automaticFallbacks == 1);
+		CHECK(runtime.startedTransitions.empty());
+		CHECK(!Notified(runtime));
+		CHECK(ObserveVanilla(vanilla, protocol, runtime) == VanillaEdge::kNone);
+
+		// The equip direction times out the same way.
+		runtime.visualSealed = true;
+		CHECK(ObserveVanilla(vanilla, protocol, runtime) == VanillaEdge::kDecision);
+		protocol.Tick(WithDeferral(Ctx(20.0), DeferralReason::kDialogue));
+		protocol.Tick(WithDeferral(Ctx(25.0), DeferralReason::kDialogue));
+		status = protocol.GetStatus();
+		CHECK(status.stable == TargetState::kSealed && runtime.visualSealed);
+		CHECK(status.automaticFallbacks == 2);
+		CHECK(runtime.startedTransitions.empty());
+
+		// The fallback never unseals without a confirmed breathable reading.
+		{
+			FakeRuntime unknown;
+			unknown.visualSealed = true;
+			Protocol guarded{ unknown, ProtocolConfig{
+				.safeDwellSeconds = 0.0, .deferralTimeoutSeconds = 1.0 } };
+			guarded.Reconcile(TargetState::kSealed);
+			guarded.Submit(Request{ .target = TargetState::kUnsealed,
+				.reason = RequestReason::kExternalPolicy, .priority = Priority::kMedium,
+				.style = AnimationStyle::kAdaptive });
+			guarded.Tick(WithDeferral(UnknownCtx(1.0), DeferralReason::kSprinting));
+			guarded.Tick(WithDeferral(UnknownCtx(10.0), DeferralReason::kSprinting));
+			CHECK(unknown.visualSealed);
+			CHECK(guarded.GetStatus().stable == TargetState::kSealed);
+			CHECK(guarded.GetStatus().automaticFallbacks == 0);
+		}
+	}
+
+	// Failed or unavailable automatic motion never leaves a half state and
+	// never disagrees with vanilla: it performs vanilla's instant swap, silently.
+	// Manual unseal failures keep their refusal (TestFailedUnsealKeepsHelmetOnHead).
+	void TestAutomaticFailuresUseInstantSwap()
+	{
+		const Request removal{
+			.target = TargetState::kUnsealed,
+			.reason = RequestReason::kExternalPolicy,
+			.priority = Priority::kMedium,
+			.style = AnimationStyle::kAdaptive
+		};
+		for (const int failure : { 0, 1, 2 }) {
+			FakeRuntime runtime;
+			runtime.visualSealed = true;
+			runtime.failStart = failure == 0;
+			Protocol protocol{ runtime, ProtocolConfig{ .safeDwellSeconds = 0.0 } };
+			protocol.Reconcile(TargetState::kSealed);
+			protocol.Submit(removal);
+			protocol.Tick(Ctx(1.0, false, true, failure != 1));
+			if (failure == 2) {
+				const auto handle = protocol.GetStatus().sceneHandle;
+				CHECK(handle != 0);
+				protocol.OnSceneEnd(handle, false);
+			}
+			const auto status = protocol.GetStatus();
+			CHECK(!status.active && !status.pending);
+			CHECK(status.stable == TargetState::kUnsealed && !runtime.visualSealed);
+			CHECK(runtime.stowedHelmetVisible);
+			CHECK(status.automaticFallbacks == 1);
+			CHECK(!Notified(runtime));
+		}
+
+		// A failed automatic equip lands sealed as well.
+		FakeRuntime runtime;
+		Protocol protocol{ runtime };
+		protocol.Reconcile(TargetState::kUnsealed);
+		protocol.Submit(Request{ .target = TargetState::kSealed,
+			.reason = RequestReason::kExternalPolicy, .priority = Priority::kMedium,
+			.style = AnimationStyle::kAdaptive });
+		protocol.Tick(Ctx(1.0));
+		protocol.OnSceneEnd(protocol.GetStatus().sceneHandle, false);
+		CHECK(protocol.GetStatus().stable == TargetState::kSealed && runtime.visualSealed);
+		CHECK(protocol.GetStatus().automaticFallbacks == 1);
+	}
+
+	// The toggle remains an override while Automatic is active: it
+	// countermands running motion, cancels deferred motion, and survives
+	// vanilla reasserting the overridden decision until vanilla decides anew.
+	void TestManualOverrideWhileAutomaticIsActive()
+	{
+		FakeRuntime runtime;
+		runtime.visualSealed = true;
+		Protocol protocol{ runtime, ProtocolConfig{ .safeDwellSeconds = 0.0 } };
+		protocol.Reconcile(TargetState::kSealed);
+		VanillaPresentationObserver vanilla;
+		CHECK(ObserveVanilla(vanilla, protocol, runtime) == VanillaEdge::kNone);
+
+		runtime.visualSealed = false;
+		CHECK(ObserveVanilla(vanilla, protocol, runtime) == VanillaEdge::kDecision);
+		protocol.Tick(Ctx(1.0));
+		auto status = protocol.GetStatus();
+		CHECK(status.active && status.active->target == TargetState::kUnsealed);
+
+		// Countermand before the commit restores the helmet and holds it.
+		protocol.Submit(Request{ .target = TargetState::kSealed,
+			.reason = RequestReason::kManual, .priority = Priority::kHigh,
+			.style = AnimationStyle::kFull });
+		status = protocol.GetStatus();
+		CHECK(!status.active);
+		CHECK(status.stable == TargetState::kSealed && runtime.visualSealed);
+		CHECK(status.manualOverride == TargetState::kSealed);
+		CHECK(ObserveVanilla(vanilla, protocol, runtime) == VanillaEdge::kNone);
+
+		// Vanilla reasserting the overridden decision is held off.
+		runtime.visualSealed = false;
+		CHECK(ObserveVanilla(vanilla, protocol, runtime) == VanillaEdge::kReasserted);
+		CHECK(runtime.visualSealed);
+		protocol.Tick(Ctx(2.0));
+		status = protocol.GetStatus();
+		CHECK(!status.active && !status.pending);
+		CHECK(status.manualOverride == TargetState::kSealed);
+
+		// After an area change vanilla's next decision supersedes the override.
+		vanilla.Forget();
+		runtime.visualSealed = false;
+		CHECK(ObserveVanilla(vanilla, protocol, runtime) == VanillaEdge::kDecision);
+		CHECK(!protocol.GetStatus().manualOverride);
+		protocol.Tick(Ctx(3.0));
+		status = protocol.GetStatus();
+		CHECK(status.active && status.active->target == TargetState::kUnsealed);
+		FinishActiveScene(protocol);
+		CHECK(protocol.GetStatus().stable == TargetState::kUnsealed);
+
+		// A press while automatic motion is still deferred wins at once and
+		// cancels it; no timeout fallback follows.
+		FakeRuntime deferredRuntime;
+		deferredRuntime.visualSealed = true;
+		Protocol deferred{ deferredRuntime, ProtocolConfig{ .safeDwellSeconds = 0.0 } };
+		deferred.Reconcile(TargetState::kSealed);
+		VanillaPresentationObserver deferredVanilla;
+		(void) ObserveVanilla(deferredVanilla, deferred, deferredRuntime);
+		deferredRuntime.visualSealed = false;
+		CHECK(ObserveVanilla(deferredVanilla, deferred, deferredRuntime) ==
+			VanillaEdge::kDecision);
+		deferred.Tick(WithDeferral(Ctx(1.0), DeferralReason::kSprinting));
+		CHECK(deferred.GetStatus().pending.has_value());
+		deferred.Submit(Request{ .target = TargetState::kSealed,
+			.reason = RequestReason::kManual, .priority = Priority::kHigh,
+			.style = AnimationStyle::kFull });
+		status = deferred.GetStatus();
+		CHECK(!status.pending && !status.active);
+		CHECK(status.manualOverride == TargetState::kSealed);
+		deferred.Tick(WithDeferral(Ctx(10.0), DeferralReason::kSprinting));
+		CHECK(deferredRuntime.visualSealed);
+		CHECK(deferred.GetStatus().automaticFallbacks == 0);
+	}
+
+	// Sprinting and airborne movement come from position deltas in meters.
+	void TestMotionDeferralTrackerClassifiesMovement()
+	{
+		MotionDeferralTracker tracker;
+		std::array<float, 3> position{ 0.0F, 0.0F, 0.0F };
+		double now = 0.0;
+		const auto move = [&](double a_seconds, float a_horizontal,
+			float a_vertical, std::uint32_t a_cell = 1) {
+			const int frames = static_cast<int>(a_seconds * 60.0);
+			for (int i = 0; i < frames; ++i) {
+				now += 1.0 / 60.0;
+				position[0] += a_horizontal / 60.0F;
+				position[2] += a_vertical / 60.0F;
+				tracker.Observe(now, position, a_cell);
+			}
+		};
+
+		move(1.0, 2.0F, 0.0F);
+		CHECK(tracker.Deferral(now) == DeferralReason::kNone);
+		CHECK(std::fabs(tracker.HorizontalSpeed() - 2.0) < 0.15);
+
+		// Running down a ship ramp is not a deferral.
+		move(1.0, 4.5F, -1.5F);
+		CHECK(tracker.Deferral(now) == DeferralReason::kNone);
+
+		move(1.0, 8.0F, 0.0F);
+		CHECK(tracker.Deferral(now) == DeferralReason::kSprinting);
+		move(0.3, 0.0F, 0.0F);
+		CHECK(tracker.Deferral(now) == DeferralReason::kSprinting);
+		move(0.5, 0.0F, 0.0F);
+		CHECK(tracker.Deferral(now) == DeferralReason::kNone);
+
+		// Jump or jetpack boost, then landing.
+		move(0.4, 1.0F, 4.0F);
+		CHECK(tracker.Deferral(now) == DeferralReason::kAirborne);
+		move(0.4, 1.0F, -4.0F);
+		CHECK(tracker.Deferral(now) == DeferralReason::kAirborne);
+		move(1.0, 0.0F, 0.0F);
+		CHECK(tracker.Deferral(now) == DeferralReason::kNone);
+
+		// Warps, cell changes, and stalled frames are not movement.
+		position[0] += 500.0F;
+		move(0.3, 0.0F, 0.0F);
+		CHECK(tracker.Deferral(now) == DeferralReason::kNone);
+		position[0] += 3.0F;
+		move(0.3, 0.0F, 0.0F, 2);
+		CHECK(tracker.Deferral(now) == DeferralReason::kNone);
+		now += 2.0;
+		position[0] += 30.0F;
+		tracker.Observe(now, position, 2);
+		move(0.3, 0.0F, 0.0F, 2);
+		CHECK(tracker.Deferral(now) == DeferralReason::kNone);
+
+		move(1.0, 8.0F, 0.0F, 2);
+		CHECK(tracker.Deferral(now) == DeferralReason::kSprinting);
+		tracker.Reset();
+		CHECK(tracker.Deferral(now) == DeferralReason::kNone);
+		CHECK(tracker.HorizontalSpeed() == 0.0);
 	}
 }
 
@@ -3348,8 +3890,18 @@ int main()
 	Run("TestSceneGraphReadsRejectInaccessibleMemory", TestSceneGraphReadsRejectInaccessibleMemory);
 	Run("TestFrameProfilerSpikeAndWorstFrame", TestFrameProfilerSpikeAndWorstFrame);
 	Run("TestFrameProfilerResetClears", TestFrameProfilerResetClears);
+	Run("TestHideValueReadsAreGuarded", TestHideValueReadsAreGuarded);
 	Run("TestRuntimeShutdownGuardsPrecedeEngineMutation",
 		TestRuntimeShutdownGuardsPrecedeEngineMutation);
+
+	Run("TestAutomaticVanillaFlipTriggersRemovalAndEquip", TestAutomaticVanillaFlipTriggersRemovalAndEquip);
+	Run("TestAutomaticExposureSealIsAnimatedAndDeferrable", TestAutomaticExposureSealIsAnimatedAndDeferrable);
+	Run("TestAutomaticMotionWaitsOutEachDeferral", TestAutomaticMotionWaitsOutEachDeferral);
+	Run("TestAutomaticWithoutFittedProfileUsesInstantSwap", TestAutomaticWithoutFittedProfileUsesInstantSwap);
+	Run("TestAutomaticDeferralTimeoutFallsBackToInstantSwap", TestAutomaticDeferralTimeoutFallsBackToInstantSwap);
+	Run("TestAutomaticFailuresUseInstantSwap", TestAutomaticFailuresUseInstantSwap);
+	Run("TestManualOverrideWhileAutomaticIsActive", TestManualOverrideWhileAutomaticIsActive);
+	Run("TestMotionDeferralTrackerClassifiesMovement", TestMotionDeferralTrackerClassifiesMovement);
 
 	if (g_failures != 0) {
 		std::cerr << "Suit Protocol core tests: " << g_failures

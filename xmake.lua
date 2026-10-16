@@ -130,6 +130,8 @@ target("suit-protocol-test")
               "src/Core/EnvironmentEvidenceTracker.cpp",
               "src/Core/PlayerActivityTracker.cpp",
               "src/Core/ShipBoundaryTracker.cpp",
+              "src/Core/MotionDeferralTracker.cpp",
+              "src/Core/VanillaPresentation.cpp",
               "src/Core/SettingsBridge.cpp",
               "src/Util/FrameProfiler.cpp",
               "src/Util/SceneGraphRead.cpp",

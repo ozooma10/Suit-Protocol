@@ -70,21 +70,15 @@ namespace SuitProtocol
 			ApplySetting apply;
 		};
 
-		const std::array<SettingDescriptor, 11> kSettingDescriptors{
+		const std::array<SettingDescriptor, 9> kSettingDescriptors{
 			SettingDescriptor{ "mode", +[](const nlohmann::json& value, LiveSettings& settings) {
 				return ApplyEnum(value, settings.mode, ParseBehaviorMode);
 			} },
-			SettingDescriptor{ "behavior.autoUnsealWhenSafe", +[](const nlohmann::json& value, LiveSettings& settings) {
-				return ApplyBool(value, settings.autoUnsealWhenSafe);
-			} },
-			SettingDescriptor{ "behavior.shipExitAnticipation", +[](const nlohmann::json& value, LiveSettings& settings) {
-				return ApplyBool(value, settings.shipExitAnticipationEnabled);
-			} },
-			SettingDescriptor{ "behavior.tacticalSealInCombat", +[](const nlohmann::json& value, LiveSettings& settings) {
-				return ApplyBool(value, settings.tacticalSealInCombat);
-			} },
 			SettingDescriptor{ "behavior.combatUnsealHoldSeconds", +[](const nlohmann::json& value, LiveSettings& settings) {
 				return ApplyNumber(value, settings.combatUnsealHoldSeconds, 0.0, 15.0);
+			} },
+			SettingDescriptor{ "behavior.deferralTimeoutSeconds", +[](const nlohmann::json& value, LiveSettings& settings) {
+				return ApplyNumber(value, settings.protocol.deferralTimeoutSeconds, 1.0, 30.0);
 			} },
 			SettingDescriptor{ "behavior.safeDwellSeconds", +[](const nlohmann::json& value, LiveSettings& settings) {
 				return ApplyNumber(value, settings.protocol.safeDwellSeconds, 0.0, 15.0);
@@ -137,8 +131,10 @@ namespace SuitProtocol
 		if (a_value == "manual") {
 			return BehaviorMode::kManual;
 		}
+		// The former Smart mode's id; Automatic inherits it so a saved
+		// selection carries over.
 		if (a_value == "follow_game") {
-			return BehaviorMode::kFollowGame;
+			return BehaviorMode::kAutomatic;
 		}
 		return std::nullopt;
 	}
@@ -151,9 +147,14 @@ namespace SuitProtocol
 		if (a_key == "hotkeys.toggle" ||
 			a_key == "hotkeys.holdHelmet" ||
 			a_key == "animation.fullSpeed" ||
-			a_key == "animation.quickSpeed") {
+			a_key == "animation.quickSpeed" ||
+			a_key == "behavior.autoUnsealWhenSafe" ||
+			a_key == "behavior.tacticalSealInCombat" ||
+			a_key == "behavior.shipExitAnticipation") {
 			// Playback speed controls were retired. Ignore any stale settings replay
 			// so old persisted values can never override normal 1.0x playback.
+			// Smart mode's own seal/unseal rules were retired with it: Automatic
+			// never disagrees with vanilla about whether the helmet is worn.
 			return SettingApply::kIgnored;
 		}
 		const auto* descriptor = FindSetting(a_key);

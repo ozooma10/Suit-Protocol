@@ -20,9 +20,11 @@ namespace SuitProtocol
 		kCount
 	};
 
+	// Automatic is stored by OSF Settings as the option id "follow_game": the
+	// id of the former Smart mode, kept so saved selections carry over.
 	enum class BehaviorMode : std::uint8_t
 	{
-		kFollowGame,
+		kAutomatic,
 		kManual
 	};
 
@@ -87,6 +89,31 @@ namespace SuitProtocol
 		kCount
 	};
 
+	// Why automatic motion is waiting for a clean window instead of starting.
+	// Manual requests never consult it; critical seals and instant styles do
+	// not need a clean window.
+	enum class DeferralReason : std::uint8_t
+	{
+		kNone,
+		kCombat,
+		kWeaponDrawn,
+		kSprinting,
+		// Jumping, falling, or jetpack use; one kinematic signal covers all three.
+		kAirborne,
+		kSwimming,
+		kMenu,
+		kLoading,
+		kDialogue,
+		// Seated or otherwise using furniture.
+		kFurniture,
+		kScriptedScene,
+		kExternalScene,
+		// The equipped helmet has no fitted profile. Waiting cannot fix that, so
+		// the request falls back to the vanilla instant swap immediately.
+		kNoFittedProfile,
+		kCount
+	};
+
 	struct Request
 	{
 		TargetState    target{ TargetState::kSealed };
@@ -108,6 +135,7 @@ namespace SuitProtocol
 		bool             automaticUnsealHeld{ false };
 		bool             animationAvailable{ true };
 		bool             loading{ false };
+		DeferralReason   deferral{ DeferralReason::kNone };
 	};
 
 	struct ProtocolConfig
@@ -115,6 +143,9 @@ namespace SuitProtocol
 		double safeDwellSeconds{ 0.6 };
 		double transitionCooldownSeconds{ 0.25 };
 		bool   rejectUnsafeUnseal{ true };
+		// How long automatic motion waits for a clean window before it yields
+		// to the vanilla instant swap.
+		double deferralTimeoutSeconds{ 5.0 };
 
 		bool operator==(const ProtocolConfig&) const = default;
 	};
@@ -131,6 +162,8 @@ namespace SuitProtocol
 		std::optional<Request> pending;
 		std::optional<Request> active;
 		std::optional<TargetState> manualOverride;
+		// Automatic requests that yielded to the vanilla instant swap.
+		std::uint32_t         automaticFallbacks{ 0 };
 	};
 
 	[[nodiscard]] constexpr Priority DefaultPriority(RequestReason a_reason)
@@ -169,6 +202,47 @@ namespace SuitProtocol
 	{
 		return a_value >= static_cast<std::int32_t>(Priority::kVeryLow) &&
 		       a_value <= static_cast<std::int32_t>(Priority::kCritical);
+	}
+
+	// Requests that perform a vanilla or policy decision rather than an explicit
+	// player choice. Only these are deferred or fall back to an instant swap;
+	// critical safety seals already resolve instantly.
+	[[nodiscard]] constexpr bool IsAutomaticRequest(const Request& a_request)
+	{
+		return a_request.reason != RequestReason::kManual &&
+		       a_request.priority != Priority::kCritical;
+	}
+
+	[[nodiscard]] constexpr bool IsPermanentDeferral(DeferralReason a_reason)
+	{
+		return a_reason == DeferralReason::kNoFittedProfile;
+	}
+
+	// Availability blockers shared with interruption map onto deferral reasons.
+	[[nodiscard]] constexpr DeferralReason DeferralFromInterrupt(InterruptReason a_reason)
+	{
+		switch (a_reason) {
+		case InterruptReason::kCombat:
+		case InterruptReason::kHit:
+			return DeferralReason::kCombat;
+		case InterruptReason::kWeaponDrawn:
+			return DeferralReason::kWeaponDrawn;
+		case InterruptReason::kMenu:
+			return DeferralReason::kMenu;
+		case InterruptReason::kDialogue:
+			return DeferralReason::kDialogue;
+		case InterruptReason::kFurniture:
+			return DeferralReason::kFurniture;
+		case InterruptReason::kMovement:
+			return DeferralReason::kSprinting;
+		case InterruptReason::kLoading:
+		case InterruptReason::kCellChanged:
+		case InterruptReason::kEquipmentChanged:
+			return DeferralReason::kLoading;
+		case InterruptReason::kExternalScene:
+		default:
+			return DeferralReason::kExternalScene;
+		}
 	}
 
 	[[nodiscard]] constexpr bool IsSealed(TargetState a_state)

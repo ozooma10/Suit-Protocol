@@ -17,6 +17,11 @@ namespace SuitProtocol
 		// A same-target request is not automatically stronger. In particular,
 		// ordinary policy must never downgrade a critical pending safety seal.
 		if (!_pending || AtLeast(a_request.priority, _pending->priority)) {
+			// The deferral clock belongs to the target, not to one submission:
+			// a vanilla decision reasserted every frame must still time out.
+			if (!_pending || _pending->target != a_request.target) {
+				_pendingSince = -1.0;
+			}
 			_pending = a_request;
 			_desired = a_request.target;
 		}
@@ -150,6 +155,11 @@ namespace SuitProtocol
 			return false;
 		}
 
+		if (a_context.deferral != DeferralReason::kNone &&
+			NeedsCleanWindow(a_request, a_context)) {
+			return false;
+		}
+
 		if (a_request.target == TargetState::kSealed) {
 			if (a_request.priority == Priority::kCritical ||
 				a_request.reason == RequestReason::kCombat) {
@@ -179,6 +189,41 @@ namespace SuitProtocol
 			       !a_context.automaticUnsealHeld;
 		}
 		return true;
+	}
+
+	bool Protocol::NeedsCleanWindow(
+		const Request& a_request, const Context& a_context) const
+	{
+		// Only automatic motion waits for a clean window. An instant swap, or a
+		// request that will resolve instantly anyway, has nothing to look bad.
+		return IsAutomaticRequest(a_request) &&
+		       a_context.animationAvailable &&
+		       ResolveStyle(a_request, a_context) != AnimationStyle::kInstant;
+	}
+
+	bool Protocol::AutomaticFallbackDue(
+		const Request& a_request, const Context& a_context) const
+	{
+		if (!IsAutomaticRequest(a_request)) {
+			return false;
+		}
+		// The fallback performs vanilla's swap; it never unseals somewhere the
+		// classifier has not confirmed breathable.
+		if (a_request.target == TargetState::kUnsealed &&
+			!IsBreathable(_environment)) {
+			return false;
+		}
+		return IsPermanentDeferral(a_context.deferral) ||
+		       (_pendingSince >= 0.0 &&
+		        (a_context.nowSeconds - _pendingSince) >=
+		            _config.deferralTimeoutSeconds);
+	}
+
+	void Protocol::FallBackToInstant(TargetState a_target)
+	{
+		// Silent by design: the player sees exactly the vanilla instant swap.
+		++_automaticFallbacks;
+		Finish(a_target);
 	}
 
 	AnimationStyle Protocol::ResolveStyle(
@@ -252,7 +297,14 @@ namespace SuitProtocol
 			return;
 		}
 
+		if (_pendingSince < 0.0) {
+			_pendingSince = a_context.nowSeconds;
+		}
 		if (!CanStart(request, a_context)) {
+			if (AutomaticFallbackDue(request, a_context)) {
+				_pending.reset();
+				FallBackToInstant(request.target);
+			}
 			return;
 		}
 
@@ -288,6 +340,11 @@ namespace SuitProtocol
 		// Explicit instant mode is deliberate; sealing still has a safe fallback.
 		if (!a_context.animationAvailable && a_request.target == TargetState::kUnsealed &&
 			resolvedRequest.style != AnimationStyle::kInstant) {
+			if (IsAutomaticRequest(a_request)) {
+				// Automatic motion that cannot animate is vanilla's instant swap.
+				FallBackToInstant(a_request.target);
+				return;
+			}
 			_desired = _stable;
 			_manualOverride.reset();
 			_runtime.Notify("HELMET ANIMATION UNAVAILABLE");
@@ -315,6 +372,10 @@ namespace SuitProtocol
 			_deferredSceneEvents.clear();
 			if (a_request.target == TargetState::kSealed) {
 				Finish(TargetState::kSealed);
+			} else if (IsAutomaticRequest(a_request)) {
+				// Nothing was hidden before the start failed; perform vanilla's
+				// decision as its instant swap instead of disagreeing with it.
+				FallBackToInstant(TargetState::kUnsealed);
 			} else {
 				Restore(transition.snapshot);
 				_manualOverride.reset();
@@ -474,6 +535,12 @@ namespace SuitProtocol
 		} else if (a_runtimeSucceeded &&
 		           finished.request.target == TargetState::kSealed) {
 			Finish(TargetState::kSealed);
+		} else if (IsAutomaticRequest(finished.request) &&
+		           (finished.request.target == TargetState::kSealed ||
+		            IsBreathable(_environment))) {
+			// A failed automatic scene never leaves a half state: Finish writes
+			// the complete vanilla result, as the instant swap would have.
+			FallBackToInstant(finished.request.target);
 		} else {
 			Restore(finished.snapshot);
 		}
@@ -554,6 +621,7 @@ namespace SuitProtocol
 		_sceneStartInProgress = false;
 		_environment = EnvironmentClass::kUnknown;
 		_safeSince = -1.0;
+		_pendingSince = -1.0;
 		_lastFinishAt = -std::numeric_limits<double>::infinity();
 		_phase = Phase::kReconciling;
 	}
@@ -619,6 +687,11 @@ namespace SuitProtocol
 		}
 	}
 
+	void Protocol::ClearManualOverride()
+	{
+		_manualOverride.reset();
+	}
+
 	void Protocol::SetConfig(ProtocolConfig a_config)
 	{
 		_config = a_config;
@@ -633,7 +706,8 @@ namespace SuitProtocol
 			.helmetHoldSceneHandle = _helmetHoldSceneHandle,
 			.holdingHelmet = _helmetHoldEntered,
 			.pending = _pending,
-			.manualOverride = _manualOverride
+			.manualOverride = _manualOverride,
+			.automaticFallbacks = _automaticFallbacks
 		};
 		if (_active) {
 			result.active = _active->request;

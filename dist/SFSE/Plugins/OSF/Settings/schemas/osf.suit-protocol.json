@@ -1,19 +1,19 @@
 {
   "schemaVersion": 1,
   "title": "Suit Protocol",
-  "description": "Manual helmet handling and optional Smart policy.",
+  "description": "Animated helmet handling that performs vanilla's helmet visibility, with a manual override.",
   "groups": {
     "Helmet control": [
       {
         "key": "mode",
         "type": "enum",
-        "default": "manual",
+        "default": "follow_game",
         "options": {
-          "manual": "Manual",
-          "follow_game": "Smart"
+          "follow_game": "Automatic",
+          "manual": "Manual"
         },
         "label": "Control mode",
-        "hint": "Manual uses your toggle; confirmed exposure still seals instantly. Smart also follows safe-area, combat, and ship-exit policy."
+        "hint": "Automatic animates the helmet whenever vanilla hides it in breathable air or shows it again outside, waiting for a clean moment or using the instant swap. Your toggle still works as an override until the next area change. Manual only moves the helmet when you press the toggle; confirmed exposure still seals instantly."
       },
       {
         "key": "animation.manualStyle",
@@ -28,20 +28,16 @@
         "hint": "Animated transitions always play at their authored normal speed. Instant skips animation entirely."
       }
     ],
-    "Automatic sealing": [
+    "Automatic motion": [
       {
-        "key": "behavior.shipExitAnticipation",
-        "type": "bool",
-        "default": true,
-        "label": "Seal when exiting the ship",
-        "hint": "In Smart mode, selecting Exit Ship starts a normal-speed seal before the loading screen. Hatch exits are caught at the ship boundary, while confirmed exposure remains the instant safety fallback."
-      },
-      {
-        "key": "behavior.tacticalSealInCombat",
-        "type": "bool",
-        "default": true,
-        "label": "Seal for combat",
-        "hint": "In Smart mode, entering actual combat seals the helmet in breathable areas. A manual unsealed choice still wins."
+        "key": "behavior.deferralTimeoutSeconds",
+        "type": "float",
+        "default": 5.0,
+        "min": 1.0,
+        "max": 30.0,
+        "step": 0.5,
+        "label": "Wait for a clean moment",
+        "hint": "In Automatic mode, how long helmet motion waits out combat, a drawn weapon, sprinting, jumping, jetpack use, swimming, menus, dialogue, furniture, and scenes. After this, the helmet uses the vanilla instant swap instead."
       },
       {
         "key": "behavior.combatUnsealHoldSeconds",
@@ -50,22 +46,8 @@
         "min": 0.0,
         "max": 15.0,
         "step": 0.25,
-        "label": "Post-combat seal hold",
-        "hint": "How long a tactical seal remains after combat ends before automatic safe unsealing may begin."
-      },
-      {
-        "key": "behavior.rejectUnsafeUnseal",
-        "type": "bool",
-        "default": true,
-        "label": "Refuse to unseal while unsafe",
-        "hint": "Blocks every unseal request while the environment is reported as unsafe. An unknown, unreported environment never blocks the manual toggle. Turning this off lets you unseal even while exposed."
-      },
-      {
-        "key": "behavior.autoUnsealWhenSafe",
-        "type": "bool",
-        "default": true,
-        "label": "Unseal automatically when safe",
-        "hint": "In Smart mode, unseals once a confirmed breathable environment remains stable for the dwell below. Manual choices remain sticky."
+        "label": "Post-combat calm",
+        "hint": "In Automatic mode, how long helmet motion keeps waiting after combat ends."
       },
       {
         "key": "behavior.safeDwellSeconds",
@@ -75,7 +57,7 @@
         "max": 15.0,
         "step": 0.1,
         "label": "Safe dwell before unsealing",
-        "hint": "How long the environment must stay safe and the player steady before an automatic unseal is allowed to start."
+        "hint": "How long a breathable reading must stay steady before the helmet comes off automatically."
       },
       {
         "key": "animation.automaticStyle",
@@ -87,7 +69,14 @@
           "instant": "Instant"
         },
         "label": "Automatic transition style",
-        "hint": "Adaptive uses normal-speed animation for ordinary changes and keeps instant safety and tactical fallbacks."
+        "hint": "Adaptive and Full animate automatic changes at normal speed. Instant always uses the vanilla instant swap."
+      },
+      {
+        "key": "behavior.rejectUnsafeUnseal",
+        "type": "bool",
+        "default": true,
+        "label": "Refuse to unseal while unsafe",
+        "hint": "Blocks every unseal request while the environment is reported as unsafe. An unknown, unreported environment never blocks the manual toggle. Turning this off lets you unseal even while exposed."
       }
     ],
     "Playback": [

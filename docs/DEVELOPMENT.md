@@ -148,8 +148,12 @@ Callbacks have no engine-thread guarantee. Exceptions stay within callbacks.
 
 The apply command updates RuntimeService settings, Protocol config, and runtime
 settings together. Invalid snapshots retain prior values. Tests pin schema/C++
-defaults; Manual is now default. If Settings is absent, an error is logged and
-Papyrus can still use defaults. No legacy OSF UI registration remains.
+defaults; Automatic is the default and keeps Smart's stored option id
+`follow_game`, so saved selections carry over. Smart's retired keys
+(`behavior.autoUnsealWhenSafe`, `behavior.tacticalSealInCombat`,
+`behavior.shipExitAnticipation`) replay as ignored. If Settings is absent, an
+error is logged and Papyrus can still use defaults. No legacy OSF UI
+registration remains.
 
 SDK hashes in `sdk-lock.json` normalize line endings to LF. Animation headers are
 from b374bfc (1.5.0 preparation); Settings headers are from v1.1.2. Requested ABI
@@ -204,6 +208,16 @@ SetEnvironmentState: 0 release to classifier, 1 breathable, 2 exposed. Explicit
 evidence expires across identity/load boundaries. Unknown never automatically
 unseals; confirmed exposure takes precedence.
 
-Smart mode retains environment classification, combat hold, and ship-exit intent.
-Existing pinned native IDs remain gated to the verified game version. Broad
-Smart behavior validation is deferred beyond the manual Constellation milestone.
+Automatic mode's only trigger is the vanilla hide-helmet actor value
+(`VanillaPresentationObserver`). Non-manual, non-critical requests are
+automatic. They wait while `Context::deferral` is set and they would animate.
+After `deferralTimeoutSeconds` or a permanent deferral (no fitted profile),
+they take the silent instant swap. The fallback never unseals outside a
+confirmed breathable reading. Failed automatic scenes take the same swap
+instead of the manual refusal. The classifier gates unseals, and in Automatic
+exposure submits a high-priority deferrable seal; Manual keeps the critical
+instant seal. Combat only arms the post-combat calm. The ship-exit event sinks
+remain gated to the verified game version, but only log until anticipatory
+sealing (roadmap step 6). Sprint/airborne detection is kinematic
+(`MotionDeferralTracker`, meters from `data.location`). CommonLibSF's
+`IsJumping` is unmapped on 1.16.244, and the graph-variable vslot is unproven.

@@ -3,9 +3,11 @@
 #include "Config.h"
 #include "Core/EnvironmentClassifier.h"
 #include "Core/EnvironmentEvidenceTracker.h"
+#include "Core/MotionDeferralTracker.h"
 #include "Core/PlayerActivityTracker.h"
 #include "Core/Protocol.h"
 #include "Core/ShipBoundaryTracker.h"
+#include "Core/VanillaPresentation.h"
 #include "Integration/StarfieldRuntime.h"
 
 #include <atomic>
@@ -102,8 +104,11 @@ namespace SuitProtocol
 			bool a_acceptGameplayCommands, std::uint64_t a_epoch);
 		void Execute(Action a_action);
 		void ExecuteReconciliation(ReconcileOrigin a_origin);
-		[[nodiscard]] bool AutomaticUnsealAllowed() const;
-		void SubmitAutomaticSafeUnseal();
+		[[nodiscard]] DeferralReason ReadAutomaticDeferral(
+			bool a_available, InterruptReason a_unavailableReason,
+			double a_nowSeconds);
+		void ObserveVanillaPresentation(const Status& a_status);
+		void ForgetVanillaDecision();
 		void ApplyEnvironmentClassification(
 			const EnvironmentClassification& a_classification);
 		void ReclassifyEnvironment();
@@ -131,6 +136,11 @@ namespace SuitProtocol
 		std::atomic_bool                   _shipBoundaryAdoptionPending{ false };
 		EnvironmentEvidenceTracker         _evidence;
 		PlayerActivityTracker              _activity;
+		MotionDeferralTracker              _motion;
+		VanillaPresentationObserver        _vanilla;
+		DeferralReason                     _loggedDeferral{ DeferralReason::kNone };
+		std::uint32_t                      _loggedFallbacks{ 0 };
+		bool                               _vanillaReassertLogged{ false };
 		ShipBoundaryTracker                _shipBoundary;
 		std::vector<CommandEnvelope>       _commands;
 		std::atomic<std::uint64_t>          _commandEpoch{ 1 };
@@ -145,9 +155,7 @@ namespace SuitProtocol
 		bool                               _needsReconcile{ true };
 		std::atomic_bool                   _worldResetPending{ false };
 		std::uint64_t                      _engineEventToken{};
-		bool                               _suppressPolicyObservation{ false };
 		bool                               _confirmEnvironmentFromAdoption{ false };
-		bool                               _shipExitSealRequested{ false };
 		bool                               _perfResetPending{ false };
 		bool                               _wasLoading{ false };
 	};

@@ -26,6 +26,8 @@ namespace SuitProtocol
 		void ResetForLoad();
 		void SetConfig(ProtocolConfig a_config);
 		void SetEnvironment(EnvironmentClass a_environment);
+		// A new vanilla presentation decision supersedes an earlier manual choice.
+		void ClearManualOverride();
 
 		[[nodiscard]] Status GetStatus() const;
 
@@ -54,6 +56,11 @@ namespace SuitProtocol
 		};
 
 		[[nodiscard]] bool CanStart(const Request& a_request, const Context& a_context);
+		[[nodiscard]] bool NeedsCleanWindow(
+			const Request& a_request, const Context& a_context) const;
+		[[nodiscard]] bool AutomaticFallbackDue(
+			const Request& a_request, const Context& a_context) const;
+		void FallBackToInstant(TargetState a_target);
 		[[nodiscard]] AnimationStyle ResolveStyle(
 			const Request& a_request, const Context& a_context) const;
 		void Start(const Request& a_request, const Context& a_context);
@@ -78,6 +85,10 @@ namespace SuitProtocol
 		double                     _safeSince{ -1.0 };
 		double                     _lastFinishAt{ -std::numeric_limits<double>::infinity() };
 		double                     _lastTickAt{ 0.0 };
+		// When the current pending target was first seen by Tick; negative
+		// until then, so a request queued before the first tick is not stale.
+		double                     _pendingSince{ -1.0 };
+		std::uint32_t              _automaticFallbacks{ 0 };
 		EnvironmentClass           _environment{ EnvironmentClass::kUnknown };
 		std::optional<TargetState> _manualOverride;
 		std::vector<DeferredSceneEvent> _deferredSceneEvents;

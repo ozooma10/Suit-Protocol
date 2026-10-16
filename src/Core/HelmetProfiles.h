@@ -52,6 +52,21 @@ namespace SuitProtocol
 		}
 	};
 
+	// The shipped `default` block was fitted to the vanilla Constellation Space
+	// Helmet only. Any other helmet needs its own `profiles` entry before
+	// automatic motion plays; until then it gets the vanilla instant swap.
+	// Broad helmet fitting will widen this.
+	inline constexpr std::uint32_t kDefaultProfileFittedHelmet{ 0x001E2B17 };
+
+	[[nodiscard]] inline bool HasFittedProfile(
+		std::uint32_t a_formID, const HelmetProfile* a_explicitProfile) noexcept
+	{
+		if (a_explicitProfile) {
+			return a_explicitProfile->SupportsProxy();
+		}
+		return a_formID == kDefaultProfileFittedHelmet;
+	}
+
 	class HelmetProfileSet
 	{
 	public:

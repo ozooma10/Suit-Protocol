@@ -6,13 +6,11 @@ namespace SuitProtocol
 {
 	struct LiveSettings
 	{
-		BehaviorMode   mode{ BehaviorMode::kManual };
+		BehaviorMode   mode{ BehaviorMode::kAutomatic };
 		ProtocolConfig protocol;
 		AnimationStyle automaticStyle{ AnimationStyle::kAdaptive };
 		AnimationStyle manualStyle{ AnimationStyle::kAdaptive };
-		bool  autoUnsealWhenSafe{ true };
-		bool  shipExitAnticipationEnabled{ true };
-		bool  tacticalSealInCombat{ true };
+		// Automatic motion keeps waiting this long after combat ends.
 		float combatUnsealHoldSeconds{ 4.0F };
 		bool  helmetProxyEnabled{ true };
 

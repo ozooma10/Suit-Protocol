@@ -16,22 +16,62 @@ Suit Protocol no longer calls OSF UI, Studio Link, or Animation's removed overla
 API. The five `suitprotocol.route.helmet.*` identifiers are ordinary scene IDs.
 SDK provenance is recorded in `sdk-lock.json`.
 
-## Manual cycle
+## Automatic mode (default)
+
+Automatic is the shipped default. Starfield already decides when a helmet is
+shown: it hides it in breathable areas and shows it again outside, as an
+instant swap. Automatic mode performs that same decision as motion. Keep
+vanilla's automatic helmet hiding **enabled**; it is the trigger.
+
+- When vanilla hides the helmet in breathable air, the helmet comes off into
+  the hand and goes to the hip. When vanilla shows it again, for example on the
+  far side of a door to vacuum, the equip plays there.
+- Motion only starts in a clean moment. It waits during combat (and a short
+  post-combat calm), with a drawn weapon, while sprinting, jumping, using the
+  jetpack, or swimming, in menus, loading, or dialogue, while seated or in a
+  scripted scene, and while another OSF scene owns the player.
+- If no clean moment arrives within **Wait for a clean moment** (5 seconds by
+  default), the helmet uses the vanilla instant swap, silently. A failed scene
+  does the same. The final worn state always matches vanilla.
+- Only helmets with a fitted profile animate automatically: the vanilla
+  Constellation Space Helmet, plus any helmet with its own `profiles.json`
+  entry. Other helmets always get the vanilla instant swap.
+- The **Toggle helmet** hotkey is still an override. It countermands motion in
+  progress, and your choice holds until vanilla makes a new decision after an
+  area change. **Hold helmet briefly** remains a screenshot gesture.
+
+## Manual mode
 
 1. Enable the mod and dependencies in MO2 and start through SFSE. No ESM is needed.
-2. In OSF Settings, choose **Suit Protocol**, **Manual**, and **Adaptive** or **Full**
-   manual style. Bind **Toggle helmet**; both hotkeys start unbound. Existing saved
-   settings are respected, so explicitly select Manual after upgrading.
+2. In OSF Settings, choose **Suit Protocol**, set **Control mode** to **Manual**,
+   and pick **Adaptive** or **Full** manual style. Bind **Toggle helmet**; both
+   hotkeys start unbound.
 3. Equip the vanilla Constellation helmet in a breathable area, holster your weapon,
    and use third person. Disable vanilla automatic helmet hiding for this test.
 4. Toggle: head -> hand -> three-second pause -> hip. After stowing, toggle again:
    hip -> hand -> head. Press during the held pause to seal directly from the hand.
    **Hold helmet briefly** is an optional hip -> hand -> pause -> hip gesture.
 
-Manual is the new default. Confirmed exposure still seals immediately. Smart
-policy remains available; broader environment/combat/ship validation is deferred.
-A failed animated unseal keeps the helmet visible; sealing retains its instant
-safety fallback.
+In Manual mode confirmed exposure still seals immediately. A failed animated
+manual unseal keeps the helmet visible; sealing retains its instant safety
+fallback.
+
+## Upgrading to Automatic
+
+OSF Settings saves only the values you changed, and Suit Protocol respects them:
+
+- **Control mode never changed:** you are now on Automatic.
+- **Manual saved** (for example, you switched from Smart to Manual in 0.2.0): you
+  stay on Manual. Choose **Automatic** under **Control mode** to switch.
+- **Smart saved:** Smart's option id (`follow_game`) now means Automatic, so you
+  are on Automatic.
+
+Smart mode's own rules were retired because they could disagree with vanilla
+about whether the helmet is worn: **Seal for combat**, **Unseal automatically
+when safe**, and **Seal when exiting the ship**. Their saved values are ignored.
+Combat is now a deferral instead, and **Post-combat seal hold** became
+**Post-combat calm**, keeping its saved value. Sealing before ship exits returns
+later as a separate roadmap step. **Wait for a clean moment** is new.
 
 Head-contact clips use `upperBody`; held and hip motion use `rightArm`. This uses
 the authored upper-body pose in place of the retired dynamic neck/head contact

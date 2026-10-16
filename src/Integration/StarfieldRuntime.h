@@ -51,6 +51,10 @@ namespace SuitProtocol
 		void LogHelmetDiagnostics() const;
 		[[nodiscard]] bool HasEquippedHelmet() const;
 		[[nodiscard]] std::uint32_t EquippedHelmetForm() const;
+		// Automatic motion plays only for helmets with a fitted profile.
+		[[nodiscard]] bool EquippedHelmetFitted() const;
+		// Swimming and scripted-scene deferrals from the actor's own flag word.
+		[[nodiscard]] DeferralReason ReadBodyDeferral() const;
 
 	private:
 		enum class ProxyLocation
@@ -71,6 +75,11 @@ namespace SuitProtocol
 			kActive
 		};
 
+
+		// Vanilla's hide value (1 = hidden), or nullopt when the read faulted
+		// because the engine was rebuilding the value's cache.
+		[[nodiscard]] std::optional<float> ReadHideActorValue(
+			RE::PlayerCharacter& a_player) const;
 
 		void LoadHelmetProfiles();
 		void ResolveHelmetProfiles();
@@ -112,6 +121,9 @@ namespace SuitProtocol
 		RE::BGSKeyword*                _helmetKeyword{ nullptr };
 		OSF::API::IOSFSceneAPI*        _osf{ nullptr };
 		bool                           _lastVisualSealed{ true };
+		// Cached-value fast path: 0 unchecked, 1 matches 1.16.244, -1 disabled.
+		mutable std::int8_t            _hideValueFastPath{ 0 };
+		mutable std::uint32_t          _hideValueFaults{ 0 };
 		HairVisibility                 _hairVisibility;
 		bool                           _sceneGraphProxySupported{ false };
 		bool                           _stowedHelmetDesired{ false };
