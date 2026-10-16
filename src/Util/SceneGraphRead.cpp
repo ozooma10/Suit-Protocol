@@ -11,7 +11,7 @@ namespace OSF::RE::GraphRead
     {
         bool ValidRange(std::uintptr_t a_address, std::size_t a_size) noexcept
         {
-            return a_address != 0 && a_size != 0 && a_size <= kMaxRange &&
+            return a_address != 0 &&
                 a_address <= (std::numeric_limits<std::uintptr_t>::max)() - (a_size - 1);
         }
 
@@ -46,18 +46,4 @@ namespace OSF::RE::GraphRead
         return Read(a_address, a_out);
     }
 
-    bool ReadableRange(std::uintptr_t a_address, std::size_t a_size) noexcept
-    {
-        if (!ValidRange(a_address, a_size)) return false;
-        __try {
-            const auto* bytes = reinterpret_cast<const volatile unsigned char*>(a_address);
-            for (std::size_t i = 0; i < a_size; ++i) {
-                // Volatile keeps the probe, even though the value is discarded.
-                (void)bytes[i];
-            }
-        } __except (EXCEPTION_EXECUTE_HANDLER) {
-            return false;
-        }
-        return true;
-    }
 }

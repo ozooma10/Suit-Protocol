@@ -30,9 +30,9 @@ namespace SuitProtocol
 	class VanillaPresentationObserver
 	{
 	public:
-		// Once per non-loading Automatic-mode frame, before Protocol::Tick.
+		// Once per non-loading Automatic-mode frame, using the caller's sample.
 		VanillaEdge Observe(Protocol& a_protocol, IRuntime& a_runtime,
-			AnimationStyle a_style);
+			AnimationStyle a_style, TargetState a_observed);
 
 		void Forget() noexcept { _intent.reset(); }
 

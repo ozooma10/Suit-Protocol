@@ -50,6 +50,8 @@ namespace SuitProtocol
 		void ApplySettings(const LiveSettings& a_live);
 		void LogHelmetDiagnostics() const;
 		[[nodiscard]] bool HasEquippedHelmet() const;
+		// Frame-drain owner: refresh after equipment events or world/load changes.
+		void InvalidateEquippedHelmet() { _equippedHelmet.reset(); }
 		[[nodiscard]] std::uint32_t EquippedHelmetForm() const;
 		// Automatic motion plays only for helmets with a fitted profile.
 		[[nodiscard]] bool EquippedHelmetFitted() const;
@@ -83,7 +85,7 @@ namespace SuitProtocol
 
 		void LoadHelmetProfiles();
 		void ResolveHelmetProfiles();
-		// Cheap once-a-second stat of the profiles file; reloads and re-places a
+		// Opt-in content poll; reloads and re-places a
 		// live stow when it changed. See ReapplyProxyPlacement.
 		void PollHelmetProfilesFile();
 		[[nodiscard]] bool HelmetProfilesFileChanged(std::string& a_text);
@@ -119,6 +121,8 @@ namespace SuitProtocol
 		RE::BGSConditionForm*          _breathableAtmosphereCondition{ nullptr };
 		RE::BGSKeyword*                _spacesuitHelmetKeyword{ nullptr };
 		RE::BGSKeyword*                _helmetKeyword{ nullptr };
+		// Engaged nullptr means a completed scan found no helmet.
+		mutable std::optional<RE::TESObjectARMO*> _equippedHelmet;
 		OSF::API::IOSFSceneAPI*        _osf{ nullptr };
 		bool                           _lastVisualSealed{ true };
 		// Cached-value fast path: 0 unchecked, 1 matches 1.16.244, -1 disabled.

@@ -918,11 +918,13 @@ namespace SuitProtocol
 
 	RE::TESObjectARMO* StarfieldRuntime::ResolveEquippedHelmet() const
 	{
+		if (_equippedHelmet) return *_equippedHelmet;
 		auto* player = RE::PlayerCharacter::GetSingleton();
 		if (!player) {
 			return nullptr;
 		}
 
+		FrameProfiler::Scope scope{ GetFrameProfiler(), PerfZone::kHelmetInventoryScan };
 		RE::TESObjectARMO* result{};
 		player->ForEachEquippedItem([&](const RE::BGSInventoryItem& a_item) {
 			auto* armor = a_item.object ? a_item.object->As<RE::TESObjectARMO>() : nullptr;
@@ -949,6 +951,7 @@ namespace SuitProtocol
 			result = armor;
 			return RE::BSContainer::ForEachResult::kStop;
 		});
+		_equippedHelmet = result;
 		return result;
 	}
 

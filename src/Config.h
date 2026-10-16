@@ -12,7 +12,7 @@ namespace SuitProtocol
 	{
 		std::string helmetProfilesFile{
 			"Data/SFSE/Plugins/SuitProtocol/profiles.json" };
-		bool helmetProfilesHotReload{ true };
+		bool helmetProfilesHotReload{ false };
 		std::string hideHelmetActorValue{
 			"ActorShouldHideSpacesuitHelmetCosmeticBreathable_AV"
 		};

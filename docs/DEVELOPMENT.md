@@ -2,11 +2,41 @@
 
 ## Ownership and execution
 
-Settings/Papyrus callbacks enqueue commands. An SFSE permanent task posts a
+Settings/Papyrus and player equipment callbacks enqueue commands.
+Equipment callbacks copy the form ID and equipped flag. Inventory queries run
+when commands are drained, and old-world commands are discarded by epoch.
+An SFSE permanent task posts a
 coalesced tick to Animation Engine Services 3.0; engine work runs in its verified
 frame drain. A mutex protects protocol state but does not establish an engine
 execution context. Never move actor values, inventory, or scene graph work onto
 an arbitrary SFSE task.
+
+Suit Protocol installs no executable or vtable hooks and owns no worker thread.
+The current Animation service drains posts after Main update at
+`REL::ID(99488) + 0x2D6`. Suit Protocol allows one outstanding frame post.
+The command mutex protects producers; the recursive protocol mutex protects
+status reads and synchronous scene callbacks that can reenter during scene
+start/stop. These locks do not choose the engine execution phase.
+
+Equipped-helmet lookup is lazy and cached, including the no-helmet result.
+Equipment events, reconciliation, world reset, loading ticks, and the end of
+loading invalidate it. Normal idle frames do not walk inventory. The profiler's
+`helmetInventoryScan` zone counts/times actual scans so this can be checked live.
+Player 3D is still read afresh: appearance work can replace it without changing
+equipment. Hair/hood maintenance already returns immediately when it has no work.
+
+Vanilla presentation observation uses one sampled hide value and skips observation
+while scene cues own visibility. Environment probe cadence reuses the probe's
+existing hide-value sample. Probe frequency and scene cue timing are unchanged.
+
+The retired ship-exit/activation listeners and ship-boundary tracker are removed.
+They only logged diagnostics after anticipatory sealing was retired; environment
+identity and classification still account for ships. Implement anticipatory
+sealing as its own feature before introducing listeners for it again.
+
+Profile hot reload is an authoring option, disabled by default. Set
+`proxy.profilesHotReload` in `settings.json` to true only while fitting helmets;
+normal play performs no periodic profile-file reads.
 
 The process-lifetime service retains Settings and Animation subscriptions.
 WorldReset only advances the command epoch and marks state invalid in its
@@ -31,14 +61,34 @@ instead of per-field VirtualQuery. The old clone/attach/detach timing zones
 included those diagnostic queries, so their 9/59 ms setup spikes in the
 2026-10-16 13:45 playtest did not isolate native engine cost. Keep the runtime
 fingerprints, NiRTTI, cycle/duplicate, child-index, ownership, and postcondition
-checks. Range probes check every byte, reject overflow/oversized ranges, and
-retain no cached page permissions. This requires the same retained objects and
+checks. Reads guard the fields actually consumed; they do not first scan every
+byte of a retained object or child array. This requires the same retained objects and
 verified frame drain; it does not permit worker-thread mutations.
 `proxyCloneNative`, `proxyAttachNative`, and `proxyDetachNative` now time only
 the native calls inside the existing zones. Successful setup logs total and
 native costs even below the slow-frame threshold. Clone/lookup/attach staging,
-stashed reuse, animations, cues, and hair/hood cleanup are unchanged. Fresh
-in-game setup timings remain the performance acceptance gate.
+stashed reuse, animations, cues, and hair/hood cleanup are unchanged. The focused
+2026-10-16 live run measured idle at 0.0124-0.0154 ms/tick with zero inventory
+scans in unchanged-equipment windows. Warm scene starts were 0.338-0.388 ms;
+the first removal's cold start was 3.135 ms. See IMPLEMENTATION_STATUS.md for
+scope, measurement limits, and the equipment/save-load results.
+
+## Coding style
+
+Follow OSF UI/Settings's direct engine access where the contract is established.
+Keep checks for nullable gameplay state, external settings/profiles/API results,
+owned-object lifetime, and load/reset boundaries. Avoid auditing engine internals
+on every successful call: `Clone3D` uses normal virtual dispatch without a
+vanilla-function fingerprint, exact reference-count test, or before/after
+base-form memory comparison. The returned model still has to exist and be usable.
+
+The raw scene-graph wrappers retain their one-time ABI checks because the
+CommonLibSF node layout/virtual declarations used here are incorrect. The
+1.16.244 runtime gate and guarded hide-value cache read remain: that code uses
+raw offsets and an exact function RVA and addresses a recorded equipment race.
+Those are explicit engine integration constraints, not general null-check policy.
+
+## Hair and hood presentation
 
 Scalp hair has an independent, temporary render override: removal F62-69 and
 equipping F65-71 for the raised Lin clips. The hood/hair swap occurs near shell contact instead of
@@ -216,8 +266,8 @@ they take the silent instant swap. The fallback never unseals outside a
 confirmed breathable reading. Failed automatic scenes take the same swap
 instead of the manual refusal. The classifier gates unseals, and in Automatic
 exposure submits a high-priority deferrable seal; Manual keeps the critical
-instant seal. Combat only arms the post-combat calm. The ship-exit event sinks
-remain gated to the verified game version, but only log until anticipatory
-sealing (roadmap step 6). Sprint/airborne detection is kinematic
+instant seal. Combat only arms the post-combat calm. The retired ship-exit event
+sinks are removed; anticipatory sealing remains roadmap step 6.
+Sprint/airborne detection is kinematic
 (`MotionDeferralTracker`, meters from `data.location`). CommonLibSF's
 `IsJumping` is unmapped on 1.16.244, and the graph-variable vslot is unproven.

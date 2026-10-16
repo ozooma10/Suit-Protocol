@@ -6,7 +6,6 @@
 #include "Core/MotionDeferralTracker.h"
 #include "Core/PlayerActivityTracker.h"
 #include "Core/Protocol.h"
-#include "Core/ShipBoundaryTracker.h"
 #include "Core/VanillaPresentation.h"
 #include "Integration/StarfieldRuntime.h"
 
@@ -19,9 +18,7 @@ namespace SuitProtocol
 {
 	class RuntimeService final :
 		public RE::BSTEventSink<RE::TESLoadGameEvent>,
-		public RE::BSTEventSink<RE::TESEquipEvent>,
-		public RE::BSTEventSink<RE::TakeoffMenu_ExitShip>,
-		public RE::BSTEventSink<RE::TESActorActivatedRefEvent>
+		public RE::BSTEventSink<RE::TESEquipEvent>
 	{
 	public:
 		static RuntimeService& GetSingleton();
@@ -52,14 +49,6 @@ namespace SuitProtocol
 			const RE::TESEquipEvent&,
 			RE::BSTEventSource<RE::TESEquipEvent>*) override;
 
-		RE::BSEventNotifyControl ProcessEvent(
-			const RE::TakeoffMenu_ExitShip&,
-			RE::BSTEventSource<RE::TakeoffMenu_ExitShip>*) override;
-
-		RE::BSEventNotifyControl ProcessEvent(
-			const RE::TESActorActivatedRefEvent&,
-			RE::BSTEventSource<RE::TESActorActivatedRefEvent>*) override;
-
 	private:
 		struct EnvironmentCommand
 		{
@@ -68,6 +57,7 @@ namespace SuitProtocol
 		};
 		struct InterruptCommand { InterruptReason reason; bool forceDesired; };
 		struct ApplySettingsCommand { LiveSettings settings; };
+		struct EquipmentCommand { std::uint32_t formID; bool equipped; };
 		enum class ReconcileOrigin : std::uint8_t
 		{
 			kForced,
@@ -80,7 +70,6 @@ namespace SuitProtocol
 			kToggle,
 			kHelmetHold,
 			kLinRemovalPreview,
-			kShipExitIntent,
 			kProxyStow,
 			kProxyClear,
 			kHelmetDiagnostics,
@@ -89,7 +78,8 @@ namespace SuitProtocol
 		};
 
 		using Command = std::variant<Request, EnvironmentCommand,
-			InterruptCommand, ApplySettingsCommand, ReconcileCommand, Action>;
+			InterruptCommand, ApplySettingsCommand, EquipmentCommand,
+			ReconcileCommand, Action>;
 		struct CommandEnvelope
 		{
 			Command command;
@@ -103,6 +93,7 @@ namespace SuitProtocol
 		void DrainCommands(bool a_acceptEnvironmentReports,
 			bool a_acceptGameplayCommands, std::uint64_t a_epoch);
 		void Execute(Action a_action);
+		void HandleEquipmentChange(const EquipmentCommand& a_command);
 		void ExecuteReconciliation(ReconcileOrigin a_origin);
 		[[nodiscard]] DeferralReason ReadAutomaticDeferral(
 			bool a_available, InterruptReason a_unavailableReason,
@@ -114,17 +105,14 @@ namespace SuitProtocol
 		void ReclassifyEnvironment();
 		void UpdateEnvironmentProbe(
 			const EnvironmentProbe& a_probe, bool a_identityChanged);
-		void HandleShipBoundary(const ShipBoundaryTransition& a_transition);
 		void ResetEnvironmentEvidence();
 		[[nodiscard]] bool RegisterOSFNativeEvents();
 		static void OnOSFSceneEvent(
 			const OSF::API::OSFSceneEvent* a_event, void* a_context);
 		void HandleOSFSceneEvent(const OSF::API::OSFSceneEvent& a_event);
 		[[nodiscard]] static double NowSeconds();
-		void QueueShipExitIntent();
 		void UpdatePlayerActivity(
 			RE::PlayerCharacter* a_player, double a_nowSeconds);
-		void HandleShipExitIntent();
 		void LogProtocolDiagnostics();
 		void LogPerfDiagnostics();
 		Settings                           _settings;
@@ -133,7 +121,6 @@ namespace SuitProtocol
 		std::mutex                         _commandLock;
 		mutable std::recursive_mutex       _protocolLock;
 		std::atomic_bool                   _environmentReportsAccepted{ true };
-		std::atomic_bool                   _shipBoundaryAdoptionPending{ false };
 		EnvironmentEvidenceTracker         _evidence;
 		PlayerActivityTracker              _activity;
 		MotionDeferralTracker              _motion;
@@ -141,7 +128,6 @@ namespace SuitProtocol
 		DeferralReason                     _loggedDeferral{ DeferralReason::kNone };
 		std::uint32_t                      _loggedFallbacks{ 0 };
 		bool                               _vanillaReassertLogged{ false };
-		ShipBoundaryTracker                _shipBoundary;
 		std::vector<CommandEnvelope>       _commands;
 		std::atomic<std::uint64_t>          _commandEpoch{ 1 };
 		EnvironmentSource                   _environmentSource{ EnvironmentSource::kUnknown };

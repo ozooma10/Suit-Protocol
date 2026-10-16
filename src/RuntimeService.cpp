@@ -1,7 +1,6 @@
 #include "RuntimeService.h"
 
 #include "Integration/OSFEngineAPI.h"
-#include "RE/E/ExtraLock.h"
 #include "RE/M/Main.h"
 
 #include "Util/FrameProfiler.h"
@@ -13,18 +12,6 @@ namespace SuitProtocol
 {
 	namespace
 	{
-		// Address Library ID for RE::TakeoffMenu_ExitShip::GetEventSource, proven
-		// on Starfield 1.16.244.0. Pinned here rather than read from
-		// CommonLibSF: upstream ships 0 for this mapping, so taking it from the
-		// sibling checkout would make a shipped feature's existence depend on an
-		// unpinned dependency — the same source built against clean CommonLibSF
-		// would silently lose ship-exit anticipation. PE verification linked the
-		// function at RVA 0x1678CF0 to the ExitShip event-source vtable.
-		constexpr std::uint64_t kTakeoffMenuExitShipEventSourceID{ 93873 };
-		// This Address Library entry resolves directly to the 0x28-byte
-		// TESActorActivatedRefEvent source object at RVA 0x5977888; its first
-		// pointer is the verified 0x4B98800 event-source vtable.
-		constexpr std::uint64_t kActorActivatedRefEventSourceID{ 838217 };
 		// Decompression matters most while the helmet is open. Poll that state
 		// aggressively while retaining the cheaper sealed cadence.
 		constexpr std::uint16_t kUnsealedEnvironmentProbePollFrames{ 3 };
@@ -71,45 +58,6 @@ namespace SuitProtocol
 			"EQUIPMENT_CHANGED", "LOADING", "EXTERNAL_SCENE", "MENU",
 			"DIALOGUE", "FURNITURE"
 		};
-
-		// Resolving an ID the running address library does not carry is fatal
-		// (REL::IDDB::offset -> REX::FAIL -> TerminateProcess), so this is only
-		// ever called behind Initialize()'s verified-build gate.
-		[[nodiscard]] RE::BSTEventSource<RE::TakeoffMenu_ExitShip>*
-			TakeoffMenuExitShipEventSource()
-		{
-			using func_t = decltype(&RE::TakeoffMenu_ExitShip::GetEventSource);
-			static const REL::Relocation<func_t> func{
-				REL::ID(kTakeoffMenuExitShipEventSourceID)
-			};
-			return func();
-		}
-
-		[[nodiscard]] RE::BSTEventSource<RE::TESActorActivatedRefEvent>*
-			ActorActivatedRefEventSource()
-		{
-			static const REL::Relocation<
-				RE::BSTEventSource<RE::TESActorActivatedRefEvent>*> source{
-				REL::ID(kActorActivatedRefEventSourceID) };
-			return source.get();
-		}
-
-		[[nodiscard]] bool IsReferenceLocked(const RE::TESObjectREFR* a_reference)
-		{
-			if (!a_reference) {
-				return false;
-			}
-
-			// CommonLibSF's TESObjectREFR::IsLocked() routes through GetLock(),
-			// whose Address Library ID is intentionally unmapped (0) on the
-			// supported 1.16.244 build. Reading ExtraLock uses the guarded extra-data
-			// list and REFR_LOCK::IsLocked() is a direct flag test, so neither step
-			// performs a relocation lookup.
-			const auto* extraData = a_reference->extraDataList.get();
-			const auto* extraLock = extraData ?
-				extraData->GetByType<RE::ExtraLock>() : nullptr;
-			return extraLock && extraLock->lock && extraLock->lock->IsLocked();
-		}
 
 		// SFSE supplies a beat, never an engine execution context. Animation owns
 		// the verified frame drain and cancels queued work on world replacement.
@@ -210,30 +158,6 @@ namespace SuitProtocol
 			REX::INFO("[Runtime] registered player weapon-equip interruption");
 		}
 
-		if (!_gameVersionVerified) {
-			REX::WARN(
-				"[ShipBoundary] exit anticipation disabled: address-library IDs {} "
-				"and {} are only proven on the verified game build",
-				kTakeoffMenuExitShipEventSourceID,
-				kActorActivatedRefEventSourceID);
-		} else if (auto* source = TakeoffMenuExitShipEventSource()) {
-			source->RegisterSink(
-				static_cast<RE::BSTEventSink<RE::TakeoffMenu_ExitShip>*>(this));
-			REX::INFO("[ShipBoundary] registered cockpit Exit Ship anticipation");
-		} else {
-			REX::WARN("[ShipBoundary] Exit Ship event source unavailable");
-		}
-
-		if (_gameVersionVerified) {
-			if (auto* source = ActorActivatedRefEventSource()) {
-				source->RegisterSink(static_cast<
-					RE::BSTEventSink<RE::TESActorActivatedRefEvent>*>(this));
-				REX::INFO("[ShipBoundary] registered player ship-door activation anticipation");
-			} else {
-				REX::WARN("[ShipBoundary] actor-activation event source unavailable");
-			}
-		}
-
 		_initialized = true;
 		REX::INFO("[Runtime] Suit Protocol initialized in {} mode",
 			_settings.mode == BehaviorMode::kAutomatic ? "Automatic" : "Manual");
@@ -288,21 +212,6 @@ namespace SuitProtocol
 
 
 
-	void RuntimeService::QueueShipExitIntent()
-	{
-		std::scoped_lock lock{ _commandLock };
-		const auto epoch = _commandEpoch.load(std::memory_order_acquire);
-		for (const auto& envelope : _commands) {
-			if (envelope.epoch != epoch) continue;
-			if (const auto* action = std::get_if<Action>(&envelope.command);
-				action && *action == Action::kShipExitIntent) {
-				return;
-			}
-		}
-		_commands.push_back(CommandEnvelope{ Action::kShipExitIntent, epoch });
-	}
-
-
 	void RuntimeService::QueueInterrupt(
 		InterruptReason a_reason, bool a_forceDesired)
 	{
@@ -311,13 +220,11 @@ namespace SuitProtocol
 
 	void RuntimeService::QueueReconcile()
 	{
-		_shipBoundaryAdoptionPending.store(true, std::memory_order_release);
 		Enqueue(ReconcileCommand{ ReconcileOrigin::kForced });
 	}
 
 	void RuntimeService::QueueLoadReconcile()
 	{
-		_shipBoundaryAdoptionPending.store(true, std::memory_order_release);
 		Enqueue(ReconcileCommand{ ReconcileOrigin::kLoad });
 	}
 
@@ -349,19 +256,6 @@ namespace SuitProtocol
 		}
 		case PlayerActivityTracker::CombatEdge::kNone:
 			break;
-		}
-	}
-
-	void RuntimeService::HandleShipExitIntent()
-	{
-		// Anticipatory sealing before the door is a later roadmap step. Until
-		// then the intent is only recorded: vanilla shows the helmet on the
-		// exposed side and Automatic mode performs that as motion.
-		const auto identity = _runtime->ReadEnvironmentIdentity();
-		if (identity.shipFormID != 0) {
-			REX::INFO(
-				"[ShipBoundary] ship exit requested aboard {:08X}; no anticipatory seal",
-				identity.shipFormID);
 		}
 	}
 
@@ -538,9 +432,10 @@ namespace SuitProtocol
 	// motion. Also supplies the weakest breathable evidence, as before.
 	void RuntimeService::ObserveVanillaPresentation(const Status& a_status)
 	{
+		if (a_status.active) return; // Scene cues own visibility during motion.
 		const TargetState observed = _runtime->VisualSealed() ?
 			TargetState::kSealed : TargetState::kUnsealed;
-		if (!a_status.active && observed == a_status.stable &&
+		if (observed == a_status.stable &&
 			_confirmEnvironmentFromAdoption) {
 			_confirmEnvironmentFromAdoption = false;
 			if (!IsSealed(observed)) {
@@ -553,7 +448,7 @@ namespace SuitProtocol
 		}
 
 		const auto edge = _vanilla.Observe(
-			*_protocol, *_runtime, _settings.automaticStyle);
+			*_protocol, *_runtime, _settings.automaticStyle, observed);
 		if (edge == VanillaEdge::kNone) {
 			return;
 		}
@@ -612,17 +507,6 @@ namespace SuitProtocol
 	void RuntimeService::UpdateEnvironmentProbe(
 		const EnvironmentProbe& a_probe, bool a_identityChanged)
 	{
-		ShipBoundaryTransition shipTransition;
-		if (a_probe.playerPresent) {
-			if (_shipBoundaryAdoptionPending.exchange(
-					false, std::memory_order_acq_rel)) {
-				_shipBoundary.Adopt(a_probe.identity.shipFormID);
-			} else {
-				shipTransition = _shipBoundary.Observe(
-					a_probe.identity.shipFormID);
-			}
-		}
-
 		if (a_identityChanged &&
 			_evidence.Identity() != EnvironmentIdentity{}) {
 			const auto& previous = _evidence.Identity();
@@ -645,32 +529,6 @@ namespace SuitProtocol
 		}
 		_evidence.UpdateProbe(a_probe, a_identityChanged);
 		ReclassifyEnvironment();
-		HandleShipBoundary(shipTransition);
-	}
-
-	void RuntimeService::HandleShipBoundary(
-		const ShipBoundaryTransition& a_transition)
-	{
-		// Boundaries are logged for diagnostics only. Vanilla's own helmet
-		// decision on either side is what Automatic mode performs.
-		switch (a_transition.edge) {
-		case ShipBoundaryEdge::kNone:
-			return;
-		case ShipBoundaryEdge::kEntered:
-			REX::INFO("[ShipBoundary] entered ship interior {:08X}",
-				a_transition.currentShipForm);
-			return;
-		case ShipBoundaryEdge::kChanged:
-			REX::INFO("[ShipBoundary] ship interior changed {:08X}->{:08X}",
-				a_transition.previousShipForm,
-				a_transition.currentShipForm);
-			return;
-		case ShipBoundaryEdge::kExited:
-			REX::INFO("[ShipBoundary] exited ship interior {:08X}; environment={}",
-				a_transition.previousShipForm,
-				EnumName(_environmentClass, kEnvironmentNames));
-			return;
-		}
 	}
 
 	void RuntimeService::ResetEnvironmentEvidence()
@@ -731,6 +589,9 @@ namespace SuitProtocol
 						return;
 					}
 					_protocol->Interrupt(value.reason, value.forceDesired);
+				} else if constexpr (std::is_same_v<T, EquipmentCommand>) {
+					if (stale || !a_acceptGameplayCommands) return;
+					HandleEquipmentChange(value);
 				} else if constexpr (std::is_same_v<T, ApplySettingsCommand>) {
 					const auto modeWas = _settings.mode;
 					static_cast<LiveSettings&>(_settings) = value.settings;
@@ -776,6 +637,7 @@ namespace SuitProtocol
 	void RuntimeService::ExecuteReconciliation(
 		ReconcileOrigin a_origin)
 	{
+		_runtime->InvalidateEquippedHelmet();
 		REX::INFO("[Command] {}", a_origin == ReconcileOrigin::kLoad ?
 			"LoadReconciliation" : "ForceReconciliation");
 		_protocol->Reconcile();
@@ -846,9 +708,6 @@ namespace SuitProtocol
 			});
 			break;
 		}
-		case Action::kShipExitIntent:
-			HandleShipExitIntent();
-			break;
 		case Action::kProxyStow:
 			REX::INFO("[Command] DebugStowProxy");
 			_runtime->SetStowedHelmetVisible(true);
@@ -914,7 +773,7 @@ namespace SuitProtocol
 					environmentProbe = _runtime->ProbeEnvironment();
 					environmentIdentityChanged =
 						environmentProbe->identity != _evidence.Identity();
-					_environmentProbeCountdown = _runtime->VisualSealed() ?
+					_environmentProbeCountdown = environmentProbe->vanillaHideValue < 0.5F ?
 						kSealedEnvironmentProbePollFrames :
 						kUnsealedEnvironmentProbePollFrames;
 				} else {
@@ -923,6 +782,9 @@ namespace SuitProtocol
 			}
 		}
 		_environmentReportsAccepted.store(!loading, std::memory_order_release);
+		if (loading || loading != _wasLoading) {
+			_runtime->InvalidateEquippedHelmet();
+		}
 		if (loading != _wasLoading) {
 			_wasLoading = loading;
 			const auto epoch = _commandEpoch.fetch_add(
@@ -934,6 +796,7 @@ namespace SuitProtocol
 
 		std::scoped_lock lock{ _protocolLock };
 		if (_worldResetPending.exchange(false, std::memory_order_acq_rel)) {
+			_runtime->InvalidateEquippedHelmet();
 			_protocol->ResetForLoad();
 			_runtime->ResetHairVisibilityForLoad();
 			_runtime->DestroyProxy();
@@ -1122,59 +985,33 @@ namespace SuitProtocol
 		if (!player || a_event.actor.get() != player) {
 			return RE::BSEventNotifyControl::kContinue;
 		}
-		if (a_event.equipped &&
-			RE::TESForm::LookupByID<RE::TESObjectWEAP>(a_event.baseObject)) {
+		// Equipment events can arrive on workers. Resolve forms and inspect
+		// the player's inventory only when the frame drain consumes this copy.
+		Enqueue(EquipmentCommand{ a_event.baseObject, a_event.equipped });
+		return RE::BSEventNotifyControl::kContinue;
+	}
+
+	void RuntimeService::HandleEquipmentChange(const EquipmentCommand& a_command)
+	{
+		_runtime->InvalidateEquippedHelmet();
+		if (a_command.equipped &&
+			RE::TESForm::LookupByID<RE::TESObjectWEAP>(a_command.formID)) {
 			REX::INFO("[Runtime] player equipped weapon {:08X}; interrupting helmet presentation",
-				a_event.baseObject);
-			QueueInterrupt(InterruptReason::kEquipmentChanged, false);
-			return RE::BSEventNotifyControl::kContinue;
+				a_command.formID);
+			_protocol->Interrupt(InterruptReason::kEquipmentChanged, false);
+			return;
 		}
 
-		if (RE::TESForm::LookupByID<RE::TESObjectARMO>(a_event.baseObject)) {
-			const auto equippedHelmet = _runtime ? _runtime->EquippedHelmetForm() : 0;
-			const bool helmetChanged = a_event.baseObject == equippedHelmet ||
-				(!a_event.equipped && equippedHelmet == 0);
+		if (RE::TESForm::LookupByID<RE::TESObjectARMO>(a_command.formID)) {
+			const auto equippedHelmet = _runtime->EquippedHelmetForm();
+			const bool helmetChanged = a_command.formID == equippedHelmet ||
+				(!a_command.equipped && equippedHelmet == 0);
 			if (helmetChanged) {
 				REX::INFO("[Runtime] player helmet equipment changed {:08X}; reconciling",
-					a_event.baseObject);
-				QueueReconcile();
+					a_command.formID);
+				ExecuteReconciliation(ReconcileOrigin::kForced);
 			}
 		}
-		return RE::BSEventNotifyControl::kContinue;
-	}
-
-	RE::BSEventNotifyControl RuntimeService::ProcessEvent(
-		const RE::TakeoffMenu_ExitShip&,
-		RE::BSTEventSource<RE::TakeoffMenu_ExitShip>*)
-	{
-		REX::INFO("[ShipBoundary] cockpit Exit Ship selected");
-		QueueShipExitIntent();
-		return RE::BSEventNotifyControl::kContinue;
-	}
-
-	RE::BSEventNotifyControl RuntimeService::ProcessEvent(
-		const RE::TESActorActivatedRefEvent& a_event,
-		RE::BSTEventSource<RE::TESActorActivatedRefEvent>*)
-	{
-		auto* player = RE::PlayerCharacter::GetSingleton();
-		auto* target = a_event.target.get();
-		if (!player || a_event.actor.get() != player || !target) {
-			return RE::BSEventNotifyControl::kContinue;
-		}
-
-		auto* playerShip = player->GetSpaceship(false);
-		const auto base = target->GetBaseObject();
-		if (!playerShip || !base || !base->Is(RE::FormType::kDOOR) ||
-			IsReferenceLocked(target) || target->GetSpaceship(false) != playerShip) {
-			return RE::BSEventNotifyControl::kContinue;
-		}
-
-		REX::INFO(
-			"[ShipBoundary] player activated ship door {:08X} aboard {:08X}",
-			target->GetFormID(),
-			playerShip->GetFormID());
-		QueueShipExitIntent();
-		return RE::BSEventNotifyControl::kContinue;
 	}
 
 }

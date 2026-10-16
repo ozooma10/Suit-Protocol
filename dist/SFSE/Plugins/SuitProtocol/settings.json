@@ -4,10 +4,9 @@
   // this file are ignored and named once in a startup warning.
   "proxy": {
     "profilesFile": "Data/SFSE/Plugins/SuitProtocol/profiles.json",
-    // Re-reads profilesFile about once a second and re-places an already
-    // stowed helmet when it changed, so the stow transform can be tuned by
-    // editing that file with the game running.
-    "profilesHotReload": true
+    // Enable only while fitting helmets. Re-reads profilesFile periodically
+    // and updates placement during play; disabled to avoid gameplay file I/O.
+    "profilesHotReload": false
   },
   "integration": {
     "hideHelmetActorValue": "ActorShouldHideSpacesuitHelmetCosmeticBreathable_AV",

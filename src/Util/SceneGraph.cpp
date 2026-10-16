@@ -53,7 +53,6 @@ namespace OSF::RE
         constexpr std::uint64_t kIdSetAppCulled = 147242;     // 0x2BD4FF0
         constexpr std::uint64_t kIdSetAppCulledImpl = 147241; // 0x2BD4F00
 
-        constexpr std::size_t kNiNodeSize = 0x150;
         constexpr std::uint16_t kDetachedIndex = 0xFFFF;
         constexpr int kMaxAncestorHops = 128;
 
@@ -92,11 +91,6 @@ namespace OSF::RE
         [[nodiscard]] bool ReadU16(const std::uintptr_t a_addr, std::uint16_t& a_out)
         {
             return GraphRead::U16(a_addr, a_out);
-        }
-
-        [[nodiscard]] bool ReadU32(const std::uintptr_t a_addr, std::uint32_t& a_out)
-        {
-            return GraphRead::U32(a_addr, a_out);
         }
 
         void Fail(std::string* a_err, std::string a_msg)
@@ -308,8 +302,7 @@ namespace OSF::RE
             if (!ReadU16(node + kChildrenSize, size) || !ReadU16(node + kChildrenMax, maxSize)) {
                 return false;
             }
-            if (size > maxSize ||
-                (size != 0 && (base == 0 || !GraphRead::ReadableRange(base, size * sizeof(void*))))) {
+            if (size > maxSize || (size != 0 && base == 0)) {
                 return false;
             }
             a_out = { base, size, maxSize };
@@ -391,11 +384,6 @@ namespace OSF::RE
             }
             if (Addr(a_parent) == Addr(a_child)) {
                 Fail(a_err, "parent == child");
-                return false;
-            }
-            if (!GraphRead::ReadableRange(Addr(a_parent), kNiNodeSize) ||
-                !GraphRead::ReadableRange(Addr(a_child), 0x130)) {
-                Fail(a_err, "parent/child memory unreadable");
                 return false;
             }
             if (!RttiChainContains(a_r, a_parent, a_r.niNodeRtti)) {
@@ -608,15 +596,6 @@ namespace OSF::RE
         return idx;
     }
 
-    static std::uint32_t GetRefCount(::RE::NiAVObject* a_obj)
-    {
-        std::uint32_t rc = 0;
-        if (a_obj) {
-            (void)ReadU32(Addr(a_obj) + kRefCount, rc);
-        }
-        return rc;
-    }
-
     bool AttachChild(::RE::NiNode* a_parent, ::RE::NiAVObject* a_child, std::string* a_err)
     {
         const auto& r = Resolve();
@@ -793,9 +772,6 @@ namespace OSF::RE
     bool CreateEquippedHelmetVisual(::RE::TESBoundObject* a_helmet,
         ::RE::NiPointer<::RE::NiAVObject>& a_out, std::string* a_err)
     {
-        constexpr std::uint64_t kIdClone3DThunk = 59627;  // vt slot 0x78 on 1.16.244
-        constexpr std::ptrdiff_t kClone3DSlot = 0x78 * 8;
-
         const auto& r = Resolve();
         if (!r.ok) {
             Fail(a_err, r.detail);
@@ -806,31 +782,6 @@ namespace OSF::RE
             return false;
         }
         a_out.reset();
-
-        // Version fingerprint: the object's Clone3D slot must be the proven thunk.
-        std::uintptr_t vt = 0, slotFn = 0;
-        if (!GraphRead::Pointer(Addr(a_helmet), vt) || !InImage(r, vt) ||
-            !GraphRead::Pointer(vt + kClone3DSlot, slotFn)) {
-            Fail(a_err, "helmet form vtable unreadable");
-            return false;
-        }
-        const auto expected =
-            ::REL::Relocation<std::uintptr_t>{ ::REL::ID(kIdClone3DThunk) }.address();
-        if (slotFn != expected) {
-            Fail(a_err, std::format("Clone3D slot mismatch (0x{:X} != expected 0x{:X}) — unsupported runtime",
-                Util::ToRva(slotFn), Util::ToRva(expected)));
-            return false;
-        }
-
-        // Base-form integrity snapshot (+0x260..0x298 — runtime-proven invariant).
-		std::array<std::uintptr_t, 8> before{};
-		for (std::size_t i = 0; i < before.size(); ++i) {
-			if (!GraphRead::Pointer(Addr(a_helmet) + 0x260 + i * 8, before[i])) {
-				Fail(a_err, std::format(
-					"helmet base-form snapshot unreadable at +0x{:X}", 0x260 + i * 8));
-				return false;
-			}
-        }
 
         // NULL requester selects the world-model path. Passing an actor routes
         // ARMO clones into a bare skeleton without geometry.
@@ -857,25 +808,6 @@ namespace OSF::RE
             Fail(a_err, "Clone3D result unexpectedly parented — refusing to hand it out");
             a_out.reset();
             return false;
-        }
-        if (GetRefCount(obj) != 1) {
-            Fail(a_err, std::format("Clone3D result refcount {} != 1", GetRefCount(obj)));
-            a_out.reset();
-            return false;
-        }
-		for (std::size_t i = 0; i < before.size(); ++i) {
-			std::uintptr_t now = 0;
-			if (!GraphRead::Pointer(Addr(a_helmet) + 0x260 + i * 8, now)) {
-				Fail(a_err, std::format(
-					"helmet base-form verification unreadable at +0x{:X}", 0x260 + i * 8));
-				a_out.reset();
-				return false;
-			}
-            if (now != before[i]) {
-                Fail(a_err, std::format("helmet base form mutated at +0x{:X} — refusing", 0x260 + i * 8));
-                a_out.reset();
-                return false;
-            }
         }
         return true;
     }

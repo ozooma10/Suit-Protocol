@@ -14,8 +14,4 @@ namespace OSF::RE::GraphRead
     [[nodiscard]] bool U32(std::uintptr_t a_address, std::uint32_t& a_out) noexcept;
     [[nodiscard]] bool Pointer(std::uintptr_t a_address, std::uintptr_t& a_out) noexcept;
 
-    // Probe every byte, including any inaccessible interior page. The bound
-    // covers the entire verified u16-sized child array without unbounded work.
-    inline constexpr std::size_t kMaxRange = 0xFFFF * sizeof(std::uintptr_t);
-    [[nodiscard]] bool ReadableRange(std::uintptr_t a_address, std::size_t a_size) noexcept;
 }

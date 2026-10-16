@@ -133,10 +133,10 @@ namespace OSF::RE
     // engine is called with a NULL requester, which yields the item's ground
     // model ('<Model>_GO' root + BSGeometry children) — passing an actor
     // instead routes ARMO clones into a bare-skeleton rig path with NO
-    // geometry (the original Suit Protocol mistake). Verifies the vtable slot
-    // fingerprint, the result's unparented/rc=1/has-children state, and that
-    // the form's +0x260..0x298 region is unchanged. On success a_out owns one
-    // strong ref. Main thread only.
+    // geometry (the original Suit Protocol mistake). Uses normal Clone3D
+    // virtual dispatch and checks for a usable, unparented result. NiPointer
+    // owns the returned reference; no exact refcount or base-form audit.
+    // Main thread only.
     [[nodiscard]] bool CreateEquippedHelmetVisual(::RE::TESBoundObject* a_helmet,
         ::RE::NiPointer<::RE::NiAVObject>& a_out,
         std::string* a_err = nullptr);

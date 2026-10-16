@@ -101,7 +101,9 @@ existing `profiles.json`. Old profiles need the sample's missing `handoffAttachm
 retaining tuned final stow transforms. Otherwise the old immediate hip placement
 is used instead of the authored overlap and settle.
 
-Profiles support hot reload and per-form overrides. Broad helmet fitting, ARMA
+Profiles support per-form overrides. For live fitting, opt into
+`proxy.profilesHotReload` in `settings.json`; it is off by default to avoid
+periodic file reads during play. Broad helmet fitting, ARMA
 model loading, instance materials, flashlight intent, and first-person presentation
 remain future work. Converted animation and sound credits are in `THIRD_PARTY.md`.
 

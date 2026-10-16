@@ -3,7 +3,8 @@
 namespace SuitProtocol
 {
 	VanillaEdge VanillaPresentationObserver::Observe(
-		Protocol& a_protocol, IRuntime& a_runtime, AnimationStyle a_style)
+		Protocol& a_protocol, IRuntime& a_runtime, AnimationStyle a_style,
+		TargetState a_observed)
 	{
 		const auto status = a_protocol.GetStatus();
 		if (status.active) {
@@ -11,17 +12,15 @@ namespace SuitProtocol
 			return VanillaEdge::kNone;
 		}
 
-		const TargetState observed = a_runtime.VisualSealed() ?
-			TargetState::kSealed : TargetState::kUnsealed;
-		if (observed == status.stable) {
+		if (a_observed == status.stable) {
 			if (!_intent) {
-				_intent = observed;
+				_intent = a_observed;
 			}
 			return VanillaEdge::kNone;
 		}
 
-		const bool decision = !_intent || *_intent != observed;
-		_intent = observed;
+		const bool decision = !_intent || *_intent != a_observed;
+		_intent = a_observed;
 		// Nothing changes on screen until the motion performs the decision.
 		a_runtime.SetVisualSealed(IsSealed(status.stable));
 
@@ -32,7 +31,7 @@ namespace SuitProtocol
 			a_protocol.ClearManualOverride();
 		}
 		a_protocol.Submit(Request{
-			.target = observed,
+			.target = a_observed,
 			.reason = RequestReason::kExternalPolicy,
 			.priority = Priority::kMedium,
 			.style = a_style

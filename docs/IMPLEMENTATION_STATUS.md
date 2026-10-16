@@ -2,8 +2,92 @@
 
 Updated 2026-10-16 for the 0.2.0 revival. Scope: a manual cycle on the vanilla
 Constellation Space Helmet, plus Automatic mode as the new default (roadmap
-step 2, below). This is a local candidate, not a published release or a fresh
-in-game acceptance result.
+step 2, below). This is a local candidate, not a published release. Focused live
+performance/equipment/save-load testing passed below; full gameplay and motion
+presentation acceptance remain separate.
+
+## Live performance and lifecycle check (2026-10-16, 17:57-18:12 EDT)
+
+Tested the deployed DLL with SHA-256
+`DF7641EF88B9EC7066DE1C9C961C29FD36C97C629202F926F41C060E6083015C`
+on Starfield 1.16.244, using a separate MO2 profile, private Settings values, and
+a disposable QASmoke save. No native code changes were needed for this test.
+
+| Measurement window | Ticks | Mean ms/tick | Worst tick ms |
+| --- | ---: | ---: | ---: |
+| Manual sealed idle | 2,528 | 0.0131 | 0.263 |
+| Manual stowed idle | 3,174 | 0.0124 | 0.277 |
+| Automatic stowed idle, retained manual override | 3,257 | 0.0154 | 0.601 |
+| Automatic stowed idle, no override | 1,516 | 0.0132 | 0.228 |
+| First removal, cold scene start | 2,068 | 0.0175 | 3.181 |
+| Automatic equip, warm | 986 | 0.0136 | 0.468 |
+| Automatic removal, warm | 1,149 | 0.0132 | 0.410 |
+
+The four idle windows had zero inventory scans. A separate 0.0138 ms window
+included three scans at its ending equipment invalidation and is excluded from
+idle-only claims. Warm scene starts took 0.338-0.388 ms; the first removal's
+scene-start call took 3.135 ms. No recorded Suit Protocol tick reached 4 ms.
+
+Twelve log-backed checks passed: three initial complete manual cycles; correct
+Constellation-to-UC-pilot helmet replacement while sealed and stowed; recognizing
+an empty helmet slot and re-equipping; quickloading 1.589 seconds into an equip
+scene; restoring separate sealed and stowed saves; and Automatic equip/removal
+after loading. Native diagnostics and inspected screenshots showed the expected
+helmet/proxy/hair state, no active/pending transition at endpoints, and no retained
+hair suppression after removal. The game remained alive and was stopped after
+evidence collection; no new crash log appeared.
+
+These are elapsed times inside Suit Protocol's existing profiler, including
+scene-start calls. They exclude initialization, some work before Tick's profiler,
+and Animation's ongoing playback/rendering outside Suit Protocol. Cue zone timings
+may also occur outside Tick and overlap other zones. Transition averages include
+settling time and brief console periods; they are not active-animation-only
+averages or whole-game/GPU frame times. Automatic tests changed vanilla's actual
+visibility actor value in QASmoke; ship ramps, outdoor atmosphere changes,
+crowded-world FPS, and fine animation clipping still need separate acceptance.
+
+Structured results and reproducible log assertions:
+`build/live-performance/performance-results.json` and `analyze.ps1`.
+Raw logs, command/input records, build hashes, and screenshots:
+`build/live-performance/artifacts/20261016-215714-199-SuitProtocolPerformance/`.
+
+## Idle-work simplification (2026-10-16)
+
+Equipped-helmet lookup is cached until equipment/load/reconciliation invalidation,
+so normal idle frames no longer walk inventory. Automatic observation uses one
+hide-value sample and skips it during owned motion; environment probing reuses
+its existing sample. Profile hot reload is now opt-in, eliminating periodic file
+reads in the default configuration.
+
+The retired ship-exit and activation listeners, diagnostic boundary tracker, and
+their two obsolete test groups are removed. This supersedes the activation
+callback routing described below. Ship environment classification, Automatic
+mode, and the manual cycle remain. `helmetInventoryScan` in the existing profiler
+exposes scan counts/cost; the focused live check above confirms zero scans during
+unchanged-equipment idle windows.
+
+The native DLL build and all 92 remaining core test groups pass. DLL/PDB and the
+installed `profilesHotReload=false` setting were deployed with matching hashes
+and Starfield closed. All 20 other files were preserved. Receipt and previous
+files are under `build/performance-review/20261016-212308/`. Equipment swaps,
+loads, and idle scan counts still need a fresh game session.
+
+## Runtime/style review (2026-10-16)
+
+Compared with the current OSF UI and OSF Settings sources. Removed repeated
+`Clone3D` function/refcount/base-form audits, whole-object/child-array byte scans,
+and unreachable duplicate version branches in event registration. Equipment
+and activation callbacks now copy/retain their event data and perform inventory,
+door, and ship queries in Animation's frame drain. Epoch rejection, synchronous
+scene cues, ownership cleanup, and the recorded hide-value crash workaround remain.
+
+The native DLL builds and all 94 existing core test groups pass. This is compile
+and offline regression evidence. The subsequent focused live check above covers
+equipment events, load cleanup, and clone rebuilding. Animation content and
+presentation timing are unchanged.
+The verified DLL/PDB were deployed to MO2 with Starfield closed; all 21 other
+files matched their prior hashes. Receipt and previous binaries are under
+`build/style-review/20261016-205940/`.
 
 ## Automatic mode (roadmap step 2)
 

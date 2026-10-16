@@ -7,7 +7,6 @@
 #include "Core/EnvironmentEvidenceTracker.h"
 #include "Core/HelmetProfiles.h"
 #include "Core/PlayerActivityTracker.h"
-#include "Core/ShipBoundaryTracker.h"
 #include "Core/MotionDeferralTracker.h"
 #include "Core/VanillaPresentation.h"
 #include "Core/SettingsBridge.h"
@@ -590,37 +589,6 @@ namespace
 		CHECK(protocol.GetStatus().active);
 		CHECK(protocol.GetStatus().phase == Phase::kUnsealing);
 		CHECK(protocol.GetStatus().active->style == AnimationStyle::kFull);
-	}
-
-	void TestShipBoundaryTrackerRecognizesEntryExitAndAdoption()
-	{
-		constexpr std::uint32_t shipA = 0x100;
-		constexpr std::uint32_t shipB = 0x200;
-
-		// The first sample adopts a loaded save without inventing a transition.
-		ShipBoundaryTracker adoptionTracker;
-		CHECK(adoptionTracker.Observe(shipA).edge == ShipBoundaryEdge::kNone);
-
-		ShipBoundaryTracker tracker;
-		CHECK(tracker.Observe(0).edge == ShipBoundaryEdge::kNone);
-		const auto entered = tracker.Observe(shipA);
-		CHECK(entered.edge == ShipBoundaryEdge::kEntered);
-		CHECK(entered.previousShipForm == 0);
-		CHECK(entered.currentShipForm == shipA);
-		CHECK(tracker.Observe(shipA).edge == ShipBoundaryEdge::kNone);
-
-		const auto changed = tracker.Observe(shipB);
-		CHECK(changed.edge == ShipBoundaryEdge::kChanged);
-		CHECK(changed.previousShipForm == shipA);
-		CHECK(changed.currentShipForm == shipB);
-
-		const auto exited = tracker.Observe(0);
-		CHECK(exited.edge == ShipBoundaryEdge::kExited);
-		CHECK(exited.previousShipForm == shipB);
-		CHECK(exited.currentShipForm == 0);
-
-		tracker.Adopt(shipA);
-		CHECK(tracker.Observe(0).edge == ShipBoundaryEdge::kExited);
 	}
 
 	void TestPreCommitInterruptRollsBack()
@@ -2482,7 +2450,7 @@ namespace
 
 		CHECK(document["proxy"]["profilesFile"] ==
 			"Data/SFSE/Plugins/SuitProtocol/profiles.json");
-		CHECK(document["proxy"]["profilesHotReload"] == true);
+		CHECK(document["proxy"]["profilesHotReload"] == false);
 		CHECK(document["integration"]["hideHelmetActorValue"] ==
 			"ActorShouldHideSpacesuitHelmetCosmeticBreathable_AV");
 		CHECK(!document["integration"].contains("helmetRoute"));
@@ -2789,26 +2757,17 @@ namespace
 		CHECK(Read::U16(base + 1, small) && small == 0x5A5A);
 		CHECK(Read::U32(base + 1, word) && word == 0x5A5A5A5A);
 		CHECK(Read::Pointer(base + 1, pointer) && pointer == 0x5A5A5A5A5A5A5A5AULL);
-		CHECK(Read::ReadableRange(base, 3 * page));
 
 		CHECK(!Read::Pointer(0, pointer));
 		CHECK(!Read::Pointer(1, pointer));
 		CHECK(!Read::Pointer(std::numeric_limits<std::uintptr_t>::max() - 2, pointer));
 		CHECK(pointer == 0x5A5A5A5A5A5A5A5AULL);
-		CHECK(!Read::ReadableRange(base, 0));
-		CHECK(!Read::ReadableRange(0, 1));
-		CHECK(!Read::ReadableRange(base, Read::kMaxRange + 1));
-		CHECK(!Read::ReadableRange(std::numeric_limits<std::uintptr_t>::max() - 2, 8));
 
 		DWORD oldProtect{};
 		CHECK(VirtualProtect(memory.get(), page, PAGE_READONLY, &oldProtect));
 		CHECK(Read::Pointer(base, pointer));
-		CHECK(Read::ReadableRange(base, page));
 		CHECK(VirtualProtect(memory.get() + page, page, PAGE_NOACCESS, &oldProtect));
-		// Readable endpoints are not proof that the interior is readable.
-		CHECK(Read::ReadableRange(base, page));
-		CHECK(Read::ReadableRange(base + 2 * page, page));
-		CHECK(!Read::ReadableRange(base, 3 * page));
+		// The actual read must reject a span crossing into an inaccessible page.
 		CHECK(!Read::U16(base + page - 1, small));
 		CHECK(!Read::U32(base + page - 2, word));
 		CHECK(!Read::Pointer(base + page - 4, pointer));
@@ -2816,7 +2775,6 @@ namespace
 		CHECK(pointer == 0x5A5A5A5A5A5A5A5AULL);
 		CHECK(VirtualFree(memory.get() + page, page, MEM_DECOMMIT));
 		CHECK(!Read::Pointer(base + page, pointer));
-		CHECK(!Read::ReadableRange(base, 3 * page));
 	}
 
 	void TestFrameProfilerAccumulatesZoneStats()
@@ -3094,21 +3052,6 @@ namespace
 		CHECK(uses == 2);
 	}
 
-	void TestShipDoorLockCheckAvoidsUnmappedRelocation()
-	{
-		const auto root = FindProjectRoot();
-		CHECK(!root.empty());
-		std::string source;
-		CHECK(ReadFileText(root / "src" / "RuntimeService.cpp", source));
-
-		// CommonLibSF leaves TESObjectREFR::GetLock at Address Library ID 0 on
-		// 1.16.244. IsLocked() delegates to it and fatally terminates the game.
-		CHECK(source.find("target->IsLocked()") == std::string::npos);
-		CHECK(source.find("IsReferenceLocked(target)") != std::string::npos);
-		CHECK(source.find("GetByType<RE::ExtraLock>()") != std::string::npos);
-		CHECK(source.find("extraLock->lock->IsLocked()") != std::string::npos);
-	}
-
 	void TestProxyHitchGuardsStayOffHotPath()
 	{
 		const auto root = FindProjectRoot();
@@ -3191,17 +3134,14 @@ namespace
 		CHECK(loadEventBody.find("QueueReconcile()") == std::string::npos);
 
 		const auto equipEnd = serviceSource.find(
-			"const RE::TakeoffMenu_ExitShip&", nextEvent);
+			"void RuntimeService::HandleEquipmentChange", nextEvent);
 		CHECK(equipEnd != std::string::npos);
 		const auto equipEventBody = serviceSource.substr(nextEvent, equipEnd - nextEvent);
 		CHECK(equipEventBody.find("a_event.equipped") != std::string::npos);
 		CHECK(equipEventBody.find("a_event.actor.get() != player") != std::string::npos);
-		CHECK(equipEventBody.find("LookupByID<RE::TESObjectWEAP>") != std::string::npos);
-		CHECK(equipEventBody.find(
-			"QueueInterrupt(InterruptReason::kEquipmentChanged, false)") !=
-			std::string::npos);
-		CHECK(equipEventBody.find("LookupByID<RE::TESObjectARMO>") != std::string::npos);
-		CHECK(equipEventBody.find("QueueReconcile()") != std::string::npos);
+		CHECK(equipEventBody.find("Enqueue(EquipmentCommand{") != std::string::npos);
+		CHECK(equipEventBody.find("LookupByID") == std::string::npos);
+		CHECK(equipEventBody.find("EquippedHelmetForm") == std::string::npos);
 		CHECK(serviceSource.find("RE::TESEquipEvent::GetEventSource()") !=
 			std::string::npos);
 		CHECK(serviceSource.find("HANDS BUSY") != std::string::npos);
@@ -3322,7 +3262,8 @@ namespace
 	VanillaEdge ObserveVanilla(VanillaPresentationObserver& a_vanilla,
 		Protocol& a_protocol, FakeRuntime& a_runtime)
 	{
-		return a_vanilla.Observe(a_protocol, a_runtime, AnimationStyle::kAdaptive);
+		return a_vanilla.Observe(a_protocol, a_runtime, AnimationStyle::kAdaptive,
+			a_runtime.VisualSealed() ? TargetState::kSealed : TargetState::kUnsealed);
 	}
 
 	void FinishActiveScene(Protocol& a_protocol)
@@ -3813,8 +3754,6 @@ int main()
 	Run("TestManualCountermandCancelsBeforeCommit", TestManualCountermandCancelsBeforeCommit);
 	Run("TestManualCountermandReversesAfterCommitWithoutCooldown",
 		TestManualCountermandReversesAfterCommitWithoutCooldown);
-	Run("TestShipBoundaryTrackerRecognizesEntryExitAndAdoption",
-		TestShipBoundaryTrackerRecognizesEntryExitAndAdoption);
 	Run("TestPreCommitInterruptRollsBack", TestPreCommitInterruptRollsBack);
 	Run("TestPostCommitInterruptFinalizes", TestPostCommitInterruptFinalizes);
 	Run("TestUnsafeManualUnsealIsRejected", TestUnsafeManualUnsealIsRejected);
@@ -3883,8 +3822,6 @@ int main()
 		TestActivityTrackerCombatEdgesAndHoldWindow);
 	Run("TestEnvironmentProbeUsesVerifiedLocationAccessor",
 		TestEnvironmentProbeUsesVerifiedLocationAccessor);
-	Run("TestShipDoorLockCheckAvoidsUnmappedRelocation",
-		TestShipDoorLockCheckAvoidsUnmappedRelocation);
 	Run("TestProxyHitchGuardsStayOffHotPath", TestProxyHitchGuardsStayOffHotPath);
 	Run("TestFrameProfilerAccumulatesZoneStats", TestFrameProfilerAccumulatesZoneStats);
 	Run("TestSceneGraphReadsRejectInaccessibleMemory", TestSceneGraphReadsRejectInaccessibleMemory);

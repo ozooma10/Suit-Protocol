@@ -129,7 +129,6 @@ target("suit-protocol-test")
     add_files("src/Core/Protocol.cpp", "src/Core/HelmetProfiles.cpp",
               "src/Core/EnvironmentEvidenceTracker.cpp",
               "src/Core/PlayerActivityTracker.cpp",
-              "src/Core/ShipBoundaryTracker.cpp",
               "src/Core/MotionDeferralTracker.cpp",
               "src/Core/VanillaPresentation.cpp",
               "src/Core/SettingsBridge.cpp",

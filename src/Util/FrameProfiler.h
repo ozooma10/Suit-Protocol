@@ -9,10 +9,9 @@
 namespace SuitProtocol
 {
 	// Wall-clock cost of Suit Protocol's game-thread work, attributed per zone.
-	// Everything the plugin does per frame happens inside RuntimeService::Tick,
-	// so a "frame" here is one Tick. Single-threaded by design: recording and
-	// reporting both run on the game thread (the dump command arrives through
-	// the drained command queue), so there is no lock on the hot path.
+	// A "frame" here is one RuntimeService::Tick. Synchronous scene cues can
+	// also record detail zones outside that tick; those contribute to zone totals,
+	// not tick totals. Recording and reporting run in the engine frame context.
 	enum class PerfZone : std::uint8_t
 	{
 		// Disjoint phases of RuntimeService::Tick; their sum plus "other" is
@@ -24,10 +23,8 @@ namespace SuitProtocol
 		kPolicyObservation,
 		kProtocolTick,
 		kHairMaintenance,
-		// One-shot operations. These nest INSIDE the phases above (a helmet
-		// clone triggered by a cue runs under kDrainCommands), so the phase
-		// rows already contain them; they exist to attribute a spike to the
-		// specific expensive call.
+		// Detail zones may nest inside the phases above or run in scene cues.
+		// Do not add them to the phase totals when attributing tick cost.
 		kProxyClone,
 		kProxyTargetLookup,
 		kProxyAttach,
@@ -45,6 +42,7 @@ namespace SuitProtocol
 		kProxyCloneNative,
 		kProxyAttachNative,
 		kProxyDetachNative,
+		kHelmetInventoryScan,
 		kCount
 	};
 

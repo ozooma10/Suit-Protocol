@@ -29,7 +29,8 @@ namespace SuitProtocol
 			"hoodLookup",
 			"proxyCloneNative",
 			"proxyAttachNative",
-			"proxyDetachNative"
+			"proxyDetachNative",
+			"helmetInventoryScan"
 		};
 		static_assert(kZoneNames.size() ==
 			static_cast<std::size_t>(PerfZone::kCount));
