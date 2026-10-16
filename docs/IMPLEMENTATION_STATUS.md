@@ -1,30 +1,272 @@
 # Implementation status
 
-| Feature | Status | Notes |
+Updated 2026-10-16 for the 0.2.0 revival. Scope: a manual cycle on the vanilla
+Constellation Space Helmet. This is a local candidate, not a published release
+or a fresh in-game acceptance result.
+
+The user accepted the trimmed, reversed Lin removal preview in game. Its exact
+AF bytes now supply normal removal in both `head_to_stowed` and `head_to_held`,
+with the accepted F62 hair/hood hide, F63 seated proxy/native handoff and commit,
+and F66 release. Hold/stow stages and equip scenes are unchanged. This is a
+content-only promotion; the native interruption/visibility implementation is
+unchanged. Source rollback and integration evidence are in `build/lin-removal/`.
+All 84 core test groups pass with the promoted scene timings. The removal AF
+and scene JSON were deployed to MO2 on 2026-10-16 at 17:32 UTC with matching
+hashes; 21 other mod files, including the native DLL, were verified unchanged.
+See `build/lin-removal/deployment.json`; prior installed content is retained in
+`build/lin-removal/deployed-before/`. A running game can load this content using
+`cgf "OSF.ReloadPacks"` between animations, then use the normal helmet toggle.
+Normal-toggle retest remains pending.
+
+Before promotion, a separate trimmed, reversed Lin removal preview was prepared.
+Its 141-frame contact clip preserves original-speed reach/lift, shortens the
+chin adjustment, and blends into the existing held endpoint. It uses native
+Suit Protocol cues at F62 (hair hide/hood show), F63 (proxy attach/native helmet
+hide/commit), and F66 (hair/hood restore), followed by the existing hold/stow.
+The command `cgf "SuitProtocolNative.DebugPreviewLinRemoval"` queues the private
+`suitprotocol.preview.lin_removal` scene through the normal protocol, requiring
+a visibly sealed Constellation helmet. The override belongs to that request;
+ordinary removal and equip scenes were unchanged at that stage. Native build, Papyrus compile,
+AF import, and all 84 core test groups pass, including preview interruption,
+stale-cue, console deferral, world-reset, and request-isolation regressions.
+Round-trip error is below 0.053 degrees / 0.29 mm; seated handoff error is below
+0.20 mm / 0.009 degrees. Evidence is in `build/lin-removal-preview/`.
+The DLL/PDB, native PSC/PEX, private clip, and preview pack were deployed to MO2
+on 2026-10-16 at 17:16 UTC with matching hashes; 17 other mod files were verified
+unchanged. The remaining Starfield process used the separate Intimacy test mod,
+had no Suit Protocol module loaded, and all replaced targets passed exclusive
+access checks. The receipt is `build/lin-removal-preview/deployment.json`;
+previous installed files are in its `deployed-before/` directory. The user
+subsequently accepted its in-game motion and requested the promotion above.
+
+The user accepted the isolated Lin MQ101 equip preview. The normal equip scenes
+now use that fitted clip with a 12-frame / 0.4-second initial pose for the engine's
+pickup/held crossfade, followed by the complete original-speed lift and adjustment.
+The result is 165 frames / 5.467 seconds. Both equip paths use hair/hood F68-71,
+native helmet reveal/commit/seal sound F71, and prop destruction F73. Removal,
+pickup, stow, held dwell, and the native interruption/visibility implementation
+are unchanged. The normal scenes retain upperBody masks, the equipped-helmet
+source, and free movement/camera; they do not run the preview launcher.
+
+The native importer accepts the integrated AF. Round-trip motion error is below
+0.000004 degrees with no measured translation change; seated contact error is
+below 0.22 mm / 0.006 degrees. Core tests pass, including both retimed equip paths
+and the existing interruption/hood ownership tests. Cue replay now uses actual
+AF frame counts instead of stopping at frame 99, and validates cue/action/sound
+marks against clip length. Evidence is under `build/lin-equip/`; source rollback
+copies are in its `before/` directory. Normal-toggle pickup blending and swap
+concealment still need the next user playtest.
+
+The equip AF and scene JSON were deployed to MO2 on 2026-10-16 with matching
+SHA-256 hashes. All 19 other files in the mod were verified unchanged, including
+the DLL, removal clip, profiles, settings, and isolated preview. Deployment
+evidence is `build/lin-equip/deployment.json`; the two previous installed files
+are in `build/lin-equip/deployed-before/`. An already-running game can load the
+new content using `cgf "OSF.ReloadPacks"` between animations, then closing the
+console. The next normal Suit Protocol toggle uses the integrated sequence.
+
+The user accepted the integrated motion but saw a one-to-two-frame hair flash
+when the real helmet appeared. The 12:33 playtest recorded seven successful equip
+windows with release immediately before show_head; hair/hood updates remained
+fast (0.034 ms cumulative average / 0.172 ms maximum). The code explicitly restored
+the old visible hair before requesting the native helmet reveal, matching that
+reported gap. The new candidate reverses the F71 cue order and transfers current
+hair/hood visibility to the native helmet without restoring obsolete saved bits.
+Non-current targets and interruptions retain restore/retry cleanup. The new
+handoff regression and all other core tests pass (83 groups), and the native DLL
+build passes. Animation bytes and all cue frame numbers are unchanged. Evidence
+and pre-change sources/logs are under `build/lin-hair-handoff/`; visual acceptance
+of the handoff fix is pending.
+
+The handoff DLL/PDB and scene JSON were deployed to MO2 after Starfield closed
+on 2026-10-16 at 16:50 UTC, with matching SHA-256 hashes. All 18 other mod files
+were verified unchanged. The deployment receipt is
+`build/lin-hair-handoff/deployment.json`, with previous installed files in
+`build/lin-hair-handoff/deployed-before/`. Restart Starfield through MO2 to test
+the normal helmet toggle with this DLL.
+
+A subsequent frame-pair report exposed an offset at the worn-to-proxy swap.
+The two head-contact AFs now register the Constellation ground-model shell to its
+worn `C_Head` skin binding instead of the earlier neck reference. Encoded contact
+error is below 0.21 mm / 0.03 degrees; unrelated packed bone tracks are unchanged,
+and both files pass the native Animation importer. See
+[contact alignment](HELMET_CONTACT_ALIGNMENT.md) for reproduction and hashes.
+Core tests pass, and the two corrected AFs are deployed to MO2 with matching hashes.
+The user confirmed improved positioning in the follow-up playtest, which exposed
+hair appearing inside the proxy when the worn helmet hides.
+
+Initial independent hair timing suppressed at removal F24 and released
+at F45; equipping suppressed at F40 and released before native reveal at F56.
+The hood-contact timing update below supersedes those original marks. Scalp
+visibility is temporary and owned per geometry; interruption, completion,
+rollback, reconciliation, and loading clear it. The native DLL compiles and core
+tests pass, including all four contact routes, every interruption reason,
+stale/synchronous cues, failures, countermand, safety sealing, and load reset.
+Actual hair suppression, clearance timing, and cleanup across real loads remain
+an in-game acceptance gate. This logic has no Constellation form restriction;
+unusual custom hair geometry may need additional matching.
+
+The hair candidate DLL/PDB and scene JSON were deployed to MO2 after Starfield
+closed on 2026-10-15. All three deployed hashes match the build/source; existing
+settings, profile, and corrected AFs were preserved. Initial hair DLL SHA-256:
+`2BBD4C1BF4589F348703F4C0E41108AE4AD55A2A6CC1C3EE06C1B67549E60389`.
+Scene SHA-256:
+`5B0A8F1BD2E715BF27BA39E826C06C661D16C84C68A30173C4F24341DB7533BE`.
+This first hair build was superseded by the performance fix below. Its previous
+DLL/PDB/scene copies are in
+`build/hair-visibility/deployed-original/20261015-235904`; the deployment record
+is `build/hair-visibility/deployment.json`. All 77 core test groups passed.
+
+The 2026-10-16 playtest exposed a severe hair-maintenance performance regression:
+160-804 ms ticks while suppressed, stopping at the manual countermand release
+and returning at the next hide cue. Both hair.hide cues and countermand release
+were logged; normal timed releases were not reached in that session. The hot
+snapshot loop repeatedly used VirtualQuery-based diagnostic readers. It now
+uses bounded, SEH-protected reads with image/RTTI validation, and caches scalp
+matches until the facegen object list changes. Explicit hair timing zones and
+restored-bit counts were added. Baseline logs are preserved in
+`build/hair-visibility/perf-regression-20261016`; fresh live performance and full
+timed release validation are still required.
+
+The optimized DLL/PDB were deployed on 2026-10-16 after a successful native build
+and all 78 core test groups. Deployed hashes match; scene cues, settings, and
+profiles were preserved. Optimized raw-bit DLL SHA-256:
+`9C314D154E4AE446EAB9D2F13B4E9D3B2A7D2DD0A39F04E7B45DFAFAD69BC4BD`.
+The prior build is backed up in
+`build/hair-visibility/deployed-original/20261016-001025`; verification is in
+`build/hair-visibility/performance-deployment.json`.
+
+The 00:10:54-00:12:43 playtest on 2026-10-16 confirmed the performance fix:
+hair updates reached 0.022 ms average / 0.048 ms maximum, and all four suppression
+windows logged their timed release and restored one owned bit. The cancellation
+in that session occurred after release, so active-window interruption and real
+load cleanup remain untested. The user's follow-up screenshot still showed hair
+inside the proxy: raw-bit readbacks did not prove rendered suppression.
+
+Static inspection of the installed 1.16.244 executable identified the missing
+renderer update. The native NiAVObject visibility setter (ID 147242 -> 147241)
+propagates through geometry vslot 0x1E0 and marks the graph dirty; direct bit
+stores omit both. Hair hide, release, interruption, and replaced-object cleanup
+now use the guarded native setter. Cue frames and the optimized scan are unchanged.
+The native build and all 78 core test groups pass. The DLL/PDB were deployed to
+MO2 at 00:39 on 2026-10-16 after confirming Starfield had closed. Both installed
+hashes match the tested build; cues, corrected AFs, settings, and profiles are
+unchanged. Native hair-only DLL SHA-256:
+`92D0A421E45DA443FED79B26FD9514FDE0FBA03AE1E16269EBF04EAA7A80443F`.
+The previous DLL/PDB are backed up in
+`build/hair-visibility/deployed-original/20261016-003924`; verification is in
+`build/hair-visibility/native-visibility-deployment.json`.
+See `DEVELOPMENT.md` for the verified native call contract.
+
+The 00:40:40 session then logged five native hair hide/restore windows, with
+0.023 ms cumulative average / 0.062 ms maximum update cost. The user confirmed
+hair no longer rendered but reported the bare scalp looked wrong. The requested
+hood implementation now reveals the current helmet's own fitted flightcap/hood
+geometry during the same hair-hidden window, restoring its native visibility
+before hair returns or the worn helmet takes over. The Constellation helmet's
+separate male/female flightcap addon and mesh names were verified in the installed
+ESM/NIFs. Other helmets need a recognized separate hood model and a loaded matching
+geometry; missing candidates are logged and retain the previous hair timing.
+
+The first hood candidate built and all 81 core test groups passed, including temporary
+visibility ownership in both directions, replacement, reused/retired load state,
+and retry after a failed native restore. Existing cue and interruption tests
+continued to pass. The DLL/PDB were deployed to MO2 with matching hashes at 00:59
+on 2026-10-16, with Starfield closed. That candidate's DLL SHA-256:
+`19773556E18D2FEB9EF0193A5ABE208F4ADD6A7E965CBF6264F5A8D3CE92A15F`.
+The prior DLL/PDB are in `build/hood-visibility/deployed-original/20261016-005929`;
+the verification manifest is `build/hood-visibility/deployment.json`. Scene cues,
+corrected AFs, settings, and profiles were preserved.
+
+The user saw a bare scalp with that candidate. Its 01:07/01:08 logs selected the
+correct addon but matched no geometry; hair restores completed and update cost
+was 0.038-0.040 ms average, 0.399 ms maximum. A fresh 08:27 session (PID 19800)
+identified two causes: the loaded hood name is
+`SpaceSuit_FlightCap_01_F_faceBones:0`, and helmet hiding culls its separate
+`ExportScene` parent while leaving the leaf bit clear. Before/after snapshots
+confirmed the same attached mesh and that the parent contains only the hood.
+
+The corrected candidate accepts that specific name variant and reveals only
+exclusive hood containers, rechecking child membership each active tick. Their
+original cull states use the existing release/interruption/load cleanup. The
+plugin builds and all 82 core test groups pass, including parent-only culling,
+shared-container exclusion, and cleanup when a parent becomes shared. DLL/PDB
+were deployed with verified hashes at 08:43 on 2026-10-16, with Starfield closed.
+Current DLL SHA-256:
+`33CD8B38E6440006448256110FBB60D1D9692DCEAA3B1833C2E00AC6BA9504A7`.
+Evidence and deployment manifest are in
+`build/hood-visibility/mesh-match-20261016-19800/`; the previous build is backed up
+in `build/hood-visibility/deployed-original/20261016-084359`. Scene cues, corrected
+AFs, settings, and profiles were verified unchanged.
+
+The 09:16-09:19 playtest then matched/revealed the hood in all seven windows and
+restored both hood and hair 1/1 in all seven. Combined hair/hood updates measured
+0.026 ms average and 0.157 ms maximum over 387 calls. All four cancellations
+followed timed release, so active-window interruption remains unproven live.
+Evidence is in `build/hood-visibility/validation-20261016-091649/`. The user
+reported that the hood appeared to work, but the hood-to-hair swap was obvious
+after the helmet cleared the head.
+
+The new timing candidate releases hair on removal at F29 (was F45), and hides
+hair on equipping at F51 (was F40), in both variants of each contact clip. Removal
+still arms at F24; equipping still releases before native reveal at F56. The
+corrected Constellation carrier is about 4.7/4.9 cm from its seated position at
+the new swap marks, instead of 30.8/21.2 cm at the old marks. Each override window
+is now five frames, intended to conceal the swap under the moving shell.
+Interruption/load cleanup and the runtime DLL are unchanged. All 82 core test
+groups pass, including shipped-scene replay and all cleanup paths. Exactly four
+JSON frame values changed; the scene was deployed to MO2 with Starfield closed
+at 10:22 on 2026-10-16. Scene SHA-256:
+`024D779DD5A7CB8DB463FA1BBB83760F1E676D0E8800A9F0165575614D96A558`.
+The deployment manifest and previous scene backup are under
+`build/hood-timing/20261016/`. DLL/PDB, corrected AFs, settings, and profiles were
+verified unchanged. Actual concealment, hair clipping, camera angles, and
+active-window interruption still need user acceptance.
+
+The first user playtest reports that the cycle mostly works, with pose snaps both
+between stages and when reversing during the held pause. The follow-up fix is in
+the sibling OSF Animation runtime, rather than the Suit Protocol cue timing:
+
+- Stage replacements capture the displayed, weighted pose. A narrower mask fades
+  outgoing bones back to the engine pose, and compose-time rebinding holds the
+  outgoing snapshot until an evaluated engine base is available.
+- A stopped scene's remaining fade no longer blocks immediate scene playback as
+  though it were active standalone playback. Active playback ownership checks remain.
+- Native Animation compilation and all twelve engine-free suites pass, including
+  new handoff, feathered-mask, dropped-bone, interrupted-blend, and restart cases.
+
+The updated Animation build was deployed to the MO2 `OSF Animation` mod on
+2026-10-15 after Starfield closed. Native compilation and all twelve suites were
+rerun against the current checkout before installation. The deployed DLL matches
+the build SHA-256:
+`ED40E616A0F18D4CD23831BD9ED3CB20B5ABA065F9647857371A760F3F1858E0`.
+Fresh visual acceptance must cover an uninterrupted cycle in both directions and
+a second toggle during the held pause. These runtime fixes do not require new
+Suit Protocol scene assets or a change to its pinned public SDK headers.
+
+Initial revival deployment on 2026-10-15 to
+`C:\Modding\Starfield\MO2\mods\Suit Protocol` as 0.2.0 used DLL SHA-256:
+`A1978D59B3F97F88CC1133597DCEF11DB15D38EBC0F02436EF1998A4F90D0953`.
+Retired payloads were removed. The existing profile's stow placement was retained
+and missing handoff fields added; the original is backed up at
+`build/deployment-backups/20261015-190056/profiles.json`.
+
+| Area | Current implementation | Evidence / remaining gate |
 |---|---|---|
-| Transactional state machine | Implemented and unit tested | Includes queued requests, priority preservation/preemption, and start-time callback replay |
-| Native overlay route | Implemented and unit tested offline; needs in-game validation | Feature-detects Overlay API v1.0, acquires owner `suit-protocol`, keeps one Head/Held/Stowed route alive across requests, and falls back to the generated Scene API contract if the export or route is unavailable |
-| Cue-time helmet visibility | Implemented | Overlay commit callbacks synchronously apply and acknowledge the transaction; marker callbacks retain the existing visibility/stow cue vocabulary. Scene-start callback buffering remains for the compatibility path |
-| Render-only presentation | Implemented | Helmet remains equipped; actor value only |
-| Manual toggle, countermand, and override | Implemented and unit tested | A second press rolls back before commit or finalizes and reverses after commit; conflicting ambient policy is ignored until exposure, ship-exit intent, loading, or reconciliation clears the override |
-| Smart mode | Prototype implemented | Observes presentation changes, anticipates ship egress, seals tactically for combat, and automatically unseals after confirmed safety |
-| Automatic environment classifier | Implemented and unit tested; needs in-game validation | Explicit report > vanilla no-oxygen keyword > exterior atmosphere condition > vanilla breathable policy > unknown; generation stamps reject stale reports across identity/load boundaries |
-| Critical exposed seal | Implemented | Automatic or explicit exposed state takes the instant fallback even while player activity blocks animation |
-| Responsive breathable unseal | Implemented and unit tested | Requires classified breathable for 0.6 seconds; unknown never satisfies automatic unsealing, and only exposed blocks the manual toggle |
-| Normal-speed transition policy | Implemented and unit tested | Every animated manual, automatic, and predictive change uses authored 1.0x playback; legacy quick requests normalize to full; critical and in-combat seals can still resolve instantly |
-| Tactical combat seal | Implemented and unit tested; needs in-game validation | Smart mode seals on the combat edge in breathable areas unless a manual-unsealed override is active, then holds four seconds after combat before safe unsealing |
-| Load reconciliation | Implemented | Resets environment knowledge and overrides; never restores an in-flight serialized transition |
-| Player availability gate | Implemented, needs broad in-game validation | Blocks or transactionally interrupts for menus, dialogue, furniture, death, combat, weapon equip/draw/aim, and loading. Cinematic OSF scenes suspend/resume the overlay; the fallback scene path still blocks. Studio previews always keep the strict scene blocker |
-| Protocol diagnostics | Implemented | `DebugDumpProtocol` logs transaction state, environment source, raw cell/location/worldspace/ship probe, atmosphere/no-oxygen evidence, override, requests, blocker, and decision settings |
-| Performance profiling | Implemented and unit tested | Always-on per-zone frame timing of the game-thread tick; >=4 ms frames log an immediate attributed breakdown; proxy target lookup and topology mutation are separate zones; `DebugDumpPerf` dumps and resets the cumulative summary |
-| Equipped helmet identity | Implemented, needs broad in-game validation | Worn slot 36 plus vanilla helmet keyword |
-| Transient helmet hold | Implemented and unit tested; needs in-game validation | The native driver requests Held, owns the three-second dwell, then requests Stowed; sealing requests Head directly and the route planner crosses Held without dwelling. The generated finite scene behavior remains the fallback |
-| Helmet profile parsing | Implemented and unit tested | Per-form classification, final stow, exact handoff attachment, overlap hold, and settle duration |
-| Proxy-to-stow handoff | Implemented and native-build verified; needs in-game validation | `suitprotocol.stow.handoff` reveals the persistent clone at the authored match, holds through OSF-prop destruction, then smoothsteps to the per-helmet final stow; older profiles fall back immediately |
-| Actual helmet proxy | `Clone3D` persistent-stow path implemented | Exact clone ownership, stow attachment, cleanup, and debug commands; OSF owns animated hand props; ARMA fallback remains |
-| Equipment/3D invalidation | Implemented for owned proxy | Helmet changes destroy the clone; player-root regeneration detaches and rebinds the same owned clone |
-| Hip stow | Implemented, needs in-game performance validation | Rigid `C_Hips` placement inheriting pelvis animation; clone, target lookup, and first attachment are staged across ticks, then visibility is an idempotent cached transform write; automatic transform dumps were removed from the hot path |
-| Player-intent ship egress | Implemented and native-build verified; needs in-game validation | Cockpit Exit Ship and player activation of a door owned by the current ship start a normal-speed seal; a load-persistent ship boundary handles direct exits and breathable re-entry; landing-ramp state and generic doors remain untouched |
-| First-person visor/audio | Audio integrated offline; visor not started | Generated route sound lanes play listener-relative seal/unseal WAVs through OSF's engine-mixed Wwise external-source path; in-game validation pending |
-| Flashlight preservation | Not implemented | The visual handoff keeps the worn helmet visible through the authored swap, but preserving lamp intent after the hide still needs verified native state access |
-| OSF UI settings/hotkeys | Implemented | OSF UI owns every tunable and live-applies through the command queue; helmet and held-state toggles are unbound by default; settings.json is load-time-only; degrades silently when OSF UI is absent |
+| Animation | Scene 1.3; Engine 3.0 frame posts and world-reset invalidation | Native compilation against pinned 1.5.0 headers |
+| Settings/input | Native Settings 1.1.2 client, schema, two unbound hotkeys | Schema/default/application tests; menu/hotkeys need live check |
+| Removed stack | Overlay, Studio preview, OSF UI bridge, route generator/sidecars | Removed from source and deployment contract |
+| Manual cycle | Head -> Held -> Hip and reverse; three-second dwell | Shipped scene cue replay; geometry needs live check |
+| Countermand | Rollback before commit, reverse after; direct hand -> head only during dwell | Core tests include exit-to-hip reversal |
+| Failures | Failed animated unseal retains head helmet; safe sealing fallback | Core regressions pass |
+| Load replacement | Invalidate epoch/handles; adopt loaded world's state | Core reset/stale-event coverage; real load/quit unverified |
+| Head contact | Lin equip with 12-frame pickup blend lead-in; upperBody clips, rightArm elsewhere; seal prop cleanup F73 | Isolated Lin motion accepted; normal-toggle blend and both rigs need visuals |
+| Scalp hair/hood | Removal F24-29, equip F68-71; fitted hood and exclusive parent reveal; native ownership/cleanup | Hood shows and timed restores verified live at low cost; Lin swap concealment, active interruptions, and loads need playtest |
+| Hip prop | Owned Clone3D, exact detach, cached attachment, profile handoff/settle | Retained implementation; Constellation geometry needs live check |
+| Smart/exposure | Classifier, combat hold, ship exit retained; default Manual | Core coverage; broad gameplay checks deferred |
+| Audio | Existing listener-relative seal/unseal WAVs | Live audio unverified |
+| Broader helmets | Per-form profiles supported | ARMA fallback, material instances, and other fits deferred |
+
+Offline visibility/ownership tests do not prove actual prop creation, skinning,
+pivots, flashlight behavior, or camera presentation. Papyrus signatures and
+binaries are unchanged. The transition fix has not yet had an in-game visual retest.

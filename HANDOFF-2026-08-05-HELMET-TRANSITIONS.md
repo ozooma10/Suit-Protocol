@@ -1,3 +1,7 @@
+> Historical August notes. Current revival plan/status: docs/PLAN-helmet-route.md
+> and docs/IMPLEMENTATION_STATUS.md. Overlay, contactPose, and Studio references
+> below describe the retired stack.
+
 # Helmet transition handoff — 2026-08-05
 
 > Live follow-up: timing the hide ahead of prop creation traded duplication for an

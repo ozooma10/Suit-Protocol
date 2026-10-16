@@ -4,8 +4,9 @@
 
 ### Read the Room
 
-Suit Protocol's helmet route and hold animations are converted and modified
-from **Read the Room** by **istayzoomin**:
+Suit Protocol's pickup, stow, and hold animations, plus the held endpoint used
+in the Lin removal blend, are converted and modified from **Read the Room** by
+**istayzoomin**:
 
 https://www.nexusmods.com/skyrimspecialedition/mods/77605
 
@@ -15,11 +16,26 @@ permitted under the author's stated permissions.
 
 Converted files:
 
-- `helmet_head_to_held.af`
+- The final held-pose blend in `helmet_head_to_held.af`
 - `helmet_held_to_stow.af`
 - `helmet_stow_to_held.af`
-- `helmet_held_to_head.af`
 - `helmet_hold.af`
+
+### Starfield MQ101 Lin helmet motion
+
+The current local `helmet_held_to_head.af` test candidate is derived from the
+installed game's `scenes/mq101_001_miningscene/female/animstart_lin.af`, source
+frames 2958-3110. Bethesda Game Studios is the source of the motion. Local edits
+normalize placement, fit/rebase the helmet carrier, and add a 12-frame lead-in.
+The original Read the Room-derived equip candidate is retained in the local
+pre-integration backup. This entry records provenance for the local deployment;
+it does not grant redistribution rights to Bethesda assets.
+
+The local `helmet_head_to_held.af` candidate uses the accepted fitted Lin crop
+in reverse, with the chin adjustment shortened, a 12-frame entry pose, and an
+18-frame blend into the prior Read the Room-derived held endpoint. Its 141-frame
+motion was accepted as a private preview before promotion to normal removal.
+The preserved inputs and derivation are described in `authoring/README.md`.
 
 ### Helmet seal and unseal sounds
 
@@ -41,26 +57,23 @@ Distributed derivatives:
 ### CommonLibSF
 
 - Project: https://github.com/ozooma10/commonlibsf
-- Build revision: `9e62d8fdd503143fcb8b43edb9ef1faf939340aa`
+- Build revision: `e1096784d5cb3263953f6e2ceeed1f12c2a14ebc`
 - License: GPL-3.0-or-later with the project's modding/linking exceptions
 - Suit Protocol links against CommonLibSF; the library remains under its own
   license and corresponding-source requirements.
 
-### OSF Animation (Scene API header)
+### OSF Animation (Scene and Engine API headers)
 
 - Project: https://github.com/ozooma10/osf-animation
 - License: GPL-3.0-or-later with the project's modding/linking exception
-- Vendored file: `src/Integration/OSFSceneAPI.h`, the ABI 1.3 consumer surface
-  used for runtime discovery of `OSF Animation.dll`.
+- Files: `src/Integration/OSFSceneAPI.h` (ABI 1.3) and `OSFEngineAPI.h` (ABI 3.0),
+  from 1.5.0 preparation commit b374bfc. Runtime discovery; no library linked.
+- Exact provenance and hashes: `sdk-lock.json`.
 
-### OSF UI (SDK header)
+### OSF Settings (native SDK headers)
 
-- Author: ozooma10 / OSF UI project
-- License: GPL-3.0-or-later, with the modding/linking exception in OSF UI's
-  `EXCEPTIONS`
-- Vendored file: `src/Integration/OSFUI_API.h`, a verbatim copy of OSF UI's
-  `sdk/OSFUI_API.h` (C ABI 1.7). Header-only: nothing is linked against
-  OSFUI.dll at build time, and the bridge is resolved at runtime through
-  `GetModuleHandleW(L"OSFUI.dll")` + `GetProcAddress("OSFUI_RequestBridge")`,
-  so the plugin loads and runs when OSF UI is absent.
-- Vendored at OSF UI 1.5.0 / bridge ABI 1.7.
+- Author: ozooma10 / OSF Settings project
+- License: GPL-3.0-or-later with the project's modding/linking exception
+- Files: `src/Integration/OSFSettings.h` and `OSFSettingsRegistry.h`, from v1.1.2.
+  Header-only ABI 1.0 consumers; Settings is discovered at runtime.
+- Exact provenance and hashes: `sdk-lock.json`.

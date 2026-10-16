@@ -14,7 +14,6 @@ param(
     [string] $Tag = '',
     [ValidateSet('releasedbg', 'release')] [string] $DllFlavor = 'releasedbg',
     [switch] $SkipBuild,
-    [switch] $SkipRouteParity,
     [switch] $IncludePdb,
     [string] $PapyrusCompiler = $env:STARFIELD_PAPYRUS_COMPILER,
     [string] $PapyrusSourceDir = $env:STARFIELD_PAPYRUS_SOURCE,
@@ -43,17 +42,6 @@ if (-not $Version) {
 }
 $versionLabel = if ($Tag) { "$Version-$Tag" } else { $Version }
 
-$routeRegenerator = Join-Path $repo 'authoring\regenerate.ps1'
-if (-not (Test-Path -LiteralPath $routeRegenerator -PathType Leaf)) {
-    Die "Route regeneration wrapper is missing: $routeRegenerator"
-}
-if (-not $SkipRouteParity) {
-    Step 'Checking generated helmet route contract'
-    & $routeRegenerator -Check
-} else {
-    Write-Warning 'Skipping generated route parity by explicit request.'
-}
-
 if (-not $SkipBuild) {
     if (-not (Get-Command xmake -ErrorAction SilentlyContinue)) { Die 'xmake is not on PATH.' }
     $savedModsPath = $env:XSE_SF_MODS_PATH
@@ -65,7 +53,7 @@ if (-not $SkipBuild) {
         Push-Location $repo
         try {
             Step "Configuring $DllFlavor"
-            xmake f -m $DllFlavor -P . -y
+            xmake f -m $DllFlavor -o build/revival -P . -y
             if ($LASTEXITCODE -ne 0) { Die 'xmake configure failed.' }
             Step 'Building Suit Protocol'
             xmake -P . -y
@@ -86,7 +74,7 @@ if (-not $SkipBuild) {
     Write-Warning 'SkipBuild packages the existing build output. Use only for an already verified candidate.'
 }
 
-$dll = Join-Path $repo "build\windows\x64\$DllFlavor\Suit Protocol.dll"
+$dll = Join-Path $repo "build\revival\windows\x64\$DllFlavor\Suit Protocol.dll"
 $pdb = [IO.Path]::ChangeExtension($dll, '.pdb')
 if (-not (Test-Path -LiteralPath $dll -PathType Leaf)) { Die "DLL not found: $dll" }
 
@@ -107,10 +95,11 @@ try {
     $dist = Join-Path $repo 'dist'
 
     $distFiles = @(
+        'SFSE\Plugins\OSF\Settings\schemas\osf.suit-protocol.json',
         'SFSE\Plugins\SuitProtocol\settings.json',
         'SFSE\Plugins\SuitProtocol\profiles.json',
         'SFSE\Plugins\SuitProtocol\profiles.example.json',
-        'OSF\SuitProtocol\suitprotocol.routes.osf.json',
+        'OSF\SuitProtocol\suitprotocol.osf.json',
         'OSF\SuitProtocol\CREDITS.txt',
         'OSF\SuitProtocol\Animations\helmet_head_to_held.af',
         'OSF\SuitProtocol\Animations\helmet_held_to_stow.af',
@@ -144,7 +133,9 @@ try {
         $PapyrusCompiler = 'C:\Program Files (x86)\Steam\steamapps\common\Starfield\Tools\Papyrus Compiler\PapyrusCompiler.exe'
     }
     if (-not $PapyrusSourceDir) {
-        $PapyrusSourceDir = Join-Path (Split-Path $repo -Parent) 'PapyrusSource'
+        $workspace = Split-Path $repo -Parent
+        if ((Split-Path $workspace -Leaf) -eq 'ARCHIVE') { $workspace = Split-Path $workspace -Parent }
+        $PapyrusSourceDir = Join-Path $workspace 'PapyrusSource'
     }
     $flags = Join-Path $PapyrusSourceDir 'Starfield_Papyrus_Flags.flg'
     if (-not (Test-Path -LiteralPath $PapyrusCompiler -PathType Leaf)) { Die "Papyrus compiler not found: $PapyrusCompiler" }
@@ -166,7 +157,7 @@ try {
 
     # Parse the strict scene JSON. Comment-bearing settings/profile files are
     # validated by the core test suite run above using the production parser.
-    Get-Content -LiteralPath (Join-Path $stage 'OSF\SuitProtocol\suitprotocol.routes.osf.json') -Raw | ConvertFrom-Json | Out-Null
+    Get-Content -LiteralPath (Join-Path $stage 'OSF\SuitProtocol\suitprotocol.osf.json') -Raw | ConvertFrom-Json | Out-Null
 
     $required = @(
         'SFSE\Plugins\Suit Protocol.dll',
