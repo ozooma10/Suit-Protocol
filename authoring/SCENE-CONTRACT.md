@@ -21,14 +21,14 @@ input/camera and use in-place playback at 1.0x speed.
 |---|---|
 | head_to_held F62 | hair.hide arms scalp suppression before the worn helmet hides |
 | head_to_held F63 | Attach hand prop, hide worn helmet, commit unsealed |
-| head_to_held F66 | hair.release swaps hood to hair during initial shell lift |
+| head_to_held F69 | hair.release swaps hood to hair during the raised shell lift |
 | hold F0 | Attach/reuse prop; hold.enter marks direct-to-head reversal window |
 | held_to_stow F0 | hold.exit closes that reversal window |
 | held_to_stow F16 | stow.handoff starts profile overlap and settle |
 | held_to_stow F17 | Destroy hand prop |
 | stow_to_held F15 | Attach hand prop, stow.suspend hides hip clone |
 | held_to_head F0-12 | Hold Lin's first pose while OSF blends from the live pickup/held pose |
-| held_to_head F68 | hair.hide swaps hair to hood as the shell closes over the head |
+| held_to_head F65 | hair.hide swaps hair to hood as the shell closes over the head |
 | held_to_head F71 | Reveal worn helmet under the hair/hood guard, relinquish current overrides to it, then hair.release and commit sealed; play seal sound |
 | held_to_head F73 | Destroy hand prop after the two-frame fitted overlap |
 
@@ -42,7 +42,7 @@ left arm from the live pose. This uses the existing registered-scene blend;
 `blendIn` is not a supported scene JSON override. No new stages or runtime
 policies are needed. See `integrate_lin_equip.py` and `build/lin-equip/` evidence.
 
-Removal uses the accepted trimmed, reversed Lin preview without re-encoding it.
+Removal is based on the accepted trimmed, reversed Lin preview.
 Its 141 frames / 4.667 seconds include a 12-frame entry pose, original-speed
 reverse reach (fitted crop F140-120), an eight-frame blend across the chin
 adjustment to F82, reverse lift/lowering (F82-0), and an 18-frame blend into the
@@ -50,6 +50,14 @@ previous held endpoint. Both removal paths use the same contact clip and cues,
 then the existing hold/stow stages. See `prepare_lin_removal_preview.py` and
 `build/lin-removal/`; the original endpoint is frozen under
 `local/lin-removal-preview/original_removal_endpoint.af` for reproduction.
+
+Both contact clips then receive the clearance pass from
+`refine_helmet_clearance.py`: up to 8 cm additional lift, 1.5 cm forward offset,
+and 18 degrees of pitch that lifts the rear rim away from the scalp. The curve
+eases to zero at the seated handoff. Six arm rotation tracks solve both wrists
+to follow the shell without changing bone lengths or the source hand grips;
+carrier, fingers, head/body, duration, pickup, hold, and stow remain intact.
+See `docs/HELMET_CLEARANCE.md` for derivation, numeric checks, and visual limits.
 
 Head-contact clips use `upperBody`; all others use `rightArm`. Animation's old
 `contactPose` override is gone; this candidate plays the authored upper-body pose
@@ -65,9 +73,9 @@ helmet-off state. This avoids exposing hair while native appearance work catches
 up on a later frame. Replaced targets still restore normally. No grace timer or
 ongoing sealed-state traversal is added. Finish, rollback, interrupt,
 reconciliation, and loading retain normal restore/discard cleanup for any
-overrides still owned. Removal uses F62-66, with its release about 4.0 cm from
-the seated carrier position. Lin's equip window is F68-71 (0.1 seconds), beginning
-about 4.0 cm / 2.6 degrees from seating. Its original handoff F59 becomes F71.
+overrides still owned. Removal uses F62-69 and equipping uses F65-71, extending
+the prior contact windows by three frames during the raised transit. Native
+handoff remains F63 when removing and F71 when equipping.
 Trajectory distance is not rendered occlusion proof; camera angle and long/custom
 hairstyles still need in-game acceptance. All interruption cleanup stays independent
 of these authored timings.

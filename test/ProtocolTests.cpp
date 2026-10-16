@@ -1809,7 +1809,7 @@ namespace
 						protocol.OnCue(handle, id);
 					}
 					CHECK(runtime.hairSuppressed == (contact &&
-						frame >= (removing ? 62 : 68) && frame < (removing ? 66 : 71)));
+						frame >= (removing ? 62 : 65) && frame < (removing ? 69 : 71)));
 				}
 			}
 			CHECK(hides == 1 && releases == 1);

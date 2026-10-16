@@ -40,8 +40,8 @@ native costs even below the slow-frame threshold. Clone/lookup/attach staging,
 stashed reuse, animations, cues, and hair/hood cleanup are unchanged. Fresh
 in-game setup timings remain the performance acceptance gate.
 
-Scalp hair has an independent, temporary render override: removal F62-66 and
-equipping F68-71 for the integrated Lin clips. The hood/hair swap now occurs near shell contact instead of
+Scalp hair has an independent, temporary render override: removal F62-69 and
+equipping F65-71 for the raised Lin clips. The hood/hair swap occurs near shell contact instead of
 after full clearance; see `authoring/SCENE-CONTRACT.md` for the trajectory basis
 and remaining visual acceptance. `HairVisibility` only scans `BSFaceGenNiNodeSkinned`, matching
 vanilla scalp names or selected hair/extra-hair model names. It owns only the

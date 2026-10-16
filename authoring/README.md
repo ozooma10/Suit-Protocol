@@ -5,6 +5,13 @@ For current behavior, see [SCENE-CONTRACT.md](SCENE-CONTRACT.md). The five shipp
 Lin equip/removal motion are credited in `THIRD_PARTY.md`; old salute spikes and Studio route exports are not
 the current animation set.
 
+The current contact AFs include the higher-arc clearance pass. Run
+`python authoring/refine_helmet_clearance.py --preview` to regenerate both from
+the accepted clips pinned in Git. This adjusts arm rotations, preserves the
+source hand grips and seated fit, and produces the F62-69 removal / F65-71 equip
+hair cues. See [clearance refinement](../docs/HELMET_CLEARANCE.md). The older
+builders below reproduce the baseline before this final pass.
+
 The Python helpers are retained as historical Blender tools, not build or
 packaging steps. They may need path updates before reuse:
 

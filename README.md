@@ -41,8 +41,10 @@ Equipping now uses Lin's opening-cinematic helmet motion, with a 0.4-second
 blend from pickup or held pose and the original lift/adjustment speed. The normal
 toggle uses it automatically. Removal now uses the accepted trimmed, reversed
 Lin motion, blending into the existing held/stow sequence. Both directions keep
-their separate hood/hair timing and interruption cleanup. The isolated removal
-preview was accepted in game; normal-toggle removal is ready for a fresh check.
+their separate hood/hair timing and interruption cleanup. The current candidate
+raises and tilts both helmet paths for rear-view clearance, with both hands
+following the shell and slightly wider hood windows. Seated fit is preserved;
+the refined transit needs a fresh in-game visual check.
 
 ## Installation and migration
 

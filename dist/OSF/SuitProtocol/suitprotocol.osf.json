@@ -90,7 +90,7 @@
           ],
           "cue": [
             {
-              "atFrame": 68,
+              "atFrame": 65,
               "id": "suitprotocol.hair.hide"
             },
             {
@@ -155,7 +155,7 @@
               "id": "suitprotocol.stow.suspend"
             },
             {
-              "atFrame": 68,
+              "atFrame": 65,
               "id": "suitprotocol.hair.hide"
             },
             {
@@ -225,7 +225,7 @@
               "id": "suitprotocol.transition.commit"
             },
             {
-              "atFrame": 66,
+              "atFrame": 69,
               "id": "suitprotocol.hair.release"
             }
           ]
@@ -333,7 +333,7 @@
               "id": "suitprotocol.transition.commit"
             },
             {
-              "atFrame": 66,
+              "atFrame": 69,
               "id": "suitprotocol.hair.release"
             }
           ]

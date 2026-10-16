@@ -4,8 +4,31 @@ Updated 2026-10-16 for the 0.2.0 revival. Scope: a manual cycle on the vanilla
 Constellation Space Helmet. This is a local candidate, not a published release
 or a fresh in-game acceptance result.
 
-The user accepted the trimmed, reversed Lin removal preview in game. Its exact
-AF bytes now supply normal removal in both `head_to_stowed` and `head_to_held`,
+The current candidate adds up to 8 cm lift, 1.5 cm forward clearance, and 18 degrees
+of rear-rim tilt to both Lin contact motions. Six arm rotation tracks keep both
+hands with the shell without stretching. Seated handoff error remains below
+0.20 mm / 0.009 degrees; grip error remains below 0.34 mm / 0.059 degrees.
+Both AFs pass the native importer, with other packed tracks and durations
+unchanged. The hood window is now removal F62-69 and equip F65-71; native handoff
+stays F63/F71. The existing native cleanup and optimized proxy code are unchanged.
+See `HELMET_CLEARANCE.md` and `build/helmet-clearance/clearance-report.json`.
+Rear/side-view presentation and the new swap timing need the user's game test.
+All 85 core test groups pass with these timings, including interruption cleanup.
+The two AFs and scene JSON were deployed to MO2 at 18:56 UTC on 2026-10-16,
+with matching hashes and 20 other mod files unchanged, including the DLL.
+The receipt is `build/helmet-clearance/deployment.json`; installed originals
+are retained in `build/helmet-clearance/deployed-before/`. Start through MO2
+and use the normal helmet toggle. For an already-running session, reload packs
+between animations with `cgf "OSF.ReloadPacks"` before testing.
+
+The preceding proxy optimization was confirmed in the 14:41 session: clone
+0.317 ms (native 0.315), attach 0.045 ms (native 0.043), and hair updates
+0.033 ms average / 0.154 ms maximum. The user accepted the performance but
+reported rear-view transit clipping, which prompted the clearance candidate.
+The log is retained in `build/proxy-setup/playtest-20261016-1441/`.
+
+Previously, the user accepted the trimmed, reversed Lin removal preview in game.
+Its exact AF bytes were promoted into both `head_to_stowed` and `head_to_held`,
 with the accepted F62 hair/hood hide, F63 seated proxy/native handoff and commit,
 and F66 release. Hold/stow stages and equip scenes are unchanged. This is a
 content-only promotion; the native interruption/visibility implementation is
@@ -16,7 +39,8 @@ hashes; 21 other mod files, including the native DLL, were verified unchanged.
 See `build/lin-removal/deployment.json`; prior installed content is retained in
 `build/lin-removal/deployed-before/`. A running game can load this content using
 `cgf "OSF.ReloadPacks"` between animations, then use the normal helmet toggle.
-Normal-toggle retest remains pending.
+The user subsequently accepted the normal-toggle motion before reporting the
+rear-view clipping addressed by the current candidate above.
 
 Before promotion, a separate trimmed, reversed Lin removal preview was prepared.
 Its 141-frame contact clip preserves original-speed reach/lift, shortens the
