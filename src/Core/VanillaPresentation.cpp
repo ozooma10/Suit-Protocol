@@ -8,13 +8,22 @@ namespace SuitProtocol
 	{
 		const auto status = a_protocol.GetStatus();
 		if (status.active) {
-			// The scene's own cues write the actor value while it runs.
+			// Let the current transaction finish before submitting its successor.
 			return VanillaEdge::kNone;
 		}
 
 		if (a_observed == status.stable) {
-			if (!_intent) {
-				_intent = a_observed;
+			const bool changed = _intent && *_intent != a_observed;
+			_intent = a_observed;
+			if (changed) a_protocol.ClearManualOverride();
+			// Turning back through a door while deferred must cancel the old
+			// automatic request, even though the new decision equals stable.
+			if (status.pending && IsAutomaticRequest(*status.pending) &&
+				!status.manualOverride) {
+				a_protocol.Submit(Request{ .target = a_observed,
+					.reason = RequestReason::kExternalPolicy,
+					.priority = Priority::kMedium, .style = a_style });
+				return VanillaEdge::kDecision;
 			}
 			return VanillaEdge::kNone;
 		}

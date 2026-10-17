@@ -36,6 +36,11 @@ Unreachable targets fail the build instead of stretching or sliding the hands.
 
 ## Visibility and validation
 
+The 2026-10-17 dist candidate keeps these AFs but removes all temporary hair/hood
+cues for a user-requested hair-visible playtest. The table below describes the
+previous hood-window candidate and the pinned generator's output. Do not replace
+the current dist scene JSON with that generated historical scene document.
+
 | Direction | Hair hidden / hood shown | Native helmet handoff | Hair release |
 |---|---|---|---|
 | Removal | F62 | F63 | F69, previously F66 |

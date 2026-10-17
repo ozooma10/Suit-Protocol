@@ -245,6 +245,10 @@ namespace SuitProtocol
 		}
 	}
 
+	// Scene-cued scalp-hair fade durations (render-only opacity).
+	inline constexpr float kHairFadeOutSeconds = 0.30F;
+	inline constexpr float kHairFadeInSeconds = 0.45F;
+
 	[[nodiscard]] constexpr bool IsSealed(TargetState a_state)
 	{
 		return a_state == TargetState::kSealed;

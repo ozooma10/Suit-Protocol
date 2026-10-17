@@ -26,11 +26,12 @@ construction.
    survives as a roleplay and photo override; **Hold helmet briefly** is a
    screenshot gesture. Manual mode remains for testing and for players who want
    full control.
-2. **Vanilla decides, the mod performs.** The vanilla
-   `ActorShouldHideSpacesuitHelmetCosmeticBreathable_AV` actor value is both the
-   sensor and the final actuator. Suit Protocol observes the change, plays the
-   motion, and writes the final visibility state. It never introduces its own
-   rule for when a helmet should be worn. The environment classifier, combat
+2. **Vanilla decides, the mod performs.** Vanilla combines the player's
+   `ActorShouldHideSpacesuitHelmetCosmeticBreathable_AV` preference with its
+   sealed-environment, atmosphere, and hazard conditions. Suit Protocol observes
+   that decision independently of its temporary cosmetic visibility overrides,
+   plays the motion, and preserves the player's preference. It never introduces
+   its own rule for when a helmet should be worn. The environment classifier, combat
    hold, and ship-exit intent exist to choose a clean moment, not to override
    vanilla.
 3. **Never embarrassing.** Once motion is automatic, a clipped or mistimed
@@ -73,6 +74,11 @@ any of these hold:
 - the actor is seated, in furniture, or in a scripted scene;
 - another OSF scene owns the actor;
 - the helmet form has no fitted profile and no broad fitting result.
+
+Activating a load door holds an already pending removal through departure;
+door fades also suspend automatic motion and its timeout. Keep the committed
+helmet state until the destination is known, then reconsider its policy with
+a fresh wait; a return outside cancels pending removal.
 
 The existing manual-cycle protections (countermand, interruption cleanup, world
 reset, failed-unseal refusal) remain the floor for every automatic path.

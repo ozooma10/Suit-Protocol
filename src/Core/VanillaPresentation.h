@@ -15,18 +15,13 @@ namespace SuitProtocol
 		kReasserted
 	};
 
-	// Automatic mode's trigger. The hide-helmet actor value is both vanilla's
-	// decision and the final actuator: when it diverges from the committed
-	// presentation, the committed state is written back (so nothing changes
-	// before the motion), and the decision is submitted as an automatic request.
-	// The protocol then performs it as motion, defers it, or yields to the
-	// instant swap, so the final state always ends up where vanilla put it.
+	// Observe vanilla's preference + environment decision independently of our
+	// cosmetic overrides. Hold the committed state until the animation cue, or
+	// yield to the instant swap when the clean-window timeout expires.
 	//
 	// A manual toggle may still disagree. It holds while vanilla only reasserts
 	// the decision the player overrode, and yields to the next new decision.
-	// Writing the committed state back masks a vanilla write of that same
-	// value, so Forget() must be called wherever vanilla may decide afresh
-	// unseen: area/identity changes, loading, reconciliation, and world reset.
+	// Forget() releases that intent on area changes, loading and reconciliation.
 	class VanillaPresentationObserver
 	{
 	public:

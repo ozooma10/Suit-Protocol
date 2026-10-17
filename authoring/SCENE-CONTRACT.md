@@ -19,17 +19,14 @@ input/camera and use in-place playback at 1.0x speed.
 
 | Clip / frame | Action and protocol cue |
 |---|---|
-| head_to_held F62 | hair.hide arms scalp suppression before the worn helmet hides |
 | head_to_held F63 | Attach hand prop, hide worn helmet, commit unsealed |
-| head_to_held F69 | hair.release swaps hood to hair during the raised shell lift |
 | hold F0 | Attach/reuse prop; hold.enter marks direct-to-head reversal window |
 | held_to_stow F0 | hold.exit closes that reversal window |
 | held_to_stow F16 | stow.handoff starts profile overlap and settle |
 | held_to_stow F17 | Destroy hand prop |
 | stow_to_held F15 | Attach hand prop, stow.suspend hides hip clone |
 | held_to_head F0-12 | Hold Lin's first pose while OSF blends from the live pickup/held pose |
-| held_to_head F65 | hair.hide swaps hair to hood as the shell closes over the head |
-| held_to_head F71 | Reveal worn helmet under the hair/hood guard, relinquish current overrides to it, then hair.release and commit sealed; play seal sound |
+| held_to_head F71 | Reveal worn helmet and commit sealed; play seal sound |
 | held_to_head F73 | Destroy hand prop after the two-frame fitted overlap |
 
 Equip uses the accepted Lin MQ101 crop (source F2958-3110), with 12 leading
@@ -63,22 +60,28 @@ Head-contact clips use `upperBody`; all others use `rightArm`. Animation's old
 `contactPose` override is gone; this candidate plays the authored upper-body pose
 during head contact. Do not restore unsupported fields to the JSON.
 
-Hair cues apply to both variants of each contact clip. They suppress scalp
-geometry in the player's facegen subtree and temporarily reveal the equipped
-helmet's fitted hood and exclusive containers, with no equipment or head-part changes.
-Equip reveals the native helmet before the release cue. After requesting native
-visibility and reapplying the current guard once, the runtime relinquishes
-current scalp and exclusive hood overrides without restoring their old
-helmet-off state. This avoids exposing hair while native appearance work catches
-up on a later frame. Replaced targets still restore normally. No grace timer or
-ongoing sealed-state traversal is added. Finish, rollback, interrupt,
-reconciliation, and loading retain normal restore/discard cleanup for any
-overrides still owned. Removal uses F62-69 and equipping uses F65-71, extending
-the prior contact windows by three frames during the raised transit. Native
-handoff remains F63 when removing and F71 when equipping.
-Trajectory distance is not rendered occlusion proof; camera angle and long/custom
-hairstyles still need in-game acceptance. All interruption cleanup stays independent
-of these authored timings.
+Scalp hair now dissolves by render opacity around helmet contact; no temporary
+scalp culling and no fitted hood reveal is armed (hair.hide/hair.release remain
+unused). Both variants of each contact clip carry:
+
+- equip (`helmet_held_to_head.af`): `suitprotocol.hair.fade_out` at F59, a 0.30 s
+  ease to invisible before the F71 seat. The scene's completion restores opacity
+  only after the native helmet has hidden the hair (bounded 1 s wait, then a
+  normal fade-in).
+- removal (`helmet_head_to_held.af`): `suitprotocol.hair.fade_hidden` at F62
+  (instant, while the worn helmet still hides the hair), then
+  `suitprotocol.hair.fade_in` at F67, a 0.45 s ease back to opaque.
+
+Interruption, reconciliation and scene completion fade hair back in; loading
+resets it immediately. The mechanism (a private renderer Model, re-keyed and
+re-registered scalp geometry) is described in `docs/IMPLEMENTATION_STATUS.md`
+and the OSF RE module `rendering.hair_model_fade`. Live captures validated male
+short hair and female dreadlocks and Viking braids; modded hair is matched by
+the same head-part model stems but was not visually tested.
+
+The pinned clearance generator reproduces the older hood-window scene JSON.
+Use its AF output for geometry reproduction; retain the current dist scene
+document, which carries the hair fade cues above.
 
 Both Lin contact clips use the Constellation shell's `C_Head` skin binding fit.
 See `docs/HELMET_CONTACT_ALIGNMENT.md` for its original derivation and the older

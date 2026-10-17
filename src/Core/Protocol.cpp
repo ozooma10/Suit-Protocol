@@ -254,6 +254,7 @@ namespace SuitProtocol
 
 		if (a_context.loading) {
 			_runtime.SetHairSuppressed(false);
+			_runtime.SetHairFade(1.0F, 0.0F);
 			EndHelmetHold(false);
 			_manualOverride.reset();
 			_pending.reset();
@@ -294,6 +295,16 @@ namespace SuitProtocol
 			}
 			_pending.reset();
 			_desired = _stable;
+			return;
+		}
+
+		if (IsAutomaticRequest(request) &&
+			a_context.deferral == DeferralReason::kLoading) {
+			// A door fade can keep the old cell/policy alive beyond the timeout.
+			// Keep the committed presentation until the destination is usable;
+			// neither motion nor an instant fallback may consume that old policy.
+			_pendingSince = -1.0;
+			_safeSince = -1.0;
 			return;
 		}
 
@@ -451,7 +462,14 @@ namespace SuitProtocol
 			return;
 		}
 
-		if (a_cue == "suitprotocol.hair.hide") {
+		if (a_cue == "suitprotocol.hair.fade_out") {
+			_runtime.SetHairFade(0.0F, kHairFadeOutSeconds);
+		} else if (a_cue == "suitprotocol.hair.fade_hidden") {
+			// Hair is under the worn helmet: hide it before the helmet is removed.
+			_runtime.SetHairFade(0.0F, 0.0F);
+		} else if (a_cue == "suitprotocol.hair.fade_in") {
+			_runtime.SetHairFade(1.0F, kHairFadeInSeconds);
+		} else if (a_cue == "suitprotocol.hair.hide") {
 			_runtime.SetHairSuppressed(true);
 		} else if (a_cue == "suitprotocol.hair.release") {
 			_runtime.SetHairSuppressed(false);
@@ -483,6 +501,7 @@ namespace SuitProtocol
 	void Protocol::Finish(TargetState a_target, bool a_restoreStow)
 	{
 		_runtime.SetHairSuppressed(false);
+		_runtime.SetHairFade(1.0F, kHairFadeInSeconds);
 		_runtime.SetVisualSealed(IsSealed(a_target));
 		_runtime.SetStowedHelmetVisible(
 			a_restoreStow && a_target == TargetState::kUnsealed);
@@ -495,6 +514,7 @@ namespace SuitProtocol
 	void Protocol::Restore(const Snapshot& a_snapshot)
 	{
 		_runtime.SetHairSuppressed(false);
+		_runtime.SetHairFade(1.0F, kHairFadeInSeconds);
 		_runtime.SetVisualSealed(a_snapshot.visualSealed);
 		_runtime.SetStowedHelmetVisible(a_snapshot.stable == TargetState::kUnsealed);
 		_stable = a_snapshot.stable;
@@ -584,6 +604,7 @@ namespace SuitProtocol
 	void Protocol::Interrupt(InterruptReason a_reason, bool a_forceDesired)
 	{
 		_runtime.SetHairSuppressed(false);
+		_runtime.SetHairFade(1.0F, kHairFadeInSeconds);
 		EndHelmetHold(true);
 		std::optional<Request> retry;
 		if (_active && !_active->committed && !_active->holdingHelmet &&
@@ -629,6 +650,7 @@ namespace SuitProtocol
 	void Protocol::Reconcile(std::optional<TargetState> a_forcedState)
 	{
 		_runtime.SetHairSuppressed(false);
+		_runtime.SetHairFade(1.0F, kHairFadeInSeconds);
 		EndHelmetHold(false);
 		if (_active) {
 			Abort(false);

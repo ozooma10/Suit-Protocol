@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Config.h"
+#include "Core/DoorTransit.h"
 #include "Core/EnvironmentClassifier.h"
 #include "Core/EnvironmentEvidenceTracker.h"
 #include "Core/MotionDeferralTracker.h"
@@ -18,7 +19,8 @@ namespace SuitProtocol
 {
 	class RuntimeService final :
 		public RE::BSTEventSink<RE::TESLoadGameEvent>,
-		public RE::BSTEventSink<RE::TESEquipEvent>
+		public RE::BSTEventSink<RE::TESEquipEvent>,
+		public RE::BSTEventSink<RE::TESActorActivatedRefEvent>
 	{
 	public:
 		static RuntimeService& GetSingleton();
@@ -48,6 +50,9 @@ namespace SuitProtocol
 		RE::BSEventNotifyControl ProcessEvent(
 			const RE::TESEquipEvent&,
 			RE::BSTEventSource<RE::TESEquipEvent>*) override;
+		RE::BSEventNotifyControl ProcessEvent(
+			const RE::TESActorActivatedRefEvent&,
+			RE::BSTEventSource<RE::TESActorActivatedRefEvent>*) override;
 
 	private:
 		struct EnvironmentCommand
@@ -58,6 +63,7 @@ namespace SuitProtocol
 		struct InterruptCommand { InterruptReason reason; bool forceDesired; };
 		struct ApplySettingsCommand { LiveSettings settings; };
 		struct EquipmentCommand { std::uint32_t formID; bool equipped; };
+		struct ActivationCommand { std::uint32_t formID; };
 		enum class ReconcileOrigin : std::uint8_t
 		{
 			kForced,
@@ -79,7 +85,7 @@ namespace SuitProtocol
 
 		using Command = std::variant<Request, EnvironmentCommand,
 			InterruptCommand, ApplySettingsCommand, EquipmentCommand,
-			ReconcileCommand, Action>;
+			ActivationCommand, ReconcileCommand, Action>;
 		struct CommandEnvelope
 		{
 			Command command;
@@ -94,6 +100,7 @@ namespace SuitProtocol
 			bool a_acceptGameplayCommands, std::uint64_t a_epoch);
 		void Execute(Action a_action);
 		void HandleEquipmentChange(const EquipmentCommand& a_command);
+		void HandleActivation(const ActivationCommand& a_command);
 		void ExecuteReconciliation(ReconcileOrigin a_origin);
 		[[nodiscard]] DeferralReason ReadAutomaticDeferral(
 			bool a_available, InterruptReason a_unavailableReason,
@@ -124,6 +131,7 @@ namespace SuitProtocol
 		EnvironmentEvidenceTracker         _evidence;
 		PlayerActivityTracker              _activity;
 		MotionDeferralTracker              _motion;
+		DoorTransit                        _doorTransit;
 		VanillaPresentationObserver        _vanilla;
 		DeferralReason                     _loggedDeferral{ DeferralReason::kNone };
 		std::uint32_t                      _loggedFallbacks{ 0 };

@@ -1,6 +1,7 @@
 #include "RuntimeService.h"
 
 #include "Integration/OSFEngineAPI.h"
+#include "Integration/PresentationPersistence.h"
 #include "RE/M/Main.h"
 
 #include "Util/FrameProfiler.h"
@@ -118,6 +119,10 @@ namespace SuitProtocol
 			REX::ERROR("[Runtime] SFSE tasks and OSF Animation 1.5 Engine API 3.0 are required");
 			return false;
 		}
+		if (!PresentationPersistence::Register()) {
+			REX::ERROR("[Runtime] OSF per-save persistence required for cosmetic ownership");
+			return false;
+		}
 		_engineEventToken = engine->Subscribe([](OSF::API::EngineEvent event, void* context) {
 			if (event != OSF::API::EngineEvent::WorldReset) return;
 			auto& self = *static_cast<RuntimeService*>(context);
@@ -147,6 +152,19 @@ namespace SuitProtocol
 			return false;
 		}
 		_protocol = std::make_unique<Protocol>(*_runtime, _settings.protocol);
+
+		// Reverified on installed 1.16.244: ID 838217 is the source object at
+		// RVA 5977888, whose vtable is RVA 4B98800. CommonLib's getter is unmapped.
+		static const REL::Relocation<RE::BSTEventSource<RE::TESActorActivatedRefEvent>*>
+			activationSource{ REL::ID(838217) };
+		if (*reinterpret_cast<const std::uintptr_t*>(activationSource.get()) !=
+			REL::Offset(0x4B98800).address()) {
+			REX::ERROR("[Runtime] player activation event source mismatch");
+			return false;
+		}
+		activationSource->RegisterSink(
+			static_cast<RE::BSTEventSink<RE::TESActorActivatedRefEvent>*>(this));
+		REX::INFO("[Runtime] registered verified player load-door activation guard");
 
 		if (auto* source = RE::TESLoadGameEvent::GetEventSource()) {
 			source->RegisterSink(
@@ -403,6 +421,9 @@ namespace SuitProtocol
 		bool a_available, InterruptReason a_unavailableReason,
 		double a_nowSeconds)
 	{
+		if (_doorTransit.Waiting(_evidence.Identity().cellFormID, a_nowSeconds)) {
+			return DeferralReason::kLoading;
+		}
 		if (!a_available && a_unavailableReason == InterruptReason::kLoading) {
 			return DeferralReason::kLoading;
 		}
@@ -426,14 +447,17 @@ namespace SuitProtocol
 	{
 		_vanilla.Forget();
 		_motion.Reset();
+		_doorTransit.Reset();
 	}
 
-	// Automatic mode's trigger: vanilla's actor-value decision, performed as
+	// Automatic mode's trigger: vanilla's preference plus environment rules, performed as
 	// motion. Also supplies the weakest breathable evidence, as before.
 	void RuntimeService::ObserveVanillaPresentation(const Status& a_status)
 	{
 		if (a_status.active) return; // Scene cues own visibility during motion.
-		const TargetState observed = _runtime->VisualSealed() ?
+		const auto policy = _runtime->VanillaSealed();
+		if (!policy) return;
+		const TargetState observed = *policy ?
 			TargetState::kSealed : TargetState::kUnsealed;
 		if (observed == a_status.stable &&
 			_confirmEnvironmentFromAdoption) {
@@ -592,6 +616,9 @@ namespace SuitProtocol
 				} else if constexpr (std::is_same_v<T, EquipmentCommand>) {
 					if (stale || !a_acceptGameplayCommands) return;
 					HandleEquipmentChange(value);
+				} else if constexpr (std::is_same_v<T, ActivationCommand>) {
+					if (stale || !a_acceptGameplayCommands) return;
+					HandleActivation(value);
 				} else if constexpr (std::is_same_v<T, ApplySettingsCommand>) {
 					const auto modeWas = _settings.mode;
 					static_cast<LiveSettings&>(_settings) = value.settings;
@@ -767,6 +794,7 @@ namespace SuitProtocol
 			FrameProfiler::Scope scope{ profiler, PerfZone::kEnvironmentProbe };
 			loading = _runtime->IsLoading();
 			if (!loading) {
+				_runtime->RefreshHelmetPresentation();
 				environmentIdentity = _runtime->ReadEnvironmentIdentity();
 				environmentIdentityChanged = environmentIdentity != _evidence.Identity();
 				if (environmentIdentityChanged || _environmentProbeCountdown == 0) {
@@ -871,6 +899,11 @@ namespace SuitProtocol
 		}
 
 		// Deferral only matters while automatic motion is waiting to start.
+		if (!loading) _runtime->MaintainHelmetPresentation();
+		if (!status.pending || !IsAutomaticRequest(*status.pending) ||
+			status.pending->target != TargetState::kUnsealed) {
+			_doorTransit.Reset();
+		}
 		DeferralReason deferral = DeferralReason::kNone;
 		if (!loading && status.pending && !status.active &&
 			IsAutomaticRequest(*status.pending)) {
@@ -991,6 +1024,17 @@ namespace SuitProtocol
 		return RE::BSEventNotifyControl::kContinue;
 	}
 
+	RE::BSEventNotifyControl RuntimeService::ProcessEvent(
+		const RE::TESActorActivatedRefEvent& a_event,
+		RE::BSTEventSource<RE::TESActorActivatedRefEvent>*)
+	{
+		if (a_event.actor.get() == RE::PlayerCharacter::GetSingleton() && a_event.target) {
+			// Resolve the door and inspect its extras only on the frame drain.
+			Enqueue(ActivationCommand{ a_event.target->GetFormID() });
+		}
+		return RE::BSEventNotifyControl::kContinue;
+	}
+
 	void RuntimeService::HandleEquipmentChange(const EquipmentCommand& a_command)
 	{
 		_runtime->InvalidateEquippedHelmet();
@@ -1012,6 +1056,29 @@ namespace SuitProtocol
 				ExecuteReconciliation(ReconcileOrigin::kForced);
 			}
 		}
+	}
+
+	void RuntimeService::HandleActivation(const ActivationCommand& a_command)
+	{
+		const auto status = _protocol->GetStatus();
+		if (_settings.mode != BehaviorMode::kAutomatic || status.active ||
+			status.stable != TargetState::kSealed || !status.pending ||
+			status.pending->target != TargetState::kUnsealed ||
+			!IsAutomaticRequest(*status.pending)) return;
+
+		auto* door = RE::TESForm::LookupByID<RE::TESObjectREFR>(a_command.formID);
+		const auto base = door ? door->GetBaseObject() : nullptr;
+		const auto* extras = door ? door->extraDataList.get() : nullptr;
+		const auto cell = _evidence.Identity().cellFormID;
+		if (!base || !base->Is(RE::FormType::kDOOR) || !extras ||
+			!extras->HasType(RE::ExtraDataType::kTeleport) || !door->parentCell ||
+			door->parentCell->formID != cell) return;
+		const auto* lock = extras->GetByType<RE::ExtraLock>();
+		if (lock && lock->lock && lock->lock->IsLocked()) return;
+
+		_doorTransit.Begin(cell, NowSeconds());
+		REX::INFO("[Automatic] load door {:08X} departing cell {:08X}; holding pending removal",
+			a_command.formID, cell);
 	}
 
 }

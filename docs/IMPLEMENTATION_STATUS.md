@@ -1,10 +1,304 @@
 # Implementation status
 
-Updated 2026-10-16 for the 0.2.0 revival. Scope: a manual cycle on the vanilla
+Updated 2026-10-17 for the 0.2.0 revival. Scope: a manual cycle on the vanilla
 Constellation Space Helmet, plus Automatic mode as the new default (roadmap
 step 2, below). This is a local candidate, not a published release. Focused live
 performance/equipment/save-load testing passed below; full gameplay and motion
 presentation acceptance remain separate.
+
+## Hair-only fade local test build (2026-10-17)
+
+Scalp hair now dissolves around helmet contact instead of clipping through the
+moving shell. The temporary hood stays off. This supersedes the hair-visible
+candidate below and the earlier negative material probe in `test/hair-fade-probe/`.
+
+Why the earlier probe failed: material OverallAlpha/AlphaTestRef writes are not
+what the renderer's actor fade reads. Each geometry's GPU instance alpha comes
+from its *Model* row (the BSFadeNode's renderer Model), and the renderer copies
+the geometry-to-Model link into host-side registration only when the geometry's
+scene binding changes. Re-keying the Geometry ForeignKeys alone was also
+verified to do nothing.
+
+Mechanism (`src/Integration/HairModelFade.*`): allocate one private renderer
+Model; set only the matched scalp-hair geometry's ForeignKeys to it; remove and
+re-set that geometry's unchanged scene binding in the same frame so the renderer
+re-registers it; write the private Model's fade. Restoration re-keys to the
+nearest fade-node ancestor's Model, re-registers, and frees the private Model.
+No material, mesh, actor Model, or other actor is written. All calls are exact
+1.16.244 AddressLib IDs with address and prologue fences, run only from
+`HairVisibility::Tick` in Animation's frame drain; callbacks still only enqueue.
+Unsupported runtimes log once and leave hair visible.
+
+Scene cues (both variants of each contact clip): equip `hair.fade_out` F59
+(0.30 s, invisible before the F71 seat); removal `hair.fade_hidden` F62 (instant,
+under the worn helmet) then `hair.fade_in` F67 (0.45 s). Completion,
+interruption and reconciliation fade back in; a restore while the helmet is
+presented sealed waits up to 1 s for the native helmet to hide the hair and then
+restores invisibly. Loading resets immediately and frees the private Model.
+Replaced scalp geometry is re-keyed home and the new geometry inherits the fade.
+
+Live evidence (disposable background runs, no input or focus recovery; captures
+inspected), under `build/arrival-acceptance/artifacts/`:
+
+| Run | Result |
+| --- | --- |
+| `20261017-153226-383` | Re-key alone (with/without mirrored bounds/binding): hair stayed opaque. Papyrus SetAlpha control also opaque. |
+| `20261017-154331-545` | Re-key plus same-frame re-registration: male Messy Business, female Dreadlocks (mesh + tie), female Viking Braids partially transparent at 0.5, gone at 0, restored; smooth 4 s timed fade out/in; two nearby NPCs kept their hair while the player's was at 0. |
+| `20261017-155558-807` | Shipped cues on real removal/equip scenes with Viking Braids (burst contact sheets); mid-fade head-part replacement; save/load during a fade released the private Model and hair rendered normally. |
+| `20261017-160733-300` | Deployed build from the regular mod, Dreadlocks removal/equip bursts. |
+
+Deployed with Starfield closed to `C:\Modding\Starfield\MO2\mods\Suit Protocol`:
+DLL `2856374381307374D3C7A497F0D16BB9C3D2865C0A2B7BD1517CFB616354D20B`, PDB
+`2560D0EBD65DA5F52E612CB2C089BC2EE3EBC88E0CB3FEF73CD1BAB2D26B6762`, scene JSON
+`B74E15B33FD64499DFCB0F51C725438B15DAF26322D20F592109F71866764E0D`. Previous
+files are in `build/deployment-backups/20261017-120316-pre-hair-fade/`. Core tests pass.
+
+Not validated: modded hair meshes, first-person, NPC helmet scenes (only the
+player is targeted), other helmets, and very long modded hair. During removal the
+fade-in completes while the shell still rests on the crown (about frames 10-19 of
+the burst); the hair reads as tucked under the rim rather than clipping through
+it, but the F67/0.45 s timing is a tuning knob. The door/deferral runs below
+predate this change and were not rerun.
+
+## Hair-visible playtest candidate (2026-10-17)
+
+The user reports that the manual motion largely looks right, but the temporary
+hood appearance is jarring, and selected leaving hair visible for the next
+comparison. Both removal and both equip scenes now omit hair.hide and
+hair.release. This disables the temporary hair suppression and hood reveal;
+Starfield still owns normal hair/hood visibility when the worn helmet hides or
+returns at F63/F71. All AFs, prop/action/sound timing, and native code are unchanged.
+The existing cue cleanup implementation is retained for a possible later short
+hair-only window. Fresh visual acceptance of hair crossing the shell is pending.
+
+The core test executable was rebuilt and all 100 groups pass, including cue
+replay checking that neither direction arms hair suppression and that the native
+head swaps remain F63/F71. The scene JSON was deployed with Starfield closed;
+its SHA-256 is `1177255ED3F517ECD33BF9079AEE8922FD1313113053D4DEFB538DA367F3F6C7`.
+All 22 other production files match their pre-change hashes. Source/installed
+scene backups, the test log, and deployment receipt are in `build/hair-visible-trial/`.
+The door/deferral runs below predate this scene change and were not rerun for it.
+
+## Default door-return fix (2026-10-17)
+
+The default **five-second** Cydonia turn-back now passes. The old cell remains
+breathable during the roughly ten-second departure, before `FaderMenu` opens.
+A player activation of an unlocked teleport door now holds an already pending
+automatic removal until the cell changes. Screen fades also suspend automatic
+motion and its timeout. Returning outside cancels removal with the helmet still
+on; normal weapon deferrals retain the five-second default. Abandoned door
+activations are bounded to 30 seconds before the ordinary wait resumes.
+
+The native DLL builds and all **100 core test groups** pass. Two timeout
+regressions failed against the original core before the fix; coverage now also
+includes Instant style, arrival cancellation, repeated activation, expiry,
+world-reset cleanup, and restarting the normal timeout after transit.
+
+Fresh background run `20261017-061344-827-SuitProtocolArrival` passed **9/9**
+actual-door assertions at the unchanged default: natural armed arrival, held
+removal throughout departure, sealed return with zero instant fallbacks, no
+late scene after holstering or waiting past the timeout, and normal animated
+removal on re-entry. The native departure lasted 10.007 seconds; command through
+endpoint observation lasted 11.904 seconds. Inspected captures show the helmet
+worn outside and the bare head inside. This closes the default-wait behavioral
+gap; continuous motion quality remains a separate visual gate.
+
+The same deployed build then passed all **14/14** existing deferral/override
+checks in fresh run `20261017-061613-932-SuitProtocolArrival`: weapon hold/recovery,
+the normal five-second instant timeout, no late scene, competing-scene recovery,
+manual countermand/override, area reset, and unfitted-helmet fallback. Three
+captures were inspected; final hair suppression, retained visibility bits, and
+hood overrides were zero. Both owned test games are closed, the private helper
+is removed, and private Settings values are unchanged. Final DLL/PDB hashes
+match the tested build; all **21 other production files** are unchanged.
+Receipt: `build/door-return-fix/verification.json`. Tests used background console
+commands; physical input and continuous motion acceptance remain separate.
+
+The tested DLL/PDB were deployed with Starfield closed. Current DLL SHA-256:
+`82DDDFDE14BE8D1F6CF112FBFA5C4303A23FCB93A8A277C2F696284BF33D0E5B`.
+Evidence under `build/arrival-acceptance/artifacts/20261017-061344-827-SuitProtocolArrival/`
+includes results, transit timing, captures, logs, source snapshot, build/helper
+manifests, and the deployment receipt. `build/door-return-fix/` retains build and
+regression logs plus the original working-file snapshot. Earlier run
+`20261017-060530-870` retains a scenario timing failure (sampled during arrival
+fade); `20261017-060755-140` retains the rejected fade-only candidate, which
+missed the pre-fade departure interval. Both use the `-SuitProtocolArrival` suffix.
+
+## Actual door reversal acceptance before the fix (2026-10-17)
+
+Historical results below; the default-setting gap is closed by the fix above.
+
+Pending-removal cancellation passed through Cydonia's actual doors with a
+**20-second wait configured only in the private test profile**. Eight background
+assertions passed: initial indoor state, natural exterior equip, drawn weapon
+outside, natural armed arrival deferral, pending cancellation on return outside,
+sealed state after holstering, no stale removal after the timeout, and normal
+animated removal on re-entry. All endpoints have no active/pending scene and
+the complete run has zero instant fallbacks.
+
+The default **five-second** case did not meet the intended no-swap reversal
+expectation. The return command was dispatched promptly, but the door transition
+took longer than the wait. The captured runtime sequence was:
+
+| Default-wait event | EDT time |
+| --- | --- |
+| Interior policy requests removal; `WEAPON_DRAWN` defers it | 00:44:26.956 |
+| Return door handler completes | 00:44:28.068 |
+| Removal timeout uses instant unseal, still indoors | 00:44:31.962 |
+| Exterior becomes current; seal now waits on the drawn weapon | 00:44:37.584 |
+| Exterior timeout uses instant seal | 00:44:42.587 |
+
+Thus the exterior was cosmetically unsealed for about five seconds before
+recovering. The helmet remains mechanically equipped throughout. This matches
+the current bounded-wait behavior, including deferrable exterior sealing, but
+does not satisfy the checklist's stronger no-cosmetic-unseal expectation for
+this immediate return route. That default-setting item remains open; the
+longer-wait pass must not be presented as closing it. No production behavior or
+default was changed during this acceptance slice.
+
+With the private 20-second wait, removal became pending at 00:48:43.080 and the
+return door handler completed at 00:48:44.230. At 00:48:54.006 the exposed-side
+policy cancelled the still-pending removal. Holstering and an additional
+21-second wait left the helmet sealed with no pending scene or fallback.
+Re-entry then completed animated removal at 00:49:37.902. Inspected captures
+show the worn helmet outside and a bare head inside; the final diagnostics
+confirm a stowed proxy and zero retained hair/hood overrides. Still frames do
+not establish continuous motion quality.
+
+Evidence under `build/arrival-acceptance/artifacts/`:
+
+- `20261017-044102-947-SuitProtocolArrival/`: retained default-wait failure,
+  `door-reversal-results.json`, `timing-analysis.json`, commands and fresh logs.
+- `20261017-044650-456-SuitProtocolArrival/`: conditional eight-assertion pass,
+  `door-reversal-results.json`, `visual-and-timing-review.json`, two inspected
+  captures, settings/build manifests, source snapshot, and cleanup receipt.
+
+The reproducible scenario is `test/game/Run-DoorReversal.ps1`; its timeout
+parameter verifies the loaded setting instead of changing it. Setup uses the
+disposable QASmoke seed and enables hiding once; subsequent policy changes come
+only from activating doors `002B3BC7` and `002DC7E0`. No keyboard, mouse, focus,
+or synthetic policy reversal was used. The private values file was restored
+byte-for-byte, the test helper removed, and both owned games/launchers exited.
+
+The production DLL remains the prior verified build, SHA-256
+`A3F87840A1794B4ACDBC0AF2CA0A5F7E41C98C25C8CC058EF25A8FDD3B65B6CA`.
+Only scenario/documentation files changed, so native build/core tests were not
+rerun. PowerShell parsing, diff checks, and deployed hash verification pass.
+Walking/sprinting, ship ramps, continuous visual acceptance, and graceful quit
+remain separate gates.
+
+## Deferral and override acceptance (2026-10-17)
+
+The baseline run found that a drawn Eon held at rest did not defer helmet motion:
+`weaponAlertDrawn` is an AI alert flag, not the native drawn-weapon state. The
+capture shows the pistol in hand while diagnostics incorrectly report available.
+The fix uses `(actorState2 & 7) >= 3`, verified against the installed 1.16.244
+Papyrus `IsWeaponDrawn` callback at RVA `0x1FD1490`; the separate aiming blocker
+remains. Baseline failure evidence is retained under
+`build/arrival-acceptance/artifacts/20261017-035521-387-SuitProtocolArrival/`.
+
+The corrected native DLL builds, all 97 existing core groups pass, and the
+installed MO2 DLL matches SHA-256
+`A3F87840A1794B4ACDBC0AF2CA0A5F7E41C98C25C8CC058EF25A8FDD3B65B6CA`.
+The fresh background run passed all 14 scoped assertions from 00:08 to 00:10 EDT:
+
+| Check | Fresh result |
+| --- | --- |
+| Drawn Eon | `WEAPON_DRAWN`, pending removal, no active scene; capture shows the helmet still worn. Holstering resumes animated removal with zero fallbacks. |
+| Weapon timeout | Exactly one instant swap after 5.008 s; holstering afterward starts no late scene. |
+| Competing OSF scene | `EXTERNAL_SCENE` holds equip; ending the scene resumes equip and reaches sealed with no extra fallback. |
+| Manual countermand | Toggle after the head-removal cue reseals; the manual seal persists against unchanged indoor policy. |
+| Area reset | Moving from QASmoke to Cydonia clears the override and completes removal; capture shows the helmet on the hip. |
+| Unfitted UC pilot helmet | Both directions use `NO_FITTED_PROFILE` instant fallback; final total is three, including the weapon timeout. Endpoints have no active/pending scene. |
+| Final ownership | Hair suppression is false, retained hair bits and hood overrides are zero; final capture shows the UC pilot helmet on the hip. |
+
+Evidence is under
+`build/arrival-acceptance/artifacts/20261017-040715-144-SuitProtocolArrival/`:
+`deferral-results.json`, timestamped observations, `visual-and-log-review.json`,
+fresh logs, payload/build/helper manifests, three inspected captures, and cleanup
+receipt. Reproducible test sources and instructions are in `test/game/`.
+The test helper was staged only in the private output mod and removed after the
+owned game and launcher exited. The corrected production DLL remains deployed.
+Stopping used the harness and does not establish graceful in-game quit.
+
+All input was through the background console mailbox, with no keyboard, mouse,
+or focus commands. Weapon and scene tests changed the hiding preference in a
+stationary fixture; they do not establish natural arrival while armed, physical
+hotkey dispatch, walking/sprinting, ship ramps, dialogue/combat/furniture/jetpack,
+all countermand phases, or continuous visual quality. Those gates remain open.
+
+The earlier corrected-build run `20261017-040139-281` passed weapon deferral and
+holster recovery but failed an invalid reversal assertion: it wrote zero to
+B120B while Suit already owned zero to hold the helmet on. This caused no actual
+policy change, so the pending removal correctly reached its timeout. The original
+failure and `deferral-test-amendment.json` remain preserved; no natural door
+reversal acceptance is claimed. The final run omits that invalid stimulus.
+
+Test isolation also needed repair: Steam restored an extra save into the reused
+private folder, and the fixture gate rejected the wrong load in run
+`20261017-035226-433`. Each Start now uses an owned per-run save directory, matching
+the canonical harness. Startup log-rotation aborts in `OSFTestHarness.dll` remain
+an infrastructure issue; blocked runs `035203-511`, `035501-140`, `040118-673`, and
+`040649-047` (all prefixed `20261017-` under the same artifact root) retain evidence.
+The successful retry required no further production code change.
+
+## Arrival acceptance follow-up (2026-10-16)
+
+The background Cydonia door round trip found a real failure in the earlier DLL:
+an exterior equip set B120B to zero, and returning to the pressurized interior
+never requested removal. B120B is the inventory hiding preference, not vanilla's
+per-area visibility decision. The exterior capture also showed the worn helmet
+before the protocol's equip cue. Baseline evidence is under
+`build/arrival-acceptance/artifacts/20261017-001114-732-SuitProtocolArrival/`;
+`acceptance-amendment.json` corrects its original shutdown-only "passed" receipt.
+
+The fix samples vanilla's sealed/atmosphere/hazard conditions independently of
+temporary presentation values, preserves the hiding preference, and uses an owned
+force-hide only when native hiding cannot hold the requested cosmetic state.
+Per-save ownership uses the existing OSF Persistence API; callbacks do no engine
+work. Returning through a door while deferred cancels the stale automatic request.
+The DLL builds and all 97 core test groups pass.
+
+The first candidate was rejected in-game because CommonLib's partial condition
+node/context layouts differ from 1.16.244. Its evidence is retained under
+`build/arrival-acceptance/artifacts/20261017-011825-933-SuitProtocolArrival/`.
+The corrected DLL, SHA-256
+`43AC9EBFE4CEBE6C8D3A1E78A9F59A97785F1090DD4D7C33928E8504B84245EB`,
+passed the background subset on Starfield 1.16.244 from 21:36 to 21:41 EDT.
+This was the build used for that run; the current deployment is recorded above.
+Evidence, fresh logs, payload hashes, screenshots,
+and `acceptance-results.json` are under
+`build/arrival-acceptance/artifacts/20261017-013603-900-SuitProtocolArrival/`.
+
+| Check | Fresh result |
+| --- | --- |
+| Native condition layout | Verified on initialization; Cydonia resolves breathable and Mars exterior resolves exposed. |
+| Actual Cydonia door exit, twice | Full equip scenes complete; sealed endpoints have no active/pending scene, preference 1, force-hide 0. |
+| Actual Cydonia door entry, twice | Full removal scenes complete; unsealed endpoints have a visible stow proxy, no active/pending scene, preference 1, force-hide 0. |
+| Exterior state before equip cue | At 21:39:51, policy is sealed while presentation remains unsealed using owned force-hide; capture shows the helmet in hand with no worn duplicate. |
+| Saved cosmetic ownership | Manual seal indoors saves preference 0 with `SUIT/HELM` version 1, ownership bits `0x3`. Loading during a removal restores that record, recovers preference 1, and completes Automatic removal without retained hair/hood suppression. |
+| Policy churn | No instant fallbacks; each natural exit has zero reassertions and each entry has one. |
+
+The manual indoor seal also stayed sealed against the unchanged native unsealed
+policy before saving. The save/load check exercised interruption of an active
+removal, not saving within a hair cue or between individual actor-value writes;
+the latter is covered only by core tests. The mixed idle/transition profiler
+window averaged 0.0433 ms across 21,513 Suit Protocol ticks, with a 4.056 ms worst
+tick during the first cold scene start. This is not whole-game frame time.
+
+Testing used the background console mailbox and WGC captures, with no keyboard,
+mouse, or focus commands. The player stayed stationary after each door load.
+Ship-ramp walking, sprint deferral, a live turn-back during deferral, continuous
+flicker/motion inspection, and the remaining deferral/override checklist cases
+remain open. The harness stopped the disposable game; this does not prove a
+graceful quit. The owned launcher exited too, releasing the shared test slot.
+
+One preceding launch aborted in the harness's log rotation before Suit Protocol
+loaded. It is recorded as blocked under
+`build/arrival-acceptance/artifacts/20261017-013518-058-SuitProtocolArrival/`;
+the retry succeeded without another code change. Both failed candidates and the
+startup failure remain preserved. Full arrival acceptance is therefore partial,
+with the two natural building-door checklist items now checked.
 
 ## Live performance and lifecycle check (2026-10-16, 17:57-18:12 EDT)
 
@@ -42,8 +336,8 @@ scene-start calls. They exclude initialization, some work before Tick's profiler
 and Animation's ongoing playback/rendering outside Suit Protocol. Cue zone timings
 may also occur outside Tick and overlap other zones. Transition averages include
 settling time and brief console periods; they are not active-animation-only
-averages or whole-game/GPU frame times. Automatic tests changed vanilla's actual
-visibility actor value in QASmoke; ship ramps, outdoor atmosphere changes,
+averages or whole-game/GPU frame times. Automatic tests changed vanilla's
+hiding preference in QASmoke; ship ramps, outdoor atmosphere changes,
 crowded-world FPS, and fine animation clipping still need separate acceptance.
 
 Structured results and reproducible log assertions:
@@ -92,9 +386,10 @@ files matched their prior hashes. Receipt and previous binaries are under
 ## Automatic mode (roadmap step 2)
 
 Automatic is now the shipped default; Manual stays selectable. Vanilla's
-`ActorShouldHideSpacesuitHelmetCosmeticBreathable_AV` flip is the only trigger.
-`VanillaPresentationObserver` writes the committed state back and submits the
-decision as an automatic request. `Protocol` performs it as motion, defers it,
+hiding preference and environment conditions determine the target, separately
+from owned cosmetic overrides (corrected by the arrival follow-up above).
+`VanillaPresentationObserver` holds the committed state and submits the decision
+as an automatic request. `Protocol` performs it as motion, defers it,
 or yields to the silent instant swap. Combat, drawn weapon, sprinting,
 airborne (jump, fall, jetpack), swimming, menu, loading, dialogue, furniture,
 scripted scene, another OSF scene, and an unfitted helmet all defer motion.
@@ -135,12 +430,9 @@ Offline-verified (native DLL build and all 94 core test groups pass):
 Not verified, and needing the in-game checks in
 [PLAN-helmet-route.md](PLAN-helmet-route.md#milestone-2-automatic-mode):
 
-- How vanilla writes the actor value: once per area change, or reasserted every
-  frame. Check the `[Policy] vanilla decided/reasserted` lines and look for a
-  visible fight with the write-back.
-- That an identity change, or the exposure backstop, covers a vanilla write
-  masked by the write-back (for example, walking straight back out during a
-  deferral).
+- Continuous visual timing and absence of flicker at an area boundary. The
+  preference is not rewritten per area by vanilla; its conditions decide visibility.
+- Natural door reversal during a deferral, with the corrected policy observer.
 - Sprint (6.5 m/s horizontal) and airborne (2.5 m/s vertical) thresholds.
   `DebugDumpProtocol` prints measured speeds.
 - The `boolBits` swimming and scene-extra bits (scripted scene) on the player,
@@ -431,7 +723,7 @@ and missing handoff fields added; the original is backed up at
 | Head contact | Lin equip with 12-frame pickup blend lead-in; upperBody clips, rightArm elsewhere; seal prop cleanup F73 | Isolated Lin motion accepted; normal-toggle blend and both rigs need visuals |
 | Scalp hair/hood | Removal F24-29, equip F68-71; fitted hood and exclusive parent reveal; native ownership/cleanup | Hood shows and timed restores verified live at low cost; Lin swap concealment, active interruptions, and loads need playtest |
 | Hip prop | Owned Clone3D, exact detach, cached attachment, profile handoff/settle | Retained implementation; Constellation geometry needs live check |
-| Automatic/exposure | Default. Vanilla AV flip triggers motion; deferral list, 5 s timeout, instant fallback. Classifier gates unseals; Manual keeps the instant exposure seal | 94 core groups; arrival/exit beats, AV write cadence, motion thresholds, and body bits need live check |
+| Automatic/exposure | Default. Vanilla preference plus environment conditions trigger motion; owned cosmetic overrides, deferral list, 5 s timeout, instant fallback. Manual keeps the instant exposure seal | 97 core groups; see the arrival follow-up above for live results and remaining gates |
 | Audio | Existing listener-relative seal/unseal WAVs | Live audio unverified |
 | Broader helmets | Per-form profiles supported | ARMA fallback, material instances, and other fits deferred |
 

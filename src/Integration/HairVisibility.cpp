@@ -16,6 +16,7 @@ namespace SuitProtocol
 		// 1.16.244 NiAVObject::flags +0x118, APP_CULLED. Read only here;
 		// mutation must use the native setter to propagate to the renderer.
 		constexpr std::uint64_t kAppCulled = 1ULL;
+		constexpr auto kNativeCoverWait = std::chrono::milliseconds(1000);
 		static_assert(offsetof(RE::NiAVObject, flags) == 0x118);
 		// 1.16.244 ARMA loader MOD2/MOD3 -> this+0x90/0xB8. Header comments
 		// still say 0x88; the compiled layout includes the corrected TESObject base.
@@ -43,8 +44,55 @@ namespace SuitProtocol
 		}
 	}
 
+	void HairVisibility::SetFade(float a_target, float a_seconds, bool a_holdWhileCovered)
+	{
+		const float target = std::isfinite(a_target) ? std::clamp(a_target, 0.0F, 1.0F) : 1.0F;
+		const double seconds = std::isfinite(a_seconds) ? std::clamp(static_cast<double>(a_seconds), 0.0, 5.0) : 0.0;
+		if (target == _fadeTarget && (seconds > 0.0 || target == _fadeAlpha)) return;
+		if (target < 1.0F && !HairModelFade::Supported()) {
+			REX::WARN("[HairFade] renderer fade unavailable on this runtime; hair stays visible");
+			return;
+		}
+		_fadeFrom = _fadeAlpha;
+		_fadeTarget = target;
+		_fadeSeconds = seconds;
+		_fadeStart = std::chrono::steady_clock::now();
+		_fadeLogged = false;
+		// Restoring under a just-sealed helmet: wait for the native helmet to
+		// hide the hair (then restore invisibly), or fade after a short bound.
+		_holdForNative = target >= 1.0F && a_holdWhileCovered && _fadeAlpha < 1.0F;
+		if (seconds <= 0.0 && !_holdForNative) _fadeAlpha = target;
+		REX::INFO("[HairFade] fade {:.2f} -> {:.2f} over {:.3f} s{}", _fadeFrom, target, seconds,
+			_holdForNative ? " after native helmet cover" : "");
+	}
+
+	float HairVisibility::AdvanceFade()
+	{
+		if (_fadeAlpha == _fadeTarget) return _fadeAlpha;
+		const double elapsed = std::chrono::duration<double>(std::chrono::steady_clock::now() - _fadeStart).count();
+		const double t = _fadeSeconds > 0.0 ? std::clamp(elapsed / _fadeSeconds, 0.0, 1.0) : 1.0;
+		const double eased = t * t * (3.0 - 2.0 * t); // smoothstep
+		_fadeAlpha = t >= 1.0 ? _fadeTarget : static_cast<float>(_fadeFrom + (_fadeTarget - _fadeFrom) * eased);
+		return _fadeAlpha;
+	}
+
+	bool HairVisibility::NativelyHidden(const RE::NiPointer<RE::NiAVObject>& a_object) const
+	{
+		if (!a_object || !OSF::RE::IsInSubtree(a_object.get(), _root.get())) return true;
+		// Native helmet presentation culls the hair or one of its containers.
+		// A bit this override owns is not native evidence.
+		for (auto* node = a_object.get(); node; node = OSF::RE::GetParent(node)) {
+			if ((node->flags & kAppCulled) && !(node == a_object.get() && _owned.Size())) return true;
+			if (node == _root.get()) break;
+		}
+		return false;
+	}
+
 	void HairVisibility::ResetForLoad()
 	{
+		_fadeFrom = _fadeTarget = _fadeAlpha = 1.0F;
+		_fadeSeconds = 0.0;
+		_holdForNative = false;
 		_suppressed = false;
 		_resetPending = true;
 		_readModels = false;
@@ -84,6 +132,7 @@ namespace SuitProtocol
 		// Rollback/removal cleanup: hide the temporary hood before exposing hair.
 		// Successful equip uses HandOffToHelmet to retire current overrides first.
 		RestoreHood();
+		if (_fade.Active() || _fade.Size()) _fade.Restore(); // Re-key before any culling restore exposes hair.
 		const auto restored = _owned.Restore(SetCulled);
 		if (restored.attempted) REX::INFO("[Hair] native visibility restore {}/{} owned objects", restored.restored, restored.attempted);
 		_targets.clear();
@@ -231,6 +280,7 @@ namespace SuitProtocol
 				if (_owned.Size() || _hoodOwned.Size()) REX::INFO("[Hair/Hood] load discarded {} hair and {} hood retired-world overrides", _owned.Size(), _hoodOwned.Size());
 				_owned.Discard(); // Retired world: release refs without writing flags.
 				_hoodOwned.Discard();
+				_fade.Discard(); // Releases only our renderer Model row.
 				RestoreHood(); // Clears caches only, after discarding owned overrides.
 				_targets.clear();
 				_objects.clear();
@@ -238,7 +288,8 @@ namespace SuitProtocol
 			}
 			_resetPending = false;
 		}
-		if (!_suppressed) {
+		const bool fading = FadeWork();
+		if (!_suppressed && !fading) {
 			Restore();
 			return;
 		}
@@ -248,7 +299,7 @@ namespace SuitProtocol
 			_readModels = false;
 		}
 		if (!_root) return;
-		if (!_readHoodModels || _hoodHelmet != a_helmet) ReadHoodModels(a_helmet);
+		if (_suppressed && (!_readHoodModels || _hoodHelmet != a_helmet)) ReadHoodModels(a_helmet);
 		if (!_readModels) {
 			ReadHairModels(a_npc);
 			_objects.clear(); // Retry matching if head-part data arrived late.
@@ -263,7 +314,7 @@ namespace SuitProtocol
 		{
 			FrameProfiler::Scope scope{ GetFrameProfiler(), PerfZone::kHairSnapshot };
 			if (!face || !OSF::RE::CollectObjects(face, objects)) {
-				TickHood(false);
+				if (_suppressed) TickHood(false);
 				return;
 			}
 		}
@@ -287,16 +338,98 @@ namespace SuitProtocol
 				}
 			}
 			_objects = std::move(objects);
+			// Replaced scalp geometry: re-key old objects home, rebind new ones below.
+			if (_fade.Size()) _fade.Restore();
 		}
-		for (const auto& object : _targets) {
-			if (_owned.Apply(object, (object->flags & kAppCulled) != 0, true, SetCulled)) {
-				REX::INFO("[Hair] native visibility hide '{}'", object->name.c_str());
+		if (_suppressed) {
+			for (const auto& object : _targets) {
+				if (_owned.Apply(object, (object->flags & kAppCulled) != 0, true, SetCulled)) {
+					REX::INFO("[Hair] native visibility hide '{}'", object->name.c_str());
+				}
 			}
 		}
-		TickHood(topologyChanged); // Hair hides before the fitted hood is revealed.
+		if (fading) {
+			// Restoring natively hidden hair is invisible: finish immediately.
+			const bool hidden = _fadeTarget >= 1.0F && _fadeAlpha < 1.0F && !_targets.empty() &&
+				std::ranges::all_of(_targets, [&](const auto& object) { return NativelyHidden(object); });
+			if (_holdForNative && !hidden) {
+				const auto now = std::chrono::steady_clock::now();
+				if (now - _fadeStart < kNativeCoverWait) {
+					_fadeFrom = _fadeAlpha; // Hold the current opacity.
+				} else {
+					REX::INFO("[HairFade] native helmet did not hide the hair; fading back in");
+					_holdForNative = false;
+					_fadeStart = now;
+				}
+			}
+			auto alpha = _holdForNative && !hidden ? _fadeAlpha : AdvanceFade();
+			if (hidden) {
+				REX::INFO("[HairFade] scalp hair natively hidden; opacity restored without fade");
+				_fadeAlpha = alpha = 1.0F;
+				_holdForNative = false;
+			}
+			if (alpha >= 1.0F && _fadeTarget >= 1.0F) {
+				if (_fade.Active() || _fade.Size()) {
+					_fade.Restore();
+					REX::INFO("[HairFade] opacity restored");
+				}
+			} else {
+				std::size_t applied = 0;
+				for (const auto& object : _targets) applied += _fade.Apply(object, alpha) ? 1 : 0;
+				if (!_fadeLogged && _fadeAlpha == _fadeTarget) {
+					REX::INFO("[HairFade] reached {:.2f} on {}/{} scalp objects", alpha, applied, _targets.size());
+					_fadeLogged = true;
+				}
+			}
+		}
+		if (_suppressed) TickHood(topologyChanged); // Hair hides before the fitted hood is revealed.
 		if (!_targets.empty() && !_reportedMatch) {
 			REX::INFO("[Hair] matched {} scalp objects; {} visibility bits owned", _targets.size(), _owned.Size());
+			for (const auto& object : _targets) REX::INFO("[Hair]   scalp '{}'", object->name.c_str());
 			_reportedMatch = true;
 		}
+#ifdef SUIT_PROTOCOL_HAIR_FADE_PROBE
+		if (_probeControl == 1) {
+			_fade.LogState();
+			for (const auto& object : _targets) {
+				REX::INFO("[HairFadeProbe] '{}' culled={} nativelyHidden={}", object->name.c_str(),
+					(object->flags & kAppCulled) != 0, NativelyHidden(object));
+			}
+			_probeControl = 0;
+		}
+#endif
 	}
+
+#ifdef SUIT_PROTOCOL_HAIR_FADE_PROBE
+	// Probe-only request channel. Each request is three numbers:
+	// a new positive id, a mode, and a value.
+	//   0: restore immediately          1 v: scalp-hair opacity v now
+	//   3 s: fade out over s seconds    4 s: fade in over s seconds
+	//   5: dump fade state
+	void HairVisibility::PollProbe()
+	{
+		static auto next = std::chrono::steady_clock::now();
+		const auto now = std::chrono::steady_clock::now();
+		if (now < next) return;
+		next = now + std::chrono::milliseconds(100);
+		static std::uint64_t previous{};
+		std::ifstream input("Data/SFSE/Plugins/SuitProtocol/hair-fade-probe.txt");
+		std::uint64_t request{};
+		int mode{};
+		float value{};
+		if (!(input >> request >> mode >> value) || request == previous || !std::isfinite(value)) return;
+		previous = request;
+		REX::INFO("[HairFadeProbe] request {} mode {} value {:.3f}", request, mode, value);
+		_readModels = false;
+		_reportedMatch = false;
+		switch (mode) {
+		case 0: SetFade(1.0F, 0.0F); break;
+		case 1: SetFade(value, 0.0F); break;
+		case 3: SetFade(0.0F, value); break;
+		case 4: SetFade(1.0F, value); break;
+		case 5: _probeControl = 1; break;
+		default: break;
+		}
+	}
+#endif
 }

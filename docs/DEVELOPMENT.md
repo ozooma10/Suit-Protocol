@@ -25,14 +25,51 @@ loading invalidate it. Normal idle frames do not walk inventory. The profiler's
 Player 3D is still read afresh: appearance work can replace it without changing
 equipment. Hair/hood maintenance already returns immediately when it has no work.
 
-Vanilla presentation observation uses one sampled hide value and skips observation
-while scene cues own visibility. Environment probe cadence reuses the probe's
-existing hide-value sample. Probe frequency and scene cue timing are unchanged.
+Presentation sampling reads the breathable-hide preference (B120B) and force-hide
+override (B120D) through the guarded accessor, then evaluates the last two AND
+conditions of vanilla CNDF B1208. Those delegate the complete not-breathable
+(B1205) and hazard (11F365) rules. B120B is the inventory preference, not a native
+per-area visibility result. Never use that value alone as an arrival sensor.
+The 1.16.244 condition-list evaluator follows `TESConditionItem+8` (RVA E467CF);
+CommonLib's partial declaration incorrectly places `next` at zero. Condition
+evaluation also copies through context offset 0x68 (RVA E478E1), beyond the
+declared 0x68-byte structure. The local wrapper supplies the zeroed native tail
+and validates the three vanilla conditions once at initialization. No hook or
+dependency checkout modification is involved.
 
-The retired ship-exit/activation listeners and ship-boundary tracker are removed.
-They only logged diagnostics after anticipatory sealing was retired; environment
-identity and classification still account for ships. Implement anticipatory
-sealing as its own feature before introducing listeners for it again.
+`HelmetPresentation` remembers the baseline and last written value for each
+temporary override. A differing external write relinquishes ownership. Natural
+endpoints restore the baseline; an exposed-side equip can temporarily force-hide
+the worn helmet until its cue. This changes only cosmetic values, never equipment.
+OSF Persistence API 1.0 saves the six ownership bits in client `SUIT`, record
+`HELM` version 1. Load/revert callbacks exchange scalar state only; a generation
+check prevents an old frame from overwriting a newly loaded snapshot. All actor
+value reads/writes remain on Animation's frame drain. Missing persistence disables
+the runtime rather than allowing temporary overrides to corrupt saved preference.
+
+The retired ship-exit listener and ship-boundary tracker remain removed.
+Anticipatory sealing is still a separate future feature. The player activation
+listener now has one narrow job: hold an already pending automatic removal when
+an unlocked teleport door in the player's current cell is activated. It copies
+only the target form ID into the epoch-checked command queue; form/extra-data
+inspection and presentation work run on the frame drain. Non-door activations,
+ordinary doors, locked doors, manual requests, and stale commands do not arm it.
+
+Installed 1.16.244 Address Library ID 838217 resolves to the activation source
+object at RVA 0x5977888; its vtable at RVA 0x4B98800 was rechecked in the executable
+and is validated once before registration. CommonLib's getter remains unmapped.
+The departure hold ends on a cell change, reconciliation/load, mode change, or
+cancellation of the pending removal. An abandoned activation expires after 30 s
+and resumes the ordinary wait; repeated events do not extend an existing hold.
+
+Departure can retain the old breathable cell before `FaderMenu` even opens.
+The activation hold reports `kLoading` until that cell changes. Availability also reports
+`kLoading` during that fade, independently of `IsLoading()` and world-reset
+reconciliation. An automatic pending request with that deferral retains its
+committed presentation and resets its timeout/safe-dwell clocks; it cannot start
+motion or use an instant fallback, including with Instant style. Once the fade
+ends, the destination policy can cancel the old request or begin a fresh bounded
+wait. Ordinary weapon and scene deferrals still use the configured timeout.
 
 Profile hot reload is an authoring option, disabled by default. Set
 `proxy.profilesHotReload` in `settings.json` to true only while fitting helmets;
@@ -125,7 +162,12 @@ validates the vtable slot, wrapper target, and worker prefix once, then calls th
 native setter with retained objects in the permitted frame drain. Both hide and
 restore use this path, including interruption and replaced-object cleanup.
 
-The same window now reveals the equipped helmet's own fitted hood. Candidate
+The 2026-10-17 shipped scenes no longer emit hair.hide or hair.release: the
+user found the temporary hood swap jarring and selected a hair-visible playtest.
+The code below remains available, but these scenes do not activate suppression
+or temporary hood reveal. Native helmet appearance still controls worn hair.
+
+When a hair-hide cue is authored, its window also reveals the equipped helmet's own fitted hood. Candidate
 model stems come only from that helmet's ARMA male/female models and must identify
 a flightcap, hood, balaclava, or liner. Matching accepts an exact loaded geometry
 name, its `:N` suffix, and the specific `_faceBones` variant before that suffix.
@@ -258,8 +300,10 @@ SetEnvironmentState: 0 release to classifier, 1 breathable, 2 exposed. Explicit
 evidence expires across identity/load boundaries. Unknown never automatically
 unseals; confirmed exposure takes precedence.
 
-Automatic mode's only trigger is the vanilla hide-helmet actor value
-(`VanillaPresentationObserver`). Non-manual, non-critical requests are
+Automatic mode observes vanilla's preference plus environment decision
+(`VanillaPresentationObserver`), separately from committed presentation. Returning
+to the committed state through a door cancels a deferred automatic request.
+Non-manual, non-critical requests are
 automatic. They wait while `Context::deferral` is set and they would animate.
 After `deferralTimeoutSeconds` or a permanent deferral (no fitted profile),
 they take the silent instant swap. The fallback never unseals outside a
@@ -271,3 +315,10 @@ sinks are removed; anticipatory sealing remains roadmap step 6.
 Sprint/airborne detection is kinematic
 (`MotionDeferralTracker`, meters from `data.location`). CommonLibSF's
 `IsJumping` is unmapped on 1.16.244, and the graph-variable vslot is unproven.
+
+Weapon deferral reads `(player->actorState2 & 7) >= 3`, matching the installed
+1.16.244 Papyrus `IsWeaponDrawn` callback at RVA `0x1FD1490` (actor offset `0xFC`).
+The AI process `weaponAlertDrawn` flag misses a pistol held at rest. Aiming still
+blocks independently. The native callback bytes and registration are retained
+under `build/deferral-acceptance/native-weapon-*.txt`; the background acceptance
+fixture calls the real Papyrus DrawWeapon/SheatheWeapon functions.

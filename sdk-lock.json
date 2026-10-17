@@ -1,6 +1,14 @@
 {
   "files": [
     {
+      "file": "src/Integration/OSFPersistenceAPI.h",
+      "repository": "OSF Animation",
+      "revision": "cd43b16",
+      "commit": "cd43b169c0e640d19ead1df5d0aa06cd99b35c13",
+      "source": "src/API/OSFPersistenceAPI.h",
+      "sha256": "75151de0c07cbd40f23d7cffad455801c791c619b1ab5d7bffe9e106eadaa5b1"
+    },
+    {
       "file": "src/Integration/OSFSettings.h",
       "repository": "OSF Settings",
       "revision": "v1.1.2",

@@ -24,6 +24,12 @@ set_license("GPL-3.0-or-later")
 set_languages("c++23")
 set_warnings("allextra")
 
+option("hair_fade_probe")
+    set_default(false)
+    set_showmenu(true)
+    set_description("Enable the private hair fade request-file probe")
+option_end()
+
 add_rules("mode.debug", "mode.releasedbg")
 add_rules("plugin.vsxmake.autoupdate")
 add_requires("nlohmann_json 3.11.3")
@@ -34,6 +40,9 @@ target("Suit Protocol")
     -- rebuilt target whenever ambient XSE paths exist.
     add_rules("commonlib.plugin")
     add_deps("commonlibsf")
+    if has_config("hair_fade_probe") then
+        add_defines("SUIT_PROTOCOL_HAIR_FADE_PROBE")
+    end
 
     on_load(function(target)
         target:data_set("commonlib.plugin.config", {

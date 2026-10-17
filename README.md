@@ -9,7 +9,7 @@ acceptance is still required.
 ## Requirements
 
 - Starfield 1.16.244.0, matching SFSE, and Address Library.
-- OSF Animation 1.5.0+: Scene API 1.3 and Engine Services API 3.0.
+- OSF Animation 1.5.0+: Scene API 1.3, Engine Services API 3.0, and Persistence API 1.0.
 - OSF Settings 1.1.2+ for the menu and native hotkeys.
 
 Suit Protocol no longer calls OSF UI, Studio Link, or Animation's removed overlay
@@ -21,7 +21,9 @@ SDK provenance is recorded in `sdk-lock.json`.
 Automatic is the shipped default. Starfield already decides when a helmet is
 shown: it hides it in breathable areas and shows it again outside, as an
 instant swap. Automatic mode performs that same decision as motion. Keep
-vanilla's automatic helmet hiding **enabled**; it is the trigger.
+vanilla's automatic helmet hiding **enabled**; its preference and environment
+rules determine the target state. Temporary animation overrides preserve that
+preference, including across save/load.
 
 - When vanilla hides the helmet in breathable air, the helmet comes off into
   the hand and goes to the hip. When vanilla shows it again, for example on the
@@ -33,6 +35,9 @@ vanilla's automatic helmet hiding **enabled**; it is the trigger.
 - If no clean moment arrives within **Wait for a clean moment** (5 seconds by
   default), the helmet uses the vanilla instant swap, silently. A failed scene
   does the same. The final worn state always matches vanilla.
+  Activating a load door holds pending removal through departure, and door
+  fades suspend the wait. The destination's decision then takes over; returning
+  outside cancels the removal while keeping the helmet on.
 - Only helmets with a fitted profile animate automatically: the vanilla
   Constellation Space Helmet, plus any helmet with its own `profiles.json`
   entry. Other helmets always get the vanilla instant swap.
@@ -80,11 +85,12 @@ override. Off-axis head looking needs visual acceptance.
 Equipping now uses Lin's opening-cinematic helmet motion, with a 0.4-second
 blend from pickup or held pose and the original lift/adjustment speed. The normal
 toggle uses it automatically. Removal now uses the accepted trimmed, reversed
-Lin motion, blending into the existing held/stow sequence. Both directions keep
-their separate hood/hair timing and interruption cleanup. The current candidate
+Lin motion, blending into the existing held/stow sequence. The current candidate
 raises and tilts both helmet paths for rear-view clearance, with both hands
-following the shell and slightly wider hood windows. Seated fit is preserved;
-the refined transit needs a fresh in-game visual check.
+following the shell. It leaves hair visibility to the native helmet state,
+without temporarily hiding hair or revealing the fitted hood during motion.
+Seated fit and interruption cleanup are preserved; hair clearance during
+the transition still needs an in-game visual check.
 
 ## Installation and migration
 

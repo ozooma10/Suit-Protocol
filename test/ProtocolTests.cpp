@@ -1,4 +1,5 @@
 #include "Core/Protocol.h"
+#include "Core/DoorTransit.h"
 #include "Core/HairGeometryNames.h"
 #include "Core/HoodGeometryNames.h"
 #include "Core/ExclusiveVisibilityParents.h"
@@ -6,6 +7,7 @@
 #include "Core/EnvironmentClassifier.h"
 #include "Core/EnvironmentEvidenceTracker.h"
 #include "Core/HelmetProfiles.h"
+#include "Core/HelmetPresentation.h"
 #include "Core/PlayerActivityTracker.h"
 #include "Core/MotionDeferralTracker.h"
 #include "Core/VanillaPresentation.h"
@@ -58,6 +60,14 @@ namespace
 			if (hairSuppressed == value) return;
 			hairSuppressed = value;
 			events.push_back(value ? "hair:hidden" : "hair:released");
+		}
+		float hairFade{ 1.0F };
+		void SetHairFade(float target, float seconds) override
+		{
+			if (hairFade == target) return;
+			hairFade = target;
+			events.push_back(std::string("hair:fade:") + (target <= 0.0F ? "out" : "in") +
+				(seconds > 0.0F ? "" : ":now"));
 		}
 		void SetVisualSealed(bool value) override
 		{
@@ -1744,7 +1754,7 @@ namespace
 		}
 	}
 
-	void TestHairTimingFromShippedScenes()
+	void TestNativeHairVisibilityFromShippedScenes()
 	{
 		std::string text;
 		CHECK(ReadFileText(FindProjectRoot() / "dist/OSF/SuitProtocol/suitprotocol.osf.json", text));
@@ -1762,32 +1772,78 @@ namespace
 			protocol.Tick(Ctx(1));
 			const auto handle = protocol.GetStatus().sceneHandle;
 			CHECK(handle != 0);
-			int hides = 0, releases = 0;
+			int headSwaps = 0;
 			for (const auto& stage : scene["stages"]) {
-				const auto clip = stage["clips"][0]["file"].get<std::string>();
-				const bool contact = clip.ends_with("helmet_head_to_held.af") || clip.ends_with("helmet_held_to_head.af");
 				const int frameCount = ClipFrameCount(stage);
 				for (int frame = 0; frame < frameCount; ++frame) {
 					for (const auto& cue : stage.value("cue", nlohmann::json::array())) {
 						if (cue.at("atFrame") != frame) continue;
 						const auto id = cue.at("id").get<std::string>();
-						if (id == "suitprotocol.helmet.hide_head") CHECK(runtime.hairSuppressed);
-						// Native reveal must run under the active scalp/hood guard.
-						if (id == "suitprotocol.helmet.show_head") CHECK(runtime.hairSuppressed);
-						if (id == "suitprotocol.hair.hide") ++hides;
-						if (id == "suitprotocol.hair.release") ++releases;
+						if (id == (removing ? "suitprotocol.helmet.hide_head" : "suitprotocol.helmet.show_head")) {
+							CHECK(frame == (removing ? 63 : 71));
+							++headSwaps;
+						}
+						if (id == (removing ? "suitprotocol.helmet.hide_head" : "suitprotocol.helmet.show_head")) {
+							// Contact happens with the scalp hair already faded out.
+							CHECK(runtime.hairFade == 0.0F);
+						}
 						protocol.OnCue(handle, id);
+						// Hair fades by opacity only: no temporary scalp culling and
+						// no fitted hood reveal is armed.
+						CHECK(!runtime.hairSuppressed);
 					}
-					CHECK(runtime.hairSuppressed == (contact &&
-						frame >= (removing ? 62 : 65) && frame < (removing ? 69 : 71)));
+					CHECK(!runtime.hairSuppressed);
 				}
 			}
-			CHECK(hides == 1 && releases == 1);
+			CHECK(headSwaps == 1);
 			protocol.OnSceneEnd(handle, true);
 			CHECK(!runtime.hairSuppressed);
+			CHECK(runtime.hairFade == 1.0F);
 			CHECK(runtime.visualSealed == !removing);
+			const auto fades = std::vector<std::string>(
+				std::ranges::find_if(runtime.events, [](const auto& e) { return e.starts_with("hair:fade:"); }),
+				runtime.events.end());
+			std::vector<std::string> fadeEvents;
+			for (const auto& event : fades) if (event.starts_with("hair:fade:")) fadeEvents.push_back(event);
+			// Removal hides hair under the worn helmet, then fades it in once the
+			// shell has lifted; equip fades it out before contact and restores
+			// it under the seated helmet when the scene finishes.
+			CHECK(fadeEvents == (removing ?
+				std::vector<std::string>{ "hair:fade:out:now", "hair:fade:in" } :
+				std::vector<std::string>{ "hair:fade:out", "hair:fade:in" }));
 		}
 		CHECK(contactScenes == 4);
+	}
+
+	void TestHairFadeRestoresOnInterruptionAndLoad()
+	{
+		FakeRuntime runtime;
+		Protocol protocol{ runtime };
+		protocol.Reconcile(TargetState::kUnsealed);
+		protocol.Submit(Request{ .target = TargetState::kSealed, .reason = RequestReason::kManual });
+		protocol.Tick(Ctx(1));
+		auto handle = protocol.GetStatus().sceneHandle;
+		CHECK(handle != 0);
+		protocol.OnCue(handle + 1, "suitprotocol.hair.fade_out"); // Foreign scene: ignored.
+		CHECK(runtime.hairFade == 1.0F);
+		protocol.OnCue(handle, "suitprotocol.hair.fade_out");
+		CHECK(runtime.hairFade == 0.0F);
+		protocol.Interrupt(InterruptReason::kMovement, false);
+		CHECK(runtime.hairFade == 1.0F);
+
+		protocol.Reconcile(TargetState::kUnsealed);
+		protocol.Submit(Request{ .target = TargetState::kSealed, .reason = RequestReason::kManual });
+		protocol.Tick(Ctx(5));
+		handle = protocol.GetStatus().sceneHandle;
+		CHECK(handle != 0);
+		protocol.OnCue(handle, "suitprotocol.hair.fade_hidden");
+		CHECK(runtime.hairFade == 0.0F);
+		runtime.events.clear();
+		auto loading = Ctx(6);
+		loading.loading = true;
+		protocol.Tick(loading);
+		CHECK(runtime.hairFade == 1.0F);
+		CHECK(std::ranges::find(runtime.events, "hair:fade:in:now") != runtime.events.end());
 	}
 
 	void TestHairCleanupPaths()
@@ -3327,6 +3383,207 @@ namespace
 		CHECK(!Notified(runtime));
 	}
 
+	void TestHelmetPreferenceSurvivesArrivalRoundTrip()
+	{
+		HelmetPresentation presentation;
+		HelmetPresentation::Values actual{ true, false };
+		presentation.Observe(actual);
+		CHECK(!presentation.VanillaSealed(true));
+		// Hold the helmet on indoors before the removal cue.
+		actual = presentation.Present(true, true);
+		CHECK(!actual.hideInBreathable && !actual.forceHide);
+		presentation.Observe(actual);
+		CHECK(!presentation.VanillaSealed(true));
+		actual = presentation.Present(false, true);
+		CHECK(actual.hideInBreathable && !actual.forceHide);
+		CHECK(presentation.Snapshot() == 0);
+		// Outside, preference stays ON but vanilla's decision is SEALED.
+		presentation.Observe(actual);
+		CHECK(presentation.VanillaSealed(false));
+		actual = presentation.Present(false, false);
+		CHECK(actual.hideInBreathable && actual.forceHide);
+		presentation.Observe(actual);
+		CHECK(presentation.VanillaSealed(false));
+		actual = presentation.Present(true, false);
+		CHECK(actual.hideInBreathable && !actual.forceHide);
+		CHECK(presentation.Snapshot() == 0);
+		presentation.Observe(actual);
+		CHECK(!presentation.VanillaSealed(true)); // Arrival works again.
+		// An unowned inventory preference change is respected.
+		presentation.Observe({ false, false });
+		CHECK(presentation.VanillaSealed(true));
+	}
+
+	void TestHelmetPresentationSaveAndExternalOwnership()
+	{
+		for (const bool canHide : { false, true }) {
+			HelmetPresentation before;
+			before.Observe({ true, false });
+			const auto actual = before.Present(canHide, canHide);
+			const auto snapshot = before.Snapshot();
+			CHECK(snapshot != 0);
+			HelmetPresentation after;
+			after.Restore(snapshot);
+			after.Observe(actual);
+			CHECK(after.VanillaSealed(canHide) == !canHide);
+			const auto released = after.Present(!canHide, canHide);
+			CHECK(released.hideInBreathable && !released.forceHide);
+			CHECK(after.Snapshot() == 0);
+		}
+		HelmetPresentation presentation;
+		presentation.Observe({ false, true }); // Another owner hides the helmet.
+		const auto sealed = presentation.Present(true, true);
+		CHECK(sealed.forceHide); // Never clear another owner's force-hide.
+		CHECK(!presentation.VanillaSealed(false));
+		presentation.Restore(0); // A save without our record carries no old ownership.
+		presentation.Observe({ false, false });
+		CHECK(presentation.VanillaSealed(true));
+		(void) presentation.Present(false, false);
+		presentation.Observe({ true, false }); // External writes supersede ours.
+		CHECK(presentation.Snapshot() == 0);
+		CHECK(!presentation.VanillaSealed(true));
+	}
+
+	void TestSaveBetweenCosmeticWritesKeepsPreference()
+	{
+		HelmetPresentation before;
+		before.Observe({ true, false });
+		const auto openOutside = before.Present(false, false);
+		const auto prior = before.Snapshot();
+		const auto closedInside = before.Present(true, true);
+		const auto journal = HelmetPresentation::WriteSnapshot(prior, before.Snapshot());
+		for (const auto saved : { openOutside,
+			HelmetPresentation::Values{closedInside.hideInBreathable, openOutside.forceHide},
+			closedInside }) {
+			HelmetPresentation loaded;
+			loaded.Restore(journal);
+			loaded.Observe(saved);
+			CHECK(!loaded.VanillaSealed(true));
+			const auto natural = loaded.Present(false, true);
+			CHECK(natural.hideInBreathable && !natural.forceHide);
+		}
+	}
+
+	void TestArrivalPolicyIndependentOfPresentation()
+	{
+		FakeRuntime runtime;
+		Protocol protocol{ runtime, ProtocolConfig{ .safeDwellSeconds = 0.0 } };
+		protocol.Reconcile(TargetState::kSealed);
+		VanillaPresentationObserver observer;
+		HelmetPresentation presentation;
+		presentation.Observe({ true, false });
+		double now = 0.0;
+		for (const bool indoors : { true, false, true }) {
+			const auto desired = presentation.VanillaSealed(indoors) ? TargetState::kSealed : TargetState::kUnsealed;
+			observer.Forget();
+			CHECK(observer.Observe(protocol, runtime, AnimationStyle::kFull, desired) == VanillaEdge::kDecision);
+			auto actual = presentation.Present(IsSealed(protocol.GetStatus().stable), indoors);
+			presentation.Observe(actual);
+			CHECK(presentation.VanillaSealed(indoors) == !indoors);
+			protocol.Tick(Ctx(now += 10.0, !indoors));
+			CHECK(protocol.GetStatus().active.has_value());
+			FinishActiveScene(protocol);
+			actual = presentation.Present(IsSealed(desired), indoors);
+			presentation.Observe(actual);
+			CHECK(actual.hideInBreathable && !actual.forceHide);
+			CHECK(protocol.GetStatus().stable == desired);
+		}
+		CHECK(runtime.startedTransitions.size() == 3);
+	}
+
+	void TestDoorReturnCancelsDeferredAutomaticDecision()
+	{
+		for (const bool initiallySealed : { false, true }) {
+			FakeRuntime runtime;
+			Protocol protocol{ runtime, ProtocolConfig{ .safeDwellSeconds = 0.0 } };
+			const auto initial = initiallySealed ? TargetState::kSealed : TargetState::kUnsealed;
+			const auto other = initiallySealed ? TargetState::kUnsealed : TargetState::kSealed;
+			protocol.Reconcile(initial);
+			VanillaPresentationObserver observer;
+			(void) observer.Observe(protocol, runtime, AnimationStyle::kFull, initial);
+			(void) observer.Observe(protocol, runtime, AnimationStyle::kFull, other);
+			protocol.Tick(WithDeferral(Ctx(1.0), DeferralReason::kSprinting));
+			CHECK(protocol.GetStatus().pending.has_value());
+			observer.Forget();
+			CHECK(observer.Observe(protocol, runtime, AnimationStyle::kFull, initial) == VanillaEdge::kDecision);
+			CHECK(!protocol.GetStatus().pending);
+			protocol.Tick(Ctx(10.0));
+			CHECK(!protocol.GetStatus().active && runtime.startedTransitions.empty());
+			CHECK(protocol.GetStatus().automaticFallbacks == 0);
+		}
+	}
+
+	void TestDoorTransitCannotExpirePendingRemoval()
+	{
+		for (const auto style : { AnimationStyle::kAdaptive, AnimationStyle::kInstant }) {
+			FakeRuntime runtime;
+			Protocol protocol{ runtime };
+			protocol.Reconcile(TargetState::kSealed);
+			VanillaPresentationObserver observer;
+			(void) observer.Observe(protocol, runtime, style, TargetState::kSealed);
+			(void) observer.Observe(protocol, runtime, style, TargetState::kUnsealed);
+			// The old indoor policy can persist throughout a ten-second fade.
+			// Even an already-expired timeout cannot swap during transit.
+			protocol.Tick(WithDeferral(Ctx(1.0), DeferralReason::kWeaponDrawn));
+			DoorTransit transit;
+			transit.Begin(0x123, 1.1);
+			for (const double time : { 1.1, 6.1, 11.0 }) {
+				CHECK(transit.Waiting(0x123, time));
+				protocol.Tick(WithDeferral(Ctx(time), DeferralReason::kLoading));
+				CHECK(runtime.visualSealed);
+				CHECK(protocol.GetStatus().pending.has_value());
+				CHECK(protocol.GetStatus().automaticFallbacks == 0);
+			}
+			CHECK(!transit.Waiting(0x456, 11.1));
+			observer.Forget();
+			(void) observer.Observe(protocol, runtime, style, TargetState::kSealed);
+			protocol.Tick(WithDeferral(Ctx(11.1, true), DeferralReason::kWeaponDrawn));
+			protocol.Tick(Ctx(20.0, true));
+			CHECK(runtime.visualSealed && !protocol.GetStatus().pending);
+			CHECK(!protocol.GetStatus().active && runtime.startedTransitions.empty());
+			CHECK(protocol.GetStatus().automaticFallbacks == 0);
+		}
+	}
+
+	void TestDoorTransitReleasesOnArrivalExpiryAndReset()
+	{
+		DoorTransit transit;
+		transit.Begin(0, 0.0);
+		CHECK(!transit.Waiting(0, 0.1));
+		transit.Begin(0x123, 1.0);
+		CHECK(transit.Waiting(0x123, 11.0));
+		transit.Begin(0x123, 20.0); // A repeated activation cannot extend the hold.
+		CHECK(transit.Waiting(0x123, 30.99));
+		CHECK(!transit.Waiting(0x123, 31.0));
+		transit.Begin(0x123, 40.0);
+		CHECK(!transit.Waiting(0x456, 41.0));
+		CHECK(!transit.Waiting(0x123, 42.0)); // Returning to the old cell stays clear.
+		transit.Begin(0x123, 50.0);
+		transit.Reset(); // Load, reconciliation, mode change, or manual cancellation.
+		CHECK(!transit.Waiting(0x123, 51.0));
+	}
+
+	void TestDeferralTimeoutRestartsAfterTransit()
+	{
+		FakeRuntime runtime;
+		Protocol protocol{ runtime };
+		protocol.Reconcile(TargetState::kSealed);
+		protocol.Submit(Request{ .target = TargetState::kUnsealed });
+		protocol.Tick(WithDeferral(Ctx(1.0), DeferralReason::kWeaponDrawn));
+		protocol.Tick(WithDeferral(Ctx(2.0), DeferralReason::kLoading));
+		protocol.Tick(WithDeferral(Ctx(12.0), DeferralReason::kLoading));
+		CHECK(runtime.visualSealed && protocol.GetStatus().automaticFallbacks == 0);
+		// A cancelled fade / same breathable destination must still time out,
+		// but only after five seconds of usable destination observations.
+		protocol.Tick(WithDeferral(Ctx(13.0), DeferralReason::kWeaponDrawn));
+		protocol.Tick(WithDeferral(Ctx(17.99), DeferralReason::kWeaponDrawn));
+		CHECK(runtime.visualSealed && protocol.GetStatus().pending);
+		protocol.Tick(WithDeferral(Ctx(18.0), DeferralReason::kWeaponDrawn));
+		CHECK(!runtime.visualSealed && !protocol.GetStatus().pending);
+		CHECK(protocol.GetStatus().automaticFallbacks == 1);
+		CHECK(runtime.startedTransitions.empty());
+	}
+
 	// Automatic mode mirrors vanilla's exposure rule as ordinary automatic
 	// motion: it animates, defers, and only then swaps instantly.
 	void TestAutomaticExposureSealIsAnimatedAndDeferrable()
@@ -3618,7 +3875,8 @@ namespace
 		CHECK(!status.active);
 		CHECK(status.stable == TargetState::kSealed && runtime.visualSealed);
 		CHECK(status.manualOverride == TargetState::kSealed);
-		CHECK(ObserveVanilla(vanilla, protocol, runtime) == VanillaEdge::kNone);
+		CHECK(vanilla.Observe(protocol, runtime, AnimationStyle::kAdaptive,
+			TargetState::kUnsealed) == VanillaEdge::kReasserted);
 
 		// Vanilla reasserting the overridden decision is held off.
 		runtime.visualSealed = false;
@@ -3727,6 +3985,14 @@ namespace
 
 int main()
 {
+	Run("TestHelmetPreferenceSurvivesArrivalRoundTrip", TestHelmetPreferenceSurvivesArrivalRoundTrip);
+	Run("TestHelmetPresentationSaveAndExternalOwnership", TestHelmetPresentationSaveAndExternalOwnership);
+	Run("TestSaveBetweenCosmeticWritesKeepsPreference", TestSaveBetweenCosmeticWritesKeepsPreference);
+	Run("TestArrivalPolicyIndependentOfPresentation", TestArrivalPolicyIndependentOfPresentation);
+	Run("TestDoorReturnCancelsDeferredAutomaticDecision", TestDoorReturnCancelsDeferredAutomaticDecision);
+	Run("TestDoorTransitCannotExpirePendingRemoval", TestDoorTransitCannotExpirePendingRemoval);
+	Run("TestDoorTransitReleasesOnArrivalExpiryAndReset", TestDoorTransitReleasesOnArrivalExpiryAndReset);
+	Run("TestDeferralTimeoutRestartsAfterTransit", TestDeferralTimeoutRestartsAfterTransit);
 	Run("TestHelmetHoodGeometryNames", TestHelmetHoodGeometryNames);
 	Run("TestExclusiveHoodVisibilityParents", TestExclusiveHoodVisibilityParents);
 	Run("TestTemporaryHairAndHoodVisibility", TestTemporaryHairAndHoodVisibility);
@@ -3736,7 +4002,8 @@ int main()
 	Run("TestHairSnapshotHotPathAndAttribution", TestHairSnapshotHotPathAndAttribution);
 	Run("TestHairCueOwnership", TestHairCueOwnership);
 	Run("TestRemovalPreviewRequestIsolation", TestRemovalPreviewRequestIsolation);
-	Run("TestHairTimingFromShippedScenes", TestHairTimingFromShippedScenes);
+	Run("TestNativeHairVisibilityFromShippedScenes", TestNativeHairVisibilityFromShippedScenes);
+	Run("TestHairFadeRestoresOnInterruptionAndLoad", TestHairFadeRestoresOnInterruptionAndLoad);
 	Run("TestHairCleanupPaths", TestHairCleanupPaths);
 	Run("TestManualCycleFromShippedScenes", TestManualCycleFromShippedScenes);
 	Run("TestWorldResetDiscardsOldSceneWithoutEngineMutation", TestWorldResetDiscardsOldSceneWithoutEngineMutation);

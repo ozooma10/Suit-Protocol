@@ -16,6 +16,8 @@ namespace SuitProtocol
 		virtual void SetVisualSealed(bool a_sealed) = 0;
 		// Temporary scalp-hair visibility only; never changes equipped armor or head parts.
 		virtual void SetHairSuppressed(bool a_suppressed) = 0;
+		// Render-only scalp-hair opacity, eased to a_target over a_seconds.
+		virtual void SetHairFade(float a_target, float a_seconds) = 0;
 
 		[[nodiscard]] virtual std::int32_t StartTransition(
 			const Request& a_request) = 0;

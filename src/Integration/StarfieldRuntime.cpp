@@ -1,4 +1,5 @@
 #include "Integration/StarfieldRuntime.h"
+#include "Integration/PresentationPersistence.h"
 
 #include "RE/B/BSScriptUtil.h"
 #include "RE/S/Script.h"
@@ -13,6 +14,41 @@ namespace SuitProtocol
 	namespace
 	{
 		constexpr RE::TESFormID kVanillaHideHelmetActorValueFormID = 0x000B120B;
+		constexpr RE::TESFormID kForceHideHelmetActorValueFormID = 0x000B120D;
+		constexpr RE::TESFormID kHelmetHideConditionFormID = 0x000B1208;
+		// 1.16.244 TESCondition evaluator, RVA E467CF, follows item+8.
+		// CommonLib's incomplete TESConditionItem declares next at +0.
+		RE::TESConditionItem* NextCondition(const RE::TESConditionItem* item)
+		{
+			std::uintptr_t next{};
+			return item && OSF::RE::GraphRead::Pointer(
+				reinterpret_cast<std::uintptr_t>(item) + 8, next) ?
+				reinterpret_cast<RE::TESConditionItem*>(next) : nullptr;
+		}
+		// The native evaluator copies through params+68 (RVA E478E1).
+		// CommonLib's 0x68 declaration omits the final eight bytes. All extra
+		// forms/count/flags are zero here; keep its owning reference members.
+		struct ConditionContext244
+		{
+			RE::ConditionCheckParams params{};
+			std::uint64_t tail{};
+		};
+		static_assert(sizeof(ConditionContext244) == 0x70);
+
+		bool MatchesCondition(const RE::TESConditionItem* item, std::uint16_t function,
+			RE::TESFormID argument, float comparison = 0.0F)
+		{
+			const auto address = reinterpret_cast<std::uintptr_t>(item);
+			std::uint32_t functionID{}, flags{}, comparisonBits{};
+			std::uintptr_t parameter{};
+			return item && OSF::RE::GraphRead::U32(address + 0x20, functionID) &&
+				(functionID & 0xFFFF) == function &&
+				OSF::RE::GraphRead::U32(address + 0x10, comparisonBits) &&
+				comparisonBits == std::bit_cast<std::uint32_t>(comparison) &&
+				OSF::RE::GraphRead::U32(address + 0x38, flags) && (flags & 0xFFFF) == 0 &&
+				OSF::RE::GraphRead::Pointer(address + 0x28, parameter) &&
+				parameter == reinterpret_cast<std::uintptr_t>(RE::TESForm::LookupByID(argument));
+		}
 		constexpr std::uint32_t kHelmetSlotMask = 1U << (36U - 30U);
 		constexpr std::string_view kSpacesuitHelmetKeywordEditorID =
 			"ArmorTypeSpacesuitHelmet";
@@ -275,6 +311,22 @@ namespace SuitProtocol
 				_settings.hideHelmetActorValue);
 			return false;
 		}
+		_forceHideHelmetAV = RE::TESForm::LookupByID<RE::ActorValueInfo>(kForceHideHelmetActorValueFormID);
+		_helmetHideCondition = RE::TESForm::LookupByID<RE::BGSConditionForm>(kHelmetHideConditionFormID);
+		if (!_forceHideHelmetAV || !_helmetHideCondition) {
+			REX::ERROR("[Runtime] vanilla helmet presentation forms missing");
+			return false;
+		}
+		const auto* preferenceItem = _helmetHideCondition->conditions.head;
+		_helmetBreathableItem = NextCondition(preferenceItem);
+		_helmetHazardItem = NextCondition(_helmetBreathableItem);
+		if (!MatchesCondition(preferenceItem, 14, kVanillaHideHelmetActorValueFormID, 1.0F) ||
+			!MatchesCondition(_helmetBreathableItem, 837, 0xB1205) ||
+			!MatchesCondition(_helmetHazardItem, 837, 0x11F365) || NextCondition(_helmetHazardItem)) {
+			REX::ERROR("[Runtime] unsupported native helmet condition layout; presentation disabled");
+			return false;
+		}
+		REX::INFO("[Runtime] vanilla helmet preference/environment conditions verified");
 
 		_spacesuitHelmetKeyword =
 			RE::TESForm::LookupByEditorID<RE::BGSKeyword>(
@@ -583,7 +635,10 @@ namespace SuitProtocol
 		std::int32_t a_ownSceneHandle, InterruptReason& a_reason)
 	{
 		auto* player = RE::PlayerCharacter::GetSingleton();
-		if (!player || IsLoading() || !ResolvePlayerRoot()) {
+		// Door travel uses FaderMenu while the old cell can still be current.
+		// Treat that interval as unavailable for presentation, without treating
+		// a screen fade as a world reset or dropping the committed helmet state.
+		if (!player || IsLoading() || IsMenuOpen("FaderMenu") || !ResolvePlayerRoot()) {
 			a_reason = InterruptReason::kLoading;
 			return false;
 		}
@@ -622,7 +677,10 @@ namespace SuitProtocol
 			a_reason = InterruptReason::kFurniture;
 			return false;
 		}
-		if (process->high->weaponAlertDrawn || process->middleHigh->aimingTarget) {
+		// 1.16.244 Papyrus IsWeaponDrawn (RVA 1FD1490) reads actor+FC:
+		// (actorState2 & 7) >= 3. The AI alert flag misses a drawn weapon
+		// held at rest, allowing helmet motion while the player holds a gun.
+		if ((player->actorState2 & 7U) >= 3U || process->middleHigh->aimingTarget) {
 			a_reason = InterruptReason::kWeaponDrawn;
 			return false;
 		}
@@ -707,10 +765,10 @@ namespace SuitProtocol
 		// evaluates the complete outer condition form.
 		if (result.cellExterior && _breathableAtmosphereCondition &&
 			_breathableAtmosphereCondition->conditions.head) {
-			RE::ConditionCheckParams params{};
-			params.actionRef.reset(player);
+			ConditionContext244 context;
+			context.params.actionRef.reset(player);
 			result.breathablePlanetAtmosphere =
-				_breathableAtmosphereCondition->conditions.head->IsTrue(params);
+				_breathableAtmosphereCondition->conditions.head->IsTrue(context.params);
 		}
 
 		return result;
@@ -757,34 +815,62 @@ namespace SuitProtocol
 			a_probe.shipNotSealed);
 		REX::INFO(
 			"[EnvironmentProbe] ship inSpace={} "
-			"vanillaHideAV={:.3f} visual={}",
+			"vanillaHidePreferenceAV={:.3f} visual={} policy={} canHide={} forceHide={}",
 			a_probe.shipInSpace,
 			a_probe.vanillaHideValue,
-			a_probe.vanillaHideValue < 0.5F ? "SEALED" : "UNSEALED");
+			VisualSealed() ? "SEALED" : "UNSEALED",
+			_vanillaSealed ? (*_vanillaSealed ? "SEALED" : "UNSEALED") : "UNAVAILABLE",
+			_canHideHelmet, _presentationValues.forceHide);
 	}
 
 	bool StarfieldRuntime::VisualSealed() const
 	{
-		if (EngineMutationBlocked()) {
-			return _lastVisualSealed;
+		return _vanillaSealed ? _observedVisualSealed : _lastVisualSealed;
+	}
+
+	void StarfieldRuntime::RefreshHelmetPresentation()
+	{
+		_vanillaSealed.reset();
+		if (EngineMutationBlocked()) return;
+		std::uint32_t snapshot{};
+		if (PresentationPersistence::TakeLoaded(snapshot, _presentationEpoch)) {
+			_presentation.Restore(snapshot);
+			REX::INFO("[Presentation] restored cosmetic ownership {:#x}", snapshot);
 		}
 		auto* player = RE::PlayerCharacter::GetSingleton();
-		if (!player || !_hideHelmetAV) {
-			return _lastVisualSealed;
-		}
-		// Zero means vanilla should show the equipped helmet; one is the breathable
-		// cosmetic-hide request. Equipment itself is never removed.
-		const auto value = ReadHideActorValue(*player);
-		return value ? *value < 0.5f : _lastVisualSealed;
+		if (!player || !_hideHelmetAV || !_forceHideHelmetAV) return;
+		const auto preference = ReadHideActorValue(*player);
+		const auto force = ReadHideActorValue(*player, _forceHideHelmetAV);
+		if (!preference || !force) return;
+
+		// Verified Starfield.esm B1208: GetValue(B120B)==1 AND
+		// EvaluateConditionForm(B1205)==0 AND EvaluateConditionForm(11F365)==0.
+		// The last two items delegate the FULL sealed/atmosphere/hazard rules.
+		// Evaluate those independently of the preference we temporarily hold.
+		ConditionContext244 context;
+		context.params.actionRef.reset(player);
+		_canHideHelmet = _helmetBreathableItem->IsTrue(context.params) && _helmetHazardItem->IsTrue(context.params);
+		_presentationValues = { *preference >= 0.5F, *force >= 0.5F };
+		_presentation.Observe(_presentationValues);
+		_vanillaSealed = _presentation.VanillaSealed(_canHideHelmet);
+		_observedVisualSealed = !_presentationValues.forceHide &&
+			!(_presentationValues.hideInBreathable && _canHideHelmet);
+		(void) PresentationPersistence::Publish(_presentation.Snapshot(), _presentationEpoch);
+	}
+
+	void StarfieldRuntime::MaintainHelmetPresentation()
+	{
+		if (_vanillaSealed) SetVisualSealed(_lastVisualSealed);
 	}
 
 	std::optional<float> StarfieldRuntime::ReadHideActorValue(
-		RE::PlayerCharacter& a_player) const
+		RE::PlayerCharacter& a_player, RE::ActorValueInfo* a_value) const
 	{
+		if (!a_value) a_value = _hideHelmetAV;
 		namespace Read = OSF::RE::GraphRead;
 		auto* owner = static_cast<RE::ActorValueOwner*>(&a_player);
 		const auto ownerAddress = reinterpret_cast<std::uintptr_t>(owner);
-		const auto info = reinterpret_cast<std::uintptr_t>(_hideHelmetAV);
+		const auto info = reinterpret_cast<std::uintptr_t>(a_value);
 
 		if (_hideValueFastPath == 0) {
 			// Trust the offsets only where vslot 1 is the verified function.
@@ -847,7 +933,7 @@ namespace SuitProtocol
 			// Not cached, or marked dirty: the engine recomputes it, exactly
 			// as vanilla's own callers do.
 		}
-		return owner->GetActorValue(*_hideHelmetAV);
+		return owner->GetActorValue(*a_value);
 	}
 
 	bool StarfieldRuntime::HasEquippedHelmet() const
@@ -857,14 +943,7 @@ namespace SuitProtocol
 
 	void StarfieldRuntime::SetVisualSealed(bool a_sealed)
 	{
-		if (EngineMutationBlocked()) {
-			return;
-		}
-		if (_lastVisualSealed == a_sealed && VisualSealed() == a_sealed) {
-			if (a_sealed && _hairVisibility.Suppressed()) {
-				TickHairVisibility(false);
-				if (!EngineMutationBlocked()) _hairVisibility.HandOffToHelmet();
-			}
+		if (EngineMutationBlocked() || !_vanillaSealed) {
 			return;
 		}
 		auto* player = RE::PlayerCharacter::GetSingleton();
@@ -877,21 +956,47 @@ namespace SuitProtocol
 		if (EngineMutationBlocked()) {
 			return;
 		}
-		player->SetActorValue(*_hideHelmetAV, a_sealed ? 0.0f : 1.0f);
+		const auto previousOwnership = _presentation.Snapshot();
+		const auto values = _presentation.Present(a_sealed, _canHideHelmet);
+		// Publish before writes, so a save during the cue retains their ownership.
+		if (!PresentationPersistence::Publish(HelmetPresentation::WriteSnapshot(
+			previousOwnership, _presentation.Snapshot()), _presentationEpoch)) return;
+		const bool wroteValues = values.hideInBreathable != _presentationValues.hideInBreathable ||
+			values.forceHide != _presentationValues.forceHide;
+		if (values.hideInBreathable != _presentationValues.hideInBreathable) {
+			player->SetActorValue(*_hideHelmetAV, values.hideInBreathable ? 1.0F : 0.0F);
+		}
+		if (EngineMutationBlocked()) return;
+		if (values.forceHide != _presentationValues.forceHide) {
+			player->SetActorValue(*_forceHideHelmetAV, values.forceHide ? 1.0F : 0.0F);
+		}
+		_presentationValues = values;
+		(void) PresentationPersistence::Publish(_presentation.Snapshot(), _presentationEpoch);
+		_observedVisualSealed = !values.forceHide && !(values.hideInBreathable && _canHideHelmet);
+		const bool changed = _lastVisualSealed != a_sealed;
 		_lastVisualSealed = a_sealed;
-		REX::DEBUG("[Runtime] helmet presentation -> {}", a_sealed ? "SEALED" : "UNSEALED");
+		if (changed) REX::DEBUG("[Runtime] helmet presentation -> {}", a_sealed ? "SEALED" : "UNSEALED");
 		// Catch synchronous hair exposure during the actor-value handoff.
-		if (_hairVisibility.Suppressed()) {
+		if ((changed || wroteValues) && (_hairVisibility.Suppressed() || _hairVisibility.FadeAlpha() < 1.0F)) {
 			TickHairVisibility(false);
 			// The new native helmet state owns scalp/hood visibility. Do not
 			// restore the saved helmet-off appearance while that update settles.
-			if (a_sealed && !EngineMutationBlocked()) _hairVisibility.HandOffToHelmet();
+			// Idle maintenance must not consume the pre-commit hair cue window.
+			if (changed && a_sealed && !EngineMutationBlocked()) _hairVisibility.HandOffToHelmet();
 		}
 	}
 
 	void StarfieldRuntime::SetHairSuppressed(bool a_suppressed)
 	{
 		_hairVisibility.SetSuppressed(a_suppressed);
+		TickHairVisibility(false);
+	}
+
+	void StarfieldRuntime::SetHairFade(float a_target, float a_seconds)
+	{
+		// A restore requested while the helmet is presented sealed waits for
+		// the native helmet to cover the hair instead of fading it in visibly.
+		_hairVisibility.SetFade(a_target, a_seconds, _lastVisualSealed);
 		TickHairVisibility(false);
 	}
 
@@ -902,6 +1007,9 @@ namespace SuitProtocol
 
 	void StarfieldRuntime::TickHairVisibility(bool a_loading)
 	{
+#ifdef SUIT_PROTOCOL_HAIR_FADE_PROBE
+		if (!EngineMutationBlocked() && !a_loading && !IsLoading()) _hairVisibility.PollProbe();
+#endif
 		if (!_hairVisibility.HasWork()) return;
 		FrameProfiler::Scope scope{ GetFrameProfiler(), PerfZone::kHairUpdate };
 		if (EngineMutationBlocked()) return;

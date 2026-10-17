@@ -1,0 +1,81 @@
+# Background deferral acceptance
+
+These files drive real game behavior through the canonical harness console
+mailbox. They do not use keyboard, mouse, console UI, or focus commands.
+Read `C:\Modding\Starfield\OSF Test Harness\AGENTS.md` and `BACKGROUND.md`
+before running. Coordinate the shared local test slot first.
+
+Use PowerShell 7. Build the current DLL/core tests as described in the root
+README. `tools/Test-Arrival.ps1` owns the separate **Suit Protocol Arrival
+Testing** MO2 profile, private Settings values, per-run save directory, and
+PID/creation-time handshake. Prepare it once with `-Action Prepare`; inspect
+existing private state instead of recreating it. A fresh start restores the
+pinned QASmoke save with the fitted Constellation helmet and Automatic mode.
+
+Compile the test helper into a build directory, with OSF's public Papyrus API:
+
+```powershell
+$sourceDir = Join-Path $PWD 'test\game'
+$outDir = Join-Path $PWD 'build\deferral-acceptance\Scripts'
+New-Item -ItemType Directory -Force $outDir | Out-Null
+$compiler = 'C:\Program Files (x86)\Steam\steamapps\common\Starfield\Tools\Papyrus Compiler\PapyrusCompiler.exe'
+$imports = "$sourceDir;C:\Modding\Starfield\OSF Animation\dist\Scripts\Source;C:\Modding\Starfield\PapyrusSource"
+& $compiler $sourceDir "-i=$imports" "-o=$outDir" '-f=C:\Modding\Starfield\PapyrusSource\Starfield_Papyrus_Flags.flg' -all
+```
+
+With Starfield closed, stage only `SuitProtocolAcceptance.pex` into the owned
+`Suit Protocol Arrival - Output\Scripts` mod. Record its exact destination and
+SHA-256 in `build/deferral-acceptance/helper-manifest.json`; refuse to overwrite
+an unrelated file. Never install this helper in the production payload.
+
+```powershell
+.\tools\Test-Arrival.ps1 -Action Start -DeployBuild
+.\test\game\Run-Deferrals.ps1
+```
+
+The scenario requires a fresh loaded QASmoke fixture and zero fallback count.
+It records `deferral-results.json`, timestamped protocol observations, its own
+source, and three background captures in the current run's artifact directory.
+It verifies weapon deferral, holster recovery, the five-second timeout, competing
+OSF scene recovery, a post-head-cue manual countermand, area override reset, and
+unfitted-helmet fallback. Inspect the captures and final log as well as assertions.
+Record the helper/build manifests and owned launcher identity alongside them.
+
+Afterward, use `Test-Arrival.ps1 -Action Stop -Outcome passed|failed|blocked`
+with a scoped result message. Retain failed runs. Once the recorded game has
+stopped, verify the helper destination is inside the private output mod and its
+hash still matches the manifest, then remove only that test helper. Confirm the
+owned launcher exited and release the shared test slot. A harness stop does not
+establish graceful in-game quit.
+
+Preference changes are controlled policy stimuli, not natural arrival tests.
+Do not simulate a deferred reversal by writing zero to B120B while Suit already
+owns zero: that is the same presentation value and does not change the stored
+preference. The retained failed-stimulus run `20261017-040139-281` documents this.
+Actual door reversal, physical hotkey dispatch, locomotion, and continuous visual
+quality remain separate acceptance checks.
+
+## Actual Cydonia door reversal
+
+`Run-DoorReversal.ps1` starts from a fresh QASmoke session with the same private
+helper staged. It prepares Cydonia, exits through `002B3BC7`, draws the Eon, and
+enters through `002DC7E0`. After observing pending removal it immediately
+activates the exit door, checks the exposed endpoint, holsters, waits longer
+than the configured timeout, and returns inside to verify normal removal.
+The hiding preference is enabled once during setup and left unchanged during
+all door traversals. It records separate `door-reversal-*` evidence.
+
+```powershell
+.\tools\Test-Arrival.ps1 -Action Start
+.\test\game\Run-DoorReversal.ps1 -ExpectedTimeoutSeconds 5
+```
+
+The parameter verifies the loaded setting; it does not change the setting.
+The scenario waits for the arrival fade to finish before asserting the weapon
+blocker, then immediately reverses. It also checks that the return logs contain
+the `LOADING` presentation guard, no instant fallback, and no logged unseal;
+`door-return-transit.json` records the elapsed time and the relevant log interval.
+Use the default five-second setting for regression acceptance. The earlier
+five-second failure and private twenty-second workaround remain historical
+evidence; increasing the wait is no longer the intended way to pass this test.
+Use the same owned-session stop, helper cleanup, and slot release procedure above.

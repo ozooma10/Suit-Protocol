@@ -3,6 +3,7 @@
 #include "Config.h"
 #include "Core/EnvironmentEvidenceTracker.h"
 #include "Core/HelmetProfiles.h"
+#include "Core/HelmetPresentation.h"
 #include "Integration/HairVisibility.h"
 
 #include <chrono>
@@ -31,8 +32,12 @@ namespace SuitProtocol
 		void LogEnvironmentDiagnostics(const EnvironmentProbe& a_probe) const;
 
 		[[nodiscard]] bool VisualSealed() const override;
+		void RefreshHelmetPresentation();
+		void MaintainHelmetPresentation();
+		[[nodiscard]] std::optional<bool> VanillaSealed() const { return _vanillaSealed; }
 		void SetVisualSealed(bool a_sealed) override;
 		void SetHairSuppressed(bool a_suppressed) override;
+		void SetHairFade(float a_target, float a_seconds) override;
 		void TickHairVisibility(bool a_loading);
 		void ResetHairVisibilityForLoad();
 		[[nodiscard]] std::int32_t StartTransition(
@@ -78,10 +83,10 @@ namespace SuitProtocol
 		};
 
 
-		// Vanilla's hide value (1 = hidden), or nullopt when the read faulted
+		// A cosmetic preference/override value, or nullopt when the read faulted
 		// because the engine was rebuilding the value's cache.
 		[[nodiscard]] std::optional<float> ReadHideActorValue(
-			RE::PlayerCharacter& a_player) const;
+			RE::PlayerCharacter& a_player, RE::ActorValueInfo* a_value = nullptr) const;
 
 		void LoadHelmetProfiles();
 		void ResolveHelmetProfiles();
@@ -117,6 +122,16 @@ namespace SuitProtocol
 		Settings                       _settings;
 		bool                           _gameVersionVerified{ false };
 		RE::ActorValueInfo*            _hideHelmetAV{ nullptr };
+		RE::ActorValueInfo*            _forceHideHelmetAV{ nullptr };
+		RE::BGSConditionForm*          _helmetHideCondition{ nullptr };
+		RE::TESConditionItem*          _helmetBreathableItem{ nullptr };
+		RE::TESConditionItem*          _helmetHazardItem{ nullptr };
+		HelmetPresentation             _presentation;
+		HelmetPresentation::Values     _presentationValues;
+		std::optional<bool>             _vanillaSealed;
+		bool                           _canHideHelmet{ false };
+		bool                           _observedVisualSealed{ true };
+		std::uint32_t                  _presentationEpoch{};
 		RE::BGSKeyword*                _notSealedEnvironmentKeyword{ nullptr };
 		RE::BGSConditionForm*          _breathableAtmosphereCondition{ nullptr };
 		RE::BGSKeyword*                _spacesuitHelmetKeyword{ nullptr };
