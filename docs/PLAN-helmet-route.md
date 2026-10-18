@@ -18,7 +18,7 @@ Manual mode, and vanilla automatic helmet hiding off:
 
 - [ ] Settings loads the schema, saves a binding, and dispatches once per press.
 - [x] Three complete head -> hand -> pause -> hip -> hand -> head cycles without lost or duplicate helmets. Passed in the 2026-10-16 QASmoke performance/lifecycle run; fine motion quality remains separate.
-- [ ] Inspect current Lin head swaps F63 off/F71 on, equip prop cleanup F73, hip swap F16, and hip settle. The 2026-10-17 candidate omits temporary hair/hood windows; inspect hair clearance and the native appearance swaps.
+- [ ] Inspect current Lin head swaps F63 off/F71 on, equip prop cleanup F73, hip swap F16, and hip settle. The current 2026-10-17 candidate combines native Hat/HideEar compression with the hair-only fade; no temporary hood. Male/female contact bursts were inspected, but all-angle clearance and motion acceptance remain open.
 - [ ] Countermand before head swap, during held pause, and while stowing; each resolves correctly.
 - [ ] Repeat looking up/down/sideways and on both player body rigs.
 - [ ] Menu, weapon draw, and another OSF scene interrupt safely and leave the toggle usable.
@@ -27,6 +27,12 @@ Manual mode, and vanilla automatic helmet hiding off:
 
 The milestone is accepted after these live checks. Build/test/deployment success
 alone does not establish geometry or animation feel.
+
+The final 2026-10-17 hair candidate additionally passed background face-data
+replacement, active interruption, save/load during compression, a fresh post-load
+cycle, clean endpoints and normal quit. This covers those targeted lifecycle
+paths; it does not close the broader interactive checklist. See
+[current hair evidence](IMPLEMENTATION_STATUS.md#native-hair-compression-plus-fade-2026-10-17).
 
 The 2026-10-16 performance/lifecycle run passed a quickload 1.589 seconds into
 equip and restoration of separate sealed/stowed saves. Those cases cover part
@@ -41,7 +47,7 @@ interruption are still separate checks. Evidence:
 - [x] Vanilla's hiding preference plus environment conditions trigger removal/equip independently of cosmetic overrides.
 - [x] The DESIGN.md deferral list, a bounded timeout, and a silent instant fallback.
 - [x] Manual override, countermand, failure, and world-reset paths stay the floor.
-- [x] Native build and all 100 current core test groups pass, including preference ownership/save restoration, saves between cosmetic writes, natural-policy round trips, and default-timeout door reversal.
+- [x] Native build and all 103 current core test groups pass, including preference ownership/save restoration, saves between cosmetic writes, natural-policy round trips, default-timeout door reversal, and hair compression timing/cleanup.
 
 In-game acceptance: deploy with Starfield closed. Use Automatic mode with
 vanilla automatic helmet hiding on, the Constellation helmet, third person, and

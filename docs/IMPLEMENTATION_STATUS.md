@@ -6,7 +6,60 @@ step 2, below). This is a local candidate, not a published release. Focused live
 performance/equipment/save-load testing passed below; full gameplay and motion
 presentation acceptance remain separate.
 
-## Hair-only fade local test build (2026-10-17)
+## Native hair compression plus fade (2026-10-17)
+
+The current local candidate adds Starfield's authored **Hat/HideEar morphs** to
+the hair fade below. Equip compresses earlier (F24 to 0.25 over 0.30 s, F33 to
+1.0 over 0.25 s). Removal holds full compression from F62, relaxes to 0.25 at
+F96 over 0.30 s, and releases at F105 over 0.60 s. Both contact variants match.
+The opacity cues remain unchanged: the comparison without them still showed
+rear hair crossing the helmet at seating, so compression alone is insufficient.
+
+`HairCompression` publishes an eased amount and the current player's retained
+face-data identity from Animation's frame drain. Five verified native recompute
+call sites apply the two channels after vanilla, under the existing native lock.
+The native equipment weights remain the floor; equipment source bits and other
+morph channels are untouched. An assembly bridge preserves the native caller's
+internal register contract. Exact 1.16.244 address/call fences disable compression
+if the contract differs. The earlier raw-write probes are not enabled in this build.
+
+Replacement face data inherits the current amount. Release stays published until
+the native producer acknowledges zero, then relinquishes the retained object.
+World reset revokes publication immediately and releases references in the frame
+drain without writing retired face data. See [DEVELOPMENT.md](DEVELOPMENT.md).
+
+Validation on the final DLL and scene, background commands only, with captures
+inspected, in `build/arrival-acceptance/artifacts/20261017-214239-389-SuitProtocolArrival/`:
+
+- Male and female Viking Braids equip/removal: 28-frame bursts in each direction,
+  fractional/full producer readback, restored native morphs and clean endpoints.
+- Viking Braids to Dreadlocks during compression: distinct live face-data bindings
+  and normal restoration. Active interruption released compression and restored it.
+- Saved during compression, loaded that save during another active compression,
+  then completed a fresh cycle on new face data. Final hair suppression, retained
+  visibility bits and hood overrides were zero; no active/pending scene remained.
+- Normal `qqq` exit observed. The private DLL/PDB/scene were restored to their
+  original hashes. Original scenario failures from an incorrect log label and
+  singleton file-list handling remain in the evidence; corrected readback and the
+  resumed save/load scenario establish the corresponding passes.
+- Native build and all **103 core test groups** pass. Frame-service telemetry over
+  47,341 ticks averaged 0.0334 ms with no ticks at least 4 ms; this does **not**
+  separately time the native morph hooks or establish an FPS result.
+
+Deployed with Starfield closed to `C:\Modding\Starfield\MO2\mods\Suit Protocol`:
+DLL `501B226CDF4013B8466567C2BB1E1A280C51A35B0073CB3823E772DA68CDDD3A`, PDB
+`81A5F8377E2B59EF93DD26E48C1F90C7D6ED805082745EFE63AC2AE2A742D1A2`, scene
+`482019582D4457E3A274D7434948FB8F966075F376A84F1AEFFAA421B1F8F5E8`.
+All 20 other production files retained their hashes. Previous payloads are in
+`build/deployment-backups/20261017-175356-pre-hair-compression/`; the receipt is
+`build/hair-compression-native/deployment.json` and is copied into the live run.
+This is an uncommitted working-tree candidate, not a published release.
+
+Still open: modded/very long hair, first-person, other helmets, locomotion and
+physical controller acceptance. The captured third-person samples do not establish
+all-angle clearance. Door/deferral tests below predate this change and were not rerun.
+
+## Hair-only fade local test build (2026-10-17, superseded)
 
 Scalp hair now dissolves around helmet contact instead of clipping through the
 moving shell. The temporary hood stays off. This supersedes the hair-visible
