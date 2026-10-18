@@ -1000,9 +1000,15 @@ namespace SuitProtocol
 		TickHairVisibility(false);
 	}
 
+	void StarfieldRuntime::SetHairCompression(float a_target, float a_seconds)
+	{
+		_hairCompression.SetTarget(a_target, a_seconds);
+	}
+
 	void StarfieldRuntime::ResetHairVisibilityForLoad()
 	{
 		_hairVisibility.ResetForLoad();
+		_hairCompression.ResetForLoad();
 #ifdef SUIT_PROTOCOL_HAIR_COMPRESS_PROBE
 		_hairCompressProbe.ResetForLoad();
 		_hairHatProbe.ResetForLoad();
@@ -1027,15 +1033,17 @@ namespace SuitProtocol
 			}
 		}
 #endif
-		if (!_hairVisibility.HasWork()) return;
+		if (!_hairVisibility.HasWork() && !_hairCompression.HasWork()) return;
 		FrameProfiler::Scope scope{ GetFrameProfiler(), PerfZone::kHairUpdate };
 		if (EngineMutationBlocked()) return;
 		if (a_loading || IsLoading()) {
 			_hairVisibility.ResetForLoad();
+			_hairCompression.ResetForLoad();
 			return;
 		}
 		if (!_sceneGraphProxySupported) return;
 		auto root = ResolvePlayerRoot();
+		_hairCompression.Tick(root);
 		auto* player = RE::PlayerCharacter::GetSingleton();
 		if (!root || !player || EngineMutationBlocked()) return;
 		_hairVisibility.Tick(root, player->GetNPC(), ResolveEquippedHelmet());

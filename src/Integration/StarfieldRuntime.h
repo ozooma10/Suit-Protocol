@@ -5,6 +5,7 @@
 #include "Core/HelmetProfiles.h"
 #include "Core/HelmetPresentation.h"
 #include "Integration/HairVisibility.h"
+#include "Integration/HairCompression.h"
 #include "Integration/HairCompressProbe.h"
 #include "Integration/HairHatProbe.h"
 
@@ -40,6 +41,7 @@ namespace SuitProtocol
 		void SetVisualSealed(bool a_sealed) override;
 		void SetHairSuppressed(bool a_suppressed) override;
 		void SetHairFade(float a_target, float a_seconds) override;
+		void SetHairCompression(float a_target, float a_seconds) override;
 		void TickHairVisibility(bool a_loading);
 		void ResetHairVisibilityForLoad();
 		[[nodiscard]] std::int32_t StartTransition(
@@ -146,6 +148,7 @@ namespace SuitProtocol
 		mutable std::int8_t            _hideValueFastPath{ 0 };
 		mutable std::uint32_t          _hideValueFaults{ 0 };
 		HairVisibility                 _hairVisibility;
+		HairCompression                _hairCompression;
 #ifdef SUIT_PROTOCOL_HAIR_COMPRESS_PROBE
 		HairCompressProbe              _hairCompressProbe;
 		HairHatProbe                   _hairHatProbe;

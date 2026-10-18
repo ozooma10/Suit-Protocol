@@ -64,6 +64,7 @@ target("Suit Protocol")
 
     add_packages("nlohmann_json")
     add_files("src/**.cpp")
+    add_files("src/Integration/HairCompressionThunk.asm")
     add_headerfiles("src/**.h")
     add_includedirs("src")
     set_pcxxheader("src/pch.h")

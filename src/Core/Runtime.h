@@ -18,6 +18,9 @@ namespace SuitProtocol
 		virtual void SetHairSuppressed(bool a_suppressed) = 0;
 		// Render-only scalp-hair opacity, eased to a_target over a_seconds.
 		virtual void SetHairFade(float a_target, float a_seconds) = 0;
+		// Render-only scalp-hair compression (0 relaxed, 1 fully compressed), eased
+		// to a_target over a_seconds. Runtimes without support ignore it.
+		virtual void SetHairCompression(float a_target, float a_seconds) = 0;
 
 		[[nodiscard]] virtual std::int32_t StartTransition(
 			const Request& a_request) = 0;

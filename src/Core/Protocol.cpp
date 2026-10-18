@@ -255,6 +255,7 @@ namespace SuitProtocol
 		if (a_context.loading) {
 			_runtime.SetHairSuppressed(false);
 			_runtime.SetHairFade(1.0F, 0.0F);
+			_runtime.SetHairCompression(0.0F, 0.0F);
 			EndHelmetHold(false);
 			_manualOverride.reset();
 			_pending.reset();
@@ -469,6 +470,20 @@ namespace SuitProtocol
 			_runtime.SetHairFade(0.0F, 0.0F);
 		} else if (a_cue == "suitprotocol.hair.fade_in") {
 			_runtime.SetHairFade(1.0F, kHairFadeInSeconds);
+		} else if (a_cue == "suitprotocol.hair.compress_approach") {
+			// Equip: begin pressing as the shell approaches the hair.
+			_runtime.SetHairCompression(kHairCompressPartial, kHairCompressPartialSeconds);
+		} else if (a_cue == "suitprotocol.hair.compress") {
+			// Equip: fully pressed by contact.
+			_runtime.SetHairCompression(1.0F, kHairCompressSeconds);
+		} else if (a_cue == "suitprotocol.hair.compress_hidden") {
+			// Removal: compress under the worn helmet so hair reappears pressed.
+			_runtime.SetHairCompression(1.0F, 0.0F);
+		} else if (a_cue == "suitprotocol.hair.relax_partial") {
+			// Removal: ease most of the press off as the shell clears the hair.
+			_runtime.SetHairCompression(kHairCompressPartial, kHairCompressPartialSeconds);
+		} else if (a_cue == "suitprotocol.hair.relax") {
+			_runtime.SetHairCompression(0.0F, kHairRelaxSeconds);
 		} else if (a_cue == "suitprotocol.hair.hide") {
 			_runtime.SetHairSuppressed(true);
 		} else if (a_cue == "suitprotocol.hair.release") {
@@ -502,6 +517,7 @@ namespace SuitProtocol
 	{
 		_runtime.SetHairSuppressed(false);
 		_runtime.SetHairFade(1.0F, kHairFadeInSeconds);
+		_runtime.SetHairCompression(0.0F, kHairRelaxSeconds);
 		_runtime.SetVisualSealed(IsSealed(a_target));
 		_runtime.SetStowedHelmetVisible(
 			a_restoreStow && a_target == TargetState::kUnsealed);
@@ -515,6 +531,7 @@ namespace SuitProtocol
 	{
 		_runtime.SetHairSuppressed(false);
 		_runtime.SetHairFade(1.0F, kHairFadeInSeconds);
+		_runtime.SetHairCompression(0.0F, kHairRelaxSeconds);
 		_runtime.SetVisualSealed(a_snapshot.visualSealed);
 		_runtime.SetStowedHelmetVisible(a_snapshot.stable == TargetState::kUnsealed);
 		_stable = a_snapshot.stable;
@@ -605,6 +622,7 @@ namespace SuitProtocol
 	{
 		_runtime.SetHairSuppressed(false);
 		_runtime.SetHairFade(1.0F, kHairFadeInSeconds);
+		_runtime.SetHairCompression(0.0F, kHairRelaxSeconds);
 		EndHelmetHold(true);
 		std::optional<Request> retry;
 		if (_active && !_active->committed && !_active->holdingHelmet &&
@@ -651,6 +669,7 @@ namespace SuitProtocol
 	{
 		_runtime.SetHairSuppressed(false);
 		_runtime.SetHairFade(1.0F, kHairFadeInSeconds);
+		_runtime.SetHairCompression(0.0F, kHairRelaxSeconds);
 		EndHelmetHold(false);
 		if (_active) {
 			Abort(false);
