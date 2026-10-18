@@ -30,6 +30,12 @@ option("hair_fade_probe")
     set_description("Enable the private hair fade request-file probe")
 option_end()
 
+option("hair_compress_probe")
+    set_default(false)
+    set_showmenu(true)
+    set_description("Enable the private hair morph and faceBone request-file probes")
+option_end()
+
 add_rules("mode.debug", "mode.releasedbg")
 add_rules("plugin.vsxmake.autoupdate")
 add_requires("nlohmann_json 3.11.3")
@@ -42,6 +48,9 @@ target("Suit Protocol")
     add_deps("commonlibsf")
     if has_config("hair_fade_probe") then
         add_defines("SUIT_PROTOCOL_HAIR_FADE_PROBE")
+    end
+    if has_config("hair_compress_probe") then
+        add_defines("SUIT_PROTOCOL_HAIR_COMPRESS_PROBE")
     end
 
     on_load(function(target)

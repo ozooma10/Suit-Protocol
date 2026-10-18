@@ -5,6 +5,8 @@
 #include "Core/HelmetProfiles.h"
 #include "Core/HelmetPresentation.h"
 #include "Integration/HairVisibility.h"
+#include "Integration/HairCompressProbe.h"
+#include "Integration/HairHatProbe.h"
 
 #include <chrono>
 #include "Core/Runtime.h"
@@ -144,6 +146,10 @@ namespace SuitProtocol
 		mutable std::int8_t            _hideValueFastPath{ 0 };
 		mutable std::uint32_t          _hideValueFaults{ 0 };
 		HairVisibility                 _hairVisibility;
+#ifdef SUIT_PROTOCOL_HAIR_COMPRESS_PROBE
+		HairCompressProbe              _hairCompressProbe;
+		HairHatProbe                   _hairHatProbe;
+#endif
 		bool                           _sceneGraphProxySupported{ false };
 		bool                           _stowedHelmetDesired{ false };
 		std::uint16_t                  _stowedRetryFrames{ 0 };

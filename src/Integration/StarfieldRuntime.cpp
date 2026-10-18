@@ -1003,12 +1003,29 @@ namespace SuitProtocol
 	void StarfieldRuntime::ResetHairVisibilityForLoad()
 	{
 		_hairVisibility.ResetForLoad();
+#ifdef SUIT_PROTOCOL_HAIR_COMPRESS_PROBE
+		_hairCompressProbe.ResetForLoad();
+		_hairHatProbe.ResetForLoad();
+#endif
 	}
 
 	void StarfieldRuntime::TickHairVisibility(bool a_loading)
 	{
 #ifdef SUIT_PROTOCOL_HAIR_FADE_PROBE
 		if (!EngineMutationBlocked() && !a_loading && !IsLoading()) _hairVisibility.PollProbe();
+#endif
+#ifdef SUIT_PROTOCOL_HAIR_COMPRESS_PROBE
+		if (a_loading || IsLoading()) {
+			_hairCompressProbe.ResetForLoad();
+			_hairHatProbe.ResetForLoad();
+		} else if (!EngineMutationBlocked() && _sceneGraphProxySupported) {
+			_hairCompressProbe.Poll();
+			_hairHatProbe.Poll();
+			if (auto root = ResolvePlayerRoot()) {
+				_hairCompressProbe.Tick(root);
+				_hairHatProbe.Tick(root);
+			}
+		}
 #endif
 		if (!_hairVisibility.HasWork()) return;
 		FrameProfiler::Scope scope{ GetFrameProfiler(), PerfZone::kHairUpdate };
