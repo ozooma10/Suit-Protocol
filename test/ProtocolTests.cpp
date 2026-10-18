@@ -1797,7 +1797,12 @@ namespace
 						if (id == (removing ? "suitprotocol.helmet.hide_head" : "suitprotocol.helmet.show_head")) {
 							// Contact happens with the scalp hair already faded out.
 							CHECK(runtime.hairFade == 0.0F);
+							CHECK(runtime.hairCompression == 1.0F);
 						}
+						if (id == "suitprotocol.hair.compress_approach") CHECK(frame < 33);
+						if (id == "suitprotocol.hair.compress") CHECK(frame <= 33);
+						if (id == "suitprotocol.hair.relax_partial") CHECK(frame >= 96);
+						if (id == "suitprotocol.hair.relax") CHECK(frame >= 105);
 						protocol.OnCue(handle, id);
 						// Hair fades by opacity only: no temporary scalp culling and
 						// no fitted hood reveal is armed.
@@ -1810,6 +1815,7 @@ namespace
 			protocol.OnSceneEnd(handle, true);
 			CHECK(!runtime.hairSuppressed);
 			CHECK(runtime.hairFade == 1.0F);
+			CHECK(runtime.hairCompression == 0.0F);
 			CHECK(runtime.visualSealed == !removing);
 			const auto fades = std::vector<std::string>(
 				std::ranges::find_if(runtime.events, [](const auto& e) { return e.starts_with("hair:fade:"); }),

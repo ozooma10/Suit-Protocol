@@ -90,6 +90,14 @@
           ],
           "cue": [
             {
+              "atFrame": 24,
+              "id": "suitprotocol.hair.compress_approach"
+            },
+            {
+              "atFrame": 33,
+              "id": "suitprotocol.hair.compress"
+            },
+            {
               "atFrame": 59,
               "id": "suitprotocol.hair.fade_out"
             },
@@ -151,6 +159,14 @@
               "id": "suitprotocol.stow.suspend"
             },
             {
+              "atFrame": 24,
+              "id": "suitprotocol.hair.compress_approach"
+            },
+            {
+              "atFrame": 33,
+              "id": "suitprotocol.hair.compress"
+            },
+            {
               "atFrame": 59,
               "id": "suitprotocol.hair.fade_out"
             },
@@ -205,6 +221,10 @@
               "id": "suitprotocol.hair.fade_hidden"
             },
             {
+              "atFrame": 62,
+              "id": "suitprotocol.hair.compress_hidden"
+            },
+            {
               "atFrame": 63,
               "id": "suitprotocol.audio.unseal"
             },
@@ -219,6 +239,14 @@
             {
               "atFrame": 67,
               "id": "suitprotocol.hair.fade_in"
+            },
+            {
+              "atFrame": 96,
+              "id": "suitprotocol.hair.relax_partial"
+            },
+            {
+              "atFrame": 105,
+              "id": "suitprotocol.hair.relax"
             }
           ]
         },
@@ -313,6 +341,10 @@
               "id": "suitprotocol.hair.fade_hidden"
             },
             {
+              "atFrame": 62,
+              "id": "suitprotocol.hair.compress_hidden"
+            },
+            {
               "atFrame": 63,
               "id": "suitprotocol.audio.unseal"
             },
@@ -327,6 +359,14 @@
             {
               "atFrame": 67,
               "id": "suitprotocol.hair.fade_in"
+            },
+            {
+              "atFrame": 96,
+              "id": "suitprotocol.hair.relax_partial"
+            },
+            {
+              "atFrame": 105,
+              "id": "suitprotocol.hair.relax"
             }
           ]
         },
