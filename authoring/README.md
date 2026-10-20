@@ -197,3 +197,33 @@ the transform.
 
 The [2026-10-20 base-game findings](../docs/HELMET_FIT_SURVEY.md) record the
 completed 63-record survey, distinct-pair statistics and remaining limitations.
+
+### Shipping verified model alignment
+
+`helmet-model-fits.json` retains the 19 exact male model pairs, their measured
+head transforms, residuals and input hashes. It contains no game geometry.
+`build_helmet_model_fits.py` generates the native lookup header and the 95 fitted
+scene variants from that source and the current base scene document:
+
+```powershell
+python authoring/build_helmet_model_fits.py
+python authoring/build_helmet_model_fits.py --check
+python -m unittest discover -s test -p test_helmet_model_fits.py -v
+python authoring/verify_helmet_model_fits.py --mesh-converter $converter
+```
+
+The last command needs the original local assets and checks the shipped scene
+transforms against their actual vertices. The other checks need only numpy.
+Regenerate whenever base scenes or cues change; the native core suite also
+verifies that every generated variant preserves the complete base scene.
+
+To refresh measurements deliberately, pass `--survey
+build/helmet-fit-survey/report.json --manifest
+authoring/local/helmets-base-game.json` to the generator. Import accepts only
+exact vertex fits with a maximum residual of 0.1 mm and at least 100 rigid
+vertices. Approximate results cannot be promoted by this path.
+
+`inspect_helmet_fit.py --mesh-converter $converter --plot` investigates Mark I,
+checking its outliers against all ground triangles and saving the numeric
+report and projection plot under `build/helmet-fit-survey/mark1`. The resulting
+surface mismatch keeps Mark I out of the shipped table.

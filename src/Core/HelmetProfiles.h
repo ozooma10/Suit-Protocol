@@ -46,15 +46,14 @@ namespace SuitProtocol
         bool HasHandoff() const noexcept { return handoff.node == stow.node && (handoffHoldMs > 0 || handoffSettleMs > 0); }
     };
 
-    // The shipped `default` block was fitted to the vanilla Constellation Space
-    // Helmet only. Any other helmet needs its own `profiles` entry before
-    // automatic motion plays; until then it gets the vanilla instant swap.
-    // Broad helmet fitting will widen this.
+    // Preserve the existing Constellation compatibility fallback. Additional
+    // helmets qualify through an exact ground/worn model match or an explicit
+    // user profile. An explicit unsupported/integrated profile always vetoes.
     inline constexpr std::uint32_t kDefaultProfileFittedHelmet{ 0x001E2B17 };
 
-    inline bool HasFittedProfile(std::uint32_t formID, const HelmetProfile* explicitProfile) noexcept
+    inline bool HasFittedProfile(std::uint32_t formID, const HelmetProfile* explicitProfile, bool verifiedModel = false) noexcept
     {
-        return explicitProfile ? explicitProfile->SupportsProxy() : formID == kDefaultProfileFittedHelmet;
+        return explicitProfile ? explicitProfile->SupportsProxy() : verifiedModel || formID == kDefaultProfileFittedHelmet;
     }
 
     class HelmetProfileSet

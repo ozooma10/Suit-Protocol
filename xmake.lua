@@ -126,7 +126,7 @@ target("suit-protocol-test")
     set_default(false)
     set_languages("c++23")
     add_packages("nlohmann_json")
-    add_files("src/Core/Protocol.cpp", "src/Core/HelmetProfiles.cpp",
+    add_files("src/Core/Protocol.cpp", "src/Core/HelmetProfiles.cpp", "src/Core/HelmetModelFits.cpp",
               "src/Core/EnvironmentEvidenceTracker.cpp",
               "src/Core/PlayerActivityTracker.cpp",
               "src/Core/MotionDeferralTracker.cpp",

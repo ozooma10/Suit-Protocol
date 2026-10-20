@@ -1,0 +1,1181 @@
+{
+  "schema": 1,
+  "reference": "Constellation, recomputed with align_helmet_contact.fit_head_from_ground",
+  "referenceHeadFromGround": [
+    [
+      -6.439019316301832e-05,
+      -0.40250033619469944,
+      0.915419835494652,
+      -0.0874734312872034
+    ],
+    [
+      -2.0934794929842424e-05,
+      0.9154198377343327,
+      0.40250033570691923,
+      -0.038461296063351726
+    ],
+    [
+      -0.9999999977078184,
+      6.752947833661924e-06,
+      -6.737032217453477e-05,
+      6.516261832399028e-06
+    ],
+    [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+    ]
+  ],
+  "sourcePluginSha256": "1dabed00c3f4282dd3bb54d2e9601e40b577d8742d078b7ccef203adbfef0da7",
+  "scope": "Base-game male model pairs; no female fallback or same-path replacement geometry validation.",
+  "fits": [
+    {
+      "id": "e2001f76ba3b",
+      "ground": "clothes/spacesuit_assault_01/spacesuit_assault_helmet_01_go.nif",
+      "worn": "clothes/spacesuit_assault_01/spacesuit_assault_helmet_01_m.nif",
+      "sex": "male",
+      "method": "exact",
+      "maxResidualMm": 0.044427788356805845,
+      "rigidVertices": 8323,
+      "forms": [
+        "Spacesuit_Assault_Helmet_01_Cydonia",
+        "Spacesuit_Assault_Helmet_01_Cydonia_NOTPLAYABLE",
+        "Spacesuit_Assault_Helmet_01",
+        "Spacesuit_Assault_Helmet_01_NOTPLAYABLE"
+      ],
+      "groundNifSha256": "c0b73d5301aa80c961df5f38c39928bfc61f0882782632c6de43218760d13bb3",
+      "wornNifSha256": "d6249f6fb3cb739f3631259965edb5497ed912311e080f7593ba8460d4e29195",
+      "groundGeometry": {
+        "name": "Spacesuit_Assault_Helmet_01_GO:0",
+        "matPath": "Materials\\Clothes\\Spacesuit_Assault_01\\Spacesuit_Assault_Helmet_01.mat",
+        "mesh": "82d3198b238d3cd57b3e\\9d7ca21a4a1d7c42ed89",
+        "vertices": 11173
+      },
+      "wornGeometry": {
+        "name": "Spacesuit_Assault_Helmet_01_M:0",
+        "matPath": "Materials\\Clothes\\Spacesuit_Assault_01\\Spacesuit_Assault_Helmet_01.mat",
+        "mesh": "74ce67209ef5154206c3\\6bbc2019d0a185d5551d",
+        "vertices": 11173,
+        "rigidVertices": 8323
+      },
+      "groundMeshSha256": "fa30b4843f950b92cc02265c22885c4c8d6b23d5e90cb920b1edce95c6dd6b94",
+      "wornMeshSha256": "a0b14303bf3434a3207aa9477cfb316c442921709268e8b75f67e98daf61248c",
+      "headFromGround": [
+        [
+          -6.493932264665596e-05,
+          -0.4186176275983099,
+          0.9081625832673612,
+          -0.10459908302268865
+        ],
+        [
+          -2.2723759233521395e-05,
+          0.9081625855655406,
+          0.41861762703276484,
+          0.007964254828502484
+        ],
+        [
+          -0.9999999976332576,
+          6.547877260094303e-06,
+          -6.848802933956643e-05,
+          6.703409505819421e-06
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ]
+    },
+    {
+      "id": "c4e0ee4d1b5d",
+      "ground": "clothes/spacesuit_bountyhunter_01/spacesuit_bountyhunter_helmet_01_go.nif",
+      "worn": "clothes/spacesuit_bountyhunter_01/spacesuit_bountyhunter_helmet_01_m.nif",
+      "sex": "male",
+      "method": "exact",
+      "maxResidualMm": 0.0397520645755214,
+      "rigidVertices": 14205,
+      "forms": [
+        "SpaceSuit_BountyHunter_01_Helmet_NOTPLAYABLE",
+        "SpaceSuit_BountyHunter_01_Helmet"
+      ],
+      "groundNifSha256": "11434d194c0f86bc97da2c92b2c324e5991755b58a0ccb0a7f88a4b8eaa02781",
+      "wornNifSha256": "af0dd119a1cc8b856563526446653eb91f23b20cd8a828723ae232f2c8fb49fc",
+      "groundGeometry": {
+        "name": "SpaceSuit_BountyHunter_Helmet_01_GO:0",
+        "matPath": "Materials\\Clothes\\SpaceSuit_BountyHunter_01\\SpaceSuit_BountyHunter_Helmet_01.mat",
+        "mesh": "1ec1e79d5a5980ca2d6c\\bbf41753a4b2896fd9f7",
+        "vertices": 20242
+      },
+      "wornGeometry": {
+        "name": "SpaceSuit_BountyHunter_Helmet_01_M:0",
+        "matPath": "Materials\\Clothes\\SpaceSuit_BountyHunter_01\\SpaceSuit_BountyHunter_Helmet_01.mat",
+        "mesh": "3e4ab4ab62069da137a5\\97fac18d8f090ad8a811",
+        "vertices": 20242,
+        "rigidVertices": 14205
+      },
+      "groundMeshSha256": "5d84bd679354da9587ae1da7e5107751b2162c2c751a2d4078daa3edee25fbab",
+      "wornMeshSha256": "b882b237691f702c932236938bc03298560f5aa000fed0791a8c1474badfa27a",
+      "headFromGround": [
+        [
+          -6.45038324424503e-05,
+          -0.4101995444019219,
+          0.9119957947335675,
+          -0.09830843560957468
+        ],
+        [
+          -2.2753578243185848e-05,
+          0.9119957969968234,
+          0.41019954381057466,
+          -0.0054664016612869714
+        ],
+        [
+          -0.9999999976607655,
+          5.708274969010677e-06,
+          -6.816073150650237e-05,
+          6.449413378205016e-06
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ]
+    },
+    {
+      "id": "ef355945aae3",
+      "ground": "clothes/spacesuit_bountyhunter_02/spacesuit_bountyhunter_02_helmet_go.nif",
+      "worn": "clothes/spacesuit_bountyhunter_02/spacesuit_bountyhunter_02_helmet_m.nif",
+      "sex": "male",
+      "method": "exact",
+      "maxResidualMm": 0.04502800653054124,
+      "rigidVertices": 12079,
+      "forms": [
+        "SpaceSuit_BountyHunter_02_Helmet"
+      ],
+      "groundNifSha256": "d4ed8428611ed3145bd75ee5325444142ca360b02155eb352b48c11085396e3b",
+      "wornNifSha256": "1c40ae02ded7ec2b0a39d2f48ae40328f3f3effbcb4f74bd641fee5eecfc08d2",
+      "groundGeometry": {
+        "name": "Spacesuit_BountyHunter_02_Helmet_GO:0",
+        "matPath": "Materials\\Clothes\\SpaceSuit_BountyHunter_02\\SpaceSuit_BountyHunter_Helmet_02.mat",
+        "mesh": "4e692524fc7b03397f1c\\469d7a6224cdfa9b67ef",
+        "vertices": 14090
+      },
+      "wornGeometry": {
+        "name": "Spacesuit_BountyHunter_02_Helmet_M:0",
+        "matPath": "Materials\\Clothes\\SpaceSuit_BountyHunter_02\\SpaceSuit_BountyHunter_Helmet_02.mat",
+        "mesh": "7271f319e96f8065438b\\1a82e9b40e8e8d27e1ef",
+        "vertices": 14090,
+        "rigidVertices": 12079
+      },
+      "groundMeshSha256": "acf847a2176a1957096ffc55590d349bd71a9c6a6f326d57dd9605a98f359e7d",
+      "wornMeshSha256": "dc61e89e18c39128a9d5045b4c16e2bc7c7830469ad9bc2d95960c323629f3c0",
+      "headFromGround": [
+        [
+          -6.391606490054623e-05,
+          -0.4022648465023205,
+          0.915523341692172,
+          -0.08854760581937725
+        ],
+        [
+          -2.1439632362640085e-05,
+          0.9155233439030734,
+          0.402264845976972,
+          -0.0389070778153641
+        ],
+        [
+          -0.9999999977275398,
+          6.082702137454066e-06,
+          -6.714105988818777e-05,
+          6.649305336139974e-06
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ]
+    },
+    {
+      "id": "bc78f6cee2e0",
+      "ground": "clothes/spacesuit_constellation/brokenconstellationhelmet01.nif",
+      "worn": "clothes/spacesuit_constellation/spacesuit_constellation_helmet_broken.nif",
+      "sex": "male",
+      "method": "exact",
+      "maxResidualMm": 0.06895231458152953,
+      "rigidVertices": 32465,
+      "forms": [
+        "Spacesuit_Constellation_Helmet_Broken_01"
+      ],
+      "groundNifSha256": "e465fbf7dfa01af72f63bc3765eb852f87674583e9bbd7109ee7df528e24a608",
+      "wornNifSha256": "08fde0b0805e8913f2a1a453651b1cabb2d11cd440479d49faae4f9f6ed7bc96",
+      "groundGeometry": {
+        "name": "conhelm8_low:0",
+        "matPath": "Materials\\Clothes\\Spacesuit_Constellation\\Spacesuit_Constellation_Helmet02.mat",
+        "mesh": "3c3663a824f76607c2a9\\6d58893458b70f1373db",
+        "vertices": 39708
+      },
+      "wornGeometry": {
+        "name": "SpaceSuit_Constellation_Helmet_Broken:0",
+        "matPath": "Materials\\Clothes\\Spacesuit_Constellation\\Spacesuit_Constellation_Helmet02.mat",
+        "mesh": "ce1e2439daa0794aa93b\\601bee7437c49d4e5931",
+        "vertices": 39708,
+        "rigidVertices": 32465
+      },
+      "groundMeshSha256": "3165d829e1ab5875cc50d08ecfaec19012e22e20e666f78e50c9699cc06d19d2",
+      "wornMeshSha256": "00711d39889d5c5ee8907dc463a06f2ce00d483d2ae5882324620f3b9aba4073",
+      "headFromGround": [
+        [
+          -6.522223215366702e-05,
+          -0.38240424546614804,
+          0.9239951237942369,
+          -0.08696453572638585
+        ],
+        [
+          -2.1986630681290757e-05,
+          0.9239951260845859,
+          0.3824042448620554,
+          -0.025730970865083296
+        ],
+        [
+          -0.9999999976313246,
+          4.625718896471248e-06,
+          -6.867280553749085e-05,
+          0.001063415814912382
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ]
+    },
+    {
+      "id": "bafccd400b70",
+      "ground": "clothes/spacesuit_constellation/spacesuit_constellation_helmet_go.nif",
+      "worn": "clothes/spacesuit_constellation/spacesuit_constellation_helmet_m.nif",
+      "sex": "male",
+      "method": "exact",
+      "maxResidualMm": 0.04094441731093716,
+      "rigidVertices": 32465,
+      "forms": [
+        "Spacesuit_Constellation_Helmet_01_NOTPLAYABLE",
+        "Spacesuit_Constellation_Helmet_01"
+      ],
+      "groundNifSha256": "9dbdae2268a926a979d0d32a2ff87c6e0b5b154d230301975a20122b59c571a8",
+      "wornNifSha256": "bece384de1f7b7e3aef229af76e894ae82ba4343a8af974482c213c4b20d54fe",
+      "groundGeometry": {
+        "name": "SpaceSuit_Constellation_Helmet_GO:0",
+        "matPath": "Materials\\Clothes\\Spacesuit_Constellation\\Spacesuit_Constellation_Helmet02.mat",
+        "mesh": "80d3bc8427fbc0390931\\5b965c83435db3aa7b19",
+        "vertices": 39708
+      },
+      "wornGeometry": {
+        "name": "SpaceSuit_Constellation_Helmet_M:0",
+        "matPath": "Materials\\Clothes\\Spacesuit_Constellation\\Spacesuit_Constellation_Helmet02.mat",
+        "mesh": "ce1e2439daa0794aa93b\\601bee7437c49d4e5931",
+        "vertices": 39708,
+        "rigidVertices": 32465
+      },
+      "groundMeshSha256": "91a73675977c326b0b01acb2cbd0e237e935e9fcd89a5156b018e46d76b1d9c0",
+      "wornMeshSha256": "00711d39889d5c5ee8907dc463a06f2ce00d483d2ae5882324620f3b9aba4073",
+      "headFromGround": [
+        [
+          -6.439019316301832e-05,
+          -0.40250033619469944,
+          0.915419835494652,
+          -0.0874734312872034
+        ],
+        [
+          -2.0934794929842424e-05,
+          0.9154198377343327,
+          0.40250033570691923,
+          -0.038461296063351726
+        ],
+        [
+          -0.9999999977078184,
+          6.752947833661924e-06,
+          -6.737032217453477e-05,
+          6.516261832399028e-06
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ]
+    },
+    {
+      "id": "984fb8e3a08d",
+      "ground": "clothes/spacesuit_ecliptic/spacesuit_ecliptic_helmet_go.nif",
+      "worn": "clothes/spacesuit_ecliptic/spacesuit_ecliptic_helmet_m.nif",
+      "sex": "male",
+      "method": "exact",
+      "maxResidualMm": 0.03931541021560648,
+      "rigidVertices": 17593,
+      "forms": [
+        "Spacesuit_Ecliptic_Helmet"
+      ],
+      "groundNifSha256": "bd709e8356a8eaff6e55974af858bb3d3a89e92d457f6ac200ccccd3459811c6",
+      "wornNifSha256": "801b4e7041e6227eb65b369460f7f1c64a697d655b1968ad220c92be7ababb70",
+      "groundGeometry": {
+        "name": "SpaceSuit_Ecliptic_Helmet_GO:0",
+        "matPath": "Materials\\Clothes\\SpaceSuit_Ecliptic\\Spacesuit_Ecliptic_Helmet.mat",
+        "mesh": "a7abda06d33c5127058b\\5d53eea94699a098c764",
+        "vertices": 22538
+      },
+      "wornGeometry": {
+        "name": "SpaceSuit_Ecliptic_Helmet_M:0",
+        "matPath": "Materials\\Clothes\\SpaceSuit_Ecliptic\\Spacesuit_Ecliptic_Helmet.mat",
+        "mesh": "83b60659a4db010c47f1\\d9bae6435049747fd054",
+        "vertices": 22538,
+        "rigidVertices": 17593
+      },
+      "groundMeshSha256": "a803b1b965684b428ad0f3df3a6a62aa872629a73802fd5c00b74213b6d2fcde",
+      "wornMeshSha256": "2cd0f0ab5aec2744cabb6d817bb8fb3e4fd03fd19b3958a27e89005c5f5d1636",
+      "headFromGround": [
+        [
+          -6.681613209225381e-05,
+          -0.4200684723480228,
+          0.9074924099268277,
+          -0.08485716403147196
+        ],
+        [
+          -1.9940490496664585e-05,
+          0.9074924123317872,
+          0.42006847199308983,
+          -0.03927986494576451
+        ],
+        [
+          -0.9999999975689906,
+          9.971506736315552e-06,
+          -6.901150427556771e-05,
+          6.693963600894468e-06
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ]
+    },
+    {
+      "id": "5cbb07ad2444",
+      "ground": "clothes/spacesuit_explorer_01/spacesuit_explorer_helmet_01_go.nif",
+      "worn": "clothes/spacesuit_explorer_01/spacesuit_explorer_helmet_01_m.nif",
+      "sex": "male",
+      "method": "exact",
+      "maxResidualMm": 0.04005045696356723,
+      "rigidVertices": 18758,
+      "forms": [
+        "Spacesuit_Explorer_Helmet_01_Landmark",
+        "Spacesuit_Explorer_Helmet_01",
+        "Spacesuit_Explorer_Helmet_01_NOTPLAYABLE"
+      ],
+      "groundNifSha256": "0d400c530cc1225391f2d8c3c701e36d584313ba188d9ea6a0a253a6b94e1dd1",
+      "wornNifSha256": "d31e332e506aaac82dae59307a0096f017f84d3a36c631c0d93881fe121c822c",
+      "groundGeometry": {
+        "name": "SpaceSuit_Explorer_Helmet_01_GO:0",
+        "matPath": "Materials\\Clothes\\SpaceSuit_Explorer_01\\Spacesuit_Explorer_Helmet_01.mat",
+        "mesh": "07c9a42fceae58babec4\\2664c3798cf14932cdc9",
+        "vertices": 21258
+      },
+      "wornGeometry": {
+        "name": "SpaceSuit_Explorer_Helmet_01_M:0",
+        "matPath": "Materials\\Clothes\\SpaceSuit_Explorer_01\\Spacesuit_Explorer_Helmet_01.mat",
+        "mesh": "88944c962037daf1beb2\\b389e8bd20bf6600b264",
+        "vertices": 21258,
+        "rigidVertices": 18758
+      },
+      "groundMeshSha256": "bbb1ca4daf7f8a265f5fddf8dafcc05341e85aee5258ea17a35e3120496c14b7",
+      "wornMeshSha256": "a5eaa7d0051447583aad40a92bc8b8e7b5acf7610dca521ac399e1b638a8b7ee",
+      "headFromGround": [
+        [
+          -6.498946977313043e-05,
+          -0.41020131521238445,
+          0.9119949982178622,
+          -0.08347957722864824
+        ],
+        [
+          -2.235196269116505e-05,
+          0.9119950005118816,
+          0.4102013146513814,
+          -0.0375487312495874
+        ],
+        [
+          -0.9999999976383797,
+          6.27388776453148e-06,
+          -6.843887601205119e-05,
+          6.322030739439791e-06
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ]
+    },
+    {
+      "id": "f0887b000383",
+      "ground": "clothes/spacesuit_mantis/spacesuit_mantis_m_helmet_go.nif",
+      "worn": "clothes/spacesuit_mantis/spacesuit_mantis_m_helmet.nif",
+      "sex": "male",
+      "method": "exact",
+      "maxResidualMm": 0.07509041179303336,
+      "rigidVertices": 4069,
+      "forms": [
+        "Spacesuit_MS04_Mantis_Helmet"
+      ],
+      "groundNifSha256": "c5778b0dea2e3449463d06796ef03de0413872e77e7863cb368f3d2c04b6b8b2",
+      "wornNifSha256": "a4eb162eab90715c938d0b694f9415f987f92f07a8a7b132b7a17689c2f80484",
+      "groundGeometry": {
+        "name": "Spacesuit_Mantis_M_Helmet_GO:0",
+        "matPath": "Materials\\Clothes\\Spacesuit_Mantis\\Spacesuit_Mantis_Helmet.mat",
+        "mesh": "382b311c18f1861634f9\\7c602d22699402f56872",
+        "vertices": 6461
+      },
+      "wornGeometry": {
+        "name": "Spacesuit_Mantis_M_Helmet:0",
+        "matPath": "Materials\\Clothes\\Spacesuit_Mantis\\Spacesuit_Mantis_Helmet.mat",
+        "mesh": "8e8a70b6b18f699c1f60\\bee8e114c316a1842420",
+        "vertices": 6461,
+        "rigidVertices": 4069
+      },
+      "groundMeshSha256": "c037907ebb846afb0aa6ca4f9dcfc251071df4d08fffa5e93db0919603aca357",
+      "wornMeshSha256": "0e925f5708d5915700416d08f33d74774a65339383ed196cf67e8ca013d8e932",
+      "headFromGround": [
+        [
+          -6.607202602144272e-05,
+          -0.41020389215311825,
+          0.911993839067414,
+          -0.08230792487993617
+        ],
+        [
+          -2.198448143976782e-05,
+          0.9119938414335286,
+          0.41020389162463894,
+          -0.037022052609418196
+        ],
+        [
+          -0.9999999975755851,
+          7.053290573073764e-06,
+          -6.927540067569585e-05,
+          6.413681554407495e-06
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ]
+    },
+    {
+      "id": "b77646790994",
+      "ground": "clothes/spacesuit_mercenary_01/spacesuit_mercenary_helmet_01_go.nif",
+      "worn": "clothes/spacesuit_mercenary_01/spacesuit_mercenary_helmet_01_m.nif",
+      "sex": "male",
+      "method": "exact",
+      "maxResidualMm": 0.0400300244343808,
+      "rigidVertices": 17120,
+      "forms": [
+        "SpaceSuit_Mercenary_Helmet_01_NOTPLAYABLE",
+        "SpaceSuit_Mercenary_Helmet_01"
+      ],
+      "groundNifSha256": "c559b4c0b39615c86a560559cdd36a6c9c3df88db7a0f4ded42d8b977327bfb3",
+      "wornNifSha256": "9fd32f6bcfc780f60ef2f3abb424f1c9566529dfdd455219d43a494e4ebb2eaf",
+      "groundGeometry": {
+        "name": "Spacesuit_Mercenary_Helmet_01_GO:0",
+        "matPath": "Materials\\Clothes\\SpaceSuit_Mercenary_01\\SpaceSuit_Mercenary_Helmet_01.mat",
+        "mesh": "a843cee06460a13bc447\\f7c15277c2002da9d45c",
+        "vertices": 18989
+      },
+      "wornGeometry": {
+        "name": "Spacesuit_Mercenary_Helmet_01_M:0",
+        "matPath": "Materials\\Clothes\\SpaceSuit_Mercenary_01\\SpaceSuit_Mercenary_Helmet_01.mat",
+        "mesh": "fca35cd7b89939349eb2\\758ee6b94d2a3a039735",
+        "vertices": 18989,
+        "rigidVertices": 17120
+      },
+      "groundMeshSha256": "547f9681f350bcba27eb9756d625703cdf60b6a69bb2a63e0540fde4db44d533",
+      "wornMeshSha256": "f2d349b32e9a4426febddf1c3bb45d852acbf1c0e8a7f24d4844f89dd85874f6",
+      "headFromGround": [
+        [
+          -6.503735755813336e-05,
+          -0.41020283041359806,
+          0.9119943166987469,
+          -0.08354605386203381
+        ],
+        [
+          -2.1757780592830163e-05,
+          0.9119943189921462,
+          0.41020282989351825,
+          -0.03757870558489947
+        ],
+        [
+          -0.9999999976483704,
+          6.8355358744868825e-06,
+          -6.82388037978495e-05,
+          6.270769926958306e-06
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ]
+    },
+    {
+      "id": "bb5ce83cca9a",
+      "ground": "clothes/spacesuit_mercury_01/spacesuit_mercury_helmet_01_go.nif",
+      "worn": "clothes/spacesuit_mercury_01/spacesuit_mercury_helmet_01_m.nif",
+      "sex": "male",
+      "method": "exact",
+      "maxResidualMm": 0.04155580752763171,
+      "rigidVertices": 14249,
+      "forms": [
+        "Spacesuit_Mercury_Helmet"
+      ],
+      "groundNifSha256": "90d33da0d33ae17a892c32f4c51c48151522aae3b5c5a2785dc1d46bdf728800",
+      "wornNifSha256": "76fd34888b8f076b9c2109eb899df66b0c05a4af5b55883f8f3071013eeed118",
+      "groundGeometry": {
+        "name": "Spacesuit_Mercury_Helmet_01_GO:0",
+        "matPath": "Materials\\Clothes\\Spacesuit_Mercury_01\\Spacesuit_Mercury_Helmet_01.mat",
+        "mesh": "d265fd8f47ece0b4eb1f\\7333e6f0e71aa8f79548",
+        "vertices": 17653
+      },
+      "wornGeometry": {
+        "name": "Spacesuit_Mercury_Helmet_01_M:0",
+        "matPath": "Materials\\Clothes\\Spacesuit_Mercury_01\\Spacesuit_Mercury_Helmet_01.mat",
+        "mesh": "94883ce0a31720045757\\85067e380685774b0aa9",
+        "vertices": 17653,
+        "rigidVertices": 14249
+      },
+      "groundMeshSha256": "8fae6e52ec4b67ff5b597d7b9c5b7b0a57bb70c0de2dc40f9929e95420241b63",
+      "wornMeshSha256": "1e69cd15dc210c3627557da7f27470c0f67cec5d94aabbbb235fd93e7d797940",
+      "headFromGround": [
+        [
+          -6.54579669928286e-05,
+          -0.4102008874618064,
+          0.9119951905798641,
+          -0.1032563177025682
+        ],
+        [
+          -2.3830935954628237e-05,
+          0.9119951929146131,
+          0.4102008868014862,
+          -0.0020387503179334857
+        ],
+        [
+          -0.9999999975736708,
+          5.117217131481063e-06,
+          -6.947282231373237e-05,
+          6.8511980980250055e-06
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ]
+    },
+    {
+      "id": "68f94d9ef0b6",
+      "ground": "clothes/spacesuit_miner/ssminer_helmet_go.nif",
+      "worn": "clothes/spacesuit_miner/ssminer_helmet_m.nif",
+      "sex": "male",
+      "method": "exact",
+      "maxResidualMm": 0.038252124610047525,
+      "rigidVertices": 13943,
+      "forms": [
+        "Spacesuit_Miner_Helmet_Deimos",
+        "Spacesuit_Miner_Helmet",
+        "Spacesuit_Miner_Helmet_Orange",
+        "Spacesuit_Miner_Helmet_NOTPLAYABLE",
+        "Spacesuit_Miner_Helmet_Lin_NOTPLAYABLE",
+        "Spacesuit_Miner_Helmet_Orange_Heller_NOTPLAYABLE"
+      ],
+      "groundNifSha256": "23b409a39402b4699144b6fb09b8c30d17ff1329ef3a962d77e809ebe57d9d58",
+      "wornNifSha256": "f27f8972bd78c6a5f0e25de4416c652d08b5d2920289a14f27aacbe5f33964da",
+      "groundGeometry": {
+        "name": "SSMiner_Helmet_GO:0",
+        "matPath": "Materials\\Clothes\\SpaceSuit_Miner\\Spacesuit_Miner_Helmet_Teal.mat",
+        "mesh": "1f508b52813d852a6373\\cb99fb41061bd31400cb",
+        "vertices": 15142
+      },
+      "wornGeometry": {
+        "name": "SSMiner_Helmet_M:0",
+        "matPath": "Materials\\Clothes\\SpaceSuit_Miner\\Spacesuit_Miner_Helmet_Teal.mat",
+        "mesh": "d00ecdf73f26b7b433ea\\d4c7b7a9a7171375d557",
+        "vertices": 15142,
+        "rigidVertices": 13943
+      },
+      "groundMeshSha256": "47be31a9f21d7696ad589c9ccefcda9fac34881667e8410685bacfb3fd5ff5f1",
+      "wornMeshSha256": "fb66703f19761a7ee1af80169cf8285c02b93c7b71577e5aa16068e9a569fca1",
+      "headFromGround": [
+        [
+          -6.498293776653578e-05,
+          -0.4253415538752698,
+          0.9050329045533035,
+          -0.08243218358444677
+        ],
+        [
+          -2.1860498119328677e-05,
+          0.9050329068521558,
+          0.4253415533860476,
+          -0.03874165992361775
+        ],
+        [
+          -0.9999999976496684,
+          7.855473585125346e-06,
+          -6.810987530100852e-05,
+          6.242647077258512e-06
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ]
+    },
+    {
+      "id": "9184995f0832",
+      "ground": "clothes/spacesuit_navigator_01/spacesuit_navigator_helmet_01_go.nif",
+      "worn": "clothes/spacesuit_navigator_01/spacesuit_navigator_helmet_01_m.nif",
+      "sex": "male",
+      "method": "exact",
+      "maxResidualMm": 0.04670198340136016,
+      "rigidVertices": 23299,
+      "forms": [
+        "Spacesuit_Navigator_Helmet",
+        "Spacesuit_Navigator_Helmet_NOTPLAYABLE"
+      ],
+      "groundNifSha256": "e01411f2eff91b8b49e3df6ba4100d99a29dd82ab60533b31935548b9c9b460e",
+      "wornNifSha256": "490284a07fa8234291d8b9be65b8f7096bb8c76de5aa76d27249ce4580e8b134",
+      "groundGeometry": {
+        "name": "Spacesuit_Navigator_Helmet_01_GO:0",
+        "matPath": "Materials\\Clothes\\Spacesuit_Navigator_01\\Spacesuit_Navigator_Helmet_01.mat",
+        "mesh": "a6bea6db16dd84ce928e\\9fd6eb39b02332227cc1",
+        "vertices": 24358
+      },
+      "wornGeometry": {
+        "name": "Spacesuit_Navigator_Helmet_01_M:0",
+        "matPath": "Materials\\Clothes\\Spacesuit_Navigator_01\\Spacesuit_Navigator_Helmet_01.mat",
+        "mesh": "d5ad5fe0701c698f6a23\\f6effec8471461b1e9a0",
+        "vertices": 24358,
+        "rigidVertices": 23299
+      },
+      "groundMeshSha256": "b3100819fc0343e9b09eed82cd40995ac9b1043aabcf2a0e34d7672038f30ef4",
+      "wornMeshSha256": "661b1f0f4032248448f210a98be5d8dc84bf1f9731dffb845d9161746db5accd",
+      "headFromGround": [
+        [
+          -6.500261942286044e-05,
+          -0.40412136764390627,
+          0.9147053711377657,
+          -0.08119418579202685
+        ],
+        [
+          -2.2605330255655076e-05,
+          0.9147053734303473,
+          0.40412136705035523,
+          -0.0358726826962583
+        ],
+        [
+          -0.999999997631829,
+          5.5917304219288575e-06,
+          -6.859354225223052e-05,
+          6.168603389470626e-06
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ]
+    },
+    {
+      "id": "d8bbee33ffc3",
+      "ground": "clothes/spacesuit_neon_diver_01/spacesuit_neon_diver_helmet_01_go.nif",
+      "worn": "clothes/spacesuit_neon_diver_01/spacesuit_neon_diver_helmet_01_m.nif",
+      "sex": "male",
+      "method": "exact",
+      "maxResidualMm": 0.037576680715080926,
+      "rigidVertices": 7879,
+      "forms": [
+        "SpaceSuit_Diver_Helmet_01",
+        "SpaceSuit_Diver_Helmet_01_NOTPLAYABLE"
+      ],
+      "groundNifSha256": "b6c051b02636ae4ccb7c4446d46764b5582a626b898d4f92d89876aaf7dee7db",
+      "wornNifSha256": "a0ec8b4022a96b9d161cfadd9cada97de88c6a2816a904f6e66c951b50cf0794",
+      "groundGeometry": {
+        "name": "SpaceSuit_Neon_Diver_Helmet_01_GO:0",
+        "matPath": "Materials\\Clothes\\SpaceSuit_Diver_01\\SpaceSuit_Diver_Helmet_01.mat",
+        "mesh": "db93750ca71b65e9ac64\\9186e7e34038520f4742",
+        "vertices": 8867
+      },
+      "wornGeometry": {
+        "name": "SpaceSuit_Neon_Diver_Helmet_01_M:0",
+        "matPath": "Materials\\Clothes\\SpaceSuit_Diver_01\\SpaceSuit_Diver_Helmet_01.mat",
+        "mesh": "01c647496b0e0499b2d1\\5ea9da2ac3a2a5800a55",
+        "vertices": 8867,
+        "rigidVertices": 7879
+      },
+      "groundMeshSha256": "7de5ab513b292055e3c6084382efd0f89e780e2f5a4ff80dc91d8366cdfb33c4",
+      "wornMeshSha256": "6855f22026de0b2a61bea7ebcf2708c14093cbad0d09e29251b0efb869d7ab82",
+      "headFromGround": [
+        [
+          -6.450066587516105e-05,
+          -0.4102001624005909,
+          0.9119955167686922,
+          -0.08420909061022586
+        ],
+        [
+          -2.1587044135611502e-05,
+          0.9119955190244543,
+          0.41020016188845604,
+          -0.03787631408908781
+        ],
+        [
+          -0.9999999976868325,
+          6.770896111683165e-06,
+          -6.767932726215084e-05,
+          6.338401312840519e-06
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ]
+    },
+    {
+      "id": "4ee472e1995b",
+      "ground": "clothes/spacesuit_pirateset/pirateset_assaulthelmet_go.nif",
+      "worn": "clothes/spacesuit_pirateset/pirateset_assault_helmet_m.nif",
+      "sex": "male",
+      "method": "exact",
+      "maxResidualMm": 0.04538005889237622,
+      "rigidVertices": 17870,
+      "forms": [
+        "Spacesuit_CrimsonFleet_Assault_Helmet",
+        "Spacesuit_CrimsonFleet_Assault_Helmet_NOTPLAYABLE"
+      ],
+      "groundNifSha256": "ab1c365f6e1f319a997e2c55107d4afbf62d250d6ae297d7d02e9657128aa2d4",
+      "wornNifSha256": "cbdd4773cad1c912e7b0fb6da80b237077e7e4c548dd77c1f154c1258652641e",
+      "groundGeometry": {
+        "name": "AssaultHelmet_GO:0",
+        "matPath": "Materials\\Clothes\\PirateSet_Spacesuit\\Helmets\\PirateSet_Helmets_06.mat",
+        "mesh": "190a0340a4934b326480\\a409044f157086066587",
+        "vertices": 17870
+      },
+      "wornGeometry": {
+        "name": "PirateSet_Assault_Helmet_M:0",
+        "matPath": "Materials\\Clothes\\PirateSet_Spacesuit\\Helmets\\PirateSet_Helmets_06.mat",
+        "mesh": "51301fdbf6418b02a3a2\\64376cc4b4a273b48c0b",
+        "vertices": 17870,
+        "rigidVertices": 17870
+      },
+      "groundMeshSha256": "25fdb9052b07e8d173ae0c12bf4a031cb342f137029cde827a976a556ed692dd",
+      "wornMeshSha256": "0dde6dd31e74d57cc9865bfb08cee116c6a814ed7470aea7624f1c677800e28d",
+      "headFromGround": [
+        [
+          -6.527732259943235e-05,
+          -0.4102022284820589,
+          0.9119945874221091,
+          -0.09960723393901054
+        ],
+        [
+          -2.2558179594534245e-05,
+          0.9119945897371673,
+          0.4102022279087054,
+          -0.004810900421337071
+        ],
+        [
+          -0.9999999976149995,
+          6.203965470147066e-06,
+          -6.87859805839489e-05,
+          4.7482181719252595e-06
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ]
+    },
+    {
+      "id": "a10d6b5a2676",
+      "ground": "clothes/spacesuit_pirateset/pirateset_officerhelmet_go.nif",
+      "worn": "clothes/spacesuit_pirateset/pirateset_officer_helmet_m.nif",
+      "sex": "male",
+      "method": "exact",
+      "maxResidualMm": 0.044693491976725425,
+      "rigidVertices": 16705,
+      "forms": [
+        "Spacesuit_CrimsonFleet_Officer_Helmet"
+      ],
+      "groundNifSha256": "706d3f3786a9fffd2e815aa9bcff5985f2545a95c68617f39fa19ae157d09483",
+      "wornNifSha256": "9cc61796727a277b5bf92c7f56d1f175342793f92ae15294f55fe1c2317649c3",
+      "groundGeometry": {
+        "name": "OfficerHelmet_GO:1",
+        "matPath": "Materials\\Clothes\\PirateSet_Spacesuit\\Helmets\\PirateSet_Helmets_06.mat",
+        "mesh": "579b76e98a8bdb84fab2\\2184d4cd0733d1e68cd5",
+        "vertices": 16705
+      },
+      "wornGeometry": {
+        "name": "PirateSet_Officer_Helmet_M:1",
+        "matPath": "Materials\\Clothes\\PirateSet_Spacesuit\\Helmets\\PirateSet_Helmets_06.mat",
+        "mesh": "8d9bbd0ffd2734ce1aaf\\45252163507e214ba42e",
+        "vertices": 16705,
+        "rigidVertices": 16705
+      },
+      "groundMeshSha256": "08dc66a08139cc65332695edd522040ba2474a8dc4a6bbd94bc9e345f6c78856",
+      "wornMeshSha256": "ee49b61a3b6bf6d5d05d44605a82564bcbb651de54b902e968fa7482b31281d5",
+      "headFromGround": [
+        [
+          -6.487566956380481e-05,
+          -0.41020038133756226,
+          0.9119954182679132,
+          -0.09992019138353612
+        ],
+        [
+          -2.1428438325140153e-05,
+          0.9119954205480104,
+          0.4102003808387801,
+          -0.005060732193622045
+        ],
+        [
+          -0.9999999976659848,
+          7.06938678907774e-06,
+          -6.795626711952589e-05,
+          -0.0005939022364233155
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ]
+    },
+    {
+      "id": "9da94c7502c9",
+      "ground": "clothes/spacesuit_ranger_01/spacesuit_ranger_helmet_01_go.nif",
+      "worn": "clothes/spacesuit_ranger_01/spacesuit_ranger_helmet_01_m.nif",
+      "sex": "male",
+      "method": "exact",
+      "maxResidualMm": 0.04278587289602515,
+      "rigidVertices": 27861,
+      "forms": [
+        "Spacesuit_Ranger_Helmet_01_NOTPLAYABLE",
+        "Spacesuit_Ranger_Helmet_01"
+      ],
+      "groundNifSha256": "570448aab557afbaaec23d6bf03e3eafd49089105e8b708043945f74d4b47b20",
+      "wornNifSha256": "cac05386a3c7e560f83d856d6632ccfcdfb9ce9ddb82980c03275f6a89f7b0bd",
+      "groundGeometry": {
+        "name": "SpaceSuit_Ranger_Helmet_01_GO:0",
+        "matPath": "Materials\\Clothes\\SpaceSuit_Ranger_01\\Spacesuit_Ranger_01_Helmet.mat",
+        "mesh": "6c1e4baac53c5b6012c1\\6ccd1f310aff4b570870",
+        "vertices": 31331
+      },
+      "wornGeometry": {
+        "name": "SpaceSuit_Ranger_Helmet_01_M:0",
+        "matPath": "Materials\\Clothes\\SpaceSuit_Ranger_01\\Spacesuit_Ranger_01_Helmet.mat",
+        "mesh": "6b78ae3faab2da2e4108\\1c7a01a6909ee1e42fa5",
+        "vertices": 31331,
+        "rigidVertices": 27861
+      },
+      "groundMeshSha256": "2613eeae6b4ce3e9a6df5c50fda1d34b6cb4a5e5b420a3e553e6cb701089136d",
+      "wornMeshSha256": "20c7ced9204483b67eab0deb7d818a75e86891b42601eccf2502bd1793ff706c",
+      "headFromGround": [
+        [
+          -6.432861435159194e-05,
+          -0.4102014299572713,
+          0.911994946654223,
+          -0.08825740562632348
+        ],
+        [
+          -2.188903160776209e-05,
+          0.9119949489003377,
+          0.41020142942357163,
+          -0.039697272486262265
+        ],
+        [
+          -0.9999999976913498,
+          6.425003346781568e-06,
+          -6.764628342488502e-05,
+          6.5821375341661235e-06
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ]
+    },
+    {
+      "id": "281beb5e66c0",
+      "ground": "clothes/spacesuit_ucmarine/ucmarine_helmet_armored_go.nif",
+      "worn": "clothes/spacesuit_ucmarine/ucmarine_helmet_m.nif",
+      "sex": "male",
+      "method": "exact",
+      "maxResidualMm": 0.03893993815182557,
+      "rigidVertices": 19666,
+      "forms": [
+        "Spacesuit_UCMarine_Helmet_Armored_UCSEC",
+        "Spacesuit_UC_ShockArmor_Helmet",
+        "Spacesuit_UCMarine_Helmet_Armored",
+        "Spacesuit_UCMarine_Helmet_Armored_SysDef"
+      ],
+      "groundNifSha256": "b6f2a9a69df70e7362f64507bbf4554fc5bd5e53ff4cc6d8fa9a02700f31680c",
+      "wornNifSha256": "ac9046e0ce60c611fb4146724ced62c48cf263b1f12a56658018af6fa1c81665",
+      "groundGeometry": {
+        "name": "UCMarine_Helmet_Armored_GO:2",
+        "matPath": "Materials\\Clothes\\Spacesuit_UCMarine\\SpaceSuit_UCMarine_Helmet_Mat.mat",
+        "mesh": "a8f386a6b0c5985d1ddd\\6754862c820371dbb655",
+        "vertices": 22971
+      },
+      "wornGeometry": {
+        "name": "UCMarine_Helmet_M:3",
+        "matPath": "Materials\\Clothes\\Spacesuit_UCMarine\\SpaceSuit_UCMarine_Helmet_Mat.mat",
+        "mesh": "6b836e5af9da1a22ae04\\e03d3d8b5160e893202a",
+        "vertices": 22971,
+        "rigidVertices": 19666
+      },
+      "groundMeshSha256": "2a8ec96142d8a81cc43125350a11222de94945bf4d85ef07836428dd1b12e90f",
+      "wornMeshSha256": "1ce3342b45b8949171b1d6f22b24d10ddf5638af931c074797a97ceaf6076d04",
+      "headFromGround": [
+        [
+          -6.438750225582701e-05,
+          -0.41020327985613214,
+          0.911994114591493,
+          -0.08156422614942155
+        ],
+        [
+          -2.157406695097585e-05,
+          0.9119941168395169,
+          0.41020327934411854,
+          -0.03668681822407162
+        ],
+        [
+          -0.9999999976944043,
+          6.7365424869917095e-06,
+          -6.757077627830828e-05,
+          5.995122254546575e-06
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ]
+    },
+    {
+      "id": "57ed14d31099",
+      "ground": "clothes/spacesuit_ucmarine/ucmarine_helmet_go.nif",
+      "worn": "clothes/spacesuit_ucmarine/ucmarine_helmet_m.nif",
+      "sex": "male",
+      "method": "exact",
+      "maxResidualMm": 0.03893993815182557,
+      "rigidVertices": 19666,
+      "forms": [
+        "SpaceSuit_UCMarine_Helmet_UCSEC",
+        "Spacesuit_UC_XenoSpecialist_Helmet_UC08_Reward",
+        "Spacesuit_UCMarine_Helmet_KidStuff",
+        "Spacesuit_UC_XenoSpecialist_Helmet",
+        "Spacesuit_UCMarine_Helmet",
+        "Spacesuit_UCMarine_Helmet_SysDef"
+      ],
+      "groundNifSha256": "96d0bb8308c96b3066d7445287613a55d45e82caa40232dd296320c8c6d05675",
+      "wornNifSha256": "ac9046e0ce60c611fb4146724ced62c48cf263b1f12a56658018af6fa1c81665",
+      "groundGeometry": {
+        "name": "UCMarine_Helmet_GO:3",
+        "matPath": "Materials\\Clothes\\Spacesuit_UCMarine\\SpaceSuit_UCMarine_Helmet_Mat.mat",
+        "mesh": "a8f386a6b0c5985d1ddd\\6754862c820371dbb655",
+        "vertices": 22971
+      },
+      "wornGeometry": {
+        "name": "UCMarine_Helmet_M:3",
+        "matPath": "Materials\\Clothes\\Spacesuit_UCMarine\\SpaceSuit_UCMarine_Helmet_Mat.mat",
+        "mesh": "6b836e5af9da1a22ae04\\e03d3d8b5160e893202a",
+        "vertices": 22971,
+        "rigidVertices": 19666
+      },
+      "groundMeshSha256": "2a8ec96142d8a81cc43125350a11222de94945bf4d85ef07836428dd1b12e90f",
+      "wornMeshSha256": "1ce3342b45b8949171b1d6f22b24d10ddf5638af931c074797a97ceaf6076d04",
+      "headFromGround": [
+        [
+          -6.438750225582701e-05,
+          -0.41020327985613214,
+          0.911994114591493,
+          -0.08156422614942155
+        ],
+        [
+          -2.157406695097585e-05,
+          0.9119941168395169,
+          0.41020327934411854,
+          -0.03668681822407162
+        ],
+        [
+          -0.9999999976944043,
+          6.7365424869917095e-06,
+          -6.757077627830828e-05,
+          5.995122254546575e-06
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ]
+    },
+    {
+      "id": "80ea4d14373a",
+      "ground": "clothes/spacesuit_ucpilot_01/spacesuit_ucpilot_helmet_01_go.nif",
+      "worn": "clothes/spacesuit_ucpilot_01/spacesuit_ucpilot_helmet_01_m.nif",
+      "sex": "male",
+      "method": "exact",
+      "maxResidualMm": 0.042889489732670476,
+      "rigidVertices": 17454,
+      "forms": [
+        "CF05_Spacesuit_SY920_UCPilot_Helmet_NOTPLAYABLE",
+        "Spacesuit_UCVanguard_Helmet_Armored_NOTPLAYABLE",
+        "Spacesuit_UCPilot_Helmet_01",
+        "Spacesuit_UCVanguard_Helmet_Armored",
+        "Spacesuit_UCPilot_Helmet_SysDef",
+        "CF05_Spacesuit_SY920_UCPilot_Helmet"
+      ],
+      "groundNifSha256": "db9d32fdca412f557fb5412bbe2b91a33e5457d84cfd676e183acac2a50c7c04",
+      "wornNifSha256": "c3c65f4a2401286c89c444f8762f9b0e8a765cd8f818c4b46e1bd3d324b7423b",
+      "groundGeometry": {
+        "name": "Spacesuit_UCPilot_Helmet_01_GO:0",
+        "matPath": "Materials\\Clothes\\Spacesuit_UCPilot_01\\Spacesuit_UCPilot_Helmet_01.mat",
+        "mesh": "1763a89c71360fc3fb35\\22389623bf326eb88bc8",
+        "vertices": 19252
+      },
+      "wornGeometry": {
+        "name": "Spacesuit_UCPilot_Helmet_01_M:0",
+        "matPath": "Materials\\Clothes\\Spacesuit_UCPilot_01\\Spacesuit_UCPilot_Helmet_01.mat",
+        "mesh": "1a3a5f0d035e5ea43075\\f4eab08e132624cb3b20",
+        "vertices": 19252,
+        "rigidVertices": 17454
+      },
+      "groundMeshSha256": "13848e743b3031932e0825ec3c2435df0a42b2f084ffe06dbf1024cd667103b0",
+      "wornMeshSha256": "90fd47d3f6c6d65568ee1c10e747ef2b40b725f9a80de7ca74bea9c59a2e2f4e",
+      "headFromGround": [
+        [
+          -6.48086397568071e-05,
+          -0.4102031861381377,
+          0.9119941567148114,
+          -0.08394598381232177
+        ],
+        [
+          -2.264800286743576e-05,
+          0.9119941589982674,
+          0.4102031855557814,
+          -0.037758408669232225
+        ],
+        [
+          -0.9999999976434539,
+          5.929864203300137e-06,
+          -6.839538384663792e-05,
+          6.352149680890522e-06
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ]
+    }
+  ],
+  "excluded": [
+    {
+      "ground": "clothes/spacesuit_explorer_01/spacesuit_explorer_helmet_01_go.nif",
+      "worn": "clothes/spacesuit_child_explorer/spacesuit_child_helmet.nif",
+      "forms": [
+        "Spacesuit_Child_Explorer_Helmet_NOTPLAYABLE"
+      ],
+      "reason": "not an exact <=0.1 mm rigid-vertex fit"
+    },
+    {
+      "ground": "clothes/spacesuit_groundcrew/spacesuit_groundcrew_01_helmet_go.nif",
+      "worn": "clothes/spacesuit_groundcrew/spacesuit_groundcrew_helmet_m.nif",
+      "forms": [
+        "Spacesuit_Groundcrew_Helmet"
+      ],
+      "reason": "not an exact <=0.1 mm rigid-vertex fit"
+    },
+    {
+      "ground": "clothes/spacesuit_pirateset/pirateset_chargerhelmet_go.nif",
+      "worn": "clothes/spacesuit_pirateset/pirateset_charger_helmet_m.nif",
+      "forms": [
+        "Spacesuit_CrimsonFleet_Charger_Helmet",
+        "Spacesuit_CrimsonFleet_Charger_Helmet_NOTPLAYABLE"
+      ],
+      "reason": "not an exact <=0.1 mm rigid-vertex fit"
+    },
+    {
+      "ground": "clothes/spacesuit_pirateset/pirateset_sniperhelmet_go.nif",
+      "worn": "clothes/spacesuit_pirateset/pirateset_sniper_helmet_m.nif",
+      "forms": [
+        "Spacesuit_CrimsonFleet_Sniper_Helmet"
+      ],
+      "reason": "not an exact <=0.1 mm rigid-vertex fit"
+    },
+    {
+      "ground": "clothes/spacesuit_recon_01/spacesuit_recon_helmet_01_go.nif",
+      "worn": "clothes/spacesuit_recon_01/spacesuit_recon_helmet_01_m.nif",
+      "forms": [
+        "Spacesuit_Recon_Helmet_01_PeaceReward",
+        "Spacesuit_Recon_Helmet_01",
+        "Spacesuit_Recon_Helmet_01_NOTPLAYABLE"
+      ],
+      "reason": "not an exact <=0.1 mm rigid-vertex fit"
+    },
+    {
+      "ground": "clothes/spacesuit_spacetrucker/spacesuit_spacetrucker_helmet_go.nif",
+      "worn": "clothes/spacesuit_spacetrucker/spacesuit_spacetrucker_helmet.nif",
+      "forms": [
+        "SpaceSuit_SpaceTrucker_Generic_Helmet",
+        "SpaceSuit_SpaceTrucker_Generic_MQ207C_Helmet_Reward",
+        "SpaceSuit_SpaceTrucker_Generic_Helmet_NOTPLAYABLE",
+        "SpaceSuit_SpaceTrucker_Helmet"
+      ],
+      "reason": "not an exact <=0.1 mm rigid-vertex fit"
+    },
+    {
+      "ground": "clothes/spacesuit_suitzero/spacesuit_suitzero_helmet_go.nif",
+      "worn": "clothes/spacesuit_suitzero/spacesuit_suitzero_helmet_m.nif",
+      "forms": [
+        "Spacesuit_Mark1_Helmet"
+      ],
+      "reason": "not an exact <=0.1 mm rigid-vertex fit"
+    },
+    {
+      "ground": "clothes/spacesuit_varuun_01/spacesuit_varuun_helmet_01_go.nif",
+      "worn": "clothes/spacesuit_varuun_01/spacesuit_varuun_helmet_01_m.nif",
+      "forms": [
+        "SpaceSuit_Varuun_Helmet_01"
+      ],
+      "reason": "not an exact <=0.1 mm rigid-vertex fit"
+    }
+  ]
+}

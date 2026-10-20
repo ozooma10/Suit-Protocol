@@ -4,6 +4,7 @@
 #include "Core/EnvironmentClassifier.h"
 #include "Core/EnvironmentEvidenceTracker.h"
 #include "Core/HelmetProfiles.h"
+#include "Core/HelmetModelFits.h"
 #include "Core/HelmetPresentation.h"
 #include "Core/PlayerActivityTracker.h"
 #include "Core/MotionDeferralTracker.h"
@@ -3397,16 +3398,117 @@ namespace
         }
     }
 
+    void TestHelmetModelFitsRequireBothPaths()
+    {
+        const auto fits = HelmetModelFits();
+        CHECK(fits.size() == 19);
+        for (const auto& fit : fits) {
+            CHECK(FindHelmetModelFit(fit.ground, fit.worn) == &fit);
+            std::string alternate = "Data\\Meshes\\" + std::string{ fit.ground };
+            for (auto& c : alternate) {
+                if (c == '/') c = '\\';
+                else c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+            }
+            CHECK(FindHelmetModelFit(alternate, fit.worn) == &fit);
+            CHECK(!FindHelmetModelFit(fit.ground, fit.worn, true));
+            CHECK(!FindHelmetModelFit(fit.ground, "unknown.nif"));
+            CHECK(!FindHelmetModelFit("unknown.nif", fit.worn));
+            CHECK(!FindHelmetModelFit(std::filesystem::path{ fit.ground }.filename().string(), fit.worn));
+        }
+        CHECK(!FindHelmetModelFit("", ""));
+        CHECK(!FindHelmetModelFit("clothes/suitzero/spacesuit_suitzero_helmet_go.nif",
+            "clothes/suitzero/spacesuit_suitzero_helmet_m.nif"));
+        const auto& fit = fits.front();
+        CHECK(FittedHelmetScene("suitprotocol.route.helmet.hold", &fit) ==
+            "suitprotocol.route.helmet.hold.fit." + std::string{ fit.id });
+        CHECK(FittedHelmetScene("custom.scene", &fit) == "custom.scene");
+        CHECK(FittedHelmetScene("suitprotocol.route.helmet.hold", nullptr) == "suitprotocol.route.helmet.hold");
+    }
+
+    void TestHelmetAlignmentComposesInPropSpace()
+    {
+        const HelmetModelFit fit{
+            "test", "ground", "worn",
+            { 1, 0, 0, 0, 0, -1, 0, 1, 0 }, { 1, 0, 0 }
+        };
+        const ProxyAttachment placement{
+            .node = "C_Hips", .position = { 10, 20, 30 },
+            .rotation = { 0, 0, 90 }, .scale = 2
+        };
+        const auto aligned = AlignHelmetPlacement(placement, &fit);
+        const std::array<float, 9> expected{ 0, 0, 1, 1, 0, 0, 0, 1, 0 };
+        for (std::size_t i = 0; i < expected.size(); ++i) CHECK(std::abs(aligned.rotation[i] - expected[i]) < 1e-6F);
+        CHECK(std::abs(aligned.translation[0] - 10) < 1e-6F);
+        CHECK(std::abs(aligned.translation[1] - 22) < 1e-6F);
+        CHECK(std::abs(aligned.translation[2] - 30) < 1e-6F);
+        CHECK(aligned.scale == 2);
+        const auto again = AlignHelmetPlacement(placement, &fit);
+        CHECK(again.rotation == aligned.rotation && again.translation == aligned.translation);
+        const auto original = AlignHelmetPlacement(placement, nullptr);
+        CHECK(original.translation == placement.position && original.scale == placement.scale);
+    }
+
+    void TestGeneratedHelmetScenesPreserveTheCueContract()
+    {
+        const auto root = FindProjectRoot();
+        std::ifstream baseStream{ root / "dist/OSF/SuitProtocol/suitprotocol.osf.json" };
+        std::ifstream generatedStream{ root / "dist/OSF/SuitProtocol/helmet-model-fits.osf.json" };
+        CHECK(baseStream.good() && generatedStream.good());
+        const auto base = nlohmann::json::parse(baseStream);
+        const auto generated = nlohmann::json::parse(generatedStream);
+        CHECK(generated["scenes"].size() == base["scenes"].size() * HelmetModelFits().size());
+        CHECK(generated["props"].size() == HelmetModelFits().size());
+        for (const auto& [key, value] : base.items()) {
+            if (key != "name" && key != "props" && key != "scenes") CHECK(generated.at(key) == value);
+        }
+        for (const auto& fit : HelmetModelFits()) {
+            const auto templateID = "helmet_" + std::string{ fit.id };
+            const auto& prop = generated.at("props").at(templateID);
+            CHECK(prop["source"] == base["props"]["helmet"]["source"]);
+            CHECK(prop["node"] == "R_AnimObject1");
+            ProxyAttachment attachment;
+            attachment.position = prop.at("position").get<std::array<float, 3>>();
+            attachment.rotation = prop.at("rotation").get<std::array<float, 3>>();
+            const auto propTransform = AlignHelmetPlacement(attachment, nullptr);
+            for (std::size_t i = 0; i < 9; ++i) CHECK(std::abs(propTransform.rotation[i] - fit.rotation[i]) < 1e-6F);
+            for (std::size_t i = 0; i < 3; ++i) CHECK(std::abs(propTransform.translation[i] - fit.translation[i]) < 1e-6F);
+            for (const auto& scene : base.at("scenes")) {
+                const auto id = FittedHelmetScene(scene.at("id").get<std::string>(), &fit);
+                const auto found = std::find_if(generated["scenes"].begin(), generated["scenes"].end(),
+                    [&](const auto& candidate) { return candidate.at("id") == id; });
+                CHECK(found != generated["scenes"].end());
+                if (found == generated["scenes"].end()) continue;
+                auto restored = *found;
+                restored["id"] = scene["id"];
+                for (auto& stage : restored["stages"]) {
+                    if (!stage.contains("action")) continue;
+                    for (auto& action : stage["action"]) {
+                        if (action.value("type", "") == "osf.prop.attach" && action.value("prop", "") == "helmet") {
+                            CHECK(action.at("use") == templateID);
+                            action.erase("use");
+                        }
+                    }
+                }
+                CHECK(restored == scene);
+            }
+        }
+        std::string packager;
+        CHECK(ReadFileText(root / "packaging/build-archive.ps1", packager));
+        CHECK(packager.find("OSF\\SuitProtocol\\helmet-model-fits.osf.json") != std::string::npos);
+    }
+
     // Waiting cannot fit a helmet, so an unfitted one swaps instantly at once.
     void TestAutomaticWithoutFittedProfileUsesInstantSwap()
     {
         CHECK(HasFittedProfile(kDefaultProfileFittedHelmet, nullptr));
         CHECK(!HasFittedProfile(0x00012345, nullptr));
+        CHECK(HasFittedProfile(0x00012345, nullptr, true));
         HelmetProfile fitted;
         CHECK(HasFittedProfile(0x00012345, &fitted));
         HelmetProfile integrated;
         integrated.kind = HelmetProfileKind::Integrated;
         CHECK(!HasFittedProfile(kDefaultProfileFittedHelmet, &integrated));
+        CHECK(!HasFittedProfile(0x00012345, &integrated, true));
         CHECK(IsPermanentDeferral(DeferralReason::NoFittedProfile));
 
         for (const bool removal : { true, false }) {
@@ -3786,6 +3888,9 @@ int main()
     Run("TestAutomaticExposureSealIsAnimatedAndDeferrable", TestAutomaticExposureSealIsAnimatedAndDeferrable);
     Run("TestAutomaticMotionWaitsOutEachDeferral", TestAutomaticMotionWaitsOutEachDeferral);
     Run("TestAutomaticWithoutFittedProfileUsesInstantSwap", TestAutomaticWithoutFittedProfileUsesInstantSwap);
+    Run("TestHelmetModelFitsRequireBothPaths", TestHelmetModelFitsRequireBothPaths);
+    Run("TestHelmetAlignmentComposesInPropSpace", TestHelmetAlignmentComposesInPropSpace);
+    Run("TestGeneratedHelmetScenesPreserveTheCueContract", TestGeneratedHelmetScenesPreserveTheCueContract);
     Run("TestAutomaticDeferralTimeoutFallsBackToInstantSwap", TestAutomaticDeferralTimeoutFallsBackToInstantSwap);
     Run("TestAutomaticFailuresUseInstantSwap", TestAutomaticFailuresUseInstantSwap);
     Run("TestManualOverrideWhileAutomaticIsActive", TestManualOverrideWhileAutomaticIsActive);
