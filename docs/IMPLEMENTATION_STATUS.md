@@ -6,11 +6,34 @@ step 2, below). This is a local candidate, not a published release. Focused live
 performance/equipment/save-load testing passed below; full gameplay and motion
 presentation acceptance remain separate.
 
+## Hair fade timing refinement (2026-10-20)
+
+The user reports that the deployed fade-only build works and requests a later
+fade on equip and an earlier fade-in on removal. The first pass moved equip
+F59 -> F62 and removal F67 -> F64, each a 0.10 s shift at 30 fps. The user
+liked that result and requested an earlier removal fade again. Both removal
+variants now start at F63, immediately after the helmet-off and commit cues at
+that frame. Equip stays at F62. Durations remain 0.30 s out and 0.45 s in.
+Removal's instant hidden cue remains F62, before the F63 helmet-off handoff;
+equip's fade nominally completes at the F71 helmet-on handoff.
+
+For the first tuning pass, all 101 core test
+groups pass; a structural comparison confirms only the four cue times changed.
+The scene was backed up and deployed with Starfield closed, with its installed
+hash verified and all 17 other installed files unchanged. Receipt:
+`build/fade-timing-deploy/20261020-115857/deployment.json`. No DLL rebuild was
+needed. The F63 follow-up also passes all 101 groups. Its scene comparison
+confirms only the two removal fade start times changed from the installed
+first pass, retaining helmet-off/commit before fade-in at F63. It was backed
+up and deployed with all 17 other files unchanged; receipt:
+`build/fade-timing-deploy/20261020-120245/deployment.json`. The user playtested
+the final timing, reported that it looks good, and accepted these tweaks.
+
 ## Hair fading selected after morph trials (2026-10-20)
 
 The user reports that the morph experiments do not produce the desired look
-and prefers hair fading for its appearance and simplicity. The current source
-uses only the existing opacity cues: equip F59 over 0.30 s, removal hidden at
+and prefers hair fading for its appearance and simplicity. The initial source
+used only the existing opacity cues: equip F59 over 0.30 s, removal hidden at
 F62 and fading in from F67 over 0.45 s. Both variants match. The temporary hood
 stays off; normal native helmet visibility still owns the worn endpoint.
 
@@ -28,10 +51,12 @@ reconciliation, safety seal, countermand, loading and world reset. A structural
 comparison confirms the scene document changed only by removing the ten morph
 cues.
 
-The earlier fade-only live evidence is retained below; this simplification has
-not received a fresh in-game playtest or deployment. The local MO2 installation
-differs from this checkout in both contact clips, settings and Papyrus source,
-and lacks the current scene/schema paths. It was left untouched.
+Commit `92a5da2` was subsequently deployed to the local MO2 Suit Protocol mod,
+including the matching scenes, clips, schema and compiled Papyrus API. The
+previous installation was backed up and helmet placement settings preserved.
+All 17 payload files were verified; the receipt is
+`build/fade-only-deploy/deployment.json`. The user reports that it works in game,
+with the timing refinement requested above. Earlier live evidence remains below.
 
 ## Native hair compression plus fade (2026-10-17, retired)
 

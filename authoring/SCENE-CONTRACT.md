@@ -65,13 +65,20 @@ retires the Hat/HideEar compression experiment. No temporary scalp culling or
 fitted hood reveal is armed (hair.hide/hair.release remain unused).
 Both variants of each contact clip carry:
 
-- equip (`helmet_held_to_head.af`): `suitprotocol.hair.fade_out` at F59, a 0.30 s
-  ease to invisible before the F71 seat. The scene's completion restores opacity
+- equip (`helmet_held_to_head.af`): `suitprotocol.hair.fade_out` at F62, a 0.30 s
+  ease to invisible at the F71 seat. The scene's completion restores opacity
   only after the native helmet has hidden the hair (bounded 1 s wait, then a
   normal fade-in).
 - removal (`helmet_head_to_held.af`): `suitprotocol.hair.fade_hidden` at F62
   (instant, while the worn helmet still hides the hair), then
-  `suitprotocol.hair.fade_in` at F67, a 0.45 s ease back to opaque.
+  `suitprotocol.hair.fade_in` at F63, a 0.45 s ease back to opaque. It follows
+  `helmet.hide_head` and `transition.commit` at the same frame, so the fade
+  begins with the helmet-off handoff.
+
+The first timing refinement moves equip three frames later (F59 -> F62) and
+removal three frames earlier (F67 -> F64), or 0.10 s at the clips' 30 fps.
+The follow-up moves removal one more frame earlier (F64 -> F63), starting
+immediately after the worn helmet hides rather than waiting another frame.
 
 Interruption, reconciliation and completion restore opacity. Loading resets
 the fade and releases its private renderer Model. The retired compression and
