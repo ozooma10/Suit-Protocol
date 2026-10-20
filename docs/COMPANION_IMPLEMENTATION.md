@@ -59,6 +59,29 @@ using the player's toggle. Return both actors to idle and explicitly release the
 companion before completing the fixture. This sequence is an acceptance plan,
 not a record of a completed run.
 
+### Starting a watched test session
+
+A normal game started on the Default profile does not load the native test
+harness. Save with the companion present, exit Starfield normally, and launch an
+isolated copy through PowerShell 7:
+
+```powershell
+./tools/Test-Companion.ps1 -Action Start -FixtureSave 'C:\path\to\your-test-save.sfs'
+./tools/Test-Companion.ps1 -Action Status
+./tools/Test-Companion.ps1 -Action Command -Commands 'cgf "SuitProtocolCompanionTest.Bind"'
+./tools/Test-Companion.ps1 -Action Command -Commands 'cgf "SuitProtocolNative.DebugDumpCompanion"'
+```
+
+The test-only binding helper requires exactly one current follower wearing the
+Constellation helmet. For a different NPC, use `DebugBindCompanion` with the
+confirmed reference FormID. Perform removal in a breathable area; refusal in an
+exposed location is expected. The runner copies the selected save and sidecars,
+uses the shared harness lock and process handshake, and retains evidence under
+`build/companion-acceptance/`. `-Action Capture -Name example` captures the current
+view. `-Action Stop -Outcome passed -ResultMessage 'actual observed result'`
+ends the owned session and records its result; use `failed` or `blocked` when
+appropriate. Temporary MO2 profiles and mods have ownership-based cleanup.
+
 ## Validation and remaining work
 
 The DLL compiles in MSVC releasedbg. The core suite covers independent simultaneous
