@@ -1,0 +1,115 @@
+#requires -Version 7.2
+[CmdletBinding()]
+param(
+    [ValidateSet('Start','Status','Command','Capture','Finish','Stop')][string]$Action = 'Status',
+    [string]$FixtureSave = '',
+    [string[]]$Commands = @(),
+    [string]$Name = 'capture',
+    [ValidateSet('passed','failed','blocked')][string]$Outcome = 'blocked',
+    [string]$ResultMessage = 'Companion acceptance has not completed.'
+)
+$ErrorActionPreference = 'Stop'
+$repo = Split-Path $PSScriptRoot -Parent
+$bench = Join-Path $repo 'build/companion-acceptance'
+. 'C:/Modding/Starfield/OSF Test Harness/scripts/Common.ps1'
+. 'C:/Modding/Starfield/OSF Test Harness/scripts/Environment.ps1'
+. 'C:/Modding/Starfield/OSF Test Harness/scripts/Reports.ps1'
+$script:ArtifactRoot = Join-Path $bench 'artifacts'
+$script:StateRoot = Join-Path $bench 'state'
+$script:Config.SourceProfile = 'Default'
+$script:MultiplayerMode = $true # Reset only this private save fixture; no Settings fixtures.
+$metadata = Join-Path $bench 'run.json'
+$lock = [IO.File]::Open((Join-Path $script:HarnessRoot 'state/runner.lock'), 'OpenOrCreate', 'ReadWrite', 'None')
+try {
+    if ($Action -eq 'Start') {
+        if (@(Get-GameProcess).Count) { throw 'Close Starfield normally before starting the private companion fixture.' }
+        $save = Get-Item -LiteralPath $FixtureSave
+        if ($save.Extension -ine '.sfs') { throw 'FixtureSave must name an explicit .sfs file.' }
+        $moExe = Join-Path $script:Config.MO2 'ModOrganizer.exe'
+        foreach ($mo in @(Get-Process -Name ModOrganizer -ErrorAction SilentlyContinue | Where-Object Path -eq $moExe)) {
+            $null = $mo.CloseMainWindow()
+            if (-not $mo.WaitForExit(10000)) { throw 'Idle MO2 could not close normally.' }
+        }
+        $null = Start-RunArtifacts 'SuitCompanion'
+        $suffix = $script:Run.id
+        $script:Config.TestProfile = "Suit Companion $suffix"
+        $script:ProfileRoot = Join-Path $script:Config.MO2 ('profiles/' + $script:Config.TestProfile)
+        $script:HarnessModName = "Suit Companion $suffix - Harness"
+        $script:AutoLoadModName = "Suit Companion $suffix - Auto Load"
+        $outputName = "Suit Companion $suffix - Output"
+        $script:FixtureRoot = Join-Path $script:Run.path 'fixture'
+        $script:SaveRoot = Assert-ChildPath $script:GameDocuments (Join-Path $script:GameDocuments ('OSFTestingFixture/' + $suffix))
+        $script:Run.saveDirectory = $script:SaveRoot
+        $script:Run.sourceRevision = (git -C $repo rev-parse HEAD)
+        $script:Run.profile = $script:Config.TestProfile
+        $script:Run.harnessMod = $script:HarnessModName
+        $script:Run.autoLoadMod = $script:AutoLoadModName
+        $script:Run.fixtureRoot = $script:FixtureRoot
+        Write-JsonFile $metadata $script:Run
+        try {
+            $null = New-TemporaryMO2Directory profiles $script:ProfileRoot
+            foreach ($mod in @($script:HarnessModName, $script:AutoLoadModName, $outputName)) {
+                $null = New-TemporaryMO2Directory mods (Join-Path $script:ModRoot $mod)
+            }
+            $sourceProfile = Join-Path $script:Config.MO2 'profiles/Default'
+            Get-ChildItem -LiteralPath $sourceProfile -File | Copy-Item -Destination $script:ProfileRoot
+            Write-JsonFile (Join-Path $script:ProfileRoot '.osf-test-harness.json') @{harnessRoot=$script:HarnessRoot; sourceProfile='Default'}
+            $lines = @(Get-Content -LiteralPath (Join-Path $sourceProfile 'modlist.txt'))
+            $disabled = @('OSF Test Harness','OSF Testing - Auto Load','Auto Load')
+            $lines = @($lines | ForEach-Object { if ($_.StartsWith('+') -and $_.Substring(1) -in $disabled) { '-' + $_.Substring(1) } else { $_ } })
+            $lines = @(@($outputName, $script:HarnessModName, $script:AutoLoadModName) | ForEach-Object { '+' + $_ }) + $lines
+            [IO.File]::WriteAllLines((Join-Path $script:ProfileRoot 'modlist.txt'), $lines)
+            Copy-Tree (Join-Path $script:ModRoot 'Auto Load') (Join-Path $script:ModRoot $script:AutoLoadModName)
+            $payload = Join-Path $script:ModRoot $script:HarnessModName
+            $pluginDir = Join-Path $payload 'SFSE/Plugins'
+            [IO.Directory]::CreateDirectory($pluginDir) | Out-Null
+            Copy-Item -LiteralPath (Join-Path $script:HarnessRoot 'build/bin/OSFTestHarness.dll') -Destination $pluginDir
+            $scripts = Join-Path $payload 'Scripts'
+            [IO.Directory]::CreateDirectory($scripts) | Out-Null
+            $imports = 'C:/Modding/Starfield/PapyrusSource'
+            $compiler = Join-Path $script:Config.Game 'Tools/Papyrus Compiler/PapyrusCompiler.exe'
+            & $compiler 'SuitProtocolCompanionTest.psc' "-i=$(Join-Path $repo 'test/game');$(Join-Path $repo 'dist/Scripts/Source');$imports" "-o=$scripts" "-f=$imports/Starfield_Papyrus_Flags.flg"
+            if ($LASTEXITCODE) { throw 'Private companion fixture Papyrus compile failed.' }
+            Copy-Item -LiteralPath $PSCommandPath -Destination $script:Run.path
+            Copy-Item -LiteralPath (Join-Path $repo 'test/game/SuitProtocolCompanionTest.psc') -Destination $script:Run.path
+            $seed = Join-Path $script:FixtureRoot 'saves'
+            [IO.Directory]::CreateDirectory($seed) | Out-Null
+            $files = @(Get-ChildItem -LiteralPath $save.DirectoryName -File | Where-Object { $_.BaseName -eq $save.BaseName -or $_.Name.StartsWith($save.Name + '.') })
+            $files | Copy-Item -Destination $seed
+            Write-JsonFile (Join-Path $script:FixtureRoot 'fixture.json') @{sourceSave=$save.FullName; validated=$false; files=@($files | ForEach-Object { @{name=$_.Name; sha256=(Get-FileHash -LiteralPath $_.FullName).Hash} })}
+            Write-JsonFile (Join-Path $script:SaveRoot '.osf-test-harness.json') @{harnessRoot=$script:HarnessRoot}
+            $settings = Join-Path $script:ProfileRoot 'settings.ini'
+            Set-IniValue $settings 'General' 'LocalSaves' 'false'
+            Set-IniValue $settings 'General' 'LocalSettings' 'true'
+            Set-IniValue $settings 'custom_overwrites' ($script:Config.Executable.Replace(' ', '%20')) $outputName
+            $relative = [IO.Path]::GetRelativePath($script:GameDocuments, $script:SaveRoot) + '\'
+            foreach ($ini in @('Starfield.ini','StarfieldCustom.ini')) { Set-IniValue (Join-Path $script:ProfileRoot $ini) 'General' 'sLocalSavePath' $relative }
+            foreach ($key in @('bSaveOnPause','bSaveOnTravel','bSaveOnWait','bSaveOnRest')) { Set-IniValue (Join-Path $script:ProfileRoot 'StarfieldPrefs.ini') 'GamePlay' $key '0' }
+            $dll = Join-Path $script:ModRoot 'Suit Protocol/SFSE/Plugins/Suit Protocol.dll'
+            Write-JsonFile (Join-Path $script:Run.path 'payload.json') @(@{path=$dll; sha256=(Get-FileHash -LiteralPath $dll).Hash}, @{path=(Join-Path $scripts 'SuitProtocolCompanionTest.pex'); sha256=(Get-FileHash -LiteralPath (Join-Path $scripts 'SuitProtocolCompanionTest.pex')).Hash})
+            Write-JsonFile $metadata $script:Run
+            Start-TestGame -RequiredTestMods @($script:HarnessModName,$script:AutoLoadModName,'Suit Protocol','OSF Animation') -AllowProductionSettings | ConvertTo-Json -Depth 10
+            Write-JsonFile $metadata $script:Run
+        } catch {
+            Write-JsonFile $metadata $script:Run
+            Finish-RunArtifacts 'blocked' $_.Exception.Message
+            throw
+        }
+        return
+    }
+    $script:Run = Read-JsonFile $metadata
+    if (-not $script:Run) { throw 'Start a private companion session first.' }
+    $script:Config.TestProfile = $script:Run.profile
+    $script:ProfileRoot = Join-Path $script:Config.MO2 ('profiles/' + $script:Run.profile)
+    $script:HarnessModName = $script:Run.harnessMod
+    $script:AutoLoadModName = $script:Run.autoLoadMod
+    $script:FixtureRoot = $script:Run.fixtureRoot
+    $script:SaveRoot = $script:Run.saveDirectory
+    switch ($Action) {
+        'Status' { Get-GameState | ConvertTo-Json -Depth 10 }
+        'Command' { foreach ($text in $Commands) { Invoke-ConsoleCommand $text | ConvertTo-Json -Depth 10 } }
+        'Capture' { Save-Capture $Name | ConvertTo-Json -Depth 10 }
+        'Finish' { Finish-RunArtifacts $Outcome $ResultMessage }
+        'Stop' { Stop-TestGame; Finish-RunArtifacts $Outcome $ResultMessage }
+    }
+} finally { $lock.Dispose() }
