@@ -1,8 +1,8 @@
-"""Write a comparison copy of the shipped hair-compression scene document.
+"""Write a private scene with the historical hair-compression cues.
 
 The shipped dist scene stays untouched. The copy is staged only in the private
-harness mod. The normal runtime now handles these cues through HairCompression;
-the old request-file probes remain separate diagnostic tools.
+harness mod. These cues require the historical compression DLL (commit 8b962df);
+the current fade-only runtime ignores them. Request-file probes remain separate.
 
 Usage:
     python test/hair-compress-probe/make_probe_scene.py [--out PATH] [--no-fade]

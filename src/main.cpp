@@ -1,6 +1,5 @@
 #include "Integration/Settings.h"
 #include "Integration/OSFSceneAPI.h"
-#include "Integration/HairCompression.h"
 #include "Papyrus.h"
 #include "RuntimeService.h"
 
@@ -35,7 +34,7 @@ namespace
 
 SFSE_PLUGIN_LOAD(const SFSE::LoadInterface* a_sfse)
 {
-	SFSE::Init(a_sfse, { .trampoline = true, .trampolineSize = 128 });
+	SFSE::Init(a_sfse);
 	const auto runtime = a_sfse->RuntimeVersion();
 	REX::INFO("[Boot] {} v{} loading; verified on Starfield {}, running {}",
 		SFSE::GetPluginName(), SFSE::GetPluginVersion().string(),
@@ -44,9 +43,8 @@ SFSE_PLUGIN_LOAD(const SFSE::LoadInterface* a_sfse)
 	if (!verified) {
 		REX::WARN("[Boot] game version has not been verified; pinned native integrations will be disabled");
 	}
-	// Gates every address-library-pinned hook and scene-graph integration.
+	// Gates every address-library-pinned native and scene-graph integration.
 	SuitProtocol::RuntimeService::GetSingleton().SetGameVersionVerified(verified);
-	if (verified) SuitProtocol::HairCompression::Install();
 	SFSE::GetMessagingInterface()->RegisterListener(OnMessage);
 	return true;
 }

@@ -1,17 +1,16 @@
 # Hair compression probe (faceBone scale), 2026-10-17
 
-## Current production candidate
+## Retired experiment (2026-10-20)
 
-The normal runtime now uses `Integration/HairCompression.*`, with a scalar
-override inside the engine's locked Hat/HideEar recompute. The older frame-drain
-array writes and bone scaling below are historical probes. Cues use equip
-F24/F33 and removal F62/F96/F105; the earlier F86 partial release still let the
-short fringe approach the rim. See `authoring/SCENE-CONTRACT.md` and
-`docs/IMPLEMENTATION_STATUS.md` for the current validation boundary.
+The user selected hair fading after the morph trials. The normal runtime no
+longer installs Hat/HideEar hooks or handles compression/relaxation cues.
+This document preserves the experiments and their limitations. The hook-based
+candidate and its game acceptance runners are reproducible from Git commit
+`8b962df`; the optional request-file probes remain disabled by default.
 
-`make_probe_scene.py` now copies/replaces those cues from the shipped document.
-`--no-fade` creates a private comparison without the six opacity cues; it uses
-the ordinary DLL. Do not use the old probe DLL for production acceptance.
+`make_probe_scene.py` can still insert the historical cues into a private scene,
+and `--no-fade` removes opacity cues for comparison. Those morph cues have no
+effect in the current DLL. The results below describe historical builds.
 
 Question: can Suit Protocol make the helmet visibly *compress* scalp hair, and
 let it relax back on removal, instead of only fading it? This probe tests the

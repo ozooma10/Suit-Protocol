@@ -1,7 +1,6 @@
 #include "Core/Protocol.h"
 #include "Core/DoorTransit.h"
 #include "Core/HairGeometryNames.h"
-#include "Core/HairCompressionState.h"
 #include "Core/HoodGeometryNames.h"
 #include "Core/ExclusiveVisibilityParents.h"
 #include "Core/TemporaryCullOverrides.h"
@@ -70,15 +69,6 @@ namespace
 			hairFade = target;
 			events.push_back(std::string("hair:fade:") + (target <= 0.0F ? "out" : "in") +
 				(seconds > 0.0F ? "" : ":now"));
-		}
-		float hairCompression{ 0.0F };
-		void SetHairCompression(float target, float seconds) override
-		{
-			if (hairCompression == target) return;
-			hairCompression = target;
-			char text[48];
-			std::snprintf(text, sizeof(text), "hair:compress:%.2f%s", target, seconds > 0.0F ? "" : ":now");
-			events.push_back(text);
 		}
 		void SetVisualSealed(bool value) override
 		{
@@ -1797,12 +1787,11 @@ namespace
 						if (id == (removing ? "suitprotocol.helmet.hide_head" : "suitprotocol.helmet.show_head")) {
 							// Contact happens with the scalp hair already faded out.
 							CHECK(runtime.hairFade == 0.0F);
-							CHECK(runtime.hairCompression == 1.0F);
 						}
-						if (id == "suitprotocol.hair.compress_approach") CHECK(frame < 33);
-						if (id == "suitprotocol.hair.compress") CHECK(frame <= 33);
-						if (id == "suitprotocol.hair.relax_partial") CHECK(frame >= 96);
-						if (id == "suitprotocol.hair.relax") CHECK(frame >= 105);
+						if (id.starts_with("suitprotocol.hair.")) {
+							CHECK(id == "suitprotocol.hair.fade_out" ||
+								id == "suitprotocol.hair.fade_hidden" || id == "suitprotocol.hair.fade_in");
+						}
 						protocol.OnCue(handle, id);
 						// Hair fades by opacity only: no temporary scalp culling and
 						// no fitted hood reveal is armed.
@@ -1815,7 +1804,6 @@ namespace
 			protocol.OnSceneEnd(handle, true);
 			CHECK(!runtime.hairSuppressed);
 			CHECK(runtime.hairFade == 1.0F);
-			CHECK(runtime.hairCompression == 0.0F);
 			CHECK(runtime.visualSealed == !removing);
 			const auto fades = std::vector<std::string>(
 				std::ranges::find_if(runtime.events, [](const auto& e) { return e.starts_with("hair:fade:"); }),
@@ -1863,86 +1851,6 @@ namespace
 		CHECK(std::ranges::find(runtime.events, "hair:fade:in:now") != runtime.events.end());
 	}
 
-	void TestHairCompressionCuesAndCleanup()
-	{
-		FakeRuntime runtime;
-		Protocol protocol{ runtime };
-		protocol.Reconcile(TargetState::kUnsealed);
-		protocol.Submit(Request{ .target = TargetState::kSealed, .reason = RequestReason::kManual });
-		protocol.Tick(Ctx(1));
-		auto handle = protocol.GetStatus().sceneHandle;
-		CHECK(handle != 0);
-		protocol.OnCue(handle + 1, "suitprotocol.hair.compress"); // Foreign scene: ignored.
-		CHECK(runtime.hairCompression == 0.0F);
-		runtime.events.clear();
-		protocol.OnCue(handle, "suitprotocol.hair.compress");
-		CHECK(runtime.hairCompression == 1.0F);
-		CHECK(runtime.events == std::vector<std::string>{ "hair:compress:1.00" });
-		protocol.Interrupt(InterruptReason::kMovement, false);
-		CHECK(runtime.hairCompression == 0.0F);
-
-		// Equip completion relaxes the hair under the seated helmet.
-		protocol.Reconcile(TargetState::kUnsealed);
-		protocol.Submit(Request{ .target = TargetState::kSealed, .reason = RequestReason::kManual });
-		protocol.Tick(Ctx(5));
-		handle = protocol.GetStatus().sceneHandle;
-		runtime.events.clear();
-		protocol.OnCue(handle, "suitprotocol.hair.compress_approach");
-		protocol.OnCue(handle, "suitprotocol.hair.compress");
-		CHECK(runtime.events == (std::vector<std::string>{ "hair:compress:0.25", "hair:compress:1.00" }));
-		protocol.OnCue(handle, "suitprotocol.helmet.show_head");
-		protocol.OnCue(handle, "suitprotocol.transition.commit");
-		protocol.OnSceneEnd(handle, true);
-		CHECK(runtime.hairCompression == 0.0F);
-
-		// Removal compresses instantly under the worn helmet, then relaxes on cue.
-		protocol.Reconcile(TargetState::kSealed);
-		protocol.Submit(Request{ .target = TargetState::kUnsealed, .reason = RequestReason::kManual });
-		protocol.Tick(Ctx(9));
-		handle = protocol.GetStatus().sceneHandle;
-		CHECK(handle != 0);
-		runtime.events.clear();
-		protocol.OnCue(handle, "suitprotocol.hair.compress_hidden");
-		protocol.OnCue(handle, "suitprotocol.hair.relax_partial");
-		protocol.OnCue(handle, "suitprotocol.hair.relax");
-		CHECK(runtime.events == (std::vector<std::string>{
-			"hair:compress:1.00:now", "hair:compress:0.25", "hair:compress:0.00" }));
-
-		// Loading resets immediately.
-		protocol.OnCue(handle, "suitprotocol.hair.compress_hidden");
-		runtime.events.clear();
-		auto loading = Ctx(10);
-		loading.loading = true;
-		protocol.Tick(loading);
-		CHECK(runtime.hairCompression == 0.0F);
-		CHECK(std::ranges::find(runtime.events, "hair:compress:0.00:now") != runtime.events.end());
-	}
-
-	void TestHairCompressionEnvelopeAndNativeFloor()
-	{
-		HairCompressionState state;
-		state.Set(1.0F, 2.0F, 10.0);
-		CHECK(state.Value(10.0) == 0.0F);
-		CHECK(state.Value(11.0) == 0.5F);
-		// A countermand starts from the visible amount, with no jump.
-		state.Set(0.0F, 1.0F, 11.0);
-		CHECK(state.Value(11.0) == 0.5F);
-		CHECK(state.Value(11.5) == 0.25F);
-		state.Set(0.0F, 1.0F, 11.5); // Repeated cleanup must finish on schedule.
-		CHECK(state.Value(12.0) == 0.0F);
-		state.Set(1.0F, 0.0F, 13.0);
-		CHECK(state.Value(13.0) == 1.0F);
-		state.Set(0.0F, 1.0F, 13.0);
-		state.Set(0.0F, 0.0F, 13.1); // Immediate reset overrides an existing ramp.
-		CHECK(state.Value(13.1) == 0.0F);
-		state.Reset();
-		CHECK(!state.Active());
-		CHECK(CompressedHairWeight(0.0F, 0.25F) == 0.25F);
-		CHECK(CompressedHairWeight(1.0F, 0.25F) == 1.0F); // Native Hat/HideEar wins.
-		CHECK(CompressedHairWeight(1.0F, 0.0F) == 1.0F);  // Release preserves headgear.
-		CHECK(CompressedHairWeight(0.0F, 0.0F) == 0.0F);
-	}
-
 	void TestHairCleanupPaths()
 	{
 		const int interruptCount = static_cast<int>(InterruptReason::kCount);
@@ -1961,14 +1869,14 @@ namespace
 					const auto handle = protocol.GetStatus().sceneHandle;
 					CHECK(handle != 0);
 					protocol.OnCue(handle, "suitprotocol.hair.hide");
-					protocol.OnCue(handle, "suitprotocol.hair.compress_hidden");
+					protocol.OnCue(handle, "suitprotocol.hair.fade_hidden");
 					if (committed) protocol.OnCue(handle, "suitprotocol.transition.commit");
 					CHECK(runtime.hairSuppressed);
-					CHECK(runtime.hairCompression == 1.0F);
+					CHECK(runtime.hairFade == 0.0F);
 					runtime.events.clear();
 					runtime.onStop = [&](std::int32_t stopped) {
 						protocol.OnCue(stopped, "suitprotocol.hair.hide");
-						protocol.OnCue(stopped, "suitprotocol.hair.compress_hidden");
+						protocol.OnCue(stopped, "suitprotocol.hair.fade_hidden");
 						protocol.OnSceneEnd(stopped, false);
 					};
 					if (exit < interruptCount) {
@@ -2013,7 +1921,7 @@ namespace
 					protocol.OnCue(handle, "suitprotocol.hair.hide");
 					protocol.OnSceneEnd(handle, true);
 					CHECK(!runtime.hairSuppressed);
-					CHECK(runtime.hairCompression == 0.0F);
+					CHECK(runtime.hairFade == 1.0F);
 				}
 			}
 		}
@@ -4105,8 +4013,6 @@ int main()
 	Run("TestRemovalPreviewRequestIsolation", TestRemovalPreviewRequestIsolation);
 	Run("TestNativeHairVisibilityFromShippedScenes", TestNativeHairVisibilityFromShippedScenes);
 	Run("TestHairFadeRestoresOnInterruptionAndLoad", TestHairFadeRestoresOnInterruptionAndLoad);
-	Run("TestHairCompressionCuesAndCleanup", TestHairCompressionCuesAndCleanup);
-	Run("TestHairCompressionEnvelopeAndNativeFloor", TestHairCompressionEnvelopeAndNativeFloor);
 	Run("TestHairCleanupPaths", TestHairCleanupPaths);
 	Run("TestManualCycleFromShippedScenes", TestManualCycleFromShippedScenes);
 	Run("TestWorldResetDiscardsOldSceneWithoutEngineMutation", TestWorldResetDiscardsOldSceneWithoutEngineMutation);

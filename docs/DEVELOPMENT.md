@@ -11,36 +11,21 @@ frame drain. A mutex protects protocol state but does not establish an engine
 execution context. Never move actor values, inventory, or scene graph work onto
 an arbitrary SFSE task.
 
-Suit Protocol owns no worker thread. Hair compression installs five narrowly
-gated native morph call-site hooks; other engine work uses Animation's service.
+Suit Protocol owns no worker thread or native morph hooks. Engine work,
+including scalp-hair opacity, uses Animation's service.
 The current Animation service drains posts after Main update at
 `REL::ID(99488) + 0x2D6`. Suit Protocol allows one outstanding frame post.
 The command mutex protects producers; the recursive protocol mutex protects
 status reads and synchronous scene callbacks that can reenter during scene
 start/stop. These locks do not choose the engine execution phase.
 
-Hair compression is a producer-side exception to the frame-drain write path.
-The drain resolves the exact live `BSFaceGenNiNodeSkinned` owner slot each active
-frame, retains its FAD refcount, and publishes only a pointer identity and eased
-amount. Five verified callers of ID 69535 recompute under the native FAD lock;
-the hook calls vanilla first and raises only Hat/HideEar weights to the requested
-amount, preserving native headgear as a floor. It owns no source-mask bits and
-never touches expressions or Mask. A short publication lock never encloses an
-engine call or refcount release. Non-target actors take one atomic comparison.
-
-The native frame-update caller reuses RCX after recompute without reloading it.
-`HairCompressionThunk.asm` preserves all native volatile GP/XMM results around
-the scalar overlay, with Win64 shadow space, alignment and unwind metadata.
-All five call destinations and the native entry are checked before installation;
-an altered call site disables compression while opacity still works. Evidence
-and the exact IDs belong to OSF RE module `rendering.perf_morph_hat`.
-
-A zero target stays published until the native producer acknowledges restoration.
-Then the drain drops its reference and returns to zero idle lookup work. A world
-reset withdraws publication immediately; the next permitted frame releases the
-reference without writing retired data. A new face-data identity inherits the
-current envelope. The old broad scanning and request-file probes are excluded
-from the normal build's behavior.
+The 2026-10-20 presentation choice is hair fading only. The Hat/HideEar hook
+installation, assembly bridge, retained face data, compression envelope and
+protocol cues have been removed. Historical morph and bone-scale request-file
+probes remain opt-in diagnostics (`hair_compress_probe`, off by default); their
+results are retained in `test/hair-compress-probe/`. Normal helmet scenes only
+drive opacity. `HairVisibility` restores the private renderer Model on cleanup
+and load, and newly replaced scalp geometry inherits the active fade.
 
 Equipped-helmet lookup is lazy and cached, including the no-helmet result.
 Equipment events, reconciliation, world reset, loading ticks, and the end of

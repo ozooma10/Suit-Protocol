@@ -248,12 +248,6 @@ namespace SuitProtocol
 	// Scene-cued scalp-hair fade durations (render-only opacity).
 	inline constexpr float kHairFadeOutSeconds = 0.30F;
 	inline constexpr float kHairFadeInSeconds = 0.45F;
-	// Scene-cued scalp-hair compression (render-only): a partial press as the
-	// shell approaches or clears the hair, full at contact, released after.
-	inline constexpr float kHairCompressPartial = 0.25F;
-	inline constexpr float kHairCompressPartialSeconds = 0.30F;
-	inline constexpr float kHairCompressSeconds = 0.25F;
-	inline constexpr float kHairRelaxSeconds = 0.60F;
 
 	[[nodiscard]] constexpr bool IsSealed(TargetState a_state)
 	{

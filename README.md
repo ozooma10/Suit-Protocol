@@ -87,9 +87,10 @@ blend from pickup or held pose and the original lift/adjustment speed. The norma
 toggle uses it automatically. Removal now uses the accepted trimmed, reversed
 Lin motion, blending into the existing held/stow sequence. The current candidate
 raises and tilts both helmet paths for rear-view clearance, with both hands
-following the shell. It leaves hair visibility to the native helmet state,
-without temporarily hiding hair or revealing the fitted hood during motion.
-Seated fit and interruption cleanup are preserved; hair clearance during
+following the shell. Scalp hair fades out as the helmet seats and fades back in
+during removal. Hair fading is the selected presentation after the morph trials;
+the runtime no longer adds hair compression. Seated fit and interruption cleanup
+are preserved, and the temporary hood stays off. All-angle hair clearance during
 the transition still needs an in-game visual check.
 
 ## Installation and migration

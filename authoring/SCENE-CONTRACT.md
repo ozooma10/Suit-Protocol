@@ -60,9 +60,10 @@ Head-contact clips use `upperBody`; all others use `rightArm`. Animation's old
 `contactPose` override is gone; this candidate plays the authored upper-body pose
 during head contact. Do not restore unsupported fields to the JSON.
 
-Scalp hair uses the native Hat/HideEar morphs plus render opacity around helmet contact; no temporary
-scalp culling and no fitted hood reveal is armed (hair.hide/hair.release remain
-unused). Both variants of each contact clip carry:
+Scalp hair uses render opacity around helmet contact. The 2026-10-20 decision
+retires the Hat/HideEar compression experiment. No temporary scalp culling or
+fitted hood reveal is armed (hair.hide/hair.release remain unused).
+Both variants of each contact clip carry:
 
 - equip (`helmet_held_to_head.af`): `suitprotocol.hair.fade_out` at F59, a 0.30 s
   ease to invisible before the F71 seat. The scene's completion restores opacity
@@ -72,19 +73,10 @@ unused). Both variants of each contact clip carry:
   (instant, while the worn helmet still hides the hair), then
   `suitprotocol.hair.fade_in` at F67, a 0.45 s ease back to opaque.
 
-Both equip variants also carry `hair.compress_approach` F24 (0.25 over 0.30 s)
-and `hair.compress` F33 (1.0 over 0.25 s). Both removal variants carry
-`hair.compress_hidden` F62 (1.0 immediately), `hair.relax_partial` F96
-(0.25 over 0.30 s) and `hair.relax` F105 (0 over 0.60 s). Cue IDs include
-the `suitprotocol.` prefix. The longer removal hold keeps the fringe pressed
-until the front rim clears; the first F86/F96 candidate released too early.
-
-Interruption, reconciliation and completion restore opacity and release
-compression. Loading revokes compression without writing retired face data.
-`HairCompression` publishes cue intent from the frame drain and applies it
-after native channel recomputation under the engine's face-data lock. Native
-headgear weights remain a floor; no equipment bits, facial expression channels,
-or bone scales change. The old request-file probes remain diagnostic-only.
+Interruption, reconciliation and completion restore opacity. Loading resets
+the fade and releases its private renderer Model. The retired compression and
+relaxation cues are absent from the shipped scenes and ignored by the runtime.
+The old morph and bone-scale request-file probes remain diagnostic-only.
 
 The opacity mechanism (a private renderer Model, re-keyed and
 re-registered scalp geometry) is described in `docs/IMPLEMENTATION_STATUS.md`

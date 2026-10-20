@@ -1,6 +1,11 @@
 # Background deferral acceptance
 
-Hair compression: after a fresh `Test-Arrival.ps1 -Action Start`, run
+**Historical hair compression runners:** the 2026-10-20 runtime uses fading
+only. `Run-HairCompression.ps1` and `Run-HairCompressionRecovery.ps1` require
+the compression build from Git commit `8b962df`; their morph assertions do not
+apply to the current DLL. The following procedure is retained for reproduction.
+
+For that historical build, after a fresh `Test-Arrival.ps1 -Action Start`, run
 `Run-HairCompression.ps1 -Name male`, then `-Name female -Female` once to switch
 the disposable player to Viking Braids. It records native restoration and
 28-frame contact bursts in each direction. `-Name female-nofade -NoFade`

@@ -1,14 +1,41 @@
 # Implementation status
 
-Updated 2026-10-17 for the 0.2.0 revival. Scope: a manual cycle on the vanilla
+Updated 2026-10-20 for the 0.2.0 revival. Scope: a manual cycle on the vanilla
 Constellation Space Helmet, plus Automatic mode as the new default (roadmap
 step 2, below). This is a local candidate, not a published release. Focused live
 performance/equipment/save-load testing passed below; full gameplay and motion
 presentation acceptance remain separate.
 
-## Native hair compression plus fade (2026-10-17)
+## Hair fading selected after morph trials (2026-10-20)
 
-The current local candidate adds Starfield's authored **Hat/HideEar morphs** to
+The user reports that the morph experiments do not produce the desired look
+and prefers hair fading for its appearance and simplicity. The current source
+uses only the existing opacity cues: equip F59 over 0.30 s, removal hidden at
+F62 and fading in from F67 over 0.45 s. Both variants match. The temporary hood
+stays off; normal native helmet visibility still owns the worn endpoint.
+
+Removed the ten compression/relaxation cues, runtime interface and envelope,
+five native morph hooks, assembly bridge and hook trampoline allocation.
+The existing fade mechanism and restoration behavior are retained. Historical
+probe code and results remain available, with probes disabled by default.
+The compression runners require the historical build and do not validate the
+current runtime.
+
+Validation: the native DLL and test executable build successfully; all **101
+core test groups** pass. Shipped-scene replay permits only opacity hair cues,
+and the cleanup matrix covers fading through interruptions, failure, completion,
+reconciliation, safety seal, countermand, loading and world reset. A structural
+comparison confirms the scene document changed only by removing the ten morph
+cues.
+
+The earlier fade-only live evidence is retained below; this simplification has
+not received a fresh in-game playtest or deployment. The local MO2 installation
+differs from this checkout in both contact clips, settings and Papyrus source,
+and lacks the current scene/schema paths. It was left untouched.
+
+## Native hair compression plus fade (2026-10-17, retired)
+
+The historical candidate added Starfield's authored **Hat/HideEar morphs** to
 the hair fade below. Equip compresses earlier (F24 to 0.25 over 0.30 s, F33 to
 1.0 over 0.25 s). Removal holds full compression from F62, relaxes to 0.25 at
 F96 over 0.30 s, and releases at F105 over 0.60 s. Both contact variants match.
@@ -26,7 +53,8 @@ if the contract differs. The earlier raw-write probes are not enabled in this bu
 Replacement face data inherits the current amount. Release stays published until
 the native producer acknowledges zero, then relinquishes the retained object.
 World reset revokes publication immediately and releases references in the frame
-drain without writing retired face data. See [DEVELOPMENT.md](DEVELOPMENT.md).
+drain without writing retired face data. This implementation is retained in Git
+history through commit `8b962df`.
 
 Validation on the final DLL and scene, background commands only, with captures
 inspected, in `build/arrival-acceptance/artifacts/20261017-214239-389-SuitProtocolArrival/`:
@@ -53,13 +81,13 @@ DLL `501B226CDF4013B8466567C2BB1E1A280C51A35B0073CB3823E772DA68CDDD3A`, PDB
 All 20 other production files retained their hashes. Previous payloads are in
 `build/deployment-backups/20261017-175356-pre-hair-compression/`; the receipt is
 `build/hair-compression-native/deployment.json` and is copied into the live run.
-This is an uncommitted working-tree candidate, not a published release.
+This was a local candidate, not a published release.
 
 Still open: modded/very long hair, first-person, other helmets, locomotion and
 physical controller acceptance. The captured third-person samples do not establish
 all-angle clearance. Door/deferral tests below predate this change and were not rerun.
 
-## Hair-only fade local test build (2026-10-17, superseded)
+## Hair-only fade local test build (2026-10-17, selected approach)
 
 Scalp hair now dissolves around helmet contact instead of clipping through the
 moving shell. The temporary hood stays off. This supersedes the hair-visible
