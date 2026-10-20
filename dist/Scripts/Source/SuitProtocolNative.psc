@@ -9,9 +9,6 @@ bool Function RequestState(bool abSealed, int aiReason = 3, int aiPriority = 30,
 bool Function ToggleManual() Global Native
 ; Advanced diagnostic: isolate the native helmet-hold pose; call again to stop.
 bool Function ToggleHelmetHold() Global Native
-; Private Constellation removal preview; requires its separately installed scene pack.
-; Uses the normal protocol cues, safety checks, and interruption cleanup.
-Function DebugPreviewLinRemoval() Global Native
 Function SetEnvironmentUnsafe(bool abUnsafe) Global Native
 ; Environment: 0 release to automatic classifier, 1 explicit breathable, 2 explicit exposed
 Function SetEnvironmentState(int aiEnvironment) Global Native

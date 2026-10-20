@@ -1,11 +1,9 @@
 #include "pch.h"
 
 #include "Util/SceneGraph.h"
-#include "Util/SceneGraphRead.h"
 #include "Util/FrameProfiler.h"
-#include "Core/ExclusiveVisibilityParents.h"
-
-#include "Util/StarfieldRuntime.h"
+#include "Util/ModuleImage.h"
+#include "Util/SceneGraphRead.h"
 
 #include "RE/N/NiSmartPointer.h"
 #include "RE/T/TESBoundObject.h"
@@ -13,13 +11,11 @@
 #include <Windows.h>
 
 #include <array>
-#include <atomic>
 #include <cstring>
 #include <format>
-#include <mutex>
 
 // Implementation notes live in SceneGraph.h and the module note
-// engine.scene_graph_attach. Everything here works on RAW offsets — the CLSF
+// engine.scene_graph_attach. Everything here works on RAW offsets: the CLSF
 // NiNode/NiAVObject member and method declarations are not trusted (their
 // vtable indices are provably wrong on 1.16.244 and caused the Suit Protocol
 // crash this wrapper replaces).
@@ -27,15 +23,15 @@ namespace OSF::RE
 {
     namespace
     {
-        // --- verified layout (1.16.244) ---
+        // Verified 1.16.244 layout.
         constexpr std::ptrdiff_t kRefCount = 0x08;
-        constexpr std::ptrdiff_t kChildIndex = 0x0C;    // u16; 0xFFFF = detached
+        constexpr std::ptrdiff_t kChildIndex = 0x0C; // u16; 0xFFFF = detached
         constexpr std::ptrdiff_t kParent = 0x38;
         constexpr std::ptrdiff_t kChildrenBase = 0x138; // NiAVObject** m_pBase
-        constexpr std::ptrdiff_t kChildrenMax = 0x140;  // u16 maxSize
+        constexpr std::ptrdiff_t kChildrenMax = 0x140; // u16 maxSize
         constexpr std::ptrdiff_t kChildrenSize = 0x142; // u16 size (used range)
 
-        // --- vtable slot byte offsets (NiNode-added virtuals) ---
+        // Vtable slot byte offsets.
         constexpr std::ptrdiff_t kSlotDeleteThis = 0x08;
         constexpr std::ptrdiff_t kSlotGetRtti = 0x10;
         constexpr std::ptrdiff_t kSlotAttachChild = 0x2A0;
@@ -43,105 +39,65 @@ namespace OSF::RE
         constexpr std::ptrdiff_t kSlotDetachChildOut = 0x2B0;
         constexpr std::ptrdiff_t kSlotDetachChild = 0x2B8;
 
-        // --- AddrLib IDs (all verified nonzero + unique on 1.16.244) ---
-        constexpr std::uint64_t kIdNiNodeVtbl = 497979;       // 0x4EEFB60
-        constexpr std::uint64_t kIdAttachChild = 147173;      // 0x2BD15E0
-        constexpr std::uint64_t kIdSetAt = 147174;            // 0x2BD1820
-        constexpr std::uint64_t kIdDetachChildOut = 147178;   // 0x2BD1B20
-        constexpr std::uint64_t kIdDetachChild = 147177;      // 0x2BD1AD0
-        constexpr std::uint64_t kIdNiAVObjectVtbl = 497991;   // 0x4EEFED8
-        constexpr std::uint64_t kIdSetAppCulled = 147242;     // 0x2BD4FF0
-        constexpr std::uint64_t kIdSetAppCulledImpl = 147241; // 0x2BD4F00
+        // AddrLib IDs, all verified nonzero and unique on 1.16.244.
+        constexpr std::uint64_t kIdNiNodeVtbl = 497979; // 0x4EEFB60
+        constexpr std::uint64_t kIdAttachChild = 147173; // 0x2BD15E0
+        constexpr std::uint64_t kIdSetAt = 147174; // 0x2BD1820
+        constexpr std::uint64_t kIdDetachChildOut = 147178; // 0x2BD1B20
+        constexpr std::uint64_t kIdDetachChild = 147177; // 0x2BD1AD0
 
         constexpr std::uint16_t kDetachedIndex = 0xFFFF;
         constexpr int kMaxAncestorHops = 128;
+        constexpr int kMaxRttiDepth = 32;
+        constexpr std::size_t kMaxSnapshotObjects = 512;
 
-        using AttachChildFn = void (*)(void* a_node, void* a_child, bool a_firstAvail);
-        using DetachChildOutFn = void (*)(void* a_node, void* a_child, void** a_out);
-        using DeleteThisFn = void (*)(void* a_obj);
-        using GetRttiFn = void* (*)(void* a_obj);
-        using SetAppCulledFn = void (*)(void* a_obj, bool a_culled);
+        using AttachChildFn = void (*)(void* node, void* child, bool firstAvail);
+        using DetachChildOutFn = void (*)(void* node, void* child, void** out);
+        using DeleteThisFn = void (*)(void* object);
+        using GetRttiFn = void* (*)(void* object);
 
         struct Resolved
         {
-            bool ok{ false };
+            bool ok{};
             std::string detail;
-            std::uintptr_t niNodeVtbl{ 0 };
-            std::uintptr_t attachChild{ 0 };
-            std::uintptr_t detachChildOut{ 0 };
-            std::uintptr_t setAppCulled{ 0 };
-            const void* niNodeRtti{ nullptr };  // canonical NiRTTI for the chain walk
-            std::uintptr_t textBegin{ 0 };
-            std::uintptr_t textEnd{ 0 };
+            std::uintptr_t attachChild{};
+            std::uintptr_t detachChildOut{};
+            std::uintptr_t niNodeRtti{}; // Canonical NiRTTI for the chain walk.
+            std::uintptr_t imageBegin{};
+            std::uintptr_t imageEnd{};
+
+            bool InImage(std::uintptr_t address) const noexcept { return address >= imageBegin && address < imageEnd; }
         };
 
-        Resolved g_resolved;
-        std::once_flag g_resolveOnce;
+        std::uintptr_t Addr(const void* object) noexcept { return reinterpret_cast<std::uintptr_t>(object); }
 
-        [[nodiscard]] std::uintptr_t Addr(const std::uintptr_t a_obj) noexcept
+        bool Fail(std::string* err, std::string message)
         {
-            return a_obj;
+            if (err) *err = std::move(message);
+            return false;
         }
 
-        [[nodiscard]] std::uintptr_t Addr(const void* a_obj) noexcept
+        Resolved ResolveContract()
         {
-            return reinterpret_cast<std::uintptr_t>(a_obj);
-        }
-
-        [[nodiscard]] bool ReadU16(const std::uintptr_t a_addr, std::uint16_t& a_out)
-        {
-            return GraphRead::U16(a_addr, a_out);
-        }
-
-        void Fail(std::string* a_err, std::string a_msg)
-        {
-            if (a_err) {
-                *a_err = std::move(a_msg);
-            }
-        }
-
-        // Starfield.exe image bounds (code pointers we dispatch through must
-        // land inside the module).
-        void ResolveImageBounds(Resolved& a_r)
-        {
+            Resolved r;
             const auto base = Util::GetStarfieldBase();
-            if (base == 0) {
-                return;
+            if (!base) {
+                r.detail = "Starfield.exe module not found";
+                return r;
             }
+            // Code pointers we dispatch through must land inside the module.
             const auto* dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(base);
             const auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS64*>(base + dos->e_lfanew);
-            a_r.textBegin = base;
-            a_r.textEnd = base + nt->OptionalHeader.SizeOfImage;
-        }
+            r.imageBegin = base;
+            r.imageEnd = base + nt->OptionalHeader.SizeOfImage;
 
-        [[nodiscard]] bool InImage(const Resolved& a_r, const std::uintptr_t a_addr) noexcept
-        {
-            return a_addr >= a_r.textBegin && a_addr < a_r.textEnd;
-        }
-
-        void ResolveImpl()
-        {
-            auto& r = g_resolved;
-            ResolveImageBounds(r);
-            if (r.textBegin == 0) {
-                r.detail = "Starfield.exe module not found";
-                return;
-            }
-
-            const auto resolve = [](const std::uint64_t a_id) -> std::uintptr_t {
-                const ::REL::ID id{ static_cast<std::uint64_t>(a_id) };
-                return ::REL::Relocation<std::uintptr_t>{ id }.address();
-            };
-
-            r.niNodeVtbl = resolve(kIdNiNodeVtbl);
+            const auto resolve = [](std::uint64_t id) { return ::REL::Relocation<std::uintptr_t>{ ::REL::ID(id) }.address(); };
+            const auto niNodeVtbl = resolve(kIdNiNodeVtbl);
             r.attachChild = resolve(kIdAttachChild);
             r.detachChildOut = resolve(kIdDetachChildOut);
-            const auto setAt = resolve(kIdSetAt);
-            const auto detachNoOut = resolve(kIdDetachChild);
-
-            if (!r.niNodeVtbl || !r.attachChild || !r.detachChildOut) {
+            if (!niNodeVtbl || !r.attachChild || !r.detachChildOut) {
                 r.detail = "AddrLib ID resolution failed (wrong/missing versionlib?)";
-                return;
+                return r;
             }
 
             // The version contract: the canonical NiNode vtable's attach/detach
@@ -155,289 +111,65 @@ namespace OSF::RE
             };
             const SlotCheck checks[] = {
                 { kSlotAttachChild, r.attachChild, "AttachChild" },
-                { kSlotSetAt, setAt, "SetAt" },
+                { kSlotSetAt, resolve(kIdSetAt), "SetAt" },
                 { kSlotDetachChildOut, r.detachChildOut, "DetachChild(out)" },
-                { kSlotDetachChild, detachNoOut, "DetachChild" },
+                { kSlotDetachChild, resolve(kIdDetachChild), "DetachChild" },
             };
-            for (const auto& c : checks) {
-                std::uintptr_t got = 0;
-                if (!Util::SafeReadQword(r.niNodeVtbl + c.slot, got) || got != c.expected) {
-                    r.detail = std::format(
-                        "vtable contract mismatch: NiNode vtbl+0x{:X} ({}) = 0x{:X}, expected 0x{:X}",
-                        static_cast<std::size_t>(c.slot), c.name, Util::ToRva(got),
-                        Util::ToRva(c.expected));
-                    return;
+            for (const auto& check : checks) {
+                std::uintptr_t found{};
+                if (!GraphRead::Pointer(niNodeVtbl + check.slot, found) || found != check.expected) {
+                    r.detail = std::format("vtable contract mismatch: NiNode vtbl+0x{:X} ({}) = 0x{:X}, expected 0x{:X}",
+                        static_cast<std::size_t>(check.slot), check.name, Util::ToRva(found), Util::ToRva(check.expected));
+                    return r;
                 }
             }
 
             // Canonical NiNode NiRTTI: slot 2 GetRTTI is `lea rax,[rip+X]; ret`
             // (no this-use); call it once to anchor the IsNiNode chain walk.
-            std::uintptr_t getRtti = 0;
-            if (!Util::SafeReadQword(r.niNodeVtbl + kSlotGetRtti, getRtti) ||
-                !InImage(r, getRtti)) {
+            std::uintptr_t getRtti{};
+            if (!GraphRead::Pointer(niNodeVtbl + kSlotGetRtti, getRtti) || !r.InImage(getRtti)) {
                 r.detail = "NiNode GetRTTI slot unreadable";
-                return;
+                return r;
             }
-            r.niNodeRtti = reinterpret_cast<GetRttiFn>(getRtti)(nullptr);
+            r.niNodeRtti = Addr(reinterpret_cast<GetRttiFn>(getRtti)(nullptr));
             if (!r.niNodeRtti) {
                 r.detail = "NiNode GetRTTI returned null";
-                return;
-            }
-
-            // 1.16.244 static proof: vslot 0x1E8 -> (this, bool) wrapper,
-            // which sets r8=false and tail-calls the visibility worker. The
-            // worker changes APP_CULLED, visits vslot 0x1E0 on the subtree
-            // (BSGeometry updates renderer flag 4), then dirties ancestors.
-            // A raw flags write skips those renderer side effects.
-            r.setAppCulled = resolve(kIdSetAppCulled);
-            const auto cullImpl = resolve(kIdSetAppCulledImpl);
-            const auto avVtbl = resolve(kIdNiAVObjectVtbl);
-            std::uintptr_t cullSlot{};
-            constexpr std::array<std::uint8_t, 4> thunkPrefix{ 0x45, 0x33, 0xC0, 0xE9 };
-            constexpr std::array<std::uint8_t, 20> implPrefix{
-                0x40, 0x53, 0x48, 0x83, 0xEC, 0x30, 0x0F, 0xB6, 0x81, 0x18,
-                0x01, 0x00, 0x00, 0x48, 0x8B, 0xD9, 0x24, 0x01, 0x3A, 0xC2
-            };
-            std::int32_t displacement{};
-            if (!InImage(r, r.setAppCulled) || !InImage(r, cullImpl) ||
-                !Util::SafeReadQword(avVtbl + 0x1E8, cullSlot) || cullSlot != r.setAppCulled ||
-                !Util::IsReadableRange(r.setAppCulled, 8) ||
-                !Util::IsReadableRange(cullImpl, implPrefix.size()) ||
-                std::memcmp(reinterpret_cast<const void*>(r.setAppCulled), thunkPrefix.data(), thunkPrefix.size()) != 0 ||
-                std::memcmp(reinterpret_cast<const void*>(cullImpl), implPrefix.data(), implPrefix.size()) != 0) {
-                r.detail = "native visibility setter contract mismatch";
-                return;
-            }
-            std::memcpy(&displacement, reinterpret_cast<const void*>(r.setAppCulled + 4), sizeof(displacement));
-            if (r.setAppCulled + 8 + displacement != cullImpl) {
-                r.detail = "native visibility thunk target mismatch";
-                return;
+                return r;
             }
 
             r.ok = true;
-            r.detail = std::format(
-                "ok: NiNode vtbl=0x{:X} AttachChild=0x{:X} DetachChild(out)=0x{:X} rtti=0x{:X} SetAppCulled=0x{:X}",
-                Util::ToRva(r.niNodeVtbl), Util::ToRva(r.attachChild),
-                Util::ToRva(r.detachChildOut), Util::ToRva(Addr(r.niNodeRtti)),
-                Util::ToRva(r.setAppCulled));
+            r.detail = std::format("ok: NiNode vtbl=0x{:X} AttachChild=0x{:X} DetachChild(out)=0x{:X} rtti=0x{:X}",
+                Util::ToRva(niNodeVtbl), Util::ToRva(r.attachChild), Util::ToRva(r.detachChildOut), Util::ToRva(r.niNodeRtti));
+            return r;
         }
 
-        [[nodiscard]] const Resolved& Resolve()
+        const Resolved& Resolve()
         {
-            std::call_once(g_resolveOnce, ResolveImpl);
-            return g_resolved;
+            static const Resolved resolved = ResolveContract();
+            return resolved;
         }
 
-        // Retained objects in the frame drain: guard the reads themselves.
-        // Avoid the per-field VirtualQuery overhead found in the old hair scan
-        // and included in proxy setup timings. Type, cycle, duplicate, layout,
-        // and postcondition checks remain.
-        // Startup's one-time executable fingerprints keep diagnostic readers.
-        // Guarded object sanity: vtable readable and inside the image.
-        [[nodiscard]] bool ReadVtbl(const Resolved& a_r, const void* a_obj, std::uintptr_t& a_vtbl)
+        // Live, retained graph reads run in the engine frame drain. Keep SEH
+        // guards and image/RTTI checks, but never call VirtualQuery per field:
+        // that diagnostic path stalled the game for 160-804 ms per hair tick.
+        // SEH helpers contain only POD, never owning C++ objects.
+
+        // Engine NiRTTI chain walk, as in helper ID 147225: rtti = vtbl[2](object),
+        // then rtti = rtti->base (+8) until null.
+        bool ReadObjectType(const Resolved& r, const void* object, bool& isNode)
         {
-            return a_obj != nullptr &&
-                   GraphRead::Pointer(Addr(a_obj), a_vtbl) &&
-                   InImage(a_r, a_vtbl);
-        }
-
-        // Engine NiRTTI chain walk: rtti = obj->vtbl[2](obj); while (rtti)
-        // rtti = rtti->base(+8). Matches the engine's own ancestor test
-        // (0x142BD4510 in helper ID 147225).
-        [[nodiscard]] bool RttiChainContains(const Resolved& a_r, const void* a_obj, const void* a_target)
-        {
-            std::uintptr_t vtbl = 0;
-            if (!ReadVtbl(a_r, a_obj, vtbl)) {
-                return false;
-            }
-            std::uintptr_t getRtti = 0;
-            if (!GraphRead::Pointer(vtbl + kSlotGetRtti, getRtti) || !InImage(a_r, getRtti)) {
-                return false;
-            }
-            auto rtti = Addr(reinterpret_cast<GetRttiFn>(getRtti)(const_cast<void*>(a_obj)));
-            for (int i = 0; i < 32 && rtti != 0; ++i) {
-                if (rtti == Addr(a_target)) {
-                    return true;
-                }
-                if (!GraphRead::Pointer(rtti + 8, rtti)) {
-                    return false;
-                }
-            }
-            return false;
-        }
-
-        // Fetch a dispatchable NiNode virtual from the object's OWN vtable
-        // (honors subclass overrides), verifying it lands in the image.
-        [[nodiscard]] std::uintptr_t NodeVirtual(const Resolved& a_r, const void* a_node,
-            const std::ptrdiff_t a_slot)
-        {
-            std::uintptr_t vtbl = 0;
-            if (!ReadVtbl(a_r, a_node, vtbl)) {
-                return 0;
-            }
-            std::uintptr_t fn = 0;
-            if (!GraphRead::Pointer(vtbl + a_slot, fn) || !InImage(a_r, fn)) {
-                return 0;
-            }
-            return fn;
-        }
-
-        // Children array snapshot (guarded).
-        struct ChildArray
-        {
-            std::uintptr_t base{ 0 };
-            std::uint16_t size{ 0 };
-            std::uint16_t maxSize{ 0 };
-        };
-
-        [[nodiscard]] bool ReadChildArray(const void* a_node, ChildArray& a_out)
-        {
-            const auto node = Addr(a_node);
-            std::uintptr_t base = 0;
-            if (!GraphRead::Pointer(node + kChildrenBase, base)) {
-                return false;
-            }
-            std::uint16_t size = 0;
-            std::uint16_t maxSize = 0;
-            if (!ReadU16(node + kChildrenSize, size) || !ReadU16(node + kChildrenMax, maxSize)) {
-                return false;
-            }
-            if (size > maxSize || (size != 0 && base == 0)) {
-                return false;
-            }
-            a_out = { base, size, maxSize };
-            return true;
-        }
-
-        [[nodiscard]] int CountEntries(const void* a_parent, const void* a_child)
-        {
-            ChildArray arr{};
-            if (!ReadChildArray(a_parent, arr)) {
-                return -1;
-            }
-			int hits = 0;
-			for (std::uint16_t i = 0; i < arr.size; ++i) {
-				std::uintptr_t entry = 0;
-				if (!GraphRead::Pointer(arr.base + i * sizeof(void*), entry)) {
-					return -1;
-				}
-				if (entry == Addr(a_child)) {
-					++hits;
-				}
-			}
-			return hits;
-		}
-
-		enum class AncestorResult
-		{
-			kNo,
-			kYes,
-			kUnknown
-		};
-
-		// a_node or any of its ancestors == a_candidate? (cycle guard)
-		[[nodiscard]] AncestorResult IsSelfOrAncestor(
-			const void* a_node, const void* a_candidate)
-		{
-			auto cursor = Addr(a_node);
-			for (int i = 0; i < kMaxAncestorHops && cursor != 0; ++i) {
-				if (cursor == Addr(a_candidate)) {
-					return AncestorResult::kYes;
-				}
-				if (!GraphRead::Pointer(cursor + kParent, cursor)) {
-					return AncestorResult::kUnknown;
-				}
-			}
-			return cursor == 0 ? AncestorResult::kNo : AncestorResult::kUnknown;
-		}
-
-        void RawIncRef(const void* a_obj) noexcept
-        {
-            ::InterlockedIncrement(
-                reinterpret_cast<volatile LONG*>(Addr(a_obj) + kRefCount));
-        }
-
-        // Engine-exact release: on 1 -> 0 call vtbl[1] DeleteThis.
-        void RawDecRef(const Resolved& a_r, const void* a_obj) noexcept
-        {
-            const auto old = ::InterlockedDecrement(
-                                 reinterpret_cast<volatile LONG*>(Addr(a_obj) + kRefCount)) +
-                             1;
-            if (old == 1) {
-                std::uintptr_t vtbl = 0;
-                std::uintptr_t deleter = 0;
-                if (GraphRead::Pointer(Addr(a_obj), vtbl) &&
-                    GraphRead::Pointer(vtbl + kSlotDeleteThis, deleter) &&
-                    InImage(a_r, deleter)) {
-                    reinterpret_cast<DeleteThisFn>(deleter)(const_cast<void*>(a_obj));
-                }
-            }
-        }
-
-        // Shared pre-flight for the mutating ops.
-        [[nodiscard]] bool ValidateNodePair(const Resolved& a_r, ::RE::NiNode* a_parent,
-            ::RE::NiAVObject* a_child, std::string* a_err)
-        {
-            if (!a_parent || !a_child) {
-                Fail(a_err, "null parent/child");
-                return false;
-            }
-            if (Addr(a_parent) == Addr(a_child)) {
-                Fail(a_err, "parent == child");
-                return false;
-            }
-            if (!RttiChainContains(a_r, a_parent, a_r.niNodeRtti)) {
-                Fail(a_err, "parent is not a NiNode (engine NiRTTI chain)");
-                return false;
-            }
-            ChildArray arr{};
-            if (!ReadChildArray(a_parent, arr)) {
-                Fail(a_err, "parent child-array invalid/unreadable");
-                return false;
-            }
-            return true;
-        }
-    }
-
-    bool EnsureResolved(std::string* a_status)
-    {
-        const auto& r = Resolve();
-        if (a_status) {
-            *a_status = r.detail;
-        }
-        return r.ok;
-    }
-
-    ::RE::NiNode* GetParent(::RE::NiAVObject* a_obj)
-    {
-        std::uintptr_t parent = 0;
-        if (!a_obj || !GraphRead::Pointer(Addr(a_obj) + kParent, parent)) {
-            return nullptr;
-        }
-        return reinterpret_cast<::RE::NiNode*>(parent);
-    }
-
-    namespace
-    {
-        // Live, retained graph snapshots run in the engine frame drain. Keep
-        // guarded reads and image/RTTI checks, but do not call VirtualQuery for
-        // each field: that diagnostic path stalled the game for 160-804 ms per
-        // hair tick. SEH helpers contain only POD, never owning C++ objects.
-        [[nodiscard]] bool ReadSnapshotObject(const Resolved& a_r,
-            const void* a_object, bool& a_isNode)
-        {
-            a_isNode = false;
-            if (!a_object) return false;
+            isNode = false;
+            if (!object) return false;
             __try {
-                const auto vtbl = *reinterpret_cast<const std::uintptr_t*>(a_object);
-                if (!InImage(a_r, vtbl)) return false;
+                const auto vtbl = *reinterpret_cast<const std::uintptr_t*>(object);
+                if (!r.InImage(vtbl)) return false;
                 const auto getRtti = *reinterpret_cast<const std::uintptr_t*>(vtbl + kSlotGetRtti);
-                if (!InImage(a_r, getRtti)) return false;
-                auto rtti = Addr(reinterpret_cast<GetRttiFn>(getRtti)(const_cast<void*>(a_object)));
-                for (int i = 0; i < 32 && rtti != 0; ++i) {
-                    if (!InImage(a_r, rtti)) return false;
-                    if (rtti == Addr(a_r.niNodeRtti)) {
-                        a_isNode = true;
+                if (!r.InImage(getRtti)) return false;
+                auto rtti = Addr(reinterpret_cast<GetRttiFn>(getRtti)(const_cast<void*>(object)));
+                for (int i = 0; i < kMaxRttiDepth && rtti; ++i) {
+                    if (!r.InImage(rtti)) return false;
+                    if (rtti == r.niNodeRtti) {
+                        isNode = true;
                         return true;
                     }
                     rtti = *reinterpret_cast<const std::uintptr_t*>(rtti + 8);
@@ -448,124 +180,175 @@ namespace OSF::RE
             }
         }
 
-        [[nodiscard]] bool ReadSnapshotChildren(const void* a_node,
-            std::array<std::uintptr_t, 512>& a_children, std::uint16_t& a_size)
+        bool ReadChildren(const void* node, std::array<std::uintptr_t, kMaxSnapshotObjects>& children, std::uint16_t& count)
         {
             __try {
-                const auto node = Addr(a_node);
-                const auto base = *reinterpret_cast<const std::uintptr_t*>(node + kChildrenBase);
-                const auto size = *reinterpret_cast<const std::uint16_t*>(node + kChildrenSize);
-                const auto maxSize = *reinterpret_cast<const std::uint16_t*>(node + kChildrenMax);
-                if (size > maxSize || size > a_children.size() || (size && !base)) return false;
-                if (size) std::memcpy(a_children.data(), reinterpret_cast<const void*>(base), size * sizeof(void*));
-                a_size = size;
+                const auto address = Addr(node);
+                const auto base = *reinterpret_cast<const std::uintptr_t*>(address + kChildrenBase);
+                const auto size = *reinterpret_cast<const std::uint16_t*>(address + kChildrenSize);
+                const auto maxSize = *reinterpret_cast<const std::uint16_t*>(address + kChildrenMax);
+                if (size > maxSize || size > children.size() || (size && !base)) return false;
+                if (size) std::memcpy(children.data(), reinterpret_cast<const void*>(base), size * sizeof(void*));
+                count = size;
                 return true;
             } __except (EXCEPTION_EXECUTE_HANDLER) {
                 return false;
             }
         }
 
-        [[nodiscard]] void* ReadSnapshotParent(const void* a_object)
+        // A dispatchable NiNode virtual from the object's OWN vtable (honors
+        // subclass overrides), verified to land in the image.
+        std::uintptr_t NodeVirtual(const Resolved& r, const void* node, std::ptrdiff_t slot)
         {
-            __try {
-                return *reinterpret_cast<void* const*>(Addr(a_object) + kParent);
-            } __except (EXCEPTION_EXECUTE_HANDLER) {
-                return nullptr;
+            std::uintptr_t vtbl{}, fn{};
+            if (!node || !GraphRead::Pointer(Addr(node), vtbl) || !r.InImage(vtbl)) return 0;
+            if (!GraphRead::Pointer(vtbl + slot, fn) || !r.InImage(fn)) return 0;
+            return fn;
+        }
+
+        struct ChildArray
+        {
+            std::uintptr_t base{};
+            std::uint16_t size{};
+        };
+
+        bool ReadChildArray(const void* node, ChildArray& out)
+        {
+            const auto address = Addr(node);
+            std::uintptr_t base{};
+            std::uint16_t size{}, maxSize{};
+            if (!GraphRead::Pointer(address + kChildrenBase, base) || !GraphRead::U16(address + kChildrenSize, size) ||
+                !GraphRead::U16(address + kChildrenMax, maxSize) || size > maxSize || (size && !base)) return false;
+            out = { base, size };
+            return true;
+        }
+
+        // Occurrences of child in parent's array, or -1 when unreadable.
+        int CountEntries(const void* parent, const void* child)
+        {
+            ChildArray children{};
+            if (!ReadChildArray(parent, children)) return -1;
+            int hits = 0;
+            for (std::uint16_t i = 0; i < children.size; ++i) {
+                std::uintptr_t entry{};
+                if (!GraphRead::Pointer(children.base + i * sizeof(void*), entry)) return -1;
+                if (entry == Addr(child)) ++hits;
             }
+            return hits;
+        }
+
+        std::uint16_t GetChildIndex(::RE::NiAVObject* object)
+        {
+            std::uint16_t index = kDetachedIndex;
+            if (object) GraphRead::U16(Addr(object) + kChildIndex, index);
+            return index;
+        }
+
+        enum class Ancestry { No, Yes, Unknown };
+
+        // Is node, or any of its ancestors, the candidate? Bounded against cycles.
+        Ancestry IsSelfOrAncestor(const void* node, const void* candidate)
+        {
+            auto cursor = Addr(node);
+            for (int i = 0; i < kMaxAncestorHops && cursor; ++i) {
+                if (cursor == Addr(candidate)) return Ancestry::Yes;
+                if (!GraphRead::Pointer(cursor + kParent, cursor)) return Ancestry::Unknown;
+            }
+            return cursor ? Ancestry::Unknown : Ancestry::No;
+        }
+
+        void RawIncRef(const void* object) noexcept
+        {
+            ::InterlockedIncrement(reinterpret_cast<volatile LONG*>(Addr(object) + kRefCount));
+        }
+
+        // Engine-exact release: on 1 -> 0 call vtbl[1] DeleteThis.
+        void RawDecRef(const Resolved& r, const void* object) noexcept
+        {
+            if (::InterlockedDecrement(reinterpret_cast<volatile LONG*>(Addr(object) + kRefCount)) != 0) return;
+            std::uintptr_t vtbl{}, deleter{};
+            if (GraphRead::Pointer(Addr(object), vtbl) && GraphRead::Pointer(vtbl + kSlotDeleteThis, deleter) && r.InImage(deleter)) {
+                reinterpret_cast<DeleteThisFn>(deleter)(const_cast<void*>(object));
+            }
+        }
+
+        // Shared pre-flight for the mutating ops.
+        bool ValidateNodePair(const Resolved& r, ::RE::NiNode* parent, ::RE::NiAVObject* child, std::string* err)
+        {
+            if (!r.ok) return Fail(err, r.detail);
+            if (!parent || !child) return Fail(err, "null parent/child");
+            if (Addr(parent) == Addr(child)) return Fail(err, "parent == child");
+            bool isNode{};
+            if (!ReadObjectType(r, parent, isNode) || !isNode) return Fail(err, "parent is not a NiNode (engine NiRTTI chain)");
+            ChildArray children{};
+            if (!ReadChildArray(parent, children)) return Fail(err, "parent child-array invalid/unreadable");
+            return true;
         }
     }
 
-    bool CollectObjects(::RE::NiAVObject* a_root,
-        std::vector<::RE::NiPointer<::RE::NiAVObject>>& a_objects)
+    bool EnsureResolved(std::string* status)
     {
-        a_objects.clear();
         const auto& r = Resolve();
-        if (!r.ok || !a_root) return false;
+        if (status) *status = r.detail;
+        return r.ok;
+    }
+
+    ::RE::NiNode* GetParent(::RE::NiAVObject* object)
+    {
+        std::uintptr_t parent{};
+        if (!object || !GraphRead::Pointer(Addr(object) + kParent, parent)) return nullptr;
+        return reinterpret_cast<::RE::NiNode*>(parent);
+    }
+
+    bool CollectObjects(::RE::NiAVObject* root, std::vector<::RE::NiPointer<::RE::NiAVObject>>& objects)
+    {
+        objects.clear();
+        const auto& r = Resolve();
         bool rootIsNode{};
-        if (!ReadSnapshotObject(r, a_root, rootIsNode)) return false;
-        struct PendingObject
+        if (!r.ok || !root || !ReadObjectType(r, root, rootIsNode)) return false;
+
+        struct Pending
         {
             ::RE::NiPointer<::RE::NiAVObject> object;
             bool isNode;
         };
-        std::vector<PendingObject> pending;
-        pending.push_back({ ::RE::NiPointer<::RE::NiAVObject>{ a_root }, rootIsNode });
-        std::array<std::uintptr_t, 512> children{};
+        std::vector<Pending> pending;
+        pending.push_back({ ::RE::NiPointer<::RE::NiAVObject>{ root }, rootIsNode });
+        std::array<std::uintptr_t, kMaxSnapshotObjects> children{};
+        const auto abandon = [&] {
+            objects.clear();
+            return false;
+        };
         while (!pending.empty()) {
             auto entry = std::move(pending.back());
             pending.pop_back();
-            auto& object = entry.object;
-            if (a_objects.size() >= 512) {
-                a_objects.clear();
-                return false;
-            }
             // Also refuses cycles/duplicate children in a malformed subtree.
-            if (std::ranges::any_of(a_objects, [&](const auto& seen) { return seen.get() == object.get(); })) {
-                a_objects.clear();
-                return false;
-            }
-            a_objects.push_back(object);
+            const auto seen = [&](const auto& object) { return object.get() == entry.object.get(); };
+            if (objects.size() >= kMaxSnapshotObjects || std::ranges::any_of(objects, seen)) return abandon();
+            objects.push_back(entry.object);
             if (!entry.isNode) continue;
             std::uint16_t childCount{};
-            if (!ReadSnapshotChildren(object.get(), children, childCount)) {
-                a_objects.clear();
-                return false;
-            }
+            if (!ReadChildren(entry.object.get(), children, childCount)) return abandon();
             for (std::uint16_t i = 0; i < childCount; ++i) {
-                const auto child = children[i];
-                if (!child) continue;
-                auto* pointer = reinterpret_cast<::RE::NiAVObject*>(child);
+                if (!children[i]) continue;
+                auto* child = reinterpret_cast<::RE::NiAVObject*>(children[i]);
                 bool isNode{};
-                if (!ReadSnapshotObject(r, pointer, isNode) ||
-                    pending.size() + a_objects.size() >= 512) {
-                    a_objects.clear();
-                    return false;
-                }
-                pending.push_back({ ::RE::NiPointer<::RE::NiAVObject>{ pointer }, isNode });
+                if (!ReadObjectType(r, child, isNode) || pending.size() + objects.size() >= kMaxSnapshotObjects) return abandon();
+                pending.push_back({ ::RE::NiPointer<::RE::NiAVObject>{ child }, isNode });
             }
         }
         return true;
     }
 
-    void AppendExclusiveParents(::RE::NiAVObject* a_root,
-        std::vector<::RE::NiPointer<::RE::NiAVObject>>& a_objects)
+    bool IsInSubtree(::RE::NiAVObject* object, ::RE::NiAVObject* root)
     {
         const auto& r = Resolve();
-        if (!r.ok || !a_root) return;
-        using Ref = ::RE::NiPointer<::RE::NiAVObject>;
-        SuitProtocol::AppendExclusiveVisibilityParents(a_objects, Ref{ a_root },
-            [&](const Ref& object) -> Ref {
-                auto* parent = static_cast<::RE::NiAVObject*>(ReadSnapshotParent(object.get()));
-                bool isNode{};
-                if (!parent || parent == a_root || !ReadSnapshotObject(r, parent, isNode) ||
-                    !isNode || !IsInSubtree(parent, a_root)) return {};
-                return Ref{ parent };
-            },
-            [&](const Ref& parent, const auto& selected) {
-                std::array<std::uintptr_t, 512> children{};
-                std::uint16_t count{};
-                if (!ReadSnapshotChildren(parent.get(), children, count)) return false;
-                bool foundChild = false;
-                for (std::uint16_t i = 0; i < count; ++i) {
-                    if (!children[i]) continue;
-                    foundChild = true;
-                    if (std::ranges::none_of(selected, [&](const Ref& object) {
-                        return Addr(object.get()) == children[i];
-                    })) return false;
-                }
-                return foundChild;
-            });
-    }
-
-    bool IsInSubtree(::RE::NiAVObject* a_object, ::RE::NiAVObject* a_root)
-    {
-        const auto& r = Resolve();
-        if (!r.ok || !a_object || !a_root) return false;
+        if (!r.ok || !object || !root) return false;
         __try {
-            auto current = Addr(a_object);
+            auto current = Addr(object);
             for (int i = 0; current && i < kMaxAncestorHops; ++i) {
-                if (current == Addr(a_root)) return true;
-                if (!InImage(r, *reinterpret_cast<const std::uintptr_t*>(current))) return false;
+                if (current == Addr(root)) return true;
+                if (!r.InImage(*reinterpret_cast<const std::uintptr_t*>(current))) return false;
                 current = *reinterpret_cast<const std::uintptr_t*>(current + kParent);
             }
         } __except (EXCEPTION_EXECUTE_HANDLER) {
@@ -574,240 +357,117 @@ namespace OSF::RE
         return false;
     }
 
-    bool SetAppCulled(::RE::NiAVObject* a_object, bool a_culled)
+    bool AttachChild(::RE::NiNode* parent, ::RE::NiAVObject* child, std::string* err)
     {
         const auto& r = Resolve();
-        if (!r.ok || !r.setAppCulled || !a_object) return false;
-        bool isNode{};
-        if (!ReadSnapshotObject(r, a_object, isNode)) return false;
-        // The caller retains the object and owns the frame-drain context.
-        // Do not pre-write the bit: the native function returns early when
-        // the requested bit already matches, skipping renderer propagation.
-        reinterpret_cast<SetAppCulledFn>(r.setAppCulled)(a_object, a_culled);
-        return ((a_object->flags & 1ULL) != 0) == a_culled;
-    }
-
-    static std::uint16_t GetChildIndex(::RE::NiAVObject* a_obj)
-    {
-        std::uint16_t idx = kDetachedIndex;
-        if (a_obj) {
-            (void)ReadU16(Addr(a_obj) + kChildIndex, idx);
+        if (!ValidateNodePair(r, parent, child, err)) return false;
+        const auto currentParent = GetParent(child);
+        if (currentParent == parent) return Fail(err, "child already attached to this parent");
+        if (currentParent) return Fail(err, "child already has a parent (use Reparent)");
+        if (const auto ancestry = IsSelfOrAncestor(parent, child); ancestry != Ancestry::No) {
+            return Fail(err, ancestry == Ancestry::Yes ? "attach would create a cycle (child is an ancestor of parent)" :
+                "could not prove attach cycle safety");
         }
-        return idx;
-    }
-
-    bool AttachChild(::RE::NiNode* a_parent, ::RE::NiAVObject* a_child, std::string* a_err)
-    {
-        const auto& r = Resolve();
-        if (!r.ok) {
-            Fail(a_err, r.detail);
-            return false;
-        }
-        if (!ValidateNodePair(r, a_parent, a_child, a_err)) {
-            return false;
-        }
-        const auto currentParent = GetParent(a_child);
-        if (currentParent == a_parent) {
-            Fail(a_err, "child already attached to this parent");
-            return false;
-        }
-        if (currentParent != nullptr) {
-            Fail(a_err, "child already has a parent (use Reparent)");
-            return false;
-        }
-		const auto ancestor = IsSelfOrAncestor(a_parent, a_child);
-		if (ancestor != AncestorResult::kNo) {
-			Fail(a_err, ancestor == AncestorResult::kYes ?
-				"attach would create a cycle (child is an ancestor of parent)" :
-				"could not prove attach cycle safety");
-			return false;
-        }
-        if (CountEntries(a_parent, a_child) != 0) {
-            Fail(a_err, "child already present in parent's child array");
-            return false;
-        }
-
-        const auto fn = NodeVirtual(r, a_parent, kSlotAttachChild);
-        if (fn == 0) {
-            Fail(a_err, "parent AttachChild slot unreadable/out of image");
-            return false;
-        }
+        if (CountEntries(parent, child) != 0) return Fail(err, "child already present in parent's child array");
+        const auto fn = NodeVirtual(r, parent, kSlotAttachChild);
+        if (!fn) return Fail(err, "parent AttachChild slot unreadable/out of image");
         {
-            SuitProtocol::FrameProfiler::Scope scope{
-                SuitProtocol::GetFrameProfiler(), SuitProtocol::PerfZone::kProxyAttachNative };
-            reinterpret_cast<AttachChildFn>(fn)(a_parent, a_child, true);
+            SuitProtocol::FrameProfiler::Scope scope{ SuitProtocol::PerfZone::ProxyAttachNative };
+            reinterpret_cast<AttachChildFn>(fn)(parent, child, true);
         }
 
-        // Post-conditions.
-        if (GetParent(a_child) != a_parent) {
-            Fail(a_err, "post: child->parent != parent after AttachChild");
-            return false;
-        }
-        const auto idx = GetChildIndex(a_child);
-        const auto hits = CountEntries(a_parent, a_child);
-        if (idx == kDetachedIndex || hits != 1) {
-            Fail(a_err, std::format("post: childIndex=0x{:X} entries={} after AttachChild", idx, hits));
-            return false;
+        if (GetParent(child) != parent) return Fail(err, "post: child->parent != parent after AttachChild");
+        const auto index = GetChildIndex(child);
+        const auto hits = CountEntries(parent, child);
+        if (index == kDetachedIndex || hits != 1) {
+            return Fail(err, std::format("post: childIndex=0x{:X} entries={} after AttachChild", index, hits));
         }
         return true;
     }
 
-    bool DetachChild(::RE::NiNode* a_parent, ::RE::NiAVObject* a_child, std::string* a_err)
+    bool DetachChild(::RE::NiNode* parent, ::RE::NiAVObject* child, std::string* err)
     {
         const auto& r = Resolve();
-        if (!r.ok) {
-            Fail(a_err, r.detail);
-            return false;
+        if (!ValidateNodePair(r, parent, child, err)) return false;
+        if (GetParent(child) != parent) return Fail(err, "child->parent != parent (refusing detach)");
+        const auto index = GetChildIndex(child);
+        ChildArray children{};
+        if (index == kDetachedIndex || !ReadChildArray(parent, children) || index >= children.size) {
+            return Fail(err, std::format("childIndex 0x{:X} invalid for parent's array", index));
         }
-        if (!ValidateNodePair(r, a_parent, a_child, a_err)) {
-            return false;
+        std::uintptr_t slotValue{};
+        if (!GraphRead::Pointer(children.base + index * sizeof(void*), slotValue) || slotValue != Addr(child)) {
+            return Fail(err, "parent's array slot does not hold the child");
         }
-        if (GetParent(a_child) != a_parent) {
-            Fail(a_err, "child->parent != parent (refusing detach)");
-            return false;
-        }
-        const auto idx = GetChildIndex(a_child);
-        ChildArray arr{};
-        if (idx == kDetachedIndex || !ReadChildArray(a_parent, arr) || idx >= arr.size) {
-            Fail(a_err, std::format("childIndex 0x{:X} invalid for parent's array", idx));
-            return false;
-        }
-        std::uintptr_t slotValue = 0;
-        if (!GraphRead::Pointer(arr.base + idx * sizeof(void*), slotValue) ||
-            slotValue != Addr(a_child)) {
-            Fail(a_err, "parent's array slot does not hold the child");
-            return false;
-        }
-
-        const auto fn = NodeVirtual(r, a_parent, kSlotDetachChildOut);
-        if (fn == 0) {
-            Fail(a_err, "parent DetachChild slot unreadable/out of image");
-            return false;
-        }
+        const auto fn = NodeVirtual(r, parent, kSlotDetachChildOut);
+        if (!fn) return Fail(err, "parent DetachChild slot unreadable/out of image");
 
         // Strong guard so the child cannot be destroyed mid-operation; the
         // out-pointer variant transfers the array's reference to us and we
         // release it after verification.
-        RawIncRef(a_child);
+        RawIncRef(child);
         void* transferred = nullptr;
         {
-            SuitProtocol::FrameProfiler::Scope scope{
-                SuitProtocol::GetFrameProfiler(), SuitProtocol::PerfZone::kProxyDetachNative };
-            reinterpret_cast<DetachChildOutFn>(fn)(a_parent, a_child, &transferred);
+            SuitProtocol::FrameProfiler::Scope scope{ SuitProtocol::PerfZone::ProxyDetachNative };
+            reinterpret_cast<DetachChildOutFn>(fn)(parent, child, &transferred);
         }
-
         bool ok = true;
-        if (GetParent(a_child) != nullptr) {
-            Fail(a_err, "post: child->parent still set after DetachChild");
-            ok = false;
-        } else if (GetChildIndex(a_child) != kDetachedIndex) {
-            Fail(a_err, "post: childIndex not 0xFFFF after DetachChild");
-            ok = false;
-        } else if (CountEntries(a_parent, a_child) != 0) {
-            Fail(a_err, "post: child still present in parent's array");
-            ok = false;
-        } else if (transferred != a_child) {
-            Fail(a_err, "post: DetachChild out-pointer did not return the child");
-            ok = false;
-        }
-
-        if (transferred) {
-            RawDecRef(r, transferred);  // release the array's transferred ref
-        }
-        RawDecRef(r, a_child);  // release our guard
+        if (GetParent(child)) ok = Fail(err, "post: child->parent still set after DetachChild");
+        else if (GetChildIndex(child) != kDetachedIndex) ok = Fail(err, "post: childIndex not 0xFFFF after DetachChild");
+        else if (CountEntries(parent, child) != 0) ok = Fail(err, "post: child still present in parent's array");
+        else if (transferred != child) ok = Fail(err, "post: DetachChild out-pointer did not return the child");
+        if (transferred) RawDecRef(r, transferred); // The array's transferred reference.
+        RawDecRef(r, child); // Our guard.
         return ok;
     }
 
-    bool Reparent(::RE::NiAVObject* a_child, ::RE::NiNode* a_newParent, std::string* a_err)
+    bool Reparent(::RE::NiAVObject* child, ::RE::NiNode* newParent, std::string* err)
     {
         const auto& r = Resolve();
-        if (!r.ok) {
-            Fail(a_err, r.detail);
-            return false;
-        }
-        if (!a_child || !a_newParent) {
-            Fail(a_err, "null child/newParent");
-            return false;
-        }
-		const auto ancestor = IsSelfOrAncestor(a_newParent, a_child);
-		if (ancestor != AncestorResult::kNo) {
-			Fail(a_err, ancestor == AncestorResult::kYes ?
-				"reparent would create a cycle" :
-				"could not prove reparent cycle safety");
-            return false;
+        if (!r.ok) return Fail(err, r.detail);
+        if (!child || !newParent) return Fail(err, "null child/newParent");
+        if (const auto ancestry = IsSelfOrAncestor(newParent, child); ancestry != Ancestry::No) {
+            return Fail(err, ancestry == Ancestry::Yes ? "reparent would create a cycle" : "could not prove reparent cycle safety");
         }
 
-        RawIncRef(a_child);  // survive the detach window
-        bool ok = true;
-        const auto oldParent = GetParent(a_child);
-        auto* oldParentNode = reinterpret_cast<::RE::NiNode*>(oldParent);
-        std::string operationError;
-        if (oldParent == a_newParent) {
-            operationError = "child already attached to newParent";
-            ok = false;
-        }
-        if (ok && oldParent != nullptr) {
-            ok = DetachChild(oldParentNode, a_child, &operationError);
-        }
-        if (ok) {
-            ok = AttachChild(a_newParent, a_child, &operationError);
-        }
-
-        if (!ok && oldParentNode && GetParent(a_child) == nullptr) {
+        RawIncRef(child); // Survive the detach window.
+        auto* oldParent = GetParent(child);
+        std::string error;
+        bool ok = false;
+        if (oldParent == newParent) error = "child already attached to newParent";
+        else ok = (!oldParent || DetachChild(oldParent, child, &error)) && AttachChild(newParent, child, &error);
+        if (!ok && oldParent && !GetParent(child)) {
             std::string rollbackError;
-            if (AttachChild(oldParentNode, a_child, &rollbackError)) {
-                Fail(a_err, std::format("{}; restored old parent", operationError));
-            } else {
-                Fail(a_err, std::format(
-                    "{}; rollback to old parent failed: {}",
-                    operationError, rollbackError));
-            }
+            Fail(err, AttachChild(oldParent, child, &rollbackError) ? std::format("{}; restored old parent", error) :
+                std::format("{}; rollback to old parent failed: {}", error, rollbackError));
         } else if (!ok) {
-            Fail(a_err, operationError);
+            Fail(err, error);
         }
-        RawDecRef(r, a_child);
+        RawDecRef(r, child);
         return ok;
     }
 
-    bool CreateEquippedHelmetVisual(::RE::TESBoundObject* a_helmet,
-        ::RE::NiPointer<::RE::NiAVObject>& a_out, std::string* a_err)
+    bool CreateEquippedHelmetVisual(::RE::TESBoundObject* helmet, ::RE::NiPointer<::RE::NiAVObject>& out, std::string* err)
     {
         const auto& r = Resolve();
-        if (!r.ok) {
-            Fail(a_err, r.detail);
-            return false;
-        }
-        if (!a_helmet) {
-            Fail(a_err, "null helmet");
-            return false;
-        }
-        a_out.reset();
-
+        if (!r.ok) return Fail(err, r.detail);
+        if (!helmet) return Fail(err, "null helmet");
+        out.reset();
         // NULL requester selects the world-model path. Passing an actor routes
         // ARMO clones into a bare skeleton without geometry.
         {
-            SuitProtocol::FrameProfiler::Scope scope{
-                SuitProtocol::GetFrameProfiler(), SuitProtocol::PerfZone::kProxyCloneNative };
-            a_helmet->Clone3D(nullptr, a_out);
+            SuitProtocol::FrameProfiler::Scope scope{ SuitProtocol::PerfZone::ProxyCloneNative };
+            helmet->Clone3D(nullptr, out);
         }
-
-        if (!a_out) {
-            Fail(a_err, "Clone3D produced no visual (model not loadable for this form?)");
-            return false;
+        if (!out) return Fail(err, "Clone3D produced no visual (model not loadable for this form?)");
+        std::uint16_t children{};
+        if (!GraphRead::U16(Addr(out.get()) + kChildrenSize, children) || !children) {
+            out.reset();
+            return Fail(err, "Clone3D result has no children (no geometry?)");
         }
-        {
-            std::uint16_t kids = 0;
-            if (!ReadU16(Addr(a_out.get()) + kChildrenSize, kids) || kids == 0) {
-                Fail(a_err, "Clone3D result has no children (no geometry?)");
-                a_out.reset();
-                return false;
-            }
-        }
-        auto* obj = a_out.get();
-        if (GetParent(obj) != nullptr || GetChildIndex(obj) != 0xFFFF) {
-            Fail(a_err, "Clone3D result unexpectedly parented — refusing to hand it out");
-            a_out.reset();
-            return false;
+        if (GetParent(out.get()) || GetChildIndex(out.get()) != kDetachedIndex) {
+            out.reset();
+            return Fail(err, "Clone3D result unexpectedly parented; refusing to hand it out");
         }
         return true;
     }

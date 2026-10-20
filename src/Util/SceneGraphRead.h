@@ -10,8 +10,7 @@ namespace OSF::RE::GraphRead
     // permissions that could outlive a graph. This does not establish lifetime,
     // type, topology, or thread safety: the scene-graph wrappers still own those
     // checks. A failed scalar read leaves the output untouched.
-    [[nodiscard]] bool U16(std::uintptr_t a_address, std::uint16_t& a_out) noexcept;
-    [[nodiscard]] bool U32(std::uintptr_t a_address, std::uint32_t& a_out) noexcept;
-    [[nodiscard]] bool Pointer(std::uintptr_t a_address, std::uintptr_t& a_out) noexcept;
-
+    bool U16(std::uintptr_t address, std::uint16_t& out) noexcept;
+    bool U32(std::uintptr_t address, std::uint32_t& out) noexcept;
+    bool Pointer(std::uintptr_t address, std::uintptr_t& out) noexcept;
 }

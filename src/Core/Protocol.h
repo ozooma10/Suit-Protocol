@@ -6,92 +6,90 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace SuitProtocol
 {
-	class Protocol
-	{
-	public:
-		explicit Protocol(IRuntime& a_runtime, ProtocolConfig a_config = {});
+    class Protocol
+    {
+    public:
+        explicit Protocol(IRuntime& runtime, ProtocolConfig config = {});
 
-		void Submit(Request a_request);
-		[[nodiscard]] bool ToggleHelmetHold();
-		void Tick(const Context& a_context);
-		void OnCue(std::int32_t a_sceneHandle, std::string_view a_cue);
-		void OnSceneEnd(std::int32_t a_sceneHandle, bool a_runtimeSucceeded);
-		void Interrupt(InterruptReason a_reason, bool a_forceDesired = false);
-		void Reconcile(std::optional<TargetState> a_forcedState = std::nullopt);
-		// World replacement invalidates scene handles; never stop or restore the outgoing world.
-		void ResetForLoad();
-		void SetConfig(ProtocolConfig a_config);
-		void SetEnvironment(EnvironmentClass a_environment);
-		// A new vanilla presentation decision supersedes an earlier manual choice.
-		void ClearManualOverride();
+        void Submit(Request request);
+        bool ToggleHelmetHold();
+        void Tick(const Context& context);
+        void OnCue(std::int32_t sceneHandle, std::string_view cue);
+        void OnSceneEnd(std::int32_t sceneHandle, bool runtimeSucceeded);
+        void Interrupt(InterruptReason reason, bool forceDesired = false);
+        void Reconcile(std::optional<TargetState> forcedState = std::nullopt);
+        // World replacement invalidates scene handles; never stop or restore the outgoing world.
+        void ResetForLoad();
+        void SetConfig(ProtocolConfig config) { m_config = config; }
+        void SetEnvironment(EnvironmentClass environment);
+        // A new vanilla presentation decision supersedes an earlier manual choice.
+        void ClearManualOverride() { m_manualOverride.reset(); }
 
-		[[nodiscard]] Status GetStatus() const;
+        Status GetStatus() const;
 
-	private:
-		struct Snapshot
-		{
-			TargetState  stable{ TargetState::kSealed };
-			bool         visualSealed{ true };
-		};
+    private:
+        struct Snapshot
+        {
+            TargetState stable{ TargetState::Sealed };
+            bool visualSealed{ true };
+        };
 
-		struct Transition
-		{
-			Request      request;
-			Snapshot     snapshot;
-			std::int32_t sceneHandle{ 0 };
-			bool         committed{ false };
-			bool         holdingHelmet{ false };
-		};
+        struct Transition
+        {
+            Request request;
+            Snapshot snapshot;
+            std::int32_t sceneHandle{};
+            bool committed{};
+            bool holdingHelmet{};
+        };
 
-		struct DeferredSceneEvent
-		{
-			std::int32_t sceneHandle{ 0 };
-			std::string  cue;
-			bool         sceneEnd{ false };
-			bool         runtimeSucceeded{ false };
-		};
+        struct DeferredSceneEvent
+        {
+            std::int32_t sceneHandle{};
+            std::string cue;
+            bool sceneEnd{};
+            bool runtimeSucceeded{};
+        };
 
-		[[nodiscard]] bool CanStart(const Request& a_request, const Context& a_context);
-		[[nodiscard]] bool NeedsCleanWindow(
-			const Request& a_request, const Context& a_context) const;
-		[[nodiscard]] bool AutomaticFallbackDue(
-			const Request& a_request, const Context& a_context) const;
-		void FallBackToInstant(TargetState a_target);
-		[[nodiscard]] AnimationStyle ResolveStyle(
-			const Request& a_request, const Context& a_context) const;
-		void Start(const Request& a_request, const Context& a_context);
-		void ReplayDeferredSceneEvents(std::int32_t a_sceneHandle);
-		void Commit(Transition& a_transition);
-		void Finish(TargetState a_target, bool a_restoreStow = true);
-		void Abort(bool a_forceDesired, bool a_preserveHelmetHandoff = false);
-		void EndHelmetHold(bool a_restoreStow);
-		void Restore(const Snapshot& a_snapshot);
-		void Queue(Request a_request);
-		[[nodiscard]] static bool AtLeast(Priority a_lhs, Priority a_rhs);
+        bool CanStart(const Request& request, const Context& context) const;
+        bool NeedsCleanWindow(const Request& request, const Context& context) const;
+        bool AutomaticFallbackDue(const Request& request, const Context& context) const;
+        AnimationStyle ResolveStyle(const Request& request, const Context& context) const;
+        void Queue(Request request);
+        void Start(const Request& request, const Context& context);
+        std::int32_t StartScene(const Request* transition); // Null starts the helmet hold.
+        void ReplayDeferredSceneEvents(std::int32_t sceneHandle);
+        void FallBackToInstant(TargetState target);
+        void Settle(TargetState stable, bool visualSealed, bool showStow);
+        void Finish(TargetState target, bool restoreStow = true);
+        void Restore(const Snapshot& snapshot);
+        void Abort(bool forceDesired, bool preserveHelmetHandoff = false);
+        void EndHelmetHold(bool restoreStow);
 
-		IRuntime&                 _runtime;
-		ProtocolConfig            _config;
-		Phase                     _phase{ Phase::kReconciling };
-		TargetState               _stable{ TargetState::kSealed };
-		TargetState               _desired{ TargetState::kSealed };
-		std::optional<Request>     _pending;
-		std::optional<Transition>  _active;
-		std::int32_t               _helmetHoldSceneHandle{ 0 };
-		bool                       _helmetHoldEntered{ false };
-		double                     _safeSince{ -1.0 };
-		double                     _lastFinishAt{ -std::numeric_limits<double>::infinity() };
-		double                     _lastTickAt{ 0.0 };
-		// When the current pending target was first seen by Tick; negative
-		// until then, so a request queued before the first tick is not stale.
-		double                     _pendingSince{ -1.0 };
-		std::uint32_t              _automaticFallbacks{ 0 };
-		EnvironmentClass           _environment{ EnvironmentClass::kUnknown };
-		std::optional<TargetState> _manualOverride;
-		std::vector<DeferredSceneEvent> _deferredSceneEvents;
-		bool                       _sceneStartInProgress{ false };
-	};
+        IRuntime& m_runtime;
+        ProtocolConfig m_config;
+        Phase m_phase{ Phase::Reconciling };
+        TargetState m_stable{ TargetState::Sealed };
+        TargetState m_desired{ TargetState::Sealed };
+        std::optional<Request> m_pending;
+        std::optional<Transition> m_active;
+        std::int32_t m_helmetHoldSceneHandle{};
+        bool m_helmetHoldEntered{};
+        double m_safeSince{ -1.0 };
+        double m_lastFinishAt{ -std::numeric_limits<double>::infinity() };
+        double m_lastTickAt{};
+        // When the current pending target was first seen by Tick; negative
+        // until then, so a request queued before the first tick is not stale.
+        double m_pendingSince{ -1.0 };
+        std::uint32_t m_automaticFallbacks{};
+        EnvironmentClass m_environment{ EnvironmentClass::Unknown };
+        std::optional<TargetState> m_manualOverride;
+        std::vector<DeferredSceneEvent> m_deferredSceneEvents;
+        bool m_sceneStartInProgress{};
+    };
 }

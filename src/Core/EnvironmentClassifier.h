@@ -6,64 +6,45 @@
 
 namespace SuitProtocol
 {
-	enum class EnvironmentSource : std::uint8_t
-	{
-		kUnknown,
-		kExplicit,
-		kNotSealedKeyword,
-		kPlanetAtmosphere,
-		kVanillaPolicy
-	};
+    enum class EnvironmentSource : std::uint8_t
+    {
+        Unknown,
+        Explicit,
+        NotSealedKeyword,
+        PlanetAtmosphere,
+        VanillaPolicy
+    };
 
-	struct EnvironmentEvidence
-	{
-		std::optional<EnvironmentClass> explicitReport;
-		bool                            notSealedEnvironment{ false };
-		bool                            exterior{ false };
-		std::optional<bool>             breathablePlanetAtmosphere;
-		bool                            vanillaBreathablePolicy{ false };
-	};
+    struct EnvironmentEvidence
+    {
+        std::optional<EnvironmentClass> explicitReport;
+        bool notSealedEnvironment{};
+        bool exterior{};
+        std::optional<bool> breathablePlanetAtmosphere;
+        bool vanillaBreathablePolicy{};
+    };
 
-	struct EnvironmentClassification
-	{
-		EnvironmentClass  environment{ EnvironmentClass::kUnknown };
-		EnvironmentSource source{ EnvironmentSource::kUnknown };
+    struct EnvironmentClassification
+    {
+        EnvironmentClass environment{ EnvironmentClass::Unknown };
+        EnvironmentSource source{ EnvironmentSource::Unknown };
 
-		bool operator==(const EnvironmentClassification&) const = default;
-	};
+        bool operator==(const EnvironmentClassification&) const = default;
+    };
 
-	[[nodiscard]] constexpr EnvironmentClassification ClassifyEnvironment(
-		const EnvironmentEvidence& a_evidence)
-	{
-		if (a_evidence.explicitReport &&
-			*a_evidence.explicitReport != EnvironmentClass::kUnknown) {
-			return { *a_evidence.explicitReport, EnvironmentSource::kExplicit };
-		}
-
-		if (a_evidence.notSealedEnvironment) {
-			return {
-				EnvironmentClass::kExposed,
-				EnvironmentSource::kNotSealedKeyword
-			};
-		}
-
-		if (a_evidence.exterior &&
-			a_evidence.breathablePlanetAtmosphere.has_value()) {
-			return {
-				*a_evidence.breathablePlanetAtmosphere ?
-					EnvironmentClass::kBreathable :
-					EnvironmentClass::kExposed,
-				EnvironmentSource::kPlanetAtmosphere
-			};
-		}
-
-		if (a_evidence.vanillaBreathablePolicy) {
-			return {
-				EnvironmentClass::kBreathable,
-				EnvironmentSource::kVanillaPolicy
-			};
-		}
-
-		return {};
-	}
+    // Strongest evidence first: explicit reports, the not-sealed keyword, the
+    // exterior planet atmosphere, then vanilla's own breathable policy.
+    constexpr EnvironmentClassification ClassifyEnvironment(const EnvironmentEvidence& evidence)
+    {
+        if (evidence.explicitReport && *evidence.explicitReport != EnvironmentClass::Unknown) {
+            return { *evidence.explicitReport, EnvironmentSource::Explicit };
+        }
+        if (evidence.notSealedEnvironment) return { EnvironmentClass::Exposed, EnvironmentSource::NotSealedKeyword };
+        if (evidence.exterior && evidence.breathablePlanetAtmosphere) {
+            const auto environment = *evidence.breathablePlanetAtmosphere ? EnvironmentClass::Breathable : EnvironmentClass::Exposed;
+            return { environment, EnvironmentSource::PlanetAtmosphere };
+        }
+        if (evidence.vanillaBreathablePolicy) return { EnvironmentClass::Breathable, EnvironmentSource::VanillaPolicy };
+        return {};
+    }
 }

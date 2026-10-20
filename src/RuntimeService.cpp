@@ -3,7 +3,6 @@
 #include "Integration/OSFEngineAPI.h"
 #include "Integration/PresentationPersistence.h"
 #include "RE/M/Main.h"
-
 #include "Util/FrameProfiler.h"
 
 #include <array>
@@ -11,1074 +10,681 @@
 
 namespace SuitProtocol
 {
-	namespace
-	{
-		// Decompression matters most while the helmet is open. Poll that state
-		// aggressively while retaining the cheaper sealed cadence.
-		constexpr std::uint16_t kUnsealedEnvironmentProbePollFrames{ 3 };
-		constexpr std::uint16_t kSealedEnvironmentProbePollFrames{ 15 };
-
-		template <class Enum, std::size_t Size>
-		[[nodiscard]] const char* EnumName(
-			Enum a_value, const std::array<const char*, Size>& a_names)
-		{
-			const auto index = static_cast<std::size_t>(a_value);
-			return index < a_names.size() ? a_names[index] : "INVALID";
-		}
-
-		constexpr std::array kTargetNames{
-			"UNSEALED", "SEALED"
-		};
-		constexpr std::array kEnvironmentNames{
-			"UNKNOWN", "BREATHABLE", "EXPOSED"
-		};
-		constexpr std::array kEnvironmentSourceNames{
-			"UNKNOWN", "EXPLICIT", "NOT_SEALED_KEYWORD",
-			"PLANET_ATMOSPHERE", "VANILLA_POLICY"
-		};
-		constexpr std::array kModeNames{
-			"AUTOMATIC", "MANUAL"
-		};
-		constexpr std::array kDeferralNames{
-			"NONE", "COMBAT", "WEAPON_DRAWN", "SPRINTING", "AIRBORNE",
-			"SWIMMING", "MENU", "LOADING", "DIALOGUE", "FURNITURE",
-			"SCRIPTED_SCENE", "EXTERNAL_SCENE", "NO_FITTED_PROFILE"
-		};
-		constexpr std::array kPhaseNames{
-			"UNSEALED", "SEALING", "SEALED", "UNSEALING", "RECONCILING"
-		};
-		constexpr std::array kRequestReasonNames{
-			"UNSAFE_ENVIRONMENT", "MANUAL", "COMBAT", "EXTERNAL_POLICY",
-			"AUTOMATIC_SAFE_AREA", "COSMETIC", "ANTICIPATED_EXPOSURE"
-		};
-		constexpr std::array kStyleNames{
-			"FULL", "QUICK", "INSTANT", "ADAPTIVE"
-		};
-		constexpr std::array kInterruptReasonNames{
-			"MOVEMENT", "HIT", "COMBAT", "WEAPON_DRAWN", "CELL_CHANGED",
-			"EQUIPMENT_CHANGED", "LOADING", "EXTERNAL_SCENE", "MENU",
-			"DIALOGUE", "FURNITURE"
-		};
-
-		// SFSE supplies a beat, never an engine execution context. Animation owns
-		// the verified frame drain and cancels queued work on world replacement.
-		class FrameTickTask final : public SFSE::ITaskDelegate
-		{
-		public:
-			explicit FrameTickTask(const OSF::API::OSFEngineAPI* engine) : _engine(engine) {}
-			void Run() override
-			{
-				if (_pending.exchange(true, std::memory_order_acq_rel)) return;
-				if (!_engine->Post([](void* context, bool execute) {
-					auto& self = *static_cast<FrameTickTask*>(context);
-					try {
-						if (execute) RuntimeService::GetSingleton().Tick();
-					} catch (...) {
-						REX::ERROR("[Runtime] helmet frame processing failed");
-					}
-					self._pending.store(false, std::memory_order_release);
-				}, this)) _pending.store(false, std::memory_order_release);
-			}
-			void Destroy() override {} // Permanent task and callback context have process lifetime.
-		private:
-			const OSF::API::OSFEngineAPI* _engine;
-			std::atomic_bool _pending{ false };
-		};
-
-	}
-
-	RuntimeService& RuntimeService::GetSingleton()
-	{
-		// Settings and Animation callbacks retain this process-lifetime service.
-		static RuntimeService* const singleton = new RuntimeService();
-		return *singleton;
-	}
-
-	double RuntimeService::NowSeconds()
-	{
-		using clock = std::chrono::steady_clock;
-		return std::chrono::duration<double>(
-			clock::now().time_since_epoch()).count();
-	}
-
-	void RuntimeService::SetGameVersionVerified(bool a_verified)
-	{
-		_gameVersionVerified = a_verified;
-	}
-
-	bool RuntimeService::Initialize()
-	{
-		if (_tickInstalled) return true;
-		if (!_gameVersionVerified) {
-			REX::ERROR("[Runtime] unsupported game version; Suit Protocol is disabled");
-			return false;
-		}
-		const auto* tasks = SFSE::GetTaskInterface();
-		const auto* engine = OSF::API::RequestEngineAPI();
-		if (!tasks || tasks->Version() < SFSE::TaskInterface::kVersion || !engine) {
-			REX::ERROR("[Runtime] SFSE tasks and OSF Animation 1.5 Engine API 3.0 are required");
-			return false;
-		}
-		if (!PresentationPersistence::Register()) {
-			REX::ERROR("[Runtime] OSF per-save persistence required for cosmetic ownership");
-			return false;
-		}
-		_engineEventToken = engine->Subscribe([](OSF::API::EngineEvent event, void* context) {
-			if (event != OSF::API::EngineEvent::WorldReset) return;
-			auto& self = *static_cast<RuntimeService*>(context);
-			self._environmentReportsAccepted.store(false, std::memory_order_release);
-			self._commandEpoch.fetch_add(1, std::memory_order_acq_rel);
-			self._worldResetPending.store(true, std::memory_order_release);
-		}, this);
-		if (_engineEventToken == 0) {
-			REX::ERROR("[Runtime] Animation world-reset subscription failed");
-			return false;
-		}
-		static FrameTickTask frameTickTask{ engine };
-		tasks->AddPermanentTask(&frameTickTask);
-		_tickInstalled = true;
-		REX::INFO("[Runtime] helmet processing scheduled through OSF Animation's frame service");
-		return true;
-	}
-
-	bool RuntimeService::InitializeOnFrame()
-	{
-		std::scoped_lock lock{ _protocolLock };
-		_settings = LoadSettings(
-			std::filesystem::path("Data") / "SFSE" / "Plugins" /
-			"SuitProtocol" / "settings.json");
-		_runtime = std::make_unique<StarfieldRuntime>(_settings, _gameVersionVerified);
-		if (!_runtime->Initialize()) {
-			return false;
-		}
-		_protocol = std::make_unique<Protocol>(*_runtime, _settings.protocol);
-
-		// Reverified on installed 1.16.244: ID 838217 is the source object at
-		// RVA 5977888, whose vtable is RVA 4B98800. CommonLib's getter is unmapped.
-		static const REL::Relocation<RE::BSTEventSource<RE::TESActorActivatedRefEvent>*>
-			activationSource{ REL::ID(838217) };
-		if (*reinterpret_cast<const std::uintptr_t*>(activationSource.get()) !=
-			REL::Offset(0x4B98800).address()) {
-			REX::ERROR("[Runtime] player activation event source mismatch");
-			return false;
-		}
-		activationSource->RegisterSink(
-			static_cast<RE::BSTEventSink<RE::TESActorActivatedRefEvent>*>(this));
-		REX::INFO("[Runtime] registered verified player load-door activation guard");
-
-		if (auto* source = RE::TESLoadGameEvent::GetEventSource()) {
-			source->RegisterSink(
-				static_cast<RE::BSTEventSink<RE::TESLoadGameEvent>*>(this));
-		}
-		if (auto* source = RE::TESEquipEvent::GetEventSource()) {
-			source->RegisterSink(
-				static_cast<RE::BSTEventSink<RE::TESEquipEvent>*>(this));
-			REX::INFO("[Runtime] registered player weapon-equip interruption");
-		}
-
-		_initialized = true;
-		REX::INFO("[Runtime] Suit Protocol initialized in {} mode",
-			_settings.mode == BehaviorMode::kAutomatic ? "Automatic" : "Manual");
-		return true;
-	}
-
-	void RuntimeService::Enqueue(Command a_command)
-	{
-		std::scoped_lock lock{ _commandLock };
-		_commands.push_back(CommandEnvelope{
-			.command = std::move(a_command),
-			.epoch = _commandEpoch.load(std::memory_order_acquire)
-		});
-	}
-
-	void RuntimeService::QueueRequest(Request a_request)
-	{
-		Enqueue(std::move(a_request));
-	}
-
-	void RuntimeService::QueueToggle()
-	{
-		Enqueue(Action::kToggle);
-	}
-
-	void RuntimeService::QueueHelmetHold()
-	{
-		Enqueue(Action::kHelmetHold);
-	}
-
-	void RuntimeService::QueueLinRemovalPreview()
-	{
-		Enqueue(Action::kLinRemovalPreview);
-	}
-
-	void RuntimeService::QueueEnvironment(bool a_unsafe)
-	{
-		QueueEnvironment(a_unsafe ?
-			EnvironmentClass::kExposed : EnvironmentClass::kBreathable);
-	}
-
-	void RuntimeService::QueueEnvironment(EnvironmentClass a_environment)
-	{
-		if (!_environmentReportsAccepted.load(std::memory_order_acquire)) {
-			return;
-		}
-		Enqueue(EnvironmentCommand{
-			a_environment,
-			_evidence.Generation()
-		});
-	}
-
-
-
-	void RuntimeService::QueueInterrupt(
-		InterruptReason a_reason, bool a_forceDesired)
-	{
-		Enqueue(InterruptCommand{ a_reason, a_forceDesired });
-	}
-
-	void RuntimeService::QueueReconcile()
-	{
-		Enqueue(ReconcileCommand{ ReconcileOrigin::kForced });
-	}
-
-	void RuntimeService::QueueLoadReconcile()
-	{
-		Enqueue(ReconcileCommand{ ReconcileOrigin::kLoad });
-	}
-
-	void RuntimeService::QueueProxyStow()
-	{
-		Enqueue(Action::kProxyStow);
-	}
-
-	void RuntimeService::UpdatePlayerActivity(
-		RE::PlayerCharacter* a_player, double a_nowSeconds)
-	{
-		switch (_activity.Update(
-			a_player != nullptr, a_player && a_player->combatController)) {
-		case PlayerActivityTracker::CombatEdge::kEntered:
-			// Combat is a deferral, never a reason to seal: vanilla decides.
-			if (_settings.mode == BehaviorMode::kAutomatic) {
-				_activity.ArmPostCombatHold();
-			}
-			break;
-		case PlayerActivityTracker::CombatEdge::kExited: {
-			const double holdSeconds = _settings.combatUnsealHoldSeconds > 0.0F ?
-				static_cast<double>(_settings.combatUnsealHoldSeconds) : 0.0;
-			if (_activity.StartPostCombatHold(a_nowSeconds, holdSeconds)) {
-				REX::INFO(
-					"[Automatic] combat ended; automatic motion waits {:.2f}s",
-					holdSeconds);
-			}
-			break;
-		}
-		case PlayerActivityTracker::CombatEdge::kNone:
-			break;
-		}
-	}
-
-	void RuntimeService::QueueProxyClear()
-	{
-		Enqueue(Action::kProxyClear);
-	}
-
-	void RuntimeService::QueueHelmetDiagnostics()
-	{
-		Enqueue(Action::kHelmetDiagnostics);
-	}
-
-	void RuntimeService::QueueProtocolDiagnostics()
-	{
-		Enqueue(Action::kProtocolDiagnostics);
-	}
-
-	void RuntimeService::QueuePerfDiagnostics()
-	{
-		Enqueue(Action::kPerfDiagnostics);
-	}
-
-	void RuntimeService::QueueApplySettings(LiveSettings a_settings)
-	{
-		std::scoped_lock lock{ _commandLock };
-		const auto epoch = _commandEpoch.load(std::memory_order_acquire);
-		for (auto& envelope : _commands) {
-			if (auto* existing = std::get_if<ApplySettingsCommand>(&envelope.command)) {
-				existing->settings = std::move(a_settings);
-				envelope.epoch = epoch;
-				return;
-			}
-		}
-		_commands.push_back(CommandEnvelope{
-			ApplySettingsCommand{ std::move(a_settings) }, epoch });
-	}
-
-	Status RuntimeService::GetStatus() const
-	{
-		std::scoped_lock lock{ _protocolLock };
-		return _protocol ? _protocol->GetStatus() : Status{};
-	}
-
-	void RuntimeService::LogProtocolDiagnostics()
-	{
-		const auto status = _protocol->GetStatus();
-		const bool loading = _runtime->IsLoading();
-		InterruptReason blocker = InterruptReason::kLoading;
-		const auto ownedSceneHandle = status.sceneHandle != 0 ?
-			status.sceneHandle : status.helmetHoldSceneHandle;
-		const bool available = _runtime->PlayerAvailableForTransition(
-			ownedSceneHandle, blocker);
-		const bool animationAvailable = _runtime->AnimationAvailable();
-		if (!available && blocker == InterruptReason::kMenu) {
-			_protocolDiagnosticsFollowup = true;
-		}
-
-		const char* overrideName = status.manualOverride ?
-			EnumName(*status.manualOverride, kTargetNames) : "NONE";
-
-		REX::INFO(
-			"[ProtocolDump] state phase={} stable={} desired={} visual={} "
-			"environment={} source={} mode={} override={} active={} "
-			"helmetHold={} holdHandle={}",
-			EnumName(status.phase, kPhaseNames),
-			EnumName(status.stable, kTargetNames),
-			EnumName(status.desired, kTargetNames),
-			_runtime->VisualSealed() ? "SEALED" : "UNSEALED",
-			EnumName(_environmentClass, kEnvironmentNames),
-			EnumName(_environmentSource, kEnvironmentSourceNames),
-			EnumName(_settings.mode, kModeNames),
-			overrideName,
-			status.active.has_value(),
-			status.holdingHelmet,
-			status.helmetHoldSceneHandle);
-
-		if (status.active) {
-			const auto& request = *status.active;
-			REX::INFO(
-				"[ProtocolDump] active target={} reason={} priority={} style={} "
-				"handle={} committed={}",
-				EnumName(request.target, kTargetNames),
-				EnumName(request.reason, kRequestReasonNames),
-				static_cast<unsigned>(request.priority),
-				EnumName(request.style, kStyleNames),
-				status.sceneHandle,
-				status.committed);
-		} else {
-			REX::INFO("[ProtocolDump] active=NONE");
-		}
-
-		if (status.pending) {
-			const auto& request = *status.pending;
-			REX::INFO(
-				"[ProtocolDump] pending target={} reason={} priority={} style={}",
-				EnumName(request.target, kTargetNames),
-				EnumName(request.reason, kRequestReasonNames),
-				static_cast<unsigned>(request.priority),
-				EnumName(request.style, kStyleNames));
-		} else {
-			REX::INFO("[ProtocolDump] pending=NONE");
-		}
-
-		const auto deferral = ReadAutomaticDeferral(
-			available, blocker, NowSeconds());
-		const auto intent = _vanilla.Intent();
-		REX::INFO(
-			"[ProtocolDump] availability={} blocker={} loading={} animation={} "
-			"rejectUnsafeUnseal={} safeDwell={:.2f}s cooldown={:.2f}s "
-			"combat={} combatHoldUntil={:.3f} adoptionCheck={}",
-			available ? "AVAILABLE" : "BLOCKED",
-			available ? "NONE" : EnumName(blocker, kInterruptReasonNames),
-			loading,
-			animationAvailable,
-			_settings.protocol.rejectUnsafeUnseal,
-			_settings.protocol.safeDwellSeconds,
-			_settings.protocol.transitionCooldownSeconds,
-			_activity.InCombat(),
-			_activity.HoldUntil(),
-			_confirmEnvironmentFromAdoption);
-		REX::INFO(
-			"[ProtocolDump] automatic vanillaIntent={} deferral={} "
-			"timeout={:.2f}s fallbacks={} fitted={} speed={:.2f}m/s "
-			"vertical={:.2f}m/s",
-			intent ? EnumName(*intent, kTargetNames) : "UNKNOWN",
-			EnumName(deferral, kDeferralNames),
-			_settings.protocol.deferralTimeoutSeconds,
-			status.automaticFallbacks,
-			_runtime->EquippedHelmetFitted(),
-			_motion.HorizontalSpeed(),
-			_motion.VerticalSpeed());
-
-		if (_evidence.HaveProbe()) {
-			_runtime->LogEnvironmentDiagnostics(_evidence.Probe());
-		} else {
-			REX::INFO("[EnvironmentProbe] no sample available");
-		}
-	}
-
-	// Every reason automatic motion should wait, in DESIGN.md order. An
-	// unfitted helmet comes first: waiting cannot fix it, so the protocol
-	// yields to the instant swap at once.
-	DeferralReason RuntimeService::ReadAutomaticDeferral(
-		bool a_available, InterruptReason a_unavailableReason,
-		double a_nowSeconds)
-	{
-		if (_doorTransit.Waiting(_evidence.Identity().cellFormID, a_nowSeconds)) {
-			return DeferralReason::kLoading;
-		}
-		if (!a_available && a_unavailableReason == InterruptReason::kLoading) {
-			return DeferralReason::kLoading;
-		}
-		if (!_runtime->EquippedHelmetFitted()) {
-			return DeferralReason::kNoFittedProfile;
-		}
-		if (!a_available) {
-			return DeferralFromInterrupt(a_unavailableReason);
-		}
-		if (_activity.AutomaticUnsealHeld(a_nowSeconds)) {
-			return DeferralReason::kCombat;
-		}
-		if (const auto motion = _motion.Deferral(a_nowSeconds);
-			motion != DeferralReason::kNone) {
-			return motion;
-		}
-		return _runtime->ReadBodyDeferral();
-	}
-
-	void RuntimeService::ForgetVanillaDecision()
-	{
-		_vanilla.Forget();
-		_motion.Reset();
-		_doorTransit.Reset();
-	}
-
-	// Automatic mode's trigger: vanilla's preference plus environment rules, performed as
-	// motion. Also supplies the weakest breathable evidence, as before.
-	void RuntimeService::ObserveVanillaPresentation(const Status& a_status)
-	{
-		if (a_status.active) return; // Scene cues own visibility during motion.
-		const auto policy = _runtime->VanillaSealed();
-		if (!policy) return;
-		const TargetState observed = *policy ?
-			TargetState::kSealed : TargetState::kUnsealed;
-		if (observed == a_status.stable &&
-			_confirmEnvironmentFromAdoption) {
-			_confirmEnvironmentFromAdoption = false;
-			if (!IsSealed(observed)) {
-				_evidence.SetVanillaBreathableEvidence(true);
-				ReclassifyEnvironment();
-				REX::INFO(
-					"[Policy] reconciled vanilla hide state supplied "
-					"breathable evidence");
-			}
-		}
-
-		const auto edge = _vanilla.Observe(
-			*_protocol, *_runtime, _settings.automaticStyle, observed);
-		if (edge == VanillaEdge::kNone) {
-			return;
-		}
-		_confirmEnvironmentFromAdoption = false;
-		_evidence.SetVanillaBreathableEvidence(!IsSealed(observed));
-		ReclassifyEnvironment();
-		// Vanilla may rewrite its decision every frame; report that once.
-		if (edge == VanillaEdge::kDecision || !_vanillaReassertLogged) {
-			REX::INFO("[Policy] vanilla {} {}; performing it as automatic motion",
-				edge == VanillaEdge::kDecision ? "decided" : "reasserted",
-				EnumName(observed, kTargetNames));
-		}
-		_vanillaReassertLogged = edge == VanillaEdge::kReasserted;
-	}
-
-	void RuntimeService::ApplyEnvironmentClassification(
-		const EnvironmentClassification& a_classification)
-	{
-		const auto previousEnvironment = _environmentClass;
-		const bool environmentChanged =
-			previousEnvironment != a_classification.environment;
-		const bool sourceChanged = _environmentSource != a_classification.source;
-		if (!environmentChanged && !sourceChanged) {
-			return;
-		}
-
-		_environmentClass = a_classification.environment;
-		_environmentSource = a_classification.source;
-		_protocol->SetEnvironment(_environmentClass);
-		REX::INFO(
-			"[Environment] classification -> {} source={}",
-			EnumName(_environmentClass, kEnvironmentNames),
-			EnumName(_environmentSource, kEnvironmentSourceNames));
-
-		if (environmentChanged && IsExposed(_environmentClass)) {
-			// Manual mode keeps the instant safety seal. Automatic mirrors the
-			// vanilla rule as an ordinary automatic request instead, so the
-			// equip still plays on the exposed side, defers, or falls back to
-			// the instant swap. It backstops a vanilla show that the committed
-			// write-back masked, and merges with the observed decision.
-			const bool automatic = _settings.mode == BehaviorMode::kAutomatic;
-			_protocol->Submit(Request{
-				.target = TargetState::kSealed,
-				.reason = RequestReason::kUnsafeEnvironment,
-				.priority = automatic ? Priority::kHigh : Priority::kCritical,
-				.style = automatic ? _settings.automaticStyle : AnimationStyle::kFull
-			});
-		}
-	}
-
-	void RuntimeService::ReclassifyEnvironment()
-	{
-		ApplyEnvironmentClassification(_evidence.Classify());
-	}
-
-	void RuntimeService::UpdateEnvironmentProbe(
-		const EnvironmentProbe& a_probe, bool a_identityChanged)
-	{
-		if (a_identityChanged &&
-			_evidence.Identity() != EnvironmentIdentity{}) {
-			const auto& previous = _evidence.Identity();
-			REX::INFO(
-				"[Environment] identity changed cell {:08X}->{:08X} "
-				"location {:08X}->{:08X} ship {:08X}->{:08X}; "
-				"invalidating prior evidence",
-				previous.cellFormID,
-				a_probe.identity.cellFormID,
-				previous.locationFormID,
-				a_probe.identity.locationFormID,
-				previous.shipFormID,
-				a_probe.identity.shipFormID);
-		}
-
-		if (a_identityChanged) {
-			// Vanilla re-decides on area changes, possibly with the value the
-			// committed write-back already holds; that write is invisible.
-			_vanilla.Forget();
-		}
-		_evidence.UpdateProbe(a_probe, a_identityChanged);
-		ReclassifyEnvironment();
-	}
-
-	void RuntimeService::ResetEnvironmentEvidence()
-	{
-		_evidence.Reset();
-		_environmentProbeCountdown = 0;
-		ApplyEnvironmentClassification({});
-	}
-
-	void RuntimeService::DrainCommands(bool a_acceptEnvironmentReports,
-		bool a_acceptGameplayCommands, std::uint64_t a_epoch)
-	{
-		std::vector<CommandEnvelope> commands;
-		{
-			std::scoped_lock lock{ _commandLock };
-			commands.swap(_commands);
-		}
-
-		if (!commands.empty()) {
-			REX::INFO("[Command] processing {} queued command(s)", commands.size());
-		}
-
-		for (auto& envelope : commands) {
-			const bool stale = envelope.epoch != a_epoch;
-			std::visit([this, a_acceptEnvironmentReports,
-				a_acceptGameplayCommands, stale](auto& value) {
-				using T = std::decay_t<decltype(value)>;
-				if constexpr (std::is_same_v<T, Request>) {
-					if (stale || !a_acceptGameplayCommands) {
-						REX::INFO("[Command] discarded stale or lifecycle-blocked request");
-						return;
-					}
-					_protocol->Submit(value);
-				} else if constexpr (std::is_same_v<T, EnvironmentCommand>) {
-					if (!a_acceptEnvironmentReports) {
-						REX::INFO(
-							"[Command] discarded explicit environment during loading");
-						return;
-					}
-					if (!_evidence.ApplyExplicitReport(
-							value.environment, value.generation)) {
-						REX::INFO(
-							"[Command] discarded stale explicit environment generation {} (current {})",
-							value.generation, _evidence.Generation());
-						return;
-					}
-					if (value.environment == EnvironmentClass::kUnknown) {
-						REX::INFO(
-							"[Command] explicit environment released to classifier");
-					} else {
-						REX::INFO("[Command] explicit environment -> {}",
-							EnumName(value.environment, kEnvironmentNames));
-					}
-					ReclassifyEnvironment();
-				} else if constexpr (std::is_same_v<T, InterruptCommand>) {
-					if (stale || !a_acceptGameplayCommands) {
-						REX::INFO("[Command] discarded stale or lifecycle-blocked interrupt");
-						return;
-					}
-					_protocol->Interrupt(value.reason, value.forceDesired);
-				} else if constexpr (std::is_same_v<T, EquipmentCommand>) {
-					if (stale || !a_acceptGameplayCommands) return;
-					HandleEquipmentChange(value);
-				} else if constexpr (std::is_same_v<T, ActivationCommand>) {
-					if (stale || !a_acceptGameplayCommands) return;
-					HandleActivation(value);
-				} else if constexpr (std::is_same_v<T, ApplySettingsCommand>) {
-					const auto modeWas = _settings.mode;
-					static_cast<LiveSettings&>(_settings) = value.settings;
-					_protocol->SetConfig(value.settings.protocol);
-					_runtime->ApplySettings(value.settings);
-
-					if (modeWas != _settings.mode) {
-						REX::INFO("[Command] mode -> {}",
-							EnumName(_settings.mode, kModeNames));
-						// Entering Automatic adopts whatever vanilla shows now.
-						ForgetVanillaDecision();
-						if (_settings.mode != BehaviorMode::kAutomatic) {
-							_activity.CancelPostCombatHold();
-						}
-					}
-				} else if constexpr (std::is_same_v<T, ReconcileCommand>) {
-					if (value.origin != ReconcileOrigin::kLoad &&
-						(stale || !a_acceptGameplayCommands)) {
-						REX::INFO("[Command] discarded stale or lifecycle-blocked reconciliation");
-						return;
-					}
-					if (!a_acceptGameplayCommands) {
-						_needsReconcile = true;
-						return;
-					}
-					ExecuteReconciliation(value.origin);
-				} else if constexpr (std::is_same_v<T, Action>) {
-					const bool diagnostic = value == Action::kHelmetDiagnostics ||
-						value == Action::kProtocolDiagnostics ||
-						value == Action::kPerfDiagnostics;
-					if (!diagnostic && (stale || !a_acceptGameplayCommands)) {
-						REX::INFO("[Command] discarded stale or lifecycle-blocked action");
-						return;
-					}
-					Execute(value);
-				} else {
-					static_assert(sizeof(T) == 0, "unhandled command");
-				}
-			}, envelope.command);
-		}
-	}
-
-	void RuntimeService::ExecuteReconciliation(
-		ReconcileOrigin a_origin)
-	{
-		_runtime->InvalidateEquippedHelmet();
-		REX::INFO("[Command] {}", a_origin == ReconcileOrigin::kLoad ?
-			"LoadReconciliation" : "ForceReconciliation");
-		_protocol->Reconcile();
-		ResetEnvironmentEvidence();
-		ForgetVanillaDecision();
-		_activity.Reset();
-		// Reconciliation adopts the observed visual state, so a vanilla
-		// breathable-hide that was already in effect never produces the
-		// observed != stable edge below. Confirm it on the next stable tick.
-		_confirmEnvironmentFromAdoption = true;
-	}
-
-	void RuntimeService::Execute(Action a_action)
-	{
-		switch (a_action) {
-		case Action::kToggle: {
-			if (!_runtime->HasEquippedHelmet()) {
-				_runtime->Notify("EQUIP A HELMET FIRST");
-				break;
-			}
-			const auto status = _protocol->GetStatus();
-			const auto target = IsSealed(status.desired) ?
-				TargetState::kUnsealed : TargetState::kSealed;
-			REX::INFO("[Command] ToggleManual -> {}",
-				IsSealed(target) ? "SEALED" : "UNSEALED");
-			_protocol->Submit(Request{
-				.target = target,
-				.reason = RequestReason::kManual,
-				.priority = Priority::kHigh,
-				.style = _settings.manualStyle
-			});
-			break;
-		}
-		case Action::kHelmetHold: {
-			REX::INFO("[Command] ToggleHelmetHold");
-			const auto status = _protocol->GetStatus();
-			if (status.helmetHoldSceneHandle == 0) {
-				InterruptReason reason = InterruptReason::kLoading;
-				if (!_runtime->PlayerAvailableForTransition(
-						0, reason)) {
-					REX::INFO("[Command] helmet hold rejected: {}",
-						EnumName(reason, kInterruptReasonNames));
-					_runtime->Notify("HANDS BUSY");
-					break;
-				}
-			}
-			(void) _protocol->ToggleHelmetHold();
-			break;
-		}
-		case Action::kLinRemovalPreview: {
-			const auto status = _protocol->GetStatus();
-			if (status.phase != Phase::kSealed || status.active || status.pending ||
-				status.helmetHoldSceneHandle != 0 || !_runtime->VisualSealed()) {
-				_runtime->Notify("SEAL HELMET BEFORE REMOVAL PREVIEW");
-				break;
-			}
-			if (_runtime->EquippedHelmetForm() != 0x001E2B17) {
-				_runtime->Notify("EQUIP CONSTELLATION HELMET FOR THIS PREVIEW");
-				break;
-			}
-			REX::INFO("[Command] Lin removal preview through protocol lifecycle");
-			_protocol->Submit(Request{
-				.target = TargetState::kUnsealed,
-				.reason = RequestReason::kManual,
-				.priority = Priority::kHigh,
-				.style = AnimationStyle::kFull,
-				.sceneOverride = "suitprotocol.preview.lin_removal"
-			});
-			break;
-		}
-		case Action::kProxyStow:
-			REX::INFO("[Command] DebugStowProxy");
-			_runtime->SetStowedHelmetVisible(true);
-			break;
-		case Action::kProxyClear:
-			REX::INFO("[Command] DebugClearProxies");
-			// The debug command means "really release everything", not the
-			// production hide, which stashes the clone for reuse.
-			_runtime->SetStowedHelmetVisible(false);
-			_runtime->DestroyProxy();
-			break;
-		case Action::kHelmetDiagnostics:
-			_runtime->LogHelmetDiagnostics();
-			break;
-		case Action::kProtocolDiagnostics:
-			LogProtocolDiagnostics();
-			break;
-		case Action::kPerfDiagnostics:
-			LogPerfDiagnostics();
-			break;
-		}
-	}
-
-	void RuntimeService::LogPerfDiagnostics()
-	{
-		auto& profiler = GetFrameProfiler();
-		for (const auto& line : profiler.SummaryLines()) {
-			REX::INFO("[Perf] {}", line);
-		}
-		_perfResetPending = true;
-	}
-
-	void RuntimeService::Tick()
-	{
-		const auto* main = RE::Main::GetSingleton();
-		if (!main || main->quitGame || main->resetGame) return;
-		if (!_initialized && !InitializeOnFrame()) return;
-		if (_runtime->EngineMutationBlocked()) {
-			_environmentReportsAccepted.store(false, std::memory_order_release);
-			return;
-		}
-
-		auto& profiler = GetFrameProfiler();
-		profiler.BeginFrame();
-		const double nowSeconds = NowSeconds();
-
-		const bool animationReady = _runtime->AnimationAvailable();
-		if (animationReady && _osfSceneEventToken == 0) {
-			(void) RegisterOSFNativeEvents();
-		}
-		const bool animationAvailable = animationReady && _osfSceneEventToken != 0;
-		bool loading{ false };
-		EnvironmentIdentity environmentIdentity;
-		std::optional<EnvironmentProbe> environmentProbe;
-		bool environmentIdentityChanged{ false };
-		{
-			FrameProfiler::Scope scope{ profiler, PerfZone::kEnvironmentProbe };
-			loading = _runtime->IsLoading();
-			if (!loading) {
-				_runtime->RefreshHelmetPresentation();
-				environmentIdentity = _runtime->ReadEnvironmentIdentity();
-				environmentIdentityChanged = environmentIdentity != _evidence.Identity();
-				if (environmentIdentityChanged || _environmentProbeCountdown == 0) {
-					environmentProbe = _runtime->ProbeEnvironment();
-					environmentIdentityChanged =
-						environmentProbe->identity != _evidence.Identity();
-					_environmentProbeCountdown = environmentProbe->vanillaHideValue < 0.5F ?
-						kSealedEnvironmentProbePollFrames :
-						kUnsealedEnvironmentProbePollFrames;
-				} else {
-					--_environmentProbeCountdown;
-				}
-			}
-		}
-		_environmentReportsAccepted.store(!loading, std::memory_order_release);
-		if (loading || loading != _wasLoading) {
-			_runtime->InvalidateEquippedHelmet();
-		}
-		if (loading != _wasLoading) {
-			_wasLoading = loading;
-			const auto epoch = _commandEpoch.fetch_add(
-				1, std::memory_order_acq_rel) + 1;
-			REX::INFO("[Command] lifecycle epoch {} on {} loading",
-				epoch, loading ? "entering" : "leaving");
-		}
-		const auto commandEpoch = _commandEpoch.load(std::memory_order_acquire);
-
-		std::scoped_lock lock{ _protocolLock };
-		if (_worldResetPending.exchange(false, std::memory_order_acq_rel)) {
-			_runtime->InvalidateEquippedHelmet();
-			_protocol->ResetForLoad();
-			_runtime->ResetHairVisibilityForLoad();
-			_runtime->DestroyProxy();
-			ResetEnvironmentEvidence();
-			ForgetVanillaDecision();
-			_needsReconcile = true;
-		}
-		if (_needsReconcile && !loading) {
-			ExecuteReconciliation(ReconcileOrigin::kLoad);
-			_needsReconcile = false;
-		}
-		if (loading) {
-			// Advance the report generation on every loading frame, even when
-			// no cached evidence exists, so delayed pre-load enqueues go stale.
-			ResetEnvironmentEvidence();
-		} else if (environmentProbe) {
-			UpdateEnvironmentProbe(
-				*environmentProbe, environmentIdentityChanged);
-		}
-		{
-			FrameProfiler::Scope scope{ profiler, PerfZone::kDrainCommands };
-			DrainCommands(!loading, !loading, commandEpoch);
-		}
-		{
-			FrameProfiler::Scope scope{ profiler, PerfZone::kProxyMaintenance };
-			_runtime->TickProxyMaintenance(loading);
-		}
-		auto* player = RE::PlayerCharacter::GetSingleton();
-		if (loading) {
-			_activity.Reset();
-			ForgetVanillaDecision();
-		} else {
-			UpdatePlayerActivity(player, nowSeconds);
-			if (player && _settings.mode == BehaviorMode::kAutomatic) {
-				const auto& location = player->data.location;
-				_motion.Observe(nowSeconds,
-					{ location.x, location.y, location.z },
-					player->parentCell ? player->parentCell->formID : 0);
-			}
-		}
-
-		auto status = _protocol->GetStatus();
-		InterruptReason unavailableReason = InterruptReason::kLoading;
-		const auto ownedSceneHandle = status.sceneHandle != 0 ?
-			status.sceneHandle : status.helmetHoldSceneHandle;
-		bool stable{};
-		{
-			FrameProfiler::Scope scope{ profiler, PerfZone::kAvailabilityCheck };
-			stable = _runtime->PlayerAvailableForTransition(
-				ownedSceneHandle, unavailableReason);
-		}
-		if ((status.active || status.helmetHoldSceneHandle != 0) && !stable) {
-			_protocol->Interrupt(unavailableReason, false);
-			status = _protocol->GetStatus();
-		}
-
-		if (_protocolDiagnosticsFollowup &&
-			(stable || unavailableReason != InterruptReason::kMenu)) {
-			_protocolDiagnosticsFollowup = false;
-			REX::INFO("[ProtocolDump] follow-up after diagnostic menu closed");
-			LogProtocolDiagnostics();
-		}
-
-		// Automatic mode is presentation-layer interception: observe vanilla's
-		// decision, hold the committed state, then perform it as motion.
-		{
-			FrameProfiler::Scope scope{ profiler, PerfZone::kPolicyObservation };
-			if (_settings.mode == BehaviorMode::kAutomatic && !loading) {
-				ObserveVanillaPresentation(status);
-				status = _protocol->GetStatus();
-			}
-		}
-
-		// Deferral only matters while automatic motion is waiting to start.
-		if (!loading) _runtime->MaintainHelmetPresentation();
-		if (!status.pending || !IsAutomaticRequest(*status.pending) ||
-			status.pending->target != TargetState::kUnsealed) {
-			_doorTransit.Reset();
-		}
-		DeferralReason deferral = DeferralReason::kNone;
-		if (!loading && status.pending && !status.active &&
-			IsAutomaticRequest(*status.pending)) {
-			deferral = ReadAutomaticDeferral(stable, unavailableReason, nowSeconds);
-		}
-		if (deferral != _loggedDeferral) {
-			if (deferral != DeferralReason::kNone) {
-				REX::INFO("[Automatic] motion waiting for a clean moment: {}",
-					EnumName(deferral, kDeferralNames));
-			} else if (status.pending) {
-				REX::INFO("[Automatic] clean moment after {}",
-					EnumName(_loggedDeferral, kDeferralNames));
-			}
-			_loggedDeferral = deferral;
-		}
-
-		{
-			FrameProfiler::Scope scope{ profiler, PerfZone::kProtocolTick };
-			_protocol->Tick(Context{
-				.nowSeconds = nowSeconds,
-				.environment = _environmentClass,
-				.playerStable = stable,
-				.inCombat = _activity.InCombat(),
-				.automaticUnsealHeld = _activity.AutomaticUnsealHeld(nowSeconds),
-				.animationAvailable = animationAvailable,
-				.loading = loading,
-				.deferral = deferral
-			});
-		}
-		if (const auto fallbacks = _protocol->GetStatus().automaticFallbacks;
-			fallbacks != _loggedFallbacks) {
-			REX::INFO(
-				"[Automatic] used the vanilla instant swap (deferral={}, total={})",
-				EnumName(deferral, kDeferralNames), fallbacks);
-			_loggedFallbacks = fallbacks;
-		}
-
-		{
-			FrameProfiler::Scope scope{ profiler, PerfZone::kHairMaintenance };
-			_runtime->TickHairVisibility(loading);
-		}
-		const double frameMs = profiler.EndFrame();
-		if (frameMs >= profiler.SpikeThresholdMs()) {
-			REX::INFO("[Perf] slow frame: {}", profiler.FormatLastFrame());
-		}
-		if (_perfResetPending) {
-			profiler.Reset();
-			_perfResetPending = false;
-			REX::INFO("[Perf] counters reset at frame boundary");
-		}
-	}
-
-	bool RuntimeService::RegisterOSFNativeEvents()
-	{
-		const auto mask = OSF::API::SceneEventType::kCue |
-			OSF::API::SceneEventType::kSceneEnd;
-		_osfSceneEventToken = _runtime->RegisterSceneEventCallback(
-			&RuntimeService::OnOSFSceneEvent, this, 0, mask);
-		if (_osfSceneEventToken != 0) {
-			REX::INFO(
-				"[Runtime] registered synchronous OSF native scene events "
-				"(token {:#018x})",
-				_osfSceneEventToken);
-		}
-		return _osfSceneEventToken != 0;
-	}
-
-	void RuntimeService::OnOSFSceneEvent(
-		const OSF::API::OSFSceneEvent* a_event, void* a_context)
-	{
-		if (!a_event || a_event->size < sizeof(OSF::API::OSFSceneEvent) ||
-			!a_context) {
-			return;
-		}
-		try {
-			static_cast<RuntimeService*>(a_context)->HandleOSFSceneEvent(*a_event);
-		} catch (...) {
-			REX::ERROR("[Runtime] helmet scene callback failed");
-		}
-	}
-
-	void RuntimeService::HandleOSFSceneEvent(
-		const OSF::API::OSFSceneEvent& a_event)
-	{
-		std::scoped_lock lock{ _protocolLock };
-		if (!_protocol || _worldResetPending.load(std::memory_order_acquire) ||
-			_needsReconcile || _runtime->EngineMutationBlocked()) {
-			return;
-		}
-		if (a_event.eventType == OSF::API::SceneEventType::kCue) {
-			_protocol->OnCue(
-				a_event.sceneHandle, a_event.cue ? a_event.cue : "");
-		} else if (a_event.eventType ==
-			OSF::API::SceneEventType::kSceneEnd) {
-			_protocol->OnSceneEnd(a_event.sceneHandle, a_event.result == 0);
-		}
-	}
-
-	RE::BSEventNotifyControl RuntimeService::ProcessEvent(
-		const RE::TESLoadGameEvent&,
-		RE::BSTEventSource<RE::TESLoadGameEvent>*)
-	{
-		QueueLoadReconcile();
-		return RE::BSEventNotifyControl::kContinue;
-	}
-
-	RE::BSEventNotifyControl RuntimeService::ProcessEvent(
-		const RE::TESEquipEvent& a_event,
-		RE::BSTEventSource<RE::TESEquipEvent>*)
-	{
-		auto* player = RE::PlayerCharacter::GetSingleton();
-		if (!player || a_event.actor.get() != player) {
-			return RE::BSEventNotifyControl::kContinue;
-		}
-		// Equipment events can arrive on workers. Resolve forms and inspect
-		// the player's inventory only when the frame drain consumes this copy.
-		Enqueue(EquipmentCommand{ a_event.baseObject, a_event.equipped });
-		return RE::BSEventNotifyControl::kContinue;
-	}
-
-	RE::BSEventNotifyControl RuntimeService::ProcessEvent(
-		const RE::TESActorActivatedRefEvent& a_event,
-		RE::BSTEventSource<RE::TESActorActivatedRefEvent>*)
-	{
-		if (a_event.actor.get() == RE::PlayerCharacter::GetSingleton() && a_event.target) {
-			// Resolve the door and inspect its extras only on the frame drain.
-			Enqueue(ActivationCommand{ a_event.target->GetFormID() });
-		}
-		return RE::BSEventNotifyControl::kContinue;
-	}
-
-	void RuntimeService::HandleEquipmentChange(const EquipmentCommand& a_command)
-	{
-		_runtime->InvalidateEquippedHelmet();
-		if (a_command.equipped &&
-			RE::TESForm::LookupByID<RE::TESObjectWEAP>(a_command.formID)) {
-			REX::INFO("[Runtime] player equipped weapon {:08X}; interrupting helmet presentation",
-				a_command.formID);
-			_protocol->Interrupt(InterruptReason::kEquipmentChanged, false);
-			return;
-		}
-
-		if (RE::TESForm::LookupByID<RE::TESObjectARMO>(a_command.formID)) {
-			const auto equippedHelmet = _runtime->EquippedHelmetForm();
-			const bool helmetChanged = a_command.formID == equippedHelmet ||
-				(!a_command.equipped && equippedHelmet == 0);
-			if (helmetChanged) {
-				REX::INFO("[Runtime] player helmet equipment changed {:08X}; reconciling",
-					a_command.formID);
-				ExecuteReconciliation(ReconcileOrigin::kForced);
-			}
-		}
-	}
-
-	void RuntimeService::HandleActivation(const ActivationCommand& a_command)
-	{
-		const auto status = _protocol->GetStatus();
-		if (_settings.mode != BehaviorMode::kAutomatic || status.active ||
-			status.stable != TargetState::kSealed || !status.pending ||
-			status.pending->target != TargetState::kUnsealed ||
-			!IsAutomaticRequest(*status.pending)) return;
-
-		auto* door = RE::TESForm::LookupByID<RE::TESObjectREFR>(a_command.formID);
-		const auto base = door ? door->GetBaseObject() : nullptr;
-		const auto* extras = door ? door->extraDataList.get() : nullptr;
-		const auto cell = _evidence.Identity().cellFormID;
-		if (!base || !base->Is(RE::FormType::kDOOR) || !extras ||
-			!extras->HasType(RE::ExtraDataType::kTeleport) || !door->parentCell ||
-			door->parentCell->formID != cell) return;
-		const auto* lock = extras->GetByType<RE::ExtraLock>();
-		if (lock && lock->lock && lock->lock->IsLocked()) return;
-
-		_doorTransit.Begin(cell, NowSeconds());
-		REX::INFO("[Automatic] load door {:08X} departing cell {:08X}; holding pending removal",
-			a_command.formID, cell);
-	}
-
+    namespace
+    {
+        // Decompression matters most while the helmet is open. Poll that state
+        // aggressively while retaining the cheaper sealed cadence.
+        constexpr std::uint16_t kUnsealedEnvironmentProbePollFrames{ 3 };
+        constexpr std::uint16_t kSealedEnvironmentProbePollFrames{ 15 };
+
+        template <class Enum, std::size_t Size>
+        const char* EnumName(Enum value, const std::array<const char*, Size>& names)
+        {
+            const auto index = static_cast<std::size_t>(value);
+            return index < names.size() ? names[index] : "INVALID";
+        }
+
+        constexpr std::array kTargetNames{ "UNSEALED", "SEALED" };
+        constexpr std::array kEnvironmentNames{ "UNKNOWN", "BREATHABLE", "EXPOSED" };
+        constexpr std::array kEnvironmentSourceNames{ "UNKNOWN", "EXPLICIT", "NOT_SEALED_KEYWORD", "PLANET_ATMOSPHERE", "VANILLA_POLICY" };
+        constexpr std::array kModeNames{ "AUTOMATIC", "MANUAL" };
+        constexpr std::array kDeferralNames{ "NONE", "COMBAT", "WEAPON_DRAWN", "SPRINTING", "AIRBORNE", "SWIMMING", "MENU", "LOADING",
+            "DIALOGUE", "FURNITURE", "SCRIPTED_SCENE", "EXTERNAL_SCENE", "NO_FITTED_PROFILE" };
+        constexpr std::array kPhaseNames{ "UNSEALED", "SEALING", "SEALED", "UNSEALING", "RECONCILING" };
+        constexpr std::array kRequestReasonNames{ "UNSAFE_ENVIRONMENT", "MANUAL", "COMBAT", "EXTERNAL_POLICY", "AUTOMATIC_SAFE_AREA",
+            "COSMETIC", "ANTICIPATED_EXPOSURE" };
+        constexpr std::array kStyleNames{ "FULL", "QUICK", "INSTANT", "ADAPTIVE" };
+        constexpr std::array kInterruptReasonNames{ "MOVEMENT", "HIT", "COMBAT", "WEAPON_DRAWN", "CELL_CHANGED", "EQUIPMENT_CHANGED",
+            "LOADING", "EXTERNAL_SCENE", "MENU", "DIALOGUE", "FURNITURE" };
+
+        double NowSeconds()
+        {
+            return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+        }
+
+        // SFSE supplies a beat, never an engine execution context. Animation owns
+        // the verified frame drain and cancels queued work on world replacement.
+        class FrameTickTask final : public SFSE::ITaskDelegate
+        {
+        public:
+            explicit FrameTickTask(const OSF::API::OSFEngineAPI* engine) : m_engine(engine) {}
+
+            void Run() override
+            {
+                if (m_pending.exchange(true, std::memory_order_acq_rel)) return;
+                const bool posted = m_engine->Post([](void* context, bool execute) {
+                    auto& self = *static_cast<FrameTickTask*>(context);
+                    try {
+                        if (execute) RuntimeService::Get().Tick();
+                    } catch (...) {
+                        REX::ERROR("[Runtime] helmet frame processing failed");
+                    }
+                    self.m_pending.store(false, std::memory_order_release);
+                }, this);
+                if (!posted) m_pending.store(false, std::memory_order_release);
+            }
+
+            void Destroy() override {} // Permanent task and callback context have process lifetime.
+
+        private:
+            const OSF::API::OSFEngineAPI* m_engine;
+            std::atomic_bool m_pending{};
+        };
+    }
+
+    RuntimeService& RuntimeService::Get()
+    {
+        // Settings and Animation callbacks retain this process-lifetime service.
+        static auto* service = new RuntimeService;
+        return *service;
+    }
+
+    bool RuntimeService::Initialize()
+    {
+        if (m_tickInstalled) return true;
+        if (!m_gameVersionVerified) {
+            REX::ERROR("[Runtime] unsupported game version; Suit Protocol is disabled");
+            return false;
+        }
+        const auto* tasks = SFSE::GetTaskInterface();
+        const auto* engine = OSF::API::RequestEngineAPI();
+        if (!tasks || tasks->Version() < SFSE::TaskInterface::kVersion || !engine) {
+            REX::ERROR("[Runtime] SFSE tasks and OSF Animation 1.5 Engine API 3.0 are required");
+            return false;
+        }
+        if (!PresentationPersistence::Register()) {
+            REX::ERROR("[Runtime] OSF per-save persistence required for cosmetic ownership");
+            return false;
+        }
+        m_engineEventToken = engine->Subscribe([](OSF::API::EngineEvent event, void* context) {
+            if (event != OSF::API::EngineEvent::WorldReset) return;
+            auto& self = *static_cast<RuntimeService*>(context);
+            self.m_environmentReportsAccepted.store(false, std::memory_order_release);
+            self.m_commandEpoch.fetch_add(1, std::memory_order_acq_rel);
+            self.m_worldResetPending.store(true, std::memory_order_release);
+        }, this);
+        if (!m_engineEventToken) {
+            REX::ERROR("[Runtime] Animation world-reset subscription failed");
+            return false;
+        }
+        static FrameTickTask frameTickTask{ engine };
+        tasks->AddPermanentTask(&frameTickTask);
+        m_tickInstalled = true;
+        REX::INFO("[Runtime] helmet processing scheduled through OSF Animation's frame service");
+        return true;
+    }
+
+    bool RuntimeService::InitializeOnFrame()
+    {
+        std::scoped_lock lock{ m_protocolLock };
+        m_settings = LoadSettings(std::filesystem::path("Data") / "SFSE" / "Plugins" / "SuitProtocol" / "settings.json");
+        m_runtime = std::make_unique<StarfieldRuntime>(m_settings, m_gameVersionVerified);
+        if (!m_runtime->Initialize()) return false;
+        m_protocol = std::make_unique<Protocol>(*m_runtime, m_settings.protocol);
+
+        // Reverified on installed 1.16.244: ID 838217 is the source object at
+        // RVA 5977888, whose vtable is RVA 4B98800. CommonLib's getter is unmapped.
+        static const REL::Relocation<RE::BSTEventSource<RE::TESActorActivatedRefEvent>*> activationSource{ REL::ID(838217) };
+        if (*reinterpret_cast<const std::uintptr_t*>(activationSource.get()) != REL::Offset(0x4B98800).address()) {
+            REX::ERROR("[Runtime] player activation event source mismatch");
+            return false;
+        }
+        activationSource->RegisterSink(static_cast<RE::BSTEventSink<RE::TESActorActivatedRefEvent>*>(this));
+        REX::INFO("[Runtime] registered verified player load-door activation guard");
+        if (auto* source = RE::TESLoadGameEvent::GetEventSource()) source->RegisterSink(static_cast<RE::BSTEventSink<RE::TESLoadGameEvent>*>(this));
+        if (auto* source = RE::TESEquipEvent::GetEventSource()) {
+            source->RegisterSink(static_cast<RE::BSTEventSink<RE::TESEquipEvent>*>(this));
+            REX::INFO("[Runtime] registered player weapon-equip interruption");
+        }
+
+        m_initialized = true;
+        REX::INFO("[Runtime] Suit Protocol initialized in {} mode", m_settings.mode == BehaviorMode::Automatic ? "Automatic" : "Manual");
+        return true;
+    }
+
+    void RuntimeService::Enqueue(Command command)
+    {
+        std::scoped_lock lock{ m_commandLock };
+        if (m_initFailed) return;
+        m_commands.push_back({ std::move(command), m_commandEpoch.load(std::memory_order_acquire) });
+    }
+
+    void RuntimeService::QueueEnvironment(EnvironmentClass environment)
+    {
+        if (m_environmentReportsAccepted.load(std::memory_order_acquire)) Enqueue(EnvironmentCommand{ environment, m_evidence.Generation() });
+    }
+
+    void RuntimeService::QueueApplySettings(LiveSettings settings)
+    {
+        // Coalesce: only the newest settings snapshot matters.
+        std::scoped_lock lock{ m_commandLock };
+        if (m_initFailed) return;
+        const auto epoch = m_commandEpoch.load(std::memory_order_acquire);
+        for (auto& envelope : m_commands) {
+            if (auto* existing = std::get_if<ApplySettingsCommand>(&envelope.command)) {
+                existing->settings = std::move(settings);
+                envelope.epoch = epoch;
+                return;
+            }
+        }
+        m_commands.push_back({ ApplySettingsCommand{ std::move(settings) }, epoch });
+    }
+
+    Status RuntimeService::GetStatus() const
+    {
+        std::scoped_lock lock{ m_protocolLock };
+        return m_protocol ? m_protocol->GetStatus() : Status{};
+    }
+
+    void RuntimeService::Tick()
+    {
+        if (EngineMutationBlocked()) {
+            m_environmentReportsAccepted.store(false, std::memory_order_release);
+            return;
+        }
+        if (!m_initialized) {
+            if (m_initFailed) return;
+            if (!InitializeOnFrame()) {
+                std::scoped_lock lock{ m_commandLock };
+                m_initFailed = true;
+                m_commands.clear();
+                REX::ERROR("[Runtime] Suit Protocol could not start; helmets keep the vanilla presentation");
+                return;
+            }
+        }
+
+        auto& profiler = FrameProfiler::Get();
+        profiler.BeginFrame();
+        const double nowSeconds = NowSeconds();
+        const bool animationReady = m_runtime->AnimationAvailable();
+        if (animationReady && !m_sceneEventToken) {
+            m_sceneEventToken = m_runtime->RegisterSceneEventCallback(&OnSceneEvent, this, 0,
+                OSF::API::SceneEventType::kCue | OSF::API::SceneEventType::kSceneEnd);
+            if (m_sceneEventToken) REX::INFO("[Runtime] registered synchronous OSF native scene events (token {:#018x})", m_sceneEventToken);
+        }
+        const bool animationAvailable = animationReady && m_sceneEventToken;
+
+        const auto sample = SampleFrame();
+        const bool loading = sample.loading;
+        m_environmentReportsAccepted.store(!loading, std::memory_order_release);
+        TrackLifecycle(loading);
+        const auto commandEpoch = m_commandEpoch.load(std::memory_order_acquire);
+
+        std::scoped_lock lock{ m_protocolLock };
+        if (m_worldResetPending.exchange(false, std::memory_order_acq_rel)) ResetWorld();
+        if (m_needsReconcile && !loading) {
+            ExecuteReconciliation(ReconcileOrigin::Load);
+            m_needsReconcile = false;
+        }
+        // Advance the report generation on every loading frame, even when no
+        // cached evidence exists, so delayed pre-load enqueues go stale.
+        if (loading) ResetEnvironmentEvidence();
+        else if (sample.probe) UpdateEnvironmentProbe(*sample.probe, sample.identityChanged);
+        {
+            FrameProfiler::Scope scope{ PerfZone::DrainCommands };
+            DrainCommands(loading, commandEpoch);
+        }
+        {
+            FrameProfiler::Scope scope{ PerfZone::ProxyMaintenance };
+            m_runtime->TickProxyMaintenance(loading);
+        }
+
+        const bool automatic = m_settings.mode == BehaviorMode::Automatic;
+        if (loading) {
+            m_activity.Reset();
+            ForgetVanillaDecision();
+        } else {
+            auto* player = RE::PlayerCharacter::GetSingleton();
+            UpdatePlayerActivity(player, nowSeconds);
+            if (player && automatic) {
+                const auto& location = player->data.location;
+                m_motion.Observe(nowSeconds, { location.x, location.y, location.z }, player->parentCell ? player->parentCell->formID : 0);
+            }
+        }
+
+        auto status = m_protocol->GetStatus();
+        std::optional<InterruptReason> blocker;
+        {
+            FrameProfiler::Scope scope{ PerfZone::AvailabilityCheck };
+            blocker = m_runtime->TransitionBlocker(status.sceneHandle ? status.sceneHandle : status.helmetHoldSceneHandle);
+        }
+        if ((status.active || status.helmetHoldSceneHandle) && blocker) {
+            m_protocol->Interrupt(*blocker, false);
+            status = m_protocol->GetStatus();
+        }
+        if (m_protocolDiagnosticsFollowup && blocker != InterruptReason::Menu) {
+            m_protocolDiagnosticsFollowup = false;
+            REX::INFO("[ProtocolDump] follow-up after diagnostic menu closed");
+            LogProtocolDiagnostics();
+        }
+
+        // Automatic mode is presentation-layer interception: observe vanilla's
+        // decision, hold the committed state, then perform it as motion.
+        {
+            FrameProfiler::Scope scope{ PerfZone::PolicyObservation };
+            if (automatic && !loading) {
+                ObserveVanillaPresentation(status);
+                status = m_protocol->GetStatus();
+            }
+        }
+        if (!loading) m_runtime->MaintainHelmetPresentation();
+
+        // Door transit and deferral only matter while automatic motion waits to start.
+        const bool automaticPending = status.pending && IsAutomaticRequest(*status.pending);
+        if (!automaticPending || status.pending->target != TargetState::Unsealed) m_doorTransit.Reset();
+        const auto deferral = !loading && automaticPending && !status.active ? ReadAutomaticDeferral(blocker, nowSeconds) : DeferralReason::None;
+        LogDeferral(deferral, status.pending.has_value());
+        {
+            FrameProfiler::Scope scope{ PerfZone::ProtocolTick };
+            m_protocol->Tick(Context{
+                .nowSeconds = nowSeconds,
+                .environment = m_environmentClass,
+                .playerStable = !blocker,
+                .inCombat = m_activity.InCombat(),
+                .automaticUnsealHeld = m_activity.AutomaticUnsealHeld(nowSeconds),
+                .animationAvailable = animationAvailable,
+                .loading = loading,
+                .deferral = deferral
+            });
+        }
+        if (const auto fallbacks = m_protocol->GetStatus().automaticFallbacks; fallbacks != m_loggedFallbacks) {
+            REX::INFO("[Automatic] used the vanilla instant swap (deferral={}, total={})", EnumName(deferral, kDeferralNames), fallbacks);
+            m_loggedFallbacks = fallbacks;
+        }
+        {
+            FrameProfiler::Scope scope{ PerfZone::HairMaintenance };
+            m_runtime->TickHairVisibility(loading);
+        }
+
+        if (profiler.EndFrame() >= profiler.SpikeThresholdMs()) REX::INFO("[Perf] slow frame: {}", profiler.FormatLastFrame());
+        if (std::exchange(m_perfResetPending, false)) {
+            profiler.Reset();
+            REX::INFO("[Perf] counters reset at frame boundary");
+        }
+    }
+
+    RuntimeService::FrameSample RuntimeService::SampleFrame()
+    {
+        FrameProfiler::Scope scope{ PerfZone::EnvironmentProbe };
+        FrameSample sample{ .loading = m_runtime->IsLoading() };
+        if (sample.loading) return sample;
+        m_runtime->RefreshHelmetPresentation();
+        sample.identityChanged = m_runtime->ReadEnvironmentIdentity() != m_evidence.Identity();
+        if (!sample.identityChanged && m_environmentProbeCountdown > 0) {
+            --m_environmentProbeCountdown;
+            return sample;
+        }
+        sample.probe = m_runtime->ProbeEnvironment();
+        sample.identityChanged = sample.probe->identity != m_evidence.Identity();
+        m_environmentProbeCountdown = sample.probe->vanillaHideValue < 0.5F ? kSealedEnvironmentProbePollFrames : kUnsealedEnvironmentProbePollFrames;
+        return sample;
+    }
+
+    void RuntimeService::TrackLifecycle(bool loading)
+    {
+        if (loading || loading != m_wasLoading) m_runtime->InvalidateEquippedHelmet();
+        if (loading == m_wasLoading) return;
+        m_wasLoading = loading;
+        const auto epoch = m_commandEpoch.fetch_add(1, std::memory_order_acq_rel) + 1;
+        REX::INFO("[Command] lifecycle epoch {} on {} loading", epoch, loading ? "entering" : "leaving");
+    }
+
+    void RuntimeService::ResetWorld()
+    {
+        m_runtime->InvalidateEquippedHelmet();
+        m_protocol->ResetForLoad();
+        m_runtime->ResetHairVisibilityForLoad();
+        m_runtime->DestroyProxy();
+        ResetEnvironmentEvidence();
+        ForgetVanillaDecision();
+        m_needsReconcile = true;
+    }
+
+    void RuntimeService::DrainCommands(bool loading, std::uint64_t epoch)
+    {
+        std::vector<CommandEnvelope> commands;
+        {
+            std::scoped_lock lock{ m_commandLock };
+            commands.swap(m_commands);
+        }
+        if (!commands.empty()) REX::INFO("[Command] processing {} queued command(s)", commands.size());
+
+        for (auto& envelope : commands) {
+            // Gameplay commands from an earlier lifecycle epoch, or drained while loading, are dropped.
+            const bool current = !loading && envelope.epoch == epoch;
+            std::visit([&](auto& value) {
+                using T = std::decay_t<decltype(value)>;
+                if constexpr (std::is_same_v<T, Request>) {
+                    if (current) m_protocol->Submit(value);
+                    else REX::INFO("[Command] discarded stale or lifecycle-blocked request");
+                } else if constexpr (std::is_same_v<T, InterruptCommand>) {
+                    if (current) m_protocol->Interrupt(value.reason, value.forceDesired);
+                    else REX::INFO("[Command] discarded stale or lifecycle-blocked interrupt");
+                } else if constexpr (std::is_same_v<T, EquipmentCommand>) {
+                    if (current) HandleEquipmentChange(value);
+                } else if constexpr (std::is_same_v<T, ActivationCommand>) {
+                    if (current) HandleActivation(value);
+                } else if constexpr (std::is_same_v<T, EnvironmentCommand>) {
+                    // Explicit reports are stamped with the evidence generation instead.
+                    if (loading) {
+                        REX::INFO("[Command] discarded explicit environment during loading");
+                    } else if (!m_evidence.ApplyExplicitReport(value.environment, value.generation)) {
+                        REX::INFO("[Command] discarded stale explicit environment generation {} (current {})", value.generation, m_evidence.Generation());
+                    } else {
+                        if (value.environment == EnvironmentClass::Unknown) REX::INFO("[Command] explicit environment released to classifier");
+                        else REX::INFO("[Command] explicit environment -> {}", EnumName(value.environment, kEnvironmentNames));
+                        ReclassifyEnvironment();
+                    }
+                } else if constexpr (std::is_same_v<T, ApplySettingsCommand>) {
+                    const auto modeWas = m_settings.mode;
+                    static_cast<LiveSettings&>(m_settings) = value.settings;
+                    m_protocol->SetConfig(value.settings.protocol);
+                    m_runtime->ApplySettings(value.settings);
+                    if (modeWas != m_settings.mode) {
+                        REX::INFO("[Command] mode -> {}", EnumName(m_settings.mode, kModeNames));
+                        // Entering Automatic adopts whatever vanilla shows now.
+                        ForgetVanillaDecision();
+                        if (m_settings.mode != BehaviorMode::Automatic) m_activity.CancelPostCombatHold();
+                    }
+                } else if constexpr (std::is_same_v<T, ReconcileCommand>) {
+                    if (value.origin != ReconcileOrigin::Load && !current) REX::INFO("[Command] discarded stale or lifecycle-blocked reconciliation");
+                    else if (loading) m_needsReconcile = true;
+                    else ExecuteReconciliation(value.origin);
+                } else {
+                    static_assert(std::is_same_v<T, Action>, "unhandled command");
+                    const bool diagnostic = value == Action::HelmetDiagnostics || value == Action::ProtocolDiagnostics ||
+                        value == Action::PerfDiagnostics;
+                    if (current || diagnostic) Execute(value);
+                    else REX::INFO("[Command] discarded stale or lifecycle-blocked action");
+                }
+            }, envelope.command);
+        }
+    }
+
+    void RuntimeService::Execute(Action action)
+    {
+        switch (action) {
+        case Action::Toggle: {
+            if (!m_runtime->HasEquippedHelmet()) {
+                m_runtime->Notify("EQUIP A HELMET FIRST");
+                break;
+            }
+            const auto target = TargetFor(!IsSealed(m_protocol->GetStatus().desired));
+            REX::INFO("[Command] ToggleManual -> {}", EnumName(target, kTargetNames));
+            m_protocol->Submit(Request{ .target = target, .reason = RequestReason::Manual, .priority = Priority::High, .style = m_settings.manualStyle });
+            break;
+        }
+        case Action::HelmetHold:
+            REX::INFO("[Command] ToggleHelmetHold");
+            if (!m_protocol->GetStatus().helmetHoldSceneHandle) {
+                if (const auto blocker = m_runtime->TransitionBlocker(0)) {
+                    REX::INFO("[Command] helmet hold rejected: {}", EnumName(*blocker, kInterruptReasonNames));
+                    m_runtime->Notify("HANDS BUSY");
+                    break;
+                }
+            }
+            m_protocol->ToggleHelmetHold();
+            break;
+        case Action::ProxyStow:
+            REX::INFO("[Command] DebugStowProxy");
+            m_runtime->SetStowedHelmetVisible(true);
+            break;
+        case Action::ProxyClear:
+            // Really release everything, not the production hide that stashes the clone for reuse.
+            REX::INFO("[Command] DebugClearProxies");
+            m_runtime->SetStowedHelmetVisible(false);
+            m_runtime->DestroyProxy();
+            break;
+        case Action::HelmetDiagnostics: m_runtime->LogHelmetDiagnostics(); break;
+        case Action::ProtocolDiagnostics: LogProtocolDiagnostics(); break;
+        case Action::PerfDiagnostics: LogPerfDiagnostics(); break;
+        }
+    }
+
+    void RuntimeService::ExecuteReconciliation(ReconcileOrigin origin)
+    {
+        m_runtime->InvalidateEquippedHelmet();
+        REX::INFO("[Command] {}", origin == ReconcileOrigin::Load ? "LoadReconciliation" : "ForceReconciliation");
+        m_protocol->Reconcile();
+        ResetEnvironmentEvidence();
+        ForgetVanillaDecision();
+        m_activity.Reset();
+        // Reconciliation adopts the observed visual state, so a vanilla
+        // breathable-hide that was already in effect never produces the
+        // observed != stable edge. Confirm it on the next stable tick.
+        m_confirmEnvironmentFromAdoption = true;
+    }
+
+    void RuntimeService::HandleEquipmentChange(const EquipmentCommand& command)
+    {
+        m_runtime->InvalidateEquippedHelmet();
+        if (command.equipped && RE::TESForm::LookupByID<RE::TESObjectWEAP>(command.formID)) {
+            REX::INFO("[Runtime] player equipped weapon {:08X}; interrupting helmet presentation", command.formID);
+            m_protocol->Interrupt(InterruptReason::EquipmentChanged, false);
+            return;
+        }
+        if (!RE::TESForm::LookupByID<RE::TESObjectARMO>(command.formID)) return;
+        const auto equippedHelmet = m_runtime->EquippedHelmetForm();
+        if (command.formID == equippedHelmet || (!command.equipped && equippedHelmet == 0)) {
+            REX::INFO("[Runtime] player helmet equipment changed {:08X}; reconciling", command.formID);
+            ExecuteReconciliation(ReconcileOrigin::Forced);
+        }
+    }
+
+    void RuntimeService::HandleActivation(const ActivationCommand& command)
+    {
+        const auto status = m_protocol->GetStatus();
+        if (m_settings.mode != BehaviorMode::Automatic || status.active || status.stable != TargetState::Sealed || !status.pending ||
+            status.pending->target != TargetState::Unsealed || !IsAutomaticRequest(*status.pending)) return;
+
+        auto* door = RE::TESForm::LookupByID<RE::TESObjectREFR>(command.formID);
+        const auto base = door ? door->GetBaseObject() : nullptr;
+        const auto* extras = door ? door->extraDataList.get() : nullptr;
+        const auto cell = m_evidence.Identity().cellFormID;
+        if (!base || !base->Is(RE::FormType::kDOOR) || !extras || !extras->HasType(RE::ExtraDataType::kTeleport) || !door->parentCell ||
+            door->parentCell->formID != cell) return;
+        const auto* lock = extras->GetByType<RE::ExtraLock>();
+        if (lock && lock->lock && lock->lock->IsLocked()) return;
+
+        m_doorTransit.Begin(cell, NowSeconds());
+        REX::INFO("[Automatic] load door {:08X} departing cell {:08X}; holding pending removal", command.formID, cell);
+    }
+
+    void RuntimeService::UpdatePlayerActivity(RE::PlayerCharacter* player, double nowSeconds)
+    {
+        switch (m_activity.Update(player != nullptr, player && player->combatController)) {
+        case PlayerActivityTracker::CombatEdge::Entered:
+            // Combat is a deferral, never a reason to seal: vanilla decides.
+            if (m_settings.mode == BehaviorMode::Automatic) m_activity.ArmPostCombatHold();
+            break;
+        case PlayerActivityTracker::CombatEdge::Exited: {
+            const double holdSeconds = std::max(0.0, static_cast<double>(m_settings.combatUnsealHoldSeconds));
+            if (m_activity.StartPostCombatHold(nowSeconds, holdSeconds)) REX::INFO("[Automatic] combat ended; automatic motion waits {:.2f}s", holdSeconds);
+            break;
+        }
+        case PlayerActivityTracker::CombatEdge::None: break;
+        }
+    }
+
+    // Automatic mode's trigger: vanilla's preference plus environment rules, performed as
+    // motion. Also supplies the weakest breathable evidence.
+    void RuntimeService::ObserveVanillaPresentation(const Status& status)
+    {
+        if (status.active) return; // Scene cues own visibility during motion.
+        const auto policy = m_runtime->VanillaSealed();
+        if (!policy) return;
+        const auto observed = TargetFor(*policy);
+        if (observed == status.stable && std::exchange(m_confirmEnvironmentFromAdoption, false) && !IsSealed(observed)) {
+            m_evidence.SetVanillaBreathableEvidence(true);
+            ReclassifyEnvironment();
+            REX::INFO("[Policy] reconciled vanilla hide state supplied breathable evidence");
+        }
+
+        const auto edge = m_vanilla.Observe(*m_protocol, *m_runtime, m_settings.automaticStyle, observed);
+        if (edge == VanillaEdge::None) return;
+        m_confirmEnvironmentFromAdoption = false;
+        m_evidence.SetVanillaBreathableEvidence(!IsSealed(observed));
+        ReclassifyEnvironment();
+        // Vanilla may rewrite its decision every frame; report that once.
+        if (edge == VanillaEdge::Decision || !m_vanillaReassertLogged) {
+            REX::INFO("[Policy] vanilla {} {}; performing it as automatic motion", edge == VanillaEdge::Decision ? "decided" : "reasserted",
+                EnumName(observed, kTargetNames));
+        }
+        m_vanillaReassertLogged = edge == VanillaEdge::Reasserted;
+    }
+
+    void RuntimeService::ForgetVanillaDecision()
+    {
+        m_vanilla.Forget();
+        m_motion.Reset();
+        m_doorTransit.Reset();
+    }
+
+    // Every reason automatic motion should wait, in DESIGN.md order. An
+    // unfitted helmet comes first: waiting cannot fix it, so the protocol
+    // yields to the instant swap at once.
+    DeferralReason RuntimeService::ReadAutomaticDeferral(std::optional<InterruptReason> blocker, double nowSeconds)
+    {
+        if (m_doorTransit.Waiting(m_evidence.Identity().cellFormID, nowSeconds)) return DeferralReason::Loading;
+        if (blocker == InterruptReason::Loading) return DeferralReason::Loading;
+        if (!m_runtime->EquippedHelmetFitted()) return DeferralReason::NoFittedProfile;
+        if (blocker) return DeferralFromInterrupt(*blocker);
+        if (m_activity.AutomaticUnsealHeld(nowSeconds)) return DeferralReason::Combat;
+        if (const auto motion = m_motion.Deferral(nowSeconds); motion != DeferralReason::None) return motion;
+        return m_runtime->ReadBodyDeferral();
+    }
+
+    void RuntimeService::LogDeferral(DeferralReason deferral, bool pending)
+    {
+        if (deferral == m_loggedDeferral) return;
+        if (deferral != DeferralReason::None) REX::INFO("[Automatic] motion waiting for a clean moment: {}", EnumName(deferral, kDeferralNames));
+        else if (pending) REX::INFO("[Automatic] clean moment after {}", EnumName(m_loggedDeferral, kDeferralNames));
+        m_loggedDeferral = deferral;
+    }
+
+    void RuntimeService::ApplyEnvironmentClassification(const EnvironmentClassification& classification)
+    {
+        const bool environmentChanged = m_environmentClass != classification.environment;
+        if (!environmentChanged && m_environmentSource == classification.source) return;
+        m_environmentClass = classification.environment;
+        m_environmentSource = classification.source;
+        m_protocol->SetEnvironment(m_environmentClass);
+        REX::INFO("[Environment] classification -> {} source={}", EnumName(m_environmentClass, kEnvironmentNames),
+            EnumName(m_environmentSource, kEnvironmentSourceNames));
+        if (!environmentChanged || !IsExposed(m_environmentClass)) return;
+
+        // Manual mode keeps the instant safety seal. Automatic mirrors the
+        // vanilla rule as an ordinary automatic request instead, so the equip
+        // still plays on the exposed side, defers, or falls back to the
+        // instant swap. It backstops a vanilla show that the committed
+        // write-back masked, and merges with the observed decision.
+        const bool automatic = m_settings.mode == BehaviorMode::Automatic;
+        m_protocol->Submit(Request{
+            .target = TargetState::Sealed,
+            .reason = RequestReason::UnsafeEnvironment,
+            .priority = automatic ? Priority::High : Priority::Critical,
+            .style = automatic ? m_settings.automaticStyle : AnimationStyle::Full
+        });
+    }
+
+    void RuntimeService::UpdateEnvironmentProbe(const EnvironmentProbe& probe, bool identityChanged)
+    {
+        if (identityChanged) {
+            if (const auto& previous = m_evidence.Identity(); previous != EnvironmentIdentity{}) {
+                REX::INFO("[Environment] identity changed cell {:08X}->{:08X} location {:08X}->{:08X} ship {:08X}->{:08X}; invalidating prior evidence",
+                    previous.cellFormID, probe.identity.cellFormID, previous.locationFormID, probe.identity.locationFormID, previous.shipFormID,
+                    probe.identity.shipFormID);
+            }
+            // Vanilla re-decides on area changes, possibly with the value the
+            // committed write-back already holds; that write is invisible.
+            m_vanilla.Forget();
+        }
+        m_evidence.UpdateProbe(probe, identityChanged);
+        ReclassifyEnvironment();
+    }
+
+    void RuntimeService::ResetEnvironmentEvidence()
+    {
+        m_evidence.Reset();
+        m_environmentProbeCountdown = 0;
+        ApplyEnvironmentClassification({});
+    }
+
+    void RuntimeService::OnSceneEvent(const OSF::API::OSFSceneEvent* event, void* context)
+    {
+        if (!event || event->size < sizeof(OSF::API::OSFSceneEvent) || !context) return;
+        auto& self = *static_cast<RuntimeService*>(context);
+        try {
+            std::scoped_lock lock{ self.m_protocolLock };
+            if (!self.m_protocol || self.m_worldResetPending.load(std::memory_order_acquire) || self.m_needsReconcile || EngineMutationBlocked()) return;
+            if (event->eventType == OSF::API::SceneEventType::kCue) self.m_protocol->OnCue(event->sceneHandle, event->cue ? event->cue : "");
+            else if (event->eventType == OSF::API::SceneEventType::kSceneEnd) self.m_protocol->OnSceneEnd(event->sceneHandle, event->result == 0);
+        } catch (...) {
+            REX::ERROR("[Runtime] helmet scene callback failed");
+        }
+    }
+
+    void RuntimeService::LogProtocolDiagnostics()
+    {
+        const auto status = m_protocol->GetStatus();
+        const auto blocker = m_runtime->TransitionBlocker(status.sceneHandle ? status.sceneHandle : status.helmetHoldSceneHandle);
+        if (blocker == InterruptReason::Menu) m_protocolDiagnosticsFollowup = true;
+
+        REX::INFO("[ProtocolDump] state phase={} stable={} desired={} visual={} environment={} source={} mode={} override={} active={} "
+            "helmetHold={} holdHandle={}", EnumName(status.phase, kPhaseNames), EnumName(status.stable, kTargetNames),
+            EnumName(status.desired, kTargetNames), EnumName(TargetFor(m_runtime->VisualSealed()), kTargetNames),
+            EnumName(m_environmentClass, kEnvironmentNames), EnumName(m_environmentSource, kEnvironmentSourceNames),
+            EnumName(m_settings.mode, kModeNames), status.manualOverride ? EnumName(*status.manualOverride, kTargetNames) : "NONE",
+            status.active.has_value(), status.holdingHelmet, status.helmetHoldSceneHandle);
+        for (const auto& [label, request] : { std::pair{ "active", &status.active }, std::pair{ "pending", &status.pending } }) {
+            if (!*request) {
+                REX::INFO("[ProtocolDump] {}=NONE", label);
+                continue;
+            }
+            REX::INFO("[ProtocolDump] {} target={} reason={} priority={} style={}", label, EnumName((*request)->target, kTargetNames),
+                EnumName((*request)->reason, kRequestReasonNames), static_cast<unsigned>((*request)->priority), EnumName((*request)->style, kStyleNames));
+        }
+        if (status.active) REX::INFO("[ProtocolDump] active handle={} committed={}", status.sceneHandle, status.committed);
+
+        const auto intent = m_vanilla.Intent();
+        REX::INFO("[ProtocolDump] availability={} blocker={} loading={} animation={} rejectUnsafeUnseal={} safeDwell={:.2f}s cooldown={:.2f}s "
+            "combat={} combatHoldUntil={:.3f} adoptionCheck={}", blocker ? "BLOCKED" : "AVAILABLE",
+            blocker ? EnumName(*blocker, kInterruptReasonNames) : "NONE", m_runtime->IsLoading(), m_runtime->AnimationAvailable(),
+            m_settings.protocol.rejectUnsafeUnseal, m_settings.protocol.safeDwellSeconds, m_settings.protocol.transitionCooldownSeconds,
+            m_activity.InCombat(), m_activity.HoldUntil(), m_confirmEnvironmentFromAdoption);
+        REX::INFO("[ProtocolDump] automatic vanillaIntent={} deferral={} timeout={:.2f}s fallbacks={} fitted={} speed={:.2f}m/s vertical={:.2f}m/s",
+            intent ? EnumName(*intent, kTargetNames) : "UNKNOWN", EnumName(ReadAutomaticDeferral(blocker, NowSeconds()), kDeferralNames),
+            m_settings.protocol.deferralTimeoutSeconds, status.automaticFallbacks, m_runtime->EquippedHelmetFitted(), m_motion.HorizontalSpeed(),
+            m_motion.VerticalSpeed());
+        if (m_evidence.HaveProbe()) m_runtime->LogEnvironmentDiagnostics(m_evidence.Probe());
+        else REX::INFO("[EnvironmentProbe] no sample available");
+    }
+
+    void RuntimeService::LogPerfDiagnostics()
+    {
+        for (const auto& line : FrameProfiler::Get().SummaryLines()) REX::INFO("[Perf] {}", line);
+        m_perfResetPending = true;
+    }
+
+    RE::BSEventNotifyControl RuntimeService::ProcessEvent(const RE::TESLoadGameEvent&, RE::BSTEventSource<RE::TESLoadGameEvent>*)
+    {
+        Enqueue(ReconcileCommand{ ReconcileOrigin::Load });
+        return RE::BSEventNotifyControl::kContinue;
+    }
+
+    RE::BSEventNotifyControl RuntimeService::ProcessEvent(const RE::TESEquipEvent& event, RE::BSTEventSource<RE::TESEquipEvent>*)
+    {
+        // Equipment events can arrive on workers. Resolve forms and inspect
+        // the player's inventory only when the frame drain consumes this copy.
+        auto* player = RE::PlayerCharacter::GetSingleton();
+        if (player && event.actor.get() == player) Enqueue(EquipmentCommand{ event.baseObject, event.equipped });
+        return RE::BSEventNotifyControl::kContinue;
+    }
+
+    RE::BSEventNotifyControl RuntimeService::ProcessEvent(const RE::TESActorActivatedRefEvent& event, RE::BSTEventSource<RE::TESActorActivatedRefEvent>*)
+    {
+        // Resolve the door and inspect its extras only on the frame drain.
+        if (event.actor.get() == RE::PlayerCharacter::GetSingleton() && event.target) Enqueue(ActivationCommand{ event.target->GetFormID() });
+        return RE::BSEventNotifyControl::kContinue;
+    }
 }

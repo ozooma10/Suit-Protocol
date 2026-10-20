@@ -1,50 +1,34 @@
 #include "Core/VanillaPresentation.h"
 
+#include <utility>
+
 namespace SuitProtocol
 {
-	VanillaEdge VanillaPresentationObserver::Observe(
-		Protocol& a_protocol, IRuntime& a_runtime, AnimationStyle a_style,
-		TargetState a_observed)
-	{
-		const auto status = a_protocol.GetStatus();
-		if (status.active) {
-			// Let the current transaction finish before submitting its successor.
-			return VanillaEdge::kNone;
-		}
+    VanillaEdge VanillaPresentationObserver::Observe(Protocol& protocol, IRuntime& runtime, AnimationStyle style, TargetState observed)
+    {
+        const auto status = protocol.GetStatus();
+        // Let the current transaction finish before submitting its successor.
+        if (status.active) return VanillaEdge::None;
 
-		if (a_observed == status.stable) {
-			const bool changed = _intent && *_intent != a_observed;
-			_intent = a_observed;
-			if (changed) a_protocol.ClearManualOverride();
-			// Turning back through a door while deferred must cancel the old
-			// automatic request, even though the new decision equals stable.
-			if (status.pending && IsAutomaticRequest(*status.pending) &&
-				!status.manualOverride) {
-				a_protocol.Submit(Request{ .target = a_observed,
-					.reason = RequestReason::kExternalPolicy,
-					.priority = Priority::kMedium, .style = a_style });
-				return VanillaEdge::kDecision;
-			}
-			return VanillaEdge::kNone;
-		}
+        const auto submit = [&] {
+            protocol.Submit(Request{ .target = observed, .reason = RequestReason::ExternalPolicy, .priority = Priority::Medium, .style = style });
+        };
+        const auto previous = std::exchange(m_intent, observed);
+        if (observed == status.stable) {
+            if (previous && *previous != observed) protocol.ClearManualOverride();
+            // Turning back through a door while deferred must cancel the old
+            // automatic request, even though the new decision equals stable.
+            if (!status.pending || !IsAutomaticRequest(*status.pending) || status.manualOverride) return VanillaEdge::None;
+            submit();
+            return VanillaEdge::Decision;
+        }
 
-		const bool decision = !_intent || *_intent != a_observed;
-		_intent = a_observed;
-		// Nothing changes on screen until the motion performs the decision.
-		a_runtime.SetVisualSealed(IsSealed(status.stable));
-
-		if (!decision && status.manualOverride == status.stable) {
-			return VanillaEdge::kReasserted;
-		}
-		if (decision) {
-			a_protocol.ClearManualOverride();
-		}
-		a_protocol.Submit(Request{
-			.target = a_observed,
-			.reason = RequestReason::kExternalPolicy,
-			.priority = Priority::kMedium,
-			.style = a_style
-		});
-		return decision ? VanillaEdge::kDecision : VanillaEdge::kReasserted;
-	}
+        // Nothing changes on screen until the motion performs the decision.
+        runtime.SetVisualSealed(IsSealed(status.stable));
+        const bool decision = previous != observed;
+        if (!decision && status.manualOverride == status.stable) return VanillaEdge::Reasserted;
+        if (decision) protocol.ClearManualOverride();
+        submit();
+        return decision ? VanillaEdge::Decision : VanillaEdge::Reasserted;
+    }
 }

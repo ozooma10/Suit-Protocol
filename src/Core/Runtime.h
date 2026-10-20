@@ -7,27 +7,23 @@
 
 namespace SuitProtocol
 {
-	class IRuntime
-	{
-	public:
-		virtual ~IRuntime() = default;
+    class IRuntime
+    {
+    public:
+        virtual ~IRuntime() = default;
 
-		[[nodiscard]] virtual bool VisualSealed() const = 0;
-		virtual void SetVisualSealed(bool a_sealed) = 0;
-		// Temporary scalp-hair visibility only; never changes equipped armor or head parts.
-		virtual void SetHairSuppressed(bool a_suppressed) = 0;
-		// Render-only scalp-hair opacity, eased to a_target over a_seconds.
-		virtual void SetHairFade(float a_target, float a_seconds) = 0;
+        virtual bool VisualSealed() const = 0;
+        virtual void SetVisualSealed(bool sealed) = 0;
+        // Render-only scalp-hair opacity, eased to target over seconds.
+        virtual void SetHairFade(float target, float seconds) = 0;
 
-		[[nodiscard]] virtual std::int32_t StartTransition(
-			const Request& a_request) = 0;
-		[[nodiscard]] virtual std::int32_t StartHelmetHold() = 0;
-		virtual void StopTransition(std::int32_t a_handle) = 0;
+        virtual std::int32_t StartTransition(const Request& request) = 0;
+        virtual std::int32_t StartHelmetHold() = 0;
+        virtual void StopTransition(std::int32_t handle) = 0;
 
-		virtual void SetStowedHelmetVisible(bool a_visible) = 0;
-		virtual void BeginStowedHelmetHandoff() = 0;
+        virtual void SetStowedHelmetVisible(bool visible) = 0;
+        virtual void BeginStowedHelmetHandoff() = 0;
 
-		virtual void Notify(std::string_view a_message) = 0;
-	};
+        virtual void Notify(std::string_view message) = 0;
+    };
 }
-

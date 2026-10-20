@@ -6,31 +6,29 @@
 
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
 
 namespace SuitProtocol
 {
-	enum class SettingApply : std::uint8_t
-	{
-		kApplied,
-		kIgnored,
-		kUnknownKey,
-		kBadValue
-	};
+    enum class SettingApply : std::uint8_t
+    {
+        Applied,
+        Ignored,
+        UnknownKey,
+        BadValue
+    };
 
-	[[nodiscard]] std::optional<AnimationStyle> ParseAnimationStyle(
-		std::string_view a_value) noexcept;
-	[[nodiscard]] std::optional<BehaviorMode> ParseBehaviorMode(
-		std::string_view a_value) noexcept;
+    std::optional<AnimationStyle> ParseAnimationStyle(std::string_view value) noexcept;
+    std::optional<BehaviorMode> ParseBehaviorMode(std::string_view value) noexcept;
 
-	[[nodiscard]] SettingApply ApplySetting(
-		std::string_view a_key,
-		std::string_view a_valueJson,
-		LiveSettings& a_settings) noexcept;
+    // Applies one OSF Settings value. A float can arrive integer-shaped; any
+    // other JSON type, or a value outside the setting's range, is a bad value.
+    SettingApply ApplySetting(std::string_view key, const nlohmann::json& value, LiveSettings& settings) noexcept;
 
-	[[nodiscard]] const std::vector<std::string>& RetiredSettingKeys();
-	[[nodiscard]] std::vector<std::string> FindRetiredSettingKeys(
-		const nlohmann::json& a_root);
+    // settings.json keys that moved to the in-game OSF Settings menu.
+    std::span<const std::string_view> RetiredSettingKeys();
+    std::vector<std::string> FindRetiredSettingKeys(const nlohmann::json& root);
 }

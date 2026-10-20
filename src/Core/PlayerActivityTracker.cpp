@@ -1,48 +1,39 @@
 #include "Core/PlayerActivityTracker.h"
 
+#include <algorithm>
+
 namespace SuitProtocol
 {
-	PlayerActivityTracker::CombatEdge PlayerActivityTracker::Update(
-		bool a_playerPresent, bool a_inCombat) noexcept
-	{
-		if (!a_playerPresent) {
-			Reset();
-			return CombatEdge::kNone;
-		}
+    PlayerActivityTracker::CombatEdge PlayerActivityTracker::Update(bool playerPresent, bool inCombat) noexcept
+    {
+        if (!playerPresent) {
+            Reset();
+            return CombatEdge::None;
+        }
+        if (inCombat == m_inCombat) return CombatEdge::None;
+        m_inCombat = inCombat;
+        if (!inCombat) return CombatEdge::Exited;
+        m_holdUntil = -1.0;
+        return CombatEdge::Entered;
+    }
 
-		if (a_inCombat == _inCombat) {
-			return CombatEdge::kNone;
-		}
-		_inCombat = a_inCombat;
+    bool PlayerActivityTracker::StartPostCombatHold(double nowSeconds, double holdSeconds) noexcept
+    {
+        if (!m_holdArmed) return false;
+        m_holdArmed = false;
+        m_holdUntil = nowSeconds + std::max(holdSeconds, 0.0);
+        return true;
+    }
 
-		if (_inCombat) {
-			_holdUntil = -1.0;
-			return CombatEdge::kEntered;
-		}
-		return CombatEdge::kExited;
-	}
+    void PlayerActivityTracker::CancelPostCombatHold() noexcept
+    {
+        m_holdArmed = false;
+        m_holdUntil = -1.0;
+    }
 
-	bool PlayerActivityTracker::StartPostCombatHold(
-		double a_nowSeconds, double a_holdSeconds) noexcept
-	{
-		if (!_holdArmed) {
-			return false;
-		}
-		_holdArmed = false;
-		_holdUntil = a_nowSeconds + (a_holdSeconds > 0.0 ? a_holdSeconds : 0.0);
-		return true;
-	}
-
-	void PlayerActivityTracker::CancelPostCombatHold() noexcept
-	{
-		_holdArmed = false;
-		_holdUntil = -1.0;
-	}
-
-	void PlayerActivityTracker::Reset() noexcept
-	{
-		_inCombat = false;
-		_holdArmed = false;
-		_holdUntil = -1.0;
-	}
+    void PlayerActivityTracker::Reset() noexcept
+    {
+        m_inCombat = false;
+        CancelPostCombatHold();
+    }
 }

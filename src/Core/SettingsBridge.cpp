@@ -8,197 +8,104 @@
 
 namespace SuitProtocol
 {
-	namespace
-	{
-		[[nodiscard]] bool HasDottedKey(
-			const nlohmann::json& a_root, std::string_view a_key)
-		{
-			std::string path{ '/' };
-			path.append(a_key);
-			std::replace(path.begin(), path.end(), '.', '/');
-			const nlohmann::json::json_pointer pointer{ path };
-			return a_root.contains(pointer) && !a_root.at(pointer).is_null();
-		}
+    namespace
+    {
+        using Json = nlohmann::json;
 
-		SettingApply ApplyBool(const nlohmann::json& a_value, bool& a_setting)
-		{
-			if (!a_value.is_boolean()) {
-				return SettingApply::kBadValue;
-			}
-			a_setting = a_value.get<bool>();
-			return SettingApply::kApplied;
-		}
+        bool ReadBool(const Json& value, bool& setting)
+        {
+            if (!value.is_boolean()) return false;
+            setting = value.get<bool>();
+            return true;
+        }
 
-		template <class T>
-		SettingApply ApplyNumber(
-			const nlohmann::json& a_value, T& a_setting,
-			double a_minimum, double a_maximum)
-		{
-			if (!a_value.is_number()) {
-				return SettingApply::kBadValue;
-			}
-			const auto parsed = a_value.get<double>();
-			if (!std::isfinite(parsed) || parsed < a_minimum || parsed > a_maximum) {
-				return SettingApply::kBadValue;
-			}
-			a_setting = static_cast<T>(parsed);
-			return SettingApply::kApplied;
-		}
+        template <class T>
+        bool ReadNumber(const Json& value, T& setting, double minimum, double maximum)
+        {
+            if (!value.is_number()) return false;
+            const auto number = value.get<double>();
+            if (!std::isfinite(number) || number < minimum || number > maximum) return false;
+            setting = static_cast<T>(number);
+            return true;
+        }
 
-		template <class T>
-		SettingApply ApplyEnum(
-			const nlohmann::json& a_value,
-			T& a_setting,
-			std::optional<T> (*a_parse)(std::string_view) noexcept)
-		{
-			if (!a_value.is_string()) {
-				return SettingApply::kBadValue;
-			}
-			const auto parsed = a_parse(a_value.get_ref<const std::string&>());
-			if (!parsed) {
-				return SettingApply::kBadValue;
-			}
-			a_setting = *parsed;
-			return SettingApply::kApplied;
-		}
+        template <class T>
+        bool ReadEnum(const Json& value, T& setting, std::optional<T> (*parse)(std::string_view) noexcept)
+        {
+            const auto parsed = value.is_string() ? parse(value.get_ref<const std::string&>()) : std::nullopt;
+            if (!parsed) return false;
+            setting = *parsed;
+            return true;
+        }
 
-		using ApplySetting = SettingApply (*)(
-			const nlohmann::json&, LiveSettings&);
-		struct SettingDescriptor
-		{
-			std::string_view key;
-			ApplySetting apply;
-		};
+        struct Setting
+        {
+            std::string_view key;
+            bool (*apply)(const Json&, LiveSettings&);
+        };
 
-		const std::array<SettingDescriptor, 9> kSettingDescriptors{
-			SettingDescriptor{ "mode", +[](const nlohmann::json& value, LiveSettings& settings) {
-				return ApplyEnum(value, settings.mode, ParseBehaviorMode);
-			} },
-			SettingDescriptor{ "behavior.combatUnsealHoldSeconds", +[](const nlohmann::json& value, LiveSettings& settings) {
-				return ApplyNumber(value, settings.combatUnsealHoldSeconds, 0.0, 15.0);
-			} },
-			SettingDescriptor{ "behavior.deferralTimeoutSeconds", +[](const nlohmann::json& value, LiveSettings& settings) {
-				return ApplyNumber(value, settings.protocol.deferralTimeoutSeconds, 1.0, 30.0);
-			} },
-			SettingDescriptor{ "behavior.safeDwellSeconds", +[](const nlohmann::json& value, LiveSettings& settings) {
-				return ApplyNumber(value, settings.protocol.safeDwellSeconds, 0.0, 15.0);
-			} },
-			SettingDescriptor{ "behavior.transitionCooldownSeconds", +[](const nlohmann::json& value, LiveSettings& settings) {
-				return ApplyNumber(value, settings.protocol.transitionCooldownSeconds, 0.0, 5.0);
-			} },
-			SettingDescriptor{ "behavior.rejectUnsafeUnseal", +[](const nlohmann::json& value, LiveSettings& settings) {
-				return ApplyBool(value, settings.protocol.rejectUnsafeUnseal);
-			} },
-			SettingDescriptor{ "animation.automaticStyle", +[](const nlohmann::json& value, LiveSettings& settings) {
-				return ApplyEnum(value, settings.automaticStyle, ParseAnimationStyle);
-			} },
-			SettingDescriptor{ "animation.manualStyle", +[](const nlohmann::json& value, LiveSettings& settings) {
-				return ApplyEnum(value, settings.manualStyle, ParseAnimationStyle);
-			} },
-			SettingDescriptor{ "proxy.enabled", +[](const nlohmann::json& value, LiveSettings& settings) {
-				return ApplyBool(value, settings.helmetProxyEnabled);
-			} }
-		};
+        const std::array kSettings{
+            Setting{ "mode", [](const Json& value, LiveSettings& settings) { return ReadEnum(value, settings.mode, ParseBehaviorMode); } },
+            Setting{ "behavior.combatUnsealHoldSeconds", [](const Json& value, LiveSettings& settings) { return ReadNumber(value, settings.combatUnsealHoldSeconds, 0.0, 15.0); } },
+            Setting{ "behavior.deferralTimeoutSeconds", [](const Json& value, LiveSettings& settings) { return ReadNumber(value, settings.protocol.deferralTimeoutSeconds, 1.0, 30.0); } },
+            Setting{ "behavior.safeDwellSeconds", [](const Json& value, LiveSettings& settings) { return ReadNumber(value, settings.protocol.safeDwellSeconds, 0.0, 15.0); } },
+            Setting{ "behavior.transitionCooldownSeconds", [](const Json& value, LiveSettings& settings) { return ReadNumber(value, settings.protocol.transitionCooldownSeconds, 0.0, 5.0); } },
+            Setting{ "behavior.rejectUnsafeUnseal", [](const Json& value, LiveSettings& settings) { return ReadBool(value, settings.protocol.rejectUnsafeUnseal); } },
+            Setting{ "animation.automaticStyle", [](const Json& value, LiveSettings& settings) { return ReadEnum(value, settings.automaticStyle, ParseAnimationStyle); } },
+            Setting{ "animation.manualStyle", [](const Json& value, LiveSettings& settings) { return ReadEnum(value, settings.manualStyle, ParseAnimationStyle); } },
+            Setting{ "proxy.enabled", [](const Json& value, LiveSettings& settings) { return ReadBool(value, settings.helmetProxyEnabled); } }
+        };
 
-		[[nodiscard]] const SettingDescriptor* FindSetting(std::string_view a_key)
-		{
-			const auto it = std::find_if(
-				kSettingDescriptors.begin(), kSettingDescriptors.end(),
-				[a_key](const auto& descriptor) { return descriptor.key == a_key; });
-			return it == kSettingDescriptors.end() ? nullptr : &*it;
-		}
-	}
+        // Replayed values for retired controls are not errors. Playback speeds and
+        // Smart mode's own seal/unseal rules are gone; hotkeys arrive as settings too.
+        constexpr std::array<std::string_view, 7> kIgnoredKeys{ "hotkeys.toggle", "hotkeys.holdHelmet", "animation.fullSpeed",
+            "animation.quickSpeed", "behavior.autoUnsealWhenSafe", "behavior.tacticalSealInCombat", "behavior.shipExitAnticipation" };
 
-	std::optional<AnimationStyle> ParseAnimationStyle(std::string_view a_value) noexcept
-	{
-		if (a_value == "full") {
-			return AnimationStyle::kFull;
-		}
-		if (a_value == "quick") {
-			return AnimationStyle::kQuick;
-		}
-		if (a_value == "instant") {
-			return AnimationStyle::kInstant;
-		}
-		if (a_value == "adaptive") {
-			return AnimationStyle::kAdaptive;
-		}
-		return std::nullopt;
-	}
+        constexpr std::array<std::string_view, 10> kRetiredFileKeys{ "mode", "behavior.autoUnsealWhenSafe", "behavior.safeDwellSeconds",
+            "behavior.transitionCooldownSeconds", "behavior.rejectUnsafeUnseal", "animation.automaticStyle", "animation.manualStyle",
+            "animation.fullSpeed", "animation.quickSpeed", "proxy.enabled" };
+    }
 
-	std::optional<BehaviorMode> ParseBehaviorMode(std::string_view a_value) noexcept
-	{
-		if (a_value == "manual") {
-			return BehaviorMode::kManual;
-		}
-		// The former Smart mode's id; Automatic inherits it so a saved
-		// selection carries over.
-		if (a_value == "follow_game") {
-			return BehaviorMode::kAutomatic;
-		}
-		return std::nullopt;
-	}
+    std::optional<AnimationStyle> ParseAnimationStyle(std::string_view value) noexcept
+    {
+        if (value == "full") return AnimationStyle::Full;
+        if (value == "quick") return AnimationStyle::Quick;
+        if (value == "instant") return AnimationStyle::Instant;
+        if (value == "adaptive") return AnimationStyle::Adaptive;
+        return std::nullopt;
+    }
 
-	SettingApply ApplySetting(
-		std::string_view a_key,
-		std::string_view a_valueJson,
-		LiveSettings& a_settings) noexcept
-	{
-		if (a_key == "hotkeys.toggle" ||
-			a_key == "hotkeys.holdHelmet" ||
-			a_key == "animation.fullSpeed" ||
-			a_key == "animation.quickSpeed" ||
-			a_key == "behavior.autoUnsealWhenSafe" ||
-			a_key == "behavior.tacticalSealInCombat" ||
-			a_key == "behavior.shipExitAnticipation") {
-			// Playback speed controls were retired. Ignore any stale settings replay
-			// so old persisted values can never override normal 1.0x playback.
-			// Smart mode's own seal/unseal rules were retired with it: Automatic
-			// never disagrees with vanilla about whether the helmet is worn.
-			return SettingApply::kIgnored;
-		}
-		const auto* descriptor = FindSetting(a_key);
-		if (!descriptor) {
-			return SettingApply::kUnknownKey;
-		}
+    std::optional<BehaviorMode> ParseBehaviorMode(std::string_view value) noexcept
+    {
+        if (value == "manual") return BehaviorMode::Manual;
+        // The former Smart mode's id; Automatic inherits it so a saved selection carries over.
+        if (value == "follow_game") return BehaviorMode::Automatic;
+        return std::nullopt;
+    }
 
-		const auto value = nlohmann::json::parse(a_valueJson, nullptr, false);
-		if (value.is_discarded()) {
-			return SettingApply::kBadValue;
-		}
+    SettingApply ApplySetting(std::string_view key, const nlohmann::json& value, LiveSettings& settings) noexcept
+    {
+        if (std::ranges::contains(kIgnoredKeys, key)) return SettingApply::Ignored;
+        const auto setting = std::ranges::find(kSettings, key, &Setting::key);
+        if (setting == kSettings.end()) return SettingApply::UnknownKey;
+        return setting->apply(value, settings) ? SettingApply::Applied : SettingApply::BadValue;
+    }
 
-		try {
-			return descriptor->apply(value, a_settings);
-		} catch (...) {
-			return SettingApply::kBadValue;
-		}
-	}
+    std::span<const std::string_view> RetiredSettingKeys()
+    {
+        return kRetiredFileKeys;
+    }
 
-	const std::vector<std::string>& RetiredSettingKeys()
-	{
-		static const std::vector<std::string> keys{
-			"mode",
-			"behavior.autoUnsealWhenSafe",
-			"behavior.safeDwellSeconds",
-			"behavior.transitionCooldownSeconds",
-			"behavior.rejectUnsafeUnseal",
-			"animation.automaticStyle",
-			"animation.manualStyle",
-			"animation.fullSpeed",
-			"animation.quickSpeed",
-			"proxy.enabled"
-		};
-		return keys;
-	}
-
-	std::vector<std::string> FindRetiredSettingKeys(const nlohmann::json& a_root)
-	{
-		std::vector<std::string> found;
-		for (const auto& key : RetiredSettingKeys()) {
-			if (HasDottedKey(a_root, key)) {
-				found.push_back(key);
-			}
-		}
-		return found;
-	}
+    std::vector<std::string> FindRetiredSettingKeys(const nlohmann::json& root)
+    {
+        std::vector<std::string> found;
+        for (const auto key : kRetiredFileKeys) {
+            std::string path{ '/' };
+            path.append(key);
+            std::ranges::replace(path, '.', '/');
+            const Json::json_pointer pointer{ path };
+            if (root.contains(pointer) && !root.at(pointer).is_null()) found.emplace_back(key);
+        }
+        return found;
+    }
 }

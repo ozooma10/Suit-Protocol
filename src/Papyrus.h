@@ -2,7 +2,7 @@
 
 namespace SuitProtocol::Papyrus
 {
-	void Register(RE::BSScript::IVirtualMachine* a_vm);
-	bool Register();
+    void Register(RE::BSScript::IVirtualMachine* vm);
+    bool Register();
 }
 

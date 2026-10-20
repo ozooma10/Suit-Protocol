@@ -17,140 +17,126 @@
 
 namespace SuitProtocol
 {
-	class RuntimeService final :
-		public RE::BSTEventSink<RE::TESLoadGameEvent>,
-		public RE::BSTEventSink<RE::TESEquipEvent>,
-		public RE::BSTEventSink<RE::TESActorActivatedRefEvent>
-	{
-	public:
-		static RuntimeService& GetSingleton();
+    // Owns the protocol and runs it once per engine frame. Producers on any
+    // thread enqueue commands; all engine work happens in Tick.
+    class RuntimeService final :
+        public RE::BSTEventSink<RE::TESLoadGameEvent>,
+        public RE::BSTEventSink<RE::TESEquipEvent>,
+        public RE::BSTEventSink<RE::TESActorActivatedRefEvent>
+    {
+    public:
+        enum class Action : std::uint8_t
+        {
+            Toggle,
+            HelmetHold,
+            ProxyStow,
+            ProxyClear,
+            HelmetDiagnostics,
+            ProtocolDiagnostics,
+            PerfDiagnostics
+        };
 
-		void SetGameVersionVerified(bool a_verified);
-		bool Initialize();
-		void Tick();
-		void QueueRequest(Request a_request);
-		void QueueToggle();
-		void QueueHelmetHold();
-		void QueueLinRemovalPreview();
-		void QueueEnvironment(bool a_unsafe);
-		void QueueEnvironment(EnvironmentClass a_environment);
-		void QueueInterrupt(InterruptReason a_reason, bool a_forceDesired);
-		void QueueReconcile();
-		void QueueProxyStow();
-		void QueueProxyClear();
-		void QueueHelmetDiagnostics();
-		void QueueProtocolDiagnostics();
-		void QueuePerfDiagnostics();
-		void QueueApplySettings(LiveSettings a_settings);
-		[[nodiscard]] Status GetStatus() const;
-		RE::BSEventNotifyControl ProcessEvent(
-			const RE::TESLoadGameEvent&,
-			RE::BSTEventSource<RE::TESLoadGameEvent>*) override;
+        static RuntimeService& Get();
 
-		RE::BSEventNotifyControl ProcessEvent(
-			const RE::TESEquipEvent&,
-			RE::BSTEventSource<RE::TESEquipEvent>*) override;
-		RE::BSEventNotifyControl ProcessEvent(
-			const RE::TESActorActivatedRefEvent&,
-			RE::BSTEventSource<RE::TESActorActivatedRefEvent>*) override;
+        void SetGameVersionVerified(bool verified) { m_gameVersionVerified = verified; }
+        bool Initialize();
+        void Tick();
 
-	private:
-		struct EnvironmentCommand
-		{
-			EnvironmentClass environment;
-			std::uint64_t generation;
-		};
-		struct InterruptCommand { InterruptReason reason; bool forceDesired; };
-		struct ApplySettingsCommand { LiveSettings settings; };
-		struct EquipmentCommand { std::uint32_t formID; bool equipped; };
-		struct ActivationCommand { std::uint32_t formID; };
-		enum class ReconcileOrigin : std::uint8_t
-		{
-			kForced,
-			kLoad
-		};
-		struct ReconcileCommand { ReconcileOrigin origin; };
+        void QueueRequest(Request request) { Enqueue(std::move(request)); }
+        void QueueAction(Action action) { Enqueue(action); }
+        void QueueEnvironment(EnvironmentClass environment);
+        void QueueInterrupt(InterruptReason reason, bool forceDesired) { Enqueue(InterruptCommand{ reason, forceDesired }); }
+        void QueueReconcile() { Enqueue(ReconcileCommand{ ReconcileOrigin::Forced }); }
+        void QueueApplySettings(LiveSettings settings);
+        Status GetStatus() const;
 
-		enum class Action : std::uint8_t
-		{
-			kToggle,
-			kHelmetHold,
-			kLinRemovalPreview,
-			kProxyStow,
-			kProxyClear,
-			kHelmetDiagnostics,
-			kProtocolDiagnostics,
-			kPerfDiagnostics
-		};
+        RE::BSEventNotifyControl ProcessEvent(const RE::TESLoadGameEvent&, RE::BSTEventSource<RE::TESLoadGameEvent>*) override;
+        RE::BSEventNotifyControl ProcessEvent(const RE::TESEquipEvent& event, RE::BSTEventSource<RE::TESEquipEvent>*) override;
+        RE::BSEventNotifyControl ProcessEvent(const RE::TESActorActivatedRefEvent& event, RE::BSTEventSource<RE::TESActorActivatedRefEvent>*) override;
 
-		using Command = std::variant<Request, EnvironmentCommand,
-			InterruptCommand, ApplySettingsCommand, EquipmentCommand,
-			ActivationCommand, ReconcileCommand, Action>;
-		struct CommandEnvelope
-		{
-			Command command;
-			std::uint64_t epoch{};
-		};
+    private:
+        enum class ReconcileOrigin : std::uint8_t { Forced, Load };
+        struct EnvironmentCommand { EnvironmentClass environment; std::uint64_t generation; };
+        struct InterruptCommand { InterruptReason reason; bool forceDesired; };
+        struct ApplySettingsCommand { LiveSettings settings; };
+        struct EquipmentCommand { std::uint32_t formID; bool equipped; };
+        struct ActivationCommand { std::uint32_t formID; };
+        struct ReconcileCommand { ReconcileOrigin origin; };
+        using Command = std::variant<Request, EnvironmentCommand, InterruptCommand, ApplySettingsCommand, EquipmentCommand,
+            ActivationCommand, ReconcileCommand, Action>;
+        struct CommandEnvelope
+        {
+            Command command;
+            std::uint64_t epoch{};
+        };
+        struct FrameSample
+        {
+            bool loading{ true };
+            std::optional<EnvironmentProbe> probe;
+            bool identityChanged{};
+        };
 
-		RuntimeService() = default;
-		bool InitializeOnFrame();
-		void Enqueue(Command a_command);
-		void QueueLoadReconcile();
-		void DrainCommands(bool a_acceptEnvironmentReports,
-			bool a_acceptGameplayCommands, std::uint64_t a_epoch);
-		void Execute(Action a_action);
-		void HandleEquipmentChange(const EquipmentCommand& a_command);
-		void HandleActivation(const ActivationCommand& a_command);
-		void ExecuteReconciliation(ReconcileOrigin a_origin);
-		[[nodiscard]] DeferralReason ReadAutomaticDeferral(
-			bool a_available, InterruptReason a_unavailableReason,
-			double a_nowSeconds);
-		void ObserveVanillaPresentation(const Status& a_status);
-		void ForgetVanillaDecision();
-		void ApplyEnvironmentClassification(
-			const EnvironmentClassification& a_classification);
-		void ReclassifyEnvironment();
-		void UpdateEnvironmentProbe(
-			const EnvironmentProbe& a_probe, bool a_identityChanged);
-		void ResetEnvironmentEvidence();
-		[[nodiscard]] bool RegisterOSFNativeEvents();
-		static void OnOSFSceneEvent(
-			const OSF::API::OSFSceneEvent* a_event, void* a_context);
-		void HandleOSFSceneEvent(const OSF::API::OSFSceneEvent& a_event);
-		[[nodiscard]] static double NowSeconds();
-		void UpdatePlayerActivity(
-			RE::PlayerCharacter* a_player, double a_nowSeconds);
-		void LogProtocolDiagnostics();
-		void LogPerfDiagnostics();
-		Settings                           _settings;
-		std::unique_ptr<StarfieldRuntime>  _runtime;
-		std::unique_ptr<Protocol>          _protocol;
-		std::mutex                         _commandLock;
-		mutable std::recursive_mutex       _protocolLock;
-		std::atomic_bool                   _environmentReportsAccepted{ true };
-		EnvironmentEvidenceTracker         _evidence;
-		PlayerActivityTracker              _activity;
-		MotionDeferralTracker              _motion;
-		DoorTransit                        _doorTransit;
-		VanillaPresentationObserver        _vanilla;
-		DeferralReason                     _loggedDeferral{ DeferralReason::kNone };
-		std::uint32_t                      _loggedFallbacks{ 0 };
-		bool                               _vanillaReassertLogged{ false };
-		std::vector<CommandEnvelope>       _commands;
-		std::atomic<std::uint64_t>          _commandEpoch{ 1 };
-		EnvironmentSource                   _environmentSource{ EnvironmentSource::kUnknown };
-		bool                               _gameVersionVerified{ false };
-		EnvironmentClass                   _environmentClass{ EnvironmentClass::kUnknown };
-		std::uint16_t                      _environmentProbeCountdown{ 0 };
-		std::uint64_t                      _osfSceneEventToken{ 0 };
-		bool                               _protocolDiagnosticsFollowup{ false };
-		bool                               _initialized{ false };
-		bool                               _tickInstalled{ false };
-		bool                               _needsReconcile{ true };
-		std::atomic_bool                   _worldResetPending{ false };
-		std::uint64_t                      _engineEventToken{};
-		bool                               _confirmEnvironmentFromAdoption{ false };
-		bool                               _perfResetPending{ false };
-		bool                               _wasLoading{ false };
-	};
+        RuntimeService() = default;
+        bool InitializeOnFrame();
+        void Enqueue(Command command);
+
+        FrameSample SampleFrame();
+        void TrackLifecycle(bool loading);
+        void ResetWorld();
+        void DrainCommands(bool loading, std::uint64_t epoch);
+        void Execute(Action action);
+        void HandleEquipmentChange(const EquipmentCommand& command);
+        void HandleActivation(const ActivationCommand& command);
+        void ExecuteReconciliation(ReconcileOrigin origin);
+        void UpdatePlayerActivity(RE::PlayerCharacter* player, double nowSeconds);
+        void ObserveVanillaPresentation(const Status& status);
+        void ForgetVanillaDecision();
+        DeferralReason ReadAutomaticDeferral(std::optional<InterruptReason> blocker, double nowSeconds);
+        void LogDeferral(DeferralReason deferral, bool pending);
+
+        void ApplyEnvironmentClassification(const EnvironmentClassification& classification);
+        void ReclassifyEnvironment() { ApplyEnvironmentClassification(m_evidence.Classify()); }
+        void UpdateEnvironmentProbe(const EnvironmentProbe& probe, bool identityChanged);
+        void ResetEnvironmentEvidence();
+
+        static void OnSceneEvent(const OSF::API::OSFSceneEvent* event, void* context);
+        void LogProtocolDiagnostics();
+        void LogPerfDiagnostics();
+
+        bool m_gameVersionVerified{};
+        bool m_tickInstalled{};
+        bool m_initialized{};
+        bool m_initFailed{};
+        std::uint64_t m_engineEventToken{};
+        std::uint64_t m_sceneEventToken{};
+
+        // Producer side.
+        std::mutex m_commandLock;
+        std::vector<CommandEnvelope> m_commands;
+        std::atomic<std::uint64_t> m_commandEpoch{ 1 };
+        std::atomic_bool m_environmentReportsAccepted{ true };
+        std::atomic_bool m_worldResetPending{};
+
+        // Frame-drain side. Recursive: scene callbacks re-enter during scene start/stop.
+        mutable std::recursive_mutex m_protocolLock;
+        Settings m_settings;
+        std::unique_ptr<StarfieldRuntime> m_runtime;
+        std::unique_ptr<Protocol> m_protocol;
+        EnvironmentEvidenceTracker m_evidence;
+        PlayerActivityTracker m_activity;
+        MotionDeferralTracker m_motion;
+        DoorTransit m_doorTransit;
+        VanillaPresentationObserver m_vanilla;
+        EnvironmentClass m_environmentClass{ EnvironmentClass::Unknown };
+        EnvironmentSource m_environmentSource{ EnvironmentSource::Unknown };
+        std::uint16_t m_environmentProbeCountdown{};
+        bool m_needsReconcile{ true };
+        bool m_wasLoading{};
+        bool m_confirmEnvironmentFromAdoption{};
+        bool m_protocolDiagnosticsFollowup{};
+        bool m_perfResetPending{};
+        DeferralReason m_loggedDeferral{ DeferralReason::None };
+        std::uint32_t m_loggedFallbacks{};
+        bool m_vanillaReassertLogged{};
+    };
 }

@@ -1,9 +1,8 @@
 #pragma once
 
-#include <vector>
-
 #include <cstdint>
 #include <string>
+#include <vector>
 
 namespace RE
 {
@@ -73,11 +72,11 @@ namespace RE
 namespace OSF::RE
 {
     // Idempotent; resolves + verifies the vtable contract. Returns false on an
-    // unsupported runtime. a_status receives the one-line resolution summary.
-    [[nodiscard]] bool EnsureResolved(std::string* a_status = nullptr);
+    // unsupported runtime. status receives the one-line resolution summary.
+    bool EnsureResolved(std::string* status = nullptr);
 
     // Raw-layout readbacks (guarded; retained object in the frame drain).
-    [[nodiscard]] ::RE::NiNode* GetParent(::RE::NiAVObject* a_obj);
+    ::RE::NiNode* GetParent(::RE::NiAVObject* object);
 
     // Bounded, retained snapshot using the verified NiTObjectArray layout.
     // Does not use CommonLibSF's incorrect NiNode::children declaration.
@@ -85,45 +84,28 @@ namespace OSF::RE
     // Caller retains a live root. SEH/image/RTTI/bounds guards avoid per-field
     // VirtualQuery on this hot path. Attach/detach also guard their reads without
     // per-field VirtualQuery, preserving type, topology, and ownership checks.
-    [[nodiscard]] bool CollectObjects(::RE::NiAVObject* a_root,
-        std::vector<::RE::NiPointer<::RE::NiAVObject>>& a_objects);
-
-    // Append only ancestors composed entirely of selected objects/containers,
-    // never the actor root. Recheck each active tick before revealing parents:
-    // native equipment work can change the children of a cached container.
-    // Retained current-root objects and frame drain only; fast guarded reads.
-    void AppendExclusiveParents(::RE::NiAVObject* a_root,
-        std::vector<::RE::NiPointer<::RE::NiAVObject>>& a_objects);
+    bool CollectObjects(::RE::NiAVObject* root, std::vector<::RE::NiPointer<::RE::NiAVObject>>& objects);
 
     // Bounded, guarded parent-chain check for cached retained objects. Frame
     // drain only; no per-field VirtualQuery and no mutation or reparenting.
-    [[nodiscard]] bool IsInSubtree(::RE::NiAVObject* a_object, ::RE::NiAVObject* a_root);
-
-    // Native hide/show with renderer propagation. Verified 1.16.244 wrapper
-    // ID147242 -> ID147241; checks the vtable slot, thunk and worker prefix
-    // once in EnsureResolved. Caller retains a live object in the frame drain.
-    // Bit readback proves the native call completed, not rendered visibility.
-    [[nodiscard]] bool SetAppCulled(::RE::NiAVObject* a_object, bool a_culled);
+    bool IsInSubtree(::RE::NiAVObject* object, ::RE::NiAVObject* root);
 
     // Attach a parentless child to a node. Rejects null/self/cycles, a child
     // that already has a parent (use Reparent), and duplicate entries.
     // Verifies child->parent == parent afterwards. Main thread only.
-    [[nodiscard]] bool AttachChild(::RE::NiNode* a_parent, ::RE::NiAVObject* a_child,
-        std::string* a_err = nullptr);
+    bool AttachChild(::RE::NiNode* parent, ::RE::NiAVObject* child, std::string* err = nullptr);
 
     // Detach a child from its (verified) current parent. Holds a strong ref
     // across the engine call so the child survives even if the parent's array
     // held the last reference. Verifies child->parent == null afterwards.
     // Main thread only.
-    [[nodiscard]] bool DetachChild(::RE::NiNode* a_parent, ::RE::NiAVObject* a_child,
-        std::string* a_err = nullptr);
+    bool DetachChild(::RE::NiNode* parent, ::RE::NiAVObject* child, std::string* err = nullptr);
 
     // Move a child to a new parent (detach if currently parented + attach),
     // holding a strong ref across the whole move. Main thread only.
-    [[nodiscard]] bool Reparent(::RE::NiAVObject* a_child, ::RE::NiNode* a_newParent,
-        std::string* a_err = nullptr);
+    bool Reparent(::RE::NiAVObject* child, ::RE::NiNode* newParent, std::string* err = nullptr);
 
-    // Clone the item's WORLD-MODEL visual for a_helmet (any TESBoundObject)
+    // Clone the item's WORLD-MODEL visual for helmet (any TESBoundObject)
     // via the engine's real TESBoundObject::Clone3D (vtable slot 0x78 =
     // vt+0x3C0, thunk ID 59627 -> impl slot 0x66 ID 61025 -> core ID 61026;
     // runtime-proven 2026-07-30: populates the out NiPointer with a FRESH,
@@ -137,7 +119,5 @@ namespace OSF::RE
     // virtual dispatch and checks for a usable, unparented result. NiPointer
     // owns the returned reference; no exact refcount or base-form audit.
     // Main thread only.
-    [[nodiscard]] bool CreateEquippedHelmetVisual(::RE::TESBoundObject* a_helmet,
-        ::RE::NiPointer<::RE::NiAVObject>& a_out,
-        std::string* a_err = nullptr);
+    bool CreateEquippedHelmetVisual(::RE::TESBoundObject* helmet, ::RE::NiPointer<::RE::NiAVObject>& out, std::string* err = nullptr);
 }
