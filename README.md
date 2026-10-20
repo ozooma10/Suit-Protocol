@@ -38,9 +38,10 @@ preference, including across save/load.
   Activating a load door holds pending removal through departure, and door
   fades suspend the wait. The destination's decision then takes over; returning
   outside cancels the removal while keeping the helmet on.
-- Only helmets with a fitted profile animate automatically: the vanilla
-  Constellation Space Helmet, plus any helmet with its own `profiles.json`
-  entry. Other helmets always get the vanilla instant swap.
+- Automatic motion supports 19 verified male ground/worn model pairs, covering
+  49 surveyed base-game armor records, plus the existing Constellation fallback
+  and explicit `profiles.json` entries. Mark I and other approximate fits remain
+  excluded from the built-in table. Other helmets use the vanilla instant swap.
 - The **Toggle helmet** hotkey is still an override. It countermands motion in
   progress, and your choice holds until vanilla makes a new decision after an
   area change. **Hold helmet briefly** remains a screenshot gesture.
@@ -108,10 +109,17 @@ existing `profiles.json`. Old profiles need the sample's missing `handoffAttachm
 retaining tuned final stow transforms. Otherwise the old immediate hip placement
 is used instead of the authored overlap and settle.
 
-Profiles support per-form overrides. For live fitting, opt into
+Profiles support per-form overrides. Built-in alignment selects both ground
+and worn model paths, then applies the same correction to the scene prop and
+inherited hip/handoff placement. Explicit per-form hip placements remain final
+user overrides. `integrated` and `unsupported` profiles veto built-in fitting.
+The generated `helmet-model-fits.osf.json` must ship beside the base scene file.
+See [model alignment](docs/HELMET_MODEL_ALIGNMENT.md) for coverage and limitations.
+
+For live fitting, opt into
 `proxy.profilesHotReload` in `settings.json`; it is off by default to avoid
-periodic file reads during play. Broad helmet fitting, ARMA
-model loading, instance materials, flashlight intent, and first-person presentation
+periodic file reads during play. Female fit validation, approximate/custom model
+fitting, ARMA model loading, instance materials, flashlight intent, and first-person presentation
 remain future work. Converted animation and sound credits are in `THIRD_PARTY.md`.
 
 ## Build and deploy

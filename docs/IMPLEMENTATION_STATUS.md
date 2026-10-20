@@ -6,6 +6,19 @@ step 2, below). This is a local candidate, not a published release. Focused live
 performance/equipment/save-load testing passed below; full gameplay and motion
 presentation acceptance remain separate.
 
+## Per-model helmet alignment (2026-10-20)
+
+The local candidate now selects fitted scene variants for 19 exact male model
+pairs (49 surveyed armor records) and composes the same correction into inherited
+hip/handoff placements. It retains the base clips and cues. DLL build, core
+tests, generator checks and real-vertex verification pass; maximum shipped fit
+residual is 0.075095 mm. Mark I remains excluded after triangle-distance checks
+confirmed a local surface mismatch up to 20.45 mm. All other approximate pairs
+and unverified female fits remain outside the new table.
+
+See [implementation and limits](HELMET_MODEL_ALIGNMENT.md). This change has not
+been deployed or visually accepted; the live evidence below predates it.
+
 ## Hair fade timing refinement (2026-10-20)
 
 The user reports that the deployed fade-only build works and requests a later

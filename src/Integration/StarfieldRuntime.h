@@ -4,6 +4,7 @@
 #include "Core/EnvironmentEvidenceTracker.h"
 #include "Core/HelmetPresentation.h"
 #include "Core/HelmetProfiles.h"
+#include "Core/HelmetModelFits.h"
 #include "Core/Runtime.h"
 #include "Integration/HairVisibility.h"
 #include "Integration/OSFSceneAPI.h"
@@ -103,6 +104,8 @@ namespace SuitProtocol
         void ReapplyProxyPlacement();
         std::optional<std::uint32_t> ResolveProfileForm(std::string_view form) const;
         const HelmetProfile& ResolveProfile(std::uint32_t formID) const;
+        const HelmetModelFit* ResolveEquippedModelFit() const;
+        void ApplyProxyTransform(const ProxyAttachment& attachment);
 
         bool EnsureProxy(bool loading = false);
         void AttachStowedProxy(bool loading = false);

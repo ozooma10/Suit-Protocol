@@ -23,7 +23,6 @@ namespace SuitProtocol
         // Starfield 1.16.244: RVA 0x00B4E650. Recovered from the registered
         // Papyrus GetCurrentLocation native and verified against versionlib.
         constexpr std::uint64_t kGetCurrentLocationID{ 63412 };
-        constexpr float kDegreesToRadians = 0.01745329251994329577F;
         // ~1s at 60fps. A stat call is cheap, but not cheap enough to run on
         // every frame of a game that also has to render.
         constexpr std::uint16_t kProfilesPollFrames = 60;
@@ -198,30 +197,18 @@ namespace SuitProtocol
             return slots;
         }
 
-        // Authored XYZ degrees, in the authoring tool's sense of them.
-        //
-        // Rz*Ry*Rx below is the textbook right-handed rotation for column
-        // vectors, and the log confirms that exact matrix reaches local.rotate,
-        // but the engine renders its INVERSE. Proven in game 2026-07-30:
-        // identity is indistinguishable between Studio and the game, while an
-        // authored Rx(+90) needed Rx(-90) in the file to match Studio's Rx(+90).
-        // Transposing (= inverting, for a pure rotation) is what makes an
-        // authored angle mean the same thing on both sides.
-        RE::NiMatrix3 RotationFromDegrees(const std::array<float, 3>& degrees)
+        void ApplyTransform(RE::NiAVObject& object, const ProxyAttachment& attachment, const HelmetModelFit* fit)
         {
-            const float x = degrees[0] * kDegreesToRadians, y = degrees[1] * kDegreesToRadians, z = degrees[2] * kDegreesToRadians;
-            const float sx = std::sin(x), cx = std::cos(x), sy = std::sin(y), cy = std::cos(y), sz = std::sin(z), cz = std::cos(z);
-            const RE::NiMatrix3 rotateX{ 1.0F, 0.0F, 0.0F, 0.0F, 0.0F, cx, -sx, 0.0F, 0.0F, sx, cx, 0.0F };
-            const RE::NiMatrix3 rotateY{ cy, 0.0F, sy, 0.0F, 0.0F, 1.0F, 0.0F, 0.0F, -sy, 0.0F, cy, 0.0F };
-            const RE::NiMatrix3 rotateZ{ cz, -sz, 0.0F, 0.0F, sz, cz, 0.0F, 0.0F, 0.0F, 0.0F, 1.0F, 0.0F };
-            return (rotateZ * rotateY * rotateX).Transpose();
-        }
-
-        void ApplyTransform(RE::NiAVObject& object, const ProxyAttachment& attachment)
-        {
-            object.local.translate = { attachment.position[0], attachment.position[1], attachment.position[2] };
-            object.local.rotate = RotationFromDegrees(attachment.rotation);
-            object.local.scale = attachment.scale;
+            const auto placement = AlignHelmetPlacement(attachment, fit);
+            const auto& r = placement.rotation;
+            object.local.translate = { placement.translation[0], placement.translation[1], placement.translation[2] };
+            // Compose in authored column-vector space first, then transpose
+            // once for the engine (same convention as OSF's PropService).
+            // The authored/engine transpose was validated in game 2026-07-30.
+            object.local.rotate = RE::NiMatrix3{
+                r[0], r[3], r[6], 0.0F, r[1], r[4], r[7], 0.0F, r[2], r[5], r[8], 0.0F
+            };
+            object.local.scale = placement.scale;
         }
 
         ProxyAttachment InterpolateAttachment(const ProxyAttachment& from, const ProxyAttachment& to, float t)
@@ -394,13 +381,15 @@ namespace SuitProtocol
         options.speed = 1.0F;
         options.blendIn = 0.25F;
 
+        const auto* fit = ResolveEquippedModelFit();
+        const auto fittedScene = FittedHelmetScene(scene, fit);
         RE::Actor* actors[]{ player };
         std::int32_t handle{};
         {
             FrameProfiler::Scope scope{ PerfZone::SceneStart };
-            handle = osf->StartScene(actors, 1, scene.c_str(), options);
+            handle = osf->StartScene(actors, 1, fittedScene.c_str(), options);
         }
-        REX::INFO("[Runtime] OSF scene '{}' -> handle {:#010x}", scene, handle);
+        REX::INFO("[Runtime] OSF scene '{}' -> handle {:#010x}", fittedScene, handle);
         return handle;
     }
 
@@ -568,7 +557,34 @@ namespace SuitProtocol
         const auto* helmet = ResolveEquippedHelmet();
         if (!helmet) return false;
         const auto it = m_resolvedProfiles.find(helmet->formID);
-        return HasFittedProfile(helmet->formID, it != m_resolvedProfiles.end() ? it->second : nullptr);
+        return HasFittedProfile(helmet->formID, it != m_resolvedProfiles.end() ? it->second : nullptr,
+            ResolveEquippedModelFit() != nullptr);
+    }
+
+    const HelmetModelFit* StarfieldRuntime::ResolveEquippedModelFit() const
+    {
+        const auto* helmet = ResolveEquippedHelmet();
+        const auto* player = RE::PlayerCharacter::GetSingleton();
+        const auto* npc = player ? player->GetNPC() : nullptr;
+        if (!helmet || !npc || npc->IsFemale() || helmet->bipedModelData.bipedObjectSlots != kHelmetSlotMask) return nullptr;
+        if (!ResolveProfile(helmet->formID).SupportsProxy()) return nullptr;
+        // Custom scene packs do not have the generated prop corrections. Keep
+        // their existing placement behavior instead of correcting only the hip.
+        for (const auto* scene : { &m_settings.sealScene, &m_settings.unsealScene, &m_settings.sealFromHoldScene,
+                                  &m_settings.unsealHoldScene, &m_settings.helmetHoldScene }) {
+            if (!IsFittedHelmetScene(*scene)) return nullptr;
+        }
+        const RE::TESObjectARMA* shell{};
+        for (const auto& entry : helmet->modelArray) {
+            const auto* addon = entry.armorAddon;
+            if (!addon || !(addon->bipedModelData.bipedObjectSlots & kHelmetSlotMask)) continue;
+            if (shell) return nullptr; // Ambiguous addon selection is not a verified pair.
+            shell = addon;
+        }
+        if (!shell) return nullptr;
+        const char* ground = helmet->worldModels[0].model.c_str();
+        const char* worn = shell->bipedModel[0].model.c_str();
+        return ground && worn ? FindHelmetModelFit(ground, worn) : nullptr;
     }
 
     RE::NiPointer<RE::NiAVObject> StarfieldRuntime::ResolvePlayerRoot() const
@@ -833,6 +849,15 @@ namespace SuitProtocol
         return it != m_resolvedProfiles.end() ? *it->second : m_profiles.Fallback();
     }
 
+    void StarfieldRuntime::ApplyProxyTransform(const ProxyAttachment& attachment)
+    {
+        // Explicit per-form profiles contain final, user-fitted hip placements.
+        // Only inherited Constellation placements receive the built-in delta.
+        const auto* fit = !m_resolvedProfiles.contains(m_proxyHelmetForm) &&
+            m_proxyHelmetForm == EquippedHelmetForm() ? ResolveEquippedModelFit() : nullptr;
+        ApplyTransform(*m_proxy, attachment, fit);
+    }
+
     bool StarfieldRuntime::EnsureProxy(bool loading)
     {
         if (!m_settings.helmetProxyEnabled || !m_sceneGraphProxySupported) return false;
@@ -951,7 +976,7 @@ namespace SuitProtocol
             REX::WARN("[Proxy] target node '{}' was not found or is not attachable", attachment.node);
             return false;
         }
-        ApplyTransform(*m_proxy, attachment);
+        ApplyProxyTransform(attachment);
         auto* currentParent = OSF::RE::GetParent(m_proxy.get());
         if (currentParent != target) {
             auto& profiler = FrameProfiler::Get();
@@ -1083,7 +1108,7 @@ namespace SuitProtocol
             return;
         }
         const float linear = (elapsedMs - holdMs) / settleMs;
-        ApplyTransform(*m_proxy, InterpolateAttachment(profile.handoff, profile.stow, linear * linear * (3.0F - 2.0F * linear)));
+        ApplyProxyTransform(InterpolateAttachment(profile.handoff, profile.stow, linear * linear * (3.0F - 2.0F * linear)));
     }
 
     void StarfieldRuntime::TickProxyMaintenance(bool loading)
@@ -1191,6 +1216,10 @@ namespace SuitProtocol
             helmet->bipedModelData.bipedObjectSlots, m_resolvedProfiles.contains(helmet->formID) ? "custom" : "fallback",
             HelmetProfileSet::KindName(profile.kind));
         LogAttachment("stow node", profile.stow);
+        const auto* fit = ResolveEquippedModelFit();
+        REX::INFO("[Proxy] model alignment: {}; ground='{}'; explicit hip placement={}",
+            fit ? fit->id : "none (legacy placement)", helmet->worldModels[0].model.c_str(),
+            m_resolvedProfiles.contains(helmet->formID));
         for (const auto& entry : helmet->modelArray) {
             if (const auto* addon = entry.armorAddon) {
                 REX::INFO("[Proxy] ARMA {:08X} '{}' slots {:#010x}; model[0]='{}', model[1]='{}'", addon->formID, addon->GetFormEditorID(),

@@ -106,6 +106,15 @@ The prop still comes from the equipped helmet; Constellation remains the tested
 fit target. The preview's actual equip actions, fixed helmet, holds, camera and
 control lock are not part of these normal scenes.
 
+Verified male model pairs now select generated `.fit.<id>` variants from
+`helmet-model-fits.osf.json`. Their prop attachment is
+`inverse(Constellation headFromGround) * model headFromGround`; every clip, stage,
+sound, cue, timing and prop lifetime matches this base document. The native hip
+clone composes the same correction after the inherited handoff/stow placement.
+Explicit per-form hip placements retain their final user-authored coordinates.
+See `docs/HELMET_MODEL_ALIGNMENT.md`. After editing this base scene document,
+run `python authoring/build_helmet_model_fits.py` to refresh the variants.
+
 At the same mark, Animation dispatches actions before cues. Tests inspect this
 document and replay its cues against Protocol; they do not render models. A
 successful start does not prove prop creation or a seamless transform. Run live
