@@ -20,10 +20,27 @@ Deployed to local MO2 and tested through the native SFSE harness on Constellatio
 Cydonia and UC Pilot. Live testing exposed zero-valued CommonLib slot fields;
 selection now matches the unique complete model pair among addons. Fitted
 cycles, automatic Cydonia removal, held countermand, equipment interruption and
-Mark I exclusion checks passed. Sampled geometry looked aligned, but Cydonia's
-carried/worn material mismatch prevents full visual acceptance. See
+Mark I exclusion checks passed. That first run found Cydonia's carried/worn
+material mismatch; the follow-up below addresses it. See
 [deployment evidence and limits](HELMET_MODEL_ALIGNMENT.md#local-deployment-and-live-checks-2026-10-20).
 The other live evidence below predates this change.
+
+## Helmet clone appearance (2026-10-20)
+
+The follow-up restores the native model and equipped-instance material swaps
+omitted by null-requester ground-model cloning. It covers the hip proxy and
+scene-owned hand props through same-frame appearance cues, while retaining the
+alignment, animation and hair timing. Mark I remains excluded.
+
+The deployed fix builds and passes the C++ core suite and all five Python
+fit/scene checks. Native harness captures confirm Cydonia's yellow details now
+survive removal, holding, hip stow and equip. One representative armor from each
+of all 19 verified male model pairs passed removal/equip cycles, with sampled
+head/hip captures reviewed. Held countermand, equipment interruption after prop
+creation, Mark I exclusion, automatic removal and same-form re-equip also passed.
+The run used a disposable male fixture; all variants, bodies and viewing angles
+remain outside this acceptance. Evidence and deployment hashes are recorded in
+[helmet appearance validation](HELMET_APPEARANCE.md).
 
 ## Hair fade timing refinement (2026-10-20)
 

@@ -2880,7 +2880,7 @@ namespace
         CHECK(maintenance.contains("EnsureProxy(loading)"));
         CHECK(maintenance.contains("AttachStowedProxy(loading)"));
         // An equipment change destroys the clone; a regenerated player 3D only rebinds it.
-        const auto equipment = maintenance.find("if (helmetForm != m_proxyHelmetForm)");
+        const auto equipment = maintenance.find("if (helmetForm != m_proxyHelmetForm ||");
         const auto rebind = maintenance.find("if (m_proxyActorRoot && ", equipment);
         const auto rootReady = maintenance.find("if (!root) return;", rebind);
         CHECK(equipment != std::string::npos && rebind != std::string::npos && rootReady != std::string::npos);

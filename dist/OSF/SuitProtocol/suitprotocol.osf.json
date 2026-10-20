@@ -57,6 +57,10 @@
           "cue": [
             {
               "atFrame": 15,
+              "id": "suitprotocol.helmet.apply_appearance"
+            },
+            {
+              "atFrame": 15,
               "id": "suitprotocol.stow.suspend"
             }
           ]
@@ -89,6 +93,10 @@
             }
           ],
           "cue": [
+            {
+              "atFrame": 0,
+              "id": "suitprotocol.helmet.apply_appearance"
+            },
             {
               "atFrame": 62,
               "id": "suitprotocol.hair.fade_out"
@@ -146,6 +154,10 @@
             }
           ],
           "cue": [
+            {
+              "atFrame": 0,
+              "id": "suitprotocol.helmet.apply_appearance"
+            },
             {
               "atFrame": 0,
               "id": "suitprotocol.stow.suspend"
@@ -206,6 +218,10 @@
             },
             {
               "atFrame": 63,
+              "id": "suitprotocol.helmet.apply_appearance"
+            },
+            {
+              "atFrame": 63,
               "id": "suitprotocol.audio.unseal"
             },
             {
@@ -240,6 +256,10 @@
           "cue": [
             {
               "atFrame": 0,
+              "id": "suitprotocol.helmet.apply_appearance"
+            },
+            {
+              "atFrame": 0,
               "id": "suitprotocol.hold.enter"
             }
           ]
@@ -264,6 +284,10 @@
             }
           ],
           "cue": [
+            {
+              "atFrame": 0,
+              "id": "suitprotocol.helmet.apply_appearance"
+            },
             {
               "atFrame": 0,
               "id": "suitprotocol.hold.exit"
@@ -314,6 +338,10 @@
             },
             {
               "atFrame": 63,
+              "id": "suitprotocol.helmet.apply_appearance"
+            },
+            {
+              "atFrame": 63,
               "id": "suitprotocol.audio.unseal"
             },
             {
@@ -348,6 +376,10 @@
           "cue": [
             {
               "atFrame": 0,
+              "id": "suitprotocol.helmet.apply_appearance"
+            },
+            {
+              "atFrame": 0,
               "id": "suitprotocol.hold.enter"
             }
           ]
@@ -372,6 +404,10 @@
             }
           ],
           "cue": [
+            {
+              "atFrame": 0,
+              "id": "suitprotocol.helmet.apply_appearance"
+            },
             {
               "atFrame": 0,
               "id": "suitprotocol.hold.exit"
@@ -409,6 +445,10 @@
           "cue": [
             {
               "atFrame": 15,
+              "id": "suitprotocol.helmet.apply_appearance"
+            },
+            {
+              "atFrame": 15,
               "id": "suitprotocol.stow.suspend"
             }
           ]
@@ -429,6 +469,10 @@
             }
           ],
           "cue": [
+            {
+              "atFrame": 0,
+              "id": "suitprotocol.helmet.apply_appearance"
+            },
             {
               "atFrame": 0,
               "id": "suitprotocol.hold.enter"
@@ -455,6 +499,10 @@
             }
           ],
           "cue": [
+            {
+              "atFrame": 0,
+              "id": "suitprotocol.helmet.apply_appearance"
+            },
             {
               "atFrame": 0,
               "id": "suitprotocol.hold.exit"

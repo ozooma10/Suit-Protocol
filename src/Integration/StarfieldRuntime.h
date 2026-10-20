@@ -33,6 +33,8 @@ namespace SuitProtocol
         std::int32_t StartTransition(const Request& request) override;
         std::int32_t StartHelmetHold() override;
         void StopTransition(std::int32_t handle) override;
+        void OnHelmetSceneEvent(const OSF::API::OSFSceneEvent& event);
+        void ResetHelmetSceneAppearance();
 
         // Player state.
         bool IsLoading() const;
@@ -144,6 +146,11 @@ namespace SuitProtocol
         mutable std::uint32_t m_hideValueFaults{};
         // Engaged nullptr means a completed scan found no helmet.
         mutable std::optional<RE::TESObjectARMO*> m_equippedHelmet;
+        mutable RE::BSTSmartPointer<RE::TBO_InstanceData> m_equippedHelmetInstance;
+        RE::BSTSmartPointer<RE::TBO_InstanceData> m_proxyHelmetInstance;
+        bool m_startingHelmetScene{};
+        std::int32_t m_appearanceSceneHandle{};
+        RE::NiPointer<RE::NiAVObject> m_appearanceSceneProp;
 
         HairVisibility m_hairVisibility;
 

@@ -1,5 +1,6 @@
 #include "Integration/StarfieldRuntime.h"
 #include "Integration/PresentationPersistence.h"
+#include "Integration/HelmetAppearance.h"
 
 #include "RE/B/BSScriptUtil.h"
 #include "RE/S/Script.h"
@@ -385,12 +386,52 @@ namespace SuitProtocol
         const auto fittedScene = FittedHelmetScene(scene, fit);
         RE::Actor* actors[]{ player };
         std::int32_t handle{};
+        m_appearanceSceneProp.reset();
+        m_startingHelmetScene = fit != nullptr;
         {
             FrameProfiler::Scope scope{ PerfZone::SceneStart };
             handle = osf->StartScene(actors, 1, fittedScene.c_str(), options);
         }
+        m_startingHelmetScene = false;
+        m_appearanceSceneHandle = fit ? handle : 0;
         REX::INFO("[Runtime] OSF scene '{}' -> handle {:#010x}", fittedScene, handle);
         return handle;
+    }
+
+    void StarfieldRuntime::ResetHelmetSceneAppearance()
+    {
+        m_appearanceSceneProp.reset();
+        m_appearanceSceneHandle = 0;
+        m_startingHelmetScene = false;
+    }
+
+    void StarfieldRuntime::OnHelmetSceneEvent(const OSF::API::OSFSceneEvent& event)
+    {
+        if (event.eventType == OSF::API::SceneEventType::kSceneEnd) {
+            if (event.sceneHandle == m_appearanceSceneHandle) {
+                ResetHelmetSceneAppearance();
+            }
+            return;
+        }
+        if (event.eventType != OSF::API::SceneEventType::kCue || !event.cue ||
+            std::string_view{ event.cue } != "suitprotocol.helmet.apply_appearance") return;
+        auto* player = RE::PlayerCharacter::GetSingleton();
+        if (!player || !m_osf || (!m_startingHelmetScene && event.sceneHandle != m_appearanceSceneHandle) ||
+            m_osf->GetSceneForActor(player) != event.sceneHandle || !ResolveEquippedModelFit()) return;
+        const auto root = ResolvePlayerRoot();
+        auto* carrier = root ? root->GetObjectByName(RE::BSFixedString("R_AnimObject1")) : nullptr;
+        std::vector<RE::NiPointer<RE::NiAVObject>> objects;
+        if (!carrier || !OSF::RE::CollectObjects(carrier, objects)) return;
+        RE::NiPointer<RE::NiAVObject> prop;
+        for (const auto& object : objects) {
+            if (std::string_view{ object->name.c_str() ? object->name.c_str() : "" } != "OSF_SceneProp") continue;
+            if (prop) { REX::WARN("[HelmetAppearance] ambiguous scene props; skipping"); return; }
+            prop = object;
+        }
+        if (!prop || prop.get() == m_appearanceSceneProp.get()) return;
+        // OSF dispatches all attach actions before same-frame cues. Retain the
+        // newly created prop, and apply once even when later stages reattach it.
+        if (ApplyHelmetAppearance(prop.get(), ResolveEquippedHelmet(), m_equippedHelmetInstance.get())) m_appearanceSceneProp = prop;
     }
 
     std::int32_t StarfieldRuntime::StartTransition(const Request& request)
@@ -413,6 +454,7 @@ namespace SuitProtocol
         if (!m_osf || !handle) return;
         FrameProfiler::Scope scope{ PerfZone::SceneStop };
         m_osf->StopScene(handle);
+        if (handle == m_appearanceSceneHandle) ResetHelmetSceneAppearance();
     }
 
     bool StarfieldRuntime::IsLoading() const
@@ -534,12 +576,14 @@ namespace SuitProtocol
 
         FrameProfiler::Scope scope{ PerfZone::HelmetInventoryScan };
         RE::TESObjectARMO* helmet{};
+        m_equippedHelmetInstance.reset();
         player->ForEachEquippedItem([&](const RE::BGSInventoryItem& item) {
             auto* armor = item.object ? item.object->As<RE::TESObjectARMO>() : nullptr;
             if (!armor) return RE::BSContainer::ForEachResult::kContinue;
             const auto slots = armor->bipedModelData.bipedObjectSlots | AddonSlots(*armor);
             if (!(slots & kHelmetSlotMask) && !HasHelmetKeyword(*armor)) return RE::BSContainer::ForEachResult::kContinue;
             helmet = armor;
+            m_equippedHelmetInstance = item.instanceData;
             return RE::BSContainer::ForEachResult::kStop;
         });
         m_equippedHelmet = helmet;
@@ -872,7 +916,7 @@ namespace SuitProtocol
             REX::WARN("[Proxy] cannot create proxy: equipped helmet is unavailable");
             return false;
         }
-        if (m_proxy && m_proxyHelmetForm == helmet->formID) return true;
+        if (m_proxy && m_proxyHelmetForm == helmet->formID && m_proxyHelmetInstance.get() == m_equippedHelmetInstance.get()) return true;
         DestroyProxy();
         if (m_proxy) {
             REX::ERROR("[Proxy] previous proxy could not be released; refusing to replace it");
@@ -901,8 +945,10 @@ namespace SuitProtocol
             return false;
         }
         clone->name = "SuitProtocol_HelmetProxy";
+        if (ResolveEquippedModelFit() && !ApplyHelmetAppearance(clone.get(), helmet, m_equippedHelmetInstance.get())) return false;
         m_proxy = std::move(clone);
         m_proxyHelmetForm = helmet->formID;
+        m_proxyHelmetInstance = m_equippedHelmetInstance;
         // Clone3D(nullptr, ...) is independent of the player's current 3D. Keep
         // the owned clone unbound until a live root is available for attachment.
         ClearProxyBinding();
@@ -1050,6 +1096,7 @@ namespace SuitProtocol
             REX::DEBUG("[Proxy] destroying owned helmet proxy {:08X}", m_proxyHelmetForm);
         }
         m_proxy.reset();
+        m_proxyHelmetInstance.reset();
         ClearProxyBinding();
         m_proxyHelmetForm = 0;
     }
@@ -1144,7 +1191,7 @@ namespace SuitProtocol
 
         const auto root = ResolvePlayerRoot();
         const auto helmetForm = EquippedHelmetForm();
-        if (helmetForm != m_proxyHelmetForm) {
+        if (helmetForm != m_proxyHelmetForm || m_proxyHelmetInstance.get() != m_equippedHelmetInstance.get()) {
             REX::INFO("[Proxy] invalidated by equipment change");
             DestroyProxy();
             m_stowedRetryHelmetForm = helmetForm;

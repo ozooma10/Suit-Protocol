@@ -46,6 +46,14 @@ class HelmetModelFitTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             build.generate(bad, self.base)
 
+    def test_every_prop_attachment_has_same_frame_appearance_cue(self):
+        for package in (self.base, json.loads(build.OUTPUT_SCENES.read_text(encoding="utf-8"))):
+            for scene in package["scenes"]:
+                for stage in scene["stages"]:
+                    attachments = sorted(a["atFrame"] for a in stage.get("action", []) if a["type"] == "osf.prop.attach")
+                    appearance = sorted(c["atFrame"] for c in stage.get("cue", []) if c["id"] == "suitprotocol.helmet.apply_appearance")
+                    self.assertEqual(attachments, appearance, scene["id"])
+
     def test_triangle_distance_covers_face_edge_vertex_and_degenerate(self):
         triangle = np.array([[[0., 0., 0.], [2., 0., 0.], [0., 2., 0.]]])
         points = np.array([[.5, .5, 1.], [1.5, 1.5, 0.], [3., 0., 0.], [0., 0., 0.]])

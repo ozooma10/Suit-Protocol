@@ -331,6 +331,7 @@ namespace SuitProtocol
 
     void RuntimeService::ResetWorld()
     {
+        m_runtime->ResetHelmetSceneAppearance();
         m_runtime->InvalidateEquippedHelmet();
         m_protocol->ResetForLoad();
         m_runtime->ResetHairVisibilityForLoad();
@@ -467,6 +468,7 @@ namespace SuitProtocol
         const auto equippedHelmet = m_runtime->EquippedHelmetForm();
         if (command.formID == equippedHelmet || (!command.equipped && equippedHelmet == 0)) {
             REX::INFO("[Runtime] player helmet equipment changed {:08X}; reconciling", command.formID);
+            m_runtime->DestroyProxy(); // Same-form instances may carry different material swaps.
             ExecuteReconciliation(ReconcileOrigin::Forced);
         }
     }
@@ -617,6 +619,7 @@ namespace SuitProtocol
         try {
             std::scoped_lock lock{ self.m_protocolLock };
             if (!self.m_protocol || self.m_worldResetPending.load(std::memory_order_acquire) || self.m_needsReconcile || EngineMutationBlocked()) return;
+            self.m_runtime->OnHelmetSceneEvent(*event);
             if (event->eventType == OSF::API::SceneEventType::kCue) self.m_protocol->OnCue(event->sceneHandle, event->cue ? event->cue : "");
             else if (event->eventType == OSF::API::SceneEventType::kSceneEnd) self.m_protocol->OnSceneEnd(event->sceneHandle, event->result == 0);
         } catch (...) {

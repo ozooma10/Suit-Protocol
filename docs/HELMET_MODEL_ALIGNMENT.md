@@ -161,7 +161,7 @@ hardcoded mod folder name.
 | Equipment change during removal | Unequipping UC Pilot before commit cancelled its scene and reconciled the replacement; hair alpha returned to 1 and no active/pending request remained. |
 | Mark I `0001754F` exclusion | `model alignment: none`, `fitted=false`, `NO_FITTED_PROFILE`; automatic hiding used the existing instant swap without starting a fitted scene. |
 
-**Open visual issue:** Cydonia's equipped yellow variant becomes a plain
+**Visual issue found in this first run:** Cydonia's equipped yellow variant becomes a plain
 gray/white carried prop. Its seating capture includes a mottled overlap during
 the handoff, then the yellow worn appearance returns. The measured geometry
 correction does not copy the equipped instance's material treatment. This run
@@ -183,5 +183,7 @@ remain recorded separately. The owned game and MO2 launcher exited after testing
 These are sampled checks on three models, one actor and one suit. They do not
 accept all 49 armor records, every camera angle, exact finger contact, hair
 clearance, or every interruption path. The common arm/finger animation does not
-adapt to different shell shapes. Full presentation acceptance still needs the
-Cydonia material issue resolved and broader visual review.
+adapt to different shell shapes. This first run left the Cydonia material issue
+and broader visual review open. The follow-up resolves the material mismatch and
+samples all 19 verified model pairs; evidence and remaining limits are recorded
+in [HELMET_APPEARANCE.md](HELMET_APPEARANCE.md).
