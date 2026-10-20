@@ -33,3 +33,11 @@ Function DebugDumpPerf() Global Native
 
 ; 0 unsealed, 1 sealing, 2 sealed, 3 unsealing, 4 reconciling
 int Function GetPhase() Global Native
+
+; Opt-in one-companion prototype. aiActorFormID is the actor reference, not its base.
+; Returns command acceptance only; inspect DebugDumpCompanion/logs for completion.
+; Start with a loaded human wearing the fitted Constellation helmet. No follower discovery.
+bool Function DebugBindCompanion(int aiActorFormID) Global Native
+bool Function DebugRequestCompanionState(int aiActorFormID, bool abSealed) Global Native
+Function DebugReleaseCompanion(int aiActorFormID) Global Native
+Function DebugDumpCompanion() Global Native

@@ -84,6 +84,25 @@ namespace SuitProtocol::Papyrus
             REX::INFO("[Papyrus] GetPhase() -> {}", phase);
             return phase;
         }
+
+        bool DebugBindCompanion(VM&, std::uint32_t, std::monostate, std::uint32_t actorID)
+        {
+            if (!actorID || actorID == 0x14) return false;
+            RuntimeService::Get().QueueCompanion(RuntimeService::CompanionAction::Bind, actorID);
+            return true;
+        }
+
+        bool DebugRequestCompanionState(VM&, std::uint32_t, std::monostate, std::uint32_t actorID, bool sealed)
+        {
+            if (!actorID || actorID == 0x14) return false;
+            RuntimeService::Get().QueueCompanion(RuntimeService::CompanionAction::Request, actorID, sealed);
+            return true;
+        }
+
+        void DebugReleaseCompanion(VM&, std::uint32_t, std::monostate, std::uint32_t actorID)
+        {
+            RuntimeService::Get().QueueCompanion(RuntimeService::CompanionAction::Release, actorID);
+        }
     }
 
     void Register(RE::BSScript::IVirtualMachine* vm)
@@ -101,6 +120,10 @@ namespace SuitProtocol::Papyrus
         vm->BindNativeMethod(kScript, "DebugDumpProtocol", &Queue<Action::ProtocolDiagnostics, void>, false, false);
         vm->BindNativeMethod(kScript, "DebugDumpPerf", &Queue<Action::PerfDiagnostics, void>, false, false);
         vm->BindNativeMethod(kScript, "GetPhase", &GetPhase, false, false);
+        vm->BindNativeMethod(kScript, "DebugBindCompanion", &DebugBindCompanion, false, false);
+        vm->BindNativeMethod(kScript, "DebugRequestCompanionState", &DebugRequestCompanionState, false, false);
+        vm->BindNativeMethod(kScript, "DebugReleaseCompanion", &DebugReleaseCompanion, false, false);
+        vm->BindNativeMethod(kScript, "DebugDumpCompanion", &Queue<Action::CompanionDiagnostics, void>, false, false);
         REX::INFO("[Papyrus] registered natives on script '{}'", kScript);
     }
 

@@ -176,6 +176,11 @@ namespace SuitProtocol
         return m_protocol ? m_protocol->GetStatus() : Status{};
     }
 
+    void RuntimeService::QueueCompanion(CompanionAction action, std::uint32_t actor, bool sealed)
+    {
+        Enqueue(CompanionCommand{ action, actor, sealed });
+    }
+
     void RuntimeService::Tick()
     {
         if (EngineMutationBlocked()) {
@@ -296,6 +301,7 @@ namespace SuitProtocol
             m_runtime->TickHairVisibility(loading);
         }
 
+        TickCompanion(nowSeconds, loading, animationAvailable);
         if (profiler.EndFrame() >= profiler.SpikeThresholdMs()) REX::INFO("[Perf] slow frame: {}", profiler.FormatLastFrame());
         if (std::exchange(m_perfResetPending, false)) {
             profiler.Reset();
@@ -331,6 +337,10 @@ namespace SuitProtocol
 
     void RuntimeService::ResetWorld()
     {
+        m_companionActorID.store(0, std::memory_order_release);
+        if (m_companion) m_companion->DiscardRetiredWorld();
+        m_companion.reset();
+        m_companionLookupCountdown = 0;
         m_runtime->ResetHelmetSceneAppearance();
         m_runtime->InvalidateEquippedHelmet();
         m_protocol->ResetForLoad();
@@ -362,7 +372,12 @@ namespace SuitProtocol
                     if (current) m_protocol->Interrupt(value.reason, value.forceDesired);
                     else REX::INFO("[Command] discarded stale or lifecycle-blocked interrupt");
                 } else if constexpr (std::is_same_v<T, EquipmentCommand>) {
-                    if (current) HandleEquipmentChange(value);
+                    if (current) {
+                        if (value.actorID == 0x14) HandleEquipmentChange(value);
+                        else if (m_companion && m_companion->ActorFormID() == value.actorID) m_companion->EquipmentChanged();
+                    }
+                } else if constexpr (std::is_same_v<T, CompanionCommand>) {
+                    if (current) HandleCompanion(value);
                 } else if constexpr (std::is_same_v<T, ActivationCommand>) {
                     if (current) HandleActivation(value);
                 } else if constexpr (std::is_same_v<T, EnvironmentCommand>) {
@@ -381,6 +396,7 @@ namespace SuitProtocol
                     static_cast<LiveSettings&>(m_settings) = value.settings;
                     m_protocol->SetConfig(value.settings.protocol);
                     m_runtime->ApplySettings(value.settings);
+                    if (m_companion) m_companion->ApplySettings(value.settings);
                     if (modeWas != m_settings.mode) {
                         REX::INFO("[Command] mode -> {}", EnumName(m_settings.mode, kModeNames));
                         // Entering Automatic adopts whatever vanilla shows now.
@@ -394,7 +410,7 @@ namespace SuitProtocol
                 } else {
                     static_assert(std::is_same_v<T, Action>, "unhandled command");
                     const bool diagnostic = value == Action::HelmetDiagnostics || value == Action::ProtocolDiagnostics ||
-                        value == Action::PerfDiagnostics;
+                        value == Action::PerfDiagnostics || value == Action::CompanionDiagnostics;
                     if (current || diagnostic) Execute(value);
                     else REX::INFO("[Command] discarded stale or lifecycle-blocked action");
                 }
@@ -439,6 +455,66 @@ namespace SuitProtocol
         case Action::HelmetDiagnostics: m_runtime->LogHelmetDiagnostics(); break;
         case Action::ProtocolDiagnostics: LogProtocolDiagnostics(); break;
         case Action::PerfDiagnostics: LogPerfDiagnostics(); break;
+        case Action::CompanionDiagnostics:
+            if (m_companion) m_companion->Dump();
+            else REX::INFO("[Companion] no live session; saved binding {:08X}", PresentationPersistence::Companion());
+            break;
+        }
+    }
+
+    void RuntimeService::BindCompanion(std::uint32_t actorID, bool restoring)
+    {
+        if (m_companion) {
+            if (m_companion->ActorFormID() != actorID) REX::WARN("[Companion] release the current actor before binding another");
+            return;
+        }
+        auto* actor = actorID && actorID != 0x14 ? RE::TESForm::LookupByID<RE::Actor>(actorID) : nullptr;
+        auto* npc = actor ? actor->GetNPC() : nullptr;
+        auto* race = npc ? npc->GetRace() : nullptr;
+        const auto* raceName = race ? race->GetFormEditorID() : nullptr;
+        // This first prototype is limited to vanilla humans. No follower search,
+        // alien rigs, or implicit enrollment of nearby NPCs.
+        if (!actor || (!restoring && (actor->IsDead() || !raceName || std::string_view{ raceName } != "HumanRace"))) {
+            if (!restoring) REX::WARN("[Companion] {:08X} is not an available living human reference", actorID);
+            return;
+        }
+        auto session = std::make_unique<CompanionSession>(m_settings, m_gameVersionVerified, actor);
+        if (!session->Initialize(restoring)) {
+            REX::WARN("[Companion] {:08X} binding rejected; requires loaded 3D, a fitted helmet and a free slot", actorID);
+            return;
+        }
+        m_companion = std::move(session);
+        m_companionActorID.store(actorID, std::memory_order_release);
+    }
+
+    void RuntimeService::HandleCompanion(const CompanionCommand& command)
+    {
+        if (command.action == CompanionAction::Bind) {
+            BindCompanion(command.actorID, false);
+            return;
+        }
+        if (!m_companion || m_companion->ActorFormID() != command.actorID) {
+            REX::WARN("[Companion] command rejected: actor {:08X} is not the bound session", command.actorID);
+            return;
+        }
+        if (command.action == CompanionAction::Release) m_companion->RequestRelease();
+        else m_companion->RequestState(command.sealed);
+    }
+
+    void RuntimeService::TickCompanion(double nowSeconds, bool loading, bool animationAvailable)
+    {
+        if (!m_companion && !loading) {
+            if (m_companionLookupCountdown) --m_companionLookupCountdown;
+            else if (const auto actor = PresentationPersistence::Companion()) {
+                m_companionLookupCountdown = 300;
+                BindCompanion(actor, true);
+            }
+        }
+        if (!m_companion) return;
+        m_companion->Tick(nowSeconds, loading, animationAvailable);
+        if (m_companion->ReleaseComplete()) {
+            m_companionActorID.store(0, std::memory_order_release);
+            m_companion.reset();
         }
     }
 
@@ -618,10 +694,13 @@ namespace SuitProtocol
         auto& self = *static_cast<RuntimeService*>(context);
         try {
             std::scoped_lock lock{ self.m_protocolLock };
-            if (!self.m_protocol || self.m_worldResetPending.load(std::memory_order_acquire) || self.m_needsReconcile || EngineMutationBlocked()) return;
-            self.m_runtime->OnHelmetSceneEvent(*event);
-            if (event->eventType == OSF::API::SceneEventType::kCue) self.m_protocol->OnCue(event->sceneHandle, event->cue ? event->cue : "");
-            else if (event->eventType == OSF::API::SceneEventType::kSceneEnd) self.m_protocol->OnSceneEnd(event->sceneHandle, event->result == 0);
+            if (self.m_worldResetPending.load(std::memory_order_acquire) || EngineMutationBlocked()) return;
+            if (self.m_protocol && !self.m_needsReconcile && self.m_runtime->AcceptsSceneEvent(*event)) {
+                self.m_runtime->OnHelmetSceneEvent(*event);
+                if (event->eventType == OSF::API::SceneEventType::kCue) self.m_protocol->OnCue(event->sceneHandle, event->cue ? event->cue : "");
+                else if (event->eventType == OSF::API::SceneEventType::kSceneEnd) self.m_protocol->OnSceneEnd(event->sceneHandle, event->result == 0);
+            }
+            if (self.m_companion) self.m_companion->OnSceneEvent(*event);
         } catch (...) {
             REX::ERROR("[Runtime] helmet scene callback failed");
         }
@@ -679,8 +758,11 @@ namespace SuitProtocol
     {
         // Equipment events can arrive on workers. Resolve forms and inspect
         // the player's inventory only when the frame drain consumes this copy.
-        auto* player = RE::PlayerCharacter::GetSingleton();
-        if (player && event.actor.get() == player) Enqueue(EquipmentCommand{ event.baseObject, event.equipped });
+        const auto* actor = event.actor.get();
+        const auto actorID = actor ? actor->formID : 0;
+        if (actorID && (actorID == 0x14 || actorID == m_companionActorID.load(std::memory_order_acquire))) {
+            Enqueue(EquipmentCommand{ actorID, event.baseObject, event.equipped });
+        }
         return RE::BSEventNotifyControl::kContinue;
     }
 

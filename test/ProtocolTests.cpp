@@ -2904,7 +2904,7 @@ namespace
         CHECK(load.contains("ReconcileOrigin::Load") && !load.contains("ReconcileOrigin::Forced"));
         // Equipment events can arrive on workers: copy only, resolve on the frame drain.
         const auto equip = FunctionBody(service, "RuntimeService::ProcessEvent(const RE::TESEquipEvent& event");
-        CHECK(equip.contains("event.equipped") && equip.contains("event.actor.get() == player") && equip.contains("Enqueue(EquipmentCommand{"));
+        CHECK(equip.contains("event.equipped") && equip.contains("actorID == 0x14") && equip.contains("m_companionActorID.load") && equip.contains("Enqueue(EquipmentCommand{"));
         CHECK(!equip.contains("LookupByID") && !equip.contains("EquippedHelmetForm"));
         CHECK(service.contains("RE::TESEquipEvent::GetEventSource()"));
         CHECK(service.contains("HANDS BUSY"));

@@ -9,6 +9,7 @@
 #include "Core/Protocol.h"
 #include "Core/VanillaPresentation.h"
 #include "Integration/StarfieldRuntime.h"
+#include "Integration/CompanionSession.h"
 
 #include <atomic>
 #include <mutex>
@@ -33,8 +34,11 @@ namespace SuitProtocol
             ProxyClear,
             HelmetDiagnostics,
             ProtocolDiagnostics,
-            PerfDiagnostics
+            PerfDiagnostics,
+            CompanionDiagnostics
         };
+
+        enum class CompanionAction : std::uint8_t { Bind, Request, Release };
 
         static RuntimeService& Get();
 
@@ -48,6 +52,7 @@ namespace SuitProtocol
         void QueueInterrupt(InterruptReason reason, bool forceDesired) { Enqueue(InterruptCommand{ reason, forceDesired }); }
         void QueueReconcile() { Enqueue(ReconcileCommand{ ReconcileOrigin::Forced }); }
         void QueueApplySettings(LiveSettings settings);
+        void QueueCompanion(CompanionAction action, std::uint32_t actor, bool sealed = true);
         Status GetStatus() const;
 
         RE::BSEventNotifyControl ProcessEvent(const RE::TESLoadGameEvent&, RE::BSTEventSource<RE::TESLoadGameEvent>*) override;
@@ -59,11 +64,12 @@ namespace SuitProtocol
         struct EnvironmentCommand { EnvironmentClass environment; std::uint64_t generation; };
         struct InterruptCommand { InterruptReason reason; bool forceDesired; };
         struct ApplySettingsCommand { LiveSettings settings; };
-        struct EquipmentCommand { std::uint32_t formID; bool equipped; };
+        struct EquipmentCommand { std::uint32_t actorID; std::uint32_t formID; bool equipped; };
+        struct CompanionCommand { CompanionAction action; std::uint32_t actorID; bool sealed; };
         struct ActivationCommand { std::uint32_t formID; };
         struct ReconcileCommand { ReconcileOrigin origin; };
         using Command = std::variant<Request, EnvironmentCommand, InterruptCommand, ApplySettingsCommand, EquipmentCommand,
-            ActivationCommand, ReconcileCommand, Action>;
+            ActivationCommand, ReconcileCommand, CompanionCommand, Action>;
         struct CommandEnvelope
         {
             Command command;
@@ -87,6 +93,9 @@ namespace SuitProtocol
         void Execute(Action action);
         void HandleEquipmentChange(const EquipmentCommand& command);
         void HandleActivation(const ActivationCommand& command);
+        void HandleCompanion(const CompanionCommand& command);
+        void BindCompanion(std::uint32_t actor, bool restoring);
+        void TickCompanion(double nowSeconds, bool loading, bool animationAvailable);
         void ExecuteReconciliation(ReconcileOrigin origin);
         void UpdatePlayerActivity(RE::PlayerCharacter* player, double nowSeconds);
         void ObserveVanillaPresentation(const Status& status);
@@ -116,12 +125,15 @@ namespace SuitProtocol
         std::atomic<std::uint64_t> m_commandEpoch{ 1 };
         std::atomic_bool m_environmentReportsAccepted{ true };
         std::atomic_bool m_worldResetPending{};
+        std::atomic_uint32_t m_companionActorID{};
 
         // Frame-drain side. Recursive: scene callbacks re-enter during scene start/stop.
         mutable std::recursive_mutex m_protocolLock;
         Settings m_settings;
         std::unique_ptr<StarfieldRuntime> m_runtime;
         std::unique_ptr<Protocol> m_protocol;
+        std::unique_ptr<CompanionSession> m_companion;
+        std::uint16_t m_companionLookupCountdown{};
         EnvironmentEvidenceTracker m_evidence;
         PlayerActivityTracker m_activity;
         MotionDeferralTracker m_motion;
