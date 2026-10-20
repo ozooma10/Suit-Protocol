@@ -6,6 +6,24 @@ step 2, below). This is a local candidate, not a published release. Focused live
 performance/equipment/save-load testing passed below; full gameplay and motion
 presentation acceptance remain separate.
 
+## Local rebuild and companion prototype (2026-10-20)
+
+The moved checkout was rebuilt locally from `1f2dc85` and deployed to MO2 after
+the core suite passed. XMake's cached project path and generated headers still
+referenced `ARCHIVE`; configuration now uses this checkout and fresh output in
+`build/local-20261020`. The complete installed payload was backed up, all 18
+payload files verified, and the existing profiles and unrelated files preserved.
+Baseline receipt: `build/local-deployment/20261020-190141-baseline-1f2dc85/deployment.json`.
+
+The first companion implementation adds explicit binding and manual requests for
+one loaded human with a fitted helmet. It has its own runtime, protocol, hair,
+props, scene routing and save ownership. No companion is enrolled automatically.
+The DLL and engine-free regression suite pass; fresh in-game two-actor acceptance
+has not run. The historical live results below do not qualify this new refactor.
+See [companion implementation](COMPANION_IMPLEMENTATION.md) for commands, lifecycle
+boundaries and the next milestones. Automatic follower discovery, shared ship
+arrival/departure and held dialogue are still future work.
+
 ## Female helmet and stowed-prop follow-up (2026-10-20)
 
 The candidate now resolves the actual native sex-dependent worn model before

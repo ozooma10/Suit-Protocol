@@ -147,6 +147,11 @@ the existing profile and mod-manager metadata. Packaging is documented in
 
 ## Diagnostics
 
+An opt-in [one-companion prototype](docs/COMPANION_IMPLEMENTATION.md) adds explicit
+actor binding and independent manual requests through diagnostic natives. It is
+not enabled automatically and still needs two-actor in-game acceptance. Automatic
+companion arrivals and departures are not implemented yet.
+
 Console equivalents (close the console to let queued gameplay work run):
 
 ```text
