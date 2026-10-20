@@ -219,3 +219,90 @@ runtime ownership swap.
 
 The preview GLB calibration is display-only. Never bake it into the carrier or
 copy it into Suit Protocol; runtime models use their own native pivots.
+
+## Helmet fit survey
+
+`survey_helmet_fits.py` measures, for every helmet in a manifest, the rigid
+`headFromGround` transform that maps the ground model (`*_go.nif`, the Clone3D used
+for the hand prop and hip proxy) onto the worn shell in `C_Head` space. It extends
+the Constellation fit used for the head-contact AFs (`fit_head_from_ground` in
+`align_helmet_contact.py`) to arbitrary helmets, so the choice between an exact
+offline fit table and a runtime bounds auto-fit can be made from data. It is
+offline only: it reads nothing from BA2s or plugins and changes no runtime files.
+
+How each fit is made:
+
+- **Worn shell.** The skinned geometry with the most vertices weighted more than
+  0.999 to `C_Head`. Material names are not used to pick it.
+- **Exact.** If a ground geometry has the same vertex count, the script runs a
+  Kabsch fit over those vertices and composes it with the worn `C_Head` skin
+  matrix. The result is accepted when the maximum residual is within
+  `--exact-tolerance-mm` (default 0.1).
+- **Approximate.** Otherwise the script starts from centroid + PCA alignment (plus
+  identity and the reference rotation as extra starts). It refines with trimmed
+  ICP, then point-to-plane ICP using the worn normals. The result is flagged
+  `approximate`, and the residual comes from a worn-to-ground nearest-neighbour
+  check.
+
+Inputs:
+
+- **Assets.** A local-assets style folder (`nif/`, `geometries/`). NIF paths from the
+  manifest are resolved relative to it, with or without `Meshes\`, falling back to a
+  unique file name anywhere under it. Geometry embedded in a NIF (common in modded
+  files) is also read.
+- **Manifest.** JSON (a list, `{"helmets": [...]}`, or an object keyed by EditorID)
+  or CSV/TSV/semicolon-separated text from an xEdit export. Column names are matched
+  without regard to case or punctuation:
+  - `EditorID` and/or `FormID`
+  - `Ground` (also `World Model`)
+  - `Worn Male` (also `Male`, `Biped Male`)
+  - `Worn Female` (optional)
+
+  ```csv
+  EditorID,FormID,Ground,WornMale,WornFemale
+  Clothes_Example_Helmet,0001ABCD,Clothes\Example\example_helmet_go.nif,Clothes\Example\example_helmet_m.nif,Clothes\Example\example_helmet_f.nif
+  ```
+
+```powershell
+python authoring/survey_helmet_fits.py `
+  --manifest authoring/local/helmets.csv `
+  --assets authoring/local-assets `
+  --mesh-converter "$env:APPDATA/Blender Foundation/Blender/5.1/scripts/addons/tool_export_mesh/MeshConverter.py" `
+  --reference-report build/helmet-contact/alignment-report.json
+```
+
+`--reference` selects the helmet the deltas are measured against. It accepts an
+EditorID, a FormID or a ground NIF name, and defaults to
+`spacesuit_constellation_helmet_go.nif`. `--reference-report` instead uses the
+`headFromGround` already baked into the AFs, and the summary records how far the
+recomputed Constellation fit is from it.
+
+The script writes `build/helmet-fit-survey/report.json` and `summary.md`. Each
+helmet's male and female fit records:
+
+- method and residual
+- `headFromGround`, and its delta from the reference (`relativeToReference`): the
+  correction to apply in prop space, as millimetres and axis-angle degrees
+- worn AABBs in `C_Head` space (rigid shell, whole shell geometry, all head-skinned
+  geometry) and ground shell/model AABBs
+- the error of a bounds auto-fit (reference rotation plus AABB centre matching)
+- the male/female difference and the mesh paths
+
+The summary gives:
+
+- the exact share
+- the rotation and translation spread (from the reference and from the mean)
+- groups of forms that share ground or worn mesh paths
+- the number of distinct fits (1 mm / 0.1°)
+- every file that was missing
+
+A first run with only the NIFs extracted lists the exact `geometries/<hash>.mesh`
+files still needed.
+
+`--self-test` first runs synthetic checks, which need only numpy. With
+`--mesh-converter`, it then reproduces the known Constellation result from
+`spacesuit_constellation_helmet_go.nif` and `spacesuit_constellation_helmet_m.nif`:
+an exact fit over 32,465 vertices with a residual of at most 0.1 mm. Given
+`--reference-report`, it also checks that result against the baked
+`headFromGround`. It exits with code 2 and names the files it needs when they
+are absent.
