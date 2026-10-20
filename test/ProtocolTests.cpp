@@ -6,6 +6,8 @@
 #include "Core/HelmetProfiles.h"
 #include "Core/HelmetModelFits.h"
 #include "Core/HelmetPresentation.h"
+#include "Core/PresentationState.h"
+#include "Core/SceneOwnership.h"
 #include "Core/PlayerActivityTracker.h"
 #include "Core/MotionDeferralTracker.h"
 #include "Core/VanillaPresentation.h"
@@ -2866,10 +2868,10 @@ namespace
         // 1.16.244 crash. Keep both environment reads on the verified engine
         // accessor instead.
         const auto source = SourceText("Integration/StarfieldRuntime.cpp");
-        CHECK(!source.contains("player->currentLocation"));
+        CHECK(!source.contains("actor->currentLocation"));
         CHECK(source.contains("kGetCurrentLocationID{ 63412 }"));
-        CHECK(FunctionBody(source, "EnvironmentIdentity StarfieldRuntime::ReadEnvironmentIdentity()").contains("ResolveCurrentLocation(player)"));
-        CHECK(FunctionBody(source, "EnvironmentProbe StarfieldRuntime::ProbeEnvironment()").contains("ResolveCurrentLocation(player)"));
+        CHECK(FunctionBody(source, "EnvironmentIdentity StarfieldRuntime::ReadEnvironmentIdentity()").contains("ResolveCurrentLocation(actor)"));
+        CHECK(FunctionBody(source, "EnvironmentProbe StarfieldRuntime::ProbeEnvironment()").contains("ResolveCurrentLocation(actor)"));
     }
 
     void TestProxyHitchGuardsStayOffHotPath()
@@ -2889,7 +2891,7 @@ namespace
         CHECK(rebindBody.contains("DetachProxyForRebind()") && !rebindBody.contains("DestroyProxy()"));
 
         const auto ensure = FunctionBody(source, "bool StarfieldRuntime::EnsureProxy(bool loading)");
-        CHECK(!ensure.contains("ResolvePlayerRoot") && ensure.contains("ClearProxyBinding()"));
+        CHECK(!ensure.contains("ResolveActorRoot") && ensure.contains("ClearProxyBinding()"));
         CHECK(ensure.contains("loading ? \"loading\" : \"gameplay\""));
         const auto visibility = FunctionBody(source, "void StarfieldRuntime::SetStowedHelmetVisible(bool visible)");
         CHECK(visibility.contains("alreadyResolved") && !visibility.contains("EquippedHelmetForm"));
@@ -2966,12 +2968,102 @@ namespace
     void TestHideValueReadsAreGuarded()
     {
         const auto source = SourceText("Integration/StarfieldRuntime.cpp");
-        CHECK(!source.contains("player->GetActorValue("));
-        CHECK(FunctionBody(source, "void StarfieldRuntime::RefreshHelmetPresentation()").contains("ReadHideActorValue(*player, *m_hideHelmetAV)"));
-        CHECK(FunctionBody(source, "EnvironmentProbe StarfieldRuntime::ProbeEnvironment()").contains("ReadHideActorValue(*player, *m_hideHelmetAV)"));
+        CHECK(!source.contains("actor->GetActorValue("));
+        CHECK(FunctionBody(source, "void StarfieldRuntime::RefreshHelmetPresentation()").contains("ReadHideActorValue(*actor, *m_hideHelmetAV)"));
+        CHECK(FunctionBody(source, "EnvironmentProbe StarfieldRuntime::ProbeEnvironment()").contains("ReadHideActorValue(*actor, *m_hideHelmetAV)"));
         // The fast path is trusted only where vslot 1 is the verified function.
         CHECK(source.contains("kGetActorValueRVA = 0x19776F0"));
         CHECK(source.contains("function == REL::Offset(kGetActorValueRVA).address()"));
+    }
+
+    void TestPresentationOwnershipIsIndependentAcrossActorsAndLoads()
+    {
+        PresentationState store;
+        constexpr std::uint32_t companion = 0x1234;
+        std::uint32_t playerBits{}, companionBits{};
+        std::uint64_t playerEpoch{}, companionEpoch{};
+        CHECK(store.BindCompanion(companion));
+        CHECK(!store.BindCompanion(0) && !store.BindCompanion(0x14) && !store.BindCompanion(0x5678));
+        CHECK(store.TakeLoaded(0x14, playerBits, playerEpoch));
+        CHECK(store.TakeLoaded(companion, companionBits, companionEpoch));
+        CHECK(store.Publish(0x14, 3, playerEpoch));
+        CHECK(store.Publish(companion, 40, companionEpoch));
+        CHECK(store.Save().player == 3 && store.Save().companion == 40);
+        CHECK(!store.ClearCompanion(companion, companionEpoch)); // Restoration still owed.
+        const auto saved = store.Save();
+        store.Load(saved);
+        CHECK(!store.Publish(0x14, 0, playerEpoch));
+        CHECK(!store.Publish(companion, 0, companionEpoch));
+        CHECK(store.TakeLoaded(0x14, playerBits, playerEpoch) && playerBits == 3);
+        CHECK(!store.TakeLoaded(0x14, playerBits, playerEpoch));
+        CHECK(store.TakeLoaded(companion, companionBits, companionEpoch) && companionBits == 40);
+        CHECK(store.Publish(companion, 0, companionEpoch));
+        CHECK(store.ClearCompanion(companion, companionEpoch));
+        CHECK(!store.Publish(companion, 40, companionEpoch));
+        CHECK(store.Save().player == 3);
+        // A legacy player-only save removes the companion without borrowing its bits.
+        store.Load({ .player = 5 });
+        CHECK(store.TakeLoaded(0x14, playerBits, playerEpoch) && playerBits == 5);
+        CHECK(!store.TakeLoaded(companion, companionBits, companionEpoch));
+        CHECK(store.Save().companionForm == 0);
+    }
+
+    void TestTwoActorsKeepSceneCuesHairAndPropsIndependent()
+    {
+        FakeRuntime playerRuntime, companionRuntime;
+        playerRuntime.visualSealed = companionRuntime.visualSealed = true;
+        companionRuntime.nextHandle = 200;
+        Protocol player{ playerRuntime }, companion{ companionRuntime };
+        SceneOwnership playerScene, companionScene;
+        player.Reconcile(TargetState::Sealed);
+        companion.Reconcile(TargetState::Sealed);
+        const auto cue = [&](std::int32_t handle, std::string_view value, std::int32_t currentPlayer, std::int32_t currentCompanion) {
+            // Actor-less lifecycle cues still route only by owned scene identity.
+            if (playerScene.Accepts(handle, true, currentPlayer)) player.OnCue(handle, value);
+            if (companionScene.Accepts(handle, true, currentCompanion)) companion.OnCue(handle, value);
+        };
+        playerRuntime.onStart = [&](std::int32_t handle) {
+            playerScene.BeginStart();
+            cue(handle, "suitprotocol.hair.fade_hidden", handle, 0);
+            playerScene.EndStart(handle);
+        };
+        companionRuntime.onStart = [&](std::int32_t handle) {
+            companionScene.BeginStart();
+            cue(handle, "suitprotocol.hair.fade_hidden", 100, handle);
+            companionScene.EndStart(handle);
+        };
+        const Request unseal{ .target = TargetState::Unsealed, .reason = RequestReason::Manual, .priority = Priority::High };
+        player.Submit(unseal);
+        player.Tick(Ctx(1.0));
+        CHECK(playerRuntime.hairFade == 0 && companionRuntime.hairFade == 1);
+        companion.Submit(unseal);
+        companion.Tick(Ctx(1.0));
+        CHECK(companionRuntime.hairFade == 0);
+        cue(100, "suitprotocol.transition.commit", 100, 200);
+        cue(100, "suitprotocol.stow.handoff", 100, 200);
+        CHECK(!playerRuntime.visualSealed && companionRuntime.visualSealed);
+        CHECK(playerRuntime.stowedHelmetVisible && !companionRuntime.stowedHelmetVisible);
+        CHECK(!playerScene.Accepts(100, false, 100));
+        companion.Interrupt(InterruptReason::EquipmentChanged);
+        CHECK(companionRuntime.visualSealed && companionRuntime.hairFade == 1);
+        CHECK(player.GetStatus().active && playerRuntime.hairFade == 0);
+        player.OnSceneEnd(100, true);
+        playerScene.Reset();
+        CHECK(!player.GetStatus().active && playerRuntime.stowedHelmetVisible && playerRuntime.hairFade == 1);
+        CHECK(!playerScene.Accepts(100, true, 100));
+        companion.ResetForLoad();
+        companionScene.Reset();
+        cue(200, "suitprotocol.helmet.hide_head", 0, 0);
+        CHECK(companionRuntime.visualSealed);
+        CHECK(!playerScene.Accepts(0, true, 0));
+        // A previous scene's late end cannot clear ownership during a new start.
+        playerScene.EndStart(100);
+        playerScene.BeginStart();
+        CHECK(!playerScene.Accepts(100, true, 101));
+        CHECK(playerScene.Accepts(101, true, 101));
+        CHECK(!playerScene.Accepts(101, false, 101));
+        playerScene.EndStart(101);
+        CHECK(playerScene.Accepts(101, true, 0)); // End callbacks can follow roster removal.
     }
 
     void TestRuntimeShutdownGuardsPrecedeEngineMutation()
@@ -2980,8 +3072,8 @@ namespace
         CHECK(runtime.contains("return !main || main->quitGame || main->resetGame;"));
         // Quit can begin between the two actor-value writes: each needs a fresh check.
         const auto setter = FunctionBody(runtime, "void StarfieldRuntime::SetVisualSealed(bool sealed)");
-        const auto firstWrite = setter.find("player->SetActorValue");
-        const auto secondWrite = setter.find("player->SetActorValue", firstWrite + 1);
+        const auto firstWrite = setter.find("actor->SetActorValue");
+        const auto secondWrite = setter.find("actor->SetActorValue", firstWrite + 1);
         CHECK(firstWrite != std::string::npos && secondWrite != std::string::npos);
         CHECK(setter.find("EngineMutationBlocked()") < firstWrite);
         CHECK(setter.find("EngineMutationBlocked()", firstWrite) < secondWrite);
@@ -3882,6 +3974,8 @@ int main()
     Run("TestFrameProfilerSpikeAndWorstFrame", TestFrameProfilerSpikeAndWorstFrame);
     Run("TestFrameProfilerResetClears", TestFrameProfilerResetClears);
     Run("TestHideValueReadsAreGuarded", TestHideValueReadsAreGuarded);
+    Run("TestPresentationOwnershipIsIndependentAcrossActorsAndLoads", TestPresentationOwnershipIsIndependentAcrossActorsAndLoads);
+    Run("TestTwoActorsKeepSceneCuesHairAndPropsIndependent", TestTwoActorsKeepSceneCuesHairAndPropsIndependent);
     Run("TestRuntimeShutdownGuardsPrecedeEngineMutation",
         TestRuntimeShutdownGuardsPrecedeEngineMutation);
 

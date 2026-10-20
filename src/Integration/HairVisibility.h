@@ -20,6 +20,9 @@ namespace SuitProtocol
         // native helmet to hide the hair, then restores invisibly.
         void SetFade(float target, float seconds, bool holdWhileCovered = false);
         void ResetForLoad(); // Intent only; no scene-graph reads/writes or releases.
+        // Frame drain only: retire a session, restoring live geometry or merely
+        // discarding renderer ownership when its entire world was replaced.
+        void Release(bool retiredWorld);
         void Tick(const RE::NiPointer<RE::NiAVObject>& root, RE::TESNPC* npc);
         bool HasWork() const { return Fading() || m_resetPending || m_root; }
         float Alpha() const { return m_alpha; }

@@ -1,0 +1,23 @@
+#pragma once
+#include <cstdint>
+
+namespace SuitProtocol
+{
+    // A start may synchronously emit cues before its returned handle is known.
+    // Only that actor's current scene can be admitted during this interval.
+    class SceneOwnership
+    {
+    public:
+        void BeginStart() { m_handle = 0; m_starting = true; }
+        void EndStart(std::int32_t handle) { m_starting = false; m_handle = handle; }
+        void Reset() { m_starting = false; m_handle = 0; }
+        bool Accepts(std::int32_t handle, bool actorMatches, std::int32_t actorScene) const
+        {
+            return handle != 0 && actorMatches &&
+                (handle == m_handle || (m_starting && handle == actorScene));
+        }
+    private:
+        bool m_starting{};
+        std::int32_t m_handle{};
+    };
+}

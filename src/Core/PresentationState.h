@@ -1,0 +1,55 @@
+#pragma once
+
+#include <cstdint>
+
+namespace SuitProtocol
+{
+    // Scalar save ownership for the player and one explicitly enrolled actor.
+    // The persistence adapter serializes access; no engine references live here.
+    class PresentationState
+    {
+    public:
+        static constexpr std::uint32_t kPlayer = 0x14;
+        static constexpr std::uint32_t kMask = 0x3F;
+        struct Snapshot
+        {
+            std::uint32_t player{};
+            std::uint32_t companionForm{};
+            std::uint32_t companion{};
+        };
+
+        Snapshot Save() const { return m_saved; }
+        void Load(Snapshot saved) { m_saved = saved; ++m_epoch; }
+        bool BindCompanion(std::uint32_t form)
+        {
+            if (!form || form == kPlayer || (m_saved.companionForm && m_saved.companionForm != form)) return false;
+            m_saved.companionForm = form;
+            return true;
+        }
+        bool ClearCompanion(std::uint32_t form, std::uint64_t epoch)
+        {
+            if (epoch != m_epoch || form != m_saved.companionForm || m_saved.companion) return false;
+            m_saved.companionForm = 0;
+            return true;
+        }
+        bool TakeLoaded(std::uint32_t form, std::uint32_t& bits, std::uint64_t& epoch) const
+        {
+            if (!Owns(form)) { epoch = 0; return false; }
+            if (epoch == m_epoch) return false;
+            bits = form == kPlayer ? m_saved.player : m_saved.companion;
+            epoch = m_epoch;
+            return true;
+        }
+        bool Publish(std::uint32_t form, std::uint32_t bits, std::uint64_t epoch)
+        {
+            if (!Owns(form) || epoch != m_epoch || (bits & ~kMask)) return false;
+            (form == kPlayer ? m_saved.player : m_saved.companion) = bits;
+            return true;
+        }
+
+    private:
+        bool Owns(std::uint32_t form) const { return form == kPlayer || (form && form == m_saved.companionForm); }
+        Snapshot m_saved;
+        std::uint64_t m_epoch{ 1 };
+    };
+}

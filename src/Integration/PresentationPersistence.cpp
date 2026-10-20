@@ -1,7 +1,8 @@
 #include "Integration/PresentationPersistence.h"
 #include "Integration/OSFPersistenceAPI.h"
+#include "Core/PresentationState.h"
 
-#include <atomic>
+#include <mutex>
 
 namespace SuitProtocol::PresentationPersistence
 {
@@ -9,19 +10,14 @@ namespace SuitProtocol::PresentationPersistence
     {
         constexpr auto kClient = OSF_PERSISTENCE_FOURCC('S', 'U', 'I', 'T');
         constexpr auto kRecord = OSF_PERSISTENCE_FOURCC('H', 'E', 'L', 'M');
-        // Packed state: load epoch in the high word, a pending-load flag, and
-        // the six HelmetPresentation ownership bits.
-        constexpr std::uint32_t kSnapshotMask = 0x3F;
-        constexpr std::uint64_t kPending = 0x100;
-        std::atomic<std::uint64_t> g_state{ kPending };
+        constexpr auto kCompanion = OSF_PERSISTENCE_FOURCC('C', 'O', 'M', 'P');
+        std::mutex g_lock;
+        PresentationState g_state;
 
-        std::uint32_t EpochOf(std::uint64_t state) { return static_cast<std::uint32_t>(state >> 32); }
-
-        void Loaded(std::uint32_t bits)
+        void Loaded(PresentationState::Snapshot state)
         {
-            auto previous = g_state.load(std::memory_order_acquire);
-            while (!g_state.compare_exchange_weak(previous, ((previous & 0xFFFFFFFF00000000ULL) + (1ULL << 32)) | kPending | bits,
-                std::memory_order_acq_rel)) {}
+            std::scoped_lock lock{ g_lock };
+            g_state.Load(state);
         }
     }
 
@@ -36,44 +32,72 @@ namespace SuitProtocol::PresentationPersistence
             .clientID = kClient,
             .clientName = "Suit Protocol",
             .save = [](void*, OSFRecordWriterV1* writer) -> std::uint8_t {
-                const auto bits = static_cast<std::uint32_t>(g_state.load(std::memory_order_acquire)) & kSnapshotMask;
-                return writer->OpenRecord(writer, kRecord, 1) && writer->WriteRecordData(writer, &bits, sizeof(bits));
+                PresentationState::Snapshot saved;
+                { std::scoped_lock lock{ g_lock }; saved = g_state.Save(); }
+                // Keep the existing player record byte-compatible.
+                if (!writer->OpenRecord(writer, kRecord, 1) || !writer->WriteRecordData(writer, &saved.player, sizeof(saved.player))) return 0;
+                if (!saved.companionForm) return 1;
+                const std::uint32_t companion[]{ saved.companionForm, saved.companion };
+                return writer->OpenRecord(writer, kCompanion, 1) && writer->WriteRecordData(writer, companion, sizeof(companion));
             },
             .load = [](void*, OSFRecordReaderV1* reader) -> std::uint8_t {
-                std::uint32_t type{}, version{}, length{}, bits{};
+                PresentationState::Snapshot saved;
+                std::uint32_t type{}, version{}, length{};
+                bool playerSeen{}, companionSeen{};
                 while (reader->GetNextRecordInfo(reader, &type, &version, &length)) {
-                    if (type != kRecord) continue;
-                    if (version != 1 || length != sizeof(bits) || reader->ReadRecordData(reader, &bits, sizeof(bits)) != sizeof(bits) ||
-                        (bits & ~kSnapshotMask) != 0) return 0;
-                    Loaded(bits);
+                    if (type == kRecord) {
+                        if (playerSeen || version != 1 || length != sizeof(saved.player) ||
+                            reader->ReadRecordData(reader, &saved.player, sizeof(saved.player)) != sizeof(saved.player) ||
+                            (saved.player & ~PresentationState::kMask)) return 0;
+                        playerSeen = true;
+                    } else if (type == kCompanion) {
+                        std::uint32_t companion[2]{};
+                        if (companionSeen || version != 1 || length != sizeof(companion) ||
+                            reader->ReadRecordData(reader, companion, sizeof(companion)) != sizeof(companion) ||
+                            !companion[0] || companion[0] == PresentationState::kPlayer || (companion[1] & ~PresentationState::kMask)) return 0;
+                        companionSeen = true;
+                        std::uint32_t resolved{};
+                        if (reader->ResolveFormID(reader, companion[0], &resolved) && resolved && resolved != PresentationState::kPlayer) {
+                            saved.companionForm = resolved;
+                            saved.companion = companion[1];
+                        }
+                    }
                 }
+                Loaded(saved);
                 return 1;
             },
-            .revert = [](void*) { Loaded(0); }
+            .revert = [](void*) { Loaded({}); }
         };
         return api->RegisterClient(api, &client) != 0;
     }
 
-    bool TakeLoaded(std::uint32_t& snapshot, std::uint32_t& epoch)
+    bool TakeLoaded(std::uint32_t actor, std::uint32_t& snapshot, std::uint64_t& epoch)
     {
-        auto current = g_state.load(std::memory_order_acquire);
-        while (current & kPending) {
-            if (g_state.compare_exchange_weak(current, current & ~kPending, std::memory_order_acq_rel)) {
-                snapshot = static_cast<std::uint32_t>(current) & kSnapshotMask;
-                epoch = EpochOf(current);
-                return true;
-            }
-        }
-        epoch = EpochOf(current);
-        return false;
+        std::scoped_lock lock{ g_lock };
+        return g_state.TakeLoaded(actor, snapshot, epoch);
     }
 
-    bool Publish(std::uint32_t snapshot, std::uint32_t epoch)
+    bool Publish(std::uint32_t actor, std::uint32_t snapshot, std::uint64_t epoch)
     {
-        auto current = g_state.load(std::memory_order_acquire);
-        while (!(current & kPending) && EpochOf(current) == epoch) {
-            if (g_state.compare_exchange_weak(current, (static_cast<std::uint64_t>(epoch) << 32) | snapshot, std::memory_order_acq_rel)) return true;
-        }
-        return false; // A load began after this frame's sample; do not overwrite it.
+        std::scoped_lock lock{ g_lock };
+        return g_state.Publish(actor, snapshot, epoch);
+    }
+
+    std::uint32_t Companion()
+    {
+        std::scoped_lock lock{ g_lock };
+        return g_state.Save().companionForm;
+    }
+
+    bool BindCompanion(std::uint32_t actor)
+    {
+        std::scoped_lock lock{ g_lock };
+        return g_state.BindCompanion(actor);
+    }
+
+    bool ClearCompanion(std::uint32_t actor, std::uint64_t epoch)
+    {
+        std::scoped_lock lock{ g_lock };
+        return g_state.ClearCompanion(actor, epoch);
     }
 }

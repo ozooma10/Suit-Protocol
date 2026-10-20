@@ -84,10 +84,10 @@ namespace SuitProtocol
         };
         static_assert(sizeof(ConditionContext244) == 0x70);
 
-        bool EvaluateFor(RE::TESConditionItem& item, RE::PlayerCharacter* player)
+        bool EvaluateFor(RE::TESConditionItem& item, RE::Actor* actor)
         {
             ConditionContext244 context;
-            context.params.actionRef.reset(player);
+            context.params.actionRef.reset(actor);
             return item.IsTrue(context.params);
         }
 
@@ -152,10 +152,10 @@ namespace SuitProtocol
             return func(reference);
         }
 
-        EnvironmentIdentity IdentityOf(const RE::PlayerCharacter& player, const RE::BGSLocation* location, const RE::TESObjectREFR* ship)
+        EnvironmentIdentity IdentityOf(const RE::Actor& actor, const RE::BGSLocation* location, const RE::TESObjectREFR* ship)
         {
             return {
-                .cellFormID = player.parentCell ? player.parentCell->formID : 0,
+                .cellFormID = actor.parentCell ? actor.parentCell->formID : 0,
                 .locationFormID = location ? location->formID : 0,
                 .shipFormID = ship ? ship->formID : 0
             };
@@ -248,9 +248,51 @@ namespace SuitProtocol
         return !main || main->quitGame || main->resetGame;
     }
 
-    StarfieldRuntime::StarfieldRuntime(const Settings& settings, bool gameVersionVerified) :
-        m_settings(settings), m_gameVersionVerified(gameVersionVerified)
+    StarfieldRuntime::StarfieldRuntime(const Settings& settings, bool gameVersionVerified, RE::Actor* actor) :
+        m_settings(settings), m_actor(actor), m_gameVersionVerified(gameVersionVerified)
     {}
+
+    RE::Actor* StarfieldRuntime::GetActor() const
+    {
+        return m_actor ? m_actor.get() : RE::PlayerCharacter::GetSingleton();
+    }
+
+    std::uint32_t StarfieldRuntime::ActorFormID() const
+    {
+        return m_actor ? m_actor->formID : 0x14;
+    }
+
+    bool StarfieldRuntime::AcceptsSceneEvent(const OSF::API::OSFSceneEvent& event) const
+    {
+        auto* actor = GetActor();
+        return actor && m_sceneOwnership.Accepts(event.sceneHandle, !event.actor || event.actor == actor,
+            m_osf ? m_osf->GetSceneForActor(actor) : 0);
+    }
+
+    bool StarfieldRuntime::ReleasePresentation()
+    {
+        if (EngineMutationBlocked()) return false;
+        RefreshHelmetPresentation();
+        if (!m_vanillaSealed) return false;
+        SetVisualSealed(*m_vanillaSealed);
+        m_hairVisibility.Release(false);
+        SetStowedHelmetVisible(false);
+        DestroyProxy();
+        return !m_proxy && m_presentation.Snapshot() == 0;
+    }
+
+    void StarfieldRuntime::DiscardRetiredWorld()
+    {
+        // No traversal, detach or AV restoration in a replaced world.
+        ResetHelmetSceneAppearance();
+        m_hairVisibility.Release(true);
+        CancelStowHandoff();
+        m_proxy.reset();
+        m_proxyHelmetInstance.reset();
+        ClearProxyBinding();
+        InvalidateEquippedHelmet();
+        m_equippedHelmetInstance.reset();
+    }
 
     RE::ActorValueInfo* StarfieldRuntime::ResolveHideHelmetActorValue() const
     {
@@ -367,11 +409,11 @@ namespace SuitProtocol
         return osf ? osf->RegisterSceneEventCallback(callback, context, sceneFilter, eventMask) : 0;
     }
 
-    std::int32_t StarfieldRuntime::StartPlayerScene(const std::string& scene)
+    std::int32_t StarfieldRuntime::StartActorScene(const std::string& scene)
     {
         auto* osf = SceneAPI();
-        auto* player = RE::PlayerCharacter::GetSingleton();
-        if (!osf || !player) return 0;
+        auto* actor = GetActor();
+        if (!osf || !actor) return 0;
 
         OSF::API::OSFStartOptions options;
         options.stripMode = 0;
@@ -385,15 +427,17 @@ namespace SuitProtocol
 
         const auto* fit = ResolveEquippedModelFit();
         const auto fittedScene = FittedHelmetScene(scene, fit);
-        RE::Actor* actors[]{ player };
+        RE::Actor* actors[]{ actor };
         std::int32_t handle{};
         m_appearanceSceneProp.reset();
         m_startingHelmetScene = fit != nullptr;
+        m_sceneOwnership.BeginStart();
         {
             FrameProfiler::Scope scope{ PerfZone::SceneStart };
             handle = osf->StartScene(actors, 1, fittedScene.c_str(), options);
         }
         m_startingHelmetScene = false;
+        m_sceneOwnership.EndStart(handle);
         m_appearanceSceneHandle = fit ? handle : 0;
         REX::INFO("[Runtime] OSF scene '{}' -> handle {:#010x}", fittedScene, handle);
         return handle;
@@ -401,6 +445,7 @@ namespace SuitProtocol
 
     void StarfieldRuntime::ResetHelmetSceneAppearance()
     {
+        m_sceneOwnership.Reset();
         m_appearanceSceneProp.reset();
         m_appearanceSceneHandle = 0;
         m_startingHelmetScene = false;
@@ -409,6 +454,7 @@ namespace SuitProtocol
     void StarfieldRuntime::OnHelmetSceneEvent(const OSF::API::OSFSceneEvent& event)
     {
         if (event.eventType == OSF::API::SceneEventType::kSceneEnd) {
+            m_sceneOwnership.Reset();
             if (event.sceneHandle == m_appearanceSceneHandle) {
                 ResetHelmetSceneAppearance();
             }
@@ -416,10 +462,10 @@ namespace SuitProtocol
         }
         if (event.eventType != OSF::API::SceneEventType::kCue || !event.cue ||
             std::string_view{ event.cue } != "suitprotocol.helmet.apply_appearance") return;
-        auto* player = RE::PlayerCharacter::GetSingleton();
-        if (!player || !m_osf || (!m_startingHelmetScene && event.sceneHandle != m_appearanceSceneHandle) ||
-            m_osf->GetSceneForActor(player) != event.sceneHandle || !ResolveEquippedModelFit()) return;
-        const auto root = ResolvePlayerRoot();
+        auto* actor = GetActor();
+        if (!actor || !m_osf || (!m_startingHelmetScene && event.sceneHandle != m_appearanceSceneHandle) ||
+            m_osf->GetSceneForActor(actor) != event.sceneHandle || !ResolveEquippedModelFit()) return;
+        const auto root = ResolveActorRoot();
         auto* carrier = root ? root->GetObjectByName(RE::BSFixedString("R_AnimObject1")) : nullptr;
         std::vector<RE::NiPointer<RE::NiAVObject>> objects;
         if (!carrier || !OSF::RE::CollectObjects(carrier, objects)) return;
@@ -437,8 +483,8 @@ namespace SuitProtocol
 
     std::int32_t StarfieldRuntime::StartTransition(const Request& request)
     {
-        if (IsSealed(request.target)) return StartPlayerScene(request.fromHelmetHold ? m_settings.sealFromHoldScene : m_settings.sealScene);
-        return StartPlayerScene(request.reason == RequestReason::Manual ? m_settings.unsealHoldScene : m_settings.unsealScene);
+        if (IsSealed(request.target)) return StartActorScene(request.fromHelmetHold ? m_settings.sealFromHoldScene : m_settings.sealScene);
+        return StartActorScene(request.reason == RequestReason::Manual ? m_settings.unsealHoldScene : m_settings.unsealScene);
     }
 
     std::int32_t StarfieldRuntime::StartHelmetHold()
@@ -447,7 +493,7 @@ namespace SuitProtocol
             REX::INFO("[Runtime] helmet hold unavailable: no equipped helmet");
             return 0;
         }
-        return StartPlayerScene(m_settings.helmetHoldScene);
+        return StartActorScene(m_settings.helmetHoldScene);
     }
 
     void StarfieldRuntime::StopTransition(std::int32_t handle)
@@ -460,33 +506,33 @@ namespace SuitProtocol
 
     bool StarfieldRuntime::IsLoading() const
     {
-        return EngineMutationBlocked() || !RE::PlayerCharacter::GetSingleton() || IsMenuOpen("LoadingMenu");
+        return EngineMutationBlocked() || !GetActor() || IsMenuOpen("LoadingMenu");
     }
 
     std::optional<InterruptReason> StarfieldRuntime::TransitionBlocker(std::int32_t ownSceneHandle)
     {
-        auto* player = RE::PlayerCharacter::GetSingleton();
+        auto* actor = GetActor();
         // Door travel uses FaderMenu while the old cell can still be current.
         // Treat that interval as unavailable for presentation, without treating
         // a screen fade as a world reset or dropping the committed helmet state.
-        if (!player || IsLoading() || IsMenuOpen("FaderMenu") || !ResolvePlayerRoot()) return InterruptReason::Loading;
+        if (!actor || IsLoading() || IsMenuOpen("FaderMenu") || !ResolveActorRoot()) return InterruptReason::Loading;
         if (IsMenuOpen("DialogueMenu")) return InterruptReason::Dialogue;
         auto* main = RE::Main::GetSingleton();
         if ((main && main->isGameMenuPaused) || IsMenuOpen("Console") || IsMenuOpen("PhotoModeMenu")) return InterruptReason::Menu;
-        if (player->IsDead()) return InterruptReason::ExternalScene;
-        if (player->combatController) return InterruptReason::Combat;
+        if (actor->IsDead()) return InterruptReason::ExternalScene;
+        if (actor->combatController) return InterruptReason::Combat;
 
-        auto* process = player->currentProcess;
+        auto* process = actor->currentProcess;
         if (!process || !process->high || !process->middleHigh) return InterruptReason::Loading;
         if (process->high->dialoguewithPlayer) return InterruptReason::Dialogue;
         if (process->middleHigh->currentFurniture || process->middleHigh->occupiedFurniture) return InterruptReason::Furniture;
         // 1.16.244 Papyrus IsWeaponDrawn (RVA 1FD1490) reads actor+FC:
         // (actorState2 & 7) >= 3. The AI alert flag misses a drawn weapon
-        // held at rest, allowing helmet motion while the player holds a gun.
-        if ((player->actorState2 & 7U) >= 3U || process->middleHigh->aimingTarget) return InterruptReason::WeaponDrawn;
+        // held at rest, allowing helmet motion while the actor holds a gun.
+        if ((actor->actorState2 & 7U) >= 3U || process->middleHigh->aimingTarget) return InterruptReason::WeaponDrawn;
 
         if (auto* osf = SceneAPI()) {
-            const auto scene = osf->GetSceneForActor(player);
+            const auto scene = osf->GetSceneForActor(actor);
             if (scene != 0 && scene != ownSceneHandle) return InterruptReason::ExternalScene;
         }
         return std::nullopt;
@@ -494,32 +540,32 @@ namespace SuitProtocol
 
     DeferralReason StarfieldRuntime::ReadBodyDeferral() const
     {
-        const auto* player = RE::PlayerCharacter::GetSingleton();
-        if (!player) return DeferralReason::Loading;
+        const auto* actor = GetActor();
+        if (!actor) return DeferralReason::Loading;
         // Same verified boolBits word that IsDead() reads; plain bit tests,
         // no relocation. Both bits still need in-game confirmation.
-        if (player->boolBits.all(RE::Actor::BOOL_BITS::kSwimming)) return DeferralReason::Swimming;
-        if (player->boolBits.all(RE::Actor::BOOL_BITS::kHasSceneExtra)) return DeferralReason::ScriptedScene;
+        if (actor->boolBits.all(RE::Actor::BOOL_BITS::kSwimming)) return DeferralReason::Swimming;
+        if (actor->boolBits.all(RE::Actor::BOOL_BITS::kHasSceneExtra)) return DeferralReason::ScriptedScene;
         return DeferralReason::None;
     }
 
     EnvironmentIdentity StarfieldRuntime::ReadEnvironmentIdentity() const
     {
-        auto* player = RE::PlayerCharacter::GetSingleton();
-        return player ? IdentityOf(*player, ResolveCurrentLocation(player), player->GetSpaceship(false)) : EnvironmentIdentity{};
+        auto* actor = GetActor();
+        return actor ? IdentityOf(*actor, ResolveCurrentLocation(actor), actor->GetSpaceship(false)) : EnvironmentIdentity{};
     }
 
     EnvironmentProbe StarfieldRuntime::ProbeEnvironment() const
     {
         EnvironmentProbe result;
-        auto* player = RE::PlayerCharacter::GetSingleton();
-        if (!player) return result;
+        auto* actor = GetActor();
+        if (!actor) return result;
 
-        auto* cell = player->parentCell;
-        auto* location = ResolveCurrentLocation(player);
-        auto* ship = player->GetSpaceship(false);
+        auto* cell = actor->parentCell;
+        auto* location = ResolveCurrentLocation(actor);
+        auto* ship = actor->GetSpaceship(false);
         result.playerPresent = true;
-        result.identity = IdentityOf(*player, location, ship);
+        result.identity = IdentityOf(*actor, location, ship);
         if (cell) {
             result.cellAttached = cell->IsAttached();
             result.cellInterior = cell->IsInterior();
@@ -527,7 +573,7 @@ namespace SuitProtocol
             result.usesPlanetGravity = cell->UsesPlanetGravity();
             result.worldspaceFormID = cell->cellWorldspace ? cell->cellWorldspace->formID : 0;
         }
-        result.vanillaHideValue = ReadHideActorValue(*player, *m_hideHelmetAV).value_or(m_lastVisualSealed ? 0.0F : 1.0F);
+        result.vanillaHideValue = ReadHideActorValue(*actor, *m_hideHelmetAV).value_or(m_lastVisualSealed ? 0.0F : 1.0F);
         result.locationNotSealed = HasKeywordInLocationHierarchy(location, m_notSealedEnvironmentKeyword);
         if (ship) {
             result.shipNotSealed = m_notSealedEnvironmentKeyword && ship->HasKeyword(m_notSealedEnvironmentKeyword);
@@ -543,14 +589,14 @@ namespace SuitProtocol
         // ENV_CND_InBreathableAtmosphere_Any (0x23C7B8), so evaluating the head
         // evaluates the complete outer condition form.
         auto* atmosphere = m_breathableAtmosphereCondition ? m_breathableAtmosphereCondition->conditions.head : nullptr;
-        if (result.cellExterior && atmosphere) result.breathablePlanetAtmosphere = EvaluateFor(*atmosphere, player);
+        if (result.cellExterior && atmosphere) result.breathablePlanetAtmosphere = EvaluateFor(*atmosphere, actor);
         return result;
     }
 
     void StarfieldRuntime::LogEnvironmentDiagnostics(const EnvironmentProbe& probe) const
     {
         const auto& identity = probe.identity;
-        REX::INFO("[EnvironmentProbe] player={} cell={:08X} '{}' location={:08X} '{}' worldspace={:08X} '{}' ship={:08X} '{}'",
+        REX::INFO("[EnvironmentProbe] actor={} cell={:08X} '{}' location={:08X} '{}' worldspace={:08X} '{}' ship={:08X} '{}'",
             probe.playerPresent, identity.cellFormID, FormEditorID(LookupForm<RE::TESObjectCELL>(identity.cellFormID)),
             identity.locationFormID, FormEditorID(LookupForm<RE::BGSLocation>(identity.locationFormID)), probe.worldspaceFormID,
             FormEditorID(LookupForm<RE::TESWorldSpace>(probe.worldspaceFormID)), identity.shipFormID,
@@ -572,13 +618,13 @@ namespace SuitProtocol
     RE::TESObjectARMO* StarfieldRuntime::ResolveEquippedHelmet() const
     {
         if (m_equippedHelmet) return *m_equippedHelmet;
-        auto* player = RE::PlayerCharacter::GetSingleton();
-        if (!player) return nullptr;
+        auto* actor = GetActor();
+        if (!actor) return nullptr;
 
         FrameProfiler::Scope scope{ PerfZone::HelmetInventoryScan };
         RE::TESObjectARMO* helmet{};
         m_equippedHelmetInstance.reset();
-        player->ForEachEquippedItem([&](const RE::BGSInventoryItem& item) {
+        actor->ForEachEquippedItem([&](const RE::BGSInventoryItem& item) {
             auto* armor = item.object ? item.object->As<RE::TESObjectARMO>() : nullptr;
             if (!armor) return RE::BSContainer::ForEachResult::kContinue;
             const auto slots = armor->bipedModelData.bipedObjectSlots | AddonSlots(*armor);
@@ -609,8 +655,8 @@ namespace SuitProtocol
     const HelmetModelFit* StarfieldRuntime::ResolveEquippedModelFit() const
     {
         const auto* helmet = ResolveEquippedHelmet();
-        const auto* player = RE::PlayerCharacter::GetSingleton();
-        const auto* npc = player ? player->GetNPC() : nullptr;
+        const auto* actor = GetActor();
+        const auto* npc = actor ? actor->GetNPC() : nullptr;
         if (!helmet || !npc) return nullptr;
         if (!ResolveProfile(helmet->formID).SupportsProxy()) return nullptr;
         // Custom scene packs do not have the generated prop corrections. Keep
@@ -639,19 +685,19 @@ namespace SuitProtocol
         return fit;
     }
 
-    RE::NiPointer<RE::NiAVObject> StarfieldRuntime::ResolvePlayerRoot() const
+    RE::NiPointer<RE::NiAVObject> StarfieldRuntime::ResolveActorRoot() const
     {
         RE::NiPointer<RE::NiAVObject> root;
-        if (auto* player = RE::PlayerCharacter::GetSingleton()) {
-            const auto loaded = player->loadedData.LockRead();
+        if (auto* actor = GetActor()) {
+            const auto loaded = actor->loadedData.LockRead();
             if (*loaded) root = (*loaded)->data3D;
         }
         return root;
     }
 
-    std::optional<float> StarfieldRuntime::ReadHideActorValue(RE::PlayerCharacter& player, RE::ActorValueInfo& value) const
+    std::optional<float> StarfieldRuntime::ReadHideActorValue(RE::Actor& actor, RE::ActorValueInfo& value) const
     {
-        auto* owner = static_cast<RE::ActorValueOwner*>(&player);
+        auto* owner = static_cast<RE::ActorValueOwner*>(&actor);
         const auto ownerAddress = reinterpret_cast<std::uintptr_t>(owner);
         if (!m_hideValueFastPath) {
             // Trust the offsets only where vslot 1 is the verified function.
@@ -678,24 +724,24 @@ namespace SuitProtocol
         m_vanillaSealed.reset();
         if (EngineMutationBlocked()) return;
         std::uint32_t snapshot{};
-        if (PresentationPersistence::TakeLoaded(snapshot, m_presentationEpoch)) {
+        if (PresentationPersistence::TakeLoaded(ActorFormID(), snapshot, m_presentationEpoch)) {
             m_presentation.Restore(snapshot);
             REX::INFO("[Presentation] restored cosmetic ownership {:#x}", snapshot);
         }
-        auto* player = RE::PlayerCharacter::GetSingleton();
-        if (!player) return;
-        const auto preference = ReadHideActorValue(*player, *m_hideHelmetAV);
-        const auto force = ReadHideActorValue(*player, *m_forceHideHelmetAV);
+        auto* actor = GetActor();
+        if (!actor) return;
+        const auto preference = ReadHideActorValue(*actor, *m_hideHelmetAV);
+        const auto force = ReadHideActorValue(*actor, *m_forceHideHelmetAV);
         if (!preference || !force) return;
 
         // The breathable and hazard items delegate vanilla's FULL sealed/atmosphere/hazard
         // rules. Evaluate them independently of the preference we temporarily hold.
-        m_canHideHelmet = EvaluateFor(*m_helmetBreathableItem, player) && EvaluateFor(*m_helmetHazardItem, player);
+        m_canHideHelmet = EvaluateFor(*m_helmetBreathableItem, actor) && EvaluateFor(*m_helmetHazardItem, actor);
         m_presentationValues = { *preference >= 0.5F, *force >= 0.5F };
         m_presentation.Observe(m_presentationValues);
         m_vanillaSealed = m_presentation.VanillaSealed(m_canHideHelmet);
         m_observedVisualSealed = HelmetPresentation::Sealed(m_presentationValues, m_canHideHelmet);
-        PresentationPersistence::Publish(m_presentation.Snapshot(), m_presentationEpoch);
+        PresentationPersistence::Publish(ActorFormID(), m_presentation.Snapshot(), m_presentationEpoch);
     }
 
     void StarfieldRuntime::MaintainHelmetPresentation()
@@ -708,8 +754,8 @@ namespace SuitProtocol
         // Quit/reset can begin while this task is in flight: check again
         // between the engine writes.
         if (EngineMutationBlocked() || !m_vanillaSealed) return;
-        auto* player = RE::PlayerCharacter::GetSingleton();
-        if (!player) {
+        auto* actor = GetActor();
+        if (!actor) {
             m_lastVisualSealed = sealed;
             return;
         }
@@ -717,14 +763,14 @@ namespace SuitProtocol
         const auto values = m_presentation.Present(sealed, m_canHideHelmet);
         // Publish before writes, so a save during the cue retains their ownership.
         const auto written = HelmetPresentation::WriteSnapshot(previousOwnership, m_presentation.Snapshot());
-        if (!PresentationPersistence::Publish(written, m_presentationEpoch)) return;
+        if (!PresentationPersistence::Publish(ActorFormID(), written, m_presentationEpoch)) return;
         const bool preferenceChanged = values.hideInBreathable != m_presentationValues.hideInBreathable;
         const bool forceChanged = values.forceHide != m_presentationValues.forceHide;
-        if (preferenceChanged) player->SetActorValue(*m_hideHelmetAV, values.hideInBreathable ? 1.0F : 0.0F);
+        if (preferenceChanged) actor->SetActorValue(*m_hideHelmetAV, values.hideInBreathable ? 1.0F : 0.0F);
         if (EngineMutationBlocked()) return;
-        if (forceChanged) player->SetActorValue(*m_forceHideHelmetAV, values.forceHide ? 1.0F : 0.0F);
+        if (forceChanged) actor->SetActorValue(*m_forceHideHelmetAV, values.forceHide ? 1.0F : 0.0F);
         m_presentationValues = values;
-        PresentationPersistence::Publish(m_presentation.Snapshot(), m_presentationEpoch);
+        PresentationPersistence::Publish(ActorFormID(), m_presentation.Snapshot(), m_presentationEpoch);
         m_observedVisualSealed = HelmetPresentation::Sealed(values, m_canHideHelmet);
         const bool changed = std::exchange(m_lastVisualSealed, sealed) != sealed;
         if (changed) REX::DEBUG("[Runtime] helmet presentation -> {}", SealedName(sealed));
@@ -749,9 +795,9 @@ namespace SuitProtocol
             return;
         }
         if (!m_sceneGraphProxySupported) return;
-        auto* player = RE::PlayerCharacter::GetSingleton();
-        const auto root = ResolvePlayerRoot();
-        if (root && player) m_hairVisibility.Tick(root, player->GetNPC());
+        auto* actor = GetActor();
+        const auto root = ResolveActorRoot();
+        if (root && actor) m_hairVisibility.Tick(root, actor->GetNPC());
     }
 
     void StarfieldRuntime::LoadHelmetProfiles()
@@ -951,7 +997,7 @@ namespace SuitProtocol
         m_proxy = std::move(clone);
         m_proxyHelmetForm = helmet->formID;
         m_proxyHelmetInstance = m_equippedHelmetInstance;
-        // Clone3D(nullptr, ...) is independent of the player's current 3D. Keep
+        // Clone3D(nullptr, ...) is independent of the actor's current 3D. Keep
         // the owned clone unbound until a live root is available for attachment.
         ClearProxyBinding();
         REX::INFO("[Proxy] cloned helmet {:08X} '{}' using {} profile during {} (total {:.3f} ms, native {:.3f} ms)", helmet->formID,
@@ -993,7 +1039,7 @@ namespace SuitProtocol
         if (!m_proxy) return true;
         if (!DetachProxy()) return false;
         // Suit Protocol still owns the unparented clone. Only the attachment
-        // belongs to the retired player 3D, so a same-helmet regeneration does
+        // belongs to the retired actor 3D, so a same-helmet regeneration does
         // not need another synchronous Clone3D call.
         ClearProxyBinding();
         if (m_stowHandoffPhase == StowHandoffPhase::Active) m_stowHandoffPhase = StowHandoffPhase::Pending;
@@ -1022,14 +1068,14 @@ namespace SuitProtocol
     bool StarfieldRuntime::AttachProxy(const ProxyAttachment& attachment, bool loading)
     {
         if (!m_proxy && !EnsureProxy(loading)) return false;
-        const auto root = ResolvePlayerRoot();
+        const auto root = ResolveActorRoot();
         if (!root) {
-            REX::WARN("[Proxy] player 3D unavailable before attachment");
+            REX::WARN("[Proxy] actor 3D unavailable before attachment");
             DetachProxyForRebind();
             return false;
         }
         if (m_proxyActorRoot && root.get() != m_proxyActorRoot.get()) {
-            REX::INFO("[Proxy] rebinding owned helmet clone to regenerated player 3D");
+            REX::INFO("[Proxy] rebinding owned helmet clone to regenerated actor 3D");
             if (!DetachProxyForRebind()) return false;
         }
         m_proxyActorRoot = root;
@@ -1087,7 +1133,7 @@ namespace SuitProtocol
     // now separates the two. Keep the accepted behavior: attached with a
     // sub-pixel, nonzero scale. Showing again is AttachProxy's same-parent
     // path, which rewrites the full profile transform. Equipment changes
-    // destroy it; player-3D regeneration detaches and rebinds the same clone.
+    // destroy it; actor-3D regeneration detaches and rebinds the same clone.
     void StarfieldRuntime::StashProxy()
     {
         // A clone that never attached is not in the scene graph; there is nothing to hide.
@@ -1182,7 +1228,7 @@ namespace SuitProtocol
     {
         PollHelmetProfilesFile();
         if (!m_proxy) {
-            // Clone independently of player 3D so loading can pay this cost as soon
+            // Clone independently of actor 3D so loading can pay this cost as soon
             // as inventory is ready. Target lookup and topology attachment remain
             // staged on later game-thread ticks when a live root exists.
             if (!m_settings.helmetProxyEnabled || !m_sceneGraphProxySupported) return;
@@ -1203,7 +1249,7 @@ namespace SuitProtocol
             return;
         }
 
-        const auto root = ResolvePlayerRoot();
+        const auto root = ResolveActorRoot();
         const auto helmetForm = EquippedHelmetForm();
         if (helmetForm != m_proxyHelmetForm || m_proxyHelmetInstance.get() != m_equippedHelmetInstance.get()) {
             REX::INFO("[Proxy] invalidated by equipment change");
@@ -1213,7 +1259,7 @@ namespace SuitProtocol
             return;
         }
         if (m_proxyActorRoot && root.get() != m_proxyActorRoot.get()) {
-            REX::INFO("[Proxy] invalidated by player 3D change; retaining owned clone");
+            REX::INFO("[Proxy] invalidated by actor 3D change; retaining owned clone");
             // Never compound detach with lookup/attach in this frame. The same
             // clone resumes its preparation pipeline on a later game-thread tick.
             if (DetachProxyForRebind()) {
@@ -1261,8 +1307,8 @@ namespace SuitProtocol
     {
         REX::INFO("[Hair] diagnostic: fade alpha={:.2f} scalp targets={}", m_hairVisibility.Alpha(), m_hairVisibility.TargetCount());
         std::size_t equippedArmorCount{};
-        if (auto* player = RE::PlayerCharacter::GetSingleton()) {
-            player->ForEachEquippedItem([&](const RE::BGSInventoryItem& item) {
+        if (auto* actor = GetActor()) {
+            actor->ForEachEquippedItem([&](const RE::BGSInventoryItem& item) {
                 if (auto* armor = item.object ? item.object->As<RE::TESObjectARMO>() : nullptr) {
                     ++equippedArmorCount;
                     REX::INFO("[Proxy] diagnostic: equipped ARMO {:08X} '{}', base slots {:#010x}, addon slots {:#010x}, helmet keyword {}",
@@ -1291,8 +1337,8 @@ namespace SuitProtocol
             if (const auto* addon = entry.armorAddon) {
                 REX::INFO("[Proxy] ARMA {:08X} '{}' slots {:#010x}; model[0]='{}', model[1]='{}'", addon->formID, addon->GetFormEditorID(),
                     addon->bipedModelData.bipedObjectSlots, addon->bipedModel[0].model.c_str(), addon->bipedModel[1].model.c_str());
-                const auto* player = RE::PlayerCharacter::GetSingleton();
-                const auto* npc = player ? player->GetNPC() : nullptr;
+                const auto* actor = GetActor();
+                const auto* npc = actor ? actor->GetNPC() : nullptr;
                 const auto* selected = npc ? ResolveHelmetWornModel(addon, npc->IsFemale()) : nullptr;
                 REX::INFO("[HelmetModel] ARMA {:08X} sex={} selected='{}' source={}", addon->formID,
                     npc && npc->IsFemale() ? "female" : "male", selected ? selected->model.c_str() : "<unavailable>",
@@ -1322,6 +1368,10 @@ namespace SuitProtocol
 
     void StarfieldRuntime::Notify(std::string_view message)
     {
+        if (m_actor) {
+            REX::INFO("[Companion {:08X}] {}", ActorFormID(), message);
+            return;
+        }
         auto* game = RE::GameVM::GetSingleton();
         auto* vm = game ? game->GetVM() : nullptr;
         if (!vm) return;

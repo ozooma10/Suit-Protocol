@@ -6,6 +6,7 @@
 #include "Core/HelmetProfiles.h"
 #include "Core/HelmetModelFits.h"
 #include "Core/Runtime.h"
+#include "Core/SceneOwnership.h"
 #include "Integration/HairVisibility.h"
 #include "Integration/OSFSceneAPI.h"
 
@@ -21,7 +22,18 @@ namespace SuitProtocol
     class StarfieldRuntime final : public IRuntime
     {
     public:
-        StarfieldRuntime(const Settings& settings, bool gameVersionVerified);
+        StarfieldRuntime(const Settings& settings, bool gameVersionVerified, RE::Actor* actor = nullptr);
+
+        // A companion binding owns this exact actor until frame-drain teardown.
+        // The player uses its normal singleton across world replacement.
+        RE::Actor* GetActor() const;
+        std::uint32_t ActorFormID() const;
+        bool AcceptsSceneEvent(const OSF::API::OSFSceneEvent& event) const;
+        bool ReleasePresentation();
+        void DiscardRetiredWorld();
+        std::uint64_t PresentationEpoch() const { return m_presentationEpoch; }
+        bool ActorLoaded() const { return GetActor() && ResolveActorRoot(); }
+        bool CanHideHelmet() const { return m_vanillaSealed && m_canHideHelmet; }
 
         bool Initialize();
         void ApplySettings(const LiveSettings& live);
@@ -36,9 +48,9 @@ namespace SuitProtocol
         void OnHelmetSceneEvent(const OSF::API::OSFSceneEvent& event);
         void ResetHelmetSceneAppearance();
 
-        // Player state.
+        // Bound actor state.
         bool IsLoading() const;
-        // Why the player cannot start or continue helmet motion now; nullopt when free.
+        // Why the bound actor cannot start or continue helmet motion now; nullopt when free.
         std::optional<InterruptReason> TransitionBlocker(std::int32_t ownSceneHandle);
         // Swimming and scripted-scene deferrals from the actor's own flag word.
         DeferralReason ReadBodyDeferral() const;
@@ -90,13 +102,13 @@ namespace SuitProtocol
         enum class StowHandoffPhase { Inactive, Pending, Active };
 
         OSF::API::IOSFSceneAPI* SceneAPI(); // Null until OSF Animation is ready.
-        std::int32_t StartPlayerScene(const std::string& scene);
+        std::int32_t StartActorScene(const std::string& scene);
         RE::ActorValueInfo* ResolveHideHelmetActorValue() const;
         // A hide value, or nullopt when the read faulted because the engine was rebuilding its cache.
-        std::optional<float> ReadHideActorValue(RE::PlayerCharacter& player, RE::ActorValueInfo& value) const;
+        std::optional<float> ReadHideActorValue(RE::Actor& actor, RE::ActorValueInfo& value) const;
         RE::TESObjectARMO* ResolveEquippedHelmet() const;
         bool HasHelmetKeyword(const RE::TESObjectARMO& armor) const;
-        RE::NiPointer<RE::NiAVObject> ResolvePlayerRoot() const;
+        RE::NiPointer<RE::NiAVObject> ResolveActorRoot() const;
 
         void LoadHelmetProfiles();
         void ResolveHelmetProfiles();
@@ -122,6 +134,7 @@ namespace SuitProtocol
         void CancelStowHandoff() { m_stowHandoffPhase = StowHandoffPhase::Inactive; }
 
         Settings m_settings;
+        RE::NiPointer<RE::Actor> m_actor;
         bool m_gameVersionVerified{};
         OSF::API::IOSFSceneAPI* m_osf{};
 
@@ -138,7 +151,7 @@ namespace SuitProtocol
 
         HelmetPresentation m_presentation;
         HelmetPresentation::Values m_presentationValues;
-        std::uint32_t m_presentationEpoch{};
+        std::uint64_t m_presentationEpoch{};
         std::optional<bool> m_vanillaSealed; // Null when this frame's sample is unavailable.
         bool m_canHideHelmet{};
         bool m_observedVisualSealed{ true };
@@ -150,6 +163,7 @@ namespace SuitProtocol
         mutable RE::BSTSmartPointer<RE::TBO_InstanceData> m_equippedHelmetInstance;
         RE::BSTSmartPointer<RE::TBO_InstanceData> m_proxyHelmetInstance;
         bool m_startingHelmetScene{};
+        SceneOwnership m_sceneOwnership;
         std::int32_t m_appearanceSceneHandle{};
         RE::NiPointer<RE::NiAVObject> m_appearanceSceneProp;
 

@@ -82,6 +82,17 @@ namespace SuitProtocol
         m_root.reset();
     }
 
+    void HairVisibility::Release(bool retiredWorld)
+    {
+        ResetForLoad();
+        if (retiredWorld) m_fade.Discard();
+        else m_fade.Restore();
+        m_targets.clear();
+        m_objects.clear();
+        m_root.reset();
+        m_resetPending = false;
+    }
+
     void HairVisibility::ReadHairModels(RE::TESNPC* npc)
     {
         m_modelStems.clear();
