@@ -60,18 +60,12 @@ endpoint. The contact clip is 141 frames / 4.667 seconds; existing hold and stow
 stages follow it. Hair/hood suppress at F62, the seated helmet handoff commits at
 F63, and hair returns at F66 while the shell still overlaps the head.
 
-After installing the separately generated pack and current native DLL/PEX,
-start with the Constellation helmet visibly sealed, open the console, run
-`cgf "SuitProtocolNative.DebugPreviewLinRemoval"`, and close the console.
-The private scene is carried by one protocol request; normal toggle scene IDs
-are unchanged. The usual safety checks, interruption cleanup, load reset,
-countermand, and stow handling apply. The preview finishes unsealed; use the
-normal toggle to equip again.
-
 The user accepted this preview in game. Its exact AF bytes now supply the normal
 `helmet_head_to_held.af`, with the same F62/63/66 cues in both removal scenes.
-The private command remains available, but ordinary toggles need no preview
-command. The old clip and scene JSON are backed up under `build/lin-removal/before`.
+The in-game preview command (`DebugPreviewLinRemoval`) has since been retired, so
+the builder's private scene pack is no longer playable; its AF output is what a
+regeneration reuses. The old clip and scene JSON are backed up under
+`build/lin-removal/before`.
 The builder reads its pinned endpoint from
 `local/lin-removal-preview/original_removal_endpoint.af` so future regeneration
 does not accidentally consume the promoted clip as its own source.

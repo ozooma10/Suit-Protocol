@@ -19,20 +19,14 @@ The command mutex protects producers; the recursive protocol mutex protects
 status reads and synchronous scene callbacks that can reenter during scene
 start/stop. These locks do not choose the engine execution phase.
 
-The 2026-10-20 presentation choice is hair fading only. The Hat/HideEar hook
-installation, assembly bridge, retained face data, compression envelope and
-protocol cues have been removed. Historical morph and bone-scale request-file
-probes remain opt-in diagnostics (`hair_compress_probe`, off by default); their
-results are retained in `test/hair-compress-probe/`. Normal helmet scenes only
-drive opacity. `HairVisibility` restores the private renderer Model on cleanup
-and load, and newly replaced scalp geometry inherits the active fade.
+The 2026-10-20 presentation choice is hair fading only; see Hair presentation below.
 
 Equipped-helmet lookup is lazy and cached, including the no-helmet result.
 Equipment events, reconciliation, world reset, loading ticks, and the end of
 loading invalidate it. Normal idle frames do not walk inventory. The profiler's
 `helmetInventoryScan` zone counts/times actual scans so this can be checked live.
 Player 3D is still read afresh: appearance work can replace it without changing
-equipment. Hair/hood maintenance already returns immediately when it has no work.
+equipment. Hair maintenance already returns immediately when it has no work.
 
 Presentation sampling reads the breathable-hide preference (B120B) and force-hide
 override (B120D) through the guarded accessor, then evaluates the last two AND
@@ -134,110 +128,31 @@ CommonLibSF node layout/virtual declarations used here are incorrect. The
 raw offsets and an exact function RVA and addresses a recorded equipment race.
 Those are explicit engine integration constraints, not general null-check policy.
 
-## Hair and hood presentation
+## Hair presentation
 
-Scalp hair has an independent, temporary render override: removal F62-69 and
-equipping F65-71 for the raised Lin clips. The hood/hair swap occurs near shell contact instead of
-after full clearance; see `authoring/SCENE-CONTRACT.md` for the trajectory basis
-and remaining visual acceptance. `HairVisibility` only scans `BSFaceGenNiNodeSkinned`, matching
-vanilla scalp names or selected hair/extra-hair model names. It owns only the
-APP_CULLED changes it makes through the native renderer-propagating setter,
-retains exact object/root references, and reapplies while
-active if native appearance work exposes or replaces hair. Existing cull bits and
-unrelated flags are preserved. No head-part, inventory, morph, or face rebuild is
-performed. Scene traversal uses the verified NiTObjectArray layout, not the
-incorrect CommonLibSF NiNode::children declaration.
+Contact scenes fade scalp hair by opacity only (cue frames in
+`authoring/SCENE-CONTRACT.md`): equip fades it out before the seat, removal hides
+it under the worn helmet and fades it back in once the shell lifts.
+`HairVisibility` scans only `BSFaceGenNiNodeSkinned`, matching vanilla scalp
+names or the selected hair/extra-hair head-part models, and rematches only when
+that facegen object list changes. `HairModelFade` re-keys the matched geometry
+to one private renderer Model and writes its fade; its header records the
+1.16.244 contract. A restore requested under a just-sealed helmet waits up to 1 s
+for the native helmet to hide the hair, then restores invisibly (or fades in if
+it never did). Interruption, reconciliation, completion and loading restore
+opacity; a world reset releases the private Model without writing retired
+geometry. No head-part, inventory, morph, or face rebuild is performed.
 
-Hair snapshots use bounded SEH-protected reads with image/RTTI validation in the
+Snapshots use bounded SEH-protected reads with image/RTTI validation in the
 verified frame drain. Do not use the diagnostic VirtualQuery helpers per node or
-per field here: the first live hair candidate produced 160-804 ms ticks on that
-path. Proxy validation now uses the same guarded-read approach described above.
-Match scalp names only when
-the retained facegen object list changes; reapply native hiding to cached scalp targets.
+per field here: an early hair candidate produced 160-804 ms ticks on that path.
 The profiler exposes hairMaintenance plus nested hairUpdate, hairLookup,
-hairSnapshot, and hairMatch costs. Release logs also report update timing and
-the count of natively restored owned objects. The optimized raw-bit build measured
-0.022 ms average / 0.048 ms maximum hair updates in the 2026-10-16 playtest, but
-the user's screenshot still showed rendered hair. The native setter candidate
-needs fresh visual and performance validation; bit readback alone is insufficient.
+hairSnapshot, and hairMatch costs.
 
-Do not directly write APP_CULLED. On 1.16.244, NiAVObject vslot 0x1E8 resolves to
-Address Library ID 147242 (RVA 0x2BD4FF0), a two-argument wrapper around ID 147241
-(RVA 0x2BD4F00). The worker updates bit 0, visits subtree vslot 0x1E0 to propagate
-geometry renderer visibility, and dirties the object/ancestors. It also preserves
-ancestor hiding when showing a child. Direct flag writes bypass these effects;
-prewriting the bit makes the native function return early. `OSF::RE::SetAppCulled`
-validates the vtable slot, wrapper target, and worker prefix once, then calls the
-native setter with retained objects in the permitted frame drain. Both hide and
-restore use this path, including interruption and replaced-object cleanup.
-
-The 2026-10-17 shipped scenes no longer emit hair.hide or hair.release: the
-user found the temporary hood swap jarring and selected a hair-visible playtest.
-The code below remains available, but these scenes do not activate suppression
-or temporary hood reveal. Native helmet appearance still controls worn hair.
-
-When a hair-hide cue is authored, its window also reveals the equipped helmet's own fitted hood. Candidate
-model stems come only from that helmet's ARMA male/female models and must identify
-a flightcap, hood, balaclava, or liner. Matching accepts an exact loaded geometry
-name, its `:N` suffix, and the specific `_faceBones` variant before that suffix.
-Arbitrary shared prefixes still do not match. The Constellation ARMO `001E2B17` references flightcap
-ARMA `001E7E74`; installed male/female NIFs name their geometry
-`SpaceSuit_FlightCap_01_M:0` / `SpaceSuit_FlightCap_01_F:0` and bind head, neck,
-chest, and clavicle bones. Reusing that loaded geometry preserves its native fit.
-The 1.16.244 ARMA loader's MOD2/MOD3 destinations are +0x90/+0xB8, matching the
-compiled CommonLib layout despite stale field comments.
-
-The 2026-10-16 PID 19800 live check found `SpaceSuit_FlightCap_01_F_faceBones:0`
-under its own `ExportScene`, directly below the actor root. Removing the helmet
-kept the same mesh attached and its own APP_CULLED bit clear, but changed the
-parent's APP_CULLED bit from clear to set. The parent child array contained only
-that hood. Evidence: `build/hood-visibility/mesh-match-20261016-19800/hood-before-after.txt`.
-Thus matching the unsuffixed NIF name and changing only the leaf cannot reveal it.
-
-Hood geometry targets are cached. Each active tick also selects ancestors whose
-entire non-null child list consists of selected hood geometry or already-selected
-containers; it never selects the actor root or a container shared with an outer
-helmet/body mesh. Rechecking this small branch each tick avoids retaining a stale
-exclusivity decision after native topology changes. Native show/restore applies
-to these containers as well as the geometry, owning only bits actually changed.
-Parents that stop qualifying are restored before any new reveals. These reads
-use the same fast guarded snapshot path, without per-field VirtualQuery.
-Search facegen first, with a bounded actor-root snapshot fallback; retry missing
-streamed geometry every six update calls. Cached objects must still belong to
-the retained actor root. `hoodLookup` attributes this work in the profiler.
-No mesh loading, cloning, equip changes, or actor rebuilds are added. An absent
-or unrecognized separate hood leaves the existing hair timing in place and logs
-the reason; this does not provide a universal cap for arbitrary modded helmets.
-
-`TemporaryCullOverrides` retains exact objects and only the prior state of changes
-we actually made. It restores the hood before exposing hair, retries failed
-restores, and is shared by hair-hide and hood-show. Root or helmet changes restore
-old overrides; world reset restores a reused root or discards retired references
-without engine writes. `[Hood]` logs report selected addon models, matching,
-native reveal, changed-branch cleanup, and restore counts. Core tests cover
-ownership in both directions, external visibility rewrites, replacement, load
-discard/reuse, failed restore retry, parent-only culling, multiple hood children,
-shared-container rejection, and restoring a parent that becomes shared. Rendered fit,
-interruption presentation, and frame cost need the user playtest.
-
-Successful equip reveals the helmet while the hair/hood guard is still active.
-`SetVisualSealed(true)` reapplies it once after the native request, then
-`HandOffToHelmet` relinquishes only current scalp and exclusive hood overrides
-without a renderer write. Restoring the old visible hair at this point caused
-the reported one-to-two-frame flash before native appearance updates finished.
-The authored F71 order is show_head, hair.release, commit. The handoff clears
-current refs immediately, leaves replaced/shared targets on normal restore/retry,
-and adds no persistent sealed-state maintenance. The following release and scene
-finish cannot restore obsolete helmet-off bits. Native unseal owns the next
-appearance change, and a later temporary window captures fresh original states.
-
-Other transition exits release owned overrides before restoring presentation.
-WorldReset records intent only. On the next permitted nonloading frame, a reused
-root is restored; retired-world references are discarded without writing their
-flags. Ordinary root/facegen replacement restores the retained old objects and
-rescans the current subtree. Hair maintenance runs independently of hip-proxy
-settings. The root/geometry lifecycle and final render timing still need live
-testing; core tests cover cue ownership, both timing windows, and all exit paths.
+The temporary APP_CULLED scalp suppression (`hair.hide`/`hair.release`), the
+fitted-hood reveal, Hat/HideEar compression, and their request-file probes are
+retired. Their designs and live evidence remain in Git history and
+`docs/IMPLEMENTATION_STATUS.md`.
 
 ## Settings
 
@@ -293,9 +208,8 @@ tuned final stow values. The game pauses on focus loss, so reload lands after
 refocusing. Avoid changing a profile mid-transition.
 
 DebugDumpHelmet reports identity, profile, transforms, model paths, clone
-failures, and hair suppression/owned-bit counts. `[Hair]` log entries record
-suppression requests, matched objects, native hide geometry names, and native
-restore success/owned counts.
+failures, and the hair fade state. `[Hair]` and `[HairFade]` log entries record
+matched scalp objects, fade targets, and private renderer Model bind/restore.
 DebugDumpProtocol reports state, requests, blockers, and environment.
 DebugDumpPerf reports per-zone costs and resets after the frame; frames >=4 ms
 log an attributed breakdown. Diagnostics run from the same permitted frame.
