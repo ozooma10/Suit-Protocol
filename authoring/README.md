@@ -69,3 +69,131 @@ regeneration reuses. The old clip and scene JSON are backed up under
 The builder reads its pinned endpoint from
 `local/lin-removal-preview/original_removal_endpoint.af` so future regeneration
 does not accidentally consume the promoted clip as its own source.
+
+## Helmet fit survey
+
+`survey_helmet_fits.py` measures, for every helmet in a manifest, the rigid
+`headFromGround` transform that maps the ground model (`*_go.nif`, the Clone3D used
+for the hand prop and hip proxy) onto the worn shell in `C_Head` space. It extends
+the Constellation fit used for the head-contact AFs (`fit_head_from_ground` in
+`align_helmet_contact.py`) to arbitrary helmets, so the choice between an exact
+offline fit table and a runtime bounds auto-fit can be made from data. It is
+offline only: it reads nothing from BA2s or plugins and changes no runtime files.
+
+How each fit is made:
+
+- **Worn shell.** The skinned geometry with the most vertices weighted more than
+  0.999 to `C_Head`. Material names are not used to pick it.
+- **Exact.** If a ground geometry has the same vertex count, the script runs a
+  Kabsch fit over those vertices and composes it with the worn `C_Head` skin
+  matrix. The result is accepted when the maximum residual is within
+  `--exact-tolerance-mm` (default 0.1).
+- **Approximate.** Otherwise the script starts from centroid + PCA alignment (plus
+  identity and the reference rotation as extra starts). It refines with trimmed
+  ICP, then point-to-plane ICP using the worn normals. The result is flagged
+  `approximate`, and the residual comes from a worn-to-ground nearest-neighbour
+  check.
+
+Inputs:
+
+- **Assets.** A local-assets style folder (`nif/`, `geometries/`). NIF paths from the
+  manifest are resolved relative to it, with or without `Meshes\`, falling back to a
+  unique file name anywhere under it. Geometry embedded in a NIF (common in modded
+  files) is also read.
+- **Manifest.** JSON (a list, `{"helmets": [...]}`, or an object keyed by EditorID)
+  or CSV/TSV/semicolon-separated text from an xEdit export. Column names are matched
+  without regard to case or punctuation:
+  - `EditorID` and/or `FormID`
+  - `Ground` (also `World Model`)
+  - `Worn Male` (also `Male`, `Biped Male`)
+  - `Worn Female` (optional)
+
+  ```csv
+  EditorID,FormID,Ground,WornMale,WornFemale
+  Clothes_Example_Helmet,0001ABCD,Clothes\Example\example_helmet_go.nif,Clothes\Example\example_helmet_m.nif,Clothes\Example\example_helmet_f.nif
+  ```
+
+```powershell
+# MeshConverter.dll must be beside this Python wrapper.
+$converter = 'path/to/MeshConverter.py'
+python authoring/survey_helmet_fits.py `
+  --manifest authoring/local/helmets.csv `
+  --assets authoring/local-assets `
+  --mesh-converter $converter
+```
+
+`--reference` selects the helmet the deltas are measured against. It accepts an
+EditorID, a FormID or a ground NIF name, and defaults to
+`spacesuit_constellation_helmet_go.nif`. `--reference-report` instead uses the
+`headFromGround` already baked into the AFs, and the summary records how far the
+recomputed Constellation fit is from it. Add
+`--reference-report build/helmet-contact/alignment-report.json` only when that
+original report is available. Without it, the reference is computed from the
+extracted Constellation pair.
+
+The script writes `build/helmet-fit-survey/report.json` and `summary.md`. Each
+helmet's male and female fit records:
+
+- method and residual
+- `headFromGround`, and its delta from the reference (`relativeToReference`): the
+  correction to apply in prop space, as millimetres and axis-angle degrees
+- worn AABBs in `C_Head` space (rigid shell, whole shell geometry, all head-skinned
+  geometry) and ground shell/model AABBs
+- the error of a bounds auto-fit (reference rotation plus AABB centre matching)
+- the male/female difference and the mesh paths
+
+The summary gives:
+
+- the exact share
+- the rotation and translation spread (from the reference and from the mean)
+- groups of forms that share ground or worn mesh paths
+- the number of distinct fits (1 mm / 0.1°)
+- every file that was missing
+
+A first run with only the NIFs extracted lists the exact `geometries/<hash>.mesh`
+files still needed.
+
+`--self-test` first runs synthetic checks, which need only numpy. With
+`--mesh-converter`, it then reproduces the known Constellation result from
+`spacesuit_constellation_helmet_go.nif` and `spacesuit_constellation_helmet_m.nif`:
+an exact fit over 32,465 vertices with a residual of at most 0.1 mm. Given
+`--reference-report`, it also checks that result against the baked
+`headFromGround`. It exits with code 2 and names the files it needs when they
+are absent.
+
+### Preparing the installed base game
+
+`prepare_helmet_survey_assets.py` can supply the inputs without an xEdit export.
+It reads explicit ARMO/ARMA links in `Starfield.esm`, selecting standalone helmets
+whose only occupied slot is 36. It extracts the linked ground/worn NIFs and their
+LOD0 `.mesh` files from the base mesh archives, with `MeshesPatch` taking
+precedence. Existing local assets must match the archive bytes; use a fresh
+`--assets` directory if they differ.
+
+```powershell
+python authoring/prepare_helmet_survey_assets.py `
+  --data 'path/to/Starfield/Data' `
+  --mesh-converter $converter
+python authoring/survey_helmet_fits.py `
+  --manifest authoring/local/helmets-base-game.json `
+  --mesh-converter $converter
+python authoring/survey_helmet_fits.py `
+  --self-test --mesh-converter $converter
+```
+
+The manifest records source archives, extracted-file hashes, accepted armor/addon
+links, and skipped records. Integrated suits such as Starborn armor use container
+ground models, so they are listed as exclusions. This snapshot includes explicit
+non-playable helmet records but excludes DLC, mod overrides, inherited models and
+object-mod model swaps. Use an xEdit manifest for a particular load order.
+Absent female model fields remain unspecified; their absence does not establish
+female runtime fallback behavior or prove male/female equivalence.
+
+Survey statistics are weighted by armor record. Shared models therefore repeat
+in the headline numbers; use distinct model pairs when assessing geometric
+coverage. An approximate fit reports an estimate, even when its residual is
+small. Large residuals require inspecting the selected geometry before using
+the transform.
+
+The [2026-10-20 base-game findings](../docs/HELMET_FIT_SURVEY.md) record the
+completed 63-record survey, distinct-pair statistics and remaining limitations.
