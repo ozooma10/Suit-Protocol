@@ -6,10 +6,11 @@ Actor Function Candidate() Global
     Actor[] followers = Game.GetPlayerFollowers()
     Actor found = None
     Form helmet = Game.GetForm(0x001E2B17)
+    Form npcHelmet = Game.GetForm(0x00104632)
     int i = 0
     while i < followers.Length
         Actor follower = followers[i]
-        if follower && follower.IsEquipped(helmet)
+        if follower && (follower.IsEquipped(helmet) || follower.IsEquipped(npcHelmet))
             if found
                 Debug.Notification("Companion test: multiple Constellation followers; no command sent.")
                 return None
