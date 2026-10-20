@@ -6,6 +6,8 @@
 #include "Util/SceneGraphRead.h"
 
 #include "RE/N/NiSmartPointer.h"
+#include "RE/N/NiUpdateData.h"
+#include "RE/B/BGSModelNode.h"
 #include "RE/T/TESBoundObject.h"
 
 #include <Windows.h>
@@ -445,6 +447,97 @@ namespace OSF::RE
         }
         RawDecRef(r, child);
         return ok;
+    }
+
+    namespace
+    {
+        struct OwnedRigSync
+        {
+            std::uint16_t index{}, count{};
+            float before{}, after{};
+            bool matched{};
+        };
+
+        // Retained actor/clone in the permitted frame drain. Guard the actual
+        // bounded access, not page permissions: VirtualQuery here measured
+        // 7-40 ms per update. POD only, with no C++ unwinding through SEH.
+        const char* SyncOwnedRigLocal(std::uintptr_t address, std::uintptr_t expectedVtable,
+            ::RE::NiAVObject* owned, OwnedRigSync& result) noexcept
+        {
+            __try {
+                if (*reinterpret_cast<const std::uintptr_t*>(address) != expectedVtable) return "actor rig contract rejected";
+                auto* model = reinterpret_cast<::RE::BGSModelNode*>(address);
+                const auto count = model->nodes.size();
+                if (count > 16384 || (count && !model->nodes.data())) return "actor rig map invalid";
+                const ::RE::BGSModelNode::NodeEntry* match{};
+                for (const auto& entry : model->nodes) {
+                    if (entry.node != owned) continue;
+                    if (match) return "ambiguous owned rig entry";
+                    match = &entry;
+                }
+                if (!match) return nullptr; // Next rig rebuild imports the current node local.
+                const auto boneCount = *reinterpret_cast<const std::uint16_t*>(address + 0x78);
+                auto* rig = model->rig;
+                if (!boneCount || match->rigIndex >= boneCount || !rig || !rig->local || !rig->local->data) {
+                    return "owned rig transform unavailable";
+                }
+                auto& local = rig->local->data[match->rigIndex];
+                result = { match->rigIndex, boneCount, local.scale, owned->local.scale, true };
+                local = owned->local;
+            } __except (EXCEPTION_EXECUTE_HANDLER) {
+                return "owned rig transform inaccessible";
+            }
+            return nullptr;
+        }
+    }
+
+    bool UpdateOwnedVisual(::RE::NiAVObject* root, ::RE::NiAVObject* actorRoot, std::string* err)
+    {
+        const auto& r = Resolve();
+        if (!r.ok || !root) return Fail(err, "owned visual unavailable");
+        // Full Update (slot 73) recomputes world/bounds recursively. The normal
+        // BSFadeNode rig update can preserve the previous tiny world scale after
+        // a direct local write. flags=0 bypasses that cached rig/controller path.
+        // Current executable: BSFadeNode 126944 -> NiNode 147184 -> slot 79.
+        static const auto nodeUpdate = ::REL::Relocation<std::uintptr_t>{ ::REL::ID(147184) }.address();
+        static const auto fadeUpdate = ::REL::Relocation<std::uintptr_t>{ ::REL::ID(126944) }.address();
+        static const auto worldUpdate = ::REL::Relocation<std::uintptr_t>{ ::REL::ID(147243) }.address();
+        static const auto modelVtable = ::REL::Relocation<std::uintptr_t>{ ::REL::ID(400534) }.address();
+        static const bool supported = [] {
+            const auto base = Util::GetStarfieldBase();
+            constexpr std::array<std::uint8_t, 15> prefix{
+                0x48,0x89,0x5C,0x24,0x10,0x48,0x89,0x74,0x24,0x18,0x57,0x48,0x83,0xEC,0x60 };
+            return base && nodeUpdate == base + 0x2BD21E0 && fadeUpdate == base + 0x2419B00 &&
+                worldUpdate == base + 0x2BD5000 && modelVtable == base + 0x4B2F298 &&
+                Util::IsReadableRange(fadeUpdate, prefix.size()) &&
+                std::memcmp(reinterpret_cast<const void*>(fadeUpdate), prefix.data(), prefix.size()) == 0;
+        }();
+        const auto update = NodeVirtual(r, root, 73 * sizeof(void*));
+        if (!supported || (update != nodeUpdate && update != fadeUpdate) ||
+            NodeVirtual(r, root, 79 * sizeof(void*)) != worldUpdate) {
+            return Fail(err, "owned visual update contract rejected");
+        }
+        // The actor rig adopts attached nodes and later stamps their world
+        // transforms from its own local buffer. Keep only this owned node's
+        // entry in sync; a scene-node-only update is overwritten next frame.
+        // Re-resolve on each change: attaching scene props can rebuild the map.
+        if (actorRoot && NodeVirtual(r, actorRoot, 73 * sizeof(void*)) == fadeUpdate) {
+            std::uintptr_t modelAddress{};
+            if (!GraphRead::Pointer(Addr(actorRoot) + 0x180, modelAddress)) return Fail(err, "actor model unreadable");
+            if (modelAddress) {
+                OwnedRigSync sync;
+                if (const auto* error = SyncOwnedRigLocal(modelAddress, modelVtable, root, sync)) return Fail(err, error);
+                if (sync.matched && std::abs(sync.before - sync.after) > 0.00001F) {
+                    REX::INFO("[Proxy] synchronized owned rig entry {}/{} scale {:.6f} -> {:.6f}",
+                        sync.index, sync.count, sync.before, sync.after);
+                }
+            }
+        }
+        ::RE::NiUpdateData data{};
+        data.flags = data.flags2 = data.flags3 = 0;
+        using Update = void (*)(::RE::NiAVObject*, ::RE::NiUpdateData*);
+        reinterpret_cast<Update>(update)(root, &data);
+        return true;
     }
 
     bool CreateEquippedHelmetVisual(::RE::TESBoundObject* helmet, ::RE::NiPointer<::RE::NiAVObject>& out, std::string* err)

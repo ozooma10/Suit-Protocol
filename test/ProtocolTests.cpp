@@ -3410,14 +3410,15 @@ namespace
                 else c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
             }
             CHECK(FindHelmetModelFit(alternate, fit.worn) == &fit);
-            CHECK(!FindHelmetModelFit(fit.ground, fit.worn, true));
+            // A distinct female mesh cannot inherit a measured male-path fit.
+            CHECK(!FindHelmetModelFit(fit.ground, "female/unverified.nif"));
             CHECK(!FindHelmetModelFit(fit.ground, "unknown.nif"));
             CHECK(!FindHelmetModelFit("unknown.nif", fit.worn));
             CHECK(!FindHelmetModelFit(std::filesystem::path{ fit.ground }.filename().string(), fit.worn));
         }
         CHECK(!FindHelmetModelFit("", ""));
-        CHECK(!FindHelmetModelFit("clothes/suitzero/spacesuit_suitzero_helmet_go.nif",
-            "clothes/suitzero/spacesuit_suitzero_helmet_m.nif"));
+        CHECK(!FindHelmetModelFit("clothes/spacesuit_suitzero/spacesuit_suitzero_helmet_go.nif",
+            "clothes/spacesuit_suitzero/spacesuit_suitzero_helmet_m.nif"));
         const auto& fit = fits.front();
         CHECK(FittedHelmetScene("suitprotocol.route.helmet.hold", &fit) ==
             "suitprotocol.route.helmet.hold.fit." + std::string{ fit.id });

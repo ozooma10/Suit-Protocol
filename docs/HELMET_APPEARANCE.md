@@ -7,8 +7,9 @@ requester is necessary: an actor requester produces a skeleton without geometry.
 
 The fix applies the native model/instance material operation to each
 private clone. It does not edit armor forms, materials, meshes, or OSF Animation.
-Only the existing verified male model pairs receive the operation; Mark I stays
-excluded. Custom scene packs retain their existing behavior.
+Only verified ground/worn model pairs receive the operation; the native
+sex-aware worn-model selector now permits matching female actors too. Mark I
+stays excluded. Custom scene packs retain their existing behavior.
 
 `HelmetAppearance.cpp` checks the current executable's Address Library mapping,
 function bytes and armor instance layout before calling. Inventory instance data
@@ -22,6 +23,12 @@ when the scene ends, is stopped, or the world resets.
 
 All original clips, transforms, attach/destroy frames, sounds and presentation
 cues are retained. The generated 95 fitted scenes inherit the appearance cues.
+
+The [subsequent variant/female baseline](HELMET_VARIANT_VALIDATION.md) covers the other
+30 male records and all 49 records on a female fixture. Male variant coverage is
+complete within this table. That build bypassed both model fitting and material
+restoration for female actors. The [female follow-up](FEMALE_HELMET_VALIDATION.md)
+fixes that guard and the stale world-transform problem behind missing hip props.
 
 ## Validation
 
@@ -63,6 +70,6 @@ The previous deployed payload is backed up at
 All 16 installed payload files were hash-verified against the build, and the
 existing installed profile was verified unchanged. The receipt is
 `build/helmet-appearance/deployment-20261020-154237/deployed-final.json`.
-The tested DLL remains installed in `C:\Modding\Starfield\MO2\mods\Suit Protocol`
-with SHA-256:
+That run tested the DLL in `C:\Modding\Starfield\MO2\mods\Suit Protocol`
+with SHA-256 (superseded by the female follow-up):
 `BF785EE7E49C33924CE4FFD27A7EC6B0702A9005D6EA6185410BDE5A2956944A`.

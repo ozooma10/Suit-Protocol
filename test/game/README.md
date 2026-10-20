@@ -1,5 +1,61 @@
 # Background deferral acceptance
 
+## Helmet variants and female fixture
+
+`Run-HelmetVariants.ps1` exercises an explicit JSON array of `formId`, `editorId`
+and verified male `fit` IDs. It refuses Mark I. Use the local survey manifest and
+`authoring/helmet-model-fits.json` to build that list; an EditorID must map to
+exactly one base-game armor record. Start a disposable session with
+`tools/Test-Arrival.ps1`, then run the scenario with `-CasesPath`, optional
+`-Skip`/`-Count`, `-Sex male|female`, and `-Automatic` for vanilla-preference
+driven cycles. The default exercises the manual removal/hold/stow/equip route.
+
+An idle orbit/zoom can invalidate visual comparisons. The private profile's
+`[Camera] bDisableAutoVanityMode=1` alone did not suppress it reliably. Through
+the native mailbox, set `cgf "Utility.SetINIBool" "bDisableAutoVanityMode:Camera" true`,
+then `cgf "Game.ForceThirdPerson"`. Establish the camera at player Z angle 60,
+wait one second, and issue unfrozen `tfc` once. Set player Z angle 240 and inspect
+a capture. `-FrontAngle`/`-StowAngle` allow different observed framing.
+Do not toggle it blindly between cases or use `tfc 1`, which freezes gameplay.
+The script records fresh endpoint dumps, fit selection, material calls, captures
+and native session state for each armor. A `pause-helmet-sweep` file in the run
+directory stops it between cases. Existing per-case evidence is never replaced.
+Use `-Tag` to retain a separate repeat and `-CaptureSettleSeconds` to inspect a
+later hip frame. Automatic observations must show preference exactly 1; the
+runner rejects a non-boolean stimulus instead of treating its capture as valid.
+Use `setav`, not `forceav`: a permanent AV modifier can produce preference 2
+when the plugin changes the base value. Reload the pinned save if that occurred.
+The runner unequips the requested form before each case so same-form repeats
+must rebuild and recolor their own hip clone. It checks the actual world scale
+after stow, in addition to the local visibility flag.
+
+For female runs, compile `HelmetVariantFixture.psc` by script name with its
+directory and extracted Papyrus sources in the import path. Stage the PEX only
+in the owned test output mod while the game is closed. Enable Papyrus logging
+and tracing only in the private profile, preserving the prior INI. Invoke
+`cgf "HelmetVariantFixture.RecordSex" "<label>"` before and after changing the
+disposable fixture. Its user log records native `ActorBase.GetSex()` (0 male,
+1 female). After observing 1, preserve the log and write `female-fixture.json`
+in the current run with `observedSex: 1` and the observed native `sessionId`.
+The scenario checks that evidence belongs to the current session.
+
+Female runs now expect the native selector to return a verified model pair and
+both fitted scenes to apply materials. `-ExpectLegacyFemale` is only for
+reproducing the older rejected-female baseline. A passing state test still
+requires separate rendered geometry/material review.
+
+`Run-HelmetVisibility.ps1 -CasesPath <representatives.json> -Sex female|male`
+temporarily selects the private automatic `instant` style through OSF Settings.
+It shows and hides the same clone twice per armor, verifies full/tiny world
+scales, captures both visible endpoints, and rejects any animation start or
+runtime error. It restores the previous style on exit; preserve the original
+private Settings file bytes and restore those after closing the game too.
+
+Remove the exact staged helper after the owned game exits, verify its hash
+against the staging receipt, and restore both private profile INIs.
+
+## Deferral scenarios
+
 The retired hair compression runners and probes live in Git history at
 commit `8b962df`, together with the compression build they require.
 

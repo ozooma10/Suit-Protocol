@@ -1,6 +1,7 @@
 #include "Integration/StarfieldRuntime.h"
 #include "Integration/PresentationPersistence.h"
 #include "Integration/HelmetAppearance.h"
+#include "Integration/HelmetModelSelection.h"
 
 #include "RE/B/BSScriptUtil.h"
 #include "RE/S/Script.h"
@@ -610,7 +611,7 @@ namespace SuitProtocol
         const auto* helmet = ResolveEquippedHelmet();
         const auto* player = RE::PlayerCharacter::GetSingleton();
         const auto* npc = player ? player->GetNPC() : nullptr;
-        if (!helmet || !npc || npc->IsFemale()) return nullptr;
+        if (!helmet || !npc) return nullptr;
         if (!ResolveProfile(helmet->formID).SupportsProxy()) return nullptr;
         // Custom scene packs do not have the generated prop corrections. Keep
         // their existing placement behavior instead of correcting only the hip.
@@ -628,7 +629,8 @@ namespace SuitProtocol
         for (const auto& entry : helmet->modelArray) {
             const auto* addon = entry.armorAddon;
             if (!addon) continue;
-            const char* worn = addon->bipedModel[0].model.c_str();
+            const auto* model = ResolveHelmetWornModel(addon, npc->IsFemale());
+            const char* worn = model ? model->model.c_str() : nullptr;
             const auto* candidate = worn ? FindHelmetModelFit(ground, worn) : nullptr;
             if (!candidate) continue;
             if (fit) return nullptr; // Multiple matching addons are ambiguous.
@@ -958,6 +960,15 @@ namespace SuitProtocol
         return true;
     }
 
+    bool StarfieldRuntime::RefreshProxyVisual()
+    {
+        FrameProfiler::Scope scope{ PerfZone::ProxyTransformUpdate };
+        std::string error;
+        if (OSF::RE::UpdateOwnedVisual(m_proxy.get(), m_proxyActorRoot.get(), &error)) return true;
+        REX::ERROR("[Proxy] visual update failed: {}", error);
+        return false;
+    }
+
     bool StarfieldRuntime::DetachProxy()
     {
         auto* parent = m_proxy ? OSF::RE::GetParent(m_proxy.get()) : nullptr;
@@ -1056,6 +1067,7 @@ namespace SuitProtocol
                 attachment.node, loading ? "loading" : "gameplay", profiler.Zone(PerfZone::ProxyAttach).totalMs - attachBefore,
                 nativeMs() - nativeBefore);
         }
+        if (!RefreshProxyVisual()) return false;
         m_proxyLocation = ProxyLocation::Stow;
         REX::DEBUG("[Proxy] helmet {:08X} placed on '{}' at ({:.3f}, {:.3f}, {:.3f}), scale {:.3f}", m_proxyHelmetForm, attachment.node,
             attachment.position[0], attachment.position[1], attachment.position[2], attachment.scale);
@@ -1081,6 +1093,7 @@ namespace SuitProtocol
         // A clone that never attached is not in the scene graph; there is nothing to hide.
         if (!m_proxy || m_proxyLocation != ProxyLocation::Stow) return;
         m_proxy->local.scale = kStashedProxyScale;
+        RefreshProxyVisual();
         m_proxyLocation = ProxyLocation::Stashed;
         REX::DEBUG("[Proxy] stashed helmet {:08X} in place (scale {})", m_proxyHelmetForm, kStashedProxyScale);
     }
@@ -1162,6 +1175,7 @@ namespace SuitProtocol
         }
         const float linear = (elapsedMs - holdMs) / settleMs;
         ApplyProxyTransform(InterpolateAttachment(profile.handoff, profile.stow, linear * linear * (3.0F - 2.0F * linear)));
+        RefreshProxyVisual();
     }
 
     void StarfieldRuntime::TickProxyMaintenance(bool loading)
@@ -1277,6 +1291,12 @@ namespace SuitProtocol
             if (const auto* addon = entry.armorAddon) {
                 REX::INFO("[Proxy] ARMA {:08X} '{}' slots {:#010x}; model[0]='{}', model[1]='{}'", addon->formID, addon->GetFormEditorID(),
                     addon->bipedModelData.bipedObjectSlots, addon->bipedModel[0].model.c_str(), addon->bipedModel[1].model.c_str());
+                const auto* player = RE::PlayerCharacter::GetSingleton();
+                const auto* npc = player ? player->GetNPC() : nullptr;
+                const auto* selected = npc ? ResolveHelmetWornModel(addon, npc->IsFemale()) : nullptr;
+                REX::INFO("[HelmetModel] ARMA {:08X} sex={} selected='{}' source={}", addon->formID,
+                    npc && npc->IsFemale() ? "female" : "male", selected ? selected->model.c_str() : "<unavailable>",
+                    selected == &addon->bipedModel[0] ? "model[0]" : selected == &addon->bipedModel[1] ? "model[1]" : "unknown");
             }
         }
         constexpr std::array kLocationNames{ "detached", "stow", "stashed" };

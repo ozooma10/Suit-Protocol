@@ -120,4 +120,9 @@ namespace OSF::RE
     // owns the returned reference; no exact refcount or base-form audit.
     // Main thread only.
     bool CreateEquippedHelmetVisual(::RE::TESBoundObject* helmet, ::RE::NiPointer<::RE::NiAVObject>& out, std::string* err = nullptr);
+
+    // Refresh only an owned clone after local placement/scale changes. Performs
+    // a full zero-time subtree update and synchronizes only the owned node's
+    // local entry when the actor rig has adopted it. No body bone writes.
+    bool UpdateOwnedVisual(::RE::NiAVObject* root, ::RE::NiAVObject* actorRoot, std::string* err = nullptr);
 }

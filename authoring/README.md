@@ -188,6 +188,9 @@ non-playable helmet records but excludes DLC, mod overrides, inherited models an
 object-mod model swaps. Use an xEdit manifest for a particular load order.
 Absent female model fields remain unspecified; their absence does not establish
 female runtime fallback behavior or prove male/female equivalence.
+The runtime now uses the separately verified native sex-aware ARMA selector;
+when that selector returns an existing measured path, the same geometry fit
+can apply. See [female validation](../docs/FEMALE_HELMET_VALIDATION.md).
 
 Survey statistics are weighted by armor record. Shared models therefore repeat
 in the headline numbers; use distinct model pairs when assessing geometric

@@ -44,9 +44,8 @@ namespace SuitProtocol
 
     std::span<const HelmetModelFit> HelmetModelFits() noexcept { return kHelmetModelFits; }
 
-    const HelmetModelFit* FindHelmetModelFit(std::string_view ground, std::string_view worn, bool female) noexcept
+    const HelmetModelFit* FindHelmetModelFit(std::string_view ground, std::string_view worn) noexcept
     {
-        if (female) return nullptr; // The source survey verified male model pairs only.
         for (const auto& fit : kHelmetModelFits) {
             if (SamePath(ground, fit.ground) && SamePath(worn, fit.worn)) return &fit;
         }

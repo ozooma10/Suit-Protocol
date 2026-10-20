@@ -42,6 +42,7 @@ namespace SuitProtocol
         ProxyAttachNative,
         ProxyDetachNative,
         HelmetInventoryScan,
+        ProxyTransformUpdate,
         Count
     };
 

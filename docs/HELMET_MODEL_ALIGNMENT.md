@@ -3,9 +3,12 @@
 Implemented 2026-10-20 on `hair-only-fade`. The native DLL and core suite build
 and pass. All 19 shipped corrections were checked against extracted vertices;
 maximum residual is **0.075095 mm**. Deployed to the local MO2 Suit Protocol mod
-and tested in game on 2026-10-20. The sampled geometry and native state checks
-passed; full visual acceptance remains open because Cydonia's carried and worn
-materials differ visibly during the swap.
+and tested in game on 2026-10-20. The initial sampled geometry and native state
+checks passed. The subsequent [appearance fix](HELMET_APPEARANCE.md) resolved
+Cydonia's carried/worn material mismatch and covered one armor per model pair.
+The broader [variant baseline](HELMET_VARIANT_VALIDATION.md) exposed female
+selection and stowed-visibility failures. The fixes and current native-harness
+acceptance are recorded in [female helmet validation](FEMALE_HELMET_VALIDATION.md).
 
 ## Selection and coverage
 
@@ -18,11 +21,13 @@ Different armor forms sharing the same verified pair receive the same correction
 The survey admits only standalone helmets. The runtime requires exactly one
 addon matching the full ground/worn pair, allowing separate caps and lights.
 CommonLib's slot fields read zero on live 1.16.244 armor forms, so runtime
-selection does not rely on those fields. The built-in table currently applies
-to male actors only. The survey did not establish female fallback geometry,
-so this change does not extend automatic
-coverage to those rigs. The existing Constellation form fallback and explicit
-user profiles retain their previous eligibility.
+selection does not rely on those fields. The runtime now calls the verified
+native sex-aware ARMA selector before looking up the pair. A female actor can
+use a measured pair when the engine selects that exact worn model, including
+its empty-female-field fallback. A distinct, unmeasured female model remains
+unsupported. No geometry equivalence is inferred from filenames or absent
+survey fields. The existing Constellation form fallback and explicit user
+profiles retain their previous eligibility.
 
 All eight approximate pairs remain outside the table, including Mark I, the
 child Explorer, Space Trucker, Recon, Va'ruun, Groundcrew, Crimson Fleet Charger

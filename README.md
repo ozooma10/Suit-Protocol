@@ -2,9 +2,9 @@
 
 Suit Protocol animates a helmet between head, hand, and hip while the real helmet
 stays equipped. Version 0.2.0 revives the prototype on current OSF Animation scenes
-and OSF Settings. The first acceptance target is the vanilla **Constellation Space
-Helmet**, in third person. Native and offline checks pass; fresh in-game visual
-acceptance is still required.
+and OSF Settings. Built-in alignment covers 19 verified model pairs in third
+person. Targeted native-harness checks and captures are recorded in
+[current status](docs/IMPLEMENTATION_STATUS.md), with their coverage and limits.
 
 ## Requirements
 
@@ -38,8 +38,10 @@ preference, including across save/load.
   Activating a load door holds pending removal through departure, and door
   fades suspend the wait. The destination's decision then takes over; returning
   outside cancels the removal while keeping the helmet on.
-- Automatic motion supports 19 verified male ground/worn model pairs, covering
-  49 surveyed base-game armor records, plus the existing Constellation fallback
+- Automatic motion supports 19 verified ground/worn model pairs, covering
+  49 surveyed base-game armor records. The native model selector resolves male
+  and female worn meshes before matching the measured pair. Coverage also
+  includes the existing Constellation fallback
   and explicit `profiles.json` entries. Mark I and other approximate fits remain
   excluded from the built-in table. Other helmets use the vanilla instant swap.
 - The **Toggle helmet** hotkey is still an override. It countermands motion in
@@ -118,9 +120,12 @@ See [model alignment](docs/HELMET_MODEL_ALIGNMENT.md) for coverage and limitatio
 
 For live fitting, opt into
 `proxy.profilesHotReload` in `settings.json`; it is off by default to avoid
-periodic file reads during play. Female fit validation, approximate/custom model
-fitting, ARMA model loading, instance materials, flashlight intent, and first-person presentation
-remain future work. Converted animation and sound credits are in `THIRD_PARTY.md`.
+periodic file reads during play. Matched helmet clones retain the equipped
+variant's materials. Distinct unmeasured female meshes, approximate/custom model
+fitting, broader OMOD skin coverage, flashlight intent and first-person
+presentation remain future work. See [female helmet validation](docs/FEMALE_HELMET_VALIDATION.md)
+for the model-selection and stowed-visibility follow-up. Converted animation and
+sound credits are in `THIRD_PARTY.md`.
 
 ## Build and deploy
 

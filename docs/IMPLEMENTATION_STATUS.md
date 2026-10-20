@@ -6,6 +6,25 @@ step 2, below). This is a local candidate, not a published release. Focused live
 performance/equipment/save-load testing passed below; full gameplay and motion
 presentation acceptance remain separate.
 
+## Female helmet and stowed-prop follow-up (2026-10-20)
+
+The candidate now resolves the actual native sex-dependent worn model before
+matching a measured fit. Matching female actors receive fitted scenes and clone
+materials. The owned hip clone's exact actor-rig entry is synchronized before
+refreshing its world transforms and render state, fixing the stale tiny scale
+behind missing stowed props. No body bones or fit geometry changed, and Mark I
+stays excluded.
+
+Build, core and Python checks passed; the fix is deployed. Native checks and
+visual review covered all 49 female automatic variants, then all 19 female
+manual/instant representatives after the rig fix. A costly memory-query guard
+was replaced with bounded guarded access. The final binary passed 16 targeted
+female/male animated and repeated instant cases with zero runtime errors;
+the helper averaged 0.0066–0.0181 ms across the four measured intervals.
+The owned game exited and temporary test files were restored. Exact build-by-build
+coverage and limits are tracked in [female helmet validation](FEMALE_HELMET_VALIDATION.md).
+The sections below retain the earlier builds' results.
+
 ## Per-model helmet alignment (2026-10-20)
 
 The local candidate now selects fitted scene variants for 19 exact male model
@@ -24,6 +43,18 @@ Mark I exclusion checks passed. That first run found Cydonia's carried/worn
 material mismatch; the follow-up below addresses it. See
 [deployment evidence and limits](HELMET_MODEL_ALIGNMENT.md#local-deployment-and-live-checks-2026-10-20).
 The other live evidence below predates this change.
+
+## Helmet variant and female baseline (2026-10-20)
+
+All 30 additional male armor records passed the native fitted cycle checks,
+bringing coverage to all 49 records in the 19 verified model pairs. The female
+fixture was confirmed by native `ActorBase.GetSex()`. Its 49 automatic cases
+select instant fallback for 48 records and the existing Constellation form
+fallback for one. Female model fitting and material restoration remain disabled;
+variant color loss is visible in captured props. Female presentation is not
+accepted. All 19 female manual representatives also reached idle through legacy
+scenes, with no fitted correction or material restoration. Findings are recorded in
+[helmet variant validation](HELMET_VARIANT_VALIDATION.md). Mark I stays excluded.
 
 ## Helmet clone appearance (2026-10-20)
 

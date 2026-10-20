@@ -108,6 +108,7 @@ namespace SuitProtocol
         const HelmetProfile& ResolveProfile(std::uint32_t formID) const;
         const HelmetModelFit* ResolveEquippedModelFit() const;
         void ApplyProxyTransform(const ProxyAttachment& attachment);
+        bool RefreshProxyVisual();
 
         bool EnsureProxy(bool loading = false);
         void AttachStowedProxy(bool loading = false);
