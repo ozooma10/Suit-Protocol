@@ -16,8 +16,14 @@ residual is 0.075095 mm. Mark I remains excluded after triangle-distance checks
 confirmed a local surface mismatch up to 20.45 mm. All other approximate pairs
 and unverified female fits remain outside the new table.
 
-See [implementation and limits](HELMET_MODEL_ALIGNMENT.md). This change has not
-been deployed or visually accepted; the live evidence below predates it.
+Deployed to local MO2 and tested through the native SFSE harness on Constellation,
+Cydonia and UC Pilot. Live testing exposed zero-valued CommonLib slot fields;
+selection now matches the unique complete model pair among addons. Fitted
+cycles, automatic Cydonia removal, held countermand, equipment interruption and
+Mark I exclusion checks passed. Sampled geometry looked aligned, but Cydonia's
+carried/worn material mismatch prevents full visual acceptance. See
+[deployment evidence and limits](HELMET_MODEL_ALIGNMENT.md#local-deployment-and-live-checks-2026-10-20).
+The other live evidence below predates this change.
 
 ## Hair fade timing refinement (2026-10-20)
 

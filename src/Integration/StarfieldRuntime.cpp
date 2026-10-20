@@ -566,7 +566,7 @@ namespace SuitProtocol
         const auto* helmet = ResolveEquippedHelmet();
         const auto* player = RE::PlayerCharacter::GetSingleton();
         const auto* npc = player ? player->GetNPC() : nullptr;
-        if (!helmet || !npc || npc->IsFemale() || helmet->bipedModelData.bipedObjectSlots != kHelmetSlotMask) return nullptr;
+        if (!helmet || !npc || npc->IsFemale()) return nullptr;
         if (!ResolveProfile(helmet->formID).SupportsProxy()) return nullptr;
         // Custom scene packs do not have the generated prop corrections. Keep
         // their existing placement behavior instead of correcting only the hip.
@@ -574,17 +574,23 @@ namespace SuitProtocol
                                   &m_settings.unsealHoldScene, &m_settings.helmetHoldScene }) {
             if (!IsFittedHelmetScene(*scene)) return nullptr;
         }
-        const RE::TESObjectARMA* shell{};
+        const char* ground = helmet->worldModels[0].model.c_str();
+        if (!ground) return nullptr;
+        const HelmetModelFit* fit{};
+        // The survey admits only standalone helmets. Match its complete pair
+        // among all addons, including helmets with separate caps/lights.
+        // CommonLib's biped slot fields read zero on the live 1.16.244 forms;
+        // they cannot identify the shell or validate this selection.
         for (const auto& entry : helmet->modelArray) {
             const auto* addon = entry.armorAddon;
-            if (!addon || !(addon->bipedModelData.bipedObjectSlots & kHelmetSlotMask)) continue;
-            if (shell) return nullptr; // Ambiguous addon selection is not a verified pair.
-            shell = addon;
+            if (!addon) continue;
+            const char* worn = addon->bipedModel[0].model.c_str();
+            const auto* candidate = worn ? FindHelmetModelFit(ground, worn) : nullptr;
+            if (!candidate) continue;
+            if (fit) return nullptr; // Multiple matching addons are ambiguous.
+            fit = candidate;
         }
-        if (!shell) return nullptr;
-        const char* ground = helmet->worldModels[0].model.c_str();
-        const char* worn = shell->bipedModel[0].model.c_str();
-        return ground && worn ? FindHelmetModelFit(ground, worn) : nullptr;
+        return fit;
     }
 
     RE::NiPointer<RE::NiAVObject> StarfieldRuntime::ResolvePlayerRoot() const

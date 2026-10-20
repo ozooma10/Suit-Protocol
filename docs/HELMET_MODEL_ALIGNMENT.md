@@ -2,8 +2,10 @@
 
 Implemented 2026-10-20 on `hair-only-fade`. The native DLL and core suite build
 and pass. All 19 shipped corrections were checked against extracted vertices;
-maximum residual is **0.075095 mm**. This candidate has not been deployed or
-visually accepted in game.
+maximum residual is **0.075095 mm**. Deployed to the local MO2 Suit Protocol mod
+and tested in game on 2026-10-20. The sampled geometry and native state checks
+passed; full visual acceptance remains open because Cydonia's carried and worn
+materials differ visibly during the swap.
 
 ## Selection and coverage
 
@@ -13,9 +15,12 @@ The table is keyed by both full model paths. Comparisons accept case, slash and
 optional `Data/Meshes/` prefix differences; matching filenames alone is insufficient.
 Different armor forms sharing the same verified pair receive the same correction.
 
-The runtime requires a standalone helmet and one unambiguous helmet-slot armor
-addon. The built-in table currently applies to male actors only. The survey did
-not establish female fallback geometry, so this change does not extend automatic
+The survey admits only standalone helmets. The runtime requires exactly one
+addon matching the full ground/worn pair, allowing separate caps and lights.
+CommonLib's slot fields read zero on live 1.16.244 armor forms, so runtime
+selection does not rely on those fields. The built-in table currently applies
+to male actors only. The survey did not establish female fallback geometry,
+so this change does not extend automatic
 coverage to those rigs. The existing Constellation form fallback and explicit
 user profiles retain their previous eligibility.
 
@@ -120,8 +125,63 @@ selected vertices.
 Packaging includes the generated scene file in its allowlist. Build alone does
 not deploy.
 
-Live acceptance should cover a large translation correction (Assault/Cydonia),
-an ordinary exact fit (UC Pilot), and Constellation: seated swap, hands during
-motion, hip pickup/drop, held-to-head countermand, interruptions and equipment
-changes. The common arm/finger animation does not adapt to different shell
-shapes, and the offline fit does not establish finger contact or hair clearance.
+## Local deployment and live checks (2026-10-20)
+
+Deployment used `xmake build -y suit-protocol-deploy`, with the previous complete
+mod backed up under `build/helmet-model-live/deployment-20261020-144635/before/`.
+The existing `profiles.json` was preserved. The final installed DLL has SHA-256
+`ACF4310C7BB81BCA184D868584685DF8C3E6DF300521706A6ACFF362B22F3A75`;
+the generated scene file has SHA-256
+`09797C503183655E248A3F554BFC6C9D0D2358C4CD8A061F0A25EDB3C948F32C`.
+`deployed-final.json` in that backup directory verifies the final payload against
+the source build and dist files.
+
+The owned local session used the private `Suit Protocol Arrival Testing` MO2
+profile, a fresh copy of the pinned QASmoke fixture, and a male player wearing
+the orange mining suit. Equipment changes, camera setup, animation requests and
+diagnostics used the SFSE harness's native command mailbox. Captures came from
+the harness's owned-process capture helper. Computer Use was briefly used for
+window discovery/foregrounding early in the run; it was unnecessary and was
+removed from the workflow. Future runs should use the native harness directly.
+
+The first live attempt exposed a selection bug: CommonLib's ARMO and ARMA slot
+fields returned zero, so the slot guard rejected all surveyed pairs. The runtime
+now requires exactly one complete ground/worn pair match among all addons.
+The DLL was rebuilt, core tests passed, and the revised payload was deployed
+before the fresh session below. The private-profile helper also now discovers
+the installed Address Library by the current executable version instead of a
+hardcoded mod folder name.
+
+| Check | Result |
+|---|---|
+| Constellation `001E2B17`, fit `bafccd400b70` | Fitted removal/equip completed; sampled head lift, held placement and seating aligned. |
+| Cydonia `0003B424`, fit `e2001f76ba3b` | Fitted removal/equip completed; sampled head/hand alignment and rear hip placement looked coherent. Automatic removal selected `head_to_stowed.fit.e2001f76ba3b` and completed without a new fallback. |
+| UC Pilot `0016640F`, fit `80ea4d14373a` | Fitted removal/equip completed; sampled head/hand placement, seating and rear hip position looked coherent. |
+| UC Pilot held countermand | Native state reached `helmetHold=true`; reversal selected `held_to_head.fit.80ea4d14373a` and ended sealed with no active/pending request or held helmet. |
+| Equipment change during removal | Unequipping UC Pilot before commit cancelled its scene and reconciled the replacement; hair alpha returned to 1 and no active/pending request remained. |
+| Mark I `0001754F` exclusion | `model alignment: none`, `fitted=false`, `NO_FITTED_PROFILE`; automatic hiding used the existing instant swap without starting a fitted scene. |
+
+**Open visual issue:** Cydonia's equipped yellow variant becomes a plain
+gray/white carried prop. Its seating capture includes a mottled overlap during
+the handoff, then the yellow worn appearance returns. The measured geometry
+correction does not copy the equipped instance's material treatment. This run
+does not establish when that appearance issue was introduced. The deployment
+is retained for review, but the run is recorded as `failed` for full visual
+acceptance rather than reporting a clean visual pass.
+
+Evidence is under
+`build/arrival-acceptance/artifacts/20261020-185037-344-SuitProtocolArrival/`.
+`helmet-alignment-results.json` records the focused checks. The run also includes
+payload hashes, native command receipts, state snapshots, logs and PNGs.
+Constellation removal frames are named `capture*.png` because the first capture
+script's name was overwritten when dot-sourcing the helper. The Cydonia removal
+burst timed out after publishing 11 of 16 requested frames; its saved frames
+and completed native scene are partial visual evidence, not a successful burst.
+Subsequent targeted eight-frame bursts completed. Both earlier launch attempts
+remain recorded separately. The owned game and MO2 launcher exited after testing.
+
+These are sampled checks on three models, one actor and one suit. They do not
+accept all 49 armor records, every camera angle, exact finger contact, hair
+clearance, or every interruption path. The common arm/finger animation does not
+adapt to different shell shapes. Full presentation acceptance still needs the
+Cydonia material issue resolved and broader visual review.
