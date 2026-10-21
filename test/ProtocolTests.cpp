@@ -3020,6 +3020,35 @@ namespace
         CHECK(arrival.Until(7) == 0.0);
     }
 
+    void TestFollowerRecoverySurvivesAnUnobservedLoadingPause()
+    {
+        FollowerDiscovery followers;
+        CHECK(followers.Complete(*followers.Poll(0), 0x5986, FollowerState::Following, 0));
+        CHECK(!followers.AwaitingRoster(0, true, false));
+        // No loading frames ran while a door transition blocked the drain.
+        CHECK(followers.Target(20) == 0);
+        CHECK(followers.AwaitingRoster(20, true, false));
+        CHECK(followers.AwaitingRoster(24.9, true, false));
+        CHECK(!followers.AwaitingRoster(25, true, false));
+        CHECK(!followers.AwaitingRoster(26, true, false)); // No indefinite renewal.
+        CHECK(followers.Complete(*followers.Poll(26), 0x5986, FollowerState::Following, 26));
+        CHECK(!followers.AwaitingRoster(26, true, false));
+        CHECK(followers.Target(26) == 0x5986);
+        CHECK(followers.AwaitingRoster(40, true, false));
+        CHECK(followers.Complete(*followers.Poll(40), 0x5986, FollowerState::Waiting, 40));
+        CHECK(!followers.AwaitingRoster(40, true, false));
+        CHECK(followers.Target(40) == 0);
+        CHECK(followers.AwaitingRoster(50, true, false));
+        CHECK(followers.Complete(*followers.Poll(50), 0, FollowerState::None, 50));
+        CHECK(!followers.AwaitingRoster(50, true, false));
+        CHECK(followers.AwaitingRoster(60, true, false));
+        CHECK(!followers.AwaitingRoster(60, false, false)); // Settings off is immediate.
+        followers.Reset();
+        CHECK(followers.AwaitingRoster(70, true, true));
+        CHECK(followers.AwaitingRoster(74, true, false));
+        CHECK(!followers.AwaitingRoster(75, true, false));
+    }
+
     void TestFollowerReportsExpireAndCannotCrossLoads()
     {
         FollowerDiscovery followers;
@@ -4137,6 +4166,7 @@ int main()
     Run("TestFrameProfilerResetClears", TestFrameProfilerResetClears);
     Run("TestHideValueReadsAreGuarded", TestHideValueReadsAreGuarded);
     Run("TestFollowerReportsExpireAndCannotCrossLoads", TestFollowerReportsExpireAndCannotCrossLoads);
+    Run("TestFollowerRecoverySurvivesAnUnobservedLoadingPause", TestFollowerRecoverySurvivesAnUnobservedLoadingPause);
     Run("TestSharedArrivalStaggersOnlyAutomaticRemoval", TestSharedArrivalStaggersOnlyAutomaticRemoval);
     Run("TestFollowerWaitDismissAndAmbiguityWithdrawSelection", TestFollowerWaitDismissAndAmbiguityWithdrawSelection);
     Run("TestAutomaticCompanionOwnershipSurvivesLoadUntilCleanup", TestAutomaticCompanionOwnershipSurvivesLoadUntilCleanup);

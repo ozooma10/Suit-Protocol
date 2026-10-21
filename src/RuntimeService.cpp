@@ -555,8 +555,8 @@ namespace SuitProtocol
         const bool enabled = m_settings.companionEnabled && m_settings.mode == BehaviorMode::Automatic;
         if (loading) {
             m_followers.Reset();
-            m_followerRecoveryUntil = nowSeconds + 5.0;
         } else if (enabled) PollFollower(nowSeconds);
+        const bool awaitingRoster = m_followers.AwaitingRoster(nowSeconds, enabled, loading);
         const auto target = enabled && !loading ? m_followers.Target(nowSeconds) : 0;
         if (target != m_lastFollowerTarget && m_followers.State(nowSeconds) != FollowerState::Unavailable) {
             REX::INFO("[Follower] active selection {:08X} -> {:08X}", m_lastFollowerTarget, target);
@@ -576,13 +576,10 @@ namespace SuitProtocol
         if (!m_companion) return;
         // Saved automatic ownership must be restored even when the actor is no
         // longer following. Cleanup finishes before a replacement can enroll.
-        bool awaitingRoster{};
         if (m_companion->Automatic() && !loading) {
-            awaitingRoster = enabled && m_followers.State(nowSeconds) == FollowerState::Unavailable &&
-                nowSeconds < m_followerRecoveryUntil;
             if (!awaitingRoster && (!enabled || target != m_companion->ActorFormID())) m_companion->RequestRelease();
         }
-        m_companion->Tick(nowSeconds, loading || awaitingRoster, animationAvailable, m_arrivalStagger);
+        m_companion->Tick(nowSeconds, loading || (m_companion->Automatic() && awaitingRoster), animationAvailable, m_arrivalStagger);
         if (m_companion->ReleaseComplete()) {
             if (m_companion->Automatic() && target == m_companion->ActorFormID()) m_suppressedCompanion = target;
             m_companionActorID.store(0, std::memory_order_release);

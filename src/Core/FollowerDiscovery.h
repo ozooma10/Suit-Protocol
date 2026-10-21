@@ -39,6 +39,24 @@ namespace SuitProtocol
             m_actor = 0;
             m_state = FollowerState::Unavailable;
             m_observedAt = -1.0e9;
+            m_recovering = false;
+        }
+        // The engine frame drain may stop for an entire door load: no loading
+        // tick is guaranteed. On its return, give the asynchronous query one
+        // bounded chance to refresh before withdrawing an existing selection.
+        // Repeated unavailable reports never extend this deadline; a confirmed
+        // wait, dismissal or replacement takes effect immediately.
+        bool AwaitingRoster(double now, bool enabled, bool loading)
+        {
+            if (!enabled || (!loading && State(now) != FollowerState::Unavailable)) {
+                m_recovering = false;
+                return false;
+            }
+            if (loading || !m_recovering) {
+                m_recovering = true;
+                m_recoveryUntil = now + 5.0;
+            }
+            return now < m_recoveryUntil;
         }
         FollowerState State(double now) const { return now - m_observedAt <= 3.0 ? m_state : FollowerState::Unavailable; }
         std::uint32_t Target(double now) const { return State(now) == FollowerState::Following ? m_actor : 0; }
@@ -52,5 +70,7 @@ namespace SuitProtocol
         double m_observedAt{ -1.0e9 };
         std::uint32_t m_actor{};
         FollowerState m_state{ FollowerState::Unavailable };
+        bool m_recovering{};
+        double m_recoveryUntil{};
     };
 }

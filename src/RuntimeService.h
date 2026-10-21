@@ -144,7 +144,6 @@ namespace SuitProtocol
         ArrivalStagger m_arrivalStagger;
         std::uint32_t m_lastFollowerTarget{};
         std::uint32_t m_suppressedCompanion{};
-        double m_followerRecoveryUntil{};
         double m_nextCompanionBindAt{};
         EnvironmentEvidenceTracker m_evidence;
         PlayerActivityTracker m_activity;
