@@ -55,11 +55,18 @@ implementation should account for actual NPC apparel visibility before claiming
 or animating a worn helmet. Do not treat the protocol's actor-value-derived
 `VisualSealed` as proof of visible NPC geometry.
 
+## User observation
+
+The user reported "No other obvious issue" when asked about Sarah's hand
+alignment, hair fade and hip placement during the watched cycles. This feedback
+applies to this Sarah/Constellation-helmet fixture; the indoor worn-helmet
+visibility failure remains open.
+
 ## Remaining limits
 
 This run does not accept exact hand contact, hair-fade timing, all outfit/helmet
 combinations, positional audio, death/wait/dismissal behavior, release while
 unloaded, or broad save/load coverage. The save was taken during active removal;
 it was not proven to land on a particular fade frame. The state checks above do
-not override the visible worn-helmet failure. User visual feedback is recorded
-separately when supplied.
+not override the visible worn-helmet failure. The user's observation above does
+not establish exact contact or fade timing, or coverage of other fixtures.
