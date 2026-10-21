@@ -148,7 +148,7 @@ namespace SuitProtocol
         std::unique_ptr<CompanionSession> m_companion;
         std::uint16_t m_companionLookupCountdown{};
         FollowerDiscovery m_followers;
-        ArrivalStagger m_arrivalStagger;
+        CompanionStagger m_companionStagger;
         std::uint32_t m_lastFollowerTarget{};
         std::uint32_t m_suppressedCompanion{};
         double m_nextCompanionBindAt{};

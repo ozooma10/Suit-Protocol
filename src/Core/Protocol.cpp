@@ -264,8 +264,12 @@ namespace SuitProtocol
             return;
         }
 
-        if (request.target == TargetState::Unsealed && NeedsCleanWindow(request, context) &&
-            context.nowSeconds < context.automaticUnsealAfter) return;
+        if (IsBreathable(m_environment) && NeedsCleanWindow(request, context) &&
+            context.nowSeconds < context.automaticTransitionAfter) {
+            // Presentation spacing is not time spent waiting on an actor blocker.
+            m_pendingSince = -1.0;
+            return;
+        }
 
         if (m_pendingSince < 0.0) m_pendingSince = context.nowSeconds;
         if (!CanStart(request, context)) {

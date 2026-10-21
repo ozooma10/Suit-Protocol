@@ -9,7 +9,7 @@
 #include "Core/HelmetPresentation.h"
 #include "Core/PresentationState.h"
 #include "Core/FollowerDiscovery.h"
-#include "Core/ArrivalStagger.h"
+#include "Core/CompanionStagger.h"
 #include "Core/SceneOwnership.h"
 #include "Core/PlayerActivityTracker.h"
 #include "Core/MotionDeferralTracker.h"
@@ -3375,45 +3375,110 @@ namespace
         CHECK(source.contains("function == REL::Offset(kGetActorValueRVA).address()"));
     }
 
-    void TestSharedArrivalStaggersOnlyAutomaticRemoval()
+    void TestSharedAutomaticMotionsStaggerByTargetAndCell()
     {
-        ArrivalStagger arrival;
-        Status player;
-        player.sceneHandle = 12;
-        player.active = Request{ .target = TargetState::Unsealed, .reason = RequestReason::ExternalPolicy };
-        arrival.Observe(10.0, 7, player);
-        CHECK(arrival.Until(7) == 10.8);
-        CHECK(arrival.Until(8) == 0.0);
-        arrival.Observe(10.5, 7, player);
-        CHECK(arrival.Until(7) == 10.8); // Holding a scene never extends the wait.
+        for (const auto target : { TargetState::Unsealed, TargetState::Sealed }) {
+            CompanionStagger stagger;
+            Status player;
+            player.sceneHandle = 12;
+            player.active = Request{ .target = target, .reason = target == TargetState::Sealed ?
+                RequestReason::AnticipatedExposure : RequestReason::ExternalPolicy };
+            stagger.Observe(10.0, 7, player);
+            CHECK(stagger.Until(7, target) == 12.0);
+            CHECK(stagger.Until(8, target) == 0.0);
+            CHECK(stagger.Until(7, TargetFor(!IsSealed(target))) == 0.0);
+            stagger.Observe(10.5, 7, player);
+            CHECK(stagger.Until(7, target) == 12.0);
 
+            FakeRuntime runtime;
+            Protocol protocol(runtime, ProtocolConfig{ .safeDwellSeconds = 0.0, .deferralTimeoutSeconds = 0.1 });
+            protocol.Reconcile(TargetFor(!IsSealed(target)));
+            protocol.Submit(*player.active);
+            protocol.Tick(Context{ .nowSeconds = 10.0, .environment = EnvironmentClass::Breathable,
+                .automaticTransitionAfter = stagger.Until(7, target) });
+            protocol.Tick(Context{ .nowSeconds = 11.9, .environment = EnvironmentClass::Breathable,
+                .automaticTransitionAfter = stagger.Until(7, target) });
+            CHECK(runtime.startedTransitions.empty());
+            CHECK(protocol.GetStatus().automaticFallbacks == 0);
+            protocol.Tick(Context{ .nowSeconds = 12.0, .environment = EnvironmentClass::Breathable,
+                .automaticTransitionAfter = stagger.Until(7, target) });
+            CHECK(runtime.startedTransitions.size() == 1);
+            CHECK(runtime.startedTransitions.back().target == target);
+
+            stagger.Reset();
+            CHECK(stagger.Until(7, target) == 0.0);
+            player.sceneHandle = 13;
+            player.active->reason = RequestReason::Manual;
+            stagger.Observe(40.0, 7, player);
+            CHECK(stagger.Until(7, target) == 0.0);
+        }
+    }
+
+    void TestStaggerBypassesManualInstantAndExposure()
+    {
+        for (const auto environment : { EnvironmentClass::Exposed, EnvironmentClass::Unknown }) {
+            FakeRuntime runtime;
+            Protocol protocol(runtime);
+            protocol.Reconcile(TargetState::Unsealed);
+            protocol.Submit({ .target = TargetState::Sealed, .reason = RequestReason::AnticipatedExposure });
+            protocol.Tick(Context{ .nowSeconds = 10.0, .environment = environment, .automaticTransitionAfter = 12.0 });
+            CHECK(runtime.startedTransitions.size() == 1);
+        }
+        for (const auto target : { TargetState::Unsealed, TargetState::Sealed }) {
+            for (const bool instant : { false, true }) {
+                FakeRuntime runtime;
+                Protocol protocol(runtime, ProtocolConfig{ .safeDwellSeconds = 0.0 });
+                protocol.Reconcile(TargetFor(!IsSealed(target)));
+                protocol.Submit({ .target = target,
+                    .reason = instant ? RequestReason::ExternalPolicy : RequestReason::Manual,
+                    .style = instant ? AnimationStyle::Instant : AnimationStyle::Full });
+                protocol.Tick(Context{ .nowSeconds = 10.0, .environment = EnvironmentClass::Breathable,
+                    .automaticTransitionAfter = 12.0 });
+                if (instant) CHECK(protocol.GetStatus().stable == target);
+                else CHECK(runtime.startedTransitions.size() == 1);
+            }
+        }
         FakeRuntime runtime;
-        Protocol protocol(runtime, ProtocolConfig{ .safeDwellSeconds = 0.0, .deferralTimeoutSeconds = 0.1 });
-        protocol.Reconcile(TargetState::Sealed);
-        protocol.Submit(*player.active);
-        protocol.Tick(Context{ .nowSeconds = 10.0, .environment = EnvironmentClass::Breathable, .automaticUnsealAfter = arrival.Until(7) });
-        protocol.Tick(Context{ .nowSeconds = 10.7, .environment = EnvironmentClass::Breathable, .automaticUnsealAfter = arrival.Until(7) });
-        CHECK(runtime.startedTransitions.empty());
-        CHECK(protocol.GetStatus().automaticFallbacks == 0);
-        protocol.Tick(Context{ .nowSeconds = 10.8, .environment = EnvironmentClass::Breathable, .automaticUnsealAfter = arrival.Until(7) });
-        CHECK(runtime.startedTransitions.size() == 1);
-
-        // A manual command stays responsive, and seals are never staggered.
-        protocol.Reconcile(TargetState::Sealed);
-        protocol.Submit(Request{ .target = TargetState::Unsealed, .reason = RequestReason::Manual });
-        protocol.Tick(Context{ .nowSeconds = 20.0, .environment = EnvironmentClass::Breathable, .automaticUnsealAfter = 21.0 });
-        CHECK(runtime.startedTransitions.size() == 2);
+        Protocol protocol(runtime);
         protocol.Reconcile(TargetState::Unsealed);
-        protocol.Submit(Request{ .target = TargetState::Sealed });
-        protocol.Tick(Context{ .nowSeconds = 30.0, .environment = EnvironmentClass::Exposed, .automaticUnsealAfter = 31.0 });
-        CHECK(runtime.startedTransitions.size() == 3);
+        protocol.Submit({ .target = TargetState::Sealed, .reason = RequestReason::UnsafeEnvironment,
+            .priority = Priority::Critical });
+        protocol.Tick(Context{ .nowSeconds = 10.0, .environment = EnvironmentClass::Breathable,
+            .automaticTransitionAfter = 12.0 });
+        CHECK(runtime.visualSealed && !protocol.GetStatus().active);
+    }
 
-        arrival.Reset();
-        CHECK(arrival.Until(7) == 0.0);
-        player.sceneHandle = 13;
-        player.active->reason = RequestReason::Manual;
-        arrival.Observe(40.0, 7, player);
-        CHECK(arrival.Until(7) == 0.0);
+    void TestDepartureCancellationDuringCompanionStagger()
+    {
+        FakeRuntime runtime;
+        Protocol protocol(runtime);
+        protocol.Reconcile(TargetState::Unsealed);
+        protocol.Submit({ .target = TargetState::Sealed, .reason = RequestReason::AnticipatedExposure });
+        protocol.Tick(Context{ .nowSeconds = 10.0, .environment = EnvironmentClass::Breathable,
+            .automaticTransitionAfter = 12.0 });
+        CHECK(protocol.GetStatus().pending && !protocol.GetStatus().active);
+        protocol.CancelAnticipatedExposure();
+        protocol.Tick(Ctx(13.0));
+        CHECK(runtime.startedTransitions.empty());
+        CHECK(!runtime.visualSealed && runtime.stowedHelmetVisible);
+    }
+
+    void TestStaggerDoesNotConsumeDeferralTimeout()
+    {
+        FakeRuntime runtime;
+        Protocol protocol(runtime, ProtocolConfig{ .safeDwellSeconds = 0.0, .deferralTimeoutSeconds = 1.0 });
+        protocol.Reconcile(TargetState::Sealed);
+        protocol.Submit({ .target = TargetState::Unsealed });
+        protocol.Tick(Context{ .nowSeconds = 9.0, .environment = EnvironmentClass::Breathable,
+            .deferral = DeferralReason::WeaponDrawn });
+        protocol.Tick(Context{ .nowSeconds = 9.5, .environment = EnvironmentClass::Breathable,
+            .deferral = DeferralReason::WeaponDrawn, .automaticTransitionAfter = 11.5 });
+        protocol.Tick(Context{ .nowSeconds = 11.5, .environment = EnvironmentClass::Breathable,
+            .deferral = DeferralReason::WeaponDrawn, .automaticTransitionAfter = 11.5 });
+        CHECK(protocol.GetStatus().pending && protocol.GetStatus().automaticFallbacks == 0);
+        protocol.Tick(Context{ .nowSeconds = 12.5, .environment = EnvironmentClass::Breathable,
+            .deferral = DeferralReason::WeaponDrawn });
+        CHECK(!protocol.GetStatus().pending && protocol.GetStatus().automaticFallbacks == 1);
     }
 
     void TestFollowerRecoverySurvivesAnUnobservedLoadingPause()
@@ -4579,7 +4644,10 @@ int main()
     Run("TestHideValueReadsAreGuarded", TestHideValueReadsAreGuarded);
     Run("TestFollowerReportsExpireAndCannotCrossLoads", TestFollowerReportsExpireAndCannotCrossLoads);
     Run("TestFollowerRecoverySurvivesAnUnobservedLoadingPause", TestFollowerRecoverySurvivesAnUnobservedLoadingPause);
-    Run("TestSharedArrivalStaggersOnlyAutomaticRemoval", TestSharedArrivalStaggersOnlyAutomaticRemoval);
+    Run("TestSharedAutomaticMotionsStaggerByTargetAndCell", TestSharedAutomaticMotionsStaggerByTargetAndCell);
+    Run("TestStaggerBypassesManualInstantAndExposure", TestStaggerBypassesManualInstantAndExposure);
+    Run("TestDepartureCancellationDuringCompanionStagger", TestDepartureCancellationDuringCompanionStagger);
+    Run("TestStaggerDoesNotConsumeDeferralTimeout", TestStaggerDoesNotConsumeDeferralTimeout);
     Run("TestFollowerWaitDismissAndAmbiguityWithdrawSelection", TestFollowerWaitDismissAndAmbiguityWithdrawSelection);
     Run("TestAutomaticCompanionOwnershipSurvivesLoadUntilCleanup", TestAutomaticCompanionOwnershipSurvivesLoadUntilCleanup);
     Run("TestPresentationOwnershipIsIndependentAcrossActorsAndLoads", TestPresentationOwnershipIsIndependentAcrossActorsAndLoads);

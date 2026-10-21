@@ -1,7 +1,7 @@
 #pragma once
 
 #include "Core/Protocol.h"
-#include "Core/ArrivalStagger.h"
+#include "Core/CompanionStagger.h"
 #include "Core/VanillaPresentation.h"
 #include "Core/MotionDeferralTracker.h"
 #include "Core/PlayerActivityTracker.h"
@@ -16,7 +16,7 @@ namespace SuitProtocol
     public:
         CompanionSession(const Settings& settings, bool verified, RE::Actor* actor, bool automatic = false);
         bool Initialize(bool restoring);
-        void Tick(double nowSeconds, bool loading, bool animationAvailable, const ArrivalStagger& arrival, std::uint32_t departureCell = 0);
+        void Tick(double nowSeconds, bool loading, bool animationAvailable, const CompanionStagger& stagger, std::uint32_t departureCell = 0);
         void RequestState(bool sealed);
         void EquipmentChanged();
         void OnSceneEvent(const OSF::API::OSFSceneEvent& event);

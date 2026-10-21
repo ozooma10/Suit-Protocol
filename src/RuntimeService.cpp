@@ -320,10 +320,10 @@ namespace SuitProtocol
             m_runtime->TickHairVisibility(loading);
         }
 
-        if (loading) m_arrivalStagger.Reset();
+        if (loading) m_companionStagger.Reset();
         else {
             auto* player = RE::PlayerCharacter::GetSingleton();
-            m_arrivalStagger.Observe(nowSeconds, player && player->parentCell ? player->parentCell->formID : 0, m_protocol->GetStatus());
+            m_companionStagger.Observe(nowSeconds, player && player->parentCell ? player->parentCell->formID : 0, m_protocol->GetStatus());
         }
         TickCompanion(nowSeconds, loading, animationAvailable);
         if (profiler.EndFrame() >= profiler.SpikeThresholdMs()) REX::INFO("[Perf] slow frame: {}", profiler.FormatLastFrame());
@@ -367,7 +367,7 @@ namespace SuitProtocol
         m_companionLookupCountdown = 0;
         m_followers.Reset();
         m_followerActorID.store(0, std::memory_order_release);
-        m_arrivalStagger.Reset();
+        m_companionStagger.Reset();
         m_departure.Reset();
         m_anticipatingDeparture = false;
         m_lastFollowerTarget = m_suppressedCompanion = 0;
@@ -613,7 +613,7 @@ namespace SuitProtocol
         if (m_companion->Automatic() && !loading) {
             if (!awaitingRoster && (!enabled || target != m_companion->ActorFormID())) m_companion->RequestRelease();
         }
-        m_companion->Tick(nowSeconds, loading || (m_companion->Automatic() && awaitingRoster), animationAvailable, m_arrivalStagger,
+        m_companion->Tick(nowSeconds, loading || (m_companion->Automatic() && awaitingRoster), animationAvailable, m_companionStagger,
             m_departure.Active(nowSeconds) ? m_departure.Cell() : 0);
         if (m_companion->ReleaseComplete()) {
             if (m_companion->Automatic() && m_companion->SuppressAutomaticRebind() && target == m_companion->ActorFormID())

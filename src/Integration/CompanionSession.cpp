@@ -19,7 +19,7 @@ namespace SuitProtocol
         return true;
     }
 
-    void CompanionSession::Tick(double nowSeconds, bool loading, bool animationAvailable, const ArrivalStagger& arrival, std::uint32_t departureCell)
+    void CompanionSession::Tick(double nowSeconds, bool loading, bool animationAvailable, const CompanionStagger& stagger, std::uint32_t departureCell)
     {
         if (m_released) return;
         if (loading || !m_runtime.ActorLoaded()) {
@@ -115,11 +115,12 @@ namespace SuitProtocol
         }
         m_runtime.MaintainHelmetPresentation();
         m_runtime.TickProxyMaintenance(false);
+        const auto pending = m_protocol.GetStatus().pending;
         m_protocol.Tick(Context{ .nowSeconds = nowSeconds, .environment = environment,
             .playerStable = !blocker, .inCombat = actor->combatController != nullptr,
             .automaticUnsealHeld = m_activity.AutomaticUnsealHeld(nowSeconds),
             .animationAvailable = animationAvailable, .deferral = deferral,
-            .automaticUnsealAfter = m_automatic ? arrival.Until(cell) : 0.0,
+            .automaticTransitionAfter = m_automatic && pending ? stagger.Until(cell, pending->target) : 0.0,
             .dialogue = blocker == InterruptReason::Dialogue });
         m_runtime.TickHairVisibility(false);
     }

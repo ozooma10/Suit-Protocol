@@ -132,8 +132,9 @@ namespace SuitProtocol
         bool animationAvailable{ true };
         bool loading{};
         DeferralReason deferral{ DeferralReason::None };
-        // Bounded coordination of automatic removals only; never delays seals.
-        double automaticUnsealAfter{};
+        // Matching automatic companion motion in breathable air only.
+        // Manual/instant motion and seals in exposed or unknown air bypass it.
+        double automaticTransitionAfter{};
         bool dialogue{};
     };
 
