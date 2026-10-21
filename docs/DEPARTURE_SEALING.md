@@ -83,6 +83,51 @@ both actors sealing before activation, look-away cancellation, cancellation
 during sealing, Manual mode, real exposed travel and normal indoor return.
 `Run-BreathableDeparture.ps1` separately requires a confirmed breathable result
 at the Lodge exit, continued targeting and both actors remaining unsealed.
-All eight departure groups pass on the final destination adapter; the broader
-companion regression matrix is being rerun. The first-person departure captures
-show the targeted exit and travelled cells, not either actor's visible helmet.
+All eight departure groups and all 21 existing companion regressions pass on
+the final native adapter. The copied exposed seed was reloaded before each
+different runner. No foreground activation or desktop input was used.
+
+| Runner | Passing groups |
+|---|---:|
+| Departure | 7 |
+| Breathable departure | 1 |
+| Held dialogue | 4 |
+| Companion lifecycle | 8 |
+| Follower / save-load | 9 |
+| Total | **29** |
+
+Final run: `build/companion-acceptance/artifacts/20261021-052056-559-SuitCompanion`,
+01:20-01:38 EDT on 2026-10-21, Starfield 1.16.244.0. Owned PID `40940`, creation
+FILETIME `134370336621445699`, harness session
+`E1FBA544-FC5F-4157-8680-F5FEB1AE3105`. Normal window close returned exit code
+zero; registered temporary MO2 directories were removed and the original save
+and sidecar hashes remained unchanged. Settings were isolated to the run's
+private values directory.
+
+The final runtime code is commit `24b0f35`; later commits change only tests and
+documentation. The run started at `d0422ab`, with the breathable-check slice
+committed as `d78e8f4` before the existing regression runners. Built and deployed
+DLL SHA-256 both equal
+`3DC85F27EB857EA06A2F72CE7785B124D8AF06075609D24CDE16F815A3E4C23E`.
+The regenerated/deployed departure PEX hash is
+`116A7C1349B1E4625BF1DFEF17D165EBF3BFFDC21613BD76049C4B2D81E0E374`;
+the native API PEX hash is
+`E2836DA5B0D869C538E98DBC6BF2B67C620EAAB2E54982F8BBFD1A75CBB2746A`.
+`payload.json`, individual runner results/logs, `acceptance-summary.json`,
+`events.jsonl` and `temporary-mo2.json` retain the evidence.
+
+The first-person departure captures establish the targeted exit and travelled
+cells. A later third-person capture, `departure-both-helmets-indoor-portrait.png`,
+shows both worn helmets indoors before activation with the Cydonia exit still
+targeted. Native readbacks confirm sealed presentation in the breathable source
+cell; Sarah was positioned beside the player for the portrait. An earlier
+angle-only third-person attempt faced away from the exit, produced no target,
+and is retained as inconclusive camera setup. Switching through first person
+aligned the camera and preserved the real exit target in third person.
+
+The other reviewed captures show held dialogue, both hip props after arrival
+and save/load, native outfit restoration after release, and both worn helmets
+outside after interrupted removal. Individual result files record occlusion
+and camera limits. These are static endpoint and native lifecycle checks;
+natural input, ship hatch coverage, continuous motion, audio and long sessions
+remain separate acceptance. Cockpit travel and open ramps remain outside scope.

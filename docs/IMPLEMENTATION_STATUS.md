@@ -17,9 +17,12 @@ Unknown destinations do not trigger anticipation, and travel is never blocked.
 The native build and regenerated scripts pass, with 117 core test groups.
 The built and locally deployed DLL SHA-256 is
 `3DC85F27EB857EA06A2F72CE7785B124D8AF06075609D24CDE16F815A3E4C23E`.
-Fresh final game acceptance is pending; the prior dialogue/lifecycle/follower
-passes below belong to the earlier build. See [departure sealing](DEPARTURE_SEALING.md)
-for the native destination evidence and background scenario.
+Fresh background acceptance passes all 29 groups: eight departure checks and
+all 21 dialogue/lifecycle/follower regressions. A third-person capture shows
+both worn helmets indoors before activation. The owned game exited normally
+with code zero and its temporary profile was removed. Natural input, ship
+hatches, continuous motion and audio remain separate acceptance. See
+[departure sealing](DEPARTURE_SEALING.md) for exact build and session evidence.
 
 ## Local rebuild and companion prototype (2026-10-20)
 
