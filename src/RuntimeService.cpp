@@ -289,7 +289,8 @@ namespace SuitProtocol
                 .automaticUnsealHeld = m_activity.AutomaticUnsealHeld(nowSeconds),
                 .animationAvailable = animationAvailable,
                 .loading = loading,
-                .deferral = deferral
+                .deferral = deferral,
+                .dialogue = blocker == InterruptReason::Dialogue
             });
         }
         if (const auto fallbacks = m_protocol->GetStatus().automaticFallbacks; fallbacks != m_loggedFallbacks) {
@@ -784,11 +785,11 @@ namespace SuitProtocol
         if (blocker == InterruptReason::Menu) m_protocolDiagnosticsFollowup = true;
 
         REX::INFO("[ProtocolDump] state phase={} stable={} desired={} visual={} environment={} source={} mode={} override={} active={} "
-            "helmetHold={} holdHandle={}", EnumName(status.phase, kPhaseNames), EnumName(status.stable, kTargetNames),
+            "helmetHold={} holdHandle={} dialogueHeld={}", EnumName(status.phase, kPhaseNames), EnumName(status.stable, kTargetNames),
             EnumName(status.desired, kTargetNames), EnumName(TargetFor(m_runtime->VisualSealed()), kTargetNames),
             EnumName(m_environmentClass, kEnvironmentNames), EnumName(m_environmentSource, kEnvironmentSourceNames),
             EnumName(m_settings.mode, kModeNames), status.manualOverride ? EnumName(*status.manualOverride, kTargetNames) : "NONE",
-            status.active.has_value(), status.holdingHelmet, status.helmetHoldSceneHandle);
+            status.active.has_value(), status.holdingHelmet, status.helmetHoldSceneHandle, status.dialogueHeld);
         for (const auto& [label, request] : { std::pair{ "active", &status.active }, std::pair{ "pending", &status.pending } }) {
             if (!*request) {
                 REX::INFO("[ProtocolDump] {}=NONE", label);

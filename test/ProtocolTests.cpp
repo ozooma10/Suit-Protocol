@@ -55,6 +55,18 @@ namespace
         std::vector<std::string> events;
         std::function<void(std::int32_t)> onHoldStart;
         std::function<void(std::int32_t)> onStop;
+        float sceneSpeed{ 1.0F };
+        bool failSpeedChange{};
+        std::vector<std::pair<std::int32_t, float>> speedChanges;
+
+        float SceneSpeed(std::int32_t) const override { return sceneSpeed; }
+        bool SetSceneSpeed(std::int32_t handle, float speed) override
+        {
+            if (failSpeedChange) return false;
+            speedChanges.emplace_back(handle, speed);
+            sceneSpeed = speed;
+            return true;
+        }
 
         bool VisualSealed() const override { return visualSealed; }
         float hairFade{ 1.0F };
@@ -966,6 +978,181 @@ namespace
         CHECK(runtime.stowedHelmetVisible);
     }
 
+
+    std::int32_t StartHeldRemoval(Protocol& protocol)
+    {
+        protocol.Reconcile(TargetState::Sealed);
+        protocol.Submit(Request{ .target = TargetState::Unsealed, .reason = RequestReason::Manual,
+            .priority = Priority::High });
+        protocol.Tick(Ctx(1.0));
+        const auto handle = protocol.GetStatus().sceneHandle;
+        CHECK(handle != 0);
+        protocol.OnCue(handle, "suitprotocol.transition.commit");
+        protocol.OnCue(handle, "suitprotocol.hold.enter");
+        return handle;
+    }
+
+    void TestDialogueKeepsHeldRemovalAndResumesOriginalSpeed()
+    {
+        FakeRuntime runtime;
+        Protocol protocol{ runtime };
+        const auto handle = StartHeldRemoval(protocol);
+        runtime.sceneSpeed = 0.75F;
+        protocol.Interrupt(InterruptReason::Dialogue);
+        CHECK(protocol.GetStatus().dialogueHeld);
+        CHECK(runtime.sceneSpeed == 0.0F);
+        CHECK(!runtime.visualSealed && !runtime.stowedHelmetVisible);
+        auto conversation = Ctx(20.0, false, false);
+        conversation.dialogue = true;
+        for (int i = 0; i < 5; ++i) {
+            protocol.Interrupt(InterruptReason::Dialogue);
+            protocol.Tick(conversation);
+        }
+        CHECK(runtime.speedChanges.size() == 1);
+        CHECK(protocol.GetStatus().sceneHandle == handle);
+        protocol.Tick(Ctx(21.0));
+        CHECK(!protocol.GetStatus().dialogueHeld);
+        CHECK(runtime.sceneSpeed == 0.75F);
+        CHECK(runtime.speedChanges.size() == 2);
+        protocol.OnCue(handle, "suitprotocol.hold.exit");
+        protocol.OnCue(handle, "suitprotocol.stow.handoff");
+        protocol.OnSceneEnd(handle, true);
+        CHECK(protocol.GetStatus().phase == Phase::Unsealed);
+        CHECK(runtime.stowedHelmetVisible);
+    }
+
+    void TestDialogueDoesNotFreezeRemovalBeforeTheHeldPose()
+    {
+        FakeRuntime runtime;
+        Protocol protocol{ runtime };
+        protocol.Reconcile(TargetState::Sealed);
+        protocol.Submit(Request{ .target = TargetState::Unsealed, .reason = RequestReason::Manual,
+            .priority = Priority::High });
+        protocol.Tick(Ctx(1.0));
+        protocol.Interrupt(InterruptReason::Dialogue);
+        CHECK(!protocol.GetStatus().active);
+        CHECK(protocol.GetStatus().pending);
+        CHECK(runtime.visualSealed);
+        CHECK(runtime.speedChanges.empty());
+        auto conversation = Ctx(2.0, false, false);
+        conversation.dialogue = true;
+        protocol.Tick(conversation);
+        CHECK(!protocol.GetStatus().active);
+        protocol.Tick(Ctx(3.0));
+        CHECK(protocol.GetStatus().active);
+    }
+
+    void TestDialogueHoldIsIndependentPerActorAndSupportsTheGesture()
+    {
+        FakeRuntime playerRuntime, companionRuntime;
+        Protocol player{ playerRuntime }, companion{ companionRuntime };
+        StartHeldRemoval(companion);
+        player.Reconcile(TargetState::Unsealed);
+        player.SetEnvironment(EnvironmentClass::Breathable);
+        CHECK(player.ToggleHelmetHold());
+        player.OnCue(player.GetStatus().helmetHoldSceneHandle, "suitprotocol.hold.enter");
+        player.Interrupt(InterruptReason::Dialogue);
+        CHECK(player.GetStatus().dialogueHeld);
+        CHECK(!companion.GetStatus().dialogueHeld);
+        CHECK(companionRuntime.sceneSpeed == 1.0F);
+        companion.Interrupt(InterruptReason::Dialogue);
+        player.Interrupt(InterruptReason::Combat);
+        CHECK(!player.GetStatus().dialogueHeld);
+        CHECK(playerRuntime.stowedHelmetVisible);
+        CHECK(companion.GetStatus().dialogueHeld);
+    }
+
+    void TestHardInterruptionsAndLoadDiscardDialogueOwnership()
+    {
+        for (const auto reason : { InterruptReason::Combat, InterruptReason::Hit, InterruptReason::WeaponDrawn,
+            InterruptReason::Furniture, InterruptReason::ExternalScene, InterruptReason::Menu,
+            InterruptReason::EquipmentChanged, InterruptReason::Loading, InterruptReason::CellChanged }) {
+            FakeRuntime runtime;
+            Protocol protocol{ runtime };
+            const auto handle = StartHeldRemoval(protocol);
+            protocol.Interrupt(InterruptReason::Dialogue);
+            protocol.Interrupt(reason);
+            CHECK(!protocol.GetStatus().dialogueHeld);
+            CHECK(!protocol.GetStatus().active);
+            CHECK(runtime.stowedHelmetVisible);
+            protocol.OnCue(handle, "suitprotocol.hold.enter");
+            protocol.OnSceneEnd(handle, true);
+            protocol.Tick(Ctx(3.0));
+            CHECK(runtime.speedChanges.size() == 1); // Never resume an ended scene.
+        }
+        FakeRuntime runtime;
+        Protocol protocol{ runtime };
+        const auto handle = StartHeldRemoval(protocol);
+        protocol.Interrupt(InterruptReason::Dialogue);
+        runtime.events.clear();
+        protocol.ResetForLoad();
+        protocol.OnSceneEnd(handle, true);
+        protocol.OnCue(handle, "suitprotocol.hold.exit");
+        CHECK(runtime.events.empty()); // No writes into the retired world.
+        CHECK(!protocol.GetStatus().dialogueHeld);
+    }
+
+    void TestDialoguePauseAndResumeFailuresSettleSafely()
+    {
+        for (bool failPause : { false, true }) {
+            FakeRuntime runtime;
+            Protocol protocol{ runtime };
+            StartHeldRemoval(protocol);
+            runtime.failSpeedChange = failPause;
+            protocol.Interrupt(InterruptReason::Dialogue);
+            if (!failPause) {
+                CHECK(protocol.GetStatus().dialogueHeld);
+                runtime.failSpeedChange = true;
+                protocol.Tick(Ctx(2.0));
+            }
+            CHECK(!protocol.GetStatus().dialogueHeld);
+            CHECK(!protocol.GetStatus().active);
+            CHECK(runtime.stowedHelmetVisible);
+            CHECK(!runtime.visualSealed);
+        }
+        FakeRuntime runtime;
+        Protocol protocol{ runtime };
+        StartHeldRemoval(protocol);
+        protocol.Interrupt(InterruptReason::Dialogue);
+        runtime.sceneSpeed = 1.5F; // Another writer resumed it.
+        protocol.Tick(Ctx(2.0));
+        CHECK(runtime.sceneSpeed == 1.5F);
+        CHECK(runtime.speedChanges.size() == 1);
+    }
+
+    void TestDialogueHeldSealAndExposureTakePrecedence()
+    {
+        for (bool exposure : { false, true }) {
+            FakeRuntime runtime;
+            Protocol protocol{ runtime };
+            StartHeldRemoval(protocol);
+            protocol.Interrupt(InterruptReason::Dialogue);
+            if (exposure) protocol.SetEnvironment(EnvironmentClass::Exposed);
+            protocol.Submit(Request{ .target = TargetState::Sealed, .reason = RequestReason::UnsafeEnvironment,
+                .priority = Priority::Critical, .style = AnimationStyle::Instant });
+            protocol.Tick(Ctx(2.0, exposure, false));
+            CHECK(!protocol.GetStatus().dialogueHeld);
+            CHECK(protocol.GetStatus().phase == Phase::Sealed);
+            CHECK(runtime.visualSealed && !runtime.stowedHelmetVisible);
+        }
+    }
+
+    void TestLateHeldExitAndSceneEndCannotLeaveDialoguePaused()
+    {
+        for (bool sceneEnd : { false, true }) {
+            FakeRuntime runtime;
+            Protocol protocol{ runtime };
+            const auto handle = StartHeldRemoval(protocol);
+            protocol.Interrupt(InterruptReason::Dialogue);
+            if (sceneEnd) protocol.OnSceneEnd(handle, true);
+            else protocol.OnCue(handle, "suitprotocol.hold.exit");
+            CHECK(!protocol.GetStatus().dialogueHeld);
+            CHECK(!protocol.GetStatus().active);
+            CHECK(runtime.stowedHelmetVisible);
+            protocol.Tick(Ctx(2.0));
+            CHECK(runtime.speedChanges.size() == 1);
+        }
+    }
 
     void TestHelmetHoldTogglesAndRestoresStow()
     {
@@ -4111,6 +4298,13 @@ int main()
     Run("TestCountermandAfterHeldDwellUsesHipPickup", TestCountermandAfterHeldDwellUsesHipPickup);
     Run("TestSynchronousStartEventsReplayAfterHandleBinding",
         TestSynchronousStartEventsReplayAfterHandleBinding);
+    Run("TestDialogueKeepsHeldRemovalAndResumesOriginalSpeed", TestDialogueKeepsHeldRemovalAndResumesOriginalSpeed);
+    Run("TestDialogueDoesNotFreezeRemovalBeforeTheHeldPose", TestDialogueDoesNotFreezeRemovalBeforeTheHeldPose);
+    Run("TestDialogueHoldIsIndependentPerActorAndSupportsTheGesture", TestDialogueHoldIsIndependentPerActorAndSupportsTheGesture);
+    Run("TestHardInterruptionsAndLoadDiscardDialogueOwnership", TestHardInterruptionsAndLoadDiscardDialogueOwnership);
+    Run("TestDialoguePauseAndResumeFailuresSettleSafely", TestDialoguePauseAndResumeFailuresSettleSafely);
+    Run("TestDialogueHeldSealAndExposureTakePrecedence", TestDialogueHeldSealAndExposureTakePrecedence);
+    Run("TestLateHeldExitAndSceneEndCannotLeaveDialoguePaused", TestLateHeldExitAndSceneEndCannotLeaveDialoguePaused);
     Run("TestHelmetHoldTogglesAndRestoresStow", TestHelmetHoldTogglesAndRestoresStow);
     Run("TestSealBeforeHeldUsesStowedRoute", TestSealBeforeHeldUsesStowedRoute);
     Run("TestHelmetHoldRejectsSealedStateAndFailedStart",

@@ -3,6 +3,7 @@
 #include "Integration/HelmetAppearance.h"
 #include "Integration/HelmetModelSelection.h"
 #include "Integration/CompanionApparel.h"
+#include "Integration/OSFEngineAPI.h"
 
 #include "RE/B/BSScriptUtil.h"
 #include "RE/S/Script.h"
@@ -530,6 +531,23 @@ namespace SuitProtocol
         return EngineMutationBlocked() || !GetActor() || IsMenuOpen("LoadingMenu");
     }
 
+    float StarfieldRuntime::SceneSpeed(std::int32_t handle) const
+    {
+        auto* actor = GetActor();
+        const auto* engine = OSF::API::RequestEngineAPI();
+        if (EngineMutationBlocked() || !handle || !actor || !m_osf || !engine ||
+            m_osf->GetSceneForActor(actor) != handle) return -1.0F;
+        return engine->GetSceneSpeed(handle);
+    }
+
+    bool StarfieldRuntime::SetSceneSpeed(std::int32_t handle, float speed)
+    {
+        const auto* engine = OSF::API::RequestEngineAPI();
+        if (!engine || SceneSpeed(handle) < 0.0F || !engine->SetSceneSpeed(handle, speed)) return false;
+        REX::INFO("[DialogueHold {:08X}] scene={} speed={:.3f}", ActorFormID(), handle, speed);
+        return true;
+    }
+
     std::optional<InterruptReason> StarfieldRuntime::TransitionBlocker(std::int32_t ownSceneHandle)
     {
         auto* actor = GetActor();
@@ -537,7 +555,6 @@ namespace SuitProtocol
         // Treat that interval as unavailable for presentation, without treating
         // a screen fade as a world reset or dropping the committed helmet state.
         if (!actor || IsLoading() || IsMenuOpen("FaderMenu") || !ResolveActorRoot()) return InterruptReason::Loading;
-        if (IsMenuOpen("DialogueMenu")) return InterruptReason::Dialogue;
         auto* main = RE::Main::GetSingleton();
         if ((main && main->isGameMenuPaused) || IsMenuOpen("Console") || IsMenuOpen("PhotoModeMenu")) return InterruptReason::Menu;
         if (actor->IsDead()) return InterruptReason::ExternalScene;
@@ -545,7 +562,6 @@ namespace SuitProtocol
 
         auto* process = actor->currentProcess;
         if (!process || !process->high || !process->middleHigh) return InterruptReason::Loading;
-        if (process->high->dialoguewithPlayer) return InterruptReason::Dialogue;
         if (process->middleHigh->currentFurniture || process->middleHigh->occupiedFurniture) return InterruptReason::Furniture;
         // 1.16.244 Papyrus IsWeaponDrawn (RVA 1FD1490) reads actor+FC:
         // (actorState2 & 7) >= 3. The AI alert flag misses a drawn weapon
@@ -556,6 +572,9 @@ namespace SuitProtocol
             const auto scene = osf->GetSceneForActor(actor);
             if (scene != 0 && scene != ownSceneHandle) return InterruptReason::ExternalScene;
         }
+        // Dialogue may retain an existing held pose. Hard blockers must win
+        // when they overlap it, including combat, weapon draw and furniture.
+        if (IsMenuOpen("DialogueMenu") || process->high->dialoguewithPlayer) return InterruptReason::Dialogue;
         return std::nullopt;
     }
 

@@ -105,7 +105,8 @@ namespace SuitProtocol
             .playerStable = !blocker, .inCombat = actor->combatController != nullptr,
             .automaticUnsealHeld = m_activity.AutomaticUnsealHeld(nowSeconds),
             .animationAvailable = animationAvailable, .deferral = deferral,
-            .automaticUnsealAfter = m_automatic ? arrival.Until(cell) : 0.0 });
+            .automaticUnsealAfter = m_automatic ? arrival.Until(cell) : 0.0,
+            .dialogue = blocker == InterruptReason::Dialogue });
         m_runtime.TickHairVisibility(false);
     }
 
@@ -164,10 +165,10 @@ namespace SuitProtocol
     {
         const auto status = m_protocol.GetStatus();
         const auto* actor = m_runtime.GetActor();
-        REX::INFO("[Companion {:08X}] phase={} desired={} scene={} hold={} loaded={} fitted={} reconcile={} releasing={} automatic={} cell={:08X} fallbacks={}",
+        REX::INFO("[Companion {:08X}] phase={} desired={} scene={} hold={} loaded={} fitted={} reconcile={} releasing={} automatic={} cell={:08X} fallbacks={} holdingHelmet={} dialogueHeld={}",
             ActorFormID(), static_cast<int>(status.phase), static_cast<int>(status.desired), status.sceneHandle,
             status.helmetHoldSceneHandle, m_runtime.ActorLoaded(), m_runtime.EquippedHelmetFitted(), m_needsReconcile, m_releasing, m_automatic,
-            actor && actor->parentCell ? actor->parentCell->formID : 0, status.automaticFallbacks);
+            actor && actor->parentCell ? actor->parentCell->formID : 0, status.automaticFallbacks, status.holdingHelmet, status.dialogueHeld);
         m_runtime.LogHelmetDiagnostics();
     }
 }

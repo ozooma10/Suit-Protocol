@@ -134,6 +134,7 @@ namespace SuitProtocol
         DeferralReason deferral{ DeferralReason::None };
         // Bounded coordination of automatic removals only; never delays seals.
         double automaticUnsealAfter{};
+        bool dialogue{};
     };
 
     struct ProtocolConfig
@@ -162,6 +163,7 @@ namespace SuitProtocol
         std::optional<TargetState> manualOverride;
         // Automatic requests that yielded to the vanilla instant swap.
         std::uint32_t automaticFallbacks{};
+        bool dialogueHeld{};
     };
 
     constexpr Priority DefaultPriority(RequestReason reason)

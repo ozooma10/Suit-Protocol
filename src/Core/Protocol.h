@@ -70,6 +70,8 @@ namespace SuitProtocol
         void Restore(const Snapshot& snapshot);
         void Abort(bool forceDesired, bool preserveHelmetHandoff = false);
         void EndHelmetHold(bool restoreStow);
+        bool HoldForDialogue();
+        void ForgetDialogueHold(std::int32_t handle);
 
         IRuntime& m_runtime;
         ProtocolConfig m_config;
@@ -91,5 +93,7 @@ namespace SuitProtocol
         std::optional<TargetState> m_manualOverride;
         std::vector<DeferredSceneEvent> m_deferredSceneEvents;
         bool m_sceneStartInProgress{};
+        std::int32_t m_dialogueSceneHandle{};
+        float m_dialogueResumeSpeed{ 1.0F };
     };
 }

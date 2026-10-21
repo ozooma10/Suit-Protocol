@@ -1,5 +1,7 @@
 #include "Core/Protocol.h"
 
+#include <cmath>
+
 namespace SuitProtocol
 {
     Protocol::Protocol(IRuntime& runtime, ProtocolConfig config) : m_runtime(runtime), m_config(config) {}
@@ -208,6 +210,18 @@ namespace SuitProtocol
         if (!IsBreathable(m_environment) || !context.playerStable) m_safeSince = -1.0;
         else if (m_safeSince < 0.0) m_safeSince = context.nowSeconds;
 
+        if (m_dialogueSceneHandle && !context.dialogue) {
+            const auto handle = std::exchange(m_dialogueSceneHandle, 0);
+            // Restore only a pause we still own. An externally changed speed
+            // belongs to its writer. Failure settles instead of leaving a prop
+            // permanently frozen in hand.
+            const auto speed = m_runtime.SceneSpeed(handle);
+            if (!context.playerStable || !context.animationAvailable || !std::isfinite(speed) || speed < 0.0F ||
+                (speed == 0.0F && !m_runtime.SetSceneSpeed(handle, m_dialogueResumeSpeed))) {
+                Interrupt(InterruptReason::ExternalScene);
+            }
+        }
+
         if (m_active || !m_pending) return;
         const Request request = *m_pending;
         if (request.target == m_stable) {
@@ -330,6 +344,12 @@ namespace SuitProtocol
             holding = false;
             m_runtime.BeginStowedHelmetHandoff();
         }
+        // A queued stage-exit cue may arrive after the dialogue pause request.
+        // Never preserve a pose once it has left the authored held window.
+        if (m_dialogueSceneHandle == sceneHandle && !holding) {
+            Interrupt(InterruptReason::ExternalScene);
+            return;
+        }
         // The hold pose never owns the worn helmet or scalp hair.
         if (hold) return;
 
@@ -377,6 +397,7 @@ namespace SuitProtocol
             m_deferredSceneEvents.push_back({ .sceneHandle = sceneHandle, .sceneEnd = true, .runtimeSucceeded = runtimeSucceeded });
             return;
         }
+        ForgetDialogueHold(sceneHandle);
         if (m_helmetHoldSceneHandle && m_helmetHoldSceneHandle == sceneHandle) {
             m_helmetHoldSceneHandle = 0;
             m_helmetHoldEntered = false;
@@ -402,6 +423,7 @@ namespace SuitProtocol
     {
         if (!m_active) return;
         const auto interrupted = *std::exchange(m_active, std::nullopt);
+        ForgetDialogueHold(interrupted.sceneHandle);
         m_runtime.StopTransition(interrupted.sceneHandle);
 
         const auto& request = interrupted.request;
@@ -414,6 +436,7 @@ namespace SuitProtocol
     {
         if (!m_helmetHoldSceneHandle) return;
         const auto handle = std::exchange(m_helmetHoldSceneHandle, 0);
+        ForgetDialogueHold(handle);
         m_helmetHoldEntered = false;
         if (restoreStow && m_stable == TargetState::Unsealed) m_runtime.SetStowedHelmetVisible(true);
         m_runtime.StopTransition(handle);
@@ -421,6 +444,7 @@ namespace SuitProtocol
 
     void Protocol::Interrupt(InterruptReason reason, bool forceDesired)
     {
+        if (reason == InterruptReason::Dialogue && !forceDesired && HoldForDialogue()) return;
         m_runtime.SetHairFade(1.0F, kHairFadeInSeconds);
         EndHelmetHold(true);
         // Transient blockers retry the same motion; world and equipment changes do not.
@@ -435,6 +459,26 @@ namespace SuitProtocol
         if (retry) Queue(std::move(*retry));
     }
 
+    bool Protocol::HoldForDialogue()
+    {
+        if (!IsBreathable(m_environment) || m_runtime.VisualSealed()) return false;
+        const auto handle = m_active && m_active->committed && m_active->holdingHelmet &&
+            m_active->request.target == TargetState::Unsealed ? m_active->sceneHandle :
+            (m_helmetHoldEntered ? m_helmetHoldSceneHandle : 0);
+        if (!handle) return false;
+        if (m_dialogueSceneHandle == handle) return true;
+        const auto speed = m_runtime.SceneSpeed(handle);
+        if (!std::isfinite(speed) || speed <= 0.0F || !m_runtime.SetSceneSpeed(handle, 0.0F)) return false;
+        m_dialogueSceneHandle = handle;
+        m_dialogueResumeSpeed = speed;
+        return true;
+    }
+
+    void Protocol::ForgetDialogueHold(std::int32_t handle)
+    {
+        if (m_dialogueSceneHandle == handle) m_dialogueSceneHandle = 0;
+    }
+
     void Protocol::ResetForLoad()
     {
         m_active.reset();
@@ -444,6 +488,7 @@ namespace SuitProtocol
         m_helmetHoldEntered = false;
         m_deferredSceneEvents.clear();
         m_sceneStartInProgress = false;
+        m_dialogueSceneHandle = 0;
         m_environment = EnvironmentClass::Unknown;
         m_safeSince = -1.0;
         m_pendingSince = -1.0;
@@ -499,7 +544,8 @@ namespace SuitProtocol
             .holdingHelmet = m_helmetHoldEntered,
             .pending = m_pending,
             .manualOverride = m_manualOverride,
-            .automaticFallbacks = m_automaticFallbacks
+            .automaticFallbacks = m_automaticFallbacks,
+            .dialogueHeld = m_dialogueSceneHandle != 0
         };
         if (m_active) {
             status.active = m_active->request;
