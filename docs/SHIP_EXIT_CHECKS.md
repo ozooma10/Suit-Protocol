@@ -40,6 +40,37 @@ production sources. No production payload was changed. The owned game closed
 normally with exit code zero, all four owned MO2 directories were cleaned up,
 and the original save and cosave hashes remained unchanged.
 
+## Safe hatch follow-up (2026-10-21)
+
+Run `20261021-204415-840-SuitCompanion`, result
+`165225-safe-hatch-Breathable.json`, passed actual Frontier hatch activation
+and travel to New Atlantis with Sarah following. Both actors began in
+`04100136`, arrived in `NewAtlantisSpaceport03` (`000125AC`), and remained
+unsealed through the fade and another three seconds. No sealing scene or
+departure anticipation started. No environment override or companion relocation
+was used. The inspected capture shows the bareheaded player outside under the
+ship; Sarah's result is native state evidence.
+
+The earlier approach attempts are retained separately. Two failed the geometric
+clearance assertion; a closer endpoint obtained clear LOS but never armed the
+continuous approach. Recorded native position samples advanced at roughly one
+second intervals, beyond the policy's 0.75-second maximum sample gap. This is
+not safe-destination approach acceptance. The travel-only pass deliberately
+skips that claim. The docking attempt also remains failed: the surveyed
+`ShipCockpitHatchDbl1` was not the docking exit, and the player had become
+seated while establishing the fixture. Neither failed setup justifies changing
+production sealing behavior.
+
+The test DLL was
+`02D4D1900101FB8C9D1093FA27A0380C1B3B915A238E9B5133CAE1CD8869624A`;
+its only new native code was test-gated door discovery. Production logic and
+the existing deployed DLL were unchanged. The game closed with exit code zero
+and all four owned MO2 directories were removed. The next docking check needs
+the vanilla player-ship docking-port collection instead of ordinary door records.
+Helpers for that survey, another hull and safe-exit reload checks were prepared
+but remain uncommitted and live-unverified. A new OSF Intimacy production run
+acquired the shared runner before the next launch; it was left undisturbed.
+
 ## Cockpit Exit Ship (2026-10-21)
 
 ### Companion follow-up
