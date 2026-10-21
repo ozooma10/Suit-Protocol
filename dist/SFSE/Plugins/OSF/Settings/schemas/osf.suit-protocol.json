@@ -3,6 +3,15 @@
   "title": "Suit Protocol",
   "description": "Animated helmet handling that performs vanilla's helmet visibility, with a manual override.",
   "groups": {
+    "Companion": [
+      {
+        "key": "companion.enabled",
+        "type": "bool",
+        "default": true,
+        "label": "Animate the active companion",
+        "hint": "In Automatic mode, one active human companion with a supported helmet follows their own environment. Waiting or dismissal restores their normal outfit."
+      }
+    ],
     "Helmet control": [
       {
         "key": "mode",

@@ -2353,6 +2353,7 @@ namespace
         // control, and Smart mode's own seal/unseal rules were retired with it.
         const std::vector<std::string> expectedKeys{
             "mode",
+            "companion.enabled",
             "animation.manualStyle",
             "behavior.deferralTimeoutSeconds",
             "behavior.combatUnsealHoldSeconds",

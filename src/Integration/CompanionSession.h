@@ -1,16 +1,19 @@
 #pragma once
 
 #include "Core/Protocol.h"
+#include "Core/VanillaPresentation.h"
+#include "Core/MotionDeferralTracker.h"
+#include "Core/PlayerActivityTracker.h"
 #include "Integration/StarfieldRuntime.h"
 
 namespace SuitProtocol
 {
-    // First companion milestone: explicitly bound, independent manual motion.
+    // One independent actor, selected automatically or explicitly for diagnostics.
     // All entry points run in the engine frame drain, including scene callbacks.
     class CompanionSession
     {
     public:
-        CompanionSession(const Settings& settings, bool verified, RE::Actor* actor);
+        CompanionSession(const Settings& settings, bool verified, RE::Actor* actor, bool automatic = false);
         bool Initialize(bool restoring);
         void Tick(double nowSeconds, bool loading, bool animationAvailable);
         void RequestState(bool sealed);
@@ -19,6 +22,7 @@ namespace SuitProtocol
         void ApplySettings(const LiveSettings& settings);
         void RequestRelease() { m_releasing = true; }
         bool ReleaseComplete() const { return m_released; }
+        bool Automatic() const { return m_automatic; }
         void DiscardRetiredWorld();
         std::uint32_t ActorFormID() const { return m_runtime.ActorFormID(); }
         void Dump() const;
@@ -27,6 +31,13 @@ namespace SuitProtocol
         StarfieldRuntime m_runtime;
         Protocol m_protocol;
         AnimationStyle m_style;
+        AnimationStyle m_automaticStyle;
+        double m_combatHoldSeconds{};
+        VanillaPresentationObserver m_vanilla;
+        MotionDeferralTracker m_motion;
+        PlayerActivityTracker m_activity;
+        bool m_automatic{};
+        bool m_adopted{};
         std::uint32_t m_cell{};
         bool m_needsReconcile{ true };
         bool m_unavailable{};

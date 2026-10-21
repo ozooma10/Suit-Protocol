@@ -36,8 +36,12 @@ int Function GetPhase() Global Native
 
 ; Opt-in one-companion prototype. aiActorFormID is the actor reference, not its base.
 ; Returns command acceptance only; inspect DebugDumpCompanion/logs for completion.
-; Start with a loaded human wearing the fitted Constellation helmet. No follower discovery.
+; Start with a loaded human wearing a fitted helmet. Explicit bindings stay manual.
 bool Function DebugBindCompanion(int aiActorFormID) Global Native
 bool Function DebugRequestCompanionState(int aiActorFormID, bool abSealed) Global Native
 Function DebugReleaseCompanion(int aiActorFormID) Global Native
 Function DebugDumpCompanion() Global Native
+
+; Internal read-only follower snapshot: 0 none, 1 following, 2 waiting, 3 unavailable.
+; Only a current native-issued request token is accepted.
+Function ReportFollower(int aiToken, int aiActorFormID, int aiState) Global Native

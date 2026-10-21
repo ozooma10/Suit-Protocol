@@ -45,6 +45,7 @@ namespace SuitProtocol
         };
 
         const std::array kSettings{
+            Setting{ "companion.enabled", [](const Json& value, LiveSettings& settings) { return ReadBool(value, settings.companionEnabled); } },
             Setting{ "mode", [](const Json& value, LiveSettings& settings) { return ReadEnum(value, settings.mode, ParseBehaviorMode); } },
             Setting{ "behavior.combatUnsealHoldSeconds", [](const Json& value, LiveSettings& settings) { return ReadNumber(value, settings.combatUnsealHoldSeconds, 0.0, 15.0); } },
             Setting{ "behavior.deferralTimeoutSeconds", [](const Json& value, LiveSettings& settings) { return ReadNumber(value, settings.protocol.deferralTimeoutSeconds, 1.0, 30.0); } },

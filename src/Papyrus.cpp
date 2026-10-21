@@ -103,6 +103,12 @@ namespace SuitProtocol::Papyrus
         {
             RuntimeService::Get().QueueCompanion(RuntimeService::CompanionAction::Release, actorID);
         }
+
+        void ReportFollower(VM&, std::uint32_t, std::monostate, std::int32_t token, std::uint32_t actor, std::int32_t state)
+        {
+            if (token <= 0 || state < 0 || state > 3) return;
+            RuntimeService::Get().QueueFollowerReport(token, actor, static_cast<FollowerState>(state));
+        }
     }
 
     void Register(RE::BSScript::IVirtualMachine* vm)
@@ -124,6 +130,7 @@ namespace SuitProtocol::Papyrus
         vm->BindNativeMethod(kScript, "DebugRequestCompanionState", &DebugRequestCompanionState, false, false);
         vm->BindNativeMethod(kScript, "DebugReleaseCompanion", &DebugReleaseCompanion, false, false);
         vm->BindNativeMethod(kScript, "DebugDumpCompanion", &Queue<Action::CompanionDiagnostics, void>, false, false);
+        vm->BindNativeMethod(kScript, "ReportFollower", &ReportFollower, false, false);
         REX::INFO("[Papyrus] registered natives on script '{}'", kScript);
     }
 

@@ -341,6 +341,10 @@ namespace SuitProtocol
         if (m_companion) m_companion->DiscardRetiredWorld();
         m_companion.reset();
         m_companionLookupCountdown = 0;
+        m_followers.Reset();
+        m_followerActorID.store(0, std::memory_order_release);
+        m_lastFollowerTarget = m_suppressedCompanion = 0;
+        m_nextCompanionBindAt = 0;
         m_runtime->ResetHelmetSceneAppearance();
         m_runtime->InvalidateEquippedHelmet();
         m_protocol->ResetForLoad();
@@ -373,11 +377,16 @@ namespace SuitProtocol
                     else REX::INFO("[Command] discarded stale or lifecycle-blocked interrupt");
                 } else if constexpr (std::is_same_v<T, EquipmentCommand>) {
                     if (current) {
+                        if (value.actorID == m_suppressedCompanion) m_suppressedCompanion = 0;
                         if (value.actorID == 0x14) HandleEquipmentChange(value);
                         else if (m_companion && m_companion->ActorFormID() == value.actorID) m_companion->EquipmentChanged();
                     }
                 } else if constexpr (std::is_same_v<T, CompanionCommand>) {
                     if (current) HandleCompanion(value);
+                } else if constexpr (std::is_same_v<T, FollowerReport>) {
+                    if (current && m_followers.Complete(value.token, value.actorID, value.state, NowSeconds())) {
+                        m_followerActorID.store(value.actorID, std::memory_order_release);
+                    }
                 } else if constexpr (std::is_same_v<T, ActivationCommand>) {
                     if (current) HandleActivation(value);
                 } else if constexpr (std::is_same_v<T, EnvironmentCommand>) {
@@ -393,6 +402,10 @@ namespace SuitProtocol
                     }
                 } else if constexpr (std::is_same_v<T, ApplySettingsCommand>) {
                     const auto modeWas = m_settings.mode;
+                    if (value.settings.companionEnabled != m_settings.companionEnabled || value.settings.mode != modeWas) {
+                        m_followers.Reset();
+                        m_suppressedCompanion = 0;
+                    }
                     static_cast<LiveSettings&>(m_settings) = value.settings;
                     m_protocol->SetConfig(value.settings.protocol);
                     m_runtime->ApplySettings(value.settings);
@@ -456,13 +469,16 @@ namespace SuitProtocol
         case Action::ProtocolDiagnostics: LogProtocolDiagnostics(); break;
         case Action::PerfDiagnostics: LogPerfDiagnostics(); break;
         case Action::CompanionDiagnostics:
+            REX::INFO("[Follower] state={} actor={:08X} target={:08X} suppressed={:08X}",
+                static_cast<int>(m_followers.State(NowSeconds())), m_followers.Actor(NowSeconds()),
+                m_followers.Target(NowSeconds()), m_suppressedCompanion);
             if (m_companion) m_companion->Dump();
             else REX::INFO("[Companion] no live session; saved binding {:08X}", PresentationPersistence::Companion());
             break;
         }
     }
 
-    void RuntimeService::BindCompanion(std::uint32_t actorID, bool restoring)
+    void RuntimeService::BindCompanion(std::uint32_t actorID, bool restoring, bool automatic)
     {
         if (m_companion) {
             if (m_companion->ActorFormID() != actorID) REX::WARN("[Companion] release the current actor before binding another");
@@ -472,15 +488,20 @@ namespace SuitProtocol
         auto* npc = actor ? actor->GetNPC() : nullptr;
         auto* race = npc ? npc->GetRace() : nullptr;
         const auto* raceName = race ? race->GetFormEditorID() : nullptr;
-        // This first prototype is limited to vanilla humans. No follower search,
-        // alien rigs, or implicit enrollment of nearby NPCs.
+        // Follower discovery does not broaden the supported actor/helmet rigs.
         if (!actor || (!restoring && (actor->IsDead() || !raceName || std::string_view{ raceName } != "HumanRace"))) {
             if (!restoring) REX::WARN("[Companion] {:08X} is not an available living human reference", actorID);
+            if (automatic && !restoring) m_suppressedCompanion = actorID;
             return;
         }
-        auto session = std::make_unique<CompanionSession>(m_settings, m_gameVersionVerified, actor);
+        if (automatic && !restoring) {
+            const auto loaded = actor->loadedData.LockRead();
+            if (!*loaded || !(*loaded)->data3D) return; // Retry when the follower arrives.
+        }
+        auto session = std::make_unique<CompanionSession>(m_settings, m_gameVersionVerified, actor, automatic);
         if (!session->Initialize(restoring)) {
             REX::WARN("[Companion] {:08X} binding rejected; requires loaded 3D, a fitted helmet and a free slot", actorID);
+            if (automatic && !restoring) m_suppressedCompanion = actorID;
             return;
         }
         m_companion = std::move(session);
@@ -497,24 +518,67 @@ namespace SuitProtocol
             REX::WARN("[Companion] command rejected: actor {:08X} is not the bound session", command.actorID);
             return;
         }
-        if (command.action == CompanionAction::Release) m_companion->RequestRelease();
+        if (command.action == CompanionAction::Release) {
+            m_suppressedCompanion = command.actorID;
+            m_companion->RequestRelease();
+        }
         else m_companion->RequestState(command.sealed);
+    }
+
+    void RuntimeService::PollFollower(double nowSeconds)
+    {
+        const auto token = m_followers.Poll(nowSeconds);
+        if (!token) return;
+        auto* game = RE::GameVM::GetSingleton();
+        auto* vm = game ? game->GetVM() : nullptr;
+        const bool sent = vm && vm->DispatchStaticCall("SuitProtocolFollowers", "Poll",
+            [request = *token](RE::BSScrapArray<RE::BSScript::Variable>& args) {
+                args.clear();
+                args.resize(1);
+                RE::BSScript::PackVariable(args[0], request);
+                return true;
+            }, RE::BSTSmartPointer<RE::BSScript::IStackCallbackFunctor>(), 0);
+        if (!sent) m_followers.Complete(*token, 0, FollowerState::Unavailable, nowSeconds);
     }
 
     void RuntimeService::TickCompanion(double nowSeconds, bool loading, bool animationAvailable)
     {
+        const bool enabled = m_settings.companionEnabled && m_settings.mode == BehaviorMode::Automatic;
+        if (loading) {
+            m_followers.Reset();
+            m_followerRecoveryUntil = nowSeconds + 5.0;
+        } else if (enabled) PollFollower(nowSeconds);
+        const auto target = enabled && !loading ? m_followers.Target(nowSeconds) : 0;
+        if (target != m_lastFollowerTarget && m_followers.State(nowSeconds) != FollowerState::Unavailable) {
+            REX::INFO("[Follower] active selection {:08X} -> {:08X}", m_lastFollowerTarget, target);
+            m_lastFollowerTarget = target;
+            m_suppressedCompanion = 0;
+        }
         if (!m_companion && !loading) {
             if (m_companionLookupCountdown) --m_companionLookupCountdown;
             else if (const auto actor = PresentationPersistence::Companion()) {
                 m_companionLookupCountdown = 300;
-                BindCompanion(actor, true);
+                BindCompanion(actor, true, PresentationPersistence::CompanionAutomatic());
+            } else if (target && target != m_suppressedCompanion && nowSeconds >= m_nextCompanionBindAt) {
+                m_nextCompanionBindAt = nowSeconds + 1.0;
+                BindCompanion(target, false, true);
             }
         }
         if (!m_companion) return;
-        m_companion->Tick(nowSeconds, loading, animationAvailable);
+        // Saved automatic ownership must be restored even when the actor is no
+        // longer following. Cleanup finishes before a replacement can enroll.
+        bool awaitingRoster{};
+        if (m_companion->Automatic() && !loading) {
+            awaitingRoster = enabled && m_followers.State(nowSeconds) == FollowerState::Unavailable &&
+                nowSeconds < m_followerRecoveryUntil;
+            if (!awaitingRoster && (!enabled || target != m_companion->ActorFormID())) m_companion->RequestRelease();
+        }
+        m_companion->Tick(nowSeconds, loading || awaitingRoster, animationAvailable);
         if (m_companion->ReleaseComplete()) {
+            if (m_companion->Automatic() && target == m_companion->ActorFormID()) m_suppressedCompanion = target;
             m_companionActorID.store(0, std::memory_order_release);
             m_companion.reset();
+            m_companionLookupCountdown = 0;
         }
     }
 
@@ -760,7 +824,8 @@ namespace SuitProtocol
         // the player's inventory only when the frame drain consumes this copy.
         const auto* actor = event.actor.get();
         const auto actorID = actor ? actor->formID : 0;
-        if (actorID && (actorID == 0x14 || actorID == m_companionActorID.load(std::memory_order_acquire))) {
+        if (actorID && (actorID == 0x14 || actorID == m_companionActorID.load(std::memory_order_acquire) ||
+            actorID == m_followerActorID.load(std::memory_order_acquire))) {
             Enqueue(EquipmentCommand{ actorID, event.baseObject, event.equipped });
         }
         return RE::BSEventNotifyControl::kContinue;

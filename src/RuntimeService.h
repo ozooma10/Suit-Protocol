@@ -4,6 +4,7 @@
 #include "Core/DoorTransit.h"
 #include "Core/EnvironmentClassifier.h"
 #include "Core/EnvironmentEvidenceTracker.h"
+#include "Core/FollowerDiscovery.h"
 #include "Core/MotionDeferralTracker.h"
 #include "Core/PlayerActivityTracker.h"
 #include "Core/Protocol.h"
@@ -53,6 +54,8 @@ namespace SuitProtocol
         void QueueReconcile() { Enqueue(ReconcileCommand{ ReconcileOrigin::Forced }); }
         void QueueApplySettings(LiveSettings settings);
         void QueueCompanion(CompanionAction action, std::uint32_t actor, bool sealed = true);
+        void QueueFollowerReport(std::int32_t token, std::uint32_t actor, FollowerState state)
+        { Enqueue(FollowerReport{ token, actor, state }); }
         Status GetStatus() const;
 
         RE::BSEventNotifyControl ProcessEvent(const RE::TESLoadGameEvent&, RE::BSTEventSource<RE::TESLoadGameEvent>*) override;
@@ -66,10 +69,11 @@ namespace SuitProtocol
         struct ApplySettingsCommand { LiveSettings settings; };
         struct EquipmentCommand { std::uint32_t actorID; std::uint32_t formID; bool equipped; };
         struct CompanionCommand { CompanionAction action; std::uint32_t actorID; bool sealed; };
+        struct FollowerReport { std::int32_t token; std::uint32_t actorID; FollowerState state; };
         struct ActivationCommand { std::uint32_t formID; };
         struct ReconcileCommand { ReconcileOrigin origin; };
         using Command = std::variant<Request, EnvironmentCommand, InterruptCommand, ApplySettingsCommand, EquipmentCommand,
-            ActivationCommand, ReconcileCommand, CompanionCommand, Action>;
+            ActivationCommand, ReconcileCommand, CompanionCommand, FollowerReport, Action>;
         struct CommandEnvelope
         {
             Command command;
@@ -94,7 +98,8 @@ namespace SuitProtocol
         void HandleEquipmentChange(const EquipmentCommand& command);
         void HandleActivation(const ActivationCommand& command);
         void HandleCompanion(const CompanionCommand& command);
-        void BindCompanion(std::uint32_t actor, bool restoring);
+        void BindCompanion(std::uint32_t actor, bool restoring, bool automatic = false);
+        void PollFollower(double nowSeconds);
         void TickCompanion(double nowSeconds, bool loading, bool animationAvailable);
         void ExecuteReconciliation(ReconcileOrigin origin);
         void UpdatePlayerActivity(RE::PlayerCharacter* player, double nowSeconds);
@@ -126,6 +131,7 @@ namespace SuitProtocol
         std::atomic_bool m_environmentReportsAccepted{ true };
         std::atomic_bool m_worldResetPending{};
         std::atomic_uint32_t m_companionActorID{};
+        std::atomic_uint32_t m_followerActorID{};
 
         // Frame-drain side. Recursive: scene callbacks re-enter during scene start/stop.
         mutable std::recursive_mutex m_protocolLock;
@@ -134,6 +140,11 @@ namespace SuitProtocol
         std::unique_ptr<Protocol> m_protocol;
         std::unique_ptr<CompanionSession> m_companion;
         std::uint16_t m_companionLookupCountdown{};
+        FollowerDiscovery m_followers;
+        std::uint32_t m_lastFollowerTarget{};
+        std::uint32_t m_suppressedCompanion{};
+        double m_followerRecoveryUntil{};
+        double m_nextCompanionBindAt{};
         EnvironmentEvidenceTracker m_evidence;
         PlayerActivityTracker m_activity;
         MotionDeferralTracker m_motion;

@@ -3,8 +3,9 @@
 
 namespace SuitProtocol
 {
-    CompanionSession::CompanionSession(const Settings& settings, bool verified, RE::Actor* actor) :
-        m_runtime(settings, verified, actor), m_protocol(m_runtime, settings.protocol), m_style(settings.manualStyle)
+    CompanionSession::CompanionSession(const Settings& settings, bool verified, RE::Actor* actor, bool automatic) :
+        m_runtime(settings, verified, actor), m_protocol(m_runtime, settings.protocol), m_style(settings.manualStyle),
+        m_automaticStyle(settings.automaticStyle), m_combatHoldSeconds(settings.combatUnsealHoldSeconds), m_automatic(automatic)
     {}
 
     bool CompanionSession::Initialize(bool restoring)
@@ -12,8 +13,9 @@ namespace SuitProtocol
         if (!m_runtime.Initialize()) return false;
         // Restore already-owned values even if equipment changed in the save.
         if (!restoring && (!m_runtime.ActorLoaded() || !m_runtime.EquippedHelmetFitted())) return false;
-        if (!PresentationPersistence::BindCompanion(ActorFormID())) return false;
-        REX::INFO("[Companion {:08X}] {} explicit manual session", ActorFormID(), restoring ? "restored" : "bound");
+        if (!PresentationPersistence::BindCompanion(ActorFormID(), m_automatic)) return false;
+        REX::INFO("[Companion {:08X}] {} {} session", ActorFormID(), restoring ? "restored" : "bound",
+            m_automatic ? "automatic follower" : "explicit manual");
         return true;
     }
 
@@ -25,6 +27,9 @@ namespace SuitProtocol
                 m_protocol.Tick(Context{ .nowSeconds = nowSeconds, .loading = true });
                 m_runtime.ResetHairVisibilityForLoad();
                 m_needsReconcile = true;
+                m_vanilla.Forget();
+                m_motion.Reset();
+                m_activity.Reset();
             }
             m_unavailable = true;
             return;
@@ -51,27 +56,55 @@ namespace SuitProtocol
         }
         const auto cell = actor->parentCell ? actor->parentCell->formID : 0;
         if (m_needsReconcile || cell != m_cell) {
-            m_protocol.Reconcile(TargetFor(*m_runtime.VanillaSealed()));
+            // A fresh world adopts its current policy without a fake arrival.
+            // Travel within this session keeps the committed state so a changed
+            // environment can perform its transition after the actor returns.
+            const auto baseline = m_automatic ? TargetFor(!m_runtime.CanHideHelmet()) : TargetFor(*m_runtime.VanillaSealed());
+            m_protocol.Reconcile(m_automatic && m_adopted ? m_protocol.GetStatus().stable : baseline);
             m_cell = cell;
             m_needsReconcile = false;
+            m_adopted = true;
+            m_vanilla.Forget();
+            m_motion.Reset();
         }
         // The native hide conditions are evaluated on this actor, independently
         // of the player and of either actor's hide preference.
         const auto environment = m_runtime.CanHideHelmet() ? EnvironmentClass::Breathable : EnvironmentClass::Exposed;
         m_protocol.SetEnvironment(environment);
         auto status = m_protocol.GetStatus();
-        if (IsExposed(environment) && status.desired != TargetState::Sealed) {
+        if (!m_automatic && IsExposed(environment) && status.desired != TargetState::Sealed) {
             m_protocol.Submit(Request{ .target = TargetState::Sealed, .reason = RequestReason::UnsafeEnvironment,
                 .priority = Priority::Critical, .style = AnimationStyle::Instant });
             status = m_protocol.GetStatus();
         }
         const auto blocker = m_runtime.TransitionBlocker(status.sceneHandle ? status.sceneHandle : status.helmetHoldSceneHandle);
         if (blocker && (status.active || status.helmetHoldSceneHandle)) m_protocol.Interrupt(*blocker);
+        DeferralReason deferral{ DeferralReason::None };
+        if (m_automatic) {
+            switch (m_activity.Update(true, actor->combatController != nullptr)) {
+            case PlayerActivityTracker::CombatEdge::Entered: m_activity.ArmPostCombatHold(); break;
+            case PlayerActivityTracker::CombatEdge::Exited: m_activity.StartPostCombatHold(nowSeconds, m_combatHoldSeconds); break;
+            default: break;
+            }
+            const auto& position = actor->data.location;
+            m_motion.Observe(nowSeconds, { position.x, position.y, position.z }, cell);
+            // NPCs normally hide the whole suit indoors. While we hold that
+            // prerequisite for the helmet props, use the actor's unmodified
+            // breathable/hazard conditions, never the player's environment.
+            const auto edge = m_vanilla.Observe(m_protocol, m_runtime, m_automaticStyle, TargetFor(!m_runtime.CanHideHelmet()));
+            if (edge == VanillaEdge::Decision) REX::INFO("[Companion {:08X}] automatic environment -> {}", ActorFormID(),
+                m_runtime.CanHideHelmet() ? "UNSEALED" : "SEALED");
+            if (blocker) deferral = DeferralFromInterrupt(*blocker);
+            else if (m_activity.AutomaticUnsealHeld(nowSeconds)) deferral = DeferralReason::Combat;
+            else if (const auto motion = m_motion.Deferral(nowSeconds); motion != DeferralReason::None) deferral = motion;
+            else deferral = m_runtime.ReadBodyDeferral();
+        }
         m_runtime.MaintainHelmetPresentation();
         m_runtime.TickProxyMaintenance(false);
         m_protocol.Tick(Context{ .nowSeconds = nowSeconds, .environment = environment,
             .playerStable = !blocker, .inCombat = actor->combatController != nullptr,
-            .animationAvailable = animationAvailable });
+            .automaticUnsealHeld = m_activity.AutomaticUnsealHeld(nowSeconds),
+            .animationAvailable = animationAvailable, .deferral = deferral });
         m_runtime.TickHairVisibility(false);
     }
 
@@ -114,6 +147,8 @@ namespace SuitProtocol
     void CompanionSession::ApplySettings(const LiveSettings& settings)
     {
         m_style = settings.manualStyle;
+        m_automaticStyle = settings.automaticStyle;
+        m_combatHoldSeconds = settings.combatUnsealHoldSeconds;
         m_runtime.ApplySettings(settings);
         m_protocol.SetConfig(settings.protocol);
     }
@@ -127,9 +162,9 @@ namespace SuitProtocol
     void CompanionSession::Dump() const
     {
         const auto status = m_protocol.GetStatus();
-        REX::INFO("[Companion {:08X}] phase={} desired={} scene={} hold={} loaded={} fitted={} reconcile={} releasing={}",
+        REX::INFO("[Companion {:08X}] phase={} desired={} scene={} hold={} loaded={} fitted={} reconcile={} releasing={} automatic={}",
             ActorFormID(), static_cast<int>(status.phase), static_cast<int>(status.desired), status.sceneHandle,
-            status.helmetHoldSceneHandle, m_runtime.ActorLoaded(), m_runtime.EquippedHelmetFitted(), m_needsReconcile, m_releasing);
+            status.helmetHoldSceneHandle, m_runtime.ActorLoaded(), m_runtime.EquippedHelmetFitted(), m_needsReconcile, m_releasing, m_automatic);
         m_runtime.LogHelmetDiagnostics();
     }
 }
