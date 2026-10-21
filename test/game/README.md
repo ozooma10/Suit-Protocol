@@ -206,3 +206,9 @@ endpoints for separate visual review. No synthetic departure injection is used.
 Reload the original copied seed before each different regression runner.
 Natural camera input, ship hatches, open ramps and continuous motion remain
 separate acceptance checks. See [departure sealing](../../docs/DEPARTURE_SEALING.md).
+
+`Run-BreathableDeparture.ps1` adds a negative check at the Lodge's actual
+exterior door. It requires a confirmed `BREATHABLE` destination report and
+continued reticle targeting, verifies that neither actor starts anticipation,
+and checks both unsealed endpoints. An unknown destination cannot pass this
+check. Start from the same copied seed in the private automatic fixture.

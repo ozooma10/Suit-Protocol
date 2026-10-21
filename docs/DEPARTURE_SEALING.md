@@ -56,6 +56,11 @@ in OSF RE's `gameplay.crosshair_pick` module and was confirmed against the real
 Cydonia exit in these fixtures. The current dependency's commented member offset
 does not match its compiled layout, so this adapter uses a guarded read.
 
+The atmosphere form delegates to vanilla `BodyHasKeyword` checks. Its native
+planet resolver at RVA `910690` also follows the persistent-cell fallback when
+the normal parent cell is null. The live Lodge door pair `0006BB50` -> `0005C480`
+is a negative control: it reports `BREATHABLE` with neither actor anticipating.
+
 Diagnostic artifacts retained:
 
 - `build/companion-acceptance/artifacts/20261021-044950-813-SuitCompanion`
@@ -76,4 +81,8 @@ deployment is verified independently of game acceptance.
 `test/game/Run-Departure.ps1` exercises real reticle targeting, a locked exit,
 both actors sealing before activation, look-away cancellation, cancellation
 during sealing, Manual mode, real exposed travel and normal indoor return.
-Fresh game acceptance of the final destination adapter is pending.
+`Run-BreathableDeparture.ps1` separately requires a confirmed breathable result
+at the Lodge exit, continued targeting and both actors remaining unsealed.
+All eight departure groups pass on the final destination adapter; the broader
+companion regression matrix is being rerun. The first-person departure captures
+show the targeted exit and travelled cells, not either actor's visible helmet.
