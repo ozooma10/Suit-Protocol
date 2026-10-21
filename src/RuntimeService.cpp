@@ -427,6 +427,9 @@ namespace SuitProtocol
                         value.sample.marker, value.sample.destination, EnumName(value.sample.environment, kEnvironmentNames), cell);
                     if (accepted) {
                         m_protocol->SealForCockpitDeparture();
+                        if (m_settings.companionEnabled && m_companion &&
+                            m_followers.Target(now) == m_companion->ActorFormID())
+                            m_companion->ArmCockpitArrival(value.sample.source, value.receivedAt);
                         if (cell == value.sample.source) m_cockpitTransit.Begin(cell, now);
                         REX::INFO("[Cockpit] committed instant seal for Exit Ship; visual={}", m_runtime->VisualSealed());
                     }

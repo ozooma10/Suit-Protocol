@@ -42,6 +42,38 @@ and the original save and cosave hashes remained unchanged.
 
 ## Cockpit Exit Ship (2026-10-21)
 
+### Companion follow-up
+
+Run `20261021-173417-326-SuitCompanion` found a real regression: Sarah began
+sealing at 13:36:15.072, after exposed arrival at 13:36:13.575. Idle and Get Up
+were already correct. The failed result and normal shutdown are retained.
+
+The accepted event now arms a five-second arrival window only for the currently
+following, automatically owned companion previously observed in the same cabin.
+That actor must actually leave the cabin and independently report exposure.
+Safe arrivals, expiry, world resets, disabling the feature, and release discard
+the window. Remaining inside cannot trigger it. This bypasses ordinary motion
+and stagger only for this confirmed cockpit arrival.
+
+Run `20261021-173803-071-SuitCompanion`, result `133923-cockpit-exit.json`, passed
+nine background checks covering both actors' idle/Get Up behavior, exposed exit,
+indoor return and waiting. Both actors sealed on the same verified frame at
+13:39:52.602, 860 ms after Exit Ship, while the fade was active. Neither started
+a late sealing scene. Sarah followed via normal ship travel in this final run;
+no companion repositioning was needed. On the waiting repeat she stayed in
+`04100136`, unloaded outside, with no owned seal or scene.
+
+The private DLL was `C09AD7C8536C2CA486833A27653A924F3498EC6D8E7825D5689FDE21FA394381`.
+All 148 core groups pass, including the companion window's origin, waiting,
+unknown/safe destination, expiry, duplicate and reset cases. Post-fade capture
+confirms the player's worn helmet; Sarah was outside the camera, so her result
+is native state/timing evidence rather than visual inspection. The owned game
+closed normally with exit code zero and its four temporary MO2 directories were
+removed. Original save/cosave hashes remain unchanged. This companion update
+has not yet replaced the normal deployed DLL.
+
+### Player implementation and initial acceptance
+
 Automatic mode now handles the distinct `TakeoffMenu_ExitShip` event. While
 seated in the takeoff menu, the verified frame drain samples the actual landed
 exit marker at 5 Hz. The event callback copies scalar evidence only. Evidence

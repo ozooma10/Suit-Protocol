@@ -1,5 +1,13 @@
 # Background deferral acceptance
 
+`Run-CockpitExit.ps1 -Seat <observed pilot-seat ID> -Companion` extends the
+cockpit run with following-companion idle/Get Up, exposed arrival, return, and
+waiting checks. Begin inside the landed Frontier with Sarah following and both
+actors unsealed; use `SuitProtocolShipTest.Board` from the Chawla seed. The final
+run used normal follower travel without companion placement. The waiting check
+ends outside with Sarah still inside. This requires `suit_test_hooks=y` and the
+private `-Automatic -CockpitCandidate` helper; never deploy the test-hook DLL.
+
 For vanilla airlocks, start the private helper with `-Automatic -AirlockCandidate`
 and the explicit cloned-save seed. That switch stages the current local DLL and
 the airlock/native/departure scripts in the owned harness mod; it does not

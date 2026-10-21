@@ -447,6 +447,32 @@ namespace
         CHECK(!CockpitDeparture{}.Accept(10.2, 10.3, 1, EnvironmentClass::Exposed));
     }
 
+    void TestCompanionCockpitArrivalRequiresSharedCabinAndExposure()
+    {
+        CompanionCockpitArrival arrival;
+        arrival.Arm(1, 2, true, 10.0);
+        CHECK(!arrival.Consume(3, EnvironmentClass::Exposed, 10.1));
+        arrival.Arm(1, 1, false, 10.0); // Waiting or released companion.
+        CHECK(!arrival.Consume(3, EnvironmentClass::Exposed, 10.1));
+        arrival.Arm(1, 1, true, 10.0);
+        CHECK(!arrival.Consume(1, EnvironmentClass::Exposed, 10.1)); // Still inside.
+        CHECK(!arrival.Consume(0, EnvironmentClass::Unknown, 10.2)); // Unloaded.
+        CHECK(!arrival.Consume(3, EnvironmentClass::Unknown, 10.3));
+        CHECK(arrival.Consume(3, EnvironmentClass::Exposed, 10.4));
+        CHECK(!arrival.Consume(3, EnvironmentClass::Exposed, 10.5)); // One use.
+        arrival.Arm(1, 1, true, 20.0);
+        CHECK(!arrival.Consume(3, EnvironmentClass::Breathable, 20.1));
+        CHECK(!arrival.Consume(4, EnvironmentClass::Exposed, 20.2)); // Safe arrival consumed it.
+        arrival.Arm(1, 1, true, 30.0);
+        arrival.Arm(1, 1, true, 34.0); // Duplicate cannot extend window.
+        CHECK(!arrival.Consume(3, EnvironmentClass::Exposed, 35.1));
+        arrival.Arm(1, 1, true, 40.0);
+        arrival.Reset(); // Load/settings/release boundary.
+        CHECK(!arrival.Consume(3, EnvironmentClass::Exposed, 40.1));
+        arrival.Arm(1, 1, true, 50.0);
+        CHECK(!arrival.Consume(3, EnvironmentClass::Exposed, 49.9));
+    }
+
     void TestCockpitDepartureSealsWithoutSeatedMotion()
     {
         FakeRuntime runtime;
@@ -5123,6 +5149,7 @@ int main()
     Run("TestAutomaticUnsealWaitsForDwell", TestAutomaticUnsealWaitsForDwell);
     Run("TestAnticipatedExposureUsesNormalAnimation", TestAnticipatedExposureUsesNormalAnimation);
     Run("TestCockpitDepartureRequiresFreshExposure", TestCockpitDepartureRequiresFreshExposure);
+    Run("TestCompanionCockpitArrivalRequiresSharedCabinAndExposure", TestCompanionCockpitArrivalRequiresSharedCabinAndExposure);
     Run("TestCockpitDepartureSealsWithoutSeatedMotion", TestCockpitDepartureSealsWithoutSeatedMotion);
     Run("TestCockpitDepartureRetiresInFlightMotion", TestCockpitDepartureRetiresInFlightMotion);
     Run("TestDepartureRequiresApproachAndConfirmedExposure", TestDepartureRequiresApproachAndConfirmedExposure);

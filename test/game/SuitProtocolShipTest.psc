@@ -16,6 +16,18 @@ Function Sample() Global
         endwhile
     endif
     SuitProtocolNative.DebugDumpProtocol()
+    Actor companion = Game.GetForm(0x5986) as Actor
+    Debug.Trace("[SuitShipCompanion] cell=" + companion.GetParentCell() + " ship=" + companion.GetCurrentShipRef() + " loaded=" + companion.Is3DLoaded() + " furniture=" + companion.GetFurnitureUsing())
+    SuitProtocolNative.DebugDumpCompanion()
+EndFunction
+
+Function PlaceCompanion() Global
+    Actor companion = Game.GetForm(0x5986) as Actor
+    companion.Enable(false)
+    companion.SetRestrained(false)
+    companion.MoveTo(Game.GetPlayer(), 1.0, 0.0, 0.0)
+    Utility.Wait(2.0)
+    Sample()
 EndFunction
 
 Function Board() Global

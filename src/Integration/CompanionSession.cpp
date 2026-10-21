@@ -23,6 +23,7 @@ namespace SuitProtocol
     {
         if (m_released) return;
         if (loading || !m_runtime.ActorLoaded()) {
+            if (loading) m_cockpitArrival.Reset();
             m_anticipatingDeparture = false;
             if (!m_unavailable) {
                 m_protocol.Tick(Context{ .nowSeconds = nowSeconds, .loading = true });
@@ -46,6 +47,7 @@ namespace SuitProtocol
             m_releasing = true;
         }
         if (m_releasing) {
+            m_cockpitArrival.Reset();
             // Stop our scenes first. Late end events are ignored while releasing.
             m_runtime.BeginPresentationRelease();
             m_protocol.Reconcile(TargetFor(*m_runtime.VanillaSealed()));
@@ -72,6 +74,12 @@ namespace SuitProtocol
         // The native hide conditions are evaluated on this actor, independently
         // of the player and of either actor's hide preference.
         const auto environment = m_runtime.CanHideHelmet() ? EnvironmentClass::Breathable : EnvironmentClass::Exposed;
+        if (m_cockpitArrival.Consume(cell, environment, nowSeconds)) {
+            m_protocol.SealForCockpitDeparture();
+            m_vanilla.Forget();
+            REX::INFO("[Cockpit] companion {:08X} sealed on exposed arrival; cell={:08X} visual={}",
+                ActorFormID(), cell, m_runtime.VisualSealed());
+        }
         m_protocol.SetEnvironment(environment);
         auto status = m_protocol.GetStatus();
         if (!m_automatic && IsExposed(environment) && status.desired != TargetState::Sealed) {
@@ -144,6 +152,11 @@ namespace SuitProtocol
             .priority = Priority::High, .style = m_style });
     }
 
+    void CompanionSession::ArmCockpitArrival(std::uint32_t source, double nowSeconds)
+    {
+        m_cockpitArrival.Arm(source, m_cell, m_automatic && m_adopted && !m_releasing, nowSeconds);
+    }
+
     void CompanionSession::EquipmentChanged()
     {
         m_runtime.InvalidateEquippedHelmet();
@@ -162,6 +175,8 @@ namespace SuitProtocol
 
     void CompanionSession::ApplySettings(const LiveSettings& settings)
     {
+        if (!settings.companionEnabled || settings.mode != BehaviorMode::Automatic || !settings.departureAnticipation)
+            m_cockpitArrival.Reset();
         m_style = settings.manualStyle;
         m_automaticStyle = settings.automaticStyle;
         m_combatHoldSeconds = settings.combatUnsealHoldSeconds;
@@ -171,6 +186,7 @@ namespace SuitProtocol
 
     void CompanionSession::DiscardRetiredWorld()
     {
+        m_cockpitArrival.Reset();
         m_protocol.ResetForLoad();
         m_runtime.DiscardRetiredWorld();
     }

@@ -2,6 +2,7 @@
 
 #include "Core/Protocol.h"
 #include "Core/CompanionStagger.h"
+#include "Core/CockpitDeparture.h"
 #include "Core/VanillaPresentation.h"
 #include "Core/MotionDeferralTracker.h"
 #include "Core/PlayerActivityTracker.h"
@@ -21,6 +22,7 @@ namespace SuitProtocol
         void EquipmentChanged();
         void OnSceneEvent(const OSF::API::OSFSceneEvent& event);
         void ApplySettings(const LiveSettings& settings);
+        void ArmCockpitArrival(std::uint32_t source, double nowSeconds);
         // Selection/settings cleanup may enroll again once restored. Explicit
         // release and native presentation conflicts suppress reacquisition.
         void RequestRelease(bool suppressRebind = false) { m_releasing = true; m_suppressRebind = suppressRebind; }
@@ -49,5 +51,6 @@ namespace SuitProtocol
         bool m_suppressRebind{ true };
         bool m_released{};
         bool m_anticipatingDeparture{};
+        CompanionCockpitArrival m_cockpitArrival;
     };
 }

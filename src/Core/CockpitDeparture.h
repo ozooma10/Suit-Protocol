@@ -24,4 +24,33 @@ namespace SuitProtocol
             return currentCell == source || currentEnvironment == EnvironmentClass::Exposed;
         }
     };
+
+    // A following companion must have shared the departed cabin and actually
+    // arrive in exposure. Staying inside never inherits the player's seal.
+    class CompanionCockpitArrival
+    {
+    public:
+        void Arm(std::uint32_t source, std::uint32_t previousCell, bool following, double now)
+        {
+            if (!source || source != previousCell || !following || !std::isfinite(now)) return;
+            if (m_source && now <= m_until) return;
+            m_source = source;
+            m_until = now + 5.0;
+        }
+
+        bool Consume(std::uint32_t cell, EnvironmentClass environment, double now)
+        {
+            if (!m_source) return false;
+            if (!std::isfinite(now) || now > m_until || now < m_until - 5.0) { Reset(); return false; }
+            if (!cell || cell == m_source || environment == EnvironmentClass::Unknown) return false;
+            Reset();
+            return environment == EnvironmentClass::Exposed;
+        }
+
+        void Reset() { m_source = 0; }
+
+    private:
+        std::uint32_t m_source{};
+        double m_until{};
+    };
 }

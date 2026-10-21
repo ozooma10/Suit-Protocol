@@ -13,8 +13,11 @@ landed-marker exposure check plus the exact Exit Ship event produces an instant
 seal during travel; sitting and Get Up do not trigger it. Native background
 checks pass idle, Get Up, exposed exit, and return/removal. The native event can
 finish travelling before the next verified frame, so no seated or late arrival
-animation is attempted. All 147 core test groups pass. Physical input, safe-site,
-docked, other-hull, long-load and companion cockpit acceptance remain open.
+animation is attempted. All 148 core test groups pass. Companion cockpit checks
+also pass after fixing a late arrival animation: a following companion from the
+same cabin seals on confirmed exposed arrival within five seconds of the event.
+Waiting companions remain inside and receive no owned seal. Physical input,
+safe-site, docked, other-hull and long-load acceptance remain open.
 See [cockpit behavior and evidence](SHIP_EXIT_CHECKS.md#cockpit-exit-ship-2026-10-21).
 Final fresh run repeated all four checks at 13:03 EDT. The normal build with
 test hooks disabled, its symbols and updated setting hint are locally deployed
