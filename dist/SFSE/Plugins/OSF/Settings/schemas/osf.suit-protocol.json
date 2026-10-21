@@ -59,6 +59,16 @@
         "hint": "In Automatic mode, how long helmet motion keeps waiting after combat ends."
       },
       {
+        "key": "behavior.commitmentSeconds",
+        "type": "float",
+        "default": 2.0,
+        "min": 0.0,
+        "max": 10.0,
+        "step": 0.25,
+        "label": "Settle after an animated change",
+        "hint": "In Automatic mode, how long the helmet keeps a state it just reached by animation before an automatic change may reverse it. Stops a brief look at an exit from putting the helmet on and straight back off. Your toggle and confirmed exposure ignore it; zero turns it off."
+      },
+      {
         "key": "behavior.safeDwellSeconds",
         "type": "float",
         "default": 0.6,

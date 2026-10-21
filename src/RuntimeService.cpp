@@ -721,10 +721,10 @@ namespace SuitProtocol
         m_anticipatingDeparture = active;
         if (active) m_protocol->Submit({ .target = TargetState::Sealed, .reason = RequestReason::AnticipatedExposure,
             .priority = Priority::MediumHigh, .style = m_settings.automaticStyle });
-        else {
-            m_protocol->CancelAnticipatedExposure();
-            m_vanilla.Forget();
-        }
+        // Releasing anticipation changes our overlay, never vanilla's own
+        // intent. Forgetting it here fabricated a Decision edge, which wiped a
+        // deliberate player choice and defeated the Reasserted suppression.
+        else m_protocol->CancelAnticipatedExposure();
         REX::INFO("[Departure] player anticipation {}", active ? "started" : "released");
     }
 

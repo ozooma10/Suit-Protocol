@@ -146,6 +146,11 @@ namespace SuitProtocol
         // How long automatic motion waits for a clean window before it yields
         // to the vanilla instant swap.
         double deferralTimeoutSeconds{ 5.0 };
+        // How long a state reached by animated motion resists an automatic
+        // reversal. Reversing an instant swap is free, but undoing a beat that
+        // just played reads as indecision, so the beat earns a settle. Manual
+        // and critical requests ignore it; zero disables it outright.
+        double commitmentSeconds{ 2.0 };
 
         bool operator==(const ProtocolConfig&) const = default;
     };

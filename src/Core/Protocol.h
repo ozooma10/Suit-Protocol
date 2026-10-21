@@ -63,6 +63,12 @@ namespace SuitProtocol
 
         bool CanStart(const Request& request, const Context& context) const;
         bool NeedsCleanWindow(const Request& request, const Context& context) const;
+        // A beat that reached its commit cue settles before an automatic
+        // request may reverse it. The cue is the only evidence that the helmet
+        // visibly changed hands, so a forced or instant finish earns nothing.
+        void Commit(const Request& request);
+        bool CommitmentHolds(const Request& request, const Context& context) const;
+        void ClearCommitment() noexcept { m_committedUntil = -std::numeric_limits<double>::infinity(); }
         bool AutomaticFallbackDue(const Request& request, const Context& context) const;
         AnimationStyle ResolveStyle(const Request& request, const Context& context) const;
         void Queue(Request request);
@@ -94,6 +100,8 @@ namespace SuitProtocol
         // until then, so a request queued before the first tick is not stale.
         double m_pendingSince{ -1.0 };
         std::uint32_t m_automaticFallbacks{};
+        TargetState m_committedState{ TargetState::Sealed };
+        double m_committedUntil{ -std::numeric_limits<double>::infinity() };
         EnvironmentClass m_environment{ EnvironmentClass::Unknown };
         std::optional<TargetState> m_manualOverride;
         std::vector<DeferredSceneEvent> m_deferredSceneEvents;

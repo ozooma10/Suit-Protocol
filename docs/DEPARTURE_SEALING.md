@@ -20,10 +20,19 @@ equipment and all gameplay statistics remain unchanged.
 - Unknown destinations and interior destinations do not start anticipation.
 - Aim loss has a one-second grace period. Cancellation removes queued departure
   work, but an already-started sealing animation finishes normally. Ordinary
-  indoor policy then animates removal. Looking back at the exit before sealing
-  finishes renews the intent and keeps the helmet sealed. A separate interruption
-  still settles the scene, without retrying withdrawn departure work. Manual and
-  critical safety requests retain their ownership.
+  indoor policy then animates removal, after the settle described below.
+  Looking back at the exit before sealing finishes renews the intent and keeps
+  the helmet sealed. A separate interruption still settles the scene, without
+  retrying withdrawn departure work. Manual and critical safety requests retain
+  their ownership.
+- A seal that reached its commit cue holds for **Settle after an animated
+  change** before automatic policy may reverse it, so the indoor removal is
+  queued rather than started. Re-aiming at the exit during that window
+  supersedes the queued removal and it never plays. The settle is cleared by an
+  environment-class change, so real travel to vacuum still seals at once, and
+  it never delays a manual toggle or a confirmed-exposure seal. The commit cue
+  is the only thing that earns it: an instant swap, a scene that ended without
+  the cue, and a forced finish all earn nothing.
 - Destination evidence expires after 2.5 seconds unless refreshed. Queries have
   a two-second deadline; tokens survive resets and cannot cross aim/cell changes.
 - Activating the recognized exit retains intent through a fade, for at most

@@ -532,7 +532,6 @@ namespace
             const auto events = runtime.events;
             protocol.CancelAnticipatedExposure();
             protocol.CancelAnticipatedExposure(); // Repeated withdrawal is harmless.
-            vanilla.Forget();
             CHECK(vanilla.Observe(protocol, runtime, AnimationStyle::Full, TargetState::Unsealed) == VanillaEdge::None);
             protocol.Tick(Ctx(2.0));
             CHECK(protocol.GetStatus().sceneHandle == seal);
@@ -543,8 +542,22 @@ namespace
             protocol.OnCue(seal, "suitprotocol.transition.commit");
             protocol.OnSceneEnd(seal, true);
             CHECK(runtime.visualSealed && !runtime.stowedHelmetVisible);
-            CHECK(vanilla.Observe(protocol, runtime, AnimationStyle::Full, TargetState::Unsealed) == VanillaEdge::Decision);
+            // Vanilla's own intent never changed, so this is a re-assertion,
+            // not a decision, and it must not clear a manual override.
+            CHECK(vanilla.Observe(protocol, runtime, AnimationStyle::Full, TargetState::Unsealed) == VanillaEdge::Reasserted);
+
+            // The seal reached its commit cue, so it earned a settle. The
+            // indoor removal is held, not started, and the paused deferral
+            // clock must not snap the helmet instead.
             protocol.Tick(Ctx(3.0));
+            CHECK(protocol.GetStatus().phase == Phase::Sealed);
+            CHECK(!protocol.GetStatus().active);
+            CHECK(protocol.GetStatus().pending && protocol.GetStatus().pending->target == TargetState::Unsealed);
+            CHECK(runtime.startedTransitions.size() == 1);
+            CHECK(protocol.GetStatus().automaticFallbacks == 0);
+            CHECK(runtime.visualSealed && !runtime.stowedHelmetVisible);
+
+            protocol.Tick(Ctx(4.5));
             CHECK(protocol.GetStatus().phase == Phase::Unsealing);
             CHECK(runtime.startedTransitions.size() == 2);
             CHECK(runtime.startedTransitions.back().style == AnimationStyle::Full);
@@ -556,6 +569,193 @@ namespace
             CHECK(protocol.GetStatus().stable == TargetState::Unsealed);
             CHECK(protocol.GetStatus().automaticFallbacks == 0);
         }
+    }
+
+    // A beat that reached its commit cue settles before automatic policy may
+    // reverse it. The settle pauses the deferral clock, so the timeout must not
+    // snap the helmet partway through the window.
+    void TestCommitmentHoldsAutomaticReversalThenReleases()
+    {
+        FakeRuntime runtime;
+        Protocol protocol{ runtime, ProtocolConfig{ .safeDwellSeconds = 0.0, .transitionCooldownSeconds = 0.0,
+            .deferralTimeoutSeconds = 1.0, .commitmentSeconds = 2.0 } };
+        protocol.Reconcile(TargetState::Unsealed);
+        protocol.Submit({ .target = TargetState::Sealed, .reason = RequestReason::ExternalPolicy });
+        protocol.Tick(Ctx(1.0));
+        const auto seal = protocol.GetStatus().sceneHandle;
+        CHECK(seal);
+        protocol.OnCue(seal, "suitprotocol.transition.commit");
+        protocol.OnSceneEnd(seal, true);
+        CHECK(protocol.GetStatus().stable == TargetState::Sealed);
+
+        protocol.Submit({ .target = TargetState::Unsealed, .reason = RequestReason::ExternalPolicy });
+        for (const double now : { 1.1, 1.5, 2.0, 2.9 }) {
+            protocol.Tick(Ctx(now));
+            CHECK(!protocol.GetStatus().active);
+            CHECK(protocol.GetStatus().pending && protocol.GetStatus().pending->target == TargetState::Unsealed);
+            CHECK(runtime.startedTransitions.size() == 1);
+            CHECK(protocol.GetStatus().automaticFallbacks == 0);
+            CHECK(runtime.visualSealed);
+        }
+
+        protocol.Tick(Ctx(3.1));
+        CHECK(protocol.GetStatus().phase == Phase::Unsealing);
+        CHECK(runtime.startedTransitions.size() == 2);
+        CHECK(protocol.GetStatus().automaticFallbacks == 0);
+    }
+
+    void TestCommitmentIgnoredByManualAndCriticalRequests()
+    {
+        for (const bool manual : { true, false }) {
+            FakeRuntime runtime;
+            Protocol protocol{ runtime, ProtocolConfig{ .safeDwellSeconds = 0.0, .transitionCooldownSeconds = 0.0 } };
+            protocol.Reconcile(TargetState::Sealed);
+            protocol.Submit({ .target = TargetState::Unsealed, .reason = RequestReason::ExternalPolicy });
+            protocol.Tick(Ctx(1.0));
+            const auto removal = protocol.GetStatus().sceneHandle;
+            protocol.OnCue(removal, "suitprotocol.transition.commit");
+            protocol.OnSceneEnd(removal, true);
+            CHECK(protocol.GetStatus().stable == TargetState::Unsealed);
+
+            if (manual) {
+                protocol.Submit({ .target = TargetState::Sealed, .reason = RequestReason::Manual, .priority = Priority::High });
+                protocol.Tick(Ctx(1.2));
+                // An explicit press animates at once.
+                CHECK(protocol.GetStatus().active && protocol.GetStatus().active->target == TargetState::Sealed);
+                CHECK(runtime.startedTransitions.size() == 2);
+            } else {
+                protocol.Submit({ .target = TargetState::Sealed, .reason = RequestReason::UnsafeEnvironment,
+                    .priority = Priority::Critical });
+                protocol.Tick(Ctx(1.2));
+                // Confirmed exposure seals instantly, so no scene is started.
+                CHECK(protocol.GetStatus().stable == TargetState::Sealed && !protocol.GetStatus().active);
+                CHECK(runtime.startedTransitions.size() == 1);
+            }
+        }
+    }
+
+    void TestCommitmentClearedByNewInformation()
+    {
+        // A new classification releases the settle: this is what lets a real
+        // door transit seal at once instead of waiting out the indoor window.
+        for (const bool unknown : { false, true }) {
+            FakeRuntime runtime;
+            Protocol protocol{ runtime, ProtocolConfig{ .safeDwellSeconds = 0.0, .transitionCooldownSeconds = 0.0 } };
+            protocol.Reconcile(TargetState::Sealed);
+            protocol.Submit({ .target = TargetState::Unsealed, .reason = RequestReason::ExternalPolicy });
+            protocol.Tick(Ctx(1.0));
+            const auto removal = protocol.GetStatus().sceneHandle;
+            protocol.OnCue(removal, "suitprotocol.transition.commit");
+            protocol.OnSceneEnd(removal, true);
+            CHECK(protocol.GetStatus().stable == TargetState::Unsealed);
+
+            protocol.Submit({ .target = TargetState::Sealed, .reason = RequestReason::ExternalPolicy });
+            protocol.Tick(unknown ? UnknownCtx(1.2) : Ctx(1.2, true));
+            CHECK(protocol.GetStatus().active && protocol.GetStatus().active->target == TargetState::Sealed);
+            CHECK(runtime.startedTransitions.size() == 2);
+        }
+
+        // Reconciliation adopts an observed state rather than performing one,
+        // and leaves the classification alone, so it clears on its own.
+        FakeRuntime runtime;
+        Protocol protocol{ runtime, ProtocolConfig{ .safeDwellSeconds = 0.0, .transitionCooldownSeconds = 0.0 } };
+        protocol.Reconcile(TargetState::Unsealed);
+        protocol.Submit({ .target = TargetState::Sealed, .reason = RequestReason::ExternalPolicy });
+        protocol.Tick(Ctx(1.0));
+        const auto seal = protocol.GetStatus().sceneHandle;
+        protocol.OnCue(seal, "suitprotocol.transition.commit");
+        protocol.OnSceneEnd(seal, true);
+        protocol.Reconcile();
+        CHECK(protocol.GetStatus().stable == TargetState::Sealed);
+        protocol.Submit({ .target = TargetState::Unsealed, .reason = RequestReason::ExternalPolicy });
+        protocol.Tick(Ctx(1.2));
+        CHECK(protocol.GetStatus().active && protocol.GetStatus().active->target == TargetState::Unsealed);
+    }
+
+    // Only the commit cue proves the helmet visibly changed hands. A swap or a
+    // forced finish writes the state without one and earns no settle.
+    void TestFinishesWithoutCommitCueEarnNoCommitment()
+    {
+        enum class Path { InstantFallback, UncuedSceneEnd, ForcedFinish };
+        for (const auto path : { Path::InstantFallback, Path::UncuedSceneEnd, Path::ForcedFinish }) {
+            FakeRuntime runtime;
+            Protocol protocol{ runtime, ProtocolConfig{ .safeDwellSeconds = 0.0, .transitionCooldownSeconds = 0.0 } };
+            protocol.Reconcile(TargetState::Unsealed);
+            protocol.Submit({ .target = TargetState::Sealed, .reason = RequestReason::ExternalPolicy });
+
+            if (path == Path::InstantFallback) {
+                auto unfitted = Ctx(1.0);
+                unfitted.deferral = DeferralReason::NoFittedProfile;
+                protocol.Tick(unfitted);
+                CHECK(protocol.GetStatus().automaticFallbacks == 1);
+                CHECK(runtime.startedTransitions.empty());
+            } else {
+                protocol.Tick(Ctx(1.0));
+                const auto seal = protocol.GetStatus().sceneHandle;
+                CHECK(seal);
+                if (path == Path::UncuedSceneEnd) protocol.OnSceneEnd(seal, true);
+                else protocol.Interrupt(InterruptReason::CellChanged, true);
+            }
+            CHECK(protocol.GetStatus().stable == TargetState::Sealed && !protocol.GetStatus().active);
+
+            const auto scenes = runtime.startedTransitions.size();
+            protocol.Submit({ .target = TargetState::Unsealed, .reason = RequestReason::ExternalPolicy });
+            protocol.Tick(Ctx(1.1));
+            CHECK(protocol.GetStatus().active && protocol.GetStatus().active->target == TargetState::Unsealed);
+            CHECK(runtime.startedTransitions.size() == scenes + 1);
+        }
+    }
+
+    void TestZeroCommitmentSecondsDisablesHold()
+    {
+        const ProtocolConfig held{ .safeDwellSeconds = 0.0, .transitionCooldownSeconds = 0.0, .commitmentSeconds = 2.0 };
+        FakeRuntime runtime;
+        Protocol protocol{ runtime, held };
+        protocol.Reconcile(TargetState::Unsealed);
+        protocol.Submit({ .target = TargetState::Sealed, .reason = RequestReason::ExternalPolicy });
+        protocol.Tick(Ctx(1.0));
+        const auto seal = protocol.GetStatus().sceneHandle;
+        protocol.OnCue(seal, "suitprotocol.transition.commit");
+        protocol.OnSceneEnd(seal, true);
+        protocol.Submit({ .target = TargetState::Unsealed, .reason = RequestReason::ExternalPolicy });
+        protocol.Tick(Ctx(1.2));
+        CHECK(!protocol.GetStatus().active);
+
+        // Zero is read from the live config, not from the stored deadline, so
+        // it releases a window that is already running.
+        auto off = held;
+        off.commitmentSeconds = 0.0;
+        protocol.SetConfig(off);
+        protocol.Tick(Ctx(1.3));
+        CHECK(protocol.GetStatus().active && protocol.GetStatus().active->target == TargetState::Unsealed);
+        CHECK(runtime.startedTransitions.size() == 2);
+    }
+
+    // Looking back at the exit during the settle: the queued indoor removal is
+    // superseded and never plays, so the glance costs one beat, not three.
+    void TestRenewedIntentSupersedesHeldReversal()
+    {
+        FakeRuntime runtime;
+        Protocol protocol{ runtime, ProtocolConfig{ .safeDwellSeconds = 0.0, .transitionCooldownSeconds = 0.0 } };
+        protocol.Reconcile(TargetState::Unsealed);
+        const Request departure{ .target = TargetState::Sealed, .reason = RequestReason::AnticipatedExposure,
+            .priority = Priority::MediumHigh };
+        protocol.Submit(departure);
+        protocol.Tick(Ctx(1.0));
+        const auto seal = protocol.GetStatus().sceneHandle;
+        protocol.OnCue(seal, "suitprotocol.transition.commit");
+        protocol.OnSceneEnd(seal, true);
+        protocol.CancelAnticipatedExposure();
+
+        protocol.Submit({ .target = TargetState::Unsealed, .reason = RequestReason::ExternalPolicy });
+        protocol.Tick(Ctx(1.5));
+        CHECK(protocol.GetStatus().pending && !protocol.GetStatus().active);
+
+        protocol.Submit(departure);
+        CHECK(!protocol.GetStatus().pending);
+        protocol.Tick(Ctx(5.0));
+        CHECK(!protocol.GetStatus().active && runtime.startedTransitions.size() == 1);
+        CHECK(protocol.GetStatus().stable == TargetState::Sealed && runtime.visualSealed);
     }
 
     void TestWithdrawnDepartureDoesNotRetryAfterInterruption()
@@ -2703,6 +2903,7 @@ namespace
         applied.protocol.transitionCooldownSeconds = 3.0;
         applied.protocol.rejectUnsafeUnseal = false;
         applied.protocol.deferralTimeoutSeconds = 20.0;
+        applied.protocol.commitmentSeconds = 7.0;
         applied.automaticStyle = AnimationStyle::Instant;
         applied.manualStyle = AnimationStyle::Quick;
         applied.combatUnsealHoldSeconds = 9.0F;
@@ -2758,6 +2959,7 @@ namespace
             "animation.automaticStyle",
             "behavior.rejectUnsafeUnseal",
             "behavior.transitionCooldownSeconds",
+            "behavior.commitmentSeconds",
             "proxy.enabled"
         };
         CHECK(schemaKeys.size() == expectedKeys.size());
@@ -2808,6 +3010,7 @@ namespace
         expect("behavior.combatUnsealHoldSeconds", 4.0);
         expect("behavior.safeDwellSeconds", 0.6);
         expect("behavior.transitionCooldownSeconds", 0.25);
+        expect("behavior.commitmentSeconds", 2.0);
         expect("behavior.rejectUnsafeUnseal", true);
         expect("animation.automaticStyle", "adaptive");
         expect("animation.manualStyle", "adaptive");
@@ -4550,6 +4753,12 @@ int main()
     Run("TestDepartureRejectsStaleRepliesAndExpires", TestDepartureRejectsStaleRepliesAndExpires);
     Run("TestDepartureActivationIsBoundedAndCellScoped", TestDepartureActivationIsBoundedAndCellScoped);
     Run("TestCancelDepartureFinishesMotionBeforeIndoorRemoval", TestCancelDepartureFinishesMotionBeforeIndoorRemoval);
+    Run("TestCommitmentHoldsAutomaticReversalThenReleases", TestCommitmentHoldsAutomaticReversalThenReleases);
+    Run("TestCommitmentIgnoredByManualAndCriticalRequests", TestCommitmentIgnoredByManualAndCriticalRequests);
+    Run("TestCommitmentClearedByNewInformation", TestCommitmentClearedByNewInformation);
+    Run("TestFinishesWithoutCommitCueEarnNoCommitment", TestFinishesWithoutCommitCueEarnNoCommitment);
+    Run("TestZeroCommitmentSecondsDisablesHold", TestZeroCommitmentSecondsDisablesHold);
+    Run("TestRenewedIntentSupersedesHeldReversal", TestRenewedIntentSupersedesHeldReversal);
     Run("TestWithdrawnDepartureDoesNotRetryAfterInterruption", TestWithdrawnDepartureDoesNotRetryAfterInterruption);
     Run("TestRenewedDepartureRetainsSceneAndCanRetry", TestRenewedDepartureRetainsSceneAndCanRetry);
     Run("TestCancelDeparturePreservesForeignWork", TestCancelDeparturePreservesForeignWork);

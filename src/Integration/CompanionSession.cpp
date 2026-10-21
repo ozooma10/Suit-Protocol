@@ -98,10 +98,9 @@ namespace SuitProtocol
                 m_anticipatingDeparture = anticipate;
                 if (anticipate) m_protocol.Submit({ .target = TargetState::Sealed, .reason = RequestReason::AnticipatedExposure,
                     .priority = Priority::MediumHigh, .style = m_automaticStyle });
-                else {
-                    m_protocol.CancelAnticipatedExposure();
-                    m_vanilla.Forget();
-                }
+                // Keep vanilla's intent: only our overlay changed. Forgetting
+                // it manufactured a Decision edge on every release.
+                else m_protocol.CancelAnticipatedExposure();
                 REX::INFO("[Departure] companion {:08X} anticipation {}", ActorFormID(), anticipate ? "started" : "released");
             }
             const auto edge = anticipate ? VanillaEdge::None :

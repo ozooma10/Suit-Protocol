@@ -38,6 +38,13 @@ preference, including across save/load.
   Activating a load door holds pending removal through departure, and door
   fades suspend the wait. The destination's decision then takes over; returning
   outside cancels the removal while keeping the helmet on.
+- A state the helmet just reached by animation settles before automatic policy
+  may reverse it, for **Settle after an animated change** (2 seconds by
+  default). A brief look at an exit therefore costs one unhurried pair of
+  motions instead of an immediate flip back, and looking at the exit again
+  during the settle cancels the return entirely. Your toggle, confirmed
+  exposure, and an actual area change all ignore the settle; zero turns it off.
+  An instant swap earns no settle, because there was no motion to undo.
 - Automatic motion supports 19 verified ground/worn model pairs, covering
   49 surveyed base-game armor records. The native model selector resolves male
   and female worn meshes before matching the measured pair. Coverage also

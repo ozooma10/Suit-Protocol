@@ -73,6 +73,10 @@ namespace SuitProtocol
             return;
         }
 
+        // An explicit choice and a safety seal are new information: neither
+        // waits out a settle earned by an earlier beat.
+        if (request.reason == RequestReason::Manual || request.priority == Priority::Critical) ClearCommitment();
+
         if (request.reason == RequestReason::UnsafeEnvironment || request.reason == RequestReason::AnticipatedExposure) {
             m_manualOverride.reset();
         } else if (request.reason == RequestReason::Manual) {
@@ -191,8 +195,26 @@ namespace SuitProtocol
     void Protocol::FallBackToInstant(TargetState target)
     {
         // Silent by design: the player sees exactly the vanilla instant swap.
+        // A swap earns no commitment: the player never saw a beat to undo.
         ++m_automaticFallbacks;
         Finish(target);
+    }
+
+    void Protocol::Commit(const Request& request)
+    {
+        // Critical seals are already held in place by the environment itself,
+        // and a manual choice is held by m_manualOverride.
+        if (request.priority == Priority::Critical) return;
+        m_committedState = request.target;
+        m_committedUntil = m_lastTickAt + m_config.commitmentSeconds;
+    }
+
+    bool Protocol::CommitmentHolds(const Request& request, const Context& context) const
+    {
+        // Read the live config, not the stored deadline, so lowering the
+        // setting to zero releases a window that is already running.
+        return m_config.commitmentSeconds > 0.0 && IsAutomaticRequest(request) &&
+            request.target != m_committedState && context.nowSeconds < m_committedUntil;
     }
 
     AnimationStyle Protocol::ResolveStyle(const Request& request, const Context& context) const
@@ -267,6 +289,14 @@ namespace SuitProtocol
         if (IsBreathable(m_environment) && NeedsCleanWindow(request, context) &&
             context.nowSeconds < context.automaticTransitionAfter) {
             // Presentation spacing is not time spent waiting on an actor blocker.
+            m_pendingSince = -1.0;
+            return;
+        }
+
+        if (CommitmentHolds(request, context)) {
+            // A settle is not time spent waiting on an actor blocker. Pausing
+            // the clock keeps the deferral timeout from snapping the helmet
+            // instantly partway through the window.
             m_pendingSince = -1.0;
             return;
         }
@@ -427,6 +457,9 @@ namespace SuitProtocol
         const auto finished = *std::exchange(m_active, std::nullopt);
         const auto target = finished.request.target;
         if (finished.committed || (runtimeSucceeded && IsSealed(target))) {
+            // Only the cue proves the helmet visibly moved. A seal whose scene
+            // ended without one is finished for bookkeeping, not on screen.
+            if (finished.committed) Commit(finished.request);
             Finish(target);
         } else if (IsAutomaticRequest(finished.request) && (IsSealed(target) || IsBreathable(m_environment))) {
             // A failed automatic scene never leaves a half state: Finish writes
@@ -446,6 +479,9 @@ namespace SuitProtocol
 
         const auto& request = interrupted.request;
         const bool safetySeal = IsSealed(request.target) && request.priority == Priority::Critical;
+        // forceDesired finishes a transition that may never have reached its
+        // commit cue, so it earns no settle even though it writes the state.
+        if (interrupted.committed) Commit(request);
         if (interrupted.committed || forceDesired || safetySeal) Finish(request.target, !preserveHelmetHandoff);
         else Restore(interrupted.snapshot);
     }
@@ -512,6 +548,7 @@ namespace SuitProtocol
         m_safeSince = -1.0;
         m_pendingSince = -1.0;
         m_lastFinishAt = -std::numeric_limits<double>::infinity();
+        ClearCommitment();
         m_phase = Phase::Reconciling;
     }
 
@@ -522,6 +559,8 @@ namespace SuitProtocol
         Abort(false);
         m_manualOverride.reset();
         m_pending.reset();
+        // Adopting an observed state is a fresh baseline, not a performed beat.
+        ClearCommitment();
 
         const auto resolved = forcedState.value_or(TargetFor(m_runtime.VisualSealed()));
         m_runtime.SetVisualSealed(IsSealed(resolved));
@@ -535,6 +574,9 @@ namespace SuitProtocol
         if (m_environment == environment) return;
         m_environment = environment;
         m_safeSince = -1.0;
+        // A new classification is new information. This is what lets a real
+        // door transit seal at once instead of waiting out the indoor settle.
+        ClearCommitment();
         if (!IsExposed(environment) && environment != EnvironmentClass::Unknown) return;
 
         EndHelmetHold(true);

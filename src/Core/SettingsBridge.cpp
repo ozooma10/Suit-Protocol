@@ -51,6 +51,7 @@ namespace SuitProtocol
             Setting{ "behavior.deferralTimeoutSeconds", [](const Json& value, LiveSettings& settings) { return ReadNumber(value, settings.protocol.deferralTimeoutSeconds, 1.0, 30.0); } },
             Setting{ "behavior.safeDwellSeconds", [](const Json& value, LiveSettings& settings) { return ReadNumber(value, settings.protocol.safeDwellSeconds, 0.0, 15.0); } },
             Setting{ "behavior.transitionCooldownSeconds", [](const Json& value, LiveSettings& settings) { return ReadNumber(value, settings.protocol.transitionCooldownSeconds, 0.0, 5.0); } },
+            Setting{ "behavior.commitmentSeconds", [](const Json& value, LiveSettings& settings) { return ReadNumber(value, settings.protocol.commitmentSeconds, 0.0, 10.0); } },
             Setting{ "behavior.rejectUnsafeUnseal", [](const Json& value, LiveSettings& settings) { return ReadBool(value, settings.protocol.rejectUnsafeUnseal); } },
             Setting{ "animation.automaticStyle", [](const Json& value, LiveSettings& settings) { return ReadEnum(value, settings.automaticStyle, ParseAnimationStyle); } },
             Setting{ "animation.manualStyle", [](const Json& value, LiveSettings& settings) { return ReadEnum(value, settings.manualStyle, ParseAnimationStyle); } },
