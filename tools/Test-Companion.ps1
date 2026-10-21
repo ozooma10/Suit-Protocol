@@ -30,9 +30,8 @@ try {
         $save = Get-Item -LiteralPath $FixtureSave
         if ($save.Extension -ine '.sfs') { throw 'FixtureSave must name an explicit .sfs file.' }
         $moExe = Join-Path $script:Config.MO2 'ModOrganizer.exe'
-        foreach ($mo in @(Get-Process -Name ModOrganizer -ErrorAction SilentlyContinue | Where-Object Path -eq $moExe)) {
-            $null = $mo.CloseMainWindow()
-            if (-not $mo.WaitForExit(10000)) { throw 'Idle MO2 could not close normally.' }
+        if (@(Get-Process -Name ModOrganizer -ErrorAction SilentlyContinue | Where-Object Path -eq $moExe).Count) {
+            throw 'An existing MO2 session blocks private startup; its ownership has not been established.'
         }
         $null = Start-RunArtifacts 'SuitCompanion'
         $suffix = $script:Run.id
