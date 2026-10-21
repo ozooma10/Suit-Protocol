@@ -319,7 +319,10 @@ namespace SuitProtocol
             auto* player = RE::PlayerCharacter::GetSingleton();
             m_companionStagger.Observe(nowSeconds, player && player->parentCell ? player->parentCell->formID : 0, m_protocol->GetStatus());
         }
-        TickCompanion(nowSeconds, loading, animationAvailable);
+        // Exit Ship can arrive after the frame timestamp but before its command
+        // is drained. Companion arrival windows use that event's time, so their
+        // first observation must be sampled after the drain as well.
+        TickCompanion(NowSeconds(), loading, animationAvailable);
         if (profiler.EndFrame() >= profiler.SpikeThresholdMs()) REX::INFO("[Perf] slow frame: {}", profiler.FormatLastFrame());
         if (std::exchange(m_perfResetPending, false)) {
             profiler.Reset();
@@ -427,8 +430,10 @@ namespace SuitProtocol
                         value.sample.marker, value.sample.destination, EnumName(value.sample.environment, kEnvironmentNames), cell);
                     if (accepted) {
                         m_protocol->SealForCockpitDeparture();
-                        if (m_settings.companionEnabled && m_companion &&
-                            m_followers.Target(now) == m_companion->ActorFormID())
+                        // Recording the cabin is provisional. The companion
+                        // requires a fresh matching roster before sealing, so a
+                        // query delayed by travel need not lose this event.
+                        if (m_settings.companionEnabled && m_companion)
                             m_companion->ArmCockpitArrival(value.sample.source, value.receivedAt);
                         if (cell == value.sample.source) m_cockpitTransit.Begin(cell, now);
                         REX::INFO("[Cockpit] committed instant seal for Exit Ship; visual={}", m_runtime->VisualSealed());
@@ -652,7 +657,7 @@ namespace SuitProtocol
         const auto anticipatedCell = m_departure.Active(nowSeconds) ? m_departure.Cell() :
             m_airlock.Active(nowSeconds) && m_airlock.Companion() == m_companion->ActorFormID() ? m_airlock.Cell() : 0;
         m_companion->Tick(nowSeconds, loading || (m_companion->Automatic() && awaitingRoster), animationAvailable, m_companionStagger,
-            anticipatedCell);
+            anticipatedCell, m_followers.StateFor(m_companion->ActorFormID(), nowSeconds));
         if (m_companion->ReleaseComplete()) {
             if (m_companion->Automatic() && m_companion->SuppressAutomaticRebind() && target == m_companion->ActorFormID())
                 m_suppressedCompanion = target;

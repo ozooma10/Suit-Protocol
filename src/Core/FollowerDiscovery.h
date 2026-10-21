@@ -59,6 +59,12 @@ namespace SuitProtocol
             return now < m_recoveryUntil;
         }
         FollowerState State(double now) const { return now - m_observedAt <= 3.0 ? m_state : FollowerState::Unavailable; }
+        FollowerState StateFor(std::uint32_t actor, double now) const
+        {
+            const auto state = State(now);
+            if (state == FollowerState::Unavailable) return state;
+            return actor && actor == m_actor ? state : FollowerState::None;
+        }
         std::uint32_t Target(double now) const { return State(now) == FollowerState::Following ? m_actor : 0; }
         std::uint32_t Actor(double now) const { return State(now) == FollowerState::Unavailable ? 0 : m_actor; }
 

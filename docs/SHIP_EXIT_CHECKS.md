@@ -79,6 +79,39 @@ The normal releasedbg DLL builds with test hooks disabled. Evidence:
 `build/departure-cancellation-after.log`. This change is not deployed or live
 qualified; no game was launched or controlled for this review.
 
+## Offline delayed-companion review (2026-10-21)
+
+The cockpit event remains acceptable for five seconds, but follower reports
+expire after three. Source review found that a still-valid Exit Ship event
+could therefore seal the player while failing to record the companion's
+arrival window. If the event was recorded earlier, a subsequent wait for the
+roster refresh used the session's loading path and cleared that window anyway.
+
+An accepted event now records a provisional window for an already owned,
+automatic companion previously observed in the same cabin. Temporary loading,
+actor unavailability and roster refreshes preserve its original deadline.
+Consuming it requires a fresh report selecting that exact actor as following,
+an actual cell change, and the companion's own exposed environment. Waiting,
+dismissal, replacement, safe arrival and world replacement withdraw the window.
+Settings/release guards and the five-second expiry remain in force; neither a
+refresh nor a duplicate event extends the deadline. Expired arrivals retain
+ordinary environment handling.
+
+The companion tick also samples the clock after command processing. An Exit
+Ship callback may arrive after the frame-start timestamp and still be drained
+in that frame; reusing that older timestamp incorrectly looked like a backward
+clock jump to the new arrival window.
+
+Four new engine-free groups cover stale roster before event processing, expiry
+after arming, a temporary load, fresh follower recovery with an instant seal,
+waiting/dismissal/replacement, duplicate/timeout/reset boundaries, staying in
+the cabin, and unknown/breathable destinations. All 156 core groups pass. The
+normal releasedbg DLL builds with test hooks disabled. Evidence:
+`build/companion-arrival-offline.log` and `build/companion-arrival-build.log`.
+No game was launched or controlled and no payload was deployed. A future live
+run still needs to validate delayed roster delivery and companion arrival
+timing against this candidate; earlier cockpit acceptance used the prior code.
+
 ## Safe hatch follow-up (2026-10-21)
 
 Run `20261021-204415-840-SuitCompanion`, result
@@ -118,9 +151,11 @@ Run `20261021-173417-326-SuitCompanion` found a real regression: Sarah began
 sealing at 13:36:15.072, after exposed arrival at 13:36:13.575. Idle and Get Up
 were already correct. The failed result and normal shutdown are retained.
 
-The accepted event now arms a five-second arrival window only for the currently
-following, automatically owned companion previously observed in the same cabin.
-That actor must actually leave the cabin and independently report exposure.
+The accepted event records a five-second arrival window for the automatically
+owned companion previously observed in the same cabin. The offline follow-up
+above permits a delayed roster to refresh within that original window; a fresh
+matching follower report is required before consuming it. That actor must
+actually leave the cabin and independently report exposure.
 Safe arrivals, expiry, world resets, disabling the feature, and release discard
 the window. Remaining inside cannot trigger it. This bypasses ordinary motion
 and stagger only for this confirmed cockpit arrival.

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Core/Types.h"
+#include "Core/FollowerDiscovery.h"
 #include <cmath>
 
 namespace SuitProtocol
@@ -25,23 +26,28 @@ namespace SuitProtocol
         }
     };
 
-    // A following companion must have shared the departed cabin and actually
-    // arrive in exposure. Staying inside never inherits the player's seal.
+    // Record a bounded arrival opportunity for an owned companion from the
+    // departed cabin. A delayed roster may refresh inside that window, but
+    // only a freshly confirmed follower arriving in exposure may consume it.
     class CompanionCockpitArrival
     {
     public:
-        void Arm(std::uint32_t source, std::uint32_t previousCell, bool following, double now)
+        void Arm(std::uint32_t source, std::uint32_t previousCell, bool owned, double now)
         {
-            if (!source || source != previousCell || !following || !std::isfinite(now)) return;
+            if (!source || source != previousCell || !owned || !std::isfinite(now)) return;
             if (m_source && now <= m_until) return;
             m_source = source;
             m_until = now + 5.0;
         }
 
-        bool Consume(std::uint32_t cell, EnvironmentClass environment, double now)
+        bool Consume(std::uint32_t cell, EnvironmentClass environment, double now, FollowerState follower)
         {
             if (!m_source) return false;
             if (!std::isfinite(now) || now > m_until || now < m_until - 5.0) { Reset(); return false; }
+            // Unavailability pauses observation, never the deadline. Confirmed
+            // waiting, dismissal or replacement permanently withdraws this exit.
+            if (follower == FollowerState::Unavailable) return false;
+            if (follower != FollowerState::Following) { Reset(); return false; }
             if (!cell || cell == m_source || environment == EnvironmentClass::Unknown) return false;
             Reset();
             return environment == EnvironmentClass::Exposed;

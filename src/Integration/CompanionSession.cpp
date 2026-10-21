@@ -19,11 +19,15 @@ namespace SuitProtocol
         return true;
     }
 
-    void CompanionSession::Tick(double nowSeconds, bool loading, bool animationAvailable, const CompanionStagger& stagger, std::uint32_t departureCell)
+    void CompanionSession::Tick(double nowSeconds, bool loading, bool animationAvailable, const CompanionStagger& stagger,
+        std::uint32_t departureCell, FollowerState follower)
     {
         if (m_released) return;
         if (loading || !m_runtime.ActorLoaded()) {
-            if (loading) m_cockpitArrival.Reset();
+            // Travel/loading and roster refreshes can temporarily hide the actor.
+            // Preserve only the original arrival deadline; world replacement
+            // explicitly discards it in DiscardRetiredWorld.
+            m_cockpitArrival.Consume(0, EnvironmentClass::Unknown, nowSeconds, follower);
             m_anticipatingDeparture = false;
             if (!m_unavailable) {
                 m_protocol.Tick(Context{ .nowSeconds = nowSeconds, .loading = true });
@@ -74,7 +78,7 @@ namespace SuitProtocol
         // The native hide conditions are evaluated on this actor, independently
         // of the player and of either actor's hide preference.
         const auto environment = m_runtime.CanHideHelmet() ? EnvironmentClass::Breathable : EnvironmentClass::Exposed;
-        if (m_cockpitArrival.Consume(cell, environment, nowSeconds)) {
+        if (m_cockpitArrival.Consume(cell, environment, nowSeconds, follower)) {
             m_protocol.SealForCockpitDeparture();
             m_vanilla.Forget();
             REX::INFO("[Cockpit] companion {:08X} sealed on exposed arrival; cell={:08X} visual={}",

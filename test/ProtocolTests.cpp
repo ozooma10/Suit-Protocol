@@ -451,26 +451,123 @@ namespace
     {
         CompanionCockpitArrival arrival;
         arrival.Arm(1, 2, true, 10.0);
-        CHECK(!arrival.Consume(3, EnvironmentClass::Exposed, 10.1));
-        arrival.Arm(1, 1, false, 10.0); // Waiting or released companion.
-        CHECK(!arrival.Consume(3, EnvironmentClass::Exposed, 10.1));
+        CHECK(!arrival.Consume(3, EnvironmentClass::Exposed, 10.1, FollowerState::Following));
+        arrival.Arm(1, 1, false, 10.0); // Unowned or released companion.
+        CHECK(!arrival.Consume(3, EnvironmentClass::Exposed, 10.1, FollowerState::Following));
         arrival.Arm(1, 1, true, 10.0);
-        CHECK(!arrival.Consume(1, EnvironmentClass::Exposed, 10.1)); // Still inside.
-        CHECK(!arrival.Consume(0, EnvironmentClass::Unknown, 10.2)); // Unloaded.
-        CHECK(!arrival.Consume(3, EnvironmentClass::Unknown, 10.3));
-        CHECK(arrival.Consume(3, EnvironmentClass::Exposed, 10.4));
-        CHECK(!arrival.Consume(3, EnvironmentClass::Exposed, 10.5)); // One use.
+        CHECK(!arrival.Consume(1, EnvironmentClass::Exposed, 10.1, FollowerState::Following)); // Still inside.
+        CHECK(!arrival.Consume(0, EnvironmentClass::Unknown, 10.2, FollowerState::Following)); // Unloaded.
+        CHECK(!arrival.Consume(3, EnvironmentClass::Unknown, 10.3, FollowerState::Following));
+        CHECK(arrival.Consume(3, EnvironmentClass::Exposed, 10.4, FollowerState::Following));
+        CHECK(!arrival.Consume(3, EnvironmentClass::Exposed, 10.5, FollowerState::Following)); // One use.
         arrival.Arm(1, 1, true, 20.0);
-        CHECK(!arrival.Consume(3, EnvironmentClass::Breathable, 20.1));
-        CHECK(!arrival.Consume(4, EnvironmentClass::Exposed, 20.2)); // Safe arrival consumed it.
+        CHECK(!arrival.Consume(3, EnvironmentClass::Breathable, 20.1, FollowerState::Following));
+        CHECK(!arrival.Consume(4, EnvironmentClass::Exposed, 20.2, FollowerState::Following)); // Safe arrival consumed it.
         arrival.Arm(1, 1, true, 30.0);
         arrival.Arm(1, 1, true, 34.0); // Duplicate cannot extend window.
-        CHECK(!arrival.Consume(3, EnvironmentClass::Exposed, 35.1));
+        CHECK(!arrival.Consume(3, EnvironmentClass::Exposed, 35.1, FollowerState::Following));
         arrival.Arm(1, 1, true, 40.0);
-        arrival.Reset(); // Load/settings/release boundary.
-        CHECK(!arrival.Consume(3, EnvironmentClass::Exposed, 40.1));
+        arrival.Reset(); // World replacement/settings/release boundary.
+        CHECK(!arrival.Consume(3, EnvironmentClass::Exposed, 40.1, FollowerState::Following));
         arrival.Arm(1, 1, true, 50.0);
-        CHECK(!arrival.Consume(3, EnvironmentClass::Exposed, 49.9));
+        CHECK(!arrival.Consume(3, EnvironmentClass::Exposed, 49.9, FollowerState::Following));
+    }
+
+    void TestCompanionCockpitArrivalWaitsForFreshRoster()
+    {
+        enum class Delay { BeforeDrain, AfterArm, Loading };
+        for (const auto delay : { Delay::BeforeDrain, Delay::AfterArm, Delay::Loading }) {
+            FollowerDiscovery followers;
+            constexpr std::uint32_t companion = 0x5986;
+            CHECK(followers.Complete(*followers.Poll(10.0), companion, FollowerState::Following, 10.0));
+            CompanionCockpitArrival arrival;
+            const CockpitDeparture exit{ 1, 2, 3, 4, EnvironmentClass::Exposed, 10.0 };
+            const double drainedAt = delay == Delay::BeforeDrain ? 13.2 : 10.3;
+            CHECK(exit.Accept(10.2, drainedAt, 4, EnvironmentClass::Exposed));
+            // A managed companion shared the source cabin. Its roster can be
+            // stale already when Exit Ship is drained; that is not a dismissal.
+            arrival.Arm(exit.source, 1, true, 10.2);
+            CHECK(followers.StateFor(companion, drainedAt) ==
+                (delay == Delay::BeforeDrain ? FollowerState::Unavailable : FollowerState::Following));
+            CHECK(!arrival.Consume(1, EnvironmentClass::Breathable, drainedAt, followers.StateFor(companion, drainedAt)));
+            if (delay == Delay::Loading) followers.Reset(); // Door load, same world/session.
+            CHECK(followers.AwaitingRoster(13.2, true, delay == Delay::Loading));
+            CHECK(followers.StateFor(companion, 13.2) == FollowerState::Unavailable);
+            CHECK(!arrival.Consume(0, EnvironmentClass::Unknown, 13.2, followers.StateFor(companion, 13.2)));
+            CHECK(!arrival.Consume(4, EnvironmentClass::Exposed, 13.3, followers.StateFor(companion, 13.3)));
+            CHECK(followers.Complete(*followers.Poll(13.4), companion, FollowerState::Following, 13.5));
+            CHECK(!followers.AwaitingRoster(13.5, true, false));
+
+            FakeRuntime runtime;
+            Protocol protocol{ runtime };
+            protocol.Reconcile(TargetState::Unsealed);
+            CHECK(arrival.Consume(4, EnvironmentClass::Exposed, 13.5, followers.StateFor(companion, 13.5)));
+            protocol.SealForCockpitDeparture();
+            // The recovered arrival still uses the cockpit instant seal during
+            // the fade, without waiting for movement or a companion stagger.
+            protocol.Tick(Context{ .nowSeconds = 13.5, .environment = EnvironmentClass::Exposed,
+                .playerStable = false, .deferral = DeferralReason::Loading, .automaticTransitionAfter = 15.5 });
+            CHECK(runtime.visualSealed && runtime.startedTransitions.empty());
+            CHECK(!protocol.GetStatus().active && !protocol.GetStatus().pending);
+            CHECK(!arrival.Consume(4, EnvironmentClass::Exposed, 13.6, followers.StateFor(companion, 13.6)));
+        }
+    }
+
+    void TestDelayedCompanionArrivalRejectsChangedSelection()
+    {
+        for (const auto state : { FollowerState::Waiting, FollowerState::None, FollowerState::Following }) {
+            FollowerDiscovery followers;
+            constexpr std::uint32_t companion = 0x5986;
+            CHECK(followers.Complete(*followers.Poll(10.0), companion, FollowerState::Following, 10.0));
+            CompanionCockpitArrival arrival;
+            arrival.Arm(1, 1, true, 10.2);
+            CHECK(!arrival.Consume(0, EnvironmentClass::Unknown, 13.2, followers.StateFor(companion, 13.2)));
+            const auto selected = state == FollowerState::Following ? 0x59A9U : state == FollowerState::Waiting ? companion : 0U;
+            CHECK(followers.Complete(*followers.Poll(13.3), selected, state, 13.4));
+            CHECK(followers.StateFor(companion, 13.4) != FollowerState::Following);
+            CHECK(!arrival.Consume(4, EnvironmentClass::Exposed, 13.4, followers.StateFor(companion, 13.4)));
+            // Resuming the old follower cannot revive an exit already withdrawn
+            // by a confirmed wait, dismissal or different selected companion.
+            CHECK(followers.Complete(*followers.Poll(14.4), companion, FollowerState::Following, 14.5));
+            CHECK(!arrival.Consume(4, EnvironmentClass::Exposed, 14.5, followers.StateFor(companion, 14.5)));
+        }
+    }
+
+    void TestDelayedCompanionArrivalCannotExtendDeadlineOrCrossReset()
+    {
+        for (const bool reset : { false, true }) {
+            FollowerDiscovery followers;
+            constexpr std::uint32_t companion = 0x5986;
+            CHECK(followers.Complete(*followers.Poll(10.0), companion, FollowerState::Following, 10.0));
+            CompanionCockpitArrival arrival;
+            arrival.Arm(1, 1, true, 10.2);
+            followers.Reset();
+            if (reset) arrival.Reset(); // Saved-world replacement also discards the session.
+            CHECK(!arrival.Consume(0, EnvironmentClass::Unknown, 11.0, followers.StateFor(companion, 11.0)));
+            if (!reset) {
+                arrival.Arm(1, 1, true, 14.0); // A duplicate never restarts five seconds.
+                CHECK(!arrival.Consume(0, EnvironmentClass::Unknown, 15.3, followers.StateFor(companion, 15.3)));
+            }
+            const auto refreshedAt = reset ? 12.0 : 15.4;
+            CHECK(followers.Complete(*followers.Poll(refreshedAt), companion, FollowerState::Following, refreshedAt));
+            CHECK(!arrival.Consume(4, EnvironmentClass::Exposed, refreshedAt, followers.StateFor(companion, refreshedAt)));
+        }
+    }
+
+    void TestDelayedCompanionArrivalStillRequiresExposedDestination()
+    {
+        FollowerDiscovery followers;
+        constexpr std::uint32_t companion = 0x5986;
+        CHECK(followers.Complete(*followers.Poll(10.0), companion, FollowerState::Following, 10.0));
+        CompanionCockpitArrival arrival;
+        arrival.Arm(1, 1, true, 10.2);
+        CHECK(!arrival.Consume(0, EnvironmentClass::Unknown, 13.2, followers.StateFor(companion, 13.2)));
+        CHECK(followers.Complete(*followers.Poll(13.3), companion, FollowerState::Following, 13.4));
+        const auto following = followers.StateFor(companion, 13.4);
+        CHECK(!arrival.Consume(1, EnvironmentClass::Exposed, 13.4, following)); // Stayed in cabin.
+        CHECK(!arrival.Consume(4, EnvironmentClass::Unknown, 13.5, following)); // Destination not classified yet.
+        CHECK(!arrival.Consume(4, EnvironmentClass::Breathable, 13.6, following)); // Safe exit consumes it.
+        CHECK(!arrival.Consume(5, EnvironmentClass::Exposed, 13.7, following));
     }
 
     void TestCockpitDepartureSealsWithoutSeatedMotion()
@@ -5248,6 +5345,10 @@ int main()
     Run("TestAnticipatedExposureUsesNormalAnimation", TestAnticipatedExposureUsesNormalAnimation);
     Run("TestCockpitDepartureRequiresFreshExposure", TestCockpitDepartureRequiresFreshExposure);
     Run("TestCompanionCockpitArrivalRequiresSharedCabinAndExposure", TestCompanionCockpitArrivalRequiresSharedCabinAndExposure);
+    Run("TestCompanionCockpitArrivalWaitsForFreshRoster", TestCompanionCockpitArrivalWaitsForFreshRoster);
+    Run("TestDelayedCompanionArrivalRejectsChangedSelection", TestDelayedCompanionArrivalRejectsChangedSelection);
+    Run("TestDelayedCompanionArrivalCannotExtendDeadlineOrCrossReset", TestDelayedCompanionArrivalCannotExtendDeadlineOrCrossReset);
+    Run("TestDelayedCompanionArrivalStillRequiresExposedDestination", TestDelayedCompanionArrivalStillRequiresExposedDestination);
     Run("TestCockpitDepartureSealsWithoutSeatedMotion", TestCockpitDepartureSealsWithoutSeatedMotion);
     Run("TestCockpitDepartureRetiresInFlightMotion", TestCockpitDepartureRetiresInFlightMotion);
     Run("TestDepartureRequiresApproachAndConfirmedExposure", TestDepartureRequiresApproachAndConfirmedExposure);
