@@ -1,5 +1,9 @@
 # Companion acceptance — 2026-10-20
 
+Historical first run. The indoor worn-helmet endpoint below was subsequently
+fixed; see the [visibility retest](COMPANION_VISIBILITY_ACCEPTANCE.md) for the
+new build, seven passing state/lifecycle groups and remaining removal-handoff issue.
+
 Result: **visual acceptance failed; scoped state and lifecycle checks passed**.
 Sarah's native indoor outfit hides the worn helmet while Suit Protocol reports
 her as sealed. Do not add automatic companion behavior on the assumption that

@@ -1,8 +1,9 @@
 # One-companion implementation
 
 2026-10-20: first opt-in native prototype. Builds and engine-free regressions pass.
-[Fresh Sarah/player tests](COMPANION_ACCEPTANCE.md) pass state isolation and recovery,
-but fail indoor worn-helmet visibility. The prototype is not visually accepted.
+[Sarah/player retests](COMPANION_VISIBILITY_ACCEPTANCE.md) pass state isolation,
+recovery and indoor worn-helmet endpoints. A worn/held overlap during removal
+still blocks full motion visual acceptance.
 
 ## Implemented
 
@@ -24,11 +25,14 @@ but fail indoor worn-helmet visibility. The prototype is not visually accepted.
   equipment requests release. Loading/unloaded 3D suspends motion; return to a
   loaded actor reconciles to vanilla without replaying an arrival. Explicit release
   while unloaded remains pending until safe cleanup can run.
+- The bound companion holds native suit-show `A73F8` for the entire cycle, making
+  its equipped suit/pack visible along with the helmet. Release restores the
+  original value; external suit changes and native suppression release the session.
 - Save ownership is separate for both actors. The existing `HELM` v1 player record
-  is preserved; a `COMP` v1 record stores the companion reference and six ownership
+  is preserved; a `COMP` v2 record stores the companion reference and nine ownership
   bits, with load-time FormID resolution. No pointers or scene handles are saved.
   Both actors reject publication from a prior load epoch. Older player-only saves
-  do not enroll a companion.
+  do not enroll a companion. Earlier six-bit `COMP` v1 records remain readable.
 - Release stops the owned scene, restores native presentation and hair, and
   detaches the owned proxy before freeing the binding. World replacement discards
   the retired actor's renderer/scene references without writing its old AVs or
@@ -100,15 +104,16 @@ That directory also retains the prior installation, tracked patch, new source
 files, source hashes and validation summary. Installed/built DLL SHA-256:
 `1FE3F1567EAD11D236F89230B37E1D12E7CB36E74168F442106793E9F2177CCF`.
 
-The first live run now covers Sarah/player overlap, independent release and
-equipment interruption, and save/load during active motion. It exposed a mismatch
-between the companion's reported sealed state and her actually hidden worn helmet
-indoors. See the acceptance record for evidence and remaining limits. Exact fade
-timing, broad equipment replacement and unloaded release still need coverage.
+The first live run exposed a hidden worn helmet despite the reported sealed
+state indoors. The [visibility retest](COMPANION_VISIBILITY_ACCEPTANCE.md) records
+the updated build/hash and passing indoor endpoints, overlap, release, equipment
+interruption, motion-save recovery and external hiding. A mid-removal worn/held
+overlap remains visible. Exact fade timing, broad equipment replacement and
+unloaded release still need coverage.
 Audio uses the existing scene's listener-relative sounds; companion spatial audio
 is not implemented.
 
-Next: account for native NPC outfit visibility and rerun visual acceptance. Then add
+Next: resolve the native-worn to held-prop handoff and rerun motion acceptance. Then add
 active-follower discovery, waiting/dismissal lifecycle and independent automatic
 environment observation. Shared ship arrival should stagger the two actors without
 blocking movement. Held dialogue and anticipatory departure remain later milestones.
