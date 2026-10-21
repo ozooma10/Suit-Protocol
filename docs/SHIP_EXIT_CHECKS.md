@@ -74,6 +74,20 @@ has not yet replaced the normal deployed DLL.
 
 ### Player implementation and initial acceptance
 
+### Breathable cockpit exit follow-up
+
+Run `20261021-174203-356-SuitCompanion`, result `134337-cockpit-Breathable.json`,
+passed seated idle and actual New Atlantis Exit Ship for player and Sarah.
+Vanilla `SQ_PlayerShipScript.DebugCreateHomeShipLanded` placed the Frontier at
+the real `NewAtlantisShipLandingMarker` (`00023605`). The native ship state was
+landed, not docked; the actual exit marker (`04100680`) classified BREATHABLE.
+At 13:43:51.332, the Exit Ship event correctly declined anticipation. Both actors
+arrived in `NewAtlantisSpaceport03` (`000125AC`) and remained unsealed after
+the fade and another three seconds, with no sealing scene or instant seal.
+The inspected WGC capture shows the player bareheaded at the spaceport. Sarah's
+result is observed native state, not a companion visual check. No environment
+override was used. This run continues with the docked check before cleanup.
+
 Automatic mode now handles the distinct `TakeoffMenu_ExitShip` event. While
 seated in the takeoff menu, the verified frame drain samples the actual landed
 exit marker at 5 Hz. The event callback copies scalar evidence only. Evidence

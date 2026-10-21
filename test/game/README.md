@@ -8,6 +8,16 @@ run used normal follower travel without companion placement. The waiting check
 ends outside with Sarah still inside. This requires `suit_test_hooks=y` and the
 private `-Automatic -CockpitCandidate` helper; never deploy the test-hook DLL.
 
+`Run-CockpitSafeExit.ps1 -Seat <observed pilot-seat ID> -Check Breathable|Docked`
+checks both actors' seated idle and real travel without sealing. Prepare while
+inside the Frontier using the private helper's
+`SuitProtocolShipDestinationTest.LandNewAtlantis` or `DockTheEye`, then inspect
+the ship sample before running. These helpers use vanilla quest travel and
+`InstantDock` against records identified in the installed master; they do not
+override Suit Protocol's environment. The breathable check requires a positive
+BREATHABLE marker, and the docked check requires real docked/not-landed state
+and arrival in the Eye interior. Test scripts never ship in production.
+
 For vanilla airlocks, start the private helper with `-Automatic -AirlockCandidate`
 and the explicit cloned-save seed. That switch stages the current local DLL and
 the airlock/native/departure scripts in the owned harness mod; it does not
