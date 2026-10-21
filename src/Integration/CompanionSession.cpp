@@ -19,10 +19,11 @@ namespace SuitProtocol
         return true;
     }
 
-    void CompanionSession::Tick(double nowSeconds, bool loading, bool animationAvailable, const ArrivalStagger& arrival)
+    void CompanionSession::Tick(double nowSeconds, bool loading, bool animationAvailable, const ArrivalStagger& arrival, std::uint32_t departureCell)
     {
         if (m_released) return;
         if (loading || !m_runtime.ActorLoaded()) {
+            m_anticipatingDeparture = false;
             if (!m_unavailable) {
                 m_protocol.Tick(Context{ .nowSeconds = nowSeconds, .loading = true });
                 m_runtime.ResetHairVisibilityForLoad();
@@ -66,6 +67,7 @@ namespace SuitProtocol
             m_adopted = true;
             m_vanilla.Forget();
             m_motion.Reset();
+            m_anticipatingDeparture = false;
         }
         // The native hide conditions are evaluated on this actor, independently
         // of the player and of either actor's hide preference.
@@ -91,7 +93,19 @@ namespace SuitProtocol
             // NPCs normally hide the whole suit indoors. While we hold that
             // prerequisite for the helmet props, use the actor's unmodified
             // breathable/hazard conditions, never the player's environment.
-            const auto edge = m_vanilla.Observe(m_protocol, m_runtime, m_automaticStyle, TargetFor(!m_runtime.CanHideHelmet()));
+            const bool anticipate = departureCell && departureCell == cell;
+            if (anticipate != m_anticipatingDeparture) {
+                m_anticipatingDeparture = anticipate;
+                if (anticipate) m_protocol.Submit({ .target = TargetState::Sealed, .reason = RequestReason::AnticipatedExposure,
+                    .priority = Priority::MediumHigh, .style = m_automaticStyle });
+                else {
+                    m_protocol.CancelAnticipatedExposure();
+                    m_vanilla.Forget();
+                }
+                REX::INFO("[Departure] companion {:08X} anticipation {}", ActorFormID(), anticipate ? "started" : "released");
+            }
+            const auto edge = anticipate ? VanillaEdge::None :
+                m_vanilla.Observe(m_protocol, m_runtime, m_automaticStyle, TargetFor(!m_runtime.CanHideHelmet()));
             if (edge == VanillaEdge::Decision) REX::INFO("[Companion {:08X}] automatic environment -> {}", ActorFormID(),
                 m_runtime.CanHideHelmet() ? "UNSEALED" : "SEALED");
             if (blocker) deferral = DeferralFromInterrupt(*blocker);

@@ -86,7 +86,7 @@ namespace SuitProtocol
         };
         static_assert(sizeof(ConditionContext244) == 0x70);
 
-        bool EvaluateFor(RE::TESConditionItem& item, RE::Actor* actor)
+        bool EvaluateFor(RE::TESConditionItem& item, RE::TESObjectREFR* actor)
         {
             ConditionContext244 context;
             context.params.actionRef.reset(actor);
@@ -631,6 +631,25 @@ namespace SuitProtocol
         auto* atmosphere = m_breathableAtmosphereCondition ? m_breathableAtmosphereCondition->conditions.head : nullptr;
         if (result.cellExterior && atmosphere) result.breathablePlanetAtmosphere = EvaluateFor(*atmosphere, actor);
         return result;
+    }
+
+    EnvironmentClass StarfieldRuntime::ProbeDepartureDestination(std::uint32_t cellID) const
+    {
+        auto* cell = LookupForm<RE::TESObjectCELL>(cellID);
+        auto* atmosphere = m_breathableAtmosphereCondition ? m_breathableAtmosphereCondition->conditions.head : nullptr;
+        if (!cell || !cell->IsExterior() || !atmosphere) return EnvironmentClass::Unknown;
+        // Evaluate in the destination, never infer its atmosphere from the
+        // departure interior's planet. Unavailable cell references mean unknown.
+        RE::NiPointer<RE::TESObjectREFR> reference;
+        cell->ForEachReference([&](const RE::NiPointer<RE::TESObjectREFR>& ref) {
+            if (ref->parentCell != cell) return RE::BSContainer::ForEachResult::kContinue;
+            reference = ref;
+            return RE::BSContainer::ForEachResult::kStop;
+        });
+        if (!reference) return EnvironmentClass::Unknown;
+        if (HasKeywordInLocationHierarchy(ResolveCurrentLocation(reference.get()), m_notSealedEnvironmentKeyword))
+            return EnvironmentClass::Exposed;
+        return EvaluateFor(*atmosphere, reference.get()) ? EnvironmentClass::Breathable : EnvironmentClass::Exposed;
     }
 
     void StarfieldRuntime::LogEnvironmentDiagnostics(const EnvironmentProbe& probe) const

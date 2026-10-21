@@ -45,3 +45,6 @@ Function DebugDumpCompanion() Global Native
 ; Internal read-only follower snapshot: 0 none, 1 following, 2 waiting, 3 unavailable.
 ; Only a current native-issued request token is accepted.
 Function ReportFollower(int aiToken, int aiActorFormID, int aiState) Global Native
+
+; Internal read-only teleport destination reply; native-issued token required.
+Function ReportDeparture(int aiToken, int aiCell, int aiDoor, int aiDestination) Global Native

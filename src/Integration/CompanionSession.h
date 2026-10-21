@@ -16,7 +16,7 @@ namespace SuitProtocol
     public:
         CompanionSession(const Settings& settings, bool verified, RE::Actor* actor, bool automatic = false);
         bool Initialize(bool restoring);
-        void Tick(double nowSeconds, bool loading, bool animationAvailable, const ArrivalStagger& arrival);
+        void Tick(double nowSeconds, bool loading, bool animationAvailable, const ArrivalStagger& arrival, std::uint32_t departureCell = 0);
         void RequestState(bool sealed);
         void EquipmentChanged();
         void OnSceneEvent(const OSF::API::OSFSceneEvent& event);
@@ -48,5 +48,6 @@ namespace SuitProtocol
         bool m_releasing{};
         bool m_suppressRebind{ true };
         bool m_released{};
+        bool m_anticipatingDeparture{};
     };
 }

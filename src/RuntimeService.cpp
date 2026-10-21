@@ -4,6 +4,7 @@
 #include "Integration/PresentationPersistence.h"
 #include "RE/M/Main.h"
 #include "Util/FrameProfiler.h"
+#include "Util/SceneGraphRead.h"
 
 #include <array>
 #include <memory>
@@ -40,6 +41,20 @@ namespace SuitProtocol
         double NowSeconds()
         {
             return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+        }
+
+        RE::TESObjectREFR* CrosshairTarget()
+        {
+            // 1.16.244 runtime proof: OSF RE gameplay.crosshair_pick. The
+            // dependency's member offset still differs from its 0xF90 comment.
+            // Guard the raw read and resolve identity before dereferencing it.
+            const auto* player = RE::PlayerCharacter::GetSingleton();
+            std::uintptr_t pointer{};
+            std::uint32_t form{};
+            if (!player || !OSF::RE::GraphRead::Pointer(reinterpret_cast<std::uintptr_t>(player) + 0xF90, pointer) ||
+                !pointer || !OSF::RE::GraphRead::U32(pointer + 0x28, form)) return nullptr;
+            auto* reference = RE::TESForm::LookupByID<RE::TESObjectREFR>(form);
+            return reinterpret_cast<std::uintptr_t>(reference) == pointer ? reference : nullptr;
         }
 
         // SFSE supplies a beat, never an engine execution context. Animation owns
@@ -225,6 +240,7 @@ namespace SuitProtocol
         // cached evidence exists, so delayed pre-load enqueues go stale.
         if (loading) ResetEnvironmentEvidence();
         else if (sample.probe) UpdateEnvironmentProbe(*sample.probe, sample.identityChanged);
+        ObserveDeparture(nowSeconds, loading);
         {
             FrameProfiler::Scope scope{ PerfZone::DrainCommands };
             DrainCommands(loading, commandEpoch);
@@ -262,12 +278,14 @@ namespace SuitProtocol
             REX::INFO("[ProtocolDump] follow-up after diagnostic menu closed");
             LogProtocolDiagnostics();
         }
+        UpdateDeparture(nowSeconds);
+        status = m_protocol->GetStatus();
 
         // Automatic mode is presentation-layer interception: observe vanilla's
         // decision, hold the committed state, then perform it as motion.
         {
             FrameProfiler::Scope scope{ PerfZone::PolicyObservation };
-            if (automatic && !loading) {
+            if (automatic && !loading && !m_anticipatingDeparture) {
                 ObserveVanillaPresentation(status);
                 status = m_protocol->GetStatus();
             }
@@ -350,6 +368,8 @@ namespace SuitProtocol
         m_followers.Reset();
         m_followerActorID.store(0, std::memory_order_release);
         m_arrivalStagger.Reset();
+        m_departure.Reset();
+        m_anticipatingDeparture = false;
         m_lastFollowerTarget = m_suppressedCompanion = 0;
         m_nextCompanionBindAt = 0;
         m_runtime->ResetHelmetSceneAppearance();
@@ -370,7 +390,8 @@ namespace SuitProtocol
             commands.swap(m_commands);
         }
         const auto actions = std::count_if(commands.begin(), commands.end(), [](const auto& envelope) {
-            return !std::holds_alternative<FollowerReport>(envelope.command);
+            return !std::holds_alternative<FollowerReport>(envelope.command) &&
+                !std::holds_alternative<DepartureReport>(envelope.command);
         });
         if (actions) REX::INFO("[Command] processing {} queued command(s)", actions);
 
@@ -399,6 +420,16 @@ namespace SuitProtocol
                     }
                 } else if constexpr (std::is_same_v<T, ActivationCommand>) {
                     if (current) HandleActivation(value);
+                } else if constexpr (std::is_same_v<T, DepartureReport>) {
+                    if (current && value.cell == m_departure.Cell() && value.door == m_departure.Door()) {
+                        const auto environment = m_runtime->ProbeDepartureDestination(value.destination);
+                        const bool wasActive = m_departure.Active(NowSeconds());
+                        if (m_departure.Complete(value.token, value.cell, value.door, value.destination, environment, NowSeconds()) &&
+                            wasActive != m_departure.Active(NowSeconds())) {
+                            REX::INFO("[Departure] door={:08X} source={:08X} destination={:08X} environment={}",
+                                value.door, value.cell, value.destination, EnumName(environment, kEnvironmentNames));
+                        }
+                    }
                 } else if constexpr (std::is_same_v<T, EnvironmentCommand>) {
                     // Explicit reports are stamped with the evidence generation instead.
                     if (loading) {
@@ -424,6 +455,7 @@ namespace SuitProtocol
                         REX::INFO("[Command] mode -> {}", EnumName(m_settings.mode, kModeNames));
                         // Entering Automatic adopts whatever vanilla shows now.
                         ForgetVanillaDecision();
+                        m_departure.Reset();
                         if (m_settings.mode != BehaviorMode::Automatic) m_activity.CancelPostCombatHold();
                     }
                 } else if constexpr (std::is_same_v<T, ReconcileCommand>) {
@@ -580,7 +612,8 @@ namespace SuitProtocol
         if (m_companion->Automatic() && !loading) {
             if (!awaitingRoster && (!enabled || target != m_companion->ActorFormID())) m_companion->RequestRelease();
         }
-        m_companion->Tick(nowSeconds, loading || (m_companion->Automatic() && awaitingRoster), animationAvailable, m_arrivalStagger);
+        m_companion->Tick(nowSeconds, loading || (m_companion->Automatic() && awaitingRoster), animationAvailable, m_arrivalStagger,
+            m_departure.Active(nowSeconds) ? m_departure.Cell() : 0);
         if (m_companion->ReleaseComplete()) {
             if (m_companion->Automatic() && m_companion->SuppressAutomaticRebind() && target == m_companion->ActorFormID())
                 m_suppressedCompanion = target;
@@ -623,6 +656,7 @@ namespace SuitProtocol
 
     void RuntimeService::HandleActivation(const ActivationCommand& command)
     {
+        m_departure.Activate(m_evidence.Identity().cellFormID, command.formID, NowSeconds());
         const auto status = m_protocol->GetStatus();
         if (m_settings.mode != BehaviorMode::Automatic || status.active || status.stable != TargetState::Sealed || !status.pending ||
             status.pending->target != TargetState::Unsealed || !IsAutomaticRequest(*status.pending)) return;
@@ -638,6 +672,58 @@ namespace SuitProtocol
 
         m_doorTransit.Begin(cell, NowSeconds());
         REX::INFO("[Automatic] load door {:08X} departing cell {:08X}; holding pending removal", command.formID, cell);
+    }
+
+    std::uint32_t RuntimeService::DepartureTarget() const
+    {
+        auto* player = RE::PlayerCharacter::GetSingleton();
+        auto* door = CrosshairTarget();
+        if (!player || !player->parentCell || !player->parentCell->IsInterior() || !door || door->parentCell != player->parentCell)
+            return 0;
+        const auto base = door->GetBaseObject();
+        const auto* extras = door->extraDataList.get();
+        if (!base || !base->Is(RE::FormType::kDOOR) || !extras || !extras->HasType(RE::ExtraDataType::kTeleport) ||
+            player->data.location.GetSquaredDistance(door->data.location) > 16.0F) return 0;
+        const auto* lock = extras->GetByType<RE::ExtraLock>();
+        return lock && lock->lock && lock->lock->IsLocked() ? 0 : door->formID;
+    }
+
+    void RuntimeService::ObserveDeparture(double nowSeconds, bool loading)
+    {
+        if (loading || m_settings.mode != BehaviorMode::Automatic || !m_runtime->CanHideHelmet()) {
+            m_departure.Reset();
+            return;
+        }
+        m_departure.Observe(m_evidence.Identity().cellFormID, DepartureTarget(), nowSeconds);
+        const auto token = m_departure.Poll(nowSeconds);
+        if (!token) return;
+        auto* game = RE::GameVM::GetSingleton();
+        auto* vm = game ? game->GetVM() : nullptr;
+        const auto cell = m_departure.Cell(), door = m_departure.Door();
+        const bool sent = vm && vm->DispatchStaticCall("SuitProtocolDeparture", "Poll",
+            [request = *token, cell, door](RE::BSScrapArray<RE::BSScript::Variable>& args) {
+                args.clear();
+                args.resize(3);
+                RE::BSScript::PackVariable(args[0], request);
+                RE::BSScript::PackVariable(args[1], cell);
+                RE::BSScript::PackVariable(args[2], door);
+                return true;
+            }, RE::BSTSmartPointer<RE::BSScript::IStackCallbackFunctor>(), 0);
+        if (!sent) m_departure.Complete(*token, cell, door, 0, EnvironmentClass::Unknown, nowSeconds);
+    }
+
+    void RuntimeService::UpdateDeparture(double nowSeconds)
+    {
+        const bool active = m_settings.mode == BehaviorMode::Automatic && m_departure.Active(nowSeconds);
+        if (active == m_anticipatingDeparture) return;
+        m_anticipatingDeparture = active;
+        if (active) m_protocol->Submit({ .target = TargetState::Sealed, .reason = RequestReason::AnticipatedExposure,
+            .priority = Priority::MediumHigh, .style = m_settings.automaticStyle });
+        else {
+            m_protocol->CancelAnticipatedExposure();
+            m_vanilla.Forget();
+        }
+        REX::INFO("[Departure] player anticipation {}", active ? "started" : "released");
     }
 
     void RuntimeService::UpdatePlayerActivity(RE::PlayerCharacter* player, double nowSeconds)
@@ -801,6 +887,10 @@ namespace SuitProtocol
         if (status.active) REX::INFO("[ProtocolDump] active handle={} committed={}", status.sceneHandle, status.committed);
 
         const auto intent = m_vanilla.Intent();
+        const auto* target = CrosshairTarget();
+        REX::INFO("[DepartureDump] target={:08X} eligible={:08X} door={:08X} source={:08X} destination={:08X} active={}",
+            target ? target->formID : 0, DepartureTarget(), m_departure.Door(),
+            m_departure.Cell(), m_departure.Destination(), m_departure.Active(NowSeconds()));
         REX::INFO("[ProtocolDump] availability={} blocker={} loading={} animation={} rejectUnsafeUnseal={} safeDwell={:.2f}s cooldown={:.2f}s "
             "combat={} combatHoldUntil={:.3f} adoptionCheck={}", blocker ? "BLOCKED" : "AVAILABLE",
             blocker ? EnumName(*blocker, kInterruptReasonNames) : "NONE", m_runtime->IsLoading(), m_runtime->AnimationAvailable(),
