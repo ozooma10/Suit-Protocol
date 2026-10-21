@@ -126,6 +126,18 @@ try {
         'Command' { foreach ($text in $Commands) { Invoke-ConsoleCommand $text | ConvertTo-Json -Depth 10 } }
         'Capture' { Save-Capture $Name | ConvertTo-Json -Depth 10 }
         'Finish' { Finish-RunArtifacts $Outcome $ResultMessage }
-        'Stop' { Stop-TestGame; Finish-RunArtifacts $Outcome $ResultMessage }
+        'Stop' {
+            $game = Get-OwnedGame
+            if ($game) {
+                # Retain the process handle so its exit code survives shutdown.
+                $null = $game.Handle
+                if (-not $game.CloseMainWindow()) { throw 'Owned game rejected normal window close.' }
+                if (-not $game.WaitForExit(15000)) { throw 'Owned game has not exited normally; leaving the session intact.' }
+                $game.Refresh()
+                Add-Evidence 'shutdown' 'Owned game completed normal window close' @{pid=$game.Id; exitCode=$game.ExitCode}
+                if ($game.ExitCode -ne 0) { throw "Owned game returned exit code $($game.ExitCode)." }
+            }
+            Finish-RunArtifacts $Outcome $ResultMessage
+        }
     }
 } finally { $lock.Dispose() }
