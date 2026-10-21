@@ -56,6 +56,11 @@ Player hotkeys still control only the player. A shared automatic removal starts
 the companion at least 0.8 seconds after the player when both are ready together.
 See [companion behavior and validation](docs/COMPANION_IMPLEMENTATION.md).
 
+Starting a conversation while the player or companion already holds a helmet
+keeps that pose through dialogue. The existing scene resumes and stows the
+helmet afterward. Dialogue still blocks new removal/equip motion; combat,
+weapon draw, loading, equipment changes and release end the held pose normally.
+
 ## Manual mode
 
 1. Enable the mod and dependencies in MO2 and start through SFSE. No ESM is needed.
@@ -159,7 +164,7 @@ The [companion diagnostic API](docs/COMPANION_IMPLEMENTATION.md) supports explic
 actor binding and independent manual requests alongside automatic discovery.
 The [handoff retest](docs/COMPANION_HELMET_HANDOFF.md) records Sarah's indoor
 helmet, sampled removal/replacement transitions and actor isolation/recovery.
-Anticipatory departure and companion held dialogue remain future work.
+Anticipatory departure remains future work.
 
 Console equivalents (close the console to let queued gameplay work run):
 

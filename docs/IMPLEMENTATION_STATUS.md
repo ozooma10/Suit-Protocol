@@ -8,6 +8,14 @@ presentation acceptance remain separate.
 
 ## Local rebuild and companion prototype (2026-10-20)
 
+The [held-dialogue follow-up](COMPANION_DIALOGUE_ACCEPTANCE.md) now keeps an
+already-held helmet in hand through conversation and resumes the same scene
+afterward for either actor. New motion remains blocked inside dialogue.
+The deployed build passes 113 core groups and 21 live groups across dialogue,
+unloaded/settings/door lifecycle and follower/save-load regression. Static
+captures were reviewed with camera limits recorded; continuous motion remains
+separate.
+
 The follow-up now discovers one active human companion in Automatic mode,
 releases on waiting/dismissal, observes that actor's own environment, and briefly
 staggers shared removals. Manual mode remains unchanged. Current evidence and
@@ -40,8 +48,8 @@ visibility after load and forced-hide recovery. Broader motion acceptance remain
 separate from this Sarah/Constellation fixture.
 The historical live results below do not qualify this new refactor.
 See [companion implementation](COMPANION_IMPLEMENTATION.md) for commands, lifecycle
-boundaries and the next milestones. Held dialogue and anticipatory ship departure
-remain future work.
+boundaries and the next milestones. Anticipatory ship departure remains future
+work.
 
 ## Female helmet and stowed-prop follow-up (2026-10-20)
 

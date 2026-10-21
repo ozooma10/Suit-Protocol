@@ -51,6 +51,12 @@ Broader motion acceptance remains separate from this Sarah/Constellation fixture
   while unloaded remains pending until safe cleanup can run.
   Turning support back on during that pending cleanup permits re-enrollment
   afterward; it does not create a permanent explicit-release suppression.
+- Dialogue preserves an already-entered, committed held pose in breathable air
+  for either actor. The owned scene pauses at its current pose and resumes at its
+  previous speed after dialogue, then completes the usual stow. New motion still
+  waits outside dialogue. Combat, weapon draw, furniture, menus, loading,
+  equipment changes and release retain their cleanup behavior. No scene or
+  paused handle is persisted across a load.
 - The bound companion holds native suit-show `A73F8` for the entire cycle, making
   its equipped suit/pack visible along with the helmet. Release restores the
   original value; external suit changes and native suppression release the session.
@@ -152,5 +158,6 @@ milestone. `test/game/Run-CompanionLifecycle.ps1` adds unloaded cleanup, setting
 changes and real door reversal. The [lifecycle follow-up](COMPANION_LIFECYCLE_ACCEPTANCE.md)
 records the current DLL, fixes, eight extended passes and nine regression passes.
 
-Held dialogue, anticipatory departure, companion spatial audio and broader
-natural travel coverage remain later work.
+Anticipatory departure, companion spatial audio and broader natural travel
+coverage remain later work. Held-dialogue evidence is recorded in
+[the dialogue follow-up](COMPANION_DIALOGUE_ACCEPTANCE.md).
