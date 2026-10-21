@@ -6,13 +6,27 @@ step 2, below). This is a local candidate, not a published release. Focused live
 performance/equipment/save-load testing passed below; full gameplay and motion
 presentation acceptance remain separate.
 
+## Cockpit Exit Ship (2026-10-21)
+
+Implemented for Automatic mode with departure anticipation enabled. A fresh
+landed-marker exposure check plus the exact Exit Ship event produces an instant
+seal during travel; sitting and Get Up do not trigger it. Native background
+checks pass idle, Get Up, exposed exit, and return/removal. The native event can
+finish travelling before the next verified frame, so no seated or late arrival
+animation is attempted. All 147 core test groups pass. Physical input, safe-site,
+docked, other-hull, long-load and companion cockpit acceptance remain open.
+See [cockpit behavior and evidence](SHIP_EXIT_CHECKS.md#cockpit-exit-ship-2026-10-21).
+Final fresh run repeated all four checks at 13:03 EDT. The normal build with
+test hooks disabled, its symbols and updated setting hint are locally deployed
+and hash-verified; the guarded runtime-test DLL is recorded separately.
+
 ## Landed ship hatch acceptance (2026-10-21)
 
 The current deployed approach implementation also passed five background checks
 at the Frontier hatch: idle proximity, lateral pass-by, camera-away approach,
 real exit to an exposed exterior, and return/removal inside. No production change
-was needed. The test helpers and reproducible runner are retained. Cockpit
-shortcuts, breathable landing sites, docking, other ships and natural locomotion
+was needed. The test helpers and reproducible runner are retained. Breathable
+landing sites, docking, other ships and natural locomotion
 remain unverified. See [ship exit evidence](SHIP_EXIT_CHECKS.md).
 
 ## Vanilla airlock cycles (2026-10-21)

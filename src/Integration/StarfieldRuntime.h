@@ -62,6 +62,7 @@ namespace SuitProtocol
         EnvironmentProbe ProbeEnvironment() const;
         struct DepartureDestination { std::uint32_t door{}, cell{}; EnvironmentClass environment{ EnvironmentClass::Unknown }; };
         DepartureDestination ProbeDepartureDestination(std::uint32_t doorID) const;
+        DepartureDestination ProbeCockpitDestination() const;
         EnvironmentClass ProbeAirlockExterior(std::uint32_t doorID) const;
         bool InSafeAirlockInterior() const;
         void LogEnvironmentDiagnostics(const EnvironmentProbe& probe) const;
@@ -96,6 +97,7 @@ namespace SuitProtocol
         void LogHelmetDiagnostics() const;
 
     private:
+        DepartureDestination ClassifyDepartureReference(RE::TESObjectREFR* reference) const;
         enum class ProxyLocation
         {
             Detached,

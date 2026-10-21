@@ -177,11 +177,13 @@ helmet, sampled removal/replacement transitions and actor isolation/recovery.
 the player walks up to a nearby exit whose destination is a confirmed exposed
 exterior. No aiming or targeting is needed. It requires a clear line to the door
 and sustained movement into the doorway; passing alongside it does not qualify.
+Standing still does not arm an approach, looking around does not cancel it,
+and turning your movement away withdraws it.
 Vanilla [cycling airlocks](docs/AIRLOCK_CYCLES.md) instead use an outward-cycle
 activation while the player occupies the chamber. The helmet stays sealed
 through the cycle and normal removal resumes after confirmed breathable return.
-Standing still never triggers it, looking around does not cancel it, and
-turning your movement away withdraws it.
+Cockpit **Exit Ship** uses an instant seal during travel when the landed
+destination is confirmed exposed. Sitting and **Get Up** do not trigger it.
 **Seal before leaving for vacuum** turns the
 feature off. Travel is never delayed; unknown destinations retain ordinary policy.
 

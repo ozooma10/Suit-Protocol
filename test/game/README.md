@@ -32,6 +32,21 @@ actual exit and return. It requires the exposed landing-site fixture and isolate
 the player by disabling Sarah during setup. It does not exercise cockpit menu
 travel or arbitrary ship layouts. See [ship checks](../../docs/SHIP_EXIT_CHECKS.md).
 
+For cockpit checks, configure and build with
+`xmake f -c -m releasedbg -o build/local-20261020 --suit_test_hooks=y`, then
+`xmake build -y "Suit Protocol"`. Start the private helper with
+`-Automatic -CockpitCandidate` and the same explicit Chawla save. Set
+`bAlwaysActive:General` to 1 through the background channel, disable Sarah to
+isolate the player, and call `SuitProtocolShipTest.Board`. Survey the current
+interior with `SuitProtocolCockpitTest.Dispatch 0`; the pilot chair has base
+`00005A98`. Pass its actual reference ID to
+`Run-CockpitExit.ps1 -Seat <decimal form ID>`. The helper seats with vanilla
+`Actor.MoveToFurniture` and dispatches native Get Up/Exit Ship events only while
+TakeoffMenu is open. It checks idle, Get Up, exposed exit without a late helmet
+scene, and return/removal. Test natives are absent from the normal build; reset
+`--suit_test_hooks=n` before building/deploying. The deploy target rejects test
+builds. These tests do not exercise a physical keyboard/controller button.
+
 The 2026-10-21 departure wall/pass-by/no-aim background checks **passed**; see
 [the evidence and limits](../../docs/DEPARTURE_BACKGROUND_CHECKS_2026-10-21.md).
 `Run-DepartureApproach.ps1 -Check Control|PassBy|Wall|All` uses a private automatic

@@ -4,6 +4,7 @@
 #include "Core/DoorTransit.h"
 #include "Core/DepartureIntent.h"
 #include "Core/AirlockCycle.h"
+#include "Core/CockpitDeparture.h"
 #include "Core/EnvironmentClassifier.h"
 #include "Core/EnvironmentEvidenceTracker.h"
 #include "Core/FollowerDiscovery.h"
@@ -26,7 +27,8 @@ namespace SuitProtocol
     class RuntimeService final :
         public RE::BSTEventSink<RE::TESLoadGameEvent>,
         public RE::BSTEventSink<RE::TESEquipEvent>,
-        public RE::BSTEventSink<RE::TESActorActivatedRefEvent>
+        public RE::BSTEventSink<RE::TESActorActivatedRefEvent>,
+        public RE::BSTEventSink<RE::TakeoffMenu_ExitShip>
     {
     public:
         enum class Action : std::uint8_t
@@ -63,6 +65,11 @@ namespace SuitProtocol
         void QueueAirlockReport(std::int32_t token, std::uint32_t cell, AirlockSnapshot sample)
         { Enqueue(AirlockReport{ token, cell, sample }); }
         Status GetStatus() const;
+#ifdef SUIT_PROTOCOL_TEST_HOOKS
+        void QueueCockpitTest(int action) { Enqueue(CockpitTestCommand{ action }); }
+#endif
+
+        RE::BSEventNotifyControl ProcessEvent(const RE::TakeoffMenu_ExitShip&, RE::BSTEventSource<RE::TakeoffMenu_ExitShip>*) override;
 
         RE::BSEventNotifyControl ProcessEvent(const RE::TESLoadGameEvent&, RE::BSTEventSource<RE::TESLoadGameEvent>*) override;
         RE::BSEventNotifyControl ProcessEvent(const RE::TESEquipEvent& event, RE::BSTEventSource<RE::TESEquipEvent>*) override;
@@ -77,11 +84,19 @@ namespace SuitProtocol
         struct CompanionCommand { CompanionAction action; std::uint32_t actorID; bool sealed; };
         struct FollowerReport { std::int32_t token; std::uint32_t actorID; FollowerState state; };
         struct ActivationCommand { std::uint32_t formID; };
+        struct CockpitExitCommand { CockpitDeparture sample; double receivedAt; };
+#ifdef SUIT_PROTOCOL_TEST_HOOKS
+        struct CockpitTestCommand { int action; };
+#endif
         struct DepartureReport { std::int32_t token; std::uint32_t cell, door; bool accessible; };
         struct AirlockReport { std::int32_t token; std::uint32_t cell; AirlockSnapshot sample; };
         struct ReconcileCommand { ReconcileOrigin origin; };
         using Command = std::variant<Request, EnvironmentCommand, InterruptCommand, ApplySettingsCommand, EquipmentCommand,
-            ActivationCommand, DepartureReport, AirlockReport, ReconcileCommand, CompanionCommand, FollowerReport, Action>;
+            ActivationCommand, DepartureReport, AirlockReport, ReconcileCommand, CompanionCommand, FollowerReport,
+#ifdef SUIT_PROTOCOL_TEST_HOOKS
+            CockpitTestCommand,
+#endif
+            CockpitExitCommand, Action>;
         struct CommandEnvelope
         {
             Command command;
@@ -106,6 +121,7 @@ namespace SuitProtocol
         void HandleEquipmentChange(const EquipmentCommand& command);
         void HandleActivation(const ActivationCommand& command);
         void ObserveDeparture(double nowSeconds, bool loading);
+        void ObserveCockpit(double nowSeconds, bool loading);
         void UpdateDeparture(double nowSeconds);
         void QueryAirlock(const AirlockCycle::Query& query);
         // A nominated exit and the player's current range to it; door 0 means none.
@@ -141,6 +157,8 @@ namespace SuitProtocol
         // Producer side.
         std::mutex m_commandLock;
         std::vector<CommandEnvelope> m_commands;
+        CockpitDeparture m_cockpitSample; // Protected by m_commandLock, including callback reads.
+        std::uint64_t m_cockpitSampleEpoch{};
         std::atomic<std::uint64_t> m_commandEpoch{ 1 };
         std::atomic_bool m_environmentReportsAccepted{ true };
         std::atomic_bool m_worldResetPending{};
@@ -163,6 +181,8 @@ namespace SuitProtocol
         PlayerActivityTracker m_activity;
         MotionDeferralTracker m_motion;
         DoorTransit m_doorTransit;
+        DoorTransit m_cockpitTransit;
+        double m_nextCockpitProbeAt{};
         DepartureIntent m_departure;
         AirlockCycle m_airlock;
         double m_nextDepartureScanAt{};

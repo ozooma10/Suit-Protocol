@@ -63,7 +63,7 @@
         "type": "bool",
         "default": true,
         "label": "Seal before leaving for vacuum",
-        "hint": "In Automatic mode, start sealing as you walk toward a nearby airless exit with a clear line to the door. No aiming needed. Standing still or passing alongside it does not qualify; walking away cancels it. Turning this off leaves the destination to decide."
+        "hint": "In Automatic mode, seal when approaching a clear airless exit or cycling an occupied airlock outward. No aiming needed; standing nearby or passing alongside does not qualify. Cockpit Exit Ship uses an instant seal during travel to confirmed exposed ground; Get Up does not trigger it. Turning this off leaves the destination to decide."
       },
       {
         "key": "behavior.commitmentSeconds",

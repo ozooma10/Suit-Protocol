@@ -28,6 +28,11 @@ add_rules("mode.debug", "mode.releasedbg")
 add_rules("plugin.vsxmake.autoupdate")
 add_requires("nlohmann_json 3.11.3")
 
+option("suit_test_hooks")
+    set_default(false)
+    set_showmenu(true)
+option_end()
+
 target("Suit Protocol")
     -- Use the base CommonLib plugin rule for DLL/resource configuration, but
     -- deliberately avoid commonlibsf.plugin: that wrapper installs after every
@@ -45,6 +50,9 @@ target("Suit Protocol")
     end)
 
     add_packages("nlohmann_json")
+    if has_config("suit_test_hooks") then
+        add_defines("SUIT_PROTOCOL_TEST_HOOKS")
+    end
     add_files("src/**.cpp")
     add_headerfiles("src/**.h")
     add_includedirs("src")
@@ -60,6 +68,9 @@ target("suit-protocol-deploy")
     set_default(false)
     add_deps("Suit Protocol")
     on_build(function(target)
+        if has_config("suit_test_hooks") then
+            raise("test-hook builds belong only in an isolated test profile; configure --suit_test_hooks=n before deployment")
+        end
         -- File mutations require the build callback sandbox, not project scope.
         local function verified_copy(source, destination)
             os.mkdir(path.directory(destination))

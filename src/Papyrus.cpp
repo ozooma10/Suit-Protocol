@@ -9,6 +9,10 @@ namespace SuitProtocol::Papyrus
         using VM = RE::BSScript::IVirtualMachine;
         using Action = RuntimeService::Action;
         constexpr std::string_view kScript = "SuitProtocolNative";
+#ifdef SUIT_PROTOCOL_TEST_HOOKS
+        void CockpitTest(VM&, std::uint32_t, std::monostate, std::int32_t action)
+        { RuntimeService::Get().QueueCockpitTest(action); }
+#endif
 
         template <class Enum>
         Enum EnumOr(std::int32_t value, Enum fallback)
@@ -127,6 +131,9 @@ namespace SuitProtocol::Papyrus
 
     void Register(RE::BSScript::IVirtualMachine* vm)
     {
+#ifdef SUIT_PROTOCOL_TEST_HOOKS
+        vm->BindNativeMethod("SuitProtocolCockpitTest", "Dispatch", &CockpitTest, false, false);
+#endif
         vm->BindNativeMethod(kScript, "RequestState", &RequestState, false, false);
         vm->BindNativeMethod(kScript, "ToggleManual", &ToggleManual, false, false);
         vm->BindNativeMethod(kScript, "ToggleHelmetHold", &ToggleHelmetHold, false, false);

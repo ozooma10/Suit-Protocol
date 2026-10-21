@@ -2,6 +2,7 @@
 
 #include "Integration/OSFEngineAPI.h"
 #include "Integration/PresentationPersistence.h"
+#include "Integration/CockpitExit.h"
 #include "RE/M/Main.h"
 #include "Util/FrameProfiler.h"
 
@@ -131,6 +132,10 @@ namespace SuitProtocol
         }
         activationSource->RegisterSink(static_cast<RE::BSTEventSink<RE::TESActorActivatedRefEvent>*>(this));
         REX::INFO("[Runtime] registered verified player load-door activation guard");
+        if (auto* source = CockpitExit::Source()) {
+            source->RegisterSink(static_cast<RE::BSTEventSink<RE::TakeoffMenu_ExitShip>*>(this));
+            REX::INFO("[Cockpit] registered verified Exit Ship event");
+        } else REX::WARN("[Cockpit] Exit Ship binding unavailable; cockpit anticipation disabled");
         if (auto* source = RE::TESLoadGameEvent::GetEventSource()) source->RegisterSink(static_cast<RE::BSTEventSink<RE::TESLoadGameEvent>*>(this));
         if (auto* source = RE::TESEquipEvent::GetEventSource()) {
             source->RegisterSink(static_cast<RE::BSTEventSink<RE::TESEquipEvent>*>(this));
@@ -226,6 +231,7 @@ namespace SuitProtocol
         if (loading) ResetEnvironmentEvidence();
         else if (sample.probe) UpdateEnvironmentProbe(*sample.probe, sample.identityChanged);
         ObserveDeparture(nowSeconds, loading);
+        ObserveCockpit(nowSeconds, loading);
         m_airlock.Observe(m_evidence.Identity().cellFormID,
             !loading && m_settings.mode == BehaviorMode::Automatic && m_settings.departureAnticipation, nowSeconds);
         if (const auto query = m_airlock.Poll(nowSeconds)) QueryAirlock(*query);
@@ -358,6 +364,7 @@ namespace SuitProtocol
         m_companionStagger.Reset();
         m_departure.Reset();
         m_airlock.Reset();
+        m_cockpitTransit.Reset();
         m_anticipatingDeparture = false;
         m_lastFollowerTarget = m_suppressedCompanion = 0;
         m_nextCompanionBindAt = 0;
@@ -410,6 +417,28 @@ namespace SuitProtocol
                     }
                 } else if constexpr (std::is_same_v<T, ActivationCommand>) {
                     if (current) HandleActivation(value);
+                } else if constexpr (std::is_same_v<T, CockpitExitCommand>) {
+                    const auto now = NowSeconds();
+                    const auto cell = m_evidence.Identity().cellFormID;
+                    const bool accepted = current && m_settings.mode == BehaviorMode::Automatic && m_settings.departureAnticipation &&
+                        m_runtime->HasEquippedHelmet() && value.sample.Accept(value.receivedAt, now, cell, m_environmentClass);
+                    REX::INFO("[Cockpit] Exit Ship accepted={} current={} delayMs={:.1f} source={:08X} marker={:08X} destination={:08X} environment={} currentCell={:08X}",
+                        accepted, current, (now - value.receivedAt) * 1000.0, value.sample.source,
+                        value.sample.marker, value.sample.destination, EnumName(value.sample.environment, kEnvironmentNames), cell);
+                    if (accepted) {
+                        m_protocol->SealForCockpitDeparture();
+                        if (cell == value.sample.source) m_cockpitTransit.Begin(cell, now);
+                        REX::INFO("[Cockpit] committed instant seal for Exit Ship; visual={}", m_runtime->VisualSealed());
+                    }
+#ifdef SUIT_PROTOCOL_TEST_HOOKS
+                } else if constexpr (std::is_same_v<T, CockpitTestCommand>) {
+                    if (current) {
+                        const auto destination = m_runtime->ProbeCockpitDestination();
+                        REX::INFO("[CockpitTest] marker={:08X} destination={:08X} environment={}", destination.door, destination.cell,
+                            EnumName(destination.environment, kEnvironmentNames));
+                        CockpitExit::TestAction(value.action);
+                    }
+#endif
                 } else if constexpr (std::is_same_v<T, DepartureReport>) {
                     if (current && value.cell == m_departure.Cell() && value.door == m_departure.Door()) {
                         const auto destination = value.accessible ? m_runtime->ProbeDepartureDestination(value.door) : StarfieldRuntime::DepartureDestination{};
@@ -637,6 +666,7 @@ namespace SuitProtocol
         m_protocol->Reconcile();
         m_departure.Reset();
         m_airlock.Reset();
+        m_cockpitTransit.Reset();
         ResetEnvironmentEvidence();
         ForgetVanillaDecision();
         m_activity.Reset();
@@ -772,10 +802,44 @@ namespace SuitProtocol
         if (!sent) m_airlock.Complete(query.token, query.cell, {}, EnvironmentClass::Unknown, false, false, NowSeconds());
     }
 
+    void RuntimeService::ObserveCockpit(double nowSeconds, bool loading)
+    {
+        const bool enabled = !loading && m_settings.mode == BehaviorMode::Automatic && m_settings.departureAnticipation;
+        const auto clearSample = [this]() {
+            std::scoped_lock lock{ m_commandLock };
+            m_cockpitSample = {};
+            m_cockpitSampleEpoch = 0;
+            m_nextCockpitProbeAt = 0.0;
+        };
+        if (!enabled) {
+            m_cockpitTransit.Reset();
+            clearSample();
+            return;
+        }
+        auto* player = RE::PlayerCharacter::GetSingleton();
+        const auto* middle = player && player->currentProcess ? player->currentProcess->middleHigh : nullptr;
+        auto* ui = RE::UI::GetSingleton();
+        const bool seated = middle && (middle->currentFurniture || middle->occupiedFurniture);
+        if (!seated || !ui || !ui->IsMenuOpen("TakeoffMenu")) {
+            clearSample();
+            return;
+        }
+        if (nowSeconds < m_nextCockpitProbeAt) return;
+        m_nextCockpitProbeAt = nowSeconds + 0.2;
+        const auto epoch = m_commandEpoch.load(std::memory_order_acquire);
+        const auto destination = m_runtime->ProbeCockpitDestination();
+        const auto identity = m_runtime->ReadEnvironmentIdentity();
+        std::scoped_lock lock{ m_commandLock };
+        m_cockpitSample = { identity.cellFormID, identity.shipFormID, destination.door, destination.cell,
+            destination.environment, nowSeconds };
+        m_cockpitSampleEpoch = epoch;
+    }
+
     void RuntimeService::UpdateDeparture(double nowSeconds)
     {
         const bool active = m_settings.mode == BehaviorMode::Automatic && m_settings.departureAnticipation &&
-            (m_departure.Active(nowSeconds) || m_airlock.Active(nowSeconds));
+            (m_departure.Active(nowSeconds) || m_airlock.Active(nowSeconds) ||
+                m_cockpitTransit.Waiting(m_evidence.Identity().cellFormID, nowSeconds));
         if (active == m_anticipatingDeparture) return;
         m_anticipatingDeparture = active;
         if (active) m_protocol->Submit({ .target = TargetState::Sealed, .reason = RequestReason::AnticipatedExposure,
@@ -973,6 +1037,15 @@ namespace SuitProtocol
     {
         for (const auto& line : FrameProfiler::Get().SummaryLines()) REX::INFO("[Perf] {}", line);
         m_perfResetPending = true;
+    }
+
+    RE::BSEventNotifyControl RuntimeService::ProcessEvent(const RE::TakeoffMenu_ExitShip&, RE::BSTEventSource<RE::TakeoffMenu_ExitShip>*)
+    {
+        // UI events may arrive off-thread. Copy only already-published scalars;
+        // never query the ship, inspect menus, or write presentation here.
+        std::scoped_lock lock{ m_commandLock };
+        if (!m_initFailed) m_commands.push_back({ CockpitExitCommand{ m_cockpitSample, NowSeconds() }, m_cockpitSampleEpoch });
+        return RE::BSEventNotifyControl::kContinue;
     }
 
     RE::BSEventNotifyControl RuntimeService::ProcessEvent(const RE::TESLoadGameEvent&, RE::BSTEventSource<RE::TESLoadGameEvent>*)

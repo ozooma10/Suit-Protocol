@@ -1,4 +1,5 @@
 #include "Integration/StarfieldRuntime.h"
+#include "Integration/CockpitExit.h"
 #include "Integration/PresentationPersistence.h"
 #include "Integration/HelmetAppearance.h"
 #include "Integration/HelmetModelSelection.h"
@@ -666,6 +667,19 @@ namespace SuitProtocol
         std::memcpy(std::addressof(handle), std::addressof(rawHandle), sizeof(rawHandle));
         const auto reference = handle.get();
         if (!reference) return {};
+        return ClassifyDepartureReference(reference.get());
+    }
+
+    StarfieldRuntime::DepartureDestination StarfieldRuntime::ProbeCockpitDestination() const
+    {
+        auto* actor = GetActor();
+        if (!actor || !actor->parentCell || !actor->parentCell->IsInterior()) return {};
+        const auto destination = CockpitExit::Destination(actor->GetSpaceship(true));
+        return destination ? ClassifyDepartureReference(destination.get()) : DepartureDestination{};
+    }
+
+    StarfieldRuntime::DepartureDestination StarfieldRuntime::ClassifyDepartureReference(RE::TESObjectREFR* reference) const
+    {
         auto* cell = reference->parentCell;
         if (!cell && reference->extraDataList) {
             // Native persistent-cell fallback (RVA 512F00): extra type 0B,
@@ -682,9 +696,9 @@ namespace SuitProtocol
         DepartureDestination result{ .door = reference->formID, .cell = cell ? cell->formID : 0 };
         auto* atmosphere = m_breathableAtmosphereCondition ? m_breathableAtmosphereCondition->conditions.head : nullptr;
         if (!cell || !cell->IsExterior() || !atmosphere) return result;
-        if (HasKeywordInLocationHierarchy(ResolveCurrentLocation(reference.get()), m_notSealedEnvironmentKeyword))
+        if (HasKeywordInLocationHierarchy(ResolveCurrentLocation(reference), m_notSealedEnvironmentKeyword))
             result.environment = EnvironmentClass::Exposed;
-        else result.environment = EvaluateFor(*atmosphere, reference.get()) ? EnvironmentClass::Breathable : EnvironmentClass::Exposed;
+        else result.environment = EvaluateFor(*atmosphere, reference) ? EnvironmentClass::Breathable : EnvironmentClass::Exposed;
         return result;
     }
 

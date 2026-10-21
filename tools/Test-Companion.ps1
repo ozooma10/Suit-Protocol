@@ -6,6 +6,7 @@ param(
     [switch]$Automatic,
     [switch]$DepartureCandidate,
     [switch]$AirlockCandidate,
+    [switch]$CockpitCandidate,
     [string[]]$Commands = @(),
     [string]$Name = 'capture',
     [ValidateSet('passed','failed','blocked')][string]$Outcome = 'blocked',
@@ -85,7 +86,7 @@ try {
             & $compiler 'SuitProtocolCompanionTest.psc' "-i=$(Join-Path $repo 'test/game');$(Join-Path $repo 'dist/Scripts/Source');$imports" "-o=$scripts" "-f=$imports/Starfield_Papyrus_Flags.flg"
             if ($LASTEXITCODE) { throw 'Private companion fixture Papyrus compile failed.' }
             if ($Automatic) {
-                if ($AirlockCandidate) {
+                if ($AirlockCandidate -or $CockpitCandidate) {
                     $candidate = Join-Path $repo 'build/local-20261020/windows/x64/releasedbg/Suit Protocol.dll'
                     Copy-Item -LiteralPath $candidate -Destination $pluginDir
                     $dll = Join-Path $pluginDir 'Suit Protocol.dll'
@@ -121,6 +122,12 @@ try {
                 & $compiler 'SuitProtocolShipTest.psc' "-i=$(Join-Path $repo 'test/game');$(Join-Path $repo 'dist/Scripts/Source');$imports" "-o=$scripts" "-f=$imports/Starfield_Papyrus_Flags.flg"
                 if ($LASTEXITCODE) { throw 'Private ship fixture compile failed.' }
                 Copy-Item -LiteralPath (Join-Path $repo 'test/game/SuitProtocolShipTest.psc') -Destination $script:Run.path
+                if ($CockpitCandidate) {
+                    & $compiler 'SuitProtocolCockpitTest.psc' "-i=$(Join-Path $repo 'test/game');$(Join-Path $repo 'dist/Scripts/Source');$imports" "-o=$scripts" "-f=$imports/Starfield_Papyrus_Flags.flg"
+                    if ($LASTEXITCODE) { throw 'Private cockpit fixture compile failed.' }
+                    Copy-Item -LiteralPath (Join-Path $repo 'test/game/SuitProtocolCockpitTest.psc') -Destination $script:Run.path
+                    $script:Run.cockpitCandidate = $true
+                }
             }
             Copy-Item -LiteralPath $PSCommandPath -Destination $script:Run.path
             Copy-Item -LiteralPath (Join-Path $repo 'test/game/SuitProtocolCompanionTest.psc') -Destination $script:Run.path
