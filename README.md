@@ -48,6 +48,14 @@ preference, including across save/load.
   progress, and your choice holds until vanilla makes a new decision after an
   area change. **Hold helmet briefly** remains a screenshot gesture.
 
+Automatic mode also animates **one active human companion** wearing a supported
+helmet. **Animate the active companion** controls this feature. The companion
+uses their own breathable/hazard conditions, holds their equipped suit visible
+while managed, and returns to vanilla outfit handling when waiting or dismissed.
+Player hotkeys still control only the player. A shared automatic removal starts
+the companion at least 0.8 seconds after the player when both are ready together.
+See [companion behavior and validation](docs/COMPANION_IMPLEMENTATION.md).
+
 ## Manual mode
 
 1. Enable the mod and dependencies in MO2 and start through SFSE. No ESM is needed.
@@ -147,12 +155,11 @@ the existing profile and mod-manager metadata. Packaging is documented in
 
 ## Diagnostics
 
-An opt-in [one-companion prototype](docs/COMPANION_IMPLEMENTATION.md) adds explicit
-actor binding and independent manual requests through diagnostic natives. It is
-not enabled automatically. The [handoff retest](docs/COMPANION_HELMET_HANDOFF.md)
-confirms Sarah's indoor helmet, sampled removal/replacement transitions and
-actor isolation/recovery. Automatic companion arrivals and departures are not
-implemented yet.
+The [companion diagnostic API](docs/COMPANION_IMPLEMENTATION.md) supports explicit
+actor binding and independent manual requests alongside automatic discovery.
+The [handoff retest](docs/COMPANION_HELMET_HANDOFF.md) records Sarah's indoor
+helmet, sampled removal/replacement transitions and actor isolation/recovery.
+Anticipatory departure and companion held dialogue remain future work.
 
 Console equivalents (close the console to let queued gameplay work run):
 

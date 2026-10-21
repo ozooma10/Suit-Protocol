@@ -8,6 +8,12 @@ presentation acceptance remain separate.
 
 ## Local rebuild and companion prototype (2026-10-20)
 
+The follow-up now discovers one active human companion in Automatic mode,
+releases on waiting/dismissal, observes that actor's own environment, and briefly
+staggers shared removals. Manual mode remains unchanged. Current evidence and
+limits are recorded in [automatic follower acceptance](COMPANION_AUTOMATIC_ACCEPTANCE.md).
+The paragraphs below describe the earlier explicit-binding milestone.
+
 The moved checkout was rebuilt locally from `1f2dc85` and deployed to MO2 after
 the core suite passed. XMake's cached project path and generated headers still
 referenced `ARCHIVE`; configuration now uses this checkout and fresh output in
@@ -29,8 +35,8 @@ visibility after load and forced-hide recovery. Broader motion acceptance remain
 separate from this Sarah/Constellation fixture.
 The historical live results below do not qualify this new refactor.
 See [companion implementation](COMPANION_IMPLEMENTATION.md) for commands, lifecycle
-boundaries and the next milestones. Automatic follower discovery, shared ship
-arrival/departure and held dialogue are still future work.
+boundaries and the next milestones. Held dialogue and anticipatory ship departure
+remain future work.
 
 ## Female helmet and stowed-prop follow-up (2026-10-20)
 

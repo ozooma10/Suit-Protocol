@@ -1,6 +1,11 @@
 # One-companion implementation
 
-2026-10-20: first opt-in native prototype. Builds and engine-free regressions pass.
+2026-10-20: automatic enrollment builds on the independent native prototype.
+Automatic mode enables one active human companion with a fitted helmet when
+**Animate the active companion** is enabled (default). Existing saved Manual
+mode selections stay Manual. The companion uses its own native breathable/hazard
+conditions, independently of the player's preference and environment overrides.
+
 [Sarah/player retests](COMPANION_HELMET_HANDOFF.md) pass state isolation,
 recovery, indoor worn-helmet endpoints and sampled removal/replacement handoffs.
 Broader motion acceptance remains separate from this Sarah/Constellation fixture.
@@ -14,25 +19,42 @@ Broader motion acceptance remains separate from this Sarah/Constellation fixture
 - `CompanionSession` owns a separate runtime and protocol. Explicit requests can
   run while the player is animating. Scene routing checks actor/handle ownership,
   including synchronous cues before `StartScene` returns and actor-less end events.
-- The prototype accepts one explicitly selected, loaded, living `HumanRace`
-  reference wearing a fitted helmet. Start validation with Constellation. This is
-  a diagnostic actor binding; it does not discover or require an active follower.
+- A read-only Papyrus query samples vanilla's follower collection and active
+  companion role about once per second. Crew, nearby NPCs and quest followers
+  are not selected merely by proximity. Multiple active companions are ambiguous
+  and withdraw selection. Native code rejects stale, duplicate and pre-load
+  reports with request tokens and a bounded freshness window.
+- Waiting, dismissal, disabling the setting and switching to Manual release
+  automatic ownership. A replacement waits for the previous actor's cleanup.
+  Explicit manual diagnostic bindings remain available and retain their kind.
+- Enrollment requires loaded 3D, a living `HumanRace` reference and a fitted
+  helmet. Unloaded arrivals retry; unsupported equipment waits for an equipment
+  or roster change. External presentation changes and explicit release suppress
+  immediate reacquisition until equipment, roster or mode/setting changes.
 - Manual removal requires the bound actor's native helmet-hide conditions to
   permit it. Exposure triggers instant sealing. Busy actors reject new requests;
   active motion uses the existing interruption rules. Player hotkeys affect only
   the player. Companion requests use the configured manual animation style.
+- Automatic motion uses the automatic style and the companion's own combat,
+  movement and body availability, with shared menu/loading guards. A new session
+  adopts its current environment immediately; later environment changes animate.
+  Shared automatic removal waits until 0.8 seconds after a player's new removal
+  scene in the same cell. It never waits for the entire scene or delays sealing,
+  manual requests, instant styles or actors in different cells.
 - Equipment changes reconcile the companion independently. Death or unsupported
   equipment requests release. Loading/unloaded 3D suspends motion; return to a
-  loaded actor reconciles to vanilla without replaying an arrival. Explicit release
+  loaded actor reconciles safely; automatic sessions retain their committed state
+  across travel before observing the destination. Explicit release
   while unloaded remains pending until safe cleanup can run.
 - The bound companion holds native suit-show `A73F8` for the entire cycle, making
   its equipped suit/pack visible along with the helmet. Release restores the
   original value; external suit changes and native suppression release the session.
 - Save ownership is separate for both actors. The existing `HELM` v1 player record
-  is preserved; a `COMP` v2 record stores the companion reference and nine ownership
-  bits, with load-time FormID resolution. No pointers or scene handles are saved.
+  is preserved; a `COMP` v3 record stores the companion reference, nine ownership
+  bits and automatic/manual kind, with load-time FormID resolution. No pointers or scene handles are saved.
   Both actors reject publication from a prior load epoch. Older player-only saves
-  do not enroll a companion. Earlier six-bit `COMP` v1 records remain readable.
+  have no ownership to restore but may enroll their current follower in Automatic
+  mode. Earlier `COMP` v1/v2 records remain readable as explicit manual bindings.
 - Release stops the owned scene, restores native presentation and hair, and
   detaches the owned proxy before freeing the binding. World replacement discards
   the retired actor's renderer/scene references without writing its old AVs or
@@ -54,8 +76,9 @@ acknowledge queue acceptance. Use `DebugDumpCompanion` and the `[Companion ...]`
 log entries for readiness, scene handles and release completion. Bind first and
 allow a normal frame for initialization before requesting a state. A second actor
 is rejected while another binding exists; release the first actor before rebinding.
-The explicit binding persists in saves until released. No Settings switch enables
-this prototype, and normal installations have no companion binding.
+The explicit binding persists in saves until released and takes precedence over
+automatic selection until it is released. Automatic ownership also persists so
+its native presentation values can be restored safely after a load.
 
 For a disposable fixture, use the existing native mailbox to call these functions
 after equipping a known companion with the fitted Constellation helmet. Request
@@ -114,6 +137,11 @@ timing, broad equipment replacement and unloaded release still need coverage.
 Audio uses the existing scene's listener-relative sounds; companion spatial audio
 is not implemented.
 
-Next: add active-follower discovery, waiting/dismissal lifecycle and independent automatic
-environment observation. Shared ship arrival should stagger the two actors without
-blocking movement. Held dialogue and anticipatory departure remain later milestones.
+For automatic lifecycle checks, add `-Automatic` to the private-session launch
+and run `test/game/Run-Follower.ps1`. It stages test Settings with a private values
+directory and uses vanilla role/command APIs only in the copied save. Production
+follower discovery never changes AI or roles. See
+[automatic follower acceptance](COMPANION_AUTOMATIC_ACCEPTANCE.md) for current evidence.
+
+Held dialogue, anticipatory departure, companion spatial audio and broader
+natural travel/unloaded-release coverage remain later work.

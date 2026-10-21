@@ -160,6 +160,18 @@ timestamps for worn/held handoff inspection. The capture interval is a minimum
 spacing, not a guaranteed frame rate or proof about every rendered frame.
 
 Finish with `tools/Test-Companion.ps1 -Action Finish -Outcome passed|failed` after
-reviewing the captures, or use `-Action Stop` to normally close the owned game
-and finish. Registered temporary MO2 directories are cleaned only after that
+reviewing the captures, or use `-Action Stop` to terminate the owned disposable
+game and finish. This helper does not establish graceful shutdown. Registered
+temporary MO2 directories are cleaned only after that
 game exits. Failed runs retain their evidence.
+
+For automatic enrollment, start the same helper with `-Automatic`, then run
+`test/game/Run-Follower.ps1`. It stages test Settings with a private values
+directory and confirms that path in the live log before changing the fixture.
+The scenario covers active enrollment, breathable arrival and stagger timing,
+waiting/resume, independence from player environment overrides, automatic
+save/load ownership, dismissal, explicit release suppression and replacement
+with Andreja after Sarah's ownership is released. The private Papyrus helper
+uses vanilla role/command APIs; it never ships in the production mod.
+`follower-regression.json` separates state results from visual review. Use the
+same owned-session Stop and cleanup procedure above.
