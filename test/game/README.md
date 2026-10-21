@@ -155,6 +155,9 @@ only the disposable fixture to QASmoke and restores Sarah's original helmet and
 native outfit visibility before finishing. `companion-regression.json` records
 state checks separately from screenshot review; a successful command receipt is
 not a visual pass. It also verifies the source save and sidecar hashes.
+Removal and replacement each retain a 16-frame WGC sequence and its actual frame
+timestamps for worn/held handoff inspection. The capture interval is a minimum
+spacing, not a guaranteed frame rate or proof about every rendered frame.
 
 Finish with `tools/Test-Companion.ps1 -Action Finish -Outcome passed|failed` after
 reviewing the captures, or use `-Action Stop` to normally close the owned game

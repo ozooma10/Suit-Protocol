@@ -24,6 +24,20 @@ function Request([bool]$Sealed) { Command ('cgf "SuitProtocolNative.DebugRequest
 function PlayerRequest([bool]$Sealed) { Command ('cgf "SuitProtocolNative.RequestState" ' + $Sealed.ToString().ToLowerInvariant() + ' 1 50 0') }
 function Release { Command ('cgf "SuitProtocolNative.DebugReleaseCompanion" ' + $Actor); $null = Companion 'no live session; saved binding 00000000' }
 function Capture([string]$Name) { $null = Save-Capture $Name }
+function CaptureMotion([string]$Name) {
+    $state = Get-GameState
+    if (-not $state.loaded -or $state.snapshotStale) { throw 'Motion capture requires fresh gameplay observations.' }
+    # Sixteen full-resolution frames fit the helper's 512 MiB buffer at this
+    # fixture's 3442x1441 window size. Actual timestamps, not requested spacing,
+    # establish what the capture covered. Review these independently of state.
+    $capture = Invoke-Input 'capture' @('--path', (Join-Path $script:Run.path ($Name + '.png')),
+        '--frames', '16', '--interval-ms', '100', '--timeout-ms', '20000')
+    if (-not $capture.completed -or @($capture.frames).Count -ne 16) { throw 'Incomplete motion capture.' }
+    Write-JsonFile (Join-Path $script:Run.path ($Name + '.json')) $capture
+    foreach ($frame in $capture.frames) {
+        if (-not (Test-Path -LiteralPath $frame.path)) { throw 'Missing motion capture frame.' }
+    }
+}
 function Record([string]$Name, [int]$Line) {
     Since $Line | Set-Content -LiteralPath (Join-Path $script:Run.path ($Name + '.log'))
     $result.checks += $Name
@@ -53,14 +67,16 @@ try {
     Capture 'indoor-bound-helmet'
     Request $false
     $null = Companion 'phase=3 .*scene=[1-9]'
-    Start-Sleep -Milliseconds 1400
-    Capture 'sarah-removal-motion'
+    Start-Sleep -Milliseconds 1000
+    CaptureMotion 'sarah-removal-motion'
     $sample = Companion 'phase=0 desired=0 scene=0 hold=0'
     if ($sample -notmatch 'visual=UNSEALED showSuit=true') { throw 'Suit prerequisite was not held during stow.' }
     $null = Player 'SEALED'
     Capture 'sarah-stowed'
     Request $true
     $null = Companion 'phase=1 .*scene=[1-9]'
+    Start-Sleep -Milliseconds 2400
+    CaptureMotion 'sarah-replacement-motion'
     $null = Companion 'phase=2 desired=1 scene=0 hold=0'
     Capture 'sarah-sealed'
     Record 'sarah-cycle' $line
