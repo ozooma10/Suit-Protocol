@@ -121,8 +121,14 @@ queued departure cancellation and separation from the deferral timeout.
 The background runners now check both departure and removal spacing, early
 cancellation while Sarah is queued, and later cancellation while she is sealing.
 PowerShell syntax validation passes; these updated scenarios have not run live.
-Stagger deployment and fresh visual acceptance remain pending while another
-project uses the shared game-testing slot.
+After the shared testing slot was released, the verified DLL and symbols were
+deployed at 03:53 EDT under the runner lock with no Starfield process. Source
+and installed hashes match; DLL SHA-256 is
+`084802E0243AEF348BA042C66AEF2BCC9AC2727CA14BABE01AE3060CF2EFCB5A`.
+Receipt: `build/local-deployment/20261021-075330-companion-stagger/deployment.json`.
+Only those two files were copied, with the previous files retained beside the
+receipt. The game was not launched or controlled. Fresh background and visual
+acceptance remain pending; the user is driving the manual retest.
 
 ## Earlier background validation
 

@@ -17,8 +17,9 @@ Commit `8619319` adds a two-second companion delay for matching automatic
 helmet motions in breathable air, covering both removal and anticipatory sealing.
 Actual exposure bypasses the delay. All 124 core test groups and the native build
 pass. The background runners now cover the longer gap and cancellation both
-before and after Sarah starts. Stagger deployment and fresh live/visual checks
-are pending while another project uses the shared testing slot. See
+before and after Sarah starts. The stagger DLL and symbols were deployed at
+03:53 EDT with Starfield stopped, under the shared runner lock; source and
+installed hashes match. Fresh live/visual checks remain pending. See
 [departure sealing](DEPARTURE_SEALING.md) for exact evidence and limitations.
 
 ## Earlier anticipatory sealing validation (2026-10-21)
