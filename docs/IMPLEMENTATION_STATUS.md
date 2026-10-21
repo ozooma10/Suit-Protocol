@@ -18,8 +18,11 @@ Baseline receipt: `build/local-deployment/20261020-190141-baseline-1f2dc85/deplo
 The first companion implementation adds explicit binding and manual requests for
 one loaded human with a fitted helmet. It has its own runtime, protocol, hair,
 props, scene routing and save ownership. No companion is enrolled automatically.
-The DLL and engine-free regression suite pass; fresh in-game two-actor acceptance
-has not run. The historical live results below do not qualify this new refactor.
+The DLL and engine-free regression suite pass. Fresh Sarah/player tests passed
+overlap, independent interruption/release, equipment cleanup and motion-save
+recovery, but failed indoor worn-helmet visibility: Sarah remains bareheaded
+while the protocol reports sealed. See [live acceptance](COMPANION_ACCEPTANCE.md).
+The historical live results below do not qualify this new refactor.
 See [companion implementation](COMPANION_IMPLEMENTATION.md) for commands, lifecycle
 boundaries and the next milestones. Automatic follower discovery, shared ship
 arrival/departure and held dialogue are still future work.

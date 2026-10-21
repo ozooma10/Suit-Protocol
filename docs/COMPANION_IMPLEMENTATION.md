@@ -1,7 +1,8 @@
 # One-companion implementation
 
 2026-10-20: first opt-in native prototype. Builds and engine-free regressions pass.
-No two-actor in-game acceptance has been performed on this revision.
+[Fresh Sarah/player tests](COMPANION_ACCEPTANCE.md) pass state isolation and recovery,
+but fail indoor worn-helmet visibility. The prototype is not visually accepted.
 
 ## Implemented
 
@@ -73,8 +74,9 @@ isolated copy through PowerShell 7:
 ```
 
 The test-only binding helper requires exactly one current follower wearing the
-Constellation helmet. For a different NPC, use `DebugBindCompanion` with the
-confirmed reference FormID. Perform removal in a breathable area; refusal in an
+playable or NPC-only Constellation helmet. For a different NPC, use
+`DebugBindCompanion` with the confirmed reference FormID. Perform removal in a
+breathable area; refusal in an
 exposed location is expected. The runner copies the selected save and sidecars,
 uses the shared harness lock and process handshake, and retains evidence under
 `build/companion-acceptance/`. `-Action Capture -Name example` captures the current
@@ -98,13 +100,15 @@ That directory also retains the prior installation, tracked patch, new source
 files, source hashes and validation summary. Installed/built DLL SHA-256:
 `1FE3F1567EAD11D236F89230B37E1D12E7CB36E74168F442106793E9F2177CCF`.
 
-Fresh game acceptance remains required for native NPC hide conditions, overlapping
-motion and renderer fades, exact actor material/fit selection, equipment replacement,
-mid-fade save/load, unloaded/reloaded actors and release cleanup. Existing single-player
-evidence from `1f2dc85` does not validate this refactor. Audio still uses the existing
-scene's listener-relative sounds; companion spatial audio is not implemented.
+The first live run now covers Sarah/player overlap, independent release and
+equipment interruption, and save/load during active motion. It exposed a mismatch
+between the companion's reported sealed state and her actually hidden worn helmet
+indoors. See the acceptance record for evidence and remaining limits. Exact fade
+timing, broad equipment replacement and unloaded release still need coverage.
+Audio uses the existing scene's listener-relative sounds; companion spatial audio
+is not implemented.
 
-Next: prove the one-player/one-companion cycle on a disposable fixture. Then add
+Next: account for native NPC outfit visibility and rerun visual acceptance. Then add
 active-follower discovery, waiting/dismissal lifecycle and independent automatic
 environment observation. Shared ship arrival should stagger the two actors without
 blocking movement. Held dialogue and anticipatory departure remain later milestones.
