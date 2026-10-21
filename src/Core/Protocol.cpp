@@ -236,6 +236,9 @@ namespace SuitProtocol
             return;
         }
 
+        if (request.target == TargetState::Unsealed && NeedsCleanWindow(request, context) &&
+            context.nowSeconds < context.automaticUnsealAfter) return;
+
         if (m_pendingSince < 0.0) m_pendingSince = context.nowSeconds;
         if (!CanStart(request, context)) {
             if (AutomaticFallbackDue(request, context)) {

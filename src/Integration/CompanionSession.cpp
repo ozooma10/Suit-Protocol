@@ -19,7 +19,7 @@ namespace SuitProtocol
         return true;
     }
 
-    void CompanionSession::Tick(double nowSeconds, bool loading, bool animationAvailable)
+    void CompanionSession::Tick(double nowSeconds, bool loading, bool animationAvailable, const ArrivalStagger& arrival)
     {
         if (m_released) return;
         if (loading || !m_runtime.ActorLoaded()) {
@@ -104,7 +104,8 @@ namespace SuitProtocol
         m_protocol.Tick(Context{ .nowSeconds = nowSeconds, .environment = environment,
             .playerStable = !blocker, .inCombat = actor->combatController != nullptr,
             .automaticUnsealHeld = m_activity.AutomaticUnsealHeld(nowSeconds),
-            .animationAvailable = animationAvailable, .deferral = deferral });
+            .animationAvailable = animationAvailable, .deferral = deferral,
+            .automaticUnsealAfter = m_automatic ? arrival.Until(cell) : 0.0 });
         m_runtime.TickHairVisibility(false);
     }
 

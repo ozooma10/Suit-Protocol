@@ -132,6 +132,8 @@ namespace SuitProtocol
         bool animationAvailable{ true };
         bool loading{};
         DeferralReason deferral{ DeferralReason::None };
+        // Bounded coordination of automatic removals only; never delays seals.
+        double automaticUnsealAfter{};
     };
 
     struct ProtocolConfig

@@ -8,6 +8,7 @@
 #include "Core/HelmetPresentation.h"
 #include "Core/PresentationState.h"
 #include "Core/FollowerDiscovery.h"
+#include "Core/ArrivalStagger.h"
 #include "Core/SceneOwnership.h"
 #include "Core/PlayerActivityTracker.h"
 #include "Core/MotionDeferralTracker.h"
@@ -2978,6 +2979,47 @@ namespace
         CHECK(source.contains("function == REL::Offset(kGetActorValueRVA).address()"));
     }
 
+    void TestSharedArrivalStaggersOnlyAutomaticRemoval()
+    {
+        ArrivalStagger arrival;
+        Status player;
+        player.sceneHandle = 12;
+        player.active = Request{ .target = TargetState::Unsealed, .reason = RequestReason::ExternalPolicy };
+        arrival.Observe(10.0, 7, player);
+        CHECK(arrival.Until(7) == 10.8);
+        CHECK(arrival.Until(8) == 0.0);
+        arrival.Observe(10.5, 7, player);
+        CHECK(arrival.Until(7) == 10.8); // Holding a scene never extends the wait.
+
+        FakeRuntime runtime;
+        Protocol protocol(runtime, ProtocolConfig{ .safeDwellSeconds = 0.0, .deferralTimeoutSeconds = 0.1 });
+        protocol.Reconcile(TargetState::Sealed);
+        protocol.Submit(*player.active);
+        protocol.Tick(Context{ .nowSeconds = 10.0, .environment = EnvironmentClass::Breathable, .automaticUnsealAfter = arrival.Until(7) });
+        protocol.Tick(Context{ .nowSeconds = 10.7, .environment = EnvironmentClass::Breathable, .automaticUnsealAfter = arrival.Until(7) });
+        CHECK(runtime.startedTransitions.empty());
+        CHECK(protocol.GetStatus().automaticFallbacks == 0);
+        protocol.Tick(Context{ .nowSeconds = 10.8, .environment = EnvironmentClass::Breathable, .automaticUnsealAfter = arrival.Until(7) });
+        CHECK(runtime.startedTransitions.size() == 1);
+
+        // A manual command stays responsive, and seals are never staggered.
+        protocol.Reconcile(TargetState::Sealed);
+        protocol.Submit(Request{ .target = TargetState::Unsealed, .reason = RequestReason::Manual });
+        protocol.Tick(Context{ .nowSeconds = 20.0, .environment = EnvironmentClass::Breathable, .automaticUnsealAfter = 21.0 });
+        CHECK(runtime.startedTransitions.size() == 2);
+        protocol.Reconcile(TargetState::Unsealed);
+        protocol.Submit(Request{ .target = TargetState::Sealed });
+        protocol.Tick(Context{ .nowSeconds = 30.0, .environment = EnvironmentClass::Exposed, .automaticUnsealAfter = 31.0 });
+        CHECK(runtime.startedTransitions.size() == 3);
+
+        arrival.Reset();
+        CHECK(arrival.Until(7) == 0.0);
+        player.sceneHandle = 13;
+        player.active->reason = RequestReason::Manual;
+        arrival.Observe(40.0, 7, player);
+        CHECK(arrival.Until(7) == 0.0);
+    }
+
     void TestFollowerReportsExpireAndCannotCrossLoads()
     {
         FollowerDiscovery followers;
@@ -4095,6 +4137,7 @@ int main()
     Run("TestFrameProfilerResetClears", TestFrameProfilerResetClears);
     Run("TestHideValueReadsAreGuarded", TestHideValueReadsAreGuarded);
     Run("TestFollowerReportsExpireAndCannotCrossLoads", TestFollowerReportsExpireAndCannotCrossLoads);
+    Run("TestSharedArrivalStaggersOnlyAutomaticRemoval", TestSharedArrivalStaggersOnlyAutomaticRemoval);
     Run("TestFollowerWaitDismissAndAmbiguityWithdrawSelection", TestFollowerWaitDismissAndAmbiguityWithdrawSelection);
     Run("TestAutomaticCompanionOwnershipSurvivesLoadUntilCleanup", TestAutomaticCompanionOwnershipSurvivesLoadUntilCleanup);
     Run("TestPresentationOwnershipIsIndependentAcrossActorsAndLoads", TestPresentationOwnershipIsIndependentAcrossActorsAndLoads);

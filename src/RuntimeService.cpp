@@ -301,6 +301,11 @@ namespace SuitProtocol
             m_runtime->TickHairVisibility(loading);
         }
 
+        if (loading) m_arrivalStagger.Reset();
+        else {
+            auto* player = RE::PlayerCharacter::GetSingleton();
+            m_arrivalStagger.Observe(nowSeconds, player && player->parentCell ? player->parentCell->formID : 0, m_protocol->GetStatus());
+        }
         TickCompanion(nowSeconds, loading, animationAvailable);
         if (profiler.EndFrame() >= profiler.SpikeThresholdMs()) REX::INFO("[Perf] slow frame: {}", profiler.FormatLastFrame());
         if (std::exchange(m_perfResetPending, false)) {
@@ -343,6 +348,7 @@ namespace SuitProtocol
         m_companionLookupCountdown = 0;
         m_followers.Reset();
         m_followerActorID.store(0, std::memory_order_release);
+        m_arrivalStagger.Reset();
         m_lastFollowerTarget = m_suppressedCompanion = 0;
         m_nextCompanionBindAt = 0;
         m_runtime->ResetHelmetSceneAppearance();
@@ -362,7 +368,10 @@ namespace SuitProtocol
             std::scoped_lock lock{ m_commandLock };
             commands.swap(m_commands);
         }
-        if (!commands.empty()) REX::INFO("[Command] processing {} queued command(s)", commands.size());
+        const auto actions = std::count_if(commands.begin(), commands.end(), [](const auto& envelope) {
+            return !std::holds_alternative<FollowerReport>(envelope.command);
+        });
+        if (actions) REX::INFO("[Command] processing {} queued command(s)", actions);
 
         for (auto& envelope : commands) {
             // Gameplay commands from an earlier lifecycle epoch, or drained while loading, are dropped.
@@ -573,7 +582,7 @@ namespace SuitProtocol
                 nowSeconds < m_followerRecoveryUntil;
             if (!awaitingRoster && (!enabled || target != m_companion->ActorFormID())) m_companion->RequestRelease();
         }
-        m_companion->Tick(nowSeconds, loading || awaitingRoster, animationAvailable);
+        m_companion->Tick(nowSeconds, loading || awaitingRoster, animationAvailable, m_arrivalStagger);
         if (m_companion->ReleaseComplete()) {
             if (m_companion->Automatic() && target == m_companion->ActorFormID()) m_suppressedCompanion = target;
             m_companionActorID.store(0, std::memory_order_release);

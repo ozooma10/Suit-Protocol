@@ -460,7 +460,7 @@ namespace SuitProtocol
         m_startingHelmetScene = false;
         m_sceneOwnership.EndStart(handle);
         m_appearanceSceneHandle = fit ? handle : 0;
-        REX::INFO("[Runtime] OSF scene '{}' -> handle {:#010x}", fittedScene, handle);
+        REX::INFO("[Runtime] OSF scene '{}' -> handle {:#010x} actor={:08X}", fittedScene, handle, actor->formID);
         return handle;
     }
 
