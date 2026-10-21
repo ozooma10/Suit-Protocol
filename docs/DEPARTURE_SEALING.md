@@ -97,8 +97,11 @@ removal, renewed aim, interrupted withdrawal, and critical exposure. The updated
 `Run-Departure.ps1` now requires both original sealing scene handles to survive
 aim loss, followed by a removal scene for each actor and no repeated sealing.
 
-Deployment, that stronger background scenario, and the visual retest are pending
-while the user continues driving the existing game session. The historical
+After Starfield stopped, the fixed DLL and symbols were deployed under the shared
+runner lock at 03:12 EDT. Copied bytes were verified; DLL SHA-256 is
+`726C01E5ED68792338A4881031893CDBA68E2888CE88B54F7852CAE11D1430BA`.
+Receipt: `build/local-deployment/20261021-071248-departure-cancellation/deployment.json`.
+The stronger background scenario and visual retest remain pending. The historical
 results below apply to the earlier DLL, not to this cancellation fix.
 
 ## Earlier background validation
