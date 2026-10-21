@@ -160,10 +160,10 @@ timestamps for worn/held handoff inspection. The capture interval is a minimum
 spacing, not a guaranteed frame rate or proof about every rendered frame.
 
 Finish with `tools/Test-Companion.ps1 -Action Finish -Outcome passed|failed` after
-reviewing the captures, or use `-Action Stop` to terminate the owned disposable
-game and finish. This helper does not establish graceful shutdown. Registered
-temporary MO2 directories are cleaned only after that
-game exits. Failed runs retain their evidence.
+reviewing the captures, or use `-Action Stop` to request normal window close,
+verify process exit and exit code zero, and finish. A timeout leaves the session
+intact instead of force-closing it. Registered temporary MO2 directories are
+cleaned only after that game exits. Failed runs retain their evidence.
 
 For automatic enrollment, start the same helper with `-Automatic`, then run
 `test/game/Run-Follower.ps1`. It stages test Settings with a private values
@@ -175,3 +175,14 @@ with Andreja after Sarah's ownership is released. The private Papyrus helper
 uses vanilla role/command APIs; it never ships in the production mod.
 `follower-regression.json` separates state results from visual review. Use the
 same owned-session Stop and cleanup procedure above.
+
+`Run-CompanionLifecycle.ps1` extends the automatic fixture with real actor-3D
+unloading (Sarah moves to a distant cell while retaining her follower role),
+dismissal/replacement while unloaded, settings changes during removal, toggling
+support while unloaded, and Cydonia's actual load doors. Door checks require
+companion animation starts without releasing/rebinding the session, reverse
+during removal, and verify no late unseal outside. Actor placement uses native
+commands; these checks do not establish natural follower pathfinding acceptance.
+Run it from the original exposed seed in a fresh `-Automatic` session. Reload
+that copied seed before running `Run-Follower.ps1` in the same session. The
+extended runner retains timestamped results, logs and captures for each attempt.
