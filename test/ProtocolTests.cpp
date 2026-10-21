@@ -7,6 +7,7 @@
 #include "Core/HelmetModelFits.h"
 #include "Core/HelmetPresentation.h"
 #include "Core/PresentationState.h"
+#include "Core/FollowerDiscovery.h"
 #include "Core/SceneOwnership.h"
 #include "Core/PlayerActivityTracker.h"
 #include "Core/MotionDeferralTracker.h"
@@ -2976,6 +2977,74 @@ namespace
         CHECK(source.contains("function == REL::Offset(kGetActorValueRVA).address()"));
     }
 
+    void TestFollowerReportsExpireAndCannotCrossLoads()
+    {
+        FollowerDiscovery followers;
+        const auto old = *followers.Poll(0.0);
+        CHECK(!followers.Poll(0.5));
+        followers.Reset();
+        const auto current = *followers.Poll(1.0);
+        CHECK(current != old);
+        CHECK(!followers.Complete(old, 0x5986, FollowerState::Following, 1.1));
+        CHECK(followers.Target(1.1) == 0);
+        CHECK(followers.Complete(current, 0x5986, FollowerState::Following, 1.2));
+        CHECK(followers.Target(1.2) == 0x5986);
+        CHECK(!followers.Complete(current, 0x59A9, FollowerState::Following, 1.3));
+        CHECK(followers.Target(4.3) == 0);
+        const auto timedOut = *followers.Poll(5.0);
+        CHECK(!followers.Complete(timedOut, 0x5986, FollowerState::Following, 10.0));
+        const auto retried = *followers.Poll(10.0);
+        CHECK(retried != timedOut);
+        CHECK(followers.Complete(retried, 0x59A9, FollowerState::Following, 10.1));
+        CHECK(followers.Target(10.1) == 0x59A9);
+    }
+
+    void TestFollowerWaitDismissAndAmbiguityWithdrawSelection()
+    {
+        FollowerDiscovery followers;
+        const auto report = [&](double now, std::uint32_t actor, FollowerState state) {
+            CHECK(followers.Complete(*followers.Poll(now), actor, state, now));
+        };
+        report(0, 0x5986, FollowerState::Following);
+        CHECK(followers.Target(0) == 0x5986);
+        report(1, 0x5986, FollowerState::Waiting);
+        CHECK(followers.Target(1) == 0);
+        CHECK(followers.Actor(1) == 0x5986);
+        report(2, 0x5986, FollowerState::Following);
+        CHECK(followers.Target(2) == 0x5986);
+        report(3, 0, FollowerState::None);
+        CHECK(followers.Target(3) == 0);
+        report(4, 0, FollowerState::Unavailable);
+        CHECK(followers.Target(4) == 0);
+        report(5, 0x14, FollowerState::Following);
+        CHECK(followers.Target(5) == 0);
+        report(6, 0, FollowerState::Following);
+        CHECK(followers.State(6) == FollowerState::Unavailable);
+    }
+
+    void TestAutomaticCompanionOwnershipSurvivesLoadUntilCleanup()
+    {
+        PresentationState state;
+        CHECK(state.BindCompanion(0x5986, true));
+        std::uint32_t bits{};
+        std::uint64_t epoch{};
+        CHECK(state.TakeLoaded(0x5986, bits, epoch));
+        CHECK(state.Publish(0x5986, 0x140, epoch));
+        const auto saved = state.Save();
+        state.Load(saved);
+        CHECK(state.Save().companionAutomatic);
+        CHECK(!state.ClearCompanion(0x5986, epoch));
+        CHECK(state.TakeLoaded(0x5986, bits, epoch));
+        CHECK(bits == 0x140);
+        CHECK(!state.BindCompanion(0x59A9, true));
+        CHECK(!state.ClearCompanion(0x5986, epoch));
+        CHECK(state.Publish(0x5986, 0, epoch));
+        CHECK(state.ClearCompanion(0x5986, epoch));
+        CHECK(!state.Save().companionAutomatic);
+        CHECK(state.BindCompanion(0x59A9));
+        CHECK(!state.Save().companionAutomatic);
+    }
+
     void TestPresentationOwnershipIsIndependentAcrossActorsAndLoads()
     {
         PresentationState store;
@@ -4024,6 +4093,9 @@ int main()
     Run("TestFrameProfilerSpikeAndWorstFrame", TestFrameProfilerSpikeAndWorstFrame);
     Run("TestFrameProfilerResetClears", TestFrameProfilerResetClears);
     Run("TestHideValueReadsAreGuarded", TestHideValueReadsAreGuarded);
+    Run("TestFollowerReportsExpireAndCannotCrossLoads", TestFollowerReportsExpireAndCannotCrossLoads);
+    Run("TestFollowerWaitDismissAndAmbiguityWithdrawSelection", TestFollowerWaitDismissAndAmbiguityWithdrawSelection);
+    Run("TestAutomaticCompanionOwnershipSurvivesLoadUntilCleanup", TestAutomaticCompanionOwnershipSurvivesLoadUntilCleanup);
     Run("TestPresentationOwnershipIsIndependentAcrossActorsAndLoads", TestPresentationOwnershipIsIndependentAcrossActorsAndLoads);
     Run("TestTwoActorsKeepSceneCuesHairAndPropsIndependent", TestTwoActorsKeepSceneCuesHairAndPropsIndependent);
     Run("TestRuntimeShutdownGuardsPrecedeEngineMutation",

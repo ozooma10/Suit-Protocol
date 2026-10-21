@@ -9,6 +9,7 @@ namespace SuitProtocol::PresentationPersistence
     bool TakeLoaded(std::uint32_t actor, std::uint32_t& snapshot, std::uint64_t& epoch);
     bool Publish(std::uint32_t actor, std::uint32_t snapshot, std::uint64_t epoch);
     std::uint32_t Companion();
-    bool BindCompanion(std::uint32_t actor);
+    bool CompanionAutomatic();
+    bool BindCompanion(std::uint32_t actor, bool automatic = false);
     bool ClearCompanion(std::uint32_t actor, std::uint64_t epoch);
 }

@@ -4,7 +4,7 @@
 
 namespace SuitProtocol
 {
-    // Scalar save ownership for the player and one explicitly enrolled actor.
+    // Scalar save ownership for the player and one enrolled actor.
     // The persistence adapter serializes access; no engine references live here.
     class PresentationState
     {
@@ -17,20 +17,23 @@ namespace SuitProtocol
             std::uint32_t player{};
             std::uint32_t companionForm{};
             std::uint32_t companion{};
+            bool companionAutomatic{};
         };
 
         Snapshot Save() const { return m_saved; }
         void Load(Snapshot saved) { m_saved = saved; ++m_epoch; }
-        bool BindCompanion(std::uint32_t form)
+        bool BindCompanion(std::uint32_t form, bool automatic = false)
         {
             if (!form || form == kPlayer || (m_saved.companionForm && m_saved.companionForm != form)) return false;
             m_saved.companionForm = form;
+            m_saved.companionAutomatic = automatic;
             return true;
         }
         bool ClearCompanion(std::uint32_t form, std::uint64_t epoch)
         {
             if (epoch != m_epoch || form != m_saved.companionForm || m_saved.companion) return false;
             m_saved.companionForm = 0;
+            m_saved.companionAutomatic = false;
             return true;
         }
         bool TakeLoaded(std::uint32_t form, std::uint32_t& bits, std::uint64_t& epoch) const
