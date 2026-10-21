@@ -2,6 +2,7 @@
 #include "Integration/PresentationPersistence.h"
 #include "Integration/HelmetAppearance.h"
 #include "Integration/HelmetModelSelection.h"
+#include "Integration/CompanionApparel.h"
 
 #include "RE/B/BSScriptUtil.h"
 #include "RE/S/Script.h"
@@ -278,7 +279,7 @@ namespace SuitProtocol
         m_hairVisibility.Release(false);
         SetStowedHelmetVisible(false);
         DestroyProxy();
-        return !m_proxy && m_presentation.Snapshot() == 0;
+        return !m_proxy && !m_apparelRefreshPending && m_presentation.Snapshot() == 0;
     }
 
     void StarfieldRuntime::DiscardRetiredWorld()
@@ -286,6 +287,7 @@ namespace SuitProtocol
         // No traversal, detach or AV restoration in a replaced world.
         ResetHelmetSceneAppearance();
         m_hairVisibility.Release(true);
+        m_apparelRefreshPending = false;
         CancelStowHandoff();
         m_proxy.reset();
         m_proxyHelmetInstance.reset();
@@ -796,11 +798,15 @@ namespace SuitProtocol
         if (!PresentationPersistence::Publish(ActorFormID(), written, m_presentationEpoch)) return;
         const bool preferenceChanged = values.hideInBreathable != m_presentationValues.hideInBreathable;
         const bool forceChanged = values.forceHide != m_presentationValues.forceHide;
+        const bool suitChanged = m_actor && values.showSuit != m_presentationValues.showSuit;
+        // AV readback is not a rendered handoff. Refresh native worn apparel at
+        // the same cue as the prop, including restoration when the session ends.
+        m_apparelRefreshPending |= m_actor && (preferenceChanged || forceChanged || suitChanged || m_lastVisualSealed != sealed);
         if (preferenceChanged) actor->SetActorValue(*m_hideHelmetAV, values.hideInBreathable ? 1.0F : 0.0F);
         if (EngineMutationBlocked()) return;
         if (forceChanged) actor->SetActorValue(*m_forceHideHelmetAV, values.forceHide ? 1.0F : 0.0F);
         if (EngineMutationBlocked()) return;
-        if (m_actor && values.showSuit != m_presentationValues.showSuit) {
+        if (suitChanged) {
             actor->SetActorValue(*m_showSuitAV, values.showSuit ? 1.0F : 0.0F);
         }
         m_presentationValues = values;
@@ -809,6 +815,7 @@ namespace SuitProtocol
             (!m_actor || (values.showSuit && m_companionSuitAllowed));
         const bool changed = std::exchange(m_lastVisualSealed, sealed) != sealed;
         if (changed) REX::DEBUG("[Runtime] helmet presentation -> {}", SealedName(sealed));
+        if (m_apparelRefreshPending && RefreshCompanionApparel(*actor)) m_apparelRefreshPending = false;
         // Reapply a fade the actor-value handoff may have re-keyed synchronously.
         if ((changed || preferenceChanged || forceChanged) && m_hairVisibility.Alpha() < 1.0F) TickHairVisibility(false);
     }

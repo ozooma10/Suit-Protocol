@@ -163,6 +163,7 @@ namespace SuitProtocol
         bool m_companionSuitAllowed{ true };
         bool m_suitOverrideChanged{};
         bool m_releasingPresentation{};
+        bool m_apparelRefreshPending{};
         bool m_observedVisualSealed{ true };
         bool m_lastVisualSealed{ true };
         mutable std::optional<bool> m_hideValueFastPath; // Cached-value reads verified for this runtime.
