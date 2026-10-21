@@ -10,7 +10,8 @@ namespace SuitProtocol
     {
     public:
         static constexpr std::uint32_t kPlayer = 0x14;
-        static constexpr std::uint32_t kMask = 0x3F;
+        static constexpr std::uint32_t kPlayerMask = 0x3F;
+        static constexpr std::uint32_t kCompanionMask = 0x1FF;
         struct Snapshot
         {
             std::uint32_t player{};
@@ -42,7 +43,7 @@ namespace SuitProtocol
         }
         bool Publish(std::uint32_t form, std::uint32_t bits, std::uint64_t epoch)
         {
-            if (!Owns(form) || epoch != m_epoch || (bits & ~kMask)) return false;
+            if (!Owns(form) || epoch != m_epoch || (bits & ~(form == kPlayer ? kPlayerMask : kCompanionMask))) return false;
             (form == kPlayer ? m_saved.player : m_saved.companion) = bits;
             return true;
         }

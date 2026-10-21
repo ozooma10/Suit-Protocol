@@ -35,8 +35,13 @@ namespace SuitProtocol
         if (!m_runtime.VanillaSealed()) return;
         auto* actor = m_runtime.GetActor();
         if (actor->IsDead() || !m_runtime.EquippedHelmetFitted()) m_releasing = true;
+        if (!m_runtime.CompanionPresentationAllowed() && !m_releasing) {
+            REX::WARN("[Companion {:08X}] releasing: suit unavailable, hidden by native policy, or externally changed", ActorFormID());
+            m_releasing = true;
+        }
         if (m_releasing) {
             // Stop our scenes first. Late end events are ignored while releasing.
+            m_runtime.BeginPresentationRelease();
             m_protocol.Reconcile(TargetFor(*m_runtime.VanillaSealed()));
             if (m_runtime.ReleasePresentation()) {
                 m_released = PresentationPersistence::ClearCompanion(ActorFormID(), m_runtime.PresentationEpoch());

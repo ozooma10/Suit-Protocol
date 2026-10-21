@@ -30,6 +30,8 @@ namespace SuitProtocol
         std::uint32_t ActorFormID() const;
         bool AcceptsSceneEvent(const OSF::API::OSFSceneEvent& event) const;
         bool ReleasePresentation();
+        void BeginPresentationRelease() { m_releasingPresentation = true; }
+        bool CompanionPresentationAllowed() const { return m_companionSuitAllowed && !m_suitOverrideChanged; }
         void DiscardRetiredWorld();
         std::uint64_t PresentationEpoch() const { return m_presentationEpoch; }
         bool ActorLoaded() const { return GetActor() && ResolveActorRoot(); }
@@ -141,6 +143,10 @@ namespace SuitProtocol
         // Vanilla forms, all present after a successful Initialize.
         RE::ActorValueInfo* m_hideHelmetAV{};
         RE::ActorValueInfo* m_forceHideHelmetAV{};
+        RE::ActorValueInfo* m_showSuitAV{};
+        RE::ActorValueInfo* m_forceHideSuitAV{};
+        RE::TESConditionItem* m_suitCosmeticAllowedItem{};
+        RE::TESConditionItem* m_wornSuitItem{};
         RE::TESConditionItem* m_helmetBreathableItem{};
         RE::TESConditionItem* m_helmetHazardItem{};
         // Optional forms; their absence only weakens detection.
@@ -154,6 +160,9 @@ namespace SuitProtocol
         std::uint64_t m_presentationEpoch{};
         std::optional<bool> m_vanillaSealed; // Null when this frame's sample is unavailable.
         bool m_canHideHelmet{};
+        bool m_companionSuitAllowed{ true };
+        bool m_suitOverrideChanged{};
+        bool m_releasingPresentation{};
         bool m_observedVisualSealed{ true };
         bool m_lastVisualSealed{ true };
         mutable std::optional<bool> m_hideValueFastPath; // Cached-value reads verified for this runtime.

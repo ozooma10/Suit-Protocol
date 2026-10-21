@@ -3197,6 +3197,55 @@ namespace
         CHECK(presentation.VanillaSealed(true));
     }
 
+    void TestCompanionSuitOwnershipAndInterruptedRestoration()
+    {
+        for (const bool originalSuit : { false, true }) {
+            HelmetPresentation presentation;
+            presentation.Observe({ true, false, originalSuit });
+            const auto sealed = presentation.Present(true, true, true);
+            CHECK(sealed.showSuit && !sealed.hideInBreathable && !sealed.forceHide);
+            presentation.Observe(sealed);
+            const auto stowed = presentation.Present(false, true, true);
+            CHECK(stowed.showSuit && stowed.hideInBreathable);
+            presentation.Observe(stowed);
+            const auto before = presentation.Snapshot();
+            const auto released = presentation.Present(false, true);
+            CHECK(released.showSuit == originalSuit && presentation.Snapshot() == 0);
+            const auto journal = HelmetPresentation::WriteSnapshot(before, presentation.Snapshot());
+            // Saves on either side of the suit restoration must recover its
+            // original value, independently from the player's six-bit record.
+            for (const auto actual : { stowed, released }) {
+                HelmetPresentation loaded;
+                loaded.Restore(journal);
+                loaded.Observe(actual);
+                const auto restored = loaded.Present(false, true);
+                CHECK(restored.showSuit == originalSuit && loaded.Snapshot() == 0);
+            }
+        }
+        HelmetPresentation external;
+        external.Observe({ false, false, false });
+        const auto held = external.Present(true, true, true);
+        external.Observe(held);
+        CHECK(!external.SuitOverrideChanged(true));
+        CHECK(external.SuitOverrideChanged(false));
+        external.Observe({ false, false, false });
+        CHECK(!external.Present(true, true).showSuit);
+        CHECK(external.Snapshot() == 0);
+
+        PresentationState store;
+        std::uint32_t bits{};
+        std::uint64_t epoch{};
+        CHECK(store.BindCompanion(0x5986));
+        CHECK(store.TakeLoaded(0x5986, bits, epoch));
+        CHECK(store.Publish(0x5986, 0x140, epoch));
+        CHECK(!store.Publish(0x14, 0x140, epoch));
+        CHECK(!store.ClearCompanion(0x5986, epoch));
+        store.Load(store.Save());
+        CHECK(store.TakeLoaded(0x5986, bits, epoch) && bits == 0x140);
+        CHECK(store.Publish(0x5986, 0, epoch));
+        CHECK(store.ClearCompanion(0x5986, epoch));
+    }
+
     void TestHelmetPresentationSaveAndExternalOwnership()
     {
         for (const bool canHide : { false, true }) {
@@ -3871,6 +3920,7 @@ namespace
 int main()
 {
     Run("TestHelmetPreferenceSurvivesArrivalRoundTrip", TestHelmetPreferenceSurvivesArrivalRoundTrip);
+    Run("TestCompanionSuitOwnershipAndInterruptedRestoration", TestCompanionSuitOwnershipAndInterruptedRestoration);
     Run("TestHelmetPresentationSaveAndExternalOwnership", TestHelmetPresentationSaveAndExternalOwnership);
     Run("TestSaveBetweenCosmeticWritesKeepsPreference", TestSaveBetweenCosmeticWritesKeepsPreference);
     Run("TestArrivalPolicyIndependentOfPresentation", TestArrivalPolicyIndependentOfPresentation);

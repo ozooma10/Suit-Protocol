@@ -9,19 +9,22 @@ namespace SuitProtocol
     class HelmetPresentation
     {
     public:
-        struct Values { bool hideInBreathable{}; bool forceHide{}; };
+        struct Values { bool hideInBreathable{}; bool forceHide{}; bool showSuit{ true }; };
 
         void Observe(Values actual)
         {
             m_preference.Observe(actual.hideInBreathable);
             m_force.Observe(actual.forceHide);
+            m_suit.Observe(actual.showSuit);
         }
 
         // Whether these values show the worn helmet where vanilla can (or cannot) hide it.
         static bool Sealed(Values values, bool canHide) { return !values.forceHide && !(values.hideInBreathable && canHide); }
         bool VanillaSealed(bool canHide) const { return Sealed({ m_preference.baseline, m_force.baseline }, canHide); }
 
-        Values Present(bool sealed, bool canHide)
+        bool SuitOverrideChanged(bool actual) const { return m_suit.owned && actual != m_suit.written; }
+
+        Values Present(bool sealed, bool canHide, bool showSuit = false)
         {
             // Restore the user's preference whenever vanilla can provide the
             // requested state. Force-hide is needed only when holding an open
@@ -30,21 +33,28 @@ namespace SuitProtocol
             const bool force = m_force.baseline || (!sealed && !(preference && canHide));
             m_preference.Write(preference);
             m_force.Write(force);
-            return { preference, force };
+            // NPC helmets also require the equipped spacesuit to be shown.
+            // Hold that prerequisite for the entire explicit session, including
+            // its held/stowed phase; release restores the original outfit.
+            const bool suit = showSuit || m_suit.baseline;
+            m_suit.Write(suit);
+            return { preference, force, suit };
         }
 
-        std::uint32_t Snapshot() const { return m_preference.Encode() | (m_force.Encode() << 3); }
+        std::uint32_t Snapshot() const { return m_preference.Encode() | (m_force.Encode() << 3) | (m_suit.Encode() << 6); }
         // Retain ownership of a value being restored until its engine write
         // completes. A save between the two writes can then recover either side.
         static std::uint32_t WriteSnapshot(std::uint32_t before, std::uint32_t after)
         {
             return ((after & 7) ? (after & 7) : (before & 7)) |
-                ((after & 56) ? (after & 56) : (before & 56));
+                ((after & 56) ? (after & 56) : (before & 56)) |
+                ((after & 448) ? (after & 448) : (before & 448));
         }
         void Restore(std::uint32_t bits)
         {
             m_preference = Value::Decode(bits);
             m_force = Value::Decode(bits >> 3);
+            m_suit = Value::Decode(bits >> 6);
         }
 
     private:
@@ -63,6 +73,6 @@ namespace SuitProtocol
             std::uint32_t Encode() const { return owned ? 1u | (baseline << 1) | (written << 2) : 0u; }
             static Value Decode(std::uint32_t bits) { return { (bits & 1) != 0, (bits & 2) != 0, (bits & 4) != 0 }; }
         };
-        Value m_preference, m_force;
+        Value m_preference, m_force, m_suit;
     };
 }

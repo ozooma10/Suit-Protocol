@@ -335,6 +335,25 @@ namespace SuitProtocol
         }
         REX::INFO("[Runtime] vanilla helmet preference/environment conditions verified");
 
+        if (m_actor) {
+            m_showSuitAV = RE::TESForm::LookupByID<RE::ActorValueInfo>(0xA73F8);
+            m_forceHideSuitAV = RE::TESForm::LookupByID<RE::ActorValueInfo>(0xB120E);
+            const auto* cosmetic = RE::TESForm::LookupByID<RE::BGSConditionForm>(0xE55E4);
+            const auto* helmet = RE::TESForm::LookupByID<RE::BGSConditionForm>(0xBEA53);
+            m_suitCosmeticAllowedItem = cosmetic ? NextCondition(cosmetic->conditions.head) : nullptr;
+            m_wornSuitItem = helmet ? NextCondition(NextCondition(NextCondition(helmet->conditions.head))) : nullptr;
+            // Installed 1.16.244 forms: show-suit preference AND no settlement
+            // suppression; the helmet also requires an equipped spacesuit.
+            // Reuse the native predicates, including their complete nested rules.
+            if (!m_showSuitAV || !m_forceHideSuitAV || !cosmetic ||
+                !MatchesCondition(cosmetic->conditions.head, 14, 0xA73F8, 1.0F) ||
+                !MatchesCondition(m_suitCosmeticAllowedItem, 837, 0xB120A) || NextCondition(m_suitCosmeticAllowedItem) ||
+                !MatchesCondition(m_wornSuitItem, 682, 0x23C7C0, 1.0F) || NextCondition(m_wornSuitItem)) {
+                REX::ERROR("[Runtime] unsupported NPC suit visibility conditions; companion disabled");
+                return false;
+            }
+        }
+
         m_spacesuitHelmetKeyword = LookupEditorID<RE::BGSKeyword>("ArmorTypeSpacesuitHelmet");
         m_helmetKeyword = LookupEditorID<RE::BGSKeyword>("ArmorTypeHelmet");
         if (!m_spacesuitHelmetKeyword && !m_helmetKeyword) {
@@ -738,9 +757,19 @@ namespace SuitProtocol
         // rules. Evaluate them independently of the preference we temporarily hold.
         m_canHideHelmet = EvaluateFor(*m_helmetBreathableItem, actor) && EvaluateFor(*m_helmetHazardItem, actor);
         m_presentationValues = { *preference >= 0.5F, *force >= 0.5F };
+        if (m_actor) {
+            const auto suit = ReadHideActorValue(*actor, *m_showSuitAV);
+            const auto forceSuit = ReadHideActorValue(*actor, *m_forceHideSuitAV);
+            if (!suit || !forceSuit) return;
+            m_presentationValues.showSuit = *suit >= 0.5F;
+            m_suitOverrideChanged |= m_presentation.SuitOverrideChanged(m_presentationValues.showSuit);
+            m_companionSuitAllowed = *forceSuit < 0.5F && EvaluateFor(*m_suitCosmeticAllowedItem, actor) &&
+                EvaluateFor(*m_wornSuitItem, actor);
+        }
         m_presentation.Observe(m_presentationValues);
         m_vanillaSealed = m_presentation.VanillaSealed(m_canHideHelmet);
-        m_observedVisualSealed = HelmetPresentation::Sealed(m_presentationValues, m_canHideHelmet);
+        m_observedVisualSealed = HelmetPresentation::Sealed(m_presentationValues, m_canHideHelmet) &&
+            (!m_actor || (m_presentationValues.showSuit && m_companionSuitAllowed));
         PresentationPersistence::Publish(ActorFormID(), m_presentation.Snapshot(), m_presentationEpoch);
     }
 
@@ -760,7 +789,8 @@ namespace SuitProtocol
             return;
         }
         const auto previousOwnership = m_presentation.Snapshot();
-        const auto values = m_presentation.Present(sealed, m_canHideHelmet);
+        const auto values = m_presentation.Present(sealed, m_canHideHelmet,
+            m_actor && !m_releasingPresentation && CompanionPresentationAllowed());
         // Publish before writes, so a save during the cue retains their ownership.
         const auto written = HelmetPresentation::WriteSnapshot(previousOwnership, m_presentation.Snapshot());
         if (!PresentationPersistence::Publish(ActorFormID(), written, m_presentationEpoch)) return;
@@ -769,9 +799,14 @@ namespace SuitProtocol
         if (preferenceChanged) actor->SetActorValue(*m_hideHelmetAV, values.hideInBreathable ? 1.0F : 0.0F);
         if (EngineMutationBlocked()) return;
         if (forceChanged) actor->SetActorValue(*m_forceHideHelmetAV, values.forceHide ? 1.0F : 0.0F);
+        if (EngineMutationBlocked()) return;
+        if (m_actor && values.showSuit != m_presentationValues.showSuit) {
+            actor->SetActorValue(*m_showSuitAV, values.showSuit ? 1.0F : 0.0F);
+        }
         m_presentationValues = values;
         PresentationPersistence::Publish(ActorFormID(), m_presentation.Snapshot(), m_presentationEpoch);
-        m_observedVisualSealed = HelmetPresentation::Sealed(values, m_canHideHelmet);
+        m_observedVisualSealed = HelmetPresentation::Sealed(values, m_canHideHelmet) &&
+            (!m_actor || (values.showSuit && m_companionSuitAllowed));
         const bool changed = std::exchange(m_lastVisualSealed, sealed) != sealed;
         if (changed) REX::DEBUG("[Runtime] helmet presentation -> {}", SealedName(sealed));
         // Reapply a fade the actor-value handoff may have re-keyed synchronously.
@@ -1305,6 +1340,9 @@ namespace SuitProtocol
 
     void StarfieldRuntime::LogHelmetDiagnostics() const
     {
+        REX::INFO("[Presentation {:08X}] visual={} showSuit={} suitAllowed={} externalSuitChange={} ownership={:#x}",
+            ActorFormID(), SealedName(VisualSealed()), m_presentationValues.showSuit,
+            m_companionSuitAllowed, m_suitOverrideChanged, m_presentation.Snapshot());
         REX::INFO("[Hair] diagnostic: fade alpha={:.2f} scalp targets={}", m_hairVisibility.Alpha(), m_hairVisibility.TargetCount());
         std::size_t equippedArmorCount{};
         if (auto* actor = GetActor()) {

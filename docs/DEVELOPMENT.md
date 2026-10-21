@@ -50,6 +50,22 @@ check prevents an old frame from overwriting a newly loaded snapshot. All actor
 value reads/writes remain on Animation's frame drain. Missing persistence disables
 the runtime rather than allowing temporary overrides to corrupt saved preference.
 
+An explicit companion session also holds `ActorShouldShowSpacesuitCosmetic_AV`
+(`A73F8`) at 1. NPC helmet visibility depends on this full-suit prerequisite:
+the equipped suit and pack remain visible throughout the held/stowed cycle too.
+Release restores the original value. A differing external write, native
+settlement suppression, force-hidden suit, or missing equipped suit releases the
+session instead of fighting native policy. The player does not acquire this
+override. Initialization validates the relevant `E55E4` and `BEA53` conditions;
+evaluation and writes use the same guarded frame-drain path as helmet values.
+
+Companion persistence uses `COMP` version 2 with three additional ownership bits
+for suit-show (bits 6–8), accepts the earlier six-bit version 1, and retains the
+unchanged player `HELM` version 1. The write journal covers all three values so a
+save during restoration can recover either side of each write. Diagnostics now
+include suit-show, permission, external change and ownership; they still describe
+native presentation inputs, not a renderer geometry inspection.
+
 The retired ship-exit listener and ship-boundary tracker remain removed.
 Anticipatory sealing is still a separate future feature. The player activation
 listener now has one narrow job: hold an already pending automatic removal when

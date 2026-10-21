@@ -38,7 +38,7 @@ namespace SuitProtocol::PresentationPersistence
                 if (!writer->OpenRecord(writer, kRecord, 1) || !writer->WriteRecordData(writer, &saved.player, sizeof(saved.player))) return 0;
                 if (!saved.companionForm) return 1;
                 const std::uint32_t companion[]{ saved.companionForm, saved.companion };
-                return writer->OpenRecord(writer, kCompanion, 1) && writer->WriteRecordData(writer, companion, sizeof(companion));
+                return writer->OpenRecord(writer, kCompanion, 2) && writer->WriteRecordData(writer, companion, sizeof(companion));
             },
             .load = [](void*, OSFRecordReaderV1* reader) -> std::uint8_t {
                 PresentationState::Snapshot saved;
@@ -48,13 +48,14 @@ namespace SuitProtocol::PresentationPersistence
                     if (type == kRecord) {
                         if (playerSeen || version != 1 || length != sizeof(saved.player) ||
                             reader->ReadRecordData(reader, &saved.player, sizeof(saved.player)) != sizeof(saved.player) ||
-                            (saved.player & ~PresentationState::kMask)) return 0;
+                            (saved.player & ~PresentationState::kPlayerMask)) return 0;
                         playerSeen = true;
                     } else if (type == kCompanion) {
                         std::uint32_t companion[2]{};
-                        if (companionSeen || version != 1 || length != sizeof(companion) ||
+                        if (companionSeen || (version != 1 && version != 2) || length != sizeof(companion) ||
                             reader->ReadRecordData(reader, companion, sizeof(companion)) != sizeof(companion) ||
-                            !companion[0] || companion[0] == PresentationState::kPlayer || (companion[1] & ~PresentationState::kMask)) return 0;
+                            !companion[0] || companion[0] == PresentationState::kPlayer ||
+                            (companion[1] & ~(version == 1 ? PresentationState::kPlayerMask : PresentationState::kCompanionMask))) return 0;
                         companionSeen = true;
                         std::uint32_t resolved{};
                         if (reader->ResolveFormID(reader, companion[0], &resolved) && resolved && resolved != PresentationState::kPlayer) {
