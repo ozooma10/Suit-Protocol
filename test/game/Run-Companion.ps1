@@ -31,7 +31,7 @@ function CaptureMotion([string]$Name) {
     # fixture's 3442x1441 window size. Actual timestamps, not requested spacing,
     # establish what the capture covered. Review these independently of state.
     $capture = Invoke-Input 'capture' @('--path', (Join-Path $script:Run.path ($Name + '.png')),
-        '--frames', '16', '--interval-ms', '100', '--timeout-ms', '20000')
+        '--frames', '16', '--interval-ms', '150', '--timeout-ms', '20000')
     if (-not $capture.completed -or @($capture.frames).Count -ne 16) { throw 'Incomplete motion capture.' }
     Write-JsonFile (Join-Path $script:Run.path ($Name + '.json')) $capture
     foreach ($frame in $capture.frames) {
@@ -75,7 +75,7 @@ try {
     Capture 'sarah-stowed'
     Request $true
     $null = Companion 'phase=1 .*scene=[1-9]'
-    Start-Sleep -Milliseconds 2400
+    Start-Sleep -Milliseconds 1000
     CaptureMotion 'sarah-replacement-motion'
     $null = Companion 'phase=2 desired=1 scene=0 hold=0'
     Capture 'sarah-sealed'
@@ -124,6 +124,8 @@ try {
     $sample = Companion 'phase=2 desired=1 scene=0 hold=0'
     if ($sample -notmatch 'visual=SEALED showSuit=true suitAllowed=true') { throw 'Loaded suit prerequisite is missing.' }
     $null = Dump 'Protocol'
+    Command ($actorHex + '.moveto player 1.5 2 0')
+    Start-Sleep -Seconds 2
     Capture 'motion-load-helmet-restored'
     Release
     Capture 'motion-load-release-outfit'
@@ -150,6 +152,8 @@ try {
     $null = Companion 'no live session; saved binding 00000000'
     Command ($actorHex + '.setav B120E 0')
     Bind
+    Start-Sleep -Seconds 2
+    Capture 'force-hide-rebound-helmet'
     Release
     Capture 'final-native-outfit'
     Record 'native-and-external-hide-release' $line
