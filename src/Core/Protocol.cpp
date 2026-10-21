@@ -472,9 +472,13 @@ namespace SuitProtocol
             // ended without one is finished for bookkeeping, not on screen.
             if (finished.committed) Commit(finished.request);
             Finish(target);
-        } else if (IsAutomaticRequest(finished.request) && (IsSealed(target) || IsBreathable(m_environment))) {
+        } else if (IsAutomaticRequest(finished.request) &&
+            (!finished.departureWithdrawn || IsExposed(m_environment)) &&
+            (IsSealed(target) || IsBreathable(m_environment))) {
             // A failed automatic scene never leaves a half state: Finish writes
-            // the complete vanilla result, as the instant swap would have.
+            // the complete vanilla result, as the instant swap would have. A
+            // withdrawn prediction is no longer that decision; without actual
+            // exposure, restore its snapshot if the motion never committed.
             FallBackToInstant(target);
         } else {
             Restore(finished.snapshot);

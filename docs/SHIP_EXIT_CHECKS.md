@@ -60,6 +60,25 @@ deployed or exercised in the game. Evidence: `build/ship-offline-before.log` and
 after activation, using the new candidate; earlier live results below do not
 qualify this fix.
 
+## Offline cancelled-animation check (2026-10-21)
+
+Review of the shared player/companion protocol reproduced another cancellation
+ordering: an anticipated seal starts, the approach is withdrawn, then the scene
+reports failure before its commit cue. The generic automatic-failure handler
+still performed an instant seal, although the departure prediction was gone.
+
+That failure now restores the starting presentation unless the current
+environment confirms exposure. Cancelling alone still lets an active motion
+finish. Renewed departure, a completed helmet commit, successful scene completion
+and confirmed exposure retain their sealing behavior. Late events from the
+failed scene cannot revive it. Two new regression groups cover these outcomes;
+the restoration test fails before the fix and all 152 core groups pass after it.
+
+The normal releasedbg DLL builds with test hooks disabled. Evidence:
+`build/departure-cancellation-before.log` and
+`build/departure-cancellation-after.log`. This change is not deployed or live
+qualified; no game was launched or controlled for this review.
+
 ## Safe hatch follow-up (2026-10-21)
 
 Run `20261021-204415-840-SuitCompanion`, result

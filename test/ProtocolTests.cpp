@@ -1074,6 +1074,57 @@ namespace
         }
     }
 
+    void TestFailedWithdrawnDepartureRestoresUnsealedPresentation()
+    {
+        for (const auto environment : { EnvironmentClass::Breathable, EnvironmentClass::Unknown }) {
+            FakeRuntime runtime;
+            Protocol protocol{ runtime };
+            protocol.Reconcile(TargetState::Unsealed);
+            protocol.Submit({ .target = TargetState::Sealed, .reason = RequestReason::AnticipatedExposure });
+            protocol.Tick(Ctx(1.0));
+            const auto seal = protocol.GetStatus().sceneHandle;
+            CHECK(seal);
+            protocol.OnCue(seal, "suitprotocol.stow.suspend");
+            protocol.CancelAnticipatedExposure(); // Turned away or lost doorway clearance.
+            CHECK(protocol.GetStatus().sceneHandle == seal); // Cancellation alone lets motion finish.
+            protocol.SetEnvironment(environment);
+            protocol.OnSceneEnd(seal, false); // Runtime abort before the helmet was put on.
+            const auto status = protocol.GetStatus();
+            CHECK(status.stable == TargetState::Unsealed && status.desired == TargetState::Unsealed);
+            CHECK(!status.active && !status.pending && status.automaticFallbacks == 0);
+            CHECK(!runtime.visualSealed && runtime.stowedHelmetVisible);
+            protocol.OnCue(seal, "suitprotocol.transition.commit"); // Retired cues cannot seal later.
+            protocol.OnSceneEnd(seal, true);
+            protocol.Tick(Context{ .nowSeconds = 4.0, .environment = environment });
+            CHECK(!runtime.visualSealed && runtime.startedTransitions.size() == 1);
+        }
+    }
+
+    void TestWithdrawnDepartureStillSealsWhenRequiredOrCompleted()
+    {
+        enum class Outcome { Exposed, Renewed, Committed, Succeeded };
+        for (const auto outcome : { Outcome::Exposed, Outcome::Renewed, Outcome::Committed, Outcome::Succeeded }) {
+            FakeRuntime runtime;
+            Protocol protocol{ runtime };
+            protocol.Reconcile(TargetState::Unsealed);
+            const Request departure{ .target = TargetState::Sealed, .reason = RequestReason::AnticipatedExposure };
+            protocol.Submit(departure);
+            protocol.Tick(Ctx(1.0));
+            const auto seal = protocol.GetStatus().sceneHandle;
+            CHECK(seal);
+            protocol.CancelAnticipatedExposure();
+            if (outcome == Outcome::Exposed) protocol.SetEnvironment(EnvironmentClass::Exposed);
+            if (outcome == Outcome::Renewed) protocol.Submit(departure);
+            if (outcome == Outcome::Committed) protocol.OnCue(seal, "suitprotocol.transition.commit");
+            protocol.OnSceneEnd(seal, outcome == Outcome::Succeeded);
+            const auto status = protocol.GetStatus();
+            CHECK(status.stable == TargetState::Sealed && status.desired == TargetState::Sealed);
+            CHECK(!status.active && !status.pending);
+            CHECK(runtime.visualSealed && !runtime.stowedHelmetVisible);
+            CHECK(status.automaticFallbacks == (outcome == Outcome::Exposed || outcome == Outcome::Renewed ? 1U : 0U));
+        }
+    }
+
     void TestRenewedDepartureRetainsSceneAndCanRetry()
     {
         for (const bool interrupt : { false, true }) {
@@ -5220,6 +5271,8 @@ int main()
     Run("TestZeroCommitmentSecondsDisablesHold", TestZeroCommitmentSecondsDisablesHold);
     Run("TestRenewedIntentSupersedesHeldReversal", TestRenewedIntentSupersedesHeldReversal);
     Run("TestWithdrawnDepartureDoesNotRetryAfterInterruption", TestWithdrawnDepartureDoesNotRetryAfterInterruption);
+    Run("TestFailedWithdrawnDepartureRestoresUnsealedPresentation", TestFailedWithdrawnDepartureRestoresUnsealedPresentation);
+    Run("TestWithdrawnDepartureStillSealsWhenRequiredOrCompleted", TestWithdrawnDepartureStillSealsWhenRequiredOrCompleted);
     Run("TestRenewedDepartureRetainsSceneAndCanRetry", TestRenewedDepartureRetainsSceneAndCanRetry);
     Run("TestCancelDeparturePreservesForeignWork", TestCancelDeparturePreservesForeignWork);
     Run("TestExposurePreemptsWithdrawnDeparture", TestExposurePreemptsWithdrawnDeparture);
