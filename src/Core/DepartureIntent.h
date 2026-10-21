@@ -129,8 +129,13 @@ namespace SuitProtocol
         void Activate(std::uint32_t cell, std::uint32_t door, double now)
         {
             // Repeated activation cannot extend an abandoned departure forever.
-            if (cell == m_cell && door == m_door && Active(now) && m_activatedUntil == 0)
+            if (cell == m_cell && door == m_door && Active(now) && m_activatedUntil == 0) {
                 m_activatedUntil = now + 30.0;
+                // Retire a pre-activation ray still in flight. Once travel
+                // starts, closing/unloading door geometry cannot revoke the
+                // confirmed hold. Cell changes, resets and the timeout still can.
+                m_pending = 0;
+            }
         }
 
         bool Active(double now) const

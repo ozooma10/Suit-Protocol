@@ -745,6 +745,53 @@ namespace
         CHECK(!intent.Active(3.5)); // Refresh revokes previous clear evidence.
     }
 
+    void TestActivatedDepartureRejectsPendingClearance()
+    {
+        DepartureIntent intent;
+        ArmDeparture(intent, 1, 2, 1.0);
+        const auto first = intent.Poll(2.2);
+        CHECK(first && intent.Complete(*first, 1, 2, 4, EnvironmentClass::Exposed, 2.3));
+        intent.Observe(1, 2, { 2.0F, 0.0F, 0.0F }, 2.8);
+        intent.Observe(1, 2, { 2.0F, 0.0F, 0.0F }, 3.3);
+        const auto pending = intent.Poll(3.3);
+        CHECK(pending);
+
+        intent.Activate(1, 2, 3.4);
+        // The door may close or its geometry unload after activation. A ray
+        // requested before travel cannot revoke the confirmed transit hold.
+        const bool accepted = intent.Complete(*pending, 1, 2, 0, EnvironmentClass::Unknown, 3.5);
+        CHECK(intent.Active(3.5) && intent.Destination() == 4);
+        CHECK(!accepted);
+        CHECK(!intent.Poll(4.0));
+        intent.Observe(1, 0, {}, 20.0);
+        intent.Activate(1, 2, 20.0); // A repeat must not extend the hold.
+        CHECK(intent.Active(33.3));
+        CHECK(!intent.Active(33.5));
+
+        intent.Reset(); // Loading discards the hold and its in-flight reply.
+        CHECK(!intent.Active(3.6));
+        CHECK(!intent.Complete(*pending, 1, 2, 4, EnvironmentClass::Exposed, 3.6));
+    }
+
+    void TestUnconfirmedOrUnrelatedActivationKeepsClearanceLive()
+    {
+        for (const bool wrongCell : { false, true }) {
+            DepartureIntent intent;
+            ArmDeparture(intent, 1, 2, 1.0);
+            const auto first = intent.Poll(2.2);
+            CHECK(first && intent.Complete(*first, 1, 2, 4, EnvironmentClass::Exposed, 2.3));
+            intent.Observe(1, 2, { 2.0F, 0.0F, 0.0F }, 2.8);
+            intent.Observe(1, 2, { 2.0F, 0.0F, 0.0F }, 3.3);
+            const auto pending = intent.Poll(3.3);
+            CHECK(pending);
+            intent.Activate(wrongCell ? 9 : 1, wrongCell ? 2 : 9, 3.4);
+            CHECK(intent.Complete(*pending, 1, 2, 0, EnvironmentClass::Unknown, 3.5));
+            CHECK(!intent.Active(3.5));
+            intent.Activate(1, 2, 3.6); // Clearance was already withdrawn.
+            CHECK(!intent.Active(3.6));
+        }
+    }
+
     void TestDepartureActivationIsBoundedAndCellScoped()
     {
         DepartureIntent intent;
@@ -5162,6 +5209,8 @@ int main()
     Run("TestDepartureStopAndSamplingGapCannotEarnApproach", TestDepartureStopAndSamplingGapCannotEarnApproach);
     Run("TestDepartureDeniedClearanceFailsClosed", TestDepartureDeniedClearanceFailsClosed);
     Run("TestDepartureRejectsStaleRepliesAndExpires", TestDepartureRejectsStaleRepliesAndExpires);
+    Run("TestActivatedDepartureRejectsPendingClearance", TestActivatedDepartureRejectsPendingClearance);
+    Run("TestUnconfirmedOrUnrelatedActivationKeepsClearanceLive", TestUnconfirmedOrUnrelatedActivationKeepsClearanceLive);
     Run("TestDepartureActivationIsBoundedAndCellScoped", TestDepartureActivationIsBoundedAndCellScoped);
     Run("TestCancelDepartureFinishesMotionBeforeIndoorRemoval", TestCancelDepartureFinishesMotionBeforeIndoorRemoval);
     Run("TestCommitmentHoldsAutomaticReversalThenReleases", TestCommitmentHoldsAutomaticReversalThenReleases);

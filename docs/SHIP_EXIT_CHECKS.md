@@ -40,6 +40,26 @@ production sources. No production payload was changed. The owned game closed
 normally with exit code zero, all four owned MO2 directories were cleaned up,
 and the original save and cosave hashes remained unchanged.
 
+## Offline activation-race check (2026-10-21)
+
+Engine-free review reproduced a pending-clearance race in `DepartureIntent`:
+an exposed exit was confirmed, a refresh ray was requested, the player activated
+the exit, and the old ray then returned blocked/unknown. That reply revoked the
+30-second transit hold even though activation had already committed it.
+
+Matching activation now retires the outstanding request. The original hold
+deadline, cell/reset boundaries, and normal clearance updates before activation
+are unchanged. Unrelated activations do not retire the request, and activation
+after clearance has already been withdrawn cannot start a hold. Two regression
+groups cover those orderings. The first fails against the old code on lost
+active departure/destination state; all 150 core groups pass with the fix.
+
+The normal releasedbg DLL builds with test hooks disabled. This fix has not been
+deployed or exercised in the game. Evidence: `build/ship-offline-before.log` and
+`build/ship-offline-after.log`. A future private run should check delayed travel
+after activation, using the new candidate; earlier live results below do not
+qualify this fix.
+
 ## Safe hatch follow-up (2026-10-21)
 
 Run `20261021-204415-840-SuitCompanion`, result
