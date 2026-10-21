@@ -3,6 +3,7 @@
 param(
     [ValidateSet('Start','Status','Command','Capture','Finish','Stop')][string]$Action = 'Status',
     [string]$FixtureSave = '',
+    [switch]$Automatic,
     [string[]]$Commands = @(),
     [string]$Name = 'capture',
     [ValidateSet('passed','failed','blocked')][string]$Outcome = 'blocked',
@@ -64,12 +65,27 @@ try {
             $pluginDir = Join-Path $payload 'SFSE/Plugins'
             [IO.Directory]::CreateDirectory($pluginDir) | Out-Null
             Copy-Item -LiteralPath (Join-Path $script:HarnessRoot 'build/bin/OSFTestHarness.dll') -Destination $pluginDir
+            if ($Automatic) {
+                $override = Join-Path $script:Config.MO2 'overwrite/SFSE/Plugins/OSFSettingsTestHarness.json'
+                if (Test-Path -LiteralPath $override) { throw 'Shared overwrite would override private Settings isolation.' }
+                Copy-Tree (Join-Path $script:HarnessRoot 'staging/OSF Settings') $payload
+                $values = Join-Path $script:Run.path 'settings-values'
+                Write-JsonFile (Join-Path $pluginDir 'OSFSettingsTestHarness.json') @{valuesDir=$values; translationRegistration=$false}
+                Write-JsonFile (Join-Path $values 'osf.suit-protocol.json') @{formatVersion=1; values=@{mode='follow_game'; 'companion.enabled'=$true}}
+                $script:Run.automaticCompanion = $true
+                $script:Run.settingsValues = $values
+            }
             $scripts = Join-Path $payload 'Scripts'
             [IO.Directory]::CreateDirectory($scripts) | Out-Null
             $imports = 'C:/Modding/Starfield/PapyrusSource'
             $compiler = Join-Path $script:Config.Game 'Tools/Papyrus Compiler/PapyrusCompiler.exe'
             & $compiler 'SuitProtocolCompanionTest.psc' "-i=$(Join-Path $repo 'test/game');$(Join-Path $repo 'dist/Scripts/Source');$imports" "-o=$scripts" "-f=$imports/Starfield_Papyrus_Flags.flg"
             if ($LASTEXITCODE) { throw 'Private companion fixture Papyrus compile failed.' }
+            if ($Automatic) {
+                & $compiler 'SuitProtocolFollowerTest.psc' "-i=$(Join-Path $repo 'test/game');$(Join-Path $repo 'dist/Scripts/Source');$imports" "-o=$scripts" "-f=$imports/Starfield_Papyrus_Flags.flg"
+                if ($LASTEXITCODE) { throw 'Private follower fixture Papyrus compile failed.' }
+                Copy-Item -LiteralPath (Join-Path $repo 'test/game/SuitProtocolFollowerTest.psc') -Destination $script:Run.path
+            }
             Copy-Item -LiteralPath $PSCommandPath -Destination $script:Run.path
             Copy-Item -LiteralPath (Join-Path $repo 'test/game/SuitProtocolCompanionTest.psc') -Destination $script:Run.path
             $seed = Join-Path $script:FixtureRoot 'saves'
