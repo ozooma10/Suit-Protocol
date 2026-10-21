@@ -163,9 +163,11 @@ namespace SuitProtocol
     void CompanionSession::Dump() const
     {
         const auto status = m_protocol.GetStatus();
-        REX::INFO("[Companion {:08X}] phase={} desired={} scene={} hold={} loaded={} fitted={} reconcile={} releasing={} automatic={}",
+        const auto* actor = m_runtime.GetActor();
+        REX::INFO("[Companion {:08X}] phase={} desired={} scene={} hold={} loaded={} fitted={} reconcile={} releasing={} automatic={} cell={:08X} fallbacks={}",
             ActorFormID(), static_cast<int>(status.phase), static_cast<int>(status.desired), status.sceneHandle,
-            status.helmetHoldSceneHandle, m_runtime.ActorLoaded(), m_runtime.EquippedHelmetFitted(), m_needsReconcile, m_releasing, m_automatic);
+            status.helmetHoldSceneHandle, m_runtime.ActorLoaded(), m_runtime.EquippedHelmetFitted(), m_needsReconcile, m_releasing, m_automatic,
+            actor && actor->parentCell ? actor->parentCell->formID : 0, status.automaticFallbacks);
         m_runtime.LogHelmetDiagnostics();
     }
 }
