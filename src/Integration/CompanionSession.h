@@ -2,6 +2,7 @@
 
 #include "Core/Protocol.h"
 #include "Core/CompanionStagger.h"
+#include "Core/CompanionCleanup.h"
 #include "Core/CockpitDeparture.h"
 #include "Core/VanillaPresentation.h"
 #include "Core/MotionDeferralTracker.h"
@@ -26,9 +27,9 @@ namespace SuitProtocol
         void ArmCockpitArrival(std::uint32_t source, double nowSeconds);
         // Selection/settings cleanup may enroll again once restored. Explicit
         // release and native presentation conflicts suppress reacquisition.
-        void RequestRelease(bool suppressRebind = false) { m_releasing = true; m_suppressRebind = suppressRebind; }
+        void RequestRelease(CompanionReleaseReason reason) { m_cleanup.Request(reason); m_cockpitArrival.Reset(); }
         bool ReleaseComplete() const { return m_released; }
-        bool SuppressAutomaticRebind() const { return m_suppressRebind; }
+        bool SuppressAutomaticRebind() const { return m_cleanup.SuppressRebind(); }
         bool Automatic() const { return m_automatic; }
         void DiscardRetiredWorld();
         std::uint32_t ActorFormID() const { return m_runtime.ActorFormID(); }
@@ -48,8 +49,7 @@ namespace SuitProtocol
         std::uint32_t m_cell{};
         bool m_needsReconcile{ true };
         bool m_unavailable{};
-        bool m_releasing{};
-        bool m_suppressRebind{ true };
+        CompanionCleanup m_cleanup;
         bool m_released{};
         bool m_anticipatingDeparture{};
         CompanionCockpitArrival m_cockpitArrival;

@@ -112,6 +112,39 @@ No game was launched or controlled and no payload was deployed. A future live
 run still needs to validate delayed roster delivery and companion arrival
 timing against this candidate; earlier cockpit acceptance used the prior code.
 
+## Offline save/load and companion cleanup review (2026-10-21)
+
+Review found that the fallback for an unavailable follower roster could weaken
+an existing cleanup request. A presentation conflict starts release with
+automatic re-enrollment suppressed. If cleanup is still pending when the
+roster's recovery window expires, the old generic release request replaced that
+policy with "retry allowed." The same follower could then be re-enrolled after
+restoration without any confirmed selection change.
+
+Cleanup now records why release was requested. A missing roster preserves the
+current re-enrollment policy; a confirmed selection change or settings change
+still permits retry, while explicit release and presentation conflicts suppress
+it. A timeout that starts cleanup by itself still permits a later retry. Release
+also discards a pending cockpit-arrival window immediately. Ownership is still
+retained until native presentation restoration and saved-slot cleanup finish.
+No save-record format or serialized ownership fields changed.
+
+The extracted prior cleanup policy fails the missing-roster regression. With
+the fix, all 159 core groups pass, including confirmed-change retry behavior.
+An additional matrix covers 1,024 save/load combinations across original
+helmet/suit preferences, exposed/breathable cells, continued control versus
+release, and every point between the three actor-value writes. It verifies
+restoration of the original values, rejection of old-generation cleanup, and
+retention of the companion slot until restoration completes. These model the
+save boundary; they do not establish actual engine write/save interleaving or
+rendered cleanup in a live game.
+
+The normal releasedbg DLL builds with test hooks disabled. Evidence:
+`build/companion-cleanup-before.log`, `build/companion-cleanup-after.log`, and
+`build/companion-cleanup-build.log`. No game was launched or controlled and no
+payload was deployed. Live acceptance still needs save/load during ship travel
+and deferred companion cleanup with a delayed follower refresh.
+
 ## Safe hatch follow-up (2026-10-21)
 
 Run `20261021-204415-840-SuitCompanion`, result

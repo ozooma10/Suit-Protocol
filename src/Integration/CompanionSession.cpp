@@ -45,12 +45,13 @@ namespace SuitProtocol
         m_runtime.RefreshHelmetPresentation();
         if (!m_runtime.VanillaSealed()) return;
         auto* actor = m_runtime.GetActor();
-        if (actor->IsDead() || !m_runtime.EquippedHelmetFitted()) m_releasing = true;
-        if (!m_runtime.CompanionPresentationAllowed() && !m_releasing) {
+        if ((actor->IsDead() || !m_runtime.EquippedHelmetFitted()) && !m_cleanup.Requested())
+            RequestRelease(CompanionReleaseReason::PresentationConflict);
+        if (!m_runtime.CompanionPresentationAllowed() && !m_cleanup.Requested()) {
             REX::WARN("[Companion {:08X}] releasing: suit unavailable, hidden by native policy, or externally changed", ActorFormID());
-            m_releasing = true;
+            RequestRelease(CompanionReleaseReason::PresentationConflict);
         }
-        if (m_releasing) {
+        if (m_cleanup.Requested()) {
             m_cockpitArrival.Reset();
             // Stop our scenes first. Late end events are ignored while releasing.
             m_runtime.BeginPresentationRelease();
@@ -138,7 +139,7 @@ namespace SuitProtocol
 
     void CompanionSession::RequestState(bool sealed)
     {
-        if (m_releasing || m_needsReconcile || !m_runtime.ActorLoaded() || !m_runtime.EquippedHelmetFitted() ||
+        if (m_cleanup.Requested() || m_needsReconcile || !m_runtime.ActorLoaded() || !m_runtime.EquippedHelmetFitted() ||
             !m_runtime.VanillaSealed()) {
             REX::WARN("[Companion {:08X}] request rejected: session not ready", ActorFormID());
             return;
@@ -158,7 +159,7 @@ namespace SuitProtocol
 
     void CompanionSession::ArmCockpitArrival(std::uint32_t source, double nowSeconds)
     {
-        m_cockpitArrival.Arm(source, m_cell, m_automatic && m_adopted && !m_releasing, nowSeconds);
+        m_cockpitArrival.Arm(source, m_cell, m_automatic && m_adopted && !m_cleanup.Requested(), nowSeconds);
     }
 
     void CompanionSession::EquipmentChanged()
@@ -171,7 +172,7 @@ namespace SuitProtocol
 
     void CompanionSession::OnSceneEvent(const OSF::API::OSFSceneEvent& event)
     {
-        if (m_releasing || m_needsReconcile || !m_runtime.AcceptsSceneEvent(event)) return;
+        if (m_cleanup.Requested() || m_needsReconcile || !m_runtime.AcceptsSceneEvent(event)) return;
         m_runtime.OnHelmetSceneEvent(event);
         if (event.eventType == OSF::API::SceneEventType::kCue) m_protocol.OnCue(event.sceneHandle, event.cue ? event.cue : "");
         else if (event.eventType == OSF::API::SceneEventType::kSceneEnd) m_protocol.OnSceneEnd(event.sceneHandle, event.result == 0);
@@ -201,7 +202,7 @@ namespace SuitProtocol
         const auto* actor = m_runtime.GetActor();
         REX::INFO("[Companion {:08X}] phase={} desired={} scene={} hold={} loaded={} fitted={} reconcile={} releasing={} automatic={} cell={:08X} fallbacks={} holdingHelmet={} dialogueHeld={}",
             ActorFormID(), static_cast<int>(status.phase), static_cast<int>(status.desired), status.sceneHandle,
-            status.helmetHoldSceneHandle, m_runtime.ActorLoaded(), m_runtime.EquippedHelmetFitted(), m_needsReconcile, m_releasing, m_automatic,
+            status.helmetHoldSceneHandle, m_runtime.ActorLoaded(), m_runtime.EquippedHelmetFitted(), m_needsReconcile, m_cleanup.Requested(), m_automatic,
             actor && actor->parentCell ? actor->parentCell->formID : 0, status.automaticFallbacks, status.holdingHelmet, status.dialogueHeld);
         m_runtime.LogHelmetDiagnostics();
     }

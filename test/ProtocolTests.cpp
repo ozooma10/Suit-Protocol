@@ -12,6 +12,7 @@
 #include "Core/PresentationState.h"
 #include "Core/FollowerDiscovery.h"
 #include "Core/CompanionStagger.h"
+#include "Core/CompanionCleanup.h"
 #include "Core/SceneOwnership.h"
 #include "Core/PlayerActivityTracker.h"
 #include "Core/MotionDeferralTracker.h"
@@ -4347,6 +4348,46 @@ namespace
         CHECK(followers.State(6) == FollowerState::Unavailable);
     }
 
+    void TestCompanionCleanupKeepsSuppressionThroughMissingRoster()
+    {
+        for (const auto reason : { CompanionReleaseReason::Explicit, CompanionReleaseReason::PresentationConflict }) {
+            CompanionCleanup cleanup;
+            FollowerDiscovery followers;
+            constexpr std::uint32_t actor = 0x5986;
+            CHECK(followers.Complete(*followers.Poll(10.0), actor, FollowerState::Following, 10.0));
+            cleanup.Request(reason);
+            CHECK(cleanup.Requested() && cleanup.SuppressRebind());
+            // Cleanup is still waiting on unloaded 3D when the roster expires.
+            CHECK(followers.AwaitingRoster(14.0, true, false));
+            CHECK(!followers.AwaitingRoster(19.0, true, false));
+            CHECK(followers.State(19.0) == FollowerState::Unavailable);
+            cleanup.Request(CompanionReleaseReason::RosterUnavailable);
+            cleanup.Request(CompanionReleaseReason::RosterUnavailable);
+            CHECK(cleanup.SuppressRebind());
+            CHECK(followers.Complete(*followers.Poll(20.0), actor, FollowerState::Following, 20.1));
+            CHECK(followers.Target(20.1) == actor);
+            // The same follower returned; no selection change authorized a new
+            // session after the existing presentation is finally restored.
+            CHECK(cleanup.Requested() && cleanup.SuppressRebind());
+        }
+    }
+
+    void TestCompanionCleanupAllowsConfirmedSelectionRetry()
+    {
+        CompanionCleanup cleanup;
+        CHECK(!cleanup.Requested() && !cleanup.SuppressRebind());
+        cleanup.Request(CompanionReleaseReason::RosterUnavailable);
+        CHECK(cleanup.Requested() && !cleanup.SuppressRebind()); // Timeout alone may retry.
+        cleanup.Request(CompanionReleaseReason::Explicit);
+        CHECK(cleanup.SuppressRebind());
+        cleanup.Request(CompanionReleaseReason::SelectionChanged); // Wait/resume or settings off/on.
+        CHECK(cleanup.Requested() && !cleanup.SuppressRebind()); // Still finish the old cleanup first.
+        cleanup.Request(CompanionReleaseReason::RosterUnavailable);
+        CHECK(!cleanup.SuppressRebind());
+        cleanup.Request(CompanionReleaseReason::PresentationConflict);
+        CHECK(cleanup.SuppressRebind());
+    }
+
     void TestAutomaticCompanionOwnershipSurvivesLoadUntilCleanup()
     {
         PresentationState state;
@@ -4638,6 +4679,63 @@ namespace
         CHECK(store.TakeLoaded(0x5986, bits, epoch) && bits == 0x140);
         CHECK(store.Publish(0x5986, 0, epoch));
         CHECK(store.ClearCompanion(0x5986, epoch));
+    }
+
+    void TestCompanionSaveBetweenShipExitAndCleanupWrites()
+    {
+        constexpr std::uint32_t companion = 0x5986;
+        // All baseline preferences, both sides of a ship door, and either an
+        // active presentation change or restoration of the companion's outfit.
+        for (unsigned baseline = 0; baseline < 8; ++baseline) {
+            const HelmetPresentation::Values original{ (baseline & 1) != 0, (baseline & 2) != 0, (baseline & 4) != 0 };
+            for (const bool sourceCanHide : { false, true }) {
+                for (const bool sourceSealed : { false, true }) {
+                    for (const bool destinationCanHide : { false, true }) {
+                        for (const bool releasing : { false, true }) {
+                            HelmetPresentation presentation;
+                            presentation.Observe(original);
+                            const auto before = presentation.Present(sourceSealed, sourceCanHide, true);
+                            presentation.Observe(before);
+                            const auto ownedBefore = presentation.Snapshot();
+                            const auto after = presentation.Present(releasing ? presentation.VanillaSealed(destinationCanHide) :
+                                !sourceSealed, destinationCanHide, !releasing);
+                            const auto journal = HelmetPresentation::WriteSnapshot(ownedBefore, presentation.Snapshot());
+                            // The native adapter writes preference, force-hide,
+                            // then show-suit. Save at every point in that sequence.
+                            const HelmetPresentation::Values stages[]{ before,
+                                { after.hideInBreathable, before.forceHide, before.showSuit },
+                                { after.hideInBreathable, after.forceHide, before.showSuit }, after };
+                            for (const auto actual : stages) {
+                                for (const bool loadedCanHide : { false, true }) {
+                                    PresentationState store;
+                                    std::uint32_t bits{};
+                                    std::uint64_t epoch{};
+                                    CHECK(store.BindCompanion(companion, true));
+                                    CHECK(store.TakeLoaded(companion, bits, epoch));
+                                    CHECK(store.Publish(companion, journal, epoch));
+                                    store.Load(store.Save());
+                                    CHECK(!store.Publish(companion, 0, epoch)); // Outgoing session cannot erase the loaded debt.
+                                    CHECK(!store.ClearCompanion(companion, epoch));
+                                    CHECK(!store.BindCompanion(0x59A9, true)); // Cleanup retains the slot.
+                                    CHECK(store.TakeLoaded(companion, bits, epoch));
+                                    HelmetPresentation loaded;
+                                    loaded.Restore(bits);
+                                    loaded.Observe(actual);
+                                    CHECK(loaded.VanillaSealed(loadedCanHide) == HelmetPresentation::Sealed(original, loadedCanHide));
+                                    const auto restored = loaded.Present(loaded.VanillaSealed(loadedCanHide), loadedCanHide);
+                                    CHECK(restored.hideInBreathable == original.hideInBreathable);
+                                    CHECK(restored.forceHide == original.forceHide && restored.showSuit == original.showSuit);
+                                    CHECK(loaded.Snapshot() == 0);
+                                    CHECK(store.Publish(companion, loaded.Snapshot(), epoch));
+                                    CHECK(store.ClearCompanion(companion, epoch));
+                                    CHECK(store.BindCompanion(0x59A9, true));
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 
     void TestHelmetPresentationSaveAndExternalOwnership()
@@ -5321,6 +5419,7 @@ int main()
     Run("TestAirlockInteriorOverridesExteriorButNotExplicitSafety", TestAirlockInteriorOverridesExteriorButNotExplicitSafety);
     Run("TestHelmetPreferenceSurvivesArrivalRoundTrip", TestHelmetPreferenceSurvivesArrivalRoundTrip);
     Run("TestCompanionSuitOwnershipAndInterruptedRestoration", TestCompanionSuitOwnershipAndInterruptedRestoration);
+    Run("TestCompanionSaveBetweenShipExitAndCleanupWrites", TestCompanionSaveBetweenShipExitAndCleanupWrites);
     Run("TestHelmetPresentationSaveAndExternalOwnership", TestHelmetPresentationSaveAndExternalOwnership);
     Run("TestSaveBetweenCosmeticWritesKeepsPreference", TestSaveBetweenCosmeticWritesKeepsPreference);
     Run("TestArrivalPolicyIndependentOfPresentation", TestArrivalPolicyIndependentOfPresentation);
@@ -5473,6 +5572,8 @@ int main()
     Run("TestStaggerDoesNotConsumeDeferralTimeout", TestStaggerDoesNotConsumeDeferralTimeout);
     Run("TestFollowerWaitDismissAndAmbiguityWithdrawSelection", TestFollowerWaitDismissAndAmbiguityWithdrawSelection);
     Run("TestAutomaticCompanionOwnershipSurvivesLoadUntilCleanup", TestAutomaticCompanionOwnershipSurvivesLoadUntilCleanup);
+    Run("TestCompanionCleanupKeepsSuppressionThroughMissingRoster", TestCompanionCleanupKeepsSuppressionThroughMissingRoster);
+    Run("TestCompanionCleanupAllowsConfirmedSelectionRetry", TestCompanionCleanupAllowsConfirmedSelectionRetry);
     Run("TestPresentationOwnershipIsIndependentAcrossActorsAndLoads", TestPresentationOwnershipIsIndependentAcrossActorsAndLoads);
     Run("TestTwoActorsKeepSceneCuesHairAndPropsIndependent", TestTwoActorsKeepSceneCuesHairAndPropsIndependent);
     Run("TestRuntimeShutdownGuardsPrecedeEngineMutation",

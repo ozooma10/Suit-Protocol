@@ -604,7 +604,7 @@ namespace SuitProtocol
         }
         if (command.action == CompanionAction::Release) {
             m_suppressedCompanion = command.actorID;
-            m_companion->RequestRelease(true);
+            m_companion->RequestRelease(CompanionReleaseReason::Explicit);
         }
         else m_companion->RequestState(command.sealed);
     }
@@ -652,7 +652,11 @@ namespace SuitProtocol
         // Saved automatic ownership must be restored even when the actor is no
         // longer following. Cleanup finishes before a replacement can enroll.
         if (m_companion->Automatic() && !loading) {
-            if (!awaitingRoster && (!enabled || target != m_companion->ActorFormID())) m_companion->RequestRelease();
+            if (!awaitingRoster && (!enabled || target != m_companion->ActorFormID())) {
+                const auto reason = enabled && m_followers.State(nowSeconds) == FollowerState::Unavailable ?
+                    CompanionReleaseReason::RosterUnavailable : CompanionReleaseReason::SelectionChanged;
+                m_companion->RequestRelease(reason);
+            }
         }
         const auto anticipatedCell = m_departure.Active(nowSeconds) ? m_departure.Cell() :
             m_airlock.Active(nowSeconds) && m_airlock.Companion() == m_companion->ActorFormID() ? m_airlock.Cell() : 0;
