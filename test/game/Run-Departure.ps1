@@ -33,6 +33,16 @@ function BothSealed {
     Player 'state phase=SEALED stable=SEALED desired=SEALED .*active=false'
     Sarah 'phase=2 desired=1 scene=0 hold=0 loaded=true .*automatic=true'
 }
+function CheckStartGap([string]$evidence, [string]$route, [string]$name) {
+    $starts = [regex]::Matches($evidence, ('(?m)^\[(\d\d:\d\d:\d\d\.\d\d\d)\].*OSF scene .*' + $route + '.* -> handle 0x(?!00000000)[0-9a-f]+ actor=(00000014|00005986)'))
+    $playerStart = @($starts | Where-Object { $_.Groups[2].Value -eq '00000014' })[0]
+    $companionStart = @($starts | Where-Object { $_.Groups[2].Value -eq '00005986' })[0]
+    if (-not $playerStart -or -not $companionStart) { throw "Both $name scene starts were not observed." }
+    $gap = ([TimeSpan]::Parse($companionStart.Groups[1].Value) - [TimeSpan]::Parse($playerStart.Groups[1].Value)).TotalSeconds
+    if ($gap -lt 0) { $gap += 86400 }
+    if ($gap -lt 1.99 -or $gap -gt 3.5) { throw "Unexpected $name start gap: $gap seconds." }
+    $result[$name + 'StartGapSeconds'] = $gap
+}
 try {
     Copy-Item -LiteralPath $PSCommandPath -Destination $script:Run.path
     $result.session = Get-GameState
@@ -67,19 +77,53 @@ try {
     foreach ($actor in @('00000014','00005986')) {
         if ($evidence -notmatch ("OSF scene .*stowed_to_head.*actor=$actor")) { throw "No animated pre-departure seal for $actor." }
     }
+    CheckStartGap $evidence 'stowed_to_head' 'departure'
     Cell 0x2B3DA2
     Capture 'departure-both-sealed-before-activation'
     Record 'confirmed-exterior-seals-both-actors-before-activation'
 
+    $removalLine = @(Get-Content -LiteralPath $log).Count
     Command 'player.setangle z 180'
     BothUnsealed
+    CheckStartGap (Since $removalLine) 'head_to_stowed' 'cancelAfterSeal'
     Player '\[DepartureDump\].*active=false'
     Record 'looking-away-restores-indoor-policy'
+
+    # Cancel before Sarah's delay expires. The player's original scene must
+    # survive aim loss, while Sarah should never start the withdrawn motion.
+    $earlyLine = @(Get-Content -LiteralPath $log).Count
+    Command 'player.setangle z 300'
+    Player 'active target=SEALED reason=ANTICIPATED_EXPOSURE'
+    $playerStart = [regex]::Match((Since $earlyLine), 'OSF scene .*stowed_to_head.*handle 0x([0-9a-f]+) actor=00000014')
+    if (-not $playerStart.Success) { throw 'Player sealing scene was not observed before early cancellation.' }
+    $playerHandle = [Convert]::ToInt32($playerStart.Groups[1].Value, 16)
+    Command 'player.setangle z 180'
+    $null = Wait-Observed 'both actors withdrew early departure intent' { Since $earlyLine } {
+        param($s) $s -match '\[Departure\] player anticipation released' -and
+            $s -match '\[Departure\] companion 00005986 anticipation released'
+    } 4
+    if ((Dump) -notmatch ('active handle=' + $playerHandle + ' committed=')) {
+        throw 'Player sealing scene did not survive early aim loss (or the observation window was missed).'
+    }
+    BothUnsealed
+    $earlyEvidence = Since $earlyLine
+    if ($earlyEvidence -match 'OSF scene .*stowed_to_head.*actor=00005986') {
+        throw 'Sarah started sealing before early cancellation was observed; the queued-cancellation window was missed.'
+    }
+    if ($earlyEvidence -notmatch 'OSF scene .*head_to_stowed.*actor=00000014' -or
+        [regex]::Matches($earlyEvidence, 'OSF scene .*stowed_to_head.*actor=00000014').Count -ne 1) {
+        throw 'Early cancellation must finish one player seal and animate ordinary removal.'
+    }
+    Record 'early-cancel-preserves-player-motion-and-withdraws-queued-companion'
 
     $cancelLine = @(Get-Content -LiteralPath $log).Count
     Command 'player.setangle z 300'
     Player 'active target=SEALED reason=ANTICIPATED_EXPOSURE'
-    $starts = [regex]::Matches((Since $cancelLine), 'OSF scene .*stowed_to_head.*handle 0x([0-9a-f]+) actor=(00000014|00005986)')
+    $bothStarts = Wait-Observed 'both staggered sealing scenes started' { Since $cancelLine } {
+        param($s) $s -match 'OSF scene .*stowed_to_head.*actor=00000014' -and
+            $s -match 'OSF scene .*stowed_to_head.*actor=00005986'
+    } 6
+    $starts = [regex]::Matches($bothStarts, 'OSF scene .*stowed_to_head.*handle 0x([0-9a-f]+) actor=(00000014|00005986)')
     $sealHandles = @{}
     foreach ($start in $starts) { $sealHandles[$start.Groups[2].Value] = [Convert]::ToInt32($start.Groups[1].Value, 16) }
     if ($sealHandles.Count -ne 2) { throw 'Both sealing scene handles must be observed before cancellation.' }
@@ -88,13 +132,9 @@ try {
         param($s) $s -match '\[Departure\] player anticipation released' -and
             $s -match '\[Departure\] companion 00005986 anticipation released'
     } 4
-    # Endpoint-only checks missed a snap straight back to the hip. Aim loss
-    # must retain each original sealing scene through its normal completion.
-    $playerDuringCancel = Dump
+    # The player may finish naturally during this later observation. The early
+    # case covers its active handle; Sarah's original scene must still survive.
     $sarahDuringCancel = Dump 'Companion'
-    if ($playerDuringCancel -notmatch ('active handle=' + $sealHandles['00000014'] + ' committed=')) {
-        throw 'Player sealing scene did not survive aim loss (or the observation window was missed).'
-    }
     if ($sarahDuringCancel -notmatch ('phase=1 desired=1 scene=' + $sealHandles['00005986'] + ' hold=0')) {
         throw 'Sarah sealing scene did not survive aim loss (or the observation window was missed).'
     }

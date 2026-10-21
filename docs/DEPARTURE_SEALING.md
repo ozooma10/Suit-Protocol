@@ -8,8 +8,10 @@ exposed exterior starts an anticipated-exposure request for the player and the
 automatically managed companion in the same departure cell.
 
 Both actors retain their existing scene, interruption, fitting and deferral
-rules. Arrival staggering does not delay sealing. The real equipment and all
-gameplay statistics remain unchanged.
+rules. In breathable air, a matching automatic companion motion waits until
+two seconds after the player's scene starts. This separates both anticipated
+sealing and indoor removal; actual exposure bypasses the delay. The real
+equipment and all gameplay statistics remain unchanged.
 
 ## Bounds and cancellation
 
@@ -91,11 +93,12 @@ advance, so re-aiming or actual exposure cannot leave a stale indoor removal.
 A withdrawn scene does not retry after a weapon/menu/dialogue interruption;
 a fresh departure request restores normal retry behavior.
 
-The releasedbg DLL builds and all **121 core test groups** pass. Coverage checks
+For the cancellation fix, the releasedbg DLL builds and all **121 core test groups** pass. Coverage checks
 pre/post-commit cancellation without presentation mutation, subsequent animated
 removal, renewed aim, interrupted withdrawal, and critical exposure. The updated
-`Run-Departure.ps1` now requires both original sealing scene handles to survive
-aim loss, followed by a removal scene for each actor and no repeated sealing.
+`Run-Departure.ps1` checks original sealing scene handles after aim loss,
+followed by ordinary removal and no repeated sealing. Its stagger-aware cases
+below observe the player and companion during separate cancellation windows.
 
 After Starfield stopped, the fixed DLL and symbols were deployed under the shared
 runner lock at 03:12 EDT. Copied bytes were verified; DLL SHA-256 is
@@ -103,6 +106,23 @@ runner lock at 03:12 EDT. Copied bytes were verified; DLL SHA-256 is
 Receipt: `build/local-deployment/20261021-071248-departure-cancellation/deployment.json`.
 The stronger background scenario and visual retest remain pending. The historical
 results below apply to the earlier DLL, not to this cancellation fix.
+
+## Companion motion spacing (2026-10-21)
+
+After reporting that the near-simultaneous motions looked unnatural, the user
+requested a larger stagger for both directions. Commit `8619319` replaces the
+old 0.8-second removal-only gap with a fixed two-second gap for matching
+automatic motions in breathable air. A held pose cannot extend the deadline.
+Manual/instant requests and sealing in exposed or unknown air bypass it.
+
+All **124 core test groups** pass and the releasedbg DLL builds. New coverage
+checks both directions, cell/target isolation, safety/manual/instant bypasses,
+queued departure cancellation and separation from the deferral timeout.
+The background runners now check both departure and removal spacing, early
+cancellation while Sarah is queued, and later cancellation while she is sealing.
+PowerShell syntax validation passes; these updated scenarios have not run live.
+Stagger deployment and fresh visual acceptance remain pending while another
+project uses the shared game-testing slot.
 
 ## Earlier background validation
 

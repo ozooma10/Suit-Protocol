@@ -6,7 +6,22 @@ step 2, below). This is a local candidate, not a published release. Focused live
 performance/equipment/save-load testing passed below; full gameplay and motion
 presentation acceptance remain separate.
 
-## Anticipatory sealing (2026-10-21)
+## Manual-test fixes (2026-10-21)
+
+The user confirmed normal arrival removal, visible sealing before departure,
+and normal removal after a completed seal. Looking away during sealing revealed
+a snap to the hip. Commit `9e0a053` preserves the active sealing scene on aim loss,
+then lets current indoor policy animate removal; that DLL is locally deployed.
+
+Commit `8619319` adds a two-second companion delay for matching automatic
+helmet motions in breathable air, covering both removal and anticipatory sealing.
+Actual exposure bypasses the delay. All 124 core test groups and the native build
+pass. The background runners now cover the longer gap and cancellation both
+before and after Sarah starts. Stagger deployment and fresh live/visual checks
+are pending while another project uses the shared testing slot. See
+[departure sealing](DEPARTURE_SEALING.md) for exact evidence and limitations.
+
+## Earlier anticipatory sealing validation (2026-10-21)
 
 Automatic mode now checks nearby load doors under the player's reticle and
 begins sealing the player and active companion for a confirmed exposed exterior.

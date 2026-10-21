@@ -43,7 +43,7 @@ try {
     if (-not $playerStart -or -not $companionStart) { throw 'Both automatic arrival scene starts were not observed.' }
     $gap = ([TimeSpan]::Parse($companionStart.Groups[1].Value) - [TimeSpan]::Parse($playerStart.Groups[1].Value)).TotalSeconds
     if ($gap -lt 0) { $gap += 86400 }
-    if ($gap -lt 0.79 -or $gap -gt 2.5) { throw "Unexpected automatic arrival start gap: $gap seconds." }
+    if ($gap -lt 1.99 -or $gap -gt 3.5) { throw "Unexpected automatic arrival start gap: $gap seconds." }
     $result.arrivalStartGapSeconds = $gap
     Record 'shared-arrival-stagger'
 

@@ -41,9 +41,12 @@ Broader motion acceptance remains separate from this Sarah/Constellation fixture
 - Automatic motion uses the automatic style and the companion's own combat,
   movement and body availability, with shared menu/loading guards. A new session
   adopts its current environment immediately; later environment changes animate.
-  Shared automatic removal waits until 0.8 seconds after a player's new removal
-  scene in the same cell. It never waits for the entire scene or delays sealing,
-  manual requests, instant styles or actors in different cells.
+  Matching automatic motions in breathable air wait until two seconds after
+  the player's new scene in the same cell. This covers anticipated sealing and
+  indoor removal. Actual exposure, manual requests, instant styles and actors
+  in different cells bypass the delay. The delay does not consume the actor's
+  clean-moment timeout. If departure intent expires before the companion starts,
+  its queued motion is withdrawn; an already-started scene finishes normally.
 - Equipment changes reconcile the companion independently. Death or unsupported
   equipment requests release. Loading/unloaded 3D suspends motion; return to a
   loaded actor reconciles safely; automatic sessions retain their committed state

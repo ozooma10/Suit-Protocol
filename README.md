@@ -52,8 +52,10 @@ Automatic mode also animates **one active human companion** wearing a supported
 helmet. **Animate the active companion** controls this feature. The companion
 uses their own breathable/hazard conditions, holds their equipped suit visible
 while managed, and returns to vanilla outfit handling when waiting or dismissed.
-Player hotkeys still control only the player. A shared automatic removal starts
-the companion at least 0.8 seconds after the player when both are ready together.
+Player hotkeys still control only the player. Shared automatic helmet motions in
+breathable air start the companion at least two seconds after the player when
+both are ready together. This includes putting helmets on before departure and
+taking them off indoors. Actual exposure bypasses this delay.
 See [companion behavior and validation](docs/COMPANION_IMPLEMENTATION.md).
 
 Starting a conversation while the player or companion already holds a helmet
