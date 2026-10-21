@@ -22,6 +22,16 @@ or following after each negative case; close without saving to discard all
 fixture-only restraint and placement. These checks passed on 2026-10-21; see
 [airlock evidence](../../docs/AIRLOCK_CYCLES.md).
 
+For the landed Frontier, start with `-Automatic -AirlockCandidate` as above.
+`SuitProtocolShipTest.Sample` identifies the actual
+home ship and its exterior load doors; `Board` enters through the single real
+hatch. From inside, read `DepartureDump` and pass its interior hatch ID to
+`Run-ShipHatch.ps1 -Door <decimal form ID>`. This runner validates its calibrated
+hatch coordinates before moving, then checks idle/pass-by, camera-away approach,
+actual exit and return. It requires the exposed landing-site fixture and isolates
+the player by disabling Sarah during setup. It does not exercise cockpit menu
+travel or arbitrary ship layouts. See [ship checks](../../docs/SHIP_EXIT_CHECKS.md).
+
 The 2026-10-21 departure wall/pass-by/no-aim background checks **passed**; see
 [the evidence and limits](../../docs/DEPARTURE_BACKGROUND_CHECKS_2026-10-21.md).
 `Run-DepartureApproach.ps1 -Check Control|PassBy|Wall|All` uses a private automatic

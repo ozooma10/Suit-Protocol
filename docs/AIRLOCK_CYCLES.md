@@ -74,9 +74,10 @@ scripted placement and native activation, with camera yaw set independently;
 natural input, animation appearance and other layouts remain unverified.
 
 Companion checks also passed in run
-`20261021-160254-527-SuitCompanion`, using the same deployed DLL and production
-scripts. Sarah remained the automatically discovered follower; test-only
-restraint and placement kept her from operating the doors during each case:
+`20261021-160254-527-SuitCompanion`, using the same deployed DLL and scripts
+recompiled from the same production sources. Sarah remained the automatically
+discovered follower; test-only restraint and placement kept her from operating
+the doors during each case:
 
 - In the same chamber, Sarah started her own sealing scene **2.004 seconds**
   after the player, reached sealed, and removed independently after return.

@@ -6,6 +6,15 @@ step 2, below). This is a local candidate, not a published release. Focused live
 performance/equipment/save-load testing passed below; full gameplay and motion
 presentation acceptance remain separate.
 
+## Landed ship hatch acceptance (2026-10-21)
+
+The current deployed approach implementation also passed five background checks
+at the Frontier hatch: idle proximity, lateral pass-by, camera-away approach,
+real exit to an exposed exterior, and return/removal inside. No production change
+was needed. The test helpers and reproducible runner are retained. Cockpit
+shortcuts, breathable landing sites, docking, other ships and natural locomotion
+remain unverified. See [ship exit evidence](SHIP_EXIT_CHECKS.md).
+
 ## Vanilla airlock cycles (2026-10-21)
 
 Implemented and locally deployed. An outward-cycle activation while the player
