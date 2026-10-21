@@ -323,15 +323,14 @@ wait is long enough for a renewed intent to cancel the removal before it starts
 beat instead of three. Only renewed intent, or a trigger that does not fire on a
 glance, eliminates the second beat.
 
-That trigger is still a reticle dwell at 0.4 s and 4 m, which cannot distinguish
-walking past a door from leaving through it, and which re-polls the same door
-every second.
+Phase two has since landed in `DepartureIntent` and `DepartureTarget`: the
+reticle only nominates an exit and an approach must confirm it, the dwell is
+1.0 s, and **Seal before leaving for vacuum** turns the feature off. See
+[anticipatory sealing](DEPARTURE_SEALING.md) for the thresholds. A glance that
+never becomes an approach now starts nothing at all, so the settle above is
+what covers the remaining case: an approach that is genuinely abandoned.
 
-That is phase two, and it is a separate change to `DepartureIntent` and
-`DepartureTarget`: approach rather than aim, a longer dwell, and a settings
-toggle for the feature. Doing it after this layer means a mis-fire during tuning
-degrades to one unhurried beat rather than to a flip-flop, which makes the
-trigger work easier to judge in game.
+Re-polling an already-reported door every second is unchanged and remains open.
 
 ## Risks
 

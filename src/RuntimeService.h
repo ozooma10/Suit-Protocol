@@ -103,7 +103,9 @@ namespace SuitProtocol
         void HandleActivation(const ActivationCommand& command);
         void ObserveDeparture(double nowSeconds, bool loading);
         void UpdateDeparture(double nowSeconds);
-        std::uint32_t DepartureTarget() const;
+        // A nominated exit and the player's current range to it; door 0 means none.
+        struct DepartureSighting { std::uint32_t door{}; float metres{}; };
+        DepartureSighting DepartureTarget() const;
         void HandleCompanion(const CompanionCommand& command);
         void BindCompanion(std::uint32_t actor, bool restoring, bool automatic = false);
         void PollFollower(double nowSeconds);

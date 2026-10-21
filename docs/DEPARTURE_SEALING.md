@@ -1,11 +1,39 @@
 # Anticipatory sealing
 
-Automatic mode watches a nearby load door under the player's reticle. After a
-0.4-second dwell, a read-only Papyrus query checks whether that door is usable.
-Native code resolves its actual teleport destination and evaluates the existing
-vanilla atmosphere condition and not-sealed location keyword there. A confirmed
-exposed exterior starts an anticipated-exposure request for the player and the
-automatically managed companion in the same departure cell.
+Automatic mode watches a nearby load door under the player's reticle and the
+player's range to it. Aim nominates the door; the approach confirms that the
+player is leaving through it. Once both agree, a read-only Papyrus query checks
+whether that door is usable. Native code resolves its actual teleport
+destination and evaluates the existing vanilla atmosphere condition and
+not-sealed location keyword there. A confirmed exposed exterior starts an
+anticipated-exposure request for the player and the automatically managed
+companion in the same departure cell.
+
+**Seal before leaving for vacuum** turns the whole feature off; it is on by
+default. With it off, the destination decides as it did before.
+
+## Recognizing a departure
+
+Neither signal starts anything alone. A player standing still never gives up
+distance, and a door passed in a corridor is not under the reticle. The intent
+arms only when all of these hold at once:
+
+- the door has been nominated for at least **1.0 second** (raised from the
+  original aim-only 0.4);
+- the player has given up at least **1.0 metre** of range since the nomination,
+  measured from the farthest point of this approach, so drifting outward and
+  returning reads as one approach rather than a cancelled one;
+- the player is within **3.0 metres** when the intent arms.
+
+Nomination itself reaches **6 metres**, wider than the original 4, because the
+approach thresholds and not the radius now decide whether the player is
+leaving. Arming is one-way while the nomination lasts: stepping back to open the
+door does not withdraw a recognized approach, and the aim grace alone governs
+release. `DebugDumpProtocol` prints the nominated door, the live range and the
+armed flag so the thresholds can be calibrated in game.
+
+Re-polling an already-reported door every second is unchanged and remains
+future work; a door's teleport destination does not change within a session.
 
 Both actors retain their existing scene, interruption, fitting and deferral
 rules. In breathable air, a matching automatic companion motion waits until
@@ -15,8 +43,9 @@ equipment and all gameplay statistics remain unchanged.
 
 ## Bounds and cancellation
 
-- The door must be in the player's interior cell, within four metres, have
-  teleport data, and be unlocked, enabled and accessible.
+- The door must be in the player's interior cell, within six metres, have
+  teleport data, and be unlocked, enabled and accessible. The approach
+  thresholds above must then arm the intent.
 - Unknown destinations and interior destinations do not start anticipation.
 - Aim loss has a one-second grace period. Cancellation removes queued departure
   work, but an already-started sealing animation finishes normally. Ordinary

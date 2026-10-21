@@ -676,27 +676,35 @@ namespace SuitProtocol
         REX::INFO("[Automatic] load door {:08X} departing cell {:08X}; holding pending removal", command.formID, cell);
     }
 
-    std::uint32_t RuntimeService::DepartureTarget() const
+    // Nomination only. The approach thresholds in DepartureIntent decide
+    // whether the player is actually leaving, so this radius is deliberately
+    // wider than the old aim-only trigger's four metres.
+    RuntimeService::DepartureSighting RuntimeService::DepartureTarget() const
     {
+        constexpr float kNominationMetres{ 6.0F };
         auto* player = RE::PlayerCharacter::GetSingleton();
         auto* door = CrosshairTarget();
         if (!player || !player->parentCell || !player->parentCell->IsInterior() || !door || door->parentCell != player->parentCell)
-            return 0;
+            return {};
         const auto base = door->GetBaseObject();
         const auto* extras = door->extraDataList.get();
-        if (!base || !base->Is(RE::FormType::kDOOR) || !extras || !extras->HasType(RE::ExtraDataType::kTeleport) ||
-            player->data.location.GetSquaredDistance(door->data.location) > 16.0F) return 0;
+        if (!base || !base->Is(RE::FormType::kDOOR) || !extras || !extras->HasType(RE::ExtraDataType::kTeleport)) return {};
+        const auto squared = player->data.location.GetSquaredDistance(door->data.location);
+        if (!(squared <= kNominationMetres * kNominationMetres)) return {};
         const auto* lock = extras->GetByType<RE::ExtraLock>();
-        return lock && lock->lock && lock->lock->IsLocked() ? 0 : door->formID;
+        if (lock && lock->lock && lock->lock->IsLocked()) return {};
+        return { door->formID, std::sqrt(squared) };
     }
 
     void RuntimeService::ObserveDeparture(double nowSeconds, bool loading)
     {
-        if (loading || m_settings.mode != BehaviorMode::Automatic || !m_runtime->CanHideHelmet()) {
+        if (loading || m_settings.mode != BehaviorMode::Automatic || !m_settings.departureAnticipation ||
+            !m_runtime->CanHideHelmet()) {
             m_departure.Reset();
             return;
         }
-        m_departure.Observe(m_evidence.Identity().cellFormID, DepartureTarget(), nowSeconds);
+        const auto sighting = DepartureTarget();
+        m_departure.Observe(m_evidence.Identity().cellFormID, sighting.door, sighting.metres, nowSeconds);
         const auto token = m_departure.Poll(nowSeconds);
         if (!token) return;
         auto* game = RE::GameVM::GetSingleton();
@@ -890,9 +898,11 @@ namespace SuitProtocol
 
         const auto intent = m_vanilla.Intent();
         const auto* target = CrosshairTarget();
-        REX::INFO("[DepartureDump] target={:08X} eligible={:08X} door={:08X} source={:08X} destination={:08X} active={}",
-            target ? target->formID : 0, DepartureTarget(), m_departure.Door(),
-            m_departure.Cell(), m_departure.Destination(), m_departure.Active(NowSeconds()));
+        const auto sighting = DepartureTarget();
+        REX::INFO("[DepartureDump] target={:08X} eligible={:08X} range={:.2f}m door={:08X} source={:08X} destination={:08X} armed={} active={} enabled={}",
+            target ? target->formID : 0, sighting.door, sighting.metres, m_departure.Door(),
+            m_departure.Cell(), m_departure.Destination(), m_departure.Armed(), m_departure.Active(NowSeconds()),
+            m_settings.departureAnticipation);
         REX::INFO("[ProtocolDump] availability={} blocker={} loading={} animation={} rejectUnsafeUnseal={} safeDwell={:.2f}s cooldown={:.2f}s "
             "combat={} combatHoldUntil={:.3f} adoptionCheck={}", blocker ? "BLOCKED" : "AVAILABLE",
             blocker ? EnumName(*blocker, kInterruptReasonNames) : "NONE", m_runtime->IsLoading(), m_runtime->AnimationAvailable(),

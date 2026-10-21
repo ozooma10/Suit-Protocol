@@ -53,6 +53,7 @@ namespace SuitProtocol
             Setting{ "behavior.transitionCooldownSeconds", [](const Json& value, LiveSettings& settings) { return ReadNumber(value, settings.protocol.transitionCooldownSeconds, 0.0, 5.0); } },
             Setting{ "behavior.commitmentSeconds", [](const Json& value, LiveSettings& settings) { return ReadNumber(value, settings.protocol.commitmentSeconds, 0.0, 10.0); } },
             Setting{ "behavior.rejectUnsafeUnseal", [](const Json& value, LiveSettings& settings) { return ReadBool(value, settings.protocol.rejectUnsafeUnseal); } },
+            Setting{ "behavior.departureAnticipation", [](const Json& value, LiveSettings& settings) { return ReadBool(value, settings.departureAnticipation); } },
             Setting{ "animation.automaticStyle", [](const Json& value, LiveSettings& settings) { return ReadEnum(value, settings.automaticStyle, ParseAnimationStyle); } },
             Setting{ "animation.manualStyle", [](const Json& value, LiveSettings& settings) { return ReadEnum(value, settings.manualStyle, ParseAnimationStyle); } },
             Setting{ "proxy.enabled", [](const Json& value, LiveSettings& settings) { return ReadBool(value, settings.helmetProxyEnabled); } }

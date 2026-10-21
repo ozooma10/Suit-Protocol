@@ -59,6 +59,13 @@
         "hint": "In Automatic mode, how long helmet motion keeps waiting after combat ends."
       },
       {
+        "key": "behavior.departureAnticipation",
+        "type": "bool",
+        "default": true,
+        "label": "Seal before leaving for vacuum",
+        "hint": "In Automatic mode, start sealing while you walk up to an exit whose destination is airless, instead of waiting for the far side. Needs both a look at the exit and an approach to it, so standing still never triggers it. Turning this off leaves the destination to decide."
+      },
+      {
         "key": "behavior.commitmentSeconds",
         "type": "float",
         "default": 2.0,

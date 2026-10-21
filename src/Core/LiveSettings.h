@@ -14,6 +14,9 @@ namespace SuitProtocol
         float combatUnsealHoldSeconds{ 4.0F };
         bool helmetProxyEnabled{ true };
         bool companionEnabled{ true };
+        // Start sealing when the player walks at an exit whose destination is a
+        // confirmed exposed exterior, instead of waiting for the far side.
+        bool departureAnticipation{ true };
 
         bool operator==(const LiveSettings&) const = default;
     };
