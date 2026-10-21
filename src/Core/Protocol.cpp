@@ -135,6 +135,13 @@ namespace SuitProtocol
         }
     }
 
+    void Protocol::CancelAnticipatedExposure()
+    {
+        if (m_pending && m_pending->reason == RequestReason::AnticipatedExposure) m_pending.reset();
+        if (m_active && m_active->request.reason == RequestReason::AnticipatedExposure) Abort(false);
+        if (!m_active && !m_pending) m_desired = m_stable;
+    }
+
     bool Protocol::CanStart(const Request& request, const Context& context) const
     {
         if (context.loading) return false;

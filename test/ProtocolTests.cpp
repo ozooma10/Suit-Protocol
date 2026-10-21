@@ -1,5 +1,6 @@
 #include "Core/Protocol.h"
 #include "Core/DoorTransit.h"
+#include "Core/DepartureIntent.h"
 #include "Core/HairGeometryNames.h"
 #include "Core/EnvironmentClassifier.h"
 #include "Core/EnvironmentEvidenceTracker.h"
@@ -449,6 +450,97 @@ namespace
         CHECK(runtime.startedTransitions.size() == 1);
         CHECK(runtime.startedTransitions[0].style == AnimationStyle::Full);
         CHECK(runtime.startedTransitions[0].reason == RequestReason::AnticipatedExposure);
+    }
+
+    void TestDepartureRequiresDwellAndConfirmedExposure()
+    {
+        DepartureIntent intent;
+        intent.Observe(1, 2, 0.0);
+        CHECK(!intent.Poll(0.3));
+        const auto token = intent.Poll(0.5);
+        CHECK(token && !intent.Active(0.5));
+        CHECK(!intent.Complete(*token, 1, 3, 4, EnvironmentClass::Exposed, 0.6));
+        CHECK(intent.Complete(*token, 1, 2, 4, EnvironmentClass::Breathable, 0.6));
+        CHECK(!intent.Active(0.6));
+        intent.Observe(1, 2, 1.6);
+        const auto next = intent.Poll(1.6);
+        CHECK(next);
+        CHECK(intent.Complete(*next, 1, 2, 4, EnvironmentClass::Exposed, 1.7));
+        CHECK(intent.Active(1.7));
+        intent.Observe(1, 0, 2.0);
+        CHECK(intent.Active(2.0));
+        intent.Observe(1, 0, 2.7);
+        CHECK(!intent.Active(2.7));
+    }
+
+    void TestDepartureRejectsStaleRepliesAndExpires()
+    {
+        DepartureIntent intent;
+        intent.Observe(1, 2, 1.0);
+        const auto old = intent.Poll(1.5);
+        CHECK(old);
+        intent.Reset();
+        intent.Observe(1, 2, 2.0);
+        const auto fresh = intent.Poll(2.5);
+        CHECK(fresh && fresh != old);
+        CHECK(!intent.Complete(*old, 1, 2, 4, EnvironmentClass::Exposed, 2.6));
+        CHECK(intent.Complete(*fresh, 1, 2, 4, EnvironmentClass::Exposed, 2.6));
+        intent.Observe(1, 2, 5.2);
+        CHECK(!intent.Active(5.2)); // Reticle alone never renews environment evidence.
+        const auto late = intent.Poll(5.2);
+        CHECK(late);
+        CHECK(!intent.Complete(*late, 1, 2, 4, EnvironmentClass::Exposed, 7.3));
+        intent.Observe(1, 3, 7.4);
+        CHECK(!intent.Active(7.4));
+        CHECK(!intent.Complete(*late, 1, 2, 4, EnvironmentClass::Exposed, 7.5));
+    }
+
+    void TestDepartureActivationIsBoundedAndCellScoped()
+    {
+        DepartureIntent intent;
+        intent.Observe(1, 2, 1.0);
+        const auto token = intent.Poll(1.5);
+        CHECK(token);
+        CHECK(intent.Complete(*token, 1, 2, 4, EnvironmentClass::Exposed, 1.6));
+        intent.Activate(1, 2, 1.7);
+        intent.Observe(1, 0, 20.0);
+        intent.Activate(1, 2, 20.0);
+        CHECK(intent.Active(20.0));
+        CHECK(!intent.Poll(20.0));
+        CHECK(!intent.Active(31.8));
+        intent.Observe(4, 0, 32.0);
+        CHECK(!intent.Active(32.0) && intent.Door() == 0);
+    }
+
+    void TestCancelDeparturePreservesCommittedAndForeignWork()
+    {
+        for (const bool commit : { false, true }) {
+            FakeRuntime runtime;
+            Protocol protocol{ runtime };
+            protocol.Reconcile(TargetState::Unsealed);
+            protocol.Submit({ .target = TargetState::Sealed, .reason = RequestReason::AnticipatedExposure,
+                .priority = Priority::MediumHigh });
+            protocol.Tick(Ctx(1.0));
+            if (commit) protocol.OnCue(protocol.GetStatus().sceneHandle, "suitprotocol.transition.commit");
+            protocol.CancelAnticipatedExposure();
+            CHECK(!protocol.GetStatus().active && !protocol.GetStatus().pending);
+            CHECK(runtime.visualSealed == commit);
+            protocol.Submit({ .target = TargetState::Unsealed, .reason = RequestReason::Manual, .priority = Priority::High });
+            protocol.Tick(Ctx(2.0));
+            const auto status = protocol.GetStatus();
+            protocol.CancelAnticipatedExposure();
+            CHECK(protocol.GetStatus().sceneHandle == status.sceneHandle);
+            CHECK(protocol.GetStatus().manualOverride == TargetState::Unsealed);
+        }
+        FakeRuntime runtime;
+        Protocol protocol{ runtime };
+        protocol.Reconcile(TargetState::Unsealed);
+        protocol.Submit({ .target = TargetState::Sealed, .reason = RequestReason::AnticipatedExposure });
+        protocol.CancelAnticipatedExposure();
+        CHECK(!protocol.GetStatus().pending && protocol.GetStatus().desired == TargetState::Unsealed);
+        protocol.Submit({ .target = TargetState::Sealed, .reason = RequestReason::UnsafeEnvironment, .priority = Priority::Critical });
+        protocol.CancelAnticipatedExposure();
+        CHECK(protocol.GetStatus().pending && protocol.GetStatus().pending->priority == Priority::Critical);
     }
 
     void TestAdaptiveStyleUsesNormalPlayback()
@@ -4272,6 +4364,10 @@ int main()
     Run("TestCriticalSealAcceleratesActiveSeal", TestCriticalSealAcceleratesActiveSeal);
     Run("TestAutomaticUnsealWaitsForDwell", TestAutomaticUnsealWaitsForDwell);
     Run("TestAnticipatedExposureUsesNormalAnimation", TestAnticipatedExposureUsesNormalAnimation);
+    Run("TestDepartureRequiresDwellAndConfirmedExposure", TestDepartureRequiresDwellAndConfirmedExposure);
+    Run("TestDepartureRejectsStaleRepliesAndExpires", TestDepartureRejectsStaleRepliesAndExpires);
+    Run("TestDepartureActivationIsBoundedAndCellScoped", TestDepartureActivationIsBoundedAndCellScoped);
+    Run("TestCancelDeparturePreservesCommittedAndForeignWork", TestCancelDeparturePreservesCommittedAndForeignWork);
     Run("TestAdaptiveStyleUsesNormalPlayback", TestAdaptiveStyleUsesNormalPlayback);
     Run("TestLegacyQuickStyleUsesNormalPlayback", TestLegacyQuickStyleUsesNormalPlayback);
     Run("TestAdaptiveCombatSealUsesInstantFallback", TestAdaptiveCombatSealUsesInstantFallback);

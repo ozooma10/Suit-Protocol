@@ -17,6 +17,8 @@ namespace SuitProtocol
         explicit Protocol(IRuntime& runtime, ProtocolConfig config = {});
 
         void Submit(Request request);
+        // Withdraw only this policy's work; preserve manual and safety requests.
+        void CancelAnticipatedExposure();
         bool ToggleHelmetHold();
         void Tick(const Context& context);
         void OnCue(std::int32_t sceneHandle, std::string_view cue);
