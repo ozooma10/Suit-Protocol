@@ -12,6 +12,11 @@ The follow-up now discovers one active human companion in Automatic mode,
 releases on waiting/dismissal, observes that actor's own environment, and briefly
 staggers shared removals. Manual mode remains unchanged. Current evidence and
 limits are recorded in [automatic follower acceptance](COMPANION_AUTOMATIC_ACCEPTANCE.md).
+The [lifecycle follow-up](COMPANION_LIFECYCLE_ACCEPTANCE.md) fixes ownership loss
+after long loads and re-enrollment after settings cleanup while unloaded. The
+deployed build passes eight extended groups plus all nine earlier regressions,
+with static capture review and a verified normal exit. Natural follower travel
+and continuous animation quality still need broader acceptance.
 The paragraphs below describe the earlier explicit-binding milestone.
 
 The moved checkout was rebuilt locally from `1f2dc85` and deployed to MO2 after

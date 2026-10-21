@@ -24,6 +24,9 @@ Broader motion acceptance remains separate from this Sarah/Constellation fixture
   are not selected merely by proximity. Multiple active companions are ambiguous
   and withdraw selection. Native code rejects stale, duplicate and pre-load
   reports with request tokens and a bounded freshness window.
+  If a loading pause stops all frame ticks, the existing session pauses for up
+  to five seconds while a fresh query completes. Repeated unavailable reports
+  cannot extend that window. Confirmed waiting/dismissal still releases at once.
 - Waiting, dismissal, disabling the setting and switching to Manual release
   automatic ownership. A replacement waits for the previous actor's cleanup.
   Explicit manual diagnostic bindings remain available and retain their kind.
@@ -46,6 +49,8 @@ Broader motion acceptance remains separate from this Sarah/Constellation fixture
   loaded actor reconciles safely; automatic sessions retain their committed state
   across travel before observing the destination. Explicit release
   while unloaded remains pending until safe cleanup can run.
+  Turning support back on during that pending cleanup permits re-enrollment
+  afterward; it does not create a permanent explicit-release suppression.
 - The bound companion holds native suit-show `A73F8` for the entire cycle, making
   its equipped suit/pack visible along with the helmet. Release restores the
   original value; external suit changes and native suppression release the session.
@@ -133,7 +138,8 @@ the updated build/hash and passing indoor endpoints, overlap, release, equipment
 interruption, motion-save recovery and external hiding. A mid-removal worn/held
 overlap found there is resolved by the [native handoff refresh](COMPANION_HELMET_HANDOFF.md),
 with full suit visibility verified after recovery. Every-frame/all-angle fade
-timing, broad equipment replacement and unloaded release still need coverage.
+timing and broad equipment replacement still need coverage. Automatic unloaded
+release is covered by the lifecycle follow-up linked below.
 Audio uses the existing scene's listener-relative sounds; companion spatial audio
 is not implemented.
 
@@ -141,7 +147,10 @@ For automatic lifecycle checks, add `-Automatic` to the private-session launch
 and run `test/game/Run-Follower.ps1`. It stages test Settings with a private values
 directory and uses vanilla role/command APIs only in the copied save. Production
 follower discovery never changes AI or roles. See
-[automatic follower acceptance](COMPANION_AUTOMATIC_ACCEPTANCE.md) for current evidence.
+[automatic follower acceptance](COMPANION_AUTOMATIC_ACCEPTANCE.md) for the initial
+milestone. `test/game/Run-CompanionLifecycle.ps1` adds unloaded cleanup, settings
+changes and real door reversal. The [lifecycle follow-up](COMPANION_LIFECYCLE_ACCEPTANCE.md)
+records the current DLL, fixes, eight extended passes and nine regression passes.
 
 Held dialogue, anticipatory departure, companion spatial audio and broader
-natural travel/unloaded-release coverage remain later work.
+natural travel coverage remain later work.

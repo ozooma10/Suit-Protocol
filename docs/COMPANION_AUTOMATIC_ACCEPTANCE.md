@@ -64,6 +64,11 @@ accepted complete run. Production game code did not need a runtime fix.
 
 ## Remaining acceptance
 
+The later [lifecycle follow-up](COMPANION_LIFECYCLE_ACCEPTANCE.md) covers outdoor
+door travel, interrupted removal, unloaded release/replacement and settings
+changes on a newer DLL, then reruns all nine groups above. The remaining list
+below describes the scope at this earlier milestone.
+
 Natural ship airlock travel, returning outdoors with an automatically managed
 companion, unloaded release/replacement, long sessions, all fitted equipment,
 and every-frame/all-angle animation quality need broader coverage. This run
