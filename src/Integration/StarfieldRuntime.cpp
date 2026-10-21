@@ -366,6 +366,7 @@ namespace SuitProtocol
         }
 
         m_notSealedEnvironmentKeyword = LookupEditorID<RE::BGSKeyword>("ENV_Loc_NotSealedEnvironment");
+        m_airlockInteriorKeyword = LookupForm<RE::BGSKeyword>(0x46614); // SQ_Airlock InsideActors alias keyword.
         m_breathableAtmosphereCondition = LookupEditorID<RE::BGSConditionForm>("ENV_CND_NotSealedLocationDoorScript_BreathableAtmosphere");
         // CNDF records are not consistently present in the runtime editor-ID
         // index. This Starfield.esm FormID is the verified outer condition
@@ -614,6 +615,7 @@ namespace SuitProtocol
             result.worldspaceFormID = cell->cellWorldspace ? cell->cellWorldspace->formID : 0;
         }
         result.vanillaHideValue = ReadHideActorValue(*actor, *m_hideHelmetAV).value_or(m_lastVisualSealed ? 0.0F : 1.0F);
+        result.sealedAirlockInterior = InSafeAirlockInterior();
         result.locationNotSealed = HasKeywordInLocationHierarchy(location, m_notSealedEnvironmentKeyword);
         if (ship) {
             result.shipNotSealed = m_notSealedEnvironmentKeyword && ship->HasKeyword(m_notSealedEnvironmentKeyword);
@@ -631,6 +633,21 @@ namespace SuitProtocol
         auto* atmosphere = m_breathableAtmosphereCondition ? m_breathableAtmosphereCondition->conditions.head : nullptr;
         if (result.cellExterior && atmosphere) result.breathablePlanetAtmosphere = EvaluateFor(*atmosphere, actor);
         return result;
+    }
+
+    bool StarfieldRuntime::InSafeAirlockInterior() const
+    {
+        auto* actor = GetActor();
+        return actor && CanHideHelmet() && m_airlockInteriorKeyword && actor->HasKeyword(m_airlockInteriorKeyword);
+    }
+
+    EnvironmentClass StarfieldRuntime::ProbeAirlockExterior(std::uint32_t doorID) const
+    {
+        auto* door = LookupForm<RE::TESObjectREFR>(doorID);
+        auto* atmosphere = m_breathableAtmosphereCondition ? m_breathableAtmosphereCondition->conditions.head : nullptr;
+        if (!door || !door->parentCell || !door->parentCell->IsExterior() || !atmosphere) return EnvironmentClass::Unknown;
+        if (HasKeywordInLocationHierarchy(ResolveCurrentLocation(door), m_notSealedEnvironmentKeyword)) return EnvironmentClass::Exposed;
+        return EvaluateFor(*atmosphere, door) ? EnvironmentClass::Breathable : EnvironmentClass::Exposed;
     }
 
     StarfieldRuntime::DepartureDestination StarfieldRuntime::ProbeDepartureDestination(std::uint32_t doorID) const
@@ -686,6 +703,7 @@ namespace SuitProtocol
         REX::INFO("[EnvironmentProbe] ship inSpace={} vanillaHidePreferenceAV={:.3f} visual={} policy={} canHide={} forceHide={}",
             probe.shipInSpace, probe.vanillaHideValue, SealedName(VisualSealed()), m_vanillaSealed ? SealedName(*m_vanillaSealed) : "UNAVAILABLE",
             m_canHideHelmet, m_presentationValues.forceHide);
+        REX::INFO("[EnvironmentProbe] safeAirlockInterior={}", probe.sealedAirlockInterior);
     }
 
     bool StarfieldRuntime::HasHelmetKeyword(const RE::TESObjectARMO& armor) const

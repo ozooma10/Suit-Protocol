@@ -115,6 +115,14 @@ namespace SuitProtocol::Papyrus
         {
             if (token > 0) RuntimeService::Get().QueueDepartureReport(token, cell, door, accessible);
         }
+
+        void ReportAirlock(VM&, std::uint32_t, std::monostate, std::int32_t token, std::uint32_t cell,
+            std::uint32_t volume, std::uint32_t outsideDoor, std::int32_t insideState, std::int32_t outsideState,
+            bool inChamber, std::uint32_t companion)
+        {
+            if (token > 0) RuntimeService::Get().QueueAirlockReport(token, cell,
+                { volume, outsideDoor, companion, insideState, outsideState, inChamber });
+        }
     }
 
     void Register(RE::BSScript::IVirtualMachine* vm)
@@ -138,6 +146,7 @@ namespace SuitProtocol::Papyrus
         vm->BindNativeMethod(kScript, "DebugDumpCompanion", &Queue<Action::CompanionDiagnostics, void>, false, false);
         vm->BindNativeMethod(kScript, "ReportFollower", &ReportFollower, false, false);
         vm->BindNativeMethod(kScript, "ReportDeparture", &ReportDeparture, false, false);
+        vm->BindNativeMethod(kScript, "ReportAirlock", &ReportAirlock, false, false);
         REX::INFO("[Papyrus] registered natives on script '{}'", kScript);
     }
 

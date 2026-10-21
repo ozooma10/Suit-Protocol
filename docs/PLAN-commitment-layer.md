@@ -323,14 +323,16 @@ wait is long enough for a renewed intent to cancel the removal before it starts
 beat instead of three. Only renewed intent, or a trigger that does not fire on a
 glance, eliminates the second beat.
 
-Phase two has since landed in `DepartureIntent` and `DepartureTarget`: the
-reticle only nominates an exit and an approach must confirm it, the dwell is
+Phase two has since landed in `DepartureIntent` and `DepartureTarget`: nearby
+door discovery nominates an exit and sustained movement into the doorway confirms it, the dwell is
 1.0 s, and **Seal before leaving for vacuum** turns the feature off. See
 [anticipatory sealing](DEPARTURE_SEALING.md) for the thresholds. A glance that
-never becomes an approach now starts nothing at all, so the settle above is
-what covers the remaining case: an approach that is genuinely abandoned.
+never becomes an approach now starts nothing at all. Targeting has since been
+removed entirely: looking around cannot cancel departure; retreating 1.5 m
+from the closest point or turning movement aside does. A direct LOS check
+rejects obstructed exits. The settle covers an abandoned approach.
 
-Re-polling an already-reported door every second is unchanged and remains open.
+The one-second query refresh now also rechecks obstruction clearance.
 
 ## Risks
 

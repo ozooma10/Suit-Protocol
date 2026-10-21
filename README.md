@@ -40,8 +40,8 @@ preference, including across save/load.
   outside cancels the removal while keeping the helmet on.
 - A state the helmet just reached by animation settles before automatic policy
   may reverse it, for **Settle after an animated change** (2 seconds by
-  default). A brief look at an exit therefore costs one unhurried pair of
-  motions instead of an immediate flip back, and looking at the exit again
+  default). An abandoned approach to an exit therefore gets a pause before
+  the return motion, and approaching the exit again
   during the settle cancels the return entirely. Your toggle, confirmed
   exposure, and an actual area change all ignore the settle; zero turns it off.
   An instant swap earns no settle, because there was no motion to undo.
@@ -175,8 +175,14 @@ The [handoff retest](docs/COMPANION_HELMET_HANDOFF.md) records Sarah's indoor
 helmet, sampled removal/replacement transitions and actor isolation/recovery.
 [Anticipatory sealing](docs/DEPARTURE_SEALING.md) begins sealing both actors when
 the player walks up to a nearby exit whose destination is a confirmed exposed
-exterior. A look at the exit nominates it and the approach confirms it, so
-standing still never triggers it; **Seal before leaving for vacuum** turns the
+exterior. No aiming or targeting is needed. It requires a clear line to the door
+and sustained movement into the doorway; passing alongside it does not qualify.
+Vanilla [cycling airlocks](docs/AIRLOCK_CYCLES.md) instead use an outward-cycle
+activation while the player occupies the chamber. The helmet stays sealed
+through the cycle and normal removal resumes after confirmed breathable return.
+Standing still never triggers it, looking around does not cancel it, and
+turning your movement away withdraws it.
+**Seal before leaving for vacuum** turns the
 feature off. Travel is never delayed; unknown destinations retain ordinary policy.
 
 Console equivalents (close the console to let queued gameplay work run):

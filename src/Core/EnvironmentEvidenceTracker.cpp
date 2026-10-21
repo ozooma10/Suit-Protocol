@@ -37,7 +37,8 @@ namespace SuitProtocol
             .notSealedEnvironment = m_haveProbe && m_probe.NotSealedEnvironment(),
             .exterior = m_haveProbe && m_probe.cellExterior,
             .breathablePlanetAtmosphere = m_haveProbe ? m_probe.breathablePlanetAtmosphere : std::nullopt,
-            .vanillaBreathablePolicy = m_vanillaBreathableEvidence
+            .vanillaBreathablePolicy = m_vanillaBreathableEvidence,
+            .sealedAirlockInterior = m_haveProbe && m_probe.sealedAirlockInterior
         });
     }
 }

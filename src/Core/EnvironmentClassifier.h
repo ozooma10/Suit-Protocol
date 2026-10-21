@@ -12,7 +12,8 @@ namespace SuitProtocol
         Explicit,
         NotSealedKeyword,
         PlanetAtmosphere,
-        VanillaPolicy
+        VanillaPolicy,
+        AirlockInterior
     };
 
     struct EnvironmentEvidence
@@ -22,6 +23,7 @@ namespace SuitProtocol
         bool exterior{};
         std::optional<bool> breathablePlanetAtmosphere;
         bool vanillaBreathablePolicy{};
+        bool sealedAirlockInterior{};
     };
 
     struct EnvironmentClassification
@@ -32,13 +34,14 @@ namespace SuitProtocol
         bool operator==(const EnvironmentClassification&) const = default;
     };
 
-    // Strongest evidence first: explicit reports, the not-sealed keyword, the
-    // exterior planet atmosphere, then vanilla's own breathable policy.
+    // A vanilla airlock interior with confirmed helmet safety is a sealed
+    // pocket even when its exterior cell/location has no breathable atmosphere.
     constexpr EnvironmentClassification ClassifyEnvironment(const EnvironmentEvidence& evidence)
     {
         if (evidence.explicitReport && *evidence.explicitReport != EnvironmentClass::Unknown) {
             return { *evidence.explicitReport, EnvironmentSource::Explicit };
         }
+        if (evidence.sealedAirlockInterior) return { EnvironmentClass::Breathable, EnvironmentSource::AirlockInterior };
         if (evidence.notSealedEnvironment) return { EnvironmentClass::Exposed, EnvironmentSource::NotSealedKeyword };
         if (evidence.exterior && evidence.breathablePlanetAtmosphere) {
             const auto environment = *evidence.breathablePlanetAtmosphere ? EnvironmentClass::Breathable : EnvironmentClass::Exposed;

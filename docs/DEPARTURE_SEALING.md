@@ -1,9 +1,16 @@
 # Anticipatory sealing
 
-Automatic mode watches a nearby load door under the player's reticle and the
-player's range to it. Aim nominates the door; the approach confirms that the
-player is leaving through it. Once both agree, a read-only Papyrus query checks
-whether that door is usable. Native code resolves its actual teleport
+**Background checks passed (2026-10-21):** a real wall blocks sealing, a clear
+lateral pass-by does not arm intent, and a clear approach seals while the camera
+faces away. The tested interaction-point ray fix is deployed. Companions can
+also obstruct the ray; natural walking and other layouts remain unverified.
+See [the evidence and limits](DEPARTURE_BACKGROUND_CHECKS_2026-10-21.md).
+
+Automatic mode finds the nearest nearby load door and measures the player's
+range and movement toward it. Proximity nominates the door; sustained movement
+into the doorway confirms an approach. No reticle targeting or camera direction
+is required. A read-only Papyrus query checks accessibility and direct line of
+sight before native code resolves its actual teleport
 destination and evaluates the existing vanilla atmosphere condition and
 not-sealed location keyword there. A confirmed exposed exterior starts an
 anticipated-exposure request for the player and the automatically managed
@@ -14,26 +21,48 @@ default. With it off, the destination decides as it did before.
 
 ## Recognizing a departure
 
-Neither signal starts anything alone. A player standing still never gives up
-distance, and a door passed in a corridor is not under the reticle. The intent
+Cycling airlocks use a separate activation path, described in
+[Airlock cycles](AIRLOCK_CYCLES.md). The approach rules below apply to teleport
+doors. Both paths use **Seal before leaving for vacuum**.
+
+Proximity alone starts nothing. A player standing still never gives up
+distance. The intent
 arms only when all of these hold at once:
 
-- the door has been nominated for at least **1.0 second** (raised from the
-  original aim-only 0.4);
-- the player has given up at least **1.0 metre** of range since the nomination,
-  measured from the farthest point of this approach, so drifting outward and
-  returning reads as one approach rather than a cancelled one;
+- the player has moved toward the doorway continuously for **1.0 second**;
+- that approach has closed at least **1.0 metre** of range;
 - the player is within **3.0 metres** when the intent arms.
 
-Nomination itself reaches **6 metres**, wider than the original 4, because the
-approach thresholds and not the radius now decide whether the player is
-leaving. Arming is one-way while the nomination lasts: stepping back to open the
-door does not withdraw a recognized approach, and the aim grace alone governs
-release. `DebugDumpProtocol` prints the nominated door, the live range and the
-armed flag so the thresholds can be calibrated in game.
+Each horizontal movement sample must point toward the door (heading cosine
+at least 0.8), with its projected path passing within **0.75 m** of the door's
+origin. This rejects lateral pass-bys even while their distance is decreasing.
+Steps below 2 cm count as stationary. Stopping before arming clears accumulated
+approach time/distance; stopping afterward preserves it. A sample gap longer
+than 0.75 s starts fresh instead of joining movement across a pause.
 
-Re-polling an already-reported door every second is unchanged and remains
-future work; a door's teleport destination does not change within a session.
+Nomination reaches **6 metres** and scans loaded references in the current
+interior cell at most five times per second. Deleted, disabled, locked and
+non-teleport doors are excluded. The nearest eligible door wins; the current
+candidate is retained when it is within 0.5 m of the nearest to prevent repeated
+switches between adjacent doors. Only IDs and position/range values survive the scan.
+
+Looking around or stopping beside the exit preserves an armed approach.
+Retreating **1.5 metres** from the closest point withdraws it and requires a
+fresh approach and destination reply. A small step straight back is tolerated;
+turning movement sideways withdraws immediately and invalidates pending replies.
+Looking around while stationary still does nothing. Losing
+the nearby candidate has a one-second grace period. `DebugDumpProtocol` prints
+the nearby door, range and armed flag for in-game calibration.
+
+The Papyrus access query uses
+`Game.GetPlayer().HasDirectLOS(exitRef, "C_Head", "LookAtNode")`, from the
+player's head to the door's authored interaction point. It also checks that the
+player still occupies the source cell. An obstructed/failed query supplies no
+destination evidence and cannot start sealing. The check refreshes once a
+second while armed; a blocked refresh, including a companion obstructing the
+ray, withdraws prior clearance. Missing nodes fall back to reference origins
+and can cause conservative refusals. Tokens,
+deadlines and approach resets reject late replies after a turn or retreat.
 
 Both actors retain their existing scene, interruption, fitting and deferral
 rules. In breathable air, a matching automatic companion motion waits until
@@ -47,23 +76,24 @@ equipment and all gameplay statistics remain unchanged.
   teleport data, and be unlocked, enabled and accessible. The approach
   thresholds above must then arm the intent.
 - Unknown destinations and interior destinations do not start anticipation.
-- Aim loss has a one-second grace period. Cancellation removes queued departure
+- Walking away, turning aside, blocked clearance or losing the nearby door withdraws intent. Cancellation removes queued departure
   work, but an already-started sealing animation finishes normally. Ordinary
   indoor policy then animates removal, after the settle described below.
-  Looking back at the exit before sealing finishes renews the intent and keeps
+  Approaching the exit again before sealing finishes renews the intent and keeps
   the helmet sealed. A separate interruption still settles the scene, without
   retrying withdrawn departure work. Manual and critical safety requests retain
   their ownership.
 - A seal that reached its commit cue holds for **Settle after an animated
   change** before automatic policy may reverse it, so the indoor removal is
-  queued rather than started. Re-aiming at the exit during that window
+  queued rather than started. Approaching the exit again during that window
   supersedes the queued removal and it never plays. The settle is cleared by an
   environment-class change, so real travel to vacuum still seals at once, and
   it never delays a manual toggle or a confirmed-exposure seal. The commit cue
   is the only thing that earns it: an instant swap, a scene that ended without
   the cue, and a forced finish all earn nothing.
 - Destination evidence expires after 2.5 seconds unless refreshed. Queries have
-  a two-second deadline; tokens survive resets and cannot cross aim/cell changes.
+  a two-second deadline; tokens survive resets and cannot cross candidate/cell
+  changes or a withdrawn approach to the same door.
 - Activating the recognized exit retains intent through a fade, for at most
   30 seconds. Repeated activation does not extend that bound. Loading, a new
   world, reconciliation and leaving Automatic mode clear intent.
@@ -75,6 +105,53 @@ exit can still leave insufficient time for a complete animation; the existing
 destination policy then handles the transition. Cockpit menu travel, open ramps,
 scripted activators and destinations without readable teleport evidence are
 outside this first implementation.
+
+The movement projection predicts a path into the doorway; it cannot know that
+the player plans to turn later. A path passing inside the 0.75 m doorway margin
+is deliberately treated as an approach. Direct LOS is a geometric obstruction
+check, not navigation/pathfinding, and unusual door roots/collision can cause
+conservative refusals. A solid wall and clear pass-by at Cydonia passed live
+background checks. Natural walking, other corridors and adjacent-door layouts
+still need acceptance. Historical reticle-based results below do not qualify
+this scanner.
+
+## Obstruction and pass-by build/deployment (2026-10-21)
+
+The releasedbg DLL and all 138 core groups pass. New cases reject lateral
+pass-bys and late replies after a sideways turn, accept a diagonal approach,
+and reject/revoke simulated blocked-clearance replies. The production LOS
+script and revised movement fixture compile; runner syntax and settings JSON
+pass. Subsequent engine obstruction and no-aim checks passed with the authored
+interaction-point ray; see the linked background report. Natural walking and
+unusual doorway layouts remain unverified.
+
+DLL, symbols, departure PEX/source and settings schema were backed up and
+deployed at 05:23 EDT under the shared runner lock with Starfield stopped.
+All five installed hashes match, with unrelated files checked unchanged.
+DLL SHA-256: `C954387D07955060E6DE1B2C6C9ACC5146F2B56DBD703EA4C94809EAEC7CC785`.
+Departure PEX SHA-256: `7BE48F6585BC00736FE74BB4C8B4104A5C6AA3D13FD9C93984989AED0A187BCB`.
+Receipt: `build/local-deployment/20261021-092321-departure-clear-approach/deployment.json`.
+The receipt retains uncommitted source changes relative to `85e999a`.
+
+The subsequent 06:21 EDT deployment replaced only the departure PEX/source
+with the live-tested interaction-point ray. Current PEX SHA-256:
+`11CB50FAA276667D2A8712B8AEC888CB5FB72CECBD9452C0941C6BA0298E406B`.
+Receipt: `build/local-deployment/20261021-062157-departure-authored-ray/deployment.json`.
+
+## Earlier no-targeting build and deployment (2026-10-21)
+
+The native releasedbg build and all 133 core test groups pass, including retreat,
+fresh approach, stale destination replies and empty-cell nomination. The revised
+departure runners use the real nearby-door discovery with positional steps and
+the camera facing away; PowerShell syntax and the Papyrus positioning helper
+compile pass. The runners have not run live, and positional steps do not prove
+natural walking behavior.
+
+DLL, symbols and settings schema were backed up and deployed at 05:01 EDT with
+Starfield stopped and the shared runner lock held. Unrelated files were checked
+unchanged. DLL SHA-256: `3FB15401754EE39170EC26DAF36B238A048B2095A77FBD78584C53A17B6EDBBB`.
+Receipt: `build/local-deployment/20261021-090102-departure-no-targeting/deployment.json`.
+The receipt retains the uncommitted source changes relative to `85e999a`.
 
 ## Native destination evidence
 

@@ -4,6 +4,8 @@ param(
     [ValidateSet('Start','Status','Command','Capture','Finish','Stop')][string]$Action = 'Status',
     [string]$FixtureSave = '',
     [switch]$Automatic,
+    [switch]$DepartureCandidate,
+    [switch]$AirlockCandidate,
     [string[]]$Commands = @(),
     [string]$Name = 'capture',
     [ValidateSet('passed','failed','blocked')][string]$Outcome = 'blocked',
@@ -77,13 +79,42 @@ try {
             }
             $scripts = Join-Path $payload 'Scripts'
             [IO.Directory]::CreateDirectory($scripts) | Out-Null
+            $dll = Join-Path $script:ModRoot 'Suit Protocol/SFSE/Plugins/Suit Protocol.dll'
             $imports = 'C:/Modding/Starfield/PapyrusSource'
             $compiler = Join-Path $script:Config.Game 'Tools/Papyrus Compiler/PapyrusCompiler.exe'
             & $compiler 'SuitProtocolCompanionTest.psc' "-i=$(Join-Path $repo 'test/game');$(Join-Path $repo 'dist/Scripts/Source');$imports" "-o=$scripts" "-f=$imports/Starfield_Papyrus_Flags.flg"
             if ($LASTEXITCODE) { throw 'Private companion fixture Papyrus compile failed.' }
             if ($Automatic) {
+                if ($AirlockCandidate) {
+                    $candidate = Join-Path $repo 'build/local-20261020/windows/x64/releasedbg/Suit Protocol.dll'
+                    Copy-Item -LiteralPath $candidate -Destination $pluginDir
+                    $dll = Join-Path $pluginDir 'Suit Protocol.dll'
+                    $candidateFiles = @(@{path=$dll;sha256=(Get-FileHash $dll).Hash})
+                    foreach ($name in @('SuitProtocolAirlock','SuitProtocolNative','SuitProtocolDeparture')) {
+                        & $compiler ($name+'.psc') "-i=$(Join-Path $repo 'dist/Scripts/Source');$imports" "-o=$scripts" "-f=$imports/Starfield_Papyrus_Flags.flg"
+                        if ($LASTEXITCODE) { throw ('Private airlock candidate compile failed: '+$name) }
+                        Copy-Item -LiteralPath (Join-Path $repo ('dist/Scripts/Source/'+$name+'.psc')) -Destination $script:Run.path
+                        Copy-Item -LiteralPath (Join-Path $scripts ($name+'.pex')) -Destination $script:Run.path
+                        $candidateFiles += @{path=(Join-Path $scripts ($name+'.pex'));sha256=(Get-FileHash (Join-Path $scripts ($name+'.pex'))).Hash}
+                    }
+                    & $compiler 'SuitProtocolAirlockTest.psc' "-i=$(Join-Path $repo 'test/game');$(Join-Path $repo 'dist/Scripts/Source');$imports" "-o=$scripts" "-f=$imports/Starfield_Papyrus_Flags.flg"
+                    if ($LASTEXITCODE) { throw 'Private airlock fixture compile failed.' }
+                    Copy-Item -LiteralPath (Join-Path $repo 'test/game/SuitProtocolAirlockTest.psc') -Destination $script:Run.path
+                    Write-JsonFile (Join-Path $script:Run.path 'airlock-candidate.json') $candidateFiles
+                }
+                if ($DepartureCandidate) {
+                    & $compiler 'SuitProtocolDeparture.psc' "-i=$(Join-Path $repo 'dist/Scripts/Source');$imports" "-o=$scripts" "-f=$imports/Starfield_Papyrus_Flags.flg"
+                    if ($LASTEXITCODE) { throw 'Private departure candidate Papyrus compile failed.' }
+                    Copy-Item -LiteralPath (Join-Path $repo 'dist/Scripts/Source/SuitProtocolDeparture.psc') -Destination $script:Run.path
+                    Copy-Item -LiteralPath (Join-Path $scripts 'SuitProtocolDeparture.pex') -Destination $script:Run.path
+                    Write-JsonFile (Join-Path $script:Run.path 'departure-candidate.json') @{path=(Join-Path $scripts 'SuitProtocolDeparture.pex');sha256=(Get-FileHash (Join-Path $scripts 'SuitProtocolDeparture.pex')).Hash}
+                }
                 & $compiler 'SuitProtocolDepartureTest.psc' "-i=$(Join-Path $repo 'test/game');$(Join-Path $repo 'dist/Scripts/Source');$imports" "-o=$scripts" "-f=$imports/Starfield_Papyrus_Flags.flg"
                 if ($LASTEXITCODE) { throw 'Private departure fixture Papyrus compile failed.' }
+                & $compiler 'SuitProtocolApproachProbe.psc' "-i=$(Join-Path $repo 'test/game');$(Join-Path $repo 'dist/Scripts/Source');$imports" "-o=$scripts" "-f=$imports/Starfield_Papyrus_Flags.flg"
+                if ($LASTEXITCODE) { throw 'Private approach probe Papyrus compile failed.' }
+                Copy-Item -LiteralPath (Join-Path $repo 'test/game/SuitProtocolApproachProbe.psc') -Destination $script:Run.path
+                Copy-Item -LiteralPath (Join-Path $repo 'test/game/SuitProtocolDepartureTest.psc') -Destination $script:Run.path
                 & $compiler 'SuitProtocolFollowerTest.psc' "-i=$(Join-Path $repo 'test/game');$(Join-Path $repo 'dist/Scripts/Source');$imports" "-o=$scripts" "-f=$imports/Starfield_Papyrus_Flags.flg"
                 if ($LASTEXITCODE) { throw 'Private follower fixture Papyrus compile failed.' }
                 Copy-Item -LiteralPath (Join-Path $repo 'test/game/SuitProtocolFollowerTest.psc') -Destination $script:Run.path
@@ -103,7 +134,6 @@ try {
             $relative = [IO.Path]::GetRelativePath($script:GameDocuments, $script:SaveRoot) + '\'
             foreach ($ini in @('Starfield.ini','StarfieldCustom.ini')) { Set-IniValue (Join-Path $script:ProfileRoot $ini) 'General' 'sLocalSavePath' $relative }
             foreach ($key in @('bSaveOnPause','bSaveOnTravel','bSaveOnWait','bSaveOnRest')) { Set-IniValue (Join-Path $script:ProfileRoot 'StarfieldPrefs.ini') 'GamePlay' $key '0' }
-            $dll = Join-Path $script:ModRoot 'Suit Protocol/SFSE/Plugins/Suit Protocol.dll'
             Write-JsonFile (Join-Path $script:Run.path 'payload.json') @(@{path=$dll; sha256=(Get-FileHash -LiteralPath $dll).Hash}, @{path=(Join-Path $scripts 'SuitProtocolCompanionTest.pex'); sha256=(Get-FileHash -LiteralPath (Join-Path $scripts 'SuitProtocolCompanionTest.pex')).Hash})
             Write-JsonFile $metadata $script:Run
             Start-TestGame -RequiredTestMods @($script:HarnessModName,$script:AutoLoadModName,'Suit Protocol','OSF Animation') -AllowProductionSettings | ConvertTo-Json -Depth 10

@@ -1,5 +1,42 @@
 # Background deferral acceptance
 
+For vanilla airlocks, start the private helper with `-Automatic -AirlockCandidate`
+and the explicit cloned-save seed. That switch stages the current local DLL and
+the airlock/native/departure scripts in the owned harness mod; it does not
+replace the production install. Then run `Run-Airlock.ps1 -Check Prepare`,
+`-Check Cycle`, and `-Check OutsideChamber`. Preparation uses the Luna relay
+airlock, unlocks its two quest-locked doors in the disposable world, and disables
+Sarah there to isolate player behavior. The runner observes real vanilla door
+cycles, trigger occupancy, inside-airlock evidence, and protocol transitions.
+It uses background native commands and scripted placement, not physical input.
+Stop with `Test-Companion.ps1 -Action Stop` to retain evidence and clean the
+owned profile/mods. Never save or copy this disposable state back to the seed.
+
+For companion acceptance, use a fresh run and pass `-Companion` to each check:
+`Prepare`, `Cycle`, `CompanionBehind`, then `CompanionWaiting`. Preparation keeps
+Sarah enabled, automatically enrolled, and restrained in the chamber to prevent
+AI door activation. The checks require independent scenes with at least a
+two-second stagger, removal on return, no anticipation when behind the chamber,
+and release/no owned animation when told to wait. They restore chamber placement
+or following after each negative case; close without saving to discard all
+fixture-only restraint and placement. These checks passed on 2026-10-21; see
+[airlock evidence](../../docs/AIRLOCK_CYCLES.md).
+
+The 2026-10-21 departure wall/pass-by/no-aim background checks **passed**; see
+[the evidence and limits](../../docs/DEPARTURE_BACKGROUND_CHECKS_2026-10-21.md).
+`Run-DepartureApproach.ps1 -Check Control|PassBy|Wall|All` uses a private automatic
+fixture already positioned in Cydonia. `SuitProtocolApproachProbe.psc` provides
+the geometric ray probe, a solid divider, and a cached-coordinate trajectory.
+This is scripted positioning, not natural walking/collision-feel acceptance.
+The wall check removes only its recorded reference. On failure its identity
+and evidence remain for inspection; close the disposable game without saving.
+Use `Test-Companion.ps1 -Automatic -DepartureCandidate` to compile the current
+production ray source into the private payload and retain that exact PEX.
+Companions can obstruct the ray; isolated controls and companion-enabled
+results are documented separately.
+Console `cgf` does not honor omitted optional arguments; departure helpers
+explicitly normalize a zero door ID to the Cydonia fixture default.
+
 ## Helmet variants and female fixture
 
 `Run-HelmetVariants.ps1` exercises an explicit JSON array of `formId`, `editorId`
@@ -197,10 +234,11 @@ uses `Game.RequestDialogueExit`, with no desktop input, and retains timestamped
 results/captures for separate visual review.
 
 `Run-Departure.ps1` also starts from the original exposed `-Automatic` seed.
-It moves the disposable fixture to Cydonia and uses the real reticle and actual
-load-door pair to check seven groups: locked-door refusal, animated sealing of
-both actors before activation, looking away, cancellation during sealing,
-Manual-mode release, exposed departure and normal indoor return. The runner
+It moves the disposable fixture toward Cydonia's actual load door with the
+camera facing away. Ten groups cover locked-door refusal, standing still,
+animated sealing of both actors before activation, camera independence,
+retreat after sealing, early and late retreat during sealing, Manual-mode
+release, exposed departure and normal indoor return. The runner
 requires both scene-start evidence and settled native state, and captures the
 endpoints for separate visual review. No synthetic departure injection is used.
 Reload the original copied seed before each different regression runner.
@@ -209,6 +247,14 @@ separate acceptance checks. See [departure sealing](../../docs/DEPARTURE_SEALING
 
 `Run-BreathableDeparture.ps1` adds a negative check at the Lodge's actual
 exterior door. It requires a confirmed `BREATHABLE` destination report and
-continued reticle targeting, verifies that neither actor starts anticipation,
+an armed nearby-door approach, verifies that neither actor starts anticipation,
 and checks both unsealed endpoints. An unknown destination cannot pass this
 check. Start from the same copied seed in the private automatic fixture.
+Both runners require the updated `SuitProtocolDepartureTest.Approach` helper;
+start a fresh fixture so it is compiled. It supplies successive position samples
+over two seconds without changing the camera. These samples test native discovery
+and the directed approach but do not establish natural walking or corridor
+behavior. `Inspect` also records the engine's direct LOS result. Fresh live checks
+must cover a door behind a wall (LOS false, no seal), passing beside a clear exit
+(no seal), and approaching it with the camera turned away (seal). These revised
+runners and those real-layout checks still need a fresh live run.

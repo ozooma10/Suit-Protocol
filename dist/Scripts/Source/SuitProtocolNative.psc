@@ -48,3 +48,6 @@ Function ReportFollower(int aiToken, int aiActorFormID, int aiState) Global Nati
 
 ; Internal read-only door access reply; native-issued token required.
 Function ReportDeparture(int aiToken, int aiCell, int aiDoor, bool abAccessible) Global Native
+
+; Internal read-only vanilla airlock snapshot; native-issued token required.
+Function ReportAirlock(int aiToken, int aiCell, int aiVolume, int aiOutsideDoor, int aiInsideState, int aiOutsideState, bool abInChamber, int aiCompanion) Global Native

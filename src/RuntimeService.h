@@ -3,6 +3,7 @@
 #include "Config.h"
 #include "Core/DoorTransit.h"
 #include "Core/DepartureIntent.h"
+#include "Core/AirlockCycle.h"
 #include "Core/EnvironmentClassifier.h"
 #include "Core/EnvironmentEvidenceTracker.h"
 #include "Core/FollowerDiscovery.h"
@@ -59,6 +60,8 @@ namespace SuitProtocol
         { Enqueue(FollowerReport{ token, actor, state }); }
         void QueueDepartureReport(std::int32_t token, std::uint32_t cell, std::uint32_t door, bool accessible)
         { Enqueue(DepartureReport{ token, cell, door, accessible }); }
+        void QueueAirlockReport(std::int32_t token, std::uint32_t cell, AirlockSnapshot sample)
+        { Enqueue(AirlockReport{ token, cell, sample }); }
         Status GetStatus() const;
 
         RE::BSEventNotifyControl ProcessEvent(const RE::TESLoadGameEvent&, RE::BSTEventSource<RE::TESLoadGameEvent>*) override;
@@ -75,9 +78,10 @@ namespace SuitProtocol
         struct FollowerReport { std::int32_t token; std::uint32_t actorID; FollowerState state; };
         struct ActivationCommand { std::uint32_t formID; };
         struct DepartureReport { std::int32_t token; std::uint32_t cell, door; bool accessible; };
+        struct AirlockReport { std::int32_t token; std::uint32_t cell; AirlockSnapshot sample; };
         struct ReconcileCommand { ReconcileOrigin origin; };
         using Command = std::variant<Request, EnvironmentCommand, InterruptCommand, ApplySettingsCommand, EquipmentCommand,
-            ActivationCommand, DepartureReport, ReconcileCommand, CompanionCommand, FollowerReport, Action>;
+            ActivationCommand, DepartureReport, AirlockReport, ReconcileCommand, CompanionCommand, FollowerReport, Action>;
         struct CommandEnvelope
         {
             Command command;
@@ -103,8 +107,9 @@ namespace SuitProtocol
         void HandleActivation(const ActivationCommand& command);
         void ObserveDeparture(double nowSeconds, bool loading);
         void UpdateDeparture(double nowSeconds);
+        void QueryAirlock(const AirlockCycle::Query& query);
         // A nominated exit and the player's current range to it; door 0 means none.
-        struct DepartureSighting { std::uint32_t door{}; float metres{}; };
+        struct DepartureSighting { std::uint32_t door{}; float metres{}; std::array<float, 3> toDoor{}; };
         DepartureSighting DepartureTarget() const;
         void HandleCompanion(const CompanionCommand& command);
         void BindCompanion(std::uint32_t actor, bool restoring, bool automatic = false);
@@ -159,6 +164,8 @@ namespace SuitProtocol
         MotionDeferralTracker m_motion;
         DoorTransit m_doorTransit;
         DepartureIntent m_departure;
+        AirlockCycle m_airlock;
+        double m_nextDepartureScanAt{};
         bool m_anticipatingDeparture{};
         VanillaPresentationObserver m_vanilla;
         EnvironmentClass m_environmentClass{ EnvironmentClass::Unknown };

@@ -59,9 +59,10 @@ Ordered by how often a player sees them.
    to the hip.
 4. **Leaving for vacuum.** Walking up to a nearby load door can start sealing
    before activation when its actual destination is a confirmed exposed
-   exterior. The reticle nominates the exit and the approach confirms it, so
-   looking at a door without heading for it does nothing. The player and active
-   companion keep their own scenes and deferral rules. Looking away returns to
+   exterior. Proximity nominates the exit; sustained movement into the doorway
+   and direct line of sight confirm it. Camera direction is irrelevant, and
+   passing alongside an exit does not qualify. The player and active
+   companion keep their own scenes and deferral rules. Walking away returns to
    indoor policy after the animated state settles. Travel is never blocked, so a
    quick activation or unknown destination can still defer sealing until the
    far side. See [anticipatory sealing](DEPARTURE_SEALING.md) for bounds and evidence.

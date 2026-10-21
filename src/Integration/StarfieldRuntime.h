@@ -62,6 +62,8 @@ namespace SuitProtocol
         EnvironmentProbe ProbeEnvironment() const;
         struct DepartureDestination { std::uint32_t door{}, cell{}; EnvironmentClass environment{ EnvironmentClass::Unknown }; };
         DepartureDestination ProbeDepartureDestination(std::uint32_t doorID) const;
+        EnvironmentClass ProbeAirlockExterior(std::uint32_t doorID) const;
+        bool InSafeAirlockInterior() const;
         void LogEnvironmentDiagnostics(const EnvironmentProbe& probe) const;
 
         // Equipped helmet. Cached until equipment events or world/load changes invalidate it.
@@ -155,6 +157,7 @@ namespace SuitProtocol
         RE::TESConditionItem* m_helmetHazardItem{};
         // Optional forms; their absence only weakens detection.
         RE::BGSKeyword* m_notSealedEnvironmentKeyword{};
+        RE::BGSKeyword* m_airlockInteriorKeyword{};
         RE::BGSConditionForm* m_breathableAtmosphereCondition{};
         RE::BGSKeyword* m_spacesuitHelmetKeyword{};
         RE::BGSKeyword* m_helmetKeyword{};

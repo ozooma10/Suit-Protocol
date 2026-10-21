@@ -6,6 +6,92 @@ step 2, below). This is a local candidate, not a published release. Focused live
 performance/equipment/save-load testing passed below; full gameplay and motion
 presentation acceptance remain separate.
 
+## Vanilla airlock cycles (2026-10-21)
+
+Implemented and locally deployed. An outward-cycle activation while the player
+occupies a supported vanilla chamber starts sealing for a confirmed exposed
+exterior. The cycle holds sealing through door motion and releases after
+confirmed breathable return. Vanilla's inside-airlock marker plus helmet safety
+now correctly identifies sealed pockets in exterior cells on airless planets.
+
+The native build, production Papyrus compilation, and all 144 core groups pass.
+Background checks in Luna's real relay airlock passed outward anticipation
+before exposure, an outer-open sealed hold, breathable return/removal, and
+rejection of nearby activation from outside the chamber. Paired door activation
+events have independent tokens; all link reads stay in Papyrus. Companion checks
+also passed: independent sealing with a 2.004-second stagger in the chamber,
+independent removal on return, no seal while left in the room, and no owned
+animation after being told to wait. Natural input, follower pathing, visual
+acceptance and other layouts remain open.
+
+Six tested payload files were backed up and deployed at 11:13 EDT under the
+runner lock with Starfield stopped; hashes match and unrelated files/original
+saves are unchanged. See [airlock behavior and evidence](AIRLOCK_CYCLES.md).
+
+## Obstruction and pass-by filtering (2026-10-21)
+
+**The requested background cases passed.** The root-ray rejection was fixed by
+using the door's authored interaction point. A real solid wall blocked an armed
+approach; a clear lateral pass-by never armed; approaching with the camera away
+started sealing. Removing the wall restored the positive control. Companions
+can also obstruct the ray and temporarily revoke intent. All owned games closed
+normally. See [the evidence and limits](DEPARTURE_BACKGROUND_CHECKS_2026-10-21.md).
+
+The latest follow-up requires one second of sustained movement toward the
+doorway, closing at least one metre and reaching within three metres. The
+projected horizontal path must come within 0.75 m of the door origin. Passing
+alongside an exit or turning movement sideways cannot retain the approach;
+late clearance replies are invalidated. Camera direction remains irrelevant.
+
+The existing Papyrus access query now also requires the player's native
+`HasDirectLOS` result to the door, with both references still in the source
+cell. An obstructed/failed result provides no destination evidence. This uses
+the `C_Head` to `LookAtNode` geometric query, without detection or targeting.
+
+The native build, all 138 core groups, production/fixture Papyrus compilation,
+PowerShell syntax, settings JSON and diff checks pass. Tests cover lateral
+pass-bys, diagonal approaches, turning with a reply pending, sampling gaps,
+stopping, and rejection/revocation of blocked-clearance replies. They do not
+alone prove the engine's wall/door collision behavior; the separate Cydonia
+background checks now cover that fixture. Natural movement and other layouts
+remain pending; a path inside the doorway margin
+still counts as an approach, even if the player intends to turn later.
+
+DLL, symbols, rebuilt departure script/source and settings schema were backed
+up and deployed at 05:23 EDT under the runner lock with Starfield stopped.
+All five installed hashes match and unrelated installed files are unchanged.
+Receipt: `build/local-deployment/20261021-092321-departure-clear-approach/deployment.json`.
+
+At 06:21 EDT the exact live-tested departure PEX and matching source were backed
+up and deployed under the same lock, with the game stopped. The DLL is unchanged;
+unrelated files and original save/cosave hashes match. Current PEX SHA-256:
+`11CB50FAA276667D2A8712B8AEC888CB5FB72CECBD9452C0941C6BA0298E406B`.
+Receipt: `build/local-deployment/20261021-062157-departure-authored-ray/deployment.json`.
+The deployment receipt retains the source changes relative to `85e999a`.
+
+## Earlier departure without targeting (2026-10-21)
+
+The latest local follow-up discovers nearby load doors without reading the
+reticle or camera. Closing at least one metre and reaching within three metres
+after a one-second nomination can start sealing for a confirmed exposed
+destination. Standing still does not trigger it; looking around does not cancel
+it. Retreating 1.5 m from the closest point withdraws intent and requires a fresh
+approach and destination reply. The two-second companion stagger and animated
+settle remain in place.
+
+The releasedbg DLL builds and all 133 core test groups pass. Revised background
+runners cover movement without targeting, camera independence, and retreat;
+PowerShell syntax, settings JSON and the Papyrus fixture helper compile pass.
+Those runners have not been run live. Natural walking, nearby walls, corridor
+pass-bys and adjacent exits still need gameplay acceptance.
+
+The DLL, symbols and settings schema were backed up and deployed at 05:01 EDT
+under the shared runner lock with Starfield stopped. Installed hashes match,
+and unrelated installed files were verified unchanged. Receipt:
+`build/local-deployment/20261021-090102-departure-no-targeting/deployment.json`.
+This is an uncommitted follow-up to `85e999a`; the receipt retains the source
+diff and hashes. The earlier reticle-based evidence below does not qualify it.
+
 ## Manual-test fixes (2026-10-21)
 
 The user confirmed normal arrival removal, visible sealing before departure,

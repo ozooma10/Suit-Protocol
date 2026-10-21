@@ -31,6 +31,7 @@ namespace SuitProtocol
         bool shipInSpace{};
         std::optional<bool> breathablePlanetAtmosphere;
         float vanillaHideValue{};
+        bool sealedAirlockInterior{};
 
         bool NotSealedEnvironment() const { return locationNotSealed || shipNotSealed; }
     };

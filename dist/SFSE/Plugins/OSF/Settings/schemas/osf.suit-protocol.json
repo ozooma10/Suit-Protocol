@@ -63,7 +63,7 @@
         "type": "bool",
         "default": true,
         "label": "Seal before leaving for vacuum",
-        "hint": "In Automatic mode, start sealing while you walk up to an exit whose destination is airless, instead of waiting for the far side. Needs both a look at the exit and an approach to it, so standing still never triggers it. Turning this off leaves the destination to decide."
+        "hint": "In Automatic mode, start sealing as you walk toward a nearby airless exit with a clear line to the door. No aiming needed. Standing still or passing alongside it does not qualify; walking away cancels it. Turning this off leaves the destination to decide."
       },
       {
         "key": "behavior.commitmentSeconds",
@@ -73,7 +73,7 @@
         "max": 10.0,
         "step": 0.25,
         "label": "Settle after an animated change",
-        "hint": "In Automatic mode, how long the helmet keeps a state it just reached by animation before an automatic change may reverse it. Stops a brief look at an exit from putting the helmet on and straight back off. Your toggle and confirmed exposure ignore it; zero turns it off."
+        "hint": "In Automatic mode, how long the helmet keeps a state it just reached by animation before an automatic change may reverse it. Prevents an abandoned approach from putting the helmet on and straight back off. Your toggle and confirmed exposure ignore it; zero turns it off."
       },
       {
         "key": "behavior.safeDwellSeconds",

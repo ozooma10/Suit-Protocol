@@ -4,7 +4,6 @@
 #include "Integration/PresentationPersistence.h"
 #include "RE/M/Main.h"
 #include "Util/FrameProfiler.h"
-#include "Util/SceneGraphRead.h"
 
 #include <array>
 #include <memory>
@@ -27,7 +26,7 @@ namespace SuitProtocol
 
         constexpr std::array kTargetNames{ "UNSEALED", "SEALED" };
         constexpr std::array kEnvironmentNames{ "UNKNOWN", "BREATHABLE", "EXPOSED" };
-        constexpr std::array kEnvironmentSourceNames{ "UNKNOWN", "EXPLICIT", "NOT_SEALED_KEYWORD", "PLANET_ATMOSPHERE", "VANILLA_POLICY" };
+        constexpr std::array kEnvironmentSourceNames{ "UNKNOWN", "EXPLICIT", "NOT_SEALED_KEYWORD", "PLANET_ATMOSPHERE", "VANILLA_POLICY", "AIRLOCK_INTERIOR" };
         constexpr std::array kModeNames{ "AUTOMATIC", "MANUAL" };
         constexpr std::array kDeferralNames{ "NONE", "COMBAT", "WEAPON_DRAWN", "SPRINTING", "AIRBORNE", "SWIMMING", "MENU", "LOADING",
             "DIALOGUE", "FURNITURE", "SCRIPTED_SCENE", "EXTERNAL_SCENE", "NO_FITTED_PROFILE" };
@@ -41,20 +40,6 @@ namespace SuitProtocol
         double NowSeconds()
         {
             return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
-        }
-
-        RE::TESObjectREFR* CrosshairTarget()
-        {
-            // 1.16.244 runtime proof: OSF RE gameplay.crosshair_pick. The
-            // dependency's member offset still differs from its 0xF90 comment.
-            // Guard the raw read and resolve identity before dereferencing it.
-            const auto* player = RE::PlayerCharacter::GetSingleton();
-            std::uintptr_t pointer{};
-            std::uint32_t form{};
-            if (!player || !OSF::RE::GraphRead::Pointer(reinterpret_cast<std::uintptr_t>(player) + 0xF90, pointer) ||
-                !pointer || !OSF::RE::GraphRead::U32(pointer + 0x28, form)) return nullptr;
-            auto* reference = RE::TESForm::LookupByID<RE::TESObjectREFR>(form);
-            return reinterpret_cast<std::uintptr_t>(reference) == pointer ? reference : nullptr;
         }
 
         // SFSE supplies a beat, never an engine execution context. Animation owns
@@ -241,6 +226,9 @@ namespace SuitProtocol
         if (loading) ResetEnvironmentEvidence();
         else if (sample.probe) UpdateEnvironmentProbe(*sample.probe, sample.identityChanged);
         ObserveDeparture(nowSeconds, loading);
+        m_airlock.Observe(m_evidence.Identity().cellFormID,
+            !loading && m_settings.mode == BehaviorMode::Automatic && m_settings.departureAnticipation, nowSeconds);
+        if (const auto query = m_airlock.Poll(nowSeconds)) QueryAirlock(*query);
         {
             FrameProfiler::Scope scope{ PerfZone::DrainCommands };
             DrainCommands(loading, commandEpoch);
@@ -369,6 +357,7 @@ namespace SuitProtocol
         m_followerActorID.store(0, std::memory_order_release);
         m_companionStagger.Reset();
         m_departure.Reset();
+        m_airlock.Reset();
         m_anticipatingDeparture = false;
         m_lastFollowerTarget = m_suppressedCompanion = 0;
         m_nextCompanionBindAt = 0;
@@ -391,7 +380,8 @@ namespace SuitProtocol
         }
         const auto actions = std::count_if(commands.begin(), commands.end(), [](const auto& envelope) {
             return !std::holds_alternative<FollowerReport>(envelope.command) &&
-                !std::holds_alternative<DepartureReport>(envelope.command);
+                !std::holds_alternative<DepartureReport>(envelope.command) &&
+                !std::holds_alternative<AirlockReport>(envelope.command);
         });
         if (actions) REX::INFO("[Command] processing {} queued command(s)", actions);
 
@@ -431,6 +421,19 @@ namespace SuitProtocol
                                 value.door, value.cell, destination.door, destination.cell, EnumName(destination.environment, kEnvironmentNames));
                         }
                     }
+                } else if constexpr (std::is_same_v<T, AirlockReport>) {
+                    const auto now = NowSeconds();
+                    const bool wasActive = m_airlock.Active(now), hadProgress = m_airlock.Progress();
+                    if (current && value.cell == m_evidence.Identity().cellFormID && m_settings.departureAnticipation &&
+                        m_settings.mode == BehaviorMode::Automatic &&
+                        m_airlock.Complete(value.token, value.cell, value.sample,
+                            m_runtime->ProbeAirlockExterior(value.sample.outsideDoor), m_runtime->InSafeAirlockInterior(),
+                            m_runtime->CanHideHelmet(), now) &&
+                        (!wasActive || wasActive != m_airlock.Active(now) || hadProgress != m_airlock.Progress())) {
+                        REX::INFO("[Airlock] active={} progress={} chamber={:08X} outer={:08X} innerState={} outerState={} occupied={} safeInside={}",
+                            m_airlock.Active(now), m_airlock.Progress(), value.sample.volume, value.sample.outsideDoor,
+                            value.sample.insideState, value.sample.outsideState, value.sample.inChamber, m_runtime->InSafeAirlockInterior());
+                    }
                 } else if constexpr (std::is_same_v<T, EnvironmentCommand>) {
                     // Explicit reports are stamped with the evidence generation instead.
                     if (loading) {
@@ -457,6 +460,7 @@ namespace SuitProtocol
                         // Entering Automatic adopts whatever vanilla shows now.
                         ForgetVanillaDecision();
                         m_departure.Reset();
+                        m_airlock.Reset();
                         if (m_settings.mode != BehaviorMode::Automatic) m_activity.CancelPostCombatHold();
                     }
                 } else if constexpr (std::is_same_v<T, ReconcileCommand>) {
@@ -613,8 +617,10 @@ namespace SuitProtocol
         if (m_companion->Automatic() && !loading) {
             if (!awaitingRoster && (!enabled || target != m_companion->ActorFormID())) m_companion->RequestRelease();
         }
+        const auto anticipatedCell = m_departure.Active(nowSeconds) ? m_departure.Cell() :
+            m_airlock.Active(nowSeconds) && m_airlock.Companion() == m_companion->ActorFormID() ? m_airlock.Cell() : 0;
         m_companion->Tick(nowSeconds, loading || (m_companion->Automatic() && awaitingRoster), animationAvailable, m_companionStagger,
-            m_departure.Active(nowSeconds) ? m_departure.Cell() : 0);
+            anticipatedCell);
         if (m_companion->ReleaseComplete()) {
             if (m_companion->Automatic() && m_companion->SuppressAutomaticRebind() && target == m_companion->ActorFormID())
                 m_suppressedCompanion = target;
@@ -630,6 +636,7 @@ namespace SuitProtocol
         REX::INFO("[Command] {}", origin == ReconcileOrigin::Load ? "LoadReconciliation" : "ForceReconciliation");
         m_protocol->Reconcile();
         m_departure.Reset();
+        m_airlock.Reset();
         ResetEnvironmentEvidence();
         ForgetVanillaDecision();
         m_activity.Reset();
@@ -659,6 +666,15 @@ namespace SuitProtocol
     void RuntimeService::HandleActivation(const ActivationCommand& command)
     {
         m_departure.Activate(m_evidence.Identity().cellFormID, command.formID, NowSeconds());
+        if (m_settings.mode == BehaviorMode::Automatic && m_settings.departureAnticipation && m_runtime->InSafeAirlockInterior()) {
+            auto* reference = RE::TESForm::LookupByID<RE::TESObjectREFR>(command.formID);
+            auto* player = RE::PlayerCharacter::GetSingleton();
+            const auto base = reference ? reference->GetBaseObject() : nullptr;
+            if (base && base->Is(RE::FormType::kDOOR) && player &&
+                player->data.location.GetSquaredDistance(reference->data.location) <= 144.0F) {
+                if (const auto query = m_airlock.Activate(m_evidence.Identity().cellFormID, command.formID, true, NowSeconds())) QueryAirlock(*query);
+            }
+        }
         const auto status = m_protocol->GetStatus();
         if (m_settings.mode != BehaviorMode::Automatic || status.active || status.stable != TargetState::Sealed || !status.pending ||
             status.pending->target != TargetState::Unsealed || !IsAutomaticRequest(*status.pending)) return;
@@ -676,24 +692,33 @@ namespace SuitProtocol
         REX::INFO("[Automatic] load door {:08X} departing cell {:08X}; holding pending removal", command.formID, cell);
     }
 
-    // Nomination only. The approach thresholds in DepartureIntent decide
-    // whether the player is actually leaving, so this radius is deliberately
-    // wider than the old aim-only trigger's four metres.
+    // Scan the current cell's loaded references on Animation's frame drain.
+    // Keep only scalar identity/range; no reference survives the cell read lock.
     RuntimeService::DepartureSighting RuntimeService::DepartureTarget() const
     {
         constexpr float kNominationMetres{ 6.0F };
         auto* player = RE::PlayerCharacter::GetSingleton();
-        auto* door = CrosshairTarget();
-        if (!player || !player->parentCell || !player->parentCell->IsInterior() || !door || door->parentCell != player->parentCell)
-            return {};
-        const auto base = door->GetBaseObject();
-        const auto* extras = door->extraDataList.get();
-        if (!base || !base->Is(RE::FormType::kDOOR) || !extras || !extras->HasType(RE::ExtraDataType::kTeleport)) return {};
-        const auto squared = player->data.location.GetSquaredDistance(door->data.location);
-        if (!(squared <= kNominationMetres * kNominationMetres)) return {};
-        const auto* lock = extras->GetByType<RE::ExtraLock>();
-        if (lock && lock->lock && lock->lock->IsLocked()) return {};
-        return { door->formID, std::sqrt(squared) };
+        auto* cell = player ? player->parentCell : nullptr;
+        if (!cell || !cell->IsInterior()) return {};
+        DepartureSighting nearest{}, current{};
+        cell->ForEachReference([&](const RE::NiPointer<RE::TESObjectREFR>& door) {
+            const auto base = door->GetBaseObject();
+            if (!base || !base->Is(RE::FormType::kDOOR) || door->parentCell != cell || door->IsDeleted() || door->IsDisabled())
+                return RE::BSContainer::ForEachResult::kContinue;
+            const auto squared = player->data.location.GetSquaredDistance(door->data.location);
+            if (!(squared <= kNominationMetres * kNominationMetres)) return RE::BSContainer::ForEachResult::kContinue;
+            const auto* extras = door->extraDataList.get();
+            if (!extras || !extras->HasType(RE::ExtraDataType::kTeleport)) return RE::BSContainer::ForEachResult::kContinue;
+            const auto* lock = extras->GetByType<RE::ExtraLock>();
+            if (lock && lock->lock && lock->lock->IsLocked()) return RE::BSContainer::ForEachResult::kContinue;
+            const auto offset = door->data.location - player->data.location;
+            const DepartureSighting candidate{ door->formID, std::sqrt(squared), { offset.x, offset.y, offset.z } };
+            if (!nearest.door || candidate.metres < nearest.metres) nearest = candidate;
+            if (candidate.door == m_departure.Door()) current = candidate;
+            return RE::BSContainer::ForEachResult::kContinue;
+        });
+        // Avoid switching back and forth between adjacent doors at equal range.
+        return current.door && current.metres <= nearest.metres + 0.5F ? current : nearest;
     }
 
     void RuntimeService::ObserveDeparture(double nowSeconds, bool loading)
@@ -701,10 +726,15 @@ namespace SuitProtocol
         if (loading || m_settings.mode != BehaviorMode::Automatic || !m_settings.departureAnticipation ||
             !m_runtime->CanHideHelmet()) {
             m_departure.Reset();
+            m_nextDepartureScanAt = 0.0;
             return;
         }
-        const auto sighting = DepartureTarget();
-        m_departure.Observe(m_evidence.Identity().cellFormID, sighting.door, sighting.metres, nowSeconds);
+        const auto sourceCell = m_evidence.Identity().cellFormID;
+        if (nowSeconds >= m_nextDepartureScanAt || sourceCell != m_departure.Cell()) {
+            m_nextDepartureScanAt = nowSeconds + 0.2;
+            const auto sighting = DepartureTarget();
+            m_departure.Observe(sourceCell, sighting.door, sighting.toDoor, nowSeconds);
+        }
         const auto token = m_departure.Poll(nowSeconds);
         if (!token) return;
         auto* game = RE::GameVM::GetSingleton();
@@ -722,9 +752,30 @@ namespace SuitProtocol
         if (!sent) m_departure.Complete(*token, cell, door, 0, EnvironmentClass::Unknown, nowSeconds);
     }
 
+    void RuntimeService::QueryAirlock(const AirlockCycle::Query& query)
+    {
+        if (query.activation) REX::INFO("[Airlock] checking activation {:08X} in cell {:08X}", query.activation, query.cell);
+        auto* game = RE::GameVM::GetSingleton();
+        auto* vm = game ? game->GetVM() : nullptr;
+        const auto companion = m_companion ? m_companion->ActorFormID() : 0;
+        const bool sent = vm && vm->DispatchStaticCall("SuitProtocolAirlock", "Poll",
+            [query, companion](RE::BSScrapArray<RE::BSScript::Variable>& args) {
+                args.clear();
+                args.resize(5);
+                RE::BSScript::PackVariable(args[0], query.token);
+                RE::BSScript::PackVariable(args[1], query.cell);
+                RE::BSScript::PackVariable(args[2], query.activation);
+                RE::BSScript::PackVariable(args[3], query.volume);
+                RE::BSScript::PackVariable(args[4], companion);
+                return true;
+            }, RE::BSTSmartPointer<RE::BSScript::IStackCallbackFunctor>(), 0);
+        if (!sent) m_airlock.Complete(query.token, query.cell, {}, EnvironmentClass::Unknown, false, false, NowSeconds());
+    }
+
     void RuntimeService::UpdateDeparture(double nowSeconds)
     {
-        const bool active = m_settings.mode == BehaviorMode::Automatic && m_departure.Active(nowSeconds);
+        const bool active = m_settings.mode == BehaviorMode::Automatic && m_settings.departureAnticipation &&
+            (m_departure.Active(nowSeconds) || m_airlock.Active(nowSeconds));
         if (active == m_anticipatingDeparture) return;
         m_anticipatingDeparture = active;
         if (active) m_protocol->Submit({ .target = TargetState::Sealed, .reason = RequestReason::AnticipatedExposure,
@@ -897,10 +948,12 @@ namespace SuitProtocol
         if (status.active) REX::INFO("[ProtocolDump] active handle={} committed={}", status.sceneHandle, status.committed);
 
         const auto intent = m_vanilla.Intent();
-        const auto* target = CrosshairTarget();
         const auto sighting = DepartureTarget();
-        REX::INFO("[DepartureDump] target={:08X} eligible={:08X} range={:.2f}m door={:08X} source={:08X} destination={:08X} armed={} active={} enabled={}",
-            target ? target->formID : 0, sighting.door, sighting.metres, m_departure.Door(),
+        REX::INFO("[AirlockDump] chamber={:08X} outer={:08X} cell={:08X} active={} progress={} companion={:08X} safeInside={}",
+            m_airlock.Volume(), m_airlock.OutsideDoor(), m_airlock.Cell(), m_airlock.Active(NowSeconds()), m_airlock.Progress(),
+            m_airlock.Companion(), m_runtime->InSafeAirlockInterior());
+        REX::INFO("[DepartureDump] nearby={:08X} range={:.2f}m door={:08X} source={:08X} destination={:08X} armed={} active={} enabled={}",
+            sighting.door, sighting.metres, m_departure.Door(),
             m_departure.Cell(), m_departure.Destination(), m_departure.Armed(), m_departure.Active(NowSeconds()),
             m_settings.departureAnticipation);
         REX::INFO("[ProtocolDump] availability={} blocker={} loading={} animation={} rejectUnsafeUnseal={} safeDwell={:.2f}s cooldown={:.2f}s "

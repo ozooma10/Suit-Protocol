@@ -1,6 +1,7 @@
 #include "Core/Protocol.h"
 #include "Core/DoorTransit.h"
 #include "Core/DepartureIntent.h"
+#include "Core/AirlockCycle.h"
 #include "Core/HairGeometryNames.h"
 #include "Core/EnvironmentClassifier.h"
 #include "Core/EnvironmentEvidenceTracker.h"
@@ -456,9 +457,9 @@ namespace
     // the net-closing threshold and the trigger range together.
     void ArmDeparture(DepartureIntent& intent, std::uint32_t cell, std::uint32_t door, double start)
     {
-        intent.Observe(cell, door, 6.0F, start);
-        intent.Observe(cell, door, 4.0F, start + 0.6);
-        intent.Observe(cell, door, 2.0F, start + 1.2);
+        intent.Observe(cell, door, { 6.0F, 0.0F, 0.0F }, start);
+        intent.Observe(cell, door, { 4.0F, 0.0F, 0.0F }, start + 0.6);
+        intent.Observe(cell, door, { 2.0F, 0.0F, 0.0F }, start + 1.2);
         CHECK(intent.Armed());
     }
 
@@ -466,52 +467,97 @@ namespace
     {
         DepartureIntent intent;
         // Nominated at five metres and standing still. The dwell passes and
-        // nothing arms: looking at an exit is not leaving through it.
+        // nothing arms: being near an exit is not leaving through it.
         for (const double now : { 0.0, 0.5, 1.0, 2.0 }) {
-            intent.Observe(1, 2, 5.0F, now);
+            intent.Observe(1, 2, { 5.0F, 0.0F, 0.0F }, now);
         }
         CHECK(!intent.Armed() && !intent.Poll(2.0));
 
         // Closing the distance is not enough on its own either.
-        intent.Observe(1, 2, 3.5F, 2.4);
+        intent.Observe(1, 2, { 3.5F, 0.0F, 0.0F }, 2.4);
         CHECK(!intent.Armed()); // Gave up 1.5 m, but still outside trigger range.
-        intent.Observe(1, 2, 2.8F, 2.8);
+        intent.Observe(1, 2, { 2.8F, 0.0F, 0.0F }, 2.8);
+        CHECK(!intent.Armed()); // Less than one second of directed movement.
+        intent.Observe(1, 2, { 2.6F, 0.0F, 0.0F }, 3.1);
         CHECK(intent.Armed());
 
-        const auto token = intent.Poll(2.8);
-        CHECK(token && !intent.Active(2.8));
-        CHECK(!intent.Complete(*token, 1, 3, 4, EnvironmentClass::Exposed, 2.9));
-        CHECK(intent.Complete(*token, 1, 2, 4, EnvironmentClass::Breathable, 2.9));
-        CHECK(!intent.Active(2.9));
+        const auto token = intent.Poll(3.1);
+        CHECK(token && !intent.Active(3.1));
+        CHECK(!intent.Complete(*token, 1, 3, 4, EnvironmentClass::Exposed, 3.2));
+        CHECK(intent.Complete(*token, 1, 2, 4, EnvironmentClass::Breathable, 3.2));
+        CHECK(!intent.Active(3.2));
 
-        intent.Observe(1, 2, 2.6F, 3.9);
-        const auto next = intent.Poll(3.9);
+        intent.Observe(1, 2, { 2.6F, 0.0F, 0.0F }, 3.7);
+        intent.Observe(1, 2, { 2.6F, 0.0F, 0.0F }, 4.3);
+        const auto next = intent.Poll(4.3);
         CHECK(next);
-        CHECK(intent.Complete(*next, 1, 2, 4, EnvironmentClass::Exposed, 4.0));
-        CHECK(intent.Active(4.0));
+        CHECK(intent.Complete(*next, 1, 2, 4, EnvironmentClass::Exposed, 4.4));
+        CHECK(intent.Active(4.4));
 
-        // Aim may flicker off the doorway without abandoning it.
-        intent.Observe(1, 0, 0.0F, 4.3);
-        CHECK(intent.Active(4.3));
-        intent.Observe(1, 0, 0.0F, 5.1);
-        CHECK(!intent.Active(5.1) && !intent.Armed());
+        // A briefly missing nearby door does not abandon the approach.
+        intent.Observe(1, 0, { 0.0F, 0.0F, 0.0F }, 4.6);
+        CHECK(intent.Active(4.6));
+        intent.Observe(1, 0, { 0.0F, 0.0F, 0.0F }, 5.4);
+        CHECK(!intent.Active(5.4) && !intent.Armed());
     }
 
-    void TestDepartureArmingTracksFarthestPointAndHolds()
+    void TestDepartureRequiresSustainedApproachAndAllowsSmallStepBack()
     {
         DepartureIntent intent;
-        // Nominated close, drifting outward, then returning is one approach,
-        // not a cancelled one: closing is measured from the farthest point.
-        intent.Observe(1, 2, 2.5F, 0.0);
-        intent.Observe(1, 2, 5.0F, 0.8);
+        // Drifting outward earns nothing; returning needs a full approach.
+        intent.Observe(1, 2, { 2.5F, 0.0F, 0.0F }, 0.0);
+        intent.Observe(1, 2, { 5.0F, 0.0F, 0.0F }, 0.2);
         CHECK(!intent.Armed());
-        intent.Observe(1, 2, 2.5F, 1.6);
+        intent.Observe(1, 2, { 4.0F, 0.0F, 0.0F }, 0.6);
+        intent.Observe(1, 2, { 3.0F, 0.0F, 0.0F }, 1.0);
+        CHECK(!intent.Armed());
+        intent.Observe(1, 2, { 2.5F, 0.0F, 0.0F }, 1.3);
         CHECK(intent.Armed());
 
-        // Arming is one-way while the nomination lasts, so stepping back to
-        // open the door does not withdraw a recognized approach.
-        intent.Observe(1, 2, 4.5F, 2.0);
+        // A small step back to open the door preserves the recognized approach.
+        intent.Observe(1, 2, { 3.5F, 0.0F, 0.0F }, 1.6);
         CHECK(intent.Armed());
+    }
+
+    void TestDepartureRetreatRequiresFreshApproachAndEvidence()
+    {
+        DepartureIntent intent;
+        ArmDeparture(intent, 1, 2, 0.0);
+        const auto old = intent.Poll(1.2);
+        CHECK(old && intent.Complete(*old, 1, 2, 4, EnvironmentClass::Exposed, 1.3));
+        // Remaining beside the exit keeps it armed, regardless of where the
+        // camera points. A pending refresh must not survive walking away.
+        intent.Observe(1, 2, { 2.0F, 0.0F, 0.0F }, 1.6);
+        intent.Observe(1, 2, { 2.0F, 0.0F, 0.0F }, 2.2);
+        CHECK(intent.Active(2.2));
+        const auto pending = intent.Poll(2.3);
+        CHECK(pending);
+        intent.Observe(1, 2, { 3.6F, 0.0F, 0.0F }, 2.4);
+        CHECK(!intent.Armed() && !intent.Active(2.4) && !intent.Poll(2.4));
+        CHECK(!intent.Complete(*pending, 1, 2, 4, EnvironmentClass::Exposed, 2.5));
+        intent.Observe(1, 2, { 3.6F, 0.0F, 0.0F }, 2.8);
+        CHECK(!intent.Armed()); // Standing still cannot reuse the old approach.
+        ArmDeparture(intent, 1, 2, 3.0);
+        CHECK(intent.Armed() && !intent.Active(4.2));
+        const auto fresh = intent.Poll(4.2);
+        CHECK(fresh && *fresh != *pending);
+        CHECK(intent.Complete(*fresh, 1, 2, 4, EnvironmentClass::Exposed, 4.3));
+        CHECK(intent.Active(4.3));
+        // Retreat is measured from the closest point, not the arming range.
+        intent.Observe(1, 2, { 0.5F, 0.0F, 0.0F }, 4.4);
+        intent.Observe(1, 2, { 2.1F, 0.0F, 0.0F }, 4.5);
+        CHECK(!intent.Armed() && !intent.Active(4.5));
+    }
+
+    void TestDepartureNoCandidateRetainsCellAndCannotArm()
+    {
+        DepartureIntent intent;
+        intent.Observe(1, 0, { 0.0F, 0.0F, 0.0F }, 0.0);
+        intent.Observe(1, 0, { 0.0F, 0.0F, 0.0F }, 5.0);
+        CHECK(intent.Cell() == 1 && !intent.Armed() && !intent.Poll(5.0));
+        ArmDeparture(intent, 1, 2, 6.0);
+        intent.Observe(3, 0, { 0.0F, 0.0F, 0.0F }, 7.3);
+        CHECK(intent.Cell() == 3 && intent.Door() == 0 && !intent.Armed());
     }
 
     void TestDepartureRejectsStaleRepliesAndExpires()
@@ -526,14 +572,87 @@ namespace
         CHECK(fresh && fresh != old);
         CHECK(!intent.Complete(*old, 1, 2, 4, EnvironmentClass::Exposed, 4.3));
         CHECK(intent.Complete(*fresh, 1, 2, 4, EnvironmentClass::Exposed, 4.3));
-        intent.Observe(1, 2, 2.0F, 6.9);
+        for (double now : { 4.8, 5.4, 6.0, 6.6, 6.9 }) intent.Observe(1, 2, { 2.0F, 0.0F, 0.0F }, now);
         CHECK(!intent.Active(6.9)); // An approach alone never renews environment evidence.
         const auto late = intent.Poll(6.9);
         CHECK(late);
         CHECK(!intent.Complete(*late, 1, 2, 4, EnvironmentClass::Exposed, 9.0));
-        intent.Observe(1, 3, 2.0F, 9.1);
+        intent.Observe(1, 3, { 2.0F, 0.0F, 0.0F }, 9.1);
         CHECK(!intent.Active(9.1) && !intent.Armed()); // A new door restarts the approach.
         CHECK(!intent.Complete(*late, 1, 2, 4, EnvironmentClass::Exposed, 9.2));
+    }
+
+    void TestDepartureRejectsPassingBesideExit()
+    {
+        for (const float side : { -2.0F, -1.0F, 1.0F, 2.0F }) {
+            DepartureIntent intent;
+            for (int step = 0; step <= 20; ++step) {
+                // Range falls below three metres, but this path misses the
+                // doorway. It must never even request destination/LOS evidence.
+                const double now = step * 0.2;
+                intent.Observe(1, 2, { 5.0F - step * 0.5F, side, 0.0F }, now);
+                CHECK(!intent.Armed() && !intent.Poll(now) && !intent.Active(now));
+            }
+        }
+    }
+
+    void TestDepartureAcceptsDiagonalApproachWithoutFacingInput()
+    {
+        DepartureIntent intent;
+        intent.Observe(1, 2, { 3.6F, 4.8F, 0.0F }, 0.0);
+        intent.Observe(1, 2, { 2.4F, 3.2F, 0.0F }, 0.6);
+        intent.Observe(1, 2, { 1.2F, 1.6F, 0.0F }, 1.2);
+        CHECK(intent.Armed());
+        const auto token = intent.Poll(1.2);
+        CHECK(token && intent.Complete(*token, 1, 2, 4, EnvironmentClass::Exposed, 1.3));
+        CHECK(intent.Active(1.3));
+    }
+
+    void TestDepartureTurningAwayRejectsPendingClearance()
+    {
+        for (const bool confirmed : { false, true }) {
+            DepartureIntent intent;
+            ArmDeparture(intent, 1, 2, 0.0);
+            const auto token = intent.Poll(1.2);
+            CHECK(token);
+            if (confirmed) CHECK(intent.Complete(*token, 1, 2, 4, EnvironmentClass::Exposed, 1.3));
+            intent.Observe(1, 2, { 2.0F, 0.6F, 0.0F }, 1.4);
+            CHECK(!intent.Armed() && !intent.Active(1.4));
+            CHECK(!intent.Complete(*token, 1, 2, 4, EnvironmentClass::Exposed, 1.5));
+            CHECK(!intent.Poll(1.5));
+        }
+    }
+
+    void TestDepartureStopAndSamplingGapCannotEarnApproach()
+    {
+        DepartureIntent intent;
+        intent.Observe(1, 2, { 5.0F, 0.0F, 0.0F }, 0.0);
+        intent.Observe(1, 2, { 3.0F, 0.0F, 0.0F }, 0.6);
+        for (int step = 1; step <= 10; ++step) intent.Observe(1, 2, { 3.0F, 0.0F, 0.0F }, 0.6 + step * 0.2);
+        CHECK(!intent.Armed()); // An unfinished approach cannot mature while idle.
+        intent.Observe(1, 2, { 2.0F, 0.0F, 0.0F }, 5.0);
+        CHECK(!intent.Armed() && !intent.Poll(5.0)); // Do not bridge a paused sampler.
+    }
+
+    void TestDepartureDeniedClearanceFailsClosed()
+    {
+        DepartureIntent intent;
+        ArmDeparture(intent, 1, 2, 0.0);
+        const auto blocked = intent.Poll(1.2);
+        CHECK(blocked);
+        // An inaccessible/occluded Papyrus reply produces no destination.
+        CHECK(intent.Complete(*blocked, 1, 2, 0, EnvironmentClass::Unknown, 1.3));
+        CHECK(!intent.Active(1.3));
+        intent.Observe(1, 2, { 2.0F, 0.0F, 0.0F }, 1.6);
+        intent.Observe(1, 2, { 2.0F, 0.0F, 0.0F }, 2.2);
+        const auto clear = intent.Poll(2.2);
+        CHECK(clear && intent.Complete(*clear, 1, 2, 4, EnvironmentClass::Exposed, 2.3));
+        CHECK(intent.Active(2.3));
+        intent.Observe(1, 2, { 2.0F, 0.0F, 0.0F }, 2.8);
+        intent.Observe(1, 2, { 2.0F, 0.0F, 0.0F }, 3.4);
+        const auto obstructed = intent.Poll(3.4);
+        CHECK(obstructed && intent.Complete(*obstructed, 1, 2, 0, EnvironmentClass::Unknown, 3.5));
+        CHECK(!intent.Active(3.5)); // Refresh revokes previous clear evidence.
     }
 
     void TestDepartureActivationIsBoundedAndCellScoped()
@@ -544,12 +663,12 @@ namespace
         CHECK(token);
         CHECK(intent.Complete(*token, 1, 2, 4, EnvironmentClass::Exposed, 2.3));
         intent.Activate(1, 2, 2.4);
-        intent.Observe(1, 0, 0.0F, 20.0);
+        intent.Observe(1, 0, { 0.0F, 0.0F, 0.0F }, 20.0);
         intent.Activate(1, 2, 20.0);
         CHECK(intent.Active(20.0));
         CHECK(!intent.Poll(20.0));
         CHECK(!intent.Active(32.5));
-        intent.Observe(4, 0, 0.0F, 33.0);
+        intent.Observe(4, 0, { 0.0F, 0.0F, 0.0F }, 33.0);
         CHECK(!intent.Active(33.0) && intent.Door() == 0);
     }
 
@@ -577,7 +696,7 @@ namespace
             protocol.Tick(Ctx(2.0));
             CHECK(protocol.GetStatus().sceneHandle == seal);
             CHECK(protocol.GetStatus().active && !protocol.GetStatus().pending);
-            CHECK(runtime.events == events); // No stop, prop swap, or hair reset at aim loss.
+            CHECK(runtime.events == events); // No stop, prop swap, or hair reset on withdrawal.
             CHECK(runtime.visualSealed == commit && !runtime.stowedHelmetVisible);
 
             protocol.OnCue(seal, "suitprotocol.transition.commit");
@@ -3313,6 +3432,146 @@ namespace
         CHECK(sawCloneRow);
     }
 
+    void TestAirlockRequiresOutwardActivationAndOccupancy()
+    {
+        AirlockCycle cycle;
+        CHECK(!cycle.Poll(0)); // Merely approaching/passing never starts it.
+        CHECK(!cycle.Activate(1, 3, false, 0)); // Inbound from vacuum.
+        auto query = cycle.Activate(1, 3, true, 0).value();
+        AirlockSnapshot sample{ 2, 3, 0, 1, 3, false };
+        CHECK(cycle.Complete(query.token, 1, sample, EnvironmentClass::Exposed, true, true, 0.1));
+        CHECK(!cycle.Active(0.1)); // Behind the chamber wall/outside trigger.
+        query = cycle.Activate(1, 4, true, 0.2).value();
+        sample.inChamber = true;
+        cycle.Complete(query.token, 1, sample, EnvironmentClass::Exposed, true, true, 0.3);
+        CHECK(!cycle.Active(0.3)); // Inner door or unrelated reference.
+        for (const auto environment : { EnvironmentClass::Unknown, EnvironmentClass::Breathable }) {
+            query = cycle.Activate(1, 3, true, 0.4).value();
+            cycle.Complete(query.token, 1, sample, environment, true, true, 0.5);
+            CHECK(!cycle.Active(0.5));
+        }
+    }
+
+    void TestAirlockPairedActivationRepliesAreIndependent()
+    {
+        for (const bool innerFirst : { true, false }) {
+            AirlockCycle cycle;
+            const auto inner = cycle.Activate(1, 4, true, 0).value();
+            const auto outer = cycle.Activate(1, 3, true, 0).value();
+            CHECK(inner.token != outer.token);
+            CHECK(!cycle.Activate(1, 3, true, 0.1));
+            const AirlockSnapshot sample{ 2, 3, 0, 4, 3, true };
+            if (innerFirst) {
+                CHECK(cycle.Complete(inner.token, 1, {}, EnvironmentClass::Unknown, true, true, 0.1));
+                CHECK(!cycle.Active(0.1));
+            }
+            CHECK(cycle.Complete(outer.token, 1, sample, EnvironmentClass::Exposed, true, true, 0.2));
+            CHECK(cycle.Active(0.2));
+            CHECK(!cycle.Complete(inner.token, 1, {}, EnvironmentClass::Unknown, true, true, 0.3));
+            CHECK(cycle.Active(0.3));
+        }
+        AirlockCycle cycle;
+        for (std::uint32_t door = 1; door <= 4; ++door) CHECK(cycle.Activate(1, door, true, 0).has_value());
+        CHECK(!cycle.Activate(1, 5, true, 0.1));
+        CHECK(cycle.Activate(1, 5, true, 2.1).has_value());
+    }
+
+    void TestAirlockHoldsCycleUntilConfirmedReturn()
+    {
+        AirlockCycle cycle;
+        auto query = cycle.Activate(1, 3, true, 0).value();
+        AirlockSnapshot sample{ 2, 3, 9, 1, 3, true };
+        cycle.Complete(query.token, 1, sample, EnvironmentClass::Exposed, true, true, 0.1);
+        CHECK(cycle.Active(0.1));
+        CHECK(cycle.Companion() == 9);
+        CHECK(!cycle.Activate(1, 8, true, 0.2));
+        query = cycle.Poll(0.4).value();
+        sample.insideState = 4;
+        cycle.Complete(query.token, 1, sample, EnvironmentClass::Exposed, true, true, 0.5);
+        CHECK(cycle.Active(0.5) && cycle.Progress());
+        query = cycle.Poll(0.8).value();
+        sample.insideState = 3; // Both closed is not proof of breathable return.
+        cycle.Complete(query.token, 1, sample, EnvironmentClass::Exposed, true, true, 0.9);
+        CHECK(cycle.Active(0.9));
+        query = cycle.Poll(1.2).value();
+        sample.outsideState = 2;
+        cycle.Complete(query.token, 1, sample, EnvironmentClass::Exposed, false, false, 1.3);
+        CHECK(cycle.Active(1.3));
+        query = cycle.Poll(1.6).value();
+        sample.insideState = 2; sample.outsideState = 3;
+        cycle.Complete(query.token, 1, sample, EnvironmentClass::Exposed, false, false, 1.7);
+        CHECK(cycle.Active(1.7)); // Wait for vanilla's inside/safety evidence.
+        query = cycle.Poll(2.0).value();
+        cycle.Complete(query.token, 1, sample, EnvironmentClass::Exposed, true, true, 2.1);
+        CHECK(!cycle.Active(2.1));
+    }
+
+    void TestAirlockRejectsStaleRepliesAndBoundsHolds()
+    {
+        AirlockCycle cycle;
+        auto query = cycle.Activate(1, 3, true, 0).value();
+        AirlockSnapshot sample{ 2, 3, 0, 4, 3, true };
+        CHECK(!cycle.Complete(query.token, 2, sample, EnvironmentClass::Exposed, true, true, 0.1));
+        cycle.Reset();
+        CHECK(!cycle.Complete(query.token, 1, sample, EnvironmentClass::Exposed, true, true, 0.1));
+        auto next = cycle.Activate(1, 3, true, 0.2).value();
+        CHECK(next.token != query.token);
+        cycle.Complete(next.token, 1, sample, EnvironmentClass::Exposed, true, true, 0.3);
+        CHECK(cycle.Active(0.3));
+        CHECK(!cycle.Active(3.3)); // Lost Papyrus polling expires.
+        cycle.Observe(1, true, 3.3);
+        CHECK(cycle.Volume() == 0);
+        query = cycle.Activate(1, 3, true, 4).value();
+        cycle.Complete(query.token, 1, sample, EnvironmentClass::Exposed, true, true, 4.1);
+        cycle.Observe(2, true, 4.2);
+        CHECK(!cycle.Active(4.2));
+        query = cycle.Activate(2, 3, true, 5).value();
+        cycle.Complete(query.token, 2, sample, EnvironmentClass::Exposed, true, true, 5.1);
+        cycle.Observe(2, false, 5.2);
+        CHECK(!cycle.Active(5.2));
+        query = cycle.Activate(2, 3, true, 6).value();
+        cycle.Complete(query.token, 2, sample, EnvironmentClass::Exposed, true, true, 6.1);
+        for (double now = 7; now < 66; ++now) {
+            query = cycle.Poll(now).value();
+            cycle.Complete(query.token, 2, sample, EnvironmentClass::Exposed, false, false, now + 0.1);
+        }
+        CHECK(!cycle.Active(66.1)); // Even a stuck door cannot hold forever.
+    }
+
+    void TestAirlockRejectedRequestAndExteriorHandoff()
+    {
+        AirlockCycle cycle;
+        auto query = cycle.Activate(1, 3, true, 0).value();
+        AirlockSnapshot sample{ 2, 3, 0, 1, 3, true };
+        cycle.Complete(query.token, 1, sample, EnvironmentClass::Exposed, true, true, 0.1);
+        for (double now = 1; now < 5; ++now) {
+            query = cycle.Poll(now).value();
+            cycle.Complete(query.token, 1, sample, EnvironmentClass::Exposed, true, true, now + 0.1);
+            if (now >= 3) break;
+        }
+        CHECK(!cycle.Active(3.1));
+        query = cycle.Activate(1, 3, true, 5).value();
+        sample.insideState = 4;
+        cycle.Complete(query.token, 1, sample, EnvironmentClass::Exposed, true, true, 5.1);
+        query = cycle.Poll(6).value();
+        sample.inChamber = false; sample.insideState = 3; sample.outsideState = 1;
+        cycle.Complete(query.token, 1, sample, EnvironmentClass::Exposed, false, false, 6.1);
+        CHECK(!cycle.Active(6.1)); // Actual exposure policy takes over.
+    }
+
+    void TestAirlockInteriorOverridesExteriorButNotExplicitSafety()
+    {
+        auto evidence = EnvironmentEvidence{ .notSealedEnvironment = true, .exterior = true,
+            .breathablePlanetAtmosphere = false, .sealedAirlockInterior = true };
+        CHECK(ClassifyEnvironment(evidence).environment == EnvironmentClass::Breathable);
+        CHECK(ClassifyEnvironment(evidence).source == EnvironmentSource::AirlockInterior);
+        evidence.explicitReport = EnvironmentClass::Exposed;
+        CHECK(ClassifyEnvironment(evidence).environment == EnvironmentClass::Exposed);
+        evidence.explicitReport.reset();
+        evidence.sealedAirlockInterior = false;
+        CHECK(ClassifyEnvironment(evidence).environment == EnvironmentClass::Exposed);
+    }
+
     void TestEnvironmentClassifierIsConservative()
     {
         auto classified = ClassifyEnvironment({});
@@ -4769,6 +5028,12 @@ namespace
 
 int main()
 {
+    Run("TestAirlockRequiresOutwardActivationAndOccupancy", TestAirlockRequiresOutwardActivationAndOccupancy);
+    Run("TestAirlockPairedActivationRepliesAreIndependent", TestAirlockPairedActivationRepliesAreIndependent);
+    Run("TestAirlockHoldsCycleUntilConfirmedReturn", TestAirlockHoldsCycleUntilConfirmedReturn);
+    Run("TestAirlockRejectsStaleRepliesAndBoundsHolds", TestAirlockRejectsStaleRepliesAndBoundsHolds);
+    Run("TestAirlockRejectedRequestAndExteriorHandoff", TestAirlockRejectedRequestAndExteriorHandoff);
+    Run("TestAirlockInteriorOverridesExteriorButNotExplicitSafety", TestAirlockInteriorOverridesExteriorButNotExplicitSafety);
     Run("TestHelmetPreferenceSurvivesArrivalRoundTrip", TestHelmetPreferenceSurvivesArrivalRoundTrip);
     Run("TestCompanionSuitOwnershipAndInterruptedRestoration", TestCompanionSuitOwnershipAndInterruptedRestoration);
     Run("TestHelmetPresentationSaveAndExternalOwnership", TestHelmetPresentationSaveAndExternalOwnership);
@@ -4794,7 +5059,14 @@ int main()
     Run("TestAutomaticUnsealWaitsForDwell", TestAutomaticUnsealWaitsForDwell);
     Run("TestAnticipatedExposureUsesNormalAnimation", TestAnticipatedExposureUsesNormalAnimation);
     Run("TestDepartureRequiresApproachAndConfirmedExposure", TestDepartureRequiresApproachAndConfirmedExposure);
-    Run("TestDepartureArmingTracksFarthestPointAndHolds", TestDepartureArmingTracksFarthestPointAndHolds);
+    Run("TestDepartureRequiresSustainedApproachAndAllowsSmallStepBack", TestDepartureRequiresSustainedApproachAndAllowsSmallStepBack);
+    Run("TestDepartureRetreatRequiresFreshApproachAndEvidence", TestDepartureRetreatRequiresFreshApproachAndEvidence);
+    Run("TestDepartureNoCandidateRetainsCellAndCannotArm", TestDepartureNoCandidateRetainsCellAndCannotArm);
+    Run("TestDepartureRejectsPassingBesideExit", TestDepartureRejectsPassingBesideExit);
+    Run("TestDepartureAcceptsDiagonalApproachWithoutFacingInput", TestDepartureAcceptsDiagonalApproachWithoutFacingInput);
+    Run("TestDepartureTurningAwayRejectsPendingClearance", TestDepartureTurningAwayRejectsPendingClearance);
+    Run("TestDepartureStopAndSamplingGapCannotEarnApproach", TestDepartureStopAndSamplingGapCannotEarnApproach);
+    Run("TestDepartureDeniedClearanceFailsClosed", TestDepartureDeniedClearanceFailsClosed);
     Run("TestDepartureRejectsStaleRepliesAndExpires", TestDepartureRejectsStaleRepliesAndExpires);
     Run("TestDepartureActivationIsBoundedAndCellScoped", TestDepartureActivationIsBoundedAndCellScoped);
     Run("TestCancelDepartureFinishesMotionBeforeIndoorRemoval", TestCancelDepartureFinishesMotionBeforeIndoorRemoval);

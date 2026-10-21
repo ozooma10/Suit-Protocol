@@ -25,6 +25,14 @@ function Cell([uint32]$id) {
 }
 function Record([string]$name) { $result.checks += $name; Write-Host "PASS: $name" }
 function Capture([string]$name) { $null = Save-Capture ($attempt + '-' + $name) }
+function WithdrawExit {
+    Command 'cgf "SuitProtocolDepartureTest.Position" 5.0'
+    Start-Sleep -Milliseconds 1200
+}
+function ApproachExit {
+    WithdrawExit
+    Command 'cgf "SuitProtocolDepartureTest.Approach"'
+}
 function BothUnsealed {
     Player 'state phase=UNSEALED stable=UNSEALED desired=UNSEALED .*active=false'
     Sarah 'phase=0 desired=0 scene=0 hold=0 loaded=true .*automatic=true'
@@ -63,15 +71,21 @@ try {
     BothUnsealed
 
     Command '002B3BC7.lock 100'
-    Command 'player.setangle z 300'
+    ApproachExit
     Start-Sleep -Seconds 2
-    Player '\[DepartureDump\].*eligible=00000000.*active=false'
+    Player '\[DepartureDump\].*active=false'
     BothUnsealed
     $line = @(Get-Content -LiteralPath $log).Count
     Command '002B3BC7.unlock'
     Record 'locked-exit-does-not-seal'
 
-    Player '\[DepartureDump\] target=002B3BC7 eligible=002B3BC7 .*active=true'
+    WithdrawExit
+    Start-Sleep -Seconds 2
+    Player '\[DepartureDump\] nearby=002B3BC7 .*armed=false active=false'
+    BothUnsealed
+    Record 'standing-near-exit-does-not-seal'
+    ApproachExit
+    Player '\[DepartureDump\] nearby=002B3BC7 .*active=true'
     BothSealed
     $evidence = Since $line
     foreach ($actor in @('00000014','00005986')) {
@@ -80,30 +94,36 @@ try {
     CheckStartGap $evidence 'stowed_to_head' 'departure'
     Cell 0x2B3DA2
     Capture 'departure-both-sealed-before-activation'
-    Record 'confirmed-exterior-seals-both-actors-before-activation'
+    Record 'approach-without-targeting-seals-both-actors-before-activation'
+
+    Command 'player.setangle z 90'
+    Start-Sleep -Seconds 2
+    Player '\[DepartureDump\] nearby=002B3BC7 .*active=true'
+    BothSealed
+    Record 'camera-turn-does-not-cancel-departure'
 
     $removalLine = @(Get-Content -LiteralPath $log).Count
-    Command 'player.setangle z 180'
+    WithdrawExit
     BothUnsealed
     CheckStartGap (Since $removalLine) 'head_to_stowed' 'cancelAfterSeal'
     Player '\[DepartureDump\].*active=false'
-    Record 'looking-away-restores-indoor-policy'
+    Record 'walking-away-restores-indoor-policy'
 
     # Cancel before Sarah's delay expires. The player's original scene must
-    # survive aim loss, while Sarah should never start the withdrawn motion.
+    # survive retreat, while Sarah should never start the withdrawn motion.
     $earlyLine = @(Get-Content -LiteralPath $log).Count
-    Command 'player.setangle z 300'
+    ApproachExit
     Player 'active target=SEALED reason=ANTICIPATED_EXPOSURE'
     $playerStart = [regex]::Match((Since $earlyLine), 'OSF scene .*stowed_to_head.*handle 0x([0-9a-f]+) actor=00000014')
     if (-not $playerStart.Success) { throw 'Player sealing scene was not observed before early cancellation.' }
     $playerHandle = [Convert]::ToInt32($playerStart.Groups[1].Value, 16)
-    Command 'player.setangle z 180'
+    WithdrawExit
     $null = Wait-Observed 'both actors withdrew early departure intent' { Since $earlyLine } {
         param($s) $s -match '\[Departure\] player anticipation released' -and
             $s -match '\[Departure\] companion 00005986 anticipation released'
     } 4
     if ((Dump) -notmatch ('active handle=' + $playerHandle + ' committed=')) {
-        throw 'Player sealing scene did not survive early aim loss (or the observation window was missed).'
+        throw 'Player sealing scene did not survive early retreat (or the observation window was missed).'
     }
     BothUnsealed
     $earlyEvidence = Since $earlyLine
@@ -117,7 +137,7 @@ try {
     Record 'early-cancel-preserves-player-motion-and-withdraws-queued-companion'
 
     $cancelLine = @(Get-Content -LiteralPath $log).Count
-    Command 'player.setangle z 300'
+    ApproachExit
     Player 'active target=SEALED reason=ANTICIPATED_EXPOSURE'
     $bothStarts = Wait-Observed 'both staggered sealing scenes started' { Since $cancelLine } {
         param($s) $s -match 'OSF scene .*stowed_to_head.*actor=00000014' -and
@@ -127,7 +147,7 @@ try {
     $sealHandles = @{}
     foreach ($start in $starts) { $sealHandles[$start.Groups[2].Value] = [Convert]::ToInt32($start.Groups[1].Value, 16) }
     if ($sealHandles.Count -ne 2) { throw 'Both sealing scene handles must be observed before cancellation.' }
-    Command 'player.setangle z 180'
+    WithdrawExit
     $null = Wait-Observed 'both actors withdrew departure intent' { Since $cancelLine } {
         param($s) $s -match '\[Departure\] player anticipation released' -and
             $s -match '\[Departure\] companion 00005986 anticipation released'
@@ -136,7 +156,7 @@ try {
     # case covers its active handle; Sarah's original scene must still survive.
     $sarahDuringCancel = Dump 'Companion'
     if ($sarahDuringCancel -notmatch ('phase=1 desired=1 scene=' + $sealHandles['00005986'] + ' hold=0')) {
-        throw 'Sarah sealing scene did not survive aim loss (or the observation window was missed).'
+        throw 'Sarah sealing scene did not survive retreat (or the observation window was missed).'
     }
     BothUnsealed
     $cancelEvidence = Since $cancelLine
@@ -153,16 +173,16 @@ try {
     Command 'cgf "OSFSettings.SetEnum" "osf.suit-protocol" "mode" "manual"'
     Player 'mode=MANUAL'
     Sarah 'no live session; saved binding 00000000'
-    Command 'player.setangle z 300'
+    ApproachExit
     Start-Sleep -Seconds 2
     Player '\[DepartureDump\].*active=false'
     Player 'state phase=UNSEALED stable=UNSEALED desired=UNSEALED .*mode=MANUAL'
-    Command 'player.setangle z 180'
+    WithdrawExit
     Command 'cgf "OSFSettings.SetEnum" "osf.suit-protocol" "mode" "follow_game"'
     BothUnsealed
     Record 'manual-mode-releases-and-disables-anticipation'
 
-    Command 'player.setangle z 300'
+    ApproachExit
     Player '\[DepartureDump\].*active=true'
     BothSealed
     $line = @(Get-Content -LiteralPath $log).Count
@@ -176,7 +196,7 @@ try {
 
     Command '002DC7E0.activate player'
     Cell 0x2B3DA2
-    Command 'player.setangle z 180'
+    WithdrawExit
     BothUnsealed
     Capture 'departure-return-indoors'
     Record 'return-indoors-resumes-ordinary-arrival'
