@@ -529,7 +529,7 @@ namespace SuitProtocol
         }
         if (command.action == CompanionAction::Release) {
             m_suppressedCompanion = command.actorID;
-            m_companion->RequestRelease();
+            m_companion->RequestRelease(true);
         }
         else m_companion->RequestState(command.sealed);
     }
@@ -581,7 +581,8 @@ namespace SuitProtocol
         }
         m_companion->Tick(nowSeconds, loading || (m_companion->Automatic() && awaitingRoster), animationAvailable, m_arrivalStagger);
         if (m_companion->ReleaseComplete()) {
-            if (m_companion->Automatic() && target == m_companion->ActorFormID()) m_suppressedCompanion = target;
+            if (m_companion->Automatic() && m_companion->SuppressAutomaticRebind() && target == m_companion->ActorFormID())
+                m_suppressedCompanion = target;
             m_companionActorID.store(0, std::memory_order_release);
             m_companion.reset();
             m_companionLookupCountdown = 0;

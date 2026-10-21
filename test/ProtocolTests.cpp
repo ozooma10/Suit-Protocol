@@ -3028,6 +3028,7 @@ namespace
         // No loading frames ran while a door transition blocked the drain.
         CHECK(followers.Target(20) == 0);
         CHECK(followers.AwaitingRoster(20, true, false));
+        CHECK(followers.Complete(*followers.Poll(21), 0, FollowerState::Unavailable, 21));
         CHECK(followers.AwaitingRoster(24.9, true, false));
         CHECK(!followers.AwaitingRoster(25, true, false));
         CHECK(!followers.AwaitingRoster(26, true, false)); // No indefinite renewal.

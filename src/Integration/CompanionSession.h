@@ -21,8 +21,11 @@ namespace SuitProtocol
         void EquipmentChanged();
         void OnSceneEvent(const OSF::API::OSFSceneEvent& event);
         void ApplySettings(const LiveSettings& settings);
-        void RequestRelease() { m_releasing = true; }
+        // Selection/settings cleanup may enroll again once restored. Explicit
+        // release and native presentation conflicts suppress reacquisition.
+        void RequestRelease(bool suppressRebind = false) { m_releasing = true; m_suppressRebind = suppressRebind; }
         bool ReleaseComplete() const { return m_released; }
+        bool SuppressAutomaticRebind() const { return m_suppressRebind; }
         bool Automatic() const { return m_automatic; }
         void DiscardRetiredWorld();
         std::uint32_t ActorFormID() const { return m_runtime.ActorFormID(); }
@@ -43,6 +46,7 @@ namespace SuitProtocol
         bool m_needsReconcile{ true };
         bool m_unavailable{};
         bool m_releasing{};
+        bool m_suppressRebind{ true };
         bool m_released{};
     };
 }
