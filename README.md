@@ -149,10 +149,10 @@ the existing profile and mod-manager metadata. Packaging is documented in
 
 An opt-in [one-companion prototype](docs/COMPANION_IMPLEMENTATION.md) adds explicit
 actor binding and independent manual requests through diagnostic natives. It is
-not enabled automatically. The [visibility retest](docs/COMPANION_VISIBILITY_ACCEPTANCE.md)
-confirms indoor worn-helmet endpoints and actor isolation/recovery, with a remaining
-worn/held overlap during removal. Automatic companion arrivals and departures are
-not implemented yet.
+not enabled automatically. The [handoff retest](docs/COMPANION_HELMET_HANDOFF.md)
+confirms Sarah's indoor helmet, sampled removal/replacement transitions and
+actor isolation/recovery. Automatic companion arrivals and departures are not
+implemented yet.
 
 Console equivalents (close the console to let queued gameplay work run):
 

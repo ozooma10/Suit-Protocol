@@ -1,5 +1,9 @@
 # Companion visibility retest — 2026-10-20
 
+Historical indoor-visibility result below. The later
+[native handoff fix and retest](COMPANION_HELMET_HANDOFF.md) resolves the overlap
+and records the currently deployed candidate.
+
 The indoor worn-helmet endpoint is fixed. **Seven state/lifecycle scenario groups
 pass; full motion visual acceptance remains open.** The removal capture shows a
 brief overlap of the worn helmet and the lifted prop. Do not count successful

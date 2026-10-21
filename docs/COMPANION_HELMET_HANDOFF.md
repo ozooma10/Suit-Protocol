@@ -45,20 +45,47 @@ repository's `build/companion-acceptance/native-apparel-*.txt`.
 
 ## Validation
 
-MSVC releasedbg build and core tests passed. Deployment verified matching DLLs:
+Implementation slices: `32d7ce3` adds the native handoff; `2f61286` restricts it
+to helmet/headwear changes. Capture slices: `c2044be`, `83170b1`.
+MSVC releasedbg build and core tests passed. The narrowed adapter was rebuilt,
+deployed with Starfield stopped, and exercised in a fresh private session.
+Built/installed DLL SHA-256:
+`A82681CF802D6714897BB5242141301A2958FF8209E3173946F1D93D0FBBB66C`.
+
+Accepted run: `build/companion-acceptance/artifacts/20261021-013016-916-SuitCompanion`.
+All seven companion state/lifecycle groups passed: exposed refusal, Sarah's
+cycle, concurrent player motion, independent release, motion save/load/release,
+equipment interruption, and native/external hiding. The original save and
+sidecar hashes stayed unchanged. The owned game exited normally and its
+temporary profile/mods were cleaned up.
+
+The two `sarah-*-motion.json` receipts each contain 16 background frames spanning
+about 2.446 seconds. Inspected full images and cropped contact sheets show:
+
+- Removal: seated helmet in frames 1–2, one lifted helmet and uncovered head
+  from frame 3, then lowering. Sarah's suit stays visible; no duplicate shell.
+- Replacement: one raised helmet, hair fading during seating, then the seated
+  helmet and hands withdrawing. No visible duplicate or missing helmet.
+- `motion-load-helmet-restored.png` and `force-hide-rebound-helmet.png`: full
+  suit, pack and worn helmet after recovery. `final-native-outfit.png`: restored
+  civilian clothes and hair after release.
+- A repeated post-recovery removal also preserves the suit and shows one helmet.
+  The subsequent replacement walks toward the right edge; its clipped frames
+  are excluded from full handoff acceptance.
+
+At the handoff the logged native mask changes `7 -> 15 -> 7` (hex). Full outfit
+transitions such as `18 -> 7` and `7 -> 18` are explicitly left to vanilla.
+`companion-regression.json` records state results and the separate visual review.
+This is sampled rear-view acceptance for Sarah's Constellation equipment;
+every-frame/all-angle clearance, broader equipment, audio and unloaded release
+are not qualified. Automatic follower enrollment is still unimplemented.
+
+Rejected earlier run: `20261021-011026-794-SuitCompanion`, DLL
 `8980C71236029DF3F297F21308741E78786CB1CC782698889FDBCA64052B7EA0`.
+Its seven state groups passed and removal overlap disappeared, but a later
+replacement capture exposed missing suit geometry. Its visual review and final
+report are marked failed; it is not the deployed accepted candidate.
 
-Private run: `build/companion-acceptance/artifacts/20261021-011026-794-SuitCompanion`.
-All seven companion state/lifecycle groups passed, including concurrent player
-motion, release, equipment interruption, external hiding and save/load. The
-original fixture and sidecar hashes stayed unchanged.
-
-The removal's 16-frame sequence spans the worn-to-held handoff: frames 1–3
-show the seated helmet; frames 4–16 show one lifted helmet and Sarah's uncovered
-head as hair fades back in. The former duplicate worn shell is absent.
-The native mask changes `7 -> 15` (hex) at the cue. Re-sealing returns it to `7`;
-release restores `18` and Sarah's civilian outfit.
-
-The first replacement burst began after seating; it proves the seated endpoint,
-not the replacement handoff. A targeted earlier capture is still needed.
-Frame sampling does not establish every rendered frame or all-angle clearance.
+The canonical native findings are in OSF RE's
+`tools/ghidra/context_repo/modules/gameplay.actor_equipment.json`, note
+"Native worn-apparel refresh for companion helmet handoffs".

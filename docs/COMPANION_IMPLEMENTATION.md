@@ -1,9 +1,9 @@
 # One-companion implementation
 
 2026-10-20: first opt-in native prototype. Builds and engine-free regressions pass.
-[Sarah/player retests](COMPANION_VISIBILITY_ACCEPTANCE.md) pass state isolation,
-recovery and indoor worn-helmet endpoints. A worn/held overlap during removal
-still blocks full motion visual acceptance.
+[Sarah/player retests](COMPANION_HELMET_HANDOFF.md) pass state isolation,
+recovery, indoor worn-helmet endpoints and sampled removal/replacement handoffs.
+Broader motion acceptance remains separate from this Sarah/Constellation fixture.
 
 ## Implemented
 
@@ -108,12 +108,12 @@ The first live run exposed a hidden worn helmet despite the reported sealed
 state indoors. The [visibility retest](COMPANION_VISIBILITY_ACCEPTANCE.md) records
 the updated build/hash and passing indoor endpoints, overlap, release, equipment
 interruption, motion-save recovery and external hiding. A mid-removal worn/held
-overlap remains visible. Exact fade timing, broad equipment replacement and
-unloaded release still need coverage.
+overlap found there is resolved by the [native handoff refresh](COMPANION_HELMET_HANDOFF.md),
+with full suit visibility verified after recovery. Every-frame/all-angle fade
+timing, broad equipment replacement and unloaded release still need coverage.
 Audio uses the existing scene's listener-relative sounds; companion spatial audio
 is not implemented.
 
-Next: resolve the native-worn to held-prop handoff and rerun motion acceptance. Then add
-active-follower discovery, waiting/dismissal lifecycle and independent automatic
+Next: add active-follower discovery, waiting/dismissal lifecycle and independent automatic
 environment observation. Shared ship arrival should stagger the two actors without
 blocking movement. Held dialogue and anticipatory departure remain later milestones.

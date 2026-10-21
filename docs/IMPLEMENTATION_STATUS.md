@@ -23,7 +23,10 @@ an indoor worn-helmet failure, retained in [initial acceptance](COMPANION_ACCEPT
 The follow-up holds and restores the companion's native suit-show value. Its
 [visibility retest](COMPANION_VISIBILITY_ACCEPTANCE.md) passes indoor endpoints,
 overlap, independent release, equipment cleanup, motion-save recovery and external
-hide handling. A worn/held overlap during removal still blocks full motion acceptance.
+hide handling. The [handoff fix and retest](COMPANION_HELMET_HANDOFF.md) resolves
+the worn/held overlap in sampled removal/replacement frames and verifies suit
+visibility after load and forced-hide recovery. Broader motion acceptance remains
+separate from this Sarah/Constellation fixture.
 The historical live results below do not qualify this new refactor.
 See [companion implementation](COMPANION_IMPLEMENTATION.md) for commands, lifecycle
 boundaries and the next milestones. Automatic follower discovery, shared ship
