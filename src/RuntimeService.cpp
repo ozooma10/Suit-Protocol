@@ -422,12 +422,13 @@ namespace SuitProtocol
                     if (current) HandleActivation(value);
                 } else if constexpr (std::is_same_v<T, DepartureReport>) {
                     if (current && value.cell == m_departure.Cell() && value.door == m_departure.Door()) {
-                        const auto environment = m_runtime->ProbeDepartureDestination(value.destination);
+                        const auto destination = value.accessible ? m_runtime->ProbeDepartureDestination(value.door) : StarfieldRuntime::DepartureDestination{};
                         const bool wasActive = m_departure.Active(NowSeconds());
-                        if (m_departure.Complete(value.token, value.cell, value.door, value.destination, environment, NowSeconds()) &&
-                            wasActive != m_departure.Active(NowSeconds())) {
-                            REX::INFO("[Departure] door={:08X} source={:08X} destination={:08X} environment={}",
-                                value.door, value.cell, value.destination, EnumName(environment, kEnvironmentNames));
+                        const bool firstReport = !m_departure.Reported();
+                        if (m_departure.Complete(value.token, value.cell, value.door, destination.cell, destination.environment, NowSeconds()) &&
+                            (firstReport || wasActive != m_departure.Active(NowSeconds()))) {
+                            REX::INFO("[Departure] door={:08X} source={:08X} destinationDoor={:08X} destination={:08X} environment={}",
+                                value.door, value.cell, destination.door, destination.cell, EnumName(destination.environment, kEnvironmentNames));
                         }
                     }
                 } else if constexpr (std::is_same_v<T, EnvironmentCommand>) {
@@ -628,6 +629,7 @@ namespace SuitProtocol
         m_runtime->InvalidateEquippedHelmet();
         REX::INFO("[Command] {}", origin == ReconcileOrigin::Load ? "LoadReconciliation" : "ForceReconciliation");
         m_protocol->Reconcile();
+        m_departure.Reset();
         ResetEnvironmentEvidence();
         ForgetVanillaDecision();
         m_activity.Reset();

@@ -57,8 +57,8 @@ namespace SuitProtocol
         void QueueCompanion(CompanionAction action, std::uint32_t actor, bool sealed = true);
         void QueueFollowerReport(std::int32_t token, std::uint32_t actor, FollowerState state)
         { Enqueue(FollowerReport{ token, actor, state }); }
-        void QueueDepartureReport(std::int32_t token, std::uint32_t cell, std::uint32_t door, std::uint32_t destination)
-        { Enqueue(DepartureReport{ token, cell, door, destination }); }
+        void QueueDepartureReport(std::int32_t token, std::uint32_t cell, std::uint32_t door, bool accessible)
+        { Enqueue(DepartureReport{ token, cell, door, accessible }); }
         Status GetStatus() const;
 
         RE::BSEventNotifyControl ProcessEvent(const RE::TESLoadGameEvent&, RE::BSTEventSource<RE::TESLoadGameEvent>*) override;
@@ -74,7 +74,7 @@ namespace SuitProtocol
         struct CompanionCommand { CompanionAction action; std::uint32_t actorID; bool sealed; };
         struct FollowerReport { std::int32_t token; std::uint32_t actorID; FollowerState state; };
         struct ActivationCommand { std::uint32_t formID; };
-        struct DepartureReport { std::int32_t token; std::uint32_t cell, door, destination; };
+        struct DepartureReport { std::int32_t token; std::uint32_t cell, door; bool accessible; };
         struct ReconcileCommand { ReconcileOrigin origin; };
         using Command = std::variant<Request, EnvironmentCommand, InterruptCommand, ApplySettingsCommand, EquipmentCommand,
             ActivationCommand, DepartureReport, ReconcileCommand, CompanionCommand, FollowerReport, Action>;

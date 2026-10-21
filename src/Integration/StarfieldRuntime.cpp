@@ -633,23 +633,42 @@ namespace SuitProtocol
         return result;
     }
 
-    EnvironmentClass StarfieldRuntime::ProbeDepartureDestination(std::uint32_t cellID) const
+    StarfieldRuntime::DepartureDestination StarfieldRuntime::ProbeDepartureDestination(std::uint32_t doorID) const
     {
-        auto* cell = LookupForm<RE::TESObjectCELL>(cellID);
+        auto* source = LookupForm<RE::TESObjectREFR>(doorID);
+        const auto* extra = source && source->extraDataList ? source->extraDataList->GetByType(RE::ExtraDataType::kTeleport) : nullptr;
+        std::uintptr_t data{};
+        std::uint32_t rawHandle{};
+        // 1.16.244 GetTeleportCell (RVA 2075100 -> 2CDFD0) reads
+        // ExtraTeleport+18 -> data+8 ObjectRefHandle. Verified live against the
+        // Cydonia door pair. Papyrus returns null when the target is unloaded.
+        if (!extra || !Read::Pointer(reinterpret_cast<std::uintptr_t>(extra) + 0x18, data) || !data ||
+            !Read::U32(data + 8, rawHandle) || !rawHandle) return {};
+        RE::BSPointerHandle<RE::TESObjectREFR> handle;
+        static_assert(sizeof(handle) == sizeof(rawHandle));
+        std::memcpy(std::addressof(handle), std::addressof(rawHandle), sizeof(rawHandle));
+        const auto reference = handle.get();
+        if (!reference) return {};
+        auto* cell = reference->parentCell;
+        if (!cell && reference->extraDataList) {
+            // Native persistent-cell fallback (RVA 512F00): extra type 0B,
+            // cell pointer at +18. Never load a destination just to inspect it.
+            const auto* persistent = reference->extraDataList->GetByType(RE::ExtraDataType::kPersistentCell);
+            std::uintptr_t pointer{};
+            std::uint32_t form{};
+            if (persistent && Read::Pointer(reinterpret_cast<std::uintptr_t>(persistent) + 0x18, pointer) && pointer &&
+                Read::U32(pointer + 0x28, form)) {
+                auto* resolved = LookupForm<RE::TESObjectCELL>(form);
+                if (reinterpret_cast<std::uintptr_t>(resolved) == pointer) cell = resolved;
+            }
+        }
+        DepartureDestination result{ .door = reference->formID, .cell = cell ? cell->formID : 0 };
         auto* atmosphere = m_breathableAtmosphereCondition ? m_breathableAtmosphereCondition->conditions.head : nullptr;
-        if (!cell || !cell->IsExterior() || !atmosphere) return EnvironmentClass::Unknown;
-        // Evaluate in the destination, never infer its atmosphere from the
-        // departure interior's planet. Unavailable cell references mean unknown.
-        RE::NiPointer<RE::TESObjectREFR> reference;
-        cell->ForEachReference([&](const RE::NiPointer<RE::TESObjectREFR>& ref) {
-            if (ref->parentCell != cell) return RE::BSContainer::ForEachResult::kContinue;
-            reference = ref;
-            return RE::BSContainer::ForEachResult::kStop;
-        });
-        if (!reference) return EnvironmentClass::Unknown;
+        if (!cell || !cell->IsExterior() || !atmosphere) return result;
         if (HasKeywordInLocationHierarchy(ResolveCurrentLocation(reference.get()), m_notSealedEnvironmentKeyword))
-            return EnvironmentClass::Exposed;
-        return EvaluateFor(*atmosphere, reference.get()) ? EnvironmentClass::Breathable : EnvironmentClass::Exposed;
+            result.environment = EnvironmentClass::Exposed;
+        else result.environment = EvaluateFor(*atmosphere, reference.get()) ? EnvironmentClass::Breathable : EnvironmentClass::Exposed;
+        return result;
     }
 
     void StarfieldRuntime::LogEnvironmentDiagnostics(const EnvironmentProbe& probe) const

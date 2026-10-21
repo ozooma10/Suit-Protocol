@@ -13,6 +13,7 @@ namespace SuitProtocol
         {
             m_cell = m_door = m_destination = 0;
             m_pending = 0;
+            m_reported = false;
             m_environment = EnvironmentClass::Unknown;
             m_activatedUntil = m_validUntil = m_nextPoll = 0;
         }
@@ -48,6 +49,7 @@ namespace SuitProtocol
         {
             if (!m_pending || token != m_pending || cell != m_cell || door != m_door || now >= m_deadline) return false;
             m_pending = 0;
+            m_reported = true;
             m_destination = destination;
             m_environment = destination ? environment : EnvironmentClass::Unknown;
             m_validUntil = now + 2.5;
@@ -69,11 +71,13 @@ namespace SuitProtocol
         std::uint32_t Cell() const { return m_cell; }
         std::uint32_t Door() const { return m_door; }
         std::uint32_t Destination() const { return m_destination; }
+        bool Reported() const { return m_reported; }
 
     private:
         std::uint32_t m_cell{}, m_door{}, m_destination{};
         std::int32_t m_sequence{}, m_pending{};
         double m_since{}, m_lastSeen{}, m_deadline{}, m_nextPoll{}, m_validUntil{}, m_activatedUntil{};
         EnvironmentClass m_environment{ EnvironmentClass::Unknown };
+        bool m_reported{};
     };
 }

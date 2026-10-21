@@ -60,7 +60,8 @@ namespace SuitProtocol
         DeferralReason ReadBodyDeferral() const;
         EnvironmentIdentity ReadEnvironmentIdentity() const;
         EnvironmentProbe ProbeEnvironment() const;
-        EnvironmentClass ProbeDepartureDestination(std::uint32_t cellID) const;
+        struct DepartureDestination { std::uint32_t door{}, cell{}; EnvironmentClass environment{ EnvironmentClass::Unknown }; };
+        DepartureDestination ProbeDepartureDestination(std::uint32_t doorID) const;
         void LogEnvironmentDiagnostics(const EnvironmentProbe& probe) const;
 
         // Equipped helmet. Cached until equipment events or world/load changes invalidate it.

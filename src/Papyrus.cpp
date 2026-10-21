@@ -111,9 +111,9 @@ namespace SuitProtocol::Papyrus
         }
 
         void ReportDeparture(VM&, std::uint32_t, std::monostate, std::int32_t token, std::uint32_t cell,
-            std::uint32_t door, std::uint32_t destination)
+            std::uint32_t door, bool accessible)
         {
-            if (token > 0) RuntimeService::Get().QueueDepartureReport(token, cell, door, destination);
+            if (token > 0) RuntimeService::Get().QueueDepartureReport(token, cell, door, accessible);
         }
     }
 
