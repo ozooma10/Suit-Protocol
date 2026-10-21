@@ -158,6 +158,8 @@ milestone. `test/game/Run-CompanionLifecycle.ps1` adds unloaded cleanup, setting
 changes and real door reversal. The [lifecycle follow-up](COMPANION_LIFECYCLE_ACCEPTANCE.md)
 records the current DLL, fixes, eight extended passes and nine regression passes.
 
-Anticipatory departure, companion spatial audio and broader natural travel
-coverage remain later work. Held-dialogue evidence is recorded in
+[Anticipatory departure](DEPARTURE_SEALING.md) now shares confirmed exterior-exit
+intent with the automatically managed companion in the player's departure cell.
+Both actors keep independent scenes and cancellation. Companion spatial audio
+and broader natural travel coverage remain later work. Held-dialogue evidence is recorded in
 [the dialogue follow-up](COMPANION_DIALOGUE_ACCEPTANCE.md).

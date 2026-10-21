@@ -164,7 +164,9 @@ The [companion diagnostic API](docs/COMPANION_IMPLEMENTATION.md) supports explic
 actor binding and independent manual requests alongside automatic discovery.
 The [handoff retest](docs/COMPANION_HELMET_HANDOFF.md) records Sarah's indoor
 helmet, sampled removal/replacement transitions and actor isolation/recovery.
-Anticipatory departure remains future work.
+[Anticipatory sealing](docs/DEPARTURE_SEALING.md) now uses a nearby exit under the
+reticle to begin sealing both actors when its destination is a confirmed exposed
+exterior. Travel is never delayed; unknown destinations retain ordinary policy.
 
 Console equivalents (close the console to let queued gameplay work run):
 

@@ -195,3 +195,14 @@ Dialogue open/close is observed through fresh native availability diagnostics;
 the harness status lists selected menus and omits `DialogueMenu`. The runner
 uses `Game.RequestDialogueExit`, with no desktop input, and retains timestamped
 results/captures for separate visual review.
+
+`Run-Departure.ps1` also starts from the original exposed `-Automatic` seed.
+It moves the disposable fixture to Cydonia and uses the real reticle and actual
+load-door pair to check seven groups: locked-door refusal, animated sealing of
+both actors before activation, looking away, cancellation during sealing,
+Manual-mode release, exposed departure and normal indoor return. The runner
+requires both scene-start evidence and settled native state, and captures the
+endpoints for separate visual review. No synthetic departure injection is used.
+Reload the original copied seed before each different regression runner.
+Natural camera input, ship hatches, open ramps and continuous motion remain
+separate acceptance checks. See [departure sealing](../../docs/DEPARTURE_SEALING.md).

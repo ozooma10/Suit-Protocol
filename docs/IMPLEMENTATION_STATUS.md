@@ -1,10 +1,25 @@
 # Implementation status
 
-Updated 2026-10-20 for the 0.2.0 revival. Scope: a manual cycle on the vanilla
+Updated 2026-10-21 for the 0.2.0 revival. Scope: a manual cycle on the vanilla
 Constellation Space Helmet, plus Automatic mode as the new default (roadmap
 step 2, below). This is a local candidate, not a published release. Focused live
 performance/equipment/save-load testing passed below; full gameplay and motion
 presentation acceptance remain separate.
+
+## Anticipatory sealing (2026-10-21)
+
+Automatic mode now checks nearby load doors under the player's reticle and
+begins sealing the player and active companion for a confirmed exposed exterior.
+The bounded intent is cancelled on aim loss, changed cells, loading, mode changes
+or expired evidence. Each actor retains its own scene and interruption policy.
+Unknown destinations do not trigger anticipation, and travel is never blocked.
+
+The native build and regenerated scripts pass, with 117 core test groups.
+The built and locally deployed DLL SHA-256 is
+`3DC85F27EB857EA06A2F72CE7785B124D8AF06075609D24CDE16F815A3E4C23E`.
+Fresh final game acceptance is pending; the prior dialogue/lifecycle/follower
+passes below belong to the earlier build. See [departure sealing](DEPARTURE_SEALING.md)
+for the native destination evidence and background scenario.
 
 ## Local rebuild and companion prototype (2026-10-20)
 
@@ -48,8 +63,8 @@ visibility after load and forced-hide recovery. Broader motion acceptance remain
 separate from this Sarah/Constellation fixture.
 The historical live results below do not qualify this new refactor.
 See [companion implementation](COMPANION_IMPLEMENTATION.md) for commands, lifecycle
-boundaries and the next milestones. Anticipatory ship departure remains future
-work.
+boundaries and the next milestones. The departure follow-up above supersedes
+this milestone's earlier departure roadmap.
 
 ## Female helmet and stowed-prop follow-up (2026-10-20)
 

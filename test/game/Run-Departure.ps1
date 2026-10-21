@@ -57,10 +57,10 @@ try {
     Start-Sleep -Seconds 2
     Player '\[DepartureDump\].*eligible=00000000.*active=false'
     BothUnsealed
+    $line = @(Get-Content -LiteralPath $log).Count
     Command '002B3BC7.unlock'
     Record 'locked-exit-does-not-seal'
 
-    $line = @(Get-Content -LiteralPath $log).Count
     Player '\[DepartureDump\] target=002B3BC7 eligible=002B3BC7 .*active=true'
     BothSealed
     $evidence = Since $line

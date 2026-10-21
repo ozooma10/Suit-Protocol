@@ -57,10 +57,12 @@ Ordered by how often a player sees them.
    the signature image and costs nothing extra once the held pose is stable.
 3. **Settling in.** Idle in a safe area: the held dwell ends and the helmet goes
    to the hip.
-4. **Leaving for vacuum.** Transitions to exposed air are usually load doors,
-   so vanilla shows the helmet on the far side. The honest default is to play
-   the equip motion as the player walks out on the exposed side. Sealing before
-   the door, driven by ship-exit intent, is a later polish item.
+4. **Leaving for vacuum.** A nearby load door held under the reticle can start
+   sealing before activation when its actual destination is a confirmed exposed
+   exterior. The player and active companion keep their own scenes and deferral
+   rules. Looking away returns to indoor policy. Travel is never blocked, so a
+   quick activation or unknown destination can still defer sealing until the
+   far side. See [anticipatory sealing](DEPARTURE_SEALING.md) for bounds and evidence.
 
 ## Deferral rules
 
