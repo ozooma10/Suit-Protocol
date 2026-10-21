@@ -186,3 +186,12 @@ commands; these checks do not establish natural follower pathfinding acceptance.
 Run it from the original exposed seed in a fresh `-Automatic` session. Reload
 that copied seed before running `Run-Follower.ps1` in the same session. The
 extended runner retains timestamped results, logs and captures for each attempt.
+
+`Run-HeldDialogue.ps1` starts from the original exposed `-Automatic` seed and
+opens real Sarah dialogue using native activation. It checks an already-held
+helmet across a six-second conversation, resumed stow, refusal to start removal
+inside dialogue, and independent player ownership when Sarah is released.
+Dialogue open/close is observed through fresh native availability diagnostics;
+the harness status lists selected menus and omits `DialogueMenu`. The runner
+uses `Game.RequestDialogueExit`, with no desktop input, and retains timestamped
+results/captures for separate visual review.
