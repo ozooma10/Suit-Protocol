@@ -2,6 +2,7 @@
 #include "Core/DoorTransit.h"
 #include "Core/DepartureIntent.h"
 #include "Core/AirlockCycle.h"
+#include "Core/CockpitDeparture.h"
 #include "Core/HairGeometryNames.h"
 #include "Core/EnvironmentClassifier.h"
 #include "Core/EnvironmentEvidenceTracker.h"
@@ -420,6 +421,69 @@ namespace
         protocol.Tick(Ctx(11.6));
         CHECK(protocol.GetStatus().active);
         CHECK(protocol.GetStatus().phase == Phase::Unsealing);
+    }
+
+    void TestCockpitDepartureRequiresFreshExposure()
+    {
+        const CockpitDeparture sample{ 1, 2, 3, 4, EnvironmentClass::Exposed, 10.0 };
+        CHECK(sample.Accept(10.2, 10.3, 1, EnvironmentClass::Breathable));
+        CHECK(sample.Accept(10.2, 11.1, 5, EnvironmentClass::Exposed)); // Arrival before drain.
+        CHECK(!sample.Accept(10.2, 11.1, 5, EnvironmentClass::Breathable));
+        CHECK(!sample.Accept(10.2, 11.1, 5, EnvironmentClass::Unknown));
+        CHECK(!sample.Accept(10.6, 10.7, 1, EnvironmentClass::Breathable)); // Stale seated probe.
+        CHECK(!sample.Accept(10.2, 15.3, 5, EnvironmentClass::Exposed)); // Old event.
+        CHECK(!sample.Accept(9.9, 10.0, 1, EnvironmentClass::Breathable));
+        CHECK(!sample.Accept(10.2, 10.1, 1, EnvironmentClass::Breathable));
+        CHECK(!sample.Accept(10.2, 11.0, 0, EnvironmentClass::Exposed));
+        CHECK(!sample.Accept(10.2, std::numeric_limits<double>::quiet_NaN(), 1, EnvironmentClass::Breathable));
+        for (const auto environment : { EnvironmentClass::Unknown, EnvironmentClass::Breathable }) {
+            auto changed = sample;
+            changed.environment = environment;
+            CHECK(!changed.Accept(10.2, 10.3, 1, EnvironmentClass::Breathable));
+        }
+        auto missing = sample;
+        missing.marker = 0; // Includes unresolved/docked native destination.
+        CHECK(!missing.Accept(10.2, 10.3, 1, EnvironmentClass::Breathable));
+        CHECK(!CockpitDeparture{}.Accept(10.2, 10.3, 1, EnvironmentClass::Exposed));
+    }
+
+    void TestCockpitDepartureSealsWithoutSeatedMotion()
+    {
+        FakeRuntime runtime;
+        Protocol protocol{ runtime };
+        protocol.Reconcile(TargetState::Unsealed);
+        protocol.Submit({ .target = TargetState::Unsealed, .reason = RequestReason::Manual });
+        CHECK(protocol.GetStatus().manualOverride.has_value());
+        protocol.Submit({ .target = TargetState::Sealed, .reason = RequestReason::AnticipatedExposure });
+        auto context = Ctx(1.0);
+        context.playerStable = false;
+        context.deferral = DeferralReason::Furniture;
+        protocol.Tick(context);
+        CHECK(protocol.GetStatus().pending.has_value());
+        protocol.SealForCockpitDeparture();
+        const auto status = protocol.GetStatus();
+        CHECK(status.stable == TargetState::Sealed && status.desired == TargetState::Sealed);
+        CHECK(!status.active && !status.pending && !status.manualOverride);
+        CHECK(runtime.visualSealed && !runtime.stowedHelmetVisible && runtime.startedTransitions.empty());
+        context.deferral = DeferralReason::Loading;
+        protocol.Tick(context);
+        CHECK(runtime.visualSealed && runtime.startedTransitions.empty());
+    }
+
+    void TestCockpitDepartureRetiresInFlightMotion()
+    {
+        FakeRuntime runtime;
+        Protocol protocol{ runtime };
+        protocol.Reconcile(TargetState::Sealed);
+        protocol.Submit({ .target = TargetState::Unsealed, .reason = RequestReason::Manual });
+        protocol.Tick(Ctx(1.0));
+        CHECK(protocol.GetStatus().active);
+        const auto handle = protocol.GetStatus().sceneHandle;
+        protocol.SealForCockpitDeparture();
+        CHECK(!protocol.GetStatus().active && runtime.visualSealed && !runtime.stowedHelmetVisible);
+        protocol.OnSceneEnd(handle, true); // Retired scene cannot undo departure.
+        CHECK(runtime.visualSealed && protocol.GetStatus().stable == TargetState::Sealed);
+        CHECK(runtime.startedTransitions.size() == 1);
     }
 
     void TestAnticipatedExposureUsesNormalAnimation()
@@ -5058,6 +5122,9 @@ int main()
     Run("TestCriticalSealAcceleratesActiveSeal", TestCriticalSealAcceleratesActiveSeal);
     Run("TestAutomaticUnsealWaitsForDwell", TestAutomaticUnsealWaitsForDwell);
     Run("TestAnticipatedExposureUsesNormalAnimation", TestAnticipatedExposureUsesNormalAnimation);
+    Run("TestCockpitDepartureRequiresFreshExposure", TestCockpitDepartureRequiresFreshExposure);
+    Run("TestCockpitDepartureSealsWithoutSeatedMotion", TestCockpitDepartureSealsWithoutSeatedMotion);
+    Run("TestCockpitDepartureRetiresInFlightMotion", TestCockpitDepartureRetiresInFlightMotion);
     Run("TestDepartureRequiresApproachAndConfirmedExposure", TestDepartureRequiresApproachAndConfirmedExposure);
     Run("TestDepartureRequiresSustainedApproachAndAllowsSmallStepBack", TestDepartureRequiresSustainedApproachAndAllowsSmallStepBack);
     Run("TestDepartureRetreatRequiresFreshApproachAndEvidence", TestDepartureRetreatRequiresFreshApproachAndEvidence);

@@ -140,6 +140,17 @@ namespace SuitProtocol
         }
     }
 
+    void Protocol::SealForCockpitDeparture()
+    {
+        m_runtime.SetHairFade(1.0F, kHairFadeInSeconds);
+        EndHelmetHold(false);
+        Abort(false);
+        m_manualOverride.reset();
+        m_pending.reset();
+        ClearCommitment();
+        Finish(TargetState::Sealed);
+    }
+
     void Protocol::CancelAnticipatedExposure()
     {
         if (m_pending && m_pending->reason == RequestReason::AnticipatedExposure) m_pending.reset();

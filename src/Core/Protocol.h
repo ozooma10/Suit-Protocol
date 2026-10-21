@@ -19,6 +19,9 @@ namespace SuitProtocol
         void Submit(Request request);
         // Withdraw queued departure work; let started motion finish without a snap.
         void CancelAnticipatedExposure();
+        // Frame-drain only, after a confirmed cockpit departure. No seated
+        // animation or waiting for the fade/furniture deferral timeout.
+        void SealForCockpitDeparture();
         bool ToggleHelmetHold();
         void Tick(const Context& context);
         void OnCue(std::int32_t sceneHandle, std::string_view cue);
