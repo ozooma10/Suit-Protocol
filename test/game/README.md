@@ -138,3 +138,25 @@ Use the default five-second setting for regression acceptance. The earlier
 five-second failure and private twenty-second workaround remain historical
 evidence; increasing the wait is no longer the intended way to pass this test.
 Use the same owned-session stop, helper cleanup, and slot release procedure above.
+
+## One-companion regression
+
+With Starfield normally stopped, `tools/Test-Companion.ps1 -Action Start
+-FixtureSave <explicit-save.sfs>` copies the prepared save and its sidecars into
+a registered private MO2 session. `test/game/Run-Companion.ps1` then uses the
+native mailbox and screenshots to exercise the Sarah fixture (reference
+`00005986`, equipped NPC Constellation helmet `00104632`) from its exposed
+starting location. Do not run it against an ordinary gameplay session.
+
+The scenario checks exposed refusal, the indoor worn/held/stowed cycle,
+overlapping player/companion scenes, release during motion, a save/load during
+motion, equipment interruption, and external/force-hide suit changes. It moves
+only the disposable fixture to QASmoke and restores Sarah's original helmet and
+native outfit visibility before finishing. `companion-regression.json` records
+state checks separately from screenshot review; a successful command receipt is
+not a visual pass. It also verifies the source save and sidecar hashes.
+
+Finish with `tools/Test-Companion.ps1 -Action Finish -Outcome passed|failed` after
+reviewing the captures, or use `-Action Stop` to normally close the owned game
+and finish. Registered temporary MO2 directories are cleaned only after that
+game exits. Failed runs retain their evidence.
