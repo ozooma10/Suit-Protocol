@@ -16,12 +16,15 @@ finish travelling before the next verified frame, so no seated or late arrival
 animation is attempted. All 148 core test groups pass. Companion cockpit checks
 also pass after fixing a late arrival animation: a following companion from the
 same cabin seals on confirmed exposed arrival within five seconds of the event.
-Waiting companions remain inside and receive no owned seal. Physical input,
-safe-site, docked, other-hull and long-load acceptance remain open.
+Waiting companions remain inside and receive no owned seal. Breathable New
+Atlantis and genuinely docked Eye exits also pass for both actors without sealing.
+New Atlantis's WGC arrival retained a cabin view despite confirmed native travel,
+so that result is native state acceptance only. Physical input, other-hull,
+long-load and broader visual acceptance remain open.
 See [cockpit behavior and evidence](SHIP_EXIT_CHECKS.md#cockpit-exit-ship-2026-10-21).
-Final fresh run repeated all four checks at 13:03 EDT. The normal build with
-test hooks disabled, its symbols and updated setting hint are locally deployed
-and hash-verified; the guarded runtime-test DLL is recorded separately.
+The final fresh docked run passed at 13:53 EDT. The normal build including the
+companion fix, with test hooks disabled, and its symbols are locally deployed
+and hash-verified; guarded runtime-test DLL evidence is recorded separately.
 
 ## Landed ship hatch acceptance (2026-10-21)
 

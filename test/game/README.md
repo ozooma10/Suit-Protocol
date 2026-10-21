@@ -10,9 +10,11 @@ private `-Automatic -CockpitCandidate` helper; never deploy the test-hook DLL.
 
 `Run-CockpitSafeExit.ps1 -Seat <observed pilot-seat ID> -Check Breathable|Docked`
 checks both actors' seated idle and real travel without sealing. Prepare while
-inside the Frontier using the private helper's
-`SuitProtocolShipDestinationTest.LandNewAtlantis` or `DockTheEye`, then inspect
-the ship sample before running. These helpers use vanilla quest travel and
+inside the Frontier using `SuitProtocolShipDestinationTest.LandNewAtlantis`.
+`SuitProtocolShipDestinationTest.DockTheEye` first loads the station's own
+encounter and establishes docking. Return to the observed Frontier seat with
+native `player.moveto <seat ID>` and inspect the ship sample before running.
+These helpers use vanilla quest travel and
 `InstantDock` against records identified in the installed master; they do not
 override Suit Protocol's environment. The breathable check requires a positive
 BREATHABLE marker, and the docked check requires real docked/not-landed state

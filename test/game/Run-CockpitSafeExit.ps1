@@ -58,7 +58,15 @@ try {
  $null=Wait-Observed 'real destination arrival' {Get-GameState} {param($s) $s.loaded -and !$s.snapshotStale -and $s.cellFormId -ne $source} 30
  if($Check -eq 'Docked' -and (Get-GameState).cellFormId -ne 75867){throw 'Docked Exit Ship did not arrive inside the Eye (0001285B).'}
  $null=Unsealed
- $null=Wait-Observed 'breathable arrival with fade complete' {Dump} {param($s) $s -match 'environment=BREATHABLE' -and $s -match 'availability=AVAILABLE blocker=NONE'} 20
+ $null=Wait-Observed 'safe arrival with fade complete' {Dump} {param($s)
+  # Stations have no planet atmosphere. The docked path intentionally leaves
+  # destination anticipation unresolved and follows the actor's native policy.
+  $safe=if($Check -eq 'Breathable'){$s -match 'environment=BREATHABLE'}else{
+   $s -match "cell=0001285B 'ssTheEyeInt'" -and $s -match 'interior=true exterior=false' -and
+   $s -match 'policy=UNSEALED canHide=true forceHide=false' -and $s -notmatch 'environment=EXPOSED'
+  }
+  $safe -and $s -match 'availability=AVAILABLE blocker=NONE'
+ } 20
  Start-Sleep -Seconds 3
  $null=Unsealed
  $events=Since $log $n

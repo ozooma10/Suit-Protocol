@@ -14,11 +14,14 @@ Function LandNewAtlantis() Global
 EndFunction
 
 Function DockTheEye() Global
-    SQ_PlayerShipScript ships = Game.GetForm(0x174A2) as SQ_PlayerShipScript
-    ObjectReference arrival = Game.GetForm(0x638EA) as ObjectReference
     SpaceshipReference station = Game.GetForm(0x12894) as SpaceshipReference
-    if ships && arrival && station
-        SpaceshipReference home = ships.DebugCreateHomeShipInSpace(arrival)
+    SpaceshipReference home = Game.GetPlayerHomeSpaceShip()
+    ; The station is in scTheEye, not the generic Jemison encounter. Loading
+    ; the station interior first makes the real docking target available.
+    if home && station && !home.IsDocked()
+        Game.GetPlayer().MoveTo(station)
+        Utility.Wait(5.0)
+        home.MoveTo(station)
         Utility.Wait(5.0)
         bool docked = home.InstantDock(station)
         Debug.Trace("[SuitShipDestination] dockResult=" + docked + " ship=" + home + " station=" + station)

@@ -69,10 +69,8 @@ unknown/safe destination, expiry, duplicate and reset cases. Post-fade capture
 confirms the player's worn helmet; Sarah was outside the camera, so her result
 is native state/timing evidence rather than visual inspection. The owned game
 closed normally with exit code zero and its four temporary MO2 directories were
-removed. Original save/cosave hashes remain unchanged. This companion update
-has not yet replaced the normal deployed DLL.
-
-### Player implementation and initial acceptance
+removed. Original save/cosave hashes remain unchanged. The normal companion
+update was deployed after the destination checks below.
 
 ### Breathable cockpit exit follow-up
 
@@ -84,9 +82,58 @@ landed, not docked; the actual exit marker (`04100680`) classified BREATHABLE.
 At 13:43:51.332, the Exit Ship event correctly declined anticipation. Both actors
 arrived in `NewAtlantisSpaceport03` (`000125AC`) and remained unsealed after
 the fade and another three seconds, with no sealing scene or instant seal.
-The inspected WGC capture shows the player bareheaded at the spaceport. Sarah's
-result is observed native state, not a companion visual check. No environment
-override was used. This run continues with the docked check before cleanup.
+The WGC capture is inconsistent with the native arrival: it shows the player
+bareheaded but retains a cabin view. It is not visual spaceport acceptance.
+Both actors' destination and helmet results are native state evidence. No
+environment override was used. The run ended with normal exit code zero and
+cleanup of all four temporary MO2 directories after the docked checks below.
+
+### Docked cockpit exit follow-up
+
+The same run's `135002-cockpit-Docked.json` passed docked seated idle and actual
+cockpit travel for player and Sarah. The Frontier reported `landed=false`,
+`docked=true`, `inSpace=true`; the native cockpit probe returned no landed
+marker. At 13:50:16.290, Exit Ship correctly declined exposure anticipation,
+then both actors arrived inside `ssTheEyeInt` (`0001285B`) and remained unsealed
+after the fade and an additional three seconds. No sealing scene or instant
+seal occurred. The station's fresh native policy allowed helmet removal.
+Inspected captures confirm the player bareheaded inside the Eye.
+
+Initial setup at generic Jemison orbit returned `dockResult=false`. The Eye
+belongs to its own `scTheEye` encounter; loading that encounter and repeating
+vanilla docking established the real docked state. The first measured docked
+attempt, `134831-cockpit-Docked.json`, reached the correct destination with both
+actors unsealed but failed an overly strict planet-atmosphere assertion.
+Stations have no planet atmosphere, and this path intentionally leaves the
+prediction unresolved. The corrected assertion requires actual Eye interior
+arrival, fresh native `canHide=true`, no force-hide override, and no exposure
+classification. Both failed setup/assertion records are retained.
+
+Fresh run `20261021-175110-758-SuitCompanion` validated the corrected reusable
+fixture directly from the copied seed: load the Eye encounter, move the home
+ship there, and call vanilla `InstantDock`. It returned true at 13:52:44.
+`135304-cockpit-Docked.json` repeated both passing checks; actual Exit Ship
+arrival was at 13:53:18.290. The inspected post-fade capture shows the bareheaded
+player and the Eye station HUD. Normal shutdown returned zero and all four
+temporary MO2 directories were removed.
+
+### Current local deployment
+
+At 13:53 EDT the normal DLL and symbols were backed up, copied and hash-verified
+in the configured MO2 Suit Protocol mod. The unchanged setting schema was also
+verified; unrelated files and original seed hashes were preserved. The game was
+closed and the shared runner lock held. All 148 core groups pass; the normal DLL
+contains no cockpit test native. Receipt:
+`build/local-deployment/20261021-135357-companion-cockpit/deployment.json`.
+
+- Runtime-tested guarded DLL: `C09AD7C8536C2CA486833A27653A924F3498EC6D8E7825D5689FDE21FA394381`.
+- Deployed normal DLL: `D65835D4BA401D55F3C5DAE0D7D45ED0EE575E41986C3C55B3964949967911DB`.
+
+These binaries share the tested production sources; the test dispatch native
+accounts for their intentional difference. The normal DLL's build/deployment
+proof is separate from the guarded build's live acceptance.
+
+### Player implementation and initial acceptance
 
 Automatic mode now handles the distinct `TakeoffMenu_ExitShip` event. While
 seated in the takeoff menu, the verified frame drain samples the actual landed
@@ -147,6 +194,6 @@ is in OSF RE's `ui.takeoff_menu` context module. Local runtime adapters validate
 these bindings and do not use the game's generic fallback destination marker.
 
 This is native-event/background acceptance, not physical button/controller
-acceptance. Breathable landing sites, docking, other hulls, long loads, and
-companion cockpit departures still need dedicated live checks. Their conservative
-guards are implemented; no separate acceptance is claimed here.
+acceptance. The follow-up sections above cover companion departures, one
+breathable landing site, and docking at the Eye. Other hulls, long loads,
+broader station coverage and hands-on visual/controller acceptance remain open.

@@ -184,6 +184,9 @@ activation while the player occupies the chamber. The helmet stays sealed
 through the cycle and normal removal resumes after confirmed breathable return.
 Cockpit **Exit Ship** uses an instant seal during travel when the landed
 destination is confirmed exposed. Sitting and **Get Up** do not trigger it.
+A following companion from the same cabin seals on exposed arrival during the
+fade; companions waiting inside are unaffected. Breathable landings and docked
+station exits keep ordinary helmet behavior.
 **Seal before leaving for vacuum** turns the
 feature off. Travel is never delayed; unknown destinations retain ordinary policy.
 
