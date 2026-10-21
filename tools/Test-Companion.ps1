@@ -82,6 +82,8 @@ try {
             & $compiler 'SuitProtocolCompanionTest.psc' "-i=$(Join-Path $repo 'test/game');$(Join-Path $repo 'dist/Scripts/Source');$imports" "-o=$scripts" "-f=$imports/Starfield_Papyrus_Flags.flg"
             if ($LASTEXITCODE) { throw 'Private companion fixture Papyrus compile failed.' }
             if ($Automatic) {
+                & $compiler 'SuitProtocolDepartureTest.psc' "-i=$(Join-Path $repo 'test/game');$(Join-Path $repo 'dist/Scripts/Source');$imports" "-o=$scripts" "-f=$imports/Starfield_Papyrus_Flags.flg"
+                if ($LASTEXITCODE) { throw 'Private departure fixture Papyrus compile failed.' }
                 & $compiler 'SuitProtocolFollowerTest.psc' "-i=$(Join-Path $repo 'test/game');$(Join-Path $repo 'dist/Scripts/Source');$imports" "-o=$scripts" "-f=$imports/Starfield_Papyrus_Flags.flg"
                 if ($LASTEXITCODE) { throw 'Private follower fixture Papyrus compile failed.' }
                 Copy-Item -LiteralPath (Join-Path $repo 'test/game/SuitProtocolFollowerTest.psc') -Destination $script:Run.path
