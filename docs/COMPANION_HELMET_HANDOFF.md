@@ -1,7 +1,7 @@
 # Companion worn/held helmet handoff — 2026-10-20
 
-The companion now refreshes vanilla's worn-apparel presentation immediately
-after changing its cosmetic actor values. The removal cue previously showed
+The companion now refreshes vanilla's helmet/headwear presentation immediately
+at its handoff cue. The removal cue previously showed
 the held prop before the worn helmet disappeared. Actor-value readback alone
 did not detect that stale presentation.
 
@@ -11,6 +11,13 @@ the existing verified engine frame drain. The ordinary player path, animation
 assets/cues, item equipment and saved ownership format are unchanged. No second
 geometry override or renderer ownership is introduced. Unavailable process data
 keeps a pending refresh for the next safe tick; retired worlds discard it.
+
+Only mask changes confined to helmet/headwear bits `0x12` are expedited. Full
+suit/pack/clothing transitions retain vanilla's normal update path. The first
+candidate refreshed those too: its state tests passed, but a later cycle after
+load and forced hiding rendered Sarah's head and prop without her suit. Leaving
+the broader transitions to vanilla corrected the load/rebind visuals in the
+follow-up run. The exact engine outfit-loading dependency is not yet traced.
 
 ## Native contract
 

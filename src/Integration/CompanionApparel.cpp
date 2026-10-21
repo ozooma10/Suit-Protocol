@@ -41,6 +41,14 @@ namespace SuitProtocol
 
         const auto mask = reinterpret_cast<std::uint32_t (*)(RE::Actor*)>(compute)(&actor);
         if (EngineMutationBlocked()) return false;
+        // Only expedite the helmet/headwear handoff (bits 1 and 4). Leave full
+        // outfit changes to vanilla: eagerly publishing their mask produced
+        // missing suit geometry after load/rebind in the Sarah regression.
+        constexpr std::uint32_t kHelmetAndHeadwear = 0x12;
+        if (((before ^ mask) & ~kHelmetAndHeadwear) != 0) {
+            REX::INFO("[Apparel {:08X}] outfit mask {:#x} -> {:#x} left to vanilla", actor.formID, before, mask);
+            return true;
+        }
         // The retained actor and its process belong to this frame drain. Recheck
         // process identity after native condition evaluation before the write.
         std::uintptr_t currentProcess{}, currentMiddleHigh{};
