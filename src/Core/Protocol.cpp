@@ -103,6 +103,7 @@ namespace SuitProtocol
             if (request.priority >= m_active->request.priority) {
                 m_active->request.priority = request.priority;
                 m_active->request.reason = request.reason;
+                m_active->departureWithdrawn = false;
             }
             m_desired = request.target;
             if (safetySeal) {
@@ -138,7 +139,13 @@ namespace SuitProtocol
     void Protocol::CancelAnticipatedExposure()
     {
         if (m_pending && m_pending->reason == RequestReason::AnticipatedExposure) m_pending.reset();
-        if (m_active && m_active->request.reason == RequestReason::AnticipatedExposure) Abort(false);
+        // A look-away is not an animation interruption. Aborting here restores
+        // the pre-seal snapshot and teleports a carried helmet back to the hip.
+        // Keep the current scene/cues intact; the vanilla observer will request
+        // ordinary indoor removal once it ends, using the latest environment.
+        if (m_active && m_active->request.reason == RequestReason::AnticipatedExposure) {
+            m_active->departureWithdrawn = true;
+        }
         if (!m_active && !m_pending) m_desired = m_stable;
     }
 
@@ -458,7 +465,8 @@ namespace SuitProtocol
         const bool transient = reason != InterruptReason::Loading && reason != InterruptReason::CellChanged &&
             reason != InterruptReason::EquipmentChanged;
         std::optional<Request> retry;
-        if (transient && !forceDesired && m_active && !m_active->committed && !m_active->holdingHelmet) {
+        if (transient && !forceDesired && m_active && !m_active->committed && !m_active->holdingHelmet &&
+            !m_active->departureWithdrawn) {
             retry = m_active->request;
             retry->fromHelmetHold = false;
         }

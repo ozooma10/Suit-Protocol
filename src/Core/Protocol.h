@@ -17,7 +17,7 @@ namespace SuitProtocol
         explicit Protocol(IRuntime& runtime, ProtocolConfig config = {});
 
         void Submit(Request request);
-        // Withdraw only this policy's work; preserve manual and safety requests.
+        // Withdraw queued departure work; let started motion finish without a snap.
         void CancelAnticipatedExposure();
         bool ToggleHelmetHold();
         void Tick(const Context& context);
@@ -48,6 +48,9 @@ namespace SuitProtocol
             std::int32_t sceneHandle{};
             bool committed{};
             bool holdingHelmet{};
+            // Finish a withdrawn departure's current motion, but never retry it
+            // after an interruption unless a new request renews the intent.
+            bool departureWithdrawn{};
         };
 
         struct DeferredSceneEvent

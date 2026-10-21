@@ -512,7 +512,102 @@ namespace
         CHECK(!intent.Active(32.0) && intent.Door() == 0);
     }
 
-    void TestCancelDeparturePreservesCommittedAndForeignWork()
+    void TestCancelDepartureFinishesMotionBeforeIndoorRemoval()
+    {
+        for (const bool commit : { false, true }) {
+            FakeRuntime runtime;
+            Protocol protocol{ runtime, ProtocolConfig{ .safeDwellSeconds = 0.0, .transitionCooldownSeconds = 0.0 } };
+            VanillaPresentationObserver vanilla;
+            protocol.Reconcile(TargetState::Unsealed);
+            vanilla.Observe(protocol, runtime, AnimationStyle::Full, TargetState::Unsealed);
+            protocol.Submit({ .target = TargetState::Sealed, .reason = RequestReason::AnticipatedExposure,
+                .priority = Priority::MediumHigh });
+            protocol.Tick(Ctx(1.0));
+            const auto seal = protocol.GetStatus().sceneHandle;
+            protocol.OnCue(seal, "suitprotocol.stow.suspend");
+            if (commit) {
+                protocol.OnCue(seal, "suitprotocol.hair.fade_out");
+                protocol.OnCue(seal, "suitprotocol.transition.commit");
+            }
+            const auto events = runtime.events;
+            protocol.CancelAnticipatedExposure();
+            protocol.CancelAnticipatedExposure(); // Repeated withdrawal is harmless.
+            vanilla.Forget();
+            CHECK(vanilla.Observe(protocol, runtime, AnimationStyle::Full, TargetState::Unsealed) == VanillaEdge::None);
+            protocol.Tick(Ctx(2.0));
+            CHECK(protocol.GetStatus().sceneHandle == seal);
+            CHECK(protocol.GetStatus().active && !protocol.GetStatus().pending);
+            CHECK(runtime.events == events); // No stop, prop swap, or hair reset at aim loss.
+            CHECK(runtime.visualSealed == commit && !runtime.stowedHelmetVisible);
+
+            protocol.OnCue(seal, "suitprotocol.transition.commit");
+            protocol.OnSceneEnd(seal, true);
+            CHECK(runtime.visualSealed && !runtime.stowedHelmetVisible);
+            CHECK(vanilla.Observe(protocol, runtime, AnimationStyle::Full, TargetState::Unsealed) == VanillaEdge::Decision);
+            protocol.Tick(Ctx(3.0));
+            CHECK(protocol.GetStatus().phase == Phase::Unsealing);
+            CHECK(runtime.startedTransitions.size() == 2);
+            CHECK(runtime.startedTransitions.back().style == AnimationStyle::Full);
+            CHECK(runtime.visualSealed); // Worn helmet remains until the removal cue.
+            const auto remove = protocol.GetStatus().sceneHandle;
+            protocol.OnCue(remove, "suitprotocol.transition.commit");
+            protocol.OnSceneEnd(remove, true);
+            CHECK(!runtime.visualSealed && runtime.stowedHelmetVisible);
+            CHECK(protocol.GetStatus().stable == TargetState::Unsealed);
+            CHECK(protocol.GetStatus().automaticFallbacks == 0);
+        }
+    }
+
+    void TestWithdrawnDepartureDoesNotRetryAfterInterruption()
+    {
+        for (const auto reason : { InterruptReason::WeaponDrawn, InterruptReason::Menu, InterruptReason::Dialogue }) {
+            FakeRuntime runtime;
+            Protocol protocol{ runtime };
+            protocol.Reconcile(TargetState::Unsealed);
+            protocol.Submit({ .target = TargetState::Sealed, .reason = RequestReason::AnticipatedExposure,
+                .priority = Priority::MediumHigh });
+            protocol.Tick(Ctx(1.0));
+            protocol.OnCue(protocol.GetStatus().sceneHandle, "suitprotocol.stow.suspend");
+            protocol.CancelAnticipatedExposure();
+            protocol.Interrupt(reason);
+            protocol.Tick(Ctx(3.0));
+            CHECK(!protocol.GetStatus().active && !protocol.GetStatus().pending);
+            CHECK(runtime.startedTransitions.size() == 1);
+            CHECK(!runtime.visualSealed && runtime.stowedHelmetVisible);
+        }
+    }
+
+    void TestRenewedDepartureRetainsSceneAndCanRetry()
+    {
+        for (const bool interrupt : { false, true }) {
+            FakeRuntime runtime;
+            Protocol protocol{ runtime };
+            protocol.Reconcile(TargetState::Unsealed);
+            const Request departure{ .target = TargetState::Sealed, .reason = RequestReason::AnticipatedExposure,
+                .priority = Priority::MediumHigh };
+            protocol.Submit(departure);
+            protocol.Tick(Ctx(1.0));
+            const auto seal = protocol.GetStatus().sceneHandle;
+            protocol.CancelAnticipatedExposure();
+            protocol.Submit(departure);
+            CHECK(protocol.GetStatus().sceneHandle == seal && !protocol.GetStatus().pending);
+            if (interrupt) {
+                protocol.Interrupt(InterruptReason::WeaponDrawn);
+                CHECK(protocol.GetStatus().pending && protocol.GetStatus().pending->target == TargetState::Sealed);
+                protocol.Tick(Ctx(2.0));
+                CHECK(runtime.startedTransitions.size() == 2);
+            }
+            const auto current = protocol.GetStatus().sceneHandle;
+            protocol.OnCue(current, "suitprotocol.transition.commit");
+            protocol.OnSceneEnd(current, true);
+            protocol.Tick(Ctx(3.0));
+            CHECK(runtime.visualSealed && !runtime.stowedHelmetVisible);
+            CHECK(!protocol.GetStatus().active && !protocol.GetStatus().pending);
+            CHECK(protocol.GetStatus().stable == TargetState::Sealed);
+        }
+    }
+
+    void TestCancelDeparturePreservesForeignWork()
     {
         for (const bool commit : { false, true }) {
             FakeRuntime runtime;
@@ -523,7 +618,7 @@ namespace
             protocol.Tick(Ctx(1.0));
             if (commit) protocol.OnCue(protocol.GetStatus().sceneHandle, "suitprotocol.transition.commit");
             protocol.CancelAnticipatedExposure();
-            CHECK(!protocol.GetStatus().active && !protocol.GetStatus().pending);
+            CHECK(protocol.GetStatus().active && !protocol.GetStatus().pending);
             CHECK(runtime.visualSealed == commit);
             protocol.Submit({ .target = TargetState::Unsealed, .reason = RequestReason::Manual, .priority = Priority::High });
             protocol.Tick(Ctx(2.0));
@@ -541,6 +636,28 @@ namespace
         protocol.Submit({ .target = TargetState::Sealed, .reason = RequestReason::UnsafeEnvironment, .priority = Priority::Critical });
         protocol.CancelAnticipatedExposure();
         CHECK(protocol.GetStatus().pending && protocol.GetStatus().pending->priority == Priority::Critical);
+    }
+
+    void TestExposurePreemptsWithdrawnDeparture()
+    {
+        FakeRuntime runtime;
+        Protocol protocol{ runtime };
+        protocol.Reconcile(TargetState::Unsealed);
+        protocol.Submit({ .target = TargetState::Sealed, .reason = RequestReason::AnticipatedExposure,
+            .priority = Priority::MediumHigh });
+        protocol.Tick(Ctx(1.0));
+        protocol.CancelAnticipatedExposure();
+        protocol.SetEnvironment(EnvironmentClass::Exposed);
+        protocol.Submit({ .target = TargetState::Sealed, .reason = RequestReason::UnsafeEnvironment,
+            .priority = Priority::Critical });
+        CHECK(runtime.visualSealed && !runtime.stowedHelmetVisible);
+        CHECK(!protocol.GetStatus().active && !protocol.GetStatus().pending);
+        protocol.CancelAnticipatedExposure();
+        VanillaPresentationObserver vanilla;
+        vanilla.Observe(protocol, runtime, AnimationStyle::Full, TargetState::Sealed);
+        protocol.Tick(Ctx(10.0, true));
+        CHECK(runtime.startedTransitions.size() == 1);
+        CHECK(protocol.GetStatus().stable == TargetState::Sealed);
     }
 
     void TestAdaptiveStyleUsesNormalPlayback()
@@ -4367,7 +4484,11 @@ int main()
     Run("TestDepartureRequiresDwellAndConfirmedExposure", TestDepartureRequiresDwellAndConfirmedExposure);
     Run("TestDepartureRejectsStaleRepliesAndExpires", TestDepartureRejectsStaleRepliesAndExpires);
     Run("TestDepartureActivationIsBoundedAndCellScoped", TestDepartureActivationIsBoundedAndCellScoped);
-    Run("TestCancelDeparturePreservesCommittedAndForeignWork", TestCancelDeparturePreservesCommittedAndForeignWork);
+    Run("TestCancelDepartureFinishesMotionBeforeIndoorRemoval", TestCancelDepartureFinishesMotionBeforeIndoorRemoval);
+    Run("TestWithdrawnDepartureDoesNotRetryAfterInterruption", TestWithdrawnDepartureDoesNotRetryAfterInterruption);
+    Run("TestRenewedDepartureRetainsSceneAndCanRetry", TestRenewedDepartureRetainsSceneAndCanRetry);
+    Run("TestCancelDeparturePreservesForeignWork", TestCancelDeparturePreservesForeignWork);
+    Run("TestExposurePreemptsWithdrawnDeparture", TestExposurePreemptsWithdrawnDeparture);
     Run("TestAdaptiveStyleUsesNormalPlayback", TestAdaptiveStyleUsesNormalPlayback);
     Run("TestLegacyQuickStyleUsesNormalPlayback", TestLegacyQuickStyleUsesNormalPlayback);
     Run("TestAdaptiveCombatSealUsesInstantFallback", TestAdaptiveCombatSealUsesInstantFallback);
