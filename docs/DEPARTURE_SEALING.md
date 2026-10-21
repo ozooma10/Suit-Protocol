@@ -16,9 +16,12 @@ gameplay statistics remain unchanged.
 - The door must be in the player's interior cell, within four metres, have
   teleport data, and be unlocked, enabled and accessible.
 - Unknown destinations and interior destinations do not start anticipation.
-- Aim loss has a one-second grace period. Look away or leave range and ordinary
-  indoor policy resumes. Cancellation withdraws only anticipated-exposure work;
-  manual and critical safety requests retain their ownership.
+- Aim loss has a one-second grace period. Cancellation removes queued departure
+  work, but an already-started sealing animation finishes normally. Ordinary
+  indoor policy then animates removal. Looking back at the exit before sealing
+  finishes renews the intent and keeps the helmet sealed. A separate interruption
+  still settles the scene, without retrying withdrawn departure work. Manual and
+  critical safety requests retain their ownership.
 - Destination evidence expires after 2.5 seconds unless refreshed. Queries have
   a two-second deadline; tokens survive resets and cannot cross aim/cell changes.
 - Activating the recognized exit retains intent through a fade, for at most
@@ -71,7 +74,34 @@ runs. The second contains `teleport-native-readback.txt` and the process-identit
 checked, read-only inspection script. Original fixture saves/settings were not
 modified. Positioning experiments and their inconclusive captures are retained.
 
-## Validation
+## Manual cancellation regression (2026-10-21)
+
+In the user-driven session
+`build/companion-acceptance/artifacts/20261021-065553-219-SuitCompanion`, the user
+confirmed normal arrival removal (A1), visible indoor pre-departure sealing (A2),
+and animated removal after a completed seal. Looking away during sealing instead
+snapped both helmets back to the stowed state. The logs show the early scene
+cancellations without a removal scene; the old endpoint-only background check
+accepted that result.
+
+Commit `9e0a053` keeps the active scene and its prop/hair cues intact after aim
+loss. Once it finishes, the existing vanilla observer reads the current
+environment and requests ordinary removal. No inverse animation is queued in
+advance, so re-aiming or actual exposure cannot leave a stale indoor removal.
+A withdrawn scene does not retry after a weapon/menu/dialogue interruption;
+a fresh departure request restores normal retry behavior.
+
+The releasedbg DLL builds and all **121 core test groups** pass. Coverage checks
+pre/post-commit cancellation without presentation mutation, subsequent animated
+removal, renewed aim, interrupted withdrawal, and critical exposure. The updated
+`Run-Departure.ps1` now requires both original sealing scene handles to survive
+aim loss, followed by a removal scene for each actor and no repeated sealing.
+
+Deployment, that stronger background scenario, and the visual retest are pending
+while the user continues driving the existing game session. The historical
+results below apply to the earlier DLL, not to this cancellation fix.
+
+## Earlier background validation
 
 The native releasedbg build, regenerated Papyrus scripts and all 117 core test
 groups pass. Four additional groups cover dwell/exposure confirmation, expired

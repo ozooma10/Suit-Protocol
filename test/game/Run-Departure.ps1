@@ -76,11 +76,39 @@ try {
     Player '\[DepartureDump\].*active=false'
     Record 'looking-away-restores-indoor-policy'
 
+    $cancelLine = @(Get-Content -LiteralPath $log).Count
     Command 'player.setangle z 300'
     Player 'active target=SEALED reason=ANTICIPATED_EXPOSURE'
+    $starts = [regex]::Matches((Since $cancelLine), 'OSF scene .*stowed_to_head.*handle 0x([0-9a-f]+) actor=(00000014|00005986)')
+    $sealHandles = @{}
+    foreach ($start in $starts) { $sealHandles[$start.Groups[2].Value] = [Convert]::ToInt32($start.Groups[1].Value, 16) }
+    if ($sealHandles.Count -ne 2) { throw 'Both sealing scene handles must be observed before cancellation.' }
     Command 'player.setangle z 180'
+    $null = Wait-Observed 'both actors withdrew departure intent' { Since $cancelLine } {
+        param($s) $s -match '\[Departure\] player anticipation released' -and
+            $s -match '\[Departure\] companion 00005986 anticipation released'
+    } 4
+    # Endpoint-only checks missed a snap straight back to the hip. Aim loss
+    # must retain each original sealing scene through its normal completion.
+    $playerDuringCancel = Dump
+    $sarahDuringCancel = Dump 'Companion'
+    if ($playerDuringCancel -notmatch ('active handle=' + $sealHandles['00000014'] + ' committed=')) {
+        throw 'Player sealing scene did not survive aim loss (or the observation window was missed).'
+    }
+    if ($sarahDuringCancel -notmatch ('phase=1 desired=1 scene=' + $sealHandles['00005986'] + ' hold=0')) {
+        throw 'Sarah sealing scene did not survive aim loss (or the observation window was missed).'
+    }
     BothUnsealed
-    Record 'cancel-during-sealing-settles-both-actors'
+    $cancelEvidence = Since $cancelLine
+    foreach ($actor in @('00000014','00005986')) {
+        if ($cancelEvidence -notmatch ("OSF scene .*head_to_stowed.*actor=$actor")) {
+            throw "Cancellation did not animate ordinary removal for $actor."
+        }
+        if ([regex]::Matches($cancelEvidence, "OSF scene .*stowed_to_head.*actor=$actor").Count -ne 1) {
+            throw "Cancellation restarted sealing for $actor."
+        }
+    }
+    Record 'cancel-during-sealing-preserves-motion-then-animates-removal'
 
     Command 'cgf "OSFSettings.SetEnum" "osf.suit-protocol" "mode" "manual"'
     Player 'mode=MANUAL'
