@@ -56,9 +56,9 @@ Without SciPy, exact matching continues and geometric candidates are excluded
 with an installation hint. `--exact-only` retains the original policy. Dependency
 versions, matching policy and solver source hashes participate in cache identity.
 
-## In-game acceptance
+## Initial in-game acceptance
 
-The production DLL is unchanged from the earlier acceptance:
+This initial run used the same production DLL as the earlier exact-only acceptance:
 `86C60046AD4B24C3CCDE6FA4732252AC1F9044889847BDA9131675D609C8C1A8`.
 The native console mailbox and WGC capture run locally through MO2 + SFSE, using
 the owned private male-player QASmoke fixture. No keyboard/focus automation or
@@ -125,6 +125,49 @@ The owned game was stopped after acceptance, and all four registered temporary
 MO2 directories were removed. Native results, visual review and failure evidence
 remain in the artifact directory. The downloaded mod assets and source save were
 not modified or committed.
+
+## Focused current-build recheck (2026-10-22)
+
+The newer deployed production DLL, including the settings/API cleanup and local
+performance changes, passed a fresh test of **UC Ace Pilot B only**. Its SHA-256 is
+`2E8CC316F6DA52B4BA51A3DB3C06C3B6240417DF00C5943053E0BB094A887082`.
+The local performance changes were already present and remained uncommitted;
+the DLL hash identifies the tested payload independently of the runner revision.
+
+Run: `20261022-201811-367-SuitHelmetFits`.
+Session: `3C0789A8-4FE1-4ABF-89BA-BD4713F0B362`, owned PID 53088.
+Runner revision: `ee829eb59386841297dfa3ea84cc0a7b086ded75`.
+Artifacts: `build/modded-current-game/artifacts/20261022-201811-367-SuitHelmetFits/`.
+
+The selected armor was
+`ucpilothelmetraised_craftablevisors_rezmorgan.esm|000818`, editor ID
+`Spacesuit_UCPilot_Helmet_AcePilot_B`. Its runtime ID was `FE007818`, resolved from
+this private session's load order. Automatic generation accepted fit
+`installed-ec8ae2a807e4e428`; the selected generated row exactly matched the installed
+`40-uc-pilot-raised.json` row. The regenerated full catalog also matched the earlier
+catalog hash recorded above.
+
+**Passed native checks and sampled visual review:** 7 scenes, 16 verified correction
+applications, six motion sequences containing 96 sampled frames, and two
+worn/stowed endpoint captures. Manual removal/re-equip, automatic removal/equip,
+the hold cycle and held-to-head reversal exercised all five scene routes. The
+native runner verified the equipped armor, correction selection and settled
+states, with no runtime, scene-contract or prop-update errors in the checked cycles.
+
+Every contact-sheet frame and both endpoints were inspected. Placement remained
+coherent at the head, in the hands and on the hip; no floating, duplicated or
+visibly misoriented props were observed. No runtime correction was needed. This
+was the private male-player QASmoke fixture at 1920x1080; sampled captures do not
+establish every-frame, all-camera or fine finger clearance. Other helmet variants,
+female actors, companions, and normal-profile settings-menu/hotkey UI behavior
+were outside this focused run.
+
+Evidence includes `162038351-installed-helmet-cycles.json` and `.log`, the copied
+runner and single-case manifest, `selected-case.json`, `resolved-load-order.json`,
+`visual-review.json`, six `*-sheet.jpg` files, `modded-worn-and-stowed.jpg`, original
+PNGs, generated catalog/report and payload hashes. The owned game was stopped;
+cleanup recorded `removed`, and all four temporary MO2 directories were verified
+absent. The normal profile and source save were preserved.
 
 ## Repeat
 
