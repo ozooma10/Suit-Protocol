@@ -26,7 +26,7 @@ Tuned `profiles.json` is preserved; the sample now demonstrates inherited overri
 Polling tokens, lazy automatic deferral selection, combat-edge handling,
 Papyrus dispatch and guarded native verification are shared. Airlock activation
 candidates retain their independent deadlines and shared token sequence.
-All 19 game scenarios use one harness with explicit Companion/Arrival fixture
+All 20 game scenarios use one harness with explicit Companion/Arrival fixture
 selection and guaranteed lease disposal.
 
 - Production DLL build: passed, `suit_test_hooks=false`.
@@ -37,13 +37,18 @@ selection and guaranteed lease disposal.
 - PowerShell: scenario, fixture and packaging syntax passed; offline harness
   lifecycle checks passed for success, scenario failure, cleanup failure,
   report failure and setup failure.
-- Fresh in-game validation of this cleanup: **not run**. Compilation and fixture
-  syntax do not prove rendering, native calls or migrated scenario execution.
+- Fresh in-game validation: seven companion lifecycle groups and four measured
+  helmets on both player and Sarah passed native fitting checks, with inspected
+  samples of removal, reseat, countermand, stow and repeated holds. All five base
+  routes were exercised. The additional automatic follower run was stopped at
+  user request; its partial results are not a completed scenario pass. Exact
+  payloads, retained failures and visual limits: [cleanup validation](CLEANUP_VALIDATION.md).
 
 ## Evidence and next gate
 
-Start with [acceptance](ACCEPTANCE.md) for fresh runtime fitting, reattachments,
-material continuity, player/companion isolation, interruption and save/load.
+Start with [cleanup validation](CLEANUP_VALIDATION.md) for the completed runtime
+fitting, reattachment, player/companion isolation, interruption and save/load checks,
+and [acceptance](ACCEPTANCE.md) for the remaining gates.
 Natural walking/controller feel, continuous motion/audio, broader equipment,
 ship/station layouts and natural long loads remain separate checks.
 

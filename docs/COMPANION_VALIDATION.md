@@ -1,7 +1,9 @@
 # Companion validation evidence
 
-These are retained results from specific builds, not fresh acceptance of the
-2026-10-22 cleanup. Current behavior is documented in
+Fresh fitting and lifecycle results for the 2026-10-22 cleanup are recorded in
+[cleanup validation](CLEANUP_VALIDATION.md), including the interrupted automatic
+follow-up and remaining coverage. The table below retains earlier builds' results.
+Current behavior is documented in
 [companion implementation](COMPANION_IMPLEMENTATION.md); current validation and
 remaining work are in [implementation status](IMPLEMENTATION_STATUS.md).
 

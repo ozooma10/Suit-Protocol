@@ -5,6 +5,10 @@ mode, helmet pair, actor identities, captures and observed result. Prior results
 are indexed in [current status](IMPLEMENTATION_STATUS.md) and the topical evidence
 documents; an earlier pass does not qualify a changed binary.
 
+The [2026-10-22 cleanup run](CLEANUP_VALIDATION.md) records completed fitting and
+companion lifecycle checks, inspected frame samples and the interrupted automatic
+follow-up. The checklist below remains the broader acceptance scope.
+
 ## Offline gates
 
 - Build the production plugin with `suit_test_hooks=false`.
