@@ -10,6 +10,7 @@ param(
     [string]$ModProvenance,
     [string]$MeshConverter,
     [switch]$BaselineOnly,
+    [switch]$ExpectExcluded,
     [string[]]$Commands = @(),
     [string]$Name = 'capture',
     [ValidateSet('passed','failed','blocked')][string]$Outcome = 'blocked',
@@ -56,6 +57,7 @@ try {
         $script:Run.saveDirectory = $script:SaveRoot
         $script:Run.helmetRecord = $HelmetRecord.ToLowerInvariant()
         $script:Run.helmetPlugins = $HelmetPlugins
+        $script:Run.expectExcluded = [bool]$ExpectExcluded
         $script:Run.sourceRevision = (git -C $repo rev-parse HEAD)
         Write-JsonFile $metadata $script:Run
         try {
@@ -105,10 +107,11 @@ try {
             if (-not $BaselineOnly) {
                 $report = Read-JsonFile (Join-Path $script:Run.path 'fit-report.json')
                 $helmet = @($report.helmets | Where-Object form -EQ $HelmetRecord)
-                if ($helmet.Count -ne 1 -or -not @($fits.fits | Where-Object {
-                    $_.ground -eq $helmet[0].ground -and $_.worn -eq $helmet[0].wornMale -and -not $_.ContainsKey('disabled')
-                }).Count) {
-                    throw "The selected helmet $HelmetRecord was not fitted; inspect fit-report.json before launching."
+                $pair = @($fits.fits | Where-Object {
+                    $helmet.Count -eq 1 -and $_.ground -eq $helmet[0].ground -and $_.worn -eq $helmet[0].wornMale
+                })
+                if ($pair.Count -ne 1 -or [bool]$pair[0].disabled -ne [bool]$ExpectExcluded) {
+                    throw "The selected helmet $HelmetRecord did not match expected exclusion=$ExpectExcluded; inspect fit-report.json before launching."
                 }
             }
             Copy-Item (Join-Path $generated 'SFSE/Plugins/SuitProtocol/HelmetFits/50-installed.json') (Join-Path $script:Run.path '50-installed.json')
