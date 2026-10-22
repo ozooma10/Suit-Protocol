@@ -110,7 +110,7 @@ try {
                 $pair = @($fits.fits | Where-Object {
                     $helmet.Count -eq 1 -and $_.ground -eq $helmet[0].ground -and $_.worn -eq $helmet[0].wornMale
                 })
-                if ($pair.Count -ne 1 -or [bool]$pair[0].disabled -ne [bool]$ExpectExcluded) {
+                if ($pair.Count -ne 1 -or ($pair[0].ContainsKey('disabled') -and [bool]$pair[0].disabled) -ne [bool]$ExpectExcluded) {
                     throw "The selected helmet $HelmetRecord did not match expected exclusion=$ExpectExcluded; inspect fit-report.json before launching."
                 }
             }
