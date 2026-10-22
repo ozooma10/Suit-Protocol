@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Core/Types.h"
+#include "Core/PollToken.h"
 #include <array>
 
 namespace SuitProtocol
@@ -22,9 +23,9 @@ namespace SuitProtocol
         void Reset()
         {
             m_cell = m_volume = m_outside = m_companion = 0;
-            m_pending = 0;
+            m_poll.Reset();
             m_candidates = {};
-            m_started = m_validUntil = m_nextPoll = 0;
+            m_started = m_validUntil = 0;
             m_progress = false;
         }
 
@@ -46,7 +47,7 @@ namespace SuitProtocol
                 if (candidate.reference == reference && now < candidate.deadline) return {};
             for (auto& candidate : m_candidates) {
                 if (candidate.token && now < candidate.deadline) continue;
-                candidate = { NextToken(), reference, now + 2.0 };
+                candidate = { m_poll.Next(), reference, now + 2.0 };
                 return Query{ candidate.token, cell, reference, 0 };
             }
             return {};
@@ -54,8 +55,9 @@ namespace SuitProtocol
 
         std::optional<Query> Poll(double now)
         {
-            if (!Active(now) || now < m_nextPoll || (m_pending && now < m_deadline)) return {};
-            return Issue(now);
+            if (!Active(now)) return {};
+            const auto token = m_poll.Poll(now, 2.0, 0.25);
+            return token ? std::optional<Query>{ Query{ *token, m_cell, 0, m_volume } } : std::nullopt;
         }
 
         bool Complete(std::int32_t token, std::uint32_t cell, const AirlockSnapshot& sample,
@@ -64,8 +66,7 @@ namespace SuitProtocol
             if (cell != m_cell) return false;
             std::uint32_t activation{};
             if (m_volume) {
-                if (!m_pending || token != m_pending || now >= m_deadline) return false;
-                m_pending = 0;
+                if (!m_poll.Accept(token, now)) return false;
             } else {
                 for (auto& candidate : m_candidates) {
                     if (candidate.token != token || now >= candidate.deadline) continue;
@@ -105,19 +106,11 @@ namespace SuitProtocol
         bool Progress() const { return m_progress; }
 
     private:
-        Query Issue(double now)
-        {
-            m_pending = NextToken();
-            m_deadline = now + 2.0;
-            m_nextPoll = now + 0.25;
-            return { m_pending, m_cell, 0, m_volume };
-        }
-        std::int32_t NextToken() { return m_sequence = m_sequence == 0x7FFFFFFF ? 1 : m_sequence + 1; }
         struct Candidate { std::int32_t token{}; std::uint32_t reference{}; double deadline{}; };
         std::array<Candidate, 4> m_candidates{};
         std::uint32_t m_cell{}, m_volume{}, m_outside{}, m_companion{};
-        std::int32_t m_sequence{}, m_pending{};
-        double m_started{}, m_validUntil{}, m_deadline{}, m_nextPoll{};
+        PollToken m_poll;
+        double m_started{}, m_validUntil{};
         bool m_progress{};
     };
 }

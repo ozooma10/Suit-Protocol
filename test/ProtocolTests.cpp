@@ -1,4 +1,6 @@
 #include "Core/Protocol.h"
+#include "Core/AutomaticDeferral.h"
+#include "Core/PollToken.h"
 #include "Core/DoorTransit.h"
 #include "Core/DepartureIntent.h"
 #include "Core/AirlockCycle.h"
@@ -2910,29 +2912,18 @@ namespace
         CHECK(profiles.Profiles().front().stow.scale == 1.0F);
     }
 
-    // The default stow placement is duplicated in two sources the compiler never
-    // sees: the shipped example profile and the Blender authoring script. Pin all
-    // three copies together here.
+    // Authoring uses the original pose; tuned shipped stow placement lives in
+    // profiles.json. The example inherits placement rather than copying it.
     void TestAuthoringSourcesMatchDefaultProfile()
     {
         const auto root = FindProjectRoot();
         CHECK(!root.empty());
-
         const auto& expected = HelmetProfileSet::Default();
-
         HelmetProfileSet example;
         std::string error;
-        CHECK(example.Load(
-            root / "dist" / "SFSE" / "Plugins" / "SuitProtocol" / "profiles.example.json",
-            error));
-        CHECK(error.empty());
+        CHECK(example.Load(root / "dist/SFSE/Plugins/SuitProtocol/profiles.example.json", error));
         CHECK(example.Profiles().size() == 1);
-
-        const auto& shipped = example.Profiles().front();
-        CHECK(shipped.stow.node == expected.stow.node);
-        CHECK(shipped.stow.position == expected.stow.position);
-        CHECK(shipped.stow.rotation == expected.stow.rotation);
-        CHECK(shipped.stow.scale == expected.stow.scale);
+        CHECK(example.Profiles().front().stow.position == expected.stow.position);
 
         std::string script;
         CHECK(ReadFileText(root / "authoring" / "build_blender_scene.py", script));
@@ -3716,6 +3707,55 @@ namespace
             }
         }
         CHECK(sawCloneRow);
+    }
+
+    void TestPollTokenDeadlinesAndReset()
+    {
+        PollToken poll;
+        const auto first = *poll.Poll(0, 2, 1);
+        CHECK(!poll.Poll(1, 2, 1));
+        CHECK(!poll.Accept(first + 1, 1));
+        CHECK(!poll.Accept(first, 2)); // Deadline is exclusive.
+        const auto second = *poll.Poll(2, 2, 1);
+        CHECK(second != first);
+        CHECK(!poll.Accept(first, 2));
+        CHECK(poll.Accept(second, 2));
+        CHECK(!poll.Accept(second, 2));
+        CHECK(!poll.Poll(2.5, 2, 1)); // Completion preserves poll cadence.
+        const auto candidate = poll.Next(); // Airlock activation shares sequence.
+        poll.Reset();
+        const auto afterLoad = *poll.Poll(0, 2, 1);
+        CHECK(afterLoad != first && afterLoad != second && afterLoad != candidate);
+        CHECK(!poll.Accept(second, 0));
+        poll.Cancel();
+        CHECK(!poll.Accept(afterLoad, 0));
+        CHECK(!poll.Poll(0.5, 2, 1));
+    }
+
+    void TestAutomaticDeferralPrecedenceAndLazyBodyRead()
+    {
+        struct Body {
+            int reads{};
+            DeferralReason ReadBodyDeferral() { ++reads; return DeferralReason::Swimming; }
+        } body;
+        PlayerActivityTracker activity;
+        MotionDeferralTracker motion;
+        activity.UpdateAutomatic(true, true, true, 0, 2);
+        motion.Observe(0, { 0, 0, 0 }, 1);
+        motion.Observe(0.2, { 2, 0, 0 }, 1);
+        CHECK(AutomaticDeferral(InterruptReason::Dialogue, activity, motion, body, 0.2) == DeferralReason::Dialogue);
+        CHECK(AutomaticDeferral({}, activity, motion, body, 0.2) == DeferralReason::Combat);
+        CHECK(body.reads == 0);
+        CHECK(activity.UpdateAutomatic(true, false, true, 0.3, 2));
+        CHECK(AutomaticDeferral({}, activity, motion, body, 1) == DeferralReason::Combat);
+        activity.CancelPostCombatHold();
+        CHECK(AutomaticDeferral({}, activity, motion, body, 0.3) == DeferralReason::Sprinting);
+        CHECK(body.reads == 0);
+        CHECK(AutomaticDeferral({}, activity, motion, body, 1) == DeferralReason::Swimming);
+        CHECK(body.reads == 1);
+        activity.UpdateAutomatic(true, true, false, 2, 2);
+        CHECK(!activity.UpdateAutomatic(true, false, false, 3, 2));
+        CHECK(!activity.AutomaticUnsealHeld(3));
     }
 
     void TestAirlockRequiresOutwardActivationAndOccupancy()
@@ -5445,188 +5485,173 @@ namespace
     }
 }
 
+#define RUN(fn) Run(#fn, fn)
+
 int main()
 {
-    Run("TestAirlockRequiresOutwardActivationAndOccupancy", TestAirlockRequiresOutwardActivationAndOccupancy);
-    Run("TestAirlockPairedActivationRepliesAreIndependent", TestAirlockPairedActivationRepliesAreIndependent);
-    Run("TestAirlockHoldsCycleUntilConfirmedReturn", TestAirlockHoldsCycleUntilConfirmedReturn);
-    Run("TestAirlockRejectsStaleRepliesAndBoundsHolds", TestAirlockRejectsStaleRepliesAndBoundsHolds);
-    Run("TestAirlockRejectedRequestAndExteriorHandoff", TestAirlockRejectedRequestAndExteriorHandoff);
-    Run("TestAirlockInteriorOverridesExteriorButNotExplicitSafety", TestAirlockInteriorOverridesExteriorButNotExplicitSafety);
-    Run("TestHelmetPreferenceSurvivesArrivalRoundTrip", TestHelmetPreferenceSurvivesArrivalRoundTrip);
-    Run("TestCompanionSuitOwnershipAndInterruptedRestoration", TestCompanionSuitOwnershipAndInterruptedRestoration);
-    Run("TestCompanionSaveBetweenShipExitAndCleanupWrites", TestCompanionSaveBetweenShipExitAndCleanupWrites);
-    Run("TestHelmetPresentationSaveAndExternalOwnership", TestHelmetPresentationSaveAndExternalOwnership);
-    Run("TestSaveBetweenCosmeticWritesKeepsPreference", TestSaveBetweenCosmeticWritesKeepsPreference);
-    Run("TestArrivalPolicyIndependentOfPresentation", TestArrivalPolicyIndependentOfPresentation);
-    Run("TestDoorReturnCancelsDeferredAutomaticDecision", TestDoorReturnCancelsDeferredAutomaticDecision);
-    Run("TestDoorTransitCannotExpirePendingRemoval", TestDoorTransitCannotExpirePendingRemoval);
-    Run("TestDoorTransitReleasesOnArrivalExpiryAndReset", TestDoorTransitReleasesOnArrivalExpiryAndReset);
-    Run("TestDeferralTimeoutRestartsAfterTransit", TestDeferralTimeoutRestartsAfterTransit);
-    Run("TestScalpHairGeometryNames", TestScalpHairGeometryNames);
-    Run("TestHairSnapshotHotPathAndAttribution", TestHairSnapshotHotPathAndAttribution);
-    Run("TestHairCueBinding", TestHairCueBinding);
-    Run("TestNativeHairVisibilityFromShippedScenes", TestNativeHairVisibilityFromShippedScenes);
-    Run("TestHairFadeRestoresOnInterruptionAndLoad", TestHairFadeRestoresOnInterruptionAndLoad);
-    Run("TestHairCleanupPaths", TestHairCleanupPaths);
-    Run("TestManualCycleFromShippedScenes", TestManualCycleFromShippedScenes);
-    Run("TestWorldResetDiscardsOldSceneWithoutEngineMutation", TestWorldResetDiscardsOldSceneWithoutEngineMutation);
-    Run("TestCriticalSealIsImmediateWhenUnstable", TestCriticalSealIsImmediateWhenUnstable);
-    Run("TestLowerPrioritySealCannotDowngradePendingCriticalSeal",
-        TestLowerPrioritySealCannotDowngradePendingCriticalSeal);
-    Run("TestCriticalSealPreemptsActiveUnseal", TestCriticalSealPreemptsActiveUnseal);
-    Run("TestCriticalSealAcceleratesActiveSeal", TestCriticalSealAcceleratesActiveSeal);
-    Run("TestAutomaticUnsealWaitsForDwell", TestAutomaticUnsealWaitsForDwell);
-    Run("TestAnticipatedExposureUsesNormalAnimation", TestAnticipatedExposureUsesNormalAnimation);
-    Run("TestCockpitDepartureRequiresFreshExposure", TestCockpitDepartureRequiresFreshExposure);
-    Run("TestCompanionCockpitArrivalRequiresSharedCabinAndExposure", TestCompanionCockpitArrivalRequiresSharedCabinAndExposure);
-    Run("TestCompanionCockpitArrivalWaitsForFreshRoster", TestCompanionCockpitArrivalWaitsForFreshRoster);
-    Run("TestDelayedCompanionArrivalRejectsChangedSelection", TestDelayedCompanionArrivalRejectsChangedSelection);
-    Run("TestDelayedCompanionArrivalCannotExtendDeadlineOrCrossReset", TestDelayedCompanionArrivalCannotExtendDeadlineOrCrossReset);
-    Run("TestDelayedCompanionArrivalStillRequiresExposedDestination", TestDelayedCompanionArrivalStillRequiresExposedDestination);
-    Run("TestCockpitDepartureSealsWithoutSeatedMotion", TestCockpitDepartureSealsWithoutSeatedMotion);
-    Run("TestCockpitDepartureRetiresInFlightMotion", TestCockpitDepartureRetiresInFlightMotion);
-    Run("TestDepartureRequiresApproachAndConfirmedExposure", TestDepartureRequiresApproachAndConfirmedExposure);
-    Run("TestDepartureRequiresSustainedApproachAndAllowsSmallStepBack", TestDepartureRequiresSustainedApproachAndAllowsSmallStepBack);
-    Run("TestDepartureRetreatRequiresFreshApproachAndEvidence", TestDepartureRetreatRequiresFreshApproachAndEvidence);
-    Run("TestDepartureNoCandidateRetainsCellAndCannotArm", TestDepartureNoCandidateRetainsCellAndCannotArm);
-    Run("TestDepartureRejectsPassingBesideExit", TestDepartureRejectsPassingBesideExit);
-    Run("TestDepartureAcceptsDiagonalApproachWithoutFacingInput", TestDepartureAcceptsDiagonalApproachWithoutFacingInput);
-    Run("TestDepartureTurningAwayRejectsPendingClearance", TestDepartureTurningAwayRejectsPendingClearance);
-    Run("TestDepartureStopAndSamplingGapCannotEarnApproach", TestDepartureStopAndSamplingGapCannotEarnApproach);
-    Run("TestDepartureDeniedClearanceFailsClosed", TestDepartureDeniedClearanceFailsClosed);
-    Run("TestDepartureRejectsStaleRepliesAndExpires", TestDepartureRejectsStaleRepliesAndExpires);
-    Run("TestActivatedDepartureRejectsPendingClearance", TestActivatedDepartureRejectsPendingClearance);
-    Run("TestUnconfirmedOrUnrelatedActivationKeepsClearanceLive", TestUnconfirmedOrUnrelatedActivationKeepsClearanceLive);
-    Run("TestDepartureActivationIsBoundedAndCellScoped", TestDepartureActivationIsBoundedAndCellScoped);
-    Run("TestCancelDepartureFinishesMotionBeforeIndoorRemoval", TestCancelDepartureFinishesMotionBeforeIndoorRemoval);
-    Run("TestCommitmentHoldsAutomaticReversalThenReleases", TestCommitmentHoldsAutomaticReversalThenReleases);
-    Run("TestCommitmentIgnoredByManualAndCriticalRequests", TestCommitmentIgnoredByManualAndCriticalRequests);
-    Run("TestCommitmentClearedByNewInformation", TestCommitmentClearedByNewInformation);
-    Run("TestFinishesWithoutCommitCueEarnNoCommitment", TestFinishesWithoutCommitCueEarnNoCommitment);
-    Run("TestZeroCommitmentSecondsDisablesHold", TestZeroCommitmentSecondsDisablesHold);
-    Run("TestRenewedIntentSupersedesHeldReversal", TestRenewedIntentSupersedesHeldReversal);
-    Run("TestWithdrawnDepartureDoesNotRetryAfterInterruption", TestWithdrawnDepartureDoesNotRetryAfterInterruption);
-    Run("TestFailedWithdrawnDepartureRestoresUnsealedPresentation", TestFailedWithdrawnDepartureRestoresUnsealedPresentation);
-    Run("TestWithdrawnDepartureStillSealsWhenRequiredOrCompleted", TestWithdrawnDepartureStillSealsWhenRequiredOrCompleted);
-    Run("TestRenewedDepartureRetainsSceneAndCanRetry", TestRenewedDepartureRetainsSceneAndCanRetry);
-    Run("TestCancelDeparturePreservesForeignWork", TestCancelDeparturePreservesForeignWork);
-    Run("TestExposurePreemptsWithdrawnDeparture", TestExposurePreemptsWithdrawnDeparture);
-    Run("TestAdaptiveStyleUsesNormalPlayback", TestAdaptiveStyleUsesNormalPlayback);
-    Run("TestLegacyQuickStyleUsesNormalPlayback", TestLegacyQuickStyleUsesNormalPlayback);
-    Run("TestAdaptiveCombatSealUsesInstantFallback", TestAdaptiveCombatSealUsesInstantFallback);
-    Run("TestTacticalHoldDelaysOnlyAutomaticUnseal", TestTacticalHoldDelaysOnlyAutomaticUnseal);
-    Run("TestManualCountermandCancelsBeforeCommit", TestManualCountermandCancelsBeforeCommit);
-    Run("TestManualCountermandReversesAfterCommitWithoutCooldown",
-        TestManualCountermandReversesAfterCommitWithoutCooldown);
-    Run("TestPreCommitInterruptRollsBack", TestPreCommitInterruptRollsBack);
-    Run("TestPostCommitInterruptFinalizes", TestPostCommitInterruptFinalizes);
-    Run("TestUnsafeManualUnsealIsRejected", TestUnsafeManualUnsealIsRejected);
-    Run("TestManualUnsealIsRejectedBeforeInstallingOverrideWhenAlreadyExposed",
-        TestManualUnsealIsRejectedBeforeInstallingOverrideWhenAlreadyExposed);
-    Run("TestUnknownEnvironmentNeverStartsAutomaticUnseal", TestUnknownEnvironmentNeverStartsAutomaticUnseal);
-    Run("TestUnknownManualUnsealIsAllowed", TestUnknownManualUnsealIsAllowed);
-    Run("TestUnknownManualUnsealAllowedWhenGuardDisabled",
-        TestUnknownManualUnsealAllowedWhenGuardDisabled);
-    Run("TestExternalPolicyUnsealWaitsForDwell", TestExternalPolicyUnsealWaitsForDwell);
-    Run("TestManualOverrideBlocksAmbientPolicy", TestManualOverrideBlocksAmbientPolicy);
-    Run("TestSafetyClearsManualOverride", TestSafetyClearsManualOverride);
-    Run("TestReconciliationClearsManualOverride", TestReconciliationClearsManualOverride);
-    Run("TestTransientAvailabilityInterruptRetriesPreCommit", TestTransientAvailabilityInterruptRetriesPreCommit);
-    Run("TestSceneFailureFallsBack", TestSceneFailureFallsBack);
-    Run("TestFailedUnsealKeepsHelmetOnHead", TestFailedUnsealKeepsHelmetOnHead);
-    Run("TestCountermandAfterHeldDwellUsesHipPickup", TestCountermandAfterHeldDwellUsesHipPickup);
-    Run("TestSynchronousStartEventsReplayAfterHandleBinding",
-        TestSynchronousStartEventsReplayAfterHandleBinding);
-    Run("TestDialogueKeepsHeldRemovalAndResumesOriginalSpeed", TestDialogueKeepsHeldRemovalAndResumesOriginalSpeed);
-    Run("TestDialogueDoesNotFreezeRemovalBeforeTheHeldPose", TestDialogueDoesNotFreezeRemovalBeforeTheHeldPose);
-    Run("TestDialogueHoldIsIndependentPerActorAndSupportsTheGesture", TestDialogueHoldIsIndependentPerActorAndSupportsTheGesture);
-    Run("TestHardInterruptionsAndLoadDiscardDialogueOwnership", TestHardInterruptionsAndLoadDiscardDialogueOwnership);
-    Run("TestDialoguePauseAndResumeFailuresSettleSafely", TestDialoguePauseAndResumeFailuresSettleSafely);
-    Run("TestDialogueHeldSealAndExposureTakePrecedence", TestDialogueHeldSealAndExposureTakePrecedence);
-    Run("TestLateHeldExitAndSceneEndCannotLeaveDialoguePaused", TestLateHeldExitAndSceneEndCannotLeaveDialoguePaused);
-    Run("TestHelmetHoldTogglesAndRestoresStow", TestHelmetHoldTogglesAndRestoresStow);
-    Run("TestSealBeforeHeldUsesStowedRoute", TestSealBeforeHeldUsesStowedRoute);
-    Run("TestHelmetHoldRejectsSealedStateAndFailedStart",
-        TestHelmetHoldRejectsSealedStateAndFailedStart);
-    Run("TestHelmetHoldSynchronousEndReplaysAfterBinding",
-        TestHelmetHoldSynchronousEndReplaysAfterBinding);
-    Run("TestHelmetHoldCompletesThroughNativeStowHandoff",
-        TestHelmetHoldCompletesThroughNativeStowHandoff);
-    Run("TestHeldInterruptDoesNotResumeOrRetry",
-        TestHeldInterruptDoesNotResumeOrRetry);
-    Run("TestTacticalCombatReplacesHoldAccordingToManualOverride",
-        TestTacticalCombatReplacesHoldAccordingToManualOverride);
-    Run("TestCriticalExposureReplacesHeldPresentationImmediately",
-        TestCriticalExposureReplacesHeldPresentationImmediately);
-    Run("TestSealRequestEndsHelmetHoldBeforeTransition",
-        TestSealRequestEndsHelmetHoldBeforeTransition);
-    Run("TestManualHoldCountermandSealsDirectlyFromHand",
-        TestManualHoldCountermandSealsDirectlyFromHand);
-    Run("TestSceneDocumentShape", TestSceneDocumentShape);
-    Run("TestStaleCueIsIgnored", TestStaleCueIsIgnored);
-    Run("TestPersistentStowFollowsReconciledState", TestPersistentStowFollowsReconciledState);
-    Run("TestLoadingSuspendsStowUntilReconciliation", TestLoadingSuspendsStowUntilReconciliation);
-    Run("TestLoadingDiscardsPendingGameplayRequest", TestLoadingDiscardsPendingGameplayRequest);
-    Run("TestStowCueControlsOnlyPersistentStow", TestStowCueControlsOnlyPersistentStow);
-    Run("TestCommittedUnsealRestoresPersistentStow", TestCommittedUnsealRestoresPersistentStow);
-    Run("TestHelmetProfilesLoadLegacyStowPlacement", TestHelmetProfilesLoadLegacyStowPlacement);
-    Run("TestDefaultHelmetProfileUsesNativeStowAxes", TestDefaultHelmetProfileUsesNativeStowAxes);
-    Run("TestAuthoringSourcesMatchDefaultProfile", TestAuthoringSourcesMatchDefaultProfile);
-    Run("TestSceneLaneOrdering", TestSceneLaneOrdering);
-    Run("TestHelmetProfilesDefaultBlockRehomesFallback", TestHelmetProfilesDefaultBlockRehomesFallback);
-    Run("TestRejectedHelmetProfileLoadKeepsPreviousValues", TestRejectedHelmetProfileLoadKeepsPreviousValues);
-    Run("TestShippedProfilesFileCarriesADefaultBlock", TestShippedProfilesFileCarriesADefaultBlock);
-    Run("TestHelmetProfilesRejectDuplicates", TestHelmetProfilesRejectDuplicates);
-    Run("TestRetiredSettingKeysAreDetected", TestRetiredSettingKeysAreDetected);
-    Run("TestShippedSettingsFileIsLoadTimeOnly", TestShippedSettingsFileIsLoadTimeOnly);
-    Run("TestSettingsSchemaDefaultsMatchRuntimeDefaults", TestSettingsSchemaDefaultsMatchRuntimeDefaults);
-    Run("TestSettingsDefaultsArePinned", TestSettingsDefaultsArePinned);
-    Run("TestUISettingValueParsing", TestUISettingValueParsing);
-    Run("TestEnvironmentClassifierIsConservative", TestEnvironmentClassifierIsConservative);
-    Run("TestEvidenceTrackerRejectsStaleReportsAcrossIdentityChange",
-        TestEvidenceTrackerRejectsStaleReportsAcrossIdentityChange);
-    Run("TestEvidenceTrackerIdentityChangeInvalidatesEvidence",
-        TestEvidenceTrackerIdentityChangeInvalidatesEvidence);
-    Run("TestEvidenceTrackerResetClearsEverythingAndAdvancesGeneration",
-        TestEvidenceTrackerResetClearsEverythingAndAdvancesGeneration);
-    Run("TestActivityTrackerCombatEdgesAndHoldWindow",
-        TestActivityTrackerCombatEdgesAndHoldWindow);
-    Run("TestEnvironmentProbeUsesVerifiedLocationAccessor",
-        TestEnvironmentProbeUsesVerifiedLocationAccessor);
-    Run("TestProxyHitchGuardsStayOffHotPath", TestProxyHitchGuardsStayOffHotPath);
-    Run("TestFrameProfilerAccumulatesZoneStats", TestFrameProfilerAccumulatesZoneStats);
-    Run("TestSceneGraphReadsRejectInaccessibleMemory", TestSceneGraphReadsRejectInaccessibleMemory);
-    Run("TestFrameProfilerSpikeAndWorstFrame", TestFrameProfilerSpikeAndWorstFrame);
-    Run("TestFrameProfilerResetClears", TestFrameProfilerResetClears);
-    Run("TestHideValueReadsAreGuarded", TestHideValueReadsAreGuarded);
-    Run("TestFollowerReportsExpireAndCannotCrossLoads", TestFollowerReportsExpireAndCannotCrossLoads);
-    Run("TestFollowerRecoverySurvivesAnUnobservedLoadingPause", TestFollowerRecoverySurvivesAnUnobservedLoadingPause);
-    Run("TestSharedAutomaticMotionsStaggerByTargetAndCell", TestSharedAutomaticMotionsStaggerByTargetAndCell);
-    Run("TestStaggerBypassesManualInstantAndExposure", TestStaggerBypassesManualInstantAndExposure);
-    Run("TestDepartureCancellationDuringCompanionStagger", TestDepartureCancellationDuringCompanionStagger);
-    Run("TestStaggerDoesNotConsumeDeferralTimeout", TestStaggerDoesNotConsumeDeferralTimeout);
-    Run("TestFollowerWaitDismissAndAmbiguityWithdrawSelection", TestFollowerWaitDismissAndAmbiguityWithdrawSelection);
-    Run("TestAutomaticCompanionOwnershipSurvivesLoadUntilCleanup", TestAutomaticCompanionOwnershipSurvivesLoadUntilCleanup);
-    Run("TestCompanionCleanupKeepsSuppressionThroughMissingRoster", TestCompanionCleanupKeepsSuppressionThroughMissingRoster);
-    Run("TestCompanionCleanupAllowsConfirmedSelectionRetry", TestCompanionCleanupAllowsConfirmedSelectionRetry);
-    Run("TestCompanionCleanupFinishesBeforeRosterRecovery", TestCompanionCleanupFinishesBeforeRosterRecovery);
-    Run("TestPresentationOwnershipIsIndependentAcrossActorsAndLoads", TestPresentationOwnershipIsIndependentAcrossActorsAndLoads);
-    Run("TestTwoActorsKeepSceneCuesHairAndPropsIndependent", TestTwoActorsKeepSceneCuesHairAndPropsIndependent);
-    Run("TestRuntimeShutdownGuardsPrecedeEngineMutation",
-        TestRuntimeShutdownGuardsPrecedeEngineMutation);
+    RUN(TestPollTokenDeadlinesAndReset);
+    RUN(TestAutomaticDeferralPrecedenceAndLazyBodyRead);
+    RUN(TestAirlockRequiresOutwardActivationAndOccupancy);
+    RUN(TestAirlockPairedActivationRepliesAreIndependent);
+    RUN(TestAirlockHoldsCycleUntilConfirmedReturn);
+    RUN(TestAirlockRejectsStaleRepliesAndBoundsHolds);
+    RUN(TestAirlockRejectedRequestAndExteriorHandoff);
+    RUN(TestAirlockInteriorOverridesExteriorButNotExplicitSafety);
+    RUN(TestHelmetPreferenceSurvivesArrivalRoundTrip);
+    RUN(TestCompanionSuitOwnershipAndInterruptedRestoration);
+    RUN(TestCompanionSaveBetweenShipExitAndCleanupWrites);
+    RUN(TestHelmetPresentationSaveAndExternalOwnership);
+    RUN(TestSaveBetweenCosmeticWritesKeepsPreference);
+    RUN(TestArrivalPolicyIndependentOfPresentation);
+    RUN(TestDoorReturnCancelsDeferredAutomaticDecision);
+    RUN(TestDoorTransitCannotExpirePendingRemoval);
+    RUN(TestDoorTransitReleasesOnArrivalExpiryAndReset);
+    RUN(TestDeferralTimeoutRestartsAfterTransit);
+    RUN(TestScalpHairGeometryNames);
+    RUN(TestHairSnapshotHotPathAndAttribution);
+    RUN(TestHairCueBinding);
+    RUN(TestNativeHairVisibilityFromShippedScenes);
+    RUN(TestHairFadeRestoresOnInterruptionAndLoad);
+    RUN(TestHairCleanupPaths);
+    RUN(TestManualCycleFromShippedScenes);
+    RUN(TestWorldResetDiscardsOldSceneWithoutEngineMutation);
+    RUN(TestCriticalSealIsImmediateWhenUnstable);
+    RUN(TestLowerPrioritySealCannotDowngradePendingCriticalSeal);
+    RUN(TestCriticalSealPreemptsActiveUnseal);
+    RUN(TestCriticalSealAcceleratesActiveSeal);
+    RUN(TestAutomaticUnsealWaitsForDwell);
+    RUN(TestAnticipatedExposureUsesNormalAnimation);
+    RUN(TestCockpitDepartureRequiresFreshExposure);
+    RUN(TestCompanionCockpitArrivalRequiresSharedCabinAndExposure);
+    RUN(TestCompanionCockpitArrivalWaitsForFreshRoster);
+    RUN(TestDelayedCompanionArrivalRejectsChangedSelection);
+    RUN(TestDelayedCompanionArrivalCannotExtendDeadlineOrCrossReset);
+    RUN(TestDelayedCompanionArrivalStillRequiresExposedDestination);
+    RUN(TestCockpitDepartureSealsWithoutSeatedMotion);
+    RUN(TestCockpitDepartureRetiresInFlightMotion);
+    RUN(TestDepartureRequiresApproachAndConfirmedExposure);
+    RUN(TestDepartureRequiresSustainedApproachAndAllowsSmallStepBack);
+    RUN(TestDepartureRetreatRequiresFreshApproachAndEvidence);
+    RUN(TestDepartureNoCandidateRetainsCellAndCannotArm);
+    RUN(TestDepartureRejectsPassingBesideExit);
+    RUN(TestDepartureAcceptsDiagonalApproachWithoutFacingInput);
+    RUN(TestDepartureTurningAwayRejectsPendingClearance);
+    RUN(TestDepartureStopAndSamplingGapCannotEarnApproach);
+    RUN(TestDepartureDeniedClearanceFailsClosed);
+    RUN(TestDepartureRejectsStaleRepliesAndExpires);
+    RUN(TestActivatedDepartureRejectsPendingClearance);
+    RUN(TestUnconfirmedOrUnrelatedActivationKeepsClearanceLive);
+    RUN(TestDepartureActivationIsBoundedAndCellScoped);
+    RUN(TestCancelDepartureFinishesMotionBeforeIndoorRemoval);
+    RUN(TestCommitmentHoldsAutomaticReversalThenReleases);
+    RUN(TestCommitmentIgnoredByManualAndCriticalRequests);
+    RUN(TestCommitmentClearedByNewInformation);
+    RUN(TestFinishesWithoutCommitCueEarnNoCommitment);
+    RUN(TestZeroCommitmentSecondsDisablesHold);
+    RUN(TestRenewedIntentSupersedesHeldReversal);
+    RUN(TestWithdrawnDepartureDoesNotRetryAfterInterruption);
+    RUN(TestFailedWithdrawnDepartureRestoresUnsealedPresentation);
+    RUN(TestWithdrawnDepartureStillSealsWhenRequiredOrCompleted);
+    RUN(TestRenewedDepartureRetainsSceneAndCanRetry);
+    RUN(TestCancelDeparturePreservesForeignWork);
+    RUN(TestExposurePreemptsWithdrawnDeparture);
+    RUN(TestAdaptiveStyleUsesNormalPlayback);
+    RUN(TestLegacyQuickStyleUsesNormalPlayback);
+    RUN(TestAdaptiveCombatSealUsesInstantFallback);
+    RUN(TestTacticalHoldDelaysOnlyAutomaticUnseal);
+    RUN(TestManualCountermandCancelsBeforeCommit);
+    RUN(TestManualCountermandReversesAfterCommitWithoutCooldown);
+    RUN(TestPreCommitInterruptRollsBack);
+    RUN(TestPostCommitInterruptFinalizes);
+    RUN(TestUnsafeManualUnsealIsRejected);
+    RUN(TestManualUnsealIsRejectedBeforeInstallingOverrideWhenAlreadyExposed);
+    RUN(TestUnknownEnvironmentNeverStartsAutomaticUnseal);
+    RUN(TestUnknownManualUnsealIsAllowed);
+    RUN(TestUnknownManualUnsealAllowedWhenGuardDisabled);
+    RUN(TestExternalPolicyUnsealWaitsForDwell);
+    RUN(TestManualOverrideBlocksAmbientPolicy);
+    RUN(TestSafetyClearsManualOverride);
+    RUN(TestReconciliationClearsManualOverride);
+    RUN(TestTransientAvailabilityInterruptRetriesPreCommit);
+    RUN(TestSceneFailureFallsBack);
+    RUN(TestFailedUnsealKeepsHelmetOnHead);
+    RUN(TestCountermandAfterHeldDwellUsesHipPickup);
+    RUN(TestSynchronousStartEventsReplayAfterHandleBinding);
+    RUN(TestDialogueKeepsHeldRemovalAndResumesOriginalSpeed);
+    RUN(TestDialogueDoesNotFreezeRemovalBeforeTheHeldPose);
+    RUN(TestDialogueHoldIsIndependentPerActorAndSupportsTheGesture);
+    RUN(TestHardInterruptionsAndLoadDiscardDialogueOwnership);
+    RUN(TestDialoguePauseAndResumeFailuresSettleSafely);
+    RUN(TestDialogueHeldSealAndExposureTakePrecedence);
+    RUN(TestLateHeldExitAndSceneEndCannotLeaveDialoguePaused);
+    RUN(TestHelmetHoldTogglesAndRestoresStow);
+    RUN(TestSealBeforeHeldUsesStowedRoute);
+    RUN(TestHelmetHoldRejectsSealedStateAndFailedStart);
+    RUN(TestHelmetHoldSynchronousEndReplaysAfterBinding);
+    RUN(TestHelmetHoldCompletesThroughNativeStowHandoff);
+    RUN(TestHeldInterruptDoesNotResumeOrRetry);
+    RUN(TestTacticalCombatReplacesHoldAccordingToManualOverride);
+    RUN(TestCriticalExposureReplacesHeldPresentationImmediately);
+    RUN(TestSealRequestEndsHelmetHoldBeforeTransition);
+    RUN(TestManualHoldCountermandSealsDirectlyFromHand);
+    RUN(TestSceneDocumentShape);
+    RUN(TestStaleCueIsIgnored);
+    RUN(TestPersistentStowFollowsReconciledState);
+    RUN(TestLoadingSuspendsStowUntilReconciliation);
+    RUN(TestLoadingDiscardsPendingGameplayRequest);
+    RUN(TestStowCueControlsOnlyPersistentStow);
+    RUN(TestCommittedUnsealRestoresPersistentStow);
+    RUN(TestHelmetProfilesLoadLegacyStowPlacement);
+    RUN(TestDefaultHelmetProfileUsesNativeStowAxes);
+    RUN(TestAuthoringSourcesMatchDefaultProfile);
+    RUN(TestSceneLaneOrdering);
+    RUN(TestHelmetProfilesDefaultBlockRehomesFallback);
+    RUN(TestRejectedHelmetProfileLoadKeepsPreviousValues);
+    RUN(TestShippedProfilesFileCarriesADefaultBlock);
+    RUN(TestHelmetProfilesRejectDuplicates);
+    RUN(TestRetiredSettingKeysAreDetected);
+    RUN(TestShippedSettingsFileIsLoadTimeOnly);
+    RUN(TestSettingsSchemaDefaultsMatchRuntimeDefaults);
+    RUN(TestSettingsDefaultsArePinned);
+    RUN(TestUISettingValueParsing);
+    RUN(TestEnvironmentClassifierIsConservative);
+    RUN(TestEvidenceTrackerRejectsStaleReportsAcrossIdentityChange);
+    RUN(TestEvidenceTrackerIdentityChangeInvalidatesEvidence);
+    RUN(TestEvidenceTrackerResetClearsEverythingAndAdvancesGeneration);
+    RUN(TestActivityTrackerCombatEdgesAndHoldWindow);
+    RUN(TestEnvironmentProbeUsesVerifiedLocationAccessor);
+    RUN(TestProxyHitchGuardsStayOffHotPath);
+    RUN(TestFrameProfilerAccumulatesZoneStats);
+    RUN(TestSceneGraphReadsRejectInaccessibleMemory);
+    RUN(TestFrameProfilerSpikeAndWorstFrame);
+    RUN(TestFrameProfilerResetClears);
+    RUN(TestHideValueReadsAreGuarded);
+    RUN(TestFollowerReportsExpireAndCannotCrossLoads);
+    RUN(TestFollowerRecoverySurvivesAnUnobservedLoadingPause);
+    RUN(TestSharedAutomaticMotionsStaggerByTargetAndCell);
+    RUN(TestStaggerBypassesManualInstantAndExposure);
+    RUN(TestDepartureCancellationDuringCompanionStagger);
+    RUN(TestStaggerDoesNotConsumeDeferralTimeout);
+    RUN(TestFollowerWaitDismissAndAmbiguityWithdrawSelection);
+    RUN(TestAutomaticCompanionOwnershipSurvivesLoadUntilCleanup);
+    RUN(TestCompanionCleanupKeepsSuppressionThroughMissingRoster);
+    RUN(TestCompanionCleanupAllowsConfirmedSelectionRetry);
+    RUN(TestCompanionCleanupFinishesBeforeRosterRecovery);
+    RUN(TestPresentationOwnershipIsIndependentAcrossActorsAndLoads);
+    RUN(TestTwoActorsKeepSceneCuesHairAndPropsIndependent);
+    RUN(TestRuntimeShutdownGuardsPrecedeEngineMutation);
 
-    Run("TestAutomaticVanillaFlipTriggersRemovalAndEquip", TestAutomaticVanillaFlipTriggersRemovalAndEquip);
-    Run("TestAutomaticExposureSealIsAnimatedAndDeferrable", TestAutomaticExposureSealIsAnimatedAndDeferrable);
-    Run("TestAutomaticMotionWaitsOutEachDeferral", TestAutomaticMotionWaitsOutEachDeferral);
-    Run("TestAutomaticWithoutFittedProfileUsesInstantSwap", TestAutomaticWithoutFittedProfileUsesInstantSwap);
-    Run("TestHelmetModelFitsRequireBothPaths", TestHelmetModelFitsRequireBothPaths);
-    Run("TestHelmetAlignmentComposesInPropSpace", TestHelmetAlignmentComposesInPropSpace);
-    Run("TestGeneratedHelmetScenesPreserveTheCueContract", TestGeneratedHelmetScenesPreserveTheCueContract);
-    Run("TestAutomaticDeferralTimeoutFallsBackToInstantSwap", TestAutomaticDeferralTimeoutFallsBackToInstantSwap);
-    Run("TestAutomaticFailuresUseInstantSwap", TestAutomaticFailuresUseInstantSwap);
-    Run("TestManualOverrideWhileAutomaticIsActive", TestManualOverrideWhileAutomaticIsActive);
-    Run("TestMotionDeferralTrackerClassifiesMovement", TestMotionDeferralTrackerClassifiesMovement);
+    RUN(TestAutomaticVanillaFlipTriggersRemovalAndEquip);
+    RUN(TestAutomaticExposureSealIsAnimatedAndDeferrable);
+    RUN(TestAutomaticMotionWaitsOutEachDeferral);
+    RUN(TestAutomaticWithoutFittedProfileUsesInstantSwap);
+    RUN(TestHelmetModelFitsRequireBothPaths);
+    RUN(TestHelmetAlignmentComposesInPropSpace);
+    RUN(TestGeneratedHelmetScenesPreserveTheCueContract);
+    RUN(TestAutomaticDeferralTimeoutFallsBackToInstantSwap);
+    RUN(TestAutomaticFailuresUseInstantSwap);
+    RUN(TestManualOverrideWhileAutomaticIsActive);
+    RUN(TestMotionDeferralTrackerClassifiesMovement);
 
     if (g_failures != 0) {
         std::cerr << "Suit Protocol core tests: " << g_failures

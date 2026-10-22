@@ -1,5 +1,6 @@
 #include "Integration/CompanionSession.h"
 #include "Integration/PresentationPersistence.h"
+#include "Core/AutomaticDeferral.h"
 
 namespace SuitProtocol
 {
@@ -97,15 +98,11 @@ namespace SuitProtocol
                 .priority = Priority::Critical, .style = AnimationStyle::Instant });
             status = m_protocol.GetStatus();
         }
-        const auto blocker = m_runtime.TransitionBlocker(status.sceneHandle ? status.sceneHandle : status.helmetHoldSceneHandle);
+        const auto blocker = m_runtime.TransitionBlocker(status.OwnedSceneHandle());
         if (blocker && (status.active || status.helmetHoldSceneHandle)) m_protocol.Interrupt(*blocker);
         DeferralReason deferral{ DeferralReason::None };
         if (m_automatic) {
-            switch (m_activity.Update(true, actor->combatController != nullptr)) {
-            case PlayerActivityTracker::CombatEdge::Entered: m_activity.ArmPostCombatHold(); break;
-            case PlayerActivityTracker::CombatEdge::Exited: m_activity.StartPostCombatHold(nowSeconds, m_combatHoldSeconds); break;
-            default: break;
-            }
+            m_activity.UpdateAutomatic(true, actor->combatController != nullptr, true, nowSeconds, m_combatHoldSeconds);
             const auto& position = actor->data.location;
             m_motion.Observe(nowSeconds, { position.x, position.y, position.z }, cell);
             // NPCs normally hide the whole suit indoors. While we hold that
@@ -125,10 +122,7 @@ namespace SuitProtocol
                 m_vanilla.Observe(m_protocol, m_runtime, m_automaticStyle, TargetFor(!m_runtime.CanHideHelmet()));
             if (edge == VanillaEdge::Decision) REX::INFO("[Companion {:08X}] automatic environment -> {}", ActorFormID(),
                 m_runtime.CanHideHelmet() ? "UNSEALED" : "SEALED");
-            if (blocker) deferral = DeferralFromInterrupt(*blocker);
-            else if (m_activity.AutomaticUnsealHeld(nowSeconds)) deferral = DeferralReason::Combat;
-            else if (const auto motion = m_motion.Deferral(nowSeconds); motion != DeferralReason::None) deferral = motion;
-            else deferral = m_runtime.ReadBodyDeferral();
+            deferral = AutomaticDeferral(blocker, m_activity, m_motion, m_runtime, nowSeconds);
         }
         m_runtime.MaintainHelmetPresentation();
         m_runtime.TickProxyMaintenance(false);
@@ -154,7 +148,7 @@ namespace SuitProtocol
             return;
         }
         const auto status = m_protocol.GetStatus();
-        if (m_runtime.TransitionBlocker(status.sceneHandle ? status.sceneHandle : status.helmetHoldSceneHandle)) {
+        if (m_runtime.TransitionBlocker(status.OwnedSceneHandle())) {
             REX::WARN("[Companion {:08X}] request rejected: actor busy", ActorFormID());
             return;
         }

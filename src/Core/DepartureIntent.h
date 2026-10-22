@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Core/Types.h"
+#include "Core/PollToken.h"
 
 #include <algorithm>
 #include <array>
@@ -38,14 +39,14 @@ namespace SuitProtocol
         void Reset()
         {
             m_cell = m_door = m_destination = 0;
-            m_pending = 0;
+            m_poll.Reset();
             m_reported = false;
             m_armed = false;
             m_closingMetres = 0.0F;
             m_closestMetres = 0.0F;
             m_approachSince = -1.0;
             m_environment = EnvironmentClass::Unknown;
-            m_activatedUntil = m_validUntil = m_nextPoll = 0;
+            m_activatedUntil = m_validUntil = 0;
         }
 
         // World-space vector from player to door. Camera/body yaw is unused.
@@ -105,20 +106,14 @@ namespace SuitProtocol
 
         std::optional<std::int32_t> Poll(double now)
         {
-            if (!m_armed || !m_door || now < m_nextPoll || (m_pending && now < m_deadline) ||
-                now < m_activatedUntil) return {};
-            m_sequence = m_sequence == 0x7FFFFFFF ? 1 : m_sequence + 1;
-            m_pending = m_sequence;
-            m_deadline = now + 2.0;
-            m_nextPoll = now + 1.0;
-            return m_pending;
+            if (!m_armed || !m_door || now < m_activatedUntil) return {};
+            return m_poll.Poll(now, 2.0, 1.0);
         }
 
         bool Complete(std::int32_t token, std::uint32_t cell, std::uint32_t door,
             std::uint32_t destination, EnvironmentClass environment, double now)
         {
-            if (!m_pending || token != m_pending || cell != m_cell || door != m_door || now >= m_deadline) return false;
-            m_pending = 0;
+            if (cell != m_cell || door != m_door || !m_poll.Accept(token, now)) return false;
             m_reported = true;
             m_destination = destination;
             m_environment = destination ? environment : EnvironmentClass::Unknown;
@@ -134,7 +129,7 @@ namespace SuitProtocol
                 // Retire a pre-activation ray still in flight. Once travel
                 // starts, closing/unloading door geometry cannot revoke the
                 // confirmed hold. Cell changes, resets and the timeout still can.
-                m_pending = 0;
+                m_poll.Cancel();
             }
         }
 
@@ -162,8 +157,8 @@ namespace SuitProtocol
 
         DepartureThresholds m_thresholds;
         std::uint32_t m_cell{}, m_door{}, m_destination{};
-        std::int32_t m_sequence{}, m_pending{};
-        double m_lastSeen{}, m_deadline{}, m_nextPoll{}, m_validUntil{}, m_activatedUntil{};
+        PollToken m_poll;
+        double m_lastSeen{}, m_validUntil{}, m_activatedUntil{};
         double m_approachSince{ -1.0 };
         std::array<float, 3> m_previousOffset{};
         float m_closingMetres{}, m_closestMetres{};

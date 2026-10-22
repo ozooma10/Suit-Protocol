@@ -170,6 +170,8 @@ namespace SuitProtocol
         // Automatic requests that yielded to the vanilla instant swap.
         std::uint32_t automaticFallbacks{};
         bool dialogueHeld{};
+
+        std::int32_t OwnedSceneHandle() const { return sceneHandle ? sceneHandle : helmetHoldSceneHandle; }
     };
 
     constexpr Priority DefaultPriority(RequestReason reason)

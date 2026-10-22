@@ -1,39 +1,12 @@
 {
   "schema": 1,
-  // Placement for every helmet without an entry below. This is the block to
-  // edit while tuning: profiles.json is re-read about once a second and an
-  // already-stowed helmet moves to the new transform without a restart.
-  // Entries in "profiles" inherit it and override only the fields they name.
-  "default": {
-    "handoffAttachment": {
-      "node": "C_Hips",
-      "position": [0.187279, 0.100272, -0.071982],
-      "rotation": [16.745165, -150.558502, -58.589766],
-      "scale": 1.0
-    },
-    "handoffHoldMs": 133,
-    "handoffSettleMs": 167,
-    "stowAttachment": {
-      "node": "C_Hips",
-      "position": [0.168112, 0.234543, -0.108735],
-      "rotation": [180.0, -90.0, 0.0],
-      "scale": 1.0
-    }
-  },
+  // Merge entries into profiles.json. They inherit that file's tuned default.
+  // The shipped profiles.json is the reference for default and handoff fields.
   "profiles": [
     {
       "form": "ExampleMod.esm|001234",
       "profile": "standard",
-      "stow": "hip_right",
-      "position": [0.168112, 0.234543, -0.108735],
-      "rotation": [180.0, -90.0, 0.0],
-      "scale": 1.0,
-      "stowAttachment": {
-        "node": "C_Hips",
-        "position": [0.168112, 0.234543, -0.108735],
-        "rotation": [180.0, -90.0, 0.0],
-        "scale": 1.0
-      }
+      "stow": "hip_right"
     }
   ]
 }

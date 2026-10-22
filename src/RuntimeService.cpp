@@ -1,4 +1,5 @@
 #include "RuntimeService.h"
+#include "Core/AutomaticDeferral.h"
 
 #include "Integration/OSFEngineAPI.h"
 #include "Integration/PresentationPersistence.h"
@@ -264,7 +265,7 @@ namespace SuitProtocol
         std::optional<InterruptReason> blocker;
         {
             FrameProfiler::Scope scope{ PerfZone::AvailabilityCheck };
-            blocker = m_runtime->TransitionBlocker(status.sceneHandle ? status.sceneHandle : status.helmetHoldSceneHandle);
+            blocker = m_runtime->TransitionBlocker(status.OwnedSceneHandle());
         }
         if ((status.active || status.helmetHoldSceneHandle) && blocker) {
             m_protocol->Interrupt(*blocker, false);
@@ -995,17 +996,10 @@ namespace SuitProtocol
 
     void RuntimeService::UpdatePlayerActivity(RE::PlayerCharacter* player, double nowSeconds)
     {
-        switch (m_activity.Update(player != nullptr, player && player->combatController)) {
-        case PlayerActivityTracker::CombatEdge::Entered:
-            // Combat is a deferral, never a reason to seal: vanilla decides.
-            if (m_settings.mode == BehaviorMode::Automatic) m_activity.ArmPostCombatHold();
-            break;
-        case PlayerActivityTracker::CombatEdge::Exited: {
-            const double holdSeconds = std::max(0.0, static_cast<double>(m_settings.combatUnsealHoldSeconds));
-            if (m_activity.StartPostCombatHold(nowSeconds, holdSeconds)) REX::INFO("[Automatic] combat ended; automatic motion waits {:.2f}s", holdSeconds);
-            break;
-        }
-        case PlayerActivityTracker::CombatEdge::None: break;
+        const double holdSeconds = std::max(0.0, static_cast<double>(m_settings.combatUnsealHoldSeconds));
+        if (m_activity.UpdateAutomatic(player != nullptr, player && player->combatController,
+                m_settings.mode == BehaviorMode::Automatic, nowSeconds, holdSeconds)) {
+            REX::INFO("[Automatic] combat ended; automatic motion waits {:.2f}s", holdSeconds);
         }
     }
 
@@ -1051,10 +1045,7 @@ namespace SuitProtocol
         if (m_doorTransit.Waiting(m_evidence.Identity().cellFormID, nowSeconds)) return DeferralReason::Loading;
         if (blocker == InterruptReason::Loading) return DeferralReason::Loading;
         if (!m_runtime->EquippedHelmetFitted()) return DeferralReason::NoFittedProfile;
-        if (blocker) return DeferralFromInterrupt(*blocker);
-        if (m_activity.AutomaticUnsealHeld(nowSeconds)) return DeferralReason::Combat;
-        if (const auto motion = m_motion.Deferral(nowSeconds); motion != DeferralReason::None) return motion;
-        return m_runtime->ReadBodyDeferral();
+        return AutomaticDeferral(blocker, m_activity, m_motion, *m_runtime, nowSeconds);
     }
 
     void RuntimeService::LogDeferral(DeferralReason deferral, bool pending)
@@ -1146,7 +1137,7 @@ namespace SuitProtocol
     void RuntimeService::LogProtocolDiagnostics()
     {
         const auto status = m_protocol->GetStatus();
-        const auto blocker = m_runtime->TransitionBlocker(status.sceneHandle ? status.sceneHandle : status.helmetHoldSceneHandle);
+        const auto blocker = m_runtime->TransitionBlocker(status.OwnedSceneHandle());
         if (blocker == InterruptReason::Menu) m_protocolDiagnosticsFollowup = true;
 
         REX::INFO("[ProtocolDump] state phase={} stable={} desired={} visual={} environment={} source={} mode={} override={} active={} "

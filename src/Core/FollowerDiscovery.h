@@ -1,5 +1,7 @@
 #pragma once
 
+#include "Core/PollToken.h"
+
 #include <cstdint>
 #include <optional>
 
@@ -14,17 +16,11 @@ namespace SuitProtocol
     public:
         std::optional<std::int32_t> Poll(double now)
         {
-            if (now < m_nextPoll || (m_pending && now < m_deadline)) return {};
-            m_sequence = m_sequence == 0x7FFFFFFF ? 1 : m_sequence + 1;
-            m_pending = m_sequence;
-            m_deadline = now + 5.0;
-            m_nextPoll = now + 1.0;
-            return m_pending;
+            return m_poll.Poll(now, 5.0, 1.0);
         }
         bool Complete(std::int32_t token, std::uint32_t actor, FollowerState state, double now)
         {
-            if (!m_pending || token != m_pending || now >= m_deadline) return false;
-            m_pending = 0;
+            if (!m_poll.Accept(token, now)) return false;
             if (actor == 0x14 || (state != FollowerState::None && state != FollowerState::Unavailable && !actor))
                 state = FollowerState::Unavailable;
             m_actor = (state == FollowerState::Following || state == FollowerState::Waiting) ? actor : 0;
@@ -34,8 +30,7 @@ namespace SuitProtocol
         }
         void Reset()
         {
-            m_pending = 0;
-            m_nextPoll = 0;
+            m_poll.Reset();
             m_actor = 0;
             m_state = FollowerState::Unavailable;
             m_observedAt = -1.0e9;
@@ -69,10 +64,7 @@ namespace SuitProtocol
         std::uint32_t Actor(double now) const { return State(now) == FollowerState::Unavailable ? 0 : m_actor; }
 
     private:
-        std::int32_t m_sequence{};
-        std::int32_t m_pending{};
-        double m_nextPoll{};
-        double m_deadline{};
+        PollToken m_poll;
         double m_observedAt{ -1.0e9 };
         std::uint32_t m_actor{};
         FollowerState m_state{ FollowerState::Unavailable };

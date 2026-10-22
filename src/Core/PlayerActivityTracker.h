@@ -15,6 +15,10 @@ namespace SuitProtocol
         // leftover post-combat hold before the edge is reported.
         CombatEdge Update(bool playerPresent, bool inCombat) noexcept;
 
+        // Shared automatic-mode policy. Returns true when a post-combat hold
+        // starts, so callers can log it without duplicating edge handling.
+        bool UpdateAutomatic(bool present, bool inCombat, bool automatic, double now, double holdSeconds) noexcept;
+
         // The caller decided this combat should hold automatic motion after it.
         void ArmPostCombatHold() noexcept { m_holdArmed = true; }
 

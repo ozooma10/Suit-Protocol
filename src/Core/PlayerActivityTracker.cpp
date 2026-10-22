@@ -25,6 +25,18 @@ namespace SuitProtocol
         return true;
     }
 
+    bool PlayerActivityTracker::UpdateAutomatic(bool present, bool inCombat, bool automatic, double now, double holdSeconds) noexcept
+    {
+        switch (Update(present, inCombat)) {
+        case CombatEdge::Entered:
+            if (automatic) ArmPostCombatHold();
+            break;
+        case CombatEdge::Exited: return StartPostCombatHold(now, holdSeconds);
+        case CombatEdge::None: break;
+        }
+        return false;
+    }
+
     void PlayerActivityTracker::CancelPostCombatHold() noexcept
     {
         m_holdArmed = false;
