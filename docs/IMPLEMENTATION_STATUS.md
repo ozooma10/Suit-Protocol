@@ -1,10 +1,29 @@
 # Implementation status
 
-Updated 2026-10-21 for the 0.2.0 revival. Scope: a manual cycle on the vanilla
-Constellation Space Helmet, plus Automatic mode as the new default (roadmap
-step 2, below). This is a local candidate, not a published release. Focused live
-performance/equipment/save-load testing passed below; full gameplay and motion
-presentation acceptance remain separate.
+Updated 2026-10-21 for the 0.2.0 revival. Automatic mode supports player and
+one active human companion, fitted helmet models, approach sealing without
+aiming, vanilla airlocks, and cockpit Exit Ship. This is locally deployed work,
+not a published release. The dated sections below retain earlier milestones;
+their test counts, hashes and open items describe those builds.
+
+The current production deployment is the 21:58 EDT recovery build, with test
+hooks disabled. All 160 core groups pass. Two private candidate runs completed
+54 passing background assertions covering companion cleanup and delayed arrival,
+save/load, lifecycle interruptions, walls and pass-bys, cockpit exits, and
+breathable/docked hatch travel. Frontier and Razorleaf layouts are covered.
+See [current build, evidence and limits](SHIP_EXIT_CHECKS.md#current-deployment-recovery-and-ship-regression-2026-10-21-2158-edt).
+Default MO2 currently has Suit Protocol disabled; deployment updated its files.
+
+At 22:29 EDT, the exact installed production DLL also passed 21 lifecycle,
+follower/save-load and held-dialogue checks without guarded test hooks. All 17
+static captures were reviewed with framing limits recorded. The owned game
+closed normally and the private profile/mods were cleaned up. See
+[production regression](SHIP_EXIT_CHECKS.md#installed-production-regression-2026-10-21-2229-edt).
+
+Remaining acceptance: natural movement/controller feel, continuous rendered
+motion, broader hull/station layouts and natural long loads. The exact late-ray
+activation race and withdrawn-scene failure ordering have engine-free tests;
+the background checks exercise the surrounding departure behavior.
 
 ## Cockpit Exit Ship (2026-10-21)
 
@@ -13,26 +32,28 @@ landed-marker exposure check plus the exact Exit Ship event produces an instant
 seal during travel; sitting and Get Up do not trigger it. Native background
 checks pass idle, Get Up, exposed exit, and return/removal. The native event can
 finish travelling before the next verified frame, so no seated or late arrival
-animation is attempted. All 148 core test groups pass. Companion cockpit checks
+animation is attempted. Companion cockpit checks
 also pass after fixing a late arrival animation: a following companion from the
 same cabin seals on confirmed exposed arrival within five seconds of the event.
 Waiting companions remain inside and receive no owned seal. Breathable New
 Atlantis and genuinely docked Eye exits also pass for both actors without sealing.
 New Atlantis's WGC arrival retained a cabin view despite confirmed native travel,
-so that result is native state acceptance only. Physical input, other-hull,
-long-load and broader visual acceptance remain open.
+so that result is native state acceptance only. Subsequent checks also passed
+breathable Razorleaf cockpit exit. Physical input, natural long loads and
+broader visual acceptance remain open.
 See [cockpit behavior and evidence](SHIP_EXIT_CHECKS.md#cockpit-exit-ship-2026-10-21).
-The final fresh docked run passed at 13:53 EDT. The normal build including the
-companion fix, with test hooks disabled, and its symbols are locally deployed
-and hash-verified; guarded runtime-test DLL evidence is recorded separately.
+Fresh delayed-roster and save/load checks subsequently passed on the 21:58
+recovery sources. Production deployment and guarded runtime-test DLL evidence
+are recorded separately in that document.
 
 ## Landed ship hatch acceptance (2026-10-21)
 
 The current deployed approach implementation also passed five background checks
 at the Frontier hatch: idle proximity, lateral pass-by, camera-away approach,
 real exit to an exposed exterior, and return/removal inside. No production change
-was needed. The test helpers and reproducible runner are retained. Breathable
-landing sites, docking, other ships and natural locomotion
+was needed. Follow-up checks passed clear approach, real hatch travel and
+pre/post-travel reload at breathable New Atlantis and the docked Eye, including
+the Razorleaf's breathable hatch. Natural locomotion and broader locations
 remain unverified. See [ship exit evidence](SHIP_EXIT_CHECKS.md).
 
 ## Vanilla airlock cycles (2026-10-21)

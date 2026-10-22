@@ -27,6 +27,44 @@ This qualifies native state and scripted background geometry on the recorded
 builds. Natural movement/controller feel, every rendered animation frame,
 broader hull/station coverage and natural long-loading behavior remain separate.
 
+## Installed production regression (2026-10-21, 22:29 EDT)
+
+Run `20261022-022018-934-SuitCompanion` used the exact installed production DLL
+listed above, without a candidate DLL override or guarded test natives. All
+**21 checks passed** after restoring the copied seed between the three runners:
+
+- `222137-companion-lifecycle.json`: eight checks for actor unload/return,
+  deferred cleanup and replacement, settings changes during motion, real door
+  travel, reversal during removal, and indoor return.
+- `follower-regression.json`: nine checks for enrollment, independent arrival,
+  the two-second shared-arrival stagger (measured **2.000 s**), waiting/resume,
+  player-environment isolation, save/load, dismissal, explicit release and
+  ordered replacement.
+- `222605-held-dialogue.json`: four checks for automatic and explicit held
+  removal through real dialogue, refusing new removal during dialogue, and
+  keeping the player's held scene when the companion is released.
+
+All 17 static captures were inspected. They show worn helmets outside, bare
+heads and hip helmets indoors and after reload, restored native clothing after
+release, and Sarah holding her helmet during dialogue. Sarah is outside the
+manual-switch capture; Andreja's replacement view obscures her hip; the
+post-dialogue view obscures Sarah's hip; the player is outside the dialogue
+release view. Those specific details rely on native state, not those images.
+Continuous motion, physical controls and natural follower pathfinding remain
+outside this run's acceptance. Commands used the background native mailbox;
+no keyboard/mouse or focus command was issued. Startup reported the game in
+the foreground, so this run does not prove focus-preserving startup.
+
+The installed DLL hash stayed unchanged. Every runner verified the original
+save and sidecar hashes. PID `56624`, creation FILETIME `134371092275295232`,
+closed normally with exit code zero at 22:29:14 EDT. The harness removed all
+four registered temporary MO2 directories with no evidence warnings. Default
+MO2 was reopened, and its modlist/settings hashes were preserved. No runtime
+change, rebuild or redeployment was needed. Structured results, logs, captures,
+payload identity and `production-verification.json` remain in the run folder.
+
+## Earlier landed Frontier acceptance
+
 The existing approach path passed background acceptance at the landed Frontier
 on 2026-10-21. No ship-specific production change was needed for this hatch:
 its actual teleport destination is readable, and the existing clearance and
@@ -81,11 +119,11 @@ after clearance has already been withdrawn cannot start a hold. Two regression
 groups cover those orderings. The first fails against the old code on lost
 active departure/destination state; all 150 core groups pass with the fix.
 
-The normal releasedbg DLL builds with test hooks disabled. This fix has not been
-deployed or exercised in the game. Evidence: `build/ship-offline-before.log` and
-`build/ship-offline-after.log`. A future private run should check delayed travel
-after activation, using the new candidate; earlier live results below do not
-qualify this fix.
+At this offline milestone the normal releasedbg DLL built with test hooks
+disabled, without deployment or game testing. Evidence:
+`build/ship-offline-before.log` and `build/ship-offline-after.log`.
+The 21:58 recovery deployment includes this fix and general live departure
+regression; the exact delayed-ray ordering remains engine-free coverage.
 
 ## Offline cancelled-animation check (2026-10-21)
 
@@ -103,8 +141,9 @@ the restoration test fails before the fix and all 152 core groups pass after it.
 
 The normal releasedbg DLL builds with test hooks disabled. Evidence:
 `build/departure-cancellation-before.log` and
-`build/departure-cancellation-after.log`. This change is not deployed or live
-qualified; no game was launched or controlled for this review.
+`build/departure-cancellation-after.log`. No game was launched or controlled
+for that review. The 21:58 recovery deployment includes the change; the exact
+withdrawn-scene failure ordering remains engine-free coverage.
 
 ## Offline delayed-companion review (2026-10-21)
 
@@ -500,5 +539,6 @@ these bindings and do not use the game's generic fallback destination marker.
 
 This is native-event/background acceptance, not physical button/controller
 acceptance. The follow-up sections above cover companion departures, one
-breathable landing site, and docking at the Eye. Other hulls, long loads,
-broader station coverage and hands-on visual/controller acceptance remain open.
+breathable landing site, docking at the Eye and a second hull (Razorleaf).
+Natural long loads, broader hull/station coverage and hands-on
+visual/controller acceptance remain open.
