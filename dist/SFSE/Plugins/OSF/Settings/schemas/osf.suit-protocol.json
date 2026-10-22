@@ -1,140 +1,82 @@
 {
   "schemaVersion": 1,
   "title": "Suit Protocol",
-  "description": "Animated helmet handling that performs vanilla's helmet visibility, with a manual override.",
+  "description": "Animated helmet handling for you and your companion. Your real helmet stays equipped and its stats stay unchanged.",
   "groups": {
-    "Companion": [
+    "General": [
+      {
+        "key": "mode",
+        "type": "enum",
+        "default": "automatic",
+        "options": {
+          "automatic": "Automatic",
+          "manual": "Manual"
+        },
+        "label": "Helmet control",
+        "hint": "Automatic follows the game's helmet visibility; keep vanilla automatic helmet hiding enabled. Manual uses your toggle, with an instant seal on confirmed exposure."
+      },
       {
         "key": "companion.enabled",
         "type": "bool",
         "default": true,
-        "label": "Animate the active companion",
-        "hint": "In Automatic mode, one active human companion with a supported helmet follows their own environment. Waiting or dismissal restores their normal outfit."
-      }
-    ],
-    "Helmet control": [
-      {
-        "key": "mode",
-        "type": "enum",
-        "default": "follow_game",
-        "options": {
-          "follow_game": "Automatic",
-          "manual": "Manual"
-        },
-        "label": "Control mode",
-        "hint": "Automatic animates the helmet whenever vanilla hides it in breathable air or shows it again outside, waiting for a clean moment or using the instant swap. Your toggle still works as an override until the next area change. Manual only moves the helmet when you press the toggle; confirmed exposure still seals instantly."
+        "label": "Animate companion",
+        "hint": "In Automatic mode, animate one active human companion with a supported helmet. Waiting or dismissal restores their normal outfit."
       },
       {
-        "key": "animation.manualStyle",
-        "type": "enum",
-        "default": "adaptive",
-        "options": {
-          "adaptive": "Adaptive",
-          "full": "Full",
-          "instant": "Instant"
-        },
-        "label": "Manual transition style",
-        "hint": "Animated transitions always play at their authored normal speed. Instant skips animation entirely."
-      }
-    ],
-    "Automatic motion": [
-      {
-        "key": "behavior.deferralTimeoutSeconds",
-        "type": "float",
-        "default": 5.0,
-        "min": 1.0,
-        "max": 30.0,
-        "step": 0.5,
-        "label": "Wait for a clean moment",
-        "hint": "In Automatic mode, how long helmet motion waits out combat, a drawn weapon, sprinting, jumping, jetpack use, swimming, menus, dialogue, furniture, and scenes. After this, the helmet uses the vanilla instant swap instead."
-      },
-      {
-        "key": "behavior.combatUnsealHoldSeconds",
-        "type": "float",
-        "default": 4.0,
-        "min": 0.0,
-        "max": 15.0,
-        "step": 0.25,
-        "label": "Post-combat calm",
-        "hint": "In Automatic mode, how long helmet motion keeps waiting after combat ends."
+        "key": "proxy.enabled",
+        "type": "bool",
+        "default": true,
+        "label": "Show helmet on hip",
+        "hint": "Show the removed helmet on the hip. Turning this off removes the stowed copy immediately."
       },
       {
         "key": "behavior.departureAnticipation",
         "type": "bool",
         "default": true,
-        "label": "Seal before leaving for vacuum",
-        "hint": "In Automatic mode, seal when approaching a clear airless exit or cycling an occupied airlock outward. No aiming needed; standing nearby or passing alongside does not qualify. Cockpit Exit Ship uses an instant seal during travel to confirmed exposed ground; Get Up does not trigger it. Turning this off leaves the destination to decide."
-      },
+        "label": "Put helmet on before airless exits",
+        "hint": "In Automatic mode, prepare for confirmed exposed departures through doors, airlocks, or Exit Ship. Travel is never delayed."
+      }
+    ],
+    "Advanced": [
       {
-        "key": "behavior.commitmentSeconds",
-        "type": "float",
-        "default": 2.0,
-        "min": 0.0,
-        "max": 10.0,
-        "step": 0.25,
-        "label": "Settle after an animated change",
-        "hint": "In Automatic mode, how long the helmet keeps a state it just reached by animation before an automatic change may reverse it. Prevents an abandoned approach from putting the helmet on and straight back off. Your toggle and confirmed exposure ignore it; zero turns it off."
-      },
-      {
-        "key": "behavior.safeDwellSeconds",
-        "type": "float",
-        "default": 0.6,
-        "min": 0.0,
-        "max": 15.0,
-        "step": 0.1,
-        "label": "Safe dwell before unsealing",
-        "hint": "How long a breathable reading must stay steady before the helmet comes off automatically."
-      },
-      {
-        "key": "animation.automaticStyle",
+        "key": "animation.automatic",
         "type": "enum",
-        "default": "adaptive",
+        "default": "animated",
         "options": {
-          "adaptive": "Adaptive",
-          "full": "Full",
+          "animated": "Animated",
           "instant": "Instant"
         },
-        "label": "Automatic transition style",
-        "hint": "Adaptive and Full animate automatic changes at normal speed. Instant always uses the vanilla instant swap."
+        "label": "Automatic animation",
+        "hint": "Animated waits for a clean moment and plays at normal speed. Instant skips automatic animations."
+      },
+      {
+        "key": "animation.hotkey",
+        "type": "enum",
+        "default": "animated",
+        "options": {
+          "animated": "Animated",
+          "instant": "Instant"
+        },
+        "label": "Hotkey animation",
+        "hint": "How Toggle helmet changes your helmet in either control mode. Hold helmet briefly always uses its gesture."
       },
       {
         "key": "behavior.rejectUnsafeUnseal",
         "type": "bool",
         "default": true,
-        "label": "Refuse to unseal while unsafe",
-        "hint": "Blocks every unseal request while the environment is reported as unsafe. An unknown, unreported environment never blocks the manual toggle. Turning this off lets you unseal even while exposed."
-      }
-    ],
-    "Playback": [
-      {
-        "key": "behavior.transitionCooldownSeconds",
-        "type": "float",
-        "default": 0.25,
-        "min": 0.0,
-        "max": 5.0,
-        "step": 0.05,
-        "label": "Cooldown between transitions",
-        "hint": "Minimum gap after a finished transition before ambient policy may start another. Manual, predictive, tactical, and critical seals bypass it."
-      }
-    ],
-    "Stowed helmet": [
-      {
-        "key": "proxy.enabled",
-        "type": "bool",
-        "default": true,
-        "label": "Show the stowed helmet",
-        "hint": "Attaches a copy of the equipped helmet to the hip while the helmet is unsealed. Turning this off removes it immediately."
+        "label": "Block manual removal in exposed air",
+        "hint": "Prevent your toggle from removing the helmet in confirmed exposed air. Turning this off allows a cosmetic override; protection and stats are unchanged."
       }
     ]
   },
   "hotkeys": {
     "toggle": {
       "label": "Toggle helmet",
-      "group": "Helmet control"
+      "group": "General"
     },
     "holdHelmet": {
       "label": "Hold helmet briefly",
-      "group": "Helmet control"
+      "group": "General"
     }
   }
 }

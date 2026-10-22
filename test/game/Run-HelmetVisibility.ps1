@@ -16,8 +16,8 @@ try {
 
     $valuesPath = Join-Path $script:StateRoot 'settings-values\osf.suit-protocol.json'
     $values = Read-JsonFile $valuesPath
-    $oldStyle = $values.values['animation.automaticStyle']
-    if (-not $oldStyle) { $oldStyle = 'adaptive' }
+    $oldStyle = $values.values['animation.automatic']
+    if (-not $oldStyle) { $oldStyle = 'animated' }
     Copy-Item -LiteralPath $valuesPath -Destination (Join-Path $script:Run.path "$Sex-instant-settings-before.json")
 
     function Dump([string]$Kind, [string]$EndPattern) {
@@ -37,14 +37,14 @@ try {
                 $scale -lt 0.1 -or [Math]::Abs($scale - [double]$expected.Groups[1].Value) -gt 0.001) { throw 'Visible world scale is stale.' }
         } elseif ($Graph -notmatch 'location=stashed desiredVisible=false' -or $scale -gt 0.001) { throw 'Hidden world scale is stale.' }
     }
-    Command 'cgf "OSFSettings.SetEnum" "osf.suit-protocol" "animation.automaticStyle" "instant"'
+    Command 'cgf "OSFSettings.SetEnum" "osf.suit-protocol" "animation.automatic" "instant"'
     $styleChanged = $true
     $timer = [Diagnostics.Stopwatch]::StartNew()
     do {
-        if ((Read-JsonFile $valuesPath).values['animation.automaticStyle'] -eq 'instant') { break }
+        if ((Read-JsonFile $valuesPath).values['animation.automatic'] -eq 'instant') { break }
         Start-Sleep -Milliseconds 200
     } while ($timer.Elapsed.TotalSeconds -lt 5)
-    if ((Read-JsonFile $valuesPath).values['animation.automaticStyle'] -ne 'instant') { throw 'Private instant style was not saved.' }
+    if ((Read-JsonFile $valuesPath).values['animation.automatic'] -ne 'instant') { throw 'Private instant style was not saved.' }
     Start-Sleep -Seconds 1
     foreach ($case in $cases) {
         $name = "$Sex-instant-$($case.formId)"
@@ -107,7 +107,7 @@ try {
 } catch { Set-SuitCheckFailure $_; throw } finally {
     Complete-SuitCheck -Cleanup {
     if ($styleChanged) {
-        Command ('cgf "OSFSettings.SetEnum" "osf.suit-protocol" "animation.automaticStyle" "' + $oldStyle + '"')
+        Command ('cgf "OSFSettings.SetEnum" "osf.suit-protocol" "animation.automatic" "' + $oldStyle + '"')
     }
     }
 }

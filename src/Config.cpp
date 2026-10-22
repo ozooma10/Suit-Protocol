@@ -1,7 +1,5 @@
 #include "Config.h"
 
-#include "Core/SettingsBridge.h"
-
 #include <nlohmann/json.hpp>
 
 namespace SuitProtocol
@@ -31,13 +29,6 @@ namespace SuitProtocol
             std::ifstream input{ path };
             if (!input) return settings;
             const auto root = nlohmann::json::parse(input, nullptr, true, true);
-
-            if (const auto retired = FindRetiredSettingKeys(root); !retired.empty()) {
-                std::string list;
-                for (const auto& key : retired) list += (list.empty() ? "" : ", ") + key;
-                REX::WARN("[Config] {} setting(s) in '{}' are NO LONGER READ and were ignored: {} - gameplay settings now live in the in-game "
-                    "OSF Settings menu under \"Suit Protocol\"; scene IDs and vanilla actor values are built in (delete these keys to silence this)", retired.size(), path.string(), list);
-            }
 
             const auto& proxy = Section(root, "proxy");
             ReadValue(proxy, "profilesFile", settings.helmetProfilesFile);

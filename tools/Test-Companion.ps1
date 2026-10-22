@@ -82,7 +82,7 @@ try {
                 Copy-Tree (Join-Path $script:HarnessRoot 'staging/OSF Settings') $payload
                 $values = Join-Path $script:Run.path 'settings-values'
                 Write-JsonFile (Join-Path $pluginDir 'OSFSettingsTestHarness.json') @{valuesDir=$values; translationRegistration=$false}
-                Write-JsonFile (Join-Path $values 'osf.suit-protocol.json') @{formatVersion=1; values=@{mode='follow_game'; 'companion.enabled'=$true}}
+                Write-JsonFile (Join-Path $values 'osf.suit-protocol.json') @{formatVersion=1; values=@{mode='automatic'; 'companion.enabled'=$true}}
                 $script:Run.automaticCompanion = $true
                 $script:Run.settingsValues = $values
             }

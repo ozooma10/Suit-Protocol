@@ -75,7 +75,7 @@ try {
     $null = State 'no live session; saved binding 00000000'
     Start-Sleep -Seconds 2
     $null = State 'no live session; saved binding 00000000'
-    Setting 'Enum' 'mode' '"follow_game"'
+    Setting 'Enum' 'mode' '"automatic"'
     SarahIdle 0
     Capture 'automatic-after-manual-switch'
     Record 'manual-mode-during-motion-and-return'

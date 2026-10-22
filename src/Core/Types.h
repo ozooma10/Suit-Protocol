@@ -19,8 +19,6 @@ namespace SuitProtocol
         Count
     };
 
-    // Automatic is stored by OSF Settings as the option id "follow_game": the
-    // id of the former Smart mode, kept so saved selections carry over.
     enum class BehaviorMode : std::uint8_t
     {
         Automatic,

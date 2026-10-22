@@ -10,6 +10,7 @@ namespace SuitProtocol
         ProtocolConfig protocol;
         AnimationStyle automaticStyle{ AnimationStyle::Adaptive };
         AnimationStyle manualStyle{ AnimationStyle::Adaptive };
+        // Built-in timing for automatic behavior.
         // Automatic motion keeps waiting this long after combat ends.
         float combatUnsealHoldSeconds{ 4.0F };
         bool helmetProxyEnabled{ true };

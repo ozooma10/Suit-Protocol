@@ -66,7 +66,7 @@ try {
         if (Test-Path -LiteralPath $script:SaveRoot) { throw 'Arrival save directory already exists.' }
         Write-JsonFile (Join-Path $script:SaveRoot '.osf-test-harness.json') @{harnessRoot=$script:HarnessRoot}
         Write-JsonFile (Join-Path $script:ModRoot ($settingsMod + '\SFSE\Plugins\OSFSettingsTestHarness.json')) @{valuesDir=(Join-Path $script:StateRoot 'settings-values'); translationRegistration=$false}
-        Write-JsonFile (Join-Path $script:StateRoot 'settings-values\osf.suit-protocol.json') @{formatVersion=1; values=@{mode='follow_game'}}
+        Write-JsonFile (Join-Path $script:StateRoot 'settings-values\osf.suit-protocol.json') @{formatVersion=1; values=@{mode='automatic'}}
         Set-IniValue (Join-Path $script:ProfileRoot 'settings.ini') 'General' 'LocalSaves' 'false'
         Set-IniValue (Join-Path $script:ProfileRoot 'settings.ini') 'General' 'LocalSettings' 'true'
         Set-IniValue (Join-Path $script:ProfileRoot 'settings.ini') 'custom_overwrites' ($script:Config.Executable.Replace(' ','%20')) $outputMod

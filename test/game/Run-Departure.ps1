@@ -150,7 +150,7 @@ try {
     Player '\[DepartureDump\].*active=false'
     Player 'state phase=UNSEALED stable=UNSEALED desired=UNSEALED .*mode=MANUAL'
     WithdrawExit
-    Command 'cgf "OSFSettings.SetEnum" "osf.suit-protocol" "mode" "follow_game"'
+    Command 'cgf "OSFSettings.SetEnum" "osf.suit-protocol" "mode" "automatic"'
     BothUnsealed
     Record 'manual-mode-releases-and-disables-anticipation'
 

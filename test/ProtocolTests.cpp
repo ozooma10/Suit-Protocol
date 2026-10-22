@@ -2828,70 +2828,7 @@ namespace
         CHECK(error.find("duplicate") != std::string::npos);
     }
 
-    // Every tunable moved into the OSF UI settings menu. A settings.json left
-    // over from an older install must be detected key by key, and a clean file
-    // must never trip the warning.
-    TEST(TestRetiredSettingKeysAreDetected)
-    {
-        const auto legacy = nlohmann::json::parse(R"json({
-          "mode": "follow_game",
-          "behavior": {
-            "autoUnsealWhenSafe": false,
-            "safeDwellSeconds": 1.5,
-            "transitionCooldownSeconds": 0.4,
-            "rejectUnsafeUnseal": true
-          },
-          "animation": {
-            "automaticStyle": "full",
-            "manualStyle": "full",
-            "fullSpeed": 1.0,
-            "quickSpeed": 3.5
-          },
-          "proxy": {
-            "enabled": true,
-            "profilesFile": "Data/SFSE/Plugins/SuitProtocol/profiles.json",
-            "spring": {
-              "enabled": true,
-              "stiffness": 24.0,
-              "damping": 6.5,
-              "movementResponse": 0.55,
-              "accelerationSmoothing": 12.0,
-              "maxAngleDegrees": 22.0,
-              "teleportDistance": 2.0,
-              "resetDeltaSeconds": 0.25
-            }
-          },
-          "integration": {
-            "hideHelmetActorValue": "ActorShouldHideSpacesuitHelmetCosmeticBreathable_AV",
-            "sealScene": "suitprotocol.route.helmet.stowed_to_head",
-            "unsealScene": "suitprotocol.route.helmet.head_to_stowed"
-          }
-        })json",
-            nullptr, true, true);
-
-        const auto retired = FindRetiredSettingKeys(legacy);
-        CHECK(retired.size() == 13);
-        CHECK(RetiredSettingKeys().size() == 16);
-        CHECK(Contains(retired, "mode"));
-        CHECK(Contains(retired, "behavior.safeDwellSeconds"));
-        CHECK(Contains(retired, "animation.quickSpeed"));
-        CHECK(Contains(retired, "proxy.enabled"));
-        // The procedural stow spring was removed outright, so its keys are not
-        // "moved to the OSF UI menu" and must not be named by that warning.
-        CHECK(!Contains(retired, "proxy.spring.movementResponse"));
-        CHECK(!Contains(retired, "proxy.profilesFile"));
-        CHECK(Contains(retired, "integration.sealScene"));
-        CHECK(Contains(retired, "integration.hideHelmetActorValue"));
-
-        const auto reduced = nlohmann::json::parse(R"json({
-          "proxy": { "profilesFile": "Data/SFSE/Plugins/SuitProtocol/profiles.json" }
-        })json",
-            nullptr, true, true);
-        CHECK(FindRetiredSettingKeys(reduced).empty());
-    }
-
-    // The shipped file must stay load-time-only: OSF UI owns every tunable, and
-    // a stray key here would both warn on a clean install and read as authority.
+    // Player preferences belong to OSF Settings; the file contains load-time options.
     TEST(TestShippedSettingsFileIsLoadTimeOnly)
     {
         const auto root = FindProjectRoot();
@@ -2903,7 +2840,6 @@ namespace
 
         // Same flags LoadSettings uses: the shipped file carries // comments.
         const auto document = nlohmann::json::parse(text, nullptr, true, true);
-        CHECK(FindRetiredSettingKeys(document).empty());
 
         CHECK(document["proxy"]["profilesFile"] ==
             "Data/SFSE/Plugins/SuitProtocol/profiles.json");
@@ -2929,9 +2865,8 @@ namespace
         return controls;
     }
 
-    // The schema defaults are now the ONLY source of truth for every tunable, so
-    // drift between them and the C++ defaults silently changes behavior for a
-    // user who never opened the menu. Pin them together.
+    // Every public default matches the runtime. Timing is now internal and is
+    // pinned separately, rather than requiring a slider for every runtime field.
     TEST(TestSettingsSchemaDefaultsMatchRuntimeDefaults)
     {
         const auto& schema = ReadSettingsSchema();
@@ -2941,15 +2876,11 @@ namespace
         // defaults can bring it back to a default-constructed LiveSettings.
         LiveSettings applied;
         applied.mode = BehaviorMode::Manual;
-        applied.protocol.safeDwellSeconds = 9.0;
-        applied.protocol.transitionCooldownSeconds = 3.0;
+        applied.companionEnabled = false;
         applied.protocol.rejectUnsafeUnseal = false;
-        applied.protocol.deferralTimeoutSeconds = 20.0;
-        applied.protocol.commitmentSeconds = 7.0;
         applied.departureAnticipation = false;
         applied.automaticStyle = AnimationStyle::Instant;
-        applied.manualStyle = AnimationStyle::Quick;
-        applied.combatUnsealHoldSeconds = 9.0F;
+        applied.manualStyle = AnimationStyle::Instant;
         applied.helmetProxyEnabled = false;
         CHECK(!(applied == LiveSettings{}));
 
@@ -2986,20 +2917,12 @@ namespace
         CHECK(!schema.at("hotkeys").at("toggle").contains("default"));
         CHECK(!schema.at("hotkeys").at("holdHelmet").contains("default"));
 
-        // Every live tunable appears exactly once. The two retired speed keys
-        // remain in settings.json diagnostics but deliberately have no UI
-        // control, and Smart mode's own seal/unseal rules were retired with it.
         const std::vector<std::string> expectedKeys{
             "mode",
             "companion.enabled",
-            "animation.manualStyle",
-            "behavior.deferralTimeoutSeconds",
-            "behavior.combatUnsealHoldSeconds",
-            "behavior.safeDwellSeconds",
-            "animation.automaticStyle",
+            "animation.hotkey",
+            "animation.automatic",
             "behavior.rejectUnsafeUnseal",
-            "behavior.transitionCooldownSeconds",
-            "behavior.commitmentSeconds",
             "behavior.departureAnticipation",
             "proxy.enabled"
         };
@@ -3007,10 +2930,21 @@ namespace
         for (const auto& key : expectedKeys) {
             CHECK(Contains(schemaKeys, key));
         }
-        for (const auto* retired : { "animation.fullSpeed", "animation.quickSpeed",
-                 "behavior.autoUnsealWhenSafe", "behavior.tacticalSealInCombat",
-                 "behavior.shipExitAnticipation" }) {
-            CHECK(!Contains(schemaKeys, retired));
+        const auto ordered = nlohmann::ordered_json::parse(ProjectText("dist/SFSE/Plugins/OSF/Settings/schemas/osf.suit-protocol.json"));
+        CHECK(ordered["groups"].size() == 2);
+        CHECK(ordered["groups"].begin().key() == "General");
+        CHECK(ordered["groups"]["General"].size() == 4);
+        CHECK(ordered["groups"]["General"][0]["key"] == "mode");
+        CHECK(ordered["groups"]["Advanced"].size() == 3);
+        for (const auto& hotkey : ordered["hotkeys"]) CHECK(hotkey["group"] == "General");
+        for (const auto wrapped : SchemaControls()) {
+            const auto& item = wrapped.get();
+            CHECK(item["type"] != "float");
+            if (item["key"] == "animation.automatic" || item["key"] == "animation.hotkey") {
+                CHECK(item["options"].size() == 2);
+                CHECK(item["options"]["animated"] == "Animated");
+                CHECK(item["options"]["instant"] == "Instant");
+            }
         }
 
         // The stowed helmet's procedural spring was removed, and with it the
@@ -3038,25 +2972,18 @@ namespace
             CHECK(it->second == value);
         };
 
-        // Automatic keeps the former Smart option id so saved selections carry
-        // over; a saved "manual" stays Manual.
-        expect("mode", "follow_game");
-        expect("behavior.deferralTimeoutSeconds", 5.0);
-        expect("behavior.combatUnsealHoldSeconds", 4.0);
-        expect("behavior.safeDwellSeconds", 0.6);
-        expect("behavior.transitionCooldownSeconds", 0.25);
-        expect("behavior.commitmentSeconds", 2.0);
+        expect("mode", "automatic");
+        const LiveSettings builtIn;
+        CHECK(builtIn.protocol.deferralTimeoutSeconds == 5.0);
+        CHECK(builtIn.combatUnsealHoldSeconds == 4.0F);
+        CHECK(builtIn.protocol.safeDwellSeconds == 0.6);
+        CHECK(builtIn.protocol.transitionCooldownSeconds == 0.25);
+        CHECK(builtIn.protocol.commitmentSeconds == 2.0);
         expect("behavior.departureAnticipation", true);
         expect("behavior.rejectUnsafeUnseal", true);
-        expect("animation.automaticStyle", "adaptive");
-        expect("animation.manualStyle", "adaptive");
+        expect("animation.automatic", "animated");
+        expect("animation.hotkey", "animated");
         expect("proxy.enabled", true);
-        CHECK(defaults.find("animation.fullSpeed") == defaults.end());
-        CHECK(defaults.find("animation.quickSpeed") == defaults.end());
-        CHECK(defaults.find("behavior.autoUnsealWhenSafe") == defaults.end());
-        CHECK(defaults.find("behavior.tacticalSealInCombat") == defaults.end());
-        CHECK(defaults.find("behavior.shipExitAnticipation") == defaults.end());
-
         // Both modes stay selectable, Automatic first.
         bool sawMode = false;
         for (const auto wrapped : SchemaControls()) {
@@ -3067,127 +2994,67 @@ namespace
             sawMode = true;
             const auto& options = item.at("options");
             CHECK(options.size() == 2);
-            CHECK(options.at("follow_game") == "Automatic");
+            CHECK(options.at("automatic") == "Automatic");
             CHECK(options.at("manual") == "Manual");
-            CHECK(ParseBehaviorMode("follow_game") == BehaviorMode::Automatic);
+            CHECK(ParseBehaviorMode("automatic") == BehaviorMode::Automatic);
             CHECK(ParseBehaviorMode("manual") == BehaviorMode::Manual);
 
         }
         CHECK(sawMode);
         const auto& schemaText = ProjectText("dist/SFSE/Plugins/OSF/Settings/schemas/osf.suit-protocol.json");
-        CHECK(schemaText.find("\"follow_game\": \"Automatic\"") <
+        CHECK(schemaText.find("\"automatic\": \"Automatic\"") <
             schemaText.find("\"manual\": \"Manual\""));
 
-        // The pre-migration file also shipped a proxy.spring block. That
-        // feature was removed outright, so there is nothing left to anchor.
-        CHECK(defaults.find("proxy.spring.enabled") == defaults.end());
     }
 
-    // The delivery format has two traps: a float default can arrive
-    // integer-shaped, and string-shaped values arrive quoted.
     TEST(TestUISettingValueParsing)
     {
         LiveSettings settings;
-
-        CHECK(ApplySetting("behavior.deferralTimeoutSeconds", 8, settings) ==
-            SettingApply::Applied);
-        CHECK(settings.protocol.deferralTimeoutSeconds == 8.0);
-        CHECK(ApplySetting("behavior.deferralTimeoutSeconds", 0.5, settings) ==
-            SettingApply::BadValue);
-        CHECK(ApplySetting("behavior.deferralTimeoutSeconds", 31, settings) ==
-            SettingApply::BadValue);
-        CHECK(settings.protocol.deferralTimeoutSeconds == 8.0);
-
-        // Smart mode's own rules were retired. A replayed saved value is not
-        // an error, and it changes nothing.
-        const LiveSettings beforeRetired = settings;
-        for (const auto* retired : { "behavior.autoUnsealWhenSafe",
-                 "behavior.tacticalSealInCombat",
-                 "behavior.shipExitAnticipation" }) {
-            CHECK(ApplySetting(retired, false, settings) ==
-                SettingApply::Ignored);
+        for (const auto key : { "animation.hotkey", "animation.automatic" }) {
+            CHECK(ApplySetting(key, "instant", settings) == SettingApply::Applied);
+            const auto prior = settings;
+            for (const auto& value : { nlohmann::json(1), nlohmann::json("unknown"), nlohmann::json(nullptr) }) {
+                CHECK(ApplySetting(key, value, settings) == SettingApply::BadValue);
+                CHECK(settings == prior);
+            }
+            CHECK(ApplySetting(key, "animated", settings) == SettingApply::Applied);
         }
-        CHECK(settings == beforeRetired);
+        CHECK(settings.manualStyle == AnimationStyle::Adaptive);
+        CHECK(settings.automaticStyle == AnimationStyle::Adaptive);
+        CHECK(ParseAnimationStyle("instant") == AnimationStyle::Instant);
+        CHECK(ParseAnimationStyle("animated") == AnimationStyle::Adaptive);
+        for (const auto value : { "full", "quick", "adaptive", "Animated" }) CHECK(!ParseAnimationStyle(value));
 
-        CHECK(ApplySetting("animation.fullSpeed", 8.0, settings) ==
-            SettingApply::Ignored);
-        CHECK(ApplySetting("animation.quickSpeed", 8.0, settings) ==
-            SettingApply::Ignored);
-        CHECK(ApplySetting("hotkeys.holdHelmet", "", settings) ==
-            SettingApply::Ignored);
-
-        CHECK(ApplySetting("animation.manualStyle", "quick", settings) ==
-            SettingApply::Applied);
-        CHECK(settings.manualStyle == AnimationStyle::Quick);
-        CHECK(ApplySetting("animation.manualStyle", 1, settings) ==
-            SettingApply::BadValue);
-        CHECK(settings.manualStyle == AnimationStyle::Quick);
-
-        CHECK(ApplySetting("mode", "manual", settings) ==
-            SettingApply::Applied);
+        CHECK(ApplySetting("mode", "manual", settings) == SettingApply::Applied);
         CHECK(settings.mode == BehaviorMode::Manual);
-        // An unrecognized option string must NOT silently hand a Manual-mode
-        // user back to Smart; it is a bad value like every other key's.
-        CHECK(ApplySetting("mode", "garbage", settings) ==
-            SettingApply::BadValue);
+        CHECK(ApplySetting("mode", "follow_game", settings) == SettingApply::BadValue);
+        CHECK(ApplySetting("mode", false, settings) == SettingApply::BadValue);
         CHECK(settings.mode == BehaviorMode::Manual);
-        CHECK(!ParseBehaviorMode("garbage").has_value());
-        CHECK(ParseBehaviorMode("follow_game") == BehaviorMode::Automatic);
-        CHECK(!ParseBehaviorMode("automatic").has_value());
-        // The style keys report an unrecognized option the same way "mode"
-        // does; they used to keep the current value and return kApplied, so
-        // a renamed schema option produced a silent no-op with no log line.
-        CHECK(!ParseAnimationStyle("Quick").has_value());
-        CHECK(ParseAnimationStyle("quick") == AnimationStyle::Quick);
-        CHECK(ParseAnimationStyle("adaptive") == AnimationStyle::Adaptive);
-        CHECK(ApplySetting("animation.manualStyle", "garbage", settings) ==
-            SettingApply::BadValue);
-        CHECK(settings.manualStyle == AnimationStyle::Quick);
-        CHECK(ApplySetting("animation.automaticStyle", "garbage", settings) ==
-            SettingApply::BadValue);
-        CHECK(ApplySetting("mode", "follow_game", settings) ==
-            SettingApply::Applied);
+        CHECK(ApplySetting("mode", "automatic", settings) == SettingApply::Applied);
         CHECK(settings.mode == BehaviorMode::Automatic);
-        CHECK(ApplySetting("behavior.combatUnsealHoldSeconds", 2.5, settings) ==
-            SettingApply::Applied);
-        CHECK(settings.combatUnsealHoldSeconds == 2.5F);
-        CHECK(ApplySetting("behavior.combatUnsealHoldSeconds", 16.0, settings) ==
-            SettingApply::BadValue);
-        CHECK(settings.combatUnsealHoldSeconds == 2.5F);
-        CHECK(ApplySetting("behavior.safeDwellSeconds", -0.1, settings) ==
-            SettingApply::BadValue);
-        CHECK(ApplySetting("behavior.transitionCooldownSeconds", 6.0, settings) ==
-            SettingApply::BadValue);
 
-        CHECK(ApplySetting("proxy.enabled", false, settings) ==
-            SettingApply::Applied);
+        CHECK(ApplySetting("proxy.enabled", false, settings) == SettingApply::Applied);
         CHECK(!settings.helmetProxyEnabled);
-        CHECK(ApplySetting("proxy.enabled", true, settings) ==
-            SettingApply::Applied);
-        CHECK(settings.helmetProxyEnabled);
+        CHECK(ApplySetting("proxy.enabled", "yes", settings) == SettingApply::BadValue);
+        CHECK(!settings.helmetProxyEnabled);
+        CHECK(ApplySetting("proxy.enabled", true, settings) == SettingApply::Applied);
+        CHECK(settings == LiveSettings{});
 
-        // The hotkey is delivered as a setting too; treating it as unknown
-        // would log a spurious warning on every boot.
-        CHECK(ApplySetting("hotkeys.toggle", "F10", settings) ==
-            SettingApply::Ignored);
-        CHECK(ApplySetting("hotkeys.toggle", "", settings) ==
-            SettingApply::Ignored);
-
-        // A stored value for the removed spring is just an unknown key now.
-        CHECK(ApplySetting("proxy.spring.stiffness", 24.0, settings) ==
-            SettingApply::UnknownKey);
-
-        CHECK(ApplySetting("nonsense.key", 1, settings) ==
-            SettingApply::UnknownKey);
-        CHECK(ApplySetting("proxy.enabled", "yes", settings) ==
-            SettingApply::BadValue);
-        CHECK(settings.helmetProxyEnabled);
-        CHECK(ApplySetting("behavior.deferralTimeoutSeconds", "8", settings) ==
-            SettingApply::BadValue);
-        CHECK(settings.protocol.deferralTimeoutSeconds == 8.0);
-        CHECK(ApplySetting("behavior.rampDownAnticipation", true, settings) ==
-            SettingApply::UnknownKey);
-
+        // Hotkeys are handled by their own callbacks, including unbound values.
+        for (const auto key : { "hotkeys.toggle", "hotkeys.holdHelmet" }) {
+            CHECK(ApplySetting(key, "F10", settings) == SettingApply::Ignored);
+            CHECK(ApplySetting(key, "", settings) == SettingApply::Ignored);
+        }
+        // Removed controls have no parser, alias, or effect on built-in timing.
+        for (const auto key : { "animation.automaticStyle", "animation.manualStyle",
+                 "animation.fullSpeed", "animation.quickSpeed", "behavior.autoUnsealWhenSafe",
+                 "behavior.tacticalSealInCombat", "behavior.shipExitAnticipation",
+                 "behavior.deferralTimeoutSeconds", "behavior.combatUnsealHoldSeconds",
+                 "behavior.safeDwellSeconds", "behavior.transitionCooldownSeconds",
+                 "behavior.commitmentSeconds", "nonsense.key" }) {
+            CHECK(ApplySetting(key, 8.0, settings) == SettingApply::UnknownKey);
+        }
+        CHECK(settings == LiveSettings{});
     }
 
     TEST(TestSceneGraphReadsRejectInaccessibleMemory)
