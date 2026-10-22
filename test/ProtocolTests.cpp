@@ -32,7 +32,6 @@
 #include <array>
 #include <cctype>
 #include <cmath>
-#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
@@ -137,12 +136,29 @@ namespace
         }
     };
 
+    constexpr ProtocolConfig kNoDwell{ .safeDwellSeconds = 0.0 };
+    struct Rig
+    {
+        FakeRuntime runtime;
+        Protocol protocol;
+        explicit Rig(TargetState state, ProtocolConfig config = {}) : protocol{ runtime, config }
+        { protocol.Reconcile(state); }
+        Rig(const Rig&) = delete;
+        Rig& operator=(const Rig&) = delete;
+    };
+
     // Deliberately NOT fatal. std::exit on the first failure meant one broken
     // assertion hid every later test in the file -- the schema/default parity
     // guards sit at the very end and never ran while an unrelated helmet-profile
     // check was red. A failing CHECK aborts its own test and the run still
     // exits nonzero, but the remaining tests report.
     int g_failures{};
+    std::string g_case;
+    struct CaseContext
+    {
+        explicit CaseContext(std::string label) { g_case = std::move(label); }
+        ~CaseContext() { g_case.clear(); }
+    };
 
     struct TestAborted
     {};
@@ -150,14 +166,14 @@ namespace
     [[noreturn]] void Fail(const char* expression, int line)
     {
         std::cerr << "FAIL line " << line << ": " << expression << '\n';
+        if (!g_case.empty()) std::cerr << "  case: " << g_case << '\n';
         ++g_failures;
         throw TestAborted{};
     }
 
 #define CHECK(expr) do { if (!(expr)) Fail(#expr, __LINE__); } while (false)
 
-    template <class Fn>
-    void Run(const char* name, Fn test)
+    void Run(const char* name, void (*test)())
     {
         try {
             test();
@@ -170,9 +186,17 @@ namespace
         }
     }
 
+    struct TestCase { const char* name; void (*run)(); };
+    std::vector<TestCase>& Tests() { static std::vector<TestCase> tests; return tests; }
+    struct RegisterTest
+    {
+        RegisterTest(const char* name, void (*run)()) { Tests().push_back({ name, run }); }
+    };
+#define TEST(name) void name(); const RegisterTest register_##name{ #name, name }; void name()
+
     // The test binary may be run from the project root or from its build output
     // directory, so locate the tree by the only file guaranteed to sit at its top.
-    std::filesystem::path FindProjectRoot()
+    std::filesystem::path LocateProjectRoot()
     {
         auto directory = std::filesystem::current_path();
         for (int depth = 0; depth < 8; ++depth) {
@@ -187,6 +211,12 @@ namespace
         return {};
     }
 
+    const std::filesystem::path& FindProjectRoot()
+    {
+        static const auto root = LocateProjectRoot();
+        return root;
+    }
+
     bool ReadFileText(const std::filesystem::path& path, std::string& text)
     {
         std::ifstream stream{ path };
@@ -197,6 +227,48 @@ namespace
         buffer << stream.rdbuf();
         text = buffer.str();
         return true;
+    }
+
+    const std::string& ProjectText(const std::filesystem::path& path)
+    {
+        static std::map<std::filesystem::path, std::string> texts;
+        if (!texts.contains(path)) {
+            std::string text;
+            CHECK(ReadFileText(FindProjectRoot() / path, text));
+            texts.emplace(path, std::move(text));
+        }
+        return texts.at(path);
+    }
+
+    const nlohmann::json& SceneDocument()
+    {
+        static const auto document = nlohmann::json::parse(ProjectText("dist/OSF/SuitProtocol/suitprotocol.osf.json"));
+        return document;
+    }
+
+    const nlohmann::json& FindScene(std::string_view id)
+    {
+        for (const auto& scene : SceneDocument()["scenes"]) {
+            if (scene.at("id").get_ref<const std::string&>() == id) return scene;
+        }
+        CHECK(false);
+        return SceneDocument();
+    }
+
+    std::size_t CountActions(const nlohmann::json& stage, std::string_view type)
+    {
+        const auto actions = stage.value("action", nlohmann::json::array());
+        return std::ranges::count_if(actions, [&](const auto& action) {
+            return action["type"].template get_ref<const std::string&>() == type;
+        });
+    }
+
+    bool HasCue(const nlohmann::json& stage, std::string_view id, std::int32_t frame)
+    {
+        for (const auto& cue : stage.value("cue", nlohmann::json::array())) {
+            if (cue["id"].get_ref<const std::string&>() == id && cue["atFrame"] == frame) return true;
+        }
+        return false;
     }
 
     int ClipFrameCount(const nlohmann::json& stage)
@@ -291,7 +363,6 @@ namespace
         };
     }
 
-
     Context UnknownCtx(double time, bool stable = true, bool animation = true)
     {
         return Context{
@@ -303,41 +374,81 @@ namespace
         };
     }
 
-    void TestCriticalSealIsImmediateWhenUnstable()
+    Request RequestFor(TargetState target, RequestReason reason, AnimationStyle style = AnimationStyle::Full)
     {
-        FakeRuntime runtime;
-        Protocol protocol{ runtime };
-        protocol.Reconcile(TargetState::Unsealed);
-        protocol.Submit(Request{
-            .target = TargetState::Sealed,
-            .reason = RequestReason::UnsafeEnvironment,
-            .priority = Priority::Critical,
-            .style = AnimationStyle::Full
-        });
-        protocol.Tick(Ctx(1.0, true, false));
+        return { .target = target, .reason = reason, .priority = DefaultPriority(reason), .style = style };
+    }
+
+    std::int32_t StartHeldRemoval(Protocol& protocol)
+    {
+        protocol.Reconcile(TargetState::Sealed);
+        protocol.Submit(RequestFor(TargetState::Unsealed, RequestReason::Manual));
+        protocol.Tick(Ctx(1.0));
+        const auto handle = protocol.GetStatus().sceneHandle;
+        CHECK(handle != 0);
+        protocol.OnCue(handle, "suitprotocol.transition.commit");
+        protocol.OnCue(handle, "suitprotocol.hold.enter");
+        return handle;
+    }
+
+    bool Contains(const std::vector<std::string>& keys, std::string_view key)
+    {
+        return std::ranges::contains(keys, key);
+    }
+
+    Context WithDeferral(Context context, DeferralReason reason)
+    {
+        context.deferral = reason;
+        return context;
+    }
+
+    bool Notified(const FakeRuntime& runtime)
+    {
+        return std::any_of(runtime.events.begin(), runtime.events.end(),
+            [](const std::string& event) {
+                return !event.empty() &&
+                       std::isupper(static_cast<unsigned char>(event[0])) != 0;
+            });
+    }
+
+    VanillaEdge ObserveVanilla(VanillaPresentationObserver& vanilla,
+        Protocol& protocol, FakeRuntime& runtime)
+    {
+        return vanilla.Observe(protocol, runtime, AnimationStyle::Adaptive,
+            runtime.VisualSealed() ? TargetState::Sealed : TargetState::Unsealed);
+    }
+
+    void FinishActiveScene(Protocol& protocol)
+    {
+        const auto handle = protocol.GetStatus().sceneHandle;
+        CHECK(handle != 0);
+        protocol.OnCue(handle, "suitprotocol.transition.commit");
+        protocol.OnSceneEnd(handle, true);
+    }
+
+    void SettleAnimated(Protocol& protocol, TargetState target)
+    {
+        protocol.Submit({ .target = target, .reason = RequestReason::ExternalPolicy });
+        protocol.Tick(Ctx(1.0));
+        FinishActiveScene(protocol);
+    }
+
+    TEST(TestCriticalSealIsImmediateWhenUnstable)
+    {
+        auto [runtime, protocol] = Rig{ TargetState::Unsealed };
+        protocol.Submit(RequestFor(TargetState::Sealed, RequestReason::UnsafeEnvironment));
+        protocol.Tick(Context{ .nowSeconds = 1.0, .environment = EnvironmentClass::Exposed, .playerStable = false });
         CHECK(protocol.GetStatus().stable == TargetState::Sealed);
         CHECK(runtime.visualSealed);
         CHECK(!runtime.stowedHelmetVisible);
         CHECK(!protocol.GetStatus().active);
     }
 
-    void TestLowerPrioritySealCannotDowngradePendingCriticalSeal()
+    TEST(TestLowerPrioritySealCannotDowngradePendingCriticalSeal)
     {
-        FakeRuntime runtime;
-        Protocol protocol{ runtime };
-        protocol.Reconcile(TargetState::Unsealed);
-        protocol.Submit(Request{
-            .target = TargetState::Sealed,
-            .reason = RequestReason::UnsafeEnvironment,
-            .priority = Priority::Critical,
-            .style = AnimationStyle::Quick
-        });
-        protocol.Submit(Request{
-            .target = TargetState::Sealed,
-            .reason = RequestReason::Combat,
-            .priority = Priority::MediumHigh,
-            .style = AnimationStyle::Full
-        });
+        auto [runtime, protocol] = Rig{ TargetState::Unsealed };
+        protocol.Submit(RequestFor(TargetState::Sealed, RequestReason::UnsafeEnvironment, AnimationStyle::Quick));
+        protocol.Submit(RequestFor(TargetState::Sealed, RequestReason::Combat));
 
         const auto pending = protocol.GetStatus().pending;
         CHECK(pending.has_value());
@@ -346,88 +457,45 @@ namespace
 
         protocol.Tick(Ctx(1.0, true));
         CHECK(protocol.GetStatus().stable == TargetState::Sealed);
-        CHECK(std::find(runtime.events.begin(), runtime.events.end(), "start:seal") ==
-            runtime.events.end());
+        CHECK(!std::ranges::contains(runtime.events, "start:seal"));
     }
 
-    void TestCriticalSealPreemptsActiveUnseal()
+    TEST(TestCriticalSealPreemptsActiveMotion)
     {
-        FakeRuntime runtime;
-        runtime.visualSealed = true;
-        Protocol protocol{ runtime };
-        protocol.Reconcile(TargetState::Sealed);
-        protocol.Submit(Request{
-            .target = TargetState::Unsealed,
-            .reason = RequestReason::Manual,
-            .priority = Priority::High,
-            .style = AnimationStyle::Full
-        });
-        protocol.Tick(Ctx(1.0));
-        CHECK(protocol.GetStatus().active);
-
-        protocol.Submit(Request{
-            .target = TargetState::Sealed,
-            .reason = RequestReason::UnsafeEnvironment,
-            .priority = Priority::Critical,
-            .style = AnimationStyle::Quick
-        });
-
-        const auto status = protocol.GetStatus();
-        CHECK(!status.active);
-        CHECK(!status.pending);
-        CHECK(status.stable == TargetState::Sealed);
-        CHECK(runtime.visualSealed);
+        for (const auto initial : { TargetState::Sealed, TargetState::Unsealed }) {
+            auto [runtime, protocol] = Rig{ initial };
+            protocol.Submit(RequestFor(TargetFor(!IsSealed(initial)), RequestReason::Manual));
+            protocol.Tick(Ctx(1.0));
+            CHECK(protocol.GetStatus().active);
+    
+            protocol.Submit(RequestFor(TargetState::Sealed, RequestReason::UnsafeEnvironment, AnimationStyle::Quick));
+    
+            const auto status = protocol.GetStatus();
+            CHECK(!status.active);
+            CHECK(!status.pending);
+            CHECK(status.stable == TargetState::Sealed);
+            CHECK(runtime.visualSealed);
+        
+        }
     }
 
-    void TestCriticalSealAcceleratesActiveSeal()
+    TEST(TestAutomaticUnsealWaitsForDwell)
     {
-        FakeRuntime runtime;
-        Protocol protocol{ runtime };
-        protocol.Reconcile(TargetState::Unsealed);
-        protocol.Submit(Request{
-            .target = TargetState::Sealed,
-            .reason = RequestReason::Manual,
-            .priority = Priority::High,
-            .style = AnimationStyle::Full
-        });
-        protocol.Tick(Ctx(1.0));
-        CHECK(protocol.GetStatus().active);
-
-        protocol.Submit(Request{
-            .target = TargetState::Sealed,
-            .reason = RequestReason::UnsafeEnvironment,
-            .priority = Priority::Critical,
-            .style = AnimationStyle::Quick
-        });
-
-        const auto status = protocol.GetStatus();
-        CHECK(!status.active);
-        CHECK(status.stable == TargetState::Sealed);
-        CHECK(runtime.visualSealed);
+        for (const auto reason : { RequestReason::AutomaticSafeArea, RequestReason::ExternalPolicy }) {
+            auto [runtime, protocol] = Rig{ TargetState::Sealed, ProtocolConfig{ .safeDwellSeconds = 1.5 } };
+            protocol.Submit(RequestFor(TargetState::Unsealed, reason));
+            protocol.Tick(Ctx(10.0));
+            CHECK(!protocol.GetStatus().active);
+            protocol.Tick(Ctx(11.4));
+            CHECK(!protocol.GetStatus().active);
+            protocol.Tick(Ctx(11.6));
+            CHECK(protocol.GetStatus().active);
+            CHECK(protocol.GetStatus().phase == Phase::Unsealing);
+        
+        }
     }
 
-    void TestAutomaticUnsealWaitsForDwell()
-    {
-        FakeRuntime runtime;
-        runtime.visualSealed = true;
-        Protocol protocol{ runtime, ProtocolConfig{ .safeDwellSeconds = 1.5 } };
-        protocol.Reconcile(TargetState::Sealed);
-        protocol.Submit(Request{
-            .target = TargetState::Unsealed,
-            .reason = RequestReason::AutomaticSafeArea,
-            .priority = Priority::Low,
-            .style = AnimationStyle::Full
-        });
-        protocol.Tick(Ctx(10.0));
-        CHECK(!protocol.GetStatus().active);
-        protocol.Tick(Ctx(11.4));
-        CHECK(!protocol.GetStatus().active);
-        protocol.Tick(Ctx(11.6));
-        CHECK(protocol.GetStatus().active);
-        CHECK(protocol.GetStatus().phase == Phase::Unsealing);
-    }
-
-    void TestCockpitDepartureRequiresFreshExposure()
+    TEST(TestCockpitDepartureRequiresFreshExposure)
     {
         const CockpitDeparture sample{ 1, 2, 3, 4, EnvironmentClass::Exposed, 10.0 };
         CHECK(sample.Accept(10.2, 10.3, 1, EnvironmentClass::Breathable));
@@ -451,7 +519,7 @@ namespace
         CHECK(!CockpitDeparture{}.Accept(10.2, 10.3, 1, EnvironmentClass::Exposed));
     }
 
-    void TestCompanionCockpitArrivalRequiresSharedCabinAndExposure()
+    TEST(TestCompanionCockpitArrivalRequiresSharedCabinAndExposure)
     {
         CompanionCockpitArrival arrival;
         arrival.Arm(1, 2, true, 10.0);
@@ -477,7 +545,7 @@ namespace
         CHECK(!arrival.Consume(3, EnvironmentClass::Exposed, 49.9, FollowerState::Following));
     }
 
-    void TestCompanionCockpitArrivalWaitsForFreshRoster()
+    TEST(TestCompanionCockpitArrivalWaitsForFreshRoster)
     {
         enum class Delay { BeforeDrain, AfterArm, Loading };
         for (const auto delay : { Delay::BeforeDrain, Delay::AfterArm, Delay::Loading }) {
@@ -502,9 +570,7 @@ namespace
             CHECK(followers.Complete(*followers.Poll(13.4), companion, FollowerState::Following, 13.5));
             CHECK(!followers.AwaitingRoster(13.5, true, false));
 
-            FakeRuntime runtime;
-            Protocol protocol{ runtime };
-            protocol.Reconcile(TargetState::Unsealed);
+            auto [runtime, protocol] = Rig{ TargetState::Unsealed };
             CHECK(arrival.Consume(4, EnvironmentClass::Exposed, 13.5, followers.StateFor(companion, 13.5)));
             protocol.SealForCockpitDeparture();
             // The recovered arrival still uses the cockpit instant seal during
@@ -517,7 +583,7 @@ namespace
         }
     }
 
-    void TestDelayedCompanionArrivalRejectsChangedSelection()
+    TEST(TestDelayedCompanionArrivalRejectsChangedSelection)
     {
         for (const auto state : { FollowerState::Waiting, FollowerState::None, FollowerState::Following }) {
             FollowerDiscovery followers;
@@ -537,7 +603,7 @@ namespace
         }
     }
 
-    void TestDelayedCompanionArrivalCannotExtendDeadlineOrCrossReset()
+    TEST(TestDelayedCompanionArrivalCannotExtendDeadlineOrCrossReset)
     {
         for (const bool reset : { false, true }) {
             FollowerDiscovery followers;
@@ -558,7 +624,7 @@ namespace
         }
     }
 
-    void TestDelayedCompanionArrivalStillRequiresExposedDestination()
+    TEST(TestDelayedCompanionArrivalStillRequiresExposedDestination)
     {
         FollowerDiscovery followers;
         constexpr std::uint32_t companion = 0x5986;
@@ -574,11 +640,9 @@ namespace
         CHECK(!arrival.Consume(5, EnvironmentClass::Exposed, 13.7, following));
     }
 
-    void TestCockpitDepartureSealsWithoutSeatedMotion()
+    TEST(TestCockpitDepartureSealsWithoutSeatedMotion)
     {
-        FakeRuntime runtime;
-        Protocol protocol{ runtime };
-        protocol.Reconcile(TargetState::Unsealed);
+        auto [runtime, protocol] = Rig{ TargetState::Unsealed };
         protocol.Submit({ .target = TargetState::Unsealed, .reason = RequestReason::Manual });
         CHECK(protocol.GetStatus().manualOverride.has_value());
         protocol.Submit({ .target = TargetState::Sealed, .reason = RequestReason::AnticipatedExposure });
@@ -597,11 +661,9 @@ namespace
         CHECK(runtime.visualSealed && runtime.startedTransitions.empty());
     }
 
-    void TestCockpitDepartureRetiresInFlightMotion()
+    TEST(TestCockpitDepartureRetiresInFlightMotion)
     {
-        FakeRuntime runtime;
-        Protocol protocol{ runtime };
-        protocol.Reconcile(TargetState::Sealed);
+        auto [runtime, protocol] = Rig{ TargetState::Sealed };
         protocol.Submit({ .target = TargetState::Unsealed, .reason = RequestReason::Manual });
         protocol.Tick(Ctx(1.0));
         CHECK(protocol.GetStatus().active);
@@ -613,18 +675,11 @@ namespace
         CHECK(runtime.startedTransitions.size() == 1);
     }
 
-    void TestAnticipatedExposureUsesNormalAnimation()
+    TEST(TestAnticipatedExposureUsesNormalAnimation)
     {
-        FakeRuntime runtime;
-        Protocol protocol{ runtime };
-        protocol.Reconcile(TargetState::Unsealed);
+        auto [runtime, protocol] = Rig{ TargetState::Unsealed };
 
-        protocol.Submit(Request{
-            .target = TargetState::Sealed,
-            .reason = RequestReason::AnticipatedExposure,
-            .priority = Priority::VeryLow,
-            .style = AnimationStyle::Full
-        });
+        protocol.Submit(Request{ .target = TargetState::Sealed, .reason = RequestReason::AnticipatedExposure, .priority = Priority::VeryLow });
 
         const auto queued = protocol.GetStatus();
         CHECK(queued.pending.has_value());
@@ -654,7 +709,7 @@ namespace
         CHECK(intent.Armed());
     }
 
-    void TestDepartureRequiresApproachAndConfirmedExposure()
+    TEST(TestDepartureRequiresApproachAndConfirmedExposure)
     {
         DepartureIntent intent;
         // Nominated at five metres and standing still. The dwell passes and
@@ -692,7 +747,7 @@ namespace
         CHECK(!intent.Active(5.4) && !intent.Armed());
     }
 
-    void TestDepartureRequiresSustainedApproachAndAllowsSmallStepBack()
+    TEST(TestDepartureRequiresSustainedApproachAndAllowsSmallStepBack)
     {
         DepartureIntent intent;
         // Drifting outward earns nothing; returning needs a full approach.
@@ -710,7 +765,7 @@ namespace
         CHECK(intent.Armed());
     }
 
-    void TestDepartureRetreatRequiresFreshApproachAndEvidence()
+    TEST(TestDepartureRetreatRequiresFreshApproachAndEvidence)
     {
         DepartureIntent intent;
         ArmDeparture(intent, 1, 2, 0.0);
@@ -740,7 +795,7 @@ namespace
         CHECK(!intent.Armed() && !intent.Active(4.5));
     }
 
-    void TestDepartureNoCandidateRetainsCellAndCannotArm()
+    TEST(TestDepartureNoCandidateRetainsCellAndCannotArm)
     {
         DepartureIntent intent;
         intent.Observe(1, 0, { 0.0F, 0.0F, 0.0F }, 0.0);
@@ -751,7 +806,7 @@ namespace
         CHECK(intent.Cell() == 3 && intent.Door() == 0 && !intent.Armed());
     }
 
-    void TestDepartureRejectsStaleRepliesAndExpires()
+    TEST(TestDepartureRejectsStaleRepliesAndExpires)
     {
         DepartureIntent intent;
         ArmDeparture(intent, 1, 2, 1.0);
@@ -773,7 +828,7 @@ namespace
         CHECK(!intent.Complete(*late, 1, 2, 4, EnvironmentClass::Exposed, 9.2));
     }
 
-    void TestDepartureRejectsPassingBesideExit()
+    TEST(TestDepartureRejectsPassingBesideExit)
     {
         for (const float side : { -2.0F, -1.0F, 1.0F, 2.0F }) {
             DepartureIntent intent;
@@ -787,7 +842,7 @@ namespace
         }
     }
 
-    void TestDepartureAcceptsDiagonalApproachWithoutFacingInput()
+    TEST(TestDepartureAcceptsDiagonalApproachWithoutFacingInput)
     {
         DepartureIntent intent;
         intent.Observe(1, 2, { 3.6F, 4.8F, 0.0F }, 0.0);
@@ -799,7 +854,7 @@ namespace
         CHECK(intent.Active(1.3));
     }
 
-    void TestDepartureTurningAwayRejectsPendingClearance()
+    TEST(TestDepartureTurningAwayRejectsPendingClearance)
     {
         for (const bool confirmed : { false, true }) {
             DepartureIntent intent;
@@ -814,7 +869,7 @@ namespace
         }
     }
 
-    void TestDepartureStopAndSamplingGapCannotEarnApproach()
+    TEST(TestDepartureStopAndSamplingGapCannotEarnApproach)
     {
         DepartureIntent intent;
         intent.Observe(1, 2, { 5.0F, 0.0F, 0.0F }, 0.0);
@@ -825,7 +880,7 @@ namespace
         CHECK(!intent.Armed() && !intent.Poll(5.0)); // Do not bridge a paused sampler.
     }
 
-    void TestDepartureDeniedClearanceFailsClosed()
+    TEST(TestDepartureDeniedClearanceFailsClosed)
     {
         DepartureIntent intent;
         ArmDeparture(intent, 1, 2, 0.0);
@@ -846,7 +901,7 @@ namespace
         CHECK(!intent.Active(3.5)); // Refresh revokes previous clear evidence.
     }
 
-    void TestActivatedDepartureRejectsPendingClearance()
+    TEST(TestActivatedDepartureRejectsPendingClearance)
     {
         DepartureIntent intent;
         ArmDeparture(intent, 1, 2, 1.0);
@@ -874,7 +929,7 @@ namespace
         CHECK(!intent.Complete(*pending, 1, 2, 4, EnvironmentClass::Exposed, 3.6));
     }
 
-    void TestUnconfirmedOrUnrelatedActivationKeepsClearanceLive()
+    TEST(TestUnconfirmedOrUnrelatedActivationKeepsClearanceLive)
     {
         for (const bool wrongCell : { false, true }) {
             DepartureIntent intent;
@@ -893,7 +948,7 @@ namespace
         }
     }
 
-    void TestDepartureActivationIsBoundedAndCellScoped()
+    TEST(TestDepartureActivationIsBoundedAndCellScoped)
     {
         DepartureIntent intent;
         ArmDeparture(intent, 1, 2, 1.0);
@@ -910,7 +965,7 @@ namespace
         CHECK(!intent.Active(33.0) && intent.Door() == 0);
     }
 
-    void TestCancelDepartureFinishesMotionBeforeIndoorRemoval()
+    TEST(TestCancelDepartureFinishesMotionBeforeIndoorRemoval)
     {
         for (const bool commit : { false, true }) {
             FakeRuntime runtime;
@@ -972,18 +1027,11 @@ namespace
     // A beat that reached its commit cue settles before automatic policy may
     // reverse it. The settle pauses the deferral clock, so the timeout must not
     // snap the helmet partway through the window.
-    void TestCommitmentHoldsAutomaticReversalThenReleases()
+    TEST(TestCommitmentHoldsAutomaticReversalThenReleases)
     {
-        FakeRuntime runtime;
-        Protocol protocol{ runtime, ProtocolConfig{ .safeDwellSeconds = 0.0, .transitionCooldownSeconds = 0.0,
+        auto [runtime, protocol] = Rig{ TargetState::Unsealed, ProtocolConfig{ .safeDwellSeconds = 0.0, .transitionCooldownSeconds = 0.0,
             .deferralTimeoutSeconds = 1.0, .commitmentSeconds = 2.0 } };
-        protocol.Reconcile(TargetState::Unsealed);
-        protocol.Submit({ .target = TargetState::Sealed, .reason = RequestReason::ExternalPolicy });
-        protocol.Tick(Ctx(1.0));
-        const auto seal = protocol.GetStatus().sceneHandle;
-        CHECK(seal);
-        protocol.OnCue(seal, "suitprotocol.transition.commit");
-        protocol.OnSceneEnd(seal, true);
+        SettleAnimated(protocol, TargetState::Sealed);
         CHECK(protocol.GetStatus().stable == TargetState::Sealed);
 
         protocol.Submit({ .target = TargetState::Unsealed, .reason = RequestReason::ExternalPolicy });
@@ -1002,17 +1050,11 @@ namespace
         CHECK(protocol.GetStatus().automaticFallbacks == 0);
     }
 
-    void TestCommitmentIgnoredByManualAndCriticalRequests()
+    TEST(TestCommitmentIgnoredByManualAndCriticalRequests)
     {
         for (const bool manual : { true, false }) {
-            FakeRuntime runtime;
-            Protocol protocol{ runtime, ProtocolConfig{ .safeDwellSeconds = 0.0, .transitionCooldownSeconds = 0.0 } };
-            protocol.Reconcile(TargetState::Sealed);
-            protocol.Submit({ .target = TargetState::Unsealed, .reason = RequestReason::ExternalPolicy });
-            protocol.Tick(Ctx(1.0));
-            const auto removal = protocol.GetStatus().sceneHandle;
-            protocol.OnCue(removal, "suitprotocol.transition.commit");
-            protocol.OnSceneEnd(removal, true);
+            auto [runtime, protocol] = Rig{ TargetState::Sealed, ProtocolConfig{ .safeDwellSeconds = 0.0, .transitionCooldownSeconds = 0.0 } };
+            SettleAnimated(protocol, TargetState::Unsealed);
             CHECK(protocol.GetStatus().stable == TargetState::Unsealed);
 
             if (manual) {
@@ -1032,19 +1074,13 @@ namespace
         }
     }
 
-    void TestCommitmentClearedByNewInformation()
+    TEST(TestCommitmentClearedByNewInformation)
     {
         // A new classification releases the settle: this is what lets a real
         // door transit seal at once instead of waiting out the indoor window.
         for (const bool unknown : { false, true }) {
-            FakeRuntime runtime;
-            Protocol protocol{ runtime, ProtocolConfig{ .safeDwellSeconds = 0.0, .transitionCooldownSeconds = 0.0 } };
-            protocol.Reconcile(TargetState::Sealed);
-            protocol.Submit({ .target = TargetState::Unsealed, .reason = RequestReason::ExternalPolicy });
-            protocol.Tick(Ctx(1.0));
-            const auto removal = protocol.GetStatus().sceneHandle;
-            protocol.OnCue(removal, "suitprotocol.transition.commit");
-            protocol.OnSceneEnd(removal, true);
+            auto [runtime, protocol] = Rig{ TargetState::Sealed, ProtocolConfig{ .safeDwellSeconds = 0.0, .transitionCooldownSeconds = 0.0 } };
+            SettleAnimated(protocol, TargetState::Unsealed);
             CHECK(protocol.GetStatus().stable == TargetState::Unsealed);
 
             protocol.Submit({ .target = TargetState::Sealed, .reason = RequestReason::ExternalPolicy });
@@ -1055,14 +1091,8 @@ namespace
 
         // Reconciliation adopts an observed state rather than performing one,
         // and leaves the classification alone, so it clears on its own.
-        FakeRuntime runtime;
-        Protocol protocol{ runtime, ProtocolConfig{ .safeDwellSeconds = 0.0, .transitionCooldownSeconds = 0.0 } };
-        protocol.Reconcile(TargetState::Unsealed);
-        protocol.Submit({ .target = TargetState::Sealed, .reason = RequestReason::ExternalPolicy });
-        protocol.Tick(Ctx(1.0));
-        const auto seal = protocol.GetStatus().sceneHandle;
-        protocol.OnCue(seal, "suitprotocol.transition.commit");
-        protocol.OnSceneEnd(seal, true);
+        auto [runtime, protocol] = Rig{ TargetState::Unsealed, ProtocolConfig{ .safeDwellSeconds = 0.0, .transitionCooldownSeconds = 0.0 } };
+        SettleAnimated(protocol, TargetState::Sealed);
         protocol.Reconcile();
         CHECK(protocol.GetStatus().stable == TargetState::Sealed);
         protocol.Submit({ .target = TargetState::Unsealed, .reason = RequestReason::ExternalPolicy });
@@ -1072,13 +1102,11 @@ namespace
 
     // Only the commit cue proves the helmet visibly changed hands. A swap or a
     // forced finish writes the state without one and earns no settle.
-    void TestFinishesWithoutCommitCueEarnNoCommitment()
+    TEST(TestFinishesWithoutCommitCueEarnNoCommitment)
     {
         enum class Path { InstantFallback, UncuedSceneEnd, ForcedFinish };
         for (const auto path : { Path::InstantFallback, Path::UncuedSceneEnd, Path::ForcedFinish }) {
-            FakeRuntime runtime;
-            Protocol protocol{ runtime, ProtocolConfig{ .safeDwellSeconds = 0.0, .transitionCooldownSeconds = 0.0 } };
-            protocol.Reconcile(TargetState::Unsealed);
+            auto [runtime, protocol] = Rig{ TargetState::Unsealed, ProtocolConfig{ .safeDwellSeconds = 0.0, .transitionCooldownSeconds = 0.0 } };
             protocol.Submit({ .target = TargetState::Sealed, .reason = RequestReason::ExternalPolicy });
 
             if (path == Path::InstantFallback) {
@@ -1104,17 +1132,11 @@ namespace
         }
     }
 
-    void TestZeroCommitmentSecondsDisablesHold()
+    TEST(TestZeroCommitmentSecondsDisablesHold)
     {
         const ProtocolConfig held{ .safeDwellSeconds = 0.0, .transitionCooldownSeconds = 0.0, .commitmentSeconds = 2.0 };
-        FakeRuntime runtime;
-        Protocol protocol{ runtime, held };
-        protocol.Reconcile(TargetState::Unsealed);
-        protocol.Submit({ .target = TargetState::Sealed, .reason = RequestReason::ExternalPolicy });
-        protocol.Tick(Ctx(1.0));
-        const auto seal = protocol.GetStatus().sceneHandle;
-        protocol.OnCue(seal, "suitprotocol.transition.commit");
-        protocol.OnSceneEnd(seal, true);
+        auto [runtime, protocol] = Rig{ TargetState::Unsealed, held };
+        SettleAnimated(protocol, TargetState::Sealed);
         protocol.Submit({ .target = TargetState::Unsealed, .reason = RequestReason::ExternalPolicy });
         protocol.Tick(Ctx(1.2));
         CHECK(!protocol.GetStatus().active);
@@ -1131,11 +1153,9 @@ namespace
 
     // Looking back at the exit during the settle: the queued indoor removal is
     // superseded and never plays, so the glance costs one beat, not three.
-    void TestRenewedIntentSupersedesHeldReversal()
+    TEST(TestRenewedIntentSupersedesHeldReversal)
     {
-        FakeRuntime runtime;
-        Protocol protocol{ runtime, ProtocolConfig{ .safeDwellSeconds = 0.0, .transitionCooldownSeconds = 0.0 } };
-        protocol.Reconcile(TargetState::Unsealed);
+        auto [runtime, protocol] = Rig{ TargetState::Unsealed, ProtocolConfig{ .safeDwellSeconds = 0.0, .transitionCooldownSeconds = 0.0 } };
         const Request departure{ .target = TargetState::Sealed, .reason = RequestReason::AnticipatedExposure,
             .priority = Priority::MediumHigh };
         protocol.Submit(departure);
@@ -1156,12 +1176,10 @@ namespace
         CHECK(protocol.GetStatus().stable == TargetState::Sealed && runtime.visualSealed);
     }
 
-    void TestWithdrawnDepartureDoesNotRetryAfterInterruption()
+    TEST(TestWithdrawnDepartureDoesNotRetryAfterInterruption)
     {
         for (const auto reason : { InterruptReason::WeaponDrawn, InterruptReason::Menu, InterruptReason::Dialogue }) {
-            FakeRuntime runtime;
-            Protocol protocol{ runtime };
-            protocol.Reconcile(TargetState::Unsealed);
+            auto [runtime, protocol] = Rig{ TargetState::Unsealed };
             protocol.Submit({ .target = TargetState::Sealed, .reason = RequestReason::AnticipatedExposure,
                 .priority = Priority::MediumHigh });
             protocol.Tick(Ctx(1.0));
@@ -1175,12 +1193,10 @@ namespace
         }
     }
 
-    void TestFailedWithdrawnDepartureRestoresUnsealedPresentation()
+    TEST(TestFailedWithdrawnDepartureRestoresUnsealedPresentation)
     {
         for (const auto environment : { EnvironmentClass::Breathable, EnvironmentClass::Unknown }) {
-            FakeRuntime runtime;
-            Protocol protocol{ runtime };
-            protocol.Reconcile(TargetState::Unsealed);
+            auto [runtime, protocol] = Rig{ TargetState::Unsealed };
             protocol.Submit({ .target = TargetState::Sealed, .reason = RequestReason::AnticipatedExposure });
             protocol.Tick(Ctx(1.0));
             const auto seal = protocol.GetStatus().sceneHandle;
@@ -1201,13 +1217,11 @@ namespace
         }
     }
 
-    void TestWithdrawnDepartureStillSealsWhenRequiredOrCompleted()
+    TEST(TestWithdrawnDepartureStillSealsWhenRequiredOrCompleted)
     {
         enum class Outcome { Exposed, Renewed, Committed, Succeeded };
         for (const auto outcome : { Outcome::Exposed, Outcome::Renewed, Outcome::Committed, Outcome::Succeeded }) {
-            FakeRuntime runtime;
-            Protocol protocol{ runtime };
-            protocol.Reconcile(TargetState::Unsealed);
+            auto [runtime, protocol] = Rig{ TargetState::Unsealed };
             const Request departure{ .target = TargetState::Sealed, .reason = RequestReason::AnticipatedExposure };
             protocol.Submit(departure);
             protocol.Tick(Ctx(1.0));
@@ -1226,12 +1240,10 @@ namespace
         }
     }
 
-    void TestRenewedDepartureRetainsSceneAndCanRetry()
+    TEST(TestRenewedDepartureRetainsSceneAndCanRetry)
     {
         for (const bool interrupt : { false, true }) {
-            FakeRuntime runtime;
-            Protocol protocol{ runtime };
-            protocol.Reconcile(TargetState::Unsealed);
+            auto [runtime, protocol] = Rig{ TargetState::Unsealed };
             const Request departure{ .target = TargetState::Sealed, .reason = RequestReason::AnticipatedExposure,
                 .priority = Priority::MediumHigh };
             protocol.Submit(departure);
@@ -1256,12 +1268,10 @@ namespace
         }
     }
 
-    void TestCancelDeparturePreservesForeignWork()
+    TEST(TestCancelDeparturePreservesForeignWork)
     {
         for (const bool commit : { false, true }) {
-            FakeRuntime runtime;
-            Protocol protocol{ runtime };
-            protocol.Reconcile(TargetState::Unsealed);
+            auto [runtime, protocol] = Rig{ TargetState::Unsealed };
             protocol.Submit({ .target = TargetState::Sealed, .reason = RequestReason::AnticipatedExposure,
                 .priority = Priority::MediumHigh });
             protocol.Tick(Ctx(1.0));
@@ -1276,9 +1286,7 @@ namespace
             CHECK(protocol.GetStatus().sceneHandle == status.sceneHandle);
             CHECK(protocol.GetStatus().manualOverride == TargetState::Unsealed);
         }
-        FakeRuntime runtime;
-        Protocol protocol{ runtime };
-        protocol.Reconcile(TargetState::Unsealed);
+        auto [runtime, protocol] = Rig{ TargetState::Unsealed };
         protocol.Submit({ .target = TargetState::Sealed, .reason = RequestReason::AnticipatedExposure });
         protocol.CancelAnticipatedExposure();
         CHECK(!protocol.GetStatus().pending && protocol.GetStatus().desired == TargetState::Unsealed);
@@ -1287,11 +1295,9 @@ namespace
         CHECK(protocol.GetStatus().pending && protocol.GetStatus().pending->priority == Priority::Critical);
     }
 
-    void TestExposurePreemptsWithdrawnDeparture()
+    TEST(TestExposurePreemptsWithdrawnDeparture)
     {
-        FakeRuntime runtime;
-        Protocol protocol{ runtime };
-        protocol.Reconcile(TargetState::Unsealed);
+        auto [runtime, protocol] = Rig{ TargetState::Unsealed };
         protocol.Submit({ .target = TargetState::Sealed, .reason = RequestReason::AnticipatedExposure,
             .priority = Priority::MediumHigh });
         protocol.Tick(Ctx(1.0));
@@ -1309,19 +1315,13 @@ namespace
         CHECK(protocol.GetStatus().stable == TargetState::Sealed);
     }
 
-    void TestAdaptiveStyleUsesNormalPlayback()
+    TEST(TestAdaptiveAndLegacyQuickUseNormalPlayback)
     {
-        {
-            FakeRuntime runtime;
-            Protocol protocol{ runtime };
-            protocol.Reconcile(TargetState::Unsealed);
-            protocol.Submit(Request{
-                .target = TargetState::Sealed,
-                .reason = RequestReason::Manual,
-                .priority = Priority::High,
-                .style = AnimationStyle::Adaptive
-            });
+        for (const auto style : { AnimationStyle::Adaptive, AnimationStyle::Quick }) {
+            auto [runtime, protocol] = Rig{ TargetState::Unsealed };
+            protocol.Submit(RequestFor(TargetState::Sealed, RequestReason::Manual, style));
             protocol.Tick(Ctx(1.0));
+            CHECK(protocol.GetStatus().active);
             CHECK(protocol.GetStatus().active->style == AnimationStyle::Full);
         }
 
@@ -1329,71 +1329,36 @@ namespace
             FakeRuntime runtime;
             runtime.visualSealed = true;
             Protocol protocol{ runtime,
-                ProtocolConfig{ .safeDwellSeconds = 0.0 } };
+                kNoDwell };
             protocol.Reconcile(TargetState::Sealed);
-            protocol.Submit(Request{
-                .target = TargetState::Unsealed,
-                .reason = RequestReason::AutomaticSafeArea,
-                .priority = Priority::Low,
-                .style = AnimationStyle::Adaptive
-            });
+            protocol.Submit(RequestFor(TargetState::Unsealed, RequestReason::AutomaticSafeArea, AnimationStyle::Adaptive));
             protocol.Tick(Ctx(1.0));
             CHECK(protocol.GetStatus().active->style == AnimationStyle::Full);
         }
     }
 
-    void TestLegacyQuickStyleUsesNormalPlayback()
+    TEST(TestAdaptiveCombatSealUsesInstantFallback)
     {
-        FakeRuntime runtime;
-        Protocol protocol{ runtime };
-        protocol.Reconcile(TargetState::Unsealed);
-        protocol.Submit(Request{
-            .target = TargetState::Sealed,
-            .reason = RequestReason::Manual,
-            .priority = Priority::High,
-            .style = AnimationStyle::Quick
-        });
-        protocol.Tick(Ctx(1.0));
-
-        CHECK(protocol.GetStatus().active);
-        CHECK(protocol.GetStatus().active->style == AnimationStyle::Full);
-    }
-
-    void TestAdaptiveCombatSealUsesInstantFallback()
-    {
-        FakeRuntime runtime;
-        Protocol protocol{ runtime };
-        protocol.Reconcile(TargetState::Unsealed);
-        protocol.Submit(Request{
-            .target = TargetState::Sealed,
-            .reason = RequestReason::Combat,
-            .priority = Priority::MediumHigh,
-            .style = AnimationStyle::Adaptive
-        });
-        auto combat = Ctx(1.0, false, false);
+        auto [runtime, protocol] = Rig{ TargetState::Unsealed };
+        protocol.Submit(RequestFor(TargetState::Sealed, RequestReason::Combat, AnimationStyle::Adaptive));
+        auto combat = Context{ .nowSeconds = 1.0, .environment = EnvironmentClass::Breathable, .playerStable = false };
         combat.inCombat = true;
         protocol.Tick(combat);
 
         CHECK(protocol.GetStatus().stable == TargetState::Sealed);
         CHECK(!protocol.GetStatus().active);
         CHECK(runtime.visualSealed);
-        CHECK(std::find(runtime.events.begin(), runtime.events.end(), "start:seal") ==
-            runtime.events.end());
+        CHECK(!std::ranges::contains(runtime.events, "start:seal"));
     }
 
-    void TestTacticalHoldDelaysOnlyAutomaticUnseal()
+    TEST(TestCombatCalmDelaysOnlyAutomaticUnseal)
     {
         FakeRuntime runtime;
         runtime.visualSealed = true;
         Protocol protocol{ runtime,
-            ProtocolConfig{ .safeDwellSeconds = 0.0 } };
+            kNoDwell };
         protocol.Reconcile(TargetState::Sealed);
-        protocol.Submit(Request{
-            .target = TargetState::Unsealed,
-            .reason = RequestReason::AutomaticSafeArea,
-            .priority = Priority::Low,
-            .style = AnimationStyle::Adaptive
-        });
+        protocol.Submit(RequestFor(TargetState::Unsealed, RequestReason::AutomaticSafeArea, AnimationStyle::Adaptive));
         auto held = Ctx(1.0);
         held.automaticUnsealHeld = true;
         protocol.Tick(held);
@@ -1407,57 +1372,32 @@ namespace
         CHECK(protocol.GetStatus().active->style == AnimationStyle::Full);
     }
 
-    void TestManualCountermandCancelsBeforeCommit()
+    TEST(TestManualCountermandCancelsBeforeCommit)
     {
-        FakeRuntime runtime;
-        Protocol protocol{ runtime };
-        protocol.Reconcile(TargetState::Unsealed);
-        protocol.Submit(Request{
-            .target = TargetState::Sealed,
-            .reason = RequestReason::Manual,
-            .priority = Priority::High,
-            .style = AnimationStyle::Full
-        });
+        auto [runtime, protocol] = Rig{ TargetState::Unsealed };
+        protocol.Submit(RequestFor(TargetState::Sealed, RequestReason::Manual));
         protocol.Tick(Ctx(1.0));
         CHECK(protocol.GetStatus().active);
 
-        protocol.Submit(Request{
-            .target = TargetState::Unsealed,
-            .reason = RequestReason::Manual,
-            .priority = Priority::High,
-            .style = AnimationStyle::Adaptive
-        });
+        protocol.Submit(RequestFor(TargetState::Unsealed, RequestReason::Manual, AnimationStyle::Adaptive));
         const auto status = protocol.GetStatus();
         CHECK(!status.active);
         CHECK(!status.pending.has_value());
         CHECK(status.stable == TargetState::Unsealed);
         CHECK(status.desired == TargetState::Unsealed);
         CHECK(runtime.events.back() == "stow:visible");
-        CHECK(std::find(runtime.events.begin(), runtime.events.end(), "scene:stop") !=
-            runtime.events.end());
+        CHECK(std::ranges::contains(runtime.events, "scene:stop"));
     }
 
-    void TestManualCountermandReversesAfterCommitWithoutCooldown()
+    TEST(TestManualCountermandReversesAfterCommitWithoutCooldown)
     {
-        FakeRuntime runtime;
-        Protocol protocol{ runtime };
-        protocol.Reconcile(TargetState::Unsealed);
-        protocol.Submit(Request{
-            .target = TargetState::Sealed,
-            .reason = RequestReason::Manual,
-            .priority = Priority::High,
-            .style = AnimationStyle::Full
-        });
+        auto [runtime, protocol] = Rig{ TargetState::Unsealed };
+        protocol.Submit(RequestFor(TargetState::Sealed, RequestReason::Manual));
         protocol.Tick(Ctx(1.0));
         const auto handle = protocol.GetStatus().sceneHandle;
         protocol.OnCue(handle, "suitprotocol.transition.commit");
 
-        protocol.Submit(Request{
-            .target = TargetState::Unsealed,
-            .reason = RequestReason::Manual,
-            .priority = Priority::High,
-            .style = AnimationStyle::Adaptive
-        });
+        protocol.Submit(RequestFor(TargetState::Unsealed, RequestReason::Manual, AnimationStyle::Adaptive));
         CHECK(protocol.GetStatus().stable == TargetState::Sealed);
         CHECK(protocol.GetStatus().pending.has_value());
 
@@ -1467,17 +1407,10 @@ namespace
         CHECK(protocol.GetStatus().active->style == AnimationStyle::Full);
     }
 
-    void TestPreCommitInterruptRollsBack()
+    TEST(TestPreCommitInterruptRollsBack)
     {
-        FakeRuntime runtime;
-        Protocol protocol{ runtime };
-        protocol.Reconcile(TargetState::Unsealed);
-        protocol.Submit(Request{
-            .target = TargetState::Sealed,
-            .reason = RequestReason::Manual,
-            .priority = Priority::High,
-            .style = AnimationStyle::Full
-        });
+        auto [runtime, protocol] = Rig{ TargetState::Unsealed };
+        protocol.Submit(RequestFor(TargetState::Sealed, RequestReason::Manual));
         protocol.Tick(Ctx(1.0));
         CHECK(protocol.GetStatus().active);
         const auto handle = protocol.GetStatus().sceneHandle;
@@ -1490,17 +1423,10 @@ namespace
         CHECK(!protocol.GetStatus().active);
     }
 
-    void TestPostCommitInterruptFinalizes()
+    TEST(TestPostCommitInterruptFinalizes)
     {
-        FakeRuntime runtime;
-        Protocol protocol{ runtime };
-        protocol.Reconcile(TargetState::Unsealed);
-        protocol.Submit(Request{
-            .target = TargetState::Sealed,
-            .reason = RequestReason::Manual,
-            .priority = Priority::High,
-            .style = AnimationStyle::Full
-        });
+        auto [runtime, protocol] = Rig{ TargetState::Unsealed };
+        protocol.Submit(RequestFor(TargetState::Sealed, RequestReason::Manual));
         protocol.Tick(Ctx(1.0));
         const auto handle = protocol.GetStatus().sceneHandle;
         protocol.OnCue(handle, "suitprotocol.transition.commit");
@@ -1511,59 +1437,25 @@ namespace
         CHECK(!runtime.stowedHelmetVisible);
     }
 
-    void TestUnsafeManualUnsealIsRejected()
+    TEST(TestUnsafeManualUnsealIsRejected)
     {
-        FakeRuntime runtime;
-        runtime.visualSealed = true;
-        Protocol protocol{ runtime };
-        protocol.Reconcile(TargetState::Sealed);
-        protocol.Submit(Request{
-            .target = TargetState::Unsealed,
-            .reason = RequestReason::Manual,
-            .priority = Priority::High,
-            .style = AnimationStyle::Full
-        });
-        protocol.Tick(Ctx(1.0, true));
-        CHECK(protocol.GetStatus().stable == TargetState::Sealed);
-        CHECK(!protocol.GetStatus().pending);
-        CHECK(!protocol.GetStatus().manualOverride);
-        CHECK(runtime.events.back() == "EXTERNAL ENVIRONMENT UNSAFE");
+        for (const bool alreadyExposed : { false, true }) {
+            auto [runtime, protocol] = Rig{ TargetState::Sealed };
+            if (alreadyExposed) protocol.Tick(Ctx(0.0, true));
+            protocol.Submit(RequestFor(TargetState::Unsealed, RequestReason::Manual));
+            if (!alreadyExposed) protocol.Tick(Ctx(1.0, true));
+            CHECK(protocol.GetStatus().stable == TargetState::Sealed);
+            CHECK(!protocol.GetStatus().pending);
+            CHECK(!protocol.GetStatus().manualOverride);
+            CHECK(runtime.events.back() == "EXTERNAL ENVIRONMENT UNSAFE");
+        
+        }
     }
 
-    void TestManualUnsealIsRejectedBeforeInstallingOverrideWhenAlreadyExposed()
+    TEST(TestUnknownEnvironmentNeverStartsAutomaticUnseal)
     {
-        FakeRuntime runtime;
-        runtime.visualSealed = true;
-        Protocol protocol{ runtime };
-        protocol.Reconcile(TargetState::Sealed);
-        protocol.Tick(Ctx(0.0, true));
-
-        protocol.Submit(Request{
-            .target = TargetState::Unsealed,
-            .reason = RequestReason::Manual,
-            .priority = Priority::High,
-            .style = AnimationStyle::Full
-        });
-
-        const auto status = protocol.GetStatus();
-        CHECK(status.stable == TargetState::Sealed);
-        CHECK(!status.pending);
-        CHECK(!status.manualOverride);
-        CHECK(runtime.events.back() == "EXTERNAL ENVIRONMENT UNSAFE");
-    }
-
-    void TestUnknownEnvironmentNeverStartsAutomaticUnseal()
-    {
-        FakeRuntime runtime;
-        runtime.visualSealed = true;
-        Protocol protocol{ runtime, ProtocolConfig{ .safeDwellSeconds = 0.0 } };
-        protocol.Reconcile(TargetState::Sealed);
-        protocol.Submit(Request{
-            .target = TargetState::Unsealed,
-            .reason = RequestReason::AutomaticSafeArea,
-            .priority = Priority::Low,
-            .style = AnimationStyle::Instant
-        });
+        auto [runtime, protocol] = Rig{ TargetState::Sealed, kNoDwell };
+        protocol.Submit(RequestFor(TargetState::Unsealed, RequestReason::AutomaticSafeArea, AnimationStyle::Instant));
         protocol.Tick(UnknownCtx(10.0));
 
         const auto status = protocol.GetStatus();
@@ -1572,140 +1464,58 @@ namespace
         CHECK(!status.active);
     }
 
-    void TestUnknownManualUnsealIsAllowed()
+    TEST(TestUnknownManualUnsealIsAllowed)
     {
-        // UNKNOWN was never reported unsafe: the explicit player toggle works
-        // even with the default rejectUnsafeUnseal guard enabled.
-        FakeRuntime runtime;
-        runtime.visualSealed = true;
-        Protocol protocol{ runtime };
-        protocol.Reconcile(TargetState::Sealed);
-        protocol.Submit(Request{
-            .target = TargetState::Unsealed,
-            .reason = RequestReason::Manual,
-            .priority = Priority::High,
-            .style = AnimationStyle::Instant
-        });
-        protocol.Tick(UnknownCtx(1.0));
-
-        const auto status = protocol.GetStatus();
-        CHECK(status.stable == TargetState::Unsealed);
-        CHECK(!status.pending.has_value());
-        CHECK(status.manualOverride.has_value());
-        CHECK(*status.manualOverride == TargetState::Unsealed);
+        for (const bool rejectUnsafe : { false, true }) {
+            // UNKNOWN was never reported unsafe: the explicit player toggle works
+            // even with the default rejectUnsafeUnseal guard enabled.
+            auto [runtime, protocol] = Rig{ TargetState::Sealed, ProtocolConfig{ .rejectUnsafeUnseal = rejectUnsafe } };
+            protocol.Submit(RequestFor(TargetState::Unsealed, RequestReason::Manual, AnimationStyle::Instant));
+            protocol.Tick(UnknownCtx(1.0));
+    
+            const auto status = protocol.GetStatus();
+            CHECK(status.stable == TargetState::Unsealed);
+            CHECK(!status.pending.has_value());
+            CHECK(status.manualOverride.has_value());
+            CHECK(*status.manualOverride == TargetState::Unsealed);
+        
+        }
     }
 
-    void TestUnknownManualUnsealAllowedWhenGuardDisabled()
+    TEST(TestManualOverrideBlocksAmbientPolicy)
     {
-        FakeRuntime runtime;
-        runtime.visualSealed = true;
-        Protocol protocol{ runtime,
-            ProtocolConfig{ .rejectUnsafeUnseal = false } };
-        protocol.Reconcile(TargetState::Sealed);
-        protocol.Submit(Request{
-            .target = TargetState::Unsealed,
-            .reason = RequestReason::Manual,
-            .priority = Priority::High,
-            .style = AnimationStyle::Instant
-        });
-        protocol.Tick(UnknownCtx(1.0));
-
-        const auto status = protocol.GetStatus();
-        CHECK(status.stable == TargetState::Unsealed);
-        CHECK(!status.pending.has_value());
-        CHECK(status.manualOverride.has_value());
-        CHECK(*status.manualOverride == TargetState::Unsealed);
-    }
-
-    void TestExternalPolicyUnsealWaitsForDwell()
-    {
-        FakeRuntime runtime;
-        runtime.visualSealed = true;
-        Protocol protocol{ runtime, ProtocolConfig{ .safeDwellSeconds = 1.5 } };
-        protocol.Reconcile(TargetState::Sealed);
-        protocol.Submit(Request{
-            .target = TargetState::Unsealed,
-            .reason = RequestReason::ExternalPolicy,
-            .priority = Priority::Medium,
-            .style = AnimationStyle::Full
-        });
-        protocol.Tick(Ctx(10.0));
-        CHECK(!protocol.GetStatus().active);
-        protocol.Tick(Ctx(11.4));
-        CHECK(!protocol.GetStatus().active);
-        protocol.Tick(Ctx(11.6));
-        CHECK(protocol.GetStatus().active);
-        CHECK(protocol.GetStatus().phase == Phase::Unsealing);
-    }
-
-    void TestManualOverrideBlocksAmbientPolicy()
-    {
-        FakeRuntime runtime;
-        runtime.visualSealed = true;
-        Protocol protocol{ runtime };
-        protocol.Reconcile(TargetState::Sealed);
-        protocol.Submit(Request{
-            .target = TargetState::Unsealed,
-            .reason = RequestReason::Manual,
-            .priority = Priority::High,
-            .style = AnimationStyle::Instant
-        });
+        auto [runtime, protocol] = Rig{ TargetState::Sealed };
+        protocol.Submit(RequestFor(TargetState::Unsealed, RequestReason::Manual, AnimationStyle::Instant));
         protocol.Tick(Ctx(1.0));
         const auto afterManual = protocol.GetStatus();
         CHECK(afterManual.stable == TargetState::Unsealed);
         CHECK(afterManual.manualOverride == TargetState::Unsealed);
 
-        protocol.Submit(Request{
-            .target = TargetState::Sealed,
-            .reason = RequestReason::ExternalPolicy,
-            .priority = Priority::Medium,
-            .style = AnimationStyle::Instant
-        });
+        protocol.Submit(RequestFor(TargetState::Sealed, RequestReason::ExternalPolicy, AnimationStyle::Instant));
         const auto status = protocol.GetStatus();
         CHECK(status.stable == TargetState::Unsealed);
         CHECK(status.desired == TargetState::Unsealed);
         CHECK(!status.pending.has_value());
     }
 
-    void TestSafetyClearsManualOverride()
+    TEST(TestSafetyClearsManualOverride)
     {
-        FakeRuntime runtime;
-        runtime.visualSealed = true;
-        Protocol protocol{ runtime };
-        protocol.Reconcile(TargetState::Sealed);
-        protocol.Submit(Request{
-            .target = TargetState::Unsealed,
-            .reason = RequestReason::Manual,
-            .priority = Priority::High,
-            .style = AnimationStyle::Instant
-        });
+        auto [runtime, protocol] = Rig{ TargetState::Sealed };
+        protocol.Submit(RequestFor(TargetState::Unsealed, RequestReason::Manual, AnimationStyle::Instant));
         protocol.Tick(Ctx(1.0));
         CHECK(protocol.GetStatus().manualOverride == TargetState::Unsealed);
-        protocol.Submit(Request{
-            .target = TargetState::Sealed,
-            .reason = RequestReason::UnsafeEnvironment,
-            .priority = Priority::Critical,
-            .style = AnimationStyle::Quick
-        });
-        protocol.Tick(Ctx(2.0, true, false));
+        protocol.Submit(RequestFor(TargetState::Sealed, RequestReason::UnsafeEnvironment, AnimationStyle::Quick));
+        protocol.Tick(Context{ .nowSeconds = 2.0, .environment = EnvironmentClass::Exposed, .playerStable = false });
         const auto status = protocol.GetStatus();
         CHECK(status.stable == TargetState::Sealed);
         CHECK(!status.manualOverride.has_value());
         CHECK(runtime.visualSealed);
     }
 
-    void TestReconciliationClearsManualOverride()
+    TEST(TestReconciliationClearsManualOverride)
     {
-        FakeRuntime runtime;
-        runtime.visualSealed = true;
-        Protocol protocol{ runtime };
-        protocol.Reconcile(TargetState::Sealed);
-        protocol.Submit(Request{
-            .target = TargetState::Unsealed,
-            .reason = RequestReason::Manual,
-            .priority = Priority::High,
-            .style = AnimationStyle::Instant
-        });
+        auto [runtime, protocol] = Rig{ TargetState::Sealed };
+        protocol.Submit(RequestFor(TargetState::Unsealed, RequestReason::Manual, AnimationStyle::Instant));
         protocol.Tick(Ctx(1.0));
         CHECK(protocol.GetStatus().manualOverride == TargetState::Unsealed);
         protocol.Reconcile(TargetState::Sealed);
@@ -1716,17 +1526,10 @@ namespace
         CHECK(!status.manualOverride.has_value());
     }
 
-    void TestTransientAvailabilityInterruptRetriesPreCommit()
+    TEST(TestTransientAvailabilityInterruptRetriesPreCommit)
     {
-        FakeRuntime runtime;
-        Protocol protocol{ runtime };
-        protocol.Reconcile(TargetState::Unsealed);
-        protocol.Submit(Request{
-            .target = TargetState::Sealed,
-            .reason = RequestReason::Manual,
-            .priority = Priority::High,
-            .style = AnimationStyle::Full
-        });
+        auto [runtime, protocol] = Rig{ TargetState::Unsealed };
+        protocol.Submit(RequestFor(TargetState::Sealed, RequestReason::Manual));
         protocol.Tick(Ctx(1.0));
         CHECK(protocol.GetStatus().active);
         protocol.Interrupt(InterruptReason::Menu, false);
@@ -1734,40 +1537,34 @@ namespace
         CHECK(!interrupted.active);
         CHECK(interrupted.stable == TargetState::Unsealed);
         CHECK(interrupted.pending.has_value());
-        protocol.Tick(Ctx(1.2, false, false));
+        protocol.Tick(Context{ .nowSeconds = 1.2, .environment = EnvironmentClass::Breathable, .playerStable = false });
         CHECK(!protocol.GetStatus().active);
         protocol.Tick(Ctx(1.5));
         CHECK(protocol.GetStatus().active);
         CHECK(protocol.GetStatus().phase == Phase::Sealing);
     }
 
-    void TestSceneFailureFallsBack()
+    TEST(TestSceneFailureFallsBack)
     {
         FakeRuntime runtime;
         runtime.failStart = true;
         Protocol protocol{ runtime };
         protocol.Reconcile(TargetState::Unsealed);
-        protocol.Submit(Request{
-            .target = TargetState::Sealed,
-            .reason = RequestReason::Manual,
-            .priority = Priority::High,
-            .style = AnimationStyle::Full
-        });
+        protocol.Submit(RequestFor(TargetState::Sealed, RequestReason::Manual));
         protocol.Tick(Ctx(1.0));
         CHECK(protocol.GetStatus().stable == TargetState::Sealed);
         CHECK(runtime.visualSealed);
         CHECK(!runtime.stowedHelmetVisible);
     }
 
-    void TestFailedUnsealKeepsHelmetOnHead()
+    TEST(TestFailedUnsealKeepsHelmetOnHead)
     {
         for (const bool available : { false, true }) {
             FakeRuntime runtime;
             runtime.failStart = true;
             Protocol protocol{ runtime };
             protocol.Reconcile(TargetState::Sealed);
-            protocol.Submit(Request{ .target = TargetState::Unsealed,
-                .reason = RequestReason::Manual, .style = AnimationStyle::Full });
+            protocol.Submit(Request{ .target = TargetState::Unsealed, .reason = RequestReason::Manual });
             auto context = Ctx(1.0);
             context.animationAvailable = available;
             protocol.Tick(context);
@@ -1780,12 +1577,10 @@ namespace
         }
     }
 
-    void TestCountermandAfterHeldDwellUsesHipPickup()
+    TEST(TestCountermandAfterHeldDwellUsesHipPickup)
     {
         for (const bool standalone : { false, true }) {
-            FakeRuntime runtime;
-            Protocol protocol{ runtime };
-            protocol.Reconcile(standalone ? TargetState::Unsealed : TargetState::Sealed);
+            auto [runtime, protocol] = Rig{ standalone ? TargetState::Unsealed : TargetState::Sealed };
             std::int32_t handle;
             if (standalone) {
                 CHECK(protocol.ToggleHelmetHold());
@@ -1809,24 +1604,16 @@ namespace
         }
     }
 
-    void TestSynchronousStartEventsReplayAfterHandleBinding()
+    TEST(TestSynchronousStartEventsReplayAfterHandleBinding)
     {
-        FakeRuntime runtime;
-        runtime.visualSealed = true;
-        Protocol protocol{ runtime };
-        protocol.Reconcile(TargetState::Sealed);
+        auto [runtime, protocol] = Rig{ TargetState::Sealed };
         runtime.onStart = [&protocol](std::int32_t handle) {
             protocol.OnCue(handle, "suitprotocol.helmet.hide_head");
             protocol.OnCue(handle, "suitprotocol.transition.commit");
             protocol.OnSceneEnd(handle, true);
         };
 
-        protocol.Submit(Request{
-            .target = TargetState::Unsealed,
-            .reason = RequestReason::Manual,
-            .priority = Priority::High,
-            .style = AnimationStyle::Full
-        });
+        protocol.Submit(RequestFor(TargetState::Unsealed, RequestReason::Manual));
         protocol.Tick(Ctx(1.0));
 
         const auto status = protocol.GetStatus();
@@ -1836,21 +1623,7 @@ namespace
         CHECK(runtime.stowedHelmetVisible);
     }
 
-
-    std::int32_t StartHeldRemoval(Protocol& protocol)
-    {
-        protocol.Reconcile(TargetState::Sealed);
-        protocol.Submit(Request{ .target = TargetState::Unsealed, .reason = RequestReason::Manual,
-            .priority = Priority::High });
-        protocol.Tick(Ctx(1.0));
-        const auto handle = protocol.GetStatus().sceneHandle;
-        CHECK(handle != 0);
-        protocol.OnCue(handle, "suitprotocol.transition.commit");
-        protocol.OnCue(handle, "suitprotocol.hold.enter");
-        return handle;
-    }
-
-    void TestDialogueKeepsHeldRemovalAndResumesOriginalSpeed()
+    TEST(TestDialogueKeepsHeldRemovalAndResumesOriginalSpeed)
     {
         FakeRuntime runtime;
         Protocol protocol{ runtime };
@@ -1860,7 +1633,7 @@ namespace
         CHECK(protocol.GetStatus().dialogueHeld);
         CHECK(runtime.sceneSpeed == 0.0F);
         CHECK(!runtime.visualSealed && !runtime.stowedHelmetVisible);
-        auto conversation = Ctx(20.0, false, false);
+        auto conversation = Context{ .nowSeconds = 20.0, .environment = EnvironmentClass::Breathable, .playerStable = false };
         conversation.dialogue = true;
         for (int i = 0; i < 5; ++i) {
             protocol.Interrupt(InterruptReason::Dialogue);
@@ -1879,20 +1652,17 @@ namespace
         CHECK(runtime.stowedHelmetVisible);
     }
 
-    void TestDialogueDoesNotFreezeRemovalBeforeTheHeldPose()
+    TEST(TestDialogueDoesNotFreezeRemovalBeforeTheHeldPose)
     {
-        FakeRuntime runtime;
-        Protocol protocol{ runtime };
-        protocol.Reconcile(TargetState::Sealed);
-        protocol.Submit(Request{ .target = TargetState::Unsealed, .reason = RequestReason::Manual,
-            .priority = Priority::High });
+        auto [runtime, protocol] = Rig{ TargetState::Sealed };
+        protocol.Submit(RequestFor(TargetState::Unsealed, RequestReason::Manual));
         protocol.Tick(Ctx(1.0));
         protocol.Interrupt(InterruptReason::Dialogue);
         CHECK(!protocol.GetStatus().active);
         CHECK(protocol.GetStatus().pending);
         CHECK(runtime.visualSealed);
         CHECK(runtime.speedChanges.empty());
-        auto conversation = Ctx(2.0, false, false);
+        auto conversation = Context{ .nowSeconds = 2.0, .environment = EnvironmentClass::Breathable, .playerStable = false };
         conversation.dialogue = true;
         protocol.Tick(conversation);
         CHECK(!protocol.GetStatus().active);
@@ -1900,7 +1670,7 @@ namespace
         CHECK(protocol.GetStatus().active);
     }
 
-    void TestDialogueHoldIsIndependentPerActorAndSupportsTheGesture()
+    TEST(TestDialogueHoldIsIndependentPerActorAndSupportsTheGesture)
     {
         FakeRuntime playerRuntime, companionRuntime;
         Protocol player{ playerRuntime }, companion{ companionRuntime };
@@ -1920,7 +1690,7 @@ namespace
         CHECK(companion.GetStatus().dialogueHeld);
     }
 
-    void TestHardInterruptionsAndLoadDiscardDialogueOwnership()
+    TEST(TestHardInterruptionsAndLoadDiscardDialogueOwnership)
     {
         for (const auto reason : { InterruptReason::Combat, InterruptReason::Hit, InterruptReason::WeaponDrawn,
             InterruptReason::Furniture, InterruptReason::ExternalScene, InterruptReason::Menu,
@@ -1950,7 +1720,7 @@ namespace
         CHECK(!protocol.GetStatus().dialogueHeld);
     }
 
-    void TestDialoguePauseAndResumeFailuresSettleSafely()
+    TEST(TestDialoguePauseAndResumeFailuresSettleSafely)
     {
         for (bool failPause : { false, true }) {
             FakeRuntime runtime;
@@ -1978,7 +1748,7 @@ namespace
         CHECK(runtime.speedChanges.size() == 1);
     }
 
-    void TestDialogueHeldSealAndExposureTakePrecedence()
+    TEST(TestDialogueHeldSealAndExposureTakePrecedence)
     {
         for (bool exposure : { false, true }) {
             FakeRuntime runtime;
@@ -1986,16 +1756,15 @@ namespace
             StartHeldRemoval(protocol);
             protocol.Interrupt(InterruptReason::Dialogue);
             if (exposure) protocol.SetEnvironment(EnvironmentClass::Exposed);
-            protocol.Submit(Request{ .target = TargetState::Sealed, .reason = RequestReason::UnsafeEnvironment,
-                .priority = Priority::Critical, .style = AnimationStyle::Instant });
-            protocol.Tick(Ctx(2.0, exposure, false));
+            protocol.Submit(RequestFor(TargetState::Sealed, RequestReason::UnsafeEnvironment, AnimationStyle::Instant));
+            protocol.Tick(Context{ .nowSeconds = 2.0, .environment = (exposure ? EnvironmentClass::Exposed : EnvironmentClass::Breathable), .playerStable = false });
             CHECK(!protocol.GetStatus().dialogueHeld);
             CHECK(protocol.GetStatus().phase == Phase::Sealed);
             CHECK(runtime.visualSealed && !runtime.stowedHelmetVisible);
         }
     }
 
-    void TestLateHeldExitAndSceneEndCannotLeaveDialoguePaused()
+    TEST(TestLateHeldExitAndSceneEndCannotLeaveDialoguePaused)
     {
         for (bool sceneEnd : { false, true }) {
             FakeRuntime runtime;
@@ -2012,11 +1781,9 @@ namespace
         }
     }
 
-    void TestHelmetHoldTogglesAndRestoresStow()
+    TEST(TestHelmetHoldTogglesAndRestoresStow)
     {
-        FakeRuntime runtime;
-        Protocol protocol{ runtime };
-        protocol.Reconcile(TargetState::Unsealed);
+        auto [runtime, protocol] = Rig{ TargetState::Unsealed };
         runtime.events.clear();
 
         CHECK(protocol.ToggleHelmetHold());
@@ -2043,11 +1810,9 @@ namespace
         CHECK(runtime.events[1] == "scene:stop");
     }
 
-    void TestHelmetHoldRejectsSealedStateAndFailedStart()
+    TEST(TestHelmetHoldRejectsSealedStateAndFailedStart)
     {
-        FakeRuntime runtime;
-        Protocol protocol{ runtime };
-        protocol.Reconcile(TargetState::Sealed);
+        auto [runtime, protocol] = Rig{ TargetState::Sealed };
         runtime.events.clear();
         CHECK(!protocol.ToggleHelmetHold());
         CHECK(runtime.events.back() == "UNSEAL HELMET FIRST");
@@ -2062,11 +1827,9 @@ namespace
         CHECK(runtime.events[1] == "HELMET HOLD UNAVAILABLE");
     }
 
-    void TestHelmetHoldSynchronousEndReplaysAfterBinding()
+    TEST(TestHelmetHoldSynchronousEndReplaysAfterBinding)
     {
-        FakeRuntime runtime;
-        Protocol protocol{ runtime };
-        protocol.Reconcile(TargetState::Unsealed);
+        auto [runtime, protocol] = Rig{ TargetState::Unsealed };
         runtime.onHoldStart = [&protocol](std::int32_t handle) {
             protocol.OnCue(handle, "suitprotocol.hold.enter");
             protocol.OnCue(handle, "suitprotocol.stow.handoff");
@@ -2079,20 +1842,13 @@ namespace
         CHECK(runtime.stowedHelmetVisible);
     }
 
-    void TestSealBeforeHeldUsesStowedRoute()
+    TEST(TestSealBeforeHeldUsesStowedRoute)
     {
-        FakeRuntime runtime;
-        Protocol protocol{ runtime };
-        protocol.Reconcile(TargetState::Unsealed);
+        auto [runtime, protocol] = Rig{ TargetState::Unsealed };
         CHECK(protocol.ToggleHelmetHold());
         CHECK(!protocol.GetStatus().holdingHelmet);
 
-        protocol.Submit(Request{
-            .target = TargetState::Sealed,
-            .reason = RequestReason::Manual,
-            .priority = Priority::High,
-            .style = AnimationStyle::Full
-        });
+        protocol.Submit(RequestFor(TargetState::Sealed, RequestReason::Manual));
         CHECK(runtime.stowedHelmetVisible);
         protocol.Tick(Ctx(1.0));
 
@@ -2100,11 +1856,9 @@ namespace
         CHECK(!runtime.startedTransitions.back().fromHelmetHold);
     }
 
-    void TestHelmetHoldCompletesThroughNativeStowHandoff()
+    TEST(TestHelmetHoldCompletesThroughNativeStowHandoff)
     {
-        FakeRuntime runtime;
-        Protocol protocol{ runtime };
-        protocol.Reconcile(TargetState::Unsealed);
+        auto [runtime, protocol] = Rig{ TargetState::Unsealed };
         CHECK(protocol.ToggleHelmetHold());
         const auto handle = protocol.GetStatus().helmetHoldSceneHandle;
 
@@ -2121,7 +1875,7 @@ namespace
         CHECK(runtime.stowedHelmetVisible);
     }
 
-    void TestHeldInterruptDoesNotResumeOrRetry()
+    TEST(TestHeldInterruptDoesNotResumeOrRetry)
     {
         constexpr std::array reasons{
             InterruptReason::EquipmentChanged,
@@ -2130,16 +1884,8 @@ namespace
             InterruptReason::ExternalScene
         };
         for (const auto reason : reasons) {
-            FakeRuntime runtime;
-            runtime.visualSealed = true;
-            Protocol protocol{ runtime };
-            protocol.Reconcile(TargetState::Sealed);
-            protocol.Submit(Request{
-                .target = TargetState::Unsealed,
-                .reason = RequestReason::Manual,
-                .priority = Priority::High,
-                .style = AnimationStyle::Full
-            });
+            auto [runtime, protocol] = Rig{ TargetState::Sealed };
+            protocol.Submit(RequestFor(TargetState::Unsealed, RequestReason::Manual));
             protocol.Tick(Ctx(1.0));
             const auto handle = protocol.GetStatus().sceneHandle;
             protocol.OnCue(handle, "suitprotocol.helmet.hide_head");
@@ -2161,21 +1907,14 @@ namespace
         }
     }
 
-    void TestTacticalCombatReplacesHoldAccordingToManualOverride()
+    TEST(TestCombatReplacesHoldAccordingToManualOverride)
     {
         {
-            FakeRuntime runtime;
-            Protocol protocol{ runtime };
-            protocol.Reconcile(TargetState::Unsealed);
+            auto [runtime, protocol] = Rig{ TargetState::Unsealed };
             CHECK(protocol.ToggleHelmetHold());
             protocol.OnCue(100, "suitprotocol.hold.enter");
-            protocol.Submit(Request{
-                .target = TargetState::Sealed,
-                .reason = RequestReason::Combat,
-                .priority = Priority::MediumHigh,
-                .style = AnimationStyle::Adaptive
-            });
-            auto combat = Ctx(1.0, false, false);
+            protocol.Submit(RequestFor(TargetState::Sealed, RequestReason::Combat, AnimationStyle::Adaptive));
+            auto combat = Context{ .nowSeconds = 1.0, .environment = EnvironmentClass::Breathable, .playerStable = false };
             combat.inCombat = true;
             protocol.Tick(combat);
             CHECK(protocol.GetStatus().stable == TargetState::Sealed);
@@ -2185,25 +1924,12 @@ namespace
         }
 
         {
-            FakeRuntime runtime;
-            runtime.visualSealed = true;
-            Protocol protocol{ runtime };
-            protocol.Reconcile(TargetState::Sealed);
-            protocol.Submit(Request{
-                .target = TargetState::Unsealed,
-                .reason = RequestReason::Manual,
-                .priority = Priority::High,
-                .style = AnimationStyle::Instant
-            });
+            auto [runtime, protocol] = Rig{ TargetState::Sealed };
+            protocol.Submit(RequestFor(TargetState::Unsealed, RequestReason::Manual, AnimationStyle::Instant));
             protocol.Tick(Ctx(1.0));
             CHECK(protocol.ToggleHelmetHold());
             protocol.OnCue(100, "suitprotocol.hold.enter");
-            protocol.Submit(Request{
-                .target = TargetState::Sealed,
-                .reason = RequestReason::Combat,
-                .priority = Priority::MediumHigh,
-                .style = AnimationStyle::Adaptive
-            });
+            protocol.Submit(RequestFor(TargetState::Sealed, RequestReason::Combat, AnimationStyle::Adaptive));
             CHECK(protocol.GetStatus().helmetHoldSceneHandle == 100);
             protocol.Interrupt(InterruptReason::Combat, false);
             CHECK(protocol.GetStatus().stable == TargetState::Unsealed);
@@ -2212,21 +1938,14 @@ namespace
         }
     }
 
-    void TestCriticalExposureReplacesHeldPresentationImmediately()
+    TEST(TestCriticalExposureReplacesHeldPresentationImmediately)
     {
-        FakeRuntime runtime;
-        Protocol protocol{ runtime };
-        protocol.Reconcile(TargetState::Unsealed);
+        auto [runtime, protocol] = Rig{ TargetState::Unsealed };
         CHECK(protocol.ToggleHelmetHold());
         protocol.OnCue(100, "suitprotocol.hold.enter");
         protocol.SetEnvironment(EnvironmentClass::Exposed);
-        protocol.Submit(Request{
-            .target = TargetState::Sealed,
-            .reason = RequestReason::UnsafeEnvironment,
-            .priority = Priority::Critical,
-            .style = AnimationStyle::Full
-        });
-        protocol.Tick(Ctx(1.0, true, false));
+        protocol.Submit(RequestFor(TargetState::Sealed, RequestReason::UnsafeEnvironment));
+        protocol.Tick(Context{ .nowSeconds = 1.0, .environment = EnvironmentClass::Exposed, .playerStable = false });
 
         CHECK(protocol.GetStatus().stable == TargetState::Sealed);
         CHECK(!protocol.GetStatus().holdingHelmet);
@@ -2235,22 +1954,15 @@ namespace
         CHECK(!runtime.stowedHelmetVisible);
     }
 
-    void TestSealRequestEndsHelmetHoldBeforeTransition()
+    TEST(TestSealRequestEndsHelmetHoldBeforeTransition)
     {
-        FakeRuntime runtime;
-        Protocol protocol{ runtime };
-        protocol.Reconcile(TargetState::Unsealed);
+        auto [runtime, protocol] = Rig{ TargetState::Unsealed };
         CHECK(protocol.ToggleHelmetHold());
         protocol.OnCue(100, "suitprotocol.hold.enter");
         CHECK(protocol.GetStatus().holdingHelmet);
         runtime.events.clear();
 
-        protocol.Submit(Request{
-            .target = TargetState::Sealed,
-            .reason = RequestReason::Manual,
-            .priority = Priority::High,
-            .style = AnimationStyle::Full
-        });
+        protocol.Submit(RequestFor(TargetState::Sealed, RequestReason::Manual));
 
         CHECK(protocol.GetStatus().helmetHoldSceneHandle == 0);
         CHECK(!runtime.stowedHelmetVisible);
@@ -2264,18 +1976,10 @@ namespace
         CHECK(runtime.startedTransitions[0].fromHelmetHold);
     }
 
-    void TestManualHoldCountermandSealsDirectlyFromHand()
+    TEST(TestManualHoldCountermandSealsDirectlyFromHand)
     {
-        FakeRuntime runtime;
-        runtime.visualSealed = true;
-        Protocol protocol{ runtime };
-        protocol.Reconcile(TargetState::Sealed);
-        protocol.Submit(Request{
-            .target = TargetState::Unsealed,
-            .reason = RequestReason::Manual,
-            .priority = Priority::High,
-            .style = AnimationStyle::Full
-        });
+        auto [runtime, protocol] = Rig{ TargetState::Sealed };
+        protocol.Submit(RequestFor(TargetState::Unsealed, RequestReason::Manual));
         protocol.Tick(Ctx(1.0));
 
         const auto unsealHandle = protocol.GetStatus().sceneHandle;
@@ -2287,20 +1991,14 @@ namespace
         CHECK(!runtime.stowedHelmetVisible);
 
         runtime.events.clear();
-        protocol.Submit(Request{
-            .target = TargetState::Sealed,
-            .reason = RequestReason::Manual,
-            .priority = Priority::High,
-            .style = AnimationStyle::Full
-        });
+        protocol.Submit(RequestFor(TargetState::Sealed, RequestReason::Manual));
 
         const auto handoff = protocol.GetStatus();
         CHECK(handoff.stable == TargetState::Unsealed);
         CHECK(handoff.pending.has_value());
         CHECK(handoff.pending->fromHelmetHold);
         CHECK(!runtime.stowedHelmetVisible);
-        CHECK(std::find(runtime.events.begin(), runtime.events.end(), "stow:visible") ==
-            runtime.events.end());
+        CHECK(!std::ranges::contains(runtime.events, "stow:visible"));
 
         protocol.Tick(Ctx(1.05));
         CHECK(protocol.GetStatus().phase == Phase::Sealing);
@@ -2308,17 +2006,13 @@ namespace
         CHECK(runtime.startedTransitions[1].fromHelmetHold);
     }
 
-    void TestSceneDocumentShape()
+    TEST(TestSceneDocumentShape)
     {
         const auto root = FindProjectRoot();
         CHECK(!root.empty());
 
-        std::string text;
-        CHECK(ReadFileText(
-            root / "dist" / "OSF" / "SuitProtocol" /
-                "suitprotocol.osf.json",
-            text));
-        const auto document = nlohmann::json::parse(text);
+        const auto& text = ProjectText("dist/OSF/SuitProtocol/suitprotocol.osf.json");
+        const auto& document = SceneDocument();
 
         CHECK(document["schema"] == 1);
         CHECK(document["unlisted"] == true);
@@ -2365,34 +2059,6 @@ namespace
         }
         CHECK(maskedHoldCount == 3);
 
-        const auto findScene = [&](std::string_view id) -> const nlohmann::json& {
-            for (const auto& scene : document["scenes"]) {
-                if (scene["id"].get_ref<const std::string&>() == id) {
-                    return scene;
-                }
-            }
-            CHECK(false);
-            return document;
-        };
-        const auto countAction = [](const nlohmann::json& stage, std::string_view type) {
-            const auto actions = stage.value("action", nlohmann::json::array());
-            return std::count_if(
-                actions.begin(), actions.end(),
-                [&](const auto& action) {
-                    return action["type"].template get_ref<const std::string&>() == type;
-                });
-        };
-        const auto hasCue = [](const nlohmann::json& stage, std::string_view id,
-            std::int32_t frame) {
-            for (const auto& cue : stage.value("cue", nlohmann::json::array())) {
-                if (cue["id"].get_ref<const std::string&>() == id &&
-                    cue["atFrame"] == frame) {
-                    return true;
-                }
-            }
-            return false;
-        };
-
         constexpr auto kHeadToHeldClip =
             "OSF/SuitProtocol/Animations/helmet_head_to_held.af";
         constexpr auto kHeldToStowClip =
@@ -2404,54 +2070,54 @@ namespace
         constexpr auto kHeldLoopClip =
             "OSF/SuitProtocol/Animations/helmet_hold.af";
 
-        const auto& seal = findScene(
-            "suitprotocol.route.helmet.stowed_to_head");
-        CHECK(seal["stages"].size() == 2);
-        CHECK(seal["stages"][0]["clips"][0]["file"] == kStowToHeldClip);
-        CHECK(seal["stages"][1]["clips"][0]["file"] == kHeldToHeadClip);
-        CHECK(countAction(seal["stages"][0], "osf.prop.destroy") == 0);
-        CHECK(seal["stages"][1]["action"][0]["atFrame"] == 0);
-        CHECK(!hasCue(seal["stages"][0], "suitprotocol.hold.enter", 0));
+        const std::pair<const char*, std::vector<const char*>> layouts[]{
+            { HelmetScenes::Seal, { kStowToHeldClip, kHeldToHeadClip } },
+            { HelmetScenes::SealFromHold, { kHeldToHeadClip } },
+            { HelmetScenes::Unseal, { kHeadToHeldClip, kHeldLoopClip, kHeldToStowClip } },
+            { HelmetScenes::UnsealHold, { kHeadToHeldClip, kHeldLoopClip, kHeldToStowClip } },
+            { HelmetScenes::Hold, { kStowToHeldClip, kHeldLoopClip, kHeldToStowClip } },
+        };
+        for (const auto& [id, clips] : layouts) {
+            const auto& stages = FindScene(id).at("stages");
+            CHECK(stages.size() == clips.size());
+            for (std::size_t index = 0; index < clips.size(); ++index) CHECK(stages[index]["clips"][0]["file"] == clips[index]);
+        }
 
-        const auto& heldToHead = findScene(
+        const auto& seal = FindScene(
+            "suitprotocol.route.helmet.stowed_to_head");
+        CHECK(CountActions(seal["stages"][0], "osf.prop.destroy") == 0);
+        CHECK(seal["stages"][1]["action"][0]["atFrame"] == 0);
+        CHECK(!HasCue(seal["stages"][0], "suitprotocol.hold.enter", 0));
+
+        const auto& heldToHead = FindScene(
             "suitprotocol.route.helmet.held_to_head");
-        CHECK(heldToHead["stages"].size() == 1);
-        CHECK(heldToHead["stages"][0]["clips"][0]["file"] == kHeldToHeadClip);
-        CHECK(hasCue(heldToHead["stages"][0], "suitprotocol.helmet.show_head", 71));
+        CHECK(HasCue(heldToHead["stages"][0], "suitprotocol.helmet.show_head", 71));
         CHECK(heldToHead["stages"][0]["action"][1]["type"] == "osf.prop.destroy");
         CHECK(heldToHead["stages"][0]["action"][1]["atFrame"] == 73);
 
-        const auto& unseal = findScene(
+        const auto& unseal = FindScene(
             "suitprotocol.route.helmet.head_to_stowed");
-        CHECK(unseal["stages"].size() == 3);
-        CHECK(unseal["stages"][0]["clips"][0]["file"] == kHeadToHeldClip);
-        CHECK(unseal["stages"][1]["clips"][0]["file"] == kHeldLoopClip);
         CHECK(unseal["stages"][1]["clips"][0]["mask"] == "rightArm");
         CHECK(unseal["stages"][1]["loops"] == 1);
-        CHECK(unseal["stages"][2]["clips"][0]["file"] == kHeldToStowClip);
-        CHECK(countAction(unseal["stages"][0], "osf.prop.destroy") == 0);
-        CHECK(hasCue(unseal["stages"][0], "suitprotocol.transition.commit", 63));
-        CHECK(hasCue(unseal["stages"][1], "suitprotocol.hold.enter", 0));
-        CHECK(hasCue(unseal["stages"][2], "suitprotocol.stow.handoff", 16));
+        CHECK(CountActions(unseal["stages"][0], "osf.prop.destroy") == 0);
+        CHECK(HasCue(unseal["stages"][0], "suitprotocol.transition.commit", 63));
+        CHECK(HasCue(unseal["stages"][1], "suitprotocol.hold.enter", 0));
+        CHECK(HasCue(unseal["stages"][2], "suitprotocol.stow.handoff", 16));
         CHECK(unseal["stages"][2]["action"][1]["atFrame"] == 17);
 
-        const auto& carried = findScene(
+        const auto& carried = FindScene(
             "suitprotocol.route.helmet.head_to_held");
-        CHECK(carried["stages"].size() == 3);
         CHECK(carried["stages"] == unseal["stages"]);
         const auto& carriedFrom = carried["stages"][0];
         const auto& carriedLoop = carried["stages"][1];
         const auto& carriedTo = carried["stages"][2];
-        CHECK(carriedFrom["clips"][0]["file"] == kHeadToHeldClip);
-        CHECK(countAction(carriedFrom, "osf.prop.attach") == 1);
-        CHECK(countAction(carriedFrom, "osf.prop.destroy") == 0);
+        CHECK(CountActions(carriedFrom, "osf.prop.attach") == 1);
+        CHECK(CountActions(carriedFrom, "osf.prop.destroy") == 0);
         CHECK(carriedLoop["loops"] == 1);
-        CHECK(carriedLoop["clips"][0]["file"] == kHeldLoopClip);
         CHECK(carriedLoop["clips"][0]["mask"] == "rightArm");
-        CHECK(countAction(carriedLoop, "osf.prop.destroy") == 0);
-        CHECK(carriedTo["clips"][0]["file"] == kHeldToStowClip);
-        CHECK(countAction(carriedTo, "osf.prop.attach") == 1);
-        CHECK(countAction(carriedTo, "osf.prop.destroy") == 1);
+        CHECK(CountActions(carriedLoop, "osf.prop.destroy") == 0);
+        CHECK(CountActions(carriedTo, "osf.prop.attach") == 1);
+        CHECK(CountActions(carriedTo, "osf.prop.destroy") == 1);
         CHECK(carriedTo["action"][0]["atFrame"] == 0);
 
         auto firstAttach = carriedFrom["action"][0];
@@ -2463,28 +2129,20 @@ namespace
         CHECK(firstAttach == secondAttach);
         CHECK(secondAttach == thirdAttach);
 
-        const auto& hold = findScene("suitprotocol.route.helmet.hold");
-        CHECK(hold["stages"].size() == 3);
-        CHECK(hold["stages"][0]["clips"][0]["file"] == kStowToHeldClip);
+        const auto& hold = FindScene("suitprotocol.route.helmet.hold");
         CHECK(hold["stages"][1]["loops"] == 1);
-        CHECK(hold["stages"][1]["clips"][0]["file"] == kHeldLoopClip);
         CHECK(hold["stages"][1]["clips"][0]["mask"] == "rightArm");
-        CHECK(hold["stages"][2]["clips"][0]["file"] == kHeldToStowClip);
-        CHECK(hasCue(hold["stages"][1], "suitprotocol.hold.enter", 0));
-        CHECK(hasCue(hold["stages"][2], "suitprotocol.hold.exit", 0));
-        CHECK(hasCue(hold["stages"][2], "suitprotocol.stow.handoff", 16));
+        CHECK(HasCue(hold["stages"][1], "suitprotocol.hold.enter", 0));
+        CHECK(HasCue(hold["stages"][2], "suitprotocol.hold.exit", 0));
+        CHECK(HasCue(hold["stages"][2], "suitprotocol.stow.handoff", 16));
 
         CHECK(text.find("helmet_equip.af") == std::string::npos);
         CHECK(text.find("helmet_unequip.af") == std::string::npos);
     }
-    void TestManualCycleFromShippedScenes()
+    TEST(TestManualCycleFromShippedScenes)
     {
-        std::string text;
-        CHECK(ReadFileText(FindProjectRoot() / "dist/OSF/SuitProtocol/suitprotocol.osf.json", text));
-        const auto document = nlohmann::json::parse(text);
-        FakeRuntime runtime;
-        Protocol protocol{ runtime };
-        protocol.Reconcile(TargetState::Sealed);
+        const auto& document = SceneDocument();
+        auto [runtime, protocol] = Rig{ TargetState::Sealed };
         bool handVisible = false;
         const auto play = [&](const char* id) {
             const auto handle = protocol.GetStatus().sceneHandle;
@@ -2519,7 +2177,7 @@ namespace
         CHECK(runtime.visualSealed && !runtime.stowedHelmetVisible);
     }
 
-    void TestScalpHairGeometryNames()
+    TEST(TestScalpHairGeometryNames)
     {
         CHECK(IsScalpHairGeometry("Human_Female_Hair_Choppy_Bob:0"));
         CHECK(IsScalpHairGeometry("Human_Male_Hair_Messy_Business"));
@@ -2539,11 +2197,9 @@ namespace
         CHECK(!IsScalpHairGeometry("", ""));
     }
 
-    void TestHairCueBinding()
+    TEST(TestHairCueBinding)
     {
-        FakeRuntime runtime;
-        Protocol protocol{ runtime };
-        protocol.Reconcile(TargetState::Unsealed);
+        auto [runtime, protocol] = Rig{ TargetState::Unsealed };
         protocol.OnCue(123, "suitprotocol.hair.fade_out");
         CHECK(runtime.hairFade == 1.0F);
         runtime.onStart = [&](std::int32_t handle) {
@@ -2563,21 +2219,16 @@ namespace
         CHECK(runtime.hairFade == 1.0F); // Holding at the chest never owns scalp visibility.
     }
 
-    void TestNativeHairVisibilityFromShippedScenes()
+    TEST(TestNativeHairVisibilityFromShippedScenes)
     {
-        std::string text;
-        CHECK(ReadFileText(FindProjectRoot() / "dist/OSF/SuitProtocol/suitprotocol.osf.json", text));
-        const auto document = nlohmann::json::parse(text);
+        const auto& document = SceneDocument();
         int contactScenes = 0;
         for (const auto& scene : document["scenes"]) {
             if (scene["id"] == "suitprotocol.route.helmet.hold") continue;
             ++contactScenes;
             const bool removing = scene["tags"][0] == "unseal";
-            FakeRuntime runtime;
-            Protocol protocol{ runtime };
-            protocol.Reconcile(removing ? TargetState::Sealed : TargetState::Unsealed);
-            protocol.Submit(Request{ .target = removing ? TargetState::Unsealed : TargetState::Sealed,
-                .reason = RequestReason::Manual });
+            auto [runtime, protocol] = Rig{ removing ? TargetState::Sealed : TargetState::Unsealed };
+            protocol.Submit(Request{ .target = removing ? TargetState::Unsealed : TargetState::Sealed, .reason = RequestReason::Manual });
             protocol.Tick(Ctx(1));
             const auto handle = protocol.GetStatus().sceneHandle;
             CHECK(handle != 0);
@@ -2623,11 +2274,9 @@ namespace
         CHECK(contactScenes == 4);
     }
 
-    void TestHairFadeRestoresOnInterruptionAndLoad()
+    TEST(TestHairFadeRestoresOnInterruptionAndLoad)
     {
-        FakeRuntime runtime;
-        Protocol protocol{ runtime };
-        protocol.Reconcile(TargetState::Unsealed);
+        auto [runtime, protocol] = Rig{ TargetState::Unsealed };
         protocol.Submit(Request{ .target = TargetState::Sealed, .reason = RequestReason::Manual });
         protocol.Tick(Ctx(1));
         auto handle = protocol.GetStatus().sceneHandle;
@@ -2654,14 +2303,19 @@ namespace
         CHECK(std::ranges::find(runtime.events, "hair:fade:in:now") != runtime.events.end());
     }
 
-    void TestHairCleanupPaths()
+    TEST(TestHairCleanupPaths)
     {
-        const int interruptCount = static_cast<int>(InterruptReason::Count);
+        constexpr int interruptCount = static_cast<int>(InterruptReason::Count);
+        enum class Exit { Failure = interruptCount, Completion, Reconcile, Safety, Countermand, Loading, WorldReset, Count };
+        const char* exitNames[]{ "failure", "completion", "reconcile", "safety", "countermand", "loading", "world reset" };
         for (const bool removing : { false, true }) {
             for (const bool committed : { false, true }) {
                 // Every interruption reason, failure, completion without a release
                 // cue, reconcile, safety seal, countermand, loading, and world reset.
-                for (int exit = 0; exit < interruptCount + 7; ++exit) {
+                for (int exit = 0; exit < static_cast<int>(Exit::Count); ++exit) {
+                    const CaseContext context{ std::string(removing ? "remove, " : "seal, ") +
+                        (committed ? "committed, " : "uncommitted, ") +
+                        (exit < interruptCount ? "interrupt " + std::to_string(exit) : exitNames[exit - interruptCount]) };
                     FakeRuntime runtime;
                     Protocol protocol{ runtime };
                     const auto initial = removing ? TargetState::Sealed : TargetState::Unsealed;
@@ -2683,25 +2337,24 @@ namespace
                         protocol.Interrupt(static_cast<InterruptReason>(exit));
                         CHECK(runtime.visualSealed == IsSealed(committed ? target : initial));
                     } else {
-                        switch (exit - interruptCount) {
-                        case 0: protocol.OnSceneEnd(handle, false); break;
-                        case 1: protocol.OnSceneEnd(handle, true); break;
-                        case 2: protocol.Reconcile(); break;
-                        case 3:
-                            protocol.Submit(Request{ .target = TargetState::Sealed,
-                                .reason = RequestReason::UnsafeEnvironment, .priority = Priority::Critical });
+                        switch (static_cast<Exit>(exit)) {
+                        case Exit::Failure: protocol.OnSceneEnd(handle, false); break;
+                        case Exit::Completion: protocol.OnSceneEnd(handle, true); break;
+                        case Exit::Reconcile: protocol.Reconcile(); break;
+                        case Exit::Safety:
+                            protocol.Submit(RequestFor(TargetState::Sealed, RequestReason::UnsafeEnvironment));
                             CHECK(runtime.visualSealed);
                             break;
-                        case 4:
+                        case Exit::Countermand:
                             protocol.Submit(Request{ .target = initial, .reason = RequestReason::Manual });
                             break;
-                        case 5: {
+                        case Exit::Loading: {
                             auto context = Ctx(2);
                             context.loading = true;
                             protocol.Tick(context);
                             break;
                         }
-                        case 6:
+                        case Exit::WorldReset:
                             protocol.ResetForLoad();
                             protocol.OnCue(handle, "suitprotocol.hair.fade_in");
                             protocol.OnSceneEnd(handle, true);
@@ -2710,6 +2363,7 @@ namespace
                             // until the first permitted frame; core reconciles there too.
                             protocol.Reconcile();
                             break;
+                        default: CHECK(false);
                         }
                     }
                     CHECK(!protocol.GetStatus().active);
@@ -2725,11 +2379,9 @@ namespace
         }
     }
 
-    void TestWorldResetDiscardsOldSceneWithoutEngineMutation()
+    TEST(TestWorldResetDiscardsOldSceneWithoutEngineMutation)
     {
-        FakeRuntime runtime;
-        Protocol protocol{ runtime };
-        protocol.Reconcile(TargetState::Sealed);
+        auto [runtime, protocol] = Rig{ TargetState::Sealed };
         protocol.Submit(Request{ .target = TargetState::Unsealed, .reason = RequestReason::Manual });
         protocol.Tick(Context{ .nowSeconds = 1, .environment = EnvironmentClass::Breathable, .playerStable = true, .animationAvailable = true });
         const auto handle = protocol.GetStatus().sceneHandle;
@@ -2747,37 +2399,26 @@ namespace
         CHECK(!runtime.stowedHelmetVisible);
     }
 
-    void TestStaleCueIsIgnored()
+    TEST(TestStaleCueIsIgnored)
     {
-        FakeRuntime runtime;
-        Protocol protocol{ runtime };
-        protocol.Reconcile(TargetState::Unsealed);
+        auto [runtime, protocol] = Rig{ TargetState::Unsealed };
         protocol.OnCue(999, "suitprotocol.helmet.show_head");
         CHECK(!runtime.visualSealed);
     }
 
-    void TestPersistentStowFollowsReconciledState()
+    TEST(TestPersistentStowFollowsReconciledState)
     {
-        FakeRuntime runtime;
-        Protocol protocol{ runtime };
-        protocol.Reconcile(TargetState::Unsealed);
+        auto [runtime, protocol] = Rig{ TargetState::Unsealed };
         CHECK(runtime.stowedHelmetVisible);
         protocol.Reconcile(TargetState::Sealed);
         CHECK(!runtime.stowedHelmetVisible);
     }
 
-    void TestLoadingSuspendsStowUntilReconciliation()
+    TEST(TestLoadingSuspendsStowUntilReconciliation)
     {
-        FakeRuntime runtime;
-        Protocol protocol{ runtime };
-        protocol.Reconcile(TargetState::Unsealed);
+        auto [runtime, protocol] = Rig{ TargetState::Unsealed };
         CHECK(runtime.stowedHelmetVisible);
-        protocol.Submit(Request{
-            .target = TargetState::Unsealed,
-            .reason = RequestReason::Manual,
-            .priority = Priority::High,
-            .style = AnimationStyle::Instant
-        });
+        protocol.Submit(RequestFor(TargetState::Unsealed, RequestReason::Manual, AnimationStyle::Instant));
         CHECK(protocol.GetStatus().manualOverride == TargetState::Unsealed);
         CHECK(protocol.ToggleHelmetHold());
         protocol.OnCue(100, "suitprotocol.hold.enter");
@@ -2793,17 +2434,10 @@ namespace
         CHECK(runtime.stowedHelmetVisible);
     }
 
-    void TestLoadingDiscardsPendingGameplayRequest()
+    TEST(TestLoadingDiscardsPendingGameplayRequest)
     {
-        FakeRuntime runtime;
-        Protocol protocol{ runtime };
-        protocol.Reconcile(TargetState::Unsealed);
-        protocol.Submit(Request{
-            .target = TargetState::Sealed,
-            .reason = RequestReason::Manual,
-            .priority = Priority::High,
-            .style = AnimationStyle::Full
-        });
+        auto [runtime, protocol] = Rig{ TargetState::Unsealed };
+        protocol.Submit(RequestFor(TargetState::Sealed, RequestReason::Manual));
         CHECK(protocol.GetStatus().pending.has_value());
 
         auto loading = Ctx(1.0);
@@ -2813,18 +2447,11 @@ namespace
         CHECK(protocol.GetStatus().phase == Phase::Reconciling);
     }
 
-    void TestStowCueControlsOnlyPersistentStow()
+    TEST(TestStowCueControlsOnlyPersistentStow)
     {
-        FakeRuntime runtime;
-        Protocol protocol{ runtime };
-        protocol.Reconcile(TargetState::Unsealed);
+        auto [runtime, protocol] = Rig{ TargetState::Unsealed };
         CHECK(runtime.stowedHelmetVisible);
-        protocol.Submit(Request{
-            .target = TargetState::Sealed,
-            .reason = RequestReason::Manual,
-            .priority = Priority::High,
-            .style = AnimationStyle::Full
-        });
+        protocol.Submit(RequestFor(TargetState::Sealed, RequestReason::Manual));
         protocol.Tick(Ctx(1.0));
         const auto handle = protocol.GetStatus().sceneHandle;
         protocol.OnCue(handle, "suitprotocol.stow.suspend");
@@ -2837,19 +2464,11 @@ namespace
         CHECK(runtime.stowedHelmetVisible);
     }
 
-    void TestCommittedUnsealRestoresPersistentStow()
+    TEST(TestCommittedUnsealRestoresPersistentStow)
     {
-        FakeRuntime runtime;
-        runtime.visualSealed = true;
-        Protocol protocol{ runtime };
-        protocol.Reconcile(TargetState::Sealed);
+        auto [runtime, protocol] = Rig{ TargetState::Sealed };
         CHECK(!runtime.stowedHelmetVisible);
-        protocol.Submit(Request{
-            .target = TargetState::Unsealed,
-            .reason = RequestReason::Manual,
-            .priority = Priority::High,
-            .style = AnimationStyle::Full
-        });
+        protocol.Submit(RequestFor(TargetState::Unsealed, RequestReason::Manual));
         protocol.Tick(Ctx(1.0));
         const auto handle = protocol.GetStatus().sceneHandle;
         protocol.OnCue(handle, "suitprotocol.transition.commit");
@@ -2858,7 +2477,7 @@ namespace
         CHECK(runtime.stowedHelmetVisible);
     }
 
-    void TestHelmetProfilesLoadLegacyStowPlacement()
+    TEST(TestHelmetProfilesLoadLegacyStowPlacement)
     {
         std::istringstream input{ R"json(
         {
@@ -2887,7 +2506,7 @@ namespace
         CHECK(profile.stow.scale == 1.25F);
     }
 
-    void TestDefaultHelmetProfileUsesNativeStowAxes()
+    TEST(TestDefaultHelmetProfileUsesNativeStowAxes)
     {
         const auto& profile = HelmetProfileSet::Default();
         CHECK(profile.stow.node == "C_Hips");
@@ -2915,7 +2534,7 @@ namespace
 
     // Authoring uses the original pose; tuned shipped stow placement lives in
     // profiles.json. The example inherits placement rather than copying it.
-    void TestAuthoringSourcesMatchDefaultProfile()
+    TEST(TestAuthoringSourcesMatchDefaultProfile)
     {
         const auto root = FindProjectRoot();
         CHECK(!root.empty());
@@ -2943,19 +2562,12 @@ namespace
                       std::array<float, 3>{ -0.0084F, 0.1284F, -0.2235F }));
     }
 
-    void TestSceneLaneOrdering()
+    TEST(TestSceneLaneOrdering)
     {
         const auto root = FindProjectRoot();
         CHECK(!root.empty());
 
-        std::ifstream stream{
-            root / "dist" / "OSF" / "SuitProtocol" /
-                "suitprotocol.osf.json"
-        };
-        CHECK(stream.good());
-
-        nlohmann::json document;
-        stream >> document;
+        const auto& document = SceneDocument();
         CHECK(document.at("clearHeldItems") == false);
 
         // OSF executes actions before cues at a shared frame, so the native
@@ -3070,11 +2682,10 @@ namespace
         CHECK(hideAt == attachAt);
     }
 
-
     // The `default` block is the whole point of the live-reload tuning loop: on a
     // stock install no helmet has an entry, so the fallback is what every stow
     // actually uses and it has to be reachable from the file.
-    void TestHelmetProfilesDefaultBlockRehomesFallback()
+    TEST(TestHelmetProfilesDefaultBlockRehomesFallback)
     {
         std::istringstream input{ R"json(
         {
@@ -3135,7 +2746,7 @@ namespace
     // A live reload runs against a file someone is actively editing, so half a
     // save must not become half a profile set: a rejected load has to leave both
     // the entries and the fallback exactly as they were.
-    void TestRejectedHelmetProfileLoadKeepsPreviousValues()
+    TEST(TestRejectedHelmetProfileLoadKeepsPreviousValues)
     {
         std::istringstream good{ R"json(
         {
@@ -3172,7 +2783,7 @@ namespace
     // key nothing reads. The transform values are deliberately NOT pinned here:
     // this file is the tuning surface, and it is expected to differ from the
     // built-in until the numbers settle and get baked back into the header.
-    void TestShippedProfilesFileCarriesADefaultBlock()
+    TEST(TestShippedProfilesFileCarriesADefaultBlock)
     {
         const auto root = FindProjectRoot();
         const auto path =
@@ -3197,7 +2808,7 @@ namespace
         CHECK(document["default"]["handoffSettleMs"] == 167);
     }
 
-    void TestHelmetProfilesRejectDuplicates()
+    TEST(TestHelmetProfilesRejectDuplicates)
     {
         std::istringstream input{ R"json(
         {
@@ -3213,16 +2824,10 @@ namespace
         CHECK(error.find("duplicate") != std::string::npos);
     }
 
-
-    bool Contains(const std::vector<std::string>& keys, std::string_view key)
-    {
-        return std::find(keys.begin(), keys.end(), key) != keys.end();
-    }
-
     // Every tunable moved into the OSF UI settings menu. A settings.json left
     // over from an older install must be detected key by key, and a clean file
     // must never trip the warning.
-    void TestRetiredSettingKeysAreDetected()
+    TEST(TestRetiredSettingKeysAreDetected)
     {
         const auto legacy = nlohmann::json::parse(R"json({
           "mode": "follow_game",
@@ -3283,7 +2888,7 @@ namespace
 
     // The shipped file must stay load-time-only: OSF UI owns every tunable, and
     // a stray key here would both warn on a clean install and read as authority.
-    void TestShippedSettingsFileIsLoadTimeOnly()
+    TEST(TestShippedSettingsFileIsLoadTimeOnly)
     {
         const auto root = FindProjectRoot();
         CHECK(!root.empty());
@@ -3302,19 +2907,30 @@ namespace
         CHECK(!document.contains("integration"));
     }
 
-    nlohmann::json ReadSettingsSchema()
+    const nlohmann::json& ReadSettingsSchema()
     {
-        std::string text;
-        CHECK(ReadFileText(FindProjectRoot() / "dist/SFSE/Plugins/OSF/Settings/schemas/osf.suit-protocol.json", text));
-        return nlohmann::json::parse(text);
+        static const auto schema = nlohmann::json::parse(ProjectText("dist/SFSE/Plugins/OSF/Settings/schemas/osf.suit-protocol.json"));
+        return schema;
+    }
+
+    std::vector<std::reference_wrapper<const nlohmann::json>> SchemaControls()
+    {
+        std::vector<std::reference_wrapper<const nlohmann::json>> controls;
+        for (const auto& group : ReadSettingsSchema()["groups"]) {
+            for (const auto& item : group) {
+                const auto type = item.value("type", "");
+                if (type != "note" && type != "image" && type != "action") controls.emplace_back(item);
+            }
+        }
+        return controls;
     }
 
     // The schema defaults are now the ONLY source of truth for every tunable, so
     // drift between them and the C++ defaults silently changes behavior for a
     // user who never opened the menu. Pin them together.
-    void TestSettingsSchemaDefaultsMatchRuntimeDefaults()
+    TEST(TestSettingsSchemaDefaultsMatchRuntimeDefaults)
     {
-        const auto schema = ReadSettingsSchema();
+        const auto& schema = ReadSettingsSchema();
         CHECK(schema["schemaVersion"] == 1);
 
         // Start from a deliberately wrong state: only a complete set of applied
@@ -3335,29 +2951,26 @@ namespace
 
         std::vector<std::string> schemaKeys;
         std::size_t keyControls{};
-        for (const auto& group : schema["groups"]) {
-            for (const auto& item : group) {
-                const std::string type = item.value("type", "");
-                if (type == "note" || type == "image" || type == "action") {
-                    continue;
-                }
-                const std::string key = item.at("key").get<std::string>();
-                CHECK(!Contains(schemaKeys, key));
-                schemaKeys.push_back(key);
+        for (const auto wrapped : SchemaControls()) {
+            const auto& item = wrapped.get();
+            const std::string type = item.value("type", "");
+            const std::string key = item.at("key").get<std::string>();
+            CHECK(!Contains(schemaKeys, key));
+            schemaKeys.push_back(key);
 
-                if (type == "key") {
-                    ++keyControls;
-                    CHECK(key == "hotkeys.toggle" ||
-                        key == "hotkeys.holdHelmet");
-                    CHECK(item.at("default") == "");
-                    CHECK(item.at("allowUnbound") == true);
-                }
-
-                const auto result =
-                    ApplySetting(key, item.at("default"), applied);
-                CHECK(result == SettingApply::Applied ||
-                    result == SettingApply::Ignored);
+            if (type == "key") {
+                ++keyControls;
+                CHECK(key == "hotkeys.toggle" ||
+                    key == "hotkeys.holdHelmet");
+                CHECK(item.at("default") == "");
+                CHECK(item.at("allowUnbound") == true);
             }
+
+            const auto result =
+                ApplySetting(key, item.at("default"), applied);
+            CHECK(result == SettingApply::Applied ||
+                result == SettingApply::Ignored);
+        
         }
 
         CHECK(applied == LiveSettings{});
@@ -3404,20 +3017,14 @@ namespace
 
     // Pin the deliberate Automatic defaults independently so changing both
     // sources together cannot silently weaken fresh-install behavior.
-    void TestSettingsDefaultsArePinned()
+    TEST(TestSettingsDefaultsArePinned)
     {
-        const auto schema = ReadSettingsSchema();
-
         std::map<std::string, nlohmann::json> defaults;
-        for (const auto& group : schema["groups"]) {
-            for (const auto& item : group) {
-                const std::string type = item.value("type", "");
-                if (type == "note" || type == "image" || type == "action") {
-                    continue;
-                }
-                defaults.emplace(
-                    item.at("key").get<std::string>(), item.at("default"));
-            }
+        for (const auto wrapped : SchemaControls()) {
+            const auto& item = wrapped.get();
+            defaults.emplace(
+                item.at("key").get<std::string>(), item.at("default"));
+        
         }
 
         const auto expect = [&defaults](const char* key,
@@ -3448,24 +3055,22 @@ namespace
 
         // Both modes stay selectable, Automatic first.
         bool sawMode = false;
-        for (const auto& group : schema["groups"]) {
-            for (const auto& item : group) {
-                if (item.value("key", "") != "mode") {
-                    continue;
-                }
-                sawMode = true;
-                const auto& options = item.at("options");
-                CHECK(options.size() == 2);
-                CHECK(options.at("follow_game") == "Automatic");
-                CHECK(options.at("manual") == "Manual");
-                CHECK(ParseBehaviorMode("follow_game") == BehaviorMode::Automatic);
-                CHECK(ParseBehaviorMode("manual") == BehaviorMode::Manual);
+        for (const auto wrapped : SchemaControls()) {
+            const auto& item = wrapped.get();
+            if (item.value("key", "") != "mode") {
+                continue;
             }
+            sawMode = true;
+            const auto& options = item.at("options");
+            CHECK(options.size() == 2);
+            CHECK(options.at("follow_game") == "Automatic");
+            CHECK(options.at("manual") == "Manual");
+            CHECK(ParseBehaviorMode("follow_game") == BehaviorMode::Automatic);
+            CHECK(ParseBehaviorMode("manual") == BehaviorMode::Manual);
+        
         }
         CHECK(sawMode);
-        std::string schemaText;
-        CHECK(ReadFileText(FindProjectRoot() /
-            "dist/SFSE/Plugins/OSF/Settings/schemas/osf.suit-protocol.json", schemaText));
+        const auto& schemaText = ProjectText("dist/SFSE/Plugins/OSF/Settings/schemas/osf.suit-protocol.json");
         CHECK(schemaText.find("\"follow_game\": \"Automatic\"") <
             schemaText.find("\"manual\": \"Manual\""));
 
@@ -3476,7 +3081,7 @@ namespace
 
     // The delivery format has two traps: a float default can arrive
     // integer-shaped, and string-shaped values arrive quoted.
-    void TestUISettingValueParsing()
+    TEST(TestUISettingValueParsing)
     {
         LiveSettings settings;
 
@@ -3581,7 +3186,7 @@ namespace
 
     }
 
-    void TestSceneGraphReadsRejectInaccessibleMemory()
+    TEST(TestSceneGraphReadsRejectInaccessibleMemory)
     {
         namespace Read = OSF::RE::GraphRead;
         SYSTEM_INFO system{};
@@ -3620,7 +3225,7 @@ namespace
         CHECK(!Read::Pointer(base + page, pointer));
     }
 
-    void TestFrameProfilerAccumulatesZoneStats()
+    TEST(TestFrameProfilerAccumulatesZoneStats)
     {
         FrameProfiler profiler{ 1.0 };
 
@@ -3644,7 +3249,7 @@ namespace
         CHECK(profiler.Frames() == 1);
     }
 
-    void TestFrameProfilerSpikeAndWorstFrame()
+    TEST(TestFrameProfilerSpikeAndWorstFrame)
     {
         FrameProfiler profiler{ 1.0 };
 
@@ -3694,7 +3299,7 @@ namespace
         CHECK(sawCloneRow);
     }
 
-    void TestPollTokenDeadlinesAndReset()
+    TEST(TestPollTokenDeadlinesAndReset)
     {
         PollToken poll;
         const auto first = *poll.Poll(0, 2, 1);
@@ -3717,7 +3322,7 @@ namespace
         CHECK(!poll.Poll(0.5, 2, 1));
     }
 
-    void TestAutomaticDeferralPrecedenceAndLazyBodyRead()
+    TEST(TestAutomaticDeferralPrecedenceAndLazyBodyRead)
     {
         struct Body {
             int reads{};
@@ -3743,7 +3348,7 @@ namespace
         CHECK(!activity.AutomaticUnsealHeld(3));
     }
 
-    void TestAirlockRequiresOutwardActivationAndOccupancy()
+    TEST(TestAirlockRequiresOutwardActivationAndOccupancy)
     {
         AirlockCycle cycle;
         CHECK(!cycle.Poll(0)); // Merely approaching/passing never starts it.
@@ -3763,7 +3368,7 @@ namespace
         }
     }
 
-    void TestAirlockPairedActivationRepliesAreIndependent()
+    TEST(TestAirlockPairedActivationRepliesAreIndependent)
     {
         for (const bool innerFirst : { true, false }) {
             AirlockCycle cycle;
@@ -3787,7 +3392,7 @@ namespace
         CHECK(cycle.Activate(1, 5, true, 2.1).has_value());
     }
 
-    void TestAirlockHoldsCycleUntilConfirmedReturn()
+    TEST(TestAirlockHoldsCycleUntilConfirmedReturn)
     {
         AirlockCycle cycle;
         auto query = cycle.Activate(1, 3, true, 0).value();
@@ -3817,7 +3422,7 @@ namespace
         CHECK(!cycle.Active(2.1));
     }
 
-    void TestAirlockRejectsStaleRepliesAndBoundsHolds()
+    TEST(TestAirlockRejectsStaleRepliesAndBoundsHolds)
     {
         AirlockCycle cycle;
         auto query = cycle.Activate(1, 3, true, 0).value();
@@ -3849,7 +3454,7 @@ namespace
         CHECK(!cycle.Active(66.1)); // Even a stuck door cannot hold forever.
     }
 
-    void TestAirlockRejectedRequestAndExteriorHandoff()
+    TEST(TestAirlockRejectedRequestAndExteriorHandoff)
     {
         AirlockCycle cycle;
         auto query = cycle.Activate(1, 3, true, 0).value();
@@ -3870,7 +3475,7 @@ namespace
         CHECK(!cycle.Active(6.1)); // Actual exposure policy takes over.
     }
 
-    void TestAirlockInteriorOverridesExteriorButNotExplicitSafety()
+    TEST(TestAirlockInteriorOverridesExteriorButNotExplicitSafety)
     {
         auto evidence = EnvironmentEvidence{ .notSealedEnvironment = true, .exterior = true,
             .breathablePlanetAtmosphere = false, .sealedAirlockInterior = true };
@@ -3883,7 +3488,7 @@ namespace
         CHECK(ClassifyEnvironment(evidence).environment == EnvironmentClass::Exposed);
     }
 
-    void TestEnvironmentClassifierIsConservative()
+    TEST(TestEnvironmentClassifierIsConservative)
     {
         auto classified = ClassifyEnvironment({});
         CHECK(classified.environment == EnvironmentClass::Unknown);
@@ -3937,7 +3542,7 @@ namespace
         CHECK(classified.source == EnvironmentSource::NotSealedKeyword);
     }
 
-    void TestEvidenceTrackerRejectsStaleReportsAcrossIdentityChange()
+    TEST(TestEvidenceTrackerRejectsStaleReportsAcrossIdentityChange)
     {
         EnvironmentEvidenceTracker tracker;
         const auto generation = tracker.Generation();
@@ -3962,7 +3567,7 @@ namespace
         CHECK(tracker.Classify().source == EnvironmentSource::Explicit);
     }
 
-    void TestEvidenceTrackerIdentityChangeInvalidatesEvidence()
+    TEST(TestEvidenceTrackerIdentityChangeInvalidatesEvidence)
     {
         EnvironmentEvidenceTracker tracker;
         EnvironmentProbe probe;
@@ -3993,7 +3598,7 @@ namespace
         CHECK(tracker.Classify().source == EnvironmentSource::VanillaPolicy);
     }
 
-    void TestEvidenceTrackerResetClearsEverythingAndAdvancesGeneration()
+    TEST(TestEvidenceTrackerResetClearsEverythingAndAdvancesGeneration)
     {
         EnvironmentEvidenceTracker tracker;
         EnvironmentProbe probe;
@@ -4018,7 +3623,7 @@ namespace
         CHECK(tracker.Classify().environment == EnvironmentClass::Unknown);
     }
 
-    void TestActivityTrackerCombatEdgesAndHoldWindow()
+    TEST(TestActivityTrackerCombatEdgesAndHoldWindow)
     {
         PlayerActivityTracker tracker;
         using Edge = PlayerActivityTracker::CombatEdge;
@@ -4061,11 +3666,9 @@ namespace
         CHECK(!tracker.AutomaticUnsealHeld(31.0));
     }
 
-    std::string SourceText(std::string_view relative)
+    const std::string& SourceText(std::string_view relative)
     {
-        std::string source;
-        CHECK(ReadFileText(FindProjectRoot() / "src" / relative, source));
-        return source;
+        return ProjectText(std::filesystem::path("src") / relative);
     }
 
     // One member function's text, from its signature to its closing brace.
@@ -4073,30 +3676,102 @@ namespace
     {
         const auto begin = source.find(signature);
         CHECK(begin != std::string::npos);
-        const auto end = source.find("\n    }\n", begin);
-        CHECK(end != std::string::npos);
-        return source.substr(begin, end - begin);
+        const auto open = source.find('{', begin + signature.size());
+        CHECK(open != std::string::npos);
+        int depth = 0;
+        for (auto at = open; at < source.size(); ++at) {
+            if (source.compare(at, 2, "//") == 0) {
+                at = source.find('\n', at + 2);
+                CHECK(at != std::string::npos);
+            } else if (source.compare(at, 2, "/*") == 0) {
+                at = source.find("*/", at + 2);
+                CHECK(at != std::string::npos);
+                ++at;
+            } else if (source.compare(at, 2, "R\"") == 0) {
+                const auto start = source.find('(', at + 2);
+                CHECK(start != std::string::npos);
+                const auto terminator = ")" + source.substr(at + 2, start - at - 2) + "\"";
+                at = source.find(terminator, start + 1);
+                CHECK(at != std::string::npos);
+                at += terminator.size() - 1;
+            } else if (source[at] == '"' || source[at] == '\'') {
+                const char quote = source[at++];
+                while (at < source.size() && source[at] != quote) {
+                    if (source[at] == '\\') ++at;
+                    ++at;
+                }
+                CHECK(at < source.size());
+            } else if (source[at] == '{') {
+                ++depth;
+            } else if (source[at] == '}' && --depth == 0) {
+                return source.substr(begin, at - begin + 1);
+            }
+        }
+        CHECK(false);
+        return {};
     }
 
-    void TestEnvironmentProbeUsesVerifiedLocationAccessor()
+    TEST(TestFunctionBodyIgnoresLiteralAndCommentBraces)
     {
-        // Direct access compiled to PlayerCharacter+0xF20 and caused the
-        // 1.16.244 crash. Keep both environment reads on the verified engine
-        // accessor instead.
-        const auto source = SourceText("Integration/StarfieldRuntime.cpp");
-        CHECK(!source.contains("actor->currentLocation"));
-        CHECK(source.contains("kGetCurrentLocationID{ 63412 }"));
-        CHECK(FunctionBody(source, "EnvironmentIdentity StarfieldRuntime::ReadEnvironmentIdentity()").contains("ResolveCurrentLocation(actor)"));
-        CHECK(FunctionBody(source, "EnvironmentProbe StarfieldRuntime::ProbeEnvironment()").contains("ResolveCurrentLocation(actor)"));
+        const std::string source = R"test(void Fixture() {
+    if (true) {
+        const char* quoted = "} \\";
+        const char* raw = R"tag({})tag";
+        /* } */ // }
+    }
+    afterNested();
+}
+void Next() { outside(); })test";
+        const auto body = FunctionBody(source, "void Fixture()");
+        CHECK(body.contains("afterNested()"));
+        CHECK(!body.contains("outside()"));
+        CHECK(body.ends_with("}"));
     }
 
-    void TestProxyHitchGuardsStayOffHotPath()
+    TEST(TestNativeSourceContracts)
     {
-        const auto source = SourceText("Integration/StarfieldRuntime.cpp");
+        // These guard observed 1.16.244 crashes: verified location access and
+        // guarded actor-value reads during equipment-cache rebuilds.
+        struct Contract {
+            const char* file;
+            const char* function;
+            std::vector<std::string_view> required;
+            std::vector<std::string_view> forbidden;
+        };
+        const Contract contracts[]{
+            { "Integration/StarfieldRuntime.cpp", "",
+                { "kGetCurrentLocationID{ 63412 }", "kGetActorValueRVA = 0x19776F0", "function == REL::Offset(kGetActorValueRVA).address()" },
+                { "actor->currentLocation", "actor->GetActorValue(" } },
+            { "Integration/StarfieldRuntime.cpp", "EnvironmentIdentity StarfieldRuntime::ReadEnvironmentIdentity()",
+                { "ResolveCurrentLocation(actor)" }, {} },
+            { "Integration/StarfieldRuntime.cpp", "EnvironmentProbe StarfieldRuntime::ProbeEnvironment()",
+                { "ResolveCurrentLocation(actor)", "ReadHideActorValue(*actor, *m_hideHelmetAV)" }, {} },
+            { "Integration/StarfieldRuntime.cpp", "void StarfieldRuntime::RefreshHelmetPresentation()",
+                { "ReadHideActorValue(*actor, *m_hideHelmetAV)" }, {} },
+            { "Integration/StarfieldRuntime.cpp", "void StarfieldRuntime::TickProxyMaintenance(bool loading)",
+                { "EnsureProxy(loading)", "AttachStowedProxy(loading)" }, { "LogTransform(" } },
+            { "Integration/StarfieldRuntime.cpp", "bool StarfieldRuntime::EnsureProxy(bool loading)",
+                { "ClearProxyBinding()", "loading ? \"loading\" : \"gameplay\"" }, { "ResolveActorRoot" } },
+            { "Integration/StarfieldRuntime.cpp", "void StarfieldRuntime::SetStowedHelmetVisible(bool visible)",
+                { "alreadyResolved" }, { "EquippedHelmetForm" } },
+            { "RuntimeService.cpp", "RuntimeService::ProcessEvent(const RE::TESLoadGameEvent&",
+                { "ReconcileOrigin::Load" }, { "ReconcileOrigin::Forced" } },
+            { "RuntimeService.cpp", "RuntimeService::ProcessEvent(const RE::TESEquipEvent& event",
+                { "event.equipped", "actorID == 0x14", "m_companionActorID.load", "Enqueue(EquipmentCommand{" },
+                { "LookupByID", "EquippedHelmetForm" } },
+        };
+        for (const auto& contract : contracts) {
+            const auto& source = SourceText(contract.file);
+            const auto body = *contract.function ? FunctionBody(source, contract.function) : source;
+            for (const auto text : contract.required) CHECK(body.contains(text));
+            for (const auto text : contract.forbidden) CHECK(!body.contains(text));
+        }
+    }
+
+    TEST(TestProxyHitchGuardsStayOffHotPath)
+    {
+        const auto& source = SourceText("Integration/StarfieldRuntime.cpp");
         const auto maintenance = FunctionBody(source, "void StarfieldRuntime::TickProxyMaintenance(bool loading)");
-        CHECK(!maintenance.contains("LogTransform("));
-        CHECK(maintenance.contains("EnsureProxy(loading)"));
-        CHECK(maintenance.contains("AttachStowedProxy(loading)"));
         // An equipment change destroys the clone; a regenerated player 3D only rebinds it.
         const auto equipment = maintenance.find("if (helmetForm != m_proxyHelmetForm ||");
         const auto rebind = maintenance.find("if (m_proxyActorRoot && ", equipment);
@@ -4106,27 +3781,16 @@ namespace
         const auto rebindBody = maintenance.substr(rebind, rootReady - rebind);
         CHECK(rebindBody.contains("DetachProxyForRebind()") && !rebindBody.contains("DestroyProxy()"));
 
-        const auto ensure = FunctionBody(source, "bool StarfieldRuntime::EnsureProxy(bool loading)");
-        CHECK(!ensure.contains("ResolveActorRoot") && ensure.contains("ClearProxyBinding()"));
-        CHECK(ensure.contains("loading ? \"loading\" : \"gameplay\""));
-        const auto visibility = FunctionBody(source, "void StarfieldRuntime::SetStowedHelmetVisible(bool visible)");
-        CHECK(visibility.contains("alreadyResolved") && !visibility.contains("EquippedHelmetForm"));
         CHECK(FunctionBody(source, "void StarfieldRuntime::LogHelmetDiagnostics() const").contains("LogTransform(\"actor root world\""));
         CHECK(source.contains("PerfZone::ProxyTargetLookup"));
 
-        const auto service = SourceText("RuntimeService.cpp");
+        const auto& service = SourceText("RuntimeService.cpp");
         CHECK(service.contains("\"LoadReconciliation\"") && service.contains("\"ForceReconciliation\""));
-        const auto load = FunctionBody(service, "RuntimeService::ProcessEvent(const RE::TESLoadGameEvent&");
-        CHECK(load.contains("ReconcileOrigin::Load") && !load.contains("ReconcileOrigin::Forced"));
-        // Equipment events can arrive on workers: copy only, resolve on the frame drain.
-        const auto equip = FunctionBody(service, "RuntimeService::ProcessEvent(const RE::TESEquipEvent& event");
-        CHECK(equip.contains("event.equipped") && equip.contains("actorID == 0x14") && equip.contains("m_companionActorID.load") && equip.contains("Enqueue(EquipmentCommand{"));
-        CHECK(!equip.contains("LookupByID") && !equip.contains("EquippedHelmetForm"));
         CHECK(service.contains("RE::TESEquipEvent::GetEventSource()"));
         CHECK(service.contains("HANDS BUSY"));
     }
 
-    void TestFrameProfilerResetClears()
+    TEST(TestFrameProfilerResetClears)
     {
         FrameProfiler profiler{ 1.0 };
         profiler.BeginFrameAt(0.0);
@@ -4149,7 +3813,7 @@ namespace
         CHECK(profiler.Frames() == 0);
     }
 
-    void TestHairSnapshotHotPathAndAttribution()
+    TEST(TestHairSnapshotHotPathAndAttribution)
     {
         // Regression: diagnostic VirtualQuery calls per object/RTTI field
         // turned the facegen scan into 160-804 ms of game-thread work.
@@ -4178,28 +3842,13 @@ namespace
         CHECK(line.find("other 1.000") != std::string::npos); // Nested details aren't double-counted.
     }
 
-    // 2026-10-16 crash: the engine's lock-free cached read of the hide value
-    // faulted while an equipment change rebuilt the cache. Every per-frame
-    // read must go through the guarded helper, never the bare accessor.
-    void TestHideValueReadsAreGuarded()
-    {
-        const auto source = SourceText("Integration/StarfieldRuntime.cpp");
-        CHECK(!source.contains("actor->GetActorValue("));
-        CHECK(FunctionBody(source, "void StarfieldRuntime::RefreshHelmetPresentation()").contains("ReadHideActorValue(*actor, *m_hideHelmetAV)"));
-        CHECK(FunctionBody(source, "EnvironmentProbe StarfieldRuntime::ProbeEnvironment()").contains("ReadHideActorValue(*actor, *m_hideHelmetAV)"));
-        // The fast path is trusted only where vslot 1 is the verified function.
-        CHECK(source.contains("kGetActorValueRVA = 0x19776F0"));
-        CHECK(source.contains("function == REL::Offset(kGetActorValueRVA).address()"));
-    }
-
-    void TestSharedAutomaticMotionsStaggerByTargetAndCell()
+    TEST(TestSharedAutomaticMotionsStaggerByTargetAndCell)
     {
         for (const auto target : { TargetState::Unsealed, TargetState::Sealed }) {
             CompanionStagger stagger;
             Status player;
             player.sceneHandle = 12;
-            player.active = Request{ .target = target, .reason = target == TargetState::Sealed ?
-                RequestReason::AnticipatedExposure : RequestReason::ExternalPolicy };
+            player.active = Request{ .target = target, .reason = target == TargetState::Sealed ? RequestReason::AnticipatedExposure : RequestReason::ExternalPolicy };
             stagger.Observe(10.0, 7, player);
             CHECK(stagger.Until(7, target) == 12.0);
             CHECK(stagger.Until(8, target) == 0.0);
@@ -4207,9 +3856,7 @@ namespace
             stagger.Observe(10.5, 7, player);
             CHECK(stagger.Until(7, target) == 12.0);
 
-            FakeRuntime runtime;
-            Protocol protocol(runtime, ProtocolConfig{ .safeDwellSeconds = 0.0, .deferralTimeoutSeconds = 0.1 });
-            protocol.Reconcile(TargetFor(!IsSealed(target)));
+            auto [runtime, protocol] = Rig{ TargetFor(!IsSealed(target)), ProtocolConfig{ .safeDwellSeconds = 0.0, .deferralTimeoutSeconds = 0.1 } };
             protocol.Submit(*player.active);
             protocol.Tick(Context{ .nowSeconds = 10.0, .environment = EnvironmentClass::Breathable,
                 .automaticTransitionAfter = stagger.Until(7, target) });
@@ -4231,21 +3878,17 @@ namespace
         }
     }
 
-    void TestStaggerBypassesManualInstantAndExposure()
+    TEST(TestStaggerBypassesManualInstantAndExposure)
     {
         for (const auto environment : { EnvironmentClass::Exposed, EnvironmentClass::Unknown }) {
-            FakeRuntime runtime;
-            Protocol protocol(runtime);
-            protocol.Reconcile(TargetState::Unsealed);
+            auto [runtime, protocol] = Rig{ TargetState::Unsealed };
             protocol.Submit({ .target = TargetState::Sealed, .reason = RequestReason::AnticipatedExposure });
             protocol.Tick(Context{ .nowSeconds = 10.0, .environment = environment, .automaticTransitionAfter = 12.0 });
             CHECK(runtime.startedTransitions.size() == 1);
         }
         for (const auto target : { TargetState::Unsealed, TargetState::Sealed }) {
             for (const bool instant : { false, true }) {
-                FakeRuntime runtime;
-                Protocol protocol(runtime, ProtocolConfig{ .safeDwellSeconds = 0.0 });
-                protocol.Reconcile(TargetFor(!IsSealed(target)));
+                auto [runtime, protocol] = Rig{ TargetFor(!IsSealed(target)), kNoDwell };
                 protocol.Submit({ .target = target,
                     .reason = instant ? RequestReason::ExternalPolicy : RequestReason::Manual,
                     .style = instant ? AnimationStyle::Instant : AnimationStyle::Full });
@@ -4255,9 +3898,7 @@ namespace
                 else CHECK(runtime.startedTransitions.size() == 1);
             }
         }
-        FakeRuntime runtime;
-        Protocol protocol(runtime);
-        protocol.Reconcile(TargetState::Unsealed);
+        auto [runtime, protocol] = Rig{ TargetState::Unsealed };
         protocol.Submit({ .target = TargetState::Sealed, .reason = RequestReason::UnsafeEnvironment,
             .priority = Priority::Critical });
         protocol.Tick(Context{ .nowSeconds = 10.0, .environment = EnvironmentClass::Breathable,
@@ -4265,11 +3906,9 @@ namespace
         CHECK(runtime.visualSealed && !protocol.GetStatus().active);
     }
 
-    void TestDepartureCancellationDuringCompanionStagger()
+    TEST(TestDepartureCancellationDuringCompanionStagger)
     {
-        FakeRuntime runtime;
-        Protocol protocol(runtime);
-        protocol.Reconcile(TargetState::Unsealed);
+        auto [runtime, protocol] = Rig{ TargetState::Unsealed };
         protocol.Submit({ .target = TargetState::Sealed, .reason = RequestReason::AnticipatedExposure });
         protocol.Tick(Context{ .nowSeconds = 10.0, .environment = EnvironmentClass::Breathable,
             .automaticTransitionAfter = 12.0 });
@@ -4280,11 +3919,9 @@ namespace
         CHECK(!runtime.visualSealed && runtime.stowedHelmetVisible);
     }
 
-    void TestStaggerDoesNotConsumeDeferralTimeout()
+    TEST(TestStaggerDoesNotConsumeDeferralTimeout)
     {
-        FakeRuntime runtime;
-        Protocol protocol(runtime, ProtocolConfig{ .safeDwellSeconds = 0.0, .deferralTimeoutSeconds = 1.0 });
-        protocol.Reconcile(TargetState::Sealed);
+        auto [runtime, protocol] = Rig{ TargetState::Sealed, ProtocolConfig{ .safeDwellSeconds = 0.0, .deferralTimeoutSeconds = 1.0 } };
         protocol.Submit({ .target = TargetState::Unsealed });
         protocol.Tick(Context{ .nowSeconds = 9.0, .environment = EnvironmentClass::Breathable,
             .deferral = DeferralReason::WeaponDrawn });
@@ -4298,7 +3935,7 @@ namespace
         CHECK(!protocol.GetStatus().pending && protocol.GetStatus().automaticFallbacks == 1);
     }
 
-    void TestFollowerRecoverySurvivesAnUnobservedLoadingPause()
+    TEST(TestFollowerRecoverySurvivesAnUnobservedLoadingPause)
     {
         FollowerDiscovery followers;
         CHECK(followers.Complete(*followers.Poll(0), 0x5986, FollowerState::Following, 0));
@@ -4328,7 +3965,7 @@ namespace
         CHECK(!followers.AwaitingRoster(75, true, false));
     }
 
-    void TestFollowerReportsExpireAndCannotCrossLoads()
+    TEST(TestFollowerReportsExpireAndCannotCrossLoads)
     {
         FollowerDiscovery followers;
         const auto old = *followers.Poll(0.0);
@@ -4350,7 +3987,7 @@ namespace
         CHECK(followers.Target(10.1) == 0x59A9);
     }
 
-    void TestFollowerWaitDismissAndAmbiguityWithdrawSelection()
+    TEST(TestFollowerWaitDismissAndAmbiguityWithdrawSelection)
     {
         FollowerDiscovery followers;
         const auto report = [&](double now, std::uint32_t actor, FollowerState state) {
@@ -4373,7 +4010,7 @@ namespace
         CHECK(followers.State(6) == FollowerState::Unavailable);
     }
 
-    void TestCompanionCleanupKeepsSuppressionThroughMissingRoster()
+    TEST(TestCompanionCleanupKeepsSuppressionThroughMissingRoster)
     {
         for (const auto reason : { CompanionReleaseReason::Explicit, CompanionReleaseReason::PresentationConflict }) {
             CompanionCleanup cleanup;
@@ -4397,7 +4034,7 @@ namespace
         }
     }
 
-    void TestCompanionCleanupAllowsConfirmedSelectionRetry()
+    TEST(TestCompanionCleanupAllowsConfirmedSelectionRetry)
     {
         CompanionCleanup cleanup;
         CHECK(!cleanup.Requested() && !cleanup.SuppressRebind());
@@ -4413,7 +4050,7 @@ namespace
         CHECK(cleanup.SuppressRebind());
     }
 
-    void TestCompanionCleanupFinishesBeforeRosterRecovery()
+    TEST(TestCompanionCleanupFinishesBeforeRosterRecovery)
     {
         constexpr std::uint32_t actor = 0x5986;
         for (const auto reason : { CompanionReleaseReason::Explicit, CompanionReleaseReason::PresentationConflict }) {
@@ -4449,7 +4086,7 @@ namespace
         }
     }
 
-    void TestAutomaticCompanionOwnershipSurvivesLoadUntilCleanup()
+    TEST(TestAutomaticCompanionOwnershipSurvivesLoadUntilCleanup)
     {
         PresentationState state;
         CHECK(state.BindCompanion(0x5986, true));
@@ -4472,7 +4109,7 @@ namespace
         CHECK(!state.Save().companionAutomatic);
     }
 
-    void TestPresentationOwnershipIsIndependentAcrossActorsAndLoads()
+    TEST(TestPresentationOwnershipIsIndependentAcrossActorsAndLoads)
     {
         PresentationState store;
         constexpr std::uint32_t companion = 0x1234;
@@ -4504,7 +4141,7 @@ namespace
         CHECK(store.Save().companionForm == 0);
     }
 
-    void TestTwoActorsKeepSceneCuesHairAndPropsIndependent()
+    TEST(TestTwoActorsKeepSceneCuesHairAndPropsIndependent)
     {
         FakeRuntime playerRuntime, companionRuntime;
         playerRuntime.visualSealed = companionRuntime.visualSealed = true;
@@ -4562,9 +4199,9 @@ namespace
         CHECK(playerScene.Accepts(101, true, 0)); // End callbacks can follow roster removal.
     }
 
-    void TestRuntimeShutdownGuardsPrecedeEngineMutation()
+    TEST(TestRuntimeShutdownGuardsPrecedeEngineMutation)
     {
-        const auto runtime = SourceText("Integration/StarfieldRuntime.cpp");
+        const auto& runtime = SourceText("Integration/StarfieldRuntime.cpp");
         CHECK(runtime.contains("return !main || main->quitGame || main->resetGame;"));
         // Quit can begin between the two actor-value writes: each needs a fresh check.
         const auto setter = FunctionBody(runtime, "void StarfieldRuntime::SetVisualSealed(bool sealed)");
@@ -4577,46 +4214,14 @@ namespace
         CHECK(tick.find("EngineMutationBlocked()") < tick.find("m_protocol->Tick("));
     }
 
-    Context WithDeferral(Context context, DeferralReason reason)
-    {
-        context.deferral = reason;
-        return context;
-    }
-
     // Notifications are the only uppercase FakeRuntime events. Automatic
     // fallbacks must stay silent.
-    bool Notified(const FakeRuntime& runtime)
-    {
-        return std::any_of(runtime.events.begin(), runtime.events.end(),
-            [](const std::string& event) {
-                return !event.empty() &&
-                       std::isupper(static_cast<unsigned char>(event[0])) != 0;
-            });
-    }
-
-    VanillaEdge ObserveVanilla(VanillaPresentationObserver& vanilla,
-        Protocol& protocol, FakeRuntime& runtime)
-    {
-        return vanilla.Observe(protocol, runtime, AnimationStyle::Adaptive,
-            runtime.VisualSealed() ? TargetState::Sealed : TargetState::Unsealed);
-    }
-
-    void FinishActiveScene(Protocol& protocol)
-    {
-        const auto handle = protocol.GetStatus().sceneHandle;
-        CHECK(handle != 0);
-        protocol.OnCue(handle, "suitprotocol.transition.commit");
-        protocol.OnSceneEnd(handle, true);
-    }
 
     // Vanilla's actor-value decision is the only trigger. The committed state
     // is held until the motion commits; the final state is always vanilla's.
-    void TestAutomaticVanillaFlipTriggersRemovalAndEquip()
+    TEST(TestAutomaticVanillaFlipTriggersRemovalAndEquip)
     {
-        FakeRuntime runtime;
-        runtime.visualSealed = true;
-        Protocol protocol{ runtime, ProtocolConfig{ .safeDwellSeconds = 0.0 } };
-        protocol.Reconcile(TargetState::Sealed);
+        auto [runtime, protocol] = Rig{ TargetState::Sealed, kNoDwell };
         VanillaPresentationObserver vanilla;
 
         CHECK(ObserveVanilla(vanilla, protocol, runtime) == VanillaEdge::None);
@@ -4662,7 +4267,7 @@ namespace
         CHECK(!Notified(runtime));
     }
 
-    void TestHelmetPreferenceSurvivesArrivalRoundTrip()
+    TEST(TestHelmetPreferenceSurvivesArrivalRoundTrip)
     {
         HelmetPresentation presentation;
         HelmetPresentation::Values actual{ true, false };
@@ -4693,7 +4298,7 @@ namespace
         CHECK(presentation.VanillaSealed(true));
     }
 
-    void TestCompanionSuitOwnershipAndInterruptedRestoration()
+    TEST(TestCompanionSuitOwnershipAndInterruptedRestoration)
     {
         for (const bool originalSuit : { false, true }) {
             HelmetPresentation presentation;
@@ -4742,64 +4347,60 @@ namespace
         CHECK(store.ClearCompanion(0x5986, epoch));
     }
 
-    void TestCompanionSaveBetweenShipExitAndCleanupWrites()
+    TEST(TestCompanionSaveBetweenShipExitAndCleanupWrites)
     {
         constexpr std::uint32_t companion = 0x5986;
-        // All baseline preferences, both sides of a ship door, and either an
-        // active presentation change or restoration of the companion's outfit.
-        for (unsigned baseline = 0; baseline < 8; ++baseline) {
-            const HelmetPresentation::Values original{ (baseline & 1) != 0, (baseline & 2) != 0, (baseline & 4) != 0 };
-            for (const bool sourceCanHide : { false, true }) {
-                for (const bool sourceSealed : { false, true }) {
-                    for (const bool destinationCanHide : { false, true }) {
-                        for (const bool releasing : { false, true }) {
-                            HelmetPresentation presentation;
-                            presentation.Observe(original);
-                            const auto before = presentation.Present(sourceSealed, sourceCanHide, true);
-                            presentation.Observe(before);
-                            const auto ownedBefore = presentation.Snapshot();
-                            const auto after = presentation.Present(releasing ? presentation.VanillaSealed(destinationCanHide) :
-                                !sourceSealed, destinationCanHide, !releasing);
-                            const auto journal = HelmetPresentation::WriteSnapshot(ownedBefore, presentation.Snapshot());
-                            // The native adapter writes preference, force-hide,
-                            // then show-suit. Save at every point in that sequence.
-                            const HelmetPresentation::Values stages[]{ before,
-                                { after.hideInBreathable, before.forceHide, before.showSuit },
-                                { after.hideInBreathable, after.forceHide, before.showSuit }, after };
-                            for (const auto actual : stages) {
-                                for (const bool loadedCanHide : { false, true }) {
-                                    PresentationState store;
-                                    std::uint32_t bits{};
-                                    std::uint64_t epoch{};
-                                    CHECK(store.BindCompanion(companion, true));
-                                    CHECK(store.TakeLoaded(companion, bits, epoch));
-                                    CHECK(store.Publish(companion, journal, epoch));
-                                    store.Load(store.Save());
-                                    CHECK(!store.Publish(companion, 0, epoch)); // Outgoing session cannot erase the loaded debt.
-                                    CHECK(!store.ClearCompanion(companion, epoch));
-                                    CHECK(!store.BindCompanion(0x59A9, true)); // Cleanup retains the slot.
-                                    CHECK(store.TakeLoaded(companion, bits, epoch));
-                                    HelmetPresentation loaded;
-                                    loaded.Restore(bits);
-                                    loaded.Observe(actual);
-                                    CHECK(loaded.VanillaSealed(loadedCanHide) == HelmetPresentation::Sealed(original, loadedCanHide));
-                                    const auto restored = loaded.Present(loaded.VanillaSealed(loadedCanHide), loadedCanHide);
-                                    CHECK(restored.hideInBreathable == original.hideInBreathable);
-                                    CHECK(restored.forceHide == original.forceHide && restored.showSuit == original.showSuit);
-                                    CHECK(loaded.Snapshot() == 0);
-                                    CHECK(store.Publish(companion, loaded.Snapshot(), epoch));
-                                    CHECK(store.ClearCompanion(companion, epoch));
-                                    CHECK(store.BindCompanion(0x59A9, true));
-                                }
-                            }
-                        }
-                    }
-                }
-            }
+        // 8 preferences x 4 binary input choices x 4 write checkpoints x 2
+        // loaded-cell policies. Flatten the complete product to 1,024 cases.
+        for (unsigned scenario = 0; scenario < 1024; ++scenario) {
+            const CaseContext context{ "save interleaving " + std::to_string(scenario) };
+            const HelmetPresentation::Values original{ (scenario & 1) != 0, (scenario & 2) != 0, (scenario & 4) != 0 };
+            const bool sourceCanHide = (scenario & 8) != 0;
+            const bool sourceSealed = (scenario & 16) != 0;
+            const bool destinationCanHide = (scenario & 32) != 0;
+            const bool releasing = (scenario & 64) != 0;
+            const auto checkpoint = (scenario >> 7) & 3;
+            const bool loadedCanHide = (scenario & 512) != 0;
+            HelmetPresentation presentation;
+            presentation.Observe(original);
+            const auto before = presentation.Present(sourceSealed, sourceCanHide, true);
+            presentation.Observe(before);
+            const auto ownedBefore = presentation.Snapshot();
+            const auto after = presentation.Present(releasing ? presentation.VanillaSealed(destinationCanHide) :
+                !sourceSealed, destinationCanHide, !releasing);
+            const auto journal = HelmetPresentation::WriteSnapshot(ownedBefore, presentation.Snapshot());
+            // The native adapter writes preference, force-hide,
+            // then show-suit. Save at every point in that sequence.
+            const HelmetPresentation::Values stages[]{ before,
+                { after.hideInBreathable, before.forceHide, before.showSuit },
+                { after.hideInBreathable, after.forceHide, before.showSuit }, after };
+            const auto actual = stages[checkpoint];
+            PresentationState store;
+            std::uint32_t bits{};
+            std::uint64_t epoch{};
+            CHECK(store.BindCompanion(companion, true));
+            CHECK(store.TakeLoaded(companion, bits, epoch));
+            CHECK(store.Publish(companion, journal, epoch));
+            store.Load(store.Save());
+            CHECK(!store.Publish(companion, 0, epoch)); // Outgoing session cannot erase the loaded debt.
+            CHECK(!store.ClearCompanion(companion, epoch));
+            CHECK(!store.BindCompanion(0x59A9, true)); // Cleanup retains the slot.
+            CHECK(store.TakeLoaded(companion, bits, epoch));
+            HelmetPresentation loaded;
+            loaded.Restore(bits);
+            loaded.Observe(actual);
+            CHECK(loaded.VanillaSealed(loadedCanHide) == HelmetPresentation::Sealed(original, loadedCanHide));
+            const auto restored = loaded.Present(loaded.VanillaSealed(loadedCanHide), loadedCanHide);
+            CHECK(restored.hideInBreathable == original.hideInBreathable);
+            CHECK(restored.forceHide == original.forceHide && restored.showSuit == original.showSuit);
+            CHECK(loaded.Snapshot() == 0);
+            CHECK(store.Publish(companion, loaded.Snapshot(), epoch));
+            CHECK(store.ClearCompanion(companion, epoch));
+            CHECK(store.BindCompanion(0x59A9, true));
         }
     }
 
-    void TestHelmetPresentationSaveAndExternalOwnership()
+    TEST(TestHelmetPresentationSaveAndExternalOwnership)
     {
         for (const bool canHide : { false, true }) {
             HelmetPresentation before;
@@ -4829,7 +4430,7 @@ namespace
         CHECK(!presentation.VanillaSealed(true));
     }
 
-    void TestSaveBetweenCosmeticWritesKeepsPreference()
+    TEST(TestSaveBetweenCosmeticWritesKeepsPreference)
     {
         HelmetPresentation before;
         before.Observe({ true, false });
@@ -4849,11 +4450,9 @@ namespace
         }
     }
 
-    void TestArrivalPolicyIndependentOfPresentation()
+    TEST(TestArrivalPolicyIndependentOfPresentation)
     {
-        FakeRuntime runtime;
-        Protocol protocol{ runtime, ProtocolConfig{ .safeDwellSeconds = 0.0 } };
-        protocol.Reconcile(TargetState::Sealed);
+        auto [runtime, protocol] = Rig{ TargetState::Sealed, kNoDwell };
         VanillaPresentationObserver observer;
         HelmetPresentation presentation;
         presentation.Observe({ true, false });
@@ -4876,11 +4475,11 @@ namespace
         CHECK(runtime.startedTransitions.size() == 3);
     }
 
-    void TestDoorReturnCancelsDeferredAutomaticDecision()
+    TEST(TestDoorReturnCancelsDeferredAutomaticDecision)
     {
         for (const bool initiallySealed : { false, true }) {
             FakeRuntime runtime;
-            Protocol protocol{ runtime, ProtocolConfig{ .safeDwellSeconds = 0.0 } };
+            Protocol protocol{ runtime, kNoDwell };
             const auto initial = initiallySealed ? TargetState::Sealed : TargetState::Unsealed;
             const auto other = initiallySealed ? TargetState::Unsealed : TargetState::Sealed;
             protocol.Reconcile(initial);
@@ -4898,12 +4497,10 @@ namespace
         }
     }
 
-    void TestDoorTransitCannotExpirePendingRemoval()
+    TEST(TestDoorTransitCannotExpirePendingRemoval)
     {
         for (const auto style : { AnimationStyle::Adaptive, AnimationStyle::Instant }) {
-            FakeRuntime runtime;
-            Protocol protocol{ runtime };
-            protocol.Reconcile(TargetState::Sealed);
+            auto [runtime, protocol] = Rig{ TargetState::Sealed };
             VanillaPresentationObserver observer;
             observer.Observe(protocol, runtime, style, TargetState::Sealed);
             observer.Observe(protocol, runtime, style, TargetState::Unsealed);
@@ -4913,8 +4510,9 @@ namespace
             DoorTransit transit;
             transit.Begin(0x123, 1.1);
             for (const double time : { 1.1, 6.1, 11.0 }) {
-                CHECK(transit.Waiting(0x123, time));
-                protocol.Tick(WithDeferral(Ctx(time), DeferralReason::Loading));
+                const bool waiting = transit.Waiting(0x123, time);
+                CHECK(waiting);
+                protocol.Tick(WithDeferral(Ctx(time), waiting ? DeferralReason::Loading : DeferralReason::None));
                 CHECK(runtime.visualSealed);
                 CHECK(protocol.GetStatus().pending.has_value());
                 CHECK(protocol.GetStatus().automaticFallbacks == 0);
@@ -4930,7 +4528,7 @@ namespace
         }
     }
 
-    void TestDoorTransitReleasesOnArrivalExpiryAndReset()
+    TEST(TestDoorTransitReleasesOnArrivalExpiryAndReset)
     {
         DoorTransit transit;
         transit.Begin(0, 0.0);
@@ -4948,11 +4546,9 @@ namespace
         CHECK(!transit.Waiting(0x123, 51.0));
     }
 
-    void TestDeferralTimeoutRestartsAfterTransit()
+    TEST(TestDeferralTimeoutRestartsAfterTransit)
     {
-        FakeRuntime runtime;
-        Protocol protocol{ runtime };
-        protocol.Reconcile(TargetState::Sealed);
+        auto [runtime, protocol] = Rig{ TargetState::Sealed };
         protocol.Submit(Request{ .target = TargetState::Unsealed });
         protocol.Tick(WithDeferral(Ctx(1.0), DeferralReason::WeaponDrawn));
         protocol.Tick(WithDeferral(Ctx(2.0), DeferralReason::Loading));
@@ -4971,7 +4567,7 @@ namespace
 
     // Automatic mode mirrors vanilla's exposure rule as ordinary automatic
     // motion: it animates, defers, and only then swaps instantly.
-    void TestAutomaticExposureSealIsAnimatedAndDeferrable()
+    TEST(TestAutomaticExposureSealIsAnimatedAndDeferrable)
     {
         const Request exposure{
             .target = TargetState::Sealed,
@@ -4980,11 +4576,8 @@ namespace
             .style = AnimationStyle::Adaptive
         };
         {
-            FakeRuntime runtime;
-            Protocol protocol{ runtime };
-            protocol.Reconcile(TargetState::Unsealed);
-            protocol.Submit(Request{ .target = TargetState::Unsealed,
-                .reason = RequestReason::Manual, .priority = Priority::High });
+            auto [runtime, protocol] = Rig{ TargetState::Unsealed };
+            protocol.Submit(RequestFor(TargetState::Unsealed, RequestReason::Manual));
             CHECK(protocol.GetStatus().manualOverride == TargetState::Unsealed);
             protocol.Submit(exposure);
             CHECK(!protocol.GetStatus().manualOverride);
@@ -4994,9 +4587,7 @@ namespace
             CHECK(status.active->style == AnimationStyle::Full);
         }
         {
-            FakeRuntime runtime;
-            Protocol protocol{ runtime, ProtocolConfig{ .deferralTimeoutSeconds = 2.0 } };
-            protocol.Reconcile(TargetState::Unsealed);
+            auto [runtime, protocol] = Rig{ TargetState::Unsealed, ProtocolConfig{ .deferralTimeoutSeconds = 2.0 } };
             protocol.Submit(exposure);
             protocol.Tick(WithDeferral(Ctx(1.0, true), DeferralReason::Sprinting));
             protocol.Tick(WithDeferral(Ctx(2.9, true), DeferralReason::Sprinting));
@@ -5011,7 +4602,7 @@ namespace
 
     // Every DESIGN.md deferral holds automatic motion in both directions and
     // releases it, still animated, once the window is clean.
-    void TestAutomaticMotionWaitsOutEachDeferral()
+    TEST(TestAutomaticMotionWaitsOutEachDeferral)
     {
         constexpr std::array reasons{
             DeferralReason::Combat, DeferralReason::WeaponDrawn,
@@ -5030,7 +4621,7 @@ namespace
             for (const bool removal : { true, false }) {
                 FakeRuntime runtime;
                 runtime.visualSealed = removal;
-                Protocol protocol{ runtime, ProtocolConfig{ .safeDwellSeconds = 0.0 } };
+                Protocol protocol{ runtime, kNoDwell };
                 protocol.Reconcile(removal ? TargetState::Sealed : TargetState::Unsealed);
                 VanillaPresentationObserver vanilla;
                 CHECK(ObserveVanilla(vanilla, protocol, runtime) == VanillaEdge::None);
@@ -5065,25 +4656,15 @@ namespace
 
         // The player's own toggle is never deferred.
         {
-            FakeRuntime runtime;
-            runtime.visualSealed = true;
-            Protocol protocol{ runtime };
-            protocol.Reconcile(TargetState::Sealed);
-            protocol.Submit(Request{ .target = TargetState::Unsealed,
-                .reason = RequestReason::Manual, .priority = Priority::High,
-                .style = AnimationStyle::Full });
+            auto [runtime, protocol] = Rig{ TargetState::Sealed };
+            protocol.Submit(RequestFor(TargetState::Unsealed, RequestReason::Manual));
             protocol.Tick(WithDeferral(Ctx(1.0), DeferralReason::Sprinting));
             CHECK(protocol.GetStatus().active.has_value());
         }
         // An Instant automatic style has nothing to wait for.
         {
-            FakeRuntime runtime;
-            runtime.visualSealed = true;
-            Protocol protocol{ runtime, ProtocolConfig{ .safeDwellSeconds = 0.0 } };
-            protocol.Reconcile(TargetState::Sealed);
-            protocol.Submit(Request{ .target = TargetState::Unsealed,
-                .reason = RequestReason::ExternalPolicy, .priority = Priority::Medium,
-                .style = AnimationStyle::Instant });
+            auto [runtime, protocol] = Rig{ TargetState::Sealed, kNoDwell };
+            protocol.Submit(RequestFor(TargetState::Unsealed, RequestReason::ExternalPolicy, AnimationStyle::Instant));
             protocol.Tick(WithDeferral(Ctx(1.0), DeferralReason::Combat));
             const auto status = protocol.GetStatus();
             CHECK(status.stable == TargetState::Unsealed && !runtime.visualSealed);
@@ -5092,7 +4673,7 @@ namespace
         }
     }
 
-    void TestHelmetModelFitsRequireBothPaths()
+    TEST(TestHelmetModelFitsRequireBothPaths)
     {
         const auto fits = HelmetModelFits();
         CHECK(fits.size() == 19);
@@ -5116,7 +4697,7 @@ namespace
 
     }
 
-    void TestHelmetAlignmentComposesInPropSpace()
+    TEST(TestHelmetAlignmentComposesInPropSpace)
     {
         const HelmetModelFit fit{
             "test", "ground", "worn",
@@ -5139,7 +4720,7 @@ namespace
         CHECK(original.translation == placement.position && original.scale == placement.scale);
     }
 
-    void TestHelmetSceneAttachmentsUseIdentityAndFitCues()
+    TEST(TestHelmetSceneAttachmentsUseIdentityAndFitCues)
     {
         const auto root = FindProjectRoot();
         std::ifstream stream{ root / "dist/OSF/SuitProtocol/suitprotocol.osf.json" };
@@ -5172,7 +4753,7 @@ namespace
     }
 
     // Waiting cannot fit a helmet, so an unfitted one swaps instantly at once.
-    void TestAutomaticWithoutFittedProfileUsesInstantSwap()
+    TEST(TestAutomaticWithoutFittedProfileUsesInstantSwap)
     {
         CHECK(HasFittedProfile(kDefaultProfileFittedHelmet, nullptr));
         CHECK(!HasFittedProfile(0x00012345, nullptr));
@@ -5188,7 +4769,7 @@ namespace
         for (const bool removal : { true, false }) {
             FakeRuntime runtime;
             runtime.visualSealed = removal;
-            Protocol protocol{ runtime, ProtocolConfig{ .safeDwellSeconds = 0.0 } };
+            Protocol protocol{ runtime, kNoDwell };
             protocol.Reconcile(removal ? TargetState::Sealed : TargetState::Unsealed);
             VanillaPresentationObserver vanilla;
             ObserveVanilla(vanilla, protocol, runtime);
@@ -5211,13 +4792,10 @@ namespace
 
     // A deferral that outlasts the timeout yields to the silent instant swap;
     // vanilla reasserting its decision does not restart the clock.
-    void TestAutomaticDeferralTimeoutFallsBackToInstantSwap()
+    TEST(TestAutomaticDeferralTimeoutFallsBackToInstantSwap)
     {
-        FakeRuntime runtime;
-        runtime.visualSealed = true;
-        Protocol protocol{ runtime, ProtocolConfig{
+        auto [runtime, protocol] = Rig{ TargetState::Sealed, ProtocolConfig{
             .safeDwellSeconds = 0.0, .deferralTimeoutSeconds = 5.0 } };
-        protocol.Reconcile(TargetState::Sealed);
         VanillaPresentationObserver vanilla;
         ObserveVanilla(vanilla, protocol, runtime);
 
@@ -5259,9 +4837,7 @@ namespace
             Protocol guarded{ unknown, ProtocolConfig{
                 .safeDwellSeconds = 0.0, .deferralTimeoutSeconds = 1.0 } };
             guarded.Reconcile(TargetState::Sealed);
-            guarded.Submit(Request{ .target = TargetState::Unsealed,
-                .reason = RequestReason::ExternalPolicy, .priority = Priority::Medium,
-                .style = AnimationStyle::Adaptive });
+            guarded.Submit(RequestFor(TargetState::Unsealed, RequestReason::ExternalPolicy, AnimationStyle::Adaptive));
             guarded.Tick(WithDeferral(UnknownCtx(1.0), DeferralReason::Sprinting));
             guarded.Tick(WithDeferral(UnknownCtx(10.0), DeferralReason::Sprinting));
             CHECK(unknown.visualSealed);
@@ -5273,7 +4849,7 @@ namespace
     // Failed or unavailable automatic motion never leaves a half state and
     // never disagrees with vanilla: it performs vanilla's instant swap, silently.
     // Manual unseal failures keep their refusal (TestFailedUnsealKeepsHelmetOnHead).
-    void TestAutomaticFailuresUseInstantSwap()
+    TEST(TestAutomaticFailuresUseInstantSwap)
     {
         const Request removal{
             .target = TargetState::Unsealed,
@@ -5285,10 +4861,10 @@ namespace
             FakeRuntime runtime;
             runtime.visualSealed = true;
             runtime.failStart = failure == 0;
-            Protocol protocol{ runtime, ProtocolConfig{ .safeDwellSeconds = 0.0 } };
+            Protocol protocol{ runtime, kNoDwell };
             protocol.Reconcile(TargetState::Sealed);
             protocol.Submit(removal);
-            protocol.Tick(Ctx(1.0, false, true, failure != 1));
+            protocol.Tick(Context{ .nowSeconds = 1.0, .environment = EnvironmentClass::Breathable, .playerStable = true, .animationAvailable = failure != 1 });
             if (failure == 2) {
                 const auto handle = protocol.GetStatus().sceneHandle;
                 CHECK(handle != 0);
@@ -5303,12 +4879,8 @@ namespace
         }
 
         // A failed automatic equip lands sealed as well.
-        FakeRuntime runtime;
-        Protocol protocol{ runtime };
-        protocol.Reconcile(TargetState::Unsealed);
-        protocol.Submit(Request{ .target = TargetState::Sealed,
-            .reason = RequestReason::ExternalPolicy, .priority = Priority::Medium,
-            .style = AnimationStyle::Adaptive });
+        auto [runtime, protocol] = Rig{ TargetState::Unsealed };
+        protocol.Submit(RequestFor(TargetState::Sealed, RequestReason::ExternalPolicy, AnimationStyle::Adaptive));
         protocol.Tick(Ctx(1.0));
         protocol.OnSceneEnd(protocol.GetStatus().sceneHandle, false);
         CHECK(protocol.GetStatus().stable == TargetState::Sealed && runtime.visualSealed);
@@ -5318,12 +4890,9 @@ namespace
     // The toggle remains an override while Automatic is active: it
     // countermands running motion, cancels deferred motion, and survives
     // vanilla reasserting the overridden decision until vanilla decides anew.
-    void TestManualOverrideWhileAutomaticIsActive()
+    TEST(TestManualOverrideWhileAutomaticIsActive)
     {
-        FakeRuntime runtime;
-        runtime.visualSealed = true;
-        Protocol protocol{ runtime, ProtocolConfig{ .safeDwellSeconds = 0.0 } };
-        protocol.Reconcile(TargetState::Sealed);
+        auto [runtime, protocol] = Rig{ TargetState::Sealed, kNoDwell };
         VanillaPresentationObserver vanilla;
         CHECK(ObserveVanilla(vanilla, protocol, runtime) == VanillaEdge::None);
 
@@ -5334,9 +4903,7 @@ namespace
         CHECK(status.active && status.active->target == TargetState::Unsealed);
 
         // Countermand before the commit restores the helmet and holds it.
-        protocol.Submit(Request{ .target = TargetState::Sealed,
-            .reason = RequestReason::Manual, .priority = Priority::High,
-            .style = AnimationStyle::Full });
+        protocol.Submit(RequestFor(TargetState::Sealed, RequestReason::Manual));
         status = protocol.GetStatus();
         CHECK(!status.active);
         CHECK(status.stable == TargetState::Sealed && runtime.visualSealed);
@@ -5368,7 +4935,7 @@ namespace
         // cancels it; no timeout fallback follows.
         FakeRuntime deferredRuntime;
         deferredRuntime.visualSealed = true;
-        Protocol deferred{ deferredRuntime, ProtocolConfig{ .safeDwellSeconds = 0.0 } };
+        Protocol deferred{ deferredRuntime, kNoDwell };
         deferred.Reconcile(TargetState::Sealed);
         VanillaPresentationObserver deferredVanilla;
         ObserveVanilla(deferredVanilla, deferred, deferredRuntime);
@@ -5377,9 +4944,7 @@ namespace
             VanillaEdge::Decision);
         deferred.Tick(WithDeferral(Ctx(1.0), DeferralReason::Sprinting));
         CHECK(deferred.GetStatus().pending.has_value());
-        deferred.Submit(Request{ .target = TargetState::Sealed,
-            .reason = RequestReason::Manual, .priority = Priority::High,
-            .style = AnimationStyle::Full });
+        deferred.Submit(RequestFor(TargetState::Sealed, RequestReason::Manual));
         status = deferred.GetStatus();
         CHECK(!status.pending && !status.active);
         CHECK(status.manualOverride == TargetState::Sealed);
@@ -5389,7 +4954,7 @@ namespace
     }
 
     // Sprinting and airborne movement come from position deltas in meters.
-    void TestMotionDeferralTrackerClassifiesMovement()
+    TEST(TestMotionDeferralTrackerClassifiesMovement)
     {
         MotionDeferralTracker tracker;
         std::array<float, 3> position{ 0.0F, 0.0F, 0.0F };
@@ -5449,179 +5014,15 @@ namespace
     }
 }
 
-#define RUN(fn) Run(#fn, fn)
-
 int main()
 {
-    RUN(TestPollTokenDeadlinesAndReset);
-    RUN(TestAutomaticDeferralPrecedenceAndLazyBodyRead);
-    RUN(TestAirlockRequiresOutwardActivationAndOccupancy);
-    RUN(TestAirlockPairedActivationRepliesAreIndependent);
-    RUN(TestAirlockHoldsCycleUntilConfirmedReturn);
-    RUN(TestAirlockRejectsStaleRepliesAndBoundsHolds);
-    RUN(TestAirlockRejectedRequestAndExteriorHandoff);
-    RUN(TestAirlockInteriorOverridesExteriorButNotExplicitSafety);
-    RUN(TestHelmetPreferenceSurvivesArrivalRoundTrip);
-    RUN(TestCompanionSuitOwnershipAndInterruptedRestoration);
-    RUN(TestCompanionSaveBetweenShipExitAndCleanupWrites);
-    RUN(TestHelmetPresentationSaveAndExternalOwnership);
-    RUN(TestSaveBetweenCosmeticWritesKeepsPreference);
-    RUN(TestArrivalPolicyIndependentOfPresentation);
-    RUN(TestDoorReturnCancelsDeferredAutomaticDecision);
-    RUN(TestDoorTransitCannotExpirePendingRemoval);
-    RUN(TestDoorTransitReleasesOnArrivalExpiryAndReset);
-    RUN(TestDeferralTimeoutRestartsAfterTransit);
-    RUN(TestScalpHairGeometryNames);
-    RUN(TestHairSnapshotHotPathAndAttribution);
-    RUN(TestHairCueBinding);
-    RUN(TestNativeHairVisibilityFromShippedScenes);
-    RUN(TestHairFadeRestoresOnInterruptionAndLoad);
-    RUN(TestHairCleanupPaths);
-    RUN(TestManualCycleFromShippedScenes);
-    RUN(TestWorldResetDiscardsOldSceneWithoutEngineMutation);
-    RUN(TestCriticalSealIsImmediateWhenUnstable);
-    RUN(TestLowerPrioritySealCannotDowngradePendingCriticalSeal);
-    RUN(TestCriticalSealPreemptsActiveUnseal);
-    RUN(TestCriticalSealAcceleratesActiveSeal);
-    RUN(TestAutomaticUnsealWaitsForDwell);
-    RUN(TestAnticipatedExposureUsesNormalAnimation);
-    RUN(TestCockpitDepartureRequiresFreshExposure);
-    RUN(TestCompanionCockpitArrivalRequiresSharedCabinAndExposure);
-    RUN(TestCompanionCockpitArrivalWaitsForFreshRoster);
-    RUN(TestDelayedCompanionArrivalRejectsChangedSelection);
-    RUN(TestDelayedCompanionArrivalCannotExtendDeadlineOrCrossReset);
-    RUN(TestDelayedCompanionArrivalStillRequiresExposedDestination);
-    RUN(TestCockpitDepartureSealsWithoutSeatedMotion);
-    RUN(TestCockpitDepartureRetiresInFlightMotion);
-    RUN(TestDepartureRequiresApproachAndConfirmedExposure);
-    RUN(TestDepartureRequiresSustainedApproachAndAllowsSmallStepBack);
-    RUN(TestDepartureRetreatRequiresFreshApproachAndEvidence);
-    RUN(TestDepartureNoCandidateRetainsCellAndCannotArm);
-    RUN(TestDepartureRejectsPassingBesideExit);
-    RUN(TestDepartureAcceptsDiagonalApproachWithoutFacingInput);
-    RUN(TestDepartureTurningAwayRejectsPendingClearance);
-    RUN(TestDepartureStopAndSamplingGapCannotEarnApproach);
-    RUN(TestDepartureDeniedClearanceFailsClosed);
-    RUN(TestDepartureRejectsStaleRepliesAndExpires);
-    RUN(TestActivatedDepartureRejectsPendingClearance);
-    RUN(TestUnconfirmedOrUnrelatedActivationKeepsClearanceLive);
-    RUN(TestDepartureActivationIsBoundedAndCellScoped);
-    RUN(TestCancelDepartureFinishesMotionBeforeIndoorRemoval);
-    RUN(TestCommitmentHoldsAutomaticReversalThenReleases);
-    RUN(TestCommitmentIgnoredByManualAndCriticalRequests);
-    RUN(TestCommitmentClearedByNewInformation);
-    RUN(TestFinishesWithoutCommitCueEarnNoCommitment);
-    RUN(TestZeroCommitmentSecondsDisablesHold);
-    RUN(TestRenewedIntentSupersedesHeldReversal);
-    RUN(TestWithdrawnDepartureDoesNotRetryAfterInterruption);
-    RUN(TestFailedWithdrawnDepartureRestoresUnsealedPresentation);
-    RUN(TestWithdrawnDepartureStillSealsWhenRequiredOrCompleted);
-    RUN(TestRenewedDepartureRetainsSceneAndCanRetry);
-    RUN(TestCancelDeparturePreservesForeignWork);
-    RUN(TestExposurePreemptsWithdrawnDeparture);
-    RUN(TestAdaptiveStyleUsesNormalPlayback);
-    RUN(TestLegacyQuickStyleUsesNormalPlayback);
-    RUN(TestAdaptiveCombatSealUsesInstantFallback);
-    RUN(TestTacticalHoldDelaysOnlyAutomaticUnseal);
-    RUN(TestManualCountermandCancelsBeforeCommit);
-    RUN(TestManualCountermandReversesAfterCommitWithoutCooldown);
-    RUN(TestPreCommitInterruptRollsBack);
-    RUN(TestPostCommitInterruptFinalizes);
-    RUN(TestUnsafeManualUnsealIsRejected);
-    RUN(TestManualUnsealIsRejectedBeforeInstallingOverrideWhenAlreadyExposed);
-    RUN(TestUnknownEnvironmentNeverStartsAutomaticUnseal);
-    RUN(TestUnknownManualUnsealIsAllowed);
-    RUN(TestUnknownManualUnsealAllowedWhenGuardDisabled);
-    RUN(TestExternalPolicyUnsealWaitsForDwell);
-    RUN(TestManualOverrideBlocksAmbientPolicy);
-    RUN(TestSafetyClearsManualOverride);
-    RUN(TestReconciliationClearsManualOverride);
-    RUN(TestTransientAvailabilityInterruptRetriesPreCommit);
-    RUN(TestSceneFailureFallsBack);
-    RUN(TestFailedUnsealKeepsHelmetOnHead);
-    RUN(TestCountermandAfterHeldDwellUsesHipPickup);
-    RUN(TestSynchronousStartEventsReplayAfterHandleBinding);
-    RUN(TestDialogueKeepsHeldRemovalAndResumesOriginalSpeed);
-    RUN(TestDialogueDoesNotFreezeRemovalBeforeTheHeldPose);
-    RUN(TestDialogueHoldIsIndependentPerActorAndSupportsTheGesture);
-    RUN(TestHardInterruptionsAndLoadDiscardDialogueOwnership);
-    RUN(TestDialoguePauseAndResumeFailuresSettleSafely);
-    RUN(TestDialogueHeldSealAndExposureTakePrecedence);
-    RUN(TestLateHeldExitAndSceneEndCannotLeaveDialoguePaused);
-    RUN(TestHelmetHoldTogglesAndRestoresStow);
-    RUN(TestSealBeforeHeldUsesStowedRoute);
-    RUN(TestHelmetHoldRejectsSealedStateAndFailedStart);
-    RUN(TestHelmetHoldSynchronousEndReplaysAfterBinding);
-    RUN(TestHelmetHoldCompletesThroughNativeStowHandoff);
-    RUN(TestHeldInterruptDoesNotResumeOrRetry);
-    RUN(TestTacticalCombatReplacesHoldAccordingToManualOverride);
-    RUN(TestCriticalExposureReplacesHeldPresentationImmediately);
-    RUN(TestSealRequestEndsHelmetHoldBeforeTransition);
-    RUN(TestManualHoldCountermandSealsDirectlyFromHand);
-    RUN(TestSceneDocumentShape);
-    RUN(TestStaleCueIsIgnored);
-    RUN(TestPersistentStowFollowsReconciledState);
-    RUN(TestLoadingSuspendsStowUntilReconciliation);
-    RUN(TestLoadingDiscardsPendingGameplayRequest);
-    RUN(TestStowCueControlsOnlyPersistentStow);
-    RUN(TestCommittedUnsealRestoresPersistentStow);
-    RUN(TestHelmetProfilesLoadLegacyStowPlacement);
-    RUN(TestDefaultHelmetProfileUsesNativeStowAxes);
-    RUN(TestAuthoringSourcesMatchDefaultProfile);
-    RUN(TestSceneLaneOrdering);
-    RUN(TestHelmetProfilesDefaultBlockRehomesFallback);
-    RUN(TestRejectedHelmetProfileLoadKeepsPreviousValues);
-    RUN(TestShippedProfilesFileCarriesADefaultBlock);
-    RUN(TestHelmetProfilesRejectDuplicates);
-    RUN(TestRetiredSettingKeysAreDetected);
-    RUN(TestShippedSettingsFileIsLoadTimeOnly);
-    RUN(TestSettingsSchemaDefaultsMatchRuntimeDefaults);
-    RUN(TestSettingsDefaultsArePinned);
-    RUN(TestUISettingValueParsing);
-    RUN(TestEnvironmentClassifierIsConservative);
-    RUN(TestEvidenceTrackerRejectsStaleReportsAcrossIdentityChange);
-    RUN(TestEvidenceTrackerIdentityChangeInvalidatesEvidence);
-    RUN(TestEvidenceTrackerResetClearsEverythingAndAdvancesGeneration);
-    RUN(TestActivityTrackerCombatEdgesAndHoldWindow);
-    RUN(TestEnvironmentProbeUsesVerifiedLocationAccessor);
-    RUN(TestProxyHitchGuardsStayOffHotPath);
-    RUN(TestFrameProfilerAccumulatesZoneStats);
-    RUN(TestSceneGraphReadsRejectInaccessibleMemory);
-    RUN(TestFrameProfilerSpikeAndWorstFrame);
-    RUN(TestFrameProfilerResetClears);
-    RUN(TestHideValueReadsAreGuarded);
-    RUN(TestFollowerReportsExpireAndCannotCrossLoads);
-    RUN(TestFollowerRecoverySurvivesAnUnobservedLoadingPause);
-    RUN(TestSharedAutomaticMotionsStaggerByTargetAndCell);
-    RUN(TestStaggerBypassesManualInstantAndExposure);
-    RUN(TestDepartureCancellationDuringCompanionStagger);
-    RUN(TestStaggerDoesNotConsumeDeferralTimeout);
-    RUN(TestFollowerWaitDismissAndAmbiguityWithdrawSelection);
-    RUN(TestAutomaticCompanionOwnershipSurvivesLoadUntilCleanup);
-    RUN(TestCompanionCleanupKeepsSuppressionThroughMissingRoster);
-    RUN(TestCompanionCleanupAllowsConfirmedSelectionRetry);
-    RUN(TestCompanionCleanupFinishesBeforeRosterRecovery);
-    RUN(TestPresentationOwnershipIsIndependentAcrossActorsAndLoads);
-    RUN(TestTwoActorsKeepSceneCuesHairAndPropsIndependent);
-    RUN(TestRuntimeShutdownGuardsPrecedeEngineMutation);
-
-    RUN(TestAutomaticVanillaFlipTriggersRemovalAndEquip);
-    RUN(TestAutomaticExposureSealIsAnimatedAndDeferrable);
-    RUN(TestAutomaticMotionWaitsOutEachDeferral);
-    RUN(TestAutomaticWithoutFittedProfileUsesInstantSwap);
-    RUN(TestHelmetModelFitsRequireBothPaths);
-    RUN(TestHelmetAlignmentComposesInPropSpace);
-    RUN(TestHelmetSceneAttachmentsUseIdentityAndFitCues);
-    RUN(TestAutomaticDeferralTimeoutFallsBackToInstantSwap);
-    RUN(TestAutomaticFailuresUseInstantSwap);
-    RUN(TestManualOverrideWhileAutomaticIsActive);
-    RUN(TestMotionDeferralTrackerClassifiesMovement);
+    for (const auto& test : Tests()) Run(test.name, test.run);
 
     if (g_failures != 0) {
         std::cerr << "Suit Protocol core tests: " << g_failures
                   << " FAILURE(S)\n";
         return 1;
     }
-    std::cout << "Suit Protocol core tests: PASS\n";
+    std::cout << "Suit Protocol core tests: PASS (" << Tests().size() << " tests)\n";
     return 0;
 }

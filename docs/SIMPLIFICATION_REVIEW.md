@@ -57,6 +57,21 @@ The original findings below are retained as the review baseline.
   polling, markers, save and rollover tests pass; core suite and DLL build pass.
   No private game fixture or package deployment was performed.
 
+- E1–E7: shared reconciled fixtures and completion helpers, reason-aware request
+  construction, five parameterized test pairs, self-registration, cached scene/
+  schema/source data, shared schema/scene queries and a stage-layout table.
+  Brace-aware source extraction handles strings, raw strings and comments;
+  membership contracts are table-driven while order-sensitive guards remain
+  explicit. Flattened all 1,024 save interleavings, named cleanup paths and case
+  diagnostics, clarified positional contexts and combat-calm names, and connected
+  the transit test to its deferral input. The suite passes. E2's proposed omission
+  of priority was incorrect: `Request` defaults to Medium. `RequestFor` preserves
+  reason-derived priorities and the deliberate VeryLow exception stays explicit.
+  Keep the E7 Python-constant pin and single translation unit: changing historical
+  authoring configuration was flagged only, and the suite still builds in ~6 s.
+  Keep the cockpit recovery integration assertions: they test the recovered
+  roster path in addition to the standalone instant-seal unit test.
+
 Remaining review items are still pending. Measurement-dependent and API-policy
 items will receive an explicit disposition rather than an unsupported claim of
 completion.
