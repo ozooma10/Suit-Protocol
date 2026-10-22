@@ -1,7 +1,7 @@
 """Generate loadable corrections for the current installed helmet models.
 
 Run once after changing helmet mods. Reads plugins and winning loose/BA2 assets,
-measures exact rigid fits, caches by content, and writes a Data-root output mod.
+measures rigid fits, caches by content, and writes a Data-root output mod.
 No game, MO2 profile, source mesh, or shipped fit table is edited.
 """
 from __future__ import annotations
@@ -23,6 +23,7 @@ from installed_helmet_assets import (
     installed_helmets, load_plugins, mo2_roots, read_ini,
 )
 from survey_helmet_fits import Assets, fit_pair
+from geometric_helmet_fit import dependency_identity, fit_geometric_pair, require_quality
 
 ROOT = Path(__file__).resolve().parents[1]
 FIT_RELATIVE = Path("SFSE/Plugins/SuitProtocol/HelmetFits/50-installed.json")
@@ -46,7 +47,9 @@ def fingerprint(value):
 
 
 def correction(ground, worn, fit, reference):
-    if fit["method"] != "exact" or fit["residual"]["kind"] != "vertex-to-vertex" or not (
+    if fit["method"] == "geometric" and fit["residual"]["kind"] == "nearest-vertex":
+        require_quality(fit["quality"])
+    elif fit["method"] != "exact" or fit["residual"]["kind"] != "vertex-to-vertex" or not (
             0 <= fit["residual"]["maxMm"] <= .1) or fit["vertices"]["fitted"] < 100:
         raise ValueError("fit does not meet exact <=0.1 mm / 100 rigid vertices acceptance")
     if fit.get("warnings"):
@@ -54,13 +57,16 @@ def correction(ground, worn, fit, reference):
     delta = rigid_matrix(np.linalg.inv(reference) @ rigid_matrix(fit["headFromGround"]))
     if np.max(np.abs(delta[:3, 3])) > 2:
         raise ValueError("correction exceeds runtime's two-metre translation limit")
-    return {"id": "installed-" + fingerprint([ground, worn])[:16], "ground": ground, "worn": worn,
+    result = {"id": "installed-" + fingerprint([ground, worn])[:16], "ground": ground, "worn": worn,
             "rotation": delta[:3, :3].flatten().tolist(), "translation": delta[:3, 3].tolist(),
-            "method": "exact", "maxResidualMm": float(fit["residual"]["maxMm"]),
+            "method": fit["method"], "maxResidualMm": float(fit["residual"]["maxMm"]),
             "rigidVertices": int(fit["vertices"]["fitted"])}
+    if fit["method"] == "geometric":
+        result.update(quality=fit["quality"], geometry=fit["geometry"])
+    return result
 
 
-def fit_models(helmets, source, converter, cache_dir, solver_identity, reference):
+def fit_models(helmets, source, converter, cache_dir, solver_identity, reference, *, exact_only=False):
     pairs = {}
     for helmet in helmets:
         for field in ("wornMale", "wornFemale"):
@@ -84,7 +90,8 @@ def fit_models(helmets, source, converter, cache_dir, solver_identity, reference
                     receipts.extend(extracted[model])
                 # Source locations are provenance only; identical winning bytes
                 # have the same cached fit even after moving a mod directory.
-                identity = {"solver": solver_identity, "pair": [ground, worn], "files": sorted(
+                identity = {"solver": solver_identity, "exactOnly": exact_only, "dependencies": dependency_identity(),
+                            "pair": [ground, worn], "files": sorted(
                     {(f["path"], f["sha256"]) for f in receipts})}
                 key = fingerprint(identity)
                 cache_path = cache_dir / (key + ".json")
@@ -99,7 +106,16 @@ def fit_models(helmets, source, converter, cache_dir, solver_identity, reference
                 cache_hit = cached is not None
                 if cached is None:
                     try:
-                        measured = fit_pair(assets.model(ground), assets.model(worn), .1, reference, exact_only=True)
+                        ground_model, worn_model = assets.model(ground), assets.model(worn)
+                        try:
+                            measured = fit_pair(ground_model, worn_model, .1, reference, exact_only=True)
+                        except ValueError as exact_error:
+                            if exact_only:
+                                raise
+                            try:
+                                measured = fit_geometric_pair(ground_model, worn_model, reference)
+                            except ValueError as geometric_error:
+                                raise ValueError(f"exact: {exact_error}; geometric: {geometric_error}") from geometric_error
                         result = correction(ground, worn, measured, reference)
                     except (ValueError, KeyError, IndexError, np.linalg.LinAlgError) as error:
                         result = {"ground": ground, "worn": worn, "disabled": True, "reason": str(error)}
@@ -150,7 +166,7 @@ def run(args):
                 "dll": digest(converter_path.with_name("MeshConverter.dll")),
                 "code": {name: digest(Path(__file__).with_name(name)) for name in (
                     "fit_installed_helmets.py", "installed_helmet_assets.py", "asset_io.py",
-                    "survey_helmet_fits.py", "rigid_math.py", "build_helmet_model_fits.py")}}
+                    "survey_helmet_fits.py", "geometric_helmet_fit.py", "rigid_math.py", "build_helmet_model_fits.py")}}
     source = InstalledAssets(files)
     paths = archive_paths(files, ordered, config, args.archives)
     try:
@@ -161,7 +177,7 @@ def run(args):
                 group = next((p.name for p in ordered if path.stem.lower() == Path(p.name).stem or
                               path.stem.lower().startswith(Path(p.name).stem + " - ")), None)
             source.add_archive(path, group)
-        fits, measured, hits = fit_models(helmets, source, converter, args.cache, identity, reference)
+        fits, measured, hits = fit_models(helmets, source, converter, args.cache, identity, reference, exact_only=args.exact_only)
     finally:
         source.close()
     supported = sum(not fit.get("disabled", False) for fit in fits)
@@ -169,7 +185,8 @@ def run(args):
               "archives": [str(p) for p in paths], "iniFiles": [str(p) for p in ini_paths if p.is_file()],
               "helmets": helmets, "skipped": skipped, "pairs": measured,
               "summary": {"supportedPairs": supported, "reviewPairs": len(fits) - supported, "cacheHits": hits},
-              "limitations": ["Exact rigid standalone models only; no grip/clearance adaptation.",
+              "limitations": ["Rigid standalone models only; geometric fits are approximate, with bounded residuals.",
+                              "No grip/clearance adaptation or guarantee of all-angle visual acceptance.",
                               "No inherited models, object-mod geometry swaps or race-dependent addon selection.",
                               "Restart the game after installing; rerun after any helmet/load-order/asset changes."]}
     output = args.output / FIT_RELATIVE
@@ -197,6 +214,7 @@ def parser():
     result.add_argument("--output", type=Path, default=ROOT / "build/installed-helmet-fits/mod", help="generated Data-root mod folder")
     result.add_argument("--cache", type=Path, default=ROOT / "build/installed-helmet-fits/cache")
     result.add_argument("--report", type=Path, default=ROOT / "build/installed-helmet-fits/report.json")
+    result.add_argument("--exact-only", action="store_true", help="disable geometric matching; preserve the original exact-correspondence policy")
     return result
 
 
