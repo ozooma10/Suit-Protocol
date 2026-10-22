@@ -15,16 +15,33 @@ current state; dated run evidence belongs in the linked topic documents.
 | Dialogue | An already-held committed pose pauses through dialogue and resumes at its original speed. Dialogue does not start new motion. |
 | Departure | Sustained approach plus confirmed destination and clearance; no camera targeting. Cancellation withdraws queued work while started motion completes. |
 | Airlocks and ships | Occupied outward airlock cycles hold sealing until confirmed return. Cockpit Exit Ship seals instantly for confirmed exposed travel; Get Up and breathable/docked travel do not. Following-companion arrival recovery is bounded. |
-| Settings | Six General controls (including two hotkeys), three Advanced controls, Animated/Instant choices, and built-in timing. Current formats only; no development migration or compatibility aliases. |
+| Settings | One General group with helmet control, companion animation, hip display, and two optional hotkeys. Animation, departure preparation, exposure handling, and timing are built in. Current formats only; no development migration or compatibility aliases. |
 
 ## Simplified settings validation (2026-10-22)
 
-Production DLL build passed with test hooks disabled. All 160 C++ tests passed,
-including current setting parsing, menu grouping/defaults, profile placement,
-fitted-model gating, and save ownership. The updated Papyrus declaration
-compiled. The schema passed validation against OSF Settings' published JSON
-schema; offline PowerShell harness and syntax checks passed. No deployment or
-fresh in-game menu check was performed for this change.
+The five-control revision builds in releasedbg with test hooks disabled. All
+160 C++ tests pass, including menu grouping/defaults and rejection of the removed
+settings, profile placement, fitted-model gating, and save ownership. The schema
+validates against OSF Settings' published JSON schema. The visibility fixture
+now uses explicit instant script requests instead of the removed animation
+setting; its PowerShell syntax check passes, but it has not been rerun in-game.
+
+Deployed locally on 2026-10-22 with Starfield closed and the shared runner lock
+held. All 22 copied files match their source SHA-256 hashes; seven existing files,
+including the tuned profile and unrelated preview assets, were preserved.
+Overwritten files were backed up. The deployment uses the exact verified
+`build/local-20261020` candidate after preflight detected that XMake's shared
+active output directory had changed to `build/revival`.
+[Deployment receipt](../build/local-deployment/20261022-simple-settings/receipt.json).
+Fresh in-game checks verified the five-control menu, mode/companion/hip changes,
+both hotkeys, automatic follower lifecycle and save/load, the exposure guard,
+five-second instant fallback, and animated recovery after holstering. Earlier
+test setup/assertion failures remain recorded; component continuations passed,
+but the corrected combined runner was not rerun end to end. A fresh real-door
+departure check was not performed before the user's wrap-up request. See the
+[settings audit](SETTINGS_AUDIT.md#in-game-checks-2026-10-22) for exact evidence
+and limits. The game was closed normally, temporary MO2 state was cleaned up,
+and original keybindings and the Default profile were restored.
 
 The mod is unreleased. Settings migration, retired-key handling, old animation
 aliases, old profile parsing, obsolete companion save readers, compatibility-only
@@ -59,6 +76,26 @@ selection and guaranteed lease disposal.
   payloads, retained failures and visual limits: [cleanup validation](CLEANUP_VALIDATION.md).
 
 ## Evidence and next gate
+
+Two gates stand between the current build and a public release, and neither is
+met. Gate rationale and ordering are in [DESIGN.md](DESIGN.md#roadmap).
+
+1. **First-person audio/visor layer — not implemented.** No seal/release sound,
+   sealed muffle, visor fade or camera dip exists in `src/` or the deployed
+   payload. Every visible output of the current build is third person. This is
+   the first gate because it decides how much of the audience the mod reaches at
+   all, not how polished it looks.
+2. **Fresh in-game visual acceptance — outstanding.** Rear-view clearance for
+   the raised helmet paths, the current hip placement candidate, and all-angle
+   hair clearance during the transition are unverified in game. Natural
+   walking/controller feel and continuous motion through arrival and departure
+   are also unrecorded.
+
+Everything in the implemented-behavior table above is built and locally
+validated to the extent its topic document records. Capture for launch material
+is downstream of gate 2: shooting it exercises uninterrupted full-length motion
+from several angles, which is the harshest available acceptance test, so expect
+the shoot itself to surface fit problems.
 
 Start with [cleanup validation](CLEANUP_VALIDATION.md) for the completed runtime
 fitting, reattachment, player/companion isolation, interruption and save/load checks,

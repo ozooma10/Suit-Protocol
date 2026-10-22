@@ -18,7 +18,6 @@ namespace SuitProtocol
         BadValue
     };
 
-    std::optional<AnimationStyle> ParseAnimationStyle(std::string_view value) noexcept;
     std::optional<BehaviorMode> ParseBehaviorMode(std::string_view value) noexcept;
 
     // Applies a current OSF Settings value; hotkey bindings are handled separately.

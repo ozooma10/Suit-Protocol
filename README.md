@@ -16,19 +16,19 @@ SDK provenance is recorded in `sdk-lock.json`.
 
 ## Settings
 
-OSF Settings > Suit Protocol has six controls under **General**:
+OSF Settings > Suit Protocol has five controls under **General**:
 
 - **Helmet control:** Automatic (default) or Manual.
 - **Animate companion:** include one active human companion in Automatic mode.
 - **Show helmet on hip:** show the removed helmet at the hip.
-- **Put helmet on before airless exits:** prepare for confirmed exposed departures.
 - **Toggle helmet:** an optional player override, unbound by default.
 - **Hold helmet briefly:** an optional photo gesture, unbound by default.
 
-**Advanced** contains **Automatic animation** and **Hotkey animation**, each with
-**Animated / Instant**, plus **Block manual removal in exposed air**. Hotkey
-animation applies to Toggle helmet in either mode; the hold gesture stays animated.
-The real helmet stays equipped and its protection and stats are unchanged.
+Everything else is automatic: helmet changes animate at normal speed when the
+moment permits, with an instant fallback when needed. Automatic mode prepares
+for confirmed airless departures, and manual removal is blocked in confirmed
+exposed air. The real helmet stays equipped and its protection and stats are
+unchanged. There is no Advanced group or animation-style setting.
 
 Timing is built in: a 5-second animation wait, 4-second post-combat calm,
 2-second settle after animated changes, 0.6-second breathable dwell, and
@@ -91,8 +91,7 @@ weapon draw, loading, equipment changes and release end the held pose normally.
 
 1. Enable the mod and dependencies in MO2 and start through SFSE. No ESM is needed.
 2. In OSF Settings, choose **Suit Protocol**, set **Helmet control** to **Manual**,
-   and leave **Hotkey animation** on **Animated** in Advanced. Bind **Toggle helmet**; both
-   hotkeys start unbound.
+   and bind **Toggle helmet**. Both hotkeys start unbound.
 3. Equip the vanilla Constellation helmet in a breathable area, holster your weapon,
    and use third person. Disable vanilla automatic helmet hiding for this test.
 4. Toggle: head -> hand -> three-second pause -> hip. After stowing, toggle again:
@@ -194,8 +193,8 @@ destination is confirmed exposed. Sitting and **Get Up** do not trigger it.
 A following companion from the same cabin seals on exposed arrival during the
 fade; companions waiting inside are unaffected. Breathable landings and docked
 station exits keep ordinary helmet behavior.
-Turning off **Put helmet on before airless exits** disables the feature.
-Travel is never delayed; unknown destinations retain ordinary policy.
+Departure preparation is built into Automatic mode. Travel is never delayed;
+unknown destinations retain ordinary policy.
 
 Console equivalents (close the console to let queued gameplay work run):
 

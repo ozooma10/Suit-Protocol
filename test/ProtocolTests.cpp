@@ -2867,22 +2867,18 @@ namespace
         return controls;
     }
 
-    // Every public default matches the runtime. Timing is now internal and is
-    // pinned separately, rather than requiring a slider for every runtime field.
+    // Every public default matches the runtime. Built-in behavior is pinned
+    // separately, rather than requiring a control for every runtime field.
     TEST(TestSettingsSchemaDefaultsMatchRuntimeDefaults)
     {
         const auto& schema = ReadSettingsSchema();
         CHECK(schema["schemaVersion"] == 1);
 
-        // Start from a deliberately wrong state: only a complete set of applied
-        // defaults can bring it back to a default-constructed LiveSettings.
+        // Change every public setting: applying all schema defaults must bring
+        // them back without altering any built-in behavior.
         LiveSettings applied;
         applied.mode = BehaviorMode::Manual;
         applied.companionEnabled = false;
-        applied.protocol.rejectUnsafeUnseal = false;
-        applied.departureAnticipation = false;
-        applied.automaticStyle = AnimationStyle::Instant;
-        applied.manualStyle = AnimationStyle::Instant;
         applied.helmetProxyEnabled = false;
         CHECK(!(applied == LiveSettings{}));
 
@@ -2922,10 +2918,6 @@ namespace
         const std::vector<std::string> expectedKeys{
             "mode",
             "companion.enabled",
-            "animation.hotkey",
-            "animation.automatic",
-            "behavior.rejectUnsafeUnseal",
-            "behavior.departureAnticipation",
             "proxy.enabled"
         };
         CHECK(schemaKeys.size() == expectedKeys.size());
@@ -2933,20 +2925,14 @@ namespace
             CHECK(Contains(schemaKeys, key));
         }
         const auto ordered = nlohmann::ordered_json::parse(ProjectText("dist/SFSE/Plugins/OSF/Settings/schemas/osf.suit-protocol.json"));
-        CHECK(ordered["groups"].size() == 2);
+        CHECK(ordered["groups"].size() == 1);
         CHECK(ordered["groups"].begin().key() == "General");
-        CHECK(ordered["groups"]["General"].size() == 4);
+        CHECK(ordered["groups"]["General"].size() == 3);
         CHECK(ordered["groups"]["General"][0]["key"] == "mode");
-        CHECK(ordered["groups"]["Advanced"].size() == 3);
         for (const auto& hotkey : ordered["hotkeys"]) CHECK(hotkey["group"] == "General");
         for (const auto wrapped : SchemaControls()) {
             const auto& item = wrapped.get();
             CHECK(item["type"] != "float");
-            if (item["key"] == "animation.automatic" || item["key"] == "animation.hotkey") {
-                CHECK(item["options"].size() == 2);
-                CHECK(item["options"]["animated"] == "Animated");
-                CHECK(item["options"]["instant"] == "Instant");
-            }
         }
 
         // The stowed helmet's procedural spring was removed, and with it the
@@ -2981,10 +2967,11 @@ namespace
         CHECK(builtIn.protocol.safeDwellSeconds == 0.6);
         CHECK(builtIn.protocol.transitionCooldownSeconds == 0.25);
         CHECK(builtIn.protocol.commitmentSeconds == 2.0);
-        expect("behavior.departureAnticipation", true);
-        expect("behavior.rejectUnsafeUnseal", true);
-        expect("animation.automatic", "animated");
-        expect("animation.hotkey", "animated");
+        CHECK(builtIn.departureAnticipation);
+        CHECK(builtIn.protocol.rejectUnsafeUnseal);
+        CHECK(builtIn.automaticStyle == AnimationStyle::Adaptive);
+        CHECK(builtIn.manualStyle == AnimationStyle::Adaptive);
+        expect("companion.enabled", true);
         expect("proxy.enabled", true);
         // Both modes stay selectable, Automatic first.
         bool sawMode = false;
@@ -3012,21 +2999,6 @@ namespace
     TEST(TestUISettingValueParsing)
     {
         LiveSettings settings;
-        for (const auto key : { "animation.hotkey", "animation.automatic" }) {
-            CHECK(ApplySetting(key, "instant", settings) == SettingApply::Applied);
-            const auto prior = settings;
-            for (const auto& value : { nlohmann::json(1), nlohmann::json("unknown"), nlohmann::json(nullptr) }) {
-                CHECK(ApplySetting(key, value, settings) == SettingApply::BadValue);
-                CHECK(settings == prior);
-            }
-            CHECK(ApplySetting(key, "animated", settings) == SettingApply::Applied);
-        }
-        CHECK(settings.manualStyle == AnimationStyle::Adaptive);
-        CHECK(settings.automaticStyle == AnimationStyle::Adaptive);
-        CHECK(ParseAnimationStyle("instant") == AnimationStyle::Instant);
-        CHECK(ParseAnimationStyle("animated") == AnimationStyle::Adaptive);
-        for (const auto value : { "full", "quick", "adaptive", "Animated" }) CHECK(!ParseAnimationStyle(value));
-
         CHECK(ApplySetting("mode", "manual", settings) == SettingApply::Applied);
         CHECK(settings.mode == BehaviorMode::Manual);
         CHECK(ApplySetting("mode", "follow_game", settings) == SettingApply::BadValue);
@@ -3040,6 +3012,11 @@ namespace
         CHECK(ApplySetting("proxy.enabled", "yes", settings) == SettingApply::BadValue);
         CHECK(!settings.helmetProxyEnabled);
         CHECK(ApplySetting("proxy.enabled", true, settings) == SettingApply::Applied);
+        CHECK(ApplySetting("companion.enabled", false, settings) == SettingApply::Applied);
+        CHECK(!settings.companionEnabled);
+        CHECK(ApplySetting("companion.enabled", 1, settings) == SettingApply::BadValue);
+        CHECK(!settings.companionEnabled);
+        CHECK(ApplySetting("companion.enabled", true, settings) == SettingApply::Applied);
         CHECK(settings == LiveSettings{});
 
         // Hotkeys are handled by their own callbacks, including unbound values.
@@ -3047,7 +3024,14 @@ namespace
             CHECK(ApplySetting(key, "F10", settings) == SettingApply::Ignored);
             CHECK(ApplySetting(key, "", settings) == SettingApply::Ignored);
         }
-        // Removed controls have no parser, alias, or effect on built-in timing.
+        // Formerly valid values cannot override the built-in behavior.
+        for (const auto key : { "animation.automatic", "animation.hotkey" }) {
+            CHECK(ApplySetting(key, "instant", settings) == SettingApply::UnknownKey);
+        }
+        for (const auto key : { "behavior.departureAnticipation", "behavior.rejectUnsafeUnseal" }) {
+            CHECK(ApplySetting(key, false, settings) == SettingApply::UnknownKey);
+        }
+        // Removed controls have no parser, alias, or effect on built-in behavior.
         for (const auto key : { "animation.automaticStyle", "animation.manualStyle",
                  "animation.fullSpeed", "animation.quickSpeed", "behavior.autoUnsealWhenSafe",
                  "behavior.tacticalSealInCombat", "behavior.shipExitAnticipation",

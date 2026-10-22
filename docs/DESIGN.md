@@ -99,15 +99,24 @@ same breathable cell are staggered by two seconds. See
 
 ## First person
 
-Arm animation in first person depends on whether OSF Animation can play
-upper-body scenes on the first-person skeleton. That is unverified and should
-be tested before it is planned. The cheaper layer carries most of the fantasy
-from inside the helmet and needs no animation:
+The first-person layer is a release gate. Every visible output of the mod today
+is third person, while most players play in first person, so without this layer
+the fantasy reaches a minority of the audience and the mod reads as a screenshot
+tool. The layer below carries the fantasy from inside the helmet, needs no
+animation and no first-person skeleton support, and is not implemented:
 
 - seal and release sounds;
 - a short audio muffle while sealed, lifted on removal;
 - a faint visor frame or breath fog that fades in when sealed and out when open;
 - a small camera dip during the motion.
+
+The muffle does the most work: it makes the inside of the helmet a different
+acoustic space, which is what lands the threshold beat with no visible arms.
+
+Arm animation in first person is a separate, later question. It depends on
+whether OSF Animation can play upper-body scenes on the first-person skeleton.
+That is unverified and should be tested before it is planned; it does not gate
+release.
 
 ## Roadmap
 
@@ -115,13 +124,27 @@ Implemented: third-person head/hand/hip scenes, Automatic as the default,
 19 measured model pairs, one active companion, held dialogue, commitment,
 approach sealing, airlock cycles and cockpit exposure handling.
 
-Remaining work:
+Release gates. Both must be met before a public release:
 
-1. Fresh visual acceptance of runtime fitting and natural movement/controller
+1. **The first-person audio/visor layer.** Seal and release sounds, the sealed
+   audio muffle, the visor frame or breath fog fade, and the camera dip. See
+   [first person](#first-person) for why this gates release rather than
+   following it. Not implemented.
+2. **Fresh visual acceptance** of runtime fitting and natural movement/controller
    feel, including continuous motion through arrival/departure and interruption.
-2. Broader helmet/body, ship/station and natural long-load coverage.
-3. First-person audio/visor work and investigation of first-person skeleton support.
-4. Companion spatial audio, flashlight intent and demonstrated unsupported model cases.
+   A presentation mod's reputation is set by its worst observed frame, so this
+   gate is about the absence of bad frames, not the presence of good ones.
+
+After release:
+
+3. Broader helmet/body, ship/station and natural long-load coverage.
+4. Investigation of first-person skeleton support for arm animation.
+5. Companion spatial audio, flashlight intent and demonstrated unsupported model cases.
+6. A player-facing modded-helmet compatibility page that accepts profile
+   submissions from other authors.
+
+Positioning, naming and launch material are in [MARKETING.md](MARKETING.md),
+which is where gates 1 and 2 come from.
 
 ## Out of scope
 

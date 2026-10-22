@@ -221,11 +221,11 @@ use the uncorrected animation. A passing state test still
 requires separate rendered geometry/material review.
 
 `Run-HelmetVisibility.ps1 -CasesPath <representatives.json> -Sex female|male`
-temporarily selects the private automatic `instant` style through OSF Settings.
+uses explicit instant script requests to isolate clone visibility.
 It shows and hides the same clone twice per armor, verifies full/tiny world
 scales, captures both visible endpoints, and rejects any animation start or
-runtime error. It restores the previous style on exit; preserve the original
-private Settings file bytes and restore those after closing the game too.
+runtime error. It does not change Settings values or establish automatic
+animation behavior; `Run-HelmetVariants.ps1 -Automatic` covers that path.
 
 Remove the exact staged helper after the owned game exits, verify its hash
 against the staging receipt, and restore both private profile INIs.
@@ -351,6 +351,16 @@ with Andreja after Sarah's ownership is released. The private Papyrus helper
 uses vanilla role/command APIs; it never ships in the production mod.
 `<stamp>-follower-regression.json` separates state results from visual review. Use the
 same owned-session Stop and cleanup procedure above.
+
+`Run-SimplifiedSettings.ps1 -Interactive` checks the five-control menu with real
+keyboard input after `Run-Follower.ps1` leaves the private automatic fixture in
+QASmoke. It exercises settings changes, hotkey editors, animated toggle/hold
+actions, the exposure guard and default restoration. It may focus the owned game
+window. It temporarily binds the hold action and records a controls backup
+manifest in the run directory. After stopping the game normally, restore that
+manifest's original `ControlMap_Custom.txt` bytes and verify its SHA-256; do not
+restore while the game is running. The 2026-10-22 component checks and retained
+failed attempts are recorded in [the settings audit](../../docs/SETTINGS_AUDIT.md).
 
 `Run-CompanionLifecycle.ps1` extends the automatic fixture with real actor-3D
 unloading (Sarah moves to a distant cell while retaining her follower role),

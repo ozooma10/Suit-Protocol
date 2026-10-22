@@ -184,11 +184,12 @@ Callbacks have no engine-thread guarantee. Exceptions stay within callbacks.
 
 The apply command updates RuntimeService settings, Protocol config, and runtime
 settings together. Invalid snapshots retain prior values. Tests pin schema/C++
-defaults. The menu has six General controls (including two hotkeys) and three
-Advanced controls. Mode values are `automatic` and `manual`; animation values
-are `animated` and `instant`. Timing stays internal. Unknown keys and invalid
-values are rejected. If Settings is absent, an error is logged and Papyrus can
-still use defaults.
+defaults. The menu has one General group: control mode, companion animation,
+hip display, and two optional hotkeys. Mode values are `automatic` and `manual`.
+Adaptive animation, departure anticipation, the exposed-air removal guard, and
+timing are built in; they have no settings parser or saved overrides. Unknown
+keys and invalid values are rejected. If Settings is absent, an error is logged
+and Papyrus can still use defaults.
 
 Suit Protocol is unreleased. Maintain only the current settings/profile layout,
 script API, and save formats. Remove obsolete code and update fixtures directly;

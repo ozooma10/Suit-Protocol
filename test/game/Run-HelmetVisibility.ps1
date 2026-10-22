@@ -9,16 +9,9 @@ param(
 $ErrorActionPreference = 'Stop'
 $caseSource = (Resolve-Path -LiteralPath $CasesPath).Path
 . (Join-Path $PSScriptRoot 'Harness.ps1') -FixtureBackend Arrival
-$styleChanged = $false
 Start-SuitCheck -Name 'helmet-visibility' -SourcePath $PSCommandPath
 try {
     $cases = @(Get-HelmetCases $caseSource $Sex)
-
-    $valuesPath = Join-Path $script:StateRoot 'settings-values\osf.suit-protocol.json'
-    $values = Read-JsonFile $valuesPath
-    $oldStyle = $values.values['animation.automatic']
-    if (-not $oldStyle) { $oldStyle = 'animated' }
-    Copy-Item -LiteralPath $valuesPath -Destination (Join-Path $script:Run.path "$Sex-instant-settings-before.json")
 
     function Dump([string]$Kind, [string]$EndPattern) {
         if ($Kind -eq 'Protocol') { return Get-Dump }
@@ -37,15 +30,8 @@ try {
                 $scale -lt 0.1 -or [Math]::Abs($scale - [double]$expected.Groups[1].Value) -gt 0.001) { throw 'Visible world scale is stale.' }
         } elseif ($Graph -notmatch 'location=stashed desiredVisible=false' -or $scale -gt 0.001) { throw 'Hidden world scale is stale.' }
     }
-    Command 'cgf "OSFSettings.SetEnum" "osf.suit-protocol" "animation.automatic" "instant"'
-    $styleChanged = $true
-    $timer = [Diagnostics.Stopwatch]::StartNew()
-    do {
-        if ((Read-JsonFile $valuesPath).values['animation.automatic'] -eq 'instant') { break }
-        Start-Sleep -Milliseconds 200
-    } while ($timer.Elapsed.TotalSeconds -lt 5)
-    if ((Read-JsonFile $valuesPath).values['animation.automatic'] -ne 'instant') { throw 'Private instant style was not saved.' }
-    Start-Sleep -Seconds 1
+    # Explicit instant requests isolate clone visibility without a player-facing
+    # animation-style setting. Automatic animation is covered by Run-HelmetVariants.
     foreach ($case in $cases) {
         $name = "$Sex-instant-$($case.formId)"
         $resultPath = Join-Path $script:Run.path ($name + '.json')
@@ -70,15 +56,15 @@ try {
             $result.worn = Save-Capture ($name + '-worn')
             $cycleOffset = (Get-LogMark $log)
             foreach ($cycle in 1..2) {
-                Command 'player.setav 000B120B 1'
+                Command 'cgf "SuitProtocolNative.RequestState" false 1 50 1'
                 $shown = Endpoint 'UNSEALED'
-                if ($shown -notmatch 'vanillaHidePreferenceAV=1\.000 ') { throw 'Non-boolean automatic stimulus.' }
+                if ($shown -notmatch 'vanillaHidePreferenceAV=0\.000 ') { throw 'Manual request changed the vanilla preference.' }
                 Command ('player.setangle z ' + $StowAngle)
                 Start-Sleep -Milliseconds 800
                 $shownGraph = Dump 'Helmet' 'computed proxy from root:'
                 CheckScale $shownGraph $true
                 $capture = Save-Capture ($name + '-hip-' + $cycle)
-                Command 'player.setav 000B120B 0'
+                Command 'cgf "SuitProtocolNative.RequestState" true 1 50 1'
                 $hidden = Endpoint 'SEALED'
                 Start-Sleep -Milliseconds 300
                 $hiddenGraph = Dump 'Helmet' 'computed proxy from root:'
@@ -105,9 +91,5 @@ try {
         }
     }
 } catch { Set-SuitCheckFailure $_; throw } finally {
-    Complete-SuitCheck -Cleanup {
-    if ($styleChanged) {
-        Command ('cgf "OSFSettings.SetEnum" "osf.suit-protocol" "animation.automatic" "' + $oldStyle + '"')
-    }
-    }
+    Complete-SuitCheck
 }

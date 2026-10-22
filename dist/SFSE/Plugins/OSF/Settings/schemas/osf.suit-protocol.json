@@ -28,44 +28,6 @@
         "default": true,
         "label": "Show helmet on hip",
         "hint": "Show the removed helmet on the hip. Turning this off removes the stowed copy immediately."
-      },
-      {
-        "key": "behavior.departureAnticipation",
-        "type": "bool",
-        "default": true,
-        "label": "Put helmet on before airless exits",
-        "hint": "In Automatic mode, prepare for confirmed exposed departures through doors, airlocks, or Exit Ship. Travel is never delayed."
-      }
-    ],
-    "Advanced": [
-      {
-        "key": "animation.automatic",
-        "type": "enum",
-        "default": "animated",
-        "options": {
-          "animated": "Animated",
-          "instant": "Instant"
-        },
-        "label": "Automatic animation",
-        "hint": "Animated waits for a clean moment and plays at normal speed. Instant skips automatic animations."
-      },
-      {
-        "key": "animation.hotkey",
-        "type": "enum",
-        "default": "animated",
-        "options": {
-          "animated": "Animated",
-          "instant": "Instant"
-        },
-        "label": "Hotkey animation",
-        "hint": "How Toggle helmet changes your helmet in either control mode. Hold helmet briefly always uses its gesture."
-      },
-      {
-        "key": "behavior.rejectUnsafeUnseal",
-        "type": "bool",
-        "default": true,
-        "label": "Block manual removal in exposed air",
-        "hint": "Prevent your toggle from removing the helmet in confirmed exposed air. Turning this off allows a cosmetic override; protection and stats are unchanged."
       }
     ]
   },
