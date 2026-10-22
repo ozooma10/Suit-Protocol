@@ -4,6 +4,11 @@ Validated on 2026-10-22 with Starfield 1.16.244.0, SFSE Address Library v21,
 OSF Animation 1.5.0, and a production Suit Protocol build (test hooks off).
 Runtime fix: `b8f6eef`. Repeatable acceptance tools: `9b431ee`.
 
+The later published-mod test is recorded in
+[THIRD_PARTY_HELMET_VALIDATION.md](THIRD_PARTY_HELMET_VALIDATION.md): real UC Pilot
+Raised helmets exposed a fixed small-master discovery bug, but their mesh pairs
+remain excluded by the exact fitter; their automatic instant fallback passed.
+
 ## Result and boundary
 
 Passed the male-player third-person checks in the pinned, disposable QASmoke
