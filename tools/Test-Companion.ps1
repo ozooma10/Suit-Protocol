@@ -102,6 +102,14 @@ try {
             $scripts = Join-Path $payload 'Scripts'
             [IO.Directory]::CreateDirectory($scripts) | Out-Null
             $dll = Join-Path $script:ModRoot 'Suit Protocol/SFSE/Plugins/Suit Protocol.dll'
+            if ($CandidateDll) {
+                $sourceDll = (Resolve-Path -LiteralPath $CandidateDll).Path
+                $dll = Join-Path $pluginDir 'Suit Protocol.dll'
+                Copy-Item -LiteralPath $sourceDll -Destination $dll
+                if ((Get-FileHash -LiteralPath $sourceDll).Hash -ne (Get-FileHash -LiteralPath $dll).Hash) {
+                    throw 'Private candidate DLL copy did not match its source.'
+                }
+            }
             $imports = 'C:/Modding/Starfield/PapyrusSource'
             $compiler = Join-Path $script:Config.Game 'Tools/Papyrus Compiler/PapyrusCompiler.exe'
             $fixtureScripts = @('SuitProtocolCompanionTest')
@@ -110,9 +118,11 @@ try {
                 $fixtureScripts += @('SuitProtocolDepartureTest','SuitProtocolApproachProbe','SuitProtocolFollowerTest','SuitProtocolShipTest')
                 if ($MotionCapture) { $fixtureScripts += 'SuitProtocolVisualTest' }
                 if ($AirlockCandidate -or $CockpitCandidate) {
-                    $candidate = if ($CandidateDll) { $CandidateDll } else { Join-Path $repo 'build/testhooks/windows/x64/releasedbg/Suit Protocol.dll' }
-                    Copy-Item -LiteralPath $candidate -Destination $pluginDir
-                    $dll = Join-Path $pluginDir 'Suit Protocol.dll'
+                    if (-not $CandidateDll) {
+                        $candidate = Join-Path $repo 'build/testhooks/windows/x64/releasedbg/Suit Protocol.dll'
+                        Copy-Item -LiteralPath $candidate -Destination $pluginDir
+                        $dll = Join-Path $pluginDir 'Suit Protocol.dll'
+                    }
                     $candidateScripts += @('SuitProtocolAirlock','SuitProtocolNative','SuitProtocolDeparture')
                     $fixtureScripts += 'SuitProtocolAirlockTest'
                 }
@@ -123,6 +133,7 @@ try {
                 }
             }
             $candidateFiles = @(@{path=$dll;sha256=(Get-FileHash -LiteralPath $dll).Hash})
+            Write-JsonFile (Join-Path $script:Run.path 'effective-dll.json') $candidateFiles[0]
             foreach ($name in @($fixtureScripts + $candidateScripts | Select-Object -Unique)) {
                 $sourceDir = if ($name -in $candidateScripts) { 'dist/Scripts/Source' } else { 'test/game' }
                 & $compiler ($name+'.psc') "-i=$(Join-Path $repo $sourceDir);$(Join-Path $repo 'dist/Scripts/Source');$imports" "-o=$scripts" "-f=$imports/Starfield_Papyrus_Flags.flg"
