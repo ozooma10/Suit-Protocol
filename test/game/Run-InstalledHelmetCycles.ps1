@@ -45,7 +45,7 @@ try {
     $specs += @{form=$helmetRecord;id=$HelmetFormId.ToUpperInvariant();name='modded'}
     if (@($specs.name | Select-Object -Unique).Count -ne $specs.Count) { throw 'Case names must be unique.' }
     $cases = foreach ($spec in $specs) {
-        if ($spec.id -notcmatch '^[0-9A-F]{8}$' -or $spec.name -notcmatch '^[a-z0-9-]+$') { throw 'Invalid case ID or capture name.' }
+        if ($spec.id -cnotmatch '^[0-9A-F]{8}$' -or $spec.name -cnotmatch '^[a-z0-9-]+$') { throw 'Invalid case ID or capture name.' }
         $helmet = @($report.helmets | Where-Object form -EQ $spec.form)
         if ($helmet.Count -ne 1) { throw 'Missing installed helmet record.' }
         $fit = @($catalog.fits | Where-Object { $_.ground -eq $helmet[0].ground -and $_.worn -eq $helmet[0].wornMale -and $_.ContainsKey('id') })
