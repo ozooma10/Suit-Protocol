@@ -351,6 +351,8 @@ def fit_pair(ground_model, worn_model, tolerance, reference=None, *, exact_only=
         if len(ground["positions"]) != len(worn["positions"]):
             continue
         source = ground["modelPositions"][selected]
+        if exact_only and np.linalg.matrix_rank(source - source.mean(0)) < 2:
+            continue  # Coincident/collinear vertices cannot determine a unique rigid pose.
         fit = kabsch(source, target)
         distance = np.linalg.norm(apply(fit, source) - target, axis=1)
         if best is None or distance.max() < best[2].max():

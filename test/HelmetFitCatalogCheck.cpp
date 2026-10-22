@@ -16,21 +16,30 @@ int main(int argc, char** argv)
     }
     try {
         std::ifstream input{ argv[1] };
+        if (!input) throw std::runtime_error(std::string{ "cannot open " } + argv[1]);
         const auto document = nlohmann::json::parse(input, nullptr, true, true);
         std::istringstream serialized{ document.dump() };
         SuitProtocol::HelmetFitCatalog catalog;
         std::string error;
         if (!catalog.Load(serialized, error)) throw std::runtime_error(error);
+        // Generated output is a standalone mod directory, so exercise the same
+        // directory-loading path used at runtime as well as the stream parser.
+        SuitProtocol::HelmetFitCatalog directory;
+        const auto parent = std::filesystem::absolute(argv[1]).parent_path();
+        if (!directory.LoadDirectory(parent, error)) throw std::runtime_error(error);
         std::size_t enabled{}, disabled{};
         for (const auto& row : document.at("fits")) {
             const auto ground = row.at("ground").get<std::string>();
             const auto worn = row.at("worn").get<std::string>();
             const auto* fit = catalog.Find(ground, worn);
+            const auto* installedFit = directory.Find(ground, worn);
             if (row.value("disabled", false)) {
-                if (fit || !catalog.Disabled(ground, worn)) throw std::runtime_error("disabled pair inherited a fit");
+                if (fit || installedFit || !catalog.Disabled(ground, worn) || !directory.Disabled(ground, worn))
+                    throw std::runtime_error("disabled pair inherited a fit");
                 ++disabled;
             } else {
-                if (!fit || fit->id != row.at("id").get<std::string>()) throw std::runtime_error("fit lookup mismatch");
+                if (!fit || !installedFit || fit->id != row.at("id").get<std::string>() || installedFit->id != fit->id)
+                    throw std::runtime_error("fit lookup mismatch (another file may override this pair)");
                 const auto pose = SuitProtocol::AlignHelmetPlacement(SuitProtocol::ProxyAttachment{}, fit);
                 if (!std::isfinite(pose.scale)) throw std::runtime_error("invalid composed placement");
                 ++enabled;

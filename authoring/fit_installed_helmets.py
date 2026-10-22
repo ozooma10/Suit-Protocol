@@ -19,7 +19,7 @@ import numpy as np
 from asset_io import digest, load_converter, model_path
 from build_helmet_model_fits import rigid_matrix, SOURCE
 from installed_helmet_assets import (
-    DataFiles, InstalledAssets, archive_paths, enabled_plugins, extract_model,
+    DataFiles, InstalledAssets, archive_paths, configured_archives, enabled_plugins, extract_model,
     installed_helmets, load_plugins, mo2_roots, read_ini,
 )
 from survey_helmet_fits import Assets, fit_pair
@@ -92,7 +92,7 @@ def fit_models(helmets, source, converter, cache_dir, solver_identity, reference
                 if cache_path.is_file():
                     try:
                         value = json.loads(cache_path.read_text(encoding="utf-8"))
-                        if value.get("key") == key and value.get("resultHash") == fingerprint(value.get("result")):
+                        if isinstance(value, dict) and isinstance(value.get("result"), dict) and value.get("key") == key and value.get("resultHash") == fingerprint(value["result"]):
                             cached = value
                     except (ValueError, OSError):
                         pass
@@ -154,8 +154,13 @@ def run(args):
     source = InstalledAssets(files)
     paths = archive_paths(files, ordered, config, args.archives)
     try:
+        ini_archives = {name.lower() for name in configured_archives(config)}
         for path in paths:
-            source.add_archive(path)
+            group = None
+            if not args.archives and path.name.lower() not in ini_archives:
+                group = next((p.name for p in ordered if path.stem.lower() == Path(p.name).stem or
+                              path.stem.lower().startswith(Path(p.name).stem + " - ")), None)
+            source.add_archive(path, group)
         fits, measured, hits = fit_models(helmets, source, converter, args.cache, identity, reference)
     finally:
         source.close()

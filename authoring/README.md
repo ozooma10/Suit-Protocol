@@ -91,6 +91,12 @@ does not accidentally consume the promoted clip as its own source.
 
 ## Helmet fit survey
 
+For an installed load order, use `fit_installed_helmets.py` to discover winning
+modded models and generate loadable corrections. See
+[installed helmet corrections](../docs/MODDED_HELMETS.md) for MO2/direct-install
+commands, cache behavior, the JSON contract and acceptance limits. The survey
+workflow below remains available for manual investigations.
+
 `survey_helmet_fits.py` measures, for every helmet in a manifest, the rigid
 `headFromGround` transform that maps the ground model (`*_go.nif`, the Clone3D used
 for the hand prop and hip proxy) onto the worn shell in `C_Head` space. It extends

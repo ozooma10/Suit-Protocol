@@ -143,6 +143,20 @@ class InstalledHelmetTests(unittest.TestCase):
         (mo2 / "overwrite/test.nif").write_text("Overwrite")
         self.assertEqual(installed.DataFiles(roots).find("test.nif").read_text(), "Overwrite")
 
+    def test_ambiguous_same_plugin_archives_require_explicit_order(self):
+        first, last = self.root / "Mod - Main.ba2", self.root / "Mod - Meshes.ba2"
+        archive(first, {"meshes/custom/helmet.nif": b"first"})
+        archive(last, {"meshes/custom/helmet.nif": b"last"})
+        assets = installed.InstalledAssets(installed.DataFiles([self.root]))
+        self.addCleanup(assets.close)
+        assets.add_archive(first, "mod.esm")
+        assets.add_archive(last, "mod.esm")
+        with self.assertRaisesRegex(ValueError, "ambiguous order"):
+            assets.read("meshes/custom/helmet.nif")
+        # An authoritative later archive (explicit order/another plugin) resolves it.
+        assets.add_archive(last)
+        self.assertEqual(assets.read("meshes/custom/helmet.nif")[0], b"last")
+
     def make_models(self):
         points = np.random.default_rng(12).normal(size=(125, 3)) * .1
         folder = self.root / "meshes/custom"
@@ -170,6 +184,8 @@ class InstalledHelmetTests(unittest.TestCase):
         np.testing.assert_allclose(by_worn["custom/helmet_f.nif"]["translation"], [.04, .02, -.03], atol=1e-10)
         with patch.object(fitting, "fit_pair", side_effect=AssertionError("cache miss")):
             self.assertEqual(fit()[2], 2)
+        next((self.root / "cache").glob("*.json")).write_text("[]")
+        self.assertEqual(fit()[2], 1)  # Corruption recomputes, not a fatal scan error.
         # Worn geometry changed at the same path: invalidate only that pair.
         (folder / "helmet_f.nif").write_bytes(model(points * 2, True))
         fits, _, hits = fit()
@@ -210,6 +226,15 @@ class InstalledHelmetTests(unittest.TestCase):
         fit["headFromGround"][0, 0] = 2
         with self.assertRaises(ValueError):
             fitting.correction("a.nif", "b.nif", fit, np.eye(4))
+
+    def test_degenerate_geometry_is_not_an_exact_fit(self):
+        geometry = {"name": "test", "matPath": "test.mat", "mesh": "test.mesh",
+                    "positions": np.ones((125, 3)), "modelPositions": np.ones((125, 3)),
+                    "head": {"weight": np.ones(125), "matrix": np.eye(4)}}
+        ground = {"path": Path("ground.nif"), "geometries": [{**geometry, "head": None}], "warnings": []}
+        worn = {"path": Path("worn.nif"), "geometries": [geometry], "warnings": []}
+        with self.assertRaisesRegex(ValueError, "no exact"):
+            fitting.fit_pair(ground, worn, .1, np.eye(4), exact_only=True)
 
 
 if __name__ == "__main__":

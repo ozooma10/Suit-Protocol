@@ -278,8 +278,9 @@ def installed_helmets(ordered, plugins):
 class InstalledAssets:
     def __init__(self, files):
         self.files, self.archives, self.entries = files, [], {}
+        self.ambiguous = set()
 
-    def add_archive(self, path):
+    def add_archive(self, path, unordered_group=None):
         stream = path.open("rb")
         try:
             data = mmap.mmap(stream.fileno(), 0, access=mmap.ACCESS_READ)
@@ -309,7 +310,12 @@ class InstalledAssets:
             name = safe_relative(data[names:names + length].decode("utf-8"))
             names += length
             if name.endswith((".nif", ".mesh")):
-                self.entries[name] = (data, base + index * 36, path)
+                previous = self.entries.get(name)
+                if previous and unordered_group is not None and previous[3] == unordered_group:
+                    self.ambiguous.add(name)
+                else:
+                    self.ambiguous.discard(name)
+                self.entries[name] = (data, base + index * 36, path, unordered_group)
 
     def read(self, name):
         name = safe_relative(name)
@@ -317,9 +323,11 @@ class InstalledAssets:
         if loose:
             blob, source = loose.read_bytes(), str(loose)
         else:
+            if name in self.ambiguous:
+                raise ValueError(f"ambiguous order between one plugin's archives for {name}; supply --archives")
             if name not in self.entries:
                 raise FileNotFoundError(f"installed asset missing: {name}")
-            data, offset, path = self.entries[name]
+            data, offset, path, _ = self.entries[name]
             _, _, _, _, start, packed, unpacked, _ = struct.unpack_from("<I4sIIQIII", data, offset)
             if start + (packed or unpacked) > len(data):
                 raise ValueError(f"BA2 entry outside archive: {name}")
@@ -337,14 +345,19 @@ class InstalledAssets:
             stream.close()
 
 
+def configured_archives(config):
+    archive = dict(config.items("Archive")) if config.has_section("Archive") else {}
+    names = []
+    for key in ("sresourcestartuparchivelist", "sresourcearchivelist", "sresourcearchivelist2", "sresourcearchivememorycachelist"):
+        names.extend(name.strip() for name in archive.get(key, "").split(",") if name.strip())
+    return names
+
+
 def archive_paths(files, ordered, config, explicit=None):
     if explicit:
         names = lines(explicit)
     else:
-        archive = dict(config.items("Archive")) if config.has_section("Archive") else {}
-        names = []
-        for key in ("sresourcestartuparchivelist", "sresourcearchivelist", "sresourcearchivelist2", "sresourcearchivememorycachelist"):
-            names.extend(name.strip() for name in archive.get(key, "").split(",") if name.strip())
+        names = configured_archives(config)
         all_files = files.top_files()
         for plugin in ordered:
             stem = Path(plugin.name).stem
