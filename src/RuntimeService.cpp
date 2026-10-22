@@ -308,6 +308,9 @@ namespace SuitProtocol
                 .dialogue = blocker == InterruptReason::Dialogue
             });
         }
+#ifdef SUIT_PROTOCOL_TEST_HOOKS
+        TickDepartureRaceTest(NowSeconds(), loading);
+#endif
         if (const auto fallbacks = m_protocol->GetStatus().automaticFallbacks; fallbacks != m_loggedFallbacks) {
             REX::INFO("[Automatic] used the vanilla instant swap (deferral={}, total={})", EnumName(deferral, kDeferralNames), fallbacks);
             m_loggedFallbacks = fallbacks;
@@ -356,6 +359,10 @@ namespace SuitProtocol
         if (loading == m_wasLoading) return;
         m_wasLoading = loading;
         const auto epoch = m_commandEpoch.fetch_add(1, std::memory_order_acq_rel) + 1;
+#ifdef SUIT_PROTOCOL_TEST_HOOKS
+        m_testDepartureRace = 0;
+        m_testFailedScene = 0;
+#endif
         REX::INFO("[Command] lifecycle epoch {} on {} loading", epoch, loading ? "entering" : "leaving");
     }
 
@@ -369,6 +376,8 @@ namespace SuitProtocol
 #ifdef SUIT_PROTOCOL_TEST_HOOKS
         m_testFollowerUnavailableUntil = 0;
         m_testApproach.reset();
+        m_testDepartureRace = 0;
+        m_testFailedScene = 0;
 #endif
         m_followerActorID.store(0, std::memory_order_release);
         m_companionStagger.Reset();
@@ -471,6 +480,14 @@ namespace SuitProtocol
                         m_companion->TestDelayCleanup(NowSeconds() + value.seconds);
                         REX::INFO("[CompanionTest] cleanup completion delayed for {:.3f}s", value.seconds);
                     }
+                } else if constexpr (std::is_same_v<T, DepartureRaceTestCommand>) {
+                    if (current && value.action >= 0 && value.action <= 3) {
+                        m_testDepartureRace = value.action;
+                        m_testFailedScene = 0;
+                        m_testDepartureRaceUntil = NowSeconds() + 20.0;
+                        m_testDepartureRaceCell = m_evidence.Identity().cellFormID;
+                        REX::INFO("[DepartureRaceTest] armed action={} cell={:08X}", value.action, m_testDepartureRaceCell);
+                    }
                 } else if constexpr (std::is_same_v<T, ApproachTestCommand>) {
                     auto* player = RE::PlayerCharacter::GetSingleton();
                     const auto finite = [](const RE::NiPoint3& p) { return std::isfinite(p.x) && std::isfinite(p.y) && std::isfinite(p.z); };
@@ -490,6 +507,19 @@ namespace SuitProtocol
 #endif
                 } else if constexpr (std::is_same_v<T, DepartureReport>) {
                     if (current && value.cell == m_departure.Cell() && value.door == m_departure.Door()) {
+#ifdef SUIT_PROTOCOL_TEST_HOOKS
+                        const bool race = (m_testDepartureRace == 1 || m_testDepartureRace == 3) &&
+                            NowSeconds() < m_testDepartureRaceUntil && value.cell == m_testDepartureRaceCell &&
+                            m_departure.Active(NowSeconds());
+                        if (race) {
+                            const auto action = std::exchange(m_testDepartureRace, 0);
+                            // Keep the real refresh token. Inject only the failed
+                            // ray result and, for action 1, its activation ordering.
+                            if (action == 1) HandleActivation({ value.door });
+                            value.accessible = false;
+                            REX::INFO("[DepartureRaceTest] denied refresh action={} token={} door={:08X}", action, value.token, value.door);
+                        }
+#endif
                         const auto destination = value.accessible ? m_runtime->ProbeDepartureDestination(value.door) : StarfieldRuntime::DepartureDestination{};
                         const bool wasActive = m_departure.Active(NowSeconds());
                         const bool firstReport = !m_departure.Reported();
@@ -498,6 +528,10 @@ namespace SuitProtocol
                             REX::INFO("[Departure] door={:08X} source={:08X} destinationDoor={:08X} destination={:08X} environment={}",
                                 value.door, value.cell, destination.door, destination.cell, EnumName(destination.environment, kEnvironmentNames));
                         }
+#ifdef SUIT_PROTOCOL_TEST_HOOKS
+                        if (race) REX::INFO("[DepartureRaceTest] after denied refresh active={} destination={:08X}",
+                            m_departure.Active(NowSeconds()), m_departure.Destination());
+#endif
                     }
                 } else if constexpr (std::is_same_v<T, AirlockReport>) {
                     const auto now = NowSeconds();
@@ -805,6 +839,31 @@ namespace SuitProtocol
     }
 
 #ifdef SUIT_PROTOCOL_TEST_HOOKS
+    void RuntimeService::TickDepartureRaceTest(double now, bool loading)
+    {
+        if (!m_testDepartureRace) return;
+        if (loading || now >= m_testDepartureRaceUntil || m_testDepartureRaceCell != m_evidence.Identity().cellFormID) {
+            REX::INFO("[DepartureRaceTest] expired or left source cell");
+            m_testDepartureRace = 0;
+            return;
+        }
+        const auto status = m_protocol->GetStatus();
+        if (m_testDepartureRace != 2 || !status.active || status.committed || !status.sceneHandle ||
+            status.active->reason != RequestReason::AnticipatedExposure || !m_anticipatingDeparture ||
+            m_environmentClass != EnvironmentClass::Breathable || m_runtime->SceneSpeed(status.sceneHandle) < 0.0F) return;
+        auto* scenes = OSF::API::RequestSceneAPI();
+        if (!scenes) return;
+        m_testDepartureRace = 0;
+        m_testApproach.reset(); // End the fixture motion so it cannot earn another approach.
+        m_departure.Reset();
+        UpdateDeparture(now);
+        m_testFailedScene = status.sceneHandle;
+        REX::INFO("[DepartureRaceTest] withdraw then stop uncommitted scene={} visual={}", status.sceneHandle, m_runtime->VisualSealed());
+        // Cancel externally: our normal StopTransition deliberately retires
+        // ownership because its caller already settled the protocol itself.
+        REX::INFO("[DepartureRaceTest] external stop accepted={}", scenes->StopScene(status.sceneHandle));
+    }
+
     void RuntimeService::TickApproachTest(double now, bool loading)
     {
         if (!m_testApproach) return;
@@ -1064,7 +1123,19 @@ namespace SuitProtocol
             if (self.m_protocol && !self.m_needsReconcile && self.m_runtime->AcceptsSceneEvent(*event)) {
                 self.m_runtime->OnHelmetSceneEvent(*event);
                 if (event->eventType == OSF::API::SceneEventType::kCue) self.m_protocol->OnCue(event->sceneHandle, event->cue ? event->cue : "");
-                else if (event->eventType == OSF::API::SceneEventType::kSceneEnd) self.m_protocol->OnSceneEnd(event->sceneHandle, event->result == 0);
+                else if (event->eventType == OSF::API::SceneEventType::kSceneEnd) {
+                    bool succeeded = event->result == 0;
+#ifdef SUIT_PROTOCOL_TEST_HOOKS
+                    if (event->sceneHandle == self.m_testFailedScene) {
+                        self.m_testFailedScene = 0;
+                        // OSF treats explicit cancellation as a successful end.
+                        // Keep its real callback/ownership, inject only failure.
+                        succeeded = false;
+                        REX::INFO("[DepartureRaceTest] real scene end handle={} providerResult={} injectedFailure=true", event->sceneHandle, event->result);
+                    }
+#endif
+                    self.m_protocol->OnSceneEnd(event->sceneHandle, succeeded);
+                }
             }
             if (self.m_companion) self.m_companion->OnSceneEvent(*event);
         } catch (...) {

@@ -9,8 +9,8 @@ recovery/cleanup/save-load, companion lifecycle, cockpit idle/Get Up and exposed
 exit, waiting companions, wall/pass-by/no-aim geometry, and breathable/docked
 hatch travel with reload. The second run includes the Razorleaf layout.
 Failed setup and scripted-trajectory attempts remain in the evidence; corrected
-checks passed before deployment. Exact activation-ray and failed-scene orderings
-remain engine-free regression coverage, with general live departure coverage.
+checks passed before deployment. The later live ordering checks below cover
+the activation-ray and failed-scene paths with bounded private fault injection.
 
 Production DLL SHA-256:
 `696F3E71644CB3A9D4A3E08D8FEFE2F3B7A34FB44DAD5A592DB6BCDADC8DD11D`.
@@ -62,6 +62,58 @@ four registered temporary MO2 directories with no evidence warnings. Default
 MO2 was reopened, and its modlist/settings hashes were preserved. No runtime
 change, rebuild or redeployment was needed. Structured results, logs, captures,
 payload identity and `production-verification.json` remain in the run folder.
+
+## Live departure ordering checks (2026-10-21, 23:32 EDT)
+
+Run `20261022-032829-081-SuitCompanion`, result
+`233018-departure-races.json`, passed all five assertions:
+
+- Withdraw approach before an uncommitted scene's failed completion: restore
+  UNSEALED, with zero fallback-count increase and no replay for six seconds.
+- Deliver a denied clearance refresh before activation: withdraw intent and
+  clear the destination.
+- Deliver the denied refresh after matching activation: retain the committed
+  destination and sealed transit hold beyond normal clearance freshness.
+- Activate the actual Cydonia exit afterward: remain sealed outside.
+- Return through the actual entry door: restore ordinary indoor removal.
+
+The test uses real approach polling and OSF scenes. A one-shot native control
+modifies a real pending refresh's accessible result and optionally dispatches
+the matching activation into the service before that reply. The failed-scene
+case withdraws intent before commit, externally cancels the actual scene, and
+injects failure into its genuine, ownership-checked end callback. OSF reports
+explicit cancellation as result zero, so cancellation itself is not evidence
+of a naturally failed scene. At 23:30:39.609 withdrawal occurred with
+`visual=false`; the real callback arrived at 23:30:39.617. At 23:30:55.499 the
+unactivated denied reply cleared intent; at 23:31:03.894 the activated reply
+retained it. These checks prove handling of the forced orderings, not their
+natural frequency. The controls are private-build-only, cell/epoch scoped,
+one-shot, and bounded to a 20-second arming window.
+
+The guarded DLL was
+`1301D44B7E8C3ADB86380BE3E3DCC2E5497B0C2317D96E092AD26366D2C86F62`.
+No production behavior fix was needed. The inspected failure-recovery capture
+shows the player bareheaded with the helmet at the hip in Cydonia. Sarah was
+disabled only in this unsaved geometry fixture. Native mailbox commands and
+scripted motion were used; no physical input or focus command was issued.
+
+Two invalid stimuli remain in the evidence: run
+`20261022-031120-159-SuitCompanion` used internal StopTransition, which correctly
+retired scene ownership before the asynchronous callback; run
+`20261022-031624-284-SuitCompanion` used external cancellation but expected a
+nonzero provider result. Neither exercised the intended failure branch.
+The final fixture injects only that result on the real callback. All three
+owned games closed normally and their 12 registered temporary MO2 directories
+were removed. The final run verified unchanged original save/sidecar hashes.
+
+The normal build was restored with `suit_test_hooks=false`; all 160 core groups
+passed, and private test markers are absent from both normal and installed
+DLLs. The rebuilt normal DLL is
+`0E4D96176486C0076CEF6647D26FDDEA6EE4058C164312BA09E1FB92EB747C35`;
+it was not deployed because the changes only add private test instrumentation.
+The installed production hash remains the one recorded above. Default MO2 was
+reopened after verifying no game was running; original profile and seed hashes
+remain unchanged. Verification receipt: `build/departure-races-verification.json`.
 
 ## Additional station: The Den (2026-10-21, 23:28 EDT)
 
@@ -156,8 +208,9 @@ active departure/destination state; all 150 core groups pass with the fix.
 At this offline milestone the normal releasedbg DLL built with test hooks
 disabled, without deployment or game testing. Evidence:
 `build/ship-offline-before.log` and `build/ship-offline-after.log`.
-The 21:58 recovery deployment includes this fix and general live departure
-regression; the exact delayed-ray ordering remains engine-free coverage.
+The 21:58 recovery deployment includes this fix. The later live departure
+ordering checks above additionally exercise the delayed reply with private
+fault injection into an actual clearance refresh.
 
 ## Offline cancelled-animation check (2026-10-21)
 
@@ -176,8 +229,8 @@ the restoration test fails before the fix and all 152 core groups pass after it.
 The normal releasedbg DLL builds with test hooks disabled. Evidence:
 `build/departure-cancellation-before.log` and
 `build/departure-cancellation-after.log`. No game was launched or controlled
-for that review. The 21:58 recovery deployment includes the change; the exact
-withdrawn-scene failure ordering remains engine-free coverage.
+for that review. The 21:58 recovery deployment includes the change. The later
+live ordering check above injects failure into a real withdrawn-scene callback.
 
 ## Offline delayed-companion review (2026-10-21)
 

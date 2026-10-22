@@ -69,6 +69,7 @@ namespace SuitProtocol
         void QueueCockpitTest(int action) { Enqueue(CockpitTestCommand{ action }); }
         void QueueFollowerDelayTest(float seconds) { Enqueue(FollowerDelayTestCommand{ seconds }); }
         void QueueCleanupDelayTest(float seconds) { Enqueue(CleanupDelayTestCommand{ seconds }); }
+        void QueueDepartureRaceTest(int action) { Enqueue(DepartureRaceTestCommand{ action }); }
         void QueueApproachTest(float x0, float y0, float x1, float y1, float z, float seconds)
         { Enqueue(ApproachTestCommand{ { x0, y0, z }, { x1, y1, z }, seconds }); }
 #endif
@@ -93,6 +94,7 @@ namespace SuitProtocol
         struct CockpitTestCommand { int action; };
         struct FollowerDelayTestCommand { float seconds; };
         struct CleanupDelayTestCommand { float seconds; };
+        struct DepartureRaceTestCommand { int action; };
         struct ApproachTestCommand { RE::NiPoint3 start, end; float seconds; };
 #endif
         struct DepartureReport { std::int32_t token; std::uint32_t cell, door; bool accessible; };
@@ -101,7 +103,7 @@ namespace SuitProtocol
         using Command = std::variant<Request, EnvironmentCommand, InterruptCommand, ApplySettingsCommand, EquipmentCommand,
             ActivationCommand, DepartureReport, AirlockReport, ReconcileCommand, CompanionCommand, FollowerReport,
 #ifdef SUIT_PROTOCOL_TEST_HOOKS
-            CockpitTestCommand, FollowerDelayTestCommand, CleanupDelayTestCommand, ApproachTestCommand,
+            CockpitTestCommand, FollowerDelayTestCommand, CleanupDelayTestCommand, ApproachTestCommand, DepartureRaceTestCommand,
 #endif
             CockpitExitCommand, Action>;
         struct CommandEnvelope
@@ -185,6 +187,12 @@ namespace SuitProtocol
         struct ApproachTestPath { ApproachTestCommand path; std::uint32_t cell; double startAt; };
         std::optional<ApproachTestPath> m_testApproach;
         void TickApproachTest(double now, bool loading);
+        // One-shot ordering faults; bounded to this cell and lifecycle epoch.
+        int m_testDepartureRace{};
+        double m_testDepartureRaceUntil{};
+        std::uint32_t m_testDepartureRaceCell{};
+        std::int32_t m_testFailedScene{};
+        void TickDepartureRaceTest(double now, bool loading);
 #endif
         CompanionStagger m_companionStagger;
         std::uint32_t m_lastFollowerTarget{};

@@ -20,10 +20,18 @@ static captures were reviewed with framing limits recorded. The owned game
 closed normally and the private profile/mods were cleaned up. See
 [production regression](SHIP_EXIT_CHECKS.md#installed-production-regression-2026-10-21-2229-edt).
 
+At 23:32 EDT, another 11 background assertions had passed: six for companion
+cockpit/hatch exits and pre/post-travel reload at The Den, and five for late-ray
+activation and withdrawn-scene failure orderings plus real exit/return. The
+rare orderings use bounded private fault injection on real reports/callbacks;
+their natural frequency is not established. No production fix was needed.
+The normal build and all 160 core groups passed again; test hooks are disabled,
+the installed payload is unchanged, and Default MO2 is restored.
+See [live ordering checks](SHIP_EXIT_CHECKS.md#live-departure-ordering-checks-2026-10-21-2332-edt)
+and [The Den](SHIP_EXIT_CHECKS.md#additional-station-the-den-2026-10-21-2328-edt).
+
 Remaining acceptance: natural movement/controller feel, continuous rendered
-motion, broader hull/station layouts and natural long loads. The exact late-ray
-activation race and withdrawn-scene failure ordering have engine-free tests;
-the background checks exercise the surrounding departure behavior.
+motion, further hull/station layouts and natural long loads.
 
 ## Cockpit Exit Ship (2026-10-21)
 
