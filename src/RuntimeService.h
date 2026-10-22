@@ -15,6 +15,10 @@
 #include "Integration/StarfieldRuntime.h"
 #include "Integration/CompanionSession.h"
 
+#ifdef SUIT_PROTOCOL_TEST_HOOKS
+#include "Integration/RuntimeServiceTestHooks.h"
+#endif
+
 #include <atomic>
 #include <mutex>
 #include <variant>
@@ -66,12 +70,12 @@ namespace SuitProtocol
         { Enqueue(AirlockReport{ token, cell, sample }); }
         Status GetStatus() const;
 #ifdef SUIT_PROTOCOL_TEST_HOOKS
-        void QueueCockpitTest(int action) { Enqueue(CockpitTestCommand{ action }); }
-        void QueueFollowerDelayTest(float seconds) { Enqueue(FollowerDelayTestCommand{ seconds }); }
-        void QueueCleanupDelayTest(float seconds) { Enqueue(CleanupDelayTestCommand{ seconds }); }
-        void QueueDepartureRaceTest(int action) { Enqueue(DepartureRaceTestCommand{ action }); }
-        void QueueApproachTest(float x0, float y0, float x1, float y1, float z, float seconds)
-        { Enqueue(ApproachTestCommand{ { x0, y0, z }, { x1, y1, z }, seconds }); }
+        void QueueCockpitTest(int action);
+        void QueueFollowerDelayTest(float seconds);
+        void QueueCleanupDelayTest(float seconds);
+        void QueueDepartureRaceTest(int action);
+        void QueueApproachTest(float x0, float y0, float x1, float y1, float z, float seconds);
+
 #endif
 
         RE::BSEventNotifyControl ProcessEvent(const RE::TakeoffMenu_ExitShip&, RE::BSTEventSource<RE::TakeoffMenu_ExitShip>*) override;
@@ -91,11 +95,11 @@ namespace SuitProtocol
         struct ActivationCommand { std::uint32_t formID; };
         struct CockpitExitCommand { CockpitDeparture sample; double receivedAt; };
 #ifdef SUIT_PROTOCOL_TEST_HOOKS
-        struct CockpitTestCommand { int action; };
-        struct FollowerDelayTestCommand { float seconds; };
-        struct CleanupDelayTestCommand { float seconds; };
-        struct DepartureRaceTestCommand { int action; };
-        struct ApproachTestCommand { RE::NiPoint3 start, end; float seconds; };
+        using CockpitTestCommand = RuntimeServiceTestHooks::CockpitTestCommand;
+        using FollowerDelayTestCommand = RuntimeServiceTestHooks::FollowerDelayTestCommand;
+        using CleanupDelayTestCommand = RuntimeServiceTestHooks::CleanupDelayTestCommand;
+        using DepartureRaceTestCommand = RuntimeServiceTestHooks::DepartureRaceTestCommand;
+        using ApproachTestCommand = RuntimeServiceTestHooks::ApproachTestCommand;
 #endif
         struct DepartureReport { std::int32_t token; std::uint32_t cell, door; bool accessible; };
         struct AirlockReport { std::int32_t token; std::uint32_t cell; AirlockSnapshot sample; };
@@ -125,10 +129,32 @@ namespace SuitProtocol
         FrameSample SampleFrame();
         void TrackLifecycle(bool loading);
         void ResetWorld();
+        struct CommandContext { bool loading; double nowSeconds; };
+        static bool AcceptCommand(const Command& command, bool current);
         void DrainCommands(bool loading, std::uint64_t epoch);
+        void Handle(Request& value, const CommandContext& context);
+        void Handle(InterruptCommand& value, const CommandContext& context);
+        void Handle(EquipmentCommand& value, const CommandContext& context);
+        void Handle(CompanionCommand& value, const CommandContext& context);
+        void Handle(FollowerReport& value, const CommandContext& context);
+        void Handle(ActivationCommand& value, const CommandContext& context);
+        void Handle(CockpitExitCommand& value, const CommandContext& context);
+#ifdef SUIT_PROTOCOL_TEST_HOOKS
+        void Handle(FollowerDelayTestCommand& value, const CommandContext& context);
+        void Handle(CleanupDelayTestCommand& value, const CommandContext& context);
+        void Handle(DepartureRaceTestCommand& value, const CommandContext& context);
+        void Handle(ApproachTestCommand& value, const CommandContext& context);
+        void Handle(CockpitTestCommand& value, const CommandContext& context);
+#endif
+        void Handle(DepartureReport& value, const CommandContext& context);
+        void Handle(AirlockReport& value, const CommandContext& context);
+        void Handle(EnvironmentCommand& value, const CommandContext& context);
+        void Handle(ApplySettingsCommand& value, const CommandContext& context);
+        void Handle(ReconcileCommand& value, const CommandContext& context);
+        void Handle(Action& value, const CommandContext& context);
         void Execute(Action action);
         void HandleEquipmentChange(const EquipmentCommand& command);
-        void HandleActivation(const ActivationCommand& command);
+        void HandleActivation(const ActivationCommand& command, double nowSeconds);
         void ObserveDeparture(double nowSeconds, bool loading);
         void ObserveCockpit(double nowSeconds, bool loading);
         void UpdateDeparture(double nowSeconds);
@@ -183,16 +209,11 @@ namespace SuitProtocol
         std::uint16_t m_companionLookupCountdown{};
         FollowerDiscovery m_followers;
 #ifdef SUIT_PROTOCOL_TEST_HOOKS
-        double m_testFollowerUnavailableUntil{};
-        struct ApproachTestPath { ApproachTestCommand path; std::uint32_t cell; double startAt; };
-        std::optional<ApproachTestPath> m_testApproach;
+        using ApproachTestPath = RuntimeServiceTestHooks::ApproachTestPath;
+        RuntimeServiceTestHooks m_testHooks;
         void TickApproachTest(double now, bool loading);
-        // One-shot ordering faults; bounded to this cell and lifecycle epoch.
-        int m_testDepartureRace{};
-        double m_testDepartureRaceUntil{};
-        std::uint32_t m_testDepartureRaceCell{};
-        std::int32_t m_testFailedScene{};
         void TickDepartureRaceTest(double now, bool loading);
+        bool InjectDepartureRace(DepartureReport& value, double nowSeconds);
 #endif
         CompanionStagger m_companionStagger;
         std::uint32_t m_lastFollowerTarget{};

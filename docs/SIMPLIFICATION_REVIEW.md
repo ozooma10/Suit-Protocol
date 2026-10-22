@@ -22,6 +22,11 @@ The original findings below are retained as the review baseline.
   state, stow retry resets, and lowercase hair matching; remove the temporary
   notification string and unused PCH include; glob the core test sources.
   The core suite and production build pass with the existing cleanup assertions.
+- B1/B4, A6 (command timestamps): dispatch through typed handlers after one
+  lifecycle gate, retain settings/diagnostic/load/generation exceptions, and use
+  one post-queue timestamp. Private fixture commands, state, native actions and
+  Papyrus bindings now live in `RuntimeServiceTestHooks.*`. Core tests and both
+  production and test-hook DLL builds pass; production configuration is restored.
 
 Remaining review items are still pending. Measurement-dependent and API-policy
 items will receive an explicit disposition rather than an unsupported claim of

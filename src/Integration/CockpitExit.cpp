@@ -36,40 +36,4 @@ namespace SuitProtocol::CockpitExit
         return result;
     }
 
-#ifdef SUIT_PROTOCOL_TEST_HOOKS
-    void TestAction(int action)
-    {
-        auto* player = RE::PlayerCharacter::GetSingleton();
-        if (!player || !player->parentCell) return;
-        if (action == 0) {
-            player->parentCell->ForEachReference([](const RE::NiPointer<RE::TESObjectREFR>& ref) {
-                const auto base = ref->GetBaseObject();
-                if (base && base->Is(RE::FormType::kFURN)) REX::INFO("[CockpitTest] furniture={:08X} base={:08X} '{}' pos={},{},{}",
-                    ref->formID, base->formID, base->GetFormEditorID(), ref->data.location.x, ref->data.location.y, ref->data.location.z);
-                if (base && base->Is(RE::FormType::kDOOR)) REX::INFO("[ShipTest] door={:08X} base={:08X} '{}' pos={},{},{}",
-                    ref->formID, base->formID, base->GetFormEditorID(), ref->data.location.x, ref->data.location.y, ref->data.location.z);
-                return RE::BSContainer::ForEachResult::kContinue;
-            });
-        } else if (action == 1 && RE::UI::GetSingleton()->IsMenuOpen("TakeoffMenu")) {
-            if (auto* source = Source()) {
-                REX::INFO("[CockpitTest] dispatching ExitShip through native event source");
-                source->Notify(RE::TakeoffMenu_ExitShip{});
-            }
-        } else if (action == 2 && RE::UI::GetSingleton()->IsMenuOpen("TakeoffMenu")) {
-            // TakeoffMenu_CloseMenu (Get Up): separate source and consumer,
-            // RVA 16758B0 hides the menu and requests the chair exit.
-            struct CloseMenu {};
-            using Getter = RE::BSTEventSource<CloseMenu>* (*)();
-            const REL::Relocation<Getter> getter{ REL::ID(93872) };
-            static const bool supported = Util::VerifiedNative("cockpit close source getter", getter.address(), 0x1678C50);
-            if (!supported) return;
-            auto* source = getter();
-            if (reinterpret_cast<std::uintptr_t>(source) != REL::Offset(0x62216E8).address() ||
-                !Util::IsReadableRange(reinterpret_cast<std::uintptr_t>(source), sizeof(std::uintptr_t)) ||
-                *reinterpret_cast<std::uintptr_t*>(source) != REL::Offset(0x4C919B0).address()) return;
-            REX::INFO("[CockpitTest] dispatching Get Up through native CloseMenu source");
-            source->Notify(CloseMenu{});
-        }
-    }
-#endif
 }
