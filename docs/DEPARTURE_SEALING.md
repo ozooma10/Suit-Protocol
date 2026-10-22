@@ -4,7 +4,7 @@
 lateral pass-by does not arm intent, and a clear approach seals while the camera
 faces away. The tested interaction-point ray fix is deployed. Companions can
 also obstruct the ray; natural walking and other layouts remain unverified.
-See [the evidence and limits](DEPARTURE_BACKGROUND_CHECKS_2026-10-21.md).
+See [the evidence and limits](DEPARTURE_VALIDATION.md).
 
 Automatic mode finds the nearest nearby load door and measures the player's
 range and movement toward it. Proximity nominates the door; sustained movement

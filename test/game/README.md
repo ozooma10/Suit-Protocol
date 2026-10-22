@@ -134,7 +134,7 @@ scene, and return/removal. Test natives are absent from the normal build; reset
 builds. These tests do not exercise a physical keyboard/controller button.
 
 The 2026-10-21 departure wall/pass-by/no-aim background checks **passed**; see
-[the evidence and limits](../../docs/DEPARTURE_BACKGROUND_CHECKS_2026-10-21.md).
+[the evidence and limits](../../docs/DEPARTURE_VALIDATION.md).
 `Run-DepartureApproach.ps1 -Check Control|PassBy|Wall|All` uses a private automatic
 fixture already positioned in Cydonia. `SuitProtocolApproachProbe.psc` provides
 the geometric ray probe, a solid divider, and a cached-coordinate trajectory.

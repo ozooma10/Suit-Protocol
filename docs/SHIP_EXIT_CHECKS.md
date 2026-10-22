@@ -1,6 +1,10 @@
 # Ship exit checks
 
-## Current deployment: recovery and ship regression (2026-10-21, 21:58 EDT)
+This document retains evidence for the named builds. Current code and validation
+are summarized in [implementation status](IMPLEMENTATION_STATUS.md); the
+2026-10-22 cleanup has not rerun these live scenarios.
+
+## Recovery and ship regression (2026-10-21, 21:58 EDT)
 
 The settled cleanup fix and preceding offline departure/arrival fixes are now
 deployed locally. All 160 core groups pass in the production configuration.
@@ -21,7 +25,7 @@ files, the Default profile's modlist/settings, and original save/cosave hashes
 are unchanged. Both owned games exited normally with code zero and all eight
 registered temporary MO2 directories were removed. Receipt:
 `build/local-deployment/20261021-215842-ship-recovery/deployment.json`.
-Default currently has Suit Protocol disabled; deployment updates its files.
+At this recorded deployment, Default had Suit Protocol disabled.
 
 This qualifies native state and scripted background geometry on the recorded
 builds. Natural movement/controller feel, every rendered animation frame,
@@ -638,7 +642,7 @@ using the same production sources as the installed build, with private test
 hooks. The production DLL remains
 `696F3E71644CB3A9D4A3E08D8FEFE2F3B7A34FB44DAD5A592DB6BCDADC8DD11D`.
 No production behavior or asset changed. Normal-speed sampled production
-motion coverage is documented separately in `MOTION_CHECKS_2026-10-21.md`.
+motion coverage is documented separately in `MOTION_VALIDATION.md`.
 
 `Asp_Cruiser_C_Taiyo_Orca_Narwhal_Template` (`000F3076`) was identified in the
 installed master. The live cabin survey found furniture and doors around

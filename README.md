@@ -173,7 +173,7 @@ the existing profile and mod-manager metadata. Packaging is documented in
 
 The [companion diagnostic API](docs/COMPANION_IMPLEMENTATION.md) supports explicit
 actor binding and independent manual requests alongside automatic discovery.
-The [handoff retest](docs/COMPANION_HELMET_HANDOFF.md) records Sarah's indoor
+The [handoff retest](docs/COMPANION_APPAREL.md) records Sarah's indoor
 helmet, sampled removal/replacement transitions and actor isolation/recovery.
 [Anticipatory sealing](docs/DEPARTURE_SEALING.md) begins sealing both actors when
 the player walks up to a nearby exit whose destination is a confirmed exposed
@@ -204,7 +204,7 @@ cgf "SuitProtocolNative.ForceReconciliation"
 ```
 
 Logs are in the Windows Documents folder under `My Games/Starfield/SFSE/Logs`.
-Use the [acceptance checklist](docs/PLAN-helmet-route.md) and
+Use the [acceptance checklist](docs/ACCEPTANCE.md) and
 [current status](docs/IMPLEMENTATION_STATUS.md) to distinguish offline checks
 from in-game proof. The player fantasy and roadmap are in
 [docs/DESIGN.md](docs/DESIGN.md).

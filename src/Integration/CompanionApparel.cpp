@@ -11,7 +11,7 @@ namespace SuitProtocol
         namespace Read = OSF::RE::GraphRead;
         // 1.16.244's native callers compute the five apparel visibility bits,
         // store them in MiddleHighProcessData +0x570, then apply them to the
-        // actor's worn objects. See docs/COMPANION_HELMET_HANDOFF.md.
+        // actor's worn objects. See docs/COMPANION_APPAREL.md.
         static const auto compute = REL::Relocation<std::uintptr_t>{ REL::ID(100538) }.address();
         static const auto apply = REL::Relocation<std::uintptr_t>{ REL::ID(100540) }.address();
         static const bool supported =

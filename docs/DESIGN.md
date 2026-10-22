@@ -1,9 +1,9 @@
 # Suit Protocol design
 
-Updated 2026-10-16. This document states the player fantasy and the pillars
+Updated 2026-10-22. This document states the player fantasy and the pillars
 that the roadmap is cut against. Implementation status lives in
-[IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md); the current engineering
-milestone lives in [PLAN-helmet-route.md](PLAN-helmet-route.md).
+[IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md); the remaining validation
+is in [ACCEPTANCE.md](ACCEPTANCE.md).
 
 ## The fantasy
 
@@ -90,13 +90,12 @@ reset, failed-unseal refusal) remain the floor for every automatic path.
 
 ## Companions
 
-Companions and crew should perform the same beats. The OSF Scene API accepts any
-`RE::Actor`, so the scene mechanism is not the blocker. The real prerequisite is
-helmet fitting: the player chooses their own helmet and per-form profiles work,
-but companions wear whatever they are given. Broad helmet fitting and ARMA model
-loading therefore move from future work to a prerequisite for companion support,
-and per-actor protocol state is needed so a companion's motion never interferes
-with the player's.
+One active human companion now uses independent protocol/runtime state and
+its own environmental conditions. Exact ground/worn pairs qualify fitting;
+nearby actors and crew are not enrolled by proximity. Both actors retain their
+own scenes, cosmetic ownership and cleanup. Shared automatic motions in the
+same breathable cell are staggered by two seconds. See
+[companion implementation](COMPANION_IMPLEMENTATION.md).
 
 ## First person
 
@@ -112,13 +111,17 @@ from inside the helmet and needs no animation:
 
 ## Roadmap
 
-1. Finish the player third-person motion on the vanilla Constellation helmet
-   (current milestone).
-2. Automatic mode with the deferral rules above, shipped as the default.
-3. The arrival beat: ship ramp and building entry, with motion during movement.
-4. First-person audio and visor layer.
-5. Companions, once broad helmet fitting exists.
-6. Anticipatory sealing before ship exits and airlocks.
+Implemented: third-person head/hand/hip scenes, Automatic as the default,
+19 measured model pairs, one active companion, held dialogue, commitment,
+approach sealing, airlock cycles and cockpit exposure handling.
+
+Remaining work:
+
+1. Fresh visual acceptance of runtime fitting and natural movement/controller
+   feel, including continuous motion through arrival/departure and interruption.
+2. Broader helmet/body, ship/station and natural long-load coverage.
+3. First-person audio/visor work and investigation of first-person skeleton support.
+4. Companion spatial audio, flashlight intent and demonstrated unsupported model cases.
 
 ## Out of scope
 

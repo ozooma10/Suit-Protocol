@@ -1,14 +1,14 @@
 # One-companion implementation
 
-2026-10-20: automatic enrollment builds on the independent native prototype.
+Automatic enrollment uses an independent actor runtime and protocol.
 Automatic mode enables one active human companion with a fitted helmet when
 **Animate the active companion** is enabled (default). Existing saved Manual
 mode selections stay Manual. The companion uses its own native breathable/hazard
 conditions, independently of the player's preference and environment overrides.
 
-[Sarah/player retests](COMPANION_HELMET_HANDOFF.md) pass state isolation,
-recovery, indoor worn-helmet endpoints and sampled removal/replacement handoffs.
-Broader motion acceptance remains separate from this Sarah/Constellation fixture.
+[Recorded Sarah/player retests](COMPANION_VALIDATION.md) cover state isolation,
+recovery and sampled handoffs on their named builds. The runtime fitting cleanup
+requires fresh live checks; see [current status](IMPLEMENTATION_STATUS.md).
 
 ## Implemented
 
@@ -127,42 +127,18 @@ appropriate. Temporary MO2 profiles and mods have ownership-based cleanup.
 
 ## Validation and remaining work
 
-The DLL compiles in MSVC releasedbg. The core suite covers independent simultaneous
-protocols, synchronous startup cues, hair and hip-prop isolation, unrelated/late
-scene events, independent interruption, load-epoch rejection, restoration of each
-actor's saved ownership and the legacy player-only snapshot. Existing scene and
-profile regressions still pass. Papyrus compilation and deployment are recorded
-separately under `build/local-deployment/`.
+Core tests cover independent protocols, synchronous startup cues, hair and prop
+isolation, stale/foreign events, interruption, load epochs and saved ownership.
+`test/game/Run-Follower.ps1`, `Run-CompanionLifecycle.ps1`, `Run-HeldDialogue.ps1`
+and `Run-CompanionRecovery.ps1` provide the corresponding private-fixture checks.
+All game scenarios share [Harness.ps1](../test/game/Harness.ps1); preparation
+requirements and commands are in [the game test guide](../test/game/README.md).
 
-The prototype was deployed with Starfield closed. All 18 payload files were
-verified; the existing profiles and unrelated mod files retained their hashes.
-Receipt: `build/local-deployment/20261020-191224-companion-prototype/deployment.json`.
-That directory also retains the prior installation, tracked patch, new source
-files, source hashes and validation summary. Installed/built DLL SHA-256:
-`1FE3F1567EAD11D236F89230B37E1D12E7CB36E74168F442106793E9F2177CCF`.
-
-The first live run exposed a hidden worn helmet despite the reported sealed
-state indoors. The [visibility retest](COMPANION_VISIBILITY_ACCEPTANCE.md) records
-the updated build/hash and passing indoor endpoints, overlap, release, equipment
-interruption, motion-save recovery and external hiding. A mid-removal worn/held
-overlap found there is resolved by the [native handoff refresh](COMPANION_HELMET_HANDOFF.md),
-with full suit visibility verified after recovery. Every-frame/all-angle fade
-timing and broad equipment replacement still need coverage. Automatic unloaded
-release is covered by the lifecycle follow-up linked below.
-Audio uses the existing scene's listener-relative sounds; companion spatial audio
-is not implemented.
-
-For automatic lifecycle checks, add `-Automatic` to the private-session launch
-and run `test/game/Run-Follower.ps1`. It stages test Settings with a private values
-directory and uses vanilla role/command APIs only in the copied save. Production
-follower discovery never changes AI or roles. See
-[automatic follower acceptance](COMPANION_AUTOMATIC_ACCEPTANCE.md) for the initial
-milestone. `test/game/Run-CompanionLifecycle.ps1` adds unloaded cleanup, settings
-changes and real door reversal. The [lifecycle follow-up](COMPANION_LIFECYCLE_ACCEPTANCE.md)
-records the current DLL, fixes, eight extended passes and nine regression passes.
-
-[Anticipatory departure](DEPARTURE_SEALING.md) now shares confirmed exterior-exit
-intent with the automatically managed companion in the player's departure cell.
-Both actors keep independent scenes and cancellation. Companion spatial audio
-and broader natural travel coverage remain later work. Held-dialogue evidence is recorded in
-[the dialogue follow-up](COMPANION_DIALOGUE_ACCEPTANCE.md).
+[Companion validation](COMPANION_VALIDATION.md) indexes retained accepted and
+rejected runs without treating their older DLLs as current acceptance.
+[Native apparel refresh](COMPANION_APPAREL.md) documents the guarded handoff.
+[Departure sealing](DEPARTURE_SEALING.md) and [ship exit checks](SHIP_EXIT_CHECKS.md)
+cover shared intent, travel and recovery. Natural controller/movement feel,
+continuous motion, broader equipment/layout coverage and natural long loads
+remain unqualified. Companion sounds are listener-relative; spatial audio is
+not implemented.
