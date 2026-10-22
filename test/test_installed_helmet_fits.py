@@ -108,6 +108,32 @@ class InstalledHelmetTests(unittest.TestCase):
         self.assertEqual(len(skipped), 1)
         self.assertEqual([p.name for p in ordered], ["base.esm", "patch.esm"])
 
+    def test_ck_converted_small_master_full_style_local_ids(self):
+        # Published UC Pilot Raised 1.02: small master with full/small/medium
+        # dependencies, but its new ARMO/ARMA records still start with 01.
+        plugin(self.root / "Base.esm")
+        plugin(self.root / "Kiosks.esm", ["Base.esm"], flags=0x100)
+        plugin(self.root / "Medium.esm", ["Base.esm"], flags=0x400)
+        plugin(self.root / "Helmet.esm", ["Base.esm", "Kiosks.esm", "Medium.esm"],
+               [addon(0x0100081B), armor(0x01000818, 0x0100081B)], flags=0x100)
+        plugin(self.root / "Patch.esm", ["Base.esm", "Helmet.esm"],
+               [addon(0xFE00081B, male="patched/helmet.nif")])
+        ordered, plugins = installed.load_plugins(installed.DataFiles([self.root]), ["patch.esm"])
+        helmets, skipped = installed.installed_helmets(ordered, plugins)
+        self.assertFalse(skipped)
+        self.assertEqual(len(helmets), 1)
+        self.assertEqual(helmets[0]["form"], "helmet.esm|000818")
+        self.assertEqual(helmets[0]["addon"], "helmet.esm|00081B")
+        self.assertEqual(helmets[0]["wornMale"], "patched/helmet.nif")
+
+    def test_unmatched_form_index_uses_owner_scale_mask(self):
+        full = installed.Plugin("base.esm", self.root / "Base.esm", 0, [])
+        for flags, expected in ((0, 0x051808), (0x400, 0x1808), (0x100, 0x808)):
+            owner = installed.Plugin("owner.esm", self.root / "Owner.esm", flags, [full.name])
+            plugins = {full.name: full, owner.name: owner}
+            self.assertEqual(owner.resolve(0x02051808, plugins), (owner.name, expected))
+            self.assertEqual(owner.resolve(0x00051808, plugins), (full.name, 0x051808))
+
     def test_asterisk_activation_does_not_enable_disabled_mods(self):
         (self.root / "plugins.txt").write_text("# comment\n*Enabled.esm\nDisabled.esm\n")
         names = installed.enabled_plugins(installed.DataFiles([self.root]), self.root / "plugins.txt", configparser.ConfigParser())

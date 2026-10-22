@@ -144,12 +144,14 @@ class Plugin:
         index = (form >> 12) & 0xFFF if scale == "small" else (form >> 16) & 0xFF if scale == "medium" else prefix
         mask = 0xFFF if scale == "small" else 0xFFFF if scale == "medium" else 0xFFFFFF
         masters = [name for name in self.masters if plugins[name].scale == scale]
-        # The plugin itself follows masters of its own scale.
-        if self.scale == scale:
-            masters.append(self.name)
-        if index >= len(masters):
-            raise ValueError(f"{self.name}: unresolved {scale} master in FormID {form:08X}")
-        return masters[index], form & mask
+        if index < len(masters):
+            return masters[index], form & mask
+        # CK can retain full-style local IDs after converting a plugin to a
+        # small/medium master. Any index outside that namespace's masters is
+        # local; the engine masks it using the owning plugin's actual scale.
+        # https://github.com/Ortham/esplugin/issues/42 (June 23 engine check).
+        own_mask = 0xFFF if self.scale == "small" else 0xFFFF if self.scale == "medium" else 0xFFFFFF
+        return self.name, form & own_mask
 
 
 def plugin_header(path):
