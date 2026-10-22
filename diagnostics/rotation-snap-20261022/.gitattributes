@@ -1,0 +1,2 @@
+# These patches preserve the retained source files' mixed line endings.
+*.patch -text

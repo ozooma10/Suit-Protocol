@@ -1,0 +1,401 @@
+--- a/src/Animation/Graph.h
++++ b/src/Animation/Graph.h
+@@ -8,6 +8,7 @@
+ #include "Animation/FrameClock.h"
+ #include "Animation/LiveBasePose.h"
+ #include "Animation/OzzTypes.h"
++#include "Animation/PoseTrace.h"
+ #include "Animation/Scene.h"
+ 
+ #include <array>
+@@ -102,7 +103,8 @@
+ 
+ 		// BGSModelNode::Update (vfunc 2) pre-hook: samples and stamps into the rig local buffer the same
+ 		// call then composes. No-op until a_modelNode matches the cached binding.
+-		void StampPose(const RE::BGSModelNode* a_modelNode);
++		void StampPose(const RE::BGSModelNode* a_modelNode, const void* a_parentTransform);
++		void SnapshotPoseTrace(PoseTrace::Record& a_record, const RE::BGSModelNode* a_modelNode, bool a_after) const;
+ 
+ 		// Non-null a_expectedModelNode: bind only if it is the actor's current node (compose-time recovery).
+ 		bool ResolveAndBind(const RE::BGSModelNode* a_expectedModelNode = nullptr);
+--- a/src/Animation/Graph.cpp
++++ b/src/Animation/Graph.cpp
+@@ -468,8 +468,72 @@
+ 		// the binding warm.
+ 	}
+ 
+-	void Graph::StampPose(const RE::BGSModelNode* a_modelNode)
+-	{
++	void Graph::SnapshotPoseTrace(PoseTrace::Record& record, const RE::BGSModelNode* model, bool after) const
++	{
++		if (!skeleton || !skeleton->data || !model || !model->rig || !model->rig->local || !model->rig->local->data) return;
++		const auto* buffer = reinterpret_cast<const float*>(model->rig->local->data);
++		const auto count = GetRigBoneCount(model);
++		const auto parents = skeleton->data->joint_parents();
++		for (std::size_t i = 0; i < PoseTrace::kJoints.size(); ++i) {
++			const auto found = jointMap.find(PoseTrace::kJoints[i]);
++			if (found == jointMap.end() || found->second >= rigIndexByJoint.size()) continue;
++			const auto joint = found->second;
++			const auto rig = rigIndexByJoint[joint];
++			if (rig >= count) continue;
++			auto& out = record.joints[i];
++			out.joint = joint;
++			out.rig = rig;
++			out.parent = static_cast<std::uint16_t>(parents[joint]);
++			const auto* input = buffer + static_cast<std::size_t>(rig) * 16;
++			std::memcpy((after ? out.output : out.input).data(), input, 16 * sizeof(float));
++			out.flags |= after ? 8u : 1u;
++			if (!after) {
++				if (joint < outputPose.size()) {
++					std::memcpy(out.authored.data(), &outputPose[joint], 16 * sizeof(float));
++					out.flags |= 4u;
++				}
++				if (joint < displayedDriven.size() && displayedDriven[joint]) {
++					out.flags |= 128u;
++					if (std::memcmp(input, &displayedPose[joint], 16 * sizeof(float)) == 0) out.flags |= 32u;
++				}
++			}
++			for (std::size_t b = 0; b < binding.size(); ++b) {
++				if (binding[b].jointIndex != joint || binding[b].rigIndex != rig) continue;
++				out.binding = static_cast<std::uint16_t>(b);
++				out.weight = binding[b].weight;
++				if (liveBaseValid && (b + 1) * 16 <= liveBasePose.size()) {
++					const auto* base = liveBasePose.data() + b * 16;
++					std::memcpy((after ? out.usedBase : out.previousBase).data(), base, 16 * sizeof(float));
++					out.flags |= after ? 16u : 2u;
++					if (!after && std::memcmp(input, base, 16 * sizeof(float)) == 0) out.flags |= 64u;
++				}
++				break;
++			}
++		}
++	}
++
++	void Graph::StampPose(const RE::BGSModelNode* a_modelNode, const void* a_parentTransform)
++	{
++		PoseTrace::Scope traceScope{target && target->formID == 0x14 && boneMask};
++		auto& trace = traceScope.record;
++		if (traceScope.active) {
++			trace.graph = reinterpret_cast<std::uintptr_t>(this);
++			trace.model = reinterpret_cast<std::uintptr_t>(a_modelNode);
++			trace.actor = target->formID;
++			trace.playback = playbackRevision;
++			trace.stage = appliedStage;
++			trace.mask = boneMask->id == "upperBody" ? 1u : boneMask->id == "rightArm" ? 2u : 3u;
++			trace.phase = static_cast<std::uint32_t>(blendPhase);
++			trace.clipTime = localTime;
++			trace.poseWeight = poseWeight;
++			trace.referenceHeading = target->data.angle.z;
++			std::memcpy(trace.clip.data(), currentFile.data(), std::min(currentFile.size(), trace.clip.size() - 1));
++			if (a_parentTransform) {
++				std::memcpy(trace.root.data(), a_parentTransform, 16 * sizeof(float));
++				trace.flags |= 32u;
++			}
++			if (playbackSession && playbackSession->anchored) trace.flags |= 64u;
++		}
+ 		if (a_modelNode != cachedModelNode.load(std::memory_order_relaxed) ||
+ 			binding.empty() || !anim || !skeleton ||
+ 			outputPose.size() != referencePose.size()) {
+@@ -537,15 +601,35 @@
+ 
+ 		// Bound every write: the rig can shrink between bind and stamp.
+ 		const uint16_t rigBoneCount = GetRigBoneCount(a_modelNode);
++		if (traceScope.active) {
++			trace.status = 1;
++			trace.buffer = reinterpret_cast<std::uintptr_t>(buf);
++			trace.engineRevision = enginePoseRevision;
++			trace.bindingRevision = bindingRevision;
++			trace.baseBefore = basePoseRevision;
++			trace.baseAfter = basePoseRevision;
++			trace.transitionWeight = weight;
++			trace.rigCount = rigBoneCount;
++			trace.probeIndex = stampProbeRigIdx;
++			if (stampProbeValid) trace.flags |= 1u;
++			if (stampProbeValid && stampProbeRigIdx < rigBoneCount &&
++				std::memcmp(buf + static_cast<std::size_t>(stampProbeRigIdx) * 16, stampProbe.data(), 16 * sizeof(float)) == 0) trace.flags |= 2u;
++			if (liveBaseValid) trace.flags |= 4u;
++			if (evaluatedBinding.IsCurrent(enginePoseRevision, bindingRevision)) trace.flags |= 8u;
++			SnapshotPoseTrace(trace, a_modelNode, false);
++		}
+ 		// Capture engine-evaluated slots once per enginePoseRevision; repeated composes reuse that base rather
+ 		// than read our own write (additive and sub-unity override weights would converge on themselves).
+ 		const auto captureLiveBase = [&]() -> bool {
++			trace.capture = 1;
+ 			OSF_PROFILE_SCOPE("Anim.Stamp.LiveBase");
+ 			if (liveBasePose.size() != binding.size() * 16) {
++				trace.capture = 5;
+ 				return false;  // never allocate from the stamp hook
+ 			}
+ 			if (basePoseRevision != enginePoseRevision) {
+ 				if (!evaluatedBinding.IsCurrent(enginePoseRevision, bindingRevision)) {
++					trace.capture = 2;
+ 					if (!liveBaseValid) {
+ 						return false;
+ 					}
+@@ -563,6 +647,7 @@
+ 				if (stampProbeValid && stampProbeRigIdx < rigBoneCount &&
+ 					std::memcmp(buf + static_cast<std::size_t>(stampProbeRigIdx) * 16,
+ 						stampProbe.data(), 16 * sizeof(float)) == 0) {
++					trace.capture = 3;
+ 					if (liveBaseValid) {
+ 						basePoseRevision = enginePoseRevision;
+ 					}
+@@ -574,6 +659,7 @@
+ 					return liveBaseValid;
+ 				}
+ 				bool capturedAll = true;
++				trace.capture = 4;
+ 				for (std::size_t i = 0; i < binding.size(); ++i) {
+ 					const auto rigIdx = binding[i].rigIndex;
+ 					if (rigIdx < rigBoneCount) {
+@@ -584,6 +670,7 @@
+ 					}
+ 				}
+ 				if (!capturedAll) {
++					trace.capture = 5;
+ 					liveBaseValid = false;
+ 					return false;
+ 				}
+@@ -666,6 +753,12 @@
+ 		if (!probeRecorded) {
+ 			stampProbeValid = false;
+ 		}
++		if (traceScope.active) {
++			trace.status = 2;
++			trace.baseAfter = basePoseRevision;
++			if (liveBaseValid) trace.flags |= 16u;
++			SnapshotPoseTrace(trace, a_modelNode, true);
++		}
+ 		if (blendPhase == BlendPhase::kIn && weight >= 1.0f && liveBaseValid) {
+ 			blendPhase = BlendPhase::kNone;
+ 		}
+--- a/src/Animation/GraphManager.cpp
++++ b/src/Animation/GraphManager.cpp
+@@ -1633,7 +1633,7 @@
+ 						}
+ 						{
+ 							OSF_PROFILE_SCOPE("Anim.Compose.StampPose");
+-							g->StampPose(a_this);
++							g->StampPose(a_this, a_parentTransform);
+ 						}
+ 						if (g->playbackSession && spdlog::should_log(spdlog::level::trace)) {
+ 							const auto stampMs = std::chrono::duration_cast<std::chrono::milliseconds>(
+--- a/src/main.cpp
++++ b/src/main.cpp
+@@ -5,6 +5,7 @@
+ #include "API/SceneAPIControl.h"
+ #include "API/EngineSettings.h"
+ #include "Animation/GraphManager.h"
++#include "Animation/PoseTrace.h"
+ #include "Camera/CameraService.h"
+ #include "Equipment/GearRegistry.h"
+ #include "Input/InputService.h"
+@@ -113,6 +114,7 @@
+ 		SFSE::GetPluginName(), SFSE::GetPluginVersion().string(),
+ 		kVerifiedGameVersion.string(), runtime.string());
+ 	OSF_PROFILE_HOST_INIT(runtime.string());
++	OSF::Animation::PoseTrace::Initialize();
+ 	if (runtime != kVerifiedGameVersion) {
+ 		REX::WARN("[Boot] Unsupported game version: OSF Animation was last tested against Starfield version {} only, but this is {}. "
+ 			"Not all features may be available",
+--- /dev/null
++++ b/src/Animation/PoseTrace.h
+@@ -0,0 +1,53 @@
++#pragma once
++
++// Private 1.5 diagnostic build only. Value snapshots; the writer never touches the engine.
++#include <array>
++#include <cstdint>
++#include <type_traits>
++
++namespace OSF::Animation::PoseTrace
++{
++    inline constexpr std::array kJoints{
++        "root", "com", "c_hips", "c_waist", "c_spine", "c_spine1", "c_spine2", "c_chest", "c_head"
++    };
++    inline constexpr std::uint32_t kMaxRecords = 16384;
++
++    // Binary schema 1, little endian, packed. Matrices are the exact 16-float rig slots.
++    // Joint flags: input=1, previous base=2, authored=4, output=8, used base=16,
++    // input equals last OSF display=32, input equals previous base=64, previously driven=128.
++#pragma pack(push, 1)
++    struct Joint
++    {
++        std::uint16_t joint = UINT16_MAX, rig = UINT16_MAX, parent = UINT16_MAX, binding = UINT16_MAX;
++        std::uint32_t flags = 0;
++        float weight = 0;
++        std::array<float, 16> input{}, previousBase{}, usedBase{}, authored{}, output{};
++    };
++    struct Record
++    {
++        std::uint64_t sequence = 0, microseconds = 0, graph = 0, model = 0, buffer = 0;
++        std::uint64_t playback = 0, engineRevision = 0, bindingRevision = 0, baseBefore = 0, baseAfter = 0;
++        std::uint32_t actor = 0, stage = 0, mask = 0, phase = 0, status = 0, capture = 0;
++        std::uint32_t probeIndex = 0, flags = 0, rigCount = 0;
++        float clipTime = 0, transitionWeight = 0, poseWeight = 0, referenceHeading = 0;
++        std::array<char, 160> clip{};
++        std::array<float, 16> root{};
++        std::array<Joint, kJoints.size()> joints{};
++    };
++#pragma pack(pop)
++    static_assert(sizeof(Joint) == 336);
++    static_assert(sizeof(Record) == 3380);
++    static_assert(std::is_trivially_copyable_v<Record>);
++
++    void Initialize() noexcept;
++    bool Enabled() noexcept;
++    void Submit(Record& a_record) noexcept;
++
++    struct Scope
++    {
++        explicit Scope(bool a_active) : active(a_active && Enabled()) {}
++        ~Scope() { if (active) Submit(record); }
++        bool active;
++        Record record;
++    };
++}
+--- /dev/null
++++ b/src/Animation/PoseTrace.cpp
+@@ -0,0 +1,143 @@
++#include "Animation/PoseTrace.h"
++
++#include <atomic>
++#include <chrono>
++#include <fstream>
++#include <thread>
++#include <nlohmann/json.hpp>
++
++extern "C" __declspec(dllexport) const char OSFAnimationPoseDiagnosticBuild[] = "rotation-snap-20261022-v1";
++
++namespace OSF::Animation::PoseTrace
++{
++    namespace
++    {
++        using Clock = std::chrono::steady_clock;
++        constexpr std::size_t kQueueSize = 2048;
++        struct State
++        {
++            std::mutex mutex;
++            std::array<Record, kQueueSize> queue;
++            std::size_t read = 0, write = 0, count = 0;
++            std::atomic<bool> enabled{false};
++            std::atomic<std::uint64_t> attempts{0}, dropped{0};
++            Clock::time_point start = Clock::now();
++            std::filesystem::path binary, status;
++            std::ofstream stream;
++        };
++        // SFSE plugins are process-lifetime. Keep this alive for the detached writer through CRT teardown,
++        // as the existing profiler does; joining a worker under the loader lock is unsafe.
++        std::atomic<State*> g_state{nullptr};
++
++        void WriteStatus(const State& state, std::uint64_t written, std::string_view result)
++        {
++            const nlohmann::json status{
++                {"schema", 1}, {"build", OSFAnimationPoseDiagnosticBuild}, {"recordBytes", sizeof(Record)},
++                {"maxRecords", kMaxRecords}, {"written", written}, {"attempts", state.attempts.load()},
++                {"dropped", state.dropped.load()}, {"result", result}, {"binary", state.binary.string()},
++                {"jointNames", kJoints}, {"capture", {"not-reached", "same-revision", "binding-carry", "probe-gated", "captured", "unavailable"}},
++                {"matrixOrder", "input,previousBase,usedBase,authored,output"},
++                {"recordFlags", "probe-valid=1,probe-equal=2,base-valid-before=4,evaluated-binding=8,base-valid-after=16,root-present=32,anchored=64"},
++                {"mask", "1=upperBody,2=rightArm,3=other partial mask"},
++                {"status", "0=entered but no usable sampled pose,1=sampled,2=completed stamp"}
++            };
++            std::ofstream file(state.status, std::ios::trunc);
++            file << status.dump(2);
++        }
++
++        void Write(State& state) noexcept
++        {
++            std::uint64_t written = 0;
++            try {
++                // Allocate the batch on the writer, never on an animation worker.
++                auto batch = std::make_unique<std::array<Record, 128>>();
++                auto nextStatus = Clock::now();
++                while (written < kMaxRecords) {
++                    std::size_t count = 0;
++                    {
++                        std::lock_guard lock(state.mutex);
++                        count = std::min({state.count, batch->size(), static_cast<std::size_t>(kMaxRecords - written)});
++                        for (std::size_t i = 0; i < count; ++i) {
++                            (*batch)[i] = state.queue[state.read];
++                            state.read = (state.read + 1) % kQueueSize;
++                        }
++                        state.count -= count;
++                    }
++                    if (count) {
++                        state.stream.write(reinterpret_cast<const char*>(batch->data()), count * sizeof(Record));
++                        state.stream.flush();
++                        if (!state.stream) throw std::runtime_error("pose trace write failed");
++                        written += count;
++                    }
++                    if (Clock::now() >= nextStatus) {
++                        WriteStatus(state, written, "capturing");
++                        nextStatus = Clock::now() + std::chrono::seconds(1);
++                    }
++                    if (!count) std::this_thread::sleep_for(std::chrono::milliseconds(100));
++                }
++                state.enabled.store(false, std::memory_order_release);
++                state.stream.close();
++                WriteStatus(state, written, "record-limit");
++                REX::INFO("[Anim] pose diagnostic reached its {}-record limit: {}", kMaxRecords, state.binary.string());
++            } catch (const std::exception& error) {
++                state.enabled.store(false, std::memory_order_release);
++                state.stream.close();
++                try { WriteStatus(state, written, error.what()); } catch (...) {}
++                REX::ERROR("[Anim] pose diagnostic stopped: {}", error.what());
++            } catch (...) {
++                state.enabled.store(false, std::memory_order_release);
++            }
++        }
++    }
++
++    void Initialize() noexcept
++    {
++        if (g_state.load()) return;
++        try {
++            const auto logs = SFSE::log::log_directory();
++            if (!logs) throw std::runtime_error("SFSE log directory unavailable");
++            auto state = std::make_unique<State>();
++            const auto dir = *logs / "OSF Animation Pose Trace";
++            std::filesystem::create_directories(dir);
++            const auto stamp = std::chrono::duration_cast<std::chrono::microseconds>(
++                std::chrono::system_clock::now().time_since_epoch()).count();
++            const auto stem = "pose-" + std::to_string(stamp);
++            state->binary = dir / (stem + ".bin");
++            state->status = dir / (stem + ".json");
++            state->stream.open(state->binary, std::ios::binary | std::ios::trunc);
++            if (!state->stream) throw std::runtime_error("cannot open pose trace");
++            WriteStatus(*state, 0, "armed");
++            auto* raw = state.release();
++            g_state.store(raw, std::memory_order_release);
++            std::thread([raw] { Write(*raw); }).detach();
++            raw->enabled.store(true, std::memory_order_release);
++            REX::INFO("[Anim] POSE DIAGNOSTIC {} armed for player partial-body playback; max {} records, output {}",
++                OSFAnimationPoseDiagnosticBuild, kMaxRecords, raw->binary.string());
++        } catch (const std::exception& error) {
++            if (auto* state = g_state.load()) state->enabled.store(false);
++            REX::ERROR("[Anim] pose diagnostic initialization failed: {}", error.what());
++        } catch (...) {}
++    }
++
++    bool Enabled() noexcept
++    {
++        const auto* state = g_state.load(std::memory_order_acquire);
++        return state && state->enabled.load(std::memory_order_acquire);
++    }
++
++    void Submit(Record& record) noexcept
++    {
++        auto* state = g_state.load(std::memory_order_acquire);
++        if (!state || !state->enabled.load(std::memory_order_acquire)) return;
++        record.sequence = state->attempts.fetch_add(1, std::memory_order_relaxed) + 1;
++        record.microseconds = std::chrono::duration_cast<std::chrono::microseconds>(Clock::now() - state->start).count();
++        std::unique_lock lock(state->mutex, std::try_to_lock);
++        if (!lock || state->count == kQueueSize) {
++            state->dropped.fetch_add(1, std::memory_order_relaxed);
++            return;
++        }
++        state->queue[state->write] = record;
++        state->write = (state->write + 1) % kQueueSize;
++        ++state->count;
++    }
++}
