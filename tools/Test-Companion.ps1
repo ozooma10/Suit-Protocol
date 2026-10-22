@@ -59,7 +59,12 @@ try {
             Write-JsonFile (Join-Path $script:ProfileRoot '.osf-test-harness.json') @{harnessRoot=$script:HarnessRoot; sourceProfile='Default'}
             $lines = @(Get-Content -LiteralPath (Join-Path $sourceProfile 'modlist.txt'))
             $disabled = @('OSF Test Harness','OSF Testing - Auto Load','Auto Load')
-            $lines = @($lines | ForEach-Object { if ($_.StartsWith('+') -and $_.Substring(1) -in $disabled) { '-' + $_.Substring(1) } else { $_ } })
+            $required = @('Suit Protocol','OSF Animation')
+            $lines = @($lines | ForEach-Object {
+                if ($_.StartsWith('+') -and $_.Substring(1) -in $disabled) { '-' + $_.Substring(1) }
+                elseif ($_.StartsWith('-') -and $_.Substring(1) -in $required) { '+' + $_.Substring(1) }
+                else { $_ }
+            })
             $lines = @(@($outputName, $script:HarnessModName, $script:AutoLoadModName) | ForEach-Object { '+' + $_ }) + $lines
             [IO.File]::WriteAllLines((Join-Path $script:ProfileRoot 'modlist.txt'), $lines)
             Copy-Tree (Join-Path $script:ModRoot 'Auto Load') (Join-Path $script:ModRoot $script:AutoLoadModName)
@@ -145,6 +150,9 @@ try {
             Set-IniValue $settings 'custom_overwrites' ($script:Config.Executable.Replace(' ', '%20')) $outputName
             $relative = [IO.Path]::GetRelativePath($script:GameDocuments, $script:SaveRoot) + '\'
             foreach ($ini in @('Starfield.ini','StarfieldCustom.ini')) { Set-IniValue (Join-Path $script:ProfileRoot $ini) 'General' 'sLocalSavePath' $relative }
+            if ($Automatic) {
+                foreach ($key in @('bEnableLogging','bEnableTrace')) { Set-IniValue (Join-Path $script:ProfileRoot 'StarfieldCustom.ini') 'Papyrus' $key '1' }
+            }
             foreach ($key in @('bSaveOnPause','bSaveOnTravel','bSaveOnWait','bSaveOnRest')) { Set-IniValue (Join-Path $script:ProfileRoot 'StarfieldPrefs.ini') 'GamePlay' $key '0' }
             Write-JsonFile (Join-Path $script:Run.path 'payload.json') @(@{path=$dll; sha256=(Get-FileHash -LiteralPath $dll).Hash}, @{path=(Join-Path $scripts 'SuitProtocolCompanionTest.pex'); sha256=(Get-FileHash -LiteralPath (Join-Path $scripts 'SuitProtocolCompanionTest.pex')).Hash})
             Write-JsonFile $metadata $script:Run
