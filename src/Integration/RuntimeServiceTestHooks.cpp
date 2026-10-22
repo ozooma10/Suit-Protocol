@@ -3,6 +3,7 @@
 #include "Core/DiagnosticNames.h"
 #include "Integration/CockpitExit.h"
 #include "Util/VerifiedNative.h"
+#include "Util/CellReferences.h"
 
 namespace SuitProtocol
 {
@@ -169,7 +170,7 @@ namespace SuitProtocol
         auto* player = RE::PlayerCharacter::GetSingleton();
         if (!player || !player->parentCell) return;
         if (action == 0) {
-            player->parentCell->ForEachReference([](const RE::NiPointer<RE::TESObjectREFR>& ref) {
+            Util::ForEachLoadedCellReference(player->parentCell, [](const RE::NiPointer<RE::TESObjectREFR>& ref) {
                 const auto base = ref->GetBaseObject();
                 if (base && base->Is(RE::FormType::kFURN)) REX::INFO("[CockpitTest] furniture={:08X} base={:08X} '{}' pos={},{},{}",
                     ref->formID, base->formID, base->GetFormEditorID(), ref->data.location.x, ref->data.location.y, ref->data.location.z);
