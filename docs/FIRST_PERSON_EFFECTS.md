@@ -1,0 +1,100 @@
+# First-person equip/unequip effect investigation
+
+2026-10-22. Recommendation only; no new product implementation. This supersedes
+the earlier sustained inside-helmet proposal. The requested effect belongs to
+putting the helmet on or taking it off. Nothing should remain while it is worn.
+
+## Recommendation
+
+Prototype a **brief, faint cool-colour pulse at helmet contact**, synchronized
+with the existing latch/hiss. Use the release contact and tail for removal,
+with a shorter or weaker pulse. Start around image-space strength 0.04–0.08
+and a total duration of 0.15–0.25 seconds, then judge the actual combined motion
+and sound. These are tuning targets, not accepted settings.
+
+The view must return completely to normal after each action. No overlay,
+helmet rim, persistent tint, reflections, fog, vignette, blur, FOV change,
+breathing or periodic enclosed-air clips. Remove the rejected air scheduling
+from the next implementation. Retain committed-state contact routing so the
+Automatic instant swap receives the same action cue; adopting/restoring an
+existing state must remain silent. Suppress the visual accent when a menu,
+loading, aiming or combat makes it distracting; do not delay the vanilla swap.
+
+This is a colour accent, not visible helmet motion. The isolated preview proves
+it can render; it does not prove it will make equipping feel physical. That
+requires a short combined prototype and the user's perceptual acceptance.
+Do not close release gate 1 on the basis of this investigation.
+
+## What was actually tested
+
+A fresh local disposable session, `20261022-220013-243-SuitCompanion`, loaded
+the validated SPCompanionSeed, then QASmoke in first person. It used the installed
+baseline DLL, not a new Suit Protocol implementation. Existing console/native
+commands applied and removed `PhotoMode_BlueCool_IMOD` (`Starfield.esm:001EB726`)
+at strengths 0.04, 0.08 and 0.12. Native `Game.ShakeCamera` was also sampled at
+strengths 0.01 and 0.025, duration 0.18 seconds.
+
+Captured first-person frames show the cool change and restoration, without a
+new border or visible blur. The measured colour intervals lasted approximately
+0.47–0.58 seconds because command dispatch adds latency; a 0.2-second production
+pulse has **not** been tested. A central scene sample returned from RGB
+`194.163, 196.100, 194.971` during the 0.08 sample to approximately
+`194.442, 194.494, 191.621`, matching the neutral baseline. This is restoration
+evidence in one stationary bright room, not a readability guarantee.
+
+The native shake visibly moves the first-person view. It is an impulse, not a
+controlled downward dip, and can read as an impact or recoil. Cut it from this
+recommendation: moving the view risks aim and comfort for little added clarity.
+The scene's `camera: none` did not prevent these independently requested native
+effects; this does not qualify simultaneous animation/camera interaction.
+
+Evidence is under
+`build/companion-acceptance/artifacts/20261022-220013-243-SuitCompanion/`:
+
+- `180345378-transient-effects-preview.json` and its log;
+- `recordings/180345378-transient-effects-preview/`: timestamped raw frames,
+  `probe-marks.json`, `scene-rgb.json`, `contact-sheet.png`, and
+  `cool-pulse-preview.png` (animated PNG extracted from the recording);
+- the probe source is `build/first-person-investigation/Run-EffectsPreview.ps1`.
+
+The modifier was removed before normal owned-session shutdown. The harness
+cleaned the temporary profile/mods. The normal installation was not replaced.
+No new DLL, ESM, Papyrus script or native offset was introduced.
+
+## Feasibility and limits
+
+The installed master's 190 IMAD records were inspected read-only with xDump.
+The selected record overrides the cinematic colour-grading texture with
+`Effects\LUTs\Photomode_Cool.dds`; it has no authored blur/DOF curve or timed
+envelope. Blink, bash/impact and several ship effects contain blur or other
+stronger changes and were rejected. Names alone were not treated as proof.
+The dump is `build/first-person-investigation/imad-only.txt`.
+
+Starfield's record format uses reflected data; see the primary
+[xEdit IMAD definition](https://github.com/TES5Edit/TES5Edit/blob/dev-4.1.6/Core/wbDefinitionsSF1.pas)
+and [reflection decoder](https://github.com/TES5Edit/TES5Edit/blob/dev-4.1.6/Core/wbDefinitionsReflection.pas).
+These describe plugin records, not executable memory layouts.
+
+Vanilla [ImageSpaceModifier.psc](../../PapyrusSource/ImageSpaceModifier.psc)
+exposes strength-controlled `Apply` and `Remove`. Its `ApplyCrossFade` replaces
+the previous modifier in a shared cross-fade chain; `RemoveCrossFade` removes
+whatever is on that chain. **Do not use that chain as a private helmet effect.**
+Direct apply/remove worked in this fixture, but removing a shared vanilla form
+could affect another caller using the same form. Repeated-Apply strength
+updates, smooth private fading, and private runtime form creation are unproven.
+No dedicated authored form can ship while retaining the current no-ESM package.
+
+OSF's current camera service provides orbit/third-person mechanisms, not a
+first-person dip or an owned image-space pulse. Vanilla
+[Game.psc](../../PapyrusSource/Game.psc) exposes the sampled shake, but a service
+version change alone does not solve effect ownership or produce a controlled nod.
+
+Before shipping, prove a private application/cleanup path, or abandon this
+vanilla-form reuse. Check interruption, rapid reversals, load/menu/POV changes,
+and interference with photo-mode and other image-space effects. Then check dark
+interiors, bright exteriors, moving/aiming targets and the real animated and
+instant state transitions. Even a faint colour change can alter readability;
+absence of an overlay does not automatically satisfy no gameplay stakes.
+
+No C++ tests or build were rerun for this documentation-only investigation.
+Earlier prototype test/build results do not qualify this unimplemented effect.

@@ -132,33 +132,27 @@ listed against the pillars it has to respect.
 
 ### 1. Ship the first-person layer. This is the single highest-value change.
 
-**Product acceptance update, 2026-10-22:** the private audio-only candidate was
-rejected. Spaced air clips, state-driven contacts and a release tail did not
-deliver the intended inside-helmet feeling. Do not market that prototype as a
-completed layer or treat release gate 1 as met. The muffle/visor/camera package
-below is a proposal, not a shipped capability; no genuine world filtering has
-been implemented. The release remains the intended emotional peak, but its
-effectiveness has not been accepted. See [recorded results](FIRST_PERSON_VALIDATION.md).
+**Product direction and acceptance update, 2026-10-22:** the private audio-only
+candidate was rejected as random sound without a convincing action. The user
+has since clarified the scope: make equip and unequip feel physical, with no
+overlay or ongoing wearing-helmet effect. Do not market the prototype as a
+completed layer or treat release gate 1 as met. See the
+[recorded results](FIRST_PERSON_VALIDATION.md).
 
-Most Starfield players play in first person. Every visible output of this mod
-today is third person. That is the difference between a mod that
-screenshot-takers love and a mod that *everybody feels*, and plausibly an order
-of magnitude in reach.
+The third-person animation is invisible to a first-person player, so the same
+seal/release beat needs a perceptible action cue in that view. The recommendation
+is a brief, faint colour pulse synchronized with the contact sounds and release
+tail, returning completely to normal after each action. It requires no visible
+first-person arms. A vanilla colour pulse has been previewed in game, but its
+integration and combined feel are not implemented or accepted; see the
+[investigation](FIRST_PERSON_EFFECTS.md).
 
-DESIGN.md already scopes the cheap version, and correctly notes it needs no
-animation and no first-person skeleton support:
-
-- seal and release sounds;
-- a short audio muffle while sealed, lifted on removal;
-- a faint visor frame or breath fog fading in on seal and out on release;
-- a small camera dip during the motion.
-
-That package is, by itself, a complete and marketable mod for the first-person
-player. The muffle is the part people write comments about: it makes the inside
-of the helmet a different acoustic space, so the threshold fantasy lands without
-a single visible arm. It is now release gate 1 in
-[DESIGN.md](DESIGN.md#roadmap). It also gives the trailer its only possible
-first-person shot.
+Remove the earlier promise of a muffle, visor frame, breath fog and suit fans.
+There should be no ongoing audiovisual helmet layer. Release remains the
+intended emotional peak, carried by the removal action and sound rather than
+a change to the game's world mix. The first-person action remains release gate
+1 in [DESIGN.md](DESIGN.md#roadmap), and any trailer shot must show the actual
+accepted implementation.
 
 ### 2. Treat the hip helmet and the dialogue pose as the headline features.
 
@@ -222,18 +216,19 @@ Hiss-clunk. Hard cut to black on the clunk. Five seconds, no words, and the
 audience already knows what the mod is.
 
 **0:05–0:12 — Out.** The airlock cycles. Light turns from warm interior to hard
-exterior white. Wide: the character steps onto bare ground. The audio world flips
-— muffle in, breath, suit fans. Music enters on one low sustained note.
+exterior white. Wide: the character steps onto bare ground. Let the seal contact
+finish; retain the game's ambient sound. Music enters on one low sustained note.
 
 **0:13–0:22 — Vacuum.** Two or three short shots working or walking outside,
 sealed. Purpose is contrast only: out here the helmet is always on. Keep it
 brief; this is the trough.
 
 **0:23–0:33 — Home.** Approach a habitat door, interior. The character keeps
-walking and the helmet comes off into the hand one-handed, stride unbroken. The
-muffle lifts and the room opens up — **drop the music entirely for one full
-second here.** This is the emotional peak of the piece and it is carried by
-sound, not picture. Then the helmet drops to the hip.
+walking and the helmet comes off into the hand one-handed, stride unbroken.
+The release sound ends in the room's natural ambience — **drop the music entirely
+for one full second here.** This is the intended emotional peak. Use the actual
+accepted removal sound; do not manufacture a world-muffle transition in the edit.
+Then the helmet drops to the hip.
 
 **0:34–0:44 — Human.** Sarah is in the room, her own helmet under her arm.
 Dialogue camera. They talk. Hold it. Two people in a room holding their helmets,
@@ -267,7 +262,7 @@ URL.
   reshot, not fixed in the edit.
 - **Shot in third person, played in first.** Say so in the video description.
   Earning a download by implying first-person arms would cost more than it gains
-  — which is another argument for shipping the first-person audio layer first, so
+  — which is another argument for shipping the first-person action effects first, so
   the description has something to offer that player.
 - HUD off, consistent time of day, letterbox. Cheap cohesion.
 

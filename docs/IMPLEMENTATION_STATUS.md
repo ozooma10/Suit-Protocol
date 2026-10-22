@@ -86,7 +86,10 @@ met. Gate rationale and ordering are in [DESIGN.md](DESIGN.md#roadmap).
    and a release tail. It builds and passes 166 C++ tests, but the user rejected
    the live result as random sound without a convincing first-person effect.
    The prototype remains in source; the normal installation was not replaced.
-   A sustained sealed-state experience needs a new recommendation. No world
+   The revised scope is transient equip/unequip effects only, with no overlay
+   or ongoing helmet effect. A faint colour pulse was previewed using vanilla
+   commands; it is recommended for a prototype, not implemented or accepted.
+   See the [investigation](FIRST_PERSON_EFFECTS.md). No world
    muffle, visor or camera effect is implemented. See
    [first-person evidence](FIRST_PERSON_VALIDATION.md) for captures and limits.
 2. **Fresh in-game visual acceptance — outstanding.** Rear-view clearance for

@@ -99,28 +99,31 @@ same breathable cell are staggered by two seconds. See
 
 ## First person
 
-**2026-10-22 acceptance update:** the approved audio-only prototype in `a64bee9`
-was rejected during its private game test. Spaced enclosed-air clips read as
-random sound, not as being inside a helmet. State-driven contacts and a release
-tail alone do not close this gate. The requirements below remain design goals,
-not delivered features. Reassess a sustained sealed-state effect before further
-implementation; additive air must not be described as filtering the world.
-Any visual obstruction must also pass the no-gameplay-stakes pillar.
+**2026-10-22 direction:** equip and unequip must feel like actions in first
+person. The user explicitly wants no overlay or ongoing experience of wearing
+a helmet. Nothing should persist after either transition. This supersedes the
+earlier sealed muffle, visor frame and breath-fog proposal.
+
+The audio-only prototype in `a64bee9` was rejected during its private game test:
+spaced enclosed-air clips read as random sound. State-driven contacts and a
+release tail alone do not close this gate. The prototype remains in source;
+its recurring air clips should be removed in the next approved implementation.
 See [first-person validation](FIRST_PERSON_VALIDATION.md).
 
-The first-person layer is a release gate. Every visible output of the mod today
-is third person, while most players play in first person, so without this layer
-the fantasy reaches a minority of the audience and the mod reads as a screenshot
-tool. The layer below carries the fantasy from inside the helmet, needs no
-animation and no first-person skeleton support, and is not implemented:
+The first-person layer remains release gate 1 because the helmet motion needs
+to register for players who cannot see the third-person animation. The current
+recommendation is a brief, faint colour pulse at seal/release contact, paired
+with the latch/hiss and release tail. The view then returns completely to normal.
+It needs no helmet overlay or first-person arms. A vanilla colour effect has
+been previewed in first person, but integration, ownership/cleanup, readability
+and the combined action's feel remain unverified. This is a recommendation,
+not a shipped or accepted effect; see the [investigation](FIRST_PERSON_EFFECTS.md).
 
-- seal and release sounds;
-- a short audio muffle while sealed, lifted on removal;
-- a faint visor frame or breath fog that fades in when sealed and out when open;
-- a small camera dip during the motion.
-
-The muffle does the most work: it makes the inside of the helmet a different
-acoustic space, which is what lands the threshold beat with no visible arms.
+No fog, blur, vignette, persistent tint or FOV change belongs in this layer.
+The sampled native camera shake was rejected as an uncontrolled impact-like
+motion. Even brief colour changes must preserve readability and the
+no-gameplay-stakes pillar. Effects follow committed presentation changes,
+including the instant fallback; restoring an existing state creates no action.
 
 Arm animation in first person is a separate, later question. It depends on
 whether OSF Animation can play upper-body scenes on the first-person skeleton.
@@ -135,10 +138,10 @@ approach sealing, airlock cycles and cockpit exposure handling.
 
 Release gates. Both must be met before a public release:
 
-1. **The first-person audio/visor layer.** Seal and release sounds, the sealed
-   audio muffle, the visor frame or breath fog fade, and the camera dip. See
+1. **First-person equip/unequip effects.** Committed seal/release contacts and a
+   brief unobstructive visual accent, with nothing persistent while sealed. See
    [first person](#first-person) for why this gates release rather than
-   following it. Not implemented.
+   following it. Audio prototype rejected; visual recommendation not implemented.
 2. **Fresh visual acceptance** of runtime fitting and natural movement/controller
    feel, including continuous motion through arrival/departure and interruption.
    A presentation mod's reputation is set by its worst observed frame, so this

@@ -1,5 +1,12 @@
 # First-person validation
 
+## Revised direction — 2026-10-22
+
+The user now requests equip/unequip effects only, with no overlay or persistent
+wearing-helmet effect. The [transient-effect investigation](FIRST_PERSON_EFFECTS.md)
+records a separate vanilla colour-pulse/camera preview. It is not an implemented
+Suit Protocol feature and does not supersede the rejection below.
+
 ## Rejected candidate — 2026-10-22
 
 Commit `a64bee9` builds state-driven contacts, finite enclosed-air clips and a
@@ -7,7 +14,7 @@ first-person release tail. Production build and all 166 C++ tests pass. Those
 checks do **not** establish a successful first-person experience.
 
 The user rejected the live presentation: it reads as a random sound with no
-other effect. The spaced-air approach does not convey a sustained sealed state.
+other effect. The spaced-air approach was not accepted as a physical action cue.
 Release gate 1 remains open. This prototype is retained in source for review;
 it was staged only in a disposable profile, not installed normally.
 
