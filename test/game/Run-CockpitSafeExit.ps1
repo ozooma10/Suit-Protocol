@@ -1,5 +1,6 @@
 #requires -Version 7.2
-param([Parameter(Mandatory)][uint32]$Seat, [ValidateSet('Breathable','Docked')][string]$Check='Breathable')
+param([Parameter(Mandatory)][uint32]$Seat, [ValidateSet('Breathable','Docked')][string]$Check='Breathable',
+ [ValidateRange(1,4294967295)][uint32]$ExpectedDockedCell=0x1285B)
 $ErrorActionPreference='Stop'
 $papyrusSeat=[BitConverter]::ToInt32([BitConverter]::GetBytes($Seat),0)
 $repo=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..'))
@@ -8,7 +9,7 @@ $lock=[IO.File]::Open((Join-Path $script:HarnessRoot 'state/runner.lock'),'OpenO
 $log=Join-Path $script:Run.logs 'Suit Protocol.log'
 $pap=Join-Path $script:GameDocuments 'Logs/Script/Papyrus.0.log'
 $attempt=Get-Date -Format 'HHmmss'
-$result=@{outcome='running';seat=$Seat;check=$Check;checks=@()}
+$result=@{outcome='running';seat=$Seat;check=$Check;expectedDockedCell=$ExpectedDockedCell;checks=@()}
 function Since([string]$file,[int]$n) {@(Get-Content $file|Select-Object -Skip $n)-join "`n"}
 function Command([string]$s) {
  $null=Wait-Observed 'fresh background ship fixture' {Get-GameState} {param($v) $v.loaded -and !$v.snapshotStale} 30
@@ -58,13 +59,13 @@ try {
  Command 'cgf "SuitProtocolCockpitTest.Dispatch" 1'
  $null=Wait-Observed 'Exit Ship event handled without exposure anticipation' {Since $log $n} {param($s) $s -match '\[Cockpit\] Exit Ship accepted=false current=true'} 15
  $null=Wait-Observed 'real destination arrival' {Get-GameState} {param($s) $s.loaded -and !$s.snapshotStale -and $s.cellFormId -ne $source} 30
- if($Check -eq 'Docked' -and (Get-GameState).cellFormId -ne 75867){throw 'Docked Exit Ship did not arrive inside the Eye (0001285B).'}
+ if($Check -eq 'Docked' -and (Get-GameState).cellFormId -ne $ExpectedDockedCell){throw 'Docked Exit Ship did not arrive in the explicitly expected station cell.'}
  $null=Unsealed
  $null=Wait-Observed 'safe arrival with fade complete' {Dump} {param($s)
   # Stations have no planet atmosphere. The docked path intentionally leaves
   # destination anticipation unresolved and follows the actor's native policy.
   $safe=if($Check -eq 'Breathable'){$s -match 'environment=BREATHABLE'}else{
-   $s -match "cell=0001285B 'ssTheEyeInt'" -and $s -match 'interior=true exterior=false' -and
+   $s -match ('cell='+('{0:X8}' -f $ExpectedDockedCell)+' ') -and $s -match 'interior=true exterior=false' -and
    $s -match 'policy=UNSEALED canHide=true forceHide=false' -and $s -notmatch 'environment=EXPOSED'
   }
   $safe -and $s -match 'availability=AVAILABLE blocker=NONE'

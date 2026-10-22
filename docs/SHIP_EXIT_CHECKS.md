@@ -63,6 +63,40 @@ MO2 was reopened, and its modlist/settings hashes were preserved. No runtime
 change, rebuild or redeployment was needed. Structured results, logs, captures,
 payload identity and `production-verification.json` remain in the run folder.
 
+## Additional station: The Den (2026-10-21, 23:28 EDT)
+
+Run `20261022-031624-284-SuitCompanion` passed six checks at The Den:
+
+- `232401-cockpit-Docked.json`: seated idle and actual cockpit Exit Ship keep
+  both player and Sarah unsealed.
+- `232720-safe-hatch-Docked.json`: a clear approach while facing away arms the
+  docking hatch without sealing; reload before travel clears intent; actual
+  hatch travel keeps both actors unsealed; reload after arrival restores them
+  unsealed in the station.
+
+The private setup loaded station ship `002AB7CF` in encounter `00214664` and
+used vanilla `InstantDock`, which returned true. The Frontier reported docked,
+not landed. Its inspected docking hatch `0427D810` led from cabin `04100136`
+to `StationTheDen` (`002AB8F0`); cockpit travel reached that same cell. No
+environment override was used. The reusable cockpit runner now accepts an
+explicit station cell, retaining the Eye as its default.
+
+All three captures were inspected. Arrival and post-reload images show the
+bareheaded player in The Den; Sarah is outside their framing. The cockpit
+image shows the docked menu without visible actor heads. Those companion and
+seated helmet results therefore rely on native state. Commands used the native
+background mailbox, with no physical input or focus command. Startup was in
+the foreground, so this does not establish focus-preserving startup.
+
+The guarded DLL was
+`D53F5BF558E8D9F9201ED494D3C9226161140EFBF97DB79F0577E3638F03522D`.
+No production behavior change was needed. The run also retains an invalid
+scene-failure stimulus (explicit OSF cancellation reports success), separately
+from these passing station assertions. Setup initially waited on a harness
+menu list that omits TakeoffMenu; native Get Up dispatch and a furniture sample
+resolved that setup wait. PID `26712` closed normally and all four registered
+temporary MO2 directories were removed without evidence warnings.
+
 ## Earlier landed Frontier acceptance
 
 The existing approach path passed background acceptance at the landed Frontier

@@ -30,9 +30,18 @@ Function LandNewAtlantis() Global
 EndFunction
 
 Function DockTheEye() Global
-    SpaceshipReference station = Game.GetForm(0x12894) as SpaceshipReference
+    DockStation(0x12894)
+EndFunction
+
+; SM020_TheDen reference in scStationTheDen, read from Starfield.esm.
+Function DockTheDen() Global
+    DockStation(0x2AB7CF)
+EndFunction
+
+Function DockStation(int stationID) Global
+    SpaceshipReference station = Game.GetForm(stationID) as SpaceshipReference
     SpaceshipReference home = Game.GetPlayerHomeSpaceShip()
-    ; The station is in scTheEye, not the generic Jemison encounter. Loading
+    ; A station has its own encounter, not the generic planet orbit. Loading
     ; the station interior first makes the real docking target available.
     if home && station && !home.IsDocked()
         Game.GetPlayer().MoveTo(station)
