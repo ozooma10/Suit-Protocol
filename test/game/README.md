@@ -42,6 +42,27 @@ override Suit Protocol's environment. The breathable check requires a positive
 BREATHABLE marker, and the docked check requires real docked/not-landed state
 and arrival in the Eye interior. Test scripts never ship in production.
 
+`Run-SafeShipHatch.ps1 -Door <observed hatch> -ExpectedCell <observed destination>`
+checks real breathable/docked hatch travel with both actors. It verifies the
+current ship is the home ship, the actual teleport destination is accessible,
+and the companion starts loaded in the same cabin. `-Reload` saves/loads on
+both sides and checks ownership without stale departure intent. `-TravelOnly`
+omits the approach assertion explicitly. For approach, supply the inspected
+`-Path startX,startY,endX,endY -Z floorHeight`; `-NativePath` uses the guarded
+frame-drain trajectory when Papyrus position calls arrive too slowly. The start
+must already be within 2 m; paths are limited to 10 m and 1..10 seconds and
+cancel across loading/cell/timing boundaries. Camera direction is left alone
+by the native path; the runner deliberately sets it against the movement.
+`Run-DepartureApproach.ps1` also accepts `-NativePath` for its wall/pass-by checks.
+This requires `-CockpitCandidate`; production builds expose no path native.
+
+Use `SuitProtocolShipTest.DockingDoors` to survey the vanilla docking-door
+collection, rather than selecting an ordinary interior door. After cockpit
+travel and `player.moveto`, inspect furniture occupancy and use native Get Up
+if needed before a hatch check. `CreateRazorleaf` creates a second disposable
+hull; its new-home-ship notice must be observed and acknowledged before waiting
+for the script's final sample. All fixtures and notices remain in the copied save.
+
 For vanilla airlocks, start the private helper with `-Automatic -AirlockCandidate`
 and the explicit cloned-save seed. That switch stages the current local DLL and
 the airlock/native/departure scripts in the owned harness mod; it does not

@@ -230,6 +230,9 @@ namespace SuitProtocol
         // cached evidence exists, so delayed pre-load enqueues go stale.
         if (loading) ResetEnvironmentEvidence();
         else if (sample.probe) UpdateEnvironmentProbe(*sample.probe, sample.identityChanged);
+#ifdef SUIT_PROTOCOL_TEST_HOOKS
+        TickApproachTest(nowSeconds, loading);
+#endif
         ObserveDeparture(nowSeconds, loading);
         ObserveCockpit(nowSeconds, loading);
         m_airlock.Observe(m_evidence.Identity().cellFormID,
@@ -365,6 +368,7 @@ namespace SuitProtocol
         m_followers.Reset();
 #ifdef SUIT_PROTOCOL_TEST_HOOKS
         m_testFollowerUnavailableUntil = 0;
+        m_testApproach.reset();
 #endif
         m_followerActorID.store(0, std::memory_order_release);
         m_companionStagger.Reset();
@@ -467,6 +471,15 @@ namespace SuitProtocol
                         m_companion->TestDelayCleanup(NowSeconds() + value.seconds);
                         REX::INFO("[CompanionTest] cleanup completion delayed for {:.3f}s", value.seconds);
                     }
+                } else if constexpr (std::is_same_v<T, ApproachTestCommand>) {
+                    auto* player = RE::PlayerCharacter::GetSingleton();
+                    const auto finite = [](const RE::NiPoint3& p) { return std::isfinite(p.x) && std::isfinite(p.y) && std::isfinite(p.z); };
+                    if (current && !loading && player && player->parentCell && !m_testApproach &&
+                        finite(value.start) && finite(value.end) && value.seconds >= 1 && value.seconds <= 10 &&
+                        (value.start - player->data.location).Length() <= 2.0F && (value.end - value.start).Length() <= 10.0F) {
+                        m_testApproach = ApproachTestPath{ value, player->parentCell->formID, NowSeconds() };
+                        REX::INFO("[ApproachTest] start cell={:08X} duration={:.3f}s", player->parentCell->formID, value.seconds);
+                    } else REX::WARN("[ApproachTest] rejected invalid, distant, or overlapping path");
                 } else if constexpr (std::is_same_v<T, CockpitTestCommand>) {
                     if (current) {
                         const auto destination = m_runtime->ProbeCockpitDestination();
@@ -790,6 +803,36 @@ namespace SuitProtocol
         // Avoid switching back and forth between adjacent doors at equal range.
         return current.door && current.metres <= nearest.metres + 0.5F ? current : nearest;
     }
+
+#ifdef SUIT_PROTOCOL_TEST_HOOKS
+    void RuntimeService::TickApproachTest(double now, bool loading)
+    {
+        if (!m_testApproach) return;
+        auto* player = RE::PlayerCharacter::GetSingleton();
+        const auto& test = *m_testApproach;
+        const auto elapsed = now - test.startAt;
+        bool has3D = false;
+        if (player) {
+            const auto loaded = player->loadedData.LockRead();
+            has3D = *loaded && (*loaded)->data3D;
+        }
+        // This controls only a short trajectory in an already positioned private
+        // fixture. Loading, another cell or a stalled clock cancels it outright.
+        if (loading || !player || !has3D || !player->parentCell ||
+            player->parentCell->formID != test.cell || elapsed < 0 || elapsed > test.path.seconds + 0.5) {
+            REX::WARN("[ApproachTest] cancelled by world or timing boundary");
+            m_testApproach.reset();
+            return;
+        }
+        const float fraction = std::min(1.0F, static_cast<float>(elapsed / test.path.seconds));
+        player->SetPosition(test.path.start + (test.path.end - test.path.start) * fraction, true);
+        if (fraction >= 1.0F) {
+            REX::INFO("[ApproachTest] done cell={:08X} xyz={:.4f},{:.4f},{:.4f}", test.cell,
+                player->data.location.x, player->data.location.y, player->data.location.z);
+            m_testApproach.reset();
+        }
+    }
+#endif
 
     void RuntimeService::ObserveDeparture(double nowSeconds, bool loading)
     {

@@ -147,6 +147,54 @@ frame drain, reset on load, and are absent from production builds. Vanilla
 follower roles and real destinations still drive the behavior. These checks
 do not prove natural delay frequency, controller input, or rendered appearance.
 
+## Fresh ship and lifecycle regression (2026-10-21)
+
+The same fixed candidate in `20261022-011237-763-SuitCompanion` also passed:
+
+- All eight companion lifecycle assertions (`212156-companion-lifecycle.json`),
+  including unloaded restoration, settings changes during motion, delayed
+  replacement, real door travel and reversal during removal.
+- All nine exposed cockpit assertions (`212614-cockpit-exit.json`), including
+  following and waiting companions, idle/Get Up, instant arrival and return.
+- Both breathable cockpit assertions at New Atlantis (`212810-cockpit-Breathable.json`)
+  and both genuinely docked cockpit assertions at the Eye (`213145-cockpit-Docked.json`).
+- Three breathable hatch travel/reload assertions (`213012-safe-hatch-Breathable.json`)
+  and three docked hatch travel/reload assertions (`213332-safe-hatch-Docked.json`).
+  Both actors remain unsealed before/after actual travel and reload; saved
+  ownership returns without stale departure intent.
+
+The actual docking hatch is `0427D810` in the Frontier cabin, with a teleport
+target of the Eye interior `0001285B`. It comes from the vanilla ship quest's
+docking-door collection. A failed setup correctly refused to test while the
+player still occupied the pilot chair; native Get Up established the standing
+fixture before the passing run. Native `player.moveto` alone does not prove
+that furniture occupancy ended.
+
+The continuous breathable approach attempt `212856-safe-hatch-Breathable.json`
+did not arm and is retained. Its scripted positions arrived in large steps;
+read-only harness snapshots were also roughly a second apart. Suit Protocol's
+profiler separately showed 68,386 ticks in the session, averaging 0.0844 ms,
+so those sampled observations must not be described as rendered frame rate.
+The private test build now supports a bounded frame-drain trajectory, leaving
+production thresholds unchanged. It rejects non-finite/distant/overlapping
+paths, limits length to 10 m and duration to 1..10 s, and cancels on loading,
+world replacement, cell change or a missed endpoint deadline.
+
+New run `20261022-013947-526-SuitCompanion`, guarded DLL
+`578AAFCF0541A7C6EBCE67917440F8D9443504DD0819A152B4D9DDF6B65BEFA1`,
+passed all four breathable hatch assertions (`214130-safe-hatch-Breathable.json`):
+clear approach with camera facing away arms without sealing, then real travel
+and reload on both sides preserve both actors unsealed. Only private test
+instrumentation differs from the preceding candidate. These are scripted
+geometry/native-state checks, not physical locomotion or full visual acceptance.
+
+The same run passed all four Cydonia geometry controls in
+`214253-departure-approach.json`: no-aim exposed approach seals, a clear lateral
+pass-by does not arm or seal, a real wall blocks an earned approach, and removing
+that wall restores no-aim sealing. Sarah is disabled only in this isolated
+geometry case to exclude actor obstruction; companion-enabled travel is checked
+separately above. The temporary wall is removed by its recorded reference.
+
 ## Offline save/load and companion cleanup review (2026-10-21)
 
 Follow-up source review found a second gap at cleanup completion: the runtime

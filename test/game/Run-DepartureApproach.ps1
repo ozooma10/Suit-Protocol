@@ -1,5 +1,5 @@
 #requires -Version 7.2
-param([ValidateSet('Control','PassBy','Wall','All')][string]$Check='All')
+param([ValidateSet('Control','PassBy','Wall','All')][string]$Check='All',[switch]$NativePath)
 $ErrorActionPreference='Stop'
 $repo=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..'))
 $null=. (Join-Path $repo 'tools/Test-Companion.ps1') -Action Status
@@ -7,7 +7,7 @@ $lock=[IO.File]::Open((Join-Path $script:HarnessRoot 'state/runner.lock'),'OpenO
 $log=Join-Path $script:Run.logs 'Suit Protocol.log'
 $pap=Join-Path $script:GameDocuments 'Logs/Script/Papyrus.0.log'
 $attempt=Get-Date -Format 'HHmmss'
-$result=@{outcome='running';check=$Check;checks=@();paths=@();wall=0}
+$result=@{outcome='running';check=$Check;nativePath=[bool]$NativePath;checks=@();paths=@();wall=0}
 function Command([string]$s) {
  $null=Wait-Observed 'fresh gameplay before departure check' {Get-GameState} {param($v) $v.loaded -and -not $v.snapshotStale -and $v.menus.Count -eq 0} 40
  $null=Invoke-ConsoleCommand $s
@@ -36,13 +36,19 @@ function Clearance([string]$label) {
 }
 function Path([string]$label,[string]$xy) {
  $n=@(Get-Content $pap).Count
- Command ('cgf "SuitProtocolApproachProbe.Path" '+$xy+' -20.9895 3.5 "'+$label+'"')
+ $line=@(Get-Content $log).Count
+ if($NativePath){Command ('cgf "SuitProtocolCockpitTest.Path" '+$xy+' -20.9895 3.5')}
+ else{Command ('cgf "SuitProtocolApproachProbe.Path" '+$xy+' -20.9895 3.5 "'+$label+'"')}
  $timer=[Diagnostics.Stopwatch]::StartNew(); $samples=@()
  do {
   $state=Get-GameState
   $samples+=@{elapsed=$timer.Elapsed.TotalSeconds;state=$state}
   if (-not $state.snapshotStale) {Command 'cgf "SuitProtocolNative.DebugDumpProtocol"'}
-  if ((Since $pap $n) -match ('\[SuitPath\] done='+[regex]::Escape($label))) {break}
+  if($NativePath){
+   $progress=Since $log $line
+   if($progress -match '\[ApproachTest\] (rejected|cancelled)'){throw 'Native fixture path rejected or cancelled.'}
+   if($progress -match '\[ApproachTest\] done'){break}
+  } elseif ((Since $pap $n) -match ('\[SuitPath\] done='+[regex]::Escape($label))) {break}
   if($timer.Elapsed.TotalSeconds -gt 20){throw ('Path timed out: '+$label)}
   Start-Sleep -Milliseconds 150
  } while($true)

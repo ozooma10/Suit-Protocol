@@ -9,6 +9,10 @@ Function DelayFollowerReports(float seconds) Global Native
 ; Holds completion after a real release request, to exercise an asynchronous gap.
 Function DelayCleanup(float seconds) Global Native
 
+; Short fixture trajectory on the verified frame drain; camera is unchanged.
+; Start must be within 2 m, length <= 10 m, duration 1..10 s. Reset on load.
+Function Path(float x0, float y0, float x1, float y1, float z, float seconds) Global Native
+
 Function Sit(int furnitureID) Global
     ObjectReference seat = Game.GetForm(furnitureID) as ObjectReference
     if seat
