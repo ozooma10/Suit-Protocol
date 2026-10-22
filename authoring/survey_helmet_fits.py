@@ -338,7 +338,7 @@ def worn_shell(model):
     return candidates
 
 
-def fit_pair(ground_model, worn_model, tolerance, reference=None):
+def fit_pair(ground_model, worn_model, tolerance, reference=None, *, exact_only=False):
     candidates = worn_shell(worn_model)
     count, worn, selected = candidates[0]
     skin = worn["head"]["matrix"]
@@ -359,6 +359,8 @@ def fit_pair(ground_model, worn_model, tolerance, reference=None):
         ground, fit, distance = best
         result.update(method="exact", init="vertex-correspondence")
     else:
+        if exact_only:
+            raise ValueError("no exact vertex-correspondence fit within tolerance; manual geometry review required")
         if best is not None:
             result["exactAttemptResidualMm"] = float(best[2].max() * 1000)
         same = [g for g in grounds if g["matPath"] and g["matPath"] == worn["matPath"]]
