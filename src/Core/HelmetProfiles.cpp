@@ -78,14 +78,6 @@ namespace SuitProtocol
             return true;
         }
 
-        std::string LegacyStowNode(std::string_view value)
-        {
-            if (value == "boostpack_right") return "C_BackPack";
-            if (value == "hip_right") return "C_Hips";
-            if (value == "actor_root") return "$ActorRoot";
-            return std::string{ value };
-        }
-
         // Every placement field, shared by a `profiles[]` entry and by the root
         // `default` block: the two carry identical geometry and only `form` is
         // entry-only. out arrives pre-seeded, so an absent key keeps its value.
@@ -101,11 +93,6 @@ namespace SuitProtocol
                 out.kind = static_cast<HelmetProfileKind>(found - kKindNames.begin());
             }
 
-            // Schema-1 legacy fields describe the stowed transform.
-            if (const auto it = value.find("stow"); it != value.end() && it->is_string()) {
-                out.stow.node = LegacyStowNode(it->get_ref<const std::string&>());
-            }
-            if (!ReadTransform(value, out.stow, "", error)) return false;
             if (const auto it = value.find("stowAttachment"); it != value.end() && !ReadAttachment(*it, out.stow, error)) return false;
             if (const auto it = value.find("handoffAttachment"); it != value.end() && !ReadAttachment(*it, out.handoff, error)) return false;
             return ReadMilliseconds(value, "handoffHoldMs", out.handoffHoldMs, error) &&

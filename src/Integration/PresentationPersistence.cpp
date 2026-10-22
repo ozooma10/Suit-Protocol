@@ -34,7 +34,6 @@ namespace SuitProtocol::PresentationPersistence
             .save = [](void*, OSFRecordWriterV1* writer) -> std::uint8_t {
                 PresentationState::Snapshot saved;
                 { std::scoped_lock lock{ g_lock }; saved = g_state.Save(); }
-                // Keep the existing player record byte-compatible.
                 if (!writer->OpenRecord(writer, kRecord, 1) || !writer->WriteRecordData(writer, &saved.player, sizeof(saved.player))) return 0;
                 if (!saved.companionForm) return 1;
                 const std::uint32_t companion[]{ saved.companionForm, saved.companion, saved.companionAutomatic ? 1U : 0U };
@@ -52,11 +51,10 @@ namespace SuitProtocol::PresentationPersistence
                         playerSeen = true;
                     } else if (type == kCompanion) {
                         std::uint32_t companion[3]{};
-                        const auto bytes = version == 3 ? sizeof(companion) : 2 * sizeof(std::uint32_t);
-                        if (companionSeen || version < 1 || version > 3 || length != bytes ||
-                            reader->ReadRecordData(reader, companion, length) != length || companion[2] > 1 ||
+                        if (companionSeen || version != 3 || length != sizeof(companion) ||
+                            reader->ReadRecordData(reader, companion, sizeof(companion)) != sizeof(companion) || companion[2] > 1 ||
                             !companion[0] || companion[0] == PresentationState::kPlayer ||
-                            (companion[1] & ~(version == 1 ? PresentationState::kPlayerMask : PresentationState::kCompanionMask))) return 0;
+                            (companion[1] & ~PresentationState::kCompanionMask)) return 0;
                         companionSeen = true;
                         std::uint32_t resolved{};
                         if (reader->ResolveFormID(reader, companion[0], &resolved) && resolved && resolved != PresentationState::kPlayer) {

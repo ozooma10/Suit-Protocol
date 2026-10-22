@@ -137,7 +137,7 @@ recomputed. Runtime lookup itself remains path-based and does not hash BA2s;
 rerunning the tool after asset changes is required.
 
 A rejected pair is emitted as `disabled: true`. This suppresses a built-in
-correction for those same paths and the legacy Constellation automatic fallback,
+correction for those same paths,
 so a failed replacer measurement cannot quietly reuse vanilla alignment.
 Automatic mode then uses its existing instant visibility fallback. An exclusion
 is an automatic-fitting decision, not a promise that every manual gesture or

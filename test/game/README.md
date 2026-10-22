@@ -204,8 +204,9 @@ in the current run with `observedSex: 1` and the observed native `sessionId`.
 The scenario checks that evidence belongs to the current session.
 
 Female runs now expect the native selector to return a verified model pair and
-both fitted scenes to apply materials. `-ExpectLegacyFemale` is only for
-reproducing the older rejected-female baseline. A passing state test still
+both fitted scenes to apply materials. `-ExpectUnfittedFemale` is only for
+checking an unfitted female model: Automatic must swap instantly; Manual may
+use the uncorrected animation. A passing state test still
 requires separate rendered geometry/material review.
 
 `Run-HelmetVisibility.ps1 -CasesPath <representatives.json> -Sex female|male`

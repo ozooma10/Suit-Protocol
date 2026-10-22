@@ -46,14 +46,11 @@ namespace SuitProtocol
         bool HasHandoff() const noexcept { return handoff.node == stow.node && (handoffHoldMs > 0 || handoffSettleMs > 0); }
     };
 
-    // Preserve the existing Constellation compatibility fallback. Additional
-    // helmets qualify through an exact ground/worn model match or an explicit
-    // user profile. An explicit unsupported/integrated profile always vetoes.
-    inline constexpr std::uint32_t kDefaultProfileFittedHelmet{ 0x001E2B17 };
-
-    inline bool HasFittedProfile(std::uint32_t formID, const HelmetProfile* explicitProfile, bool verifiedModel = false) noexcept
+    // An explicit profile overrides model coverage, including a veto for
+    // unsupported/integrated helmets. Otherwise require an exact model match.
+    inline bool HasFittedProfile(const HelmetProfile* explicitProfile, bool verifiedModel = false) noexcept
     {
-        return explicitProfile ? explicitProfile->SupportsProxy() : verifiedModel || formID == kDefaultProfileFittedHelmet;
+        return explicitProfile ? explicitProfile->SupportsProxy() : verifiedModel;
     }
 
     class HelmetProfileSet

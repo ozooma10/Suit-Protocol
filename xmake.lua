@@ -91,23 +91,6 @@ target("suit-protocol-deploy")
                 raise("set XSE_SF_MODS_PATH or XSE_SF_GAME_PATH before running the deploy target")
             end
 
-            -- Copy-only deploys do not remove vanished dist files. Clean retired
-            -- bridge and hand-authored scene artifacts explicitly during migration.
-            for _, legacy in ipairs({
-                "Scripts/SuitProtocol_OSFBridge.pex",
-                "Scripts/Source/SuitProtocol_OSFBridge.psc",
-                "OSF/SuitProtocol/suitprotocol.routes.osf.json",
-                "OSF/SuitProtocol/helmet-hold.osf.json",
-                "OSF/SuitProtocol/helmet-model-fits.osf.json",
-                "OSF/SuitProtocol/Animations/helmet_equip.af",
-                "OSF/SuitProtocol/Animations/helmet_unequip.af"
-            }) do
-                local retired = path.join(dataroot, legacy)
-                if os.isfile(retired) then
-                    os.rm(retired)
-                end
-            end
-
             local plugindir = path.join(dataroot, "SFSE", "Plugins")
             for _, source in ipairs({ plugin:targetfile(), plugin:symbolfile() }) do
                 if source and os.isfile(source) then

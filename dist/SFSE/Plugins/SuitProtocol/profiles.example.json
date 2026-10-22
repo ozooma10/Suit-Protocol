@@ -6,7 +6,7 @@
     {
       "form": "ExampleMod.esm|001234",
       "profile": "standard",
-      "stow": "hip_right"
+      "stowAttachment": { "node": "C_Hips" }
     }
   ]
 }

@@ -2479,7 +2479,7 @@ namespace
         CHECK(runtime.stowedHelmetVisible);
     }
 
-    TEST(TestHelmetProfilesLoadLegacyStowPlacement)
+    TEST(TestHelmetProfilesLoadStowAttachment)
     {
         std::istringstream input{ R"json(
         {
@@ -2488,10 +2488,12 @@ namespace
             {
               "form": "Starfield.esm|001234",
               "profile": "oversized",
-              "stow": "boostpack_right",
-              "position": [0.1, 0.2, 0.3],
-              "rotation": [10.0, 20.0, 30.0],
-              "scale": 1.25
+              "stowAttachment": {
+                "node": "C_BackPack",
+                "position": [0.1, 0.2, 0.3],
+                "rotation": [10.0, 20.0, 30.0],
+                "scale": 1.25
+              }
             }
           ]
         })json" };
@@ -2524,7 +2526,7 @@ namespace
         {
           "schema": 1,
           "profiles": [
-            { "form": "Starfield.esm|005678", "stow": "hip_right" }
+            { "form": "Starfield.esm|005678", "stowAttachment": { "node": "C_Hips" } }
           ]
         })json" };
         HelmetProfileSet profiles;
@@ -2710,7 +2712,7 @@ namespace
           },
           "profiles": [
             { "form": "InheritsTheDefault" },
-            { "form": "OverridesOneField", "rotation": [0.0, 0.0, 90.0] }
+            { "form": "OverridesOneField", "stowAttachment": { "rotation": [0.0, 0.0, 90.0] } }
           ]
         })json" };
         HelmetProfileSet profiles;
@@ -4034,7 +4036,7 @@ void Next() { outside(); })test";
         CHECK(store.ClearCompanion(companion, companionEpoch));
         CHECK(!store.Publish(companion, 40, companionEpoch));
         CHECK(store.Save().player == 3);
-        // A legacy player-only save removes the companion without borrowing its bits.
+        // A save with only a player record removes the companion without borrowing its bits.
         store.Load({ .player = 5 });
         CHECK(store.TakeLoaded(0x14, playerBits, playerEpoch) && playerBits == 5);
         CHECK(!store.TakeLoaded(companion, companionBits, companionEpoch));
@@ -4726,15 +4728,14 @@ void Next() { outside(); })test";
     // Waiting cannot fit a helmet, so an unfitted one swaps instantly at once.
     TEST(TestAutomaticWithoutFittedProfileUsesInstantSwap)
     {
-        CHECK(HasFittedProfile(kDefaultProfileFittedHelmet, nullptr));
-        CHECK(!HasFittedProfile(0x00012345, nullptr));
-        CHECK(HasFittedProfile(0x00012345, nullptr, true));
+        CHECK(!HasFittedProfile(nullptr));
+        CHECK(HasFittedProfile(nullptr, true));
         HelmetProfile fitted;
-        CHECK(HasFittedProfile(0x00012345, &fitted));
+        CHECK(HasFittedProfile(&fitted));
         HelmetProfile integrated;
         integrated.kind = HelmetProfileKind::Integrated;
-        CHECK(!HasFittedProfile(kDefaultProfileFittedHelmet, &integrated));
-        CHECK(!HasFittedProfile(0x00012345, &integrated, true));
+        CHECK(!HasFittedProfile(&integrated));
+        CHECK(!HasFittedProfile(&integrated, true));
         CHECK(IsPermanentDeferral(DeferralReason::NoFittedProfile));
 
         for (const bool removal : { true, false }) {

@@ -785,8 +785,7 @@ namespace SuitProtocol
         const auto* fit = ResolveEquippedModelFit();
         if (m_equippedModelFitDisabled) return false;
         const auto it = m_resolvedProfiles.find(helmet->formID);
-        if (it != m_resolvedProfiles.end()) return it->second->SupportsProxy();
-        return helmet->formID == kDefaultProfileFittedHelmet || fit != nullptr;
+        return HasFittedProfile(it != m_resolvedProfiles.end() ? it->second : nullptr, fit != nullptr);
     }
 
     const HelmetModelFit* StarfieldRuntime::ResolveEquippedModelFit() const
@@ -1531,7 +1530,7 @@ namespace SuitProtocol
         LogAttachment("stow node", profile.stow);
         const auto* fit = ResolveEquippedModelFit();
         REX::INFO("[Proxy] model alignment: {}; ground='{}'; explicit hip placement={}",
-            fit ? fit->id : "none (legacy placement)", helmet->worldModels[0].model.c_str(),
+            fit ? fit->id : "none (profile placement)", helmet->worldModels[0].model.c_str(),
             m_resolvedProfiles.contains(helmet->formID));
         for (const auto& entry : helmet->modelArray) {
             if (const auto* addon = entry.armorAddon) {

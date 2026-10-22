@@ -4,7 +4,7 @@ param(
     [Parameter(Mandatory)][string]$CasesPath,
     [ValidateSet('male','female')][string]$Sex = 'male',
     [switch]$Automatic,
-    [switch]$ExpectLegacyFemale,
+    [switch]$ExpectUnfittedFemale,
     [ValidatePattern('^[a-z0-9-]*$')][string]$Tag = '',
     [ValidateRange(0,10)][double]$CaptureSettleSeconds = 0,
     [double]$FrontAngle = 240,
@@ -50,8 +50,8 @@ try {
             Start-Sleep -Milliseconds 200
             $selection = (Since $offset -Lines) -join "`n"
             if ($selection -notmatch ("diagnostic: helmet " + $case.formId + ' ')) { throw 'Requested armor was not observed equipped.' }
-            $fitted = $Sex -eq 'male' -or -not $ExpectLegacyFemale
-            $expectedFit = if ($fitted) { $case.fit } else { 'none \(legacy placement\)' }
+            $fitted = $Sex -eq 'male' -or -not $ExpectUnfittedFemale
+            $expectedFit = if ($fitted) { $case.fit } else { 'none \(profile placement\)' }
             if ($selection -notmatch ("model alignment: " + $expectedFit)) { throw 'Unexpected model-fit selection.' }
             if ($fitted -and $selection -notmatch ('\[HelmetModel\] ARMA .* sex=' + $Sex + ' ')) {
                 throw 'Native model-selection sex does not match the fixture.'
@@ -60,7 +60,7 @@ try {
             $cycleOffset = (Get-LogMark $log)
             if ($Automatic) { Command 'player.setav 000B120B 1' }
             else { Command 'cgf "SuitProtocolNative.ToggleManual"' }
-            if ($fitted -or -not $Automatic -or $case.formId -eq '001E2B17') {
+            if ($fitted -or -not $Automatic) {
                 Start-Sleep -Milliseconds 2200
                 $result.lift = Invoke-Input 'capture' @('--path',(Join-Path $script:Run.path ($name+'-lift.png')),'--frames','3','--interval-ms','300','--timeout-ms','12000')
                 if (-not $result.lift.completed) { throw 'Removal capture incomplete.' }
@@ -79,7 +79,7 @@ try {
                 if ($result.hipGraph -match 'computed proxy from root:') { break }
                 Start-Sleep -Milliseconds 100
             } while ($graphTimer.Elapsed.TotalSeconds -lt 3)
-            if (-not $ExpectLegacyFemale) {
+            if (-not $ExpectUnfittedFemale) {
                 if ($result.hipGraph -notmatch 'proxy=present location=stow desiredVisible=true') { throw 'Stow proxy is missing.' }
                 $actual = [regex]::Match($result.hipGraph, 'transform proxy from root:.* S ([0-9.]+) R')
                 $expected = [regex]::Match($result.hipGraph, 'transform computed proxy from root:.* S ([0-9.]+) R')
@@ -93,7 +93,7 @@ try {
             Command ('player.setangle z ' + $FrontAngle)
             if ($Automatic) { Command 'player.setav 000B120B 0' }
             else { Command 'cgf "SuitProtocolNative.ToggleManual"' }
-            if ($fitted -or -not $Automatic -or $case.formId -eq '001E2B17') {
+            if ($fitted -or -not $Automatic) {
                 Start-Sleep -Milliseconds 2600
                 $result.seat = Invoke-Input 'capture' @('--path',(Join-Path $script:Run.path ($name+'-seat.png')),'--frames','3','--interval-ms','300','--timeout-ms','12000')
                 if (-not $result.seat.completed) { throw 'Equip capture incomplete.' }
@@ -111,12 +111,12 @@ try {
                     $cycle -notmatch 'stowed_to_head' -or $cycle -notmatch ('\[HelmetFit\] scene .* applied ' + $case.fit)) { throw 'Fitted cycle or appearance application missing.' }
             } elseif ($result.appearanceCalls -ne 0 -or $cycle -match '\[HelmetFit\] scene') { throw 'Female guard unexpectedly bypassed.' }
             if ($fitted) { $result.behavior = "verified-$Sex-fitted-animation" }
-            elseif ($Automatic -and $Sex -eq 'female' -and $case.formId -ne '001E2B17') {
+            elseif ($Automatic -and $Sex -eq 'female') {
                 if ($result.sceneStarts -ne 0 -or $result.unsealed -notmatch 'NO_FITTED_PROFILE.*fitted=false') { throw 'Expected unsupported female fallback missing.' }
                 $result.behavior = 'unsupported-female-instant-fallback'
             } elseif ($Sex -eq 'female') {
-                if ($result.sceneStarts -ne 2) { throw 'Expected both legacy removal/equip scenes.' }
-                $result.behavior = 'legacy-uncorrected-animation'
+                if ($result.sceneStarts -ne 2) { throw 'Expected both uncorrected removal/equip scenes.' }
+                $result.behavior = 'uncorrected-animation'
             }
             $result.outcome = 'passed'
             Write-Output "$name $($case.editorId): $($result.behavior); appearances=$($result.appearanceCalls)"
