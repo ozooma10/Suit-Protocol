@@ -16,6 +16,10 @@ test filter during cleanup; product cleanup must remove only its owned instance.
 `Run-FirstPerson.ps1 -Label pulse` records animated first/third-person cycles and
 the real drawn-weapon Automatic timeout, asserting two/zero/one completed pulses.
 Its post-transition recording window includes the entire release composite.
+`Run-HelmetPulseLighting.ps1` extends that QASmoke fixture with recorded instant
+cycles inside the Lodge and outside its actual load door. It checks pulse counts
+and cleanup; review those captures separately because scene motion makes the
+stationary-room pixel equality threshold inappropriate.
 
 Analyze with `python test/game/analyze_helmet_pulse.py <run-directory>` and
 `python test/game/analyze_first_person_audio.py <run-directory> --label <stamp>-pulse`.

@@ -11,7 +11,7 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 
-def analyze(recording):
+def analyze(recording, threshold=0.15):
     metadata = json.loads((recording / "recording.json").read_text(encoding="utf-8-sig"))
     stamps = [json.loads(line) for line in (recording / "video-frames.jsonl").read_text().splitlines()]
     times = np.array([(x["qpc100ns"] - metadata["startQpc100ns"]) / 1e7 for x in stamps])
@@ -23,7 +23,7 @@ def analyze(recording):
     baseline = np.median(rgb[(times > 0.2) & (times < 0.8)], axis=0)
     end = np.median(rgb[times > times[-1] - 0.7], axis=0)
     shift = rgb[:, 2] - rgb[:, 0] - (baseline[2] - baseline[0])
-    active = np.flatnonzero(shift > 0.15)
+    active = np.flatnonzero(shift > threshold)
     groups = np.split(active, np.where(np.diff(active) > 1)[0] + 1) if len(active) else []
     pulses = []
     for group in groups:
@@ -32,7 +32,8 @@ def analyze(recording):
         peak = int(group[np.argmax(shift[group])])
         pulses.append({"start": float(times[group[0]]), "end": float(times[group[-1]]),
                        "peakFrame": peak, "peakBlueMinusRedChange": float(shift[peak])})
-    result = {"recording": recording.name, "baselineRGB": baseline.tolist(), "restoredRGB": end.tolist(),
+    result = {"recording": recording.name, "threshold": threshold,
+              "baselineRGB": baseline.tolist(), "restoredRGB": end.tolist(),
               "maxRestorationError": float(np.max(np.abs(end - baseline))), "pulses": pulses}
     sheet = Image.new("RGB", (width * 3, height + 26), (20, 20, 20))
     draw = ImageDraw.Draw(sheet)

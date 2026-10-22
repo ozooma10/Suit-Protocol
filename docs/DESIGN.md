@@ -114,7 +114,11 @@ approved brief visual pulse. See [first-person validation](FIRST_PERSON_VALIDATI
 The first-person layer remains release gate 1 because the helmet motion needs
 to register for players who cannot see the third-person animation. The current
 implementation uses a faint cool-colour pulse at the committed contact: strength
-0.08 fading over 0.22 seconds on equip, 0.04 over 0.16 seconds on removal.
+0.20 on equip and 0.14 on removal, held for 60 ms then fading out within
+0.35 / 0.28 seconds respectively.
+The original 0.08/0.04 immediate fade was imperceptible to the user in normal
+play, despite measurable pixels in the test room; the stronger tuning is a new
+candidate, not an accepted first-person experience.
 It owns one temporary application of a vanilla colour modifier, then removes
 only that instance. It needs no ESM, helmet overlay or first-person arms.
 Private first-person animated and instant-fallback checks passed, including

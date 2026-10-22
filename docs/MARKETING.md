@@ -142,8 +142,10 @@ completed layer or treat release gate 1 as met. See the
 The third-person animation is invisible to a first-person player, so the same
 seal/release beat needs a perceptible action cue in that view. The current
 candidate pairs committed contact sounds and the release tail with a brief,
-faint cool-colour pulse: 0.22 seconds on equip and 0.16 seconds on removal,
+faint cool-colour pulse: 0.35 seconds on equip and 0.28 seconds on removal,
 then back to the existing view. It requires no visible first-person arms.
+The original weaker pulse was imperceptible in the user's normal-install test;
+the revised candidate holds a stronger peak for 60 ms before fading.
 Animated and instant/fallback paths, restoration and independent ownership
 passed scoped private game checks. The recurring air clips are removed.
 Broader readability and the combined action's feel still need acceptance; see

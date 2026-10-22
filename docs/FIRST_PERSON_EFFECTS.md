@@ -7,8 +7,9 @@ below is retained as provenance; current results are in
 ## Implemented candidate
 
 `HelmetPulse` receives the same committed presentation edges as contact audio.
-Equip starts at strength 0.08 and decays over 0.22 seconds; removal uses 0.04 and
-0.16 seconds. Both use smoothstep decay. Duplicate state, maintenance and adopted
+After the user could not see the original effect, equip now uses strength 0.20
+over 0.35 seconds; removal uses 0.14 over 0.28 seconds. Each holds its peak for
+60 ms before smoothstep decay. Duplicate state, maintenance and adopted
 state produce no pulse. Suppression consumes the edge instead of replaying it
 later. Reversal, reset or unavailable presentation stops the owned instance.
 The rejected recurring-air scheduler and assets have been removed.
@@ -22,10 +23,13 @@ contract does not match. Canonical ABI/lifetime evidence lives in OSF RE's
 No CommonLib header change, ESM, overlay, camera effect or additional engine
 service bump is needed. Existing contact audio already uses services 4.0.
 
-Production build and 170 C++ tests pass. A private game session confirmed real
+Production build and 170 C++ tests pass. The initial private game session confirmed real
 animated and instant/fallback pulses, same-form isolation and return to the
 existing view. It does not establish dark/exterior readability, actual aiming
-and menu interruption, or the user's acceptance of the combined action.
+and menu interruption, or the user's acceptance of the combined action. The user
+reported no visible effect in the initial normal-install test despite three
+logged first-person pulses. Rendering and cleanup checks are not perceptual
+acceptance; the revised tuning remains a candidate until the user tries it.
 
 ## Original recommendation and preview
 

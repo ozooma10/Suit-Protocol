@@ -1,6 +1,61 @@
 # First-person validation
 
-## Implemented pulse candidate — 2026-10-22
+## Normal-install feedback and retuning — 2026-10-22
+
+The user reported **no visible effect** after trying the initial pulse in their
+normal Default MO2 profile. The preserved session log shows actual first-person
+pulses: removal at 18:42:05.809, equip at 18:42:13.207 and removal at 18:42:18.640,
+with normal cleanup after each. The first automatic equip was in third person
+and suppressed; several early manual requests were cancelled before contact.
+Those do not explain the completed first-person attempts. No obvious loose
+photo-mode LUT replacement or colour-grading INI override was found in the active
+setup. The log proves application, not what the user could see.
+
+Commit `709e92e` raises the peaks from 0.08/0.04 to 0.20/0.14 and adds a 60 ms
+peak hold before smoothstep decay. Total equip/removal durations are now
+0.35/0.28 seconds. The native strength cap follows the same core maximum so the
+new peak cannot be clipped back to the old value on the next frame. Production
+build and all 170 C++ tests pass, including peak hold, fade and reversal timing.
+No overlay, blur, obstruction, camera movement or persistent effect was added.
+
+The original tuning did not pass perceptual acceptance. Its scoped rendering
+results below remain valid but do not establish a successful player-facing
+action. Feedback evidence: `build/first-person-user-feedback/20261022-no-visible-effect/`.
+
+The retuned production DLL was tested in fresh private session
+`20261022-224525-878-SuitCompanion`, native session
+`D888BD92-4D2E-41F3-8538-17F9EBE32AC4`, SHA-256
+`51A4CEA92450070CD8B76C5D019821DC6B6933C7923D632A8962234C74E1FEEE`.
+Pinned seed and sidecars matched the earlier hashes. Live animated/instant
+first-person, third-person suppression, reconciliation/idle, Automatic fallback
+and same-form isolation checks passed again. The native pulse lasts 0.350–0.367 s
+on equip and about 0.283 s on removal, including next-frame scheduling.
+
+In the same stationary QASmoke sample, peak blue-minus-red changes increased
+from 4.79/2.29 to 12.18/8.45 RGB units for equip/removal. Restoration error stayed
+below 0.0022 without a peer filter and 0.0058 with one. Captured release-tail
+correlations are 0.321 for animated first person and 0.529 for the fallback,
+with zero audio discontinuities/timestamp errors.
+
+The new lighting runner records both instant pulses inside the dim, warm Lodge
+and outside its actual door at night. Inspected captures show the transient cool
+change and return without an overlay or camera displacement. Native start/stop
+counts pass in each. Moving actors, foliage and exposure changes make these
+views unsuitable for the stationary-room equality threshold; their colour
+summaries use a 1.0 detection threshold and are review aids, not assertions.
+These samples still do not prove readability everywhere or perceptual acceptance.
+
+Evidence in that run: `184653740-helmet-pulse.*`,
+`184742607-first-person-pulse.*`, `184846963-helmet-pulse-lighting.*`, recordings,
+`pulse-colour-results.json`, `lighting-colour-review.json` and
+`184742607-pulse-audio-matches.json`. Core and harness tests pass. The revised
+effect still needs the user's normal-play retry.
+The private game closed normally with exit code zero and temporary MO2 state was
+cleaned up. The revised DLL was then deployed to the normal Suit Protocol mod
+and matched the tested hash; existing `profiles.json` and MO2 metadata were
+preserved.
+
+## Initial implemented pulse candidate — 2026-10-22
 
 The approved scope is equip/unequip effects only. Commits `24c3431`, `58e9668`
 and `db139f1` implement and qualify a brief colour pulse, remove periodic air,

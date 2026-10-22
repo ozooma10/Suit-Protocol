@@ -17,7 +17,7 @@ The five `suitprotocol.route.helmet.*` identifiers are ordinary scene IDs.
 SDK provenance is recorded in `sdk-lock.json`.
 
 First-person equip and unequip now pair committed seal/release contacts with a
-brief, faint cool-colour pulse: 0.22 seconds on equip, 0.16 seconds on removal.
+brief, faint cool-colour pulse: 0.35 seconds on equip, 0.28 seconds on removal.
 Removal also has a short release tail. The same action cues cover the instant
 fallback when presentation is available. Nothing repeats while sealed; there is
 no overlay, blur, fog, camera movement or FOV change. Companion contacts remain
