@@ -1,6 +1,17 @@
 # Game acceptance scripts
 
-All 20 `Run-*.ps1` scripts use `Harness.ps1`. Fixture preparation remains explicit:
+For repeatable profiling, start a fresh private companion fixture with
+`-Automatic -CockpitCandidate -CandidateDll <DLL> -CandidateData <repo>/dist`,
+then run `Run-Performance.ps1 -Label <label>` (20-second idle windows, three
+two-actor cycles). Both production and private test-hook DLLs can be measured;
+additional distributions and counts require the latter. Keep configuration,
+content, scene, resolution and warm-up matched; scene calls and native state
+must actually complete. See [performance evidence](../../docs/PERFORMANCE_OPTIMIZATION.md).
+`Run-DepartureEligibility.ps1` adds live distance, lock/unlock and disable/enable
+checks in the private Cydonia fixture. It restores the initially unlocked,
+enabled door and original player position even on a failed assertion.
+
+All `Run-*.ps1` scripts use `Harness.ps1`. Fixture preparation remains explicit:
 `Test-Companion.ps1` owns companion/ship fixtures; `Test-Arrival.ps1` owns the
 QASmoke arrival fixture. `-FixtureBackend Arrival` selects that backend without changing
 the scenario's setup requirements. A running scenario holds the shared runner

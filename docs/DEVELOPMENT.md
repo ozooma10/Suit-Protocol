@@ -218,6 +218,18 @@ Runner source snapshots now use the attempt timestamp in their filename.
 
 ## Runtime profiling
 
+`test/game/Run-Performance.ps1` records matched idle, arrival, two-actor motion
+and populated-interior windows in a private `Test-Companion.ps1` session.
+`-CandidateData <repo>/dist` stages current content in that owned test mod while
+retaining the installed tuned profile. `tools/Summarize-Performance.py` extracts
+inclusive totals and individual zones without adding nested work together.
+With `suit_test_hooks=y`, the existing profiler also records fixed-storage latency
+histograms (percentile upper bounds), native condition/identity/companion detail,
+lock waits, command batch sizes and departure scan/base-acquisition counts.
+These additions are absent with the required production configuration `n`.
+See [the measured performance pass](PERFORMANCE_OPTIMIZATION.md) for evidence,
+measurement boundaries and deployment identities.
+
 `DebugDumpPerf` also reports `departureScan` and `ownedRigSync` detail zones.
 Measure these in a large interior and during handoff settling before adding
 long-lived caches. Door availability/position can change in the same cell;
