@@ -14,6 +14,10 @@ The original findings below are retained as the review baseline.
   lifecycle tests pass. No game deployment or live visual acceptance performed.
 - Baseline issue: Python fit-generation parity fails on this machine due to
   last-digit floating-point differences; investigate with the authoring changes.
+- B5: resolve the hide-preference actor value by the same vanilla form ID that
+  initialization validates; retire and report the obsolete configuration key.
+  The shipped settings and migration assertions now cover its removal. Core
+  tests and the production DLL build pass.
 
 Remaining review items are still pending. Measurement-dependent and API-policy
 items will receive an explicit disposition rather than an unsupported claim of

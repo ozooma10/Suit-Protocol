@@ -3261,8 +3261,8 @@ namespace
             nullptr, true, true);
 
         const auto retired = FindRetiredSettingKeys(legacy);
-        CHECK(retired.size() == 12);
-        CHECK(RetiredSettingKeys().size() == 15);
+        CHECK(retired.size() == 13);
+        CHECK(RetiredSettingKeys().size() == 16);
         CHECK(Contains(retired, "mode"));
         CHECK(Contains(retired, "behavior.safeDwellSeconds"));
         CHECK(Contains(retired, "animation.quickSpeed"));
@@ -3272,12 +3272,10 @@ namespace
         CHECK(!Contains(retired, "proxy.spring.movementResponse"));
         CHECK(!Contains(retired, "proxy.profilesFile"));
         CHECK(Contains(retired, "integration.sealScene"));
+        CHECK(Contains(retired, "integration.hideHelmetActorValue"));
 
         const auto reduced = nlohmann::json::parse(R"json({
-          "proxy": { "profilesFile": "Data/SFSE/Plugins/SuitProtocol/profiles.json" },
-          "integration": {
-            "hideHelmetActorValue": "ActorShouldHideSpacesuitHelmetCosmeticBreathable_AV"
-          }
+          "proxy": { "profilesFile": "Data/SFSE/Plugins/SuitProtocol/profiles.json" }
         })json",
             nullptr, true, true);
         CHECK(FindRetiredSettingKeys(reduced).empty());
@@ -3301,10 +3299,7 @@ namespace
         CHECK(document["proxy"]["profilesFile"] ==
             "Data/SFSE/Plugins/SuitProtocol/profiles.json");
         CHECK(document["proxy"]["profilesHotReload"] == false);
-        CHECK(document["integration"]["hideHelmetActorValue"] ==
-            "ActorShouldHideSpacesuitHelmetCosmeticBreathable_AV");
-        CHECK(!document["integration"].contains("helmetRoute"));
-        CHECK(document["integration"].size() == 1);
+        CHECK(!document.contains("integration"));
     }
 
     nlohmann::json ReadSettingsSchema()

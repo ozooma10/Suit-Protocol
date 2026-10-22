@@ -117,7 +117,6 @@ namespace SuitProtocol
         OSF::API::IOSFSceneAPI* SceneAPI(); // Null until OSF Animation is ready.
         const OSF::API::OSFEngineAPI* EngineAPI() const;
         std::int32_t StartActorScene(const char* scene);
-        RE::ActorValueInfo* ResolveHideHelmetActorValue() const;
         // A hide value, or nullopt when the read faulted because the engine was rebuilding its cache.
         std::optional<float> ReadHideActorValue(RE::Actor& actor, RE::ActorValueInfo& value) const;
         RE::TESObjectARMO* ResolveEquippedHelmet() const;

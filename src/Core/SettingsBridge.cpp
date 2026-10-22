@@ -64,11 +64,11 @@ namespace SuitProtocol
         constexpr std::array<std::string_view, 7> kIgnoredKeys{ "hotkeys.toggle", "hotkeys.holdHelmet", "animation.fullSpeed",
             "animation.quickSpeed", "behavior.autoUnsealWhenSafe", "behavior.tacticalSealInCombat", "behavior.shipExitAnticipation" };
 
-        constexpr std::array<std::string_view, 15> kRetiredFileKeys{ "mode", "behavior.autoUnsealWhenSafe", "behavior.safeDwellSeconds",
+        constexpr std::array<std::string_view, 16> kRetiredFileKeys{ "mode", "behavior.autoUnsealWhenSafe", "behavior.safeDwellSeconds",
             "behavior.transitionCooldownSeconds", "behavior.rejectUnsafeUnseal", "animation.automaticStyle", "animation.manualStyle",
             "animation.fullSpeed", "animation.quickSpeed", "proxy.enabled",
             "integration.sealScene", "integration.unsealScene", "integration.sealFromHoldScene",
-            "integration.unsealHoldScene", "integration.helmetHoldScene" };
+            "integration.unsealHoldScene", "integration.helmetHoldScene", "integration.hideHelmetActorValue" };
     }
 
     std::optional<AnimationStyle> ParseAnimationStyle(std::string_view value) noexcept

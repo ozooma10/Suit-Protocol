@@ -300,31 +300,12 @@ namespace SuitProtocol
         m_equippedHelmetInstance.reset();
     }
 
-    RE::ActorValueInfo* StarfieldRuntime::ResolveHideHelmetActorValue() const
-    {
-        const auto& name = m_settings.hideHelmetActorValue;
-        if (auto* value = LookupEditorID<RE::ActorValueInfo>(name)) return value;
-        if (!name.ends_with("_AV")) {
-            if (auto* value = LookupEditorID<RE::ActorValueInfo>(name + "_AV")) {
-                REX::WARN("[Runtime] actor value '{}' was not found; resolved canonical '{}_AV' instead", name, name);
-                return value;
-            }
-        }
-        if (auto* value = RE::TESForm::LookupByID<RE::ActorValueInfo>(kVanillaHideHelmetActorValueFormID)) {
-            REX::WARN("[Runtime] actor-value editor-ID lookup failed; using vanilla FormID {:08X}", kVanillaHideHelmetActorValueFormID);
-            return value;
-        }
-        REX::ERROR("[Runtime] actor value '{}' was not found; helmet rendering is unavailable", name);
-        return nullptr;
-    }
-
     bool StarfieldRuntime::Initialize()
     {
-        m_hideHelmetAV = ResolveHideHelmetActorValue();
-        if (!m_hideHelmetAV) return false;
+        m_hideHelmetAV = RE::TESForm::LookupByID<RE::ActorValueInfo>(kVanillaHideHelmetActorValueFormID);
         m_forceHideHelmetAV = RE::TESForm::LookupByID<RE::ActorValueInfo>(kForceHideHelmetActorValueFormID);
         const auto* hideCondition = RE::TESForm::LookupByID<RE::BGSConditionForm>(kHelmetHideConditionFormID);
-        if (!m_forceHideHelmetAV || !hideCondition) {
+        if (!m_hideHelmetAV || !m_forceHideHelmetAV || !hideCondition) {
             REX::ERROR("[Runtime] vanilla helmet presentation forms missing");
             return false;
         }
@@ -937,7 +918,7 @@ namespace SuitProtocol
     {
         if (!m_hairVisibility.HasWork() || EngineMutationBlocked()) return;
         FrameProfiler::Scope scope{ PerfZone::HairUpdate };
-        if (loading) {
+        if (loading || IsLoading()) {
             m_hairVisibility.ResetForLoad();
             return;
         }

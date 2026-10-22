@@ -36,14 +36,12 @@ namespace SuitProtocol
                 std::string list;
                 for (const auto& key : retired) list += (list.empty() ? "" : ", ") + key;
                 REX::WARN("[Config] {} setting(s) in '{}' are NO LONGER READ and were ignored: {} - gameplay settings now live in the in-game "
-                    "OSF Settings menu under \"Suit Protocol\"; scene IDs are built in (delete these keys to silence this)", retired.size(), path.string(), list);
+                    "OSF Settings menu under \"Suit Protocol\"; scene IDs and vanilla actor values are built in (delete these keys to silence this)", retired.size(), path.string(), list);
             }
 
             const auto& proxy = Section(root, "proxy");
             ReadValue(proxy, "profilesFile", settings.helmetProfilesFile);
             ReadValue(proxy, "profilesHotReload", settings.helmetProfilesHotReload);
-            const auto& integration = Section(root, "integration");
-            ReadValue(integration, "hideHelmetActorValue", settings.hideHelmetActorValue);
         } catch (const std::exception& e) {
             REX::ERROR("[Config] failed to parse '{}': {}", path.string(), e.what());
         }

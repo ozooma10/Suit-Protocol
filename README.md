@@ -128,7 +128,9 @@ The current scene file is `OSF/SuitProtocol/suitprotocol.osf.json`.
 The native Settings schema is `SFSE/Plugins/OSF/Settings/schemas/osf.suit-protocol.json`.
 OSF Settings owns saved values and bindings. `SFSE/Plugins/SuitProtocol/settings.json`
 contains only load-time integration and profile paths. Deployment preserves an
-existing `profiles.json`. Old profiles need the shipped `profiles.json` values for missing `handoffAttachment`,
+existing `profiles.json`. The retired `integration.hideHelmetActorValue` key is
+ignored and reported at startup; the verified vanilla condition fixes that value
+to form `000B120B`. Old profiles need the shipped `profiles.json` values for missing `handoffAttachment`,
 `handoffHoldMs`, and `handoffSettleMs` merged into their `default` block while
 retaining tuned final stow transforms. Otherwise the old immediate hip placement
 is used instead of the authored overlap and settle.

@@ -7,8 +7,5 @@
     // Enable only while fitting helmets. Re-reads profilesFile periodically
     // and updates placement during play; disabled to avoid gameplay file I/O.
     "profilesHotReload": false
-  },
-  "integration": {
-    "hideHelmetActorValue": "ActorShouldHideSpacesuitHelmetCosmeticBreathable_AV"
   }
 }
