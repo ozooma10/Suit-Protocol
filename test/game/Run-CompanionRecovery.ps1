@@ -6,17 +6,9 @@ param(
 $ErrorActionPreference='Stop'
 if($Check -in @('DelayedArrival','ExpiredArrival','PendingArrivalSave') -and !$Seat){throw 'Arrival checks require the observed pilot seat.'}
 $papyrusSeat=[BitConverter]::ToInt32([BitConverter]::GetBytes($Seat),0)
-$repo=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..'))
-$null=. (Join-Path $repo 'tools/Test-Companion.ps1') -Action Status
+. (Join-Path $PSScriptRoot 'Harness.ps1')
 if(!$script:Run.automaticCompanion -or !$script:Run.cockpitCandidate){throw 'Requires a private automatic cockpit candidate.'}
-$lock=[IO.File]::Open((Join-Path $script:HarnessRoot 'state/runner.lock'),'OpenOrCreate','ReadWrite','None')
-$log=Join-Path $script:Run.logs 'Suit Protocol.log'
-$pap=Join-Path $script:GameDocuments 'Logs/Script/Papyrus.0.log'
-$attempt=Get-Date -Format 'HHmmss'
-$startLine=@(Get-Content $log).Count
-$result=@{outcome='running';check=$Check;checks=@();sourceRevision=(git -C $repo rev-parse HEAD);stimulus='Private bounded fault timing; no physical input'}
-function Since([int]$line){@(Get-Content $log|Select-Object -Skip $line)-join "`n"}
-function Command([string]$s){$null=Invoke-ConsoleCommand $s}
+Start-SuitCheck -Name ('companion-recovery-' + $Check) -Details @{check=$Check;stimulus='Private bounded fault timing; no physical input'}
 function Dump {
  $n=@(Get-Content $log).Count
  Command 'cgf "SuitProtocolNative.DebugDumpCompanion"'
@@ -30,7 +22,7 @@ function Idle([int]$phase){
 function Cell([uint32]$cell){
  $null=Wait-Observed 'fresh loaded destination' {Get-GameState} {param($s) $s.loaded -and !$s.snapshotStale -and $s.cellFormId -eq $cell -and $s.menus.Count -eq 0} 40
 }
-function Record([string]$s){$result.checks+=$s;Write-Host ('PASS: '+$s)}
+
 function Sample {
  $p=@(Get-Content $pap).Count
  Command 'cgf "SuitProtocolShipTest.Sample"'
@@ -178,11 +170,6 @@ try {
   Record 'Exposed arrival reload restores sealed ownership without replaying cockpit intent.'
  }
  $result.outcome='passed'
-} catch {$result.outcome='failed';$result.error=$_.Exception.Message;throw}
-finally {
- try {
-  Since $startLine | Set-Content -LiteralPath (Join-Path $script:Run.path ($attempt+'-recovery-'+$Check+'.log'))
-  Write-JsonFile (Join-Path $script:Run.path ($attempt+'-recovery-'+$Check+'.json')) $result
-  Add-Evidence 'companion-recovery' $result.outcome $result
- } finally {$lock.Dispose()}
+} catch { Set-SuitCheckFailure $_; throw } finally {
+    Complete-SuitCheck
 }

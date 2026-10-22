@@ -1,15 +1,8 @@
 #requires -Version 7.2
 $ErrorActionPreference = 'Stop'
-$repo = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..'))
-$null = . (Join-Path $repo 'tools/Test-Companion.ps1') -Action Status
+. (Join-Path $PSScriptRoot 'Harness.ps1')
 if (-not $script:Run.automaticCompanion) { throw 'Start a fresh fixture with -Automatic first.' }
-$lock = [IO.File]::Open((Join-Path $script:HarnessRoot 'state/runner.lock'), 'OpenOrCreate', 'ReadWrite', 'None')
-$log = Join-Path $script:Run.logs 'Suit Protocol.log'
-$startLine = @(Get-Content -LiteralPath $log).Count
-$attempt = Get-Date -Format 'HHmmss'
-$result = @{outcome='running'; visualReview='pending'; checks=@(); sourceRevision=(git -C $repo rev-parse HEAD)}
-function Command([string]$text) { $null = Invoke-ConsoleCommand $text }
-function Since([int]$line) { @(Get-Content -LiteralPath $log | Select-Object -Skip $line) -join "`n" }
+Start-SuitCheck -Name 'departure'
 function Dump([string]$kind = 'Protocol') {
     $line = @(Get-Content -LiteralPath $log).Count
     Command ('cgf "SuitProtocolNative.DebugDump' + $kind + '"')
@@ -23,7 +16,7 @@ function Cell([uint32]$id) {
         param($s) $s.loaded -and -not $s.snapshotStale -and $s.cellFormId -eq $id -and $s.menus.Count -eq 0
     } 35
 }
-function Record([string]$name) { $result.checks += $name; Write-Host "PASS: $name" }
+
 function Capture([string]$name) { $null = Save-Capture ($attempt + '-' + $name) }
 function WithdrawExit {
     Command 'cgf "SuitProtocolDepartureTest.Position" 5.0'
@@ -145,7 +138,7 @@ try {
     } 6
     $starts = [regex]::Matches($bothStarts, 'OSF scene .*stowed_to_head.*handle 0x([0-9a-f]+) actor=(00000014|00005986)')
     $sealHandles = @{}
-    foreach ($start in $starts) { $sealHandles[$start.Groups[2].Value] = [Convert]::ToInt32($start.Groups[1].Value, 16) }
+    foreach ($startLine in $starts) { $sealHandles[$startLine.Groups[2].Value] = [Convert]::ToInt32($startLine.Groups[1].Value, 16) }
     if ($sealHandles.Count -ne 2) { throw 'Both sealing scene handles must be observed before cancellation.' }
     WithdrawExit
     $null = Wait-Observed 'both actors withdrew departure intent' { Since $cancelLine } {
@@ -201,12 +194,6 @@ try {
     Capture 'departure-return-indoors'
     Record 'return-indoors-resumes-ordinary-arrival'
     $result.outcome = 'passed'
-} catch {
-    $result.outcome = 'failed'; $result.error = $_.Exception.Message
-    throw
-} finally {
-    $result.finishedAt = (Get-Date).ToUniversalTime().ToString('o')
-    Write-JsonFile (Join-Path $script:Run.path ($attempt + '-departure.json')) $result
-    Since $startLine | Set-Content (Join-Path $script:Run.path ($attempt + '-departure.log'))
-    $lock.Dispose()
+} catch { Set-SuitCheckFailure $_; throw } finally {
+    Complete-SuitCheck
 }

@@ -13,23 +13,13 @@ $ErrorActionPreference='Stop'
 $papyrusDoor=[BitConverter]::ToInt32([BitConverter]::GetBytes($Door),0)
 if(!$TravelOnly -and $Path.Count -ne 4){throw 'Path needs start X/Y and end X/Y from an inspected layout.'}
 if(!$TravelOnly -and !$PSBoundParameters.ContainsKey('Z')){throw 'Approach requires the inspected floor height.'}
-$repo=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..'))
-$null=. (Join-Path $repo 'tools/Test-Companion.ps1') -Action Status
-$lock=[IO.File]::Open((Join-Path $script:HarnessRoot 'state/runner.lock'),'OpenOrCreate','ReadWrite','None')
-$log=Join-Path $script:Run.logs 'Suit Protocol.log'
-$pap=Join-Path $script:GameDocuments 'Logs/Script/Papyrus.0.log'
-$attempt=Get-Date -Format 'HHmmss'
-$result=@{outcome='running';door=$Door;path=$Path;z=$Z;check=$Check;travelOnly=[bool]$TravelOnly;reload=[bool]$Reload;nativePath=[bool]$NativePath;checks=@()}
-function Since([string]$file,[int]$n) {@(Get-Content $file|Select-Object -Skip $n)-join "`n"}
-function Command([string]$s) {
- $null=Wait-Observed 'fresh background ship fixture' {Get-GameState} {param($v) $v.loaded -and !$v.snapshotStale -and $v.menus.Count -eq 0} 30
- $null=Invoke-ConsoleCommand $s
-}
+. (Join-Path $PSScriptRoot 'Harness.ps1')
+Start-SuitCheck -Name ('safe-ship-hatch-' + $Check) -FreshSeconds 30 -Details @{door=$Door;path=$Path;z=$Z;check=$Check;travelOnly=[bool]$TravelOnly;reload=[bool]$Reload;nativePath=[bool]$NativePath}
 function Dump {
  $n=@(Get-Content $log).Count
  Command 'cgf "SuitProtocolNative.DebugDumpProtocol"'
  Command 'cgf "SuitProtocolNative.DebugDumpCompanion"'
- Wait-Observed 'ship protocol dump' {Since $log $n} {param($s) $s -match '\[EnvironmentProbe\] safeAirlockInterior=' -and $s -match '\[Follower\] state='} 8
+ Wait-Observed 'ship protocol dump' {Since $n -File $log} {param($s) $s -match '\[EnvironmentProbe\] safeAirlockInterior=' -and $s -match '\[Follower\] state='} 8
 }
 function Unsealed {
  $null=Wait-Observed 'both actors unsealed' {Dump} {param($s)
@@ -40,9 +30,9 @@ function Unsealed {
 function Sample {
  $n=@(Get-Content $pap).Count
  Command 'cgf "SuitProtocolShipTest.Sample"'
- Wait-Observed 'ship sample' {Since $pap $n} {param($s) $s -match '\[SuitShipCompanion\] cell='} 8
+ Wait-Observed 'ship sample' {Since $n -File $pap} {param($s) $s -match '\[SuitShipCompanion\] cell='} 8
 }
-function Record([string]$s) {$result.checks+=$s;Write-Host ('PASS: '+$s)}
+
 function Assert-ShipFixture([string]$sample,[string]$cell,[string]$kind) {
  # The current ship must be the home ship, not the station we just visited.
  $homeShipPattern='currentShip=\[SpaceshipReference <[^\r\n]*?\((?<ship>[0-9A-F]{8})\)>\] home=\[SpaceshipReference <[^\r\n]*?\(\k<ship>\)>\] furniture=None'
@@ -70,13 +60,13 @@ function ReloadHere([string]$label) {
  } 15
  $line=@(Get-Content $log).Count
  Command ('load '+$save)
- $null=Wait-Observed 'follower ownership restored from ship save' {Since $log $line} {param($s) $s -match 'restored automatic follower session'} 40
+ $null=Wait-Observed 'follower ownership restored from ship save' {Since $line -File $log} {param($s) $s -match 'restored automatic follower session'} 40
  $null=Wait-Observed 'fresh ship reload destination' {Get-GameState} {param($s) $s.loaded -and !$s.snapshotStale -and $s.cellFormId -eq $cell} 30
  Unsealed
  $s=Sample
  if($s -notmatch ('\[SuitShipCompanion\] cell=.*\('+('{0:X8}' -f $cell)+'\)')){throw 'Reload separated the companion from the saved cell.'}
  if((Dump) -notmatch '\[DepartureDump\].*armed=false active=false'){throw 'Reload retained stale departure intent.'}
- $events=Since $log $line
+ $events=Since $line -File $log
  $result[$label+'Reload']=@{save=$save;cell=('{0:X8}' -f $cell);sample=$s;evidence=$events}
  Assert-NoSealing $events
  Record ($Check+' '+$label+' reload restores both actors unsealed and clears departure intent.')
@@ -89,7 +79,7 @@ try {
  Assert-ShipFixture $result.before $sourceHex $Check
  $p=@(Get-Content $pap).Count
  Command ('cgf "SuitProtocolDepartureTest.Inspect" '+$papyrusDoor)
- $result.doorEvidence=Wait-Observed 'door inspection' {Since $pap $p} {param($s) $s -match 'door xyz='} 8
+ $result.doorEvidence=Wait-Observed 'door inspection' {Since $p -File $pap} {param($s) $s -match 'door xyz='} 8
  Assert-HatchDestination $result.doorEvidence ('{0:X8}' -f $Door) $sourceHex ('{0:X8}' -f $ExpectedCell)
  Unsealed
  $n=@(Get-Content $log).Count
@@ -110,10 +100,10 @@ try {
  do {
   $samples+=Get-GameState
   if($NativePath){
-   $progress=Since $log $n
+   $progress=Since $n -File $log
    if($progress -match '\[ApproachTest\] (rejected|cancelled)'){throw 'Native fixture path rejected or cancelled.'}
    if($progress -match '\[ApproachTest\] done'){break}
-  } elseif((Since $pap $p) -match ('\[SuitPath\] done=safe-ship-'+$Check)){break}
+  } elseif((Since $p -File $pap) -match ('\[SuitPath\] done=safe-ship-'+$Check)){break}
   if($timer.Elapsed.TotalSeconds -gt 15){throw 'Directed approach did not complete.'}
   Start-Sleep -Milliseconds 200
  } while($true)
@@ -121,12 +111,12 @@ try {
  $null=Wait-Observed 'clear hatch approach' {
   $c=@(Get-Content $pap).Count
   Command ('cgf "SuitProtocolApproachProbe.Clearance" '+$papyrusDoor)
-  Wait-Observed 'fresh clearance sample' {Since $pap $c} {param($s) $s -match '\[SuitDoorPoint\]'} 5
+  Wait-Observed 'fresh clearance sample' {Since $c -File $pap} {param($s) $s -match '\[SuitDoorPoint\]'} 5
  } {param($s) $s -match '\[SuitDoorPoint\].*clear=true'} 8
  $doorHex='{0:X8}' -f $Door
  $null=Wait-Observed 'approach armed without anticipation' {Dump} {param($s) $s -match ('\[DepartureDump\] nearby='+$doorHex+'.*armed=true active=false')} 10
  $expected=if($Check -eq 'Breathable'){'BREATHABLE'}else{'UNKNOWN'}
- $report=Wait-Observed 'fresh actual hatch destination report' {Since $log $n} {param($s) $s -match ('\[Departure\] door='+$doorHex+' .*environment='+$expected)} 10
+ $report=Wait-Observed 'fresh actual hatch destination report' {Since $n -File $log} {param($s) $s -match ('\[Departure\] door='+$doorHex+' .*environment='+$expected)} 10
  $result.approachEvidence=$report
  Unsealed
  Record ($Check+' clear directed approach arms without sealing either actor, while facing away.')
@@ -138,7 +128,7 @@ try {
  $null=Wait-Observed 'safe native arrival and completed fade' {Dump} {param($s) $s -match 'availability=AVAILABLE blocker=NONE' -and $s -match 'policy=UNSEALED canHide=true forceHide=false'} 25
  Start-Sleep -Seconds 3
  Unsealed
- $events=Since $log $n
+ $events=Since $n -File $log
  Assert-NoSealing $events
  $result.events=$events
  $result.after=Sample
@@ -151,10 +141,6 @@ try {
  if($Reload){ReloadHere 'afterTravel'}
  $null=Save-Capture ($attempt+'-safe-hatch-'+$Check)
  $result.outcome='passed'
-} catch {$result.outcome='failed';$result.error=$_.Exception.Message;throw}
-finally {
- try {
- Write-JsonFile (Join-Path $script:Run.path ($attempt+'-safe-hatch-'+$Check+'.json')) $result
- Add-Evidence 'safe-ship-hatch' $result.outcome $result
- } finally { $lock.Dispose() }
+} catch { Set-SuitCheckFailure $_; throw } finally {
+    Complete-SuitCheck
 }

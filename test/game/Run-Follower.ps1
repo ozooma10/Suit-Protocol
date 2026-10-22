@@ -1,15 +1,8 @@
 #requires -Version 7.2
 $ErrorActionPreference = 'Stop'
-$repo = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..'))
-$null = . (Join-Path $repo 'tools/Test-Companion.ps1') -Action Status
+. (Join-Path $PSScriptRoot 'Harness.ps1')
 if (-not $script:Run.automaticCompanion) { throw 'Start the companion fixture with -Automatic first.' }
-$lock = [IO.File]::Open((Join-Path $script:HarnessRoot 'state/runner.lock'), 'OpenOrCreate', 'ReadWrite', 'None')
-$log = Join-Path $script:Run.logs 'Suit Protocol.log'
-$startLine = @(Get-Content -LiteralPath $log).Count
-$attempt = Get-Date -Format 'HHmmss'
-$result = @{outcome='running'; visualReview='pending'; checks=@(); sourceRevision=(git -C $repo rev-parse HEAD)}
-function Command([string]$text) { $null = Invoke-ConsoleCommand $text }
-function Since([int]$line) { @(Get-Content -LiteralPath $log | Select-Object -Skip $line) -join "`n" }
+Start-SuitCheck -Name 'follower-regression'
 function Dump {
     $line = @(Get-Content -LiteralPath $log).Count
     Command 'cgf "SuitProtocolNative.DebugDumpCompanion"'
@@ -18,7 +11,7 @@ function Dump {
 function State([string]$pattern) { Wait-Observed $pattern { Dump } { param($s) $s -match $pattern } 25 }
 function Fixture([string]$name) { Command ('cgf "SuitProtocolFollowerTest.' + $name + '"') }
 function Capture([string]$name) { $null = Save-Capture ($attempt + '-' + $name) }
-function Record([string]$name) { $result.checks += $name; Write-Host "PASS: $name" }
+
 try {
     Copy-Item -LiteralPath $PSCommandPath -Destination $script:Run.path
     $result.session = Get-GameState
@@ -119,12 +112,6 @@ try {
     }
     $result.originalSaveAndSidecarsUnchanged = $true
     $result.outcome = 'passed-state-and-lifecycle'
-} catch {
-    $result.outcome = 'failed'
-    $result.error = $_.ToString()
-    throw
-} finally {
-    Since $startLine | Set-Content -LiteralPath (Join-Path $script:Run.path 'follower-regression.log')
-    Write-JsonFile (Join-Path $script:Run.path 'follower-regression.json') $result
-    $lock.Dispose()
+} catch { Set-SuitCheckFailure $_; throw } finally {
+    Complete-SuitCheck
 }

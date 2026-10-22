@@ -1,15 +1,8 @@
 #requires -Version 7.2
 $ErrorActionPreference = 'Stop'
-$repo = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..'))
-$null = . (Join-Path $repo 'tools/Test-Companion.ps1') -Action Status
+. (Join-Path $PSScriptRoot 'Harness.ps1')
 if (-not $script:Run.automaticCompanion) { throw 'Start a fresh companion fixture with -Automatic first.' }
-$lock = [IO.File]::Open((Join-Path $script:HarnessRoot 'state/runner.lock'), 'OpenOrCreate', 'ReadWrite', 'None')
-$log = Join-Path $script:Run.logs 'Suit Protocol.log'
-$startLine = @(Get-Content -LiteralPath $log).Count
-$attempt = Get-Date -Format 'HHmmss'
-$result = @{outcome='running'; visualReview='pending'; checks=@(); sourceRevision=(git -C $repo rev-parse HEAD)}
-function Command([string]$text) { $null = Invoke-ConsoleCommand $text }
-function Since([int]$line) { @(Get-Content -LiteralPath $log | Select-Object -Skip $line) -join "`n" }
+Start-SuitCheck -Name 'held-dialogue'
 function Dump([string]$kind = 'Companion') {
     $line = @(Get-Content -LiteralPath $log).Count
     Command ('cgf "SuitProtocolNative.DebugDump' + $kind + '"')
@@ -20,7 +13,7 @@ function State([string]$pattern) { Wait-Observed $pattern { Dump } { param($s) $
 function Player([string]$pattern) { Wait-Observed $pattern { Dump 'Protocol' } { param($s) $s -match $pattern } 20 }
 function Request([bool]$sealed) { Command ('cgf "SuitProtocolNative.DebugRequestCompanionState" 22918 ' + $sealed.ToString().ToLowerInvariant()) }
 function Capture([string]$name) { $null = Save-Capture ($attempt + '-' + $name) }
-function Record([string]$name) { $result.checks += $name; Write-Host "PASS: $name" }
+
 function Dialogue([bool]$open) {
     if ($open) { Command '00005986.activate player' }
     else { Command 'cgf "Game.RequestDialogueExit"' }
@@ -114,12 +107,6 @@ try {
     }
     $result.originalSaveAndSidecarsUnchanged = $true
     $result.outcome = 'passed-state-and-lifecycle'
-} catch {
-    $result.outcome = 'failed'
-    $result.error = $_.ToString()
-    throw
-} finally {
-    Since $startLine | Set-Content -LiteralPath (Join-Path $script:Run.path ($attempt + '-held-dialogue.log'))
-    Write-JsonFile (Join-Path $script:Run.path ($attempt + '-held-dialogue.json')) $result
-    $lock.Dispose()
+} catch { Set-SuitCheckFailure $_; throw } finally {
+    Complete-SuitCheck
 }

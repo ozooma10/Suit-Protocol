@@ -8,10 +8,9 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $caseSource = (Resolve-Path -LiteralPath $CasesPath).Path
-$repo = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..'))
-$null = . (Join-Path $repo 'tools\Test-Arrival.ps1') -Action Status
-$lock = [IO.File]::Open((Join-Path $script:HarnessRoot 'state\runner.lock'), [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
+. (Join-Path $PSScriptRoot 'Harness.ps1') -Session Arrival
 $styleChanged = $false
+Start-SuitCheck -Name 'helmet-visibility'
 try {
     $state = Get-GameState
     if (-not $state.loaded -or $state.snapshotStale -or $state.cellFormId -ne 0x2BE3A9) { throw 'Owned loaded QASmoke fixture required.' }
@@ -27,15 +26,13 @@ try {
     $oldStyle = $values.values['animation.automaticStyle']
     if (-not $oldStyle) { $oldStyle = 'adaptive' }
     Copy-Item -LiteralPath $valuesPath -Destination (Join-Path $script:Run.path "$Sex-instant-settings-before.json")
-    $logPath = Join-Path $script:Run.logs 'Suit Protocol.log'
-    function Command([string]$Text) { $null = Invoke-ConsoleCommand $Text }
-    function LinesSince([int]$Offset) { return @(Get-Content -LiteralPath $logPath | Select-Object -Skip $Offset) }
+
     function Dump([string]$Kind, [string]$EndPattern) {
-        $offset = @(Get-Content -LiteralPath $logPath).Count
+        $offset = @(Get-Content -LiteralPath $log).Count
         Command ('cgf "SuitProtocolNative.DebugDump' + $Kind + '"')
         $timer = [Diagnostics.Stopwatch]::StartNew()
         do {
-            $sample = (LinesSince $offset) -join "`n"
+            $sample = (Since $offset -Lines) -join "`n"
             if ($sample -match $EndPattern) { return $sample }
             Start-Sleep -Milliseconds 100
         } while ($timer.Elapsed.TotalSeconds -lt 3)
@@ -74,7 +71,7 @@ try {
         $name = "$Sex-instant-$($case.formId)"
         $resultPath = Join-Path $script:Run.path ($name + '.json')
         if (Test-Path -LiteralPath $resultPath) { throw "Existing case evidence: $name" }
-        $offset = @(Get-Content -LiteralPath $logPath).Count
+        $offset = @(Get-Content -LiteralPath $log).Count
         $result = @{case=$case;sex=$Sex;mode='instant';outcome='running';visualReview='pending';cycles=@();started=[DateTimeOffset]::UtcNow.ToString('o')}
         try {
             Command ('player.unequipitem ' + $case.formId)
@@ -92,7 +89,7 @@ try {
                 $selection -notmatch ('\[HelmetModel\] ARMA .* sex=' + $Sex + ' ')) { throw 'Wrong equipped model/sex/fit.' }
             Command ('player.setangle z ' + $FrontAngle)
             $result.worn = Save-Capture ($name + '-worn')
-            $cycleOffset = @(Get-Content -LiteralPath $logPath).Count
+            $cycleOffset = @(Get-Content -LiteralPath $log).Count
             foreach ($cycle in 1..2) {
                 Command 'player.setav 000B120B 1'
                 $shown = Endpoint 'UNSEALED'
@@ -109,8 +106,8 @@ try {
                 CheckScale $hiddenGraph $false
                 $result.cycles += @{unsealed=$shown;shownGraph=$shownGraph;hip=$capture;sealed=$hidden;hiddenGraph=$hiddenGraph}
             }
-            $cycleLog = (LinesSince $cycleOffset) -join "`n"
-            $lines = LinesSince $offset
+            $cycleLog = (Since $cycleOffset -Lines) -join "`n"
+            $lines = @(Since $offset -Lines)
             $result.sceneStarts = @($cycleLog -split "`n" | Select-String '\[Runtime\] OSF scene').Count
             $result.appearanceCalls = @($lines | Select-String '\[HelmetAppearance\] applied').Count
             $result.errors = @($lines | Select-String '\[E\]|REJECTED|contract rejected|visual creation failed')
@@ -124,14 +121,14 @@ try {
         } finally {
             $result.finished = [DateTimeOffset]::UtcNow.ToString('o')
             $result.state = Get-GameState
-            LinesSince $offset | Set-Content -LiteralPath (Join-Path $script:Run.path ($name + '.log'))
+            Since $offset -Lines | Set-Content -LiteralPath (Join-Path $script:Run.path ($name + '.log'))
             Write-JsonFile $resultPath $result
         }
     }
-} finally {
-    try {
-        if ($styleChanged) {
-            Command ('cgf "OSFSettings.SetEnum" "osf.suit-protocol" "animation.automaticStyle" "' + $oldStyle + '"')
-        }
-    } finally { $lock.Dispose() }
+} catch { Set-SuitCheckFailure $_; throw } finally {
+    Complete-SuitCheck -Cleanup {
+    if ($styleChanged) {
+        Command ('cgf "OSFSettings.SetEnum" "osf.suit-protocol" "animation.automaticStyle" "' + $oldStyle + '"')
+    }
+    }
 }

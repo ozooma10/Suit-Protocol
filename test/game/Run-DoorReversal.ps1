@@ -4,23 +4,18 @@
 # Actual door activation through the background mailbox; no physical input.
 param([ValidateRange(1,30)][double]$ExpectedTimeoutSeconds = 5)
 $ErrorActionPreference = 'Stop'
-$runner = Join-Path $PSScriptRoot '..\..\tools\Test-Arrival.ps1'
-$repo = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..'))
-$run = Get-Content (Join-Path $repo 'build\arrival-acceptance\run.json') -Raw | ConvertFrom-Json
-$logPath = Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'My Games\Starfield\SFSE\Logs\Suit Protocol.log'
+. (Join-Path $PSScriptRoot 'Harness.ps1') -Session Arrival
 $results = [Collections.Generic.List[object]]::new()
 $phase = 'setup'
 $timeoutText = $ExpectedTimeoutSeconds.ToString('F2', [Globalization.CultureInfo]::InvariantCulture)
-Copy-Item -LiteralPath $PSCommandPath -Destination $run.path
-function Command([string[]]$Text, [double]$Wait = 0) {
-    & $runner -Action Command -Commands $Text -WaitSeconds $Wait | Out-Null
-}
+Copy-Item -LiteralPath $PSCommandPath -Destination $script:Run.path
+
 function Probe([string]$Name) {
-    $old = @(Get-Content -LiteralPath $logPath).Count
+    $old = @(Get-Content -LiteralPath $log).Count
     Command @('cgf "SuitProtocolNative.DebugDumpProtocol"')
     $timer = [Diagnostics.Stopwatch]::StartNew()
     do {
-        $lines = @(Get-Content -LiteralPath $logPath | Select-Object -Skip $old)
+        $lines = @(Get-Content -LiteralPath $log | Select-Object -Skip $old)
         if ($lines -match 'ship inSpace=.*vanillaHidePreferenceAV') { break }
         Start-Sleep -Milliseconds 50
     } while ($timer.Elapsed.TotalSeconds -lt 3)
@@ -28,7 +23,7 @@ function Probe([string]$Name) {
     if ($text -notmatch '\[ProtocolDump\] state' -or $text -notmatch 'ship inSpace=.*vanillaHidePreferenceAV') {
         throw "Fresh complete protocol observation missing: $Name"
     }
-    Add-Content -LiteralPath (Join-Path $run.path 'door-reversal-observations.jsonl') -Value (@{
+    Add-Content -LiteralPath (Join-Path $script:Run.path 'door-reversal-observations.jsonl') -Value (@{
         at=[DateTimeOffset]::Now.ToString('o'); name=$Name; text=$text
     } | ConvertTo-Json -Compress)
     return $text
@@ -41,7 +36,7 @@ function Check([string]$Name, [bool]$Passed, [string]$Evidence) {
 function WaitCell([int]$Cell) {
     $timer = [Diagnostics.Stopwatch]::StartNew()
     do {
-        $state = & $runner -Action Status | ConvertFrom-Json
+        $state = Get-GameState
         if ($state.loaded -and !$state.snapshotStale -and $state.menus.Count -eq 0 -and $state.cellFormId -eq $Cell) { return }
         Start-Sleep -Milliseconds 100
     } while ($timer.Elapsed.TotalSeconds -lt 45)
@@ -63,8 +58,9 @@ function Endpoint([string]$Name, [string]$State, [string]$Cell) {
     } while ($timer.Elapsed.TotalSeconds -lt 16)
     Check $Name $passed $sample
 }
+Start-SuitCheck -Name 'door-reversal-results'
 try {
-    $state = & $runner -Action Status | ConvertFrom-Json
+    $state = Get-GameState
     if (!$state.loaded -or $state.snapshotStale -or $state.cellFormId -ne 0x2BE3A9) {
         throw 'A fresh QASmoke fixture is required.'
     }
@@ -97,37 +93,39 @@ try {
         $sample -match 'pending target=UNSEALED' -and $sample -match 'deferral=WEAPON_DRAWN' -and
         $sample -match 'fallbacks=0' -and $sample -match 'cell=002B3DA2 ') $sample
     # Do not spend the deferral window on a capture or a fixed delay.
-    $returnLogStart = @(Get-Content -LiteralPath $logPath).Count
+    $returnLogStart = @(Get-Content -LiteralPath $log).Count
     $returnStarted = [DateTimeOffset]::Now
     Command @('002B3BC7.activate player')
     WaitCell 0x2C7792
     Endpoint 'Returning outside clears pending removal' 'SEALED' '002C7792'
-    $returnLog = @(Get-Content -LiteralPath $logPath | Select-Object -Skip $returnLogStart) -join "`n"
+    $returnLog = @(Get-Content -LiteralPath $log | Select-Object -Skip $returnLogStart) -join "`n"
     $returnSeconds = ([DateTimeOffset]::Now - $returnStarted).TotalSeconds
     Check 'Door transit suspends the pending timeout' ($returnLog -match 'motion waiting for a clean moment: LOADING' -and
         $returnLog -notmatch 'used the vanilla instant swap' -and
         $returnLog -notmatch 'helmet presentation -> UNSEALED') $returnLog
     @{elapsedSeconds=$returnSeconds; timeoutSeconds=$ExpectedTimeoutSeconds; log=$returnLog} |
-        ConvertTo-Json | Set-Content (Join-Path $run.path 'door-return-transit.json')
+        ConvertTo-Json | Set-Content (Join-Path $script:Run.path 'door-return-transit.json')
 
     $phase = 'late-scene rejection'
     Command @('cgf "SuitProtocolAcceptance.HolsterWeapon"') 0.7
     Endpoint 'Holstering outside keeps helmet sealed' 'SEALED' '002C7792'
     Start-Sleep -Seconds ([int][Math]::Ceiling($ExpectedTimeoutSeconds) + 1)
     Endpoint 'No stale removal after original timeout' 'SEALED' '002C7792'
-    & $runner -Action Capture -Name door-reversal-exterior
+    $null = Save-Capture 'door-reversal-exterior'
 
     $phase = 'normal re-entry'
     Command @('002DC7E0.activate player')
     WaitCell 0x2B3DA2
     Endpoint 'Re-entry after reversal completes removal' 'UNSEALED' '002B3DA2'
     Command @('cgf "SuitProtocolNative.DebugDumpHelmet"')
-    & $runner -Action Capture -Name door-reversal-final-interior
+    $null = Save-Capture 'door-reversal-final-interior'
     $phase = 'complete'
-} finally {
-    @{phase=$phase; passed=($phase -eq 'complete'); cases=@($results.ToArray());
+} catch { Set-SuitCheckFailure $_; throw } finally {
+    Complete-SuitCheck -Cleanup {
+    $script:SuitCheck.Result.scenario = @{phase=$phase; passed=($phase -eq 'complete'); cases=@($results.ToArray());
       input='background console mailbox only'; doors=@('002B3BC7','002DC7E0'); timeoutSeconds=$ExpectedTimeoutSeconds;
       policyStimulus='actual door transitions; hiding preference unchanged during traversal';
       excluded=@('walking/sprinting input','continuous flicker and motion quality','ship ramps','physical hotkey dispatch','graceful quit')
-    } | ConvertTo-Json -Depth 8 | Set-Content (Join-Path $run.path 'door-reversal-results.json')
+    }
+    }
 }

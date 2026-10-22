@@ -2,15 +2,9 @@
 [CmdletBinding()]
 param([int]$Actor = 0x5986, [string]$Helmet = '00104632')
 $ErrorActionPreference = 'Stop'
-$repo = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..'))
-$null = . (Join-Path $repo 'tools/Test-Companion.ps1') -Action Status
-$lock = [IO.File]::Open((Join-Path $script:HarnessRoot 'state/runner.lock'), 'OpenOrCreate', 'ReadWrite', 'None')
-$log = Join-Path $script:Run.logs 'Suit Protocol.log'
+. (Join-Path $PSScriptRoot 'Harness.ps1')
 $actorHex = '{0:X8}' -f $Actor
-$result = @{ outcome='running'; visualReview='pending'; checks=@(); sourceRevision=(git -C $repo rev-parse HEAD); startedAt=[DateTimeOffset]::UtcNow.ToString('o') }
-$startLine = @(Get-Content -LiteralPath $log).Count
-function Command([string]$Text) { $null = Invoke-ConsoleCommand $Text }
-function Since([int]$Line) { return (@(Get-Content -LiteralPath $log | Select-Object -Skip $Line) -join "`n") }
+Start-SuitCheck -Name 'companion-regression'
 function Dump([string]$Kind) {
     $line = @(Get-Content -LiteralPath $log).Count
     Command ('cgf "SuitProtocolNative.DebugDump' + $Kind + '"')
@@ -38,12 +32,7 @@ function CaptureMotion([string]$Name) {
         if (-not (Test-Path -LiteralPath $frame.path)) { throw 'Missing motion capture frame.' }
     }
 }
-function Record([string]$Name, [int]$Line) {
-    Since $Line | Set-Content -LiteralPath (Join-Path $script:Run.path ($Name + '.log'))
-    $result.checks += $Name
-    Write-JsonFile (Join-Path $script:Run.path 'companion-regression.json') $result
-    Write-Host "PASS: $Name"
-}
+
 try {
     $result.session = Get-GameState
     if (-not $result.session.loaded -or $result.session.snapshotStale -or $result.session.cellFormId -eq 0x2BE3A9) { throw 'Start from the fresh exposed Sarah fixture.' }
@@ -165,13 +154,6 @@ try {
     }
     $result.originalSaveAndSidecarsUnchanged = $true
     $result.outcome = 'passed-state-and-lifecycle'
-} catch {
-    $result.outcome = 'failed'
-    $result.error = $_.ToString()
-    throw
-} finally {
-    $result.finishedAt = [DateTimeOffset]::UtcNow.ToString('o')
-    Since $startLine | Set-Content -LiteralPath (Join-Path $script:Run.path 'companion-regression.log')
-    Write-JsonFile (Join-Path $script:Run.path 'companion-regression.json') $result
-    $lock.Dispose()
+} catch { Set-SuitCheckFailure $_; throw } finally {
+    Complete-SuitCheck
 }

@@ -6,15 +6,10 @@ param(
  [ValidateRange(0,10)][int]$CaptureDelaySeconds=0
 )
 $ErrorActionPreference='Stop'
-$repo=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..'))
-$null=. (Join-Path $repo 'tools/Test-Companion.ps1') -Action Status
+. (Join-Path $PSScriptRoot 'Harness.ps1')
 if(!$script:Run.motionCapture){throw 'Start with -Automatic -MotionCapture.'}
-$lease=[IO.File]::Open((Join-Path $script:HarnessRoot 'state/runner.lock'),'OpenOrCreate','ReadWrite','None')
-$log=Join-Path $script:Run.logs 'Suit Protocol.log'
-$start=@(Get-Content $log).Count
-$tag=(Get-Date -Format 'HHmmss')+'-'+$SequenceName
-$result=@{outcome='running';visualReview='pending';sealed=[bool]$Sealed;releaseCompanion=[bool]$ReleaseCompanion;captureDelaySeconds=$CaptureDelaySeconds;stimulus='Explicit production requests in a private breathable fixture, normal playback speed'}
-function Since([int]$n){@(Get-Content $log|Select-Object -Skip $n)-join "`n"}
+Start-SuitCheck -Name ('visual-sequence-' + $SequenceName) -Details @{sealed=[bool]$Sealed;releaseCompanion=[bool]$ReleaseCompanion;captureDelaySeconds=$CaptureDelaySeconds;stimulus='Explicit production requests in a private breathable fixture, normal playback speed'}
+$tag=$attempt+'-'+$SequenceName
 function Dump {
  $n=@(Get-Content $log).Count
  $null=Invoke-ConsoleCommand 'cgf "SuitProtocolNative.DebugDumpProtocol"'
@@ -53,18 +48,13 @@ try {
   $companion=if($ReleaseCompanion){$s -match 'no live session; saved binding 00000000'}else{$s -match ('\[Companion 00005986\] phase='+$phase+' .*scene=0 hold=0 loaded=true')}
   $player -and $companion
  } 25
- $events=Since $start
+ $events=Since $startLine
  $route=if($Sealed){'stowed_to_head'}else{'head_to_(held|stowed)'}
  foreach($actor in @('00000014','00005986')){if($events -notmatch ('OSF scene .*'+$route+'.*actor='+$actor)){throw 'Missing actor transition.'}}
  if($ReleaseCompanion -and $events -notmatch '\[Companion 00005986\] released;'){throw 'No completed companion release.'}
  $result.endpointCapture=Save-Capture ($tag+'-endpoint')
  $result.outcome='passed-native-and-capture-pending-visual-review'
  Write-Host "Captured $count frames over $($result.captureSpanSeconds) seconds: $tag"
-} catch {$result.outcome='failed';$result.error=$_.ToString();throw}
-finally {
- try {
-  Since $start|Set-Content (Join-Path $script:Run.path ($tag+'.log'))
-  Write-JsonFile (Join-Path $script:Run.path ($tag+'.json')) $result
-  Add-Evidence 'visual-sequence' $result.outcome $result
- } finally {$lease.Dispose()}
+} catch { Set-SuitCheckFailure $_; throw } finally {
+    Complete-SuitCheck
 }

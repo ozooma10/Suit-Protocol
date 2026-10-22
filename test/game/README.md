@@ -1,4 +1,23 @@
-# Background deferral acceptance
+# Game acceptance scripts
+
+All 19 `Run-*.ps1` scripts use `Harness.ps1`. Fixture preparation remains explicit:
+`Test-Companion.ps1` owns companion/ship fixtures; `Test-Arrival.ps1` owns the
+QASmoke arrival fixture. `-Session Arrival` selects that backend without changing
+the scenario's setup requirements. A running scenario holds the shared runner
+lock continuously, including arrival commands and captures.
+
+The common API is `Start-SuitCheck`, `Command`, `Since`, `Record`,
+`Set-SuitCheckFailure`, and `Complete-SuitCheck`. `Since <line> -File <path>`
+selects another log; `-Lines` returns individual lines. Completion records
+`<HHmmssfff>-<check>.json` and `.log`, adds evidence, and releases the lease even
+when cleanup or report writing fails. Per-helmet case reports remain separate.
+Reports retain native outcomes and `visualReview` independently.
+
+Run `pwsh -NoProfile -File test/HarnessTests.ps1` for offline lease/failure checks.
+The shared harness has been parsed and tested offline; migrated game scenarios
+still require live qualification. Older run IDs below describe their original
+scripts and binaries.
+
 
 `Run-CompanionRecovery.ps1 -Check CleanupRoster|PendingSave|DelayedArrival|ExpiredArrival|PendingArrivalSave`
 adds focused recovery checks to a private `-Automatic -CockpitCandidate` run.
@@ -222,7 +241,7 @@ an unrelated file. Never install this helper in the production payload.
 ```
 
 The scenario requires a fresh loaded QASmoke fixture and zero fallback count.
-It records `deferral-results.json`, timestamped protocol observations, its own
+It records `<stamp>-deferral-results.json`, timestamped protocol observations, its own
 source, and three background captures in the current run's artifact directory.
 It verifies weapon deferral, holster recovery, the five-second timeout, competing
 OSF scene recovery, a post-head-cue manual countermand, area override reset, and
@@ -281,7 +300,7 @@ The scenario checks exposed refusal, the indoor worn/held/stowed cycle,
 overlapping player/companion scenes, release during motion, a save/load during
 motion, equipment interruption, and external/force-hide suit changes. It moves
 only the disposable fixture to QASmoke and restores Sarah's original helmet and
-native outfit visibility before finishing. `companion-regression.json` records
+native outfit visibility before finishing. `<stamp>-companion-regression.json` records
 state checks separately from screenshot review; a successful command receipt is
 not a visual pass. It also verifies the source save and sidecar hashes.
 Removal and replacement each retain a 16-frame WGC sequence and its actual frame
@@ -302,7 +321,7 @@ waiting/resume, independence from player environment overrides, automatic
 save/load ownership, dismissal, explicit release suppression and replacement
 with Andreja after Sarah's ownership is released. The private Papyrus helper
 uses vanilla role/command APIs; it never ships in the production mod.
-`follower-regression.json` separates state results from visual review. Use the
+`<stamp>-follower-regression.json` separates state results from visual review. Use the
 same owned-session Stop and cleanup procedure above.
 
 `Run-CompanionLifecycle.ps1` extends the automatic fixture with real actor-3D

@@ -74,7 +74,7 @@ try {
         Set-IniValue (Join-Path $script:ProfileRoot 'StarfieldCustom.ini') 'Archive' 'bInvalidateOlderFiles' '1'
         Set-IniValue (Join-Path $script:ProfileRoot 'StarfieldCustom.ini') 'Archive' 'sResourceDataDirsFinal' ''
         foreach ($key in @('bSaveOnPause','bSaveOnTravel','bSaveOnWait','bSaveOnRest')) { Set-IniValue (Join-Path $script:ProfileRoot 'StarfieldPrefs.ini') 'GamePlay' $key '0' }
-        $payload = @('Suit Protocol\SFSE\Plugins\Suit Protocol.dll','Suit Protocol\OSF\SuitProtocol\suitprotocol.osf.json','Suit Protocol\OSF\SuitProtocol\helmet-model-fits.osf.json','Suit Protocol\SFSE\Plugins\SuitProtocol\profiles.json','OSF Animation\SFSE\Plugins\OSF Animation.dll',($settingsMod+'\SFSE\Plugins\OSFSettings.dll'),($script:HarnessModName+'\SFSE\Plugins\OSFTestHarness.dll'))
+        $payload = @('Suit Protocol\SFSE\Plugins\Suit Protocol.dll','Suit Protocol\OSF\SuitProtocol\suitprotocol.osf.json','Suit Protocol\SFSE\Plugins\SuitProtocol\profiles.json','OSF Animation\SFSE\Plugins\OSF Animation.dll',($settingsMod+'\SFSE\Plugins\OSFSettings.dll'),($script:HarnessModName+'\SFSE\Plugins\OSFTestHarness.dll'))
         Write-JsonFile (Join-Path $script:Run.path 'payload.json') @($payload | ForEach-Object { Get-FileHash (Join-Path $script:ModRoot $_) | Select-Object Path,Hash })
         Write-JsonFile $metadata $script:Run
         Write-Output $script:Run.path
@@ -116,7 +116,7 @@ try {
                 }
                 Write-JsonFile (Join-Path $script:Run.path 'deployment.json') @($receipt)
             }
-            $payload = @('Suit Protocol\SFSE\Plugins\Suit Protocol.dll','Suit Protocol\OSF\SuitProtocol\suitprotocol.osf.json','Suit Protocol\OSF\SuitProtocol\helmet-model-fits.osf.json','Suit Protocol\SFSE\Plugins\SuitProtocol\profiles.json','OSF Animation\SFSE\Plugins\OSF Animation.dll',($settingsMod+'\SFSE\Plugins\OSFSettings.dll'),($script:HarnessModName+'\SFSE\Plugins\OSFTestHarness.dll'))
+            $payload = @('Suit Protocol\SFSE\Plugins\Suit Protocol.dll','Suit Protocol\OSF\SuitProtocol\suitprotocol.osf.json','Suit Protocol\SFSE\Plugins\SuitProtocol\profiles.json','OSF Animation\SFSE\Plugins\OSF Animation.dll',($settingsMod+'\SFSE\Plugins\OSFSettings.dll'),($script:HarnessModName+'\SFSE\Plugins\OSFTestHarness.dll'))
             Write-JsonFile (Join-Path $script:Run.path 'payload.json') @($payload | ForEach-Object { Get-FileHash (Join-Path $script:ModRoot $_) | Select-Object Path,Hash })
             Write-JsonFile $metadata $script:Run
             $state = Start-TestGame -RequiredTestMods @($script:HarnessModName,$script:AutoLoadModName,$settingsMod,'Suit Protocol','OSF Animation')

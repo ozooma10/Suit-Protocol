@@ -14,9 +14,8 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $caseSource = (Resolve-Path -LiteralPath $CasesPath).Path
-$repo = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..'))
-$null = . (Join-Path $repo 'tools\Test-Arrival.ps1') -Action Status
-$lock = [IO.File]::Open((Join-Path $script:HarnessRoot 'state\runner.lock'), [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
+. (Join-Path $PSScriptRoot 'Harness.ps1') -Session Arrival
+Start-SuitCheck -Name 'helmet-variants'
 try {
     $state = Get-GameState
     if (-not $state.loaded -or $state.snapshotStale -or $state.cellFormId -ne 0x2BE3A9) { throw 'Owned loaded QASmoke fixture required.' }
@@ -31,15 +30,13 @@ try {
     if ($cases | Where-Object { $_.formId -eq '0001754F' -or $_.editorId -match 'Mark1' }) { throw 'Mark I is excluded.' }
     Copy-Item -LiteralPath $PSCommandPath -Destination $script:Run.path -Force
     Copy-Item -LiteralPath $caseSource -Destination (Join-Path $script:Run.path ([IO.Path]::GetFileName($caseSource))) -Force
-    $logPath = Join-Path $script:Run.logs 'Suit Protocol.log'
-    function Command([string]$Text) { $null = Invoke-ConsoleCommand $Text }
-    function LinesSince([int]$Offset) { return @(Get-Content -LiteralPath $logPath | Select-Object -Skip $Offset) }
+
     function Probe {
-        $offset = @(Get-Content -LiteralPath $logPath).Count
+        $offset = @(Get-Content -LiteralPath $log).Count
         Command 'cgf "SuitProtocolNative.DebugDumpProtocol"'
         $timer = [Diagnostics.Stopwatch]::StartNew()
         do {
-            $sample = (LinesSince $offset) -join "`n"
+            $sample = (Since $offset -Lines) -join "`n"
             if ($sample -match '\[ProtocolDump\] automatic') { return $sample }
             Start-Sleep -Milliseconds 100
         } while ($timer.Elapsed.TotalSeconds -lt 3)
@@ -65,7 +62,7 @@ try {
         if ($Tag) { $name += '-' + $Tag }
         $resultPath = Join-Path $script:Run.path ($name + '.json')
         if (Test-Path -LiteralPath $resultPath) { throw "Existing case evidence: $name" }
-        $offset = @(Get-Content -LiteralPath $logPath).Count
+        $offset = @(Get-Content -LiteralPath $log).Count
         $result = @{case=$case;sex=$Sex;mode=$mode;outcome='running';visualReview='pending';started=[DateTimeOffset]::UtcNow.ToString('o')}
         try {
             # A repeat of the already-equipped form must rebuild its hip clone
@@ -82,7 +79,7 @@ try {
             $result.baseline = Endpoint 'SEALED'
             Command 'cgf "SuitProtocolNative.DebugDumpHelmet"'
             Start-Sleep -Milliseconds 200
-            $selection = (LinesSince $offset) -join "`n"
+            $selection = (Since $offset -Lines) -join "`n"
             if ($selection -notmatch ("diagnostic: helmet " + $case.formId + ' ')) { throw 'Requested armor was not observed equipped.' }
             $fitted = $Sex -eq 'male' -or -not $ExpectLegacyFemale
             $expectedFit = if ($fitted) { $case.fit } else { 'none \(legacy placement\)' }
@@ -91,7 +88,7 @@ try {
                 throw 'Native model-selection sex does not match the fixture.'
             }
             $result.worn = Save-Capture ($name + '-worn')
-            $cycleOffset = @(Get-Content -LiteralPath $logPath).Count
+            $cycleOffset = @(Get-Content -LiteralPath $log).Count
             if ($Automatic) { Command 'player.setav 000B120B 1' }
             else { Command 'cgf "SuitProtocolNative.ToggleManual"' }
             if ($fitted -or -not $Automatic -or $case.formId -eq '001E2B17') {
@@ -105,11 +102,11 @@ try {
             }
             Command ('player.setangle z ' + $StowAngle)
             Start-Sleep -Milliseconds ([int](200 + 1000 * $CaptureSettleSeconds))
-            $graphOffset = @(Get-Content -LiteralPath $logPath).Count
+            $graphOffset = @(Get-Content -LiteralPath $log).Count
             Command 'cgf "SuitProtocolNative.DebugDumpHelmet"'
             $graphTimer = [Diagnostics.Stopwatch]::StartNew()
             do {
-                $result.hipGraph = (LinesSince $graphOffset) -join "`n"
+                $result.hipGraph = (Since $graphOffset -Lines) -join "`n"
                 if ($result.hipGraph -match 'computed proxy from root:') { break }
                 Start-Sleep -Milliseconds 100
             } while ($graphTimer.Elapsed.TotalSeconds -lt 3)
@@ -133,8 +130,8 @@ try {
                 if (-not $result.seat.completed) { throw 'Equip capture incomplete.' }
             }
             $result.sealed = Endpoint 'SEALED'
-            $cycle = (LinesSince $cycleOffset) -join "`n"
-            $lines = LinesSince $offset
+            $cycle = (Since $cycleOffset -Lines) -join "`n"
+            $lines = @(Since $offset -Lines)
             $result.appearanceCalls = @($lines | Select-String '\[HelmetAppearance\] applied').Count
             $result.sceneStarts = @($cycle -split "`n" | Select-String '\[Runtime\] OSF scene').Count
             $result.errors = @($lines | Select-String '\[E\]|REJECTED|contract rejected|ambiguous scene props|visual creation failed')
@@ -161,8 +158,10 @@ try {
         } finally {
             $result.finished = [DateTimeOffset]::UtcNow.ToString('o')
             $result.state = Get-GameState
-            LinesSince $offset | Set-Content -LiteralPath (Join-Path $script:Run.path ($name+'.log'))
+            Since $offset -Lines | Set-Content -LiteralPath (Join-Path $script:Run.path ($name+'.log'))
             Write-JsonFile $resultPath $result
         }
     }
-} finally { $lock.Dispose() }
+} catch { Set-SuitCheckFailure $_; throw } finally {
+    Complete-SuitCheck
+}

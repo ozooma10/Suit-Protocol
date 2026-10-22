@@ -2,17 +2,9 @@
 # Inject event orderings into the live service; actual LOS polling and OSF scenes
 # still run. These checks do not establish how often the faults happen naturally.
 $ErrorActionPreference='Stop'
-$repo=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..'))
-$null=. (Join-Path $repo 'tools/Test-Companion.ps1') -Action Status
+. (Join-Path $PSScriptRoot 'Harness.ps1')
 if(!$script:Run.cockpitCandidate){throw 'Requires the private guarded candidate.'}
-$lease=[IO.File]::Open((Join-Path $script:HarnessRoot 'state/runner.lock'),'OpenOrCreate','ReadWrite','None')
-$log=Join-Path $script:Run.logs 'Suit Protocol.log'
-$pap=Join-Path $script:GameDocuments 'Logs/Script/Papyrus.0.log'
-$attempt=Get-Date -Format 'HHmmss'
-$start=@(Get-Content $log).Count
-$result=@{outcome='running';checks=@();stimulus='Bounded event-order fault injection on real approach reports and OSF scenes';sourceRevision=(git -C $repo rev-parse HEAD)}
-function Since([int]$n){@(Get-Content $log|Select-Object -Skip $n)-join "`n"}
-function Command([string]$s){$null=Invoke-ConsoleCommand $s}
+Start-SuitCheck -Name 'departure-races' -Details @{stimulus='Bounded event-order fault injection on real approach reports and OSF scenes'}
 function Cell([uint32]$id){$null=Wait-Observed 'fresh expected cell' {Get-GameState} {param($s) $s.loaded -and !$s.snapshotStale -and $s.cellFormId -eq $id -and $s.menus.Count -eq 0} 40}
 function Dump {
  $n=@(Get-Content $log).Count
@@ -20,7 +12,7 @@ function Dump {
  Wait-Observed 'complete player dump' {Since $n} {param($s) $s -match '\[EnvironmentProbe\] ship inSpace='} 8
 }
 function Stable([string]$phase){Wait-Observed ('stable '+$phase) {Dump} {param($s) $s -match ('state phase='+$phase+' stable='+$phase+' desired='+$phase+' visual='+$phase+'.*active=false')} 35}
-function Record([string]$s){$result.checks+=$s;Write-Host ('PASS: '+$s)}
+
 function ResetApproach {
  Command 'cgf "SuitProtocolCockpitTest.DepartureRace" 0'
  $p=@(Get-Content $pap).Count
@@ -89,11 +81,6 @@ try {
  foreach($f in $fixture.files){if((Get-FileHash (Join-Path (Split-Path $fixture.sourceSave -Parent) $f.name)).Hash -ne $f.sha256){throw 'Original save changed.'}}
  $result.originalSaveAndSidecarsUnchanged=$true
  $result.outcome='passed'
-} catch {$result.outcome='failed';$result.error=$_.Exception.Message;throw}
-finally {
- try {
- Since $start|Set-Content (Join-Path $script:Run.path ($attempt+'-departure-races.log'))
- Write-JsonFile (Join-Path $script:Run.path ($attempt+'-departure-races.json')) $result
- Add-Evidence 'departure-races' $result.outcome $result
- } finally {$lease.Dispose()}
+} catch { Set-SuitCheckFailure $_; throw } finally {
+    Complete-SuitCheck
 }
