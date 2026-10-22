@@ -590,8 +590,8 @@ namespace
                 rig.protocol.Tick(Ctx(1.0));
             }
             rig.runtime.SetVisualSealed(false);
-            CHECK(output.starts == std::vector{ 0.04F });
-            pulse.Tick(0.17, true);
+            CHECK(output.starts == std::vector{ 0.14F });
+            pulse.Tick(0.29, true);
             CHECK(!output.active && output.stops == 1);
         }
     }
@@ -603,15 +603,19 @@ namespace
         pulse.Present(false, PresentationChange::Adopt);
         pulse.Tick(0.0, true);
         pulse.Present(true, PresentationChange::Animated);
-        CHECK(output.starts == std::vector{ 0.08F });
-        pulse.Tick(0.11, true);
-        CHECK(std::abs(output.strengths.back() - 0.04F) < 0.0001F);
+        CHECK(output.starts == std::vector{ 0.20F });
+        pulse.Tick(0.05, true);
+        CHECK(std::abs(output.strengths.back() - 0.20F) < 0.0001F);
+        pulse.Tick(0.205, true); // Halfway through the fade after the 60 ms peak.
+        CHECK(std::abs(output.strengths.back() - 0.10F) < 0.0001F);
         pulse.Present(false, PresentationChange::Instant);
         CHECK(output.stops == 1 && output.active);
-        CHECK(output.starts == (std::vector{ 0.08F, 0.04F }));
-        pulse.Tick(0.19, true);
-        CHECK(std::abs(output.strengths.back() - 0.02F) < 0.0001F);
-        pulse.Tick(0.28, true);
+        CHECK(output.starts == (std::vector{ 0.20F, 0.14F }));
+        pulse.Tick(0.255, true);
+        CHECK(std::abs(output.strengths.back() - 0.14F) < 0.0001F);
+        pulse.Tick(0.375, true);
+        CHECK(std::abs(output.strengths.back() - 0.07F) < 0.0001F);
+        pulse.Tick(0.49, true);
         pulse.Tick(100.0, true); // A stall never extends or repeats the pulse.
         CHECK(output.stops == 2 && !output.active);
         CHECK(output.starts.size() == 2);

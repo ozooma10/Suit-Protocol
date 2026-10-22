@@ -85,7 +85,8 @@ namespace SuitProtocol
         if (!manager) { Stop(); return; }
         RE::BSAutoLock lock{ Lock(manager) };
         // This field belongs to our retained instance, not the vanilla form.
-        *reinterpret_cast<float*>(static_cast<std::byte*>(m_instance) + 0x10) = std::clamp(strength, 0.0F, 0.08F);
+        *reinterpret_cast<float*>(static_cast<std::byte*>(m_instance) + 0x10) =
+            std::clamp(strength, 0.0F, HelmetPulse::kMaximumStrength);
     }
 
     void HelmetPulseOutput::Stop()

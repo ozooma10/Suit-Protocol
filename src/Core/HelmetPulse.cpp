@@ -24,8 +24,8 @@ namespace SuitProtocol
         Stop();
         if (!m_available) return;
         m_start = m_now;
-        m_duration = sealed ? 0.22 : 0.16;
-        m_peak = sealed ? 0.08F : 0.04F;
+        m_duration = sealed ? 0.35 : 0.28;
+        m_peak = sealed ? kMaximumStrength : 0.14F;
         m_active = m_output.Start(m_peak);
     }
 
@@ -36,7 +36,10 @@ namespace SuitProtocol
         m_available = available;
         if (!available) { Stop(); return; }
         if (!m_active) return;
-        const double t = std::clamp((now - m_start) / m_duration, 0.0, 1.0);
+        // Give the contact a few full-strength frames before easing away.
+        // Immediate decay made the original short pulse imperceptible in play.
+        constexpr double hold = 0.06;
+        const double t = std::clamp((now - m_start - hold) / (m_duration - hold), 0.0, 1.0);
         if (t >= 1.0) { Stop(); return; }
         m_output.SetStrength(m_peak * static_cast<float>(1.0 - t * t * (3.0 - 2.0 * t)));
     }

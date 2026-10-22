@@ -17,6 +17,7 @@ namespace SuitProtocol
     class HelmetPulse
     {
     public:
+        static constexpr float kMaximumStrength = 0.20F;
         explicit HelmetPulse(IHelmetPulse& output) : m_output(output) {}
         void Present(bool sealed, PresentationChange change);
         void Tick(double now, bool available);
