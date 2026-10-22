@@ -1,16 +1,10 @@
 #requires -Version 7.2
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'Harness.ps1')
-if (-not $script:Run.automaticCompanion) { throw 'Start a fresh companion fixture with -Automatic first.' }
-Start-SuitCheck -Name 'held-dialogue'
-function Dump([string]$kind = 'Companion') {
-    $line = @(Get-Content -LiteralPath $log).Count
-    Command ('cgf "SuitProtocolNative.DebugDump' + $kind + '"')
-    $end = if ($kind -eq 'Companion') { '\[Presentation 00005986\]|no live session' } else { '\[EnvironmentProbe\] ship inSpace=' }
-    Wait-Observed ($kind + ' dump') { Since $line } { param($s) $s -match $end } 4
-}
-function State([string]$pattern) { Wait-Observed $pattern { Dump } { param($s) $s -match $pattern } 20 }
-function Player([string]$pattern) { Wait-Observed $pattern { Dump 'Protocol' } { param($s) $s -match $pattern } 20 }
+Start-SuitCheck -Name 'held-dialogue' -SourcePath $PSCommandPath -RequireAutomatic
+function Dump([string]$kind = 'Companion') { Get-Dump $Kind }
+function State([string]$pattern) { Wait-Dump $pattern -Timeout 20 -Kind Companion }
+function Player([string]$pattern) { Wait-Dump $pattern -Timeout 20 -Kind Protocol }
 function Request([bool]$sealed) { Command ('cgf "SuitProtocolNative.DebugRequestCompanionState" 22918 ' + $sealed.ToString().ToLowerInvariant()) }
 function Capture([string]$name) { $null = Save-Capture ($attempt + '-' + $name) }
 
@@ -34,15 +28,11 @@ function Held {
     [int]([regex]::Match($sample, '\[Companion 00005986\].*scene=(\d+) ').Groups[1].Value)
 }
 try {
-    Copy-Item -LiteralPath $PSCommandPath -Destination $script:Run.path
-    $result.session = Get-GameState
-    $settingsLog = Join-Path $script:Run.logs 'OSF Settings.log'
-    if (-not ((Get-Content -LiteralPath $settingsLog -Raw) -match [regex]::Escape($script:Run.settingsValues))) { throw 'Live Settings isolation was not confirmed.' }
     Command 'cgf "SuitProtocolFollowerTest.FollowSarah"'
     $null = State 'phase=2 desired=1 scene=0 hold=0 .*automatic=true'
-    $line = @(Get-Content -LiteralPath $log).Count
+    $line = (Get-LogMark $log)
     Command 'coc QASmoke'
-    $null = Wait-Observed 'QASmoke loaded' { Get-GameState } { param($s) $s.loaded -and -not $s.snapshotStale -and $s.cellFormId -eq 0x2BE3A9 -and $s.menus.Count -eq 0 } 30
+    $null = Wait-Cell 0x2BE3A9 -Timeout 30
     Command '00005986.moveto player 1.5 2 0'
     $sample = State 'phase=3 .*scene=[1-9][0-9]* .*holdingHelmet=true dialogueHeld=false'
     $scene = [int]([regex]::Match($sample, '\[Companion 00005986\].*scene=(\d+) ').Groups[1].Value)
@@ -57,7 +47,7 @@ try {
     Record 'automatic-arrival-keeps-held-helmet-through-dialogue'
 
     Seal
-    $line = @(Get-Content -LiteralPath $log).Count
+    $line = (Get-LogMark $log)
     $scene = Held
     Dialogue $true
     $null = State ("scene=$scene .*holdingHelmet=true dialogueHeld=true")
@@ -74,7 +64,7 @@ try {
 
     Seal
     Dialogue $true
-    $line = @(Get-Content -LiteralPath $log).Count
+    $line = (Get-LogMark $log)
     Request $false
     $null = Wait-Observed 'request refused during dialogue' { Since $line } { param($s) $s -match 'request rejected: actor busy' } 5
     Start-Sleep -Seconds 2
@@ -102,9 +92,7 @@ try {
     Command 'cgf "SuitProtocolFollowerTest.DismissSarah"'
     $null = State 'no live session; saved binding 00000000'
     $fixture = Read-JsonFile (Join-Path $script:FixtureRoot 'fixture.json')
-    foreach ($file in $fixture.files) {
-        if ((Get-FileHash -LiteralPath (Join-Path (Split-Path $fixture.sourceSave -Parent) $file.name)).Hash -ne $file.sha256) { throw 'Original save or sidecar changed.' }
-    }
+    Assert-FixtureUnchanged $fixture
     $result.originalSaveAndSidecarsUnchanged = $true
     $result.outcome = 'passed-state-and-lifecycle'
 } catch { Set-SuitCheckFailure $_; throw } finally {

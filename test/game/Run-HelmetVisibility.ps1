@@ -10,17 +10,10 @@ $ErrorActionPreference = 'Stop'
 $caseSource = (Resolve-Path -LiteralPath $CasesPath).Path
 . (Join-Path $PSScriptRoot 'Harness.ps1') -FixtureBackend Arrival
 $styleChanged = $false
-Start-SuitCheck -Name 'helmet-visibility'
+Start-SuitCheck -Name 'helmet-visibility' -SourcePath $PSCommandPath
 try {
-    $state = Get-GameState
-    if (-not $state.loaded -or $state.snapshotStale -or $state.cellFormId -ne 0x2BE3A9) { throw 'Owned loaded QASmoke fixture required.' }
-    if ($Sex -eq 'female') {
-        $proof = Read-JsonFile (Join-Path $script:Run.path 'female-fixture.json')
-        if (-not $proof -or $proof.observedSex -ne 1 -or $proof.sessionId -ne $state.sessionId) { throw 'Current-session female fixture proof required.' }
-    }
-    $cases = @(Get-Content -LiteralPath $caseSource -Raw | ConvertFrom-Json)
-    if ($cases | Where-Object { $_.formId -eq '0001754F' -or $_.editorId -match 'Mark1' }) { throw 'Mark I is excluded.' }
-    Copy-Item -LiteralPath $PSCommandPath -Destination $script:Run.path -Force
+    $cases = @(Get-HelmetCases $caseSource $Sex)
+
     $valuesPath = Join-Path $script:StateRoot 'settings-values\osf.suit-protocol.json'
     $values = Read-JsonFile $valuesPath
     $oldStyle = $values.values['animation.automaticStyle']
@@ -28,26 +21,12 @@ try {
     Copy-Item -LiteralPath $valuesPath -Destination (Join-Path $script:Run.path "$Sex-instant-settings-before.json")
 
     function Dump([string]$Kind, [string]$EndPattern) {
-        $offset = @(Get-Content -LiteralPath $log).Count
+        if ($Kind -eq 'Protocol') { return Get-Dump }
+        $offset = Get-LogMark
         Command ('cgf "SuitProtocolNative.DebugDump' + $Kind + '"')
-        $timer = [Diagnostics.Stopwatch]::StartNew()
-        do {
-            $sample = (Since $offset -Lines) -join "`n"
-            if ($sample -match $EndPattern) { return $sample }
-            Start-Sleep -Milliseconds 100
-        } while ($timer.Elapsed.TotalSeconds -lt 3)
-        throw "Fresh $Kind dump incomplete."
+        Wait-Observed "$Kind dump" { Since $offset } { param($s) $s -match $EndPattern } 8
     }
-    function Endpoint([string]$Target) {
-        $timer = [Diagnostics.Stopwatch]::StartNew()
-        do {
-            $sample = Dump 'Protocol' '\[EnvironmentProbe\] ship inSpace='
-            if ($sample -match "phase=$Target stable=$Target desired=$Target visual=$Target" -and
-                $sample -match 'active=false helmetHold=false' -and $sample -match 'pending=NONE') { return $sample }
-            Start-Sleep -Milliseconds 200
-        } while ($timer.Elapsed.TotalSeconds -lt 10)
-        throw "Endpoint did not settle at $Target : $sample"
-    }
+    function Endpoint([string]$Target) { Wait-PlayerSettled $Target -NoPending }
     function CheckScale([string]$Graph, [bool]$Visible) {
         $actual = [regex]::Match($Graph, 'transform proxy from root:.* S ([0-9.]+) R')
         if (-not $actual.Success) { throw 'Proxy world scale missing.' }
@@ -71,7 +50,7 @@ try {
         $name = "$Sex-instant-$($case.formId)"
         $resultPath = Join-Path $script:Run.path ($name + '.json')
         if (Test-Path -LiteralPath $resultPath) { throw "Existing case evidence: $name" }
-        $offset = @(Get-Content -LiteralPath $log).Count
+        $offset = (Get-LogMark $log)
         $result = @{case=$case;sex=$Sex;mode='instant';outcome='running';visualReview='pending';cycles=@();started=[DateTimeOffset]::UtcNow.ToString('o')}
         try {
             Command ('player.unequipitem ' + $case.formId)
@@ -89,7 +68,7 @@ try {
                 $selection -notmatch ('\[HelmetModel\] ARMA .* sex=' + $Sex + ' ')) { throw 'Wrong equipped model/sex/fit.' }
             Command ('player.setangle z ' + $FrontAngle)
             $result.worn = Save-Capture ($name + '-worn')
-            $cycleOffset = @(Get-Content -LiteralPath $log).Count
+            $cycleOffset = (Get-LogMark $log)
             foreach ($cycle in 1..2) {
                 Command 'player.setav 000B120B 1'
                 $shown = Endpoint 'UNSEALED'

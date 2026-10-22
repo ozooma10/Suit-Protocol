@@ -44,6 +44,19 @@ The original findings below are retained as the review baseline.
   regeneration and visual acceptance remain unverified. Historical cue sidecars
   are explicitly documented as unconsumed, as requested by D6.
 
+- C1–C4: runners share log marks/tails, complete dumps, state/cell waits,
+  automatic-fixture preambles, source capture, observation evidence, nonempty
+  save/sidecar checks, fixture hashes, ship samples, clearance, trajectories,
+  scene gaps, form-ID conversion and helmet case validation. Companion captures
+  now require an explicit final marker (the follower/presentation lines were
+  both early); use the updated DLL with these runners. Removed 150 ms diagnostic
+  spam during trajectories. Papyrus fixture compilation uses one table/loop;
+  harness and candidate paths are configurable; arrival payload and archive
+  stage checks are deduplicated. Preserve scenario-specific capture/cleanup and
+  the airlock's explicit 1.95 s timing tolerance. Offline lifecycle, parsing,
+  polling, markers, save and rollover tests pass; core suite and DLL build pass.
+  No private game fixture or package deployment was performed.
+
 Remaining review items are still pending. Measurement-dependent and API-policy
 items will receive an explicit disposition rather than an unsupported claim of
 completion.

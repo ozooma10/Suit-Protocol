@@ -5,58 +5,41 @@ param(
 )
 $ErrorActionPreference='Stop'
 if($Check -in @('DelayedArrival','ExpiredArrival','PendingArrivalSave') -and !$Seat){throw 'Arrival checks require the observed pilot seat.'}
-$papyrusSeat=[BitConverter]::ToInt32([BitConverter]::GetBytes($Seat),0)
 . (Join-Path $PSScriptRoot 'Harness.ps1')
-if(!$script:Run.automaticCompanion -or !$script:Run.cockpitCandidate){throw 'Requires a private automatic cockpit candidate.'}
-Start-SuitCheck -Name ('companion-recovery-' + $Check) -Details @{check=$Check;stimulus='Private bounded fault timing; no physical input'}
-function Dump {
- $n=@(Get-Content $log).Count
- Command 'cgf "SuitProtocolNative.DebugDumpCompanion"'
- Wait-Observed 'fresh companion diagnostics' {Since $n} {param($s) $s -match '\[Follower\] state='} 8
-}
-function State([string]$pattern){Wait-Observed $pattern {Dump} {param($s) $s -match $pattern} 35}
+$papyrusSeat=(ConvertTo-PapyrusInt $Seat)
+if(!$script:Run.cockpitCandidate){throw 'Requires a private automatic cockpit candidate.'}
+Start-SuitCheck -Name ('companion-recovery-' + $Check) -Details @{check=$Check;stimulus='Private bounded fault timing; no physical input'} -SourcePath $PSCommandPath -RequireAutomatic
+function Dump { Get-Dump Companion }
+function State([string]$pattern) { Wait-Dump $pattern -Timeout 35 -Kind Companion }
 function Idle([int]$phase){
- $desired=if($phase -eq 2){1}else{0}
- $null=State ('\[Companion 00005986\] phase='+$phase+' desired='+$desired+' scene=0 hold=0 loaded=true fitted=true reconcile=false releasing=false automatic=true')
+ $null=Wait-CompanionSettled $phase -Timeout 35 -Extra ' fitted=true reconcile=false releasing=false automatic=true'
 }
-function Cell([uint32]$cell){
- $null=Wait-Observed 'fresh loaded destination' {Get-GameState} {param($s) $s.loaded -and !$s.snapshotStale -and $s.cellFormId -eq $cell -and $s.menus.Count -eq 0} 40
-}
+function Cell([uint32]$cell) { $null = Wait-Cell $cell }
 
-function Sample {
- $p=@(Get-Content $pap).Count
- Command 'cgf "SuitProtocolShipTest.Sample"'
- Wait-Observed 'ship fixture sample' {@(Get-Content $pap|Select-Object -Skip $p)-join "`n"} {param($s) $s -match '\[SuitShipCompanion\] cell='} 8
-}
+function Sample { Get-ShipSample -Companion }
 function AssertCabin([string]$sample,[uint32]$source){
  $cell='{0:X8}' -f $source
- $homeShipPattern='currentShip=\[SpaceshipReference <[^\r\n]*?\((?<ship>[0-9A-F]{8})\)>\] home=\[SpaceshipReference <[^\r\n]*?\(\k<ship>\)>\] furniture=None'
+ $homeShipPattern=(Get-HomeShipPattern)+' furniture=None'
  if($sample -notmatch ('\[SuitShipTest\] cell=.*\('+$cell+'\)>\] '+$homeShipPattern) -or
     $sample -notmatch ('\[SuitShipCompanion\] cell=.*\('+$cell+'\).*loaded=true')){throw 'Begin with both actors standing in the home ship cabin.'}
 }
 function SavePrivate {
  $name='SPRecovery'+[guid]::NewGuid().ToString('N')
- Command ('save '+$name)
- $null=Wait-Observed 'private recovery save and sidecar' {
-  @(Get-ChildItem -LiteralPath $script:SaveRoot -Filter ($name+'.*')|Select-Object Name,Extension,Length)
- } {param($f) @($f|Where-Object {$_.Extension -eq '.sfs' -and $_.Length -gt 0}).Count -eq 1 -and @($f|Where-Object {$_.Extension -eq '.osf' -and $_.Length -gt 0}).Count -eq 1} 15
+ Save-PrivateGame $name
  $result.save=$name
  $name
 }
 try {
- Copy-Item -LiteralPath $PSCommandPath -Destination (Join-Path $script:Run.path ($attempt+'-Run-CompanionRecovery.ps1'))
  $result.session=Get-GameState
  if(!$result.session.loaded -or $result.session.snapshotStale){throw 'Recovery needs a fresh owned game.'}
- if((Get-Content -LiteralPath (Join-Path $script:Run.logs 'OSF Settings.log') -Raw) -notmatch [regex]::Escape($script:Run.settingsValues)){
-  throw 'The live Settings provider did not confirm private values isolation.'
- }
+
  if($Check -eq 'CleanupRoster'){
   Command 'coc QASmoke'
   Cell 0x2BE3A9
   Command 'cgf "SuitProtocolFollowerTest.FollowSarah"'
   Command '00005986.moveto player 1.5 2 0'
   Idle 0
-  $n=@(Get-Content $log).Count
+  $n=(Get-LogMark $log)
   Command 'cgf "SuitProtocolCockpitTest.DelayCleanup" 8.0'
   $null=Wait-Observed 'private cleanup gate armed' {Since $n} {param($s) $s -match 'cleanup completion delayed for 8.000s'} 8
   Command '00005986.setav B120E 1'
@@ -91,7 +74,7 @@ try {
   Command 'cgf "SuitProtocolFollowerTest.DismissSarah"'
   $null=State '\[Companion 00005986\].*loaded=false .*releasing=true'
   $save=SavePrivate
-  $n=@(Get-Content $log).Count
+  $n=(Get-LogMark $log)
   Command ('load '+$save)
   $null=Wait-Observed 'automatic ownership restored' {Since $n} {param($s) $s -match 'restored automatic follower session'} 40
   Cell $source
@@ -112,17 +95,17 @@ try {
   AssertCabin $result.before $source
   if($result.before -notmatch 'landed=true docked=false'){throw 'Delayed cockpit checks require a landed ship.'}
   Idle 0
-  $p=@(Get-Content $pap).Count
+  $p=(Get-LogMark $pap)
   Command ('cgf "SuitProtocolCockpitTest.Sit" '+$papyrusSeat)
-  $null=Wait-Observed 'pilot chair seated' {@(Get-Content $pap|Select-Object -Skip $p)-join "`n"} {param($s) $s -match 'furniture=\[pilotseatfurniturescript'} 20
+  $null=Wait-Observed 'pilot chair seated' {(Since $p -File $pap)} {param($s) $s -match 'furniture=\[pilotseatfurniturescript'} 20
   $seconds=switch($Check){'DelayedArrival'{2.5};'PendingArrivalSave'{20.0};default{8.0}}
-  $n=@(Get-Content $log).Count
+  $n=(Get-LogMark $log)
   Command ('cgf "SuitProtocolCockpitTest.DelayFollowerReports" '+$seconds.ToString('0.0',[Globalization.CultureInfo]::InvariantCulture))
   $null=State '\[Follower\] state=3 actor=00000000 target=00000000'
   $travelTimer=[Diagnostics.Stopwatch]::StartNew()
   Command 'cgf "SuitProtocolCockpitTest.Dispatch" 1'
   $null=Wait-Observed 'accepted real cockpit departure' {Since $n} {param($s) $s -match '\[Cockpit\] Exit Ship accepted=true'} 15
-  $null=Wait-Observed 'real exterior arrival' {Get-GameState} {param($s) $s.loaded -and !$s.snapshotStale -and $s.cellFormId -ne $source -and $s.menus.Count -eq 0} 40
+  $null=Wait-Cell $source -Timeout 40 -Different
   $arrival=(Get-GameState).cellFormId
   $save=$null
   if($Check -eq 'PendingArrivalSave'){
@@ -159,7 +142,7 @@ try {
   }
   }
   if(!$save){$save=SavePrivate}
-  $n=@(Get-Content $log).Count
+  $n=(Get-LogMark $log)
   Command ('load '+$save)
   $null=Wait-Observed 'arrival ownership restored' {Since $n} {param($s) $s -match 'restored automatic follower session'} 40
   Cell $arrival

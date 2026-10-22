@@ -5,49 +5,23 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'Harness.ps1') -FixtureBackend Arrival
 $results = [Collections.Generic.List[object]]::new()
 $phase = 'setup'
-Copy-Item -LiteralPath $PSCommandPath -Destination $script:Run.path
 
-function Probe([string]$Name) {
-    $old = @(Get-Content -LiteralPath $log).Count
-    Command @('cgf "SuitProtocolNative.DebugDumpProtocol"')
-    $timer = [Diagnostics.Stopwatch]::StartNew()
-    do {
-        $lines = @(Get-Content -LiteralPath $log | Select-Object -Skip $old)
-        if ($lines -match 'ship inSpace=.*vanillaHidePreferenceAV') { break }
-        Start-Sleep -Milliseconds 100
-    } while ($timer.Elapsed.TotalSeconds -lt 3)
-    $text = $lines -join "`n"
-    if ($text -notmatch '\[ProtocolDump\] state') { throw "Fresh protocol observation missing: $Name" }
-    Add-Content -LiteralPath (Join-Path $script:Run.path 'deferral-observations.jsonl') -Value (@{
-        at=[DateTimeOffset]::Now.ToString('o'); name=$Name; text=$text
-    } | ConvertTo-Json -Compress)
-    return $text
-}
+function Probe([string]$Name) { $text = Get-Dump; Write-SuitObservation $Name $text; $text }
 function Check([string]$Name, [bool]$Passed, [string]$Evidence) {
     $results.Add(@{name=$Name;passed=$Passed;evidence=$Evidence})
-    if (!$Passed) { throw "FAILED: $Name" }
-    Write-Output "PASS: $Name"
+    Assert-SuitObservation $Name $Passed $Evidence
 }
 function Endpoint([string]$Name, [string]$State, [int]$Fallbacks, [string]$Override = 'NONE') {
-    $timer = [Diagnostics.Stopwatch]::StartNew()
-    do {
-        $sample = Probe $Name
-        if ($sample -match "phase=$State stable=$State desired=$State visual=$State" -and
-            $sample -match "override=$Override active=false helmetHold=false" -and
-            $sample -match '\[ProtocolDump\] active=NONE' -and
-            $sample -match '\[ProtocolDump\] pending=NONE') { break }
-        Start-Sleep -Milliseconds 600
-    } while ($timer.Elapsed.TotalSeconds -lt 16)
-    Check $Name ($sample -match "phase=$State stable=$State desired=$State visual=$State" -and
-        $sample -match "override=$Override active=false helmetHold=false" -and
-        $sample -match '\[ProtocolDump\] active=NONE' -and
-        $sample -match '\[ProtocolDump\] pending=NONE' -and
-        $sample -match "fallbacks=$Fallbacks ") $sample
+    $sample = Wait-Observed $Name { Get-Dump } {
+        param($s)
+        (Test-PlayerSettled $s $State -NoPending) -and
+            $s -match "override=$Override active=false helmetHold=false" -and
+            $s -match '\[ProtocolDump\] active=NONE'
+    } 16
+    Check $Name ($sample -match "fallbacks=$Fallbacks ") $sample
 }
-Start-SuitCheck -Name 'deferral-results'
+Start-SuitCheck -Name 'deferral-results' -SourcePath $PSCommandPath -RequireCell 0x2BE3A9
 try {
-    $state = Get-GameState
-    if (!$state.loaded -or $state.snapshotStale -or $state.cellFormId -ne 0x2BE3A9) { throw 'Fresh QASmoke fixture required.' }
     Command @('cgf "Game.ForceThirdPerson"','player.additem 000476C4 1','player.equipitem 000476C4') 1
     Command @('cgf "SuitProtocolAcceptance.DrawWeapon"') 2
     $sample = Probe 'drawn-weapon'

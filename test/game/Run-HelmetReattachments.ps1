@@ -6,13 +6,8 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'Harness.ps1')
-Start-SuitCheck -Name 'helmet-reattachments'
-function Dump {
-    $line = @(Get-Content -LiteralPath $log).Count
-    Command 'cgf "SuitProtocolNative.DebugDumpProtocol"'
-    Command 'cgf "SuitProtocolNative.DebugDumpCompanion"'
-    Wait-Observed 'both actor dumps' { Since $line } { param($s) $s -match '\[Follower\] state=' -and $s -match '\[ProtocolDump\] automatic' } 5
-}
+Start-SuitCheck -Name 'helmet-reattachments' -SourcePath $PSCommandPath
+function Dump { Get-Dump Both }
 function Settled([bool]$Sealed) {
     $target = if ($Sealed) { 'SEALED' } else { 'UNSEALED' }
     $phase = if ($Sealed) { 2 } else { 0 }
@@ -55,7 +50,7 @@ try {
     $result.fitChecks = @()
     $cases = @(Get-Content -Raw -LiteralPath $CasesPath | ConvertFrom-Json)
     if ($cases.Count -lt 2) { throw 'Use at least two distinct measured fits for actor isolation.' }
-    Copy-Item -LiteralPath $PSCommandPath -Destination (Join-Path $script:Run.path ($attempt + '-reattachments-runner.ps1'))
+
     Copy-Item -LiteralPath $CasesPath -Destination $script:Run.path
     # Keep the observed fixture camera. Forcing/toggling camera modes can inherit
     # an idle orbit or pitch and invalidate an otherwise complete capture.
@@ -65,7 +60,7 @@ try {
         $player = $cases[$index]
         $companion = $cases[($index + 1) % $cases.Count]
         $tag = "$attempt-fit-$index"
-        $line = @(Get-Content -LiteralPath $log).Count
+        $line = (Get-LogMark $log)
         Command 'cgf "SuitProtocolNative.DebugReleaseCompanion" 22918'
         $null = Wait-Observed 'released companion' { Dump } { param($s) $s -match 'no live session; saved binding 00000000' } 10
         Command @(('player.unequipitem ' + $playerHelmet), ('00005986.unequipitem ' + $companionHelmet))
@@ -83,20 +78,20 @@ try {
         $null = Settled $true
         Command 'cgf "SuitProtocolNative.DebugDumpHelmet"'
         $null = Save-Capture ($tag + '-worn')
-        $cycle = @(Get-Content -LiteralPath $log).Count
+        $cycle = (Get-LogMark $log)
         Pair $false
         $null = Motion ($tag + '-remove') 700
         $null = Settled $false
         CheckFits $cycle '00000014' 'head_to_held' $player.fit 3
         CheckFits $cycle '00005986' 'head_to_held' $companion.fit 3
         $null = Save-Capture ($tag + '-stowed')
-        $cycle = @(Get-Content -LiteralPath $log).Count
+        $cycle = (Get-LogMark $log)
         Pair $true
         $null = Motion ($tag + '-equip') 450
         $null = Settled $true
         CheckFits $cycle '00000014' 'stowed_to_head' $player.fit 2
         CheckFits $cycle '00005986' 'stowed_to_head' $companion.fit 2
-        $cycle = @(Get-Content -LiteralPath $log).Count
+        $cycle = (Get-LogMark $log)
         Pair $false
         $null = Wait-Observed 'both helmets held before countermand' { Dump } { param($s)
             $s -match '\[ProtocolDump\] state .*active=true helmetHold=true' -and
@@ -118,12 +113,12 @@ try {
     Command 'cgf "SuitProtocolNative.ForceReconciliation"'
     Command 'cgf "SuitProtocolNative.SetEnvironmentState" 1'
     $null = Wait-Observed 'manual override released' { Dump } { param($s) $s -match 'override=NONE' } 5
-    $line = @(Get-Content -LiteralPath $log).Count
+    $line = (Get-LogMark $log)
     Pair $false 3
     $null = Settled $false
     CheckFits $line '00000014' 'head_to_stowed' $player.fit 3
     foreach ($repeat in 1..2) {
-        $line = @(Get-Content -LiteralPath $log).Count
+        $line = (Get-LogMark $log)
         Command 'cgf "SuitProtocolNative.ToggleHelmetHold"'
         $null = Motion ("$attempt-repeat-hold-$repeat") 700
         $null = Settled $false

@@ -587,6 +587,7 @@ namespace SuitProtocol
                 m_followers.Target(NowSeconds()), m_suppressedCompanion);
             if (m_companion) m_companion->Dump();
             else REX::INFO("[Companion] no live session; saved binding {:08X}", PresentationPersistence::Companion());
+            REX::INFO("[CompanionDump] end");
             break;
         }
     }

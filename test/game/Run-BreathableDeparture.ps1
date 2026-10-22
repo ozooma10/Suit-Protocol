@@ -1,23 +1,12 @@
 #requires -Version 7.2
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'Harness.ps1')
-if (-not $script:Run.automaticCompanion) { throw 'Start a private fixture with -Automatic first.' }
-Start-SuitCheck -Name 'breathable-departure'
-function Dump {
-    $line = @(Get-Content -LiteralPath $log).Count
-    Command 'cgf "SuitProtocolNative.DebugDumpProtocol"'
-    Wait-Observed 'fresh protocol dump' { Since $line } { param($s) $s -match '\[EnvironmentProbe\] ship inSpace=' } 4
-}
+Start-SuitCheck -Name 'breathable-departure' -SourcePath $PSCommandPath -RequireAutomatic
+function Dump { Get-Dump Protocol }
 try {
-    Copy-Item -LiteralPath $PSCommandPath -Destination $script:Run.path
-    $result.session = Get-GameState
-    $settingsLog = Join-Path $script:Run.logs 'OSF Settings.log'
-    if (-not ((Get-Content -LiteralPath $settingsLog -Raw) -match [regex]::Escape($script:Run.settingsValues))) { throw 'Private Settings isolation not confirmed.' }
     Command 'cgf "SuitProtocolFollowerTest.FollowSarah"'
     Command 'coc CityNewAtlantisLodgeInt'
-    $null = Wait-Observed 'Lodge loaded' { Get-GameState } {
-        param($s) $s.loaded -and -not $s.snapshotStale -and $s.cellFormId -eq 0x6BB29 -and $s.menus.Count -eq 0
-    } 35
+    $null = Wait-Cell 0x6BB29 -Timeout 35
     # Static door-pair placement from Starfield.esm, in native metres.
     Command 'player.moveto 0006BB50'
     Command 'player.setpos x 10.1'

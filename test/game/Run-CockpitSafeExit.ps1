@@ -2,41 +2,31 @@
 param([Parameter(Mandatory)][uint32]$Seat, [ValidateSet('Breathable','Docked')][string]$Check='Breathable',
  [ValidateRange(1,4294967295)][uint32]$ExpectedDockedCell=0x1285B)
 $ErrorActionPreference='Stop'
-$papyrusSeat=[BitConverter]::ToInt32([BitConverter]::GetBytes($Seat),0)
 . (Join-Path $PSScriptRoot 'Harness.ps1')
-Start-SuitCheck -Name ('cockpit-safe-exit-' + $Check) -FreshSeconds 30 -AllowMenus -Details @{seat=$Seat;check=$Check;expectedDockedCell=$ExpectedDockedCell}
-function Dump {
- $n=@(Get-Content $log).Count
- Command 'cgf "SuitProtocolNative.DebugDumpProtocol"'
- Command 'cgf "SuitProtocolNative.DebugDumpCompanion"'
- Wait-Observed 'ship protocol dump' {Since $n -File $log} {param($s) $s -match '\[EnvironmentProbe\] safeAirlockInterior=' -and $s -match '\[Follower\] state='} 8
-}
+$papyrusSeat=(ConvertTo-PapyrusInt $Seat)
+Start-SuitCheck -Name ('cockpit-safe-exit-' + $Check) -FreshSeconds 30 -AllowMenus -Details @{seat=$Seat;check=$Check;expectedDockedCell=$ExpectedDockedCell} -SourcePath $PSCommandPath
+function Dump { Get-Dump Both }
 function Unsealed {
  Wait-Observed 'player and following companion unsealed' {Dump} {param($s)
   $s -match 'state phase=UNSEALED stable=UNSEALED desired=UNSEALED.*active=false' -and
   $s -match '\[Companion 00005986\] phase=0 desired=0 scene=0 .*automatic=true'
  } 40
 }
-function Sample {
- $n=@(Get-Content $pap).Count
- Command 'cgf "SuitProtocolShipTest.Sample"'
- Wait-Observed 'ship and companion sample' {Since $n -File $pap} {param($s) $s -match '\[SuitShipCompanion\] cell='} 8
-}
+function Sample { Get-ShipSample -Companion }
 
 try {
- Copy-Item -LiteralPath $PSCommandPath -Destination (Join-Path $script:Run.path ($attempt+'-Run-CockpitSafeExit.ps1'))
  $source=(Get-GameState).cellFormId
  $s=Sample
  $result.before=$s
- $homeShipPattern='currentShip=\[SpaceshipReference <[^\r\n]*?\((?<ship>[0-9A-F]{8})\)>\] home=\[SpaceshipReference <[^\r\n]*?\(\k<ship>\)>\]'
+ $homeShipPattern=(Get-HomeShipPattern)
  if($s -notmatch $homeShipPattern){throw 'Start inside the current home ship.'}
  if($Check -eq 'Breathable' -and $s -notmatch 'landed=true docked=false'){throw 'Expected a genuinely landed ship.'}
  if($Check -eq 'Docked' -and $s -notmatch 'landed=false docked=true'){throw 'Expected a genuinely docked ship, not a landed fixture.'}
  $null=Unsealed
- $n=@(Get-Content $pap).Count
+ $n=(Get-LogMark $pap)
  Command ('cgf "SuitProtocolCockpitTest.Sit" '+$papyrusSeat)
  $null=Wait-Observed 'seated in pilot chair' {Since $n -File $pap} {param($s) $s -match 'furniture=\[pilotseatfurniturescript'} 20
- $n=@(Get-Content $log).Count
+ $n=(Get-LogMark $log)
  Command 'cgf "SuitProtocolCockpitTest.Dispatch" 0'
  $probe=Wait-Observed 'native cockpit destination sample' {Since $n -File $log} {param($s) $s -match '\[CockpitTest\] marker='} 8
  $result.destinationProbe=$probe
@@ -45,10 +35,10 @@ try {
  $null=Unsealed
  Record ($Check+' seated idle stays unsealed for player and companion.')
  $null=Save-Capture ($attempt+'-'+$Check+'-cockpit')
- $n=@(Get-Content $log).Count
+ $n=(Get-LogMark $log)
  Command 'cgf "SuitProtocolCockpitTest.Dispatch" 1'
  $null=Wait-Observed 'Exit Ship event handled without exposure anticipation' {Since $n -File $log} {param($s) $s -match '\[Cockpit\] Exit Ship accepted=false current=true'} 15
- $null=Wait-Observed 'real destination arrival' {Get-GameState} {param($s) $s.loaded -and !$s.snapshotStale -and $s.cellFormId -ne $source} 30
+ $null=Wait-Cell $source -Timeout 30 -Different -AllowMenus
  if($Check -eq 'Docked' -and (Get-GameState).cellFormId -ne $ExpectedDockedCell){throw 'Docked Exit Ship did not arrive in the explicitly expected station cell.'}
  $null=Unsealed
  $null=Wait-Observed 'safe arrival with fade complete' {Dump} {param($s)

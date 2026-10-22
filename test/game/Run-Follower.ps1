@@ -1,42 +1,27 @@
 #requires -Version 7.2
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'Harness.ps1')
-if (-not $script:Run.automaticCompanion) { throw 'Start the companion fixture with -Automatic first.' }
-Start-SuitCheck -Name 'follower-regression'
-function Dump {
-    $line = @(Get-Content -LiteralPath $log).Count
-    Command 'cgf "SuitProtocolNative.DebugDumpCompanion"'
-    Wait-Observed 'fresh companion dump' { Since $line } { param($s) $s -match '\[Presentation [0-9A-F]{8}\]|no live session' } 4
-}
-function State([string]$pattern) { Wait-Observed $pattern { Dump } { param($s) $s -match $pattern } 25 }
+Start-SuitCheck -Name 'follower-regression' -SourcePath $PSCommandPath -RequireAutomatic
+function Dump { Get-Dump Companion }
+function State([string]$pattern) { Wait-Dump $pattern -Timeout 25 -Kind Companion }
 function Fixture([string]$name) { Command ('cgf "SuitProtocolFollowerTest.' + $name + '"') }
 function Capture([string]$name) { $null = Save-Capture ($attempt + '-' + $name) }
 
 try {
-    Copy-Item -LiteralPath $PSCommandPath -Destination $script:Run.path
-    $result.session = Get-GameState
-    $settingsLog = Join-Path $script:Run.logs 'OSF Settings.log'
-    if (-not ((Get-Content -LiteralPath $settingsLog -Raw) -match [regex]::Escape($script:Run.settingsValues))) { throw 'Settings did not confirm the private values directory.' }
     Fixture 'FollowSarah'
     $null = State 'phase=2 desired=1 scene=0 hold=0 .*automatic=true'
     Capture 'automatic-exposed-enrollment'
     Record 'automatic-enrollment'
 
-    $arrivalLine = @(Get-Content -LiteralPath $log).Count
+    $arrivalLine = (Get-LogMark $log)
     Command 'coc QASmoke'
-    $null = Wait-Observed 'QASmoke loaded' { Get-GameState } { param($s) $s.loaded -and -not $s.snapshotStale -and $s.cellFormId -eq 0x2BE3A9 } 20
+    $null = Wait-Cell 0x2BE3A9 -Timeout 20 -AllowMenus
     Command '00005986.moveto player 1.5 2 0'
     $null = State 'phase=0 desired=0 scene=0 hold=0 .*automatic=true'
     Capture 'automatic-arrival-stowed'
     Record 'independent-breathable-arrival'
     $arrivalLog = Since $arrivalLine
-    $starts = [regex]::Matches($arrivalLog, '(?m)^\[(\d\d:\d\d:\d\d\.\d\d\d)\].*OSF scene .*head_to_stowed.* -> handle 0x(?!00000000)[0-9a-f]+ actor=(00000014|00005986)')
-    $playerStart = @($starts | Where-Object { $_.Groups[2].Value -eq '00000014' })[0]
-    $companionStart = @($starts | Where-Object { $_.Groups[2].Value -eq '00005986' })[0]
-    if (-not $playerStart -or -not $companionStart) { throw 'Both automatic arrival scene starts were not observed.' }
-    $gap = ([TimeSpan]::Parse($companionStart.Groups[1].Value) - [TimeSpan]::Parse($playerStart.Groups[1].Value)).TotalSeconds
-    if ($gap -lt 0) { $gap += 86400 }
-    if ($gap -lt 1.99 -or $gap -gt 3.5) { throw "Unexpected automatic arrival start gap: $gap seconds." }
+    $gap = Get-SceneStartGap $arrivalLog 'head_to_stowed'
     $result.arrivalStartGapSeconds = $gap
     Record 'shared-arrival-stagger'
 
@@ -57,12 +42,11 @@ try {
     Record 'resume-and-player-environment-isolation'
 
     $save = 'SPFollower' + [guid]::NewGuid().ToString('N')
-    Command ('save ' + $save)
-    $null = Wait-Observed 'private automatic save and sidecar' { @(Get-ChildItem -LiteralPath $script:SaveRoot -Filter ($save + '.*') | Select-Object Name, Extension, Length) } { param($files) @($files | Where-Object Extension -eq '.sfs').Count -eq 1 -and @($files | Where-Object Extension -eq '.osf').Count -eq 1 } 15
+    Save-PrivateGame $save
     $result.save = $save
     Fixture 'DismissSarah'
     $null = State 'no live session; saved binding 00000000'
-    $line = @(Get-Content -LiteralPath $log).Count
+    $line = (Get-LogMark $log)
     Command ('load ' + $save)
     $null = Wait-Observed 'automatic ownership restored' { Since $line } { param($s) $s -match 'restored automatic follower session' } 30
     $null = State 'phase=0 desired=0 scene=0 hold=0 .*automatic=true'
@@ -92,7 +76,7 @@ try {
 
     Fixture 'FollowSarah'
     $null = State '\[Companion 00005986\] phase=0 desired=0 scene=0 hold=0 .*automatic=true'
-    $line = @(Get-Content -LiteralPath $log).Count
+    $line = (Get-LogMark $log)
     Fixture 'FollowAndreja'
     $null = State '\[Companion 000059A9\] phase=0 desired=0 scene=0 hold=0 .*automatic=true'
     $switchLog = Since $line
@@ -107,9 +91,7 @@ try {
     Record 'follower-replacement-after-cleanup'
 
     $fixture = Read-JsonFile (Join-Path $script:FixtureRoot 'fixture.json')
-    foreach ($file in $fixture.files) {
-        if ((Get-FileHash -LiteralPath (Join-Path (Split-Path $fixture.sourceSave -Parent) $file.name)).Hash -ne $file.sha256) { throw 'Original save or sidecar changed.' }
-    }
+    Assert-FixtureUnchanged $fixture
     $result.originalSaveAndSidecarsUnchanged = $true
     $result.outcome = 'passed-state-and-lifecycle'
 } catch { Set-SuitCheckFailure $_; throw } finally {

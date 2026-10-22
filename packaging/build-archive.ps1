@@ -86,9 +86,7 @@ if ($actualFileVersion -ne $expectedFileVersion) {
 
 $tempRoot = [IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd('\') + '\'
 $stage = [IO.Path]::GetFullPath((Join-Path $tempRoot "suit-protocol-pkg-$([guid]::NewGuid().ToString('N'))"))
-if (-not $stage.StartsWith($tempRoot, [StringComparison]::OrdinalIgnoreCase)) {
-    Die "Refusing unsafe stage path: $stage"
-}
+
 
 try {
     New-Item -ItemType Directory -Force -Path $stage | Out-Null
@@ -158,17 +156,6 @@ try {
     # Parse the strict scene JSON. Comment-bearing settings/profile files are
     # validated by the core test suite run above using the production parser.
     Get-Content -LiteralPath (Join-Path $stage 'OSF\SuitProtocol\suitprotocol.osf.json') -Raw | ConvertFrom-Json | Out-Null
-
-    $required = @(
-        'SFSE\Plugins\Suit Protocol.dll',
-        'SFSE\Plugins\SuitProtocol\README.md',
-        'SFSE\Plugins\SuitProtocol\LICENSE',
-        'SFSE\Plugins\SuitProtocol\THIRD_PARTY.md',
-        'Scripts\SuitProtocolNative.pex',
-        'Scripts\Source\SuitProtocolNative.psc'
-    ) + $distFiles
-    $missing = $required | Where-Object { -not (Test-Path -LiteralPath (Join-Path $stage $_) -PathType Leaf) }
-    if ($missing) { Die ("Staged payload is missing:`n  " + ($missing -join "`n  ")) }
 
     New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
     $zip = Join-Path $OutDir "Suit Protocol v$versionLabel.zip"

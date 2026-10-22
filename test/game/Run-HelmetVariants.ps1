@@ -15,43 +15,12 @@ param(
 $ErrorActionPreference = 'Stop'
 $caseSource = (Resolve-Path -LiteralPath $CasesPath).Path
 . (Join-Path $PSScriptRoot 'Harness.ps1') -FixtureBackend Arrival
-Start-SuitCheck -Name 'helmet-variants'
+Start-SuitCheck -Name 'helmet-variants' -SourcePath $PSCommandPath
 try {
-    $state = Get-GameState
-    if (-not $state.loaded -or $state.snapshotStale -or $state.cellFormId -ne 0x2BE3A9) { throw 'Owned loaded QASmoke fixture required.' }
-    # Sex is a label for the separately observed fixture, not a command to mutate it.
-    if ($Sex -eq 'female') {
-        $proof = Read-JsonFile (Join-Path $script:Run.path 'female-fixture.json')
-        if (-not $proof -or $proof.observedSex -ne 1 -or $proof.sessionId -ne $state.sessionId) {
-            throw 'Observe female sex through HelmetVariantFixture.RecordSex in this session first.'
-        }
-    }
-    $cases = @(Get-Content -LiteralPath $caseSource -Raw | ConvertFrom-Json | Select-Object -Skip $Skip -First $Count)
-    if ($cases | Where-Object { $_.formId -eq '0001754F' -or $_.editorId -match 'Mark1' }) { throw 'Mark I is excluded.' }
-    Copy-Item -LiteralPath $PSCommandPath -Destination $script:Run.path -Force
-    Copy-Item -LiteralPath $caseSource -Destination (Join-Path $script:Run.path ([IO.Path]::GetFileName($caseSource))) -Force
+    $cases = @(Get-HelmetCases $caseSource $Sex -Skip $Skip -Count $Count)
 
-    function Probe {
-        $offset = @(Get-Content -LiteralPath $log).Count
-        Command 'cgf "SuitProtocolNative.DebugDumpProtocol"'
-        $timer = [Diagnostics.Stopwatch]::StartNew()
-        do {
-            $sample = (Since $offset -Lines) -join "`n"
-            if ($sample -match '\[ProtocolDump\] automatic') { return $sample }
-            Start-Sleep -Milliseconds 100
-        } while ($timer.Elapsed.TotalSeconds -lt 3)
-        throw 'Fresh protocol dump did not complete.'
-    }
-    function Endpoint([string]$Target) {
-        $timer = [Diagnostics.Stopwatch]::StartNew()
-        do {
-            $sample = Probe
-            if ($sample -match "phase=$Target stable=$Target desired=$Target visual=$Target" -and
-                $sample -match 'active=false helmetHold=false' -and $sample -match 'pending=NONE') { return $sample }
-            Start-Sleep -Milliseconds 450
-        } while ($timer.Elapsed.TotalSeconds -lt 15)
-        throw "Endpoint did not settle at $Target : $sample"
-    }
+    function Probe { Get-Dump }
+    function Endpoint([string]$Target) { Wait-PlayerSettled $Target -NoPending }
     foreach ($case in $cases) {
         if (Test-Path -LiteralPath (Join-Path $script:Run.path 'pause-helmet-sweep')) {
             Write-Output 'Paused between cases; remaining cases have not run.'
@@ -62,7 +31,7 @@ try {
         if ($Tag) { $name += '-' + $Tag }
         $resultPath = Join-Path $script:Run.path ($name + '.json')
         if (Test-Path -LiteralPath $resultPath) { throw "Existing case evidence: $name" }
-        $offset = @(Get-Content -LiteralPath $log).Count
+        $offset = (Get-LogMark $log)
         $result = @{case=$case;sex=$Sex;mode=$mode;outcome='running';visualReview='pending';started=[DateTimeOffset]::UtcNow.ToString('o')}
         try {
             # A repeat of the already-equipped form must rebuild its hip clone
@@ -88,7 +57,7 @@ try {
                 throw 'Native model-selection sex does not match the fixture.'
             }
             $result.worn = Save-Capture ($name + '-worn')
-            $cycleOffset = @(Get-Content -LiteralPath $log).Count
+            $cycleOffset = (Get-LogMark $log)
             if ($Automatic) { Command 'player.setav 000B120B 1' }
             else { Command 'cgf "SuitProtocolNative.ToggleManual"' }
             if ($fitted -or -not $Automatic -or $case.formId -eq '001E2B17') {
@@ -102,7 +71,7 @@ try {
             }
             Command ('player.setangle z ' + $StowAngle)
             Start-Sleep -Milliseconds ([int](200 + 1000 * $CaptureSettleSeconds))
-            $graphOffset = @(Get-Content -LiteralPath $log).Count
+            $graphOffset = (Get-LogMark $log)
             Command 'cgf "SuitProtocolNative.DebugDumpHelmet"'
             $graphTimer = [Diagnostics.Stopwatch]::StartNew()
             do {

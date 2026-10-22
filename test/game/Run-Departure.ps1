@@ -1,21 +1,11 @@
 #requires -Version 7.2
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'Harness.ps1')
-if (-not $script:Run.automaticCompanion) { throw 'Start a fresh fixture with -Automatic first.' }
-Start-SuitCheck -Name 'departure'
-function Dump([string]$kind = 'Protocol') {
-    $line = @(Get-Content -LiteralPath $log).Count
-    Command ('cgf "SuitProtocolNative.DebugDump' + $kind + '"')
-    $end = if ($kind -eq 'Companion') { '\[Presentation 00005986\]|no live session' } else { '\[EnvironmentProbe\] ship inSpace=' }
-    Wait-Observed ($kind + ' dump') { Since $line } { param($s) $s -match $end } 4
-}
-function Player([string]$pattern) { $null = Wait-Observed $pattern { Dump } { param($s) $s -match $pattern } 25 }
-function Sarah([string]$pattern) { $null = Wait-Observed $pattern { Dump 'Companion' } { param($s) $s -match $pattern } 25 }
-function Cell([uint32]$id) {
-    $null = Wait-Observed ('cell {0:X8}' -f $id) { Get-GameState } {
-        param($s) $s.loaded -and -not $s.snapshotStale -and $s.cellFormId -eq $id -and $s.menus.Count -eq 0
-    } 35
-}
+Start-SuitCheck -Name 'departure' -SourcePath $PSCommandPath -RequireAutomatic
+function Dump([string]$kind = 'Protocol') { Get-Dump $Kind }
+function Player([string]$pattern) { Wait-Dump $pattern -Timeout 25 -Kind Protocol }
+function Sarah([string]$pattern) { Wait-Dump $pattern -Timeout 25 -Kind Companion }
+function Cell([uint32]$id) { $null = Wait-Cell $id }
 
 function Capture([string]$name) { $null = Save-Capture ($attempt + '-' + $name) }
 function WithdrawExit {
@@ -35,20 +25,9 @@ function BothSealed {
     Sarah 'phase=2 desired=1 scene=0 hold=0 loaded=true .*automatic=true'
 }
 function CheckStartGap([string]$evidence, [string]$route, [string]$name) {
-    $starts = [regex]::Matches($evidence, ('(?m)^\[(\d\d:\d\d:\d\d\.\d\d\d)\].*OSF scene .*' + $route + '.* -> handle 0x(?!00000000)[0-9a-f]+ actor=(00000014|00005986)'))
-    $playerStart = @($starts | Where-Object { $_.Groups[2].Value -eq '00000014' })[0]
-    $companionStart = @($starts | Where-Object { $_.Groups[2].Value -eq '00005986' })[0]
-    if (-not $playerStart -or -not $companionStart) { throw "Both $name scene starts were not observed." }
-    $gap = ([TimeSpan]::Parse($companionStart.Groups[1].Value) - [TimeSpan]::Parse($playerStart.Groups[1].Value)).TotalSeconds
-    if ($gap -lt 0) { $gap += 86400 }
-    if ($gap -lt 1.99 -or $gap -gt 3.5) { throw "Unexpected $name start gap: $gap seconds." }
-    $result[$name + 'StartGapSeconds'] = $gap
+    $result[$name + "StartGapSeconds"] = Get-SceneStartGap $evidence $route
 }
 try {
-    Copy-Item -LiteralPath $PSCommandPath -Destination $script:Run.path
-    $result.session = Get-GameState
-    $settingsLog = Join-Path $script:Run.logs 'OSF Settings.log'
-    if (-not ((Get-Content -LiteralPath $settingsLog -Raw) -match [regex]::Escape($script:Run.settingsValues))) { throw 'Private Settings isolation not confirmed.' }
     Command 'cgf "SuitProtocolFollowerTest.FollowSarah"'
     Command 'coc CityCydoniaMainLevel'
     Cell 0x2B3DA2
@@ -68,7 +47,7 @@ try {
     Start-Sleep -Seconds 2
     Player '\[DepartureDump\].*active=false'
     BothUnsealed
-    $line = @(Get-Content -LiteralPath $log).Count
+    $line = (Get-LogMark $log)
     Command '002B3BC7.unlock'
     Record 'locked-exit-does-not-seal'
 
@@ -95,7 +74,7 @@ try {
     BothSealed
     Record 'camera-turn-does-not-cancel-departure'
 
-    $removalLine = @(Get-Content -LiteralPath $log).Count
+    $removalLine = (Get-LogMark $log)
     WithdrawExit
     BothUnsealed
     CheckStartGap (Since $removalLine) 'head_to_stowed' 'cancelAfterSeal'
@@ -104,7 +83,7 @@ try {
 
     # Cancel before Sarah's delay expires. The player's original scene must
     # survive retreat, while Sarah should never start the withdrawn motion.
-    $earlyLine = @(Get-Content -LiteralPath $log).Count
+    $earlyLine = (Get-LogMark $log)
     ApproachExit
     Player 'active target=SEALED reason=ANTICIPATED_EXPOSURE'
     $playerStart = [regex]::Match((Since $earlyLine), 'OSF scene .*stowed_to_head.*handle 0x([0-9a-f]+) actor=00000014')
@@ -129,7 +108,7 @@ try {
     }
     Record 'early-cancel-preserves-player-motion-and-withdraws-queued-companion'
 
-    $cancelLine = @(Get-Content -LiteralPath $log).Count
+    $cancelLine = (Get-LogMark $log)
     ApproachExit
     Player 'active target=SEALED reason=ANTICIPATED_EXPOSURE'
     $bothStarts = Wait-Observed 'both staggered sealing scenes started' { Since $cancelLine } {
@@ -178,7 +157,7 @@ try {
     ApproachExit
     Player '\[DepartureDump\].*active=true'
     BothSealed
-    $line = @(Get-Content -LiteralPath $log).Count
+    $line = (Get-LogMark $log)
     Command '002B3BC7.activate player'
     Cell 0x2C7792
     BothSealed

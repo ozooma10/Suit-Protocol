@@ -4,10 +4,10 @@ $ErrorActionPreference='Stop'
 . (Join-Path $PSScriptRoot 'Harness.ps1')
 Start-SuitCheck -Name ('airlock-' + $Check + $(if ($Companion) { '-companion' })) -FreshSeconds 20 -ExpectedCell 2303994 -Details @{check=$Check;companion=[bool]$Companion;fixture='LC126MoonbaseExt04; chamber 00003DB4, inner 00003DB5, outer 00003DB2'}
 function Sample {
- $p=@(Get-Content $pap).Count; $n=@(Get-Content $log).Count
+ $p=(Get-LogMark $pap); $n=(Get-LogMark $log)
  Command 'cgf "SuitProtocolAirlockTest.Sample" 15796'
  $a=Wait-Observed 'airlock sample' {Since $p -File $pap} {param($s) $s -match '\[SuitAirlockTest\] chamber='} 8
- $b=Wait-Observed 'player and companion protocol sample' {Since $n -File $log} {param($s) $s -match '\[EnvironmentProbe\] safeAirlockInterior=' -and $s -match '\[Follower\] state='} 8
+ $b=Wait-Observed 'player and companion protocol sample' {Since $n -File $log} {param($s) $s -match '\[EnvironmentProbe\] safeAirlockInterior=' -and $s -match '\[CompanionDump\] end'} 8
  $a+"`n"+$b
 }
 
@@ -32,7 +32,7 @@ try {
   $result.outcome='passed'
   return
  }
- $n=@(Get-Content $log).Count
+ $n=(Get-LogMark $log)
  Command 'player.setangle z 135'
  if($Check -eq 'CompanionBehind') {
   Command 'cgf "SuitProtocolAirlockTest.PlaceCompanion" false'
@@ -41,7 +41,7 @@ try {
  if($Check -eq 'CompanionWaiting') {
   Command 'cgf "SuitProtocolFollowerTest.WaitSarah"'
   $null=Wait-Observed 'waiting companion released' {Since $n -File $log} {param($s) $s -match '\[Companion 00005986\] released; vanilla presentation restored'} 15
-  $n=@(Get-Content $log).Count
+  $n=(Get-LogMark $log)
  }
  if($Check -eq 'OutsideChamber') {
   Command 'player.setpos y -793'
@@ -62,12 +62,7 @@ try {
    $null=Wait-Observed 'companion sealed in chamber' {Sample} {param($s) $s -match '\[Companion 00005986\] phase=2 desired=1 scene=0 .*automatic=true' -and $s -match '\[AirlockDump\].*companion=00005986'} 20
    $events=Since $n -File $log
    if($events -notmatch '\[Departure\] companion 00005986 anticipation started'){throw 'Companion did not anticipate the cycle.'}
-   $starts=[regex]::Matches($events,'\[(\d\d:\d\d:\d\d\.\d{3})\].*\[Runtime\] OSF scene ''suitprotocol.route.helmet.stowed_to_head[^\r\n]+actor=(00000014|00005986)')
-   $p=$starts|Where-Object {$_.Groups[2].Value -eq '00000014'}|Select-Object -First 1
-   $c=$starts|Where-Object {$_.Groups[2].Value -eq '00005986'}|Select-Object -First 1
-   if(!$p -or !$c){throw 'Missing independent player/companion sealing scenes.'}
-   $gap=([TimeSpan]::Parse($c.Groups[1].Value)-[TimeSpan]::Parse($p.Groups[1].Value)).TotalSeconds
-   if($gap -lt 1.95){throw ('Companion stagger too short: '+$gap)}
+   $gap=Get-SceneStartGap $events 'stowed_to_head' -Minimum 1.95 -Maximum ([double]::PositiveInfinity)
    $result.sealStaggerSeconds=$gap
    Record ('Companion in the same chamber seals in its own scene, '+$gap+' seconds after player.')
   } elseif($Check -eq 'CompanionBehind') {

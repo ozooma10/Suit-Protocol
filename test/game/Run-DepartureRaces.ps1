@@ -4,26 +4,22 @@
 $ErrorActionPreference='Stop'
 . (Join-Path $PSScriptRoot 'Harness.ps1')
 if(!$script:Run.cockpitCandidate){throw 'Requires the private guarded candidate.'}
-Start-SuitCheck -Name 'departure-races' -Details @{stimulus='Bounded event-order fault injection on real approach reports and OSF scenes'}
-function Cell([uint32]$id){$null=Wait-Observed 'fresh expected cell' {Get-GameState} {param($s) $s.loaded -and !$s.snapshotStale -and $s.cellFormId -eq $id -and $s.menus.Count -eq 0} 40}
-function Dump {
- $n=@(Get-Content $log).Count
- Command 'cgf "SuitProtocolNative.DebugDumpProtocol"'
- Wait-Observed 'complete player dump' {Since $n} {param($s) $s -match '\[EnvironmentProbe\] ship inSpace='} 8
-}
-function Stable([string]$phase){Wait-Observed ('stable '+$phase) {Dump} {param($s) $s -match ('state phase='+$phase+' stable='+$phase+' desired='+$phase+' visual='+$phase+'.*active=false')} 35}
+Start-SuitCheck -Name 'departure-races' -Details @{stimulus='Bounded event-order fault injection on real approach reports and OSF scenes'} -SourcePath $PSCommandPath
+function Cell([uint32]$id) { $null = Wait-Cell $id }
+function Dump { Get-Dump Protocol }
+function Stable([string]$phase) { Wait-PlayerSettled $phase -Timeout 45 }
 
 function ResetApproach {
  Command 'cgf "SuitProtocolCockpitTest.DepartureRace" 0'
- $p=@(Get-Content $pap).Count
+ $p=(Get-LogMark $pap)
  Command 'cgf "SuitProtocolDepartureTest.Point" -34.3883 -22.7065 -20.9895 "race-reset"'
- $null=Wait-Observed 'fixture position' {@(Get-Content $pap|Select-Object -Skip $p)-join "`n"} {param($s) $s -match 'label=race-reset '} 10
+ $null=Wait-Observed 'fixture position' {(Since $p -File $pap)} {param($s) $s -match 'label=race-reset '} 10
  Start-Sleep -Milliseconds 1200
  Command 'cgf "SuitProtocolNative.ForceReconciliation"'
  $null=Stable 'UNSEALED'
 }
 function Approach([int]$action) {
- $n=@(Get-Content $log).Count
+ $n=(Get-LogMark $log)
  Command ('cgf "SuitProtocolCockpitTest.DepartureRace" '+$action)
  $null=Wait-Observed 'race control armed' {Since $n} {param($s) $s -match ('\[DepartureRaceTest\] armed action='+$action)} 8
  Command 'player.setangle z 135'
@@ -31,7 +27,6 @@ function Approach([int]$action) {
  $n
 }
 try {
- Copy-Item -LiteralPath $PSCommandPath -Destination (Join-Path $script:Run.path ($attempt+'-Run-DepartureRaces.ps1'))
  $result.session=Get-GameState
  Command 'coc CityCydoniaMainLevel'
  Cell 0x2B3DA2
@@ -78,7 +73,7 @@ try {
  $null=Stable 'UNSEALED'
  Record 'Returning inside after the committed hold restores ordinary removal.'
  $fixture=Read-JsonFile (Join-Path $script:FixtureRoot 'fixture.json')
- foreach($f in $fixture.files){if((Get-FileHash (Join-Path (Split-Path $fixture.sourceSave -Parent) $f.name)).Hash -ne $f.sha256){throw 'Original save changed.'}}
+ Assert-FixtureUnchanged $fixture
  $result.originalSaveAndSidecarsUnchanged=$true
  $result.outcome='passed'
 } catch { Set-SuitCheckFailure $_; throw } finally {

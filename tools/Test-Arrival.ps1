@@ -12,9 +12,8 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 # Background only. Reuse the harness's ownership, mailbox, capture and fixture contracts.
-. 'C:\Modding\Starfield\OSF Test Harness\scripts\Common.ps1'
-. 'C:\Modding\Starfield\OSF Test Harness\scripts\Environment.ps1'
-. 'C:\Modding\Starfield\OSF Test Harness\scripts\Reports.ps1'
+$harnessPath = if ($env:SUIT_TEST_HARNESS) { $env:SUIT_TEST_HARNESS } else { Join-Path (Split-Path (Split-Path $PSScriptRoot -Parent) -Parent) 'OSF Test Harness' }
+foreach ($module in @('Common','Environment','Reports')) { . (Join-Path $harnessPath ('scripts/' + $module + '.ps1')) }
 $benchRoot = Join-Path (Split-Path $PSScriptRoot -Parent) 'build\arrival-acceptance'
 $script:StateRoot = Join-Path $benchRoot 'state'
 $script:ArtifactRoot = Join-Path $benchRoot 'artifacts'
@@ -27,6 +26,10 @@ $outputMod = 'Suit Protocol Arrival - Output'
 $settingsMod = 'Suit Protocol Arrival - Settings'
 $script:SaveRoot = Join-Path $script:GameDocuments 'OSFTestingFixture\SuitProtocolArrival'
 $script:MultiplayerMode = $true # Reset only this run's saves, leaving private Settings intact.
+function Write-ArrivalPayload {
+    $payload = @('Suit Protocol\SFSE\Plugins\Suit Protocol.dll','Suit Protocol\OSF\SuitProtocol\suitprotocol.osf.json','Suit Protocol\SFSE\Plugins\SuitProtocol\profiles.json','OSF Animation\SFSE\Plugins\OSF Animation.dll',($settingsMod+'\SFSE\Plugins\OSFSettings.dll'),($script:HarnessModName+'\SFSE\Plugins\OSFTestHarness.dll'))
+    Write-JsonFile (Join-Path $script:Run.path 'payload.json') @($payload | ForEach-Object { Get-FileHash (Join-Path $script:ModRoot $_) | Select-Object Path,Hash })
+}
 $metadata = Join-Path $benchRoot 'run.json'
 [IO.Directory]::CreateDirectory($script:StateRoot) | Out-Null
 $lock = [IO.File]::Open((Join-Path $script:HarnessRoot 'state\runner.lock'), [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
@@ -74,8 +77,8 @@ try {
         Set-IniValue (Join-Path $script:ProfileRoot 'StarfieldCustom.ini') 'Archive' 'bInvalidateOlderFiles' '1'
         Set-IniValue (Join-Path $script:ProfileRoot 'StarfieldCustom.ini') 'Archive' 'sResourceDataDirsFinal' ''
         foreach ($key in @('bSaveOnPause','bSaveOnTravel','bSaveOnWait','bSaveOnRest')) { Set-IniValue (Join-Path $script:ProfileRoot 'StarfieldPrefs.ini') 'GamePlay' $key '0' }
-        $payload = @('Suit Protocol\SFSE\Plugins\Suit Protocol.dll','Suit Protocol\OSF\SuitProtocol\suitprotocol.osf.json','Suit Protocol\SFSE\Plugins\SuitProtocol\profiles.json','OSF Animation\SFSE\Plugins\OSF Animation.dll',($settingsMod+'\SFSE\Plugins\OSFSettings.dll'),($script:HarnessModName+'\SFSE\Plugins\OSFTestHarness.dll'))
-        Write-JsonFile (Join-Path $script:Run.path 'payload.json') @($payload | ForEach-Object { Get-FileHash (Join-Path $script:ModRoot $_) | Select-Object Path,Hash })
+
+        Write-ArrivalPayload
         Write-JsonFile $metadata $script:Run
         Write-Output $script:Run.path
         return
@@ -116,8 +119,8 @@ try {
                 }
                 Write-JsonFile (Join-Path $script:Run.path 'deployment.json') @($receipt)
             }
-            $payload = @('Suit Protocol\SFSE\Plugins\Suit Protocol.dll','Suit Protocol\OSF\SuitProtocol\suitprotocol.osf.json','Suit Protocol\SFSE\Plugins\SuitProtocol\profiles.json','OSF Animation\SFSE\Plugins\OSF Animation.dll',($settingsMod+'\SFSE\Plugins\OSFSettings.dll'),($script:HarnessModName+'\SFSE\Plugins\OSFTestHarness.dll'))
-            Write-JsonFile (Join-Path $script:Run.path 'payload.json') @($payload | ForEach-Object { Get-FileHash (Join-Path $script:ModRoot $_) | Select-Object Path,Hash })
+
+        Write-ArrivalPayload
             Write-JsonFile $metadata $script:Run
             $state = Start-TestGame -RequiredTestMods @($script:HarnessModName,$script:AutoLoadModName,$settingsMod,'Suit Protocol','OSF Animation')
             Write-JsonFile $metadata $script:Run

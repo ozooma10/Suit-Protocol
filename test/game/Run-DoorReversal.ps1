@@ -8,62 +8,27 @@ $ErrorActionPreference = 'Stop'
 $results = [Collections.Generic.List[object]]::new()
 $phase = 'setup'
 $timeoutText = $ExpectedTimeoutSeconds.ToString('F2', [Globalization.CultureInfo]::InvariantCulture)
-Copy-Item -LiteralPath $PSCommandPath -Destination $script:Run.path
 
-function Probe([string]$Name) {
-    $old = @(Get-Content -LiteralPath $log).Count
-    Command @('cgf "SuitProtocolNative.DebugDumpProtocol"')
-    $timer = [Diagnostics.Stopwatch]::StartNew()
-    do {
-        $lines = @(Get-Content -LiteralPath $log | Select-Object -Skip $old)
-        if ($lines -match 'ship inSpace=.*vanillaHidePreferenceAV') { break }
-        Start-Sleep -Milliseconds 50
-    } while ($timer.Elapsed.TotalSeconds -lt 3)
-    $text = $lines -join "`n"
-    if ($text -notmatch '\[ProtocolDump\] state' -or $text -notmatch 'ship inSpace=.*vanillaHidePreferenceAV') {
-        throw "Fresh complete protocol observation missing: $Name"
-    }
-    Add-Content -LiteralPath (Join-Path $script:Run.path 'door-reversal-observations.jsonl') -Value (@{
-        at=[DateTimeOffset]::Now.ToString('o'); name=$Name; text=$text
-    } | ConvertTo-Json -Compress)
-    return $text
-}
+function Probe([string]$Name) { $text = Get-Dump; Write-SuitObservation $Name $text; $text }
 function Check([string]$Name, [bool]$Passed, [string]$Evidence) {
     $results.Add(@{name=$Name;passed=$Passed;evidence=$Evidence})
-    if (!$Passed) { throw "FAILED: $Name" }
-    Write-Output "PASS: $Name"
+    Assert-SuitObservation $Name $Passed $Evidence
 }
-function WaitCell([int]$Cell) {
-    $timer = [Diagnostics.Stopwatch]::StartNew()
-    do {
-        $state = Get-GameState
-        if ($state.loaded -and !$state.snapshotStale -and $state.menus.Count -eq 0 -and $state.cellFormId -eq $Cell) { return }
-        Start-Sleep -Milliseconds 100
-    } while ($timer.Elapsed.TotalSeconds -lt 45)
-    throw "Fresh loaded destination not observed: $Cell"
-}
+function WaitCell([uint32]$Cell) { $null = Wait-Cell $Cell }
 function Endpoint([string]$Name, [string]$State, [string]$Cell) {
-    $timer = [Diagnostics.Stopwatch]::StartNew()
-    do {
-        $sample = Probe $Name
-        $passed = $sample -match "phase=$State stable=$State desired=$State visual=$State" -and
-            $sample -match 'override=NONE active=false helmetHold=false' -and
-            $sample -match '\[ProtocolDump\] active=NONE' -and
-            $sample -match '\[ProtocolDump\] pending=NONE' -and
-            $sample -match "timeout=$([regex]::Escape($timeoutText))s" -and
-            $sample -match 'fallbacks=0 fitted=true' -and $sample -match "cell=$Cell " -and
-            $sample -match "vanillaHidePreferenceAV=1.000 visual=$State policy=$State.*forceHide=false"
-        if ($passed) { break }
-        Start-Sleep -Milliseconds 300
-    } while ($timer.Elapsed.TotalSeconds -lt 16)
-    Check $Name $passed $sample
+    $sample = Wait-Observed $Name { Get-Dump } {
+        param($s) $s -match "phase=$State stable=$State desired=$State visual=$State" -and
+            $s -match 'override=NONE active=false helmetHold=false' -and
+            $s -match '\[ProtocolDump\] active=NONE' -and
+            $s -match '\[ProtocolDump\] pending=NONE' -and
+            $s -match "timeout=$([regex]::Escape($timeoutText))s" -and
+            $s -match 'fallbacks=0 fitted=true' -and $s -match "cell=$Cell " -and
+            $s -match "vanillaHidePreferenceAV=1.000 visual=$State policy=$State.*forceHide=false"
+    } 16
+    Check $Name $true $sample
 }
-Start-SuitCheck -Name 'door-reversal-results'
+Start-SuitCheck -Name 'door-reversal-results' -SourcePath $PSCommandPath -RequireCell 0x2BE3A9
 try {
-    $state = Get-GameState
-    if (!$state.loaded -or $state.snapshotStale -or $state.cellFormId -ne 0x2BE3A9) {
-        throw 'A fresh QASmoke fixture is required.'
-    }
     Command @('cgf "Game.ForceThirdPerson"','player.setav ActorShouldHideSpacesuitHelmetCosmeticBreathable_AV 1',
         'player.additem 000476C4 1','player.equipitem 000476C4','coc CityCydoniaMainLevel')
     WaitCell 0x2B3DA2
@@ -93,12 +58,12 @@ try {
         $sample -match 'pending target=UNSEALED' -and $sample -match 'deferral=WEAPON_DRAWN' -and
         $sample -match 'fallbacks=0' -and $sample -match 'cell=002B3DA2 ') $sample
     # Do not spend the deferral window on a capture or a fixed delay.
-    $returnLogStart = @(Get-Content -LiteralPath $log).Count
+    $returnLogStart = (Get-LogMark $log)
     $returnStarted = [DateTimeOffset]::Now
     Command @('002B3BC7.activate player')
     WaitCell 0x2C7792
     Endpoint 'Returning outside clears pending removal' 'SEALED' '002C7792'
-    $returnLog = @(Get-Content -LiteralPath $log | Select-Object -Skip $returnLogStart) -join "`n"
+    $returnLog = (Since $returnLogStart -File $log)
     $returnSeconds = ([DateTimeOffset]::Now - $returnStarted).TotalSeconds
     Check 'Door transit suspends the pending timeout' ($returnLog -match 'motion waiting for a clean moment: LOADING' -and
         $returnLog -notmatch 'used the vanilla instant swap' -and

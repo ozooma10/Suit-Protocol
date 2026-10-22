@@ -1,22 +1,13 @@
 #requires -Version 7.2
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'Harness.ps1')
-if (-not $script:Run.automaticCompanion) { throw 'Start a fresh companion fixture with -Automatic first.' }
-Start-SuitCheck -Name 'companion-lifecycle'
-function Dump {
-    $line = @(Get-Content -LiteralPath $log).Count
-    Command 'cgf "SuitProtocolNative.DebugDumpCompanion"'
-    Wait-Observed 'fresh companion dump' { Since $line } { param($s) $s -match '\[Presentation [0-9A-F]{8}\]|no live session' } 4
-}
-function State([string]$pattern) { Wait-Observed $pattern { Dump } { param($s) $s -match $pattern } 25 }
+Start-SuitCheck -Name 'companion-lifecycle' -SourcePath $PSCommandPath -RequireAutomatic
+function Dump { Get-Dump Companion }
+function State([string]$pattern) { Wait-Dump $pattern -Timeout 25 -Kind Companion }
 function Fixture([string]$name) { Command ('cgf "SuitProtocolFollowerTest.' + $name + '"') }
 function Capture([string]$name) { $null = Save-Capture ($attempt + '-' + $name) }
 
-function Cell([uint32]$id) {
-    $null = Wait-Observed ('loaded cell {0:X8}' -f $id) { Get-GameState } {
-        param($s) $s.loaded -and -not $s.snapshotStale -and $s.cellFormId -eq $id -and $s.menus.Count -eq 0
-    } 35
-}
+function Cell([uint32]$id) { $null = Wait-Cell $id }
 function Setting([string]$kind, [string]$key, [string]$value) {
     Command ('cgf "OSFSettings.Set' + $kind + '" "osf.suit-protocol" "' + $key + '" ' + $value)
     $null = Wait-Observed ('private setting ' + $key + '=' + $value) {
@@ -24,8 +15,7 @@ function Setting([string]$kind, [string]$key, [string]$value) {
     } { param($s) [string]$s.values[$key] -ieq $value.Trim('"') } 5
 }
 function SarahIdle([int]$phase, [string]$cell = '[0-9A-F]{8}') {
-    $desired = if ($phase -eq 2) {1} else {0}
-    $null = State ("\[Companion 00005986\] phase=$phase desired=$desired scene=0 hold=0 loaded=true .*releasing=false automatic=true cell=$cell")
+    $null = Wait-CompanionSettled $phase -Timeout 25 -Extra (" .*releasing=false automatic=true cell=$cell")
 }
 function BeginRemoval {
     Command 'cgf "SuitProtocolNative.DebugRequestCompanionState" 22918 true'
@@ -34,10 +24,6 @@ function BeginRemoval {
     $null = State '\[Companion 00005986\] phase=3 desired=0 scene=[1-9][0-9]* hold=0 loaded=true'
 }
 try {
-    Copy-Item -LiteralPath $PSCommandPath -Destination $script:Run.path
-    $result.session = Get-GameState
-    $settingsLog = Join-Path $script:Run.logs 'OSF Settings.log'
-    if (-not ((Get-Content -LiteralPath $settingsLog -Raw) -match [regex]::Escape($script:Run.settingsValues))) { throw 'Live Settings isolation was not confirmed.' }
     Fixture 'FollowSarah'
     SarahIdle 2
     Command 'coc QASmoke'
@@ -58,7 +44,7 @@ try {
     $null = State '\[Companion 00005986\].*loaded=false'
     Fixture 'DismissSarah'
     $null = State '\[Companion 00005986\].*loaded=false .*releasing=true'
-    $line = @(Get-Content -LiteralPath $log).Count
+    $line = (Get-LogMark $log)
     Fixture 'FollowAndreja'
     $null = State '\[Follower\] state=1 actor=000059A9 target=000059A9'
     $pending = Dump
@@ -108,7 +94,7 @@ try {
     Cell 0x2B3DA2
     Command '00005986.moveto player 1.5 2 0'
     SarahIdle 0 '002B3DA2'
-    $exitLine = @(Get-Content -LiteralPath $log).Count
+    $exitLine = (Get-LogMark $log)
     Command '002B3BC7.activate player'
     Cell 0x2C7792
     Command '00005986.moveto player 1.5 2 0'
@@ -119,7 +105,7 @@ try {
     Capture 'outdoors-sealed'
     Record 'actual-door-exit-seals-companion'
 
-    $arrivalLine = @(Get-Content -LiteralPath $log).Count
+    $arrivalLine = (Get-LogMark $log)
     Command '002DC7E0.activate player'
     Cell 0x2B3DA2
     Command '00005986.moveto player 1.5 2 0'
@@ -146,9 +132,7 @@ try {
     $null = State 'no live session; saved binding 00000000'
 
     $fixture = Read-JsonFile (Join-Path $script:FixtureRoot 'fixture.json')
-    foreach ($file in $fixture.files) {
-        if ((Get-FileHash -LiteralPath (Join-Path (Split-Path $fixture.sourceSave -Parent) $file.name)).Hash -ne $file.sha256) { throw 'Original save or sidecar changed.' }
-    }
+    Assert-FixtureUnchanged $fixture
     $result.originalSaveAndSidecarsUnchanged = $true
     $result.outcome = 'passed-state-and-lifecycle'
 } catch { Set-SuitCheckFailure $_; throw } finally {

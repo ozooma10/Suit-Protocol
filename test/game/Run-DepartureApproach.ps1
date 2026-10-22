@@ -2,47 +2,27 @@
 param([ValidateSet('Control','PassBy','Wall','All')][string]$Check='All',[switch]$NativePath)
 $ErrorActionPreference='Stop'
 . (Join-Path $PSScriptRoot 'Harness.ps1')
-Start-SuitCheck -Name 'departure-approach' -FreshSeconds 40 -Details @{check=$Check;nativePath=[bool]$NativePath;paths=@();wall=0}
-function Dump {
- $n=@(Get-Content $log).Count
- Command 'cgf "SuitProtocolNative.DebugDumpProtocol"'
- Wait-Observed 'protocol dump completed' {Since $n -File $log} {param($s) $s -match '\[EnvironmentProbe\] ship inSpace='} 8
-}
-function Stable([string]$phase) {
- $null=Wait-Observed ('player stable '+$phase) {Dump} {param($s) $s -match ('state phase='+$phase+' stable='+$phase+' desired='+$phase+'.*active=false')} 45
-}
+Start-SuitCheck -Name 'departure-approach' -FreshSeconds 40 -Details @{check=$Check;nativePath=[bool]$NativePath;paths=@();wall=0} -SourcePath $PSCommandPath
+function Dump { Get-Dump Protocol }
+function Stable([string]$phase) { $null = Wait-PlayerSettled $phase -Timeout 45 }
 
 function Point([string]$label,[string]$xyz) {
- $n=@(Get-Content $pap).Count
+ $n=(Get-LogMark $pap)
  Command ('cgf "SuitProtocolDepartureTest.Point" '+$xyz+' "'+$label+'"')
  $null=Wait-Observed ('position '+$label) {Since $n -File $pap} {param($s) $s -match ('label='+[regex]::Escape($label)+' ')} 12
 }
 function Clearance([string]$label) {
- $n=@(Get-Content $pap).Count
- Command 'cgf "SuitProtocolApproachProbe.Clearance" 2833351'
- $s=Wait-Observed ('clearance '+$label) {Since $n -File $pap} {param($v) $v -match '\[SuitDoorPoint\]'} 12
+ $s = Get-Clearance 2833351 -Timeout 12
  Add-Evidence 'departure-clearance' $label $s
  return $s -match '\[SuitDoorPoint\] node=true clear=true'
 }
 function Path([string]$label,[string]$xy) {
- $n=@(Get-Content $pap).Count
- $line=@(Get-Content $log).Count
+ $n=(Get-LogMark $pap)
+ $line=(Get-LogMark $log)
  if($NativePath){Command ('cgf "SuitProtocolCockpitTest.Path" '+$xy+' -20.9895 3.5')}
  else{Command ('cgf "SuitProtocolApproachProbe.Path" '+$xy+' -20.9895 3.5 "'+$label+'"')}
- $timer=[Diagnostics.Stopwatch]::StartNew(); $samples=@()
- do {
-  $state=Get-GameState
-  $samples+=@{elapsed=$timer.Elapsed.TotalSeconds;state=$state}
-  if (-not $state.snapshotStale) {Command 'cgf "SuitProtocolNative.DebugDumpProtocol"'}
-  if($NativePath){
-   $progress=Since $line -File $log
-   if($progress -match '\[ApproachTest\] (rejected|cancelled)'){throw 'Native fixture path rejected or cancelled.'}
-   if($progress -match '\[ApproachTest\] done'){break}
-  } elseif ((Since $n -File $pap) -match ('\[SuitPath\] done='+[regex]::Escape($label))) {break}
-  if($timer.Elapsed.TotalSeconds -gt 20){throw ('Path timed out: '+$label)}
-  Start-Sleep -Milliseconds 150
- } while($true)
- Write-JsonFile (Join-Path $script:Run.path ($attempt+'-'+$label+'-positions.json')) $samples
+ if ($NativePath) { Wait-Trajectory $label $line -File $log -Native -Interval 150 }
+ else { Wait-Trajectory $label $n -Interval 150 }
  $result.paths+= $label
 }
 function ResetApproach {
@@ -62,14 +42,13 @@ function Negative([int]$n,[string]$label) {
  if((Since $n -File $log) -match 'player anticipation started|OSF scene .*stowed_to_head.*actor=00000014'){throw ($label+' started sealing')}
 }
 try {
- Copy-Item -LiteralPath $PSCommandPath -Destination (Join-Path $script:Run.path ($attempt+'-Run-DepartureApproach.ps1'))
  if($Check -in @('All','Control')) {
   ResetApproach
   Command 'player.setangle z 135'
   Command 'cgf "Game.ForceFirstPerson"'
   $null=Wait-Observed 'authored-point clearance after positioning' {Clearance 'clear-camera-away'} {param($v) $v} 15
   $null=Save-Capture ($attempt+'-camera-away-before-approach')
-  $n=@(Get-Content $log).Count
+  $n=(Get-LogMark $log)
   Approach 'clear-away'
   $null=Wait-Observed 'approach without aiming activated departure' {Dump} {param($s) $s -match '\[DepartureDump\].*armed=true active=true'} 25
   Stable 'SEALED'
@@ -81,7 +60,7 @@ try {
   ResetApproach
   Point 'pass-start' '-37.2167 -21.9994 -20.9895'
   $null=Wait-Observed 'clear pass-by start' {Clearance 'pass-start'} {param($v) $v} 15
-  $n=@(Get-Content $log).Count
+  $n=(Get-LogMark $log)
   Path 'pass-by' '-37.2167 -21.9994 -35.0954 -19.8781'
   Negative $n 'pass-by'
   if((Since $n -File $log) -match '\[DepartureDump\].*armed=true'){throw 'Lateral pass-by armed an approach.'}
@@ -91,7 +70,7 @@ try {
  }
  if($Check -in @('All','Wall')) {
   ResetApproach
-  $n=@(Get-Content $pap).Count
+  $n=(Get-LogMark $pap)
   Command 'cgf "SuitProtocolApproachProbe.Wall" -38.6309 -21.2923 -21.0 315.0'
   $s=Wait-Observed 'temporary wall created' {Since $n -File $pap} {param($v) $v -match '\[SuitWall\] form=(-?\d+)'} 15
   $result.wall=[uint32]([long]([regex]::Match($s,'\[SuitWall\] form=(-?\d+)').Groups[1].Value) -band 0xFFFFFFFFL)
@@ -100,7 +79,7 @@ try {
   Start-Sleep -Seconds 1
   if(Clearance 'wall-start'){throw 'Fixture wall does not obstruct the ray; adjust its transform before accepting this case.'}
   $null=Save-Capture ($attempt+'-wall-obstruction')
-  $n=@(Get-Content $log).Count
+  $n=(Get-LogMark $log)
   Approach 'wall-approach'
   Negative $n 'wall-approach'
   $s=Dump

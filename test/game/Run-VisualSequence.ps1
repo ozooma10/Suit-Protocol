@@ -8,14 +8,9 @@ param(
 $ErrorActionPreference='Stop'
 . (Join-Path $PSScriptRoot 'Harness.ps1')
 if(!$script:Run.motionCapture){throw 'Start with -Automatic -MotionCapture.'}
-Start-SuitCheck -Name ('visual-sequence-' + $SequenceName) -Details @{sealed=[bool]$Sealed;releaseCompanion=[bool]$ReleaseCompanion;captureDelaySeconds=$CaptureDelaySeconds;stimulus='Explicit production requests in a private breathable fixture, normal playback speed'}
+Start-SuitCheck -Name ('visual-sequence-' + $SequenceName) -Details @{sealed=[bool]$Sealed;releaseCompanion=[bool]$ReleaseCompanion;captureDelaySeconds=$CaptureDelaySeconds;stimulus='Explicit production requests in a private breathable fixture, normal playback speed'} -SourcePath $PSCommandPath
 $tag=$attempt+'-'+$SequenceName
-function Dump {
- $n=@(Get-Content $log).Count
- $null=Invoke-ConsoleCommand 'cgf "SuitProtocolNative.DebugDumpProtocol"'
- $null=Invoke-ConsoleCommand 'cgf "SuitProtocolNative.DebugDumpCompanion"'
- Wait-Observed 'both actor dumps' {Since $n} {param($s) $s -match '\[Follower\] state=' -and $s -match '\[EnvironmentProbe\] safeAirlockInterior='} 8
-}
+function Dump { Get-Dump Both }
 try {
  $result.session=Get-GameState
  if(!$result.session.loaded -or $result.session.snapshotStale){throw 'Fresh loaded gameplay required.'}
@@ -24,7 +19,7 @@ try {
  $phase=if($Sealed){0}else{2}
  if($result.before -notmatch ('state phase='+$opposite+' stable='+$opposite+'.*active=false') -or
     $result.before -notmatch ('\[Companion 00005986\] phase='+$phase+' .*scene=0 hold=0 loaded=true')){throw 'Both actors must start settled in the opposite state.'}
- Copy-Item -LiteralPath $PSCommandPath -Destination (Join-Path $script:Run.path ($tag+'-runner.ps1'))
+
  $status=Invoke-Input 'status'
  # Allow for window chrome; retain the helper's 512 MiB limit at larger sizes.
  $count=[Math]::Min(60,[Math]::Floor((490MB)/(($status.clientWidth+32)*($status.clientHeight+64)*4)))
