@@ -35,7 +35,7 @@ function Start-SuitCheck {
         if ($RequireAutomatic) {
             if (-not $script:Run.automaticCompanion) { throw 'Start a fresh fixture with -Automatic first.' }
             $settingsLog = Join-Path $script:Run.logs 'OSF Settings.log'
-            if ([IO.File]::ReadAllText($settingsLog) -notmatch [regex]::Escape($script:Run.settingsValues)) {
+            if ((Read-LiveText $settingsLog) -notmatch [regex]::Escape($script:Run.settingsValues)) {
                 throw 'Private Settings isolation not confirmed.'
             }
         }
@@ -69,17 +69,33 @@ function Command([string[]]$Text, [double]$Wait = 0) {
     if ($Wait -gt 0) { Start-Sleep -Milliseconds ([int]($Wait * 1000)) }
 }
 
+# The game keeps its logs open for writing; File.ReadAll* requests read-only
+# sharing and fails with a sharing violation while the game runs.
+function Read-LiveText([string]$File) {
+    $stream = [IO.FileStream]::new($File, [IO.FileMode]::Open, [IO.FileAccess]::Read,
+        [IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete)
+    try { ([IO.StreamReader]::new($stream)).ReadToEnd() } finally { $stream.Dispose() }
+}
+
+function Read-LiveLines([string]$File) {
+    $text = Read-LiveText $File
+    # Unary comma keeps zero- and one-line results as arrays for .Length callers.
+    if (-not $text) { return ,[string[]]@() }
+    # Match File.ReadAllLines: a final line terminator does not add an empty line.
+    return ,[string[]]($text -replace '\r?\n\z', '' -split '\r?\n')
+}
+
 # One signature for both logs. -Lines supports per-line assertions without
 # creating a second helper or changing the default text-returning contract.
 function Since([int]$Line, [string]$File = $script:log, [switch]$Lines) {
-    $all = [IO.File]::ReadAllLines($File)
+    $all = Read-LiveLines $File
     # A truncated/rotated log has no lines beyond the old mark yet.
     $tail = if ($Line -ge $all.Length) { @() } else { $all[[Math]::Max(0, $Line)..($all.Length - 1)] }
     if ($Lines) { return $tail }
     return $tail -join "`n"
 }
 
-function Get-LogMark([string]$File = $script:log) { [IO.File]::ReadAllLines($File).Length }
+function Get-LogMark([string]$File = $script:log) { (Read-LiveLines $File).Length }
 
 function Test-DumpComplete([string]$Text, [string]$Kind) {
     $protocol = $Text -match '\[EnvironmentProbe\] safeAirlockInterior='
