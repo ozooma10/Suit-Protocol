@@ -35,6 +35,9 @@ namespace SuitProtocol
         void DiscardRetiredWorld();
         std::uint32_t ActorFormID() const { return m_runtime.ActorFormID(); }
         void Dump() const;
+#ifdef SUIT_PROTOCOL_TEST_HOOKS
+        void TestDelayCleanup(double until) { m_testCleanupAfter = until; }
+#endif
 
     private:
         StarfieldRuntime m_runtime;
@@ -54,5 +57,8 @@ namespace SuitProtocol
         bool m_released{};
         bool m_anticipatingDeparture{};
         CompanionCockpitArrival m_cockpitArrival;
+#ifdef SUIT_PROTOCOL_TEST_HOOKS
+        double m_testCleanupAfter{};
+#endif
     };
 }

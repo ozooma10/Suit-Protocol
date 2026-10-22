@@ -108,9 +108,44 @@ waiting/dismissal/replacement, duplicate/timeout/reset boundaries, staying in
 the cabin, and unknown/breathable destinations. All 156 core groups pass. The
 normal releasedbg DLL builds with test hooks disabled. Evidence:
 `build/companion-arrival-offline.log` and `build/companion-arrival-build.log`.
-No game was launched or controlled and no payload was deployed. A future live
-run still needs to validate delayed roster delivery and companion arrival
-timing against this candidate; earlier cockpit acceptance used the prior code.
+No game was launched or controlled during that offline review and no payload
+was deployed. The fresh recovery acceptance below subsequently exercised the
+candidate; earlier cockpit acceptance used the prior code.
+
+## Background companion recovery acceptance (2026-10-21)
+
+Private run `20261022-011237-763-SuitCompanion`, guarded DLL
+`054E399777B1357295D25100D0416CF4B6A31EC67E3F74C47B7F8835457B7FE9`,
+passed all five `Run-CompanionRecovery.ps1` cases (nine assertions):
+
+- `CleanupRoster`: a real native suit-hide conflict finishes cleanup while
+  follower reports are unavailable; the same returning selection stays
+  suppressed, and a confirmed dismissal/selection permits enrollment again.
+- `DelayedArrival`: Exit Ship observes an unavailable roster. The natural
+  report returns 1.956 seconds after the event callback (1.031 seconds after
+  acceptance, plus its logged 925 ms drain delay). Sarah seals instantly in the
+  real exposed exterior without a late scene. Arrival save/load stays sealed
+  without replaying cockpit intent.
+- `ExpiredArrival`: natural reports resume 8.049 seconds after the event.
+  Timeout cleanup and ordinary exposure handling win; no stale cockpit instant
+  seal occurs. Arrival save/load passes again.
+- `PendingArrivalSave`: save and sidecar appear 2.343 seconds after dispatch,
+  before the five-second arrival deadline, while the roster remains unavailable
+  and no companion arrival seal has occurred. Loading restores sealed ownership
+  and does not revive the transient window.
+- `PendingSave`: a ship save retains dismissed Sarah's unloaded cleanup. After
+  reload, selecting Andreja does not bypass Sarah's saved slot. Sarah releases
+  at 21:20:55.478 EDT; Andreja binds at 21:20:55.496.
+
+The recovery runner initially failed before travel because a local variable
+collided with PowerShell's read-only HOME variable. That failed artifact is
+retained; the corrected run passed. The early delayed-arrival JSON reports the
+acceptance-to-recovery interval; its full log supplies the callback delay above.
+The runner now includes that delay when checking the original deadline.
+Private timing controls are bounded to 20 seconds, execute on the verified
+frame drain, reset on load, and are absent from production builds. Vanilla
+follower roles and real destinations still drive the behavior. These checks
+do not prove natural delay frequency, controller input, or rendered appearance.
 
 ## Offline save/load and companion cleanup review (2026-10-21)
 

@@ -12,6 +12,10 @@ namespace SuitProtocol::Papyrus
 #ifdef SUIT_PROTOCOL_TEST_HOOKS
         void CockpitTest(VM&, std::uint32_t, std::monostate, std::int32_t action)
         { RuntimeService::Get().QueueCockpitTest(action); }
+        void FollowerDelayTest(VM&, std::uint32_t, std::monostate, float seconds)
+        { RuntimeService::Get().QueueFollowerDelayTest(seconds); }
+        void CleanupDelayTest(VM&, std::uint32_t, std::monostate, float seconds)
+        { RuntimeService::Get().QueueCleanupDelayTest(seconds); }
 #endif
 
         template <class Enum>
@@ -133,6 +137,8 @@ namespace SuitProtocol::Papyrus
     {
 #ifdef SUIT_PROTOCOL_TEST_HOOKS
         vm->BindNativeMethod("SuitProtocolCockpitTest", "Dispatch", &CockpitTest, false, false);
+        vm->BindNativeMethod("SuitProtocolCockpitTest", "DelayFollowerReports", &FollowerDelayTest, false, false);
+        vm->BindNativeMethod("SuitProtocolCockpitTest", "DelayCleanup", &CleanupDelayTest, false, false);
 #endif
         vm->BindNativeMethod(kScript, "RequestState", &RequestState, false, false);
         vm->BindNativeMethod(kScript, "ToggleManual", &ToggleManual, false, false);

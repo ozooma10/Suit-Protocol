@@ -363,6 +363,9 @@ namespace SuitProtocol
         m_companion.reset();
         m_companionLookupCountdown = 0;
         m_followers.Reset();
+#ifdef SUIT_PROTOCOL_TEST_HOOKS
+        m_testFollowerUnavailableUntil = 0;
+#endif
         m_followerActorID.store(0, std::memory_order_release);
         m_companionStagger.Reset();
         m_departure.Reset();
@@ -415,6 +418,17 @@ namespace SuitProtocol
                 } else if constexpr (std::is_same_v<T, CompanionCommand>) {
                     if (current) HandleCompanion(value);
                 } else if constexpr (std::is_same_v<T, FollowerReport>) {
+#ifdef SUIT_PROTOCOL_TEST_HOOKS
+                    if (current && m_testFollowerUnavailableUntil) {
+                        if (NowSeconds() < m_testFollowerUnavailableUntil) {
+                            value.actorID = 0;
+                            value.state = FollowerState::Unavailable;
+                        } else {
+                            m_testFollowerUnavailableUntil = 0;
+                            REX::INFO("[CompanionTest] natural follower reports resumed");
+                        }
+                    }
+#endif
                     if (current && m_followers.Complete(value.token, value.actorID, value.state, NowSeconds())) {
                         m_followerActorID.store(value.actorID, std::memory_order_release);
                     }
@@ -433,12 +447,26 @@ namespace SuitProtocol
                         // Recording the cabin is provisional. The companion
                         // requires a fresh matching roster before sealing, so a
                         // query delayed by travel need not lose this event.
+#ifdef SUIT_PROTOCOL_TEST_HOOKS
+                        REX::INFO("[CompanionTest] cockpit followerState={}", static_cast<int>(m_followers.State(now)));
+#endif
                         if (m_settings.companionEnabled && m_companion)
                             m_companion->ArmCockpitArrival(value.sample.source, value.receivedAt);
                         if (cell == value.sample.source) m_cockpitTransit.Begin(cell, now);
                         REX::INFO("[Cockpit] committed instant seal for Exit Ship; visual={}", m_runtime->VisualSealed());
                     }
 #ifdef SUIT_PROTOCOL_TEST_HOOKS
+                } else if constexpr (std::is_same_v<T, FollowerDelayTestCommand>) {
+                    if (current && value.seconds >= 0 && value.seconds <= 20) {
+                        m_testFollowerUnavailableUntil = value.seconds ? NowSeconds() + value.seconds : 0;
+                        if (value.seconds) m_followers.Reset();
+                        REX::INFO("[CompanionTest] follower unavailable for {:.3f}s", value.seconds);
+                    }
+                } else if constexpr (std::is_same_v<T, CleanupDelayTestCommand>) {
+                    if (current && m_companion && value.seconds >= 0 && value.seconds <= 20) {
+                        m_companion->TestDelayCleanup(NowSeconds() + value.seconds);
+                        REX::INFO("[CompanionTest] cleanup completion delayed for {:.3f}s", value.seconds);
+                    }
                 } else if constexpr (std::is_same_v<T, CockpitTestCommand>) {
                     if (current) {
                         const auto destination = m_runtime->ProbeCockpitDestination();

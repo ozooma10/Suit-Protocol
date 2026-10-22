@@ -67,6 +67,8 @@ namespace SuitProtocol
         Status GetStatus() const;
 #ifdef SUIT_PROTOCOL_TEST_HOOKS
         void QueueCockpitTest(int action) { Enqueue(CockpitTestCommand{ action }); }
+        void QueueFollowerDelayTest(float seconds) { Enqueue(FollowerDelayTestCommand{ seconds }); }
+        void QueueCleanupDelayTest(float seconds) { Enqueue(CleanupDelayTestCommand{ seconds }); }
 #endif
 
         RE::BSEventNotifyControl ProcessEvent(const RE::TakeoffMenu_ExitShip&, RE::BSTEventSource<RE::TakeoffMenu_ExitShip>*) override;
@@ -87,6 +89,8 @@ namespace SuitProtocol
         struct CockpitExitCommand { CockpitDeparture sample; double receivedAt; };
 #ifdef SUIT_PROTOCOL_TEST_HOOKS
         struct CockpitTestCommand { int action; };
+        struct FollowerDelayTestCommand { float seconds; };
+        struct CleanupDelayTestCommand { float seconds; };
 #endif
         struct DepartureReport { std::int32_t token; std::uint32_t cell, door; bool accessible; };
         struct AirlockReport { std::int32_t token; std::uint32_t cell; AirlockSnapshot sample; };
@@ -94,7 +98,7 @@ namespace SuitProtocol
         using Command = std::variant<Request, EnvironmentCommand, InterruptCommand, ApplySettingsCommand, EquipmentCommand,
             ActivationCommand, DepartureReport, AirlockReport, ReconcileCommand, CompanionCommand, FollowerReport,
 #ifdef SUIT_PROTOCOL_TEST_HOOKS
-            CockpitTestCommand,
+            CockpitTestCommand, FollowerDelayTestCommand, CleanupDelayTestCommand,
 #endif
             CockpitExitCommand, Action>;
         struct CommandEnvelope
@@ -173,6 +177,9 @@ namespace SuitProtocol
         std::unique_ptr<CompanionSession> m_companion;
         std::uint16_t m_companionLookupCountdown{};
         FollowerDiscovery m_followers;
+#ifdef SUIT_PROTOCOL_TEST_HOOKS
+        double m_testFollowerUnavailableUntil{};
+#endif
         CompanionStagger m_companionStagger;
         std::uint32_t m_lastFollowerTarget{};
         std::uint32_t m_suppressedCompanion{};

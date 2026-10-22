@@ -1,5 +1,27 @@
 # Background deferral acceptance
 
+`Run-CompanionRecovery.ps1 -Check CleanupRoster|PendingSave|DelayedArrival|ExpiredArrival|PendingArrivalSave`
+adds focused recovery checks to a private `-Automatic -CockpitCandidate` run.
+The two arrival checks require `-Seat <observed pilot-seat ID>` and both actors
+standing in the same landed ship cabin. They use the real Exit Ship event and
+real exterior, with bounded unavailable follower reports injected only in a
+`suit_test_hooks=y` build. They require unavailable roster evidence at the event
+and timestamp recovery before/after the original five-second deadline. Both
+also save/reload the arrival and reject replayed cockpit intent.
+`PendingArrivalSave` uses the same seated fixture but saves while the real
+arrival is still waiting for roster recovery, then reloads. It refuses to count
+a save that completes after the original five-second window or after intent
+was consumed. Loading must restore sealed ownership without replaying that
+transient cockpit intent.
+`PendingSave` starts in the cabin, dismisses an unloaded Sarah, saves/reloads,
+then requires her cleanup to finish before Andreja can enroll. `CleanupRoster`
+uses a real force-hide suit actor value conflict and a private cleanup-completion
+delay; the same follower must remain suppressed after the roster returns.
+Timing hooks reset on load and never ship in a production build. All five
+checks passed in `20261022-011237-763-SuitCompanion` (October 21 local time);
+see the recovery evidence in `docs/SHIP_EXIT_CHECKS.md`. This qualifies injected
+fault timing and native state, not physical input or natural loading duration.
+
 `Run-CockpitExit.ps1 -Seat <observed pilot-seat ID> -Companion` extends the
 cockpit run with following-companion idle/Get Up, exposed arrival, return, and
 waiting checks. Begin inside the landed Frontier with Sarah following and both
