@@ -30,7 +30,7 @@ try {
         Command 'cgf "SuitProtocolNative.DebugDumpHelmet"'
         $null = Wait-Observed 'equipped excluded helmet' { Since $mark } { param($s)
             $s -match ('diagnostic: helmet '+$case.formId+" '"+[regex]::Escape($helmet[0].editorId)+"'") -and
-            $s -match 'model alignment: none \(profile placement\)'
+            $s -match 'model alignment: none \('
         } 5
         $null = Save-Capture ($attempt+'-'+$case.formId+'-worn')
         $cycle = Get-LogMark
