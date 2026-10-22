@@ -62,6 +62,10 @@ travel and `player.moveto`, inspect furniture occupancy and use native Get Up
 if needed before a hatch check. `CreateRazorleaf` creates a second disposable
 hull; its new-home-ship notice must be observed and acknowledged before waiting
 for the script's final sample. All fixtures and notices remain in the copied save.
+Create it while the New Atlantis landing site is loaded. Inspect its generated
+exterior hatch and unlock only that disposable reference if it retains the
+template's quest lock. The cockpit runner accepts any verified current home
+ship; both ship runners convert dynamic form IDs to signed Papyrus integers.
 
 For vanilla airlocks, start the private helper with `-Automatic -AirlockCandidate`
 and the explicit cloned-save seed. That switch stages the current local DLL and

@@ -10,6 +10,7 @@ param(
  [switch]$NativePath
 )
 $ErrorActionPreference='Stop'
+$papyrusDoor=[BitConverter]::ToInt32([BitConverter]::GetBytes($Door),0)
 if(!$TravelOnly -and $Path.Count -ne 4){throw 'Path needs start X/Y and end X/Y from an inspected layout.'}
 if(!$TravelOnly -and !$PSBoundParameters.ContainsKey('Z')){throw 'Approach requires the inspected floor height.'}
 $repo=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..'))
@@ -87,7 +88,7 @@ try {
  $sourceHex='{0:X8}' -f $source
  Assert-ShipFixture $result.before $sourceHex $Check
  $p=@(Get-Content $pap).Count
- Command ('cgf "SuitProtocolDepartureTest.Inspect" '+$Door)
+ Command ('cgf "SuitProtocolDepartureTest.Inspect" '+$papyrusDoor)
  $result.doorEvidence=Wait-Observed 'door inspection' {Since $pap $p} {param($s) $s -match 'door xyz='} 8
  Assert-HatchDestination $result.doorEvidence ('{0:X8}' -f $Door) $sourceHex ('{0:X8}' -f $ExpectedCell)
  Unsealed
@@ -103,7 +104,7 @@ try {
  $n=@(Get-Content $log).Count
  $p=@(Get-Content $pap).Count
  if($NativePath){Command ('cgf "SuitProtocolCockpitTest.Path" '+($Path -join ' ')+' '+$Z+' 3.5')}
- else{Command ('cgf "SuitProtocolApproachProbe.Path" '+($Path -join ' ')+' '+$Z+' 3.5 "safe-ship-'+$Check+'" '+$Door)}
+ else{Command ('cgf "SuitProtocolApproachProbe.Path" '+($Path -join ' ')+' '+$Z+' 3.5 "safe-ship-'+$Check+'" '+$papyrusDoor)}
  $timer=[Diagnostics.Stopwatch]::StartNew()
  $samples=@()
  do {
@@ -119,7 +120,7 @@ try {
  $result.positionSamples=$samples
  $null=Wait-Observed 'clear hatch approach' {
   $c=@(Get-Content $pap).Count
-  Command ('cgf "SuitProtocolApproachProbe.Clearance" '+$Door)
+  Command ('cgf "SuitProtocolApproachProbe.Clearance" '+$papyrusDoor)
   Wait-Observed 'fresh clearance sample' {Since $pap $c} {param($s) $s -match '\[SuitDoorPoint\]'} 5
  } {param($s) $s -match '\[SuitDoorPoint\].*clear=true'} 8
  $doorHex='{0:X8}' -f $Door
@@ -131,7 +132,7 @@ try {
  Record ($Check+' clear directed approach arms without sealing either actor, while facing away.')
  }
  if($Reload){ReloadHere 'beforeTravel'}
- Command ('cgf "SuitProtocolAirlockTest.ActivateDoor" '+$Door)
+ Command ('cgf "SuitProtocolAirlockTest.ActivateDoor" '+$papyrusDoor)
  $null=Wait-Observed 'actual hatch arrival' {Get-GameState} {param($s) $s.loaded -and !$s.snapshotStale -and $s.cellFormId -ne $source -and $s.cellFormId -eq $ExpectedCell} 40
  Unsealed
  $null=Wait-Observed 'safe native arrival and completed fade' {Dump} {param($s) $s -match 'availability=AVAILABLE blocker=NONE' -and $s -match 'policy=UNSEALED canHide=true forceHide=false'} 25

@@ -1,5 +1,21 @@
 ScriptName SuitProtocolShipDestinationTest Hidden
 
+; A second layout in the disposable save, never an existing quest ship.
+Function CreateRazorleaf() Global
+    SQ_PlayerShipScript ships = Game.GetForm(0x174A2) as SQ_PlayerShipScript
+    ObjectReference marker = Game.GetForm(0x23605) as ObjectReference
+    SpaceshipReference spawned = marker.PlaceShipAtMe(Game.GetForm(0x2CC6C), 4, false, true, true, false)
+    if spawned
+        ships.AddPlayerOwnedShip(spawned)
+        ships.ResetHomeShip(spawned)
+        ships.debugMovePlayerShip(spawned, marker)
+        Debug.Trace("[SuitShipDestination] createdRazorleaf=" + spawned)
+    endif
+    Utility.Wait(5.0)
+    SuitProtocolShipTest.OwnedShips()
+    SuitProtocolShipTest.Sample()
+EndFunction
+
 ; Private disposable fixtures only. IDs were read from the installed Starfield.esm.
 ; Vanilla's debug travel and docking APIs establish real ship state; no environment override.
 Function LandNewAtlantis() Global

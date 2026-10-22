@@ -1,6 +1,7 @@
 #requires -Version 7.2
 param([Parameter(Mandatory)][uint32]$Seat, [ValidateSet('Breathable','Docked')][string]$Check='Breathable')
 $ErrorActionPreference='Stop'
+$papyrusSeat=[BitConverter]::ToInt32([BitConverter]::GetBytes($Seat),0)
 $repo=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..'))
 $null=. (Join-Path $repo 'tools/Test-Companion.ps1') -Action Status
 $lock=[IO.File]::Open((Join-Path $script:HarnessRoot 'state/runner.lock'),'OpenOrCreate','ReadWrite','None')
@@ -36,12 +37,13 @@ try {
  $source=(Get-GameState).cellFormId
  $s=Sample
  $result.before=$s
- if($s -notmatch 'currentShip=\[SpaceshipReference <Frontier_ModularREF'){throw 'Start inside the Frontier.'}
+ $homeShipPattern='currentShip=\[SpaceshipReference <[^\r\n]*?\((?<ship>[0-9A-F]{8})\)>\] home=\[SpaceshipReference <[^\r\n]*?\(\k<ship>\)>\]'
+ if($s -notmatch $homeShipPattern){throw 'Start inside the current home ship.'}
  if($Check -eq 'Breathable' -and $s -notmatch 'landed=true docked=false'){throw 'Expected a genuinely landed ship.'}
  if($Check -eq 'Docked' -and $s -notmatch 'landed=false docked=true'){throw 'Expected a genuinely docked ship, not a landed fixture.'}
  $null=Unsealed
  $n=@(Get-Content $pap).Count
- Command ('cgf "SuitProtocolCockpitTest.Sit" '+$Seat)
+ Command ('cgf "SuitProtocolCockpitTest.Sit" '+$papyrusSeat)
  $null=Wait-Observed 'seated in pilot chair' {Since $pap $n} {param($s) $s -match 'furniture=\[pilotseatfurniturescript'} 20
  $n=@(Get-Content $log).Count
  Command 'cgf "SuitProtocolCockpitTest.Dispatch" 0'

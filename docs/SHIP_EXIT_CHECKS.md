@@ -195,6 +195,35 @@ that wall restores no-aim sealing. Sarah is disabled only in this isolated
 geometry case to exclude actor obstruction; companion-enabled travel is checked
 separately above. The temporary wall is removed by its recorded reference.
 
+`214623-safe-hatch-Docked.json` passed all four docking approach/travel/reload
+assertions with the camera facing away. An earlier attempt in this new run
+again caught pilot furniture occupancy during setup; confirmed native Get Up
+resolved it before the measured interval.
+
+The second hull is a newly spawned `MantisShip_Template` (`0002CC6C`, Razorleaf),
+created only in the disposable save at the loaded New Atlantis landing site.
+Its native new-home notice was inspected and acknowledged with
+`Game.RequestMessageBoxSelect(0)`. The generated exterior hatch starts locked;
+inspection confirmed that state, and only that private hatch was unlocked.
+This is a controlled hull-layout fixture, not acceptance of the Mantis quest.
+For this run, home ship `FF03EC67`, cabin `FF03EC68`, pilot seat `FF03EC84`
+(`PilotSeatDeimos`, base `00184719`) and interior hatch `FF03EC6E` were surveyed.
+The installed master independently identifies its landing-door and seat bases.
+
+Both Razorleaf cockpit assertions passed in `215318-cockpit-Breathable.json`.
+All four hatch approach/travel/reload assertions passed in
+`215436-safe-hatch-Breathable.json`, using the inspected corridor at X=0,
+Y=0.509692 to -2.490308, Z=-4.55. Dynamic form IDs must be passed as signed
+32-bit Papyrus integers; the initial unsigned inspection returned None, and
+the corrected signed lookup resolved the actual hatch. The two reusable ship
+runners now preserve the form-ID bit pattern when invoking Papyrus. Their
+source-ship guard checks identity against the current home ship rather than
+requiring a Frontier editor ID.
+
+Inspected final captures show the bareheaded player at the Razorleaf landing
+bay and inside the Eye. Native assertions separately establish companion
+state; these images do not qualify every animation frame or physical control.
+
 ## Offline save/load and companion cleanup review (2026-10-21)
 
 Follow-up source review found a second gap at cleanup completion: the runtime

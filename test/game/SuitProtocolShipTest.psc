@@ -21,6 +21,27 @@ Function Sample() Global
     SuitProtocolNative.DebugDumpCompanion()
 EndFunction
 
+Function DockingDoors() Global
+    SQ_PlayerShipScript ships = Game.GetForm(0x174A2) as SQ_PlayerShipScript
+    int i = 0
+    while i < ships.PlayerShipDockingPortDoors.GetCount()
+        ObjectReference doorRef = ships.PlayerShipDockingPortDoors.GetAt(i)
+        Debug.Trace("[SuitDockingDoor] index=" + i + " ref=" + doorRef + " base=" + doorRef.GetBaseObject() + " cell=" + doorRef.GetParentCell() + " pos=" + doorRef.X + "," + doorRef.Y + "," + doorRef.Z)
+        i += 1
+    endwhile
+    Debug.Trace("[SuitDockingDoor] count=" + i)
+EndFunction
+
+Function OwnedShips() Global
+    SpaceshipReference[] ships = Game.GetPlayerOwnedShips()
+    int i = 0
+    while i < ships.Length
+        Debug.Trace("[SuitOwnedShip] index=" + i + " ship=" + ships[i] + " base=" + ships[i].GetBaseObject() + " cell=" + ships[i].GetParentCell())
+        i += 1
+    endwhile
+    Debug.Trace("[SuitOwnedShip] count=" + ships.Length)
+EndFunction
+
 Function PlaceCompanion() Global
     Actor companion = Game.GetForm(0x5986) as Actor
     companion.Enable(false)
