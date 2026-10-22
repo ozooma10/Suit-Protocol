@@ -9,6 +9,7 @@
 #include "Integration/CockpitExit.h"
 #include "RE/M/Main.h"
 #include "Util/FrameProfiler.h"
+#include "Util/CellReferences.h"
 
 #include <array>
 #include <memory>
@@ -761,7 +762,7 @@ namespace SuitProtocol
         if (!cell || !cell->IsInterior()) return {};
         FrameProfiler::Scope scope{ PerfZone::DepartureScan };
         DepartureSighting nearest{}, current{};
-        cell->ForEachReference([&](const RE::NiPointer<RE::TESObjectREFR>& door) {
+        Util::ForEachLoadedCellReference(cell, [&](const RE::NiPointer<RE::TESObjectREFR>& door) {
             const auto base = door->GetBaseObject();
             if (!base || !base->Is(RE::FormType::kDOOR) || door->parentCell != cell || door->IsDeleted() || door->IsDisabled())
                 return RE::BSContainer::ForEachResult::kContinue;
