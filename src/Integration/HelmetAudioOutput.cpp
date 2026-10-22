@@ -22,10 +22,8 @@ namespace SuitProtocol
         case HelmetSound::Seal: spec = "Sound/OSF/SuitProtocol/seal.wav"; break;
         case HelmetSound::Release: spec = "Sound/OSF/SuitProtocol/unseal.wav"; break;
         case HelmetSound::ReleaseTail: spec = "Sound/OSF/SuitProtocol/release.wav"; break;
-        case HelmetSound::AirA: spec = "Sound/OSF/SuitProtocol/air_a.wav"; break;
-        case HelmetSound::AirB: spec = "Sound/OSF/SuitProtocol/air_b.wav"; break;
         }
-        auto& channel = sound == HelmetSound::AirA || sound == HelmetSound::AirB ? m_air : m_contact;
+        auto& channel = m_contact;
         if (!channel) {
             const OSF::API::AudioChannelOptions options{ .latestPending = 1, .maxAgeMs = 250 };
             channel = api->CreateAudioChannelWithOptions(&options);
@@ -36,6 +34,5 @@ namespace SuitProtocol
         if (!accepted) Close(channel);
     }
 
-    void HelmetAudioOutput::StopAir() { Close(m_air); }
-    void HelmetAudioOutput::StopAll() { Close(m_contact); StopAir(); }
+    void HelmetAudioOutput::StopAll() { Close(m_contact); }
 }

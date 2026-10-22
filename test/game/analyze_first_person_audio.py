@@ -40,8 +40,6 @@ if __name__ == "__main__":
         matches = {name: match(signal[:48000] if name == "seal" else signal, assets / (name + ".wav"))
                    for name in ("seal", "unseal")}
         if args.label != "baseline":
-            for name in ("air_a", "air_b"):
-                matches[name] = match(signal, assets / (name + ".wav"))
             # Test the added tail alone, after the old unseal recording ends.
             matches["release_tail"] = match(signal, assets / "release.wav", 1.55)
         results.append({"recording": recording.name, "matches": matches,

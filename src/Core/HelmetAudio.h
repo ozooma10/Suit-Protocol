@@ -6,14 +6,13 @@ namespace SuitProtocol
 {
     // Maintenance writes and baseline adoption are not performed transitions.
     enum class PresentationChange { Maintain, Adopt, Animated, Instant };
-    enum class HelmetSound { Seal, Release, ReleaseTail, AirA, AirB };
+    enum class HelmetSound { Seal, Release, ReleaseTail };
 
     class IHelmetAudio
     {
     public:
         virtual ~IHelmetAudio() = default;
         virtual void Play(HelmetSound sound) = 0;
-        virtual void StopAir() = 0;
         virtual void StopAll() = 0;
     };
 
@@ -28,16 +27,10 @@ namespace SuitProtocol
         void Reset();
 
     private:
-        void StopAir();
-
         IHelmetAudio& m_output;
         const bool m_player;
         std::optional<bool> m_sealed;
         bool m_available{};
         bool m_firstPerson{};
-        bool m_airActive{};
-        bool m_alternate{};
-        double m_now{};
-        double m_nextAir{};
     };
 }

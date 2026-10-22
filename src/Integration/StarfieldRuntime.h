@@ -10,6 +10,7 @@
 #include "Core/SceneOwnership.h"
 #include "Integration/HairVisibility.h"
 #include "Integration/HelmetAudioOutput.h"
+#include "Integration/HelmetPulseOutput.h"
 #include "Integration/OSFSceneAPI.h"
 
 #include <chrono>
@@ -86,8 +87,8 @@ namespace SuitProtocol
         std::optional<bool> VanillaSealed() const { return m_vanillaSealed; }
         bool VisualSealed() const override { return m_vanillaSealed ? m_observedVisualSealed : m_lastVisualSealed; }
         void SetVisualSealed(bool sealed, PresentationChange change = PresentationChange::Maintain) override;
-        void TickHelmetAudio(bool loading);
-        void ResetHelmetAudio() { m_helmetAudio.Reset(); }
+        void TickHelmetEffects(bool loading);
+        void ResetHelmetEffects() { m_helmetAudio.Reset(); m_helmetPulse.Reset(); }
 
         // Scalp-hair fade.
         void SetHairFade(float target, float seconds) override;
@@ -205,6 +206,8 @@ namespace SuitProtocol
         HairVisibility m_hairVisibility;
         HelmetAudioOutput m_audioOutput;
         HelmetAudio m_helmetAudio;
+        HelmetPulseOutput m_pulseOutput;
+        HelmetPulse m_helmetPulse{ m_pulseOutput };
 
         bool m_sceneGraphProxySupported{};
         HelmetProfileSet m_profiles;

@@ -294,7 +294,7 @@ namespace SuitProtocol
 
     bool StarfieldRuntime::ReleasePresentation()
     {
-        ResetHelmetAudio();
+        ResetHelmetEffects();
         if (EngineMutationBlocked()) return false;
         RefreshHelmetPresentation();
         if (!m_vanillaSealed) return false;
@@ -307,7 +307,7 @@ namespace SuitProtocol
 
     void StarfieldRuntime::DiscardRetiredWorld()
     {
-        ResetHelmetAudio();
+        ResetHelmetEffects();
         // No traversal, detach or AV restoration in a replaced world.
         ResetHelmetSceneAppearance();
         m_hairVisibility.Release(true);
@@ -954,8 +954,9 @@ namespace SuitProtocol
         PresentationPersistence::Publish(ActorFormID(), m_presentation.Snapshot(), m_presentationEpoch);
         m_observedVisualSealed = ObservedSealed();
         if (change != PresentationChange::Maintain) {
-            TickHelmetAudio(IsLoading());
+            TickHelmetEffects(IsLoading());
             m_helmetAudio.Present(m_observedVisualSealed, change);
+            m_helmetPulse.Present(m_observedVisualSealed, change);
         }
         const bool changed = std::exchange(m_lastVisualSealed, sealed) != sealed;
         if (changed) REX::DEBUG("[Runtime] helmet presentation -> {}", SealedName(sealed));
@@ -967,7 +968,7 @@ namespace SuitProtocol
         if ((changed || preferenceChanged || forceChanged) && m_hairVisibility.Alpha() < 1.0F) TickHairVisibility(false);
     }
 
-    void StarfieldRuntime::TickHelmetAudio(bool loading)
+    void StarfieldRuntime::TickHelmetEffects(bool loading)
     {
         static const RE::BSFixedString console{ "Console" }, photoMode{ "PhotoModeMenu" },
             fader{ "FaderMenu" }, dialogue{ "DialogueMenu" };
@@ -980,6 +981,10 @@ namespace SuitProtocol
             ActorLoaded() && HasEquippedHelmet() && !m_releasingPresentation;
         const double now = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
         m_helmetAudio.Tick(now, available, !m_actor && camera && camera->IsInFirstPerson());
+        const auto* process = actor ? actor->currentProcess : nullptr;
+        const bool pulseAvailable = available && !m_actor && camera && camera->IsInFirstPerson() &&
+            !actor->combatController && process && process->middleHigh && !process->middleHigh->aimingTarget;
+        m_helmetPulse.Tick(now, pulseAvailable);
     }
 
     void StarfieldRuntime::SetHairFade(float target, float seconds)

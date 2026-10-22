@@ -210,7 +210,7 @@ namespace SuitProtocol
         profiler.Record(PerfZone::ProtocolLockWait, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - lockStart).count());
 #endif
         if (m_worldResetPending.exchange(false, std::memory_order_acq_rel)) ResetWorld();
-        m_runtime->TickHelmetAudio(loading);
+        m_runtime->TickHelmetEffects(loading);
         if (m_needsReconcile && !loading) {
             ExecuteReconciliation(ReconcileOrigin::Load);
             m_needsReconcile = false;
@@ -353,7 +353,7 @@ namespace SuitProtocol
         m_lastFollowerTarget = m_suppressedCompanion = 0;
         m_nextCompanionBindAt = 0;
         m_runtime->ResetHelmetSceneAppearance();
-        m_runtime->ResetHelmetAudio();
+        m_runtime->ResetHelmetEffects();
         m_runtime->InvalidateEquippedHelmet();
         m_protocol->ResetForLoad();
         m_runtime->ResetHairVisibilityForLoad();

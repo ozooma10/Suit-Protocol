@@ -53,9 +53,9 @@ Distributed derivatives:
 - `Sound/OSF/SuitProtocol/unseal.wav`
 - `Sound/OSF/SuitProtocol/release.wav` (unseal contact plus a synthesized air tail)
 
-`air_a.wav` and `air_b.wav` and the added release tail are synthesized by
-`authoring/build_helmet_audio.py` from deterministic noise and a quiet sine tone.
-They contain no additional sampled recording and use this project's license.
+The added release tail is synthesized by `authoring/build_helmet_audio.py`
+from deterministic filtered noise. It contains no additional sampled recording
+and uses this project's license.
 
 ## Code
 

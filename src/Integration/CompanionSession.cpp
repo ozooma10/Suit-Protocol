@@ -24,7 +24,7 @@ namespace SuitProtocol
         std::uint32_t departureCell, FollowerState follower)
     {
         if (m_released) return;
-        m_runtime.TickHelmetAudio(loading);
+        m_runtime.TickHelmetEffects(loading);
         ActorFrame frame{ m_runtime, m_protocol, m_activity, m_motion, nowSeconds, loading, animationAvailable };
         if (loading || !m_runtime.ActorLoaded()) {
             // Travel/loading and roster refreshes can temporarily hide the actor.

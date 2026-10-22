@@ -1,8 +1,7 @@
-"""Rebuild finite helmet-air clips and the release composite (numpy/scipy).
+"""Rebuild the release composite (numpy/scipy).
 
-No game audio is sampled. Air is deterministic filtered noise with a quiet fan
-fundamental. The release retains the existing credited unseal contact at unity
-gain and adds a widening, tapered air tail. No engine gain/loop/filter is needed.
+Retains the credited unseal contact and adds a tapered synthesized air tail.
+No ambient loops or periodic sealed-state clips are produced.
 """
 from pathlib import Path
 import numpy as np
@@ -37,14 +36,6 @@ def write(name, samples):
 
 
 def main():
-    for index, name in enumerate(["air_a.wav", "air_b.wav"]):
-        bed = air(3.2, 710 + index, 120, 800)
-        # Close, nearly mono enclosure; no panting, pulse, alarm or breath count.
-        bed = 0.8 * bed.mean(axis=1, keepdims=True) + 0.2 * bed
-        t = np.arange(len(bed))[:, None] / RATE
-        tone = np.sin(2 * np.pi * (83 + index * 4) * t) * 0.0006
-        write(name, (bed * 0.006 + tone) * envelope(len(bed), 0.55, 0.85))
-
     rate, source = wavfile.read(OUTPUT / "unseal.wav")
     assert rate == RATE and source.ndim == 2 and source.shape[1] == 2
     source = source.astype(np.float64) / (np.iinfo(source.dtype).max + 1)

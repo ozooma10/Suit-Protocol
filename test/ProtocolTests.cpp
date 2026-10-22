@@ -13,6 +13,7 @@
 #include "Core/HelmetFitCatalog.h"
 #include "Core/HelmetScenes.h"
 #include "Core/HelmetPresentation.h"
+#include "Core/HelmetPulse.h"
 #include "Core/PresentationState.h"
 #include "Core/FollowerDiscovery.h"
 #include "Core/CompanionStagger.h"
@@ -67,6 +68,7 @@ namespace
         bool failSpeedChange{};
         std::vector<std::pair<std::int32_t, float>> speedChanges;
         HelmetAudio* audio{};
+        HelmetPulse* pulse{};
 
         float SceneSpeed(std::int32_t) const override { return sceneSpeed; }
         bool SetSceneSpeed(std::int32_t handle, float speed) override
@@ -91,6 +93,7 @@ namespace
             visualSealed = value;
             events.push_back(value ? "visual:sealed" : "visual:unsealed");
             if (audio) audio->Present(value, change);
+            if (pulse) pulse->Present(value, change);
         }
         std::int32_t StartTransition(const Request& request) override
         {
@@ -409,18 +412,15 @@ namespace
     struct FakeHelmetAudio final : IHelmetAudio
     {
         std::vector<HelmetSound> sounds;
-        bool airPlaying{};
         bool contactPlaying{};
         bool reject{};
         void Play(HelmetSound sound) override
         {
             sounds.push_back(sound);
             if (reject) return;
-            if (sound == HelmetSound::AirA || sound == HelmetSound::AirB) airPlaying = true;
-            else contactPlaying = true;
+            contactPlaying = true;
         }
-        void StopAir() override { airPlaying = false; }
-        void StopAll() override { airPlaying = contactPlaying = false; }
+        void StopAll() override { contactPlaying = false; }
     };
 
     TEST(TestHelmetAudioCommittedAnimatedAndInstantEdges)
@@ -494,30 +494,18 @@ namespace
         }
     }
 
-    TEST(TestHelmetAudioQuietGapsCameraAndRemoval)
+    TEST(TestHelmetAudioHasNoSealedIdleOutput)
     {
         FakeHelmetAudio output;
         HelmetAudio audio{ output, true };
         audio.Present(true, PresentationChange::Adopt);
-        audio.Tick(0.0, true, false);
-        audio.Tick(50.0, true, false);
+        for (double time : { 0.0, 2.0, 10.0, 100.0, 1000.0 }) audio.Tick(time, true, true);
         CHECK(output.sounds.empty());
-        audio.Tick(51.0, true, true);
-        audio.Tick(52.0, true, true);
-        CHECK(output.sounds.empty());
-        audio.Tick(52.3, true, true);
-        CHECK(output.sounds == (std::vector{ HelmetSound::AirA }));
-        audio.Tick(56.0, true, true);
-        CHECK(output.sounds.size() == 1);
-        audio.Tick(100.0, true, true); // Missed intervals do not catch up.
-        CHECK(output.sounds == (std::vector{ HelmetSound::AirA, HelmetSound::AirB }));
-        audio.Tick(100.1, true, false);
-        CHECK(!output.airPlaying);
-        CHECK(output.sounds.size() == 2);
+        audio.Tick(1001.0, true, false);
         audio.Present(false, PresentationChange::Instant);
-        CHECK(output.sounds.back() == HelmetSound::Release);
-        audio.Tick(200.0, true, true);
-        CHECK(output.sounds.size() == 3);
+        CHECK(output.sounds == (std::vector{ HelmetSound::Release }));
+        audio.Tick(1002.0, true, true);
+        CHECK(!output.contactPlaying);
     }
 
     TEST(TestHelmetAudioSuppressionResetAndReverse)
@@ -526,21 +514,21 @@ namespace
         HelmetAudio audio{ output, true };
         audio.Present(true, PresentationChange::Adopt);
         audio.Tick(0.0, true, true);
-        audio.Tick(2.0, true, true);
-        CHECK(output.airPlaying);
-        audio.Tick(3.0, false, true); // Menu, loading, equipment loss or unloaded actor.
-        CHECK(!output.airPlaying && !output.contactPlaying);
         audio.Present(false, PresentationChange::Instant);
-        audio.Tick(4.0, true, true);
-        CHECK(output.sounds.size() == 1); // No late release after suppression.
+        CHECK(output.contactPlaying);
+        audio.Tick(0.1, false, true);
+        CHECK(!output.contactPlaying);
         audio.Present(true, PresentationChange::Instant);
+        audio.Tick(1.0, true, true);
+        CHECK(output.sounds.size() == 1); // No replay after suppression.
         audio.Present(false, PresentationChange::Instant);
-        CHECK(output.sounds.back() == HelmetSound::ReleaseTail && !output.airPlaying);
+        audio.Present(true, PresentationChange::Instant);
+        CHECK(output.sounds.back() == HelmetSound::Seal);
         audio.Reset();
         CHECK(!output.contactPlaying);
         audio.Tick(100.0, true, true);
         audio.Present(true, PresentationChange::Adopt);
-        CHECK(output.sounds.size() == 3); // New world baseline, no fake seal.
+        CHECK(output.sounds.size() == 3);
     }
 
     TEST(TestHelmetAudioFailureAndCompanionIsolation)
@@ -559,10 +547,122 @@ namespace
         playerOutput.reject = true;
         player.Tick(2.0, true, true);
         for (int i = 0; i < 100; ++i) player.Tick(2.1 + i * 0.01, true, true);
-        CHECK(playerOutput.sounds.size() == 1); // Missing audio never retries each frame.
+        CHECK(playerOutput.sounds.empty()); // Idle never attempts audio.
         player.Present(false, PresentationChange::Instant);
         player.Present(false, PresentationChange::Instant);
-        CHECK(playerOutput.sounds.size() == 2);
+        CHECK(playerOutput.sounds.size() == 1);
+    }
+
+    struct FakeHelmetPulse final : IHelmetPulse
+    {
+        std::vector<float> starts;
+        std::vector<float> strengths;
+        bool reject{}, active{};
+        int stops{};
+        bool Start(float strength) override { starts.push_back(strength); return active = !reject; }
+        void SetStrength(float strength) override { strengths.push_back(strength); }
+        void Stop() override { ++stops; active = false; }
+    };
+
+    TEST(TestHelmetPulseCommittedEdgesAndFallback)
+    {
+        for (int route = 0; route != 3; ++route) {
+            FakeHelmetPulse output;
+            HelmetPulse pulse{ output };
+            Rig rig{ TargetState::Sealed, kNoDwell };
+            rig.runtime.pulse = &pulse;
+            rig.protocol.Reconcile(TargetState::Sealed);
+            pulse.Tick(0.0, true);
+            rig.protocol.Submit(RequestFor(TargetState::Unsealed, RequestReason::AutomaticSafeArea));
+            if (route == 0) {
+                rig.protocol.Tick(Ctx(1.0));
+                const auto handle = rig.protocol.GetStatus().sceneHandle;
+                CHECK(output.starts.empty());
+                rig.protocol.OnCue(handle, "suitprotocol.transition.commit");
+                rig.protocol.OnCue(handle, "suitprotocol.transition.commit");
+                rig.protocol.OnSceneEnd(handle, true);
+            } else if (route == 1) {
+                rig.protocol.Tick(WithDeferral(Ctx(1.0), DeferralReason::WeaponDrawn));
+                CHECK(output.starts.empty());
+                rig.protocol.Tick(WithDeferral(Ctx(8.0), DeferralReason::WeaponDrawn));
+            } else {
+                rig.runtime.failStart = true;
+                rig.protocol.Tick(Ctx(1.0));
+            }
+            rig.runtime.SetVisualSealed(false);
+            CHECK(output.starts == std::vector{ 0.04F });
+            pulse.Tick(0.17, true);
+            CHECK(!output.active && output.stops == 1);
+        }
+    }
+
+    TEST(TestHelmetPulseEnvelopeAndReversal)
+    {
+        FakeHelmetPulse output;
+        HelmetPulse pulse{ output };
+        pulse.Present(false, PresentationChange::Adopt);
+        pulse.Tick(0.0, true);
+        pulse.Present(true, PresentationChange::Animated);
+        CHECK(output.starts == std::vector{ 0.08F });
+        pulse.Tick(0.11, true);
+        CHECK(std::abs(output.strengths.back() - 0.04F) < 0.0001F);
+        pulse.Present(false, PresentationChange::Instant);
+        CHECK(output.stops == 1 && output.active);
+        CHECK(output.starts == (std::vector{ 0.08F, 0.04F }));
+        pulse.Tick(0.19, true);
+        CHECK(std::abs(output.strengths.back() - 0.02F) < 0.0001F);
+        pulse.Tick(0.28, true);
+        pulse.Tick(100.0, true); // A stall never extends or repeats the pulse.
+        CHECK(output.stops == 2 && !output.active);
+        CHECK(output.starts.size() == 2);
+    }
+
+    TEST(TestHelmetPulseSuppressionAdoptionAndReset)
+    {
+        for (int cancel = 0; cancel != 4; ++cancel) {
+            FakeHelmetPulse output;
+            HelmetPulse pulse{ output };
+            pulse.Present(false, PresentationChange::Adopt);
+            pulse.Tick(1.0, true);
+            pulse.Present(true, PresentationChange::Instant);
+            if (cancel == 0) pulse.Tick(1.01, false); // Menu/load/POV/combat/equipment.
+            if (cancel == 1) pulse.Present(true, PresentationChange::Adopt);
+            if (cancel == 2) pulse.Reset();
+            if (cancel == 3) pulse.Tick(0.0, true); // Invalid clock direction.
+            CHECK(!output.active && output.stops == 1);
+            pulse.Tick(2.0, true);
+            CHECK(output.starts.size() == 1);
+        }
+        FakeHelmetPulse output;
+        HelmetPulse pulse{ output };
+        pulse.Present(false, PresentationChange::Adopt);
+        pulse.Tick(0.0, false);
+        pulse.Present(true, PresentationChange::Instant);
+        pulse.Tick(1.0, true);
+        pulse.Present(true, PresentationChange::Animated);
+        CHECK(output.starts.empty()); // Suppressed edges never become delayed actions.
+    }
+
+    TEST(TestHelmetPulseFailureAndUncommittedInterruption)
+    {
+        FakeHelmetPulse output;
+        HelmetPulse pulse{ output };
+        Rig rig{ TargetState::Sealed, kNoDwell };
+        rig.runtime.pulse = &pulse;
+        rig.protocol.Reconcile(TargetState::Sealed);
+        pulse.Tick(0.0, true);
+        rig.protocol.Submit(RequestFor(TargetState::Unsealed, RequestReason::Manual));
+        rig.protocol.Tick(Ctx(1.0));
+        const auto handle = rig.protocol.GetStatus().sceneHandle;
+        rig.protocol.Interrupt(InterruptReason::EquipmentChanged);
+        rig.protocol.OnCue(handle, "suitprotocol.transition.commit");
+        CHECK(output.starts.empty());
+        output.reject = true;
+        pulse.Present(false, PresentationChange::Instant);
+        for (int i = 0; i != 100; ++i) pulse.Tick(i * 0.01, true);
+        CHECK(output.starts.size() == 1 && output.stops == 0 && output.strengths.empty());
+        pulse.Reset();
+        CHECK(output.stops == 0);
     }
 
     bool Notified(const FakeRuntime& runtime)
@@ -2790,7 +2890,7 @@ namespace
             }
         }
         CHECK(destroyCount == 5);
-        for (const auto* name : { "seal.wav", "unseal.wav", "release.wav", "air_a.wav", "air_b.wav" }) {
+        for (const auto* name : { "seal.wav", "unseal.wav", "release.wav" }) {
             CHECK(std::filesystem::is_regular_file(root / "dist/Sound/OSF/SuitProtocol" / name));
         }
 
