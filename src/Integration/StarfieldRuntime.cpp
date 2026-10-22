@@ -1129,8 +1129,8 @@ namespace SuitProtocol
         std::string error;
         bool cloned{};
         auto& profiler = FrameProfiler::Get();
-        const double cloneBefore = profiler.Zone(PerfZone::ProxyClone).totalMs;
-        const double nativeBefore = profiler.Zone(PerfZone::ProxyCloneNative).totalMs;
+        const FrameProfiler::ZoneDelta cloneTime{ profiler, PerfZone::ProxyClone };
+        const FrameProfiler::ZoneDelta nativeTime{ profiler, PerfZone::ProxyCloneNative };
         {
             // Clone3D can synchronously touch model data, making it the prime
             // hitch suspect on the seal/unseal edge.
@@ -1151,7 +1151,7 @@ namespace SuitProtocol
         ClearProxyBinding();
         REX::INFO("[Proxy] cloned helmet {:08X} '{}' using {} profile during {} (total {:.3f} ms, native {:.3f} ms)", helmet->formID,
             helmet->GetFormEditorID(), HelmetProfileSet::KindName(profile.kind), loading ? "loading" : "gameplay",
-            profiler.Zone(PerfZone::ProxyClone).totalMs - cloneBefore, profiler.Zone(PerfZone::ProxyCloneNative).totalMs - nativeBefore);
+            cloneTime.Milliseconds(), nativeTime.Milliseconds());
         return true;
     }
 
@@ -1238,9 +1238,8 @@ namespace SuitProtocol
         auto* currentParent = OSF::RE::GetParent(m_proxy.get());
         if (currentParent != target) {
             auto& profiler = FrameProfiler::Get();
-            const auto nativeMs = [&] { return profiler.Zone(PerfZone::ProxyAttachNative).totalMs + profiler.Zone(PerfZone::ProxyDetachNative).totalMs; };
-            const double attachBefore = profiler.Zone(PerfZone::ProxyAttach).totalMs;
-            const double nativeBefore = nativeMs();
+            const FrameProfiler::ZoneDelta attachTime{ profiler, PerfZone::ProxyAttach };
+            const FrameProfiler::ZoneDelta nativeTime{ profiler, PerfZone::ProxyAttachNative, PerfZone::ProxyDetachNative };
             std::string error;
             bool attached{};
             {
@@ -1259,8 +1258,8 @@ namespace SuitProtocol
                 return false;
             }
             REX::INFO("[Proxy] topology attached helmet {:08X} to '{}' during {} (total {:.3f} ms, native {:.3f} ms)", m_proxyHelmetForm,
-                attachment.node, loading ? "loading" : "gameplay", profiler.Zone(PerfZone::ProxyAttach).totalMs - attachBefore,
-                nativeMs() - nativeBefore);
+                attachment.node, loading ? "loading" : "gameplay", attachTime.Milliseconds(),
+                nativeTime.Milliseconds());
         }
         if (!RefreshProxyVisual()) return false;
         m_proxyLocation = ProxyLocation::Stow;

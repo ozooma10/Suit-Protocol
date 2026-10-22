@@ -23,6 +23,7 @@
 #include "Core/SettingsBridge.h"
 #include "Util/FrameProfiler.h"
 #include "Util/SceneGraphRead.h"
+#include "Util/BoundedPointerSet.h"
 
 #include <Windows.h>
 
@@ -467,15 +468,15 @@ namespace
             protocol.Submit(RequestFor(TargetFor(!IsSealed(initial)), RequestReason::Manual));
             protocol.Tick(Ctx(1.0));
             CHECK(protocol.GetStatus().active);
-    
+
             protocol.Submit(RequestFor(TargetState::Sealed, RequestReason::UnsafeEnvironment, AnimationStyle::Quick));
-    
+
             const auto status = protocol.GetStatus();
             CHECK(!status.active);
             CHECK(!status.pending);
             CHECK(status.stable == TargetState::Sealed);
             CHECK(runtime.visualSealed);
-        
+
         }
     }
 
@@ -491,7 +492,7 @@ namespace
             protocol.Tick(Ctx(11.6));
             CHECK(protocol.GetStatus().active);
             CHECK(protocol.GetStatus().phase == Phase::Unsealing);
-        
+
         }
     }
 
@@ -1448,7 +1449,7 @@ namespace
             CHECK(!protocol.GetStatus().pending);
             CHECK(!protocol.GetStatus().manualOverride);
             CHECK(runtime.events.back() == "EXTERNAL ENVIRONMENT UNSAFE");
-        
+
         }
     }
 
@@ -1472,13 +1473,13 @@ namespace
             auto [runtime, protocol] = Rig{ TargetState::Sealed, ProtocolConfig{ .rejectUnsafeUnseal = rejectUnsafe } };
             protocol.Submit(RequestFor(TargetState::Unsealed, RequestReason::Manual, AnimationStyle::Instant));
             protocol.Tick(UnknownCtx(1.0));
-    
+
             const auto status = protocol.GetStatus();
             CHECK(status.stable == TargetState::Unsealed);
             CHECK(!status.pending.has_value());
             CHECK(status.manualOverride.has_value());
             CHECK(*status.manualOverride == TargetState::Unsealed);
-        
+
         }
     }
 
@@ -2313,7 +2314,7 @@ namespace
                 // Every interruption reason, failure, completion without a release
                 // cue, reconcile, safety seal, countermand, loading, and world reset.
                 for (int exit = 0; exit < static_cast<int>(Exit::Count); ++exit) {
-                    const CaseContext context{ std::string(removing ? "remove, " : "seal, ") +
+                    const CaseContext caseContext{ std::string(removing ? "remove, " : "seal, ") +
                         (committed ? "committed, " : "uncommitted, ") +
                         (exit < interruptCount ? "interrupt " + std::to_string(exit) : exitNames[exit - interruptCount]) };
                     FakeRuntime runtime;
@@ -2970,7 +2971,7 @@ namespace
                 ApplySetting(key, item.at("default"), applied);
             CHECK(result == SettingApply::Applied ||
                 result == SettingApply::Ignored);
-        
+
         }
 
         CHECK(applied == LiveSettings{});
@@ -3024,7 +3025,7 @@ namespace
             const auto& item = wrapped.get();
             defaults.emplace(
                 item.at("key").get<std::string>(), item.at("default"));
-        
+
         }
 
         const auto expect = [&defaults](const char* key,
@@ -3067,7 +3068,7 @@ namespace
             CHECK(options.at("manual") == "Manual");
             CHECK(ParseBehaviorMode("follow_game") == BehaviorMode::Automatic);
             CHECK(ParseBehaviorMode("manual") == BehaviorMode::Manual);
-        
+
         }
         CHECK(sawMode);
         const auto& schemaText = ProjectText("dist/SFSE/Plugins/OSF/Settings/schemas/osf.suit-protocol.json");
@@ -3790,6 +3791,35 @@ void Next() { outside(); })test";
         CHECK(service.contains("HANDS BUSY"));
     }
 
+    TEST(TestBoundedSnapshotIdentitiesRejectDuplicatesAndSaturation)
+    {
+        Util::BoundedPointerSet<8> pointers;
+        CHECK(!pointers.Insert(0));
+        // These deliberately collide after alignment bits are discarded.
+        for (std::uintptr_t i = 1; i <= 8; ++i) CHECK(pointers.Insert(i * 128));
+        for (std::uintptr_t i = 1; i <= 8; ++i) CHECK(!pointers.Insert(i * 128));
+        CHECK(!pointers.Insert(9 * 128));
+        pointers = {};
+        CHECK(pointers.Insert(128));
+        Util::BoundedPointerSet<1024> snapshot;
+        for (std::uintptr_t i = 1; i <= 512; ++i) CHECK(snapshot.Insert(i * 16));
+        for (std::uintptr_t i = 1; i <= 512; ++i) CHECK(!snapshot.Insert(i * 16));
+    }
+
+    TEST(TestProfilerZoneDeltaTracksOnlySelectedNestedZones)
+    {
+        FrameProfiler profiler;
+        profiler.Record(PerfZone::ProxyAttachNative, 12.0);
+        const FrameProfiler::ZoneDelta total{ profiler, PerfZone::ProxyAttach };
+        const FrameProfiler::ZoneDelta native{ profiler, PerfZone::ProxyAttachNative, PerfZone::ProxyDetachNative };
+        profiler.Record(PerfZone::ProxyAttach, 4.0);
+        profiler.Record(PerfZone::ProxyAttachNative, 2.0);
+        profiler.Record(PerfZone::ProxyDetachNative, 0.5);
+        profiler.Record(PerfZone::SceneStart, 100.0);
+        CHECK(total.Milliseconds() == 4.0);
+        CHECK(native.Milliseconds() == 2.5);
+    }
+
     TEST(TestFrameProfilerResetClears)
     {
         FrameProfiler profiler{ 1.0 };
@@ -4353,7 +4383,7 @@ void Next() { outside(); })test";
         // 8 preferences x 4 binary input choices x 4 write checkpoints x 2
         // loaded-cell policies. Flatten the complete product to 1,024 cases.
         for (unsigned scenario = 0; scenario < 1024; ++scenario) {
-            const CaseContext context{ "save interleaving " + std::to_string(scenario) };
+            const CaseContext caseContext{ "save interleaving " + std::to_string(scenario) };
             const HelmetPresentation::Values original{ (scenario & 1) != 0, (scenario & 2) != 0, (scenario & 4) != 0 };
             const bool sourceCanHide = (scenario & 8) != 0;
             const bool sourceSealed = (scenario & 16) != 0;

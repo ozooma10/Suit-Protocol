@@ -66,12 +66,13 @@ def main():
     api = Calumi(args.calumi)
     original = api.decode(source, rig_path, output / "lin.source.json")
     end_anim = api.decode(endpoint, rig_path, output / "endpoint.source.json")
-    end_tracks = {b["boneName"]: b for b in end_anim["animationBlocks"]}
+    end_tracks = prepare_tracks(end_anim["animationBlocks"])
+    sampled = prepare_tracks(original["animationBlocks"])
     endpoint_frame = frame_count(endpoint) - 1
     blocks = copy.deepcopy(original["animationBlocks"])
     for old, new in zip(original["animationBlocks"], blocks):
         for key in CHANNELS:
-            entries = old[key]
+            entries = sampled[old["boneName"]][key]
             if not entries:
                 continue
             rotation = key == "rotationSequence"

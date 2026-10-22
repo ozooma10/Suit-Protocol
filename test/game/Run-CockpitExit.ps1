@@ -11,7 +11,7 @@ function Stable([string]$phase) { $null = Wait-PlayerSettled $phase -Timeout 45 
 function Sample { Get-ShipSample -Companion:$Companion }
 function Sit {
  $n=(Get-LogMark $pap)
- Command ('cgf "SuitProtocolCockpitTest.Sit" '+$Seat)
+ Command ('cgf "SuitProtocolCockpitTest.Sit" '+(ConvertTo-PapyrusInt $Seat))
  $null=Wait-Observed 'pilot chair seated' {Since $n -File $pap} {param($s) $s -match 'furniture=\[pilotseatfurniturescript'} 15
  if((Dump) -notmatch 'blocker=FURNITURE'){throw 'Pilot furniture was not observed by runtime.'}
 }

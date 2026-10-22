@@ -1,6 +1,7 @@
 #include "pch.h"
 
 #include "Util/SceneGraph.h"
+#include "Util/BoundedPointerSet.h"
 #include "Util/FrameProfiler.h"
 #include "Util/VerifiedNative.h"
 #include "Util/SceneGraphRead.h"
@@ -156,6 +157,34 @@ namespace OSF::RE
         // that diagnostic path stalled the game for 160-804 ms per hair tick.
         // SEH helpers contain only POD, never owning C++ objects.
 
+        struct ChildArray
+        {
+            std::uintptr_t base{};
+            std::uint16_t size{};
+        };
+
+        // Called only inside an SEH boundary. Snapshot header and memcpy share
+        // one boundary; mutation validation uses the guarded wrapper below.
+        bool ReadChildHeaderUnchecked(const void* node, ChildArray& out)
+        {
+            const auto address = Addr(node);
+            const auto base = *reinterpret_cast<const std::uintptr_t*>(address + kChildrenBase);
+            const auto size = *reinterpret_cast<const std::uint16_t*>(address + kChildrenSize);
+            const auto maxSize = *reinterpret_cast<const std::uint16_t*>(address + kChildrenMax);
+            if (size > maxSize || (size && !base)) return false;
+            out = { base, size };
+            return true;
+        }
+
+        bool ReadChildArray(const void* node, ChildArray& out)
+        {
+            __try {
+                return ReadChildHeaderUnchecked(node, out);
+            } __except (EXCEPTION_EXECUTE_HANDLER) {
+                return false;
+            }
+        }
+
         // Engine NiRTTI chain walk, as in helper ID 147225: rtti = vtbl[2](object),
         // then rtti = rtti->base (+8) until null.
         bool ReadObjectType(const Resolved& r, const void* object, bool& isNode)
@@ -185,13 +214,10 @@ namespace OSF::RE
         bool ReadChildren(const void* node, std::array<std::uintptr_t, kMaxSnapshotObjects>& children, std::uint16_t& count)
         {
             __try {
-                const auto address = Addr(node);
-                const auto base = *reinterpret_cast<const std::uintptr_t*>(address + kChildrenBase);
-                const auto size = *reinterpret_cast<const std::uint16_t*>(address + kChildrenSize);
-                const auto maxSize = *reinterpret_cast<const std::uint16_t*>(address + kChildrenMax);
-                if (size > maxSize || size > children.size() || (size && !base)) return false;
-                if (size) std::memcpy(children.data(), reinterpret_cast<const void*>(base), size * sizeof(void*));
-                count = size;
+                ChildArray header{};
+                if (!ReadChildHeaderUnchecked(node, header) || header.size > children.size()) return false;
+                if (header.size) std::memcpy(children.data(), reinterpret_cast<const void*>(header.base), header.size * sizeof(void*));
+                count = header.size;
                 return true;
             } __except (EXCEPTION_EXECUTE_HANDLER) {
                 return false;
@@ -208,28 +234,9 @@ namespace OSF::RE
             return fn;
         }
 
-        struct ChildArray
-        {
-            std::uintptr_t base{};
-            std::uint16_t size{};
-        };
-
-        bool ReadChildArray(const void* node, ChildArray& out)
-        {
-            const auto address = Addr(node);
-            std::uintptr_t base{};
-            std::uint16_t size{}, maxSize{};
-            if (!GraphRead::Pointer(address + kChildrenBase, base) || !GraphRead::U16(address + kChildrenSize, size) ||
-                !GraphRead::U16(address + kChildrenMax, maxSize) || size > maxSize || (size && !base)) return false;
-            out = { base, size };
-            return true;
-        }
-
         // Occurrences of child in parent's array, or -1 when unreadable.
-        int CountEntries(const void* parent, const void* child)
+        int CountEntries(const ChildArray& children, const void* child)
         {
-            ChildArray children{};
-            if (!ReadChildArray(parent, children)) return -1;
             int hits = 0;
             for (std::uint16_t i = 0; i < children.size; ++i) {
                 std::uintptr_t entry{};
@@ -237,6 +244,12 @@ namespace OSF::RE
                 if (entry == Addr(child)) ++hits;
             }
             return hits;
+        }
+
+        int CountEntries(const void* parent, const void* child)
+        {
+            ChildArray children{};
+            return ReadChildArray(parent, children) ? CountEntries(children, child) : -1;
         }
 
         std::uint16_t GetChildIndex(::RE::NiAVObject* object)
@@ -275,14 +288,13 @@ namespace OSF::RE
         }
 
         // Shared pre-flight for the mutating ops.
-        bool ValidateNodePair(const Resolved& r, ::RE::NiNode* parent, ::RE::NiAVObject* child, std::string* err)
+        bool ValidateNodePair(const Resolved& r, ::RE::NiNode* parent, ::RE::NiAVObject* child, ChildArray& children, std::string* err)
         {
             if (!r.ok) return Fail(err, r.detail);
             if (!parent || !child) return Fail(err, "null parent/child");
             if (Addr(parent) == Addr(child)) return Fail(err, "parent == child");
             bool isNode{};
             if (!ReadObjectType(r, parent, isNode) || !isNode) return Fail(err, "parent is not a NiNode (engine NiRTTI chain)");
-            ChildArray children{};
             if (!ReadChildArray(parent, children)) return Fail(err, "parent child-array invalid/unreadable");
             return true;
         }
@@ -315,6 +327,7 @@ namespace OSF::RE
             bool isNode;
         };
         std::vector<Pending> pending;
+        Util::BoundedPointerSet<kMaxSnapshotObjects * 2> visited;
         pending.push_back({ ::RE::NiPointer<::RE::NiAVObject>{ root }, rootIsNode });
         std::array<std::uintptr_t, kMaxSnapshotObjects> children{};
         const auto abandon = [&] {
@@ -325,8 +338,7 @@ namespace OSF::RE
             auto entry = std::move(pending.back());
             pending.pop_back();
             // Also refuses cycles/duplicate children in a malformed subtree.
-            const auto seen = [&](const auto& object) { return object.get() == entry.object.get(); };
-            if (objects.size() >= kMaxSnapshotObjects || std::ranges::any_of(objects, seen)) return abandon();
+            if (objects.size() >= kMaxSnapshotObjects || !visited.Insert(Addr(entry.object.get()))) return abandon();
             objects.push_back(entry.object);
             if (!entry.isNode) continue;
             std::uint16_t childCount{};
@@ -362,7 +374,8 @@ namespace OSF::RE
     bool AttachChild(::RE::NiNode* parent, ::RE::NiAVObject* child, std::string* err)
     {
         const auto& r = Resolve();
-        if (!ValidateNodePair(r, parent, child, err)) return false;
+        ChildArray children{};
+        if (!ValidateNodePair(r, parent, child, children, err)) return false;
         const auto currentParent = GetParent(child);
         if (currentParent == parent) return Fail(err, "child already attached to this parent");
         if (currentParent) return Fail(err, "child already has a parent (use Reparent)");
@@ -370,7 +383,7 @@ namespace OSF::RE
             return Fail(err, ancestry == Ancestry::Yes ? "attach would create a cycle (child is an ancestor of parent)" :
                 "could not prove attach cycle safety");
         }
-        if (CountEntries(parent, child) != 0) return Fail(err, "child already present in parent's child array");
+        if (CountEntries(children, child) != 0) return Fail(err, "child already present in parent's child array");
         const auto fn = NodeVirtual(r, parent, kSlotAttachChild);
         if (!fn) return Fail(err, "parent AttachChild slot unreadable/out of image");
         {
@@ -390,11 +403,11 @@ namespace OSF::RE
     bool DetachChild(::RE::NiNode* parent, ::RE::NiAVObject* child, std::string* err)
     {
         const auto& r = Resolve();
-        if (!ValidateNodePair(r, parent, child, err)) return false;
+        ChildArray children{};
+        if (!ValidateNodePair(r, parent, child, children, err)) return false;
         if (GetParent(child) != parent) return Fail(err, "child->parent != parent (refusing detach)");
         const auto index = GetChildIndex(child);
-        ChildArray children{};
-        if (index == kDetachedIndex || !ReadChildArray(parent, children) || index >= children.size) {
+        if (index == kDetachedIndex || index >= children.size) {
             return Fail(err, std::format("childIndex 0x{:X} invalid for parent's array", index));
         }
         std::uintptr_t slotValue{};
@@ -522,6 +535,7 @@ namespace OSF::RE
             std::uintptr_t modelAddress{};
             if (!GraphRead::Pointer(Addr(actorRoot) + 0x180, modelAddress)) return Fail(err, "actor model unreadable");
             if (modelAddress) {
+                SuitProtocol::FrameProfiler::Scope scope{ SuitProtocol::PerfZone::OwnedRigSync };
                 OwnedRigSync sync;
                 if (const auto* error = SyncOwnedRigLocal(modelAddress, modelVtable, root, sync)) return Fail(err, error);
                 if (sync.matched && std::abs(sync.before - sync.after) > 0.00001F) {

@@ -10,12 +10,14 @@ from commit `0f6d544`, checks their AF hashes, and writes only to
 `build/helmet-clearance`. Regeneration never consumes its own edited dist output.
 
 ```powershell
-python authoring/refine_helmet_clearance.py --preview
+python authoring/refine_helmet_clearance.py --preview --mesh-converter path/to/MeshConverter.py
 ```
 
 Inputs are the existing human rig, CALUMI/glb2af tools, and ground-to-head fit.
 The optional mesh preview also uses the locally extracted Constellation shell
-and installed Blender mesh converter. Those private inputs are not distributed.
+and installed Blender mesh converter (also configurable with `SUIT_MESH_CONVERTER`).
+Those private inputs are not distributed. See `authoring/README.md` for the shared
+native-tool and rig path overrides.
 
 ## Motion
 

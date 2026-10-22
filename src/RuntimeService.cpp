@@ -539,12 +539,7 @@ namespace SuitProtocol
         else ExecuteReconciliation(value.origin);
     }
 
-    void RuntimeService::Handle(Action& value, const CommandContext&)
-    {
-        Execute(value);
-    }
-
-    void RuntimeService::Execute(Action action)
+    void RuntimeService::Handle(Action& action, const CommandContext& context)
     {
         switch (action) {
         case Action::Toggle: {
@@ -583,8 +578,8 @@ namespace SuitProtocol
         case Action::PerfDiagnostics: LogPerfDiagnostics(); break;
         case Action::CompanionDiagnostics:
             REX::INFO("[Follower] state={} actor={:08X} target={:08X} suppressed={:08X}",
-                static_cast<int>(m_followers.State(NowSeconds())), m_followers.Actor(NowSeconds()),
-                m_followers.Target(NowSeconds()), m_suppressedCompanion);
+                static_cast<int>(m_followers.State(context.nowSeconds)), m_followers.Actor(context.nowSeconds),
+                m_followers.Target(context.nowSeconds), m_suppressedCompanion);
             if (m_companion) m_companion->Dump();
             else REX::INFO("[Companion] no live session; saved binding {:08X}", PresentationPersistence::Companion());
             REX::INFO("[CompanionDump] end");
@@ -764,6 +759,7 @@ namespace SuitProtocol
         auto* player = RE::PlayerCharacter::GetSingleton();
         auto* cell = player ? player->parentCell : nullptr;
         if (!cell || !cell->IsInterior()) return {};
+        FrameProfiler::Scope scope{ PerfZone::DepartureScan };
         DepartureSighting nearest{}, current{};
         cell->ForEachReference([&](const RE::NiPointer<RE::TESObjectREFR>& door) {
             const auto base = door->GetBaseObject();
@@ -985,6 +981,7 @@ namespace SuitProtocol
 
     void RuntimeService::LogProtocolDiagnostics()
     {
+        const double nowSeconds = NowSeconds();
         const auto status = m_protocol->GetStatus();
         const auto blocker = m_runtime->TransitionBlocker(status.OwnedSceneHandle());
         if (blocker == InterruptReason::Menu) m_protocolDiagnosticsFollowup = true;
@@ -1008,11 +1005,11 @@ namespace SuitProtocol
         const auto intent = m_vanilla.Intent();
         const auto sighting = DepartureTarget();
         REX::INFO("[AirlockDump] chamber={:08X} outer={:08X} cell={:08X} active={} progress={} companion={:08X} safeInside={}",
-            m_airlock.Volume(), m_airlock.OutsideDoor(), m_airlock.Cell(), m_airlock.Active(NowSeconds()), m_airlock.Progress(),
+            m_airlock.Volume(), m_airlock.OutsideDoor(), m_airlock.Cell(), m_airlock.Active(nowSeconds), m_airlock.Progress(),
             m_airlock.Companion(), m_runtime->InSafeAirlockInterior());
         REX::INFO("[DepartureDump] nearby={:08X} range={:.2f}m door={:08X} source={:08X} destination={:08X} armed={} active={} enabled={}",
             sighting.door, sighting.metres, m_departure.Door(),
-            m_departure.Cell(), m_departure.Destination(), m_departure.Armed(), m_departure.Active(NowSeconds()),
+            m_departure.Cell(), m_departure.Destination(), m_departure.Armed(), m_departure.Active(nowSeconds),
             m_settings.departureAnticipation);
         REX::INFO("[ProtocolDump] availability={} blocker={} loading={} animation={} rejectUnsafeUnseal={} safeDwell={:.2f}s cooldown={:.2f}s "
             "combat={} combatHoldUntil={:.3f} adoptionCheck={}", blocker ? "BLOCKED" : "AVAILABLE",
@@ -1020,7 +1017,7 @@ namespace SuitProtocol
             m_settings.protocol.rejectUnsafeUnseal, m_settings.protocol.safeDwellSeconds, m_settings.protocol.transitionCooldownSeconds,
             m_activity.InCombat(), m_activity.HoldUntil(), m_confirmEnvironmentFromAdoption);
         REX::INFO("[ProtocolDump] automatic vanillaIntent={} deferral={} timeout={:.2f}s fallbacks={} fitted={} speed={:.2f}m/s vertical={:.2f}m/s",
-            intent ? EnumName(*intent, kTargetNames) : "UNKNOWN", EnumName(ReadAutomaticDeferral(blocker, NowSeconds()), kDeferralNames),
+            intent ? EnumName(*intent, kTargetNames) : "UNKNOWN", EnumName(ReadAutomaticDeferral(blocker, nowSeconds), kDeferralNames),
             m_settings.protocol.deferralTimeoutSeconds, status.automaticFallbacks, m_runtime->EquippedHelmetFitted(), m_motion.HorizontalSpeed(),
             m_motion.VerticalSpeed());
         if (m_evidence.HaveProbe()) m_runtime->LogEnvironmentDiagnostics(m_evidence.Probe());

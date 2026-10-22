@@ -11,7 +11,8 @@ namespace SuitProtocol
         constexpr std::array kZoneNames{ "environmentProbe", "drainCommands", "proxyMaintenance", "availabilityCheck",
             "policyObservation", "protocolTick", "hairMaintenance", "proxyClone", "proxyTargetLookup", "proxyAttach",
             "proxyDetach", "sceneStart", "sceneStop", "profilesPoll", "hairLookup", "hairSnapshot", "hairMatch", "hairUpdate",
-            "proxyCloneNative", "proxyAttachNative", "proxyDetachNative", "helmetInventoryScan", "proxyTransformUpdate" };
+            "proxyCloneNative", "proxyAttachNative", "proxyDetachNative", "helmetInventoryScan", "proxyTransformUpdate",
+            "departureScan", "ownedRigSync" };
         static_assert(kZoneNames.size() == static_cast<std::size_t>(PerfZone::Count));
 
         // Detail zones nest inside the phase zones before them, so only the

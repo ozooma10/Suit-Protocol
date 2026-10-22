@@ -2,18 +2,23 @@
 
 ## Implementation follow-up (2026-10-22)
 
-Work is being applied in separate validated commits on `oz/simplification-review`.
+Work was applied in separate validated commits on `oz/simplification-review`.
 The original findings below are retained as the review baseline.
+
+Final validation: 159 C++ tests, 10 Python tests, offline PowerShell harness
+checks, generated-fit parity for all 19 rows, Python compilation, and both
+production and private test-hook DLL builds pass. Independent native-rig checks
+confirmed bind transforms and subset/full FK parity across 97 bones. Production
+build configuration is restored. No game deployment or live visual acceptance
+was performed.
 
 - A1/A2: cache completed equipped-model fit lookups; resolve explicit profiles
   lazily; retain menu names and pass the sampled loading state through actor ticks.
 - A4, A6 (renderer keys/engine API), B7 (hair cleanup): retain the face node while
   it still belongs to the current root, reuse snapshot storage, resolve renderer
   foreign-key rows once, cache the engine API, and centralize hair cleanup.
-- Validation so far: production DLL builds; core C++ tests and offline harness
-  lifecycle tests pass. No game deployment or live visual acceptance performed.
-- Baseline issue: Python fit-generation parity fails on this machine due to
-  last-digit floating-point differences; investigate with the authoring changes.
+- Baseline Python fit-generation parity issue resolved by the D-series changes
+  below: stable native float32 serialization replaces double-precision text.
 - B5: resolve the hide-preference actor value by the same vanilla form ID that
   initialization validates; retire and report the obsolete configuration key.
   The shipped settings and migration assertions now cover its removal. Core
@@ -72,9 +77,27 @@ The original findings below are retained as the review baseline.
   Keep the cockpit recovery integration assertions: they test the recovered
   roster path in addition to the standalone instant-seal unit test.
 
-Remaining review items are still pending. Measurement-dependent and API-policy
-items will receive an explicit disposition rather than an unsupported claim of
-completion.
+- A5/A6, B7 remaining runtime items: added `departureScan`/`ownedRigSync`
+  profiling, bounded allocation-free snapshot membership and `ZoneDelta`;
+  reuse validated child headers before mutation, with fresh postcondition reads.
+  Snapshot header/copy still share one SEH boundary. Consolidated diagnostic
+  timestamps; frame-drain/event timing and mandatory fresh loading checks remain.
+- A5 and A6 rig-index caching are deferred pending live measurements and a
+  reliable invalidation contract. Caching only unlocked doors misses later
+  unlocks; retaining positions misses moves. A verified cached rig entry does
+  not prove uniqueness after an in-place map rebuild. Preserve these checks.
+  The review itself marks vanilla presentation polling and profiler clocks as
+  observations requiring no change; both remain.
+- B9: preserve and document the five public compatibility natives. No in-repo
+  caller is insufficient evidence to remove an externally callable API.
+- F: preserve `.claude/worktrees/vigilant-bouman-aa42a4`. It is clean, but
+  `git merge-base --is-ancestor` fails and `git cherry` reports the unique
+  `1d191d0` commit; the review's merged-branch condition is not met.
+
+All findings now have an implementation or an explicit conditional disposition.
+Offline tests and both DLL configurations are the validation boundary; live game
+timing, appearance, private clip regeneration and release packaging need their
+normal acceptance environments. No game files were deployed.
 
 Reviewed 2026-10-22 at master `2c23b29`. Identify-only: nothing in the tree was
 changed. Each item names the files and lines to look at, what is there, what

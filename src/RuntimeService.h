@@ -154,7 +154,6 @@ namespace SuitProtocol
         void Handle(ApplySettingsCommand& value, const CommandContext& context);
         void Handle(ReconcileCommand& value, const CommandContext& context);
         void Handle(Action& value, const CommandContext& context);
-        void Execute(Action action);
         void HandleEquipmentChange(const EquipmentCommand& command);
         void HandleActivation(const ActivationCommand& command, double nowSeconds);
         void ObserveDeparture(double nowSeconds, bool loading);

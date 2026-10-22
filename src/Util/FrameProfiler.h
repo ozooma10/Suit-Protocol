@@ -43,6 +43,8 @@ namespace SuitProtocol
         ProxyDetachNative,
         HelmetInventoryScan,
         ProxyTransformUpdate,
+        DepartureScan,
+        OwnedRigSync,
         Count
     };
 
@@ -75,6 +77,20 @@ namespace SuitProtocol
             FrameProfiler& m_profiler;
             PerfZone m_zone;
             std::chrono::steady_clock::time_point m_start;
+        };
+
+        class ZoneDelta
+        {
+        public:
+            ZoneDelta(const FrameProfiler& profiler, PerfZone first, PerfZone second = PerfZone::Count) :
+                m_profiler(profiler), m_first(first), m_second(second), m_before(Total()) {}
+            double Milliseconds() const { return Total() - m_before; }
+        private:
+            double Total() const { return m_profiler.Zone(m_first).totalMs +
+                (m_second == PerfZone::Count ? 0.0 : m_profiler.Zone(m_second).totalMs); }
+            const FrameProfiler& m_profiler;
+            PerfZone m_first, m_second;
+            double m_before;
         };
 
         // Process-wide instance shared by RuntimeService and StarfieldRuntime.

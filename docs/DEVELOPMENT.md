@@ -201,7 +201,32 @@ cover safety, priorities, interruption, synchronous startup, held exit, world
 reset, failures, settings, profiles, and the shipped manual cue cycle. They do
 not establish rendered placement or actual game lifecycle behavior.
 
+## Private acceptance harness
+
+Private acceptance tools find the sibling `OSF Test Harness` by default;
+`SUIT_TEST_HARNESS` selects another checkout. Candidate companion fixtures use
+`-CandidateDll` (or `SUIT_TEST_DLL`), defaulting to
+`build/testhooks/windows/x64/releasedbg/Suit Protocol.dll`. Build that candidate
+with test hooks enabled before starting the fixture. Updated companion dump
+waiters require the DLL's `[CompanionDump] end` marker, after all helmet details.
+Runner source snapshots now use the attempt timestamp in their filename.
+
+## Runtime profiling
+
+`DebugDumpPerf` also reports `departureScan` and `ownedRigSync` detail zones.
+Measure these in a large interior and during handoff settling before adding
+long-lived caches. Door availability/position can change in the same cell;
+rig maps can rebuild in place. A cached matching index alone cannot preserve
+the owned-node uniqueness check. Child-array headers are shared only before
+native mutation; postconditions always re-read the array. Snapshot traversal
+uses an allocation-free bounded set and retains its 512-object cap and SEH guards.
+
 ## Papyrus compilation
+
+The shipped compatibility natives `SetEnvironmentUnsafe`, `Interrupt`,
+`DebugStowProxy`, `DebugClearProxies`, and `GetPhase` remain supported even though
+the current repository runners do not call them. Repository searches cannot
+establish whether third-party Papyrus scripts use this public API.
 
 Run from the project root:
 
