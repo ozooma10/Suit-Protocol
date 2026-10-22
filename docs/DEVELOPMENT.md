@@ -62,16 +62,16 @@ session instead of fighting native policy. The player does not acquire this
 override. Initialization validates the relevant `E55E4` and `BEA53` conditions;
 evaluation and writes use the same guarded frame-drain path as helmet values.
 
-Companion persistence uses `COMP` version 2 with three additional ownership bits
-for suit-show (bits 6–8), accepts the earlier six-bit version 1, and retains the
-unchanged player `HELM` version 1. The write journal covers all three values so a
+Companion persistence uses `COMP` version 3: a form ID, nine ownership bits
+(including suit-show bits 6 through 8), and the automatic/manual binding flag.
+Player persistence uses `HELM` version 1. Only these current record formats are
+accepted. The write journal covers all three values so a
 save during restoration can recover either side of each write. Diagnostics now
 include suit-show, permission, external change and ownership; they still describe
 native presentation inputs, not a renderer geometry inspection.
 
-The retired ship-exit listener and ship-boundary tracker remain removed.
-Anticipatory sealing is still a separate future feature. The player activation
-listener now has one narrow job: hold an already pending automatic removal when
+Departure anticipation is implemented; see [departure sealing](DEPARTURE_SEALING.md).
+The activation-based transit hold also protects an already pending removal when
 an unlocked teleport door in the player's current cell is activated. It copies
 only the target form ID into the epoch-checked command queue; form/extra-data
 inspection and presentation work run on the frame drain. Non-door activations,
@@ -91,7 +91,7 @@ reconciliation. An automatic pending request with that deferral retains its
 committed presentation and resets its timeout/safe-dwell clocks; it cannot start
 motion or use an instant fallback, including with Instant style. Once the fade
 ends, the destination policy can cancel the old request or begin a fresh bounded
-wait. Ordinary weapon and scene deferrals still use the configured timeout.
+wait. Ordinary weapon and scene deferrals still use the built-in timeout.
 
 Profile hot reload is an authoring option, disabled by default. Set
 `proxy.profilesHotReload` in `settings.json` to true only while fitting helmets;
@@ -184,12 +184,16 @@ Callbacks have no engine-thread guarantee. Exceptions stay within callbacks.
 
 The apply command updates RuntimeService settings, Protocol config, and runtime
 settings together. Invalid snapshots retain prior values. Tests pin schema/C++
-defaults; Automatic is the default and keeps Smart's stored option id
-`follow_game`, so saved selections carry over. Smart's retired keys
-(`behavior.autoUnsealWhenSafe`, `behavior.tacticalSealInCombat`,
-`behavior.shipExitAnticipation`) replay as ignored. If Settings is absent, an
-error is logged and Papyrus can still use defaults. No legacy OSF UI
-registration remains.
+defaults. The menu has six General controls (including two hotkeys) and three
+Advanced controls. Mode values are `automatic` and `manual`; animation values
+are `animated` and `instant`. Timing stays internal. Unknown keys and invalid
+values are rejected. If Settings is absent, an error is logged and Papyrus can
+still use defaults.
+
+Suit Protocol is unreleased. Maintain only the current settings/profile layout,
+script API, and save formats. Remove obsolete code and update fixtures directly;
+do not add migration, retired-key lists, aliases, or wrappers for prior development
+builds. Game and dependency version validation remains required.
 
 SDK hashes in `sdk-lock.json` normalize line endings to LF. Animation headers are
 from b374bfc (1.5.0 preparation); Settings headers are from v1.1.2. Requested ABI
@@ -224,11 +228,6 @@ uses an allocation-free bounded set and retains its 512-object cap and SEH guard
 
 ## Papyrus compilation
 
-The shipped compatibility natives `SetEnvironmentUnsafe`, `Interrupt`,
-`DebugStowProxy`, `DebugClearProxies`, and `GetPhase` remain supported even though
-the current repository runners do not call them. Repository searches cannot
-establish whether third-party Papyrus scripts use this public API.
-
 Run from the project root:
 
 ```powershell
@@ -248,9 +247,9 @@ If the flags file is instead installed under the game directory, point
 ## Tuning and diagnostics
 
 Profile hot reload keeps prior values on parse failure. Deployment preserves the
-existing profile. Merge missing handoff fields from the sample while retaining
-tuned final stow values. The game pauses on focus loss, so reload lands after
-refocusing. Avoid changing a profile mid-transition.
+existing profile. Use the shipped profile as the reference for attachment and
+handoff fields. The game pauses on focus loss, so reload lands after refocusing.
+Avoid changing a profile mid-transition.
 
 DebugDumpHelmet reports identity, profile, transforms, model paths, clone
 failures, and the hair fade state. `[Hair]` and `[HairFade]` log entries record
@@ -259,11 +258,11 @@ DebugDumpProtocol reports state, requests, blockers, and environment.
 DebugDumpPerf reports per-zone costs and resets after the frame; frames >=4 ms
 log an attributed breakdown. Diagnostics run from the same permitted frame.
 
-## Retained policy API
+## Policy API
 
 RequestState(sealed, reason, priority, style): reasons 0 unsafe, 1 manual,
 2 combat, 3 external, 4 safe area, 5 cosmetic, 6 predicted exposure; priorities
-10 through 60; styles 0 full, 1 legacy normal-speed alias, 2 instant, 3 adaptive.
+10 through 60; styles 0 full, 1 instant, 2 adaptive.
 SetEnvironmentState: 0 release to classifier, 1 breathable, 2 exposed. Explicit
 evidence expires across identity/load boundaries. Unknown never automatically
 unseals; confirmed exposure takes precedence.

@@ -1,8 +1,7 @@
 # Suit Protocol
 
 Suit Protocol animates a helmet between head, hand, and hip while the real helmet
-stays equipped. Version 0.2.0 revives the prototype on current OSF Animation scenes
-and OSF Settings. Built-in alignment covers 19 verified model pairs in third
+stays equipped. This unreleased mod uses OSF Animation scenes and OSF Settings. Built-in alignment covers 19 verified model pairs in third
 person. Targeted native-harness checks and captures are recorded in
 [current status](docs/IMPLEMENTATION_STATUS.md), with their coverage and limits.
 
@@ -12,9 +11,29 @@ person. Targeted native-harness checks and captures are recorded in
 - OSF Animation 1.5.0+: Scene API 1.3, Engine Services API 3.0, and Persistence API 1.0.
 - OSF Settings 1.1.2+ for the menu and native hotkeys.
 
-Suit Protocol no longer calls OSF UI, Studio Link, or Animation's removed overlay
-API. The five `suitprotocol.route.helmet.*` identifiers are ordinary scene IDs.
+The five `suitprotocol.route.helmet.*` identifiers are ordinary scene IDs.
 SDK provenance is recorded in `sdk-lock.json`.
+
+## Settings
+
+OSF Settings > Suit Protocol has six controls under **General**:
+
+- **Helmet control:** Automatic (default) or Manual.
+- **Animate companion:** include one active human companion in Automatic mode.
+- **Show helmet on hip:** show the removed helmet at the hip.
+- **Put helmet on before airless exits:** prepare for confirmed exposed departures.
+- **Toggle helmet:** an optional player override, unbound by default.
+- **Hold helmet briefly:** an optional photo gesture, unbound by default.
+
+**Advanced** contains **Automatic animation** and **Hotkey animation**, each with
+**Animated / Instant**, plus **Block manual removal in exposed air**. Hotkey
+animation applies to Toggle helmet in either mode; the hold gesture stays animated.
+The real helmet stays equipped and its protection and stats are unchanged.
+
+Timing is built in: a 5-second animation wait, 4-second post-combat calm,
+2-second settle after animated changes, 0.6-second breathable dwell, and
+0.25-second transition cooldown. There are no timing sliders. The animation
+wait can end in an instant swap before a separate delay completes.
 
 ## Automatic mode (default)
 
@@ -32,31 +51,29 @@ preference, including across save/load.
   post-combat calm), with a drawn weapon, while sprinting, jumping, using the
   jetpack, or swimming, in menus, loading, or dialogue, while seated or in a
   scripted scene, and while another OSF scene owns the player.
-- If no clean moment arrives within **Wait for a clean moment** (5 seconds by
-  default), the helmet uses the vanilla instant swap, silently. A failed scene
+- If no clean moment arrives within 5 seconds,
+  the helmet uses the vanilla instant swap, silently. A failed scene
   does the same. The final worn state always matches vanilla.
   Activating a load door holds pending removal through departure, and door
   fades suspend the wait. The destination's decision then takes over; returning
   outside cancels the removal while keeping the helmet on.
 - A state the helmet just reached by animation settles before automatic policy
-  may reverse it, for **Settle after an animated change** (2 seconds by
-  default). An abandoned approach to an exit therefore gets a pause before
+  may reverse it, for 2 seconds. An abandoned approach to an exit gets a pause before
   the return motion, and approaching the exit again
   during the settle cancels the return entirely. Your toggle, confirmed
-  exposure, and an actual area change all ignore the settle; zero turns it off.
+  exposure, and an actual area change all ignore the settle.
   An instant swap earns no settle, because there was no motion to undo.
 - Automatic motion supports 19 verified ground/worn model pairs, covering
   49 surveyed base-game armor records. The native model selector resolves male
-  and female worn meshes before matching the measured pair. Coverage also
-  includes the existing Constellation fallback
-  and explicit `profiles.json` entries. Mark I and other approximate fits remain
+  and female worn meshes before matching the measured pair. Explicit `profiles.json` entries
+  can also provide fitted placement. Mark I and other approximate fits remain
   excluded from the built-in table. Other helmets use the vanilla instant swap.
 - The **Toggle helmet** hotkey is still an override. It countermands motion in
   progress, and your choice holds until vanilla makes a new decision after an
   area change. **Hold helmet briefly** remains a screenshot gesture.
 
 Automatic mode also animates **one active human companion** wearing a supported
-helmet. **Animate the active companion** controls this feature. The companion
+helmet. **Animate companion** controls this feature. The companion
 uses their own breathable/hazard conditions, holds their equipped suit visible
 while managed, and returns to vanilla outfit handling when waiting or dismissed.
 Player hotkeys still control only the player. Shared automatic helmet motions in
@@ -73,8 +90,8 @@ weapon draw, loading, equipment changes and release end the held pose normally.
 ## Manual mode
 
 1. Enable the mod and dependencies in MO2 and start through SFSE. No ESM is needed.
-2. In OSF Settings, choose **Suit Protocol**, set **Control mode** to **Manual**,
-   and pick **Adaptive** or **Full** manual style. Bind **Toggle helmet**; both
+2. In OSF Settings, choose **Suit Protocol**, set **Helmet control** to **Manual**,
+   and leave **Hotkey animation** on **Animated** in Advanced. Bind **Toggle helmet**; both
    hotkeys start unbound.
 3. Equip the vanilla Constellation helmet in a breathable area, holster your weapon,
    and use third person. Disable vanilla automatic helmet hiding for this test.
@@ -86,22 +103,8 @@ In Manual mode confirmed exposure still seals immediately. A failed animated
 manual unseal keeps the helmet visible; sealing retains its instant safety
 fallback.
 
-## Upgrading to Automatic
-
-OSF Settings saves only the values you changed, and Suit Protocol respects them:
-
-- **Control mode never changed:** you are now on Automatic.
-- **Manual saved** (for example, you switched from Smart to Manual in 0.2.0): you
-  stay on Manual. Choose **Automatic** under **Control mode** to switch.
-- **Smart saved:** Smart's option id (`follow_game`) now means Automatic, so you
-  are on Automatic.
-
-Smart mode's own rules were retired because they could disagree with vanilla
-about whether the helmet is worn: **Seal for combat**, **Unseal automatically
-when safe**, and **Seal when exiting the ship**. Their saved values are ignored.
-Combat is now a deferral instead, and **Post-combat seal hold** became
-**Post-combat calm**, keeping its saved value. Sealing before ship exits returns
-later as a separate roadmap step. **Wait for a clean moment** is new.
+The mod supports its current settings, profile layout, script API, and save
+record formats. Development builds have no upgrade or migration layer.
 
 Head-contact clips use `upperBody`; held and hip motion use `rightArm`. This uses
 the authored upper-body pose in place of the retired dynamic neck/head contact
@@ -118,38 +121,31 @@ the runtime no longer adds hair compression. Seated fit and interruption cleanup
 are preserved, and the temporary hood stays off. All-angle hair clearance during
 the transition still needs an in-game visual check.
 
-## Installation and migration
+## Installation
 
-Install the Data-root payload as a normal mod. Remove old `suitprotocol.routes.osf.json`,
-`helmet-hold.osf.json`, `helmet_equip.af`, `helmet_unequip.af`, and the
-`SuitProtocol_OSFBridge` scripts. The deployment target performs that cleanup.
-The current scene file is `OSF/SuitProtocol/suitprotocol.osf.json`.
+Install the Data-root payload as a normal mod. The scene file is
+`OSF/SuitProtocol/suitprotocol.osf.json`.
 
 The native Settings schema is `SFSE/Plugins/OSF/Settings/schemas/osf.suit-protocol.json`.
 OSF Settings owns saved values and bindings. `SFSE/Plugins/SuitProtocol/settings.json`
-contains only load-time integration and profile paths. Deployment preserves an
-existing `profiles.json`. The retired `integration.hideHelmetActorValue` key is
-ignored and reported at startup; the verified vanilla condition fixes that value
-to form `000B120B`. Old profiles need the shipped `profiles.json` values for missing `handoffAttachment`,
-`handoffHoldMs`, and `handoffSettleMs` merged into their `default` block while
-retaining tuned final stow transforms. Otherwise the old immediate hip placement
-is used instead of the authored overlap and settle.
+contains only load-time profile and fit-catalog options. Deployment preserves
+an existing `profiles.json`. Use `stowAttachment` and `handoffAttachment` for
+placement, plus `handoffHoldMs` and `handoffSettleMs` for the authored overlap
+and settle. The shipped profile supplies the default values.
 
 Profiles support per-form overrides. Built-in alignment selects both ground
 and worn model paths, then applies the same correction to the scene prop and
 inherited hip/handoff placement. Explicit per-form hip placements remain final
 user overrides. `integrated` and `unsupported` profiles veto built-in fitting.
 The five built-in scenes apply the model correction at every attachment cue.
-Scene IDs are no longer configurable; old scene-setting keys are ignored and
-reported at startup. The legacy `Quick` API value remains an alias for full timing.
+Scene IDs and vanilla actor-value IDs are built in.
 See [model alignment](docs/HELMET_MODEL_ALIGNMENT.md) for coverage and limitations.
 
 The current [hip placement candidate](docs/HELMET_HIP_PLACEMENT.md) tucks the
 helmet against the rear-right belt with slight suit overlap. Pickup and release
 meet the same resting pose, and release transfers the actual visible prop pose
-before a small settle. Upgrading also requires the new default profile values;
-ordinary deployment preserves the installed profile. Fresh visual acceptance
-of this placement and motion is pending.
+before a small settle. Fresh visual acceptance of this placement and motion
+is pending.
 
 For live fitting, opt into
 `proxy.profilesHotReload` in `settings.json`; it is off by default to avoid
@@ -198,8 +194,8 @@ destination is confirmed exposed. Sitting and **Get Up** do not trigger it.
 A following companion from the same cabin seals on exposed arrival during the
 fade; companions waiting inside are unaffected. Breathable landings and docked
 station exits keep ordinary helmet behavior.
-**Seal before leaving for vacuum** turns the
-feature off. Travel is never delayed; unknown destinations retain ordinary policy.
+Turning off **Put helmet on before airless exits** disables the feature.
+Travel is never delayed; unknown destinations retain ordinary policy.
 
 Console equivalents (close the console to let queued gameplay work run):
 

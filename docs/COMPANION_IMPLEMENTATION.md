@@ -2,7 +2,7 @@
 
 Automatic enrollment uses an independent actor runtime and protocol.
 Automatic mode enables one active human companion with a fitted helmet when
-**Animate the active companion** is enabled (default). Existing saved Manual
+**Animate companion** is enabled (default). Existing saved Manual
 mode selections stay Manual. The companion uses its own native breathable/hazard
 conditions, independently of the player's preference and environment overrides.
 
@@ -63,12 +63,12 @@ requires fresh live checks; see [current status](IMPLEMENTATION_STATUS.md).
 - The bound companion holds native suit-show `A73F8` for the entire cycle, making
   its equipped suit/pack visible along with the helmet. Release restores the
   original value; external suit changes and native suppression release the session.
-- Save ownership is separate for both actors. The existing `HELM` v1 player record
-  is preserved; a `COMP` v3 record stores the companion reference, nine ownership
-  bits and automatic/manual kind, with load-time FormID resolution. No pointers or scene handles are saved.
-  Both actors reject publication from a prior load epoch. Older player-only saves
-  have no ownership to restore but may enroll their current follower in Automatic
-  mode. Earlier `COMP` v1/v2 records remain readable as explicit manual bindings.
+- Save ownership is separate for both actors. The `HELM` v1 player record and
+  `COMP` v3 companion record are the current formats. The companion record stores
+  the reference, nine ownership bits and automatic/manual kind, with load-time
+  FormID resolution. No pointers or scene handles are saved. Both actors reject
+  publication from a prior load epoch. A save without a companion record may
+  enroll the current follower in Automatic mode. Other record versions are rejected.
 - Release stops the owned scene, restores native presentation and hair, and
   detaches the owned proxy before freeing the binding. World replacement discards
   the retired actor's renderer/scene references without writing its old AVs or

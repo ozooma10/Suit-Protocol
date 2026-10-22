@@ -1,8 +1,9 @@
 # Animated state commitment
 
 `Protocol` gives a cue-confirmed animated state a short settle window before an
-automatic request may reverse it. `behavior.commitmentSeconds` defaults to 2 s;
-zero disables even an already-running window. This changes presentation timing,
+automatic request may reverse it. `ProtocolConfig::commitmentSeconds` is built
+in at 2 s; its former menu slider has been retired. A zero internal value disables
+even an already-running window. This changes presentation timing,
 not vanilla's eventual target state. Each actor owns its own window.
 
 ## Runtime contract
@@ -11,7 +12,7 @@ not vanilla's eventual target state. Each actor owns its own window.
   the authored transition commit cue arrives. Critical seals do not earn a hold.
   Forced completion, failed scenes and instant swaps do not manufacture a commit.
 - `CommitmentHolds` applies only to automatic requests for the opposite state.
-  Manual and critical requests bypass it. The live setting is checked each tick.
+  Manual and critical requests bypass it. The protocol configuration is checked each tick.
 - New environment information, reconciliation and world replacement clear the
   commitment. No deadline or scene handle is persisted across a load.
 - Loading, matching companion stagger and a commitment hold reset the pending

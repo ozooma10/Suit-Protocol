@@ -3,7 +3,9 @@
 ## Implementation follow-up (2026-10-22)
 
 Work was applied in separate validated commits on `oz/simplification-review`.
-The original findings below are retained as the review baseline.
+The original findings below are retained as the review baseline. The subsequent
+[unreleased-format cleanup](SETTINGS_AUDIT.md) supersedes compatibility retention
+in this review, including B5 retired-key diagnostics and B9 API wrappers.
 
 Final validation: 159 C++ tests, 10 Python tests, offline PowerShell harness
 checks, generated-fit parity for all 19 rows, Python compilation, and both
@@ -88,8 +90,8 @@ was performed.
   not prove uniqueness after an in-place map rebuild. Preserve these checks.
   The review itself marks vanilla presentation polling and profiler clocks as
   observations requiring no change; both remain.
-- B9: preserve and document the five public compatibility natives. No in-repo
-  caller is insufficient evidence to remove an externally callable API.
+- B9: superseded by the unreleased-format cleanup. The five unused compatibility
+  natives and their command plumbing were removed; the current script was recompiled.
 - F: preserve `.claude/worktrees/vigilant-bouman-aa42a4`. It is clean, but
   `git merge-base --is-ancestor` fails and `git cherry` reports the unique
   `1d191d0` commit; the review's merged-branch condition is not met.

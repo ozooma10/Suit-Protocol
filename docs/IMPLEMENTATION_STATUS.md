@@ -9,18 +9,32 @@ current state; dated run evidence belongs in the linked topic documents.
 |---|---|
 | Helmet presentation | Real helmet stays equipped; five scenes move its visual between head, hand and hip. Cue-gated commit, countermand, interruption and world-reset cleanup. |
 | Automatic mode | Vanilla preference and each actor's environment determine the target. Motion waits for a clean window; permanent fitting gaps or a bounded timeout use the instant swap. |
-| Commitment | A cue-confirmed animated state gets a configurable 2 s settle. Manual/critical requests bypass it; zero disables an existing hold. Loading, stagger and commitment pause the deferral clock. |
+| Commitment | A cue-confirmed animated state gets a built-in 2 s settle. Manual/critical requests bypass it. Loading, stagger and commitment pause the deferral clock. |
 | Fitting and appearance | 19 measured ground/worn pairs, covering 49 surveyed armor forms. Native sex-aware selection; identity-based fit on every attach cue, material application once per clone. Unmeasured female models and approximate fits remain unsupported. |
 | Companion | One active human follower, independent runtime/protocol and ownership. Waiting/dismissal/replacement, unloaded cleanup, saved restoration and bounded roster recovery. Matching safe-air motions stagger by 2 s. |
 | Dialogue | An already-held committed pose pauses through dialogue and resumes at its original speed. Dialogue does not start new motion. |
 | Departure | Sustained approach plus confirmed destination and clearance; no camera targeting. Cancellation withdraws queued work while started motion completes. |
 | Airlocks and ships | Occupied outward airlock cycles hold sealing until confirmed return. Cockpit Exit Ship seals instantly for confirmed exposed travel; Get Up and breathable/docked travel do not. Following-companion arrival recovery is bounded. |
+| Settings | Six General controls (including two hotkeys), three Advanced controls, Animated/Instant choices, and built-in timing. Current formats only; no development migration or compatibility aliases. |
+
+## Simplified settings validation (2026-10-22)
+
+Production DLL build passed with test hooks disabled. All 160 C++ tests passed,
+including current setting parsing, menu grouping/defaults, profile placement,
+fitted-model gating, and save ownership. The updated Papyrus declaration
+compiled. The schema passed validation against OSF Settings' published JSON
+schema; offline PowerShell harness and syntax checks passed. No deployment or
+fresh in-game menu check was performed for this change.
+
+The mod is unreleased. Settings migration, retired-key handling, old animation
+aliases, old profile parsing, obsolete companion save readers, compatibility-only
+Papyrus natives, and deployment migration lists have been removed. See the
+[settings audit](SETTINGS_AUDIT.md) for scope and current formats.
 
 ## Cleanup and validation
 
 The 2026-10-22 cleanup removes 95 copied scene variants and scene-ID settings.
-Only the five built-in scenes ship; deployment removes `helmet-model-fits.osf.json`.
-`AnimationStyle::Quick` remains a supported API value normalized to Full.
+Only the five built-in scenes ship. Animation styles are Full, Instant, and Adaptive.
 Tuned `profiles.json` is preserved; the sample now demonstrates inherited overrides.
 
 Polling tokens, lazy automatic deferral selection, combat-edge handling,

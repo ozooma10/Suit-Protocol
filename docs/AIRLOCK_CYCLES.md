@@ -5,7 +5,7 @@ its authored inner/outer door links. Activating the outer door while inside a
 breathable chamber starts an anticipated seal when the outer door's exterior
 environment is confirmed exposed. There is no extra aiming/targeting check.
 Merely approaching, passing the entrance, or requesting an inbound cycle from
-outside does not start this path. **Seal before leaving for vacuum** controls it.
+outside does not start this path. **Put helmet on before airless exits** controls it.
 
 The adapter reads trigger occupancy and both door states. It neither replaces
 vanilla scripts nor opens doors, edits the InsideActors alias, delays a cycle,
