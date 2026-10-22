@@ -8,7 +8,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $caseSource = (Resolve-Path -LiteralPath $CasesPath).Path
-. (Join-Path $PSScriptRoot 'Harness.ps1') -Session Arrival
+. (Join-Path $PSScriptRoot 'Harness.ps1') -FixtureBackend Arrival
 $styleChanged = $false
 Start-SuitCheck -Name 'helmet-visibility'
 try {

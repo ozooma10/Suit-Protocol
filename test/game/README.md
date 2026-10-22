@@ -2,7 +2,7 @@
 
 All 19 `Run-*.ps1` scripts use `Harness.ps1`. Fixture preparation remains explicit:
 `Test-Companion.ps1` owns companion/ship fixtures; `Test-Arrival.ps1` owns the
-QASmoke arrival fixture. `-Session Arrival` selects that backend without changing
+QASmoke arrival fixture. `-FixtureBackend Arrival` selects that backend without changing
 the scenario's setup requirements. A running scenario holds the shared runner
 lock continuously, including arrival commands and captures.
 

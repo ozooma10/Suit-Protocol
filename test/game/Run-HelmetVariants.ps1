@@ -14,7 +14,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $caseSource = (Resolve-Path -LiteralPath $CasesPath).Path
-. (Join-Path $PSScriptRoot 'Harness.ps1') -Session Arrival
+. (Join-Path $PSScriptRoot 'Harness.ps1') -FixtureBackend Arrival
 Start-SuitCheck -Name 'helmet-variants'
 try {
     $state = Get-GameState

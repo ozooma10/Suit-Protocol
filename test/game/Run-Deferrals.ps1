@@ -2,7 +2,7 @@
 # Run only after Test-Arrival Start and staging SuitProtocolAcceptance.pex.
 # Background mailbox commands only; no keyboard, mouse, or focus operations.
 $ErrorActionPreference = 'Stop'
-. (Join-Path $PSScriptRoot 'Harness.ps1') -Session Arrival
+. (Join-Path $PSScriptRoot 'Harness.ps1') -FixtureBackend Arrival
 $results = [Collections.Generic.List[object]]::new()
 $phase = 'setup'
 Copy-Item -LiteralPath $PSCommandPath -Destination $script:Run.path

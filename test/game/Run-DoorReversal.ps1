@@ -4,7 +4,7 @@
 # Actual door activation through the background mailbox; no physical input.
 param([ValidateRange(1,30)][double]$ExpectedTimeoutSeconds = 5)
 $ErrorActionPreference = 'Stop'
-. (Join-Path $PSScriptRoot 'Harness.ps1') -Session Arrival
+. (Join-Path $PSScriptRoot 'Harness.ps1') -FixtureBackend Arrival
 $results = [Collections.Generic.List[object]]::new()
 $phase = 'setup'
 $timeoutText = $ExpectedTimeoutSeconds.ToString('F2', [Globalization.CultureInfo]::InvariantCulture)

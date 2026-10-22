@@ -1,6 +1,6 @@
 #requires -Version 7.2
 param(
-    [ValidateSet('Companion','Arrival')][string]$Session = 'Companion',
+    [ValidateSet('Companion','Arrival')][string]$FixtureBackend = 'Companion',
     [switch]$DefinitionsOnly
 )
 $ErrorActionPreference = 'Stop'
@@ -8,7 +8,7 @@ $repo = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..'))
 # Dot-source here, in the caller's script scope, so the fixture's functions and
 # ownership configuration survive. Start-SuitCheck acquires the lasting lease.
 if (-not $DefinitionsOnly) {
-    $null = . (Join-Path $repo "tools/Test-$Session.ps1") -Action Status
+    $null = . (Join-Path $repo "tools/Test-$FixtureBackend.ps1") -Action Status
 }
 
 function Start-SuitCheck {
@@ -19,7 +19,7 @@ function Start-SuitCheck {
         [switch]$AllowMenus,
         [uint32]$ExpectedCell = 0
     )
-    if ($script:SuitCheck -and $script:SuitCheck.Lease) { throw 'A Suit check already owns the runner.' }
+    if ((Test-Path variable:script:SuitCheck) -and $script:SuitCheck -and $script:SuitCheck.Lease) { throw 'A Suit check already owns the runner.' }
     $script:log = Join-Path $script:Run.logs 'Suit Protocol.log'
     $script:pap = Join-Path $script:GameDocuments 'Logs/Script/Papyrus.0.log'
     $script:attempt = Get-Date -Format 'HHmmssfff'

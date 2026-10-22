@@ -1,6 +1,12 @@
 #requires -Version 7.2
 $ErrorActionPreference = 'Stop'
+Set-StrictMode -Version Latest
 . (Join-Path $PSScriptRoot 'game/Harness.ps1') -DefinitionsOnly
+
+# The imported native harness owns Session and replaces it with a handshake map.
+# Dot-sourced fixture parameters must not constrain that shared variable.
+$script:Session = $null
+$script:Session = @{sessionId='offline-handshake'}
 
 # Offline lifecycle tests: no fixture import, game process, or console command.
 $testRoot = Join-Path $repo ('build/harness-tests/' + [guid]::NewGuid().ToString('N'))
