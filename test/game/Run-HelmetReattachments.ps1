@@ -33,7 +33,7 @@ function CheckFits([int]$Line, [string]$Actor, [string]$Route, [string]$Fit, [in
     $starts = [regex]::Matches($events, ("OSF scene 'suitprotocol.route.helmet." + [regex]::Escape($Route) + "' -> handle (0x[0-9a-f]+) actor=" + $Actor))
     if ($starts.Count -ne 1) { throw "Expected one $Route start for $Actor, found $($starts.Count)." }
     $handle = $starts[0].Groups[1].Value
-    $fits = [regex]::Matches($events, ("\[HelmetFit\] scene $handle applied (\w+) actor=(\w+)"))
+    $fits = [regex]::Matches($events, ("\[HelmetFit\] scene $handle applied (\S+) actor=(\w+)"))
     if ($fits.Count -ne $Count) { throw "$Actor $Route expected $Count attach fits, observed $($fits.Count)." }
     foreach ($entry in $fits) {
         if ($entry.Groups[1].Value -ne $Fit -or $entry.Groups[2].Value -ne $Actor) { throw 'Cross-actor or wrong model fit.' }
