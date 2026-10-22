@@ -135,6 +135,8 @@ matching MeshConverter. Do not use `-ExpectExcluded` for this positive test.
 Resolve runtime IDs against that session's actual load order.
 
 Run `test/game/Run-InstalledHelmetCycles.ps1 -BenchDirectory ... -HelmetFormId ...`.
+The default exercises only the selected helmet. `-IncludeVanillaControls` adds
+Constellation and Deimos when a regression comparison is explicitly needed.
 Optional `-AdditionalCasesPath` takes an array of `{ "form": "plugin.esm|000809",
 "id": "FE007809", "name": "raised-000809" }` entries. The primary modded case runs
 last and exercises the extra automatic/hold/reversal paths; additional cases run

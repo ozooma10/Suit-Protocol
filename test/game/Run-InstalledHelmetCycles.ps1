@@ -3,7 +3,8 @@
 param(
     [Parameter(Mandatory)][string]$BenchDirectory,
     [Parameter(Mandatory)][Alias('FixtureFormId')][ValidatePattern('^[0-9a-fA-F]{8}$')][string]$HelmetFormId,
-    [string]$AdditionalCasesPath
+    [string]$AdditionalCasesPath,
+    [switch]$IncludeVanillaControls
 )
 $ErrorActionPreference = 'Stop'
 $null = . (Join-Path $PSScriptRoot '../../tools/Test-HelmetFits.ps1') -Action Status -BenchDirectory $BenchDirectory
@@ -34,9 +35,12 @@ try {
     $catalog = Read-JsonFile (Join-Path $script:Run.path '50-installed.json')
     $report = Read-JsonFile (Join-Path $script:Run.path 'fit-report.json')
     $helmetRecord = if ($script:Run.helmetRecord) { $script:Run.helmetRecord } else { 'suitprotocolhelmetfixture.esm|000801' }
-    $specs = @(
-        @{form='starfield.esm|1E2B17';id='001E2B17';name='constellation'},
-        @{form='starfield.esm|026BF0';id='00026BF0';name='deimos'})
+    $specs = @()
+    if ($IncludeVanillaControls) {
+        $specs += @(
+            @{form='starfield.esm|1E2B17';id='001E2B17';name='constellation'},
+            @{form='starfield.esm|026BF0';id='00026BF0';name='deimos'})
+    }
     if ($AdditionalCasesPath) {
         $specs += @(Read-JsonFile (Resolve-Path -LiteralPath $AdditionalCasesPath).Path)
         Copy-Item -LiteralPath $AdditionalCasesPath -Destination (Join-Path $script:Run.path ($attempt+'-additional-cases.json'))
