@@ -19,18 +19,18 @@
     {
       "file": "src/Integration/OSFSceneAPI.h",
       "repository": "OSF Animation",
-      "revision": "b374bfc",
-      "commit": "b374bfc3d2fe310574a14ffabc41893fde941ff0",
+      "revision": "0492363",
+      "commit": "04923633e798dcb628b06d87b0788591baac2681",
       "source": "src/API/OSFSceneAPI.h",
-      "sha256": "19d20244b8648f58dba81bb262cfb476f2e6721445375e605599b86ab64a47b1"
+      "sha256": "1cb56f6bf2d58dd2ba0b90cf212b2ce06d07d2f7ab3e6bb0fc11d1fc15b07944"
     },
     {
       "file": "src/Integration/OSFEngineAPI.h",
       "repository": "OSF Animation",
-      "revision": "b374bfc",
-      "commit": "b374bfc3d2fe310574a14ffabc41893fde941ff0",
+      "revision": "0492363",
+      "commit": "04923633e798dcb628b06d87b0788591baac2681",
       "source": "src/API/OSFEngineAPI.h",
-      "sha256": "0feed105d975e5c82186c705e789c07a2055b49ca558d71d8e06d496880abca4"
+      "sha256": "8541d332a99dbbd430451ab83ce70bf023180683680596a06bc60c433e045484"
     },
     {
       "file": "src/Integration/OSFSettingsRegistry.h",

@@ -210,7 +210,7 @@ namespace SuitProtocol
 
     void Protocol::FallBackToInstant(TargetState target)
     {
-        // Silent by design: the player sees exactly the vanilla instant swap.
+        // No notification or motion: the state-driven audio still marks the swap.
         // A swap earns no commitment: the player never saw a beat to undo.
         ++m_automaticFallbacks;
         Finish(target);
@@ -429,14 +429,14 @@ namespace SuitProtocol
             m_runtime.SetVisualSealed(false);
         } else if (cue == "suitprotocol.transition.commit" && !m_active->committed) {
             m_active->committed = true;
-            m_runtime.SetVisualSealed(IsSealed(m_active->request.target));
+            m_runtime.SetVisualSealed(IsSealed(m_active->request.target), PresentationChange::Animated);
         }
     }
 
-    void Protocol::Settle(TargetState stable, bool visualSealed, bool showStow)
+    void Protocol::Settle(TargetState stable, bool visualSealed, bool showStow, PresentationChange change)
     {
         m_runtime.SetHairFade(1.0F, kHairFadeInSeconds);
-        m_runtime.SetVisualSealed(visualSealed);
+        m_runtime.SetVisualSealed(visualSealed, change);
         m_runtime.SetStowedHelmetVisible(showStow);
         m_stable = stable;
         m_desired = m_pending ? m_pending->target : stable;
@@ -446,12 +446,12 @@ namespace SuitProtocol
 
     void Protocol::Finish(TargetState target, bool restoreStow)
     {
-        Settle(target, IsSealed(target), restoreStow && !IsSealed(target));
+        Settle(target, IsSealed(target), restoreStow && !IsSealed(target), PresentationChange::Instant);
     }
 
     void Protocol::Restore(const Snapshot& snapshot)
     {
-        Settle(snapshot.stable, snapshot.visualSealed, !IsSealed(snapshot.stable));
+        Settle(snapshot.stable, snapshot.visualSealed, !IsSealed(snapshot.stable), PresentationChange::Adopt);
     }
 
     void Protocol::OnSceneEnd(std::int32_t sceneHandle, bool runtimeSucceeded)
@@ -577,7 +577,7 @@ namespace SuitProtocol
         AbandonAll();
 
         const auto resolved = forcedState.value_or(TargetFor(m_runtime.VisualSealed()));
-        m_runtime.SetVisualSealed(IsSealed(resolved));
+        m_runtime.SetVisualSealed(IsSealed(resolved), PresentationChange::Adopt);
         m_runtime.SetStowedHelmetVisible(!IsSealed(resolved));
         m_stable = m_desired = resolved;
         m_phase = StablePhase(resolved);

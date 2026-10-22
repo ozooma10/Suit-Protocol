@@ -5,8 +5,24 @@
 
 namespace OSF::API
 {
-	// Services 3.0 adds content providers and general placement operations. Scene ABI 1.3 is unchanged.
-	inline constexpr std::uint32_t kOSFEngineAPIVersion = 0x00030000;
+	// Services 3.8 appends opt-in channel coalescing, expiry and a shared monotonic clock.
+	inline constexpr std::uint32_t kOSFEngineAPIVersion = 0x00030008;
+
+	struct AudioChannelOptions {
+		std::uint32_t size{sizeof(AudioChannelOptions)};
+		std::uint32_t latestPending{}; // 0/1; replace one waiting job for this channel before capacity checks
+		std::uint32_t maxAgeMs{}; // 0 disables expiry; otherwise measured from detection to submission
+	};
+
+	inline constexpr bool EngineRequestSupported(std::uint32_t requested, std::uint32_t provided) noexcept
+	{
+		return (requested >> 16) == (provided >> 16) && (requested & 0xFFFF) <= (provided & 0xFFFF);
+	}
+	inline constexpr bool EngineTableSupported(std::uint32_t requested, std::uint32_t provided,
+		std::uint32_t size, std::size_t requiredSize) noexcept
+	{
+		return EngineRequestSupported(requested, provided) && size >= requiredSize;
+	}
 
 	enum class ClipProbeStatus : std::uint32_t { Missing, Unchanged, Available, Unprobeable };
 	struct ClipProbeResult
@@ -62,7 +78,7 @@ namespace OSF::API
 		// Game thread. JSON array: handle, id, stage, time, duration, speed, participant form IDs.
 		bool (*ReadActiveScenes)(TextCallback, void*);
 		bool (*SetSingleStage)(std::int32_t);
-		bool (*SetSceneSpeed)(std::int32_t, float); // permits 0 (pause), unlike solo-clip SetSpeed
+		bool (*SetSceneSpeed)(std::int32_t, float); // scene-owned across nodes; 0 pauses, clamps to 100
 		float (*GetSceneSpeed)(std::int32_t); // -1 for an invalid/ended handle
 		// Game thread, borrowed UTF-8 species/gender copied through callback.
 		bool (*ReadActorIdentity)(RE::Actor*, TextCallback, void*);
@@ -83,12 +99,74 @@ namespace OSF::API
 		// pin their publication across replacement/removal. A malformed batch is rejected as a whole.
 		bool (*RegisterClipSceneProvider)(const char* owner, ClipSceneProvider, void*);
 		bool (*UnregisterClipSceneProvider)(const char* owner);
+		// 3.2. Exact role name; delta4 = anchor-local x/y/z and heading in degrees.
+		bool (*SetSceneAlignment)(std::int32_t, const char* role, const float* delta4);
+		bool (*GetSceneAlignment)(std::int32_t, const char* role, float* delta4);
+		bool (*SaveSceneAlignment)(std::int32_t);
+		bool (*ResetSceneAlignment)(std::int32_t, const char* role);
+		// 3.3. Keep handle/cast/ledger/speed. Only startStage and anchorRef are read from options.
+		// Other options are ignored. Null options use the target's entry and retained anchor.
+		bool (*ReplaceScene)(std::int32_t, const char* sceneId, const OSFStartOptions*);
+		// roleNames[i] names the target role for participant i in the current scene's roster.
+		bool (*ReplaceSceneRoles)(std::int32_t, const char* sceneId, const char* const* roleNames, std::uint32_t count);
+		// 3.4. Game thread. Matchmade handoff for the same cast, excluding the current scene and keeping its world
+		// placement mode. query->roles[i] constrains current participant i (GetSceneParticipants order); a non-null
+		// query->anchor replaces the retained anchor reference. False leaves the current scene playing.
+		bool (*ReplaceSceneByQuery)(std::int32_t, const OSFSceneQuery* query);
+		// 3.5. Game thread. Retained across nodes/handoffs, defaults true. False suppresses timer/loop
+		// completion only on nodes with allowManualHold; sampling, marks and explicit navigation continue.
+		// Re-enabling starts a fresh completion budget without restarting clips. A held playback that has already completed refuses.
+		bool (*SetSceneAutoAdvance)(std::int32_t, bool);
+		// Live JSON snapshot: sceneId, node, automatic, allowManualHold, speed, edges [{id,label}].
+		bool (*ReadSceneControls)(std::int32_t, TextCallback, void*);
+		// 3.6. Any thread. Opaque, process-local channel; 0 on exhaustion (4096 live maximum).
+		// Caller owns the handle and closes it at its chosen scope boundary. No scene/actor
+		// policy is inferred. World replacement revokes every channel; IDs are never recycled.
+		std::uint64_t (*CreateAudioChannel)();
+		// Literal Data-relative audio file or event: spec; copied before return. No pool queries.
+		// Files queue without IO on the caller. true means accepted, not audible/decoded.
+		// Event specs submit inline. Listener-relative until actor emitters are supported.
+		// Latest published request replaces this channel's voice; older completions cannot post.
+		bool (*PlayAudioChannel)(std::uint64_t, const char* spec);
+		// Permanently retires the handle, cancels queued work and stops its submitted voice.
+		// Serialized with final Wwise submission: after return no old job can post. A job that
+		// committed first is stopped before return. Other channels and legacy slots survive.
+		// false for invalid/already-closed handles; repeated close is harmless. No disk IO.
+		bool (*CloseAudioChannel)(std::uint64_t);
+		// 3.7. Game context. Route this actor's authored sound-lane/action playback into
+		// an owned channel. Bind before authored entry sounds. Refuses another live binding.
+		// Closing the channel removes its binding; world reset clears all bindings.
+		// Actorless sounds and other actors are unaffected. Does not transfer ownership.
+		bool (*BindActorSoundChannel)(RE::Actor*, std::uint64_t);
+		// 3.8. Any thread. Options are immutable for the channel lifetime. Null/invalid options fail.
+		// Latest-pending also suppresses executing older jobs before preparation/submission.
+		// Once a newer file is admitted, superseded work is never revived if its preparation fails.
+		// Invalid/rejected admissions do not supersede; failed replacements never stop a playing voice.
+		// CreateAudioChannel retains the original non-coalescing, non-expiring behavior.
+		std::uint64_t (*CreateAudioChannelWithOptions)(const AudioChannelOptions*);
+		// Process-local monotonic nanoseconds; not wall time or animation time. Do not persist.
+		std::uint64_t (*AudioClockNs)();
+		// detectedNs must be nonzero, from AudioClockNs or scene 1.6 OSFSceneEvent.detectedNs,
+		// and not in the future. Expiry includes queue/provider delay. Checks before preparation
+		// and immediately before Wwise submission; no completion/audibility deadline is implied.
+		// PlayAudioChannel starts age at call entry. Bindings inherit their channel's options.
+		bool (*PlayAudioChannelAt)(std::uint64_t, const char* spec, std::uint64_t detectedNs);
 	};
+
+	// Released 3.0 clients check exact equality. Give that request its original prefix/version.
+	inline OSFEngineAPI LegacyEngineAPI(const OSFEngineAPI& current)
+	{
+		auto legacy = current;
+		legacy.version = 0x00030000;
+		legacy.size = static_cast<std::uint32_t>(offsetof(OSFEngineAPI, UnregisterClipSceneProvider) + sizeof(current.UnregisterClipSceneProvider));
+		return legacy;
+	}
 	inline const OSFEngineAPI* RequestEngineAPI(std::uint32_t version = kOSFEngineAPIVersion) noexcept
 	{
 		const auto mod = REX::W32::GetModuleHandleW(kOSFModuleName);
 		using Request = const OSFEngineAPI* (*)(std::uint32_t);
 		const auto fn = mod ? reinterpret_cast<Request>(REX::W32::GetProcAddress(mod, "OSF_RequestEngineAPI")) : nullptr;
-		return fn ? fn(version) : nullptr;
+		const auto* api = fn ? fn(version) : nullptr;
+		return api && EngineTableSupported(version, api->version, api->size, sizeof(OSFEngineAPI)) ? api : nullptr;
 	}
 }

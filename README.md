@@ -8,11 +8,18 @@ person. Targeted native-harness checks and captures are recorded in
 ## Requirements
 
 - Starfield 1.16.244.0, matching SFSE, and Address Library.
-- OSF Animation 1.5.0+: Scene API 1.3, Engine Services API 3.0, and Persistence API 1.0.
+- An OSF Animation build providing Scene API 1.6, Engine Services API 3.8,
+  and Persistence API 1.0. Version 1.5.0 alone does not establish these services;
+  the verified SDK snapshot is `04923633` (see `sdk-lock.json`).
 - OSF Settings 1.1.2+ for the menu and native hotkeys.
 
 The five `suitprotocol.route.helmet.*` identifiers are ordinary scene IDs.
 SDK provenance is recorded in `sdk-lock.json`.
+
+In first person, committed helmet changes play seal/release contacts, including
+the instant fallback. Quiet enclosed-air clips play with gaps while sealed;
+removal stops them and adds a short release tail. The game mix, view and camera
+are unchanged. Companion contacts remain listener-relative.
 
 ## Settings
 

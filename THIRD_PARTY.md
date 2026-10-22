@@ -51,6 +51,11 @@ Distributed derivatives:
 
 - `Sound/OSF/SuitProtocol/seal.wav`
 - `Sound/OSF/SuitProtocol/unseal.wav`
+- `Sound/OSF/SuitProtocol/release.wav` (unseal contact plus a synthesized air tail)
+
+`air_a.wav` and `air_b.wav` and the added release tail are synthesized by
+`authoring/build_helmet_audio.py` from deterministic noise and a quiet sine tone.
+They contain no additional sampled recording and use this project's license.
 
 ## Code
 
@@ -66,8 +71,8 @@ Distributed derivatives:
 
 - Project: https://github.com/ozooma10/osf-animation
 - License: GPL-3.0-or-later with the project's modding/linking exception
-- Files: `src/Integration/OSFSceneAPI.h` (ABI 1.3) and `OSFEngineAPI.h` (ABI 3.0),
-  from 1.5.0 preparation commit b374bfc. Runtime discovery; no library linked.
+- Files: `src/Integration/OSFSceneAPI.h` (ABI 1.6) and `OSFEngineAPI.h` (ABI 3.8),
+  from commit 04923633. Runtime discovery; no library linked.
 - Exact provenance and hashes: `sdk-lock.json`.
 
 ### OSF Settings (native SDK headers)

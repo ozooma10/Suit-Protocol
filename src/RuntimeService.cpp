@@ -75,7 +75,7 @@ namespace SuitProtocol
         const auto* tasks = SFSE::GetTaskInterface();
         const auto* engine = OSF::API::RequestEngineAPI();
         if (!tasks || tasks->Version() < SFSE::TaskInterface::kVersion || !engine) {
-            REX::ERROR("[Runtime] SFSE tasks and OSF Animation 1.5 Engine API 3.0 are required");
+            REX::ERROR("[Runtime] SFSE tasks and OSF Animation Engine API 3.8 are required");
             return false;
         }
         if (!PresentationPersistence::Register()) {
@@ -210,6 +210,7 @@ namespace SuitProtocol
         profiler.Record(PerfZone::ProtocolLockWait, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - lockStart).count());
 #endif
         if (m_worldResetPending.exchange(false, std::memory_order_acq_rel)) ResetWorld();
+        m_runtime->TickHelmetAudio(loading);
         if (m_needsReconcile && !loading) {
             ExecuteReconciliation(ReconcileOrigin::Load);
             m_needsReconcile = false;
@@ -352,6 +353,7 @@ namespace SuitProtocol
         m_lastFollowerTarget = m_suppressedCompanion = 0;
         m_nextCompanionBindAt = 0;
         m_runtime->ResetHelmetSceneAppearance();
+        m_runtime->ResetHelmetAudio();
         m_runtime->InvalidateEquippedHelmet();
         m_protocol->ResetForLoad();
         m_runtime->ResetHairVisibilityForLoad();

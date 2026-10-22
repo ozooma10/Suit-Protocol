@@ -66,6 +66,7 @@ namespace
         float sceneSpeed{ 1.0F };
         bool failSpeedChange{};
         std::vector<std::pair<std::int32_t, float>> speedChanges;
+        HelmetAudio* audio{};
 
         float SceneSpeed(std::int32_t) const override { return sceneSpeed; }
         bool SetSceneSpeed(std::int32_t handle, float speed) override
@@ -85,10 +86,11 @@ namespace
             events.push_back(std::string("hair:fade:") + (target <= 0.0F ? "out" : "in") +
                 (seconds > 0.0F ? "" : ":now"));
         }
-        void SetVisualSealed(bool value) override
+        void SetVisualSealed(bool value, PresentationChange change = PresentationChange::Maintain) override
         {
             visualSealed = value;
             events.push_back(value ? "visual:sealed" : "visual:unsealed");
+            if (audio) audio->Present(value, change);
         }
         std::int32_t StartTransition(const Request& request) override
         {
@@ -402,6 +404,165 @@ namespace
     {
         context.deferral = reason;
         return context;
+    }
+
+    struct FakeHelmetAudio final : IHelmetAudio
+    {
+        std::vector<HelmetSound> sounds;
+        bool airPlaying{};
+        bool contactPlaying{};
+        bool reject{};
+        void Play(HelmetSound sound) override
+        {
+            sounds.push_back(sound);
+            if (reject) return;
+            if (sound == HelmetSound::AirA || sound == HelmetSound::AirB) airPlaying = true;
+            else contactPlaying = true;
+        }
+        void StopAir() override { airPlaying = false; }
+        void StopAll() override { airPlaying = contactPlaying = false; }
+    };
+
+    TEST(TestHelmetAudioCommittedAnimatedAndInstantEdges)
+    {
+        for (bool animated : { false, true }) {
+            FakeHelmetAudio output;
+            HelmetAudio audio{ output, true };
+            Rig rig{ TargetState::Unsealed, kNoDwell };
+            rig.runtime.audio = &audio;
+            rig.protocol.Reconcile(TargetState::Unsealed);
+            audio.Tick(0.0, true, true);
+            for (bool sealed : { true, false }) {
+                rig.protocol.Submit(RequestFor(TargetFor(sealed), RequestReason::Manual,
+                    animated ? AnimationStyle::Full : AnimationStyle::Instant));
+                rig.protocol.Tick(Ctx(sealed ? 1.0 : 2.0));
+                if (animated) {
+                    const auto handle = rig.protocol.GetStatus().sceneHandle;
+                    CHECK(handle != 0);
+                    rig.protocol.OnCue(handle, sealed ? "suitprotocol.helmet.show_head" : "suitprotocol.helmet.hide_head");
+                    rig.protocol.OnCue(handle, "suitprotocol.transition.commit");
+                    rig.protocol.OnCue(handle, "suitprotocol.transition.commit");
+                    rig.protocol.OnSceneEnd(handle, true);
+                }
+                rig.runtime.SetVisualSealed(sealed); // Per-frame maintenance.
+            }
+            CHECK(output.sounds == (std::vector{ HelmetSound::Seal, HelmetSound::ReleaseTail }));
+        }
+    }
+
+    TEST(TestHelmetAudioAutomaticFallbackAndFailedScene)
+    {
+        for (bool failedScene : { false, true }) {
+            FakeHelmetAudio output;
+            HelmetAudio audio{ output, true };
+            Rig rig{ TargetState::Sealed, kNoDwell };
+            rig.runtime.audio = &audio;
+            rig.protocol.Reconcile(TargetState::Sealed);
+            audio.Tick(0.0, true, true);
+            rig.protocol.Submit(RequestFor(TargetState::Unsealed, RequestReason::AutomaticSafeArea));
+            if (failedScene) {
+                rig.runtime.failStart = true;
+                rig.protocol.Tick(Ctx(1.0));
+            } else {
+                rig.protocol.Tick(WithDeferral(Ctx(1.0), DeferralReason::WeaponDrawn));
+                rig.protocol.Tick(WithDeferral(Ctx(8.0), DeferralReason::WeaponDrawn));
+            }
+            CHECK(rig.protocol.GetStatus().stable == TargetState::Unsealed);
+            CHECK(output.sounds == (std::vector{ HelmetSound::ReleaseTail }));
+        }
+    }
+
+    TEST(TestHelmetAudioInterruptAndReconcile)
+    {
+        for (bool committed : { false, true }) {
+            FakeHelmetAudio output;
+            HelmetAudio audio{ output, true };
+            Rig rig{ TargetState::Sealed, kNoDwell };
+            rig.runtime.audio = &audio;
+            rig.protocol.Reconcile(TargetState::Sealed);
+            audio.Tick(0.0, true, true);
+            rig.protocol.Submit(RequestFor(TargetState::Unsealed, RequestReason::Manual));
+            rig.protocol.Tick(Ctx(1.0));
+            const auto handle = rig.protocol.GetStatus().sceneHandle;
+            if (committed) rig.protocol.OnCue(handle, "suitprotocol.transition.commit");
+            rig.protocol.Interrupt(InterruptReason::EquipmentChanged);
+            rig.protocol.OnCue(handle, "suitprotocol.transition.commit"); // Stale callback.
+            CHECK(output.sounds.size() == (committed ? 1 : 0));
+            rig.protocol.Reconcile(TargetState::Sealed);
+            CHECK(output.sounds.size() == (committed ? 1 : 0));
+            CHECK(!output.contactPlaying);
+        }
+    }
+
+    TEST(TestHelmetAudioQuietGapsCameraAndRemoval)
+    {
+        FakeHelmetAudio output;
+        HelmetAudio audio{ output, true };
+        audio.Present(true, PresentationChange::Adopt);
+        audio.Tick(0.0, true, false);
+        audio.Tick(50.0, true, false);
+        CHECK(output.sounds.empty());
+        audio.Tick(51.0, true, true);
+        audio.Tick(52.0, true, true);
+        CHECK(output.sounds.empty());
+        audio.Tick(52.3, true, true);
+        CHECK(output.sounds == (std::vector{ HelmetSound::AirA }));
+        audio.Tick(56.0, true, true);
+        CHECK(output.sounds.size() == 1);
+        audio.Tick(100.0, true, true); // Missed intervals do not catch up.
+        CHECK(output.sounds == (std::vector{ HelmetSound::AirA, HelmetSound::AirB }));
+        audio.Tick(100.1, true, false);
+        CHECK(!output.airPlaying);
+        CHECK(output.sounds.size() == 2);
+        audio.Present(false, PresentationChange::Instant);
+        CHECK(output.sounds.back() == HelmetSound::Release);
+        audio.Tick(200.0, true, true);
+        CHECK(output.sounds.size() == 3);
+    }
+
+    TEST(TestHelmetAudioSuppressionResetAndReverse)
+    {
+        FakeHelmetAudio output;
+        HelmetAudio audio{ output, true };
+        audio.Present(true, PresentationChange::Adopt);
+        audio.Tick(0.0, true, true);
+        audio.Tick(2.0, true, true);
+        CHECK(output.airPlaying);
+        audio.Tick(3.0, false, true); // Menu, loading, equipment loss or unloaded actor.
+        CHECK(!output.airPlaying && !output.contactPlaying);
+        audio.Present(false, PresentationChange::Instant);
+        audio.Tick(4.0, true, true);
+        CHECK(output.sounds.size() == 1); // No late release after suppression.
+        audio.Present(true, PresentationChange::Instant);
+        audio.Present(false, PresentationChange::Instant);
+        CHECK(output.sounds.back() == HelmetSound::ReleaseTail && !output.airPlaying);
+        audio.Reset();
+        CHECK(!output.contactPlaying);
+        audio.Tick(100.0, true, true);
+        audio.Present(true, PresentationChange::Adopt);
+        CHECK(output.sounds.size() == 3); // New world baseline, no fake seal.
+    }
+
+    TEST(TestHelmetAudioFailureAndCompanionIsolation)
+    {
+        FakeHelmetAudio playerOutput, companionOutput;
+        HelmetAudio player{ playerOutput, true }, companion{ companionOutput, false };
+        player.Present(true, PresentationChange::Adopt);
+        companion.Present(true, PresentationChange::Adopt);
+        player.Tick(0.0, true, true);
+        companion.Tick(0.0, true, true);
+        companion.Present(false, PresentationChange::Animated);
+        CHECK(companionOutput.sounds == (std::vector{ HelmetSound::Release }));
+        companion.Present(true, PresentationChange::Instant);
+        companion.Tick(100.0, true, true);
+        CHECK(companionOutput.sounds.size() == 1 && playerOutput.sounds.empty());
+        playerOutput.reject = true;
+        player.Tick(2.0, true, true);
+        for (int i = 0; i < 100; ++i) player.Tick(2.1 + i * 0.01, true, true);
+        CHECK(playerOutput.sounds.size() == 1); // Missing audio never retries each frame.
+        player.Present(false, PresentationChange::Instant);
+        player.Present(false, PresentationChange::Instant);
+        CHECK(playerOutput.sounds.size() == 2);
     }
 
     bool Notified(const FakeRuntime& runtime)
@@ -2577,8 +2738,7 @@ namespace
         // OSF executes actions before cues at a shared frame, so the native
         // replacement cue must precede prop destruction by at least one frame.
         std::size_t destroyCount = 0;
-        std::size_t sealSoundCount = 0;
-        std::size_t unsealSoundCount = 0;
+        CHECK(document.at("camera") == "none");
         for (const auto& scene : document.at("scenes")) {
             for (const auto& stage : scene.at("stages")) {
                 CHECK(stage.at("clips").size() == 1);
@@ -2625,36 +2785,14 @@ namespace
                     previousCueAt = cueAt;
                 }
 
-                for (const auto& sound : sounds) {
-                    CHECK(sound.at("atFrame").is_number_integer());
-                    CHECK(sound.at("atFrame").get<int>() >= 0 && sound.at("atFrame").get<int>() < frameCount);
-                    CHECK(sound.at("role") == "player");
-                    CHECK(sound.at("emitter") == "listener");
-                    const auto spec = sound.at("spec").get<std::string>();
-                    const bool seal = spec == "Sound/OSF/SuitProtocol/seal.wav";
-                    const bool unseal = spec == "Sound/OSF/SuitProtocol/unseal.wav";
-                    CHECK(seal || unseal);
-                    sealSoundCount += seal ? 1 : 0;
-                    unsealSoundCount += unseal ? 1 : 0;
-                    CHECK(std::filesystem::is_regular_file(root / "dist" / spec));
+                CHECK(sounds.empty()); // Native committed state owns every contact.
 
-                    const auto expectedCue = seal ?
-                        "suitprotocol.audio.seal" : "suitprotocol.audio.unseal";
-                    bool cueAligned = false;
-                    for (const auto& cue : cues) {
-                        if (cue.at("id") == expectedCue &&
-                            cue.at("atFrame") == sound.at("atFrame")) {
-                            cueAligned = true;
-                            break;
-                        }
-                    }
-                    CHECK(cueAligned);
-                }
             }
         }
         CHECK(destroyCount == 5);
-        CHECK(sealSoundCount == 2);
-        CHECK(unsealSoundCount == 2);
+        for (const auto* name : { "seal.wav", "unseal.wav", "release.wav", "air_a.wav", "air_b.wav" }) {
+            CHECK(std::filesystem::is_regular_file(root / "dist/Sound/OSF/SuitProtocol" / name));
+        }
 
         // On the composed automatic unseal, the action lane must create the OSF
         // prop at the exact mark where the cue lane hides the equipped helmet.
@@ -4117,7 +4255,7 @@ void Next() { outside(); })test";
         const auto& runtime = SourceText("Integration/StarfieldRuntime.cpp");
         CHECK(runtime.contains("return !main || main->quitGame || main->resetGame;"));
         // Quit can begin between the two actor-value writes: each needs a fresh check.
-        const auto setter = FunctionBody(runtime, "void StarfieldRuntime::SetVisualSealed(bool sealed)");
+        const auto setter = FunctionBody(runtime, "void StarfieldRuntime::SetVisualSealed(bool sealed, PresentationChange change)");
         const auto firstWrite = setter.find("actor->SetActorValue");
         const auto secondWrite = setter.find("actor->SetActorValue", firstWrite + 1);
         CHECK(firstWrite != std::string::npos && secondWrite != std::string::npos);

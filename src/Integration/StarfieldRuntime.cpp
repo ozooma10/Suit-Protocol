@@ -272,7 +272,7 @@ namespace SuitProtocol
     }
 
     StarfieldRuntime::StarfieldRuntime(const Settings& settings, bool gameVersionVerified, RE::Actor* actor) :
-        m_settings(settings), m_actor(actor), m_gameVersionVerified(gameVersionVerified)
+        m_settings(settings), m_actor(actor), m_gameVersionVerified(gameVersionVerified), m_helmetAudio(m_audioOutput, !actor)
     {}
 
     RE::Actor* StarfieldRuntime::GetActor() const
@@ -294,6 +294,7 @@ namespace SuitProtocol
 
     bool StarfieldRuntime::ReleasePresentation()
     {
+        ResetHelmetAudio();
         if (EngineMutationBlocked()) return false;
         RefreshHelmetPresentation();
         if (!m_vanillaSealed) return false;
@@ -306,6 +307,7 @@ namespace SuitProtocol
 
     void StarfieldRuntime::DiscardRetiredWorld()
     {
+        ResetHelmetAudio();
         // No traversal, detach or AV restoration in a replaced world.
         ResetHelmetSceneAppearance();
         m_hairVisibility.Release(true);
@@ -917,7 +919,7 @@ namespace SuitProtocol
             (!m_actor || (m_presentationValues.showSuit && m_companionSuitAllowed));
     }
 
-    void StarfieldRuntime::SetVisualSealed(bool sealed)
+    void StarfieldRuntime::SetVisualSealed(bool sealed, PresentationChange change)
     {
         // Quit/reset can begin while this task is in flight: check again
         // between the engine writes.
@@ -951,6 +953,10 @@ namespace SuitProtocol
         m_presentationValues = values;
         PresentationPersistence::Publish(ActorFormID(), m_presentation.Snapshot(), m_presentationEpoch);
         m_observedVisualSealed = ObservedSealed();
+        if (change != PresentationChange::Maintain) {
+            TickHelmetAudio(IsLoading());
+            m_helmetAudio.Present(m_observedVisualSealed, change);
+        }
         const bool changed = std::exchange(m_lastVisualSealed, sealed) != sealed;
         if (changed) REX::DEBUG("[Runtime] helmet presentation -> {}", SealedName(sealed));
         if (m_apparelRefreshPending) {
@@ -959,6 +965,21 @@ namespace SuitProtocol
         }
         // Reapply a fade the actor-value handoff may have re-keyed synchronously.
         if ((changed || preferenceChanged || forceChanged) && m_hairVisibility.Alpha() < 1.0F) TickHairVisibility(false);
+    }
+
+    void StarfieldRuntime::TickHelmetAudio(bool loading)
+    {
+        static const RE::BSFixedString console{ "Console" }, photoMode{ "PhotoModeMenu" },
+            fader{ "FaderMenu" }, dialogue{ "DialogueMenu" };
+        const auto* main = RE::Main::GetSingleton();
+        const auto* camera = RE::PlayerCamera::GetSingleton();
+        const auto* actor = GetActor();
+        const bool available = !loading && !EngineMutationBlocked() && main && !main->isGameMenuPaused &&
+            !IsMenuOpen(console) && !IsMenuOpen(photoMode) && !IsMenuOpen(fader) && !IsMenuOpen(dialogue) &&
+            actor && !actor->IsDead() &&
+            ActorLoaded() && HasEquippedHelmet() && !m_releasingPresentation;
+        const double now = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+        m_helmetAudio.Tick(now, available, !m_actor && camera && camera->IsInFirstPerson());
     }
 
     void StarfieldRuntime::SetHairFade(float target, float seconds)

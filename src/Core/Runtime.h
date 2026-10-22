@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Core/Types.h"
+#include "Core/HelmetAudio.h"
 
 #include <cstdint>
 #include <string_view>
@@ -13,7 +14,7 @@ namespace SuitProtocol
         virtual ~IRuntime() = default;
 
         virtual bool VisualSealed() const = 0;
-        virtual void SetVisualSealed(bool sealed) = 0;
+        virtual void SetVisualSealed(bool sealed, PresentationChange change = PresentationChange::Maintain) = 0;
         // Render-only scalp-hair opacity, eased to target over seconds.
         virtual void SetHairFade(float target, float seconds) = 0;
 

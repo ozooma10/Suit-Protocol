@@ -84,14 +84,6 @@
               "prop": "helmet"
             }
           ],
-          "sound": [
-            {
-              "atFrame": 71,
-              "spec": "Sound/OSF/SuitProtocol/seal.wav",
-              "role": "player",
-              "emitter": "listener"
-            }
-          ],
           "cue": [
             {
               "atFrame": 0,
@@ -108,10 +100,6 @@
             {
               "atFrame": 71,
               "id": "suitprotocol.transition.commit"
-            },
-            {
-              "atFrame": 71,
-              "id": "suitprotocol.audio.seal"
             }
           ]
         }
@@ -145,14 +133,6 @@
               "prop": "helmet"
             }
           ],
-          "sound": [
-            {
-              "atFrame": 71,
-              "spec": "Sound/OSF/SuitProtocol/seal.wav",
-              "role": "player",
-              "emitter": "listener"
-            }
-          ],
           "cue": [
             {
               "atFrame": 0,
@@ -173,10 +153,6 @@
             {
               "atFrame": 71,
               "id": "suitprotocol.transition.commit"
-            },
-            {
-              "atFrame": 71,
-              "id": "suitprotocol.audio.seal"
             }
           ]
         }
@@ -203,14 +179,6 @@
               "prop": "helmet"
             }
           ],
-          "sound": [
-            {
-              "atFrame": 63,
-              "spec": "Sound/OSF/SuitProtocol/unseal.wav",
-              "role": "player",
-              "emitter": "listener"
-            }
-          ],
           "cue": [
             {
               "atFrame": 62,
@@ -219,10 +187,6 @@
             {
               "atFrame": 63,
               "id": "suitprotocol.helmet.apply_appearance"
-            },
-            {
-              "atFrame": 63,
-              "id": "suitprotocol.audio.unseal"
             },
             {
               "atFrame": 63,
@@ -323,14 +287,6 @@
               "prop": "helmet"
             }
           ],
-          "sound": [
-            {
-              "atFrame": 63,
-              "spec": "Sound/OSF/SuitProtocol/unseal.wav",
-              "role": "player",
-              "emitter": "listener"
-            }
-          ],
           "cue": [
             {
               "atFrame": 62,
@@ -339,10 +295,6 @@
             {
               "atFrame": 63,
               "id": "suitprotocol.helmet.apply_appearance"
-            },
-            {
-              "atFrame": 63,
-              "id": "suitprotocol.audio.unseal"
             },
             {
               "atFrame": 63,

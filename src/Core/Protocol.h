@@ -79,7 +79,7 @@ namespace SuitProtocol
         std::int32_t StartScene(const Request* transition); // Null starts the helmet hold.
         void ReplayDeferredSceneEvents(std::int32_t sceneHandle);
         void FallBackToInstant(TargetState target);
-        void Settle(TargetState stable, bool visualSealed, bool showStow);
+        void Settle(TargetState stable, bool visualSealed, bool showStow, PresentationChange change);
         void Finish(TargetState target, bool restoreStow = true);
         void Restore(const Snapshot& snapshot);
         void Abort(bool forceDesired, bool preserveHelmetHandoff = false);

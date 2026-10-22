@@ -1,5 +1,12 @@
 # Helmet animation sources
 
+Helmet audio is regenerated with `python authoring/build_helmet_audio.py`
+(numpy/scipy). It leaves `seal.wav` and `unseal.wav` intact, creates two finite
+3.2 s air clips (about -49 dBFS RMS), and adds a widening air tail to the original
+unseal contact in `release.wav`. The release is 2.9 s total. These are additive
+inside-helmet sounds, not a filter on the world. Contact timing comes from native
+committed state; the scene has no `sound` lanes. Credits are in `THIRD_PARTY.md`.
+
 The tucked rear-right hip candidate is generated with
 `python authoring/fit_helmet_hip.py`. It fits the existing pickup/release clips
 to the shipped profile without changing grip, carrier tracks or cue timing.

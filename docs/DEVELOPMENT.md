@@ -6,7 +6,7 @@ Settings/Papyrus and player equipment callbacks enqueue commands.
 Equipment callbacks copy the form ID and equipped flag. Inventory queries run
 when commands are drained, and old-world commands are discarded by epoch.
 An SFSE permanent task posts a
-coalesced tick to Animation Engine Services 3.0; engine work runs in its verified
+coalesced tick to Animation Engine Services 3.8; engine work runs in its verified
 frame drain. A mutex protects protocol state but does not establish an engine
 execution context. Never move actor values, inventory, or scene graph work onto
 an arbitrary SFSE task.
@@ -197,8 +197,18 @@ do not add migration, retired-key lists, aliases, or wrappers for prior developm
 builds. Game and dependency version validation remains required.
 
 SDK hashes in `sdk-lock.json` normalize line endings to LF. Animation headers are
-from b374bfc (1.5.0 preparation); Settings headers are from v1.1.2. Requested ABI
+from 04923633 (Scene 1.6 / Engine 3.8); Settings headers are from v1.1.2. Requested ABI
 versions control runtime compatibility.
+
+`HelmetAudio` consumes presentation provenance after the actor-value writes.
+Animated commit and instant completion share its deduplicated state edge;
+maintenance, rollback and reconciliation adopt silently. `HelmetAudioOutput`
+owns separate contact and air channels with latest-pending and 250 ms expiry.
+Reversal and suppression close channels, cancelling queued work as well as voices.
+World replacement resets policy and discards revoked handles. Nothing is saved.
+The listener emitter uses Animation's existing dialogue bus; there is no world
+filter, mixer state, seamless loop or runtime gain/fade manipulation. Clip fades
+and levels are baked into the assets. Hard lifecycle cancellation can cut a clip.
 
 ## Build and verification
 
