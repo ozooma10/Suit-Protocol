@@ -112,7 +112,7 @@ namespace SuitProtocol
         enum class StowHandoffPhase { Inactive, Pending, Active };
 
         OSF::API::IOSFSceneAPI* SceneAPI(); // Null until OSF Animation is ready.
-        std::int32_t StartActorScene(const std::string& scene);
+        std::int32_t StartActorScene(const char* scene);
         RE::ActorValueInfo* ResolveHideHelmetActorValue() const;
         // A hide value, or nullopt when the read faulted because the engine was rebuilding its cache.
         std::optional<float> ReadHideActorValue(RE::Actor& actor, RE::ActorValueInfo& value) const;
@@ -181,9 +181,7 @@ namespace SuitProtocol
         mutable std::optional<RE::TESObjectARMO*> m_equippedHelmet;
         mutable RE::BSTSmartPointer<RE::TBO_InstanceData> m_equippedHelmetInstance;
         RE::BSTSmartPointer<RE::TBO_InstanceData> m_proxyHelmetInstance;
-        bool m_startingHelmetScene{};
         SceneOwnership m_sceneOwnership;
-        std::int32_t m_appearanceSceneHandle{};
         RE::NiPointer<RE::NiAVObject> m_appearanceSceneProp;
 
         HairVisibility m_hairVisibility;

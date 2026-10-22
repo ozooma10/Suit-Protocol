@@ -137,7 +137,9 @@ Profiles support per-form overrides. Built-in alignment selects both ground
 and worn model paths, then applies the same correction to the scene prop and
 inherited hip/handoff placement. Explicit per-form hip placements remain final
 user overrides. `integrated` and `unsupported` profiles veto built-in fitting.
-The generated `helmet-model-fits.osf.json` must ship beside the base scene file.
+The five built-in scenes apply the model correction at every attachment cue.
+Scene IDs are no longer configurable; old scene-setting keys are ignored and
+reported at startup. The legacy `Quick` API value remains an alias for full timing.
 See [model alignment](docs/HELMET_MODEL_ALIGNMENT.md) for coverage and limitations.
 
 For live fitting, opt into

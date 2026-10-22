@@ -98,6 +98,7 @@ target("suit-protocol-deploy")
                 "Scripts/Source/SuitProtocol_OSFBridge.psc",
                 "OSF/SuitProtocol/suitprotocol.routes.osf.json",
                 "OSF/SuitProtocol/helmet-hold.osf.json",
+                "OSF/SuitProtocol/helmet-model-fits.osf.json",
                 "OSF/SuitProtocol/Animations/helmet_equip.af",
                 "OSF/SuitProtocol/Animations/helmet_unequip.af"
             }) do

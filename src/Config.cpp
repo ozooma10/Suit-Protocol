@@ -35,8 +35,8 @@ namespace SuitProtocol
             if (const auto retired = FindRetiredSettingKeys(root); !retired.empty()) {
                 std::string list;
                 for (const auto& key : retired) list += (list.empty() ? "" : ", ") + key;
-                REX::WARN("[Config] {} setting(s) in '{}' are NO LONGER READ and were ignored: {} - they moved to the in-game "
-                    "OSF Settings menu under \"Suit Protocol\" (delete them to silence this)", retired.size(), path.string(), list);
+                REX::WARN("[Config] {} setting(s) in '{}' are NO LONGER READ and were ignored: {} - gameplay settings now live in the in-game "
+                    "OSF Settings menu under \"Suit Protocol\"; scene IDs are built in (delete these keys to silence this)", retired.size(), path.string(), list);
             }
 
             const auto& proxy = Section(root, "proxy");
@@ -44,11 +44,6 @@ namespace SuitProtocol
             ReadValue(proxy, "profilesHotReload", settings.helmetProfilesHotReload);
             const auto& integration = Section(root, "integration");
             ReadValue(integration, "hideHelmetActorValue", settings.hideHelmetActorValue);
-            ReadValue(integration, "sealScene", settings.sealScene);
-            ReadValue(integration, "unsealScene", settings.unsealScene);
-            ReadValue(integration, "sealFromHoldScene", settings.sealFromHoldScene);
-            ReadValue(integration, "unsealHoldScene", settings.unsealHoldScene);
-            ReadValue(integration, "helmetHoldScene", settings.helmetHoldScene);
         } catch (const std::exception& e) {
             REX::ERROR("[Config] failed to parse '{}': {}", path.string(), e.what());
         }

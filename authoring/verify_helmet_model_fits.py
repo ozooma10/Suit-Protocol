@@ -3,6 +3,7 @@
 import argparse
 import hashlib
 import json
+import re
 from pathlib import Path
 
 import numpy as np
@@ -11,19 +12,23 @@ import build_helmet_model_fits as build
 import survey_helmet_fits as survey
 
 
-def prop_matrix(prop):
-    x, y, z = np.radians(prop["rotation"])
-    cx, cy, cz = np.cos([x, y, z])
-    sx, sy, sz = np.sin([x, y, z])
-    rx = np.array([[1, 0, 0], [0, cx, -sx], [0, sx, cx]])
-    ry = np.array([[cy, 0, sy], [0, 1, 0], [-sy, 0, cy]])
-    rz = np.array([[cz, -sz, 0], [sz, cz, 0], [0, 0, 1]])
-    return survey.rigid(rz @ ry @ rx, prop["position"])
+def native_corrections():
+    """Read the actual float32 matrices compiled into the plugin."""
+    entries = re.findall(r'"([0-9a-f]{12})", "[^"\n]+", "[^"\n]+",\s*\{([^}]+)\},\s*\{([^}]+)\}',
+                         build.HEADER.read_text(encoding="utf-8"))
+    result = {}
+    for identifier, rotation, position in entries:
+        def floats(text):
+            return np.array([float(v.strip().removesuffix("F")) for v in text.split(",") if v.strip()], dtype=np.float32).astype(float)
+        result[identifier] = survey.rigid(floats(rotation).reshape(3, 3), floats(position))
+    if len(result) != len(entries):
+        raise ValueError("duplicate native fit IDs")
+    return result
 
 
 def verify(args):
     source = json.loads(build.SOURCE.read_text(encoding="utf-8"))
-    scenes = json.loads(build.OUTPUT_SCENES.read_text(encoding="utf-8"))
+    corrections = native_corrections()
     assets = survey.Assets(args.assets.resolve(), survey.load_converter(args.mesh_converter.resolve()))
     reference = np.array(source["referenceHeadFromGround"])
     results = []
@@ -48,7 +53,7 @@ def verify(args):
         selected = worn["head"]["weight"] > survey.RIGID_WEIGHT
         if int(selected.sum()) != fit["rigidVertices"]:
             raise ValueError("rigid vertex selection differs from survey")
-        delta = prop_matrix(scenes["props"]["helmet_" + fit["id"]])
+        delta = corrections[fit["id"]]
         predicted = survey.apply(reference @ delta, ground["modelPositions"][selected])
         target = survey.apply(worn["head"]["matrix"], worn["positions"][selected])
         residual = survey.residual_stats(np.linalg.norm(predicted - target, axis=1))

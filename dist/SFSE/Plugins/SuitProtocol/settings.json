@@ -9,12 +9,6 @@
     "profilesHotReload": false
   },
   "integration": {
-    "hideHelmetActorValue": "ActorShouldHideSpacesuitHelmetCosmeticBreathable_AV",
-    // Ordinary Scene API identifiers. The retained route prefix is just a name.
-    "sealScene": "suitprotocol.route.helmet.stowed_to_head",
-    "unsealScene": "suitprotocol.route.helmet.head_to_stowed",
-    "sealFromHoldScene": "suitprotocol.route.helmet.held_to_head",
-    "unsealHoldScene": "suitprotocol.route.helmet.head_to_held",
-    "helmetHoldScene": "suitprotocol.route.helmet.hold"
+    "hideHelmetActorValue": "ActorShouldHideSpacesuitHelmetCosmeticBreathable_AV"
   }
 }

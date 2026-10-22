@@ -106,14 +106,16 @@ The prop still comes from the equipped helmet; Constellation remains the tested
 fit target. The preview's actual equip actions, fixed helmet, holds, camera and
 control lock are not part of these normal scenes.
 
-Verified male model pairs now select generated `.fit.<id>` variants from
-`helmet-model-fits.osf.json`. Their prop attachment is
-`inverse(Constellation headFromGround) * model headFromGround`; every clip, stage,
-sound, cue, timing and prop lifetime matches this base document. The native hip
-clone composes the same correction after the inherited handoff/stow placement.
+Verified ground/worn model pairs use these five base scenes. At each
+`suitprotocol.helmet.apply_appearance` cue, the native runtime writes
+`inverse(Constellation headFromGround) * model headFromGround` from identity,
+including when OSF reattaches the same prop. Attachments must retain the default
+`R_AnimObject1` node and identity transform; inline overrides are rejected by the
+contract tests. Materials are applied only once per distinct clone. The native
+hip clone composes the same correction after inherited handoff/stow placement.
 Explicit per-form hip placements retain their final user-authored coordinates.
-See `docs/HELMET_MODEL_ALIGNMENT.md`. After editing this base scene document,
-run `python authoring/build_helmet_model_fits.py` to refresh the variants.
+See `docs/HELMET_MODEL_ALIGNMENT.md`. Base scene edits no longer require generated
+scene copies; regenerate the native table only when measurements change.
 
 At the same mark, Animation dispatches actions before cues. Tests inspect this
 document and replay its cues against Protocol; they do not render models. A

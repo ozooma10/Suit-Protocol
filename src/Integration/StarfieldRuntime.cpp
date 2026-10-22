@@ -1,4 +1,5 @@
 #include "Integration/StarfieldRuntime.h"
+#include "Core/HelmetScenes.h"
 #include "Integration/PapyrusDispatch.h"
 #include "Integration/CockpitExit.h"
 #include "Integration/PresentationPersistence.h"
@@ -434,7 +435,7 @@ namespace SuitProtocol
         return osf ? osf->RegisterSceneEventCallback(callback, context, sceneFilter, eventMask) : 0;
     }
 
-    std::int32_t StarfieldRuntime::StartActorScene(const std::string& scene)
+    std::int32_t StarfieldRuntime::StartActorScene(const char* scene)
     {
         auto* osf = SceneAPI();
         auto* actor = GetActor();
@@ -450,21 +451,16 @@ namespace SuitProtocol
         options.speed = 1.0F;
         options.blendIn = 0.25F;
 
-        const auto* fit = ResolveEquippedModelFit();
-        const auto fittedScene = FittedHelmetScene(scene, fit);
         RE::Actor* actors[]{ actor };
         std::int32_t handle{};
         m_appearanceSceneProp.reset();
-        m_startingHelmetScene = fit != nullptr;
         m_sceneOwnership.BeginStart();
         {
             FrameProfiler::Scope scope{ PerfZone::SceneStart };
-            handle = osf->StartScene(actors, 1, fittedScene.c_str(), options);
+            handle = osf->StartScene(actors, 1, scene, options);
         }
-        m_startingHelmetScene = false;
         m_sceneOwnership.EndStart(handle);
-        m_appearanceSceneHandle = fit ? handle : 0;
-        REX::INFO("[Runtime] OSF scene '{}' -> handle {:#010x} actor={:08X}", fittedScene, handle, actor->formID);
+        REX::INFO("[Runtime] OSF scene '{}' -> handle {:#010x} actor={:08X}", scene, handle, actor->formID);
         return handle;
     }
 
@@ -472,24 +468,20 @@ namespace SuitProtocol
     {
         m_sceneOwnership.Reset();
         m_appearanceSceneProp.reset();
-        m_appearanceSceneHandle = 0;
-        m_startingHelmetScene = false;
     }
 
     void StarfieldRuntime::OnHelmetSceneEvent(const OSF::API::OSFSceneEvent& event)
     {
+        if (!AcceptsSceneEvent(event)) return;
         if (event.eventType == OSF::API::SceneEventType::kSceneEnd) {
-            m_sceneOwnership.Reset();
-            if (event.sceneHandle == m_appearanceSceneHandle) {
-                ResetHelmetSceneAppearance();
-            }
+            ResetHelmetSceneAppearance();
             return;
         }
         if (event.eventType != OSF::API::SceneEventType::kCue || !event.cue ||
             std::string_view{ event.cue } != "suitprotocol.helmet.apply_appearance") return;
         auto* actor = GetActor();
-        if (!actor || !m_osf || (!m_startingHelmetScene && event.sceneHandle != m_appearanceSceneHandle) ||
-            m_osf->GetSceneForActor(actor) != event.sceneHandle || !ResolveEquippedModelFit()) return;
+        const auto* fit = ResolveEquippedModelFit();
+        if (!actor || !m_osf || m_osf->GetSceneForActor(actor) != event.sceneHandle || !fit || EngineMutationBlocked()) return;
         const auto root = ResolveActorRoot();
         auto* carrier = root ? root->GetObjectByName(RE::BSFixedString("R_AnimObject1")) : nullptr;
         std::vector<RE::NiPointer<RE::NiAVObject>> objects;
@@ -500,16 +492,24 @@ namespace SuitProtocol
             if (prop) { REX::WARN("[HelmetAppearance] ambiguous scene props; skipping"); return; }
             prop = object;
         }
-        if (!prop || prop.get() == m_appearanceSceneProp.get()) return;
-        // OSF dispatches all attach actions before same-frame cues. Retain the
-        // newly created prop, and apply once even when later stages reattach it.
-        if (ApplyHelmetAppearance(prop.get(), ResolveEquippedHelmet(), m_equippedHelmetInstance.get())) m_appearanceSceneProp = prop;
+        if (!prop) return;
+        // Every attach resets OSF's local transform, even for the same object.
+        // The five built-in scenes attach at identity. Rebuild from identity
+        // on every cue, never from the already-corrected local transform.
+        ApplyTransform(*prop, ProxyAttachment{}, fit);
+        std::string error;
+        if (!OSF::RE::UpdateOwnedVisual(prop.get(), root.get(), &error))
+            REX::WARN("[HelmetFit] scene prop update failed: {}", error);
+        REX::INFO("[HelmetFit] scene {:#010x} applied {} actor={:08X}", event.sceneHandle, fit->id, actor->formID);
+        // Material swaps mutate the clone once; a reattach only needs the fit.
+        if (prop.get() != m_appearanceSceneProp.get() &&
+            ApplyHelmetAppearance(prop.get(), ResolveEquippedHelmet(), m_equippedHelmetInstance.get())) m_appearanceSceneProp = prop;
     }
 
     std::int32_t StarfieldRuntime::StartTransition(const Request& request)
     {
-        if (IsSealed(request.target)) return StartActorScene(request.fromHelmetHold ? m_settings.sealFromHoldScene : m_settings.sealScene);
-        return StartActorScene(request.reason == RequestReason::Manual ? m_settings.unsealHoldScene : m_settings.unsealScene);
+        if (IsSealed(request.target)) return StartActorScene(request.fromHelmetHold ? HelmetScenes::SealFromHold : HelmetScenes::Seal);
+        return StartActorScene(request.reason == RequestReason::Manual ? HelmetScenes::UnsealHold : HelmetScenes::Unseal);
     }
 
     std::int32_t StarfieldRuntime::StartHelmetHold()
@@ -518,7 +518,7 @@ namespace SuitProtocol
             REX::INFO("[Runtime] helmet hold unavailable: no equipped helmet");
             return 0;
         }
-        return StartActorScene(m_settings.helmetHoldScene);
+        return StartActorScene(HelmetScenes::Hold);
     }
 
     void StarfieldRuntime::StopTransition(std::int32_t handle)
@@ -526,7 +526,7 @@ namespace SuitProtocol
         if (!m_osf || !handle) return;
         FrameProfiler::Scope scope{ PerfZone::SceneStop };
         m_osf->StopScene(handle);
-        if (handle == m_appearanceSceneHandle) ResetHelmetSceneAppearance();
+        if (m_sceneOwnership.Owns(handle)) ResetHelmetSceneAppearance();
     }
 
     bool StarfieldRuntime::IsLoading() const
@@ -770,12 +770,6 @@ namespace SuitProtocol
         const auto* npc = actor ? actor->GetNPC() : nullptr;
         if (!helmet || !npc) return nullptr;
         if (!ResolveProfile(helmet->formID).SupportsProxy()) return nullptr;
-        // Custom scene packs do not have the generated prop corrections. Keep
-        // their existing placement behavior instead of correcting only the hip.
-        for (const auto* scene : { &m_settings.sealScene, &m_settings.unsealScene, &m_settings.sealFromHoldScene,
-                                  &m_settings.unsealHoldScene, &m_settings.helmetHoldScene }) {
-            if (!IsFittedHelmetScene(*scene)) return nullptr;
-        }
         const char* ground = helmet->worldModels[0].model.c_str();
         if (!ground) return nullptr;
         const HelmetModelFit* fit{};

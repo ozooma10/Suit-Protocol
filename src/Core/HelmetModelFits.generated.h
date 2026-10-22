@@ -15,7 +15,7 @@ namespace SuitProtocol
         {
             "c4e0ee4d1b5d", "clothes/spacesuit_bountyhunter_01/spacesuit_bountyhunter_helmet_01_go.nif", "clothes/spacesuit_bountyhunter_01/spacesuit_bountyhunter_helmet_01_m.nif",
             { 1.0000000000e+00F, 1.6121079565e-06F, 8.4970263349e-07F, -1.6192104771e-06F, 9.9996449907e-01F, 8.4261853851e-03F, -8.3608854775e-07F, -8.4261853864e-03F, 9.9996449907e-01F },
-            { 7.3775127239e-08F, 3.4565273762e-02F, 3.3618782036e-03F },
+            { 7.3775127240e-08F, 3.4565273762e-02F, 3.3618782036e-03F },
         },
         {
             "ef355945aae3", "clothes/spacesuit_bountyhunter_02/spacesuit_bountyhunter_02_helmet_go.nif", "clothes/spacesuit_bountyhunter_02/spacesuit_bountyhunter_02_helmet_m.nif",
@@ -29,8 +29,8 @@ namespace SuitProtocol
         },
         {
             "bafccd400b70", "clothes/spacesuit_constellation/spacesuit_constellation_helmet_go.nif", "clothes/spacesuit_constellation/spacesuit_constellation_helmet_m.nif",
-            { 1.0000000000e+00F, -2.0850569090e-21F, -8.9938714040e-21F, 2.0850569090e-21F, 1.0000000000e+00F, -6.5078658988e-16F, 8.9938714040e-21F, 4.1431594616e-16F, 1.0000000000e+00F },
-            { -5.8233515124e-22F, 6.3092307867e-18F, 0.0000000000e+00F },
+            { 1.0000000000e+00F, -3.9099101840e-22F, -8.9938714040e-21F, 3.9099101840e-22F, 1.0000000000e+00F, 1.7996792785e-16F, 8.9938714040e-21F, 6.4339785098e-18F, 1.0000000000e+00F },
+            { -1.3234889801e-23F, 4.1931571960e-18F, 0.0000000000e+00F },
         },
         {
             "984fb8e3a08d", "clothes/spacesuit_ecliptic/spacesuit_ecliptic_helmet_go.nif", "clothes/spacesuit_ecliptic/spacesuit_ecliptic_helmet_m.nif",

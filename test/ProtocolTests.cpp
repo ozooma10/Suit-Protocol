@@ -10,6 +10,7 @@
 #include "Core/EnvironmentEvidenceTracker.h"
 #include "Core/HelmetProfiles.h"
 #include "Core/HelmetModelFits.h"
+#include "Core/HelmetScenes.h"
 #include "Core/HelmetPresentation.h"
 #include "Core/PresentationState.h"
 #include "Core/FollowerDiscovery.h"
@@ -2341,13 +2342,13 @@ namespace
         const auto settings = nlohmann::json::parse(settingsText, nullptr, true, true);
         CHECK(!document.contains("routes"));
         CHECK(!settings["integration"].contains("helmetRoute"));
-        const std::array<const char*, 5> settingKeys{
-            "sealScene", "sealFromHoldScene", "unsealScene",
-            "unsealHoldScene", "helmetHoldScene"
+        const std::array<const char*, 5> sceneIDs{
+            HelmetScenes::Seal, HelmetScenes::SealFromHold, HelmetScenes::Unseal,
+            HelmetScenes::UnsealHold, HelmetScenes::Hold
         };
         std::size_t maskedHoldCount = 0;
         for (std::size_t index = 0; index < document["scenes"].size(); ++index) {
-            CHECK(settings["integration"][settingKeys[index]] == document["scenes"][index]["id"]);
+            CHECK(sceneIDs[index] == document["scenes"][index]["id"]);
             for (const auto& stage : document["scenes"][index]["stages"]) {
                 const auto& clip = stage["clips"][0];
                 CHECK(clip.is_string() || clip.is_object());
@@ -3260,8 +3261,8 @@ namespace
             nullptr, true, true);
 
         const auto retired = FindRetiredSettingKeys(legacy);
-        CHECK(retired.size() == 10);
-        CHECK(retired.size() == RetiredSettingKeys().size());
+        CHECK(retired.size() == 12);
+        CHECK(RetiredSettingKeys().size() == 15);
         CHECK(Contains(retired, "mode"));
         CHECK(Contains(retired, "behavior.safeDwellSeconds"));
         CHECK(Contains(retired, "animation.quickSpeed"));
@@ -3270,14 +3271,12 @@ namespace
         // "moved to the OSF UI menu" and must not be named by that warning.
         CHECK(!Contains(retired, "proxy.spring.movementResponse"));
         CHECK(!Contains(retired, "proxy.profilesFile"));
-        CHECK(!Contains(retired, "integration.sealScene"));
+        CHECK(Contains(retired, "integration.sealScene"));
 
         const auto reduced = nlohmann::json::parse(R"json({
           "proxy": { "profilesFile": "Data/SFSE/Plugins/SuitProtocol/profiles.json" },
           "integration": {
-            "hideHelmetActorValue": "ActorShouldHideSpacesuitHelmetCosmeticBreathable_AV",
-            "sealScene": "suitprotocol.route.helmet.stowed_to_head",
-            "unsealScene": "suitprotocol.route.helmet.head_to_stowed"
+            "hideHelmetActorValue": "ActorShouldHideSpacesuitHelmetCosmeticBreathable_AV"
           }
         })json",
             nullptr, true, true);
@@ -3305,16 +3304,7 @@ namespace
         CHECK(document["integration"]["hideHelmetActorValue"] ==
             "ActorShouldHideSpacesuitHelmetCosmeticBreathable_AV");
         CHECK(!document["integration"].contains("helmetRoute"));
-        CHECK(document["integration"]["sealScene"] ==
-            "suitprotocol.route.helmet.stowed_to_head");
-        CHECK(document["integration"]["unsealScene"] ==
-            "suitprotocol.route.helmet.head_to_stowed");
-        CHECK(document["integration"]["sealFromHoldScene"] ==
-            "suitprotocol.route.helmet.held_to_head");
-        CHECK(document["integration"]["unsealHoldScene"] ==
-            "suitprotocol.route.helmet.head_to_held");
-        CHECK(document["integration"]["helmetHoldScene"] ==
-            "suitprotocol.route.helmet.hold");
+        CHECK(document["integration"].size() == 1);
     }
 
     nlohmann::json ReadSettingsSchema()
@@ -5128,11 +5118,7 @@ namespace
         CHECK(!FindHelmetModelFit("", ""));
         CHECK(!FindHelmetModelFit("clothes/spacesuit_suitzero/spacesuit_suitzero_helmet_go.nif",
             "clothes/spacesuit_suitzero/spacesuit_suitzero_helmet_m.nif"));
-        const auto& fit = fits.front();
-        CHECK(FittedHelmetScene("suitprotocol.route.helmet.hold", &fit) ==
-            "suitprotocol.route.helmet.hold.fit." + std::string{ fit.id });
-        CHECK(FittedHelmetScene("custom.scene", &fit) == "custom.scene");
-        CHECK(FittedHelmetScene("suitprotocol.route.helmet.hold", nullptr) == "suitprotocol.route.helmet.hold");
+
     }
 
     void TestHelmetAlignmentComposesInPropSpace()
@@ -5158,53 +5144,36 @@ namespace
         CHECK(original.translation == placement.position && original.scale == placement.scale);
     }
 
-    void TestGeneratedHelmetScenesPreserveTheCueContract()
+    void TestHelmetSceneAttachmentsUseIdentityAndFitCues()
     {
         const auto root = FindProjectRoot();
-        std::ifstream baseStream{ root / "dist/OSF/SuitProtocol/suitprotocol.osf.json" };
-        std::ifstream generatedStream{ root / "dist/OSF/SuitProtocol/helmet-model-fits.osf.json" };
-        CHECK(baseStream.good() && generatedStream.good());
-        const auto base = nlohmann::json::parse(baseStream);
-        const auto generated = nlohmann::json::parse(generatedStream);
-        CHECK(generated["scenes"].size() == base["scenes"].size() * HelmetModelFits().size());
-        CHECK(generated["props"].size() == HelmetModelFits().size());
-        for (const auto& [key, value] : base.items()) {
-            if (key != "name" && key != "props" && key != "scenes") CHECK(generated.at(key) == value);
-        }
-        for (const auto& fit : HelmetModelFits()) {
-            const auto templateID = "helmet_" + std::string{ fit.id };
-            const auto& prop = generated.at("props").at(templateID);
-            CHECK(prop["source"] == base["props"]["helmet"]["source"]);
-            CHECK(prop["node"] == "R_AnimObject1");
-            ProxyAttachment attachment;
-            attachment.position = prop.at("position").get<std::array<float, 3>>();
-            attachment.rotation = prop.at("rotation").get<std::array<float, 3>>();
-            const auto propTransform = AlignHelmetPlacement(attachment, nullptr);
-            for (std::size_t i = 0; i < 9; ++i) CHECK(std::abs(propTransform.rotation[i] - fit.rotation[i]) < 1e-6F);
-            for (std::size_t i = 0; i < 3; ++i) CHECK(std::abs(propTransform.translation[i] - fit.translation[i]) < 1e-6F);
-            for (const auto& scene : base.at("scenes")) {
-                const auto id = FittedHelmetScene(scene.at("id").get<std::string>(), &fit);
-                const auto found = std::find_if(generated["scenes"].begin(), generated["scenes"].end(),
-                    [&](const auto& candidate) { return candidate.at("id") == id; });
-                CHECK(found != generated["scenes"].end());
-                if (found == generated["scenes"].end()) continue;
-                auto restored = *found;
-                restored["id"] = scene["id"];
-                for (auto& stage : restored["stages"]) {
-                    if (!stage.contains("action")) continue;
-                    for (auto& action : stage["action"]) {
-                        if (action.value("type", "") == "osf.prop.attach" && action.value("prop", "") == "helmet") {
-                            CHECK(action.at("use") == templateID);
-                            action.erase("use");
-                        }
-                    }
+        std::ifstream stream{ root / "dist/OSF/SuitProtocol/suitprotocol.osf.json" };
+        const auto document = nlohmann::json::parse(stream);
+        const auto& prop = document.at("props").at("helmet");
+        CHECK(prop.at("node") == "R_AnimObject1");
+        for (const auto key : { "position", "rotation", "scale" }) CHECK(!prop.contains(key));
+        for (const auto& scene : document.at("scenes")) {
+            for (const auto& stage : scene.at("stages")) {
+                std::vector<int> attachments, cues;
+                for (const auto& action : stage.value("action", nlohmann::json::array())) {
+                    if (action.at("type") != "osf.prop.attach") continue;
+                    CHECK(action.at("prop") == "helmet");
+                    for (const auto key : { "source", "node", "attachmentNode", "position", "rotation", "scale", "use" })
+                        CHECK(!action.contains(key));
+                    attachments.push_back(action.at("atFrame").get<int>());
                 }
-                CHECK(restored == scene);
+                for (const auto& cue : stage.value("cue", nlohmann::json::array())) {
+                    if (cue.at("id") == "suitprotocol.helmet.apply_appearance") cues.push_back(cue.at("atFrame").get<int>());
+                }
+                CHECK(attachments == cues); // Includes same-object reattachments at stage boundaries.
             }
         }
-        std::string packager;
-        CHECK(ReadFileText(root / "packaging/build-archive.ps1", packager));
-        CHECK(packager.find("OSF\\SuitProtocol\\helmet-model-fits.osf.json") != std::string::npos);
+        for (const auto& fit : HelmetModelFits()) {
+            const auto fitted = AlignHelmetPlacement(ProxyAttachment{}, &fit);
+            CHECK(fitted.rotation == fit.rotation);
+            CHECK(fitted.translation == fit.translation);
+            CHECK(fitted.scale == 1.0F);
+        }
     }
 
     // Waiting cannot fit a helmet, so an unfitted one swaps instantly at once.
@@ -5647,7 +5616,7 @@ int main()
     RUN(TestAutomaticWithoutFittedProfileUsesInstantSwap);
     RUN(TestHelmetModelFitsRequireBothPaths);
     RUN(TestHelmetAlignmentComposesInPropSpace);
-    RUN(TestGeneratedHelmetScenesPreserveTheCueContract);
+    RUN(TestHelmetSceneAttachmentsUseIdentityAndFitCues);
     RUN(TestAutomaticDeferralTimeoutFallsBackToInstantSwap);
     RUN(TestAutomaticFailuresUseInstantSwap);
     RUN(TestManualOverrideWhileAutomaticIsActive);

@@ -25,8 +25,6 @@ namespace SuitProtocol
     // Worn must be the model selected by the engine for the actor's sex. The
     // correction belongs to this geometry pair, not to the actor's sex.
     const HelmetModelFit* FindHelmetModelFit(std::string_view ground, std::string_view worn) noexcept;
-    bool IsFittedHelmetScene(std::string_view scene) noexcept;
-    std::string FittedHelmetScene(std::string_view scene, const HelmetModelFit* fit);
 
     struct ModelPlacement
     {

@@ -140,10 +140,10 @@ try {
             $result.errors = @($lines | Select-String '\[E\]|REJECTED|contract rejected|ambiguous scene props|visual creation failed')
             if ($result.errors.Count) { throw 'Runtime errors in case log.' }
             if ($fitted) {
-                $removal = if ($Automatic) { 'head_to_stowed.fit.' } else { 'head_to_held.fit.' }
-                if ($result.appearanceCalls -lt 3 -or $cycle -notmatch ($removal + $case.fit) -or
-                    $cycle -notmatch ('stowed_to_head.fit.' + $case.fit)) { throw 'Fitted cycle or appearance application missing.' }
-            } elseif ($result.appearanceCalls -ne 0 -or $cycle -match '\.fit\.') { throw 'Female guard unexpectedly bypassed.' }
+                $removal = if ($Automatic) { 'head_to_stowed' } else { 'head_to_held' }
+                if ($result.appearanceCalls -lt 3 -or $cycle -notmatch $removal -or
+                    $cycle -notmatch 'stowed_to_head' -or $cycle -notmatch ('\[HelmetFit\] scene .* applied ' + $case.fit)) { throw 'Fitted cycle or appearance application missing.' }
+            } elseif ($result.appearanceCalls -ne 0 -or $cycle -match '\[HelmetFit\] scene') { throw 'Female guard unexpectedly bypassed.' }
             if ($fitted) { $result.behavior = "verified-$Sex-fitted-animation" }
             elseif ($Automatic -and $Sex -eq 'female' -and $case.formId -ne '001E2B17') {
                 if ($result.sceneStarts -ne 0 -or $result.unsealed -notmatch 'NO_FITTED_PROFILE.*fitted=false') { throw 'Expected unsupported female fallback missing.' }

@@ -9,7 +9,7 @@ The fix applies the native model/instance material operation to each
 private clone. It does not edit armor forms, materials, meshes, or OSF Animation.
 Only verified ground/worn model pairs receive the operation; the native
 sex-aware worn-model selector now permits matching female actors too. Mark I
-stays excluded. Custom scene packs retain their existing behavior.
+stays excluded. The five supported scene IDs are built in.
 
 `HelmetAppearance.cpp` checks the current executable's Address Library mapping,
 function bytes and armor instance layout before calling. Inventory instance data
@@ -18,11 +18,14 @@ changes, including same-form replacements. Scene props receive a new
 `suitprotocol.helmet.apply_appearance` cue at each attach frame. OSF's timed-mark
 dispatcher finishes actions before cues. The callback checks ownership of the
 player's scene and searches only the hand carrier subtree; ambiguous props are
-rejected. Reattached props are processed once, and retained references are cleared
+rejected. Material swaps run once per prop; model fitting runs on every attachment cue.
+Retained references are cleared
 when the scene ends, is stopped, or the world resets.
 
 All original clips, transforms, attach/destroy frames, sounds and presentation
-cues are retained. The generated 95 fitted scenes inherit the appearance cues.
+cues are retained. The five base scenes carry every fit/appearance cue.
+The 2026-10-22 runtime-fitting change still needs fresh live acceptance; the
+results below describe the preceding generated-scene builds.
 
 The [subsequent variant/female baseline](HELMET_VARIANT_VALIDATION.md) covers the other
 30 male records and all 49 records on a female fixture. Male variant coverage is

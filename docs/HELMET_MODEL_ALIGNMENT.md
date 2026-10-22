@@ -50,34 +50,29 @@ hip proxy = profile placement * D
 ```
 
 Translations are metres. Rotations are standard column-vector matrices during
-composition. The scene generator converts `D` to OSF's XYZ degree convention;
-OSF transposes it into native storage. The hip path performs the same composition
-in authored space and transposes once when assigning `local.rotate`.
+composition. The scene and hip paths transpose once when assigning `local.rotate`.
 For a scaled profile, translation is `t_profile + scale_profile * R_profile * t_D`.
 
-`build_helmet_model_fits.py` generates:
+`build_helmet_model_fits.py` generates only `src/Core/HelmetModelFits.generated.h`.
+The five base scenes retain the `helmet` instance ID, equipped source, carrier,
+clips, stages, cue frames, sounds, cleanup and masks. Scene IDs are built-in
+constants rather than configurable settings.
 
-- `src/Core/HelmetModelFits.generated.h`: immutable model pairs and corrections.
-- `dist/OSF/SuitProtocol/helmet-model-fits.osf.json`: 95 unlisted scene variants,
-  five per model, with `.fit.<id>` IDs and fitted prop templates.
+At every attach frame, the `suitprotocol.helmet.apply_appearance` cue rebuilds
+`D` from identity and updates the prop's world/rig transform. OSF resets the local
+transform on every attach, including reusing the same object, so fitting cannot
+share the once-per-object material-swap guard. Ownership uses `SceneOwnership`
+for both synchronous start cues and bound handles. Ambiguous props are rejected.
 
-Variants retain the `helmet` instance ID, equipped-item source, carrier node,
-all clips, stage order, cue frames, sound tracks, cleanup and masks. Only the
-attachment template selection differs. No AF is regenerated and no Animation
-API or dependency source changes are required.
+The same correction applies to inherited hip and handoff placements, including
+each interpolation sample during settling. Each placement starts from its
+original profile, so corrections do not accumulate. Explicit per-form profiles
+retain their final hip/handoff coordinates; `integrated` and `unsupported` veto
+fitting. Model selection and profile reload behavior are unchanged.
 
-`StartPlayerScene` selects the corresponding variant. A missing variant produces
-the existing scene-start failure behavior; it does not silently play the
-uncorrected base scene. The same correction applies to inherited hip and handoff
-placements, including each interpolation sample during settling. Each placement
-starts from its original profile, so corrections do not accumulate when hiding,
-showing or rebinding a proxy.
-
-Explicit per-form profiles retain their final user-authored hip/handoff
-coordinates. They may still use a verified fitted scene prop. An explicit
-`integrated` or `unsupported` classification vetoes built-in fitting. Custom
-scene settings disable this built-in selection because their prop transforms
-are unknown. Profile polling and the existing reload behavior are unchanged.
+The runtime fitting cleanup on 2026-10-22 passes the native build, core contracts
+and five Python checks. Fresh in-game reattachment, material, actor-isolation
+and save/load validation is pending; earlier captures below used generated scenes.
 
 ## Mark I investigation
 
@@ -121,13 +116,13 @@ python authoring/inspect_helmet_fit.py --mesh-converter $converter --plot
 
 Checks passed for path matching and exclusions, explicit classification vetoes,
 rotated/scaled placement composition, native table versus scene Euler transforms,
-all 95 variants' complete scene contracts, generated-file freshness, rejection
+identity attachment/fit-cue coverage, native-table freshness, rejection
 of unverified data, and point-to-triangle calculations. Real-asset verification
 checks the input hashes before applying each shipped scene correction to its
 selected vertices.
 
 `build/helmet-fit-survey/shipped-fit-verification.json` records each residual.
-Packaging includes the generated scene file in its allowlist. Build alone does
+Packaging includes only the base scene file; deployment removes the retired variants. Build alone does
 not deploy.
 
 ## Local deployment and live checks (2026-10-20)

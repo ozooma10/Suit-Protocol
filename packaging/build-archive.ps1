@@ -100,7 +100,6 @@ try {
         'SFSE\Plugins\SuitProtocol\profiles.json',
         'SFSE\Plugins\SuitProtocol\profiles.example.json',
         'OSF\SuitProtocol\suitprotocol.osf.json',
-        'OSF\SuitProtocol\helmet-model-fits.osf.json',
         'OSF\SuitProtocol\CREDITS.txt',
         'OSF\SuitProtocol\Animations\helmet_head_to_held.af',
         'OSF\SuitProtocol\Animations\helmet_held_to_stow.af',
@@ -159,7 +158,6 @@ try {
     # Parse the strict scene JSON. Comment-bearing settings/profile files are
     # validated by the core test suite run above using the production parser.
     Get-Content -LiteralPath (Join-Path $stage 'OSF\SuitProtocol\suitprotocol.osf.json') -Raw | ConvertFrom-Json | Out-Null
-    Get-Content -LiteralPath (Join-Path $stage 'OSF\SuitProtocol\helmet-model-fits.osf.json') -Raw | ConvertFrom-Json | Out-Null
 
     $required = @(
         'SFSE\Plugins\Suit Protocol.dll',

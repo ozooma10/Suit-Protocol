@@ -205,8 +205,7 @@ completed 63-record survey, distinct-pair statistics and remaining limitations.
 
 `helmet-model-fits.json` retains the 19 exact male model pairs, their measured
 head transforms, residuals and input hashes. It contains no game geometry.
-`build_helmet_model_fits.py` generates the native lookup header and the 95 fitted
-scene variants from that source and the current base scene document:
+`build_helmet_model_fits.py` generates the native lookup header from that source:
 
 ```powershell
 python authoring/build_helmet_model_fits.py
@@ -215,10 +214,11 @@ python -m unittest discover -s test -p test_helmet_model_fits.py -v
 python authoring/verify_helmet_model_fits.py --mesh-converter $converter
 ```
 
-The last command needs the original local assets and checks the shipped scene
-transforms against their actual vertices. The other checks need only numpy.
-Regenerate whenever base scenes or cues change; the native core suite also
-verifies that every generated variant preserves the complete base scene.
+The last command needs the original local assets and checks the compiled float32
+corrections against their actual vertices. The other checks need only numpy.
+Regenerate when measurements change. The native and Python suites verify that
+every base-scene attach has exactly one same-frame fit/appearance cue and retains
+an identity attachment, including reattachments of an existing prop.
 
 To refresh measurements deliberately, pass `--survey
 build/helmet-fit-survey/report.json --manifest

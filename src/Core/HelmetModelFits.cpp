@@ -52,22 +52,6 @@ namespace SuitProtocol
         return nullptr;
     }
 
-    bool IsFittedHelmetScene(std::string_view scene) noexcept
-    {
-        constexpr std::string_view prefix = "suitprotocol.route.helmet.";
-        if (!scene.starts_with(prefix)) return false;
-        const auto suffix = scene.substr(prefix.size());
-        return suffix == "stowed_to_head" || suffix == "held_to_head" ||
-            suffix == "head_to_stowed" || suffix == "head_to_held" || suffix == "hold";
-    }
-
-    std::string FittedHelmetScene(std::string_view scene, const HelmetModelFit* fit)
-    {
-        std::string result{ scene };
-        if (fit && IsFittedHelmetScene(scene)) result += ".fit." + std::string{ fit->id };
-        return result;
-    }
-
     ModelPlacement AlignHelmetPlacement(const ProxyAttachment& placement, const HelmetModelFit* fit) noexcept
     {
         constexpr float radians = 0.01745329251994329577F;
