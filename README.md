@@ -16,7 +16,9 @@ person. Targeted native-harness checks and captures are recorded in
 The five `suitprotocol.route.helmet.*` identifiers are ordinary scene IDs.
 SDK provenance is recorded in `sdk-lock.json`.
 
-In first person, committed helmet changes play seal/release contacts, including
+The current first-person prototype was rejected in private testing and does not
+close the release gate; see [validation](docs/FIRST_PERSON_VALIDATION.md).
+In this prototype, committed helmet changes play seal/release contacts, including
 the instant fallback. Quiet enclosed-air clips play with gaps while sealed;
 removal stops them and adds a short release tail. The game mix, view and camera
 are unchanged. Companion contacts remain listener-relative.

@@ -99,6 +99,15 @@ same breathable cell are staggered by two seconds. See
 
 ## First person
 
+**2026-10-22 acceptance update:** the approved audio-only prototype in `a64bee9`
+was rejected during its private game test. Spaced enclosed-air clips read as
+random sound, not as being inside a helmet. State-driven contacts and a release
+tail alone do not close this gate. The requirements below remain design goals,
+not delivered features. Reassess a sustained sealed-state effect before further
+implementation; additive air must not be described as filtering the world.
+Any visual obstruction must also pass the no-gameplay-stakes pillar.
+See [first-person validation](FIRST_PERSON_VALIDATION.md).
+
 The first-person layer is a release gate. Every visible output of the mod today
 is third person, while most players play in first person, so without this layer
 the fantasy reaches a minority of the audience and the mod reads as a screenshot

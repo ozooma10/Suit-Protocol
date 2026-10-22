@@ -1,5 +1,30 @@
 # First-person validation
 
+## Rejected candidate — 2026-10-22
+
+Commit `a64bee9` builds state-driven contacts, finite enclosed-air clips and a
+first-person release tail. Production build and all 166 C++ tests pass. Those
+checks do **not** establish a successful first-person experience.
+
+The user rejected the live presentation: it reads as a random sound with no
+other effect. The spaced-air approach does not convey a sustained sealed state.
+Release gate 1 remains open. This prototype is retained in source for review;
+it was staged only in a disposable profile, not installed normally.
+
+Candidate session `20261022-214532-016-SuitCompanion` completed first/third-person
+animated cycles and the Automatic instant-fallback recording before rejection.
+Recordings have no audio discontinuities or timestamp errors. Correlation finds
+the air clip and added release tail in the first-person cycle (0.633 and 0.359),
+but this is presence evidence only. The fallback tail is not established by
+its recording (0.050); contact templates share material and must not be treated
+as independent sound counts. Further lifecycle checks were not run.
+
+The game had exited when cleanup began. The harness closed the failed run and
+cleaned its temporary profile/mods. Evidence is under
+`build/companion-acceptance/artifacts/20261022-214532-016-SuitCompanion/`, including
+`174715713-first-person-candidate.*`, `recordings/`, and
+`candidate-audio-matches.json`. No public-release or perceptual acceptance is claimed.
+
 ## Before implementation — 2026-10-22
 
 Fresh local background session `20261022-213120-823-SuitCompanion`, using the

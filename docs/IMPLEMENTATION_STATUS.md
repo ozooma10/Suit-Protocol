@@ -80,11 +80,15 @@ selection and guaranteed lease disposal.
 Two gates stand between the current build and a public release, and neither is
 met. Gate rationale and ordering are in [DESIGN.md](DESIGN.md#roadmap).
 
-1. **First-person audio/visor layer — not implemented.** No seal/release sound,
-   sealed muffle, visor fade or camera dip exists in `src/` or the deployed
-   payload. Every visible output of the current build is third person. This is
-   the first gate because it decides how much of the audience the mod reaches at
-   all, not how polished it looks.
+1. **First-person layer — prototype rejected.** Animated scenes already played
+   seal/release sounds in first person; the instant fallback was silent. Commit
+   `a64bee9` moves contacts onto committed state and adds quiet spaced air clips
+   and a release tail. It builds and passes 166 C++ tests, but the user rejected
+   the live result as random sound without a convincing first-person effect.
+   The prototype remains in source; the normal installation was not replaced.
+   A sustained sealed-state experience needs a new recommendation. No world
+   muffle, visor or camera effect is implemented. See
+   [first-person evidence](FIRST_PERSON_VALIDATION.md) for captures and limits.
 2. **Fresh in-game visual acceptance — outstanding.** Rear-view clearance for
    the raised helmet paths, the current hip placement candidate, and all-angle
    hair clearance during the transition are unverified in game. Natural

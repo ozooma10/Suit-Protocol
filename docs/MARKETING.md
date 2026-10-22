@@ -132,6 +132,14 @@ listed against the pillars it has to respect.
 
 ### 1. Ship the first-person layer. This is the single highest-value change.
 
+**Product acceptance update, 2026-10-22:** the private audio-only candidate was
+rejected. Spaced air clips, state-driven contacts and a release tail did not
+deliver the intended inside-helmet feeling. Do not market that prototype as a
+completed layer or treat release gate 1 as met. The muffle/visor/camera package
+below is a proposal, not a shipped capability; no genuine world filtering has
+been implemented. The release remains the intended emotional peak, but its
+effectiveness has not been accepted. See [recorded results](FIRST_PERSON_VALIDATION.md).
+
 Most Starfield players play in first person. Every visible output of this mod
 today is third person. That is the difference between a mod that
 screenshot-takers love and a mod that *everybody feels*, and plausibly an order

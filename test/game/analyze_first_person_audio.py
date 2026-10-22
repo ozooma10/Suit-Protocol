@@ -12,16 +12,18 @@ from scipy.io import wavfile
 from scipy.signal import correlate, resample_poly
 
 
-def match(signal, asset):
+def match(signal, asset, offset=0.0):
     rate, data = wavfile.read(asset)
     assert rate == 48000
+    data = data[round(offset * rate):]
     template = resample_poly(data.astype(float).mean(axis=1), 1, 6)
     template -= template.mean()
     correlation = correlate(signal, template, "valid", method="fft")
     power = correlate(signal * signal, np.ones(len(template)), "valid", method="fft")
     score = correlation / np.sqrt(np.maximum(power, 1e-12) * np.sum(template * template))
     index = int(np.argmax(score))
-    return {"correlation": float(score[index]), "captureSeconds": index / 8000}
+    return {"correlation": float(score[index]), "captureSeconds": index / 8000,
+            "assetOffsetSeconds": offset}
 
 
 if __name__ == "__main__":
@@ -37,6 +39,11 @@ if __name__ == "__main__":
         signal = resample_poly(audio.astype(float).mean(axis=1), 1, 6)
         matches = {name: match(signal[:48000] if name == "seal" else signal, assets / (name + ".wav"))
                    for name in ("seal", "unseal")}
+        if args.label != "baseline":
+            for name in ("air_a", "air_b"):
+                matches[name] = match(signal, assets / (name + ".wav"))
+            # Test the added tail alone, after the old unseal recording ends.
+            matches["release_tail"] = match(signal, assets / "release.wav", 1.55)
         results.append({"recording": recording.name, "matches": matches,
                         "completed": metadata["completed"], "audio": metadata["audio"]})
     output = json.dumps(results, indent=2)
