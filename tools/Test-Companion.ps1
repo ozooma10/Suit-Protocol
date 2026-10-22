@@ -7,12 +7,14 @@ param(
     [switch]$DepartureCandidate,
     [switch]$AirlockCandidate,
     [switch]$CockpitCandidate,
+    [switch]$MotionCapture,
     [string[]]$Commands = @(),
     [string]$Name = 'capture',
     [ValidateSet('passed','failed','blocked')][string]$Outcome = 'blocked',
     [string]$ResultMessage = 'Companion acceptance has not completed.'
 )
 $ErrorActionPreference = 'Stop'
+if ($Action -eq 'Start' -and $MotionCapture -and -not $Automatic) { throw '-MotionCapture requires -Automatic.' }
 $repo = Split-Path $PSScriptRoot -Parent
 $bench = Join-Path $repo 'build/companion-acceptance'
 . 'C:/Modding/Starfield/OSF Test Harness/scripts/Common.ps1'
@@ -90,6 +92,11 @@ try {
             & $compiler 'SuitProtocolCompanionTest.psc' "-i=$(Join-Path $repo 'test/game');$(Join-Path $repo 'dist/Scripts/Source');$imports" "-o=$scripts" "-f=$imports/Starfield_Papyrus_Flags.flg"
             if ($LASTEXITCODE) { throw 'Private companion fixture Papyrus compile failed.' }
             if ($Automatic) {
+                if ($MotionCapture) {
+                    & $compiler 'SuitProtocolVisualTest.psc' "-i=$(Join-Path $repo 'test/game');$(Join-Path $repo 'dist/Scripts/Source');$imports" "-o=$scripts" "-f=$imports/Starfield_Papyrus_Flags.flg"
+                    if ($LASTEXITCODE) { throw 'Private visual fixture compile failed.' }
+                    Copy-Item -LiteralPath (Join-Path $repo 'test/game/SuitProtocolVisualTest.psc') -Destination $script:Run.path
+                }
                 if ($AirlockCandidate -or $CockpitCandidate) {
                     $candidate = Join-Path $repo 'build/local-20261020/windows/x64/releasedbg/Suit Protocol.dll'
                     Copy-Item -LiteralPath $candidate -Destination $pluginDir
@@ -154,6 +161,9 @@ try {
                 foreach ($key in @('bEnableLogging','bEnableTrace')) { Set-IniValue (Join-Path $script:ProfileRoot 'StarfieldCustom.ini') 'Papyrus' $key '1' }
             }
             foreach ($key in @('bSaveOnPause','bSaveOnTravel','bSaveOnWait','bSaveOnRest')) { Set-IniValue (Join-Path $script:ProfileRoot 'StarfieldPrefs.ini') 'GamePlay' $key '0' }
+            if ($MotionCapture) {
+                $script:Run.motionCapture = $true
+            }
             Write-JsonFile (Join-Path $script:Run.path 'payload.json') @(@{path=$dll; sha256=(Get-FileHash -LiteralPath $dll).Hash}, @{path=(Join-Path $scripts 'SuitProtocolCompanionTest.pex'); sha256=(Get-FileHash -LiteralPath (Join-Path $scripts 'SuitProtocolCompanionTest.pex')).Hash})
             Write-JsonFile $metadata $script:Run
             Start-TestGame -RequiredTestMods @($script:HarnessModName,$script:AutoLoadModName,'Suit Protocol','OSF Animation') -AllowProductionSettings | ConvertTo-Json -Depth 10

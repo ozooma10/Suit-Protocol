@@ -33,6 +33,12 @@ and [The Den](SHIP_EXIT_CHECKS.md#additional-station-the-den-2026-10-21-2328-edt
 Remaining acceptance: natural movement/controller feel, continuous rendered
 motion, further hull/station layouts and natural long loads.
 
+The installed production DLL subsequently passed paired equip/removal and
+companion-release state checks with sampled motion captures. Reviewed sequences
+include the later stow finish; no persistent artifact was visible. Capture
+spacing was about 350 ms, so this is not every-frame motion acceptance. See
+[sampled production motion](MOTION_CHECKS_2026-10-21.md) for framing limits.
+
 ## Cockpit Exit Ship (2026-10-21)
 
 Implemented for Automatic mode with departure anticipation enabled. A fresh
