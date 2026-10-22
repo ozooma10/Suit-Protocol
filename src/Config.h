@@ -12,6 +12,7 @@ namespace SuitProtocol
     {
         std::string helmetProfilesFile{ "Data/SFSE/Plugins/SuitProtocol/profiles.json" };
         bool helmetProfilesHotReload{};
+        std::string helmetFitsDirectory{ "Data/SFSE/Plugins/SuitProtocol/HelmetFits" };
     };
 
     Settings LoadSettings(const std::filesystem::path& path);

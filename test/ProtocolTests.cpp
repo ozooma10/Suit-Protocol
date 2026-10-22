@@ -10,6 +10,7 @@
 #include "Core/EnvironmentEvidenceTracker.h"
 #include "Core/HelmetProfiles.h"
 #include "Core/HelmetModelFits.h"
+#include "Core/HelmetFitCatalog.h"
 #include "Core/HelmetScenes.h"
 #include "Core/HelmetPresentation.h"
 #include "Core/PresentationState.h"
@@ -4703,6 +4704,49 @@ void Next() { outside(); })test";
             CHECK(runtime.startedTransitions.empty());
             CHECK(status.automaticFallbacks == 0);
         }
+    }
+
+    TEST(TestExternalHelmetFitsAndRejection)
+    {
+        HelmetFitCatalog catalog;
+        std::string error;
+        const auto builtin = HelmetModelFits().front();
+        CHECK(catalog.Find(builtin.ground, builtin.worn) == FindHelmetModelFit(builtin.ground, builtin.worn));
+        nlohmann::json document = {
+            { "schema", 1 }, { "reference", "constellation-v1" },
+            { "fits", nlohmann::json::array({ {
+                { "id", "modded" }, { "ground", "Data/Meshes/Custom/Shell_go.nif" }, { "worn", "custom/shell_f.nif" },
+                { "rotation", { 1,0,0,0,1,0,0,0,1 } }, { "translation", { .1, .2, -.3 } }
+            } }) }
+        };
+        auto load = [&](const nlohmann::json& value) { std::istringstream stream{ value.dump() }; return catalog.Load(stream, error); };
+        CHECK(load(document));
+        const auto* fit = catalog.Find("CUSTOM\\Shell_go.nif", "Meshes/custom/shell_f.nif");
+        CHECK(fit && fit->id == "modded");
+        CHECK(!catalog.Find("custom/shell_go.nif", "custom/shell_m.nif"));
+        CHECK(std::abs(fit->translation[1] - .2F) < .00001F);
+        // A failed reload must preserve both pointers and the usable snapshot.
+        auto invalid = document;
+        invalid["fits"][0]["rotation"][0] = -1;
+        CHECK(!load(invalid));
+        CHECK(catalog.Find(fit->ground, fit->worn) == fit);
+        invalid = document;
+        invalid["fits"].push_back(document["fits"][0]);
+        CHECK(!load(invalid));
+        invalid = document;
+        invalid["fits"][0]["ground"] = "../escape.nif";
+        CHECK(!load(invalid));
+        invalid = document;
+        invalid["fits"][0]["translation"][0] = 1e100;
+        CHECK(!load(invalid));
+        invalid = document;
+        invalid["reference"] = "unrelated-animation";
+        CHECK(!load(invalid));
+        document["fits"].push_back({ { "ground", builtin.ground }, { "worn", builtin.worn }, { "disabled", true } });
+        CHECK(load(document));
+        CHECK(!catalog.Find(builtin.ground, builtin.worn));
+        CHECK(catalog.Disabled(builtin.ground, builtin.worn));
+        CHECK(catalog.Find("custom/shell_go.nif", "custom/shell_f.nif"));
     }
 
     TEST(TestHelmetModelFitsRequireBothPaths)

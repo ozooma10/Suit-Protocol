@@ -390,6 +390,12 @@ namespace SuitProtocol
             else if (m_settings.helmetProxyEnabled) REX::ERROR("[Proxy] disabled: {}", sceneGraphStatus);
         }
 
+        std::string fitsError;
+        if (!m_modelFits.LoadDirectory(m_settings.helmetFitsDirectory, fitsError)) {
+            REX::WARN("[HelmetFit] external corrections were not loaded: {}", fitsError);
+        } else {
+            REX::INFO("[HelmetFit] loaded {} external model pairs from '{}'", m_modelFits.Size(), m_settings.helmetFitsDirectory);
+        }
         LoadHelmetProfiles();
         SceneAPI();
         m_lastVisualSealed = VisualSealed();
@@ -776,9 +782,11 @@ namespace SuitProtocol
     {
         const auto* helmet = ResolveEquippedHelmet();
         if (!helmet) return false;
+        const auto* fit = ResolveEquippedModelFit();
+        if (m_equippedModelFitDisabled) return false;
         const auto it = m_resolvedProfiles.find(helmet->formID);
         if (it != m_resolvedProfiles.end()) return it->second->SupportsProxy();
-        return helmet->formID == kDefaultProfileFittedHelmet || ResolveEquippedModelFit() != nullptr;
+        return helmet->formID == kDefaultProfileFittedHelmet || fit != nullptr;
     }
 
     const HelmetModelFit* StarfieldRuntime::ResolveEquippedModelFit() const
@@ -793,6 +801,7 @@ namespace SuitProtocol
         if (m_equippedModelFit && female == m_equippedModelFemale) return *m_equippedModelFit;
         m_equippedModelFemale = female;
         m_equippedModelFit = nullptr;
+        m_equippedModelFitDisabled = false;
         if (!ResolveProfile(helmet->formID).SupportsProxy()) return nullptr;
         const char* ground = helmet->worldModels[0].model.c_str();
         if (!ground) return nullptr;
@@ -806,7 +815,11 @@ namespace SuitProtocol
             if (!addon) continue;
             const auto* model = ResolveHelmetWornModel(addon, female);
             const char* worn = model ? model->model.c_str() : nullptr;
-            const auto* candidate = worn ? FindHelmetModelFit(ground, worn) : nullptr;
+            if (worn && m_modelFits.Disabled(ground, worn)) {
+                m_equippedModelFitDisabled = true;
+                return nullptr;
+            }
+            const auto* candidate = worn ? m_modelFits.Find(ground, worn) : nullptr;
             if (!candidate) continue;
             if (fit) return nullptr; // Multiple matching addons are ambiguous.
             fit = candidate;

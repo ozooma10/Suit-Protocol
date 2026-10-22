@@ -4,6 +4,7 @@
   // this file are ignored and named once in a startup warning.
   "proxy": {
     "profilesFile": "Data/SFSE/Plugins/SuitProtocol/profiles.json",
+    "modelFitsDirectory": "Data/SFSE/Plugins/SuitProtocol/HelmetFits",
     // Enable only while fitting helmets. Re-reads profilesFile periodically
     // and updates placement during play; disabled to avoid gameplay file I/O.
     "profilesHotReload": false

@@ -42,6 +42,7 @@ namespace SuitProtocol
             const auto& proxy = Section(root, "proxy");
             ReadValue(proxy, "profilesFile", settings.helmetProfilesFile);
             ReadValue(proxy, "profilesHotReload", settings.helmetProfilesHotReload);
+            ReadValue(proxy, "modelFitsDirectory", settings.helmetFitsDirectory);
         } catch (const std::exception& e) {
             REX::ERROR("[Config] failed to parse '{}': {}", path.string(), e.what());
         }

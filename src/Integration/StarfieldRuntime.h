@@ -5,6 +5,7 @@
 #include "Core/HelmetPresentation.h"
 #include "Core/HelmetProfiles.h"
 #include "Core/HelmetModelFits.h"
+#include "Core/HelmetFitCatalog.h"
 #include "Core/Runtime.h"
 #include "Core/SceneOwnership.h"
 #include "Integration/HairVisibility.h"
@@ -72,7 +73,7 @@ namespace SuitProtocol
         void LogEnvironmentDiagnostics(const EnvironmentProbe& probe) const;
 
         // Equipped helmet. Cached until equipment events or world/load changes invalidate it.
-        void InvalidateEquippedHelmet() { m_equippedHelmet.reset(); m_equippedModelFit.reset(); m_frameRoot.reset(); }
+        void InvalidateEquippedHelmet() { m_equippedHelmet.reset(); m_equippedModelFit.reset(); m_equippedModelFitDisabled = false; m_frameRoot.reset(); }
         bool HasEquippedHelmet() const { return ResolveEquippedHelmet(); }
         std::uint32_t EquippedHelmetForm() const;
         // Automatic motion plays only for helmets with a fitted profile.
@@ -189,6 +190,7 @@ namespace SuitProtocol
         // Engaged nullptr means a completed scan found no helmet.
         mutable std::optional<RE::TESObjectARMO*> m_equippedHelmet;
         mutable std::optional<const HelmetModelFit*> m_equippedModelFit;
+        mutable bool m_equippedModelFitDisabled{};
         mutable bool m_equippedModelFemale{};
         bool m_samplingFrame{};
         mutable std::optional<RE::NiPointer<RE::NiAVObject>> m_frameRoot;
@@ -201,6 +203,7 @@ namespace SuitProtocol
 
         bool m_sceneGraphProxySupported{};
         HelmetProfileSet m_profiles;
+        HelmetFitCatalog m_modelFits;
         std::unordered_map<std::uint32_t, const HelmetProfile*> m_resolvedProfiles;
         std::size_t m_profilesHash{};
         bool m_profilesFilePresent{};
