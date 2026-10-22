@@ -1,6 +1,6 @@
 # Game acceptance scripts
 
-All 19 `Run-*.ps1` scripts use `Harness.ps1`. Fixture preparation remains explicit:
+All 20 `Run-*.ps1` scripts use `Harness.ps1`. Fixture preparation remains explicit:
 `Test-Companion.ps1` owns companion/ship fixtures; `Test-Arrival.ps1` owns the
 QASmoke arrival fixture. `-FixtureBackend Arrival` selects that backend without changing
 the scenario's setup requirements. A running scenario holds the shared runner
@@ -149,6 +149,22 @@ Console `cgf` does not honor omitted optional arguments; departure helpers
 explicitly normalize a zero door ID to the Cydonia fixture default.
 
 ## Helmet variants and female fixture
+
+`Run-HelmetReattachments.ps1` runs after the companion regression in its owned
+QASmoke fixture. It gives the player and Sarah different measured helmets from
+`helmet-fit-cases.json`: Constellation, Cydonia, Deimos and broken Constellation.
+Each pair completes removal, stow, equip and a countermand while both helmets
+are held. Exact fit-cue counts are checked by scene handle, actor and fit ID,
+including all stage reattachments. The final player checks cover the external
+policy removal route and two complete diagnostic holds. `-FirstPairs 1` repeats
+the first pair and those final checks without repeating the entire matrix.
+
+The runner preserves the observed camera and captures normal-speed motion;
+inspect framing before starting. If an idle orbit/pitch has made the frame
+unusable, reload the copied seed and return to QASmoke before repeating captures.
+Native state and fit counts do not establish rendered placement. Failed setup
+attempts retain their reports. The supplied form IDs were resolved through
+the local base master's ARMO/ARMA records and the measured fit table.
 
 `Run-HelmetVariants.ps1` exercises an explicit JSON array of `formId`, `editorId`
 and verified male `fit` IDs. It refuses Mark I. Use the local survey manifest and

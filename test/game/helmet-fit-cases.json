@@ -1,0 +1,22 @@
+[
+  {
+    "formId": "001E2B17",
+    "editorId": "Spacesuit_Constellation_Helmet_01",
+    "fit": "bafccd400b70"
+  },
+  {
+    "formId": "0003B424",
+    "editorId": "Spacesuit_Assault_Helmet_01_Cydonia",
+    "fit": "e2001f76ba3b"
+  },
+  {
+    "formId": "00026BF0",
+    "editorId": "Spacesuit_Miner_Helmet_Deimos",
+    "fit": "68f94d9ef0b6"
+  },
+  {
+    "formId": "002EDE9C",
+    "editorId": "Spacesuit_Constellation_Helmet_Broken_01",
+    "fit": "bc78f6cee2e0"
+  }
+]
