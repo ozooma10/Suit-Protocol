@@ -42,9 +42,6 @@ namespace SuitProtocol
     private:
         StarfieldRuntime m_runtime;
         Protocol m_protocol;
-        AnimationStyle m_style;
-        AnimationStyle m_automaticStyle;
-        double m_combatHoldSeconds{};
         VanillaPresentationObserver m_vanilla;
         MotionDeferralTracker m_motion;
         PlayerActivityTracker m_activity;

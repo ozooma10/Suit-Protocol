@@ -25,8 +25,11 @@ Equipped-helmet lookup is lazy and cached, including the no-helmet result.
 Equipment events, reconciliation, world reset, loading ticks, and the end of
 loading invalidate it. Normal idle frames do not walk inventory. The profiler's
 `helmetInventoryScan` zone counts/times actual scans so this can be checked live.
-Player 3D is still read afresh: appearance work can replace it without changing
-equipment. Hair maintenance already returns immediately when it has no work.
+Player 3D is read afresh each actor frame: appearance work can replace it without
+changing equipment. The shared `ActorFrame` retains that frame's root sample for
+availability, proxy and hair work, invalidating it around native scene/apparel
+changes and at every accepted scene event. It never retains a sample across
+frames. Hair maintenance returns immediately when it has no work.
 
 Presentation sampling reads the breathable-hide preference (B120B) and force-hide
 override (B120D) through the guarded accessor, then evaluates the last two AND

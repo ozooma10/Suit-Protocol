@@ -1,12 +1,11 @@
 #include "Integration/CompanionSession.h"
 #include "Integration/PresentationPersistence.h"
-#include "Core/AutomaticDeferral.h"
+#include "Integration/ActorFrame.h"
 
 namespace SuitProtocol
 {
     CompanionSession::CompanionSession(const Settings& settings, bool verified, RE::Actor* actor, bool automatic) :
-        m_runtime(settings, verified, actor), m_protocol(m_runtime, settings.protocol), m_style(settings.manualStyle),
-        m_automaticStyle(settings.automaticStyle), m_combatHoldSeconds(settings.combatUnsealHoldSeconds), m_automatic(automatic)
+        m_runtime(settings, verified, actor), m_protocol(m_runtime, settings.protocol), m_automatic(automatic)
     {}
 
     bool CompanionSession::Initialize(bool restoring)
@@ -24,6 +23,7 @@ namespace SuitProtocol
         std::uint32_t departureCell, FollowerState follower)
     {
         if (m_released) return;
+        ActorFrame frame{ m_runtime, m_protocol, m_activity, m_motion, nowSeconds, loading, animationAvailable };
         if (loading || !m_runtime.ActorLoaded()) {
             // Travel/loading and roster refreshes can temporarily hide the actor.
             // Preserve only the original arrival deadline; world replacement
@@ -45,7 +45,7 @@ namespace SuitProtocol
         m_unavailable = false;
         m_runtime.RefreshHelmetPresentation();
         if (!m_runtime.VanillaSealed()) return;
-        auto* actor = m_runtime.GetActor();
+        auto* actor = frame.Actor();
         if ((actor->IsDead() || !m_runtime.EquippedHelmetFitted()) && !m_cleanup.Requested())
             RequestRelease(CompanionReleaseReason::PresentationConflict);
         if (!m_runtime.CompanionPresentationAllowed() && !m_cleanup.Requested()) {
@@ -68,7 +68,7 @@ namespace SuitProtocol
             }
             return;
         }
-        const auto cell = actor->parentCell ? actor->parentCell->formID : 0;
+        const auto cell = frame.Cell();
         if (m_needsReconcile || cell != m_cell) {
             // A fresh world adopts its current policy without a fake arrival.
             // Travel within this session keeps the committed state so a changed
@@ -98,41 +98,28 @@ namespace SuitProtocol
                 .priority = Priority::Critical, .style = AnimationStyle::Instant });
             status = m_protocol.GetStatus();
         }
-        const auto blocker = m_runtime.TransitionBlocker(status.OwnedSceneHandle(), loading);
-        if (blocker && (status.active || status.helmetHoldSceneHandle)) m_protocol.Interrupt(*blocker);
+        const auto blocker = frame.CheckAvailability(status);
         DeferralReason deferral{ DeferralReason::None };
         if (m_automatic) {
-            m_activity.UpdateAutomatic(true, actor->combatController != nullptr, true, nowSeconds, m_combatHoldSeconds);
-            const auto& position = actor->data.location;
-            m_motion.Observe(nowSeconds, { position.x, position.y, position.z }, cell);
+            frame.ObserveActivity(true);
             // NPCs normally hide the whole suit indoors. While we hold that
             // prerequisite for the helmet props, use the actor's unmodified
             // breathable/hazard conditions, never the player's environment.
             const bool anticipate = departureCell && departureCell == cell;
-            if (anticipate != m_anticipatingDeparture) {
-                m_anticipatingDeparture = anticipate;
-                if (anticipate) m_protocol.Submit({ .target = TargetState::Sealed, .reason = RequestReason::AnticipatedExposure,
-                    .priority = Priority::MediumHigh, .style = m_automaticStyle });
-                // Keep vanilla's intent: only our overlay changed. Forgetting
-                // it manufactured a Decision edge on every release.
-                else m_protocol.CancelAnticipatedExposure();
+            if (UpdateActorAnticipation(m_runtime, m_protocol, m_anticipatingDeparture, anticipate)) {
                 REX::INFO("[Departure] companion {:08X} anticipation {}", ActorFormID(), anticipate ? "started" : "released");
             }
             const auto edge = anticipate ? VanillaEdge::None :
-                m_vanilla.Observe(m_protocol, m_runtime, m_automaticStyle, TargetFor(!m_runtime.CanHideHelmet()));
+                frame.ObserveVanilla(m_vanilla, TargetFor(!m_runtime.CanHideHelmet()));
             if (edge == VanillaEdge::Decision) REX::INFO("[Companion {:08X}] automatic environment -> {}", ActorFormID(),
                 m_runtime.CanHideHelmet() ? "UNSEALED" : "SEALED");
-            deferral = AutomaticDeferral(blocker, m_activity, m_motion, m_runtime, nowSeconds);
+            deferral = frame.AutomaticDeferral(blocker);
         }
         m_runtime.MaintainHelmetPresentation();
         m_runtime.TickProxyMaintenance(false);
         const auto pending = m_protocol.GetStatus().pending;
-        m_protocol.Tick(Context{ .nowSeconds = nowSeconds, .environment = environment,
-            .playerStable = !blocker, .inCombat = actor->combatController != nullptr,
-            .automaticUnsealHeld = m_activity.AutomaticUnsealHeld(nowSeconds),
-            .animationAvailable = animationAvailable, .deferral = deferral,
-            .automaticTransitionAfter = m_automatic && pending ? stagger.Until(cell, pending->target) : 0.0,
-            .dialogue = blocker == InterruptReason::Dialogue });
+        frame.TickProtocol(environment, blocker, deferral,
+            m_automatic && pending ? stagger.Until(cell, pending->target) : 0.0);
         m_runtime.TickHairVisibility(false);
     }
 
@@ -153,7 +140,7 @@ namespace SuitProtocol
             return;
         }
         m_protocol.Submit(Request{ .target = TargetFor(sealed), .reason = RequestReason::Manual,
-            .priority = Priority::High, .style = m_style });
+            .priority = Priority::High, .style = m_runtime.Live().manualStyle });
     }
 
     void CompanionSession::ArmCockpitArrival(std::uint32_t source, double nowSeconds)
@@ -181,9 +168,6 @@ namespace SuitProtocol
     {
         if (!settings.companionEnabled || settings.mode != BehaviorMode::Automatic || !settings.departureAnticipation)
             m_cockpitArrival.Reset();
-        m_style = settings.manualStyle;
-        m_automaticStyle = settings.automaticStyle;
-        m_combatHoldSeconds = settings.combatUnsealHoldSeconds;
         m_runtime.ApplySettings(settings);
         m_protocol.SetConfig(settings.protocol);
     }

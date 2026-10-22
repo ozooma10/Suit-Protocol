@@ -1,6 +1,7 @@
 #include "RuntimeService.h"
 #include "Integration/PapyrusDispatch.h"
 #include "Core/AutomaticDeferral.h"
+#include "Integration/ActorFrame.h"
 #include "Core/DiagnosticNames.h"
 
 #include "Integration/OSFEngineAPI.h"
@@ -225,33 +226,26 @@ namespace SuitProtocol
             FrameProfiler::Scope scope{ PerfZone::DrainCommands };
             DrainCommands(loading, commandEpoch);
         }
+        ActorFrame frame{ *m_runtime, *m_protocol, m_activity, m_motion, nowSeconds, loading, animationAvailable };
         {
             FrameProfiler::Scope scope{ PerfZone::ProxyMaintenance };
             m_runtime->TickProxyMaintenance(loading);
         }
 
         const bool automatic = m_settings.mode == BehaviorMode::Automatic;
+        if (frame.ObserveActivity(automatic)) {
+            REX::INFO("[Automatic] combat ended; automatic motion waits {:.2f}s", m_settings.combatUnsealHoldSeconds);
+        }
         if (loading) {
-            m_activity.Reset();
             ForgetVanillaDecision();
-        } else {
-            auto* player = RE::PlayerCharacter::GetSingleton();
-            UpdatePlayerActivity(player, nowSeconds);
-            if (player && automatic) {
-                const auto& location = player->data.location;
-                m_motion.Observe(nowSeconds, { location.x, location.y, location.z }, player->parentCell ? player->parentCell->formID : 0);
-            }
+            m_companionStagger.Reset();
         }
 
         auto status = m_protocol->GetStatus();
         std::optional<InterruptReason> blocker;
         {
             FrameProfiler::Scope scope{ PerfZone::AvailabilityCheck };
-            blocker = m_runtime->TransitionBlocker(status.OwnedSceneHandle(), loading);
-        }
-        if ((status.active || status.helmetHoldSceneHandle) && blocker) {
-            m_protocol->Interrupt(*blocker, false);
-            status = m_protocol->GetStatus();
+            blocker = frame.CheckAvailability(status);
         }
         if (m_protocolDiagnosticsFollowup && blocker != InterruptReason::Menu) {
             m_protocolDiagnosticsFollowup = false;
@@ -266,7 +260,7 @@ namespace SuitProtocol
         {
             FrameProfiler::Scope scope{ PerfZone::PolicyObservation };
             if (automatic && !loading && !m_anticipatingDeparture) {
-                ObserveVanillaPresentation(status);
+                ObserveVanillaPresentation(frame, status);
                 status = m_protocol->GetStatus();
             }
         }
@@ -279,22 +273,13 @@ namespace SuitProtocol
         LogDeferral(deferral, status.pending.has_value());
         {
             FrameProfiler::Scope scope{ PerfZone::ProtocolTick };
-            m_protocol->Tick(Context{
-                .nowSeconds = nowSeconds,
-                .environment = m_environmentClass,
-                .playerStable = !blocker,
-                .inCombat = m_activity.InCombat(),
-                .automaticUnsealHeld = m_activity.AutomaticUnsealHeld(nowSeconds),
-                .animationAvailable = animationAvailable,
-                .loading = loading,
-                .deferral = deferral,
-                .dialogue = blocker == InterruptReason::Dialogue
-            });
+            frame.TickProtocol(m_environmentClass, blocker, deferral);
         }
 #ifdef SUIT_PROTOCOL_TEST_HOOKS
         TickDepartureRaceTest(NowSeconds(), loading);
 #endif
-        if (const auto fallbacks = m_protocol->GetStatus().automaticFallbacks; fallbacks != m_loggedFallbacks) {
+        status = m_protocol->GetStatus();
+        if (const auto fallbacks = status.automaticFallbacks; fallbacks != m_loggedFallbacks) {
             REX::INFO("[Automatic] used the vanilla instant swap (deferral={}, total={})", EnumName(deferral, kDeferralNames), fallbacks);
             m_loggedFallbacks = fallbacks;
         }
@@ -303,11 +288,7 @@ namespace SuitProtocol
             m_runtime->TickHairVisibility(loading);
         }
 
-        if (loading) m_companionStagger.Reset();
-        else {
-            auto* player = RE::PlayerCharacter::GetSingleton();
-            m_companionStagger.Observe(nowSeconds, player && player->parentCell ? player->parentCell->formID : 0, m_protocol->GetStatus());
-        }
+        if (!loading) m_companionStagger.Observe(nowSeconds, frame.Cell(), status);
         // Exit Ship can arrive after the frame timestamp but before its command
         // is drained. Companion arrival windows use that event's time, so their
         // first observation must be sampled after the drain as well.
@@ -851,7 +832,8 @@ namespace SuitProtocol
         const auto* middle = player && player->currentProcess ? player->currentProcess->middleHigh : nullptr;
         auto* ui = RE::UI::GetSingleton();
         const bool seated = middle && (middle->currentFurniture || middle->occupiedFurniture);
-        if (!seated || !ui || !ui->IsMenuOpen("TakeoffMenu")) {
+        static const RE::BSFixedString takeoffMenu{ "TakeoffMenu" };
+        if (!seated || !ui || !ui->IsMenuOpen(takeoffMenu)) {
             clearSample();
             return;
         }
@@ -871,29 +853,13 @@ namespace SuitProtocol
         const bool active = m_settings.mode == BehaviorMode::Automatic && m_settings.departureAnticipation &&
             (m_departure.Active(nowSeconds) || m_airlock.Active(nowSeconds) ||
                 m_cockpitTransit.Waiting(m_evidence.Identity().cellFormID, nowSeconds));
-        if (active == m_anticipatingDeparture) return;
-        m_anticipatingDeparture = active;
-        if (active) m_protocol->Submit({ .target = TargetState::Sealed, .reason = RequestReason::AnticipatedExposure,
-            .priority = Priority::MediumHigh, .style = m_settings.automaticStyle });
-        // Releasing anticipation changes our overlay, never vanilla's own
-        // intent. Forgetting it here fabricated a Decision edge, which wiped a
-        // deliberate player choice and defeated the Reasserted suppression.
-        else m_protocol->CancelAnticipatedExposure();
+        if (!UpdateActorAnticipation(*m_runtime, *m_protocol, m_anticipatingDeparture, active)) return;
         REX::INFO("[Departure] player anticipation {}", active ? "started" : "released");
-    }
-
-    void RuntimeService::UpdatePlayerActivity(RE::PlayerCharacter* player, double nowSeconds)
-    {
-        const double holdSeconds = std::max(0.0, static_cast<double>(m_settings.combatUnsealHoldSeconds));
-        if (m_activity.UpdateAutomatic(player != nullptr, player && player->combatController,
-                m_settings.mode == BehaviorMode::Automatic, nowSeconds, holdSeconds)) {
-            REX::INFO("[Automatic] combat ended; automatic motion waits {:.2f}s", holdSeconds);
-        }
     }
 
     // Automatic mode's trigger: vanilla's preference plus environment rules, performed as
     // motion. Also supplies the weakest breathable evidence.
-    void RuntimeService::ObserveVanillaPresentation(const Status& status)
+    void RuntimeService::ObserveVanillaPresentation(ActorFrame& frame, const Status& status)
     {
         if (status.active) return; // Scene cues own visibility during motion.
         const auto policy = m_runtime->VanillaSealed();
@@ -905,7 +871,7 @@ namespace SuitProtocol
             REX::INFO("[Policy] reconciled vanilla hide state supplied breathable evidence");
         }
 
-        const auto edge = m_vanilla.Observe(*m_protocol, *m_runtime, m_settings.automaticStyle, observed);
+        const auto edge = frame.ObserveVanilla(m_vanilla, observed);
         if (edge == VanillaEdge::None) return;
         m_confirmEnvironmentFromAdoption = false;
         m_evidence.SetVanillaBreathableEvidence(!IsSealed(observed));

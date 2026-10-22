@@ -26,6 +26,8 @@
 
 namespace SuitProtocol
 {
+    class ActorFrame;
+
     // Owns the protocol and runs it once per engine frame. Producers on any
     // thread enqueue commands; all engine work happens in Tick.
     class RuntimeService final :
@@ -167,8 +169,7 @@ namespace SuitProtocol
         void PollFollower(double nowSeconds);
         void TickCompanion(double nowSeconds, bool loading, bool animationAvailable);
         void ExecuteReconciliation(ReconcileOrigin origin);
-        void UpdatePlayerActivity(RE::PlayerCharacter* player, double nowSeconds);
-        void ObserveVanillaPresentation(const Status& status);
+        void ObserveVanillaPresentation(ActorFrame& frame, const Status& status);
         void ForgetVanillaDecision();
         DeferralReason ReadAutomaticDeferral(std::optional<InterruptReason> blocker, double nowSeconds);
         void LogDeferral(DeferralReason deferral, bool pending);

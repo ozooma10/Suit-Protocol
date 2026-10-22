@@ -436,10 +436,12 @@ namespace SuitProtocol
         std::int32_t handle{};
         m_appearanceSceneProp.reset();
         m_sceneOwnership.BeginStart();
+        m_frameRoot.reset();
         {
             FrameProfiler::Scope scope{ PerfZone::SceneStart };
             handle = osf->StartScene(actors, 1, scene, options);
         }
+        m_frameRoot.reset();
         m_sceneOwnership.EndStart(handle);
         REX::INFO("[Runtime] OSF scene '{}' -> handle {:#010x} actor={:08X}", scene, handle, actor->formID);
         return handle;
@@ -454,6 +456,7 @@ namespace SuitProtocol
     void StarfieldRuntime::OnHelmetSceneEvent(const OSF::API::OSFSceneEvent& event)
     {
         if (!AcceptsSceneEvent(event)) return;
+        m_frameRoot.reset(); // Native scene work may rebuild apparel synchronously.
         if (event.eventType == OSF::API::SceneEventType::kSceneEnd) {
             ResetHelmetSceneAppearance();
             return;
@@ -508,7 +511,9 @@ namespace SuitProtocol
     {
         if (!m_osf || !handle) return;
         FrameProfiler::Scope scope{ PerfZone::SceneStop };
+        m_frameRoot.reset();
         m_osf->StopScene(handle);
+        m_frameRoot.reset();
         if (m_sceneOwnership.Owns(handle)) ResetHelmetSceneAppearance();
     }
 
@@ -763,13 +768,15 @@ namespace SuitProtocol
 
     const HelmetModelFit* StarfieldRuntime::ResolveEquippedModelFit() const
     {
-        if (m_equippedModelFit) return *m_equippedModelFit;
         const auto* helmet = ResolveEquippedHelmet();
         const auto* actor = GetActor();
         const auto* npc = actor ? actor->GetNPC() : nullptr;
         // An unavailable NPC may become ready without an equipment event. Retry
         // then, but retain completed misses just like the inventory cache does.
         if (!helmet || !npc) return nullptr;
+        const bool female = npc->IsFemale();
+        if (m_equippedModelFit && female == m_equippedModelFemale) return *m_equippedModelFit;
+        m_equippedModelFemale = female;
         m_equippedModelFit = nullptr;
         if (!ResolveProfile(helmet->formID).SupportsProxy()) return nullptr;
         const char* ground = helmet->worldModels[0].model.c_str();
@@ -782,7 +789,7 @@ namespace SuitProtocol
         for (const auto& entry : helmet->modelArray) {
             const auto* addon = entry.armorAddon;
             if (!addon) continue;
-            const auto* model = ResolveHelmetWornModel(addon, npc->IsFemale());
+            const auto* model = ResolveHelmetWornModel(addon, female);
             const char* worn = model ? model->model.c_str() : nullptr;
             const auto* candidate = worn ? FindHelmetModelFit(ground, worn) : nullptr;
             if (!candidate) continue;
@@ -795,11 +802,13 @@ namespace SuitProtocol
 
     RE::NiPointer<RE::NiAVObject> StarfieldRuntime::ResolveActorRoot() const
     {
+        if (m_samplingFrame && m_frameRoot) return *m_frameRoot;
         RE::NiPointer<RE::NiAVObject> root;
         if (auto* actor = GetActor()) {
             const auto loaded = actor->loadedData.LockRead();
             if (*loaded) root = (*loaded)->data3D;
         }
+        if (m_samplingFrame) m_frameRoot = root;
         return root;
     }
 
@@ -891,6 +900,7 @@ namespace SuitProtocol
         const bool preferenceChanged = values.hideInBreathable != m_presentationValues.hideInBreathable;
         const bool forceChanged = values.forceHide != m_presentationValues.forceHide;
         const bool suitChanged = m_actor && values.showSuit != m_presentationValues.showSuit;
+        if (preferenceChanged || forceChanged || suitChanged) m_frameRoot.reset();
         // AV readback is not a rendered handoff. Refresh native worn apparel at
         // the same cue as the prop, including restoration when the session ends.
         m_apparelRefreshPending |= m_actor && (preferenceChanged || forceChanged || suitChanged || m_lastVisualSealed != sealed);
@@ -901,12 +911,16 @@ namespace SuitProtocol
         if (suitChanged) {
             actor->SetActorValue(*m_showSuitAV, values.showSuit ? 1.0F : 0.0F);
         }
+        if (preferenceChanged || forceChanged || suitChanged) m_frameRoot.reset();
         m_presentationValues = values;
         PresentationPersistence::Publish(ActorFormID(), m_presentation.Snapshot(), m_presentationEpoch);
         m_observedVisualSealed = ObservedSealed();
         const bool changed = std::exchange(m_lastVisualSealed, sealed) != sealed;
         if (changed) REX::DEBUG("[Runtime] helmet presentation -> {}", SealedName(sealed));
-        if (m_apparelRefreshPending && RefreshCompanionApparel(*actor)) m_apparelRefreshPending = false;
+        if (m_apparelRefreshPending) {
+            if (RefreshCompanionApparel(*actor)) m_apparelRefreshPending = false;
+            m_frameRoot.reset();
+        }
         // Reapply a fade the actor-value handoff may have re-keyed synchronously.
         if ((changed || preferenceChanged || forceChanged) && m_hairVisibility.Alpha() < 1.0F) TickHairVisibility(false);
     }

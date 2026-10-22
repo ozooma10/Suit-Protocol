@@ -41,6 +41,7 @@ namespace SuitProtocol
 
         bool Initialize();
         void ApplySettings(const LiveSettings& live);
+        const LiveSettings& Live() const { return m_settings; }
 
         // OSF Animation.
         bool AnimationAvailable() { return SceneAPI() != nullptr; }
@@ -71,7 +72,7 @@ namespace SuitProtocol
         void LogEnvironmentDiagnostics(const EnvironmentProbe& probe) const;
 
         // Equipped helmet. Cached until equipment events or world/load changes invalidate it.
-        void InvalidateEquippedHelmet() { m_equippedHelmet.reset(); m_equippedModelFit.reset(); }
+        void InvalidateEquippedHelmet() { m_equippedHelmet.reset(); m_equippedModelFit.reset(); m_frameRoot.reset(); }
         bool HasEquippedHelmet() const { return ResolveEquippedHelmet(); }
         std::uint32_t EquippedHelmetForm() const;
         // Automatic motion plays only for helmets with a fitted profile.
@@ -100,6 +101,7 @@ namespace SuitProtocol
         void LogHelmetDiagnostics() const;
 
     private:
+        friend class ActorFrame;
         DepartureDestination ClassifyDepartureReference(RE::TESObjectREFR* reference) const;
         EnvironmentClass ClassifyExteriorReference(RE::TESObjectREFR* reference, RE::TESObjectCELL* cell) const;
         bool ObservedSealed() const;
@@ -187,6 +189,9 @@ namespace SuitProtocol
         // Engaged nullptr means a completed scan found no helmet.
         mutable std::optional<RE::TESObjectARMO*> m_equippedHelmet;
         mutable std::optional<const HelmetModelFit*> m_equippedModelFit;
+        mutable bool m_equippedModelFemale{};
+        bool m_samplingFrame{};
+        mutable std::optional<RE::NiPointer<RE::NiAVObject>> m_frameRoot;
         mutable RE::BSTSmartPointer<RE::TBO_InstanceData> m_equippedHelmetInstance;
         RE::BSTSmartPointer<RE::TBO_InstanceData> m_proxyHelmetInstance;
         SceneOwnership m_sceneOwnership;

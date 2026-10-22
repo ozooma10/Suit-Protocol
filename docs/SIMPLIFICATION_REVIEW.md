@@ -27,6 +27,13 @@ The original findings below are retained as the review baseline.
   one post-queue timestamp. Private fixture commands, state, native actions and
   Papyrus bindings now live in `RuntimeServiceTestHooks.*`. Core tests and both
   production and test-hook DLL builds pass; production configuration is restored.
+- A3/B2/B3: share per-actor activity, interruption, policy observation, anticipation
+  and protocol context in `ActorFrame`, while retaining player/companion phase
+  ordering. Scope root samples to a frame and invalidate around native mutations;
+  sample actor/cell once and reuse the final status for stagger/fallback reporting.
+  Companion settings now come from its runtime. Model-fit caching also recognizes
+  sex changes. Production DLL and core suite pass; rendered behavior remains a
+  live acceptance check.
 
 Remaining review items are still pending. Measurement-dependent and API-policy
 items will receive an explicit disposition rather than an unsupported claim of
