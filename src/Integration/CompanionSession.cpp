@@ -98,7 +98,7 @@ namespace SuitProtocol
                 .priority = Priority::Critical, .style = AnimationStyle::Instant });
             status = m_protocol.GetStatus();
         }
-        const auto blocker = m_runtime.TransitionBlocker(status.OwnedSceneHandle());
+        const auto blocker = m_runtime.TransitionBlocker(status.OwnedSceneHandle(), loading);
         if (blocker && (status.active || status.helmetHoldSceneHandle)) m_protocol.Interrupt(*blocker);
         DeferralReason deferral{ DeferralReason::None };
         if (m_automatic) {

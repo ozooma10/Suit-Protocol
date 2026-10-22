@@ -132,10 +132,10 @@ namespace SuitProtocol
             return formID ? RE::TESForm::LookupByID<T>(formID) : nullptr;
         }
 
-        bool IsMenuOpen(const char* name)
+        bool IsMenuOpen(const RE::BSFixedString& name)
         {
             auto* ui = RE::UI::GetSingleton();
-            return ui && ui->IsMenuOpen(RE::BSFixedString(name));
+            return ui && ui->IsMenuOpen(name);
         }
 
         const char* FormEditorID(const RE::TESForm* form)
@@ -533,13 +533,20 @@ namespace SuitProtocol
 
     bool StarfieldRuntime::IsLoading() const
     {
-        return EngineMutationBlocked() || !GetActor() || IsMenuOpen("LoadingMenu");
+        static const RE::BSFixedString loadingMenu{ "LoadingMenu" };
+        return EngineMutationBlocked() || !GetActor() || IsMenuOpen(loadingMenu);
+    }
+
+    const OSF::API::OSFEngineAPI* StarfieldRuntime::EngineAPI() const
+    {
+        if (!m_engine) m_engine = OSF::API::RequestEngineAPI();
+        return m_engine;
     }
 
     float StarfieldRuntime::SceneSpeed(std::int32_t handle) const
     {
         auto* actor = GetActor();
-        const auto* engine = OSF::API::RequestEngineAPI();
+        const auto* engine = EngineAPI();
         if (EngineMutationBlocked() || !handle || !actor || !m_osf || !engine ||
             m_osf->GetSceneForActor(actor) != handle) return -1.0F;
         return engine->GetSceneSpeed(handle);
@@ -547,7 +554,7 @@ namespace SuitProtocol
 
     bool StarfieldRuntime::SetSceneSpeed(std::int32_t handle, float speed)
     {
-        const auto* engine = OSF::API::RequestEngineAPI();
+        const auto* engine = EngineAPI();
         if (!engine || SceneSpeed(handle) < 0.0F || !engine->SetSceneSpeed(handle, speed)) return false;
         REX::INFO("[DialogueHold {:08X}] scene={} speed={:.3f}", ActorFormID(), handle, speed);
         return true;
@@ -555,13 +562,20 @@ namespace SuitProtocol
 
     std::optional<InterruptReason> StarfieldRuntime::TransitionBlocker(std::int32_t ownSceneHandle)
     {
+        return TransitionBlocker(ownSceneHandle, IsLoading());
+    }
+
+    std::optional<InterruptReason> StarfieldRuntime::TransitionBlocker(std::int32_t ownSceneHandle, bool loading)
+    {
+        static const RE::BSFixedString faderMenu{ "FaderMenu" }, console{ "Console" },
+            photoModeMenu{ "PhotoModeMenu" }, dialogueMenu{ "DialogueMenu" };
         auto* actor = GetActor();
         // Door travel uses FaderMenu while the old cell can still be current.
         // Treat that interval as unavailable for presentation, without treating
         // a screen fade as a world reset or dropping the committed helmet state.
-        if (!actor || IsLoading() || IsMenuOpen("FaderMenu") || !ResolveActorRoot()) return InterruptReason::Loading;
+        if (!actor || loading || EngineMutationBlocked() || IsMenuOpen(faderMenu) || !ResolveActorRoot()) return InterruptReason::Loading;
         auto* main = RE::Main::GetSingleton();
-        if ((main && main->isGameMenuPaused) || IsMenuOpen("Console") || IsMenuOpen("PhotoModeMenu")) return InterruptReason::Menu;
+        if ((main && main->isGameMenuPaused) || IsMenuOpen(console) || IsMenuOpen(photoModeMenu)) return InterruptReason::Menu;
         if (actor->IsDead()) return InterruptReason::ExternalScene;
         if (actor->combatController) return InterruptReason::Combat;
 
@@ -579,7 +593,7 @@ namespace SuitProtocol
         }
         // Dialogue may retain an existing held pose. Hard blockers must win
         // when they overlap it, including combat, weapon draw and furniture.
-        if (IsMenuOpen("DialogueMenu") || process->high->dialoguewithPlayer) return InterruptReason::Dialogue;
+        if (IsMenuOpen(dialogueMenu) || process->high->dialoguewithPlayer) return InterruptReason::Dialogue;
         return std::nullopt;
     }
 
@@ -761,16 +775,20 @@ namespace SuitProtocol
         const auto* helmet = ResolveEquippedHelmet();
         if (!helmet) return false;
         const auto it = m_resolvedProfiles.find(helmet->formID);
-        return HasFittedProfile(helmet->formID, it != m_resolvedProfiles.end() ? it->second : nullptr,
-            ResolveEquippedModelFit() != nullptr);
+        if (it != m_resolvedProfiles.end()) return it->second->SupportsProxy();
+        return helmet->formID == kDefaultProfileFittedHelmet || ResolveEquippedModelFit() != nullptr;
     }
 
     const HelmetModelFit* StarfieldRuntime::ResolveEquippedModelFit() const
     {
+        if (m_equippedModelFit) return *m_equippedModelFit;
         const auto* helmet = ResolveEquippedHelmet();
         const auto* actor = GetActor();
         const auto* npc = actor ? actor->GetNPC() : nullptr;
+        // An unavailable NPC may become ready without an equipment event. Retry
+        // then, but retain completed misses just like the inventory cache does.
         if (!helmet || !npc) return nullptr;
+        m_equippedModelFit = nullptr;
         if (!ResolveProfile(helmet->formID).SupportsProxy()) return nullptr;
         const char* ground = helmet->worldModels[0].model.c_str();
         if (!ground) return nullptr;
@@ -789,6 +807,7 @@ namespace SuitProtocol
             if (fit) return nullptr; // Multiple matching addons are ambiguous.
             fit = candidate;
         }
+        m_equippedModelFit = fit;
         return fit;
     }
 
@@ -918,7 +937,7 @@ namespace SuitProtocol
     {
         if (!m_hairVisibility.HasWork() || EngineMutationBlocked()) return;
         FrameProfiler::Scope scope{ PerfZone::HairUpdate };
-        if (loading || IsLoading()) {
+        if (loading) {
             m_hairVisibility.ResetForLoad();
             return;
         }
@@ -930,6 +949,7 @@ namespace SuitProtocol
 
     void StarfieldRuntime::LoadHelmetProfiles()
     {
+        m_equippedModelFit.reset();
         m_resolvedProfiles.clear();
         if (!m_settings.helmetProxyEnabled) {
             REX::INFO("[Proxy] helmet proxy support disabled by settings");
@@ -955,6 +975,7 @@ namespace SuitProtocol
 
     void StarfieldRuntime::ResolveHelmetProfiles()
     {
+        m_equippedModelFit.reset();
         m_resolvedProfiles.clear();
         for (const auto& profile : m_profiles.Profiles()) {
             const auto formID = ResolveProfileForm(profile.form);

@@ -109,9 +109,14 @@ namespace SuitProtocol
 
         bool ReadForeignKeys(std::uint32_t geometry, std::uint64_t& keys)
         {
+            const auto& n = Resolve();
+            std::uintptr_t storage{}, data{};
+            std::uint32_t row{};
             std::uint32_t low{}, high{};
-            if (!ReadGeometryU32(geometry, kGeometryForeignKeysColumn, 8, 0, low) ||
-                !ReadGeometryU32(geometry, kGeometryForeignKeysColumn, 8, 4, high)) return false;
+            if (!Storage(n.geometryStorage, n.geometryVtable, storage) ||
+                !Row(storage, kGeometryForeignKeysColumn, geometry, kGeometryCapacity, data, row)) return false;
+            const auto address = data + static_cast<std::uintptr_t>(row) * 8;
+            if (!Read::U32(address, low) || !Read::U32(address + 4, high)) return false;
             keys = (static_cast<std::uint64_t>(high) << 32) | low;
             return true;
         }

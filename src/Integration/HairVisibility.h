@@ -33,8 +33,9 @@ namespace SuitProtocol
         void Advance();
         bool NativelyHidden(const RE::NiPointer<RE::NiAVObject>& object) const;
         void Restore();
+        void Forget();
         void ReadHairModels(RE::TESNPC* npc);
-        void MatchTargets(RE::NiAVObject* face, std::vector<RE::NiPointer<RE::NiAVObject>> objects);
+        void MatchTargets(RE::NiAVObject* face);
 
         HairModelFade m_fade;
         float m_from{ 1.0F };
@@ -48,6 +49,8 @@ namespace SuitProtocol
         bool m_readModels{};
         bool m_reportedMatch{};
         RE::NiPointer<RE::NiAVObject> m_root;
+        RE::NiPointer<RE::NiAVObject> m_face;
+        std::vector<RE::NiPointer<RE::NiAVObject>> m_snapshot;
         std::vector<RE::NiPointer<RE::NiAVObject>> m_objects; // Facegen snapshot the targets came from.
         std::vector<RE::NiPointer<RE::NiAVObject>> m_targets;
         std::vector<std::string> m_modelStems;

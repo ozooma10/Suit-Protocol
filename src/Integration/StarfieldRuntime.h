@@ -12,6 +12,8 @@
 
 #include <chrono>
 
+namespace OSF::API { struct OSFEngineAPI; }
+
 namespace SuitProtocol
 {
     // Quit and reset tear the world down under us; no engine write may start then.
@@ -56,6 +58,7 @@ namespace SuitProtocol
         bool IsLoading() const;
         // Why the bound actor cannot start or continue helmet motion now; nullopt when free.
         std::optional<InterruptReason> TransitionBlocker(std::int32_t ownSceneHandle);
+        std::optional<InterruptReason> TransitionBlocker(std::int32_t ownSceneHandle, bool loading);
         // Swimming and scripted-scene deferrals from the actor's own flag word.
         DeferralReason ReadBodyDeferral() const;
         EnvironmentIdentity ReadEnvironmentIdentity() const;
@@ -68,7 +71,7 @@ namespace SuitProtocol
         void LogEnvironmentDiagnostics(const EnvironmentProbe& probe) const;
 
         // Equipped helmet. Cached until equipment events or world/load changes invalidate it.
-        void InvalidateEquippedHelmet() { m_equippedHelmet.reset(); }
+        void InvalidateEquippedHelmet() { m_equippedHelmet.reset(); m_equippedModelFit.reset(); }
         bool HasEquippedHelmet() const { return ResolveEquippedHelmet(); }
         std::uint32_t EquippedHelmetForm() const;
         // Automatic motion plays only for helmets with a fitted profile.
@@ -112,6 +115,7 @@ namespace SuitProtocol
         enum class StowHandoffPhase { Inactive, Pending, Active };
 
         OSF::API::IOSFSceneAPI* SceneAPI(); // Null until OSF Animation is ready.
+        const OSF::API::OSFEngineAPI* EngineAPI() const;
         std::int32_t StartActorScene(const char* scene);
         RE::ActorValueInfo* ResolveHideHelmetActorValue() const;
         // A hide value, or nullopt when the read faulted because the engine was rebuilding its cache.
@@ -147,6 +151,7 @@ namespace SuitProtocol
         RE::NiPointer<RE::Actor> m_actor;
         bool m_gameVersionVerified{};
         OSF::API::IOSFSceneAPI* m_osf{};
+        mutable const OSF::API::OSFEngineAPI* m_engine{};
 
         // Vanilla forms, all present after a successful Initialize.
         RE::ActorValueInfo* m_hideHelmetAV{};
@@ -179,6 +184,7 @@ namespace SuitProtocol
         mutable std::uint32_t m_hideValueFaults{};
         // Engaged nullptr means a completed scan found no helmet.
         mutable std::optional<RE::TESObjectARMO*> m_equippedHelmet;
+        mutable std::optional<const HelmetModelFit*> m_equippedModelFit;
         mutable RE::BSTSmartPointer<RE::TBO_InstanceData> m_equippedHelmetInstance;
         RE::BSTSmartPointer<RE::TBO_InstanceData> m_proxyHelmetInstance;
         SceneOwnership m_sceneOwnership;

@@ -77,8 +77,15 @@ namespace SuitProtocol
     void HairVisibility::Restore()
     {
         m_fade.Restore();
+        Forget();
+    }
+
+    void HairVisibility::Forget()
+    {
         m_targets.clear();
         m_objects.clear();
+        m_snapshot.clear();
+        m_face.reset();
         m_root.reset();
     }
 
@@ -87,9 +94,7 @@ namespace SuitProtocol
         ResetForLoad();
         if (retiredWorld) m_fade.Discard();
         else m_fade.Restore();
-        m_targets.clear();
-        m_objects.clear();
-        m_root.reset();
+        Forget();
         m_resetPending = false;
     }
 
@@ -127,17 +132,17 @@ namespace SuitProtocol
         }
     }
 
-    void HairVisibility::MatchTargets(RE::NiAVObject* face, std::vector<RE::NiPointer<RE::NiAVObject>> objects)
+    void HairVisibility::MatchTargets(RE::NiAVObject* face)
     {
         FrameProfiler::Scope scope{ PerfZone::HairMatch };
         m_targets.clear();
-        for (const auto& object : objects) {
+        for (const auto& object : m_snapshot) {
             const char* name = object.get() != face ? object->name.c_str() : nullptr;
             if (!name) continue;
             const auto matches = [&](const auto& stem) { return IsScalpHairGeometry(name, stem); };
             if (IsScalpHairGeometry(name) || std::ranges::any_of(m_modelStems, matches)) m_targets.push_back(object);
         }
-        m_objects = std::move(objects);
+        m_objects.swap(m_snapshot);
         // Replaced scalp geometry: re-key old objects home; Tick rebinds the current ones.
         m_fade.Restore();
         if (m_reportedMatch || m_targets.empty()) return;
@@ -152,9 +157,7 @@ namespace SuitProtocol
         // reset. A failed load may reuse the old root; a new world retires it.
         if (std::exchange(m_resetPending, false) && root != m_root) {
             m_fade.Discard(); // Releases only our renderer Model row.
-            m_targets.clear();
-            m_objects.clear();
-            m_root.reset();
+            Forget();
         }
         if (!Fading()) {
             Restore();
@@ -171,17 +174,19 @@ namespace SuitProtocol
             m_objects.clear(); // Retry matching if head-part data arrived late.
         }
 
-        RE::NiAVObject* face{};
         {
             FrameProfiler::Scope scope{ PerfZone::HairLookup };
-            face = m_root->GetObjectByName(RE::BSFixedString("BSFaceGenNiNodeSkinned"));
+            static const RE::BSFixedString faceName{ "BSFaceGenNiNodeSkinned" };
+            // Appearance edits may replace facegen under the same actor root.
+            if (m_face && !OSF::RE::IsInSubtree(m_face.get(), m_root.get())) m_face.reset();
+            if (!m_face) m_face.reset(m_root->GetObjectByName(faceName));
         }
-        std::vector<RE::NiPointer<RE::NiAVObject>> objects;
         {
             FrameProfiler::Scope scope{ PerfZone::HairSnapshot };
-            if (!face || !OSF::RE::CollectObjects(face, objects)) return;
+            if (!m_face || !OSF::RE::CollectObjects(m_face.get(), m_snapshot)) return;
         }
-        if (objects != m_objects) MatchTargets(face, std::move(objects));
+        if (m_snapshot != m_objects) MatchTargets(m_face.get());
+        m_snapshot.clear(); // Keep capacity, release stale scene objects.
 
         // Restoring natively hidden hair is invisible: finish immediately.
         const bool hidden = m_target >= 1.0F && m_alpha < 1.0F && !m_targets.empty() &&

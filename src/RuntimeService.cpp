@@ -266,7 +266,7 @@ namespace SuitProtocol
         std::optional<InterruptReason> blocker;
         {
             FrameProfiler::Scope scope{ PerfZone::AvailabilityCheck };
-            blocker = m_runtime->TransitionBlocker(status.OwnedSceneHandle());
+            blocker = m_runtime->TransitionBlocker(status.OwnedSceneHandle(), loading);
         }
         if ((status.active || status.helmetHoldSceneHandle) && blocker) {
             m_protocol->Interrupt(*blocker, false);
