@@ -1,5 +1,32 @@
 # Ship exit checks
 
+## Current deployment: recovery and ship regression (2026-10-21, 21:58 EDT)
+
+The settled cleanup fix and preceding offline departure/arrival fixes are now
+deployed locally. All 160 core groups pass in the production configuration.
+Two fixed-candidate private runs completed 54 passing background assertions:
+recovery/cleanup/save-load, companion lifecycle, cockpit idle/Get Up and exposed
+exit, waiting companions, wall/pass-by/no-aim geometry, and breathable/docked
+hatch travel with reload. The second run includes the Razorleaf layout.
+Failed setup and scripted-trajectory attempts remain in the evidence; corrected
+checks passed before deployment. Exact activation-ray and failed-scene orderings
+remain engine-free regression coverage, with general live departure coverage.
+
+Production DLL SHA-256:
+`696F3E71644CB3A9D4A3E08D8FEFE2F3B7A34FB44DAD5A592DB6BCDADC8DD11D`.
+`suit_test_hooks=false`; cockpit, companion-delay and trajectory test markers
+are absent. The normal DLL and matching symbols were backed up, copied and
+hash-verified under the shared runner lock with Starfield closed. Other mod
+files, the Default profile's modlist/settings, and original save/cosave hashes
+are unchanged. Both owned games exited normally with code zero and all eight
+registered temporary MO2 directories were removed. Receipt:
+`build/local-deployment/20261021-215842-ship-recovery/deployment.json`.
+Default currently has Suit Protocol disabled; deployment updates its files.
+
+This qualifies native state and scripted background geometry on the recorded
+builds. Natural movement/controller feel, every rendered animation frame,
+broader hull/station coverage and natural long-loading behavior remain separate.
+
 The existing approach path passed background acceptance at the landed Frontier
 on 2026-10-21. No ship-specific production change was needed for this hatch:
 its actual teleport destination is readable, and the existing clearance and
@@ -395,7 +422,7 @@ arrival was at 13:53:18.290. The inspected post-fade capture shows the bareheade
 player and the Eye station HUD. Normal shutdown returned zero and all four
 temporary MO2 directories were removed.
 
-### Current local deployment
+### Earlier local deployment (13:53 EDT)
 
 At 13:53 EDT the normal DLL and symbols were backed up, copied and hash-verified
 in the configured MO2 Suit Protocol mod. The unchanged setting schema was also
