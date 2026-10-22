@@ -144,6 +144,13 @@ Scene IDs are no longer configurable; old scene-setting keys are ignored and
 reported at startup. The legacy `Quick` API value remains an alias for full timing.
 See [model alignment](docs/HELMET_MODEL_ALIGNMENT.md) for coverage and limitations.
 
+The current [hip placement candidate](docs/HELMET_HIP_PLACEMENT.md) tucks the
+helmet against the rear-right belt with slight suit overlap. Pickup and release
+meet the same resting pose, and release transfers the actual visible prop pose
+before a small settle. Upgrading also requires the new default profile values;
+ordinary deployment preserves the installed profile. Fresh visual acceptance
+of this placement and motion is pending.
+
 For live fitting, opt into
 `proxy.profilesHotReload` in `settings.json`; it is off by default to avoid
 periodic file reads during play. Matched helmet clones retain the equipped

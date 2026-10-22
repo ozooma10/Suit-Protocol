@@ -79,4 +79,23 @@ namespace SuitProtocol
         }
         return result;
     }
+
+    std::optional<ModelPlacement> RelativeHelmetPlacement(const ModelPlacement& world, const ModelPlacement& parent) noexcept
+    {
+        if (!std::isfinite(parent.scale) || parent.scale <= 0.0001F) return std::nullopt;
+        ModelPlacement local{ {}, {}, world.scale / parent.scale };
+        if (!std::isfinite(local.scale) || local.scale <= 0.0001F) return std::nullopt;
+        for (std::size_t row = 0; row < 3; ++row) {
+            for (std::size_t col = 0; col < 3; ++col) {
+                for (std::size_t k = 0; k < 3; ++k) {
+                    local.rotation[row * 3 + col] += parent.rotation[k * 3 + row] * world.rotation[k * 3 + col];
+                }
+                if (!std::isfinite(local.rotation[row * 3 + col])) return std::nullopt;
+                local.translation[row] += parent.rotation[col * 3 + row] * (world.translation[col] - parent.translation[col]);
+            }
+            local.translation[row] /= parent.scale;
+            if (!std::isfinite(local.translation[row])) return std::nullopt;
+        }
+        return local;
+    }
 }

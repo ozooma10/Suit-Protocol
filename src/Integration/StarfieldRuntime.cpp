@@ -204,27 +204,42 @@ namespace SuitProtocol
             return slots;
         }
 
-        void ApplyTransform(RE::NiAVObject& object, const ProxyAttachment& attachment, const HelmetModelFit* fit)
+        ModelPlacement PlacementFromTransform(const RE::NiTransform& transform)
         {
-            const auto placement = AlignHelmetPlacement(attachment, fit);
+            const auto& r = transform.rotate;
+            const auto& t = transform.translate;
+            // Engine storage is transposed relative to column-vector math.
+            // Read it with the exact inverse mapping of TransformFromPlacement.
+            return { { r[0].x, r[1].x, r[2].x, r[0].y, r[1].y, r[2].y, r[0].z, r[1].z, r[2].z },
+                { t.x, t.y, t.z }, transform.scale };
+        }
+
+        RE::NiTransform TransformFromPlacement(const ModelPlacement& placement)
+        {
+            RE::NiTransform transform;
             const auto& r = placement.rotation;
-            object.local.translate = { placement.translation[0], placement.translation[1], placement.translation[2] };
+            transform.translate = { placement.translation[0], placement.translation[1], placement.translation[2] };
             // Compose in authored column-vector space first, then transpose
             // once for the engine (same convention as OSF's PropService).
             // The authored/engine transpose was validated in game 2026-07-30.
-            object.local.rotate = RE::NiMatrix3{
+            transform.rotate = RE::NiMatrix3{
                 r[0], r[3], r[6], 0.0F, r[1], r[4], r[7], 0.0F, r[2], r[5], r[8], 0.0F
             };
-            object.local.scale = placement.scale;
+            transform.scale = placement.scale;
+            return transform;
         }
 
-        ProxyAttachment InterpolateAttachment(const ProxyAttachment& from, const ProxyAttachment& to, float t)
+        void ApplyTransform(RE::NiAVObject& object, const ProxyAttachment& attachment, const HelmetModelFit* fit)
         {
-            ProxyAttachment result = from;
-            for (std::size_t i = 0; i < result.position.size(); ++i) {
-                result.position[i] = std::lerp(from.position[i], to.position[i], t);
-                result.rotation[i] = from.rotation[i] + std::remainder(to.rotation[i] - from.rotation[i], 360.0F) * t;
-            }
+            object.local = TransformFromPlacement(AlignHelmetPlacement(attachment, fit));
+        }
+
+        RE::NiTransform InterpolateTransform(const RE::NiTransform& from, const RE::NiTransform& to, float t)
+        {
+            RE::NiTransform result;
+            result.translate = from.translate * (1.0F - t) + to.translate * t;
+            RE::NiQuaternion::Slerp(RE::NiQuaternion{ from.rotate }.Normalize(),
+                RE::NiQuaternion{ to.rotate }.Normalize(), t).Normalize().ToMatrix(result.rotate);
             result.scale = std::lerp(from.scale, to.scale, t);
             return result;
         }
@@ -1348,7 +1363,30 @@ namespace SuitProtocol
             return;
         }
         if (m_stowHandoffPhase == StowHandoffPhase::Pending) {
+            // Capture the rendered source before attaching/rebuilding the rig.
+            // The authored pose is only a fallback: rightArm leaves the live
+            // torso untouched, so its exact release varies with the idle pose.
+            std::optional<RE::NiTransform> source;
+            auto* actor = GetActor();
+            const auto root = ResolveActorRoot();
+            auto* carrier = root ? root->GetObjectByName(RE::BSFixedString("R_AnimObject1")) : nullptr;
+            auto* target = root ? ResolveProxyTarget(root, profile.handoff.node) : nullptr;
+            if (actor && m_osf && m_sceneOwnership.Owns(m_osf->GetSceneForActor(actor)) &&
+                m_appearanceSceneProp && carrier && target &&
+                OSF::RE::GetParent(m_appearanceSceneProp.get()) == carrier) {
+                // Convert both native matrices before doing world-to-local
+                // math. Treating engine rows as column-vector rows can mirror
+                // the below-hip offset upward and reverse rotation order.
+                const auto local = RelativeHelmetPlacement(PlacementFromTransform(m_appearanceSceneProp->world),
+                    PlacementFromTransform(target->world));
+                if (local) source = TransformFromPlacement(*local);
+            }
             if (!AttachProxy(profile.handoff, loading)) return;
+            if (source) {
+                m_proxy->local = *source; // Includes the model fit; never apply it twice.
+                if (!RefreshProxyVisual()) return;
+            }
+            m_stowHandoffOrigin = m_proxy->local;
             m_stowHandoffStarted = std::chrono::steady_clock::now();
             m_stowHandoffPhase = StowHandoffPhase::Active;
             return;
@@ -1368,7 +1406,8 @@ namespace SuitProtocol
             return;
         }
         const float linear = (elapsedMs - holdMs) / settleMs;
-        ApplyProxyTransform(InterpolateAttachment(profile.handoff, profile.stow, linear * linear * (3.0F - 2.0F * linear)));
+        ApplyProxyTransform(profile.stow);
+        m_proxy->local = InterpolateTransform(m_stowHandoffOrigin, m_proxy->local, linear * linear * (3.0F - 2.0F * linear));
         RefreshProxyVisual();
     }
 

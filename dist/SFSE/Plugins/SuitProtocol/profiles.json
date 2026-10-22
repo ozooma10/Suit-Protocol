@@ -1,8 +1,7 @@
 {
-  // LIVE-RELOADED. Save this file while the game is running and the stowed
-  // helmet snaps to the new transform within about a second - no restart, no
-  // rebuild. A save caught mid-write, or one that does not parse, is named in
-  // the SFSE log once and the previous values stay live.
+  // Enable profilesHotReload in settings.json for live authoring edits.
+  // Otherwise placements are read at startup. Invalid edits retain the last
+  // valid values and are reported in the SFSE log.
   //
   // `default` is the placement every helmet without its own `profiles` entry
   // uses, which on a stock install is every helmet. Entries in `profiles`
@@ -14,16 +13,19 @@
   "default": {
     "handoffAttachment": {
       "node": "C_Hips",
-      "position": [0.187279, 0.100272, -0.071982],
+      "position": [0.180, 0.085, -0.075],
       "rotation": [16.745165, -150.558502, -58.589766],
       "scale": 1.0
     },
-    "handoffHoldMs": 133,
-    "handoffSettleMs": 167,
+    // Pickup and release are authored at this same resting pose. Runtime
+    // transfers the visible hand prop's actual pose, then gently absorbs any
+    // small live torso/idle difference; there is no second authored stow pose.
+    "handoffHoldMs": 34,
+    "handoffSettleMs": 250,
     "stowAttachment": {
       "node": "C_Hips",
-      "position": [0.1785382, 0.23772, -0.1438624923],
-      "rotation": [-90.0, -67.0, 90.0],
+      "position": [0.180, 0.085, -0.075],
+      "rotation": [16.745165, -150.558502, -58.589766],
       "scale": 1.0
     }
   },

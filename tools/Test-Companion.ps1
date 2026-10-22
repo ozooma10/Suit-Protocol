@@ -4,6 +4,7 @@ param(
     [ValidateSet('Start','Status','Command','Capture','Finish','Stop')][string]$Action = 'Status',
     [string]$FixtureSave = '',
     [string]$CandidateDll = $env:SUIT_TEST_DLL,
+    [string]$BenchDirectory = '',
     [switch]$Automatic,
     [switch]$DepartureCandidate,
     [switch]$AirlockCandidate,
@@ -18,6 +19,7 @@ $ErrorActionPreference = 'Stop'
 if ($Action -eq 'Start' -and $MotionCapture -and -not $Automatic) { throw '-MotionCapture requires -Automatic.' }
 $repo = Split-Path $PSScriptRoot -Parent
 $bench = Join-Path $repo 'build/companion-acceptance'
+if ($BenchDirectory) { $bench = [IO.Path]::GetFullPath($BenchDirectory) }
 $harnessPath = if ($env:SUIT_TEST_HARNESS) { $env:SUIT_TEST_HARNESS } else { Join-Path (Split-Path (Split-Path $PSScriptRoot -Parent) -Parent) 'OSF Test Harness' }
 foreach ($module in @('Common','Environment','Reports')) { . (Join-Path $harnessPath ('scripts/' + $module + '.ps1')) }
 $script:ArtifactRoot = Join-Path $bench 'artifacts'

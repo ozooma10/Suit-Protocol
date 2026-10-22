@@ -3,6 +3,7 @@
 #include "Core/HelmetProfiles.h"
 
 #include <array>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -28,6 +29,8 @@ namespace SuitProtocol
 
     struct ModelPlacement
     {
+        // Row-major storage of a standard column-vector rotation; metres.
+        // Native NiTransform rotations must be transposed at the boundary.
         std::array<float, 9> rotation;
         std::array<float, 3> translation;
         float scale;
@@ -36,4 +39,8 @@ namespace SuitProtocol
     // Compose authored placement * model correction; always start from the
     // original profile, including while settling, to avoid accumulation.
     ModelPlacement AlignHelmetPlacement(const ProxyAttachment& placement, const HelmetModelFit* fit) noexcept;
+
+    // Preserve a rendered helmet's world pose when transferring it to a new
+    // parent. Both inputs use ModelPlacement's column-vector convention.
+    std::optional<ModelPlacement> RelativeHelmetPlacement(const ModelPlacement& world, const ModelPlacement& parent) noexcept;
 }

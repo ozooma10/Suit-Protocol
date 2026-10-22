@@ -112,7 +112,8 @@ pickup. Failed animated unseals retain the helmet; safety sealing can be instant
 OSF owns each scene's hand prop. Suit owns one hip Clone3D, retains its exact
 pointer/root, and detaches only that object. Equipment changes destroy it;
 ordinary root regeneration rebinds it. Clone, target lookup, and attachment are
-staged across frames. Stow is rigid; do not reintroduce the rejected spring motion.
+staged across frames. Stow is rigid; do not reintroduce the rejected procedural
+or native spring motion. Both approaches were removed after player testing.
 See `authoring/SCENE-CONTRACT.md` for masks and cues.
 
 Proxy setup validation also uses bounded SEH-protected reads (`SceneGraphRead`)

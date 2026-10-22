@@ -1,5 +1,10 @@
 # Helmet animation sources
 
+The tucked rear-right hip candidate is generated with
+`python authoring/fit_helmet_hip.py`. It fits the existing pickup/release clips
+to the shipped profile without changing grip, carrier tracks or cue timing.
+See [hip placement and validation](../docs/HELMET_HIP_PLACEMENT.md).
+
 For current behavior, see [SCENE-CONTRACT.md](SCENE-CONTRACT.md). The five shipped
 `.af` files are authored inputs. Read the Room conversions and the locally derived
 Lin equip/removal motion are credited in `THIRD_PARTY.md`; old salute spikes and Studio route exports are not

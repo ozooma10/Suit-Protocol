@@ -29,6 +29,11 @@ input/camera and use in-place playback at 1.0x speed.
 | held_to_head F71 | Reveal worn helmet and commit sealed; play seal sound |
 | held_to_head F73 | Destroy hand prop after the two-frame fitted overlap |
 
+Pickup F15 and release F16 now meet the same tucked hip placement. The release
+clone inherits the actual scene prop pose, then settles only the remaining live
+torso difference. See [hip placement](../docs/HELMET_HIP_PLACEMENT.md) for the
+authoring inputs, profile values and pending visual acceptance.
+
 Equip uses the accepted Lin MQ101 crop (source F2958-3110), with 12 leading
 frames added for OSF's registered-scene 0.4-second crossfade. The entire lift
 and adjustment then play at original speed, for 165 frames / 5.467 seconds.

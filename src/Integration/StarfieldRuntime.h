@@ -210,6 +210,7 @@ namespace SuitProtocol
         std::uint32_t m_stowedRetryHelmetForm{};
         StowHandoffPhase m_stowHandoffPhase{ StowHandoffPhase::Inactive };
         std::chrono::steady_clock::time_point m_stowHandoffStarted{};
+        RE::NiTransform m_stowHandoffOrigin{}; // Already model-fitted, in the stow parent's space.
         RE::NiPointer<RE::NiAVObject> m_proxy;
         RE::NiPointer<RE::NiAVObject> m_proxyActorRoot;
         std::uint32_t m_proxyHelmetForm{};

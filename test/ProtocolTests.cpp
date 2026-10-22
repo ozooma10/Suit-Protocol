@@ -2805,8 +2805,10 @@ namespace
         CHECK(document.contains("default"));
         CHECK(document["default"]["stowAttachment"]["node"].is_string());
         CHECK(document["default"]["handoffAttachment"]["node"].is_string());
-        CHECK(document["default"]["handoffHoldMs"] == 133);
-        CHECK(document["default"]["handoffSettleMs"] == 167);
+        CHECK(shipped.Fallback().handoff.position == shipped.Fallback().stow.position);
+        CHECK(shipped.Fallback().handoff.rotation == shipped.Fallback().stow.rotation);
+        CHECK(document["default"]["handoffHoldMs"] == 34);
+        CHECK(document["default"]["handoffSettleMs"] == 250);
     }
 
     TEST(TestHelmetProfilesRejectDuplicates)
@@ -4748,6 +4750,34 @@ void Next() { outside(); })test";
         CHECK(again.rotation == aligned.rotation && again.translation == aligned.translation);
         const auto original = AlignHelmetPlacement(placement, nullptr);
         CHECK(original.translation == placement.position && original.scale == placement.scale);
+    }
+
+    TEST(TestHelmetHandoffPreservesWorldPoseUnderRotatedHip)
+    {
+        // Hip +X points down in world space; the helmet is 22.5 cm below it.
+        // A mistaken native-matrix transpose mirrors that displacement upward.
+        // Hip Y and helmet X rotations do not commute, catching order errors too.
+        const ModelPlacement hip{
+            { 0, 0, 1, 0, 1, 0, -1, 0, 0 }, { 10, 20, 1.2F }, 1.25F
+        };
+        const ModelPlacement world{
+            { 0, 1, 0, 0, 0, -1, -1, 0, 0 }, { 9.90625F, 20.10625F, 0.975F }, 1.0F
+        };
+        const auto local = RelativeHelmetPlacement(world, hip);
+        CHECK(local.has_value());
+        if (!local) return;
+        const std::array<float, 9> rotation{ 1, 0, 0, 0, 0, -1, 0, 1, 0 };
+        const std::array<float, 3> position{ 0.180F, 0.085F, -0.075F };
+        for (std::size_t i = 0; i < rotation.size(); ++i) CHECK(std::abs(local->rotation[i] - rotation[i]) < 1e-6F);
+        for (std::size_t i = 0; i < position.size(); ++i) CHECK(std::abs(local->translation[i] - position[i]) < 1e-6F);
+        CHECK(std::abs(local->scale - 0.8F) < 1e-6F);
+
+        auto invalidParent = hip;
+        invalidParent.scale = 0;
+        CHECK(!RelativeHelmetPlacement(world, invalidParent));
+        auto invalidWorld = world;
+        invalidWorld.translation[2] = std::numeric_limits<float>::quiet_NaN();
+        CHECK(!RelativeHelmetPlacement(invalidWorld, hip));
     }
 
     TEST(TestHelmetSceneAttachmentsUseIdentityAndFitCues)
