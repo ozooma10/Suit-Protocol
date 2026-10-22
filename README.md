@@ -16,12 +16,14 @@ person. Targeted native-harness checks and captures are recorded in
 The five `suitprotocol.route.helmet.*` identifiers are ordinary scene IDs.
 SDK provenance is recorded in `sdk-lock.json`.
 
-The current first-person prototype was rejected in private testing and does not
-close the release gate; see [validation](docs/FIRST_PERSON_VALIDATION.md).
-In this prototype, committed helmet changes play seal/release contacts, including
-the instant fallback. Quiet enclosed-air clips play with gaps while sealed;
-removal stops them and adds a short release tail. The game mix, view and camera
-are unchanged. Companion contacts remain listener-relative.
+First-person equip and unequip now pair committed seal/release contacts with a
+brief, faint cool-colour pulse: 0.22 seconds on equip, 0.16 seconds on removal.
+Removal also has a short release tail. The same action cues cover the instant
+fallback when presentation is available. Nothing repeats while sealed; there is
+no overlay, blur, fog, camera movement or FOV change. Companion contacts remain
+listener-relative. The candidate passed scoped private in-game checks; broader
+readability and perceptual acceptance still gate release. See
+[validation](docs/FIRST_PERSON_VALIDATION.md).
 
 ## Settings
 
@@ -61,7 +63,7 @@ preference, including across save/load.
   jetpack, or swimming, in menus, loading, or dialogue, while seated or in a
   scripted scene, and while another OSF scene owns the player.
 - If no clean moment arrives within 5 seconds,
-  the helmet uses the vanilla instant swap, silently. A failed scene
+  the helmet uses the vanilla instant swap with contact effects when available. A failed scene
   does the same. The final worn state always matches vanilla.
   Activating a load door holds pending removal through departure, and door
   fades suspend the wait. The destination's decision then takes over; returning
@@ -160,7 +162,7 @@ For live fitting, opt into
 periodic file reads during play. Matched helmet clones retain the equipped
 variant's materials. Distinct unmeasured female meshes, approximate/custom model
 fitting, broader OMOD skin coverage, flashlight intent and first-person
-presentation remain future work. See [female helmet validation](docs/FEMALE_HELMET_VALIDATION.md)
+arm animation remain future work. See [female helmet validation](docs/FEMALE_HELMET_VALIDATION.md)
 for the model-selection and stowed-visibility follow-up. Converted animation and
 sound credits are in `THIRD_PARTY.md`.
 

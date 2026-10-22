@@ -1,11 +1,72 @@
 # First-person validation
 
-## Revised direction — 2026-10-22
+## Implemented pulse candidate — 2026-10-22
 
-The user now requests equip/unequip effects only, with no overlay or persistent
-wearing-helmet effect. The [transient-effect investigation](FIRST_PERSON_EFFECTS.md)
-records a separate vanilla colour-pulse/camera preview. It is not an implemented
-Suit Protocol feature and does not supersede the rejection below.
+The approved scope is equip/unequip effects only. Commits `24c3431`, `58e9668`
+and `db139f1` implement and qualify a brief colour pulse, remove periodic air,
+and preserve committed contacts/release tail. Nothing remains while sealed.
+The production build and all 170 C++ tests pass, as do the offline harness tests.
+Core coverage includes animated and instant commits, failed scenes, envelope
+timing, rapid reversal, suppression/adoption/reset, uncommitted interruption and
+backend refusal without retries.
+
+Fresh local disposable session `20261022-222716-923-SuitCompanion` loaded the
+hash-validated SPCompanionSeed and sidecars, then QASmoke. Sarah was dismissed
+and disabled to isolate player output. Native session
+`9EBEDFFD-B4C3-45D7-8466-7A2113502F5A`, Starfield 1.16.244.0, candidate DLL SHA-256
+`874F1FD68A0C9DDC3E8E71E2533AE382FD471D3178AB434AE197901CACD2D3AC`.
+The process's loaded module path and `effective-dll.json` agree on the private
+harness mod. The normal installation was not replaced.
+The owned game closed normally with exit code zero; the harness cleaned its
+registered temporary profile/mods and retained the recordings.
+
+| Live check | Result |
+|---|---|
+| First-person animated equip/removal | Two pulses at committed contacts; native cleanup after about 0.233 s / 0.166 s (next-frame scheduling). |
+| Explicit instant equip/removal | Two completed pulses. |
+| Automatic drawn-weapon timeout | One removal pulse and release audio; no player scene. |
+| Third-person animated and instant cycles | No pulse. |
+| Reconciliation, return to first person, 12 s idle | No pulse or periodic scheduler. |
+| Another active application of the same vanilla modifier | Both pulses render and remove themselves; the pre-existing filter remains. |
+
+Timestamped WGC recordings were inspected before/peak/after. The stationary
+central sample returns within 0.0029 RGB units of its neutral baseline and within
+0.0047 of its pre-existing filter baseline (0–255 scale). The animated cycle
+returns within 0.0012. The drawn-weapon fallback also shows one brief colour
+change; idle weapon motion prevents using that view for the same pixel equality
+threshold. These are restoration checks in one bright room, not a general
+readability guarantee. No overlay, border, authored blur or camera movement was
+added.
+
+The longer repeat `183305288-first-person-pulse` records the full release tail:
+normalized correlation 0.359 for both animated first-person removal and the
+Automatic fallback. Seal/unseal contacts are also present. Their templates
+share material, so their correlation peaks must not be counted as independent
+sounds. All recordings completed with zero audio discontinuities or timestamp
+errors. Software capture does not qualify physical-speaker timing or subjective
+mix quality. Earlier shorter recordings cut off the tail and cannot establish
+its absence.
+
+Evidence under `build/companion-acceptance/artifacts/20261022-222716-923-SuitCompanion/`:
+
+- `182837827-helmet-pulse.*`, `183305288-first-person-pulse.*` and per-check logs;
+- `recordings/182837827-pulse-*` and `recordings/183305288-pulse-*`;
+- `pulse-colour-results.json`, `animated-fallback-colour-results.json`, individual
+  `pulse-review.png` sheets and `183305288-pulse-audio-matches.json`.
+
+Remaining acceptance: dark interiors/bright exteriors, moving targets, actual
+aiming/combat/menu/photo-mode interruption and load during the sub-second pulse,
+plus whether the combined action feels right to the user. Core cancellation
+tests and native pointer ownership do not substitute for those live checks.
+Release gate 1 remains open for that acceptance, not implementation.
+
+Retained failed attempts: `20261022-221830-396-SuitCompanion` ran the installed
+baseline because the helper ignored an explicit candidate outside specialized
+fixture flags. `58e9668` fixes staging and records the effective DLL hash.
+`20261022-222203-737-SuitCompanion` and `20261022-222435-726-SuitCompanion` loaded
+the candidate but rejected the native lock fence; no native pulse ran. Static
+reinspection proved the manager uses recursive `BSSpinLock`, and `db139f1`
+corrects that adapter. Those runs are failed evidence, not visual passes.
 
 ## Rejected candidate — 2026-10-22
 
@@ -15,8 +76,9 @@ checks do **not** establish a successful first-person experience.
 
 The user rejected the live presentation: it reads as a random sound with no
 other effect. The spaced-air approach was not accepted as a physical action cue.
-Release gate 1 remains open. This prototype is retained in source for review;
-it was staged only in a disposable profile, not installed normally.
+Release gate 1 remained open. That prototype is retained in Git history; its
+periodic air has since been removed. It was staged only in a disposable profile,
+not installed normally.
 
 Candidate session `20261022-214532-016-SuitCompanion` completed first/third-person
 animated cycles and the Automatic instant-fallback recording before rejection.

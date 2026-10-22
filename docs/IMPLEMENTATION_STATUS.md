@@ -16,6 +16,7 @@ current state; dated run evidence belongs in the linked topic documents.
 | Departure | Sustained approach plus confirmed destination and clearance; no camera targeting. Cancellation withdraws queued work while started motion completes. |
 | Airlocks and ships | Occupied outward airlock cycles hold sealing until confirmed return. Cockpit Exit Ship seals instantly for confirmed exposed travel; Get Up and breathable/docked travel do not. Following-companion arrival recovery is bounded. |
 | Settings | One General group with helmet control, companion animation, hip display, and two optional hotkeys. Animation, departure preparation, exposure handling, and timing are built in. Current formats only; no development migration or compatibility aliases. |
+| First-person action | Committed contacts plus a 0.22 s equip / 0.16 s removal colour pulse and release tail. No recurring air, overlay or camera movement. Owned native modifier instance with pointer-specific cleanup; no ESM. Scoped live checks pass; perceptual acceptance remains open. |
 
 ## Simplified settings validation (2026-10-22)
 
@@ -80,18 +81,18 @@ selection and guaranteed lease disposal.
 Two gates stand between the current build and a public release, and neither is
 met. Gate rationale and ordering are in [DESIGN.md](DESIGN.md#roadmap).
 
-1. **First-person layer — prototype rejected.** Animated scenes already played
-   seal/release sounds in first person; the instant fallback was silent. Commit
-   `a64bee9` moves contacts onto committed state and adds quiet spaced air clips
-   and a release tail. It builds and passes 166 C++ tests, but the user rejected
-   the live result as random sound without a convincing first-person effect.
-   The prototype remains in source; the normal installation was not replaced.
-   The revised scope is transient equip/unequip effects only, with no overlay
-   or ongoing helmet effect. A faint colour pulse was previewed using vanilla
-   commands; it is recommended for a prototype, not implemented or accepted.
-   See the [investigation](FIRST_PERSON_EFFECTS.md). No world
-   muffle, visor or camera effect is implemented. See
-   [first-person evidence](FIRST_PERSON_VALIDATION.md) for captures and limits.
+1. **First-person layer — implemented, acceptance open.** The rejected spaced-air
+   prototype has been replaced by transient equip/unequip pulses. Committed
+   seal/release contacts cover animated and instant changes; first-person removal
+   adds the release tail. A faint colour pulse decays over 0.22 s / 0.16 s and
+   removes only its retained native instance. No overlay, recurring sound,
+   world muffle, camera or FOV effect is present. Production build, 170 C++ tests
+   and harness tests pass. A fresh private game session verified first-person
+   animated and instant/fallback pulses, third-person suppression, silent
+   reconciliation/idle, colour restoration and same-form effect isolation.
+   Broader lighting/readability, actual aiming/combat/menu interruption and the
+   user's perceptual acceptance remain unqualified. The normal installation was
+   not replaced. See [first-person evidence](FIRST_PERSON_VALIDATION.md).
 2. **Fresh in-game visual acceptance — outstanding.** Rear-view clearance for
    the raised helmet paths, the current hip placement candidate, and all-angle
    hair clearance during the transition are unverified in game. Natural

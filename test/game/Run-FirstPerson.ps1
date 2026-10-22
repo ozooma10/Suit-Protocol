@@ -18,8 +18,16 @@ try {
         Command 'cgf "SuitProtocolNative.RequestState" false 1 50 0'
         $null = Wait-Dump 'phase=UNSEALING.*active=true'
         $null = Wait-PlayerSettled UNSEALED
-        Command @() 2
+        Command @() 4
         Stop-AudioRecording
+        if ($Label -eq 'pulse') {
+            $tail = Since $line
+            $expected = if ($view -eq 'First') { 2 } else { 0 }
+            if ([regex]::Matches($tail, '\[HelmetPulse\] start strength=').Count -ne $expected -or
+                [regex]::Matches($tail, '\[HelmetPulse\] stopped').Count -ne $expected) {
+                throw "$view expected $expected completed pulses."
+            }
+        }
         Record ($view + '-animated-cycle') $line
         $null = Save-Capture ($attempt + '-' + $Label + '-' + $view)
     }
@@ -32,11 +40,17 @@ try {
     $null = Start-AudioRecording ($attempt + '-' + $Label + '-fallback')
     Command 'player.setav 000B120B 1'
     $null = Wait-PlayerSettled UNSEALED -Timeout 20
-    Command @() 2
+    # Retain the whole release composite, including mixer/dispatch latency.
+    Command @() 4
     Stop-AudioRecording
     $tail = Since $line
     if ($tail -notmatch 'used the vanilla instant swap') { throw 'Missing Automatic fallback.' }
     if ($tail -match 'OSF scene.*actor=00000014') { throw 'Fallback unexpectedly started a player scene.' }
+    if ($Label -eq 'pulse' -and
+        ([regex]::Matches($tail, '\[HelmetPulse\] start strength=').Count -ne 1 -or
+         [regex]::Matches($tail, '\[HelmetPulse\] stopped').Count -ne 1)) {
+        throw 'Fallback expected one completed pulse.'
+    }
     Record 'automatic-fallback-without-scene' $line
     Command 'player.cf "Actor.SheatheWeapon"'
 } catch { Set-SuitCheckFailure $_; throw }

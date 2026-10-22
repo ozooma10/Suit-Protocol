@@ -1,5 +1,32 @@
 # Game acceptance scripts
 
+## First-person pulse
+
+Start a fresh local private companion fixture with `-Automatic -CandidateDll
+<production-DLL> -CandidateData <repo>/dist`. The helper records the effective
+DLL SHA-256, including when no specialized candidate flag is set. Validate the
+seed/sidecars, then use the disposable QASmoke fixture: dismiss/disable Sarah to
+isolate player audio, set `player.setav 000B120B 1`, force first person and wait
+for settled UNSEALED. This setup changes only the disposable world.
+
+`Run-HelmetPulse.ps1` records instant equip/removal and the same cycle while an
+external `imod 001EB726 0.4` is active. It checks one start/stop per edge and no
+pulses from third person, reconciliation or idle. The runner removes its external
+test filter during cleanup; product cleanup must remove only its owned instance.
+`Run-FirstPerson.ps1 -Label pulse` records animated first/third-person cycles and
+the real drawn-weapon Automatic timeout, asserting two/zero/one completed pulses.
+Its post-transition recording window includes the entire release composite.
+
+Analyze with `python test/game/analyze_helmet_pulse.py <run-directory>` and
+`python test/game/analyze_first_person_audio.py <run-directory> --label <stamp>-pulse`.
+These require numpy/Pillow and numpy/scipy respectively. Inspect the raw WGC
+frames and generated before/peak/after sheets as well as logs. Pixel restoration
+in a stationary room and template matches do not establish perceptual acceptance
+or readability in every lighting condition. Finish through the owning helper's
+normal Stop action after reviewing evidence.
+
+## Profiling and shared harness
+
 For repeatable profiling, start a fresh private companion fixture with
 `-Automatic -CockpitCandidate -CandidateDll <DLL> -CandidateData <repo>/dist`,
 then run `Run-Performance.ps1 -Label <label>` (20-second idle windows, three

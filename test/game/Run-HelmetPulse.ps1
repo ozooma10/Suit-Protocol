@@ -26,7 +26,7 @@ try {
         $null = Wait-PlayerSettled SEALED
         Command 'cgf "SuitProtocolNative.RequestState" false 1 50 1' 1
         $null = Wait-PlayerSettled UNSEALED
-        Command @() 1
+        Command @() 3
         Stop-AudioRecording
         Assert-Pulses $line 2 $label
         if ($external) { Command 'rimod 001EB726' 1 }

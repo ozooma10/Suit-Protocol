@@ -140,12 +140,15 @@ completed layer or treat release gate 1 as met. See the
 [recorded results](FIRST_PERSON_VALIDATION.md).
 
 The third-person animation is invisible to a first-person player, so the same
-seal/release beat needs a perceptible action cue in that view. The recommendation
-is a brief, faint colour pulse synchronized with the contact sounds and release
-tail, returning completely to normal after each action. It requires no visible
-first-person arms. A vanilla colour pulse has been previewed in game, but its
-integration and combined feel are not implemented or accepted; see the
-[investigation](FIRST_PERSON_EFFECTS.md).
+seal/release beat needs a perceptible action cue in that view. The current
+candidate pairs committed contact sounds and the release tail with a brief,
+faint cool-colour pulse: 0.22 seconds on equip and 0.16 seconds on removal,
+then back to the existing view. It requires no visible first-person arms.
+Animated and instant/fallback paths, restoration and independent ownership
+passed scoped private game checks. The recurring air clips are removed.
+Broader readability and the combined action's feel still need acceptance; see
+the [recorded results](FIRST_PERSON_VALIDATION.md). This is implemented in source
+and a test build, not a public release or an accepted trailer claim.
 
 Remove the earlier promise of a muffle, visor frame, breath fog and suit fans.
 There should be no ongoing audiovisual helmet layer. Release remains the

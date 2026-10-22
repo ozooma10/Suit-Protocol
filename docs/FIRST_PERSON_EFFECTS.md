@@ -1,10 +1,36 @@
 # First-person equip/unequip effect investigation
 
-2026-10-22. Recommendation only; no new product implementation. This supersedes
-the earlier sustained inside-helmet proposal. The requested effect belongs to
-putting the helmet on or taking it off. Nothing should remain while it is worn.
+2026-10-22. The approved pulse is now implemented. The original investigation
+below is retained as provenance; current results are in
+[FIRST_PERSON_VALIDATION.md](FIRST_PERSON_VALIDATION.md).
 
-## Recommendation
+## Implemented candidate
+
+`HelmetPulse` receives the same committed presentation edges as contact audio.
+Equip starts at strength 0.08 and decays over 0.22 seconds; removal uses 0.04 and
+0.16 seconds. Both use smoothstep decay. Duplicate state, maintenance and adopted
+state produce no pulse. Suppression consumes the edge instead of replaying it
+later. Reversal, reset or unavailable presentation stops the owned instance.
+The rejected recurring-air scheduler and assets have been removed.
+
+`HelmetPulseOutput` applies `PhotoMode_BlueCool_IMOD` as a separate native
+instance, retains it, updates only its strength, and removes by pointer identity.
+It does not edit the vanilla form or use the shared cross-fade chain. The adapter
+is fenced to the proven 1.16.244 native contract and fails closed when that
+contract does not match. Canonical ABI/lifetime evidence lives in OSF RE's
+[`rendering.helmet_pulse`](../../OSF%20RE/tools/ghidra/context_repo/modules/rendering.helmet_pulse.json).
+No CommonLib header change, ESM, overlay, camera effect or additional engine
+service bump is needed. Existing contact audio already uses services 4.0.
+
+Production build and 170 C++ tests pass. A private game session confirmed real
+animated and instant/fallback pulses, same-form isolation and return to the
+existing view. It does not establish dark/exterior readability, actual aiming
+and menu interruption, or the user's acceptance of the combined action.
+
+## Original recommendation and preview
+
+The following describes the investigation before implementation, not the current
+test coverage.
 
 Prototype a **brief, faint cool-colour pulse at helmet contact**, synchronized
 with the existing latch/hiss. Use the release contact and tail for removal,
@@ -25,7 +51,7 @@ it can render; it does not prove it will make equipping feel physical. That
 requires a short combined prototype and the user's perceptual acceptance.
 Do not close release gate 1 on the basis of this investigation.
 
-## What was actually tested
+## Original preview test
 
 A fresh local disposable session, `20261022-220013-243-SuitCompanion`, loaded
 the validated SPCompanionSeed, then QASmoke in first person. It used the installed
@@ -61,7 +87,7 @@ The modifier was removed before normal owned-session shutdown. The harness
 cleaned the temporary profile/mods. The normal installation was not replaced.
 No new DLL, ESM, Papyrus script or native offset was introduced.
 
-## Feasibility and limits
+## Original feasibility and limits
 
 The installed master's 190 IMAD records were inspected read-only with xDump.
 The selected record overrides the cinematic colour-grading texture with

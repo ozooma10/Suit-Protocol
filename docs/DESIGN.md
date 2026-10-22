@@ -37,7 +37,9 @@ construction.
 3. **Never embarrassing.** Once motion is automatic, a clipped or mistimed
    animation that fires unprompted is worse than no animation. When the moment
    is not clean, the mod defers; when it cannot defer, it falls back to the
-   vanilla instant swap silently. Deferral rules outrank motion polish.
+   vanilla instant swap without playing the motion. A brief contact effect may
+   still mark the committed change when presentation is safe. Deferral rules
+   outrank motion polish.
 4. **No gameplay stakes.** There is no time pressure, no exposure penalty, and
    no cost for being caught unsealed. The instant seal on confirmed exposure is
    simply the vanilla fallback, not an emergency system.
@@ -105,25 +107,31 @@ a helmet. Nothing should persist after either transition. This supersedes the
 earlier sealed muffle, visor frame and breath-fog proposal.
 
 The audio-only prototype in `a64bee9` was rejected during its private game test:
-spaced enclosed-air clips read as random sound. State-driven contacts and a
-release tail alone do not close this gate. The prototype remains in source;
-its recurring air clips should be removed in the next approved implementation.
-See [first-person validation](FIRST_PERSON_VALIDATION.md).
+spaced enclosed-air clips read as random sound. Their scheduling and assets are
+now removed. State-driven contacts and the release tail remain, paired with the
+approved brief visual pulse. See [first-person validation](FIRST_PERSON_VALIDATION.md).
 
 The first-person layer remains release gate 1 because the helmet motion needs
 to register for players who cannot see the third-person animation. The current
-recommendation is a brief, faint colour pulse at seal/release contact, paired
-with the latch/hiss and release tail. The view then returns completely to normal.
-It needs no helmet overlay or first-person arms. A vanilla colour effect has
-been previewed in first person, but integration, ownership/cleanup, readability
-and the combined action's feel remain unverified. This is a recommendation,
-not a shipped or accepted effect; see the [investigation](FIRST_PERSON_EFFECTS.md).
+implementation uses a faint cool-colour pulse at the committed contact: strength
+0.08 fading over 0.22 seconds on equip, 0.04 over 0.16 seconds on removal.
+It owns one temporary application of a vanilla colour modifier, then removes
+only that instance. It needs no ESM, helmet overlay or first-person arms.
+Private first-person animated and instant-fallback checks passed, including
+restoration and coexistence with another application of the same modifier.
+Broader lighting/readability and the combined action's feel remain acceptance
+work; see the [implementation evidence](FIRST_PERSON_VALIDATION.md).
 
 No fog, blur, vignette, persistent tint or FOV change belongs in this layer.
 The sampled native camera shake was rejected as an uncontrolled impact-like
 motion. Even brief colour changes must preserve readability and the
 no-gameplay-stakes pillar. Effects follow committed presentation changes,
 including the instant fallback; restoring an existing state creates no action.
+The pulse is player-only and first-person-only. Unavailable presentation,
+loading, dialogue, photo mode, menus, combat and the aiming guard suppress it
+without delaying the helmet change or replaying the effect later. Exact timing
+and lifecycle cancellation have C++ coverage; not every native guard has a live
+game acceptance result yet.
 
 Arm animation in first person is a separate, later question. It depends on
 whether OSF Animation can play upper-body scenes on the first-person skeleton.
@@ -141,7 +149,8 @@ Release gates. Both must be met before a public release:
 1. **First-person equip/unequip effects.** Committed seal/release contacts and a
    brief unobstructive visual accent, with nothing persistent while sealed. See
    [first person](#first-person) for why this gates release rather than
-   following it. Audio prototype rejected; visual recommendation not implemented.
+   following it. Pulse implemented and tested in a disposable game session;
+   perceptual acceptance and broader readability remain open.
 2. **Fresh visual acceptance** of runtime fitting and natural movement/controller
    feel, including continuous motion through arrival/departure and interruption.
    A presentation mod's reputation is set by its worst observed frame, so this
