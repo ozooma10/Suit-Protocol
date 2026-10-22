@@ -134,7 +134,7 @@ try {
             $lines = @(Since $offset -Lines)
             $result.appearanceCalls = @($lines | Select-String '\[HelmetAppearance\] applied').Count
             $result.sceneStarts = @($cycle -split "`n" | Select-String '\[Runtime\] OSF scene').Count
-            $result.errors = @($lines | Select-String '\[E\]|REJECTED|contract rejected|ambiguous scene props|visual creation failed')
+            $result.errors = @($lines | Select-String '\[E\]|REJECTED|contract rejected|ambiguous scene props|scene prop update failed|visual creation failed')
             if ($result.errors.Count) { throw 'Runtime errors in case log.' }
             if ($fitted) {
                 $removal = if ($Automatic) { 'head_to_stowed' } else { 'head_to_held' }

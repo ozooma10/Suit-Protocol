@@ -498,9 +498,11 @@ namespace SuitProtocol
         // on every cue, never from the already-corrected local transform.
         ApplyTransform(*prop, ProxyAttachment{}, fit);
         std::string error;
-        if (!OSF::RE::UpdateOwnedVisual(prop.get(), root.get(), &error))
+        if (!OSF::RE::UpdateOwnedVisual(prop.get(), root.get(), &error)) {
             REX::WARN("[HelmetFit] scene prop update failed: {}", error);
-        REX::INFO("[HelmetFit] scene {:#010x} applied {} actor={:08X}", event.sceneHandle, fit->id, actor->formID);
+        } else {
+            REX::INFO("[HelmetFit] scene {:#010x} applied {} actor={:08X}", event.sceneHandle, fit->id, actor->formID);
+        }
         // Material swaps mutate the clone once; a reattach only needs the fit.
         if (prop.get() != m_appearanceSceneProp.get() &&
             ApplyHelmetAppearance(prop.get(), ResolveEquippedHelmet(), m_equippedHelmetInstance.get())) m_appearanceSceneProp = prop;
