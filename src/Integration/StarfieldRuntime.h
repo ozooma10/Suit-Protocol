@@ -101,6 +101,8 @@ namespace SuitProtocol
 
     private:
         DepartureDestination ClassifyDepartureReference(RE::TESObjectREFR* reference) const;
+        EnvironmentClass ClassifyExteriorReference(RE::TESObjectREFR* reference, RE::TESObjectCELL* cell) const;
+        bool ObservedSealed() const;
         enum class ProxyLocation
         {
             Detached,
@@ -145,6 +147,7 @@ namespace SuitProtocol
         void ClearProxyBinding();
         void TickStowHandoff(bool loading = false);
         void CancelStowHandoff() { m_stowHandoffPhase = StowHandoffPhase::Inactive; }
+        void ResetStowRetry(std::uint32_t form) { m_stowedRetryHelmetForm = form; m_stowedRetryFrames = 0; }
 
         Settings m_settings;
         RE::NiPointer<RE::Actor> m_actor;

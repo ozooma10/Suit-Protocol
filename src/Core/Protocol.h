@@ -83,6 +83,7 @@ namespace SuitProtocol
         void Finish(TargetState target, bool restoreStow = true);
         void Restore(const Snapshot& snapshot);
         void Abort(bool forceDesired, bool preserveHelmetHandoff = false);
+        void AbandonAll();
         void EndHelmetHold(bool restoreStow);
         bool HoldForDialogue();
         void ForgetDialogueHold(std::int32_t handle);

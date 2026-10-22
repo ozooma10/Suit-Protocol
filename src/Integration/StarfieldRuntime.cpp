@@ -643,10 +643,15 @@ namespace SuitProtocol
     EnvironmentClass StarfieldRuntime::ProbeAirlockExterior(std::uint32_t doorID) const
     {
         auto* door = LookupForm<RE::TESObjectREFR>(doorID);
+        return ClassifyExteriorReference(door, door ? door->parentCell : nullptr);
+    }
+
+    EnvironmentClass StarfieldRuntime::ClassifyExteriorReference(RE::TESObjectREFR* reference, RE::TESObjectCELL* cell) const
+    {
         auto* atmosphere = m_breathableAtmosphereCondition ? m_breathableAtmosphereCondition->conditions.head : nullptr;
-        if (!door || !door->parentCell || !door->parentCell->IsExterior() || !atmosphere) return EnvironmentClass::Unknown;
-        if (HasKeywordInLocationHierarchy(ResolveCurrentLocation(door), m_notSealedEnvironmentKeyword)) return EnvironmentClass::Exposed;
-        return EvaluateFor(*atmosphere, door) ? EnvironmentClass::Breathable : EnvironmentClass::Exposed;
+        if (!reference || !cell || !cell->IsExterior() || !atmosphere) return EnvironmentClass::Unknown;
+        if (HasKeywordInLocationHierarchy(ResolveCurrentLocation(reference), m_notSealedEnvironmentKeyword)) return EnvironmentClass::Exposed;
+        return EvaluateFor(*atmosphere, reference) ? EnvironmentClass::Breathable : EnvironmentClass::Exposed;
     }
 
     StarfieldRuntime::DepartureDestination StarfieldRuntime::ProbeDepartureDestination(std::uint32_t doorID) const
@@ -692,11 +697,7 @@ namespace SuitProtocol
             }
         }
         DepartureDestination result{ .door = reference->formID, .cell = cell ? cell->formID : 0 };
-        auto* atmosphere = m_breathableAtmosphereCondition ? m_breathableAtmosphereCondition->conditions.head : nullptr;
-        if (!cell || !cell->IsExterior() || !atmosphere) return result;
-        if (HasKeywordInLocationHierarchy(ResolveCurrentLocation(reference), m_notSealedEnvironmentKeyword))
-            result.environment = EnvironmentClass::Exposed;
-        else result.environment = EvaluateFor(*atmosphere, reference) ? EnvironmentClass::Breathable : EnvironmentClass::Exposed;
+        result.environment = ClassifyExteriorReference(reference, cell);
         return result;
     }
 
@@ -856,14 +857,19 @@ namespace SuitProtocol
         }
         m_presentation.Observe(m_presentationValues);
         m_vanillaSealed = m_presentation.VanillaSealed(m_canHideHelmet);
-        m_observedVisualSealed = HelmetPresentation::Sealed(m_presentationValues, m_canHideHelmet) &&
-            (!m_actor || (m_presentationValues.showSuit && m_companionSuitAllowed));
+        m_observedVisualSealed = ObservedSealed();
         PresentationPersistence::Publish(ActorFormID(), m_presentation.Snapshot(), m_presentationEpoch);
     }
 
     void StarfieldRuntime::MaintainHelmetPresentation()
     {
         if (m_vanillaSealed) SetVisualSealed(m_lastVisualSealed);
+    }
+
+    bool StarfieldRuntime::ObservedSealed() const
+    {
+        return HelmetPresentation::Sealed(m_presentationValues, m_canHideHelmet) &&
+            (!m_actor || (m_presentationValues.showSuit && m_companionSuitAllowed));
     }
 
     void StarfieldRuntime::SetVisualSealed(bool sealed)
@@ -897,8 +903,7 @@ namespace SuitProtocol
         }
         m_presentationValues = values;
         PresentationPersistence::Publish(ActorFormID(), m_presentation.Snapshot(), m_presentationEpoch);
-        m_observedVisualSealed = HelmetPresentation::Sealed(values, m_canHideHelmet) &&
-            (!m_actor || (values.showSuit && m_companionSuitAllowed));
+        m_observedVisualSealed = ObservedSealed();
         const bool changed = std::exchange(m_lastVisualSealed, sealed) != sealed;
         if (changed) REX::DEBUG("[Runtime] helmet presentation -> {}", SealedName(sealed));
         if (m_apparelRefreshPending && RefreshCompanionApparel(*actor)) m_apparelRefreshPending = false;
@@ -1364,8 +1369,7 @@ namespace SuitProtocol
             if (!m_settings.helmetProxyEnabled || !m_sceneGraphProxySupported) return;
             const auto helmetForm = EquippedHelmetForm();
             if (helmetForm != m_stowedRetryHelmetForm) {
-                m_stowedRetryHelmetForm = helmetForm;
-                m_stowedRetryFrames = 0;
+                ResetStowRetry(helmetForm);
             }
             if (!helmetForm || !ResolveProfile(helmetForm).SupportsProxy()) return;
             if (m_stowedRetryFrames > 0) {
@@ -1384,8 +1388,7 @@ namespace SuitProtocol
         if (helmetForm != m_proxyHelmetForm || m_proxyHelmetInstance.get() != m_equippedHelmetInstance.get()) {
             REX::INFO("[Proxy] invalidated by equipment change");
             DestroyProxy();
-            m_stowedRetryHelmetForm = helmetForm;
-            m_stowedRetryFrames = 0;
+            ResetStowRetry(helmetForm);
             return;
         }
         if (m_proxyActorRoot && root.get() != m_proxyActorRoot.get()) {
@@ -1393,8 +1396,7 @@ namespace SuitProtocol
             // Never compound detach with lookup/attach in this frame. The same
             // clone resumes its preparation pipeline on a later game-thread tick.
             if (DetachProxyForRebind()) {
-                m_stowedRetryHelmetForm = helmetForm;
-                m_stowedRetryFrames = 0;
+                ResetStowRetry(helmetForm);
             }
             return;
         }
@@ -1505,6 +1507,6 @@ namespace SuitProtocol
             REX::INFO("[Companion {:08X}] {}", ActorFormID(), message);
             return;
         }
-        DispatchStatic("Debug", "Notification", RE::BSFixedString(std::string{ message }.c_str()));
+        DispatchStatic("Debug", "Notification", RE::BSFixedString(message));
     }
 }

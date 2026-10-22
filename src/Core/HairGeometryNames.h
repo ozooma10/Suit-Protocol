@@ -24,12 +24,16 @@ namespace SuitProtocol
     // Used only within BSFaceGenNiNodeSkinned. Vanilla render-geometry names
     // include _Hair_; custom names must match a selected scalp-hair part's model.
     // Avoid broad "hair" substring tests that also match eyebrows/facial hair.
-    inline bool IsScalpHairGeometry(std::string_view geometry, std::string_view modelStem = {})
+    inline bool IsLowercaseScalpHairGeometry(std::string_view name, std::string_view modelStem = {})
     {
-        const auto name = ToLowerAscii(geometry);
         if (name.contains("facialhair") || name.contains("facial_hair")) return false;
         if (name.contains("_hair_") || name.starts_with("hair_")) return true;
         if (modelStem.empty() || !name.starts_with(modelStem)) return false;
         return name.size() == modelStem.size() || name[modelStem.size()] == ':';
+    }
+
+    inline bool IsScalpHairGeometry(std::string_view geometry, std::string_view modelStem = {})
+    {
+        return IsLowercaseScalpHairGeometry(ToLowerAscii(geometry), modelStem);
     }
 }

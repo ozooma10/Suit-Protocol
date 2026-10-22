@@ -139,8 +139,9 @@ namespace SuitProtocol
         for (const auto& object : m_snapshot) {
             const char* name = object.get() != face ? object->name.c_str() : nullptr;
             if (!name) continue;
-            const auto matches = [&](const auto& stem) { return IsScalpHairGeometry(name, stem); };
-            if (IsScalpHairGeometry(name) || std::ranges::any_of(m_modelStems, matches)) m_targets.push_back(object);
+            const auto lowercase = ToLowerAscii(name);
+            const auto matches = [&](const auto& stem) { return IsLowercaseScalpHairGeometry(lowercase, stem); };
+            if (IsLowercaseScalpHairGeometry(lowercase) || std::ranges::any_of(m_modelStems, matches)) m_targets.push_back(object);
         }
         m_objects.swap(m_snapshot);
         // Replaced scalp geometry: re-key old objects home; Tick rebinds the current ones.

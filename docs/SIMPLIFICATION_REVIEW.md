@@ -18,6 +18,10 @@ The original findings below are retained as the review baseline.
   initialization validates; retire and report the obsolete configuration key.
   The shipped settings and migration assertions now cover its removal. Core
   tests and the production DLL build pass.
+- B6/B7/B8: share protocol abandonment, exterior classification, observed helmet
+  state, stow retry resets, and lowercase hair matching; remove the temporary
+  notification string and unused PCH include; glob the core test sources.
+  The core suite and production build pass with the existing cleanup assertions.
 
 Remaining review items are still pending. Measurement-dependent and API-policy
 items will receive an explicit disposition rather than an unsupported claim of

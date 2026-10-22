@@ -140,7 +140,7 @@ namespace SuitProtocol
         }
     }
 
-    void Protocol::SealForCockpitDeparture()
+    void Protocol::AbandonAll()
     {
         m_runtime.SetHairFade(1.0F, kHairFadeInSeconds);
         EndHelmetHold(false);
@@ -148,6 +148,11 @@ namespace SuitProtocol
         m_manualOverride.reset();
         m_pending.reset();
         ClearCommitment();
+    }
+
+    void Protocol::SealForCockpitDeparture()
+    {
+        AbandonAll();
         Finish(TargetState::Sealed);
     }
 
@@ -569,13 +574,8 @@ namespace SuitProtocol
 
     void Protocol::Reconcile(std::optional<TargetState> forcedState)
     {
-        m_runtime.SetHairFade(1.0F, kHairFadeInSeconds);
-        EndHelmetHold(false);
-        Abort(false);
-        m_manualOverride.reset();
-        m_pending.reset();
         // Adopting an observed state is a fresh baseline, not a performed beat.
-        ClearCommitment();
+        AbandonAll();
 
         const auto resolved = forcedState.value_or(TargetFor(m_runtime.VisualSealed()));
         m_runtime.SetVisualSealed(IsSealed(resolved));
