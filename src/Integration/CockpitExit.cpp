@@ -6,8 +6,10 @@ namespace SuitProtocol::CockpitExit
     RE::BSTEventSource<RE::TakeoffMenu_ExitShip>* Source()
     {
         using Getter = RE::BSTEventSource<RE::TakeoffMenu_ExitShip>* (*)();
-        static const REL::Relocation<Getter> getter{ RE::ID::TakeoffMenu_ExitShip::GetEventSource };
-        // Unique address-library mapping and factory/consumer edges verified.
+        // Bound locally: CommonLibSF checkouts may still leave this ID as 0,
+        // which aborts at relocation. Unique address-library mapping and
+        // factory/consumer edges verified.
+        static const REL::Relocation<Getter> getter{ REL::ID(93873) };
         static const bool supported = Util::VerifiedNative("cockpit exit source getter", getter.address(), 0x1678CF0,
             { 0x48,0x83,0xEC,0x28,0x65,0x48,0x8B,0x04 });
         if (!supported) return nullptr;
