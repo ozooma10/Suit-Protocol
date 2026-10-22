@@ -768,13 +768,20 @@ namespace SuitProtocol
         Util::ForEachLoadedCellReference(cell, [&](const RE::NiPointer<RE::TESObjectREFR>& door) {
 #ifdef SUIT_PROTOCOL_TEST_HOOKS
             ++references;
+#endif
+            // Most references in a populated interior cannot be nominated.
+            // Reject them before GetBaseObject's owning NiPointer copy (and
+            // its atomic refcount traffic). Keep nearby bases retained, and
+            // re-read every reference on every scan: doors can move/unlock.
+            if (door->parentCell != cell) return RE::BSContainer::ForEachResult::kContinue;
+            const auto squared = player->data.location.GetSquaredDistance(door->data.location);
+            if (!(squared <= kNominationMetres * kNominationMetres)) return RE::BSContainer::ForEachResult::kContinue;
+#ifdef SUIT_PROTOCOL_TEST_HOOKS
             ++bases;
 #endif
             const auto base = door->GetBaseObject();
-            if (!base || !base->Is(RE::FormType::kDOOR) || door->parentCell != cell || door->IsDeleted() || door->IsDisabled())
+            if (!base || !base->Is(RE::FormType::kDOOR) || door->IsDeleted() || door->IsDisabled())
                 return RE::BSContainer::ForEachResult::kContinue;
-            const auto squared = player->data.location.GetSquaredDistance(door->data.location);
-            if (!(squared <= kNominationMetres * kNominationMetres)) return RE::BSContainer::ForEachResult::kContinue;
             const auto* extras = door->extraDataList.get();
             if (!extras || !extras->HasType(RE::ExtraDataType::kTeleport)) return RE::BSContainer::ForEachResult::kContinue;
             const auto* lock = extras->GetByType<RE::ExtraLock>();
