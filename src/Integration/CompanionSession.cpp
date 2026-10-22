@@ -1,6 +1,7 @@
 #include "Integration/CompanionSession.h"
 #include "Integration/PresentationPersistence.h"
 #include "Integration/ActorFrame.h"
+#include "Core/DiagnosticNames.h"
 
 namespace SuitProtocol
 {
@@ -135,8 +136,8 @@ namespace SuitProtocol
             return;
         }
         const auto status = m_protocol.GetStatus();
-        if (m_runtime.TransitionBlocker(status.OwnedSceneHandle())) {
-            REX::WARN("[Companion {:08X}] request rejected: actor busy", ActorFormID());
+        if (const auto blocker = m_runtime.TransitionBlocker(status.OwnedSceneHandle())) {
+            REX::WARN("[Companion {:08X}] request rejected: actor busy ({})", ActorFormID(), EnumName(*blocker, kInterruptReasonNames));
             return;
         }
         m_protocol.Submit(Request{ .target = TargetFor(sealed), .reason = RequestReason::Manual,
