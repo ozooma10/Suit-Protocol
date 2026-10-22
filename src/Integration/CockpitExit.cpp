@@ -1,24 +1,19 @@
 #include "Integration/CockpitExit.h"
+#include "Util/VerifiedNative.h"
 
 namespace SuitProtocol::CockpitExit
 {
-    namespace
-    {
-        bool Matches(std::uintptr_t address, std::initializer_list<unsigned char> bytes)
-        {
-            return std::memcmp(reinterpret_cast<const void*>(address), bytes.begin(), bytes.size()) == 0;
-        }
-    }
-
     RE::BSTEventSource<RE::TakeoffMenu_ExitShip>* Source()
     {
         using Getter = RE::BSTEventSource<RE::TakeoffMenu_ExitShip>* (*)();
         static const REL::Relocation<Getter> getter{ RE::ID::TakeoffMenu_ExitShip::GetEventSource };
         // Unique address-library mapping and factory/consumer edges verified.
-        if (getter.address() != REL::Offset(0x1678CF0).address() ||
-            !Matches(getter.address(), {0x48, 0x83, 0xEC, 0x28, 0x65, 0x48, 0x8B, 0x04})) return nullptr;
+        static const bool supported = Util::VerifiedNative("cockpit exit source getter", getter.address(), 0x1678CF0,
+            { 0x48,0x83,0xEC,0x28,0x65,0x48,0x8B,0x04 });
+        if (!supported) return nullptr;
         auto* source = getter();
         return reinterpret_cast<std::uintptr_t>(source) == REL::Offset(0x6221718).address() &&
+            Util::IsReadableRange(reinterpret_cast<std::uintptr_t>(source), sizeof(std::uintptr_t)) &&
             *reinterpret_cast<const std::uintptr_t*>(source) == REL::Offset(0x4C919C0).address() ? source : nullptr;
     }
 
@@ -31,10 +26,12 @@ namespace SuitProtocol::CockpitExit
         RE::NiPointer<RE::TESObjectREFR> result;
         // Same landed predicate and destination selector as TakeoffMenu's
         // travel worker. No generic home-planet or fallback-marker inference.
-        if (!ship || landed.address() != REL::Offset(0x2119F60).address() ||
-            marker.address() != REL::Offset(0x2121570).address() ||
-            !Matches(landed.address(), {0x40, 0x57, 0x48, 0x83, 0xEC, 0x20, 0x48, 0x8B}) ||
-            !Matches(marker.address(), {0x40, 0x55, 0x53, 0x57, 0x48, 0x8B, 0xEC, 0x48}) || !landed(ship)) return result;
+        static const bool supported =
+            Util::VerifiedNative("cockpit landed predicate", landed.address(), 0x2119F60,
+                { 0x40,0x57,0x48,0x83,0xEC,0x20,0x48,0x8B }) &&
+            Util::VerifiedNative("cockpit destination marker", marker.address(), 0x2121570,
+                { 0x40,0x55,0x53,0x57,0x48,0x8B,0xEC,0x48 });
+        if (!ship || !supported || !landed(ship)) return result;
         marker(ship, &result);
         return result;
     }
@@ -64,9 +61,11 @@ namespace SuitProtocol::CockpitExit
             struct CloseMenu {};
             using Getter = RE::BSTEventSource<CloseMenu>* (*)();
             const REL::Relocation<Getter> getter{ REL::ID(93872) };
-            if (getter.address() != REL::Offset(0x1678C50).address()) return;
+            static const bool supported = Util::VerifiedNative("cockpit close source getter", getter.address(), 0x1678C50);
+            if (!supported) return;
             auto* source = getter();
             if (reinterpret_cast<std::uintptr_t>(source) != REL::Offset(0x62216E8).address() ||
+                !Util::IsReadableRange(reinterpret_cast<std::uintptr_t>(source), sizeof(std::uintptr_t)) ||
                 *reinterpret_cast<std::uintptr_t*>(source) != REL::Offset(0x4C919B0).address()) return;
             REX::INFO("[CockpitTest] dispatching Get Up through native CloseMenu source");
             source->Notify(CloseMenu{});

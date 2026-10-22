@@ -1,4 +1,5 @@
 #include "Integration/StarfieldRuntime.h"
+#include "Integration/PapyrusDispatch.h"
 #include "Integration/CockpitExit.h"
 #include "Integration/PresentationPersistence.h"
 #include "Integration/HelmetAppearance.h"
@@ -1506,15 +1507,6 @@ namespace SuitProtocol
             REX::INFO("[Companion {:08X}] {}", ActorFormID(), message);
             return;
         }
-        auto* game = RE::GameVM::GetSingleton();
-        auto* vm = game ? game->GetVM() : nullptr;
-        if (!vm) return;
-        const std::string text{ message };
-        vm->DispatchStaticCall("Debug", "Notification", [&](RE::BSScrapArray<RE::BSScript::Variable>& args) {
-            args.clear();
-            args.resize(1);
-            RE::BSScript::PackVariable(args[0], RE::BSFixedString(text.c_str()));
-            return true;
-        }, RE::BSTSmartPointer<RE::BSScript::IStackCallbackFunctor>(), 0);
+        DispatchStatic("Debug", "Notification", RE::BSFixedString(std::string{ message }.c_str()));
     }
 }

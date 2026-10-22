@@ -1,4 +1,5 @@
 #include "RuntimeService.h"
+#include "Integration/PapyrusDispatch.h"
 #include "Core/AutomaticDeferral.h"
 
 #include "Integration/OSFEngineAPI.h"
@@ -689,15 +690,7 @@ namespace SuitProtocol
     {
         const auto token = m_followers.Poll(nowSeconds);
         if (!token) return;
-        auto* game = RE::GameVM::GetSingleton();
-        auto* vm = game ? game->GetVM() : nullptr;
-        const bool sent = vm && vm->DispatchStaticCall("SuitProtocolFollowers", "Poll",
-            [request = *token](RE::BSScrapArray<RE::BSScript::Variable>& args) {
-                args.clear();
-                args.resize(1);
-                RE::BSScript::PackVariable(args[0], request);
-                return true;
-            }, RE::BSTSmartPointer<RE::BSScript::IStackCallbackFunctor>(), 0);
+        const bool sent = DispatchStatic("SuitProtocolFollowers", "Poll", *token);
         if (!sent) m_followers.Complete(*token, 0, FollowerState::Unavailable, nowSeconds);
     }
 
@@ -910,38 +903,16 @@ namespace SuitProtocol
         }
         const auto token = m_departure.Poll(nowSeconds);
         if (!token) return;
-        auto* game = RE::GameVM::GetSingleton();
-        auto* vm = game ? game->GetVM() : nullptr;
         const auto cell = m_departure.Cell(), door = m_departure.Door();
-        const bool sent = vm && vm->DispatchStaticCall("SuitProtocolDeparture", "Poll",
-            [request = *token, cell, door](RE::BSScrapArray<RE::BSScript::Variable>& args) {
-                args.clear();
-                args.resize(3);
-                RE::BSScript::PackVariable(args[0], request);
-                RE::BSScript::PackVariable(args[1], cell);
-                RE::BSScript::PackVariable(args[2], door);
-                return true;
-            }, RE::BSTSmartPointer<RE::BSScript::IStackCallbackFunctor>(), 0);
+        const bool sent = DispatchStatic("SuitProtocolDeparture", "Poll", *token, cell, door);
         if (!sent) m_departure.Complete(*token, cell, door, 0, EnvironmentClass::Unknown, nowSeconds);
     }
 
     void RuntimeService::QueryAirlock(const AirlockCycle::Query& query)
     {
         if (query.activation) REX::INFO("[Airlock] checking activation {:08X} in cell {:08X}", query.activation, query.cell);
-        auto* game = RE::GameVM::GetSingleton();
-        auto* vm = game ? game->GetVM() : nullptr;
         const auto companion = m_companion ? m_companion->ActorFormID() : 0;
-        const bool sent = vm && vm->DispatchStaticCall("SuitProtocolAirlock", "Poll",
-            [query, companion](RE::BSScrapArray<RE::BSScript::Variable>& args) {
-                args.clear();
-                args.resize(5);
-                RE::BSScript::PackVariable(args[0], query.token);
-                RE::BSScript::PackVariable(args[1], query.cell);
-                RE::BSScript::PackVariable(args[2], query.activation);
-                RE::BSScript::PackVariable(args[3], query.volume);
-                RE::BSScript::PackVariable(args[4], companion);
-                return true;
-            }, RE::BSTSmartPointer<RE::BSScript::IStackCallbackFunctor>(), 0);
+        const bool sent = DispatchStatic("SuitProtocolAirlock", "Poll", query.token, query.cell, query.activation, query.volume, companion);
         if (!sent) m_airlock.Complete(query.token, query.cell, {}, EnvironmentClass::Unknown, false, false, NowSeconds());
     }
 

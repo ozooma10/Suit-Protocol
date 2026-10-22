@@ -2,7 +2,7 @@
 
 #include "Util/SceneGraph.h"
 #include "Util/FrameProfiler.h"
-#include "Util/ModuleImage.h"
+#include "Util/VerifiedNative.h"
 #include "Util/SceneGraphRead.h"
 
 #include "RE/N/NiSmartPointer.h"
@@ -503,15 +503,12 @@ namespace OSF::RE
         static const auto fadeUpdate = ::REL::Relocation<std::uintptr_t>{ ::REL::ID(126944) }.address();
         static const auto worldUpdate = ::REL::Relocation<std::uintptr_t>{ ::REL::ID(147243) }.address();
         static const auto modelVtable = ::REL::Relocation<std::uintptr_t>{ ::REL::ID(400534) }.address();
-        static const bool supported = [] {
-            const auto base = Util::GetStarfieldBase();
-            constexpr std::array<std::uint8_t, 15> prefix{
-                0x48,0x89,0x5C,0x24,0x10,0x48,0x89,0x74,0x24,0x18,0x57,0x48,0x83,0xEC,0x60 };
-            return base && nodeUpdate == base + 0x2BD21E0 && fadeUpdate == base + 0x2419B00 &&
-                worldUpdate == base + 0x2BD5000 && modelVtable == base + 0x4B2F298 &&
-                Util::IsReadableRange(fadeUpdate, prefix.size()) &&
-                std::memcmp(reinterpret_cast<const void*>(fadeUpdate), prefix.data(), prefix.size()) == 0;
-        }();
+        static const bool supported =
+            Util::VerifiedNative("owned node update", nodeUpdate, 0x2BD21E0) &&
+            Util::VerifiedNative("owned fade update", fadeUpdate, 0x2419B00,
+                { 0x48,0x89,0x5C,0x24,0x10,0x48,0x89,0x74,0x24,0x18,0x57,0x48,0x83,0xEC,0x60 }) &&
+            Util::VerifiedNative("owned world update", worldUpdate, 0x2BD5000) &&
+            Util::VerifiedNative("owned model vtable", modelVtable, 0x4B2F298);
         const auto update = NodeVirtual(r, root, 73 * sizeof(void*));
         if (!supported || (update != nodeUpdate && update != fadeUpdate) ||
             NodeVirtual(r, root, 79 * sizeof(void*)) != worldUpdate) {

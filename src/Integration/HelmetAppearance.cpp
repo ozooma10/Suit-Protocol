@@ -1,6 +1,6 @@
 #include "Integration/HelmetAppearance.h"
 
-#include "Util/ModuleImage.h"
+#include "Util/VerifiedNative.h"
 #include "Util/SceneGraphRead.h"
 
 namespace SuitProtocol
@@ -15,17 +15,11 @@ namespace SuitProtocol
         // See docs/HELMET_APPEARANCE.md for static and runtime evidence.
         using Apply = void (*)(RE::NiAVObject*, RE::TESModel*, std::uintptr_t, RE::TBO_InstanceData*);
         static const auto address = REL::Relocation<std::uintptr_t>{ REL::ID(41678) }.address();
-        static const bool supported = [] {
-            const auto base = Util::GetStarfieldBase();
-            constexpr std::array<std::uint8_t, 16> prefix{ 0x48,0x85,0xC9,0x0F,0x84,0xE3,0,0,0,0x4C,0x8B,0xDC,0x49,0x89,0x5B,0x10 };
-            constexpr std::array<std::uint8_t, 5> getter{ 0x48,0x8D,0x41,0x68,0xC3 };
-            const bool ready = base && address == base + 0x4452C0 &&
-                Util::IsReadableRange(address, prefix.size()) && Util::IsReadableRange(base + 0x3B0F10, getter.size()) &&
-                std::memcmp(reinterpret_cast<const void*>(address), prefix.data(), prefix.size()) == 0 &&
-                std::memcmp(reinterpret_cast<const void*>(base + 0x3B0F10), getter.data(), getter.size()) == 0;
-            REX::INFO("[HelmetAppearance] native material contract {}", ready ? "verified" : "REJECTED");
-            return ready;
-        }();
+        static const bool supported =
+            Util::VerifiedNative("helmet material apply", address, 0x4452C0,
+                { 0x48,0x85,0xC9,0x0F,0x84,0xE3,0,0,0,0x4C,0x8B,0xDC,0x49,0x89,0x5B,0x10 }) &&
+            Util::VerifiedNative("helmet instance swap getter", Util::GetStarfieldBase() + 0x3B0F10, 0x3B0F10,
+                { 0x48,0x8D,0x41,0x68,0xC3 });
         if (!supported || !clone || !armor) return false;
 
         std::uint32_t swaps{};

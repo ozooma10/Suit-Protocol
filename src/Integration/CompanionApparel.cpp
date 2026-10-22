@@ -1,7 +1,7 @@
 #include "Integration/CompanionApparel.h"
 
 #include "Integration/StarfieldRuntime.h"
-#include "Util/ModuleImage.h"
+#include "Util/VerifiedNative.h"
 #include "Util/SceneGraphRead.h"
 
 namespace SuitProtocol
@@ -14,19 +14,11 @@ namespace SuitProtocol
         // actor's worn objects. See docs/COMPANION_HELMET_HANDOFF.md.
         static const auto compute = REL::Relocation<std::uintptr_t>{ REL::ID(100538) }.address();
         static const auto apply = REL::Relocation<std::uintptr_t>{ REL::ID(100540) }.address();
-        static const bool supported = [] {
-            const auto base = Util::GetStarfieldBase();
-            constexpr std::array<std::uint8_t, 16> computePrefix{
-                0x48,0x89,0x4C,0x24,0x08,0x55,0x53,0x56,0x57,0x41,0x54,0x41,0x55,0x41,0x56,0x41 };
-            constexpr std::array<std::uint8_t, 16> applyPrefix{
-                0x40,0x55,0x53,0x56,0x57,0x41,0x54,0x41,0x56,0x41,0x57,0x48,0x8B,0xEC,0x48,0x83 };
-            const bool ready = base && compute == base + 0x18E5650 && apply == base + 0x18E6770 &&
-                Util::IsReadableRange(compute, computePrefix.size()) && Util::IsReadableRange(apply, applyPrefix.size()) &&
-                std::memcmp(reinterpret_cast<const void*>(compute), computePrefix.data(), computePrefix.size()) == 0 &&
-                std::memcmp(reinterpret_cast<const void*>(apply), applyPrefix.data(), applyPrefix.size()) == 0;
-            REX::INFO("[Apparel] native visibility refresh contract {}", ready ? "verified" : "REJECTED; using vanilla refresh");
-            return ready;
-        }();
+        static const bool supported =
+            Util::VerifiedNative("apparel visibility compute", compute, 0x18E5650,
+                { 0x48,0x89,0x4C,0x24,0x08,0x55,0x53,0x56,0x57,0x41,0x54,0x41,0x55,0x41,0x56,0x41 }) &&
+            Util::VerifiedNative("apparel visibility apply", apply, 0x18E6770,
+                { 0x40,0x55,0x53,0x56,0x57,0x41,0x54,0x41,0x56,0x41,0x57,0x48,0x8B,0xEC,0x48,0x83 });
         if (!supported) return true;
         if (EngineMutationBlocked()) return false;
 
