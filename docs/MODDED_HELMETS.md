@@ -14,9 +14,13 @@ as helmets by the existing runtime (normally their vanilla helmet keywords).
 
 ## Generate corrections
 
-Requires Python 3.10+, NumPy, and a working `MeshConverter.py` with its matching
+Requires Python 3.10+, NumPy, SciPy, and a working `MeshConverter.py` with its matching
 `MeshConverter.dll` beside it. Use the Starfield MeshConverter already used by the
 authoring tools. The converter and extracted game assets are not distributed.
+
+Install the Python dependencies with `python -m pip install -r authoring/requirements.txt`.
+SciPy supplies the spatial search for geometric matching. Without it, exact
+matches still work and geometric candidates are excluded with an install hint.
 
 From the repository root, for an MO2 installation:
 
@@ -59,6 +63,8 @@ Other options:
   to guess which geometry wins. A later plugin or loose override resolves this.
 - `--output DIR`: generated Data-root mod folder.
 - `--cache DIR` and `--report FILE`: override local diagnostic/cache locations.
+- `--exact-only`: disable geometric matching and use the original exact-only
+  acceptance policy. Its cache entries are separate from the broader policy.
 
 Defaults produce:
 
@@ -83,18 +89,48 @@ diagnostics. Fatal discovery failures preserve the preceding output file.
 
 ## Acceptance and cache behavior
 
-Automatic promotion requires an exact vertex-correspondence rigid fit over at
-least 100 head-weighted vertices, with maximum residual <=0.1 mm. Degenerate
-point sets, reflections, scales, converter warnings and approximate surface fits
-are not promoted. Female model paths are measured independently when present;
-the runtime's existing sex-aware selector determines which pair is used.
+The tool first tries an exact vertex-correspondence rigid fit over at least 100
+head-weighted vertices, with maximum residual <=0.1 mm. That path is unchanged.
+If indexed correspondence fails, geometric matching can handle independent
+vertex order, UV seam splits and small differences between exported meshes.
+It produces a distinctly labelled `method: geometric` correction, not an exact
+fit. The raw survey's unconstrained approximate results are still not promoted.
+
+Geometric matching uses a material-matched unskinned ground shell and the largest
+rigid head-weighted worn shell. Coincident seam vertices are deduplicated, and
+proper rigid ICP is started from PCA permutations, fixed axes and animation
+reference axes. It requires 100 distinct shell vertices with three-dimensional
+spread. Full untrimmed validation then requires:
+
+- Shell nearest-vertex error: <=2 mm maximum, <=0.75 mm at the 95th percentile,
+  and <=0.35 mm RMS.
+- At least 80% of the ground shell must lie within 2 mm of the rigid worn shell.
+  This reverse check rejects a small matching patch on otherwise unrelated
+  geometry while allowing ground-only collar geometry.
+- Every rigid worn piece is independently checked against the complete ground
+  model: <=10 mm maximum, <=7 mm at the 95th percentile, and <=4 mm RMS.
+  Small visor/lamp differences cannot disappear into the main shell's average.
+- All accepted starting poses must agree within 2 mm of maximum prop-vertex
+  displacement. Competing valid orientations are rejected as ambiguous.
+
+Quality metrics, geometry identity, seed counts and pose disagreement are retained
+in the JSON. These are bounded nearest-vertex fits, not triangle-surface proofs
+or an exhaustive global registration search. Conservative material/coverage gates
+can reject otherwise usable helmets. The solver does not deform/rescale meshes,
+fix differing accessories, change finger grips or guarantee clipping clearance.
+Visual animation review remains necessary for a new helmet family.
+
+Degenerate geometry, non-rigid output matrices, converter warnings, poor matches
+and ambiguity remain exclusions. Female model paths are measured independently
+when present; the existing runtime selector determines which pair is used.
 
 The reference is the Constellation transform baked into the shipped animations,
 not the currently installed Constellation mesh. A replacer therefore cannot
 silently move the reference frame for every other helmet.
 
 Each cache identity includes the full model pair, winning NIF and LOD0 mesh
-content hashes, converter/DLL hashes, solver source hashes, and reference matrix.
+content hashes, converter/DLL hashes, solver source hashes, NumPy/SciPy versions,
+exact-only policy, and reference matrix.
 Replacing geometry at the same path invalidates its measurement. Unchanged
 pairs reuse the result, including review exclusions. Corrupt cache entries are
 recomputed. Runtime lookup itself remains path-based and does not hash BA2s;
