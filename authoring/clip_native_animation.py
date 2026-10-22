@@ -9,43 +9,20 @@ Game-derived outputs belong in authoring/local or build, never release dist.
 from __future__ import annotations
 
 import argparse
-from bisect import bisect_right
 import hashlib
 import json
 from pathlib import Path
 import re
 import struct
 import subprocess
-import sys
 
 import numpy as np
 
-from align_helmet_contact import Calumi
+from asset_io import digest
+
+from af_motion import CHANNELS, Calumi, Skeleton, sample, encode, compare, prepare_tracks
 
 
-CHANNELS = {"rotationSequence": "Rotation", "translationSequence": "Translation",
-            "scalarSequence": "Scalar"}
-
-
-def sample(entries, frame, rotation=False):
-    """Linear positions and shortest-path normalized linear quaternions."""
-    index = bisect_right([e["frame"] for e in entries], frame)
-    if index == 0:
-        value = np.asarray(entries[0]["value"], dtype=float)
-    elif index == len(entries):
-        value = np.asarray(entries[-1]["value"], dtype=float)
-    else:
-        a, b = entries[index - 1:index + 1]
-        u = (frame - a["frame"]) / (b["frame"] - a["frame"])
-        x, y = np.asarray(a["value"], dtype=float), np.asarray(b["value"], dtype=float)
-        if rotation and np.dot(x, y) < 0:
-            y = -y
-        value = x * (1 - u) + y * u
-    if rotation:
-        value = value / np.linalg.norm(value)
-    if not np.isfinite(value).all():
-        raise ValueError("non-finite animation sample")
-    return value
 
 
 def crop(source, start, end):
@@ -67,91 +44,16 @@ def crop(source, start, end):
     return result
 
 
-def encode(api, blocks, rig_path, bone_count, output):
-    rig = api.require(api.dll.LoadSFBGSSkeletonRigFromFileC(str(rig_path), api.error))
-    animation = api.require(api.dll.CreateAnimationC(output.stem.encode(), bone_count))
-    try:
-        for track in blocks:
-            block = api.require(api.dll.CreateAnimBlockC(
-                track["boneName"].encode(), track["boneIndex"], api.error))
-            for key, kind in CHANNELS.items():
-                for entry in track[key]:
-                    value = entry["value"]
-                    if kind == "Rotation":  # JSON is WXYZ; C ABI takes XYZW.
-                        value = [*value[1:], value[0]]
-                    elif kind == "Scalar":
-                        value = [value]
-                    pointer = api.require(getattr(api.dll, f"Create{kind}EntryC")(
-                        entry["frame"], *value))
-                    try:
-                        api.require(getattr(api.dll, f"Add{kind}SqToAnimBlockC")(
-                            block, pointer, 1, True))
-                    finally:
-                        getattr(api.dll, f"Delete{kind}EntryC")(pointer)
-            api.require(api.dll.AddAnimBlockToAnimationC(animation, block, True, api.error))
-        api.require(api.dll.SaveAnimationToSFBGSFormatDirectC(
-            animation, str(output), rig, api.error))
-    finally:
-        api.dll.DeleteAnimationC(animation)
-        api.dll.DeleteSkeletonRigC(rig)
-
-
-def compare(source, decoded, start, end):
-    """Check the exported motion against source at frames and half frames."""
-    exported = {b["boneName"]: b for b in decoded["animationBlocks"]}
-    maxima = {key: 0.0 for key in CHANNELS}
-    for block in source["animationBlocks"]:
-        for key in CHANNELS:
-            if not block[key]:
-                continue
-            entries = exported[block["boneName"]][key]
-            for frame in np.arange(start, end + 0.25, 0.5):
-                rotation = key == "rotationSequence"
-                a = sample(block[key], frame, rotation)
-                b = sample(entries, frame - start, rotation)
-                error = (np.degrees(2 * np.arccos(np.clip(abs(a @ b), 0, 1)))
-                         if rotation else np.linalg.norm(a - b))
-                maxima[key] = max(maxima[key], float(error))
-    if (maxima["rotationSequence"] > 0.1 or maxima["translationSequence"] > 0.001
-            or maxima["scalarSequence"] > 0.001):
-        raise ValueError(f"crop changed the source motion beyond encoding tolerance: {maxima}")
-    return {"maxRotationErrorDegrees": maxima["rotationSequence"],
-            "maxTranslationErrorMeters": maxima["translationSequence"],
-            "maxScaleError": maxima["scalarSequence"], "sampleStepFrames": 0.5}
 
 
 def preview(blocks, rig_path, tools, frames, handoff, output):
     """A skeletal motion preview, not a helmet-mesh fit or live game test."""
     from PIL import Image, ImageDraw, ImageFont
-    sys.path.insert(0, str(tools))
-    from af_decode import decode_rig
-    from af_retarget import qrot
-
-    rig = decode_rig(str(rig_path))["bones"]
-    rig_bytes = rig_path.read_bytes()
-    tracks = {b["boneName"]: b for b in blocks}
-
-    def transform(q, p):
-        matrix = np.eye(4)
-        matrix[:3, :3] = np.array([qrot(q, v) for v in np.eye(3)]).T
-        matrix[:3, 3] = p
-        return matrix
-
-    binds = [transform(struct.unpack_from("<4f", rig_bytes, 80 + i * 96), b["pos"])
-             for i, b in enumerate(rig)]
+    skeleton = Skeleton.read(rig_path, tools)
+    tracks = prepare_tracks(blocks)
 
     def pose(frame):
-        world = {}
-        for i, bone in enumerate(rig):
-            track = tracks.get(bone["name"])
-            local = binds[i]
-            if track:
-                r = sample(track["rotationSequence"], frame, True) if track["rotationSequence"] else [1, 0, 0, 0]
-                t = sample(track["translationSequence"], frame) if track["translationSequence"] else [0, 0, 0]
-                local = local @ transform(r, t)
-            world[bone["name"]] = (world[rig[bone["parent"]]["name"]] @ local
-                                    if bone["parent"] >= 0 else local)
-        return world
+        return skeleton.pose(tracks, frame)
 
     initial = pose(0)
     origin = initial["COM"][:3, 3].copy()
@@ -242,13 +144,13 @@ def main():
     if not match or abs(float(match[2]) - duration) > 0.001:
         raise ValueError("native importer returned an unexpected clip duration")
     report = {"source": str(args.input), "sourceSHA256": hashlib.sha256(data).hexdigest(),
-              "rigSHA256": hashlib.sha256(args.rig.read_bytes()).hexdigest(),
+              "rigSHA256": digest(args.rig),
               "sourceFramesInclusive": [args.start, args.end], "fps": 30,
               "frameCount": args.end - args.start + 1, "durationSeconds": duration,
               "helmetCarrier": "AnimObjectA", "sourceHandoffFrame": args.handoff,
               "handoffFrame": args.handoff - args.start,
               "handoffSeconds": (args.handoff - args.start) / 30,
-              "output": str(args.output), "sha256": hashlib.sha256(args.output.read_bytes()).hexdigest(),
+              "output": str(args.output), "sha256": digest(args.output),
               "motionComparison": check,
               "nativeImporter": {"joints": int(match[1]), "tracks": int(match[3]), "passed": True},
               "placement": "Original cinematic placement retained; preview camera alone is recentered",

@@ -4,43 +4,29 @@ This is local authoring content, not the production Suit Protocol route. It
 recenters the cinematic body pose and rebases the original helmet motion onto
 R_AnimObject1 using the verified Constellation head/ground-model alignment.
 """
+import argparse
 import copy
 import json
-from pathlib import Path
-import struct
 import subprocess
-import sys
 
 import numpy as np
 
-from align_helmet_contact import Calumi, quaternion
-from clip_native_animation import encode, sample
-
-ROOT = Path(__file__).resolve().parent.parent
-TOOLS = Path(r"C:\Modding\Starfield\Tools\glb2af")
-sys.path.insert(0, str(TOOLS / "tools"))
-from af_decode import decode_rig
-from af_retarget import qrot
-
-
-def transform(q, t):
-    m = np.eye(4)
-    m[:3, :3] = np.array([qrot(q, axis) for axis in np.eye(3)]).T
-    m[:3, 3] = t
-    return m
+from af_motion import Calumi, ROOT, Skeleton, add_motion_arguments, contact_errors, encode, prepare_tracks
+from rigid_math import quaternion, transform
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    add_motion_arguments(parser)
+    args = parser.parse_args()
     local = ROOT / "authoring/local/mq101-helmet-equip"
     output = local / "Data/OSF/SuitProtocolPreview"
     output.mkdir(parents=True, exist_ok=True)
-    rig_path = ROOT / "build/vanilla-helmet-animations/meshes/actors/human/characterassets/skeleton.rig"
-    rig = decode_rig(str(rig_path))["bones"]
-    data = rig_path.read_bytes()
-    binds = [transform(struct.unpack_from("<4f", data, 80 + i * 96), b["pos"])
-             for i, b in enumerate(rig)]
-    head_from_ground = np.array(json.loads((ROOT / "build/helmet-contact/alignment-report.json").read_text())["headFromGround"])
-    api = Calumi(TOOLS / "build/windows/x64/release/CALUMI.Animation.dll")
+    rig_path = args.rig.resolve()
+    skeleton = Skeleton.read(rig_path, args.tools)
+    binds = skeleton.binds
+    head_from_ground = np.array(json.loads(args.alignment.read_text())["headFromGround"])
+    api = Calumi(args.calumi)
     scenes, reports = [], []
     for name in ("lin", "heller"):
         source = local / f"{name}_helmet_equip.af"
@@ -49,21 +35,9 @@ def main():
         tracks = {b["boneName"]: b for b in source_anim["animationBlocks"]}
         frames, handoff = manifest["frameCount"], manifest["handoffFrame"]
 
-        def pose(frame, selected=tracks):
-            world = {}
-            for i, bone in enumerate(rig):
-                track = selected.get(bone["name"])
-                local_matrix = binds[i]
-                if track:
-                    q = sample(track["rotationSequence"], frame, True) if track["rotationSequence"] else [1, 0, 0, 0]
-                    t = sample(track["translationSequence"], frame) if track["translationSequence"] else [0, 0, 0]
-                    local_matrix = local_matrix @ transform(q, t)
-                world[bone["name"]] = (world[rig[bone["parent"]]["name"]] @ local_matrix
-                                       if bone["parent"] >= 0 else local_matrix)
-            return world
-
-        worlds = [pose(f) for f in range(frames)]
-        hips_delta = worlds[0]["C_Hips"] @ np.linalg.inv(binds[6])
+        sampled = prepare_tracks(tracks)
+        worlds = [skeleton.pose(sampled, f) for f in range(frames)]
+        hips_delta = worlds[0]["C_Hips"] @ np.linalg.inv(binds[skeleton.index["C_Hips"]])
         yaw = np.arctan2(hips_delta[1, 0], hips_delta[0, 0])
         center = worlds[0]["COM"][:3, 3].copy()
         center[2] = 0
@@ -76,28 +50,20 @@ def main():
             edited[bone_name]["rotationSequence"] = []
             edited[bone_name]["translationSequence"] = []
         for f, world in enumerate(worlds):
-            root = np.linalg.inv(binds[0]) @ normalized @ world["Root"]
+            root = np.linalg.inv(binds[skeleton.index["Root"]]) @ normalized @ world["Root"]
             desired = (world["AnimObjectA"] @ correction if f < handoff
                        else world["C_Head"] @ head_from_ground)
-            carrier = np.linalg.inv(binds[27]) @ np.linalg.inv(world["R_Wrist"]) @ desired
+            carrier = np.linalg.inv(binds[skeleton.index["R_AnimObject1"]]) @ np.linalg.inv(world["R_Wrist"]) @ desired
             for bone_name, matrix in (("Root", root), ("R_AnimObject1", carrier)):
                 edited[bone_name]["rotationSequence"].append({"frame": f, "value": quaternion(matrix).tolist()})
                 edited[bone_name]["translationSequence"].append({"frame": f, "value": matrix[:3, 3].tolist()})
         path = output / f"{name}_helmet_equip_preview.af"
-        encode(api, list(edited.values()), rig_path, len(rig), path)
+        encode(api, list(edited.values()), rig_path, len(skeleton.bones), path)
         decoded = api.decode(path, rig_path, output / f"{name}.decoded.json")
-        actual_tracks = {b["boneName"]: b for b in decoded["animationBlocks"]}
-        contacts = []
-        for f in (handoff, handoff + 1, handoff + 2):
-            actual = pose(f, actual_tracks)
-            delta = np.linalg.inv(actual["C_Head"] @ head_from_ground) @ actual["R_AnimObject1"]
-            position = float(np.linalg.norm(delta[:3, 3]))
-            rotation = float(np.degrees(2*np.arccos(np.clip(abs(quaternion(delta)[0]),0,1))))
-            if position > .001 or rotation > .1:
-                raise ValueError(f"{name} fitted carrier is outside tolerance: {position}, {rotation}")
-            contacts.append({"frame": f, "positionErrorM": position, "rotationErrorDegrees": rotation})
-        result = subprocess.run([r"C:\Modding\Starfield\OSF Animation\build\windows\x64\releasedbg\osf-af-import-test.exe",
-                                 str(path), str(rig_path)], capture_output=True, text=True, check=True)
+        contacts = contact_errors(skeleton, prepare_tracks(decoded["animationBlocks"]),
+                                  (handoff, handoff + 1, handoff + 2), head_from_ground)
+        result = subprocess.run([str(args.importer), str(path), str(rig_path)],
+                                capture_output=True, text=True, check=True)
         path.with_suffix(".native-import.txt").write_text(result.stdout)
         reports.append({"name": name, "rootNormalization": normalized.tolist(),
                         "propCorrection": correction.tolist(), "contact": contacts,

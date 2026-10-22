@@ -6,11 +6,25 @@ Lin equip/removal motion are credited in `THIRD_PARTY.md`; old salute spikes and
 the current animation set.
 
 The current contact AFs include the higher-arc clearance pass. Run
-`python authoring/refine_helmet_clearance.py --preview` to regenerate both from
+`python authoring/refine_helmet_clearance.py --preview --mesh-converter path/to/MeshConverter.py` to regenerate both from
 the accepted clips pinned in Git. This adjusts arm rotations, preserves the
 source hand grips and seated fit, and produces the F62-69 removal / F65-71 equip
 hair cues. See [clearance refinement](../docs/HELMET_CLEARANCE.md). The older
 builders below reproduce the baseline before this final pass.
+
+The motion builders share `af_motion.py` and `rigid_math.py`. Set `--tools`,
+`--rig`, `--calumi`, `--importer`, and `--alignment` to select local dependencies;
+the preview/integration builders also accept `SUIT_AF_TOOLS`, `SUIT_AF_RIG`,
+`SUIT_CALUMI`, `SUIT_AF_IMPORTER`, and `SUIT_ALIGNMENT` as defaults. Tools and
+CALUMI default to the sibling `glb2af` checkout (`SUIT_GLB2AF` overrides it).
+Mesh preview accepts `SUIT_MESH_CONVERTER`. The rig and alignment report must
+match the pinned private inputs. CLI help and the offline motion tests work
+without these dependencies. Full regeneration still requires the private AFs,
+rig, extracted geometry, and native importer.
+
+Historical scene sidecars from the clearance/removal builders retain retired
+hair cue IDs; reuse only their AF output. Edit current fade cues in the shipped
+scene document under the scene contract, rather than promoting those sidecars.
 
 The Python helpers are retained as historical Blender tools, not build or
 packaging steps. They may need path updates before reuse:

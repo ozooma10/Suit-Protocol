@@ -17,7 +17,6 @@ from __future__ import annotations
 
 import argparse
 import csv
-import importlib.util
 import io
 import json
 from pathlib import Path
@@ -25,6 +24,9 @@ import re
 import sys
 
 import numpy as np
+
+from asset_io import load_converter, normalize
+from rigid_math import rigid, apply, quaternion, rotation_from_quaternion
 
 
 REPO = Path(__file__).resolve().parents[1]
@@ -49,38 +51,8 @@ FIELDS = {
 
 # ---------------------------------------------------------------- transforms
 
-def rigid(rotation, translation):
-    result = np.eye(4)
-    result[:3, :3] = rotation
-    result[:3, 3] = translation
-    return result
 
 
-def apply(matrix, points):
-    return points @ matrix[:3, :3].T + matrix[:3, 3]
-
-
-def quaternion(matrix):
-    # Largest eigenvector avoids the 180-degree branch of trace-based conversion.
-    r = matrix[:3, :3]
-    k = np.array([
-        [r[0, 0]-r[1, 1]-r[2, 2], r[1, 0]+r[0, 1], r[2, 0]+r[0, 2], r[2, 1]-r[1, 2]],
-        [r[1, 0]+r[0, 1], r[1, 1]-r[0, 0]-r[2, 2], r[2, 1]+r[1, 2], r[0, 2]-r[2, 0]],
-        [r[2, 0]+r[0, 2], r[2, 1]+r[1, 2], r[2, 2]-r[0, 0]-r[1, 1], r[1, 0]-r[0, 1]],
-        [r[2, 1]-r[1, 2], r[0, 2]-r[2, 0], r[1, 0]-r[0, 1], np.trace(r)],
-    ])
-    _, vectors = np.linalg.eigh(k)
-    q = vectors[:, -1][[3, 0, 1, 2]]
-    return q if q[0] >= 0 else -q
-
-
-def rotation_from_quaternion(q):
-    w, x, y, z = q / np.linalg.norm(q)
-    return np.array([
-        [1-2*(y*y+z*z), 2*(x*y-w*z), 2*(x*z+w*y)],
-        [2*(x*y+w*z), 1-2*(x*x+z*z), 2*(y*z-w*x)],
-        [2*(x*z-w*y), 2*(y*z+w*x), 1-2*(x*x+y*y)],
-    ])
 
 
 def rotation_vector(matrix):
@@ -218,18 +190,6 @@ def approximate_fit(source, target, normals=None, priors=()):
 
 
 # ---------------------------------------------------------------- assets
-
-def load_converter(path):
-    spec = importlib.util.spec_from_file_location("MeshConverter", path)
-    converter = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(converter)
-    return converter
-
-
-def normalize(path):
-    path = str(path).strip().replace("\\", "/").lower()
-    return re.sub(r"^(\./)?(data/)?", "", path)
-
 
 class MissingAsset(Exception):
     pass

@@ -1,12 +1,13 @@
 """Verify shipped OSF prop corrections against the original extracted vertices."""
 
 import argparse
-import hashlib
 import json
 import re
 from pathlib import Path
 
 import numpy as np
+
+from asset_io import digest
 
 import build_helmet_model_fits as build
 import survey_helmet_fits as survey
@@ -36,9 +37,9 @@ def verify(args):
         for side in ("ground", "worn"):
             nif = assets.resolve_nif(fit[side])
             mesh = assets.resolve_mesh(fit[side + "Geometry"]["mesh"])
-            if hashlib.sha256(nif.read_bytes()).hexdigest() != fit[side + "NifSha256"]:
+            if digest(nif) != fit[side + "NifSha256"]:
                 raise ValueError(f"{fit['id']}: {side} NIF differs from measured input")
-            if hashlib.sha256(mesh.read_bytes()).hexdigest() != fit[side + "MeshSha256"]:
+            if digest(mesh) != fit[side + "MeshSha256"]:
                 raise ValueError(f"{fit['id']}: {side} mesh differs from measured input")
 
         def geometry(side):

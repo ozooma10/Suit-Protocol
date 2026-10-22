@@ -22,13 +22,12 @@ import bpy
 AUTHORING_ROOT = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, AUTHORING_ROOT)
 
-from build_blender_scene import DEFORM_RIG, starfield_target_name  # noqa: E402
+from build_blender_scene import DEFORM_RIG, starfield_target_name, hierarchy, worn_helmet_meshes  # noqa: E402
 
 OUTPUT_GLB = os.path.join(AUTHORING_ROOT, "local", "constellation_suit_preview.glb")
 OUTPUT_PROP_GLB = os.path.join(AUTHORING_ROOT, "local", "constellation_helmet_prop_preview.glb")
 SUIT_RIG = "SP_ExactSuit_ReferenceRig"
 HELMET_PROXY = "SP_Helmet_Hand_Proxy"
-WORN_HELMET_NIF = "spacesuit_constellation_helmet_m.nif"
 
 # The worn helmet is excluded from the suit so Studio can author it as a socket-attached
 # prop instead (head/hand/stow). Flip to True for a suit that always wears the helmet.
@@ -37,22 +36,6 @@ INCLUDE_WORN_HELMET = False
 
 class ExportError(RuntimeError):
     pass
-
-
-def hierarchy(root: bpy.types.Object) -> list[bpy.types.Object]:
-    result = [root]
-    for child in root.children:
-        result.extend(hierarchy(child))
-    return result
-
-
-def worn_helmet_meshes() -> set[bpy.types.Object]:
-    meshes: set[bpy.types.Object] = set()
-    for obj in bpy.data.objects:
-        import_path = str(obj.get("Import_Nif_Path", "")).lower()
-        if import_path.endswith(WORN_HELMET_NIF):
-            meshes.update(child for child in hierarchy(obj) if child.type == "MESH")
-    return meshes
 
 
 def export_selection(filepath: str, objects: list[bpy.types.Object], active: bpy.types.Object) -> None:
@@ -99,7 +82,7 @@ def main() -> None:
         raise ExportError(f"deform rig not found: {DEFORM_RIG}")
     target_bones = set(deform.pose.bones.keys())
 
-    worn = worn_helmet_meshes() if not INCLUDE_WORN_HELMET else set()
+    worn = worn_helmet_meshes(bpy.data.objects) if not INCLUDE_WORN_HELMET else set()
     meshes = [
         obj
         for obj in bpy.data.objects

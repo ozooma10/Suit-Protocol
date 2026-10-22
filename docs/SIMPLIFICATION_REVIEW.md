@@ -35,6 +35,15 @@ The original findings below are retained as the review baseline.
   sex changes. Production DLL and core suite pass; rendered behavior remains a
   live acceptance check.
 
+- D1–D6: shared lazy native-tool loading, FK, prepared sparse tracks, WXYZ math,
+  contact validation, paths, hashes, converter loading, and Blender selection.
+  Clearance FK visits only required bone ancestry. All six CLI help commands,
+  ten offline Python tests, and the synthetic fit survey pass. Native float32
+  serialization fixes baseline generation parity; only eight numerical-zero
+  values changed (maximum 1.8e-16). Private clip/mesh inputs are absent, so full
+  regeneration and visual acceptance remain unverified. Historical cue sidecars
+  are explicitly documented as unconsumed, as requested by D6.
+
 Remaining review items are still pending. Measurement-dependent and API-policy
 items will receive an explicit disposition rather than an unsupported claim of
 completion.

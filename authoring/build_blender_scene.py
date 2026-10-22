@@ -280,6 +280,14 @@ def hierarchy(root: bpy.types.Object) -> list[bpy.types.Object]:
     return result
 
 
+def worn_helmet_meshes(objects) -> set[bpy.types.Object]:
+    meshes = set()
+    for obj in objects:
+        if str(obj.get("Import_Nif_Path", "")).lower().endswith("spacesuit_constellation_helmet_m.nif"):
+            meshes.update(child for child in hierarchy(obj) if child.type == "MESH")
+    return meshes
+
+
 def clone_hierarchy(
     source: bpy.types.Object,
     suffix: str,
@@ -353,11 +361,7 @@ def style_reference_meshes(
     suit_material: bpy.types.Material,
     visor_material: bpy.types.Material,
 ) -> list[bpy.types.Object]:
-    worn_helmet = set()
-    for obj in objects:
-        import_path = str(obj.get("Import_Nif_Path", "")).lower()
-        if import_path.endswith("spacesuit_constellation_helmet_m.nif"):
-            worn_helmet.update(child for child in hierarchy(obj) if child.type == "MESH")
+    worn_helmet = worn_helmet_meshes(objects)
 
     for obj in objects:
         if obj.type != "MESH":

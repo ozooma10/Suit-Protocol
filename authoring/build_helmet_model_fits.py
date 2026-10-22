@@ -15,17 +15,11 @@ from pathlib import Path
 
 import numpy as np
 
+from asset_io import model_path
+
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "authoring/helmet-model-fits.json"
 HEADER = ROOT / "src/Core/HelmetModelFits.generated.h"
-
-
-def model_path(path):
-    path = path.replace("\\", "/").lower()
-    for prefix in ("./", "data/", "meshes/"):
-        if path.startswith(prefix):
-            path = path[len(prefix):]
-    return path
 
 
 def rigid_matrix(value):
@@ -124,7 +118,9 @@ def generate(source):
     for fit, delta in corrections(source):
         position = delta[:3, 3].tolist()
         def floats(values):
-            return ", ".join(f"{float(v):.10e}F" for v in values)
+            # Emit the actual native float32 precision, suppressing numerical
+            # zero from SVD/inversion so BLAS roundoff cannot dirty the header.
+            return ", ".join(f"{float(np.float32(v)) if abs(v) >= 1e-12 else 0.0:.9e}F" for v in values)
         header += [
             "        {",
             f'            "{fit["id"]}", "{fit["ground"]}", "{fit["worn"]}",',

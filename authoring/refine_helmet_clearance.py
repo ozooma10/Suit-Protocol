@@ -11,18 +11,19 @@ from __future__ import annotations
 import argparse
 import copy
 import hashlib
-import importlib.util
+import os
 import json
 from pathlib import Path
-import struct
 import subprocess
 
 import numpy as np
 
-from align_helmet_contact import Calumi, quaternion
-from clip_native_animation import encode, sample
-from prepare_mq101_preview import ROOT, TOOLS, decode_rig, transform
-from af_blocks import Clip
+from asset_io import digest
+
+from af_motion import (Calumi, ROOT, Skeleton, add_motion_arguments,
+                       encode, load_converter, prepare_tracks, tool_module)
+from rigid_math import quaternion, rotation_error, smoothstep
+
 
 SOURCE_REF = "0f6d544"
 SOURCES = {
@@ -40,16 +41,12 @@ EQUIP_HAIR_HIDE = 65
 REMOVAL_HAIR_RELEASE = 134 - EQUIP_HAIR_HIDE
 
 
-def smoothstep(x):
-    x = float(np.clip(x, 0, 1))
-    return x * x * (3 - 2 * x)
-
 
 def weight(equip_frame):
     return smoothstep((equip_frame - 24) / 18) * smoothstep((71 - equip_frame) / 11)
 
 
-def unit(v):
+def unit_axis(v):
     length = np.linalg.norm(v)
     if length < 1e-8:
         raise ValueError("degenerate IK axis")
@@ -57,13 +54,13 @@ def unit(v):
 
 
 def axis_rotation(axis, angle):
-    x, y, z = unit(axis)
+    x, y, z = unit_axis(axis)
     cross = np.array([[0, -z, y], [z, 0, -x], [-y, x, 0]])
     return np.eye(3) + np.sin(angle) * cross + (1 - np.cos(angle)) * (cross @ cross)
 
 
 def swing(a, b):
-    a, b = unit(a), unit(b)
+    a, b = unit_axis(a), unit_axis(b)
     cosine = float(np.clip(a @ b, -1, 1))
     if cosine > 1 - 1e-12:
         return np.eye(3)
@@ -72,40 +69,13 @@ def swing(a, b):
     return axis_rotation(np.cross(a, b), np.arccos(cosine))
 
 
-class Skeleton:
-    def __init__(self, path):
-        self.bones = decode_rig(str(path))["bones"]
-        self.index = {b["name"]: i for i, b in enumerate(self.bones)}
-        data = path.read_bytes()
-        self.binds = [transform(struct.unpack_from("<4f", data, 80 + i * 96), b["pos"])
-                      for i, b in enumerate(self.bones)]
-
-    def pose(self, tracks, frame):
-        world = {}
-        for i, bone in enumerate(self.bones):
-            track = tracks.get(bone["name"])
-            local = self.binds[i]
-            if track:
-                local = local @ transform(
-                    sample(track["rotationSequence"], frame, True) if track["rotationSequence"] else [1, 0, 0, 0],
-                    sample(track["translationSequence"], frame) if track["translationSequence"] else [0, 0, 0])
-            world[bone["name"]] = (world[self.bones[bone["parent"]]["name"]] @ local
-                                    if bone["parent"] >= 0 else local)
-        return world
-
-    def local_rotation(self, name, world):
-        index = self.index[name]
-        parent = self.bones[self.bones[index]["parent"]]["name"]
-        local = np.linalg.inv(self.binds[index]) @ np.linalg.inv(world[parent]) @ world[name]
-        return quaternion(local).tolist()
-
 
 def correction(world, equip_frame):
     amount = weight(equip_frame)
     up = np.array([0., 0., 1.])
     right = world["R_Clavicle"][:3, 3] - world["L_Clavicle"][:3, 3]
     right[2] = 0
-    right = unit(right)
+    right = unit_axis(right)
     forward = np.cross(right, up)
     rotation = axis_rotation(right, np.radians(TILT_DEGREES * amount))
     pivot = (world["R_AnimObject1"] @ PIVOT)[:3]
@@ -128,10 +98,10 @@ def solve_arms(world, delta):
         reach = max(reach, float(distance / (length_a + length_b)))
         if not abs(length_a - length_b) + 1e-5 < distance < (length_a + length_b) * .995:
             raise ValueError(f"{side} target outside comfortable arm reach: {reach:.4f}")
-        direction = unit(target[:3, 3] - shoulder)
-        old_direction = unit(wrist - shoulder)
+        direction = unit_axis(target[:3, 3] - shoulder)
+        old_direction = unit_axis(wrist - shoulder)
         pole = elbow - shoulder - old_direction * ((elbow - shoulder) @ old_direction)
-        pole = unit(swing(old_direction, direction) @ pole)
+        pole = unit_axis(swing(old_direction, direction) @ pole)
         along = (length_a**2 - length_b**2 + distance**2) / (2 * distance)
         height = np.sqrt(max(0., length_a**2 - along**2))
         new_elbow = shoulder + direction * along + pole * height
@@ -142,11 +112,9 @@ def solve_arms(world, delta):
     return result, reach
 
 
-def rotation_error(matrix):
-    return float(np.degrees(2 * np.arccos(np.clip(abs(quaternion(matrix)[0]), 0, 1))))
-
 
 def build_clip(name, args, api, skeleton, rig_path, fit):
+    Clip = tool_module("af_blocks", args.tools).Clip
     input_path = args.output / "before" / f"{name}.af"
     source_bytes = subprocess.run(["git", "show", f"{SOURCE_REF}:dist/OSF/SuitProtocol/Animations/{name}.af"],
                                   cwd=ROOT, capture_output=True, check=True).stdout
@@ -155,6 +123,7 @@ def build_clip(name, args, api, skeleton, rig_path, fit):
     input_path.write_bytes(source_bytes)
     source = api.decode(input_path, rig_path, args.output / f"{name}.source.json")
     tracks = {b["boneName"]: b for b in source["animationBlocks"]}
+    sampled = prepare_tracks(tracks)
     original = Clip.read(source_bytes)
     edited = {bone: copy.deepcopy(tracks[bone]) for bone in ARM_BONES}
     for block in edited.values():
@@ -162,7 +131,7 @@ def build_clip(name, args, api, skeleton, rig_path, fit):
     maximum_reach = 0.
     for frame in range(original.frame_count):
         equip_frame = frame if name == "helmet_held_to_head" else 134 - frame
-        world = skeleton.pose(tracks, frame)
+        world = skeleton.pose(sampled, frame, names=(*ARM_BONES, "C_Head", "R_AnimObject1"))
         if weight(equip_frame) > 0:
             adjusted, reach = solve_arms(world, correction(world, equip_frame))
             maximum_reach = max(maximum_reach, reach)
@@ -195,10 +164,11 @@ def build_clip(name, args, api, skeleton, rig_path, fit):
             raise ValueError("arm translation, scale, or priority changed")
     decoded = api.decode(target, rig_path, args.output / f"{name}.decoded.json")
     actual_tracks = {b["boneName"]: b for b in decoded["animationBlocks"]}
+    actual_sampled = prepare_tracks(actual_tracks)
     errors = dict(helmetPositionM=0., helmetRotationDegrees=0.,
                   gripPositionM=0., gripRotationDegrees=0., seatedPositionM=0., seatedRotationDegrees=0.)
     for frame in np.arange(0, original.frame_count - .75, .5):
-        before, after = skeleton.pose(tracks, frame), skeleton.pose(actual_tracks, frame)
+        before, after = skeleton.pose(sampled, frame, names=(*ARM_BONES, "C_Head", "R_AnimObject1")), skeleton.pose(actual_sampled, frame, names=(*ARM_BONES, "C_Head", "R_AnimObject1"))
         equip_frame = frame if name == "helmet_held_to_head" else 134 - frame
         delta = correction(before, equip_frame)
         difference = np.linalg.inv(delta @ before["R_AnimObject1"]) @ after["R_AnimObject1"]
@@ -221,11 +191,10 @@ def build_clip(name, args, api, skeleton, rig_path, fit):
             errors["gripPositionM"] > .002 or errors["gripRotationDegrees"] > .3 or
             errors["seatedPositionM"] > .001 or errors["seatedRotationDegrees"] > .15):
         raise ValueError(f"encoded fit/grip tolerance failed: {errors}")
-    importer = Path(r"C:\Modding\Starfield\OSF Animation\build\windows\x64\releasedbg\osf-af-import-test.exe")
-    imported = subprocess.run([str(importer), str(target), str(rig_path)],
+    imported = subprocess.run([str(args.importer), str(target), str(rig_path)],
                               capture_output=True, text=True, check=True)
     (args.output / f"{name}.native-import.txt").write_text(imported.stdout)
-    return {"sourceSHA256": SOURCES[name], "outputSHA256": hashlib.sha256(target.read_bytes()).hexdigest(),
+    return {"sourceSHA256": SOURCES[name], "outputSHA256": digest(target),
             "frameCount": original.frame_count, "rotationTracksChanged": list(ARM_BONES),
             "otherPackedTracksUnchanged": True, "translationsScalesPrioritiesUnchanged": True,
             "maxArmReachRatio": maximum_reach, "validationStepFrames": .5,
@@ -238,10 +207,8 @@ def mesh_preview(args, skeleton, before, after):
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
     from matplotlib.patches import Ellipse
-    converter_path = Path(r"C:\Users\skunko\AppData\Roaming\Blender Foundation\Blender\5.1\scripts\addons\starfield_blender_extension\MeshConverter.py")
-    spec = importlib.util.spec_from_file_location("MeshConverter", converter_path)
-    converter = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(converter)
+    converter = load_converter(args.mesh_converter)
+    before, after = prepare_tracks(before), prepare_tracks(after)
     assets = ROOT / "authoring/local-assets"
     nif = json.loads(converter.ImportNifAsJson(str(assets / "nif/spacesuit_constellation_helmet_go.nif"), False, ""))
     geo = next(g for g in nif["geometries"] if g["mat_path"].endswith("Helmet02.mat"))
@@ -253,7 +220,7 @@ def mesh_preview(args, skeleton, before, after):
         old, new = skeleton.pose(before, frame), skeleton.pose(after, frame)
         up = np.array([0., 0., 1.])
         right = old["R_Clavicle"][:3, 3] - old["L_Clavicle"][:3, 3]
-        right[2] = 0; right = unit(right)
+        right[2] = 0; right = unit_axis(right)
         basis = np.array([right, np.cross(right, up), up])
         head = old["C_Head"][:3, 3]
         for row, horizontal in enumerate((1, 0)):
@@ -281,13 +248,17 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, default=ROOT / "build/helmet-clearance")
     parser.add_argument("--preview", action="store_true")
+    parser.add_argument("--mesh-converter", type=Path, default=os.environ.get("SUIT_MESH_CONVERTER"))
+    add_motion_arguments(parser)
     args = parser.parse_args()
+    if args.preview and not args.mesh_converter:
+        parser.error("--preview requires --mesh-converter or SUIT_MESH_CONVERTER")
     args.output = args.output.resolve()
     (args.output / "before").mkdir(parents=True, exist_ok=True)
-    rig_path = ROOT / "build/vanilla-helmet-animations/meshes/actors/human/characterassets/skeleton.rig"
-    skeleton = Skeleton(rig_path)
-    fit = np.array(json.loads((ROOT / "build/helmet-contact/alignment-report.json").read_text())["headFromGround"])
-    api = Calumi(TOOLS / "build/windows/x64/release/CALUMI.Animation.dll")
+    rig_path = args.rig.resolve()
+    skeleton = Skeleton.read(rig_path, args.tools)
+    fit = np.array(json.loads(args.alignment.read_text())["headFromGround"])
+    api = Calumi(args.calumi)
     report = {"sourceCommit": SOURCE_REF, "liftMeters": LIFT_M, "forwardMeters": FORWARD_M,
               "tiltDegrees": TILT_DEGREES, "equipHairHideFrame": EQUIP_HAIR_HIDE,
               "removalHairReleaseFrame": REMOVAL_HAIR_RELEASE, "clips": {},
@@ -321,7 +292,7 @@ def main():
     scene_path = args.output / "suitprotocol.osf.json"
     scene_path.write_text(json.dumps(document, indent=2) + "\n")
     report["cueChanges"] = changes
-    report["sceneSHA256"] = hashlib.sha256(scene_path.read_bytes()).hexdigest()
+    report["sceneSHA256"] = digest(scene_path)
     (args.output / "clearance-report.json").write_text(json.dumps(report, indent=2) + "\n")
     print(json.dumps(report, indent=2))
 

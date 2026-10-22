@@ -10,15 +10,15 @@ from __future__ import annotations
 
 import argparse
 import copy
-import ctypes as ct
-import hashlib
-import importlib.util
 import json
 from pathlib import Path
-import struct
-import sys
 
 import numpy as np
+
+from asset_io import digest
+
+from af_motion import Calumi, Skeleton, load_converter, tool_module
+from rigid_math import quaternion, transform, rotation_error, smoothstep
 
 
 CARRIER = "R_AnimObject1"
@@ -31,85 +31,9 @@ SOURCE_HASHES = {
 }
 
 
-class Calumi:
-    def __init__(self, path):
-        self.dll = ct.CDLL(str(path))
-        signatures = {
-            "CreateStringContainerC": (ct.c_void_p, []),
-            "GetStringFromContainerC": (ct.c_char_p, [ct.c_void_p]),
-            "LoadAnimationSceneFromSFBGSFormatAndSaveToJsonC":
-                (ct.c_void_p, [ct.POINTER(ct.c_wchar_p), ct.c_int, ct.c_void_p, ct.c_wchar_p]),
-            "DeleteAnimationSceneC": (ct.c_bool, [ct.c_void_p]),
-            "LoadSFBGSSkeletonRigFromFileC": (ct.c_void_p, [ct.c_wchar_p, ct.c_void_p]),
-            "DeleteSkeletonRigC": (ct.c_bool, [ct.c_void_p]),
-            "CreateAnimationC": (ct.c_void_p, [ct.c_char_p, ct.c_uint]),
-            "DeleteAnimationC": (ct.c_bool, [ct.c_void_p]),
-            "CreateAnimBlockC": (ct.c_void_p, [ct.c_char_p, ct.c_int, ct.c_void_p]),
-            "AddAnimBlockToAnimationC": (ct.c_bool, [ct.c_void_p, ct.c_void_p, ct.c_bool, ct.c_void_p]),
-            "CreateRotationEntryC": (ct.c_void_p, [ct.c_uint16] + [ct.c_float] * 4),
-            "CreateTranslationEntryC": (ct.c_void_p, [ct.c_uint16] + [ct.c_double] * 3),
-            "CreateScalarEntryC": (ct.c_void_p, [ct.c_uint16, ct.c_float]),
-            "SaveAnimationToSFBGSFormatDirectC":
-                (ct.c_bool, [ct.c_void_p, ct.c_wchar_p, ct.c_void_p, ct.c_void_p]),
-        }
-        for kind in ("Rotation", "Translation", "Scalar"):
-            signatures[f"Add{kind}SqToAnimBlockC"] = (
-                ct.c_bool, [ct.c_void_p, ct.c_void_p, ct.c_uint, ct.c_bool])
-            signatures[f"Delete{kind}EntryC"] = (ct.c_bool, [ct.c_void_p])
-        for name, (result, args) in signatures.items():
-            fn = getattr(self.dll, name)
-            fn.restype, fn.argtypes = result, args
-        self.error = self.dll.CreateStringContainerC()
-
-    def require(self, value):
-        if not value:
-            raise RuntimeError(self.dll.GetStringFromContainerC(self.error))
-        return value
-
-    def decode(self, clip, rig, output):
-        paths = (ct.c_wchar_p * 2)(str(clip), str(rig))
-        scene = self.require(self.dll.LoadAnimationSceneFromSFBGSFormatAndSaveToJsonC(
-            paths, 2, self.error, str(output)))
-        self.dll.DeleteAnimationSceneC(scene)
-        # CALUMI's unrelated skeleton dump can contain invalid JSON floats.
-        # Decode only the valid animations array, not that trailing dump.
-        text = output.read_text()
-        start = text.index("[", text.index('"animations"'))
-        return json.JSONDecoder().raw_decode(text[start:])[0][0]
-
-    def encode_carrier(self, track, rig_path, bone_count, output):
-        rig = self.require(self.dll.LoadSFBGSSkeletonRigFromFileC(str(rig_path), self.error))
-        animation = self.require(self.dll.CreateAnimationC(b"helmet_contact", bone_count))
-        try:
-            block = self.require(self.dll.CreateAnimBlockC(
-                CARRIER.encode(), track["boneIndex"], self.error))
-            for kind, key in (("Rotation", "rotationSequence"),
-                              ("Translation", "translationSequence"),
-                              ("Scalar", "scalarSequence")):
-                for entry in track[key]:
-                    value = entry["value"]
-                    if kind == "Rotation":  # JSON WXYZ; C ABI XYZW.
-                        value = [*value[1:], value[0]]
-                    elif kind == "Scalar":
-                        value = [value]
-                    ptr = self.require(getattr(self.dll, f"Create{kind}EntryC")(
-                        entry["frame"], *value))
-                    try:
-                        self.require(getattr(self.dll, f"Add{kind}SqToAnimBlockC")(block, ptr, 1, True))
-                    finally:
-                        getattr(self.dll, f"Delete{kind}EntryC")(ptr)
-            self.require(self.dll.AddAnimBlockToAnimationC(animation, block, True, self.error))
-            self.require(self.dll.SaveAnimationToSFBGSFormatDirectC(
-                animation, str(output), rig, self.error))
-        finally:
-            self.dll.DeleteAnimationC(animation)
-            self.dll.DeleteSkeletonRigC(rig)
-
 
 def fit_head_from_ground(assets, converter_path):
-    spec = importlib.util.spec_from_file_location("MeshConverter", converter_path)
-    converter = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(converter)
+    converter = load_converter(converter_path)
 
     def load(stem):
         nif = json.loads(converter.ImportNifAsJson(str(assets / "nif" / f"{stem}.nif"), False, ""))
@@ -141,19 +65,6 @@ def fit_head_from_ground(assets, converter_path):
     return skin @ fit, {"vertices": int(selected.sum()), "maxFitErrorM": float(residual.max())}
 
 
-def quaternion(matrix):
-    # Largest eigenvector avoids the 180-degree branch of trace-based conversion.
-    r = matrix[:3, :3]
-    k = np.array([
-        [r[0, 0]-r[1, 1]-r[2, 2], r[1, 0]+r[0, 1], r[2, 0]+r[0, 2], r[2, 1]-r[1, 2]],
-        [r[1, 0]+r[0, 1], r[1, 1]-r[0, 0]-r[2, 2], r[2, 1]+r[1, 2], r[0, 2]-r[2, 0]],
-        [r[2, 0]+r[0, 2], r[2, 1]+r[1, 2], r[2, 2]-r[0, 0]-r[1, 1], r[1, 0]-r[0, 1]],
-        [r[2, 1]-r[1, 2], r[0, 2]-r[2, 0], r[1, 0]-r[0, 1], np.trace(r)],
-    ])
-    _, vectors = np.linalg.eigh(k)
-    q = vectors[:, -1][[3, 0, 1, 2]]
-    return q if q[0] >= 0 else -q
-
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
@@ -167,56 +78,26 @@ def main():
     args = parser.parse_args()
     if args.input.resolve() == args.output.resolve():
         parser.error("input and output directories must differ")
-    sys.path.insert(0, str(args.tools.resolve()))
-    from af_blocks import Clip
-    from af_decode import decode_rig
-    from af_retarget import qrot
-
-    def transform(q, t):
-        result = np.eye(4)
-        result[:3, :3] = np.array([qrot(q, axis) for axis in np.eye(3)]).T
-        result[:3, 3] = t
-        return result
+    Clip = tool_module("af_blocks", args.tools).Clip
 
     args.output.mkdir(parents=True, exist_ok=True)
     api = Calumi(args.calumi.resolve())
     rig_path = args.rig.resolve()
-    rig = decode_rig(str(rig_path))
-    rig_bytes = rig_path.read_bytes()
-    binds = [transform(struct.unpack_from("<4f", rig_bytes, 80 + i * 96), b["pos"])
-             for i, b in enumerate(rig["bones"])]
-    carrier_index = next(b["idx"] for b in rig["bones"] if b["name"] == CARRIER)
-    parent_name = rig["bones"][rig["bones"][carrier_index]["parent"]]["name"]
+    skeleton = Skeleton.read(rig_path, args.tools)
+    binds = skeleton.binds
+    carrier_index = skeleton.index[CARRIER]
+    parent_name = skeleton.bones[skeleton.bones[carrier_index]["parent"]]["name"]
     head_from_ground, report = fit_head_from_ground(args.assets.resolve(), args.mesh_converter.resolve())
     report["headFromGround"] = head_from_ground.tolist()
     report["clips"] = {}
 
     def world_poses(animation, frame):
         tracks = {b["boneName"]: b for b in animation["animationBlocks"]}
-        world = {}
-
-        def pose(index):
-            bone = rig["bones"][index]
-            name = bone["name"]
-            if name not in world:
-                local = binds[index]
-                if name in tracks:
-                    track = tracks[name]
-                    # These authored clips have one rotation/translation key per frame.
-                    entries = [track[key][frame] for key in ("rotationSequence", "translationSequence")]
-                    if any(e["frame"] != frame for e in entries):
-                        raise ValueError("expected dense authored tracks")
-                    local = local @ transform(entries[0]["value"], entries[1]["value"])
-                world[name] = pose(bone["parent"]) @ local if bone["parent"] >= 0 else local
-            return world[name]
-
-        for bone in rig["bones"]:
-            pose(bone["idx"])
-        return world
+        return skeleton.pose(tracks, frame, dense=True)
 
     for name, (start, end) in WINDOWS.items():
         source = (args.input / f"{name}.af").resolve()
-        if hashlib.sha256(source.read_bytes()).hexdigest() != SOURCE_HASHES[name]:
+        if digest(source) != SOURCE_HASHES[name]:
             raise ValueError(f"{name}: expected the original contact clip; do not apply twice")
         original = Clip.read(source.read_bytes())
         animation = api.decode(source, rig_path, (args.output / f"{name}.source.json").resolve())
@@ -228,7 +109,7 @@ def main():
         for frame in range(max(0, start - FADE_FRAMES), min(frames, end + FADE_FRAMES + 1)):
             distance = max(start - frame, frame - end, 0)
             x = max(0.0, 1.0 - distance / FADE_FRAMES)
-            weight = x * x * (3.0 - 2.0 * x)
+            weight = smoothstep(x)
             if weight == 0:
                 continue
             correction = corrections[min(max(frame, start), end)]
@@ -241,7 +122,7 @@ def main():
             track["rotationSequence"][frame]["value"] = quaternion(local_track).tolist()
             track["translationSequence"][frame]["value"] = local_track[:3, 3].tolist()
         encoded_path = (args.output / f"{name}.carrier.af").resolve()
-        api.encode_carrier(track, rig_path, len(rig["bones"]), encoded_path)
+        api.encode_carrier(track, rig_path, len(skeleton.bones), encoded_path)
         replacement = Clip.read(encoded_path.read_bytes()).blocks[carrier_index]
         # Transport all other packed tracks losslessly. Keep carrier scale/priority too.
         replacement.frames[2:] = original.blocks[carrier_index].frames[2:]
@@ -263,8 +144,7 @@ def main():
             actual = world_poses(decoded, frame)[CARRIER]
             delta = np.linalg.inv(worlds[frame][CARRIER]) @ actual
             max_outside_position = max(max_outside_position, float(np.linalg.norm(delta[:3, 3])))
-            max_outside_rotation = max(max_outside_rotation, float(np.degrees(
-                2 * np.arccos(np.clip(quaternion(delta)[0], -1, 1)))))
+            max_outside_rotation = max(max_outside_rotation, rotation_error(delta))
         if max_outside_position > 0.0005 or max_outside_rotation > 0.1:
             raise ValueError("carrier motion outside contact changed beyond AF quantization tolerance")
         errors = []
@@ -273,7 +153,7 @@ def main():
             target = worlds[frame]["C_Head"] @ head_from_ground
             delta = np.linalg.inv(target) @ actual
             position = float(np.linalg.norm(delta[:3, 3]))
-            degrees = float(np.degrees(2 * np.arccos(np.clip(quaternion(delta)[0], -1, 1))))
+            degrees = rotation_error(delta)
             if position > 0.001 or degrees > 0.1:
                 raise ValueError(f"encoded contact exceeds 1 mm / 0.1 degrees: {frame}: {position}, {degrees}")
             errors.append({"frame": frame, "positionErrorM": position, "rotationErrorDegrees": degrees})
@@ -282,7 +162,7 @@ def main():
             "outsideContactMaxPositionChangeM": max_outside_position,
             "outsideContactMaxRotationChangeDegrees": max_outside_rotation,
             "sourceSha256": SOURCE_HASHES[name],
-            "outputSha256": hashlib.sha256(output.read_bytes()).hexdigest(),
+            "outputSha256": digest(output),
         }
         print(name, report["clips"][name])
     (args.output / "alignment-report.json").write_text(json.dumps(report, indent=2) + "\n")
