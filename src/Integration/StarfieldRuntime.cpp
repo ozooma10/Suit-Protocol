@@ -954,7 +954,8 @@ namespace SuitProtocol
         PresentationPersistence::Publish(ActorFormID(), m_presentation.Snapshot(), m_presentationEpoch);
         m_observedVisualSealed = ObservedSealed();
         if (change != PresentationChange::Maintain) {
-            TickHelmetEffects(IsLoading());
+            TickHelmetEffects(IsLoading(), true);
+            REX::INFO("[HelmetEffects] actor={:08X} sealed={} change={}", ActorFormID(), m_observedVisualSealed, static_cast<int>(change));
             m_helmetAudio.Present(m_observedVisualSealed, change);
             m_helmetPulse.Present(m_observedVisualSealed, change);
         }
@@ -968,7 +969,7 @@ namespace SuitProtocol
         if ((changed || preferenceChanged || forceChanged) && m_hairVisibility.Alpha() < 1.0F) TickHairVisibility(false);
     }
 
-    void StarfieldRuntime::TickHelmetEffects(bool loading)
+    void StarfieldRuntime::TickHelmetEffects(bool loading, bool trace)
     {
         static const RE::BSFixedString console{ "Console" }, photoMode{ "PhotoModeMenu" },
             fader{ "FaderMenu" }, dialogue{ "DialogueMenu" };
@@ -984,6 +985,8 @@ namespace SuitProtocol
         const auto* process = actor ? actor->currentProcess : nullptr;
         const bool pulseAvailable = available && !m_actor && camera && camera->IsInFirstPerson() &&
             !actor->combatController && process && process->middleHigh && !process->middleHigh->aimingTarget;
+        if (trace) REX::INFO("[HelmetEffects] available={} firstPerson={} pulse={} loading={} paused={}", available,
+            camera && camera->IsInFirstPerson(), pulseAvailable, loading, main && main->isGameMenuPaused);
         m_helmetPulse.Tick(now, pulseAvailable);
     }
 

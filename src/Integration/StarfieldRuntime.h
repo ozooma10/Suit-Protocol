@@ -87,7 +87,7 @@ namespace SuitProtocol
         std::optional<bool> VanillaSealed() const { return m_vanillaSealed; }
         bool VisualSealed() const override { return m_vanillaSealed ? m_observedVisualSealed : m_lastVisualSealed; }
         void SetVisualSealed(bool sealed, PresentationChange change = PresentationChange::Maintain) override;
-        void TickHelmetEffects(bool loading);
+        void TickHelmetEffects(bool loading, bool trace = false);
         void ResetHelmetEffects() { m_helmetAudio.Reset(); m_helmetPulse.Reset(); }
 
         // Scalp-hair fade.
