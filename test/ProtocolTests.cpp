@@ -3098,6 +3098,33 @@ namespace
         CHECK(!Read::Pointer(base + page, pointer));
     }
 
+#ifdef SUIT_PROTOCOL_TEST_HOOKS
+    TEST(TestPrivateLatencyHistogram)
+    {
+        PerfHistogram samples;
+        CHECK(samples.UpperPercentile(0.99) == 0);
+        for (int i = 0; i < 100; ++i) samples.Record(i < 95 ? 0.01 : 2.0);
+        samples.Record(-1);
+        samples.Record(std::numeric_limits<double>::infinity());
+        CHECK(samples.Count() == 100);
+        CHECK(samples.UpperPercentile(0.95) >= 0.01 && samples.UpperPercentile(0.95) < 0.011);
+        CHECK(samples.UpperPercentile(0.99) >= 2.0 && samples.UpperPercentile(0.99) < 2.19);
+        samples.Record(2000);
+        CHECK(samples.Overflow() == 1);
+        CHECK(samples.UpperPercentile(1.0) == 2000);
+        // Out-of-tick events and the diagnostic frame are distinct from tick counts.
+        FrameProfiler profiler;
+        profiler.Record(PerfZone::SceneStart, 1);
+        profiler.BeginFrameAt(0);
+        profiler.EndFrameAt(0.02);
+        CHECK(std::ranges::any_of(profiler.SummaryLines(), [](const auto& line) { return line.starts_with("test latency tick: samples 1,"); }));
+        profiler.Reset();
+        profiler.BeginFrameAt(1);
+        profiler.EndFrameAt(1.01);
+        CHECK(std::ranges::none_of(profiler.SummaryLines(), [](const auto& line) { return line.starts_with("test latency sceneStart:"); }));
+    }
+#endif
+
     TEST(TestFrameProfilerAccumulatesZoneStats)
     {
         FrameProfiler profiler{ 1.0 };

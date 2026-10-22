@@ -4,6 +4,7 @@ param(
     [ValidateSet('Start','Status','Command','Capture','Finish','Stop')][string]$Action = 'Status',
     [string]$FixtureSave = '',
     [string]$CandidateDll = $env:SUIT_TEST_DLL,
+    [string]$CandidateData = '',
     [string]$BenchDirectory = '',
     [switch]$Automatic,
     [switch]$DepartureCandidate,
@@ -76,6 +77,18 @@ try {
             $pluginDir = Join-Path $payload 'SFSE/Plugins'
             [IO.Directory]::CreateDirectory($pluginDir) | Out-Null
             Copy-Item -LiteralPath (Join-Path $script:HarnessRoot 'build/bin/OSFTestHarness.dll') -Destination $pluginDir
+            if ($CandidateData) {
+                # Candidate content stays in the owned private mod. Keep the
+                # installed, user-tuned profile as the effective fitting input.
+                $dataRoot = (Resolve-Path -LiteralPath $CandidateData).Path
+                foreach ($file in Get-ChildItem -LiteralPath $dataRoot -Recurse -File) {
+                    $relative = [IO.Path]::GetRelativePath($dataRoot, $file.FullName)
+                    if ($relative.Replace('\','/') -eq 'SFSE/Plugins/SuitProtocol/profiles.json') { continue }
+                    $destination = Join-Path $payload $relative
+                    [IO.Directory]::CreateDirectory((Split-Path $destination -Parent)) | Out-Null
+                    Copy-Item -LiteralPath $file.FullName -Destination $destination
+                }
+            }
             if ($Automatic) {
                 $override = Join-Path $script:Config.MO2 'overwrite/SFSE/Plugins/OSFSettingsTestHarness.json'
                 if (Test-Path -LiteralPath $override) { throw 'Shared overwrite would override private Settings isolation.' }

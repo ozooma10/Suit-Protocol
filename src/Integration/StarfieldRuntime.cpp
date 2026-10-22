@@ -91,6 +91,9 @@ namespace SuitProtocol
 
         bool EvaluateFor(RE::TESConditionItem& item, RE::TESObjectREFR* actor)
         {
+#ifdef SUIT_PROTOCOL_TEST_HOOKS
+            FrameProfiler::Scope scope{ PerfZone::ConditionEvaluation };
+#endif
             ConditionContext244 context;
             context.params.actionRef.reset(actor);
             return item.IsTrue(context.params);
@@ -617,6 +620,9 @@ namespace SuitProtocol
 
     EnvironmentIdentity StarfieldRuntime::ReadEnvironmentIdentity() const
     {
+#ifdef SUIT_PROTOCOL_TEST_HOOKS
+        FrameProfiler::Scope scope{ PerfZone::EnvironmentIdentity };
+#endif
         auto* actor = GetActor();
         return actor ? IdentityOf(*actor, ResolveCurrentLocation(actor), actor->GetSpaceship(false)) : EnvironmentIdentity{};
     }
@@ -865,6 +871,9 @@ namespace SuitProtocol
 
     void StarfieldRuntime::RefreshHelmetPresentation()
     {
+#ifdef SUIT_PROTOCOL_TEST_HOOKS
+        FrameProfiler::Scope scope{ PerfZone::PresentationRead };
+#endif
         m_vanillaSealed.reset();
         if (EngineMutationBlocked()) return;
         std::uint32_t snapshot{};

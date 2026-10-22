@@ -5,6 +5,9 @@
 #include <cstdint>
 #include <string>
 #include <vector>
+#ifdef SUIT_PROTOCOL_TEST_HOOKS
+#include "Util/PerfHistogram.h"
+#endif
 
 namespace SuitProtocol
 {
@@ -45,6 +48,15 @@ namespace SuitProtocol
         ProxyTransformUpdate,
         DepartureScan,
         OwnedRigSync,
+#ifdef SUIT_PROTOCOL_TEST_HOOKS
+        PresentationRead,
+        EnvironmentIdentity,
+        ConditionEvaluation,
+        CompanionTick,
+        ProtocolLockWait,
+        CommandLockWait,
+        Initialization,
+#endif
         Count
     };
 
@@ -112,6 +124,12 @@ namespace SuitProtocol
         std::uint64_t Frames() const { return m_frames; }
         std::uint64_t Spikes() const { return m_spikes; }
         double WorstFrameMs() const { return m_worstFrameTotalMs; }
+#ifdef SUIT_PROTOCOL_TEST_HOOKS
+        void CountDepartureScan(std::uint64_t references, std::uint64_t bases)
+        { m_scanReferences += references; m_scanBases += bases; m_maxScanReferences = std::max(m_maxScanReferences, references); }
+        void CountCommands(std::uint64_t size)
+        { m_commands += size; m_maxCommands = std::max(m_maxCommands, size); }
+#endif
 
         // One line: the last-ended frame's total and every nonzero zone.
         std::string FormatLastFrame() const { return FormatFrame(m_lastFrameZoneMs, m_lastFrameTotalMs); }
@@ -136,5 +154,10 @@ namespace SuitProtocol
         std::uint64_t m_spikes{};
         double m_totalFrameMs{};
         std::array<ZoneStats, static_cast<std::size_t>(PerfZone::Count)> m_zones{};
+#ifdef SUIT_PROTOCOL_TEST_HOOKS
+        PerfHistogram m_frameLatency;
+        std::array<PerfHistogram, static_cast<std::size_t>(PerfZone::Count)> m_zoneLatency{};
+        std::uint64_t m_scanReferences{}, m_scanBases{}, m_maxScanReferences{}, m_commands{}, m_maxCommands{};
+#endif
     };
 }

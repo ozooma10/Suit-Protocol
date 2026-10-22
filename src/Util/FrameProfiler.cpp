@@ -12,7 +12,12 @@ namespace SuitProtocol
             "policyObservation", "protocolTick", "hairMaintenance", "proxyClone", "proxyTargetLookup", "proxyAttach",
             "proxyDetach", "sceneStart", "sceneStop", "profilesPoll", "hairLookup", "hairSnapshot", "hairMatch", "hairUpdate",
             "proxyCloneNative", "proxyAttachNative", "proxyDetachNative", "helmetInventoryScan", "proxyTransformUpdate",
-            "departureScan", "ownedRigSync" };
+            "departureScan", "ownedRigSync"
+#ifdef SUIT_PROTOCOL_TEST_HOOKS
+            , "presentationRead", "environmentIdentity", "conditionEvaluation", "companionTick",
+            "protocolLockWait", "commandLockWait", "initialization"
+#endif
+        };
         static_assert(kZoneNames.size() == static_cast<std::size_t>(PerfZone::Count));
 
         // Detail zones nest inside the phase zones before them, so only the
@@ -49,6 +54,9 @@ namespace SuitProtocol
         m_lastFrameZoneMs = m_frameZoneMs;
         ++m_frames;
         m_totalFrameMs += totalMs;
+#ifdef SUIT_PROTOCOL_TEST_HOOKS
+        m_frameLatency.Record(totalMs);
+#endif
         if (totalMs >= m_spikeThresholdMs) ++m_spikes;
         if (totalMs > m_worstFrameTotalMs) {
             m_worstFrameTotalMs = totalMs;
@@ -66,6 +74,9 @@ namespace SuitProtocol
         ++stats.calls;
         stats.totalMs += milliseconds;
         stats.maxMs = std::max(stats.maxMs, milliseconds);
+#ifdef SUIT_PROTOCOL_TEST_HOOKS
+        m_zoneLatency[index].Record(milliseconds);
+#endif
     }
 
     std::string FrameProfiler::FormatFrame(const ZoneArray& zones, double totalMs)
@@ -93,6 +104,18 @@ namespace SuitProtocol
             lines.push_back(std::format("zone {}: calls {}, total {:.3f} ms, avg {:.4f} ms, max {:.3f} ms", kZoneNames[index],
                 stats.calls, stats.totalMs, stats.totalMs / static_cast<double>(stats.calls), stats.maxMs));
         }
+#ifdef SUIT_PROTOCOL_TEST_HOOKS
+        const auto latency = [](std::string_view name, const PerfHistogram& samples) {
+            return std::format("test latency {}: samples {}, p50<={:.6f} ms, p95<={:.6f} ms, p99<={:.6f} ms, overflow {} (fixed histogram; no sample drops)",
+                name, samples.Count(), samples.UpperPercentile(0.50), samples.UpperPercentile(0.95), samples.UpperPercentile(0.99), samples.Overflow());
+        };
+        lines.push_back(latency("tick", m_frameLatency));
+        lines.push_back(std::format("test counts: scan references {}, base acquisitions {}, max references/scan {}, commands drained {}, max commands/drain {}",
+            m_scanReferences, m_scanBases, m_maxScanReferences, m_commands, m_maxCommands));
+        for (std::size_t index = 0; index < m_zones.size(); ++index) {
+            if (m_zoneLatency[index].Count()) lines.push_back(latency(kZoneNames[index], m_zoneLatency[index]));
+        }
+#endif
         return lines;
     }
 }

@@ -121,6 +121,9 @@ target("suit-protocol-test")
     set_default(false)
     set_languages("c++23")
     add_packages("nlohmann_json")
+    if has_config("suit_test_hooks") then
+        add_defines("SUIT_PROTOCOL_TEST_HOOKS")
+    end
     add_files("src/Core/*.cpp",
               "src/Util/FrameProfiler.cpp",
               "src/Util/SceneGraphRead.cpp",

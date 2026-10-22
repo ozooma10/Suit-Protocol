@@ -102,6 +102,9 @@ namespace SuitProtocol
 
     bool RuntimeService::InitializeOnFrame()
     {
+#ifdef SUIT_PROTOCOL_TEST_HOOKS
+        FrameProfiler::Scope scope{ PerfZone::Initialization };
+#endif
         std::scoped_lock lock{ m_protocolLock };
         m_settings = LoadSettings(std::filesystem::path("Data") / "SFSE" / "Plugins" / "SuitProtocol" / "settings.json");
         m_runtime = std::make_unique<StarfieldRuntime>(m_settings, m_gameVersionVerified);
@@ -199,7 +202,13 @@ namespace SuitProtocol
         TrackLifecycle(loading);
         const auto commandEpoch = m_commandEpoch.load(std::memory_order_acquire);
 
+#ifdef SUIT_PROTOCOL_TEST_HOOKS
+        const auto lockStart = std::chrono::steady_clock::now();
+#endif
         std::scoped_lock lock{ m_protocolLock };
+#ifdef SUIT_PROTOCOL_TEST_HOOKS
+        profiler.Record(PerfZone::ProtocolLockWait, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - lockStart).count());
+#endif
         if (m_worldResetPending.exchange(false, std::memory_order_acq_rel)) ResetWorld();
         if (m_needsReconcile && !loading) {
             ExecuteReconciliation(ReconcileOrigin::Load);
@@ -373,9 +382,18 @@ namespace SuitProtocol
     {
         std::vector<CommandEnvelope> commands;
         {
+#ifdef SUIT_PROTOCOL_TEST_HOOKS
+            const auto lockStart = std::chrono::steady_clock::now();
+#endif
             std::scoped_lock lock{ m_commandLock };
+#ifdef SUIT_PROTOCOL_TEST_HOOKS
+            FrameProfiler::Get().Record(PerfZone::CommandLockWait, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - lockStart).count());
+#endif
             commands.swap(m_commands);
         }
+#ifdef SUIT_PROTOCOL_TEST_HOOKS
+        FrameProfiler::Get().CountCommands(commands.size());
+#endif
         const auto actions = std::count_if(commands.begin(), commands.end(), [](const auto& envelope) {
             return !std::holds_alternative<FollowerReport>(envelope.command) &&
                 !std::holds_alternative<DepartureReport>(envelope.command) &&
@@ -624,6 +642,9 @@ namespace SuitProtocol
 
     void RuntimeService::TickCompanion(double nowSeconds, bool loading, bool animationAvailable)
     {
+#ifdef SUIT_PROTOCOL_TEST_HOOKS
+        FrameProfiler::Scope scope{ PerfZone::CompanionTick };
+#endif
         const bool enabled = m_settings.companionEnabled && m_settings.mode == BehaviorMode::Automatic;
         if (loading) {
             m_followers.Reset();
@@ -741,7 +762,14 @@ namespace SuitProtocol
         if (!cell || !cell->IsInterior()) return {};
         FrameProfiler::Scope scope{ PerfZone::DepartureScan };
         DepartureSighting nearest{}, current{};
+#ifdef SUIT_PROTOCOL_TEST_HOOKS
+        std::uint64_t references{}, bases{};
+#endif
         Util::ForEachLoadedCellReference(cell, [&](const RE::NiPointer<RE::TESObjectREFR>& door) {
+#ifdef SUIT_PROTOCOL_TEST_HOOKS
+            ++references;
+            ++bases;
+#endif
             const auto base = door->GetBaseObject();
             if (!base || !base->Is(RE::FormType::kDOOR) || door->parentCell != cell || door->IsDeleted() || door->IsDisabled())
                 return RE::BSContainer::ForEachResult::kContinue;
@@ -757,6 +785,9 @@ namespace SuitProtocol
             if (candidate.door == m_departure.Door()) current = candidate;
             return RE::BSContainer::ForEachResult::kContinue;
         });
+#ifdef SUIT_PROTOCOL_TEST_HOOKS
+        FrameProfiler::Get().CountDepartureScan(references, bases);
+#endif
         // Avoid switching back and forth between adjacent doors at equal range.
         return current.door && current.metres <= nearest.metres + 0.5F ? current : nearest;
     }
