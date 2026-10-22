@@ -4388,6 +4388,42 @@ namespace
         CHECK(cleanup.SuppressRebind());
     }
 
+    void TestCompanionCleanupFinishesBeforeRosterRecovery()
+    {
+        constexpr std::uint32_t actor = 0x5986;
+        for (const auto reason : { CompanionReleaseReason::Explicit, CompanionReleaseReason::PresentationConflict }) {
+            CompanionCleanup cleanup;
+            FollowerDiscovery followers;
+            PresentationState ownership;
+            CHECK(followers.Complete(*followers.Poll(10.0), actor, FollowerState::Following, 10.0));
+            CHECK(ownership.BindCompanion(actor, true));
+            std::uint32_t bits{};
+            std::uint64_t epoch{};
+            CHECK(ownership.TakeLoaded(actor, bits, epoch));
+            CHECK(ownership.Publish(actor, 0x140, epoch));
+            cleanup.Request(reason);
+
+            // The actor remains owned while 3D restoration is pending. The
+            // roster expires independently and does not authorize reacquisition.
+            CHECK(followers.AwaitingRoster(14.0, true, false));
+            CHECK(!followers.AwaitingRoster(19.0, true, false));
+            cleanup.Request(CompanionReleaseReason::RosterUnavailable);
+            CHECK(followers.Target(19.0) == 0);
+            CHECK(!ownership.ClearCompanion(actor, epoch));
+            CHECK(ownership.Publish(actor, 0, epoch));
+            CHECK(ownership.ClearCompanion(actor, epoch));
+            const auto suppressed = cleanup.SuppressedActor(actor, true);
+            CHECK(suppressed == actor);
+
+            CHECK(followers.Complete(*followers.Poll(20.0), actor, FollowerState::Following, 20.1));
+            CHECK(!followers.AwaitingRoster(20.1, true, false));
+            CHECK(followers.Target(20.1) == suppressed); // Same follower stays excluded.
+            CHECK(cleanup.SuppressedActor(actor, false) == 0); // Manual cleanup adds no automatic suppression.
+            cleanup.Request(CompanionReleaseReason::SelectionChanged);
+            CHECK(cleanup.SuppressedActor(actor, true) == 0);
+        }
+    }
+
     void TestAutomaticCompanionOwnershipSurvivesLoadUntilCleanup()
     {
         PresentationState state;
@@ -5574,6 +5610,7 @@ int main()
     Run("TestAutomaticCompanionOwnershipSurvivesLoadUntilCleanup", TestAutomaticCompanionOwnershipSurvivesLoadUntilCleanup);
     Run("TestCompanionCleanupKeepsSuppressionThroughMissingRoster", TestCompanionCleanupKeepsSuppressionThroughMissingRoster);
     Run("TestCompanionCleanupAllowsConfirmedSelectionRetry", TestCompanionCleanupAllowsConfirmedSelectionRetry);
+    Run("TestCompanionCleanupFinishesBeforeRosterRecovery", TestCompanionCleanupFinishesBeforeRosterRecovery);
     Run("TestPresentationOwnershipIsIndependentAcrossActorsAndLoads", TestPresentationOwnershipIsIndependentAcrossActorsAndLoads);
     Run("TestTwoActorsKeepSceneCuesHairAndPropsIndependent", TestTwoActorsKeepSceneCuesHairAndPropsIndependent);
     Run("TestRuntimeShutdownGuardsPrecedeEngineMutation",

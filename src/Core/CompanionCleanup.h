@@ -1,5 +1,7 @@
 #pragma once
 
+#include <cstdint>
+
 namespace SuitProtocol
 {
     enum class CompanionReleaseReason { SelectionChanged, RosterUnavailable, Explicit, PresentationConflict };
@@ -20,6 +22,10 @@ namespace SuitProtocol
         }
         bool Requested() const { return m_requested; }
         bool SuppressRebind() const { return m_suppressRebind; }
+        // Carry the released session's identity out of cleanup. A missing
+        // roster has no target and cannot identify the actor to suppress.
+        std::uint32_t SuppressedActor(std::uint32_t releasedActor, bool automatic) const
+        { return automatic && m_suppressRebind ? releasedActor : 0; }
 
     private:
         bool m_requested{};

@@ -29,7 +29,8 @@ namespace SuitProtocol
         // release and native presentation conflicts suppress reacquisition.
         void RequestRelease(CompanionReleaseReason reason) { m_cleanup.Request(reason); m_cockpitArrival.Reset(); }
         bool ReleaseComplete() const { return m_released; }
-        bool SuppressAutomaticRebind() const { return m_cleanup.SuppressRebind(); }
+        std::uint32_t SuppressedActorAfterRelease() const
+        { return m_released ? m_cleanup.SuppressedActor(ActorFormID(), m_automatic) : 0; }
         bool Automatic() const { return m_automatic; }
         void DiscardRetiredWorld();
         std::uint32_t ActorFormID() const { return m_runtime.ActorFormID(); }

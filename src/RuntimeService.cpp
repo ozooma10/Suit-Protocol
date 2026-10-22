@@ -663,8 +663,8 @@ namespace SuitProtocol
         m_companion->Tick(nowSeconds, loading || (m_companion->Automatic() && awaitingRoster), animationAvailable, m_companionStagger,
             anticipatedCell, m_followers.StateFor(m_companion->ActorFormID(), nowSeconds));
         if (m_companion->ReleaseComplete()) {
-            if (m_companion->Automatic() && m_companion->SuppressAutomaticRebind() && target == m_companion->ActorFormID())
-                m_suppressedCompanion = target;
+            if (const auto suppressed = m_companion->SuppressedActorAfterRelease())
+                m_suppressedCompanion = suppressed;
             m_companionActorID.store(0, std::memory_order_release);
             m_companion.reset();
             m_companionLookupCountdown = 0;

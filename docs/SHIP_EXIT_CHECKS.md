@@ -114,6 +114,34 @@ timing against this candidate; earlier cockpit acceptance used the prior code.
 
 ## Offline save/load and companion cleanup review (2026-10-21)
 
+Follow-up source review found a second gap at cleanup completion: the runtime
+only copied suppression when the current roster target matched the released
+actor. During roster unavailability that target is zero, so a completed native
+conflict release could lose its suppression even though the cleanup policy
+retained it correctly. The candidate now takes the suppressed actor identity
+from the completed session. Confirmed selection/settings changes still clear
+the cleanup policy before this handoff; completion of a manual session adds no
+automatic enrollment suppression.
+
+A new core regression sequences owned presentation, roster timeout, completed
+restoration, and same-follower recovery. All 160 groups pass; the guarded DLL
+builds. The private `CleanupRoster` game case uses a real native force-hide
+conflict with bounded cleanup/report delays to force this ordering.
+
+The old handoff reproduced the bug in `20261022-011014-537-SuitCompanion`:
+cleanup completed at 21:11:59.231 EDT with no suppressed actor, and Sarah
+re-enrolled when the roster recovered at 21:12:04.542. The fixed candidate in
+`20261022-011237-763-SuitCompanion` completed cleanup at 21:14:27.407, retained
+`suppressed=00005986` while the roster was unavailable, and stayed released
+after recovery. A subsequent confirmed dismissal/selection successfully
+enrolled Sarah again. Both checks passed on October 21 local time. This is
+native state acceptance with injected fault timing, not natural-delay or
+rendered appearance acceptance. The remaining ship scenarios gate deployment.
+
+- Baseline guarded DLL: `6818142393889D5A4569A0D22A111EDE82D240649632550315CD1B86FC33E65B`.
+- Fixed guarded DLL: `054E399777B1357295D25100D0416CF4B6A31EC67E3F74C47B7F8835457B7FE9`.
+- Core/build logs: `build/cleanup-handoff-core.log`, `build/cleanup-handoff-build.log`.
+
 Review found that the fallback for an unavailable follower roster could weaken
 an existing cleanup request. A presentation conflict starts release with
 automatic re-enrollment suppressed. If cleanup is still pending when the
