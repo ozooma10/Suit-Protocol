@@ -1,5 +1,9 @@
 # Published third-party helmet validation
 
+This is the retained **earlier exact-only/fallback test**. The subsequent
+[geometric matching and animated acceptance](GEOMETRIC_HELMET_VALIDATION.md)
+supersedes its support limitation for these four published helmets.
+
 Tested locally on 2026-10-22 with Starfield 1.16.244.0, the production Suit
 Protocol DLL validated in `INSTALLED_HELMET_VALIDATION.md`, and the disposable
 male-player QASmoke fixture. This is a real published mod, not the private mesh
@@ -46,7 +50,7 @@ The regression covers converted small-master records, an external override of
 their addon, and owner-scale masking. All 17 helmet Python tests passed.
 Main checkout commit: `5011258`.
 
-## Why the meshes remain excluded
+## Why the exact-only run excluded these meshes
 
 All four model pairs fail the existing exact-correspondence requirement. The
 Ace Pilot shell has 20,822 ground vertices and 21,154 worn vertices, of which
@@ -111,10 +115,12 @@ were not modified or committed. No DLL change was needed for the parser fix.
 
 ## Repeat
 
-Use the ordinary `Test-HelmetFits.ps1` entrypoint with both plugin files and
+For this historical negative test, use an exact-only generated catalog. The
+ordinary default now includes geometric matching, so it no longer produces the
+four exclusions described above. The test used `Test-HelmetFits.ps1` with both plugin files and
 BA2s in its supplied Data root, both filenames in `-HelmetPlugins`, the selected
 canonical armor in `-HelmetRecord`, and `-ExpectExcluded`. Without that switch
-the runner still requires a successfully generated fit and refuses this mod.
+the runner requires a successfully generated fit.
 
 Run `test/game/Run-InstalledHelmetExclusions.ps1 -BenchDirectory ... -CasesPath ...`.
 The cases JSON is an array of `{ "form": "plugin.esm|000818", "formId": "FE007818" }`
