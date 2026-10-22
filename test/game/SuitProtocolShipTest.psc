@@ -18,6 +18,7 @@ Function Sample() Global
     SuitProtocolNative.DebugDumpProtocol()
     Actor companion = Game.GetForm(0x5986) as Actor
     Debug.Trace("[SuitShipCompanion] cell=" + companion.GetParentCell() + " ship=" + companion.GetCurrentShipRef() + " loaded=" + companion.Is3DLoaded() + " furniture=" + companion.GetFurnitureUsing())
+    Debug.Trace("[SuitShipCompanionBody] sitState=" + companion.GetSitState() + " inScene=" + companion.IsInScene() + " weaponDrawn=" + companion.IsWeaponDrawn() + " inCombat=" + companion.IsInCombat() + " pos=" + companion.X + "," + companion.Y + "," + companion.Z)
     SuitProtocolNative.DebugDumpCompanion()
 EndFunction
 

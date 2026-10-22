@@ -629,3 +629,87 @@ acceptance. The follow-up sections above cover companion departures, one
 breathable landing site, docking at the Eye and a second hull (Razorleaf).
 Natural long loads, broader hull/station coverage and hands-on
 visual/controller acceptance remain open.
+
+## Narwhal multideck layout (2026-10-22)
+
+Eight additional background assertions passed on the generated Narwhal hull.
+The test DLL was `D79A36B3BCCDCCBBAAEC2510418575DFA9219595C5755FFBFAA6A366E7A23C0C`,
+using the same production sources as the installed build, with private test
+hooks. The production DLL remains
+`696F3E71644CB3A9D4A3E08D8FEFE2F3B7A34FB44DAD5A592DB6BCDADC8DD11D`.
+No production behavior or asset changed. Normal-speed sampled production
+motion coverage is documented separately in `MOTION_CHECKS_2026-10-21.md`.
+
+`Asp_Cruiser_C_Taiyo_Orca_Narwhal_Template` (`000F3076`) was identified in the
+installed master. The live cabin survey found furniture and doors around
+Z=-6.06, -2.56 and +0.94 m, and a pilot seat at Y=25.49 m, unlike the earlier
+Frontier and Razorleaf fixtures. The lower-deck capture also shows its ladder.
+This establishes a different multideck layout; it does not qualify natural
+ladder navigation or every room's approach geometry.
+
+Run `20261022-040016-569-SuitCompanion` passed six assertions:
+
+- `001203-cockpit-Breathable.json`: player and Sarah remain unsealed while
+  seated idle and after actual cockpit Exit Ship to New Atlantis.
+- `001258-safe-hatch-Breathable.json`: a clear, directed, camera-away approach
+  arms without sealing, the actual hatch exit retains both actors unsealed,
+  and save/load before and after travel restores ownership with no stale intent.
+
+For that run, home ship `FF0257C4`, cabin `FF0257C5`, pilot `FF0257D7`
+(base `00184717`), interior hatch `FF0257CE`, and exterior hatch `FF0258BF`
+were surveyed. The measured lower-deck approach uses X=0, Y=-9.65 to -11.2,
+Z=-6.06285, ending 1.95 m from the hatch. Its destination is the real
+New Atlantis exterior cell `000125AC`. Reviewed captures establish the cabin
+layout and bareheaded player at the landing bay; companion state comes from
+native assertions, not those camera angles.
+
+Initial setup failures are retained. The cockpit exit destination is not a
+ship spawning marker; the quest's `PlayerShipLandingMarker` is. Replacing a
+ship while aboard prevented vanilla from disabling the old hull and raised a
+pausing new-home notice. The inspected notice was acknowledged through
+`Game.RequestMessageBoxSelect(0)`. Loading the landing area's world cell was
+also necessary to resolve the generated exterior door, which initially starts
+locked. Only the new disposable hull's hatch was unlocked. These setup attempts
+are not counted as passed behavior assertions.
+
+The corrected `CreateNarwhal` fixture requires a landed, undocked home ship,
+moves the player outside, confirms the old hull can be disabled, and then
+creates the replacement at the actual marker. It unlocks only that generated
+hatch. A fresh run, `20261022-041441-587-SuitCompanion`, verified creation and
+real boarding without the manual recovery steps. Its home/cabin/seat were
+`FF025693` / `FF025694` / `FF0256A6`.
+
+That run passed both `Run-CompanionRecovery -Check DelayedArrival` assertions
+on the real exposed Chawla exterior. The unavailable roster recovered 2.2491 s
+after the cockpit event, within the original five-second arrival window. Sarah
+sealed instantly without a late equip scene. Reloading the private arrival
+save restored sealed ownership without replaying cockpit intent. The recovery
+runner now converts unsigned dynamic form IDs to signed Papyrus integers
+without changing their bit pattern, matching the other ship runners.
+
+An additional return/stagger attempt is **not a timing pass**. Both actors
+finished unsealed, but Sarah used the bounded automatic fallback, so there were
+no paired scene starts to measure. One return ended in furniture. A subsequent
+restraint attempt also failed to establish a usable stationary control.
+
+Diagnostic replay `20261022-042456-124-SuitCompanion` adds read-only body samples
+to the private ship fixture. From 00:28:14 through 00:28:20, Sarah moved from
+approximately Y=-9.26 to -0.14 m, then entered furniture (`sitState=2`). During
+those samples she was neither in a Papyrus scene, drawing a weapon nor in
+combat. Native state separately records the fallback and settled unsealed
+endpoint. This is consistent with motion/furniture deferral and supplies no
+evidence requiring a production change. It does not qualify a stationary
+two-second stagger on this hull. The failed timing assertions remain in the
+artifacts, and those two runs retain blocked outcomes for this open check.
+
+The replay also remapped generated references: the observed cabin became
+`FF021196`. Its first timing attempt correctly failed the stale cell guard;
+the follow-up derived the current cabin from the actual exterior door's
+teleport destination. Reference IDs in these reports are run-specific.
+
+All owned games closed normally and registered private MO2 folders were cleaned.
+The original seed and cosave, Default mod list/settings and installed production
+DLL were hash-checked unchanged. Test hooks were disabled again and the normal
+build restored. No new production deployment is needed for these test-only
+changes. Physical input/controller feel, every-frame motion, natural long
+loads and the stationary Narwhal return timing remain outside this acceptance.

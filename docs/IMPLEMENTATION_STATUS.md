@@ -39,6 +39,16 @@ include the later stow finish; no persistent artifact was visible. Capture
 spacing was about 350 ms, so this is not every-frame motion acceptance. See
 [sampled production motion](MOTION_CHECKS_2026-10-21.md) for framing limits.
 
+On 2026-10-22, the Narwhal added eight passing background assertions across
+breathable cockpit/hatch exits, camera-away approach, pre/post-travel reload,
+and delayed companion arrival on an exposed planet. Its surveyed cabin spans
+three deck heights. A separate automatic-return timing attempt ended safely
+unsealed but used the companion fallback; diagnostic replay showed Sarah
+walking through the cabin and entering furniture. A fresh stationary stagger
+measurement on this hull remains unqualified. Changes are private fixtures,
+runner fixes and evidence only; the installed production payload is unchanged.
+See [Narwhal evidence](SHIP_EXIT_CHECKS.md#narwhal-multideck-layout-2026-10-22).
+
 ## Cockpit Exit Ship (2026-10-21)
 
 Implemented for Automatic mode with departure anticipation enabled. A fresh

@@ -5,6 +5,7 @@ param(
 )
 $ErrorActionPreference='Stop'
 if($Check -in @('DelayedArrival','ExpiredArrival','PendingArrivalSave') -and !$Seat){throw 'Arrival checks require the observed pilot seat.'}
+$papyrusSeat=[BitConverter]::ToInt32([BitConverter]::GetBytes($Seat),0)
 $repo=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..'))
 $null=. (Join-Path $repo 'tools/Test-Companion.ps1') -Action Status
 if(!$script:Run.automaticCompanion -or !$script:Run.cockpitCandidate){throw 'Requires a private automatic cockpit candidate.'}
@@ -120,7 +121,7 @@ try {
   if($result.before -notmatch 'landed=true docked=false'){throw 'Delayed cockpit checks require a landed ship.'}
   Idle 0
   $p=@(Get-Content $pap).Count
-  Command ('cgf "SuitProtocolCockpitTest.Sit" '+$Seat)
+  Command ('cgf "SuitProtocolCockpitTest.Sit" '+$papyrusSeat)
   $null=Wait-Observed 'pilot chair seated' {@(Get-Content $pap|Select-Object -Skip $p)-join "`n"} {param($s) $s -match 'furniture=\[pilotseatfurniturescript'} 20
   $seconds=switch($Check){'DelayedArrival'{2.5};'PendingArrivalSave'{20.0};default{8.0}}
   $n=@(Get-Content $log).Count
