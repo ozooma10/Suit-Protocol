@@ -107,3 +107,11 @@ case. Do not reuse `05000801` blindly in a different load order. Native success
 leaves visual review pending; inspect the captured frames separately. Finish
 with `Test-HelmetFits.ps1 -Action Stop -Outcome ... -ResultMessage ...` under
 the same bench context to preserve evidence and remove the private MO2 payload.
+
+For a published third-party mod, pass its extracted Data root as `-FixtureMod`,
+its plugin filename(s) as `-HelmetPlugins`, and the selected armor's canonical
+`plugin.esm|001234` identity as `-HelmetRecord`. `-ModProvenance` optionally copies
+a JSON download receipt into the run evidence. The preflight requires a generated
+correction for that specific record's male worn/ground pair before launch.
+The cycle runner accepts `-HelmetFormId` for its actual runtime FormID and reads
+the canonical record from the run metadata. `-FixtureFormId` remains an alias.

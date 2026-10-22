@@ -5,6 +5,9 @@ param(
     [Parameter(Mandatory)][string]$BenchDirectory,
     [string]$FixtureRoot,
     [string]$FixtureMod,
+    [string[]]$HelmetPlugins = @('SuitProtocolHelmetFixture.esm'),
+    [string]$HelmetRecord = 'suitprotocolhelmetfixture.esm|000801',
+    [string]$ModProvenance,
     [string]$MeshConverter,
     [switch]$BaselineOnly,
     [string[]]$Commands = @(),
@@ -29,6 +32,15 @@ try {
         foreach ($required in @($FixtureRoot,$FixtureMod,$MeshConverter)) {
             if (-not $required -or -not (Test-Path -LiteralPath $required)) { throw 'Start requires existing FixtureRoot, FixtureMod and MeshConverter paths.' }
         }
+        if (-not $BaselineOnly) {
+            if ($HelmetRecord -notmatch '^[^\\/|]+\.(esm|esp|esl)\|[0-9a-fA-F]{6}$') { throw 'HelmetRecord must be plugin.ext|local hex FormID (six digits).' }
+            foreach ($plugin in $HelmetPlugins) {
+                if ($plugin -notmatch '^[^\\/]+\.(esm|esp|esl)$' -or -not (Test-Path -LiteralPath (Join-Path $FixtureMod $plugin) -PathType Leaf)) {
+                    throw "Missing Data-root helmet plugin: $plugin"
+                }
+            }
+            if ($ModProvenance -and -not (Test-Path -LiteralPath $ModProvenance -PathType Leaf)) { throw 'Missing mod provenance file.' }
+        }
         $null = Start-RunArtifacts 'SuitHelmetFits'
         $script:Config.TestProfile = "Suit Helmet Fits $($script:Run.id)"
         $script:ProfileRoot = Join-Path $script:Config.MO2 ('profiles/' + $script:Config.TestProfile)
@@ -42,6 +54,8 @@ try {
         $script:Run.harnessMod = $script:HarnessModName
         $script:Run.fixtureRoot = $script:FixtureRoot
         $script:Run.saveDirectory = $script:SaveRoot
+        $script:Run.helmetRecord = $HelmetRecord.ToLowerInvariant()
+        $script:Run.helmetPlugins = $HelmetPlugins
         $script:Run.sourceRevision = (git -C $repo rev-parse HEAD)
         Write-JsonFile $metadata $script:Run
         try {
@@ -70,8 +84,10 @@ try {
             $oldMods = @(Get-Content (Join-Path $sourceProfile 'modlist.txt') | ForEach-Object { if ($_.StartsWith('+')) { '-' + $_.Substring(1) } else { $_ } })
             [IO.File]::WriteAllLines((Join-Path $script:ProfileRoot 'modlist.txt'), @($enabled | ForEach-Object { '+' + $_ }) + @($oldMods | Where-Object { $_.TrimStart('+','-') -notin $enabled }))
             if (-not $BaselineOnly) {
-                Add-Content -LiteralPath (Join-Path $script:ProfileRoot 'plugins.txt') -Value '*SuitProtocolHelmetFixture.esm'
-                Add-Content -LiteralPath (Join-Path $script:ProfileRoot 'loadorder.txt') -Value 'SuitProtocolHelmetFixture.esm'
+                foreach ($plugin in $HelmetPlugins) {
+                    Add-Content -LiteralPath (Join-Path $script:ProfileRoot 'plugins.txt') -Value ('*' + $plugin)
+                    Add-Content -LiteralPath (Join-Path $script:ProfileRoot 'loadorder.txt') -Value $plugin
+                }
             }
             Set-IniValue (Join-Path $script:ProfileRoot 'settings.ini') 'General' 'LocalSaves' 'false'
             Set-IniValue (Join-Path $script:ProfileRoot 'settings.ini') 'General' 'LocalSettings' 'true'
@@ -86,14 +102,23 @@ try {
             & python (Join-Path $repo 'authoring/fit_installed_helmets.py') --data (Join-Path $script:Config.Game 'Data') --mo2-profile $script:ProfileRoot --mesh-converter $MeshConverter --output $generated --cache (Join-Path $bench 'cache') --report (Join-Path $script:Run.path 'fit-report.json') *> (Join-Path $script:Run.path 'fit-generation.log')
             if ($LASTEXITCODE) { throw 'Installed helmet generation failed; inspect fit-generation.log.' }
             $fits = Read-JsonFile (Join-Path $generated 'SFSE/Plugins/SuitProtocol/HelmetFits/50-installed.json')
-            if (-not $BaselineOnly -and -not @($fits.fits | Where-Object { $_.ground -eq 'suitprotocol/test/offset_helmet_go.nif' -and -not $_.ContainsKey('disabled') }).Count) {
-                throw 'The generated test helmet was not fitted; inspect fit-report.json before launching.'
+            if (-not $BaselineOnly) {
+                $report = Read-JsonFile (Join-Path $script:Run.path 'fit-report.json')
+                $helmet = @($report.helmets | Where-Object form -EQ $HelmetRecord)
+                if ($helmet.Count -ne 1 -or -not @($fits.fits | Where-Object {
+                    $_.ground -eq $helmet[0].ground -and $_.worn -eq $helmet[0].wornMale -and -not $_.ContainsKey('disabled')
+                }).Count) {
+                    throw "The selected helmet $HelmetRecord was not fitted; inspect fit-report.json before launching."
+                }
             }
             Copy-Item (Join-Path $generated 'SFSE/Plugins/SuitProtocol/HelmetFits/50-installed.json') (Join-Path $script:Run.path '50-installed.json')
             $payload = @((Join-Path $script:ModRoot 'Suit Protocol/SFSE/Plugins/Suit Protocol.dll'),(Join-Path $generated 'SFSE/Plugins/SuitProtocol/HelmetFits/50-installed.json'))
             if (-not $BaselineOnly) {
-                Copy-Item (Join-Path $generated 'fixture.json') (Join-Path $script:Run.path 'helmet-fixture.json')
-                $payload += Join-Path $generated 'SuitProtocolHelmetFixture.esm'
+                if (Test-Path -LiteralPath (Join-Path $generated 'fixture.json')) {
+                    Copy-Item (Join-Path $generated 'fixture.json') (Join-Path $script:Run.path 'helmet-fixture.json')
+                }
+                if ($ModProvenance) { Copy-Item -LiteralPath $ModProvenance -Destination (Join-Path $script:Run.path 'mod-provenance.json') }
+                $payload += @($HelmetPlugins | ForEach-Object { Join-Path $generated $_ })
             }
             Write-JsonFile (Join-Path $script:Run.path 'payload.json') @($payload | ForEach-Object { Get-FileHash -LiteralPath $_ | Select-Object Path,Hash })
             Copy-Item -LiteralPath $PSCommandPath -Destination $script:Run.path
