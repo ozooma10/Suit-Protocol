@@ -43,12 +43,6 @@ namespace SuitProtocol::Papyrus
             return true;
         }
 
-        void SetEnvironmentUnsafe(VM&, std::uint32_t, std::monostate, bool unsafe)
-        {
-            REX::INFO("[Papyrus] SetEnvironmentUnsafe({})", unsafe);
-            RuntimeService::Get().QueueEnvironment(unsafe ? EnvironmentClass::Exposed : EnvironmentClass::Breathable);
-        }
-
         void SetEnvironmentState(VM&, std::uint32_t, std::monostate, std::int32_t environment)
         {
             if (!IsValidEnumValue<EnvironmentClass>(environment)) {
@@ -59,30 +53,16 @@ namespace SuitProtocol::Papyrus
             RuntimeService::Get().QueueEnvironment(static_cast<EnvironmentClass>(environment));
         }
 
-        void Interrupt(VM&, std::uint32_t, std::monostate, std::int32_t reason, bool forceDesired)
-        {
-            REX::INFO("[Papyrus] Interrupt(reason {}, force {})", reason, forceDesired);
-            RuntimeService::Get().QueueInterrupt(EnumOr(reason, InterruptReason::Movement), forceDesired);
-        }
-
         void ForceReconciliation(VM&, std::uint32_t, std::monostate)
         {
             REX::INFO("[Papyrus] ForceReconciliation()");
             RuntimeService::Get().QueueReconcile();
         }
 
-        template <Action action, class Result>
-        Result Queue(VM&, std::uint32_t, std::monostate)
+        template <Action action>
+        void Queue(VM&, std::uint32_t, std::monostate)
         {
             RuntimeService::Get().QueueAction(action);
-            if constexpr (!std::is_void_v<Result>) return Result{ true };
-        }
-
-        std::int32_t GetPhase(VM&, std::uint32_t, std::monostate)
-        {
-            const auto phase = static_cast<std::int32_t>(RuntimeService::Get().GetStatus().phase);
-            REX::INFO("[Papyrus] GetPhase() -> {}", phase);
-            return phase;
         }
 
         bool DebugBindCompanion(VM&, std::uint32_t, std::monostate, std::uint32_t actorID)
@@ -133,20 +113,15 @@ namespace SuitProtocol::Papyrus
         vm->BindNativeMethod(kScript, "RequestState", &RequestState, false, false);
         vm->BindNativeMethod(kScript, "ToggleManual", &ToggleManual, false, false);
         vm->BindNativeMethod(kScript, "ToggleHelmetHold", &ToggleHelmetHold, false, false);
-        vm->BindNativeMethod(kScript, "SetEnvironmentUnsafe", &SetEnvironmentUnsafe, false, false);
         vm->BindNativeMethod(kScript, "SetEnvironmentState", &SetEnvironmentState, false, false);
-        vm->BindNativeMethod(kScript, "Interrupt", &Interrupt, false, false);
         vm->BindNativeMethod(kScript, "ForceReconciliation", &ForceReconciliation, false, false);
-        vm->BindNativeMethod(kScript, "DebugStowProxy", &Queue<Action::ProxyStow, bool>, false, false);
-        vm->BindNativeMethod(kScript, "DebugClearProxies", &Queue<Action::ProxyClear, bool>, false, false);
-        vm->BindNativeMethod(kScript, "DebugDumpHelmet", &Queue<Action::HelmetDiagnostics, void>, false, false);
-        vm->BindNativeMethod(kScript, "DebugDumpProtocol", &Queue<Action::ProtocolDiagnostics, void>, false, false);
-        vm->BindNativeMethod(kScript, "DebugDumpPerf", &Queue<Action::PerfDiagnostics, void>, false, false);
-        vm->BindNativeMethod(kScript, "GetPhase", &GetPhase, false, false);
+        vm->BindNativeMethod(kScript, "DebugDumpHelmet", &Queue<Action::HelmetDiagnostics>, false, false);
+        vm->BindNativeMethod(kScript, "DebugDumpProtocol", &Queue<Action::ProtocolDiagnostics>, false, false);
+        vm->BindNativeMethod(kScript, "DebugDumpPerf", &Queue<Action::PerfDiagnostics>, false, false);
         vm->BindNativeMethod(kScript, "DebugBindCompanion", &DebugBindCompanion, false, false);
         vm->BindNativeMethod(kScript, "DebugRequestCompanionState", &DebugRequestCompanionState, false, false);
         vm->BindNativeMethod(kScript, "DebugReleaseCompanion", &DebugReleaseCompanion, false, false);
-        vm->BindNativeMethod(kScript, "DebugDumpCompanion", &Queue<Action::CompanionDiagnostics, void>, false, false);
+        vm->BindNativeMethod(kScript, "DebugDumpCompanion", &Queue<Action::CompanionDiagnostics>, false, false);
         vm->BindNativeMethod(kScript, "ReportFollower", &ReportFollower, false, false);
         vm->BindNativeMethod(kScript, "ReportDeparture", &ReportDeparture, false, false);
         vm->BindNativeMethod(kScript, "ReportAirlock", &ReportAirlock, false, false);

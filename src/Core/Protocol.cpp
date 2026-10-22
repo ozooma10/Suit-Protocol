@@ -236,7 +236,6 @@ namespace SuitProtocol
     AnimationStyle Protocol::ResolveStyle(const Request& request, const Context& context) const
     {
         if (request.style == AnimationStyle::Instant) return AnimationStyle::Instant;
-        // Quick is a legacy/API alias: the one animated path uses authored timing.
         if (request.style != AnimationStyle::Adaptive) return AnimationStyle::Full;
         const bool urgentSeal = request.target == TargetState::Sealed &&
             (request.priority == Priority::Critical || (request.reason == RequestReason::Combat && context.inCombat));

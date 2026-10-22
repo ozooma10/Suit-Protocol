@@ -449,7 +449,7 @@ namespace
     TEST(TestLowerPrioritySealCannotDowngradePendingCriticalSeal)
     {
         auto [runtime, protocol] = Rig{ TargetState::Unsealed };
-        protocol.Submit(RequestFor(TargetState::Sealed, RequestReason::UnsafeEnvironment, AnimationStyle::Quick));
+        protocol.Submit(RequestFor(TargetState::Sealed, RequestReason::UnsafeEnvironment, AnimationStyle::Full));
         protocol.Submit(RequestFor(TargetState::Sealed, RequestReason::Combat));
 
         const auto pending = protocol.GetStatus().pending;
@@ -470,7 +470,7 @@ namespace
             protocol.Tick(Ctx(1.0));
             CHECK(protocol.GetStatus().active);
 
-            protocol.Submit(RequestFor(TargetState::Sealed, RequestReason::UnsafeEnvironment, AnimationStyle::Quick));
+            protocol.Submit(RequestFor(TargetState::Sealed, RequestReason::UnsafeEnvironment, AnimationStyle::Full));
 
             const auto status = protocol.GetStatus();
             CHECK(!status.active);
@@ -1317,9 +1317,9 @@ namespace
         CHECK(protocol.GetStatus().stable == TargetState::Sealed);
     }
 
-    TEST(TestAdaptiveAndLegacyQuickUseNormalPlayback)
+    TEST(TestAnimatedStylesUseNormalPlayback)
     {
-        for (const auto style : { AnimationStyle::Adaptive, AnimationStyle::Quick }) {
+        for (const auto style : { AnimationStyle::Adaptive, AnimationStyle::Full }) {
             auto [runtime, protocol] = Rig{ TargetState::Unsealed };
             protocol.Submit(RequestFor(TargetState::Sealed, RequestReason::Manual, style));
             protocol.Tick(Ctx(1.0));
@@ -1506,7 +1506,7 @@ namespace
         protocol.Submit(RequestFor(TargetState::Unsealed, RequestReason::Manual, AnimationStyle::Instant));
         protocol.Tick(Ctx(1.0));
         CHECK(protocol.GetStatus().manualOverride == TargetState::Unsealed);
-        protocol.Submit(RequestFor(TargetState::Sealed, RequestReason::UnsafeEnvironment, AnimationStyle::Quick));
+        protocol.Submit(RequestFor(TargetState::Sealed, RequestReason::UnsafeEnvironment, AnimationStyle::Full));
         protocol.Tick(Context{ .nowSeconds = 2.0, .environment = EnvironmentClass::Exposed, .playerStable = false });
         const auto status = protocol.GetStatus();
         CHECK(status.stable == TargetState::Sealed);

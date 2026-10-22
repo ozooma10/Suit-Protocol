@@ -160,12 +160,6 @@ namespace SuitProtocol
         m_commands.push_back({ ApplySettingsCommand{ std::move(settings) }, epoch });
     }
 
-    Status RuntimeService::GetStatus() const
-    {
-        std::scoped_lock lock{ m_protocolLock };
-        return m_protocol ? m_protocol->GetStatus() : Status{};
-    }
-
     void RuntimeService::QueueCompanion(CompanionAction action, std::uint32_t actor, bool sealed)
     {
         Enqueue(CompanionCommand{ action, actor, sealed });
@@ -406,11 +400,6 @@ namespace SuitProtocol
         m_protocol->Submit(value);
     }
 
-    void RuntimeService::Handle(InterruptCommand& value, const CommandContext&)
-    {
-        m_protocol->Interrupt(value.reason, value.forceDesired);
-    }
-
     void RuntimeService::Handle(EquipmentCommand& value, const CommandContext&)
     {
         if (value.actorID == m_suppressedCompanion) m_suppressedCompanion = 0;
@@ -563,16 +552,6 @@ namespace SuitProtocol
                 }
             }
             m_protocol->ToggleHelmetHold();
-            break;
-        case Action::ProxyStow:
-            REX::INFO("[Command] DebugStowProxy");
-            m_runtime->SetStowedHelmetVisible(true);
-            break;
-        case Action::ProxyClear:
-            // Really release everything, not the production hide that stashes the clone for reuse.
-            REX::INFO("[Command] DebugClearProxies");
-            m_runtime->SetStowedHelmetVisible(false);
-            m_runtime->DestroyProxy();
             break;
         case Action::HelmetDiagnostics: m_runtime->LogHelmetDiagnostics(); break;
         case Action::ProtocolDiagnostics: LogProtocolDiagnostics(); break;

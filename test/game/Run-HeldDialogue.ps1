@@ -72,7 +72,7 @@ try {
     Dialogue $false
     Record 'dialogue-does-not-start-new-removal'
 
-    Command 'cgf "SuitProtocolNative.RequestState" true 1 50 2'
+    Command 'cgf "SuitProtocolNative.RequestState" true 1 50 1'
     $null = Player 'phase=SEALED stable=SEALED desired=SEALED visual=SEALED'
     Request $false
     Command 'cgf "SuitProtocolNative.RequestState" false 1 50 0'

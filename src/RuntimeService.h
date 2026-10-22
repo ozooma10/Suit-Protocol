@@ -41,8 +41,6 @@ namespace SuitProtocol
         {
             Toggle,
             HelmetHold,
-            ProxyStow,
-            ProxyClear,
             HelmetDiagnostics,
             ProtocolDiagnostics,
             PerfDiagnostics,
@@ -60,7 +58,6 @@ namespace SuitProtocol
         void QueueRequest(Request request) { Enqueue(std::move(request)); }
         void QueueAction(Action action) { Enqueue(action); }
         void QueueEnvironment(EnvironmentClass environment);
-        void QueueInterrupt(InterruptReason reason, bool forceDesired) { Enqueue(InterruptCommand{ reason, forceDesired }); }
         void QueueReconcile() { Enqueue(ReconcileCommand{ ReconcileOrigin::Forced }); }
         void QueueApplySettings(LiveSettings settings);
         void QueueCompanion(CompanionAction action, std::uint32_t actor, bool sealed = true);
@@ -70,7 +67,6 @@ namespace SuitProtocol
         { Enqueue(DepartureReport{ token, cell, door, accessible }); }
         void QueueAirlockReport(std::int32_t token, std::uint32_t cell, AirlockSnapshot sample)
         { Enqueue(AirlockReport{ token, cell, sample }); }
-        Status GetStatus() const;
 #ifdef SUIT_PROTOCOL_TEST_HOOKS
         void QueueCockpitTest(int action);
         void QueueFollowerDelayTest(float seconds);
@@ -89,7 +85,6 @@ namespace SuitProtocol
     private:
         enum class ReconcileOrigin : std::uint8_t { Forced, Load };
         struct EnvironmentCommand { EnvironmentClass environment; std::uint64_t generation; };
-        struct InterruptCommand { InterruptReason reason; bool forceDesired; };
         struct ApplySettingsCommand { LiveSettings settings; };
         struct EquipmentCommand { std::uint32_t actorID; std::uint32_t formID; bool equipped; };
         struct CompanionCommand { CompanionAction action; std::uint32_t actorID; bool sealed; };
@@ -106,7 +101,7 @@ namespace SuitProtocol
         struct DepartureReport { std::int32_t token; std::uint32_t cell, door; bool accessible; };
         struct AirlockReport { std::int32_t token; std::uint32_t cell; AirlockSnapshot sample; };
         struct ReconcileCommand { ReconcileOrigin origin; };
-        using Command = std::variant<Request, EnvironmentCommand, InterruptCommand, ApplySettingsCommand, EquipmentCommand,
+        using Command = std::variant<Request, EnvironmentCommand, ApplySettingsCommand, EquipmentCommand,
             ActivationCommand, DepartureReport, AirlockReport, ReconcileCommand, CompanionCommand, FollowerReport,
 #ifdef SUIT_PROTOCOL_TEST_HOOKS
             CockpitTestCommand, FollowerDelayTestCommand, CleanupDelayTestCommand, ApproachTestCommand, DepartureRaceTestCommand,
@@ -135,7 +130,6 @@ namespace SuitProtocol
         static bool AcceptCommand(const Command& command, bool current);
         void DrainCommands(bool loading, std::uint64_t epoch);
         void Handle(Request& value, const CommandContext& context);
-        void Handle(InterruptCommand& value, const CommandContext& context);
         void Handle(EquipmentCommand& value, const CommandContext& context);
         void Handle(CompanionCommand& value, const CommandContext& context);
         void Handle(FollowerReport& value, const CommandContext& context);

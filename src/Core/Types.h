@@ -59,9 +59,6 @@ namespace SuitProtocol
     enum class AnimationStyle : std::uint8_t
     {
         Full,
-        // Retained as a public/API compatibility value. Protocol normalizes it
-        // to Full so every animated transition uses the authored 1.0x timing.
-        Quick,
         Instant,
         // Resolves at transition start: ordinary transitions use the full scene,
         // while critical and activity-blocked combat sealing may use the instant
