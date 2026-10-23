@@ -1,10 +1,76 @@
 # Rotation snap diagnostic — 2026-10-22
 
-Status: continuity fix merged and production build verified; deployment blocked
-by Suit Protocol compatibility with Animation 2.0. No deployment or new game
-launch occurred. Fresh visual acceptance remains pending.
+Status: continuity fix merged, Suit Protocol migrated to Animation 2.0, and
+verified production payloads deployed locally. Starfield launched for the user's
+manual test on 2026-10-23 at 02:09 EDT. The user subsequently confirmed: "The snap
+is gone now." The reported rotation-snap reproduction has passed manual acceptance.
 
-## Integration checkpoint — 2026-10-23
+## Migration, deployment and manual launch — 2026-10-23
+
+Suit Protocol now uses the current public scene API 2.0 and engine services API
+4.0 headers, requires Animation 2.0.0, and uses the renamed start-option fields.
+All 15 helmet routes retain their entry IDs, clips and frame-timed lanes in
+schema 2: 49 global nodes connected by automatic end edges. The authoring
+helpers and shipped-content tests follow those edges. The old/new semantic
+route comparison preserved every timed segment. Existing motion variants and
+other unrelated dirty work were retained; all 25 untouched baseline files
+matched their pre-migration hashes.
+
+The production Suit Protocol DLL built with test hooks and automatic installation
+disabled. All **163 core tests** and **5 Python motion tests** passed; the
+variation generator verified all 49 nodes. The merged Animation build had already
+passed all **16 native suites** and was not rebuilt or fully qualified again.
+
+After the camera chat explicitly released the slot, a separate `dev` merge was
+found in progress in the shared Animation checkout. That merge was left intact.
+Deployment used the retained, tested `6adc8fc` engine/browser DLLs and matching
+assets from that revision; one engine settings schema was corrected in private
+staging to avoid mixing in the concurrent merge. Browser generated assets matched
+their retained build receipt, and all 58 Papyrus native signatures had verified.
+
+The [deployment receipt](../build/rotation-snap-20261022/suit-v2-migration/deployment/deployment-receipt.json)
+records 86 hash-verified files across the ordinary Animation, Animation Browser
+and Suit Protocol mods, with backups for every replaced file. Existing helmet
+profiles and unrelated files were preserved. The helper acquired `runner.lock`
+and checked the actual host process list before installation. No profiling or
+Animation smoke override was enabled.
+
+Fresh startup proved these exact loaded modules:
+
+| Module | SHA-256 |
+|---|---|
+| Animation 2.0.0.0 | `48F1CE0F4A34D874E9F29F5872E8B9C51822C19E80E790351EAF885624618AE6` |
+| Animation Browser 2.0.0.0 | `2A27976A83B790C0C4CFBFE1EC554C8510D10AD81442BFE3AE815F089E006FA0` |
+| Migrated Suit Protocol 0.2.0.0 | `FF9739E07057810F3F716A9F894A4D07C8A1E8910A70AA67725A951BDFFD6F6A` |
+
+The registry loaded 991 nodes, matching all 38 staged schema-2 content files,
+including Suit Protocol's 49 nodes. Suit Protocol connected to ABI `0x20000`,
+registered synchronous scene events, loaded the fixture and attached the helmet
+proxy during gameplay. Browser connected to UI API 2.0. Five unrelated old preview
+packs were preserved and skipped as schema 1: hunter-walter, survivor-victim,
+the-key, mq101-preview and lin-removal-preview. No Suit Protocol import problem
+was reported. Their separate migration is outside this change.
+
+The existing `Suit Companion 20261022-221819-195-SuitCompanion` profile launched
+through MO2/SFSE. Game PID **17404** started at **2026-10-23T06:09:34.3123418Z**;
+owned MO2 PID **43080** started at **06:09:32.6609484Z**. Hidden helper PID **10180**
+retains the shared runner lease until that game's exit. No game inputs were sent.
+Pre/post-install profile preservation passed; Starfield itself subsequently wrote
+`StarfieldPrefs.ini`. The task did not edit profile settings or close other sessions.
+
+The [durable completion receipt](../build/rotation-snap-20261022/suit-v2-migration/deployment/completion.json)
+and adjacent startup logs prevent automatic deployment or relaunch on later
+heartbeat checks. The heartbeat remains disabled (`PAUSED`). The game was left
+running for the user, who subsequently confirmed that the snap is gone. This
+manual acceptance covers the reported rotation snap; it does not establish a
+full Animation 2.0 release qualification.
+
+The compatibility source changes were already committed in `442a4ca` by the
+separate working-changes commit, alongside the existing motion-variation work.
+That commit and its unrelated changes were preserved. This follow-up records
+the deployment evidence and user acceptance without rewriting that history.
+
+## Earlier integration checkpoint — 2026-10-23
 
 The qualification chat explicitly released the shared slot at its elapsed-time
 checkpoint. Its selected Q7 production suites passed, but panel reopening and
@@ -21,7 +87,7 @@ The [build receipt](../build/rotation-snap-20261022/merged-production/build-rece
 retains output hashes, logs and the compatibility blocker. The new engine DLL
 SHA-256 is `48F1CE0F4A34D874E9F29F5872E8B9C51822C19E80E790351EAF885624618AE6`.
 
-Suit Protocol's current headers request scene API **1.3** and services API **3.0**;
+At this checkpoint, Suit Protocol's headers requested scene API **1.3** and services API **3.0**;
 the new engine provides **2.0** and **4.0**, explicitly rejecting older majors.
 The installed Suit Protocol content still uses **schema 1**, whereas Animation
 2.0 requires schema 2 with global node IDs. Its installed DLL hash is
