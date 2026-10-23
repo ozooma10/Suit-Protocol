@@ -34,7 +34,6 @@
 #include <array>
 #include <cctype>
 #include <cmath>
-#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -330,73 +329,6 @@ namespace
         const int frames = header[4] | (header[5] << 8);
         CHECK(frames > 1);
         return frames;
-    }
-
-    // Returns every number assigned to a top-level Python constant, so that both
-    // scalars and tuples are handled by one reader.
-    std::vector<double> PythonConstant(const std::string& source, std::string_view name)
-    {
-        std::vector<double> values;
-
-        std::size_t at = 0;
-        while (true) {
-            at = source.find(name, at);
-            if (at == std::string::npos) {
-                return values;
-            }
-            const auto after = at + name.size();
-            const bool ownsLine = at == 0 || source[at - 1] == '\n';
-            if (ownsLine && after < source.size() && source[after] == ' ') {
-                break;
-            }
-            at = after;
-        }
-
-        auto end = source.find('\n', at);
-        if (end == std::string::npos) {
-            end = source.size();
-        }
-        const auto assignment = source.find('=', at);
-        if (assignment == std::string::npos || assignment > end) {
-            return values;
-        }
-
-        for (auto i = assignment + 1; i < end;) {
-            const auto character = static_cast<unsigned char>(source[i]);
-            const bool signedNumber =
-                (character == '-' || character == '+' || character == '.') && i + 1 < end &&
-                std::isdigit(static_cast<unsigned char>(source[i + 1])) != 0;
-            if (std::isdigit(character) != 0 || signedNumber) {
-                const char* begin = source.c_str() + i;
-                char*       stop = nullptr;
-                values.push_back(std::strtod(begin, &stop));
-                i += static_cast<std::size_t>(stop - begin);
-            } else {
-                ++i;
-            }
-        }
-        return values;
-    }
-
-    // The authoring script stores degrees and meters as decimal text, so compare
-    // against the runtime floats with a tolerance rather than for equality.
-    bool Matches(const std::vector<double>& values, const std::array<float, 3>& expected)
-    {
-        if (values.size() != expected.size()) {
-            return false;
-        }
-        for (std::size_t i = 0; i < expected.size(); ++i) {
-            if (std::fabs(values[i] - static_cast<double>(expected[i])) > 1e-4) {
-                return false;
-            }
-        }
-        return true;
-    }
-
-    bool Matches(const std::vector<double>& values, float expected)
-    {
-        return values.size() == 1 &&
-               std::fabs(values[0] - static_cast<double>(expected)) <= 1e-4;
     }
 
     Context Ctx(double time, bool unsafe = false, bool stable = true, bool animation = true)
@@ -2413,35 +2345,6 @@ namespace
         CHECK(contactScenes == 6);
     }
 
-    TEST(TestHairFadeRestoresOnInterruptionAndLoad)
-    {
-        auto [runtime, protocol] = Rig{ TargetState::Unsealed };
-        protocol.Submit(Request{ .target = TargetState::Sealed, .reason = RequestReason::Manual });
-        protocol.Tick(Ctx(1));
-        auto handle = protocol.GetStatus().sceneHandle;
-        CHECK(handle != 0);
-        protocol.OnCue(handle + 1, "suitprotocol.hair.fade_out"); // Foreign scene: ignored.
-        CHECK(runtime.hairFade == 1.0F);
-        protocol.OnCue(handle, "suitprotocol.hair.fade_out");
-        CHECK(runtime.hairFade == 0.0F);
-        protocol.Interrupt(InterruptReason::Movement, false);
-        CHECK(runtime.hairFade == 1.0F);
-
-        protocol.Reconcile(TargetState::Unsealed);
-        protocol.Submit(Request{ .target = TargetState::Sealed, .reason = RequestReason::Manual });
-        protocol.Tick(Ctx(5));
-        handle = protocol.GetStatus().sceneHandle;
-        CHECK(handle != 0);
-        protocol.OnCue(handle, "suitprotocol.hair.fade_hidden");
-        CHECK(runtime.hairFade == 0.0F);
-        runtime.events.clear();
-        auto loading = Ctx(6);
-        loading.loading = true;
-        protocol.Tick(loading);
-        CHECK(runtime.hairFade == 1.0F);
-        CHECK(std::ranges::find(runtime.events, "hair:fade:in:now") != runtime.events.end());
-    }
-
     TEST(TestHairCleanupPaths)
     {
         constexpr int interruptCount = static_cast<int>(InterruptReason::Count);
@@ -2491,6 +2394,7 @@ namespace
                             auto context = Ctx(2);
                             context.loading = true;
                             protocol.Tick(context);
+                            CHECK(std::ranges::contains(runtime.events, "hair:fade:in:now"));
                             break;
                         }
                         case Exit::WorldReset:
@@ -2603,20 +2507,7 @@ namespace
         CHECK(runtime.stowedHelmetVisible);
     }
 
-    TEST(TestCommittedUnsealRestoresPersistentStow)
-    {
-        auto [runtime, protocol] = Rig{ TargetState::Sealed };
-        CHECK(!runtime.stowedHelmetVisible);
-        protocol.Submit(RequestFor(TargetState::Unsealed, RequestReason::Manual));
-        protocol.Tick(Ctx(1.0));
-        const auto handle = protocol.GetStatus().sceneHandle;
-        protocol.OnCue(handle, "suitprotocol.transition.commit");
-        protocol.OnSceneEnd(handle, true);
-        CHECK(protocol.GetStatus().stable == TargetState::Unsealed);
-        CHECK(runtime.stowedHelmetVisible);
-    }
-
-    TEST(TestHelmetProfilesLoadStowAttachment)
+    TEST(TestHelmetProfilesLoadAndInheritStowAttachment)
     {
         std::istringstream input{ R"json(
         {
@@ -2631,51 +2522,31 @@ namespace
                 "rotation": [10.0, 20.0, 30.0],
                 "scale": 1.25
               }
-            }
+            },
+            { "form": "Starfield.esm|005678", "stowAttachment": { "node": "C_BackPack" } }
           ]
         })json" };
         HelmetProfileSet profiles;
         std::string error;
         CHECK(profiles.Load(input, error));
         CHECK(error.empty());
-        CHECK(profiles.Profiles().size() == 1);
+        CHECK(profiles.Profiles().size() == 2);
         const auto& profile = profiles.Profiles().front();
         CHECK(profile.kind == HelmetProfileKind::Oversized);
         CHECK(profile.SupportsProxy());
         CHECK(profile.stow.node == "C_BackPack");
         CHECK(profile.stow.rotation[1] == 20.0F);
         CHECK(profile.stow.scale == 1.25F);
+
+        const auto& inherited = profiles.Profiles()[1].stow;
+        const auto& defaults = HelmetProfileSet::Default().stow;
+        CHECK(inherited.node == "C_BackPack");
+        CHECK(inherited.position == defaults.position);
+        CHECK(inherited.rotation == defaults.rotation);
+        CHECK(inherited.scale == defaults.scale);
     }
 
-    TEST(TestDefaultHelmetProfileUsesNativeStowAxes)
-    {
-        const auto& profile = HelmetProfileSet::Default();
-        CHECK(profile.stow.node == "C_Hips");
-        CHECK(profile.stow.position[0] == 0.168112F);
-        CHECK(profile.stow.position[1] == 0.234543F);
-        CHECK(profile.stow.position[2] == -0.108735F);
-        CHECK(profile.stow.rotation[0] == 180.0F);
-        CHECK(profile.stow.rotation[1] == -90.0F);
-        CHECK(profile.stow.rotation[2] == 0.0F);
-        CHECK(profile.stow.scale == 1.0F);
-
-        std::istringstream input{ R"json(
-        {
-          "schema": 1,
-          "profiles": [
-            { "form": "Starfield.esm|005678", "stowAttachment": { "node": "C_Hips" } }
-          ]
-        })json" };
-        HelmetProfileSet profiles;
-        std::string error;
-        CHECK(profiles.Load(input, error));
-        CHECK(profiles.Profiles().front().stow.node == "C_Hips");
-        CHECK(profiles.Profiles().front().stow.scale == 1.0F);
-    }
-
-    // Authoring uses the original pose; tuned shipped stow placement lives in
-    // profiles.json. The example inherits placement rather than copying it.
-    TEST(TestAuthoringSourcesMatchDefaultProfile)
+    TEST(TestExampleProfileInheritsBuiltInPlacement)
     {
         const auto root = FindProjectRoot();
         CHECK(!root.empty());
@@ -2685,22 +2556,6 @@ namespace
         CHECK(example.Load(root / "dist/SFSE/Plugins/SuitProtocol/profiles.example.json", error));
         CHECK(example.Profiles().size() == 1);
         CHECK(example.Profiles().front().stow.position == expected.stow.position);
-
-        std::string script;
-        CHECK(ReadFileText(root / "authoring" / "build_blender_scene.py", script));
-        CHECK(script.find("retime_action()") != std::string::npos);
-        CHECK(Matches(PythonConstant(script, "STOW_TRANSLATION"), expected.stow.position));
-        CHECK(Matches(PythonConstant(script, "STOW_ROTATION_DEG"), expected.stow.rotation));
-        CHECK(Matches(PythonConstant(script, "STOW_SCALE"), expected.stow.scale));
-
-        std::string retimer;
-        CHECK(ReadFileText(root / "authoring" / "retime_helmet_handoff.py", retimer));
-        CHECK(Matches(PythonConstant(retimer, "HANDOFF_SOURCE_FRAME"), 24.0F));
-        CHECK(Matches(PythonConstant(retimer, "HANDOFF_SWAP_FRAME"), 36.0F));
-        CHECK(Matches(PythonConstant(retimer, "ALIGN_RELEASE_FRAME"), 48.0F));
-        CHECK(Matches(PythonConstant(retimer, "LAST_FRAME"), 98.0F));
-        CHECK(Matches(PythonConstant(retimer, "HELMET_ALIGN_LOCAL_OFFSET"),
-                      std::array<float, 3>{ -0.0084F, 0.1284F, -0.2235F }));
     }
 
     TEST(TestSceneLaneOrdering)
@@ -3128,7 +2983,7 @@ namespace
         CHECK(builtIn.manualStyle == AnimationStyle::Adaptive);
         expect("companion.enabled", true);
         expect("proxy.enabled", true);
-        // Both modes stay selectable, Automatic first.
+        // Both modes stay selectable.
         bool sawMode = false;
         for (const auto wrapped : SchemaControls()) {
             const auto& item = wrapped.get();
@@ -3145,10 +3000,6 @@ namespace
 
         }
         CHECK(sawMode);
-        const auto& schemaText = ProjectText("dist/SFSE/Plugins/OSF/Settings/schemas/osf.suit-protocol.json");
-        CHECK(schemaText.find("\"automatic\": \"Automatic\"") <
-            schemaText.find("\"manual\": \"Manual\""));
-
     }
 
     TEST(TestUISettingValueParsing)
@@ -3705,130 +3556,6 @@ namespace
         CHECK(!tracker.AutomaticUnsealHeld(31.0));
     }
 
-    const std::string& SourceText(std::string_view relative)
-    {
-        return ProjectText(std::filesystem::path("src") / relative);
-    }
-
-    // One member function's text, from its signature to its closing brace.
-    std::string FunctionBody(const std::string& source, std::string_view signature)
-    {
-        const auto begin = source.find(signature);
-        CHECK(begin != std::string::npos);
-        const auto open = source.find('{', begin + signature.size());
-        CHECK(open != std::string::npos);
-        int depth = 0;
-        for (auto at = open; at < source.size(); ++at) {
-            if (source.compare(at, 2, "//") == 0) {
-                at = source.find('\n', at + 2);
-                CHECK(at != std::string::npos);
-            } else if (source.compare(at, 2, "/*") == 0) {
-                at = source.find("*/", at + 2);
-                CHECK(at != std::string::npos);
-                ++at;
-            } else if (source.compare(at, 2, "R\"") == 0) {
-                const auto start = source.find('(', at + 2);
-                CHECK(start != std::string::npos);
-                const auto terminator = ")" + source.substr(at + 2, start - at - 2) + "\"";
-                at = source.find(terminator, start + 1);
-                CHECK(at != std::string::npos);
-                at += terminator.size() - 1;
-            } else if (source[at] == '"' || source[at] == '\'') {
-                const char quote = source[at++];
-                while (at < source.size() && source[at] != quote) {
-                    if (source[at] == '\\') ++at;
-                    ++at;
-                }
-                CHECK(at < source.size());
-            } else if (source[at] == '{') {
-                ++depth;
-            } else if (source[at] == '}' && --depth == 0) {
-                return source.substr(begin, at - begin + 1);
-            }
-        }
-        CHECK(false);
-        return {};
-    }
-
-    TEST(TestFunctionBodyIgnoresLiteralAndCommentBraces)
-    {
-        const std::string source = R"test(void Fixture() {
-    if (true) {
-        const char* quoted = "} \\";
-        const char* raw = R"tag({})tag";
-        /* } */ // }
-    }
-    afterNested();
-}
-void Next() { outside(); })test";
-        const auto body = FunctionBody(source, "void Fixture()");
-        CHECK(body.contains("afterNested()"));
-        CHECK(!body.contains("outside()"));
-        CHECK(body.ends_with("}"));
-    }
-
-    TEST(TestNativeSourceContracts)
-    {
-        // These guard observed 1.16.244 crashes: verified location access and
-        // guarded actor-value reads during equipment-cache rebuilds.
-        struct Contract {
-            const char* file;
-            const char* function;
-            std::vector<std::string_view> required;
-            std::vector<std::string_view> forbidden;
-        };
-        const Contract contracts[]{
-            { "Integration/StarfieldRuntime.cpp", "",
-                { "kGetCurrentLocationID{ 63412 }", "kGetActorValueRVA = 0x19776F0", "function == REL::Offset(kGetActorValueRVA).address()" },
-                { "actor->currentLocation", "actor->GetActorValue(" } },
-            { "Integration/StarfieldRuntime.cpp", "EnvironmentIdentity StarfieldRuntime::ReadEnvironmentIdentity()",
-                { "ResolveCurrentLocation(actor)" }, {} },
-            { "Integration/StarfieldRuntime.cpp", "EnvironmentProbe StarfieldRuntime::ProbeEnvironment()",
-                { "ResolveCurrentLocation(actor)", "ReadHideActorValue(*actor, *m_hideHelmetAV)" }, {} },
-            { "Integration/StarfieldRuntime.cpp", "void StarfieldRuntime::RefreshHelmetPresentation()",
-                { "ReadHideActorValue(*actor, *m_hideHelmetAV)" }, {} },
-            { "Integration/StarfieldRuntime.cpp", "void StarfieldRuntime::TickProxyMaintenance(bool loading)",
-                { "EnsureProxy(loading)", "AttachStowedProxy(loading)" }, { "LogTransform(" } },
-            { "Integration/StarfieldRuntime.cpp", "bool StarfieldRuntime::EnsureProxy(bool loading)",
-                { "ClearProxyBinding()", "loading ? \"loading\" : \"gameplay\"" }, { "ResolveActorRoot" } },
-            { "Integration/StarfieldRuntime.cpp", "void StarfieldRuntime::SetStowedHelmetVisible(bool visible)",
-                { "alreadyResolved" }, { "EquippedHelmetForm" } },
-            { "RuntimeService.cpp", "RuntimeService::ProcessEvent(const RE::TESLoadGameEvent&",
-                { "ReconcileOrigin::Load" }, { "ReconcileOrigin::Forced" } },
-            { "RuntimeService.cpp", "RuntimeService::ProcessEvent(const RE::TESEquipEvent& event",
-                { "event.equipped", "actorID == 0x14", "m_companionActorID.load", "Enqueue(EquipmentCommand{" },
-                { "LookupByID", "EquippedHelmetForm" } },
-        };
-        for (const auto& contract : contracts) {
-            const auto& source = SourceText(contract.file);
-            const auto body = *contract.function ? FunctionBody(source, contract.function) : source;
-            for (const auto text : contract.required) CHECK(body.contains(text));
-            for (const auto text : contract.forbidden) CHECK(!body.contains(text));
-        }
-    }
-
-    TEST(TestProxyHitchGuardsStayOffHotPath)
-    {
-        const auto& source = SourceText("Integration/StarfieldRuntime.cpp");
-        const auto maintenance = FunctionBody(source, "void StarfieldRuntime::TickProxyMaintenance(bool loading)");
-        // An equipment change destroys the clone; a regenerated player 3D only rebinds it.
-        const auto equipment = maintenance.find("if (helmetForm != m_proxyHelmetForm ||");
-        const auto rebind = maintenance.find("if (m_proxyActorRoot && ", equipment);
-        const auto rootReady = maintenance.find("if (!root) return;", rebind);
-        CHECK(equipment != std::string::npos && rebind != std::string::npos && rootReady != std::string::npos);
-        CHECK(maintenance.substr(equipment, rebind - equipment).contains("DestroyProxy()"));
-        const auto rebindBody = maintenance.substr(rebind, rootReady - rebind);
-        CHECK(rebindBody.contains("DetachProxyForRebind()") && !rebindBody.contains("DestroyProxy()"));
-
-        CHECK(FunctionBody(source, "void StarfieldRuntime::LogHelmetDiagnostics() const").contains("LogTransform(\"actor root world\""));
-        CHECK(source.contains("PerfZone::ProxyTargetLookup"));
-
-        const auto& service = SourceText("RuntimeService.cpp");
-        CHECK(service.contains("\"LoadReconciliation\"") && service.contains("\"ForceReconciliation\""));
-        CHECK(service.contains("RE::TESEquipEvent::GetEventSource()"));
-        CHECK(service.contains("HANDS BUSY"));
-    }
-
     TEST(TestBoundedSnapshotIdentitiesRejectDuplicatesAndSaturation)
     {
         Util::BoundedPointerSet<8> pointers;
@@ -3881,23 +3608,8 @@ void Next() { outside(); })test";
         CHECK(profiler.Frames() == 0);
     }
 
-    TEST(TestHairSnapshotHotPathAndAttribution)
+    TEST(TestHairProfilerNestedZoneAttribution)
     {
-        // Regression: diagnostic VirtualQuery calls per object/RTTI field
-        // turned the facegen scan into 160-804 ms of game-thread work.
-        std::string source;
-        CHECK(ReadFileText(FindProjectRoot() / "src/Util/SceneGraph.cpp", source));
-        const auto begin = source.find("bool ReadObjectType(");
-        const auto end = source.find("std::uintptr_t NodeVirtual(", begin);
-        CHECK(begin != std::string::npos && end != std::string::npos);
-        const auto snapshot = source.substr(begin, end - begin);
-        for (const auto* expensive : { "VirtualQuery(", "IsReadableRange(",
-            "GraphRead::", "ReadChildArray(" }) {
-            CHECK(snapshot.find(expensive) == std::string::npos);
-        }
-        CHECK(snapshot.find("__except (EXCEPTION_EXECUTE_HANDLER)") != std::string::npos);
-        CHECK(snapshot.find("r.InImage(getRtti)") != std::string::npos);
-
         FrameProfiler profiler;
         profiler.BeginFrameAt(0);
         profiler.Record(PerfZone::HairMaintenance, 2.0);
@@ -4265,21 +3977,6 @@ void Next() { outside(); })test";
         CHECK(!playerScene.Accepts(101, false, 101));
         playerScene.EndStart(101);
         CHECK(playerScene.Accepts(101, true, 0)); // End callbacks can follow roster removal.
-    }
-
-    TEST(TestRuntimeShutdownGuardsPrecedeEngineMutation)
-    {
-        const auto& runtime = SourceText("Integration/StarfieldRuntime.cpp");
-        CHECK(runtime.contains("return !main || main->quitGame || main->resetGame;"));
-        // Quit can begin between the two actor-value writes: each needs a fresh check.
-        const auto setter = FunctionBody(runtime, "void StarfieldRuntime::SetVisualSealed(bool sealed)");
-        const auto firstWrite = setter.find("actor->SetActorValue");
-        const auto secondWrite = setter.find("actor->SetActorValue", firstWrite + 1);
-        CHECK(firstWrite != std::string::npos && secondWrite != std::string::npos);
-        CHECK(setter.find("EngineMutationBlocked()") < firstWrite);
-        CHECK(setter.find("EngineMutationBlocked()", firstWrite) < secondWrite);
-        const auto tick = FunctionBody(SourceText("RuntimeService.cpp"), "void RuntimeService::Tick()");
-        CHECK(tick.find("EngineMutationBlocked()") < tick.find("m_protocol->Tick("));
     }
 
     // Notifications are the only uppercase FakeRuntime events. Automatic

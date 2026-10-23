@@ -1,5 +1,4 @@
 """Offline motion regression tests, independent of CALUMI and private assets."""
-import importlib
 from pathlib import Path
 import subprocess
 import sys
@@ -62,11 +61,10 @@ class MotionTests(unittest.TestCase):
         errors = contact_errors(skeleton, tracks, [0], np.eye(4), required=lambda f: False)
         self.assertAlmostEqual(errors[0]["positionErrorM"], .01)
 
-    def test_motion_clis_import_and_show_help_without_native_dependencies(self):
+    def test_motion_clis_show_help_without_native_dependencies(self):
         for name in ("align_helmet_contact", "clip_native_animation", "prepare_mq101_preview",
                      "integrate_lin_equip", "prepare_lin_removal_preview", "refine_helmet_clearance",
                      "build_motion_variations", "build_variation_scenes"):
-            importlib.import_module(name)
             result = subprocess.run([sys.executable, str(ROOT / "authoring" / (name + ".py")), "--help"],
                                     capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stderr)

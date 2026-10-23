@@ -13,7 +13,8 @@ follow-up. The checklist below remains the broader acceptance scope.
 
 - Build the production plugin with `suit_test_hooks=false`.
 - Build and run `suit-protocol-test`.
-- Run `python authoring/build_helmet_model_fits.py --check` and the five fit tests.
+- Run `python -m unittest discover -s test -p 'test_*.py'` with
+  `authoring/requirements.txt` installed. This includes generated-fit freshness.
 - Parse changed PowerShell; run `test/HarnessTests.ps1` for harness changes.
 - Deploy with Starfield closed, the shared runner lease held, backups and hash
   comparison. Preserve tuned profiles and unrelated files.

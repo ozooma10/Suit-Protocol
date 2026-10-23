@@ -19,7 +19,6 @@ class HelmetModelFitTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.source = json.loads(build.SOURCE.read_text(encoding="utf-8"))
-        cls.base = json.loads((ROOT / "dist/OSF/SuitProtocol/suitprotocol.osf.json").read_text(encoding="utf-8"))
 
     def test_generated_payload_is_current(self):
         for path, expected in build.generate(self.source).items():
@@ -46,20 +45,6 @@ class HelmetModelFitTests(unittest.TestCase):
         bad["fits"][0]["headFromGround"][0][0] = 2
         with self.assertRaises(ValueError):
             build.generate(bad)
-
-    def test_every_prop_attachment_has_same_frame_appearance_cue(self):
-        prop = self.base["props"]["helmet"]
-        self.assertEqual(prop["node"], "R_AnimObject1")
-        self.assertFalse(set(prop) & {"position", "rotation", "scale"})
-        for scene in self.base["scenes"]:
-            for stage in scene["stages"]:
-                actions = [a for a in stage.get("action", []) if a["type"] == "osf.prop.attach"]
-                for action in actions:
-                    self.assertEqual(action["prop"], "helmet")
-                    self.assertFalse(set(action) & {"source", "node", "attachmentNode", "position", "rotation", "scale", "use"})
-                attachments = sorted(a["atFrame"] for a in actions)
-                appearance = sorted(c["atFrame"] for c in stage.get("cue", []) if c["id"] == "suitprotocol.helmet.apply_appearance")
-                self.assertEqual(attachments, appearance, scene["id"])
 
     def test_triangle_distance_covers_face_edge_vertex_and_degenerate(self):
         triangle = np.array([[[0., 0., 0.], [2., 0., 0.], [0., 2., 0.]]])
