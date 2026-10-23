@@ -9,10 +9,9 @@ Converted and modified for Starfield/Suit Protocol.
 Used under the original author's stated permissions for asset reuse,
 modification, and conversion to other games with credit. Noncommercial use.
 
-Local Lin/Heller helmet contact and bareheaded gesture motion:
-Bethesda Game Studios, from the installed Starfield MQ101 mining scene and
-relaxed_standingthinking_nohelmet01 animation. Locally fitted and modified;
-side-carry bridges retain the existing Read the Room-derived finger/carrier grip.
+Local Lin/Heller helmet contact motion:
+Bethesda Game Studios, from the installed Starfield MQ101 mining scene.
+Locally fitted and modified.
 See THIRD_PARTY.md for source provenance and local-use limitations.
 
 SOUND CREDIT

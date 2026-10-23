@@ -352,7 +352,6 @@ namespace SuitProtocol
         m_lastFollowerTarget = m_suppressedCompanion = 0;
         m_nextCompanionBindAt = 0;
         m_runtime->ResetHelmetSceneAppearance();
-        m_runtime->ResetCarryPose();
         m_variation.Reset();
         m_runtime->InvalidateEquippedHelmet();
         m_protocol->ResetForLoad();

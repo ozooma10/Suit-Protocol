@@ -308,7 +308,6 @@ namespace SuitProtocol
     {
         // No traversal, detach or AV restoration in a replaced world.
         ResetHelmetSceneAppearance();
-        ResetCarryPose();
         m_hairVisibility.Release(true);
         m_apparelRefreshPending = false;
         CancelStowHandoff();
@@ -488,8 +487,6 @@ namespace SuitProtocol
         }
         if (event.eventType != OSF::API::SceneEventType::kCue || !event.cue) return;
         const std::string_view cue{ event.cue };
-        if (cue == "suitprotocol.carry.side") m_carryAtSide = true;
-        else if (cue == "suitprotocol.carry.front") m_carryAtSide = false;
         if (cue != "suitprotocol.helmet.apply_appearance") return;
         auto* actor = GetActor();
         const auto* fit = ResolveEquippedModelFit();
@@ -522,22 +519,17 @@ namespace SuitProtocol
 
     std::int32_t StarfieldRuntime::StartTransition(const Request& request)
     {
-        const std::size_t slot = m_actor ? 1 : 0;
-        const auto actor = ActorFormID();
-        const auto now = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
         if (IsSealed(request.target)) {
+            const std::size_t slot = m_actor ? 1 : 0;
+            const auto actor = ActorFormID();
+            const auto now = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
             const auto choice = m_variation.ChooseEquip(slot, actor, now);
-            const auto* scene = HelmetScenes::Equip(choice, request.fromHelmetHold, m_carryAtSide);
-            if (!request.fromHelmetHold) ResetCarryPose();
+            const auto* scene = HelmetScenes::Equip(choice, request.fromHelmetHold);
             const auto handle = StartActorScene(scene);
             if (handle) m_variation.CommitEquip(slot, actor, choice, now);
             return handle;
         }
-        const auto choice = m_variation.ChooseCarry(slot, actor, now);
-        ResetCarryPose();
-        const auto handle = StartActorScene(HelmetScenes::Remove(choice, request.reason == RequestReason::Manual));
-        if (handle) m_variation.CommitCarry(slot, actor, choice, now);
-        return handle;
+        return StartActorScene(HelmetScenes::Remove(request.reason == RequestReason::Manual));
     }
 
     std::int32_t StarfieldRuntime::StartHelmetHold()
@@ -546,14 +538,7 @@ namespace SuitProtocol
             REX::INFO("[Runtime] helmet hold unavailable: no equipped helmet");
             return 0;
         }
-        const std::size_t slot = m_actor ? 1 : 0;
-        const auto actor = ActorFormID();
-        const auto now = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
-        const auto choice = m_variation.ChooseCarry(slot, actor, now);
-        ResetCarryPose();
-        const auto handle = StartActorScene(HelmetScenes::Carry(choice));
-        if (handle) m_variation.CommitCarry(slot, actor, choice, now);
-        return handle;
+        return StartActorScene(HelmetScenes::Hold);
     }
 
     void StarfieldRuntime::StopTransition(std::int32_t handle)

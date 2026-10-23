@@ -2053,41 +2053,28 @@ namespace
         CHECK(runtime.startedTransitions[1].fromHelmetHold);
     }
 
-    TEST(TestHelmetVariationSeparatesActorsAndLimitsGesture)
+    TEST(TestHelmetEquipVariationSeparatesActors)
     {
         HelmetVariation variation;
-        int playerGestures = 0, companionGestures = 0;
+        auto previous = variation.ChooseEquip(0, 0x14, 100.);
         for (int cycle = 0; cycle < 16; ++cycle) {
             const double now = 100. + cycle * 60.;
             const auto equip = variation.ChooseEquip(0, 0x14, now);
             // Looking at a choice, including after a rejected start, consumes nothing.
             CHECK(equip == variation.ChooseEquip(0, 0x14, now));
+            if (cycle) CHECK(equip != previous);
             variation.CommitEquip(0, 0x14, equip, now);
-            const auto otherEquip = variation.ChooseEquip(1, 0x123, now+2);
+            const auto otherEquip = variation.ChooseEquip(1, 0x123, now + 2);
             CHECK(otherEquip != equip);
-            variation.CommitEquip(1, 0x123, otherEquip, now+2);
-            const auto carry = variation.ChooseCarry(0, 0x14, now);
-            variation.CommitCarry(0, 0x14, carry, now);
-            const auto otherCarry = variation.ChooseCarry(1, 0x123, now+2);
-            CHECK(otherCarry != carry);
-            variation.CommitCarry(1, 0x123, otherCarry, now+2);
-            playerGestures += carry == HelmetCarry::Gesture;
-            companionGestures += otherCarry == HelmetCarry::Gesture;
+            variation.CommitEquip(1, 0x123, otherEquip, now + 2);
+            previous = equip;
         }
-        CHECK(playerGestures == 4 && companionGestures == 4);
-
+        const HelmetVariation fresh;
+        // A replacement companion and a world reset start independent sequences.
+        CHECK(variation.ChooseEquip(1, 0x999, 1100.) == fresh.ChooseEquip(1, 0x999, 1100.));
         variation.Reset();
-        int fastGestures = 0;
-        for (int i = 0; i < 20; ++i) {
-            const auto carry = variation.ChooseCarry(0, 0x14, i);
-            variation.CommitCarry(0, 0x14, carry, i);
-            fastGestures += carry == HelmetCarry::Gesture;
-        }
-        CHECK(fastGestures == 1);
-        CHECK(variation.ChooseCarry(1, 0x999, 100) == HelmetCarry::Side);
-        const auto last = variation.ChooseEquip(0, 0x14, 100);
-        variation.CommitEquip(0, 0x14, last, 100);
-        CHECK(variation.ChooseEquip(0, 0x14, 130) != last);
+        CHECK(variation.ChooseEquip(0, 0x14, 100.) == fresh.ChooseEquip(0, 0x14, 100.));
+        CHECK(variation.ChooseEquip(1, 0x123, 100.) == fresh.ChooseEquip(1, 0x123, 100.));
     }
 
     TEST(TestEveryHelmetVariantRetainsPresentation)
@@ -2105,7 +2092,7 @@ namespace
             const auto handle = protocol.GetStatus().OwnedSceneHandle();
             CHECK(handle != 0);
             // Direct held seals receive the previous scene's carried prop pose.
-            bool hand = id.starts_with("suitprotocol.route.helmet.held_to_head") || id.starts_with("suitprotocol.route.helmet.side_to_head");
+            bool hand = id.starts_with("suitprotocol.route.helmet.held_to_head");
             for (const auto& stage : scene["stages"]) {
                 for (int frame = 0; frame < ClipFrameCount(stage); ++frame) {
                     for (const auto& action : stage.value("action", nlohmann::json::array())) {
@@ -2124,16 +2111,16 @@ namespace
         }
     }
 
-    TEST(TestSideCarryReversalAndInterruption)
+    TEST(TestHelmetHoldReversalAndInterruption)
     {
-        for (const auto* id : { HelmetScenes::UnsealSide, HelmetScenes::UnsealGesture }) {
+        for (const auto* id : { HelmetScenes::Unseal, HelmetScenes::UnsealHold }) {
             for (const bool reverse : { false, true }) {
                 auto [runtime, protocol] = Rig{ TargetState::Sealed };
                 protocol.Submit(Request{ .target = TargetState::Unsealed, .reason = RequestReason::Manual });
                 protocol.Tick(Ctx(1));
                 const auto handle = protocol.GetStatus().sceneHandle;
                 const auto& stages = FindScene(id)["stages"];
-                for (std::size_t stage = 0; stage <= 2; ++stage) {
+                for (std::size_t stage = 0; stage < 2; ++stage) {
                     for (const auto& cue : stages[stage].value("cue", nlohmann::json::array()))
                         protocol.OnCue(handle, cue["id"].get<std::string>());
                 }
@@ -2146,9 +2133,11 @@ namespace
                     CHECK(runtime.startedTransitions.back().fromHelmetHold);
                     CHECK(!runtime.stowedHelmetVisible);
                     for (const auto equip : { HelmetEquip::Lin, HelmetEquip::Heller }) {
-                        const auto& scene = FindScene(HelmetScenes::Equip(equip, true, true));
-                        CHECK(scene["stages"][0]["clips"][0]["file"] == "OSF/SuitProtocol/Animations/helmet_side_to_held.af");
-                        CHECK(HasCue(scene["stages"][0], "suitprotocol.carry.front", 18));
+                        const auto& scene = FindScene(HelmetScenes::Equip(equip, true));
+                        CHECK(scene["stages"].size() == 1);
+                        CHECK(scene["stages"][0]["clips"][0]["file"] == (equip == HelmetEquip::Lin ?
+                            "OSF/SuitProtocol/Animations/helmet_held_to_head.af" :
+                            "OSF/SuitProtocol/Animations/helmet_held_to_head_heller.af"));
                     }
                 } else {
                     protocol.Interrupt(InterruptReason::WeaponDrawn);
@@ -2200,7 +2189,7 @@ namespace
                 const auto file = clip.is_string() ? clip.get<std::string>() : clip.at("file").get<std::string>();
                 CHECK(clip.is_object());
                 const bool contact = file.ends_with("helmet_head_to_held.af") || file.ends_with("helmet_held_to_head.af") ||
-                    file.ends_with("helmet_held_to_head_heller.af") || file.ends_with("helmet_side_gesture.af");
+                    file.ends_with("helmet_held_to_head_heller.af");
                 CHECK(clip.at("mask") == (contact ? "upperBody" : "rightArm"));
                 if (file.ends_with("helmet_hold.af")) ++maskedHoldCount;
                 CHECK(file.find('/') != std::string::npos);
@@ -2421,7 +2410,7 @@ namespace
                 std::vector<std::string>{ "hair:fade:out:now", "hair:fade:in" } :
                 std::vector<std::string>{ "hair:fade:out", "hair:fade:in" }));
         }
-        CHECK(contactScenes == 12);
+        CHECK(contactScenes == 6);
     }
 
     TEST(TestHairFadeRestoresOnInterruptionAndLoad)
@@ -2800,9 +2789,9 @@ namespace
                 }
             }
         }
-        CHECK(destroyCount == 15);
-        CHECK(sealSoundCount == 6);
-        CHECK(unsealSoundCount == 6);
+        CHECK(destroyCount == 7);
+        CHECK(sealSoundCount == 4);
+        CHECK(unsealSoundCount == 2);
 
         // On the composed automatic unseal, the action lane must create the OSF
         // prop at the exact mark where the cue lane hides the equipped helmet.

@@ -9,12 +9,12 @@ that could give the player and companion a substantially different interaction.
 There is no newly confirmed, ready-to-use vanilla helmet removal in this survey.
 A reversed Heller variant would be new authoring work, as the current removal is.
 
-Implementation follow-up: the direct chargen-base comparison found its initial
-arm pose already matches the existing hold. The implemented lower carry instead
-uses NoHelmet01's relaxed right arm with an authored forearm roll and the existing
-fitted grip. Heller equip and a shortened left-hand gesture are also implemented;
-see [motion variations](MOTION_VARIATIONS.md). The survey below records the
-original candidate assessment, before that mesh/pose comparison.
+Implementation follow-up (2026-10-23): Heller equip remains implemented. The
+experimental NoHelmet01 side carry and left-hand gesture were removed after
+in-game review: eliminating the forearm twist left the arm too far from the
+body. All held pauses now use the original helmet hold. See
+[motion variations](MOTION_VARIATIONS.md). The survey below records the original
+candidate assessment, not the current implementation plan.
 
 ## What was inspected
 

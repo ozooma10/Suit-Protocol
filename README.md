@@ -30,10 +30,9 @@ for confirmed airless departures, and manual removal is blocked in confirmed
 exposed air. The real helmet stays equipped and its protection and stats are
 unchanged. There is no Advanced group or animation-style setting.
 
-Helmet equips vary between Lin and Heller's motions. Held pauses alternate with
-a lower side carry, occasionally adding a left-hand face/chin gesture. Player
-and companion choices coordinate to avoid matching nearby performances; the
-gesture has a 45-second cooldown per actor. See [motion variations](docs/MOTION_VARIATIONS.md)
+Helmet equips vary between Lin and Heller's motions. Held pauses use the
+original helmet hold. Player and companion equip choices coordinate to avoid
+matching nearby performances. See [motion variations](docs/MOTION_VARIATIONS.md)
 for the authored clips and validation limits.
 
 Timing is built in: a 5-second animation wait, 4-second post-combat calm,

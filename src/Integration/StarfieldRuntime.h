@@ -56,7 +56,6 @@ namespace SuitProtocol
         bool SetSceneSpeed(std::int32_t handle, float speed) override;
         void OnHelmetSceneEvent(const OSF::API::OSFSceneEvent& event);
         void ResetHelmetSceneAppearance();
-        void ResetCarryPose() { m_carryAtSide = false; }
 
         // Bound actor state.
         bool IsLoading() const;
@@ -201,9 +200,6 @@ namespace SuitProtocol
         SceneOwnership m_sceneOwnership;
         RE::NiPointer<RE::NiAVObject> m_appearanceSceneProp;
         HelmetVariation& m_variation;
-        // Authored carry cues survive StopScene so a direct held reversal can
-        // choose its return bridge. Only valid fromHelmetHold requests read it.
-        bool m_carryAtSide{};
 
         HairVisibility m_hairVisibility;
 
