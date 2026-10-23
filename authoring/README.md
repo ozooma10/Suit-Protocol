@@ -275,4 +275,5 @@ Add `--stage` to copy the identical WAV into `dist/Sound/OSF/SuitProtocol/helmet
 Run `build_variation_scenes.py` afterward to start it at F0 in both removal paths;
 the actual helmet handoff remains F63. Keep the leading silence: cueing this file
 at the release frame would delay the entire sequence. Offline alignment does not
-establish in-game latency or spatial balance.
+establish in-game latency or spatial balance. `build_removal_audio.py` remains the
+earlier reversed-recording experiment, which was rejected during audition.
