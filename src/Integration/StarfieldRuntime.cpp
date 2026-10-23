@@ -447,7 +447,6 @@ namespace SuitProtocol
         if (!osf || !actor) return 0;
 
         OSF::API::OSFStartOptions options;
-        options.hideApparelMode = 0;
         options.fadeMode = 0;
         options.followActorMode = 1;
         options.sceneControlsMode = 0;

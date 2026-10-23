@@ -1,8 +1,7 @@
 {
-  "schema": 2,
+  "schema": 3,
   "name": "Suit Protocol - Helmet Handling",
   "unlisted": true,
-  "clearHeldItems": false,
   "fade": false,
   "camera": "none",
   "tags": [
@@ -28,7 +27,6 @@
       "attachmentNode": "R_AnimObject1"
     }
   },
-  "hideApparel": false,
   "playerInputLock": false,
   "sceneControls": false,
   "placement": "followActor",

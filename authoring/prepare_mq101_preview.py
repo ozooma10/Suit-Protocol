@@ -79,7 +79,7 @@ def main():
                                               {"atFrame": handoff+2, "type": "osf.prop.destroy", "prop": "helmet"}]},
                                   {"clips": [clip], "hold": True, "timer": 1.0}]})
     scene = {"schema": 1, "name": "Suit Protocol - Private MQ101 Preview", "unlisted": True,
-             "hideApparel": False, "clearHeldItems": True, "playerInputLock": True,
+             "playerInputLock": True,
              "fade": False, "camera": "scene_orbit", "placement": "followActor",
              "roles": [{"name": "player", "preserveBones": ["Camera Control", "Camera Control FP", "Camera", "CameraTarget", "CamTargetParent"]}],
              "props": {"helmet": {"source": {"form": "Starfield.esm|0x001E2B17"}, "attachmentNode": "R_AnimObject1"}},

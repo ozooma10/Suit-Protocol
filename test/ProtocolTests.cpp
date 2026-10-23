@@ -254,7 +254,7 @@ namespace
     {
         static const auto routes = [] {
             const auto& document = SceneDocument();
-            CHECK(document.at("schema") == 2);
+            CHECK(document.at("schema") == 3);
             CHECK(!document.contains("scenes"));
             std::map<std::string, const nlohmann::json*> nodes;
             for (const auto& node : document.at("nodes")) {
@@ -2089,11 +2089,11 @@ namespace
         const auto& text = ProjectText("dist/OSF/SuitProtocol/suitprotocol.osf.json");
         const auto& document = SceneDocument();
 
-        CHECK(document["schema"] == 2);
+        CHECK(document["schema"] == 3);
         CHECK(document["unlisted"] == true);
         CHECK(!document.contains("clipRoot"));
-        CHECK(document["hideApparel"] == false);
-        CHECK(document["clearHeldItems"] == false);
+        CHECK(!document.contains("hideApparel"));
+        CHECK(!document.contains("clearHeldItems"));
         CHECK(document["playerInputLock"] == false);
         CHECK(document["fade"] == false);
         CHECK(document["camera"] == "none");
@@ -2564,7 +2564,7 @@ namespace
         CHECK(!root.empty());
 
         const auto& document = SceneDocument();
-        CHECK(document.at("clearHeldItems") == false);
+        CHECK(!document.contains("clearHeldItems"));
 
         // OSF executes actions before cues at a shared frame, so the native
         // replacement cue must precede prop destruction by at least one frame.
