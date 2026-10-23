@@ -17,6 +17,11 @@ See THIRD_PARTY.md for source provenance and local-use limitations.
 SOUND CREDIT
 ============
 
+Lin and Heller helmet equip recordings:
+Bethesda Game Studios, Starfield MQ101 mining introduction.
+Original Wwise media, unchanged; each recording follows its matching animation.
+See THIRD_PARTY.md for source IDs, hashes, and local-use limitations.
+
 Helmet visor click:
 "Click of a Motorcycle Helmet Visor" by rylandbrooks
 https://freesound.org/people/rylandbrooks/sounds/328103/
@@ -27,5 +32,10 @@ Pressure hiss:
 https://freesound.org/people/wubitog/sounds/234782/
 Creative Commons CC0 1.0.
 
-The Suit Protocol seal and unseal cues are edited, filtered, and layered
+The former unseal and generic seal candidates are edited, filtered, and layered
 derivatives of these two sounds.
+
+Current helmet removal foley:
+Bethesda Game Studios, Starfield helmet pickup and Lin/Heller equip recordings.
+Short forward-playing snippets, filtered, faded, reduced, and aligned to removal.
+See THIRD_PARTY.md for source IDs and local-use limitations.

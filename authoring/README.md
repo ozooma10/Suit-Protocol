@@ -262,3 +262,17 @@ vertices. Approximate results cannot be promoted by this path.
 checking its outliers against all ground triangles and saving the numeric
 report and projection plot under `build/helmet-fit-survey/mark1`. The resulting
 surface mismatch keeps Mark I out of the shipped table.
+
+### Removal audio
+
+`build_removal_foley.py --sources <vanilla-audition-directory> --ffmpeg <ffmpeg.exe>`
+assembles short forward-playing vanilla helmet snippets against the pinned removal
+animation. It validates the original source hashes, filters and fades edit edges,
+and anchors reach/contact/release/lining/lowering peaks at F30/F55/F63/F75/F107.
+The 4.7-second mono WAV peaks at -20 dBFS. Audition audio, separated contact and
+movement stems, and the source/timing receipt go under `build/helmet-removal-foley-20261023`.
+Add `--stage` to copy the identical WAV into `dist/Sound/OSF/SuitProtocol/helmet_unequip_foley.wav`.
+Run `build_variation_scenes.py` afterward to start it at F0 in both removal paths;
+the actual helmet handoff remains F63. Keep the leading silence: cueing this file
+at the release frame would delay the entire sequence. Offline alignment does not
+establish in-game latency or spatial balance.

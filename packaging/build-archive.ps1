@@ -105,8 +105,9 @@ try {
         'OSF\SuitProtocol\Animations\helmet_held_to_head.af',
         'OSF\SuitProtocol\Animations\helmet_hold.af',
         'OSF\SuitProtocol\Animations\helmet_held_to_head_heller.af',
-        'Sound\OSF\SuitProtocol\seal.wav',
-        'Sound\OSF\SuitProtocol\unseal.wav'
+        'Sound\OSF\SuitProtocol\helmet_equip_lin.wem',
+        'Sound\OSF\SuitProtocol\helmet_equip_heller.wem',
+        'Sound\OSF\SuitProtocol\helmet_unequip_foley.wav'
     )
 
     Step 'Staging the release allowlist'

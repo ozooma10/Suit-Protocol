@@ -107,6 +107,10 @@
           "id": "suitprotocol.helmet.apply_appearance"
         },
         {
+          "atFrame": 15,
+          "id": "suitprotocol.audio.seal"
+        },
+        {
           "atFrame": 62,
           "id": "suitprotocol.hair.fade_out"
         },
@@ -117,18 +121,14 @@
         {
           "atFrame": 71,
           "id": "suitprotocol.transition.commit"
-        },
-        {
-          "atFrame": 71,
-          "id": "suitprotocol.audio.seal"
         }
       ],
       "sound": [
         {
-          "atFrame": 71,
-          "spec": "Sound/OSF/SuitProtocol/seal.wav",
+          "atFrame": 15,
+          "spec": "event:QSTMQ10108LinPutOnHelmetOneshot",
           "role": "player",
-          "emitter": "listener"
+          "emitter": "role"
         }
       ]
     },
@@ -172,6 +172,10 @@
           "id": "suitprotocol.stow.suspend"
         },
         {
+          "atFrame": 15,
+          "id": "suitprotocol.audio.seal"
+        },
+        {
           "atFrame": 62,
           "id": "suitprotocol.hair.fade_out"
         },
@@ -182,18 +186,14 @@
         {
           "atFrame": 71,
           "id": "suitprotocol.transition.commit"
-        },
-        {
-          "atFrame": 71,
-          "id": "suitprotocol.audio.seal"
         }
       ],
       "sound": [
         {
-          "atFrame": 71,
-          "spec": "Sound/OSF/SuitProtocol/seal.wav",
+          "atFrame": 15,
+          "spec": "event:QSTMQ10108LinPutOnHelmetOneshot",
           "role": "player",
-          "emitter": "listener"
+          "emitter": "role"
         }
       ]
     },
@@ -222,16 +222,16 @@
       ],
       "cue": [
         {
+          "atFrame": 0,
+          "id": "suitprotocol.audio.unseal"
+        },
+        {
           "atFrame": 62,
           "id": "suitprotocol.hair.fade_hidden"
         },
         {
           "atFrame": 63,
           "id": "suitprotocol.helmet.apply_appearance"
-        },
-        {
-          "atFrame": 63,
-          "id": "suitprotocol.audio.unseal"
         },
         {
           "atFrame": 63,
@@ -248,10 +248,10 @@
       ],
       "sound": [
         {
-          "atFrame": 63,
-          "spec": "Sound/OSF/SuitProtocol/unseal.wav",
+          "atFrame": 0,
+          "spec": "Sound/OSF/SuitProtocol/helmet_unequip_foley.wav",
           "role": "player",
-          "emitter": "listener"
+          "emitter": "role"
         }
       ],
       "edges": [
@@ -372,16 +372,16 @@
       ],
       "cue": [
         {
+          "atFrame": 0,
+          "id": "suitprotocol.audio.unseal"
+        },
+        {
           "atFrame": 62,
           "id": "suitprotocol.hair.fade_hidden"
         },
         {
           "atFrame": 63,
           "id": "suitprotocol.helmet.apply_appearance"
-        },
-        {
-          "atFrame": 63,
-          "id": "suitprotocol.audio.unseal"
         },
         {
           "atFrame": 63,
@@ -398,10 +398,10 @@
       ],
       "sound": [
         {
-          "atFrame": 63,
-          "spec": "Sound/OSF/SuitProtocol/unseal.wav",
+          "atFrame": 0,
+          "spec": "Sound/OSF/SuitProtocol/helmet_unequip_foley.wav",
           "role": "player",
-          "emitter": "listener"
+          "emitter": "role"
         }
       ],
       "edges": [
@@ -700,6 +700,10 @@
           "id": "suitprotocol.helmet.apply_appearance"
         },
         {
+          "atFrame": 38,
+          "id": "suitprotocol.audio.seal"
+        },
+        {
           "atFrame": 64,
           "id": "suitprotocol.hair.fade_out"
         },
@@ -710,18 +714,14 @@
         {
           "atFrame": 73,
           "id": "suitprotocol.transition.commit"
-        },
-        {
-          "atFrame": 73,
-          "id": "suitprotocol.audio.seal"
         }
       ],
       "sound": [
         {
-          "atFrame": 73,
-          "spec": "Sound/OSF/SuitProtocol/seal.wav",
+          "atFrame": 38,
+          "spec": "event:QSTMQ10106HellerPutOnHelmetOneshot",
           "role": "player",
-          "emitter": "listener"
+          "emitter": "role"
         }
       ]
     },
@@ -765,6 +765,10 @@
           "id": "suitprotocol.stow.suspend"
         },
         {
+          "atFrame": 38,
+          "id": "suitprotocol.audio.seal"
+        },
+        {
           "atFrame": 64,
           "id": "suitprotocol.hair.fade_out"
         },
@@ -775,18 +779,14 @@
         {
           "atFrame": 73,
           "id": "suitprotocol.transition.commit"
-        },
-        {
-          "atFrame": 73,
-          "id": "suitprotocol.audio.seal"
         }
       ],
       "sound": [
         {
-          "atFrame": 73,
-          "spec": "Sound/OSF/SuitProtocol/seal.wav",
+          "atFrame": 38,
+          "spec": "event:QSTMQ10106HellerPutOnHelmetOneshot",
           "role": "player",
-          "emitter": "listener"
+          "emitter": "role"
         }
       ]
     }

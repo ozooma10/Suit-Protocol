@@ -10,12 +10,45 @@ PATH = ROOT / 'dist/OSF/SuitProtocol/suitprotocol.osf.json'
 PREFIX = 'suitprotocol.route.helmet.'
 FILES = 'OSF/SuitProtocol/Animations/'
 BASE_IDS = ['stowed_to_head','held_to_head','head_to_stowed','head_to_held','hold']
+# Align the recording's main contact transient with the fitted seated pose.
+# Decoded 10 ms RMS peaks: Lin 1.87 s (~56 frames), Heller 1.16 s (~35).
+# The original quest markers left Lin's peak about 0.4 s after seating.
+EQUIP_SOUNDS = {
+    'lin': (71 - 56, 'event:QSTMQ10108LinPutOnHelmetOneshot'),
+    'heller': (73 - 35, 'event:QSTMQ10106HellerPutOnHelmetOneshot'),
+}
+# The foley file includes the full removal timeline, including leading silence.
+# Start with the animation so its contact/release peaks remain at F55/F63.
+REMOVAL_SOUND = (0, 'Sound/OSF/SuitProtocol/helmet_unequip_foley.wav')
+
+
+def equip_sound(stage, family):
+    frame, spec = EQUIP_SOUNDS[family]
+    audio_cues = [event for event in stage['cue']
+                  if event['id'] == 'suitprotocol.audio.seal']
+    if len(audio_cues) != 1:
+        raise ValueError('Equip stage must have exactly one seal audio cue')
+    audio_cues[0]['atFrame'] = frame
+    stage['cue'].sort(key=lambda event: event['atFrame'])
+    stage['sound'] = [{'atFrame':frame, 'spec':spec,
+                       'role':'player', 'emitter':'role'}]
 
 
 def build(document):
     base = {name: read_route(document, PREFIX + name) for name in BASE_IDS}
     if set(base) != set(BASE_IDS):
         raise ValueError('Expected the five accepted base scenes')
+    for name in ('stowed_to_head', 'held_to_head'):
+        equip_sound(base[name]['stages'][-1], 'lin')
+    for name in ('head_to_stowed', 'head_to_held'):
+        stage = base[name]['stages'][0]
+        frame, spec = REMOVAL_SOUND
+        cues = [cue for cue in stage['cue'] if cue['id'] == 'suitprotocol.audio.unseal']
+        if len(cues) != 1:
+            raise ValueError('Removal must have exactly one unseal audio cue')
+        cues[0]['atFrame'] = frame
+        stage['cue'].sort(key=lambda cue: cue['atFrame'])
+        stage['sound'] = [{'atFrame':frame, 'spec':spec, 'role':'player', 'emitter':'role'}]
     scenes = [copy.deepcopy(base[n]) for n in BASE_IDS]
 
     def heller(scene):
@@ -26,11 +59,13 @@ def build(document):
         if stage['clips'][0]['file'] != FILES+'helmet_held_to_head.af':
             raise ValueError('Equip stage must be last')
         stage['clips'][0]['file'] = FILES+'helmet_held_to_head_heller.af'
-        for lane in ('action','cue','sound'):
+        for lane in ('action','cue'):
             for event in stage.get(lane,[]):
                 # Heller seats two frames later in the fitted, padded crop.
-                if event['atFrame'] > 0:
+                if event.get('id') != 'suitprotocol.audio.seal' and event['atFrame'] > 0:
                     event['atFrame'] += 2
+        # Keep Heller's recording aligned to its own seated handoff.
+        equip_sound(stage, 'heller')
         return scene
 
     scenes += [heller(base['stowed_to_head']),heller(base['held_to_head'])]

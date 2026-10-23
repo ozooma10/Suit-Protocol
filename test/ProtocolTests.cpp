@@ -2715,6 +2715,8 @@ namespace
         // replacement cue must precede prop destruction by at least one frame.
         std::size_t destroyCount = 0;
         std::size_t sealSoundCount = 0;
+        std::size_t linSoundCount = 0;
+        std::size_t hellerSoundCount = 0;
         std::size_t unsealSoundCount = 0;
         for (const auto& scene : SceneRoutes()) {
             for (const auto& stage : scene.at("stages")) {
@@ -2766,14 +2768,28 @@ namespace
                     CHECK(sound.at("atFrame").is_number_integer());
                     CHECK(sound.at("atFrame").get<int>() >= 0 && sound.at("atFrame").get<int>() < frameCount);
                     CHECK(sound.at("role") == "player");
-                    CHECK(sound.at("emitter") == "listener");
                     const auto spec = sound.at("spec").get<std::string>();
-                    const bool seal = spec == "Sound/OSF/SuitProtocol/seal.wav";
-                    const bool unseal = spec == "Sound/OSF/SuitProtocol/unseal.wav";
+                    const bool lin = spec == "event:QSTMQ10108LinPutOnHelmetOneshot";
+                    const bool heller = spec == "event:QSTMQ10106HellerPutOnHelmetOneshot";
+                    const bool seal = lin || heller;
+                    const bool unseal = spec == "Sound/OSF/SuitProtocol/helmet_unequip_foley.wav";
                     CHECK(seal || unseal);
                     sealSoundCount += seal ? 1 : 0;
+                    linSoundCount += lin ? 1 : 0;
+                    hellerSoundCount += heller ? 1 : 0;
                     unsealSoundCount += unseal ? 1 : 0;
-                    CHECK(std::filesystem::is_regular_file(root / "dist" / spec));
+                    CHECK(sound.at("emitter") == "role");
+                    if (!seal) CHECK(std::filesystem::is_regular_file(root / "dist" / spec));
+                    if (seal) {
+                        CHECK(clip.at("file") == (lin ?
+                            "OSF/SuitProtocol/Animations/helmet_held_to_head.af" :
+                            "OSF/SuitProtocol/Animations/helmet_held_to_head_heller.af"));
+                        // Seated handoff minus the recording's measured contact peak.
+                        CHECK(sound.at("atFrame") == (lin ? 71 - 56 : 73 - 35));
+                    } else {
+                        CHECK(clip.at("file") == "OSF/SuitProtocol/Animations/helmet_head_to_held.af");
+                        CHECK(sound.at("atFrame") == 0);
+                    }
 
                     const auto expectedCue = seal ?
                         "suitprotocol.audio.seal" : "suitprotocol.audio.unseal";
@@ -2791,6 +2807,8 @@ namespace
         }
         CHECK(destroyCount == 7);
         CHECK(sealSoundCount == 4);
+        CHECK(linSoundCount == 2);
+        CHECK(hellerSoundCount == 2);
         CHECK(unsealSoundCount == 2);
 
         // On the composed automatic unseal, the action lane must create the OSF

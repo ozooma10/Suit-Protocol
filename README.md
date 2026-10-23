@@ -30,7 +30,8 @@ for confirmed airless departures, and manual removal is blocked in confirmed
 exposed air. The real helmet stays equipped and its protection and stats are
 unchanged. There is no Advanced group or animation-style setting.
 
-Helmet equips vary between Lin and Heller's motions. Held pauses use the
+Helmet equips vary between Lin and Heller's motions, each playing its original
+helmet-equip sound synchronized to the lift and adjustment. Held pauses use the
 original helmet hold. Player and companion equip choices coordinate to avoid
 matching nearby performances. See [motion variations](docs/MOTION_VARIATIONS.md)
 for the authored clips and validation limits.

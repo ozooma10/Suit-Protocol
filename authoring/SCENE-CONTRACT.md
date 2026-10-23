@@ -26,6 +26,7 @@ input/camera and use in-place playback at 1.0x speed.
 
 | Clip / frame | Action and protocol cue |
 |---|---|
+| head_to_held F0 | Start full-timeline foley; hand contact at F55, release at F63 |
 | head_to_held F63 | Attach hand prop, hide worn helmet, commit unsealed |
 | hold F0 | Attach/reuse prop; hold.enter marks direct-to-head reversal window |
 | held_to_stow F0 | hold.exit closes that reversal window |
@@ -33,7 +34,8 @@ input/camera and use in-place playback at 1.0x speed.
 | held_to_stow F17 | Destroy hand prop |
 | stow_to_held F15 | Attach hand prop, stow.suspend hides hip clone |
 | held_to_head F0-12 | Hold Lin's first pose while OSF blends from the live pickup/held pose |
-| held_to_head F71 | Reveal worn helmet and commit sealed; play seal sound |
+| held_to_head F15 | Start Lin's actor-positioned helmet-equip event |
+| held_to_head F71 | Reveal worn helmet and commit sealed; recording contact peak lands here |
 | held_to_head F73 | Destroy hand prop after the two-frame fitted overlap |
 
 Pickup F15 and release F16 now meet the same tucked hip placement. The release

@@ -31,6 +31,47 @@ contact and cues. Both equip families use `upperBody`; the original hold uses
 `rightArm`. Every attachment repeats the existing model-fit cue. No original
 quest AFX is deployed.
 
+## Equip sound synchronization
+
+Each equip family plays its original MQ101 helmet-equip Wwise event from the
+installed game. The sound follows the selected
+motion for both entry paths: stowed and held. Player and
+companion use the same authored sound lane on their respective actor channels.
+
+| Motion | Seated pose | Main recording peak | Local sound frame |
+|---|---|---|---|
+| Lin | F71 / 2.367 s | 1.87 s (~56 frames) | F15 / 0.500 s |
+| Heller | F73 / 2.433 s | 1.16 s (~35 frames) | F38 / 1.267 s |
+
+The full recording starts during the lift, before the visual helmet handoff.
+`build_variation_scenes.py` places the main contact transient at the seated pose.
+The original quest-marker conversion scheduled Lin at F27 and Heller at F40;
+with the full recordings, their main peaks landed 0.403 s and 0.060 s after
+seating. Following the reported late equip sound, cues moved earlier by 12 and
+two frames respectively. No samples were trimmed, stretched or re-encoded.
+The old generic seal cue is replaced. Removal uses assembled forward-playing
+vanilla snippets (`helmet_unequip_foley.wav`). `build_removal_foley.py` places quiet
+reach, hand contact, release, lining, and lowering sounds at F30/F55/F63/F75/F107.
+The full 4.7-second mono track starts at F0, so its release peak coincides with the
+unchanged F63 helmet handoff. It peaks at -20 dBFS, with movement layers quieter
+than the contacts, 15 ms edit fades, and no pitch or playback-speed change.
+The custom hiss, whole Heller pickup, and reversed Lin audition are no longer
+referenced. The removal cue requests the actor emitter; in-game timing, spatial
+output, and mix balance remain pending user acceptance.
+The equip events are `QSTMQ10108LinPutOnHelmetOneshot` and
+`QSTMQ10106HellerPutOnHelmetOneshot`. They retain the original samples, speed,
+authored mixing and seven-metre attenuation. `emitter:"role"` uses OSF Animation's
+actor-following Wwise object for player and companion playback. Native MQ101
+dialogue/filter/light events are not dispatched. The F15/F38 timing was accepted
+in game; spatial playback and balance need fresh runtime acceptance.
+Decoded-source measurements
+are in `build/equip-sound-timing-20261023/timing.json`.
+The correction passed 163 core tests and the 15-node generator check. After the
+game closed, the F15/F38 scene document was deployed with a backup, the shared
+runner lock and a matching installed hash. The recordings remain unchanged;
+fresh in-game listening is still pending. The deployment receipt is beside the
+timing measurements.
+
 ## Reproduction and evidence
 
 Set `SUIT_GLB2AF` to the local glb2af checkout, then run:
