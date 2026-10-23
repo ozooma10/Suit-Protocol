@@ -8,7 +8,7 @@ person. Targeted native-harness checks and captures are recorded in
 ## Requirements
 
 - Starfield 1.16.244.0, matching SFSE, and Address Library.
-- OSF Animation 2.0.0+: Scene API 2.0, Engine Services API 4.0, and Persistence API 1.0.
+- OSF Animation 2.0.0+: Scene API 3.0, Engine Services API 5.0, and Persistence API 1.0.
 - OSF Settings 1.1.2+ for the menu and native hotkeys.
 
 The `suitprotocol.route.helmet.*` identifiers are ordinary scene IDs.

@@ -75,7 +75,7 @@ namespace SuitProtocol
         const auto* tasks = SFSE::GetTaskInterface();
         const auto* engine = OSF::API::RequestEngineAPI();
         if (!tasks || tasks->Version() < SFSE::TaskInterface::kVersion || !engine) {
-            REX::ERROR("[Runtime] SFSE tasks and OSF Animation 1.5 Engine API 3.0 are required");
+            REX::ERROR("[Runtime] SFSE tasks and OSF Animation Engine Services API 5.0 are required");
             return false;
         }
         if (!PresentationPersistence::Register()) {
