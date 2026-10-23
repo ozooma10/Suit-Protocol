@@ -117,6 +117,7 @@ target("suit-protocol-deploy")
     end)
 
 target("suit-protocol-test")
+    set_rundir(os.projectdir())
     set_kind("binary")
     set_default(false)
     set_languages("c++23")
