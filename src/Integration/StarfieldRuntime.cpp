@@ -1525,6 +1525,16 @@ namespace SuitProtocol
         REX::INFO("[Hair] diagnostic: fade alpha={:.2f} scalp targets={}", m_hairVisibility.Alpha(), m_hairVisibility.TargetCount());
         std::size_t equippedArmorCount{};
         if (auto* actor = GetActor()) {
+            if (auto* process = actor->currentProcess; process && process->middleHigh) {
+                auto& middle = *process->middleHigh;
+                const auto current = middle.currentFurniture.get();
+                const auto occupied = middle.occupiedFurniture.get();
+                REX::INFO("[Availability {:08X}] state2={:#x} currentFurniture={:08X} ref={:08X} base='{}' occupiedFurniture={:08X} ref={:08X} base='{}'",
+                    actor->formID, actor->actorState2, middle.currentFurniture.get_handle(), current ? current->formID : 0,
+                    current && current->GetBaseObject() ? current->GetBaseObject()->GetFormEditorID() : "",
+                    middle.occupiedFurniture.get_handle(), occupied ? occupied->formID : 0,
+                    occupied && occupied->GetBaseObject() ? occupied->GetBaseObject()->GetFormEditorID() : "");
+            }
             actor->ForEachEquippedItem([&](const RE::BGSInventoryItem& item) {
                 if (auto* armor = item.object ? item.object->As<RE::TESObjectARMO>() : nullptr) {
                     ++equippedArmorCount;
