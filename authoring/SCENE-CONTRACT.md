@@ -1,6 +1,6 @@
 # Helmet scene contract
 
-The source of truth is `dist/OSF/SuitProtocol/suitprotocol.osf.json`, the five
+The source of truth is `dist/OSF/SuitProtocol/suitprotocol.osf.json`, the ten
 `.af` clips, and the handoff/stow profile. The retired route export, overlay,
 manifest, generated sidecars, and Studio generator are no longer build inputs.
 IDs retain `suitprotocol.route.helmet.` solely for stable scene lookup.
@@ -12,6 +12,16 @@ IDs retain `suitprotocol.route.helmet.` solely for stable scene lookup.
 | held_to_head | held_to_head |
 | head_to_held | head_to_held -> hold (one 90-frame loop) -> held_to_stow |
 | hold | stow_to_held -> hold (one 90-frame loop) -> held_to_stow |
+
+These five base scenes remain intact. Ten variants add Heller equip, side carry
+and the occasional left-hand gesture. `build_variation_scenes.py` derives them
+from the base scenes; regenerate after editing a shared base cue. Heller seats
+at F73 and destroys the prop at F75, with hair fade-out at F64. Side carry uses
+0.6-second entry/return bridges around a 1.8-second hold or 3.567-second gesture.
+The gesture uses `upperBody`; the bridges and regular side hold use `rightArm`.
+`carry.side`/`carry.front` retain the last authored carry phase for a held reversal,
+which returns from the side before either equip. All attach stages repeat the
+appearance-fit cue. See [motion variations](../docs/MOTION_VARIATIONS.md).
 
 OSF owns the scene prop on `R_AnimObject1`. Suit owns the real helmet's render-only
 actor value and persistent `C_Hips` clone. Neither unequips armor. Scenes preserve
@@ -61,7 +71,7 @@ to follow the shell without changing bone lengths or the source hand grips;
 carrier, fingers, head/body, duration, pickup, hold, and stow remain intact.
 See `docs/HELMET_CLEARANCE.md` for derivation, numeric checks, and visual limits.
 
-Head-contact clips use `upperBody`; all others use `rightArm`. Animation's old
+Head-contact clips and the left-hand gesture use `upperBody`; other clips use `rightArm`. Animation's old
 `contactPose` override is gone; this candidate plays the authored upper-body pose
 during head contact. Do not restore unsupported fields to the JSON.
 
@@ -111,7 +121,7 @@ The prop still comes from the equipped helmet; Constellation remains the tested
 fit target. The preview's actual equip actions, fixed helmet, holds, camera and
 control lock are not part of these normal scenes.
 
-Verified ground/worn model pairs use these five base scenes. At each
+Verified ground/worn model pairs use the same base and variant scenes. At each
 `suitprotocol.helmet.apply_appearance` cue, the native runtime writes
 `inverse(Constellation headFromGround) * model headFromGround` from identity,
 including when OSF reattaches the same prop. Attachments must retain the default
@@ -119,10 +129,20 @@ including when OSF reattaches the same prop. Attachments must retain the default
 contract tests. Materials are applied only once per distinct clone. The native
 hip clone composes the same correction after inherited handoff/stow placement.
 Explicit per-form hip placements retain their final user-authored coordinates.
-See `docs/HELMET_MODEL_ALIGNMENT.md`. Base scene edits no longer require generated
-scene copies; regenerate the native table only when measurements change.
+See `docs/HELMET_MODEL_ALIGNMENT.md`. Base scene edits require regenerating the
+variant scenes; regenerate the native fit table only when measurements change.
 
 At the same mark, Animation dispatches actions before cues. Tests inspect this
 document and replay its cues against Protocol; they do not render models. A
 successful start does not prove prop creation or a seamless transform. Run live
 acceptance after changing masks, clips, or cue frames.
+
+## Animation 2.0 content
+
+The shipped file uses schema 2. Each timed segment is a global node; automatic
+`end` edges connect the segments within a helmet route. Existing route IDs are
+the entry node IDs, and continuation IDs append `/segment-N`. Actions, cues and
+sounds belong to their node, preserving the original frame marks and masks.
+`scene_routes.py` lets authoring tools edit complete routes while emitting this
+node format. Runtime policy keeps apparel and held items, leaves player input
+and the camera alone, revokes scene controls, and follows the moving actor.

@@ -8,6 +8,7 @@
 #include "Core/HelmetFitCatalog.h"
 #include "Core/Runtime.h"
 #include "Core/SceneOwnership.h"
+#include "Core/HelmetVariation.h"
 #include "Integration/HairVisibility.h"
 #include "Integration/OSFSceneAPI.h"
 
@@ -25,7 +26,7 @@ namespace SuitProtocol
     class StarfieldRuntime final : public IRuntime
     {
     public:
-        StarfieldRuntime(const Settings& settings, bool gameVersionVerified, RE::Actor* actor = nullptr);
+        StarfieldRuntime(const Settings& settings, bool gameVersionVerified, HelmetVariation& variation, RE::Actor* actor = nullptr);
 
         // A companion binding owns this exact actor until frame-drain teardown.
         // The player uses its normal singleton across world replacement.
@@ -55,6 +56,7 @@ namespace SuitProtocol
         bool SetSceneSpeed(std::int32_t handle, float speed) override;
         void OnHelmetSceneEvent(const OSF::API::OSFSceneEvent& event);
         void ResetHelmetSceneAppearance();
+        void ResetCarryPose() { m_carryAtSide = false; }
 
         // Bound actor state.
         bool IsLoading() const;
@@ -198,6 +200,10 @@ namespace SuitProtocol
         RE::BSTSmartPointer<RE::TBO_InstanceData> m_proxyHelmetInstance;
         SceneOwnership m_sceneOwnership;
         RE::NiPointer<RE::NiAVObject> m_appearanceSceneProp;
+        HelmetVariation& m_variation;
+        // Authored carry cues survive StopScene so a direct held reversal can
+        // choose its return bridge. Only valid fromHelmetHold requests read it.
+        bool m_carryAtSide{};
 
         HairVisibility m_hairVisibility;
 

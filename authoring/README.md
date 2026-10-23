@@ -5,10 +5,17 @@ The tucked rear-right hip candidate is generated with
 to the shipped profile without changing grip, carrier tracks or cue timing.
 See [hip placement and validation](../docs/HELMET_HIP_PLACEMENT.md).
 
-For current behavior, see [SCENE-CONTRACT.md](SCENE-CONTRACT.md). The five shipped
+For current behavior, see [SCENE-CONTRACT.md](SCENE-CONTRACT.md). The ten shipped
 `.af` files are authored inputs. Read the Room conversions and the locally derived
 Lin equip/removal motion are credited in `THIRD_PARTY.md`; old salute spikes and Studio route exports are not
 the current animation set.
+
+`build_motion_variations.py` generates the fitted Heller equip, lower side carry,
+return bridges and left-hand gesture from pinned private sources. Use `--preview`
+with `--mesh-converter` for an offline helmet-shell view, and `--promote` to copy
+the five validated outputs into dist. `build_variation_scenes.py` regenerates the
+ten variant scenes from the five base scenes; `--check` verifies synchronization.
+See [motion variations](../docs/MOTION_VARIATIONS.md) for reproduction and live-test gaps.
 
 The current contact AFs include the higher-arc clearance pass. Run
 `python authoring/refine_helmet_clearance.py --preview --mesh-converter path/to/MeshConverter.py` to regenerate both from

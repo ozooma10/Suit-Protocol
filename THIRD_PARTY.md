@@ -37,6 +37,22 @@ in reverse, with the chin adjustment shortened, a 12-frame entry pose, and an
 motion was accepted as a private preview before promotion to normal removal.
 The preserved inputs and derivation are described in `authoring/README.md`.
 
+### Starfield Heller equip and bareheaded carry gestures
+
+The local `helmet_held_to_head_heller.af` derives from
+`scenes/mq101_001_miningscene/animstart_heller.af`, F2510-2632, with a fitted carrier,
+12-frame lead and arm-clearance pass. Bethesda Game Studios authored the source.
+
+`helmet_side_hold.af` and `helmet_side_gesture.af` use arm/body motion from
+`melee/unarmed/relaxed_standingthinking_nohelmet01.af`. The lower carry rolls the
+forearm/occupied hand together and retains the existing Read the Room-derived
+finger and carrier grip. `helmet_held_to_side.af` and `helmet_side_to_held.af`
+bridge that pose to the existing held endpoint. The left-hand gesture shortens
+the sustained thought and later idle while retaining the reach/lowering.
+These are locally derived game assets; this provenance does not grant
+redistribution rights. See `authoring/build_motion_variations.py` for pinned
+source hashes and `docs/MOTION_VARIATIONS.md` for the derivation.
+
 ### Helmet seal and unseal sounds
 
 Suit Protocol's helmet sound cues are edited, filtered, and layered derivatives

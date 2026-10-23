@@ -197,6 +197,7 @@ namespace SuitProtocol
         // Frame-drain side. Recursive: scene callbacks re-enter during scene start/stop.
         mutable std::recursive_mutex m_protocolLock;
         Settings m_settings;
+        HelmetVariation m_variation;
         std::unique_ptr<StarfieldRuntime> m_runtime;
         std::unique_ptr<Protocol> m_protocol;
         std::unique_ptr<CompanionSession> m_companion;

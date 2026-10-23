@@ -41,6 +41,7 @@
 #include <functional>
 #include <iostream>
 #include <map>
+#include <set>
 #include <memory>
 #include <limits>
 #include <string>
@@ -248,9 +249,53 @@ namespace
         return document;
     }
 
+    // Follow the shipped global-node edges so the existing presentation tests
+    // still exercise the complete routes, including every intermediate cue.
+    const nlohmann::json& SceneRoutes()
+    {
+        static const auto routes = [] {
+            const auto& document = SceneDocument();
+            CHECK(document.at("schema") == 2);
+            CHECK(!document.contains("scenes"));
+            std::map<std::string, const nlohmann::json*> nodes;
+            for (const auto& node : document.at("nodes")) {
+                CHECK(nodes.emplace(node.at("id").get<std::string>(), &node).second);
+            }
+            nlohmann::json result = nlohmann::json::array();
+            std::set<std::string> visited;
+            for (const auto* entry : HelmetScenes::All) {
+                auto route = *nodes.at(entry);
+                route["stages"] = nlohmann::json::array();
+                std::string current = entry;
+                while (current != "$end") {
+                    CHECK(visited.insert(current).second);
+                    const auto& node = *nodes.at(current);
+                    CHECK(node.at("stages").size() == 1);
+                    auto stage = node.at("stages").at(0);
+                    for (const auto* lane : { "action", "cue", "sound", "camera" }) {
+                        CHECK(!stage.contains(lane));
+                        if (node.contains(lane)) stage[lane] = node.at(lane);
+                    }
+                    route["stages"].push_back(std::move(stage));
+                    const auto edges = node.value("edges", nlohmann::json::array());
+                    CHECK(edges.size() <= 1);
+                    if (edges.empty()) current = "$end";
+                    else {
+                        CHECK(edges.at(0).at("when") == "end");
+                        current = edges.at(0).at("to").get<std::string>();
+                    }
+                }
+                result.push_back(std::move(route));
+            }
+            CHECK(visited.size() == nodes.size());
+            return result;
+        }();
+        return routes;
+    }
+
     const nlohmann::json& FindScene(std::string_view id)
     {
-        for (const auto& scene : SceneDocument()["scenes"]) {
+        for (const auto& scene : SceneRoutes()) {
             if (scene.at("id").get_ref<const std::string&>() == id) return scene;
         }
         CHECK(false);
@@ -2008,6 +2053,113 @@ namespace
         CHECK(runtime.startedTransitions[1].fromHelmetHold);
     }
 
+    TEST(TestHelmetVariationSeparatesActorsAndLimitsGesture)
+    {
+        HelmetVariation variation;
+        int playerGestures = 0, companionGestures = 0;
+        for (int cycle = 0; cycle < 16; ++cycle) {
+            const double now = 100. + cycle * 60.;
+            const auto equip = variation.ChooseEquip(0, 0x14, now);
+            // Looking at a choice, including after a rejected start, consumes nothing.
+            CHECK(equip == variation.ChooseEquip(0, 0x14, now));
+            variation.CommitEquip(0, 0x14, equip, now);
+            const auto otherEquip = variation.ChooseEquip(1, 0x123, now+2);
+            CHECK(otherEquip != equip);
+            variation.CommitEquip(1, 0x123, otherEquip, now+2);
+            const auto carry = variation.ChooseCarry(0, 0x14, now);
+            variation.CommitCarry(0, 0x14, carry, now);
+            const auto otherCarry = variation.ChooseCarry(1, 0x123, now+2);
+            CHECK(otherCarry != carry);
+            variation.CommitCarry(1, 0x123, otherCarry, now+2);
+            playerGestures += carry == HelmetCarry::Gesture;
+            companionGestures += otherCarry == HelmetCarry::Gesture;
+        }
+        CHECK(playerGestures == 4 && companionGestures == 4);
+
+        variation.Reset();
+        int fastGestures = 0;
+        for (int i = 0; i < 20; ++i) {
+            const auto carry = variation.ChooseCarry(0, 0x14, i);
+            variation.CommitCarry(0, 0x14, carry, i);
+            fastGestures += carry == HelmetCarry::Gesture;
+        }
+        CHECK(fastGestures == 1);
+        CHECK(variation.ChooseCarry(1, 0x999, 100) == HelmetCarry::Side);
+        const auto last = variation.ChooseEquip(0, 0x14, 100);
+        variation.CommitEquip(0, 0x14, last, 100);
+        CHECK(variation.ChooseEquip(0, 0x14, 130) != last);
+    }
+
+    TEST(TestEveryHelmetVariantRetainsPresentation)
+    {
+        for (const auto& scene : SceneRoutes()) {
+            const auto id = scene["id"].get<std::string>();
+            const bool hold = id.starts_with(HelmetScenes::Hold);
+            const bool remove = id.starts_with("suitprotocol.route.helmet.head_to_");
+            auto [runtime, protocol] = Rig{ remove ? TargetState::Sealed : TargetState::Unsealed };
+            if (hold) CHECK(protocol.ToggleHelmetHold());
+            else {
+                protocol.Submit(Request{ .target = remove ? TargetState::Unsealed : TargetState::Sealed, .reason = RequestReason::Manual });
+                protocol.Tick(Ctx(1));
+            }
+            const auto handle = protocol.GetStatus().OwnedSceneHandle();
+            CHECK(handle != 0);
+            // Direct held seals receive the previous scene's carried prop pose.
+            bool hand = id.starts_with("suitprotocol.route.helmet.held_to_head") || id.starts_with("suitprotocol.route.helmet.side_to_head");
+            for (const auto& stage : scene["stages"]) {
+                for (int frame = 0; frame < ClipFrameCount(stage); ++frame) {
+                    for (const auto& action : stage.value("action", nlohmann::json::array())) {
+                        if (action.at("atFrame") == frame) hand = action.at("type") == "osf.prop.attach";
+                    }
+                    for (const auto& cue : stage.value("cue", nlohmann::json::array())) {
+                        if (cue.at("atFrame") == frame) protocol.OnCue(handle, cue.at("id").get<std::string>());
+                    }
+                    CHECK(runtime.visualSealed || hand || runtime.stowedHelmetVisible);
+                }
+            }
+            CHECK(!hand);
+            protocol.OnSceneEnd(handle, true);
+            CHECK(runtime.visualSealed == (!hold && !remove));
+            CHECK(runtime.stowedHelmetVisible == (hold || remove));
+        }
+    }
+
+    TEST(TestSideCarryReversalAndInterruption)
+    {
+        for (const auto* id : { HelmetScenes::UnsealSide, HelmetScenes::UnsealGesture }) {
+            for (const bool reverse : { false, true }) {
+                auto [runtime, protocol] = Rig{ TargetState::Sealed };
+                protocol.Submit(Request{ .target = TargetState::Unsealed, .reason = RequestReason::Manual });
+                protocol.Tick(Ctx(1));
+                const auto handle = protocol.GetStatus().sceneHandle;
+                const auto& stages = FindScene(id)["stages"];
+                for (std::size_t stage = 0; stage <= 2; ++stage) {
+                    for (const auto& cue : stages[stage].value("cue", nlohmann::json::array()))
+                        protocol.OnCue(handle, cue["id"].get<std::string>());
+                }
+                CHECK(protocol.GetStatus().holdingHelmet);
+                CHECK(!runtime.stowedHelmetVisible);
+                if (reverse) {
+                    protocol.Submit(Request{ .target = TargetState::Sealed, .reason = RequestReason::Manual });
+                    CHECK(protocol.GetStatus().pending->fromHelmetHold);
+                    protocol.Tick(Ctx(2));
+                    CHECK(runtime.startedTransitions.back().fromHelmetHold);
+                    CHECK(!runtime.stowedHelmetVisible);
+                    for (const auto equip : { HelmetEquip::Lin, HelmetEquip::Heller }) {
+                        const auto& scene = FindScene(HelmetScenes::Equip(equip, true, true));
+                        CHECK(scene["stages"][0]["clips"][0]["file"] == "OSF/SuitProtocol/Animations/helmet_side_to_held.af");
+                        CHECK(HasCue(scene["stages"][0], "suitprotocol.carry.front", 18));
+                    }
+                } else {
+                    protocol.Interrupt(InterruptReason::WeaponDrawn);
+                    CHECK(!protocol.GetStatus().OwnedSceneHandle());
+                    CHECK(runtime.stowedHelmetVisible);
+                    CHECK(runtime.hairFade == 1.0F);
+                }
+            }
+        }
+    }
+
     TEST(TestSceneDocumentShape)
     {
         const auto root = FindProjectRoot();
@@ -2016,20 +2168,20 @@ namespace
         const auto& text = ProjectText("dist/OSF/SuitProtocol/suitprotocol.osf.json");
         const auto& document = SceneDocument();
 
-        CHECK(document["schema"] == 1);
+        CHECK(document["schema"] == 2);
         CHECK(document["unlisted"] == true);
         CHECK(!document.contains("clipRoot"));
-        CHECK(document["stripActors"] == false);
+        CHECK(document["hideApparel"] == false);
         CHECK(document["clearHeldItems"] == false);
-        CHECK(document["lockPlayer"] == false);
+        CHECK(document["playerInputLock"] == false);
         CHECK(document["fade"] == false);
         CHECK(document["camera"] == "none");
-        CHECK(document["playerControl"] == false);
-        CHECK(document["inPlace"] == true);
+        CHECK(document["sceneControls"] == false);
+        CHECK(document["placement"] == "followActor");
         CHECK(document["tags"] == nlohmann::json::array({ "suitprotocol", "helmet" }));
         CHECK(document["roles"] == nlohmann::json::array({
             { { "name", "player" }, { "mask", "upperBody" } } }));
-        CHECK(document["scenes"].size() == 5);
+        CHECK(SceneRoutes().size() == HelmetScenes::All.size());
         std::string settingsText;
         CHECK(ReadFileText(
             root / "dist" / "SFSE" / "Plugins" / "SuitProtocol" /
@@ -2038,19 +2190,17 @@ namespace
         const auto settings = nlohmann::json::parse(settingsText, nullptr, true, true);
         CHECK(!document.contains("routes"));
         CHECK(!settings["integration"].contains("helmetRoute"));
-        const std::array<const char*, 5> sceneIDs{
-            HelmetScenes::Seal, HelmetScenes::SealFromHold, HelmetScenes::Unseal,
-            HelmetScenes::UnsealHold, HelmetScenes::Hold
-        };
+        const auto& sceneIDs = HelmetScenes::All;
         std::size_t maskedHoldCount = 0;
-        for (std::size_t index = 0; index < document["scenes"].size(); ++index) {
-            CHECK(sceneIDs[index] == document["scenes"][index]["id"]);
-            for (const auto& stage : document["scenes"][index]["stages"]) {
+        for (std::size_t index = 0; index < SceneRoutes().size(); ++index) {
+            CHECK(sceneIDs[index] == SceneRoutes()[index]["id"]);
+            for (const auto& stage : SceneRoutes()[index]["stages"]) {
                 const auto& clip = stage["clips"][0];
                 CHECK(clip.is_string() || clip.is_object());
                 const auto file = clip.is_string() ? clip.get<std::string>() : clip.at("file").get<std::string>();
                 CHECK(clip.is_object());
-                const bool contact = file.ends_with("helmet_head_to_held.af") || file.ends_with("helmet_held_to_head.af");
+                const bool contact = file.ends_with("helmet_head_to_held.af") || file.ends_with("helmet_held_to_head.af") ||
+                    file.ends_with("helmet_held_to_head_heller.af") || file.ends_with("helmet_side_gesture.af");
                 CHECK(clip.at("mask") == (contact ? "upperBody" : "rightArm"));
                 if (file.ends_with("helmet_hold.af")) ++maskedHoldCount;
                 CHECK(file.find('/') != std::string::npos);
@@ -2143,15 +2293,14 @@ namespace
     }
     TEST(TestManualCycleFromShippedScenes)
     {
-        const auto& document = SceneDocument();
         auto [runtime, protocol] = Rig{ TargetState::Sealed };
         bool handVisible = false;
         const auto play = [&](const char* id) {
             const auto handle = protocol.GetStatus().sceneHandle;
             CHECK(handle != 0);
-            const auto scene = std::find_if(document["scenes"].begin(), document["scenes"].end(),
+            const auto scene = std::find_if(SceneRoutes().begin(), SceneRoutes().end(),
                 [&](const auto& value) { return value["id"] == id; });
-            CHECK(scene != document["scenes"].end());
+            CHECK(scene != SceneRoutes().end());
             for (const auto& stage : scene->at("stages")) {
                 const int frameCount = ClipFrameCount(stage);
                 for (int frame = 0; frame < frameCount; ++frame) {
@@ -2223,10 +2372,9 @@ namespace
 
     TEST(TestNativeHairVisibilityFromShippedScenes)
     {
-        const auto& document = SceneDocument();
         int contactScenes = 0;
-        for (const auto& scene : document["scenes"]) {
-            if (scene["id"] == "suitprotocol.route.helmet.hold") continue;
+        for (const auto& scene : SceneRoutes()) {
+            if (scene["id"].get<std::string>().starts_with(HelmetScenes::Hold)) continue;
             ++contactScenes;
             const bool removing = scene["tags"][0] == "unseal";
             auto [runtime, protocol] = Rig{ removing ? TargetState::Sealed : TargetState::Unsealed };
@@ -2242,7 +2390,7 @@ namespace
                         if (cue.at("atFrame") != frame) continue;
                         const auto id = cue.at("id").get<std::string>();
                         if (id == (removing ? "suitprotocol.helmet.hide_head" : "suitprotocol.helmet.show_head")) {
-                            CHECK(frame == (removing ? 63 : 71));
+                            CHECK(frame == (removing ? 63 : scene["id"].get<std::string>().ends_with(".heller") ? 73 : 71));
                             ++headSwaps;
                         }
                         if (id == (removing ? "suitprotocol.helmet.hide_head" : "suitprotocol.helmet.show_head")) {
@@ -2273,7 +2421,7 @@ namespace
                 std::vector<std::string>{ "hair:fade:out:now", "hair:fade:in" } :
                 std::vector<std::string>{ "hair:fade:out", "hair:fade:in" }));
         }
-        CHECK(contactScenes == 4);
+        CHECK(contactScenes == 12);
     }
 
     TEST(TestHairFadeRestoresOnInterruptionAndLoad)
@@ -2579,7 +2727,7 @@ namespace
         std::size_t destroyCount = 0;
         std::size_t sealSoundCount = 0;
         std::size_t unsealSoundCount = 0;
-        for (const auto& scene : document.at("scenes")) {
+        for (const auto& scene : SceneRoutes()) {
             for (const auto& stage : scene.at("stages")) {
                 CHECK(stage.at("clips").size() == 1);
                 const auto& clip = stage.at("clips").at(0);
@@ -2652,14 +2800,14 @@ namespace
                 }
             }
         }
-        CHECK(destroyCount == 5);
-        CHECK(sealSoundCount == 2);
-        CHECK(unsealSoundCount == 2);
+        CHECK(destroyCount == 15);
+        CHECK(sealSoundCount == 6);
+        CHECK(unsealSoundCount == 6);
 
         // On the composed automatic unseal, the action lane must create the OSF
         // prop at the exact mark where the cue lane hides the equipped helmet.
         const nlohmann::json* unsealStage = nullptr;
-        for (const auto& scene : document.at("scenes")) {
+        for (const auto& scene : SceneRoutes()) {
             if (scene.at("id") == "suitprotocol.route.helmet.head_to_stowed") {
                 unsealStage = &scene.at("stages").at(0);
                 break;
@@ -4710,9 +4858,9 @@ void Next() { outside(); })test";
         std::ifstream stream{ root / "dist/OSF/SuitProtocol/suitprotocol.osf.json" };
         const auto document = nlohmann::json::parse(stream);
         const auto& prop = document.at("props").at("helmet");
-        CHECK(prop.at("node") == "R_AnimObject1");
+        CHECK(prop.at("attachmentNode") == "R_AnimObject1");
         for (const auto key : { "position", "rotation", "scale" }) CHECK(!prop.contains(key));
-        for (const auto& scene : document.at("scenes")) {
+        for (const auto& scene : SceneRoutes()) {
             for (const auto& stage : scene.at("stages")) {
                 std::vector<int> attachments, cues;
                 for (const auto& action : stage.value("action", nlohmann::json::array())) {

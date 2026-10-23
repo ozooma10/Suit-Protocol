@@ -8,10 +8,10 @@ person. Targeted native-harness checks and captures are recorded in
 ## Requirements
 
 - Starfield 1.16.244.0, matching SFSE, and Address Library.
-- OSF Animation 1.5.0+: Scene API 1.3, Engine Services API 3.0, and Persistence API 1.0.
+- OSF Animation 2.0.0+: Scene API 2.0, Engine Services API 4.0, and Persistence API 1.0.
 - OSF Settings 1.1.2+ for the menu and native hotkeys.
 
-The five `suitprotocol.route.helmet.*` identifiers are ordinary scene IDs.
+The `suitprotocol.route.helmet.*` identifiers are ordinary scene IDs.
 SDK provenance is recorded in `sdk-lock.json`.
 
 ## Settings
@@ -29,6 +29,12 @@ moment permits, with an instant fallback when needed. Automatic mode prepares
 for confirmed airless departures, and manual removal is blocked in confirmed
 exposed air. The real helmet stays equipped and its protection and stats are
 unchanged. There is no Advanced group or animation-style setting.
+
+Helmet equips vary between Lin and Heller's motions. Held pauses alternate with
+a lower side carry, occasionally adding a left-hand face/chin gesture. Player
+and companion choices coordinate to avoid matching nearby performances; the
+gesture has a 45-second cooldown per actor. See [motion variations](docs/MOTION_VARIATIONS.md)
+for the authored clips and validation limits.
 
 Timing is built in: a 5-second animation wait, 4-second post-combat calm,
 2-second settle after animated changes, 0.6-second breathable dwell, and

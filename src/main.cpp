@@ -16,11 +16,11 @@ namespace
         }
         if (message->type != SFSE::MessagingInterface::kPostDataLoad) return;
 
-        const auto minimumOSF = OSF::API::ReportMinimumVersion("Suit Protocol", 1, 5, 0);
+        const auto minimumOSF = OSF::API::ReportMinimumVersion("Suit Protocol", 2, 0, 0);
         if (minimumOSF == OSF::API::MinimumVersionResult::kUpgradeRequired) {
-            REX::ERROR("[Boot] installed OSF Animation is older than required 1.5.0");
+            REX::ERROR("[Boot] installed OSF Animation is older than required 2.0.0");
         } else if (minimumOSF == OSF::API::MinimumVersionResult::kUnavailable) {
-            REX::ERROR("[Boot] OSF Animation 1.5.0 is required; runtime cannot start without its frame service");
+            REX::ERROR("[Boot] OSF Animation 2.0.0 is required; runtime cannot start without its frame service");
         }
         if (!SuitProtocol::Papyrus::Register()) REX::ERROR("[Boot] Papyrus VM unavailable; native functions were not registered");
         if (!SuitProtocol::RuntimeService::Get().Initialize()) REX::ERROR("[Boot] Suit Protocol runtime failed to initialize");

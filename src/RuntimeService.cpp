@@ -107,7 +107,7 @@ namespace SuitProtocol
 #endif
         std::scoped_lock lock{ m_protocolLock };
         m_settings = LoadSettings(std::filesystem::path("Data") / "SFSE" / "Plugins" / "SuitProtocol" / "settings.json");
-        m_runtime = std::make_unique<StarfieldRuntime>(m_settings, m_gameVersionVerified);
+        m_runtime = std::make_unique<StarfieldRuntime>(m_settings, m_gameVersionVerified, m_variation);
         if (!m_runtime->Initialize()) return false;
         m_protocol = std::make_unique<Protocol>(*m_runtime, m_settings.protocol);
 
@@ -352,6 +352,8 @@ namespace SuitProtocol
         m_lastFollowerTarget = m_suppressedCompanion = 0;
         m_nextCompanionBindAt = 0;
         m_runtime->ResetHelmetSceneAppearance();
+        m_runtime->ResetCarryPose();
+        m_variation.Reset();
         m_runtime->InvalidateEquippedHelmet();
         m_protocol->ResetForLoad();
         m_runtime->ResetHairVisibilityForLoad();
@@ -605,7 +607,7 @@ namespace SuitProtocol
             const auto loaded = actor->loadedData.LockRead();
             if (!*loaded || !(*loaded)->data3D) return; // Retry when the follower arrives.
         }
-        auto session = std::make_unique<CompanionSession>(m_settings, m_gameVersionVerified, actor, automatic);
+        auto session = std::make_unique<CompanionSession>(m_settings, m_gameVersionVerified, m_variation, actor, automatic);
         if (!session->Initialize(restoring)) {
             REX::WARN("[Companion] {:08X} binding rejected; requires loaded 3D, a fitted helmet and a free slot", actorID);
             if (automatic && !restoring) m_suppressedCompanion = actorID;

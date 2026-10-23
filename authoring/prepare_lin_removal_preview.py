@@ -107,7 +107,7 @@ def main():
                               range(HAIR_HIDE, HAIR_RELEASE + 1), fit, required=lambda frame: frame <= HANDOFF)
 
     document = json.loads((ROOT / "dist/OSF/SuitProtocol/suitprotocol.osf.json").read_text())
-    scene = next(s for s in document["scenes"] if s["id"] == "suitprotocol.route.helmet.head_to_stowed")
+    scene = read_route(document, "suitprotocol.route.helmet.head_to_stowed")
     scene["id"] = SCENE_ID
     scene["name"] = "Suit Protocol Preview - Trimmed Lin Removal"
     contact = scene["stages"][0]
@@ -118,7 +118,7 @@ def main():
         cue["atFrame"] = (HAIR_HIDE if cue["id"] == "suitprotocol.hair.hide" else
                           HAIR_RELEASE if cue["id"] == "suitprotocol.hair.release" else HANDOFF)
     document["name"] = "Suit Protocol - Private Lin Removal Preview"
-    document["scenes"] = [scene]
+    document = write_routes(document, [scene])
     pack_path = pack_dir / "lin-removal-preview.osf.json"
     pack_path.write_text(json.dumps(document, indent=2) + "\n")
 

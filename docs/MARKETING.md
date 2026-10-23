@@ -128,31 +128,10 @@ losing an established identity, and the subtitle recovers most of it.
 ## Product changes that would raise the ceiling
 
 Marketing changes move the conversion rate. These move the audience size. Each is
-listed against the pillars it has to respect.
+listed against the pillars it has to respect. Items 1–4 apply to the initial,
+third-person-only release; item 5 is the largest lever available afterwards.
 
-### 1. Ship the first-person layer. This is the single highest-value change.
-
-Most Starfield players play in first person. Every visible output of this mod
-today is third person. That is the difference between a mod that
-screenshot-takers love and a mod that *everybody feels*, and plausibly an order
-of magnitude in reach.
-
-DESIGN.md already scopes the cheap version, and correctly notes it needs no
-animation and no first-person skeleton support:
-
-- seal and release sounds;
-- a short audio muffle while sealed, lifted on removal;
-- a faint visor frame or breath fog fading in on seal and out on release;
-- a small camera dip during the motion.
-
-That package is, by itself, a complete and marketable mod for the first-person
-player. The muffle is the part people write comments about: it makes the inside
-of the helmet a different acoustic space, so the threshold fantasy lands without
-a single visible arm. It is now release gate 1 in
-[DESIGN.md](DESIGN.md#roadmap). It also gives the trailer its only possible
-first-person shot.
-
-### 2. Treat the hip helmet and the dialogue pose as the headline features.
+### 1. Treat the hip helmet and the dialogue pose as the headline features.
 
 Both already work and both are already on by default. Neither is marketed. They
 are the mod's only *persistent* visual state and therefore the only parts that
@@ -160,14 +139,14 @@ appear in screenshots a player didn't set out to take. Promote them from
 mechanism to selling point: the hip helmet is a silhouette change, and the
 dialogue pose is the key art.
 
-### 3. Hold the helmet through photo mode.
+### 2. Hold the helmet through photo mode.
 
 **Hold helmet briefly** is an unbound gesture whose dwell expires on a timer. If
 entering photo mode froze an active hold instead of letting it lapse, the mod
 would feed the exact loop that distributes presentation mods. Worth checking for
 feasibility; cheap if the hook exists.
 
-### 4. Make modded-helmet compatibility a public, open page.
+### 3. Make modded-helmet compatibility a public, open page.
 
 19 measured pairs across 49 base-game records is strong coverage of vanilla, and
 the Starfield armour scene runs on custom suits. "Does it work with *X* suit?"
@@ -177,12 +156,39 @@ thread into inbound links from their mod pages.
 [MODDED_HELMETS.md](MODDED_HELMETS.md) is most of this already; it needs to
 become a player-facing page that invites submissions, not an internal note.
 
-### 5. Say loudly what is not supported.
+### 4. Say loudly what is not supported.
 
-Unmeasured female meshes, approximate fits, Mark I, first-person arms. Naming
-these above the fold buys disproportionate goodwill and kills most of the bug
-queue. A presentation mod's reputation is set by its worst observed frame, so
+Third person only, unmeasured female meshes, approximate fits, Mark I. State the
+camera first and state it in the first screen of the mod page: the mod has no
+first-person presentation, so a player who never leaves the default camera sees
+nothing.
+
+Naming limits above the fold buys disproportionate goodwill and kills most of the
+bug queue. A presentation mod's reputation is set by its worst observed frame, so
 pre-describing the worst frame is free insurance.
+
+### 5. After launch: the first-person layer. The largest remaining lever.
+
+Deferred from the initial release by decision, and worth returning to first.
+
+Most Starfield players play in first person, so while the mod is third-person
+only its reach is capped at players who already run that camera or who take
+screenshots. That cap is the difference between a mod screenshot-takers love and
+a mod *everybody feels*, plausibly an order of magnitude.
+
+DESIGN.md scopes the cheap version, which needs no animation and no first-person
+skeleton support:
+
+- seal and release sounds;
+- a short audio muffle while sealed, lifted on removal;
+- a faint visor frame or breath fog fading in on seal and out on release;
+- a small camera dip during the motion.
+
+That package is, by itself, a complete and marketable mod for the first-person
+player, and a far better second release than more helmet coverage. The muffle is
+the part people write comments about: it makes the inside of the helmet a
+different acoustic space, so the threshold fantasy lands without a single visible
+arm. It would also give a future trailer its first first-person shot.
 
 ### Explicitly do not add
 
@@ -194,7 +200,9 @@ from a cosmetic shrug into a gameplay bug. The absence of stakes is the product.
 ## Trailer
 
 About 60 seconds plus a 6-second coda. No voiceover. No text until the title
-card.
+card. The session that shoots it — locations, saves, console and camera setup,
+and a take-by-take checklist — is in
+[trailer capture](TRAILER_CAPTURE.md).
 
 A narrated trailer contradicts the thing being sold; if the mod needs explaining,
 it has failed. The before/after comparison goes at the **end**, not the start:
@@ -215,7 +223,8 @@ audience already knows what the mod is.
 
 **0:05–0:12 — Out.** The airlock cycles. Light turns from warm interior to hard
 exterior white. Wide: the character steps onto bare ground. The audio world flips
-— muffle in, breath, suit fans. Music enters on one low sustained note.
+to the game's own exterior bed — wind, or the thin dead quiet of an airless
+moon. Music enters on one low sustained note.
 
 **0:13–0:22 — Vacuum.** Two or three short shots working or walking outside,
 sealed. Purpose is contrast only: out here the helmet is always on. Keep it
@@ -223,9 +232,10 @@ brief; this is the trough.
 
 **0:23–0:33 — Home.** Approach a habitat door, interior. The character keeps
 walking and the helmet comes off into the hand one-handed, stride unbroken. The
-muffle lifts and the room opens up — **drop the music entirely for one full
-second here.** This is the emotional peak of the piece and it is carried by
-sound, not picture. Then the helmet drops to the hip.
+exterior bed gives way to interior room tone, and the release sound lands in the
+clear — **drop the music entirely for one full second here.** This is the
+emotional peak of the piece and it is carried by sound, not picture. Then the
+helmet drops to the hip.
 
 **0:34–0:44 — Human.** Sarah is in the room, her own helmet under her arm.
 Dialogue camera. They talk. Hold it. Two people in a room holding their helmets,
@@ -257,10 +267,15 @@ URL.
   put silence around them — a sound with nothing underneath it feels physical.
 - **One take per beat.** A take with a clip, a pop or a bad hair frame gets
   reshot, not fixed in the edit.
-- **Shot in third person, played in first.** Say so in the video description.
-  Earning a download by implying first-person arms would cost more than it gains
-  — which is another argument for shipping the first-person audio layer first, so
-  the description has something to offer that player.
+- **Mix nothing the mod does not ship.** The mod has no first-person audio or
+  visor layer, so the edit must not add a helmet muffle, a visor overlay, breath
+  or a camera dip in post. Everything on the soundtrack is either the game's own
+  audio or music that is unmistakably music. A trailer effect that a player
+  cannot reproduce after installing reads as a bait, and it is the fastest way to
+  lose the goodwill the "it doesn't touch your stats" card buys.
+- **Third person only, and say so on the card.** Not buried in the description —
+  on screen, in the requirements card at the end: *Third-person presentation.
+  First person not yet supported.*
 - HUD off, consistent time of day, letterbox. Cheap cohesion.
 
 ### Gate
@@ -289,7 +304,8 @@ budget for that rather than treating capture as a post-release task.
 **Description order:**
 
 1. The feeling, in two sentences. No mechanism.
-2. "It does not change your suit, oxygen, hazards or stats." Above the fold.
+2. Two facts, both above the fold: it does not change your suit, oxygen, hazards
+   or stats; and it is third-person only, with first person not yet supported.
 3. The beats — arrival, dialogue, the hip, departure — as four short lines.
 4. Companions.
 5. Requirements and versions.

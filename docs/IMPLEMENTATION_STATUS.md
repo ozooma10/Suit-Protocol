@@ -77,25 +77,21 @@ selection and guaranteed lease disposal.
 
 ## Evidence and next gate
 
-Two gates stand between the current build and a public release, and neither is
-met. Gate rationale and ordering are in [DESIGN.md](DESIGN.md#roadmap).
+The initial release is third person only; first-person support is out of scope
+for it, per [DESIGN.md](DESIGN.md#roadmap). One gate stands between the current
+build and a public release, and it is not met.
 
-1. **First-person audio/visor layer — not implemented.** No seal/release sound,
-   sealed muffle, visor fade or camera dip exists in `src/` or the deployed
-   payload. Every visible output of the current build is third person. This is
-   the first gate because it decides how much of the audience the mod reaches at
-   all, not how polished it looks.
-2. **Fresh in-game visual acceptance — outstanding.** Rear-view clearance for
-   the raised helmet paths, the current hip placement candidate, and all-angle
-   hair clearance during the transition are unverified in game. Natural
-   walking/controller feel and continuous motion through arrival and departure
-   are also unrecorded.
+**Fresh in-game visual acceptance — outstanding.** Rear-view clearance for the
+raised helmet paths, the current hip placement candidate, and all-angle hair
+clearance during the transition are unverified in game. Natural
+walking/controller feel and continuous motion through arrival and departure are
+also unrecorded.
 
 Everything in the implemented-behavior table above is built and locally
 validated to the extent its topic document records. Capture for launch material
-is downstream of gate 2: shooting it exercises uninterrupted full-length motion
-from several angles, which is the harshest available acceptance test, so expect
-the shoot itself to surface fit problems.
+is downstream of that gate: shooting it exercises uninterrupted full-length
+motion from several angles, which is the harshest available acceptance test, so
+expect the shoot itself to surface fit problems.
 
 Start with [cleanup validation](CLEANUP_VALIDATION.md) for the completed runtime
 fitting, reattachment, player/companion isolation, interruption and save/load checks,

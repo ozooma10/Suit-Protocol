@@ -1,10 +1,39 @@
 # Rotation snap diagnostic — 2026-10-22
 
-Status: user reproduction complete; cause isolated and a continuity fix built.
-The installed DLL remains diagnostic v1. The candidate has **not** been deployed
-or visually retested because the user handed the live slot to the Animation
-qualification chat. No ordinary installed files or shared Animation/harness
-sources were changed during that qualification.
+Status: continuity fix merged and production build verified; deployment blocked
+by Suit Protocol compatibility with Animation 2.0. No deployment or new game
+launch occurred. Fresh visual acceptance remains pending.
+
+## Integration checkpoint — 2026-10-23
+
+The qualification chat explicitly released the shared slot at its elapsed-time
+checkpoint. Its selected Q7 production suites passed, but panel reopening and
+first-person camera acceptance remain open; Animation 2.0 is not fully qualified.
+
+Fix `c9c30699d70346c8f4964f40b49f2cfae4606839` merged without conflicts into
+`osf/paired-animation-placement` as `6adc8fc6f72d8cbc146f1a0607ab1e63e858231a`.
+Unrelated Animation instructions/docs and all other Suit Protocol work were
+preserved. The merged production build passed with profiling and smoke disabled
+and automatic installation disabled. All **16 native suites passed once**.
+An existing shadowed-variable warning remains in `SceneLauncherTest.cpp`.
+
+The [build receipt](../build/rotation-snap-20261022/merged-production/build-receipt.json)
+retains output hashes, logs and the compatibility blocker. The new engine DLL
+SHA-256 is `48F1CE0F4A34D874E9F29F5872E8B9C51822C19E80E790351EAF885624618AE6`.
+
+Suit Protocol's current headers request scene API **1.3** and services API **3.0**;
+the new engine provides **2.0** and **4.0**, explicitly rejecting older majors.
+The installed Suit Protocol content still uses **schema 1**, whereas Animation
+2.0 requires schema 2 with global node IDs. Its installed DLL hash is
+`9F11A670DE34600A609F59A6DB19F190B5A987EB2B599DED33E79EE067EEAE18`.
+Installing the new engine alone would prevent the helmet animation consumer
+from working. Suit Protocol must be migrated and verified before deployment.
+
+The old private 1.5 candidate and deployment helpers below are historical
+reproduction evidence, not the deployment path for the requested merged build.
+No runner lease was acquired because installation was blocked before that step.
+
+## Original diagnostic session
 
 Our Starfield PID 47772 started at 2026-10-22 23:01:10 UTC and exited normally at
 23:04:16 UTC. The launch helper released the runner lock. See
@@ -61,9 +90,10 @@ and DLL/PDB are staged under `build/rotation-snap-20261022/candidate-v2`:
 - PDB SHA-256: `DE553C27FDF5171B93943FFD6450F249880A2DDFEFE163935A33FC58981E79BC`
 - Diagnostic marker: `rotation-snap-20261022-v2-continuity`.
 
-After the other qualification explicitly releases the slot, run
+Historical private-candidate helper:
 [Deploy-Continuity.ps1](../diagnostics/rotation-snap-20261022/Deploy-Continuity.ps1).
-It requires Starfield closed, holds the shared runner lock, checks the current
+Do not run this for the merged Animation 2.0 deployment. It targets the older
+private 1.5 candidate. It requires Starfield closed, holds the shared runner lock, checks the current
 diagnostic and candidate hashes, backs up v1, and updates only the DLL/PDB and
 deployment receipt. The original Restore action will still restore the original
 pre-diagnostic pair. A fresh user reproduction is the remaining acceptance gate.
