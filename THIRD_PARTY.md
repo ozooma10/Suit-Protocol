@@ -75,6 +75,16 @@ sample cuts, gain targets, and exact frame placement. This records local provena
 and does not grant redistribution rights. The reversed Lin and whole Heller pickup
 experiments are no longer referenced by the scenes or packaging allowlist.
 
+### Starfield hip handling foley
+
+`Sound/OSF/SuitProtocol/helmet_unstow_foley.wav` and `helmet_stow_foley.wav`
+use short forward-playing excerpts from Bethesda Game Studios' `ITMHelmetPickup04`,
+`ITMHelmetPickup02`, and `ITMHelmetPutdown02`. The authoring manifest under
+`build/vanilla-helmet-audio-20261023` identifies original resource IDs and hashes;
+`authoring/build_handling_foley.py` records sample cuts, filters, gain and frame
+placement in its output receipt. These are private local derivatives; this
+provenance does not grant redistribution rights to game assets.
+
 ### Former custom helmet unseal and seal candidates
 
 The former unseal and generic seal candidates are edited, filtered, and layered derivatives

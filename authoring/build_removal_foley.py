@@ -1,6 +1,6 @@
 """Build a private removal audition from short, forward-playing vanilla snippets.
 
-No runtime content is changed. Peaks are anchored to the accepted removal clip,
+Only --stage updates dist. Peaks are anchored to the accepted removal clip,
 with quiet textures around the two main contacts. All audio remains mono and dry
 so a future game emitter can supply positioning without baked-in stereo/reverb.
 """
@@ -21,15 +21,15 @@ RATE = 48000
 CLIP_SHA256 = '1988e17c62063098ab333b998ab141f765dd801af3349445af411200759b4f08'
 SHOTS = [
     dict(name='reach texture', source='ITMHelmetPickup04', start=.28, end=.55,
-         anchorFrame=30, peakDbfs=-35, highpass=170, lowpass=4700),
+         anchorFrame=30, peakDbfs=-27, highpass=170, lowpass=4700),
     dict(name='hand contact', source='ITMHelmetPickup02', start=.10, end=.31,
-         anchorFrame=55, peakDbfs=-28, highpass=130, lowpass=5500),
+         anchorFrame=55, peakDbfs=-20, highpass=130, lowpass=5500),
     dict(name='helmet release', source='QST_MQ101_Lin_Put_On_Helmet_08_Oneshot',
-         start=1.79, end=2.02, anchorFrame=63, peakDbfs=-20, highpass=160, lowpass=5800),
+         start=1.79, end=2.02, anchorFrame=63, peakDbfs=-12, highpass=160, lowpass=5800),
     dict(name='lining movement', source='QST_MQ101_Lin_Put_On_Helmet_08_Oneshot',
-         start=2.04, end=2.36, anchorFrame=75, peakDbfs=-32, highpass=190, lowpass=4400),
+         start=2.04, end=2.36, anchorFrame=75, peakDbfs=-24, highpass=190, lowpass=4400),
     dict(name='lowering texture', source='QST_MQ101_Heller_Put_On_Helmet_06_Oneshot',
-         start=.72, end=1.00, anchorFrame=107, peakDbfs=-34, highpass=170, lowpass=4500),
+         start=.72, end=1.00, anchorFrame=107, peakDbfs=-26, highpass=170, lowpass=4500),
 ]
 
 

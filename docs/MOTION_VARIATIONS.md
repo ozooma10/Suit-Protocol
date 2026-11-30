@@ -53,7 +53,8 @@ The old generic seal cue is replaced. Removal uses assembled forward-playing
 vanilla snippets (`helmet_unequip_foley.wav`). `build_removal_foley.py` places quiet
 reach, hand contact, release, lining, and lowering sounds at F30/F55/F63/F75/F107.
 The full 4.7-second mono track starts at F0, so its release peak coincides with the
-unchanged F63 helmet handoff. It peaks at -20 dBFS, with movement layers quieter
+unchanged F63 helmet handoff. Following the reported quiet removal, the mix is
+raised uniformly by 8 dB to peak at -12 dBFS, with movement layers quieter
 than the contacts, 15 ms edit fades, and no pitch or playback-speed change.
 The custom hiss, whole Heller pickup, and reversed Lin audition are no longer
 referenced. The removal cue requests the actor emitter; in-game timing, spatial

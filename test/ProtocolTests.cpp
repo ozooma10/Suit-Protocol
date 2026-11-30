@@ -2672,13 +2672,22 @@ namespace
                     const bool heller = spec == "event:QSTMQ10106HellerPutOnHelmetOneshot";
                     const bool seal = lin || heller;
                     const bool unseal = spec == "Sound/OSF/SuitProtocol/helmet_unequip_foley.wav";
-                    CHECK(seal || unseal);
+                    const bool unstow = spec == "Sound/OSF/SuitProtocol/helmet_unstow_foley.wav";
+                    const bool stow = spec == "Sound/OSF/SuitProtocol/helmet_stow_foley.wav";
+                    CHECK(seal || unseal || unstow || stow);
                     sealSoundCount += seal ? 1 : 0;
                     linSoundCount += lin ? 1 : 0;
                     hellerSoundCount += heller ? 1 : 0;
                     unsealSoundCount += unseal ? 1 : 0;
                     CHECK(sound.at("emitter") == "role");
                     if (!seal) CHECK(std::filesystem::is_regular_file(root / "dist" / spec));
+                    if (unstow || stow) {
+                        CHECK(clip.at("file") == (unstow ?
+                            "OSF/SuitProtocol/Animations/helmet_stow_to_held.af" :
+                            "OSF/SuitProtocol/Animations/helmet_held_to_stow.af"));
+                        CHECK(sound.at("atFrame") == 0);
+                        continue; // The WAV's internal contact follows the hip handoff cue.
+                    }
                     if (seal) {
                         CHECK(clip.at("file") == (lin ?
                             "OSF/SuitProtocol/Animations/helmet_held_to_head.af" :

@@ -20,6 +20,10 @@ EQUIP_SOUNDS = {
 # The foley file includes the full removal timeline, including leading silence.
 # Start with the animation so its contact/release peaks remain at F55/F63.
 REMOVAL_SOUND = (0, 'Sound/OSF/SuitProtocol/helmet_unequip_foley.wav')
+HANDLING_SOUNDS = {
+    'helmet_stow_to_held.af': 'Sound/OSF/SuitProtocol/helmet_unstow_foley.wav',
+    'helmet_held_to_stow.af': 'Sound/OSF/SuitProtocol/helmet_stow_foley.wav',
+}
 
 
 def equip_sound(stage, family):
@@ -38,6 +42,12 @@ def build(document):
     base = {name: read_route(document, PREFIX + name) for name in BASE_IDS}
     if set(base) != set(BASE_IDS):
         raise ValueError('Expected the five accepted base scenes')
+    for route in base.values():
+        for stage in route['stages']:
+            filename = stage['clips'][0]['file'].rsplit('/', 1)[-1]
+            if filename in HANDLING_SOUNDS:
+                stage['sound'] = [{'atFrame': 0, 'spec': HANDLING_SOUNDS[filename],
+                                   'role': 'player', 'emitter': 'role'}]
     for name in ('stowed_to_head', 'held_to_head'):
         equip_sound(base[name]['stages'][-1], 'lin')
     for name in ('head_to_stowed', 'head_to_held'):

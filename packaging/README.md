@@ -5,9 +5,9 @@ Run `packaging/build-archive.ps1` from the repository root. It configures
 stage, and verifies an explicit ZIP allowlist and SHA-256. It does not deploy,
 tag, or publish.
 
-The payload includes the native Settings schema, `suitprotocol.osf.json`, five
-animations, sounds, profiles, plugin and Papyrus API. There is no Studio/overlay
-regeneration step or route-parity bypass.
+The payload includes the native Settings schema, `suitprotocol.osf.json`, six
+animations, three foley WAVs, profiles, the plugin and its Papyrus scripts.
+Lin and Heller equip sounds play from Starfield's sound bank.
 
 Options: `-IncludePdb`, `-Tag rc1`, `-SkipBuild`. Use SkipBuild only with output
 verified from current source. Override Papyrus discovery via `-PapyrusCompiler`,

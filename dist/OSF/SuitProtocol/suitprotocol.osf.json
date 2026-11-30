@@ -64,6 +64,14 @@
           "id": "suitprotocol.stow.suspend"
         }
       ],
+      "sound": [
+        {
+          "atFrame": 0,
+          "spec": "Sound/OSF/SuitProtocol/helmet_unstow_foley.wav",
+          "role": "player",
+          "emitter": "role"
+        }
+      ],
       "edges": [
         {
           "to": "suitprotocol.route.helmet.stowed_to_head/segment-2",
@@ -341,6 +349,14 @@
           "atFrame": 16,
           "id": "suitprotocol.stow.handoff"
         }
+      ],
+      "sound": [
+        {
+          "atFrame": 0,
+          "spec": "Sound/OSF/SuitProtocol/helmet_stow_foley.wav",
+          "role": "player",
+          "emitter": "role"
+        }
       ]
     },
     {
@@ -495,6 +511,14 @@
           "atFrame": 16,
           "id": "suitprotocol.stow.handoff"
         }
+      ],
+      "sound": [
+        {
+          "atFrame": 0,
+          "spec": "Sound/OSF/SuitProtocol/helmet_stow_foley.wav",
+          "role": "player",
+          "emitter": "role"
+        }
       ]
     },
     {
@@ -529,6 +553,14 @@
         {
           "atFrame": 15,
           "id": "suitprotocol.stow.suspend"
+        }
+      ],
+      "sound": [
+        {
+          "atFrame": 0,
+          "spec": "Sound/OSF/SuitProtocol/helmet_unstow_foley.wav",
+          "role": "player",
+          "emitter": "role"
         }
       ],
       "edges": [
@@ -622,6 +654,14 @@
           "atFrame": 16,
           "id": "suitprotocol.stow.handoff"
         }
+      ],
+      "sound": [
+        {
+          "atFrame": 0,
+          "spec": "Sound/OSF/SuitProtocol/helmet_stow_foley.wav",
+          "role": "player",
+          "emitter": "role"
+        }
       ]
     },
     {
@@ -655,6 +695,14 @@
         {
           "atFrame": 15,
           "id": "suitprotocol.stow.suspend"
+        }
+      ],
+      "sound": [
+        {
+          "atFrame": 0,
+          "spec": "Sound/OSF/SuitProtocol/helmet_unstow_foley.wav",
+          "role": "player",
+          "emitter": "role"
         }
       ],
       "edges": [

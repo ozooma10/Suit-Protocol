@@ -269,7 +269,8 @@ surface mismatch keeps Mark I out of the shipped table.
 assembles short forward-playing vanilla helmet snippets against the pinned removal
 animation. It validates the original source hashes, filters and fades edit edges,
 and anchors reach/contact/release/lining/lowering peaks at F30/F55/F63/F75/F107.
-The 4.7-second mono WAV peaks at -20 dBFS. Audition audio, separated contact and
+The 4.7-second mono WAV now peaks at -12 dBFS (+8 dB after the quiet-removal report).
+Audition audio, separated contact and
 movement stems, and the source/timing receipt go under `build/helmet-removal-foley-20261023`.
 Add `--stage` to copy the identical WAV into `dist/Sound/OSF/SuitProtocol/helmet_unequip_foley.wav`.
 Run `build_variation_scenes.py` afterward to start it at F0 in both removal paths;

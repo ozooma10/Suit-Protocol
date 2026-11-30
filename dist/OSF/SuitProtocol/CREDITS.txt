@@ -19,7 +19,7 @@ SOUND CREDIT
 
 Lin and Heller helmet equip recordings:
 Bethesda Game Studios, Starfield MQ101 mining introduction.
-Original Wwise media, unchanged; each recording follows its matching animation.
+Each animation calls its matching Wwise event in Starfield's sound bank.
 See THIRD_PARTY.md for source IDs, hashes, and local-use limitations.
 
 Helmet visor click:
@@ -39,3 +39,8 @@ Current helmet removal foley:
 Bethesda Game Studios, Starfield helmet pickup and Lin/Heller equip recordings.
 Short forward-playing snippets, filtered, faded, reduced, and aligned to removal.
 See THIRD_PARTY.md for source IDs and local-use limitations.
+
+Hip pickup and stow foley:
+Bethesda Game Studios, Starfield ITMHelmetPickup02/04 and ITMHelmetPutdown02.
+Short forward-playing excerpts, filtered, faded and aligned to the hip contacts.
+See THIRD_PARTY.md for source provenance and local-use limitations.
