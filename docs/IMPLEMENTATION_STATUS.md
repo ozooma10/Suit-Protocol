@@ -2,6 +2,36 @@
 
 Updated 2026-11-30. Suit Protocol 0.2.0 is an unreleased third-person mod.
 
+## Current release candidate
+
+The regular MO2 installation now contains the same doorway-fix DLL that passed
+five Cydonia round trips with Sarah. Its SHA-256 is
+`e2442acde7f1ba9bf10adbfa5dad0cf3cb454a2e8e70ebbeda0dd73602f1c144`.
+The installer verified 23 files byte-for-byte against the ZIP, retained the local
+`profiles.json` with the same placement values, and refreshed the matching debug
+symbols. The previous DLL, scripts and symbols are in the deployment backup.
+[Deployment receipt](../build/local-deployment/20261130-doorway-fix/receipt.json)
+
+Three items remain before the first public release.
+
+- Make OSF Animation 2.0 available to players. The published Animation release
+  is 1.4.0. Published OSF Settings 1.1.2 already passed the clean installation
+  test. [Animation releases](https://github.com/ozooma10/osf-animation/releases) · [Settings releases](https://github.com/ozooma10/osf-settings/releases)
+- Resolve distribution of the three game-derived animation clips and three
+  edited WAVs in the ZIP. Their notices document local use. Confirm a basis
+  for redistribution or replace the affected files. The two equip cues already
+  play directly from the game. [Asset notices](../THIRD_PARTY.md)
+- Run the final third-person presentation check with a physical controller.
+  Watch head, hair and hip clearance from close side and rear views and listen
+  to the native Lin and Heller equip cues in game. The fixed build already has
+  keyboard doorway, companion stow and weapon-interruption evidence.
+  [Release scope](DESIGN.md#roadmap) · [Doorway results](#november-30-doorway-fix)
+
+For the upload, change the packaged README's “unreleased” description and point
+its documentation links to the matching public source revision. The candidate
+contains the README under `SFSE/Plugins/SuitProtocol/` and omits the repository's
+`docs/` tree. Check the final archive against the tested DLL and scene hashes.
+
 ## First release
 
 On November 30 the playtest replaced the older MO2 DLL and schema-2 scene
