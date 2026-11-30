@@ -6,7 +6,7 @@
       "revision": "cd43b16",
       "commit": "cd43b169c0e640d19ead1df5d0aa06cd99b35c13",
       "source": "src/API/OSFPersistenceAPI.h",
-      "sha256": "75151de0c07cbd40f23d7cffad455801c791c619b1ab5d7bffe9e106eadaa5b1"
+      "sha256": "3dc078fef2d15d3707f9634977fd504ae614682b48251df5d245693e90c1a301"
     },
     {
       "file": "src/Integration/OSFSettings.h",

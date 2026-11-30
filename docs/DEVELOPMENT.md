@@ -196,9 +196,9 @@ script API, and save formats. Remove obsolete code and update fixtures directly;
 do not add migration, retired-key lists, aliases, or wrappers for prior development
 builds. Game and dependency version validation remains required.
 
-SDK hashes in `sdk-lock.json` normalize line endings to LF. Animation headers are
-from b374bfc (1.5.0 preparation); Settings headers are from v1.1.2. Requested ABI
-versions control runtime compatibility.
+`sdk-lock.json` records each copied header's upstream commit and SHA-256 with
+line endings normalized to LF. The runtime requests Animation Scene API 3.0,
+Engine Services 5.0 and Persistence 1.0. The Settings headers come from v1.1.2.
 
 ## Build and verification
 

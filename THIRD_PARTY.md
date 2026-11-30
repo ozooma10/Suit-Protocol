@@ -105,18 +105,22 @@ Local derivatives (neither is used by the scenes or included in the release allo
 ### CommonLibSF
 
 - Project: https://github.com/ozooma10/commonlibsf
-- Build revision: `e1096784d5cb3263953f6e2ceeed1f12c2a14ebc`
+- The local 0.2.0 release build uses CommonLibSF revision
+  `9a1b65829e5c4c6278257fd27b1af8fcb1e29d63` with its
+  `lib/commonlib-shared` submodule at `9fbb74d628134ab4ea3a3cf5c0ed3f7eeabbd01d`.
 - License: GPL-3.0-or-later with the project's modding/linking exceptions
 - Suit Protocol links against CommonLibSF; the library remains under its own
   license and corresponding-source requirements.
 
-### OSF Animation (Scene and Engine API headers)
+### OSF Animation (Scene, Engine Services and Persistence API headers)
 
 - Project: https://github.com/ozooma10/osf-animation
 - License: GPL-3.0-or-later with the project's modding/linking exception
-- Files: `src/Integration/OSFSceneAPI.h` (ABI 1.3) and `OSFEngineAPI.h` (ABI 3.0),
-  from 1.5.0 preparation commit b374bfc. Runtime discovery; no library linked.
-- Exact provenance and hashes: `sdk-lock.json`.
+- `src/Integration/` contains the Scene API 3.0 and Engine Services API 5.0
+  headers and their actor-state and preparation types from commit `c52feac`.
+- The Persistence API 1.0 header comes from commit `cd43b16`.
+- Suit Protocol discovers these interfaces at runtime. The full commit IDs,
+  source paths and header hashes are recorded in `sdk-lock.json`.
 
 ### OSF Settings (native SDK headers)
 
