@@ -1,0 +1,78 @@
+<div id="helmet-comparison">
+<style>
+#helmet-comparison{font:14px system-ui,sans-serif;color:var(--foreground,#e8edf2);color-scheme:light dark}
+#helmet-comparison .controls{display:flex;gap:12px;flex-wrap:wrap;align-items:end;margin:12px 0}
+#helmet-comparison label{display:grid;gap:5px}
+#helmet-comparison select,#helmet-comparison button{font:inherit;padding:8px 12px;max-width:100%}
+#helmet-comparison .viewer{display:block;width:100%;height:auto;background:#101a26;border-radius:8px}
+#helmet-comparison input[type=range]{width:100%;margin:12px 0}
+#helmet-comparison .status{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;min-height:22px}
+#helmet-comparison .timeline{width:100%;height:64px;display:block}
+#helmet-comparison .note{font-size:12px;opacity:.8;margin:8px 0}
+#helmet-comparison .route{font-size:13px;min-height:20px;margin:10px 0}
+</style>
+<div class="controls">
+<label>Motion or complete route<select id="hc-motion">
+<optgroup label="Complete routes"><option value="unstow,lin">Hip pickup → Lin equip</option><option value="unstow,heller">Hip pickup → Heller equip</option><option value="remove,hold,stow">Removal → held pause → hip stow</option></optgroup>
+<optgroup label="Individual motions"><option value="lin">Lin equip</option><option value="heller">Heller equip</option><option value="remove">Helmet removal</option><option value="unstow">Hip pickup</option><option value="stow">Hip stow</option><option value="hold">Held pause</option></optgroup>
+</select></label>
+<label>Sound comparison<select id="hc-mix"><option value="new">Updated</option><option value="old">Previous</option></select></label>
+<button type="button" id="hc-play">Play</button><button type="button" id="hc-restart">Restart</button>
+</div>
+<div class="route" id="hc-route"></div>
+<canvas class="viewer" id="hc-canvas" width="1000" height="540" role="img" aria-label="Synchronized front and side views of the actual helmet animation, drawn with a simplified rig and helmet shell"></canvas>
+<div class="status"><span id="hc-phase" aria-live="polite"></span><span id="hc-time"></span></div>
+<input type="range" id="hc-scrub" min="0" max="6" step="0.01" value="0" aria-label="Animation time in seconds">
+<canvas class="timeline" id="hc-wave" width="1000" height="64" role="img" aria-label="Audio waveform on a shared amplitude scale, with contact markers and playback cursor"></canvas>
+<div class="note">Blue: left arm · Amber: right arm · Cyan: helmet shell · Waveforms share one amplitude scale</div>
+<div class="note" id="hc-audio"></div>
+<div role="alert" id="hc-error"></div>
+<script>
+(()=>{
+const data=__COMPARISON_DATA__;
+const root=document.getElementById('helmet-comparison');
+const $=id=>root.querySelector('#hc-'+id);
+const canvas=$('canvas'),ctx=canvas.getContext('2d'),wave=$('wave'),wc=wave.getContext('2d');
+function unpack(s){const b=Uint8Array.from(atob(s),c=>c.charCodeAt(0));return new Int16Array(b.buffer)}
+const shell=unpack(data.shell),clips=Object.fromEntries(data.clips.map(c=>[c.key,c]));
+for(const c of data.clips){c.joints=unpack(c.positions);c.matrices=unpack(c.helmet)}
+let route=[],total=0,time=0,playing=false,started=0,ac=null,currentSource=null,sourceGain=null;
+const buffers=new Map();
+function setRoute(){stop();route=$('motion').value.split(',').map(k=>clips[k]);total=route.reduce((s,c)=>s+c.duration,0);time=0;$('scrub').max=total;$('route').textContent=route.map(c=>`${c.label} (${c.duration.toFixed(2)} s)`).join(' → ');draw()}
+function at(t){let offset=0;for(let i=0;i<route.length;i++){if(t<offset+route[i].duration||i===route.length-1)return {clip:route[i],local:Math.min(route[i].duration,t-offset),offset,index:i};offset+=route[i].duration}}
+function gain(c){return $('mix').value==='old'?(c.key==='remove'?Math.pow(10,-8/20):['stow','unstow'].includes(c.key)?0:1):1}
+function stopAudio(){if(currentSource){try{currentSource.stop()}catch{}currentSource=null}}
+function stop(){if(playing)time=Math.min(total,ac.currentTime-started);playing=false;stopAudio();$('play').textContent='Play'}
+async function prepareAudio(){if(!ac)ac=new (window.AudioContext||window.webkitAudioContext)();await ac.resume();await Promise.all(route.filter(c=>c.audio&&!buffers.has(c.key)).map(async c=>{let bytes=Uint8Array.from(atob(c.audio),x=>x.charCodeAt(0));buffers.set(c.key,await ac.decodeAudioData(bytes.buffer))}))}
+function schedule(){stopAudio();const p=at(time);if(!p.clip.audio)return;const b=buffers.get(p.clip.key);if(!b||p.local>=b.duration)return;currentSource=ac.createBufferSource();sourceGain=ac.createGain();sourceGain.gain.value=gain(p.clip);currentSource.buffer=b;currentSource.connect(sourceGain).connect(ac.destination);currentSource.start(0,p.local,Math.min(b.duration-p.local,p.clip.duration-p.local))}
+let previousIndex=-1;
+async function play(){if(playing){stop();draw();return}try{await prepareAudio();if(time>=total-.015)time=0;started=ac.currentTime-time;playing=true;previousIndex=at(time).index;schedule();$('play').textContent='Pause';requestAnimationFrame(tick)}catch(e){$('error').textContent='Audio could not start: '+e.message}}
+function tick(){if(!playing)return;time=Math.min(total,ac.currentTime-started);const p=at(time);if(p.index!==previousIndex){previousIndex=p.index;schedule()}draw();if(time>=total){stop();draw()}else requestAnimationFrame(tick)}
+function draw(){const p=at(time),c=p.clip;let f=Math.min(c.frames-1,Math.floor(p.local*30));
+ctx.clearRect(0,0,1000,540);ctx.fillStyle='#101a26';ctx.fillRect(0,0,1000,540);
+ctx.fillStyle='#a6b6c7';ctx.font='17px system-ui';ctx.fillText('FRONT',30,36);ctx.fillText('SIDE',530,36);
+const joint=i=>Array.from(c.joints.slice((f*data.bones.length+i)*3,(f*data.bones.length+i+1)*3),x=>x/1000);
+const mat=Array.from(c.matrices.slice(f*12,(f+1)*12),x=>x/10000);
+for(let side=0;side<2;side++){
+const proj=a=>[250+side*500+(side?-a[1]:a[0])*390,178-a[2]*390];
+function line(ids,color,width){ctx.beginPath();ids.forEach((id,i)=>{const v=proj(joint(id));i?ctx.lineTo(...v):ctx.moveTo(...v)});ctx.strokeStyle=color;ctx.lineWidth=width;ctx.lineCap='round';ctx.lineJoin='round';ctx.stroke()}
+line([0,1,2,3], '#40566a',27);line([5,2,8],'#40566a',20);
+line([5,6,7],'#69b9ec',13);line([8,9,10],'#ffc579',13);
+for(let i=5;i<11;i++){const v=proj(joint(i));ctx.beginPath();ctx.arc(...v,8,0,Math.PI*2);ctx.fillStyle=i<8?'#69b9ec':'#ffc579';ctx.fill()}
+let h=proj(joint(4));ctx.beginPath();ctx.ellipse(h[0],h[1]-18,34,45,0,0,Math.PI*2);ctx.strokeStyle='#b9c8d5';ctx.lineWidth=3;ctx.stroke();
+ctx.fillStyle='rgba(80,221,210,.65)';for(let i=0;i<shell.length;i+=3){let q=[shell[i]/1000,shell[i+1]/1000,shell[i+2]/1000];let v=[0,1,2].map(r=>mat[r*4]*q[0]+mat[r*4+1]*q[1]+mat[r*4+2]*q[2]+mat[r*4+3]);let xy=proj(v);ctx.fillRect(xy[0]-1.5,xy[1]-1.5,3,3)}
+}
+ctx.fillStyle='#e6edf3';ctx.font='20px system-ui';ctx.fillText(c.label,30,507);ctx.fillStyle='#9bb0c4';ctx.font='16px system-ui';ctx.fillText('Actual AF curves · Simplified geometry · 30 fps',530,507);
+const contact=c.contact>=0?`${f<c.contact?'Before contact':f<c.contact+4?'CONTACT':'After contact'} · contact F${c.contact}`:'Stationary held pause';
+$('phase').textContent=contact;$('time').textContent=`${time.toFixed(2)} / ${total.toFixed(2)} s · F${f}`;$('scrub').value=time;
+$('audio').textContent=!c.audio?'Held pause: intentionally silent':(gain(c)===0?'Previous: this handling phase was silent':`${$('mix').value==='old'?'Previous':'Updated'} ${c.label.toLowerCase()} · source peak ${(c.peakDbfs+20*Math.log10(gain(c))).toFixed(1)} dBFS${['lin','heller'].includes(c.key)?' · original recording, unchanged':''}`);
+wc.clearRect(0,0,1000,64);wc.fillStyle='#182738';wc.fillRect(0,0,1000,64);let offset=0;
+for(const clip of route){const x=offset/total*1000,w=clip.duration/total*1000;wc.fillStyle='#6ba0b5';if(clip.envelope)clip.envelope.forEach((a,i)=>{let height=Math.max(0,a*gain(clip)*58);wc.fillRect(x+i/120*w,32-height/2,Math.max(1,w/120),height)});if(clip.contact>=0){const cx=(offset+clip.contact/30)/total*1000;wc.strokeStyle='#76919e';wc.beginPath();wc.moveTo(cx,2);wc.lineTo(cx,62);wc.stroke()}offset+=clip.duration}
+wc.strokeStyle='#ffc579';wc.lineWidth=2;wc.beginPath();wc.moveTo(time/total*1000,0);wc.lineTo(time/total*1000,64);wc.stroke();
+}
+$('play').onclick=play;$('restart').onclick=()=>{const resume=playing;stop();time=0;draw();if(resume)play()};$('motion').onchange=setRoute;
+$('mix').onchange=()=>{if(sourceGain)sourceGain.gain.setValueAtTime(gain(at(time).clip),ac.currentTime);draw()};
+$('scrub').oninput=()=>{const resume=playing;stop();time=Number($('scrub').value);draw();if(resume)play()};setRoute();
+})();
+</script>
+</div>

@@ -278,3 +278,9 @@ the actual helmet handoff remains F63. Keep the leading silence: cueing this fil
 at the release frame would delay the entire sequence. Offline alignment does not
 establish in-game latency or spatial balance. `build_removal_audio.py` remains the
 earlier reversed-recording experiment, which was rejected during audition.
+
+`build_handling_foley.py` accepts the same source/FFmpeg options and adds the
+short pickup/stow tracks. Add `--stage`, then regenerate the scene document.
+`build_sound_comparison.py --ffmpeg <ffmpeg.exe>` exports the six motions and
+their synchronized sound as a self-contained Space preview under build output.
+See [comparison and reproduction](../docs/HELMET_AUDIO_COMPARISON.md).
