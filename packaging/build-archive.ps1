@@ -53,7 +53,7 @@ if (-not $SkipBuild) {
         Push-Location $repo
         try {
             Step "Configuring $DllFlavor"
-            xmake f -m $DllFlavor -o build/revival -P . -y
+            xmake f -m $DllFlavor -o build/revival -P . -y --suit_test_hooks=n
             if ($LASTEXITCODE -ne 0) { Die 'xmake configure failed.' }
             Step 'Building Suit Protocol'
             xmake -P . -y
