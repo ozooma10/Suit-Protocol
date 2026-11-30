@@ -2488,6 +2488,50 @@ namespace
         protocol.Tick(loading);
         CHECK(!protocol.GetStatus().pending.has_value());
         CHECK(protocol.GetStatus().phase == Phase::Reconciling);
+        CHECK(protocol.GetStatus().desired == TargetState::Unsealed);
+    }
+
+    TEST(TestDoorTransitResumesWithoutANewHelmetDecision)
+    {
+        for (const auto state : { TargetState::Sealed, TargetState::Unsealed }) {
+            auto [runtime, protocol] = Rig{ state };
+            auto loading = Ctx(1.0);
+            loading.loading = true;
+            protocol.Tick(loading);
+            protocol.Tick(loading);
+            CHECK(protocol.GetStatus().phase == Phase::Reconciling);
+            CHECK(!runtime.stowedHelmetVisible);
+
+            // The outside safety request is already satisfied after pre-sealing.
+            // Indoors, vanilla may also leave a previously stowed helmet alone.
+            const auto arrival = Ctx(2.0, IsSealed(state));
+            if (IsSealed(state)) protocol.Submit(RequestFor(state, RequestReason::UnsafeEnvironment));
+            protocol.Tick(arrival);
+            const auto status = protocol.GetStatus();
+            CHECK(status.phase == StablePhase(state));
+            CHECK(status.stable == state && status.desired == state);
+            CHECK(!status.pending && !status.active && !status.automaticFallbacks);
+            CHECK(runtime.visualSealed == IsSealed(state));
+            CHECK(runtime.stowedHelmetVisible == !IsSealed(state));
+            runtime.events.clear();
+            protocol.Tick(arrival);
+            CHECK(runtime.events.empty() && runtime.startedTransitions.empty());
+        }
+    }
+
+    TEST(TestDoorTransitKeepsNewArrivalRequest)
+    {
+        auto [runtime, protocol] = Rig{ TargetState::Sealed };
+        auto loading = Ctx(1.0);
+        loading.loading = true;
+        protocol.Tick(loading);
+        protocol.Submit(RequestFor(TargetState::Unsealed, RequestReason::ExternalPolicy));
+        protocol.Tick(Ctx(2.0));
+        CHECK(protocol.GetStatus().phase == Phase::Sealed);
+        CHECK(protocol.GetStatus().pending && protocol.GetStatus().desired == TargetState::Unsealed);
+        protocol.Tick(Ctx(3.0));
+        CHECK(protocol.GetStatus().phase == Phase::Unsealing);
+        CHECK(runtime.startedTransitions.size() == 1);
     }
 
     TEST(TestStowCueControlsOnlyPersistentStow)

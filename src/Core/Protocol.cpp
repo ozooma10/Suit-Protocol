@@ -253,9 +253,18 @@ namespace SuitProtocol
             m_manualOverride.reset();
             m_pending.reset();
             if (m_active) Interrupt(InterruptReason::Loading, false);
+            m_desired = m_stable;
             m_runtime.SetStowedHelmetVisible(false);
             m_phase = Phase::Reconciling;
             return;
+        }
+
+        if (m_phase == Phase::Reconciling) {
+            // Save loads adopt their world's gear via Reconcile before Tick.
+            // A door fade resumes the committed state, even if the destination
+            // makes the same decision. Keep any request from the arrival frame.
+            m_phase = StablePhase(m_stable);
+            m_runtime.SetStowedHelmetVisible(!IsSealed(m_stable) && !m_helmetHoldEntered);
         }
 
         if (!IsBreathable(m_environment) || !context.playerStable) m_safeSince = -1.0;
