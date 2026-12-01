@@ -63,9 +63,11 @@ class MotionTests(unittest.TestCase):
 
     def test_motion_clis_show_help_without_native_dependencies(self):
         for name in ("align_helmet_contact", "clip_native_animation", "prepare_mq101_preview",
-                     "integrate_lin_equip", "prepare_lin_removal_preview", "refine_helmet_clearance",
-                     "build_motion_variations", "build_variation_scenes", "fit_helmet_hip",
-                     "build_removal_foley", "build_handling_foley", "build_sound_comparison"):
+                     "history/integrate_lin_equip", "history/prepare_lin_removal_preview",
+                     "refine_helmet_clearance", "build_motion_variations", "build_variation_scenes",
+                     "fit_helmet_hip", "build_removal_foley", "build_handling_foley",
+                     "experiments/build_sound_comparison", "experiments/build_face_clearance_preview",
+                     "experiments/encode_face_clearance_preview", "experiments/build_removal_audio"):
             result = subprocess.run([sys.executable, str(ROOT / "authoring" / (name + ".py")), "--help"],
                                     capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stderr)

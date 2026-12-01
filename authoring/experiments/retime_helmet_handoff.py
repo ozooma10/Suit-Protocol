@@ -3,7 +3,7 @@
 Run against the verified helmet_unequip_edited.blend source:
 
     blender -b helmet_unequip_edited.blend \
-        -P authoring/retime_helmet_handoff.py -- output/helmet_unequip.af
+        -P authoring/experiments/retime_helmet_handoff.py -- output/helmet_unequip.af
 
 The source .blend is never saved. The active control-rig action is retimed in
 memory, then Animation IO samples the evaluated deform rig into the output AF.

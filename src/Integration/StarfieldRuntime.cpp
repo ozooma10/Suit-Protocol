@@ -30,9 +30,6 @@ namespace SuitProtocol
         // Starfield 1.16.244: RVA 0x00B4E650. Recovered from the registered
         // Papyrus GetCurrentLocation native and verified against versionlib.
         constexpr std::uint64_t kGetCurrentLocationID{ 63412 };
-        // ~1s at 60fps. A stat call is cheap, but not cheap enough to run on
-        // every frame of a game that also has to render.
-        constexpr std::uint16_t kProfilesPollFrames = 60;
         // Hidden-stow scale: sub-pixel at any distance, but far enough from
         // zero that nothing in the engine divides by a degenerate scale.
         constexpr float kStashedProxyScale = 0.0001F;
@@ -91,9 +88,7 @@ namespace SuitProtocol
 
         bool EvaluateFor(RE::TESConditionItem& item, RE::TESObjectREFR* actor)
         {
-#ifdef SUIT_PROTOCOL_TEST_HOOKS
-            FrameProfiler::Scope scope{ PerfZone::ConditionEvaluation };
-#endif
+            FrameProfiler::TestScope scope{ PerfZone::ConditionEvaluation };
             ConditionContext244 context;
             context.params.actionRef.reset(actor);
             return item.IsTrue(context.params);
@@ -271,7 +266,7 @@ namespace SuitProtocol
         return !main || main->quitGame || main->resetGame;
     }
 
-    StarfieldRuntime::StarfieldRuntime(const Settings& settings, bool gameVersionVerified, HelmetVariation& variation, RE::Actor* actor) :
+    StarfieldRuntime::StarfieldRuntime(const LiveSettings& settings, bool gameVersionVerified, HelmetVariation& variation, RE::Actor* actor) :
         m_settings(settings), m_actor(actor), m_gameVersionVerified(gameVersionVerified), m_variation(variation)
     {}
 
@@ -394,10 +389,10 @@ namespace SuitProtocol
         }
 
         std::string fitsError;
-        if (!m_modelFits.LoadDirectory(m_settings.helmetFitsDirectory, fitsError)) {
+        if (!m_modelFits.LoadDirectory(kHelmetFitsDirectory, fitsError)) {
             REX::WARN("[HelmetFit] external corrections were not loaded: {}", fitsError);
         } else {
-            REX::INFO("[HelmetFit] loaded {} external model pairs from '{}'", m_modelFits.Size(), m_settings.helmetFitsDirectory);
+            REX::INFO("[HelmetFit] loaded {} external model pairs from '{}'", m_modelFits.Size(), kHelmetFitsDirectory);
         }
         LoadHelmetProfiles();
         SceneAPI();
@@ -629,9 +624,7 @@ namespace SuitProtocol
 
     EnvironmentIdentity StarfieldRuntime::ReadEnvironmentIdentity() const
     {
-#ifdef SUIT_PROTOCOL_TEST_HOOKS
-        FrameProfiler::Scope scope{ PerfZone::EnvironmentIdentity };
-#endif
+        FrameProfiler::TestScope scope{ PerfZone::EnvironmentIdentity };
         auto* actor = GetActor();
         return actor ? IdentityOf(*actor, ResolveCurrentLocation(actor), actor->GetSpaceship(false)) : EnvironmentIdentity{};
     }
@@ -880,9 +873,7 @@ namespace SuitProtocol
 
     void StarfieldRuntime::RefreshHelmetPresentation()
     {
-#ifdef SUIT_PROTOCOL_TEST_HOOKS
-        FrameProfiler::Scope scope{ PerfZone::PresentationRead };
-#endif
+        FrameProfiler::TestScope scope{ PerfZone::PresentationRead };
         m_vanillaSealed.reset();
         if (EngineMutationBlocked()) return;
         std::uint32_t snapshot{};
@@ -1004,18 +995,12 @@ namespace SuitProtocol
             REX::WARN("[Proxy] helmet proxy support is unavailable on this runtime");
             return;
         }
-        // Unconditional: the hot-reload baseline has to exist even when this
-        // load fails, or a file that never becomes valid would re-report its
-        // parse error once a second forever.
-        std::string text;
-        HelmetProfilesFileChanged(text);
         std::string error;
-        if (!m_profiles.Load(m_settings.helmetProfilesFile, error)) {
-            REX::WARN("[Proxy] profile file '{}' was not loaded: {}; using standard fallback", m_settings.helmetProfilesFile, error);
+        if (!m_profiles.Load(std::filesystem::path{ kHelmetProfilesFile }, error)) {
+            REX::WARN("[Proxy] profile file '{}' was not loaded: {}; using standard fallback", kHelmetProfilesFile, error);
             return;
         }
         ResolveHelmetProfiles();
-        if (m_settings.helmetProfilesHotReload) REX::INFO("[Proxy] watching '{}' for live edits", m_settings.helmetProfilesFile);
     }
 
     void StarfieldRuntime::ResolveHelmetProfiles()
@@ -1034,76 +1019,6 @@ namespace SuitProtocol
         }
         REX::INFO("[Proxy] loaded {} profile(s), resolved {}", m_profiles.Profiles().size(), m_resolvedProfiles.size());
         LogAttachment("fallback stow", m_profiles.Fallback().stow);
-    }
-
-    // Reports whether the profiles file CONTENT differs from the last read.
-    // Content, not the write timestamp: a mod manager's virtual filesystem does
-    // not always report a faithful mtime, and an editor can touch the file
-    // several times per save (three writes inside 1.2s for one edit). Hashing
-    // makes a reload mean "the values actually changed" and costs one read of a
-    // sub-kilobyte file per second.
-    bool StarfieldRuntime::HelmetProfilesFileChanged(std::string& text)
-    {
-        std::ifstream input{ std::filesystem::path{ m_settings.helmetProfilesFile }, std::ios::binary };
-        const bool present = static_cast<bool>(input);
-        text = present ? std::string{ std::istreambuf_iterator<char>{ input }, std::istreambuf_iterator<char>{} } : std::string{};
-        const std::size_t hash = present ? std::hash<std::string>{}(text) : 0;
-        const bool changed = present != m_profilesFilePresent || hash != m_profilesHash;
-        m_profilesFilePresent = present;
-        m_profilesHash = hash;
-        return changed;
-    }
-
-    void StarfieldRuntime::PollHelmetProfilesFile()
-    {
-        if (!m_settings.helmetProfilesHotReload || !m_settings.helmetProxyEnabled || !m_sceneGraphProxySupported) return;
-        if (m_profilesPollCountdown > 0) {
-            --m_profilesPollCountdown;
-            return;
-        }
-        m_profilesPollCountdown = kProfilesPollFrames;
-
-        // Covers the once-a-second file read plus any resulting reload; the
-        // skipped countdown frames above stay unmeasured on purpose.
-        FrameProfiler::Scope scope{ PerfZone::ProfilesPoll };
-        std::string text;
-        if (!HelmetProfilesFileChanged(text)) return;
-        if (!m_profilesFilePresent) {
-            REX::WARN("[Proxy] profile file '{}' disappeared; keeping the loaded profiles", m_settings.helmetProfilesFile);
-            return;
-        }
-        // The hash is already updated, so a save caught mid-write reports its
-        // parse error exactly once and the next save is picked up normally. A
-        // failed Load leaves the previous profiles, and the resolved pointers into them, intact.
-        std::istringstream input{ text };
-        std::string error;
-        if (!m_profiles.Load(input, error)) {
-            REX::WARN("[Proxy] live reload of '{}' failed: {}; keeping the previous profiles", m_settings.helmetProfilesFile, error);
-            return;
-        }
-        ResolveHelmetProfiles();
-        ReapplyProxyPlacement();
-    }
-
-    // Moves an already-attached proxy onto the placement the freshly loaded
-    // profiles describe, so an edit shows up without re-equipping the helmet.
-    void StarfieldRuntime::ReapplyProxyPlacement()
-    {
-        CancelStowHandoff();
-        if (!m_proxy || m_proxyLocation == ProxyLocation::Detached) {
-            // A stow the previous profile refused may be allowed now: retry on
-            // the next frame instead of after the rest of a 300-frame backoff.
-            m_stowedRetryFrames = 0;
-            return;
-        }
-        const auto& profile = ResolveProfile(m_proxyHelmetForm);
-        if (!profile.SupportsProxy()) {
-            REX::INFO("[Proxy] reloaded profile for {:08X} no longer creates a proxy", m_proxyHelmetForm);
-            DestroyProxy();
-            return;
-        }
-        // A stashed proxy picks up the reloaded transform on its next show.
-        if (m_proxyLocation == ProxyLocation::Stow) AttachProxy(profile.stow);
     }
 
     std::optional<std::uint32_t> StarfieldRuntime::ResolveProfileForm(std::string_view form) const

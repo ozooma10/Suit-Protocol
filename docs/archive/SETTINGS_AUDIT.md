@@ -63,7 +63,7 @@ placement, fitted-model gating, and save ownership. The schema validates against
 OSF Settings' JSON schema, and the updated visibility fixture passes PowerShell
 syntax validation. The verified build and menu were deployed locally with
 backups and matching SHA-256 hashes; the existing tuned profile and unrelated
-files were preserved. See [implementation status](IMPLEMENTATION_STATUS.md) for
+files were preserved. See [implementation status](../IMPLEMENTATION_STATUS.md) for
 the receipt.
 
 ### In-game checks, 2026-10-22
@@ -85,7 +85,7 @@ diagnostics; a fresh real-door departure run was not performed before the user
 requested wrap-up.
 
 Evidence is retained in
-[`20261022-205814-682-SuitCompanion`](../build/companion-acceptance/artifacts/20261022-205814-682-SuitCompanion/):
+`20261022-205814-682-SuitCompanion` (`build/companion-acceptance/artifacts/20261022-205814-682-SuitCompanion`):
 
 - `165918463-follower-regression.json`: all nine automatic lifecycle groups passed.
 - `170350262-simplified-settings.json`: nine menu/control groups passed before a

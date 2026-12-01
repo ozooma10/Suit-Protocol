@@ -136,22 +136,22 @@ scripts. In order of payoff for effort:
 
 ### A1. `ResolveEquippedModelFit()` is recomputed on every call
 
-[StarfieldRuntime.cpp:759](../src/Integration/StarfieldRuntime.cpp:759)
-(`EquippedHelmetFitted`), [:768](../src/Integration/StarfieldRuntime.cpp:768)
+[StarfieldRuntime.cpp:759](../../src/Integration/StarfieldRuntime.cpp:759)
+(`EquippedHelmetFitted`), [:768](../../src/Integration/StarfieldRuntime.cpp:768)
 (`ResolveEquippedModelFit`).
 
 Each call does a profile map lookup, then for every armor addon calls the
 sex-aware worn-model selector and `FindHelmetModelFit`, which linearly scans
 the 19-entry table doing case-folded path compares on both ground and worn
-paths ([HelmetModelFits.cpp:47](../src/Core/HelmetModelFits.cpp:47)). It runs:
+paths ([HelmetModelFits.cpp:47](../../src/Core/HelmetModelFits.cpp:47)). It runs:
 
 - every frame for a bound companion
-  ([CompanionSession.cpp:49](../src/Integration/CompanionSession.cpp:49));
+  ([CompanionSession.cpp:49](../../src/Integration/CompanionSession.cpp:49));
 - every frame for the player while an automatic request is pending and not
-  active ([RuntimeService.cpp:1018](../src/RuntimeService.cpp:1018)), which
+  active ([RuntimeService.cpp:1018](../../src/RuntimeService.cpp:1018)), which
   is the whole clean-moment wait and any door-transit hold;
 - on every handoff-settle tick via `ApplyProxyTransform`
-  ([:1078](../src/Integration/StarfieldRuntime.cpp:1078)).
+  ([:1078](../../src/Integration/StarfieldRuntime.cpp:1078)).
 
 `EquippedHelmetFitted` also evaluates it eagerly even when an explicit profile
 would short-circuit (`HasFittedProfile` takes the result as a bool argument).
@@ -164,11 +164,11 @@ every companion tick and from the player's deferral window. Confidence: high.
 
 ### A2. Menu-name lookups build a `BSFixedString` up to six times per actor per tick
 
-[StarfieldRuntime.cpp:135](../src/Integration/StarfieldRuntime.cpp:135)
-(`IsMenuOpen`), used at [:536](../src/Integration/StarfieldRuntime.cpp:536)
-(`IsLoading`, "LoadingMenu"), [:562](../src/Integration/StarfieldRuntime.cpp:562),
-[:564](../src/Integration/StarfieldRuntime.cpp:564),
-[:582](../src/Integration/StarfieldRuntime.cpp:582) (`TransitionBlocker`).
+[StarfieldRuntime.cpp:135](../../src/Integration/StarfieldRuntime.cpp:135)
+(`IsMenuOpen`), used at [:536](../../src/Integration/StarfieldRuntime.cpp:536)
+(`IsLoading`, "LoadingMenu"), [:562](../../src/Integration/StarfieldRuntime.cpp:562),
+[:564](../../src/Integration/StarfieldRuntime.cpp:564),
+[:582](../../src/Integration/StarfieldRuntime.cpp:582) (`TransitionBlocker`).
 
 Each `RE::BSFixedString(name)` is a string-pool hash plus lock. `SampleFrame`
 calls `IsLoading()` and `TransitionBlocker` calls it again in the same tick, so
@@ -180,7 +180,7 @@ removed from the always-on idle path. Confidence: high.
 
 ### A3. `ResolveActorRoot()` takes the `loadedData` read lock two or three times per tick
 
-[StarfieldRuntime.cpp:795](../src/Integration/StarfieldRuntime.cpp:795). Per-tick
+[StarfieldRuntime.cpp:795](../../src/Integration/StarfieldRuntime.cpp:795). Per-tick
 callers: `TransitionBlocker` (:562), `TickProxyMaintenance` (:1384 region),
 `ActorLoaded()` for the companion, and `TickHairVisibility` while fading.
 
@@ -190,7 +190,7 @@ high.
 
 ### A4. Hair fade re-finds the face node by name every fading tick
 
-[HairVisibility.cpp:175-178](../src/Integration/HairVisibility.cpp:175):
+[HairVisibility.cpp:175-178](../../src/Integration/HairVisibility.cpp:175):
 `m_root->GetObjectByName(RE::BSFixedString("BSFaceGenNiNodeSkinned"))` is a pool
 lookup plus a recursive name search, every tick during the 0.3-0.45 s fades.
 The face node is stable while `m_root` is unchanged. The next lines also
@@ -202,8 +202,8 @@ Impact: removes the `hairLookup` zone cost from fade ticks. Confidence: high.
 
 ### A5. `DepartureTarget()` walks every reference in the cell five times a second
 
-[RuntimeService.cpp:808-833](../src/RuntimeService.cpp:808), driven by
-[ObserveDeparture:899](../src/RuntimeService.cpp:899) every 0.2 s whenever
+[RuntimeService.cpp:808-833](../../src/RuntimeService.cpp:808), driven by
+[ObserveDeparture:899](../../src/RuntimeService.cpp:899) every 0.2 s whenever
 Automatic, departure anticipation and `CanHideHelmet()` hold (every breathable
 interior). `ForEachReference` visits all refs doing base-form, door, distance
 and extra-data checks. Teleport doors are static references, so the door set
@@ -218,23 +218,23 @@ threshold; measure in a large interior before deciding. Confidence: medium.
 ### A6. Lesser per-frame items
 
 - `RefreshHelmetPresentation`
-  ([:829](../src/Integration/StarfieldRuntime.cpp:829)) is unthrottled: two
+  ([:829](../../src/Integration/StarfieldRuntime.cpp:829)) is unthrottled: two
   guarded AV reads, two native condition evaluations and two persistence
   mutex round-trips per actor per tick. It is the "vanilla decides" signal and
   is already measured cheap; listed so the cost is known, not as a change.
 - `HairModelFade::ReadForeignKeys`
-  ([HairModelFade.cpp:110-114](../src/Integration/HairModelFade.cpp:110))
+  ([HairModelFade.cpp:110-114](../../src/Integration/HairModelFade.cpp:110))
   resolves storage and row twice to read one u64; called per target per
   fading tick, before and after the write. One row resolve, two `U32` reads.
-- `CollectObjects` ([SceneGraph.cpp:329](../src/Util/SceneGraph.cpp:329))
+- `CollectObjects` ([SceneGraph.cpp:329](../../src/Util/SceneGraph.cpp:329))
   rejects duplicates with `any_of` over everything collected so far, O(n^2)
   up to the 512 cap. Today's roots are small; latent, not measured.
-- `SyncOwnedRigLocal` ([SceneGraph.cpp:464](../src/Util/SceneGraph.cpp:464))
+- `SyncOwnedRigLocal` ([SceneGraph.cpp:464](../../src/Util/SceneGraph.cpp:464))
   linearly scans the actor's rig node map on every owned-visual update, which
   runs each handoff-settle tick. Remember the matched index and verify it
   first; keep the uniqueness check on the fallback path.
 - `SceneSpeed`/`SetSceneSpeed`
-  ([:539-553](../src/Integration/StarfieldRuntime.cpp:539)) call
+  ([:539-553](../../src/Integration/StarfieldRuntime.cpp:539)) call
   `OSF::API::RequestEngineAPI()` on every use (it does `GetModuleHandleW` +
   `GetProcAddress` each time); `SetSceneSpeed` calls it twice. Rare path
   (dialogue hold); cache the pointer beside `m_osf`.
@@ -242,7 +242,7 @@ threshold; measure in a large interior before deciding. Confidence: medium.
   ~16-20 QPC calls per tick. Under 1 us; no change needed, but there is no
   cheap off switch.
 - `NowSeconds()` is read 28 times in `RuntimeService.cpp`
-  ([RuntimeService.cpp](../src/RuntimeService.cpp)), including inside
+  ([RuntimeService.cpp](../../src/RuntimeService.cpp)), including inside
   `DrainCommands` branches and `HandleActivation`, rather than threading the
   tick timestamp through. The comment at :330-333 explains why the companion
   tick samples after the drain; the rest can take the frame's `nowSeconds`.
@@ -252,7 +252,7 @@ threshold; measure in a large interior before deciding. Confidence: medium.
 
 ### B1. `DrainCommands` is a 190-line `if constexpr` visitor with the staleness gate repeated per branch
 
-[RuntimeService.cpp:402-593](../src/RuntimeService.cpp:402). `current` is
+[RuntimeService.cpp:402-593](../../src/RuntimeService.cpp:402). `current` is
 computed once, then each of ~12 branches re-checks it with its own near-identical
 "discarded stale or lifecycle-blocked ..." log line (:423, :426, :581, :589).
 The test-hook branches interleave with production ones.
@@ -266,7 +266,7 @@ testable and the production/test split is per overload. Confidence: high.
 
 ### B2. Repeated state reads inside one tick
 
-[RuntimeService.cpp:191-339](../src/RuntimeService.cpp:191): `GetStatus()`
+[RuntimeService.cpp:191-339](../../src/RuntimeService.cpp:191): `GetStatus()`
 is called seven times per tick (status copies two `optional<Request>`),
 `RE::PlayerCharacter::GetSingleton()` twice, and the current cell is derived
 three ways (`player->parentCell->formID` at :261 and :328,
@@ -279,14 +279,14 @@ negligible. Confidence: high.
 
 ### B3. Player tick and companion tick are two hand-maintained copies of the per-actor frame
 
-[RuntimeService.cpp:252-323](../src/RuntimeService.cpp:252) and
-[CompanionSession.cpp:44-136](../src/Integration/CompanionSession.cpp:44) both
+[RuntimeService.cpp:252-323](../../src/RuntimeService.cpp:252) and
+[CompanionSession.cpp:44-136](../../src/Integration/CompanionSession.cpp:44) both
 do: refresh presentation, `TransitionBlocker` then `Interrupt` when active,
 combat/motion tracker updates, anticipation submit/cancel, vanilla observer,
 `AutomaticDeferral`, `MaintainHelmetPresentation`, `TickProxyMaintenance`, the
 `Context{...}` build, `TickHairVisibility`. `CompanionSession` also carries its
 own copies of `manualStyle`, `automaticStyle` and `combatUnsealHoldSeconds`
-([CompanionSession.h:45-47](../src/Integration/CompanionSession.h:45)) that
+([CompanionSession.h:45-47](../../src/Integration/CompanionSession.h:45)) that
 `m_runtime.m_settings` already holds.
 
 Change: an `ActorFrame` (runtime + protocol + observer + trackers + "tick one
@@ -310,14 +310,14 @@ branches; the deploy guard in `xmake.lua` stays. Confidence: high.
 
 ### B5. `integration.hideHelmetActorValue` is a configuration knob with no valid non-default
 
-[Config.h:15](../src/Config.h:15), [Config.cpp:46](../src/Config.cpp:46),
-[StarfieldRuntime.cpp:303-321](../src/Integration/StarfieldRuntime.cpp:303)
+`src/Config.h:15` (since removed), `src/Config.cpp:46` (since removed),
+[StarfieldRuntime.cpp:303-321](../../src/Integration/StarfieldRuntime.cpp:303)
 (`ResolveHideHelmetActorValue`: editor ID, `_AV` retry, then form `B120B`),
-[:336](../src/Integration/StarfieldRuntime.cpp:336). `Initialize` verifies the
+[:336](../../src/Integration/StarfieldRuntime.cpp:336). `Initialize` verifies the
 vanilla condition against the hard-coded form ID, not the configured AV, so a
 non-default value passes verification while reads and writes go to a different
 actor value. Shipped in `settings.json` and pinned by
-[ProtocolTests.cpp:3256-3304](../test/ProtocolTests.cpp:3256).
+[ProtocolTests.cpp:3256-3304](../../test/ProtocolTests.cpp:3256).
 
 Change: resolve `m_hideHelmetAV` from the form ID directly (as
 `m_forceHideHelmetAV` already is), drop the field, the `ReadValue`, the shipped
@@ -327,12 +327,12 @@ Confidence: medium-high (confirm no released profile relies on it).
 
 ### B6. `Protocol` repeats its "abandon everything" prefix
 
-[Protocol.cpp:143-152](../src/Core/Protocol.cpp:143) (`SealForCockpitDeparture`)
-and [:570-578](../src/Core/Protocol.cpp:570) (`Reconcile`) share an identical
+[Protocol.cpp:143-152](../../src/Core/Protocol.cpp:143) (`SealForCockpitDeparture`)
+and [:570-578](../../src/Core/Protocol.cpp:570) (`Reconcile`) share an identical
 six-line prefix (`SetHairFade`, `EndHelmetHold(false)`, `Abort(false)`,
 `m_manualOverride.reset()`, `m_pending.reset()`, `ClearCommitment()`);
-[`Tick` loading :246-255](../src/Core/Protocol.cpp:246) and
-[`Interrupt` :517-518](../src/Core/Protocol.cpp:517) are close variants.
+[`Tick` loading :246-255](../../src/Core/Protocol.cpp:246) and
+[`Interrupt` :517-518](../../src/Core/Protocol.cpp:517) are close variants.
 
 Change: one private `AbandonAll(bool restoreStow)` helper. Impact: ~10 lines;
 the state machine itself (`Submit`, `Tick`, `OnSceneEnd`) is dense but
@@ -341,46 +341,46 @@ tested and should not be restructured for its own sake. Confidence: high.
 ### B7. Small duplicates worth folding when touching the file
 
 - `HairVisibility`: the clear-targets/objects/root block appears in `Restore`
-  ([:77](../src/Integration/HairVisibility.cpp:77)), `Release`
-  ([:85](../src/Integration/HairVisibility.cpp:85)) and the reset branch of
-  `Tick` ([:157](../src/Integration/HairVisibility.cpp:157)). One `Forget()`.
+  ([:77](../../src/Integration/HairVisibility.cpp:77)), `Release`
+  ([:85](../../src/Integration/HairVisibility.cpp:85)) and the reset branch of
+  `Tick` ([:157](../../src/Integration/HairVisibility.cpp:157)). One `Forget()`.
 - `StarfieldRuntime`: `m_stowedRetryHelmetForm = ...; m_stowedRetryFrames = 0;`
   at :1297, :1312, :1366, :1386, :1395 (plus :419 and :1030 variants). One
   `ResetStowRetry(form)`.
 - `m_observedVisualSealed` is derived by the same expression at
-  [:859](../src/Integration/StarfieldRuntime.cpp:859) and
-  [:900](../src/Integration/StarfieldRuntime.cpp:900). One `ObservedSealed()`.
-- `ProbeAirlockExterior` ([:648](../src/Integration/StarfieldRuntime.cpp:648))
+  [:859](../../src/Integration/StarfieldRuntime.cpp:859) and
+  [:900](../../src/Integration/StarfieldRuntime.cpp:900). One `ObservedSealed()`.
+- `ProbeAirlockExterior` ([:648](../../src/Integration/StarfieldRuntime.cpp:648))
   and the tail of `ClassifyDepartureReference`
-  ([:684](../src/Integration/StarfieldRuntime.cpp:684)) both classify an
+  ([:684](../../src/Integration/StarfieldRuntime.cpp:684)) both classify an
   exterior reference the same way. One `ClassifyExteriorReference`.
-- `EnsureProxy` ([:1087](../src/Integration/StarfieldRuntime.cpp:1087)) and
-  `AttachProxy` ([:1196](../src/Integration/StarfieldRuntime.cpp:1196)) each
+- `EnsureProxy` ([:1087](../../src/Integration/StarfieldRuntime.cpp:1087)) and
+  `AttachProxy` ([:1196](../../src/Integration/StarfieldRuntime.cpp:1196)) each
   snapshot profiler zone totals before/after and format "total/native ms".
   One `ZoneDelta` helper.
-- `SceneGraph.cpp`: `ReadChildren` ([:185](../src/Util/SceneGraph.cpp:185))
-  and `ReadChildArray` ([:217](../src/Util/SceneGraph.cpp:217)) read the same
+- `SceneGraph.cpp`: `ReadChildren` ([:185](../../src/Util/SceneGraph.cpp:185))
+  and `ReadChildArray` ([:217](../../src/Util/SceneGraph.cpp:217)) read the same
   header with the same validity rule; `ValidateNodePair` (:286) reads the
   array only to discard it, then `AttachChild` re-reads it twice via
   `CountEntries` (:373, :383). Let `ReadChildren` reuse `ReadChildArray`;
   return the array from validation.
-- `Notify` ([:1500](../src/Integration/StarfieldRuntime.cpp:1500)) copies the
+- `Notify` ([:1500](../../src/Integration/StarfieldRuntime.cpp:1500)) copies the
   message into a `std::string` to null-terminate; `BSFixedString` has a
   `string_view` constructor.
-- [pch.h](../src/pch.h): `<functional>` has no user.
-- `IsScalpHairGeometry` ([HairGeometryNames.h:27](../src/Core/HairGeometryNames.h:27))
+- [pch.h](../../src/pch.h): `<functional>` has no user.
+- `IsScalpHairGeometry` ([HairGeometryNames.h:27](../../src/Core/HairGeometryNames.h:27))
   lowercases the name once per model stem; rematch-only, low impact.
 
 ### B8. `xmake.lua` test target lists all eight `src/Core/*.cpp` files by name
 
-[xmake.lua:140-150](../xmake.lua:140). `add_files("src/Core/*.cpp", ...)` is
+[xmake.lua:140-150](../../xmake.lua:140). `add_files("src/Core/*.cpp", ...)` is
 equivalent today and stops the list drifting when a Core file is added.
 Confidence: high.
 
 ### B9. Five Papyrus natives have no caller in the repo
 
-[SuitProtocolNative.psc](../dist/Scripts/Source/SuitProtocolNative.psc) and
-[Papyrus.cpp](../src/Papyrus.cpp): `SetEnvironmentUnsafe` (a strict subset of
+[SuitProtocolNative.psc](../../dist/Scripts/Source/SuitProtocolNative.psc) and
+[Papyrus.cpp](../../src/Papyrus.cpp): `SetEnvironmentUnsafe` (a strict subset of
 `SetEnvironmentState`), `Interrupt`, `DebugStowProxy`, `DebugClearProxies`,
 `GetPhase` are bound and implemented but no runner, fixture, doc, README console
 list or packaging check references them. They are shipped public API, so this
@@ -399,11 +399,11 @@ between copies.
 
 19 of 20 runners contain "count log lines, `cgf DebugDumpX`, `Wait-Observed`
 until an end regex" (for example
-[Run-Departure.ps1:6-11](../test/game/Run-Departure.ps1:6),
-[Run-Companion.ps1:8-13](../test/game/Run-Companion.ps1:8)). Four different
+[Run-Departure.ps1:6-11](../../test/game/Run-Departure.ps1:6),
+[Run-Companion.ps1:8-13](../../test/game/Run-Companion.ps1:8)). Four different
 end regexes are used for the same protocol dump. The real last line is
 `[EnvironmentProbe] safeAirlockInterior=`
-([StarfieldRuntime.cpp:731 region](../src/Integration/StarfieldRuntime.cpp:720)),
+([StarfieldRuntime.cpp:731 region](../../src/Integration/StarfieldRuntime.cpp:720)),
 but nine scripts key on `ship inSpace=` (the line before it) and two on
 `[ProtocolDump] automatic`, so those dumps can be captured one line short.
 Timeouts vary 3/4/5/8 s with no stated reason.
@@ -414,7 +414,7 @@ correct end marker. Confidence: high (verified).
 
 ### C2. `Since` and every line-count baseline re-read the whole log through the object pipeline on each poll tick
 
-[Harness.ps1:31,56](../test/game/Harness.ps1:55) uses
+[Harness.ps1:31,56](../../test/game/Harness.ps1:55) uses
 `Get-Content | Select-Object -Skip`, the slowest way to tail a file in
 PowerShell; ~70 `@(Get-Content ...).Count` one-liners across runners take a
 baseline the same way. Each dump costs a full read for the baseline plus a
@@ -479,7 +479,7 @@ copy-pasted. No unused imports or unreferenced functions were found.
 
 ### D1. Forward-kinematics pose walk and bind decode copied five times
 
-[refine_helmet_clearance.py:75-100](../authoring/refine_helmet_clearance.py:75)
+[refine_helmet_clearance.py:75-100](../../authoring/refine_helmet_clearance.py:75)
 (`Skeleton`) is the clean version; near-identical inline copies in
 `clip_native_animation.py:140-154`, `prepare_mq101_preview.py:40-63`,
 `integrate_lin_equip.py:57-74`, `prepare_lin_removal_preview.py:106-122`, with
@@ -491,7 +491,7 @@ others import it. Impact: ~60 lines. Confidence: high (verified).
 
 ### D2. Per-user hard-coded converter path breaks the documented `--preview` regeneration
 
-[refine_helmet_clearance.py:241](../authoring/refine_helmet_clearance.py:241)
+[refine_helmet_clearance.py:241](../../authoring/refine_helmet_clearance.py:241)
 hard-codes `C:\Users\skunko\...\MeshConverter.py`, which does not exist on this
 machine; every other script takes `--mesh-converter`. The rig path,
 `alignment-report.json`, CALUMI DLL and native importer paths are each
@@ -502,9 +502,9 @@ Change: one `paths` block in the shared module with argparse/env override; add
 
 ### D3. Import-order side effect
 
-[prepare_mq101_preview.py:20-23](../authoring/prepare_mq101_preview.py:20)
+[prepare_mq101_preview.py:20-23](../../authoring/prepare_mq101_preview.py:20)
 inserts a hard-coded `glb2af/tools` path into `sys.path` at import;
-[refine_helmet_clearance.py:22-25](../authoring/refine_helmet_clearance.py:22)
+[refine_helmet_clearance.py:22-25](../../authoring/refine_helmet_clearance.py:22)
 (`from af_blocks import Clip`) only works because the line above imports
 `prepare_mq101_preview` first, and two more scripts import `ROOT, TOOLS,
 decode_rig, transform` from that CLI as if it were a library.
@@ -514,8 +514,8 @@ Change: the shared module owns the tools path explicitly. Confidence: high.
 ### D4. Math helpers duplicated between the two families
 
 - `quaternion()` is byte-identical in
-  [align_helmet_contact.py:144-155](../authoring/align_helmet_contact.py:144)
-  and [survey_helmet_fits.py:63-74](../authoring/survey_helmet_fits.py:63)
+  [align_helmet_contact.py:144-155](../../authoring/align_helmet_contact.py:144)
+  and [survey_helmet_fits.py:63-74](../../authoring/survey_helmet_fits.py:63)
   (verified by diff).
 - `transform(q, t)` is defined three times and builds the 3x3 via three
   `af_retarget.qrot` calls per bone per frame; `rigid(rotation_from_quaternion)`
@@ -529,7 +529,7 @@ and `contact_errors` in `af_motion.py`. Impact: ~70 lines. Confidence: high.
 
 ### D5. Offline performance
 
-[clip_native_animation.py:32](../authoring/clip_native_animation.py:28):
+[clip_native_animation.py:32](../../authoring/clip_native_animation.py:28):
 `sample()` rebuilds `[e["frame"] for e in entries]` for `bisect_right` on every
 call; `compare()` calls it ~200k times for a 165-frame clip, and
 `refine_helmet_clearance.py:200-201` runs full-skeleton FK twice per half-frame
@@ -561,7 +561,7 @@ offline, low urgency. Confidence: high.
 
 ## E. C++ unit tests
 
-[test/ProtocolTests.cpp](../test/ProtocolTests.cpp): 5,632 lines, 162 tests,
+[test/ProtocolTests.cpp](../../test/ProtocolTests.cpp): 5,632 lines, 162 tests,
 1,452 `CHECK`s, one translation unit. The suite was rebuilt and run during
 this review and passes (build 6.6 s, run 0.16 s). Every test is registered;
 no test asserts retired behaviour as live. The 30-line non-fatal harness
@@ -574,7 +574,7 @@ every assertion; they only consolidate.
 appears 99 times (102 `Reconcile` calls). Where a prologue also sets
 `runtime.visualSealed = true` before `Reconcile(Sealed)`, that line is a no-op:
 `Reconcile` already writes `SetVisualSealed(IsSealed(resolved))`
-([Protocol.cpp:581](../src/Core/Protocol.cpp:581)). The mid-test assignments
+([Protocol.cpp:581](../../src/Core/Protocol.cpp:581)). The mid-test assignments
 that feed the vanilla observer are real inputs and stay.
 
 `StartHeldRemoval` (:1840), `Contains` (:3217), `WithDeferral` (:4585) and
@@ -594,7 +594,7 @@ Confidence: high (counts verified).
 ### E2. 47 five-line `Request{...}` literals spell out the default priority
 
 In 46 of 47, the explicit `.priority` equals `DefaultPriority(reason)`
-([Types.h:177](../src/Core/Types.h:177)); in 24 the style is `Full`, also the
+([Types.h:177](../../src/Core/Types.h:177)); in 24 the style is `Full`, also the
 default. The one deliberate exception (:616-626, `AnticipatedExposure` with
 `VeryLow`, asserting promotion) must stay. The file already uses the one-line
 `{ .target = X, .reason = Y }` form 60+ times.
@@ -618,7 +618,7 @@ file already uses 48 times. Impact: ~100 lines. Confidence: high.
 
 ### E4. Hand-maintained `main()` registers 162 `RUN(...)` lines
 
-[:5459-5625](../test/ProtocolTests.cpp:5459), in an order unrelated to
+[:5459-5625](../../test/ProtocolTests.cpp:5459), in an order unrelated to
 definition order; every test name is written twice. Tests share no state
 except the failure counter.
 
@@ -645,7 +645,7 @@ Confidence: high for caching and hoisting, medium for the table.
 
 Five tests grep `StarfieldRuntime.cpp`, `RuntimeService.cpp` and
 `SceneGraph.cpp` as text (:4069-4132, :4157-4198, :4570-4583). `FunctionBody`
-([:4077](../test/ProtocolTests.cpp:4077)) ends a function at the first
+([:4077](../../test/ProtocolTests.cpp:4077)) ends a function at the first
 `\n    }\n`, which breaks on any 4-space-indented closing brace inside it; a
 stale test binary showed six of eight failures were these tests tripping on
 identifier renames. They guard real 1.16.244 crashes per their comments, so
@@ -676,7 +676,7 @@ table-driven `{file, function, mustContain[], mustNotContain[]}` test. Impact:
 - `<cstdio>` is unused; `Run` is a template over a plain `void()`; `Contains`
   and the `std::find` sites could be `std::ranges::contains`.
 - The test target has no PCH while the plugin target does
-  ([xmake.lua:140](../xmake.lua:140)); at 6.6 s the full build is already
+  ([xmake.lua:140](../../xmake.lua:140)); at 6.6 s the full build is already
   small, so splitting into per-area TUs is ergonomics only.
 - Test names `TestTacticalHoldDelaysOnlyAutomaticUnseal` (:1384) and
   `TestTacticalCombatReplacesHold...` (:2164) use the retired "tactical"

@@ -154,7 +154,7 @@ hair, suit or all-angle visual acceptance.
 
 ## External file format
 
-`proxy.modelFitsDirectory` defaults to
+Catalogs are read from the fixed folder
 `Data/SFSE/Plugins/SuitProtocol/HelmetFits`. No folder is required for ordinary
 built-in support. Each actor runtime loads a snapshot during initialization;
 these files do not hot-reload with `profiles.json`. Restart the game after edits.

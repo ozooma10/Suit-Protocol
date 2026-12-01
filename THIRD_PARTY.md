@@ -35,7 +35,7 @@ The local `helmet_head_to_held.af` candidate uses the accepted fitted Lin crop
 in reverse, with the chin adjustment shortened, a 12-frame entry pose, and an
 18-frame blend into the prior Read the Room-derived held endpoint. Its 141-frame
 motion was accepted as a private preview before promotion to normal removal.
-The preserved inputs and derivation are described in `authoring/README.md`.
+The preserved inputs and derivation are described in `authoring/history/README.md`.
 
 ### Starfield Heller equip
 

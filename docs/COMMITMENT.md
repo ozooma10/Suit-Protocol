@@ -36,7 +36,7 @@ reconciliation retain their separate reset behavior.
 Core groups cover held reversal/release, manual and critical bypass, new
 information, zero, missing commit cues, renewed intent, withdrawn failures,
 foreign work and exposure. `Run-DepartureRaces.ps1` records bounded injected
-orderings on real callbacks; [ship exit evidence](SHIP_EXIT_CHECKS.md) identifies
+orderings on real callbacks; [ship exit evidence](archive/SHIP_EXIT_CHECKS.md) identifies
 the exact older tested binaries. Natural frequency and the feel of the 2 s
 window remain live questions. The original design/review is retained in Git at
 `7aa1489:docs/PLAN-commitment-layer.md`.

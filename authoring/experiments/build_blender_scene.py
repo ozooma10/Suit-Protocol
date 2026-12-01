@@ -3,7 +3,7 @@
 Run with Blender 5.1:
 
     blender -b "<OSF Animation Tools>/_phaseA_work/helmet_unequip_edited.blend" \
-        -P authoring/build_blender_scene.py
+        -P authoring/experiments/build_blender_scene.py
 
 The script intentionally writes the finished .blend under authoring/local/, which
 is gitignored because it embeds vanilla Starfield meshes extracted from the
@@ -21,10 +21,11 @@ import bpy
 from mathutils import Matrix, Vector
 
 
-REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+EXPERIMENTS_ROOT = os.path.dirname(os.path.abspath(__file__))
+REPO_ROOT = os.path.dirname(os.path.dirname(EXPERIMENTS_ROOT))
 AUTHORING_ROOT = os.path.join(REPO_ROOT, "authoring")
-if AUTHORING_ROOT not in sys.path:
-    sys.path.insert(0, AUTHORING_ROOT)
+if EXPERIMENTS_ROOT not in sys.path:
+    sys.path.insert(0, EXPERIMENTS_ROOT)  # retime_helmet_handoff
 from retime_helmet_handoff import retime_action
 
 ASSET_ROOT = os.path.join(AUTHORING_ROOT, "local-assets")

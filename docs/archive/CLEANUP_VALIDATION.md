@@ -85,4 +85,4 @@ release and replacement checks did not complete, and held-dialogue was not run.
 
 Natural controller/hotkey use, continuous motion/audio, broader body/equipment
 coverage, fresh dialogue/combat checks and travel/airlock/cockpit scenarios remain
-outside this run's completed coverage. See [acceptance](ACCEPTANCE.md).
+outside this run's completed coverage. See [acceptance](../ACCEPTANCE.md).

@@ -1,7 +1,7 @@
 # Ship exit checks
 
 This document retains evidence for the named builds. Current code and validation
-are summarized in [implementation status](IMPLEMENTATION_STATUS.md); the
+are summarized in [implementation status](../IMPLEMENTATION_STATUS.md); the
 2026-10-22 cleanup has not rerun these live scenarios.
 
 ## Recovery and ship regression (2026-10-21, 21:58 EDT)

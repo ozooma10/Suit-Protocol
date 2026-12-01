@@ -4,6 +4,10 @@
 #include "Integration/CockpitExit.h"
 #include "Util/VerifiedNative.h"
 #include "Util/CellReferences.h"
+#include "Util/FrameProfiler.h"
+
+#include <fstream>
+#include <sstream>
 
 namespace SuitProtocol
 {
@@ -55,9 +59,10 @@ namespace SuitProtocol
         } else REX::WARN("[ApproachTest] rejected invalid, distant, or overlapping path");
     }
 
-    void RuntimeService::TickDepartureRaceTest(double now, bool loading)
+    void RuntimeService::TickDepartureRaceTest(bool loading)
     {
         if (!m_testHooks.departureRace) return;
+        const double now = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
         if (loading || now >= m_testHooks.departureRaceUntil || m_testHooks.departureRaceCell != m_evidence.Identity().cellFormID) {
             REX::INFO("[DepartureRaceTest] expired or left source cell");
             m_testHooks.departureRace = 0;
@@ -223,5 +228,109 @@ namespace SuitProtocol
         vm->BindNativeMethod("SuitProtocolCockpitTest", "Path", &ApproachTest, false, false);
         vm->BindNativeMethod("SuitProtocolCockpitTest", "DepartureRace", &DepartureRaceTest, false, false);
     }
+    // Live profiles.json reload for helmet fitting sessions. Test-hook builds
+    // only: production reads profiles once at startup and does no gameplay I/O.
+    namespace
+    {
+        constexpr std::uint16_t kProfilesPollFrames = 60;
+    }
+
+    // Reports whether the profiles file CONTENT differs from the last read.
+    // Content, not the write timestamp: a mod manager's virtual filesystem does
+    // not always report a faithful mtime, and an editor can touch the file
+    // several times per save (three writes inside 1.2s for one edit). Hashing
+    // makes a reload mean "the values actually changed" and costs one read of a
+    // sub-kilobyte file per second.
+    bool StarfieldRuntime::HelmetProfilesFileChanged(std::string& text)
+    {
+        std::ifstream input{ std::filesystem::path{ kHelmetProfilesFile }, std::ios::binary };
+        const bool present = static_cast<bool>(input);
+        text = present ? std::string{ std::istreambuf_iterator<char>{ input }, std::istreambuf_iterator<char>{} } : std::string{};
+        const std::size_t hash = present ? std::hash<std::string>{}(text) : 0;
+        const bool changed = present != m_profilesFilePresent || hash != m_profilesHash;
+        m_profilesFilePresent = present;
+        m_profilesHash = hash;
+        return changed;
+    }
+
+    void StarfieldRuntime::PollHelmetProfilesFile()
+    {
+        if (!m_settings.helmetProxyEnabled || !m_sceneGraphProxySupported) return;
+        if (!m_profilesWatchPrimed) {
+            // Baseline the content the startup load used, so a file that never
+            // becomes valid reports its parse error once, not once a second.
+            std::string text;
+            HelmetProfilesFileChanged(text);
+            m_profilesWatchPrimed = true;
+            REX::INFO("[Proxy] watching '{}' for live edits", kHelmetProfilesFile);
+            return;
+        }
+        if (m_profilesPollCountdown > 0) {
+            --m_profilesPollCountdown;
+            return;
+        }
+        m_profilesPollCountdown = kProfilesPollFrames;
+
+        // Covers the once-a-second file read plus any resulting reload; the
+        // skipped countdown frames above stay unmeasured on purpose.
+        FrameProfiler::Scope scope{ PerfZone::ProfilesPoll };
+        std::string text;
+        if (!HelmetProfilesFileChanged(text)) return;
+        if (!m_profilesFilePresent) {
+            REX::WARN("[Proxy] profile file '{}' disappeared; keeping the loaded profiles", kHelmetProfilesFile);
+            return;
+        }
+        // The hash is already updated, so a save caught mid-write reports its
+        // parse error exactly once and the next save is picked up normally. A
+        // failed Load leaves the previous profiles, and the resolved pointers into them, intact.
+        std::istringstream input{ text };
+        std::string error;
+        if (!m_profiles.Load(input, error)) {
+            REX::WARN("[Proxy] live reload of '{}' failed: {}; keeping the previous profiles", kHelmetProfilesFile, error);
+            return;
+        }
+        ResolveHelmetProfiles();
+        ReapplyProxyPlacement();
+    }
+
+    // Moves an already-attached proxy onto the placement the freshly loaded
+    // profiles describe, so an edit shows up without re-equipping the helmet.
+    void StarfieldRuntime::ReapplyProxyPlacement()
+    {
+        CancelStowHandoff();
+        if (!m_proxy || m_proxyLocation == ProxyLocation::Detached) {
+            // A stow the previous profile refused may be allowed now: retry on
+            // the next frame instead of after the rest of a 300-frame backoff.
+            m_stowedRetryFrames = 0;
+            return;
+        }
+        const auto& profile = ResolveProfile(m_proxyHelmetForm);
+        if (!profile.SupportsProxy()) {
+            REX::INFO("[Proxy] reloaded profile for {:08X} no longer creates a proxy", m_proxyHelmetForm);
+            DestroyProxy();
+            return;
+        }
+        // A stashed proxy picks up the reloaded transform on its next show.
+        if (m_proxyLocation == ProxyLocation::Stow) AttachProxy(profile.stow);
+    }
+}
+#else
+#include "RuntimeService.h"
+
+namespace SuitProtocol
+{
+    // Production builds: hook points are inert and no fixture natives exist.
+    void RuntimeService::Handle(CockpitTestCommand&, const CommandContext&) {}
+    void RuntimeService::Handle(FollowerDelayTestCommand&, const CommandContext&) {}
+    void RuntimeService::Handle(CleanupDelayTestCommand&, const CommandContext&) {}
+    void RuntimeService::Handle(DepartureRaceTestCommand&, const CommandContext&) {}
+    void RuntimeService::Handle(ApproachTestCommand&, const CommandContext&) {}
+    void RuntimeService::TickApproachTest(double, bool) {}
+    void RuntimeService::TickDepartureRaceTest(bool) {}
+    bool RuntimeService::InjectDepartureRace(DepartureReport&, double) { return false; }
+    void RuntimeServiceTestHooks::FilterFollower(std::uint32_t&, FollowerState&, double) {}
+    bool RuntimeServiceTestHooks::SceneSucceeded(std::int32_t, int result) { return result == 0; }
+    void StarfieldRuntime::PollHelmetProfilesFile() {}
+    void RegisterTestHooks(RE::BSScript::IVirtualMachine*) {}
 }
 #endif

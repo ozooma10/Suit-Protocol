@@ -1,6 +1,6 @@
 #pragma once
 
-#include "Config.h"
+#include "Core/LiveSettings.h"
 #include "Core/EnvironmentEvidenceTracker.h"
 #include "Core/HelmetPresentation.h"
 #include "Core/HelmetProfiles.h"
@@ -26,7 +26,7 @@ namespace SuitProtocol
     class StarfieldRuntime final : public IRuntime
     {
     public:
-        StarfieldRuntime(const Settings& settings, bool gameVersionVerified, HelmetVariation& variation, RE::Actor* actor = nullptr);
+        StarfieldRuntime(const LiveSettings& settings, bool gameVersionVerified, HelmetVariation& variation, RE::Actor* actor = nullptr);
 
         // A companion binding owns this exact actor until frame-drain teardown.
         // The player uses its normal singleton across world replacement.
@@ -131,6 +131,7 @@ namespace SuitProtocol
         void LoadHelmetProfiles();
         void ResolveHelmetProfiles();
         // Opt-in content poll; reloads and re-places a live stow when it changed.
+        // Live profiles.json reload: test-hook builds only, a no-op in production.
         void PollHelmetProfilesFile();
         bool HelmetProfilesFileChanged(std::string& text);
         void ReapplyProxyPlacement();
@@ -152,7 +153,7 @@ namespace SuitProtocol
         void CancelStowHandoff() { m_stowHandoffPhase = StowHandoffPhase::Inactive; }
         void ResetStowRetry(std::uint32_t form) { m_stowedRetryHelmetForm = form; m_stowedRetryFrames = 0; }
 
-        Settings m_settings;
+        LiveSettings m_settings;
         RE::NiPointer<RE::Actor> m_actor;
         bool m_gameVersionVerified{};
         OSF::API::IOSFSceneAPI* m_osf{};
@@ -206,8 +207,12 @@ namespace SuitProtocol
         HelmetProfileSet m_profiles;
         HelmetFitCatalog m_modelFits;
         std::unordered_map<std::uint32_t, const HelmetProfile*> m_resolvedProfiles;
+        static constexpr std::string_view kHelmetProfilesFile{ "Data/SFSE/Plugins/SuitProtocol/profiles.json" };
+        static constexpr std::string_view kHelmetFitsDirectory{ "Data/SFSE/Plugins/SuitProtocol/HelmetFits" };
+        // Live-reload watch state; used only by test-hook builds.
         std::size_t m_profilesHash{};
         bool m_profilesFilePresent{};
+        bool m_profilesWatchPrimed{};
         std::uint16_t m_profilesPollCountdown{};
         bool m_stowedHelmetDesired{};
         std::uint16_t m_stowedRetryFrames{};

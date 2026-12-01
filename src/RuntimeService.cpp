@@ -102,11 +102,8 @@ namespace SuitProtocol
 
     bool RuntimeService::InitializeOnFrame()
     {
-#ifdef SUIT_PROTOCOL_TEST_HOOKS
-        FrameProfiler::Scope scope{ PerfZone::Initialization };
-#endif
+        FrameProfiler::TestScope scope{ PerfZone::Initialization };
         std::scoped_lock lock{ m_protocolLock };
-        m_settings = LoadSettings(std::filesystem::path("Data") / "SFSE" / "Plugins" / "SuitProtocol" / "settings.json");
         m_runtime = std::make_unique<StarfieldRuntime>(m_settings, m_gameVersionVerified, m_variation);
         if (!m_runtime->Initialize()) return false;
         m_protocol = std::make_unique<Protocol>(*m_runtime);
@@ -202,13 +199,11 @@ namespace SuitProtocol
         TrackLifecycle(loading);
         const auto commandEpoch = m_commandEpoch.load(std::memory_order_acquire);
 
-#ifdef SUIT_PROTOCOL_TEST_HOOKS
-        const auto lockStart = std::chrono::steady_clock::now();
-#endif
-        std::scoped_lock lock{ m_protocolLock };
-#ifdef SUIT_PROTOCOL_TEST_HOOKS
-        profiler.Record(PerfZone::ProtocolLockWait, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - lockStart).count());
-#endif
+        std::unique_lock lock{ m_protocolLock, std::defer_lock };
+        {
+            FrameProfiler::TestScope wait{ PerfZone::ProtocolLockWait };
+            lock.lock();
+        }
         if (m_worldResetPending.exchange(false, std::memory_order_acq_rel)) ResetWorld();
         if (m_needsReconcile && !loading) {
             ExecuteReconciliation(ReconcileOrigin::Load);
@@ -218,9 +213,7 @@ namespace SuitProtocol
         // cached evidence exists, so delayed pre-load enqueues go stale.
         if (loading) ResetEnvironmentEvidence();
         else if (sample.probe) UpdateEnvironmentProbe(*sample.probe, sample.identityChanged);
-#ifdef SUIT_PROTOCOL_TEST_HOOKS
         TickApproachTest(nowSeconds, loading);
-#endif
         ObserveDeparture(nowSeconds, loading);
         ObserveCockpit(nowSeconds, loading);
         m_airlock.Observe(m_evidence.Identity().cellFormID, !loading && m_settings.mode == BehaviorMode::Automatic, nowSeconds);
@@ -278,9 +271,7 @@ namespace SuitProtocol
             FrameProfiler::Scope scope{ PerfZone::ProtocolTick };
             frame.TickProtocol(m_environmentClass, blocker, deferral);
         }
-#ifdef SUIT_PROTOCOL_TEST_HOOKS
-        TickDepartureRaceTest(NowSeconds(), loading);
-#endif
+        TickDepartureRaceTest(loading);
         status = m_protocol->GetStatus();
         if (const auto fallbacks = status.automaticFallbacks; fallbacks != m_loggedFallbacks) {
             REX::INFO("[Automatic] used the vanilla instant swap (deferral={}, total={})", EnumName(deferral, kDeferralNames), fallbacks);
@@ -326,9 +317,7 @@ namespace SuitProtocol
         if (loading == m_wasLoading) return;
         m_wasLoading = loading;
         const auto epoch = m_commandEpoch.fetch_add(1, std::memory_order_acq_rel) + 1;
-#ifdef SUIT_PROTOCOL_TEST_HOOKS
         m_testHooks.ResetLifecycle();
-#endif
         REX::INFO("[Command] lifecycle epoch {} on {} loading", epoch, loading ? "entering" : "leaving");
     }
 
@@ -339,9 +328,7 @@ namespace SuitProtocol
         m_companion.reset();
         m_companionLookupCountdown = 0;
         m_followers.Reset();
-#ifdef SUIT_PROTOCOL_TEST_HOOKS
         m_testHooks = {};
-#endif
         m_followerActorID.store(0, std::memory_order_release);
         m_companionStagger.Reset();
         m_departure.Reset();
@@ -382,18 +369,14 @@ namespace SuitProtocol
     {
         std::vector<CommandEnvelope> commands;
         {
-#ifdef SUIT_PROTOCOL_TEST_HOOKS
-            const auto lockStart = std::chrono::steady_clock::now();
-#endif
-            std::scoped_lock lock{ m_commandLock };
-#ifdef SUIT_PROTOCOL_TEST_HOOKS
-            FrameProfiler::Get().Record(PerfZone::CommandLockWait, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - lockStart).count());
-#endif
+            std::unique_lock lock{ m_commandLock, std::defer_lock };
+            {
+                FrameProfiler::TestScope wait{ PerfZone::CommandLockWait };
+                lock.lock();
+            }
             commands.swap(m_commands);
         }
-#ifdef SUIT_PROTOCOL_TEST_HOOKS
         FrameProfiler::Get().CountCommands(commands.size());
-#endif
         const auto actions = std::count_if(commands.begin(), commands.end(), [](const auto& envelope) {
             return !std::holds_alternative<FollowerReport>(envelope.command) &&
                 !std::holds_alternative<DepartureReport>(envelope.command) &&
@@ -432,9 +415,7 @@ namespace SuitProtocol
 
     void RuntimeService::Handle(FollowerReport& value, const CommandContext& context)
     {
-#ifdef SUIT_PROTOCOL_TEST_HOOKS
         m_testHooks.FilterFollower(value.actorID, value.state, context.nowSeconds);
-#endif
         if (m_followers.Complete(value.token, value.actorID, value.state, context.nowSeconds)) {
             m_followerActorID.store(value.actorID, std::memory_order_release);
         }
@@ -458,9 +439,7 @@ namespace SuitProtocol
             // Recording the cabin is provisional. The companion
             // requires a fresh matching roster before sealing, so a
             // query delayed by travel need not lose this event.
-#ifdef SUIT_PROTOCOL_TEST_HOOKS
-            REX::INFO("[CompanionTest] cockpit followerState={}", static_cast<int>(m_followers.State(now)));
-#endif
+            if constexpr (kTestHooks) REX::INFO("[CompanionTest] cockpit followerState={}", static_cast<int>(m_followers.State(now)));
             if (m_settings.companionEnabled && m_companion)
                 m_companion->ArmCockpitArrival(value.sample.source, value.receivedAt);
             if (cell == value.sample.source) m_cockpitTransit.Begin(cell, now);
@@ -471,9 +450,7 @@ namespace SuitProtocol
     void RuntimeService::Handle(DepartureReport& value, const CommandContext& context)
     {
         if (value.cell == m_departure.Cell() && value.door == m_departure.Door()) {
-#ifdef SUIT_PROTOCOL_TEST_HOOKS
             const bool race = InjectDepartureRace(value, context.nowSeconds);
-#endif
             const auto destination = value.accessible ? m_runtime->ProbeDepartureDestination(value.door) : StarfieldRuntime::DepartureDestination{};
             const bool wasActive = m_departure.Active(context.nowSeconds);
             const bool firstReport = !m_departure.Reported();
@@ -482,10 +459,8 @@ namespace SuitProtocol
                 REX::INFO("[Departure] door={:08X} source={:08X} destinationDoor={:08X} destination={:08X} environment={}",
                     value.door, value.cell, destination.door, destination.cell, EnumName(destination.environment, kEnvironmentNames));
             }
-#ifdef SUIT_PROTOCOL_TEST_HOOKS
             if (race) REX::INFO("[DepartureRaceTest] after denied refresh active={} destination={:08X}",
                 m_departure.Active(context.nowSeconds), m_departure.Destination());
-#endif
         }
     }
 
@@ -525,7 +500,7 @@ namespace SuitProtocol
             m_followers.Reset();
             m_suppressedCompanion = 0;
         }
-        static_cast<LiveSettings&>(m_settings) = value.settings;
+        m_settings = value.settings;
         m_runtime->ApplySettings(value.settings);
         if (m_companion) m_companion->ApplySettings(value.settings);
         if (modeWas != m_settings.mode) {
@@ -639,9 +614,7 @@ namespace SuitProtocol
 
     void RuntimeService::TickCompanion(double nowSeconds, bool loading, bool animationAvailable)
     {
-#ifdef SUIT_PROTOCOL_TEST_HOOKS
-        FrameProfiler::Scope scope{ PerfZone::CompanionTick };
-#endif
+        FrameProfiler::TestScope scope{ PerfZone::CompanionTick };
         const bool enabled = m_settings.companionEnabled && m_settings.mode == BehaviorMode::Automatic;
         if (loading) {
             m_followers.Reset();
@@ -759,13 +732,9 @@ namespace SuitProtocol
         if (!cell || !cell->IsInterior()) return {};
         FrameProfiler::Scope scope{ PerfZone::DepartureScan };
         DepartureSighting nearest{}, current{};
-#ifdef SUIT_PROTOCOL_TEST_HOOKS
         std::uint64_t references{}, bases{};
-#endif
         Util::ForEachLoadedCellReference(cell, [&](const RE::NiPointer<RE::TESObjectREFR>& door) {
-#ifdef SUIT_PROTOCOL_TEST_HOOKS
             ++references;
-#endif
             // Most references in a populated interior cannot be nominated.
             // Reject them before GetBaseObject's owning NiPointer copy (and
             // its atomic refcount traffic). Keep nearby bases retained, and
@@ -773,9 +742,7 @@ namespace SuitProtocol
             if (door->parentCell != cell) return RE::BSContainer::ForEachResult::kContinue;
             const auto squared = player->data.location.GetSquaredDistance(door->data.location);
             if (!(squared <= kNominationMetres * kNominationMetres)) return RE::BSContainer::ForEachResult::kContinue;
-#ifdef SUIT_PROTOCOL_TEST_HOOKS
             ++bases;
-#endif
             const auto base = door->GetBaseObject();
             if (!base || !base->Is(RE::FormType::kDOOR) || door->IsDeleted() || door->IsDisabled())
                 return RE::BSContainer::ForEachResult::kContinue;
@@ -789,9 +756,7 @@ namespace SuitProtocol
             if (candidate.door == m_departure.Door()) current = candidate;
             return RE::BSContainer::ForEachResult::kContinue;
         });
-#ifdef SUIT_PROTOCOL_TEST_HOOKS
         FrameProfiler::Get().CountDepartureScan(references, bases);
-#endif
         // Avoid switching back and forth between adjacent doors at equal range.
         return current.door && current.metres <= nearest.metres + 0.5F ? current : nearest;
     }
@@ -976,11 +941,7 @@ namespace SuitProtocol
                 self.m_runtime->OnHelmetSceneEvent(*event);
                 if (event->eventType == OSF::API::SceneEventType::kCue) self.m_protocol->OnCue(event->sceneHandle, event->cue ? event->cue : "");
                 else if (event->eventType == OSF::API::SceneEventType::kSceneEnd) {
-                    bool succeeded = event->result == 0;
-#ifdef SUIT_PROTOCOL_TEST_HOOKS
-                    succeeded = self.m_testHooks.SceneSucceeded(event->sceneHandle, event->result);
-#endif
-                    self.m_protocol->OnSceneEnd(event->sceneHandle, succeeded);
+                    self.m_protocol->OnSceneEnd(event->sceneHandle, self.m_testHooks.SceneSucceeded(event->sceneHandle, event->result));
                 }
             }
             if (self.m_companion) self.m_companion->OnSceneEvent(*event);

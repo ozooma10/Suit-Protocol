@@ -76,7 +76,7 @@ Fleet Assault retake did not show its hip prop; a complete fitted manual repeat
 state checks passing. `female-fixture.json`, `male-sex.log` and
 `female-after-change.log` establish the fixture/session. The local coverage
 manifest is `build/helmet-variants/cases.json`; extracted game assets stay ignored.
-See [the game-test instructions](../test/game/README.md#helmet-variants-and-female-fixture).
+See [the game-test instructions](../../test/game/README.md#helmet-variants-and-female-fixture).
 
 An initial runner assertion used the wrong removal scene name. The failed
 assertion and its evidence-based correction are both retained. Idle camera

@@ -16,7 +16,7 @@ namespace SuitProtocol
     class CompanionSession
     {
     public:
-        CompanionSession(const Settings& settings, bool verified, HelmetVariation& variation, RE::Actor* actor, bool automatic = false);
+        CompanionSession(const LiveSettings& settings, bool verified, HelmetVariation& variation, RE::Actor* actor, bool automatic = false);
         bool Initialize(bool restoring);
         void Tick(double nowSeconds, bool loading, bool animationAvailable, const CompanionStagger& stagger,
             std::uint32_t departureCell, FollowerState follower);
@@ -35,9 +35,8 @@ namespace SuitProtocol
         void DiscardRetiredWorld();
         std::uint32_t ActorFormID() const { return m_runtime.ActorFormID(); }
         void Dump() const;
-#ifdef SUIT_PROTOCOL_TEST_HOOKS
+        // Test-hook builds only; the gate it sets is compiled out of production.
         void TestDelayCleanup(double until) { m_testCleanupAfter = until; }
-#endif
 
     private:
         StarfieldRuntime m_runtime;
@@ -55,8 +54,6 @@ namespace SuitProtocol
         bool m_released{};
         bool m_anticipatingDeparture{};
         CompanionCockpitArrival m_cockpitArrival;
-#ifdef SUIT_PROTOCOL_TEST_HOOKS
         double m_testCleanupAfter{};
-#endif
     };
 }

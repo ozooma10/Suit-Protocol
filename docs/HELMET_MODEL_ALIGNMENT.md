@@ -6,14 +6,14 @@ maximum residual is **0.075095 mm**. Deployed to the local MO2 Suit Protocol mod
 and tested in game on 2026-10-20. The initial sampled geometry and native state
 checks passed. The subsequent [appearance fix](HELMET_APPEARANCE.md) resolved
 Cydonia's carried/worn material mismatch and covered one armor per model pair.
-The broader [variant baseline](HELMET_VARIANT_VALIDATION.md) exposed female
+The broader [variant baseline](archive/HELMET_VARIANT_VALIDATION.md) exposed female
 selection and stowed-visibility failures. The fixes and current native-harness
-acceptance are recorded in [female helmet validation](FEMALE_HELMET_VALIDATION.md).
+acceptance are recorded in [female helmet validation](archive/FEMALE_HELMET_VALIDATION.md).
 
 ## Selection and coverage
 
 `authoring/helmet-model-fits.json` contains the 19 exact male ground/worn pairs
-from the [survey](HELMET_FIT_SURVEY.md), covering 49 base-game armor records.
+from the [survey](archive/HELMET_FIT_SURVEY.md), covering 49 base-game armor records.
 The table is keyed by both full model paths. Comparisons accept case, slash and
 optional `Data/Meshes/` prefix differences; matching filenames alone is insufficient.
 Different armor forms sharing the same verified pair receive the same correction.

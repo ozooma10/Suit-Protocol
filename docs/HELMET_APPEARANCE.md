@@ -27,10 +27,10 @@ cues are retained. The five base scenes carry every fit/appearance cue.
 The 2026-10-22 runtime-fitting change still needs fresh live acceptance; the
 results below describe the preceding generated-scene builds.
 
-The [subsequent variant/female baseline](HELMET_VARIANT_VALIDATION.md) covers the other
+The [subsequent variant/female baseline](archive/HELMET_VARIANT_VALIDATION.md) covers the other
 30 male records and all 49 records on a female fixture. Male variant coverage is
 complete within this table. That build bypassed both model fitting and material
-restoration for female actors. The [female follow-up](FEMALE_HELMET_VALIDATION.md)
+restoration for female actors. The [female follow-up](archive/FEMALE_HELMET_VALIDATION.md)
 fixes that guard and the stale world-transform problem behind missing hip props.
 
 ## Validation

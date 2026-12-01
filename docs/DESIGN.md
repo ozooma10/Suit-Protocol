@@ -145,7 +145,7 @@ After release:
 6. A player-facing modded-helmet compatibility page that accepts profile
    submissions from other authors.
 
-Positioning, naming and launch material are in [MARKETING.md](MARKETING.md).
+Positioning, naming and launch material are in [MARKETING.md](../packaging/nexus/MARKETING.md).
 
 ## Out of scope
 

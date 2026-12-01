@@ -4,7 +4,7 @@ Drafted 2026-10-22. Turns the shot list in [MARKETING.md](MARKETING.md) into a
 session you can execute. The beats, order and craft rules live there; this page
 is the shoot.
 
-Read this with [ACCEPTANCE.md](ACCEPTANCE.md) open. Its last presentation
+Read this with [ACCEPTANCE.md](../../docs/ACCEPTANCE.md) open. Its last presentation
 bullet — natural walking and controller use, hotkey dispatch, camera framing,
 continuous rendered motion and audio, none of which scripted positions or native
 readback can close — is precisely what this session exercises. **Treat the first
@@ -13,7 +13,7 @@ its by-product.** Plan on a second session for the real takes.
 
 ## Do not use the test harness for this
 
-The scenario runners in [test/game](../test/game/README.md) capture WGC stills on
+The scenario runners in [test/game](../../test/game/README.md) capture WGC stills on
 a minimum spacing, not video, and they drive the game through the console mailbox
 rather than physical input. They cannot produce footage, and the QASmoke fixture
 they pin is a debug room. Everything below is a normal play session with a
@@ -268,9 +268,9 @@ So the session doubles as acceptance evidence rather than needing a second run:
 - The deployed DLL and payload hashes, once, at the top
 
 Any failure here is a real acceptance finding. Write it into the relevant topic
-document — [HELMET_CLEARANCE.md](HELMET_CLEARANCE.md),
-[HELMET_HIP_PLACEMENT.md](HELMET_HIP_PLACEMENT.md),
-[MOTION_VALIDATION.md](MOTION_VALIDATION.md) — rather than only into the edit
+document — [HELMET_CLEARANCE.md](../../docs/archive/HELMET_CLEARANCE.md),
+[HELMET_HIP_PLACEMENT.md](../../docs/archive/HELMET_HIP_PLACEMENT.md),
+[MOTION_VALIDATION.md](../../docs/archive/MOTION_VALIDATION.md) — rather than only into the edit
 notes, because a problem the camera finds is a problem a player will find.
 
 ## After the session

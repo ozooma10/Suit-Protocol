@@ -15,7 +15,7 @@ import wave
 
 import numpy as np
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 SOURCE_SHA256 = '19dea60a64f5403d18f0817255f2ca172bbca3d5f245c716211eb0a1d981301d'
 CUE_FRAME = 23
 CONTACT_FRAME = 63

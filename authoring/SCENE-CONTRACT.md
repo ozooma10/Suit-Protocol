@@ -42,7 +42,7 @@ input/camera and use in-place playback at 1.0x speed.
 
 Pickup F15 and release F16 now meet the same tucked hip placement. The release
 clone inherits the actual scene prop pose, then settles only the remaining live
-torso difference. See [hip placement](../docs/HELMET_HIP_PLACEMENT.md) for the
+torso difference. See [hip placement](../docs/archive/HELMET_HIP_PLACEMENT.md) for the
 authoring inputs, profile values and pending visual acceptance.
 
 Equip uses the accepted Lin MQ101 crop (source F2958-3110), with 12 leading
@@ -53,14 +53,14 @@ stays stationary during the crossfade so it does not consume the initial lift.
 The engine blends the displayed outgoing right arm/carrier and introduces the
 left arm from the live pose. This uses the existing registered-scene blend;
 `blendIn` is not a supported scene JSON override. No new stages or runtime
-policies are needed. See `integrate_lin_equip.py` and `build/lin-equip/` evidence.
+policies are needed. See `history/integrate_lin_equip.py` and `build/lin-equip/` evidence.
 
 Removal is based on the accepted trimmed, reversed Lin preview.
 Its 141 frames / 4.667 seconds include a 12-frame entry pose, original-speed
 reverse reach (fitted crop F140-120), an eight-frame blend across the chin
 adjustment to F82, reverse lift/lowering (F82-0), and an 18-frame blend into the
 previous held endpoint. Both removal paths use the same contact clip and cues,
-then the existing hold/stow stages. See `prepare_lin_removal_preview.py` and
+then the existing hold/stow stages. See `history/prepare_lin_removal_preview.py` and
 `build/lin-removal/`; the original endpoint is frozen under
 `local/lin-removal-preview/original_removal_endpoint.af` for reproduction.
 
@@ -70,7 +70,7 @@ and 18 degrees of pitch that lifts the rear rim away from the scalp. The curve
 eases to zero at the seated handoff. Six arm rotation tracks solve both wrists
 to follow the shell without changing bone lengths or the source hand grips;
 carrier, fingers, head/body, duration, pickup, hold, and stow remain intact.
-See `docs/HELMET_CLEARANCE.md` for derivation, numeric checks, and visual limits.
+See `docs/archive/HELMET_CLEARANCE.md` for derivation, numeric checks, and visual limits.
 
 Head-contact clips use `upperBody`; other clips use `rightArm`. Animation's old
 `contactPose` override is gone; this candidate plays the authored upper-body pose
@@ -112,7 +112,7 @@ Use its AF output for geometry reproduction; retain the current dist scene
 document, which carries the hair fade cues above.
 
 Both Lin contact clips use the Constellation shell's `C_Head` skin binding fit.
-See `docs/HELMET_CONTACT_ALIGNMENT.md` for its original derivation and the older
+See `docs/archive/HELMET_CONTACT_ALIGNMENT.md` for its original derivation and the older
 removal clip. Lin's native `AnimObjectA` trajectory is fitted and rebased onto
 `R_AnimObject1`; removal follows the fitted head through F63, while equip follows
 it from F71 through prop destruction. Seated residual is below 0.22 mm / 0.009

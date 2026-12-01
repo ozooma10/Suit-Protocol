@@ -20,7 +20,7 @@ the removal builder's default preserves its original audition location unless
 an explicit `--output` is supplied. Current revision evidence is under
 `build/helmet-handling-audio-20261023`.
 
-`build_sound_comparison.py --ffmpeg <path>` accepts the shared AF authoring
+`authoring/experiments/build_sound_comparison.py --ffmpeg <path>` accepts the shared AF authoring
 dependency arguments and writes an ignored self-contained HTML preview. It
 decodes shipped AFs, displays a simplified rig and the Constellation helmet
 shell, and synchronizes dry decoded audio using an audio clock. Individual

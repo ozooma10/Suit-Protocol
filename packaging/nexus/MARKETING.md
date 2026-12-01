@@ -1,7 +1,7 @@
 # Suit Protocol marketing package
 
 Drafted 2026-10-22. This is positioning, not product. The fantasy and pillars of
-record stay in [DESIGN.md](DESIGN.md); this page decides how the mod is named,
+record stay in [DESIGN.md](../../docs/DESIGN.md); this page decides how the mod is named,
 described, shot and shipped to players, and names the product changes that would
 raise the ceiling on all three.
 
@@ -153,7 +153,7 @@ the Starfield armour scene runs on custom suits. "Does it work with *X* suit?"
 will be the busiest thread on the page from week one. A visible compatibility
 list plus a documented way for other authors to ship a profile entry turns that
 thread into inbound links from their mod pages.
-[MODDED_HELMETS.md](MODDED_HELMETS.md) is most of this already; it needs to
+[MODDED_HELMETS.md](../../docs/MODDED_HELMETS.md) is most of this already; it needs to
 become a player-facing page that invites submissions, not an internal note.
 
 ### 4. Say loudly what is not supported.
@@ -281,7 +281,7 @@ URL.
 ### Gate
 
 The trailer cannot be shot before the pending in-game visual acceptance passes.
-[IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md) still lists rear-view
+[IMPLEMENTATION_STATUS.md](../../docs/IMPLEMENTATION_STATUS.md) still lists rear-view
 clearance, the current hip placement candidate and all-angle hair clearance
 during the transition as unverified in game, and the no-cut rule above means a
 single bad frame costs a whole beat. Shooting the trailer *is* the harshest

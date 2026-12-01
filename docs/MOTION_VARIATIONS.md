@@ -77,12 +77,12 @@ adds these lanes to every matching stage, including Heller's pickup and the
 brief-hold route. The stationary hold remains silent. Sources and frame-level
 receipts are in `build/helmet-handling-audio-20261023/timeline.json`.
 
-`build_sound_comparison.py` exports all six shipped motions plus complete route
+`authoring/experiments/build_sound_comparison.py` exports all six shipped motions plus complete route
 playback to a self-contained Space visualization. Previous/Updated switches
 removal gain and the new hip cues while preserving the same motion and equip
 recordings. Its simplified rig and Constellation shell are offline evidence;
 live masks, blending and Wwise routing are not reproduced. Final in-game mix
-acceptance remains open. See `docs/HELMET_AUDIO_COMPARISON.md`.
+acceptance remains open. See `docs/archive/HELMET_AUDIO_COMPARISON.md`.
 The correction passed 163 core tests and the 15-node generator check. After the
 game closed, the F15/F38 scene document was deployed with a backup, the shared
 runner lock and a matching installed hash. The recordings remain unchanged;

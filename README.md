@@ -133,8 +133,9 @@ Install the Data-root payload as a normal mod. The scene file is
 `OSF/SuitProtocol/suitprotocol.osf.json`.
 
 The native Settings schema is `SFSE/Plugins/OSF/Settings/schemas/osf.suit-protocol.json`.
-OSF Settings owns saved values and bindings. `SFSE/Plugins/SuitProtocol/settings.json`
-contains only load-time profile and fit-catalog options. Deployment preserves
+OSF Settings owns saved values and bindings. Helmet placement is read from
+`SFSE/Plugins/SuitProtocol/profiles.json` and optional fit catalogs from
+`SFSE/Plugins/SuitProtocol/HelmetFits/`; there is no other settings file. Deployment preserves
 an existing `profiles.json`. Use `stowAttachment` for the hip placement, which
 pickup and release also use, plus `handoffHoldMs` and `handoffSettleMs` for the
 overlap and settle after release. The shipped profile repeats the built-in
@@ -148,18 +149,17 @@ The five built-in scenes apply the model correction at every attachment cue.
 Scene IDs and vanilla actor-value IDs are built in.
 See [model alignment](docs/HELMET_MODEL_ALIGNMENT.md) for coverage and limitations.
 
-The current [hip placement candidate](docs/HELMET_HIP_PLACEMENT.md) tucks the
+The current [hip placement candidate](docs/archive/HELMET_HIP_PLACEMENT.md) tucks the
 helmet against the rear-right belt with slight suit overlap. Pickup and release
 meet the same resting pose, and release transfers the actual visible prop pose
 before a small settle. Fresh visual acceptance of this placement and motion
 is pending.
 
-For live fitting, opt into
-`proxy.profilesHotReload` in `settings.json`; it is off by default to avoid
-periodic file reads during play. Matched helmet clones retain the equipped
+Live `profiles.json` reload while fitting helmets is available only in
+test-hook builds; release builds read profiles once at startup. Matched helmet clones retain the equipped
 variant's materials. Distinct unmeasured female meshes, approximate/custom model
 fitting, broader OMOD skin coverage, flashlight intent and first-person
-presentation remain future work. See [female helmet validation](docs/FEMALE_HELMET_VALIDATION.md)
+presentation remain future work. See [female helmet validation](docs/archive/FEMALE_HELMET_VALIDATION.md)
 for the model-selection and stowed-visibility follow-up. Converted animation and
 sound credits are in `THIRD_PARTY.md`.
 

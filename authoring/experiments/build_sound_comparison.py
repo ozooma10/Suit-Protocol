@@ -15,6 +15,10 @@ import wave
 
 import numpy as np
 
+import sys
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # shared authoring/ modules
+
 from af_motion import Calumi, ROOT, Skeleton, add_motion_arguments, prepare_tracks, frame_count
 from asset_io import digest
 
@@ -101,7 +105,7 @@ def main():
         result['clips'].append(entry)
         reports.append(dict(key=key,animationSHA256=digest(path),frames=count,duration=duration,
                             audioSHA256=digest(source) if sound else None,contactFrame=contact))
-    template = (ROOT/'authoring/sound_comparison.html').read_text(encoding='utf-8')
+    template = (ROOT/'authoring/experiments/sound_comparison.html').read_text(encoding='utf-8')
     html = template.replace('__COMPARISON_DATA__',json.dumps(result,separators=(',',':')))
     target = args.output/'comparison.html'
     target.write_text(html,encoding='utf-8')

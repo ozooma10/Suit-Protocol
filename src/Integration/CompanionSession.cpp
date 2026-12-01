@@ -1,11 +1,12 @@
 #include "Integration/CompanionSession.h"
 #include "Integration/PresentationPersistence.h"
 #include "Integration/ActorFrame.h"
+#include "Integration/RuntimeServiceTestHooks.h"
 #include "Core/DiagnosticNames.h"
 
 namespace SuitProtocol
 {
-    CompanionSession::CompanionSession(const Settings& settings, bool verified, HelmetVariation& variation, RE::Actor* actor, bool automatic) :
+    CompanionSession::CompanionSession(const LiveSettings& settings, bool verified, HelmetVariation& variation, RE::Actor* actor, bool automatic) :
         m_runtime(settings, verified, variation, actor), m_protocol(m_runtime, ProtocolConfig{}, Protocol::Actor::Companion),
         m_automatic(automatic)
     {}
@@ -60,11 +61,9 @@ namespace SuitProtocol
             // Stop our scenes first. Late end events are ignored while releasing.
             m_runtime.BeginPresentationRelease();
             m_protocol.Reconcile(TargetFor(*m_runtime.VanillaSealed()));
-#ifdef SUIT_PROTOCOL_TEST_HOOKS
             // Delay completion only; the real native conflict and release policy
-            // still decide whether cleanup is requested. Never ship this gate.
-            if (nowSeconds < m_testCleanupAfter) return;
-#endif
+            // still decide whether cleanup is requested. Compiled out of production.
+            if constexpr (kTestHooks) if (nowSeconds < m_testCleanupAfter) return;
             if (m_runtime.ReleasePresentation()) {
                 m_released = PresentationPersistence::ClearCompanion(ActorFormID(), m_runtime.PresentationEpoch());
                 if (m_released) REX::INFO("[Companion {:08X}] released; vanilla presentation restored", ActorFormID());

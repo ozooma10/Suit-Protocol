@@ -1,7 +1,7 @@
 {
-  // Enable profilesHotReload in settings.json for live authoring edits.
-  // Otherwise placements are read at startup. Invalid edits retain the last
-  // valid values and are reported in the SFSE log.
+  // Placements are read at startup; test-hook builds also reload live edits
+  // about once a second. Invalid edits are reported in the SFSE log and the
+  // last valid values are kept.
   //
   // `default` is the placement every helmet without its own `profiles` entry
   // uses, which on a stock install is every helmet. Entries in `profiles`
@@ -9,7 +9,6 @@
   // the built-in placement; edit them here to tune without rebuilding.
   //
   // position: scene-graph units. rotation: XYZ degrees. scale: (0, 10].
-  // Turn the watcher off with "profilesHotReload": false in settings.json.
   "schema": 1,
   "default": {
     // Pickup and release are authored at this same resting pose. Runtime

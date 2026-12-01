@@ -3,7 +3,7 @@
 Run with Blender 5.1 against the generated authoring scene:
 
     blender -b authoring/local/SuitProtocol_HelmetAuthoring.blend \
-        -P authoring/export_suit_preview_glb.py
+        -P authoring/experiments/export_suit_preview_glb.py
 
 The output GLB embeds vanilla Starfield meshes, so it is written to the gitignored
 authoring/local/ directory and must never be redistributed. Its armature bones are
@@ -19,8 +19,9 @@ import sys
 
 import bpy
 
-AUTHORING_ROOT = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, AUTHORING_ROOT)
+EXPERIMENTS_ROOT = os.path.dirname(os.path.abspath(__file__))
+AUTHORING_ROOT = os.path.dirname(EXPERIMENTS_ROOT)
+sys.path.insert(0, EXPERIMENTS_ROOT)  # build_blender_scene
 
 from build_blender_scene import DEFORM_RIG, starfield_target_name, hierarchy, worn_helmet_meshes  # noqa: E402
 

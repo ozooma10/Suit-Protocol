@@ -13,7 +13,7 @@ Implementation follow-up (2026-10-23): Heller equip remains implemented. The
 experimental NoHelmet01 side carry and left-hand gesture were removed after
 in-game review: eliminating the forearm twist left the arm too far from the
 body. All held pauses now use the original helmet hold. See
-[motion variations](MOTION_VARIATIONS.md). The survey below records the original
+[motion variations](../MOTION_VARIATIONS.md). The survey below records the original
 candidate assessment, not the current implementation plan.
 
 ## What was inspected
@@ -69,10 +69,10 @@ partner-oriented interpretation.
 
 Useful previews:
 
-- [Heller equip and opening-cinematic windows](../build/vanilla-motion-survey-20261022/survey-1.png)
-- [Carry poses and bareheaded gestures](../build/vanilla-motion-survey-20261022/survey-6.png)
-- [Both actors during backpack adjustments](../build/vanilla-motion-survey-20261022/paired-backpack-context.png)
-- [Tighter backpack adjustment search windows](../build/vanilla-motion-survey-20261022/survey-8.png)
+- Heller equip and opening-cinematic windows (`build/vanilla-motion-survey-20261022/survey-1.png`)
+- Carry poses and bareheaded gestures (`build/vanilla-motion-survey-20261022/survey-6.png`)
+- Both actors during backpack adjustments (`build/vanilla-motion-survey-20261022/paired-backpack-context.png`)
+- Tighter backpack adjustment search windows (`build/vanilla-motion-survey-20261022/survey-8.png`)
 
 The previews show skeletons and carrier origins, not helmet meshes. Their
 cameras follow COM for readability; they do not demonstrate stationary playback.

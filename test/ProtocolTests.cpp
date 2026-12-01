@@ -2057,14 +2057,7 @@ namespace
         CHECK(document["roles"] == nlohmann::json::array({
             { { "name", "player" }, { "mask", "upperBody" } } }));
         CHECK(SceneRoutes().size() == HelmetScenes::All.size());
-        std::string settingsText;
-        CHECK(ReadFileText(
-            root / "dist" / "SFSE" / "Plugins" / "SuitProtocol" /
-                "settings.json",
-            settingsText));
-        const auto settings = nlohmann::json::parse(settingsText, nullptr, true, true);
         CHECK(!document.contains("routes"));
-        CHECK(!settings["integration"].contains("helmetRoute"));
         const auto& sceneIDs = HelmetScenes::All;
         std::size_t maskedHoldCount = 0;
         for (std::size_t index = 0; index < SceneRoutes().size(); ++index) {
@@ -2840,23 +2833,12 @@ namespace
         CHECK(error.find("duplicate") != std::string::npos);
     }
 
-    // Player preferences belong to OSF Settings; the file contains load-time options.
-    TEST(TestShippedSettingsFileIsLoadTimeOnly)
+    // Player preferences belong to OSF Settings; no load-time settings file ships.
+    TEST(TestNoLoadTimeSettingsFileShips)
     {
         const auto root = FindProjectRoot();
         CHECK(!root.empty());
-
-        std::string text;
-        CHECK(ReadFileText(
-            root / "dist" / "SFSE" / "Plugins" / "SuitProtocol" / "settings.json", text));
-
-        // Same flags LoadSettings uses: the shipped file carries // comments.
-        const auto document = nlohmann::json::parse(text, nullptr, true, true);
-
-        CHECK(document["proxy"]["profilesFile"] ==
-            "Data/SFSE/Plugins/SuitProtocol/profiles.json");
-        CHECK(document["proxy"]["profilesHotReload"] == false);
-        CHECK(!document.contains("integration"));
+        CHECK(!std::filesystem::exists(root / "dist" / "SFSE" / "Plugins" / "SuitProtocol" / "settings.json"));
     }
 
     const nlohmann::json& ReadSettingsSchema()

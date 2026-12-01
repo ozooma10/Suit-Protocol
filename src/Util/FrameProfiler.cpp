@@ -12,11 +12,8 @@ namespace SuitProtocol
             "policyObservation", "protocolTick", "hairMaintenance", "proxyClone", "proxyTargetLookup", "proxyAttach",
             "proxyDetach", "sceneStart", "sceneStop", "profilesPoll", "hairLookup", "hairSnapshot", "hairMatch", "hairUpdate",
             "proxyCloneNative", "proxyAttachNative", "proxyDetachNative", "helmetInventoryScan", "proxyTransformUpdate",
-            "departureScan", "ownedRigSync"
-#ifdef SUIT_PROTOCOL_TEST_HOOKS
-            , "presentationRead", "environmentIdentity", "conditionEvaluation", "companionTick",
-            "protocolLockWait", "commandLockWait", "initialization"
-#endif
+            "departureScan", "ownedRigSync", "presentationRead", "environmentIdentity", "conditionEvaluation",
+            "companionTick", "protocolLockWait", "commandLockWait", "initialization"
         };
         static_assert(kZoneNames.size() == static_cast<std::size_t>(PerfZone::Count));
 

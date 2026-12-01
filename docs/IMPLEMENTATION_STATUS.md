@@ -10,7 +10,7 @@ locally. It contains 24 files and is 727,988 bytes. Its SHA-256 is
 All 23 files other than the README match the clean Cydonia test installation
 byte-for-byte, including the native DLL, four compiled scripts and scene data.
 The packaged README now contains installation instructions and links to the
-license and notices bundled alongside it. [File hashes](../build/final-release-0.2.0/verification.json)
+license and notices bundled alongside it. File hashes (`build/final-release-0.2.0/verification.json`)
 
 The regular MO2 installation now contains the same doorway-fix DLL that passed
 five Cydonia round trips with Sarah. Its SHA-256 is
@@ -18,7 +18,7 @@ five Cydonia round trips with Sarah. Its SHA-256 is
 The installer verified 23 files byte-for-byte against the ZIP, retained the local
 `profiles.json` with the same placement values, and refreshed the matching debug
 symbols. The previous DLL, scripts and symbols are in the deployment backup.
-[Deployment receipt](../build/local-deployment/20261130-doorway-fix/receipt.json)
+Deployment receipt (`build/local-deployment/20261130-doorway-fix/receipt.json`)
 
 On November 30 the maintainer confirmed that the three game-derived helmet
 motion clips and three edited foley WAVs in the staged 0.2.0 ZIP can ship
@@ -44,7 +44,7 @@ the packaged Suit Protocol DLL with OSF Animation 2.0.0.0 on Starfield
 1.16.244.0. It connected to Engine Services 5.0 and Scene API 3.0 and
 initialized in Automatic mode with companion animation enabled. Deployment
 preserved the existing tuned profile, whose parsed placement values match the
-packaged defaults, and backed up the changed files. [Deployment receipt](../build/local-deployment/20261130-doorway-playtest/receipt.json)
+packaged defaults, and backed up the changed files. Deployment receipt (`build/local-deployment/20261130-doorway-playtest/receipt.json`)
 
 The [November 30 local playtest ZIP](<../packaging/out/Suit Protocol v0.2.0-playtest-20261130.zip>)
 passed 156 native tests, 29 Python tests, the offline PowerShell harness and
@@ -63,7 +63,7 @@ equip and removal cycles with a visible hip helmet at the end. It used loose
 equip audio. The candidate plays those two events from the game's sound bank.
 The October 28 face-clearance experiment stayed out of the candidate after a
 worse visual review and an interrupted in-game retry. [October recording and
-evidence](HELMET_AUDIO_COMPARISON.md) · [Clearance review receipt](../build/helmet-face-clearance-v3-20261028/review-status.json)
+evidence](HELMET_AUDIO_COMPARISON.md) · Clearance review receipt (`build/helmet-face-clearance-v3-20261028/review-status.json`)
 
 The November 30 Cydonia test used a scripted 3 m player approach inside the
 city. The game handled both load doors and Sarah followed through them as the
@@ -73,12 +73,12 @@ the door opened onto Mars. Back inside, Sarah started removing her helmet
 2.008 seconds after the player. Both settled unsealed. The return camera gave
 little coverage of Sarah's final transfer to her hip. The video combines the
 second departure and first return from the same disposable session. [Doorway
-video](<../build/doorway-playtest-20261130/review/Doorway with Sarah.mp4>) · [Outbound result](../build/doorway-playtest-20261130/session/artifacts/20261130-213524-341-SuitCompanion/164454939-doorway-Out.json) · [Return result](../build/doorway-playtest-20261130/session/artifacts/20261130-213524-341-SuitCompanion/164223575-doorway-Back.json)
+video](<../build/doorway-playtest-20261130/review/Doorway with Sarah.mp4>) · Outbound result (`build/doorway-playtest-20261130/session/artifacts/20261130-213524-341-SuitCompanion/164454939-doorway-Out.json`) · Return result (`build/doorway-playtest-20261130/session/artifacts/20261130-213524-341-SuitCompanion/164223575-doorway-Back.json`)
 
 Later on November 30 a fresh MO2 profile loaded all 24 files directly from the
 same ZIP. Each installed file matched its archive entry, including the default
 fit profile. The game loaded OSF Animation 2.0 and the published OSF Settings
-1.1.2 with Suit Protocol's defaults. [Clean-install receipt](../build/clean-sarah-20261130/session/artifacts/20261130-222159-029-SuitCompanion/clean-install.json)
+1.1.2 with Suit Protocol's defaults. Clean-install receipt (`build/clean-sarah-20261130/session/artifacts/20261130-222159-029-SuitCompanion/clean-install.json`)
 
 On a continuous keyboard walk toward the Cydonia exit, the player and Sarah
 both finished sealing before activation. A stop-start approach also tested
@@ -92,14 +92,14 @@ On a separate return the player drew the equipped Eon about 3.8 seconds into
 removal. The active scene ended, the player's hair was visible, and one helmet
 settled on the hip. Sarah's overlapping removal stopped before her helmet
 came off. Her fallback counter then increased by one and her final dump showed
-the helmet on her hip. [Draw footage](<../build/clean-sarah-20261130/review/Drawing the Eon during removal.mp4>) · [Actor observations](../build/clean-sarah-20261130/session/artifacts/20261130-222159-029-SuitCompanion/173237031-doorway-Interrupt-observations.jsonl)
+the helmet on her hip. [Draw footage](<../build/clean-sarah-20261130/review/Drawing the Eon during removal.mp4>) · Actor observations (`build/clean-sarah-20261130/session/artifacts/20261130-222159-029-SuitCompanion/173237031-doorway-Interrupt-observations.jsonl`)
 
 The first clean-profile build exposed a player phase bug on exterior arrival.
 On one departure the strict check timed out after 40 seconds with the phase
 still `RECONCILING`. The stable, desired and visible states all read `SEALED`,
 and the next indoor removal worked. A separate departure reached `SEALED` in
 all four fields. Physical controller input, close side and rear clearance,
-and a listening check for the native equip cues remain open. [Exterior timeout](../build/clean-sarah-20261130/session/artifacts/20261130-222159-029-SuitCompanion/172905995-doorway-Out.json) · [Settled exterior result](../build/clean-sarah-20261130/session/artifacts/20261130-222159-029-SuitCompanion/173210890-doorway-Out.json) · [Acceptance checklist](ACCEPTANCE.md)
+and a listening check for the native equip cues remain open. Exterior timeout (`build/clean-sarah-20261130/session/artifacts/20261130-222159-029-SuitCompanion/172905995-doorway-Out.json`) · Settled exterior result (`build/clean-sarah-20261130/session/artifacts/20261130-222159-029-SuitCompanion/173210890-doorway-Out.json`) · [Acceptance checklist](ACCEPTANCE.md)
 
 On November 30 both public Animation download pages listed 1.4.0.
 [Animation releases](https://github.com/ozooma10/osf-animation/releases) · [Nexus listing](https://www.nexusmods.com/starfield/mods/17457)
@@ -118,7 +118,7 @@ passed all 158 native tests, 29 Python tests and the offline harness. All 24
 installed entries matched the ZIP in a fresh MO2 profile running Starfield
 1.16.244.0, OSF Animation 2.0 and the published OSF Settings 1.1.2.
 ZIP SHA-256 is `ec821567c68968dc2bf630eb58a3089063b172a53b9fde4bacf92aeae8f6e793`.
-[Installation receipt](../build/doorway-fix-20261130/session/artifacts/20261130-225309-211-SuitCompanion/clean-install.json)
+Installation receipt (`build/doorway-fix-20261130/session/artifacts/20261130-225309-211-SuitCompanion/clean-install.json`)
 
 Five consecutive Cydonia round trips passed. On each departure both actors
 sealed before the door and remained sealed on Mars. All 18 checks over a
@@ -128,7 +128,7 @@ on one return only. The native regression test forces a loading tick on a
 pre-sealed departure and reproduces the old failure. A preliminary walk
 stopped 3.55 m from the door, outside the 3 m trigger. On that pass both
 actors sealed after arrival.
-[Exterior samples](../build/doorway-fix-20261130/session/artifacts/20261130-225309-211-SuitCompanion/175715596-exterior-stability.json) · [Departure footage](<../build/doorway-fix-20261130/review/Cydonia departure.mp4>)
+Exterior samples (`build/doorway-fix-20261130/session/artifacts/20261130-225309-211-SuitCompanion/175715596-exterior-stability.json`) · [Departure footage](<../build/doorway-fix-20261130/review/Cydonia departure.mp4>)
 
 On the filmed return Sarah lifted the helmet off her head and stowed it on
 her hip. On a separate return the player drew the equipped Eon during active
@@ -136,7 +136,7 @@ removal. The player settled unsealed with no pending request or held helmet,
 and Sarah finished stowing hers. The game exited normally and MO2 returned
 to the Default profile. The original save, co-save and preferences matched
 their pre-test hashes.
-[Sarah's return](<../build/doorway-fix-20261130/review/Sarah returning to Cydonia.mp4>) · [Weapon draw](../build/doorway-fix-20261130/session/artifacts/20261130-225309-211-SuitCompanion/180043027-doorway-Interrupt.json)
+[Sarah's return](<../build/doorway-fix-20261130/review/Sarah returning to Cydonia.mp4>) · Weapon draw (`build/doorway-fix-20261130/session/artifacts/20261130-225309-211-SuitCompanion/180043027-doorway-Interrupt.json`)
 
 ## Implemented behavior
 
@@ -167,21 +167,21 @@ including the tuned profile and unrelated preview assets, were preserved.
 Overwritten files were backed up. The deployment uses the exact verified
 `build/local-20261020` candidate after preflight detected that XMake's shared
 active output directory had changed to `build/revival`.
-[Deployment receipt](../build/local-deployment/20261022-simple-settings/receipt.json).
+Deployment receipt (`build/local-deployment/20261022-simple-settings/receipt.json`).
 Fresh in-game checks verified the five-control menu, mode/companion/hip changes,
 both hotkeys, automatic follower lifecycle and save/load, the exposure guard,
 five-second instant fallback, and animated recovery after holstering. Earlier
 test setup/assertion failures remain recorded; component continuations passed,
 but the corrected combined runner was not rerun end to end. A fresh real-door
 departure check was not performed before the user's wrap-up request. See the
-[settings audit](SETTINGS_AUDIT.md#in-game-checks-2026-10-22) for exact evidence
+[settings audit](archive/SETTINGS_AUDIT.md#in-game-checks-2026-10-22) for exact evidence
 and limits. The game was closed normally, temporary MO2 state was cleaned up,
 and original keybindings and the Default profile were restored.
 
 The mod is unreleased. Settings migration, retired-key handling, old animation
 aliases, old profile parsing, obsolete companion save readers, compatibility-only
 Papyrus natives, and deployment migration lists have been removed. See the
-[settings audit](SETTINGS_AUDIT.md) for scope and current formats.
+[settings audit](archive/SETTINGS_AUDIT.md) for scope and current formats.
 
 ## Cleanup and validation
 
@@ -208,11 +208,11 @@ selection and guaranteed lease disposal.
   samples of removal, reseat, countermand, stow and repeated holds. All five base
   routes were exercised. The additional automatic follower run was stopped at
   user request; its partial results are not a completed scenario pass. Exact
-  payloads, retained failures and visual limits: [cleanup validation](CLEANUP_VALIDATION.md).
+  payloads, retained failures and visual limits: [cleanup validation](archive/CLEANUP_VALIDATION.md).
 
 ## Earlier runtime evidence
 
-Start with [cleanup validation](CLEANUP_VALIDATION.md) for the completed runtime
+Start with [cleanup validation](archive/CLEANUP_VALIDATION.md) for the completed runtime
 fitting, reattachment, player/companion isolation, interruption and save/load checks,
 and [acceptance](ACCEPTANCE.md) for the remaining gates.
 Natural walking/controller feel, continuous motion/audio, broader equipment,
@@ -220,10 +220,10 @@ ship/station layouts and natural long loads remain separate checks.
 
 | Topic | Source contract and recorded evidence |
 |---|---|
-| Companion | [Implementation](COMPANION_IMPLEMENTATION.md), [native apparel](COMPANION_APPAREL.md), [accepted and rejected runs](COMPANION_VALIDATION.md) |
-| Helmet geometry | [Model alignment](HELMET_MODEL_ALIGNMENT.md), [survey](HELMET_FIT_SURVEY.md), [appearance](HELMET_APPEARANCE.md), [female validation](FEMALE_HELMET_VALIDATION.md) |
-| Departure | [Sealing](DEPARTURE_SEALING.md), [wall/pass-by evidence](DEPARTURE_VALIDATION.md), [commitment](COMMITMENT.md) |
-| Travel and motion | [Airlocks](AIRLOCK_CYCLES.md), [ship exits and recovery](SHIP_EXIT_CHECKS.md), [sampled production motion](MOTION_VALIDATION.md) |
+| Companion | [Implementation](COMPANION_IMPLEMENTATION.md), [native apparel](COMPANION_APPAREL.md), [accepted and rejected runs](archive/COMPANION_VALIDATION.md) |
+| Helmet geometry | [Model alignment](HELMET_MODEL_ALIGNMENT.md), [survey](archive/HELMET_FIT_SURVEY.md), [appearance](HELMET_APPEARANCE.md), [female validation](archive/FEMALE_HELMET_VALIDATION.md) |
+| Departure | [Sealing](DEPARTURE_SEALING.md), [wall/pass-by evidence](archive/DEPARTURE_VALIDATION.md), [commitment](COMMITMENT.md) |
+| Travel and motion | [Airlocks](AIRLOCK_CYCLES.md), [ship exits and recovery](archive/SHIP_EXIT_CHECKS.md), [sampled production motion](archive/MOTION_VALIDATION.md) |
 | Tooling | [Game scenarios](../test/game/README.md), [authoring](../authoring/README.md), [packaging](../packaging/README.md) |
 
 Older test counts, hashes and installed-profile state describe their named

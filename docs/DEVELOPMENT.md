@@ -93,9 +93,14 @@ motion or use an instant fallback, including with Instant style. Once the fade
 ends, the destination policy can cancel the old request or begin a fresh bounded
 wait. Ordinary weapon and scene deferrals still use the built-in timeout.
 
-Profile hot reload is an authoring option, disabled by default. Set
-`proxy.profilesHotReload` in `settings.json` to true only while fitting helmets;
-normal play performs no periodic profile-file reads.
+Profile hot reload exists only in test-hook builds, where `profiles.json` is
+re-read about once a second; release builds perform no periodic profile-file
+reads. The profile and fit-catalog paths are fixed under
+`Data/SFSE/Plugins/SuitProtocol/`; there is no load-time settings file.
+
+Test-hook code lives in `RuntimeServiceTestHooks.*`. Production files call
+every hook point unconditionally; production builds link the no-op stubs in
+that file's `#else` branch, and `FrameProfiler::TestScope` records nothing.
 
 The process-lifetime service retains Settings and Animation subscriptions.
 WorldReset only advances the command epoch and marks state invalid in its
@@ -228,7 +233,7 @@ With `suit_test_hooks=y`, the existing profiler also records fixed-storage laten
 histograms (percentile upper bounds), native condition/identity/companion detail,
 lock waits, command batch sizes and departure scan/base-acquisition counts.
 These additions are absent with the required production configuration `n`.
-See [the measured performance pass](PERFORMANCE_OPTIMIZATION.md) for evidence,
+See [the measured performance pass](archive/PERFORMANCE_OPTIMIZATION.md) for evidence,
 measurement boundaries and deployment identities.
 
 `DebugDumpPerf` also reports `departureScan` and `ownedRigSync` detail zones.

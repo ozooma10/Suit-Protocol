@@ -12,8 +12,8 @@ import bpy
 import numpy as np
 from mathutils import Matrix, Vector
 
-ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / 'authoring'))
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(Path(__file__).resolve().parent))  # helmet_clearance_geometry
 from helmet_clearance_geometry import HeadShell, skin
 
 argv = sys.argv[sys.argv.index('--') + 1:]

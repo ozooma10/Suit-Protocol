@@ -48,7 +48,7 @@ namespace SuitProtocol
         ProxyTransformUpdate,
         DepartureScan,
         OwnedRigSync,
-#ifdef SUIT_PROTOCOL_TEST_HOOKS
+        // Recorded only by test-hook builds (TestScope).
         PresentationRead,
         EnvironmentIdentity,
         ConditionEvaluation,
@@ -56,7 +56,6 @@ namespace SuitProtocol
         ProtocolLockWait,
         CommandLockWait,
         Initialization,
-#endif
         Count
     };
 
@@ -91,6 +90,14 @@ namespace SuitProtocol
             std::chrono::steady_clock::time_point m_start;
         };
 
+        // Extra private-fixture timing: a Scope in test-hook builds, nothing in
+        // production, so production call sites need no #ifdef.
+#ifdef SUIT_PROTOCOL_TEST_HOOKS
+        using TestScope = Scope;
+#else
+        struct TestScope { explicit TestScope(PerfZone) {} };
+#endif
+
         class ZoneDelta
         {
         public:
@@ -124,12 +131,19 @@ namespace SuitProtocol
         std::uint64_t Frames() const { return m_frames; }
         std::uint64_t Spikes() const { return m_spikes; }
         double WorstFrameMs() const { return m_worstFrameTotalMs; }
+        // Test-hook counters; no-ops in production builds.
+        void CountDepartureScan([[maybe_unused]] std::uint64_t references, [[maybe_unused]] std::uint64_t bases)
+        {
 #ifdef SUIT_PROTOCOL_TEST_HOOKS
-        void CountDepartureScan(std::uint64_t references, std::uint64_t bases)
-        { m_scanReferences += references; m_scanBases += bases; m_maxScanReferences = std::max(m_maxScanReferences, references); }
-        void CountCommands(std::uint64_t size)
-        { m_commands += size; m_maxCommands = std::max(m_maxCommands, size); }
+            m_scanReferences += references; m_scanBases += bases; m_maxScanReferences = std::max(m_maxScanReferences, references);
 #endif
+        }
+        void CountCommands([[maybe_unused]] std::uint64_t size)
+        {
+#ifdef SUIT_PROTOCOL_TEST_HOOKS
+            m_commands += size; m_maxCommands = std::max(m_maxCommands, size);
+#endif
+        }
 
         // One line: the last-ended frame's total and every nonzero zone.
         std::string FormatLastFrame() const { return FormatFrame(m_lastFrameZoneMs, m_lastFrameTotalMs); }

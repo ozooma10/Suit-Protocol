@@ -6,7 +6,7 @@ then run `Run-Performance.ps1 -Label <label>` (20-second idle windows, three
 two-actor cycles). Both production and private test-hook DLLs can be measured;
 additional distributions and counts require the latter. Keep configuration,
 content, scene, resolution and warm-up matched; scene calls and native state
-must actually complete. See [performance evidence](../../docs/PERFORMANCE_OPTIMIZATION.md).
+must actually complete. See [performance evidence](../../docs/archive/PERFORMANCE_OPTIMIZATION.md).
 `Run-DepartureEligibility.ps1` adds live distance, lock/unlock and disable/enable
 checks in the private Cydonia fixture. It restores the initially unlocked,
 enabled door and original player position even on a failed assertion.
@@ -49,7 +49,7 @@ uses a real force-hide suit actor value conflict and a private cleanup-completio
 delay; the same follower must remain suppressed after the roster returns.
 Timing hooks reset on load and never ship in a production build. All five
 checks passed in `20261022-011237-763-SuitCompanion` (October 21 local time);
-see the recovery evidence in `docs/SHIP_EXIT_CHECKS.md`. This qualifies injected
+see the recovery evidence in `docs/archive/SHIP_EXIT_CHECKS.md`. This qualifies injected
 fault timing and native state, not physical input or natural loading duration.
 
 `Run-CockpitExit.ps1 -Seat <observed pilot-seat ID> -Companion` extends the
@@ -127,7 +127,7 @@ hatch. From inside, read `DepartureDump` and pass its interior hatch ID to
 hatch coordinates before moving, then checks idle/pass-by, camera-away approach,
 actual exit and return. It requires the exposed landing-site fixture and isolates
 the player by disabling Sarah during setup. It does not exercise cockpit menu
-travel or arbitrary ship layouts. See [ship checks](../../docs/SHIP_EXIT_CHECKS.md).
+travel or arbitrary ship layouts. See [ship checks](../../docs/archive/SHIP_EXIT_CHECKS.md).
 
 For cockpit checks, configure and build with
 `xmake f -c -m releasedbg -o build/local-20261020 --suit_test_hooks=y`, then
@@ -145,7 +145,7 @@ scene, and return/removal. Test natives are absent from the normal build; reset
 builds. These tests do not exercise a physical keyboard/controller button.
 
 The 2026-10-21 departure wall/pass-by/no-aim background checks **passed**; see
-[the evidence and limits](../../docs/DEPARTURE_VALIDATION.md).
+[the evidence and limits](../../docs/archive/DEPARTURE_VALIDATION.md).
 `Run-DepartureApproach.ps1 -Check Control|PassBy|Wall|All` uses a private automatic
 fixture already positioned in Cydonia. `SuitProtocolApproachProbe.psc` provides
 the geometric ray probe, a solid divider, and a cached-coordinate trajectory.
@@ -360,7 +360,7 @@ window. It temporarily binds the hold action and records a controls backup
 manifest in the run directory. After stopping the game normally, restore that
 manifest's original `ControlMap_Custom.txt` bytes and verify its SHA-256; do not
 restore while the game is running. The 2026-10-22 component checks and retained
-failed attempts are recorded in [the settings audit](../../docs/SETTINGS_AUDIT.md).
+failed attempts are recorded in [the settings audit](../../docs/archive/SETTINGS_AUDIT.md).
 
 `Run-CompanionLifecycle.ps1` extends the automatic fixture with real actor-3D
 unloading (Sarah moves to a distant cell while retaining her follower role),

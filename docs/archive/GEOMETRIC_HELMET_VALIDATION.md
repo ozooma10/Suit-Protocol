@@ -13,7 +13,7 @@ deduplicates seam vertices, tries multiple rigid orientations, and validates
 untrimmed shell distances, reverse coverage, each rigid accessory and competing
 poses before emitting a correction. It never rescales or deforms the prop.
 The exact path still requires at most 0.1 mm error. See
-[the acceptance gates](MODDED_HELMETS.md#acceptance-and-cache-behavior).
+[the acceptance gates](../MODDED_HELMETS.md#acceptance-and-cache-behavior).
 
 This handles the published mod's independent vertex layouts and differently
 split pieces. Its ground shell has 20,822 vertices; the worn shell has 21,154,

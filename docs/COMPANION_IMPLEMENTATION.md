@@ -6,7 +6,7 @@ Automatic mode enables one active human companion with a fitted helmet when
 mode selections stay Manual. The companion uses its own native breathable/hazard
 conditions, independently of the player's preference and environment overrides.
 
-[Recorded Sarah/player retests](COMPANION_VALIDATION.md) cover state isolation,
+[Recorded Sarah/player retests](archive/COMPANION_VALIDATION.md) cover state isolation,
 recovery and sampled handoffs on their named builds. The runtime fitting cleanup
 requires fresh live checks; see [current status](IMPLEMENTATION_STATUS.md).
 
@@ -137,10 +137,10 @@ and `Run-CompanionRecovery.ps1` provide the corresponding private-fixture checks
 All game scenarios share [Harness.ps1](../test/game/Harness.ps1); preparation
 requirements and commands are in [the game test guide](../test/game/README.md).
 
-[Companion validation](COMPANION_VALIDATION.md) indexes retained accepted and
+[Companion validation](archive/COMPANION_VALIDATION.md) indexes retained accepted and
 rejected runs without treating their older DLLs as current acceptance.
 [Native apparel refresh](COMPANION_APPAREL.md) documents the guarded handoff.
-[Departure sealing](DEPARTURE_SEALING.md) and [ship exit checks](SHIP_EXIT_CHECKS.md)
+[Departure sealing](DEPARTURE_SEALING.md) and [ship exit checks](archive/SHIP_EXIT_CHECKS.md)
 cover shared intent, travel and recovery. Natural controller/movement feel,
 continuous motion, broader equipment/layout coverage and natural long loads
 remain unqualified. Companion sounds are listener-relative; spatial audio is

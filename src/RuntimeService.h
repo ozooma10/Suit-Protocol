@@ -1,6 +1,6 @@
 #pragma once
 
-#include "Config.h"
+#include "Core/LiveSettings.h"
 #include "Core/DoorTransit.h"
 #include "Core/DepartureIntent.h"
 #include "Core/AirlockCycle.h"
@@ -14,10 +14,7 @@
 #include "Core/VanillaPresentation.h"
 #include "Integration/StarfieldRuntime.h"
 #include "Integration/CompanionSession.h"
-
-#ifdef SUIT_PROTOCOL_TEST_HOOKS
 #include "Integration/RuntimeServiceTestHooks.h"
-#endif
 
 #include <atomic>
 #include <mutex>
@@ -67,14 +64,12 @@ namespace SuitProtocol
         { Enqueue(DepartureReport{ token, cell, door, accessible }); }
         void QueueAirlockReport(std::int32_t token, std::uint32_t cell, AirlockSnapshot sample)
         { Enqueue(AirlockReport{ token, cell, sample }); }
-#ifdef SUIT_PROTOCOL_TEST_HOOKS
+        // Private-fixture commands; only test-hook builds bind natives that call these.
         void QueueCockpitTest(int action);
         void QueueFollowerDelayTest(float seconds);
         void QueueCleanupDelayTest(float seconds);
         void QueueDepartureRaceTest(int action);
         void QueueApproachTest(float x0, float y0, float x1, float y1, float z, float seconds);
-
-#endif
 
         RE::BSEventNotifyControl ProcessEvent(const RE::TakeoffMenu_ExitShip&, RE::BSTEventSource<RE::TakeoffMenu_ExitShip>*) override;
 
@@ -91,21 +86,17 @@ namespace SuitProtocol
         struct FollowerReport { std::int32_t token; std::uint32_t actorID; FollowerState state; };
         struct ActivationCommand { std::uint32_t formID; };
         struct CockpitExitCommand { CockpitDeparture sample; double receivedAt; };
-#ifdef SUIT_PROTOCOL_TEST_HOOKS
         using CockpitTestCommand = RuntimeServiceTestHooks::CockpitTestCommand;
         using FollowerDelayTestCommand = RuntimeServiceTestHooks::FollowerDelayTestCommand;
         using CleanupDelayTestCommand = RuntimeServiceTestHooks::CleanupDelayTestCommand;
         using DepartureRaceTestCommand = RuntimeServiceTestHooks::DepartureRaceTestCommand;
         using ApproachTestCommand = RuntimeServiceTestHooks::ApproachTestCommand;
-#endif
         struct DepartureReport { std::int32_t token; std::uint32_t cell, door; bool accessible; };
         struct AirlockReport { std::int32_t token; std::uint32_t cell; AirlockSnapshot sample; };
         struct ReconcileCommand { ReconcileOrigin origin; };
         using Command = std::variant<Request, EnvironmentCommand, ApplySettingsCommand, EquipmentCommand,
             ActivationCommand, DepartureReport, AirlockReport, ReconcileCommand, CompanionCommand, FollowerReport,
-#ifdef SUIT_PROTOCOL_TEST_HOOKS
             CockpitTestCommand, FollowerDelayTestCommand, CleanupDelayTestCommand, ApproachTestCommand, DepartureRaceTestCommand,
-#endif
             CockpitExitCommand, Action>;
         struct CommandEnvelope
         {
@@ -135,13 +126,12 @@ namespace SuitProtocol
         void Handle(FollowerReport& value, const CommandContext& context);
         void Handle(ActivationCommand& value, const CommandContext& context);
         void Handle(CockpitExitCommand& value, const CommandContext& context);
-#ifdef SUIT_PROTOCOL_TEST_HOOKS
+        // Test-hook handlers; production builds link no-op stubs.
         void Handle(FollowerDelayTestCommand& value, const CommandContext& context);
         void Handle(CleanupDelayTestCommand& value, const CommandContext& context);
         void Handle(DepartureRaceTestCommand& value, const CommandContext& context);
         void Handle(ApproachTestCommand& value, const CommandContext& context);
         void Handle(CockpitTestCommand& value, const CommandContext& context);
-#endif
         void Handle(DepartureReport& value, const CommandContext& context);
         void Handle(AirlockReport& value, const CommandContext& context);
         void Handle(EnvironmentCommand& value, const CommandContext& context);
@@ -196,20 +186,19 @@ namespace SuitProtocol
 
         // Frame-drain side. Recursive: scene callbacks re-enter during scene start/stop.
         mutable std::recursive_mutex m_protocolLock;
-        Settings m_settings;
+        LiveSettings m_settings;
         HelmetVariation m_variation;
         std::unique_ptr<StarfieldRuntime> m_runtime;
         std::unique_ptr<Protocol> m_protocol;
         std::unique_ptr<CompanionSession> m_companion;
         std::uint16_t m_companionLookupCountdown{};
         FollowerDiscovery m_followers;
-#ifdef SUIT_PROTOCOL_TEST_HOOKS
+        // Fixture state and hook points; inert stubs in production builds.
         using ApproachTestPath = RuntimeServiceTestHooks::ApproachTestPath;
         RuntimeServiceTestHooks m_testHooks;
         void TickApproachTest(double now, bool loading);
-        void TickDepartureRaceTest(double now, bool loading);
+        void TickDepartureRaceTest(bool loading);
         bool InjectDepartureRace(DepartureReport& value, double nowSeconds);
-#endif
         CompanionStagger m_companionStagger;
         std::uint32_t m_lastFollowerTarget{};
         std::uint32_t m_suppressedCompanion{};

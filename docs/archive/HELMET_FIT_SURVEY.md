@@ -97,7 +97,7 @@ separate model/scale policy and should be excluded from an adult placement table
 
 ## Reproduction and local evidence
 
-See the [authoring instructions](../authoring/README.md#preparing-the-installed-base-game).
+See the [authoring instructions](../../authoring/README.md#preparing-the-installed-base-game).
 The preparation helper extracted 52 NIFs and 170 LOD0 meshes (222 files, about
 34.9 MB), using base mesh archives followed by `MeshesPatch`. Every extracted
 file was checked against its recorded SHA-256.

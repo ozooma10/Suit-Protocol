@@ -4,8 +4,8 @@ Fresh fitting and lifecycle results for the 2026-10-22 cleanup are recorded in
 [cleanup validation](CLEANUP_VALIDATION.md), including the interrupted automatic
 follow-up and remaining coverage. The table below retains earlier builds' results.
 Current behavior is documented in
-[companion implementation](COMPANION_IMPLEMENTATION.md); current validation and
-remaining work are in [implementation status](IMPLEMENTATION_STATUS.md).
+[companion implementation](../COMPANION_IMPLEMENTATION.md); current validation and
+remaining work are in [implementation status](../IMPLEMENTATION_STATUS.md).
 
 All run paths below are beneath `build/companion-acceptance/artifacts/`. Fixture
 saves and sidecars were copied; accepted runs checked the originals' hashes.
@@ -31,7 +31,7 @@ The approximately 350 ms sampling interval leaves intervening frames unqualified
 
 - `20261021-011026-794-SuitCompanion`: full-outfit refresh removed handoff
   overlap but later rendered Sarah without her suit. State tests passed; visual
-  review failed. This is why [apparel refresh](COMPANION_APPAREL.md) only expedites
+  review failed. This is why [apparel refresh](../COMPANION_APPAREL.md) only expedites
   mask changes within `0x12` and leaves broader outfit transitions to vanilla.
 - `20261021-025727-254-SuitCompanion`: `Disable` was an invalid unload stimulus
   because it changed follower selection. A real door load then exposed stale

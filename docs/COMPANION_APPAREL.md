@@ -46,7 +46,7 @@ repository's `build/companion-acceptance/native-apparel-*.txt`.
 ## Evidence and limits
 
 The seven-group Sarah/Constellation handoff run and the rejected full-outfit
-candidate are indexed in [companion validation](COMPANION_VALIDATION.md).
+candidate are indexed in [companion validation](archive/COMPANION_VALIDATION.md).
 Static evidence establishes the guarded compute/store/apply sequence; it does
 not qualify all equipment or every rendered frame.
 
