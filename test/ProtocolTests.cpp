@@ -393,7 +393,7 @@ namespace
     VanillaEdge ObserveVanilla(VanillaPresentationObserver& vanilla,
         Protocol& protocol, FakeRuntime& runtime)
     {
-        return vanilla.Observe(protocol, runtime, AnimationStyle::Adaptive,
+        return vanilla.Observe(protocol, runtime,
             runtime.VisualSealed() ? TargetState::Sealed : TargetState::Unsealed);
     }
 
@@ -951,7 +951,7 @@ namespace
             Protocol protocol{ runtime, ProtocolConfig{ .safeDwellSeconds = 0.0, .transitionCooldownSeconds = 0.0 } };
             VanillaPresentationObserver vanilla;
             protocol.Reconcile(TargetState::Unsealed);
-            vanilla.Observe(protocol, runtime, AnimationStyle::Full, TargetState::Unsealed);
+            vanilla.Observe(protocol, runtime, TargetState::Unsealed);
             protocol.Submit({ .target = TargetState::Sealed, .reason = RequestReason::AnticipatedExposure,
                 .priority = Priority::MediumHigh });
             protocol.Tick(Ctx(1.0));
@@ -964,7 +964,7 @@ namespace
             const auto events = runtime.events;
             protocol.CancelAnticipatedExposure();
             protocol.CancelAnticipatedExposure(); // Repeated withdrawal is harmless.
-            CHECK(vanilla.Observe(protocol, runtime, AnimationStyle::Full, TargetState::Unsealed) == VanillaEdge::None);
+            CHECK(vanilla.Observe(protocol, runtime, TargetState::Unsealed) == VanillaEdge::None);
             protocol.Tick(Ctx(2.0));
             CHECK(protocol.GetStatus().sceneHandle == seal);
             CHECK(protocol.GetStatus().active && !protocol.GetStatus().pending);
@@ -976,7 +976,7 @@ namespace
             CHECK(runtime.visualSealed && !runtime.stowedHelmetVisible);
             // Vanilla's own intent never changed, so this is a re-assertion,
             // not a decision, and it must not clear a manual override.
-            CHECK(vanilla.Observe(protocol, runtime, AnimationStyle::Full, TargetState::Unsealed) == VanillaEdge::Reasserted);
+            CHECK(vanilla.Observe(protocol, runtime, TargetState::Unsealed) == VanillaEdge::Reasserted);
 
             // The seal reached its commit cue, so it earned a settle. The
             // indoor removal is held, not started, and the paused deferral
@@ -1109,25 +1109,6 @@ namespace
             CHECK(protocol.GetStatus().active && protocol.GetStatus().active->target == TargetState::Unsealed);
             CHECK(runtime.startedTransitions.size() == scenes + 1);
         }
-    }
-
-    TEST(TestZeroCommitmentSecondsDisablesHold)
-    {
-        const ProtocolConfig held{ .safeDwellSeconds = 0.0, .transitionCooldownSeconds = 0.0, .commitmentSeconds = 2.0 };
-        auto [runtime, protocol] = Rig{ TargetState::Unsealed, held };
-        SettleAnimated(protocol, TargetState::Sealed);
-        protocol.Submit({ .target = TargetState::Unsealed, .reason = RequestReason::ExternalPolicy });
-        protocol.Tick(Ctx(1.2));
-        CHECK(!protocol.GetStatus().active);
-
-        // Zero is read from the live config, not from the stored deadline, so
-        // it releases a window that is already running.
-        auto off = held;
-        off.commitmentSeconds = 0.0;
-        protocol.SetConfig(off);
-        protocol.Tick(Ctx(1.3));
-        CHECK(protocol.GetStatus().active && protocol.GetStatus().active->target == TargetState::Unsealed);
-        CHECK(runtime.startedTransitions.size() == 2);
     }
 
     // Looking back at the exit during the settle: the queued indoor removal is
@@ -1288,7 +1269,7 @@ namespace
         CHECK(!protocol.GetStatus().active && !protocol.GetStatus().pending);
         protocol.CancelAnticipatedExposure();
         VanillaPresentationObserver vanilla;
-        vanilla.Observe(protocol, runtime, AnimationStyle::Full, TargetState::Sealed);
+        vanilla.Observe(protocol, runtime, TargetState::Sealed);
         protocol.Tick(Ctx(10.0, true));
         CHECK(runtime.startedTransitions.size() == 1);
         CHECK(protocol.GetStatus().stable == TargetState::Sealed);
@@ -1445,20 +1426,17 @@ namespace
 
     TEST(TestUnknownManualUnsealIsAllowed)
     {
-        for (const bool rejectUnsafe : { false, true }) {
-            // UNKNOWN was never reported unsafe: the explicit player toggle works
-            // even with the default rejectUnsafeUnseal guard enabled.
-            auto [runtime, protocol] = Rig{ TargetState::Sealed, ProtocolConfig{ .rejectUnsafeUnseal = rejectUnsafe } };
-            protocol.Submit(RequestFor(TargetState::Unsealed, RequestReason::Manual, AnimationStyle::Instant));
-            protocol.Tick(UnknownCtx(1.0));
+        // UNKNOWN was never reported unsafe: the explicit player toggle works
+        // even though the exposure guard is always enabled.
+        auto [runtime, protocol] = Rig{ TargetState::Sealed };
+        protocol.Submit(RequestFor(TargetState::Unsealed, RequestReason::Manual, AnimationStyle::Instant));
+        protocol.Tick(UnknownCtx(1.0));
 
-            const auto status = protocol.GetStatus();
-            CHECK(status.stable == TargetState::Unsealed);
-            CHECK(!status.pending.has_value());
-            CHECK(status.manualOverride.has_value());
-            CHECK(*status.manualOverride == TargetState::Unsealed);
-
-        }
+        const auto status = protocol.GetStatus();
+        CHECK(status.stable == TargetState::Unsealed);
+        CHECK(!status.pending.has_value());
+        CHECK(status.manualOverride.has_value());
+        CHECK(*status.manualOverride == TargetState::Unsealed);
     }
 
     TEST(TestManualOverrideBlocksAmbientPolicy)
@@ -3024,16 +3002,12 @@ namespace
         };
 
         expect("mode", "automatic");
-        const LiveSettings builtIn;
-        CHECK(builtIn.protocol.deferralTimeoutSeconds == 5.0);
-        CHECK(builtIn.combatUnsealHoldSeconds == 4.0F);
-        CHECK(builtIn.protocol.safeDwellSeconds == 0.6);
-        CHECK(builtIn.protocol.transitionCooldownSeconds == 0.25);
-        CHECK(builtIn.protocol.commitmentSeconds == 2.0);
-        CHECK(builtIn.departureAnticipation);
-        CHECK(builtIn.protocol.rejectUnsafeUnseal);
-        CHECK(builtIn.automaticStyle == AnimationStyle::Adaptive);
-        CHECK(builtIn.manualStyle == AnimationStyle::Adaptive);
+        constexpr ProtocolConfig builtIn{};
+        CHECK(builtIn.deferralTimeoutSeconds == 5.0);
+        CHECK(kPostCombatCalmSeconds == 4.0);
+        CHECK(builtIn.safeDwellSeconds == 0.6);
+        CHECK(builtIn.transitionCooldownSeconds == 0.25);
+        CHECK(builtIn.commitmentSeconds == 2.0);
         expect("companion.enabled", true);
         expect("proxy.enabled", true);
         // Both modes stay selectable.
@@ -3775,7 +3749,7 @@ namespace
         protocol.Reconcile(TargetState::Sealed);
         VanillaPresentationObserver vanilla;
         const auto tick = [&](double now, DeferralReason reason, bool stable) {
-            vanilla.Observe(protocol, runtime, AnimationStyle::Adaptive, TargetState::Unsealed);
+            vanilla.Observe(protocol, runtime, TargetState::Unsealed);
             protocol.Tick(Context{ .nowSeconds = now, .environment = EnvironmentClass::Breathable,
                 .playerStable = stable, .deferral = reason, .automaticTransitionAfter = 2.0 });
         };
@@ -3801,12 +3775,12 @@ namespace
         Protocol protocol{ runtime, {}, Protocol::Actor::Companion };
         protocol.Reconcile(TargetState::Sealed);
         VanillaPresentationObserver vanilla;
-        vanilla.Observe(protocol, runtime, AnimationStyle::Full, TargetState::Unsealed);
+        vanilla.Observe(protocol, runtime, TargetState::Unsealed);
         protocol.Tick(WithDeferral(Ctx(1.0), DeferralReason::WeaponDrawn));
         protocol.Tick(WithDeferral(Ctx(10.0), DeferralReason::WeaponDrawn));
         CHECK(protocol.GetStatus().pending && runtime.visualSealed);
         protocol.SetEnvironment(EnvironmentClass::Exposed);
-        vanilla.Observe(protocol, runtime, AnimationStyle::Full, TargetState::Sealed);
+        vanilla.Observe(protocol, runtime, TargetState::Sealed);
         protocol.Tick(Ctx(11.0, true));
         CHECK(!protocol.GetStatus().pending && protocol.GetStatus().desired == TargetState::Sealed);
         CHECK(runtime.visualSealed && !runtime.stowedHelmetVisible && runtime.startedTransitions.empty());
@@ -4322,7 +4296,7 @@ namespace
         for (const bool indoors : { true, false, true }) {
             const auto desired = presentation.VanillaSealed(indoors) ? TargetState::Sealed : TargetState::Unsealed;
             observer.Forget();
-            CHECK(observer.Observe(protocol, runtime, AnimationStyle::Full, desired) == VanillaEdge::Decision);
+            CHECK(observer.Observe(protocol, runtime, desired) == VanillaEdge::Decision);
             auto actual = presentation.Present(IsSealed(protocol.GetStatus().stable), indoors);
             presentation.Observe(actual);
             CHECK(presentation.VanillaSealed(indoors) == !indoors);
@@ -4346,12 +4320,12 @@ namespace
             const auto other = initiallySealed ? TargetState::Unsealed : TargetState::Sealed;
             protocol.Reconcile(initial);
             VanillaPresentationObserver observer;
-            observer.Observe(protocol, runtime, AnimationStyle::Full, initial);
-            observer.Observe(protocol, runtime, AnimationStyle::Full, other);
+            observer.Observe(protocol, runtime, initial);
+            observer.Observe(protocol, runtime, other);
             protocol.Tick(WithDeferral(Ctx(1.0), DeferralReason::Sprinting));
             CHECK(protocol.GetStatus().pending.has_value());
             observer.Forget();
-            CHECK(observer.Observe(protocol, runtime, AnimationStyle::Full, initial) == VanillaEdge::Decision);
+            CHECK(observer.Observe(protocol, runtime, initial) == VanillaEdge::Decision);
             CHECK(!protocol.GetStatus().pending);
             protocol.Tick(Ctx(10.0));
             CHECK(!protocol.GetStatus().active && runtime.startedTransitions.empty());
@@ -4361,11 +4335,11 @@ namespace
 
     TEST(TestDoorTransitCannotExpirePendingRemoval)
     {
-        for (const auto style : { AnimationStyle::Adaptive, AnimationStyle::Instant }) {
+        {
             auto [runtime, protocol] = Rig{ TargetState::Sealed };
             VanillaPresentationObserver observer;
-            observer.Observe(protocol, runtime, style, TargetState::Sealed);
-            observer.Observe(protocol, runtime, style, TargetState::Unsealed);
+            observer.Observe(protocol, runtime, TargetState::Sealed);
+            observer.Observe(protocol, runtime, TargetState::Unsealed);
             // The old indoor policy can persist throughout a ten-second fade.
             // Even an already-expired timeout cannot swap during transit.
             protocol.Tick(WithDeferral(Ctx(1.0), DeferralReason::WeaponDrawn));
@@ -4381,7 +4355,7 @@ namespace
             }
             CHECK(!transit.Waiting(0x456, 11.1));
             observer.Forget();
-            observer.Observe(protocol, runtime, style, TargetState::Sealed);
+            observer.Observe(protocol, runtime, TargetState::Sealed);
             protocol.Tick(WithDeferral(Ctx(11.1, true), DeferralReason::WeaponDrawn));
             protocol.Tick(Ctx(20.0, true));
             CHECK(runtime.visualSealed && !protocol.GetStatus().pending);
@@ -4840,7 +4814,7 @@ namespace
         CHECK(!status.active);
         CHECK(status.stable == TargetState::Sealed && runtime.visualSealed);
         CHECK(status.manualOverride == TargetState::Sealed);
-        CHECK(vanilla.Observe(protocol, runtime, AnimationStyle::Adaptive,
+        CHECK(vanilla.Observe(protocol, runtime,
             TargetState::Unsealed) == VanillaEdge::Reasserted);
 
         // Vanilla reasserting the overridden decision is held off.

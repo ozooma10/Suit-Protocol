@@ -26,7 +26,7 @@ namespace SuitProtocol
             return false;
         }
         const bool holdStarted = m_activity.UpdateAutomatic(m_actor != nullptr, m_actor && m_actor->combatController,
-            automatic, m_now, m_runtime.Live().combatUnsealHoldSeconds);
+            automatic, m_now, kPostCombatCalmSeconds);
         if (m_actor && automatic) {
             const auto& p = m_actor->data.location;
             m_motion.Observe(m_now, { p.x, p.y, p.z }, m_cell);
@@ -51,7 +51,7 @@ namespace SuitProtocol
 
     VanillaEdge ActorFrame::ObserveVanilla(VanillaPresentationObserver& observer, TargetState observed)
     {
-        return observer.Observe(m_protocol, m_runtime, m_runtime.Live().automaticStyle, observed);
+        return observer.Observe(m_protocol, m_runtime, observed);
     }
 
     void ActorFrame::TickProtocol(EnvironmentClass environment, std::optional<InterruptReason> blocker,
@@ -64,12 +64,12 @@ namespace SuitProtocol
             .automaticTransitionAfter = transitionAfter, .dialogue = blocker == InterruptReason::Dialogue });
     }
 
-    bool UpdateActorAnticipation(StarfieldRuntime& runtime, Protocol& protocol, bool& previous, bool active)
+    bool UpdateActorAnticipation(Protocol& protocol, bool& previous, bool active)
     {
         if (active == previous) return false;
         previous = active;
         if (active) protocol.Submit({ .target = TargetState::Sealed, .reason = RequestReason::AnticipatedExposure,
-            .priority = Priority::MediumHigh, .style = runtime.Live().automaticStyle });
+            .priority = Priority::MediumHigh, .style = AnimationStyle::Adaptive });
         // Only our overlay changed. Forgetting vanilla intent fabricates a
         // decision edge and discards a deliberate manual choice.
         else protocol.CancelAnticipatedExposure();

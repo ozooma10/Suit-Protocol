@@ -31,7 +31,6 @@ namespace SuitProtocol
         void Reconcile(std::optional<TargetState> forcedState = std::nullopt);
         // World replacement invalidates scene handles; never stop or restore the outgoing world.
         void ResetForLoad();
-        void SetConfig(ProtocolConfig config) { m_config = config; }
         void SetEnvironment(EnvironmentClass environment);
         // A new vanilla presentation decision supersedes an earlier manual choice.
         void ClearManualOverride() { m_manualOverride.reset(); }

@@ -12,7 +12,7 @@ not vanilla's eventual target state. Each actor owns its own window.
   the authored transition commit cue arrives. Critical seals do not earn a hold.
   Forced completion, failed scenes and instant swaps do not manufacture a commit.
 - `CommitmentHolds` applies only to automatic requests for the opposite state.
-  Manual and critical requests bypass it. The protocol configuration is checked each tick.
+  Manual and critical requests bypass it. The 2-second window is built in.
 - New environment information, reconciliation and world replacement clear the
   commitment. No deadline or scene handle is persisted across a load.
 - Loading, matching companion stagger and a commitment hold reset the pending

@@ -69,7 +69,7 @@ namespace SuitProtocol
             request.priority = DefaultPriority(request.reason);
         }
         if (request.reason == RequestReason::Manual && request.target == TargetState::Unsealed &&
-            IsExposed(m_environment) && m_config.rejectUnsafeUnseal) {
+            IsExposed(m_environment)) {
             m_runtime.Notify("EXTERNAL ENVIRONMENT UNSAFE");
             return;
         }
@@ -181,8 +181,8 @@ namespace SuitProtocol
         if (!IsBreathable(m_environment)) {
             // Automatic policy always waits for a confirmed-safe reading. UNKNOWN
             // was never reported unsafe, so an explicit player request wins there;
-            // EXPOSED honors the advanced guard.
-            return request.reason == RequestReason::Manual && (!IsExposed(m_environment) || !m_config.rejectUnsafeUnseal);
+            // EXPOSED never unseals.
+            return request.reason == RequestReason::Manual && !IsExposed(m_environment);
         }
         if (request.reason == RequestReason::AutomaticSafeArea || request.reason == RequestReason::ExternalPolicy) {
             return m_safeSince >= 0.0 && context.nowSeconds - m_safeSince >= m_config.safeDwellSeconds &&
@@ -234,9 +234,7 @@ namespace SuitProtocol
 
     bool Protocol::CommitmentHolds(const Request& request, const Context& context) const
     {
-        // Read the live config, not the stored deadline, so lowering the
-        // setting to zero releases a window that is already running.
-        return m_config.commitmentSeconds > 0.0 && IsAutomaticRequest(request) &&
+        return IsAutomaticRequest(request) &&
             request.target != m_committedState && context.nowSeconds < m_committedUntil;
     }
 
@@ -298,7 +296,7 @@ namespace SuitProtocol
         }
 
         const bool manual = request.reason == RequestReason::Manual;
-        if (request.target == TargetState::Unsealed && IsExposed(m_environment) && (!manual || m_config.rejectUnsafeUnseal)) {
+        if (request.target == TargetState::Unsealed && IsExposed(m_environment)) {
             if (manual) {
                 m_runtime.Notify("EXTERNAL ENVIRONMENT UNSAFE");
                 m_manualOverride.reset();

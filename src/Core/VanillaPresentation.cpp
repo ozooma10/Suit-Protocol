@@ -4,14 +4,15 @@
 
 namespace SuitProtocol
 {
-    VanillaEdge VanillaPresentationObserver::Observe(Protocol& protocol, IRuntime& runtime, AnimationStyle style, TargetState observed)
+    VanillaEdge VanillaPresentationObserver::Observe(Protocol& protocol, IRuntime& runtime, TargetState observed)
     {
         const auto status = protocol.GetStatus();
         // Let the current transaction finish before submitting its successor.
         if (status.active) return VanillaEdge::None;
 
         const auto submit = [&] {
-            protocol.Submit(Request{ .target = observed, .reason = RequestReason::ExternalPolicy, .priority = Priority::Medium, .style = style });
+            protocol.Submit(Request{ .target = observed, .reason = RequestReason::ExternalPolicy, .priority = Priority::Medium,
+                .style = AnimationStyle::Adaptive });
         };
         const auto previous = std::exchange(m_intent, observed);
         if (observed == status.stable) {

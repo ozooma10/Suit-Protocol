@@ -6,7 +6,7 @@
 namespace SuitProtocol
 {
     CompanionSession::CompanionSession(const Settings& settings, bool verified, HelmetVariation& variation, RE::Actor* actor, bool automatic) :
-        m_runtime(settings, verified, variation, actor), m_protocol(m_runtime, settings.protocol, Protocol::Actor::Companion),
+        m_runtime(settings, verified, variation, actor), m_protocol(m_runtime, ProtocolConfig{}, Protocol::Actor::Companion),
         m_automatic(automatic)
     {}
 
@@ -109,7 +109,7 @@ namespace SuitProtocol
             // prerequisite for the helmet props, use the actor's unmodified
             // breathable/hazard conditions, never the player's environment.
             const bool anticipate = departureCell && departureCell == cell;
-            if (UpdateActorAnticipation(m_runtime, m_protocol, m_anticipatingDeparture, anticipate)) {
+            if (UpdateActorAnticipation(m_protocol, m_anticipatingDeparture, anticipate)) {
                 REX::INFO("[Departure] companion {:08X} anticipation {}", ActorFormID(), anticipate ? "started" : "released");
             }
             const auto edge = anticipate ? VanillaEdge::None :
@@ -149,7 +149,7 @@ namespace SuitProtocol
             return;
         }
         m_protocol.Submit(Request{ .target = TargetFor(sealed), .reason = RequestReason::Manual,
-            .priority = Priority::High, .style = m_runtime.Live().manualStyle });
+            .priority = Priority::High, .style = AnimationStyle::Adaptive });
     }
 
     void CompanionSession::ArmCockpitArrival(std::uint32_t source, double nowSeconds)
@@ -175,10 +175,8 @@ namespace SuitProtocol
 
     void CompanionSession::ApplySettings(const LiveSettings& settings)
     {
-        if (!settings.companionEnabled || settings.mode != BehaviorMode::Automatic || !settings.departureAnticipation)
-            m_cockpitArrival.Reset();
+        if (!settings.companionEnabled || settings.mode != BehaviorMode::Automatic) m_cockpitArrival.Reset();
         m_runtime.ApplySettings(settings);
-        m_protocol.SetConfig(settings.protocol);
     }
 
     void CompanionSession::DiscardRetiredWorld()

@@ -41,5 +41,5 @@ namespace SuitProtocol
         bool m_animationAvailable;
     };
 
-    bool UpdateActorAnticipation(StarfieldRuntime& runtime, Protocol& protocol, bool& previous, bool active);
+    bool UpdateActorAnticipation(Protocol& protocol, bool& previous, bool active);
 }

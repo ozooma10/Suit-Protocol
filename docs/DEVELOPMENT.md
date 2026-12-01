@@ -182,8 +182,9 @@ before reading a coherent typed registry snapshot, copies borrowed values,
 validates via SettingsBridge, and queues a coalesced LiveSettings update.
 Callbacks have no engine-thread guarantee. Exceptions stay within callbacks.
 
-The apply command updates RuntimeService settings, Protocol config, and runtime
-settings together. Invalid snapshots retain prior values. Tests pin schema/C++
+The apply command updates RuntimeService and runtime settings together; protocol
+timing is a built-in `ProtocolConfig` that tests may shorten but nothing applies
+at runtime. Invalid snapshots retain prior values. Tests pin schema/C++
 defaults. The menu has one General group: control mode, companion animation,
 hip display, and two optional hotkeys. Mode values are `automatic` and `manual`.
 Adaptive animation, departure anticipation, the exposed-air removal guard, and

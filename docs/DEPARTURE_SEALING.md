@@ -16,14 +16,14 @@ not-sealed location keyword there. A confirmed exposed exterior starts an
 anticipated-exposure request for the player and the automatically managed
 companion in the same departure cell.
 
-**Put helmet on before airless exits** turns the whole feature off; it is on by
-default. With it off, the destination decides as it did before.
+Anticipation is built into Automatic mode and has no setting. Manual mode does
+not anticipate; the destination decides there.
 
 ## Recognizing a departure
 
 Cycling airlocks use a separate activation path, described in
 [Airlock cycles](AIRLOCK_CYCLES.md). The approach rules below apply to teleport
-doors. Both paths use **Put helmet on before airless exits**.
+doors. Both paths run only in Automatic mode.
 
 Proximity alone starts nothing. A player standing still never gives up
 distance. The intent

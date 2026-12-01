@@ -109,7 +109,7 @@ namespace SuitProtocol
         m_settings = LoadSettings(std::filesystem::path("Data") / "SFSE" / "Plugins" / "SuitProtocol" / "settings.json");
         m_runtime = std::make_unique<StarfieldRuntime>(m_settings, m_gameVersionVerified, m_variation);
         if (!m_runtime->Initialize()) return false;
-        m_protocol = std::make_unique<Protocol>(*m_runtime, m_settings.protocol);
+        m_protocol = std::make_unique<Protocol>(*m_runtime);
 
         // Reverified on installed 1.16.244: ID 838217 is the source object at
         // RVA 5977888, whose vtable is RVA 4B98800. CommonLib's getter is unmapped.
@@ -223,8 +223,7 @@ namespace SuitProtocol
 #endif
         ObserveDeparture(nowSeconds, loading);
         ObserveCockpit(nowSeconds, loading);
-        m_airlock.Observe(m_evidence.Identity().cellFormID,
-            !loading && m_settings.mode == BehaviorMode::Automatic && m_settings.departureAnticipation, nowSeconds);
+        m_airlock.Observe(m_evidence.Identity().cellFormID, !loading && m_settings.mode == BehaviorMode::Automatic, nowSeconds);
         if (const auto query = m_airlock.Poll(nowSeconds)) QueryAirlock(*query);
         {
             FrameProfiler::Scope scope{ PerfZone::DrainCommands };
@@ -238,7 +237,7 @@ namespace SuitProtocol
 
         const bool automatic = m_settings.mode == BehaviorMode::Automatic;
         if (frame.ObserveActivity(automatic)) {
-            REX::INFO("[Automatic] combat ended; automatic motion waits {:.2f}s", m_settings.combatUnsealHoldSeconds);
+            REX::INFO("[Automatic] combat ended; automatic motion waits {:.2f}s", kPostCombatCalmSeconds);
         }
         if (loading) {
             ForgetVanillaDecision();
@@ -450,8 +449,7 @@ namespace SuitProtocol
     {
         const auto now = context.nowSeconds;
         const auto cell = m_evidence.Identity().cellFormID;
-        const bool accepted = m_settings.mode == BehaviorMode::Automatic && m_settings.departureAnticipation &&
-            m_runtime->HasEquippedHelmet() && value.sample.Accept(value.receivedAt, now, cell, m_environmentClass);
+        const bool accepted = m_settings.mode == BehaviorMode::Automatic && m_runtime->HasEquippedHelmet() && value.sample.Accept(value.receivedAt, now, cell, m_environmentClass);
         REX::INFO("[Cockpit] Exit Ship accepted={} current={} delayMs={:.1f} source={:08X} marker={:08X} destination={:08X} environment={} currentCell={:08X}",
             accepted, true, (now - value.receivedAt) * 1000.0, value.sample.source,
             value.sample.marker, value.sample.destination, EnumName(value.sample.environment, kEnvironmentNames), cell);
@@ -495,8 +493,7 @@ namespace SuitProtocol
     {
         const auto now = context.nowSeconds;
         const bool wasActive = m_airlock.Active(now), hadProgress = m_airlock.Progress();
-        if (value.cell == m_evidence.Identity().cellFormID && m_settings.departureAnticipation &&
-            m_settings.mode == BehaviorMode::Automatic &&
+        if (value.cell == m_evidence.Identity().cellFormID && m_settings.mode == BehaviorMode::Automatic &&
             m_airlock.Complete(value.token, value.cell, value.sample,
                 m_runtime->ProbeAirlockExterior(value.sample.outsideDoor), m_runtime->InSafeAirlockInterior(),
                 m_runtime->CanHideHelmet(), now) &&
@@ -529,7 +526,6 @@ namespace SuitProtocol
             m_suppressedCompanion = 0;
         }
         static_cast<LiveSettings&>(m_settings) = value.settings;
-        m_protocol->SetConfig(value.settings.protocol);
         m_runtime->ApplySettings(value.settings);
         if (m_companion) m_companion->ApplySettings(value.settings);
         if (modeWas != m_settings.mode) {
@@ -558,7 +554,7 @@ namespace SuitProtocol
             }
             const auto target = TargetFor(!IsSealed(m_protocol->GetStatus().desired));
             REX::INFO("[Command] ToggleManual -> {}", EnumName(target, kTargetNames));
-            m_protocol->Submit(Request{ .target = target, .reason = RequestReason::Manual, .priority = Priority::High, .style = m_settings.manualStyle });
+            m_protocol->Submit(Request{ .target = target, .reason = RequestReason::Manual, .priority = Priority::High, .style = AnimationStyle::Adaptive });
             break;
         }
         case Action::HelmetHold:
@@ -727,7 +723,7 @@ namespace SuitProtocol
     void RuntimeService::HandleActivation(const ActivationCommand& command, double nowSeconds)
     {
         m_departure.Activate(m_evidence.Identity().cellFormID, command.formID, nowSeconds);
-        if (m_settings.mode == BehaviorMode::Automatic && m_settings.departureAnticipation && m_runtime->InSafeAirlockInterior()) {
+        if (m_settings.mode == BehaviorMode::Automatic && m_runtime->InSafeAirlockInterior()) {
             auto* reference = RE::TESForm::LookupByID<RE::TESObjectREFR>(command.formID);
             auto* player = RE::PlayerCharacter::GetSingleton();
             const auto base = reference ? reference->GetBaseObject() : nullptr;
@@ -803,8 +799,7 @@ namespace SuitProtocol
 
     void RuntimeService::ObserveDeparture(double nowSeconds, bool loading)
     {
-        if (loading || m_settings.mode != BehaviorMode::Automatic || !m_settings.departureAnticipation ||
-            !m_runtime->CanHideHelmet()) {
+        if (loading || m_settings.mode != BehaviorMode::Automatic || !m_runtime->CanHideHelmet()) {
             m_departure.Reset();
             m_nextDepartureScanAt = 0.0;
             return;
@@ -832,7 +827,7 @@ namespace SuitProtocol
 
     void RuntimeService::ObserveCockpit(double nowSeconds, bool loading)
     {
-        const bool enabled = !loading && m_settings.mode == BehaviorMode::Automatic && m_settings.departureAnticipation;
+        const bool enabled = !loading && m_settings.mode == BehaviorMode::Automatic;
         const auto clearSample = [this]() {
             std::scoped_lock lock{ m_commandLock };
             m_cockpitSample = {};
@@ -866,10 +861,10 @@ namespace SuitProtocol
 
     void RuntimeService::UpdateDeparture(double nowSeconds)
     {
-        const bool active = m_settings.mode == BehaviorMode::Automatic && m_settings.departureAnticipation &&
+        const bool active = m_settings.mode == BehaviorMode::Automatic &&
             (m_departure.Active(nowSeconds) || m_airlock.Active(nowSeconds) ||
                 m_cockpitTransit.Waiting(m_evidence.Identity().cellFormID, nowSeconds));
-        if (!UpdateActorAnticipation(*m_runtime, *m_protocol, m_anticipatingDeparture, active)) return;
+        if (!UpdateActorAnticipation(*m_protocol, m_anticipatingDeparture, active)) return;
         REX::INFO("[Departure] player anticipation {}", active ? "started" : "released");
     }
 
@@ -947,7 +942,7 @@ namespace SuitProtocol
             .target = TargetState::Sealed,
             .reason = RequestReason::UnsafeEnvironment,
             .priority = automatic ? Priority::High : Priority::Critical,
-            .style = automatic ? m_settings.automaticStyle : AnimationStyle::Full
+            .style = automatic ? AnimationStyle::Adaptive : AnimationStyle::Full
         });
     }
 
@@ -1026,18 +1021,18 @@ namespace SuitProtocol
         REX::INFO("[AirlockDump] chamber={:08X} outer={:08X} cell={:08X} active={} progress={} companion={:08X} safeInside={}",
             m_airlock.Volume(), m_airlock.OutsideDoor(), m_airlock.Cell(), m_airlock.Active(nowSeconds), m_airlock.Progress(),
             m_airlock.Companion(), m_runtime->InSafeAirlockInterior());
-        REX::INFO("[DepartureDump] nearby={:08X} range={:.2f}m door={:08X} source={:08X} destination={:08X} armed={} active={} enabled={}",
+        REX::INFO("[DepartureDump] nearby={:08X} range={:.2f}m door={:08X} source={:08X} destination={:08X} armed={} active={}",
             sighting.door, sighting.metres, m_departure.Door(),
-            m_departure.Cell(), m_departure.Destination(), m_departure.Armed(), m_departure.Active(nowSeconds),
-            m_settings.departureAnticipation);
-        REX::INFO("[ProtocolDump] availability={} blocker={} loading={} animation={} rejectUnsafeUnseal={} safeDwell={:.2f}s cooldown={:.2f}s "
+            m_departure.Cell(), m_departure.Destination(), m_departure.Armed(), m_departure.Active(nowSeconds));
+        constexpr ProtocolConfig timing{};
+        REX::INFO("[ProtocolDump] availability={} blocker={} loading={} animation={} safeDwell={:.2f}s cooldown={:.2f}s "
             "combat={} combatHoldUntil={:.3f} adoptionCheck={}", blocker ? "BLOCKED" : "AVAILABLE",
             blocker ? EnumName(*blocker, kInterruptReasonNames) : "NONE", m_runtime->IsLoading(), m_runtime->AnimationAvailable(),
-            m_settings.protocol.rejectUnsafeUnseal, m_settings.protocol.safeDwellSeconds, m_settings.protocol.transitionCooldownSeconds,
+            timing.safeDwellSeconds, timing.transitionCooldownSeconds,
             m_activity.InCombat(), m_activity.HoldUntil(), m_confirmEnvironmentFromAdoption);
         REX::INFO("[ProtocolDump] automatic vanillaIntent={} deferral={} timeout={:.2f}s fallbacks={} fitted={} speed={:.2f}m/s vertical={:.2f}m/s",
             intent ? EnumName(*intent, kTargetNames) : "UNKNOWN", EnumName(ReadAutomaticDeferral(blocker, nowSeconds), kDeferralNames),
-            m_settings.protocol.deferralTimeoutSeconds, status.automaticFallbacks, m_runtime->EquippedHelmetFitted(), m_motion.HorizontalSpeed(),
+            timing.deferralTimeoutSeconds, status.automaticFallbacks, m_runtime->EquippedHelmetFitted(), m_motion.HorizontalSpeed(),
             m_motion.VerticalSpeed());
         if (m_evidence.HaveProbe()) m_runtime->LogEnvironmentDiagnostics(m_evidence.Probe());
         else REX::INFO("[EnvironmentProbe] no sample available");

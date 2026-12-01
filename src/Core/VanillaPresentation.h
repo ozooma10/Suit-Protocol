@@ -26,7 +26,7 @@ namespace SuitProtocol
     {
     public:
         // Once per non-loading Automatic-mode frame, using the caller's sample.
-        VanillaEdge Observe(Protocol& protocol, IRuntime& runtime, AnimationStyle style, TargetState observed);
+        VanillaEdge Observe(Protocol& protocol, IRuntime& runtime, TargetState observed);
 
         void Forget() noexcept { m_intent.reset(); }
 

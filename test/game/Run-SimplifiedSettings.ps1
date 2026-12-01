@@ -166,12 +166,12 @@ try {
     Send-Key $toggleKey
     Start-Sleep -Seconds 1
     $dump = Wait-PlayerSettled 'SEALED' -NoPending
-    Assert-Test ($dump -match 'rejectUnsafeUnseal=true' -and (Since $line) -notmatch 'OSF scene .*head_to_stowed') 'Built-in exposure guard refuses manual removal'
+    Assert-Test ((Since $line) -notmatch 'OSF scene .*head_to_stowed') 'Built-in exposure guard refuses manual removal'
     Record 'exposure-guard-enabled-without-a-setting'
     Command 'cgf "SuitProtocolNative.SetEnvironmentState" 0'
     Change-SuitSetting 'mode' 'Left' 'automatic'
     $dump = Wait-PlayerSettled 'UNSEALED' -NoPending
-    Assert-Test ($dump -match 'timeout=5\.00s' -and $dump -match '\[DepartureDump\].*enabled=true') 'Built-in timeout and departure preparation are active'
+    Assert-Test ($dump -match 'timeout=5\.00s' -and $dump -match '\[DepartureDump\]') 'Built-in timeout and departure preparation are reported'
     $null = Wait-CompanionSettled 0
 
     $state = Open-SuitMenu

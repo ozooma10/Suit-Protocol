@@ -133,22 +133,24 @@ namespace SuitProtocol
         bool dialogue{};
     };
 
+    // Built-in protocol timing. Not a setting: production always uses these
+    // defaults; tests inject shorter timings through the Protocol constructor.
     struct ProtocolConfig
     {
         double safeDwellSeconds{ 0.6 };
         double transitionCooldownSeconds{ 0.25 };
-        bool rejectUnsafeUnseal{ true };
         // How long automatic motion waits for a clean window before it yields
         // to the vanilla instant swap.
         double deferralTimeoutSeconds{ 5.0 };
         // How long a state reached by animated motion resists an automatic
         // reversal. Reversing an instant swap is free, but undoing a beat that
         // just played reads as indecision, so the beat earns a settle. Manual
-        // and critical requests ignore it; zero disables it outright.
+        // and critical requests ignore it.
         double commitmentSeconds{ 2.0 };
-
-        bool operator==(const ProtocolConfig&) const = default;
     };
+
+    // Automatic motion keeps waiting this long after combat ends.
+    inline constexpr double kPostCombatCalmSeconds = 4.0;
 
     struct Status
     {
