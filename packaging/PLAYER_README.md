@@ -27,6 +27,8 @@ Walk from inside Cydonia toward the exit to Mars. On a steady approach, you and
 your companion can put on your helmets before the door opens. If you reach the
 door too quickly, the helmets can go on outside. Walk back inside and keep your
 companion in view to see the helmet come off and settle on their hip.
+If your companion is still catching up, has a weapon drawn, or is using
+furniture, they keep the helmet on until they can play the removal motion.
 
 ## Manual controls and helmet support
 

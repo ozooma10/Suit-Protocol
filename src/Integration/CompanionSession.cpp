@@ -6,7 +6,8 @@
 namespace SuitProtocol
 {
     CompanionSession::CompanionSession(const Settings& settings, bool verified, HelmetVariation& variation, RE::Actor* actor, bool automatic) :
-        m_runtime(settings, verified, variation, actor), m_protocol(m_runtime, settings.protocol), m_automatic(automatic)
+        m_runtime(settings, verified, variation, actor), m_protocol(m_runtime, settings.protocol, Protocol::Actor::Companion),
+        m_automatic(automatic)
     {}
 
     bool CompanionSession::Initialize(bool restoring)
@@ -32,6 +33,7 @@ namespace SuitProtocol
             m_cockpitArrival.Consume(0, EnvironmentClass::Unknown, nowSeconds, follower);
             m_anticipatingDeparture = false;
             if (!m_unavailable) {
+                m_loggedDeferral = DeferralReason::None;
                 m_protocol.Tick(Context{ .nowSeconds = nowSeconds, .loading = true });
                 m_runtime.ResetHairVisibilityForLoad();
                 m_needsReconcile = true;
@@ -114,11 +116,17 @@ namespace SuitProtocol
                 frame.ObserveVanilla(m_vanilla, TargetFor(!m_runtime.CanHideHelmet()));
             if (edge == VanillaEdge::Decision) REX::INFO("[Companion {:08X}] automatic environment -> {}", ActorFormID(),
                 m_runtime.CanHideHelmet() ? "UNSEALED" : "SEALED");
-            deferral = frame.AutomaticDeferral(blocker);
         }
+        const auto pending = m_protocol.GetStatus().pending;
+        if (m_automatic && pending && IsAutomaticRequest(*pending) && !status.active) {
+            deferral = frame.AutomaticDeferral(blocker);
+            if (deferral != DeferralReason::None && deferral != m_loggedDeferral)
+                REX::INFO("[Companion {:08X}] waiting to go {}: {}", ActorFormID(),
+                    EnumName(pending->target, kTargetNames), EnumName(deferral, kDeferralNames));
+        }
+        m_loggedDeferral = deferral;
         m_runtime.MaintainHelmetPresentation();
         m_runtime.TickProxyMaintenance(false);
-        const auto pending = m_protocol.GetStatus().pending;
         frame.TickProtocol(environment, blocker, deferral,
             m_automatic && pending ? stagger.Until(cell, pending->target) : 0.0);
         m_runtime.TickHairVisibility(false);

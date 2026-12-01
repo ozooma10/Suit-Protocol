@@ -57,9 +57,10 @@ preference, including across save/load.
   post-combat calm), with a drawn weapon, while sprinting, jumping, using the
   jetpack, or swimming, in menus, loading, or dialogue, while seated or in a
   scripted scene, and while another OSF scene owns the player.
-- If no clean moment arrives within 5 seconds,
-  the helmet uses the vanilla instant swap, silently. A failed scene
-  does the same. The final worn state always matches vanilla.
+- After 5 seconds without a clean moment, the player's helmet and a companion
+  putting on a helmet use the vanilla instant swap. A companion taking off a
+  supported helmet keeps it on until ready to animate. A failed scene uses
+  the vanilla swap.
   Activating a load door holds pending removal through departure, and door
   fades suspend the wait. The destination's decision then takes over; returning
   outside cancels the removal while keeping the helmet on.

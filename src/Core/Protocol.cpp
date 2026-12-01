@@ -4,7 +4,8 @@
 
 namespace SuitProtocol
 {
-    Protocol::Protocol(IRuntime& runtime, ProtocolConfig config) : m_runtime(runtime), m_config(config) {}
+    Protocol::Protocol(IRuntime& runtime, ProtocolConfig config, Actor actor) :
+        m_runtime(runtime), m_config(config), m_actor(actor) {}
 
     void Protocol::Queue(Request request)
     {
@@ -203,7 +204,13 @@ namespace SuitProtocol
         if (!IsAutomaticRequest(request)) return false;
         // The fallback performs vanilla's swap; it never unseals somewhere the
         // classifier has not confirmed breathable.
-        if (request.target == TargetState::Unsealed && !IsBreathable(m_environment)) return false;
+        if (request.target == TargetState::Unsealed) {
+            if (!IsBreathable(m_environment)) return false;
+            // A follower may still be catching up or using furniture after boarding.
+            // Keep the helmet worn through the blocker and the subsequent safe dwell.
+            if (m_actor == Actor::Companion && NeedsCleanWindow(request, context) &&
+                !IsPermanentDeferral(context.deferral)) return false;
+        }
         return IsPermanentDeferral(context.deferral) ||
             (m_pendingSince >= 0.0 && context.nowSeconds - m_pendingSince >= m_config.deferralTimeoutSeconds);
     }

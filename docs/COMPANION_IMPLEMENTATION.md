@@ -45,7 +45,10 @@ requires fresh live checks; see [current status](IMPLEMENTATION_STATUS.md).
   the player's new scene in the same cell. This covers anticipated sealing and
   indoor removal. Actual exposure, manual requests, instant styles and actors
   in different cells bypass the delay. The delay does not consume the actor's
-  clean-moment timeout. If departure intent expires before the companion starts,
+  clean-moment timeout. Automatic removal keeps the helmet worn while a
+  companion is busy, even past the five-second timeout. If the air still
+  permits removal when the companion is ready, the usual removal scene plays.
+  If departure intent expires before the companion starts,
   its queued motion is withdrawn; an already-started scene finishes normally.
 - Equipment changes reconcile the companion independently. Death or unsupported
   equipment requests release. Loading/unloaded 3D suspends motion; return to a

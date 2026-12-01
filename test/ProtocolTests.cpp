@@ -3768,6 +3768,50 @@ namespace
         CHECK(!protocol.GetStatus().pending && protocol.GetStatus().automaticFallbacks == 1);
     }
 
+    TEST(TestCompanionRemovalWaitsThroughBoardingUntilReady)
+    {
+        FakeRuntime runtime;
+        Protocol protocol{ runtime, {}, Protocol::Actor::Companion };
+        protocol.Reconcile(TargetState::Sealed);
+        VanillaPresentationObserver vanilla;
+        const auto tick = [&](double now, DeferralReason reason, bool stable) {
+            vanilla.Observe(protocol, runtime, AnimationStyle::Adaptive, TargetState::Unsealed);
+            protocol.Tick(Context{ .nowSeconds = now, .environment = EnvironmentClass::Breathable,
+                .playerStable = stable, .deferral = reason, .automaticTransitionAfter = 2.0 });
+        };
+        tick(0.0, DeferralReason::Loading, false);
+        tick(2.0, DeferralReason::Sprinting, true);
+        tick(7.1, DeferralReason::Furniture, false);
+        tick(16.0, DeferralReason::None, true); // First free frame starts the breathable dwell.
+        CHECK(protocol.GetStatus().pending && protocol.GetStatus().automaticFallbacks == 0);
+        CHECK(runtime.visualSealed && !runtime.stowedHelmetVisible && runtime.startedTransitions.empty());
+        tick(16.7, DeferralReason::None, true);
+        const auto handle = protocol.GetStatus().sceneHandle;
+        CHECK(handle && runtime.startedTransitions.size() == 1 && runtime.visualSealed);
+        protocol.OnCue(handle, "suitprotocol.helmet.hide_head");
+        protocol.OnCue(handle, "suitprotocol.transition.commit");
+        protocol.OnSceneEnd(handle, true);
+        CHECK(protocol.GetStatus().stable == TargetState::Unsealed && runtime.stowedHelmetVisible);
+        CHECK(protocol.GetStatus().automaticFallbacks == 0);
+    }
+
+    TEST(TestPendingCompanionRemovalIsCanceledOnExposure)
+    {
+        FakeRuntime runtime;
+        Protocol protocol{ runtime, {}, Protocol::Actor::Companion };
+        protocol.Reconcile(TargetState::Sealed);
+        VanillaPresentationObserver vanilla;
+        vanilla.Observe(protocol, runtime, AnimationStyle::Full, TargetState::Unsealed);
+        protocol.Tick(WithDeferral(Ctx(1.0), DeferralReason::WeaponDrawn));
+        protocol.Tick(WithDeferral(Ctx(10.0), DeferralReason::WeaponDrawn));
+        CHECK(protocol.GetStatus().pending && runtime.visualSealed);
+        protocol.SetEnvironment(EnvironmentClass::Exposed);
+        vanilla.Observe(protocol, runtime, AnimationStyle::Full, TargetState::Sealed);
+        protocol.Tick(Ctx(11.0, true));
+        CHECK(!protocol.GetStatus().pending && protocol.GetStatus().desired == TargetState::Sealed);
+        CHECK(runtime.visualSealed && !runtime.stowedHelmetVisible && runtime.startedTransitions.empty());
+    }
+
     TEST(TestFollowerRecoverySurvivesAnUnobservedLoadingPause)
     {
         FollowerDiscovery followers;

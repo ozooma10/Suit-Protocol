@@ -14,7 +14,8 @@ namespace SuitProtocol
     class Protocol
     {
     public:
-        explicit Protocol(IRuntime& runtime, ProtocolConfig config = {});
+        enum class Actor { Player, Companion };
+        explicit Protocol(IRuntime& runtime, ProtocolConfig config = {}, Actor actor = Actor::Player);
 
         void Submit(Request request);
         // Withdraw queued departure work; let started motion finish without a snap.
@@ -90,6 +91,7 @@ namespace SuitProtocol
 
         IRuntime& m_runtime;
         ProtocolConfig m_config;
+        Actor m_actor;
         Phase m_phase{ Phase::Reconciling };
         TargetState m_stable{ TargetState::Sealed };
         TargetState m_desired{ TargetState::Sealed };

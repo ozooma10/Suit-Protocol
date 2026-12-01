@@ -45,6 +45,7 @@ namespace SuitProtocol
         VanillaPresentationObserver m_vanilla;
         MotionDeferralTracker m_motion;
         PlayerActivityTracker m_activity;
+        DeferralReason m_loggedDeferral{ DeferralReason::None };
         bool m_automatic{};
         bool m_adopted{};
         std::uint32_t m_cell{};
