@@ -34,36 +34,24 @@ namespace SuitProtocol
         Reconciling
     };
 
-    enum class RequestReason : std::uint8_t
+    // Who is asking, in increasing strength: a request never replaces a
+    // pending or active request of a stronger kind.
+    enum class RequestKind : std::uint8_t
     {
-        UnsafeEnvironment,
+        // Vanilla's hide/show decision, performed as motion. Waits for a
+        // clean moment and the safe dwell, settles after a beat, and yields to
+        // the vanilla instant swap when the wait times out.
+        Automatic,
+        // Automatic-mode seal for predicted or confirmed airless exposure.
+        // Outranks vanilla's indoor decision and skips the cooldown; a
+        // prediction can be withdrawn unless exposure is confirmed.
+        Exposure,
+        // The player's choice: sets the manual override, never defers, and a
+        // second press countermands the motion in progress.
         Manual,
-        Combat,
-        ExternalPolicy,
-        AutomaticSafeArea,
-        Cosmetic,
-        AnticipatedExposure,
-        Count
-    };
-
-    enum class Priority : std::uint8_t
-    {
-        VeryLow = 10,
-        Low = 20,
-        Medium = 30,
-        MediumHigh = 40,
-        High = 50,
-        Critical = 60
-    };
-
-    enum class AnimationStyle : std::uint8_t
-    {
-        Full,
-        Instant,
-        // Resolves at transition start: ordinary transitions use the full scene,
-        // while critical and activity-blocked combat sealing may use the instant
-        // presentation fallback.
-        Adaptive,
+        // Instant seal in confirmed exposure where nothing animates it
+        // (Manual mode, an unmanaged companion). Preempts everything.
+        SafetySeal,
         Count
     };
 
@@ -111,9 +99,9 @@ namespace SuitProtocol
     struct Request
     {
         TargetState target{ TargetState::Sealed };
-        RequestReason reason{ RequestReason::ExternalPolicy };
-        Priority priority{ Priority::Medium };
-        AnimationStyle style{ AnimationStyle::Full };
+        RequestKind kind{ RequestKind::Automatic };
+        // Swap without a scene. SafetySeal is always instant.
+        bool instant{};
         bool fromHelmetHold{};
     };
 
@@ -171,40 +159,28 @@ namespace SuitProtocol
         std::int32_t OwnedSceneHandle() const { return sceneHandle ? sceneHandle : helmetHoldSceneHandle; }
     };
 
-    constexpr Priority DefaultPriority(RequestReason reason)
-    {
-        switch (reason) {
-        case RequestReason::UnsafeEnvironment: return Priority::Critical;
-        case RequestReason::Manual: return Priority::High;
-        case RequestReason::Combat:
-        case RequestReason::AnticipatedExposure: return Priority::MediumHigh;
-        case RequestReason::ExternalPolicy: return Priority::Medium;
-        case RequestReason::AutomaticSafeArea: return Priority::Low;
-        default: return Priority::VeryLow;
-        }
-    }
-
     // Bounds for raw integers crossing the Papyrus boundary. Contiguous enums
-    // carry a Count sentinel; Priority is sparse, so any value between its
-    // outermost rungs is accepted.
+    // carry a Count sentinel.
     template <class Enum>
     constexpr bool IsValidEnumValue(std::int32_t value)
     {
         return value >= 0 && value < static_cast<std::int32_t>(Enum::Count);
     }
 
-    constexpr bool IsValidPriority(std::int32_t value)
-    {
-        return value >= static_cast<std::int32_t>(Priority::VeryLow) && value <= static_cast<std::int32_t>(Priority::Critical);
-    }
-
     // Requests that perform a vanilla or policy decision rather than an explicit
     // player choice. Only these are deferred or fall back to an instant swap;
-    // critical safety seals already resolve instantly.
+    // safety seals already resolve instantly.
     constexpr bool IsAutomaticRequest(const Request& request)
     {
-        return request.reason != RequestReason::Manual && request.priority != Priority::Critical;
+        return request.kind == RequestKind::Automatic || request.kind == RequestKind::Exposure;
     }
+
+    constexpr bool IsSafetySeal(const Request& request)
+    {
+        return request.kind == RequestKind::SafetySeal && request.target == TargetState::Sealed;
+    }
+
+    constexpr bool IsInstant(const Request& request) { return request.instant || request.kind == RequestKind::SafetySeal; }
 
     constexpr bool IsPermanentDeferral(DeferralReason reason) { return reason == DeferralReason::NoFittedProfile; }
 

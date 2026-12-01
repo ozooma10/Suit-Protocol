@@ -2,17 +2,16 @@
 
 `Protocol` gives a cue-confirmed animated state a short settle window before an
 automatic request may reverse it. `ProtocolConfig::commitmentSeconds` is built
-in at 2 s; its former menu slider has been retired. A zero internal value disables
-even an already-running window. This changes presentation timing,
+in at 2 s; its former menu slider has been retired. This changes presentation timing,
 not vanilla's eventual target state. Each actor owns its own window.
 
 ## Runtime contract
 
 - `Commit` records the target and a deadline from the last verified tick when
-  the authored transition commit cue arrives. Critical seals do not earn a hold.
+  the authored transition commit cue arrives. Safety seals do not earn a hold.
   Forced completion, failed scenes and instant swaps do not manufacture a commit.
 - `CommitmentHolds` applies only to automatic requests for the opposite state.
-  Manual and critical requests bypass it. The 2-second window is built in.
+  Manual requests and safety seals bypass it. The 2-second window is built in.
 - New environment information, reconciliation and world replacement clear the
   commitment. No deadline or scene handle is persisted across a load.
 - Loading, matching companion stagger and a commitment hold reset the pending
@@ -21,8 +20,9 @@ not vanilla's eventual target state. Each actor owns its own window.
 
 ## Withdrawn departure intent
 
-`CancelAnticipatedExposure` removes only pending departure work and marks an
-active departure as withdrawn. It lets already-started motion finish. A late
+`CancelAnticipatedExposure` removes only pending exposure work and marks an
+active exposure seal as withdrawn; it does nothing once exposure is confirmed,
+because that seal is no longer a prediction. It lets already-started motion finish. A late
 failure must retain that provenance so it cannot retry an abandoned departure;
 renewed intent clears the withdrawal. Exposure still takes precedence.
 

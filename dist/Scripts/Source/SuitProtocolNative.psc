@@ -1,10 +1,10 @@
 ScriptName SuitProtocolNative Native Hidden
 
 ; Target: false = UNSEALED, true = SEALED
-; Reason: 0 unsafe, 1 manual, 2 combat, 3 external policy, 4 automatic safe area, 5 cosmetic, 6 anticipated exposure
-; Priority: 10 very-low, 20 low, 30 medium, 40 medium-high, 50 high, 60 critical
-; Style: 0 full, 1 instant, 2 adaptive
-bool Function RequestState(bool abSealed, int aiReason = 3, int aiPriority = 30, int aiStyle = 0) Global Native
+; Kind, weakest to strongest: 0 automatic (vanilla decision), 1 exposure (seal only),
+; 2 manual (player choice), 3 safety seal (instant seal only). Invalid input returns false.
+; abInstant swaps without a scene.
+bool Function RequestState(bool abSealed, int aiKind = 2, bool abInstant = false) Global Native
 
 bool Function ToggleManual() Global Native
 ; Advanced diagnostic: isolate the native helmet-hold pose; call again to stop.

@@ -10,8 +10,8 @@ namespace SuitProtocol
     void Protocol::Queue(Request request)
     {
         // A same-target request is not automatically stronger. In particular,
-        // ordinary policy must never downgrade a critical pending safety seal.
-        if (m_pending && request.priority < m_pending->priority) return;
+        // ordinary policy must never downgrade a pending safety seal.
+        if (m_pending && request.kind < m_pending->kind) return;
         // The deferral clock belongs to the target, not to one submission:
         // a vanilla decision reasserted every frame must still time out.
         if (!m_pending || m_pending->target != request.target) m_pendingSince = -1.0;
@@ -65,26 +65,23 @@ namespace SuitProtocol
 
     void Protocol::Submit(Request request)
     {
-        if (request.priority == Priority::VeryLow && request.reason != RequestReason::Cosmetic) {
-            request.priority = DefaultPriority(request.reason);
-        }
-        if (request.reason == RequestReason::Manual && request.target == TargetState::Unsealed &&
-            IsExposed(m_environment)) {
+        const bool manual = request.kind == RequestKind::Manual;
+        if (manual && request.target == TargetState::Unsealed && IsExposed(m_environment)) {
             m_runtime.Notify("EXTERNAL ENVIRONMENT UNSAFE");
             return;
         }
 
         // An explicit choice and a safety seal are new information: neither
         // waits out a settle earned by an earlier beat.
-        if (request.reason == RequestReason::Manual || request.priority == Priority::Critical) ClearCommitment();
+        if (request.kind >= RequestKind::Manual) ClearCommitment();
 
-        if (request.reason == RequestReason::UnsafeEnvironment || request.reason == RequestReason::AnticipatedExposure) {
+        if (request.kind == RequestKind::Exposure || request.kind == RequestKind::SafetySeal) {
             m_manualOverride.reset();
-        } else if (request.reason == RequestReason::Manual) {
+        } else if (manual) {
             m_manualOverride = request.target;
-        } else if (m_manualOverride && request.target != *m_manualOverride && request.priority != Priority::Critical) {
+        } else if (m_manualOverride && request.target != *m_manualOverride) {
             // Ambient policy must not immediately undo an explicit player choice.
-            // Safety and ship-exit requests clear the override above.
+            // Exposure and safety seals clear the override above.
             return;
         }
 
@@ -93,7 +90,7 @@ namespace SuitProtocol
             EndHelmetHold(!request.fromHelmetHold);
         }
 
-        const bool safetySeal = request.target == TargetState::Sealed && request.priority == Priority::Critical;
+        const bool safetySeal = IsSafetySeal(request);
         if (!m_active) {
             if (request.target == m_stable) {
                 m_desired = request.target;
@@ -105,9 +102,8 @@ namespace SuitProtocol
         }
 
         if (request.target == m_active->request.target) {
-            if (request.priority >= m_active->request.priority) {
-                m_active->request.priority = request.priority;
-                m_active->request.reason = request.reason;
+            if (request.kind >= m_active->request.kind) {
+                m_active->request.kind = request.kind;
                 m_active->departureWithdrawn = false;
             }
             m_desired = request.target;
@@ -117,14 +113,14 @@ namespace SuitProtocol
             }
             return;
         }
-        if (request.priority < m_active->request.priority) return;
+        if (request.kind < m_active->request.kind) return;
 
         // A second manual press is a countermand, not a request to patiently
         // finish the wrong animation and then play another one. Before the
         // cue-gated commit this restores the starting snapshot. After commit
         // it finalizes the visible result and queues the inverse for the same
         // protocol tick; manual requests bypass the ordinary cooldown.
-        if (request.reason == RequestReason::Manual) {
+        if (manual) {
             request.fromHelmetHold = request.target == TargetState::Sealed && m_active->holdingHelmet;
             m_pending.reset();
             Abort(false, request.fromHelmetHold);
@@ -159,12 +155,14 @@ namespace SuitProtocol
 
     void Protocol::CancelAnticipatedExposure()
     {
-        if (m_pending && m_pending->reason == RequestReason::AnticipatedExposure) m_pending.reset();
+        // Confirmed exposure is no longer a prediction to withdraw.
+        if (IsExposed(m_environment)) return;
+        if (m_pending && m_pending->kind == RequestKind::Exposure) m_pending.reset();
         // A look-away is not an animation interruption. Aborting here restores
         // the pre-seal snapshot and teleports a carried helmet back to the hip.
         // Keep the current scene/cues intact; the vanilla observer will request
         // ordinary indoor removal once it ends, using the latest environment.
-        if (m_active && m_active->request.reason == RequestReason::AnticipatedExposure) {
+        if (m_active && m_active->request.kind == RequestKind::Exposure) {
             m_active->departureWithdrawn = true;
         }
         if (!m_active && !m_pending) m_desired = m_stable;
@@ -174,17 +172,15 @@ namespace SuitProtocol
     {
         if (context.loading) return false;
         if (context.deferral != DeferralReason::None && NeedsCleanWindow(request, context)) return false;
-        if (request.target == TargetState::Sealed) {
-            return request.priority == Priority::Critical || request.reason == RequestReason::Combat || context.playerStable;
-        }
+        if (request.target == TargetState::Sealed) return request.kind == RequestKind::SafetySeal || context.playerStable;
         if (!context.playerStable) return false;
         if (!IsBreathable(m_environment)) {
             // Automatic policy always waits for a confirmed-safe reading. UNKNOWN
             // was never reported unsafe, so an explicit player request wins there;
             // EXPOSED never unseals.
-            return request.reason == RequestReason::Manual && !IsExposed(m_environment);
+            return request.kind == RequestKind::Manual && !IsExposed(m_environment);
         }
-        if (request.reason == RequestReason::AutomaticSafeArea || request.reason == RequestReason::ExternalPolicy) {
+        if (request.kind == RequestKind::Automatic) {
             return m_safeSince >= 0.0 && context.nowSeconds - m_safeSince >= m_config.safeDwellSeconds &&
                 !context.automaticUnsealHeld;
         }
@@ -195,8 +191,7 @@ namespace SuitProtocol
     {
         // Only automatic motion waits for a clean window. An instant swap, or a
         // request that will resolve instantly anyway, has nothing to look bad.
-        return IsAutomaticRequest(request) && context.animationAvailable &&
-            ResolveStyle(request, context) != AnimationStyle::Instant;
+        return IsAutomaticRequest(request) && context.animationAvailable && !IsInstant(request);
     }
 
     bool Protocol::AutomaticFallbackDue(const Request& request, const Context& context) const
@@ -225,9 +220,9 @@ namespace SuitProtocol
 
     void Protocol::Commit(const Request& request)
     {
-        // Critical seals are already held in place by the environment itself,
+        // Safety seals are already held in place by the environment itself,
         // and a manual choice is held by m_manualOverride.
-        if (request.priority == Priority::Critical) return;
+        if (request.kind == RequestKind::SafetySeal) return;
         m_committedState = request.target;
         m_committedUntil = m_lastTickAt + m_config.commitmentSeconds;
     }
@@ -236,15 +231,6 @@ namespace SuitProtocol
     {
         return IsAutomaticRequest(request) &&
             request.target != m_committedState && context.nowSeconds < m_committedUntil;
-    }
-
-    AnimationStyle Protocol::ResolveStyle(const Request& request, const Context& context) const
-    {
-        if (request.style == AnimationStyle::Instant) return AnimationStyle::Instant;
-        if (request.style != AnimationStyle::Adaptive) return AnimationStyle::Full;
-        const bool urgentSeal = request.target == TargetState::Sealed &&
-            (request.priority == Priority::Critical || (request.reason == RequestReason::Combat && context.inCombat));
-        return urgentSeal ? AnimationStyle::Instant : AnimationStyle::Full;
     }
 
     void Protocol::Tick(const Context& context)
@@ -295,7 +281,7 @@ namespace SuitProtocol
             return;
         }
 
-        const bool manual = request.reason == RequestReason::Manual;
+        const bool manual = request.kind == RequestKind::Manual;
         if (request.target == TargetState::Unsealed && IsExposed(m_environment)) {
             if (manual) {
                 m_runtime.Notify("EXTERNAL ENVIRONMENT UNSAFE");
@@ -339,10 +325,9 @@ namespace SuitProtocol
             return;
         }
 
+        // Only ordinary vanilla decisions wait out the cooldown between beats.
         const bool coolingDown = context.nowSeconds - m_lastFinishAt < m_config.transitionCooldownSeconds;
-        const bool responsive = manual || request.reason == RequestReason::AnticipatedExposure ||
-            request.reason == RequestReason::Combat;
-        if (coolingDown && request.priority != Priority::Critical && !responsive) return;
+        if (coolingDown && request.kind == RequestKind::Automatic) return;
 
         m_pending.reset();
         Start(request, context);
@@ -350,13 +335,12 @@ namespace SuitProtocol
 
     void Protocol::Start(const Request& request, const Context& context)
     {
-        Request resolved = request;
-        resolved.style = ResolveStyle(request, context);
         const bool sealing = request.target == TargetState::Sealed;
+        const bool instant = IsInstant(request);
 
         // A missing runtime must not hide the real helmet without a handoff.
         // Explicit instant mode is deliberate; sealing still has a safe fallback.
-        if (!context.animationAvailable && !sealing && resolved.style != AnimationStyle::Instant) {
+        if (!context.animationAvailable && !sealing && !instant) {
             if (IsAutomaticRequest(request)) {
                 // Automatic motion that cannot animate is vanilla's instant swap.
                 FallBackToInstant(request.target);
@@ -368,14 +352,14 @@ namespace SuitProtocol
             return;
         }
 
-        const bool urgentSeal = sealing && (request.priority == Priority::Critical || !context.playerStable);
-        if (resolved.style == AnimationStyle::Instant || !context.animationAvailable || urgentSeal) {
+        const bool urgentSeal = sealing && !context.playerStable;
+        if (instant || !context.animationAvailable || urgentSeal) {
             Finish(request.target);
             return;
         }
 
         const Snapshot snapshot{ .stable = m_stable, .visualSealed = m_runtime.VisualSealed() };
-        const auto handle = StartScene(&resolved);
+        const auto handle = StartScene(&request);
         if (!handle) {
             if (sealing) {
                 Finish(TargetState::Sealed);
@@ -392,7 +376,7 @@ namespace SuitProtocol
         }
 
         m_phase = sealing ? Phase::Sealing : Phase::Unsealing;
-        m_active = Transition{ .request = std::move(resolved), .snapshot = snapshot, .sceneHandle = handle };
+        m_active = Transition{ .request = request, .snapshot = snapshot, .sceneHandle = handle };
         ReplayDeferredSceneEvents(handle);
     }
 
@@ -511,7 +495,7 @@ namespace SuitProtocol
         m_runtime.StopTransition(interrupted.sceneHandle);
 
         const auto& request = interrupted.request;
-        const bool safetySeal = IsSealed(request.target) && request.priority == Priority::Critical;
+        const bool safetySeal = IsSafetySeal(request);
         // forceDesired finishes a transition that may never have reached its
         // commit cue, so it earns no settle even though it writes the state.
         if (interrupted.committed) Commit(request);
@@ -613,12 +597,12 @@ namespace SuitProtocol
         } else if (m_pending && m_pending->target == TargetState::Unsealed) {
             // Transitional state retains the last stable presentation. A cosmetic
             // request from the previous cell must not survive into the next one.
-            if (m_pending->reason == RequestReason::Manual) m_manualOverride.reset();
+            if (m_pending->kind == RequestKind::Manual) m_manualOverride.reset();
             m_pending.reset();
             m_desired = m_stable;
         }
         if (m_active && m_active->request.target == TargetState::Unsealed) {
-            if (m_active->request.reason == RequestReason::Manual) m_manualOverride.reset();
+            if (m_active->request.kind == RequestKind::Manual) m_manualOverride.reset();
             Abort(false);
         }
     }

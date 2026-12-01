@@ -10,7 +10,7 @@ function Companion([string]$Pattern) { Wait-Dump $Pattern -Timeout 15 -Kind Comp
 function Player([string]$State) { Wait-PlayerSettled $State -Timeout 15 }
 function Bind { Command ('cgf "SuitProtocolNative.DebugBindCompanion" ' + $Actor); $null = Companion 'phase=2 desired=1 scene=0 hold=0' }
 function Request([bool]$Sealed) { Command ('cgf "SuitProtocolNative.DebugRequestCompanionState" ' + $Actor + ' ' + $Sealed.ToString().ToLowerInvariant()) }
-function PlayerRequest([bool]$Sealed) { Command ('cgf "SuitProtocolNative.RequestState" ' + $Sealed.ToString().ToLowerInvariant() + ' 1 50 0') }
+function PlayerRequest([bool]$Sealed) { Command ('cgf "SuitProtocolNative.RequestState" ' + $Sealed.ToString().ToLowerInvariant() + ' 2') }
 function Release { Command ('cgf "SuitProtocolNative.DebugReleaseCompanion" ' + $Actor); $null = Companion 'no live session; saved binding 00000000' }
 function Capture([string]$Name) { $null = Save-Capture $Name }
 function CaptureMotion([string]$Name) {

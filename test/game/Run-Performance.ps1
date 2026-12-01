@@ -40,7 +40,7 @@ function Measure-Window([string]$Name, [scriptblock]$Work) {
 }
 function Both([bool]$Sealed) {
     $arg = $Sealed.ToString().ToLowerInvariant()
-    Command ('cgf "SuitProtocolNative.RequestState" ' + $arg + ' 1 50 0')
+    Command ('cgf "SuitProtocolNative.RequestState" ' + $arg + ' 2')
     Command ('cgf "SuitProtocolNative.DebugRequestCompanionState" 22918 ' + $arg)
     $null = Wait-PlayerSettled $(if ($Sealed) {'SEALED'} else {'UNSEALED'})
     $null = Wait-CompanionSettled $(if ($Sealed) {2} else {0})

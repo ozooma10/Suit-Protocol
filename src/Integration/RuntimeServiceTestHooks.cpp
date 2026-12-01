@@ -65,7 +65,7 @@ namespace SuitProtocol
         }
         const auto status = m_protocol->GetStatus();
         if (m_testHooks.departureRace != 2 || !status.active || status.committed || !status.sceneHandle ||
-            status.active->reason != RequestReason::AnticipatedExposure || !m_anticipatingDeparture ||
+            status.active->kind != RequestKind::Exposure || !m_anticipatingDeparture ||
             m_environmentClass != EnvironmentClass::Breathable || m_runtime->SceneSpeed(status.sceneHandle) < 0.0F) return;
         auto* scenes = OSF::API::RequestSceneAPI();
         if (!scenes) return;

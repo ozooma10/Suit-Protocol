@@ -97,8 +97,7 @@ namespace SuitProtocol
         m_protocol.SetEnvironment(environment);
         auto status = m_protocol.GetStatus();
         if (!m_automatic && IsExposed(environment) && status.desired != TargetState::Sealed) {
-            m_protocol.Submit(Request{ .target = TargetState::Sealed, .reason = RequestReason::UnsafeEnvironment,
-                .priority = Priority::Critical, .style = AnimationStyle::Instant });
+            m_protocol.Submit(Request{ .target = TargetState::Sealed, .kind = RequestKind::SafetySeal });
             status = m_protocol.GetStatus();
         }
         const auto blocker = frame.CheckAvailability(status);
@@ -148,8 +147,7 @@ namespace SuitProtocol
             REX::WARN("[Companion {:08X}] request rejected: actor busy ({})", ActorFormID(), EnumName(*blocker, kInterruptReasonNames));
             return;
         }
-        m_protocol.Submit(Request{ .target = TargetFor(sealed), .reason = RequestReason::Manual,
-            .priority = Priority::High, .style = AnimationStyle::Adaptive });
+        m_protocol.Submit(Request{ .target = TargetFor(sealed), .kind = RequestKind::Manual });
     }
 
     void CompanionSession::ArmCockpitArrival(std::uint32_t source, double nowSeconds)

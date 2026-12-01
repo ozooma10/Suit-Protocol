@@ -144,7 +144,7 @@ their pre-test hashes.
 |---|---|
 | Helmet presentation | The real helmet stays equipped. Five base routes and two Heller equip variants move its visual between head, hand and hip using six clips. Cue-gated commit, countermand, interruption and world-reset cleanup. |
 | Automatic mode | Vanilla preference and each actor's environment determine the target. Motion waits for a clean window; permanent fitting gaps or a bounded timeout use the instant swap. |
-| Commitment | A cue-confirmed animated state gets a built-in 2 s settle. Manual/critical requests bypass it. Loading, stagger and commitment pause the deferral clock. |
+| Commitment | A cue-confirmed animated state gets a built-in 2 s settle. Manual requests and safety seals bypass it. Loading, stagger and commitment pause the deferral clock. |
 | Fitting and appearance | 19 measured ground/worn pairs, covering 49 surveyed armor forms. Native sex-aware selection; identity-based fit on every attach cue, material application once per clone. Unmeasured female models and approximate fits remain unsupported. |
 | Companion | One active human follower, independent runtime/protocol and ownership. Waiting/dismissal/replacement, unloaded cleanup, saved restoration and bounded roster recovery. Matching safe-air motions stagger by 2 s. |
 | Dialogue | An already-held committed pose pauses through dialogue and resumes at its original speed. Dialogue does not start new motion. |
@@ -186,7 +186,7 @@ Papyrus natives, and deployment migration lists have been removed. See the
 ## Cleanup and validation
 
 The 2026-10-22 cleanup removes 95 copied scene variants and scene-ID settings.
-Only the five built-in scenes ship. Animation styles are Full, Instant, and Adaptive.
+Only the five built-in scenes ship. Requests are animated unless instant; safety seals are always instant.
 Tuned `profiles.json` is preserved; the sample now demonstrates inherited overrides.
 
 Polling tokens, lazy automatic deferral selection, combat-edge handling,

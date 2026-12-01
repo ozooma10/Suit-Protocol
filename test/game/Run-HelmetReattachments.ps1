@@ -16,8 +16,8 @@ function Settled([bool]$Sealed) {
         $s -match ("\[Companion 00005986\] phase=$phase .*scene=0 hold=0 loaded=true")
     } 20
 }
-function Pair([bool]$Sealed, [int]$Reason = 1) {
-    Command ('cgf "SuitProtocolNative.RequestState" ' + $Sealed.ToString().ToLowerInvariant() + " $Reason 50 0")
+function Pair([bool]$Sealed, [int]$Kind = 2) {
+    Command ('cgf "SuitProtocolNative.RequestState" ' + $Sealed.ToString().ToLowerInvariant() + " $Kind")
     Command ('cgf "SuitProtocolNative.DebugRequestCompanionState" 22918 ' + $Sealed.ToString().ToLowerInvariant())
 }
 function Motion([string]$Name, [int]$Interval) {
@@ -114,7 +114,7 @@ try {
     Command 'cgf "SuitProtocolNative.SetEnvironmentState" 1'
     $null = Wait-Observed 'manual override released' { Dump } { param($s) $s -match 'override=NONE' } 5
     $line = (Get-LogMark $log)
-    Pair $false 3
+    Pair $false 0
     $null = Settled $false
     CheckFits $line '00000014' 'head_to_stowed' $player.fit 3
     foreach ($repeat in 1..2) {

@@ -528,7 +528,7 @@ namespace SuitProtocol
             if (handle) m_variation.CommitEquip(slot, actor, choice, now);
             return handle;
         }
-        return StartActorScene(HelmetScenes::Remove(request.reason == RequestReason::Manual));
+        return StartActorScene(HelmetScenes::Remove(request.kind == RequestKind::Manual));
     }
 
     std::int32_t StarfieldRuntime::StartHelmetHold()

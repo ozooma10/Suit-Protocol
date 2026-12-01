@@ -73,7 +73,6 @@ namespace SuitProtocol
         bool CommitmentHolds(const Request& request, const Context& context) const;
         void ClearCommitment() noexcept { m_committedUntil = -std::numeric_limits<double>::infinity(); }
         bool AutomaticFallbackDue(const Request& request, const Context& context) const;
-        AnimationStyle ResolveStyle(const Request& request, const Context& context) const;
         void Queue(Request request);
         void Start(const Request& request, const Context& context);
         std::int32_t StartScene(const Request* transition); // Null starts the helmet hold.

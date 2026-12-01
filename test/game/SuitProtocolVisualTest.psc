@@ -10,7 +10,7 @@ Function Pair(bool sealed, bool releaseDuringMotion = false) Global
         Debug.Trace("[SuitVisualTest] cancelled after cell change")
         return
     endif
-    SuitProtocolNative.RequestState(sealed, 1, 50, 0)
+    SuitProtocolNative.RequestState(sealed, 2, false)
     SuitProtocolNative.DebugRequestCompanionState(0x5986, sealed)
     Debug.Trace("[SuitVisualTest] pair requested sealed=" + sealed)
     if releaseDuringMotion

@@ -187,8 +187,7 @@ timing is a built-in `ProtocolConfig` that tests may shorten but nothing applies
 at runtime. Invalid snapshots retain prior values. Tests pin schema/C++
 defaults. The menu has one General group: control mode, companion animation,
 hip display, and two optional hotkeys. Mode values are `automatic` and `manual`.
-Adaptive animation, departure anticipation, the exposed-air removal guard, and
-timing are built in; they have no settings parser or saved overrides. Unknown
+Departure anticipation, the exposed-air removal guard, and timing are built in; they have no settings parser or saved overrides. Unknown
 keys and invalid values are rejected. If Settings is absent, an error is logged
 and Papyrus can still use defaults.
 
@@ -204,7 +203,7 @@ Engine Services 5.0 and Persistence 1.0. The Settings headers come from v1.1.2.
 ## Build and verification
 
 Follow the root README; `build/revival` avoids pre-archive PCH paths. Core tests
-cover safety, priorities, interruption, synchronous startup, held exit, world
+cover safety, request ranking, interruption, synchronous startup, held exit, world
 reset, failures, settings, profiles, and the shipped manual cue cycle. They do
 not establish rendered placement or actual game lifecycle behavior.
 
@@ -274,9 +273,11 @@ log an attributed breakdown. Diagnostics run from the same permitted frame.
 
 ## Policy API
 
-RequestState(sealed, reason, priority, style): reasons 0 unsafe, 1 manual,
-2 combat, 3 external, 4 safe area, 5 cosmetic, 6 predicted exposure; priorities
-10 through 60; styles 0 full, 1 instant, 2 adaptive.
+RequestState(sealed, kind = 2, instant = false). Kinds, weakest to strongest:
+0 automatic (vanilla's decision), 1 exposure (predicted or confirmed airless
+exposure; seal only), 2 manual (player choice), 3 safety seal (instant; seal
+only). A request never replaces a pending or active request of a stronger kind.
+Invalid kinds and unseals with a seal-only kind are refused and return false.
 SetEnvironmentState: 0 release to classifier, 1 breathable, 2 exposed. Explicit
 evidence expires across identity/load boundaries. Unknown never automatically
 unseals; confirmed exposure takes precedence.
@@ -284,14 +285,14 @@ unseals; confirmed exposure takes precedence.
 Automatic mode observes vanilla's preference plus environment decision
 (`VanillaPresentationObserver`), separately from committed presentation. Returning
 to the committed state through a door cancels a deferred automatic request.
-Non-manual, non-critical requests are
+Automatic and exposure requests are
 automatic. They wait while `Context::deferral` is set and they would animate.
 After `deferralTimeoutSeconds` or a permanent deferral (no fitted profile),
 they take the silent instant swap. The fallback never unseals outside a
 confirmed breathable reading. Failed automatic scenes take the same swap
 instead of the manual refusal. The classifier gates unseals, and in Automatic
-exposure submits a high-priority deferrable seal; Manual keeps the critical
-instant seal. Combat only arms the post-combat calm. The retired ship-exit event
+exposure submits a deferrable exposure seal; Manual keeps the instant safety
+seal. Combat only arms the post-combat calm. The retired ship-exit event
 sinks are removed; anticipatory sealing remains roadmap step 6.
 Sprint/airborne detection is kinematic
 (`MotionDeferralTracker`, meters from `data.location`). CommonLibSF's

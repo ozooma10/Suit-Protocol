@@ -56,7 +56,7 @@ try {
             $result.worn = Save-Capture ($name + '-worn')
             $cycleOffset = (Get-LogMark $log)
             foreach ($cycle in 1..2) {
-                Command 'cgf "SuitProtocolNative.RequestState" false 1 50 1'
+                Command 'cgf "SuitProtocolNative.RequestState" false 2 true'
                 $shown = Endpoint 'UNSEALED'
                 if ($shown -notmatch 'vanillaHidePreferenceAV=0\.000 ') { throw 'Manual request changed the vanilla preference.' }
                 Command ('player.setangle z ' + $StowAngle)
@@ -64,7 +64,7 @@ try {
                 $shownGraph = Dump 'Helmet' 'computed proxy from root:'
                 CheckScale $shownGraph $true
                 $capture = Save-Capture ($name + '-hip-' + $cycle)
-                Command 'cgf "SuitProtocolNative.RequestState" true 1 50 1'
+                Command 'cgf "SuitProtocolNative.RequestState" true 2 true'
                 $hidden = Endpoint 'SEALED'
                 Start-Sleep -Milliseconds 300
                 $hiddenGraph = Dump 'Helmet' 'computed proxy from root:'

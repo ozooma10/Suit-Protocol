@@ -554,7 +554,7 @@ namespace SuitProtocol
             }
             const auto target = TargetFor(!IsSealed(m_protocol->GetStatus().desired));
             REX::INFO("[Command] ToggleManual -> {}", EnumName(target, kTargetNames));
-            m_protocol->Submit(Request{ .target = target, .reason = RequestReason::Manual, .priority = Priority::High, .style = AnimationStyle::Adaptive });
+            m_protocol->Submit(Request{ .target = target, .kind = RequestKind::Manual });
             break;
         }
         case Action::HelmetHold:
@@ -933,17 +933,13 @@ namespace SuitProtocol
         if (!environmentChanged || !IsExposed(m_environmentClass)) return;
 
         // Manual mode keeps the instant safety seal. Automatic mirrors the
-        // vanilla rule as an ordinary automatic request instead, so the equip
-        // still plays on the exposed side, defers, or falls back to the
-        // instant swap. It backstops a vanilla show that the committed
-        // write-back masked, and merges with the observed decision.
+        // vanilla rule as an exposure request instead, so the equip still
+        // plays on the exposed side, defers, or falls back to the instant
+        // swap. It backstops a vanilla show that the committed write-back
+        // masked, and merges with the observed decision.
         const bool automatic = m_settings.mode == BehaviorMode::Automatic;
-        m_protocol->Submit(Request{
-            .target = TargetState::Sealed,
-            .reason = RequestReason::UnsafeEnvironment,
-            .priority = automatic ? Priority::High : Priority::Critical,
-            .style = automatic ? AnimationStyle::Adaptive : AnimationStyle::Full
-        });
+        m_protocol->Submit(Request{ .target = TargetState::Sealed,
+            .kind = automatic ? RequestKind::Exposure : RequestKind::SafetySeal });
     }
 
     void RuntimeService::UpdateEnvironmentProbe(const EnvironmentProbe& probe, bool identityChanged)
@@ -1011,8 +1007,8 @@ namespace SuitProtocol
                 REX::INFO("[ProtocolDump] {}=NONE", label);
                 continue;
             }
-            REX::INFO("[ProtocolDump] {} target={} reason={} priority={} style={}", label, EnumName((*request)->target, kTargetNames),
-                EnumName((*request)->reason, kRequestReasonNames), static_cast<unsigned>((*request)->priority), EnumName((*request)->style, kStyleNames));
+            REX::INFO("[ProtocolDump] {} target={} kind={} instant={}", label, EnumName((*request)->target, kTargetNames),
+                EnumName((*request)->kind, kRequestKindNames), (*request)->instant);
         }
         if (status.active) REX::INFO("[ProtocolDump] active handle={} committed={}", status.sceneHandle, status.committed);
 

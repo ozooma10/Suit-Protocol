@@ -11,8 +11,7 @@ namespace SuitProtocol
         if (status.active) return VanillaEdge::None;
 
         const auto submit = [&] {
-            protocol.Submit(Request{ .target = observed, .reason = RequestReason::ExternalPolicy, .priority = Priority::Medium,
-                .style = AnimationStyle::Adaptive });
+            protocol.Submit(Request{ .target = observed, .kind = RequestKind::Automatic });
         };
         const auto previous = std::exchange(m_intent, observed);
         if (observed == status.stable) {

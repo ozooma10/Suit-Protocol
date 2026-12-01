@@ -68,8 +68,7 @@ namespace SuitProtocol
     {
         if (active == previous) return false;
         previous = active;
-        if (active) protocol.Submit({ .target = TargetState::Sealed, .reason = RequestReason::AnticipatedExposure,
-            .priority = Priority::MediumHigh, .style = AnimationStyle::Adaptive });
+        if (active) protocol.Submit({ .target = TargetState::Sealed, .kind = RequestKind::Exposure });
         // Only our overlay changed. Forgetting vanilla intent fabricates a
         // decision edge and discards a deliberate manual choice.
         else protocol.CancelAnticipatedExposure();

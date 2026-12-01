@@ -10,22 +10,19 @@ namespace SuitProtocol::Papyrus
         using Action = RuntimeService::Action;
         constexpr std::string_view kScript = "SuitProtocolNative";
 
-        template <class Enum>
-        Enum EnumOr(std::int32_t value, Enum fallback)
+        bool RequestState(VM&, std::uint32_t, std::monostate, bool sealed, std::int32_t kind, bool instant)
         {
-            return IsValidEnumValue<Enum>(value) ? static_cast<Enum>(value) : fallback;
-        }
-
-        bool RequestState(VM&, std::uint32_t, std::monostate, bool sealed, std::int32_t reason, std::int32_t priority, std::int32_t style)
-        {
-            REX::INFO("[Papyrus] RequestState({}, reason {}, priority {}, style {})", sealed ? "SEALED" : "UNSEALED", reason, priority, style);
-            const auto requestReason = EnumOr(reason, RequestReason::ExternalPolicy);
-            RuntimeService::Get().QueueRequest(Request{
-                .target = TargetFor(sealed),
-                .reason = requestReason,
-                .priority = IsValidPriority(priority) ? static_cast<Priority>(priority) : DefaultPriority(requestReason),
-                .style = EnumOr(style, AnimationStyle::Full)
-            });
+            REX::INFO("[Papyrus] RequestState({}, kind {}, instant {})", sealed ? "SEALED" : "UNSEALED", kind, instant);
+            if (!IsValidEnumValue<RequestKind>(kind)) {
+                REX::WARN("[Papyrus] RequestState ignored invalid kind {}", kind);
+                return false;
+            }
+            const auto requestKind = static_cast<RequestKind>(kind);
+            if (!sealed && (requestKind == RequestKind::Exposure || requestKind == RequestKind::SafetySeal)) {
+                REX::WARN("[Papyrus] RequestState ignored an unseal with sealing-only kind {}", kind);
+                return false;
+            }
+            RuntimeService::Get().QueueRequest(Request{ .target = TargetFor(sealed), .kind = requestKind, .instant = instant });
             return true;
         }
 
