@@ -995,9 +995,15 @@ namespace SuitProtocol
             REX::WARN("[Proxy] helmet proxy support is unavailable on this runtime");
             return;
         }
+        // No profiles.json ships; its absence is the normal built-in placement.
+        const std::filesystem::path file{ kHelmetProfilesFile };
+        if (std::error_code ec; !std::filesystem::exists(file, ec)) {
+            REX::INFO("[Proxy] no '{}'; using the built-in placement", kHelmetProfilesFile);
+            return;
+        }
         std::string error;
-        if (!m_profiles.Load(std::filesystem::path{ kHelmetProfilesFile }, error)) {
-            REX::WARN("[Proxy] profile file '{}' was not loaded: {}; using standard fallback", kHelmetProfilesFile, error);
+        if (!m_profiles.Load(file, error)) {
+            REX::WARN("[Proxy] profile file '{}' was not loaded: {}; using the built-in placement", kHelmetProfilesFile, error);
             return;
         }
         ResolveHelmetProfiles();

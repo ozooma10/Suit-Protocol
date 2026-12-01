@@ -133,18 +133,18 @@ Install the Data-root payload as a normal mod. The scene file is
 `OSF/SuitProtocol/suitprotocol.osf.json`.
 
 The native Settings schema is `SFSE/Plugins/OSF/Settings/schemas/osf.suit-protocol.json`.
-OSF Settings owns saved values and bindings. Helmet placement is read from
-`SFSE/Plugins/SuitProtocol/profiles.json` and optional fit catalogs from
-`SFSE/Plugins/SuitProtocol/HelmetFits/`; there is no other settings file. Deployment preserves
-an existing `profiles.json`. Use `stowAttachment` for the hip placement, which
-pickup and release also use, plus `handoffHoldMs` and `handoffSettleMs` for the
-overlap and settle after release. The shipped profile repeats the built-in
-default values.
+OSF Settings owns saved values and bindings. The hip placement is built in. To
+override it, copy `SFSE/Plugins/SuitProtocol/profiles.example.json` to
+`profiles.json` beside it; no `profiles.json` ships, so deployment never touches
+yours. Use `stowAttachment` for the hip placement, which pickup and release also
+use, plus `handoffHoldMs` and `handoffSettleMs` for the overlap and settle after
+release. Optional fit catalogs are read from `SFSE/Plugins/SuitProtocol/HelmetFits/`;
+there is no other settings file.
 
 Profiles support per-form overrides. Built-in alignment selects both ground
 and worn model paths, then applies the same correction to the scene prop and
 inherited hip placement. Explicit per-form hip placements remain final
-user overrides. `integrated` and `unsupported` profiles veto built-in fitting.
+user overrides. `"profile": "unsupported"` vetoes built-in fitting.
 The five built-in scenes apply the model correction at every attachment cue.
 Scene IDs and vanilla actor-value IDs are built in.
 See [model alignment](docs/HELMET_MODEL_ALIGNMENT.md) for coverage and limitations.

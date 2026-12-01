@@ -187,7 +187,7 @@ Papyrus natives, and deployment migration lists have been removed. See the
 
 The 2026-10-22 cleanup removes 95 copied scene variants and scene-ID settings.
 Only the five built-in scenes ship. Requests are animated unless instant; safety seals are always instant.
-Tuned `profiles.json` is preserved; the sample now demonstrates inherited overrides.
+The tuned hip placement is built in and no `profiles.json` ships; `profiles.example.json` demonstrates inherited overrides.
 
 Polling tokens, lazy automatic deferral selection, combat-edge handling,
 Papyrus dispatch and guarded native verification are shared. Airlock activation

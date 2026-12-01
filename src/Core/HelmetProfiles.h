@@ -10,12 +10,11 @@
 
 namespace SuitProtocol
 {
-    // Only "creates a hip copy or not" changes behavior; integrated and
-    // unsupported both veto the proxy and differ only as documentation.
+    // Whether this helmet gets the animated hip copy. "unsupported" vetoes it,
+    // including for integrated suits whose helmet cannot be carried.
     enum class HelmetProfileKind
     {
         Standard,
-        Integrated,
         Unsupported
     };
 
@@ -48,7 +47,7 @@ namespace SuitProtocol
     };
 
     // An explicit profile overrides model coverage, including a veto for
-    // unsupported/integrated helmets. Otherwise require an exact model match.
+    // unsupported helmets. Otherwise require an exact model match.
     inline bool HasFittedProfile(const HelmetProfile* explicitProfile, bool verifiedModel = false) noexcept
     {
         return explicitProfile ? explicitProfile->SupportsProxy() : verifiedModel;

@@ -1,7 +1,9 @@
 {
   "schema": 1,
-  // Merge entries into profiles.json. They inherit that file's tuned default.
-  // The shipped profiles.json is the reference for default and handoff fields.
+  // Copy to profiles.json in this folder to override placement; none ships.
+  // Entries inherit the built-in hip placement and override only what they
+  // name. An optional root "default" block re-homes that placement for every
+  // helmet; it accepts stowAttachment, handoffHoldMs and handoffSettleMs.
   "profiles": [
     {
       "form": "ExampleMod.esm|001234",

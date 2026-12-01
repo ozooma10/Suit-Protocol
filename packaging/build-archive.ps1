@@ -94,7 +94,6 @@ try {
 
     $distFiles = @(
         'SFSE\Plugins\OSF\Settings\schemas\osf.suit-protocol.json',
-        'SFSE\Plugins\SuitProtocol\profiles.json',
         'SFSE\Plugins\SuitProtocol\profiles.example.json',
         'OSF\SuitProtocol\suitprotocol.osf.json',
         'OSF\SuitProtocol\CREDITS.txt',

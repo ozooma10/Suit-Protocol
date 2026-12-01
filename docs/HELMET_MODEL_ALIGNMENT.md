@@ -67,7 +67,7 @@ for both synchronous start cues and bound handles. Ambiguous props are rejected.
 The same correction applies to inherited hip and handoff placements, including
 each interpolation sample during settling. Each placement starts from its
 original profile, so corrections do not accumulate. Explicit per-form profiles
-retain their final hip coordinates; `integrated` and `unsupported` veto
+retain their final hip coordinates; `unsupported` profiles veto
 fitting. Model selection and profile reload behavior are unchanged.
 
 The runtime fitting cleanup on 2026-10-22 passes the native build, core contracts

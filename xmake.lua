@@ -98,18 +98,11 @@ target("suit-protocol-deploy")
                 end
             end
 
-            -- Deployed copies a user tunes in place. profiles.json is live-reloaded
-            -- by the running game, so overwriting it would discard that work.
-            local preserved = { ["SFSE/Plugins/SuitProtocol/profiles.json"] = true }
+            -- No user-editable file ships, so every dist file is copied. A
+            -- user's own profiles.json is never in dist and is left untouched.
             local distroot = path.join(os.projectdir(), "dist")
             for _, source in ipairs(os.files(path.join(distroot, "**"))) do
-                local relative = path.relative(source, distroot)
-                local destination = path.join(dataroot, relative)
-                if preserved[relative:gsub("\\", "/")] and os.isfile(destination) then
-                    cprint("${dim}[Suit Protocol] keeping edited %s", relative)
-                else
-                    verified_copy(source, destination)
-                end
+                verified_copy(source, path.join(dataroot, path.relative(source, distroot)))
             end
             cprint("${green}[Suit Protocol] deployment copied and verified at %s", dataroot)
         end

@@ -19,3 +19,6 @@ __pycache__/
 # own Starfield installation and must never be redistributed.
 /authoring/local-assets/
 /authoring/local/
+
+# Per-machine Claude Code permissions
+.claude/settings.local.json

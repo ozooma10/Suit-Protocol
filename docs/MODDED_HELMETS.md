@@ -190,8 +190,8 @@ Both full model paths must match, ignoring case, slash direction and optional
 `Data/Meshes/` prefixes. No basename-only match is used.
 
 To disable a pair, supply `ground`, `worn` and `"disabled": true`; no transform
-or ID is needed. Existing per-form `integrated`/`unsupported` classifications
-still veto fitting. Explicit per-form hip/handoff coordinates remain final
+or ID is needed. Per-form `"profile": "unsupported"` entries in `profiles.json`
+still veto fitting. Explicit per-form hip coordinates remain final
 placements rather than receiving another automatic correction. Appearance and
 attachment cues use loaded corrections through the same route as built-ins.
 

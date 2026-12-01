@@ -14,7 +14,7 @@ namespace SuitProtocol
     {
         using Json = nlohmann::json;
 
-        constexpr std::array<std::string_view, 3> kKindNames{ "standard", "integrated", "unsupported" };
+        constexpr std::array<std::string_view, 2> kKindNames{ "standard", "unsupported" };
 
         bool ReadVector(const Json& value, std::array<float, 3>& out)
         {

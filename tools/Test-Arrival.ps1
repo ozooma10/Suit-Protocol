@@ -27,7 +27,7 @@ $settingsMod = 'Suit Protocol Arrival - Settings'
 $script:SaveRoot = Join-Path $script:GameDocuments 'OSFTestingFixture\SuitProtocolArrival'
 $script:MultiplayerMode = $true # Reset only this run's saves, leaving private Settings intact.
 function Write-ArrivalPayload {
-    $payload = @('Suit Protocol\SFSE\Plugins\Suit Protocol.dll','Suit Protocol\OSF\SuitProtocol\suitprotocol.osf.json','Suit Protocol\SFSE\Plugins\SuitProtocol\profiles.json','OSF Animation\SFSE\Plugins\OSF Animation.dll',($settingsMod+'\SFSE\Plugins\OSFSettings.dll'),($script:HarnessModName+'\SFSE\Plugins\OSFTestHarness.dll'))
+    $payload = @('Suit Protocol\SFSE\Plugins\Suit Protocol.dll','Suit Protocol\OSF\SuitProtocol\suitprotocol.osf.json','OSF Animation\SFSE\Plugins\OSF Animation.dll',($settingsMod+'\SFSE\Plugins\OSFSettings.dll'),($script:HarnessModName+'\SFSE\Plugins\OSFTestHarness.dll'))
     Write-JsonFile (Join-Path $script:Run.path 'payload.json') @($payload | ForEach-Object { Get-FileHash (Join-Path $script:ModRoot $_) | Select-Object Path,Hash })
 }
 $metadata = Join-Path $benchRoot 'run.json'

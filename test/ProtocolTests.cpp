@@ -2781,40 +2781,14 @@ namespace
         CHECK(profiles.Profiles().size() == 1);
     }
 
-    // The shipped profiles.json is the file the live-reload loop tells people to
-    // edit, so it must parse and must actually carry the `default` block the
-    // docs point at - a file shipped without one silently sends every edit to a
-    // key nothing reads. Its settled values are baked into the built-in, so a
-    // missing or unreadable file still places the helmet identically.
-    TEST(TestShippedProfilesFileCarriesADefaultBlock)
+    // The built-in placement is the only default. No profiles.json ships, so a
+    // user's override file is never overwritten and never duplicates it.
+    TEST(TestNoProfilesFileShips)
     {
         const auto root = FindProjectRoot();
-        const auto path =
-            root / "dist" / "SFSE" / "Plugins" / "SuitProtocol" / "profiles.json";
         CHECK(!root.empty());
-
-        HelmetProfileSet shipped;
-        std::string error;
-        CHECK(shipped.Load(path, error));
-        CHECK(error.empty());
-        CHECK(shipped.Profiles().empty());
-        CHECK(!shipped.Fallback().stow.node.empty());
-        CHECK(shipped.Fallback().SupportsProxy());
-
-        std::string text;
-        CHECK(ReadFileText(path, text));
-        const auto document = nlohmann::json::parse(text, nullptr, true, true);
-        CHECK(document.contains("default"));
-        CHECK(document["default"]["stowAttachment"]["node"].is_string());
-        CHECK(!document["default"].contains("handoffAttachment"));
-        const auto& builtIn = HelmetProfileSet::Default();
-        const auto& fallback = shipped.Fallback();
-        CHECK(fallback.stow.node == builtIn.stow.node);
-        CHECK(fallback.stow.position == builtIn.stow.position);
-        CHECK(fallback.stow.rotation == builtIn.stow.rotation);
-        CHECK(fallback.stow.scale == builtIn.stow.scale);
-        CHECK(fallback.handoffHoldMs == builtIn.handoffHoldMs);
-        CHECK(fallback.handoffSettleMs == builtIn.handoffSettleMs);
+        CHECK(!std::filesystem::exists(root / "dist" / "SFSE" / "Plugins" / "SuitProtocol" / "profiles.json"));
+        CHECK(std::filesystem::exists(root / "dist" / "SFSE" / "Plugins" / "SuitProtocol" / "profiles.example.json"));
     }
 
     TEST(TestHelmetProfilesRejectDuplicates)
@@ -2824,7 +2798,7 @@ namespace
           "schema": 1,
           "profiles": [
             { "form": "HelmetA", "profile": "standard" },
-            { "form": "HelmetA", "profile": "integrated" }
+            { "form": "HelmetA", "profile": "unsupported" }
           ]
         })json" };
         HelmetProfileSet profiles;
@@ -4602,10 +4576,10 @@ namespace
         CHECK(HasFittedProfile(nullptr, true));
         HelmetProfile fitted;
         CHECK(HasFittedProfile(&fitted));
-        HelmetProfile integrated;
-        integrated.kind = HelmetProfileKind::Integrated;
-        CHECK(!HasFittedProfile(&integrated));
-        CHECK(!HasFittedProfile(&integrated, true));
+        HelmetProfile unsupported;
+        unsupported.kind = HelmetProfileKind::Unsupported;
+        CHECK(!HasFittedProfile(&unsupported));
+        CHECK(!HasFittedProfile(&unsupported, true));
         CHECK(IsPermanentDeferral(DeferralReason::NoFittedProfile));
 
         for (const bool removal : { true, false }) {

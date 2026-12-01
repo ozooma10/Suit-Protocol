@@ -78,12 +78,10 @@ try {
             [IO.Directory]::CreateDirectory($pluginDir) | Out-Null
             Copy-Item -LiteralPath (Join-Path $script:HarnessRoot 'build/bin/OSFTestHarness.dll') -Destination $pluginDir
             if ($CandidateData) {
-                # Candidate content stays in the owned private mod. Keep the
-                # installed, user-tuned profile as the effective fitting input.
+                # Candidate content stays in the owned private mod.
                 $dataRoot = (Resolve-Path -LiteralPath $CandidateData).Path
                 foreach ($file in Get-ChildItem -LiteralPath $dataRoot -Recurse -File) {
                     $relative = [IO.Path]::GetRelativePath($dataRoot, $file.FullName)
-                    if ($relative.Replace('\','/') -eq 'SFSE/Plugins/SuitProtocol/profiles.json') { continue }
                     $destination = Join-Path $payload $relative
                     [IO.Directory]::CreateDirectory((Split-Path $destination -Parent)) | Out-Null
                     Copy-Item -LiteralPath $file.FullName -Destination $destination
