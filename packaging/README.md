@@ -8,6 +8,8 @@ tag, or publish.
 The payload includes the native Settings schema, `suitprotocol.osf.json`, six
 animations, three foley WAVs, profiles, the plugin and its Papyrus scripts.
 Lin and Heller equip sounds play from Starfield's sound bank.
+The archive installs the [player guide](PLAYER_README.md) as
+`SFSE/Plugins/SuitProtocol/README.md` alongside the license and asset notices.
 
 Options: `-IncludePdb`, `-Tag rc1`, `-SkipBuild`. Use SkipBuild only with output
 verified from current source. Override Papyrus discovery via `-PapyrusCompiler`,

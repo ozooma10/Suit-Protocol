@@ -1,0 +1,45 @@
+# Suit Protocol
+
+Suit Protocol animates your helmet between your head, hand and hip in third
+person. The real helmet stays equipped throughout, so you keep its protection
+and stats. In Automatic mode, one active human companion can use the same
+motions with their own helmet.
+
+## Install with Mod Organizer 2
+
+1. Use Starfield 1.16.244.0 with the matching Starfield Script Extender (SFSE)
+   and Address Library for SFSE Plugins. Install OSF Animation 2.0.0 or newer
+   and OSF Settings 1.1.2 or newer, with their dependencies.
+2. In MO2, choose **Install a new mod from an archive**, select the Suit Protocol
+   ZIP and enable the mod in the profile you play.
+3. Launch Starfield through SFSE in MO2. Equip a supported helmet, such as the
+   Constellation helmet, and switch to third person.
+
+## Try the Cydonia doorway
+
+Under **OSF Settings → Suit Protocol → General**, set **Helmet control** to
+**Automatic** and enable **Animate companion** and **Show helmet on hip**.
+These are the defaults for a fresh install. Enable Starfield's option to hide
+your helmet in breathable areas. Bring a human companion wearing a supported
+helmet and holster your weapon.
+
+Walk from inside Cydonia toward the exit to Mars. On a steady approach, you and
+your companion can put on your helmets before the door opens. If you reach the
+door too quickly, the helmets can go on outside. Walk back inside and keep your
+companion in view to see the helmet come off and settle on their hip.
+
+## Manual controls and helmet support
+
+For direct control, set **Helmet control** to **Manual** and bind **Toggle
+helmet**. Toggle in breathable air to remove or put on your helmet. **Hold
+helmet briefly** lets you lift a stowed helmet for a pose. Both hotkeys start
+unbound and control the player. Confirmed exposure forces the helmet on.
+
+Built-in fitting covers 19 measured model pairs across 49 base-game armor
+records. In Automatic mode, helmets without a matching fit use the game's
+instant visibility change. Drawing a weapon can interrupt a running motion.
+
+Code licensing and asset credits are included in [LICENSE](LICENSE) and
+[Third-party notices](THIRD_PARTY.md).
+
+THIS MOD IS NOT MADE, GUARANTEED OR SUPPORTED BY ZENIMAX OR ITS AFFILIATES.

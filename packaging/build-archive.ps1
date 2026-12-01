@@ -121,7 +121,8 @@ try {
     }
 
     $docRoot = Join-Path $stage 'SFSE\Plugins\SuitProtocol'
-    foreach ($doc in @('README.md', 'LICENSE', 'THIRD_PARTY.md')) {
+    Copy-Required (Join-Path $PSScriptRoot 'PLAYER_README.md') (Join-Path $docRoot 'README.md')
+    foreach ($doc in @('LICENSE', 'THIRD_PARTY.md')) {
         Copy-Required (Join-Path $repo $doc) (Join-Path $docRoot $doc)
     }
 
