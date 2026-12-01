@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Suit Protocol – Nexus page preview</title>
+  <style>
+    :root { color-scheme: dark; --paper: #181a19; --text: #edeae2; --muted: #b6b6ab; --line: #41443d; --accent: #f4bf81; }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--paper); color: var(--text); font: 17px/1.65 Inter, "Segoe UI", sans-serif; }
+    main { max-width: 62rem; margin: auto; padding: 2.8rem clamp(1.2rem, 5vw, 3.6rem) 4rem; }
+    header { margin-bottom: 1.5rem; }
+    .meta { color: var(--accent); font-size: .82rem; font-weight: 600; letter-spacing: .06em; }
+    h1 { margin: .55rem 0 .7rem; max-width: 23ch; font-size: clamp(2.05rem, 4.7vw, 3.2rem); line-height: 1.09; letter-spacing: -.035em; }
+    header p { margin: 0; max-width: 65ch; color: var(--muted); font-size: 1.1rem; }
+    video { display: block; width: 100%; height: auto; aspect-ratio: 16/9; background: #111; }
+    article { max-width: 70ch; margin: 2rem auto; }
+    h2 { margin: 1.7rem 0 .35rem; font-size: 1.3rem; line-height: 1.3; }
+    p { margin: .25rem 0 .85rem; }
+    a { color: var(--accent); text-underline-offset: .19em; }
+    ul { padding-left: 1.45rem; }
+    li { margin: .35rem 0; }
+    .notice { font-size: .7rem; color: var(--muted); margin-top: 1.3rem; }
+    details { border-top: 1px solid var(--line); margin-top: 2rem; padding-top: 1rem; }
+    summary { cursor: pointer; font-weight: 650; }
+    dl { display: grid; grid-template-columns: minmax(9rem, auto) minmax(0, 1fr); gap: .65rem 1rem; }
+    dt { color: var(--muted); }
+    dd { margin: 0; }
+    @media (max-width: 580px) { main { padding-top: 1.65rem; } dl { display: block; } dd { margin-bottom: .7rem; } }
+  </style>
+</head>
+<body>
+<main>
+  <header>
+    <div class="meta">Starfield &nbsp; / &nbsp; Animations &nbsp; / &nbsp; v0.2.0</div>
+    <h1>Suit Protocol – Animated Helmets for You and Your Companion</h1>
+    <p>Take off your helmet in breathable air, wear it on your hip and seal up before stepping onto Mars. Your active companion handles their own helmet too. Third-person animations for Starfield on Steam PC.</p>
+  </header>
+  <video controls playsinline preload="metadata" poster="cover.jpg" aria-label="Sarah removes her helmet and stows it on her hip inside Cydonia">
+    <source src="sarah-at-cydonia.mp4" type="video/mp4">
+    <a href="sarah-at-cydonia.mp4">Play the Cydonia clip</a>
+  </video>
+  <article>
+    <p>Walk back into Cydonia with Sarah. A moment after your helmet comes off, she lifts hers over her head, lowers it into her hands and hangs it on her right hip. It stays there as you walk into town.</p>
+    <p>Suit Protocol animates helmets for you and one active human companion in <strong>third person</strong>. When Starfield would hide a supported helmet in breathable air, you take it off. On a steady approach to a door leading into vacuum, you can both put your helmets back on before it opens. Your real helmet stays equipped, so you keep its protection and stats.</p>
+    <h2>Try it at Cydonia</h2>
+    <p>Turn on Starfield's option to hide your helmet in breathable areas. Equip a Constellation helmet and have your companion equip a supported helmet. Switch to third person, holster your weapon and walk toward the Cydonia exit. On the return trip, turn toward your companion as you step inside.</p>
+    <p>Automatic mode is on by default. When you both have time to seal up indoors, your companion starts a couple of seconds after you. If you hurry through the door, your helmets can go on outside. In combat or with a weapon drawn, the game can use its usual instant change.</p>
+    <h2>Helmet controls</h2>
+    <p>Open <strong>Mod Settings → Suit Protocol → General</strong> from the pause menu. <strong>Animate companion</strong> and <strong>Show helmet on hip</strong> are both on by default. A companion you ask to wait or dismiss returns to their usual outfit behavior.</p>
+    <p>Prefer to choose the moment yourself? Set <strong>Helmet control</strong> to <strong>Manual</strong> and bind <strong>Toggle helmet</strong>. In breathable air, tap it to take your helmet off or put it back on. Tap again while you're holding it to put it straight back on. For a photo, bind <strong>Hold helmet briefly</strong> to lift a stowed helmet into your hand. Both keys start unbound and control your character. Your helmet seals automatically when the game confirms you're exposed.</p>
+    <h2>Helmet support</h2>
+    <p>The built-in fits cover 19 helmet model pairs shared by 49 base-game armor records, including Constellation, Cydonia and Deimos helmets. Mark I and integrated suits such as Starborn suits fall outside those fits. Modded helmets with their own meshes may need a separate fit. When Automatic mode finds no matching fit, it uses Starfield's instant visibility change.</p>
+    <h2>Requirements and installation</h2>
+    <p>Use the Steam PC edition of <strong>Starfield 1.16.244.0</strong>. Install these four requirements before Suit Protocol.</p>
+    <ul>
+      <li><a href="https://www.nexusmods.com/starfield/mods/106">Starfield Script Extender (SFSE)</a> for this game version.</li>
+      <li><a href="https://www.nexusmods.com/starfield/mods/3256">Address Library for SFSE Plugins</a> — the All in One file for this game version.</li>
+      <li><a href="https://www.nexusmods.com/starfield/mods/18326">OSF Settings</a> 1.1.2 or newer for the in-game menu and hotkeys.</li>
+      <li><a href="https://www.nexusmods.com/starfield/mods/17457">OSF Animation</a> 2.0.0 or newer. Choose the engine download. The separate Animation Browser and OSF UI are optional.</li>
+    </ul>
+    <p>In Mod Organizer 2, install the Suit Protocol archive and enable it in the profile you play. Start Starfield through SFSE. Automatic mode works without a key binding.</p>
+    <h2>Credits</h2>
+    <p>The helmet pickup, hold and stow motions adapt <a href="https://www.nexusmods.com/skyrimspecialedition/mods/77605">Read the Room</a> by <strong>istayzoomin</strong>. <strong>Bethesda Game Studios</strong> created Lin and Heller's original helmet motions and sounds for Starfield's opening mining scene. Suit Protocol plays their equip sounds from the game's sound bank and uses edits of Starfield's helmet recordings for removal, pickup and stow. The archive includes the full credits and license.</p>
+    <h2>Page and video</h2>
+    <p>OpenAI Codex drafted this page and cut the Cydonia clip from footage and sound recorded in Starfield. The cover uses a frame from the same recording.</p>
+    <p class="notice">THIS MOD IS NOT MADE, GUARANTEED OR SUPPORTED BY ZENIMAX OR ITS AFFILIATES.</p>
+  </article>
+  <details>
+    <summary>Nexus upload fields and files</summary>
+    <dl>
+      <dt>Game and category</dt><dd>Starfield · Animations</dd>
+      <dt>Mod name and summary</dt><dd>Use the headline and short paragraph above the video.</dd>
+      <dt>Long description</dt><dd><a href="description.bbcode.txt">Open the text for the BBCode editor</a>.</dd>
+      <dt>Main file</dt><dd><a href="../out/Suit%20Protocol%20v0.2.0.zip">Suit Protocol v0.2.0</a> · Automatic helmet animations for the player and one active human companion. Install with Mod Organizer 2 and launch through SFSE.</dd>
+      <dt>Nexus requirements</dt><dd>Add the four mods listed under Requirements and installation, with the listed minimum versions.</dd>
+      <dt>Card image</dt><dd><a href="cover.jpg">Sarah lifting her helmet at Cydonia</a> · 1920 × 1080 JPEG.</dd>
+      <dt>Gallery video</dt><dd><a href="sarah-at-cydonia.mp4">Suit Protocol – Sarah stows her helmet at Cydonia</a> · 12.25 seconds. Nexus accepts a YouTube URL in its <a href="https://www.youtube.com/watch?v=VnvfjWxhTD4">video gallery</a>.</dd>
+      <dt>Page media disclosure</dt><dd>Select <strong>AI Media</strong> for the description and promotional edit. Classify any AI use in the shipped mod according to its own development history. <a href="https://help.nexusmods.com/article/180-ai-policy-changes-2026">Nexus disclosure guidance</a>.</dd>
+    </dl>
+  </details>
+</main>
+</body>
+</html>
