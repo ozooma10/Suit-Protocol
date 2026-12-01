@@ -10,11 +10,11 @@
 
 namespace SuitProtocol
 {
+    // Only "creates a hip copy or not" changes behavior; integrated and
+    // unsupported both veto the proxy and differ only as documentation.
     enum class HelmetProfileKind
     {
         Standard,
-        Compact,
-        Oversized,
         Integrated,
         Unsupported
     };
@@ -31,19 +31,20 @@ namespace SuitProtocol
     {
         std::string form;
         HelmetProfileKind kind{ HelmetProfileKind::Standard };
+        // The tucked rear-right hip pose. Pickup and release clips are authored
+        // to this same placement, so there is no separate handoff pose.
         ProxyAttachment stow{
             .node = "C_Hips",
-            .position = { 0.168112F, 0.234543F, -0.108735F },
-            .rotation = { 180.0F, -90.0F, 0.0F },
+            .position = { 0.180F, 0.085F, -0.075F },
+            .rotation = { 16.745165F, -150.558502F, -58.589766F },
             .scale = 1.0F
         };
-        ProxyAttachment handoff{ stow };
-        std::uint32_t handoffHoldMs{};
-        std::uint32_t handoffSettleMs{};
+        // After release, hold the live hand pose briefly, then settle into stow.
+        std::uint32_t handoffHoldMs{ 34 };
+        std::uint32_t handoffSettleMs{ 250 };
 
-        bool SupportsProxy() const noexcept { return kind != HelmetProfileKind::Integrated && kind != HelmetProfileKind::Unsupported; }
-        // A timed overlap at the handoff placement before settling into the stow.
-        bool HasHandoff() const noexcept { return handoff.node == stow.node && (handoffHoldMs > 0 || handoffSettleMs > 0); }
+        bool SupportsProxy() const noexcept { return kind == HelmetProfileKind::Standard; }
+        bool HasHandoff() const noexcept { return handoffHoldMs > 0 || handoffSettleMs > 0; }
     };
 
     // An explicit profile overrides model coverage, including a veto for

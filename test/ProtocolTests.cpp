@@ -2513,7 +2513,7 @@ namespace
           "profiles": [
             {
               "form": "Starfield.esm|001234",
-              "profile": "oversized",
+              "profile": "standard",
               "stowAttachment": {
                 "node": "C_BackPack",
                 "position": [0.1, 0.2, 0.3],
@@ -2530,7 +2530,7 @@ namespace
         CHECK(error.empty());
         CHECK(profiles.Profiles().size() == 2);
         const auto& profile = profiles.Profiles().front();
-        CHECK(profile.kind == HelmetProfileKind::Oversized);
+        CHECK(profile.kind == HelmetProfileKind::Standard);
         CHECK(profile.SupportsProxy());
         CHECK(profile.stow.node == "C_BackPack");
         CHECK(profile.stow.rotation[1] == 20.0F);
@@ -2712,12 +2712,6 @@ namespace
         {
           "schema": 1,
           "default": {
-            "handoffAttachment": {
-              "node": "C_BackPack",
-              "position": [0.25, 0.125, -0.5],
-              "rotation": [15.0, 30.0, 45.0],
-              "scale": 0.8
-            },
             "handoffHoldMs": 133,
             "handoffSettleMs": 167,
             "stowAttachment": {
@@ -2743,9 +2737,6 @@ namespace
         CHECK(fallback.stow.rotation[0] == 180.0F);
         CHECK(fallback.stow.scale == 0.75F);
         CHECK(fallback.SupportsProxy());
-        CHECK(fallback.handoff.node == "C_BackPack");
-        CHECK(fallback.handoff.position[2] == -0.5F);
-        CHECK(fallback.handoff.scale == 0.8F);
         CHECK(fallback.handoffHoldMs == 133);
         CHECK(fallback.handoffSettleMs == 167);
 
@@ -2754,7 +2745,6 @@ namespace
         CHECK(inherited.stow.node == "C_BackPack");
         CHECK(inherited.stow.position == fallback.stow.position);
         CHECK(inherited.stow.scale == 0.75F);
-        CHECK(inherited.handoff.position == fallback.handoff.position);
         CHECK(inherited.handoffHoldMs == 133);
         CHECK(inherited.handoffSettleMs == 167);
 
@@ -2801,9 +2791,8 @@ namespace
     // The shipped profiles.json is the file the live-reload loop tells people to
     // edit, so it must parse and must actually carry the `default` block the
     // docs point at - a file shipped without one silently sends every edit to a
-    // key nothing reads. The transform values are deliberately NOT pinned here:
-    // this file is the tuning surface, and it is expected to differ from the
-    // built-in until the numbers settle and get baked back into the header.
+    // key nothing reads. Its settled values are baked into the built-in, so a
+    // missing or unreadable file still places the helmet identically.
     TEST(TestShippedProfilesFileCarriesADefaultBlock)
     {
         const auto root = FindProjectRoot();
@@ -2824,11 +2813,15 @@ namespace
         const auto document = nlohmann::json::parse(text, nullptr, true, true);
         CHECK(document.contains("default"));
         CHECK(document["default"]["stowAttachment"]["node"].is_string());
-        CHECK(document["default"]["handoffAttachment"]["node"].is_string());
-        CHECK(shipped.Fallback().handoff.position == shipped.Fallback().stow.position);
-        CHECK(shipped.Fallback().handoff.rotation == shipped.Fallback().stow.rotation);
-        CHECK(document["default"]["handoffHoldMs"] == 34);
-        CHECK(document["default"]["handoffSettleMs"] == 250);
+        CHECK(!document["default"].contains("handoffAttachment"));
+        const auto& builtIn = HelmetProfileSet::Default();
+        const auto& fallback = shipped.Fallback();
+        CHECK(fallback.stow.node == builtIn.stow.node);
+        CHECK(fallback.stow.position == builtIn.stow.position);
+        CHECK(fallback.stow.rotation == builtIn.stow.rotation);
+        CHECK(fallback.stow.scale == builtIn.stow.scale);
+        CHECK(fallback.handoffHoldMs == builtIn.handoffHoldMs);
+        CHECK(fallback.handoffSettleMs == builtIn.handoffSettleMs);
     }
 
     TEST(TestHelmetProfilesRejectDuplicates)
@@ -3033,22 +3026,10 @@ namespace
             CHECK(ApplySetting(key, "F10", settings) == SettingApply::Ignored);
             CHECK(ApplySetting(key, "", settings) == SettingApply::Ignored);
         }
-        // Formerly valid values cannot override the built-in behavior.
-        for (const auto key : { "animation.automatic", "animation.hotkey" }) {
-            CHECK(ApplySetting(key, "instant", settings) == SettingApply::UnknownKey);
-        }
-        for (const auto key : { "behavior.departureAnticipation", "behavior.rejectUnsafeUnseal" }) {
-            CHECK(ApplySetting(key, false, settings) == SettingApply::UnknownKey);
-        }
-        // Removed controls have no parser, alias, or effect on built-in behavior.
-        for (const auto key : { "animation.automaticStyle", "animation.manualStyle",
-                 "animation.fullSpeed", "animation.quickSpeed", "behavior.autoUnsealWhenSafe",
-                 "behavior.tacticalSealInCombat", "behavior.shipExitAnticipation",
-                 "behavior.deferralTimeoutSeconds", "behavior.combatUnsealHoldSeconds",
-                 "behavior.safeDwellSeconds", "behavior.transitionCooldownSeconds",
-                 "behavior.commitmentSeconds", "nonsense.key" }) {
-            CHECK(ApplySetting(key, 8.0, settings) == SettingApply::UnknownKey);
-        }
+        // Anything outside the three controls is rejected without effect; the
+        // format is unreleased, so retired names get no special handling.
+        CHECK(ApplySetting("behavior.departureAnticipation", false, settings) == SettingApply::UnknownKey);
+        CHECK(ApplySetting("nonsense.key", 8.0, settings) == SettingApply::UnknownKey);
         CHECK(settings == LiveSettings{});
     }
 

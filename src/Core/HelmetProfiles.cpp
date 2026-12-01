@@ -14,7 +14,7 @@ namespace SuitProtocol
     {
         using Json = nlohmann::json;
 
-        constexpr std::array<std::string_view, 5> kKindNames{ "standard", "compact", "oversized", "integrated", "unsupported" };
+        constexpr std::array<std::string_view, 3> kKindNames{ "standard", "integrated", "unsupported" };
 
         bool ReadVector(const Json& value, std::array<float, 3>& out)
         {
@@ -94,7 +94,6 @@ namespace SuitProtocol
             }
 
             if (const auto it = value.find("stowAttachment"); it != value.end() && !ReadAttachment(*it, out.stow, error)) return false;
-            if (const auto it = value.find("handoffAttachment"); it != value.end() && !ReadAttachment(*it, out.handoff, error)) return false;
             return ReadMilliseconds(value, "handoffHoldMs", out.handoffHoldMs, error) &&
                 ReadMilliseconds(value, "handoffSettleMs", out.handoffSettleMs, error);
         }

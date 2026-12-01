@@ -135,13 +135,14 @@ Install the Data-root payload as a normal mod. The scene file is
 The native Settings schema is `SFSE/Plugins/OSF/Settings/schemas/osf.suit-protocol.json`.
 OSF Settings owns saved values and bindings. `SFSE/Plugins/SuitProtocol/settings.json`
 contains only load-time profile and fit-catalog options. Deployment preserves
-an existing `profiles.json`. Use `stowAttachment` and `handoffAttachment` for
-placement, plus `handoffHoldMs` and `handoffSettleMs` for the authored overlap
-and settle. The shipped profile supplies the default values.
+an existing `profiles.json`. Use `stowAttachment` for the hip placement, which
+pickup and release also use, plus `handoffHoldMs` and `handoffSettleMs` for the
+overlap and settle after release. The shipped profile repeats the built-in
+default values.
 
 Profiles support per-form overrides. Built-in alignment selects both ground
 and worn model paths, then applies the same correction to the scene prop and
-inherited hip/handoff placement. Explicit per-form hip placements remain final
+inherited hip placement. Explicit per-form hip placements remain final
 user overrides. `integrated` and `unsupported` profiles veto built-in fitting.
 The five built-in scenes apply the model correction at every attachment cue.
 Scene IDs and vanilla actor-value IDs are built in.

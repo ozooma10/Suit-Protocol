@@ -9,8 +9,9 @@ import subprocess
 
 import numpy as np
 
-from af_motion import frame_count
-from build_removal_foley import ROOT, RATE, digest, write_wav
+from af_motion import ROOT, frame_count
+from asset_io import digest
+from build_removal_foley import RATE, write_wav
 
 # The report records clip hashes so later motion changes can be re-auditioned.
 PROFILES = {

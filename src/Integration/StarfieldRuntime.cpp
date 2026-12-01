@@ -1385,9 +1385,6 @@ namespace SuitProtocol
         if (!m_proxy && !EnsureProxy(loading)) return;
         const auto& profile = ResolveProfile(m_proxyHelmetForm);
         if (!profile.HasHandoff()) {
-            if (profile.handoff.node != profile.stow.node) {
-                REX::WARN("[Proxy] handoff node '{}' differs from stow node '{}'; using immediate stow", profile.handoff.node, profile.stow.node);
-            }
             CancelStowHandoff();
             AttachProxy(profile.stow, loading);
             return;
@@ -1400,7 +1397,7 @@ namespace SuitProtocol
             auto* actor = GetActor();
             const auto root = ResolveActorRoot();
             auto* carrier = root ? root->GetObjectByName(RE::BSFixedString("R_AnimObject1")) : nullptr;
-            auto* target = root ? ResolveProxyTarget(root, profile.handoff.node) : nullptr;
+            auto* target = root ? ResolveProxyTarget(root, profile.stow.node) : nullptr;
             if (actor && m_osf && m_sceneOwnership.Owns(m_osf->GetSceneForActor(actor)) &&
                 m_appearanceSceneProp && carrier && target &&
                 OSF::RE::GetParent(m_appearanceSceneProp.get()) == carrier) {
@@ -1411,7 +1408,7 @@ namespace SuitProtocol
                     PlacementFromTransform(target->world));
                 if (local) source = TransformFromPlacement(*local);
             }
-            if (!AttachProxy(profile.handoff, loading)) return;
+            if (!AttachProxy(profile.stow, loading)) return;
             if (source) {
                 m_proxy->local = *source; // Includes the model fit; never apply it twice.
                 if (!RefreshProxyVisual()) return;
@@ -1494,8 +1491,7 @@ namespace SuitProtocol
                 return;
             }
             const auto& profile = ResolveProfile(m_proxyHelmetForm);
-            const bool handoff = m_stowHandoffPhase != StowHandoffPhase::Inactive && profile.HasHandoff();
-            const auto& node = (handoff ? profile.handoff : profile.stow).node;
+            const auto& node = profile.stow.node;
             if (!m_proxyTarget || m_proxyTargetName != node) {
                 if (!ResolveProxyTarget(root, node)) {
                     REX::WARN("[Proxy] stow target '{}' was not found or is not attachable", node);

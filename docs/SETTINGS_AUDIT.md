@@ -37,10 +37,12 @@ remain active without player-facing sliders or hidden saved overrides.
   migration tests. Current mode values are `automatic` and `manual`.
 - Removed retired settings lists, startup upgrade warnings, and animation-style
   settings and their parser. Script requests still select their own style.
-- Removed the Quick API enum alias. Script style values are now 0 full,
-  1 instant, 2 adaptive; the current runner uses the matching value.
+- Removed the Quick API enum alias. Script style values were then 0 full,
+  1 instant, 2 adaptive; `RequestState` later replaced reason, priority and
+  style with a request kind and an instant flag.
 - Removed old profile `stow` aliases and root-level placement parsing. Profiles
-  use `stowAttachment` and `handoffAttachment`.
+  use `stowAttachment`; a later cleanup folded the identical
+  `handoffAttachment` into it.
 - Removed the unconditional Constellation form-ID fitting exemption. Automatic
   animation requires a verified model pair or an explicit supported profile.
 - Removed obsolete companion save readers. Current records are player `HELM`

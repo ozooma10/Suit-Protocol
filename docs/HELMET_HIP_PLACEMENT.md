@@ -6,7 +6,8 @@ the old rearward resting pose with the same placement used by release and pickup
 
 - `C_Hips` position: `[0.180, 0.085, -0.075]` metres in the attachment frame.
 - Authored XYZ rotation: `[16.745165, -150.558502, -58.589766]` degrees.
-- Scale: 1. Both shipped `handoffAttachment` and `stowAttachment` use these values.
+- Scale: 1. These are the built-in `stowAttachment` values; release and pickup
+  use the same placement, so profiles no longer carry a separate handoff pose.
 
 The old profile moved about 15.5 cm between two different poses after release.
 The new animations deliver/retrieve the shell at the resting pose. Only the

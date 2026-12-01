@@ -7,7 +7,6 @@ so a future game emitter can supply positioning without baked-in stereo/reverb.
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 from pathlib import Path
 import shutil
@@ -16,7 +15,9 @@ import wave
 
 import numpy as np
 
-ROOT = Path(__file__).resolve().parents[1]
+from af_motion import ROOT
+from asset_io import digest
+
 RATE = 48000
 CLIP_SHA256 = '1988e17c62063098ab333b998ab141f765dd801af3349445af411200759b4f08'
 SHOTS = [
@@ -31,10 +32,6 @@ SHOTS = [
     dict(name='lowering texture', source='QST_MQ101_Heller_Put_On_Helmet_06_Oneshot',
          start=.72, end=1.00, anchorFrame=107, peakDbfs=-26, highpass=170, lowpass=4500),
 ]
-
-
-def digest(path):
-    return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
 def write_wav(path, samples):

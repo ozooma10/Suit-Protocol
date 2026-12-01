@@ -15,8 +15,8 @@ import wave
 
 import numpy as np
 
-from af_motion import Calumi, Skeleton, add_motion_arguments, prepare_tracks, frame_count
-from build_removal_foley import ROOT, digest
+from af_motion import Calumi, ROOT, Skeleton, add_motion_arguments, prepare_tracks, frame_count
+from asset_io import digest
 
 BONES = ['C_Hips', 'C_Spine', 'C_Chest', 'C_Neck', 'C_Head',
          'L_Biceps', 'L_Forearm', 'L_Wrist', 'R_Biceps', 'R_Forearm', 'R_Wrist']

@@ -34,8 +34,9 @@ match the pinned private inputs. CLI help and the offline motion tests work
 without these dependencies. Full regeneration still requires the private AFs,
 rig, extracted geometry, and native importer.
 
-Historical scene sidecars from the clearance/removal builders retain retired
-hair cue IDs; reuse only their AF output. Edit current fade cues in the shipped
+Scene sidecars from `refine_helmet_clearance.py` retain retired hair cue IDs,
+because it rewrites the scene pinned at its source commit; reuse only its AF
+output. Edit current fade cues in the shipped
 scene document under the scene contract, rather than promoting those sidecars.
 
 The Python helpers are retained as historical Blender tools, not build or

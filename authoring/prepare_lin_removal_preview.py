@@ -115,8 +115,10 @@ def main():
     contact["action"][0]["atFrame"] = HANDOFF
     contact["sound"][0]["atFrame"] = HANDOFF
     for cue in contact["cue"]:
-        cue["atFrame"] = (HAIR_HIDE if cue["id"] == "suitprotocol.hair.hide" else
-                          HAIR_RELEASE if cue["id"] == "suitprotocol.hair.release" else HANDOFF)
+        if cue["id"].startswith("suitprotocol.audio."):
+            continue  # Sounds keep their authored start.
+        # Hair hides just before the handoff; every other contact cue lands on it.
+        cue["atFrame"] = HAIR_HIDE if cue["id"] == "suitprotocol.hair.fade_hidden" else HANDOFF
     document["name"] = "Suit Protocol - Private Lin Removal Preview"
     document = write_routes(document, [scene])
     pack_path = pack_dir / "lin-removal-preview.osf.json"
