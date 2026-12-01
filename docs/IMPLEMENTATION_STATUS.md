@@ -20,16 +20,17 @@ The installer verified 23 files byte-for-byte against the ZIP, retained the loca
 symbols. The previous DLL, scripts and symbols are in the deployment backup.
 [Deployment receipt](../build/local-deployment/20261130-doorway-fix/receipt.json)
 
-Three items remain before the first public release.
+On November 30 the maintainer confirmed that the three game-derived helmet
+motion clips and three edited foley WAVs in the staged 0.2.0 ZIP can ship
+with the public release. [Asset notices](../THIRD_PARTY.md)
+
+Two items remain before the first public release.
 
 - Make OSF Animation 2.0 available to players. The published Animation release
   is 1.4.0. Published OSF Settings 1.1.2 already passed the clean installation
   test. [Animation releases](https://github.com/ozooma10/osf-animation/releases) · [Settings releases](https://github.com/ozooma10/osf-settings/releases)
-- Resolve distribution of the three game-derived animation clips and three
-  edited WAVs in the ZIP. Their notices document local use. Confirm a basis
-  for redistribution or replace the affected files. The two equip cues already
-  play directly from the game. [Asset notices](../THIRD_PARTY.md)
-- Run the final third-person presentation check with a physical controller.
+- Run the final third-person presentation check with a physical controller
+  using the Suit Protocol and OSF Animation archives selected for publication.
   Watch head, hair and hip clearance from close side and rear views and listen
   to the native Lin and Heller equip cues in game. The fixed build already has
   keyboard doorway, companion stow and weapon-interruption evidence.
@@ -100,11 +101,8 @@ and the next indoor removal worked. A separate departure reached `SEALED` in
 all four fields. Physical controller input, close side and rear clearance,
 and a listening check for the native equip cues remain open. [Exterior timeout](../build/clean-sarah-20261130/session/artifacts/20261130-222159-029-SuitCompanion/172905995-doorway-Out.json) · [Settled exterior result](../build/clean-sarah-20261130/session/artifacts/20261130-222159-029-SuitCompanion/173210890-doorway-Out.json) · [Acceptance checklist](ACCEPTANCE.md)
 
-Public distribution also needs a compatible Animation download. On November 30
-both public pages listed 1.4.0. The asset notices document local use of the
-three game-derived helmet motion clips and three handling/removal WAVs. Their
-distribution basis needs confirmation before uploading those files. [Animation
-releases](https://github.com/ozooma10/osf-animation/releases) · [Nexus listing](https://www.nexusmods.com/starfield/mods/17457) · [Asset notices](../THIRD_PARTY.md)
+On November 30 both public Animation download pages listed 1.4.0.
+[Animation releases](https://github.com/ozooma10/osf-animation/releases) · [Nexus listing](https://www.nexusmods.com/starfield/mods/17457)
 
 ### November 30 doorway fix
 
