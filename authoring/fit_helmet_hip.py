@@ -11,16 +11,15 @@ import argparse
 import copy
 import hashlib
 import json
+import os
 from pathlib import Path
 import subprocess
 
 import numpy as np
 
-from align_helmet_contact import Calumi, quaternion
-from clip_native_animation import encode
-from prepare_mq101_preview import ROOT, TOOLS, transform
-from refine_helmet_clearance import Skeleton, rotation_error, smoothstep, swing, unit
-from af_blocks import Clip
+from af_motion import Calumi, ROOT, Skeleton, add_motion_arguments, encode, tool_module
+from refine_helmet_clearance import swing, unit_axis as unit
+from rigid_math import quaternion, rotation_error, smoothstep, transform
 
 SOURCE_REF = "2c23b29"
 SOURCES = {
@@ -83,7 +82,8 @@ def corrected(world, amount, grip=None):
     return blended @ np.linalg.inv(source)
 
 
-def build(name, out, api, sk, rig):
+def build(name, out, api, sk, rig, tools, importer):
+    Clip = tool_module("af_blocks", tools).Clip
     source = subprocess.run(["git", "show", f"{SOURCE_REF}:dist/OSF/SuitProtocol/Animations/{name}.af"],
                             cwd=ROOT, capture_output=True, check=True).stdout
     if hashlib.sha256(source).hexdigest() != SOURCES[name]:
@@ -164,8 +164,7 @@ def build(name, out, api, sk, rig):
                   gripDegrees=.1, contactM=.001, contactDegrees=.1)
     if any(v > limits[k] for k, v in errors.items()):
         raise ValueError(f"encoded motion outside tolerance: {errors}")
-    importer = ROOT.parent / "OSF Animation/build/windows/x64/releasedbg/osf-af-import-test.exe"
-    imported = subprocess.run([str(importer), str(target), str(rig)], capture_output=True, text=True, check=True)
+    imported =subprocess.run([str(importer), str(target), str(rig)], capture_output=True, text=True, check=True)
     (out / f"{name}.native-import.txt").write_text(imported.stdout)
     return dict(sourceSHA256=SOURCES[name], outputSHA256=hashlib.sha256(target.read_bytes()).hexdigest(),
                 frameCount=original.frame_count, maxArmReachRatio=reach, errors=errors,
@@ -175,14 +174,18 @@ def build(name, out, api, sk, rig):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, default=ROOT / "build/helmet-hip-placement")
+    add_motion_arguments(parser)
+    # This fit's reference pose was authored against the neutral human rig.
+    parser.set_defaults(rig=Path(os.environ.get("SUIT_AF_RIG", ROOT / "authoring/local/human_skeleton.rig")))
     args = parser.parse_args()
     out = args.output.resolve()
     (out / "before").mkdir(parents=True, exist_ok=True)
-    rig = ROOT / "authoring/local/human_skeleton.rig"
-    sk, api = Skeleton(rig), Calumi(TOOLS / "build/windows/x64/release/CALUMI.Animation.dll")
+    rig = args.rig.resolve()
+    sk, api = Skeleton.read(rig, args.tools), Calumi(args.calumi.resolve())
     report = dict(sourceCommit=SOURCE_REF, position=POSITION, rotation=ROTATION,
                   reference="rightArm over neutral human rig", visualAcceptance="pending in-game",
-                  clips={name: build(name, out, api, sk, rig) for name in SOURCES})
+                  clips={name: build(name, out, api, sk, rig, args.tools, args.importer.resolve())
+                         for name in SOURCES})
     (out / "fit-report.json").write_text(json.dumps(report, indent=2)+"\n")
     print(json.dumps(report, indent=2))
 

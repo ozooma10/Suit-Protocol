@@ -82,7 +82,8 @@ specifically:
 and dialogue up. You want a clean ambience and SFX bed so the editor can place
 music under it and leave the seal sitting in the clear, per the craft rules. For
 the seal and release themselves, the editor should layer
-`Sound/OSF/SuitProtocol/seal.wav` and `unseal.wav` from the payload directly —
+`authoring/local/sound-candidates/seal.wav` and `unseal.wav` directly (local,
+not part of the payload) —
 you own those files, and a clean copy mixes louder than the in-game instance.
 
 **Recorder.** OBS or ShadowPlay, 2160p or 1440p, 60 fps, 50 Mbps or better,

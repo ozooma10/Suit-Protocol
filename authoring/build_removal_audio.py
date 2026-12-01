@@ -63,7 +63,8 @@ def main():
     peak_frame = CUE_FRAME + peak_seconds*30
     if abs(peak_frame-CONTACT_FRAME) > 1:
         raise ValueError(f'Reversed contact peak is not at the handoff: F{peak_frame}')
-    target = ROOT/'dist/Sound/OSF/SuitProtocol/helmet_unequip_lin_reverse.wav'
+    # Rejected experiment: keep its output local, never in the deploy payload.
+    target = ROOT/'authoring/local/sound-candidates/helmet_unequip_lin_reverse.wav'
     target.parent.mkdir(parents=True, exist_ok=True)
     with wave.open(str(target), 'wb') as wav:
         wav.setparams((1,2,rate,0,'NONE','not compressed'))

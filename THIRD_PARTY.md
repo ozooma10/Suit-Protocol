@@ -51,13 +51,14 @@ source hash and `docs/MOTION_VARIATIONS.md` for the derivation.
 
 The equip scenes reference Bethesda Game Studios' native Wwise events
 `QSTMQ10106HellerPutOnHelmetOneshot` and `QSTMQ10108LinPutOnHelmetOneshot`.
-The following unchanged extractions were retained locally for auditioning and
-timing measurements; the equip cues now play from the game's sound bank:
+The following unchanged extractions are kept only in the git-ignored
+`authoring/local/sound-candidates/` for auditioning and timing measurements;
+they are not deployed or packaged. The equip cues play from the game's sound bank:
 
 | Local file | Original recording | Original resource | SHA-256 |
 |---|---|---|---|
-| `Sound/OSF/SuitProtocol/helmet_equip_heller.wem` | `QST_MQ101_Heller_Put_On_Helmet_06_Oneshot.wav` | `sound/soundbanks/150009100.wem` | `2eeaa2778bf35ec36ad884f62541f25f8f9f42d790c02ecc894cfcfe2390f0c2` |
-| `Sound/OSF/SuitProtocol/helmet_equip_lin.wem` | `QST_MQ101_Lin_Put_On_Helmet_08_Oneshot.wav` | `sound/soundbanks/798178082.wem` | `e892594954de13f66339dc4668d18ed08bf530d7fa43b250b8eeb5dcbcbf4dc6` |
+| `authoring/local/sound-candidates/helmet_equip_heller.wem` | `QST_MQ101_Heller_Put_On_Helmet_06_Oneshot.wav` | `sound/soundbanks/150009100.wem` | `2eeaa2778bf35ec36ad884f62541f25f8f9f42d790c02ecc894cfcfe2390f0c2` |
+| `authoring/local/sound-candidates/helmet_equip_lin.wem` | `QST_MQ101_Lin_Put_On_Helmet_08_Oneshot.wav` | `sound/soundbanks/798178082.wem` | `e892594954de13f66339dc4668d18ed08bf530d7fa43b250b8eeb5dcbcbf4dc6` |
 
 The scene generator aligns the measured contact peaks to the cropped clips,
 starting Lin at F15 and Heller at F38. This records provenance for local use; it does
@@ -73,7 +74,8 @@ and aligns them to the accepted removal motion. The local audition manifest and
 `build/helmet-removal-foley-20261023/timeline.json` record original source hashes,
 sample cuts, gain targets, and exact frame placement. This records local provenance
 and does not grant redistribution rights. The reversed Lin and whole Heller pickup
-experiments are no longer referenced by the scenes or packaging allowlist.
+experiments are no longer referenced by the scenes or packaging allowlist; the
+reversed Lin output lives only in `authoring/local/sound-candidates/`.
 
 ### Starfield hip handling foley
 
@@ -95,10 +97,11 @@ of these Creative Commons CC0 1.0 recordings from Freesound:
 - **Steam/hiss** by **wubitog**
   https://freesound.org/people/wubitog/sounds/234782/
 
-Local derivatives (neither is used by the scenes or included in the release allowlist):
+Local derivatives in the git-ignored `authoring/local/sound-candidates/`
+(neither is used by the scenes, deployed, or packaged):
 
-- `Sound/OSF/SuitProtocol/seal.wav`
-- `Sound/OSF/SuitProtocol/unseal.wav`
+- `seal.wav`
+- `unseal.wav`
 
 ## Code
 
