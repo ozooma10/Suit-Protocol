@@ -2,7 +2,15 @@
 
 Updated 2026-11-30. Suit Protocol 0.2.0 is an unreleased third-person mod.
 
-## Current release candidate
+## Final 0.2.0 archive
+
+The [final 0.2.0 ZIP](<../packaging/out/Suit Protocol v0.2.0.zip>) is staged
+locally. It contains 24 files and is 727,988 bytes. Its SHA-256 is
+`45cf09a1faf44fceb64472eae708627671fe452b55f43ac01dee204834a11d29`.
+All 23 files other than the README match the clean Cydonia test installation
+byte-for-byte, including the native DLL, four compiled scripts and scene data.
+The packaged README now contains installation instructions and links to the
+license and notices bundled alongside it. [File hashes](../build/final-release-0.2.0/verification.json)
 
 The regular MO2 installation now contains the same doorway-fix DLL that passed
 five Cydonia round trips with Sarah. Its SHA-256 is
@@ -26,11 +34,6 @@ Three items remain before the first public release.
   to the native Lin and Heller equip cues in game. The fixed build already has
   keyboard doorway, companion stow and weapon-interruption evidence.
   [Release scope](DESIGN.md#roadmap) · [Doorway results](#november-30-doorway-fix)
-
-For the upload, change the packaged README's “unreleased” description and point
-its documentation links to the matching public source revision. The candidate
-contains the README under `SFSE/Plugins/SuitProtocol/` and omits the repository's
-`docs/` tree. Check the final archive against the tested DLL and scene hashes.
 
 ## First release
 
