@@ -395,6 +395,7 @@ namespace SuitProtocol
         } else {
             REX::INFO("[HelmetFit] loaded {} external model pairs from '{}'", m_modelFits.Size(), kHelmetFitsDirectory);
         }
+        // Explicit profiles also decide which helmets can animate with hip display off.
         LoadHelmetProfiles();
         SceneAPI();
         m_lastVisualSealed = VisualSealed();
@@ -409,14 +410,11 @@ namespace SuitProtocol
     {
         const bool proxyWas = m_settings.helmetProxyEnabled;
         static_cast<LiveSettings&>(m_settings) = live;
-        if (!proxyWas && m_settings.helmetProxyEnabled) {
-            // Profiles are not loaded while the proxy is disabled; every helmet
-            // would silently use the default placement instead of its own.
-            LoadHelmetProfiles();
-        } else if (proxyWas && !m_settings.helmetProxyEnabled) {
+        if (proxyWas && !m_settings.helmetProxyEnabled) {
             // m_stowedHelmetDesired is kept so re-enabling restores the stow
             // without a reconcile; EnsureProxy refuses while the flag is off.
             DestroyProxy();
+            ForgetProxyFailures();
             m_stowedRetryFrames = 0;
         }
     }
@@ -1011,13 +1009,6 @@ namespace SuitProtocol
 
     void StarfieldRuntime::LoadHelmetProfiles()
     {
-        ForgetProxyFailures();
-        m_equippedModelFit.reset();
-        m_resolvedProfiles.clear();
-        if (!m_settings.helmetProxyEnabled) {
-            REX::INFO("[Proxy] helmet proxy support disabled by settings");
-            return;
-        }
         if (!m_sceneGraphProxySupported) {
             REX::WARN("[Proxy] helmet proxy support is unavailable on this runtime");
             return;

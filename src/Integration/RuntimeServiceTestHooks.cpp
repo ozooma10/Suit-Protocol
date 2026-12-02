@@ -255,7 +255,7 @@ namespace SuitProtocol
 
     void StarfieldRuntime::PollHelmetProfilesFile()
     {
-        if (!m_settings.helmetProxyEnabled || !m_sceneGraphProxySupported) return;
+        if (!m_sceneGraphProxySupported) return;
         if (!m_profilesWatchPrimed) {
             // Baseline the content the startup load used, so a file that never
             // becomes valid reports its parse error once, not once a second.
