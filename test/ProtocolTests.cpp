@@ -254,7 +254,7 @@ namespace
     {
         static const auto routes = [] {
             const auto& document = SceneDocument();
-            CHECK(document.at("schema") == 3);
+            CHECK(document.at("schema") == 2);
             CHECK(!document.contains("scenes"));
             std::map<std::string, const nlohmann::json*> nodes;
             for (const auto& node : document.at("nodes")) {
@@ -2038,7 +2038,7 @@ namespace
         const auto& text = ProjectText("dist/OSF/SuitProtocol/suitprotocol.osf.json");
         const auto& document = SceneDocument();
 
-        CHECK(document["schema"] == 3);
+        CHECK(document["schema"] == 2);
         CHECK(document["unlisted"] == true);
         CHECK(!document.contains("clipRoot"));
         CHECK(!document.contains("hideApparel"));
