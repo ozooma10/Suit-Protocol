@@ -1,15 +1,9 @@
 # Game acceptance scripts
 
-For repeatable profiling, start a fresh private companion fixture with
-`-Automatic -CockpitCandidate -CandidateDll <DLL> -CandidateData <repo>/dist`,
-then run `Run-Performance.ps1 -Label <label>` (20-second idle windows, three
-two-actor cycles). Both production and private test-hook DLLs can be measured;
-additional distributions and counts require the latter. Keep configuration,
-content, scene, resolution and warm-up matched; scene calls and native state
-must actually complete. See [performance evidence](../../docs/archive/PERFORMANCE_OPTIMIZATION.md).
-`Run-DepartureEligibility.ps1` adds live distance, lock/unlock and disable/enable
-checks in the private Cydonia fixture. It restores the initially unlocked,
-enabled door and original player position even on a failed assertion.
+How to run each in-game scenario. Results of past runs live in the dated logs
+under [docs/archive](../../docs/archive/README.md), not here.
+
+## Harness
 
 All `Run-*.ps1` scripts use `Harness.ps1`. Fixture preparation remains explicit:
 `Test-Companion.ps1` owns companion/ship fixtures; `Test-Arrival.ps1` owns the
@@ -26,9 +20,23 @@ Reports retain native outcomes and `visualReview` independently.
 
 Run `pwsh -NoProfile -File test/HarnessTests.ps1` for offline lease/failure checks.
 The shared harness has been parsed and tested offline; migrated game scenarios
-still require live qualification. Older run IDs below describe their original
-scripts and binaries.
+still require live qualification.
 
+## Performance
+
+For repeatable profiling, start a fresh private companion fixture with
+`-Automatic -CockpitCandidate -CandidateDll <DLL> -CandidateData <repo>/dist`,
+then run `Run-Performance.ps1 -Label <label>` (20-second idle windows, three
+two-actor cycles). Both production and private test-hook DLLs can be measured;
+additional distributions and counts require the latter. Keep configuration,
+content, scene, resolution and warm-up matched; scene calls and native state
+must actually complete. See [performance evidence](../../docs/archive/PERFORMANCE_OPTIMIZATION.md).
+
+## Ships, cockpits, airlocks and departures
+
+`Run-DepartureEligibility.ps1` adds live distance, lock/unlock and disable/enable
+checks in the private Cydonia fixture. It restores the initially unlocked,
+enabled door and original player position even on a failed assertion.
 
 `Run-CompanionRecovery.ps1 -Check CleanupRoster|PendingSave|DelayedArrival|ExpiredArrival|PendingArrivalSave`
 adds focused recovery checks to a private `-Automatic -CockpitCandidate` run.
@@ -47,10 +55,9 @@ transient cockpit intent.
 then requires her cleanup to finish before Andreja can enroll. `CleanupRoster`
 uses a real force-hide suit actor value conflict and a private cleanup-completion
 delay; the same follower must remain suppressed after the roster returns.
-Timing hooks reset on load and never ship in a production build. All five
-checks passed in `20261022-011237-763-SuitCompanion` (October 21 local time);
-see the recovery evidence in `docs/archive/SHIP_EXIT_CHECKS.md`. This qualifies injected
-fault timing and native state, not physical input or natural loading duration.
+Timing hooks reset on load and never ship in a production build. These checks
+qualify injected fault timing and native state, not physical input or natural
+loading duration. Results: [ship exit checks](../../docs/archive/SHIP_EXIT_CHECKS.md).
 
 `Run-CockpitExit.ps1 -Seat <observed pilot-seat ID> -Companion` extends the
 cockpit run with following-companion idle/Get Up, exposed arrival, return, and
@@ -116,8 +123,8 @@ AI door activation. The checks require independent scenes with at least a
 two-second stagger, removal on return, no anticipation when behind the chamber,
 and release/no owned animation when told to wait. They restore chamber placement
 or following after each negative case; close without saving to discard all
-fixture-only restraint and placement. These checks passed on 2026-10-21; see
-[airlock evidence](../../docs/AIRLOCK_CYCLES.md).
+fixture-only restraint and placement. Design and results:
+[airlock cycles](../../docs/AIRLOCK_CYCLES.md).
 
 For the landed Frontier, start with `-Automatic -AirlockCandidate` as above.
 `SuitProtocolShipTest.Sample` identifies the actual
@@ -129,11 +136,24 @@ actual exit and return. It requires the exposed landing-site fixture and isolate
 the player by disabling Sarah during setup. It does not exercise cockpit menu
 travel or arbitrary ship layouts. See [ship checks](../../docs/archive/SHIP_EXIT_CHECKS.md).
 
-For cockpit checks, configure and build with
-`xmake f -c -m releasedbg -o build/local-20261020 --suit_test_hooks=y`, then
-`xmake build -y "Suit Protocol"`. Start the private helper with
-`-Automatic -CockpitCandidate` and the same explicit Chawla save. Set
-`bAlwaysActive:General` to 1 through the background channel, disable Sarah to
+For cockpit checks, build the test-hook DLL from the repository root in PowerShell.
+Git Bash can select MinGW when rebuilding spdlog. If the build runs out of PCH
+memory, pass `-j 4` to `xmake build`.
+
+```powershell
+xmake f -c -m releasedbg -o build/local-20261020 --suit_test_hooks=y
+xmake build -y "Suit Protocol"
+```
+
+After the build succeeds, set `$chawlaSave` to the path of the Chawla fixture save
+and pass the DLL from that build to the private helper.
+
+```powershell
+$candidateDll = 'build/local-20261020/windows/x64/releasedbg/Suit Protocol.dll'
+.\tools\Test-Companion.ps1 -Action Start -Automatic -CockpitCandidate -FixtureSave $chawlaSave -CandidateDll $candidateDll
+```
+
+Set `bAlwaysActive:General` to 1 through the background channel, disable Sarah to
 isolate the player, and call `SuitProtocolShipTest.Board`. Survey the current
 interior with `SuitProtocolCockpitTest.Dispatch 0`; the pilot chair has base
 `00005A98`. Pass its actual reference ID to
@@ -144,8 +164,6 @@ scene, and return/removal. Test natives are absent from the normal build; reset
 `--suit_test_hooks=n` before building/deploying. The deploy target rejects test
 builds. These tests do not exercise a physical keyboard/controller button.
 
-The 2026-10-21 departure wall/pass-by/no-aim background checks **passed**; see
-[the evidence and limits](../../docs/archive/DEPARTURE_VALIDATION.md).
 `Run-DepartureApproach.ps1 -Check Control|PassBy|Wall|All` uses a private automatic
 fixture already positioned in Cydonia. `SuitProtocolApproachProbe.psc` provides
 the geometric ray probe, a solid divider, and a cached-coordinate trajectory.
@@ -154,8 +172,8 @@ The wall check removes only its recorded reference. On failure its identity
 and evidence remain for inspection; close the disposable game without saving.
 Use `Test-Companion.ps1 -Automatic -DepartureCandidate` to compile the current
 production ray source into the private payload and retain that exact PEX.
-Companions can obstruct the ray; isolated controls and companion-enabled
-results are documented separately.
+Companions can obstruct the ray. Results and limits:
+[departure validation](../../docs/archive/DEPARTURE_VALIDATION.md).
 Console `cgf` does not honor omitted optional arguments; departure helpers
 explicitly normalize a zero door ID to the Cydonia fixture default.
 
@@ -232,9 +250,6 @@ against the staging receipt, and restore both private profile INIs.
 
 ## Deferral scenarios
 
-The retired hair compression runners and probes live in Git history at
-commit `8b962df`, together with the compression build they require.
-
 These files drive real game behavior through the canonical harness console
 mailbox. They do not use keyboard, mouse, console UI, or focus commands.
 Read `C:\Modding\Starfield\OSF Test Harness\AGENTS.md` and `BACKGROUND.md`
@@ -286,7 +301,7 @@ establish graceful in-game quit.
 Preference changes are controlled policy stimuli, not natural arrival tests.
 Do not simulate a deferred reversal by writing zero to B120B while Suit already
 owns zero: that is the same presentation value and does not change the stored
-preference. The retained failed-stimulus run `20261017-040139-281` documents this.
+preference.
 Actual door reversal, physical hotkey dispatch, locomotion, and continuous visual
 quality remain separate acceptance checks.
 
@@ -310,9 +325,8 @@ The scenario waits for the arrival fade to finish before asserting the weapon
 blocker, then immediately reverses. It also checks that the return logs contain
 the `LOADING` presentation guard, no instant fallback, and no logged unseal;
 `door-return-transit.json` records the elapsed time and the relevant log interval.
-Use the default five-second setting for regression acceptance. The earlier
-five-second failure and private twenty-second workaround remain historical
-evidence; increasing the wait is no longer the intended way to pass this test.
+Use the built-in five-second timeout; raising the wait is not a valid way to
+pass this test.
 Use the same owned-session stop, helper cleanup, and slot release procedure above.
 
 ## One-companion regression
@@ -359,8 +373,8 @@ actions, the exposure guard and default restoration. It may focus the owned game
 window. It temporarily binds the hold action and records a controls backup
 manifest in the run directory. After stopping the game normally, restore that
 manifest's original `ControlMap_Custom.txt` bytes and verify its SHA-256; do not
-restore while the game is running. The 2026-10-22 component checks and retained
-failed attempts are recorded in [the settings audit](../../docs/archive/SETTINGS_AUDIT.md).
+restore while the game is running. Earlier results:
+[settings audit](../../docs/archive/SETTINGS_AUDIT.md).
 
 `Run-CompanionLifecycle.ps1` extends the automatic fixture with real actor-3D
 unloading (Sarah moves to a distant cell while retaining her follower role),
@@ -407,3 +421,8 @@ behavior. `Inspect` also records the engine's direct LOS result. Fresh live chec
 must cover a door behind a wall (LOS false, no seal), passing beside a clear exit
 (no seal), and approaching it with the camera turned away (seal). These revised
 runners and those real-layout checks still need a fresh live run.
+
+## History
+
+The retired hair compression runners and probes live in Git history at commit
+`8b962df`, together with the compression build they require.

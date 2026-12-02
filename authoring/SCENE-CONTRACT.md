@@ -102,7 +102,7 @@ relaxation cues are absent from the shipped scenes and ignored by the runtime.
 The old morph and bone-scale request-file probes remain diagnostic-only.
 
 The opacity mechanism (a private renderer Model, re-keyed and
-re-registered scalp geometry) is described in `docs/IMPLEMENTATION_STATUS.md`
+re-registered scalp geometry) is described in `docs/DEVELOPMENT.md`
 and the OSF RE module `rendering.hair_model_fade`. Live captures validated male
 short hair and female dreadlocks and Viking braids; modded hair is matched by
 the same head-part model stems but was not visually tested.

@@ -5,11 +5,10 @@
 Settings/Papyrus and player equipment callbacks enqueue commands.
 Equipment callbacks copy the form ID and equipped flag. Inventory queries run
 when commands are drained, and old-world commands are discarded by epoch.
-An SFSE permanent task posts a
-coalesced tick to Animation Engine Services 3.0; engine work runs in its verified
-frame drain. A mutex protects protocol state but does not establish an engine
-execution context. Never move actor values, inventory, or scene graph work onto
-an arbitrary SFSE task.
+An SFSE permanent task posts a coalesced tick to OSF Animation Engine Services 6.0.
+Engine work runs in its verified frame drain. A mutex protects protocol state but
+does not establish an engine execution context. Never move actor values, inventory,
+or scene graph work onto an arbitrary SFSE task.
 
 Suit Protocol owns no worker thread or native morph hooks. Engine work,
 including scalp-hair opacity, uses Animation's service.
@@ -135,8 +134,8 @@ native costs even below the slow-frame threshold. Clone/lookup/attach staging,
 stashed reuse, animations, cues, and hair/hood cleanup are unchanged. The focused
 2026-10-16 live run measured idle at 0.0124-0.0154 ms/tick with zero inventory
 scans in unchanged-equipment windows. Warm scene starts were 0.338-0.388 ms;
-the first removal's cold start was 3.135 ms. See IMPLEMENTATION_STATUS.md for
-scope, measurement limits, and the equipment/save-load results.
+the first removal's cold start was 3.135 ms. The status document at commit
+`6a0519f` records the scope, measurement limits, and equipment/save-load results.
 
 ## Coding style
 
@@ -176,8 +175,8 @@ hairSnapshot, and hairMatch costs.
 
 The temporary APP_CULLED scalp suppression (`hair.hide`/`hair.release`), the
 fitted-hood reveal, Hat/HideEar compression, and their request-file probes are
-retired. Their designs and live evidence remain in Git history and
-`docs/IMPLEMENTATION_STATUS.md`.
+retired. Their designs and live evidence remain in Git history, in the status
+document before commit `7099c50`.
 
 ## Settings
 
