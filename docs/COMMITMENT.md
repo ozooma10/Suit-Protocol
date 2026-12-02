@@ -8,12 +8,13 @@ not vanilla's eventual target state. Each actor owns its own window.
 ## Runtime contract
 
 - `Commit` records the target and a deadline from the last verified tick when
-  the authored transition commit cue arrives. Safety seals do not earn a hold.
+  the authored transition commit cue arrives.
   Forced completion, failed scenes and instant swaps do not manufacture a commit.
-- `CommitmentHolds` applies only to automatic requests for the opposite state.
-  Manual requests and safety seals bypass it. The 2-second window is built in.
+- `CommitmentHolds` applies only to automatic and exposure requests for the
+  opposite state. Manual requests bypass it. The 2-second window is built in.
 - New environment information, reconciliation and world replacement clear the
-  commitment. No deadline or scene handle is persisted across a load.
+  commitment. Confirmed exposure also clears the settle that cancelling a
+  committed unseal records, so the exposure seal does not wait it out. No deadline or scene handle is persisted across a load.
 - Loading, matching companion stagger and a commitment hold reset the pending
   deferral clock. Time spent deliberately waiting for presentation must not
   cause an instant fallback midway through the hold.

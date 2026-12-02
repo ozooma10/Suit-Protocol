@@ -111,7 +111,7 @@ events inside StartScene buffer until the returned handle identifies their owner
 Protocol uses IRuntime for side effects. Pre-commit interruption rolls back;
 post-commit interruption finishes the visible state. A held-dwell countermand
 chooses held-to-head; after hold.exit it restores hip ownership and uses the hip
-pickup. Failed animated unseals retain the helmet; safety sealing can be instant.
+pickup. Failed animated unseals retain the helmet.
 
 OSF owns each scene's hand prop. Suit owns one hip Clone3D, retains its exact
 pointer/root, and detaches only that object. Equipment changes destroy it;
@@ -279,8 +279,9 @@ log an attributed breakdown. Diagnostics run from the same permitted frame.
 
 RequestState(sealed, kind = 2, instant = false). Kinds, weakest to strongest:
 0 automatic (vanilla's decision), 1 exposure (predicted or confirmed airless
-exposure; seal only), 2 manual (player choice), 3 safety seal (instant; seal
-only). A request never replaces a pending or active request of a stronger kind.
+exposure; seal only), 2 manual (player choice). Pass `instant = true` for a
+swap without a scene. A request never replaces a pending or active request of a
+stronger kind.
 Invalid kinds and unseals with a seal-only kind are refused and return false.
 SetEnvironmentState: 0 release to classifier, 1 breathable, 2 exposed. Explicit
 evidence expires across identity/load boundaries. Unknown never automatically
@@ -294,9 +295,8 @@ automatic. They wait while `Context::deferral` is set and they would animate.
 After `deferralTimeoutSeconds` or a permanent deferral (no fitted profile),
 they take the silent instant swap. The fallback never unseals outside a
 confirmed breathable reading. Failed automatic scenes take the same swap
-instead of the manual refusal. The classifier gates unseals, and in Automatic
-exposure submits a deferrable exposure seal; Manual keeps the instant safety
-seal. Combat only arms the post-combat calm. The retired ship-exit event
+instead of the manual refusal. The classifier gates unseals, and in both modes
+confirmed exposure submits a deferrable exposure seal. Combat only arms the post-combat calm. The retired ship-exit event
 sinks are removed; anticipatory sealing remains roadmap step 6.
 Sprint/airborne detection is kinematic
 (`MotionDeferralTracker`, meters from `data.location`). CommonLibSF's

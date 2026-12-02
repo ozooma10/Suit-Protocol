@@ -81,8 +81,8 @@ equipment and all gameplay statistics remain unchanged.
   indoor policy then animates removal, after the settle described below.
   Approaching the exit again before sealing finishes renews the intent and keeps
   the helmet sealed. A separate interruption still settles the scene, without
-  retrying withdrawn departure work. Manual and critical safety requests retain
-  their ownership.
+  retrying withdrawn departure work. Manual requests and confirmed exposure
+  retain their ownership.
 - A seal that reached its commit cue holds for **Settle after an animated
   change** before automatic policy may reverse it, so the indoor removal is
   queued rather than started. Approaching the exit again during that window

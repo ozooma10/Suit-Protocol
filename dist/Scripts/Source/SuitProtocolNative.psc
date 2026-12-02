@@ -2,7 +2,7 @@ ScriptName SuitProtocolNative Native Hidden
 
 ; Target: false = UNSEALED, true = SEALED
 ; Kind, weakest to strongest: 0 automatic (vanilla decision), 1 exposure (seal only),
-; 2 manual (player choice), 3 safety seal (instant seal only). Invalid input returns false.
+; 2 manual (player choice). Invalid input returns false.
 ; abInstant swaps without a scene.
 bool Function RequestState(bool abSealed, int aiKind = 2, bool abInstant = false) Global Native
 

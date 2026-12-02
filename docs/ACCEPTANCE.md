@@ -36,7 +36,7 @@ follow-up. The checklist below remains the broader acceptance scope.
 - Manual head -> hand -> held pause -> hip -> hand -> head; countermand from
   held and stowed states. Confirm failed unseal leaves the helmet worn.
 - Automatic arrival and real return through a door, clean-moment deferrals,
-  timeout fallback, manual override and safety preemption.
+  timeout fallback, manual override and exposure clearing it.
 - Commitment after a completed animated beat; zero disables an active hold.
   Loading, companion stagger and commitment must not consume deferral timeout.
 - Companion enrollment, waiting/dismissal/replacement, unloaded cleanup,

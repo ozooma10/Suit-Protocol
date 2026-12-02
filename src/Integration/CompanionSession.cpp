@@ -96,7 +96,7 @@ namespace SuitProtocol
         m_protocol.SetEnvironment(environment);
         auto status = m_protocol.GetStatus();
         if (!m_automatic && IsExposed(environment) && status.desired != TargetState::Sealed) {
-            m_protocol.Submit(Request{ .target = TargetState::Sealed, .kind = RequestKind::SafetySeal });
+            m_protocol.Submit(Request{ .target = TargetState::Sealed, .kind = RequestKind::Exposure });
             status = m_protocol.GetStatus();
         }
         const auto blocker = frame.CheckAvailability(status);

@@ -10,7 +10,7 @@ namespace SuitProtocol
     void Protocol::Queue(Request request)
     {
         // A same-target request is not automatically stronger. In particular,
-        // ordinary policy must never downgrade a pending safety seal.
+        // vanilla's decision must never downgrade a pending exposure seal.
         if (m_pending && request.kind < m_pending->kind) return;
         // The deferral clock belongs to the target, not to one submission:
         // a vanilla decision reasserted every frame must still time out.
@@ -71,17 +71,17 @@ namespace SuitProtocol
             return;
         }
 
-        // An explicit choice and a safety seal are new information: neither
-        // waits out a settle earned by an earlier beat.
-        if (request.kind >= RequestKind::Manual) ClearCommitment();
+        // An explicit choice is new information: it does not wait out a
+        // settle earned by an earlier beat.
+        if (manual) ClearCommitment();
 
-        if (request.kind == RequestKind::Exposure || request.kind == RequestKind::SafetySeal) {
+        if (request.kind == RequestKind::Exposure) {
             m_manualOverride.reset();
         } else if (manual) {
             m_manualOverride = request.target;
         } else if (m_manualOverride && request.target != *m_manualOverride) {
             // Ambient policy must not immediately undo an explicit player choice.
-            // Exposure and safety seals clear the override above.
+            // Exposure clears the override above.
             return;
         }
 
@@ -90,7 +90,6 @@ namespace SuitProtocol
             EndHelmetHold(!request.fromHelmetHold);
         }
 
-        const bool safetySeal = IsSafetySeal(request);
         if (!m_active) {
             if (request.target == m_stable) {
                 if (KeepsPendingSeal(request)) return;
@@ -108,10 +107,6 @@ namespace SuitProtocol
                 m_active->departureWithdrawn = false;
             }
             m_desired = request.target;
-            if (safetySeal) {
-                m_pending.reset();
-                Abort(true);
-            }
             return;
         }
         if (request.kind < m_active->request.kind) return;
@@ -131,11 +126,6 @@ namespace SuitProtocol
         }
 
         Queue(std::move(request));
-        if (safetySeal) {
-            Abort(false);
-            m_pending.reset();
-            Finish(TargetState::Sealed);
-        }
     }
 
     void Protocol::AbandonAll()
@@ -173,7 +163,7 @@ namespace SuitProtocol
     {
         if (context.loading) return false;
         if (context.deferral != DeferralReason::None && NeedsCleanWindow(request, context)) return false;
-        if (request.target == TargetState::Sealed) return request.kind == RequestKind::SafetySeal || context.playerStable;
+        if (request.target == TargetState::Sealed) return context.playerStable;
         if (!context.playerStable) return false;
         if (!IsBreathable(m_environment)) {
             // Automatic policy always waits for a confirmed-safe reading. UNKNOWN
@@ -221,9 +211,6 @@ namespace SuitProtocol
 
     void Protocol::Commit(const Request& request)
     {
-        // Safety seals are already held in place by the environment itself,
-        // and a manual choice is held by m_manualOverride.
-        if (request.kind == RequestKind::SafetySeal) return;
         m_committedState = request.target;
         m_committedUntil = m_lastTickAt + m_config.commitmentSeconds;
     }
@@ -496,11 +483,10 @@ namespace SuitProtocol
         m_runtime.StopTransition(interrupted.sceneHandle);
 
         const auto& request = interrupted.request;
-        const bool safetySeal = IsSafetySeal(request);
         // forceDesired finishes a transition that may never have reached its
         // commit cue, so it earns no settle even though it writes the state.
         if (interrupted.committed) Commit(request);
-        if (interrupted.committed || forceDesired || safetySeal) Finish(request.target, !preserveHelmetHandoff);
+        if (interrupted.committed || forceDesired) Finish(request.target, !preserveHelmetHandoff);
         else Restore(interrupted.snapshot);
     }
 
@@ -605,6 +591,9 @@ namespace SuitProtocol
         if (m_active && m_active->request.target == TargetState::Unsealed) {
             if (m_active->request.kind == RequestKind::Manual) m_manualOverride.reset();
             Abort(false);
+            // A committed unseal finishes and records its settle. The new
+            // classification outranks it, so the exposure seal need not wait.
+            ClearCommitment();
         }
     }
 

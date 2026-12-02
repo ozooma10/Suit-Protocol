@@ -931,14 +931,13 @@ namespace SuitProtocol
             EnumName(m_environmentSource, kEnvironmentSourceNames));
         if (!environmentChanged || !IsExposed(m_environmentClass)) return;
 
-        // Manual mode keeps the instant safety seal. Automatic mirrors the
-        // vanilla rule as an exposure request instead, so the equip still
-        // plays on the exposed side, defers, or falls back to the instant
-        // swap. It backstops a vanilla show that the committed write-back
-        // masked, and merges with the observed decision.
-        const bool automatic = m_settings.mode == BehaviorMode::Automatic;
-        m_protocol->Submit(Request{ .target = TargetState::Sealed,
-            .kind = automatic ? RequestKind::Exposure : RequestKind::SafetySeal });
+        // Both modes mirror the vanilla rule as an exposure request, so the
+        // equip plays on the exposed side, defers, or falls back to the
+        // instant swap. The real helmet is equipped throughout, so this is
+        // presentation only. In Automatic mode it also backstops a vanilla
+        // show that the committed write-back masked, and merges with the
+        // observed decision.
+        m_protocol->Submit(Request{ .target = TargetState::Sealed, .kind = RequestKind::Exposure });
     }
 
     void RuntimeService::UpdateEnvironmentProbe(const EnvironmentProbe& probe, bool identityChanged)

@@ -19,7 +19,7 @@ namespace SuitProtocol
     constexpr std::array kDeferralNames{ "NONE", "COMBAT", "WEAPON_DRAWN", "SPRINTING", "AIRBORNE", "SWIMMING", "MENU", "LOADING",
         "DIALOGUE", "FURNITURE", "SCRIPTED_SCENE", "EXTERNAL_SCENE", "NO_FITTED_PROFILE" };
     constexpr std::array kPhaseNames{ "UNSEALED", "SEALING", "SEALED", "UNSEALING", "RECONCILING" };
-    constexpr std::array kRequestKindNames{ "AUTOMATIC", "EXPOSURE", "MANUAL", "SAFETY_SEAL" };
+    constexpr std::array kRequestKindNames{ "AUTOMATIC", "EXPOSURE", "MANUAL" };
     constexpr std::array kInterruptReasonNames{ "MOVEMENT", "HIT", "COMBAT", "WEAPON_DRAWN", "CELL_CHANGED", "EQUIPMENT_CHANGED",
         "LOADING", "EXTERNAL_SCENE", "MENU", "DIALOGUE", "FURNITURE" };
 

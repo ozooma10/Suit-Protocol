@@ -34,13 +34,13 @@ Two items remain before the first public release.
 |---|---|
 | Helmet presentation | The real helmet stays equipped. Five base routes and two Heller equip variants move its visual between head, hand and hip using six clips. Cue-gated commit, countermand, interruption and world-reset cleanup. |
 | Automatic mode | Vanilla preference and each actor's environment determine the target. Motion waits for a clean window; permanent fitting gaps or a bounded timeout use the instant swap. |
-| Commitment | A cue-confirmed animated state gets a built-in 2 s settle. Manual requests and safety seals bypass it. Loading, stagger and commitment pause the deferral clock. |
+| Commitment | A cue-confirmed animated state gets a built-in 2 s settle. Manual requests and new environment information bypass it. Loading, stagger and commitment pause the deferral clock. |
 | Fitting and appearance | 19 measured ground/worn pairs, covering 49 surveyed armor forms. Native sex-aware selection; identity-based fit on every attach cue, material application once per clone. Unmeasured female models and approximate fits remain unsupported. |
 | Companion | One active human follower, independent runtime/protocol and ownership. Waiting/dismissal/replacement, unloaded cleanup, saved restoration and bounded roster recovery. Matching safe-air motions stagger by 2 s. |
 | Dialogue | An already-held committed pose pauses through dialogue and resumes at its original speed. Dialogue does not start new motion. |
 | Departure | Sustained approach plus confirmed destination and clearance; no camera targeting. Cancellation withdraws queued work while started motion completes. |
 | Airlocks and ships | Occupied outward airlock cycles hold sealing until confirmed return. Cockpit Exit Ship seals instantly for confirmed exposed travel; Get Up and breathable/docked travel do not. Following-companion arrival recovery is bounded. |
-| Requests | Four kinds, weakest to strongest: automatic, exposure, manual, safety seal. Requests animate unless instant; safety seals are always instant. |
+| Requests | Three kinds, weakest to strongest: automatic, exposure, manual. Requests animate unless marked instant. Confirmed exposure uses the animated exposure seal in both modes. |
 | Settings | One General group with helmet control, companion animation, hip display, and two optional hotkeys. Animation, departure preparation, exposure handling, timing and the hip placement are built in; no settings or profile file ships. Current formats only; no development migration or compatibility aliases. |
 
 ## Where to find details

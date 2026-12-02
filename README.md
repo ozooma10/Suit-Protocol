@@ -105,9 +105,10 @@ weapon draw, loading, equipment changes and release end the held pose normally.
    hip -> hand -> head. Press during the held pause to seal directly from the hand.
    **Hold helmet briefly** is an optional hip -> hand -> pause -> hip gesture.
 
-In Manual mode confirmed exposure still seals immediately. A failed animated
-manual unseal keeps the helmet visible; sealing retains its instant safety
-fallback.
+In Manual mode confirmed exposure still seals, using the same animated equip as
+Automatic mode: it waits for a clean moment and takes the instant swap after
+5 seconds. The real helmet stays equipped throughout, so the wait costs no
+protection. A failed animated manual unseal keeps the helmet visible.
 
 The mod supports its current settings, profile layout, script API, and save
 record formats. Development builds have no upgrade or migration layer.

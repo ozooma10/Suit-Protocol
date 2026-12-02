@@ -35,7 +35,7 @@ requires fresh live checks; see [current status](IMPLEMENTATION_STATUS.md).
   or roster change. External presentation changes and explicit release suppress
   immediate reacquisition until equipment, roster or mode/setting changes.
 - Manual removal requires the bound actor's native helmet-hide conditions to
-  permit it. Exposure triggers instant sealing. Busy actors reject new requests;
+  permit it. Exposure triggers an animated exposure seal. Busy actors reject new requests;
   active motion uses the existing interruption rules. Player hotkeys affect only
   the player. Companion requests use the configured manual animation style.
 - Automatic motion uses the automatic style and the companion's own combat,

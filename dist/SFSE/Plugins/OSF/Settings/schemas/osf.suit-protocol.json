@@ -13,7 +13,7 @@
           "manual": "Manual"
         },
         "label": "Helmet control",
-        "hint": "Automatic follows the game's helmet visibility; keep vanilla automatic helmet hiding enabled. Manual uses your toggle, with an instant seal on confirmed exposure."
+        "hint": "Automatic follows the game's helmet visibility; keep vanilla automatic helmet hiding enabled. Manual uses your toggle, and confirmed exposure still puts the helmet on."
       },
       {
         "key": "companion.enabled",

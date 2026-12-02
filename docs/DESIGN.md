@@ -39,8 +39,9 @@ construction.
    is not clean, the mod defers; when it cannot defer, it falls back to the
    vanilla instant swap silently. Deferral rules outrank motion polish.
 4. **No gameplay stakes.** There is no time pressure, no exposure penalty, and
-   no cost for being caught unsealed. The instant seal on confirmed exposure is
-   simply the vanilla fallback, not an emergency system.
+   no cost for being caught unsealed. Confirmed exposure animates the seal like
+   any other decision, with the vanilla instant swap as its fallback; it is not
+   an emergency system.
 5. **Moments over frequency.** The fantasy lands in a few recurring beats.
    Everything else should stay quiet.
 

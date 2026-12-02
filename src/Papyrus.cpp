@@ -18,7 +18,7 @@ namespace SuitProtocol::Papyrus
                 return false;
             }
             const auto requestKind = static_cast<RequestKind>(kind);
-            if (!sealed && (requestKind == RequestKind::Exposure || requestKind == RequestKind::SafetySeal)) {
+            if (!sealed && requestKind == RequestKind::Exposure) {
                 REX::WARN("[Papyrus] RequestState ignored an unseal with sealing-only kind {}", kind);
                 return false;
             }

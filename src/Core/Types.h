@@ -42,16 +42,15 @@ namespace SuitProtocol
         // clean moment and the safe dwell, settles after a beat, and yields to
         // the vanilla instant swap when the wait times out.
         Automatic,
-        // Automatic-mode seal for predicted or confirmed airless exposure.
+        // Seal for predicted or confirmed airless exposure, in either mode.
+        // Animates like an automatic decision and clears the manual override.
         // Outranks vanilla's indoor decision and skips the cooldown; a
-        // prediction can be withdrawn unless exposure is confirmed.
+        // prediction can be withdrawn unless exposure is confirmed. The real
+        // helmet stays equipped throughout, so waiting costs no protection.
         Exposure,
         // The player's choice: sets the manual override, never defers, and a
         // second press countermands the motion in progress.
         Manual,
-        // Instant seal in confirmed exposure where nothing animates it
-        // (Manual mode, an unmanaged companion). Preempts everything.
-        SafetySeal,
         Count
     };
 
@@ -100,7 +99,7 @@ namespace SuitProtocol
     {
         TargetState target{ TargetState::Sealed };
         RequestKind kind{ RequestKind::Automatic };
-        // Swap without a scene. SafetySeal is always instant.
+        // Swap without a scene.
         bool instant{};
         bool fromHelmetHold{};
     };
@@ -168,19 +167,13 @@ namespace SuitProtocol
     }
 
     // Requests that perform a vanilla or policy decision rather than an explicit
-    // player choice. Only these are deferred or fall back to an instant swap;
-    // safety seals already resolve instantly.
+    // player choice. Only these are deferred or fall back to an instant swap.
     constexpr bool IsAutomaticRequest(const Request& request)
     {
         return request.kind == RequestKind::Automatic || request.kind == RequestKind::Exposure;
     }
 
-    constexpr bool IsSafetySeal(const Request& request)
-    {
-        return request.kind == RequestKind::SafetySeal && request.target == TargetState::Sealed;
-    }
-
-    constexpr bool IsInstant(const Request& request) { return request.instant || request.kind == RequestKind::SafetySeal; }
+    constexpr bool IsInstant(const Request& request) { return request.instant; }
 
     constexpr bool IsPermanentDeferral(DeferralReason reason) { return reason == DeferralReason::NoFittedProfile; }
 
