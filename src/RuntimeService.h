@@ -97,7 +97,8 @@ namespace SuitProtocol
         using ApproachTestCommand = RuntimeServiceTestHooks::ApproachTestCommand;
         // native: answered on the frame drain, not by the Papyrus adapter.
         struct DepartureReport { std::int32_t token; std::uint32_t cell, door; bool accessible; bool native{}; };
-        struct AirlockReport { std::int32_t token; std::uint32_t cell; AirlockSnapshot sample; };
+        // native: answered on the frame drain, not by the Papyrus adapter.
+        struct AirlockReport { std::int32_t token; std::uint32_t cell; AirlockSnapshot sample; bool native{}; };
         struct ReconcileCommand { ReconcileOrigin origin; };
         using Command = std::variant<Request, EnvironmentCommand, ApplySettingsCommand, EquipmentCommand,
             ActivationCommand, DepartureReport, AirlockReport, ReconcileCommand, CompanionCommand, FollowerReport,
@@ -158,6 +159,7 @@ namespace SuitProtocol
         void PollFollower(double nowSeconds);
         void CrossCheckFollower(const FollowerReport& report);
         void CrossCheckDeparture(const DepartureReport& report);
+        void CrossCheckAirlock(const AirlockReport& report);
         void TickCompanion(double nowSeconds, bool loading, bool animationAvailable);
         void ExecuteReconciliation(ReconcileOrigin origin);
         void ObserveVanillaPresentation(ActorFrame& frame, const Status& status);
@@ -233,6 +235,10 @@ namespace SuitProtocol
         bool m_nativeDeparture{};
         std::optional<DepartureReport> m_nativeDepartureAnswer;
         std::optional<std::tuple<std::uint32_t, bool, bool>> m_loggedDepartureCheck;
+        // The same arrangement for airlock chamber snapshots.
+        bool m_nativeAirlock{};
+        std::optional<AirlockReport> m_nativeAirlockAnswer;
+        std::optional<std::pair<AirlockSnapshot, AirlockSnapshot>> m_loggedAirlockCheck;
         bool m_anticipatingDeparture{};
         VanillaPresentationObserver m_vanilla;
         EnvironmentClass m_environmentClass{ EnvironmentClass::Unknown };

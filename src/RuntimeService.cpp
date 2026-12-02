@@ -7,6 +7,7 @@
 #include "Integration/OSFEngineAPI.h"
 #include "Integration/PresentationPersistence.h"
 #include "Integration/CockpitExit.h"
+#include "Integration/AirlockAccess.h"
 #include "Integration/DepartureAccess.h"
 #include "RE/M/Main.h"
 #include "Util/FrameProfiler.h"
@@ -476,6 +477,10 @@ namespace SuitProtocol
 
     void RuntimeService::Handle(AirlockReport& value, const CommandContext& context)
     {
+        if (!value.native && m_nativeAirlock) {
+            CrossCheckAirlock(value);
+            return;
+        }
         const auto now = context.nowSeconds;
         const bool wasActive = m_airlock.Active(now), hadProgress = m_airlock.Progress();
         if (value.cell == m_evidence.Identity().cellFormID && m_settings.mode == BehaviorMode::Automatic &&
@@ -688,6 +693,29 @@ namespace SuitProtocol
         } else {
             REX::WARN("[DepartureCheck] native door check accessible={} disagrees with Papyrus accessible={} (door={:08X})",
                 native->accessible, report.accessible, report.door);
+        }
+    }
+
+    // Compares a Papyrus airlock reply with the native snapshot for the same
+    // query. Doors keep moving while the reply is queued, so one disagreement
+    // during a door's opening or closing is expected; a lasting one is not.
+    // Each distinct pair of snapshots is logged once.
+    void RuntimeService::CrossCheckAirlock(const AirlockReport& report)
+    {
+        const auto& native = m_nativeAirlockAnswer;
+        if (!native || native->token != report.token || native->cell != report.cell) return;
+        const auto key = std::pair{ native->sample, report.sample };
+        if (m_loggedAirlockCheck == key) return;
+        m_loggedAirlockCheck = key;
+        const auto describe = [](const AirlockSnapshot& sample) {
+            return std::format("chamber={:08X} outer={:08X} inner={} outerState={} occupied={} companion={:08X}", sample.volume,
+                sample.outsideDoor, sample.insideState, sample.outsideState, sample.inChamber, sample.companion);
+        };
+        if (native->sample == report.sample) {
+            REX::INFO("[AirlockCheck] native chamber check agrees with Papyrus: {}", describe(report.sample));
+        } else {
+            REX::WARN("[AirlockCheck] native chamber check {} disagrees with Papyrus {}", describe(native->sample),
+                describe(report.sample));
         }
     }
 
@@ -905,8 +933,21 @@ namespace SuitProtocol
     {
         if (query.activation) REX::INFO("[Airlock] checking activation {:08X} in cell {:08X}", query.activation, query.cell);
         const auto companion = m_companion ? m_companion->ActorFormID() : 0;
+        // The native snapshot answers on this frame. Papyrus is still asked
+        // with the same token so its reply can be compared until the native
+        // path is proven in game.
+        const auto native = AirlockAccess::Read(query.cell, query.activation, query.volume, companion);
+        if (native.has_value() != m_nativeAirlock) {
+            REX::INFO("[Airlock] chamber check source -> {}", native ? "native" : "Papyrus");
+            m_nativeAirlock = native.has_value();
+        }
+        if (native) {
+            AirlockReport answer{ query.token, query.cell, *native, true };
+            m_nativeAirlockAnswer = answer;
+            Handle(answer, CommandContext{ false, NowSeconds() });
+        }
         const bool sent = DispatchStatic("SuitProtocolAirlock", "Poll", query.token, query.cell, query.activation, query.volume, companion);
-        if (!sent) m_airlock.Complete(query.token, query.cell, {}, EnvironmentClass::Unknown, false, false, NowSeconds());
+        if (!sent && !native) m_airlock.Complete(query.token, query.cell, {}, EnvironmentClass::Unknown, false, false, NowSeconds());
     }
 
     void RuntimeService::ObserveCockpit(double nowSeconds, bool loading)

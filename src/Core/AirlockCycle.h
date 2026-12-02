@@ -13,6 +13,7 @@ namespace SuitProtocol
         std::uint32_t volume{}, outsideDoor{}, companion{};
         std::int32_t insideState{}, outsideState{};
         bool inChamber{};
+        bool operator==(const AirlockSnapshot&) const = default;
     };
 
     class AirlockCycle

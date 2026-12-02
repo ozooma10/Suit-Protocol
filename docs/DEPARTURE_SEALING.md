@@ -68,8 +68,9 @@ call is the engine path behind the Papyrus call, traced on 1.16.244:
 - `HasDirectLOS` (118345) forwards to worker 116267, called with the same node
   names.
 
-Both functions' addresses and prologues are checked at startup; on a mismatch
-the Papyrus query answers as before. While the native check works, it completes
+These calls live in `ReferenceState`, shared with the airlock check. Every
+function's address and prologue is checked at startup, and a mismatch in any of
+them sends both checks back to Papyrus. While the native check works, it completes
 each query on the same frame. Papyrus is still asked with the same token, and
 each distinct `[DepartureCheck]` agreement or disagreement per door is logged
 once. The native path is statically proven only; retire

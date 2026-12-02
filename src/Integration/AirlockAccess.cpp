@@ -1,0 +1,87 @@
+#include "Integration/AirlockAccess.h"
+#include "Integration/ReferenceState.h"
+#include "Util/CellReferences.h"
+
+#include <cmath>
+
+namespace SuitProtocol::AirlockAccess
+{
+    namespace
+    {
+        // Starfield.esm forms named by SuitProtocolAirlock.psc.
+        constexpr std::uint32_t kChamberTrigger = 0x00046611; // SQ_Airlock chamber trigger base
+        constexpr std::uint32_t kInnerDoorLink = 0x00046615;
+        constexpr std::uint32_t kOuterDoorLink = 0x00046616;
+        constexpr float kActivationSearchMetres = 12.0F;
+        constexpr float kChamberReachMetres = 20.0F;
+
+        float Distance(const RE::TESObjectREFR& a, const RE::TESObjectREFR& b)
+        {
+            const auto offset = a.data.location - b.data.location;
+            return std::sqrt(offset.x * offset.x + offset.y * offset.y + offset.z * offset.z);
+        }
+
+        // Game.FindClosestReferenceOfTypeFromRef(trigger, player, 12) for the
+        // only case the script uses it: the player's own interior cell.
+        RE::TESObjectREFR* NearestChamber(RE::PlayerCharacter& player)
+        {
+            auto* cell = player.parentCell;
+            if (!cell) return nullptr;
+            std::uint32_t nearest{};
+            float best = kActivationSearchMetres;
+            Util::ForEachLoadedCellReference(cell, [&](const RE::NiPointer<RE::TESObjectREFR>& reference) {
+                const auto base = reference->GetBaseObject();
+                if (base && base->formID == kChamberTrigger && !reference->IsDeleted()) {
+                    const float metres = Distance(*reference, player);
+                    if (metres <= best) {
+                        best = metres;
+                        nearest = reference->formID;
+                    }
+                }
+                return RE::BSContainer::ForEachResult::kContinue;
+            });
+            // No reference outlives the cell lock; resolve the winner afterward.
+            return nearest ? RE::TESForm::LookupByID<RE::TESObjectREFR>(nearest) : nullptr;
+        }
+
+        bool Present(const RE::TESObjectREFR* reference)
+        {
+            return reference && !reference->IsDisabled() && !reference->IsDeleted();
+        }
+    }
+
+    std::optional<AirlockSnapshot> Read(std::uint32_t cell, std::uint32_t activation, std::uint32_t volume,
+        std::uint32_t companion)
+    {
+        if (!ReferenceState::Verified()) {
+            static bool logged{};
+            if (!std::exchange(logged, true)) REX::WARN("[AirlockAccess] native airlock check unavailable; Papyrus remains in use");
+            return std::nullopt;
+        }
+        auto* player = RE::PlayerCharacter::GetSingleton();
+        auto* chamber = volume ? RE::TESForm::LookupByID<RE::TESObjectREFR>(volume) : nullptr;
+        if (!chamber && activation && player) chamber = NearestChamber(*player);
+
+        AirlockSnapshot snapshot{};
+        RE::TESObjectREFR* outer{};
+        if (player && player->parentCell && player->parentCell->formID == cell && Present(chamber) &&
+            ReferenceState::Is3DLoaded(*chamber) && Distance(*player, *chamber) <= kChamberReachMetres) {
+            auto* inner = ReferenceState::GetLinkedRef(*chamber, RE::TESForm::LookupByID<RE::BGSKeyword>(kInnerDoorLink));
+            outer = ReferenceState::GetLinkedRef(*chamber, RE::TESForm::LookupByID<RE::BGSKeyword>(kOuterDoorLink));
+            // A direct activation counts only for the authored outer door.
+            if (Present(inner) && Present(outer) && (!activation || (outer->formID == activation &&
+                !ReferenceState::IsLocked(*outer) && !ReferenceState::IsDoorInaccessible(*outer)))) {
+                snapshot.insideState = ReferenceState::GetOpenState(*inner);
+                snapshot.outsideState = ReferenceState::GetOpenState(*outer);
+                snapshot.inChamber = ReferenceState::IsInTrigger(*chamber, *player);
+                auto* follower = companion ? RE::TESForm::LookupByID<RE::Actor>(companion) : nullptr;
+                if (follower && ReferenceState::IsInTrigger(*chamber, *follower)) snapshot.companion = companion;
+            }
+        }
+        if (snapshot.insideState && snapshot.outsideState) {
+            snapshot.volume = chamber->formID;
+            snapshot.outsideDoor = outer->formID;
+        }
+        return snapshot;
+    }
+}

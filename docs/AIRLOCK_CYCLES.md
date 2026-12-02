@@ -12,6 +12,26 @@ vanilla scripts nor opens doors, edits the InsideActors alias, delays a cycle,
 or changes equipment/stats. The normal animation/deferral/manual rules apply;
 activating a fast airlock does not guarantee the animation finishes first.
 
+`AirlockAccess` reads the same chamber snapshot natively on the frame drain,
+through the engine paths behind the script's Papyrus calls (traced on 1.16.244,
+shared with the departure check in `ReferenceState`):
+- `GetLinkedRef` is helper 44922 on the chamber's extra-data list;
+- `GetOpenState` is helper 47134;
+- `IsInTrigger` is its Papyrus callback 118362, called directly with no VM.
+  The VM is used only to report a None target, which never occurs;
+- `IsLocked` and `IsDoorInaccessible` are as described for departures;
+- `Is3DLoaded` reads the reference's loaded 3D root.
+
+`Game.FindClosestReferenceOfTypeFromRef` is replaced by a scan of the player's
+interior cell for the nearest chamber trigger (base 00046611) within 12 m,
+because the script only uses it there. Every function's address and prologue
+is checked at startup; a mismatch leaves the Papyrus adapter in charge. While
+the native snapshot works, it completes each query on the same frame. Papyrus
+is still asked with the same token, and each distinct `[AirlockCheck]`
+agreement or disagreement is logged once. The native path is statically proven
+only; retire `SuitProtocolAirlock.psc` after in-game agreement through a full
+outward cycle and return, with and without the companion in the chamber.
+
 Once accepted, the request remains held while the chamber cycles, including
 the both-doors-closed interval. Return requires the outer door closed, inner
 door open/opening, vanilla's inside-airlock keyword, and vanilla's independent

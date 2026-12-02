@@ -1,0 +1,18 @@
+#pragma once
+
+#include "Core/AirlockCycle.h"
+
+#include <cstdint>
+#include <optional>
+
+namespace SuitProtocol::AirlockAccess
+{
+    // The native equivalent of SuitProtocolAirlock.Poll, for vanilla SQ_Airlock
+    // chambers: the chamber trigger (or, for an activation, the nearest
+    // airlock trigger within 12 m), its linked inner and outer doors and
+    // their open states, and whether the player and the companion occupy it.
+    // Frame drain only. Null when the engine functions fail their startup
+    // check; callers then fall back to Papyrus.
+    std::optional<AirlockSnapshot> Read(std::uint32_t cell, std::uint32_t activation, std::uint32_t volume,
+        std::uint32_t companion);
+}
