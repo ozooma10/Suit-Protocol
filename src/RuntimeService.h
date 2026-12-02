@@ -20,6 +20,7 @@
 #include <atomic>
 #include <mutex>
 #include <optional>
+#include <tuple>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -94,7 +95,8 @@ namespace SuitProtocol
         using CleanupDelayTestCommand = RuntimeServiceTestHooks::CleanupDelayTestCommand;
         using DepartureRaceTestCommand = RuntimeServiceTestHooks::DepartureRaceTestCommand;
         using ApproachTestCommand = RuntimeServiceTestHooks::ApproachTestCommand;
-        struct DepartureReport { std::int32_t token; std::uint32_t cell, door; bool accessible; };
+        // native: answered on the frame drain, not by the Papyrus adapter.
+        struct DepartureReport { std::int32_t token; std::uint32_t cell, door; bool accessible; bool native{}; };
         struct AirlockReport { std::int32_t token; std::uint32_t cell; AirlockSnapshot sample; };
         struct ReconcileCommand { ReconcileOrigin origin; };
         using Command = std::variant<Request, EnvironmentCommand, ApplySettingsCommand, EquipmentCommand,
@@ -155,6 +157,7 @@ namespace SuitProtocol
         void BindCompanion(std::uint32_t actor, bool restoring, bool automatic = false);
         void PollFollower(double nowSeconds);
         void CrossCheckFollower(const FollowerReport& report);
+        void CrossCheckDeparture(const DepartureReport& report);
         void TickCompanion(double nowSeconds, bool loading, bool animationAvailable);
         void ExecuteReconciliation(ReconcileOrigin origin);
         void ObserveVanillaPresentation(ActorFrame& frame, const Status& status);
@@ -225,6 +228,11 @@ namespace SuitProtocol
         // The last full reference scan: where the player stood and what it found.
         struct DepartureScan { std::uint32_t cell{}; std::array<float, 3> origin{}; DepartureSighting sighting{}; double refreshAt{}; };
         DepartureScan m_departureScan;
+        // The native door check answers departure queries while it verifies;
+        // Papyrus replies to the same token are compared until it is proven.
+        bool m_nativeDeparture{};
+        std::optional<DepartureReport> m_nativeDepartureAnswer;
+        std::optional<std::tuple<std::uint32_t, bool, bool>> m_loggedDepartureCheck;
         bool m_anticipatingDeparture{};
         VanillaPresentationObserver m_vanilla;
         EnvironmentClass m_environmentClass{ EnvironmentClass::Unknown };

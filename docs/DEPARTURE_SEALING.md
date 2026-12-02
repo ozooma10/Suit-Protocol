@@ -9,8 +9,9 @@ See [the evidence and limits](archive/DEPARTURE_VALIDATION.md).
 Automatic mode finds the nearest nearby load door and measures the player's
 range and movement toward it. Proximity nominates the door; sustained movement
 into the doorway confirms an approach. No reticle targeting or camera direction
-is required. A read-only Papyrus query checks accessibility and direct line of
-sight before native code resolves its actual teleport
+is required. A native access check (with the read-only Papyrus query kept as a
+cross-check) confirms accessibility and direct line of sight before native code
+resolves its actual teleport
 destination and evaluates the existing vanilla atmosphere condition and
 not-sealed location keyword there. A confirmed exposed exterior starts an
 anticipated-exposure request for the player and the automatically managed
@@ -54,9 +55,26 @@ Looking around while stationary still does nothing. Losing
 the nearby candidate has a one-second grace period. `DebugDumpProtocol` prints
 the nearby door, range and armed flag for in-game calibration.
 
-The Papyrus access query uses
+The access check uses
 `Game.GetPlayer().HasDirectLOS(exitRef, "C_Head", "LookAtNode")`, from the
-player's head to the door's authored interaction point. It also checks that the
+player's head to the door's authored interaction point.
+
+`DepartureAccess` performs the same check natively on the frame drain. Each
+call is the engine path behind the Papyrus call, traced on 1.16.244:
+- `IsLocked` is `GetLock(ref)` (Address Library 64290), which reads `ExtraLock`
+  and then a shared-lock fallback, tested against flag bit 0;
+- `IsDoorInaccessible` (118516) is a door base object plus reference form
+  flag `0x100`;
+- `HasDirectLOS` (118345) forwards to worker 116267, called with the same node
+  names.
+
+Both functions' addresses and prologues are checked at startup; on a mismatch
+the Papyrus query answers as before. While the native check works, it completes
+each query on the same frame. Papyrus is still asked with the same token, and
+each distinct `[DepartureCheck]` agreement or disagreement per door is logged
+once. The native path is statically proven only; retire
+`SuitProtocolDeparture.psc` after in-game agreement on clear, blocked, locked
+and companion-obstructed approaches. It also checks that the
 player still occupies the source cell. An obstructed/failed query supplies no
 destination evidence and cannot start sealing. The check refreshes once a
 second while armed; a blocked refresh, including a companion obstructing the

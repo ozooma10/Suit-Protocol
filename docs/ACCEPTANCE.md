@@ -45,6 +45,9 @@ follow-up. The checklist below remains the broader acceptance scope.
   `[FollowerCheck]` reports agreement (no lasting disagreement) while following,
   waiting, dismissed, without a companion, after a save load and after a ship
   exit with a following companion.
+- Native door check: the log shows `door check source -> native`, and
+  `[DepartureCheck]` reports agreement on a clear approach, a blocked line of
+  sight, a locked door and a companion standing in the ray.
 - Held dialogue resumes the original scene/speed; new motion waits outside it.
 - Approach, pass-by, blocked ray, retreat and rapid activation; airlock outward
   cycle/return; cockpit Get Up versus exposed Exit Ship; breathable/docked travel.

@@ -7,6 +7,7 @@
 #include "Integration/OSFEngineAPI.h"
 #include "Integration/PresentationPersistence.h"
 #include "Integration/CockpitExit.h"
+#include "Integration/DepartureAccess.h"
 #include "RE/M/Main.h"
 #include "Util/FrameProfiler.h"
 #include "Util/CellReferences.h"
@@ -454,6 +455,10 @@ namespace SuitProtocol
 
     void RuntimeService::Handle(DepartureReport& value, const CommandContext& context)
     {
+        if (!value.native && m_nativeDeparture) {
+            CrossCheckDeparture(value);
+            return;
+        }
         if (value.cell == m_departure.Cell() && value.door == m_departure.Door()) {
             const bool race = InjectDepartureRace(value, context.nowSeconds);
             const auto destination = value.accessible ? m_runtime->ProbeDepartureDestination(value.door) : StarfieldRuntime::DepartureDestination{};
@@ -666,6 +671,26 @@ namespace SuitProtocol
         }
     }
 
+    // Compares a Papyrus departure reply with the native answer to the same
+    // query. The player keeps moving while the reply is queued, so a single
+    // disagreement at the edge of the doorway's line of sight is expected; a
+    // repeated one is not. Each distinct outcome per door is logged once.
+    void RuntimeService::CrossCheckDeparture(const DepartureReport& report)
+    {
+        const auto& native = m_nativeDepartureAnswer;
+        if (!native || native->token != report.token || native->cell != report.cell || native->door != report.door) return;
+        const auto key = std::tuple{ report.door, native->accessible, report.accessible };
+        if (m_loggedDepartureCheck == key) return;
+        m_loggedDepartureCheck = key;
+        if (native->accessible == report.accessible) {
+            REX::INFO("[DepartureCheck] native door check agrees with Papyrus: door={:08X} accessible={}", report.door,
+                report.accessible);
+        } else {
+            REX::WARN("[DepartureCheck] native door check accessible={} disagrees with Papyrus accessible={} (door={:08X})",
+                native->accessible, report.accessible, report.door);
+        }
+    }
+
     void RuntimeService::TickCompanion(double nowSeconds, bool loading, bool animationAvailable)
     {
         FrameProfiler::TestScope scope{ PerfZone::CompanionTick };
@@ -859,8 +884,21 @@ namespace SuitProtocol
         const auto token = m_departure.Poll(nowSeconds);
         if (!token) return;
         const auto cell = m_departure.Cell(), door = m_departure.Door();
+        // The native check answers on this frame. Papyrus is still asked with
+        // the same token so its reply can be compared until the native path
+        // is proven in game.
+        const auto native = DepartureAccess::Accessible(cell, door);
+        if (native.has_value() != m_nativeDeparture) {
+            REX::INFO("[Departure] door check source -> {}", native ? "native" : "Papyrus");
+            m_nativeDeparture = native.has_value();
+        }
+        if (native) {
+            DepartureReport answer{ *token, cell, door, *native, true };
+            m_nativeDepartureAnswer = answer;
+            Handle(answer, CommandContext{ false, nowSeconds });
+        }
         const bool sent = DispatchStatic("SuitProtocolDeparture", "Poll", *token, cell, door);
-        if (!sent) m_departure.Complete(*token, cell, door, 0, EnvironmentClass::Unknown, nowSeconds);
+        if (!sent && !native) m_departure.Complete(*token, cell, door, 0, EnvironmentClass::Unknown, nowSeconds);
     }
 
     void RuntimeService::QueryAirlock(const AirlockCycle::Query& query)
