@@ -36,6 +36,10 @@ namespace SuitProtocol
         void ClearManualOverride() { m_manualOverride.reset(); }
 
         Status GetStatus() const;
+        // A request for the stable state withdraws the pending request, except
+        // a stronger seal that confirmed exposure still demands. Submit refuses
+        // the request then; callers may check first instead of resubmitting.
+        bool KeepsPendingSeal(const Request& request) const;
 
     private:
         struct Snapshot

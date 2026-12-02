@@ -93,9 +93,7 @@ namespace SuitProtocol
         const bool safetySeal = IsSafetySeal(request);
         if (!m_active) {
             if (request.target == m_stable) {
-                // Returning to the stable state withdraws a pending request,
-                // except a stronger seal that confirmed exposure still demands.
-                if (m_pending && request.kind < m_pending->kind && IsSealed(m_pending->target) && IsExposed(m_environment)) return;
+                if (KeepsPendingSeal(request)) return;
                 m_desired = request.target;
                 m_pending.reset();
             } else {
@@ -630,5 +628,11 @@ namespace SuitProtocol
             status.holdingHelmet = m_active->holdingHelmet;
         }
         return status;
+    }
+
+    bool Protocol::KeepsPendingSeal(const Request& request) const
+    {
+        return !m_active && request.target == m_stable && m_pending && request.kind < m_pending->kind &&
+            IsSealed(m_pending->target) && IsExposed(m_environment);
     }
 }

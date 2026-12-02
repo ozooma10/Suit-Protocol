@@ -15,7 +15,7 @@ namespace SuitProtocol
     class FollowerDiscovery
     {
     public:
-        // Consecutive queries that expired without a reply before one warning.
+        // Consecutive unanswered or undeliverable queries before one warning.
         static constexpr int kSilentPolls{ 3 };
 
         std::optional<std::int32_t> Poll(double now)
@@ -24,10 +24,19 @@ namespace SuitProtocol
             const auto token = m_poll.Poll(now, 5.0, 1.0);
             // Replacing an outstanding query means its reply never arrived in
             // time. Reset cancels the query, so loads do not count.
-            if (token && outstanding && m_silent < kSilentPolls) m_warnSilent = ++m_silent == kSilentPolls;
+            if (token && outstanding) Unanswered();
             return token;
         }
-        // True once per silent streak: the scripts are missing, stale or stalled.
+        // The query could not be sent at all: the roster is unavailable now,
+        // and the failure counts toward the same warning as a missing reply.
+        void Undeliverable(std::int32_t token, double now)
+        {
+            const int silent = m_silent;
+            if (!Complete(token, 0, FollowerState::Unavailable, now)) return;
+            m_silent = silent;
+            Unanswered();
+        }
+        // True once per streak: the script is missing, stale, or Papyrus is stalled.
         bool TakeSilentWarning() { return std::exchange(m_warnSilent, false); }
         bool Complete(std::int32_t token, std::uint32_t actor, FollowerState state, double now)
         {
@@ -77,6 +86,11 @@ namespace SuitProtocol
         std::uint32_t Actor(double now) const { return State(now) == FollowerState::Unavailable ? 0 : m_actor; }
 
     private:
+        void Unanswered()
+        {
+            if (m_silent < kSilentPolls) m_warnSilent = ++m_silent == kSilentPolls;
+        }
+
         PollToken m_poll;
         double m_observedAt{ -1.0e9 };
         std::uint32_t m_actor{};

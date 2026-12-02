@@ -904,7 +904,20 @@ namespace SuitProtocol
         m_presentation.Observe(m_presentationValues);
         m_vanillaSealed = m_presentation.VanillaSealed(m_canHideHelmet);
         m_observedVisualSealed = ObservedSealed();
-        PresentationPersistence::Publish(ActorFormID(), m_presentation.Snapshot(), m_presentationEpoch);
+        if (const auto current = m_presentation.Snapshot(); m_published != std::pair{ current, m_presentationEpoch })
+            PublishPresentation(current);
+    }
+
+    // The save adapter takes a lock. Only this runtime writes its actor's
+    // bits and a load moves the epoch, so an unchanged pair is already stored.
+    bool StarfieldRuntime::PublishPresentation(std::uint32_t snapshot)
+    {
+        if (!PresentationPersistence::Publish(ActorFormID(), snapshot, m_presentationEpoch)) {
+            m_published.reset();
+            return false;
+        }
+        m_published = std::pair{ snapshot, m_presentationEpoch };
+        return true;
     }
 
     void StarfieldRuntime::MaintainHelmetPresentation()
@@ -939,12 +952,16 @@ namespace SuitProtocol
         const auto previousOwnership = m_presentation.Snapshot();
         const auto values = m_presentation.Present(sealed, m_canHideHelmet,
             m_actor && !m_releasingPresentation && CompanionPresentationAllowed());
-        // Publish before writes, so a save during the cue retains their ownership.
-        const auto written = HelmetPresentation::WriteSnapshot(previousOwnership, m_presentation.Snapshot());
-        if (!PresentationPersistence::Publish(ActorFormID(), written, m_presentationEpoch)) return;
         const bool preferenceChanged = values.hideInBreathable != m_presentationValues.hideInBreathable;
         const bool forceChanged = values.forceHide != m_presentationValues.forceHide;
         const bool suitChanged = m_actor && values.showSuit != m_presentationValues.showSuit;
+        // Maintenance reasserts the held state every frame. When nothing would
+        // be written, published or refreshed, skip the save lock as well.
+        if (!preferenceChanged && !forceChanged && !suitChanged && sealed == m_lastVisualSealed && !m_apparelRefreshPending &&
+            m_presentation.Snapshot() == previousOwnership) return;
+        // Publish before writes, so a save during the cue retains their ownership.
+        const auto written = HelmetPresentation::WriteSnapshot(previousOwnership, m_presentation.Snapshot());
+        if (!PublishPresentation(written)) return;
         if (preferenceChanged || forceChanged || suitChanged) m_frameRoot.reset();
         // AV readback is not a rendered handoff. Refresh native worn apparel at
         // the same cue as the prop, including restoration when the session ends.
@@ -958,7 +975,7 @@ namespace SuitProtocol
         }
         if (preferenceChanged || forceChanged || suitChanged) m_frameRoot.reset();
         m_presentationValues = values;
-        PresentationPersistence::Publish(ActorFormID(), m_presentation.Snapshot(), m_presentationEpoch);
+        PublishPresentation(m_presentation.Snapshot());
         m_observedVisualSealed = ObservedSealed();
         const bool changed = std::exchange(m_lastVisualSealed, sealed) != sealed;
         if (changed) REX::DEBUG("[Runtime] helmet presentation -> {}", SealedName(sealed));

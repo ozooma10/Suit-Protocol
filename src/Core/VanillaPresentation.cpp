@@ -10,19 +10,18 @@ namespace SuitProtocol
         // Let the current transaction finish before submitting its successor.
         if (status.active) return VanillaEdge::None;
 
-        const auto submit = [&] {
-            protocol.Submit(Request{ .target = observed, .kind = RequestKind::Automatic });
-        };
+        const Request request{ .target = observed, .kind = RequestKind::Automatic };
         const auto previous = std::exchange(m_intent, observed);
         if (observed == status.stable) {
             if (previous && *previous != observed) protocol.ClearManualOverride();
             // Turning back through a door while deferred must cancel the old
             // automatic request, even though the new decision equals stable.
-            if (!status.pending || !IsAutomaticRequest(*status.pending) || status.manualOverride) return VanillaEdge::None;
-            submit();
-            // A seal that confirmed exposure still demands is not withdrawn;
-            // nothing was decided, so there is no edge to report every frame.
-            return protocol.GetStatus().pending ? VanillaEdge::None : VanillaEdge::Decision;
+            // A seal that confirmed exposure still demands is not withdrawn,
+            // and asking again every frame would decide nothing.
+            if (!status.pending || !IsAutomaticRequest(*status.pending) || status.manualOverride ||
+                protocol.KeepsPendingSeal(request)) return VanillaEdge::None;
+            protocol.Submit(request);
+            return VanillaEdge::Decision;
         }
 
         // Nothing changes on screen until the motion performs the decision.
@@ -30,7 +29,7 @@ namespace SuitProtocol
         const bool decision = previous != observed;
         if (!decision && status.manualOverride == status.stable) return VanillaEdge::Reasserted;
         if (decision) protocol.ClearManualOverride();
-        submit();
+        protocol.Submit(request);
         return decision ? VanillaEdge::Decision : VanillaEdge::Reasserted;
     }
 }

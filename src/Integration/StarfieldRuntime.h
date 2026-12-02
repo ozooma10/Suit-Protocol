@@ -13,6 +13,8 @@
 #include "Integration/OSFSceneAPI.h"
 
 #include <chrono>
+#include <optional>
+#include <utility>
 
 namespace OSF::API { struct OSFEngineAPI; }
 
@@ -151,6 +153,7 @@ namespace SuitProtocol
         void ClearProxyBinding();
         bool NoteProxyFailure(std::uint32_t helmetForm, bool loading);
         void ForgetProxyFailures();
+        bool PublishPresentation(std::uint32_t snapshot);
         void TickStowHandoff(bool loading = false);
         void CancelStowHandoff() { m_stowHandoffPhase = StowHandoffPhase::Inactive; }
         void ResetStowRetry(std::uint32_t form) { m_stowedRetryHelmetForm = form; m_stowedRetryFrames = 0; }
@@ -180,6 +183,7 @@ namespace SuitProtocol
         HelmetPresentation m_presentation;
         HelmetPresentation::Values m_presentationValues;
         std::uint64_t m_presentationEpoch{};
+        std::optional<std::pair<std::uint32_t, std::uint64_t>> m_published; // Last stored snapshot and epoch.
         std::optional<bool> m_vanillaSealed; // Null when this frame's sample is unavailable.
         bool m_canHideHelmet{};
         bool m_companionSuitAllowed{ true };

@@ -12,6 +12,7 @@
 #include "Util/CellReferences.h"
 
 #include <array>
+#include <cmath>
 #include <memory>
 
 namespace SuitProtocol
@@ -607,12 +608,12 @@ namespace SuitProtocol
     {
         const auto token = m_followers.Poll(nowSeconds);
         if (!token) return;
+        if (!DispatchStatic("SuitProtocolFollowers", "Poll", *token)) m_followers.Undeliverable(*token, nowSeconds);
         if (m_followers.TakeSilentWarning()) {
-            REX::WARN("[Follower] SuitProtocolFollowers.Poll left {} queries in a row unanswered; companion helmets stay off until it "
-                "replies. Check that Scripts/SuitProtocol*.pex are installed and match this DLL", FollowerDiscovery::kSilentPolls);
+            REX::WARN("[Follower] SuitProtocolFollowers.Poll failed or went unanswered {} times in a row; companion helmets stay off "
+                "until it replies. Scripts/SuitProtocol*.pex may be missing or older than this DLL, or Papyrus may be overloaded",
+                FollowerDiscovery::kSilentPolls);
         }
-        const bool sent = DispatchStatic("SuitProtocolFollowers", "Poll", *token);
-        if (!sent) m_followers.Complete(*token, 0, FollowerState::Unavailable, nowSeconds);
     }
 
     void RuntimeService::TickCompanion(double nowSeconds, bool loading, bool animationAvailable)
@@ -764,18 +765,44 @@ namespace SuitProtocol
         return current.door && current.metres <= nearest.metres + 0.5F ? current : nearest;
     }
 
+    // A player standing still cannot earn an approach and cannot bring a new
+    // door into range, so re-measure the last scan's door instead of walking
+    // every loaded reference. Rescan after movement, and once a second for
+    // doors that lock, disable or disappear while the player waits.
+    RuntimeService::DepartureSighting RuntimeService::SightDeparture(double nowSeconds)
+    {
+        constexpr float kStillMetres{ 0.05F };
+        auto* player = RE::PlayerCharacter::GetSingleton();
+        if (!player) return {};
+        const auto& location = player->data.location;
+        const std::array position{ location.x, location.y, location.z };
+        const auto cell = player->parentCell ? player->parentCell->formID : 0;
+        auto& scan = m_departureScan;
+        const std::array moved{ position[0] - scan.origin[0], position[1] - scan.origin[1], position[2] - scan.origin[2] };
+        if (cell && cell == scan.cell && nowSeconds < scan.refreshAt && std::hypot(moved[0], moved[1], moved[2]) < kStillMetres) {
+            auto sighting = scan.sighting;
+            if (!sighting.door) return sighting;
+            for (std::size_t axis = 0; axis < 3; ++axis) sighting.toDoor[axis] -= moved[axis];
+            sighting.metres = std::hypot(sighting.toDoor[0], sighting.toDoor[1], sighting.toDoor[2]);
+            return sighting;
+        }
+        scan = { cell, position, DepartureTarget(), nowSeconds + 1.0 };
+        return scan.sighting;
+    }
+
 
     void RuntimeService::ObserveDeparture(double nowSeconds, bool loading)
     {
         if (loading || m_settings.mode != BehaviorMode::Automatic || !m_runtime->CanHideHelmet()) {
             m_departure.Reset();
             m_nextDepartureScanAt = 0.0;
+            m_departureScan = {};
             return;
         }
         const auto sourceCell = m_evidence.Identity().cellFormID;
         if (nowSeconds >= m_nextDepartureScanAt || sourceCell != m_departure.Cell()) {
             m_nextDepartureScanAt = nowSeconds + 0.2;
-            const auto sighting = DepartureTarget();
+            const auto sighting = SightDeparture(nowSeconds);
             m_departure.Observe(sourceCell, sighting.door, sighting.toDoor, nowSeconds);
         }
         const auto token = m_departure.Poll(nowSeconds);
@@ -796,7 +823,11 @@ namespace SuitProtocol
     void RuntimeService::ObserveCockpit(double nowSeconds, bool loading)
     {
         const bool enabled = !loading && m_settings.mode == BehaviorMode::Automatic;
+        // Only this thread writes the sample, so an already-cleared one needs
+        // no lock: outside the takeoff menu this runs every frame, and Papyrus
+        // replies and engine events enqueue under the same lock.
         const auto clearSample = [this]() {
+            if (!m_cockpitSampleEpoch && !m_nextCockpitProbeAt) return;
             std::scoped_lock lock{ m_commandLock };
             m_cockpitSample = {};
             m_cockpitSampleEpoch = 0;

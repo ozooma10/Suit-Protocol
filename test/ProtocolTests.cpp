@@ -3752,6 +3752,26 @@ namespace
         CHECK(followers.TakeSilentWarning());
     }
 
+    TEST(TestFollowerDiscoveryWarnsWhenQueriesCannotBeSent)
+    {
+        FollowerDiscovery followers;
+        for (const double time : { 0.0, 1.0 }) {
+            followers.Undeliverable(*followers.Poll(time), time);
+            CHECK(followers.State(time) == FollowerState::Unavailable);
+            CHECK(!followers.TakeSilentWarning());
+        }
+        followers.Undeliverable(*followers.Poll(2.0), 2.0);
+        CHECK(followers.TakeSilentWarning());
+        followers.Undeliverable(*followers.Poll(3.0), 3.0);
+        CHECK(!followers.TakeSilentWarning()); // One warning per streak.
+        // Unsent and unanswered queries share one streak; a reply ends it.
+        CHECK(followers.Complete(*followers.Poll(4.0), 0, FollowerState::None, 4.0));
+        followers.Undeliverable(*followers.Poll(5.0), 5.0);
+        for (const double time : { 6.0, 11.0 }) CHECK(followers.Poll(time).has_value() && !followers.TakeSilentWarning());
+        CHECK(followers.Poll(16.0).has_value());
+        CHECK(followers.TakeSilentWarning());
+    }
+
     TEST(TestFollowerReportsExpireAndCannotCrossLoads)
     {
         FollowerDiscovery followers;

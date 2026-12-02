@@ -147,6 +147,7 @@ namespace SuitProtocol
         // A nominated exit and the player's current range to it; door 0 means none.
         struct DepartureSighting { std::uint32_t door{}; float metres{}; std::array<float, 3> toDoor{}; };
         DepartureSighting DepartureTarget() const;
+        DepartureSighting SightDeparture(double nowSeconds);
         void HandleCompanion(const CompanionCommand& command);
         void BindCompanion(std::uint32_t actor, bool restoring, bool automatic = false);
         void PollFollower(double nowSeconds);
@@ -212,6 +213,9 @@ namespace SuitProtocol
         DepartureIntent m_departure;
         AirlockCycle m_airlock;
         double m_nextDepartureScanAt{};
+        // The last full reference scan: where the player stood and what it found.
+        struct DepartureScan { std::uint32_t cell{}; std::array<float, 3> origin{}; DepartureSighting sighting{}; double refreshAt{}; };
+        DepartureScan m_departureScan;
         bool m_anticipatingDeparture{};
         VanillaPresentationObserver m_vanilla;
         EnvironmentClass m_environmentClass{ EnvironmentClass::Unknown };
