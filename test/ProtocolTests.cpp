@@ -3728,6 +3728,30 @@ namespace
         CHECK(!followers.AwaitingRoster(75, true, false));
     }
 
+    TEST(TestFollowerDiscoveryWarnsOnceWhenScriptsStaySilent)
+    {
+        FollowerDiscovery followers;
+        CHECK(followers.Poll(0).has_value());
+        // A load cancels the outstanding query; that is not silence.
+        followers.Reset();
+        CHECK(followers.Poll(1).has_value());
+        CHECK(!followers.Poll(2)); // Still inside the reply deadline.
+        for (const double time : { 6.0, 11.0 }) {
+            CHECK(followers.Poll(time).has_value());
+            CHECK(!followers.TakeSilentWarning());
+        }
+        CHECK(followers.Poll(16).has_value());
+        CHECK(followers.TakeSilentWarning());
+        CHECK(!followers.TakeSilentWarning());
+        CHECK(followers.Poll(21).has_value());
+        CHECK(!followers.TakeSilentWarning()); // One warning per silent streak.
+        // A reply ends the streak; a later one warns again.
+        CHECK(followers.Complete(*followers.Poll(26), 0, FollowerState::None, 26));
+        for (const double time : { 27.0, 32.0, 37.0 }) CHECK(followers.Poll(time).has_value() && !followers.TakeSilentWarning());
+        CHECK(followers.Poll(42).has_value());
+        CHECK(followers.TakeSilentWarning());
+    }
+
     TEST(TestFollowerReportsExpireAndCannotCrossLoads)
     {
         FollowerDiscovery followers;
@@ -4243,6 +4267,31 @@ namespace
             CHECK(!protocol.GetStatus().active && runtime.startedTransitions.empty());
             CHECK(protocol.GetStatus().automaticFallbacks == 0);
         }
+    }
+
+    TEST(TestConfirmedExposureSealSurvivesVanillaStayingUnsealed)
+    {
+        auto [runtime, protocol] = Rig{ TargetState::Unsealed };
+        VanillaPresentationObserver observer;
+        observer.Observe(protocol, runtime, TargetState::Unsealed);
+        protocol.SetEnvironment(EnvironmentClass::Exposed);
+        protocol.Submit({ .target = TargetState::Sealed, .kind = RequestKind::Exposure });
+        protocol.Tick(WithDeferral(Ctx(1.0, true), DeferralReason::Sprinting));
+        // Vanilla still hides the helmet. That weaker decision cannot withdraw
+        // the seal, and reports no edge while nothing changes.
+        for (int frame = 0; frame < 2; ++frame) {
+            CHECK(observer.Observe(protocol, runtime, TargetState::Unsealed) == VanillaEdge::None);
+            const auto pending = protocol.GetStatus().pending;
+            CHECK(pending && pending->kind == RequestKind::Exposure && protocol.GetStatus().desired == TargetState::Sealed);
+        }
+        protocol.Submit({ .target = TargetState::Unsealed, .kind = RequestKind::Automatic });
+        CHECK(protocol.GetStatus().pending.has_value());
+        // Once the exposure is gone, the same decision is an ordinary door return.
+        protocol.SetEnvironment(EnvironmentClass::Breathable);
+        CHECK(observer.Observe(protocol, runtime, TargetState::Unsealed) == VanillaEdge::Decision);
+        CHECK(!protocol.GetStatus().pending && protocol.GetStatus().desired == TargetState::Unsealed);
+        protocol.Tick(Ctx(10.0));
+        CHECK(runtime.startedTransitions.empty() && protocol.GetStatus().stable == TargetState::Unsealed);
     }
 
     TEST(TestDoorTransitCannotExpirePendingRemoval)

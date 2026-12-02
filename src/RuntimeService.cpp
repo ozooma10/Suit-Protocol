@@ -68,20 +68,22 @@ namespace SuitProtocol
     bool RuntimeService::Initialize()
     {
         if (m_tickInstalled) return true;
-        if (!m_gameVersionVerified) {
-            REX::ERROR("[Runtime] unsupported game version; Suit Protocol is disabled");
+        // No frame will ever drain the queue after a boot failure: close it,
+        // or hotkeys and Papyrus callers fill it for the whole session.
+        const auto fail = [this](const char* message) {
+            REX::ERROR("[Runtime] {}", message);
+            std::scoped_lock lock{ m_commandLock };
+            m_initFailed = true;
+            m_commands.clear();
             return false;
-        }
+        };
+        if (!m_gameVersionVerified) return fail("unsupported game version; Suit Protocol is disabled");
         const auto* tasks = SFSE::GetTaskInterface();
         const auto* engine = OSF::API::RequestEngineAPI();
         if (!tasks || tasks->Version() < SFSE::TaskInterface::kVersion || !engine) {
-            REX::ERROR("[Runtime] SFSE tasks and OSF Animation Engine Services API 5.0 are required");
-            return false;
+            return fail("SFSE tasks and OSF Animation Engine Services API 5.0 are required");
         }
-        if (!PresentationPersistence::Register()) {
-            REX::ERROR("[Runtime] OSF per-save persistence required for cosmetic ownership");
-            return false;
-        }
+        if (!PresentationPersistence::Register()) return fail("OSF per-save persistence required for cosmetic ownership");
         m_engineEventToken = engine->Subscribe([](OSF::API::EngineEvent event, void* context) {
             if (event != OSF::API::EngineEvent::WorldReset) return;
             auto& self = *static_cast<RuntimeService*>(context);
@@ -89,10 +91,7 @@ namespace SuitProtocol
             self.m_commandEpoch.fetch_add(1, std::memory_order_acq_rel);
             self.m_worldResetPending.store(true, std::memory_order_release);
         }, this);
-        if (!m_engineEventToken) {
-            REX::ERROR("[Runtime] Animation world-reset subscription failed");
-            return false;
-        }
+        if (!m_engineEventToken) return fail("Animation world-reset subscription failed");
         static FrameTickTask frameTickTask{ engine };
         tasks->AddPermanentTask(&frameTickTask);
         m_tickInstalled = true;
@@ -608,6 +607,10 @@ namespace SuitProtocol
     {
         const auto token = m_followers.Poll(nowSeconds);
         if (!token) return;
+        if (m_followers.TakeSilentWarning()) {
+            REX::WARN("[Follower] SuitProtocolFollowers.Poll left {} queries in a row unanswered; companion helmets stay off until it "
+                "replies. Check that Scripts/SuitProtocol*.pex are installed and match this DLL", FollowerDiscovery::kSilentPolls);
+        }
         const bool sent = DispatchStatic("SuitProtocolFollowers", "Poll", *token);
         if (!sent) m_followers.Complete(*token, 0, FollowerState::Unavailable, nowSeconds);
     }

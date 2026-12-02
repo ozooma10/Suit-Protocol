@@ -147,11 +147,22 @@ try {
         "-o=$scriptOutput" "-f=$flags" -all
     if ($LASTEXITCODE -ne 0) { Die 'Papyrus compilation failed.' }
 
-    $pex = Join-Path $scriptOutput 'SuitProtocolNative.pex'
-    if (-not (Test-Path -LiteralPath $pex -PathType Leaf)) { Die 'Papyrus compiler produced no SuitProtocolNative.pex.' }
-    $pexText = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($pex))
-    foreach ($native in @('RequestState', 'ToggleManual', 'ToggleHelmetHold', 'SetEnvironmentState', 'DebugDumpProtocol', 'DebugDumpPerf')) {
-        if (-not $pexText.Contains($native)) { Die "Compiled PEX is missing native '$native'." }
+    # The DLL dispatches to the three adapters and they reply through the
+    # Report natives; a missing one silently disables its feature in game.
+    $requiredPex = [ordered]@{
+        SuitProtocolNative    = @('RequestState', 'ToggleManual', 'ToggleHelmetHold', 'SetEnvironmentState', 'DebugDumpProtocol',
+            'DebugDumpPerf', 'ReportFollower', 'ReportDeparture', 'ReportAirlock')
+        SuitProtocolFollowers = @('Poll', 'ReportFollower')
+        SuitProtocolDeparture = @('Poll', 'ReportDeparture')
+        SuitProtocolAirlock   = @('Poll', 'ReportAirlock')
+    }
+    foreach ($scriptName in $requiredPex.Keys) {
+        $pex = Join-Path $scriptOutput "$scriptName.pex"
+        if (-not (Test-Path -LiteralPath $pex -PathType Leaf)) { Die "Papyrus compiler produced no $scriptName.pex." }
+        $pexText = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($pex))
+        foreach ($name in $requiredPex[$scriptName]) {
+            if (-not $pexText.Contains($name)) { Die "Compiled $scriptName.pex is missing '$name'." }
+        }
     }
 
     # Parse the strict scene JSON. Comment-bearing settings/profile files are

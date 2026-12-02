@@ -308,6 +308,7 @@ namespace SuitProtocol
         CancelStowHandoff();
         m_proxy.reset();
         m_proxyHelmetInstance.reset();
+        ForgetProxyFailures();
         ClearProxyBinding();
         InvalidateEquippedHelmet();
         m_equippedHelmetInstance.reset();
@@ -921,7 +922,15 @@ namespace SuitProtocol
     {
         // Quit/reset can begin while this task is in flight: check again
         // between the engine writes.
-        if (EngineMutationBlocked() || !m_vanillaSealed) return;
+        if (EngineMutationBlocked()) return;
+        if (!m_vanillaSealed) {
+            // This frame's hide-value sample faulted. Keep the intent: the
+            // next sampled frame's maintenance performs the write instead of
+            // reasserting a state the protocol has already left.
+            m_apparelRefreshPending |= m_actor && m_lastVisualSealed != sealed;
+            m_lastVisualSealed = sealed;
+            return;
+        }
         auto* actor = GetActor();
         if (!actor) {
             m_lastVisualSealed = sealed;
@@ -985,6 +994,7 @@ namespace SuitProtocol
 
     void StarfieldRuntime::LoadHelmetProfiles()
     {
+        ForgetProxyFailures();
         m_equippedModelFit.reset();
         m_resolvedProfiles.clear();
         if (!m_settings.helmetProxyEnabled) {
@@ -1080,6 +1090,8 @@ namespace SuitProtocol
             return false;
         }
         if (m_proxy && m_proxyHelmetForm == helmet->formID && m_proxyHelmetInstance.get() == m_equippedHelmetInstance.get()) return true;
+        if (m_proxyFailures >= kMaxProxyFailures && m_proxyFailedForm == helmet->formID &&
+            m_proxyFailedInstance.get() == m_equippedHelmetInstance.get()) return false;
         DestroyProxy();
         if (m_proxy) {
             REX::ERROR("[Proxy] previous proxy could not be released; refusing to replace it");
@@ -1105,10 +1117,15 @@ namespace SuitProtocol
         }
         if (!cloned) {
             REX::WARN("[Proxy] helmet {:08X} visual creation failed: {}", helmet->formID, error);
+            NoteProxyFailure(helmet->formID, loading);
             return false;
         }
         clone->name = "SuitProtocol_HelmetProxy";
-        if (ResolveEquippedModelFit() && !ApplyHelmetAppearance(clone.get(), helmet, m_equippedHelmetInstance.get())) return false;
+        if (ResolveEquippedModelFit() && !ApplyHelmetAppearance(clone.get(), helmet, m_equippedHelmetInstance.get())) {
+            NoteProxyFailure(helmet->formID, loading);
+            return false;
+        }
+        // Failures are forgotten only once AttachProxy places the clone.
         m_proxy = std::move(clone);
         m_proxyHelmetForm = helmet->formID;
         m_proxyHelmetInstance = m_equippedHelmetInstance;
@@ -1119,6 +1136,34 @@ namespace SuitProtocol
             helmet->GetFormEditorID(), HelmetProfileSet::KindName(profile.kind), loading ? "loading" : "gameplay",
             cloneTime.Milliseconds(), nativeTime.Milliseconds());
         return true;
+    }
+
+    // Each attempt can be a synchronous Clone3D plus topology work. Clone and
+    // attach failures share one count, cleared only once the helmet is placed
+    // on the hip: a clone that succeeds but never attaches would otherwise be
+    // re-cloned forever. A helmet that keeps failing in gameplay stops being
+    // retried until a different helmet is equipped, the profiles reload, or
+    // the game loads. Returns true when this failure reached the cap.
+    bool StarfieldRuntime::NoteProxyFailure(std::uint32_t helmetForm, bool loading)
+    {
+        // Loading can expose the form before its model or skeleton is ready.
+        if (loading) return false;
+        if (m_proxyFailedForm != helmetForm || m_proxyFailedInstance.get() != m_equippedHelmetInstance.get()) {
+            m_proxyFailedForm = helmetForm;
+            m_proxyFailedInstance = m_equippedHelmetInstance;
+            m_proxyFailures = 0;
+        }
+        if (++m_proxyFailures != kMaxProxyFailures) return false;
+        REX::WARN("[Proxy] helmet {:08X} failed to clone or attach {} times; no stowed helmet until another helmet is equipped, "
+            "profiles reload or the game loads", helmetForm, kMaxProxyFailures);
+        return true;
+    }
+
+    void StarfieldRuntime::ForgetProxyFailures()
+    {
+        m_proxyFailedForm = 0;
+        m_proxyFailedInstance.reset();
+        m_proxyFailures = 0;
     }
 
     bool StarfieldRuntime::RefreshProxyVisual()
@@ -1219,15 +1264,25 @@ namespace SuitProtocol
             if (!attached) {
                 REX::ERROR("[Proxy] {}('{}') failed: {}", currentParent ? "Reparent" : "AttachChild", attachment.node, error);
                 // Do not retain a detached or ambiguously parented clone. A null
-                // proxy makes maintenance recreate and retry it on a later frame.
+                // proxy makes maintenance recreate and retry it on a later frame,
+                // until the shared failure cap stops re-cloning this helmet.
+                const auto form = m_proxyHelmetForm;
                 DestroyProxy();
+                NoteProxyFailure(form, loading);
                 return false;
             }
             REX::INFO("[Proxy] topology attached helmet {:08X} to '{}' during {} (total {:.3f} ms, native {:.3f} ms)", m_proxyHelmetForm,
                 attachment.node, loading ? "loading" : "gameplay", attachTime.Milliseconds(),
                 nativeTime.Milliseconds());
         }
-        if (!RefreshProxyVisual()) return false;
+        if (!RefreshProxyVisual()) {
+            // The clone stays parented but unplaced. Retry on a throttle, not
+            // every frame; at the cap, give the hip up rather than show it wrong.
+            if (NoteProxyFailure(m_proxyHelmetForm, loading)) DestroyProxy();
+            else m_stowedRetryFrames = 60;
+            return false;
+        }
+        ForgetProxyFailures();
         m_proxyLocation = ProxyLocation::Stow;
         REX::DEBUG("[Proxy] helmet {:08X} placed on '{}' at ({:.3f}, {:.3f}, {:.3f}), scale {:.3f}", m_proxyHelmetForm, attachment.node,
             attachment.position[0], attachment.position[1], attachment.position[2], attachment.scale);
@@ -1362,6 +1417,7 @@ namespace SuitProtocol
     void StarfieldRuntime::TickProxyMaintenance(bool loading)
     {
         PollHelmetProfilesFile();
+        if (loading) ForgetProxyFailures();
         if (!m_proxy) {
             // Clone independently of actor 3D so loading can pay this cost as soon
             // as inventory is ready. Target lookup and topology attachment remain
@@ -1429,7 +1485,10 @@ namespace SuitProtocol
 
         // Stable show/hide requests are idempotent. In particular, Finish()
         // reasserting the stow after the authored resume cue does no work.
+        // A failed placement throttles its own retry instead of repeating
+        // every frame.
         if (!m_stowedHelmetDesired) StashProxy();
+        else if (m_stowedRetryFrames > 0) --m_stowedRetryFrames;
         else if (m_stowHandoffPhase != StowHandoffPhase::Inactive) TickStowHandoff(loading);
         else if (m_proxyLocation != ProxyLocation::Stow) AttachStowedProxy(loading);
     }

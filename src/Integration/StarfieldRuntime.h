@@ -149,6 +149,8 @@ namespace SuitProtocol
         bool DetachProxy();
         bool DetachProxyForRebind();
         void ClearProxyBinding();
+        bool NoteProxyFailure(std::uint32_t helmetForm, bool loading);
+        void ForgetProxyFailures();
         void TickStowHandoff(bool loading = false);
         void CancelStowHandoff() { m_stowHandoffPhase = StowHandoffPhase::Inactive; }
         void ResetStowRetry(std::uint32_t form) { m_stowedRetryHelmetForm = form; m_stowedRetryFrames = 0; }
@@ -217,6 +219,12 @@ namespace SuitProtocol
         bool m_stowedHelmetDesired{};
         std::uint16_t m_stowedRetryFrames{};
         std::uint32_t m_stowedRetryHelmetForm{};
+        // Consecutive gameplay clone/attach failures for one helmet form and
+        // instance; cleared only when the clone is placed on the hip.
+        static constexpr std::uint32_t kMaxProxyFailures{ 3 };
+        std::uint32_t m_proxyFailures{};
+        std::uint32_t m_proxyFailedForm{};
+        RE::BSTSmartPointer<RE::TBO_InstanceData> m_proxyFailedInstance;
         StowHandoffPhase m_stowHandoffPhase{ StowHandoffPhase::Inactive };
         std::chrono::steady_clock::time_point m_stowHandoffStarted{};
         RE::NiTransform m_stowHandoffOrigin{}; // Already model-fitted, in the stow parent's space.

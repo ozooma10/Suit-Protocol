@@ -25,6 +25,7 @@ namespace SuitProtocol
             Cancel();
             return true;
         }
+        bool Pending() const { return m_pending != 0; }
         void Cancel() { m_pending = 0; }
         void Reset() { Cancel(); m_nextPoll = m_deadline = 0; }
 

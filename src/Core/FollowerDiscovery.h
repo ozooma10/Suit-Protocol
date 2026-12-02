@@ -4,6 +4,7 @@
 
 #include <cstdint>
 #include <optional>
+#include <utility>
 
 namespace SuitProtocol
 {
@@ -14,13 +15,25 @@ namespace SuitProtocol
     class FollowerDiscovery
     {
     public:
+        // Consecutive queries that expired without a reply before one warning.
+        static constexpr int kSilentPolls{ 3 };
+
         std::optional<std::int32_t> Poll(double now)
         {
-            return m_poll.Poll(now, 5.0, 1.0);
+            const bool outstanding = m_poll.Pending();
+            const auto token = m_poll.Poll(now, 5.0, 1.0);
+            // Replacing an outstanding query means its reply never arrived in
+            // time. Reset cancels the query, so loads do not count.
+            if (token && outstanding && m_silent < kSilentPolls) m_warnSilent = ++m_silent == kSilentPolls;
+            return token;
         }
+        // True once per silent streak: the scripts are missing, stale or stalled.
+        bool TakeSilentWarning() { return std::exchange(m_warnSilent, false); }
         bool Complete(std::int32_t token, std::uint32_t actor, FollowerState state, double now)
         {
             if (!m_poll.Accept(token, now)) return false;
+            m_silent = 0;
+            m_warnSilent = false;
             if (actor == 0x14 || (state != FollowerState::None && state != FollowerState::Unavailable && !actor))
                 state = FollowerState::Unavailable;
             m_actor = (state == FollowerState::Following || state == FollowerState::Waiting) ? actor : 0;
@@ -70,5 +83,7 @@ namespace SuitProtocol
         FollowerState m_state{ FollowerState::Unavailable };
         bool m_recovering{};
         double m_recoveryUntil{};
+        int m_silent{};
+        bool m_warnSilent{};
     };
 }

@@ -20,7 +20,9 @@ namespace SuitProtocol
             // automatic request, even though the new decision equals stable.
             if (!status.pending || !IsAutomaticRequest(*status.pending) || status.manualOverride) return VanillaEdge::None;
             submit();
-            return VanillaEdge::Decision;
+            // A seal that confirmed exposure still demands is not withdrawn;
+            // nothing was decided, so there is no edge to report every frame.
+            return protocol.GetStatus().pending ? VanillaEdge::None : VanillaEdge::Decision;
         }
 
         // Nothing changes on screen until the motion performs the decision.
