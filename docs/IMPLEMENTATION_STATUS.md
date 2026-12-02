@@ -14,11 +14,11 @@ reasons and priorities with four kinds (a breaking `RequestState` Papyrus
 signature), removed `settings.json` and the shipped `profiles.json`, and moved
 test-hook code out of production files. The November playtest used Engine Services
 5.0. For `master`, recompile `SuitProtocolNative.pex`, package it with the matching
-DLL, and verify a clean install with OSF Animation 2.0 providing Engine Services 6.0.
+DLL, and verify a clean install with OSF Animation 2.0 providing Engine Services 1.0.
 
 Two items remain before the first public release.
 
-- Make the OSF Animation 2.0 build with Engine Services 6.0 available to players.
+- Make the OSF Animation 2.0 build with Engine Services 1.0 available to players.
   Published OSF Settings 1.1.2 already passed the November clean installation
   test. [Animation releases](https://github.com/ozooma10/osf-animation/releases) · [Settings releases](https://github.com/ozooma10/osf-settings/releases)
 - Run the final third-person presentation check with a physical controller

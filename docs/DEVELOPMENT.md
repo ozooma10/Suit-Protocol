@@ -5,7 +5,7 @@
 Settings/Papyrus and player equipment callbacks enqueue commands.
 Equipment callbacks copy the form ID and equipped flag. Inventory queries run
 when commands are drained, and old-world commands are discarded by epoch.
-An SFSE permanent task posts a coalesced tick to OSF Animation Engine Services 6.0.
+An SFSE permanent task posts a coalesced tick to OSF Animation Engine Services 1.0.
 Engine work runs in its verified frame drain. A mutex protects protocol state but
 does not establish an engine execution context. Never move actor values, inventory,
 or scene graph work onto an arbitrary SFSE task.
@@ -201,8 +201,8 @@ do not add migration, retired-key lists, aliases, or wrappers for prior developm
 builds. Game and dependency version validation remains required.
 
 `sdk-lock.json` records each copied header's upstream commit and SHA-256 with
-line endings normalized to LF. The runtime requests Animation Scene API 3.0,
-Engine Services 6.0 and Persistence 1.0. The Settings headers come from v1.1.2.
+line endings normalized to LF. The runtime requests Animation Scene API 2.0,
+Engine Services 1.0 and Persistence 1.0. The Settings headers come from v1.1.2.
 
 ## Build and verification
 

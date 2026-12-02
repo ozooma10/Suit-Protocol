@@ -28,17 +28,17 @@
       "file": "src/Integration/OSFSceneAPI.h",
       "source": "src/API/OSFSceneAPI.h",
       "repository": "OSF Animation",
-      "sha256": "e5bd81b96c3d7825278e8ed37a3b752515d7ab6e30466143e0bea0944288d31a",
-      "commit": "c52feac064cd6d430feabce6c41bf2604486a011",
-      "revision": "c52feac"
+      "sha256": "6f6c4567657f7e9d6c4695ea6f073a8e0361ddc86f3aa36840e4985ac6d4eaff",
+      "commit": "96e5013040f892e54dfe2c011951d87518922f6d",
+      "revision": "96e5013"
     },
     {
       "file": "src/Integration/OSFEngineAPI.h",
       "source": "src/API/OSFEngineAPI.h",
       "repository": "OSF Animation",
-      "sha256": "d6564f2c96d9fd1d5f8c9e20aa150ca6a724685c656c9efa701e9c0f90e460ac",
-      "commit": "ee141dd07540f97be3ad601ff6a9c9fa4003dd00",
-      "revision": "ee141dd0"
+      "sha256": "be2e64d9b9d4b835b182564522758de48e94e73ab89f9b8b7798d4ce2e502a43",
+      "commit": "96e5013040f892e54dfe2c011951d87518922f6d",
+      "revision": "96e5013"
     },
     {
       "file": "src/Integration/OSFActorState.h",
