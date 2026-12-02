@@ -119,8 +119,8 @@ Local derivatives in the git-ignored `authoring/local/sound-candidates/`
 
 - Project: https://github.com/ozooma10/osf-animation
 - License: GPL-3.0-or-later with the project's modding/linking exception
-- `src/Integration/` contains the Scene API 3.0 and Engine Services API 5.0
-  headers and their actor-state and preparation types from commit `c52feac`.
+- The Scene API 3.0 header comes from commit `c52feac`. The Engine Services API 6.0
+  header and its actor-state and preparation types come from commit `ee141dd0`.
 - The Persistence API 1.0 header comes from commit `cd43b16`.
 - Suit Protocol discovers these interfaces at runtime. The full commit IDs,
   source paths and header hashes are recorded in `sdk-lock.json`.

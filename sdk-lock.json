@@ -36,25 +36,25 @@
       "file": "src/Integration/OSFEngineAPI.h",
       "source": "src/API/OSFEngineAPI.h",
       "repository": "OSF Animation",
-      "sha256": "713a64a6775985d8da6cc2cf8ecac0f61262092bb122252f818cd64b77fef143",
-      "commit": "c52feac064cd6d430feabce6c41bf2604486a011",
-      "revision": "c52feac"
+      "sha256": "d6564f2c96d9fd1d5f8c9e20aa150ca6a724685c656c9efa701e9c0f90e460ac",
+      "commit": "ee141dd07540f97be3ad601ff6a9c9fa4003dd00",
+      "revision": "ee141dd0"
     },
     {
       "file": "src/Integration/OSFActorState.h",
       "source": "src/API/OSFActorState.h",
       "repository": "OSF Animation",
-      "sha256": "d7cc7b43e8dc4643e12e3a22c729b4967145a83ed26fd378a0e6f0ac5a673c8f",
-      "commit": "c52feac064cd6d430feabce6c41bf2604486a011",
-      "revision": "c52feac"
+      "sha256": "41a3d702380c01b737e5c5df4b91793d9469f99256d54986dd01d2858d61f6e9",
+      "commit": "ee141dd07540f97be3ad601ff6a9c9fa4003dd00",
+      "revision": "ee141dd0"
     },
     {
       "file": "src/Integration/OSFPreparation.h",
       "source": "src/API/OSFPreparation.h",
       "repository": "OSF Animation",
-      "sha256": "0385e631aa32aac15c609895702a48925575203e58c0332fe808ff26a1f17369",
-      "commit": "c52feac064cd6d430feabce6c41bf2604486a011",
-      "revision": "c52feac"
+      "sha256": "66a0100c205140e1370a5af399f32fea9e5890fc0e562c59178fa72f664adc5a",
+      "commit": "ee141dd07540f97be3ad601ff6a9c9fa4003dd00",
+      "revision": "ee141dd0"
     }
   ]
 }
