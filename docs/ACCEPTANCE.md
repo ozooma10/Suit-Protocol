@@ -41,6 +41,10 @@ follow-up. The checklist below remains the broader acceptance scope.
   Loading, companion stagger and commitment must not consume deferral timeout.
 - Companion enrollment, waiting/dismissal/replacement, unloaded cleanup,
   delayed roster recovery and settings changes. Check each actor's own air state.
+- Native follower roster: the log shows `roster source -> native`, and
+  `[FollowerCheck]` reports agreement (no lasting disagreement) while following,
+  waiting, dismissed, without a companion, after a save load and after a ship
+  exit with a following companion.
 - Held dialogue resumes the original scene/speed; new motion waits outside it.
 - Approach, pass-by, blocked ray, retreat and rapid activation; airlock outward
   cycle/return; cockpit Get Up versus exposed Exit Ship; breathable/docked travel.

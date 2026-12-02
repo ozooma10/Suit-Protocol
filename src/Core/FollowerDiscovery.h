@@ -27,28 +27,45 @@ namespace SuitProtocol
             if (token && outstanding) Unanswered();
             return token;
         }
-        // The query could not be sent at all: the roster is unavailable now,
-        // and the failure counts toward the same warning as a missing reply.
-        void Undeliverable(std::int32_t token, double now)
+        // The query could not be sent at all. It counts toward the same warning
+        // as a missing reply; the caller decides whether the roster is now
+        // unavailable or still known from another source.
+        void Unsent(std::int32_t token, double now)
         {
             const int silent = m_silent;
-            if (!Complete(token, 0, FollowerState::Unavailable, now)) return;
+            if (!Accept(token, now)) return;
             m_silent = silent;
             Unanswered();
         }
+        void Undeliverable(std::int32_t token, double now)
+        {
+            Unsent(token, now);
+            Observe(0, FollowerState::Unavailable, now);
+        }
         // True once per streak: the script is missing, stale, or Papyrus is stalled.
         bool TakeSilentWarning() { return std::exchange(m_warnSilent, false); }
-        bool Complete(std::int32_t token, std::uint32_t actor, FollowerState state, double now)
+        // Consumes a current reply without applying it, for comparison only.
+        bool Accept(std::int32_t token, double now)
         {
             if (!m_poll.Accept(token, now)) return false;
             m_silent = 0;
             m_warnSilent = false;
+            return true;
+        }
+        bool Complete(std::int32_t token, std::uint32_t actor, FollowerState state, double now)
+        {
+            if (!Accept(token, now)) return false;
+            Observe(actor, state, now);
+            return true;
+        }
+        // A roster read that needs no token: synchronous native sampling.
+        void Observe(std::uint32_t actor, FollowerState state, double now)
+        {
             if (actor == 0x14 || (state != FollowerState::None && state != FollowerState::Unavailable && !actor))
                 state = FollowerState::Unavailable;
             m_actor = (state == FollowerState::Following || state == FollowerState::Waiting) ? actor : 0;
             m_state = state;
             m_observedAt = now;
-            return true;
         }
         void Reset()
         {

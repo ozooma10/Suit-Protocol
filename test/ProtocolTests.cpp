@@ -3743,6 +3743,38 @@ namespace
         CHECK(followers.TakeSilentWarning());
     }
 
+    // The native roster observes without tokens. Papyrus replies are then only
+    // compared: accepting one never changes the state, and an unsent query
+    // still counts toward the warning without marking the roster unavailable.
+    TEST(TestFollowerDiscoveryNativeObservationWithPapyrusCrossCheck)
+    {
+        FollowerDiscovery followers;
+        followers.Observe(0x5986, FollowerState::Following, 0.0);
+        CHECK(followers.Target(0.0) == 0x5986);
+        const auto token = followers.Poll(0.0);
+        CHECK(token.has_value());
+        CHECK(followers.Accept(*token, 0.5));
+        CHECK(!followers.Accept(*token, 0.5)); // Consumed once.
+        CHECK(followers.State(0.5) == FollowerState::Following && followers.Target(0.5) == 0x5986);
+
+        followers.Observe(0x5986, FollowerState::Waiting, 1.0);
+        CHECK(followers.Target(1.0) == 0 && followers.Actor(1.0) == 0x5986);
+        for (const double time : { 1.0, 2.0 }) {
+            followers.Unsent(*followers.Poll(time), time);
+            CHECK(followers.StateFor(0x5986, time) == FollowerState::Waiting);
+            CHECK(!followers.TakeSilentWarning());
+        }
+        followers.Unsent(*followers.Poll(3.0), 3.0);
+        CHECK(followers.TakeSilentWarning());
+        // Native samples expire like Papyrus replies when reading stops.
+        CHECK(followers.State(4.1) == FollowerState::Unavailable);
+        // The player is never a follower, and a member state needs an actor.
+        followers.Observe(0x14, FollowerState::Following, 5.0);
+        CHECK(followers.State(5.0) == FollowerState::Unavailable);
+        followers.Observe(0, FollowerState::Following, 5.0);
+        CHECK(followers.State(5.0) == FollowerState::Unavailable);
+    }
+
     TEST(TestFollowerDiscoveryWarnsWhenQueriesCannotBeSent)
     {
         FollowerDiscovery followers;

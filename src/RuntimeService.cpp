@@ -328,6 +328,7 @@ namespace SuitProtocol
         m_companion.reset();
         m_companionLookupCountdown = 0;
         m_followers.Reset();
+        m_nextNativeFollowerAt = 0.0;
         m_testHooks = {};
         m_followerActorID.store(0, std::memory_order_release);
         m_companionStagger.Reset();
@@ -415,6 +416,10 @@ namespace SuitProtocol
 
     void RuntimeService::Handle(FollowerReport& value, const CommandContext& context)
     {
+        if (m_nativeFollowers) {
+            if (m_followers.Accept(value.token, context.nowSeconds)) CrossCheckFollower(value);
+            return;
+        }
         m_testHooks.FilterFollower(value.actorID, value.state, context.nowSeconds);
         if (m_followers.Complete(value.token, value.actorID, value.state, context.nowSeconds)) {
             m_followerActorID.store(value.actorID, std::memory_order_release);
@@ -498,6 +503,7 @@ namespace SuitProtocol
         const auto modeWas = m_settings.mode;
         if (value.settings.companionEnabled != m_settings.companionEnabled || value.settings.mode != modeWas) {
             m_followers.Reset();
+            m_nextNativeFollowerAt = 0.0;
             m_suppressedCompanion = 0;
         }
         m_settings = value.settings;
@@ -547,9 +553,9 @@ namespace SuitProtocol
         case Action::ProtocolDiagnostics: LogProtocolDiagnostics(); break;
         case Action::PerfDiagnostics: LogPerfDiagnostics(); break;
         case Action::CompanionDiagnostics:
-            REX::INFO("[Follower] state={} actor={:08X} target={:08X} suppressed={:08X}",
+            REX::INFO("[Follower] state={} actor={:08X} target={:08X} suppressed={:08X} source={}",
                 static_cast<int>(m_followers.State(context.nowSeconds)), m_followers.Actor(context.nowSeconds),
-                m_followers.Target(context.nowSeconds), m_suppressedCompanion);
+                m_followers.Target(context.nowSeconds), m_suppressedCompanion, m_nativeFollowers ? "native" : "Papyrus");
             if (m_companion) m_companion->Dump();
             else REX::INFO("[Companion] no live session; saved binding {:08X}", PresentationPersistence::Companion());
             REX::INFO("[CompanionDump] end");
@@ -606,13 +612,57 @@ namespace SuitProtocol
 
     void RuntimeService::PollFollower(double nowSeconds)
     {
+        // The native roster reads the same quest aliases and actor value as the
+        // Papyrus adapter, synchronously. While it reads, it is the source of
+        // truth; Papyrus keeps answering so the two can be compared in game.
+        if (nowSeconds >= m_nextNativeFollowerAt) {
+            m_nextNativeFollowerAt = nowSeconds + 0.25;
+            const auto native = FollowerRoster::Read();
+            if (native.has_value() != m_nativeFollowers) {
+                REX::INFO("[Follower] roster source -> {}", native ? "native" : "Papyrus");
+                m_nativeFollowers = native.has_value();
+            }
+            if (native) {
+                auto actor = native->actor;
+                auto state = native->state;
+                m_testHooks.FilterFollower(actor, state, nowSeconds);
+                m_followers.Observe(actor, state, nowSeconds);
+                m_followerActorID.store(m_followers.Actor(nowSeconds), std::memory_order_release);
+            }
+        }
+
         const auto token = m_followers.Poll(nowSeconds);
         if (!token) return;
-        if (!DispatchStatic("SuitProtocolFollowers", "Poll", *token)) m_followers.Undeliverable(*token, nowSeconds);
-        if (m_followers.TakeSilentWarning()) {
+        if (!DispatchStatic("SuitProtocolFollowers", "Poll", *token)) {
+            if (m_nativeFollowers) m_followers.Unsent(*token, nowSeconds);
+            else m_followers.Undeliverable(*token, nowSeconds);
+        }
+        if (m_followers.TakeSilentWarning() && !m_nativeFollowers) {
             REX::WARN("[Follower] SuitProtocolFollowers.Poll failed or went unanswered {} times in a row; companion helmets stay off "
                 "until it replies. Scripts/SuitProtocol*.pex may be missing or older than this DLL, or Papyrus may be overloaded",
                 FollowerDiscovery::kSilentPolls);
+        }
+    }
+
+    // Evidence for retiring the Papyrus adapter: each distinct agreement or
+    // disagreement is logged once. A Papyrus reply describes the roster a few
+    // frames earlier, so one disagreement right after a follow, wait or
+    // dismiss command is expected; a lasting one is not.
+    void RuntimeService::CrossCheckFollower(const FollowerReport& report)
+    {
+        const auto native = FollowerRoster::Read();
+        if (!native) return;
+        const bool member = report.state == FollowerState::Following || report.state == FollowerState::Waiting;
+        const FollowerRoster::Sample papyrus{ member ? report.actorID : 0, report.state };
+        const auto key = std::pair{ *native, papyrus };
+        if (m_loggedFollowerCheck == key) return;
+        m_loggedFollowerCheck = key;
+        if (*native == papyrus) {
+            REX::INFO("[FollowerCheck] native roster agrees with Papyrus: actor={:08X} state={}", native->actor,
+                static_cast<int>(native->state));
+        } else {
+            REX::WARN("[FollowerCheck] native roster actor={:08X} state={} disagrees with Papyrus actor={:08X} state={}",
+                native->actor, static_cast<int>(native->state), papyrus.actor, static_cast<int>(papyrus.state));
         }
     }
 
@@ -622,6 +672,7 @@ namespace SuitProtocol
         const bool enabled = m_settings.companionEnabled && m_settings.mode == BehaviorMode::Automatic;
         if (loading) {
             m_followers.Reset();
+            m_nextNativeFollowerAt = 0.0; // Read the roster on the first frame back.
         } else if (enabled) PollFollower(nowSeconds);
         const bool awaitingRoster = m_followers.AwaitingRoster(nowSeconds, enabled, loading);
         const auto target = enabled && !loading ? m_followers.Target(nowSeconds) : 0;

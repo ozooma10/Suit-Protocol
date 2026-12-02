@@ -14,10 +14,13 @@
 #include "Core/VanillaPresentation.h"
 #include "Integration/StarfieldRuntime.h"
 #include "Integration/CompanionSession.h"
+#include "Integration/FollowerRoster.h"
 #include "Integration/RuntimeServiceTestHooks.h"
 
 #include <atomic>
 #include <mutex>
+#include <optional>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -151,6 +154,7 @@ namespace SuitProtocol
         void HandleCompanion(const CompanionCommand& command);
         void BindCompanion(std::uint32_t actor, bool restoring, bool automatic = false);
         void PollFollower(double nowSeconds);
+        void CrossCheckFollower(const FollowerReport& report);
         void TickCompanion(double nowSeconds, bool loading, bool animationAvailable);
         void ExecuteReconciliation(ReconcileOrigin origin);
         void ObserveVanillaPresentation(ActorFrame& frame, const Status& status);
@@ -194,6 +198,11 @@ namespace SuitProtocol
         std::unique_ptr<CompanionSession> m_companion;
         std::uint16_t m_companionLookupCountdown{};
         FollowerDiscovery m_followers;
+        // The native roster drives follower state while it reads; Papyrus
+        // replies are compared against it until it is proven in game.
+        bool m_nativeFollowers{};
+        double m_nextNativeFollowerAt{};
+        std::optional<std::pair<FollowerRoster::Sample, FollowerRoster::Sample>> m_loggedFollowerCheck;
         // Fixture state and hook points; inert stubs in production builds.
         using ApproachTestPath = RuntimeServiceTestHooks::ApproachTestPath;
         RuntimeServiceTestHooks m_testHooks;

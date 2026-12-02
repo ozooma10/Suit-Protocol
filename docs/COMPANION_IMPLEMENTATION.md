@@ -19,11 +19,24 @@ requires fresh live checks; see [current status](IMPLEMENTATION_STATUS.md).
 - `CompanionSession` owns a separate runtime and protocol. Explicit requests can
   run while the player is animating. Scene routing checks actor/handle ownership,
   including synchronous cues before `StartScene` returns and actor-less end events.
-- A read-only Papyrus query samples vanilla's follower collection and active
-  companion role about once per second. Crew, nearby NPCs and quest followers
-  are not selected merely by proximity. Multiple active companions are ambiguous
-  and withdraw selection. Native code rejects stale, duplicate and pre-load
-  reports with request tokens and a bounded freshness window.
+- `FollowerRoster` reads vanilla's roster natively every 0.25 s: the
+  `SQ_Companions` (002A567C) `ActiveCompanion` alias, membership in the
+  `SQ_Followers` (0000D773) `ActiveFollowers` collection, and the companion's
+  `FollowerState` value against the `iFollower_Com_Follow`/`Wait` globals. It
+  takes the quest's own read lock and calls the engine's alias lookup (Address
+  Library 68420); the alias fill layout was traced from the `ReferenceAlias`
+  and `RefCollectionAlias` natives on 1.16.244. The alias definition read back
+  must match the requested ID and quest, otherwise the native reader turns
+  itself off with one warning. Crew, nearby NPCs and quest followers are not
+  selected by proximity.
+- The read-only Papyrus query (`SuitProtocolFollowers.Poll`, about once per
+  second) still runs. While the native reader works, its replies are only
+  compared, and each distinct `[FollowerCheck]` agreement or disagreement is
+  logged once. When the native reader is unavailable, the Papyrus reply drives
+  selection as before, with request tokens and a bounded freshness window.
+  The native path is statically proven only; retire the Papyrus adapter after
+  in-game checks show agreement while following, waiting, dismissed, without a
+  companion, and after a load.
   If a loading pause stops all frame ticks, the existing session pauses for up
   to five seconds while a fresh query completes. Repeated unavailable reports
   cannot extend that window. Confirmed waiting/dismissal still releases at once.
