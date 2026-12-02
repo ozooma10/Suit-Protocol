@@ -90,6 +90,10 @@ namespace SuitProtocol::FollowerRoster
             return handles;
         }
 
+        // A disabled reference still fills its alias slots, but the Papyrus
+        // reads the adapter used treat it as absent: in game, disabling the
+        // following companion made SuitProtocolFollowers report no companion
+        // while both aliases still held her. Match that.
         std::uint32_t ResolveFormID(std::uint32_t raw)
         {
             if (!raw) return 0;
@@ -97,7 +101,7 @@ namespace SuitProtocol::FollowerRoster
             static_assert(sizeof(handle) == sizeof(raw));
             std::memcpy(std::addressof(handle), std::addressof(raw), sizeof(raw));
             const auto reference = handle.get();
-            return reference ? reference->formID : 0;
+            return reference && !reference->IsDisabled() ? reference->formID : 0;
         }
     }
 
