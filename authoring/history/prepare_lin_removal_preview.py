@@ -22,6 +22,7 @@ from asset_io import digest
 from af_motion import (CHANNELS, Calumi, ROOT, Skeleton, add_motion_arguments, compare,
                        contact_errors, encode, frame_count, prepare_tracks, sample)
 from rigid_math import smoothstep
+from scene_routes import read_route, write_routes
 
 LEAD = 12
 START = 140

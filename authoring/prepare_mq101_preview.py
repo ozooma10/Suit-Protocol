@@ -15,6 +15,46 @@ from af_motion import Calumi, ROOT, Skeleton, add_motion_arguments, contact_erro
 from rigid_math import quaternion, transform
 
 
+def preview_edges(when, target):
+    return [
+        {"when": when, "to": target},
+        {"when": "advance", "id": "next", "label": "Finish" if target == "$end" else "Next",
+         "default": True, "to": target},
+    ]
+
+
+def write_preview_content(output, reports):
+    helmet = "Starfield.esm|0x001E2B17"
+    nodes = []
+    for report in reports:
+        name = report["name"]
+        handoff = report["source"]["handoffFrame"]
+        entry = f"suitprotocol.preview.mq101.{name}"
+        motion, finish = entry + "/equip", entry + "/finish"
+        label = f"Suit Protocol Preview - {name.title()} Helmet Equip"
+        clip = f"OSF/SuitProtocolPreview/{name}_helmet_equip_preview.af"
+        attach = {"atFrame": 0, "type": "osf.prop.attach", "prop": "helmet"}
+        nodes.extend([
+            {"id": entry, "name": label, "camera": "scene_orbit",
+             "stages": [{"clips": [clip], "hold": 0}], "timer": 2.0,
+             "action": [attach], "edges": preview_edges("timer", motion)},
+            {"id": motion, "name": label + " - Equip", "clip": clip,
+             "action": [attach, {"atFrame": handoff, "type": "osf.equipment.equip", "item": helmet},
+                        {"atFrame": handoff + 2, "type": "osf.prop.destroy", "prop": "helmet"}],
+             "edges": preview_edges("end", finish)},
+            {"id": finish, "name": label + " - Final Hold",
+             "stages": [{"clips": [clip], "hold": True}], "timer": 1.0,
+             "edges": preview_edges("timer", "$end")},
+        ])
+    content = {"schema": 2, "name": "Suit Protocol - Private MQ101 Preview", "unlisted": True,
+               "playerInputLock": True, "fade": False, "camera": "none", "placement": "followActor",
+               "roles": [{"name": "player", "preserveBones": ["Camera Control", "Camera Control FP",
+                                                              "Camera", "CameraTarget", "CamTargetParent"]}],
+               "props": {"helmet": {"source": {"form": helmet}, "attachmentNode": "R_AnimObject1"}},
+               "nodes": nodes}
+    (output / "mq101-preview.osf.json").write_text(json.dumps(content, indent=2) + "\n", encoding="utf-8")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     add_motion_arguments(parser)
@@ -27,7 +67,7 @@ def main():
     binds = skeleton.binds
     head_from_ground = np.array(json.loads(args.alignment.read_text())["headFromGround"])
     api = Calumi(args.calumi)
-    scenes, reports = [], []
+    reports = []
     for name in ("lin", "heller"):
         source = local / f"{name}_helmet_equip.af"
         manifest = json.loads(source.with_suffix(".manifest.json").read_text())
@@ -68,23 +108,7 @@ def main():
         reports.append({"name": name, "rootNormalization": normalized.tolist(),
                         "propCorrection": correction.tolist(), "contact": contacts,
                         "source": manifest, "bodyTracksUnchanged": True})
-        clip = f"OSF/SuitProtocolPreview/{path.name}"
-        scenes.append({"id": f"suitprotocol.preview.mq101.{name}",
-                       "name": f"Suit Protocol Preview - {name.title()} Helmet Equip",
-                       "stages": [{"clips": [clip], "hold": 0, "timer": 2.0,
-                                   "action": [{"atFrame": 0, "type": "osf.prop.attach", "prop": "helmet"}]},
-                                  {"clips": [clip], "blendIn": 0.2,
-                                   "action": [{"atFrame": 0, "type": "osf.prop.attach", "prop": "helmet"},
-                                              {"atFrame": handoff, "type": "osf.equipment.equip", "item": "Starfield.esm|0x001E2B17"},
-                                              {"atFrame": handoff+2, "type": "osf.prop.destroy", "prop": "helmet"}]},
-                                  {"clips": [clip], "hold": True, "timer": 1.0}]})
-    scene = {"schema": 1, "name": "Suit Protocol - Private MQ101 Preview", "unlisted": True,
-             "playerInputLock": True,
-             "fade": False, "camera": "scene_orbit", "placement": "followActor",
-             "roles": [{"name": "player", "preserveBones": ["Camera Control", "Camera Control FP", "Camera", "CameraTarget", "CamTargetParent"]}],
-             "props": {"helmet": {"source": {"form": "Starfield.esm|0x001E2B17"}, "attachmentNode": "R_AnimObject1"}},
-             "scenes": scenes}
-    (output / "mq101-preview.osf.json").write_text(json.dumps(scene, indent=2)+"\n")
+    write_preview_content(output, reports)
     (local / "preview-fitting.json").write_text(json.dumps(reports, indent=2)+"\n")
     print(json.dumps([{k: r[k] for k in ("name", "contact", "bodyTracksUnchanged")} for r in reports], indent=2))
 
