@@ -45,6 +45,7 @@ namespace SuitProtocol
 
         bool Initialize();
         void ApplySettings(const LiveSettings& live);
+        BehaviorMode Mode() const { return m_settings.mode; }
 
         // OSF Animation.
         bool AnimationAvailable() { return SceneAPI() != nullptr; }

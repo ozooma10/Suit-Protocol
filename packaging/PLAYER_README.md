@@ -2,7 +2,7 @@
 
 Suit Protocol animates your helmet between your head, hand and hip in third
 person. The real helmet stays equipped throughout, so you keep its protection
-and stats. In Automatic mode, one active human companion can use the same
+and stats. One active human companion can use the same
 motions with their own helmet.
 
 ## Install with Mod Organizer 2
@@ -33,9 +33,11 @@ furniture, they keep the helmet on until they can play the removal motion.
 ## Manual controls and helmet support
 
 For direct control, set **Helmet control** to **Manual** and bind **Toggle
-helmet**. Toggle in breathable air to remove or put on your helmet. **Hold
-helmet briefly** lets you lift a stowed helmet for a pose. Both hotkeys start
-unbound and control the player. Confirmed exposure forces the helmet on.
+helmet**. Toggle in breathable air to remove or put on your helmet. With
+**Animate companion** enabled, your active human companion follows your toggle
+after a short, variable delay when their own conditions permit it. **Hold
+helmet briefly** lets you pose with your own helmet. Both hotkeys start
+unbound. Confirmed exposure forces the helmet on.
 
 Built-in fitting covers 19 measured model pairs across 49 base-game armor
 records. In Automatic mode, helmets without a matching fit use the game's

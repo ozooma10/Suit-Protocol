@@ -72,9 +72,7 @@ try {
 
     BeginRemoval
     Setting 'Enum' 'mode' '"manual"'
-    $null = State 'no live session; saved binding 00000000'
-    Start-Sleep -Seconds 2
-    $null = State 'no live session; saved binding 00000000'
+    SarahIdle 0
     Setting 'Enum' 'mode' '"automatic"'
     SarahIdle 0
     Capture 'automatic-after-manual-switch'

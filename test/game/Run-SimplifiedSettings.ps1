@@ -81,12 +81,12 @@ try {
 
     Change-SuitSetting 'mode' 'Right' 'manual'
     $null = Wait-Dump 'mode=MANUAL'
-    $null = Wait-Dump 'no live session; saved binding 00000000' -Kind Companion
-    Record 'manual-mode-applies-and-releases-automatic-companion'
+    $null = Wait-CompanionSettled 0
+    Record 'manual-mode-keeps-active-companion'
     Change-SuitSetting 'mode' 'Left' 'automatic'
     $null = Wait-Dump 'mode=AUTOMATIC'
     $null = Wait-CompanionSettled 0
-    Record 'automatic-mode-restores-companion'
+    Record 'automatic-mode-keeps-active-companion'
 
     Change-SuitSetting 'companion.enabled' 'Accept' $false
     $null = Wait-Dump 'no live session; saved binding 00000000' -Kind Companion
@@ -145,12 +145,14 @@ try {
     $line = Get-LogMark
     Send-Key $toggleKey
     $null = Wait-PlayerSettled 'SEALED' -NoPending
-    Assert-Test ((Since $line) -match 'OSF scene .*stowed_to_head.*actor=00000014') 'Toggle hotkey uses animated sealing'
+    $null = Wait-CompanionSettled 2
+    $result.manualEquipGapSeconds = Get-SceneStartGap (Since $line) 'stowed_to_head' 0.34 2.0
     $line = Get-LogMark
     Send-Key $toggleKey
     $null = Wait-PlayerSettled 'UNSEALED' -NoPending
-    Assert-Test ((Since $line) -match 'OSF scene .*head_to_held.*actor=00000014') 'Toggle hotkey uses animated removal with the manual held pause'
-    Record 'toggle-hotkey-animated-round-trip'
+    $null = Wait-CompanionSettled 0
+    $result.manualRemovalGapSeconds = Get-SceneStartGap (Since $line) 'head_to_held' 0.34 2.0
+    Record 'toggle-hotkey-animates-both-actors'
 
     $line = Get-LogMark
     Send-Key $holdKey

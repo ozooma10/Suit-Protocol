@@ -144,15 +144,16 @@ try {
 
     Command 'cgf "OSFSettings.SetEnum" "osf.suit-protocol" "mode" "manual"'
     Player 'mode=MANUAL'
-    Sarah 'no live session; saved binding 00000000'
+    BothUnsealed
     ApproachExit
     Start-Sleep -Seconds 2
     Player '\[DepartureDump\].*active=false'
     Player 'state phase=UNSEALED stable=UNSEALED desired=UNSEALED .*mode=MANUAL'
+    Sarah 'phase=0 desired=0 scene=0 hold=0 loaded=true .*automatic=true'
     WithdrawExit
     Command 'cgf "OSFSettings.SetEnum" "osf.suit-protocol" "mode" "automatic"'
     BothUnsealed
-    Record 'manual-mode-releases-and-disables-anticipation'
+    Record 'manual-mode-keeps-follower-and-disables-anticipation'
 
     ApproachExit
     Player '\[DepartureDump\].*active=true'

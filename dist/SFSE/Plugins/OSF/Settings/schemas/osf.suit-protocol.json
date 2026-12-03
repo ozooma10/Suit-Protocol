@@ -20,7 +20,7 @@
         "type": "bool",
         "default": true,
         "label": "Animate companion",
-        "hint": "In Automatic mode, animate one active human companion with a supported helmet. Waiting or dismissal restores their normal outfit."
+        "hint": "Your active human companion follows local conditions in Automatic mode and your helmet toggle in Manual mode. Requires a supported helmet."
       },
       {
         "key": "proxy.enabled",

@@ -23,11 +23,12 @@ namespace SuitProtocol
     }
 
     void CompanionSession::Tick(double nowSeconds, bool loading, bool animationAvailable, const CompanionStagger& stagger,
-        std::uint32_t departureCell, FollowerState follower)
+        std::uint32_t departureCell, FollowerState follower, const Status& player, std::optional<Request> manualCommand)
     {
         if (m_released) return;
         ActorFrame frame{ m_runtime, m_protocol, m_activity, m_motion, nowSeconds, loading, animationAvailable };
         if (loading || !m_runtime.ActorLoaded()) {
+            m_manualFollow.Reset();
             // Travel/loading and roster refreshes can temporarily hide the actor.
             // Preserve only the original arrival deadline; world replacement
             // explicitly discards it in DiscardRetiredWorld.
@@ -71,12 +72,24 @@ namespace SuitProtocol
             return;
         }
         const auto cell = frame.Cell();
+        const bool automaticPolicy = m_automatic && m_runtime.Mode() == BehaviorMode::Automatic;
         if (m_needsReconcile || cell != m_cell) {
             // A fresh world adopts its current policy without a fake arrival.
             // Travel within this session keeps the committed state so a changed
             // environment can perform its transition after the actor returns.
-            const auto baseline = m_automatic ? TargetFor(!m_runtime.CanHideHelmet()) : TargetFor(*m_runtime.VanillaSealed());
-            m_protocol.Reconcile(m_automatic && m_adopted ? m_protocol.GetStatus().stable : baseline);
+            auto baseline = TargetFor(*m_runtime.VanillaSealed());
+            if (m_automatic) {
+                baseline = m_adopted ? m_protocol.GetStatus().stable : TargetFor(!m_runtime.CanHideHelmet());
+                if (!automaticPolicy && !m_adopted && m_runtime.CanHideHelmet()) baseline = player.stable;
+            }
+            m_protocol.Reconcile(baseline);
+            m_manualFollow.Reset();
+            // The toggle may have happened while the roster or actor's 3D was
+            // unavailable. On return, follow only the player's current choice.
+            if (m_automatic && !automaticPolicy && !manualCommand && player.manualOverride) {
+                manualCommand = Request{ .target = *player.manualOverride, .kind = RequestKind::Manual,
+                    .instant = player.pending && player.pending->instant };
+            }
             m_cell = cell;
             m_needsReconcile = false;
             m_adopted = true;
@@ -95,14 +108,14 @@ namespace SuitProtocol
         }
         m_protocol.SetEnvironment(environment);
         auto status = m_protocol.GetStatus();
-        if (!m_automatic && IsExposed(environment) && status.desired != TargetState::Sealed) {
+        if (!automaticPolicy && IsExposed(environment) && status.desired != TargetState::Sealed) {
             m_protocol.Submit(Request{ .target = TargetState::Sealed, .kind = RequestKind::Exposure });
             status = m_protocol.GetStatus();
         }
         const auto blocker = frame.CheckAvailability(status);
         DeferralReason deferral{ DeferralReason::None };
-        if (m_automatic) {
-            frame.ObserveActivity(true);
+        if (m_automatic) frame.ObserveActivity(true);
+        if (automaticPolicy) {
             // NPCs normally hide the whole suit indoors. While we hold that
             // prerequisite for the helmet props, use the actor's unmodified
             // breathable/hazard conditions, never the player's environment.
@@ -114,6 +127,10 @@ namespace SuitProtocol
                 frame.ObserveVanilla(m_vanilla, TargetFor(!m_runtime.CanHideHelmet()));
             if (edge == VanillaEdge::Decision) REX::INFO("[Companion {:08X}] automatic environment -> {}", ActorFormID(),
                 m_runtime.CanHideHelmet() ? "UNSEALED" : "SEALED");
+        } else if (m_automatic && follower == FollowerState::Following) {
+            if (manualCommand) m_manualFollow.Queue(*manualCommand);
+            if (auto request = m_manualFollow.TakeReady(nowSeconds, player, status, m_runtime.CanHideHelmet()))
+                m_protocol.Submit(*request);
         }
         const auto pending = m_protocol.GetStatus().pending;
         if (m_automatic && pending && IsAutomaticRequest(*pending) && !status.active) {
@@ -126,7 +143,7 @@ namespace SuitProtocol
         m_runtime.MaintainHelmetPresentation();
         m_runtime.TickProxyMaintenance(false);
         frame.TickProtocol(environment, blocker, deferral,
-            m_automatic && pending ? stagger.Until(cell, pending->target) : 0.0);
+            automaticPolicy && pending ? stagger.Until(cell, pending->target) : 0.0);
         m_runtime.TickHairVisibility(false);
     }
 
@@ -172,6 +189,11 @@ namespace SuitProtocol
 
     void CompanionSession::ApplySettings(const LiveSettings& settings)
     {
+        if (m_automatic && settings.mode != m_runtime.Mode()) {
+            m_needsReconcile = true;
+            if (settings.mode == BehaviorMode::Manual) m_adopted = false;
+            m_manualFollow.Reset();
+        }
         if (!settings.companionEnabled || settings.mode != BehaviorMode::Automatic) m_cockpitArrival.Reset();
         m_runtime.ApplySettings(settings);
     }

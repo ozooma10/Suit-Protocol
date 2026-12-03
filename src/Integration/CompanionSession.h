@@ -19,7 +19,7 @@ namespace SuitProtocol
         CompanionSession(const LiveSettings& settings, bool verified, HelmetVariation& variation, RE::Actor* actor, bool automatic = false);
         bool Initialize(bool restoring);
         void Tick(double nowSeconds, bool loading, bool animationAvailable, const CompanionStagger& stagger,
-            std::uint32_t departureCell, FollowerState follower);
+            std::uint32_t departureCell, FollowerState follower, const Status& player, std::optional<Request> manualCommand);
         void RequestState(bool sealed);
         void EquipmentChanged();
         void OnSceneEvent(const OSF::API::OSFSceneEvent& event);
@@ -46,6 +46,7 @@ namespace SuitProtocol
         PlayerActivityTracker m_activity;
         DeferralReason m_loggedDeferral{ DeferralReason::None };
         bool m_automatic{};
+        ManualCompanionFollow m_manualFollow;
         bool m_adopted{};
         std::uint32_t m_cell{};
         bool m_needsReconcile{ true };

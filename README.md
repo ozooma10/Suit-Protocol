@@ -19,7 +19,7 @@ SDK provenance is recorded in `sdk-lock.json`.
 OSF Settings > Suit Protocol has five controls under **General**:
 
 - **Helmet control:** Automatic (default) or Manual.
-- **Animate companion:** include one active human companion in Automatic mode.
+- **Animate companion:** include one active human companion in Automatic or Manual mode.
 - **Show helmet on hip:** show the removed helmet at the hip.
 - **Toggle helmet:** an optional player override, unbound by default.
 - **Hold helmet briefly:** an optional photo gesture, unbound by default.
@@ -83,7 +83,7 @@ Automatic mode also animates **one active human companion** wearing a supported
 helmet. **Animate companion** controls this feature. The companion
 uses their own breathable/hazard conditions, holds their equipped suit visible
 while managed, and returns to vanilla outfit handling when waiting or dismissed.
-Player hotkeys still control only the player. Shared automatic helmet motions in
+In Automatic mode, player hotkeys affect only the player. Shared automatic helmet motions in
 breathable air start the companion at least two seconds after the player when
 both are ready together. This includes putting helmets on before departure and
 taking them off indoors. Actual exposure bypasses this delay.
@@ -104,6 +104,11 @@ weapon draw, loading, equipment changes and release end the held pose normally.
 4. Toggle: head -> hand -> three-second pause -> hip. After stowing, toggle again:
    hip -> hand -> head. Press during the held pause to seal directly from the hand.
    **Hold helmet briefly** is an optional hip -> hand -> pause -> hip gesture.
+
+With **Animate companion** enabled, your active human companion follows **Toggle
+helmet** with their own supported helmet. They normally start 0.35–0.9 seconds
+after you. Toggling again reverses or cancels their first action. Each actor
+must be safe to remove their helmet. **Hold helmet briefly** is a player gesture.
 
 In Manual mode confirmed exposure still seals, using the same animated equip as
 Automatic mode: it waits for a clean moment and takes the instant swap after

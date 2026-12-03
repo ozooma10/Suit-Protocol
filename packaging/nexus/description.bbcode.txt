@@ -10,7 +10,7 @@ Automatic mode is on by default. When you both have time to seal up indoors, you
 [b]Helmet controls[/b]
 Open [b]Mod Settings → Suit Protocol → General[/b] from the pause menu. [b]Animate companion[/b] and [b]Show helmet on hip[/b] are both on by default. A companion you ask to wait or dismiss returns to their usual outfit behavior.
 
-Prefer to choose the moment yourself? Set [b]Helmet control[/b] to [b]Manual[/b] and bind [b]Toggle helmet[/b]. In breathable air, tap it to take your helmet off or put it back on. Tap again while you're holding it to put it straight back on. For a photo, bind [b]Hold helmet briefly[/b] to lift a stowed helmet into your hand. Both keys start unbound and control your character. Your helmet seals automatically when the game confirms you're exposed.
+Prefer to choose the moment yourself? Set [b]Helmet control[/b] to [b]Manual[/b] and bind [b]Toggle helmet[/b]. In breathable air, tap it to take your helmet off or put it back on. Tap again while you're holding it to put it straight back on. With [b]Animate companion[/b] enabled, your active companion follows your toggle after a short, variable delay when their own conditions permit it. For a photo, bind [b]Hold helmet briefly[/b] to pose with your own helmet. Both keys start unbound. Your helmet seals automatically when the game confirms you're exposed.
 
 [b]Helmet support[/b]
 The built-in fits cover 19 helmet model pairs shared by 49 base-game armor records, including Constellation, Cydonia and Deimos helmets. Mark I and integrated suits such as Starborn suits fall outside those fits. Modded helmets with their own meshes may need a separate fit. When Automatic mode finds no matching fit, it uses Starfield's instant visibility change.

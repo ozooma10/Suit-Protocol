@@ -222,6 +222,7 @@ namespace SuitProtocol
         if (const auto query = m_airlock.Poll(nowSeconds)) QueryAirlock(*query);
         {
             FrameProfiler::Scope scope{ PerfZone::DrainCommands };
+            m_frameManualCommand.reset();
             DrainCommands(loading, commandEpoch);
         }
         ActorFrame frame{ *m_runtime, *m_protocol, m_activity, m_motion, nowSeconds, loading, animationAvailable };
@@ -288,7 +289,7 @@ namespace SuitProtocol
         // Exit Ship can arrive after the frame timestamp but before its command
         // is drained. Companion arrival windows use that event's time, so their
         // first observation must be sampled after the drain as well.
-        TickCompanion(NowSeconds(), loading, animationAvailable);
+        TickCompanion(NowSeconds(), loading, animationAvailable, status);
         if (profiler.EndFrame() >= profiler.SpikeThresholdMs()) REX::INFO("[Perf] slow frame: {}", profiler.FormatLastFrame());
         if (std::exchange(m_perfResetPending, false)) {
             profiler.Reset();
@@ -399,9 +400,12 @@ namespace SuitProtocol
         }
     }
 
-    void RuntimeService::Handle(Request& value, const CommandContext&)
+    void RuntimeService::Handle(const Request& value, const CommandContext&)
     {
         m_protocol->Submit(value);
+        if (value.kind == RequestKind::Manual && m_settings.mode == BehaviorMode::Manual && m_settings.companionEnabled &&
+            m_protocol->GetStatus().manualOverride == value.target)
+            m_frameManualCommand = value;
     }
 
     void RuntimeService::Handle(EquipmentCommand& value, const CommandContext&)
@@ -512,9 +516,12 @@ namespace SuitProtocol
     {
         const auto modeWas = m_settings.mode;
         if (value.settings.companionEnabled != m_settings.companionEnabled || value.settings.mode != modeWas) {
+            m_frameManualCommand.reset();
+            m_suppressedCompanion = 0;
+        }
+        if (value.settings.companionEnabled != m_settings.companionEnabled) {
             m_followers.Reset();
             m_nextNativeFollowerAt = 0.0;
-            m_suppressedCompanion = 0;
         }
         m_settings = value.settings;
         m_runtime->ApplySettings(value.settings);
@@ -545,7 +552,7 @@ namespace SuitProtocol
             }
             const auto target = TargetFor(!IsSealed(m_protocol->GetStatus().desired));
             REX::INFO("[Command] ToggleManual -> {}", EnumName(target, kTargetNames));
-            m_protocol->Submit(Request{ .target = target, .kind = RequestKind::Manual });
+            Handle(Request{ .target = target, .kind = RequestKind::Manual }, context);
             break;
         }
         case Action::HelmetHold:
@@ -719,10 +726,10 @@ namespace SuitProtocol
         }
     }
 
-    void RuntimeService::TickCompanion(double nowSeconds, bool loading, bool animationAvailable)
+    void RuntimeService::TickCompanion(double nowSeconds, bool loading, bool animationAvailable, const Status& player)
     {
         FrameProfiler::TestScope scope{ PerfZone::CompanionTick };
-        const bool enabled = m_settings.companionEnabled && m_settings.mode == BehaviorMode::Automatic;
+        const bool enabled = m_settings.companionEnabled;
         if (loading) {
             m_followers.Reset();
             m_nextNativeFollowerAt = 0.0; // Read the roster on the first frame back.
@@ -757,7 +764,7 @@ namespace SuitProtocol
         const auto anticipatedCell = m_departure.Active(nowSeconds) ? m_departure.Cell() :
             m_airlock.Active(nowSeconds) && m_airlock.Companion() == m_companion->ActorFormID() ? m_airlock.Cell() : 0;
         m_companion->Tick(nowSeconds, loading || (m_companion->Automatic() && awaitingRoster), animationAvailable, m_companionStagger,
-            anticipatedCell, m_followers.StateFor(m_companion->ActorFormID(), nowSeconds));
+            anticipatedCell, m_followers.StateFor(m_companion->ActorFormID(), nowSeconds), player, m_frameManualCommand);
         if (m_companion->ReleaseComplete()) {
             if (const auto suppressed = m_companion->SuppressedActorAfterRelease())
                 m_suppressedCompanion = suppressed;

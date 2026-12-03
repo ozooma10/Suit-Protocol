@@ -3553,6 +3553,75 @@ namespace
         CHECK(line.find("other 1.000") != std::string::npos); // Nested details aren't double-counted.
     }
 
+    TEST(TestManualCompanionWaitsForPlayerStartAndFollowsOnce)
+    {
+        for (const auto target : { TargetState::Sealed, TargetState::Unsealed }) {
+            const auto initial = TargetFor(!IsSealed(target));
+            Rig player{ initial }, follower{ initial };
+            ManualCompanionFollow follow;
+            const Request request{ .target = target, .kind = RequestKind::Manual };
+            player.protocol.Submit(request);
+            follow.Queue(request);
+            const auto ready = [&](double now) {
+                return follow.TakeReady(now, player.protocol.GetStatus(), follower.protocol.GetStatus(), true);
+            };
+            CHECK(!ready(0.0));
+            CHECK(!ready(5.0));
+            player.protocol.Tick(Context{ .nowSeconds = 5.0, .environment = EnvironmentClass::Breathable });
+            CHECK(player.protocol.GetStatus().active);
+            CHECK(!ready(5.0));
+            CHECK(!ready(5.34));
+            const auto mirrored = ready(5.91);
+            CHECK(mirrored && mirrored->target == target && mirrored->kind == RequestKind::Manual);
+            CHECK(!ready(6.0));
+            follower.protocol.Submit(*mirrored);
+            follower.protocol.Tick(Context{ .nowSeconds = 6.0, .environment = EnvironmentClass::Breathable });
+            CHECK(follower.protocol.GetStatus().active);
+
+            const Request reverse{ .target = initial, .kind = RequestKind::Manual };
+            player.protocol.Submit(reverse);
+            follow.Queue(reverse);
+            const auto countermand = ready(6.01);
+            CHECK(countermand && countermand->target == initial);
+            follower.protocol.Submit(*countermand);
+            CHECK(!follower.protocol.GetStatus().active && follower.protocol.GetStatus().stable == initial);
+        }
+    }
+
+    TEST(TestManualCompanionDropsReplacedUnsafeAndRetiredCommands)
+    {
+        Rig player{ TargetState::Sealed }, follower{ TargetState::Sealed };
+        ManualCompanionFollow follow;
+        const Request remove{ .target = TargetState::Unsealed, .kind = RequestKind::Manual };
+        const Request equip{ .target = TargetState::Sealed, .kind = RequestKind::Manual };
+        const auto ready = [&](double now, bool safe = true) {
+            return follow.TakeReady(now, player.protocol.GetStatus(), follower.protocol.GetStatus(), safe);
+        };
+        player.protocol.Submit(remove);
+        player.protocol.Tick(Context{ .environment = EnvironmentClass::Breathable });
+        follow.Queue(remove);
+        CHECK(!ready(1.0));
+        player.protocol.Submit(equip);
+        follow.Queue(equip);
+        CHECK(!ready(1.1));
+        CHECK(!ready(2.0));
+
+        player.protocol.Submit(remove);
+        player.protocol.Tick(Context{ .nowSeconds = 3.0, .environment = EnvironmentClass::Breathable });
+        follow.Queue(remove);
+        CHECK(!ready(3.0));
+        CHECK(!ready(4.0, false));
+        CHECK(!ready(5.0));
+        follow.Queue(remove);
+        CHECK(!ready(6.0));
+        follow.Reset();
+        CHECK(!ready(7.0));
+        follow.Queue(remove);
+        CHECK(!ready(8.0));
+        player.protocol.SetEnvironment(EnvironmentClass::Exposed);
+        CHECK(!ready(9.0));
+    }
+
     TEST(TestSharedAutomaticMotionsStaggerByTargetAndCell)
     {
         for (const auto target : { TargetState::Unsealed, TargetState::Sealed }) {

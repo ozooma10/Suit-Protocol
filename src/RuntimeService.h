@@ -126,7 +126,7 @@ namespace SuitProtocol
         struct CommandContext { bool loading; double nowSeconds; };
         static bool AcceptCommand(const Command& command, bool current);
         void DrainCommands(bool loading, std::uint64_t epoch);
-        void Handle(Request& value, const CommandContext& context);
+        void Handle(const Request& value, const CommandContext& context);
         void Handle(EquipmentCommand& value, const CommandContext& context);
         void Handle(CompanionCommand& value, const CommandContext& context);
         void Handle(FollowerReport& value, const CommandContext& context);
@@ -160,7 +160,7 @@ namespace SuitProtocol
         void CrossCheckFollower(const FollowerReport& report);
         void CrossCheckDeparture(const DepartureReport& report);
         void CrossCheckAirlock(const AirlockReport& report);
-        void TickCompanion(double nowSeconds, bool loading, bool animationAvailable);
+        void TickCompanion(double nowSeconds, bool loading, bool animationAvailable, const Status& player);
         void ExecuteReconciliation(ReconcileOrigin origin);
         void ObserveVanillaPresentation(ActorFrame& frame, const Status& status);
         void ForgetVanillaDecision();
@@ -215,6 +215,7 @@ namespace SuitProtocol
         void TickDepartureRaceTest(bool loading);
         bool InjectDepartureRace(DepartureReport& value, double nowSeconds);
         CompanionStagger m_companionStagger;
+        std::optional<Request> m_frameManualCommand;
         std::uint32_t m_lastFollowerTarget{};
         std::uint32_t m_suppressedCompanion{};
         double m_nextCompanionBindAt{};

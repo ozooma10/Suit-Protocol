@@ -1,9 +1,8 @@
 # One-companion implementation
 
 Automatic enrollment uses an independent actor runtime and protocol.
-Automatic mode enables one active human companion with a fitted helmet when
-**Animate companion** is enabled (default). Existing saved Manual
-mode selections stay Manual. The companion uses its own native breathable/hazard
+Both helmet control modes enroll one active human companion with a fitted helmet
+when **Animate companion** is enabled (default). The companion uses its own native breathable/hazard
 conditions, independently of the player's preference and environment overrides.
 
 [Recorded Sarah/player retests](archive/COMPANION_VALIDATION.md) cover state isolation,
@@ -40,17 +39,19 @@ requires fresh live checks; see [current status](IMPLEMENTATION_STATUS.md).
   If a loading pause stops all frame ticks, the existing session pauses for up
   to five seconds while a fresh query completes. Repeated unavailable reports
   cannot extend that window. Confirmed waiting/dismissal still releases at once.
-- Waiting, dismissal, disabling the setting and switching to Manual release
+- Waiting, dismissal and disabling the setting release
   automatic ownership. A replacement waits for the previous actor's cleanup.
   Explicit manual diagnostic bindings remain available and retain their kind.
 - Enrollment requires loaded 3D, a living `HumanRace` reference and a fitted
   helmet. Unloaded arrivals retry; unsupported equipment waits for an equipment
   or roster change. External presentation changes and explicit release suppress
   immediate reacquisition until equipment, roster or mode/setting changes.
-- Manual removal requires the bound actor's native helmet-hide conditions to
-  permit it. Exposure triggers an animated exposure seal. Busy actors reject new requests;
-  active motion uses the existing interruption rules. Player hotkeys affect only
-  the player. Companion requests use the configured manual animation style.
+- In Manual mode, the enrolled follower starts with the player's helmet state
+  when safe and follows manual equip and removal commands. An ordinary toggle
+  gives the follower a random 0.35–0.9 second offset from the player's start.
+  A second toggle replaces a delayed command or countermands the follower's
+  motion. The follower's own exposure blocks removal and calls for a seal.
+  The photo gesture and explicitly bound diagnostic actors remain independent.
 - Automatic motion uses the automatic style and the companion's own combat,
   movement and body availability, with shared menu/loading guards. A new session
   adopts its current environment immediately; later environment changes animate.
@@ -84,7 +85,7 @@ requires fresh live checks; see [current status](IMPLEMENTATION_STATUS.md).
   the reference, nine ownership bits and automatic/manual kind, with load-time
   FormID resolution. No pointers or scene handles are saved. Both actors reject
   publication from a prior load epoch. A save without a companion record may
-  enroll the current follower in Automatic mode. Other record versions are rejected.
+  enroll the current follower in either mode. Other record versions are rejected.
 - Release stops the owned scene, restores native presentation and hair, and
   detaches the owned proxy before freeing the binding. World replacement discards
   the retired actor's renderer/scene references without writing its old AVs or
