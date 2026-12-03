@@ -3844,6 +3844,29 @@ namespace
         CHECK(followers.State(5.0) == FollowerState::Unavailable);
     }
 
+    TEST(TestFollowerSourceChangeRetiresDelayedRepliesAndImmediatelyResumesPolling)
+    {
+        FollowerDiscovery followers;
+        const auto oldFallback = followers.Poll(0.0);
+        CHECK(oldFallback);
+        followers.RestartPolling();
+        followers.Observe(0x5986, FollowerState::Following, 0.25);
+        CHECK(!followers.Complete(*oldFallback, 0, FollowerState::None, 0.26));
+        CHECK(followers.Target(0.26) == 0x5986);
+
+        // A private comparison can still be in flight when the reader fails.
+        const auto comparison = followers.Poll(0.25);
+        CHECK(comparison);
+        followers.RestartPolling();
+        const auto fallback = followers.Poll(0.5);
+        CHECK(fallback && fallback != comparison && fallback != oldFallback);
+        CHECK(!followers.Complete(*comparison, 0, FollowerState::None, 0.51));
+        CHECK(!followers.Complete(*oldFallback, 0, FollowerState::None, 0.52));
+        CHECK(followers.Target(0.52) == 0x5986);
+        CHECK(followers.Complete(*fallback, 0x59A9, FollowerState::Following, 0.53));
+        CHECK(followers.Target(0.53) == 0x59A9);
+    }
+
     TEST(TestFollowerDiscoveryWarnsWhenQueriesCannotBeSent)
     {
         FollowerDiscovery followers;

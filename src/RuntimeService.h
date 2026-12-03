@@ -203,8 +203,7 @@ namespace SuitProtocol
         std::unique_ptr<CompanionSession> m_companion;
         std::uint16_t m_companionLookupCountdown{};
         FollowerDiscovery m_followers;
-        // The native roster drives follower state while it reads; Papyrus
-        // replies are compared against it until it is proven in game.
+        // The most recent native read determines who supplies the roster.
         bool m_nativeFollowers{};
         double m_nextNativeFollowerAt{};
         std::optional<std::pair<FollowerRoster::Sample, FollowerRoster::Sample>> m_loggedFollowerCheck;
@@ -231,8 +230,8 @@ namespace SuitProtocol
         // The last full reference scan: where the player stood and what it found.
         struct DepartureScan { std::uint32_t cell{}; std::array<float, 3> origin{}; DepartureSighting sighting{}; double refreshAt{}; };
         DepartureScan m_departureScan;
-        // The native door check answers departure queries while it verifies;
-        // Papyrus replies to the same token are compared until it is proven.
+        // Production uses Papyrus when the native query is unavailable.
+        // Test builds retain the native answer for same-token comparison.
         bool m_nativeDeparture{};
         std::optional<DepartureReport> m_nativeDepartureAnswer;
         std::optional<std::tuple<std::uint32_t, bool, bool>> m_loggedDepartureCheck;

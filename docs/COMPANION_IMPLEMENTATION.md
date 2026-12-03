@@ -28,14 +28,11 @@ requires fresh live checks; see [current status](IMPLEMENTATION_STATUS.md).
   must match the requested ID and quest, otherwise the native reader turns
   itself off with one warning. Crew, nearby NPCs and quest followers are not
   selected by proximity.
-- The read-only Papyrus query (`SuitProtocolFollowers.Poll`, about once per
-  second) still runs. While the native reader works, its replies are only
-  compared, and each distinct `[FollowerCheck]` agreement or disagreement is
-  logged once. When the native reader is unavailable, the Papyrus reply drives
-  selection as before, with request tokens and a bounded freshness window.
-  The native path is statically proven only; retire the Papyrus adapter after
-  in-game checks show agreement while following, waiting, dismissed, without a
-  companion, and after a load.
+- When the native roster is unavailable, the release build queries
+  `SuitProtocolFollowers.Poll` about once per second. Request tokens and a
+  freshness window protect selection from late replies. Test-hook builds also
+  query Papyrus while the native reader works and log distinct `[FollowerCheck]`
+  comparisons across following, waiting, dismissal and load.
   If a loading pause stops all frame ticks, the existing session pauses for up
   to five seconds while a fresh query completes. Repeated unavailable reports
   cannot extend that window. Confirmed waiting/dismissal still releases at once.

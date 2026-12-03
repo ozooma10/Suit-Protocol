@@ -11,8 +11,8 @@ namespace SuitProtocol::AirlockAccess
     // chambers: the chamber trigger (or, for an activation, the nearest
     // airlock trigger within 12 m), its linked inner and outer doors and
     // their open states, and whether the player and the companion occupy it.
-    // Frame drain only. Null when the engine functions fail their startup
-    // check; callers then fall back to Papyrus.
+    // Frame drain only. Null when a required native function or the chamber
+    // reference walk is unavailable; an empty snapshot is a completed check.
     std::optional<AirlockSnapshot> Read(std::uint32_t cell, std::uint32_t activation, std::uint32_t volume,
         std::uint32_t companion);
 }

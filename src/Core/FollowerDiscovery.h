@@ -67,6 +67,15 @@ namespace SuitProtocol
             m_state = state;
             m_observedAt = now;
         }
+        // A reply requested under the previous roster source cannot become
+        // authoritative after a source change. Keep the most recent sample
+        // and allow the new source to request its first poll immediately.
+        void RestartPolling()
+        {
+            m_poll.Reset();
+            m_silent = 0;
+            m_warnSilent = false;
+        }
         void Reset()
         {
             m_poll.Reset();

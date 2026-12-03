@@ -9,9 +9,8 @@ See [the evidence and limits](archive/DEPARTURE_VALIDATION.md).
 Automatic mode finds the nearest nearby load door and measures the player's
 range and movement toward it. Proximity nominates the door; sustained movement
 into the doorway confirms an approach. No reticle targeting or camera direction
-is required. A native access check (with the read-only Papyrus query kept as a
-cross-check) confirms accessibility and direct line of sight before native code
-resolves its actual teleport
+is required. A native access check confirms accessibility and direct line of
+sight, with Papyrus as a fallback. The runtime then resolves the teleport
 destination and evaluates the existing vanilla atmosphere condition and
 not-sealed location keyword there. A confirmed exposed exterior starts an
 anticipated-exposure request for the player and the automatically managed
@@ -42,7 +41,9 @@ approach time/distance; stopping afterward preserves it. A sample gap longer
 than 0.75 s starts fresh instead of joining movement across a pause.
 
 Nomination reaches **6 metres** and scans loaded references in the current
-interior cell at most five times per second. Deleted, disabled, locked and
+interior cell at most five times per second. While the player stands still,
+the runtime reuses the last sighting and refreshes the scan once per second to
+pick up doors that move, unlock or become enabled. Deleted, disabled, locked and
 non-teleport doors are excluded. The nearest eligible door wins; the current
 candidate is retained when it is within 0.5 m of the nearest to prevent repeated
 switches between adjacent doors. Only IDs and position/range values survive the scan.
@@ -70,14 +71,11 @@ call is the engine path behind the Papyrus call, traced on 1.16.244:
 
 These calls live in `ReferenceState`, shared with the airlock check. Every
 function's address and prologue is checked at startup, and a mismatch in any of
-them sends both checks back to Papyrus. While the native check works, it completes
-each query on the same frame. Papyrus is still asked with the same token, and
-each distinct `[DepartureCheck]` agreement or disagreement per door is logged
-once. The native path is statically proven only; retire
-`SuitProtocolDeparture.psc` after in-game agreement on clear, blocked, locked
-and companion-obstructed approaches. It also checks that the
-player still occupies the source cell. An obstructed/failed query supplies no
-destination evidence and cannot start sealing. The check refreshes once a
+them sends both checks back to Papyrus. A successful native read completes
+the query on the same frame. Test-hook builds also ask Papyrus with the same
+token and log distinct `[DepartureCheck]` results for each door. The access
+check requires the player to still occupy the source cell. An obstructed or
+failed query supplies no destination evidence and cannot start sealing. The check refreshes once a
 second while armed; a blocked refresh, including a companion obstructing the
 ray, withdraws prior clearance. Missing nodes fall back to reference origins
 and can cause conservative refusals. Tokens,

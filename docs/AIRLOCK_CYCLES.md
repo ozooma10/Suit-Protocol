@@ -25,12 +25,11 @@ shared with the departure check in `ReferenceState`):
 `Game.FindClosestReferenceOfTypeFromRef` is replaced by a scan of the player's
 interior cell for the nearest chamber trigger (base 00046611) within 12 m,
 because the script only uses it there. Every function's address and prologue
-is checked at startup; a mismatch leaves the Papyrus adapter in charge. While
-the native snapshot works, it completes each query on the same frame. Papyrus
-is still asked with the same token, and each distinct `[AirlockCheck]`
-agreement or disagreement is logged once. The native path is statically proven
-only; retire `SuitProtocolAirlock.psc` after in-game agreement through a full
-outward cycle and return, with and without the companion in the chamber.
+is checked at startup. The release build uses Papyrus if the native reader or
+the chamber search is unavailable. A successful native read completes the
+query on the same frame, including when the search found no chamber.
+Test-hook builds also ask Papyrus with the same token and log distinct
+`[AirlockCheck]` results during outward and return cycles.
 
 Once accepted, the request remains held while the chamber cycles, including
 the both-doors-closed interval. Return requires the outer door closed, inner

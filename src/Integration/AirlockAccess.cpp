@@ -23,13 +23,11 @@ namespace SuitProtocol::AirlockAccess
 
         // Game.FindClosestReferenceOfTypeFromRef(trigger, player, 12) for the
         // only case the script uses it: the player's own interior cell.
-        RE::TESObjectREFR* NearestChamber(RE::PlayerCharacter& player)
+        std::optional<std::uint32_t> NearestChamberID(RE::PlayerCharacter& player)
         {
-            auto* cell = player.parentCell;
-            if (!cell) return nullptr;
             std::uint32_t nearest{};
             float best = kActivationSearchMetres;
-            Util::ForEachLoadedCellReference(cell, [&](const RE::NiPointer<RE::TESObjectREFR>& reference) {
+            const bool scanned = Util::ForEachLoadedCellReference(player.parentCell, [&](const RE::NiPointer<RE::TESObjectREFR>& reference) {
                 // Acquiring the base touches its reference count. Only references
                 // close enough to replace the current chamber need that lookup.
                 const float metres = Distance(*reference, player);
@@ -41,8 +39,8 @@ namespace SuitProtocol::AirlockAccess
                 }
                 return RE::BSContainer::ForEachResult::kContinue;
             });
-            // No reference outlives the cell lock; resolve the winner afterward.
-            return nearest ? RE::TESForm::LookupByID<RE::TESObjectREFR>(nearest) : nullptr;
+            if (!scanned) return std::nullopt;
+            return nearest;
         }
 
         bool Present(const RE::TESObjectREFR* reference)
@@ -61,7 +59,11 @@ namespace SuitProtocol::AirlockAccess
         }
         auto* player = RE::PlayerCharacter::GetSingleton();
         auto* chamber = volume ? RE::TESForm::LookupByID<RE::TESObjectREFR>(volume) : nullptr;
-        if (!chamber && activation && player) chamber = NearestChamber(*player);
+        if (!chamber && activation && player) {
+            const auto nearest = NearestChamberID(*player);
+            if (!nearest) return std::nullopt;
+            if (*nearest) chamber = RE::TESForm::LookupByID<RE::TESObjectREFR>(*nearest);
+        }
 
         AirlockSnapshot snapshot{};
         RE::TESObjectREFR* outer{};

@@ -423,7 +423,9 @@ namespace SuitProtocol
     void RuntimeService::Handle(FollowerReport& value, const CommandContext& context)
     {
         if (m_nativeFollowers) {
-            if (m_followers.Accept(value.token, context.nowSeconds)) CrossCheckFollower(value);
+            if constexpr (kTestHooks) {
+                if (m_followers.Accept(value.token, context.nowSeconds)) CrossCheckFollower(value);
+            }
             return;
         }
         m_testHooks.FilterFollower(value.actorID, value.state, context.nowSeconds);
@@ -461,7 +463,7 @@ namespace SuitProtocol
     void RuntimeService::Handle(DepartureReport& value, const CommandContext& context)
     {
         if (!value.native && m_nativeDeparture) {
-            CrossCheckDeparture(value);
+            if constexpr (kTestHooks) CrossCheckDeparture(value);
             return;
         }
         if (value.cell == m_departure.Cell() && value.door == m_departure.Door()) {
@@ -482,7 +484,7 @@ namespace SuitProtocol
     void RuntimeService::Handle(AirlockReport& value, const CommandContext& context)
     {
         if (!value.native && m_nativeAirlock) {
-            CrossCheckAirlock(value);
+            if constexpr (kTestHooks) CrossCheckAirlock(value);
             return;
         }
         const auto now = context.nowSeconds;
@@ -629,13 +631,13 @@ namespace SuitProtocol
 
     void RuntimeService::PollFollower(double nowSeconds)
     {
-        // The native roster reads the same quest aliases and actor value as the
-        // Papyrus adapter, synchronously. While it reads, it is the source of
-        // truth; Papyrus keeps answering so the two can be compared in game.
+        // Prefer the synchronous roster. Test-hook builds also ask Papyrus
+        // for a comparison while the native reader is available.
         if (nowSeconds >= m_nextNativeFollowerAt) {
             m_nextNativeFollowerAt = nowSeconds + 0.25;
             const auto native = FollowerRoster::Read();
             if (native.has_value() != m_nativeFollowers) {
+                m_followers.RestartPolling();
                 REX::INFO("[Follower] roster source -> {}", native ? "native" : "Papyrus");
                 m_nativeFollowers = native.has_value();
             }
@@ -648,6 +650,7 @@ namespace SuitProtocol
             }
         }
 
+        if (m_nativeFollowers && !kTestHooks) return;
         const auto token = m_followers.Poll(nowSeconds);
         if (!token) return;
         if (!DispatchStatic("SuitProtocolFollowers", "Poll", *token)) {
@@ -921,9 +924,6 @@ namespace SuitProtocol
         const auto token = m_departure.Poll(nowSeconds);
         if (!token) return;
         const auto cell = m_departure.Cell(), door = m_departure.Door();
-        // The native check answers on this frame. Papyrus is still asked with
-        // the same token so its reply can be compared until the native path
-        // is proven in game.
         const auto native = DepartureAccess::Accessible(cell, door);
         if (native.has_value() != m_nativeDeparture) {
             REX::INFO("[Departure] door check source -> {}", native ? "native" : "Papyrus");
@@ -931,8 +931,9 @@ namespace SuitProtocol
         }
         if (native) {
             DepartureReport answer{ *token, cell, door, *native, true };
-            m_nativeDepartureAnswer = answer;
+            if constexpr (kTestHooks) m_nativeDepartureAnswer = answer;
             Handle(answer, CommandContext{ false, nowSeconds });
+            if constexpr (!kTestHooks) return;
         }
         const bool sent = DispatchStatic("SuitProtocolDeparture", "Poll", *token, cell, door);
         if (!sent && !native) m_departure.Complete(*token, cell, door, 0, EnvironmentClass::Unknown, nowSeconds);
@@ -942,9 +943,6 @@ namespace SuitProtocol
     {
         if (query.activation) REX::INFO("[Airlock] checking activation {:08X} in cell {:08X}", query.activation, query.cell);
         const auto companion = m_companion ? m_companion->ActorFormID() : 0;
-        // The native snapshot answers on this frame. Papyrus is still asked
-        // with the same token so its reply can be compared until the native
-        // path is proven in game.
         const auto native = AirlockAccess::Read(query.cell, query.activation, query.volume, companion);
         if (native.has_value() != m_nativeAirlock) {
             REX::INFO("[Airlock] chamber check source -> {}", native ? "native" : "Papyrus");
@@ -952,8 +950,9 @@ namespace SuitProtocol
         }
         if (native) {
             AirlockReport answer{ query.token, query.cell, *native, true };
-            m_nativeAirlockAnswer = answer;
+            if constexpr (kTestHooks) m_nativeAirlockAnswer = answer;
             Handle(answer, CommandContext{ false, NowSeconds() });
+            if constexpr (!kTestHooks) return;
         }
         const bool sent = DispatchStatic("SuitProtocolAirlock", "Poll", query.token, query.cell, query.activation, query.volume, companion);
         if (!sent && !native) m_airlock.Complete(query.token, query.cell, {}, EnvironmentClass::Unknown, false, false, NowSeconds());
