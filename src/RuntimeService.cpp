@@ -1,4 +1,5 @@
 #include "RuntimeService.h"
+#include "Integration/HelmetGripRuntime.h"
 #include "Integration/PapyrusDispatch.h"
 #include "Core/AutomaticDeferral.h"
 #include "Integration/ActorFrame.h"
@@ -24,6 +25,18 @@ namespace SuitProtocol
         double NowSeconds()
         {
             return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+        }
+
+        bool HasPlayerWorld()
+        {
+            if (EngineMutationBlocked()) return false;
+            // The player singleton can survive a return to the title screen,
+            // including while the console is open over MainMenu.
+            static const RE::BSFixedString mainMenu{ "MainMenu" };
+            auto* ui = RE::UI::GetSingleton();
+            if (!ui || ui->IsMenuOpen(mainMenu)) return false;
+            auto* player = RE::PlayerCharacter::GetSingleton();
+            return player && player->parentCell && player->parentCell->IsAttached();
         }
 
         // SFSE supplies a beat, never an engine execution context. Animation owns
@@ -90,9 +103,9 @@ namespace SuitProtocol
             if (event != OSF::API::EngineEvent::WorldReset) return;
             auto& self = *static_cast<RuntimeService*>(context);
             self.m_followerWatchToken.store(0, std::memory_order_release);
-            self.m_environmentReportsAccepted.store(false, std::memory_order_release);
             self.m_commandEpoch.fetch_add(1, std::memory_order_acq_rel);
             self.m_worldResetPending.store(true, std::memory_order_release);
+            self.SuspendWorldCommands();
         }, this);
         if (!m_engineEventToken) return fail("Animation world-reset subscription failed");
         static FrameTickTask frameTickTask{ engine };
@@ -137,7 +150,7 @@ namespace SuitProtocol
     void RuntimeService::Enqueue(Command command)
     {
         std::scoped_lock lock{ m_commandLock };
-        if (m_initFailed) return;
+        if (m_initFailed || (!m_worldCommandsOpen && !CanWaitForWorld(command))) return;
         m_commands.push_back({ std::move(command), m_commandEpoch.load(std::memory_order_acquire) });
     }
 
@@ -169,8 +182,10 @@ namespace SuitProtocol
 
     void RuntimeService::Tick()
     {
-        if (EngineMutationBlocked()) {
-            m_environmentReportsAccepted.store(false, std::memory_order_release);
+        if (!HasPlayerWorld()) {
+            SuspendWorldCommands();
+            m_protocolDiagnosticsFollowup = false;
+            m_wasLoading = true;
             return;
         }
         if (!m_initialized) {
@@ -253,7 +268,7 @@ namespace SuitProtocol
             FrameProfiler::Scope scope{ PerfZone::AvailabilityCheck };
             blocker = frame.CheckAvailability(status);
         }
-        if (m_protocolDiagnosticsFollowup && blocker != InterruptReason::Menu) {
+        if (m_protocolDiagnosticsFollowup && !loading && blocker != InterruptReason::Menu) {
             m_protocolDiagnosticsFollowup = false;
             REX::INFO("[ProtocolDump] follow-up after diagnostic menu closed");
             LogProtocolDiagnostics();
@@ -322,6 +337,7 @@ namespace SuitProtocol
 
     void RuntimeService::ResetWorld()
     {
+        Grip::ResetWorld();
         m_companionActorID.store(0, std::memory_order_release);
         if (m_companion) m_companion->DiscardRetiredWorld();
         m_companion.reset();
@@ -342,27 +358,33 @@ namespace SuitProtocol
         m_runtime->InvalidateEquippedHelmet();
         m_protocol->ResetForLoad();
         m_runtime->ResetHairVisibilityForLoad();
-        m_runtime->DestroyProxy();
+        m_runtime->ResetProxyForLoad();
         ResetEnvironmentEvidence();
         ForgetVanillaDecision();
         m_needsReconcile = true;
     }
 
+    bool RuntimeService::CanWaitForWorld(const Command& command)
+    {
+        const auto* reconcile = std::get_if<ReconcileCommand>(&command);
+        return std::holds_alternative<ApplySettingsCommand>(command) || (reconcile && reconcile->origin == ReconcileOrigin::Load);
+    }
+
+    void RuntimeService::SuspendWorldCommands()
+    {
+        m_environmentReportsAccepted.store(false, std::memory_order_release);
+        std::scoped_lock lock{ m_commandLock };
+        if (std::exchange(m_worldCommandsOpen, false))
+            std::erase_if(m_commands, [](const CommandEnvelope& entry) { return !CanWaitForWorld(entry.command); });
+    }
+
     bool RuntimeService::AcceptCommand(const Command& command, bool current)
     {
-        if (current) return true;
-        return std::visit([](const auto& value) {
-            using T = std::decay_t<decltype(value)>;
-            if constexpr (std::is_same_v<T, ApplySettingsCommand> || std::is_same_v<T, EnvironmentCommand>) {
-                // Settings survive travel; environment reports use their own generation.
-                return true;
-            } else if constexpr (std::is_same_v<T, ReconcileCommand>) {
-                return value.origin == ReconcileOrigin::Load;
-            } else if constexpr (std::is_same_v<T, Action>) {
-                return value == Action::HelmetDiagnostics || value == Action::ProtocolDiagnostics ||
-                    value == Action::PerfDiagnostics || value == Action::CompanionDiagnostics;
-            } else return false;
-        }, command);
+        // Explicit environment reports carry their own evidence generation.
+        if (current || CanWaitForWorld(command) || std::holds_alternative<EnvironmentCommand>(command)) return true;
+        const auto* action = std::get_if<Action>(&command);
+        return action && (*action == Action::HelmetDiagnostics || *action == Action::ProtocolDiagnostics ||
+            *action == Action::PerfDiagnostics || *action == Action::CompanionDiagnostics);
     }
 
     void RuntimeService::DrainCommands(bool loading, std::uint64_t epoch)
@@ -374,6 +396,8 @@ namespace SuitProtocol
                 FrameProfiler::TestScope wait{ PerfZone::CommandLockWait };
                 lock.lock();
             }
+            if (epoch != m_commandEpoch.load(std::memory_order_acquire)) return;
+            m_worldCommandsOpen = true;
             commands.swap(m_commands);
         }
         FrameProfiler::Get().CountCommands(commands.size());
@@ -573,6 +597,11 @@ namespace SuitProtocol
 
     void RuntimeService::Handle(Action& action, const CommandContext& context)
     {
+        if (context.loading && action != Action::PerfDiagnostics) return;
+        if ((action == Action::Toggle || action == Action::HelmetHold) && m_runtime->HelmetPresentationExcluded()) {
+            m_runtime->Notify("STARBORN SUIT USES VANILLA VISIBILITY");
+            return;
+        }
         switch (action) {
         case Action::Toggle: {
             if (!m_runtime->HasEquippedHelmet()) {
@@ -1151,8 +1180,8 @@ namespace SuitProtocol
         auto& self = *static_cast<RuntimeService*>(context);
         try {
             std::scoped_lock lock{ self.m_protocolLock };
-            if (self.m_worldResetPending.load(std::memory_order_acquire) || EngineMutationBlocked()) return;
-            if (self.m_protocol && !self.m_needsReconcile && self.m_runtime->HandleHelmetSceneEvent(*event)) {
+            if (self.m_worldResetPending.load(std::memory_order_acquire) || !HasPlayerWorld()) return;
+            if (self.m_protocol && !self.m_needsReconcile && self.m_runtime->HandleHelmetSceneEvent(*event, self.m_needsReconcile)) {
                 if (event->eventType == OSF::API::SceneEventType::kCue) self.m_protocol->OnCue(event->sceneHandle, event->cue ? event->cue : "");
                 else if (event->eventType == OSF::API::SceneEventType::kSceneEnd) {
                     self.m_protocol->OnSceneEnd(event->sceneHandle, self.m_testHooks.SceneSucceeded(event->sceneHandle, event->result));
@@ -1220,7 +1249,8 @@ namespace SuitProtocol
         // UI events may arrive off-thread. Copy only already-published scalars;
         // never query the ship, inspect menus, or write presentation here.
         std::scoped_lock lock{ m_commandLock };
-        if (!m_initFailed) m_commands.push_back({ CockpitExitCommand{ m_cockpitSample, NowSeconds() }, m_cockpitSampleEpoch });
+        if (m_worldCommandsOpen && !m_initFailed)
+            m_commands.push_back({ CockpitExitCommand{ m_cockpitSample, NowSeconds() }, m_cockpitSampleEpoch });
         return RE::BSEventNotifyControl::kContinue;
     }
 

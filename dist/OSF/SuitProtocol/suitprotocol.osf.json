@@ -835,6 +835,324 @@
           "emitter": "role"
         }
       ]
+    },
+    {
+      "id": "suitprotocol.route.helmet.head_to_stowed.constellation",
+      "name": "Suit Protocol - Head to Stowed - Constellation grip",
+      "tags": [
+        "unseal"
+      ],
+      "stages": [
+        {
+          "clips": [
+            {
+              "file": "OSF/SuitProtocol/Animations/helmet_head_to_held.af",
+              "mask": "upperBody"
+            }
+          ]
+        }
+      ],
+      "action": [
+        {
+          "atFrame": 63,
+          "type": "osf.prop.attach",
+          "prop": "helmet"
+        }
+      ],
+      "cue": [
+        {
+          "atFrame": 0,
+          "id": "suitprotocol.audio.unseal"
+        },
+        {
+          "atFrame": 62,
+          "id": "suitprotocol.hair.fade_hidden"
+        },
+        {
+          "atFrame": 63,
+          "id": "suitprotocol.helmet.apply_appearance"
+        },
+        {
+          "atFrame": 63,
+          "id": "suitprotocol.helmet.hide_head"
+        },
+        {
+          "atFrame": 63,
+          "id": "suitprotocol.transition.commit"
+        },
+        {
+          "atFrame": 63,
+          "id": "suitprotocol.hair.fade_in"
+        }
+      ],
+      "sound": [
+        {
+          "atFrame": 0,
+          "spec": "Sound/OSF/SuitProtocol/helmet_unequip_foley.wav",
+          "role": "player",
+          "emitter": "role"
+        }
+      ],
+      "edges": [
+        {
+          "to": "suitprotocol.route.helmet.head_to_stowed.constellation/segment-2",
+          "when": "end"
+        }
+      ]
+    },
+    {
+      "id": "suitprotocol.route.helmet.head_to_stowed.constellation/segment-2",
+      "name": "Suit Protocol - Head to Stowed - Constellation grip",
+      "tags": [
+        "unseal"
+      ],
+      "stages": [
+        {
+          "loops": 1,
+          "clips": [
+            {
+              "file": "OSF/SuitProtocol/Animations/helmet_hold.af",
+              "mask": "rightArm"
+            }
+          ]
+        }
+      ],
+      "action": [
+        {
+          "atFrame": 0,
+          "type": "osf.prop.attach",
+          "prop": "helmet"
+        }
+      ],
+      "cue": [
+        {
+          "atFrame": 0,
+          "id": "suitprotocol.helmet.apply_appearance"
+        },
+        {
+          "atFrame": 0,
+          "id": "suitprotocol.hold.enter"
+        }
+      ],
+      "edges": [
+        {
+          "to": "suitprotocol.route.helmet.head_to_stowed.constellation/segment-3",
+          "when": "end"
+        }
+      ]
+    },
+    {
+      "id": "suitprotocol.route.helmet.head_to_stowed.constellation/segment-3",
+      "name": "Suit Protocol - Head to Stowed - Constellation grip",
+      "tags": [
+        "unseal"
+      ],
+      "stages": [
+        {
+          "clips": [
+            {
+              "file": "OSF/SuitProtocol/Animations/helmet_held_to_stow.af",
+              "mask": "rightArm"
+            }
+          ]
+        }
+      ],
+      "action": [
+        {
+          "atFrame": 0,
+          "type": "osf.prop.attach",
+          "prop": "helmet"
+        },
+        {
+          "atFrame": 17,
+          "type": "osf.prop.destroy",
+          "prop": "helmet"
+        }
+      ],
+      "cue": [
+        {
+          "atFrame": 0,
+          "id": "suitprotocol.helmet.apply_appearance"
+        },
+        {
+          "atFrame": 0,
+          "id": "suitprotocol.hold.exit"
+        },
+        {
+          "atFrame": 16,
+          "id": "suitprotocol.stow.handoff"
+        }
+      ],
+      "sound": [
+        {
+          "atFrame": 0,
+          "spec": "Sound/OSF/SuitProtocol/helmet_stow_foley.wav",
+          "role": "player",
+          "emitter": "role"
+        }
+      ]
+    },
+    {
+      "id": "suitprotocol.route.helmet.head_to_held.constellation",
+      "name": "Suit Protocol - Head to Held - Constellation grip",
+      "tags": [
+        "unseal",
+        "hold",
+        "manual"
+      ],
+      "stages": [
+        {
+          "clips": [
+            {
+              "file": "OSF/SuitProtocol/Animations/helmet_head_to_held.af",
+              "mask": "upperBody"
+            }
+          ]
+        }
+      ],
+      "action": [
+        {
+          "atFrame": 63,
+          "type": "osf.prop.attach",
+          "prop": "helmet"
+        }
+      ],
+      "cue": [
+        {
+          "atFrame": 0,
+          "id": "suitprotocol.audio.unseal"
+        },
+        {
+          "atFrame": 62,
+          "id": "suitprotocol.hair.fade_hidden"
+        },
+        {
+          "atFrame": 63,
+          "id": "suitprotocol.helmet.apply_appearance"
+        },
+        {
+          "atFrame": 63,
+          "id": "suitprotocol.helmet.hide_head"
+        },
+        {
+          "atFrame": 63,
+          "id": "suitprotocol.transition.commit"
+        },
+        {
+          "atFrame": 63,
+          "id": "suitprotocol.hair.fade_in"
+        }
+      ],
+      "sound": [
+        {
+          "atFrame": 0,
+          "spec": "Sound/OSF/SuitProtocol/helmet_unequip_foley.wav",
+          "role": "player",
+          "emitter": "role"
+        }
+      ],
+      "edges": [
+        {
+          "to": "suitprotocol.route.helmet.head_to_held.constellation/segment-2",
+          "when": "end"
+        }
+      ]
+    },
+    {
+      "id": "suitprotocol.route.helmet.head_to_held.constellation/segment-2",
+      "name": "Suit Protocol - Head to Held - Constellation grip",
+      "tags": [
+        "unseal",
+        "hold",
+        "manual"
+      ],
+      "stages": [
+        {
+          "loops": 1,
+          "clips": [
+            {
+              "file": "OSF/SuitProtocol/Animations/helmet_hold.af",
+              "mask": "rightArm"
+            }
+          ]
+        }
+      ],
+      "action": [
+        {
+          "atFrame": 0,
+          "type": "osf.prop.attach",
+          "prop": "helmet"
+        }
+      ],
+      "cue": [
+        {
+          "atFrame": 0,
+          "id": "suitprotocol.helmet.apply_appearance"
+        },
+        {
+          "atFrame": 0,
+          "id": "suitprotocol.hold.enter"
+        }
+      ],
+      "edges": [
+        {
+          "to": "suitprotocol.route.helmet.head_to_held.constellation/segment-3",
+          "when": "end"
+        }
+      ]
+    },
+    {
+      "id": "suitprotocol.route.helmet.head_to_held.constellation/segment-3",
+      "name": "Suit Protocol - Head to Held - Constellation grip",
+      "tags": [
+        "unseal",
+        "hold",
+        "manual"
+      ],
+      "stages": [
+        {
+          "clips": [
+            {
+              "file": "OSF/SuitProtocol/Animations/helmet_held_to_stow.af",
+              "mask": "rightArm"
+            }
+          ]
+        }
+      ],
+      "action": [
+        {
+          "atFrame": 0,
+          "type": "osf.prop.attach",
+          "prop": "helmet"
+        },
+        {
+          "atFrame": 17,
+          "type": "osf.prop.destroy",
+          "prop": "helmet"
+        }
+      ],
+      "cue": [
+        {
+          "atFrame": 0,
+          "id": "suitprotocol.helmet.apply_appearance"
+        },
+        {
+          "atFrame": 0,
+          "id": "suitprotocol.hold.exit"
+        },
+        {
+          "atFrame": 16,
+          "id": "suitprotocol.stow.handoff"
+        }
+      ],
+      "sound": [
+        {
+          "atFrame": 0,
+          "spec": "Sound/OSF/SuitProtocol/helmet_stow_foley.wav",
+          "role": "player",
+          "emitter": "role"
+        }
+      ]
     }
   ]
 }

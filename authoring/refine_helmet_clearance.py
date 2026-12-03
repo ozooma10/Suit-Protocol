@@ -85,11 +85,11 @@ def correction(world, equip_frame):
     return result
 
 
-def solve_arms(world, delta):
-    """Rigidly move both wrist/grip frames; solve elbows without stretching."""
+def solve_arms(world, delta, sides=("L", "R")):
+    """Rigidly move the selected wrist frames and solve elbows without stretching."""
     result = {name: matrix.copy() for name, matrix in world.items()}
     reach = 0.
-    for side in ("L", "R"):
+    for side in sides:
         upper, lower, hand = (f"{side}_{s}" for s in ("Biceps", "Forearm", "Wrist"))
         shoulder, elbow, wrist = (world[n][:3, 3] for n in (upper, lower, hand))
         target = delta @ world[hand]

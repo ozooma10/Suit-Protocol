@@ -1,0 +1,86 @@
+{
+  "Version": 1,
+  "Objects": [
+    {
+      "Parent": "Data\\Materials\\Test\\TestChromaKeyGreen.mat",
+      "Components": [
+        {
+          "Data": {
+            "Name": "SPHelmetStudioMagenta"
+          },
+          "Index": 0,
+          "Type": "BSComponentDB::CTName"
+        },
+        {
+          "Data": {
+            "AdaptiveEmittance": "true",
+            "EmissiveClipThreshold": "0.000000",
+            "EnableAdaptiveLimits": "false",
+            "Enabled": "true",
+            "ExposureOffset": "1.000000",
+            "FirstBlenderIndex": "BLEND_LAYER_0",
+            "FirstBlenderMode": "Lerp",
+            "FirstLayerIndex": "MATERIAL_LAYER_0",
+            "FirstLayerMaskIndex": "None",
+            "FirstLayerTint": {
+              "Data": {
+                "Value": {
+                  "Data": {
+                    "w": "1.000000",
+                    "x": "0.85",
+                    "y": "0.0",
+                    "z": "0.85"
+                  },
+                  "Type": "XMFLOAT4"
+                }
+              },
+              "Type": "BSMaterial::Color"
+            },
+            "IgnoresFog": "false",
+            "LuminousEmittance": "0.000000",
+            "MaxOffsetEmittance": "1.000000",
+            "MinOffsetEmittance": "0.000000",
+            "SecondBlenderIndex": "BLEND_LAYER_1",
+            "SecondBlenderMode": "Lerp",
+            "SecondLayerActive": "false",
+            "SecondLayerIndex": "MATERIAL_LAYER_1",
+            "SecondLayerMaskIndex": "None",
+            "SecondLayerTint": {
+              "Data": {
+                "Value": {
+                  "Data": {
+                    "w": "1.000000",
+                    "x": "1.000000",
+                    "y": "1.000000",
+                    "z": "1.000000"
+                  },
+                  "Type": "XMFLOAT4"
+                }
+              },
+              "Type": "BSMaterial::Color"
+            },
+            "ThirdLayerActive": "false",
+            "ThirdLayerIndex": "MATERIAL_LAYER_2",
+            "ThirdLayerMaskIndex": "None",
+            "ThirdLayerTint": {
+              "Data": {
+                "Value": {
+                  "Data": {
+                    "w": "1.000000",
+                    "x": "1.000000",
+                    "y": "1.000000",
+                    "z": "1.000000"
+                  },
+                  "Type": "XMFLOAT4"
+                }
+              },
+              "Type": "BSMaterial::Color"
+            }
+          },
+          "Index": 0,
+          "Type": "BSMaterial::LayeredEmissivityComponent"
+        }
+      ]
+    }
+  ]
+}

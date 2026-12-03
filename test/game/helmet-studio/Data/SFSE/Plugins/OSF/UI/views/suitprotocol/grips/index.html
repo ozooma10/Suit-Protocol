@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Helmet Studio grip editor</title>
+<script src="/shared/osfui.js"></script><script src="editor.js" defer></script>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#f5f5ef;background:transparent;font:16px/1.4 Inter,"Segoe UI",sans-serif;color-scheme:dark}
+main{position:absolute;left:2.4%;top:4%;width:345px;max-height:92%;overflow:auto;background:#141819f5;border:1px solid #626d6e;border-radius:9px;padding:17px 19px}
+h1{font-size:24px;letter-spacing:-.035em;margin:0}h2{font-size:15px;margin:7px 0;color:#dce8b3}.top,nav,.buttons,.value{display:flex;gap:6px;align-items:center}.top{justify-content:space-between}.buttons{flex-wrap:wrap;margin:12px 0}button,select,input{background:#2d3435;color:inherit;border:1px solid #546061;border-radius:4px;font:inherit}button,select{padding:5px 8px;cursor:pointer}button.selected,button.primary{background:#c6dc8e;border-color:#c6dc8e;color:#19220d}button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid #d6eaa9}button:disabled{opacity:.55}
+nav{margin:10px 0}nav button{flex:1}.row{display:flex;align-items:center;justify-content:space-between;margin:5px 0}.value input{width:68px;padding:3px;text-align:right}.value button{width:30px;padding:3px}.value span{min-width:22px;font-size:12px;color:#bec7c8}label{font-size:14px}select{width:100%}p{font-size:13px;color:#c7cecf;margin:8px 0;overflow-wrap:anywhere}details{border-top:1px solid #485052;margin-top:8px;padding-top:6px}summary{cursor:pointer}output{display:block;font-size:13px;color:#d5eaa7;overflow-wrap:anywhere}small{color:#c5cdce}
+</style></head><body><main><div class="top"><h1>Helmet fitting</h1><button id="close" title="Close editor">Close</button></div>
+<h2 id="helmet">Equipped helmet</h2><div class="buttons"><button id="inspect">Inspect frame 62</button><button id="play">Play removal</button><button id="seal">Re-equip</button></div>
+<nav aria-label="Edit"><button id="tabHands" class="selected">Hand grips</button><button id="tabCarry">Carried helmet</button></nav>
+<section id="handsPanel"><nav aria-label="Hand"><button id="left" class="selected">Left hand</button><button id="right">Right hand</button></nav><div id="wrist"></div>
+<details><summary>Finger adjustments</summary><label for="finger">Finger</label><select id="finger"><option>Thumb</option><option>Index</option><option>Middle</option><option>Ring</option><option>Pinky</option></select><div id="fingers"></div></details>
+</section>
+<section hidden id="carryPanel">
+<label><input id="includeAlignment" type="checkbox"> Include carried alignment in export</label>
+<p id="carryInfo"></p>
+<div id="alignment"></div>
+<div class="buttons"><button id="carried">Inspect in hand</button><button id="hip">Show on hip</button><button id="resetAlignment">Restore starting alignment</button></div>
+</section>
+<details><summary>Helmet profile</summary><p id="mesh"></p><label for="preset">Starting grip</label><select id="preset"></select><div class="buttons"><button id="reset">Reset selected hand</button><button id="reload">Reload installed profile</button></div></details>
+<div class="buttons"><button id="export" class="primary">Save helmet profile</button></div><output id="status" aria-live="polite"></output>
+</main></body></html>

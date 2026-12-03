@@ -54,8 +54,12 @@ namespace
 
     struct FakeRuntime final : IRuntime
     {
+        bool excluded{};
+        bool HelmetPresentationExcluded() const override { return excluded; }
         bool visualSealed{};
         std::int32_t nextHandle{ 100 };
+        std::int32_t currentActorScene{};
+        std::int32_t CurrentActorScene() override { return currentActorScene; }
         bool failStart{};
         bool failHoldStart{};
         bool stowedHelmetVisible{};
@@ -95,7 +99,7 @@ namespace
         {
             startedTransitions.push_back(request);
             events.push_back(request.target == TargetState::Sealed ? "start:seal" : "start:unseal");
-            if (failStart) {
+            if (failStart || currentActorScene) {
                 return 0;
             }
             const auto handle = nextHandle++;
@@ -1367,6 +1371,38 @@ namespace
         CHECK(!protocol.GetStatus().active->instant);
     }
 
+    TEST(TestCompanionManualRemovalWaitsForEquipSceneToReleaseActor)
+    {
+        FakeRuntime runtime;
+        Protocol companion{ runtime, {}, Protocol::Actor::Companion };
+        companion.Reconcile(TargetState::Unsealed);
+        companion.Submit(RequestFor(TargetState::Sealed, RequestKind::Manual));
+        companion.Tick(Ctx(1.0));
+        const auto equip = companion.GetStatus().sceneHandle;
+        CHECK(equip != 0);
+        companion.OnCue(equip, "suitprotocol.transition.commit");
+
+        // OSF keeps the actor in the stopped equip scene until a later frame.
+        runtime.currentActorScene = equip;
+        companion.Submit(RequestFor(TargetState::Unsealed, RequestKind::Manual));
+        CHECK(std::ranges::contains(runtime.events, "scene:stop"));
+        companion.Tick(Ctx(1.01));
+        companion.Tick(Ctx(1.02));
+        const auto waiting = companion.GetStatus();
+        CHECK(waiting.pending && waiting.pending->target == TargetState::Unsealed);
+        CHECK(!waiting.active && runtime.visualSealed);
+        CHECK(runtime.startedTransitions.size() == 1 && !Notified(runtime));
+
+        runtime.currentActorScene = 0;
+        companion.OnSceneEnd(equip, false);
+        companion.Tick(Ctx(1.03));
+        CHECK(companion.GetStatus().phase == Phase::Unsealing);
+        FinishActiveScene(companion);
+        companion.Tick(Ctx(1.04));
+        CHECK(companion.GetStatus().phase == Phase::Unsealed && !runtime.visualSealed);
+        CHECK(runtime.stowedHelmetVisible && runtime.startedTransitions.size() == 2);
+    }
+
     TEST(TestPreCommitInterruptRollsBack)
     {
         auto [runtime, protocol] = Rig{ TargetState::Unsealed };
@@ -2073,7 +2109,9 @@ namespace
                 }
             }
         }
-        CHECK(maskedHoldCount == 3);
+        CHECK(maskedHoldCount == 5);
+        CHECK(HelmetScenes::Remove(true) == HelmetScenes::UnsealHold);
+        CHECK(HelmetScenes::Remove(false) == HelmetScenes::Unseal);
 
         constexpr auto kHeadToHeldClip =
             "OSF/SuitProtocol/Animations/helmet_head_to_held.af";
@@ -2091,6 +2129,8 @@ namespace
             { HelmetScenes::SealFromHold, { kHeldToHeadClip } },
             { HelmetScenes::Unseal, { kHeadToHeldClip, kHeldLoopClip, kHeldToStowClip } },
             { HelmetScenes::UnsealHold, { kHeadToHeldClip, kHeldLoopClip, kHeldToStowClip } },
+            { HelmetScenes::UnsealConstellation, { kHeadToHeldClip, kHeldLoopClip, kHeldToStowClip } },
+            { HelmetScenes::UnsealHoldConstellation, { kHeadToHeldClip, kHeldLoopClip, kHeldToStowClip } },
             { HelmetScenes::Hold, { kStowToHeldClip, kHeldLoopClip, kHeldToStowClip } },
         };
         for (const auto& [id, clips] : layouts) {
@@ -2285,7 +2325,7 @@ namespace
                 std::vector<std::string>{ "hair:fade:out:now", "hair:fade:in" } :
                 std::vector<std::string>{ "hair:fade:out", "hair:fade:in" }));
         }
-        CHECK(contactScenes == 6);
+        CHECK(contactScenes == 8);
     }
 
     TEST(TestHairCleanupPaths)
@@ -2652,11 +2692,11 @@ namespace
                 }
             }
         }
-        CHECK(destroyCount == 7);
+        CHECK(destroyCount == 9);
         CHECK(sealSoundCount == 4);
         CHECK(linSoundCount == 2);
         CHECK(hellerSoundCount == 2);
-        CHECK(unsealSoundCount == 2);
+        CHECK(unsealSoundCount == 4);
 
         // On the composed automatic unseal, the action lane must create the OSF
         // prop at the exact mark where the cue lane hides the equipped helmet.
@@ -4776,6 +4816,53 @@ namespace
         auto invalidWorld = world;
         invalidWorld.translation[2] = std::numeric_limits<float>::quiet_NaN();
         CHECK(!RelativeHelmetPlacement(invalidWorld, hip));
+    }
+
+    TEST(TestIntegratedStarbornSuitYieldsToVanillaAcrossHelmetChanges)
+    {
+        FakeRuntime runtime;
+        Protocol protocol(runtime);
+        const auto handle = StartHeldRemoval(protocol);
+        runtime.excluded = true;
+        protocol.Tick(Ctx(2.0));
+        CHECK(Contains(runtime.events, "scene:stop"));
+        CHECK(!protocol.GetStatus().active && !runtime.stowedHelmetVisible);
+
+        runtime.events.clear();
+        protocol.OnCue(handle, "suitprotocol.helmet.show_head");
+        VanillaPresentationObserver observer;
+        CHECK(observer.Observe(protocol, runtime, TargetState::Sealed) == VanillaEdge::None);
+        for (auto kind : { RequestKind::Manual, RequestKind::Automatic, RequestKind::Exposure })
+            protocol.Submit(RequestFor(TargetState::Sealed, kind, true));
+        protocol.SealForCockpitDeparture();
+        CHECK(!protocol.ToggleHelmetHold());
+        protocol.Tick(Ctx(50.0, true));
+        CHECK(!protocol.GetStatus().pending && !protocol.GetStatus().active);
+        CHECK(runtime.events.empty());
+
+        runtime.excluded = false;
+        protocol.Reconcile(TargetState::Sealed);
+        protocol.Submit(RequestFor(TargetState::Unsealed, RequestKind::Manual));
+        protocol.Tick(Ctx(51.0));
+        CHECK(protocol.GetStatus().active);
+    }
+
+    TEST(TestStarbornOptOutReleasesSavedHelmetAndSuitOverrides)
+    {
+        HelmetPresentation before;
+        const HelmetPresentation::Values baseline{ false, false, false };
+        before.Observe(baseline);
+        const auto written = before.Present(false, false, true);
+        CHECK(written.forceHide && written.showSuit);
+
+        HelmetPresentation loaded;
+        loaded.Restore(before.Snapshot());
+        loaded.Observe(written);
+        CHECK(loaded.Release() == baseline);
+        CHECK(loaded.Snapshot() == 0);
+        const HelmetPresentation::Values newUserSettings{ true, true, true };
+        loaded.Observe(newUserSettings);
+        CHECK(loaded.Release() == newUserSettings);
     }
 
     TEST(TestHelmetSceneAttachmentsUseIdentityAndFitCues)

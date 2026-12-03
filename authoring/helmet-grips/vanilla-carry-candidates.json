@@ -1,0 +1,153 @@
+{
+  "schema": 1,
+  "reference": "constellation-v1",
+  "fits": [
+    {
+      "ground": "clothes/sfbgs050/spacesuit_armada/spacesuit_armada_helmet_go.nif",
+      "worn": "clothes/sfbgs050/spacesuit_armada/spacesuit_armada_helmet_m.nif",
+      "id": "vanilla-h20",
+      "rotation": [
+        0.9999999999994903,
+        9.869494999938465e-07,
+        2.1340475626850186e-07,
+        -9.887131150763367e-07,
+        0.9999644799746827,
+        0.008428451102361841,
+        -2.0507872052494938e-07,
+        -0.008428451102568542,
+        0.9999644799751486
+      ],
+      "translation": [
+        1.0636524316201361e-07,
+        0.03493025404390117,
+        0.003368425452677515
+      ]
+    },
+    {
+      "ground": "clothes/sfbgs003/spacesuit_etes/spacesuit_etes_helmet_go.nif",
+      "worn": "clothes/sfbgs003/spacesuit_etes/spacesuit_etes_helmet_m.nif",
+      "id": "vanilla-h30",
+      "rotation": [
+        0.9999999999996786,
+        7.893875616650915e-07,
+        -1.4100662983830408e-07,
+        -7.881706184407125e-07,
+        0.9999644550444302,
+        0.008431408368396343,
+        1.4765726665726575e-07,
+        -0.00843140836828246,
+        0.9999644550447309
+      ],
+      "translation": [
+        1.566774778575265e-07,
+        -0.0007895784664843816,
+        0.002007448436098888
+      ]
+    },
+    {
+      "ground": "clothes/spacesuit_groundcrew/spacesuit_groundcrew_01_helmet_go.nif",
+      "worn": "clothes/spacesuit_groundcrew/spacesuit_groundcrew_helmet_m.nif",
+      "id": "vanilla-h31",
+      "rotation": [
+        0.9999999999997256,
+        6.762415104768199e-07,
+        -3.015595616306125e-07,
+        -6.736735753860705e-07,
+        0.9999644186312726,
+        0.008435725870680328,
+        3.072534196889617e-07,
+        -0.00843572587047481,
+        0.9999644186314552
+      ],
+      "translation": [
+        2.9395862858058536e-07,
+        -0.0007345918721065759,
+        0.008590950806781308
+      ]
+    },
+    {
+      "ground": "clothes/sfbgs050/spacesuit_hyperpadded/spacesuit_hyperpadded_helmet_go.nif",
+      "worn": "clothes/sfbgs050/spacesuit_hyperpadded/spacesuit_hyperpadded_helmet_m.nif",
+      "id": "vanilla-h32",
+      "rotation": [
+        0.9999999999996756,
+        -4.2252111735228416e-07,
+        6.857769763146422e-07,
+        4.1672917038396597e-07,
+        0.9999645178538371,
+        0.008423955909771463,
+        -6.89311942739269e-07,
+        -0.008423955909483012,
+        0.9999645178536886
+      ],
+      "translation": [
+        -5.9562533378378725e-08,
+        0.035372923179460884,
+        0.004042035865953225
+      ]
+    },
+    {
+      "ground": "clothes/spacesuit_pirateset/pirateset_chargerhelmet_go.nif",
+      "worn": "clothes/spacesuit_pirateset/pirateset_charger_helmet_m.nif",
+      "id": "vanilla-h40",
+      "rotation": [
+        0.9999997082350628,
+        -0.000617433005732599,
+        0.00044978469612826636,
+        0.0006133399244206295,
+        0.9999589133069822,
+        0.009044087132237125,
+        -0.00045535033386444665,
+        -0.009043808622578092,
+        0.9999590002503468
+      ],
+      "translation": [
+        -0.0001387114136055502,
+        0.03778248092269312,
+        0.003033956409205535
+      ]
+    },
+    {
+      "ground": "clothes/sfbgs028/spacesuit_scavenged/spacesuit_scavenged_helmet_go.nif",
+      "worn": "clothes/sfbgs028/spacesuit_scavenged/spacesuit_scavenged_helmet.nif",
+      "id": "vanilla-h46",
+      "rotation": [
+        0.9999999999998296,
+        4.731785600595078e-07,
+        3.4265483430663384e-07,
+        -4.789881807187009e-07,
+        0.9998527904104687,
+        0.01715801585761961,
+        -3.344855869921457e-07,
+        -0.01715801585778103,
+        0.9998527904105246
+      ],
+      "translation": [
+        1.7429010959932765e-06,
+        -0.010922978826165533,
+        0.0023335840674859054
+      ]
+    },
+    {
+      "ground": "clothes/dlc001/spacesuit_varuun_02/spacesuit_varuun_helmet_02_go.nif",
+      "worn": "clothes/dlc001/spacesuit_varuun_02/spacesuit_varuun_helmet_02_m.nif",
+      "id": "vanilla-h55",
+      "rotation": [
+        0.9999999999989998,
+        -6.832616502281638e-07,
+        -1.2385540698645805e-06,
+        5.08522216880283e-07,
+        0.9907142162987999,
+        -0.13596080914438521,
+        1.3199499314885722e-06,
+        0.13596080914361916,
+        0.9907142162981568
+      ],
+      "translation": [
+        3.3923968926464496e-07,
+        0.023632359184864008,
+        0.027604179538078047
+      ]
+    }
+  ]
+}

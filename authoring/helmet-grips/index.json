@@ -1,0 +1,675 @@
+{
+  "baseRecipe": "../constellation-unequip-grip.json",
+  "referenceGlove": "clothes/basegloves/basegloves_m_low.nif",
+  "rigSHA256": "de4a4d3c7e89aadd93dfc728160770e164d50765e41bcaa369e4943b90dbb209",
+  "framesPerSecond": 30,
+  "lastWornFrame": 62,
+  "handoffFrame": 63,
+  "palmSpace": "Origin is the mean of the listed glove vertices. Local +X points from wrist to knuckles and +Z points toward the shell. L/R are anatomical.",
+  "positionUnits": "metres",
+  "rotationOrder": "WXYZ",
+  "keyChannels": "Wrist translation (mm) and rotation vector (degrees) along, across and inward relative to the palm. Then Thumb, Index, Middle, Ring, Pinky with base curl, middle curl and spread in degrees.",
+  "calibration": "Male third-person studio player and reference gloves. Non-standalone entries use their original worn meshes on studio armor mounts.",
+  "entries": [
+    {
+      "id": "h00",
+      "name": "Crew Marine Helmet",
+      "armor": "sfbgs050.esm|093519",
+      "editorID": "SFBGS050_Clothes_Ship_CrewMarine_Helmet",
+      "sharedEditorIDs": [],
+      "category": "Apparel",
+      "recipe": "h00.json",
+      "bakedSHA256": "d56fb7eddb148c749119d3c1daee8c9691ef918463eee6bca2eaf910f8852417"
+    },
+    {
+      "id": "h01",
+      "name": "Disciples Tagwear",
+      "armor": "starfield.esm|2262D3",
+      "editorID": "Clothes_Neon_Gang_Disciples_01",
+      "sharedEditorIDs": [
+        "Clothes_Crimson_Gang_Disciples_01",
+        "Clothes_Crimson_Gang_Disciples_02"
+      ],
+      "category": "Apparel",
+      "recipe": "h01.json",
+      "bakedSHA256": "0d9dceece9b24e62f3b4f1150a40f554b462eb70b59d258c208ba04f9312b300"
+    },
+    {
+      "id": "h02",
+      "name": "First Soldier Helmet",
+      "armor": "starfield.esm|21F3F4",
+      "editorID": "Clothes_First_Mech_Pilot_01_Helmet",
+      "sharedEditorIDs": [],
+      "category": "Apparel",
+      "recipe": "h02.json",
+      "bakedSHA256": "08afda4c98501c17335affdc861d2502804a3380af66477580fcb07bb7ac0acf"
+    },
+    {
+      "id": "h03",
+      "name": "Graviplas Merc Helmet",
+      "armor": "starfield.esm|0781F7",
+      "editorID": "Clothes_UtilityOveralls_Welding_Helmet",
+      "sharedEditorIDs": [
+        "Clothes_UtilityOveralls_Welding_Helmet_Black",
+        "Clothes_UtilityOveralls_Welding_Helmet_Brown",
+        "Clothes_UtilityOveralls_Welding_Helmet_Gray",
+        "Clothes_UtilityOveralls_Welding_Helmet_Teal"
+      ],
+      "category": "Apparel",
+      "recipe": "h03.json",
+      "bakedSHA256": "413f6425004ab75b8d33b86b67f890fabcd21719b4a98988a4286cf09264fe1f"
+    },
+    {
+      "id": "h04",
+      "name": "Hazmat Suit",
+      "armor": "starfield.esm|29AEAE",
+      "editorID": "Clothes_Hazmat_Suit_01",
+      "sharedEditorIDs": [
+        "Clothes_Hazmat_Xenofresh_Suit_01",
+        "Clothes_Neon_Chem02_CleanSuit"
+      ],
+      "category": "Apparel",
+      "recipe": "h04.json",
+      "bakedSHA256": "c4f74105e4bdc42191cc28df1b09498a9f2866979c021f94447c577f4c5679b9"
+    },
+    {
+      "id": "h05",
+      "name": "Miner Hard Hat Outfit",
+      "armor": "starfield.esm|26D8AA",
+      "editorID": "Clothes_Miner_UtilitySuit_With_Hardhat",
+      "sharedEditorIDs": [],
+      "category": "Apparel",
+      "recipe": "h05.json",
+      "bakedSHA256": "42df6206e4ef5288183501a951cd5aab7a09ace42bdeaf61a2da071290e5434c"
+    },
+    {
+      "id": "h06",
+      "name": "Open Graviplas Helmet",
+      "armor": "starfield.esm|0781F8",
+      "editorID": "Clothes_UtilityOveralls_Welding_HelmetUp",
+      "sharedEditorIDs": [
+        "Clothes_UtilityOveralls_Welding_HelmetUp_Black",
+        "Clothes_UtilityOveralls_Welding_HelmetUp_Brown",
+        "Clothes_UtilityOveralls_Welding_HelmetUp_Gray",
+        "Clothes_UtilityOveralls_Welding_HelmetUp_Teal"
+      ],
+      "category": "Apparel",
+      "recipe": "h06.json",
+      "bakedSHA256": "5d5b9d2f93c9ab933f378b6500e443b945a232597473a03229cf29a4bfb02212"
+    },
+    {
+      "id": "h07",
+      "name": "Operative Helmet",
+      "armor": "starfield.esm|16E0C3",
+      "editorID": "RI07_PlayerStealthSuitHelmet",
+      "sharedEditorIDs": [
+        "SFBGS001_Clothes_Security_Guard_Helmet_01_VaruunElite"
+      ],
+      "category": "Apparel",
+      "recipe": "h07.json",
+      "bakedSHA256": "f31f9628de8db03c2844e7169d7eab0761b34a134b01e0f564f9fb136d2647f4"
+    },
+    {
+      "id": "h08",
+      "name": "Security Guard Helmet",
+      "armor": "starfield.esm|165718",
+      "editorID": "Clothes_Security_Guard_Helmet_01",
+      "sharedEditorIDs": [
+        "Clothes_Security_Guard_Helmet_01_Trident",
+        "Clothes_Neon_Security_Helmet",
+        "Clothes_Security_Guard_Helmet_01_Ryujin",
+        "Clothes_Security_Guard_Helmet_01_Generdyne",
+        "SFBGS001_Clothes_Security_Guard_Helmet_01_Varuun"
+      ],
+      "category": "Apparel",
+      "recipe": "h08.json",
+      "bakedSHA256": "cd2cf3348048391afae779c1e664b89782cb4c87e567833ad95df5b0442f3363"
+    },
+    {
+      "id": "h09",
+      "name": "Striker Maskwear",
+      "armor": "starfield.esm|2E18F6",
+      "editorID": "Clothes_Neon_Gang_Strikers_01",
+      "sharedEditorIDs": [
+        "SFBGS001_Clothes_Neon_Gang_Strikers_01_Varuun"
+      ],
+      "category": "Apparel",
+      "recipe": "h09.json",
+      "bakedSHA256": "d51583d0b7b815f6e2601fb44d3f86fe1cfbb7211447786dfe509173bda4d906"
+    },
+    {
+      "id": "h10",
+      "name": "UC Security Helmet",
+      "armor": "starfield.esm|25E8D5",
+      "editorID": "Clothes_UCPolice_Helmet",
+      "sharedEditorIDs": [],
+      "category": "Apparel",
+      "recipe": "h10.json",
+      "bakedSHA256": "1fddd9a270952ab0989c6271eba5f11c300c0c9f51c0c5de83ddb9b8b927a9d7"
+    },
+    {
+      "id": "h11",
+      "name": "Apollo Spacesuit",
+      "armor": "sfbgs050.esm|0008C8",
+      "editorID": "SFBGS050_Spacesuit_Apollo",
+      "sharedEditorIDs": [],
+      "category": "Integrated suit",
+      "recipe": "h11.json",
+      "bakedSHA256": "73e2a77e8945e7b5b40cf73a7624f1da2276b5c2a949fe899204a9d2c94847df"
+    },
+    {
+      "id": "h12",
+      "name": "Heavy Miner Powered Rig v1",
+      "armor": "sfbgs050.esm|00080F",
+      "editorID": "SFBGS050_Spacesuit_HMPR_01",
+      "sharedEditorIDs": [],
+      "category": "Integrated suit",
+      "recipe": "h12.json",
+      "bakedSHA256": "36b43c7af4573f7e0d7e27cda430fc7a69813097563a86fc52d297514070dac9"
+    },
+    {
+      "id": "h13",
+      "name": "Heavy Miner Powered Rig v2",
+      "armor": "sfbgs050.esm|0008D6",
+      "editorID": "SFBGS050_Spacesuit_HMPR_02",
+      "sharedEditorIDs": [],
+      "category": "Integrated suit",
+      "recipe": "h13.json",
+      "bakedSHA256": "ac2ff920c623d4f0789fd59d6e869cd89ccc9474f938959d1564e537f76d94c9"
+    },
+    {
+      "id": "h14",
+      "name": "Monster Costume",
+      "armor": "starfield.esm|225FC9",
+      "editorID": "Spacesuit_Monster_Costume",
+      "sharedEditorIDs": [],
+      "category": "Integrated suit",
+      "recipe": "h14.json",
+      "bakedSHA256": "d53398eff44493f212dc7207e53b7b2fdfcb6c32d61ef48a2ac9112dac073b35"
+    },
+    {
+      "id": "h15",
+      "name": "Starborn Spacesuit Astra",
+      "armor": "starfield.esm|12E187",
+      "editorID": "Spacesuit_Starborn_01_PlayerOrFollower",
+      "sharedEditorIDs": [
+        "SpaceSuit_Starborn_Unity_01_NPC_NOTPLAYABLE",
+        "SpaceSuit_Starborn_Unity_02_NPC_NOTPLAYABLE",
+        "SpaceSuit_Starborn_Companion_PlayerOrFollower",
+        "Spacesuit_Starborn_01_StarbornNPC_NOTPLAYABLE",
+        "SpaceSuit_Starborn_Unity_02_PlayerOrFollower",
+        "SpaceSuit_Starborn_Unity_01_PlayerOrFollower"
+      ],
+      "category": "Integrated suit",
+      "recipe": "h15.json",
+      "bakedSHA256": "56381437aec8a2509ca41a2f9a702250f6812f77283ac54455a0305d312d927c"
+    },
+    {
+      "id": "h16",
+      "name": "Starborn Spacesuit Venator",
+      "armor": "starfield.esm|21C77F",
+      "editorID": "SpaceSuit_Starborn_Hunter_PlayerOrFollower",
+      "sharedEditorIDs": [
+        "SpaceSuit_Starborn_Materia_PlayerOrFollower",
+        "SpaceSuit_Starborn_Locus_PlayerOrFollower",
+        "SpaceSuit_Starborn_Tenebris_PlayerOrFollower",
+        "SpaceSuit_Starborn_Vi_PlayerOrFollower",
+        "SpaceSuit_Starborn_Avitus_PlayerOrFollower"
+      ],
+      "category": "Integrated suit",
+      "recipe": "h16.json",
+      "bakedSHA256": "8f97ecef59783be133b9c325ee7e79f2b025a053ba04050d2696c9f501412b50"
+    },
+    {
+      "id": "h17",
+      "name": "Child's Space Helmet",
+      "armor": "starfield.esm|299835",
+      "editorID": "Spacesuit_Child_Explorer_Helmet_NOTPLAYABLE",
+      "sharedEditorIDs": [],
+      "category": "NPC-only",
+      "recipe": "h17.json",
+      "bakedSHA256": "595b310bec27557823bbeb432d1475bae027c8d7005a0ac3d691c25310baedc5"
+    },
+    {
+      "id": "h18",
+      "name": "Starborn Spacesuit Gravitas",
+      "armor": "starfield.esm|13D981",
+      "editorID": "SpaceSuit_Starborn_CompanionNPC_NOTPLAYABLE",
+      "sharedEditorIDs": [],
+      "category": "NPC-only",
+      "recipe": "h18.json",
+      "bakedSHA256": "56381437aec8a2509ca41a2f9a702250f6812f77283ac54455a0305d312d927c"
+    },
+    {
+      "id": "h19",
+      "name": "Starborn Spacesuit Venator",
+      "armor": "starfield.esm|13D982",
+      "editorID": "SpaceSuit_Starborn_HunterNPC_NOTPLAYABLE",
+      "sharedEditorIDs": [],
+      "category": "NPC-only",
+      "recipe": "h19.json",
+      "bakedSHA256": "8f97ecef59783be133b9c325ee7e79f2b025a053ba04050d2696c9f501412b50"
+    },
+    {
+      "id": "h20",
+      "name": "Armada Armored Space Helmet",
+      "armor": "sfbgs050.esm|0A52EB",
+      "editorID": "SFBGS050_Spacesuit_Armada_Armored_Helmet",
+      "sharedEditorIDs": [],
+      "category": "Spacesuit helmet",
+      "recipe": "h20.json",
+      "bakedSHA256": "0a811008ac764ab59bf8a36cb1f08eb64a63a1c1dddf66c805ec9ba36d4b8d05"
+    },
+    {
+      "id": "h21",
+      "name": "Armada Space Helmet",
+      "armor": "sfbgs050.esm|0A4E20",
+      "editorID": "SFBGS050_Spacesuit_Armada_Helmet",
+      "sharedEditorIDs": [],
+      "category": "Spacesuit helmet",
+      "recipe": "h21.json",
+      "bakedSHA256": "0a811008ac764ab59bf8a36cb1f08eb64a63a1c1dddf66c805ec9ba36d4b8d05"
+    },
+    {
+      "id": "h22",
+      "name": "Bounty Hunter Space Helmet",
+      "armor": "starfield.esm|1C0F32",
+      "editorID": "SpaceSuit_BountyHunter_01_Helmet",
+      "sharedEditorIDs": [
+        "SpaceSuit_BountyHunter_01_Helmet_NOTPLAYABLE",
+        "SFBGS003_SpaceSuit_BountyHunter_Helmet_Bold"
+      ],
+      "category": "Spacesuit helmet",
+      "recipe": "h22.json",
+      "bakedSHA256": "e0e501faf7345b75fecf2e755a1b410d54ca3ce49ab8f86ab2c2c5b786391136"
+    },
+    {
+      "id": "h23",
+      "name": "Broken Constellation Space Helmet",
+      "armor": "starfield.esm|2EDE9C",
+      "editorID": "Spacesuit_Constellation_Helmet_Broken_01",
+      "sharedEditorIDs": [],
+      "category": "Spacesuit helmet",
+      "recipe": "h23.json",
+      "bakedSHA256": "2ba5d5b865628e3bdb835a8f35ee169406516852993d29b935e819bc16f502a7"
+    },
+    {
+      "id": "h25",
+      "name": "Deep Recon Space Helmet",
+      "armor": "starfield.esm|169F54",
+      "editorID": "Spacesuit_Recon_Helmet_01",
+      "sharedEditorIDs": [
+        "Spacesuit_Recon_Helmet_01_PeaceReward",
+        "Spacesuit_Recon_Helmet_01_NOTPLAYABLE"
+      ],
+      "category": "Spacesuit helmet",
+      "recipe": "h25.json",
+      "bakedSHA256": "be0b073aa521e7b06e84f50423fac4156fe99126779126b86b692e42df8e0cb8"
+    },
+    {
+      "id": "h26",
+      "name": "Deepseeker Space Helmet",
+      "armor": "starfield.esm|16D15C",
+      "editorID": "SpaceSuit_Diver_Helmet_01",
+      "sharedEditorIDs": [
+        "SpaceSuit_Diver_Helmet_01_NOTPLAYABLE",
+        "SFBGS003_AgentNo1_SpaceSuit_Diver_Helmet_01_NOTPLAYABLE"
+      ],
+      "category": "Spacesuit helmet",
+      "recipe": "h26.json",
+      "bakedSHA256": "ed4902b65db33001becb654934eb892733f107fb2e8df3c6e3c6c1f1a223ece1"
+    },
+    {
+      "id": "h27",
+      "name": "Deimos Space Helmet",
+      "armor": "starfield.esm|026BF0",
+      "editorID": "Spacesuit_Miner_Helmet_Deimos",
+      "sharedEditorIDs": [
+        "Spacesuit_Miner_Helmet",
+        "Spacesuit_Miner_Helmet_Orange",
+        "Spacesuit_Miner_Helmet_NOTPLAYABLE",
+        "Spacesuit_Miner_Helmet_Lin_NOTPLAYABLE",
+        "Spacesuit_Miner_Helmet_Orange_Heller_NOTPLAYABLE",
+        "SFBGS001_Spacesuit_Miner_Helmet_Varuun"
+      ],
+      "category": "Spacesuit helmet",
+      "recipe": "h27.json",
+      "bakedSHA256": "0981688d992214d12dd498cf6d64038ef76b2b941359acce66aca22970837d2d"
+    },
+    {
+      "id": "h28",
+      "name": "Ecliptic Space Helmet",
+      "armor": "starfield.esm|228829",
+      "editorID": "Spacesuit_Ecliptic_Helmet",
+      "sharedEditorIDs": [],
+      "category": "Spacesuit helmet",
+      "recipe": "h28.json",
+      "bakedSHA256": "5ede909b8e1eeb18d03bb207044666cbaf9dc9944886bc2b1f9e05a98c3c80f6"
+    },
+    {
+      "id": "h29",
+      "name": "Explorer Space Helmet",
+      "armor": "starfield.esm|169F50",
+      "editorID": "Spacesuit_Explorer_Helmet_01",
+      "sharedEditorIDs": [
+        "Spacesuit_Explorer_Helmet_01_Landmark",
+        "Spacesuit_Explorer_Helmet_01_NOTPLAYABLE"
+      ],
+      "category": "Spacesuit helmet",
+      "recipe": "h29.json",
+      "bakedSHA256": "2abf53f7b244155e192ec9f31aa8ae8f6531a4b4864705c631f5c51aa037ba47"
+    },
+    {
+      "id": "h30",
+      "name": "Extreme Temperature Entry Helmet",
+      "armor": "sfbgs003.esm|00676D",
+      "editorID": "SFBGS003_Spacesuit_ETES_Helmet",
+      "sharedEditorIDs": [],
+      "category": "Spacesuit helmet",
+      "recipe": "h30.json",
+      "bakedSHA256": "78e32c9fd75cf76e95761f8bcbcf86f72fed6136f0270dbb682bd5144a4af9ae"
+    },
+    {
+      "id": "h31",
+      "name": "Ground Crew Space Helmet",
+      "armor": "starfield.esm|2392B4",
+      "editorID": "Spacesuit_Groundcrew_Helmet",
+      "sharedEditorIDs": [],
+      "category": "Spacesuit helmet",
+      "recipe": "h31.json",
+      "bakedSHA256": "457a5c46b7edf108966d38a94c06c9d5705756de9f4c8b4b8f8286bdb77516ed"
+    },
+    {
+      "id": "h32",
+      "name": "Hyper Padded Space Helmet",
+      "armor": "sfbgs050.esm|02FCE3",
+      "editorID": "SFBGS050_Spacesuit_HyperPadded_Helmet",
+      "sharedEditorIDs": [],
+      "category": "Spacesuit helmet",
+      "recipe": "h32.json",
+      "bakedSHA256": "c296ea698b4a62ecc7ea2e268202f3908efc85abc0743f16ff40f3aeb8d5191a"
+    },
+    {
+      "id": "h33",
+      "name": "Luxurious Space Helmet",
+      "armor": "sfbgs050.esm|05DBFB",
+      "editorID": "SFBGS050_Spacesuit_Luxurious_Helmet",
+      "sharedEditorIDs": [],
+      "category": "Spacesuit helmet",
+      "recipe": "h33.json",
+      "bakedSHA256": "e19f330c49e5002c9a857c50dd7253a9d96ff5f43598cf9329f385dd7cb884d1"
+    },
+    {
+      "id": "h34",
+      "name": "Mantis Space Helmet",
+      "armor": "starfield.esm|16640A",
+      "editorID": "Spacesuit_MS04_Mantis_Helmet",
+      "sharedEditorIDs": [],
+      "category": "Spacesuit helmet",
+      "recipe": "h34.json",
+      "bakedSHA256": "cb61981072a23c7b061367dd8cc74acae6e87e1014accff3127dc0121e74a153"
+    },
+    {
+      "id": "h35",
+      "name": "Mark I Space Helmet",
+      "armor": "starfield.esm|01754F",
+      "editorID": "Spacesuit_Mark1_Helmet",
+      "sharedEditorIDs": [],
+      "category": "Spacesuit helmet",
+      "recipe": "h35.json",
+      "bakedSHA256": "ebaa00065fce034d7e7c890e994633e47f1b4d58c19ccd2e9789070da858a8d8"
+    },
+    {
+      "id": "h36",
+      "name": "Mercenary Space Helmet",
+      "armor": "starfield.esm|16E0B5",
+      "editorID": "SpaceSuit_Mercenary_Helmet_01",
+      "sharedEditorIDs": [
+        "SpaceSuit_Mercenary_Helmet_01_NOTPLAYABLE"
+      ],
+      "category": "Spacesuit helmet",
+      "recipe": "h36.json",
+      "bakedSHA256": "9bc35071839c2e0bcb7d2eb02788ee3dae944f411a1c1ccc6fb9fb65d1f237e6"
+    },
+    {
+      "id": "h37",
+      "name": "Mercury Space Helmet",
+      "armor": "starfield.esm|1D0F94",
+      "editorID": "Spacesuit_Mercury_Helmet",
+      "sharedEditorIDs": [],
+      "category": "Spacesuit helmet",
+      "recipe": "h37.json",
+      "bakedSHA256": "0b89c3bac9547d17064ef422eaa45863b714c4d66af918ad84e4ff880d779cce"
+    },
+    {
+      "id": "h38",
+      "name": "Navigator Space Helmet",
+      "armor": "starfield.esm|067C93",
+      "editorID": "Spacesuit_Navigator_Helmet",
+      "sharedEditorIDs": [
+        "Spacesuit_Navigator_Helmet_NOTPLAYABLE"
+      ],
+      "category": "Spacesuit helmet",
+      "recipe": "h38.json",
+      "bakedSHA256": "80bc702ca01de0f952043b08673460ea2a934a6866deabc20c87235e13d36590"
+    },
+    {
+      "id": "h39",
+      "name": "Pirate Assault Space Helmet",
+      "armor": "starfield.esm|066822",
+      "editorID": "Spacesuit_CrimsonFleet_Assault_Helmet",
+      "sharedEditorIDs": [
+        "Spacesuit_CrimsonFleet_Assault_Helmet_NOTPLAYABLE"
+      ],
+      "category": "Spacesuit helmet",
+      "recipe": "h39.json",
+      "bakedSHA256": "152908a856250f9801f7feda2f7e91449950adf42f20b9f174e4c00866a30c42"
+    },
+    {
+      "id": "h40",
+      "name": "Pirate Charger Space Helmet",
+      "armor": "starfield.esm|066827",
+      "editorID": "Spacesuit_CrimsonFleet_Charger_Helmet",
+      "sharedEditorIDs": [
+        "Spacesuit_CrimsonFleet_Charger_Helmet_NOTPLAYABLE"
+      ],
+      "category": "Spacesuit helmet",
+      "recipe": "h40.json",
+      "bakedSHA256": "c17145fe092b5e82102e623af580b9e2bd13ba16dae53a482e784659dfbb9937"
+    },
+    {
+      "id": "h41",
+      "name": "Pirate Corsair Space Helmet",
+      "armor": "starfield.esm|066829",
+      "editorID": "Spacesuit_CrimsonFleet_Officer_Helmet",
+      "sharedEditorIDs": [],
+      "category": "Spacesuit helmet",
+      "recipe": "h41.json",
+      "bakedSHA256": "65ddda31cd51bdc11c14b4e939817de22afdb1a14746580388714a89b3a5bde4"
+    },
+    {
+      "id": "h42",
+      "name": "Pirate Sniper Space Helmet",
+      "armor": "starfield.esm|06682B",
+      "editorID": "Spacesuit_CrimsonFleet_Sniper_Helmet",
+      "sharedEditorIDs": [],
+      "category": "Spacesuit helmet",
+      "recipe": "h42.json",
+      "bakedSHA256": "e1b30083e38525a871f35b7052f60d1f97474da17fb6497a2ee4417e7efa22d3"
+    },
+    {
+      "id": "h43",
+      "name": "Power Assist Armor Helmet",
+      "armor": "sfbgs050.esm|081767",
+      "editorID": "SFBGS029_Spacesuit_PowerAssistArmor_Helmet",
+      "sharedEditorIDs": [],
+      "category": "Spacesuit helmet",
+      "recipe": "h43.json",
+      "bakedSHA256": "12e0ea6ed7098143c41284158e2820bfb56371669328c64cb8ffcdb34a26b560"
+    },
+    {
+      "id": "h44",
+      "name": "Ranger Space Helmet",
+      "armor": "starfield.esm|1E2AC1",
+      "editorID": "Spacesuit_Ranger_Helmet_01",
+      "sharedEditorIDs": [
+        "Spacesuit_Ranger_Helmet_01_NOTPLAYABLE",
+        "SFBGS003_Spacesuit_Ranger_Helmet_Vibrant"
+      ],
+      "category": "Spacesuit helmet",
+      "recipe": "h44.json",
+      "bakedSHA256": "400be4917835135a8a3b20bc3f0f199e35435300646a92b7ce6b0f2e4ce2e896"
+    },
+    {
+      "id": "h45",
+      "name": "Ryujin Stealth Space Helmet",
+      "armor": "sfbgs050.esm|019268",
+      "editorID": "SFBGS050_Spacesuit_RyujinStealth_Helmet",
+      "sharedEditorIDs": [],
+      "category": "Spacesuit helmet",
+      "recipe": "h45.json",
+      "bakedSHA256": "8d01fcdc55409fb9dada4c58cbd0833bb2631c0e144c61667f29077503be1375"
+    },
+    {
+      "id": "h46",
+      "name": "Scavenger Helmet",
+      "armor": "sfbgs050.esm|081557",
+      "editorID": "SFBGS028_SpaceSuit_Scavenger_Helmet",
+      "sharedEditorIDs": [],
+      "category": "Spacesuit helmet",
+      "recipe": "h46.json",
+      "bakedSHA256": "08e7efe07d5869290ecf4c965377d9aab37d239a0e90ede34793b50c02f36b87"
+    },
+    {
+      "id": "h47",
+      "name": "Shocktroop Space Helmet",
+      "armor": "starfield.esm|169F58",
+      "editorID": "Spacesuit_Assault_Helmet_01",
+      "sharedEditorIDs": [
+        "Spacesuit_Assault_Helmet_01_Cydonia",
+        "Spacesuit_Assault_Helmet_01_Cydonia_NOTPLAYABLE",
+        "Spacesuit_Assault_Helmet_01_NOTPLAYABLE"
+      ],
+      "category": "Spacesuit helmet",
+      "recipe": "h47.json",
+      "bakedSHA256": "23733bf7dca31cbd3d686e851bb6729d94e073d5c71c1e74d2255c587b36c07e"
+    },
+    {
+      "id": "h48",
+      "name": "Space Trucker Space Helmet",
+      "armor": "starfield.esm|16E0BD",
+      "editorID": "SpaceSuit_SpaceTrucker_Helmet",
+      "sharedEditorIDs": [
+        "SpaceSuit_SpaceTrucker_Generic_Helmet",
+        "SpaceSuit_SpaceTrucker_Generic_MQ207C_Helmet_Reward",
+        "SpaceSuit_SpaceTrucker_Generic_Helmet_NOTPLAYABLE"
+      ],
+      "category": "Spacesuit helmet",
+      "recipe": "h48.json",
+      "bakedSHA256": "785cfcec31a0f1f5a9a3463be1eb17881a31de731d9d4ec6401e4c12e8e9389c"
+    },
+    {
+      "id": "h49",
+      "name": "Trackers Alliance Space Helmet",
+      "armor": "starfield.esm|166403",
+      "editorID": "SpaceSuit_BountyHunter_02_Helmet",
+      "sharedEditorIDs": [],
+      "category": "Spacesuit helmet",
+      "recipe": "h49.json",
+      "bakedSHA256": "18d07f957c6bc729c40823c11aabdca1adc166d7896b93c328241779c9dfce98"
+    },
+    {
+      "id": "h50",
+      "name": "UC Ace Pilot Space Helmet",
+      "armor": "starfield.esm|16640F",
+      "editorID": "Spacesuit_UCPilot_Helmet_01",
+      "sharedEditorIDs": [
+        "CF05_Spacesuit_SY920_UCPilot_Helmet_NOTPLAYABLE",
+        "Spacesuit_UCVanguard_Helmet_Armored_NOTPLAYABLE",
+        "Spacesuit_UCVanguard_Helmet_Armored",
+        "Spacesuit_UCPilot_Helmet_SysDef",
+        "CF05_Spacesuit_SY920_UCPilot_Helmet"
+      ],
+      "category": "Spacesuit helmet",
+      "recipe": "h50.json",
+      "bakedSHA256": "33fa291f10e8d2ad3ca2bc6e2b0317254895d896c0016b9f2653ebe3d8387b1e"
+    },
+    {
+      "id": "h51",
+      "name": "UC AntiXeno Space Helmet",
+      "armor": "starfield.esm|20612E",
+      "editorID": "Spacesuit_UC_XenoSpecialist_Helmet",
+      "sharedEditorIDs": [
+        "Spacesuit_UC_XenoSpecialist_Helmet_UC08_Reward"
+      ],
+      "category": "Spacesuit helmet",
+      "recipe": "h51.json",
+      "bakedSHA256": "8efb8d770a4857358acd2913372b2a6058706d2cd35996994ff91506af0d20bb"
+    },
+    {
+      "id": "h52",
+      "name": "UC Armored Space Helmet",
+      "armor": "starfield.esm|25780B",
+      "editorID": "Spacesuit_UCMarine_Helmet_Armored",
+      "sharedEditorIDs": [
+        "Spacesuit_UCMarine_Helmet_Armored_UCSEC",
+        "Spacesuit_UC_ShockArmor_Helmet",
+        "Spacesuit_UCMarine_Helmet_Armored_SysDef"
+      ],
+      "category": "Spacesuit helmet",
+      "recipe": "h52.json",
+      "bakedSHA256": "973e13b106094889c04ccd2c983bbc45bdc2fa15587473d17bbdde5910930442"
+    },
+    {
+      "id": "h53",
+      "name": "UC Marine Space Helmet",
+      "armor": "starfield.esm|257806",
+      "editorID": "Spacesuit_UCMarine_Helmet",
+      "sharedEditorIDs": [
+        "SpaceSuit_UCMarine_Helmet_UCSEC",
+        "Spacesuit_UCMarine_Helmet_KidStuff",
+        "Spacesuit_UCMarine_Helmet_SysDef"
+      ],
+      "category": "Spacesuit helmet",
+      "recipe": "h53.json",
+      "bakedSHA256": "65db7e38681918d35955b95b351fb7fa9fb667be8331bca057a6c13b70277d9f"
+    },
+    {
+      "id": "h54",
+      "name": "UC Tactical Agility Helmet",
+      "armor": "sfbgs050.esm|081524",
+      "editorID": "SFBGS027_Spacesuit_UC_TacticalAgilitySuit_Helmet",
+      "sharedEditorIDs": [],
+      "category": "Spacesuit helmet",
+      "recipe": "h54.json",
+      "bakedSHA256": "b648dee56c0ce792818e66544fb19f439fb69cbde8f5b0e76854d410d6c106b8"
+    },
+    {
+      "id": "h55",
+      "name": "Va'ruun Assault Helmet",
+      "armor": "shatteredspace.esm|0300D0",
+      "editorID": "SFBGS001_SpaceSuit_Varuun_Helmet_02",
+      "sharedEditorIDs": [
+        "SFBGS001_SpaceSuit_Varuun_Helmet_02_Zealot",
+        "SFBGS001_Spacesuit_Fang_Helmet"
+      ],
+      "category": "Spacesuit helmet",
+      "recipe": "h55.json",
+      "bakedSHA256": "2d92f130653f6c9140b6c76d61877562de212f7f9f59dc2c21b3a15da81a5a3b"
+    },
+    {
+      "id": "h56",
+      "name": "Va'ruun Space Helmet",
+      "armor": "starfield.esm|16D3D1",
+      "editorID": "SpaceSuit_Varuun_Helmet_01",
+      "sharedEditorIDs": [
+        "SFBGS001_Spacesuit_Varuun_Helmet_01_Zealot",
+        "SFBGS001_LC06_SpaceSuit_Varuun_Helmet_ValrakBattleHelmet",
+        "SFBGS001_LC06_SpaceSuit_Varuun_Helmet_01_Memorial"
+      ],
+      "category": "Spacesuit helmet",
+      "recipe": "h56.json",
+      "bakedSHA256": "1627c59c3fa969a04e76e64c76213204523d9d6f4c722edf6463cbcd72146e64"
+    }
+  ]
+}

@@ -1,4 +1,5 @@
 #include "Integration/StarfieldRuntime.h"
+#include "Integration/HelmetGripRuntime.h"
 #include "Core/HelmetScenes.h"
 #include "Integration/PapyrusDispatch.h"
 #include "Integration/CockpitExit.h"
@@ -295,14 +296,12 @@ namespace SuitProtocol
     void StarfieldRuntime::DiscardRetiredWorld()
     {
         // No traversal, detach or AV restoration in a replaced world.
+        Grip::Clear(ActorFormID());
         ResetHelmetSceneAppearance();
         m_hairVisibility.Release(true);
         m_apparelRefreshPending = false;
-        CancelStowHandoff();
-        m_proxy.reset();
-        m_proxyHelmetInstance.reset();
+        DiscardProxy();
         ForgetProxyFailures();
-        ClearProxyBinding();
         InvalidateEquippedHelmet();
         m_equippedHelmetInstance.reset();
     }
@@ -348,7 +347,9 @@ namespace SuitProtocol
             }
         }
 
-        m_spacesuitHelmetKeyword = LookupEditorID<RE::BGSKeyword>("ArmorTypeSpacesuitHelmet");
+        m_spacesuitHelmetKeyword = LookupForm<RE::BGSKeyword>(0x23C7C1); // ArmorTypeSpacesuitHelmet
+        m_spacesuitBodyKeyword = LookupForm<RE::BGSKeyword>(0x23C7C0);   // ArmorTypeSpacesuitBody
+        m_starbornManufacturer = LookupForm<RE::BGSKeyword>(0x35545C);  // ManufacturerStarborn
         m_helmetKeyword = LookupEditorID<RE::BGSKeyword>("ArmorTypeHelmet");
         if (!m_spacesuitHelmetKeyword && !m_helmetKeyword) {
             REX::WARN("[Runtime] helmet keywords were not found; equipped-helmet detection will use biped slots only");
@@ -421,6 +422,13 @@ namespace SuitProtocol
         return m_osf && m_osf->IsReady() ? m_osf : nullptr;
     }
 
+    std::int32_t StarfieldRuntime::CurrentActorScene()
+    {
+        auto* osf = SceneAPI();
+        auto* actor = GetActor();
+        return osf && actor ? osf->GetSceneForActor(actor) : 0;
+    }
+
     std::uint64_t StarfieldRuntime::RegisterSceneEventCallback(OSF::API::OSFSceneEventCallback callback, void* context,
         std::int32_t sceneFilter, std::int32_t eventMask)
     {
@@ -432,7 +440,8 @@ namespace SuitProtocol
     {
         auto* osf = SceneAPI();
         auto* actor = GetActor();
-        if (!osf || !actor) return 0;
+        const auto* helmet = ResolveStandaloneHelmet();
+        if (!osf || !actor || !helmet || !ResolveProfile(helmet->formID).SupportsProxy()) return 0;
 
         OSF::API::OSFStartOptions options;
         options.fadeMode = 0;
@@ -464,11 +473,21 @@ namespace SuitProtocol
         m_appearanceSceneProp.reset();
     }
 
-    bool StarfieldRuntime::HandleHelmetSceneEvent(const OSF::API::OSFSceneEvent& event)
+    bool StarfieldRuntime::HandleHelmetSceneEvent(const OSF::API::OSFSceneEvent& event, bool& needsReconcile)
     {
         auto* actor = GetActor();
-        if (!actor || !m_sceneOwnership.Accepts(event.sceneHandle, !event.actor || event.actor == actor,
+        if (!actor || (event.actor && event.actor != actor)) return false;
+        m_frameRoot.reset(); // A synchronous cue can arrive after apparel or actor 3D was unloaded.
+        if (IsLoading() || !ActorLoaded()) {
+            if (m_sceneOwnership.Owns(event.sceneHandle)) needsReconcile = true;
+            return false;
+        }
+        if (!m_sceneOwnership.Accepts(event.sceneHandle, true,
             [&] { return m_osf ? m_osf->GetSceneForActor(actor) : 0; })) return false;
+        if (HelmetPresentationExcluded()) {
+            needsReconcile = true;
+            return false;
+        }
         RefreshHelmetPresentation(); // Accepted synchronous cues can write before the next actor frame.
         m_frameRoot.reset(); // Native scene work may rebuild apparel synchronously.
         if (event.eventType == OSF::API::SceneEventType::kSceneEnd) {
@@ -480,10 +499,10 @@ namespace SuitProtocol
         return true;
     }
 
-    void StarfieldRuntime::ApplySceneHelmetAppearance(RE::Actor* actor, std::int32_t sceneHandle)
+    void StarfieldRuntime::ApplySceneHelmetAppearance(RE::Actor* actor, std::int32_t sceneHandle, bool restoreIdentity)
     {
         const auto* fit = ResolveEquippedModelFit();
-        if (!fit || EngineMutationBlocked() || !m_osf || m_osf->GetSceneForActor(actor) != sceneHandle) return;
+        if ((!fit && !restoreIdentity) || EngineMutationBlocked() || !m_osf || m_osf->GetSceneForActor(actor) != sceneHandle) return;
         const auto root = ResolveActorRoot();
         auto* carrier = root ? root->GetObjectByName(RE::BSFixedString("R_AnimObject1")) : nullptr;
         std::vector<RE::NiPointer<RE::NiAVObject>> objects;
@@ -503,7 +522,7 @@ namespace SuitProtocol
         if (!OSF::RE::UpdateOwnedVisual(prop.get(), root.get(), &error)) {
             REX::WARN("[HelmetFit] scene prop update failed: {}", error);
         } else {
-            REX::INFO("[HelmetFit] scene {:#010x} applied {} actor={:08X}", sceneHandle, fit->id, actor->formID);
+            REX::INFO("[HelmetFit] scene {:#010x} applied {} actor={:08X}", sceneHandle, fit ? fit->id : "identity", actor->formID);
         }
         // Material swaps mutate the clone once; a reattach only needs the fit.
         if (prop.get() != m_appearanceSceneProp.get() &&
@@ -522,6 +541,7 @@ namespace SuitProtocol
             if (handle) m_variation.CommitEquip(slot, actor, choice, now);
             return handle;
         }
+        Grip::Select(GetActor(),ResolveStandaloneHelmet());
         return StartActorScene(HelmetScenes::Remove(request.kind == RequestKind::Manual));
     }
 
@@ -547,7 +567,7 @@ namespace SuitProtocol
     bool StarfieldRuntime::IsLoading() const
     {
         static const RE::BSFixedString loadingMenu{ "LoadingMenu" };
-        return EngineMutationBlocked() || !GetActor() || IsMenuOpen(loadingMenu);
+        return EngineMutationBlocked() || IsMenuOpen(loadingMenu) || (m_actor ? !ActorLoaded() : !GetActor());
     }
 
     const OSF::API::OSFEngineAPI* StarfieldRuntime::EngineAPI() const
@@ -600,10 +620,8 @@ namespace SuitProtocol
         // held at rest, allowing helmet motion while the actor holds a gun.
         if ((actor->actorState2 & 7U) >= 3U || process->middleHigh->aimingTarget) return InterruptReason::WeaponDrawn;
 
-        if (auto* osf = SceneAPI()) {
-            const auto scene = osf->GetSceneForActor(actor);
-            if (scene != 0 && scene != ownSceneHandle) return InterruptReason::ExternalScene;
-        }
+        const auto scene = CurrentActorScene();
+        if (scene != 0 && scene != ownSceneHandle) return InterruptReason::ExternalScene;
         // Dialogue may retain an existing held pose. Hard blockers must win
         // when they overlap it, including combat, weapon draw and furniture.
         if (IsMenuOpen(dialogueMenu) || process->high->dialoguewithPlayer) return InterruptReason::Dialogue;
@@ -640,7 +658,7 @@ namespace SuitProtocol
         const auto identity = actor ? IdentityOf(*actor, location, ship) : EnvironmentIdentity{};
         const bool due = m_environmentProbeCadence.NeedsEnvironmentProbe(now, m_lastVisualSealed && m_observedVisualSealed,
             identity != previous, sampling);
-        RefreshHelmetPresentation(now, due || sampling == EnvironmentSampling::Motion);
+        const auto hideValue = RefreshHelmetPresentation(now, due || sampling == EnvironmentSampling::Motion);
         // A cosmetic or safety edge can invalidate evidence during that read.
         if (!due && m_vanillaSealed && !m_environmentProbeCadence.Due(now, m_lastVisualSealed && m_observedVisualSealed))
             return std::nullopt;
@@ -657,7 +675,7 @@ namespace SuitProtocol
             result.usesPlanetGravity = cell->UsesPlanetGravity();
             result.worldspaceFormID = cell->cellWorldspace ? cell->cellWorldspace->formID : 0;
         }
-        result.vanillaHideValue = ReadHideActorValue(*actor, *m_hideHelmetAV).value_or(m_lastVisualSealed ? 0.0F : 1.0F);
+        result.vanillaHideValue = hideValue.value_or(m_lastVisualSealed ? 0.0F : 1.0F);
         result.sealedAirlockInterior = InSafeAirlockInterior();
         result.locationNotSealed = HasKeywordInLocationHierarchy(location, m_notSealedEnvironmentKeyword);
         if (ship) {
@@ -776,16 +794,30 @@ namespace SuitProtocol
 
         FrameProfiler::Scope scope{ PerfZone::HelmetInventoryScan };
         RE::TESObjectARMO* helmet{};
+        m_equippedStarbornSuit = false;
         m_equippedHelmetInstance.reset();
         actor->ForEachEquippedItem([&](const RE::BGSInventoryItem& item) {
             auto* armor = item.object ? item.object->As<RE::TESObjectARMO>() : nullptr;
             if (!armor) return RE::BSContainer::ForEachResult::kContinue;
+            // All vanilla Starborn suits combine the helmet and body keywords.
+            // The non-playable 0022856E is the one without ManufacturerStarborn.
+            if (m_spacesuitHelmetKeyword && armor->HasKeyword(m_spacesuitHelmetKeyword) &&
+                m_spacesuitBodyKeyword && armor->HasKeyword(m_spacesuitBodyKeyword) &&
+                ((m_starbornManufacturer && armor->HasKeyword(m_starbornManufacturer)) || armor->formID == 0x22856E)) {
+                m_equippedStarbornSuit = true;
+                helmet = armor;
+                m_equippedHelmetInstance = item.instanceData;
+                return RE::BSContainer::ForEachResult::kStop;
+            }
+            if (helmet) return RE::BSContainer::ForEachResult::kContinue;
             const auto slots = armor->bipedModelData.bipedObjectSlots | AddonSlots(*armor);
             if (!(slots & kHelmetSlotMask) && !HasHelmetKeyword(*armor)) return RE::BSContainer::ForEachResult::kContinue;
             helmet = armor;
             m_equippedHelmetInstance = item.instanceData;
-            return RE::BSContainer::ForEachResult::kStop;
+            return RE::BSContainer::ForEachResult::kContinue;
         });
+        const char* ground = helmet ? helmet->worldModels[0].model.c_str() : nullptr;
+        m_equippedSuitContainer = ground && IsSuitContainerModel(ground);
         m_equippedHelmet = helmet;
         return helmet;
     }
@@ -798,7 +830,7 @@ namespace SuitProtocol
 
     bool StarfieldRuntime::EquippedHelmetFitted() const
     {
-        const auto* helmet = ResolveEquippedHelmet();
+        const auto* helmet = ResolveStandaloneHelmet();
         if (!helmet) return false;
         const auto* fit = ResolveEquippedModelFit();
         if (m_equippedModelFitDisabled) return false;
@@ -808,14 +840,16 @@ namespace SuitProtocol
 
     const HelmetModelFit* StarfieldRuntime::ResolveEquippedModelFit() const
     {
-        const auto* helmet = ResolveEquippedHelmet();
+        const auto* helmet = ResolveStandaloneHelmet();
         const auto* actor = GetActor();
         const auto* npc = actor ? actor->GetNPC() : nullptr;
         // An unavailable NPC may become ready without an equipment event. Retry
         // then, but retain completed misses just like the inventory cache does.
         if (!helmet || !npc) return nullptr;
         const bool female = npc->IsFemale();
-        if (m_equippedModelFit && female == m_equippedModelFemale) return *m_equippedModelFit;
+        const auto revision = Grip::FitRevision(GetActor());
+        if (m_equippedModelFit && female == m_equippedModelFemale && m_fitRevision == revision) return *m_equippedModelFit;
+        m_fitRevision = revision;
         m_equippedModelFemale = female;
         m_equippedModelFit = nullptr;
         m_equippedModelFitDisabled = false;
@@ -823,6 +857,7 @@ namespace SuitProtocol
         const char* ground = helmet->worldModels[0].model.c_str();
         if (!ground) return nullptr;
         const HelmetModelFit* fit{};
+        bool ambiguous = false;
         // The survey admits only standalone helmets. Match its complete pair
         // among all addons, including helmets with separate caps/lights.
         // CommonLib's biped slot fields read zero on the live 1.16.244 forms;
@@ -832,17 +867,51 @@ namespace SuitProtocol
             if (!addon) continue;
             const auto* model = ResolveHelmetWornModel(addon, female);
             const char* worn = model ? model->model.c_str() : nullptr;
-            if (worn && m_modelFits.Disabled(ground, worn)) {
+            if (!worn) continue;
+            if (m_modelFits.Disabled(ground, worn)) {
                 m_equippedModelFitDisabled = true;
                 return nullptr;
             }
-            const auto* candidate = worn ? m_modelFits.Find(ground, worn) : nullptr;
+            const auto* candidate = m_modelFits.Find(ground, worn);
             if (!candidate) continue;
-            if (fit) return nullptr; // Multiple matching addons are ambiguous.
+            if (fit) ambiguous = true;
             fit = candidate;
         }
+        if (auto alignment = Grip::CarriedFit(GetActor(), ResolveStandaloneHelmet())) {
+            m_authoredModelFit = alignment->Fit();
+            fit = &m_authoredModelFit;
+        } else if (ambiguous) fit = nullptr;
         m_equippedModelFit = fit;
         return fit;
+    }
+
+    RE::TESObjectARMO* StarfieldRuntime::ResolveStandaloneHelmet() const
+    {
+        auto* helmet = ResolveEquippedHelmet();
+        return m_equippedStarbornSuit || m_equippedSuitContainer ? nullptr : helmet;
+    }
+
+    bool StarfieldRuntime::StudioCanAlign() const
+    {
+        const auto* helmet = ResolveStandaloneHelmet();
+        if (!helmet || !ResolveProfile(helmet->formID).SupportsProxy()) return false;
+        const char* ground = helmet->worldModels[0].model.c_str();
+        if (!ground || !*ground || IsSuitContainerModel(ground)) return false;
+        ResolveEquippedModelFit();
+        return !m_equippedModelFitDisabled;
+    }
+
+    void StarfieldRuntime::RefreshStudioAlignment()
+    {
+        m_equippedModelFit.reset();
+        if (EngineMutationBlocked() || IsLoading() || !ActorLoaded()) return;
+        const auto handle = CurrentActorScene();
+        if (m_sceneOwnership.Owns(handle)) ApplySceneHelmetAppearance(GetActor(), handle, true);
+        if (m_proxy && m_proxyLocation == ProxyLocation::Stow && m_proxyHelmetForm == EquippedHelmetForm() &&
+            m_stowHandoffPhase == StowHandoffPhase::Inactive) {
+            ApplyProxyTransform(ResolveProfile(m_proxyHelmetForm).stow);
+            RefreshProxyVisual();
+        }
     }
 
     RE::NiPointer<RE::NiAVObject> StarfieldRuntime::ResolveActorRoot() const
@@ -887,13 +956,13 @@ namespace SuitProtocol
         RefreshHelmetPresentation(now, true);
     }
 
-    void StarfieldRuntime::RefreshHelmetPresentation(double now, bool forceConditions)
+    std::optional<float> StarfieldRuntime::RefreshHelmetPresentation(double now, bool forceConditions)
     {
         FrameProfiler::TestScope scope{ PerfZone::PresentationRead };
         const bool hadSample = m_vanillaSealed.has_value();
         forceConditions |= !hadSample;
         m_vanillaSealed.reset();
-        if (EngineMutationBlocked()) return;
+        if (EngineMutationBlocked()) return std::nullopt;
         std::uint32_t snapshot{};
         if (PresentationPersistence::TakeLoaded(ActorFormID(), snapshot, m_presentationEpoch)) {
             m_presentation.Restore(snapshot);
@@ -902,18 +971,20 @@ namespace SuitProtocol
             REX::INFO("[Presentation] restored cosmetic ownership {:#x}", snapshot);
         }
         auto* actor = GetActor();
-        if (!actor) return;
+        if (!actor) return std::nullopt;
         const auto preference = ReadHideActorValue(*actor, *m_hideHelmetAV);
+        if (!preference) return std::nullopt;
         const auto force = ReadHideActorValue(*actor, *m_forceHideHelmetAV);
-        if (!preference || !force) return;
+        if (!force) return preference;
 
         // Observe writes from vanilla, mods and the user every frame, even
         // when the more expensive native conditions can reuse their result.
         HelmetPresentation::Values actual{ *preference >= 0.5F, *force >= 0.5F };
         if (m_actor) {
             const auto suit = ReadHideActorValue(*actor, *m_showSuitAV);
+            if (!suit) return preference;
             const auto forceSuit = ReadHideActorValue(*actor, *m_forceHideSuitAV);
-            if (!suit || !forceSuit) return;
+            if (!forceSuit) return preference;
             actual.showSuit = *suit >= 0.5F;
             forceConditions |= m_forceHideSuit != (*forceSuit >= 0.5F);
             m_forceHideSuit = *forceSuit >= 0.5F;
@@ -935,6 +1006,7 @@ namespace SuitProtocol
         m_observedVisualSealed = ObservedSealed();
         if (const auto current = m_presentation.Snapshot(); m_published != std::pair{ current, m_presentationEpoch })
             PublishPresentation(current);
+        return preference;
     }
 
     // The save adapter takes a lock. Only this runtime writes its actor's
@@ -965,6 +1037,7 @@ namespace SuitProtocol
         // Quit/reset can begin while this task is in flight: check again
         // between the engine writes.
         if (EngineMutationBlocked()) return;
+        if (m_actor && !ActorLoaded()) m_vanillaSealed.reset();
         if (!m_vanillaSealed) {
             // This frame's hide-value sample faulted. Keep the intent: the
             // next sampled frame's maintenance performs the write instead of
@@ -979,7 +1052,9 @@ namespace SuitProtocol
             return;
         }
         const auto previousOwnership = m_presentation.Snapshot();
-        const auto values = m_presentation.Present(sealed, m_canHideHelmet,
+        const bool excluded = HelmetPresentationExcluded();
+        if (excluded) sealed = *m_vanillaSealed;
+        const auto values = excluded ? m_presentation.Release() : m_presentation.Present(sealed, m_canHideHelmet,
             m_actor && !m_releasingPresentation && CompanionPresentationAllowed());
         const bool preferenceChanged = values.hideInBreathable != m_presentationValues.hideInBreathable;
         const bool forceChanged = values.forceHide != m_presentationValues.forceHide;
@@ -994,7 +1069,7 @@ namespace SuitProtocol
         if (preferenceChanged || forceChanged || suitChanged) m_frameRoot.reset();
         // AV readback is not a rendered handoff. Refresh native worn apparel at
         // the same cue as the prop, including restoration when the session ends.
-        m_apparelRefreshPending |= m_actor && (preferenceChanged || forceChanged || suitChanged || m_lastVisualSealed != sealed);
+        m_apparelRefreshPending |= m_actor && (preferenceChanged || forceChanged || suitChanged || (!excluded && m_lastVisualSealed != sealed));
         if (preferenceChanged) actor->SetActorValue(*m_hideHelmetAV, values.hideInBreathable ? 1.0F : 0.0F);
         if (EngineMutationBlocked()) return;
         if (forceChanged) actor->SetActorValue(*m_forceHideHelmetAV, values.forceHide ? 1.0F : 0.0F);
@@ -1018,6 +1093,13 @@ namespace SuitProtocol
 
     void StarfieldRuntime::SetHairFade(float target, float seconds)
     {
+        if (!EngineMutationBlocked() && !IsLoading() && HelmetPresentationExcluded()) {
+            if (m_hairVisibility.HasWork()) {
+                m_hairVisibility.ResetForLoad();
+                TickHairVisibility(false);
+            }
+            return;
+        }
         // A restore requested while the helmet is presented sealed waits for
         // the native helmet to cover the hair instead of fading it in visibly.
         m_hairVisibility.SetFade(target, seconds, m_lastVisualSealed);
@@ -1123,11 +1205,8 @@ namespace SuitProtocol
     bool StarfieldRuntime::EnsureProxy(bool loading)
     {
         if (!m_settings.helmetProxyEnabled || !m_sceneGraphProxySupported) return false;
-        auto* helmet = ResolveEquippedHelmet();
-        if (!helmet) {
-            REX::WARN("[Proxy] cannot create proxy: equipped helmet is unavailable");
-            return false;
-        }
+        auto* helmet = ResolveStandaloneHelmet();
+        if (!helmet) return false;
         if (m_proxy && m_proxyHelmetForm == helmet->formID && m_proxyHelmetInstance.get() == m_equippedHelmetInstance.get()) return true;
         if (m_proxyFailures >= kMaxProxyFailures && m_proxyFailedForm == helmet->formID &&
             m_proxyFailedInstance.get() == m_equippedHelmetInstance.get()) return false;
@@ -1362,6 +1441,21 @@ namespace SuitProtocol
             }
             REX::DEBUG("[Proxy] destroying owned helmet proxy {:08X}", m_proxyHelmetForm);
         }
+        DiscardProxy();
+    }
+
+    void StarfieldRuntime::ResetProxyForLoad()
+    {
+        // A failed load can keep the original skeleton alive. Only detach
+        // from that skeleton if it still belongs to the player.
+        if (m_proxyActorRoot && ResolveActorRoot() == m_proxyActorRoot) DestroyProxy();
+        else DiscardProxy();
+        ForgetProxyFailures();
+    }
+
+    void StarfieldRuntime::DiscardProxy()
+    {
+        CancelStowHandoff();
         m_proxy.reset();
         m_proxyHelmetInstance.reset();
         ClearProxyBinding();
@@ -1370,11 +1464,16 @@ namespace SuitProtocol
 
     void StarfieldRuntime::SetStowedHelmetVisible(bool visible)
     {
+        if (visible && HelmetPresentationExcluded()) visible = false;
         const bool alreadyResolved = visible ? m_proxy && m_proxyLocation == ProxyLocation::Stow :
             !m_proxy || m_proxyLocation != ProxyLocation::Stow;
         if (m_stowedHelmetDesired == visible && alreadyResolved) return;
         m_stowedHelmetDesired = visible;
         m_stowedRetryFrames = 0;
+        if (m_actor && !ActorLoaded()) {
+            CancelStowHandoff();
+            return;
+        }
         if (!visible) {
             StashProxy();
             CancelStowHandoff();
@@ -1457,6 +1556,11 @@ namespace SuitProtocol
     {
         PollHelmetProfilesFile();
         if (loading) ForgetProxyFailures();
+        if ((m_proxy || m_settings.helmetProxyEnabled) && HelmetPresentationExcluded()) {
+            m_stowedHelmetDesired = false;
+            if (m_proxy) DestroyProxy();
+            return;
+        }
         if (!m_proxy) {
             // Clone independently of actor 3D so loading can pay this cost as soon
             // as inventory is ready. Target lookup and topology attachment remain

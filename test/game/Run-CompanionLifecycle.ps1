@@ -32,7 +32,8 @@ try {
     SarahIdle 0 '002BE3A9'
 
     Command '00005986.moveto 002B3BC7'
-    $null = State '\[Companion 00005986\].*scene=0 hold=0 loaded=false .*reconcile=true releasing=false'
+    $unloaded = State '\[Companion 00005986\].*scene=0 hold=0 loaded=false .*reconcile=true releasing=false'
+    if ($unloaded -match '\[Presentation 00005986\]') { throw 'Helmet diagnostics inspected Sarah after her 3D unloaded.' }
     Command '00005986.moveto player 1.5 2 0'
     SarahIdle 0 '002BE3A9'
     Command '00005986.moveto player 1.5 2 0'

@@ -1,0 +1,1618 @@
+{
+  "schema": 2,
+  "name": "Helmet Studio grip review",
+  "unlisted": true,
+  "fade": false,
+  "camera": "none",
+  "tags": [
+    "suitprotocol",
+    "helmet"
+  ],
+  "roles": [
+    {
+      "name": "player",
+      "mask": "upperBody"
+    }
+  ],
+  "playerInputLock": false,
+  "sceneControls": false,
+  "placement": "followActor",
+  "nodes": [
+    {
+      "id": "suitprotocol.route.helmet.head_to_held.review.h00.before",
+      "name": "Crew Marine Helmet before",
+      "stages": [
+        {
+          "clips": [
+            {
+              "file": "OSF/SuitProtocol/Animations/helmet_head_to_held.af",
+              "mask": "upperBody"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "suitprotocol.route.helmet.head_to_held.review.h00.after",
+      "name": "Crew Marine Helmet after",
+      "stages": [
+        {
+          "clips": [
+            {
+              "file": "OSF/SuitProtocol/Animations/helmet_head_to_held.af",
+              "mask": "upperBody"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "suitprotocol.route.helmet.head_to_held.review.h01.before",
+      "name": "Disciples Tagwear before",
+      "stages": [
+        {
+          "clips": [
+            {
+              "file": "OSF/SuitProtocol/Animations/helmet_head_to_held.af",
+              "mask": "upperBody"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "suitprotocol.route.helmet.head_to_held.review.h01.after",
+      "name": "Disciples Tagwear after",
+      "stages": [
+        {
+          "clips": [
+            {
+              "file": "OSF/SuitProtocol/Animations/helmet_head_to_held.af",
+              "mask": "upperBody"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "suitprotocol.route.helmet.head_to_held.review.h02.before",
+      "name": "First Soldier Helmet before",
+      "stages": [
+        {
+          "clips": [
+            {
+              "file": "OSF/SuitProtocol/Animations/helmet_head_to_held.af",
+              "mask": "upperBody"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "suitprotocol.route.helmet.head_to_held.review.h02.after",
+      "name": "First Soldier Helmet after",
+      "stages": [
+        {
+          "clips": [
+            {
+              "file": "OSF/SuitProtocol/Animations/helmet_head_to_held.af",
+              "mask": "upperBody"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "suitprotocol.route.helmet.head_to_held.review.h03.before",
+      "name": "Graviplas Merc Helmet before",
+      "stages": [
+        {
+          "clips": [
+            {
+              "file": "OSF/SuitProtocol/Animations/helmet_head_to_held.af",
+              "mask": "upperBody"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "suitprotocol.route.helmet.head_to_held.review.h03.after",
+      "name": "Graviplas Merc Helmet after",
+      "stages": [
+        {
+          "clips": [
+            {
+              "file": "OSF/SuitProtocol/Animations/helmet_head_to_held.af",
+              "mask": "upperBody"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "suitprotocol.route.helmet.head_to_held.review.h04.before",
+      "name": "Hazmat Suit before",
+      "stages": [
+        {
+          "clips": [
+            {
+              "file": "OSF/SuitProtocol/Animations/helmet_head_to_held.af",
+              "mask": "upperBody"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "suitprotocol.route.helmet.head_to_held.review.h04.after",
+      "name": "Hazmat Suit after",
+      "stages": [
+        {
+          "clips": [
+            {
+              "file": "OSF/SuitProtocol/Animations/helmet_head_to_held.af",
+              "mask": "upperBody"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "suitprotocol.route.helmet.head_to_held.review.h05.before",
+      "name": "Miner Hard Hat Outfit before",
+      "stages": [
+        {
+          "clips": [
+            {
+              "file": "OSF/SuitProtocol/Animations/helmet_head_to_held.af",
+              "mask": "upperBody"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "suitprotocol.route.helmet.head_to_held.review.h05.after",
+      "name": "Miner Hard Hat Outfit after",
+      "stages": [
+        {
+          "clips": [
+            {
+              "file": "OSF/SuitProtocol/Animations/helmet_head_to_held.af",
+              "mask": "upperBody"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "suitprotocol.route.helmet.head_to_held.review.h06.before",
+      "name": "Open Graviplas Helmet before",
+      "stages": [
+        {
+          "clips": [
+            {
+              "file": "OSF/SuitProtocol/Animations/helmet_head_to_held.af",
+              "mask": "upperBody"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "suitprotocol.route.helmet.head_to_held.review.h06.after",
+      "name": "Open Graviplas Helmet after",
+      "stages": [
+        {
+          "clips": [
+            {
+              "file": "OSF/SuitProtocol/Animations/helmet_head_to_held.af",
+              "mask": "upperBody"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "suitprotocol.route.helmet.head_to_held.review.h07.before",
+      "name": "Operative Helmet before",
+      "stages": [
+        {
+          "clips": [
+            {
+              "file": "OSF/SuitProtocol/Animations/helmet_head_to_held.af",
+              "mask": "upperBody"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "suitprotocol.route.helmet.head_to_held.review.h07.after",
+      "name": "Operative Helmet after",
+      "stages": [
+        {
+          "clips": [
+            {
+              "file": "OSF/SuitProtocol/Animations/helmet_head_to_held.af",
+              "mask": "upperBody"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "suitprotocol.route.helmet.head_to_held.review.h08.before",
+      "name": "Security Guard Helmet before",
+      "stages": [
+        {
+          "clips": [
+            {
+              "file": "OSF/SuitProtocol/Animations/helmet_head_to_held.af",
+              "mask": "upperBody"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "suitprotocol.route.helmet.head_to_held.review.h08.after",
+      "name": "Security Guard Helmet after",
+      "stages": [
+        {
+          "clips": [
+            {
+              "file": "OSF/SuitProtocol/Animations/helmet_head_to_held.af",
+              "mask": "upperBody"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "suitprotocol.route.helmet.head_to_held.review.h09.before",
+      "name": "Striker Maskwear before",
+      "stages": [
+        {
+          "clips": [
+            {
+              "file": "OSF/SuitProtocol/Animations/helmet_head_to_held.af",
+              "mask": "upperBody"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "suitprotocol.route.helmet.head_to_held.review.h09.after",
+      "name": "Striker Maskwear after",
+      "stages": [
+        {
+          "clips": [
+            {
+              "file": "OSF/SuitProtocol/Animations/helmet_head_to_held.af",
+              "mask": "upperBody"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "suitprotocol.route.helmet.head_to_held.review.h10.before",
+      "name": "UC Security Helmet before",
+      "stages": [
+        {
+          "clips": [
+            {
+              "file": "OSF/SuitProtocol/Animations/helmet_head_to_held.af",
+              "mask": "upperBody"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "suitprotocol.route.helmet.head_to_held.review.h10.after",
+      "name": "UC Security Helmet after",
+      "stages": [
+        {
+          "clips": [
+            {
+              "file": "OSF/SuitProtocol/Animations/helmet_head_to_held.af",
+              "mask": "upperBody"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "suitprotocol.route.helmet.head_to_held.review.h11.before",
+      "name": "Apollo Spacesuit before",
+      "stages": [
+        {
+          "clips": [
+            {
+              "file": "OSF/SuitProtocol/Animations/helmet_head_to_held.af",
+              "mask": "upperBody"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "suitprotocol.route.helmet.head_to_held.review.h11.after",
+      "name": "Apollo Spacesuit after",
+      "stages": [
+        {
+          "clips": [
+            {
+              "file": "OSF/SuitProtocol/Animations/helmet_head_to_held.af",
+              "mask": "upperBody"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "suitprotocol.route.helmet.head_to_held.review.h12.before",
+      "name": "Heavy Miner Powered Rig v1 before",
+      "stages": [
+        {
+          "clips": [
+            {
+              "file": "OSF/SuitProtocol/Animations/helmet_head_to_held.af",
+              "mask": "upperBody"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "suitprotocol.route.helmet.head_to_held.review.h12.after",
+      "name": "Heavy Miner Powered Rig v1 after",
+      "stages": [
+        {
+          "clips": [
+            {
+              "file": "OSF/SuitProtocol/Animations/helmet_head_to_held.af",
+              "mask": "upperBody"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "suitprotocol.route.helmet.head_to_held.review.h13.before",
+      "name": "Heavy Miner Powered Rig v2 before",
+      "stages": [
+        {
+          "clips": [
+            {
+              "file": "OSF/SuitProtocol/Animations/helmet_head_to_held.af",
+              "mask": "upperBody"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "suitprotocol.route.helmet.head_to_held.review.h13.after",
+      "name": "Heavy Miner Powered Rig v2 after",
+      "stages": [
+        {
+          "clips": [
+            {
+              "file": "OSF/SuitProtocol/Animations/helmet_head_to_held.af",
+              "mask": "upperBody"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "suitprotocol.route.helmet.head_to_held.review.h14.before",
+      "name": "Monster Costume before",
+      "stages": [
+        {
+          "clips": [
+            {
+              "file": "OSF/SuitProtocol/Animations/helmet_head_to_held.af",
+              "mask": "upperBody"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "suitprotocol.route.helmet.head_to_held.review.h14.after",
+      "name": "Monster Costume after",
+      "stages": [
+        {
+          "clips": [
+            {
+              "file": "OSF/SuitProtocol/Animations/helmet_head_to_held.af",
+              "mask": "upperBody"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "suitprotocol.route.helmet.head_to_held.review.h15.before",
+      "name": "Starborn Spacesuit Astra before",
+      "stages": [
+        {
+          "clips": [
+            {
+              "file": "OSF/SuitProtocol/Animations/helmet_head_to_held.af",
+              "mask": "upperBody"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "suitprotocol.route.helmet.head_to_held.review.h15.after",
+      "name": "Starborn Spacesuit Astra after",
+      "stages": [
+        {
+          "clips": [
+            {
+              "file": "OSF/SuitProtocol/Animations/helmet_head_to_held.af",
+              "mask": "upperBody"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "suitprotocol.route.helmet.head_to_held.review.h16.before",
+      "name": "Starborn Spacesuit Venator before",
+      "stages": [
+        {
+          "clips": [
+            {
+              "file": "OSF/SuitProtocol/Animations/helmet_head_to_held.af",
+              "mask": "upperBody"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "suitprotocol.route.helmet.head_to_held.review.h16.after",
+      "name": "Starborn Spacesuit Venator after",
+      "stages": [
+        {
+          "clips": [
+            {
+              "file": "OSF/SuitProtocol/Animations/helmet_head_to_held.af",
+              "mask": "upperBody"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "suitprotocol.route.helmet.head_to_held.review.h17.before",
+      "name": "Child's Space Helmet before",
+      "stages": [
+        {
+          "clips": [
+            {
+              "file": "OSF/SuitProtocol/Animations/helmet_head_to_held.af",
+              "mask": "upperBody"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "suitprotocol.route.helmet.head_to_held.review.h17.after",
+      "name": "Child's Space Helmet after",
+      "stages": [
+        {
+          "clips": [
+            {
+              "file": "OSF/SuitProtocol/Animations/helmet_head_to_held.af",
+              "mask": "upperBody"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "suitprotocol.route.helmet.head_to_held.review.h18.before",
+      "name": "Starborn Spacesuit Gravitas before",
+      "stages": [
+        {
+          "clips": [
+            {
+              "file": "OSF/SuitProtocol/Animations/helmet_head_to_held.af",
+              "mask": "upperBody"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "suitprotocol.route.helmet.head_to_held.review.h18.after",
+      "name": "Starborn Spacesuit Gravitas after",
+      "stages": [
+        {
+          "clips": [
+            {
+              "file": "OSF/SuitProtocol/Animations/helmet_head_to_held.af",
+              "mask": "upperBody"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "suitprotocol.route.helmet.head_to_held.review.h19.before",
+      "name": "Starborn Spacesuit Venator before",
+      "stages": [
+        {
+          "clips": [
+            {
+              "file": "OSF/SuitProtocol/Animations/helmet_head_to_held.af",
+              "mask": "upperBody"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "suitprotocol.route.helmet.head_to_held.review.h19.after",
+      "name": "Starborn Spacesuit Venator after",
+      "stages": [
+        {
+          "clips": [
+            {
+              "file": "OSF/SuitProtocol/Animations/helmet_head_to_held.af",
+              "mask": "upperBody"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "suitprotocol.route.helmet.head_to_held.review.h20.before",
+      "name": "Armada Armored Space Helmet before",
+      "stages": [
+        {
+          "clips": [
+            {
+              "file": "OSF/SuitProtocol/Animations/helmet_head_to_held.af",
+              "mask": "upperBody"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "suitprotocol.route.helmet.head_to_held.review.h20.after",
+      "name": "Armada Armored Space Helmet after",
+      "stages": [
+        {
+          "clips": [
+            {
+              "file": "OSF/SuitProtocol/Animations/helmet_head_to_held.af",
+              "mask": "upperBody"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "suitprotocol.route.helmet.head_to_held.review.h21.before",
+      "name": "Armada Space Helmet before",
+      "stages": [
+        {
+          "clips": [
+            {
+              "file": "OSF/SuitProtocol/Animations/helmet_head_to_held.af",
+              "mask": "upperBody"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "suitprotocol.route.helmet.head_to_held.review.h21.after",
+      "name": "Armada Space Helmet after",
+      "stages": [
+        {
+          "clips": [
+            {
+              "file": "OSF/SuitProtocol/Animations/helmet_head_to_held.af",
+              "mask": "upperBody"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "suitprotocol.route.helmet.head_to_held.review.h22.before",
+      "name": "Bounty Hunter Space Helmet before",
+      "stages": [
+        {
+          "clips": [
+            {
+              "file": "OSF/SuitProtocol/Animations/helmet_head_to_held.af",
+              "mask": "upperBody"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "suitprotocol.route.helmet.head_to_held.review.h22.after",
+      "name": "Bounty Hunter Space Helmet after",
+      "stages": [
+        {
+          "clips": [
+            {
+              "file": "OSF/SuitProtocol/Animations/helmet_head_to_held.af",
+              "mask": "upperBody"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "suitprotocol.route.helmet.head_to_held.review.h23.before",
+      "name": "Broken Constellation Space Helmet before",
+      "stages": [
+        {
+          "clips": [
+            {
+              "file": "OSF/SuitProtocol/Animations/helmet_head_to_held.af",
+              "mask": "upperBody"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "suitprotocol.route.helmet.head_to_held.review.h23.after",
+      "name": "Broken Constellation Space Helmet after",
+      "stages": [
+        {
+          "clips": [
+            {
+              "file": "OSF/SuitProtocol/Animations/helmet_head_to_held.af",
+              "mask": "upperBody"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "suitprotocol.route.helmet.head_to_held.review.h24.before",
+      "name": "Constellation Space Helmet before",
+      "stages": [
+        {
+          "clips": [
+            {
+              "file": "OSF/SuitProtocol/Animations/helmet_head_to_held.af",
+              "mask": "upperBody"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "suitprotocol.route.helmet.head_to_held.review.h24.after",
+      "name": "Constellation Space Helmet after",
+      "stages": [
+        {
+          "clips": [
+            {
+              "file": "OSF/SuitProtocol/Animations/helmet_head_to_held.af",
+              "mask": "upperBody"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "suitprotocol.route.helmet.head_to_held.review.h25.before",
+      "name": "Deep Recon Space Helmet before",
+      "stages": [
+        {
+          "clips": [
+            {
+              "file": "OSF/SuitProtocol/Animations/helmet_head_to_held.af",
+              "mask": "upperBody"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "suitprotocol.route.helmet.head_to_held.review.h25.after",
+      "name": "Deep Recon Space Helmet after",
+      "stages": [
+        {
+          "clips": [
+            {
+              "file": "OSF/SuitProtocol/Animations/helmet_head_to_held.af",
+              "mask": "upperBody"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "suitprotocol.route.helmet.head_to_held.review.h26.before",
+      "name": "Deepseeker Space Helmet before",
+      "stages": [
+        {
+          "clips": [
+            {
+              "file": "OSF/SuitProtocol/Animations/helmet_head_to_held.af",
+              "mask": "upperBody"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "suitprotocol.route.helmet.head_to_held.review.h26.after",
+      "name": "Deepseeker Space Helmet after",
+      "stages": [
+        {
+          "clips": [
+            {
+              "file": "OSF/SuitProtocol/Animations/helmet_head_to_held.af",
+              "mask": "upperBody"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "suitprotocol.route.helmet.head_to_held.review.h27.before",
+      "name": "Deimos Space Helmet before",
+      "stages": [
+        {
+          "clips": [
+            {
+              "file": "OSF/SuitProtocol/Animations/helmet_head_to_held.af",
+              "mask": "upperBody"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "suitprotocol.route.helmet.head_to_held.review.h27.after",
+      "name": "Deimos Space Helmet after",
+      "stages": [
+        {
+          "clips": [
+            {
+              "file": "OSF/SuitProtocol/Animations/helmet_head_to_held.af",
+              "mask": "upperBody"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "suitprotocol.route.helmet.head_to_held.review.h28.before",
+      "name": "Ecliptic Space Helmet before",
+      "stages": [
+        {
+          "clips": [
+            {
+              "file": "OSF/SuitProtocol/Animations/helmet_head_to_held.af",
+              "mask": "upperBody"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "suitprotocol.route.helmet.head_to_held.review.h28.after",
+      "name": "Ecliptic Space Helmet after",
+      "stages": [
+        {
+          "clips": [
+            {
+              "file": "OSF/SuitProtocol/Animations/helmet_head_to_held.af",
+              "mask": "upperBody"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "suitprotocol.route.helmet.head_to_held.review.h29.before",
+      "name": "Explorer Space Helmet before",
+      "stages": [
+        {
+          "clips": [
+            {
+              "file": "OSF/SuitProtocol/Animations/helmet_head_to_held.af",
+              "mask": "upperBody"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "suitprotocol.route.helmet.head_to_held.review.h29.after",
+      "name": "Explorer Space Helmet after",
+      "stages": [
+        {
+          "clips": [
+            {
+              "file": "OSF/SuitProtocol/Animations/helmet_head_to_held.af",
+              "mask": "upperBody"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "suitprotocol.route.helmet.head_to_held.review.h30.before",
+      "name": "Extreme Temperature Entry Helmet before",
+      "stages": [
+        {
+          "clips": [
+            {
+              "file": "OSF/SuitProtocol/Animations/helmet_head_to_held.af",
+              "mask": "upperBody"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "suitprotocol.route.helmet.head_to_held.review.h30.after",
+      "name": "Extreme Temperature Entry Helmet after",
+      "stages": [
+        {
+          "clips": [
+            {
+              "file": "OSF/SuitProtocol/Animations/helmet_head_to_held.af",
+              "mask": "upperBody"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "suitprotocol.route.helmet.head_to_held.review.h31.before",
+      "name": "Ground Crew Space Helmet before",
+      "stages": [
+        {
+          "clips": [
+            {
+              "file": "OSF/SuitProtocol/Animations/helmet_head_to_held.af",
+              "mask": "upperBody"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "suitprotocol.route.helmet.head_to_held.review.h31.after",
+      "name": "Ground Crew Space Helmet after",
+      "stages": [
+        {
+          "clips": [
+            {
+              "file": "OSF/SuitProtocol/Animations/helmet_head_to_held.af",
+              "mask": "upperBody"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "suitprotocol.route.helmet.head_to_held.review.h32.before",
+      "name": "Hyper Padded Space Helmet before",
+      "stages": [
+        {
+          "clips": [
+            {
+              "file": "OSF/SuitProtocol/Animations/helmet_head_to_held.af",
+              "mask": "upperBody"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "suitprotocol.route.helmet.head_to_held.review.h32.after",
+      "name": "Hyper Padded Space Helmet after",
+      "stages": [
+        {
+          "clips": [
+            {
+              "file": "OSF/SuitProtocol/Animations/helmet_head_to_held.af",
+              "mask": "upperBody"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "suitprotocol.route.helmet.head_to_held.review.h33.before",
+      "name": "Luxurious Space Helmet before",
+      "stages": [
+        {
+          "clips": [
+            {
+              "file": "OSF/SuitProtocol/Animations/helmet_head_to_held.af",
+              "mask": "upperBody"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "suitprotocol.route.helmet.head_to_held.review.h33.after",
+      "name": "Luxurious Space Helmet after",
+      "stages": [
+        {
+          "clips": [
+            {
+              "file": "OSF/SuitProtocol/Animations/helmet_head_to_held.af",
+              "mask": "upperBody"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "suitprotocol.route.helmet.head_to_held.review.h34.before",
+      "name": "Mantis Space Helmet before",
+      "stages": [
+        {
+          "clips": [
+            {
+              "file": "OSF/SuitProtocol/Animations/helmet_head_to_held.af",
+              "mask": "upperBody"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "suitprotocol.route.helmet.head_to_held.review.h34.after",
+      "name": "Mantis Space Helmet after",
+      "stages": [
+        {
+          "clips": [
+            {
+              "file": "OSF/SuitProtocol/Animations/helmet_head_to_held.af",
+              "mask": "upperBody"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "suitprotocol.route.helmet.head_to_held.review.h35.before",
+      "name": "Mark I Space Helmet before",
+      "stages": [
+        {
+          "clips": [
+            {
+              "file": "OSF/SuitProtocol/Animations/helmet_head_to_held.af",
+              "mask": "upperBody"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "suitprotocol.route.helmet.head_to_held.review.h35.after",
+      "name": "Mark I Space Helmet after",
+      "stages": [
+        {
+          "clips": [
+            {
+              "file": "OSF/SuitProtocol/Animations/helmet_head_to_held.af",
+              "mask": "upperBody"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "suitprotocol.route.helmet.head_to_held.review.h36.before",
+      "name": "Mercenary Space Helmet before",
+      "stages": [
+        {
+          "clips": [
+            {
+              "file": "OSF/SuitProtocol/Animations/helmet_head_to_held.af",
+              "mask": "upperBody"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "suitprotocol.route.helmet.head_to_held.review.h36.after",
+      "name": "Mercenary Space Helmet after",
+      "stages": [
+        {
+          "clips": [
+            {
+              "file": "OSF/SuitProtocol/Animations/helmet_head_to_held.af",
+              "mask": "upperBody"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "suitprotocol.route.helmet.head_to_held.review.h37.before",
+      "name": "Mercury Space Helmet before",
+      "stages": [
+        {
+          "clips": [
+            {
+              "file": "OSF/SuitProtocol/Animations/helmet_head_to_held.af",
+              "mask": "upperBody"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "suitprotocol.route.helmet.head_to_held.review.h37.after",
+      "name": "Mercury Space Helmet after",
+      "stages": [
+        {
+          "clips": [
+            {
+              "file": "OSF/SuitProtocol/Animations/helmet_head_to_held.af",
+              "mask": "upperBody"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "suitprotocol.route.helmet.head_to_held.review.h38.before",
+      "name": "Navigator Space Helmet before",
+      "stages": [
+        {
+          "clips": [
+            {
+              "file": "OSF/SuitProtocol/Animations/helmet_head_to_held.af",
+              "mask": "upperBody"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "suitprotocol.route.helmet.head_to_held.review.h38.after",
+      "name": "Navigator Space Helmet after",
+      "stages": [
+        {
+          "clips": [
+            {
+              "file": "OSF/SuitProtocol/Animations/helmet_head_to_held.af",
+              "mask": "upperBody"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "suitprotocol.route.helmet.head_to_held.review.h39.before",
+      "name": "Pirate Assault Space Helmet before",
+      "stages": [
+        {
+          "clips": [
+            {
+              "file": "OSF/SuitProtocol/Animations/helmet_head_to_held.af",
+              "mask": "upperBody"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "suitprotocol.route.helmet.head_to_held.review.h39.after",
+      "name": "Pirate Assault Space Helmet after",
+      "stages": [
+        {
+          "clips": [
+            {
+              "file": "OSF/SuitProtocol/Animations/helmet_head_to_held.af",
+              "mask": "upperBody"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "suitprotocol.route.helmet.head_to_held.review.h40.before",
+      "name": "Pirate Charger Space Helmet before",
+      "stages": [
+        {
+          "clips": [
+            {
+              "file": "OSF/SuitProtocol/Animations/helmet_head_to_held.af",
+              "mask": "upperBody"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "suitprotocol.route.helmet.head_to_held.review.h40.after",
+      "name": "Pirate Charger Space Helmet after",
+      "stages": [
+        {
+          "clips": [
+            {
+              "file": "OSF/SuitProtocol/Animations/helmet_head_to_held.af",
+              "mask": "upperBody"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "suitprotocol.route.helmet.head_to_held.review.h41.before",
+      "name": "Pirate Corsair Space Helmet before",
+      "stages": [
+        {
+          "clips": [
+            {
+              "file": "OSF/SuitProtocol/Animations/helmet_head_to_held.af",
+              "mask": "upperBody"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "suitprotocol.route.helmet.head_to_held.review.h41.after",
+      "name": "Pirate Corsair Space Helmet after",
+      "stages": [
+        {
+          "clips": [
+            {
+              "file": "OSF/SuitProtocol/Animations/helmet_head_to_held.af",
+              "mask": "upperBody"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "suitprotocol.route.helmet.head_to_held.review.h42.before",
+      "name": "Pirate Sniper Space Helmet before",
+      "stages": [
+        {
+          "clips": [
+            {
+              "file": "OSF/SuitProtocol/Animations/helmet_head_to_held.af",
+              "mask": "upperBody"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "suitprotocol.route.helmet.head_to_held.review.h42.after",
+      "name": "Pirate Sniper Space Helmet after",
+      "stages": [
+        {
+          "clips": [
+            {
+              "file": "OSF/SuitProtocol/Animations/helmet_head_to_held.af",
+              "mask": "upperBody"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "suitprotocol.route.helmet.head_to_held.review.h43.before",
+      "name": "Power Assist Armor Helmet before",
+      "stages": [
+        {
+          "clips": [
+            {
+              "file": "OSF/SuitProtocol/Animations/helmet_head_to_held.af",
+              "mask": "upperBody"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "suitprotocol.route.helmet.head_to_held.review.h43.after",
+      "name": "Power Assist Armor Helmet after",
+      "stages": [
+        {
+          "clips": [
+            {
+              "file": "OSF/SuitProtocol/Animations/helmet_head_to_held.af",
+              "mask": "upperBody"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "suitprotocol.route.helmet.head_to_held.review.h44.before",
+      "name": "Ranger Space Helmet before",
+      "stages": [
+        {
+          "clips": [
+            {
+              "file": "OSF/SuitProtocol/Animations/helmet_head_to_held.af",
+              "mask": "upperBody"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "suitprotocol.route.helmet.head_to_held.review.h44.after",
+      "name": "Ranger Space Helmet after",
+      "stages": [
+        {
+          "clips": [
+            {
+              "file": "OSF/SuitProtocol/Animations/helmet_head_to_held.af",
+              "mask": "upperBody"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "suitprotocol.route.helmet.head_to_held.review.h45.before",
+      "name": "Ryujin Stealth Space Helmet before",
+      "stages": [
+        {
+          "clips": [
+            {
+              "file": "OSF/SuitProtocol/Animations/helmet_head_to_held.af",
+              "mask": "upperBody"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "suitprotocol.route.helmet.head_to_held.review.h45.after",
+      "name": "Ryujin Stealth Space Helmet after",
+      "stages": [
+        {
+          "clips": [
+            {
+              "file": "OSF/SuitProtocol/Animations/helmet_head_to_held.af",
+              "mask": "upperBody"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "suitprotocol.route.helmet.head_to_held.review.h46.before",
+      "name": "Scavenger Helmet before",
+      "stages": [
+        {
+          "clips": [
+            {
+              "file": "OSF/SuitProtocol/Animations/helmet_head_to_held.af",
+              "mask": "upperBody"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "suitprotocol.route.helmet.head_to_held.review.h46.after",
+      "name": "Scavenger Helmet after",
+      "stages": [
+        {
+          "clips": [
+            {
+              "file": "OSF/SuitProtocol/Animations/helmet_head_to_held.af",
+              "mask": "upperBody"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "suitprotocol.route.helmet.head_to_held.review.h47.before",
+      "name": "Shocktroop Space Helmet before",
+      "stages": [
+        {
+          "clips": [
+            {
+              "file": "OSF/SuitProtocol/Animations/helmet_head_to_held.af",
+              "mask": "upperBody"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "suitprotocol.route.helmet.head_to_held.review.h47.after",
+      "name": "Shocktroop Space Helmet after",
+      "stages": [
+        {
+          "clips": [
+            {
+              "file": "OSF/SuitProtocol/Animations/helmet_head_to_held.af",
+              "mask": "upperBody"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "suitprotocol.route.helmet.head_to_held.review.h48.before",
+      "name": "Space Trucker Space Helmet before",
+      "stages": [
+        {
+          "clips": [
+            {
+              "file": "OSF/SuitProtocol/Animations/helmet_head_to_held.af",
+              "mask": "upperBody"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "suitprotocol.route.helmet.head_to_held.review.h48.after",
+      "name": "Space Trucker Space Helmet after",
+      "stages": [
+        {
+          "clips": [
+            {
+              "file": "OSF/SuitProtocol/Animations/helmet_head_to_held.af",
+              "mask": "upperBody"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "suitprotocol.route.helmet.head_to_held.review.h49.before",
+      "name": "Trackers Alliance Space Helmet before",
+      "stages": [
+        {
+          "clips": [
+            {
+              "file": "OSF/SuitProtocol/Animations/helmet_head_to_held.af",
+              "mask": "upperBody"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "suitprotocol.route.helmet.head_to_held.review.h49.after",
+      "name": "Trackers Alliance Space Helmet after",
+      "stages": [
+        {
+          "clips": [
+            {
+              "file": "OSF/SuitProtocol/Animations/helmet_head_to_held.af",
+              "mask": "upperBody"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "suitprotocol.route.helmet.head_to_held.review.h50.before",
+      "name": "UC Ace Pilot Space Helmet before",
+      "stages": [
+        {
+          "clips": [
+            {
+              "file": "OSF/SuitProtocol/Animations/helmet_head_to_held.af",
+              "mask": "upperBody"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "suitprotocol.route.helmet.head_to_held.review.h50.after",
+      "name": "UC Ace Pilot Space Helmet after",
+      "stages": [
+        {
+          "clips": [
+            {
+              "file": "OSF/SuitProtocol/Animations/helmet_head_to_held.af",
+              "mask": "upperBody"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "suitprotocol.route.helmet.head_to_held.review.h51.before",
+      "name": "UC AntiXeno Space Helmet before",
+      "stages": [
+        {
+          "clips": [
+            {
+              "file": "OSF/SuitProtocol/Animations/helmet_head_to_held.af",
+              "mask": "upperBody"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "suitprotocol.route.helmet.head_to_held.review.h51.after",
+      "name": "UC AntiXeno Space Helmet after",
+      "stages": [
+        {
+          "clips": [
+            {
+              "file": "OSF/SuitProtocol/Animations/helmet_head_to_held.af",
+              "mask": "upperBody"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "suitprotocol.route.helmet.head_to_held.review.h52.before",
+      "name": "UC Armored Space Helmet before",
+      "stages": [
+        {
+          "clips": [
+            {
+              "file": "OSF/SuitProtocol/Animations/helmet_head_to_held.af",
+              "mask": "upperBody"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "suitprotocol.route.helmet.head_to_held.review.h52.after",
+      "name": "UC Armored Space Helmet after",
+      "stages": [
+        {
+          "clips": [
+            {
+              "file": "OSF/SuitProtocol/Animations/helmet_head_to_held.af",
+              "mask": "upperBody"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "suitprotocol.route.helmet.head_to_held.review.h53.before",
+      "name": "UC Marine Space Helmet before",
+      "stages": [
+        {
+          "clips": [
+            {
+              "file": "OSF/SuitProtocol/Animations/helmet_head_to_held.af",
+              "mask": "upperBody"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "suitprotocol.route.helmet.head_to_held.review.h53.after",
+      "name": "UC Marine Space Helmet after",
+      "stages": [
+        {
+          "clips": [
+            {
+              "file": "OSF/SuitProtocol/Animations/helmet_head_to_held.af",
+              "mask": "upperBody"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "suitprotocol.route.helmet.head_to_held.review.h54.before",
+      "name": "UC Tactical Agility Helmet before",
+      "stages": [
+        {
+          "clips": [
+            {
+              "file": "OSF/SuitProtocol/Animations/helmet_head_to_held.af",
+              "mask": "upperBody"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "suitprotocol.route.helmet.head_to_held.review.h54.after",
+      "name": "UC Tactical Agility Helmet after",
+      "stages": [
+        {
+          "clips": [
+            {
+              "file": "OSF/SuitProtocol/Animations/helmet_head_to_held.af",
+              "mask": "upperBody"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "suitprotocol.route.helmet.head_to_held.review.h55.before",
+      "name": "Va'ruun Assault Helmet before",
+      "stages": [
+        {
+          "clips": [
+            {
+              "file": "OSF/SuitProtocol/Animations/helmet_head_to_held.af",
+              "mask": "upperBody"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "suitprotocol.route.helmet.head_to_held.review.h55.after",
+      "name": "Va'ruun Assault Helmet after",
+      "stages": [
+        {
+          "clips": [
+            {
+              "file": "OSF/SuitProtocol/Animations/helmet_head_to_held.af",
+              "mask": "upperBody"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "suitprotocol.route.helmet.head_to_held.review.h56.before",
+      "name": "Va'ruun Space Helmet before",
+      "stages": [
+        {
+          "clips": [
+            {
+              "file": "OSF/SuitProtocol/Animations/helmet_head_to_held.af",
+              "mask": "upperBody"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "suitprotocol.route.helmet.head_to_held.review.h56.after",
+      "name": "Va'ruun Space Helmet after",
+      "stages": [
+        {
+          "clips": [
+            {
+              "file": "OSF/SuitProtocol/Animations/helmet_head_to_held.af",
+              "mask": "upperBody"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

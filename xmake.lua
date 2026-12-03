@@ -133,3 +133,12 @@ target("suit-protocol-fit-check")
     add_files("src/Core/HelmetFitCatalog.cpp", "src/Core/HelmetModelFits.cpp", "test/HelmetFitCatalogCheck.cpp")
     add_includedirs("src")
     add_defines("NOMINMAX", "WIN32_LEAN_AND_MEAN")
+
+target("suit-protocol-grip-check")
+    set_kind("binary")
+    set_default(false)
+    set_rundir(os.projectdir())
+    add_packages("nlohmann_json")
+    add_files("src/Core/GripMotion.cpp", "src/Core/CarriedAlignment.cpp", "src/Core/HelmetModelFits.cpp",
+              "test/GripMotionCheck.cpp")
+    add_includedirs("src")

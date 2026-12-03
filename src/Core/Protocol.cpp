@@ -42,6 +42,7 @@ namespace SuitProtocol
 
     bool Protocol::ToggleHelmetHold()
     {
+        if (m_runtime.HelmetPresentationExcluded()) return false;
         if (m_helmetHoldSceneHandle) {
             EndHelmetHold(true);
             return true;
@@ -65,6 +66,7 @@ namespace SuitProtocol
 
     void Protocol::Submit(Request request)
     {
+        if (m_runtime.HelmetPresentationExcluded()) return;
         const bool manual = request.kind == RequestKind::Manual;
         if (manual && request.target == TargetState::Unsealed && IsExposed(m_environment)) {
             m_runtime.Notify("EXTERNAL ENVIRONMENT UNSAFE");
@@ -114,8 +116,8 @@ namespace SuitProtocol
         // A second manual press is a countermand, not a request to patiently
         // finish the wrong animation and then play another one. Before the
         // cue-gated commit this restores the starting snapshot. After commit
-        // it finalizes the visible result and queues the inverse for the same
-        // protocol tick; manual requests bypass the ordinary cooldown.
+        // it finalizes the visible result and queues the inverse as soon as
+        // OSF releases the actor. Manual requests bypass the ordinary cooldown.
         if (manual) {
             request.fromHelmetHold = request.target == TargetState::Sealed && m_active->holdingHelmet;
             m_pending.reset();
@@ -140,6 +142,7 @@ namespace SuitProtocol
 
     void Protocol::SealForCockpitDeparture()
     {
+        if (m_runtime.HelmetPresentationExcluded()) return;
         AbandonAll();
         Finish(TargetState::Sealed);
     }
@@ -224,6 +227,11 @@ namespace SuitProtocol
     void Protocol::Tick(const Context& context)
     {
         m_lastTickAt = context.nowSeconds;
+        if (!context.loading && m_runtime.HelmetPresentationExcluded()) {
+            if (m_active || m_pending || m_helmetHoldSceneHandle || m_manualOverride || m_phase == Phase::Reconciling ||
+                IsSealed(m_stable) != m_runtime.VisualSealed()) Reconcile();
+            return;
+        }
         SetEnvironment(context.environment);
 
         if (context.loading) {
@@ -317,6 +325,10 @@ namespace SuitProtocol
         const bool coolingDown = context.nowSeconds - m_lastFinishAt < m_config.transitionCooldownSeconds;
         if (coolingDown && request.kind == RequestKind::Automatic) return;
 
+        // A toggle can stop an owned scene after this frame's availability
+        // check. OSF may still reserve the actor until it processes the stop.
+        if (manual && context.animationAvailable && !IsInstant(request) && m_runtime.CurrentActorScene()) return;
+
         m_pending.reset();
         Start(request, context);
     }
@@ -370,6 +382,7 @@ namespace SuitProtocol
 
     void Protocol::OnCue(std::int32_t sceneHandle, std::string_view cue)
     {
+        if (m_runtime.HelmetPresentationExcluded()) return;
         if (m_sceneStartInProgress) {
             m_deferredSceneEvents.push_back({ .sceneHandle = sceneHandle, .cue = std::string(cue) });
             return;
@@ -558,6 +571,19 @@ namespace SuitProtocol
 
     void Protocol::Reconcile(std::optional<TargetState> forcedState)
     {
+        if (m_runtime.HelmetPresentationExcluded()) {
+            // Drop ownership before stopping. OSF may deliver a final cue synchronously.
+            const auto transition = m_active ? m_active->sceneHandle : 0;
+            const auto hold = m_helmetHoldSceneHandle;
+            ResetForLoad();
+            if (transition) m_runtime.StopTransition(transition);
+            if (hold) m_runtime.StopTransition(hold);
+            m_runtime.SetHairFade(1.0F, 0.0F);
+            m_runtime.SetStowedHelmetVisible(false);
+            m_stable = m_desired = TargetFor(m_runtime.VisualSealed());
+            m_phase = StablePhase(m_stable);
+            return;
+        }
         // Adopting an observed state is a fresh baseline, not a performed beat.
         AbandonAll();
 

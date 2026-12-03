@@ -1,7 +1,7 @@
 # Helmet scene contract
 
 The source of truth is `dist/OSF/SuitProtocol/suitprotocol.osf.json`, the six
-`.af` clips, and the handoff/stow profile. The retired route export, overlay,
+`.af` clips, the shared grip library, and the handoff/stow profile. The retired route export, overlay,
 manifest, generated sidecars, and Studio generator are no longer build inputs.
 IDs retain `suitprotocol.route.helmet.` solely for stable scene lookup.
 
@@ -13,9 +13,10 @@ IDs retain `suitprotocol.route.helmet.` solely for stable scene lookup.
 | head_to_held | head_to_held -> hold (one 90-frame loop) -> held_to_stow |
 | hold | stow_to_held -> hold (one 90-frame loop) -> held_to_stow |
 
-These five base scenes remain intact. Two variants add Heller equip from stowed
-and held. `build_variation_scenes.py` derives them from the base scenes;
-regenerate after editing a shared base cue. Heller seats at F73 and destroys the
+Two variants add Heller equip from stowed and held. Two Constellation removal
+aliases use the shared `helmet_head_to_held.af` for the first stage and
+hand off at F63. `build_variation_scenes.py` derives all four variants from
+the base scenes. Regenerate after editing a shared base cue. Heller seats at F73 and destroys the
 prop at F75, with hair fade-out at F64. All held pauses use the original hold,
 and held reversals enter the selected equip directly. All attach stages repeat
 the appearance-fit cue. See [motion variations](../docs/MOTION_VARIATIONS.md).

@@ -27,6 +27,10 @@ namespace SuitProtocol
     // correction belongs to this geometry pair, not to the actor's sex.
     const HelmetModelFit* FindHelmetModelFit(std::string_view ground, std::string_view worn) noexcept;
 
+    // Integrated suit ground models are storage cases, unsuitable for a helmet prop.
+    bool IsSuitContainerModel(std::string_view path) noexcept;
+
+
     struct ModelPlacement
     {
         // Row-major storage of a standard column-vector rotation; metres.

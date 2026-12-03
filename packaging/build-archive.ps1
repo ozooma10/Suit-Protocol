@@ -98,6 +98,8 @@ try {
         'OSF\SuitProtocol\suitprotocol.osf.json',
         'OSF\SuitProtocol\CREDITS.txt',
         'OSF\SuitProtocol\Animations\helmet_head_to_held.af',
+        'SFSE\Plugins\SuitProtocol\grip-library.json',
+        'SFSE\Plugins\SuitProtocol\HelmetFits\60-vanilla-reviewed.json',
         'OSF\SuitProtocol\Animations\helmet_held_to_stow.af',
         'OSF\SuitProtocol\Animations\helmet_stow_to_held.af',
         'OSF\SuitProtocol\Animations\helmet_held_to_head.af',

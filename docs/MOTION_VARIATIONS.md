@@ -1,7 +1,7 @@
 # Helmet motion variations
 
-Updated 2026-10-23. The local animation pack contains six AFs and seven scene
-routes (15 Animation nodes): the five accepted base scenes and two Heller equips.
+The local animation pack contains six AFs and nine scene routes (21 animation
+nodes), including two Heller equips and two retained Constellation route aliases.
 
 ## Behavior
 
@@ -26,8 +26,10 @@ and Lin/Heller AFs are unchanged.
 
 `helmet_held_to_head_heller.af` uses fitted MQ101 Heller F2510-2632 with a 12-frame
 entry pose and arm-clearance IK. Handoff/reveal/commit occur at F73, with prop
-destruction at F75. Hair fades out from F64. Removal still uses the accepted Lin
-contact and cues. Both equip families use `upperBody`; the original hold uses
+destruction at F75. Hair fades out from F64. Removal uses Lin's contact timing.
+All removals sample one head-to-hand AF. The equipped mesh selects a cached
+grip that blends around F63. See [helmet grips and Helmet Studio](HELMET_GRIPS.md).
+Both equip families use `upperBody`. The original hold uses
 `rightArm`. Every attachment repeats the existing model-fit cue. No original
 quest AFX is deployed.
 

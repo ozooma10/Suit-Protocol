@@ -11,9 +11,14 @@ motions with their own helmet.
    and Address Library for SFSE Plugins. Install OSF Animation 2.0.0 or newer
    and OSF Settings 1.1.2 or newer, with their dependencies.
 2. In MO2, choose **Install a new mod from an archive**, select the Suit Protocol
-   ZIP and enable the mod in the profile you play.
+   ZIP and enable the mod in the profile you play. Integrated Starborn suits use
+   vanilla visibility in both modes. The helmet hotkeys skip these suits.
 3. Launch Starfield through SFSE in MO2. Equip a supported helmet, such as the
    Constellation helmet, and switch to third person.
+
+Per-mesh hand grips require the OSF Animation build exposing `OSF_RegisterClipPoseV1`.
+Install a helmet author's JSON under `Data/SFSE/Plugins/SuitProtocol/HelmetGrips/`.
+Helmet Studio can adjust the contact pose live and export a profile for your mod.
 
 ## Try the Cydonia doorway
 
@@ -39,8 +44,9 @@ after a short, variable delay when their own conditions permit it. **Hold
 helmet briefly** lets you pose with your own helmet. Both hotkeys start
 unbound. Confirmed exposure forces the helmet on.
 
-Built-in fitting covers 19 measured model pairs across 49 base-game armor
-records. In Automatic mode, helmets without a matching fit use the game's
+The 19 native model fits cover 49 surveyed base-game armor records. A bundled
+catalog adds nine more model pairs tested in hand and on the hip on both player
+bodies. In Automatic mode, helmets without a matching fit use the game's
 instant visibility change. Drawing a weapon can interrupt a running motion.
 
 Code licensing and asset credits are included in [LICENSE](LICENSE) and

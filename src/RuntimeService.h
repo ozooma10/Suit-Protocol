@@ -38,6 +38,12 @@ namespace SuitProtocol
         public RE::BSTEventSink<RE::TakeoffMenu_ExitShip>
     {
     public:
+        RE::TESObjectARMO* StudioHelmet() const {
+            if (!m_runtime) return nullptr;
+            m_runtime->InvalidateEquippedHelmet();
+            return RE::TESForm::LookupByID<RE::TESObjectARMO>(m_runtime->EquippedHelmetForm());
+        }
+        StarfieldRuntime* StudioPlayer() const { return m_runtime.get(); }
         enum class Action : std::uint8_t
         {
             Toggle,
@@ -122,6 +128,8 @@ namespace SuitProtocol
         void TrackLifecycle(bool loading);
         void ResetWorld();
         struct CommandContext { bool loading; double nowSeconds; };
+        static bool CanWaitForWorld(const Command& command);
+        void SuspendWorldCommands();
         static bool AcceptCommand(const Command& command, bool current);
         void DrainCommands(bool loading, std::uint64_t epoch);
         void Handle(const Request& value, const CommandContext& context);
@@ -185,11 +193,12 @@ namespace SuitProtocol
 
         // Producer side.
         std::mutex m_commandLock;
+        bool m_worldCommandsOpen{}; // Protected by m_commandLock.
         std::vector<CommandEnvelope> m_commands;
         CockpitDeparture m_cockpitSample; // Protected by m_commandLock, including callback reads.
         std::uint64_t m_cockpitSampleEpoch{};
         std::atomic<std::uint64_t> m_commandEpoch{ 1 };
-        std::atomic_bool m_environmentReportsAccepted{ true };
+        std::atomic_bool m_environmentReportsAccepted{};
         std::atomic_bool m_worldResetPending{};
         std::atomic_uint32_t m_companionActorID{};
         std::atomic_uint32_t m_followerActorID{};

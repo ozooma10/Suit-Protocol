@@ -14,8 +14,11 @@ namespace SuitProtocol::HelmetScenes
     inline constexpr char SealHeller[] = "suitprotocol.route.helmet.stowed_to_head.heller";
     inline constexpr char SealFromHoldHeller[] = "suitprotocol.route.helmet.held_to_head.heller";
 
+    inline constexpr char UnsealConstellation[] = "suitprotocol.route.helmet.head_to_stowed.constellation";
+    inline constexpr char UnsealHoldConstellation[] = "suitprotocol.route.helmet.head_to_held.constellation";
+
     inline constexpr std::array All{ Seal, SealFromHold, Unseal, UnsealHold, Hold,
-        SealHeller, SealFromHoldHeller };
+        SealHeller, SealFromHoldHeller, UnsealConstellation, UnsealHoldConstellation };
 
     inline const char* Equip(HelmetEquip style, bool fromHold)
     {

@@ -12,11 +12,13 @@ namespace SuitProtocol
     public:
         virtual ~IRuntime() = default;
 
+        virtual bool HelmetPresentationExcluded() const = 0;
         virtual bool VisualSealed() const = 0;
         virtual void SetVisualSealed(bool sealed) = 0;
         // Render-only scalp-hair opacity, eased to target over seconds.
         virtual void SetHairFade(float target, float seconds) = 0;
 
+        virtual std::int32_t CurrentActorScene() = 0;
         virtual std::int32_t StartTransition(const Request& request) = 0;
         virtual std::int32_t StartHelmetHold() = 0;
         virtual void StopTransition(std::int32_t handle) = 0;

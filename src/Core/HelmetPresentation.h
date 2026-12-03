@@ -46,6 +46,14 @@ namespace SuitProtocol
         }
 
         std::uint32_t Snapshot() const { return m_preference.Encode() | (m_force.Encode() << 3) | (m_suit.Encode() << 6); }
+        Values Release()
+        {
+            const Values baseline{ m_preference.baseline, m_force.baseline, m_suit.baseline };
+            m_preference.Write(baseline.hideInBreathable);
+            m_force.Write(baseline.forceHide);
+            m_suit.Write(baseline.showSuit);
+            return baseline;
+        }
         // Retain ownership of a value being restored until its engine write
         // completes. A save between the two writes can then recover either side.
         static std::uint32_t WriteSnapshot(std::uint32_t before, std::uint32_t after)

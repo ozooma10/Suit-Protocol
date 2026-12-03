@@ -40,7 +40,11 @@ namespace SuitProtocol
         bool CompanionPresentationAllowed() const { return m_companionSuitAllowed && !m_suitOverrideChanged; }
         void DiscardRetiredWorld();
         std::uint64_t PresentationEpoch() const { return m_presentationEpoch; }
-        bool ActorLoaded() const { return GetActor() && ResolveActorRoot(); }
+        bool ActorLoaded() const
+        {
+            auto* actor = GetActor();
+            return actor && actor->parentCell && actor->parentCell->IsAttached() && ResolveActorRoot();
+        }
         bool CanHideHelmet() const { return m_vanillaSealed && m_canHideHelmet; }
 
         bool Initialize();
@@ -49,6 +53,7 @@ namespace SuitProtocol
 
         // OSF Animation.
         bool AnimationAvailable() { return SceneAPI() != nullptr; }
+        std::int32_t CurrentActorScene() override;
         std::uint64_t RegisterSceneEventCallback(OSF::API::OSFSceneEventCallback callback, void* context, std::int32_t sceneFilter,
             std::int32_t eventMask);
         std::int32_t StartTransition(const Request& request) override;
@@ -57,7 +62,7 @@ namespace SuitProtocol
         float SceneSpeed(std::int32_t handle) const override;
         bool SetSceneSpeed(std::int32_t handle, float speed) override;
         // A true result routes this actor's event to its protocol.
-        bool HandleHelmetSceneEvent(const OSF::API::OSFSceneEvent& event);
+        bool HandleHelmetSceneEvent(const OSF::API::OSFSceneEvent& event, bool& needsReconcile);
         void ResetHelmetSceneAppearance();
 
         // Bound actor state.
@@ -86,13 +91,18 @@ namespace SuitProtocol
             m_policyCadence.Invalidate();
         }
         bool HasEquippedHelmet() const { return ResolveEquippedHelmet(); }
+        bool HelmetPresentationExcluded() const override { return ResolveEquippedHelmet() && m_equippedStarbornSuit; }
         std::uint32_t EquippedHelmetForm() const;
         // Automatic motion plays only for helmets with a fitted profile.
         bool EquippedHelmetFitted() const;
+        bool StudioCanAlign() const;
+        bool StudioHipAvailable() const { return m_settings.helmetProxyEnabled && m_sceneGraphProxySupported; }
+        const HelmetModelFit* StudioCurrentFit() const { return ResolveEquippedModelFit(); }
+        void RefreshStudioAlignment();
 
         // Worn-helmet presentation through vanilla's own hide values.
         void RefreshHelmetPresentation();
-        void RefreshHelmetPresentation(double now, bool forceConditions);
+        std::optional<float> RefreshHelmetPresentation(double now, bool forceConditions);
         void MaintainHelmetPresentation();
         std::optional<bool> VanillaSealed() const { return m_vanillaSealed; }
         bool VisualSealed() const override { return m_vanillaSealed ? m_observedVisualSealed : m_lastVisualSealed; }
@@ -109,6 +119,7 @@ namespace SuitProtocol
         void TickProxyMaintenance(bool loading);
         // Releases the stow clone entirely; also the diagnostic "clear" command.
         void DestroyProxy();
+        void ResetProxyForLoad();
 
         void Notify(std::string_view message) override;
         void LogHelmetDiagnostics() const;
@@ -134,10 +145,11 @@ namespace SuitProtocol
         OSF::API::IOSFSceneAPI* SceneAPI(); // Null until OSF Animation is ready.
         const OSF::API::OSFEngineAPI* EngineAPI() const;
         std::int32_t StartActorScene(const char* scene);
-        void ApplySceneHelmetAppearance(RE::Actor* actor, std::int32_t sceneHandle);
+        void ApplySceneHelmetAppearance(RE::Actor* actor, std::int32_t sceneHandle, bool restoreIdentity = false);
         // A hide value, or nullopt when the read faulted because the engine was rebuilding its cache.
         std::optional<float> ReadHideActorValue(RE::Actor& actor, RE::ActorValueInfo& value) const;
         RE::TESObjectARMO* ResolveEquippedHelmet() const;
+        RE::TESObjectARMO* ResolveStandaloneHelmet() const;
         bool HasHelmetKeyword(const RE::TESObjectARMO& armor) const;
         RE::NiPointer<RE::NiAVObject> ResolveActorRoot() const;
 
@@ -162,6 +174,7 @@ namespace SuitProtocol
         bool DetachProxy();
         bool DetachProxyForRebind();
         void ClearProxyBinding();
+        void DiscardProxy();
         bool NoteProxyFailure(std::uint32_t helmetForm, bool loading);
         void ForgetProxyFailures();
         bool PublishPresentation(std::uint32_t snapshot);
@@ -189,6 +202,8 @@ namespace SuitProtocol
         RE::BGSKeyword* m_airlockInteriorKeyword{};
         RE::BGSConditionForm* m_breathableAtmosphereCondition{};
         RE::BGSKeyword* m_spacesuitHelmetKeyword{};
+        RE::BGSKeyword* m_spacesuitBodyKeyword{};
+        RE::BGSKeyword* m_starbornManufacturer{};
         RE::BGSKeyword* m_helmetKeyword{};
 
         HelmetPresentation m_presentation;
@@ -210,7 +225,11 @@ namespace SuitProtocol
         mutable std::uint32_t m_hideValueFaults{};
         // Engaged nullptr means a completed scan found no helmet.
         mutable std::optional<RE::TESObjectARMO*> m_equippedHelmet;
+        mutable bool m_equippedSuitContainer{};
+        mutable bool m_equippedStarbornSuit{};
         mutable std::optional<const HelmetModelFit*> m_equippedModelFit;
+        mutable HelmetModelFit m_authoredModelFit{};
+        mutable std::uint64_t m_fitRevision{};
         mutable bool m_equippedModelFitDisabled{};
         mutable bool m_equippedModelFemale{};
         bool m_samplingFrame{};

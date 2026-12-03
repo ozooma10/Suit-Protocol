@@ -44,6 +44,11 @@ namespace SuitProtocol
 
     std::span<const HelmetModelFit> HelmetModelFits() noexcept { return kHelmetModelFits; }
 
+    bool IsSuitContainerModel(std::string_view path) noexcept
+    {
+        return SamePath(path, "setdressing/spacesuitcontainer_black.nif");
+    }
+
     const HelmetModelFit* FindHelmetModelFit(std::string_view ground, std::string_view worn) noexcept
     {
         for (const auto& fit : kHelmetModelFits) {

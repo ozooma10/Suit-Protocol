@@ -1,14 +1,19 @@
 # Suit Protocol
 
 Suit Protocol animates a helmet between head, hand, and hip while the real helmet
-stays equipped. This unreleased mod uses OSF Animation scenes and OSF Settings. Built-in alignment covers 19 verified model pairs in third
-person. Targeted native-harness checks and captures are recorded in
+stays equipped. This unreleased mod uses OSF Animation scenes and OSF Settings. Third-person alignment includes 19 native model pairs and nine additional pairs shipped in the reviewed vanilla fit catalog. The [vanilla helmet review](docs/VANILLA_HELMET_FITS.md) lists the body-specific carry checks. Targeted native-harness checks and captures are recorded in
 [current status](docs/IMPLEMENTATION_STATUS.md), with their coverage and limits.
+
+Helmet removal plays one shared animation with 57 mesh-specific grip presets.
+Helmet Studio lets authors fit the hands at frame 62 and the carried helmet
+in hand or on the hip. One exported JSON supplies both fits for Automatic mode. See the
+[Helmet Studio author guide](docs/HELMET_GRIPS.md).
 
 ## Requirements
 
 - Starfield 1.16.244.0, matching SFSE, and Address Library.
 - OSF Animation 2.0.0+: Scene API 2.0, Engine Services API 1.0, and Persistence API 1.0.
+- Fitted removal grips require an OSF Animation build that exports `OSF_RegisterClipPoseV1`.
 - OSF Settings 1.1.2+ for the menu and native hotkeys.
 
 The `suitprotocol.route.helmet.*` identifiers are ordinary scene IDs.
@@ -70,11 +75,10 @@ preference, including across save/load.
   during the settle cancels the return entirely. Your toggle, confirmed
   exposure, and an actual area change all ignore the settle.
   An instant swap earns no settle, because there was no motion to undo.
-- Automatic motion supports 19 verified ground/worn model pairs, covering
-  49 surveyed base-game armor records. The native model selector resolves male
-  and female worn meshes before matching the measured pair. Explicit `profiles.json` entries
-  can also provide fitted placement. Mark I and other approximate fits remain
-  excluded from the built-in table. Other helmets use the vanilla instant swap.
+- The 19 native ground/worn model pairs cover 49 surveyed base-game armor records.
+  The shipped fit catalog adds nine reviewed pairs, including Mark I and helmets from official add-ons.
+  Automatic mode resolves the worn meshes for the actor’s body before selecting a fit.
+  Explicit `profiles.json` entries can also provide fitted placement. Other helmets use the vanilla instant swap.
 - The **Toggle helmet** hotkey is still an override. It countermands motion in
   progress, and your choice holds until vanilla makes a new decision after an
   area change. **Hold helmet briefly** remains a screenshot gesture.
@@ -96,7 +100,9 @@ weapon draw, loading, equipment changes and release end the held pose normally.
 
 ## Manual mode
 
-1. Enable the mod and dependencies in MO2 and start through SFSE. No ESM is needed.
+1. Enable the mod and dependencies in MO2 and start through SFSE.
+   Integrated Starborn suits use Starfield's own visibility in both modes.
+   Suit Protocol skips helmet removal, equipping, carrying and stowing while you wear one.
 2. In OSF Settings, choose **Suit Protocol**, set **Helmet control** to **Manual**,
    and bind **Toggle helmet**. Both hotkeys start unbound.
 3. Equip the vanilla Constellation helmet in a breathable area, holster your weapon,

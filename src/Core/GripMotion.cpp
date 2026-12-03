@@ -1,0 +1,366 @@
+#include "Core/GripMotion.h"
+#include <algorithm>
+#include <cmath>
+#include <numbers>
+#include <stdexcept>
+#include <unordered_map>
+namespace SuitProtocol::Grip
+{
+namespace
+{
+struct Vec
+{
+    double x{}, y{}, z{};
+    Vec operator+(Vec b) const
+    {
+        return {x + b.x, y + b.y, z + b.z};
+    }
+    Vec operator-(Vec b) const
+    {
+        return {x - b.x, y - b.y, z - b.z};
+    }
+    Vec operator*(double t) const
+    {
+        return {x * t, y * t, z * t};
+    }
+};
+double dot(Vec a, Vec b)
+{
+    return a.x * b.x + a.y * b.y + a.z * b.z;
+}
+Vec cross(Vec a, Vec b)
+{
+    return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x};
+}
+double length(Vec a)
+{
+    return std::sqrt(dot(a, a));
+}
+Vec unit(Vec a)
+{
+    const auto n = length(a);
+    if (n < 1e-10)
+        throw std::runtime_error("degenerate grip axis");
+    return a * (1 / n);
+}
+struct Q
+{
+    double w{1}, x{}, y{}, z{};
+    Q inverse() const
+    {
+        return {w, -x, -y, -z};
+    }
+    Q operator*(Q b) const
+    {
+        return {w * b.w - x * b.x - y * b.y - z * b.z, w * b.x + x * b.w + y * b.z - z * b.y,
+                w * b.y - x * b.z + y * b.w + z * b.x, w * b.z + x * b.y - y * b.x + z * b.w};
+    }
+    Vec operator*(Vec v) const
+    {
+        Vec u{x, y, z};
+        return v + cross(u, cross(u, v) + v * w) * 2;
+    }
+};
+Q normalized(Q q)
+{
+    const double n = std::sqrt(q.w * q.w + q.x * q.x + q.y * q.y + q.z * q.z);
+    return {q.w / n, q.x / n, q.y / n, q.z / n};
+}
+Q turn(Vec axis, double rad)
+{
+    if (std::abs(rad) < 1e-12)
+        return {};
+    auto v = unit(axis) * std::sin(rad * .5);
+    return {std::cos(rad * .5), v.x, v.y, v.z};
+}
+Q swing(Vec a, Vec b)
+{
+    a = unit(a);
+    b = unit(b);
+    auto v = cross(a, b);
+    return normalized({1 + std::clamp(dot(a, b), -1., 1.), v.x, v.y, v.z});
+}
+struct Pose
+{
+    Q q;
+    Vec p;
+    Pose operator*(Pose b) const
+    {
+        return {q * b.q, p + q * b.p};
+    }
+    Pose inverse() const
+    {
+        auto i = q.inverse();
+        return {i, i * (p * -1)};
+    }
+};
+Pose about(Q q, Vec pivot, Vec shift = {})
+{
+    return {q, pivot + shift - q * pivot};
+}
+constexpr double radians = std::numbers::pi / 180;
+constexpr std::array<const char *, 5> digits{"Thumb", "Index", "Middle", "Ring", "Pinky"};
+constexpr std::array<const char *, 2> sides{"leftHand", "rightHand"};
+double smooth(double x)
+{
+    x = std::clamp(x, 0., 1.);
+    return x * x * (3 - 2 * x);
+}
+
+// Shape-preserving cubic Hermite interpolation, including the one-sided endpoint slopes.
+class Curve
+{
+  public:
+    std::vector<double> x, y, m;
+    void finish()
+    {
+        const size_t n = x.size();
+        if (n < 2)
+            throw std::runtime_error("insufficient grip keys");
+        std::vector<double> h(n - 1), d(n - 1);
+        for (size_t i = 0; i + 1 < n; ++i)
+        {
+            h[i] = x[i + 1] - x[i];
+            if (h[i] <= 0)
+                throw std::runtime_error("unordered grip keys");
+            d[i] = (y[i + 1] - y[i]) / h[i];
+        }
+        m.assign(n, 0);
+        if (n == 2)
+        {
+            m[0] = m[1] = d[0];
+            return;
+        }
+        const auto end = [](double h0, double h1, double d0, double d1) {
+            const double v = ((2 * h0 + h1) * d0 - h0 * d1) / (h0 + h1);
+            if (v * d0 <= 0)
+                return 0.;
+            if (d0 * d1 <= 0 && std::abs(v) > 3 * std::abs(d0))
+                return 3 * d0;
+            return v;
+        };
+        m.front() = end(h[0], h[1], d[0], d[1]);
+        m.back() = end(h[n - 2], h[n - 3], d[n - 2], d[n - 3]);
+        for (size_t i = 1; i + 1 < n; ++i)
+            if (d[i - 1] * d[i] > 0)
+            {
+                const double a = 2 * h[i] + h[i - 1], b = h[i] + 2 * h[i - 1];
+                m[i] = (a + b) / (a / d[i - 1] + b / d[i]);
+            }
+    }
+    double at(double f) const
+    {
+        if (f <= x.front())
+            return y.front();
+        if (f >= x.back())
+            return y.back();
+        const auto i = static_cast<size_t>(std::upper_bound(x.begin(), x.end(), f) - x.begin() - 1);
+        const double h = x[i + 1] - x[i], t = (f - x[i]) / h, u = 1 - t;
+        return u * u * (1 + 2 * t) * y[i] + t * u * u * h * m[i] + t * t * (3 - 2 * t) * y[i + 1] -
+               t * t * u * h * m[i + 1];
+    }
+};
+using World = std::unordered_map<std::string, Pose>;
+void solveHand(const World &w, World &out, std::string side, const Hand &k)
+{
+    const auto bone = [&](std::string name) -> const Pose & { return w.at(side + name); };
+    auto wrist = bone("Wrist"), upper = bone("Biceps"), lower = bone("Forearm");
+    auto shoulder = upper.p, elbow = lower.p;
+    Vec along = unit((bone("Index").p + bone("Pinky").p) * .5 - wrist.p);
+    Vec width = bone("Index").p - bone("Pinky").p;
+    Vec normal = unit(cross(along, width));
+    if (dot(normal, w.at("C_Head").p - bone("Middle").p) < 0)
+        normal = normal * -1;
+    const auto across = cross(normal, along);
+    const auto axis = [&](size_t i) { return along * k[i] + across * k[i + 1] + normal * k[i + 2]; };
+    auto rv = axis(3);
+    auto delta = about(turn(rv, length(rv) * radians), wrist.p, axis(0) * .001);
+    auto target = delta * wrist;
+    double a = length(elbow - shoulder), b = length(wrist.p - elbow);
+    auto dir = unit(target.p - shoulder), old = unit(wrist.p - shoulder);
+    // Clamp an author's extreme nudge to reachable limb length.
+    double distance = std::clamp(length(target.p - shoulder), std::abs(a - b) + 1.e-5, a + b - 1.e-5);
+    target.p = shoulder + dir * distance;
+    delta.p = target.p - delta.q * wrist.p;
+    auto pole = unit(swing(old, dir) * ((elbow - shoulder) - old * dot(elbow - shoulder, old)));
+    double travel = (a * a - b * b + distance * distance) / (2 * distance);
+    auto e = shoulder + dir * travel + pole * std::sqrt(std::max(0., a * a - travel * travel));
+    out[side + "Biceps"] = {swing(elbow - shoulder, e - shoulder) * upper.q, shoulder};
+    out[side + "Forearm"] = {swing(wrist.p - elbow, target.p - e) * lower.q, e};
+    out[side + "Wrist"] = target;
+    out[side + "Cup"] = delta * bone("Cup");
+    for (size_t j = 0; j < digits.size(); ++j)
+    {
+        std::string finger = digits[j];
+        Pose d = delta;
+        for (size_t link = 0; link < 2; ++link)
+        {
+            auto suffix = link ? "1" : "";
+            const auto &joint = bone(finger + suffix);
+            auto segment = bone(finger + (link ? "2" : "1")).p - joint.p;
+            Q q = turn(cross(segment, normal), k[6 + j * 3 + link] * radians);
+            if (!link)
+                q = turn(normal, k[8 + j * 3] * radians) * q;
+            d = d * about(q, joint.p);
+            out[side + finger + suffix] = d * joint;
+        }
+    }
+}
+} // namespace
+const std::array<std::string, 21> &Channels()
+{
+    static const auto names = []() {
+        std::array<std::string, 21> a{"alongMm", "acrossMm", "inwardMm", "rollDegrees", "tiltDegrees", "twistDegrees"};
+        size_t i = 6;
+        for (auto d : digits)
+        {
+            std::string name = d;
+            name[0] = char(name[0] - 'A' + 'a');
+            for (auto suffix : {"CurlDegrees", "BendDegrees", "SpreadDegrees"})
+                a[i++] = name + suffix;
+        }
+        return a;
+    }();
+    return names;
+}
+Adjustment ReadAdjustment(const Json &file)
+{
+    Adjustment e;
+    for (size_t s = 0; s < 2; ++s)
+        if (file.contains(sides[s]))
+        {
+            const auto &hand = file.at(sides[s]);
+            if (!hand.is_object())
+                throw std::runtime_error("expected a hand object");
+            for (auto &[k, v] : hand.items())
+            {
+                if (k == "liftClearanceMm")
+                {
+                    double mm = v.get<double>();
+                    if (!std::isfinite(mm) || mm < 0 || mm > 100)
+                        throw std::runtime_error("liftClearanceMm must be between 0 and 100");
+                    e.liftClearanceMm[s] = mm;
+                    continue;
+                }
+                auto found = std::ranges::find(Channels(), k);
+                if (found == Channels().end() || !v.is_number())
+                    throw std::runtime_error("unknown or invalid hand offset: " + k);
+                const auto i = size_t(found - Channels().begin());
+                double n = v.get<double>();
+                if (!std::isfinite(n) || std::abs(n) > (i < 3 ? 100. : 90.))
+                    throw std::runtime_error("hand offset outside supported range: " + k);
+                e.hands[s][i] = n;
+            }
+        }
+    return e;
+}
+Json WriteAdjustment(const Adjustment &edit)
+{
+    Json j = Json::object();
+    for (size_t s = 0; s < 2; ++s)
+        if (edit.liftClearanceMm[s] != 0)
+            j[sides[s]]["liftClearanceMm"] = edit.liftClearanceMm[s];
+    for (size_t s = 0; s < 2; ++s)
+        for (size_t i = 0; i < 21; ++i)
+            if (edit.hands[s][i] != 0)
+                j[sides[s]][Channels()[i]] = edit.hands[s][i];
+    return j;
+}
+std::shared_ptr<const Motion> Prepare(const Json &lib, const std::string &id, const Adjustment &edit, bool female)
+{
+    const auto &preset = lib.at("presets").at(id);
+    const auto &clearance = female && preset.contains("femaleOutwardClearanceMm")
+                                ? preset.at("femaleOutwardClearanceMm") : preset.at("outwardClearanceMm");
+    std::array<std::array<Curve, 22>, 2> curves;
+    for (size_t s = 0; s < 2; ++s)
+    {
+        const char *side = s ? "R" : "L";
+        auto &c = curves[s];
+        for (const auto &key : preset.at("keys"))
+            for (size_t i = 0; i < 21; ++i)
+            {
+                c[i].x.push_back(key.at("frame"));
+                c[i].y.push_back(key.at(side).at(i));
+            }
+        for (const auto &key : clearance)
+        {
+            c[21].x.push_back(key.at("frame"));
+            c[21].y.push_back(key.at(side));
+        }
+        for (auto &curve : c)
+            curve.finish();
+    }
+    const auto names = lib.at("bones").get<std::vector<std::string>>();
+    const auto output = lib.at("output").get<std::array<std::string, 27>>();
+    const auto parents = lib.at("outputParents").get<std::array<std::string, 27>>();
+    auto motion = std::make_shared<Motion>();
+    for (const auto &row : lib.at("reference"))
+    {
+        const double f = 49. + motion->frames.size();
+        const double weight = smooth((f - 49) / 10) * smooth((87 - f) / 14);
+        World w;
+        for (size_t i = 0; i < names.size(); ++i)
+        {
+            auto v = row.at(i).get<std::array<double, 7>>();
+            w[names[i]] = {normalized({v[0], v[1], v[2], v[3]}), {v[4], v[5], v[6]}};
+        }
+        auto out = w;
+        for (size_t s = 0; s < 2; ++s)
+        {
+            Hand key;
+            for (size_t i = 0; i < 21; ++i)
+                key[i] = curves[s][i].at(f) + weight * edit.hands[s][i];
+            key[2] -= curves[s][21].at(f) + edit.liftClearanceMm[s] * smooth((f - 62) / 5) * smooth((87 - f) / 9);
+            solveHand(w, out, s ? "R_" : "L_", key);
+        }
+        auto &frame = motion->frames.emplace_back();
+        for (size_t i = 0; i < output.size(); ++i)
+        {
+            const auto p = out.at(parents[i]).inverse() * out.at(output[i]);
+            auto q = normalized(p.q);
+            frame[i] = {{q.w, q.x, q.y, q.z}, {p.p.x, p.p.y, p.p.z}};
+        }
+    }
+    if (motion->frames.size() != 39)
+        throw std::runtime_error("unexpected grip reference frame count");
+    return motion;
+}
+void Motion::Apply(float seconds, float *const *slots, unsigned count) const noexcept
+{
+    const double at = double(seconds) * 30 - 49;
+    if (count != 27 || !slots || !std::isfinite(at) || at < 0 || at > 38 || frames.size() != 39 ||
+        std::any_of(slots, slots + count, [](const float *slot) { return !slot; }))
+        return;
+    const size_t i = static_cast<size_t>(at), j = std::min(i + 1, frames.size() - 1);
+    const double t = at - i;
+    for (unsigned n = 0; n < count; ++n)
+    {
+        auto *m = slots[n];
+        if (!m)
+            continue;
+        const auto &a = frames[i][n];
+        const auto &b = frames[j][n];
+        const auto &u = a.rotation;
+        const auto &v = b.rotation;
+        double d = 0;
+        for (size_t k = 0; k < 4; ++k)
+            d += u[k] * v[k];
+        const double h = d < 0 ? -t : t;
+        auto q = normalized({u[0] * (1 - t) + v[0] * h, u[1] * (1 - t) + v[1] * h, u[2] * (1 - t) + v[2] * h,
+                             u[3] * (1 - t) + v[3] * h});
+        auto [w, x, y, z] = q;
+        m[0] = float(1 - 2 * (y * y + z * z));
+        m[1] = float(2 * (x * y + w * z));
+        m[2] = float(2 * (x * z - w * y));
+        m[4] = float(2 * (x * y - w * z));
+        m[5] = float(1 - 2 * (x * x + z * z));
+        m[6] = float(2 * (y * z + w * x));
+        m[8] = float(2 * (x * z + w * y));
+        m[9] = float(2 * (y * z - w * x));
+        m[10] = float(1 - 2 * (x * x + y * y));
+        if (n == 26)
+            for (size_t k = 0; k < 3; ++k)
+                m[12 + k] = float((1 - t) * a.position[k] + t * b.position[k]);
+    }
+}
+} // namespace SuitProtocol::Grip

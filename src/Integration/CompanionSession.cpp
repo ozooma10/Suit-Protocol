@@ -180,14 +180,15 @@ namespace SuitProtocol
     void CompanionSession::EquipmentChanged()
     {
         m_runtime.InvalidateEquippedHelmet();
+        m_needsReconcile = true;
+        if (!m_runtime.ActorLoaded()) return;
         m_protocol.Interrupt(InterruptReason::EquipmentChanged);
         m_runtime.DestroyProxy();
-        m_needsReconcile = true;
     }
 
     void CompanionSession::OnSceneEvent(const OSF::API::OSFSceneEvent& event)
     {
-        if (m_cleanup.Requested() || m_needsReconcile || !m_runtime.HandleHelmetSceneEvent(event)) return;
+        if (m_cleanup.Requested() || m_needsReconcile || !m_runtime.HandleHelmetSceneEvent(event, m_needsReconcile)) return;
         if (event.eventType == OSF::API::SceneEventType::kCue) m_protocol.OnCue(event.sceneHandle, event.cue ? event.cue : "");
         else if (event.eventType == OSF::API::SceneEventType::kSceneEnd) m_protocol.OnSceneEnd(event.sceneHandle, event.result == 0);
     }
@@ -213,11 +214,12 @@ namespace SuitProtocol
     void CompanionSession::Dump() const
     {
         const auto status = m_protocol.GetStatus();
-        const auto* actor = m_runtime.GetActor();
+        const bool loaded = m_runtime.ActorLoaded();
+        const auto* actor = loaded ? m_runtime.GetActor() : nullptr;
         REX::INFO("[Companion {:08X}] phase={} desired={} scene={} hold={} loaded={} fitted={} reconcile={} releasing={} automatic={} cell={:08X} fallbacks={} holdingHelmet={} dialogueHeld={}",
             ActorFormID(), static_cast<int>(status.phase), static_cast<int>(status.desired), status.sceneHandle,
-            status.helmetHoldSceneHandle, m_runtime.ActorLoaded(), m_runtime.EquippedHelmetFitted(), m_needsReconcile, m_cleanup.Requested(), m_automatic,
+            status.helmetHoldSceneHandle, loaded, loaded && m_runtime.EquippedHelmetFitted(), m_needsReconcile, m_cleanup.Requested(), m_automatic,
             actor && actor->parentCell ? actor->parentCell->formID : 0, status.automaticFallbacks, status.holdingHelmet, status.dialogueHeld);
-        m_runtime.LogHelmetDiagnostics();
+        if (loaded) m_runtime.LogHelmetDiagnostics();
     }
 }

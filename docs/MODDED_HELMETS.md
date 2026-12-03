@@ -12,6 +12,9 @@ does not change finger grips, animation clearance, first-person presentation or
 the rules for automatic helmet visibility. Equipped items must still be detected
 as helmets by the existing runtime (normally their vanilla helmet keywords).
 
+To fit a carried model visually and ship it with the hand grip in one JSON, follow the
+[Helmet Studio author guide](HELMET_GRIPS.md).
+
 ## Generate corrections
 
 Requires Python 3.10+, NumPy, SciPy, and a working `MeshConverter.py` with its matching

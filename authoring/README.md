@@ -285,6 +285,45 @@ see [comparison and reproduction](../docs/archive/HELMET_AUDIO_COMPARISON.md).
 
 ## Experiments
 
+### Constellation removal grip
+
+`constellation-unequip-grip.json` records each palm's pose in helmet space at
+the frame 63 handoff, its wrist-relative pose and the sampled glove vertices.
+Frame 62 is the matching inspection frame with the helmet still worn. Both
+transforms use metres and WXYZ quaternions. The roll, tilt and shift values
+define the first wrist fit. `surfaceContact` then adjusts each wrist and
+the base and middle joints of each finger against the shell. Its outward
+clearance keys give each hand room to pass the raised details between contact
+poses. `lastWornHelmetFromPalm` records the resulting frame 62 palm targets.
+
+Run `python authoring/bake_constellation_grip.py --rig PATH_TO_HUMAN_SKELETON_RIG`
+to rebuild the AF under `build/constellation-grip`. The recipe includes
+the source and baked SHA-256 hashes. This AF is a reference for comparing
+the shared gameplay clip against the approved Constellation motion.
+
+### Helmet Studio grip catalog
+
+[`helmet-grips/index.json`](helmet-grips/index.json) indexes the 56 other
+loadouts in the inspection save by armor form, worn mesh (in the linked
+recipe), and shared editor IDs. Each recipe contains both anatomical palms'
+transforms at the last worn frame (62) and handoff (63), along with the
+wrist and finger animation keys, clearance keys, geometry hashes, and
+reviewed clip hash. Translations are in metres and rotations use WXYZ
+quaternions. Use each recipe's `basis` when interpreting `helmetFromPalm`.
+The catalog uses the same male reference glove and palm patches as the
+Constellation calibration.
+
+Run `python authoring/bake_helmet_grips.py --rig PATH_TO_HUMAN_SKELETON_RIG`
+to reproduce the 56 studio AFs in `build/helmet-grips/HelmetReview`.
+Append `--id h35` to rebuild only Mark I. Each output is checked against its
+reviewed SHA-256. Apparel, integrated suits, and NPC gear use studio shell
+mounts for the frame-62 comparison. The Monster Costume recipe preserves
+the failed candidate for inspection. These bakes serve as comparison references.
+Gameplay and the live studio use the shared clip and the generated grip
+library. See the [Helmet Studio author guide](../docs/HELMET_GRIPS.md).
+
+### Face clearance
+
 The face-clearance experiments (2026-10-27 first pass, rejected second pass and
 the rejected 2026-10-28 small-adjustment retry), their reproduction commands and
 measurements are documented in

@@ -79,6 +79,15 @@ def build(document):
         return scene
 
     scenes += [heller(base['stowed_to_head']),heller(base['held_to_head'])]
+    for name in ('head_to_stowed', 'head_to_held'):
+        scene = copy.deepcopy(base[name])
+        scene['id'] += '.constellation'
+        scene['name'] += ' - Constellation grip'
+        contact = scene['stages'][0]['clips'][0]
+        if contact['file'] != FILES + 'helmet_head_to_held.af':
+            raise ValueError('Removal contact must be the first clip')
+        # Retain the published scene IDs. All removals sample the same clip.
+        scenes.append(scene)
     return write_routes(document, scenes)
 
 

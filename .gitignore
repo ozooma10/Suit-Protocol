@@ -9,6 +9,7 @@ vsxmake*/
 *.VC.opendb
 
 *.pex
+!/test/game/helmet-studio/room/Scripts/SPHelmetView.pex
 release
 packaging/out/
 
