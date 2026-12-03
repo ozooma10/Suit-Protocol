@@ -237,13 +237,14 @@ Runner source snapshots now use the attempt timestamp in their filename.
 and populated-interior windows in a private `Test-Companion.ps1` session.
 `-CandidateData <repo>/dist` stages current content in that owned test mod while
 retaining the installed tuned profile. `tools/Summarize-Performance.py` extracts
-inclusive totals and individual zones without adding nested work together.
+inclusive totals, individual zones and the helmet and follower sampling counts.
 With `suit_test_hooks=y`, the existing profiler also records fixed-storage latency
 histograms (percentile upper bounds), native condition/identity/companion detail,
 lock waits, command batch sizes and departure scan/base-acquisition counts.
 These additions are absent with the required production configuration `n`.
-See [the measured performance pass](archive/PERFORMANCE_OPTIMIZATION.md) for evidence,
-measurement boundaries and deployment identities.
+The [December companion and helmet profile](archive/FOLLOWER_AND_HELMET_PROFILE.md)
+and the [October performance pass](archive/PERFORMANCE_OPTIMIZATION.md) record
+the measured workloads and build identities.
 
 `DebugDumpPerf` also reports `departureScan` and `ownedRigSync` detail zones.
 Measure these in a large interior and during handoff settling before adding
