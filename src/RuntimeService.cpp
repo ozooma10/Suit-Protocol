@@ -303,8 +303,8 @@ namespace SuitProtocol
         FrameSample sample{ .loading = m_runtime->IsLoading() };
         if (sample.loading) return sample;
         m_runtime->RefreshHelmetPresentation();
-        sample.identityChanged = m_runtime->ReadEnvironmentIdentity() != m_evidence.Identity();
-        if (!sample.identityChanged && m_environmentProbeCountdown > 0) {
+        // A full probe reads the cell, location and ship itself.
+        if (m_environmentProbeCountdown > 0 && m_runtime->ReadEnvironmentIdentity() == m_evidence.Identity()) {
             --m_environmentProbeCountdown;
             return sample;
         }
@@ -847,17 +847,20 @@ namespace SuitProtocol
         if (!cell || !cell->IsInterior()) return {};
         FrameProfiler::Scope scope{ PerfZone::DepartureScan };
         DepartureSighting nearest{}, current{};
+        const auto origin = player->data.location;
         std::uint64_t references{}, bases{};
         Util::ForEachLoadedCellReference(cell, [&](const RE::NiPointer<RE::TESObjectREFR>& door) {
-            ++references;
+            if constexpr (kTestHooks) ++references;
             // Most references in a populated interior cannot be nominated.
             // Reject them before GetBaseObject's owning NiPointer copy (and
             // its atomic refcount traffic). Keep nearby bases retained, and
             // re-read every reference on every scan: doors can move/unlock.
             if (door->parentCell != cell) return RE::BSContainer::ForEachResult::kContinue;
-            const auto squared = player->data.location.GetSquaredDistance(door->data.location);
+            const auto& location = door->data.location;
+            const std::array offset{ location.x - origin.x, location.y - origin.y, location.z - origin.z };
+            const float squared = offset[0] * offset[0] + offset[1] * offset[1] + offset[2] * offset[2];
             if (!(squared <= kNominationMetres * kNominationMetres)) return RE::BSContainer::ForEachResult::kContinue;
-            ++bases;
+            if constexpr (kTestHooks) ++bases;
             const auto base = door->GetBaseObject();
             if (!base || !base->Is(RE::FormType::kDOOR) || door->IsDeleted() || door->IsDisabled())
                 return RE::BSContainer::ForEachResult::kContinue;
@@ -865,13 +868,12 @@ namespace SuitProtocol
             if (!extras || !extras->HasType(RE::ExtraDataType::kTeleport)) return RE::BSContainer::ForEachResult::kContinue;
             const auto* lock = extras->GetByType<RE::ExtraLock>();
             if (lock && lock->lock && lock->lock->IsLocked()) return RE::BSContainer::ForEachResult::kContinue;
-            const auto offset = door->data.location - player->data.location;
-            const DepartureSighting candidate{ door->formID, std::sqrt(squared), { offset.x, offset.y, offset.z } };
+            const DepartureSighting candidate{ door->formID, std::sqrt(squared), offset };
             if (!nearest.door || candidate.metres < nearest.metres) nearest = candidate;
             if (candidate.door == m_departure.Door()) current = candidate;
             return RE::BSContainer::ForEachResult::kContinue;
         });
-        FrameProfiler::Get().CountDepartureScan(references, bases);
+        if constexpr (kTestHooks) FrameProfiler::Get().CountDepartureScan(references, bases);
         // Avoid switching back and forth between adjacent doors at equal range.
         return current.door && current.metres <= nearest.metres + 0.5F ? current : nearest;
     }
@@ -1107,8 +1109,7 @@ namespace SuitProtocol
         try {
             std::scoped_lock lock{ self.m_protocolLock };
             if (self.m_worldResetPending.load(std::memory_order_acquire) || EngineMutationBlocked()) return;
-            if (self.m_protocol && !self.m_needsReconcile && self.m_runtime->AcceptsSceneEvent(*event)) {
-                self.m_runtime->OnHelmetSceneEvent(*event);
+            if (self.m_protocol && !self.m_needsReconcile && self.m_runtime->HandleHelmetSceneEvent(*event)) {
                 if (event->eventType == OSF::API::SceneEventType::kCue) self.m_protocol->OnCue(event->sceneHandle, event->cue ? event->cue : "");
                 else if (event->eventType == OSF::API::SceneEventType::kSceneEnd) {
                     self.m_protocol->OnSceneEnd(event->sceneHandle, self.m_testHooks.SceneSucceeded(event->sceneHandle, event->result));

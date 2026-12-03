@@ -181,8 +181,7 @@ namespace SuitProtocol
 
     void CompanionSession::OnSceneEvent(const OSF::API::OSFSceneEvent& event)
     {
-        if (m_cleanup.Requested() || m_needsReconcile || !m_runtime.AcceptsSceneEvent(event)) return;
-        m_runtime.OnHelmetSceneEvent(event);
+        if (m_cleanup.Requested() || m_needsReconcile || !m_runtime.HandleHelmetSceneEvent(event)) return;
         if (event.eventType == OSF::API::SceneEventType::kCue) m_protocol.OnCue(event.sceneHandle, event.cue ? event.cue : "");
         else if (event.eventType == OSF::API::SceneEventType::kSceneEnd) m_protocol.OnSceneEnd(event.sceneHandle, event.result == 0);
     }

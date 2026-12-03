@@ -34,7 +34,6 @@ namespace SuitProtocol
         // The player uses its normal singleton across world replacement.
         RE::Actor* GetActor() const;
         std::uint32_t ActorFormID() const;
-        bool AcceptsSceneEvent(const OSF::API::OSFSceneEvent& event) const;
         bool ReleasePresentation();
         void BeginPresentationRelease() { m_releasingPresentation = true; }
         bool CompanionPresentationAllowed() const { return m_companionSuitAllowed && !m_suitOverrideChanged; }
@@ -56,7 +55,8 @@ namespace SuitProtocol
         void StopTransition(std::int32_t handle) override;
         float SceneSpeed(std::int32_t handle) const override;
         bool SetSceneSpeed(std::int32_t handle, float speed) override;
-        void OnHelmetSceneEvent(const OSF::API::OSFSceneEvent& event);
+        // A true result routes this actor's event to its protocol.
+        bool HandleHelmetSceneEvent(const OSF::API::OSFSceneEvent& event);
         void ResetHelmetSceneAppearance();
 
         // Bound actor state.
@@ -125,6 +125,7 @@ namespace SuitProtocol
         OSF::API::IOSFSceneAPI* SceneAPI(); // Null until OSF Animation is ready.
         const OSF::API::OSFEngineAPI* EngineAPI() const;
         std::int32_t StartActorScene(const char* scene);
+        void ApplySceneHelmetAppearance(RE::Actor* actor, std::int32_t sceneHandle);
         // A hide value, or nullopt when the read faulted because the engine was rebuilding its cache.
         std::optional<float> ReadHideActorValue(RE::Actor& actor, RE::ActorValueInfo& value) const;
         RE::TESObjectARMO* ResolveEquippedHelmet() const;

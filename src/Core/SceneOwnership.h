@@ -12,10 +12,10 @@ namespace SuitProtocol
         void EndStart(std::int32_t handle) { m_starting = false; m_handle = handle; }
         void Reset() { m_starting = false; m_handle = 0; }
         bool Owns(std::int32_t handle) const { return handle != 0 && handle == m_handle; }
-        bool Accepts(std::int32_t handle, bool actorMatches, std::int32_t actorScene) const
+        bool Accepts(std::int32_t handle, bool actorMatches, auto&& sceneForActor) const
         {
             return handle != 0 && actorMatches &&
-                (handle == m_handle || (m_starting && handle == actorScene));
+                (handle == m_handle || (m_starting && handle == sceneForActor()));
         }
     private:
         bool m_starting{};

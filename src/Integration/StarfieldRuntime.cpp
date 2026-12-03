@@ -280,13 +280,6 @@ namespace SuitProtocol
         return m_actor ? m_actor->formID : 0x14;
     }
 
-    bool StarfieldRuntime::AcceptsSceneEvent(const OSF::API::OSFSceneEvent& event) const
-    {
-        auto* actor = GetActor();
-        return actor && m_sceneOwnership.Accepts(event.sceneHandle, !event.actor || event.actor == actor,
-            m_osf ? m_osf->GetSceneForActor(actor) : 0);
-    }
-
     bool StarfieldRuntime::ReleasePresentation()
     {
         if (EngineMutationBlocked()) return false;
@@ -470,20 +463,25 @@ namespace SuitProtocol
         m_appearanceSceneProp.reset();
     }
 
-    void StarfieldRuntime::OnHelmetSceneEvent(const OSF::API::OSFSceneEvent& event)
+    bool StarfieldRuntime::HandleHelmetSceneEvent(const OSF::API::OSFSceneEvent& event)
     {
-        if (!AcceptsSceneEvent(event)) return;
+        auto* actor = GetActor();
+        if (!actor || !m_sceneOwnership.Accepts(event.sceneHandle, !event.actor || event.actor == actor,
+            [&] { return m_osf ? m_osf->GetSceneForActor(actor) : 0; })) return false;
         m_frameRoot.reset(); // Native scene work may rebuild apparel synchronously.
         if (event.eventType == OSF::API::SceneEventType::kSceneEnd) {
             ResetHelmetSceneAppearance();
-            return;
+        } else if (event.eventType == OSF::API::SceneEventType::kCue && event.cue &&
+            std::string_view{ event.cue } == "suitprotocol.helmet.apply_appearance") {
+            ApplySceneHelmetAppearance(actor, event.sceneHandle);
         }
-        if (event.eventType != OSF::API::SceneEventType::kCue || !event.cue) return;
-        const std::string_view cue{ event.cue };
-        if (cue != "suitprotocol.helmet.apply_appearance") return;
-        auto* actor = GetActor();
+        return true;
+    }
+
+    void StarfieldRuntime::ApplySceneHelmetAppearance(RE::Actor* actor, std::int32_t sceneHandle)
+    {
         const auto* fit = ResolveEquippedModelFit();
-        if (!actor || !m_osf || m_osf->GetSceneForActor(actor) != event.sceneHandle || !fit || EngineMutationBlocked()) return;
+        if (!fit || EngineMutationBlocked() || !m_osf || m_osf->GetSceneForActor(actor) != sceneHandle) return;
         const auto root = ResolveActorRoot();
         auto* carrier = root ? root->GetObjectByName(RE::BSFixedString("R_AnimObject1")) : nullptr;
         std::vector<RE::NiPointer<RE::NiAVObject>> objects;
@@ -503,7 +501,7 @@ namespace SuitProtocol
         if (!OSF::RE::UpdateOwnedVisual(prop.get(), root.get(), &error)) {
             REX::WARN("[HelmetFit] scene prop update failed: {}", error);
         } else {
-            REX::INFO("[HelmetFit] scene {:#010x} applied {} actor={:08X}", event.sceneHandle, fit->id, actor->formID);
+            REX::INFO("[HelmetFit] scene {:#010x} applied {} actor={:08X}", sceneHandle, fit->id, actor->formID);
         }
         // Material swaps mutate the clone once; a reattach only needs the fit.
         if (prop.get() != m_appearanceSceneProp.get() &&

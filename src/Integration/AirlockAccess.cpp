@@ -30,13 +30,14 @@ namespace SuitProtocol::AirlockAccess
             std::uint32_t nearest{};
             float best = kActivationSearchMetres;
             Util::ForEachLoadedCellReference(cell, [&](const RE::NiPointer<RE::TESObjectREFR>& reference) {
+                // Acquiring the base touches its reference count. Only references
+                // close enough to replace the current chamber need that lookup.
+                const float metres = Distance(*reference, player);
+                if (!(metres <= best)) return RE::BSContainer::ForEachResult::kContinue;
                 const auto base = reference->GetBaseObject();
                 if (base && base->formID == kChamberTrigger && !reference->IsDeleted()) {
-                    const float metres = Distance(*reference, player);
-                    if (metres <= best) {
-                        best = metres;
-                        nearest = reference->formID;
-                    }
+                    best = metres;
+                    nearest = reference->formID;
                 }
                 return RE::BSContainer::ForEachResult::kContinue;
             });

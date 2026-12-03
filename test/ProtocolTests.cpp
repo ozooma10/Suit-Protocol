@@ -4049,10 +4049,17 @@ namespace
         SceneOwnership playerScene, companionScene;
         player.Reconcile(TargetState::Sealed);
         companion.Reconcile(TargetState::Sealed);
+        unsigned actorSceneLookups{};
+        const auto accepts = [&](const SceneOwnership& scene, std::int32_t handle, bool actorMatches, std::int32_t current) {
+            return scene.Accepts(handle, actorMatches, [&] {
+                ++actorSceneLookups;
+                return current;
+            });
+        };
         const auto cue = [&](std::int32_t handle, std::string_view value, std::int32_t currentPlayer, std::int32_t currentCompanion) {
             // Actor-less lifecycle cues still route only by owned scene identity.
-            if (playerScene.Accepts(handle, true, currentPlayer)) player.OnCue(handle, value);
-            if (companionScene.Accepts(handle, true, currentCompanion)) companion.OnCue(handle, value);
+            if (accepts(playerScene, handle, true, currentPlayer)) player.OnCue(handle, value);
+            if (accepts(companionScene, handle, true, currentCompanion)) companion.OnCue(handle, value);
         };
         playerRuntime.onStart = [&](std::int32_t handle) {
             playerScene.BeginStart();
@@ -4071,31 +4078,36 @@ namespace
         companion.Submit(unseal);
         companion.Tick(Ctx(1.0));
         CHECK(companionRuntime.hairFade == 0);
+        CHECK(actorSceneLookups == 2); // One lookup per actor's synchronous start cue.
         cue(100, "suitprotocol.transition.commit", 100, 200);
         cue(100, "suitprotocol.stow.handoff", 100, 200);
         CHECK(!playerRuntime.visualSealed && companionRuntime.visualSealed);
         CHECK(playerRuntime.stowedHelmetVisible && !companionRuntime.stowedHelmetVisible);
-        CHECK(!playerScene.Accepts(100, false, 100));
+        CHECK(!accepts(playerScene, 100, false, 100));
         companion.Interrupt(InterruptReason::EquipmentChanged);
         CHECK(companionRuntime.visualSealed && companionRuntime.hairFade == 1);
         CHECK(player.GetStatus().active && playerRuntime.hairFade == 0);
         player.OnSceneEnd(100, true);
         playerScene.Reset();
         CHECK(!player.GetStatus().active && playerRuntime.stowedHelmetVisible && playerRuntime.hairFade == 1);
-        CHECK(!playerScene.Accepts(100, true, 100));
+        CHECK(!accepts(playerScene, 100, true, 100));
         companion.ResetForLoad();
         companionScene.Reset();
         cue(200, "suitprotocol.helmet.hide_head", 0, 0);
         CHECK(companionRuntime.visualSealed);
-        CHECK(!playerScene.Accepts(0, true, 0));
+        CHECK(!accepts(playerScene, 0, true, 0));
+        CHECK(actorSceneLookups == 2); // Owned, unrelated and late cues use the stored handle.
         // A previous scene's late end cannot clear ownership during a new start.
         playerScene.EndStart(100);
         playerScene.BeginStart();
-        CHECK(!playerScene.Accepts(100, true, 101));
-        CHECK(playerScene.Accepts(101, true, 101));
-        CHECK(!playerScene.Accepts(101, false, 101));
+        CHECK(!accepts(playerScene, 100, true, 101));
+        CHECK(accepts(playerScene, 101, true, 101));
+        CHECK(!accepts(playerScene, 101, false, 101));
+        CHECK(!accepts(playerScene, 0, true, 0));
+        CHECK(actorSceneLookups == 4);
         playerScene.EndStart(101);
-        CHECK(playerScene.Accepts(101, true, 0)); // End callbacks can follow roster removal.
+        CHECK(accepts(playerScene, 101, true, 0)); // End callbacks can follow roster removal.
+        CHECK(actorSceneLookups == 4);
     }
 
     // Notifications are the only uppercase FakeRuntime events. Automatic
