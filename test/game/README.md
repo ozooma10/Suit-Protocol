@@ -27,8 +27,11 @@ still require live qualification.
 For repeatable profiling, start a fresh private companion fixture with
 `-Automatic -CockpitCandidate -CandidateDll <DLL> -CandidateData <repo>/dist`,
 then run `Run-Performance.ps1 -Label <label>` (20-second idle windows, three
-two-actor cycles). Both production and private test-hook DLLs can be measured;
-additional distributions and counts require the latter. Keep configuration,
+two-actor cycles). For a before/after comparison, pass the matching DLL and
+data directory from each build. The fixture uses the supplied compiled gameplay
+scripts and records their hashes. Production performance dumps include helmet
+policy reads, native follower reads and accepted follower change notifications.
+Test-hook builds also report latency distributions. Keep configuration,
 content, scene, resolution and warm-up matched; scene calls and native state
 must actually complete. See [performance evidence](../../docs/archive/PERFORMANCE_OPTIMIZATION.md).
 

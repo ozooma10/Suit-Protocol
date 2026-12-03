@@ -121,13 +121,30 @@ try {
                 }
             }
             $candidateFiles = @(@{path=$dll;sha256=(Get-FileHash -LiteralPath $dll).Hash})
+            $sourceScripts = Join-Path $repo 'dist/Scripts/Source'
+            if ($CandidateData -and (Test-Path -LiteralPath (Join-Path $dataRoot 'Scripts/Source/SuitProtocolNative.psc'))) {
+                $sourceScripts = Join-Path $dataRoot 'Scripts/Source'
+            }
+            if ($Automatic -and $CandidateData) {
+                $candidateScripts += 'SuitProtocolFollowers'
+                if ((Test-Path -LiteralPath (Join-Path $dataRoot 'Scripts/SuitProtocolFollowerEvents.pex')) -or
+                    (Test-Path -LiteralPath (Join-Path $dataRoot 'Scripts/Source/SuitProtocolFollowerEvents.psc'))) {
+                    $candidateScripts += 'SuitProtocolFollowerEvents'
+                }
+            }
             foreach ($name in @($fixtureScripts + $candidateScripts | Select-Object -Unique)) {
-                $sourceDir = if ($name -in $candidateScripts) { 'dist/Scripts/Source' } else { 'test/game' }
-                & $compiler ($name+'.psc') "-i=$(Join-Path $repo $sourceDir);$(Join-Path $repo 'dist/Scripts/Source');$imports" "-o=$scripts" "-f=$imports/Starfield_Papyrus_Flags.flg"
-                if ($LASTEXITCODE) { throw "Private fixture Papyrus compile failed: $name" }
-                Copy-Item -LiteralPath (Join-Path $repo ($sourceDir+'/'+$name+'.psc')) -Destination $script:Run.path
-                if ($name -in $candidateScripts) {
-                    $pex = Join-Path $scripts ($name+'.pex')
+                $candidateScript = $name -in $candidateScripts
+                $sourceDir = if ($candidateScript) { $sourceScripts } else { Join-Path $repo 'test/game' }
+                $source = Join-Path $sourceDir ($name+'.psc')
+                $pex = Join-Path $scripts ($name+'.pex')
+                # Measure the supplied binary payload, including scripts compiled for an older DLL.
+                $supplied = $candidateScript -and $CandidateData -and (Test-Path -LiteralPath (Join-Path $dataRoot "Scripts/$name.pex") -PathType Leaf)
+                if (!$supplied) {
+                    & $compiler ($name+'.psc') "-i=$sourceDir;$sourceScripts;$imports" "-o=$scripts" "-f=$imports/Starfield_Papyrus_Flags.flg"
+                    if ($LASTEXITCODE) { throw "Private fixture Papyrus compile failed: $name" }
+                }
+                if (Test-Path -LiteralPath $source) { Copy-Item -LiteralPath $source -Destination $script:Run.path }
+                if ($candidateScript) {
                     Copy-Item -LiteralPath $pex -Destination $script:Run.path
                     $candidateFiles += @{path=$pex;sha256=(Get-FileHash -LiteralPath $pex).Hash}
                 }
