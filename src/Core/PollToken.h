@@ -10,6 +10,8 @@ namespace SuitProtocol
     class PollToken
     {
     public:
+        PollToken() = default;
+        explicit PollToken(std::int32_t previous) : m_sequence(previous) {}
         std::int32_t Next() { return m_sequence = m_sequence == 0x7FFFFFFF ? 1 : m_sequence + 1; }
         std::optional<std::int32_t> Poll(double now, double timeout, double interval)
         {

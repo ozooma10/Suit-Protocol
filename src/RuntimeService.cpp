@@ -21,11 +21,6 @@ namespace SuitProtocol
 {
     namespace
     {
-        // Decompression matters most while the helmet is open. Poll that state
-        // aggressively while retaining the cheaper sealed cadence.
-        constexpr std::uint16_t kUnsealedEnvironmentProbePollFrames{ 3 };
-        constexpr std::uint16_t kSealedEnvironmentProbePollFrames{ 15 };
-
         double NowSeconds()
         {
             return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
@@ -61,6 +56,10 @@ namespace SuitProtocol
         };
     }
 
+    RuntimeService::RuntimeService() :
+        m_followerWatch(static_cast<std::int32_t>(std::chrono::steady_clock::now().time_since_epoch().count() & 0x7FFFFFFF))
+    {}
+
     RuntimeService& RuntimeService::Get()
     {
         // Settings and Animation callbacks retain this process-lifetime service.
@@ -90,6 +89,7 @@ namespace SuitProtocol
         m_engineEventToken = engine->Subscribe([](OSF::API::EngineEvent event, void* context) {
             if (event != OSF::API::EngineEvent::WorldReset) return;
             auto& self = *static_cast<RuntimeService*>(context);
+            self.m_followerWatchToken.store(0, std::memory_order_release);
             self.m_environmentReportsAccepted.store(false, std::memory_order_release);
             self.m_commandEpoch.fetch_add(1, std::memory_order_acq_rel);
             self.m_worldResetPending.store(true, std::memory_order_release);
@@ -195,18 +195,25 @@ namespace SuitProtocol
         }
         const bool animationAvailable = animationReady && m_sceneEventToken;
 
-        const auto sample = SampleFrame();
-        const bool loading = sample.loading;
+        const bool loading = m_runtime->IsLoading();
         m_environmentReportsAccepted.store(!loading, std::memory_order_release);
-        TrackLifecycle(loading);
-        const auto commandEpoch = m_commandEpoch.load(std::memory_order_acquire);
 
         std::unique_lock lock{ m_protocolLock, std::defer_lock };
         {
             FrameProfiler::TestScope wait{ PerfZone::ProtocolLockWait };
             lock.lock();
         }
+        TrackLifecycle(loading);
+        const auto commandEpoch = m_commandEpoch.load(std::memory_order_acquire);
         if (m_worldResetPending.exchange(false, std::memory_order_acq_rel)) ResetWorld();
+        std::optional<EnvironmentProbe> probe;
+        if (!loading) {
+            const bool motion = HelmetPolicyCadence::NeedsFreshPolicy(m_protocol->GetStatus()) ||
+                m_anticipatingDeparture || m_departure.Armed() || m_airlock.Active(nowSeconds);
+            const auto sampling = m_needsReconcile || !m_evidence.HaveProbe() ? EnvironmentSampling::Immediate :
+                motion ? EnvironmentSampling::Motion : EnvironmentSampling::Idle;
+            probe = m_runtime->ProbeEnvironment(nowSeconds, m_evidence.Identity(), sampling);
+        }
         if (m_needsReconcile && !loading) {
             ExecuteReconciliation(ReconcileOrigin::Load);
             m_needsReconcile = false;
@@ -214,7 +221,7 @@ namespace SuitProtocol
         // Advance the report generation on every loading frame, even when no
         // cached evidence exists, so delayed pre-load enqueues go stale.
         if (loading) ResetEnvironmentEvidence();
-        else if (sample.probe) UpdateEnvironmentProbe(*sample.probe, sample.identityChanged);
+        else if (probe) UpdateEnvironmentProbe(*probe, probe->identity != m_evidence.Identity());
         TickApproachTest(nowSeconds, loading);
         ObserveDeparture(nowSeconds, loading);
         ObserveCockpit(nowSeconds, loading);
@@ -297,21 +304,10 @@ namespace SuitProtocol
         }
     }
 
-    RuntimeService::FrameSample RuntimeService::SampleFrame()
+    void RuntimeService::RefreshPlayerEnvironment(double now)
     {
-        FrameProfiler::Scope scope{ PerfZone::EnvironmentProbe };
-        FrameSample sample{ .loading = m_runtime->IsLoading() };
-        if (sample.loading) return sample;
-        m_runtime->RefreshHelmetPresentation();
-        // A full probe reads the cell, location and ship itself.
-        if (m_environmentProbeCountdown > 0 && m_runtime->ReadEnvironmentIdentity() == m_evidence.Identity()) {
-            --m_environmentProbeCountdown;
-            return sample;
-        }
-        sample.probe = m_runtime->ProbeEnvironment();
-        sample.identityChanged = sample.probe->identity != m_evidence.Identity();
-        m_environmentProbeCountdown = sample.probe->vanillaHideValue < 0.5F ? kSealedEnvironmentProbePollFrames : kUnsealedEnvironmentProbePollFrames;
-        return sample;
+        if (const auto probe = m_runtime->ProbeEnvironment(now, m_evidence.Identity(), EnvironmentSampling::Immediate))
+            UpdateEnvironmentProbe(*probe, probe->identity != m_evidence.Identity());
     }
 
     void RuntimeService::TrackLifecycle(bool loading)
@@ -331,7 +327,7 @@ namespace SuitProtocol
         m_companion.reset();
         m_companionLookupCountdown = 0;
         m_followers.Reset();
-        m_nextNativeFollowerAt = 0.0;
+        ResetFollowerWatch();
         m_testHooks = {};
         m_followerActorID.store(0, std::memory_order_release);
         m_companionStagger.Reset();
@@ -383,6 +379,7 @@ namespace SuitProtocol
         FrameProfiler::Get().CountCommands(commands.size());
         const auto actions = std::count_if(commands.begin(), commands.end(), [](const auto& envelope) {
             return !std::holds_alternative<FollowerReport>(envelope.command) &&
+                !std::holds_alternative<FollowerWatchReport>(envelope.command) &&
                 !std::holds_alternative<DepartureReport>(envelope.command) &&
                 !std::holds_alternative<AirlockReport>(envelope.command);
         });
@@ -396,6 +393,16 @@ namespace SuitProtocol
                 REX::INFO("[Command] discarded stale or lifecycle-blocked command (kind={})", envelope.command.index());
                 continue;
             }
+            // These commands can act on helmet safety or write presentation in
+            // this drain, before a pending transition reaches the next tick.
+            const auto& command = envelope.command;
+            const auto* action = std::get_if<Action>(&command);
+            const auto* equipment = std::get_if<EquipmentCommand>(&command);
+            if (!loading && (std::holds_alternative<Request>(command) || std::holds_alternative<ActivationCommand>(command) ||
+                std::holds_alternative<CockpitExitCommand>(command) || std::holds_alternative<EnvironmentCommand>(command) ||
+                std::holds_alternative<ReconcileCommand>(command) || std::holds_alternative<ApplySettingsCommand>(command) ||
+                (equipment && equipment->actorID == 0x14) || (action && (*action == Action::Toggle || *action == Action::HelmetHold))))
+                RefreshPlayerEnvironment(context.nowSeconds);
             std::visit([&](auto& value) { Handle(value, context); }, envelope.command);
         }
     }
@@ -420,6 +427,20 @@ namespace SuitProtocol
         HandleCompanion(value);
     }
 
+    void RuntimeService::Handle(FollowerWatchReport& value, const CommandContext& context)
+    {
+        if (!IsFollowerWatchCurrent(value.token) || !m_settings.companionEnabled) return;
+        if (value.ready) {
+            if (!m_followerWatch.Acknowledge(value.token, value.actor, context.nowSeconds)) return;
+            REX::INFO("[Follower] event subscriptions ready, watching {:08X}", value.actor);
+        } else {
+            if (!m_followerWatch.AcceptEvent(value.token, value.actor)) return;
+            FrameProfiler::Get().CountFollowerEvent();
+        }
+        m_nextNativeFollowerAt = 0.0;
+        if (!m_nativeFollowers) m_followers.RestartPolling();
+    }
+
     void RuntimeService::Handle(FollowerReport& value, const CommandContext& context)
     {
         if (m_nativeFollowers) {
@@ -431,6 +452,8 @@ namespace SuitProtocol
         m_testHooks.FilterFollower(value.actorID, value.state, context.nowSeconds);
         if (m_followers.Complete(value.token, value.actorID, value.state, context.nowSeconds)) {
             m_followerActorID.store(value.actorID, std::memory_order_release);
+            if (m_followerWatch.RepairActor(m_followers.Actor(context.nowSeconds), context.nowSeconds))
+                m_followerWatchToken.store(0, std::memory_order_release);
         }
     }
 
@@ -487,6 +510,8 @@ namespace SuitProtocol
             if constexpr (kTestHooks) CrossCheckAirlock(value);
             return;
         }
+        if (!value.native && value.cell == m_evidence.Identity().cellFormID)
+            RefreshPlayerEnvironment(context.nowSeconds);
         const auto now = context.nowSeconds;
         const bool wasActive = m_airlock.Active(now), hadProgress = m_airlock.Progress();
         if (value.cell == m_evidence.Identity().cellFormID && m_settings.mode == BehaviorMode::Automatic &&
@@ -523,7 +548,8 @@ namespace SuitProtocol
         }
         if (value.settings.companionEnabled != m_settings.companionEnabled) {
             m_followers.Reset();
-            m_nextNativeFollowerAt = 0.0;
+            ResetFollowerWatch();
+            if (!value.settings.companionEnabled) FollowerRoster::Subscribe(0);
         }
         m_settings = value.settings;
         m_runtime->ApplySettings(value.settings);
@@ -540,6 +566,7 @@ namespace SuitProtocol
 
     void RuntimeService::Handle(ReconcileCommand& value, const CommandContext& context)
     {
+        if (value.origin == ReconcileOrigin::Load) ResetFollowerWatch();
         if (context.loading) m_needsReconcile = true;
         else ExecuteReconciliation(value.origin);
     }
@@ -629,13 +656,29 @@ namespace SuitProtocol
         else m_companion->RequestState(command.sealed);
     }
 
+    void RuntimeService::ResetFollowerWatch()
+    {
+        m_followerWatchToken.store(0, std::memory_order_release);
+        m_followerWatch.Reset();
+        m_nextNativeFollowerAt = 0.0;
+    }
+
     void RuntimeService::PollFollower(double nowSeconds)
     {
+        if (const auto token = m_followerWatch.Begin(nowSeconds)) {
+            m_followerWatchToken.store(*token, std::memory_order_release);
+            if (!FollowerRoster::Subscribe(*token)) {
+                static bool warned{};
+                if (!std::exchange(warned, true)) REX::WARN("[Follower] event listener unavailable; using roster polling");
+            }
+        }
         // Prefer the synchronous roster. Test-hook builds also ask Papyrus
         // for a comparison while the native reader is available.
         if (nowSeconds >= m_nextNativeFollowerAt) {
-            m_nextNativeFollowerAt = nowSeconds + 0.25;
+            FrameProfiler::Get().CountFollowerRead();
             const auto native = FollowerRoster::Read();
+            const bool recovering = !native || (kTestHooks && m_testHooks.followerUnavailableUntil > 0);
+            m_nextNativeFollowerAt = nowSeconds + (recovering ? 0.25 : m_followerWatch.ReadInterval());
             if (native.has_value() != m_nativeFollowers) {
                 m_followers.RestartPolling();
                 REX::INFO("[Follower] roster source -> {}", native ? "native" : "Papyrus");
@@ -647,6 +690,8 @@ namespace SuitProtocol
                 m_testHooks.FilterFollower(actor, state, nowSeconds);
                 m_followers.Observe(actor, state, nowSeconds);
                 m_followerActorID.store(m_followers.Actor(nowSeconds), std::memory_order_release);
+                if (m_followerWatch.RepairActor(m_followers.Actor(nowSeconds), nowSeconds))
+                    m_followerWatchToken.store(0, std::memory_order_release);
             }
         }
 
@@ -1097,7 +1142,6 @@ namespace SuitProtocol
     void RuntimeService::ResetEnvironmentEvidence()
     {
         m_evidence.Reset();
-        m_environmentProbeCountdown = 0;
         ApplyEnvironmentClassification({});
     }
 

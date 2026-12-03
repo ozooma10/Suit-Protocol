@@ -131,6 +131,9 @@ namespace SuitProtocol
         std::uint64_t Frames() const { return m_frames; }
         std::uint64_t Spikes() const { return m_spikes; }
         double WorstFrameMs() const { return m_worstFrameTotalMs; }
+        void CountHelmetPolicyRead() { ++m_helmetPolicyReads; }
+        void CountFollowerRead() { ++m_followerReads; }
+        void CountFollowerEvent() { ++m_followerEvents; }
         // Test-hook counters; no-ops in production builds.
         void CountDepartureScan([[maybe_unused]] std::uint64_t references, [[maybe_unused]] std::uint64_t bases)
         {
@@ -166,6 +169,7 @@ namespace SuitProtocol
         double m_worstFrameTotalMs{};
         std::uint64_t m_frames{};
         std::uint64_t m_spikes{};
+        std::uint64_t m_helmetPolicyReads{}, m_followerReads{}, m_followerEvents{};
         double m_totalFrameMs{};
         std::array<ZoneStats, static_cast<std::size_t>(PerfZone::Count)> m_zones{};
 #ifdef SUIT_PROTOCOL_TEST_HOOKS

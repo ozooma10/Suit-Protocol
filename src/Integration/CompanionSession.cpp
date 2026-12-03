@@ -48,7 +48,12 @@ namespace SuitProtocol
         }
         if (m_unavailable) m_runtime.InvalidateEquippedHelmet();
         m_unavailable = false;
-        m_runtime.RefreshHelmetPresentation();
+        const auto cell = frame.Cell();
+        const auto identity = m_runtime.ReadEnvironmentIdentity();
+        m_runtime.RefreshHelmetPresentation(nowSeconds, m_needsReconcile || identity != m_policyIdentity ||
+            HelmetPolicyCadence::NeedsFreshPolicy(m_protocol.GetStatus()) || m_cleanup.Requested() ||
+            manualCommand || m_manualFollow.Pending() || departureCell || m_anticipatingDeparture);
+        m_policyIdentity = identity;
         if (!m_runtime.VanillaSealed()) return;
         auto* actor = frame.Actor();
         if ((actor->IsDead() || !m_runtime.EquippedHelmetFitted()) && !m_cleanup.Requested())
@@ -71,7 +76,6 @@ namespace SuitProtocol
             }
             return;
         }
-        const auto cell = frame.Cell();
         const bool automaticPolicy = m_automatic && m_runtime.Mode() == BehaviorMode::Automatic;
         if (m_needsReconcile || cell != m_cell) {
             // A fresh world adopts its current policy without a fake arrival.
@@ -149,11 +153,13 @@ namespace SuitProtocol
 
     void CompanionSession::RequestState(bool sealed)
     {
-        if (m_cleanup.Requested() || m_needsReconcile || !m_runtime.ActorLoaded() || !m_runtime.EquippedHelmetFitted() ||
-            !m_runtime.VanillaSealed()) {
+        if (m_cleanup.Requested() || m_needsReconcile || m_runtime.IsLoading() ||
+            !m_runtime.ActorLoaded() || !m_runtime.EquippedHelmetFitted()) {
             REX::WARN("[Companion {:08X}] request rejected: session not ready", ActorFormID());
             return;
         }
+        m_runtime.RefreshHelmetPresentation();
+        if (!m_runtime.VanillaSealed() || !m_runtime.CompanionPresentationAllowed()) return;
         if (!sealed && !m_runtime.CanHideHelmet()) {
             REX::WARN("[Companion {:08X}] removal rejected by the actor's native environment conditions", ActorFormID());
             return;

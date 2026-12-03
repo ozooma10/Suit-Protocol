@@ -9,7 +9,11 @@ namespace SuitProtocol
     class HelmetPresentation
     {
     public:
-        struct Values { bool hideInBreathable{}; bool forceHide{}; bool showSuit{ true }; };
+        struct Values
+        {
+            bool hideInBreathable{}, forceHide{}, showSuit{ true };
+            bool operator==(const Values&) const = default;
+        };
 
         void Observe(Values actual)
         {

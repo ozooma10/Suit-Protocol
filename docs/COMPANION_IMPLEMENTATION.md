@@ -18,8 +18,14 @@ requires fresh live checks; see [current status](IMPLEMENTATION_STATUS.md).
 - `CompanionSession` owns a separate runtime and protocol. Explicit requests can
   run while the player is animating. Scene routing checks actor/handle ownership,
   including synchronous cues before `StartScene` returns and actor-less end events.
-- `FollowerRoster` reads vanilla's roster natively every 0.25 s: the
-  `SQ_Companions` (002A567C) `ActiveCompanion` alias, membership in the
+- Suit Protocol binds a `SuitProtocolFollowerEvents` script to the player and
+  subscribes to vanilla's active-companion changes, follower collection
+  changes and the selected actor's `FollowerState` changes. A notification
+  requests a fresh native snapshot on the frame drain. Loading renews the
+  subscription and takes a new snapshot. A two-second recovery read covers
+  missed events. While the listener is unavailable the native reader checks
+  every 0.25 s.
+- `FollowerRoster` reads the `SQ_Companions` (002A567C) `ActiveCompanion` alias, membership in the
   `SQ_Followers` (0000D773) `ActiveFollowers` collection, and the companion's
   `FollowerState` value against the `iFollower_Com_Follow`/`Wait` globals. It
   takes the quest's own read lock and calls the engine's alias lookup (Address

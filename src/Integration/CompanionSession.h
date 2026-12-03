@@ -49,6 +49,7 @@ namespace SuitProtocol
         ManualCompanionFollow m_manualFollow;
         bool m_adopted{};
         std::uint32_t m_cell{};
+        EnvironmentIdentity m_policyIdentity{};
         bool m_needsReconcile{ true };
         bool m_unavailable{};
         CompanionCleanup m_cleanup;

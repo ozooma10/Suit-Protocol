@@ -147,12 +147,12 @@ try {
         "-o=$scriptOutput" "-f=$flags" -all
     if ($LASTEXITCODE -ne 0) { Die 'Papyrus compilation failed.' }
 
-    # The DLL dispatches to the three adapters and they reply through the
-    # Report natives; a missing one silently disables its feature in game.
+    # Check both ends of the listener and query interfaces in the clean stage.
     $requiredPex = [ordered]@{
         SuitProtocolNative    = @('RequestState', 'ToggleManual', 'ToggleHelmetHold', 'SetEnvironmentState', 'DebugDumpProtocol',
-            'DebugDumpPerf', 'ReportFollower', 'ReportDeparture', 'ReportAirlock')
+            'DebugDumpPerf', 'ReportFollower', 'ReportFollowerWatch', 'IsFollowerWatchCurrent', 'ReportDeparture', 'ReportAirlock')
         SuitProtocolFollowers = @('Poll', 'ReportFollower')
+        SuitProtocolFollowerEvents = @('Subscribe', 'ActiveCompanionChanged', 'OnAliasChanged', 'OnActorValueChanged', 'ReportFollowerWatch')
         SuitProtocolDeparture = @('Poll', 'ReportDeparture')
         SuitProtocolAirlock   = @('Poll', 'ReportAirlock')
     }

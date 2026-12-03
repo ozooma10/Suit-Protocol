@@ -10,6 +10,63 @@ namespace SuitProtocol
 {
     enum class FollowerState : std::uint8_t { None, Following, Waiting, Unavailable };
 
+    // The VM may restore an older listener from a save or deliver a previous
+    // setup call late. Only the current generation can acknowledge or notify.
+    class FollowerWatch
+    {
+    public:
+        FollowerWatch() = default;
+        explicit FollowerWatch(std::int32_t previous) : m_setup(previous) {}
+        std::optional<std::int32_t> Begin(double now)
+        {
+            if (m_ready) return {};
+            const auto token = m_setup.Poll(now, 5.0, 5.0);
+            if (token) m_token = *token;
+            return token;
+        }
+        bool Acknowledge(std::int32_t token, std::uint32_t actor, double now)
+        {
+            if (!m_setup.Accept(token, now)) return false;
+            m_ready = true;
+            m_watchedActor = actor;
+            return true;
+        }
+        bool AcceptEvent(std::int32_t token, std::uint32_t actor)
+        {
+            if (!m_ready || token != m_token) return false;
+            m_watchedActor = actor;
+            return true;
+        }
+        // The alias may have changed before the VM registered its event, or
+        // the last selection event may have been lost. Repair the AV listener
+        // for the actual roster member even if the old actor never fires again.
+        bool RepairActor(std::uint32_t actor, double now)
+        {
+            if (!m_ready || !actor || actor == m_watchedActor || now < m_nextRepair) return false;
+            Reset();
+            m_nextRepair = now + 2.0;
+            return true;
+        }
+        // An acknowledged listener delivers changes immediately. The recovery
+        // snapshot also covers missed notifications before roster freshness
+        // expires at three seconds.
+        double ReadInterval() const { return m_ready ? 2.0 : 0.25; }
+        void Reset()
+        {
+            m_setup.Reset();
+            m_token = 0;
+            m_ready = false;
+            m_watchedActor = 0;
+            m_nextRepair = 0.0;
+        }
+    private:
+        PollToken m_setup;
+        std::int32_t m_token{};
+        std::uint32_t m_watchedActor{};
+        double m_nextRepair{};
+        bool m_ready{};
+    };
+
     // Read-only Papyrus queries finish asynchronously. Tokens survive Reset so
     // reports from a previous world cannot enroll an actor in the new world.
     class FollowerDiscovery

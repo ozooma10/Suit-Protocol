@@ -401,6 +401,7 @@ namespace SuitProtocol
     // explicit handling.
     void StarfieldRuntime::ApplySettings(const LiveSettings& live)
     {
+        m_policyCadence.Invalidate();
         const bool proxyWas = m_settings.helmetProxyEnabled;
         static_cast<LiveSettings&>(m_settings) = live;
         if (proxyWas && !m_settings.helmetProxyEnabled) {
@@ -468,6 +469,7 @@ namespace SuitProtocol
         auto* actor = GetActor();
         if (!actor || !m_sceneOwnership.Accepts(event.sceneHandle, !event.actor || event.actor == actor,
             [&] { return m_osf ? m_osf->GetSceneForActor(actor) : 0; })) return false;
+        RefreshHelmetPresentation(); // Accepted synchronous cues can write before the next actor frame.
         m_frameRoot.reset(); // Native scene work may rebuild apparel synchronously.
         if (event.eventType == OSF::API::SceneEventType::kSceneEnd) {
             ResetHelmetSceneAppearance();
@@ -626,17 +628,28 @@ namespace SuitProtocol
         return actor ? IdentityOf(*actor, ResolveCurrentLocation(actor), actor->GetSpaceship(false)) : EnvironmentIdentity{};
     }
 
-    EnvironmentProbe StarfieldRuntime::ProbeEnvironment() const
+    std::optional<EnvironmentProbe> StarfieldRuntime::ProbeEnvironment(double now, const EnvironmentIdentity& previous,
+        EnvironmentSampling sampling)
     {
-        EnvironmentProbe result;
+        FrameProfiler::Scope scope{ PerfZone::EnvironmentProbe };
+        // Keep the native location and ship reads frame-local and share them
+        // between the identity comparison and the detailed evidence below.
         auto* actor = GetActor();
-        if (!actor) return result;
-
-        auto* cell = actor->parentCell;
         auto* location = ResolveCurrentLocation(actor);
-        auto* ship = actor->GetSpaceship(false);
+        auto* ship = actor ? actor->GetSpaceship(false) : nullptr;
+        const auto identity = actor ? IdentityOf(*actor, location, ship) : EnvironmentIdentity{};
+        const bool due = m_environmentProbeCadence.NeedsEnvironmentProbe(now, m_lastVisualSealed && m_observedVisualSealed,
+            identity != previous, sampling);
+        RefreshHelmetPresentation(now, due || sampling == EnvironmentSampling::Motion);
+        // A cosmetic or safety edge can invalidate evidence during that read.
+        if (!due && m_vanillaSealed && !m_environmentProbeCadence.Due(now, m_lastVisualSealed && m_observedVisualSealed))
+            return std::nullopt;
+        m_environmentProbeCadence.Sampled(now);
+        EnvironmentProbe result;
+        if (!actor) return result;
+        auto* cell = actor->parentCell;
         result.playerPresent = true;
-        result.identity = IdentityOf(*actor, location, ship);
+        result.identity = identity;
         if (cell) {
             result.cellAttached = cell->IsAttached();
             result.cellInterior = cell->IsInterior();
@@ -870,12 +883,22 @@ namespace SuitProtocol
 
     void StarfieldRuntime::RefreshHelmetPresentation()
     {
+        const double now = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+        RefreshHelmetPresentation(now, true);
+    }
+
+    void StarfieldRuntime::RefreshHelmetPresentation(double now, bool forceConditions)
+    {
         FrameProfiler::TestScope scope{ PerfZone::PresentationRead };
+        const bool hadSample = m_vanillaSealed.has_value();
+        forceConditions |= !hadSample;
         m_vanillaSealed.reset();
         if (EngineMutationBlocked()) return;
         std::uint32_t snapshot{};
         if (PresentationPersistence::TakeLoaded(ActorFormID(), snapshot, m_presentationEpoch)) {
             m_presentation.Restore(snapshot);
+            m_environmentProbeCadence.Invalidate();
+            forceConditions = true;
             REX::INFO("[Presentation] restored cosmetic ownership {:#x}", snapshot);
         }
         auto* actor = GetActor();
@@ -884,19 +907,29 @@ namespace SuitProtocol
         const auto force = ReadHideActorValue(*actor, *m_forceHideHelmetAV);
         if (!preference || !force) return;
 
-        // The breathable and hazard items delegate vanilla's FULL sealed/atmosphere/hazard
-        // rules. Evaluate them independently of the preference we temporarily hold.
-        m_canHideHelmet = EvaluateFor(*m_helmetBreathableItem, actor) && EvaluateFor(*m_helmetHazardItem, actor);
-        m_presentationValues = { *preference >= 0.5F, *force >= 0.5F };
+        // Observe writes from vanilla, mods and the user every frame, even
+        // when the more expensive native conditions can reuse their result.
+        HelmetPresentation::Values actual{ *preference >= 0.5F, *force >= 0.5F };
         if (m_actor) {
             const auto suit = ReadHideActorValue(*actor, *m_showSuitAV);
             const auto forceSuit = ReadHideActorValue(*actor, *m_forceHideSuitAV);
             if (!suit || !forceSuit) return;
-            m_presentationValues.showSuit = *suit >= 0.5F;
-            m_suitOverrideChanged |= m_presentation.SuitOverrideChanged(m_presentationValues.showSuit);
-            m_companionSuitAllowed = *forceSuit < 0.5F && EvaluateFor(*m_suitCosmeticAllowedItem, actor) &&
-                EvaluateFor(*m_wornSuitItem, actor);
+            actual.showSuit = *suit >= 0.5F;
+            forceConditions |= m_forceHideSuit != (*forceSuit >= 0.5F);
+            m_forceHideSuit = *forceSuit >= 0.5F;
+            m_suitOverrideChanged |= m_presentation.SuitOverrideChanged(actual.showSuit);
         }
+        const bool valuesChanged = actual != m_presentationValues;
+        if (forceConditions || valuesChanged || m_policyCadence.Due(now, m_lastVisualSealed && m_observedVisualSealed)) {
+            FrameProfiler::Get().CountHelmetPolicyRead();
+            const bool couldHide = m_canHideHelmet;
+            m_canHideHelmet = EvaluateFor(*m_helmetBreathableItem, actor) && EvaluateFor(*m_helmetHazardItem, actor);
+            if (!hadSample || valuesChanged || couldHide != m_canHideHelmet) m_environmentProbeCadence.Invalidate();
+            if (m_actor) m_companionSuitAllowed = !m_forceHideSuit && EvaluateFor(*m_suitCosmeticAllowedItem, actor) &&
+                EvaluateFor(*m_wornSuitItem, actor);
+            m_policyCadence.Sampled(now);
+        }
+        m_presentationValues = actual;
         m_presentation.Observe(m_presentationValues);
         m_vanillaSealed = m_presentation.VanillaSealed(m_canHideHelmet);
         m_observedVisualSealed = ObservedSealed();

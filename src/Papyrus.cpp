@@ -81,6 +81,16 @@ namespace SuitProtocol::Papyrus
             RuntimeService::Get().QueueCompanion(RuntimeService::CompanionAction::Release, actorID);
         }
 
+        bool IsFollowerWatchCurrent(VM&, std::uint32_t, std::monostate, std::int32_t token)
+        {
+            return RuntimeService::Get().IsFollowerWatchCurrent(token);
+        }
+
+        void ReportFollowerWatch(VM&, std::uint32_t, std::monostate, std::int32_t token, bool ready, std::uint32_t actor)
+        {
+            RuntimeService::Get().QueueFollowerWatch(token, ready, actor);
+        }
+
         void ReportFollower(VM&, std::uint32_t, std::monostate, std::int32_t token, std::uint32_t actor, std::int32_t state)
         {
             if (token <= 0 || state < 0 || state > 3) return;
@@ -118,6 +128,8 @@ namespace SuitProtocol::Papyrus
         vm->BindNativeMethod(kScript, "DebugReleaseCompanion", &DebugReleaseCompanion, false, false);
         vm->BindNativeMethod(kScript, "DebugDumpCompanion", &Queue<Action::CompanionDiagnostics>, false, false);
         vm->BindNativeMethod(kScript, "ReportFollower", &ReportFollower, false, false);
+        vm->BindNativeMethod(kScript, "IsFollowerWatchCurrent", &IsFollowerWatchCurrent, false, false);
+        vm->BindNativeMethod(kScript, "ReportFollowerWatch", &ReportFollowerWatch, false, false);
         vm->BindNativeMethod(kScript, "ReportDeparture", &ReportDeparture, false, false);
         vm->BindNativeMethod(kScript, "ReportAirlock", &ReportAirlock, false, false);
         REX::INFO("[Papyrus] registered natives on script '{}'", kScript);

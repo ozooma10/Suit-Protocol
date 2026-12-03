@@ -105,6 +105,32 @@ namespace SuitProtocol::FollowerRoster
         }
     }
 
+    bool Subscribe(std::int32_t token)
+    {
+        auto* game = RE::GameVM::GetSingleton();
+        auto* vm = game ? game->GetVM() : nullptr;
+        auto* player = RE::PlayerCharacter::GetSingleton();
+        if (!vm || !player) return false;
+        const auto& handles = vm->GetObjectHandlePolicy();
+        const auto handle = handles.GetHandleForObject(static_cast<std::uint32_t>(player->GetFormType()), player);
+        if (handle == handles.EmptyHandle()) return false;
+        constexpr auto* script = "SuitProtocolFollowerEvents";
+        RE::BSTSmartPointer<RE::BSScript::Object> object;
+        if (!vm->FindBoundObject(handle, script, false, object, true)) {
+            if (!token) return true;
+            auto* bindings = RE::BSScript::Internal::VirtualMachine::GetSingleton();
+            if (!bindings || !vm->CreateObject(script, object) || !object) return false;
+            bindings->BindObject(object, handle, false);
+            RE::BSTSmartPointer<RE::BSScript::Object> bound;
+            if (!vm->FindBoundObject(handle, script, false, bound, true) || bound.get() != object.get()) return false;
+        }
+        return vm->DispatchMethodCall(object, "Subscribe", [token](RE::BSScrapArray<RE::BSScript::Variable>& args) {
+            args.resize(1);
+            RE::BSScript::PackVariable(args[0], token);
+            return true;
+        }, RE::BSTSmartPointer<RE::BSScript::IStackCallbackFunctor>(), 0);
+    }
+
     std::optional<Sample> Read()
     {
         if (!FindAliasIndexVerified()) {

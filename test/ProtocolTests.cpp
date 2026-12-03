@@ -13,6 +13,7 @@
 #include "Core/HelmetFitCatalog.h"
 #include "Core/HelmetScenes.h"
 #include "Core/HelmetPresentation.h"
+#include "Core/HelmetPolicyCadence.h"
 #include "Core/PresentationState.h"
 #include "Core/FollowerDiscovery.h"
 #include "Core/CompanionStagger.h"
@@ -3521,9 +3522,16 @@ namespace
         FrameProfiler profiler{ 1.0 };
         profiler.BeginFrameAt(0.0);
         profiler.Record(PerfZone::SceneStart, 3.0);
+        profiler.CountHelmetPolicyRead();
+        profiler.CountHelmetPolicyRead();
+        profiler.CountFollowerRead();
+        profiler.CountFollowerEvent();
         profiler.EndFrameAt(4.0);
         CHECK(profiler.Frames() == 1);
         CHECK(profiler.Spikes() == 1);
+        CHECK(std::ranges::any_of(profiler.SummaryLines(), [](const auto& line) {
+            return line == "helmet policy reads 2, follower roster reads 1, follower change notifications 1";
+        }));
 
         profiler.Reset();
         CHECK(profiler.Frames() == 0);
@@ -3537,6 +3545,11 @@ namespace
         // recorded as a garbage frame.
         CHECK(profiler.EndFrameAt(100.0) == 0.0);
         CHECK(profiler.Frames() == 0);
+        profiler.BeginFrameAt(100.0);
+        profiler.EndFrameAt(100.5);
+        CHECK(std::ranges::any_of(profiler.SummaryLines(), [](const auto& line) {
+            return line == "helmet policy reads 0, follower roster reads 0, follower change notifications 0";
+        }));
     }
 
     TEST(TestHairProfilerNestedZoneAttribution)
@@ -3842,6 +3855,38 @@ namespace
         CHECK(followers.State(5.0) == FollowerState::Unavailable);
         followers.Observe(0, FollowerState::Following, 5.0);
         CHECK(followers.State(5.0) == FollowerState::Unavailable);
+    }
+
+    TEST(TestFollowerEventRegistrationTracksLoadsSelectionAndRecovery)
+    {
+        FollowerWatch watch{ 0x7FFFFFFE };
+        const auto first = watch.Begin(0.0);
+        CHECK(first && *first == 0x7FFFFFFF);
+        CHECK(!watch.AcceptEvent(*first, 0x5986));
+        CHECK(watch.ReadInterval() == 0.25 && !watch.Begin(4.0));
+        const auto retry = watch.Begin(5.0);
+        CHECK(retry && *retry == 1); // Always a positive Papyrus int.
+        CHECK(!watch.Acknowledge(*first, 0x5986, 5.1));
+        CHECK(watch.Acknowledge(*retry, 0x5986, 5.1));
+        CHECK(!watch.Begin(50.0) && watch.ReadInterval() == 2.0);
+        CHECK(!watch.AcceptEvent(*first, 0x59A9));
+        CHECK(watch.AcceptEvent(*retry, 0x59A9));
+        CHECK(!watch.RepairActor(0x59A9, 50.0)); // Correct event binding.
+
+        CHECK(watch.RepairActor(0x5986, 50.1)); // Missed replacement.
+        CHECK(!watch.AcceptEvent(*retry, 0x59A9));
+        const auto repaired = watch.Begin(50.1);
+        CHECK(repaired && *repaired != *retry && watch.Acknowledge(*repaired, 0, 50.2));
+        CHECK(!watch.RepairActor(0x5986, 50.3)); // VM alias still catching up.
+        CHECK(watch.RepairActor(0x5986, 52.2));
+        const auto loading = watch.Begin(52.2);
+        CHECK(loading);
+        watch.Reset();
+        CHECK(!watch.Acknowledge(*loading, 0x5986, 52.3));
+        const auto loaded = watch.Begin(52.3);
+        CHECK(loaded && *loaded != *loading);
+        CHECK(watch.Acknowledge(*loaded, 0x5986, 52.4));
+        CHECK(!watch.RepairActor(0x5986, 52.5));
     }
 
     TEST(TestFollowerSourceChangeRetiresDelayedRepliesAndImmediatelyResumesPolling)
@@ -4961,6 +5006,50 @@ namespace
         deferred.Tick(WithDeferral(Ctx(10.0), DeferralReason::Sprinting));
         CHECK(deferredRuntime.visualSealed);
         CHECK(deferred.GetStatus().automaticFallbacks == 0);
+    }
+
+    TEST(TestHelmetPolicyIdleDeadlinesAndInvalidation)
+    {
+        HelmetPolicyCadence cadence;
+        CHECK(cadence.Due(0.0, true));
+        cadence.Sampled(1.0);
+        CHECK(!cadence.Due(1.049, false));
+        CHECK(cadence.Due(1.05, false));
+        CHECK(!cadence.Due(1.199, true));
+        CHECK(cadence.Due(1.2, true));
+        CHECK(cadence.Due(120.0, true));
+        cadence.Sampled(120.0);
+        cadence.Invalidate();
+        CHECK(cadence.Due(120.0, true));
+    }
+
+    TEST(TestMotionKeepsEnvironmentProbeDeadlineUnlessEvidenceChanges)
+    {
+        HelmetPolicyCadence evidence;
+        evidence.Sampled(10.0);
+        CHECK(!evidence.NeedsEnvironmentProbe(10.01, true, false, EnvironmentSampling::Motion));
+        CHECK(evidence.NeedsEnvironmentProbe(10.01, true, true, EnvironmentSampling::Idle));
+        CHECK(evidence.NeedsEnvironmentProbe(10.01, true, false, EnvironmentSampling::Immediate));
+        CHECK(evidence.NeedsEnvironmentProbe(10.05, false, false, EnvironmentSampling::Motion));
+        CHECK(evidence.NeedsEnvironmentProbe(10.20, true, false, EnvironmentSampling::Motion));
+        evidence.Invalidate();
+        CHECK(evidence.NeedsEnvironmentProbe(10.01, true, false, EnvironmentSampling::Motion));
+    }
+
+    TEST(TestHelmetPolicySamplesWhileTransitionOrHoldCanWrite)
+    {
+        Status status;
+        CHECK(HelmetPolicyCadence::NeedsFreshPolicy(status));
+        status.phase = Phase::Sealed;
+        CHECK(!HelmetPolicyCadence::NeedsFreshPolicy(status));
+        status.pending.emplace();
+        CHECK(HelmetPolicyCadence::NeedsFreshPolicy(status));
+        status.pending.reset();
+        status.active.emplace();
+        CHECK(HelmetPolicyCadence::NeedsFreshPolicy(status));
+        status.active.reset();
+        status.helmetHoldSceneHandle = 7;
+        CHECK(HelmetPolicyCadence::NeedsFreshPolicy(status));
     }
 
     // Sprinting and airborne movement come from position deltas in meters.

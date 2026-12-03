@@ -30,11 +30,21 @@ availability, proxy and hair work, invalidating it around native scene/apparel
 changes and at every accepted scene event. It never retains a sample across
 frames. Hair maintenance returns immediately when it has no work.
 
-Presentation sampling reads the breathable-hide preference (B120B) and force-hide
-override (B120D) through the guarded accessor, then evaluates the last two AND
-conditions of vanilla CNDF B1208. Those delegate the complete not-breathable
-(B1205) and hazard (11F365) rules. B120B is the inventory preference, not a native
-per-area visibility result. Never use that value alone as an arrival sensor.
+Each available actor frame reads the breathable-hide preference (B120B) and
+force-hide override (B120D) through the guarded accessor so external cosmetic
+writes remain observable. A full policy check evaluates the last two AND
+conditions of vanilla CNDF B1208, which delegate the not-breathable (B1205)
+and hazard (11F365) rules. B120B alone records the inventory preference.
+During stable play the full check runs on the first frame at or after 50 ms
+when either the intended or observed helmet is open, or 200 ms when both are
+sealed. Same-cell weather and keyword changes can take that interval plus
+frame scheduling time to appear. Travel, equipment changes, new cosmetic
+writes and state-changing commands trigger fresh samples. Pending motion,
+active scenes and held poses check each actor's helmet policy every frame.
+The player's separate cell, ship and atmosphere probe keeps its 50/200 ms
+deadline during motion. An identity change, external cosmetic write, change
+in helmet safety, or relevant command also refreshes that evidence immediately.
+`DebugDumpPerf` counts the full actor policy checks.
 The 1.16.244 condition-list evaluator follows `TESConditionItem+8` (RVA E467CF);
 CommonLib's partial declaration incorrectly places `next` at zero. Condition
 evaluation also copies through context offset 0x68 (RVA E478E1), beyond the
@@ -255,7 +265,7 @@ $imports = @(
 ) -join ';'
 $flags = 'C:\Modding\Starfield\PapyrusSource\Starfield_Papyrus_Flags.flg'
 
-& $compiler SuitProtocolNative.psc "-i=$imports" "-f=$flags" "-o=$PWD\dist\Scripts"
+& $compiler "$PWD\dist\Scripts\Source" "-i=$imports" "-f=$flags" "-o=$PWD\dist\Scripts" -all
 ```
 
 If the flags file is instead installed under the game directory, point

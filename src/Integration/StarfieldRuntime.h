@@ -3,6 +3,7 @@
 #include "Core/LiveSettings.h"
 #include "Core/EnvironmentEvidenceTracker.h"
 #include "Core/HelmetPresentation.h"
+#include "Core/HelmetPolicyCadence.h"
 #include "Core/HelmetProfiles.h"
 #include "Core/HelmetModelFits.h"
 #include "Core/HelmetFitCatalog.h"
@@ -67,7 +68,7 @@ namespace SuitProtocol
         // Swimming and scripted-scene deferrals from the actor's own flag word.
         DeferralReason ReadBodyDeferral() const;
         EnvironmentIdentity ReadEnvironmentIdentity() const;
-        EnvironmentProbe ProbeEnvironment() const;
+        std::optional<EnvironmentProbe> ProbeEnvironment(double now, const EnvironmentIdentity& previous, EnvironmentSampling sampling);
         struct DepartureDestination { std::uint32_t door{}, cell{}; EnvironmentClass environment{ EnvironmentClass::Unknown }; };
         DepartureDestination ProbeDepartureDestination(std::uint32_t doorID) const;
         DepartureDestination ProbeCockpitDestination() const;
@@ -76,7 +77,14 @@ namespace SuitProtocol
         void LogEnvironmentDiagnostics(const EnvironmentProbe& probe) const;
 
         // Equipped helmet. Cached until equipment events or world/load changes invalidate it.
-        void InvalidateEquippedHelmet() { m_equippedHelmet.reset(); m_equippedModelFit.reset(); m_equippedModelFitDisabled = false; m_frameRoot.reset(); }
+        void InvalidateEquippedHelmet()
+        {
+            m_equippedHelmet.reset();
+            m_equippedModelFit.reset();
+            m_equippedModelFitDisabled = false;
+            m_frameRoot.reset();
+            m_policyCadence.Invalidate();
+        }
         bool HasEquippedHelmet() const { return ResolveEquippedHelmet(); }
         std::uint32_t EquippedHelmetForm() const;
         // Automatic motion plays only for helmets with a fitted profile.
@@ -84,6 +92,7 @@ namespace SuitProtocol
 
         // Worn-helmet presentation through vanilla's own hide values.
         void RefreshHelmetPresentation();
+        void RefreshHelmetPresentation(double now, bool forceConditions);
         void MaintainHelmetPresentation();
         std::optional<bool> VanillaSealed() const { return m_vanillaSealed; }
         bool VisualSealed() const override { return m_vanillaSealed ? m_observedVisualSealed : m_lastVisualSealed; }
@@ -183,7 +192,10 @@ namespace SuitProtocol
         RE::BGSKeyword* m_helmetKeyword{};
 
         HelmetPresentation m_presentation;
+        HelmetPolicyCadence m_policyCadence;
+        HelmetPolicyCadence m_environmentProbeCadence;
         HelmetPresentation::Values m_presentationValues;
+        bool m_forceHideSuit{};
         std::uint64_t m_presentationEpoch{};
         std::optional<std::pair<std::uint32_t, std::uint64_t>> m_published; // Last stored snapshot and epoch.
         std::optional<bool> m_vanillaSealed; // Null when this frame's sample is unavailable.

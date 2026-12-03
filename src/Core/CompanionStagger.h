@@ -69,6 +69,7 @@ namespace SuitProtocol
         }
 
         void Reset() { m_request.reset(); m_startAfter.reset(); }
+        bool Pending() const { return m_request.has_value(); }
 
     private:
         std::optional<Request> m_request;

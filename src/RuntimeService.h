@@ -64,6 +64,10 @@ namespace SuitProtocol
         void QueueCompanion(CompanionAction action, std::uint32_t actor, bool sealed = true);
         void QueueFollowerReport(std::int32_t token, std::uint32_t actor, FollowerState state)
         { Enqueue(FollowerReport{ token, actor, state }); }
+        bool IsFollowerWatchCurrent(std::int32_t token) const
+        { return token == m_followerWatchToken.load(std::memory_order_acquire); }
+        void QueueFollowerWatch(std::int32_t token, bool ready, std::uint32_t actor)
+        { if (token > 0 && IsFollowerWatchCurrent(token)) Enqueue(FollowerWatchReport{ token, ready, actor }); }
         void QueueDepartureReport(std::int32_t token, std::uint32_t cell, std::uint32_t door, bool accessible)
         { Enqueue(DepartureReport{ token, cell, door, accessible }); }
         void QueueAirlockReport(std::int32_t token, std::uint32_t cell, AirlockSnapshot sample)
@@ -88,6 +92,7 @@ namespace SuitProtocol
         struct EquipmentCommand { std::uint32_t actorID; std::uint32_t formID; bool equipped; };
         struct CompanionCommand { CompanionAction action; std::uint32_t actorID; bool sealed; };
         struct FollowerReport { std::int32_t token; std::uint32_t actorID; FollowerState state; };
+        struct FollowerWatchReport { std::int32_t token; bool ready; std::uint32_t actor; };
         struct ActivationCommand { std::uint32_t formID; };
         struct CockpitExitCommand { CockpitDeparture sample; double receivedAt; };
         using CockpitTestCommand = RuntimeServiceTestHooks::CockpitTestCommand;
@@ -103,24 +108,17 @@ namespace SuitProtocol
         using Command = std::variant<Request, EnvironmentCommand, ApplySettingsCommand, EquipmentCommand,
             ActivationCommand, DepartureReport, AirlockReport, ReconcileCommand, CompanionCommand, FollowerReport,
             CockpitTestCommand, FollowerDelayTestCommand, CleanupDelayTestCommand, ApproachTestCommand, DepartureRaceTestCommand,
-            CockpitExitCommand, Action>;
+            CockpitExitCommand, Action, FollowerWatchReport>;
         struct CommandEnvelope
         {
             Command command;
             std::uint64_t epoch{};
         };
-        struct FrameSample
-        {
-            bool loading{ true };
-            std::optional<EnvironmentProbe> probe;
-            bool identityChanged{};
-        };
-
-        RuntimeService() = default;
+        RuntimeService();
         bool InitializeOnFrame();
         void Enqueue(Command command);
 
-        FrameSample SampleFrame();
+        void RefreshPlayerEnvironment(double now);
         void TrackLifecycle(bool loading);
         void ResetWorld();
         struct CommandContext { bool loading; double nowSeconds; };
@@ -130,6 +128,7 @@ namespace SuitProtocol
         void Handle(EquipmentCommand& value, const CommandContext& context);
         void Handle(CompanionCommand& value, const CommandContext& context);
         void Handle(FollowerReport& value, const CommandContext& context);
+        void Handle(FollowerWatchReport& value, const CommandContext& context);
         void Handle(ActivationCommand& value, const CommandContext& context);
         void Handle(CockpitExitCommand& value, const CommandContext& context);
         // Test-hook handlers; production builds link no-op stubs.
@@ -157,6 +156,7 @@ namespace SuitProtocol
         void HandleCompanion(const CompanionCommand& command);
         void BindCompanion(std::uint32_t actor, bool restoring, bool automatic = false);
         void PollFollower(double nowSeconds);
+        void ResetFollowerWatch();
         void CrossCheckFollower(const FollowerReport& report);
         void CrossCheckDeparture(const DepartureReport& report);
         void CrossCheckAirlock(const AirlockReport& report);
@@ -203,6 +203,8 @@ namespace SuitProtocol
         std::unique_ptr<CompanionSession> m_companion;
         std::uint16_t m_companionLookupCountdown{};
         FollowerDiscovery m_followers;
+        FollowerWatch m_followerWatch;
+        std::atomic<std::int32_t> m_followerWatchToken{};
         // The most recent native read determines who supplies the roster.
         bool m_nativeFollowers{};
         double m_nextNativeFollowerAt{};
@@ -243,7 +245,6 @@ namespace SuitProtocol
         VanillaPresentationObserver m_vanilla;
         EnvironmentClass m_environmentClass{ EnvironmentClass::Unknown };
         EnvironmentSource m_environmentSource{ EnvironmentSource::Unknown };
-        std::uint16_t m_environmentProbeCountdown{};
         bool m_needsReconcile{ true };
         bool m_wasLoading{};
         bool m_confirmEnvironmentFromAdoption{};

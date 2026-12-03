@@ -172,7 +172,9 @@ sound credits are in `THIRD_PARTY.md`.
 ## Build and deploy
 
 Use XMake, C++23/MSVC, and CommonLibSF beside the project or its ARCHIVE parent,
-or set `COMMONLIBSF_PATH`.
+or set `COMMONLIBSF_PATH`. Before deploying a clean checkout or a script change,
+compile the gameplay scripts into `dist/Scripts` using the
+[Papyrus build instructions](docs/DEVELOPMENT.md#papyrus-compilation).
 
 ```powershell
 xmake f -y -c -m releasedbg -o build/revival
