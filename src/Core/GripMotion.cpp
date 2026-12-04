@@ -161,20 +161,11 @@ class Curve
     }
 };
 using World = std::unordered_map<std::string, Pose>;
-void solveHand(const World &w, World &out, std::string side, const Hand &k)
+Pose solveArm(const World &w, World &out, const std::string &side, Pose delta)
 {
     const auto bone = [&](std::string name) -> const Pose & { return w.at(side + name); };
     auto wrist = bone("Wrist"), upper = bone("Biceps"), lower = bone("Forearm");
     auto shoulder = upper.p, elbow = lower.p;
-    Vec along = unit((bone("Index").p + bone("Pinky").p) * .5 - wrist.p);
-    Vec width = bone("Index").p - bone("Pinky").p;
-    Vec normal = unit(cross(along, width));
-    if (dot(normal, w.at("C_Head").p - bone("Middle").p) < 0)
-        normal = normal * -1;
-    const auto across = cross(normal, along);
-    const auto axis = [&](size_t i) { return along * k[i] + across * k[i + 1] + normal * k[i + 2]; };
-    auto rv = axis(3);
-    auto delta = about(turn(rv, length(rv) * radians), wrist.p, axis(0) * .001);
     auto target = delta * wrist;
     double a = length(elbow - shoulder), b = length(wrist.p - elbow);
     auto dir = unit(target.p - shoulder), old = unit(wrist.p - shoulder);
@@ -188,6 +179,22 @@ void solveHand(const World &w, World &out, std::string side, const Hand &k)
     out[side + "Biceps"] = {swing(elbow - shoulder, e - shoulder) * upper.q, shoulder};
     out[side + "Forearm"] = {swing(wrist.p - elbow, target.p - e) * lower.q, e};
     out[side + "Wrist"] = target;
+    return delta;
+}
+void solveHand(const World &w, World &out, std::string side, const Hand &k)
+{
+    const auto bone = [&](std::string name) -> const Pose & { return w.at(side + name); };
+    const auto wrist = bone("Wrist");
+    Vec along = unit((bone("Index").p + bone("Pinky").p) * .5 - wrist.p);
+    Vec width = bone("Index").p - bone("Pinky").p;
+    Vec normal = unit(cross(along, width));
+    if (dot(normal, w.at("C_Head").p - bone("Middle").p) < 0)
+        normal = normal * -1;
+    const auto across = cross(normal, along);
+    const auto axis = [&](size_t i) { return along * k[i] + across * k[i + 1] + normal * k[i + 2]; };
+    auto rv = axis(3);
+    auto delta = about(turn(rv, length(rv) * radians), wrist.p, axis(0) * .001);
+    delta = solveArm(w, out, side, delta);
     out[side + "Cup"] = delta * bone("Cup");
     for (size_t j = 0; j < digits.size(); ++j)
     {
@@ -205,6 +212,88 @@ void solveHand(const World &w, World &out, std::string side, const Hand &k)
             out[side + finger + suffix] = d * joint;
         }
     }
+}
+void writeRotation(float *m, const std::array<double, 4>& u, const std::array<double, 4>& v, double t) noexcept
+{
+    double d = 0;
+    for (size_t k = 0; k < 4; ++k)
+        d += u[k] * v[k];
+    const double h = d < 0 ? -t : t;
+    auto q = normalized({u[0] * (1 - t) + v[0] * h, u[1] * (1 - t) + v[1] * h, u[2] * (1 - t) + v[2] * h,
+                         u[3] * (1 - t) + v[3] * h});
+    auto [w, x, y, z] = q;
+    m[0] = float(1 - 2 * (y * y + z * z));
+    m[1] = float(2 * (x * y + w * z));
+    m[2] = float(2 * (x * z - w * y));
+    m[4] = float(2 * (x * y - w * z));
+    m[5] = float(1 - 2 * (x * x + z * z));
+    m[6] = float(2 * (y * z + w * x));
+    m[8] = float(2 * (x * z + w * y));
+    m[9] = float(2 * (y * z - w * x));
+    m[10] = float(1 - 2 * (x * x + y * y));
+}
+World referencePose(const Json& row, const std::vector<std::string>& names)
+{
+    World world;
+    for (size_t i = 0; i < names.size(); ++i)
+    {
+        const auto v = row.at(i).get<std::array<double, 7>>();
+        world[names[i]] = {normalized({v[0], v[1], v[2], v[3]}), {v[4], v[5], v[6]}};
+    }
+    return world;
+}
+std::vector<EquipFrame> prepareEquip(const Json &keys, const Json &reference,
+                                    const std::vector<std::string> &bones)
+{
+    std::array<Curve, 6> curves;
+    for (const auto &row : keys)
+    {
+        const auto key = row.get<std::array<double, 7>>();
+        for (size_t i = 0; i < curves.size(); ++i)
+        {
+            if (!std::isfinite(key[0]) || !std::isfinite(key[i + 1]))
+                throw std::runtime_error("invalid equip grip key");
+            curves[i].x.push_back(key[0]);
+            curves[i].y.push_back(key[i + 1]);
+        }
+    }
+    for (auto &curve : curves) curve.finish();
+    if (curves[0].x.front() != 0 || curves[0].x.back() + 1 != reference.size())
+        throw std::runtime_error("equip grip and reference durations differ");
+    std::vector<EquipFrame> result;
+    result.reserve(reference.size());
+    for (const auto &row : reference)
+    {
+        const auto f = static_cast<double>(result.size());
+        const auto w = referencePose(row, bones);
+        auto out = w;
+        auto &frame = result.emplace_back();
+        for (size_t s = 0; s < 2; ++s)
+        {
+            const std::string side = s ? "R_" : "L_";
+            const auto i = s * 3;
+            const Vec mm{curves[i].at(f), curves[i + 1].at(f), curves[i + 2].at(f)};
+            if (length(mm) > 1.e-6)
+            {
+                frame.active[s] = true;
+                solveArm(w, out, side, {{}, w.at("C_Head").q * (mm * .001)});
+            }
+            auto parent = out.at(side + "Clavicle");
+            size_t joint = i;
+            for (const auto *name : {"Biceps", "Forearm", "Wrist"})
+            {
+                const auto pose = out.at(side + name);
+                const auto q = normalized(parent.q.inverse() * pose.q);
+                frame.arms[joint++] = {q.w, q.x, q.y, q.z};
+                parent = pose;
+            }
+        }
+        // The carried model is parented to the wrist. Keep its authored world
+        // path while the glove moves around it.
+        const auto p = (out.at("R_Wrist").inverse() * w.at("R_AnimObject1")).p;
+        frame.carrierPosition = {p.x, p.y, p.z};
+    }
+    return result;
 }
 } // namespace
 const std::array<std::string, 21> &Channels()
@@ -304,12 +393,7 @@ std::shared_ptr<const Motion> Prepare(const Json &lib, const std::string &id, co
     {
         const double f = 49. + motion->frames.size();
         const double weight = smooth((f - 49) / 10) * smooth((87 - f) / 14);
-        World w;
-        for (size_t i = 0; i < names.size(); ++i)
-        {
-            auto v = row.at(i).get<std::array<double, 7>>();
-            w[names[i]] = {normalized({v[0], v[1], v[2], v[3]}), {v[4], v[5], v[6]}};
-        }
+        const auto w = referencePose(row, names);
         auto out = w;
         for (size_t s = 0; s < 2; ++s)
         {
@@ -325,6 +409,18 @@ std::shared_ptr<const Motion> Prepare(const Json &lib, const std::string &id, co
             const auto p = out.at(parents[i]).inverse() * out.at(output[i]);
             auto q = normalized(p.q);
             frame[i] = {{q.w, q.x, q.y, q.z}, {p.p.x, p.p.y, p.p.z}};
+        }
+    }
+    if (preset.contains("equipOffsets"))
+    {
+        const auto &ref = lib.at("equipReference");
+        const auto bones = ref.at("bones").get<std::vector<std::string>>();
+        for (auto family : {EquipClip::Lin, EquipClip::Heller})
+        {
+            const auto name = family == EquipClip::Lin ? "lin" : "heller";
+            const auto &offsets = preset.at("equipOffsets");
+            if (offsets.contains(name))
+                motion->equip[static_cast<size_t>(family)] = prepareEquip(offsets.at(name), ref.at(name), bones);
         }
     }
     if (motion->frames.size() != 39)
@@ -349,25 +445,29 @@ void Motion::Apply(float seconds, float *const *slots, unsigned count) const noe
             continue;
         const auto &u = reach ? visorReach[i][n] : frames[i][n].rotation;
         const auto &v = reach ? visorReach[j][n] : frames[j][n].rotation;
-        double d = 0;
-        for (size_t k = 0; k < 4; ++k)
-            d += u[k] * v[k];
-        const double h = d < 0 ? -t : t;
-        auto q = normalized({u[0] * (1 - t) + v[0] * h, u[1] * (1 - t) + v[1] * h, u[2] * (1 - t) + v[2] * h,
-                             u[3] * (1 - t) + v[3] * h});
-        auto [w, x, y, z] = q;
-        m[0] = float(1 - 2 * (y * y + z * z));
-        m[1] = float(2 * (x * y + w * z));
-        m[2] = float(2 * (x * z - w * y));
-        m[4] = float(2 * (x * y - w * z));
-        m[5] = float(1 - 2 * (x * x + z * z));
-        m[6] = float(2 * (y * z + w * x));
-        m[8] = float(2 * (x * z + w * y));
-        m[9] = float(2 * (y * z - w * x));
-        m[10] = float(1 - 2 * (x * x + y * y));
+        writeRotation(m, u, v, t);
         if (n == 26)
             for (size_t k = 0; k < 3; ++k)
                 m[12 + k] = float((1 - t) * frames[i][n].position[k] + t * frames[j][n].position[k]);
+    }
+}
+void Motion::ApplyEquip(EquipClip clip, float seconds, float *const *slots, unsigned count) const noexcept
+{
+    const auto &poses = equip[static_cast<size_t>(clip)];
+    const double f = double(seconds) * 30;
+    if (poses.empty() || !std::isfinite(f) || f < 0 || f > poses.size() - 1 || !slots || count != 7) return;
+    const auto i = static_cast<size_t>(f);
+    const auto &a = poses[i], &b = poses[std::min(i + 1, poses.size() - 1)];
+    const double t = f - i;
+    for (size_t side = 0; side < 2; ++side)
+    {
+        if (!a.active[side] && !b.active[side]) continue;
+        const auto first = side * 3;
+        if (!slots[first] || !slots[first + 1] || !slots[first + 2] || (side && !slots[6])) continue;
+        for (size_t j = first; j < first + 3; ++j) writeRotation(slots[j], a.arms[j], b.arms[j], t);
+        if (side)
+            for (size_t k = 0; k < 3; ++k)
+                slots[6][12 + k] = float((1 - t) * a.carrierPosition[k] + t * b.carrierPosition[k]);
     }
 }
 } // namespace SuitProtocol::Grip

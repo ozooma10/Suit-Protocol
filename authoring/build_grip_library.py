@@ -79,6 +79,25 @@ def build(args):
                           + [s+"_"+d+"2" for s in "LR" for d in DIGITS]))
     with TemporaryDirectory() as directory_name:
         tmp = Path(directory_name)
+        equip_fits = load(directory / "helmet-grips/equip-contact.json")
+        equip_bones = ["C_Head", "R_AnimObject1"] + [
+            side + "_" + joint for side in "LR" for joint in ("Clavicle", "Biceps", "Forearm", "Wrist")]
+        equip_reference = {"bones": equip_bones}
+        for family, filename in (("lin", "helmet_held_to_head.af"), ("heller", "helmet_held_to_head_heller.af")):
+            clip = ROOT / "dist/OSF/SuitProtocol/Animations" / filename
+            if hashlib.sha256(clip.read_bytes()).hexdigest() != equip_fits["clips"][family]:
+                raise ValueError(f"Equip contact keys do not match {filename}")
+            blocks = Calumi(args.calumi).decode(clip, args.rig, tmp / filename.replace(".af", ".json"))["animationBlocks"]
+            equip_tracks = prepare_tracks(blocks)
+            last = equip_fits["lastFrame"][family]
+            samples = []
+            for frame in range(last + 1):
+                world = rig.pose(equip_tracks, frame, names=equip_bones)
+                samples.append([[*quaternion(world[n]).round(8).tolist(), *world[n][:3, 3].round(8).tolist()]
+                                for n in equip_bones])
+            equip_reference[family] = samples
+        for key, offsets in equip_fits["presets"].items():
+            presets[key]["equipOffsets"] = offsets
         if reaches:
             source = ROOT / "dist/OSF/SuitProtocol/Animations/helmet_head_to_held.af"
             blocks = Calumi(args.calumi).decode(source, args.rig, tmp/"removal.json")["animationBlocks"]
@@ -98,7 +117,8 @@ def build(args):
             world = rig.pose(tracks,frame)
             frames.append([[*quaternion(world[n]).round(8).tolist(), *world[n][:3,3].round(8).tolist()] for n in required])
     output = {"schema":1,"first":49,"fps":30,"bones":required,"output":names,
-              "outputParents":[parents[n] for n in names],"reference":frames,"presets":presets,"labels":labels,"matches":selectors}
+              "outputParents":[parents[n] for n in names],"reference":frames,"equipReference":equip_reference,
+              "presets":presets,"labels":labels,"matches":selectors}
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(output,separators=(",",":"))+"\n",encoding="utf-8")
 

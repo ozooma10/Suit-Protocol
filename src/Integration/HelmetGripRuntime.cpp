@@ -215,6 +215,13 @@ void sample(unsigned actor, float seconds, float *const *slots, unsigned count) 
     if (binding && binding->actor == actor)
         binding->motion->Apply(seconds, slots, count);
 }
+template <EquipClip Clip>
+void sampleEquip(unsigned actor, float seconds, float *const *slots, unsigned count) noexcept
+{
+    auto binding = (actor == 0x14 ? player : companion).load();
+    if (binding && binding->actor == actor)
+        binding->motion->ApplyEquip(Clip, seconds, slots, count);
+}
 Json profile(const Entry &e)
 {
     Json j = WriteAdjustment(e.edit);
@@ -337,6 +344,17 @@ bool Install()
         for (size_t i = 0; i < names.size(); ++i)
             pointers[i] = names[i].c_str();
         ready = fn && fn(resource, pointers.data(), 27, sample);
+        if (ready && library.contains("equipReference"))
+        {
+            std::array<const char*, 7> equipBones{};
+            std::copy_n(pointers.begin(), 6, equipBones.begin());
+            equipBones.back() = pointers.back();
+            const bool lin = fn("OSF/SuitProtocol/Animations/helmet_held_to_head.af",
+                                equipBones.data(), 7, sampleEquip<EquipClip::Lin>);
+            const bool heller = fn("OSF/SuitProtocol/Animations/helmet_held_to_head_heller.af",
+                                   equipBones.data(), 7, sampleEquip<EquipClip::Heller>);
+            REX::INFO("[HelmetGrip] equip playback Lin={} Heller={}", lin, heller);
+        }
         REX::INFO("[HelmetGrip] shared playback {} ({} fitted profiles)", ready, defaults.size());
         return ready;
     }
@@ -346,14 +364,14 @@ bool Install()
         return false;
     }
 }
-bool Select(RE::Actor *actor, RE::TESObjectARMO *armor)
+bool Select(RE::Actor *actor, RE::TESObjectARMO *armor, bool removal)
 {
     if (!actor || !ready)
         return false;
     try
     {
         auto e = resolve(identify(actor, armor));
-        if (actor->formID == 0x14 && nextRemoval)
+        if (removal && actor->formID == 0x14 && nextRemoval)
         {
             const auto draft = std::exchange(nextRemoval, std::nullopt);
             auto *room = RE::TESForm::LookupByEditorID<RE::TESObjectCELL>(RE::BSFixedString("SPHelmetStudio"));

@@ -53,3 +53,13 @@ The [vanilla carry review](VANILLA_HELMET_FITS.md) lists the additional helmets 
 The shared removal includes an earlier two-handed touch on the faceplate around frame 40. Mantis and 31 other playable helmet loadouts have fitted arm rotations for the approach and release before frame 49. These fits were inspected on both player bodies with Mantis gloves. Helmets with a satisfactory stock touch use the original motion during that gesture. Each `visorReach` key in a fitted authoring recipe gives the wrist translation in millimetres followed by its rotation vector in degrees, both in head-bone axes. Custom helmets inherit this reach from their chosen `baseGrip`. The Studio hand controls adjust the later crown grip and lift.
 
 Build `suit-protocol-grip-check` with xmake and run it with the grip library path to check all presets and author adjustment serialization. The full historical AF bakes remain reproducible from the authoring recipes for comparison.
+
+### Putting the helmet on
+
+The [equip comparison gallery](helmet-equip-comparisons.html) shows the before and after on both bodies with Mantis gloves. Select a helmet and gesture to see the same frame from the same camera.
+
+Lin and Heller each use one shared equip clip. At scene start the equipped helmet selects its grip preset for either the hip pickup or the direct return from a waist hold. Each preset can supply separate left and right wrist offsets for the lift, the seated grip, and the finishing gesture. Lin seats at frame 71 and Heller at frame 73.
+
+`authoring/helmet-grips/equip-contact.json` stores the reviewed equip keys. Each row contains the clip frame, the left wrist's XYZ translation and the right wrist's XYZ translation, in millimetres in the head bone's axes. The library builder samples each source clip once. At preset selection the runtime uses those shared reference poses to solve the arms and caches the result. It compensates the right wrist's movement on the carried helmet's attachment so the helmet follows its authored path.
+
+An author profile inherits both equip motions from its `baseGrip`. Helmet Studio's individual hand and finger controls apply to removal. The exported carried alignment applies whenever the helmet is attached.

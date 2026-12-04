@@ -537,6 +537,7 @@ namespace SuitProtocol
         if (!m_actor && !request.fromHelmetHold && FirstPersonHelmet::Available(EquippedHelmetForm(), equip))
             return FirstPersonHelmet::Start(equip);
 #endif
+        Grip::Select(GetActor(), ResolveStandaloneHelmet(), !equip);
         if (equip) {
             const std::size_t slot = m_actor ? 1 : 0;
             const auto actor = ActorFormID();
@@ -547,7 +548,6 @@ namespace SuitProtocol
             if (handle) m_variation.CommitEquip(slot, actor, choice, now);
             return handle;
         }
-        Grip::Select(GetActor(),ResolveStandaloneHelmet());
         return StartActorScene(HelmetScenes::Remove(request.kind == RequestKind::Manual));
     }
 

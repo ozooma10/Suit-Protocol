@@ -19,13 +19,22 @@ struct Sample
     std::array<double, 4> rotation{};
     std::array<double, 3> position{};
 };
+enum class EquipClip : unsigned { Lin, Heller };
+struct EquipFrame
+{
+    std::array<std::array<double, 4>, 6> arms{};
+    std::array<double, 3> carrierPosition{};
+    std::array<bool, 2> active{};
+};
 struct Motion
 {
     // Local rotations in library output order: biceps, forearm and wrist on each side.
     // The optional prefix ends at F49, where the ordinary grip takes over.
     std::vector<std::array<std::array<double, 4>, 6>> visorReach;
     std::vector<std::array<Sample, 27>> frames;
+    std::array<std::vector<EquipFrame>, 2> equip;
     void Apply(float seconds, float *const *slots, unsigned count) const noexcept;
+    void ApplyEquip(EquipClip clip, float seconds, float *const *slots, unsigned count) const noexcept;
 };
 std::shared_ptr<const Motion> Prepare(const Json &library, const std::string &preset, const Adjustment &edit, bool female = false);
 const std::array<std::string, 21> &Channels();

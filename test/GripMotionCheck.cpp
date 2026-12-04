@@ -46,6 +46,40 @@ void CheckCarriedAlignment()
         throw std::runtime_error("accepted invalid carried alignment");
     }
 }
+void CheckEquip(const Motion &motion, const Json &preset)
+{
+    for (const auto family : {EquipClip::Lin, EquipClip::Heller})
+    {
+        const auto name = family == EquipClip::Lin ? "lin" : "heller";
+        const auto &poses = motion.equip[static_cast<size_t>(family)];
+        const bool fitted = preset.contains("equipOffsets") && preset.at("equipOffsets").contains(name);
+        if (fitted == poses.empty()) throw std::runtime_error("equip fit selection mismatch");
+        std::array<std::array<float, 16>, 7> matrices{};
+        std::array<float*, 7> slots{};
+        for (size_t j = 0; j < slots.size(); ++j) slots[j] = matrices[j].data();
+        for (size_t f = 0; f + 1 < poses.size(); ++f)
+        {
+            matrices = {};
+            motion.ApplyEquip(family, (float(f) + .5f) / 30, slots.data(), 7);
+            for (size_t s = 0; s < 2; ++s)
+            {
+                const bool active = poses[f].active[s] || poses[f+1].active[s];
+                for (size_t j = s * 3; j < s * 3 + 3; ++j)
+                {
+                    const auto &m = matrices[j];
+                    const double norm = m[0]*m[0] + m[1]*m[1] + m[2]*m[2];
+                    if (!std::isfinite(norm) || std::abs(norm - double(active)) > 1.e-5 || m[12] || m[13] || m[14])
+                        throw std::runtime_error("invalid equip arm rotation");
+                }
+            }
+            if (matrices[6][0] || matrices[6][5] || matrices[6][10])
+                throw std::runtime_error("equip fit overwrote the carrier rotation");
+        }
+        matrices = {};
+        motion.ApplyEquip(family, 6.f, slots.data(), 7);
+        if (matrices != decltype(matrices){}) throw std::runtime_error("equip fit exceeded clip window");
+    }
+}
 }
 int main(int argc, char **argv)
 {
@@ -82,6 +116,7 @@ int main(int argc, char **argv)
         {
             auto motion = Prepare(library, name, {}, female);
             CheckVisorReach(*motion, preset.contains("visorReach"));
+            CheckEquip(*motion, preset);
             for (const auto &frame : motion->frames)
                 for (const auto &joint : frame)
                 {
@@ -114,7 +149,8 @@ int main(int argc, char **argv)
             if (!out)
                 throw std::runtime_error("could not write pose dump");
         }
-        std::cout << "Checked " << library.at("presets").size() << " fitted motions, limits and author adjustments\n";
+        std::cout << "Checked equip and removal for " << library.at("presets").size()
+                  << " grip presets, limits and author adjustments\n";
     }
     catch (const std::exception &e)
     {

@@ -8,7 +8,7 @@ class TESObjectARMO;
 namespace SuitProtocol::Grip
 {
 bool Install();
-bool Select(RE::Actor *actor, RE::TESObjectARMO *armor);
+bool Select(RE::Actor *actor, RE::TESObjectARMO *armor, bool removal);
 // Game-thread only. Returns a value so reloads cannot invalidate runtime caches.
 std::optional<CarriedAlignment> CarriedFit(RE::Actor *actor, RE::TESObjectARMO *armor);
 std::uint64_t FitRevision(RE::Actor* actor);
