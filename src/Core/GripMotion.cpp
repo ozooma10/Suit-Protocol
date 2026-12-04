@@ -294,6 +294,12 @@ std::shared_ptr<const Motion> Prepare(const Json &lib, const std::string &id, co
     const auto output = lib.at("output").get<std::array<std::string, 27>>();
     const auto parents = lib.at("outputParents").get<std::array<std::string, 27>>();
     auto motion = std::make_shared<Motion>();
+    if (preset.contains("visorReach"))
+    {
+        preset.at("visorReach").get_to(motion->visorReach);
+        if (motion->visorReach.size() < 2 || motion->visorReach.size() > 50)
+            throw std::runtime_error("unexpected visor reach frame count");
+    }
     for (const auto &row : lib.at("reference"))
     {
         const double f = 49. + motion->frames.size();
@@ -327,21 +333,22 @@ std::shared_ptr<const Motion> Prepare(const Json &lib, const std::string &id, co
 }
 void Motion::Apply(float seconds, float *const *slots, unsigned count) const noexcept
 {
-    const double at = double(seconds) * 30 - 49;
-    if (count != 27 || !slots || !std::isfinite(at) || at < 0 || at > 38 || frames.size() != 39 ||
+    double at = double(seconds) * 30 - 49;
+    const bool reach = at < 0;
+    if (reach)
+        at += static_cast<double>(visorReach.size()) - 1;
+    if (count != 27 || !slots || !std::isfinite(at) || at < 0 || (!reach && at > 38) || frames.size() != 39 ||
         std::any_of(slots, slots + count, [](const float *slot) { return !slot; }))
         return;
-    const size_t i = static_cast<size_t>(at), j = std::min(i + 1, frames.size() - 1);
+    const size_t i = static_cast<size_t>(at), j = std::min(i + 1, (reach ? visorReach.size() : frames.size()) - 1);
     const double t = at - i;
-    for (unsigned n = 0; n < count; ++n)
+    for (unsigned n = 0; n < (reach ? 6u : count); ++n)
     {
         auto *m = slots[n];
         if (!m)
             continue;
-        const auto &a = frames[i][n];
-        const auto &b = frames[j][n];
-        const auto &u = a.rotation;
-        const auto &v = b.rotation;
+        const auto &u = reach ? visorReach[i][n] : frames[i][n].rotation;
+        const auto &v = reach ? visorReach[j][n] : frames[j][n].rotation;
         double d = 0;
         for (size_t k = 0; k < 4; ++k)
             d += u[k] * v[k];
@@ -360,7 +367,7 @@ void Motion::Apply(float seconds, float *const *slots, unsigned count) const noe
         m[10] = float(1 - 2 * (x * x + y * y));
         if (n == 26)
             for (size_t k = 0; k < 3; ++k)
-                m[12 + k] = float((1 - t) * a.position[k] + t * b.position[k]);
+                m[12 + k] = float((1 - t) * frames[i][n].position[k] + t * frames[j][n].position[k]);
     }
 }
 } // namespace SuitProtocol::Grip

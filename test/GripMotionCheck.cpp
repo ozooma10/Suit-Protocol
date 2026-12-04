@@ -5,6 +5,21 @@
 #include <iostream>
 using namespace SuitProtocol::Grip;
 namespace {
+void CheckVisorReach(const Motion& motion, bool fitted)
+{
+    std::array<std::array<float, 16>, 27> pose{};
+    std::array<float*, 27> slots{};
+    for (size_t i = 0; i < slots.size(); ++i) slots[i] = pose[i].data();
+    const auto untouched = pose;
+    const float start = fitted ? 50.f - static_cast<float>(motion.visorReach.size()) : 49.f;
+    motion.Apply((start - 1.f) / 30, slots.data(), 27);
+    if (pose != untouched) throw std::runtime_error("unexpected early grip override");
+    motion.Apply((fitted ? (start + 49.f) * .5f : 40.f) / 30, slots.data(), 27);
+    for (size_t i = 0; i < slots.size(); ++i)
+        if ((pose[i] != untouched[i]) != (fitted && i < 6))
+            throw std::runtime_error("visor touch must drive only the six arm rotations");
+}
+
 void CheckCarriedAlignment()
 {
     using SuitProtocol::CarriedAlignment;
@@ -63,9 +78,10 @@ int main(int argc, char **argv)
         };
         if (!reject({{"leftHand", {{"inwardMm", 1000}}}}) || !reject({{"rightHand", {{"invalid", 1}}}}))
             throw std::runtime_error("accepted invalid grip");
-        for (const auto &[name, _] : library.at("presets").items())
+        for (const auto &[name, preset] : library.at("presets").items())
         {
             auto motion = Prepare(library, name, {}, female);
+            CheckVisorReach(*motion, preset.contains("visorReach"));
             for (const auto &frame : motion->frames)
                 for (const auto &joint : frame)
                 {

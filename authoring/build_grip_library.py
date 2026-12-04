@@ -6,10 +6,38 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 
+import numpy as np
+from scipy.interpolate import PchipInterpolator
+from scipy.spatial.transform import Rotation
+
 from af_motion import ROOT, RIG, TOOLS, CALUMI, Calumi, Skeleton, prepare_tracks
 from bake_constellation_grip import bake
-from articulate_helmet_grip import DIGITS
+from articulate_helmet_grip import DIGITS, about
 from rigid_math import quaternion
+from refine_helmet_clearance import solve_arms
+
+
+def visor_reach(keys, tracks, rig, arms, parents):
+    """Compile the earlier faceplate touch into local arm rotations on the shared clip."""
+    frames = [key["frame"] for key in keys]
+    if frames[0] < 0 or frames[-1] != 49:
+        raise ValueError("Faceplate reach must end at the start of the existing grip")
+    curves = {side: PchipInterpolator(frames, [key[side] for key in keys]) for side in "LR"}
+    rotations = []
+    for frame in range(frames[0], 50):
+        world = rig.pose(tracks, frame)
+        row = []
+        for side in "LR":
+            offset = curves[side](frame)
+            head = world["C_Head"][:3, :3]
+            rotation = Rotation.from_rotvec(head @ np.deg2rad(offset[3:])).as_matrix()
+            delta = about(rotation, world[side + "_Wrist"][:3, 3], head @ offset[:3] * .001)
+            solved, _ = solve_arms(world, delta, (side,))
+            for name in arms:
+                if name.startswith(side + "_"):
+                    row.append(quaternion(np.linalg.solve(solved[parents[name]], solved[name])).round(8).tolist())
+        rotations.append(row)
+    return rotations
 
 
 def build(args):
@@ -18,6 +46,7 @@ def build(args):
     common = load(directory / "constellation-unequip-grip.json")
     catalog = load(directory / "helmet-grips/index.json")
     presets = {"constellation-v1": common.pop("surfaceContact")}
+    reaches = {"constellation-v1": common.pop("visorReach")} if "visorReach" in common else {}
     labels = {"constellation-v1": "Constellation"}
     selectors = [{"baseGrip": "constellation-v1", "wornMeshes": [common["wornMesh"]], "ground": common["groundMesh"]}]
     for entry in catalog["entries"]:
@@ -25,6 +54,8 @@ def build(args):
         key = entry["id"]
         labels[key] = entry["name"]
         presets[key] = recipe["surfaceContact"]
+        if "visorReach" in recipe:
+            reaches[key] = recipe["visorReach"]
         selectors.append({"baseGrip": key, "wornMeshes": recipe["wornMeshes"], "ground": recipe["ground"] or ""})
     expected_hashes = set()
     for preset in presets.values():
@@ -48,6 +79,12 @@ def build(args):
                           + [s+"_"+d+"2" for s in "LR" for d in DIGITS]))
     with TemporaryDirectory() as directory_name:
         tmp = Path(directory_name)
+        if reaches:
+            source = ROOT / "dist/OSF/SuitProtocol/Animations/helmet_head_to_held.af"
+            blocks = Calumi(args.calumi).decode(source, args.rig, tmp/"removal.json")["animationBlocks"]
+            source_tracks = prepare_tracks(blocks)
+            for key, reach in reaches.items():
+                presets[key]["visorReach"] = visor_reach(reach, source_tracks, rig, names[:6], parents)
         recipe_path = tmp / "reference.json"
         recipe_path.write_text(json.dumps(common))
         base = tmp / "reference.af"

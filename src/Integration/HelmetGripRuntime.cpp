@@ -209,7 +209,7 @@ void publish(unsigned actor, const Entry &row)
 }
 void sample(unsigned actor, float seconds, float *const *slots, unsigned count) noexcept
 {
-    if (seconds < 49.f / 30 || seconds > 87.f / 30)
+    if (seconds < 0 || seconds > 87.f / 30)
         return;
     auto binding = (actor == 0x14 ? player : companion).load();
     if (binding && binding->actor == actor)

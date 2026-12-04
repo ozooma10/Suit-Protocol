@@ -21,6 +21,9 @@ struct Sample
 };
 struct Motion
 {
+    // Local rotations in library output order: biceps, forearm and wrist on each side.
+    // The optional prefix ends at F49, where the ordinary grip takes over.
+    std::vector<std::array<std::array<double, 4>, 6>> visorReach;
     std::vector<std::array<Sample, 27>> frames;
     void Apply(float seconds, float *const *slots, unsigned count) const noexcept;
 };
