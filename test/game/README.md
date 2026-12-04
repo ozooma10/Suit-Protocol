@@ -37,6 +37,12 @@ still require live qualification.
 Use the game console for step 2. The background harness accepts console
 commands only during loaded gameplay.
 
+## Starborn suits
+
+Run `Run-StarbornExclusion.ps1 -BenchDirectory <private companion bench>` in a
+disposable QASmoke session. It checks that Astra and Venator stay equipped through
+helmet hotkeys and automatic requests, with each vanilla helmet-hide preference.
+
 ## Performance
 
 For repeatable profiling, start a fresh private companion fixture with
