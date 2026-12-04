@@ -605,9 +605,13 @@ namespace SuitProtocol
     void RuntimeService::Handle(Action& action, const CommandContext& context)
     {
         if (context.loading && action != Action::PerfDiagnostics) return;
-        if ((action == Action::Toggle || action == Action::HelmetHold) && m_runtime->HelmetPresentationExcluded()) {
-            m_runtime->Notify("STARBORN SUIT USES VANILLA VISIBILITY");
-            return;
+        if (action == Action::Toggle || action == Action::HelmetHold) {
+            // Travel can rebuild worn inventory after the last equipment event.
+            m_runtime->InvalidateEquippedHelmet();
+            if (m_runtime->HelmetPresentationExcluded()) {
+                m_runtime->Notify("STARBORN SUIT USES VANILLA VISIBILITY");
+                return;
+            }
         }
         switch (action) {
         case Action::Toggle: {
