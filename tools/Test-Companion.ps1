@@ -80,8 +80,11 @@ try {
                 if ("-$gangMod" -notin $lines -and "+$gangMod" -notin $lines) { $lines += "+$gangMod" }
                 foreach ($name in 'plugins.txt','loadorder.txt') {
                     $file = Join-Path $script:ProfileRoot $name
-                    $entries = @(Get-Content -LiteralPath $file | Where-Object { $_.TrimStart('*') -ine $gangPlugin })
-                    $entries += if ($name -eq 'plugins.txt') { "*$gangPlugin" } else { $gangPlugin }
+                    $testPlugins = @($gangPlugin, 'SuitProtocolFirstPerson.esm')
+                    $entries = @(Get-Content -LiteralPath $file | Where-Object { $_.TrimStart('*') -notin $testPlugins })
+                    foreach ($plugin in $testPlugins) {
+                        $entries += if ($name -eq 'plugins.txt') { "*$plugin" } else { $plugin }
+                    }
                     [IO.File]::WriteAllLines($file, $entries)
                 }
                 $script:Run.gangsAllHere = $gangPlugin

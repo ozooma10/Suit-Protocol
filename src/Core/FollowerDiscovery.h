@@ -76,6 +76,24 @@ namespace SuitProtocol
         bool m_ready{};
     };
 
+    // Each enrolled actor gets its own grace period after travel or a stale query.
+    class FollowerRecovery
+    {
+    public:
+        bool Awaiting(double now, bool enabled, bool loading, FollowerState state)
+        {
+            if (!enabled || (!loading && state != FollowerState::Unavailable)) {
+                m_deadline.reset();
+                return false;
+            }
+            if (loading || !m_deadline) m_deadline = now + 5.0;
+            return now < *m_deadline;
+        }
+
+    private:
+        std::optional<double> m_deadline;
+    };
+
     // Read-only Papyrus queries finish asynchronously. Tokens survive Reset so
     // reports from a previous world cannot enroll an actor in the new world.
     class FollowerDiscovery
@@ -124,6 +142,18 @@ namespace SuitProtocol
             Observe(std::move(snapshot), now);
             return true;
         }
+        // A detached or unresolved alias member can require a VM query without
+        // invalidating actors the game thread positively identified this frame.
+        void ObservePartial(FollowerMembers confirmed, double now)
+        {
+            m_confirmed = std::move(confirmed);
+            m_confirmedAt = now;
+        }
+        const FollowerMembers& Confirmed(double now) const
+        {
+            static const FollowerMembers empty;
+            return now - m_confirmedAt <= 3.0 ? m_confirmed : empty;
+        }
         void Observe(FollowerSnapshot snapshot, double now)
         {
             if (snapshot && (snapshot->contains(0) || snapshot->contains(0x14))) snapshot.reset();
@@ -143,25 +173,8 @@ namespace SuitProtocol
         {
             m_poll.Reset();
             m_members.reset();
+            m_confirmed.clear();
             m_observedAt = -1.0e9;
-            m_recovering = false;
-        }
-        // The engine frame drain may stop for an entire door load: no loading
-        // tick is guaranteed. On its return, give the asynchronous query one
-        // bounded chance to refresh before withdrawing an existing selection.
-        // Repeated unavailable reports never extend this deadline; a confirmed
-        // wait, dismissal or replacement takes effect immediately.
-        bool AwaitingRoster(double now, bool enabled, bool loading)
-        {
-            if (!enabled || (!loading && Members(now))) {
-                m_recovering = false;
-                return false;
-            }
-            if (loading || !m_recovering) {
-                m_recovering = true;
-                m_recoveryUntil = now + 5.0;
-            }
-            return now < m_recoveryUntil;
         }
         const FollowerMembers* Members(double now) const
         {
@@ -169,6 +182,8 @@ namespace SuitProtocol
         }
         FollowerState StateFor(std::uint32_t actor, double now) const
         {
+            const auto& confirmed = Confirmed(now);
+            if (const auto it = confirmed.find(actor); it != confirmed.end()) return it->second;
             const auto* members = Members(now);
             if (!members) return FollowerState::Unavailable;
             const auto it = members->find(actor);
@@ -184,8 +199,8 @@ namespace SuitProtocol
         PollToken m_poll;
         double m_observedAt{ -1.0e9 };
         FollowerSnapshot m_members;
-        bool m_recovering{};
-        double m_recoveryUntil{};
+        FollowerMembers m_confirmed;
+        double m_confirmedAt{ -1.0e9 };
         int m_silent{};
         bool m_warnSilent{};
     };

@@ -420,6 +420,23 @@ namespace
     // The real helmet stays equipped, so exposure animates the seal like any
     // automatic decision: it waits for a stable player, then swaps instantly
     // once the wait times out.
+    TEST(PartialNativeRosterSurvivesDelayedOrMissingPapyrus)
+    {
+        FollowerDiscovery roster;
+        constexpr std::uint32_t nearby = 0x5986, distant = 0x59A9;
+        roster.Observe(FollowerMembers{{nearby, FollowerState::Following}, {distant, FollowerState::Following}}, 0);
+        for (int now = 2; now <= 12; now += 2) {
+            roster.ObservePartial({{nearby, FollowerState::Following}}, now);
+            CHECK(roster.StateFor(nearby, now) == FollowerState::Following);
+            if (now > 3) CHECK(roster.StateFor(distant, now) == FollowerState::Unavailable);
+        }
+        roster.Observe(FollowerMembers{{nearby, FollowerState::Waiting}, {distant, FollowerState::Waiting}}, 12);
+        CHECK(roster.StateFor(nearby, 12) == FollowerState::Following);
+        CHECK(roster.StateFor(distant, 12) == FollowerState::Waiting);
+        roster.Reset();
+        CHECK(roster.StateFor(nearby, 12) == FollowerState::Unavailable);
+    }
+
     TEST(TestExposureSealWaitsWhileUnstableThenSwaps)
     {
         auto [runtime, protocol] = Rig{ TargetState::Unsealed, ProtocolConfig{ .deferralTimeoutSeconds = 2.0 } };
@@ -548,6 +565,7 @@ namespace
         enum class Delay { BeforeDrain, AfterArm, Loading };
         for (const auto delay : { Delay::BeforeDrain, Delay::AfterArm, Delay::Loading }) {
             FollowerDiscovery followers;
+            FollowerRecovery recovery;
             constexpr std::uint32_t companion = 0x5986;
             CHECK(followers.Complete(*followers.Poll(10.0), FollowerMembers{ { companion, FollowerState::Following } }, 10.0));
             CompanionCockpitArrival arrival;
@@ -561,12 +579,12 @@ namespace
                 (delay == Delay::BeforeDrain ? FollowerState::Unavailable : FollowerState::Following));
             CHECK(!arrival.Consume(1, EnvironmentClass::Breathable, drainedAt, followers.StateFor(companion, drainedAt)));
             if (delay == Delay::Loading) followers.Reset(); // Door load, same world/session.
-            CHECK(followers.AwaitingRoster(13.2, true, delay == Delay::Loading));
+            CHECK(recovery.Awaiting(13.2, true, delay == Delay::Loading, followers.StateFor(companion, 13.2)));
             CHECK(followers.StateFor(companion, 13.2) == FollowerState::Unavailable);
             CHECK(!arrival.Consume(0, EnvironmentClass::Unknown, 13.2, followers.StateFor(companion, 13.2)));
             CHECK(!arrival.Consume(4, EnvironmentClass::Exposed, 13.3, followers.StateFor(companion, 13.3)));
             CHECK(followers.Complete(*followers.Poll(13.4), FollowerMembers{ { companion, FollowerState::Following } }, 13.5));
-            CHECK(!followers.AwaitingRoster(13.5, true, false));
+            CHECK(!recovery.Awaiting(13.5, true, false, followers.StateFor(companion, 13.5)));
 
             auto [runtime, protocol] = Rig{ TargetState::Unsealed };
             CHECK(arrival.Consume(4, EnvironmentClass::Exposed, 13.5, followers.StateFor(companion, 13.5)));
@@ -3825,31 +3843,32 @@ namespace
     TEST(TestFollowerRecoverySurvivesAnUnobservedLoadingPause)
     {
         FollowerDiscovery followers;
+        FollowerRecovery recovery;
         CHECK(followers.Complete(*followers.Poll(0), FollowerMembers{ { 0x5986, FollowerState::Following } }, 0));
-        CHECK(!followers.AwaitingRoster(0, true, false));
+        CHECK(!recovery.Awaiting(0, true, false, followers.StateFor(0x5986, 0)));
         // No loading frames ran while a door transition blocked the drain.
         CHECK(followers.StateFor(0x5986, 20) != FollowerState::Following);
-        CHECK(followers.AwaitingRoster(20, true, false));
+        CHECK(recovery.Awaiting(20, true, false, followers.StateFor(0x5986, 20)));
         CHECK(followers.Complete(*followers.Poll(21), std::nullopt, 21));
-        CHECK(followers.AwaitingRoster(24.9, true, false));
-        CHECK(!followers.AwaitingRoster(25, true, false));
-        CHECK(!followers.AwaitingRoster(26, true, false)); // No indefinite renewal.
+        CHECK(recovery.Awaiting(24.9, true, false, followers.StateFor(0x5986, 24.9)));
+        CHECK(!recovery.Awaiting(25, true, false, followers.StateFor(0x5986, 25)));
+        CHECK(!recovery.Awaiting(26, true, false, followers.StateFor(0x5986, 26))); // No indefinite renewal.
         CHECK(followers.Complete(*followers.Poll(26), FollowerMembers{ { 0x5986, FollowerState::Following } }, 26));
-        CHECK(!followers.AwaitingRoster(26, true, false));
+        CHECK(!recovery.Awaiting(26, true, false, followers.StateFor(0x5986, 26)));
         CHECK(followers.StateFor(0x5986, 26) == FollowerState::Following);
-        CHECK(followers.AwaitingRoster(40, true, false));
+        CHECK(recovery.Awaiting(40, true, false, followers.StateFor(0x5986, 40)));
         CHECK(followers.Complete(*followers.Poll(40), FollowerMembers{ { 0x5986, FollowerState::Waiting } }, 40));
-        CHECK(!followers.AwaitingRoster(40, true, false));
+        CHECK(!recovery.Awaiting(40, true, false, followers.StateFor(0x5986, 40)));
         CHECK(followers.StateFor(0x5986, 40) != FollowerState::Following);
-        CHECK(followers.AwaitingRoster(50, true, false));
+        CHECK(recovery.Awaiting(50, true, false, followers.StateFor(0x5986, 50)));
         CHECK(followers.Complete(*followers.Poll(50), FollowerMembers{}, 50));
-        CHECK(!followers.AwaitingRoster(50, true, false));
-        CHECK(followers.AwaitingRoster(60, true, false));
-        CHECK(!followers.AwaitingRoster(60, false, false)); // Settings off is immediate.
+        CHECK(!recovery.Awaiting(50, true, false, followers.StateFor(0x5986, 50)));
+        CHECK(recovery.Awaiting(60, true, false, followers.StateFor(0x5986, 60)));
+        CHECK(!recovery.Awaiting(60, false, false, followers.StateFor(0x5986, 60))); // Settings off is immediate.
         followers.Reset();
-        CHECK(followers.AwaitingRoster(70, true, true));
-        CHECK(followers.AwaitingRoster(74, true, false));
-        CHECK(!followers.AwaitingRoster(75, true, false));
+        CHECK(recovery.Awaiting(70, true, true, followers.StateFor(0x5986, 70)));
+        CHECK(recovery.Awaiting(74, true, false, followers.StateFor(0x5986, 74)));
+        CHECK(!recovery.Awaiting(75, true, false, followers.StateFor(0x5986, 75)));
     }
 
     TEST(TestFollowerDiscoveryWarnsOnceWhenScriptsStaySilent)
@@ -4053,13 +4072,14 @@ namespace
         for (const auto reason : { CompanionReleaseReason::Explicit, CompanionReleaseReason::PresentationConflict }) {
             CompanionCleanup cleanup;
             FollowerDiscovery followers;
+            FollowerRecovery recovery;
             constexpr std::uint32_t actor = 0x5986;
             CHECK(followers.Complete(*followers.Poll(10.0), FollowerMembers{ { actor, FollowerState::Following } }, 10.0));
             cleanup.Request(reason);
             CHECK(cleanup.Requested() && cleanup.SuppressRebind());
             // Cleanup is still waiting on unloaded 3D when the roster expires.
-            CHECK(followers.AwaitingRoster(14.0, true, false));
-            CHECK(!followers.AwaitingRoster(19.0, true, false));
+            CHECK(recovery.Awaiting(14.0, true, false, followers.StateFor(actor, 14.0)));
+            CHECK(!recovery.Awaiting(19.0, true, false, followers.StateFor(actor, 19.0)));
             CHECK(!followers.Members(19.0));
             cleanup.Request(CompanionReleaseReason::RosterUnavailable);
             cleanup.Request(CompanionReleaseReason::RosterUnavailable);
@@ -4094,6 +4114,7 @@ namespace
         for (const auto reason : { CompanionReleaseReason::Explicit, CompanionReleaseReason::PresentationConflict }) {
             CompanionCleanup cleanup;
             FollowerDiscovery followers;
+            FollowerRecovery recovery;
             PresentationState ownership;
             CHECK(followers.Complete(*followers.Poll(10.0), FollowerMembers{ { actor, FollowerState::Following } }, 10.0));
             CHECK(ownership.BindCompanion(actor, true));
@@ -4105,8 +4126,8 @@ namespace
 
             // The actor remains owned while 3D restoration is pending. The
             // roster expires independently and does not authorize reacquisition.
-            CHECK(followers.AwaitingRoster(14.0, true, false));
-            CHECK(!followers.AwaitingRoster(19.0, true, false));
+            CHECK(recovery.Awaiting(14.0, true, false, followers.StateFor(actor, 14.0)));
+            CHECK(!recovery.Awaiting(19.0, true, false, followers.StateFor(actor, 19.0)));
             cleanup.Request(CompanionReleaseReason::RosterUnavailable);
             CHECK(followers.StateFor(actor, 19.0) == FollowerState::Unavailable);
             CHECK(!ownership.ClearCompanion(actor, epoch));
@@ -4116,7 +4137,7 @@ namespace
             CHECK(suppressed == actor);
 
             CHECK(followers.Complete(*followers.Poll(20.0), FollowerMembers{ { actor, FollowerState::Following } }, 20.1));
-            CHECK(!followers.AwaitingRoster(20.1, true, false));
+            CHECK(!recovery.Awaiting(20.1, true, false, followers.StateFor(actor, 20.1)));
             CHECK(followers.StateFor(suppressed, 20.1) == FollowerState::Following); // Same follower stays excluded.
             CHECK(cleanup.SuppressedActor(actor, false) == 0); // Manual cleanup adds no automatic suppression.
             cleanup.Request(CompanionReleaseReason::SelectionChanged);

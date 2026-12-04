@@ -1,6 +1,8 @@
 #include "Integration/StarfieldRuntime.h"
 #include "Integration/HelmetGripRuntime.h"
 #include "Integration/FirstPersonHelmet.h"
+#include "Integration/FirstPersonResources.h"
+#include "Integration/RuntimeServiceTestHooks.h"
 #include "Core/HelmetScenes.h"
 #include "Integration/PapyrusDispatch.h"
 #include "Integration/CockpitExit.h"
@@ -386,14 +388,17 @@ namespace SuitProtocol
             else if (m_settings.helmetProxyEnabled) REX::ERROR("[Proxy] disabled: {}", sceneGraphStatus);
         }
 
-        std::string fitsError;
-        if (!m_modelFits.LoadDirectory(kHelmetFitsDirectory, fitsError)) {
-            REX::WARN("[HelmetFit] external corrections were not loaded: {}", fitsError);
-        } else {
-            REX::INFO("[HelmetFit] loaded {} external model pairs from '{}'", m_modelFits.Size(), kHelmetFitsDirectory);
+        if (!m_actor) {
+            std::string fitsError;
+            if (!s_modelFits.LoadDirectory(kHelmetFitsDirectory, fitsError)) {
+                REX::WARN("[HelmetFit] external corrections were not loaded: {}", fitsError);
+            } else {
+                REX::INFO("[HelmetFit] loaded {} external model pairs from '{}'", s_modelFits.Size(), kHelmetFitsDirectory);
+            }
+            // Explicit profiles also decide which helmets can animate with hip display off.
+            LoadHelmetProfiles();
         }
-        // Explicit profiles also decide which helmets can animate with hip display off.
-        LoadHelmetProfiles();
+        m_appliedProfileRevision = s_profileRevision;
         SceneAPI();
         m_lastVisualSealed = VisualSealed();
         REX::INFO("[Runtime] render-only helmet actor value resolved to {:08X}", m_hideHelmetAV->formID);
@@ -429,7 +434,8 @@ namespace SuitProtocol
     {
         auto* osf = SceneAPI();
         auto* actor = GetActor();
-        return osf && actor ? osf->GetSceneForActor(actor) : 0;
+        const auto scene = osf && actor ? osf->GetSceneForActor(actor) : 0;
+        return scene || m_actor ? scene : FirstPersonHelmet::CurrentHandle();
     }
 
     std::uint64_t StarfieldRuntime::RegisterSceneEventCallback(OSF::API::OSFSceneEventCallback callback, void* context,
@@ -535,7 +541,8 @@ namespace SuitProtocol
     std::int32_t StarfieldRuntime::StartTransition(const Request& request)
     {
         const bool equip = IsSealed(request.target);
-        if (!m_actor && !request.fromHelmetHold && FirstPersonHelmet::Available(equip) && EquippedHelmetFitted()) {
+        if (!m_actor && !request.fromHelmetHold && FirstPersonHelmet::Available(equip) && EquippedHelmetFitted() &&
+            FirstPersonHelmet::HasModelSlot(*ResolveStandaloneHelmet())) {
             const auto alignment = AlignHelmetPlacement(ProxyAttachment{}, ResolveEquippedModelFit());
             return FirstPersonHelmet::Start(equip, ResolveStandaloneHelmet(), m_equippedHelmetInstance.get(),
                 TransformFromPlacement(alignment));
@@ -846,8 +853,8 @@ namespace SuitProtocol
         if (!helmet) return false;
         const auto* fit = ResolveEquippedModelFit();
         if (m_equippedModelFitDisabled) return false;
-        const auto it = m_resolvedProfiles.find(helmet->formID);
-        return HasFittedProfile(it != m_resolvedProfiles.end() ? it->second : nullptr, fit != nullptr);
+        const auto it = s_resolvedProfiles.find(helmet->formID);
+        return HasFittedProfile(it != s_resolvedProfiles.end() ? it->second : nullptr, fit != nullptr);
     }
 
     const HelmetModelFit* StarfieldRuntime::ResolveEquippedModelFit() const
@@ -880,11 +887,11 @@ namespace SuitProtocol
             const auto* model = ResolveHelmetWornModel(addon, female);
             const char* worn = model ? model->model.c_str() : nullptr;
             if (!worn) continue;
-            if (m_modelFits.Disabled(ground, worn)) {
+            if (s_modelFits.Disabled(ground, worn)) {
                 m_equippedModelFitDisabled = true;
                 return nullptr;
             }
-            const auto* candidate = m_modelFits.Find(ground, worn);
+            const auto* candidate = s_modelFits.Find(ground, worn);
             if (!candidate) continue;
             if (fit) ambiguous = true;
             fit = candidate;
@@ -1145,7 +1152,7 @@ namespace SuitProtocol
             return;
         }
         std::string error;
-        if (!m_profiles.Load(file, error)) {
+        if (!s_profiles.Load(file, error)) {
             REX::WARN("[Proxy] profile file '{}' was not loaded: {}; using the built-in placement", kHelmetProfilesFile, error);
             return;
         }
@@ -1155,19 +1162,19 @@ namespace SuitProtocol
     void StarfieldRuntime::ResolveHelmetProfiles()
     {
         m_equippedModelFit.reset();
-        m_resolvedProfiles.clear();
-        for (const auto& profile : m_profiles.Profiles()) {
+        s_resolvedProfiles.clear();
+        for (const auto& profile : s_profiles.Profiles()) {
             const auto formID = ResolveProfileForm(profile.form);
             if (!formID) {
                 REX::WARN("[Proxy] profile form '{}' could not be resolved", profile.form);
                 continue;
             }
-            if (m_resolvedProfiles.contains(*formID)) REX::WARN("[Proxy] multiple entries resolve to {:08X}; last profile wins", *formID);
-            m_resolvedProfiles[*formID] = &profile;
+            if (s_resolvedProfiles.contains(*formID)) REX::WARN("[Proxy] multiple entries resolve to {:08X}; last profile wins", *formID);
+            s_resolvedProfiles[*formID] = &profile;
             REX::INFO("[Proxy] profile '{}' ({}) -> {:08X}", profile.form, HelmetProfileSet::KindName(profile.kind), *formID);
         }
-        REX::INFO("[Proxy] loaded {} profile(s), resolved {}", m_profiles.Profiles().size(), m_resolvedProfiles.size());
-        LogAttachment("fallback stow", m_profiles.Fallback().stow);
+        REX::INFO("[Proxy] loaded {} profile(s), resolved {}", s_profiles.Profiles().size(), s_resolvedProfiles.size());
+        LogAttachment("fallback stow", s_profiles.Fallback().stow);
     }
 
     std::optional<std::uint32_t> StarfieldRuntime::ResolveProfileForm(std::string_view form) const
@@ -1201,15 +1208,15 @@ namespace SuitProtocol
         // Fallback(), not Default(): the loaded file's `default` block is what
         // every helmet without its own entry uses, and on a stock install that
         // is every helmet.
-        const auto it = m_resolvedProfiles.find(formID);
-        return it != m_resolvedProfiles.end() ? *it->second : m_profiles.Fallback();
+        const auto it = s_resolvedProfiles.find(formID);
+        return it != s_resolvedProfiles.end() ? *it->second : s_profiles.Fallback();
     }
 
     void StarfieldRuntime::ApplyProxyTransform(const ProxyAttachment& attachment)
     {
         // Explicit per-form profiles contain final, user-fitted hip placements.
         // Only inherited Constellation placements receive the built-in delta.
-        const auto* fit = !m_resolvedProfiles.contains(m_proxyHelmetForm) &&
+        const auto* fit = !s_resolvedProfiles.contains(m_proxyHelmetForm) &&
             m_proxyHelmetForm == EquippedHelmetForm() ? ResolveEquippedModelFit() : nullptr;
         ApplyTransform(*m_proxy, attachment, fit);
     }
@@ -1566,7 +1573,14 @@ namespace SuitProtocol
 
     void StarfieldRuntime::TickProxyMaintenance(bool loading)
     {
-        PollHelmetProfilesFile();
+        if constexpr (kTestHooks) {
+            if (!m_actor) PollHelmetProfilesFile();
+            if (m_appliedProfileRevision != s_profileRevision) {
+                m_appliedProfileRevision = s_profileRevision;
+                m_equippedModelFit.reset();
+                ReapplyProxyPlacement();
+            }
+        }
         if (loading) ForgetProxyFailures();
         if ((m_proxy || m_settings.helmetProxyEnabled) && HelmetPresentationExcluded()) {
             m_stowedHelmetDesired = false;
@@ -1684,13 +1698,13 @@ namespace SuitProtocol
         }
         const auto& profile = ResolveProfile(helmet->formID);
         REX::INFO("[Proxy] diagnostic: helmet {:08X} '{}', slots {:#010x}, {} {} profile", helmet->formID, helmet->GetFormEditorID(),
-            helmet->bipedModelData.bipedObjectSlots, m_resolvedProfiles.contains(helmet->formID) ? "custom" : "fallback",
+            helmet->bipedModelData.bipedObjectSlots, s_resolvedProfiles.contains(helmet->formID) ? "custom" : "fallback",
             HelmetProfileSet::KindName(profile.kind));
         LogAttachment("stow node", profile.stow);
         const auto* fit = ResolveEquippedModelFit();
         REX::INFO("[Proxy] model alignment: {}; ground='{}'; explicit hip placement={}",
             fit ? fit->id : "none (profile placement)", helmet->worldModels[0].model.c_str(),
-            m_resolvedProfiles.contains(helmet->formID));
+            s_resolvedProfiles.contains(helmet->formID));
         for (const auto& entry : helmet->modelArray) {
             if (const auto* addon = entry.armorAddon) {
                 REX::INFO("[Proxy] ARMA {:08X} '{}' slots {:#010x}; model[0]='{}', model[1]='{}'", addon->formID, addon->GetFormEditorID(),

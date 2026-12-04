@@ -124,7 +124,7 @@ namespace SuitProtocol::FollowerRoster
         }, RE::BSTSmartPointer<RE::BSScript::IStackCallbackFunctor>(), 0);
     }
 
-    FollowerSnapshot Read()
+    FollowerSnapshot Read(FollowerMembers& confirmed)
     {
         if (!FindAliasIndexVerified()) {
             Reject("FindAliasIndex fingerprint mismatch");
@@ -145,20 +145,27 @@ namespace SuitProtocol::FollowerRoster
             return std::nullopt;
         }
         // Handles resolve outside the quest lock, as the engine's own natives do.
-        FollowerMembers members;
+        bool complete = true;
         for (const auto handle : *active) {
             const auto reference = ResolveFollower(handle);
             // A nonempty handle can temporarily fail to resolve during travel.
-            if (handle && !reference) return std::nullopt;
-            if (!reference || reference->IsDisabled() || reference->IsDeleted()) continue;
+            if (handle && !reference) { complete = false; continue; }
+            if (!reference) continue;
             auto* actor = reference->As<RE::Actor>();
             if (!actor || actor->formID == 0x14) continue;
+            if (reference->IsDisabled() || reference->IsDeleted()) {
+                confirmed[actor->formID] = FollowerState::None;
+                continue;
+            }
             // Papyrus can still query the roster when a distant member unloads.
-            if (!actor->parentCell || !actor->parentCell->IsAttached()) return std::nullopt;
+            if (!actor->parentCell || !actor->parentCell->IsAttached()) { complete = false; continue; }
             const auto state = static_cast<RE::ActorValueOwner*>(actor)->GetActorValue(*followerState);
-            if (state == follow->GetValue()) members[actor->formID] = FollowerState::Following;
-            else if (state == wait->GetValue()) members[actor->formID] = FollowerState::Waiting;
+            if (state == follow->GetValue()) confirmed[actor->formID] = FollowerState::Following;
+            else if (state == wait->GetValue()) confirmed[actor->formID] = FollowerState::Waiting;
+            else confirmed[actor->formID] = FollowerState::None;
         }
-        return members;
+        if (!complete) return std::nullopt;
+        std::erase_if(confirmed, [](const auto& member) { return member.second == FollowerState::None; });
+        return std::exchange(confirmed, {});
     }
 }

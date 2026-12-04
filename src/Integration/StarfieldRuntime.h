@@ -243,9 +243,12 @@ namespace SuitProtocol
         HairVisibility m_hairVisibility;
 
         bool m_sceneGraphProxySupported{};
-        HelmetProfileSet m_profiles;
-        HelmetFitCatalog m_modelFits;
-        std::unordered_map<std::uint32_t, const HelmetProfile*> m_resolvedProfiles;
+        // Initialized by the player before follower enrollment. Only the game thread accesses these.
+        inline static HelmetProfileSet s_profiles;
+        inline static HelmetFitCatalog s_modelFits;
+        inline static std::unordered_map<std::uint32_t, const HelmetProfile*> s_resolvedProfiles;
+        inline static std::uint64_t s_profileRevision{};
+        std::uint64_t m_appliedProfileRevision{};
         static constexpr std::string_view kHelmetProfilesFile{ "Data/SFSE/Plugins/SuitProtocol/profiles.json" };
         static constexpr std::string_view kHelmetFitsDirectory{ "Data/SFSE/Plugins/SuitProtocol/HelmetFits" };
         // Live-reload watch state; used only by test-hook builds.

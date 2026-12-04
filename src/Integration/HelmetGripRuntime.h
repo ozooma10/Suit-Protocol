@@ -1,5 +1,6 @@
 #pragma once
 #include "Core/CarriedAlignment.h"
+#include <functional>
 namespace RE
 {
 class Actor;
@@ -10,8 +11,8 @@ namespace SuitProtocol::Grip
 struct Motion;
 struct FirstPersonGrip
 {
-    std::shared_ptr<const Motion> motion;
     std::string key;
+    std::function<std::shared_ptr<const Motion>()> prepare;
 };
 FirstPersonGrip FirstPersonMotion(RE::Actor* actor, RE::TESObjectARMO* armor, bool removal);
 bool Install();

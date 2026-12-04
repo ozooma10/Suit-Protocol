@@ -284,12 +284,12 @@ namespace SuitProtocol
         // failed Load leaves the previous profiles, and the resolved pointers into them, intact.
         std::istringstream input{ text };
         std::string error;
-        if (!m_profiles.Load(input, error)) {
+        if (!s_profiles.Load(input, error)) {
             REX::WARN("[Proxy] live reload of '{}' failed: {}; keeping the previous profiles", kHelmetProfilesFile, error);
             return;
         }
         ResolveHelmetProfiles();
-        ReapplyProxyPlacement();
+        ++s_profileRevision;
     }
 
     // Moves an already-attached proxy onto the placement the freshly loaded

@@ -27,6 +27,8 @@ namespace SuitProtocol::FirstPersonHelmet
             Clock::time_point started;
         };
         Playback run;
+        std::atomic_int currentHandle{};
+        std::function<bool()> pendingResources; // Frame thread only.
         std::mutex lock;
         // OSF issues positive scene handles. Seed each process independently
         // so a saved Papyrus stack cannot resume a different run after restart.
@@ -123,6 +125,8 @@ namespace SuitProtocol::FirstPersonHelmet
         vm->BindNativeMethod(script, "ReportPhase", &Report, false, false);
     }
 
+    int CurrentHandle() { return currentHandle.load(std::memory_order_acquire); }
+
     bool Available(bool equip)
     {
         auto* camera = RE::PlayerCamera::GetSingleton();
@@ -146,7 +150,7 @@ namespace SuitProtocol::FirstPersonHelmet
         if (!carrier) return 0;
         try {
             auto grip = Grip::FirstPersonMotion(RE::PlayerCharacter::GetSingleton(), helmet, !equip);
-            PrepareResources(equip, grip, *helmet);
+            pendingResources = PrepareResources(equip, std::move(grip), *helmet);
         } catch (const std::exception& e) {
             REX::WARN("[FirstPerson] could not prepare helmet {:08X}: {}", helmet->formID, e.what());
             return 0;
@@ -163,10 +167,7 @@ namespace SuitProtocol::FirstPersonHelmet
             std::scoped_lock guard(lock);
             run = { .handle = handle, .equip = equip, .started = Clock::now() };
         }
-        if (!DispatchStatic(script, equip ? "Equip" : "Play", handle)) {
-            Reset();
-            return 0;
-        }
+        currentHandle.store(handle, std::memory_order_release);
         REX::INFO("[FirstPerson] requested {} helmet={:08X} model='{}' handle={}", equip ? "equip" : "removal",
             helmet->formID, helmet->worldModels[0].model.c_str(), handle);
         return handle;
@@ -179,6 +180,10 @@ namespace SuitProtocol::FirstPersonHelmet
             if (handle != run.handle || run.stopping) return;
             run.stopping = true;
             run.started = Clock::now();
+            if (pendingResources) {
+                pendingResources = {};
+                run.failed = true; // No Papyrus stack has started.
+            }
         }
         ReleaseHand();
     }
@@ -188,6 +193,8 @@ namespace SuitProtocol::FirstPersonHelmet
         {
             std::scoped_lock guard(lock);
             run = {};
+            currentHandle.store(0, std::memory_order_release);
+            pendingResources = {};
         }
         // A load can retire the entire player rig. As with the hip copy,
         // only change topology if the skeleton still belongs to this world.
@@ -197,6 +204,20 @@ namespace SuitProtocol::FirstPersonHelmet
 
     void Tick(Protocol& protocol)
     {
+        if (pendingResources) {
+            try {
+                if (pendingResources()) {
+                    pendingResources = {};
+                    if (!DispatchStatic(script, run.equip ? "Equip" : "Play", run.handle))
+                        throw std::runtime_error("VM dispatch failed");
+                }
+            } catch (const std::exception& e) {
+                REX::WARN("[FirstPerson] could not start playback: {}", e.what());
+                pendingResources = {};
+                std::scoped_lock guard(lock);
+                run.failed = true;
+            }
+        }
         Playback sample;
         bool notifyTimeout = false;
         {
@@ -207,12 +228,16 @@ namespace SuitProtocol::FirstPersonHelmet
                 REX::WARN("[FirstPerson] VM playback timed out");
                 notifyTimeout = true;
                 run.stopping = true;
+                if (pendingResources) { pendingResources = {}; run.failed = true; }
                 // Let the VM finish its prop cleanup before admitting another motion.
                 run.started = Clock::now();
             }
             sample = run;
             run.applied = run.phase;
-            if (run.failed || run.phase == Complete || (run.stopping && timedOut && !notifyTimeout)) run = {};
+            if (run.failed || run.phase == Complete || (run.stopping && timedOut && !notifyTimeout)) {
+                run = {};
+                currentHandle.store(0, std::memory_order_release);
+            }
         }
         if (!sample.handle || sample.stopping) {
             ReleaseHand();

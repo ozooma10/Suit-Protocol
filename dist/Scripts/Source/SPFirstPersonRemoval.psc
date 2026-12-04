@@ -104,6 +104,11 @@ Function PlayMotion(int token, bool equipping) Global
         Debug.ExecuteConsole("player.RecvAnimEvent \"AnimObjUnequip\" \"SPConstellationHandProp\"")
         if played && p.GetParentCell() == origin && p.GetAnimationVariableBool("bIsFirstPerson")
             p.PlayIdle(stopClip)
+            ; Keep ownership through the graph blend before admitting the reverse idle.
+            float deadline = Utility.GetCurrentRealTime() + 1.0
+            while PlaybackState(token) == 2 && p.GetAnimationVariableBool("AnimObjActive") && Utility.GetCurrentRealTime() < deadline
+                Utility.Wait(0.03)
+            endwhile
         endif
         ReportPhase(token, -1)
     endif

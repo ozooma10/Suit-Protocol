@@ -106,7 +106,7 @@ Enable `SuitProtocolFirstPerson.esm` in your MO2 profile. Equip a fitted
 standalone helmet, switch to first person, and stand
 still and upright with your weapon holstered. In breathable air, use **Toggle
 helmet** in Manual mode to take the helmet off or put it back on. Allow about
-six seconds for each motion. Automatic mode uses the same animations when an
+six seconds for each motion, or toggle again to cancel or reverse it. Automatic mode uses the same animations when an
 eligible helmet change starts in first person.
 
 The hands use the equipped helmet's third-person grip for both directions.

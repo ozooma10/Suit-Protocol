@@ -70,4 +70,6 @@ The player's first-person arms use the same worn-mesh match, body variant and in
 
 The gloves and the equipped ground model are drawn together by the first-person graph. A separate carried-model fit supplies the shell alignment. A helmet with a carried fit and no hand preset uses the Constellation grip. Glove thickness and existing fit errors carry over.
 
+First use fits each clip on a worker while the frame thread retains the animation request. Starfield indexes 256 hand-model names and 256 fitted clips per direction at startup. If a clip pool fills, new grips use the shipped Constellation idle with the equipped shell. If the model pool fills, new shells use the ordinary OSF helmet transition. Previously assigned resources stay available until exit.
+
 Run `xmake run suit-protocol-grip-check dist/SFSE/Plugins/SuitProtocol/grip-library.json --first-person` to check both directions for every preset on both body variants, including a custom thumb edit.

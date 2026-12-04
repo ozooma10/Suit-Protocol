@@ -30,6 +30,58 @@ function AssertPartyMotion([int]$Mark, [string]$Route) {
         }
     }
 }
+function Test-FirstPersonReversal([bool]$EquipFirst) {
+    $start = if ($EquipFirst) { 'UNSEALED' } else { 'SEALED' }
+    $initial = if ($EquipFirst) { 'equip' } else { 'removal' }
+    $inverse = if ($EquipFirst) { 'removal' } else { 'equip' }
+    $phase = if ($EquipFirst) { 3 } else { 2 }
+    $sealed = (!$EquipFirst).ToString().ToLowerInvariant()
+    Command ('cgf "SuitProtocolNative.RequestState" ' + $sealed + ' 2 true')
+    $null = Wait-PlayerSettled $start -NoPending
+    $line = Get-LogMark
+    Command 'cgf "SuitProtocolNative.ToggleManual"'
+    $first = Wait-Observed "first-person $initial reached its handoff" { Since $line } {
+        param($s) $s -match "(?s)requested $initial .*?handle=(-\d+).*?handle=\1 VM phase=$phase"
+    } 12
+    if ($first -notmatch "requested $initial .*?handle=(-\d+)") { throw 'Missing original handle.' }
+    $old = $Matches[1]
+    Command 'cgf "SuitProtocolNative.ToggleManual"'
+    $null = Wait-Observed "cancelled $old and animated the complete reverse $inverse" { Since $line } {
+        param($s) $s -match "(?s)handle=$old VM phase=-1.*?requested $inverse .*?handle=(-\d+).*?handle=\1 VM phase=2.*?handle=\1 VM phase=3.*?handle=\1 VM phase=4"
+    } 17
+    $null = Wait-PlayerSettled $start -NoPending
+    Record "first-person-$initial-reversed-to-$inverse" $line
+}
+
+function Test-SeparatedParty {
+    Command @('000059A9.setrestrained 1', '000059A9.moveto 0006BB50')
+    try {
+        $separated = '\[Companion 000059A9\].*loaded=false'
+        $nearby = '\[Follower\] state=1 actor=00005986 .*source=native'
+        $null = Wait-Observed 'Andreja unloaded with Sarah confirmed natively' { Get-Dump Companion } {
+            param($s) $s -match $separated -and $s -match $nearby
+        } 20
+        $result.splitRoster = TraceParty 'active=2 Sarah=[01] Andreja=[01]'
+        $line = Get-LogMark
+        # Exceed the three-second freshness and five-second recovery windows.
+        Start-Sleep -Seconds 9
+        Command 'cgf "SuitProtocolNative.ToggleManual"'
+        $null = Wait-Observed 'Sarah completed removal while Andreja remained unloaded' { Get-Dump Companion } {
+            param($s) $s -match $separated -and $s -match $nearby -and (Test-CompanionSettled $s 0 '00005986')
+        } 25
+        $interval = Since $line
+        if ($interval -notmatch "OSF scene '[^']*head_to_held' -> handle 0x(?!00000000)[0-9a-f]+ actor=00005986" -or
+            $interval -match '\[Companion 00005986\] (released|bound|restored)') {
+            throw 'Nearby follower did not animate continuously in her original session.'
+        }
+        Record 'nearby-follower-animated-with-distant-member-unloaded' $line
+    } finally {
+        Command @('000059A9.moveto player 1.2 2 0', '000059A9.setrestrained 0')
+    }
+    $null = PartyState 0 '002B3DA2'
+    Record 'unloaded-follower-rejoined-party'
+}
+
 try {
     if ($script:Run.gangsAllHere -ne 'Aurie_TheGangsAllHere.esm') { throw 'Start the private profile with -GangsAllHere.' }
     $result.plugin = $script:Run.gangsAllHere
@@ -98,6 +150,12 @@ try {
         AssertPartyMotion $mark $step.route
         Record ("manual-party-"+$step.route) $mark
     }
+    Command 'cgf "Game.ForceFirstPerson"'
+    Test-FirstPersonReversal $true
+    Test-FirstPersonReversal $false
+    Command 'cgf "Game.ForceThirdPerson"'
+    $null = PartyState 2 '002B3DA2'
+    Test-SeparatedParty
     Command 'cgf "OSFSettings.SetEnum" "osf.suit-protocol" "mode" "automatic"'
     $null = Wait-Dump 'mode=AUTOMATIC'
     Fixture 'DismissAndreja'

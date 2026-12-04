@@ -191,9 +191,13 @@ Entry resolve(Entry identity)
     identity.alignment = installedAlignment(identity);
     return identity;
 }
-FirstPersonGrip preparedGrip(const Entry &row)
+std::string gripKey(const Entry& row)
 {
-    auto key = row.preset + (row.female ? "/female/" : "/male/") + WriteAdjustment(row.edit).dump();
+    return row.preset + (row.female ? "/female/" : "/male/") + WriteAdjustment(row.edit).dump();
+}
+std::shared_ptr<const Motion> preparedGrip(const Entry &row)
+{
+    auto key = gripKey(row);
     auto it = cache.find(key);
     if (it == cache.end())
     {
@@ -202,13 +206,13 @@ FirstPersonGrip preparedGrip(const Entry &row)
             cache.clear();
         it = cache.emplace(key, std::move(motion)).first;
     }
-    return {it->second, std::move(key)};
+    return it->second;
 }
 void publish(unsigned actor, const Entry &row)
 {
     const auto current = bindings.load();
     auto next = current ? std::make_shared<Bindings>(*current) : std::make_shared<Bindings>();
-    (*next)[actor] = preparedGrip(row).motion;
+    (*next)[actor] = preparedGrip(row);
     bindings.store(std::move(next));
 }
 std::shared_ptr<const Motion> boundMotion(unsigned actor)
@@ -415,7 +419,13 @@ FirstPersonGrip FirstPersonMotion(RE::Actor* actor, RE::TESObjectARMO* armor, bo
     // A separately fitted ground mesh can use the default hand preset.
     if (entry.preset.empty()) entry.preset = "constellation-v1";
     REX::INFO("[FirstPerson] player using grip {}", entry.preset);
-    return preparedGrip(entry);
+    auto key = gripKey(entry);
+    if (const auto it = cache.find(key); it != cache.end())
+        return {std::move(key), [motion = it->second] { return motion; }};
+    // The worker uses only copied profile data and the immutable installed library.
+    return {std::move(key), [preset = std::move(entry.preset), edit = entry.edit, female = entry.female] {
+        return Prepare(library, preset, edit, female);
+    }};
 }
 // Called only from the studio's verified game-thread drain. A different item requires
 // a fresh preview so an equip event cannot accidentally export the previous helmet.

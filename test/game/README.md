@@ -397,7 +397,11 @@ The switch enables the installed mod and its ESM in the private profile.
 Run `test/game/Run-GangsAllHere.ps1` and stop the fixture afterward. The
 scenario checks the loaded ESM and follower roster in Papyrus, records both
 actors' helmet scenes on the Cydonia–Mars round trip, and checks manual
-toggles, waiting, save/load and dismissal with Sarah and Andreja.
+toggles, waiting, save/load and dismissal with Sarah and Andreja. In first
+person it reverses both motions after their handoff and checks the opposite
+idle's completion handle. It also moves Andreja to the unloaded Lodge while
+she remains active, waits past the roster recovery window, verifies Sarah's
+uninterrupted helmet removal, and brings Andreja back.
 
 `Run-SimplifiedSettings.ps1 -Interactive` checks the five-control menu with real
 keyboard input after `Run-Follower.ps1` leaves the private automatic fixture in

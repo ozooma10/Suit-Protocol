@@ -152,8 +152,6 @@ namespace SuitProtocol
     {
         std::scoped_lock lock{ m_commandLock };
         if (m_initFailed || (!m_worldCommandsOpen && !CanWaitForWorld(command))) return;
-        if (const auto* equip = std::get_if<EquipmentCommand>(&command);
-            equip && equip->actorID != 0x14 && !m_equipmentActors.contains(equip->actorID)) return;
         m_commands.push_back({ std::move(command), m_commandEpoch.load(std::memory_order_acquire) });
     }
 
@@ -642,11 +640,14 @@ namespace SuitProtocol
             const auto logMember = [&](std::uint32_t id, FollowerState state) {
                 REX::INFO("[Follower] state={} actor={:08X} target={:08X} suppressed={:08X} source={}", static_cast<int>(state),
                     id, state == FollowerState::Following ? id : 0, m_suppressedCompanions.contains(id) ? id : 0,
-                    m_nativeFollowers ? "native" : "Papyrus");
+                    m_nativeFollowers || m_followers.Confirmed(context.nowSeconds).contains(id) ? "native" : "Papyrus");
             };
-            if (members && !members->empty()) {
-                for (const auto& [id, state] : *members) logMember(id, state);
-            } else logMember(0, members ? FollowerState::None : FollowerState::Unavailable);
+            const auto& confirmed = m_followers.Confirmed(context.nowSeconds);
+            if (members) for (const auto& [id, state] : *members)
+                if (!confirmed.contains(id)) logMember(id, state);
+            for (const auto& [id, state] : confirmed) logMember(id, state);
+            if ((!members || members->empty()) && confirmed.empty())
+                logMember(0, members ? FollowerState::None : FollowerState::Unavailable);
             for (const auto& [id, session] : m_companions) session->Dump();
             if (m_companions.empty()) {
                 const auto saved = PresentationPersistence::Companions();
@@ -729,7 +730,10 @@ namespace SuitProtocol
         // for a comparison while the native reader is available.
         if (nowSeconds >= m_nextNativeFollowerAt) {
             FrameProfiler::Get().CountFollowerRead();
-            auto native = FollowerRoster::Read();
+            FollowerMembers confirmed;
+            auto native = FollowerRoster::Read(confirmed);
+            if constexpr (kTestHooks) if (nowSeconds < m_testHooks.followerUnavailableUntil) confirmed.clear();
+            m_followers.ObservePartial(std::move(confirmed), nowSeconds);
             const bool recovering = !native || (kTestHooks && m_testHooks.followerUnavailableUntil > 0);
             m_nextNativeFollowerAt = nowSeconds + (recovering ? 0.25 : m_followerWatch.ReadInterval());
             if (native.has_value() != m_nativeFollowers) {
@@ -738,6 +742,7 @@ namespace SuitProtocol
                 m_nativeFollowers = native.has_value();
             }
             if (native) ObserveFollowers(std::move(native), nowSeconds);
+            else RefreshFollowingActors(nowSeconds);
         }
 
         if (m_nativeFollowers && !kTestHooks) return;
@@ -760,7 +765,8 @@ namespace SuitProtocol
     // dismiss command is expected; a lasting one is not.
     void RuntimeService::CrossCheckFollower(const FollowerReport& report)
     {
-        const auto native = FollowerRoster::Read();
+        FollowerMembers confirmed;
+        const auto native = FollowerRoster::Read(confirmed);
         if (!native) return;
         const auto key = std::pair{ *native, report.members };
         if (m_loggedFollowerCheck == key) return;
@@ -774,21 +780,31 @@ namespace SuitProtocol
     {
         auto actors = m_followingActors;
         for (const auto& [id, session] : m_companions) actors.insert(id);
-        std::scoped_lock lock{ m_commandLock };
-        m_equipmentActors = std::move(actors);
+        m_equipmentActors.store(actors.empty() ? nullptr :
+            std::make_shared<const std::set<std::uint32_t>>(std::move(actors)), std::memory_order_release);
     }
 
     void RuntimeService::ObserveFollowers(FollowerSnapshot members, double now)
     {
         m_testHooks.FilterFollowers(members, now);
         m_followers.Observe(std::move(members), now);
+        RefreshFollowingActors(now);
+    }
+
+    void RuntimeService::RefreshFollowingActors(double now)
+    {
         const auto* current = m_followers.Members(now);
-        if (!current) return;
-        if (m_followerWatch.RepairActors(*current, now))
+        const auto& confirmed = m_followers.Confirmed(now);
+        if (!current && confirmed.empty()) return;
+        if (m_followerWatch.RepairActors(current ? *current : confirmed, now))
             m_followerWatchToken.store(0, std::memory_order_release);
-        std::set<std::uint32_t> following;
-        for (const auto& [id, state] : *current)
+        auto following = current ? std::set<std::uint32_t>{} : m_followingActors;
+        if (current) for (const auto& [id, state] : *current)
             if (state == FollowerState::Following) following.insert(id);
+        for (const auto& [id, state] : confirmed) {
+            if (state == FollowerState::Following) following.insert(id);
+            else following.erase(id);
+        }
         if (following != m_followingActors) {
             std::erase_if(m_suppressedCompanions, [&](auto id) {
                 return following.contains(id) != m_followingActors.contains(id);
@@ -850,28 +866,29 @@ namespace SuitProtocol
             m_followers.Reset();
             m_nextNativeFollowerAt = 0.0; // Read the roster on the first frame back.
         } else if (enabled) PollFollower(nowSeconds);
-        const bool awaitingRoster = m_followers.AwaitingRoster(nowSeconds, enabled, loading);
         if (!loading && nowSeconds >= m_nextCompanionBindAt) {
             m_nextCompanionBindAt = nowSeconds + 1.0;
             // Restore ownership even for dismissed or distant actors. Their cleanup
             // can wait for 3D while unrelated followers enroll and animate.
             const auto saved = PresentationPersistence::Companions();
             for (const auto& [id, state] : saved) BindCompanion(id, true, state.automatic);
-            if (enabled && m_followers.Members(nowSeconds)) {
+            if (enabled) {
                 for (const auto id : m_followingActors)
-                    if (!saved.contains(id) && !m_suppressedCompanions.contains(id)) BindCompanion(id, false, true);
+                    if (!saved.contains(id) && !m_suppressedCompanions.contains(id) &&
+                        m_followers.StateFor(id, nowSeconds) == FollowerState::Following) BindCompanion(id, false, true);
             }
         }
         for (auto it = m_companions.begin(); it != m_companions.end();) {
             const auto& [id, session] = *it;
             const auto state = m_followers.StateFor(id, nowSeconds);
-            if (session->Automatic() && !loading && !awaitingRoster && (!enabled || state != FollowerState::Following)) {
+            const bool awaitingActor = session->AwaitingRoster(nowSeconds, enabled, loading, state);
+            if (session->Automatic() && !loading && !awaitingActor && (!enabled || state != FollowerState::Following)) {
                 session->RequestRelease(enabled && state == FollowerState::Unavailable ?
                     CompanionReleaseReason::RosterUnavailable : CompanionReleaseReason::SelectionChanged);
             }
             const auto anticipatedCell = m_departure.Active(nowSeconds) ? m_departure.Cell() :
                 m_airlock.Active(nowSeconds) && std::ranges::contains(m_airlock.Companions(), id) ? m_airlock.Cell() : 0;
-            session->Tick(nowSeconds, loading || (session->Automatic() && awaitingRoster), animationAvailable,
+            session->Tick(nowSeconds, loading || awaitingActor, animationAvailable,
                 m_companionStagger, anticipatedCell, state, player, m_frameManualCommand);
             if (session->ReleaseComplete()) {
                 if (session->SuppressedActorAfterRelease()) m_suppressedCompanions.insert(id);
@@ -1305,9 +1322,11 @@ namespace SuitProtocol
         // the player's inventory only when the frame drain consumes this copy.
         const auto* actor = event.actor.get();
         const auto actorID = actor ? actor->formID : 0;
-        if (actorID) {
-            Enqueue(EquipmentCommand{ actorID, event.baseObject, event.equipped });
+        if (actorID != 0x14) {
+            const auto members = m_equipmentActors.load(std::memory_order_acquire);
+            if (!members || !members->contains(actorID)) return RE::BSEventNotifyControl::kContinue;
         }
+        Enqueue(EquipmentCommand{ actorID, event.baseObject, event.equipped });
         return RE::BSEventNotifyControl::kContinue;
     }
 

@@ -36,7 +36,10 @@ requires fresh live checks; see [current status](IMPLEMENTATION_STATUS.md).
   selected by proximity.
 - When the native roster is unavailable, the release build queries
   `SuitProtocolFollowers.Poll` about once per second. Request tokens and a
-  freshness window protect selection from late replies. Test-hook builds also
+  freshness window protect selection from late replies. A partial native read keeps the
+  confirmed actors current while the VM resolves the rest. Each session has its own
+  recovery deadline. The player and followers share one parsed fit and profile catalog.
+  Test-hook builds also
   query Papyrus while the native reader works and log distinct `[FollowerCheck]`
   comparisons across following, waiting, dismissal and load.
   If a loading pause stops all frame ticks, the existing session pauses for up

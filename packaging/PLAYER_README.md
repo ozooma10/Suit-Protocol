@@ -46,8 +46,8 @@ unbound. Confirmed exposure forces the helmet on.
 
 For first-person arm animations, equip a fitted standalone helmet.
 In breathable air, stand still and upright, holster your weapon
-and switch to first person. Use **Toggle helmet** once per motion. Wait about
-six seconds before toggling again. Automatic mode also uses the first-person
+and switch to first person. Each motion takes about six seconds. Press **Toggle
+helmet** again during the motion to cancel or reverse it. Automatic mode also uses the first-person
 animations when the player meets those conditions. The hands carry your
 equipped helmet with its material swaps. Both directions use its third-person
 hand grip, including edits in an installed Helmet Studio profile. Helmets with

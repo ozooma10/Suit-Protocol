@@ -167,6 +167,7 @@ namespace SuitProtocol
         void PollFollower(double nowSeconds);
         void ResetFollowerWatch();
         void ObserveFollowers(FollowerSnapshot members, double now);
+        void RefreshFollowingActors(double now);
         void RefreshEquipmentActors();
         void CrossCheckFollower(const FollowerReport& report);
         void CrossCheckDeparture(const DepartureReport& report);
@@ -203,7 +204,7 @@ namespace SuitProtocol
         std::atomic<std::uint64_t> m_commandEpoch{ 1 };
         std::atomic_bool m_environmentReportsAccepted{};
         std::atomic_bool m_worldResetPending{};
-        std::set<std::uint32_t> m_equipmentActors; // Protected by m_commandLock.
+        std::atomic<std::shared_ptr<const std::set<std::uint32_t>>> m_equipmentActors;
 
         // Frame-drain side. Recursive: scene callbacks re-enter during scene start/stop.
         mutable std::recursive_mutex m_protocolLock;
