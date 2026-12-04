@@ -44,11 +44,14 @@ after a short, variable delay when their own conditions permit it. **Hold
 helmet briefly** lets you pose with your own helmet. Both hotkeys start
 unbound. Confirmed exposure forces the helmet on.
 
-For first-person arm animations, equip the standard Constellation Space Helmet
-(`001E2B17`). In breathable air, stand still and upright, holster your weapon
+For first-person arm animations, equip a fitted standalone helmet.
+In breathable air, stand still and upright, holster your weapon
 and switch to first person. Use **Toggle helmet** once per motion. Wait about
 six seconds before toggling again. Automatic mode also uses the first-person
-animations when the player meets those conditions.
+animations when the player meets those conditions. The hands carry your
+equipped helmet with its material swaps. Both directions use its third-person
+hand grip, including edits in an installed Helmet Studio profile. Helmets with
+only a carried-model fit use the Constellation grip.
 
 The 19 native model fits cover 49 surveyed base-game armor records. A bundled
 catalog adds nine more model pairs tested in hand and on the hip on both player

@@ -1,7 +1,7 @@
-# First-person Constellation helmet
+# First-person helmet playback
 
 Suit Protocol plays a dedicated idle in each direction when the
-standing player toggles `001E2B17` in first person. Both idles target
+standing player toggles a fitted standalone helmet in first person. Both idles target
 `Human_1stPersonRoot.agx` using `DynamicIdle` and require a stationary player
 with a holstered weapon. The armor stays equipped throughout.
 
@@ -20,9 +20,14 @@ collar and below the eyes. It eases out before the hands grasp the shell.
 | Remove | Head release at frame 63 (2.10 s) | Right hip at route frame 156 (5.20 s) | 165 frames |
 
 The equip idle blends the hip pickup into Lin's leading held pose over 12
-frames. Removal runs directly from the fitted lift to the stow. The
-Constellation animation-object NIF comes from Starfield's archives and uses
-`R_AnimObject1`. The builder references the model by path. Source motion
+frames. Removal runs directly from the fitted lift to the stow. At the
+pickup cue the graph draws a private animation object carrying the equipped
+armor's ground model on `R_AnimObject1`. It renders with the arms, allowing the
+shell to obscure the fingers. The plugin applies the equipped item's material
+swaps and carried alignment. Both motions use the matching third-person wrist
+and finger fit during the two-handed lift. Starfield indexes the plugin's loose
+resource names at startup. The plugin fills each name on first use and keeps it
+assigned to the same model or fitted animation until exit. Source motion
 credits and local-use terms are in [THIRD_PARTY.md](../../../THIRD_PARTY.md).
 The production idles and `SuitProtocolFirstPerson.esm` live in `dist`. To
 regenerate them, install `authoring/requirements.txt`, set `SUIT_GLB2AF` to
@@ -39,6 +44,17 @@ the eyes in both directions. Third-person checks showed one helmet on the
 right hip after removal and one on the head after equip. Switching early
 restored the starting placement. Switching after the handoff kept the new
 placement. The base animation archive supplied all three graph files checked.
+
+On December 4, equip and removal passed on Constellation (`001E2B17`), Deimos
+Miner (`00026BF0`), and Cydonia Assault (`0003B424`) in the same session.
+Both directions also passed on the private offset-mesh helmet from
+`build_helmet_fixture.py`, with its installed alignment, an instance material
+swap, and a custom 25-degree left-thumb curl on the Cydonia preset. The encoded
+clips changed the intended thumb track. During the firm two-handed hold,
+independent decoding measured less than 0.1 mm of wrist travel relative to the
+shell on Constellation and the custom helmet. All four camera interruption
+cases restored the expected hip visibility. Equipping a different helmet
+during pickup released the original hand model.
 
 ## Running the fixture
 
@@ -58,6 +74,7 @@ $env:XMAKE_CONFIGDIR = Join-Path $prototype 'xmake'
 xmake f -y -m releasedbg -o "$prototype/bin" --suit_test_hooks=y
 xmake build -y "Suit Protocol"
 python test/game/first-person/build_fixture.py "$game/Data/Starfield.esm" $data
+python packaging/stage_first_person.py $data
 New-Item -Force -ItemType Directory "$data/Scripts" | Out-Null
 & "$game/Tools/Papyrus Compiler/PapyrusCompiler.exe" SPFirstPersonRemoval.psc `
     "-i=$source;$imports" "-o=$data/Scripts" "-f=$imports/Starfield_Papyrus_Flags.flg"
@@ -74,6 +91,8 @@ foreach ($direction in 'Equip','Remove') {
 The runner uses Manual mode and requests a breathable environment in the copied
 QASmoke save. Each case records the worn armor, stable state, hip visibility and
 parent, and a third-person capture. The complete case also captures the first-person
-motion. Inspect the frames for visible contact and one helmet at the expected
+motion. Use `-Helmet 00026BF0` to test Deimos, or pass the runtime form ID of a
+fitted helmet. Use `-Case SwapInHand -ReplacementHelmet 0003B424` to test
+changing equipment during pickup. Inspect the frames for visible contact and one helmet at the expected
 location, then close the owned fixture with `Test-Companion.ps1 -Action Stop
 -BenchDirectory $bench -Outcome passed` or `failed` as appropriate.

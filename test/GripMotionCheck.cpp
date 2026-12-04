@@ -2,18 +2,76 @@
 #include "Core/CarriedAlignment.h"
 #include <cmath>
 #include <fstream>
+#include <filesystem>
+#include <algorithm>
 #include <iostream>
 using namespace SuitProtocol::Grip;
 namespace {
-void CheckVisorReach(const Motion& motion, bool fitted)
+void CheckCarryContact(const std::vector<uint8_t> &af, const Json &reference, bool equip)
+{
+    // With a firm grip, the shell's entire transform relative to the right wrist
+    // stays fixed as the arms turn it. Check the encoded keys the game consumes.
+    const auto &offsets = reference.at("keys").at(26);
+    constexpr std::array<size_t, 4> widths{3, 4, 3, 8};
+    const size_t first = equip ? 52 : 76, last = equip ? 80 : 100;
+    for (size_t i = 0; i < widths.size(); ++i)
+    {
+        const auto width = widths[i], offset = offsets.at(i).get<size_t>();
+        const auto start = af.begin() + offset + first * width;
+        for (size_t f = first + 1; f <= last; ++f)
+        {
+            if (!std::equal(start, start + width, af.begin() + offset + f * width))
+                throw std::runtime_error("first-person helmet moved through the gripping hand");
+        }
+    }
+}
+void CheckFirstPerson(const Json &library, const std::filesystem::path &dir, const std::filesystem::path &output = {})
+{
+    for (bool equip : {false, true})
+    {
+        FirstPersonClipTemplate clip{dir / (equip ? "first-person-on.spg" : "first-person-off.spg")};
+        for (bool female : {false, true})
+            for (const auto &[name, preset] : library.at("presets").items())
+            {
+                auto grip = Prepare(library, name, {}, female);
+                auto af = FitFirstPersonClip(*grip, clip.reference, clip.animation, equip);
+                CheckCarryContact(af, clip.reference, equip);
+                if (!output.empty())
+                {
+                    std::filesystem::create_directories(output);
+                    std::ofstream file(output / (name + (female ? "_f" : "_m") + (equip ? "_on.af" : "_off.af")),
+                                       std::ios::binary);
+                    file.write(reinterpret_cast<const char *>(af.data()), af.size());
+                    if (!file)
+                        throw std::runtime_error("could not export fitted animation");
+                }
+                if (af.size() != clip.animation.size() || af == clip.animation)
+                    throw std::runtime_error("missing fitted clip for " + name);
+            }
+        Adjustment edit;
+        edit.hands[0][6] = 25;
+        auto standard =
+            FitFirstPersonClip(*Prepare(library, "constellation-v1", {}), clip.reference, clip.animation, equip);
+        auto changed =
+            FitFirstPersonClip(*Prepare(library, "constellation-v1", edit), clip.reference, clip.animation, equip);
+        // The thumb correction must reach the actual encoded thumb track in both directions.
+        const auto offset = clip.reference.at("keys").at(6).at(0).get<size_t>();
+        const auto length = clip.reference.at("local").size() * 3;
+        if (std::equal(standard.begin() + offset, standard.begin() + offset + length, changed.begin() + offset))
+            throw std::runtime_error("first-person thumb edit lost");
+    }
+}
+void CheckVisorReach(const Motion &motion, bool fitted)
 {
     std::array<std::array<float, 16>, 27> pose{};
-    std::array<float*, 27> slots{};
-    for (size_t i = 0; i < slots.size(); ++i) slots[i] = pose[i].data();
+    std::array<float *, 27> slots{};
+    for (size_t i = 0; i < slots.size(); ++i)
+        slots[i] = pose[i].data();
     const auto untouched = pose;
     const float start = fitted ? 50.f - static_cast<float>(motion.visorReach.size()) : 49.f;
     motion.Apply((start - 1.f) / 30, slots.data(), 27);
-    if (pose != untouched) throw std::runtime_error("unexpected early grip override");
+    if (pose != untouched)
+        throw std::runtime_error("unexpected early grip override");
     motion.Apply((fitted ? (start + 49.f) * .5f : 40.f) / 30, slots.data(), 27);
     for (size_t i = 0; i < slots.size(); ++i)
         if ((pose[i] != untouched[i]) != (fitted && i < 6))
@@ -85,6 +143,14 @@ int main(int argc, char **argv)
 {
     try
     {
+        if ((argc==3 || argc==4) && std::string_view(argv[2])=="--first-person") {
+            std::ifstream in(argv[1]);
+            const auto library=Json::parse(in);
+            CheckFirstPerson(library,std::filesystem::path(argv[1]).parent_path(),argc==4 ? argv[3] : "");
+            std::cout << "First-person equip and removal passed for " << library.at("presets").size()
+                      << " presets on both body variants and a custom thumb edit\n";
+            return 0;
+        }
         const bool female = argc == 4 && std::string_view(argv[3]) == "--female";
         if (argc < 2 || (argc > 3 && !female))
             throw std::runtime_error("usage: grip-check grip-library.json [dump.json [--female]]");

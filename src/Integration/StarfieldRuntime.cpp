@@ -533,8 +533,11 @@ namespace SuitProtocol
     std::int32_t StarfieldRuntime::StartTransition(const Request& request)
     {
         const bool equip = IsSealed(request.target);
-        if (!m_actor && !request.fromHelmetHold && FirstPersonHelmet::Available(EquippedHelmetForm(), equip))
-            return FirstPersonHelmet::Start(equip);
+        if (!m_actor && !request.fromHelmetHold && FirstPersonHelmet::Available(equip) && EquippedHelmetFitted()) {
+            const auto alignment = AlignHelmetPlacement(ProxyAttachment{}, ResolveEquippedModelFit());
+            return FirstPersonHelmet::Start(equip, ResolveStandaloneHelmet(), m_equippedHelmetInstance.get(),
+                TransformFromPlacement(alignment));
+        }
         Grip::Select(GetActor(), ResolveStandaloneHelmet(), !equip);
         if (equip) {
             const std::size_t slot = m_actor ? 1 : 0;

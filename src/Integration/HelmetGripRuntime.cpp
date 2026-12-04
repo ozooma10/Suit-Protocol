@@ -194,7 +194,7 @@ Entry resolve(Entry identity)
     identity.alignment = installedAlignment(identity);
     return identity;
 }
-void publish(unsigned actor, const Entry &row)
+FirstPersonGrip preparedGrip(const Entry &row)
 {
     auto key = row.preset + (row.female ? "/female/" : "/male/") + WriteAdjustment(row.edit).dump();
     auto it = cache.find(key);
@@ -205,7 +205,11 @@ void publish(unsigned actor, const Entry &row)
             cache.clear();
         it = cache.emplace(key, std::move(motion)).first;
     }
-    (actor == 0x14 ? player : companion).store(std::make_shared<Binding>(Binding{actor, it->second}));
+    return {it->second, std::move(key)};
+}
+void publish(unsigned actor, const Entry &row)
+{
+    (actor == 0x14 ? player : companion).store(std::make_shared<Binding>(Binding{actor, preparedGrip(row).motion}));
 }
 void sample(unsigned actor, float seconds, float *const *slots, unsigned count) noexcept
 {
@@ -286,6 +290,19 @@ std::filesystem::path save(const Entry& e, const Entry& other)
     if (!out || !::MoveFileExW(temp.c_str(), file.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
         throw std::runtime_error("unable to export grip profile");
     return file;
+}
+Entry selectEntry(RE::Actor *actor, RE::TESObjectARMO *armor, bool removal)
+{
+    auto e = resolve(identify(actor, armor));
+    if (removal && actor->formID == 0x14 && nextRemoval)
+    {
+        const auto draft = std::exchange(nextRemoval, std::nullopt);
+        auto *room = RE::TESForm::LookupByEditorID<RE::TESObjectCELL>(RE::BSFixedString("SPHelmetStudio"));
+        if (room && actor->parentCell == room && armor && draft->form == armor->formID &&
+            e.meshes == draft->selected.meshes && e.female == draft->selected.female)
+            e = draft->selected;
+    }
+    return e;
 }
 } // namespace
 std::uint64_t FitRevision(RE::Actor* actor)
@@ -370,15 +387,7 @@ bool Select(RE::Actor *actor, RE::TESObjectARMO *armor, bool removal)
         return false;
     try
     {
-        auto e = resolve(identify(actor, armor));
-        if (removal && actor->formID == 0x14 && nextRemoval)
-        {
-            const auto draft = std::exchange(nextRemoval, std::nullopt);
-            auto *room = RE::TESForm::LookupByEditorID<RE::TESObjectCELL>(RE::BSFixedString("SPHelmetStudio"));
-            if (room && actor->parentCell == room && armor && draft->form == armor->formID &&
-                e.meshes == draft->selected.meshes && e.female == draft->selected.female)
-                e = draft->selected;
-        }
+        auto e = selectEntry(actor, armor, removal);
         if (!e.preset.empty())
         {
             publish(actor->formID, e);
@@ -392,6 +401,16 @@ bool Select(RE::Actor *actor, RE::TESObjectARMO *armor, bool removal)
     }
     Clear(actor->formID);
     return false;
+}
+FirstPersonGrip FirstPersonMotion(RE::Actor* actor, RE::TESObjectARMO* armor, bool removal)
+{
+    if (!actor || actor->formID != 0x14 || !library.contains("presets"))
+        throw std::runtime_error("player grip library unavailable");
+    auto entry = selectEntry(actor, armor, removal);
+    // A separately fitted ground mesh can use the default hand preset.
+    if (entry.preset.empty()) entry.preset = "constellation-v1";
+    REX::INFO("[FirstPerson] player using grip {}", entry.preset);
+    return preparedGrip(entry);
 }
 // Called only from the studio's verified game-thread drain. A different item requires
 // a fresh preview so an equip event cannot accidentally export the previous helmet.

@@ -101,6 +101,8 @@ try {
         'OSF\SuitProtocol\CREDITS.txt',
         'OSF\SuitProtocol\Animations\helmet_head_to_held.af',
         'SFSE\Plugins\SuitProtocol\grip-library.json',
+        'SFSE\Plugins\SuitProtocol\first-person-on.spg',
+        'SFSE\Plugins\SuitProtocol\first-person-off.spg',
         'SFSE\Plugins\SuitProtocol\HelmetFits\60-vanilla-reviewed.json',
         'OSF\SuitProtocol\Animations\helmet_held_to_stow.af',
         'OSF\SuitProtocol\Animations\helmet_stow_to_held.af',
@@ -128,6 +130,9 @@ try {
     foreach ($relative in $distFiles) {
         Copy-Required (Join-Path $dist $relative) (Join-Path $stage $relative)
     }
+
+    & python (Join-Path $PSScriptRoot 'stage_first_person.py') $stage
+    if ($LASTEXITCODE -ne 0) { Die 'Could not stage the first-person graph resources.' }
 
     $docRoot = Join-Path $stage 'SFSE\Plugins\SuitProtocol'
     Copy-Required (Join-Path $PSScriptRoot 'PLAYER_README.md') (Join-Path $docRoot 'README.md')

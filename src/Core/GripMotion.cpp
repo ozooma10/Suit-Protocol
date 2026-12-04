@@ -1,4 +1,5 @@
 #include "Core/GripMotion.h"
+#include <fstream>
 #include <algorithm>
 #include <cmath>
 #include <numbers>
@@ -403,6 +404,12 @@ std::shared_ptr<const Motion> Prepare(const Json &lib, const std::string &id, co
             key[2] -= curves[s][21].at(f) + edit.liftClearanceMm[s] * smooth((f - 62) / 5) * smooth((87 - f) / 9);
             solveHand(w, out, s ? "R_" : "L_", key);
         }
+        if (f == 63) {
+            for (size_t side = 0; side < 2; ++side) {
+                auto p = w.at("R_AnimObject1").inverse() * out.at(side ? "R_Wrist" : "L_Wrist");
+                motion->crown[side] = {{p.q.w, p.q.x, p.q.y, p.q.z}, {p.p.x, p.p.y, p.p.z}};
+            }
+        }
         auto &frame = motion->frames.emplace_back();
         for (size_t i = 0; i < output.size(); ++i)
         {
@@ -470,4 +477,178 @@ void Motion::ApplyEquip(EquipClip clip, float seconds, float *const *slots, unsi
                 slots[6][12 + k] = float((1 - t) * a.carrierPosition[k] + t * b.carrierPosition[k]);
     }
 }
+namespace
+{
+Q gripQ(const std::array<double, 4> &r)
+{
+    return normalized({r[0], r[1], r[2], r[3]});
+}
+Q rowQ(const Json &row)
+{
+    return normalized({row.at(0), row.at(1), row.at(2), row.at(3)});
+}
+Pose rowPose(const Json &row)
+{
+    return {rowQ(row), {row.at(4), row.at(5), row.at(6)}};
+}
+Q mixRotation(Q a, Q b, double weight)
+{
+    const double t = a.w * b.w + a.x * b.x + a.y * b.y + a.z * b.z < 0 ? -weight : weight;
+    return normalized({(1 - weight) * a.w + t * b.w, (1 - weight) * a.x + t * b.x, (1 - weight) * a.y + t * b.y,
+                       (1 - weight) * a.z + t * b.z});
+}
+
+// Each reserved AF key has its own prefix. No neighboring frames or indices move.
+void packRotation(std::vector<uint8_t> &af, const std::array<size_t, 4> &at, size_t frame, Q q)
+{
+    std::array<double, 4> v{q.x, q.y, q.z, q.w};
+    size_t omit = 0;
+    for (size_t j = 1; j < 4; ++j)
+        if (std::abs(v[j]) > std::abs(v[omit]))
+            omit = j;
+    const double sign = v[omit] < 0 ? -1. : 1.;
+    const double unit = std::sqrt(.5) / 16384.;
+    size_t channel = 0;
+    for (size_t j = 0; j < 4; ++j)
+    {
+        if (j == omit)
+            continue;
+        const double value = sign * v[j] / unit;
+        const long coarse = std::clamp(std::lround(value / 256.), -64L, 63L);
+        const double remainder = value - coarse * 256.;
+        const bool wide = std::lround(remainder) < -128 || std::lround(remainder) > 127;
+        af.at(at[0] + frame * 3 + channel) = static_cast<uint8_t>(std::lround(remainder / (wide ? 8. : 1.)));
+        af.at(at[1] + frame * 4 + channel) = static_cast<uint8_t>((coarse & 127) | (wide ? 128 : 0));
+        ++channel;
+    }
+    af.at(at[1] + frame * 4 + 3) = static_cast<uint8_t>(omit << 6);
+}
+void packPosition(std::vector<uint8_t> &af, const std::array<size_t, 4> &at, size_t frame, Vec p, double low,
+                  double high)
+{
+    const std::array<double, 3> values{p.x, p.y, p.z};
+    for (size_t j = 0; j < 3; ++j)
+    {
+        const long coarse = std::lround(values[j] / low);
+        const long fine = std::lround((values[j] - low * coarse) / high);
+        if (coarse < -32768 || coarse > 32767 || fine < -128 || fine > 127)
+            throw std::runtime_error("first-person carrier outside AF translation range");
+        const auto index = at[3] + frame * 8 + j * 2;
+        const auto bits = static_cast<uint16_t>(coarse);
+        af.at(index) = static_cast<uint8_t>(bits);
+        af.at(index + 1) = static_cast<uint8_t>(bits >> 8);
+        af.at(at[2] + frame * 3 + j) = static_cast<uint8_t>(fine);
+    }
+}
+} // namespace
+
+FirstPersonClipTemplate::FirstPersonClipTemplate(const std::filesystem::path &path)
+{
+    std::ifstream in(path, std::ios::binary | std::ios::ate);
+    const auto size = in.tellg();
+    if (size < 9 || size > 8 * 1024 * 1024)
+        throw std::runtime_error("missing or invalid first-person grip template: " + path.string());
+    in.seekg(0);
+    std::array<char, 4> magic{};
+    uint32_t length{};
+    in.read(magic.data(), 4).read(reinterpret_cast<char *>(&length), 4);
+    if (std::string_view(magic.data(), 4) != "SPG1" || length >= static_cast<size_t>(size) - 8)
+        throw std::runtime_error("invalid first-person grip header");
+    std::string header(length, '\0');
+    in.read(header.data(), length);
+    reference = Json::parse(header);
+    animation.resize(static_cast<size_t>(size) - 8 - length);
+    if (!in.read(reinterpret_cast<char *>(animation.data()), animation.size()))
+        throw std::runtime_error("truncated first-person grip template");
+}
+
+std::vector<uint8_t> FitFirstPersonClip(const Motion &motion, const Json &ref, std::vector<uint8_t> af, bool equip)
+{
+    const auto &local = ref.at("local");
+    if (local.size() != (equip ? 189u : 165u) || motion.frames.size() != 39)
+        throw std::runtime_error("wrong first-person grip reference duration");
+    const auto keys = ref.at("keys").get<std::array<std::array<size_t, 4>, 27>>();
+    std::array<Pose, 27> bind;
+    for (size_t j = 0; j < 27; ++j)
+        bind[j] = rowPose(ref.at("bind").at(j));
+    const auto &lin = motion.equip.at(static_cast<size_t>(EquipClip::Lin));
+    const double low = ref.at("low"), high = ref.at("high");
+    for (int f = 0; f < static_cast<int>(local.size()); ++f)
+    {
+        // Lin starts after the 24-frame hip pickup. Both routes preserve the
+        // original one-handed pickup, release, visor and seat timings.
+        const int src = equip ? f - 24 : f;
+        const double carry =
+            equip ? smooth((f - 37) / 12.) * smooth((94 - f) / 12.) : smooth((f - 63) / 11.) * smooth((119 - f) / 15.);
+        if (src < 0 || (!equip && f > 118))
+            continue;
+        std::array<Pose, 27> base, pose;
+        for (size_t j = 0; j < 27; ++j)
+            base[j] = rowPose(local.at(f).at(j));
+        pose = base;
+        for (size_t j = 0; j < 26; ++j)
+        {
+            const std::array<double, 4> *fit = nullptr;
+            if (equip)
+            {
+                if (j < 6 && src < static_cast<int>(lin.size()) && lin[src].active[j / 3])
+                    fit = &lin[src].arms[j];
+            }
+            else if (src >= 49 && src <= 87)
+                fit = &motion.frames[src - 49][j].rotation;
+            else if (j < 6 && src < 49 && src >= 50 - static_cast<int>(motion.visorReach.size()))
+                fit = &motion.visorReach[src + motion.visorReach.size() - 50][j];
+            if (fit)
+            {
+                const auto original = rowQ(ref.at("source").at(src).at(j));
+                // Transfer the third-person correction through the first-person
+                // under-chin gesture without undoing its camera-space retarget.
+                pose[j].q = normalized(base[j].q * original.inverse() * gripQ(*fit));
+            }
+            if (j >= 6 && carry > 0)
+                pose[j].q = mixRotation(pose[j].q, gripQ(motion.frames[14][j].rotation), carry);
+        }
+        const auto &shoulders = ref.at("clavicles").at(f);
+        const Pose shell = rowPose(shoulders.at(1)) * base[3] * base[4] * base[5] * base[26];
+        Pose right;
+        for (size_t side = 0; side < 2; ++side)
+        {
+            const size_t first = side * 3;
+            Pose parent = rowPose(shoulders.at(side));
+            const Pose upper = parent * pose[first], lower = upper * pose[first + 1], wrist = lower * pose[first + 2];
+            if (carry > 0)
+            {
+                // Hold the measured crown in helmet space while the helmet turns.
+                // This keeps the glove outside the rim throughout the two-handed carry.
+                const auto &grip = motion.crown[side];
+                const auto &p = grip.position;
+                Pose target = shell * Pose{gripQ(grip.rotation), {p[0], p[1], p[2]}};
+                target.q = mixRotation(wrist.q, target.q, carry);
+                target.p = wrist.p + (target.p - wrist.p) * carry;
+                World arm{{"Biceps", upper}, {"Forearm", lower}, {"Wrist", wrist}};
+                auto solved = arm;
+                solveArm(arm, solved, "", target * wrist.inverse());
+                for (auto [j, name] : {std::pair{first, "Biceps"}, {first + 1, "Forearm"}, {first + 2, "Wrist"}})
+                {
+                    pose[j].q = normalized(parent.q.inverse() * solved.at(name).q);
+                    parent = solved.at(name);
+                }
+            }
+            else
+                parent = wrist;
+            if (side)
+                right = parent;
+        }
+        pose[26] = right.inverse() * shell;
+        for (size_t j = 0; j < 27; ++j)
+        {
+            const auto delta = bind[j].inverse() * pose[j];
+            packRotation(af, keys[j], f, normalized(delta.q));
+            if (j == 26)
+                packPosition(af, keys[j], f, delta.p, low, high);
+        }
+    }
+    return af;
+}
+
 } // namespace SuitProtocol::Grip

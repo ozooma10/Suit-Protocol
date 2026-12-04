@@ -110,10 +110,12 @@ try {
                 }
                 $plugins = Join-Path $script:ProfileRoot 'plugins.txt'
                 $entries = @(Get-Content -LiteralPath $plugins)
-                if ($entries -notcontains '*SuitProtocolFirstPerson.esm') {
-                    $entries = @($entries | Where-Object { $_ -ne 'SuitProtocolFirstPerson.esm' })
-                    [IO.File]::WriteAllLines($plugins, $entries + '*SuitProtocolFirstPerson.esm')
+                foreach ($plugin in 'SuitProtocolFirstPerson.esm','SuitProtocolHelmetFixture.esm') {
+                    if ((Test-Path -LiteralPath (Join-Path $payload $plugin)) -and $entries -notcontains "*$plugin") {
+                        $entries = @($entries | Where-Object { $_ -ne $plugin }) + "*$plugin"
+                    }
                 }
+                [IO.File]::WriteAllLines($plugins, $entries)
                 Copy-Item -LiteralPath $CandidateDll -Destination (Join-Path $pluginDir 'Suit Protocol.dll') -Force
                 $custom = Join-Path $script:ProfileRoot 'StarfieldCustom.ini'
                 Set-IniValue $custom Archive bInvalidateOlderFiles 1

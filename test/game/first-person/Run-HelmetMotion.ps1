@@ -1,7 +1,9 @@
 #requires -Version 7.2
 param([Parameter(Mandatory)][string]$BenchDirectory,
     [ValidateSet('Equip','Remove')][string]$Direction = 'Remove',
-    [ValidateSet('Complete','BeforeCommit','AfterCommit')][string]$Case = 'Complete')
+    [ValidatePattern('^[0-9A-Fa-f]{8}$')][string]$Helmet = '001E2B17',
+    [ValidateSet('Complete','BeforeCommit','AfterCommit','SwapInHand')][string]$Case = 'Complete',
+    [ValidatePattern('^[0-9A-Fa-f]{8}$')][string]$ReplacementHelmet)
 $ErrorActionPreference = 'Stop'
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '../../..')).Path
 $null = . (Join-Path $repo 'tools/Test-Companion.ps1') -Action Status -BenchDirectory $BenchDirectory
@@ -12,18 +14,21 @@ $startState = if ($equip) { 'UNSEALED' } else { 'SEALED' }
 $endState = if ($equip) { 'SEALED' } else { 'UNSEALED' }
 $startPlacement = if ($equip) { 'stow desiredVisible=true' } else { 'stashed desiredVisible=false' }
 $commitPhase = if ($equip) { 3 } else { 2 }
-Start-SuitCheck -Name "first-person-$Direction-$Case" -RequireCell 0x2BE3A9 -SourcePath $PSCommandPath
+if ($Case -eq 'SwapInHand' -and (!$ReplacementHelmet -or $ReplacementHelmet -eq $Helmet)) {
+    throw 'SwapInHand needs a different ReplacementHelmet.'
+}
+Start-SuitCheck -Name "first-person-$Helmet-$Direction-$Case" -RequireCell 0x2BE3A9 -SourcePath $PSCommandPath
 try {
-    Command @('player.additem 001E2B17 1','player.equipitem 001E2B17','player.setvalue B120B 0',
+    Command @("player.additem $Helmet 1","player.equipitem $Helmet",'player.setvalue B120B 0',
         'cgf "SuitProtocolNative.SetEnvironmentState" 1',('cgf "SuitProtocolNative.RequestState" ' + (!$equip).ToString().ToLowerInvariant() + ' 2 true'),
         'cgf "Game.ForceFirstPerson"')
     $result.before = Wait-PlayerSettled $startState -NoPending
     $mark = Get-LogMark
     Command 'cgf "SuitProtocolNative.DebugDumpHelmet"'
-    $result.initialProxy = Wait-Observed 'equipped Constellation helmet and expected hip placement' { Since $mark } {
-        param($s) $s -match 'equipped ARMO 001E2B17' -and $s -match "location=$startPlacement cachedTarget='C_Hips'"
+    $result.initialProxy = Wait-Observed 'equipped test helmet and expected hip placement' { Since $mark } {
+        param($s) $s -match "equipped ARMO $Helmet" -and $s -match "location=$startPlacement cachedTarget='C_Hips'"
     } 8
-    $tag = "$attempt-$Direction-$Case"
+    $tag = "$attempt-$Helmet-$Direction-$Case"
     $result.beforeCapture = Save-Capture "$tag-before"
     $mark = Get-LogMark
     Command 'cgf "SuitProtocolNative.ToggleManual"'
@@ -35,9 +40,22 @@ try {
             '--frames',[string]$count,'--interval-ms',[string][int](6500 / ($count - 1)),'--timeout-ms','15000')
         if (!$result.motion.completed -or $result.motion.frames.Count -ne $count) { throw 'Incomplete capture.' }
         $null = Wait-Observed 'accepted idle, pickup, handoff and completion' { Since $mark } {
-            param($s) $s -match '(?s)\[FirstPerson\].*VM phase=1.*VM phase=2.*VM phase=3.*VM phase=4'
+            param($s) $s -match "drew equipped helmet $Helmet on R_AnimObject1" -and $s -match '(?s)\[FirstPerson\].*VM phase=1.*VM phase=2.*VM phase=3.*VM phase=4'
         } 8
         Command 'cgf "Game.ForceThirdPerson"'
+    } elseif ($Case -eq 'SwapInHand') {
+        $null = Wait-Observed 'original helmet in hand' { Since $mark } {
+            param($s) $s -match "drew equipped helmet $Helmet on R_AnimObject1"
+        } 8
+        Command @("player.additem $ReplacementHelmet 1","player.equipitem $ReplacementHelmet")
+        $null = Wait-Observed 'old hand copy released and its idle cancelled' { Since $mark } {
+            param($s) $s -match "released equipped helmet $Helmet" -and $s -match 'VM phase=-1'
+        } 8
+        Command 'cgf "Game.ForceThirdPerson"'
+        $dump = Wait-Observed 'replacement armor settled' { Get-Dump } {
+            param($s) (Test-PlayerSettled $s SEALED -NoPending) -or (Test-PlayerSettled $s UNSEALED -NoPending)
+        } 8
+        $endState = if (Test-PlayerSettled $dump SEALED -NoPending) { 'SEALED' } else { 'UNSEALED' }
     } else {
         $phase = if ($Case -eq 'BeforeCommit') { $commitPhase - 1 } else { $commitPhase }
         $null = Wait-Observed "first-person phase $phase" { Since $mark } { param($s) $s -match "VM phase=$phase" } 8
@@ -57,8 +75,9 @@ try {
     $proxyMark = Get-LogMark
     Command 'cgf "SuitProtocolNative.DebugDumpHelmet"'
     $placement = if ($expected -eq 'SEALED') { 'stashed desiredVisible=false' } else { 'stow desiredVisible=true' }
+    $finalHelmet = if ($Case -eq 'SwapInHand') { $ReplacementHelmet } else { $Helmet }
     $result.proxy = Wait-Observed 'equipped armor and settled hip placement' { Since $proxyMark } {
-        param($s) $s -match 'equipped ARMO 001E2B17' -and $s -match "location=$placement cachedTarget='C_Hips'"
+        param($s) $s -match "equipped ARMO $finalHelmet" -and $s -match "location=$placement cachedTarget='C_Hips'"
     } 8
     $result.endpointCapture = Save-Capture "$tag-third-person"
     Record "$Case native endpoint and captures"

@@ -63,3 +63,11 @@ Lin and Heller each use one shared equip clip. At scene start the equipped helme
 `authoring/helmet-grips/equip-contact.json` stores the reviewed equip keys. Each row contains the clip frame, the left wrist's XYZ translation and the right wrist's XYZ translation, in millimetres in the head bone's axes. The library builder samples each source clip once. At preset selection the runtime uses those shared reference poses to solve the arms and caches the result. It compensates the right wrist's movement on the carried helmet's attachment so the helmet follows its authored path.
 
 An author profile inherits both equip motions from its `baseGrip`. Helmet Studio's individual hand and finger controls apply to removal. The exported carried alignment applies whenever the helmet is attached.
+
+## First-person equip and removal
+
+The player's first-person arms use the same worn-mesh match, body variant and installed hand edits. During the two-handed part of either lift, the solver uses both wrist transforms relative to the third-person helmet at removal frame 63 and blends in its finger rotations. It also transfers the fitted visor reach on removal and Lin's wrist adjustments on equip. The right-wrist attachment compensates for the solved arm motion to preserve the helmet path.
+
+The gloves and the equipped ground model are drawn together by the first-person graph. A separate carried-model fit supplies the shell alignment. A helmet with a carried fit and no hand preset uses the Constellation grip. Glove thickness and existing fit errors carry over.
+
+Run `xmake run suit-protocol-grip-check dist/SFSE/Plugins/SuitProtocol/grip-library.json --first-person` to check both directions for every preset on both body variants, including a custom thumb edit.

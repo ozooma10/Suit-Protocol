@@ -98,14 +98,20 @@ keeps that pose through dialogue. The existing scene resumes and stows the
 helmet afterward. Dialogue still blocks new removal/equip motion; combat,
 weapon draw, loading, equipment changes and release end the held pose normally.
 
-## First-person Constellation helmet
+## First-person helmet animations
 
-Enable `SuitProtocolFirstPerson.esm` in your MO2 profile. Equip the standard
-Constellation Space Helmet (`001E2B17`), switch to first person, and stand
+Enable `SuitProtocolFirstPerson.esm` in your MO2 profile. Equip a fitted
+standalone helmet, switch to first person, and stand
 still and upright with your weapon holstered. In breathable air, use **Toggle
 helmet** in Manual mode to take the helmet off or put it back on. Allow about
 six seconds for each motion. Automatic mode uses the same animations when an
 eligible helmet change starts in first person.
+
+The hands use the equipped helmet's third-person grip for both directions.
+The wrists follow the fitted contact points as the shell turns, and the fingers
+keep the preset's curl during the two-handed lift. Installed Helmet Studio
+grips, carried alignment and item material swaps also apply in first person.
+A helmet with only a carried-model fit uses the Constellation hand pose.
 
 ## Manual mode
 
@@ -179,7 +185,7 @@ is pending.
 Live `profiles.json` reload while fitting helmets is available only in
 test-hook builds; release builds read profiles once at startup. Matched helmet clones retain the equipped
 variant's materials. Distinct unmeasured female meshes, approximate/custom model
-fitting, broader OMOD skin coverage, flashlight intent and first-person motion for other helmets remain future work. See [female helmet validation](docs/archive/FEMALE_HELMET_VALIDATION.md)
+fitting, broader OMOD skin coverage and flashlight intent remain future work. See [female helmet validation](docs/archive/FEMALE_HELMET_VALIDATION.md)
 for the model-selection and stowed-visibility follow-up. Converted animation and
 sound credits are in `THIRD_PARTY.md`.
 

@@ -6,6 +6,7 @@ import numpy as np
 
 from af_motion import CALUMI, ROOT, TOOLS, Calumi, Skeleton, encode, frame_count, prepare_tracks
 from bake_constellation_grip import bake
+from grip_template import build_template
 from refine_helmet_clearance import axis_rotation, solve_arms
 from rigid_math import quaternion, rigid, rotation_error, smoothstep, transform
 
@@ -159,4 +160,9 @@ def build_motions(source_rig, target_rig, directory, scratch):
     motions = {"on": join(pickup, seat, 12), "off": join(lift, stow, 5), "stop": [stow[-1]] * 8}
     for name, frames in motions.items():
         write_clip(api, target, target_rig, frames, directory / f"sp_constellation_{name}_1p.af", scratch)
+    config = directory.parents[5] / "SFSE/Plugins/SuitProtocol"
+    for motion, body in (("on", CLIPS / "helmet_held_to_head.af"), ("off", fitted)):
+        build_template(api, source, target, source_rig, target_rig,
+                       directory / f"sp_constellation_{motion}_1p.af", body,
+                       config / f"first-person-{motion}.spg", scratch)
     return {name: len(frames) for name, frames in motions.items()}

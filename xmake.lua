@@ -104,6 +104,7 @@ target("suit-protocol-deploy")
             for _, source in ipairs(os.files(path.join(distroot, "**"))) do
                 verified_copy(source, path.join(dataroot, path.relative(source, distroot)))
             end
+            os.vrunv("python", {path.join(os.projectdir(), "packaging", "stage_first_person.py"), dataroot})
             cprint("${green}[Suit Protocol] deployment copied and verified at %s", dataroot)
         end
         deploy_suit_protocol(target:dep("Suit Protocol"))

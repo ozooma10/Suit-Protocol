@@ -64,10 +64,10 @@ bool Function EquipFromHip(Actor p, Cell origin, int token, float start, ImageSp
         return false
     endif
     visor.Apply()
-    Debug.ExecuteConsole("player.RecvAnimEvent \"AnimObjUnequip\" \"SPConstellationHandProp\"")
     if !WaitForMark(p, origin, token, start + 3.17)
         return false
     endif
+    Debug.ExecuteConsole("player.RecvAnimEvent \"AnimObjUnequip\" \"SPConstellationHandProp\"")
     ReportPhase(token, 3) ; Seat the worn helmet while the visor covers the view.
     visor.Remove()
     return true
@@ -82,9 +82,9 @@ Function PlayMotion(int token, bool equipping) Global
     endif
     Idle clip = Game.GetFormFromFile(clipID, "SuitProtocolFirstPerson.esm") as Idle
     Idle stopClip = Game.GetFormFromFile(0x801, "SuitProtocolFirstPerson.esm") as Idle
-    Armor helmet = Game.GetFormFromFile(0x1E2B17, "Starfield.esm") as Armor
     ImageSpaceModifier visor = Game.GetFormFromFile(0x803, "SuitProtocolFirstPerson.esm") as ImageSpaceModifier
-    if !clip || !stopClip || !visor || !p.IsEquipped(helmet) || !Ready(p, origin, token) || p.GetAnimationVariableBool("AnimObjActive")
+    if !clip || !stopClip || !visor || !Ready(p, origin, token) || p.GetAnimationVariableBool("AnimObjActive")
+        Debug.Trace("[SPFirstPerson] idle prerequisites failed")
         ReportPhase(token, -1)
         return
     endif
@@ -92,6 +92,7 @@ Function PlayMotion(int token, bool equipping) Global
     Debug.ExecuteConsole("player.RecvAnimEvent \"AnimObjLoad\" \"SPConstellationHandProp\"")
     float start = Utility.GetCurrentRealTime()
     bool played = p.PlayIdle(clip)
+    Debug.Trace("[SPFirstPerson] PlayIdle accepted=" + played)
     bool completed = false
     if played
         ReportPhase(token, 1)

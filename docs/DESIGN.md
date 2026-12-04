@@ -100,14 +100,18 @@ same breathable cell are staggered by two seconds. See
 
 ## First person
 
-The standard Constellation Space Helmet supports first-person removal and equip
-idles on Starfield's stock graph. Removal commits when the hands take the
+Fitted standalone helmets use first-person removal and equip idles on
+Starfield's stock graph. Removal commits when the hands take the
 helmet. Equipping hides the hip copy at pickup and commits the worn helmet
 when the rim passes the eyes. Switching to third person during the lift
 returns the helmet to the hip. Switching after it seats leaves it on the head.
 Both idles are baked from Suit Protocol's third-person Lin and hip clips onto
-Starfield's first-person arms. The idle carries the vanilla Constellation animation
-object on the right wrist. The player retains control of the camera.
+Starfield's first-person arms. The third-person preset supplies the fitted wrist
+positions and finger curl. The first-person solver keeps those contacts relative
+to the moving shell during the two-handed carry. A private animation object
+draws the equipped ground model on the right wrist, so the rim can occlude the
+gloves. The native plugin applies the item's material swaps and carried alignment.
+The player retains control of the camera.
 See the [motion and in-game checks](../test/game/first-person/README.md).
 
 ## Roadmap
@@ -115,8 +119,6 @@ See the [motion and in-game checks](../test/game/first-person/README.md).
 Implemented: third-person head/hand/hip scenes, Automatic as the default,
 19 measured model pairs, one active companion, held dialogue, commitment,
 approach sealing, airlock cycles and cockpit exposure handling.
-
-First-person arm animations cover the standard Constellation helmet.
 
 Release gate:
 

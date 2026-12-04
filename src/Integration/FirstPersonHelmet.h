@@ -8,8 +8,9 @@ namespace SuitProtocol
     namespace FirstPersonHelmet
     {
         void Register(RE::BSScript::IVirtualMachine* vm);
-        bool Available(std::uint32_t helmet, bool equip);
-        std::int32_t Start(bool equip);
+        bool Available(bool equip);
+        std::int32_t Start(bool equip, RE::TESObjectARMO* helmet, RE::TBO_InstanceData* instance,
+            const RE::NiTransform& alignment);
         void Stop(std::int32_t handle);
         void Tick(Protocol& protocol);
         void Reset();

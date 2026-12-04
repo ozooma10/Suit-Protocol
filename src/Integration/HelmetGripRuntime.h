@@ -7,6 +7,13 @@ class TESObjectARMO;
 } // namespace RE
 namespace SuitProtocol::Grip
 {
+struct Motion;
+struct FirstPersonGrip
+{
+    std::shared_ptr<const Motion> motion;
+    std::string key;
+};
+FirstPersonGrip FirstPersonMotion(RE::Actor* actor, RE::TESObjectARMO* armor, bool removal);
 bool Install();
 bool Select(RE::Actor *actor, RE::TESObjectARMO *armor, bool removal);
 // Game-thread only. Returns a value so reloads cannot invalidate runtime caches.

@@ -1,5 +1,7 @@
 #pragma once
 #include <array>
+#include <cstdint>
+#include <filesystem>
 #include <memory>
 #include <string>
 #include <vector>
@@ -32,11 +34,20 @@ struct Motion
     // The optional prefix ends at F49, where the ordinary grip takes over.
     std::vector<std::array<std::array<double, 4>, 6>> visorReach;
     std::vector<std::array<Sample, 27>> frames;
+    std::array<Sample, 2> crown; // F63 wrists in carried helmet space.
     std::array<std::vector<EquipFrame>, 2> equip;
     void Apply(float seconds, float *const *slots, unsigned count) const noexcept;
     void ApplyEquip(EquipClip clip, float seconds, float *const *slots, unsigned count) const noexcept;
 };
 std::shared_ptr<const Motion> Prepare(const Json &library, const std::string &preset, const Adjustment &edit, bool female = false);
+struct FirstPersonClipTemplate
+{
+    Json reference;
+    std::vector<std::uint8_t> animation;
+    explicit FirstPersonClipTemplate(const std::filesystem::path& path);
+};
+std::vector<std::uint8_t> FitFirstPersonClip(const Motion& motion, const Json& reference,
+    std::vector<std::uint8_t> af, bool equip);
 const std::array<std::string, 21> &Channels();
 Adjustment ReadAdjustment(const Json &file);
 Json WriteAdjustment(const Adjustment &edit);
