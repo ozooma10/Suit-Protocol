@@ -121,8 +121,9 @@ idles on Starfield's stock graph. Removal commits when the hands take the
 helmet. Equipping hides the hip copy at pickup and commits the worn helmet
 when the rim passes the eyes. Switching to third person during the lift
 returns the helmet to the hip. Switching after it seats leaves it on the head.
-The test uses locally supplied motion and a hand prop from Player Helmet Animation 1.0. OSF
-first-person skeleton playback remains a separate question.
+Both idles are baked from Suit Protocol's third-person Lin and hip clips onto
+Starfield's first-person arms. The idle carries the vanilla Constellation animation
+object on the right wrist. The player retains control of the camera.
 See the [in-game prototype](../test/game/first-person/README.md).
 
 ## Roadmap

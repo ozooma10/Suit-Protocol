@@ -1,4 +1,4 @@
-"""Stage a private stock-graph probe using locally supplied Player Helmet Animation 1.0 assets."""
+"""Stage a private stock-graph probe from Suit Protocol motion and the installed Starfield rigs."""
 import argparse
 from pathlib import Path
 import struct
@@ -9,6 +9,7 @@ from xml.etree import ElementTree as ET
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from build_helmet_fixture import record, source_records, sub
 from prepare_helmet_survey_assets import Archives
+from retarget_arms import build_motions
 
 
 def group(tag, records):
@@ -22,39 +23,48 @@ def write_asset(root, name, data):
     target.write_bytes(data)
 
 
-def build(archive, master, output):
-    # Only the first-person clips and matched hand prop are borrowed. The records
-    # below use independent IDs; the original quest, DLL and graph are absent.
-    base = "actors/human/_1stperson/animations"
+def idle_metadata(editor_id, filename, frames, stop):
+    root = ET.Element("root")
+    for key, value in (("is_state", "1"), ("tag", editor_id), ("filename", filename),
+                       ("rampout", "6"), ("compression", "3")):
+        ET.SubElement(root, key).text = value
+    flags = ET.SubElement(root, "flags")
+    ET.SubElement(flags, "flag").text = "Motion Driven" if stop else "Animation Driven"
+    variables = ET.SubElement(root, "variables")
+    names = ["bNoRightHandIK", "bNoLeftHandIK"]
+    if not stop:
+        names.append("AnimObjActive")
+    for name in names:
+        variable = ET.SubElement(variables, "variable")
+        for key, value in (("name", name), ("start", "0"), ("end", str(frames - 1))):
+            ET.SubElement(variable, key).text = value
+    ET.SubElement(root, "events")
+    return ET.tostring(root, encoding="utf-8")
+
+
+def build(master, output):
+    base = "actors/human/_1stperson/animations/suitprotocol"
     assets = Archives()
     records = []
     scratch = tempfile.TemporaryDirectory()
     try:
-        assets.add(archive)
-
-        def read(name):
-            path, _ = assets.extract(name, Path(scratch.name))
-            return path.read_bytes()
-
+        work = Path(scratch.name)
+        assets.add(master.parent / "Starfield - Animations.ba2")
+        rig_name = "characterassets/skeleton.rig"
+        source_rig, _ = assets.extract("meshes/actors/human/" + rig_name, work)
+        target_rig, _ = assets.extract("meshes/actors/human/_1stperson/" + rig_name, work)
+        durations = build_motions(source_rig, target_rig, output / "meshes" / base, work)
         idles = ((0x800, "Remove", "off"), (0x801, "Stop", "stop"), (0x804, "Equip", "on"))
-        for local_id, label, original in idles:
-            source = f"meshes/{base}/aec_helm/aec_helm_{original}_1p"
-            own = f"{base}/suitprotocol/sp_constellation_{original}_1p"
-            motion = read(source + ".af")
-            sidecar = read(source + ".afx")
-            xml = ET.fromstring(sidecar)
+        for local_id, label, motion in idles:
+            own = f"{base}/sp_constellation_{motion}_1p"
             editor_id = f"SPConstellation{label}1P"
-            xml.find("tag").text = editor_id
-            xml.find("filename").text = own.split("/")[-1] + ".af"
-            write_asset(output, "meshes/" + own + ".af", motion)
-            write_asset(output, "meshes/" + own + ".afx", ET.tostring(xml, encoding="utf-8"))
+            sidecar = idle_metadata(editor_id, own.split("/")[-1] + ".af", durations[motion], motion == "stop")
+            write_asset(output, "meshes/" + own + ".afx", sidecar)
             fields = sub(b"EDID", editor_id) + sub(b"DNAM", r"AnimTextData\Tables\Graphs\Human_1stPersonRoot.agx")
             fields += sub(b"ENAM", "DynamicIdle") + sub(b"ANAM", bytes(8)) + sub(b"FNAM", bytes([1]))
             fields += sub(b"GNAM", own.replace("/", "\\") + ".af")
             records.append(record(b"IDLE", 0x01000000 | local_id, fields, 581))
-        prop = read("meshes/animobjects/aechelm/spacesuit_constellation_helmet_go.nif")
-        model = r"AnimObjects\SuitProtocol\ConstellationHand.nif"
-        write_asset(output, "meshes/" + model.replace("\\", "/"), prop)
+        model = r"AnimObjects\AnimObjectSpacesuit_Constellation_Helmet.nif"
         anio = sub(b"EDID", "SPConstellationHandProp") + sub(b"MODL", model) + sub(b"FLLD", struct.pack("<I", 1))
         # Give the short visor cover its own identity so removing it can never
         # remove a vanilla quest's or another mod's active HoldAtBlackImod.
@@ -73,8 +83,7 @@ def build(archive, master, output):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("archive", type=Path)
     parser.add_argument("master", type=Path, help="installed Starfield.esm")
     parser.add_argument("output", type=Path)
     args = parser.parse_args()
-    build(args.archive, args.master, args.output)
+    build(args.master, args.output)

@@ -33,17 +33,20 @@ Function Equip(int token) Global
 EndFunction
 
 bool Function RemoveFromHead(Actor p, Cell origin, int token, float start, ImageSpaceModifier visor) Global
-    if !WaitForMark(p, origin, token, start + 0.73)
+    if !WaitForMark(p, origin, token, start + 2.00)
         return false
     endif
     visor.Apply()
-    if !WaitForMark(p, origin, token, start + 1.13)
+    if !WaitForMark(p, origin, token, start + 2.10)
         return false
     endif
     Debug.ExecuteConsole("player.RecvAnimEvent \"AnimObjDraw\" \"SPConstellationHandProp\"")
     ReportPhase(token, 2)
+    if !WaitForMark(p, origin, token, start + 2.36)
+        return false
+    endif
     visor.Remove()
-    if !WaitForMark(p, origin, token, start + 4.60)
+    if !WaitForMark(p, origin, token, start + 5.20)
         return false
     endif
     Debug.ExecuteConsole("player.RecvAnimEvent \"AnimObjUnequip\" \"SPConstellationHandProp\"")
@@ -52,19 +55,18 @@ bool Function RemoveFromHead(Actor p, Cell origin, int token, float start, Image
 EndFunction
 
 bool Function EquipFromHip(Actor p, Cell origin, int token, float start, ImageSpaceModifier visor) Global
-    if !WaitForMark(p, origin, token, start + 0.90)
+    if !WaitForMark(p, origin, token, start + 0.50)
         return false
     endif
     Debug.ExecuteConsole("player.RecvAnimEvent \"AnimObjDraw\" \"SPConstellationHandProp\"")
     ReportPhase(token, 2) ; Suspend the hip copy while the arms lift the prop.
-    ; Stock-graph capture puts the lower rim across the eyes here. Cover this
-    ; pass before the hands and shell clear the top of the first-person view.
-    if !WaitForMark(p, origin, token, start + 3.70)
+    ; Close the visor on the approach to the fitted seat at route frame 95.
+    if !WaitForMark(p, origin, token, start + 2.95)
         return false
     endif
     visor.Apply()
     Debug.ExecuteConsole("player.RecvAnimEvent \"AnimObjUnequip\" \"SPConstellationHandProp\"")
-    if !WaitForMark(p, origin, token, start + 4.03)
+    if !WaitForMark(p, origin, token, start + 3.17)
         return false
     endif
     ReportPhase(token, 3) ; Seat the worn helmet while the visor covers the view.
@@ -100,7 +102,11 @@ Function PlayMotion(int token, bool equipping) Global
             completed = RemoveFromHead(p, origin, token, start, visor)
         endif
         if completed
-            completed = WaitForMark(p, origin, token, start + 5.50)
+            float duration = 5.47
+            if equipping
+                duration = 6.27
+            endif
+            completed = WaitForMark(p, origin, token, start + duration)
         endif
     endif
     ; A restored save can resume this stack. Its player belongs to a new world.

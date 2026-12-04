@@ -5,46 +5,45 @@ standing player toggles `001E2B17` in first person. Both idles target
 `Human_1stPersonRoot.agx` using `DynamicIdle` and require a stationary player
 with a holstered weapon. The armor stays equipped throughout.
 
-| Motion | Pickup | Handoff |
-|---|---|---|
-| Remove | At 1.13 s the hand prop appears and Suit Protocol hides the worn helmet. | At 4.60 s the hand prop disappears and the hip copy becomes visible. |
-| Equip | At 0.90 s the hand prop appears and Suit Protocol hides the hip copy. | At 3.70 s the visor covers the rim crossing the eyes. At 4.03 s Suit Protocol commits the worn helmet and the view clears. |
+The builder reads the shipped Lin equip, the calibrated Constellation removal
+and the hip pickup and stow motions. It bakes them at 30 fps onto the stock
+first-person arm hierarchy. The camera stays under player control. Both
+arms and the hand prop follow the same head-relative transform, with a pitch
+around the shoulder line during the overhead lift. That preserves the
+finger grip as the helmet approaches the first-person camera. During the
+under-chin adjustment, a two-joint solve brings the wrists back toward the
+collar and below the eyes. It eases out before the hands grasp the shell.
 
-The fixture builder takes the local Player Helmet Animation 1.0 BA2 by EagleFour.
-It uses its equip, removal and stop clips and its Constellation hand model as private
-test inputs. It generates new idle and animation-object records and a private
-copy of Starfield's `HoldAtBlackImod` for the visor crossing. A game-screen fade
-interrupted the first live trial before the hand cue. The image-space effect
-lets the existing travel interrupt stay active. The fixture has no graph
-override. Generated assets belong in the ignored build directory.
+| Motion | Pickup | Handoff | Length |
+|---|---|---|---|
+| Equip | Hip pickup at frame 15 (0.50 s) | Lin's seat at route frame 95 (3.17 s) | 189 frames |
+| Remove | Head release at frame 63 (2.10 s) | Right hip at route frame 156 (5.20 s) | 165 frames |
 
-## Live result
+The equip idle blends the hip pickup into Lin's leading held pose over 12
+frames. Removal runs directly from the fitted lift to the stow. The
+Constellation animation-object NIF comes from Starfield's archives and uses
+`R_AnimObject1`. The builder references the model by path. Source motion
+credits and local-use terms are in [THIRD_PARTY.md](../../../THIRD_PARTY.md).
+The rig and idle assets stay in the ignored build directory.
 
-On 2026-12-03, Starfield 1.16.244.0 played the complete sequence in QASmoke.
-The captures show both gloved hands lowering the striped helmet past the eyes.
-After returning to third person, the head was bare and one helmet sat on the
-right hip. The native dump reported `location=stow desiredVisible=true` on
-`C_Hips` with armor `001E2B17` equipped. Switching before hand contact kept
-the helmet worn and the hip empty. Switching after the draw produced the same
-hip endpoint as a completed removal. The only provider of the first-person
-root, first-person melee actions, and biped idle-turning graphs in the final
-fixture was the base game's animation archive.
+## In-game check
 
-In the equip trial, the hip copy disappeared when the hands picked up the
-helmet. The recording showed both hands lifting it into view and a brief
-blackout as the rim crossed the eyes. Switching to third person during the
-lift restored one helmet to the right hip. Switching just after the helmet
-seated, or after the animation finished, showed it worn with an empty hip.
-All six completion and camera-switch cases passed on the final build.
+On December 3, 2026 the final retarget passed both complete motions and all
+four camera switches on a standing male player in QASmoke, Starfield
+1.16.244.0. The first-person capture shows the opening of the helmet passing
+the eyes in both directions. Third-person checks showed one helmet on the
+right hip after removal and one on the head after equip. Switching early
+restored the starting placement. Switching after the handoff kept the new
+placement. The base animation archive supplied all three graph files checked.
 
 ## Running the fixture
 
-From the Suit Protocol repository, set `$archive` to the downloaded
-`PlayerHelmetToggle - Main.ba2` and `$seed` to the local harness's QASmoke
-fixture save. This example uses the workspace's installed Steam game and CK.
+From the Suit Protocol repository, set `$seed` to the local harness's QASmoke
+fixture save. The builder uses the authoring Python dependencies, the sibling
+`glb2af` tools and CALUMI DLL, and the installed Steam game and CK.
 
 ```powershell
-$prototype = Join-Path $PWD 'build/first-person-prototype'
+$prototype = Join-Path $PWD 'build/first-person-retarget'
 $data = Join-Path $prototype 'data'
 $bench = Join-Path $prototype 'session'
 $game = 'C:\Program Files (x86)\Steam\steamapps\common\Starfield'
@@ -53,7 +52,7 @@ $source = (Resolve-Path 'test/game/first-person').Path
 $env:XMAKE_CONFIGDIR = Join-Path $prototype 'xmake'
 xmake f -y -m releasedbg -o "$prototype/bin" --suit_test_hooks=y
 xmake build -y "Suit Protocol"
-python "$source/build_fixture.py" $archive "$game/Data/Starfield.esm" $data
+python "$source/build_fixture.py" "$game/Data/Starfield.esm" $data
 New-Item -Force -ItemType Directory "$data/Scripts" | Out-Null
 & "$game/Tools/Papyrus Compiler/PapyrusCompiler.exe" SPFirstPersonRemoval.psc `
     "-i=$source;$imports" "-o=$data/Scripts" "-f=$imports/Starfield_Papyrus_Flags.flg"
