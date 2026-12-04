@@ -1,6 +1,6 @@
 # First-person Constellation helmet
 
-The private test-hook build plays a dedicated idle in each direction when the
+Suit Protocol plays a dedicated idle in each direction when the
 standing player toggles `001E2B17` in first person. Both idles target
 `Human_1stPersonRoot.agx` using `DynamicIdle` and require a stationary player
 with a holstered weapon. The armor stays equipped throughout.
@@ -24,7 +24,11 @@ frames. Removal runs directly from the fitted lift to the stow. The
 Constellation animation-object NIF comes from Starfield's archives and uses
 `R_AnimObject1`. The builder references the model by path. Source motion
 credits and local-use terms are in [THIRD_PARTY.md](../../../THIRD_PARTY.md).
-The rig and idle assets stay in the ignored build directory.
+The production idles and `SuitProtocolFirstPerson.esm` live in `dist`. To
+regenerate them, install `authoring/requirements.txt`, set `SUIT_GLB2AF` to
+the glb2af checkout and run `python test/game/first-person/build_fixture.py
+"<game>/Data/Starfield.esm" dist` from the repository. The builder extracts
+the rigs into a temporary directory.
 
 ## In-game check
 
@@ -48,11 +52,12 @@ $data = Join-Path $prototype 'data'
 $bench = Join-Path $prototype 'session'
 $game = 'C:\Program Files (x86)\Steam\steamapps\common\Starfield'
 $imports = (Resolve-Path '../PapyrusSource').Path
-$source = (Resolve-Path 'test/game/first-person').Path
+$source = (Resolve-Path 'dist/Scripts/Source').Path
+$env:SUIT_GLB2AF = (Resolve-Path '../Tools/glb2af').Path
 $env:XMAKE_CONFIGDIR = Join-Path $prototype 'xmake'
 xmake f -y -m releasedbg -o "$prototype/bin" --suit_test_hooks=y
 xmake build -y "Suit Protocol"
-python "$source/build_fixture.py" "$game/Data/Starfield.esm" $data
+python test/game/first-person/build_fixture.py "$game/Data/Starfield.esm" $data
 New-Item -Force -ItemType Directory "$data/Scripts" | Out-Null
 & "$game/Tools/Papyrus Compiler/PapyrusCompiler.exe" SPFirstPersonRemoval.psc `
     "-i=$source;$imports" "-o=$data/Scripts" "-f=$imports/Starfield_Papyrus_Flags.flg"

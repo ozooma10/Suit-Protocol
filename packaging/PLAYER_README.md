@@ -11,7 +11,7 @@ motions with their own helmet.
    and Address Library for SFSE Plugins. Install OSF Animation 2.0.0 or newer
    and OSF Settings 1.1.2 or newer, with their dependencies.
 2. In MO2, choose **Install a new mod from an archive**, select the Suit Protocol
-   ZIP and enable the mod in the profile you play. Integrated Starborn suits use
+   ZIP and enable the mod and `SuitProtocolFirstPerson.esm` in the profile you play. Integrated Starborn suits use
    vanilla visibility in both modes. The helmet hotkeys skip these suits.
 3. Launch Starfield through SFSE in MO2. Equip a supported helmet, such as the
    Constellation helmet, and switch to third person.
@@ -43,6 +43,12 @@ helmet**. Toggle in breathable air to remove or put on your helmet. With
 after a short, variable delay when their own conditions permit it. **Hold
 helmet briefly** lets you pose with your own helmet. Both hotkeys start
 unbound. Confirmed exposure forces the helmet on.
+
+For first-person arm animations, equip the standard Constellation Space Helmet
+(`001E2B17`). In breathable air, stand still and upright, holster your weapon
+and switch to first person. Use **Toggle helmet** once per motion. Wait about
+six seconds before toggling again. Automatic mode also uses the first-person
+animations when the player meets those conditions.
 
 The 19 native model fits cover 49 surveyed base-game armor records. A bundled
 catalog adds nine more model pairs tested in hand and on the hip on both player

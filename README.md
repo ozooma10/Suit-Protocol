@@ -98,6 +98,15 @@ keeps that pose through dialogue. The existing scene resumes and stows the
 helmet afterward. Dialogue still blocks new removal/equip motion; combat,
 weapon draw, loading, equipment changes and release end the held pose normally.
 
+## First-person Constellation helmet
+
+Enable `SuitProtocolFirstPerson.esm` in your MO2 profile. Equip the standard
+Constellation Space Helmet (`001E2B17`), switch to first person, and stand
+still and upright with your weapon holstered. In breathable air, use **Toggle
+helmet** in Manual mode to take the helmet off or put it back on. Allow about
+six seconds for each motion. Automatic mode uses the same animations when an
+eligible helmet change starts in first person.
+
 ## Manual mode
 
 1. Enable the mod and dependencies in MO2 and start through SFSE.
@@ -170,8 +179,7 @@ is pending.
 Live `profiles.json` reload while fitting helmets is available only in
 test-hook builds; release builds read profiles once at startup. Matched helmet clones retain the equipped
 variant's materials. Distinct unmeasured female meshes, approximate/custom model
-fitting, broader OMOD skin coverage, flashlight intent and first-person
-presentation remain future work. See [female helmet validation](docs/archive/FEMALE_HELMET_VALIDATION.md)
+fitting, broader OMOD skin coverage, flashlight intent and first-person motion for other helmets remain future work. See [female helmet validation](docs/archive/FEMALE_HELMET_VALIDATION.md)
 for the model-selection and stowed-visibility follow-up. Converted animation and
 sound credits are in `THIRD_PARTY.md`.
 

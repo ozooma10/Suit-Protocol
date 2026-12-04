@@ -6,7 +6,8 @@ stage, and verifies an explicit ZIP allowlist and SHA-256. It does not deploy,
 tag, or publish.
 
 The payload includes the native Settings schema, `suitprotocol.osf.json`, six
-animations, three foley WAVs, profiles, the plugin and its Papyrus scripts.
+third-person animations, three foley WAVs, profiles, the native plugin and its Papyrus scripts.
+First-person playback adds `SuitProtocolFirstPerson.esm` and three AF/AFX pairs for equipping, removing and interrupting the Constellation helmet.
 Lin and Heller equip sounds play from Starfield's sound bank.
 The archive installs the [player guide](PLAYER_README.md) as
 `SFSE/Plugins/SuitProtocol/README.md` alongside the license and asset notices.

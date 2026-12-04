@@ -533,10 +533,8 @@ namespace SuitProtocol
     std::int32_t StarfieldRuntime::StartTransition(const Request& request)
     {
         const bool equip = IsSealed(request.target);
-#ifdef SUIT_PROTOCOL_TEST_HOOKS
         if (!m_actor && !request.fromHelmetHold && FirstPersonHelmet::Available(EquippedHelmetForm(), equip))
             return FirstPersonHelmet::Start(equip);
-#endif
         Grip::Select(GetActor(), ResolveStandaloneHelmet(), !equip);
         if (equip) {
             const std::size_t slot = m_actor ? 1 : 0;
@@ -562,12 +560,10 @@ namespace SuitProtocol
 
     void StarfieldRuntime::StopTransition(std::int32_t handle)
     {
-#ifdef SUIT_PROTOCOL_TEST_HOOKS
         if (!m_actor && handle < 0) {
             FirstPersonHelmet::Stop(handle);
             return;
         }
-#endif
         if (!m_osf || !handle) return;
         FrameProfiler::Scope scope{ PerfZone::SceneStop };
         m_frameRoot.reset();

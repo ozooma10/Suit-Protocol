@@ -1,4 +1,3 @@
-#ifdef SUIT_PROTOCOL_TEST_HOOKS
 #include "Integration/FirstPersonHelmet.h"
 #include "Integration/PapyrusDispatch.h"
 #include "Core/Protocol.h"
@@ -122,4 +121,3 @@ namespace SuitProtocol::FirstPersonHelmet
         if (sample.failed || sample.phase == Complete) protocol.OnSceneEnd(sample.handle, !sample.failed);
     }
 }
-#endif

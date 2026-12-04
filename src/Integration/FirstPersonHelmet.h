@@ -1,12 +1,10 @@
 #pragma once
 
-#ifdef SUIT_PROTOCOL_TEST_HOOKS
 namespace SuitProtocol
 {
     class Protocol;
 
-    // Private Constellation prototype. The VM plays the player idle; only the
-    // frame drain may commit a protocol cue or place the persistent hip copy.
+    // The VM plays the idle. The frame drain applies its cues and places the hip copy.
     namespace FirstPersonHelmet
     {
         void Register(RE::BSScript::IVirtualMachine* vm);
@@ -17,4 +15,3 @@ namespace SuitProtocol
         void Reset();
     }
 }
-#endif

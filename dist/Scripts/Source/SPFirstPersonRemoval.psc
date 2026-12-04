@@ -1,6 +1,6 @@
 ScriptName SPFirstPersonRemoval Native Hidden
 
-; The native test build owns the token. 0 = obsolete world, 1 = playing,
+; Suit Protocol owns the token. 0 = obsolete world, 1 = playing,
 ; 2 = cancelled in this world and still responsible for visual cleanup.
 int Function PlaybackState(int token) Global Native
 Function ReportPhase(int token, int phase) Global Native
@@ -23,7 +23,6 @@ bool Function WaitForMark(Actor p, Cell origin, int token, float deadline) Globa
     return false
 EndFunction
 
-; Keep the original removal entry point for existing private fixtures.
 Function Play(int token) Global
     PlayMotion(token, false)
 EndFunction

@@ -93,6 +93,8 @@ try {
     $dist = Join-Path $repo 'dist'
 
     $distFiles = @(
+        'SuitProtocolFirstPerson.esm',
+        'Scripts\Source\SPFirstPersonRemoval.psc',
         'SFSE\Plugins\OSF\Settings\schemas\osf.suit-protocol.json',
         'SFSE\Plugins\SuitProtocol\profiles.example.json',
         'OSF\SuitProtocol\suitprotocol.osf.json',
@@ -109,6 +111,13 @@ try {
         'Sound\OSF\SuitProtocol\helmet_unstow_foley.wav',
         'Sound\OSF\SuitProtocol\helmet_stow_foley.wav'
     )
+
+    $idles = 'meshes\actors\human\_1stperson\animations\suitprotocol'
+    foreach ($motion in 'on', 'off', 'stop') {
+        foreach ($extension in 'af', 'afx') {
+            $distFiles += "$idles\sp_constellation_${motion}_1p.$extension"
+        }
+    }
 
     Step 'Staging the release allowlist'
     Copy-Required $dll (Join-Path $stage 'SFSE\Plugins\Suit Protocol.dll')
@@ -151,6 +160,7 @@ try {
 
     # Check both ends of the listener and query interfaces in the clean stage.
     $requiredPex = [ordered]@{
+        SPFirstPersonRemoval = @('Play', 'Equip', 'PlaybackState', 'ReportPhase')
         SuitProtocolNative    = @('RequestState', 'ToggleManual', 'ToggleHelmetHold', 'SetEnvironmentState', 'DebugDumpProtocol',
             'DebugDumpPerf', 'ReportFollower', 'ReportFollowerWatch', 'IsFollowerWatchCurrent', 'ReportDeparture', 'ReportAirlock')
         SuitProtocolFollowers = @('Poll', 'ReportFollower')

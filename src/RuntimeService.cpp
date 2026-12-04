@@ -269,9 +269,7 @@ namespace SuitProtocol
             FrameProfiler::Scope scope{ PerfZone::AvailabilityCheck };
             blocker = frame.CheckAvailability(status);
         }
-#ifdef SUIT_PROTOCOL_TEST_HOOKS
         if (!loading) FirstPersonHelmet::Tick(*m_protocol);
-#endif
         if (m_protocolDiagnosticsFollowup && !loading && blocker != InterruptReason::Menu) {
             m_protocolDiagnosticsFollowup = false;
             REX::INFO("[ProtocolDump] follow-up after diagnostic menu closed");
@@ -341,9 +339,7 @@ namespace SuitProtocol
 
     void RuntimeService::ResetWorld()
     {
-#ifdef SUIT_PROTOCOL_TEST_HOOKS
         FirstPersonHelmet::Reset();
-#endif
         Grip::ResetWorld();
         m_companionActorID.store(0, std::memory_order_release);
         if (m_companion) m_companion->DiscardRetiredWorld();

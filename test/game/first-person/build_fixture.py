@@ -1,4 +1,4 @@
-"""Stage a private stock-graph probe from Suit Protocol motion and the installed Starfield rigs."""
+"""Build the Constellation first-person idles and plugin from the installed Starfield rigs."""
 import argparse
 from pathlib import Path
 import struct
@@ -70,7 +70,7 @@ def build(master, output):
         # remove a vanilla quest's or another mod's active HoldAtBlackImod.
         fields, version = source_records(master, {(b"IMAD", 0x449D0)})[b"IMAD"]
         cover = b"".join(sub(key, "SPConstellationVisorCover" if key == b"EDID" else value) for key, value in fields)
-        header = sub(b"HEDR", struct.pack("<fII", 0.96, 5, 0x805)) + sub(b"CNAM", "Suit Protocol private prototype")
+        header = sub(b"HEDR", struct.pack("<fII", 0.96, 5, 0x805)) + sub(b"CNAM", "Suit Protocol")
         header += sub(b"MAST", "Starfield.esm") + sub(b"DATA", bytes(8)) + sub(b"INCC", bytes(4))
         plugin = record(b"TES4", 0, header, 581, 1) + group(b"IDLE", records)
         plugin += group(b"ANIO", [record(b"ANIO", 0x01000802, anio, 581)])

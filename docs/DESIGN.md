@@ -100,23 +100,7 @@ same breathable cell are staggered by two seconds. See
 
 ## First person
 
-The initial release is third person only. First person is out of scope for it;
-the mod page and trailer state that plainly so a first-person player knows
-before installing.
-
-The layer below is the planned first step afterwards. It carries the fantasy
-from inside the helmet, needs no animation and no first-person skeleton support,
-and is not implemented:
-
-- seal and release sounds;
-- a short audio muffle while sealed, lifted on removal;
-- a faint visor frame or breath fog that fades in when sealed and out when open;
-- a small camera dip during the motion.
-
-The muffle does the most work: it makes the inside of the helmet a different
-acoustic space, which is what lands the threshold beat with no visible arms.
-
-A private Constellation prototype plays native first-person removal and equip
+The standard Constellation Space Helmet supports first-person removal and equip
 idles on Starfield's stock graph. Removal commits when the hands take the
 helmet. Equipping hides the hip copy at pickup and commits the worn helmet
 when the rim passes the eyes. Switching to third person during the lift
@@ -124,7 +108,7 @@ returns the helmet to the hip. Switching after it seats leaves it on the head.
 Both idles are baked from Suit Protocol's third-person Lin and hip clips onto
 Starfield's first-person arms. The idle carries the vanilla Constellation animation
 object on the right wrist. The player retains control of the camera.
-See the [in-game prototype](../test/game/first-person/README.md).
+See the [motion and in-game checks](../test/game/first-person/README.md).
 
 ## Roadmap
 
@@ -132,8 +116,7 @@ Implemented: third-person head/hand/hip scenes, Automatic as the default,
 19 measured model pairs, one active companion, held dialogue, commitment,
 approach sealing, airlock cycles and cockpit exposure handling.
 
-The initial release is third person only. First-person support is deliberately
-not in scope for it; see [first person](#first-person).
+First-person arm animations cover the standard Constellation helmet.
 
 Release gate:
 
@@ -146,7 +129,7 @@ After release:
 
 2. The first-person audio/visor layer.
 3. Broader helmet/body, ship/station and natural long-load coverage.
-4. Investigation of first-person skeleton support for arm animation.
+4. First-person arm animations for additional helmets.
 5. Companion spatial audio, flashlight intent and demonstrated unsupported model cases.
 6. A player-facing modded-helmet compatibility page that accepts profile
    submissions from other authors.

@@ -108,7 +108,12 @@ try {
                 foreach ($file in 'SuitProtocolFirstPerson.esm','Scripts/SPFirstPersonRemoval.pex') {
                     if (!(Test-Path -LiteralPath (Join-Path $payload $file) -PathType Leaf)) { throw "Missing prototype asset: $file" }
                 }
-                Add-Content -LiteralPath (Join-Path $script:ProfileRoot 'plugins.txt') -Value '*SuitProtocolFirstPerson.esm'
+                $plugins = Join-Path $script:ProfileRoot 'plugins.txt'
+                $entries = @(Get-Content -LiteralPath $plugins)
+                if ($entries -notcontains '*SuitProtocolFirstPerson.esm') {
+                    $entries = @($entries | Where-Object { $_ -ne 'SuitProtocolFirstPerson.esm' })
+                    [IO.File]::WriteAllLines($plugins, $entries + '*SuitProtocolFirstPerson.esm')
+                }
                 Copy-Item -LiteralPath $CandidateDll -Destination (Join-Path $pluginDir 'Suit Protocol.dll') -Force
                 $custom = Join-Path $script:ProfileRoot 'StarfieldCustom.ini'
                 Set-IniValue $custom Archive bInvalidateOlderFiles 1
