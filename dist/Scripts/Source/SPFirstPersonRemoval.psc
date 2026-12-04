@@ -3,15 +3,21 @@ ScriptName SPFirstPersonRemoval Native Hidden
 ; Suit Protocol owns the token. 0 = obsolete world, 1 = playing,
 ; 2 = cancelled in this world and still responsible for visual cleanup.
 int Function PlaybackState(int token) Global Native
+float Function PlaybackElapsed(int token) Global Native
 Function ReportPhase(int token, int phase) Global Native
 
 bool Function Ready(Actor p, Cell origin, int token) Global
     return PlaybackState(token) == 1 && p.GetParentCell() == origin && p.GetAnimationVariableBool("bIsFirstPerson") && p.GetSitState() == 0 && !p.IsWeaponDrawn() && !p.IsSneaking() && p.GetAnimationVariableFloat("Speed") < 0.05
 EndFunction
 
-bool Function WaitForMark(Actor p, Cell origin, int token, float deadline) Global
+bool Function WaitForMark(Actor p, Cell origin, int token, int frame) Global
+    float deadline = frame / 30.0
     while Ready(p, origin, token)
-        float remaining = deadline - Utility.GetCurrentRealTime()
+        float elapsed = PlaybackElapsed(token)
+        if elapsed < 0
+            return false
+        endif
+        float remaining = deadline - elapsed
         if remaining <= 0
             return true
         elseif remaining > 0.08
@@ -23,21 +29,13 @@ bool Function WaitForMark(Actor p, Cell origin, int token, float deadline) Globa
     return false
 EndFunction
 
-Function Play(int token) Global
-    PlayMotion(token, false)
-EndFunction
-
-Function Equip(int token) Global
-    PlayMotion(token, true)
-EndFunction
-
-bool Function RemoveFromHead(Actor p, Cell origin, int token, float start) Global
-    if !WaitForMark(p, origin, token, start + 2.10)
+bool Function RemoveFromHead(Actor p, Cell origin, int token) Global
+    if !WaitForMark(p, origin, token, 21)
         return false
     endif
     Debug.ExecuteConsole("player.RecvAnimEvent \"AnimObjDraw\" \"SPConstellationHandProp\"")
     ReportPhase(token, 2)
-    if !WaitForMark(p, origin, token, start + 5.20)
+    if !WaitForMark(p, origin, token, 114)
         return false
     endif
     Debug.ExecuteConsole("player.RecvAnimEvent \"AnimObjUnequip\" \"SPConstellationHandProp\"")
@@ -45,53 +43,42 @@ bool Function RemoveFromHead(Actor p, Cell origin, int token, float start) Globa
     return true
 EndFunction
 
-bool Function EquipFromHip(Actor p, Cell origin, int token, float start) Global
-    if !WaitForMark(p, origin, token, start + 0.50)
+bool Function EquipFromHip(Actor p, Cell origin, int token) Global
+    ; The trimmed lift starts with the helmet already in hand.
+    if PlaybackState(token) != 1 || p.GetParentCell() != origin
         return false
     endif
     Debug.ExecuteConsole("player.RecvAnimEvent \"AnimObjDraw\" \"SPConstellationHandProp\"")
     ReportPhase(token, 2) ; Suspend the hip copy while the arms lift the prop.
-    if !WaitForMark(p, origin, token, start + 3.17)
+    if !WaitForMark(p, origin, token, 53)
         return false
     endif
     Debug.ExecuteConsole("player.RecvAnimEvent \"AnimObjUnequip\" \"SPConstellationHandProp\"")
-    ReportPhase(token, 3) ; Seat the worn helmet at route frame 95.
+    ReportPhase(token, 3) ; Seat the worn helmet.
     return true
 EndFunction
 
-Function PlayMotion(int token, bool equipping) Global
-    Actor p = Game.GetPlayer()
-    Cell origin = p.GetParentCell()
-    int clipID = 0x800
-    if equipping
-        clipID = 0x804
-    endif
-    Idle clip = Game.GetFormFromFile(clipID, "SuitProtocolFirstPerson.esm") as Idle
-    Idle stopClip = Game.GetFormFromFile(0x801, "SuitProtocolFirstPerson.esm") as Idle
-    if !clip || !stopClip || !Ready(p, origin, token) || p.GetAnimationVariableBool("AnimObjActive")
-        Debug.Trace("[SPFirstPerson] idle prerequisites failed")
-        ReportPhase(token, -1)
+Function TrackMotion(int token, bool equipping, Actor p, Cell origin, Idle stopClip) Global
+    if PlaybackState(token) == 0
         return
     endif
-
-    Debug.ExecuteConsole("player.RecvAnimEvent \"AnimObjLoad\" \"SPConstellationHandProp\"")
-    float start = Utility.GetCurrentRealTime()
-    bool played = p.PlayIdle(clip)
-    Debug.Trace("[SPFirstPerson] PlayIdle accepted=" + played)
     bool completed = false
-    if played
+    bool loaded = false
+    if PlaybackState(token) == 1
         ReportPhase(token, 1)
+        Debug.ExecuteConsole("player.RecvAnimEvent \"AnimObjLoad\" \"SPConstellationHandProp\"")
+        loaded = true
         if equipping
-            completed = EquipFromHip(p, origin, token, start)
+            completed = EquipFromHip(p, origin, token)
         else
-            completed = RemoveFromHead(p, origin, token, start)
+            completed = RemoveFromHead(p, origin, token)
         endif
         if completed
-            float duration = 5.47
+            int lastFrame = 122
             if equipping
-                duration = 6.27
+                lastFrame = 146
             endif
-            completed = WaitForMark(p, origin, token, start + duration)
+            completed = WaitForMark(p, origin, token, lastFrame)
         endif
     endif
     ; A restored save can resume this stack. Its player belongs to a new world.
@@ -101,8 +88,10 @@ Function PlayMotion(int token, bool equipping) Global
     if completed
         ReportPhase(token, 4)
     else
-        Debug.ExecuteConsole("player.RecvAnimEvent \"AnimObjUnequip\" \"SPConstellationHandProp\"")
-        if played && p.GetParentCell() == origin && p.GetAnimationVariableBool("bIsFirstPerson")
+        if loaded
+            Debug.ExecuteConsole("player.RecvAnimEvent \"AnimObjUnequip\" \"SPConstellationHandProp\"")
+        endif
+        if p.GetParentCell() == origin && p.GetAnimationVariableBool("bIsFirstPerson")
             p.PlayIdle(stopClip)
             ; Keep ownership through the graph blend before admitting the reverse idle.
             float deadline = Utility.GetCurrentRealTime() + 1.0

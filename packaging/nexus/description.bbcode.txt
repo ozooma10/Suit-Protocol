@@ -20,7 +20,7 @@ Use the Steam PC edition of [b]Starfield 1.16.244.0[/b]. Install these four requ
 [list]
 [*][url=https://www.nexusmods.com/starfield/mods/106]Starfield Script Extender (SFSE)[/url] for this game version.[/*]
 [*][url=https://www.nexusmods.com/starfield/mods/3256]Address Library for SFSE Plugins[/url] — the All in One file for this game version.[/*]
-[*][url=https://www.nexusmods.com/starfield/mods/18326]OSF Settings[/url] 1.1.2 or newer for the in-game menu and hotkeys.[/*]
+[*][url=https://www.nexusmods.com/starfield/mods/18326]OSF Settings[/url] 1.2.0 or newer for the in-game menu and hotkeys.[/*]
 [*][url=https://www.nexusmods.com/starfield/mods/17457]OSF Animation[/url] 2.0.0 or newer. Choose the engine download. The separate Animation Browser and OSF UI are optional.[/*]
 [/list]
 In Mod Organizer 2, install the Suit Protocol archive and enable it in the profile you play. Start Starfield through SFSE. Automatic mode works without a key binding.

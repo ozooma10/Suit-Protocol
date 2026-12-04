@@ -9,7 +9,7 @@ motions. This includes multi-follower parties recruited with The Gang's All Here
 
 1. Use Starfield 1.16.244.0 with the matching Starfield Script Extender (SFSE)
    and Address Library for SFSE Plugins. Install OSF Animation 2.0.0 or newer
-   and OSF Settings 1.1.2 or newer, with their dependencies.
+   and OSF Settings 1.2.0 or newer, with their dependencies.
 2. In MO2, choose **Install a new mod from an archive**, select the Suit Protocol
    ZIP and enable the mod and `SuitProtocolFirstPerson.esm` in the profile you play. Integrated Starborn suits use
    vanilla visibility in both modes. The helmet hotkeys skip these suits.
@@ -46,7 +46,8 @@ unbound. Confirmed exposure forces the helmet on.
 
 For first-person arm animations, equip a fitted standalone helmet.
 In breathable air, stand still and upright, holster your weapon
-and switch to first person. Each motion takes about six seconds. Press **Toggle
+and switch to first person. Taking the helmet off takes about four seconds.
+Putting it on takes about five. Press **Toggle
 helmet** again during the motion to cancel or reverse it. Automatic mode also uses the first-person
 animations when the player meets those conditions. The hands carry your
 equipped helmet with its material swaps. Both directions use its third-person

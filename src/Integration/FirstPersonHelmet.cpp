@@ -7,6 +7,7 @@
 #include "Core/Protocol.h"
 #include "Util/SceneGraph.h"
 #include "Util/VerifiedNative.h"
+#include "RE/A/ActorUtils.h"
 
 namespace SuitProtocol::FirstPersonHelmet
 {
@@ -24,6 +25,7 @@ namespace SuitProtocol::FirstPersonHelmet
             bool equip{};
             bool stopping{};
             bool failed{};
+            std::uint32_t cell{};
             Clock::time_point started;
         };
         Playback run;
@@ -108,6 +110,13 @@ namespace SuitProtocol::FirstPersonHelmet
             return run.stopping ? 2 : 1;
         }
 
+        float Elapsed(VM&, std::uint32_t, std::monostate, int handle)
+        {
+            std::scoped_lock guard(lock);
+            if (!handle || handle != run.handle || run.stopping) return -1.0F;
+            return std::chrono::duration<float>(Clock::now() - run.started).count();
+        }
+
         void Report(VM&, std::uint32_t, std::monostate, int handle, int phase)
         {
             std::scoped_lock guard(lock);
@@ -117,12 +126,73 @@ namespace SuitProtocol::FirstPersonHelmet
             else return;
             REX::INFO("[FirstPerson] handle={} VM phase={}", handle, phase);
         }
+
+        bool Standing(RE::Actor* player)
+        {
+            static const std::array checks{ RE::Script::LocateScriptCommand("IsSneaking"),
+                RE::Script::LocateScriptCommand("GetSitting") };
+            RE::ConditionCheckParams params{};
+            params.actionRef.reset(player);
+            for (const auto* check : checks) {
+                float value{};
+                if (!check || !check->conditionFunction || !check->conditionFunction(params, nullptr, nullptr, value) || value != 0)
+                    return false;
+            }
+            return true;
+        }
+
+        void StartPreparedIdle()
+        {
+            RE::Actor* player = RE::PlayerCharacter::GetSingleton();
+            auto* idle = RE::TESForm::LookupByEditorID<RE::TESIdleForm>(RE::BSFixedString(
+                run.equip ? "SPConstellationEquip1P" : "SPConstellationRemove1P"));
+            static const RE::BSFixedString stopName("SPConstellationStop1P");
+            auto* stop = RE::TESForm::LookupByEditorID<RE::TESIdleForm>(stopName);
+            static const RE::BSFixedString firstPerson("bIsFirstPerson"), active("AnimObjActive"), speed("Speed");
+            bool inView{}, busy{};
+            float movement{};
+            if (!idle || !stop || !player || !player->currentProcess || !player->parentCell ||
+                player->parentCell->formID != run.cell || hand.root != FirstPersonRoot() ||
+                !player->GetGraphVariableImplBool(firstPerson, inView) || !inView ||
+                !player->GetGraphVariableImplBool(active, busy) || busy || !Standing(player) ||
+                !player->GetGraphVariableImplFloat(speed, movement) || !(movement < 0.05F))
+                throw std::runtime_error("first-person idle prerequisites failed");
+            // The frame's availability check covers weapon, furniture and menu state.
+            const auto start = Clock::now();
+            if (!RE::ActorUtils::PlayIdle(player, idle))
+                throw std::runtime_error("player rejected the first-person idle");
+            {
+                std::scoped_lock guard(lock);
+                run.started = start;
+            }
+            REX::INFO("[FirstPerson] started {} idle handle={}", run.equip ? "equip" : "removal", run.handle);
+            if (!DispatchStatic(script, "TrackMotion", run.handle, run.equip, player, player->parentCell, stop)) {
+                RE::ActorUtils::PlayIdle(player, stop);
+                throw std::runtime_error("VM dispatch failed");
+            }
+        }
+
+        void PollStart()
+        {
+            if (!pendingResources) return;
+            try {
+                if (!pendingResources()) return;
+                pendingResources = {};
+                StartPreparedIdle();
+            } catch (const std::exception& e) {
+                REX::WARN("[FirstPerson] could not start playback: {}", e.what());
+                pendingResources = {};
+                std::scoped_lock guard(lock);
+                run.failed = true;
+            }
+        }
     }
 
     void Register(VM* vm)
     {
-        vm->BindNativeMethod(script, "PlaybackState", &State, false, false);
-        vm->BindNativeMethod(script, "ReportPhase", &Report, false, false);
+        vm->BindNativeMethod(script, "PlaybackState", &State, true, false);
+        vm->BindNativeMethod(script, "PlaybackElapsed", &Elapsed, true, false);
+        vm->BindNativeMethod(script, "ReportPhase", &Report, true, false);
     }
 
     int CurrentHandle() { return currentHandle.load(std::memory_order_acquire); }
@@ -142,7 +212,8 @@ namespace SuitProtocol::FirstPersonHelmet
             std::scoped_lock guard(lock);
             if (run.handle) return 0;
         }
-        if (!helmet || !ReleaseHand()) return 0;
+        auto* player = RE::PlayerCharacter::GetSingleton();
+        if (!helmet || !player || !player->parentCell || !ReleaseHand()) return 0;
         auto root = FirstPersonRoot();
         static const RE::BSFixedString carrierName("R_AnimObject1");
         auto* object = root ? root->GetObjectByName(carrierName) : nullptr;
@@ -165,11 +236,12 @@ namespace SuitProtocol::FirstPersonHelmet
         const int handle = -static_cast<int>((++serial % 0x3fffffffU) + 1);
         {
             std::scoped_lock guard(lock);
-            run = { .handle = handle, .equip = equip, .started = Clock::now() };
+            run = { .handle = handle, .equip = equip, .cell = player->parentCell->formID, .started = Clock::now() };
         }
         currentHandle.store(handle, std::memory_order_release);
         REX::INFO("[FirstPerson] requested {} helmet={:08X} model='{}' handle={}", equip ? "equip" : "removal",
             helmet->formID, helmet->worldModels[0].model.c_str(), handle);
+        PollStart();  // A cached clip can start on the input frame.
         return handle;
     }
 
@@ -204,20 +276,7 @@ namespace SuitProtocol::FirstPersonHelmet
 
     void Tick(Protocol& protocol)
     {
-        if (pendingResources) {
-            try {
-                if (pendingResources()) {
-                    pendingResources = {};
-                    if (!DispatchStatic(script, run.equip ? "Equip" : "Play", run.handle))
-                        throw std::runtime_error("VM dispatch failed");
-                }
-            } catch (const std::exception& e) {
-                REX::WARN("[FirstPerson] could not start playback: {}", e.what());
-                pendingResources = {};
-                std::scoped_lock guard(lock);
-                run.failed = true;
-            }
-        }
+        PollStart();
         Playback sample;
         bool notifyTimeout = false;
         {

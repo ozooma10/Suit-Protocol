@@ -13,7 +13,10 @@ void CheckCarryContact(const std::vector<uint8_t> &af, const Json &reference, bo
     // stays fixed as the arms turn it. Check the encoded keys the game consumes.
     const auto &offsets = reference.at("keys").at(26);
     constexpr std::array<size_t, 4> widths{3, 4, 3, 8};
-    const size_t first = equip ? 52 : 76, last = equip ? 80 : 100;
+    const auto trim = reference.value("firstRouteFrame", 0u);
+    if (trim > (equip ? 52u : 76u))
+        throw std::runtime_error("first-person trim cuts into the firm grip");
+    const size_t first = (equip ? 52 : 76) - trim, last = (equip ? 80 : 100) - trim;
     for (size_t i = 0; i < widths.size(); ++i)
     {
         const auto width = widths[i], offset = offsets.at(i).get<size_t>();

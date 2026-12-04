@@ -13,6 +13,7 @@ from rigid_math import quaternion, rigid, rotation_error, smoothstep, transform
 
 CLIPS = ROOT / "dist/OSF/SuitProtocol/Animations"
 HAND_PROP = "R_AnimObject1"
+FIRST_ROUTE_FRAME = 42  # The shell starts moving up on equip; the hands leave the collar on removal.
 
 
 def blend(a, b, weight):
@@ -87,8 +88,7 @@ def sample_clip(api, source, target, path, rig, scratch, arm_names, contact):
 
 
 def join(first, second, crossfade):
-    # The clips share the transition frame. Equip has a leading held pose
-    # authored for a 12-frame scene blend. A single graph idle must bake it.
+    # The removal and stow clips share the transition frame.
     result = list(first)
     for index, frame in enumerate(second[1:], 1):
         if index < crossfade:
@@ -151,18 +151,19 @@ def build_motions(source_rig, target_rig, directory, scratch):
 
     def read(path, contact=None):
         return sample_clip(api, source, target, path, source_rig, scratch, ordered_names, contact)
-    pickup = read(CLIPS / "helmet_stow_to_held.af")
     seat = read(CLIPS / "helmet_held_to_head.af", "equip")
     lift = read(fitted, "remove")
     stow = read(CLIPS / "helmet_held_to_stow.af")
-    if tuple(map(len, (pickup, seat, lift, stow))) != (25, 165, 141, 25):
+    if tuple(map(len, (seat, lift, stow))) != (165, 141, 25):
         raise ValueError("Third-person clip lengths have changed. Check the first-person handoff frames.")
-    motions = {"on": join(pickup, seat, 12), "off": join(lift, stow, 5), "stop": [stow[-1]] * 8}
+    # The full equip route starts Lin's clip at frame 24, after the hip pickup.
+    motions = {"on": seat[FIRST_ROUTE_FRAME - 24:], "off": join(lift[FIRST_ROUTE_FRAME:], stow, 5),
+               "stop": [stow[-1]] * 8}
     for name, frames in motions.items():
         write_clip(api, target, target_rig, frames, directory / f"sp_constellation_{name}_1p.af", scratch)
     config = directory.parents[5] / "SFSE/Plugins/SuitProtocol"
     for motion, body in (("on", CLIPS / "helmet_held_to_head.af"), ("off", fitted)):
         build_template(api, source, target, source_rig, target_rig,
                        directory / f"sp_constellation_{motion}_1p.af", body,
-                       config / f"first-person-{motion}.spg", scratch)
+                       config / f"first-person-{motion}.spg", scratch, FIRST_ROUTE_FRAME)
     return {name: len(frames) for name, frames in motions.items()}

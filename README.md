@@ -14,7 +14,7 @@ in hand or on the hip. One exported JSON supplies both fits for Automatic mode. 
 - Starfield 1.16.244.0, matching SFSE, and Address Library.
 - OSF Animation 2.0.0+: Scene API 2.0, Engine Services API 1.0, and Persistence API 1.0.
 - Fitted removal grips require an OSF Animation build that exports `OSF_RegisterClipPoseV1`.
-- OSF Settings 1.1.2+ for the menu and native hotkeys.
+- OSF Settings 1.2.0+ for the menu, native hotkeys, and OSF Animation 2.0.0.
 
 The `suitprotocol.route.helmet.*` identifiers are ordinary scene IDs.
 SDK provenance is recorded in `sdk-lock.json`.
@@ -105,8 +105,9 @@ weapon draw, loading, equipment changes and release end the held pose normally.
 Enable `SuitProtocolFirstPerson.esm` in your MO2 profile. Equip a fitted
 standalone helmet, switch to first person, and stand
 still and upright with your weapon holstered. In breathable air, use **Toggle
-helmet** in Manual mode to take the helmet off or put it back on. Allow about
-six seconds for each motion, or toggle again to cancel or reverse it. Automatic mode uses the same animations when an
+helmet** in Manual mode to take the helmet off or put it back on. Removing it
+takes about four seconds and putting it on takes about five. Toggle again to
+cancel or reverse the motion. Automatic mode uses the same animations when an
 eligible helmet change starts in first person.
 
 The hands use the equipped helmet's third-person grip for both directions.

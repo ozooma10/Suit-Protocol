@@ -565,7 +565,10 @@ FirstPersonClipTemplate::FirstPersonClipTemplate(const std::filesystem::path &pa
 std::vector<uint8_t> FitFirstPersonClip(const Motion &motion, const Json &ref, std::vector<uint8_t> af, bool equip)
 {
     const auto &local = ref.at("local");
-    if (local.size() != (equip ? 189u : 165u) || motion.frames.size() != 39)
+    const auto firstRouteFrame = ref.value("firstRouteFrame", 0);
+    const int fullLength = equip ? 189 : 165;
+    if (firstRouteFrame < 0 || firstRouteFrame >= fullLength ||
+        local.size() != static_cast<size_t>(fullLength - firstRouteFrame) || motion.frames.size() != 39)
         throw std::runtime_error("wrong first-person grip reference duration");
     const auto keys = ref.at("keys").get<std::array<std::array<size_t, 4>, 27>>();
     std::array<Pose, 27> bind;
@@ -575,12 +578,12 @@ std::vector<uint8_t> FitFirstPersonClip(const Motion &motion, const Json &ref, s
     const double low = ref.at("low"), high = ref.at("high");
     for (int f = 0; f < static_cast<int>(local.size()); ++f)
     {
-        // Lin starts after the 24-frame hip pickup. Both routes preserve the
-        // original one-handed pickup, release, visor and seat timings.
-        const int src = equip ? f - 24 : f;
+        // Grip samples and contact windows are indexed on the original route.
+        const int route = firstRouteFrame + f;
+        const int src = equip ? route - 24 : route;
         const double carry =
-            equip ? smooth((f - 37) / 12.) * smooth((94 - f) / 12.) : smooth((f - 63) / 11.) * smooth((119 - f) / 15.);
-        if (src < 0 || (!equip && f > 118))
+            equip ? smooth((route - 37) / 12.) * smooth((94 - route) / 12.) : smooth((route - 63) / 11.) * smooth((119 - route) / 15.);
+        if (src < 0 || (!equip && route > 118))
             continue;
         std::array<Pose, 27> base, pose;
         for (size_t j = 0; j < 27; ++j)

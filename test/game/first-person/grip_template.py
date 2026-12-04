@@ -79,7 +79,7 @@ def pose(matrix):
     return [*quaternion(matrix).round(8).tolist(), *matrix[:3, 3].round(8).tolist()]
 
 
-def build_template(api, source, target, source_rig, target_rig, fp, body, output, scratch):
+def build_template(api, source, target, source_rig, target_rig, fp, body, output, scratch, first_route_frame):
     library = json.loads((ROOT / "dist/SFSE/Plugins/SuitProtocol/grip-library.json").read_text())
     names = library["output"]
     atlas = {target.index[n]: i for i, n in enumerate(names)}
@@ -98,7 +98,7 @@ def build_template(api, source, target, source_rig, target_rig, fp, body, output
     source_frames, _ = locals_for(source, source_rig, body)
     dest_frames, clavicles = locals_for(target, target_rig, fp)
     ref = [[s[:4] for s in row] for row in source_frames]
-    meta = dict(bind=[pose(target.binds[target.index[n]]) for n in names], keys=offsets,
+    meta = dict(firstRouteFrame=first_route_frame, bind=[pose(target.binds[target.index[n]]) for n in names], keys=offsets,
                 local=dest_frames, source=ref, clavicles=clavicles)
     # Rig layout has three u64 identifiers before the translation precisions at 48/52.
     meta["low"], meta["high"] = struct.unpack_from("<2f", target_rig.read_bytes(), 48)

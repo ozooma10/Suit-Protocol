@@ -6,7 +6,7 @@ standing player toggles a fitted standalone helmet in first person. Both idles t
 with a holstered weapon. The armor stays equipped throughout.
 
 The builder reads the shipped Lin equip, the calibrated Constellation removal
-and the hip pickup and stow motions. It bakes them at 30 fps onto the stock
+and the hip stow motion. It bakes them at 30 fps onto the stock
 first-person arm hierarchy. The camera stays under player control. Both
 arms and the hand prop follow the same head-relative transform, with a pitch
 around the shoulder line during the overhead lift. That preserves the
@@ -16,12 +16,14 @@ collar and below the eyes. It eases out before the hands grasp the shell.
 
 | Motion | Pickup | Handoff | Length |
 |---|---|---|---|
-| Equip | Hip pickup at frame 15 (0.50 s) | Lin's seat at route frame 95 (3.17 s) | 189 frames |
-| Remove | Head release at frame 63 (2.10 s) | Right hip at route frame 156 (5.20 s) | 165 frames |
+| Equip | Starts with the helmet in hand | Seat at frame 53 (1.77 s) | 147 frames |
+| Remove | Head release at frame 21 (0.70 s) | Right hip at frame 114 (3.80 s) | 123 frames |
 
-The equip idle blends the hip pickup into Lin's leading held pose over 12
-frames. Removal runs directly from the fitted lift to the stow. At the
-pickup cue the graph draws a private animation object carrying the equipped
+Both clips start at frame 42 of the original route. Equip opens on Lin's
+two-handed lift, and removal opens as the hands leave the collar for the visor.
+The plugin starts the idle on the game frame when the fitted clip is ready.
+The script times the prop cues from that native start. At the pickup cue
+the graph draws a private animation object carrying the equipped
 armor's ground model on `R_AnimObject1`. It renders with the arms, allowing the
 shell to obscure the fingers. The plugin applies the equipped item's material
 swaps and carried alignment. Both motions use the matching third-person wrist
@@ -36,6 +38,11 @@ the glb2af checkout and run `python test/game/first-person/build_fixture.py
 the rigs into a temporary directory.
 
 ## In-game check
+
+The shortened Constellation clips completed in QASmoke on December 4, 2026.
+On first use, the native idle started 35–36 ms after the manual command.
+Timed captures showed the first glove at 0.33 s on equip and 0.30 s on
+removal. Both directions also completed after reversing at the helmet handoff.
 
 On December 3, 2026 the final retarget passed both complete motions and all
 four camera switches on a standing male player in QASmoke, Starfield
