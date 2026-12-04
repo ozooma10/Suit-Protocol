@@ -35,6 +35,7 @@ def record(tag, form, payload, version, flags=0):
 
 def source_records(path, wanted):
     result = {}
+    groups = {tag for tag, _ in wanted}
     with path.open("rb") as stream, mmap.mmap(stream.fileno(), 0, access=mmap.ACCESS_READ) as data:
         pos = 0
         while pos < len(data):
@@ -42,7 +43,7 @@ def source_records(path, wanted):
             size, flags, form = struct.unpack_from("<III", data, pos + 4)
             if tag == b"GRUP":
                 top = struct.unpack_from("<I", data, pos + 12)[0] == 0
-                pos += size if top and data[pos + 8:pos + 12] not in (b"ARMO", b"ARMA") else 24
+                pos += size if top and data[pos + 8:pos + 12] not in groups else 24
                 continue
             if (tag, form) in wanted:
                 payload = data[pos + 24:pos + 24 + size]
@@ -51,7 +52,7 @@ def source_records(path, wanted):
                 result[tag] = (list(subrecords(payload)), struct.unpack_from("<H", data, pos + 20)[0])
             pos += 24 + size
     if len(result) != len(wanted):
-        raise ValueError("The pinned Deimos source records were not found")
+        raise ValueError(f"Missing fixture source records in {path.name}: {wanted}")
     return result
 
 

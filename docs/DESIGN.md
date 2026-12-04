@@ -116,10 +116,14 @@ and is not implemented:
 The muffle does the most work: it makes the inside of the helmet a different
 acoustic space, which is what lands the threshold beat with no visible arms.
 
-Arm animation in first person is a separate, later question, after that layer.
-It depends on whether OSF Animation can play upper-body scenes on the
-first-person skeleton. That is unverified and should be tested before it is
-planned.
+A private Constellation prototype plays native first-person removal and equip
+idles on Starfield's stock graph. Removal commits when the hands take the
+helmet. Equipping hides the hip copy at pickup and commits the worn helmet
+when the rim passes the eyes. Switching to third person during the lift
+returns the helmet to the hip. Switching after it seats leaves it on the head.
+The test uses locally supplied motion and a hand prop from Player Helmet Animation 1.0. OSF
+first-person skeleton playback remains a separate question.
+See the [in-game prototype](../test/game/first-person/README.md).
 
 ## Roadmap
 

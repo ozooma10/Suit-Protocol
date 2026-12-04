@@ -11,6 +11,7 @@ param(
     [switch]$AirlockCandidate,
     [switch]$CockpitCandidate,
     [switch]$MotionCapture,
+    [switch]$FirstPersonCandidate,
     [string[]]$Commands = @(),
     [string]$Name = 'capture',
     [ValidateSet('passed','failed','blocked')][string]$Outcome = 'blocked',
@@ -18,6 +19,9 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 if ($Action -eq 'Start' -and $MotionCapture -and -not $Automatic) { throw '-MotionCapture requires -Automatic.' }
+if ($Action -eq 'Start' -and $FirstPersonCandidate -and (!$CandidateDll -or !$CandidateData -or $Automatic)) {
+    throw 'First-person testing needs the candidate DLL and private fixture data in Manual mode.'
+}
 $repo = Split-Path $PSScriptRoot -Parent
 $bench = Join-Path $repo 'build/companion-acceptance'
 if ($BenchDirectory) { $bench = [IO.Path]::GetFullPath($BenchDirectory) }
@@ -66,7 +70,8 @@ try {
             $disabled = @('OSF Test Harness','OSF Testing - Auto Load','Auto Load')
             $required = @('Suit Protocol','OSF Animation')
             $lines = @($lines | ForEach-Object {
-                if ($_.StartsWith('+') -and $_.Substring(1) -in $disabled) { '-' + $_.Substring(1) }
+                if ($FirstPersonCandidate -and $_.StartsWith('+') -and $_.Substring(1) -notin @('Suit Protocol','OSF Animation','OSF Settings','OSF UI','Baka Achievement Enabler (SFSE)','Undelayed Launching - Latest Version') -and $_ -notlike '+*SFSE Address Library*') { '-' + $_.Substring(1) }
+                elseif ($_.StartsWith('+') -and $_.Substring(1) -in $disabled) { '-' + $_.Substring(1) }
                 elseif ($_.StartsWith('-') -and $_.Substring(1) -in $required) { '+' + $_.Substring(1) }
                 else { $_ }
             })
@@ -87,19 +92,34 @@ try {
                     Copy-Item -LiteralPath $file.FullName -Destination $destination
                 }
             }
-            if ($Automatic) {
+            if ($Automatic -or $FirstPersonCandidate) {
                 $override = Join-Path $script:Config.MO2 'overwrite/SFSE/Plugins/OSFSettingsTestHarness.json'
                 if (Test-Path -LiteralPath $override) { throw 'Shared overwrite would override private Settings isolation.' }
                 Copy-Tree (Join-Path $script:HarnessRoot 'staging/OSF Settings') $payload
                 $values = Join-Path $script:Run.path 'settings-values'
                 Write-JsonFile (Join-Path $pluginDir 'OSFSettingsTestHarness.json') @{valuesDir=$values; translationRegistration=$false}
-                Write-JsonFile (Join-Path $values 'osf.suit-protocol.json') @{formatVersion=1; values=@{mode='automatic'; 'companion.enabled'=$true}}
-                $script:Run.automaticCompanion = $true
+                $settingsValues = if ($Automatic) { @{mode='automatic'; 'companion.enabled'=$true} }
+                    else { @{mode='manual'; 'companion.enabled'=$false; 'proxy.enabled'=$true} }
+                Write-JsonFile (Join-Path $values 'osf.suit-protocol.json') @{formatVersion=1; values=$settingsValues}
+                $script:Run.automaticCompanion = [bool]$Automatic
                 $script:Run.settingsValues = $values
+            }
+            if ($FirstPersonCandidate) {
+                foreach ($file in 'SuitProtocolFirstPerson.esm','Scripts/SPFirstPersonRemoval.pex') {
+                    if (!(Test-Path -LiteralPath (Join-Path $payload $file) -PathType Leaf)) { throw "Missing prototype asset: $file" }
+                }
+                Add-Content -LiteralPath (Join-Path $script:ProfileRoot 'plugins.txt') -Value '*SuitProtocolFirstPerson.esm'
+                Copy-Item -LiteralPath $CandidateDll -Destination (Join-Path $pluginDir 'Suit Protocol.dll') -Force
+                $custom = Join-Path $script:ProfileRoot 'StarfieldCustom.ini'
+                Set-IniValue $custom Archive bInvalidateOlderFiles 1
+                Set-IniValue $custom Archive sResourceDataDirsFinal ''
+                Set-IniValue $custom Camera bDisableAutoVanityMode 1
+                $script:Run.firstPersonCandidate = $true
             }
             $scripts = Join-Path $payload 'Scripts'
             [IO.Directory]::CreateDirectory($scripts) | Out-Null
             $dll = Join-Path $script:ModRoot 'Suit Protocol/SFSE/Plugins/Suit Protocol.dll'
+            if ($FirstPersonCandidate) { $dll = Join-Path $pluginDir 'Suit Protocol.dll' }
             $imports = 'C:/Modding/Starfield/PapyrusSource'
             $compiler = Join-Path $script:Config.Game 'Tools/Papyrus Compiler/PapyrusCompiler.exe'
             $fixtureScripts = @('SuitProtocolCompanionTest')
@@ -168,7 +188,7 @@ try {
             Set-IniValue $settings 'custom_overwrites' ($script:Config.Executable.Replace(' ', '%20')) $outputName
             $relative = [IO.Path]::GetRelativePath($script:GameDocuments, $script:SaveRoot) + '\'
             foreach ($ini in @('Starfield.ini','StarfieldCustom.ini')) { Set-IniValue (Join-Path $script:ProfileRoot $ini) 'General' 'sLocalSavePath' $relative }
-            if ($Automatic) {
+            if ($Automatic -or $FirstPersonCandidate) {
                 foreach ($key in @('bEnableLogging','bEnableTrace')) { Set-IniValue (Join-Path $script:ProfileRoot 'StarfieldCustom.ini') 'Papyrus' $key '1' }
             }
             foreach ($key in @('bSaveOnPause','bSaveOnTravel','bSaveOnWait','bSaveOnRest')) { Set-IniValue (Join-Path $script:ProfileRoot 'StarfieldPrefs.ini') 'GamePlay' $key '0' }

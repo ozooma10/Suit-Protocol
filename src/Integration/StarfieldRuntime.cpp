@@ -1,5 +1,6 @@
 #include "Integration/StarfieldRuntime.h"
 #include "Integration/HelmetGripRuntime.h"
+#include "Integration/FirstPersonHelmet.h"
 #include "Core/HelmetScenes.h"
 #include "Integration/PapyrusDispatch.h"
 #include "Integration/CockpitExit.h"
@@ -531,7 +532,12 @@ namespace SuitProtocol
 
     std::int32_t StarfieldRuntime::StartTransition(const Request& request)
     {
-        if (IsSealed(request.target)) {
+        const bool equip = IsSealed(request.target);
+#ifdef SUIT_PROTOCOL_TEST_HOOKS
+        if (!m_actor && !request.fromHelmetHold && FirstPersonHelmet::Available(EquippedHelmetForm(), equip))
+            return FirstPersonHelmet::Start(equip);
+#endif
+        if (equip) {
             const std::size_t slot = m_actor ? 1 : 0;
             const auto actor = ActorFormID();
             const auto now = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
@@ -556,6 +562,12 @@ namespace SuitProtocol
 
     void StarfieldRuntime::StopTransition(std::int32_t handle)
     {
+#ifdef SUIT_PROTOCOL_TEST_HOOKS
+        if (!m_actor && handle < 0) {
+            FirstPersonHelmet::Stop(handle);
+            return;
+        }
+#endif
         if (!m_osf || !handle) return;
         FrameProfiler::Scope scope{ PerfZone::SceneStop };
         m_frameRoot.reset();
