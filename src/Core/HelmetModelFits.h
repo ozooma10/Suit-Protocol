@@ -27,6 +27,14 @@ namespace SuitProtocol
     // correction belongs to this geometry pair, not to the actor's sex.
     const HelmetModelFit* FindHelmetModelFit(std::string_view ground, std::string_view worn) noexcept;
 
+    // Integrated Starborn suits drop a storage case. Their carried visual has
+    // its own model pair and is never cloned from the equipped armor.
+    inline constexpr std::string_view kStarbornHelmetGround =
+        "clothes/spacesuit_starborn_01/spacesuit_starborn_helmet_01_go.nif";
+    bool IsSuitContainerModel(std::string_view path) noexcept;
+    bool IsStarbornHelmetGround(std::string_view path) noexcept;
+    const HelmetModelFit* StarbornHelmetFit(std::string_view worn) noexcept;
+
     struct ModelPlacement
     {
         // Row-major storage of a standard column-vector rotation; metres.

@@ -22,6 +22,21 @@ Run `pwsh -NoProfile -File test/HarnessTests.ps1` for offline lease/failure chec
 The shared harness has been parsed and tested offline; migrated game scenarios
 still require live qualification.
 
+## Console after quitting to the main menu
+
+1. Load a disposable save wearing a helmet. Run `cgf "SuitProtocolNative.DebugDumpProtocol"`
+   in the console and confirm a fresh `[ProtocolDump]` in `Suit Protocol.log`.
+2. Quit to the main menu. Open the console there, run `help helmet 4`, then
+   `cgf "SuitProtocolNative.DebugDumpProtocol"` and `cgf "SuitProtocolNative.ToggleManual"`.
+   Close and reopen the console. The game should stay at the title screen with
+   no new protocol dump or `[Command] ToggleManual ->` entry.
+3. Reload the same save. Check for load reconciliation and verify that the
+   menu-issued toggle and dump were discarded. Run the dump again in gameplay
+   and confirm a fresh entry for the loaded player.
+
+Use the game console for step 2. The background harness accepts console
+commands only during loaded gameplay.
+
 ## Performance
 
 For repeatable profiling, start a fresh private companion fixture with

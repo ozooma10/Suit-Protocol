@@ -44,6 +44,26 @@ namespace SuitProtocol
 
     std::span<const HelmetModelFit> HelmetModelFits() noexcept { return kHelmetModelFits; }
 
+    bool IsSuitContainerModel(std::string_view path) noexcept
+    {
+        return SamePath(path, "setdressing/spacesuitcontainer_black.nif");
+    }
+
+    bool IsStarbornHelmetGround(std::string_view path) noexcept { return SamePath(path, kStarbornHelmetGround); }
+
+    const HelmetModelFit* StarbornHelmetFit(std::string_view worn) noexcept
+    {
+        // Rigid fit of all 985 matching visor vertices in the loose and worn
+        // models (max 0.035 mm), relative to the authored Constellation frame.
+        static constexpr HelmetModelFit fit{
+            "starborn-01", kStarbornHelmetGround, "clothes/spacesuit_starborn_01/spacesuit_starborn_helmet_01_m.nif",
+            { 1.F, 0.000002047F, 0.000001239F, -0.000002057F, 0.999964424F, 0.008435099F,
+              -0.000001222F, -0.008435099F, 0.999964424F },
+            { -0.000000002F, -0.000437819F, 0.043862796F }
+        };
+        return SamePath(worn, fit.worn) ? &fit : nullptr;
+    }
+
     const HelmetModelFit* FindHelmetModelFit(std::string_view ground, std::string_view worn) noexcept
     {
         for (const auto& fit : kHelmetModelFits) {

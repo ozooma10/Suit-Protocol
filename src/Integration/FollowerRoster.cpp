@@ -94,14 +94,15 @@ namespace SuitProtocol::FollowerRoster
         // reads the adapter used treat it as absent: in game, disabling the
         // following companion made SuitProtocolFollowers report no companion
         // while both aliases still held her. Match that.
-        std::uint32_t ResolveFormID(std::uint32_t raw)
+        RE::NiPointer<RE::TESObjectREFR> ResolveFollower(std::uint32_t raw)
         {
-            if (!raw) return 0;
+            if (!raw) return nullptr;
             RE::BSPointerHandle<RE::TESObjectREFR> handle;
             static_assert(sizeof(handle) == sizeof(raw));
             std::memcpy(std::addressof(handle), std::addressof(raw), sizeof(raw));
-            const auto reference = handle.get();
-            return reference && !reference->IsDisabled() ? reference->formID : 0;
+            auto reference = handle.get();
+            if (reference && reference->IsDisabled()) reference.reset();
+            return reference;
         }
     }
 
@@ -154,14 +155,14 @@ namespace SuitProtocol::FollowerRoster
             return std::nullopt;
         }
         // Handles resolve outside the quest lock, as the engine's own natives do.
-        const auto companionID = companion->empty() ? 0 : ResolveFormID(companion->front());
-        if (!companionID) return Sample{};
-        bool following{};
-        for (const auto raw : *active) following |= ResolveFormID(raw) == companionID;
-        if (!following) return Sample{};
-
-        auto* actor = RE::TESForm::LookupByID<RE::Actor>(companionID);
+        if (companion->empty() || !std::ranges::contains(*active, companion->front())) return Sample{};
+        const auto reference = ResolveFollower(companion->front());
+        auto* actor = reference ? reference->As<RE::Actor>() : nullptr;
         if (!actor) return Sample{};
+        // Let the quest's Papyrus poll report a distant follower. The alias
+        // can remain filled while their native actor data is being unloaded.
+        if (!actor->parentCell || !actor->parentCell->IsAttached()) return std::nullopt;
+        const auto companionID = actor->formID;
         const float state = static_cast<RE::ActorValueOwner*>(actor)->GetActorValue(*followerState);
         if (state == follow->GetValue()) return Sample{ companionID, FollowerState::Following };
         if (state == wait->GetValue()) return Sample{ companionID, FollowerState::Waiting };

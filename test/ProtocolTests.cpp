@@ -4778,6 +4778,29 @@ namespace
         CHECK(!RelativeHelmetPlacement(invalidWorld, hip));
     }
 
+    TEST(TestStarbornRoutesUseLooseHelmetAtEveryHandoff)
+    {
+        const auto document = nlohmann::json::parse(ProjectText("dist/OSF/SuitProtocol/starborn.osf.json"));
+        CHECK(document.at("props").at("helmet").at("source") ==
+            nlohmann::json({ { "form", "SuitProtocolStarborn.esm|800" } }));
+        auto expected = SceneDocument().at("nodes");
+        const auto rename = [](std::string id) {
+            id.insert(std::string_view("suitprotocol.route.helmet.").size(), "starborn.");
+            return id;
+        };
+        for (auto& node : expected) {
+            node["id"] = rename(node.at("id").get<std::string>());
+            if (node.contains("edges"))
+                for (auto& edge : node.at("edges")) edge["to"] = rename(edge.at("to").get<std::string>());
+        }
+        CHECK(document.at("nodes") == expected);
+        CHECK(IsSuitContainerModel(R"(Data\Meshes\SetDressing\SpaceSuitContainer_black.nif)"));
+        CHECK(!IsSuitContainerModel(kStarbornHelmetGround));
+        const auto* fit = StarbornHelmetFit(R"(Clothes\spacesuit_starborn_01\Spacesuit_Starborn_Helmet_01_M.nif)");
+        CHECK(fit && IsStarbornHelmetGround(fit->ground));
+        CHECK(!StarbornHelmetFit(R"(Clothes\spacesuit_starborn_01\Spacesuit_Starborn_Hunter_Helmet_M.nif)"));
+    }
+
     TEST(TestHelmetSceneAttachmentsUseIdentityAndFitCues)
     {
         const auto root = FindProjectRoot();
