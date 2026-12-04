@@ -167,9 +167,9 @@ try {
     $requiredPex = [ordered]@{
         SPFirstPersonRemoval = @('Play', 'Equip', 'PlaybackState', 'ReportPhase')
         SuitProtocolNative    = @('RequestState', 'ToggleManual', 'ToggleHelmetHold', 'SetEnvironmentState', 'DebugDumpProtocol',
-            'DebugDumpPerf', 'ReportFollower', 'ReportFollowerWatch', 'IsFollowerWatchCurrent', 'ReportDeparture', 'ReportAirlock')
-        SuitProtocolFollowers = @('Poll', 'ReportFollower')
-        SuitProtocolFollowerEvents = @('Subscribe', 'ActiveCompanionChanged', 'OnAliasChanged', 'OnActorValueChanged', 'ReportFollowerWatch')
+            'DebugDumpPerf', 'ReportFollowers', 'ReportFollowerWatch', 'IsFollowerWatchCurrent', 'ReportDeparture', 'ReportAirlock')
+        SuitProtocolFollowers = @('Poll', 'ReportFollowers')
+        SuitProtocolFollowerEvents = @('Subscribe', 'RefreshWatchedActors', 'OnAliasChanged', 'OnActorValueChanged', 'ReportFollowerWatch')
         SuitProtocolDeparture = @('Poll', 'ReportDeparture')
         SuitProtocolAirlock   = @('Poll', 'ReportAirlock')
     }

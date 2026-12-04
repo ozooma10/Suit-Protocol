@@ -536,13 +536,20 @@ namespace
         CHECK(!arrival.Consume(3, EnvironmentClass::Exposed, 49.9, FollowerState::Following));
     }
 
+    FollowerSnapshot SingleFollower(std::uint32_t actor, FollowerState state)
+    {
+        if (state == FollowerState::Unavailable) return std::nullopt;
+        if (state == FollowerState::None) return FollowerMembers{};
+        return FollowerMembers{ { actor, state } };
+    }
+
     TEST(TestCompanionCockpitArrivalWaitsForFreshRoster)
     {
         enum class Delay { BeforeDrain, AfterArm, Loading };
         for (const auto delay : { Delay::BeforeDrain, Delay::AfterArm, Delay::Loading }) {
             FollowerDiscovery followers;
             constexpr std::uint32_t companion = 0x5986;
-            CHECK(followers.Complete(*followers.Poll(10.0), companion, FollowerState::Following, 10.0));
+            CHECK(followers.Complete(*followers.Poll(10.0), FollowerMembers{ { companion, FollowerState::Following } }, 10.0));
             CompanionCockpitArrival arrival;
             const CockpitDeparture exit{ 1, 2, 3, 4, EnvironmentClass::Exposed, 10.0 };
             const double drainedAt = delay == Delay::BeforeDrain ? 13.2 : 10.3;
@@ -558,7 +565,7 @@ namespace
             CHECK(followers.StateFor(companion, 13.2) == FollowerState::Unavailable);
             CHECK(!arrival.Consume(0, EnvironmentClass::Unknown, 13.2, followers.StateFor(companion, 13.2)));
             CHECK(!arrival.Consume(4, EnvironmentClass::Exposed, 13.3, followers.StateFor(companion, 13.3)));
-            CHECK(followers.Complete(*followers.Poll(13.4), companion, FollowerState::Following, 13.5));
+            CHECK(followers.Complete(*followers.Poll(13.4), FollowerMembers{ { companion, FollowerState::Following } }, 13.5));
             CHECK(!followers.AwaitingRoster(13.5, true, false));
 
             auto [runtime, protocol] = Rig{ TargetState::Unsealed };
@@ -579,17 +586,17 @@ namespace
         for (const auto state : { FollowerState::Waiting, FollowerState::None, FollowerState::Following }) {
             FollowerDiscovery followers;
             constexpr std::uint32_t companion = 0x5986;
-            CHECK(followers.Complete(*followers.Poll(10.0), companion, FollowerState::Following, 10.0));
+            CHECK(followers.Complete(*followers.Poll(10.0), FollowerMembers{ { companion, FollowerState::Following } }, 10.0));
             CompanionCockpitArrival arrival;
             arrival.Arm(1, 1, true, 10.2);
             CHECK(!arrival.Consume(0, EnvironmentClass::Unknown, 13.2, followers.StateFor(companion, 13.2)));
             const auto selected = state == FollowerState::Following ? 0x59A9U : state == FollowerState::Waiting ? companion : 0U;
-            CHECK(followers.Complete(*followers.Poll(13.3), selected, state, 13.4));
+            CHECK(followers.Complete(*followers.Poll(13.3), SingleFollower(selected, state), 13.4));
             CHECK(followers.StateFor(companion, 13.4) != FollowerState::Following);
             CHECK(!arrival.Consume(4, EnvironmentClass::Exposed, 13.4, followers.StateFor(companion, 13.4)));
             // Resuming the old follower cannot revive an exit already withdrawn
             // by a confirmed wait, dismissal or different selected companion.
-            CHECK(followers.Complete(*followers.Poll(14.4), companion, FollowerState::Following, 14.5));
+            CHECK(followers.Complete(*followers.Poll(14.4), FollowerMembers{ { companion, FollowerState::Following } }, 14.5));
             CHECK(!arrival.Consume(4, EnvironmentClass::Exposed, 14.5, followers.StateFor(companion, 14.5)));
         }
     }
@@ -599,7 +606,7 @@ namespace
         for (const bool reset : { false, true }) {
             FollowerDiscovery followers;
             constexpr std::uint32_t companion = 0x5986;
-            CHECK(followers.Complete(*followers.Poll(10.0), companion, FollowerState::Following, 10.0));
+            CHECK(followers.Complete(*followers.Poll(10.0), FollowerMembers{ { companion, FollowerState::Following } }, 10.0));
             CompanionCockpitArrival arrival;
             arrival.Arm(1, 1, true, 10.2);
             followers.Reset();
@@ -610,7 +617,7 @@ namespace
                 CHECK(!arrival.Consume(0, EnvironmentClass::Unknown, 15.3, followers.StateFor(companion, 15.3)));
             }
             const auto refreshedAt = reset ? 12.0 : 15.4;
-            CHECK(followers.Complete(*followers.Poll(refreshedAt), companion, FollowerState::Following, refreshedAt));
+            CHECK(followers.Complete(*followers.Poll(refreshedAt), FollowerMembers{ { companion, FollowerState::Following } }, refreshedAt));
             CHECK(!arrival.Consume(4, EnvironmentClass::Exposed, refreshedAt, followers.StateFor(companion, refreshedAt)));
         }
     }
@@ -619,11 +626,11 @@ namespace
     {
         FollowerDiscovery followers;
         constexpr std::uint32_t companion = 0x5986;
-        CHECK(followers.Complete(*followers.Poll(10.0), companion, FollowerState::Following, 10.0));
+        CHECK(followers.Complete(*followers.Poll(10.0), FollowerMembers{ { companion, FollowerState::Following } }, 10.0));
         CompanionCockpitArrival arrival;
         arrival.Arm(1, 1, true, 10.2);
         CHECK(!arrival.Consume(0, EnvironmentClass::Unknown, 13.2, followers.StateFor(companion, 13.2)));
-        CHECK(followers.Complete(*followers.Poll(13.3), companion, FollowerState::Following, 13.4));
+        CHECK(followers.Complete(*followers.Poll(13.3), FollowerMembers{ { companion, FollowerState::Following } }, 13.4));
         const auto following = followers.StateFor(companion, 13.4);
         CHECK(!arrival.Consume(1, EnvironmentClass::Exposed, 13.4, following)); // Stayed in cabin.
         CHECK(!arrival.Consume(4, EnvironmentClass::Unknown, 13.5, following)); // Destination not classified yet.
@@ -1974,25 +1981,29 @@ namespace
     TEST(TestHelmetEquipVariationSeparatesActors)
     {
         HelmetVariation variation;
-        auto previous = variation.ChooseEquip(0, 0x14, 100.);
+        auto previous = variation.ChooseEquip(0x14, 100.);
         for (int cycle = 0; cycle < 16; ++cycle) {
             const double now = 100. + cycle * 60.;
-            const auto equip = variation.ChooseEquip(0, 0x14, now);
+            const auto equip = variation.ChooseEquip(0x14, now);
             // Looking at a choice, including after a rejected start, consumes nothing.
-            CHECK(equip == variation.ChooseEquip(0, 0x14, now));
+            CHECK(equip == variation.ChooseEquip(0x14, now));
             if (cycle) CHECK(equip != previous);
-            variation.CommitEquip(0, 0x14, equip, now);
-            const auto otherEquip = variation.ChooseEquip(1, 0x123, now + 2);
+            variation.CommitEquip(0x14, equip, now);
+            const auto otherEquip = variation.ChooseEquip(0x123, now + 2);
             CHECK(otherEquip != equip);
-            variation.CommitEquip(1, 0x123, otherEquip, now + 2);
+            variation.CommitEquip(0x123, otherEquip, now + 2);
             previous = equip;
         }
         const HelmetVariation fresh;
         // A replacement companion and a world reset start independent sequences.
-        CHECK(variation.ChooseEquip(1, 0x999, 1100.) == fresh.ChooseEquip(1, 0x999, 1100.));
+        CHECK(variation.ChooseEquip(0x999, 1100.) == fresh.ChooseEquip(0x999, 1100.));
+        variation.CommitEquip(0x987, HelmetEquip::Lin, 1200.);
+        variation.CommitEquip(0x123, HelmetEquip::Heller, 1201.);
+        CHECK(variation.ChooseEquip(0x987, 1240.) == HelmetEquip::Heller);
+        CHECK(variation.ChooseEquip(0x123, 1240.) == HelmetEquip::Lin);
         variation.Reset();
-        CHECK(variation.ChooseEquip(0, 0x14, 100.) == fresh.ChooseEquip(0, 0x14, 100.));
-        CHECK(variation.ChooseEquip(1, 0x123, 100.) == fresh.ChooseEquip(1, 0x123, 100.));
+        CHECK(variation.ChooseEquip(0x14, 100.) == fresh.ChooseEquip(0x14, 100.));
+        CHECK(variation.ChooseEquip(0x123, 100.) == fresh.ChooseEquip(0x123, 100.));
     }
 
     TEST(TestEveryHelmetVariantRetainsPresentation)
@@ -3216,7 +3227,7 @@ namespace
         CHECK(!cycle.Poll(0)); // Merely approaching/passing never starts it.
         CHECK(!cycle.Activate(1, 3, false, 0)); // Inbound from vacuum.
         auto query = cycle.Activate(1, 3, true, 0).value();
-        AirlockSnapshot sample{ 2, 3, 0, 1, 3, false };
+        AirlockSnapshot sample{ 2, 3, {}, 1, 3, false };
         CHECK(cycle.Complete(query.token, 1, sample, EnvironmentClass::Exposed, true, true, 0.1));
         CHECK(!cycle.Active(0.1)); // Behind the chamber wall/outside trigger.
         query = cycle.Activate(1, 4, true, 0.2).value();
@@ -3238,7 +3249,7 @@ namespace
             const auto outer = cycle.Activate(1, 3, true, 0).value();
             CHECK(inner.token != outer.token);
             CHECK(!cycle.Activate(1, 3, true, 0.1));
-            const AirlockSnapshot sample{ 2, 3, 0, 4, 3, true };
+            const AirlockSnapshot sample{ 2, 3, {}, 4, 3, true };
             if (innerFirst) {
                 CHECK(cycle.Complete(inner.token, 1, {}, EnvironmentClass::Unknown, true, true, 0.1));
                 CHECK(!cycle.Active(0.1));
@@ -3258,10 +3269,10 @@ namespace
     {
         AirlockCycle cycle;
         auto query = cycle.Activate(1, 3, true, 0).value();
-        AirlockSnapshot sample{ 2, 3, 9, 1, 3, true };
+        AirlockSnapshot sample{ 2, 3, { 9, 10 }, 1, 3, true };
         cycle.Complete(query.token, 1, sample, EnvironmentClass::Exposed, true, true, 0.1);
         CHECK(cycle.Active(0.1));
-        CHECK(cycle.Companion() == 9);
+        CHECK(cycle.Companions() == sample.companions);
         CHECK(!cycle.Activate(1, 8, true, 0.2));
         query = cycle.Poll(0.4).value();
         sample.insideState = 4;
@@ -3288,7 +3299,7 @@ namespace
     {
         AirlockCycle cycle;
         auto query = cycle.Activate(1, 3, true, 0).value();
-        AirlockSnapshot sample{ 2, 3, 0, 4, 3, true };
+        AirlockSnapshot sample{ 2, 3, {}, 4, 3, true };
         CHECK(!cycle.Complete(query.token, 2, sample, EnvironmentClass::Exposed, true, true, 0.1));
         cycle.Reset();
         CHECK(!cycle.Complete(query.token, 1, sample, EnvironmentClass::Exposed, true, true, 0.1));
@@ -3320,7 +3331,7 @@ namespace
     {
         AirlockCycle cycle;
         auto query = cycle.Activate(1, 3, true, 0).value();
-        AirlockSnapshot sample{ 2, 3, 0, 1, 3, true };
+        AirlockSnapshot sample{ 2, 3, {}, 1, 3, true };
         cycle.Complete(query.token, 1, sample, EnvironmentClass::Exposed, true, true, 0.1);
         for (double now = 1; now < 5; ++now) {
             query = cycle.Poll(now).value();
@@ -3814,24 +3825,24 @@ namespace
     TEST(TestFollowerRecoverySurvivesAnUnobservedLoadingPause)
     {
         FollowerDiscovery followers;
-        CHECK(followers.Complete(*followers.Poll(0), 0x5986, FollowerState::Following, 0));
+        CHECK(followers.Complete(*followers.Poll(0), FollowerMembers{ { 0x5986, FollowerState::Following } }, 0));
         CHECK(!followers.AwaitingRoster(0, true, false));
         // No loading frames ran while a door transition blocked the drain.
-        CHECK(followers.Target(20) == 0);
+        CHECK(followers.StateFor(0x5986, 20) != FollowerState::Following);
         CHECK(followers.AwaitingRoster(20, true, false));
-        CHECK(followers.Complete(*followers.Poll(21), 0, FollowerState::Unavailable, 21));
+        CHECK(followers.Complete(*followers.Poll(21), std::nullopt, 21));
         CHECK(followers.AwaitingRoster(24.9, true, false));
         CHECK(!followers.AwaitingRoster(25, true, false));
         CHECK(!followers.AwaitingRoster(26, true, false)); // No indefinite renewal.
-        CHECK(followers.Complete(*followers.Poll(26), 0x5986, FollowerState::Following, 26));
+        CHECK(followers.Complete(*followers.Poll(26), FollowerMembers{ { 0x5986, FollowerState::Following } }, 26));
         CHECK(!followers.AwaitingRoster(26, true, false));
-        CHECK(followers.Target(26) == 0x5986);
+        CHECK(followers.StateFor(0x5986, 26) == FollowerState::Following);
         CHECK(followers.AwaitingRoster(40, true, false));
-        CHECK(followers.Complete(*followers.Poll(40), 0x5986, FollowerState::Waiting, 40));
+        CHECK(followers.Complete(*followers.Poll(40), FollowerMembers{ { 0x5986, FollowerState::Waiting } }, 40));
         CHECK(!followers.AwaitingRoster(40, true, false));
-        CHECK(followers.Target(40) == 0);
+        CHECK(followers.StateFor(0x5986, 40) != FollowerState::Following);
         CHECK(followers.AwaitingRoster(50, true, false));
-        CHECK(followers.Complete(*followers.Poll(50), 0, FollowerState::None, 50));
+        CHECK(followers.Complete(*followers.Poll(50), FollowerMembers{}, 50));
         CHECK(!followers.AwaitingRoster(50, true, false));
         CHECK(followers.AwaitingRoster(60, true, false));
         CHECK(!followers.AwaitingRoster(60, false, false)); // Settings off is immediate.
@@ -3859,7 +3870,7 @@ namespace
         CHECK(followers.Poll(21).has_value());
         CHECK(!followers.TakeSilentWarning()); // One warning per silent streak.
         // A reply ends the streak; a later one warns again.
-        CHECK(followers.Complete(*followers.Poll(26), 0, FollowerState::None, 26));
+        CHECK(followers.Complete(*followers.Poll(26), FollowerMembers{}, 26));
         for (const double time : { 27.0, 32.0, 37.0 }) CHECK(followers.Poll(time).has_value() && !followers.TakeSilentWarning());
         CHECK(followers.Poll(42).has_value());
         CHECK(followers.TakeSilentWarning());
@@ -3871,16 +3882,16 @@ namespace
     TEST(TestFollowerDiscoveryNativeObservationWithPapyrusCrossCheck)
     {
         FollowerDiscovery followers;
-        followers.Observe(0x5986, FollowerState::Following, 0.0);
-        CHECK(followers.Target(0.0) == 0x5986);
+        followers.Observe(FollowerMembers{ { 0x5986, FollowerState::Following } }, 0.0);
+        CHECK(followers.StateFor(0x5986, 0.0) == FollowerState::Following);
         const auto token = followers.Poll(0.0);
         CHECK(token.has_value());
         CHECK(followers.Accept(*token, 0.5));
         CHECK(!followers.Accept(*token, 0.5)); // Consumed once.
-        CHECK(followers.State(0.5) == FollowerState::Following && followers.Target(0.5) == 0x5986);
+        CHECK(followers.StateFor(0x5986, 0.5) == FollowerState::Following);
 
-        followers.Observe(0x5986, FollowerState::Waiting, 1.0);
-        CHECK(followers.Target(1.0) == 0 && followers.Actor(1.0) == 0x5986);
+        followers.Observe(FollowerMembers{ { 0x5986, FollowerState::Waiting } }, 1.0);
+        CHECK(followers.StateFor(0x5986, 1.0) == FollowerState::Waiting);
         for (const double time : { 1.0, 2.0 }) {
             followers.Unsent(*followers.Poll(time), time);
             CHECK(followers.StateFor(0x5986, time) == FollowerState::Waiting);
@@ -3889,12 +3900,12 @@ namespace
         followers.Unsent(*followers.Poll(3.0), 3.0);
         CHECK(followers.TakeSilentWarning());
         // Native samples expire like Papyrus replies when reading stops.
-        CHECK(followers.State(4.1) == FollowerState::Unavailable);
+        CHECK(!followers.Members(4.1));
         // The player is never a follower, and a member state needs an actor.
-        followers.Observe(0x14, FollowerState::Following, 5.0);
-        CHECK(followers.State(5.0) == FollowerState::Unavailable);
-        followers.Observe(0, FollowerState::Following, 5.0);
-        CHECK(followers.State(5.0) == FollowerState::Unavailable);
+        followers.Observe(FollowerMembers{ { 0x14, FollowerState::Following } }, 5.0);
+        CHECK(!followers.Members(5.0));
+        followers.Observe(FollowerMembers{ { 0, FollowerState::Following } }, 5.0);
+        CHECK(!followers.Members(5.0));
     }
 
     TEST(TestFollowerEventRegistrationTracksLoadsSelectionAndRecovery)
@@ -3902,31 +3913,32 @@ namespace
         FollowerWatch watch{ 0x7FFFFFFE };
         const auto first = watch.Begin(0.0);
         CHECK(first && *first == 0x7FFFFFFF);
-        CHECK(!watch.AcceptEvent(*first, 0x5986));
+        CHECK(!watch.AcceptEvent(*first, { 0x5986 }));
         CHECK(watch.ReadInterval() == 0.25 && !watch.Begin(4.0));
         const auto retry = watch.Begin(5.0);
         CHECK(retry && *retry == 1); // Always a positive Papyrus int.
-        CHECK(!watch.Acknowledge(*first, 0x5986, 5.1));
-        CHECK(watch.Acknowledge(*retry, 0x5986, 5.1));
+        CHECK(!watch.Acknowledge(*first, { 0x5986 }, 5.1));
+        CHECK(watch.Acknowledge(*retry, { 0x5986 }, 5.1));
         CHECK(!watch.Begin(50.0) && watch.ReadInterval() == 2.0);
-        CHECK(!watch.AcceptEvent(*first, 0x59A9));
-        CHECK(watch.AcceptEvent(*retry, 0x59A9));
-        CHECK(!watch.RepairActor(0x59A9, 50.0)); // Correct event binding.
+        CHECK(!watch.AcceptEvent(*first, { 0x59A9 }));
+        CHECK(watch.AcceptEvent(*retry, { 0x59A9 }));
+        CHECK(!watch.RepairActors({ { 0x59A9, FollowerState::Following } }, 50.0)); // Correct event binding.
 
-        CHECK(watch.RepairActor(0x5986, 50.1)); // Missed replacement.
-        CHECK(!watch.AcceptEvent(*retry, 0x59A9));
+        const FollowerMembers party{ { 0x5986, FollowerState::Following }, { 0x59A9, FollowerState::Waiting } };
+        CHECK(watch.RepairActors(party, 50.1)); // The second member was already subscribed.
+        CHECK(!watch.AcceptEvent(*retry, { 0x59A9 }));
         const auto repaired = watch.Begin(50.1);
-        CHECK(repaired && *repaired != *retry && watch.Acknowledge(*repaired, 0, 50.2));
-        CHECK(!watch.RepairActor(0x5986, 50.3)); // VM alias still catching up.
-        CHECK(watch.RepairActor(0x5986, 52.2));
+        CHECK(repaired && *repaired != *retry && watch.Acknowledge(*repaired, {}, 50.2));
+        CHECK(!watch.RepairActors({ { 0x5986, FollowerState::Following } }, 50.3)); // VM alias still catching up.
+        CHECK(watch.RepairActors({ { 0x5986, FollowerState::Following } }, 52.2));
         const auto loading = watch.Begin(52.2);
         CHECK(loading);
         watch.Reset();
-        CHECK(!watch.Acknowledge(*loading, 0x5986, 52.3));
+        CHECK(!watch.Acknowledge(*loading, { 0x5986 }, 52.3));
         const auto loaded = watch.Begin(52.3);
         CHECK(loaded && *loaded != *loading);
-        CHECK(watch.Acknowledge(*loaded, 0x5986, 52.4));
-        CHECK(!watch.RepairActor(0x5986, 52.5));
+        CHECK(watch.Acknowledge(*loaded, { 0x59A9, 0x5986 }, 52.4));
+        CHECK(!watch.RepairActors(party, 52.5));
     }
 
     TEST(TestFollowerSourceChangeRetiresDelayedRepliesAndImmediatelyResumesPolling)
@@ -3935,9 +3947,9 @@ namespace
         const auto oldFallback = followers.Poll(0.0);
         CHECK(oldFallback);
         followers.RestartPolling();
-        followers.Observe(0x5986, FollowerState::Following, 0.25);
-        CHECK(!followers.Complete(*oldFallback, 0, FollowerState::None, 0.26));
-        CHECK(followers.Target(0.26) == 0x5986);
+        followers.Observe(FollowerMembers{ { 0x5986, FollowerState::Following } }, 0.25);
+        CHECK(!followers.Complete(*oldFallback, FollowerMembers{}, 0.26));
+        CHECK(followers.StateFor(0x5986, 0.26) == FollowerState::Following);
 
         // A private comparison can still be in flight when the reader fails.
         const auto comparison = followers.Poll(0.25);
@@ -3945,11 +3957,11 @@ namespace
         followers.RestartPolling();
         const auto fallback = followers.Poll(0.5);
         CHECK(fallback && fallback != comparison && fallback != oldFallback);
-        CHECK(!followers.Complete(*comparison, 0, FollowerState::None, 0.51));
-        CHECK(!followers.Complete(*oldFallback, 0, FollowerState::None, 0.52));
-        CHECK(followers.Target(0.52) == 0x5986);
-        CHECK(followers.Complete(*fallback, 0x59A9, FollowerState::Following, 0.53));
-        CHECK(followers.Target(0.53) == 0x59A9);
+        CHECK(!followers.Complete(*comparison, FollowerMembers{}, 0.51));
+        CHECK(!followers.Complete(*oldFallback, FollowerMembers{}, 0.52));
+        CHECK(followers.StateFor(0x5986, 0.52) == FollowerState::Following);
+        CHECK(followers.Complete(*fallback, FollowerMembers{ { 0x59A9, FollowerState::Following } }, 0.53));
+        CHECK(followers.StateFor(0x59A9, 0.53) == FollowerState::Following);
     }
 
     TEST(TestFollowerDiscoveryWarnsWhenQueriesCannotBeSent)
@@ -3957,7 +3969,7 @@ namespace
         FollowerDiscovery followers;
         for (const double time : { 0.0, 1.0 }) {
             followers.Undeliverable(*followers.Poll(time), time);
-            CHECK(followers.State(time) == FollowerState::Unavailable);
+            CHECK(!followers.Members(time));
             CHECK(!followers.TakeSilentWarning());
         }
         followers.Undeliverable(*followers.Poll(2.0), 2.0);
@@ -3965,7 +3977,7 @@ namespace
         followers.Undeliverable(*followers.Poll(3.0), 3.0);
         CHECK(!followers.TakeSilentWarning()); // One warning per streak.
         // Unsent and unanswered queries share one streak; a reply ends it.
-        CHECK(followers.Complete(*followers.Poll(4.0), 0, FollowerState::None, 4.0));
+        CHECK(followers.Complete(*followers.Poll(4.0), FollowerMembers{}, 4.0));
         followers.Undeliverable(*followers.Poll(5.0), 5.0);
         for (const double time : { 6.0, 11.0 }) CHECK(followers.Poll(time).has_value() && !followers.TakeSilentWarning());
         CHECK(followers.Poll(16.0).has_value());
@@ -3980,41 +3992,60 @@ namespace
         followers.Reset();
         const auto current = *followers.Poll(1.0);
         CHECK(current != old);
-        CHECK(!followers.Complete(old, 0x5986, FollowerState::Following, 1.1));
-        CHECK(followers.Target(1.1) == 0);
-        CHECK(followers.Complete(current, 0x5986, FollowerState::Following, 1.2));
-        CHECK(followers.Target(1.2) == 0x5986);
-        CHECK(!followers.Complete(current, 0x59A9, FollowerState::Following, 1.3));
-        CHECK(followers.Target(4.3) == 0);
+        CHECK(!followers.Complete(old, FollowerMembers{ { 0x5986, FollowerState::Following } }, 1.1));
+        CHECK(followers.StateFor(0x5986, 1.1) != FollowerState::Following);
+        CHECK(followers.Complete(current, FollowerMembers{ { 0x5986, FollowerState::Following } }, 1.2));
+        CHECK(followers.StateFor(0x5986, 1.2) == FollowerState::Following);
+        CHECK(!followers.Complete(current, FollowerMembers{ { 0x59A9, FollowerState::Following } }, 1.3));
+        CHECK(followers.StateFor(0x5986, 4.3) != FollowerState::Following);
         const auto timedOut = *followers.Poll(5.0);
-        CHECK(!followers.Complete(timedOut, 0x5986, FollowerState::Following, 10.0));
+        CHECK(!followers.Complete(timedOut, FollowerMembers{ { 0x5986, FollowerState::Following } }, 10.0));
         const auto retried = *followers.Poll(10.0);
         CHECK(retried != timedOut);
-        CHECK(followers.Complete(retried, 0x59A9, FollowerState::Following, 10.1));
-        CHECK(followers.Target(10.1) == 0x59A9);
+        CHECK(followers.Complete(retried, FollowerMembers{ { 0x59A9, FollowerState::Following } }, 10.1));
+        CHECK(followers.StateFor(0x59A9, 10.1) == FollowerState::Following);
     }
 
-    TEST(TestFollowerWaitDismissAndAmbiguityWithdrawSelection)
+    TEST(TestMultiFollowerSnapshotsReplaceMembershipAtomically)
+    {
+        FollowerDiscovery followers;
+        FollowerMembers party{ { 0x5986, FollowerState::Following }, { 0x59A9, FollowerState::Following } };
+        const auto first = *followers.Poll(0);
+        CHECK(followers.Complete(first, party, 0));
+        CHECK(followers.StateFor(0x5986, 0) == FollowerState::Following);
+        CHECK(followers.StateFor(0x59A9, 0) == FollowerState::Following);
+        party.at(0x5986) = FollowerState::Waiting;
+        CHECK(followers.Complete(*followers.Poll(1), party, 1));
+        party.erase(0x5986);
+        CHECK(!followers.Complete(first, party, 1));
+        CHECK(followers.StateFor(0x5986, 1) == FollowerState::Waiting);
+        followers.Observe(party, 2);
+        CHECK(followers.StateFor(0x5986, 2) == FollowerState::None);
+        CHECK(followers.StateFor(0x59A9, 2) == FollowerState::Following);
+        CHECK(followers.StateFor(0x59A9, 6) == FollowerState::Unavailable);
+    }
+
+    TEST(TestFollowerWaitAndDismissWithdrawSelection)
     {
         FollowerDiscovery followers;
         const auto report = [&](double now, std::uint32_t actor, FollowerState state) {
-            CHECK(followers.Complete(*followers.Poll(now), actor, state, now));
+            CHECK(followers.Complete(*followers.Poll(now), SingleFollower(actor, state), now));
         };
         report(0, 0x5986, FollowerState::Following);
-        CHECK(followers.Target(0) == 0x5986);
+        CHECK(followers.StateFor(0x5986, 0) == FollowerState::Following);
         report(1, 0x5986, FollowerState::Waiting);
-        CHECK(followers.Target(1) == 0);
-        CHECK(followers.Actor(1) == 0x5986);
+        CHECK(followers.StateFor(0x5986, 1) != FollowerState::Following);
+        CHECK(followers.StateFor(0x5986, 1) == FollowerState::Waiting);
         report(2, 0x5986, FollowerState::Following);
-        CHECK(followers.Target(2) == 0x5986);
+        CHECK(followers.StateFor(0x5986, 2) == FollowerState::Following);
         report(3, 0, FollowerState::None);
-        CHECK(followers.Target(3) == 0);
+        CHECK(followers.StateFor(0x5986, 3) != FollowerState::Following);
         report(4, 0, FollowerState::Unavailable);
-        CHECK(followers.Target(4) == 0);
+        CHECK(followers.StateFor(0x5986, 4) != FollowerState::Following);
         report(5, 0x14, FollowerState::Following);
-        CHECK(followers.Target(5) == 0);
+        CHECK(followers.StateFor(0x5986, 5) != FollowerState::Following);
         report(6, 0, FollowerState::Following);
-        CHECK(followers.State(6) == FollowerState::Unavailable);
+        CHECK(!followers.Members(6));
     }
 
     TEST(TestCompanionCleanupKeepsSuppressionThroughMissingRoster)
@@ -4023,18 +4054,18 @@ namespace
             CompanionCleanup cleanup;
             FollowerDiscovery followers;
             constexpr std::uint32_t actor = 0x5986;
-            CHECK(followers.Complete(*followers.Poll(10.0), actor, FollowerState::Following, 10.0));
+            CHECK(followers.Complete(*followers.Poll(10.0), FollowerMembers{ { actor, FollowerState::Following } }, 10.0));
             cleanup.Request(reason);
             CHECK(cleanup.Requested() && cleanup.SuppressRebind());
             // Cleanup is still waiting on unloaded 3D when the roster expires.
             CHECK(followers.AwaitingRoster(14.0, true, false));
             CHECK(!followers.AwaitingRoster(19.0, true, false));
-            CHECK(followers.State(19.0) == FollowerState::Unavailable);
+            CHECK(!followers.Members(19.0));
             cleanup.Request(CompanionReleaseReason::RosterUnavailable);
             cleanup.Request(CompanionReleaseReason::RosterUnavailable);
             CHECK(cleanup.SuppressRebind());
-            CHECK(followers.Complete(*followers.Poll(20.0), actor, FollowerState::Following, 20.1));
-            CHECK(followers.Target(20.1) == actor);
+            CHECK(followers.Complete(*followers.Poll(20.0), FollowerMembers{ { actor, FollowerState::Following } }, 20.1));
+            CHECK(followers.StateFor(actor, 20.1) == FollowerState::Following);
             // The same follower returned; no selection change authorized a new
             // session after the existing presentation is finally restored.
             CHECK(cleanup.Requested() && cleanup.SuppressRebind());
@@ -4064,7 +4095,7 @@ namespace
             CompanionCleanup cleanup;
             FollowerDiscovery followers;
             PresentationState ownership;
-            CHECK(followers.Complete(*followers.Poll(10.0), actor, FollowerState::Following, 10.0));
+            CHECK(followers.Complete(*followers.Poll(10.0), FollowerMembers{ { actor, FollowerState::Following } }, 10.0));
             CHECK(ownership.BindCompanion(actor, true));
             std::uint32_t bits{};
             std::uint64_t epoch{};
@@ -4077,16 +4108,16 @@ namespace
             CHECK(followers.AwaitingRoster(14.0, true, false));
             CHECK(!followers.AwaitingRoster(19.0, true, false));
             cleanup.Request(CompanionReleaseReason::RosterUnavailable);
-            CHECK(followers.Target(19.0) == 0);
+            CHECK(followers.StateFor(actor, 19.0) == FollowerState::Unavailable);
             CHECK(!ownership.ClearCompanion(actor, epoch));
             CHECK(ownership.Publish(actor, 0, epoch));
             CHECK(ownership.ClearCompanion(actor, epoch));
             const auto suppressed = cleanup.SuppressedActor(actor, true);
             CHECK(suppressed == actor);
 
-            CHECK(followers.Complete(*followers.Poll(20.0), actor, FollowerState::Following, 20.1));
+            CHECK(followers.Complete(*followers.Poll(20.0), FollowerMembers{ { actor, FollowerState::Following } }, 20.1));
             CHECK(!followers.AwaitingRoster(20.1, true, false));
-            CHECK(followers.Target(20.1) == suppressed); // Same follower stays excluded.
+            CHECK(followers.StateFor(suppressed, 20.1) == FollowerState::Following); // Same follower stays excluded.
             CHECK(cleanup.SuppressedActor(actor, false) == 0); // Manual cleanup adds no automatic suppression.
             cleanup.Request(CompanionReleaseReason::SelectionChanged);
             CHECK(cleanup.SuppressedActor(actor, true) == 0);
@@ -4103,17 +4134,17 @@ namespace
         CHECK(state.Publish(0x5986, 0x140, epoch));
         const auto saved = state.Save();
         state.Load(saved);
-        CHECK(state.Save().companionAutomatic);
+        CHECK(state.Save().companions.at(0x5986).automatic);
         CHECK(!state.ClearCompanion(0x5986, epoch));
         CHECK(state.TakeLoaded(0x5986, bits, epoch));
         CHECK(bits == 0x140);
-        CHECK(!state.BindCompanion(0x59A9, true));
+        CHECK(state.BindCompanion(0x59A9));
         CHECK(!state.ClearCompanion(0x5986, epoch));
         CHECK(state.Publish(0x5986, 0, epoch));
         CHECK(state.ClearCompanion(0x5986, epoch));
-        CHECK(!state.Save().companionAutomatic);
-        CHECK(state.BindCompanion(0x59A9));
-        CHECK(!state.Save().companionAutomatic);
+        CHECK(!state.Save().companions.contains(0x5986));
+        CHECK(!state.Save().companions.at(0x59A9).automatic);
+        CHECK(!state.BindCompanion(0x59A9, true));
     }
 
     TEST(TestPresentationOwnershipIsIndependentAcrossActorsAndLoads)
@@ -4123,15 +4154,22 @@ namespace
         std::uint32_t playerBits{}, companionBits{};
         std::uint64_t playerEpoch{}, companionEpoch{};
         CHECK(store.BindCompanion(companion));
-        CHECK(!store.BindCompanion(0) && !store.BindCompanion(0x14) && !store.BindCompanion(0x5678));
+        CHECK(!store.BindCompanion(0) && !store.BindCompanion(0x14));
         CHECK(store.TakeLoaded(0x14, playerBits, playerEpoch));
         CHECK(store.TakeLoaded(companion, companionBits, companionEpoch));
         CHECK(store.Publish(0x14, 3, playerEpoch));
         CHECK(store.Publish(companion, 40, companionEpoch));
-        CHECK(store.Save().player == 3 && store.Save().companion == 40);
+        CHECK(store.Save().player == 3 && store.Save().companions.at(companion).bits == 40);
         CHECK(!store.ClearCompanion(companion, companionEpoch)); // Restoration still owed.
+        std::uint64_t otherEpoch{};
+        std::uint32_t otherBits{};
+        CHECK(store.BindCompanion(0x5678, true));
+        CHECK(store.TakeLoaded(0x5678, otherBits, otherEpoch));
+        CHECK(store.Publish(0x5678, 0x140, otherEpoch));
         const auto saved = store.Save();
         store.Load(saved);
+        CHECK(!store.Publish(0x5678, 0, otherEpoch));
+        CHECK(store.TakeLoaded(0x5678, otherBits, otherEpoch) && otherBits == 0x140);
         CHECK(!store.Publish(0x14, 0, playerEpoch));
         CHECK(!store.Publish(companion, 0, companionEpoch));
         CHECK(store.TakeLoaded(0x14, playerBits, playerEpoch) && playerBits == 3);
@@ -4140,12 +4178,13 @@ namespace
         CHECK(store.Publish(companion, 0, companionEpoch));
         CHECK(store.ClearCompanion(companion, companionEpoch));
         CHECK(!store.Publish(companion, 40, companionEpoch));
+        CHECK(store.Save().companions.at(0x5678).bits == 0x140);
         CHECK(store.Save().player == 3);
         // A save with only a player record removes the companion without borrowing its bits.
         store.Load({ .player = 5 });
         CHECK(store.TakeLoaded(0x14, playerBits, playerEpoch) && playerBits == 5);
         CHECK(!store.TakeLoaded(companion, companionBits, companionEpoch));
-        CHECK(store.Save().companionForm == 0);
+        CHECK(store.Save().companions.empty());
     }
 
     TEST(TestTwoActorsKeepSceneCuesHairAndPropsIndependent)
@@ -4388,7 +4427,7 @@ namespace
             store.Load(store.Save());
             CHECK(!store.Publish(companion, 0, epoch)); // Outgoing session cannot erase the loaded debt.
             CHECK(!store.ClearCompanion(companion, epoch));
-            CHECK(!store.BindCompanion(0x59A9, true)); // Cleanup retains the slot.
+            CHECK(store.BindCompanion(0x59A9, true)); // Other actors can enroll during cleanup.
             CHECK(store.TakeLoaded(companion, bits, epoch));
             HelmetPresentation loaded;
             loaded.Restore(bits);

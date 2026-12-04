@@ -1,6 +1,6 @@
 #pragma once
 
-#include <cstdint>
+#include "Core/PresentationState.h"
 
 namespace SuitProtocol::PresentationPersistence
 {
@@ -8,8 +8,7 @@ namespace SuitProtocol::PresentationPersistence
     // Callbacks only exchange scalar state. Engine access stays on the frame drain.
     bool TakeLoaded(std::uint32_t actor, std::uint32_t& snapshot, std::uint64_t& epoch);
     bool Publish(std::uint32_t actor, std::uint32_t snapshot, std::uint64_t epoch);
-    std::uint32_t Companion();
-    bool CompanionAutomatic();
+    PresentationState::Companions Companions();
     bool BindCompanion(std::uint32_t actor, bool automatic = false);
     bool ClearCompanion(std::uint32_t actor, std::uint64_t epoch);
 }

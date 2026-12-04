@@ -4,31 +4,27 @@ ScriptName SuitProtocolFollowerEvents extends Actor Hidden
 ; the frame drain reads the current roster before changing its selection.
 Guard WatchGuard ProtectsFunctionLogic
 int watchToken
-SQ_CompanionsScript companions
 RefCollectionAlias activeFollowers
 ActorValue followerStateAV
-Actor watched
+Actor[] watchedFollowers
 
 Function Subscribe(int aiToken)
     LockGuard WatchGuard
         if SuitProtocolNative.IsFollowerWatchCurrent(aiToken)
             UnregisterForAllEvents()
             watchToken = 0
-            watched = None
-            companions = None
+            watchedFollowers = new Actor[0]
             activeFollowers = None
             followerStateAV = None
             if aiToken > 0
                 SQ_FollowersScript followers = SQ_FollowersScript.GetScript()
                 if followers
-                    companions = followers.SQ_Companions
                     activeFollowers = followers.Alias_Active as RefCollectionAlias
                     followerStateAV = followers.FollowerState
                 endif
-                if companions && activeFollowers && followerStateAV && RegisterForRemoteEvent(activeFollowers, "OnAliasChanged")
-                    RegisterForCustomEvent(companions, "ActiveCompanionChanged")
+                if activeFollowers && followerStateAV && RegisterForRemoteEvent(activeFollowers, "OnAliasChanged")
                     watchToken = aiToken
-                    RefreshWatchedActor()
+                    RefreshWatchedActors()
                     ReportWatch(true)
                 endif
             endif
@@ -37,45 +33,47 @@ Function Subscribe(int aiToken)
 EndFunction
 
 Function ReportWatch(bool abReady)
-    int actorID = 0
-    if watched
-        actorID = watched.GetFormID()
-    endif
-    SuitProtocolNative.ReportFollowerWatch(watchToken, abReady, actorID)
+    int[] ids = new int[0]
+    int i = 0
+    while i < watchedFollowers.Length
+        if watchedFollowers[i]
+            ids.Add(watchedFollowers[i].GetFormID())
+        endif
+        i += 1
+    endwhile
+    SuitProtocolNative.ReportFollowerWatch(watchToken, abReady, ids)
 EndFunction
 
-; Called under WatchGuard. Re-read the alias so out-of-order notifications
-; cannot restore an actor that vanilla already replaced.
-Function RefreshWatchedActor()
-    Actor current = companions.GetActiveActor()
-    if current != watched
-        if watched
-            UnregisterForActorValueChangedEvent(watched, followerStateAV)
-            UnregisterForRemoteEvent(watched, "OnLoad")
-            UnregisterForRemoteEvent(watched, "OnUnload")
+; Called under WatchGuard so a late notification always uses the current roster.
+Function RefreshWatchedActors()
+    Actor[] current = activeFollowers.GetArray() as Actor[]
+    int i = 0
+    while i < watchedFollowers.Length
+        Actor old = watchedFollowers[i]
+        if old && (!current || current.Find(old) < 0)
+            UnregisterForActorValueChangedEvent(old, followerStateAV)
+            UnregisterForRemoteEvent(old, "OnLoad")
+            UnregisterForRemoteEvent(old, "OnUnload")
         endif
-        watched = current
-        if watched
-            RegisterForActorValueChangedEvent(watched, followerStateAV)
-            RegisterForRemoteEvent(watched, "OnLoad")
-            RegisterForRemoteEvent(watched, "OnUnload")
+        i += 1
+    endwhile
+    i = 0
+    while i < current.Length
+        Actor member = current[i]
+        if member && (!watchedFollowers || watchedFollowers.Find(member) < 0)
+            RegisterForActorValueChangedEvent(member, followerStateAV)
+            RegisterForRemoteEvent(member, "OnLoad")
+            RegisterForRemoteEvent(member, "OnUnload")
         endif
-    endif
+        i += 1
+    endwhile
+    watchedFollowers = current
 EndFunction
-
-Event SQ_CompanionsScript.ActiveCompanionChanged(SQ_CompanionsScript akSender, Var[] akArgs)
-    LockGuard WatchGuard
-        if akSender == companions && watchToken > 0 && SuitProtocolNative.IsFollowerWatchCurrent(watchToken)
-            RefreshWatchedActor()
-            ReportWatch(false)
-        endif
-    EndLockGuard
-EndEvent
 
 Event RefCollectionAlias.OnAliasChanged(RefCollectionAlias akSender, ObjectReference akObject, bool abRemove)
     LockGuard WatchGuard
         if akSender == activeFollowers && watchToken > 0 && SuitProtocolNative.IsFollowerWatchCurrent(watchToken)
-            RefreshWatchedActor()
+            RefreshWatchedActors()
             ReportWatch(false)
         endif
     EndLockGuard
@@ -83,9 +81,9 @@ EndEvent
 
 Event OnActorValueChanged(ObjectReference akObject, ActorValue akValue)
     LockGuard WatchGuard
-        if akObject == watched && akValue == followerStateAV && watchToken > 0 && SuitProtocolNative.IsFollowerWatchCurrent(watchToken)
+        if watchedFollowers && watchedFollowers.Find(akObject as Actor) >= 0 && akValue == followerStateAV && watchToken > 0 && SuitProtocolNative.IsFollowerWatchCurrent(watchToken)
             ; Vanilla COM_CoraHandlerQuestScript renews this after each change.
-            RegisterForActorValueChangedEvent(watched, followerStateAV)
+            RegisterForActorValueChangedEvent(akObject, followerStateAV)
             ReportWatch(false)
         endif
     EndLockGuard
@@ -93,7 +91,7 @@ EndEvent
 
 Event ObjectReference.OnLoad(ObjectReference akSender)
     LockGuard WatchGuard
-        if akSender == watched && watchToken > 0
+        if watchedFollowers && watchedFollowers.Find(akSender as Actor) >= 0 && watchToken > 0
             ReportWatch(false)
         endif
     EndLockGuard
@@ -101,7 +99,7 @@ EndEvent
 
 Event ObjectReference.OnUnload(ObjectReference akSender)
     LockGuard WatchGuard
-        if akSender == watched && watchToken > 0
+        if watchedFollowers && watchedFollowers.Find(akSender as Actor) >= 0 && watchToken > 0
             ReportWatch(false)
         endif
     EndLockGuard

@@ -2,13 +2,20 @@
 
 #include "Core/PollToken.h"
 
+#include <algorithm>
 #include <cstdint>
+#include <map>
 #include <optional>
 #include <utility>
+#include <vector>
 
 namespace SuitProtocol
 {
     enum class FollowerState : std::uint8_t { None, Following, Waiting, Unavailable };
+
+    using FollowerMembers = std::map<std::uint32_t, FollowerState>;
+    // An empty collection confirms dismissal. A missing snapshot permits bounded recovery.
+    using FollowerSnapshot = std::optional<FollowerMembers>;
 
     // The VM may restore an older listener from a save or deliver a previous
     // setup call late. Only the current generation can acknowledge or notify.
@@ -24,25 +31,27 @@ namespace SuitProtocol
             if (token) m_token = *token;
             return token;
         }
-        bool Acknowledge(std::int32_t token, std::uint32_t actor, double now)
+        bool Acknowledge(std::int32_t token, std::vector<std::uint32_t> actors, double now)
         {
             if (!m_setup.Accept(token, now)) return false;
             m_ready = true;
-            m_watchedActor = actor;
+            m_watchedActors = std::move(actors);
             return true;
         }
-        bool AcceptEvent(std::int32_t token, std::uint32_t actor)
+        bool AcceptEvent(std::int32_t token, std::vector<std::uint32_t> actors)
         {
             if (!m_ready || token != m_token) return false;
-            m_watchedActor = actor;
+            m_watchedActors = std::move(actors);
             return true;
         }
         // The alias may have changed before the VM registered its event, or
-        // the last selection event may have been lost. Repair the AV listener
-        // for the actual roster member even if the old actor never fires again.
-        bool RepairActor(std::uint32_t actor, double now)
+        // a membership event may have been lost. Subscribe again if a current
+        // member is missing from the listener.
+        bool RepairActors(const FollowerMembers& actors, double now)
         {
-            if (!m_ready || !actor || actor == m_watchedActor || now < m_nextRepair) return false;
+            if (!m_ready || now < m_nextRepair || std::ranges::all_of(actors, [&](const auto& member) {
+                return std::ranges::contains(m_watchedActors, member.first);
+            })) return false;
             Reset();
             m_nextRepair = now + 2.0;
             return true;
@@ -56,13 +65,13 @@ namespace SuitProtocol
             m_setup.Reset();
             m_token = 0;
             m_ready = false;
-            m_watchedActor = 0;
+            m_watchedActors.clear();
             m_nextRepair = 0.0;
         }
     private:
         PollToken m_setup;
         std::int32_t m_token{};
-        std::uint32_t m_watchedActor{};
+        std::vector<std::uint32_t> m_watchedActors;
         double m_nextRepair{};
         bool m_ready{};
     };
@@ -97,7 +106,7 @@ namespace SuitProtocol
         void Undeliverable(std::int32_t token, double now)
         {
             Unsent(token, now);
-            Observe(0, FollowerState::Unavailable, now);
+            Observe(std::nullopt, now);
         }
         // True once per streak: the script is missing, stale, or Papyrus is stalled.
         bool TakeSilentWarning() { return std::exchange(m_warnSilent, false); }
@@ -109,19 +118,16 @@ namespace SuitProtocol
             m_warnSilent = false;
             return true;
         }
-        bool Complete(std::int32_t token, std::uint32_t actor, FollowerState state, double now)
+        bool Complete(std::int32_t token, FollowerSnapshot snapshot, double now)
         {
             if (!Accept(token, now)) return false;
-            Observe(actor, state, now);
+            Observe(std::move(snapshot), now);
             return true;
         }
-        // A roster read that needs no token: synchronous native sampling.
-        void Observe(std::uint32_t actor, FollowerState state, double now)
+        void Observe(FollowerSnapshot snapshot, double now)
         {
-            if (actor == 0x14 || (state != FollowerState::None && state != FollowerState::Unavailable && !actor))
-                state = FollowerState::Unavailable;
-            m_actor = (state == FollowerState::Following || state == FollowerState::Waiting) ? actor : 0;
-            m_state = state;
+            if (snapshot && (snapshot->contains(0) || snapshot->contains(0x14))) snapshot.reset();
+            m_members = std::move(snapshot);
             m_observedAt = now;
         }
         // A reply requested under the previous roster source cannot become
@@ -136,8 +142,7 @@ namespace SuitProtocol
         void Reset()
         {
             m_poll.Reset();
-            m_actor = 0;
-            m_state = FollowerState::Unavailable;
+            m_members.reset();
             m_observedAt = -1.0e9;
             m_recovering = false;
         }
@@ -148,7 +153,7 @@ namespace SuitProtocol
         // wait, dismissal or replacement takes effect immediately.
         bool AwaitingRoster(double now, bool enabled, bool loading)
         {
-            if (!enabled || (!loading && State(now) != FollowerState::Unavailable)) {
+            if (!enabled || (!loading && Members(now))) {
                 m_recovering = false;
                 return false;
             }
@@ -158,15 +163,17 @@ namespace SuitProtocol
             }
             return now < m_recoveryUntil;
         }
-        FollowerState State(double now) const { return now - m_observedAt <= 3.0 ? m_state : FollowerState::Unavailable; }
+        const FollowerMembers* Members(double now) const
+        {
+            return m_members && now - m_observedAt <= 3.0 ? &*m_members : nullptr;
+        }
         FollowerState StateFor(std::uint32_t actor, double now) const
         {
-            const auto state = State(now);
-            if (state == FollowerState::Unavailable) return state;
-            return actor && actor == m_actor ? state : FollowerState::None;
+            const auto* members = Members(now);
+            if (!members) return FollowerState::Unavailable;
+            const auto it = members->find(actor);
+            return it == members->end() ? FollowerState::None : it->second;
         }
-        std::uint32_t Target(double now) const { return State(now) == FollowerState::Following ? m_actor : 0; }
-        std::uint32_t Actor(double now) const { return State(now) == FollowerState::Unavailable ? 0 : m_actor; }
 
     private:
         void Unanswered()
@@ -176,8 +183,7 @@ namespace SuitProtocol
 
         PollToken m_poll;
         double m_observedAt{ -1.0e9 };
-        std::uint32_t m_actor{};
-        FollowerState m_state{ FollowerState::Unavailable };
+        FollowerSnapshot m_members;
         bool m_recovering{};
         double m_recoveryUntil{};
         int m_silent{};

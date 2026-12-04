@@ -22,12 +22,9 @@ struct Entry
     bool female{};
 };
 std::vector<Entry> defaults, overrides;
-struct Binding
-{
-    unsigned actor;
-    std::shared_ptr<const Motion> motion;
-};
-std::atomic<std::shared_ptr<const Binding>> player, companion;
+// Game-thread writers publish a complete snapshot for animation worker callbacks.
+using Bindings = std::map<unsigned, std::shared_ptr<const Motion>>;
+std::atomic<std::shared_ptr<const Bindings>> bindings;
 std::map<std::string, std::shared_ptr<const Motion>> cache;
 bool ready = false;
 struct StudioState
@@ -209,22 +206,30 @@ FirstPersonGrip preparedGrip(const Entry &row)
 }
 void publish(unsigned actor, const Entry &row)
 {
-    (actor == 0x14 ? player : companion).store(std::make_shared<Binding>(Binding{actor, preparedGrip(row).motion}));
+    const auto current = bindings.load();
+    auto next = current ? std::make_shared<Bindings>(*current) : std::make_shared<Bindings>();
+    (*next)[actor] = preparedGrip(row).motion;
+    bindings.store(std::move(next));
+}
+std::shared_ptr<const Motion> boundMotion(unsigned actor)
+{
+    const auto current = bindings.load();
+    if (!current) return {};
+    const auto it = current->find(actor);
+    return it == current->end() ? nullptr : it->second;
 }
 void sample(unsigned actor, float seconds, float *const *slots, unsigned count) noexcept
 {
     if (seconds < 0 || seconds > 87.f / 30)
         return;
-    auto binding = (actor == 0x14 ? player : companion).load();
-    if (binding && binding->actor == actor)
-        binding->motion->Apply(seconds, slots, count);
+    if (const auto motion = boundMotion(actor))
+        motion->Apply(seconds, slots, count);
 }
 template <EquipClip Clip>
 void sampleEquip(unsigned actor, float seconds, float *const *slots, unsigned count) noexcept
 {
-    auto binding = (actor == 0x14 ? player : companion).load();
-    if (binding && binding->actor == actor)
-        binding->motion->ApplyEquip(Clip, seconds, slots, count);
+    if (const auto motion = boundMotion(actor))
+        motion->ApplyEquip(Clip, seconds, slots, count);
 }
 Json profile(const Entry &e)
 {
@@ -327,15 +332,15 @@ std::optional<CarriedAlignment> CarriedFit(RE::Actor* actor, RE::TESObjectARMO* 
 }
 void Clear(unsigned actor)
 {
-    auto &slot = actor == 0x14 ? player : companion;
-    auto old = slot.load();
-    if (old && old->actor == actor)
-        slot.store(nullptr);
+    const auto current = bindings.load();
+    if (!current || !current->contains(actor)) return;
+    auto next = std::make_shared<Bindings>(*current);
+    next->erase(actor);
+    bindings.store(std::move(next));
 }
 void ResetWorld()
 {
-    player.store(nullptr);
-    companion.store(nullptr);
+    bindings.store(nullptr);
     studio = {};
     ++fitRevision;
     nextRemoval.reset();

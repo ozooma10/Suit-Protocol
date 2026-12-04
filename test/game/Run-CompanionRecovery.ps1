@@ -80,15 +80,11 @@ try {
   Cell $source
   $null=State '\[Companion 00005986\].*loaded=false .*releasing=true'
   Command 'cgf "SuitProtocolFollowerTest.FollowAndreja"'
-  $null=State '\[Follower\] state=1 actor=000059A9 target=000059A9'
-  if((Since $n) -match '\[Companion 000059A9\] bound'){throw 'Replacement enrolled before saved cleanup completed.'}
+  $pending=State '\[Companion 000059A9\] phase=0 desired=0 scene=0 .*releasing=false automatic=true'
+  if($pending -notmatch '\[Companion 00005986\].*loaded=false .*releasing=true'){throw 'Saved cleanup disappeared when Andreja enrolled.'}
   Command '00005986.moveto player 1.5 2 0'
-  $null=State '\[Companion 000059A9\] phase=0 desired=0 scene=0 .*releasing=false automatic=true'
-  $events=Since $n
-  $released=$events.IndexOf('[Companion 00005986] released;')
-  if($released -lt 0 -or $events.IndexOf('[Companion 000059A9] bound') -le $released){throw 'Saved companion cleanup did not precede replacement.'}
-  $result.cleanupEvidence=$events
-  Record 'Ship save/load retains unloaded cleanup until the old actor returns; replacement waits.'
+  $result.cleanupEvidence=Wait-Observed 'Sarah released on return' {Since $n} {param($s) $s -match '\[Companion 00005986\] released;'} 35
+  Record 'Ship save/load retains independent cleanup until the old actor returns.'
  } else {
   $source=(Get-GameState).cellFormId
   $result.before=Sample

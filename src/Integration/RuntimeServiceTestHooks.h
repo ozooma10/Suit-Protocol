@@ -30,7 +30,7 @@ namespace SuitProtocol
         std::int32_t failedScene{};
 
         void ResetLifecycle() { departureRace = 0; failedScene = 0; }
-        void FilterFollower(std::uint32_t& actor, FollowerState& state, double now);
+        void FilterFollowers(FollowerSnapshot& members, double now);
         // A scene end's success; test builds may inject a failure.
         bool SceneSucceeded(std::int32_t handle, int result);
     };

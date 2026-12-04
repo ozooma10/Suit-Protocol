@@ -26,7 +26,7 @@ Function DebugDumpProtocol() Global Native
 ; the moment they happen as "[Perf] slow frame".
 Function DebugDumpPerf() Global Native
 
-; Opt-in one-companion prototype. aiActorFormID is the actor reference, not its base.
+; Explicit companion controls. aiActorFormID is the actor reference, not its base.
 ; Returns command acceptance only; inspect DebugDumpCompanion/logs for completion.
 ; Start with a loaded human wearing a fitted helmet. Explicit bindings stay manual.
 bool Function DebugBindCompanion(int aiActorFormID) Global Native
@@ -34,16 +34,16 @@ bool Function DebugRequestCompanionState(int aiActorFormID, bool abSealed) Globa
 Function DebugReleaseCompanion(int aiActorFormID) Global Native
 Function DebugDumpCompanion() Global Native
 
-; Internal read-only follower snapshot: 0 none, 1 following, 2 waiting, 3 unavailable.
+; Internal read-only roster. Each reply replaces the complete snapshot.
 ; Only a current native-issued request token is accepted.
-Function ReportFollower(int aiToken, int aiActorFormID, int aiState) Global Native
+Function ReportFollowers(int aiToken, bool abAvailable, int[] aiFollowing, int[] aiWaiting) Global Native
 
 ; Internal event subscription generation. Zero disarms the player listener.
 bool Function IsFollowerWatchCurrent(int aiToken) Global Native
-Function ReportFollowerWatch(int aiToken, bool abReady, int aiWatchedActor) Global Native
+Function ReportFollowerWatch(int aiToken, bool abReady, int[] aiWatchedActors) Global Native
 
 ; Internal read-only door access reply; native-issued token required.
 Function ReportDeparture(int aiToken, int aiCell, int aiDoor, bool abAccessible) Global Native
 
 ; Internal read-only vanilla airlock snapshot; native-issued token required.
-Function ReportAirlock(int aiToken, int aiCell, int aiVolume, int aiOutsideDoor, int aiInsideState, int aiOutsideState, bool abInChamber, int aiCompanion) Global Native
+Function ReportAirlock(int aiToken, int aiCell, int aiVolume, int aiOutsideDoor, int aiInsideState, int aiOutsideState, bool abInChamber, int[] aiCompanions) Global Native

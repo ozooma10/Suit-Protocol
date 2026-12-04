@@ -291,7 +291,9 @@ namespace SuitProtocol
         m_hairVisibility.Release(false);
         SetStowedHelmetVisible(false);
         DestroyProxy();
-        return !m_proxy && !m_apparelRefreshPending && m_presentation.Snapshot() == 0;
+        if (m_proxy || m_apparelRefreshPending || m_presentation.Snapshot()) return false;
+        Grip::Clear(ActorFormID());
+        return true;
     }
 
     void StarfieldRuntime::DiscardRetiredWorld()
@@ -540,13 +542,12 @@ namespace SuitProtocol
         }
         Grip::Select(GetActor(), ResolveStandaloneHelmet(), !equip);
         if (equip) {
-            const std::size_t slot = m_actor ? 1 : 0;
             const auto actor = ActorFormID();
             const auto now = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
-            const auto choice = m_variation.ChooseEquip(slot, actor, now);
+            const auto choice = m_variation.ChooseEquip(actor, now);
             const auto* scene = HelmetScenes::Equip(choice, request.fromHelmetHold);
             const auto handle = StartActorScene(scene);
-            if (handle) m_variation.CommitEquip(slot, actor, choice, now);
+            if (handle) m_variation.CommitEquip(actor, choice, now);
             return handle;
         }
         return StartActorScene(HelmetScenes::Remove(request.kind == RequestKind::Manual));

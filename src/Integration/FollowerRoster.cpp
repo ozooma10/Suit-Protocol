@@ -16,8 +16,6 @@ namespace SuitProtocol::FollowerRoster
         // (VMAD properties of the two quests, dumped from the master file).
         constexpr std::uint32_t kFollowersQuest = 0x0000D773;   // SQ_Followers
         constexpr std::uint32_t kActiveFollowersAlias = 17;     // ActiveFollowers (collection)
-        constexpr std::uint32_t kCompanionsQuest = 0x002A567C;  // SQ_Companions
-        constexpr std::uint32_t kActiveCompanionAlias = 0;      // ActiveCompanion (one reference)
         constexpr std::uint32_t kFollowerStateValue = 0x00000344;
         constexpr std::uint32_t kFollowGlobal = 0x0000D839;     // iFollower_Com_Follow (1)
         constexpr std::uint32_t kWaitGlobal = 0x0000D83A;       // iFollower_Com_Wait (2)
@@ -90,19 +88,13 @@ namespace SuitProtocol::FollowerRoster
             return handles;
         }
 
-        // A disabled reference still fills its alias slots, but the Papyrus
-        // reads the adapter used treat it as absent: in game, disabling the
-        // following companion made SuitProtocolFollowers report no companion
-        // while both aliases still held her. Match that.
         RE::NiPointer<RE::TESObjectREFR> ResolveFollower(std::uint32_t raw)
         {
             if (!raw) return nullptr;
             RE::BSPointerHandle<RE::TESObjectREFR> handle;
             static_assert(sizeof(handle) == sizeof(raw));
             std::memcpy(std::addressof(handle), std::addressof(raw), sizeof(raw));
-            auto reference = handle.get();
-            if (reference && reference->IsDisabled()) reference.reset();
-            return reference;
+            return handle.get();
         }
     }
 
@@ -132,40 +124,41 @@ namespace SuitProtocol::FollowerRoster
         }, RE::BSTSmartPointer<RE::BSScript::IStackCallbackFunctor>(), 0);
     }
 
-    std::optional<Sample> Read()
+    FollowerSnapshot Read()
     {
         if (!FindAliasIndexVerified()) {
             Reject("FindAliasIndex fingerprint mismatch");
             return std::nullopt;
         }
         auto* followers = RE::TESForm::LookupByID<RE::TESQuest>(kFollowersQuest);
-        auto* companions = RE::TESForm::LookupByID<RE::TESQuest>(kCompanionsQuest);
         auto* followerState = RE::TESForm::LookupByID<RE::ActorValueInfo>(kFollowerStateValue);
         const auto* follow = RE::TESForm::LookupByID<RE::TESGlobal>(kFollowGlobal);
         const auto* wait = RE::TESForm::LookupByID<RE::TESGlobal>(kWaitGlobal);
-        if (!followers || !companions || !followerState || !follow || !wait) {
+        if (!followers || !followerState || !follow || !wait) {
             Reject("a follower quest, actor value or global is missing");
             return std::nullopt;
         }
 
-        const auto companion = AliasHandles(companions, kActiveCompanionAlias);
         const auto active = AliasHandles(followers, kActiveFollowersAlias);
-        if (!companion || !active) {
+        if (!active) {
             Reject("quest alias layout did not match 1.16.244");
             return std::nullopt;
         }
         // Handles resolve outside the quest lock, as the engine's own natives do.
-        if (companion->empty() || !std::ranges::contains(*active, companion->front())) return Sample{};
-        const auto reference = ResolveFollower(companion->front());
-        auto* actor = reference ? reference->As<RE::Actor>() : nullptr;
-        if (!actor) return Sample{};
-        // Let the quest's Papyrus poll report a distant follower. The alias
-        // can remain filled while their native actor data is being unloaded.
-        if (!actor->parentCell || !actor->parentCell->IsAttached()) return std::nullopt;
-        const auto companionID = actor->formID;
-        const float state = static_cast<RE::ActorValueOwner*>(actor)->GetActorValue(*followerState);
-        if (state == follow->GetValue()) return Sample{ companionID, FollowerState::Following };
-        if (state == wait->GetValue()) return Sample{ companionID, FollowerState::Waiting };
-        return Sample{};
+        FollowerMembers members;
+        for (const auto handle : *active) {
+            const auto reference = ResolveFollower(handle);
+            // A nonempty handle can temporarily fail to resolve during travel.
+            if (handle && !reference) return std::nullopt;
+            if (!reference || reference->IsDisabled() || reference->IsDeleted()) continue;
+            auto* actor = reference->As<RE::Actor>();
+            if (!actor || actor->formID == 0x14) continue;
+            // Papyrus can still query the roster when a distant member unloads.
+            if (!actor->parentCell || !actor->parentCell->IsAttached()) return std::nullopt;
+            const auto state = static_cast<RE::ActorValueOwner*>(actor)->GetActorValue(*followerState);
+            if (state == follow->GetValue()) members[actor->formID] = FollowerState::Following;
+            else if (state == wait->GetValue()) members[actor->formID] = FollowerState::Waiting;
+        }
+        return members;
     }
 }

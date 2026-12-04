@@ -152,6 +152,8 @@ namespace SuitProtocol
     {
         std::scoped_lock lock{ m_commandLock };
         if (m_initFailed || (!m_worldCommandsOpen && !CanWaitForWorld(command))) return;
+        if (const auto* equip = std::get_if<EquipmentCommand>(&command);
+            equip && equip->actorID != 0x14 && !m_equipmentActors.contains(equip->actorID)) return;
         m_commands.push_back({ std::move(command), m_commandEpoch.load(std::memory_order_acquire) });
     }
 
@@ -341,20 +343,19 @@ namespace SuitProtocol
     {
         FirstPersonHelmet::Reset();
         Grip::ResetWorld();
-        m_companionActorID.store(0, std::memory_order_release);
-        if (m_companion) m_companion->DiscardRetiredWorld();
-        m_companion.reset();
-        m_companionLookupCountdown = 0;
+        for (auto& [id, session] : m_companions) session->DiscardRetiredWorld();
+        m_companions.clear();
+        m_followingActors.clear();
+        m_suppressedCompanions.clear();
+        RefreshEquipmentActors();
         m_followers.Reset();
         ResetFollowerWatch();
         m_testHooks = {};
-        m_followerActorID.store(0, std::memory_order_release);
         m_companionStagger.Reset();
         m_departure.Reset();
         m_airlock.Reset();
         m_cockpitTransit.Reset();
         m_anticipatingDeparture = false;
-        m_lastFollowerTarget = m_suppressedCompanion = 0;
         m_nextCompanionBindAt = 0;
         m_runtime->ResetHelmetSceneAppearance();
         m_variation.Reset();
@@ -444,9 +445,9 @@ namespace SuitProtocol
 
     void RuntimeService::Handle(EquipmentCommand& value, const CommandContext&)
     {
-        if (value.actorID == m_suppressedCompanion) m_suppressedCompanion = 0;
+        m_suppressedCompanions.erase(value.actorID);
         if (value.actorID == 0x14) HandleEquipmentChange(value);
-        else if (m_companion && m_companion->ActorFormID() == value.actorID) m_companion->EquipmentChanged();
+        else if (auto it = m_companions.find(value.actorID); it != m_companions.end()) it->second->EquipmentChanged();
     }
 
     void RuntimeService::Handle(CompanionCommand& value, const CommandContext&)
@@ -458,10 +459,10 @@ namespace SuitProtocol
     {
         if (!IsFollowerWatchCurrent(value.token) || !m_settings.companionEnabled) return;
         if (value.ready) {
-            if (!m_followerWatch.Acknowledge(value.token, value.actor, context.nowSeconds)) return;
-            REX::INFO("[Follower] event subscriptions ready, watching {:08X}", value.actor);
+            if (!m_followerWatch.Acknowledge(value.token, std::move(value.actors), context.nowSeconds)) return;
+            REX::INFO("[Follower] event subscriptions ready");
         } else {
-            if (!m_followerWatch.AcceptEvent(value.token, value.actor)) return;
+            if (!m_followerWatch.AcceptEvent(value.token, std::move(value.actors))) return;
             FrameProfiler::Get().CountFollowerEvent();
         }
         m_nextNativeFollowerAt = 0.0;
@@ -476,12 +477,8 @@ namespace SuitProtocol
             }
             return;
         }
-        m_testHooks.FilterFollower(value.actorID, value.state, context.nowSeconds);
-        if (m_followers.Complete(value.token, value.actorID, value.state, context.nowSeconds)) {
-            m_followerActorID.store(value.actorID, std::memory_order_release);
-            if (m_followerWatch.RepairActor(m_followers.Actor(context.nowSeconds), context.nowSeconds))
-                m_followerWatchToken.store(0, std::memory_order_release);
-        }
+        if (m_followers.Accept(value.token, context.nowSeconds))
+            ObserveFollowers(std::move(value.members), context.nowSeconds);
     }
 
     void RuntimeService::Handle(ActivationCommand& value, const CommandContext& context)
@@ -502,9 +499,13 @@ namespace SuitProtocol
             // Recording the cabin is provisional. The companion
             // requires a fresh matching roster before sealing, so a
             // query delayed by travel need not lose this event.
-            if constexpr (kTestHooks) REX::INFO("[CompanionTest] cockpit followerState={}", static_cast<int>(m_followers.State(now)));
-            if (m_settings.companionEnabled && m_companion)
-                m_companion->ArmCockpitArrival(value.sample.source, value.receivedAt);
+            if (m_settings.companionEnabled) {
+                for (auto& [id, session] : m_companions) {
+                    if constexpr (kTestHooks) REX::INFO("[CompanionTest] cockpit followerState={} actor={:08X}",
+                        static_cast<int>(m_followers.StateFor(id, now)), id);
+                    session->ArmCockpitArrival(value.sample.source, value.receivedAt);
+                }
+            }
             if (cell == value.sample.source) m_cockpitTransit.Begin(cell, now);
             REX::INFO("[Cockpit] committed instant seal for Exit Ship; visual={}", m_runtime->VisualSealed());
         }
@@ -571,16 +572,18 @@ namespace SuitProtocol
         const auto modeWas = m_settings.mode;
         if (value.settings.companionEnabled != m_settings.companionEnabled || value.settings.mode != modeWas) {
             m_frameManualCommand.reset();
-            m_suppressedCompanion = 0;
+            m_suppressedCompanions.clear();
         }
         if (value.settings.companionEnabled != m_settings.companionEnabled) {
             m_followers.Reset();
             ResetFollowerWatch();
+            m_followingActors.clear();
+            RefreshEquipmentActors();
             if (!value.settings.companionEnabled) FollowerRoster::Subscribe(0);
         }
         m_settings = value.settings;
         m_runtime->ApplySettings(value.settings);
-        if (m_companion) m_companion->ApplySettings(value.settings);
+        for (auto& [id, session] : m_companions) session->ApplySettings(value.settings);
         if (modeWas != m_settings.mode) {
             REX::INFO("[Command] mode -> {}", EnumName(m_settings.mode, kModeNames));
             // Entering Automatic adopts whatever vanilla shows now.
@@ -634,45 +637,58 @@ namespace SuitProtocol
         case Action::HelmetDiagnostics: m_runtime->LogHelmetDiagnostics(); break;
         case Action::ProtocolDiagnostics: LogProtocolDiagnostics(); break;
         case Action::PerfDiagnostics: LogPerfDiagnostics(); break;
-        case Action::CompanionDiagnostics:
-            REX::INFO("[Follower] state={} actor={:08X} target={:08X} suppressed={:08X} source={}",
-                static_cast<int>(m_followers.State(context.nowSeconds)), m_followers.Actor(context.nowSeconds),
-                m_followers.Target(context.nowSeconds), m_suppressedCompanion, m_nativeFollowers ? "native" : "Papyrus");
-            if (m_companion) m_companion->Dump();
-            else REX::INFO("[Companion] no live session; saved binding {:08X}", PresentationPersistence::Companion());
+        case Action::CompanionDiagnostics: {
+            const auto* members = m_followers.Members(context.nowSeconds);
+            const auto logMember = [&](std::uint32_t id, FollowerState state) {
+                REX::INFO("[Follower] state={} actor={:08X} target={:08X} suppressed={:08X} source={}", static_cast<int>(state),
+                    id, state == FollowerState::Following ? id : 0, m_suppressedCompanions.contains(id) ? id : 0,
+                    m_nativeFollowers ? "native" : "Papyrus");
+            };
+            if (members && !members->empty()) {
+                for (const auto& [id, state] : *members) logMember(id, state);
+            } else logMember(0, members ? FollowerState::None : FollowerState::Unavailable);
+            for (const auto& [id, session] : m_companions) session->Dump();
+            if (m_companions.empty()) {
+                const auto saved = PresentationPersistence::Companions();
+                if (saved.empty()) REX::INFO("[Companion] no live session; saved binding 00000000");
+                for (const auto& [id, state] : saved) REX::INFO("[Companion] no live session; saved binding {:08X}", id);
+            }
             REX::INFO("[CompanionDump] end");
             break;
+        }
         }
     }
 
     void RuntimeService::BindCompanion(std::uint32_t actorID, bool restoring, bool automatic)
     {
-        if (m_companion) {
-            if (m_companion->ActorFormID() != actorID) REX::WARN("[Companion] release the current actor before binding another");
-            return;
-        }
+        if (m_companions.contains(actorID)) return;
         auto* actor = actorID && actorID != 0x14 ? RE::TESForm::LookupByID<RE::Actor>(actorID) : nullptr;
-        auto* npc = actor ? actor->GetNPC() : nullptr;
-        auto* race = npc ? npc->GetRace() : nullptr;
-        const auto* raceName = race ? race->GetFormEditorID() : nullptr;
-        // Follower discovery does not broaden the supported actor/helmet rigs.
-        if (!actor || (!restoring && (actor->IsDead() || !raceName || std::string_view{ raceName } != "HumanRace"))) {
-            if (!restoring) REX::WARN("[Companion] {:08X} is not an available living human reference", actorID);
-            if (automatic && !restoring) m_suppressedCompanion = actorID;
+        if (!actor) {
+            if (!automatic && !restoring) REX::WARN("[Companion] actor {:08X} is unavailable", actorID);
             return;
         }
-        if (automatic && !restoring) {
-            const auto loaded = actor->loadedData.LockRead();
-            if (!*loaded || !(*loaded)->data3D) return; // Retry when the follower arrives.
+        if (!restoring) {
+            if (automatic) {
+                const auto loaded = actor->loadedData.LockRead();
+                if (!*loaded || !(*loaded)->data3D) return; // Retry when the follower arrives.
+            }
+            auto* npc = actor->GetNPC();
+            auto* race = npc ? npc->GetRace() : nullptr;
+            const auto* raceName = race ? race->GetFormEditorID() : nullptr;
+            if (actor->IsDead() || !raceName || std::string_view{ raceName } != "HumanRace") {
+                REX::WARN("[Companion] {:08X} is not a living human reference", actorID);
+                if (automatic) m_suppressedCompanions.insert(actorID);
+                return;
+            }
         }
         auto session = std::make_unique<CompanionSession>(m_settings, m_gameVersionVerified, m_variation, actor, automatic);
         if (!session->Initialize(restoring)) {
-            REX::WARN("[Companion] {:08X} binding rejected; requires loaded 3D, a fitted helmet and a free slot", actorID);
-            if (automatic && !restoring) m_suppressedCompanion = actorID;
+            REX::WARN("[Companion] {:08X} binding rejected; requires loaded 3D and a fitted helmet", actorID);
+            if (automatic && !restoring) m_suppressedCompanions.insert(actorID);
             return;
         }
-        m_companion = std::move(session);
-        m_companionActorID.store(actorID, std::memory_order_release);
+        m_companions.emplace(actorID, std::move(session));
+        RefreshEquipmentActors();
     }
 
     void RuntimeService::HandleCompanion(const CompanionCommand& command)
@@ -681,15 +697,16 @@ namespace SuitProtocol
             BindCompanion(command.actorID, false);
             return;
         }
-        if (!m_companion || m_companion->ActorFormID() != command.actorID) {
+        const auto it = m_companions.find(command.actorID);
+        if (it == m_companions.end()) {
             REX::WARN("[Companion] command rejected: actor {:08X} is not the bound session", command.actorID);
             return;
         }
         if (command.action == CompanionAction::Release) {
-            m_suppressedCompanion = command.actorID;
-            m_companion->RequestRelease(CompanionReleaseReason::Explicit);
+            m_suppressedCompanions.insert(command.actorID);
+            it->second->RequestRelease(CompanionReleaseReason::Explicit);
         }
-        else m_companion->RequestState(command.sealed);
+        else it->second->RequestState(command.sealed);
     }
 
     void RuntimeService::ResetFollowerWatch()
@@ -712,7 +729,7 @@ namespace SuitProtocol
         // for a comparison while the native reader is available.
         if (nowSeconds >= m_nextNativeFollowerAt) {
             FrameProfiler::Get().CountFollowerRead();
-            const auto native = FollowerRoster::Read();
+            auto native = FollowerRoster::Read();
             const bool recovering = !native || (kTestHooks && m_testHooks.followerUnavailableUntil > 0);
             m_nextNativeFollowerAt = nowSeconds + (recovering ? 0.25 : m_followerWatch.ReadInterval());
             if (native.has_value() != m_nativeFollowers) {
@@ -720,15 +737,7 @@ namespace SuitProtocol
                 REX::INFO("[Follower] roster source -> {}", native ? "native" : "Papyrus");
                 m_nativeFollowers = native.has_value();
             }
-            if (native) {
-                auto actor = native->actor;
-                auto state = native->state;
-                m_testHooks.FilterFollower(actor, state, nowSeconds);
-                m_followers.Observe(actor, state, nowSeconds);
-                m_followerActorID.store(m_followers.Actor(nowSeconds), std::memory_order_release);
-                if (m_followerWatch.RepairActor(m_followers.Actor(nowSeconds), nowSeconds))
-                    m_followerWatchToken.store(0, std::memory_order_release);
-            }
+            if (native) ObserveFollowers(std::move(native), nowSeconds);
         }
 
         if (m_nativeFollowers && !kTestHooks) return;
@@ -753,17 +762,40 @@ namespace SuitProtocol
     {
         const auto native = FollowerRoster::Read();
         if (!native) return;
-        const bool member = report.state == FollowerState::Following || report.state == FollowerState::Waiting;
-        const FollowerRoster::Sample papyrus{ member ? report.actorID : 0, report.state };
-        const auto key = std::pair{ *native, papyrus };
+        const auto key = std::pair{ *native, report.members };
         if (m_loggedFollowerCheck == key) return;
         m_loggedFollowerCheck = key;
-        if (*native == papyrus) {
-            REX::INFO("[FollowerCheck] native roster agrees with Papyrus: actor={:08X} state={}", native->actor,
-                static_cast<int>(native->state));
-        } else {
-            REX::WARN("[FollowerCheck] native roster actor={:08X} state={} disagrees with Papyrus actor={:08X} state={}",
-                native->actor, static_cast<int>(native->state), papyrus.actor, static_cast<int>(papyrus.state));
+        if (native == report.members) REX::INFO("[FollowerCheck] native roster agrees with Papyrus: {} members", native->size());
+        else REX::WARN("[FollowerCheck] native roster differs from Papyrus: native={} Papyrus={}",
+            native->size(), report.members ? std::to_string(report.members->size()) : "unavailable");
+    }
+
+    void RuntimeService::RefreshEquipmentActors()
+    {
+        auto actors = m_followingActors;
+        for (const auto& [id, session] : m_companions) actors.insert(id);
+        std::scoped_lock lock{ m_commandLock };
+        m_equipmentActors = std::move(actors);
+    }
+
+    void RuntimeService::ObserveFollowers(FollowerSnapshot members, double now)
+    {
+        m_testHooks.FilterFollowers(members, now);
+        m_followers.Observe(std::move(members), now);
+        const auto* current = m_followers.Members(now);
+        if (!current) return;
+        if (m_followerWatch.RepairActors(*current, now))
+            m_followerWatchToken.store(0, std::memory_order_release);
+        std::set<std::uint32_t> following;
+        for (const auto& [id, state] : *current)
+            if (state == FollowerState::Following) following.insert(id);
+        if (following != m_followingActors) {
+            std::erase_if(m_suppressedCompanions, [&](auto id) {
+                return following.contains(id) != m_followingActors.contains(id);
+            });
+            m_followingActors = std::move(following);
+            m_nextCompanionBindAt = 0;
+            RefreshEquipmentActors();
         }
     }
 
@@ -799,8 +831,8 @@ namespace SuitProtocol
         if (m_loggedAirlockCheck == key) return;
         m_loggedAirlockCheck = key;
         const auto describe = [](const AirlockSnapshot& sample) {
-            return std::format("chamber={:08X} outer={:08X} inner={} outerState={} occupied={} companion={:08X}", sample.volume,
-                sample.outsideDoor, sample.insideState, sample.outsideState, sample.inChamber, sample.companion);
+            return std::format("chamber={:08X} outer={:08X} inner={} outerState={} occupied={} companions={}", sample.volume,
+                sample.outsideDoor, sample.insideState, sample.outsideState, sample.inChamber, sample.companions.size());
         };
         if (native->sample == report.sample) {
             REX::INFO("[AirlockCheck] native chamber check agrees with Papyrus: {}", describe(report.sample));
@@ -819,42 +851,34 @@ namespace SuitProtocol
             m_nextNativeFollowerAt = 0.0; // Read the roster on the first frame back.
         } else if (enabled) PollFollower(nowSeconds);
         const bool awaitingRoster = m_followers.AwaitingRoster(nowSeconds, enabled, loading);
-        const auto target = enabled && !loading ? m_followers.Target(nowSeconds) : 0;
-        if (target != m_lastFollowerTarget && m_followers.State(nowSeconds) != FollowerState::Unavailable) {
-            REX::INFO("[Follower] active selection {:08X} -> {:08X}", m_lastFollowerTarget, target);
-            m_lastFollowerTarget = target;
-            m_suppressedCompanion = 0;
-        }
-        if (!m_companion && !loading) {
-            if (m_companionLookupCountdown) --m_companionLookupCountdown;
-            else if (const auto actor = PresentationPersistence::Companion()) {
-                m_companionLookupCountdown = 300;
-                BindCompanion(actor, true, PresentationPersistence::CompanionAutomatic());
-            } else if (target && target != m_suppressedCompanion && nowSeconds >= m_nextCompanionBindAt) {
-                m_nextCompanionBindAt = nowSeconds + 1.0;
-                BindCompanion(target, false, true);
+        if (!loading && nowSeconds >= m_nextCompanionBindAt) {
+            m_nextCompanionBindAt = nowSeconds + 1.0;
+            // Restore ownership even for dismissed or distant actors. Their cleanup
+            // can wait for 3D while unrelated followers enroll and animate.
+            const auto saved = PresentationPersistence::Companions();
+            for (const auto& [id, state] : saved) BindCompanion(id, true, state.automatic);
+            if (enabled && m_followers.Members(nowSeconds)) {
+                for (const auto id : m_followingActors)
+                    if (!saved.contains(id) && !m_suppressedCompanions.contains(id)) BindCompanion(id, false, true);
             }
         }
-        if (!m_companion) return;
-        // Saved automatic ownership must be restored even when the actor is no
-        // longer following. Cleanup finishes before a replacement can enroll.
-        if (m_companion->Automatic() && !loading) {
-            if (!awaitingRoster && (!enabled || target != m_companion->ActorFormID())) {
-                const auto reason = enabled && m_followers.State(nowSeconds) == FollowerState::Unavailable ?
-                    CompanionReleaseReason::RosterUnavailable : CompanionReleaseReason::SelectionChanged;
-                m_companion->RequestRelease(reason);
+        for (auto it = m_companions.begin(); it != m_companions.end();) {
+            const auto& [id, session] = *it;
+            const auto state = m_followers.StateFor(id, nowSeconds);
+            if (session->Automatic() && !loading && !awaitingRoster && (!enabled || state != FollowerState::Following)) {
+                session->RequestRelease(enabled && state == FollowerState::Unavailable ?
+                    CompanionReleaseReason::RosterUnavailable : CompanionReleaseReason::SelectionChanged);
             }
-        }
-        const auto anticipatedCell = m_departure.Active(nowSeconds) ? m_departure.Cell() :
-            m_airlock.Active(nowSeconds) && m_airlock.Companion() == m_companion->ActorFormID() ? m_airlock.Cell() : 0;
-        m_companion->Tick(nowSeconds, loading || (m_companion->Automatic() && awaitingRoster), animationAvailable, m_companionStagger,
-            anticipatedCell, m_followers.StateFor(m_companion->ActorFormID(), nowSeconds), player, m_frameManualCommand);
-        if (m_companion->ReleaseComplete()) {
-            if (const auto suppressed = m_companion->SuppressedActorAfterRelease())
-                m_suppressedCompanion = suppressed;
-            m_companionActorID.store(0, std::memory_order_release);
-            m_companion.reset();
-            m_companionLookupCountdown = 0;
+            const auto anticipatedCell = m_departure.Active(nowSeconds) ? m_departure.Cell() :
+                m_airlock.Active(nowSeconds) && std::ranges::contains(m_airlock.Companions(), id) ? m_airlock.Cell() : 0;
+            session->Tick(nowSeconds, loading || (session->Automatic() && awaitingRoster), animationAvailable,
+                m_companionStagger, anticipatedCell, state, player, m_frameManualCommand);
+            if (session->ReleaseComplete()) {
+                if (session->SuppressedActorAfterRelease()) m_suppressedCompanions.insert(id);
+                m_variation.Forget(id);
+                it = m_companions.erase(it);
+                RefreshEquipmentActors();
+            } else ++it;
         }
     }
 
@@ -1023,8 +1047,9 @@ namespace SuitProtocol
     void RuntimeService::QueryAirlock(const AirlockCycle::Query& query)
     {
         if (query.activation) REX::INFO("[Airlock] checking activation {:08X} in cell {:08X}", query.activation, query.cell);
-        const auto companion = m_companion ? m_companion->ActorFormID() : 0;
-        const auto native = AirlockAccess::Read(query.cell, query.activation, query.volume, companion);
+        std::vector<std::uint32_t> companions;
+        for (const auto& [id, session] : m_companions) companions.push_back(id);
+        const auto native = AirlockAccess::Read(query.cell, query.activation, query.volume, companions);
         if (native.has_value() != m_nativeAirlock) {
             REX::INFO("[Airlock] chamber check source -> {}", native ? "native" : "Papyrus");
             m_nativeAirlock = native.has_value();
@@ -1035,7 +1060,7 @@ namespace SuitProtocol
             Handle(answer, CommandContext{ false, NowSeconds() });
             if constexpr (!kTestHooks) return;
         }
-        const bool sent = DispatchStatic("SuitProtocolAirlock", "Poll", query.token, query.cell, query.activation, query.volume, companion);
+        const bool sent = DispatchStatic("SuitProtocolAirlock", "Poll", query.token, query.cell, query.activation, query.volume, companions);
         if (!sent && !native) m_airlock.Complete(query.token, query.cell, {}, EnvironmentClass::Unknown, false, false, NowSeconds());
     }
 
@@ -1194,7 +1219,13 @@ namespace SuitProtocol
                     self.m_protocol->OnSceneEnd(event->sceneHandle, self.m_testHooks.SceneSucceeded(event->sceneHandle, event->result));
                 }
             }
-            if (self.m_companion) self.m_companion->OnSceneEvent(*event);
+            if (event->actor) {
+                const auto it = self.m_companions.find(event->actor->formID);
+                if (it != self.m_companions.end()) it->second->OnSceneEvent(*event);
+            } else {
+                // Actor-less end events are matched by each session's owned scene handle.
+                for (auto& [id, session] : self.m_companions) session->OnSceneEvent(*event);
+            }
         } catch (...) {
             REX::ERROR("[Runtime] helmet scene callback failed");
         }
@@ -1225,9 +1256,10 @@ namespace SuitProtocol
 
         const auto intent = m_vanilla.Intent();
         const auto sighting = DepartureTarget();
-        REX::INFO("[AirlockDump] chamber={:08X} outer={:08X} cell={:08X} active={} progress={} companion={:08X} safeInside={}",
+        REX::INFO("[AirlockDump] chamber={:08X} outer={:08X} cell={:08X} active={} progress={} companions={} safeInside={}",
             m_airlock.Volume(), m_airlock.OutsideDoor(), m_airlock.Cell(), m_airlock.Active(nowSeconds), m_airlock.Progress(),
-            m_airlock.Companion(), m_runtime->InSafeAirlockInterior());
+            m_airlock.Companions().size(), m_runtime->InSafeAirlockInterior());
+        for (const auto id : m_airlock.Companions()) REX::INFO("[AirlockDump] companion={:08X}", id);
         REX::INFO("[DepartureDump] nearby={:08X} range={:.2f}m door={:08X} source={:08X} destination={:08X} armed={} active={}",
             sighting.door, sighting.metres, m_departure.Door(),
             m_departure.Cell(), m_departure.Destination(), m_departure.Armed(), m_departure.Active(nowSeconds));
@@ -1273,8 +1305,7 @@ namespace SuitProtocol
         // the player's inventory only when the frame drain consumes this copy.
         const auto* actor = event.actor.get();
         const auto actorID = actor ? actor->formID : 0;
-        if (actorID && (actorID == 0x14 || actorID == m_companionActorID.load(std::memory_order_acquire) ||
-            actorID == m_followerActorID.load(std::memory_order_acquire))) {
+        if (actorID) {
             Enqueue(EquipmentCommand{ actorID, event.baseObject, event.equipped });
         }
         return RE::BSEventNotifyControl::kContinue;

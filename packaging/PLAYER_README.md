@@ -2,8 +2,8 @@
 
 Suit Protocol animates your helmet between your head, hand and hip in third
 person. The real helmet stays equipped throughout, so you keep its protection
-and stats. One active human companion can use the same
-motions with their own helmet.
+and stats. Each active human follower wearing a supported helmet can use the same
+motions. This includes multi-follower parties recruited with The Gang's All Here.
 
 ## Install with Mod Organizer 2
 
@@ -39,7 +39,7 @@ furniture, they keep the helmet on until they can play the removal motion.
 
 For direct control, set **Helmet control** to **Manual** and bind **Toggle
 helmet**. Toggle in breathable air to remove or put on your helmet. With
-**Animate companion** enabled, your active human companion follows your toggle
+**Animate companion** enabled, each active human follower follows your toggle
 after a short, variable delay when their own conditions permit it. **Hold
 helmet briefly** lets you pose with your own helmet. Both hotkeys start
 unbound. Confirmed exposure forces the helmet on.

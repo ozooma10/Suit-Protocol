@@ -91,9 +91,9 @@ reset, failed-unseal refusal) remain the floor for every automatic path.
 
 ## Companions
 
-One active human companion now uses independent protocol/runtime state and
-its own environmental conditions. Exact ground/worn pairs qualify fitting;
-nearby actors and crew are not enrolled by proximity. Both actors retain their
+Each active human follower uses independent protocol/runtime state and
+their own environmental conditions. Exact ground/worn pairs qualify fitting;
+nearby actors and crew are not enrolled by proximity. All enrolled actors retain their
 own scenes, cosmetic ownership and cleanup. Shared automatic motions in the
 same breathable cell are staggered by two seconds. See
 [companion implementation](COMPANION_IMPLEMENTATION.md).
@@ -117,7 +117,7 @@ See the [motion and in-game checks](../test/game/first-person/README.md).
 ## Roadmap
 
 Implemented: third-person head/hand/hip scenes, Automatic as the default,
-19 measured model pairs, one active companion, held dialogue, commitment,
+19 measured model pairs, multi-follower parties, held dialogue, commitment,
 approach sealing, airlock cycles and cockpit exposure handling.
 
 Release gate:

@@ -3,6 +3,7 @@
 #include "Core/Types.h"
 #include "Core/PollToken.h"
 #include <array>
+#include <vector>
 
 namespace SuitProtocol
 {
@@ -10,7 +11,8 @@ namespace SuitProtocol
     // use Papyrus GetOpenState: open=1, opening=2, closed=3, closing=4.
     struct AirlockSnapshot
     {
-        std::uint32_t volume{}, outsideDoor{}, companion{};
+        std::uint32_t volume{}, outsideDoor{};
+        std::vector<std::uint32_t> companions;
         std::int32_t insideState{}, outsideState{};
         bool inChamber{};
         bool operator==(const AirlockSnapshot&) const = default;
@@ -23,7 +25,8 @@ namespace SuitProtocol
 
         void Reset()
         {
-            m_cell = m_volume = m_outside = m_companion = 0;
+            m_cell = m_volume = m_outside = 0;
+            m_companions.clear();
             m_poll.Reset();
             m_candidates = {};
             m_started = m_validUntil = 0;
@@ -89,7 +92,7 @@ namespace SuitProtocol
             } else if (sample.volume != m_volume || sample.outsideDoor != m_outside) return true;
 
             m_validUntil = now + 3.0;
-            m_companion = sample.companion;
+            m_companions = sample.companions;
             m_progress |= sample.insideState == 3 || sample.insideState == 4 || sample.outsideState <= 2;
             const bool returned = safeInside && sample.outsideState == 3 && sample.insideState <= 2;
             // Never mistake the initial breathable/open-inner-door state for
@@ -103,13 +106,14 @@ namespace SuitProtocol
         std::uint32_t Cell() const { return m_cell; }
         std::uint32_t Volume() const { return m_volume; }
         std::uint32_t OutsideDoor() const { return m_outside; }
-        std::uint32_t Companion() const { return m_companion; }
+        const auto& Companions() const { return m_companions; }
         bool Progress() const { return m_progress; }
 
     private:
         struct Candidate { std::int32_t token{}; std::uint32_t reference{}; double deadline{}; };
         std::array<Candidate, 4> m_candidates{};
-        std::uint32_t m_cell{}, m_volume{}, m_outside{}, m_companion{};
+        std::uint32_t m_cell{}, m_volume{}, m_outside{};
+        std::vector<std::uint32_t> m_companions;
         PollToken m_poll;
         double m_started{}, m_validUntil{};
         bool m_progress{};

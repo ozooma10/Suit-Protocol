@@ -24,7 +24,7 @@ SDK provenance is recorded in `sdk-lock.json`.
 OSF Settings > Suit Protocol has five controls under **General**:
 
 - **Helmet control:** Automatic (default) or Manual.
-- **Animate companion:** include one active human companion in Automatic or Manual mode.
+- **Animate companion:** include all eligible active followers in Automatic or Manual mode.
 - **Show helmet on hip:** show the removed helmet at the hip.
 - **Toggle helmet:** an optional player override, unbound by default.
 - **Hold helmet briefly:** an optional photo gesture, unbound by default.
@@ -83,8 +83,10 @@ preference, including across save/load.
   progress, and your choice holds until vanilla makes a new decision after an
   area change. **Hold helmet briefly** remains a screenshot gesture.
 
-Automatic mode also animates **one active human companion** wearing a supported
-helmet. **Animate companion** controls this feature. The companion
+With **Animate companion** enabled, Automatic mode animates **each active human
+follower wearing a supported helmet**. This includes companions and crew recruited
+through The Gang's All Here and other mods that use Starfield's active follower
+roster. Crew assigned only to a ship or outpost keep their normal outfits. Each follower
 uses their own breathable/hazard conditions, holds their equipped suit visible
 while managed, and returns to vanilla outfit handling when waiting or dismissed.
 In Automatic mode, player hotkeys affect only the player. Shared automatic helmet motions in
@@ -126,7 +128,7 @@ A helmet with only a carried-model fit uses the Constellation hand pose.
    hip -> hand -> head. Press during the held pause to seal directly from the hand.
    **Hold helmet briefly** is an optional hip -> hand -> pause -> hip gesture.
 
-With **Animate companion** enabled, your active human companion follows **Toggle
+With **Animate companion** enabled, each active human follower follows **Toggle
 helmet** with their own supported helmet. They normally start 0.35–0.9 seconds
 after you. Toggling again reverses or cancels their first action. Each actor
 must be safe to remove their helmet. **Hold helmet briefly** is a player gesture.

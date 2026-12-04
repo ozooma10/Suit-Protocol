@@ -14,5 +14,5 @@ namespace SuitProtocol::AirlockAccess
     // Frame drain only. Null when a required native function or the chamber
     // reference walk is unavailable; an empty snapshot is a completed check.
     std::optional<AirlockSnapshot> Read(std::uint32_t cell, std::uint32_t activation, std::uint32_t volume,
-        std::uint32_t companion);
+        const std::vector<std::uint32_t>& companions);
 }

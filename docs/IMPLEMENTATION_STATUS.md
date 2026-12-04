@@ -36,7 +36,7 @@ Two items remain before the first public release.
 | Automatic mode | Vanilla preference and each actor's environment determine the target. Motion waits for a clean window; permanent fitting gaps or a bounded timeout use the instant swap. |
 | Commitment | A cue-confirmed animated state gets a built-in 2 s settle. Manual requests and new environment information bypass it. Loading, stagger and commitment pause the deferral clock. |
 | Fitting and appearance | 19 measured ground/worn pairs, covering 49 surveyed armor forms. Native sex-aware selection; identity-based fit on every attach cue, material application once per clone. Unmeasured female models and approximate fits remain unsupported. |
-| Companion | One active human follower, independent runtime/protocol and ownership. Waiting/dismissal/replacement, unloaded cleanup, saved restoration and bounded roster recovery. Matching safe-air motions stagger by 2 s. |
+| Companion | All active human followers with fitted helmets, each with independent runtime, protocol and save ownership. Waiting/dismissal/replacement, unloaded cleanup, saved restoration and bounded roster recovery. Matching safe-air motions stagger by 2 s. |
 | Dialogue | An already-held committed pose pauses through dialogue and resumes at its original speed. Dialogue does not start new motion. |
 | Departure | Sustained approach plus confirmed destination and clearance; no camera targeting. Cancellation withdraws queued work while started motion completes. |
 | Airlocks and ships | Occupied outward airlock cycles hold sealing until confirmed return. Cockpit Exit Ship seals instantly for confirmed exposed travel; Get Up and breathable/docked travel do not. Following-companion arrival recovery is bounded. |

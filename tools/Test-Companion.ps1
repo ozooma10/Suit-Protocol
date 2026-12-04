@@ -7,6 +7,7 @@ param(
     [string]$CandidateData = '',
     [string]$BenchDirectory = '',
     [switch]$Automatic,
+    [switch]$GangsAllHere,
     [switch]$DepartureCandidate,
     [switch]$AirlockCandidate,
     [switch]$CockpitCandidate,
@@ -69,8 +70,24 @@ try {
             $lines = @(Get-Content -LiteralPath (Join-Path $sourceProfile 'modlist.txt'))
             $disabled = @('OSF Test Harness','OSF Testing - Auto Load','Auto Load')
             $required = @('Suit Protocol','OSF Animation')
+            if ($GangsAllHere) {
+                $gangMod = "The Gang's All Here - Multiple Companions and Crew"
+                $gangPlugin = 'Aurie_TheGangsAllHere.esm'
+                if (!(Test-Path -LiteralPath (Join-Path $script:ModRoot "$gangMod/$gangPlugin") -PathType Leaf)) {
+                    throw "Missing installed test plugin: $gangPlugin"
+                }
+                $required += $gangMod
+                if ("-$gangMod" -notin $lines -and "+$gangMod" -notin $lines) { $lines += "+$gangMod" }
+                foreach ($name in 'plugins.txt','loadorder.txt') {
+                    $file = Join-Path $script:ProfileRoot $name
+                    $entries = @(Get-Content -LiteralPath $file | Where-Object { $_.TrimStart('*') -ine $gangPlugin })
+                    $entries += if ($name -eq 'plugins.txt') { "*$gangPlugin" } else { $gangPlugin }
+                    [IO.File]::WriteAllLines($file, $entries)
+                }
+                $script:Run.gangsAllHere = $gangPlugin
+            }
             $lines = @($lines | ForEach-Object {
-                if ($FirstPersonCandidate -and $_.StartsWith('+') -and $_.Substring(1) -notin @('Suit Protocol','OSF Animation','OSF Settings','OSF UI','Baka Achievement Enabler (SFSE)','Undelayed Launching - Latest Version') -and $_ -notlike '+*SFSE Address Library*') { '-' + $_.Substring(1) }
+                if ($FirstPersonCandidate -and $_.StartsWith('+') -and $_.Substring(1) -notin ($required + @('OSF Settings','OSF UI','Baka Achievement Enabler (SFSE)','Undelayed Launching - Latest Version')) -and $_ -notlike '+*SFSE Address Library*') { '-' + $_.Substring(1) }
                 elseif ($_.StartsWith('+') -and $_.Substring(1) -in $disabled) { '-' + $_.Substring(1) }
                 elseif ($_.StartsWith('-') -and $_.Substring(1) -in $required) { '+' + $_.Substring(1) }
                 else { $_ }
@@ -116,7 +133,6 @@ try {
                     }
                 }
                 [IO.File]::WriteAllLines($plugins, $entries)
-                Copy-Item -LiteralPath $CandidateDll -Destination (Join-Path $pluginDir 'Suit Protocol.dll') -Force
                 $custom = Join-Path $script:ProfileRoot 'StarfieldCustom.ini'
                 Set-IniValue $custom Archive bInvalidateOlderFiles 1
                 Set-IniValue $custom Archive sResourceDataDirsFinal ''
@@ -126,7 +142,10 @@ try {
             $scripts = Join-Path $payload 'Scripts'
             [IO.Directory]::CreateDirectory($scripts) | Out-Null
             $dll = Join-Path $script:ModRoot 'Suit Protocol/SFSE/Plugins/Suit Protocol.dll'
-            if ($FirstPersonCandidate) { $dll = Join-Path $pluginDir 'Suit Protocol.dll' }
+            if ($CandidateDll) {
+                $dll = Join-Path $pluginDir 'Suit Protocol.dll'
+                Copy-Item -LiteralPath $CandidateDll -Destination $dll -Force
+            }
             $imports = 'C:/Modding/Starfield/PapyrusSource'
             $compiler = Join-Path $script:Config.Game 'Tools/Papyrus Compiler/PapyrusCompiler.exe'
             $fixtureScripts = @('SuitProtocolCompanionTest')
@@ -204,7 +223,7 @@ try {
             }
             Write-JsonFile (Join-Path $script:Run.path 'payload.json') @(@{path=$dll; sha256=(Get-FileHash -LiteralPath $dll).Hash}, @{path=(Join-Path $scripts 'SuitProtocolCompanionTest.pex'); sha256=(Get-FileHash -LiteralPath (Join-Path $scripts 'SuitProtocolCompanionTest.pex')).Hash})
             Write-JsonFile $metadata $script:Run
-            Start-TestGame -RequiredTestMods @($script:HarnessModName,$script:AutoLoadModName,'Suit Protocol','OSF Animation') -AllowProductionSettings | ConvertTo-Json -Depth 10
+            Start-TestGame -RequiredTestMods (@($script:HarnessModName,$script:AutoLoadModName) + $required) -AllowProductionSettings | ConvertTo-Json -Depth 10
             Write-JsonFile $metadata $script:Run
         } catch {
             Write-JsonFile $metadata $script:Run

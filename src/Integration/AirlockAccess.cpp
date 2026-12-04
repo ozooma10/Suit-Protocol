@@ -50,7 +50,7 @@ namespace SuitProtocol::AirlockAccess
     }
 
     std::optional<AirlockSnapshot> Read(std::uint32_t cell, std::uint32_t activation, std::uint32_t volume,
-        std::uint32_t companion)
+        const std::vector<std::uint32_t>& companions)
     {
         if (!ReferenceState::Verified()) {
             static bool logged{};
@@ -77,8 +77,10 @@ namespace SuitProtocol::AirlockAccess
                 snapshot.insideState = ReferenceState::GetOpenState(*inner);
                 snapshot.outsideState = ReferenceState::GetOpenState(*outer);
                 snapshot.inChamber = ReferenceState::IsInTrigger(*chamber, *player);
-                auto* follower = companion ? RE::TESForm::LookupByID<RE::Actor>(companion) : nullptr;
-                if (follower && ReferenceState::IsInTrigger(*chamber, *follower)) snapshot.companion = companion;
+                for (const auto id : companions) {
+                    auto* actor = RE::TESForm::LookupByID<RE::Actor>(id);
+                    if (actor && ReferenceState::IsInTrigger(*chamber, *actor)) snapshot.companions.push_back(id);
+                }
             }
         }
         if (snapshot.insideState && snapshot.outsideState) {

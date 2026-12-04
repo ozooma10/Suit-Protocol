@@ -87,15 +87,22 @@ namespace SuitProtocol::Papyrus
             return RuntimeService::Get().IsFollowerWatchCurrent(token);
         }
 
-        void ReportFollowerWatch(VM&, std::uint32_t, std::monostate, std::int32_t token, bool ready, std::uint32_t actor)
+        void ReportFollowerWatch(VM&, std::uint32_t, std::monostate, std::int32_t token, bool ready, std::vector<std::uint32_t> actors)
         {
-            RuntimeService::Get().QueueFollowerWatch(token, ready, actor);
+            RuntimeService::Get().QueueFollowerWatch(token, ready, std::move(actors));
         }
 
-        void ReportFollower(VM&, std::uint32_t, std::monostate, std::int32_t token, std::uint32_t actor, std::int32_t state)
+        void ReportFollowers(VM&, std::uint32_t, std::monostate, std::int32_t token, bool available,
+            std::vector<std::uint32_t> following, std::vector<std::uint32_t> waiting)
         {
-            if (token <= 0 || state < 0 || state > 3) return;
-            RuntimeService::Get().QueueFollowerReport(token, actor, static_cast<FollowerState>(state));
+            if (token <= 0) return;
+            FollowerSnapshot snapshot;
+            if (available) {
+                snapshot.emplace();
+                for (auto id : following) snapshot->emplace(id, FollowerState::Following);
+                for (auto id : waiting) snapshot->insert_or_assign(id, FollowerState::Waiting);
+            }
+            RuntimeService::Get().QueueFollowerReport(token, std::move(snapshot));
         }
 
         void ReportDeparture(VM&, std::uint32_t, std::monostate, std::int32_t token, std::uint32_t cell,
@@ -106,10 +113,10 @@ namespace SuitProtocol::Papyrus
 
         void ReportAirlock(VM&, std::uint32_t, std::monostate, std::int32_t token, std::uint32_t cell,
             std::uint32_t volume, std::uint32_t outsideDoor, std::int32_t insideState, std::int32_t outsideState,
-            bool inChamber, std::uint32_t companion)
+            bool inChamber, std::vector<std::uint32_t> companions)
         {
             if (token > 0) RuntimeService::Get().QueueAirlockReport(token, cell,
-                { volume, outsideDoor, companion, insideState, outsideState, inChamber });
+                { volume, outsideDoor, std::move(companions), insideState, outsideState, inChamber });
         }
     }
 
@@ -129,7 +136,7 @@ namespace SuitProtocol::Papyrus
         vm->BindNativeMethod(kScript, "DebugRequestCompanionState", &DebugRequestCompanionState, false, false);
         vm->BindNativeMethod(kScript, "DebugReleaseCompanion", &DebugReleaseCompanion, false, false);
         vm->BindNativeMethod(kScript, "DebugDumpCompanion", &Queue<Action::CompanionDiagnostics>, false, false);
-        vm->BindNativeMethod(kScript, "ReportFollower", &ReportFollower, false, false);
+        vm->BindNativeMethod(kScript, "ReportFollowers", &ReportFollowers, false, false);
         vm->BindNativeMethod(kScript, "IsFollowerWatchCurrent", &IsFollowerWatchCurrent, false, false);
         vm->BindNativeMethod(kScript, "ReportFollowerWatch", &ReportFollowerWatch, false, false);
         vm->BindNativeMethod(kScript, "ReportDeparture", &ReportDeparture, false, false);

@@ -1,7 +1,7 @@
-# One-companion implementation
+# Companion helmet support
 
 Automatic enrollment uses an independent actor runtime and protocol.
-Both helmet control modes enroll one active human companion with a fitted helmet
+Both helmet control modes enroll each active human follower with a fitted helmet
 when **Animate companion** is enabled (default). The companion uses its own native breathable/hazard
 conditions, independently of the player's preference and environment overrides.
 
@@ -19,15 +19,15 @@ requires fresh live checks; see [current status](IMPLEMENTATION_STATUS.md).
   run while the player is animating. Scene routing checks actor/handle ownership,
   including synchronous cues before `StartScene` returns and actor-less end events.
 - Suit Protocol binds a `SuitProtocolFollowerEvents` script to the player and
-  subscribes to vanilla's active-companion changes, follower collection
-  changes and the selected actor's `FollowerState` changes. A notification
+  subscribes to follower collection changes and each member's `FollowerState` changes. A notification
   requests a fresh native snapshot on the frame drain. Loading renews the
   subscription and takes a new snapshot. A two-second recovery read covers
   missed events. While the listener is unavailable the native reader checks
   every 0.25 s.
-- `FollowerRoster` reads the `SQ_Companions` (002A567C) `ActiveCompanion` alias, membership in the
-  `SQ_Followers` (0000D773) `ActiveFollowers` collection, and the companion's
-  `FollowerState` value against the `iFollower_Com_Follow`/`Wait` globals. It
+- `FollowerRoster` reads the `SQ_Followers` (0000D773) `ActiveFollowers` collection
+  and checks each actor's `FollowerState` against the `iFollower_Com_Follow` and
+  `iFollower_Com_Wait` globals. The Gang's All Here uses this collection for its
+  party, so changing the main companion preserves other active sessions. The reader
   takes the quest's own read lock and calls the engine's alias lookup (Address
   Library 68420); the alias fill layout was traced from the `ReferenceAlias`
   and `RefCollectionAlias` natives on 1.16.244. The alias definition read back
@@ -43,7 +43,7 @@ requires fresh live checks; see [current status](IMPLEMENTATION_STATUS.md).
   to five seconds while a fresh query completes. Repeated unavailable reports
   cannot extend that window. Confirmed waiting/dismissal still releases at once.
 - Waiting, dismissal and disabling the setting release
-  automatic ownership. A replacement waits for the previous actor's cleanup.
+  automatic ownership. Other followers can enroll while an unloaded actor awaits cleanup.
   Explicit manual diagnostic bindings remain available and retain their kind.
 - Enrollment requires loaded 3D, a living `HumanRace` reference and a fitted
   helmet. Unloaded arrivals retry; unsupported equipment waits for an equipment
@@ -83,12 +83,11 @@ requires fresh live checks; see [current status](IMPLEMENTATION_STATUS.md).
 - The bound companion holds native suit-show `A73F8` for the entire cycle, making
   its equipped suit/pack visible along with the helmet. Release restores the
   original value; external suit changes and native suppression release the session.
-- Save ownership is separate for both actors. The `HELM` v1 player record and
-  `COMP` v3 companion record are the current formats. The companion record stores
-  the reference, nine ownership bits and automatic/manual kind, with load-time
-  FormID resolution. No pointers or scene handles are saved. Both actors reject
-  publication from a prior load epoch. A save without a companion record may
-  enroll the current follower in either mode. Other record versions are rejected.
+- Saves contain a `HELM` v1 player record and one `COMP` v3 record per enrolled
+  follower. Each record stores the reference, nine ownership bits and the
+  automatic/manual kind. Existing single-companion saves use the same format.
+  Each reference resolves independently on load. Prior load epochs cannot
+  publish or clear the restored values.
 - Release stops the owned scene, restores native presentation and hair, and
   detaches the owned proxy before freeing the binding. World replacement discards
   the retired actor's renderer/scene references without writing its old AVs or
@@ -108,11 +107,9 @@ Function DebugDumpCompanion() Global Native
 Pass the actor **reference** FormID, not its NPC base form. Boolean returns only
 acknowledge queue acceptance. Use `DebugDumpCompanion` and the `[Companion ...]`
 log entries for readiness, scene handles and release completion. Bind first and
-allow a normal frame for initialization before requesting a state. A second actor
-is rejected while another binding exists; release the first actor before rebinding.
-The explicit binding persists in saves until released and takes precedence over
-automatic selection until it is released. Automatic ownership also persists so
-its native presentation values can be restored safely after a load.
+allow a normal frame for initialization before requesting a state. An explicit
+binding persists until released. Other followers can enroll automatically while
+that binding is active. Each actor retains its original binding kind.
 
 For a disposable fixture, use the existing native mailbox to call these functions
 after equipping a known companion with the fitted Constellation helmet. Request
@@ -146,6 +143,13 @@ ends the owned session and records its result; use `failed` or `blocked` when
 appropriate. Temporary MO2 profiles and mods have ownership-based cleanup.
 
 ## Validation and remaining work
+
+On December 4, 2026, Sarah Morgan and Andreja passed the two-follower test with
+The Gang's All Here 4.4.1 on Starfield 1.16.244. Both played distinct helmet
+scenes on the round trip between Cydonia and Mars and responded to both manual
+toggles. Waiting released Sarah alone, loading the party save restored both
+sessions, and dismissing Andreja left Sarah active. The fixture placed both
+actors beside the player after travel. [In-game regression](../test/game/Run-GangsAllHere.ps1)
 
 Core tests cover independent protocols, synchronous startup cues, hair and prop
 isolation, stale/foreign events, interruption, load epochs and saved ownership.

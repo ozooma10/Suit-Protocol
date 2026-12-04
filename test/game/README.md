@@ -353,7 +353,7 @@ Use the built-in five-second timeout; raising the wait is not a valid way to
 pass this test.
 Use the same owned-session stop, helper cleanup, and slot release procedure above.
 
-## One-companion regression
+## Companion regression
 
 With Starfield normally stopped, `tools/Test-Companion.ps1 -Action Start
 -FixtureSave <explicit-save.sfs>` copies the prepared save and its sidecars into
@@ -384,11 +384,20 @@ For automatic enrollment, start the same helper with `-Automatic`, then run
 directory and confirms that path in the live log before changing the fixture.
 The scenario covers active enrollment, breathable arrival and stagger timing,
 waiting/resume, independence from player environment overrides, automatic
-save/load ownership, dismissal, explicit release suppression and replacement
-with Andreja after Sarah's ownership is released. The private Papyrus helper
+save/load ownership, dismissal and explicit release suppression. The party check
+adds Andreja alongside Sarah, asks Sarah to wait, reloads both bindings and
+dismisses Andreja while Sarah continues following. The private Papyrus helper
 uses vanilla role/command APIs; it never ships in the production mod.
 `<stamp>-follower-regression.json` separates state results from visual review. Use the
 same owned-session Stop and cleanup procedure above.
+
+To exercise The Gang's All Here, start the companion fixture with `-Automatic
+-GangsAllHere`, the disposable fixture save, and the candidate DLL and data.
+The switch enables the installed mod and its ESM in the private profile.
+Run `test/game/Run-GangsAllHere.ps1` and stop the fixture afterward. The
+scenario checks the loaded ESM and follower roster in Papyrus, records both
+actors' helmet scenes on the Cydonia–Mars round trip, and checks manual
+toggles, waiting, save/load and dismissal with Sarah and Andreja.
 
 `Run-SimplifiedSettings.ps1 -Interactive` checks the five-control menu with real
 keyboard input after `Run-Follower.ps1` leaves the private automatic fixture in

@@ -20,7 +20,7 @@
         "type": "bool",
         "default": true,
         "label": "Animate companion",
-        "hint": "Your active human companion follows local conditions in Automatic mode and your helmet toggle in Manual mode. Requires a supported helmet."
+        "hint": "Each active human follower with a supported helmet follows local conditions in Automatic mode and your helmet toggle in Manual mode."
       },
       {
         "key": "proxy.enabled",

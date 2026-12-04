@@ -19,6 +19,7 @@
 
 #include <atomic>
 #include <mutex>
+#include <set>
 #include <optional>
 #include <tuple>
 #include <utility>
@@ -68,16 +69,16 @@ namespace SuitProtocol
         void QueueReconcile() { Enqueue(ReconcileCommand{ ReconcileOrigin::Forced }); }
         void QueueApplySettings(LiveSettings settings);
         void QueueCompanion(CompanionAction action, std::uint32_t actor, bool sealed = true);
-        void QueueFollowerReport(std::int32_t token, std::uint32_t actor, FollowerState state)
-        { Enqueue(FollowerReport{ token, actor, state }); }
+        void QueueFollowerReport(std::int32_t token, FollowerSnapshot members)
+        { Enqueue(FollowerReport{ token, std::move(members) }); }
         bool IsFollowerWatchCurrent(std::int32_t token) const
         { return token == m_followerWatchToken.load(std::memory_order_acquire); }
-        void QueueFollowerWatch(std::int32_t token, bool ready, std::uint32_t actor)
-        { if (token > 0 && IsFollowerWatchCurrent(token)) Enqueue(FollowerWatchReport{ token, ready, actor }); }
+        void QueueFollowerWatch(std::int32_t token, bool ready, std::vector<std::uint32_t> actors)
+        { if (token > 0 && IsFollowerWatchCurrent(token)) Enqueue(FollowerWatchReport{ token, ready, std::move(actors) }); }
         void QueueDepartureReport(std::int32_t token, std::uint32_t cell, std::uint32_t door, bool accessible)
         { Enqueue(DepartureReport{ token, cell, door, accessible }); }
         void QueueAirlockReport(std::int32_t token, std::uint32_t cell, AirlockSnapshot sample)
-        { Enqueue(AirlockReport{ token, cell, sample }); }
+        { Enqueue(AirlockReport{ token, cell, std::move(sample) }); }
         // Private-fixture commands; only test-hook builds bind natives that call these.
         void QueueCockpitTest(int action);
         void QueueFollowerDelayTest(float seconds);
@@ -97,8 +98,8 @@ namespace SuitProtocol
         struct ApplySettingsCommand { LiveSettings settings; };
         struct EquipmentCommand { std::uint32_t actorID; std::uint32_t formID; bool equipped; };
         struct CompanionCommand { CompanionAction action; std::uint32_t actorID; bool sealed; };
-        struct FollowerReport { std::int32_t token; std::uint32_t actorID; FollowerState state; };
-        struct FollowerWatchReport { std::int32_t token; bool ready; std::uint32_t actor; };
+        struct FollowerReport { std::int32_t token; FollowerSnapshot members; };
+        struct FollowerWatchReport { std::int32_t token; bool ready; std::vector<std::uint32_t> actors; };
         struct ActivationCommand { std::uint32_t formID; };
         struct CockpitExitCommand { CockpitDeparture sample; double receivedAt; };
         using CockpitTestCommand = RuntimeServiceTestHooks::CockpitTestCommand;
@@ -165,6 +166,8 @@ namespace SuitProtocol
         void BindCompanion(std::uint32_t actor, bool restoring, bool automatic = false);
         void PollFollower(double nowSeconds);
         void ResetFollowerWatch();
+        void ObserveFollowers(FollowerSnapshot members, double now);
+        void RefreshEquipmentActors();
         void CrossCheckFollower(const FollowerReport& report);
         void CrossCheckDeparture(const DepartureReport& report);
         void CrossCheckAirlock(const AirlockReport& report);
@@ -200,8 +203,7 @@ namespace SuitProtocol
         std::atomic<std::uint64_t> m_commandEpoch{ 1 };
         std::atomic_bool m_environmentReportsAccepted{};
         std::atomic_bool m_worldResetPending{};
-        std::atomic_uint32_t m_companionActorID{};
-        std::atomic_uint32_t m_followerActorID{};
+        std::set<std::uint32_t> m_equipmentActors; // Protected by m_commandLock.
 
         // Frame-drain side. Recursive: scene callbacks re-enter during scene start/stop.
         mutable std::recursive_mutex m_protocolLock;
@@ -209,15 +211,16 @@ namespace SuitProtocol
         HelmetVariation m_variation;
         std::unique_ptr<StarfieldRuntime> m_runtime;
         std::unique_ptr<Protocol> m_protocol;
-        std::unique_ptr<CompanionSession> m_companion;
-        std::uint16_t m_companionLookupCountdown{};
+        std::map<std::uint32_t, std::unique_ptr<CompanionSession>> m_companions;
+        std::set<std::uint32_t> m_followingActors;
+        std::set<std::uint32_t> m_suppressedCompanions;
         FollowerDiscovery m_followers;
         FollowerWatch m_followerWatch;
         std::atomic<std::int32_t> m_followerWatchToken{};
         // The most recent native read determines who supplies the roster.
         bool m_nativeFollowers{};
         double m_nextNativeFollowerAt{};
-        std::optional<std::pair<FollowerRoster::Sample, FollowerRoster::Sample>> m_loggedFollowerCheck;
+        std::optional<std::pair<FollowerMembers, FollowerSnapshot>> m_loggedFollowerCheck;
         // Fixture state and hook points; inert stubs in production builds.
         using ApproachTestPath = RuntimeServiceTestHooks::ApproachTestPath;
         RuntimeServiceTestHooks m_testHooks;
@@ -226,8 +229,6 @@ namespace SuitProtocol
         bool InjectDepartureRace(DepartureReport& value, double nowSeconds);
         CompanionStagger m_companionStagger;
         std::optional<Request> m_frameManualCommand;
-        std::uint32_t m_lastFollowerTarget{};
-        std::uint32_t m_suppressedCompanion{};
         double m_nextCompanionBindAt{};
         EnvironmentEvidenceTracker m_evidence;
         PlayerActivityTracker m_activity;

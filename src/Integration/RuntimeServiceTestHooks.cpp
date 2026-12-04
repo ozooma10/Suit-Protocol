@@ -30,8 +30,8 @@ namespace SuitProtocol
 
     void RuntimeService::Handle(CleanupDelayTestCommand& value, const CommandContext& context)
     {
-        if (m_companion && value.seconds >= 0 && value.seconds <= 20) {
-            m_companion->TestDelayCleanup(context.nowSeconds + value.seconds);
+        if (!m_companions.empty() && value.seconds >= 0 && value.seconds <= 20) {
+            for (auto& [id, session] : m_companions) session->TestDelayCleanup(context.nowSeconds + value.seconds);
             REX::INFO("[CompanionTest] cleanup completion delayed for {:.3f}s", value.seconds);
         }
     }
@@ -113,12 +113,11 @@ namespace SuitProtocol
         }
     }
 
-    void RuntimeServiceTestHooks::FilterFollower(std::uint32_t& actor, FollowerState& state, double now)
+    void RuntimeServiceTestHooks::FilterFollowers(FollowerSnapshot& members, double now)
     {
         if (followerUnavailableUntil) {
             if (now < followerUnavailableUntil) {
-                actor = 0;
-                state = FollowerState::Unavailable;
+                members.reset();
             } else {
                 followerUnavailableUntil = 0;
                 REX::INFO("[CompanionTest] natural follower reports resumed");
@@ -328,7 +327,7 @@ namespace SuitProtocol
     void RuntimeService::TickApproachTest(double, bool) {}
     void RuntimeService::TickDepartureRaceTest(bool) {}
     bool RuntimeService::InjectDepartureRace(DepartureReport&, double) { return false; }
-    void RuntimeServiceTestHooks::FilterFollower(std::uint32_t&, FollowerState&, double) {}
+    void RuntimeServiceTestHooks::FilterFollowers(FollowerSnapshot&, double) {}
     bool RuntimeServiceTestHooks::SceneSucceeded(std::int32_t, int result) { return result == 0; }
     void StarfieldRuntime::PollHelmetProfilesFile() {}
     void RegisterTestHooks(RE::BSScript::IVirtualMachine*) {}

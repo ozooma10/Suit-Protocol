@@ -76,19 +76,31 @@ try {
 
     Fixture 'FollowSarah'
     $null = State '\[Companion 00005986\] phase=0 desired=0 scene=0 hold=0 .*automatic=true'
-    $line = (Get-LogMark $log)
-    Fixture 'FollowAndreja'
-    $null = State '\[Companion 000059A9\] phase=0 desired=0 scene=0 hold=0 .*automatic=true'
-    $switchLog = Since $line
-    $releasedAt = $switchLog.IndexOf('[Companion 00005986] released;')
-    $boundAt = $switchLog.IndexOf('[Companion 000059A9] bound automatic follower session')
-    if ($releasedAt -lt 0 -or $boundAt -le $releasedAt) { throw 'Replacement bound before prior presentation ownership was released.' }
-    Command '000059A9.moveto player 1.5 2 0'
-    Start-Sleep -Seconds 2
-    Capture 'replacement-andreja-stowed'
-    Fixture 'DismissAndreja'
+    Fixture 'AddPartyFollower'
+    $andreja = '\[Companion 000059A9\] phase=0 desired=0 scene=0 hold=0 .*automatic=true'
+    $sarah = '\[Companion 00005986\] phase=0 desired=0 scene=0 hold=0 .*automatic=true'
+    $party = State $andreja
+    if ($party -notmatch $sarah) { throw 'Adding Andreja displaced Sarah.' }
+    $save = 'SPFollowerParty' + [guid]::NewGuid().ToString('N')
+    Save-PrivateGame $save
+    Fixture 'WaitSarah'
+    $null = State '\[Follower\] state=2 actor=00005986'
+    $null = Wait-Observed 'only Sarah released' { Dump } {
+        param($s) $s -match $andreja -and $s -notmatch '\[Companion 00005986\] phase='
+    } 25
+    $line = Get-LogMark $log
+    Command ('load ' + $save)
+    $null = Wait-Observed 'both party sessions restored' { Since $line } {
+        param($s) $s -match '\[Companion 00005986\] restored automatic' -and $s -match '\[Companion 000059A9\] restored automatic'
+    } 30
+    $null = Wait-Observed 'both party members settled' { Dump } { param($s) $s -match $sarah -and $s -match $andreja } 25
+    Fixture 'RemovePartyFollower'
+    $null = Wait-Observed 'Sarah still active after Andreja dismissed' { Dump } {
+        param($s) $s -match $sarah -and $s -notmatch '\[Companion 000059A9\] phase='
+    } 25
+    Fixture 'DismissSarah'
     $null = State 'no live session; saved binding 00000000'
-    Record 'follower-replacement-after-cleanup'
+    Record 'two-active-followers-wait-save-load-and-dismissal'
 
     $fixture = Read-JsonFile (Join-Path $script:FixtureRoot 'fixture.json')
     Assert-FixtureUnchanged $fixture

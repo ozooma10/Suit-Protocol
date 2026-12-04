@@ -47,17 +47,15 @@ try {
     $null = State '\[Companion 00005986\].*loaded=false .*releasing=true'
     $line = (Get-LogMark $log)
     Fixture 'FollowAndreja'
-    $null = State '\[Follower\] state=1 actor=000059A9 target=000059A9'
-    $pending = Dump
-    if ($pending -notmatch '\[Companion 00005986\].*loaded=false .*releasing=true' -or (Since $line) -match '\[Companion 000059A9\] bound') { throw 'Unloaded ownership was abandoned before cleanup.' }
+    $pending = State '\[Companion 000059A9\] phase=0 desired=0 scene=0 hold=0 loaded=true'
+    if ($pending -notmatch '\[Companion 00005986\].*loaded=false .*releasing=true') { throw 'Unloaded ownership was abandoned before cleanup.' }
     Command '00005986.moveto player 1.5 2 0'
-    $null = State '\[Companion 000059A9\] phase=0 desired=0 scene=0 hold=0 loaded=true'
-    $switched = Since $line
-    if ($switched.IndexOf('[Companion 00005986] released;') -lt 0 -or
-        $switched.IndexOf('[Companion 000059A9] bound') -le $switched.IndexOf('[Companion 00005986] released;')) { throw 'Replacement did not wait for unloaded cleanup.' }
+    $null = Wait-Observed 'Sarah cleanup completed on return' { Since $line } {
+        param($s) $s -match '\[Companion 00005986\] released;'
+    } 25
     Fixture 'DismissAndreja'
     $null = State 'no live session; saved binding 00000000'
-    Record 'dismissed-unloaded-actor-retains-slot-until-cleanup'
+    Record 'dismissed-unloaded-actor-cleans-up-independently'
 
     Fixture 'FollowSarah'
     SarahIdle 0

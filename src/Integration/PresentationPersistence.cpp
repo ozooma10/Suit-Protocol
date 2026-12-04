@@ -1,6 +1,5 @@
 #include "Integration/PresentationPersistence.h"
 #include "Integration/OSFPersistenceAPI.h"
-#include "Core/PresentationState.h"
 
 #include <mutex>
 
@@ -17,8 +16,50 @@ namespace SuitProtocol::PresentationPersistence
         void Loaded(PresentationState::Snapshot state)
         {
             std::scoped_lock lock{ g_lock };
-            g_state.Load(state);
+            g_state.Load(std::move(state));
         }
+
+        std::uint8_t Save(void*, OSFRecordWriterV1* writer) noexcept try
+        {
+            PresentationState::Snapshot saved;
+            { std::scoped_lock lock{ g_lock }; saved = g_state.Save(); }
+            if (!writer->OpenRecord(writer, kRecord, 1) || !writer->WriteRecordData(writer, &saved.player, sizeof(saved.player))) return 0;
+            for (const auto& [actor, state] : saved.companions) {
+                const std::uint32_t companion[]{ actor, state.bits, state.automatic ? 1U : 0U };
+                if (!writer->OpenRecord(writer, kCompanion, 3) || !writer->WriteRecordData(writer, companion, sizeof(companion))) return 0;
+            }
+            return 1;
+        }
+        catch (...) { return 0; }
+
+        std::uint8_t Load(void*, OSFRecordReaderV1* reader) noexcept try
+        {
+            PresentationState::Snapshot saved;
+            std::uint32_t type{}, version{}, length{};
+            bool playerSeen{};
+            while (reader->GetNextRecordInfo(reader, &type, &version, &length)) {
+                if (type == kRecord) {
+                    if (playerSeen || version != 1 || length != sizeof(saved.player) ||
+                        reader->ReadRecordData(reader, &saved.player, sizeof(saved.player)) != sizeof(saved.player) ||
+                        (saved.player & ~PresentationState::kPlayerMask)) return 0;
+                    playerSeen = true;
+                } else if (type == kCompanion) {
+                    std::uint32_t companion[3]{};
+                    if (version != 3 || length != sizeof(companion) ||
+                        reader->ReadRecordData(reader, companion, sizeof(companion)) != sizeof(companion) || companion[2] > 1 ||
+                        !companion[0] || companion[0] == PresentationState::kPlayer ||
+                        (companion[1] & ~PresentationState::kCompanionMask)) return 0;
+                    std::uint32_t resolved{};
+                    if (reader->ResolveFormID(reader, companion[0], &resolved) && resolved && resolved != PresentationState::kPlayer) {
+                        if (!saved.companions.emplace(resolved, PresentationState::Companion{ companion[1], companion[2] != 0 }).second)
+                            return 0;
+                    }
+                }
+            }
+            Loaded(std::move(saved));
+            return 1;
+        }
+        catch (...) { return 0; }
     }
 
     bool Register()
@@ -31,42 +72,8 @@ namespace SuitProtocol::PresentationPersistence
             .size = sizeof(OSFPersistenceClientV1),
             .clientID = kClient,
             .clientName = "Suit Protocol",
-            .save = [](void*, OSFRecordWriterV1* writer) -> std::uint8_t {
-                PresentationState::Snapshot saved;
-                { std::scoped_lock lock{ g_lock }; saved = g_state.Save(); }
-                if (!writer->OpenRecord(writer, kRecord, 1) || !writer->WriteRecordData(writer, &saved.player, sizeof(saved.player))) return 0;
-                if (!saved.companionForm) return 1;
-                const std::uint32_t companion[]{ saved.companionForm, saved.companion, saved.companionAutomatic ? 1U : 0U };
-                return writer->OpenRecord(writer, kCompanion, 3) && writer->WriteRecordData(writer, companion, sizeof(companion));
-            },
-            .load = [](void*, OSFRecordReaderV1* reader) -> std::uint8_t {
-                PresentationState::Snapshot saved;
-                std::uint32_t type{}, version{}, length{};
-                bool playerSeen{}, companionSeen{};
-                while (reader->GetNextRecordInfo(reader, &type, &version, &length)) {
-                    if (type == kRecord) {
-                        if (playerSeen || version != 1 || length != sizeof(saved.player) ||
-                            reader->ReadRecordData(reader, &saved.player, sizeof(saved.player)) != sizeof(saved.player) ||
-                            (saved.player & ~PresentationState::kPlayerMask)) return 0;
-                        playerSeen = true;
-                    } else if (type == kCompanion) {
-                        std::uint32_t companion[3]{};
-                        if (companionSeen || version != 3 || length != sizeof(companion) ||
-                            reader->ReadRecordData(reader, companion, sizeof(companion)) != sizeof(companion) || companion[2] > 1 ||
-                            !companion[0] || companion[0] == PresentationState::kPlayer ||
-                            (companion[1] & ~PresentationState::kCompanionMask)) return 0;
-                        companionSeen = true;
-                        std::uint32_t resolved{};
-                        if (reader->ResolveFormID(reader, companion[0], &resolved) && resolved && resolved != PresentationState::kPlayer) {
-                            saved.companionForm = resolved;
-                            saved.companion = companion[1];
-                            saved.companionAutomatic = companion[2] != 0;
-                        }
-                    }
-                }
-                Loaded(saved);
-                return 1;
-            },
+            .save = Save,
+            .load = Load,
             .revert = [](void*) { Loaded({}); }
         };
         return api->RegisterClient(api, &client) != 0;
@@ -84,16 +91,10 @@ namespace SuitProtocol::PresentationPersistence
         return g_state.Publish(actor, snapshot, epoch);
     }
 
-    std::uint32_t Companion()
+    PresentationState::Companions Companions()
     {
         std::scoped_lock lock{ g_lock };
-        return g_state.Save().companionForm;
-    }
-
-    bool CompanionAutomatic()
-    {
-        std::scoped_lock lock{ g_lock };
-        return g_state.Save().companionAutomatic;
+        return g_state.Save().companions;
     }
 
     bool BindCompanion(std::uint32_t actor, bool automatic)
