@@ -31,20 +31,12 @@ Function Equip(int token) Global
     PlayMotion(token, true)
 EndFunction
 
-bool Function RemoveFromHead(Actor p, Cell origin, int token, float start, ImageSpaceModifier visor) Global
-    if !WaitForMark(p, origin, token, start + 2.00)
-        return false
-    endif
-    visor.Apply()
+bool Function RemoveFromHead(Actor p, Cell origin, int token, float start) Global
     if !WaitForMark(p, origin, token, start + 2.10)
         return false
     endif
     Debug.ExecuteConsole("player.RecvAnimEvent \"AnimObjDraw\" \"SPConstellationHandProp\"")
     ReportPhase(token, 2)
-    if !WaitForMark(p, origin, token, start + 2.36)
-        return false
-    endif
-    visor.Remove()
     if !WaitForMark(p, origin, token, start + 5.20)
         return false
     endif
@@ -53,23 +45,17 @@ bool Function RemoveFromHead(Actor p, Cell origin, int token, float start, Image
     return true
 EndFunction
 
-bool Function EquipFromHip(Actor p, Cell origin, int token, float start, ImageSpaceModifier visor) Global
+bool Function EquipFromHip(Actor p, Cell origin, int token, float start) Global
     if !WaitForMark(p, origin, token, start + 0.50)
         return false
     endif
     Debug.ExecuteConsole("player.RecvAnimEvent \"AnimObjDraw\" \"SPConstellationHandProp\"")
     ReportPhase(token, 2) ; Suspend the hip copy while the arms lift the prop.
-    ; Close the visor on the approach to the fitted seat at route frame 95.
-    if !WaitForMark(p, origin, token, start + 2.95)
-        return false
-    endif
-    visor.Apply()
     if !WaitForMark(p, origin, token, start + 3.17)
         return false
     endif
     Debug.ExecuteConsole("player.RecvAnimEvent \"AnimObjUnequip\" \"SPConstellationHandProp\"")
-    ReportPhase(token, 3) ; Seat the worn helmet while the visor covers the view.
-    visor.Remove()
+    ReportPhase(token, 3) ; Seat the worn helmet at route frame 95.
     return true
 EndFunction
 
@@ -82,8 +68,7 @@ Function PlayMotion(int token, bool equipping) Global
     endif
     Idle clip = Game.GetFormFromFile(clipID, "SuitProtocolFirstPerson.esm") as Idle
     Idle stopClip = Game.GetFormFromFile(0x801, "SuitProtocolFirstPerson.esm") as Idle
-    ImageSpaceModifier visor = Game.GetFormFromFile(0x803, "SuitProtocolFirstPerson.esm") as ImageSpaceModifier
-    if !clip || !stopClip || !visor || !Ready(p, origin, token) || p.GetAnimationVariableBool("AnimObjActive")
+    if !clip || !stopClip || !Ready(p, origin, token) || p.GetAnimationVariableBool("AnimObjActive")
         Debug.Trace("[SPFirstPerson] idle prerequisites failed")
         ReportPhase(token, -1)
         return
@@ -97,9 +82,9 @@ Function PlayMotion(int token, bool equipping) Global
     if played
         ReportPhase(token, 1)
         if equipping
-            completed = EquipFromHip(p, origin, token, start, visor)
+            completed = EquipFromHip(p, origin, token, start)
         else
-            completed = RemoveFromHead(p, origin, token, start, visor)
+            completed = RemoveFromHead(p, origin, token, start)
         endif
         if completed
             float duration = 5.47
@@ -117,7 +102,6 @@ Function PlayMotion(int token, bool equipping) Global
         ReportPhase(token, 4)
     else
         Debug.ExecuteConsole("player.RecvAnimEvent \"AnimObjUnequip\" \"SPConstellationHandProp\"")
-        visor.Remove()
         if played && p.GetParentCell() == origin && p.GetAnimationVariableBool("bIsFirstPerson")
             p.PlayIdle(stopClip)
         endif
