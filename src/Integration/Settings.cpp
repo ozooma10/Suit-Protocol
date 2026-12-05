@@ -58,6 +58,9 @@ namespace SuitProtocol::API
                         }
                     }
                 }
+            } catch (const std::exception& e) {
+                REX::ERROR("[Config] could not read Suit Protocol settings: {}", e.what());
+                snapshot.valid = false;
             } catch (...) {
                 snapshot.valid = false;
             }
@@ -75,6 +78,8 @@ namespace SuitProtocol::API
                 }
                 g_live = next.values;
                 RuntimeService::Get().QueueApplySettings(next.values);
+            } catch (const std::exception& e) {
+                REX::ERROR("[Config] could not refresh Suit Protocol settings: {}", e.what());
             } catch (...) {
                 REX::ERROR("[Config] could not refresh Suit Protocol settings");
             }
@@ -86,6 +91,8 @@ namespace SuitProtocol::API
                 const std::string_view key{ id ? id : "" };
                 if (key == "toggle") RuntimeService::Get().QueueAction(RuntimeService::Action::Toggle);
                 else if (key == "holdHelmet") RuntimeService::Get().QueueAction(RuntimeService::Action::HelmetHold);
+            } catch (const std::exception& e) {
+                REX::ERROR("[Input] could not enqueue helmet hotkey: {}", e.what());
             } catch (...) {
                 REX::ERROR("[Input] could not enqueue helmet hotkey");
             }

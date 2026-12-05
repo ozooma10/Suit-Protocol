@@ -247,8 +247,6 @@ namespace SuitProtocol
         inline static std::unordered_map<std::uint32_t, const HelmetProfile*> s_resolvedProfiles;
         inline static std::uint64_t s_profileRevision{};
         std::uint64_t m_appliedProfileRevision{};
-        static constexpr std::string_view kHelmetProfilesFile{ "Data/SFSE/Plugins/SuitProtocol/profiles.json" };
-        static constexpr std::string_view kHelmetFitsDirectory{ "Data/SFSE/Plugins/SuitProtocol/HelmetFits" };
         // Live-reload watch state; used only by test-hook builds.
         std::size_t m_profilesHash{};
         bool m_profilesFilePresent{};

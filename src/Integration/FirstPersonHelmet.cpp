@@ -9,15 +9,17 @@
 #include "Util/SceneGraph.h"
 #include "RE/A/ActorUtils.h"
 
+#include <expected>
+
 namespace SuitProtocol::FirstPersonHelmet
 {
     namespace
     {
         using Clock = std::chrono::steady_clock;
         using VM = RE::BSScript::IVirtualMachine;
-        constexpr char script[] = "SPFirstPersonRemoval";
-        constexpr float faceFadeSeconds = 0.30F;
-        constexpr float equipSeatSeconds = 53.0F / 30.0F; // EquipFromHip's WaitForMark in SPFirstPersonRemoval.psc.
+        constexpr char kScript[] = "SPFirstPersonRemoval";
+        constexpr float kFaceFadeSeconds = 0.30F;
+        constexpr float kEquipSeatSeconds = 53.0F / 30.0F; // EquipFromHip's WaitForMark in SPFirstPersonRemoval.psc.
         enum Phase { Waiting, Playing, HelmetInHand, HandoffComplete, Complete };
         struct Playback
         {
@@ -30,13 +32,13 @@ namespace SuitProtocol::FirstPersonHelmet
             std::uint32_t cell{};
             Clock::time_point started;
         };
-        Playback run;
-        std::atomic_int currentHandle{};
-        std::function<bool()> pendingResources; // Frame thread only.
-        std::mutex lock;
+        Playback g_run;
+        std::atomic_int g_currentHandle{};
+        std::function<bool()> g_pendingResources; // Frame thread only.
+        std::mutex g_lock;
         // OSF issues positive scene handles. Seed each process independently
         // so a saved Papyrus stack cannot resume a different run after restart.
-        std::uint32_t serial = static_cast<std::uint32_t>(Clock::now().time_since_epoch().count());
+        std::uint32_t g_serial = static_cast<std::uint32_t>(Clock::now().time_since_epoch().count());
 
         // These references belong to the game thread. Papyrus only publishes phases.
         struct HandVisual
@@ -52,8 +54,8 @@ namespace SuitProtocol::FirstPersonHelmet
             Clock::time_point drawnAt;
             std::vector<RE::NiPointer<RE::NiAVObject>> objects;
         };
-        HandVisual hand;
-        GeometryModelFade handFade{ GeometryModelFade::Channel::MaterialAlpha };
+        HandVisual g_hand;
+        GeometryModelFade g_handFade{ GeometryModelFade::Channel::MaterialAlpha };
 
         RE::NiPointer<RE::NiAVObject> FirstPersonRoot()
         {
@@ -64,41 +66,41 @@ namespace SuitProtocol::FirstPersonHelmet
 
         bool ReleaseHand(bool retiredWorld = false)
         {
-            if (hand.model && !retiredWorld && !EngineMutationBlocked()) {
-                handFade.Restore();
-                auto* parent = Util::GetParent(hand.model.get());
+            if (g_hand.model && !retiredWorld && !EngineMutationBlocked()) {
+                g_handFade.Restore();
+                auto* parent = Util::GetParent(g_hand.model.get());
                 std::string error;
-                if (parent && !Util::DetachChild(parent, hand.model.get(), &error)) {
-                    REX::WARN("[FirstPerson] could not release helmet {:08X}: {}", hand.armor->formID, error);
+                if (parent && !Util::DetachChild(parent, g_hand.model.get(), &error)) {
+                    REX::WARN("[FirstPerson] could not release helmet {:08X}: {}", g_hand.armor->formID, error);
                     return false;
                 }
-                REX::INFO("[FirstPerson] released equipped helmet {:08X}", hand.armor->formID);
+                REX::INFO("[FirstPerson] released equipped helmet {:08X}", g_hand.armor->formID);
             } else {
-                handFade.Discard();
+                g_handFade.Discard();
             }
-            hand = {};
+            g_hand = {};
             return true;
         }
 
         bool DrawHand()
         {
             std::string error;
-            if (!hand.root || hand.root != FirstPersonRoot()) return false;
-            auto* object = hand.carrier->GetObjectByName(hand.modelName);
-            if (!object || object == hand.previous.get()) {
-                REX::WARN("[FirstPerson] missing animation object '{}'", hand.modelName.c_str());
+            if (!g_hand.root || g_hand.root != FirstPersonRoot()) return false;
+            auto* object = g_hand.carrier->GetObjectByName(g_hand.modelName);
+            if (!object || object == g_hand.previous.get()) {
+                REX::WARN("[FirstPerson] missing animation object '{}'", g_hand.modelName.c_str());
                 return false;
             }
-            if (Util::GetParent(object) != hand.carrier.get()) {
+            if (Util::GetParent(object) != g_hand.carrier.get()) {
                 REX::WARN("[FirstPerson] graph did not attach the equipped helmet to the wrist");
                 return false;
             }
-            hand.model = RE::NiPointer<RE::NiAVObject>{object};
-            object->local = hand.alignment;
-            if (!ApplyHelmetAppearance(object, hand.armor, hand.instance.get()) ||
-                !Util::UpdateOwnedVisual(object, hand.root.get(), &error)) return false;
-            hand.drawnAt = Clock::now();
-            REX::INFO("[FirstPerson] drew equipped helmet {:08X} on R_AnimObject1", hand.armor->formID);
+            g_hand.model = RE::NiPointer<RE::NiAVObject>{object};
+            object->local = g_hand.alignment;
+            if (!ApplyHelmetAppearance(object, g_hand.armor, g_hand.instance.get()) ||
+                !Util::UpdateOwnedVisual(object, g_hand.root.get(), &error)) return false;
+            g_hand.drawnAt = Clock::now();
+            REX::INFO("[FirstPerson] drew equipped helmet {:08X} on R_AnimObject1", g_hand.armor->formID);
             return true;
         }
 
@@ -108,38 +110,38 @@ namespace SuitProtocol::FirstPersonHelmet
             // Equip must be invisible by the scripted seat. Removal starts at
             // the actual draw, so a late VM pickup still gets the full fade.
             const float seconds = sample.equip ?
-                equipSeatSeconds - std::chrono::duration<float>(now - sample.started).count() :
-                std::chrono::duration<float>(now - hand.drawnAt).count();
-            if (seconds >= faceFadeSeconds) {
-                if (handFade.Active()) handFade.Restore();
+                kEquipSeatSeconds - std::chrono::duration<float>(now - sample.started).count() :
+                std::chrono::duration<float>(now - g_hand.drawnAt).count();
+            if (seconds >= kFaceFadeSeconds) {
+                if (g_handFade.Active()) g_handFade.Restore();
                 return;
             }
-            if (hand.objects.empty() && !Util::CollectObjects(hand.model.get(), hand.objects)) return;
-            const float t = std::clamp(seconds / faceFadeSeconds, 0.0F, 1.0F);
+            if (g_hand.objects.empty() && !Util::CollectObjects(g_hand.model.get(), g_hand.objects)) return;
+            const float t = std::clamp(seconds / kFaceFadeSeconds, 0.0F, 1.0F);
             const float opacity = t * t * (3.0F - 2.0F * t);
-            for (const auto& object : hand.objects) handFade.Apply(object, opacity);
+            for (const auto& object : g_hand.objects) g_handFade.Apply(object, opacity);
         }
 
         int State(VM&, std::uint32_t, std::monostate, int handle)
         {
-            std::scoped_lock guard(lock);
-            if (!handle || handle != run.handle) return 0;
-            return run.stopping ? 2 : 1;
+            std::scoped_lock guard(g_lock);
+            if (!handle || handle != g_run.handle) return 0;
+            return g_run.stopping ? 2 : 1;
         }
 
         float Elapsed(VM&, std::uint32_t, std::monostate, int handle)
         {
-            std::scoped_lock guard(lock);
-            if (!handle || handle != run.handle || run.stopping) return -1.0F;
-            return std::chrono::duration<float>(Clock::now() - run.started).count();
+            std::scoped_lock guard(g_lock);
+            if (!handle || handle != g_run.handle || g_run.stopping) return -1.0F;
+            return std::chrono::duration<float>(Clock::now() - g_run.started).count();
         }
 
         void Report(VM&, std::uint32_t, std::monostate, int handle, int phase)
         {
-            std::scoped_lock guard(lock);
-            if (!handle || handle != run.handle) return;
-            if (phase == -1 || (run.stopping && phase == Complete)) run.failed = true;
-            else if (!run.stopping && phase == run.phase + 1 && phase <= Complete) run.phase = phase;
+            std::scoped_lock guard(g_lock);
+            if (!handle || handle != g_run.handle) return;
+            if (phase == -1 || (g_run.stopping && phase == Complete)) g_run.failed = true;
+            else if (!g_run.stopping && phase == g_run.phase + 1 && phase <= Complete) g_run.phase = phase;
             else return;
             REX::INFO("[FirstPerson] handle={} VM phase={}", handle, phase);
         }
@@ -158,61 +160,67 @@ namespace SuitProtocol::FirstPersonHelmet
             return true;
         }
 
-        void StartPreparedIdle()
+        std::expected<void, std::string_view> StartPreparedIdle()
         {
             RE::Actor* player = RE::PlayerCharacter::GetSingleton();
             auto* idle = RE::TESForm::LookupByEditorID<RE::TESIdleForm>(RE::BSFixedString(
-                run.equip ? "SPConstellationEquip1P" : "SPConstellationRemove1P"));
+                g_run.equip ? "SPConstellationEquip1P" : "SPConstellationRemove1P"));
             static const RE::BSFixedString stopName("SPConstellationStop1P");
             auto* stop = RE::TESForm::LookupByEditorID<RE::TESIdleForm>(stopName);
             static const RE::BSFixedString firstPerson("bIsFirstPerson"), active("AnimObjActive"), speed("Speed");
             bool inView{}, busy{};
             float movement{};
             if (!idle || !stop || !player || !player->currentProcess || !player->parentCell ||
-                player->parentCell->formID != run.cell || hand.root != FirstPersonRoot() ||
+                player->parentCell->formID != g_run.cell || g_hand.root != FirstPersonRoot() ||
                 !player->GetGraphVariableImplBool(firstPerson, inView) || !inView ||
                 !player->GetGraphVariableImplBool(active, busy) || busy || !Standing(player) ||
                 !player->GetGraphVariableImplFloat(speed, movement) || !(movement < 0.05F))
-                throw std::runtime_error("first-person idle prerequisites failed");
+                return std::unexpected("first-person idle prerequisites failed");
             // The frame's availability check covers weapon, furniture and menu state.
             const auto start = Clock::now();
             if (!RE::ActorUtils::PlayIdle(player, idle))
-                throw std::runtime_error("player rejected the first-person idle");
+                return std::unexpected("player rejected the first-person idle");
             {
-                std::scoped_lock guard(lock);
-                run.started = start;
+                std::scoped_lock guard(g_lock);
+                g_run.started = start;
             }
-            REX::INFO("[FirstPerson] started {} idle handle={}", run.equip ? "equip" : "removal", run.handle);
-            if (!DispatchStatic(script, "TrackMotion", run.handle, run.equip, player, player->parentCell, stop)) {
+            REX::INFO("[FirstPerson] started {} idle handle={}", g_run.equip ? "equip" : "removal", g_run.handle);
+            if (!DispatchStatic(kScript, "TrackMotion", g_run.handle, g_run.equip, player, player->parentCell, stop)) {
                 RE::ActorUtils::PlayIdle(player, stop);
-                throw std::runtime_error("VM dispatch failed");
+                return std::unexpected("VM dispatch failed");
             }
+            return {};
+        }
+
+        void FailStart(std::string_view reason)
+        {
+            REX::WARN("[FirstPerson] could not start playback: {}", reason);
+            g_pendingResources = {};
+            std::scoped_lock guard(g_lock);
+            g_run.failed = true;
         }
 
         void PollStart()
         {
-            if (!pendingResources) return;
+            if (!g_pendingResources) return;
             try {
-                if (!pendingResources()) return;
-                pendingResources = {};
-                StartPreparedIdle();
-            } catch (const std::exception& e) {
-                REX::WARN("[FirstPerson] could not start playback: {}", e.what());
-                pendingResources = {};
-                std::scoped_lock guard(lock);
-                run.failed = true;
+                if (!g_pendingResources()) return;
+            } catch (const std::exception& e) { // Resource preparation reports I/O and form failures.
+                return FailStart(e.what());
             }
+            g_pendingResources = {};
+            if (auto started = StartPreparedIdle(); !started) FailStart(started.error());
         }
     }
 
     void Register(VM* vm)
     {
-        vm->BindNativeMethod(script, "PlaybackState", &State, true, false);
-        vm->BindNativeMethod(script, "PlaybackElapsed", &Elapsed, true, false);
-        vm->BindNativeMethod(script, "ReportPhase", &Report, true, false);
+        vm->BindNativeMethod(kScript, "PlaybackState", &State, true, false);
+        vm->BindNativeMethod(kScript, "PlaybackElapsed", &Elapsed, true, false);
+        vm->BindNativeMethod(kScript, "ReportPhase", &Report, true, false);
     }
 
-    int CurrentHandle() { return currentHandle.load(std::memory_order_acquire); }
+    int CurrentHandle() { return g_currentHandle.load(std::memory_order_acquire); }
 
     bool Available(bool equip)
     {
@@ -226,8 +234,8 @@ namespace SuitProtocol::FirstPersonHelmet
     int Start(bool equip, RE::TESObjectARMO* helmet, RE::TBO_InstanceData* instance, const RE::NiTransform& alignment)
     {
         {
-            std::scoped_lock guard(lock);
-            if (run.handle) return 0;
+            std::scoped_lock guard(g_lock);
+            if (g_run.handle) return 0;
         }
         auto* player = RE::PlayerCharacter::GetSingleton();
         if (!helmet || !player || !player->parentCell || !ReleaseHand()) return 0;
@@ -238,24 +246,24 @@ namespace SuitProtocol::FirstPersonHelmet
         if (!carrier) return 0;
         try {
             auto grip = Grip::FirstPersonMotion(RE::PlayerCharacter::GetSingleton(), helmet, !equip);
-            pendingResources = PrepareResources(equip, std::move(grip), *helmet);
+            g_pendingResources = PrepareResources(equip, std::move(grip), *helmet);
         } catch (const std::exception& e) {
             REX::WARN("[FirstPerson] could not prepare helmet {:08X}: {}", helmet->formID, e.what());
             return 0;
         }
-        hand.root = root;
-        hand.carrier = RE::NiPointer<RE::NiNode>{ carrier };
-        hand.armor = helmet;
-        hand.instance = RE::BSTSmartPointer<RE::TBO_InstanceData>{instance};
-        hand.modelName = "SuitProtocol_AnimatedHelmet";
-        hand.alignment = alignment;
-        hand.previous = RE::NiPointer<RE::NiAVObject>{carrier->GetObjectByName(hand.modelName)};
-        const int handle = -static_cast<int>((++serial % 0x3fffffffU) + 1);
+        g_hand.root = root;
+        g_hand.carrier = RE::NiPointer<RE::NiNode>{ carrier };
+        g_hand.armor = helmet;
+        g_hand.instance = RE::BSTSmartPointer<RE::TBO_InstanceData>{instance};
+        g_hand.modelName = "SuitProtocol_AnimatedHelmet";
+        g_hand.alignment = alignment;
+        g_hand.previous = RE::NiPointer<RE::NiAVObject>{carrier->GetObjectByName(g_hand.modelName)};
+        const int handle = -static_cast<int>((++g_serial % 0x3fffffffU) + 1);
         {
-            std::scoped_lock guard(lock);
-            run = { .handle = handle, .equip = equip, .cell = player->parentCell->formID, .started = Clock::now() };
+            std::scoped_lock guard(g_lock);
+            g_run = { .handle = handle, .equip = equip, .cell = player->parentCell->formID, .started = Clock::now() };
         }
-        currentHandle.store(handle, std::memory_order_release);
+        g_currentHandle.store(handle, std::memory_order_release);
         REX::INFO("[FirstPerson] requested {} helmet={:08X} model='{}' handle={}", equip ? "equip" : "removal",
             helmet->formID, helmet->worldModels[0].model.c_str(), handle);
         PollStart();  // A cached clip can start on the input frame.
@@ -265,13 +273,13 @@ namespace SuitProtocol::FirstPersonHelmet
     void Stop(int handle)
     {
         {
-            std::scoped_lock guard(lock);
-            if (handle != run.handle || run.stopping) return;
-            run.stopping = true;
-            run.started = Clock::now();
-            if (pendingResources) {
-                pendingResources = {};
-                run.failed = true; // No Papyrus stack has started.
+            std::scoped_lock guard(g_lock);
+            if (handle != g_run.handle || g_run.stopping) return;
+            g_run.stopping = true;
+            g_run.started = Clock::now();
+            if (g_pendingResources) {
+                g_pendingResources = {};
+                g_run.failed = true; // No Papyrus stack has started.
             }
         }
         ReleaseHand();
@@ -280,14 +288,14 @@ namespace SuitProtocol::FirstPersonHelmet
     void Reset()
     {
         {
-            std::scoped_lock guard(lock);
-            run = {};
-            currentHandle.store(0, std::memory_order_release);
-            pendingResources = {};
+            std::scoped_lock guard(g_lock);
+            g_run = {};
+            g_currentHandle.store(0, std::memory_order_release);
+            g_pendingResources = {};
         }
         // A load can retire the entire player rig. As with the hip copy,
         // only change topology if the skeleton still belongs to this world.
-        ReleaseHand(hand.root && hand.root != FirstPersonRoot());
+        ReleaseHand(g_hand.root && g_hand.root != FirstPersonRoot());
     }
 
     void Tick(Protocol& protocol)
@@ -296,22 +304,22 @@ namespace SuitProtocol::FirstPersonHelmet
         Playback sample;
         bool notifyTimeout = false;
         {
-            std::scoped_lock guard(lock);
-            if (!run.handle && !hand.model) return;
-            const bool timedOut = Clock::now() - run.started > std::chrono::seconds(12);
-            if (run.handle && timedOut && !run.stopping && !run.failed && run.phase != Complete) {
+            std::scoped_lock guard(g_lock);
+            if (!g_run.handle && !g_hand.model) return;
+            const bool timedOut = Clock::now() - g_run.started > std::chrono::seconds(12);
+            if (g_run.handle && timedOut && !g_run.stopping && !g_run.failed && g_run.phase != Complete) {
                 REX::WARN("[FirstPerson] VM playback timed out");
                 notifyTimeout = true;
-                run.stopping = true;
-                if (pendingResources) { pendingResources = {}; run.failed = true; }
+                g_run.stopping = true;
+                if (g_pendingResources) { g_pendingResources = {}; g_run.failed = true; }
                 // Let the VM finish its prop cleanup before admitting another motion.
-                run.started = Clock::now();
+                g_run.started = Clock::now();
             }
-            sample = run;
-            run.applied = run.phase;
-            if (run.failed || run.phase == Complete || (run.stopping && timedOut && !notifyTimeout)) {
-                run = {};
-                currentHandle.store(0, std::memory_order_release);
+            sample = g_run;
+            g_run.applied = g_run.phase;
+            if (g_run.failed || g_run.phase == Complete || (g_run.stopping && timedOut && !notifyTimeout)) {
+                g_run = {};
+                g_currentHandle.store(0, std::memory_order_release);
             }
         }
         if (!sample.handle || sample.stopping) {
@@ -319,7 +327,7 @@ namespace SuitProtocol::FirstPersonHelmet
             if (notifyTimeout) protocol.OnSceneEnd(sample.handle, false);
             return;
         }
-        if (!sample.failed && sample.applied == HelmetInHand && hand.root != FirstPersonRoot()) {
+        if (!sample.failed && sample.applied == HelmetInHand && g_hand.root != FirstPersonRoot()) {
             Stop(sample.handle);
             protocol.OnSceneEnd(sample.handle, false);
             return;
@@ -332,7 +340,7 @@ namespace SuitProtocol::FirstPersonHelmet
             }
             protocol.OnCue(sample.handle, sample.equip ? "suitprotocol.stow.suspend" : "suitprotocol.transition.commit");
         }
-        if (!sample.failed && sample.phase == HelmetInHand && hand.model) UpdateFaceFade(sample);
+        if (!sample.failed && sample.phase == HelmetInHand && g_hand.model) UpdateFaceFade(sample);
         if (!sample.failed && sample.applied < HandoffComplete && sample.phase >= HandoffComplete) {
             ReleaseHand();
             protocol.OnCue(sample.handle, sample.equip ? "suitprotocol.transition.commit" : "suitprotocol.stow.resume");

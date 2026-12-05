@@ -2,6 +2,8 @@
 #include "RuntimeService.h"
 #include "Core/DiagnosticNames.h"
 #include "Integration/CockpitExit.h"
+#include "Integration/PluginPaths.h"
+#include "Util/Clock.h"
 #include "Util/FrameProfiler.h"
 
 #include <fstream>
@@ -60,7 +62,7 @@ namespace SuitProtocol
     void RuntimeService::TickDepartureRaceTest(bool loading)
     {
         if (!m_testHooks.departureRace) return;
-        const double now = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+        const double now = Util::NowSeconds();
         if (loading || now >= m_testHooks.departureRaceUntil || m_testHooks.departureRaceCell != m_evidence.Identity().cellFormID) {
             REX::INFO("[DepartureRaceTest] expired or left source cell");
             m_testHooks.departureRace = 0;
@@ -232,7 +234,7 @@ namespace SuitProtocol
     // sub-kilobyte file per second.
     bool StarfieldRuntime::HelmetProfilesFileChanged(std::string& text)
     {
-        std::ifstream input{ std::filesystem::path{ kHelmetProfilesFile }, std::ios::binary };
+        std::ifstream input{ PluginPaths::HelmetProfiles(), std::ios::binary };
         const bool present = static_cast<bool>(input);
         text = present ? std::string{ std::istreambuf_iterator<char>{ input }, std::istreambuf_iterator<char>{} } : std::string{};
         const std::size_t hash = present ? std::hash<std::string>{}(text) : 0;
@@ -251,7 +253,7 @@ namespace SuitProtocol
             std::string text;
             HelmetProfilesFileChanged(text);
             m_profilesWatchPrimed = true;
-            REX::INFO("[Proxy] watching '{}' for live edits", kHelmetProfilesFile);
+            REX::INFO("[Proxy] watching '{}' for live edits", PluginPaths::HelmetProfiles().string());
             return;
         }
         if (m_profilesPollCountdown > 0) {
@@ -266,7 +268,7 @@ namespace SuitProtocol
         std::string text;
         if (!HelmetProfilesFileChanged(text)) return;
         if (!m_profilesFilePresent) {
-            REX::WARN("[Proxy] profile file '{}' disappeared; keeping the loaded profiles", kHelmetProfilesFile);
+            REX::WARN("[Proxy] profile file '{}' disappeared; keeping the loaded profiles", PluginPaths::HelmetProfiles().string());
             return;
         }
         // The hash is already updated, so a save caught mid-write reports its
@@ -275,7 +277,7 @@ namespace SuitProtocol
         std::istringstream input{ text };
         std::string error;
         if (!s_profiles.Load(input, error)) {
-            REX::WARN("[Proxy] live reload of '{}' failed: {}; keeping the previous profiles", kHelmetProfilesFile, error);
+            REX::WARN("[Proxy] live reload of '{}' failed: {}; keeping the previous profiles", PluginPaths::HelmetProfiles().string(), error);
             return;
         }
         ResolveHelmetProfiles();

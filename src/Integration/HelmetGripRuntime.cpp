@@ -2,552 +2,485 @@
 #include "Core/GripMotion.h"
 #include "Integration/OSFClipPose.h"
 #include "Integration/HelmetModelSelection.h"
+#include "Integration/PluginPaths.h"
 #include "RuntimeService.h"
 #include <map>
 #include "Core/Types.h"
 
 namespace SuitProtocol::Grip
 {
-namespace
-{
-constexpr char resource[] = "OSF/SuitProtocol/Animations/helmet_head_to_held.af";
-const std::filesystem::path config = "Data/SFSE/Plugins/SuitProtocol";
-Json library;
-struct Entry
-{
-    std::vector<std::string> meshes;
-    std::string ground, preset;
-    Adjustment edit;
-    std::optional<CarriedAlignment> alignment;
-    bool female{};
-};
-std::vector<Entry> defaults, overrides;
-// Game-thread writers publish a complete snapshot for animation worker callbacks.
-using Bindings = std::map<unsigned, std::shared_ptr<const Motion>>;
-std::atomic<std::shared_ptr<const Bindings>> bindings;
-std::map<std::string, std::shared_ptr<const Motion>> cache;
-bool ready = false;
-struct StudioState
-{
-    unsigned form{};
-    Entry selected;
-    unsigned cell{};
-    CarriedAlignment startingAlignment;
-};
-StudioState studio;
-std::uint64_t fitRevision{};
-std::optional<StudioState> nextRemoval;
-std::string pathKey(std::string s)
-{
-    for (char &c : s)
+    namespace
     {
-        if (c == '\\')
-            c = '/';
-        else if (c >= 'A' && c <= 'Z')
-            c = char(c - 'A' + 'a');
-    }
-    if (s.starts_with("./"))
-        s.erase(0, 2);
-    if (s.starts_with("data/"))
-        s.erase(0, 5);
-    if (s.starts_with("meshes/"))
-        s.erase(0, 7);
-    return s;
-}
-bool validMeshPath(const std::string& p)
-{
-    return !p.empty() && p.size() <= 512 && p.front() != '/' && p.ends_with(".nif") &&
-           p.find(':') == p.npos && p.find('\0') == p.npos && p.find("..") == p.npos;
-}
-std::vector<std::string> paths(std::vector<std::string> keys)
-{
-    for (auto &p : keys)
-    {
-        p = pathKey(std::move(p));
-        if (!validMeshPath(p))
-            throw std::runtime_error("invalid worn mesh path");
-    }
-    std::ranges::sort(keys);
-    keys.erase(std::unique(keys.begin(), keys.end()), keys.end());
-    return keys;
-}
-Entry parse(const Json &j)
-{
-    Entry e;
-    e.meshes = paths(j.at("wornMeshes").get<std::vector<std::string>>());
-    if (e.meshes.empty() || e.meshes.size() > 64)
-        throw std::runtime_error("expected one or more worn meshes");
-    e.ground = pathKey(j.value("ground", ""));
-    e.preset = j.value("baseGrip", "constellation-v1");
-    if (!library.at("presets").contains(e.preset))
-        throw std::runtime_error("unknown baseGrip: " + e.preset);
-    e.edit = ReadAdjustment(j);
-    if (j.contains("carriedAlignment")) {
-        if (!validMeshPath(e.ground) || IsSuitContainerModel(e.ground))
-            throw std::runtime_error("Carried alignment requires an exact ground helmet mesh.");
-        e.alignment = j.at("carriedAlignment").get<CarriedAlignment>();
-    }
-    return e;
-}
-std::vector<Entry> readProfiles(const std::filesystem::path& file)
-{
-    if (std::filesystem::file_size(file) > 1024 * 1024) throw std::runtime_error("profile too large");
-    std::ifstream in(file);
-    const auto document = Json::parse(in);
-    if (document.at("schema") != 1) throw std::runtime_error("unsupported schema");
-    std::vector<Entry> rows{parse(document)};
-    if (document.contains("variants")) {
-        const auto& variants = document.at("variants");
-        if (!variants.is_array() || variants.size() > 32) throw std::runtime_error("invalid variants");
-        for (const auto& row : variants) {
-            if (row.at("schema") != 1 || row.contains("variants")) throw std::runtime_error("invalid variant profile");
-            rows.push_back(parse(row));
-        }
-    }
-    return rows;
-}
-void readOverrides()
-{
-    std::vector<Entry> entries;
-    std::vector<std::filesystem::path> files;
-    const auto directory = config / "HelmetGrips";
-    if (std::filesystem::exists(directory))
-        for (auto &f : std::filesystem::directory_iterator(directory))
-            if (f.is_regular_file() && pathKey(f.path().extension().string()) == ".json")
-                files.push_back(f.path());
-    std::ranges::sort(files);
-    for (const auto &f : files)
-        try
+        constexpr char kGripResource[] = "OSF/SuitProtocol/Animations/helmet_head_to_held.af";
+        Json g_library;
+        struct Entry
         {
-            auto rows = readProfiles(f);
-            entries.insert(entries.end(), rows.begin(), rows.end());
-        }
-        catch (const std::exception &e)
-        {
-            REX::WARN("[HelmetGrip] skipping {}: {}", f.string(), e.what());
-        }
-    overrides = std::move(entries);
-    ++fitRevision;
-    REX::INFO("[HelmetGrip] loaded {} author profiles", overrides.size());
-}
-Entry identify(RE::TESObjectARMO *armor, bool female)
-{
-    Entry e;
-    e.female = female;
-    if (!armor)
-        return e;
-    for (const auto &addon : armor->modelArray)
-        if (addon.armorAddon)
-        {
-            auto m = ResolveHelmetWornModel(addon.armorAddon, female);
-            if (m && m->model.c_str() && *m->model.c_str())
-                e.meshes.emplace_back(m->model.c_str());
-        }
-    e.meshes = paths(std::move(e.meshes));
-    const char *ground = armor->worldModels[0].model.c_str();
-    e.ground = pathKey(ground ? ground : "");
-    return e;
-}
-Entry identify(RE::Actor* actor, RE::TESObjectARMO* armor)
-{
-    return actor && actor->GetNPC() ? identify(armor, actor->GetNPC()->IsFemale()) : Entry{};
-}
-const Entry *match(const std::vector<Entry> &entries, const Entry &item, bool strictGround)
-{
-    const Entry *best = nullptr;
-    size_t score = 0;
-    for (const auto &e : entries)
-    {
-        if (strictGround && !e.ground.empty() && e.ground != item.ground)
-            continue;
-        if (!std::ranges::includes(item.meshes, e.meshes))
-            continue;
-        size_t strength = e.meshes.size() * 2 + (!e.ground.empty() && e.ground == item.ground);
-        if (strength >= score)
-        {
-            score = strength;
-            best = &e;
-        }
-    }
-    return best;
-}
-std::optional<CarriedAlignment> installedAlignment(const Entry& identity)
-{
-    for (auto it = overrides.rbegin(); it != overrides.rend(); ++it)
-        if (it->alignment && it->ground == identity.ground && it->meshes == identity.meshes)
-            return it->alignment;
-    return {};
-}
-Entry resolve(Entry identity)
-{
-    auto e = match(overrides, identity, true);
-    if (!e)
-        e = match(defaults, identity, false);
-    if (e)
-    {
-        identity.preset = e->preset;
-        identity.edit = e->edit;
-    }
-    identity.alignment = installedAlignment(identity);
-    return identity;
-}
-std::string gripKey(const Entry& row)
-{
-    return row.preset + (row.female ? "/female/" : "/male/") + WriteAdjustment(row.edit).dump();
-}
-std::shared_ptr<const Motion> preparedGrip(const Entry &row)
-{
-    auto key = gripKey(row);
-    auto it = cache.find(key);
-    if (it == cache.end())
-    {
-        auto motion = Prepare(library, row.preset, row.edit, row.female);
-        if (cache.size() >= 96)
-            cache.clear();
-        it = cache.emplace(key, std::move(motion)).first;
-    }
-    return it->second;
-}
-void publish(unsigned actor, const Entry &row)
-{
-    const auto current = bindings.load();
-    auto next = current ? std::make_shared<Bindings>(*current) : std::make_shared<Bindings>();
-    (*next)[actor] = preparedGrip(row);
-    bindings.store(std::move(next));
-}
-std::shared_ptr<const Motion> boundMotion(unsigned actor)
-{
-    const auto current = bindings.load();
-    if (!current) return {};
-    const auto it = current->find(actor);
-    return it == current->end() ? nullptr : it->second;
-}
-void sample(unsigned actor, float seconds, float *const *slots, unsigned count) noexcept
-{
-    if (seconds < 0 || seconds > 87.f / 30)
-        return;
-    if (const auto motion = boundMotion(actor))
-        motion->Apply(seconds, slots, count);
-}
-template <EquipClip Clip>
-void sampleEquip(unsigned actor, float seconds, float *const *slots, unsigned count) noexcept
-{
-    if (const auto motion = boundMotion(actor))
-        motion->ApplyEquip(Clip, seconds, slots, count);
-}
-Json profile(const Entry &e)
-{
-    Json j = WriteAdjustment(e.edit);
-    j["schema"] = 1;
-    j["baseGrip"] = e.preset;
-    j["wornMeshes"] = e.meshes;
-    if (!e.ground.empty())
-        j["ground"] = e.ground;
-    if (e.alignment) j["carriedAlignment"] = *e.alignment;
-    return j;
-}
-std::string exportName(const Entry& e, const Entry* other = nullptr)
-{
-    uint64_t hash = 14695981039346656037ULL;
-    auto append = [&](std::string_view bytes) {
-        for (unsigned char c : bytes) {
-            hash ^= c;
-            hash *= 1099511628211ULL;
-        }
-    };
-    auto appendModel = [&](const Entry& model) {
-        for (const auto& mesh : model.meshes) { append(mesh); append("\n"); }
-        append(model.ground);
-    };
-    appendModel(e);
-    if (other) { append("\n"); appendModel(*other); }
-    return std::format("90-studio-{:016x}.json", hash);
-}
-std::filesystem::path save(const Entry& e, const Entry& other)
-{
-    const auto logs = SFSE::log::log_directory();
-    if (!logs) throw std::runtime_error("Starfield documents directory unavailable");
-    const auto root = logs->parent_path() / "HelmetStudio/Exports/SFSE/Plugins/SuitProtocol/HelmetGrips";
-    std::filesystem::create_directories(root);
-    const bool distinct = !other.meshes.empty() && other.meshes != e.meshes;
-    const bool currentFirst = !distinct || e.meshes < other.meshes;
-    const auto file = root / (!distinct ? exportName(e) :
-        currentFirst ? exportName(e, &other) : exportName(other, &e));
-    Json document = profile(e);
-    if (distinct) {
-        // Each body variant keeps its own grip and ground transform. Prior exports
-        // take precedence over the installed copy during an author's editing session.
-        std::optional<Entry> sibling;
-        auto collect = [&](const std::vector<Entry>& rows) {
-            for (const auto& row : rows)
-                if (row.meshes == other.meshes && row.ground == other.ground) sibling = row;
+            std::vector<std::string> meshes;
+            std::string ground, preset;
+            Adjustment edit;
+            std::optional<CarriedAlignment> alignment;
+            bool female{};
         };
-        collect(overrides);
-        for (const auto& path : {root / exportName(other), file})
-            if (std::filesystem::exists(path)) collect(readProfiles(path));
-        if (sibling) {
-            auto secondary = profile(*sibling);
-            if (!currentFirst) document.swap(secondary);
-            document["variants"] = Json::array({std::move(secondary)});
-        }
-    }
-    auto temp = file;
-    temp += ".tmp";
-    std::ofstream out(temp, std::ios::binary | std::ios::trunc);
-    out << document.dump(2) << '\n';
-    out.close();
-    std::error_code error;
-    if (out)
-        std::filesystem::rename(temp, file, error);
-    if (!out || error)
-        throw std::runtime_error("unable to export grip profile");
-    return file;
-}
-Entry selectEntry(RE::Actor *actor, RE::TESObjectARMO *armor, bool removal)
-{
-    auto e = resolve(identify(actor, armor));
-    if (removal && actor->formID == kPlayerFormID && nextRemoval)
-    {
-        const auto draft = std::exchange(nextRemoval, std::nullopt);
-        auto *room = RE::TESForm::LookupByEditorID<RE::TESObjectCELL>(RE::BSFixedString("SPHelmetStudio"));
-        if (room && actor->parentCell == room && armor && draft->form == armor->formID &&
-            e.meshes == draft->selected.meshes && e.female == draft->selected.female)
-            e = draft->selected;
-    }
-    return e;
-}
-} // namespace
-std::uint64_t FitRevision(RE::Actor* actor)
-{
-    const bool draft = studio.form && actor && actor->formID == kPlayerFormID && actor->parentCell &&
-                       actor->parentCell->formID == studio.cell;
-    return fitRevision * 2 + draft;
-}
-std::optional<CarriedAlignment> CarriedFit(RE::Actor* actor, RE::TESObjectARMO* armor)
-{
-    if (!armor || !actor || (overrides.empty() && !studio.form)) return {};
-    try {
-        const auto identity = identify(actor, armor);
-        if ((FitRevision(actor) & 1) && studio.form == armor->formID &&
-            studio.selected.female == identity.female && studio.selected.meshes == identity.meshes && studio.selected.ground == identity.ground)
-            return studio.selected.alignment;
-        return installedAlignment(identity);
-    } catch (const std::exception& e) {
-        REX::WARN("[HelmetFit] model identification: {}", e.what());
-        return {};
-    }
-}
-void Clear(unsigned actor)
-{
-    const auto current = bindings.load();
-    if (!current || !current->contains(actor)) return;
-    auto next = std::make_shared<Bindings>(*current);
-    next->erase(actor);
-    bindings.store(std::move(next));
-}
-void ResetWorld()
-{
-    bindings.store(nullptr);
-    studio = {};
-    ++fitRevision;
-    nextRemoval.reset();
-}
-bool Install()
-{
-    try
-    {
-        std::ifstream in(config / "grip-library.json");
-        library = Json::parse(in);
-        if (library.at("schema") != 1 || library.at("fps") != 30 || library.at("first") != 49)
-            throw std::runtime_error("invalid grip library");
-        defaults.clear();
-        for (const auto &j : library.at("matches"))
-            defaults.push_back(parse(j));
-        readOverrides();
-        auto module = REX::W32::GetModuleHandleW(L"OSF Animation.dll");
-        auto fn = module
-                      ? reinterpret_cast<OSF::API::RegisterClipPose>(REX::W32::GetProcAddress(module, "OSF_RegisterClipPoseV1"))
-                      : nullptr;
-        auto names = library.at("output").get<std::array<std::string, 27>>();
-        std::array<const char *, 27> pointers{};
-        for (size_t i = 0; i < names.size(); ++i)
-            pointers[i] = names[i].c_str();
-        ready = fn && fn(resource, pointers.data(), 27, sample);
-        if (ready && library.contains("equipReference"))
+        std::vector<Entry> g_defaults, g_overrides;
+        // Game-thread writers publish a complete snapshot for animation worker callbacks.
+        using Bindings = std::map<unsigned, std::shared_ptr<const Motion>>;
+        std::atomic<std::shared_ptr<const Bindings>> g_bindings;
+        std::map<std::string, std::shared_ptr<const Motion>> g_motionCache;
+        bool g_ready = false;
+        struct StudioState
         {
-            std::array<const char*, 7> equipBones{};
-            std::copy_n(pointers.begin(), 6, equipBones.begin());
-            equipBones.back() = pointers.back();
-            const bool lin = fn("OSF/SuitProtocol/Animations/helmet_held_to_head.af",
-                                equipBones.data(), 7, sampleEquip<EquipClip::Lin>);
-            const bool heller = fn("OSF/SuitProtocol/Animations/helmet_held_to_head_heller.af",
-                                   equipBones.data(), 7, sampleEquip<EquipClip::Heller>);
-            REX::INFO("[HelmetGrip] equip playback Lin={} Heller={}", lin, heller);
+            unsigned form{};
+            Entry selected;
+            unsigned cell{};
+            CarriedAlignment startingAlignment;
+        };
+        StudioState g_studio;
+        std::uint64_t g_fitRevision{};
+        std::optional<StudioState> g_nextRemoval;
+        std::string PathKey(std::string s)
+        {
+            for (char& c : s) {
+                if (c == '\\') c = '/';
+                else if (c >= 'A' && c <= 'Z') c = char(c - 'A' + 'a');
+            }
+            if (s.starts_with("./")) s.erase(0, 2);
+            if (s.starts_with("data/")) s.erase(0, 5);
+            if (s.starts_with("meshes/")) s.erase(0, 7);
+            return s;
         }
-        REX::INFO("[HelmetGrip] shared playback {} ({} fitted profiles)", ready, defaults.size());
-        return ready;
-    }
-    catch (const std::exception &e)
+        bool IsValidMeshPath(const std::string& p)
+        {
+            return !p.empty() && p.size() <= 512 && p.front() != '/' && p.ends_with(".nif") && p.find(':') == p.npos &&
+                   p.find('\0') == p.npos && p.find("..") == p.npos;
+        }
+        std::vector<std::string> NormalizePaths(std::vector<std::string> keys)
+        {
+            for (auto& p : keys) {
+                p = PathKey(std::move(p));
+                if (!IsValidMeshPath(p)) throw std::runtime_error("invalid worn mesh path");
+            }
+            std::ranges::sort(keys);
+            keys.erase(std::unique(keys.begin(), keys.end()), keys.end());
+            return keys;
+        }
+        Entry ParseEntry(const Json& j)
+        {
+            Entry e;
+            e.meshes = NormalizePaths(j.at("wornMeshes").get<std::vector<std::string>>());
+            if (e.meshes.empty() || e.meshes.size() > 64) throw std::runtime_error("expected one or more worn meshes");
+            e.ground = PathKey(j.value("ground", ""));
+            e.preset = j.value("baseGrip", "constellation-v1");
+            if (!g_library.at("presets").contains(e.preset)) throw std::runtime_error("unknown baseGrip: " + e.preset);
+            e.edit = ReadAdjustment(j);
+            if (j.contains("carriedAlignment")) {
+                if (!IsValidMeshPath(e.ground) || IsSuitContainerModel(e.ground))
+                    throw std::runtime_error("Carried alignment requires an exact ground helmet mesh.");
+                e.alignment = j.at("carriedAlignment").get<CarriedAlignment>();
+            }
+            return e;
+        }
+        std::vector<Entry> ReadProfiles(const std::filesystem::path& file)
+        {
+            if (std::filesystem::file_size(file) > 1024 * 1024) throw std::runtime_error("profile too large");
+            std::ifstream in(file);
+            const auto document = Json::parse(in);
+            if (document.at("schema") != 1) throw std::runtime_error("unsupported schema");
+            std::vector<Entry> rows{ ParseEntry(document) };
+            if (document.contains("variants")) {
+                const auto& variants = document.at("variants");
+                if (!variants.is_array() || variants.size() > 32) throw std::runtime_error("invalid variants");
+                for (const auto& row : variants) {
+                    if (row.at("schema") != 1 || row.contains("variants")) throw std::runtime_error("invalid variant profile");
+                    rows.push_back(ParseEntry(row));
+                }
+            }
+            return rows;
+        }
+        void ReadOverrides()
+        {
+            std::vector<Entry> entries;
+            std::vector<std::filesystem::path> files;
+            const auto directory = PluginPaths::HelmetGrips();
+            if (std::filesystem::exists(directory))
+                for (auto& f : std::filesystem::directory_iterator(directory))
+                    if (f.is_regular_file() && PathKey(f.path().extension().string()) == ".json") files.push_back(f.path());
+            std::ranges::sort(files);
+            for (const auto& f : files) try {
+                    auto rows = ReadProfiles(f);
+                    entries.insert(entries.end(), rows.begin(), rows.end());
+                } catch (const std::exception& e) {
+                    REX::WARN("[HelmetGrip] skipping {}: {}", f.string(), e.what());
+                }
+            g_overrides = std::move(entries);
+            ++g_fitRevision;
+            REX::INFO("[HelmetGrip] loaded {} author profiles", g_overrides.size());
+        }
+        Entry Identify(RE::TESObjectARMO* armor, bool female)
+        {
+            Entry e;
+            e.female = female;
+            if (!armor) return e;
+            for (const auto& addon : armor->modelArray)
+                if (addon.armorAddon) {
+                    auto m = ResolveHelmetWornModel(addon.armorAddon, female);
+                    if (m && m->model.c_str() && *m->model.c_str()) e.meshes.emplace_back(m->model.c_str());
+                }
+            e.meshes = NormalizePaths(std::move(e.meshes));
+            const char* ground = armor->worldModels[0].model.c_str();
+            e.ground = PathKey(ground ? ground : "");
+            return e;
+        }
+        Entry Identify(RE::Actor* actor, RE::TESObjectARMO* armor)
+        {
+            return actor && actor->GetNPC() ? Identify(armor, actor->GetNPC()->IsFemale()) : Entry{};
+        }
+        const Entry* Match(const std::vector<Entry>& entries, const Entry& item, bool strictGround)
+        {
+            const Entry* best = nullptr;
+            size_t score = 0;
+            for (const auto& e : entries) {
+                if (strictGround && !e.ground.empty() && e.ground != item.ground) continue;
+                if (!std::ranges::includes(item.meshes, e.meshes)) continue;
+                size_t strength = e.meshes.size() * 2 + (!e.ground.empty() && e.ground == item.ground);
+                if (strength >= score) {
+                    score = strength;
+                    best = &e;
+                }
+            }
+            return best;
+        }
+        std::optional<CarriedAlignment> InstalledAlignment(const Entry& identity)
+        {
+            for (auto it = g_overrides.rbegin(); it != g_overrides.rend(); ++it)
+                if (it->alignment && it->ground == identity.ground && it->meshes == identity.meshes) return it->alignment;
+            return {};
+        }
+        Entry Resolve(Entry identity)
+        {
+            auto e = Match(g_overrides, identity, true);
+            if (!e) e = Match(g_defaults, identity, false);
+            if (e) {
+                identity.preset = e->preset;
+                identity.edit = e->edit;
+            }
+            identity.alignment = InstalledAlignment(identity);
+            return identity;
+        }
+        std::string GripKey(const Entry& row)
+        {
+            return row.preset + (row.female ? "/female/" : "/male/") + WriteAdjustment(row.edit).dump();
+        }
+        std::shared_ptr<const Motion> PreparedGrip(const Entry& row)
+        {
+            auto key = GripKey(row);
+            auto it = g_motionCache.find(key);
+            if (it == g_motionCache.end()) {
+                auto motion = Prepare(g_library, row.preset, row.edit, row.female);
+                if (g_motionCache.size() >= 96) g_motionCache.clear();
+                it = g_motionCache.emplace(key, std::move(motion)).first;
+            }
+            return it->second;
+        }
+        void Publish(unsigned actor, const Entry& row)
+        {
+            const auto current = g_bindings.load();
+            auto next = current ? std::make_shared<Bindings>(*current) : std::make_shared<Bindings>();
+            (*next)[actor] = PreparedGrip(row);
+            g_bindings.store(std::move(next));
+        }
+        std::shared_ptr<const Motion> BoundMotion(unsigned actor)
+        {
+            const auto current = g_bindings.load();
+            if (!current) return {};
+            const auto it = current->find(actor);
+            return it == current->end() ? nullptr : it->second;
+        }
+        void SampleGrip(unsigned actor, float seconds, float* const* slots, unsigned count) noexcept
+        {
+            if (seconds < 0 || seconds > float(kGripLastFrame) / kLibraryFps) return;
+            if (const auto motion = BoundMotion(actor)) motion->Apply(seconds, slots, count);
+        }
+        template <EquipClip Clip> void SampleEquip(unsigned actor, float seconds, float* const* slots, unsigned count) noexcept
+        {
+            if (const auto motion = BoundMotion(actor)) motion->ApplyEquip(Clip, seconds, slots, count);
+        }
+        Json ProfileJson(const Entry& e)
+        {
+            Json j = WriteAdjustment(e.edit);
+            j["schema"] = 1;
+            j["baseGrip"] = e.preset;
+            j["wornMeshes"] = e.meshes;
+            if (!e.ground.empty()) j["ground"] = e.ground;
+            if (e.alignment) j["carriedAlignment"] = *e.alignment;
+            return j;
+        }
+        std::string ExportName(const Entry& e, const Entry* other = nullptr)
+        {
+            uint64_t hash = 14695981039346656037ULL;
+            auto append = [&](std::string_view bytes) {
+                for (unsigned char c : bytes) {
+                    hash ^= c;
+                    hash *= 1099511628211ULL;
+                }
+            };
+            auto appendModel = [&](const Entry& model) {
+                for (const auto& mesh : model.meshes) {
+                    append(mesh);
+                    append("\n");
+                }
+                append(model.ground);
+            };
+            appendModel(e);
+            if (other) {
+                append("\n");
+                appendModel(*other);
+            }
+            return std::format("90-studio-{:016x}.json", hash);
+        }
+        std::filesystem::path Save(const Entry& e, const Entry& other)
+        {
+            const auto logs = SFSE::log::log_directory();
+            if (!logs) throw std::runtime_error("Starfield documents directory unavailable");
+            const auto root = logs->parent_path() / "HelmetStudio/Exports" / PluginPaths::kFolder / "HelmetGrips";
+            std::filesystem::create_directories(root);
+            const bool distinct = !other.meshes.empty() && other.meshes != e.meshes;
+            const bool currentFirst = !distinct || e.meshes < other.meshes;
+            const auto file = root / (!distinct ? ExportName(e) : currentFirst ? ExportName(e, &other) : ExportName(other, &e));
+            Json document = ProfileJson(e);
+            if (distinct) {
+                // Each body variant keeps its own grip and ground transform. Prior exports
+                // take precedence over the installed copy during an author's editing session.
+                std::optional<Entry> sibling;
+                auto collect = [&](const std::vector<Entry>& rows) {
+                    for (const auto& row : rows)
+                        if (row.meshes == other.meshes && row.ground == other.ground) sibling = row;
+                };
+                collect(g_overrides);
+                for (const auto& path : { root / ExportName(other), file })
+                    if (std::filesystem::exists(path)) collect(ReadProfiles(path));
+                if (sibling) {
+                    auto secondary = ProfileJson(*sibling);
+                    if (!currentFirst) document.swap(secondary);
+                    document["variants"] = Json::array({ std::move(secondary) });
+                }
+            }
+            auto temp = file;
+            temp += ".tmp";
+            std::ofstream out(temp, std::ios::binary | std::ios::trunc);
+            out << document.dump(2) << '\n';
+            out.close();
+            std::error_code error;
+            if (out) std::filesystem::rename(temp, file, error);
+            if (!out || error) throw std::runtime_error("unable to export grip profile");
+            return file;
+        }
+        Entry SelectEntry(RE::Actor* actor, RE::TESObjectARMO* armor, bool removal)
+        {
+            auto e = Resolve(Identify(actor, armor));
+            if (removal && actor->formID == kPlayerFormID && g_nextRemoval) {
+                const auto draft = std::exchange(g_nextRemoval, std::nullopt);
+                auto* room = RE::TESForm::LookupByEditorID<RE::TESObjectCELL>(RE::BSFixedString("SPHelmetStudio"));
+                if (room && actor->parentCell == room && armor && draft->form == armor->formID && e.meshes == draft->selected.meshes &&
+                    e.female == draft->selected.female)
+                    e = draft->selected;
+            }
+            return e;
+        }
+    } // namespace
+    std::uint64_t FitRevision(RE::Actor* actor)
     {
-        REX::WARN("[HelmetGrip] {}", e.what());
+        const bool draft =
+            g_studio.form && actor && actor->formID == kPlayerFormID && actor->parentCell && actor->parentCell->formID == g_studio.cell;
+        return g_fitRevision * 2 + draft;
+    }
+    std::optional<CarriedAlignment> CarriedFit(RE::Actor* actor, RE::TESObjectARMO* armor)
+    {
+        if (!armor || !actor || (g_overrides.empty() && !g_studio.form)) return {};
+        try {
+            const auto identity = Identify(actor, armor);
+            if ((FitRevision(actor) & 1) && g_studio.form == armor->formID && g_studio.selected.female == identity.female &&
+                g_studio.selected.meshes == identity.meshes && g_studio.selected.ground == identity.ground)
+                return g_studio.selected.alignment;
+            return InstalledAlignment(identity);
+        } catch (const std::exception& e) {
+            REX::WARN("[HelmetFit] model identification: {}", e.what());
+            return {};
+        }
+    }
+    void Clear(unsigned actor)
+    {
+        const auto current = g_bindings.load();
+        if (!current || !current->contains(actor)) return;
+        auto next = std::make_shared<Bindings>(*current);
+        next->erase(actor);
+        g_bindings.store(std::move(next));
+    }
+    void ResetWorld()
+    {
+        g_bindings.store(nullptr);
+        g_studio = {};
+        ++g_fitRevision;
+        g_nextRemoval.reset();
+    }
+    bool Install()
+    {
+        try {
+            std::ifstream in(PluginPaths::Data() / "grip-library.json");
+            g_library = Json::parse(in);
+            if (g_library.at("schema") != 1 || g_library.at("fps") != kLibraryFps || g_library.at("first") != kGripFirstFrame)
+                throw std::runtime_error("invalid grip library");
+            g_defaults.clear();
+            for (const auto& j : g_library.at("matches")) g_defaults.push_back(ParseEntry(j));
+            ReadOverrides();
+            auto module = REX::W32::GetModuleHandleW(L"OSF Animation.dll");
+            auto fn =
+                module ? reinterpret_cast<OSF::API::RegisterClipPose>(REX::W32::GetProcAddress(module, "OSF_RegisterClipPoseV1")) : nullptr;
+            auto names = g_library.at("output").get<std::array<std::string, kOutputBones>>();
+            std::array<const char*, kOutputBones> pointers{};
+            for (size_t i = 0; i < names.size(); ++i) pointers[i] = names[i].c_str();
+            g_ready = fn && fn(kGripResource, pointers.data(), kOutputBones, SampleGrip);
+            if (g_ready && g_library.contains("equipReference")) {
+                // The arm bones, then the shell bone that carries the helmet.
+                std::array<const char*, kEquipBones> equipBones{};
+                std::copy_n(pointers.begin(), kArmBones, equipBones.begin());
+                equipBones.back() = pointers[kShellBone];
+                const bool lin =
+                    fn("OSF/SuitProtocol/Animations/helmet_held_to_head.af", equipBones.data(), kEquipBones, SampleEquip<EquipClip::Lin>);
+                const bool heller =
+                    fn("OSF/SuitProtocol/Animations/helmet_held_to_head_heller.af", equipBones.data(), kEquipBones, SampleEquip<EquipClip::Heller>);
+                REX::INFO("[HelmetGrip] equip playback Lin={} Heller={}", lin, heller);
+            }
+            REX::INFO("[HelmetGrip] shared playback {} ({} fitted profiles)", g_ready, g_defaults.size());
+            return g_ready;
+        } catch (const std::exception& e) {
+            REX::WARN("[HelmetGrip] {}", e.what());
+            return false;
+        }
+    }
+    bool Select(RE::Actor* actor, RE::TESObjectARMO* armor, bool removal)
+    {
+        if (!actor || !g_ready) return false;
+        try {
+            auto e = SelectEntry(actor, armor, removal);
+            if (!e.preset.empty()) {
+                Publish(actor->formID, e);
+                REX::INFO("[HelmetGrip] actor {:08X} using {}", actor->formID, e.preset);
+                return true;
+            }
+        } catch (const std::exception& e) {
+            REX::WARN("[HelmetGrip] selection: {}", e.what());
+        }
+        Clear(actor->formID);
         return false;
     }
-}
-bool Select(RE::Actor *actor, RE::TESObjectARMO *armor, bool removal)
-{
-    if (!actor || !ready)
-        return false;
-    try
+    FirstPersonGrip FirstPersonMotion(RE::Actor* actor, RE::TESObjectARMO* armor, bool removal)
     {
-        auto e = selectEntry(actor, armor, removal);
-        if (!e.preset.empty())
-        {
-            publish(actor->formID, e);
-            REX::INFO("[HelmetGrip] actor {:08X} using {}", actor->formID, e.preset);
-            return true;
-        }
+        if (!actor || actor->formID != kPlayerFormID || !g_library.contains("presets"))
+            throw std::runtime_error("player grip library unavailable");
+        auto entry = SelectEntry(actor, armor, removal);
+        // A separately fitted ground mesh can use the default hand preset.
+        if (entry.preset.empty()) entry.preset = "constellation-v1";
+        REX::INFO("[FirstPerson] player using grip {}", entry.preset);
+        auto key = GripKey(entry);
+        if (const auto it = g_motionCache.find(key); it != g_motionCache.end()) return { std::move(key), [motion = it->second] { return motion; } };
+        // The worker uses only copied profile data and the immutable installed library.
+        return { std::move(key), [preset = std::move(entry.preset), edit = entry.edit, female = entry.female] {
+                    return Prepare(g_library, preset, edit, female);
+                } };
     }
-    catch (const std::exception &e)
+    // Called only from the studio's verified game-thread drain. A different item requires
+    // a fresh preview so an equip event cannot accidentally export the previous helmet.
+    extern "C" __declspec(dllexport) void SuitProtocol_StudioGripV1(const char* payload, void (*reply)(const char*, void*),
+                                                                    void* context) noexcept
     {
-        REX::WARN("[HelmetGrip] selection: {}", e.what());
-    }
-    Clear(actor->formID);
-    return false;
-}
-FirstPersonGrip FirstPersonMotion(RE::Actor* actor, RE::TESObjectARMO* armor, bool removal)
-{
-    if (!actor || actor->formID != kPlayerFormID || !library.contains("presets"))
-        throw std::runtime_error("player grip library unavailable");
-    auto entry = selectEntry(actor, armor, removal);
-    // A separately fitted ground mesh can use the default hand preset.
-    if (entry.preset.empty()) entry.preset = "constellation-v1";
-    REX::INFO("[FirstPerson] player using grip {}", entry.preset);
-    auto key = gripKey(entry);
-    if (const auto it = cache.find(key); it != cache.end())
-        return {std::move(key), [motion = it->second] { return motion; }};
-    // The worker uses only copied profile data and the immutable installed library.
-    return {std::move(key), [preset = std::move(entry.preset), edit = entry.edit, female = entry.female] {
-        return Prepare(library, preset, edit, female);
-    }};
-}
-// Called only from the studio's verified game-thread drain. A different item requires
-// a fresh preview so an equip event cannot accidentally export the previous helmet.
-extern "C" __declspec(dllexport) void SuitProtocol_StudioGripV1(const char *payload,
-                                                                void (*reply)(const char *, void *),
-                                                                void *context) noexcept
-{
-    if (!reply)
-        return;
-    try
-    {
-        if (!ready)
-            throw std::runtime_error(
-                "Shared grip playback is unavailable. Check the Suit Protocol and OSF Animation builds.");
-        auto j = Json::parse(payload);
-        auto op = j.at("op").get<std::string>();
-        auto *a = RE::PlayerCharacter::GetSingleton();
-        auto *room = RE::TESForm::LookupByEditorID<RE::TESObjectCELL>(RE::BSFixedString("SPHelmetStudio"));
-        if (!a || !room || a->parentCell != room || room->GetFormID() != j.at("studio").get<unsigned>())
-            throw std::runtime_error("Load Helmet Studio first.");
-        auto* runtime = RuntimeService::Get().StudioPlayer();
-        if (!runtime) throw std::runtime_error("Player runtime is unavailable.");
-        if (op == "endEdit" || op == "clear")
-        {
-            if (op == "clear") {
-                Clear(kPlayerFormID);
-                nextRemoval.reset();
+        if (!reply) return;
+        try {
+            if (!g_ready) throw std::runtime_error("Shared grip playback is unavailable. Check the Suit Protocol and OSF Animation builds.");
+            auto j = Json::parse(payload);
+            auto op = j.at("op").get<std::string>();
+            auto* a = RE::PlayerCharacter::GetSingleton();
+            auto* room = RE::TESForm::LookupByEditorID<RE::TESObjectCELL>(RE::BSFixedString("SPHelmetStudio"));
+            if (!a || !room || a->parentCell != room || room->GetFormID() != j.at("studio").get<unsigned>())
+                throw std::runtime_error("Load Helmet Studio first.");
+            auto* runtime = RuntimeService::Get().StudioPlayer();
+            if (!runtime) throw std::runtime_error("Player runtime is unavailable.");
+            if (op == "endEdit" || op == "clear") {
+                if (op == "clear") {
+                    Clear(kPlayerFormID);
+                    g_nextRemoval.reset();
+                }
+                const bool hadDraft = g_studio.form != 0;
+                g_studio = {};
+                if (hadDraft) {
+                    ++g_fitRevision;
+                    runtime->RefreshStudioAlignment();
+                }
+                reply("{}", context);
+                return;
             }
-            const bool hadDraft = studio.form != 0;
-            studio = {};
-            if (hadDraft) {
-                ++fitRevision;
+            auto* armor = RuntimeService::Get().StudioHelmet();
+            if (!armor) throw std::runtime_error("Equip a helmet first.");
+            auto identity = Identify(a, armor);
+            if (identity.meshes.empty()) throw std::runtime_error("No third-person worn mesh on this helmet.");
+            if (op == "begin" || op == "reload") {
+                g_studio = {};
+                ++g_fitRevision;
+                if (op == "reload") ReadOverrides();
+                auto e = Resolve(std::move(identity));
+                if (e.preset.empty()) e.preset = "constellation-v1";
+                Publish(kPlayerFormID, e);
+                const auto starting = CarriedAlignment::FromFit(runtime->StudioCurrentFit());
+                g_studio = { armor->formID, std::move(e), room->formID, starting };
                 runtime->RefreshStudioAlignment();
+            } else if (g_studio.form != armor->formID || g_studio.selected.female != identity.female ||
+                       g_studio.selected.meshes != identity.meshes || g_studio.selected.ground != identity.ground)
+                throw std::runtime_error("Equipment changed. Start a fresh preview.");
+            Json result;
+            if (op == "set") {
+                auto candidate = g_studio.selected;
+                candidate.edit = ReadAdjustment(j.at("offsets"));
+                const auto& offsets = j.at("offsets");
+                if (offsets.contains("carriedAlignment")) {
+                    if (!runtime->StudioCanAlign())
+                        throw std::runtime_error("This helmet cannot supply a carried model for Automatic mode.");
+                    candidate.alignment = offsets.at("carriedAlignment").get<CarriedAlignment>();
+                } else candidate.alignment.reset();
+                if (j.contains("baseGrip")) candidate.preset = j.at("baseGrip").get<std::string>();
+                if (!g_library.at("presets").contains(candidate.preset)) throw std::runtime_error("Unknown base grip.");
+                Publish(kPlayerFormID, candidate);
+                const bool changed = candidate.alignment != g_studio.selected.alignment;
+                g_studio.selected = std::move(candidate);
+                if (changed) {
+                    ++g_fitRevision;
+                    runtime->RefreshStudioAlignment();
+                }
+            } else if (op == "play" || op == "carried") {
+                if (op == "carried" && !runtime->VisualSealed())
+                    throw std::runtime_error("Re-equip the helmet first, then inspect it in hand.");
+                g_nextRemoval = g_studio;
+                RuntimeService::Get().QueueRequest(Request{ .target = TargetFor(false), .kind = RequestKind::Manual });
+            } else if (op == "seal" || op == "hip") {
+                if (op == "hip" && !runtime->StudioHipAvailable())
+                    throw std::runtime_error("Enable Show helmet on hip in Suit Protocol settings.");
+                RuntimeService::Get().QueueRequest(
+                    Request{ .target = TargetFor(op == "seal"), .kind = RequestKind::Manual, .instant = true });
+            } else if (op == "export") result["path"] = Save(g_studio.selected, Identify(armor, !a->GetNPC()->IsFemale())).string();
+            else if (op != "begin" && op != "reload" && op != "state") throw std::runtime_error("Unknown studio action.");
+            result["profile"] = ProfileJson(g_studio.selected);
+            result["form"] = g_studio.form;
+            if (op == "begin" || op == "reload" || op == "state") {
+                result["presets"] = g_library.at("labels");
+                result["startingAlignment"] = g_studio.startingAlignment;
+                result["canAlign"] = runtime->StudioCanAlign();
+                result["automaticFit"] = runtime->EquippedHelmetFitted();
             }
-            reply("{}", context);
-            return;
+            result["name"] = armor->GetFullName() ? armor->GetFullName() : "Helmet";
+            if (op == "export") REX::INFO("[HelmetGripStudio] exported {}", result.at("path").get<std::string>());
+            reply(result.dump().c_str(), context);
+        } catch (const std::exception& e) {
+            Json error = { { "error", e.what() } };
+            REX::WARN("[HelmetGripStudio] {}", e.what());
+            reply(error.dump().c_str(), context);
         }
-        auto *armor = RuntimeService::Get().StudioHelmet();
-        if (!armor)
-            throw std::runtime_error("Equip a helmet first.");
-        auto identity = identify(a, armor);
-        if (identity.meshes.empty())
-            throw std::runtime_error("No third-person worn mesh on this helmet.");
-        if (op == "begin" || op == "reload")
-        {
-            studio = {};
-            ++fitRevision;
-            if (op == "reload")
-                readOverrides();
-            auto e = resolve(std::move(identity));
-            if (e.preset.empty())
-                e.preset = "constellation-v1";
-            publish(kPlayerFormID, e);
-            const auto starting = CarriedAlignment::FromFit(runtime->StudioCurrentFit());
-            studio = {armor->formID, std::move(e), room->formID, starting};
-            runtime->RefreshStudioAlignment();
-        }
-        else if (studio.form != armor->formID || studio.selected.female != identity.female || studio.selected.meshes != identity.meshes ||
-                 studio.selected.ground != identity.ground)
-            throw std::runtime_error("Equipment changed. Start a fresh preview.");
-        Json result;
-        if (op == "set")
-        {
-            auto candidate = studio.selected;
-            candidate.edit = ReadAdjustment(j.at("offsets"));
-            const auto& offsets = j.at("offsets");
-            if (offsets.contains("carriedAlignment")) {
-                if (!runtime->StudioCanAlign()) throw std::runtime_error("This helmet cannot supply a carried model for Automatic mode.");
-                candidate.alignment = offsets.at("carriedAlignment").get<CarriedAlignment>();
-            } else candidate.alignment.reset();
-            if (j.contains("baseGrip"))
-                candidate.preset = j.at("baseGrip").get<std::string>();
-            if (!library.at("presets").contains(candidate.preset))
-                throw std::runtime_error("Unknown base grip.");
-            publish(kPlayerFormID, candidate);
-            const bool changed = candidate.alignment != studio.selected.alignment;
-            studio.selected = std::move(candidate);
-            if (changed) {
-                ++fitRevision;
-                runtime->RefreshStudioAlignment();
-            }
-        }
-        else if (op == "play" || op == "carried")
-        {
-            if (op == "carried" && !runtime->VisualSealed())
-                throw std::runtime_error("Re-equip the helmet first, then inspect it in hand.");
-            nextRemoval = studio;
-            RuntimeService::Get().QueueRequest(Request{.target = TargetFor(false), .kind = RequestKind::Manual});
-        }
-        else if (op == "seal" || op == "hip")
-        {
-            if (op == "hip" && !runtime->StudioHipAvailable())
-                throw std::runtime_error("Enable Show helmet on hip in Suit Protocol settings.");
-            RuntimeService::Get().QueueRequest(
-                Request{.target = TargetFor(op == "seal"), .kind = RequestKind::Manual, .instant = true});
-        }
-        else if (op == "export")
-            result["path"] = save(studio.selected, identify(armor, !a->GetNPC()->IsFemale())).string();
-        else if (op != "begin" && op != "reload" && op != "state")
-            throw std::runtime_error("Unknown studio action.");
-        result["profile"] = profile(studio.selected);
-        result["form"] = studio.form;
-        if (op == "begin" || op == "reload" || op == "state")
-        {
-            result["presets"] = library.at("labels");
-            result["startingAlignment"] = studio.startingAlignment;
-            result["canAlign"] = runtime->StudioCanAlign();
-            result["automaticFit"] = runtime->EquippedHelmetFitted();
-        }
-        result["name"] = armor->GetFullName() ? armor->GetFullName() : "Helmet";
-        if (op == "export")
-            REX::INFO("[HelmetGripStudio] exported {}", result.at("path").get<std::string>());
-        reply(result.dump().c_str(), context);
     }
-    catch (const std::exception &e)
-    {
-        Json error = {{"error", e.what()}};
-        REX::WARN("[HelmetGripStudio] {}", e.what());
-        reply(error.dump().c_str(), context);
-    }
-}
 } // namespace SuitProtocol::Grip

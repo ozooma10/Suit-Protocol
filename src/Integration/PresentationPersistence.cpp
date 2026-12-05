@@ -29,8 +29,13 @@ namespace SuitProtocol::PresentationPersistence
                 if (!writer->OpenRecord(writer, kCompanion, 3) || !writer->WriteRecordData(writer, companion, sizeof(companion))) return 0;
             }
             return 1;
+        } catch (const std::exception& e) {
+            REX::ERROR("[Persistence] could not save presentation state: {}", e.what());
+            return 0;
+        } catch (...) {
+            REX::ERROR("[Persistence] could not save presentation state");
+            return 0;
         }
-        catch (...) { return 0; }
 
         std::uint8_t Load(void*, OSFRecordReaderV1* reader) noexcept try
         {
@@ -58,8 +63,13 @@ namespace SuitProtocol::PresentationPersistence
             }
             Loaded(std::move(saved));
             return 1;
+        } catch (const std::exception& e) {
+            REX::ERROR("[Persistence] could not load presentation state: {}", e.what());
+            return 0;
+        } catch (...) {
+            REX::ERROR("[Persistence] could not load presentation state");
+            return 0;
         }
-        catch (...) { return 0; }
     }
 
     bool Register()
