@@ -1,7 +1,7 @@
 # Companion helmet support
 
 Automatic enrollment uses an independent actor runtime and protocol.
-Both helmet control modes enroll each active human follower with a fitted helmet
+Both helmet control modes enroll each active human follower with a standalone helmet
 when **Animate companion** is enabled (default). The companion uses its own native breathable/hazard
 conditions, independently of the player's preference and environment overrides.
 
@@ -48,8 +48,8 @@ requires fresh live checks; see [current status](IMPLEMENTATION_STATUS.md).
 - Waiting, dismissal and disabling the setting release
   automatic ownership. Other followers can enroll while an unloaded actor awaits cleanup.
   Explicit manual diagnostic bindings remain available and retain their kind.
-- Enrollment requires loaded 3D, a living `HumanRace` reference and a fitted
-  helmet. Unloaded arrivals retry; unsupported equipment waits for an equipment
+- Enrollment requires loaded 3D, a living `HumanRace` reference and a
+  carriable standalone helmet; an unfitted one animates without model correction. Unloaded arrivals retry; unsupported equipment waits for an equipment
   or roster change. External presentation changes and explicit release suppress
   immediate reacquisition until equipment, roster or mode/setting changes.
 - In Manual mode, the enrolled follower starts with the player's helmet state

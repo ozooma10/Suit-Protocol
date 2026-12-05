@@ -79,7 +79,8 @@ any of these hold:
   with the helmet already held, but motion does not start inside it);
 - the actor is seated, in furniture, or in a scripted scene;
 - another OSF scene owns the actor;
-- the helmet form has no fitted profile and no broad fitting result.
+- the helmet cannot be carried: an excluded fit, a profile veto, or an
+  integrated suit. Unfitted standalone helmets animate without model correction.
 
 Activating a load door holds an already pending removal through departure;
 door fades also suspend automatic motion and its timeout. Keep the committed
@@ -100,7 +101,7 @@ same breathable cell are staggered by two seconds. See
 
 ## First person
 
-Fitted standalone helmets use first-person removal and equip idles on
+Standalone helmets use first-person removal and equip idles on
 Starfield's stock graph. Removal commits when the hands take the
 helmet. Equipping hides the hip copy at pickup and commits the worn helmet
 when the rim passes the eyes. Switching to third person during the lift

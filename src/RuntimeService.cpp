@@ -673,7 +673,7 @@ namespace SuitProtocol
         }
         auto session = std::make_unique<CompanionSession>(m_settings, m_variation, actor, automatic);
         if (!session->Initialize(restoring)) {
-            REX::WARN("[Companion] {:08X} binding rejected; requires loaded 3D and a fitted helmet", actorID);
+            REX::WARN("[Companion] {:08X} binding rejected; requires loaded 3D and a carriable standalone helmet", actorID);
             if (automatic && !restoring) m_suppressedCompanions.insert(actorID);
             return;
         }

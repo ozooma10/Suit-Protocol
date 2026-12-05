@@ -15,7 +15,7 @@ namespace SuitProtocol
     {
         if (!m_runtime.Initialize()) return false;
         // Restore already-owned values even if equipment changed in the save.
-        if (!restoring && (!m_runtime.ActorLoaded() || !m_runtime.EquippedHelmetFitted())) return false;
+        if (!restoring && (!m_runtime.ActorLoaded() || !m_runtime.EquippedHelmetCarriable())) return false;
         if (!PresentationPersistence::BindCompanion(ActorFormID(), m_automatic)) return false;
         REX::INFO("[Companion {:08X}] {} {} session", ActorFormID(), restoring ? "restored" : "bound",
             m_automatic ? "automatic follower" : "explicit manual");
@@ -56,7 +56,7 @@ namespace SuitProtocol
         m_policyIdentity = identity;
         if (!m_runtime.VanillaSealed()) return;
         auto* actor = frame.Actor();
-        if ((actor->IsDead() || !m_runtime.EquippedHelmetFitted()) && !m_cleanup.Requested())
+        if ((actor->IsDead() || !m_runtime.EquippedHelmetCarriable()) && !m_cleanup.Requested())
             RequestRelease(CompanionReleaseReason::PresentationConflict);
         if (!m_runtime.CompanionPresentationAllowed() && !m_cleanup.Requested()) {
             REX::WARN("[Companion {:08X}] releasing: suit unavailable, hidden by native policy, or externally changed", ActorFormID());
@@ -154,7 +154,7 @@ namespace SuitProtocol
     void CompanionSession::RequestState(bool sealed)
     {
         if (m_cleanup.Requested() || m_needsReconcile || m_runtime.IsLoading() ||
-            !m_runtime.ActorLoaded() || !m_runtime.EquippedHelmetFitted()) {
+            !m_runtime.ActorLoaded() || !m_runtime.EquippedHelmetCarriable()) {
             REX::WARN("[Companion {:08X}] request rejected: session not ready", ActorFormID());
             return;
         }

@@ -29,7 +29,9 @@ def idle_metadata(editor_id, filename, frames, stop):
                        ("rampout", "6"), ("compression", "3")):
         ET.SubElement(root, key).text = value
     flags = ET.SubElement(root, "flags")
-    ET.SubElement(flags, "flag").text = "Motion Driven" if stop else "Animation Driven"
+    # Animation Driven would take the player's heading from the clip's empty
+    # root track and lock the first-person view's yaw for the whole motion.
+    ET.SubElement(flags, "flag").text = "Motion Driven"
     variables = ET.SubElement(root, "variables")
     names = ["bNoRightHandIK", "bNoLeftHandIK"]
     if not stop:

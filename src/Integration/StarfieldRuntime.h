@@ -93,9 +93,11 @@ namespace SuitProtocol
         bool HasEquippedHelmet() const { return ResolveEquippedHelmet(); }
         bool HelmetPresentationExcluded() const override { return ResolveEquippedHelmet() && m_equippedStarbornSuit; }
         std::uint32_t EquippedHelmetForm() const;
-        // Automatic motion plays only for helmets with a fitted profile.
+        // A measured or authored fit. Diagnostics only; animation does not require one.
         bool EquippedHelmetFitted() const;
-        bool StudioCanAlign() const;
+        // A standalone helmet whose ground model can be carried, fitted or not.
+        // The player and companions animate any such helmet; an unfitted one gets no model correction.
+        bool EquippedHelmetCarriable() const;
         bool StudioHipAvailable() const { return m_settings.helmetProxyEnabled && m_sceneGraphProxySupported; }
         const HelmetModelFit* StudioCurrentFit() const { return ResolveEquippedModelFit(); }
         void RefreshStudioAlignment();

@@ -92,8 +92,9 @@ namespace SuitProtocol
         Furniture,
         ScriptedScene,
         ExternalScene,
-        // The equipped helmet has no fitted profile. Waiting cannot fix that, so
-        // the request falls back to the vanilla instant swap immediately.
+        // The equipped helmet cannot be carried (excluded, vetoed by its profile,
+        // or not a standalone helmet). Waiting cannot fix that, so the request
+        // falls back to the vanilla instant swap immediately.
         NoFittedProfile,
         Count
     };

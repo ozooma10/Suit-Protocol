@@ -441,7 +441,7 @@ namespace SuitProtocol::Grip
                 candidate.edit = ReadAdjustment(j.at("offsets"));
                 const auto& offsets = j.at("offsets");
                 if (offsets.contains("carriedAlignment")) {
-                    if (!runtime->StudioCanAlign())
+                    if (!runtime->EquippedHelmetCarriable())
                         throw std::runtime_error("This helmet cannot supply a carried model for Automatic mode.");
                     candidate.alignment = offsets.at("carriedAlignment").get<CarriedAlignment>();
                 } else candidate.alignment.reset();
@@ -471,7 +471,7 @@ namespace SuitProtocol::Grip
             if (op == "begin" || op == "reload" || op == "state") {
                 result["presets"] = g_library.at("labels");
                 result["startingAlignment"] = g_studio.startingAlignment;
-                result["canAlign"] = runtime->StudioCanAlign();
+                result["canAlign"] = runtime->EquippedHelmetCarriable();
                 result["automaticFit"] = runtime->EquippedHelmetFitted();
             }
             result["name"] = armor->GetFullName() ? armor->GetFullName() : "Helmet";

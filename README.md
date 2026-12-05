@@ -78,7 +78,8 @@ preference, including across save/load.
 - The 19 native ground/worn model pairs cover 49 surveyed base-game armor records.
   The shipped fit catalog adds nine reviewed pairs, including Mark I and helmets from official add-ons.
   Automatic mode resolves the worn meshes for the actor’s body before selecting a fit.
-  Explicit `profiles.json` entries can also provide fitted placement. Other helmets use the vanilla instant swap.
+  Explicit `profiles.json` entries can also provide fitted placement. Other standalone helmets still animate,
+  with the default grip and no model correction. Excluded helmets and integrated suits use the vanilla instant swap.
 - The **Toggle helmet** hotkey is still an override. It countermands motion in
   progress, and your choice holds until vanilla makes a new decision after an
   area change. **Hold helmet briefly** remains a screenshot gesture.
@@ -102,9 +103,9 @@ weapon draw, loading, equipment changes and release end the held pose normally.
 
 ## First-person helmet animations
 
-Enable `SuitProtocolFirstPerson.esm` in your MO2 profile. Equip a fitted
-standalone helmet, switch to first person, and stand
-still and upright with your weapon holstered. In breathable air, use **Toggle
+Enable `SuitProtocolFirstPerson.esm` in your MO2 profile. Equip a
+standalone helmet, switch to first person, and holster your weapon. You can
+keep walking, sneaking and looking around while it plays. In breathable air, use **Toggle
 helmet** in Manual mode to take the helmet off or put it back on. Removing it
 takes about four seconds and putting it on takes about five. Toggle again to
 cancel or reverse the motion. Automatic mode uses the same animations when an

@@ -7,7 +7,7 @@ float Function PlaybackElapsed(int token) Global Native
 Function ReportPhase(int token, int phase) Global Native
 
 bool Function Ready(Actor p, Cell origin, int token) Global
-    return PlaybackState(token) == 1 && p.GetParentCell() == origin && p.GetAnimationVariableBool("bIsFirstPerson") && p.GetSitState() == 0 && !p.IsWeaponDrawn() && !p.IsSneaking() && p.GetAnimationVariableFloat("Speed") < 0.05
+    return PlaybackState(token) == 1 && p.GetParentCell() == origin && p.GetAnimationVariableBool("bIsFirstPerson") && p.GetSitState() == 0 && !p.IsWeaponDrawn()
 EndFunction
 
 bool Function WaitForMark(Actor p, Cell origin, int token, int frame) Global
@@ -25,7 +25,7 @@ bool Function WaitForMark(Actor p, Cell origin, int token, int frame) Global
         endif
         Utility.Wait(remaining)
     endwhile
-    Debug.Trace("[SPFirstPerson] interrupted state=" + PlaybackState(token) + " firstPerson=" + p.GetAnimationVariableBool("bIsFirstPerson") + " speed=" + p.GetAnimationVariableFloat("Speed"))
+    Debug.Trace("[SPFirstPerson] interrupted state=" + PlaybackState(token) + " firstPerson=" + p.GetAnimationVariableBool("bIsFirstPerson") + " weapon=" + p.IsWeaponDrawn() + " sitState=" + p.GetSitState())
     return false
 EndFunction
 

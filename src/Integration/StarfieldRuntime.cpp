@@ -409,7 +409,7 @@ namespace SuitProtocol
     std::int32_t StarfieldRuntime::StartTransition(const Request& request)
     {
         const bool equip = IsSealed(request.target);
-        if (!m_actor && !request.fromHelmetHold && FirstPersonHelmet::Available(equip) && EquippedHelmetFitted() &&
+        if (!m_actor && !request.fromHelmetHold && FirstPersonHelmet::Available(equip) && EquippedHelmetCarriable() &&
             FirstPersonHelmet::HasModelSlot(*ResolveStandaloneHelmet())) {
             const auto alignment = AlignHelmetPlacement(ProxyAttachment{}, ResolveEquippedModelFit());
             return FirstPersonHelmet::Start(equip, ResolveStandaloneHelmet(), m_equippedHelmetInstance.get(),
@@ -767,7 +767,7 @@ namespace SuitProtocol
         return m_equippedStarbornSuit || m_equippedSuitContainer ? nullptr : helmet;
     }
 
-    bool StarfieldRuntime::StudioCanAlign() const
+    bool StarfieldRuntime::EquippedHelmetCarriable() const
     {
         const auto* helmet = ResolveStandaloneHelmet();
         if (!helmet || !ResolveProfile(helmet->formID).SupportsProxy()) return false;

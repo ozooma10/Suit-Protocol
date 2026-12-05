@@ -60,11 +60,9 @@ try {
             $cycleOffset = (Get-LogMark $log)
             if ($Automatic) { Command 'player.setav 000B120B 1' }
             else { Command 'cgf "SuitProtocolNative.ToggleManual"' }
-            if ($fitted -or -not $Automatic) {
-                Start-Sleep -Milliseconds 2200
-                $result.lift = Invoke-Input 'capture' @('--path',(Join-Path $script:Run.path ($name+'-lift.png')),'--frames','3','--interval-ms','300','--timeout-ms','12000')
-                if (-not $result.lift.completed) { throw 'Removal capture incomplete.' }
-            }
+            Start-Sleep -Milliseconds 2200
+            $result.lift = Invoke-Input 'capture' @('--path',(Join-Path $script:Run.path ($name+'-lift.png')),'--frames','3','--interval-ms','300','--timeout-ms','12000')
+            if (-not $result.lift.completed) { throw 'Removal capture incomplete.' }
             $result.unsealed = Endpoint 'UNSEALED'
             if ($Automatic -and $result.unsealed -notmatch 'vanillaHidePreferenceAV=1\.000 ') {
                 throw 'Automatic stimulus did not settle at preference 1; do not accept its rendered result.'
@@ -93,11 +91,9 @@ try {
             Command ('player.setangle z ' + $FrontAngle)
             if ($Automatic) { Command 'player.setav 000B120B 0' }
             else { Command 'cgf "SuitProtocolNative.ToggleManual"' }
-            if ($fitted -or -not $Automatic) {
-                Start-Sleep -Milliseconds 2600
-                $result.seat = Invoke-Input 'capture' @('--path',(Join-Path $script:Run.path ($name+'-seat.png')),'--frames','3','--interval-ms','300','--timeout-ms','12000')
-                if (-not $result.seat.completed) { throw 'Equip capture incomplete.' }
-            }
+            Start-Sleep -Milliseconds 2600
+            $result.seat = Invoke-Input 'capture' @('--path',(Join-Path $script:Run.path ($name+'-seat.png')),'--frames','3','--interval-ms','300','--timeout-ms','12000')
+            if (-not $result.seat.completed) { throw 'Equip capture incomplete.' }
             $result.sealed = Endpoint 'SEALED'
             $cycle = (Since $cycleOffset -Lines) -join "`n"
             $lines = @(Since $offset -Lines)
@@ -111,10 +107,8 @@ try {
                     $cycle -notmatch 'stowed_to_head' -or $cycle -notmatch ('\[HelmetFit\] scene .* applied ' + $case.fit)) { throw 'Fitted cycle or appearance application missing.' }
             } elseif ($result.appearanceCalls -ne 0 -or $cycle -match '\[HelmetFit\] scene') { throw 'Female guard unexpectedly bypassed.' }
             if ($fitted) { $result.behavior = "verified-$Sex-fitted-animation" }
-            elseif ($Automatic -and $Sex -eq 'female') {
-                if ($result.sceneStarts -ne 0 -or $result.unsealed -notmatch 'NO_FITTED_PROFILE.*fitted=false') { throw 'Expected unsupported female fallback missing.' }
-                $result.behavior = 'unsupported-female-instant-fallback'
-            } elseif ($Sex -eq 'female') {
+            elseif ($Sex -eq 'female') {
+                # Unfitted helmets animate without model correction in both modes.
                 if ($result.sceneStarts -ne 2) { throw 'Expected both uncorrected removal/equip scenes.' }
                 $result.behavior = 'uncorrected-animation'
             }

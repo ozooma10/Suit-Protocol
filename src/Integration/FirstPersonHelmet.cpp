@@ -146,18 +146,13 @@ namespace SuitProtocol::FirstPersonHelmet
             REX::INFO("[FirstPerson] handle={} VM phase={}", handle, phase);
         }
 
-        bool Standing(RE::Actor* player)
+        bool Seated(RE::Actor* player)
         {
-            static const std::array checks{ RE::Script::LocateScriptCommand("IsSneaking"),
-                RE::Script::LocateScriptCommand("GetSitting") };
+            static const auto* check = RE::Script::LocateScriptCommand("GetSitting");
             RE::ConditionCheckParams params{};
             params.actionRef.reset(player);
-            for (const auto* check : checks) {
-                float value{};
-                if (!check || !check->conditionFunction || !check->conditionFunction(params, nullptr, nullptr, value) || value != 0)
-                    return false;
-            }
-            return true;
+            float value{};
+            return !check || !check->conditionFunction || !check->conditionFunction(params, nullptr, nullptr, value) || value != 0;
         }
 
         std::expected<void, std::string_view> StartPreparedIdle()
@@ -167,15 +162,18 @@ namespace SuitProtocol::FirstPersonHelmet
                 g_run.equip ? "SPConstellationEquip1P" : "SPConstellationRemove1P"));
             static const RE::BSFixedString stopName("SPConstellationStop1P");
             auto* stop = RE::TESForm::LookupByEditorID<RE::TESIdleForm>(stopName);
-            static const RE::BSFixedString firstPerson("bIsFirstPerson"), active("AnimObjActive"), speed("Speed");
+            static const RE::BSFixedString firstPerson("bIsFirstPerson"), active("AnimObjActive");
             bool inView{}, busy{};
-            float movement{};
-            if (!idle || !stop || !player || !player->currentProcess || !player->parentCell ||
-                player->parentCell->formID != g_run.cell || g_hand.root != FirstPersonRoot() ||
-                !player->GetGraphVariableImplBool(firstPerson, inView) || !inView ||
-                !player->GetGraphVariableImplBool(active, busy) || busy || !Standing(player) ||
-                !player->GetGraphVariableImplFloat(speed, movement) || !(movement < 0.05F))
-                return std::unexpected("first-person idle prerequisites failed");
+            // Walking and sneaking are allowed: the idle is Motion Driven and only poses the arms.
+            if (!idle || !stop) return std::unexpected("first-person idle forms unavailable");
+            if (!player || !player->currentProcess || !player->parentCell) return std::unexpected("player not ready");
+            if (player->parentCell->formID != g_run.cell) return std::unexpected("player changed cell");
+            if (g_hand.root != FirstPersonRoot()) return std::unexpected("first-person skeleton was replaced");
+            if (!player->GetGraphVariableImplBool(firstPerson, inView) || !inView)
+                return std::unexpected("animation graph is not in first person");
+            if (!player->GetGraphVariableImplBool(active, busy) || busy)
+                return std::unexpected("an animation object is still active (AnimObjActive)");
+            if (Seated(player)) return std::unexpected("player is seated");
             // The frame's availability check covers weapon, furniture and menu state.
             const auto start = Clock::now();
             if (!RE::ActorUtils::PlayIdle(player, idle))

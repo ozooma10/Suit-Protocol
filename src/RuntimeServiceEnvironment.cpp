@@ -223,14 +223,15 @@ namespace SuitProtocol
         m_doorTransit.Reset();
     }
 
-    // Every reason automatic motion should wait, in DESIGN.md order. An
-    // unfitted helmet comes first: waiting cannot fix it, so the protocol
-    // yields to the instant swap at once.
+    // Every reason automatic motion should wait, in DESIGN.md order. A helmet
+    // that cannot be carried comes first: waiting cannot fix it, so the protocol
+    // yields to the instant swap at once. Unfitted helmets still animate, as
+    // manual toggles do.
     DeferralReason RuntimeService::ReadAutomaticDeferral(std::optional<InterruptReason> blocker, double nowSeconds)
     {
         if (m_doorTransit.Waiting(m_evidence.Identity().cellFormID, nowSeconds)) return DeferralReason::Loading;
         if (blocker == InterruptReason::Loading) return DeferralReason::Loading;
-        if (!m_runtime->EquippedHelmetFitted()) return DeferralReason::NoFittedProfile;
+        if (!m_runtime->EquippedHelmetCarriable()) return DeferralReason::NoFittedProfile;
         return AutomaticDeferral(blocker, m_activity, m_motion, *m_runtime, nowSeconds);
     }
 

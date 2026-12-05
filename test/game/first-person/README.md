@@ -2,12 +2,16 @@
 
 Suit Protocol plays a dedicated idle in each direction when the
 standing player toggles a fitted standalone helmet in first person. Both idles target
-`Human_1stPersonRoot.agx` using `DynamicIdle` and require a stationary player
-with a holstered weapon. The armor stays equipped throughout.
+`Human_1stPersonRoot.agx` using `DynamicIdle` and require a holstered weapon.
+The player may walk, sneak and look around while they play. Any standalone
+helmet whose ground model can be carried plays them; an unfitted one uses the
+default Constellation grip with no model correction. The armor stays equipped
+throughout.
 
 The builder reads the shipped Lin equip, the calibrated Constellation removal
 and the hip stow motion. It bakes them at 30 fps onto the stock
-first-person arm hierarchy. The camera stays under player control. Both
+first-person arm hierarchy. The idles are `Motion Driven`, so the camera
+stays under player control; `Animation Driven` would lock its yaw. Both
 arms and the hand prop follow the same head-relative transform, with a pitch
 around the shoulder line during the overhead lift. That preserves the
 finger grip as the helmet approaches the first-person camera. During the
