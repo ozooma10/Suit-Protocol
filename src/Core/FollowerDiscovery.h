@@ -8,6 +8,7 @@
 #include <optional>
 #include <utility>
 #include <vector>
+#include "Core/Types.h"
 
 namespace SuitProtocol
 {
@@ -156,7 +157,7 @@ namespace SuitProtocol
         }
         void Observe(FollowerSnapshot snapshot, double now)
         {
-            if (snapshot && (snapshot->contains(0) || snapshot->contains(0x14))) snapshot.reset();
+            if (snapshot && (snapshot->contains(0) || snapshot->contains(kPlayerFormID))) snapshot.reset();
             m_members = std::move(snapshot);
             m_observedAt = now;
         }

@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <map>
 #include <utility>
+#include "Core/Types.h"
 
 namespace SuitProtocol
 {
@@ -11,7 +12,7 @@ namespace SuitProtocol
     class PresentationState
     {
     public:
-        static constexpr std::uint32_t kPlayer = 0x14;
+        static constexpr std::uint32_t kPlayer = kPlayerFormID;
         static constexpr std::uint32_t kPlayerMask = 0x3F;
         static constexpr std::uint32_t kCompanionMask = 0x1FF;
         struct Companion

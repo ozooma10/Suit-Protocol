@@ -5,7 +5,6 @@
 #include "Integration/RuntimeServiceTestHooks.h"
 #include "Core/HelmetScenes.h"
 #include "Integration/PapyrusDispatch.h"
-#include "Integration/CockpitExit.h"
 #include "Integration/PresentationPersistence.h"
 #include "Integration/HelmetAppearance.h"
 #include "Integration/HelmetModelSelection.h"
@@ -19,6 +18,7 @@
 #include "Util/SceneGraphRead.h"
 
 #include <bit>
+#include "Core/Types.h"
 
 namespace SuitProtocol
 {
@@ -30,91 +30,63 @@ namespace SuitProtocol
         constexpr RE::TESFormID kForceHideHelmetActorValueFormID = 0x000B120D;
         constexpr RE::TESFormID kHelmetHideConditionFormID = 0x000B1208;
         constexpr RE::TESFormID kBreathableAtmosphereConditionFormID = 0x0020E1D9;
+        // Companion suit presentation (NPC show-suit preference and settlement suppression).
+        constexpr RE::TESFormID kShowSuitActorValueFormID = 0x000A73F8;
+        constexpr RE::TESFormID kForceHideSuitActorValueFormID = 0x000B120E;
+        constexpr RE::TESFormID kSuitCosmeticConditionFormID = 0x000E55E4;
+        constexpr RE::TESFormID kHelmetWornSuitConditionFormID = 0x000BEA53;
+        constexpr RE::TESFormID kArmorTypeSpacesuitHelmetFormID = 0x0023C7C1;
+        constexpr RE::TESFormID kArmorTypeSpacesuitBodyFormID = 0x0023C7C0;
+        constexpr RE::TESFormID kManufacturerStarbornFormID = 0x0035545C;
+        // The non-playable Starborn suit without ManufacturerStarborn.
+        constexpr RE::TESFormID kUnbrandedStarbornSuitFormID = 0x0022856E;
+        constexpr RE::TESFormID kAirlockInsideActorsKeywordFormID = 0x00046614; // SQ_Airlock InsideActors alias keyword.
         constexpr std::uint32_t kHelmetSlotMask = 1U << (36U - 30U); // Biped slot 36.
-        // Starfield 1.16.244: RVA 0x00B4E650. Recovered from the registered
-        // Papyrus GetCurrentLocation native and verified against versionlib.
-        constexpr std::uint64_t kGetCurrentLocationID{ 63412 };
         // Hidden-stow scale: sub-pixel at any distance, but far enough from
         // zero that nothing in the engine divides by a degenerate scale.
         constexpr float kStashedProxyScale = 0.0001F;
-
-        // ActorValueOwner::GetActorValue (vslot 1) on 1.16.244, RVA 0x19776F0.
-        // For a cached actor value, which includes the render-only hide value,
-        // its fast path reads this chain without a lock:
-        //   info+0x15C bit 4 = cached; info+0x168 = int32 slot (negative: none);
-        //   owner+0x1B8 -> +0x58 -> +0x40 -> { float value; u8 dirty; }[slot].
-        // An equipment change on a worker thread can rebuild that cache while
-        // the frame drain reads it. The 2026-10-16 crash faulted at
-        // Starfield.exe+197775F on the entry array during a helmet+weapon equip.
-        // The same reads go through SEH here; a fault keeps the last state.
-        constexpr std::uintptr_t kGetActorValueRVA = 0x19776F0;
-        constexpr std::uintptr_t kActorValueInfoFlags = 0x15C;
-        constexpr std::uint32_t kActorValueCachedFlag = 1U << 4;
-        constexpr std::uintptr_t kActorValueInfoCacheSlot = 0x168;
-        constexpr std::uintptr_t kOwnerCacheHolder = 0x1B8;
-        constexpr std::uintptr_t kHolderCache = 0x58;
-        constexpr std::uintptr_t kCacheEntries = 0x40;
-        constexpr std::uintptr_t kCacheEntrySize = 8;
-        constexpr std::uintptr_t kCacheEntryDirty = 4;
 
         // 1.16.244 ARMA loader MOD2/MOD3 -> this+0x90/0xB8. Header comments
         // still say 0x88; the compiled layout includes the corrected TESObject base.
         static_assert(offsetof(RE::TESObjectARMA, bipedModel) == 0x90);
 
-        // 1.16.244 TESCondition evaluator, RVA E467CF, follows item+8.
-        // CommonLib's incomplete TESConditionItem declares next at +0.
         RE::TESConditionItem* NextCondition(const RE::TESConditionItem* item)
         {
-            std::uintptr_t next{};
-            return item && Read::Pointer(reinterpret_cast<std::uintptr_t>(item) + 8, next) ? reinterpret_cast<RE::TESConditionItem*>(next) : nullptr;
+            return item ? item->next : nullptr;
         }
-
-        bool MatchesCondition(const RE::TESConditionItem* item, std::uint16_t function, RE::TESFormID argument, float comparison = 0.0F)
-        {
-            const auto address = reinterpret_cast<std::uintptr_t>(item);
-            std::uint32_t functionID{}, flags{}, comparisonBits{};
-            std::uintptr_t parameter{};
-            return item && Read::U32(address + 0x20, functionID) && (functionID & 0xFFFF) == function &&
-                Read::U32(address + 0x10, comparisonBits) && comparisonBits == std::bit_cast<std::uint32_t>(comparison) &&
-                Read::U32(address + 0x38, flags) && (flags & 0xFFFF) == 0 && Read::Pointer(address + 0x28, parameter) &&
-                parameter == reinterpret_cast<std::uintptr_t>(RE::TESForm::LookupByID(argument));
-        }
-
-        // The native evaluator copies through params+68 (RVA E478E1).
-        // CommonLib's 0x68 declaration omits the final eight bytes. All extra
-        // forms/count/flags are zero here; keep its owning reference members.
-        struct ConditionContext244
-        {
-            RE::ConditionCheckParams params{};
-            std::uint64_t tail{};
-        };
-        static_assert(sizeof(ConditionContext244) == 0x70);
 
         bool EvaluateFor(RE::TESConditionItem& item, RE::TESObjectREFR* actor)
         {
             FrameProfiler::TestScope scope{ PerfZone::ConditionEvaluation };
-            ConditionContext244 context;
-            context.params.actionRef.reset(actor);
-            return item.IsTrue(context.params);
+            RE::ConditionCheckParams params{};
+            params.actionRef.reset(actor);
+            return item.IsTrue(params);
         }
 
         // Fault: the cache was being rebuilt. Miss: not cached or dirty, so the
         // engine recomputes it exactly as vanilla's own callers do.
         enum class CacheRead { Hit, Miss, Fault };
 
-        CacheRead ReadCachedActorValue(std::uintptr_t owner, std::uintptr_t info, float& value)
+        // Mirrors the lock-free fast path of ActorValueOwner::GetActorValue
+        // (ID 101589) for cached values, which include the render-only hide
+        // value. An equipment change on a worker thread can rebuild the cache
+        // while the frame drain reads it: the 2026-10-16 crash faulted at
+        // Starfield.exe+197775F on the entry array during a helmet+weapon
+        // equip. The cache reads go through SEH; a fault keeps the last state.
+        CacheRead ReadCachedActorValue(const RE::Actor& actor, const RE::ActorValueInfo& info, float& value)
         {
-            std::uint32_t flags{}, slot{}, bits{}, dirty{};
-            std::uintptr_t holder{}, cache{}, entries{};
-            if (!Read::U32(info + kActorValueInfoFlags, flags) || !Read::U32(info + kActorValueInfoCacheSlot, slot) ||
-                !Read::Pointer(owner + kOwnerCacheHolder, holder)) return CacheRead::Fault;
-            const auto index = static_cast<std::int32_t>(slot);
-            if (!(flags & kActorValueCachedFlag) || !holder || index < 0) return CacheRead::Miss;
-            if (!Read::Pointer(holder + kHolderCache, cache)) return CacheRead::Fault;
+            using Cache = RE::ActorValueCache;
+            if (!(info.cacheFlags & RE::ActorValueInfo::kValueCached) || info.valueCacheIndex < 0) return CacheRead::Miss;
+            const auto process = reinterpret_cast<std::uintptr_t>(actor.currentProcess);
+            if (!process) return CacheRead::Miss;
+            std::uintptr_t cache{}, entries{};
+            std::uint32_t bits{}, dirty{};
+            if (!Read::Pointer(process + offsetof(RE::AIProcess, actorValueCache), cache)) return CacheRead::Fault;
             if (!cache) return CacheRead::Miss;
-            const auto entry = static_cast<std::uintptr_t>(index) * kCacheEntrySize;
-            if (!Read::Pointer(cache + kCacheEntries, entries) || !entries || !Read::U32(entries + entry, bits) ||
-                !Read::U32(entries + entry + kCacheEntryDirty, dirty)) return CacheRead::Fault;
+            const auto entry = static_cast<std::uintptr_t>(info.valueCacheIndex) * sizeof(Cache::Entry);
+            if (!Read::Pointer(cache + offsetof(Cache, entries), entries) || !entries ||
+                !Read::U32(entries + entry + offsetof(Cache::Entry, value), bits) ||
+                !Read::U32(entries + entry + offsetof(Cache::Entry, dirty), dirty)) return CacheRead::Fault;
             if (dirty & 0xFF) return CacheRead::Miss;
             value = std::bit_cast<float>(bits);
             // A rebuilt array can briefly hold anything; the hide value is only ever 0 or 1.
@@ -148,15 +120,11 @@ namespace SuitProtocol
 
         const char* SealedName(bool sealed) { return sealed ? "SEALED" : "UNSEALED"; }
 
+        // The engine accessor, not PlayerCharacter's declared location member,
+        // which overlaps unrelated runtime data in the current layout.
         RE::BGSLocation* ResolveCurrentLocation(RE::TESObjectREFR* reference)
         {
-            if (!reference) return nullptr;
-            // The current CommonLibSF PlayerCharacter layout places its declared
-            // location member over unrelated runtime data. Calling the engine
-            // accessor avoids interpreting that data as a BGSLocation pointer.
-            using func_t = decltype(&RE::TESObjectREFR::GetCurrentLocation);
-            static REL::Relocation<func_t> func{ REL::ID(kGetCurrentLocationID) };
-            return func(reference);
+            return reference ? reference->GetCurrentLocation() : nullptr;
         }
 
         EnvironmentIdentity IdentityOf(const RE::Actor& actor, const RE::BGSLocation* location, const RE::TESObjectREFR* ship)
@@ -270,8 +238,8 @@ namespace SuitProtocol
         return !main || main->quitGame || main->resetGame;
     }
 
-    StarfieldRuntime::StarfieldRuntime(const LiveSettings& settings, bool gameVersionVerified, HelmetVariation& variation, RE::Actor* actor) :
-        m_settings(settings), m_actor(actor), m_gameVersionVerified(gameVersionVerified), m_variation(variation)
+    StarfieldRuntime::StarfieldRuntime(const LiveSettings& settings, HelmetVariation& variation, RE::Actor* actor) :
+        m_settings(settings), m_actor(actor), m_variation(variation)
     {}
 
     RE::Actor* StarfieldRuntime::GetActor() const
@@ -281,7 +249,7 @@ namespace SuitProtocol
 
     std::uint32_t StarfieldRuntime::ActorFormID() const
     {
-        return m_actor ? m_actor->formID : 0x14;
+        return m_actor ? m_actor->formID : kPlayerFormID;
     }
 
     bool StarfieldRuntime::ReleasePresentation()
@@ -320,41 +288,34 @@ namespace SuitProtocol
             REX::ERROR("[Runtime] vanilla helmet presentation forms missing");
             return false;
         }
-        // Verified Starfield.esm B1208: GetValue(B120B)==1 AND
+        // Starfield.esm B1208: GetValue(B120B)==1 AND
         // EvaluateConditionForm(B1205)==0 AND EvaluateConditionForm(11F365)==0.
-        const auto* preferenceItem = hideCondition->conditions.head;
-        m_helmetBreathableItem = NextCondition(preferenceItem);
+        m_helmetBreathableItem = NextCondition(hideCondition->conditions.head);
         m_helmetHazardItem = NextCondition(m_helmetBreathableItem);
-        if (!MatchesCondition(preferenceItem, 14, kVanillaHideHelmetActorValueFormID, 1.0F) ||
-            !MatchesCondition(m_helmetBreathableItem, 837, 0xB1205) || !MatchesCondition(m_helmetHazardItem, 837, 0x11F365) ||
-            NextCondition(m_helmetHazardItem)) {
-            REX::ERROR("[Runtime] unsupported native helmet condition layout; presentation disabled");
+        if (!m_helmetBreathableItem || !m_helmetHazardItem) {
+            REX::ERROR("[Runtime] vanilla helmet conditions missing; presentation disabled");
             return false;
         }
-        REX::INFO("[Runtime] vanilla helmet preference/environment conditions verified");
 
         if (m_actor) {
-            m_showSuitAV = RE::TESForm::LookupByID<RE::ActorValueInfo>(0xA73F8);
-            m_forceHideSuitAV = RE::TESForm::LookupByID<RE::ActorValueInfo>(0xB120E);
-            const auto* cosmetic = RE::TESForm::LookupByID<RE::BGSConditionForm>(0xE55E4);
-            const auto* helmet = RE::TESForm::LookupByID<RE::BGSConditionForm>(0xBEA53);
-            m_suitCosmeticAllowedItem = cosmetic ? NextCondition(cosmetic->conditions.head) : nullptr;
-            m_wornSuitItem = helmet ? NextCondition(NextCondition(NextCondition(helmet->conditions.head))) : nullptr;
-            // Installed 1.16.244 forms: show-suit preference AND no settlement
+            m_showSuitAV = RE::TESForm::LookupByID<RE::ActorValueInfo>(kShowSuitActorValueFormID);
+            m_forceHideSuitAV = RE::TESForm::LookupByID<RE::ActorValueInfo>(kForceHideSuitActorValueFormID);
+            const auto* cosmetic = RE::TESForm::LookupByID<RE::BGSConditionForm>(kSuitCosmeticConditionFormID);
+            const auto* helmet = RE::TESForm::LookupByID<RE::BGSConditionForm>(kHelmetWornSuitConditionFormID);
+            // Starfield.esm forms: show-suit preference AND no settlement
             // suppression; the helmet also requires an equipped spacesuit.
             // Reuse the native predicates, including their complete nested rules.
-            if (!m_showSuitAV || !m_forceHideSuitAV || !cosmetic ||
-                !MatchesCondition(cosmetic->conditions.head, 14, 0xA73F8, 1.0F) ||
-                !MatchesCondition(m_suitCosmeticAllowedItem, 837, 0xB120A) || NextCondition(m_suitCosmeticAllowedItem) ||
-                !MatchesCondition(m_wornSuitItem, 682, 0x23C7C0, 1.0F) || NextCondition(m_wornSuitItem)) {
-                REX::ERROR("[Runtime] unsupported NPC suit visibility conditions; companion disabled");
+            m_suitCosmeticAllowedItem = cosmetic ? NextCondition(cosmetic->conditions.head) : nullptr;
+            m_wornSuitItem = helmet ? NextCondition(NextCondition(NextCondition(helmet->conditions.head))) : nullptr;
+            if (!m_showSuitAV || !m_forceHideSuitAV || !m_suitCosmeticAllowedItem || !m_wornSuitItem) {
+                REX::ERROR("[Runtime] NPC suit visibility forms missing; companion disabled");
                 return false;
             }
         }
 
-        m_spacesuitHelmetKeyword = LookupForm<RE::BGSKeyword>(0x23C7C1); // ArmorTypeSpacesuitHelmet
-        m_spacesuitBodyKeyword = LookupForm<RE::BGSKeyword>(0x23C7C0);   // ArmorTypeSpacesuitBody
-        m_starbornManufacturer = LookupForm<RE::BGSKeyword>(0x35545C);  // ManufacturerStarborn
+        m_spacesuitHelmetKeyword = LookupForm<RE::BGSKeyword>(kArmorTypeSpacesuitHelmetFormID);
+        m_spacesuitBodyKeyword = LookupForm<RE::BGSKeyword>(kArmorTypeSpacesuitBodyFormID);
+        m_starbornManufacturer = LookupForm<RE::BGSKeyword>(kManufacturerStarbornFormID);
         m_helmetKeyword = LookupEditorID<RE::BGSKeyword>("ArmorTypeHelmet");
         if (!m_spacesuitHelmetKeyword && !m_helmetKeyword) {
             REX::WARN("[Runtime] helmet keywords were not found; equipped-helmet detection will use biped slots only");
@@ -363,7 +324,7 @@ namespace SuitProtocol
         }
 
         m_notSealedEnvironmentKeyword = LookupEditorID<RE::BGSKeyword>("ENV_Loc_NotSealedEnvironment");
-        m_airlockInteriorKeyword = LookupForm<RE::BGSKeyword>(0x46614); // SQ_Airlock InsideActors alias keyword.
+        m_airlockInteriorKeyword = LookupForm<RE::BGSKeyword>(kAirlockInsideActorsKeywordFormID);
         m_breathableAtmosphereCondition = LookupEditorID<RE::BGSConditionForm>("ENV_CND_NotSealedLocationDoorScript_BreathableAtmosphere");
         // CNDF records are not consistently present in the runtime editor-ID
         // index. This Starfield.esm FormID is the verified outer condition
@@ -379,14 +340,9 @@ namespace SuitProtocol
                 m_notSealedEnvironmentKeyword->formID, m_breathableAtmosphereCondition->formID);
         }
 
-        if (!m_gameVersionVerified) {
-            if (m_settings.helmetProxyEnabled) REX::WARN("[Proxy] disabled on an unverified game version; address-library IDs were not resolved");
-        } else {
-            std::string sceneGraphStatus;
-            m_sceneGraphProxySupported = OSF::RE::EnsureResolved(&sceneGraphStatus);
-            if (m_sceneGraphProxySupported) REX::INFO("[Proxy] verified scene-graph API: {}", sceneGraphStatus);
-            else if (m_settings.helmetProxyEnabled) REX::ERROR("[Proxy] disabled: {}", sceneGraphStatus);
-        }
+        std::string sceneGraphStatus;
+        m_sceneGraphProxySupported = OSF::RE::EnsureResolved(&sceneGraphStatus);
+        if (!m_sceneGraphProxySupported && m_settings.helmetProxyEnabled) REX::ERROR("[Proxy] disabled: {}", sceneGraphStatus);
 
         if (!m_actor) {
             std::string fitsError;
@@ -738,18 +694,11 @@ namespace SuitProtocol
     StarfieldRuntime::DepartureDestination StarfieldRuntime::ProbeDepartureDestination(std::uint32_t doorID) const
     {
         auto* source = LookupForm<RE::TESObjectREFR>(doorID);
-        const auto* extra = source && source->extraDataList ? source->extraDataList->GetByType(RE::ExtraDataType::kTeleport) : nullptr;
-        std::uintptr_t data{};
-        std::uint32_t rawHandle{};
-        // 1.16.244 GetTeleportCell (RVA 2075100 -> 2CDFD0) reads
-        // ExtraTeleport+18 -> data+8 ObjectRefHandle. Verified live against the
-        // Cydonia door pair. Papyrus returns null when the target is unloaded.
-        if (!extra || !Read::Pointer(reinterpret_cast<std::uintptr_t>(extra) + 0x18, data) || !data ||
-            !Read::U32(data + 8, rawHandle) || !rawHandle) return {};
-        RE::BSPointerHandle<RE::TESObjectREFR> handle;
-        static_assert(sizeof(handle) == sizeof(rawHandle));
-        std::memcpy(std::addressof(handle), std::addressof(rawHandle), sizeof(rawHandle));
-        const auto reference = handle.get();
+        const auto* extra = source && source->extraDataList ? source->extraDataList->GetByType<RE::ExtraTeleport>() : nullptr;
+        // Same linked-door handle as the engine's GetTeleportCell. Papyrus
+        // returns null when the target is unloaded; so does the handle.
+        if (!extra || !extra->teleportData) return {};
+        const auto reference = extra->teleportData->linkedDoor.get();
         if (!reference) return {};
         return ClassifyDepartureReference(reference.get());
     }
@@ -758,7 +707,11 @@ namespace SuitProtocol
     {
         auto* actor = GetActor();
         if (!actor || !actor->parentCell || !actor->parentCell->IsInterior()) return {};
-        const auto destination = CockpitExit::Destination(actor->GetSpaceship(true));
+        auto* ship = actor->GetSpaceship(true);
+        // Same landed predicate and exit marker as TakeoffMenu's travel worker.
+        // No generic home-planet or fallback-marker inference.
+        RE::NiPointer<RE::TESObjectREFR> destination;
+        if (ship && ship->IsSpaceshipLanded()) destination = ship->GetSpaceshipExitMarker();
         return destination ? ClassifyDepartureReference(destination.get()) : DepartureDestination{};
     }
 
@@ -766,16 +719,9 @@ namespace SuitProtocol
     {
         auto* cell = reference->parentCell;
         if (!cell && reference->extraDataList) {
-            // Native persistent-cell fallback (RVA 512F00): extra type 0B,
-            // cell pointer at +18. Never load a destination just to inspect it.
-            const auto* persistent = reference->extraDataList->GetByType(RE::ExtraDataType::kPersistentCell);
-            std::uintptr_t pointer{};
-            std::uint32_t form{};
-            if (persistent && Read::Pointer(reinterpret_cast<std::uintptr_t>(persistent) + 0x18, pointer) && pointer &&
-                Read::U32(pointer + 0x28, form)) {
-                auto* resolved = LookupForm<RE::TESObjectCELL>(form);
-                if (reinterpret_cast<std::uintptr_t>(resolved) == pointer) cell = resolved;
-            }
+            // Native persistent-cell fallback. Never load a destination just to inspect it.
+            const auto* persistent = reference->extraDataList->GetByType<RE::ExtraPersistentCell>();
+            if (persistent) cell = persistent->persistentCell;
         }
         DepartureDestination result{ .door = reference->formID, .cell = cell ? cell->formID : 0 };
         result.environment = ClassifyExteriorReference(reference, cell);
@@ -819,10 +765,9 @@ namespace SuitProtocol
             auto* armor = item.object ? item.object->As<RE::TESObjectARMO>() : nullptr;
             if (!armor) return RE::BSContainer::ForEachResult::kContinue;
             // All vanilla Starborn suits combine the helmet and body keywords.
-            // The non-playable 0022856E is the one without ManufacturerStarborn.
             if (m_spacesuitHelmetKeyword && armor->HasKeyword(m_spacesuitHelmetKeyword) &&
                 m_spacesuitBodyKeyword && armor->HasKeyword(m_spacesuitBodyKeyword) &&
-                ((m_starbornManufacturer && armor->HasKeyword(m_starbornManufacturer)) || armor->formID == 0x22856E)) {
+                ((m_starbornManufacturer && armor->HasKeyword(m_starbornManufacturer)) || armor->formID == kUnbrandedStarbornSuitFormID)) {
                 m_equippedStarbornSuit = true;
                 helmet = armor;
                 m_equippedHelmetInstance = item.instanceData;
@@ -948,24 +893,13 @@ namespace SuitProtocol
     std::optional<float> StarfieldRuntime::ReadHideActorValue(RE::Actor& actor, RE::ActorValueInfo& value) const
     {
         auto* owner = static_cast<RE::ActorValueOwner*>(&actor);
-        const auto ownerAddress = reinterpret_cast<std::uintptr_t>(owner);
-        if (!m_hideValueFastPath) {
-            // Trust the offsets only where vslot 1 is the verified function.
-            static const REL::Relocation<std::uintptr_t> getActorValueFn{ REL::ID(101589) };
-            std::uintptr_t vtable{}, function{};
-            m_hideValueFastPath = m_gameVersionVerified && Read::Pointer(ownerAddress, vtable) &&
-                Read::Pointer(vtable + sizeof(void*), function) && function == getActorValueFn.address();
-            REX::INFO("[Runtime] guarded hide-value read {}", *m_hideValueFastPath ? "verified" : "unavailable; using the engine accessor");
-        }
-        if (*m_hideValueFastPath) {
-            float cached{};
-            switch (ReadCachedActorValue(ownerAddress, reinterpret_cast<std::uintptr_t>(&value), cached)) {
-            case CacheRead::Hit: return cached;
-            case CacheRead::Fault:
-                if (m_hideValueFaults++ == 0) REX::WARN("[Runtime] hide-helmet value cache was being rebuilt; kept the last presentation state");
-                return std::nullopt;
-            case CacheRead::Miss: break;
-            }
+        float cached{};
+        switch (ReadCachedActorValue(actor, value, cached)) {
+        case CacheRead::Hit: return cached;
+        case CacheRead::Fault:
+            if (m_hideValueFaults++ == 0) REX::WARN("[Runtime] hide-helmet value cache was being rebuilt; kept the last presentation state");
+            return std::nullopt;
+        case CacheRead::Miss: break;
         }
         return owner->GetActorValue(value);
     }

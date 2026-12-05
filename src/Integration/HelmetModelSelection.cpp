@@ -1,6 +1,5 @@
 #include "Integration/HelmetModelSelection.h"
 
-#include "Util/VerifiedNative.h"
 
 namespace SuitProtocol
 {
@@ -11,9 +10,7 @@ namespace SuitProtocol
         // Its caller A79766 passes NPC sex. Select the actual model before
         // looking up measured geometry; never assume an _F suffix/equivalence.
         using Select = const RE::BGSModelMaterialSwap* (*)(const RE::TESObjectARMA*, std::uint32_t);
-        static const auto address = REL::Relocation<std::uintptr_t>{ REL::ID(61150) }.address();
-        static const bool supported = Util::VerifiedNative("helmet sex-aware selector", address, 0xA79790,
-            { 0x48,0x89,0x5C,0x24,0x08,0x57,0x48,0x83,0xEC,0x20,0x8B,0xDA,0x48,0x8B,0xF9,0x83,0xFA,0x01,0x75,0x2B });
-        return supported && addon ? reinterpret_cast<Select>(address)(addon, female ? 1U : 0U) : nullptr;
+        static const REL::Relocation<Select> select{ REL::ID(61150) };
+        return addon ? select(addon, female ? 1U : 0U) : nullptr;
     }
 }

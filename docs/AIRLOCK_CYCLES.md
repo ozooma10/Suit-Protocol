@@ -24,9 +24,8 @@ shared with the departure check in `ReferenceState`):
 
 `Game.FindClosestReferenceOfTypeFromRef` is replaced by a scan of the player's
 interior cell for the nearest chamber trigger (base 00046611) within 12 m,
-because the script only uses it there. Every function's address and prologue
-is checked at startup. The release build uses Papyrus if the native reader or
-the chamber search is unavailable. A successful native read completes the
+because the script only uses it there. The release build uses Papyrus if the
+chamber search is unavailable. A successful native read completes the
 query on the same frame, including when the search found no chamber.
 Test-hook builds also ask Papyrus with the same token and log distinct
 `[AirlockCheck]` results during outward and return cycles.

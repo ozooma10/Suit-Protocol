@@ -37,9 +37,6 @@ namespace SuitProtocol
 
         explicit GeometryModelFade(Channel channel = Channel::ForceFade) : m_channel(channel) {}
 
-        // Idempotent exact-version contract check. False disables the feature.
-        static bool Supported();
-
         // Binds the geometry object to the private Model (allocated on first
         // use) and sets its fade to opacity (0 = invisible, 1 = opaque).
         bool Apply(const RE::NiPointer<RE::NiAVObject>& object, float opacity);

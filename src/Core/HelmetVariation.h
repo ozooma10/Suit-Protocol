@@ -2,6 +2,7 @@
 
 #include <map>
 #include <cstdint>
+#include "Core/Types.h"
 
 namespace SuitProtocol
 {
@@ -22,7 +23,7 @@ namespace SuitProtocol
             }
             if (peer) return Other(peer->equip);
             if (const auto it = m_history.find(actor); it != m_history.end()) return Other(it->second.equip);
-            return (actor ^ (actor >> 8) ^ (actor != 0x14)) & 1 ? HelmetEquip::Heller : HelmetEquip::Lin;
+            return (actor ^ (actor >> 8) ^ (actor != kPlayerFormID)) & 1 ? HelmetEquip::Heller : HelmetEquip::Lin;
         }
 
         void CommitEquip(std::uint32_t actor, HelmetEquip choice, double now) { m_history[actor] = { choice, now }; }

@@ -1,6 +1,5 @@
 #include "Integration/AirlockAccess.h"
 #include "Integration/ReferenceState.h"
-#include "Util/CellReferences.h"
 
 #include <cmath>
 
@@ -27,7 +26,8 @@ namespace SuitProtocol::AirlockAccess
         {
             std::uint32_t nearest{};
             float best = kActivationSearchMetres;
-            const bool scanned = Util::ForEachLoadedCellReference(player.parentCell, [&](const RE::NiPointer<RE::TESObjectREFR>& reference) {
+            if (!player.parentCell) return std::nullopt;
+            player.parentCell->ForEachReference([&](const RE::NiPointer<RE::TESObjectREFR>& reference) {
                 // Acquiring the base touches its reference count. Only references
                 // close enough to replace the current chamber need that lookup.
                 const float metres = Distance(*reference, player);
@@ -39,7 +39,6 @@ namespace SuitProtocol::AirlockAccess
                 }
                 return RE::BSContainer::ForEachResult::kContinue;
             });
-            if (!scanned) return std::nullopt;
             return nearest;
         }
 
@@ -52,11 +51,6 @@ namespace SuitProtocol::AirlockAccess
     std::optional<AirlockSnapshot> Read(std::uint32_t cell, std::uint32_t activation, std::uint32_t volume,
         const std::vector<std::uint32_t>& companions)
     {
-        if (!ReferenceState::Verified()) {
-            static bool logged{};
-            if (!std::exchange(logged, true)) REX::WARN("[AirlockAccess] native airlock check unavailable; Papyrus remains in use");
-            return std::nullopt;
-        }
         auto* player = RE::PlayerCharacter::GetSingleton();
         auto* chamber = volume ? RE::TESForm::LookupByID<RE::TESObjectREFR>(volume) : nullptr;
         if (!chamber && activation && player) {

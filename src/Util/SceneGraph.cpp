@@ -3,12 +3,12 @@
 #include "Util/SceneGraph.h"
 #include "Util/BoundedPointerSet.h"
 #include "Util/FrameProfiler.h"
-#include "Util/VerifiedNative.h"
 #include "Util/SceneGraphRead.h"
 
 #include "RE/N/NiSmartPointer.h"
 #include "RE/N/NiUpdateData.h"
 #include "RE/B/BGSModelNode.h"
+#include "RE/B/BSFadeNode.h"
 #include "RE/T/TESBoundObject.h"
 
 #include <Windows.h>
@@ -18,44 +18,31 @@
 #include <format>
 
 // Implementation notes live in SceneGraph.h and the module note
-// engine.scene_graph_attach. Everything here works on RAW offsets: the CLSF
-// NiNode/NiAVObject member and method declarations are not trusted (their
-// vtable indices are provably wrong on 1.16.244 and caused the Suit Protocol
-// crash this wrapper replaces).
+// engine.scene_graph_attach. Engine calls use CommonLibSF's NiNode/NiAVObject
+// declarations. Reads of graph state that another owner may be changing go
+// through SEH (GraphRead) at the header's member offsets.
 namespace OSF::RE
 {
     namespace
     {
-        // Verified 1.16.244 layout.
-        constexpr std::ptrdiff_t kRefCount = 0x08;
-        constexpr std::ptrdiff_t kChildIndex = 0x0C; // u16; 0xFFFF = detached
-        constexpr std::ptrdiff_t kParent = 0x38;
-        constexpr std::ptrdiff_t kChildrenBase = 0x138; // NiAVObject** m_pBase
-        constexpr std::ptrdiff_t kChildrenMax = 0x140; // u16 maxSize
-        constexpr std::ptrdiff_t kChildrenSize = 0x142; // u16 size (used range)
+        constexpr std::ptrdiff_t kRefCount = offsetof(::RE::NiRefObject, refCount);
+        // NiAVObject's u16 child index sits in NiRefObject's tail padding, so
+        // CommonLibSF documents it on NiNode instead of declaring a member.
+        constexpr std::ptrdiff_t kChildIndex = 0x0C;
+        constexpr std::ptrdiff_t kParent = offsetof(::RE::NiAVObject, parent);
+        constexpr std::ptrdiff_t kChildrenBase = offsetof(::RE::NiNode, children);
+        constexpr std::ptrdiff_t kChildrenMax = offsetof(::RE::NiNode, childrenMaxSize);
+        constexpr std::ptrdiff_t kChildrenSize = offsetof(::RE::NiNode, childrenSize);
 
-        // Vtable slot byte offsets.
-        constexpr std::ptrdiff_t kSlotDeleteThis = 0x08;
-        constexpr std::ptrdiff_t kSlotGetRtti = 0x10;
-        constexpr std::ptrdiff_t kSlotAttachChild = 0x2A0;
-        constexpr std::ptrdiff_t kSlotSetAt = 0x2A8;
-        constexpr std::ptrdiff_t kSlotDetachChildOut = 0x2B0;
-        constexpr std::ptrdiff_t kSlotDetachChild = 0x2B8;
-
-        // AddrLib IDs, all verified nonzero and unique on 1.16.244.
-        constexpr std::uint64_t kIdNiNodeVtbl = 497979; // 0x4EEFB60
-        constexpr std::uint64_t kIdAttachChild = 147173; // 0x2BD15E0
-        constexpr std::uint64_t kIdSetAt = 147174; // 0x2BD1820
-        constexpr std::uint64_t kIdDetachChildOut = 147178; // 0x2BD1B20
-        constexpr std::uint64_t kIdDetachChild = 147177; // 0x2BD1AD0
+        // Vtable slot byte offsets: NiRefObject::DeleteThis, NiObject::GetRTTI.
+        constexpr std::ptrdiff_t kSlotDeleteThis = 1 * sizeof(void*);
+        constexpr std::ptrdiff_t kSlotGetRtti = 2 * sizeof(void*);
 
         constexpr std::uint16_t kDetachedIndex = 0xFFFF;
         constexpr int kMaxAncestorHops = 128;
         constexpr int kMaxRttiDepth = 32;
         constexpr std::size_t kMaxSnapshotObjects = 512;
 
-        using AttachChildFn = void (*)(void* node, void* child, bool firstAvail);
-        using DetachChildOutFn = void (*)(void* node, void* child, void** out);
         using DeleteThisFn = void (*)(void* object);
         using GetRttiFn = void* (*)(void* object);
 
@@ -63,8 +50,6 @@ namespace OSF::RE
         {
             bool ok{};
             std::string detail;
-            std::uintptr_t attachChild{};
-            std::uintptr_t detachChildOut{};
             std::uintptr_t niNodeRtti{}; // Canonical NiRTTI for the chain walk.
             std::uintptr_t imageBegin{};
             std::uintptr_t imageEnd{};
@@ -83,49 +68,13 @@ namespace OSF::RE
         Resolved ResolveContract()
         {
             Resolved r;
-            const auto base = Util::GetStarfieldBase();
-            if (!base) {
-                r.detail = "Starfield.exe module not found";
-                return r;
-            }
             // Code pointers we dispatch through must land inside the module.
+            const auto base = REX::FModule::GetExecutingModule().GetBaseAddress();
             const auto* dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(base);
             const auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS64*>(base + dos->e_lfanew);
             r.imageBegin = base;
             r.imageEnd = base + nt->OptionalHeader.SizeOfImage;
-
-            const auto resolve = [](std::uint64_t id) { return ::REL::Relocation<std::uintptr_t>{ ::REL::ID(id) }.address(); };
-            const auto niNodeVtbl = resolve(kIdNiNodeVtbl);
-            r.attachChild = resolve(kIdAttachChild);
-            r.detachChildOut = resolve(kIdDetachChildOut);
-            if (!niNodeVtbl || !r.attachChild || !r.detachChildOut) {
-                r.detail = "AddrLib ID resolution failed (wrong/missing versionlib?)";
-                return r;
-            }
-
-            // The version contract: the canonical NiNode vtable's attach/detach
-            // slots must contain exactly the functions the IDs name. If the
-            // engine layout moved, this mismatches and we refuse to operate.
-            struct SlotCheck
-            {
-                std::ptrdiff_t slot;
-                std::uintptr_t expected;
-                const char* name;
-            };
-            const SlotCheck checks[] = {
-                { kSlotAttachChild, r.attachChild, "AttachChild" },
-                { kSlotSetAt, resolve(kIdSetAt), "SetAt" },
-                { kSlotDetachChildOut, r.detachChildOut, "DetachChild(out)" },
-                { kSlotDetachChild, resolve(kIdDetachChild), "DetachChild" },
-            };
-            for (const auto& check : checks) {
-                std::uintptr_t found{};
-                if (!GraphRead::Pointer(niNodeVtbl + check.slot, found) || found != check.expected) {
-                    r.detail = std::format("vtable contract mismatch: NiNode vtbl+0x{:X} ({}) = 0x{:X}, expected 0x{:X}",
-                        static_cast<std::size_t>(check.slot), check.name, Util::ToRva(found), Util::ToRva(check.expected));
-                    return r;
-                }
-            }
+            const auto niNodeVtbl = ::REL::Relocation<std::uintptr_t>{ ::RE::NiNode::VTABLE[0] }.address();
 
             // Canonical NiNode NiRTTI: slot 2 GetRTTI is `lea rax,[rip+X]; ret`
             // (no this-use); call it once to anchor the IsNiNode chain walk.
@@ -141,8 +90,7 @@ namespace OSF::RE
             }
 
             r.ok = true;
-            r.detail = std::format("ok: NiNode vtbl=0x{:X} AttachChild=0x{:X} DetachChild(out)=0x{:X} rtti=0x{:X}",
-                Util::ToRva(niNodeVtbl), Util::ToRva(r.attachChild), Util::ToRva(r.detachChildOut), Util::ToRva(r.niNodeRtti));
+            r.detail = "ok";
             return r;
         }
 
@@ -222,16 +170,6 @@ namespace OSF::RE
             } __except (EXCEPTION_EXECUTE_HANDLER) {
                 return false;
             }
-        }
-
-        // A dispatchable NiNode virtual from the object's OWN vtable (honors
-        // subclass overrides), verified to land in the image.
-        std::uintptr_t NodeVirtual(const Resolved& r, const void* node, std::ptrdiff_t slot)
-        {
-            std::uintptr_t vtbl{}, fn{};
-            if (!node || !GraphRead::Pointer(Addr(node), vtbl) || !r.InImage(vtbl)) return 0;
-            if (!GraphRead::Pointer(vtbl + slot, fn) || !r.InImage(fn)) return 0;
-            return fn;
         }
 
         // Occurrences of child in parent's array, or -1 when unreadable.
@@ -384,11 +322,9 @@ namespace OSF::RE
                 "could not prove attach cycle safety");
         }
         if (CountEntries(children, child) != 0) return Fail(err, "child already present in parent's child array");
-        const auto fn = NodeVirtual(r, parent, kSlotAttachChild);
-        if (!fn) return Fail(err, "parent AttachChild slot unreadable/out of image");
         {
             SuitProtocol::FrameProfiler::Scope scope{ SuitProtocol::PerfZone::ProxyAttachNative };
-            reinterpret_cast<AttachChildFn>(fn)(parent, child, true);
+            parent->AttachChild(child, true);
         }
 
         if (GetParent(child) != parent) return Fail(err, "post: child->parent != parent after AttachChild");
@@ -414,24 +350,22 @@ namespace OSF::RE
         if (!GraphRead::Pointer(children.base + index * sizeof(void*), slotValue) || slotValue != Addr(child)) {
             return Fail(err, "parent's array slot does not hold the child");
         }
-        const auto fn = NodeVirtual(r, parent, kSlotDetachChildOut);
-        if (!fn) return Fail(err, "parent DetachChild slot unreadable/out of image");
 
         // Strong guard so the child cannot be destroyed mid-operation; the
         // out-pointer variant transfers the array's reference to us and we
         // release it after verification.
         RawIncRef(child);
-        void* transferred = nullptr;
+        ::RE::NiPointer<::RE::NiAVObject> transferred;
         {
             SuitProtocol::FrameProfiler::Scope scope{ SuitProtocol::PerfZone::ProxyDetachNative };
-            reinterpret_cast<DetachChildOutFn>(fn)(parent, child, &transferred);
+            parent->DetachChild(child, transferred);
         }
         bool ok = true;
         if (GetParent(child)) ok = Fail(err, "post: child->parent still set after DetachChild");
         else if (GetChildIndex(child) != kDetachedIndex) ok = Fail(err, "post: childIndex not 0xFFFF after DetachChild");
         else if (CountEntries(parent, child) != 0) ok = Fail(err, "post: child still present in parent's array");
-        else if (transferred != child) ok = Fail(err, "post: DetachChild out-pointer did not return the child");
-        if (transferred) RawDecRef(r, transferred); // The array's transferred reference.
+        else if (transferred.get() != child) ok = Fail(err, "post: DetachChild out-pointer did not return the child");
+        transferred.reset(); // The array's transferred reference.
         RawDecRef(r, child); // Our guard.
         return ok;
     }
@@ -489,7 +423,7 @@ namespace OSF::RE
                     match = &entry;
                 }
                 if (!match) return nullptr; // Next rig rebuild imports the current node local.
-                const auto boneCount = *reinterpret_cast<const std::uint16_t*>(address + 0x78);
+                const auto boneCount = model->rigBoneCount;
                 auto* rig = model->rig;
                 if (!boneCount || match->rigIndex >= boneCount || !rig || !rig->local || !rig->local->data) {
                     return "owned rig transform unavailable";
@@ -508,33 +442,16 @@ namespace OSF::RE
     {
         const auto& r = Resolve();
         if (!r.ok || !root) return Fail(err, "owned visual unavailable");
-        // Full Update (slot 73) recomputes world/bounds recursively. The normal
-        // BSFadeNode rig update can preserve the previous tiny world scale after
-        // a direct local write. flags=0 bypasses that cached rig/controller path.
-        // Current executable: BSFadeNode 126944 -> NiNode 147184 -> slot 79.
-        static const auto nodeUpdate = ::REL::Relocation<std::uintptr_t>{ ::REL::ID(147184) }.address();
-        static const auto fadeUpdate = ::REL::Relocation<std::uintptr_t>{ ::REL::ID(126944) }.address();
-        static const auto worldUpdate = ::REL::Relocation<std::uintptr_t>{ ::REL::ID(147243) }.address();
-        static const auto modelVtable = ::REL::Relocation<std::uintptr_t>{ ::REL::ID(400534) }.address();
-        static const bool supported =
-            Util::VerifiedNative("owned node update", nodeUpdate, 0x2BD21E0) &&
-            Util::VerifiedNative("owned fade update", fadeUpdate, 0x2419B00,
-                { 0x48,0x89,0x5C,0x24,0x10,0x48,0x89,0x74,0x24,0x18,0x57,0x48,0x83,0xEC,0x60 }) &&
-            Util::VerifiedNative("owned world update", worldUpdate, 0x2BD5000) &&
-            Util::VerifiedNative("owned model vtable", modelVtable, 0x4B2F298);
-        const auto update = NodeVirtual(r, root, 73 * sizeof(void*));
-        if (!supported || (update != nodeUpdate && update != fadeUpdate) ||
-            NodeVirtual(r, root, 79 * sizeof(void*)) != worldUpdate) {
-            return Fail(err, "owned visual update contract rejected");
-        }
+        // Full Update recomputes world/bounds recursively. The normal BSFadeNode
+        // rig update can preserve the previous tiny world scale after a direct
+        // local write. flags=0 bypasses that cached rig/controller path.
+        static const auto modelVtable = ::REL::Relocation<std::uintptr_t>{ ::RE::BGSModelNode::VTABLE[0] }.address();
         // The actor rig adopts attached nodes and later stamps their world
         // transforms from its own local buffer. Keep only this owned node's
         // entry in sync; a scene-node-only update is overwritten next frame.
         // Re-resolve on each change: attaching scene props can rebuild the map.
-        if (actorRoot && NodeVirtual(r, actorRoot, 73 * sizeof(void*)) == fadeUpdate) {
-            std::uintptr_t modelAddress{};
-            if (!GraphRead::Pointer(Addr(actorRoot) + 0x180, modelAddress)) return Fail(err, "actor model unreadable");
-            if (modelAddress) {
+        if (auto* fadeRoot = actorRoot ? actorRoot->GetAsFadeNode() : nullptr) {
+            if (const auto modelAddress = Addr(fadeRoot->bgsModelNode.get())) {
                 SuitProtocol::FrameProfiler::Scope scope{ SuitProtocol::PerfZone::OwnedRigSync };
                 OwnedRigSync sync;
                 if (const auto* error = SyncOwnedRigLocal(modelAddress, modelVtable, root, sync)) return Fail(err, error);
@@ -546,8 +463,7 @@ namespace OSF::RE
         }
         ::RE::NiUpdateData data{};
         data.flags = data.flags2 = data.flags3 = 0;
-        using Update = void (*)(::RE::NiAVObject*, ::RE::NiUpdateData*);
-        reinterpret_cast<Update>(update)(root, &data);
+        root->Update(&data);
         return true;
     }
 

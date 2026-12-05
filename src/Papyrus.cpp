@@ -2,6 +2,7 @@
 
 #include "RuntimeService.h"
 #include "Integration/FirstPersonHelmet.h"
+#include "Core/Types.h"
 
 namespace SuitProtocol::Papyrus
 {
@@ -65,14 +66,14 @@ namespace SuitProtocol::Papyrus
 
         bool DebugBindCompanion(VM&, std::uint32_t, std::monostate, std::uint32_t actorID)
         {
-            if (!actorID || actorID == 0x14) return false;
+            if (!actorID || actorID == kPlayerFormID) return false;
             RuntimeService::Get().QueueCompanion(RuntimeService::CompanionAction::Bind, actorID);
             return true;
         }
 
         bool DebugRequestCompanionState(VM&, std::uint32_t, std::monostate, std::uint32_t actorID, bool sealed)
         {
-            if (!actorID || actorID == 0x14) return false;
+            if (!actorID || actorID == kPlayerFormID) return false;
             RuntimeService::Get().QueueCompanion(RuntimeService::CompanionAction::Request, actorID, sealed);
             return true;
         }

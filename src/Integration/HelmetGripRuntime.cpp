@@ -5,6 +5,7 @@
 #include "RuntimeService.h"
 #include <map>
 #include <windows.h>
+#include "Core/Types.h"
 
 namespace SuitProtocol::Grip
 {
@@ -303,7 +304,7 @@ std::filesystem::path save(const Entry& e, const Entry& other)
 Entry selectEntry(RE::Actor *actor, RE::TESObjectARMO *armor, bool removal)
 {
     auto e = resolve(identify(actor, armor));
-    if (removal && actor->formID == 0x14 && nextRemoval)
+    if (removal && actor->formID == kPlayerFormID && nextRemoval)
     {
         const auto draft = std::exchange(nextRemoval, std::nullopt);
         auto *room = RE::TESForm::LookupByEditorID<RE::TESObjectCELL>(RE::BSFixedString("SPHelmetStudio"));
@@ -316,7 +317,7 @@ Entry selectEntry(RE::Actor *actor, RE::TESObjectARMO *armor, bool removal)
 } // namespace
 std::uint64_t FitRevision(RE::Actor* actor)
 {
-    const bool draft = studio.form && actor && actor->formID == 0x14 && actor->parentCell &&
+    const bool draft = studio.form && actor && actor->formID == kPlayerFormID && actor->parentCell &&
                        actor->parentCell->formID == studio.cell;
     return fitRevision * 2 + draft;
 }
@@ -413,7 +414,7 @@ bool Select(RE::Actor *actor, RE::TESObjectARMO *armor, bool removal)
 }
 FirstPersonGrip FirstPersonMotion(RE::Actor* actor, RE::TESObjectARMO* armor, bool removal)
 {
-    if (!actor || actor->formID != 0x14 || !library.contains("presets"))
+    if (!actor || actor->formID != kPlayerFormID || !library.contains("presets"))
         throw std::runtime_error("player grip library unavailable");
     auto entry = selectEntry(actor, armor, removal);
     // A separately fitted ground mesh can use the default hand preset.
@@ -451,7 +452,7 @@ extern "C" __declspec(dllexport) void SuitProtocol_StudioGripV1(const char *payl
         if (op == "endEdit" || op == "clear")
         {
             if (op == "clear") {
-                Clear(0x14);
+                Clear(kPlayerFormID);
                 nextRemoval.reset();
             }
             const bool hadDraft = studio.form != 0;
@@ -478,7 +479,7 @@ extern "C" __declspec(dllexport) void SuitProtocol_StudioGripV1(const char *payl
             auto e = resolve(std::move(identity));
             if (e.preset.empty())
                 e.preset = "constellation-v1";
-            publish(0x14, e);
+            publish(kPlayerFormID, e);
             const auto starting = CarriedAlignment::FromFit(runtime->StudioCurrentFit());
             studio = {armor->formID, std::move(e), room->formID, starting};
             runtime->RefreshStudioAlignment();
@@ -500,7 +501,7 @@ extern "C" __declspec(dllexport) void SuitProtocol_StudioGripV1(const char *payl
                 candidate.preset = j.at("baseGrip").get<std::string>();
             if (!library.at("presets").contains(candidate.preset))
                 throw std::runtime_error("Unknown base grip.");
-            publish(0x14, candidate);
+            publish(kPlayerFormID, candidate);
             const bool changed = candidate.alignment != studio.selected.alignment;
             studio.selected = std::move(candidate);
             if (changed) {

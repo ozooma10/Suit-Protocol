@@ -24,18 +24,17 @@ follow-up run. The exact engine outfit-loading dependency is not yet traced.
 Starfield 1.16.244.0 and matching Address Library:
 
 - ID `100538`, RVA `18E5650`: computes the actor's native apparel visibility
-  mask. Actor vtable slot `134` (byte offset `9A0`) names this function.
-- Actor `+228` -> AIProcess, process `+8` -> MiddleHighProcessData; its `+570`
-  holds the applied apparel mask.
-- ID `100540`, RVA `18E6770`: applies that mask to worn-object visibility,
+  mask. CommonLibSF: `Actor::ComputeApparelVisibilityMask`, vtable slot `0x134`.
+- `MiddleHighProcessData::apparelVisibilityMask` (`+570`, reached through
+  `Actor::currentProcess->middleHigh`) holds the applied apparel mask.
+- ID `100540`, RVA `18E6770` (`Actor::ApplyApparelVisibility`): applies that mask to worn-object visibility,
   native holsters and the helmet graph state. Its object visitor at `18E6A80`
   updates native culling through each object's own visibility record.
 - Native callers including `B71A4B..B71A69`, `18C5D60..18C5DDD` and
   `1A851EC..1A85226` establish the compute, mask-store, apply order.
 
-The wrapper verifies both resolved RVAs and entry bytes, checks the actor's
-getter slot and process identity, and refuses transient missing data. A changed
-native contract falls back to vanilla's normal refresh. It does not call an
+The wrapper rechecks process identity before the store and refuses transient
+missing process data. It does not call an
 unverified appearance rebuild or manipulate AI.
 
 Static evidence: OSF RE `tools/ghidra/out/20261020-210545-decompile.json`

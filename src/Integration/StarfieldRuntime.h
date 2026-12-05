@@ -29,7 +29,7 @@ namespace SuitProtocol
     class StarfieldRuntime final : public IRuntime
     {
     public:
-        StarfieldRuntime(const LiveSettings& settings, bool gameVersionVerified, HelmetVariation& variation, RE::Actor* actor = nullptr);
+        StarfieldRuntime(const LiveSettings& settings, HelmetVariation& variation, RE::Actor* actor = nullptr);
 
         // A companion binding owns this exact actor until frame-drain teardown.
         // The player uses its normal singleton across world replacement.
@@ -184,7 +184,6 @@ namespace SuitProtocol
 
         LiveSettings m_settings;
         RE::NiPointer<RE::Actor> m_actor;
-        bool m_gameVersionVerified{};
         OSF::API::IOSFSceneAPI* m_osf{};
         mutable const OSF::API::OSFEngineAPI* m_engine{};
 
@@ -221,7 +220,6 @@ namespace SuitProtocol
         bool m_apparelRefreshPending{};
         bool m_observedVisualSealed{ true };
         bool m_lastVisualSealed{ true };
-        mutable std::optional<bool> m_hideValueFastPath; // Cached-value reads verified for this runtime.
         mutable std::uint32_t m_hideValueFaults{};
         // Engaged nullptr means a completed scan found no helmet.
         mutable std::optional<RE::TESObjectARMO*> m_equippedHelmet;

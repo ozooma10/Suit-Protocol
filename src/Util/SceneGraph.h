@@ -14,49 +14,15 @@ namespace RE
     class NiPointer;
 }
 
-// Verified 1.16.244 scene-graph attach/detach/reparent wrappers (RE'd
-// 2026-07-30, Investigations request "Suit Protocol helmet proxy crash").
-//
-// Engine contract (all runtime-anchored via nonzero AddrLib IDs; the CLSF
-// NiNode.h method declarations are WRONG — see the module note
-// engine.scene_graph_attach):
-//
-//   NiAVObject vtable = 84 slots (0x000..0x298). Slot 0 = vector-deleting
-//   dtor, slot 1 = DeleteThis (called when refcount 1->0), slot 2 = GetRTTI
-//   (returns NiRTTI*: {+0 char* name, +8 NiRTTI* base}). The CLSF base chain
-//   (NiRefObject..NiAVObject) matches this; the bug was NiNode.h's added
-//   method list: its AddChild/RemoveChild compiled to slots 84/85 = engine
-//   AttachChild(child, firstAvail)/SetAt(index, child) — the Suit Protocol
-//   crash was RemoveChild(child) dispatching to SetAt with the child pointer
-//   truncated into the index and r8 uncontrolled.
-//
-//   NiNode adds slots 84..94:
-//     84 vt+0x2A0  AttachChild(NiAVObject* child, bool firstAvail)    ID 147173
-//     85 vt+0x2A8  SetAt(u32 index, NiAVObject* child)                ID 147174
-//     86 vt+0x2B0  DetachChild(NiAVObject* child, NiAVObject*& out)   ID 147178
-//     87 vt+0x2B8  DetachChild(NiAVObject* child) [no out]            ID 147177
-//     88 vt+0x2C0  DetachChildAlt(NiAVObject* child)                  ID 147179
-//     89 vt+0x2C8  DetachChildAt(u32 index, NiAVObject*& out)         ID 147176
-//     90 vt+0x2D0  DetachChildAt(u32 index) [no out]                  ID 147175
-//   NiNode vtable = REL::ID(497979) = 0x4EEFB60 (95 slots).
-//
-//   Layout (runtime-proven for the fields we touch):
-//     NiObject   +0x08 u32 refcount (atomic; release: lock xadd -1, old==1
-//                       -> call vtbl[1] DeleteThis)
-//     NiAVObject +0x0C u16 childIndex (0xFFFF = detached)
-//                +0x0E u16 firstAvail scan hint (nodes only)
-//                +0x38 NiNode* parent
-//                +0x118 u64 flags
-//     NiNode     +0x138 NiAVObject** m_pBase
-//                +0x140 u16 maxSize  +0x142 u16 size (used range)
+// Scene-graph attach/detach/reparent wrappers over CommonLibSF's NiNode
+// virtuals. NiNode.h carries the runtime-proven 1.16.244 slot list, layout and
+// semantics (module note engine.scene_graph_attach).
 //
 //   Ownership: AttachChild increfs the child (the parent's array holds one
 //   ref). DetachChild(out&) transfers that ref to the caller; the no-out
-//   variant releases it (may destroy the child). AttachChild internally calls
-//   NiAVObject::SetParent (ID 147223) which auto-detaches from any previous
-//   parent via oldParent->vtbl[+0x2B8].
-//   DetachChild clears child->parent and sets childIndex = 0xFFFF
-//   (via helper ID 147225) before the slot is nulled.
+//   variant releases it (may destroy the child). AttachChild auto-detaches
+//   the child from any previous parent. DetachChild clears child->parent and
+//   sets its childIndex (NiAVObject+0x0C) to 0xFFFF.
 //
 //   Threading: the ops take no locks (only the refcounts are atomic). They
 //   must run on the game's main thread while the scene-graph update /
@@ -65,14 +31,11 @@ namespace RE
 //   OSF Animation's verified frame drain; an arbitrary main-thread task alone
 //   does not establish that context.
 //
-// Every wrapper validates the version contract once (REL::ID-resolved vtable
-// slots must match the AddrLib function IDs above) and refuses to operate on
-// a mismatched runtime. All argument graphs are checked with guarded reads
-// before any engine call.
+// All argument graphs are checked with guarded reads before any engine call.
 namespace OSF::RE
 {
-    // Idempotent; resolves + verifies the vtable contract. Returns false on an
-    // unsupported runtime. status receives the one-line resolution summary.
+    // Idempotent; resolves the NiNode RTTI anchor used by the type checks.
+    // status receives the one-line resolution summary.
     bool EnsureResolved(std::string* status = nullptr);
 
     // Raw-layout readbacks (guarded; retained object in the frame drain).

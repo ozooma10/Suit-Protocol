@@ -59,7 +59,6 @@ namespace SuitProtocol
 
         static RuntimeService& Get();
 
-        void SetGameVersionVerified(bool verified) { m_gameVersionVerified = verified; }
         bool Initialize();
         void Tick();
 
@@ -188,7 +187,6 @@ namespace SuitProtocol
         void LogProtocolDiagnostics();
         void LogPerfDiagnostics();
 
-        bool m_gameVersionVerified{};
         bool m_tickInstalled{};
         bool m_initialized{};
         bool m_initFailed{};

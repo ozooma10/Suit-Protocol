@@ -6,8 +6,8 @@
 
 namespace SuitProtocol
 {
-    CompanionSession::CompanionSession(const LiveSettings& settings, bool verified, HelmetVariation& variation, RE::Actor* actor, bool automatic) :
-        m_runtime(settings, verified, variation, actor), m_protocol(m_runtime, ProtocolConfig{}, Protocol::Actor::Companion),
+    CompanionSession::CompanionSession(const LiveSettings& settings, HelmetVariation& variation, RE::Actor* actor, bool automatic) :
+        m_runtime(settings, variation, actor), m_protocol(m_runtime, ProtocolConfig{}, Protocol::Actor::Companion),
         m_automatic(automatic)
     {}
 

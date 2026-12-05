@@ -5,10 +5,7 @@
 namespace SuitProtocol::ReferenceState
 {
     // Engine paths behind read-only ObjectReference Papyrus natives, traced on
-    // 1.16.244. Call Verified() first: each function's address and prologue
-    // is checked once, and none of the others may be called when it fails.
-    // Frame drain only.
-    bool Verified();
+    // 1.16.244. Frame drain only.
 
     // IsLocked: GetLock(ref) (64290) then lock flag bit 0. GetLock reads
     // ExtraLock and then a shared-lock fallback.

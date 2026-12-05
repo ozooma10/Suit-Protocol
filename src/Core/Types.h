@@ -5,6 +5,9 @@
 
 namespace SuitProtocol
 {
+    // The player's reference FormID (PlayerRef).
+    inline constexpr std::uint32_t kPlayerFormID = 0x14;
+
     enum class TargetState : std::uint8_t
     {
         Unsealed,

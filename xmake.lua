@@ -72,12 +72,9 @@ target("suit-protocol-deploy")
             raise("test-hook builds belong only in an isolated test profile; configure --suit_test_hooks=n before deployment")
         end
         -- File mutations require the build callback sandbox, not project scope.
-        local function verified_copy(source, destination)
+        local function copy(source, destination)
             os.mkdir(path.directory(destination))
             os.cp(source, destination)
-            if io.readfile(source) ~= io.readfile(destination) then
-                raise("deployed file verification failed: %s", destination)
-            end
         end
 
         local function deploy_suit_protocol(plugin)
@@ -94,7 +91,7 @@ target("suit-protocol-deploy")
             local plugindir = path.join(dataroot, "SFSE", "Plugins")
             for _, source in ipairs({ plugin:targetfile(), plugin:symbolfile() }) do
                 if source and os.isfile(source) then
-                    verified_copy(source, path.join(plugindir, path.filename(source)))
+                    copy(source, path.join(plugindir, path.filename(source)))
                 end
             end
 
@@ -102,10 +99,10 @@ target("suit-protocol-deploy")
             -- user's own profiles.json is never in dist and is left untouched.
             local distroot = path.join(os.projectdir(), "dist")
             for _, source in ipairs(os.files(path.join(distroot, "**"))) do
-                verified_copy(source, path.join(dataroot, path.relative(source, distroot)))
+                copy(source, path.join(dataroot, path.relative(source, distroot)))
             end
             os.vrunv("python", {path.join(os.projectdir(), "packaging", "stage_first_person.py"), dataroot})
-            cprint("${green}[Suit Protocol] deployment copied and verified at %s", dataroot)
+            cprint("${green}[Suit Protocol] deployed to %s", dataroot)
         end
         deploy_suit_protocol(target:dep("Suit Protocol"))
     end)

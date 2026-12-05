@@ -7,7 +7,6 @@
 #include "Integration/StarfieldRuntime.h"
 #include "Core/Protocol.h"
 #include "Util/SceneGraph.h"
-#include "Util/VerifiedNative.h"
 #include "RE/A/ActorUtils.h"
 
 namespace SuitProtocol::FirstPersonHelmet
@@ -60,17 +59,7 @@ namespace SuitProtocol::FirstPersonHelmet
         {
             auto* player = RE::PlayerCharacter::GetSingleton();
             if (!player || EngineMutationBlocked()) return {};
-            // PlayerCharacter's Get3D(bool) returns an owning NiPointer through
-            // the hidden return parameter. true selects the first-person rig.
-            static const auto getter = (*reinterpret_cast<const std::uintptr_t* const*>(player))[0xAB];
-            static const bool supported = Util::VerifiedNative("player first-person Get3D", getter, 0x1A3EBE0,
-                { 0x40,0x53,0x48,0x83,0xEC,0x20,0x48,0x8B,0xDA,0x45,0x84,0xC0,0x74,0x22 });
-            RE::NiPointer<RE::NiAVObject> root;
-            if (supported) {
-                using Get3D = RE::NiPointer<RE::NiAVObject>* (*)(RE::PlayerCharacter*, RE::NiPointer<RE::NiAVObject>*, bool);
-                reinterpret_cast<Get3D>(getter)(player, &root, true);
-            }
-            return root;
+            return player->Get3D(true);
         }
 
         bool ReleaseHand(bool retiredWorld = false)

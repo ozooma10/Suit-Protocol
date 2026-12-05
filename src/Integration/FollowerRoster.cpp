@@ -1,17 +1,13 @@
 #include "Integration/FollowerRoster.h"
-#include "Util/SceneGraphRead.h"
-#include "Util/VerifiedNative.h"
 
 #include <array>
-#include <cstring>
 #include <vector>
+#include "Core/Types.h"
 
 namespace SuitProtocol::FollowerRoster
 {
     namespace
     {
-        namespace Read = OSF::RE::GraphRead;
-
         // Starfield.esm forms read by SQ_FollowersScript / SQ_CompanionsScript
         // (VMAD properties of the two quests, dumped from the master file).
         constexpr std::uint32_t kFollowersQuest = 0x0000D773;   // SQ_Followers
@@ -19,35 +15,7 @@ namespace SuitProtocol::FollowerRoster
         constexpr std::uint32_t kFollowerStateValue = 0x00000344;
         constexpr std::uint32_t kFollowGlobal = 0x0000D839;     // iFollower_Com_Follow (1)
         constexpr std::uint32_t kWaitGlobal = 0x0000D83A;       // iFollower_Com_Wait (2)
-
-        // 1.16.244 quest alias storage, from ReferenceAlias.GetReference
-        // (ID 117202) and RefCollectionAlias.GetCount/GetAt (117218, helper
-        // 68456). Under the read lock at quest+E0, FindAliasIndex (68420) maps an
-        // alias ID to a slot. The slot indexes both the alias definitions at
-        // quest+90 (alias+10 owning quest, alias+20 ID) and the fill table at
-        // quest+D8: 0x18-byte entries {u32 count; ...; i32 capacity@8;
-        // handles@10}, inline when capacity is negative, else a pointer.
-        // Each handle is a 4-byte ObjectRefHandle.
-        constexpr std::uintptr_t kQuestAliases = 0x90;
-        constexpr std::uintptr_t kQuestFills = 0xD8;
-        constexpr std::uintptr_t kQuestLock = 0xE0;
-        constexpr std::uintptr_t kAliasOwner = 0x10;
-        constexpr std::uintptr_t kAliasID = 0x20;
-        constexpr std::uintptr_t kFillStride = 0x18;
-        constexpr std::uintptr_t kFillCapacity = 0x8;
-        constexpr std::uintptr_t kFillHandles = 0x10;
-        constexpr std::uint32_t kMaxHandles = 64;
         constexpr std::uint32_t kNoSlot = 0xFFFFFFFF;
-
-        using FindAliasIndex_t = std::uint32_t (*)(RE::TESQuest*, std::uint32_t);
-
-        bool FindAliasIndexVerified()
-        {
-            static const REL::Relocation<FindAliasIndex_t> function{ REL::ID(68420) };
-            static const bool verified = Util::VerifiedNative("quest alias index lookup", function.address(), 0xCF72D0,
-                { 0x40, 0x57, 0xBF, 0xFF, 0xFF, 0xFF, 0xFF, 0x44, 0x8B, 0xD2, 0x3B, 0xD7 });
-            return verified;
-        }
 
         void Reject(const char* reason)
         {
@@ -56,45 +24,16 @@ namespace SuitProtocol::FollowerRoster
             if (!std::exchange(logged, true)) REX::WARN("[FollowerRoster] native roster unavailable: {}", reason);
         }
 
-        // Copies the alias's filled reference handles. Null when the quest does
-        // not match the verified layout.
-        std::optional<std::vector<std::uint32_t>> AliasHandles(RE::TESQuest* quest, std::uint32_t aliasID)
+        // Copies the alias's filled reference handles under the quest's alias
+        // lock, as ReferenceAlias.GetReference / RefCollectionAlias.GetAt do.
+        // Null when the quest has no such alias.
+        std::optional<std::vector<RE::BSPointerHandle<RE::TESObjectREFR>>> AliasHandles(const RE::TESQuest& quest, std::uint32_t aliasID)
         {
-            static const REL::Relocation<FindAliasIndex_t> findAliasIndex{ REL::ID(68420) };
-            const auto base = reinterpret_cast<std::uintptr_t>(quest);
-            RE::BSAutoReadLock lock{ *reinterpret_cast<RE::BSReadWriteLock*>(base + kQuestLock) };
-            const auto slot = findAliasIndex(quest, aliasID);
-            if (slot == kNoSlot) return std::nullopt;
-
-            std::uintptr_t aliases{}, alias{}, owner{}, fills{};
-            std::uint32_t id{};
-            if (!Read::Pointer(base + kQuestAliases, aliases) || !aliases ||
-                !Read::Pointer(aliases + slot * sizeof(void*), alias) || !alias ||
-                !Read::U32(alias + kAliasID, id) || id != aliasID ||
-                !Read::Pointer(alias + kAliasOwner, owner) || owner != base ||
-                !Read::Pointer(base + kQuestFills, fills) || !fills) return std::nullopt;
-
-            const auto entry = fills + slot * kFillStride;
-            std::uint32_t count{}, capacity{};
-            if (!Read::U32(entry, count) || count > kMaxHandles || !Read::U32(entry + kFillCapacity, capacity)) return std::nullopt;
-            std::vector<std::uint32_t> handles;
-            if (!count) return handles;
-            std::uintptr_t data = entry + kFillHandles;
-            if (static_cast<std::int32_t>(capacity) >= 0 && (!Read::Pointer(entry + kFillHandles, data) || !data)) return std::nullopt;
-            handles.resize(count);
-            for (std::uint32_t i = 0; i < count; ++i) {
-                if (!Read::U32(data + i * sizeof(std::uint32_t), handles[i])) return std::nullopt;
-            }
-            return handles;
-        }
-
-        RE::NiPointer<RE::TESObjectREFR> ResolveFollower(std::uint32_t raw)
-        {
-            if (!raw) return nullptr;
-            RE::BSPointerHandle<RE::TESObjectREFR> handle;
-            static_assert(sizeof(handle) == sizeof(raw));
-            std::memcpy(std::addressof(handle), std::addressof(raw), sizeof(raw));
-            return handle.get();
+            const RE::BSAutoReadLock lock{ quest.aliasLock };
+            const auto slot = quest.FindAliasIndex(aliasID);
+            if (slot == kNoSlot || !quest.aliasFills) return std::nullopt;
+            const auto handles = quest.aliasFills[slot].handles();
+            return std::vector(handles.begin(), handles.end());
         }
     }
 
@@ -126,10 +65,6 @@ namespace SuitProtocol::FollowerRoster
 
     FollowerSnapshot Read(FollowerMembers& confirmed)
     {
-        if (!FindAliasIndexVerified()) {
-            Reject("FindAliasIndex fingerprint mismatch");
-            return std::nullopt;
-        }
         auto* followers = RE::TESForm::LookupByID<RE::TESQuest>(kFollowersQuest);
         auto* followerState = RE::TESForm::LookupByID<RE::ActorValueInfo>(kFollowerStateValue);
         const auto* follow = RE::TESForm::LookupByID<RE::TESGlobal>(kFollowGlobal);
@@ -139,20 +74,20 @@ namespace SuitProtocol::FollowerRoster
             return std::nullopt;
         }
 
-        const auto active = AliasHandles(followers, kActiveFollowersAlias);
+        const auto active = AliasHandles(*followers, kActiveFollowersAlias);
         if (!active) {
-            Reject("quest alias layout did not match 1.16.244");
+            Reject("ActiveFollowers alias is missing");
             return std::nullopt;
         }
         // Handles resolve outside the quest lock, as the engine's own natives do.
         bool complete = true;
-        for (const auto handle : *active) {
-            const auto reference = ResolveFollower(handle);
+        for (const auto& handle : *active) {
+            const auto reference = handle.get();
             // A nonempty handle can temporarily fail to resolve during travel.
             if (handle && !reference) { complete = false; continue; }
             if (!reference) continue;
             auto* actor = reference->As<RE::Actor>();
-            if (!actor || actor->formID == 0x14) continue;
+            if (!actor || actor->formID == kPlayerFormID) continue;
             if (reference->IsDisabled() || reference->IsDeleted()) {
                 confirmed[actor->formID] = FollowerState::None;
                 continue;

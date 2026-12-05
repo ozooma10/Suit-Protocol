@@ -8,16 +8,15 @@
 
 #include "Integration/OSFEngineAPI.h"
 #include "Integration/PresentationPersistence.h"
-#include "Integration/CockpitExit.h"
 #include "Integration/AirlockAccess.h"
 #include "Integration/DepartureAccess.h"
 #include "RE/M/Main.h"
 #include "Util/FrameProfiler.h"
-#include "Util/CellReferences.h"
 
 #include <array>
 #include <cmath>
 #include <memory>
+#include "Core/Types.h"
 
 namespace SuitProtocol
 {
@@ -93,7 +92,6 @@ namespace SuitProtocol
             m_commands.clear();
             return false;
         };
-        if (!m_gameVersionVerified) return fail("unsupported game version; Suit Protocol is disabled");
         const auto* tasks = SFSE::GetTaskInterface();
         const auto* engine = OSF::API::RequestEngineAPI();
         if (!tasks || tasks->Version() < SFSE::TaskInterface::kVersion || !engine) {
@@ -120,24 +118,16 @@ namespace SuitProtocol
     {
         FrameProfiler::TestScope scope{ PerfZone::Initialization };
         std::scoped_lock lock{ m_protocolLock };
-        m_runtime = std::make_unique<StarfieldRuntime>(m_settings, m_gameVersionVerified, m_variation);
+        m_runtime = std::make_unique<StarfieldRuntime>(m_settings, m_variation);
         if (!m_runtime->Initialize()) return false;
         m_protocol = std::make_unique<Protocol>(*m_runtime);
 
-        // Reverified on installed 1.16.244 (Steam & Game Pass): ID 838217 is the source
-        // object, whose vtable is ID 413939. CommonLib's getter is unmapped.
-        static const REL::Relocation<RE::BSTEventSource<RE::TESActorActivatedRefEvent>*> activationSource{ REL::ID(838217) };
-        static const REL::Relocation<std::uintptr_t> activationVtable{ REL::ID(413939) };
-        if (*reinterpret_cast<const std::uintptr_t*>(activationSource.get()) != activationVtable.address()) {
-            REX::ERROR("[Runtime] player activation event source mismatch");
-            return false;
-        }
-        activationSource->RegisterSink(static_cast<RE::BSTEventSink<RE::TESActorActivatedRefEvent>*>(this));
-        REX::INFO("[Runtime] registered verified player load-door activation guard");
-        if (auto* source = CockpitExit::Source()) {
+        RE::TESActorActivatedRefEvent::GetEventSource()->RegisterSink(static_cast<RE::BSTEventSink<RE::TESActorActivatedRefEvent>*>(this));
+        REX::INFO("[Runtime] registered player load-door activation guard");
+        if (auto* source = RE::TakeoffMenu_ExitShip::GetEventSource()) {
             source->RegisterSink(static_cast<RE::BSTEventSink<RE::TakeoffMenu_ExitShip>*>(this));
-            REX::INFO("[Cockpit] registered verified Exit Ship event");
-        } else REX::WARN("[Cockpit] Exit Ship binding unavailable; cockpit anticipation disabled");
+            REX::INFO("[Cockpit] registered Exit Ship event");
+        }
         if (auto* source = RE::TESLoadGameEvent::GetEventSource()) source->RegisterSink(static_cast<RE::BSTEventSink<RE::TESLoadGameEvent>*>(this));
         if (auto* source = RE::TESEquipEvent::GetEventSource()) {
             source->RegisterSink(static_cast<RE::BSTEventSink<RE::TESEquipEvent>*>(this));
@@ -428,7 +418,7 @@ namespace SuitProtocol
             if (!loading && (std::holds_alternative<Request>(command) || std::holds_alternative<ActivationCommand>(command) ||
                 std::holds_alternative<CockpitExitCommand>(command) || std::holds_alternative<EnvironmentCommand>(command) ||
                 std::holds_alternative<ReconcileCommand>(command) || std::holds_alternative<ApplySettingsCommand>(command) ||
-                (equipment && equipment->actorID == 0x14) || (action && (*action == Action::Toggle || *action == Action::HelmetHold))))
+                (equipment && equipment->actorID == kPlayerFormID) || (action && (*action == Action::Toggle || *action == Action::HelmetHold))))
                 RefreshPlayerEnvironment(context.nowSeconds);
             std::visit([&](auto& value) { Handle(value, context); }, envelope.command);
         }
@@ -445,7 +435,7 @@ namespace SuitProtocol
     void RuntimeService::Handle(EquipmentCommand& value, const CommandContext&)
     {
         m_suppressedCompanions.erase(value.actorID);
-        if (value.actorID == 0x14) HandleEquipmentChange(value);
+        if (value.actorID == kPlayerFormID) HandleEquipmentChange(value);
         else if (auto it = m_companions.find(value.actorID); it != m_companions.end()) it->second->EquipmentChanged();
     }
 
@@ -664,7 +654,7 @@ namespace SuitProtocol
     void RuntimeService::BindCompanion(std::uint32_t actorID, bool restoring, bool automatic)
     {
         if (m_companions.contains(actorID)) return;
-        auto* actor = actorID && actorID != 0x14 ? RE::TESForm::LookupByID<RE::Actor>(actorID) : nullptr;
+        auto* actor = actorID && actorID != kPlayerFormID ? RE::TESForm::LookupByID<RE::Actor>(actorID) : nullptr;
         if (!actor) {
             if (!automatic && !restoring) REX::WARN("[Companion] actor {:08X} is unavailable", actorID);
             return;
@@ -683,7 +673,7 @@ namespace SuitProtocol
                 return;
             }
         }
-        auto session = std::make_unique<CompanionSession>(m_settings, m_gameVersionVerified, m_variation, actor, automatic);
+        auto session = std::make_unique<CompanionSession>(m_settings, m_variation, actor, automatic);
         if (!session->Initialize(restoring)) {
             REX::WARN("[Companion] {:08X} binding rejected; requires loaded 3D and a fitted helmet", actorID);
             if (automatic && !restoring) m_suppressedCompanions.insert(actorID);
@@ -975,7 +965,7 @@ namespace SuitProtocol
         DepartureSighting nearest{}, current{};
         const auto origin = player->data.location;
         std::uint64_t references{}, bases{};
-        Util::ForEachLoadedCellReference(cell, [&](const RE::NiPointer<RE::TESObjectREFR>& door) {
+        cell->ForEachReference([&](const RE::NiPointer<RE::TESObjectREFR>& door) {
             if constexpr (kTestHooks) ++references;
             // Most references in a populated interior cannot be nominated.
             // Reject them before GetBaseObject's owning NiPointer copy (and
@@ -1323,7 +1313,7 @@ namespace SuitProtocol
         // the player's inventory only when the frame drain consumes this copy.
         const auto* actor = event.actor.get();
         const auto actorID = actor ? actor->formID : 0;
-        if (actorID != 0x14) {
+        if (actorID != kPlayerFormID) {
             const auto members = m_equipmentActors.load(std::memory_order_acquire);
             if (!members || !members->contains(actorID)) return RE::BSEventNotifyControl::kContinue;
         }

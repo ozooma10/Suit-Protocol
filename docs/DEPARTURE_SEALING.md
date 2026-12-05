@@ -69,9 +69,7 @@ call is the engine path behind the Papyrus call, traced on 1.16.244:
 - `HasDirectLOS` (118345) forwards to worker 116267, called with the same node
   names.
 
-These calls live in `ReferenceState`, shared with the airlock check. Every
-function's address and prologue is checked at startup, and a mismatch in any of
-them sends both checks back to Papyrus. A successful native read completes
+These calls live in `ReferenceState`, shared with the airlock check. A successful native read completes
 the query on the same frame. Test-hook builds also ask Papyrus with the same
 token and log distinct `[DepartureCheck]` results for each door. The access
 check requires the player to still occupy the source cell. An obstructed or
