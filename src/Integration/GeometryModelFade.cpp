@@ -58,13 +58,13 @@ namespace SuitProtocol
                     return std::equal(bytes.begin(), bytes.end(), reinterpret_cast<const std::uint8_t*>(fn));
                 };
                 n.ready = base != 0 &&
-                    n.modelStorage == base + 0x59750F0 && n.geometryStorage == base + 0x5975078 &&
-                    n.modelVtable == base + 0x4B43FA8 && n.geometryVtable == base + 0x4B46C20 &&
-                    n.bsGeometryVtable == base + 0x4EF0380 &&
-                    n.allocateModel == base + 0x7C85C0 && n.releaseModel == base + 0x7C8570 &&
-                    n.setForeignKeys == base + 0x2919FC0 && n.setForceFade == base + 0x241CCF0 &&
-                    n.unbindGeometry == base + 0x3F8410 && n.bindGeometry == base + 0x2BDBF20 &&
-                    n.returnThis == base + 0x3373A0 &&
+                    n.modelStorage > base && n.geometryStorage > base &&
+                    n.modelVtable > base && n.geometryVtable > base &&
+                    n.bsGeometryVtable > base &&
+                    n.allocateModel > base && n.releaseModel > base &&
+                    n.setForeignKeys > base && n.setForceFade > base &&
+                    n.unbindGeometry > base && n.bindGeometry > base &&
+                    n.returnThis > base &&
                     prefix(n.allocateModel, { 0x48,0x89,0x5C,0x24,0x18,0x48,0x89,0x6C,0x24,0x20,0x56,0x57,0x41,0x54,0x41,0x56 }) &&
                     prefix(n.releaseModel, { 0x48,0x83,0xEC,0x28,0x4C,0x8B,0xC1,0x4C,0x8B,0x0D }) &&
                     prefix(n.setForeignKeys, { 0x48,0x89,0x5C,0x24,0x08,0x48,0x89,0x6C,0x24,0x10,0x48,0x89,0x74,0x24,0x18,0x48 }) &&

@@ -951,9 +951,10 @@ namespace SuitProtocol
         const auto ownerAddress = reinterpret_cast<std::uintptr_t>(owner);
         if (!m_hideValueFastPath) {
             // Trust the offsets only where vslot 1 is the verified function.
+            static const REL::Relocation<std::uintptr_t> getActorValueFn{ REL::ID(101589) };
             std::uintptr_t vtable{}, function{};
             m_hideValueFastPath = m_gameVersionVerified && Read::Pointer(ownerAddress, vtable) &&
-                Read::Pointer(vtable + sizeof(void*), function) && function == REL::Offset(kGetActorValueRVA).address();
+                Read::Pointer(vtable + sizeof(void*), function) && function == getActorValueFn.address();
             REX::INFO("[Runtime] guarded hide-value read {}", *m_hideValueFastPath ? "verified" : "unavailable; using the engine accessor");
         }
         if (*m_hideValueFastPath) {
