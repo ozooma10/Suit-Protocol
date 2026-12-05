@@ -54,7 +54,7 @@ namespace SuitProtocol::FirstPersonHelmet
             std::vector<RE::NiPointer<RE::NiAVObject>> objects;
         };
         HandVisual hand;
-        GeometryModelFade handFade;
+        GeometryModelFade handFade{ GeometryModelFade::Channel::MaterialAlpha };
 
         RE::NiPointer<RE::NiAVObject> FirstPersonRoot()
         {

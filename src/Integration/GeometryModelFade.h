@@ -2,21 +2,24 @@
 
 #include "RE/N/NiAVObject.h"
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <vector>
 
 namespace SuitProtocol
 {
     // Per-geometry opacity through the renderer's own Model fade.
     //
-    // Starfield 1.16.244 fades an actor by writing its BSFadeNode Model's
-    // fade column. Each Geometry row names the Model it fades with in its
-    // ForeignKeys, but the renderer copies that link into its registration
-    // only when the geometry's scene binding is (re)set. This override
-    // allocates one private Model per fade, re-keys the selected geometry
-    // to it, and re-registers it with the same scene binding. Scalp hair
-    // and the first-person helmet each own a separate fade.
+    // Starfield 1.16.244 fades an actor either through its Model ForceFade
+    // column (+0x100, read by GPU-driven third-person passes) or through its
+    // Model fade-effect handle (+0x108, RGBA alpha read directly by both
+    // CPU-sorted first-person depth dither and translucent glass shaders).
+    // Each Geometry row names the Model it fades with in its ForeignKeys,
+    // copied into renderer registration when the scene binding is (re)set.
+    // This override allocates one private Model per fade, re-keys selected
+    // geometry to it, and re-registers it with the same scene binding.
     //
     // All methods require the verified engine frame drain. The engine may
     // re-key geometry to the actor Model when its fade node rebuilds, so the
@@ -24,7 +27,15 @@ namespace SuitProtocol
     class GeometryModelFade
     {
     public:
+        enum class Channel
+        {
+            ForceFade,     // Model +0x100 float (3P GPU-driven passes, e.g. scalp hair)
+            MaterialAlpha, // Model +0x108 RGBA alpha (1P CPU-sorted dither + translucent visor)
+        };
+
         static constexpr std::uint32_t kInvalidHandle = 0x00FFFFFF;
+
+        explicit GeometryModelFade(Channel channel = Channel::ForceFade) : m_channel(channel) {}
 
         // Idempotent exact-version contract check. False disables the feature.
         static bool Supported();
@@ -53,9 +64,20 @@ namespace SuitProtocol
         };
 
         bool EnsureModel();
+        void MirrorOwner(std::uint32_t owner);
+        void SyncModelState();
+        Channel m_channel{ Channel::ForceFade };
         std::vector<Entry> m_entries;
         std::uint32_t m_model{ kInvalidHandle };
+        std::uint32_t m_effect{ kInvalidHandle };
         float m_alpha{ 1.0F };
+        std::uint32_t m_rgba{ 0xFFFFFFFFU };
+        std::optional<std::uint16_t> m_flags;
+        std::optional<std::array<float, 6>> m_bounds;
+        std::optional<std::uint32_t> m_sceneBinding;
+        std::optional<float> m_invRadius;
+        bool m_modelDirty{};
         bool m_reportedBind{};
+        bool m_reportedMirror{};
     };
 }
