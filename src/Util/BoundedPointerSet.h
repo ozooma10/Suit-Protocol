@@ -4,7 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 
-namespace Util
+namespace SuitProtocol::Util
 {
     // Allocation-free identities for one bounded graph snapshot. No retained
     // pointers or assumptions about object lifetime survive the snapshot.

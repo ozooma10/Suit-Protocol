@@ -12,7 +12,7 @@ namespace SuitProtocol
 {
     namespace
     {
-        namespace Read = OSF::RE::GraphRead;
+        namespace Read = Util::GraphRead;
 
         constexpr std::uint32_t kInvalid = GeometryModelFade::kInvalidHandle;
         // 1.16.244 layouts; see OSF RE module rendering.hair_model_fade.

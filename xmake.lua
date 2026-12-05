@@ -17,9 +17,7 @@ end
 includes(commonlibsf)
 
 set_project("Suit Protocol")
-local project_version = "0.2.0"
-local version_major, version_minor, version_patch = project_version:match("^(%d+)%.(%d+)%.(%d+)$")
-set_version(project_version)
+set_version("0.2.0")
 set_license("GPL-3.0-or-later")
 set_languages("c++23")
 set_warnings("allextra")
@@ -34,20 +32,14 @@ option("suit_test_hooks")
 option_end()
 
 target("Suit Protocol")
-    -- Use the base CommonLib plugin rule for DLL/resource configuration, but
-    -- deliberately avoid commonlibsf.plugin: that wrapper installs after every
-    -- rebuilt target whenever ambient XSE paths exist.
-    add_rules("commonlib.plugin")
-    add_deps("commonlibsf")
-
-    on_load(function(target)
-        target:data_set("commonlib.plugin.config", {
-            name = "Suit Protocol",
-            author = "skunko",
-            description = "Transactional animated helmet presentation for Starfield",
-            contact = ""
-        })
-    end)
+    add_rules("commonlibsf.plugin", {
+        name = "Suit Protocol",
+        author = "skunko",
+        description = "Transactional animated helmet presentation for Starfield"
+    })
+    -- Deploying is the explicit suit-protocol-deploy target, never a side
+    -- effect of building whenever ambient XSE paths exist.
+    set_values("commonlib.plugin.install", false)
 
     add_packages("nlohmann_json")
     if has_config("suit_test_hooks") then
@@ -57,10 +49,7 @@ target("Suit Protocol")
     add_headerfiles("src/**.h")
     add_includedirs("src")
     set_pcxxheader("src/pch.h")
-    add_defines("NOMINMAX", "WIN32_LEAN_AND_MEAN", "_CRT_SECURE_NO_WARNINGS",
-                "SUIT_PROTOCOL_VERSION_MAJOR=" .. version_major,
-                "SUIT_PROTOCOL_VERSION_MINOR=" .. version_minor,
-                "SUIT_PROTOCOL_VERSION_PATCH=" .. version_patch)
+    add_defines("NOMINMAX", "WIN32_LEAN_AND_MEAN", "_CRT_SECURE_NO_WARNINGS")
 
 
 target("suit-protocol-deploy")

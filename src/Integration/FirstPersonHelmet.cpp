@@ -66,9 +66,9 @@ namespace SuitProtocol::FirstPersonHelmet
         {
             if (hand.model && !retiredWorld && !EngineMutationBlocked()) {
                 handFade.Restore();
-                auto* parent = OSF::RE::GetParent(hand.model.get());
+                auto* parent = Util::GetParent(hand.model.get());
                 std::string error;
-                if (parent && !OSF::RE::DetachChild(parent, hand.model.get(), &error)) {
+                if (parent && !Util::DetachChild(parent, hand.model.get(), &error)) {
                     REX::WARN("[FirstPerson] could not release helmet {:08X}: {}", hand.armor->formID, error);
                     return false;
                 }
@@ -89,14 +89,14 @@ namespace SuitProtocol::FirstPersonHelmet
                 REX::WARN("[FirstPerson] missing animation object '{}'", hand.modelName.c_str());
                 return false;
             }
-            if (OSF::RE::GetParent(object) != hand.carrier.get()) {
+            if (Util::GetParent(object) != hand.carrier.get()) {
                 REX::WARN("[FirstPerson] graph did not attach the equipped helmet to the wrist");
                 return false;
             }
             hand.model = RE::NiPointer<RE::NiAVObject>{object};
             object->local = hand.alignment;
             if (!ApplyHelmetAppearance(object, hand.armor, hand.instance.get()) ||
-                !OSF::RE::UpdateOwnedVisual(object, hand.root.get(), &error)) return false;
+                !Util::UpdateOwnedVisual(object, hand.root.get(), &error)) return false;
             hand.drawnAt = Clock::now();
             REX::INFO("[FirstPerson] drew equipped helmet {:08X} on R_AnimObject1", hand.armor->formID);
             return true;
@@ -114,7 +114,7 @@ namespace SuitProtocol::FirstPersonHelmet
                 if (handFade.Active()) handFade.Restore();
                 return;
             }
-            if (hand.objects.empty() && !OSF::RE::CollectObjects(hand.model.get(), hand.objects)) return;
+            if (hand.objects.empty() && !Util::CollectObjects(hand.model.get(), hand.objects)) return;
             const float t = std::clamp(seconds / faceFadeSeconds, 0.0F, 1.0F);
             const float opacity = t * t * (3.0F - 2.0F * t);
             for (const auto& object : hand.objects) handFade.Apply(object, opacity);

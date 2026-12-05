@@ -3,7 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 
-namespace OSF::RE::GraphRead
+namespace SuitProtocol::Util::GraphRead
 {
     // For retained scene objects/forms in the permitted engine frame drain.
     // SEH guards the actual read; no per-field VirtualQuery and no cached page

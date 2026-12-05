@@ -32,7 +32,7 @@ namespace RE
 //   does not establish that context.
 //
 // All argument graphs are checked with guarded reads before any engine call.
-namespace OSF::RE
+namespace SuitProtocol::Util
 {
     // Idempotent; resolves the NiNode RTTI anchor used by the type checks.
     // status receives the one-line resolution summary.

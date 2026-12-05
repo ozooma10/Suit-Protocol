@@ -51,9 +51,9 @@ namespace SuitProtocol
 
     bool HairVisibility::NativelyHidden(const RE::NiPointer<RE::NiAVObject>& object) const
     {
-        if (!object || !OSF::RE::IsInSubtree(object.get(), m_root.get())) return true;
+        if (!object || !Util::IsInSubtree(object.get(), m_root.get())) return true;
         // Native helmet presentation culls the hair or one of its containers.
-        for (auto* node = object.get(); node; node = OSF::RE::GetParent(node)) {
+        for (auto* node = object.get(); node; node = Util::GetParent(node)) {
             if (node->flags & kAppCulled) return true;
             if (node == m_root.get()) break;
         }
@@ -175,12 +175,12 @@ namespace SuitProtocol
             FrameProfiler::Scope scope{ PerfZone::HairLookup };
             static const RE::BSFixedString faceName{ "BSFaceGenNiNodeSkinned" };
             // Appearance edits may replace facegen under the same actor root.
-            if (m_face && !OSF::RE::IsInSubtree(m_face.get(), m_root.get())) m_face.reset();
+            if (m_face && !Util::IsInSubtree(m_face.get(), m_root.get())) m_face.reset();
             if (!m_face) m_face.reset(m_root->GetObjectByName(faceName));
         }
         {
             FrameProfiler::Scope scope{ PerfZone::HairSnapshot };
-            if (!m_face || !OSF::RE::CollectObjects(m_face.get(), m_snapshot)) return;
+            if (!m_face || !Util::CollectObjects(m_face.get(), m_snapshot)) return;
         }
         if (m_snapshot != m_objects) MatchTargets(m_face.get());
         m_snapshot.clear(); // Keep capacity, release stale scene objects.

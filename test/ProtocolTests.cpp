@@ -3052,7 +3052,7 @@ namespace
 
     TEST(TestSceneGraphReadsRejectInaccessibleMemory)
     {
-        namespace Read = OSF::RE::GraphRead;
+        namespace Read = Util::GraphRead;
         SYSTEM_INFO system{};
         GetSystemInfo(&system);
         const auto page = static_cast<std::size_t>(system.dwPageSize);

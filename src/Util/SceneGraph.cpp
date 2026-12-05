@@ -1,5 +1,3 @@
-#include "pch.h"
-
 #include "Util/SceneGraph.h"
 #include "Util/BoundedPointerSet.h"
 #include "Util/FrameProfiler.h"
@@ -11,7 +9,7 @@
 #include "RE/B/BSFadeNode.h"
 #include "RE/T/TESBoundObject.h"
 
-#include <Windows.h>
+#include <excpt.h>
 
 #include <array>
 #include <cstring>
@@ -21,7 +19,7 @@
 // engine.scene_graph_attach. Engine calls use CommonLibSF's NiNode/NiAVObject
 // declarations. Reads of graph state that another owner may be changing go
 // through SEH (GraphRead) at the header's member offsets.
-namespace OSF::RE
+namespace SuitProtocol::Util
 {
     namespace
     {
@@ -70,10 +68,10 @@ namespace OSF::RE
             Resolved r;
             // Code pointers we dispatch through must land inside the module.
             const auto base = REX::FModule::GetExecutingModule().GetBaseAddress();
-            const auto* dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(base);
-            const auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS64*>(base + dos->e_lfanew);
+            const auto* dos = reinterpret_cast<const REX::W32::IMAGE_DOS_HEADER*>(base);
+            const auto* nt = reinterpret_cast<const REX::W32::IMAGE_NT_HEADERS64*>(base + dos->lfanew);
             r.imageBegin = base;
-            r.imageEnd = base + nt->OptionalHeader.SizeOfImage;
+            r.imageEnd = base + nt->optionalHeader.imageSize;
             const auto niNodeVtbl = ::REL::Relocation<std::uintptr_t>{ ::RE::NiNode::VTABLE[0] }.address();
 
             // Canonical NiNode NiRTTI: slot 2 GetRTTI is `lea rax,[rip+X]; ret`
@@ -212,13 +210,13 @@ namespace OSF::RE
 
         void RawIncRef(const void* object) noexcept
         {
-            ::InterlockedIncrement(reinterpret_cast<volatile LONG*>(Addr(object) + kRefCount));
+            REX::W32::InterlockedIncrement(reinterpret_cast<volatile std::uint32_t*>(Addr(object) + kRefCount));
         }
 
         // Engine-exact release: on 1 -> 0 call vtbl[1] DeleteThis.
         void RawDecRef(const Resolved& r, const void* object) noexcept
         {
-            if (::InterlockedDecrement(reinterpret_cast<volatile LONG*>(Addr(object) + kRefCount)) != 0) return;
+            if (REX::W32::InterlockedDecrement(reinterpret_cast<volatile std::uint32_t*>(Addr(object) + kRefCount)) != 0) return;
             std::uintptr_t vtbl{}, deleter{};
             if (GraphRead::Pointer(Addr(object), vtbl) && GraphRead::Pointer(vtbl + kSlotDeleteThis, deleter) && r.InImage(deleter)) {
                 reinterpret_cast<DeleteThisFn>(deleter)(const_cast<void*>(object));

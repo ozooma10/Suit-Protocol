@@ -4,7 +4,6 @@
 #include "Integration/HelmetModelSelection.h"
 #include "RuntimeService.h"
 #include <map>
-#include <windows.h>
 #include "Core/Types.h"
 
 namespace SuitProtocol::Grip
@@ -297,7 +296,10 @@ std::filesystem::path save(const Entry& e, const Entry& other)
     std::ofstream out(temp, std::ios::binary | std::ios::trunc);
     out << document.dump(2) << '\n';
     out.close();
-    if (!out || !::MoveFileExW(temp.c_str(), file.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
+    std::error_code error;
+    if (out)
+        std::filesystem::rename(temp, file, error);
+    if (!out || error)
         throw std::runtime_error("unable to export grip profile");
     return file;
 }
@@ -362,9 +364,9 @@ bool Install()
         for (const auto &j : library.at("matches"))
             defaults.push_back(parse(j));
         readOverrides();
-        auto module = ::GetModuleHandleW(L"OSF Animation.dll");
+        auto module = REX::W32::GetModuleHandleW(L"OSF Animation.dll");
         auto fn = module
-                      ? reinterpret_cast<OSF::API::RegisterClipPose>(::GetProcAddress(module, "OSF_RegisterClipPoseV1"))
+                      ? reinterpret_cast<OSF::API::RegisterClipPose>(REX::W32::GetProcAddress(module, "OSF_RegisterClipPoseV1"))
                       : nullptr;
         auto names = library.at("output").get<std::array<std::string, 27>>();
         std::array<const char *, 27> pointers{};

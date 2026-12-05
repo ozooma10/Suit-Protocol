@@ -24,7 +24,7 @@ namespace SuitProtocol
 {
     namespace
     {
-        namespace Read = OSF::RE::GraphRead;
+        namespace Read = Util::GraphRead;
 
         constexpr RE::TESFormID kVanillaHideHelmetActorValueFormID = 0x000B120B;
         constexpr RE::TESFormID kForceHideHelmetActorValueFormID = 0x000B120D;
@@ -341,7 +341,7 @@ namespace SuitProtocol
         }
 
         std::string sceneGraphStatus;
-        m_sceneGraphProxySupported = OSF::RE::EnsureResolved(&sceneGraphStatus);
+        m_sceneGraphProxySupported = Util::EnsureResolved(&sceneGraphStatus);
         if (!m_sceneGraphProxySupported && m_settings.helmetProxyEnabled) REX::ERROR("[Proxy] disabled: {}", sceneGraphStatus);
 
         if (!m_actor) {
@@ -471,7 +471,7 @@ namespace SuitProtocol
         const auto root = ResolveActorRoot();
         auto* carrier = root ? root->GetObjectByName(RE::BSFixedString("R_AnimObject1")) : nullptr;
         std::vector<RE::NiPointer<RE::NiAVObject>> objects;
-        if (!carrier || !OSF::RE::CollectObjects(carrier, objects)) return;
+        if (!carrier || !Util::CollectObjects(carrier, objects)) return;
         RE::NiPointer<RE::NiAVObject> prop;
         for (const auto& object : objects) {
             if (std::string_view{ object->name.c_str() ? object->name.c_str() : "" } != "OSF_SceneProp") continue;
@@ -484,7 +484,7 @@ namespace SuitProtocol
         // on every cue, never from the already-corrected local transform.
         ApplyTransform(*prop, ProxyAttachment{}, fit);
         std::string error;
-        if (!OSF::RE::UpdateOwnedVisual(prop.get(), root.get(), &error)) {
+        if (!Util::UpdateOwnedVisual(prop.get(), root.get(), &error)) {
             REX::WARN("[HelmetFit] scene prop update failed: {}", error);
         } else {
             REX::INFO("[HelmetFit] scene {:#010x} applied {} actor={:08X}", sceneHandle, fit ? fit->id : "identity", actor->formID);
@@ -1185,7 +1185,7 @@ namespace SuitProtocol
             // Clone3D can synchronously touch model data, making it the prime
             // hitch suspect on the seal/unseal edge.
             FrameProfiler::Scope scope{ PerfZone::ProxyClone };
-            cloned = OSF::RE::CreateEquippedHelmetVisual(helmet, clone, &error);
+            cloned = Util::CreateEquippedHelmetVisual(helmet, clone, &error);
         }
         if (!cloned) {
             REX::WARN("[Proxy] helmet {:08X} visual creation failed: {}", helmet->formID, error);
@@ -1242,18 +1242,18 @@ namespace SuitProtocol
     {
         FrameProfiler::Scope scope{ PerfZone::ProxyTransformUpdate };
         std::string error;
-        if (OSF::RE::UpdateOwnedVisual(m_proxy.get(), m_proxyActorRoot.get(), &error)) return true;
+        if (Util::UpdateOwnedVisual(m_proxy.get(), m_proxyActorRoot.get(), &error)) return true;
         REX::ERROR("[Proxy] visual update failed: {}", error);
         return false;
     }
 
     bool StarfieldRuntime::DetachProxy()
     {
-        auto* parent = m_proxy ? OSF::RE::GetParent(m_proxy.get()) : nullptr;
+        auto* parent = m_proxy ? Util::GetParent(m_proxy.get()) : nullptr;
         if (!parent) return true;
         FrameProfiler::Scope scope{ PerfZone::ProxyDetach };
         std::string error;
-        if (OSF::RE::DetachChild(parent, m_proxy.get(), &error)) return true;
+        if (Util::DetachChild(parent, m_proxy.get(), &error)) return true;
         REX::ERROR("[Proxy] DetachChild failed: {}", error);
         return false;
     }
@@ -1318,7 +1318,7 @@ namespace SuitProtocol
             return false;
         }
         ApplyProxyTransform(attachment);
-        auto* currentParent = OSF::RE::GetParent(m_proxy.get());
+        auto* currentParent = Util::GetParent(m_proxy.get());
         if (currentParent != target) {
             auto& profiler = FrameProfiler::Get();
             const FrameProfiler::ZoneDelta attachTime{ profiler, PerfZone::ProxyAttach };
@@ -1327,9 +1327,9 @@ namespace SuitProtocol
             bool attached{};
             {
                 FrameProfiler::Scope scope{ PerfZone::ProxyAttach };
-                attached = currentParent ? OSF::RE::Reparent(m_proxy.get(), target, &error) : OSF::RE::AttachChild(target, m_proxy.get(), &error);
+                attached = currentParent ? Util::Reparent(m_proxy.get(), target, &error) : Util::AttachChild(target, m_proxy.get(), &error);
             }
-            if (attached && OSF::RE::GetParent(m_proxy.get()) != target) {
+            if (attached && Util::GetParent(m_proxy.get()) != target) {
                 attached = false;
                 error = "the attachment did not retain the expected parent";
             }
@@ -1468,7 +1468,7 @@ namespace SuitProtocol
             auto* target = root ? ResolveProxyTarget(root, profile.stow.node) : nullptr;
             if (actor && m_osf && m_sceneOwnership.Owns(m_osf->GetSceneForActor(actor)) &&
                 m_appearanceSceneProp && carrier && target &&
-                OSF::RE::GetParent(m_appearanceSceneProp.get()) == carrier) {
+                Util::GetParent(m_appearanceSceneProp.get()) == carrier) {
                 // Convert both native matrices before doing world-to-local
                 // math. Treating engine rows as column-vector rows can mirror
                 // the below-hip offset upward and reverse rotation order.
@@ -1657,7 +1657,7 @@ namespace SuitProtocol
             kLocationNames[static_cast<std::size_t>(m_proxyLocation)], m_stowedHelmetDesired, m_proxyTargetName);
         if (!m_proxy) return;
 
-        auto* parent = OSF::RE::GetParent(m_proxy.get());
+        auto* parent = Util::GetParent(m_proxy.get());
         if (!parent || !m_proxyActorRoot) {
             REX::WARN("[Proxy] transform diagnostic could not resolve parent/root");
             return;

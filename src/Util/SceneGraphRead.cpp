@@ -1,11 +1,11 @@
 #include "Util/SceneGraphRead.h"
 
-#include <Windows.h>
+#include <excpt.h>
 
 #include <cstring>
 #include <limits>
 
-namespace OSF::RE::GraphRead
+namespace SuitProtocol::Util::GraphRead
 {
     namespace
     {
