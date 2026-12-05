@@ -169,7 +169,7 @@ Contact scenes fade scalp hair by opacity only (cue frames in
 it under the worn helmet and fades it back in once the shell lifts.
 `HairVisibility` scans only `BSFaceGenNiNodeSkinned`, matching vanilla scalp
 names or the selected hair/extra-hair head-part models, and rematches only when
-that facegen object list changes. `HairModelFade` re-keys the matched geometry
+that facegen object list changes. `GeometryModelFade` re-keys the matched geometry
 to one private renderer Model and writes its fade; its header records the
 1.16.244 contract. A restore requested under a just-sealed helmet waits up to 1 s
 for the native helmet to hide the hair, then restores invisibly (or fades in if
@@ -280,8 +280,9 @@ handoff fields. The game pauses on focus loss, so reload lands after refocusing.
 Avoid changing a profile mid-transition.
 
 DebugDumpHelmet reports identity, profile, transforms, model paths, clone
-failures, and the hair fade state. `[Hair]` and `[HairFade]` log entries record
-matched scalp objects, fade targets, and private renderer Model bind/restore.
+failures, and the hair fade state. `[Hair]` and `[HairFade]` entries record
+matched scalp objects and fade targets. `[GeometryFade]` records renderer
+Model binding and restoration for scalp hair and first-person helmets.
 DebugDumpProtocol reports state, requests, blockers, and environment.
 DebugDumpPerf reports per-zone costs and resets after the frame; frames >=4 ms
 log an attributed breakdown. Diagnostics run from the same permitted frame.

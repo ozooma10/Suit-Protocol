@@ -19,6 +19,10 @@ collar and below the eyes. It eases out before the hands grasp the shell.
 | Equip | Starts with the helmet in hand | Seat at frame 53 (1.77 s) | 147 frames |
 | Remove | Head release at frame 21 (0.70 s) | Right hip at frame 114 (3.80 s) | 123 frames |
 
+On equip, the helmet shell fades out over the last 0.30 s before it seats.
+On removal, it fades in over 0.30 s from the moment the hands pick it up.
+The gloves stay visible throughout both fades.
+
 Both clips start at frame 42 of the original route. Equip opens on Lin's
 two-handed lift, and removal opens as the hands leave the collar for the visor.
 The plugin starts the idle on the game frame when the fitted clip is ready.

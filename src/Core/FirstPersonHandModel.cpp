@@ -128,7 +128,11 @@ std::vector<uint8_t> MakeHandModel(View nif)
     put(fixed, static_cast<uint32_t>(extras.size()));
     for (auto id : extras)
         put(fixed, id);
-    append(fixed, node.take(60)); // Controller, flags and NiTransform.
+    append(fixed, node.take(56)); // Controller, flags, translation and rotation.
+    node.take(sizeof(float));
+    // AnimObjDraw can render before the frame drain applies the grip and opacity.
+    // Keep the prop out of sight until DrawHand supplies its fitted transform.
+    put(fixed, 0.0001F);
     node.take(4);
     put(fixed, uint32_t(-1)); // A held visual has no collision.
     append(fixed, node.rest);

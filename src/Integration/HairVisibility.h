@@ -1,6 +1,6 @@
 #pragma once
 
-#include "Integration/HairModelFade.h"
+#include "Integration/GeometryModelFade.h"
 
 #include <chrono>
 #include <string>
@@ -37,7 +37,7 @@ namespace SuitProtocol
         void ReadHairModels(RE::TESNPC* npc);
         void MatchTargets(RE::NiAVObject* face);
 
-        HairModelFade m_fade;
+        GeometryModelFade m_fade;
         float m_from{ 1.0F };
         float m_target{ 1.0F };
         float m_alpha{ 1.0F };

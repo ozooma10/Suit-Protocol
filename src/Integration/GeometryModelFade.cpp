@@ -1,4 +1,4 @@
-#include "Integration/HairModelFade.h"
+#include "Integration/GeometryModelFade.h"
 
 #include "Util/SceneGraphRead.h"
 #include "Util/ModuleImage.h"
@@ -9,7 +9,7 @@ namespace SuitProtocol
     {
         namespace Read = OSF::RE::GraphRead;
 
-        constexpr std::uint32_t kInvalid = HairModelFade::kInvalidHandle;
+        constexpr std::uint32_t kInvalid = GeometryModelFade::kInvalidHandle;
         // 1.16.244 layouts; see OSF RE module rendering.hair_model_fade.
         constexpr std::uintptr_t kNiAVObjectParent = 0x38;
         constexpr std::uintptr_t kNiAVObjectFlags = 0x118;
@@ -72,7 +72,7 @@ namespace SuitProtocol
                     prefix(n.unbindGeometry, { 0x48,0x89,0x5C,0x24,0x20,0x57,0x41,0x56,0x41,0x57,0x48,0x83,0xEC,0x20,0x48,0x8B }) &&
                     prefix(n.bindGeometry, { 0x48,0x83,0xEC,0x38,0x44,0x0F,0xB6,0x09,0x4C,0x8B,0xC1,0x45,0x84,0xC9 }) &&
                     prefix(n.returnThis, { 0x48,0x8B,0xC1,0xC3 });
-                REX::INFO("[HairFade] renderer model fade contract {}", n.ready ? "verified" : "REJECTED");
+                REX::INFO("[GeometryFade] renderer model fade contract {}", n.ready ? "verified" : "REJECTED");
                 return n;
             }();
             return native;
@@ -175,12 +175,12 @@ namespace SuitProtocol
         }
     }
 
-    bool HairModelFade::Supported()
+    bool GeometryModelFade::Supported()
     {
         return Resolve().ready;
     }
 
-    bool HairModelFade::EnsureModel()
+    bool GeometryModelFade::EnsureModel()
     {
         if (m_model != kInvalid) return true;
         const auto& n = Resolve();
@@ -188,22 +188,29 @@ namespace SuitProtocol
         if (!n.ready || !Storage(n.modelStorage, n.modelVtable, storage)) return false;
         std::uint32_t handle = kInvalid;
         if (!reinterpret_cast<bool (*)(std::uint32_t*)>(n.allocateModel)(&handle) || (handle & kInvalid) == kInvalid) {
-            REX::WARN("[HairFade] renderer Model allocation failed");
+            REX::WARN("[GeometryFade] renderer Model allocation failed");
             return false;
         }
         m_model = handle;
         m_alpha = 1.0F;
         m_reportedBind = false;
-        REX::INFO("[HairFade] allocated private renderer Model {:08X}", m_model);
+        REX::INFO("[GeometryFade] allocated private renderer Model {:08X}", m_model);
         return true;
     }
 
-    bool HairModelFade::Apply(const RE::NiPointer<RE::NiAVObject>& object, float opacity)
+    bool GeometryModelFade::Apply(const RE::NiPointer<RE::NiAVObject>& object, float opacity)
     {
-        if (!object || !std::isfinite(opacity) || !EnsureModel()) return false;
+        if (!object || !std::isfinite(opacity) || !Supported()) return false;
         std::uint32_t geometry{};
         std::uint64_t keys{};
-        if (!GeometryHandle(object.get(), geometry) || !ReadForeignKeys(geometry, keys)) return false;
+        if (!GeometryHandle(object.get(), geometry) || !ReadForeignKeys(geometry, keys) || !EnsureModel()) return false;
+        // A newly drawn prop can receive its first scene binding after this tick.
+        // Set the Model opacity before any geometry begins rendering with it.
+        const float alpha = std::clamp(opacity, 0.0F, 1.0F);
+        if (alpha != m_alpha) {
+            SetForceFade(m_model, alpha);
+            m_alpha = alpha;
+        }
         auto found = std::ranges::find(m_entries, object, &Entry::object);
         if (found == m_entries.end()) found = m_entries.insert(found, Entry{ .object = object, .originalKeys = keys });
         found->geometry = geometry;
@@ -215,21 +222,16 @@ namespace SuitProtocol
             const bool bound = ReadForeignKeys(geometry, after) && static_cast<std::uint32_t>(after) == m_model;
             const bool registered = bound && Reregister(geometry);
             if (!m_reportedBind || !registered) {
-                REX::INFO("[HairFade] '{}' geometry {:08X} keys {:016X} -> {:016X} ({})", object->name.c_str(), geometry, keys, after,
+                REX::INFO("[GeometryFade] '{}' geometry {:08X} keys {:016X} -> {:016X} ({})", object->name.c_str(), geometry, keys, after,
                     registered ? "bound and re-registered" : bound ? "bound, NOT re-registered" : "REJECTED");
                 m_reportedBind = true;
             }
             if (!registered) return false;
         }
-        const float alpha = std::clamp(opacity, 0.0F, 1.0F);
-        if (alpha != m_alpha) {
-            SetForceFade(m_model, alpha);
-            m_alpha = alpha;
-        }
         return true;
     }
 
-    void HairModelFade::Restore()
+    void GeometryModelFade::Restore()
     {
         for (const auto& entry : m_entries) {
             std::uint32_t geometry{};
@@ -241,14 +243,14 @@ namespace SuitProtocol
             const auto target = owner != kInvalid ? owner : static_cast<std::uint32_t>(entry.originalKeys);
             SetForeignKeys(geometry, (keys & 0xFFFFFFFF00000000ULL) | target);
             const bool registered = Reregister(geometry);
-            REX::INFO("[HairFade] '{}' geometry {:08X} restored to Model {:08X}{}{}",
+            REX::INFO("[GeometryFade] '{}' geometry {:08X} restored to Model {:08X}{}{}",
                 entry.object->name.c_str(), geometry, target, owner == kInvalid ? " (saved original)" : "",
                 registered ? "" : " (scene binding unchanged)");
         }
         Discard();
     }
 
-    void HairModelFade::Discard()
+    void GeometryModelFade::Discard()
     {
         m_entries.clear();
         if (m_model == kInvalid) return;
@@ -256,7 +258,7 @@ namespace SuitProtocol
         SetForceFade(m_model, 1.0F);
         std::uint32_t handle = m_model;
         reinterpret_cast<void (*)(std::uint32_t*)>(Resolve().releaseModel)(&handle);
-        REX::INFO("[HairFade] released private renderer Model {:08X}", m_model);
+        REX::INFO("[GeometryFade] released private renderer Model {:08X}", m_model);
         m_model = kInvalid;
         m_alpha = 1.0F;
     }

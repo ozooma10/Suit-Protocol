@@ -27,7 +27,7 @@ namespace SuitProtocol
         target = std::isfinite(target) ? std::clamp(target, 0.0F, 1.0F) : 1.0F;
         const double duration = std::isfinite(seconds) ? std::clamp<double>(seconds, 0.0, 5.0) : 0.0;
         if (target == m_target && (duration > 0.0 || target == m_alpha)) return;
-        if (target < 1.0F && !HairModelFade::Supported()) {
+        if (target < 1.0F && !GeometryModelFade::Supported()) {
             REX::WARN("[HairFade] renderer fade unavailable on this runtime; hair stays visible");
             return;
         }

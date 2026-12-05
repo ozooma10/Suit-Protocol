@@ -2,6 +2,7 @@
 #include "Integration/PapyrusDispatch.h"
 #include "Integration/HelmetAppearance.h"
 #include "Integration/FirstPersonResources.h"
+#include "Integration/GeometryModelFade.h"
 #include "Integration/HelmetGripRuntime.h"
 #include "Integration/StarfieldRuntime.h"
 #include "Core/Protocol.h"
@@ -16,6 +17,8 @@ namespace SuitProtocol::FirstPersonHelmet
         using Clock = std::chrono::steady_clock;
         using VM = RE::BSScript::IVirtualMachine;
         constexpr char script[] = "SPFirstPersonRemoval";
+        constexpr float faceFadeSeconds = 0.30F;
+        constexpr float equipSeatSeconds = 53.0F / 30.0F; // EquipFromHip's WaitForMark in SPFirstPersonRemoval.psc.
         enum Phase { Waiting, Playing, HelmetInHand, HandoffComplete, Complete };
         struct Playback
         {
@@ -47,8 +50,11 @@ namespace SuitProtocol::FirstPersonHelmet
             RE::BSFixedString modelName;
             RE::NiTransform alignment;
             RE::NiPointer<RE::NiAVObject> previous;
+            Clock::time_point drawnAt;
+            std::vector<RE::NiPointer<RE::NiAVObject>> objects;
         };
         HandVisual hand;
+        GeometryModelFade handFade;
 
         RE::NiPointer<RE::NiAVObject> FirstPersonRoot()
         {
@@ -67,9 +73,10 @@ namespace SuitProtocol::FirstPersonHelmet
             return root;
         }
 
-        bool ReleaseHand()
+        bool ReleaseHand(bool retiredWorld = false)
         {
-            if (hand.model && !EngineMutationBlocked()) {
+            if (hand.model && !retiredWorld && !EngineMutationBlocked()) {
+                handFade.Restore();
                 auto* parent = OSF::RE::GetParent(hand.model.get());
                 std::string error;
                 if (parent && !OSF::RE::DetachChild(parent, hand.model.get(), &error)) {
@@ -77,6 +84,8 @@ namespace SuitProtocol::FirstPersonHelmet
                     return false;
                 }
                 REX::INFO("[FirstPerson] released equipped helmet {:08X}", hand.armor->formID);
+            } else {
+                handFade.Discard();
             }
             hand = {};
             return true;
@@ -99,8 +108,27 @@ namespace SuitProtocol::FirstPersonHelmet
             object->local = hand.alignment;
             if (!ApplyHelmetAppearance(object, hand.armor, hand.instance.get()) ||
                 !OSF::RE::UpdateOwnedVisual(object, hand.root.get(), &error)) return false;
+            hand.drawnAt = Clock::now();
             REX::INFO("[FirstPerson] drew equipped helmet {:08X} on R_AnimObject1", hand.armor->formID);
             return true;
+        }
+
+        void UpdateFaceFade(const Playback& sample)
+        {
+            const auto now = Clock::now();
+            // Equip must be invisible by the scripted seat. Removal starts at
+            // the actual draw, so a late VM pickup still gets the full fade.
+            const float seconds = sample.equip ?
+                equipSeatSeconds - std::chrono::duration<float>(now - sample.started).count() :
+                std::chrono::duration<float>(now - hand.drawnAt).count();
+            if (seconds >= faceFadeSeconds) {
+                if (handFade.Active()) handFade.Restore();
+                return;
+            }
+            if (hand.objects.empty() && !OSF::RE::CollectObjects(hand.model.get(), hand.objects)) return;
+            const float t = std::clamp(seconds / faceFadeSeconds, 0.0F, 1.0F);
+            const float opacity = t * t * (3.0F - 2.0F * t);
+            for (const auto& object : hand.objects) handFade.Apply(object, opacity);
         }
 
         int State(VM&, std::uint32_t, std::monostate, int handle)
@@ -270,8 +298,7 @@ namespace SuitProtocol::FirstPersonHelmet
         }
         // A load can retire the entire player rig. As with the hip copy,
         // only change topology if the skeleton still belongs to this world.
-        if (hand.root && hand.root == FirstPersonRoot()) ReleaseHand();
-        else hand = {};
+        ReleaseHand(hand.root && hand.root != FirstPersonRoot());
     }
 
     void Tick(Protocol& protocol)
@@ -316,6 +343,7 @@ namespace SuitProtocol::FirstPersonHelmet
             }
             protocol.OnCue(sample.handle, sample.equip ? "suitprotocol.stow.suspend" : "suitprotocol.transition.commit");
         }
+        if (!sample.failed && sample.phase == HelmetInHand && hand.model) UpdateFaceFade(sample);
         if (!sample.failed && sample.applied < HandoffComplete && sample.phase >= HandoffComplete) {
             ReleaseHand();
             protocol.OnCue(sample.handle, sample.equip ? "suitprotocol.transition.commit" : "suitprotocol.stow.resume");

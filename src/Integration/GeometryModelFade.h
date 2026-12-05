@@ -14,15 +14,14 @@ namespace SuitProtocol
     // fade column. Each Geometry row names the Model it fades with in its
     // ForeignKeys, but the renderer copies that link into its registration
     // only when the geometry's scene binding is (re)set. This override
-    // allocates one private Model, re-keys only the selected scalp-hair
-    // geometry to it, re-registers that geometry with its unchanged scene
-    // binding, and writes the private Model's fade. The actor Model, other
-    // geometry, materials, meshes, and other actors are untouched.
+    // allocates one private Model per fade, re-keys the selected geometry
+    // to it, and re-registers it with the same scene binding. Scalp hair
+    // and the first-person helmet each own a separate fade.
     //
     // All methods require the verified engine frame drain. The engine may
     // re-key geometry to the actor Model when its fade node rebuilds, so the
     // caller re-applies every tick while a fade is active.
-    class HairModelFade
+    class GeometryModelFade
     {
     public:
         static constexpr std::uint32_t kInvalidHandle = 0x00FFFFFF;
