@@ -124,10 +124,11 @@ namespace SuitProtocol
         if (!m_runtime->Initialize()) return false;
         m_protocol = std::make_unique<Protocol>(*m_runtime);
 
-        // Reverified on installed 1.16.244: ID 838217 is the source object at
-        // RVA 5977888, whose vtable is RVA 4B98800. CommonLib's getter is unmapped.
+        // Reverified on installed 1.16.244 (Steam & Game Pass): ID 838217 is the source
+        // object, whose vtable is ID 413939. CommonLib's getter is unmapped.
         static const REL::Relocation<RE::BSTEventSource<RE::TESActorActivatedRefEvent>*> activationSource{ REL::ID(838217) };
-        if (*reinterpret_cast<const std::uintptr_t*>(activationSource.get()) != REL::Offset(0x4B98800).address()) {
+        static const REL::Relocation<std::uintptr_t> activationVtable{ REL::ID(413939) };
+        if (*reinterpret_cast<const std::uintptr_t*>(activationSource.get()) != activationVtable.address()) {
             REX::ERROR("[Runtime] player activation event source mismatch");
             return false;
         }

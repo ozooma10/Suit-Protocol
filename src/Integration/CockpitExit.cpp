@@ -13,10 +13,12 @@ namespace SuitProtocol::CockpitExit
         static const bool supported = Util::VerifiedNative("cockpit exit source getter", getter.address(), 0x1678CF0,
             { 0x48,0x83,0xEC,0x28,0x65,0x48,0x8B,0x04 });
         if (!supported) return nullptr;
+        static const REL::Relocation<std::uintptr_t> expectedSource{ REL::ID(948827) };
+        static const REL::Relocation<std::uintptr_t> expectedVtable{ REL::ID(445864) };
         auto* source = getter();
-        return reinterpret_cast<std::uintptr_t>(source) == REL::Offset(0x6221718).address() &&
+        return reinterpret_cast<std::uintptr_t>(source) == expectedSource.address() &&
             Util::IsReadableRange(reinterpret_cast<std::uintptr_t>(source), sizeof(std::uintptr_t)) &&
-            *reinterpret_cast<const std::uintptr_t*>(source) == REL::Offset(0x4C919C0).address() ? source : nullptr;
+            *reinterpret_cast<const std::uintptr_t*>(source) == expectedVtable.address() ? source : nullptr;
     }
 
     RE::NiPointer<RE::TESObjectREFR> Destination(RE::TESObjectREFR* ship)

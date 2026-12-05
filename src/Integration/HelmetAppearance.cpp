@@ -15,20 +15,21 @@ namespace SuitProtocol
         // See docs/HELMET_APPEARANCE.md for static and runtime evidence.
         using Apply = void (*)(RE::NiAVObject*, RE::TESModel*, std::uintptr_t, RE::TBO_InstanceData*);
         static const auto address = REL::Relocation<std::uintptr_t>{ REL::ID(41678) }.address();
+        static const auto swapGetterAddr = REL::Relocation<std::uintptr_t>{ REL::ID(39582) }.address();
+        static const auto instanceVtableAddr = REL::Relocation<std::uintptr_t>{ REL::ID(411528) }.address();
         static const bool supported =
             Util::VerifiedNative("helmet material apply", address, 0x4452C0,
                 { 0x48,0x85,0xC9,0x0F,0x84,0xE3,0,0,0,0x4C,0x8B,0xDC,0x49,0x89,0x5B,0x10 }) &&
-            Util::VerifiedNative("helmet instance swap getter", Util::GetStarfieldBase() + 0x3B0F10, 0x3B0F10,
+            Util::VerifiedNative("helmet instance swap getter", swapGetterAddr, 0x3B0F10,
                 { 0x48,0x8D,0x41,0x68,0xC3 });
         if (!supported || !clone || !armor) return false;
 
         std::uint32_t swaps{};
         if (instance) {
             const auto p = reinterpret_cast<std::uintptr_t>(instance);
-            const auto base = Util::GetStarfieldBase();
             std::uintptr_t vtable{}, getter{}, data{};
-            if (!Read::Pointer(p, vtable) || vtable != base + 0x4B85648 ||
-                !Read::Pointer(vtable + 0x78, getter) || getter != base + 0x3B0F10 ||
+            if (!Read::Pointer(p, vtable) || vtable != instanceVtableAddr ||
+                !Read::Pointer(vtable + 0x78, getter) || getter != swapGetterAddr ||
                 !Read::U32(p + 0x68, swaps) || swaps > 256 ||
                 !Read::Pointer(p + 0x70, data) || (swaps && !data)) {
                 REX::WARN("[HelmetAppearance] helmet {:08X} instance contract rejected", armor->formID);
