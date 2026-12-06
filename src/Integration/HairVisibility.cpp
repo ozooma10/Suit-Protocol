@@ -10,9 +10,7 @@ namespace SuitProtocol
 {
     namespace
     {
-        // 1.16.244 NiAVObject::flags +0x118, APP_CULLED.
-        constexpr std::uint64_t kAppCulled = 1ULL;
-        static_assert(offsetof(RE::NiAVObject, flags) == 0x118);
+        constexpr std::uint64_t kAppCulled = 1ULL; // NiAVObject::flags APP_CULLED.
         constexpr auto kNativeCoverWait = std::chrono::milliseconds(1000);
         constexpr std::size_t kMaxHeadParts = 128;
 
@@ -53,7 +51,7 @@ namespace SuitProtocol
     {
         if (!object || !Util::IsInSubtree(object.get(), m_root.get())) return true;
         // Native helmet presentation culls the hair or one of its containers.
-        for (auto* node = object.get(); node; node = Util::GetParent(node)) {
+        for (auto* node = object.get(); node; node = node->parent) {
             if (node->flags & kAppCulled) return true;
             if (node == m_root.get()) break;
         }
@@ -180,7 +178,8 @@ namespace SuitProtocol
         }
         {
             FrameProfiler::Scope scope{ PerfZone::HairSnapshot };
-            if (!m_face || !Util::CollectObjects(m_face.get(), m_snapshot)) return;
+            if (!m_face) return;
+            Util::CollectObjects(m_face.get(), m_snapshot);
         }
         if (m_snapshot != m_objects) MatchTargets(m_face.get());
         m_snapshot.clear(); // Keep capacity, release stale scene objects.

@@ -16,7 +16,6 @@ namespace SuitProtocol
         const auto before = middleHigh->apparelVisibilityMask;
 
         const auto mask = actor.ComputeApparelVisibilityMask();
-        if (EngineMutationBlocked()) return false;
         // Only expedite the helmet/headwear handoff (bits 1 and 4). Leave full
         // outfit changes to vanilla: eagerly publishing their mask produced
         // missing suit geometry after load/rebind in the Sarah regression.
@@ -29,7 +28,6 @@ namespace SuitProtocol
         // process identity after native condition evaluation before the write.
         if (actor.currentProcess != process || process->middleHigh != middleHigh) return false;
         middleHigh->apparelVisibilityMask = mask;
-        if (EngineMutationBlocked()) return false;
         actor.ApplyApparelVisibility();
         REX::INFO("[Apparel {:08X}] refreshed native visibility mask {:#x} -> {:#x}", actor.formID, before, mask);
         return true;

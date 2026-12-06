@@ -130,14 +130,13 @@ staged across frames. Stow is rigid; do not reintroduce the rejected procedural
 or native spring motion. Both approaches were removed after player testing.
 See `authoring/SCENE-CONTRACT.md` for masks and cues.
 
-Proxy setup validation also uses bounded SEH-protected reads (`SceneGraphRead`)
-instead of per-field VirtualQuery. The old clone/attach/detach timing zones
-included those diagnostic queries, so their 9/59 ms setup spikes in the
-2026-10-16 13:45 playtest did not isolate native engine cost. Keep the runtime
-fingerprints, NiRTTI, cycle/duplicate, child-index, ownership, and postcondition
-checks. Reads guard the fields actually consumed; they do not first scan every
-byte of a retained object or child array. This requires the same retained objects and
-verified frame drain; it does not permit worker-thread mutations.
+Proxy setup uses CommonLibSF's `NiNode`/`NiAVObject` members and virtuals
+directly, as OSF Animation's wrappers do: null, parent and cycle checks before a
+mutation and a parent check after it. This requires retained objects and the
+verified frame drain; it does not permit worker-thread mutations. The old
+clone/attach/detach timing zones included per-field diagnostic queries, so their
+9/59 ms setup spikes in the 2026-10-16 13:45 playtest did not isolate native
+engine cost.
 `proxyCloneNative`, `proxyAttachNative`, and `proxyDetachNative` now time only
 the native calls inside the existing zones. Successful setup logs total and
 native costs even below the slow-frame threshold. Clone/lookup/attach staging,
@@ -156,11 +155,11 @@ on every successful call: `Clone3D` uses normal virtual dispatch without a
 vanilla-function fingerprint, exact reference-count test, or before/after
 base-form memory comparison. The returned model still has to exist and be usable.
 
-The raw scene-graph wrappers retain their one-time ABI checks because the
-CommonLibSF node layout/virtual declarations used here are incorrect. The
-1.16.244 runtime gate and guarded hide-value cache read remain: that code uses
-raw offsets and an exact function RVA and addresses a recorded equipment race.
-Those are explicit engine integration constraints, not general null-check policy.
+Scene-graph and renderer-table access trusts the CommonLibSF forge headers and
+Address Library IDs: no runtime gate, vtable fingerprint, guarded read or
+post-call audit. Layout facts the plugin proves belong in those headers with
+`offsetof` assertions. The one guarded read left is the hide-value cache
+(`SceneGraphRead`), which addresses a recorded equipment race on another thread.
 
 ## Hair presentation
 
@@ -177,9 +176,9 @@ it never did). Interruption, reconciliation, completion and loading restore
 opacity; a world reset releases the private Model without writing retired
 geometry. No head-part, inventory, morph, or face rebuild is performed.
 
-Snapshots use bounded SEH-protected reads with image/RTTI validation in the
-verified frame drain. Do not use the diagnostic VirtualQuery helpers per node or
-per field here: an early hair candidate produced 160-804 ms ticks on that path.
+Snapshots walk the facegen subtree through `NiNode::children` in the verified
+frame drain. Do not add per-node or per-field memory validation here: an early
+hair candidate produced 160-804 ms ticks on that path.
 The profiler exposes hairMaintenance plus nested hairUpdate, hairLookup,
 hairSnapshot, and hairMatch costs.
 
@@ -250,9 +249,7 @@ the measured workloads and build identities.
 Measure these in a large interior and during handoff settling before adding
 long-lived caches. Door availability/position can change in the same cell;
 rig maps can rebuild in place. A cached matching index alone cannot preserve
-the owned-node uniqueness check. Child-array headers are shared only before
-native mutation; postconditions always re-read the array. Snapshot traversal
-uses an allocation-free bounded set and retains its 512-object cap and SEH guards.
+the owned-node uniqueness check.
 
 ## Papyrus compilation
 

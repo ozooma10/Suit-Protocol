@@ -31,11 +31,6 @@ namespace SuitProtocol::Util::GraphRead
         }
     }
 
-    bool U16(std::uintptr_t address, std::uint16_t& out) noexcept
-    {
-        return Read(address, out);
-    }
-
     bool U32(std::uintptr_t address, std::uint32_t& out) noexcept
     {
         return Read(address, out);

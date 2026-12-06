@@ -47,10 +47,6 @@ namespace SuitProtocol
         constexpr RE::TESFormID kAirlockInsideActorsKeywordFormID = 0x00046614; // SQ_Airlock InsideActors alias keyword.
         constexpr std::uint32_t kHelmetSlotMask = 1U << (36U - 30U); // Biped slot 36.
 
-        // 1.16.244 ARMA loader MOD2/MOD3 -> this+0x90/0xB8. Header comments
-        // still say 0x88; the compiled layout includes the corrected TESObject base.
-        static_assert(offsetof(RE::TESObjectARMA, bipedModel) == 0x90);
-
         RE::TESConditionItem* NextCondition(const RE::TESConditionItem* item)
         {
             return item ? item->next : nullptr;
@@ -90,8 +86,9 @@ namespace SuitProtocol
                 !Read::U32(entries + entry + offsetof(Cache::Entry, dirty), dirty)) return CacheRead::Fault;
             if (dirty & 0xFF) return CacheRead::Miss;
             value = std::bit_cast<float>(bits);
-            // A rebuilt array can briefly hold anything; the hide value is only ever 0 or 1.
-            return std::isfinite(value) && value >= -0.01F && value <= 1.01F ? CacheRead::Hit : CacheRead::Fault;
+            // No range test: mods and the console can stack these values past 1,
+            // and callers only threshold them.
+            return std::isfinite(value) ? CacheRead::Hit : CacheRead::Fault;
         }
 
         template <class T>
@@ -252,10 +249,6 @@ namespace SuitProtocol
                 m_notSealedEnvironmentKeyword->formID, m_breathableAtmosphereCondition->formID);
         }
 
-        std::string sceneGraphStatus;
-        m_sceneGraphProxySupported = Util::EnsureResolved(&sceneGraphStatus);
-        if (!m_sceneGraphProxySupported && m_settings.helmetProxyEnabled) REX::ERROR("[Proxy] disabled: {}", sceneGraphStatus);
-
         if (!m_actor) {
             std::string fitsError;
             if (!s_modelFits.LoadDirectory(PluginPaths::HelmetFits(), fitsError)) {
@@ -383,7 +376,8 @@ namespace SuitProtocol
         const auto root = ResolveActorRoot();
         auto* carrier = root ? root->GetObjectByName(RE::BSFixedString("R_AnimObject1")) : nullptr;
         std::vector<RE::NiPointer<RE::NiAVObject>> objects;
-        if (!carrier || !Util::CollectObjects(carrier, objects)) return;
+        if (!carrier) return;
+        Util::CollectObjects(carrier, objects);
         RE::NiPointer<RE::NiAVObject> prop;
         for (const auto& object : objects) {
             if (std::string_view{ object->name.c_str() ? object->name.c_str() : "" } != "OSF_SceneProp") continue;
@@ -900,8 +894,8 @@ namespace SuitProtocol
 
     void StarfieldRuntime::SetVisualSealed(bool sealed)
     {
-        // Quit/reset can begin while this task is in flight: check again
-        // between the engine writes.
+        // Checked once: stopping between the writes below would leave the
+        // actor values and the tracked state disagreeing.
         if (EngineMutationBlocked()) return;
         if (m_actor && !ActorLoaded()) m_vanillaSealed.reset();
         if (!m_vanillaSealed) {
@@ -937,12 +931,8 @@ namespace SuitProtocol
         // the same cue as the prop, including restoration when the session ends.
         m_apparelRefreshPending |= m_actor && (preferenceChanged || forceChanged || suitChanged || (!excluded && m_lastVisualSealed != sealed));
         if (preferenceChanged) actor->SetActorValue(*m_hideHelmetAV, values.hideInBreathable ? 1.0F : 0.0F);
-        if (EngineMutationBlocked()) return;
         if (forceChanged) actor->SetActorValue(*m_forceHideHelmetAV, values.forceHide ? 1.0F : 0.0F);
-        if (EngineMutationBlocked()) return;
-        if (suitChanged) {
-            actor->SetActorValue(*m_showSuitAV, values.showSuit ? 1.0F : 0.0F);
-        }
+        if (suitChanged) actor->SetActorValue(*m_showSuitAV, values.showSuit ? 1.0F : 0.0F);
         if (preferenceChanged || forceChanged || suitChanged) m_frameRoot.reset();
         m_presentationValues = values;
         PublishPresentation(m_presentation.Snapshot());
@@ -980,7 +970,6 @@ namespace SuitProtocol
             m_hairVisibility.ResetForLoad();
             return;
         }
-        if (!m_sceneGraphProxySupported) return;
         auto* actor = GetActor();
         const auto root = ResolveActorRoot();
         if (root && actor) m_hairVisibility.Tick(root, actor->GetNPC());

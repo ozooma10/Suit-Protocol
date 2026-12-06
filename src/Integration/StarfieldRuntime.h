@@ -98,7 +98,7 @@ namespace SuitProtocol
         // A standalone helmet whose ground model can be carried, fitted or not.
         // The player and companions animate any such helmet; an unfitted one gets no model correction.
         bool EquippedHelmetCarriable() const;
-        bool StudioHipAvailable() const { return m_settings.helmetProxyEnabled && m_sceneGraphProxySupported; }
+        bool StudioHipAvailable() const { return m_settings.helmetProxyEnabled; }
         const HelmetModelFit* StudioCurrentFit() const { return ResolveEquippedModelFit(); }
         void RefreshStudioAlignment();
 
@@ -242,7 +242,6 @@ namespace SuitProtocol
 
         HairVisibility m_hairVisibility;
 
-        bool m_sceneGraphProxySupported{};
         // Initialized by the player before follower enrollment. Only the game thread accesses these.
         inline static HelmetProfileSet s_profiles;
         inline static HelmetFitCatalog s_modelFits;

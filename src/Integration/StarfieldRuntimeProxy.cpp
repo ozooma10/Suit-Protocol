@@ -17,7 +17,6 @@
 #include "RE/S/Script.h"
 #include "Util/FrameProfiler.h"
 #include "Util/SceneGraph.h"
-#include "Util/SceneGraphRead.h"
 
 #include <bit>
 #include "Core/Types.h"
@@ -87,10 +86,6 @@ namespace SuitProtocol
 
     void StarfieldRuntime::LoadHelmetProfiles()
     {
-        if (!m_sceneGraphProxySupported) {
-            REX::WARN("[Proxy] helmet proxy support is unavailable on this runtime");
-            return;
-        }
         // No profiles.json ships; its absence is the normal built-in placement.
         const auto file = PluginPaths::HelmetProfiles();
         if (std::error_code ec; !std::filesystem::exists(file, ec)) {
@@ -131,18 +126,25 @@ namespace SuitProtocol
             const auto localID = ParseHex(form.substr(separator + 1));
             auto* dataHandler = RE::TESDataHandler::GetSingleton();
             if (!localID || plugin.empty() || !dataHandler) return std::nullopt;
-            for (auto* file : dataHandler->files) {
-                if (!file || !EqualNoCase(file->fileName, plugin)) continue;
-                // The current CommonLibSF TESFile layout exposes only the regular
-                // compile index. Medium/light plugin sub-indices need a later layout.
-                if (file->compileIndex >= 0xFE) {
-                    REX::WARN("[Proxy] profile '{}' uses a medium/light plugin; use an editor ID or full runtime FormID", form);
-                    return std::nullopt;
+            const auto find = [&](const auto& files) -> const RE::TESFile* {
+                for (const auto* file : files) {
+                    if (file && EqualNoCase(file->fileName, plugin)) return file;
                 }
-                const std::uint32_t formID = (static_cast<std::uint32_t>(file->compileIndex) << 24U) | (*localID & 0x00FFFFFFU);
-                return isArmor(formID) ? std::optional{ formID } : std::nullopt;
+                return nullptr;
+            };
+            // Full, medium and small plugins occupy FormID ranges XX......, FDXX.... and FEXXX....
+            const auto& loaded = dataHandler->compiledFileCollection;
+            std::uint32_t formID{};
+            if (const auto* file = find(loaded.files)) {
+                formID = (static_cast<std::uint32_t>(file->compileIndex) << 24U) | (*localID & 0x00FFFFFFU);
+            } else if (const auto* medium = find(loaded.mediumFiles)) {
+                formID = 0xFD000000U | (static_cast<std::uint32_t>(medium->fileIndex.mediumIndex) << 16U) | (*localID & 0x0000FFFFU);
+            } else if (const auto* small = find(loaded.smallFiles)) {
+                formID = 0xFE000000U | (static_cast<std::uint32_t>(small->fileIndex.smallIndex) << 12U) | (*localID & 0x00000FFFU);
+            } else {
+                return std::nullopt;
             }
-            return std::nullopt;
+            return isArmor(formID) ? std::optional{ formID } : std::nullopt;
         }
         if (const auto formID = ParseHex(form); formID && isArmor(*formID)) return formID;
         if (auto* armor = LookupEditorID<RE::TESObjectARMO>(form)) return armor->formID;
@@ -169,7 +171,7 @@ namespace SuitProtocol
 
     bool StarfieldRuntime::EnsureProxy(bool loading)
     {
-        if (!m_settings.helmetProxyEnabled || !m_sceneGraphProxySupported) return false;
+        if (!m_settings.helmetProxyEnabled) return false;
         auto* helmet = ResolveStandaloneHelmet();
         if (!helmet) return false;
         if (m_proxy && m_proxyHelmetForm == helmet->formID && m_proxyHelmetInstance.get() == m_equippedHelmetInstance.get()) return true;
@@ -260,7 +262,7 @@ namespace SuitProtocol
 
     bool StarfieldRuntime::DetachProxy()
     {
-        auto* parent = m_proxy ? Util::GetParent(m_proxy.get()) : nullptr;
+        auto* parent = m_proxy ? m_proxy->parent : nullptr;
         if (!parent) return true;
         FrameProfiler::Scope scope{ PerfZone::ProxyDetach };
         std::string error;
@@ -329,7 +331,7 @@ namespace SuitProtocol
             return false;
         }
         ApplyProxyTransform(attachment);
-        auto* currentParent = Util::GetParent(m_proxy.get());
+        auto* currentParent = m_proxy->parent;
         if (currentParent != target) {
             auto& profiler = FrameProfiler::Get();
             const FrameProfiler::ZoneDelta attachTime{ profiler, PerfZone::ProxyAttach };
@@ -339,10 +341,6 @@ namespace SuitProtocol
             {
                 FrameProfiler::Scope scope{ PerfZone::ProxyAttach };
                 attached = currentParent ? Util::Reparent(m_proxy.get(), target, &error) : Util::AttachChild(target, m_proxy.get(), &error);
-            }
-            if (attached && Util::GetParent(m_proxy.get()) != target) {
-                attached = false;
-                error = "the attachment did not retain the expected parent";
             }
             if (!attached) {
                 REX::ERROR("[Proxy] {}('{}') failed: {}", currentParent ? "Reparent" : "AttachChild", attachment.node, error);
@@ -479,7 +477,7 @@ namespace SuitProtocol
             auto* target = root ? ResolveProxyTarget(root, profile.stow.node) : nullptr;
             if (actor && m_osf && m_sceneOwnership.Owns(m_osf->GetSceneForActor(actor)) &&
                 m_appearanceSceneProp && carrier && target &&
-                Util::GetParent(m_appearanceSceneProp.get()) == carrier) {
+                m_appearanceSceneProp->parent == carrier) {
                 // Convert both native matrices before doing world-to-local
                 // math. Treating engine rows as column-vector rows can mirror
                 // the below-hip offset upward and reverse rotation order.
@@ -537,7 +535,7 @@ namespace SuitProtocol
             // Clone independently of actor 3D so loading can pay this cost as soon
             // as inventory is ready. Target lookup and topology attachment remain
             // staged on later game-thread ticks when a live root exists.
-            if (!m_settings.helmetProxyEnabled || !m_sceneGraphProxySupported) return;
+            if (!m_settings.helmetProxyEnabled) return;
             const auto helmetForm = EquippedHelmetForm();
             if (helmetForm != m_stowedRetryHelmetForm) {
                 ResetStowRetry(helmetForm);
@@ -668,7 +666,7 @@ namespace SuitProtocol
             kLocationNames[static_cast<std::size_t>(m_proxyLocation)], m_stowedHelmetDesired, m_proxyTargetName);
         if (!m_proxy) return;
 
-        auto* parent = Util::GetParent(m_proxy.get());
+        auto* parent = m_proxy->parent;
         if (!parent || !m_proxyActorRoot) {
             REX::WARN("[Proxy] transform diagnostic could not resolve parent/root");
             return;

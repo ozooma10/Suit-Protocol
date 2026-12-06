@@ -25,7 +25,6 @@
 #include "Core/SettingsBridge.h"
 #include "Util/FrameProfiler.h"
 #include "Util/SceneGraphRead.h"
-#include "Util/BoundedPointerSet.h"
 
 #include <Windows.h>
 
@@ -3063,10 +3062,8 @@ namespace
         CHECK(memory != nullptr);
         std::memset(memory.get(), 0x5A, 3 * page);
         const auto base = reinterpret_cast<std::uintptr_t>(memory.get());
-        std::uint16_t small{};
         std::uint32_t word{};
         std::uintptr_t pointer{};
-        CHECK(Read::U16(base + 1, small) && small == 0x5A5A);
         CHECK(Read::U32(base + 1, word) && word == 0x5A5A5A5A);
         CHECK(Read::Pointer(base + 1, pointer) && pointer == 0x5A5A5A5A5A5A5A5AULL);
 
@@ -3080,10 +3077,9 @@ namespace
         CHECK(Read::Pointer(base, pointer));
         CHECK(VirtualProtect(memory.get() + page, page, PAGE_NOACCESS, &oldProtect));
         // The actual read must reject a span crossing into an inaccessible page.
-        CHECK(!Read::U16(base + page - 1, small));
         CHECK(!Read::U32(base + page - 2, word));
         CHECK(!Read::Pointer(base + page - 4, pointer));
-        CHECK(small == 0x5A5A && word == 0x5A5A5A5A);
+        CHECK(word == 0x5A5A5A5A);
         CHECK(pointer == 0x5A5A5A5A5A5A5A5AULL);
         CHECK(VirtualFree(memory.get() + page, page, MEM_DECOMMIT));
         CHECK(!Read::Pointer(base + page, pointer));
@@ -3555,21 +3551,6 @@ namespace
         CHECK(tracker.AutomaticUnsealHeld(31.0));
         tracker.CancelPostCombatHold();
         CHECK(!tracker.AutomaticUnsealHeld(31.0));
-    }
-
-    TEST(TestBoundedSnapshotIdentitiesRejectDuplicatesAndSaturation)
-    {
-        Util::BoundedPointerSet<8> pointers;
-        CHECK(!pointers.Insert(0));
-        // These deliberately collide after alignment bits are discarded.
-        for (std::uintptr_t i = 1; i <= 8; ++i) CHECK(pointers.Insert(i * 128));
-        for (std::uintptr_t i = 1; i <= 8; ++i) CHECK(!pointers.Insert(i * 128));
-        CHECK(!pointers.Insert(9 * 128));
-        pointers = {};
-        CHECK(pointers.Insert(128));
-        Util::BoundedPointerSet<1024> snapshot;
-        for (std::uintptr_t i = 1; i <= 512; ++i) CHECK(snapshot.Insert(i * 16));
-        for (std::uintptr_t i = 1; i <= 512; ++i) CHECK(!snapshot.Insert(i * 16));
     }
 
     TEST(TestProfilerZoneDeltaTracksOnlySelectedNestedZones)

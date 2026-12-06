@@ -68,7 +68,7 @@ namespace SuitProtocol::FirstPersonHelmet
         {
             if (g_hand.model && !retiredWorld && !EngineMutationBlocked()) {
                 g_handFade.Restore();
-                auto* parent = Util::GetParent(g_hand.model.get());
+                auto* parent = g_hand.model->parent;
                 std::string error;
                 if (parent && !Util::DetachChild(parent, g_hand.model.get(), &error)) {
                     REX::WARN("[FirstPerson] could not release helmet {:08X}: {}", g_hand.armor->formID, error);
@@ -91,7 +91,7 @@ namespace SuitProtocol::FirstPersonHelmet
                 REX::WARN("[FirstPerson] missing animation object '{}'", g_hand.modelName.c_str());
                 return false;
             }
-            if (Util::GetParent(object) != g_hand.carrier.get()) {
+            if (object->parent != g_hand.carrier.get()) {
                 REX::WARN("[FirstPerson] graph did not attach the equipped helmet to the wrist");
                 return false;
             }
@@ -116,7 +116,7 @@ namespace SuitProtocol::FirstPersonHelmet
                 if (g_handFade.Active()) g_handFade.Restore();
                 return;
             }
-            if (g_hand.objects.empty() && !Util::CollectObjects(g_hand.model.get(), g_hand.objects)) return;
+            if (g_hand.objects.empty()) Util::CollectObjects(g_hand.model.get(), g_hand.objects);
             const float t = std::clamp(seconds / kFaceFadeSeconds, 0.0F, 1.0F);
             const float opacity = t * t * (3.0F - 2.0F * t);
             for (const auto& object : g_hand.objects) g_handFade.Apply(object, opacity);

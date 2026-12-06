@@ -1,10 +1,7 @@
 #include "Integration/GeometryModelFade.h"
 
-#include "Util/SceneGraphRead.h"
-
 #include "RE/B/BSFadeNode.h"
 
-#include <bit>
 #include <cmath>
 #include <cstring>
 
@@ -12,14 +9,10 @@ namespace SuitProtocol
 {
     namespace
     {
-        namespace Read = Util::GraphRead;
-
         constexpr std::uint32_t kInvalid = GeometryModelFade::kInvalidHandle;
         // 1.16.244 layouts; see OSF RE module rendering.hair_model_fade.
-        constexpr std::uintptr_t kNiAVObjectParent = offsetof(RE::NiAVObject, parent);
         constexpr std::uintptr_t kNiAVObjectFlags = offsetof(RE::NiAVObject, flags);
         constexpr std::uint64_t kFadeNodeFlag = 1ULL << 14;
-        constexpr std::uintptr_t kSlotGetAsFadeNode = 7 * sizeof(void*);  // NiObject::GetAsFadeNode
         constexpr std::uintptr_t kFadeNodeModelHandle = offsetof(RE::BSFadeNode, modelHandle);
         // BSFadeNode fade fields the two native fade writers read. Renderer
         // internals; not modelled in CommonLibSF.
@@ -37,8 +30,6 @@ namespace SuitProtocol
         constexpr std::uintptr_t kModelInvRadiusColumn = 0x120;         // Model: float 1/radius LOD scale
         constexpr std::uintptr_t kColumnRowIndex = 0x2C8;               // u32 row per handle index, 0 = default
         constexpr std::uintptr_t kColumnRowData = 0x3C8;
-        constexpr std::uint32_t kModelCapacity = 0x40000;
-        constexpr std::uint32_t kGeometryCapacity = 0xCBF00;
         constexpr std::uint32_t kUnboundScene = 0xFFFF0000;             // {0, 0, 0xFFFF}
         constexpr std::uint32_t kOpaqueWhite = 0xFFFFFFFFU;
 
@@ -63,12 +54,11 @@ namespace SuitProtocol
 
         struct Native
         {
-            std::uintptr_t modelStorage{}, geometryStorage{}, effectStorage{};
-            std::uintptr_t bsGeometryVtable{};  // Type check only, never dispatched through.
+            std::uintptr_t modelStorage{}, geometryStorage{};
             std::uintptr_t allocateModel{}, releaseModel{}, releaseEffect{};
             std::uintptr_t setForeignKeys{}, setFadeRGBA{}, syncFadeModel{};
             std::uintptr_t setModelBounds{}, setModelFlags{}, setModelSceneBinding{};
-            std::uintptr_t unbindGeometry{}, bindGeometry{}, returnThis{};
+            std::uintptr_t unbindGeometry{}, bindGeometry{};
         };
 
         const Native& Resolve()
@@ -78,8 +68,6 @@ namespace SuitProtocol
                 const auto resolve = [](std::uint64_t id) { return REL::Relocation<std::uintptr_t>{ REL::ID(id) }.address(); };
                 n.modelStorage = resolve(837386);       // StorageTable::Model storage pointer
                 n.geometryStorage = resolve(837371);    // StorageTable::Geometry storage pointer
-                n.effectStorage = resolve(837398);      // StorageTable::FadeEffect (DAT_145975150) pointer
-                n.bsGeometryVtable = REL::Relocation<std::uintptr_t>{ RE::VTABLE::BSGeometry[0] }.address();
                 n.allocateModel = resolve(52361);       // bool(uint32* handle)
                 n.releaseModel = resolve(52360);        // void(uint32* handle), generation checked
                 n.releaseEffect = resolve(52386);       // void(uint32* handle), generation checked
@@ -91,124 +79,54 @@ namespace SuitProtocol
                 n.setModelSceneBinding = resolve(58352);// void(uint32* model, uint32* binding)
                 n.unbindGeometry = resolve(40550);      // void(uint32* geometry): remove scene binding
                 n.bindGeometry = resolve(147312);       // void(uint8[4]* binding, uint32* geometry)
-                n.returnThis = resolve(37610);          // BSFadeNode vslot 7 GetAsFadeNode
                 return n;
             }();
             return native;
         }
 
-        // Storage objects belong to the renderer and exist once it is initialized.
-        bool Storage(std::uintptr_t global, std::uintptr_t& storage)
+        template <class T>
+        T Load(std::uintptr_t address)
         {
-            return Read::Pointer(global, storage) && storage;
+            T value;
+            std::memcpy(&value, reinterpret_cast<const void*>(address), sizeof(T));
+            return value;
         }
 
-        bool Row(std::uintptr_t storage, std::uintptr_t columnOffset, std::uint32_t handle, std::uint32_t capacity, std::uintptr_t& data,
-            std::uint32_t& row)
+        // A handle's value in one storage column, or nothing while the column
+        // has no rows. The renderer owns the storage for the whole session.
+        template <class T>
+        std::optional<T> Cell(std::uintptr_t storageGlobal, std::uintptr_t columnOffset, std::uint32_t handle)
         {
-            const auto index = handle & kInvalid;
-            std::uintptr_t column{}, rows{};
-            return index < capacity &&
-                Read::Pointer(storage + columnOffset, column) && column &&
-                Read::Pointer(column + kColumnRowIndex, rows) && rows &&
-                Read::Pointer(column + kColumnRowData, data) && data &&
-                Read::U32(rows + static_cast<std::uintptr_t>(index) * 4, row);
+            const auto column = Load<std::uintptr_t>(Load<std::uintptr_t>(storageGlobal) + columnOffset);
+            if (!column) return std::nullopt;
+            const auto rows = Load<std::uintptr_t>(column + kColumnRowIndex);
+            const auto data = Load<std::uintptr_t>(column + kColumnRowData);
+            if (!rows || !data) return std::nullopt;
+            const auto row = Load<std::uint32_t>(rows + static_cast<std::uintptr_t>(handle & kInvalid) * sizeof(std::uint32_t));
+            return Load<T>(data + static_cast<std::uintptr_t>(row) * sizeof(T));
         }
 
-        bool ReadGeometryU32(std::uint32_t geometry, std::uintptr_t column, std::uint32_t stride, std::uint32_t offset, std::uint32_t& value)
+        std::optional<std::uint64_t> ForeignKeys(std::uint32_t geometry)
         {
-            const auto& n = Resolve();
-            std::uintptr_t storage{}, data{};
-            std::uint32_t row{};
-            return Storage(n.geometryStorage, storage) &&
-                Row(storage, column, geometry, kGeometryCapacity, data, row) &&
-                Read::U32(data + static_cast<std::uintptr_t>(row) * stride + offset, value);
-        }
-
-        bool ReadModelU16(std::uint32_t model, std::uintptr_t column, std::uint16_t& value)
-        {
-            const auto& n = Resolve();
-            std::uintptr_t storage{}, data{};
-            std::uint32_t row{};
-            return Storage(n.modelStorage, storage) &&
-                Row(storage, column, model, kModelCapacity, data, row) &&
-                Read::U16(data + static_cast<std::uintptr_t>(row) * 2, value);
-        }
-
-        bool ReadModelU32(std::uint32_t model, std::uintptr_t column, std::uint32_t& value)
-        {
-            const auto& n = Resolve();
-            std::uintptr_t storage{}, data{};
-            std::uint32_t row{};
-            return Storage(n.modelStorage, storage) &&
-                Row(storage, column, model, kModelCapacity, data, row) &&
-                Read::U32(data + static_cast<std::uintptr_t>(row) * 4, value);
-        }
-
-        bool ReadModelFloat(std::uint32_t model, std::uintptr_t column, float& value)
-        {
-            std::uint32_t bits{};
-            if (!ReadModelU32(model, column, bits)) return false;
-            value = std::bit_cast<float>(bits);
-            return true;
-        }
-
-        bool ReadModelBounds(std::uint32_t model, std::array<float, 6>& bounds)
-        {
-            const auto& n = Resolve();
-            std::uintptr_t storage{}, data{};
-            std::uint32_t row{};
-            if (!Storage(n.modelStorage, storage) ||
-                !Row(storage, kModelBoundsColumn, model, kModelCapacity, data, row)) return false;
-            const auto address = data + static_cast<std::uintptr_t>(row) * 0x18;
-            for (std::size_t i = 0; i < bounds.size(); ++i) {
-                std::uint32_t bits{};
-                if (!Read::U32(address + i * 4, bits)) return false;
-                bounds[i] = std::bit_cast<float>(bits);
-            }
-            return true;
-        }
-
-        bool ReadForeignKeys(std::uint32_t geometry, std::uint64_t& keys)
-        {
-            const auto& n = Resolve();
-            std::uintptr_t storage{}, data{};
-            std::uint32_t row{};
-            std::uint32_t low{}, high{};
-            if (!Storage(n.geometryStorage, storage) ||
-                !Row(storage, kGeometryForeignKeysColumn, geometry, kGeometryCapacity, data, row)) return false;
-            const auto address = data + static_cast<std::uintptr_t>(row) * 8;
-            if (!Read::U32(address, low) || !Read::U32(address + 4, high)) return false;
-            keys = (static_cast<std::uint64_t>(high) << 32) | low;
-            return true;
+            return Cell<std::uint64_t>(Resolve().geometryStorage, kGeometryForeignKeysColumn, geometry);
         }
 
         bool GeometryHandle(RE::NiAVObject* object, std::uint32_t& handle)
         {
-            const auto address = reinterpret_cast<std::uintptr_t>(object);
-            std::uintptr_t vtable{};
-            return object && Read::Pointer(address, vtable) && vtable == Resolve().bsGeometryVtable &&
-                Read::U32(address + kGeometryRendererHandle, handle) && (handle & kInvalid) != kInvalid;
+            const auto* geometry = object ? object->GetAsBSGeometry() : nullptr;
+            if (!geometry) return false;
+            handle = Load<std::uint32_t>(reinterpret_cast<std::uintptr_t>(geometry) + kGeometryRendererHandle);
+            return (handle & kInvalid) != kInvalid;
         }
 
         // The Model the engine keys this geometry to: the nearest ancestor
         // flagged as a fade node, resolved through GetAsFadeNode as the engine does.
         std::uint32_t OwnerModel(RE::NiAVObject* object)
         {
-            auto address = reinterpret_cast<std::uintptr_t>(object);
-            for (int depth = 0; address && depth < 64; ++depth) {
-                std::uintptr_t flags{}, vtable{}, slot{}, parent{};
-                if (!Read::Pointer(address + kNiAVObjectFlags, flags)) return kInvalid;
-                if (flags & kFadeNodeFlag) {
-                    std::uint32_t handle{};
-                    if (Read::Pointer(address, vtable) && Read::Pointer(vtable + kSlotGetAsFadeNode, slot) &&
-                        slot == Resolve().returnThis && Read::U32(address + kFadeNodeModelHandle, handle) &&
-                        (handle & kInvalid) != kInvalid) {
-                        return handle;
-                    }
-                }
-                if (!Read::Pointer(address + kNiAVObjectParent, parent)) return kInvalid;
-                address = parent;
+            for (auto* node = object; node; node = node->parent) {
+                if (!(node->flags & kFadeNodeFlag)) continue;
+                const auto* fade = node->GetAsFadeNode();
+                if (fade && (fade->modelHandle & kInvalid) != kInvalid) return fade->modelHandle;
             }
             return kInvalid;
         }
@@ -247,14 +165,14 @@ namespace SuitProtocol
         // scene binding changes: remove and restore the same binding.
         bool Reregister(std::uint32_t geometry)
         {
-            std::uint32_t binding{};
-            if (!ReadGeometryU32(geometry, kGeometrySceneBindingColumn, 4, 0, binding) || binding == kUnboundScene) return false;
             const auto& n = Resolve();
+            auto binding = Cell<std::uint32_t>(n.geometryStorage, kGeometrySceneBindingColumn, geometry);
+            if (!binding || *binding == kUnboundScene) return false;
             // Both natives take the handle by pointer; pass each a fresh copy.
             auto handle = geometry;
             reinterpret_cast<void (*)(std::uint32_t*)>(n.unbindGeometry)(&handle);
             handle = geometry;
-            reinterpret_cast<void (*)(std::uint32_t*, std::uint32_t*)>(n.bindGeometry)(&binding, &handle);
+            reinterpret_cast<void (*)(std::uint32_t*, std::uint32_t*)>(n.bindGeometry)(&*binding, &handle);
             return true;
         }
     }
@@ -262,11 +180,8 @@ namespace SuitProtocol
     bool GeometryModelFade::EnsureModel()
     {
         if (m_model != kInvalid) return true;
-        const auto& n = Resolve();
-        std::uintptr_t storage{};
-        if (!Storage(n.modelStorage, storage)) return false;
         std::uint32_t handle = kInvalid;
-        if (!reinterpret_cast<bool (*)(std::uint32_t*)>(n.allocateModel)(&handle) || (handle & kInvalid) == kInvalid) {
+        if (!reinterpret_cast<bool (*)(std::uint32_t*)>(Resolve().allocateModel)(&handle) || (handle & kInvalid) == kInvalid) {
             REX::WARN("[GeometryFade] renderer Model allocation failed");
             return false;
         }
@@ -293,26 +208,23 @@ namespace SuitProtocol
     void GeometryModelFade::MirrorOwner(std::uint32_t owner)
     {
         if (m_model == kInvalid || (owner & kInvalid) == kInvalid || owner == m_model) return;
-        std::uint16_t flags{};
-        if (ReadModelU16(owner, kModelFlagsColumn, flags) && (!m_flags || *m_flags != flags)) {
-            SetModelFlags(m_model, flags);
+        const auto storage = Resolve().modelStorage;
+        if (const auto flags = Cell<std::uint16_t>(storage, kModelFlagsColumn, owner); flags && m_flags != flags) {
+            SetModelFlags(m_model, *flags);
             m_flags = flags;
         }
-        std::array<float, 6> bounds{};
-        if (ReadModelBounds(owner, bounds) && (!m_bounds || *m_bounds != bounds)) {
-            SetModelBounds(m_model, bounds);
+        if (const auto bounds = Cell<std::array<float, 6>>(storage, kModelBoundsColumn, owner); bounds && m_bounds != bounds) {
+            SetModelBounds(m_model, *bounds);
             m_bounds = bounds;
         }
-        float invRadius{};
-        if (ReadModelFloat(owner, kModelInvRadiusColumn, invRadius) && std::isfinite(invRadius) &&
-            (!m_invRadius || std::abs(invRadius - *m_invRadius) > 1e-7F)) {
+        if (const auto invRadius = Cell<float>(storage, kModelInvRadiusColumn, owner); invRadius && std::isfinite(*invRadius) &&
+            (!m_invRadius || std::abs(*invRadius - *m_invRadius) > 1e-7F)) {
             m_invRadius = invRadius;
             m_modelDirty = true;
         }
-        std::uint32_t binding{};
-        if (ReadModelU32(owner, kModelSceneBindingColumn, binding) && binding != kUnboundScene &&
-            (!m_sceneBinding || *m_sceneBinding != binding)) {
-            SetModelSceneBinding(m_model, binding);
+        if (const auto binding = Cell<std::uint32_t>(storage, kModelSceneBindingColumn, owner);
+            binding && *binding != kUnboundScene && m_sceneBinding != binding) {
+            SetModelSceneBinding(m_model, *binding);
             m_sceneBinding = binding;
         }
         if (!m_reportedMirror && m_sceneBinding) {
@@ -325,9 +237,6 @@ namespace SuitProtocol
     void GeometryModelFade::SyncModelState()
     {
         if (m_model == kInvalid) return;
-        const auto& n = Resolve();
-        std::uintptr_t storage{};
-        if (!Storage(n.modelStorage, storage)) return;
         FadeNodeProxy proxy;
         proxy.WriteU32(kNiAVObjectFlags, 0U);
         proxy.WriteU32(kFadeNodeModelHandle, m_model);
@@ -344,13 +253,14 @@ namespace SuitProtocol
     {
         if (!object || !std::isfinite(opacity)) return false;
         std::uint32_t geometry{};
-        std::uint64_t keys{};
-        if (!GeometryHandle(object.get(), geometry) || !ReadForeignKeys(geometry, keys) || !EnsureModel()) return false;
+        if (!GeometryHandle(object.get(), geometry)) return false;
+        const auto keys = ForeignKeys(geometry);
+        if (!keys || !EnsureModel()) return false;
         auto found = std::ranges::find(m_entries, object, &Entry::object);
-        if (found == m_entries.end()) found = m_entries.insert(found, Entry{ .object = object, .originalKeys = keys });
+        if (found == m_entries.end()) found = m_entries.insert(found, Entry{ .object = object, .originalKeys = *keys });
         found->geometry = geometry;
         const auto owner = OwnerModel(object.get());
-        MirrorOwner((owner & kInvalid) != kInvalid ? owner : static_cast<std::uint32_t>(found->originalKeys));
+        MirrorOwner(owner != kInvalid ? owner : static_cast<std::uint32_t>(found->originalKeys));
         // A newly drawn prop can receive its first scene binding after this tick.
         // Set the Model opacity before any geometry begins rendering with it.
         const float alpha = std::clamp(opacity, 0.0F, 1.0F);
@@ -358,35 +268,32 @@ namespace SuitProtocol
             const auto alphaByte = static_cast<std::uint32_t>(std::clamp<long>(std::lround(alpha * 255.0F), 0L, 255L));
             const std::uint32_t rgba = 0x00FFFFFFU | (alphaByte << 24);
             if (rgba != m_rgba) {
-                const auto& n = Resolve();
-                std::uintptr_t effectStorage{};
-                if (Storage(n.effectStorage, effectStorage)) {
-                    FadeNodeProxy proxy;
-                    proxy.WriteU32(kFadeNodeEffectHandle, m_effect);
-                    SetFadeRGBA(proxy, rgba);
-                    const auto updated = proxy.ReadU32(kFadeNodeEffectHandle);
-                    if (updated != m_effect) {
-                        m_effect = updated;
-                        m_modelDirty = true;
-                        REX::INFO("[GeometryFade] allocated private fade effect {:08X} for Model {:08X}", m_effect, m_model);
-                    }
-                    m_rgba = rgba;
+                FadeNodeProxy proxy;
+                proxy.WriteU32(kFadeNodeEffectHandle, m_effect);
+                SetFadeRGBA(proxy, rgba);
+                const auto updated = proxy.ReadU32(kFadeNodeEffectHandle);
+                if (updated != m_effect) {
+                    m_effect = updated;
+                    m_modelDirty = true;
+                    REX::INFO("[GeometryFade] allocated private fade effect {:08X} for Model {:08X}", m_effect, m_model);
                 }
+                m_rgba = rgba;
             }
         } else if (alpha != m_alpha) {
             m_alpha = alpha;
             m_modelDirty = true;
         }
         if (m_modelDirty) SyncModelState();
-        if (static_cast<std::uint32_t>(keys) != m_model) {
+        if (static_cast<std::uint32_t>(*keys) != m_model) {
             // Not ours (first bind, or the engine re-keyed it): remember its Model.
-            found->originalKeys = keys;
-            SetForeignKeys(geometry, (keys & 0xFFFFFFFF00000000ULL) | m_model);
-            std::uint64_t after{};
-            const bool bound = ReadForeignKeys(geometry, after) && static_cast<std::uint32_t>(after) == m_model;
+            found->originalKeys = *keys;
+            SetForeignKeys(geometry, (*keys & 0xFFFFFFFF00000000ULL) | m_model);
+            const auto after = ForeignKeys(geometry);
+            const bool bound = after && static_cast<std::uint32_t>(*after) == m_model;
             const bool registered = bound && Reregister(geometry);
             if (!m_reportedBind || !registered) {
-                REX::INFO("[GeometryFade] '{}' geometry {:08X} keys {:016X} -> {:016X} ({})", object->name.c_str(), geometry, keys, after,
+                REX::INFO("[GeometryFade] '{}' geometry {:08X} keys {:016X} -> {:016X} ({})", object->name.c_str(), geometry, *keys,
+                    after.value_or(0),
                     registered ? "bound and re-registered" : bound ? "bound, NOT re-registered" : "REJECTED");
                 m_reportedBind = true;
             }
@@ -399,13 +306,12 @@ namespace SuitProtocol
     {
         for (const auto& entry : m_entries) {
             std::uint32_t geometry{};
-            std::uint64_t keys{};
-            if (m_model == kInvalid || !GeometryHandle(entry.object.get(), geometry) ||
-                geometry != entry.geometry || !ReadForeignKeys(geometry, keys) ||
-                static_cast<std::uint32_t>(keys) != m_model) continue; // The engine already owns these keys.
+            if (m_model == kInvalid || !GeometryHandle(entry.object.get(), geometry) || geometry != entry.geometry) continue;
+            const auto keys = ForeignKeys(geometry);
+            if (!keys || static_cast<std::uint32_t>(*keys) != m_model) continue; // The engine already owns these keys.
             const auto owner = OwnerModel(entry.object.get());
             const auto target = owner != kInvalid ? owner : static_cast<std::uint32_t>(entry.originalKeys);
-            SetForeignKeys(geometry, (keys & 0xFFFFFFFF00000000ULL) | target);
+            SetForeignKeys(geometry, (*keys & 0xFFFFFFFF00000000ULL) | target);
             const bool registered = Reregister(geometry);
             REX::INFO("[GeometryFade] '{}' geometry {:08X} restored to Model {:08X}{}{}",
                 entry.object->name.c_str(), geometry, target, owner == kInvalid ? " (saved original)" : "",
@@ -420,29 +326,23 @@ namespace SuitProtocol
         const auto& n = Resolve();
         if (m_model != kInvalid) {
             // Renderer storage outlives worlds: clear our Model columns under lock, then free it.
-            std::uintptr_t storage{};
-            if (Storage(n.modelStorage, storage)) {
-                FadeNodeProxy proxy;
-                proxy.WriteU32(kNiAVObjectFlags, 0U);
-                proxy.WriteU32(kFadeNodeModelHandle, m_model);
-                proxy.WriteU32(kFadeNodeEffectHandle, kInvalid);
-                proxy.WriteF32(kFadeNodeInvRadius, 1.0F);
-                proxy.WriteF32(kFadeNodeInstanceAlpha, 1.0F);
-                proxy.WriteF32(kFadeNodeForceFade, 1.0F);
-                proxy.WriteU8(kFadeNodeForceFadeEnabled, 1U);
-                SyncFadeModel(proxy);
-                std::uint32_t handle = m_model;
-                reinterpret_cast<void (*)(std::uint32_t*)>(n.releaseModel)(&handle);
-            }
+            FadeNodeProxy proxy;
+            proxy.WriteU32(kNiAVObjectFlags, 0U);
+            proxy.WriteU32(kFadeNodeModelHandle, m_model);
+            proxy.WriteU32(kFadeNodeEffectHandle, kInvalid);
+            proxy.WriteF32(kFadeNodeInvRadius, 1.0F);
+            proxy.WriteF32(kFadeNodeInstanceAlpha, 1.0F);
+            proxy.WriteF32(kFadeNodeForceFade, 1.0F);
+            proxy.WriteU8(kFadeNodeForceFadeEnabled, 1U);
+            SyncFadeModel(proxy);
+            std::uint32_t handle = m_model;
+            reinterpret_cast<void (*)(std::uint32_t*)>(n.releaseModel)(&handle);
             REX::INFO("[GeometryFade] released private renderer Model {:08X}", m_model);
             m_model = kInvalid;
         }
         if (m_effect != kInvalid) {
-            std::uintptr_t storage{};
-            if (Storage(n.effectStorage, storage)) {
-                std::uint32_t handle = m_effect;
-                reinterpret_cast<void (*)(std::uint32_t*)>(n.releaseEffect)(&handle);
-            }
+            std::uint32_t handle = m_effect;
+            reinterpret_cast<void (*)(std::uint32_t*)>(n.releaseEffect)(&handle);
             REX::INFO("[GeometryFade] released private fade effect {:08X}", m_effect);
             m_effect = kInvalid;
         }
