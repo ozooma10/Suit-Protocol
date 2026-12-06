@@ -19,12 +19,12 @@ not vanilla's eventual target state. Each actor owns its own window.
   deferral clock. Time spent deliberately waiting for presentation must not
   cause an instant fallback midway through the hold.
 
-## Withdrawn departure intent
+## Withdrawn anticipation
 
 `CancelAnticipatedExposure` removes only pending exposure work and marks an
 active exposure seal as withdrawn; it does nothing once exposure is confirmed,
 because that seal is no longer a prediction. It lets already-started motion finish. A late
-failure must retain that provenance so it cannot retry an abandoned departure;
+failure must retain that provenance so it cannot retry a withdrawn seal;
 renewed intent clears the withdrawal. Exposure still takes precedence.
 
 The vanilla observer keeps its remembered decision when anticipation ends.
@@ -36,8 +36,7 @@ reconciliation retain their separate reset behavior.
 
 Core groups cover held reversal/release, manual and critical bypass, new
 information, zero, missing commit cues, renewed intent, withdrawn failures,
-foreign work and exposure. `Run-DepartureRaces.ps1` records bounded injected
-orderings on real callbacks; [ship exit evidence](archive/SHIP_EXIT_CHECKS.md) identifies
+foreign work and exposure. [Ship exit evidence](archive/SHIP_EXIT_CHECKS.md) identifies
 the exact older tested binaries. Natural frequency and the feel of the 2 s
 window remain live questions. The original design/review is retained in Git at
 `7aa1489:docs/PLAN-commitment-layer.md`.

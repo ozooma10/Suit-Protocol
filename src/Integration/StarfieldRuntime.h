@@ -1,7 +1,6 @@
 #pragma once
 
 #include "Core/LiveSettings.h"
-#include "Core/EnvironmentEvidenceTracker.h"
 #include "Core/HelmetPresentation.h"
 #include "Core/HelmetPolicyCadence.h"
 #include "Core/HelmetProfiles.h"
@@ -67,19 +66,15 @@ namespace SuitProtocol
 
         // Bound actor state.
         bool IsLoading() const;
+        bool IsFading() const;
         // Why the bound actor cannot start or continue helmet motion now; nullopt when free.
         std::optional<InterruptReason> TransitionBlocker(std::int32_t ownSceneHandle);
         std::optional<InterruptReason> TransitionBlocker(std::int32_t ownSceneHandle, bool loading);
-        // Swimming and scripted-scene deferrals from the actor's own flag word.
-        DeferralReason ReadBodyDeferral() const;
-        EnvironmentIdentity ReadEnvironmentIdentity() const;
-        std::optional<EnvironmentProbe> ProbeEnvironment(double now, const EnvironmentIdentity& previous, EnvironmentSampling sampling);
-        struct DepartureDestination { std::uint32_t door{}, cell{}; EnvironmentClass environment{ EnvironmentClass::Unknown }; };
-        DepartureDestination ProbeDepartureDestination(std::uint32_t doorID) const;
-        DepartureDestination ProbeCockpitDestination() const;
-        EnvironmentClass ProbeAirlockExterior(std::uint32_t doorID) const;
+        // Swimming and scripted-scene busy signals from the actor's own flag word.
+        BusyReason ReadBodyBusy() const;
+        ActorPlace ReadPlace() const;
+        bool IsAirlockExteriorExposed(std::uint32_t doorID) const;
         bool InSafeAirlockInterior() const;
-        void LogEnvironmentDiagnostics(const EnvironmentProbe& probe) const;
 
         // Equipped helmet. Cached until equipment events or world/load changes invalidate it.
         void InvalidateEquippedHelmet()
@@ -104,7 +99,7 @@ namespace SuitProtocol
 
         // Worn-helmet presentation through vanilla's own hide values.
         void RefreshHelmetPresentation();
-        std::optional<float> RefreshHelmetPresentation(double now, bool forceConditions);
+        bool RefreshHelmetPresentation(double now, bool forceConditions);
         void MaintainHelmetPresentation();
         std::optional<bool> VanillaSealed() const { return m_vanillaSealed; }
         bool VisualSealed() const override { return m_vanillaSealed ? m_observedVisualSealed : m_lastVisualSealed; }
@@ -128,8 +123,6 @@ namespace SuitProtocol
 
     private:
         friend class ActorFrame;
-        DepartureDestination ClassifyDepartureReference(RE::TESObjectREFR* reference) const;
-        EnvironmentClass ClassifyExteriorReference(RE::TESObjectREFR* reference, RE::TESObjectCELL* cell) const;
         bool ObservedSealed() const;
         enum class ProxyLocation
         {
@@ -157,11 +150,6 @@ namespace SuitProtocol
 
         void LoadHelmetProfiles();
         void ResolveHelmetProfiles();
-        // Opt-in content poll; reloads and re-places a live stow when it changed.
-        // Live profiles.json reload: test-hook builds only, a no-op in production.
-        void PollHelmetProfilesFile();
-        bool HelmetProfilesFileChanged(std::string& text);
-        void ReapplyProxyPlacement();
         std::optional<std::uint32_t> ResolveProfileForm(std::string_view form) const;
         const HelmetProfile& ResolveProfile(std::uint32_t formID) const;
         const HelmetModelFit* ResolveEquippedModelFit() const;
@@ -209,7 +197,6 @@ namespace SuitProtocol
 
         HelmetPresentation m_presentation;
         HelmetPolicyCadence m_policyCadence;
-        HelmetPolicyCadence m_environmentProbeCadence;
         HelmetPresentation::Values m_presentationValues;
         bool m_forceHideSuit{};
         std::uint64_t m_presentationEpoch{};
@@ -246,13 +233,6 @@ namespace SuitProtocol
         inline static HelmetProfileSet s_profiles;
         inline static HelmetFitCatalog s_modelFits;
         inline static std::unordered_map<std::uint32_t, const HelmetProfile*> s_resolvedProfiles;
-        inline static std::uint64_t s_profileRevision{};
-        std::uint64_t m_appliedProfileRevision{};
-        // Live-reload watch state; used only by test-hook builds.
-        std::size_t m_profilesHash{};
-        bool m_profilesFilePresent{};
-        bool m_profilesWatchPrimed{};
-        std::uint16_t m_profilesPollCountdown{};
         bool m_stowedHelmetDesired{};
         std::uint16_t m_stowedRetryFrames{};
         std::uint32_t m_stowedRetryHelmetForm{};

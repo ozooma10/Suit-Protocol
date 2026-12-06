@@ -17,7 +17,7 @@ namespace SuitProtocol
             if (!player.active || !player.sceneHandle) { m_scene = 0; return; }
             if (player.sceneHandle == m_scene) return;
             m_scene = player.sceneHandle;
-            if (IsAutomaticRequest(*player.active)) {
+            if (player.active->kind == RequestKind::Automatic) {
                 m_cell = cell;
                 m_target = player.active->target;
                 m_until = now + 2.0;
@@ -47,12 +47,11 @@ namespace SuitProtocol
             m_startAfter.reset();
         }
 
-        std::optional<Request> TakeReady(double now, const Status& player, const Status& companion, bool canHide)
+        std::optional<Request> TakeReady(double now, const Status& player, const Status& companion)
         {
             if (!m_request) return {};
             const auto target = m_request->target;
-            if (player.manualOverride != target || player.desired != target ||
-                (target == TargetState::Unsealed && !canHide) || companion.desired == target) {
+            if (player.desired != target || companion.desired == target) {
                 Reset();
                 return {};
             }

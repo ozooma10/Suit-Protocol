@@ -38,10 +38,9 @@ Two items remain before the first public release.
 | Fitting and appearance | 19 measured ground/worn pairs, covering 49 surveyed armor forms. Native sex-aware selection; identity-based fit on every attach cue, material application once per clone. Unmeasured female models and approximate fits remain unsupported. |
 | Companion | All active human followers with fitted helmets, each with independent runtime, protocol and save ownership. Waiting/dismissal/replacement, unloaded cleanup, saved restoration and bounded roster recovery. Matching safe-air motions stagger by 2 s. |
 | Dialogue | An already-held committed pose pauses through dialogue and resumes at its original speed. Dialogue does not start new motion. |
-| Departure | Sustained approach plus confirmed destination and clearance; no camera targeting. Cancellation withdraws queued work while started motion completes. |
 | Airlocks and ships | Occupied outward airlock cycles hold sealing until confirmed return. Cockpit Exit Ship seals instantly for confirmed exposed travel; Get Up and breathable/docked travel do not. Following-companion arrival recovery is bounded. |
 | Requests | Three kinds, weakest to strongest: automatic, exposure, manual. Requests animate unless marked instant. Confirmed exposure uses the animated exposure seal in both modes. |
-| Settings | One General group with helmet control, companion animation, hip display, and two optional hotkeys. Animation, departure preparation, exposure handling, timing and the hip placement are built in; no settings or profile file ships. Current formats only; no development migration or compatibility aliases. |
+| Settings | One General group with helmet control, companion animation, hip display, and two optional hotkeys. Animation, airlock and cockpit sealing, exposure handling, timing and the hip placement are built in; no settings or profile file ships. Current formats only; no development migration or compatibility aliases. |
 
 ## Where to find details
 
@@ -53,8 +52,7 @@ layouts, and natural long loads remain separate checks.
 |---|---|
 | Companion | [Implementation](COMPANION_IMPLEMENTATION.md), [native apparel](COMPANION_APPAREL.md), [accepted and rejected runs](archive/COMPANION_VALIDATION.md) |
 | Helmet geometry | [Model alignment](HELMET_MODEL_ALIGNMENT.md), [survey](archive/HELMET_FIT_SURVEY.md), [appearance](HELMET_APPEARANCE.md), [female validation](archive/FEMALE_HELMET_VALIDATION.md) |
-| Departure | [Sealing](DEPARTURE_SEALING.md), [wall/pass-by evidence](archive/DEPARTURE_VALIDATION.md), [commitment](COMMITMENT.md) |
-| Travel and motion | [Airlocks](AIRLOCK_CYCLES.md), [ship exits and recovery](archive/SHIP_EXIT_CHECKS.md), [sampled production motion](archive/MOTION_VALIDATION.md) |
+| Travel and motion | [Airlocks](AIRLOCK_CYCLES.md), [commitment](COMMITMENT.md), [ship exits and recovery](archive/SHIP_EXIT_CHECKS.md), [sampled production motion](archive/MOTION_VALIDATION.md) |
 | Tooling | [Game scenarios](../test/game/README.md), [authoring](../authoring/README.md), [packaging](../packaging/README.md) |
 | Validation history | [0.2.0 release log](archive/RELEASE_0.2.0_VALIDATION.md), [cleanup validation](archive/CLEANUP_VALIDATION.md), [all archived logs](archive/README.md) |
 

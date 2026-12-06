@@ -3,9 +3,8 @@
 #include "Integration/HelmetGripRuntime.h"
 #include "Integration/FirstPersonHelmet.h"
 #include "Integration/FirstPersonResources.h"
-#include "Integration/RuntimeServiceTestHooks.h"
-#include "Integration/PluginPaths.h"
 #include "Core/HelmetScenes.h"
+#include "Integration/PluginPaths.h"
 #include "Integration/PapyrusDispatch.h"
 #include "Integration/PresentationPersistence.h"
 #include "Integration/HelmetAppearance.h"
@@ -517,14 +516,6 @@ namespace SuitProtocol
 
     void StarfieldRuntime::TickProxyMaintenance(bool loading)
     {
-        if constexpr (kTestHooks) {
-            if (!m_actor) PollHelmetProfilesFile();
-            if (m_appliedProfileRevision != s_profileRevision) {
-                m_appliedProfileRevision = s_profileRevision;
-                m_equippedModelFit.reset();
-                ReapplyProxyPlacement();
-            }
-        }
         if (loading) ForgetProxyFailures();
         if ((m_proxy || m_settings.helmetProxyEnabled) && HelmetPresentationExcluded()) {
             m_stowedHelmetDesired = false;

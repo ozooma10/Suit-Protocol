@@ -30,9 +30,9 @@ OSF Settings > Suit Protocol has five controls under **General**:
 - **Hold helmet briefly:** an optional photo gesture, unbound by default.
 
 Everything else is automatic: helmet changes animate at normal speed when the
-moment permits, with an instant fallback when needed. Automatic mode prepares
-for confirmed airless departures, and manual removal is blocked in confirmed
-exposed air. The real helmet stays equipped and its protection and stats are
+moment permits, with an instant fallback when needed. Automatic mode seals
+for an airlock cycle or cockpit exit into confirmed vacuum, and manual removal
+is blocked in confirmed exposed air. The real helmet stays equipped and its protection and stats are
 unchanged. There is no Advanced group or animation-style setting.
 
 Helmet equips vary between Lin and Heller's motions, each playing its original
@@ -70,9 +70,7 @@ preference, including across save/load.
   fades suspend the wait. The destination's decision then takes over; returning
   outside cancels the removal while keeping the helmet on.
 - A state the helmet just reached by animation settles before automatic policy
-  may reverse it, for 2 seconds. An abandoned approach to an exit gets a pause before
-  the return motion, and approaching the exit again
-  during the settle cancels the return entirely. Your toggle, confirmed
+  may reverse it, for 2 seconds. Your toggle, confirmed
   exposure, and an actual area change all ignore the settle.
   An instant swap earns no settle, because there was no motion to undo.
 - The 19 native ground/worn model pairs cover 49 surveyed base-game armor records.
@@ -82,7 +80,8 @@ preference, including across save/load.
   with the default grip and no model correction. Excluded helmets and integrated suits use the vanilla instant swap.
 - The **Toggle helmet** hotkey is still an override. It countermands motion in
   progress, and your choice holds until vanilla makes a new decision after an
-  area change. **Hold helmet briefly** remains a screenshot gesture.
+  area change (a door, boarding a ship, or a load). Walking across open ground
+  keeps it. **Hold helmet briefly** remains a screenshot gesture.
 
 With **Animate companion** enabled, Automatic mode animates **each active human
 follower wearing a supported helmet**. This includes companions and crew recruited
@@ -92,8 +91,8 @@ uses their own breathable/hazard conditions, holds their equipped suit visible
 while managed, and returns to vanilla outfit handling when waiting or dismissed.
 In Automatic mode, player hotkeys affect only the player. Shared automatic helmet motions in
 breathable air start the companion at least two seconds after the player when
-both are ready together. This includes putting helmets on before departure and
-taking them off indoors. Actual exposure bypasses this delay.
+both are ready together. This includes sealing for an airlock cycle and
+taking helmets off indoors. Actual exposure bypasses this delay.
 See [companion behavior and validation](docs/COMPANION_IMPLEMENTATION.md).
 
 Starting a conversation while the player or companion already holds a helmet
@@ -220,22 +219,17 @@ The [companion diagnostic API](docs/COMPANION_IMPLEMENTATION.md) supports explic
 actor binding and independent manual requests alongside automatic discovery.
 The [handoff retest](docs/COMPANION_APPAREL.md) records Sarah's indoor
 helmet, sampled removal/replacement transitions and actor isolation/recovery.
-[Anticipatory sealing](docs/DEPARTURE_SEALING.md) begins sealing both actors when
-the player walks up to a nearby exit whose destination is a confirmed exposed
-exterior. No aiming or targeting is needed. It requires a clear line to the door
-and sustained movement into the doorway; passing alongside it does not qualify.
-Standing still does not arm an approach, looking around does not cancel it,
-and turning your movement away withdraws it.
-Vanilla [cycling airlocks](docs/AIRLOCK_CYCLES.md) instead use an outward-cycle
-activation while the player occupies the chamber. The helmet stays sealed
+Vanilla [cycling airlocks](docs/AIRLOCK_CYCLES.md) start sealing on an
+outward-cycle activation while the player occupies the chamber. The helmet stays sealed
 through the cycle and normal removal resumes after confirmed breathable return.
 Cockpit **Exit Ship** uses an instant seal during travel when the landed
 destination is confirmed exposed. Sitting and **Get Up** do not trigger it.
 A following companion from the same cabin seals on exposed arrival during the
 fade; companions waiting inside are unaffected. Breathable landings and docked
 station exits keep ordinary helmet behavior.
-Departure preparation is built into Automatic mode. Travel is never delayed;
-unknown destinations retain ordinary policy.
+Both are built into Automatic mode. Travel is never delayed; unknown
+destinations retain ordinary policy. An ordinary load door gives no advance
+signal: the helmet goes on at the far side.
 
 Console equivalents (close the console to let queued gameplay work run):
 

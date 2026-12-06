@@ -8,7 +8,6 @@ param(
     [string]$BenchDirectory = '',
     [switch]$Automatic,
     [switch]$GangsAllHere,
-    [switch]$DepartureCandidate,
     [switch]$AirlockCandidate,
     [switch]$CockpitCandidate,
     [switch]$MotionCapture,
@@ -154,16 +153,15 @@ try {
             $fixtureScripts = @('SuitProtocolCompanionTest')
             $candidateScripts = @()
             if ($Automatic) {
-                $fixtureScripts += @('SuitProtocolDepartureTest','SuitProtocolApproachProbe','SuitProtocolFollowerTest','SuitProtocolShipTest')
+                $fixtureScripts += @('SuitProtocolDoorTest','SuitProtocolFollowerTest','SuitProtocolShipTest')
                 if ($MotionCapture) { $fixtureScripts += 'SuitProtocolVisualTest' }
                 if ($AirlockCandidate -or $CockpitCandidate) {
                     $candidate = if ($CandidateDll) { $CandidateDll } else { Join-Path $repo 'build/testhooks/windows/x64/releasedbg/Suit Protocol.dll' }
                     Copy-Item -LiteralPath $candidate -Destination $pluginDir
                     $dll = Join-Path $pluginDir 'Suit Protocol.dll'
-                    $candidateScripts += @('SuitProtocolAirlock','SuitProtocolNative','SuitProtocolDeparture')
+                    $candidateScripts += @('SuitProtocolAirlock','SuitProtocolNative')
                     $fixtureScripts += 'SuitProtocolAirlockTest'
                 }
-                if ($DepartureCandidate) { $candidateScripts += 'SuitProtocolDeparture' }
                 if ($CockpitCandidate) {
                     $fixtureScripts += @('SuitProtocolCockpitTest','SuitProtocolShipDestinationTest')
                     $script:Run.cockpitCandidate = $true
@@ -200,9 +198,6 @@ try {
             }
             if ($Automatic -and ($AirlockCandidate -or $CockpitCandidate)) {
                 Write-JsonFile (Join-Path $script:Run.path 'airlock-candidate.json') $candidateFiles
-            }
-            if ($Automatic -and $DepartureCandidate) {
-                Write-JsonFile (Join-Path $script:Run.path 'departure-candidate.json') ($candidateFiles | Where-Object { $_.path.EndsWith('SuitProtocolDeparture.pex') })
             }
             Copy-Item -LiteralPath $PSCommandPath -Destination $script:Run.path
             $seed = Join-Path $script:FixtureRoot 'saves'

@@ -177,12 +177,6 @@ function Get-HomeShipPattern {
     'currentShip=\[SpaceshipReference <[^\r\n]*?\((?<ship>[0-9A-F]{8})\)>\] home=\[SpaceshipReference <[^\r\n]*?\(\k<ship>\)>\]'
 }
 
-function Get-Clearance([uint32]$Door, [int]$Timeout = 8) {
-    $mark = Get-LogMark $script:pap
-    Command ('cgf "SuitProtocolApproachProbe.Clearance" ' + (ConvertTo-PapyrusInt $Door))
-    Wait-Observed 'door clearance' { Since $mark -File $script:pap } { param($s) $s -match '\[SuitDoorPoint\]' } $Timeout
-}
-
 function Get-SceneStartGap([string]$Evidence, [string]$Route, [double]$Minimum = 1.99, [double]$Maximum = 3.5) {
     $starts = [regex]::Matches($Evidence, ('(?m)^\[(\d\d:\d\d:\d\d\.\d\d\d)\].*OSF scene .*' + $Route + '.* -> handle 0x(?!00000000)[0-9a-f]+ actor=(00000014|00005986)'))
     $player = $starts | Where-Object { $_.Groups[2].Value -eq '00000014' } | Select-Object -First 1
@@ -252,21 +246,4 @@ function Complete-SuitCheck([scriptblock]$Cleanup) {
         $check.Lease.Dispose()
         $check.Lease = $null
     }
-}
-
-function Wait-Trajectory([string]$Label, [int]$Mark, [string]$File = $script:pap,
-                         [switch]$Native, [int]$Timeout = 20, [int]$Interval = 200, [switch]$PassThru) {
-    $timer = [Diagnostics.Stopwatch]::StartNew()
-    $samples = [Collections.Generic.List[object]]::new()
-    do {
-        $samples.Add(@{elapsed=$timer.Elapsed.TotalSeconds; state=(Get-GameState)})
-        $progress = Since $Mark -File $File
-        if ($Native -and $progress -match '\[ApproachTest\] (rejected|cancelled)') { throw 'Native fixture path rejected or cancelled.' }
-        $end = if ($Native) { '\[ApproachTest\] done' } else { '\[SuitPath\] done=' + [regex]::Escape($Label) }
-        if ($progress -match $end) { break }
-        if ($timer.Elapsed.TotalSeconds -gt $Timeout) { throw "Path timed out: $Label" }
-        Start-Sleep -Milliseconds $Interval
-    } while ($true)
-    Write-JsonFile (Join-Path $script:Run.path ($script:attempt + '-' + $Label + '-positions.json')) @($samples)
-    if ($PassThru) { $samples }
 }

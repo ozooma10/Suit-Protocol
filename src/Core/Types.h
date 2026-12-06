@@ -14,14 +14,6 @@ namespace SuitProtocol
         Sealed
     };
 
-    enum class EnvironmentClass : std::uint8_t
-    {
-        Unknown,
-        Breathable,
-        Exposed,
-        Count
-    };
-
     enum class BehaviorMode : std::uint8_t
     {
         Automatic,
@@ -37,22 +29,9 @@ namespace SuitProtocol
         Reconciling
     };
 
-    // Who is asking, in increasing strength: a request never replaces a
-    // pending or active request of a stronger kind.
     enum class RequestKind : std::uint8_t
     {
-        // Vanilla's hide/show decision, performed as motion. Waits for a
-        // clean moment and the safe dwell, settles after a beat, and yields to
-        // the vanilla instant swap when the wait times out.
         Automatic,
-        // Seal for predicted or confirmed airless exposure, in either mode.
-        // Animates like an automatic decision and clears the manual override.
-        // Outranks vanilla's indoor decision and skips the cooldown; a
-        // prediction can be withdrawn unless exposure is confirmed. The real
-        // helmet stays equipped throughout, so waiting costs no protection.
-        Exposure,
-        // The player's choice: sets the manual override, never defers, and a
-        // second press countermands the motion in progress.
         Manual,
         Count
     };
@@ -73,74 +52,59 @@ namespace SuitProtocol
         Count
     };
 
-    // Why automatic motion is waiting for a clean window instead of starting.
-    // Manual requests never consult it; critical seals and instant styles do
-    // not need a clean window.
-    enum class DeferralReason : std::uint8_t
+    // Why Automatic mode is waiting for a clean window before starting motion.
+    enum class BusyReason : std::uint8_t
     {
         None,
         Combat,
         WeaponDrawn,
-        Sprinting,
-        // Jumping, falling, or jetpack use; one kinematic signal covers all three.
-        Airborne,
         Swimming,
         Menu,
         Loading,
         Dialogue,
-        // Seated or otherwise using furniture.
         Furniture,
         ScriptedScene,
         ExternalScene,
-        // The equipped helmet cannot be carried (excluded, vetoed by its profile,
-        // or not a standalone helmet). Waiting cannot fix that, so the request
-        // falls back to the vanilla instant swap immediately.
-        NoFittedProfile,
         Count
     };
+
+    // Minimal location identity used to distinguish real area transitions
+    // (doors, ship exits, fast travel) from walking across an exterior cell grid.
+    struct ActorPlace
+    {
+        std::uint32_t cell{};
+        std::uint32_t worldspace{};
+        std::uint32_t ship{};
+        bool exterior{};
+        bool valid{};
+
+        bool operator==(const ActorPlace&) const = default;
+    };
+
+    constexpr bool SameExteriorWalk(const ActorPlace& from, const ActorPlace& to)
+    {
+        return from.valid && to.valid && from.exterior && to.exterior &&
+            from.worldspace != 0 && from.worldspace == to.worldspace && from.ship == to.ship;
+    }
 
     struct Request
     {
         TargetState target{ TargetState::Sealed };
         RequestKind kind{ RequestKind::Automatic };
-        // Swap without a scene.
+        // Swap without playing a scene.
         bool instant{};
         bool fromHelmetHold{};
     };
 
     struct Context
     {
-        double nowSeconds{};
-        EnvironmentClass environment{ EnvironmentClass::Unknown };
-        bool playerStable{ true };
-        bool inCombat{};
-        bool automaticUnsealHeld{};
-        bool animationAvailable{ true };
         bool loading{};
-        DeferralReason deferral{ DeferralReason::None };
-        // Matching automatic companion motion in breathable air only.
-        // Manual/instant motion and seals in exposed or unknown air bypass it.
-        double automaticTransitionAfter{};
+        bool playerStable{ true };
+        bool animationAvailable{ true };
         bool dialogue{};
     };
 
-    // Built-in protocol timing. Not a setting: production always uses these
-    // defaults; tests inject shorter timings through the Protocol constructor.
-    struct ProtocolConfig
-    {
-        double safeDwellSeconds{ 0.6 };
-        double transitionCooldownSeconds{ 0.25 };
-        // How long automatic motion waits for a clean window before it yields
-        // to the vanilla instant swap.
-        double deferralTimeoutSeconds{ 5.0 };
-        // How long a state reached by animated motion resists an automatic
-        // reversal. Reversing an instant swap is free, but undoing a beat that
-        // just played reads as indecision, so the beat earns a settle. Manual
-        // and critical requests ignore it.
-        double commitmentSeconds{ 2.0 };
-    };
-
-    // Automatic motion keeps waiting this long after combat ends.
+    // Automatic mode waits this long after combat ends before taking off the helmet.
     inline constexpr double kPostCombatCalmSeconds = 4.0;
 
     struct Status
@@ -154,48 +118,30 @@ namespace SuitProtocol
         bool holdingHelmet{};
         std::optional<Request> pending;
         std::optional<Request> active;
-        std::optional<TargetState> manualOverride;
-        // Automatic requests that yielded to the vanilla instant swap.
-        std::uint32_t automaticFallbacks{};
         bool dialogueHeld{};
 
         std::int32_t OwnedSceneHandle() const { return sceneHandle ? sceneHandle : helmetHoldSceneHandle; }
     };
 
-    // Bounds for raw integers crossing the Papyrus boundary. Contiguous enums
-    // carry a Count sentinel.
     template <class Enum>
     constexpr bool IsValidEnumValue(std::int32_t value)
     {
         return value >= 0 && value < static_cast<std::int32_t>(Enum::Count);
     }
 
-    // Requests that perform a vanilla or policy decision rather than an explicit
-    // player choice. Only these are deferred or fall back to an instant swap.
-    constexpr bool IsAutomaticRequest(const Request& request)
-    {
-        return request.kind == RequestKind::Automatic || request.kind == RequestKind::Exposure;
-    }
-
-    constexpr bool IsInstant(const Request& request) { return request.instant; }
-
-    constexpr bool IsPermanentDeferral(DeferralReason reason) { return reason == DeferralReason::NoFittedProfile; }
-
-    // Availability blockers shared with interruption map onto deferral reasons.
-    constexpr DeferralReason DeferralFromInterrupt(InterruptReason reason)
+    constexpr BusyReason BusyFromInterrupt(InterruptReason reason)
     {
         switch (reason) {
         case InterruptReason::Combat:
-        case InterruptReason::Hit: return DeferralReason::Combat;
-        case InterruptReason::WeaponDrawn: return DeferralReason::WeaponDrawn;
-        case InterruptReason::Menu: return DeferralReason::Menu;
-        case InterruptReason::Dialogue: return DeferralReason::Dialogue;
-        case InterruptReason::Furniture: return DeferralReason::Furniture;
-        case InterruptReason::Movement: return DeferralReason::Sprinting;
+        case InterruptReason::Hit: return BusyReason::Combat;
+        case InterruptReason::WeaponDrawn: return BusyReason::WeaponDrawn;
+        case InterruptReason::Menu: return BusyReason::Menu;
+        case InterruptReason::Dialogue: return BusyReason::Dialogue;
+        case InterruptReason::Furniture: return BusyReason::Furniture;
         case InterruptReason::Loading:
         case InterruptReason::CellChanged:
-        case InterruptReason::EquipmentChanged: return DeferralReason::Loading;
-        default: return DeferralReason::ExternalScene;
+        case InterruptReason::EquipmentChanged: return BusyReason::Loading;
+        default: return BusyReason::ExternalScene;
         }
     }
 
@@ -206,6 +152,4 @@ namespace SuitProtocol
     constexpr bool IsSealed(TargetState state) { return state == TargetState::Sealed; }
     constexpr TargetState TargetFor(bool sealed) { return sealed ? TargetState::Sealed : TargetState::Unsealed; }
     constexpr Phase StablePhase(TargetState state) { return IsSealed(state) ? Phase::Sealed : Phase::Unsealed; }
-    constexpr bool IsBreathable(EnvironmentClass environment) { return environment == EnvironmentClass::Breathable; }
-    constexpr bool IsExposed(EnvironmentClass environment) { return environment == EnvironmentClass::Exposed; }
 }

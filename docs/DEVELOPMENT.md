@@ -79,8 +79,7 @@ save during restoration can recover either side of each write. Diagnostics now
 include suit-show, permission, external change and ownership; they still describe
 native presentation inputs, not a renderer geometry inspection.
 
-Departure anticipation is implemented; see [departure sealing](DEPARTURE_SEALING.md).
-The activation-based transit hold also protects an already pending removal when
+The activation-based transit hold protects an already pending removal when
 an unlocked teleport door in the player's current cell is activated. It copies
 only the target form ID into the epoch-checked command queue; form/extra-data
 inspection and presentation work run on the frame drain. Non-door activations,
@@ -200,7 +199,7 @@ timing is a built-in `ProtocolConfig` that tests may shorten but nothing applies
 at runtime. Invalid snapshots retain prior values. Tests pin schema/C++
 defaults. The menu has one General group: control mode, companion animation,
 hip display, and two optional hotkeys. Mode values are `automatic` and `manual`.
-Departure anticipation, the exposed-air removal guard, and timing are built in; they have no settings parser or saved overrides. Unknown
+Airlock and cockpit sealing, the exposed-air removal guard, and timing are built in; they have no settings parser or saved overrides. Unknown
 keys and invalid values are rejected. If Settings is absent, an error is logged
 and Papyrus can still use defaults.
 
@@ -239,16 +238,15 @@ retaining the installed tuned profile. `tools/Summarize-Performance.py` extracts
 inclusive totals, individual zones and the helmet and follower sampling counts.
 With `suit_test_hooks=y`, the existing profiler also records fixed-storage latency
 histograms (percentile upper bounds), native condition/identity/companion detail,
-lock waits, command batch sizes and departure scan/base-acquisition counts.
+lock waits and command batch sizes.
 These additions are absent with the required production configuration `n`.
 The [December companion and helmet profile](archive/FOLLOWER_AND_HELMET_PROFILE.md)
 and the [October performance pass](archive/PERFORMANCE_OPTIMIZATION.md) record
 the measured workloads and build identities.
 
-`DebugDumpPerf` also reports `departureScan` and `ownedRigSync` detail zones.
-Measure these in a large interior and during handoff settling before adding
-long-lived caches. Door availability/position can change in the same cell;
-rig maps can rebuild in place. A cached matching index alone cannot preserve
+`DebugDumpPerf` also reports the `ownedRigSync` detail zone.
+Measure it during handoff settling before adding
+long-lived caches. Rig maps can rebuild in place. A cached matching index alone cannot preserve
 the owned-node uniqueness check.
 
 ## Papyrus compilation
@@ -306,7 +304,7 @@ they take the silent instant swap. The fallback never unseals outside a
 confirmed breathable reading. Failed automatic scenes take the same swap
 instead of the manual refusal. The classifier gates unseals, and in both modes
 confirmed exposure submits a deferrable exposure seal. Combat only arms the post-combat calm. The retired ship-exit event
-sinks are removed; anticipatory sealing remains roadmap step 6.
+sinks are removed.
 Sprint/airborne detection is kinematic
 (`MotionDeferralTracker`, meters from `data.location`). CommonLibSF's
 `IsJumping` is unmapped on 1.16.244, and the graph-variable vslot is unproven.

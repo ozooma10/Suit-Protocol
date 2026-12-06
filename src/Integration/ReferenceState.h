@@ -21,10 +21,6 @@ namespace SuitProtocol::ReferenceState
     // handles and asks the trigger tracker (69219). The VM argument is used
     // only to report a None target, which callers never pass.
     bool IsInTrigger(RE::TESObjectREFR& trigger, RE::TESObjectREFR& reference);
-    // HasDirectLOS (118345 -> worker 116267) between named nodes; empty names
-    // use the reference positions.
-    bool HasDirectLOS(RE::TESObjectREFR& source, const RE::BSFixedString& sourceNode, RE::TESObjectREFR& target,
-        const RE::BSFixedString& targetNode);
     // Is3DLoaded: the reference has a loaded 3D root.
     bool Is3DLoaded(RE::TESObjectREFR& reference);
 }

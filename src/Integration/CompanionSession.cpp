@@ -1,14 +1,12 @@
 #include "Integration/CompanionSession.h"
-#include "Integration/PresentationPersistence.h"
 #include "Integration/ActorFrame.h"
-#include "Integration/RuntimeServiceTestHooks.h"
+#include "Integration/PresentationPersistence.h"
 #include "Core/DiagnosticNames.h"
 
 namespace SuitProtocol
 {
     CompanionSession::CompanionSession(const LiveSettings& settings, HelmetVariation& variation, RE::Actor* actor, bool automatic) :
-        m_runtime(settings, variation, actor), m_protocol(m_runtime, ProtocolConfig{}, Protocol::Actor::Companion),
-        m_automatic(automatic)
+        m_runtime(settings, variation, actor), m_protocol(m_runtime), m_automatic(automatic)
     {}
 
     bool CompanionSession::Initialize(bool restoring)
@@ -23,38 +21,41 @@ namespace SuitProtocol
     }
 
     void CompanionSession::Tick(double nowSeconds, bool loading, bool animationAvailable, const CompanionStagger& stagger,
-        std::uint32_t departureCell, FollowerState follower, const Status& player, std::optional<Request> manualCommand)
+        bool airlockSealing, FollowerState follower, const Status& player, std::optional<Request> manualCommand)
     {
         if (m_released) return;
-        ActorFrame frame{ m_runtime, m_protocol, m_activity, m_motion, nowSeconds, loading, animationAvailable };
+        ActorFrame frame{ m_runtime, m_protocol, m_activity, nowSeconds, loading, animationAvailable };
         if (loading || !m_runtime.ActorLoaded()) {
             m_manualFollow.Reset();
-            // Travel/loading and roster refreshes can temporarily hide the actor.
-            // Preserve only the original arrival deadline; world replacement
-            // explicitly discards it in DiscardRetiredWorld.
-            m_cockpitArrival.Consume(0, EnvironmentClass::Unknown, nowSeconds, follower);
-            m_anticipatingDeparture = false;
+            m_faded = true;
             if (!m_unavailable) {
-                m_loggedDeferral = DeferralReason::None;
-                m_protocol.Tick(Context{ .nowSeconds = nowSeconds, .loading = true });
+                m_loggedBusy = BusyReason::None;
+                m_protocol.Tick(Context{ .loading = true });
                 m_runtime.ResetHairVisibilityForLoad();
-                m_needsReconcile = true;
-                m_vanilla.Forget();
-                m_motion.Reset();
+                m_autoPolicy.Reset();
                 m_activity.Reset();
+                if (!m_adopted) m_needsReconcile = true;
             }
             m_unavailable = true;
             return;
         }
         if (m_unavailable) m_runtime.InvalidateEquippedHelmet();
         m_unavailable = false;
-        const auto cell = frame.Cell();
-        const auto identity = m_runtime.ReadEnvironmentIdentity();
-        m_runtime.RefreshHelmetPresentation(nowSeconds, m_needsReconcile || identity != m_policyIdentity ||
+
+        const auto place = m_runtime.ReadPlace();
+        if (m_runtime.IsFading()) m_faded = true;
+        const bool cellChanged = m_place.valid && place.valid && place.cell != m_place.cell;
+        const bool areaChanged = cellChanged && (m_faded || !SameExteriorWalk(m_place, place));
+        if (place.valid) {
+            if (areaChanged) m_faded = false;
+            else if (!m_runtime.IsFading()) m_faded = false;
+        }
+
+        m_runtime.RefreshHelmetPresentation(nowSeconds, m_needsReconcile || areaChanged || cellChanged ||
             HelmetPolicyCadence::NeedsFreshPolicy(m_protocol.GetStatus()) || m_cleanup.Requested() ||
-            manualCommand || m_manualFollow.Pending() || departureCell || m_anticipatingDeparture);
-        m_policyIdentity = identity;
+            manualCommand || m_manualFollow.Pending() || airlockSealing);
         if (!m_runtime.VanillaSealed()) return;
+
         auto* actor = frame.Actor();
         if ((actor->IsDead() || !m_runtime.EquippedHelmetCarriable()) && !m_cleanup.Requested())
             RequestRelease(CompanionReleaseReason::PresentationConflict);
@@ -63,91 +64,76 @@ namespace SuitProtocol
             RequestRelease(CompanionReleaseReason::PresentationConflict);
         }
         if (m_cleanup.Requested()) {
-            m_cockpitArrival.Reset();
-            // Stop our scenes first. Late end events are ignored while releasing.
             m_runtime.BeginPresentationRelease();
             m_protocol.Reconcile(TargetFor(*m_runtime.VanillaSealed()));
-            // Delay completion only; the real native conflict and release policy
-            // still decide whether cleanup is requested. Compiled out of production.
-            if constexpr (kTestHooks) if (nowSeconds < m_testCleanupAfter) return;
             if (m_runtime.ReleasePresentation()) {
                 m_released = PresentationPersistence::ClearCompanion(ActorFormID(), m_runtime.PresentationEpoch());
                 if (m_released) REX::INFO("[Companion {:08X}] released; vanilla presentation restored", ActorFormID());
             }
             return;
         }
+
         const bool automaticPolicy = m_automatic && m_runtime.Mode() == BehaviorMode::Automatic;
-        if (m_needsReconcile || cell != m_cell) {
-            // A fresh world adopts its current policy without a fake arrival.
-            // Travel within this session keeps the committed state so a changed
-            // environment can perform its transition after the actor returns.
+        const bool breathable = m_runtime.CanHideHelmet();
+
+        if (m_needsReconcile) {
             auto baseline = TargetFor(*m_runtime.VanillaSealed());
             if (m_automatic) {
-                baseline = m_adopted ? m_protocol.GetStatus().stable : TargetFor(!m_runtime.CanHideHelmet());
-                if (!automaticPolicy && !m_adopted && m_runtime.CanHideHelmet()) baseline = player.stable;
+                baseline = m_adopted ? m_protocol.GetStatus().stable :
+                    (automaticPolicy ? TargetFor(!breathable) : player.stable);
             }
             m_protocol.Reconcile(baseline);
+            m_autoPolicy.Reset();
             m_manualFollow.Reset();
-            // The toggle may have happened while the roster or actor's 3D was
-            // unavailable. On return, follow only the player's current choice.
-            if (m_automatic && !automaticPolicy && !manualCommand && player.manualOverride) {
-                manualCommand = Request{ .target = *player.manualOverride, .kind = RequestKind::Manual,
-                    .instant = player.pending && player.pending->instant };
-            }
-            m_cell = cell;
             m_needsReconcile = false;
             m_adopted = true;
-            m_vanilla.Forget();
-            m_motion.Reset();
-            m_anticipatingDeparture = false;
+            m_place = place;
+            m_faded = false;
+        } else if (place.valid) {
+            m_place = place;
         }
-        // The native hide conditions are evaluated on this actor, independently
-        // of the player and of either actor's hide preference.
-        const auto environment = m_runtime.CanHideHelmet() ? EnvironmentClass::Breathable : EnvironmentClass::Exposed;
-        if (m_cockpitArrival.Consume(cell, environment, nowSeconds, follower)) {
-            m_protocol.SealForCockpitDeparture();
-            m_vanilla.Forget();
-            REX::INFO("[Cockpit] companion {:08X} sealed on exposed arrival; cell={:08X} visual={}",
-                ActorFormID(), cell, m_runtime.VisualSealed());
-        }
-        m_protocol.SetEnvironment(environment);
+
         auto status = m_protocol.GetStatus();
-        if (!automaticPolicy && IsExposed(environment) && status.desired != TargetState::Sealed) {
-            m_protocol.Submit(Request{ .target = TargetState::Sealed, .kind = RequestKind::Exposure });
-            status = m_protocol.GetStatus();
-        }
         const auto blocker = frame.CheckAvailability(status);
-        DeferralReason deferral{ DeferralReason::None };
-        if (m_automatic) frame.ObserveActivity(true);
+        if (m_automatic) frame.ObserveActivity(automaticPolicy);
+
+        BusyReason busy{ BusyReason::None };
         if (automaticPolicy) {
-            // NPCs normally hide the whole suit indoors. While we hold that
-            // prerequisite for the helmet props, use the actor's unmodified
-            // breathable/hazard conditions, never the player's environment.
-            const bool anticipate = departureCell && departureCell == cell;
-            if (UpdateActorAnticipation(m_protocol, m_anticipatingDeparture, anticipate)) {
-                REX::INFO("[Departure] companion {:08X} anticipation {}", ActorFormID(), anticipate ? "started" : "released");
+            if (!breathable) {
+                m_protocol.AbortUnseal();
+                status = m_protocol.GetStatus();
             }
-            const auto edge = anticipate ? VanillaEdge::None :
-                frame.ObserveVanilla(m_vanilla, TargetFor(!m_runtime.CanHideHelmet()));
-            if (edge == VanillaEdge::Decision) REX::INFO("[Companion {:08X}] automatic environment -> {}", ActorFormID(),
-                m_runtime.CanHideHelmet() ? "UNSEALED" : "SEALED");
+            const auto natural = AutoPolicy::NaturalTarget(breathable, airlockSealing);
+            busy = frame.ReadBusy(blocker, !IsSealed(natural));
+            const auto action = m_autoPolicy.Update({
+                .now = nowSeconds,
+                .breathable = breathable,
+                .airlockSealing = airlockSealing,
+                .busy = busy != BusyReason::None,
+                .areaChanged = areaChanged,
+                .carriable = m_runtime.EquippedHelmetCarriable(),
+                .animationAvailable = animationAvailable,
+                .current = status.stable,
+                .animating = status.active.has_value(),
+                .startNotBefore = stagger.Until(frame.Cell(), natural)
+            });
+            if (action != AutoAction::None) {
+                REX::INFO("[Companion {:08X}] automatic -> {}", ActorFormID(),
+                    (action == AutoAction::AnimateSeal || action == AutoAction::SnapSeal) ? "SEALED" : "UNSEALED");
+                frame.ApplyAutoAction(action);
+            } else if (natural != status.stable && !status.active && busy != BusyReason::None && busy != m_loggedBusy) {
+                REX::INFO("[Companion {:08X}] waiting to go {}: {}", ActorFormID(),
+                    EnumName(natural, kTargetNames), EnumName(busy, kBusyNames));
+            }
         } else if (m_automatic && follower == FollowerState::Following) {
             if (manualCommand) m_manualFollow.Queue(*manualCommand);
-            if (auto request = m_manualFollow.TakeReady(nowSeconds, player, status, m_runtime.CanHideHelmet()))
+            if (auto request = m_manualFollow.TakeReady(nowSeconds, player, status))
                 m_protocol.Submit(*request);
         }
-        const auto pending = m_protocol.GetStatus().pending;
-        if (m_automatic && pending && IsAutomaticRequest(*pending) && !status.active) {
-            deferral = frame.AutomaticDeferral(blocker);
-            if (deferral != DeferralReason::None && deferral != m_loggedDeferral)
-                REX::INFO("[Companion {:08X}] waiting to go {}: {}", ActorFormID(),
-                    EnumName(pending->target, kTargetNames), EnumName(deferral, kDeferralNames));
-        }
-        m_loggedDeferral = deferral;
+        m_loggedBusy = busy;
         m_runtime.MaintainHelmetPresentation();
         m_runtime.TickProxyMaintenance(false);
-        frame.TickProtocol(environment, blocker, deferral,
-            automaticPolicy && pending ? stagger.Until(cell, pending->target) : 0.0);
+        frame.TickProtocol(blocker);
         m_runtime.TickHairVisibility(false);
     }
 
@@ -160,21 +146,12 @@ namespace SuitProtocol
         }
         m_runtime.RefreshHelmetPresentation();
         if (!m_runtime.VanillaSealed() || !m_runtime.CompanionPresentationAllowed()) return;
-        if (!sealed && !m_runtime.CanHideHelmet()) {
-            REX::WARN("[Companion {:08X}] removal rejected by the actor's native environment conditions", ActorFormID());
-            return;
-        }
         const auto status = m_protocol.GetStatus();
         if (const auto blocker = m_runtime.TransitionBlocker(status.OwnedSceneHandle())) {
             REX::WARN("[Companion {:08X}] request rejected: actor busy ({})", ActorFormID(), EnumName(*blocker, kInterruptReasonNames));
             return;
         }
         m_protocol.Submit(Request{ .target = TargetFor(sealed), .kind = RequestKind::Manual });
-    }
-
-    void CompanionSession::ArmCockpitArrival(std::uint32_t source, double nowSeconds)
-    {
-        m_cockpitArrival.Arm(source, m_cell, m_automatic && m_adopted && !m_cleanup.Requested(), nowSeconds);
     }
 
     void CompanionSession::EquipmentChanged()
@@ -196,17 +173,16 @@ namespace SuitProtocol
     void CompanionSession::ApplySettings(const LiveSettings& settings)
     {
         if (m_automatic && settings.mode != m_runtime.Mode()) {
-            m_needsReconcile = true;
-            if (settings.mode == BehaviorMode::Manual) m_adopted = false;
+            m_autoPolicy.Reset();
             m_manualFollow.Reset();
+            if (settings.mode == BehaviorMode::Manual) m_activity.CancelPostCombatHold();
         }
-        if (!settings.companionEnabled || settings.mode != BehaviorMode::Automatic) m_cockpitArrival.Reset();
         m_runtime.ApplySettings(settings);
     }
 
     void CompanionSession::DiscardRetiredWorld()
     {
-        m_cockpitArrival.Reset();
+        m_autoPolicy.Reset();
         m_protocol.ResetForLoad();
         m_runtime.DiscardRetiredWorld();
     }
@@ -216,10 +192,10 @@ namespace SuitProtocol
         const auto status = m_protocol.GetStatus();
         const bool loaded = m_runtime.ActorLoaded();
         const auto* actor = loaded ? m_runtime.GetActor() : nullptr;
-        REX::INFO("[Companion {:08X}] phase={} desired={} scene={} hold={} loaded={} fitted={} reconcile={} releasing={} automatic={} cell={:08X} fallbacks={} holdingHelmet={} dialogueHeld={}",
+        REX::INFO("[Companion {:08X}] phase={} desired={} scene={} hold={} loaded={} fitted={} reconcile={} releasing={} automatic={} cell={:08X} holdingHelmet={} dialogueHeld={}",
             ActorFormID(), static_cast<int>(status.phase), static_cast<int>(status.desired), status.sceneHandle,
             status.helmetHoldSceneHandle, loaded, loaded && m_runtime.EquippedHelmetFitted(), m_needsReconcile, m_cleanup.Requested(), m_automatic,
-            actor && actor->parentCell ? actor->parentCell->formID : 0, status.automaticFallbacks, status.holdingHelmet, status.dialogueHeld);
+            actor && actor->parentCell ? actor->parentCell->formID : 0, status.holdingHelmet, status.dialogueHeld);
         if (loaded) m_runtime.LogHelmetDiagnostics();
     }
 }

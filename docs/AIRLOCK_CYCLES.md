@@ -14,12 +14,13 @@ activating a fast airlock does not guarantee the animation finishes first.
 
 `AirlockAccess` reads the same chamber snapshot natively on the frame drain,
 through the engine paths behind the script's Papyrus calls (traced on 1.16.244,
-shared with the departure check in `ReferenceState`):
+in `ReferenceState`):
 - `GetLinkedRef` is helper 44922 on the chamber's extra-data list;
 - `GetOpenState` is helper 47134;
 - `IsInTrigger` is its Papyrus callback 118362, called directly with no VM.
   The VM is used only to report a None target, which never occurs;
-- `IsLocked` and `IsDoorInaccessible` are as described for departures;
+- `IsLocked` is `GetLock(ref)` (64290) and its lock flag; `IsDoorInaccessible`
+  (118516) is a door base object plus a reference form flag;
 - `Is3DLoaded` reads the reference's loaded 3D root.
 
 `Game.FindClosestReferenceOfTypeFromRef` is replaced by a scan of the player's

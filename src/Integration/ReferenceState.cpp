@@ -8,8 +8,6 @@ namespace SuitProtocol::ReferenceState
         using GetOpenState_t = std::uint8_t (*)(RE::TESObjectREFR*);
         using GetLinkedRef_t = RE::TESObjectREFR* (*)(RE::ExtraDataList*, RE::BGSKeyword*, bool);
         using IsInTrigger_t = bool (*)(void*, std::uint32_t, RE::TESObjectREFR*, RE::TESObjectREFR*);
-        using HasDirectLOS_t = bool (*)(RE::TESObjectREFR*, const RE::BSFixedString*, RE::TESObjectREFR*,
-            const RE::BSFixedString*, bool*);
         constexpr std::uint32_t kInaccessibleDoorFlag = 0x100;
 
         const REL::Relocation<GetLock_t>& GetLock()
@@ -30,11 +28,6 @@ namespace SuitProtocol::ReferenceState
         const REL::Relocation<IsInTrigger_t>& InTrigger()
         {
             static const REL::Relocation<IsInTrigger_t> function{ REL::ID(118362) };
-            return function;
-        }
-        const REL::Relocation<HasDirectLOS_t>& DirectLOS()
-        {
-            static const REL::Relocation<HasDirectLOS_t> function{ REL::ID(116267) };
             return function;
         }
     }
@@ -65,13 +58,6 @@ namespace SuitProtocol::ReferenceState
     bool IsInTrigger(RE::TESObjectREFR& trigger, RE::TESObjectREFR& reference)
     {
         return InTrigger()(nullptr, 0, &trigger, &reference);
-    }
-
-    bool HasDirectLOS(RE::TESObjectREFR& source, const RE::BSFixedString& sourceNode, RE::TESObjectREFR& target,
-        const RE::BSFixedString& targetNode)
-    {
-        bool evaluated{};
-        return DirectLOS()(&source, &sourceNode, &target, &targetNode, &evaluated);
     }
 
     bool Is3DLoaded(RE::TESObjectREFR& reference)

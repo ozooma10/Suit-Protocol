@@ -58,15 +58,12 @@ Ordered by how often a player sees them.
    the signature image and costs nothing extra once the held pose is stable.
 3. **Settling in.** Idle in a safe area: the held dwell ends and the helmet goes
    to the hip.
-4. **Leaving for vacuum.** Walking up to a nearby load door can start sealing
-   before activation when its actual destination is a confirmed exposed
-   exterior. Proximity nominates the exit; sustained movement into the doorway
-   and direct line of sight confirm it. Camera direction is irrelevant, and
-   passing alongside an exit does not qualify. The player and active
-   companion keep their own scenes and deferral rules. Walking away returns to
-   indoor policy after the animated state settles. Travel is never blocked, so a
-   quick activation or unknown destination can still defer sealing until the
-   far side. See [anticipatory sealing](DEPARTURE_SEALING.md) for bounds and evidence.
+4. **Leaving for vacuum.** Cycling a vanilla airlock outward starts sealing
+   on the activation, and cockpit Exit Ship seals during travel, when the
+   destination is a confirmed exposed exterior. An ordinary load door gives no
+   advance signal, so the equip plays on the far side. The player and active
+   companion keep their own scenes and deferral rules. Travel is never
+   blocked. See [airlock cycles](AIRLOCK_CYCLES.md).
 
 ## Deferral rules
 
@@ -119,7 +116,7 @@ See the [motion and in-game checks](../test/game/first-person/README.md).
 
 Implemented: third-person head/hand/hip scenes, Automatic as the default,
 19 measured model pairs, multi-follower parties, held dialogue, commitment,
-approach sealing, airlock cycles and cockpit exposure handling.
+airlock cycles and cockpit exposure handling.
 
 Release gate:
 

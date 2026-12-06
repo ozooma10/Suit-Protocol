@@ -1,11 +1,10 @@
 #include "Integration/ActorFrame.h"
-#include "Core/AutomaticDeferral.h"
 
 namespace SuitProtocol
 {
     ActorFrame::ActorFrame(StarfieldRuntime& runtime, Protocol& protocol, PlayerActivityTracker& activity,
-        MotionDeferralTracker& motion, double now, bool loading, bool animationAvailable) :
-        m_runtime(runtime), m_protocol(protocol), m_activity(activity), m_motion(motion), m_actor(loading ? nullptr : runtime.GetActor()),
+        double now, bool loading, bool animationAvailable) :
+        m_runtime(runtime), m_protocol(protocol), m_activity(activity), m_actor(loading ? nullptr : runtime.GetActor()),
         m_cell(m_actor && m_actor->parentCell ? m_actor->parentCell->formID : 0), m_now(now), m_loading(loading),
         m_animationAvailable(animationAvailable)
     {
@@ -25,13 +24,8 @@ namespace SuitProtocol
             m_activity.Reset();
             return false;
         }
-        const bool holdStarted = m_activity.UpdateAutomatic(m_actor != nullptr, m_actor && m_actor->combatController,
+        return m_activity.UpdateAutomatic(m_actor != nullptr, m_actor && m_actor->combatController,
             automatic, m_now, kPostCombatCalmSeconds);
-        if (m_actor && automatic) {
-            const auto& p = m_actor->data.location;
-            m_motion.Observe(m_now, { p.x, p.y, p.z }, m_cell);
-        }
-        return holdStarted;
     }
 
     std::optional<InterruptReason> ActorFrame::CheckAvailability(Status& status)
@@ -44,34 +38,39 @@ namespace SuitProtocol
         return blocker;
     }
 
-    DeferralReason ActorFrame::AutomaticDeferral(std::optional<InterruptReason> blocker) const
+    BusyReason ActorFrame::ReadBusy(std::optional<InterruptReason> blocker, bool forUnseal) const
     {
-        return SuitProtocol::AutomaticDeferral(blocker, m_activity, m_motion, m_runtime, m_now);
+        if (blocker) return BusyFromInterrupt(*blocker);
+        if (forUnseal && m_activity.AutomaticUnsealHeld(m_now)) return BusyReason::Combat;
+        return m_runtime.ReadBodyBusy();
     }
 
-    VanillaEdge ActorFrame::ObserveVanilla(VanillaPresentationObserver& observer, TargetState observed)
+    void ActorFrame::ApplyAutoAction(AutoAction action)
     {
-        return observer.Observe(m_protocol, m_runtime, observed);
+        switch (action) {
+        case AutoAction::None: break;
+        case AutoAction::AnimateSeal:
+            m_protocol.Submit(Request{ .target = TargetState::Sealed, .kind = RequestKind::Automatic });
+            break;
+        case AutoAction::AnimateUnseal:
+            m_protocol.Submit(Request{ .target = TargetState::Unsealed, .kind = RequestKind::Automatic });
+            break;
+        case AutoAction::SnapSeal:
+            m_protocol.Snap(TargetState::Sealed);
+            break;
+        case AutoAction::SnapUnseal:
+            m_protocol.Snap(TargetState::Unsealed);
+            break;
+        }
     }
 
-    void ActorFrame::TickProtocol(EnvironmentClass environment, std::optional<InterruptReason> blocker,
-        DeferralReason deferral, double transitionAfter)
+    void ActorFrame::TickProtocol(std::optional<InterruptReason> blocker)
     {
-        m_protocol.Tick(Context{ .nowSeconds = m_now, .environment = environment,
-            .playerStable = !blocker, .inCombat = m_actor && m_actor->combatController,
-            .automaticUnsealHeld = m_activity.AutomaticUnsealHeld(m_now),
-            .animationAvailable = m_animationAvailable, .loading = m_loading, .deferral = deferral,
-            .automaticTransitionAfter = transitionAfter, .dialogue = blocker == InterruptReason::Dialogue });
-    }
-
-    bool UpdateActorAnticipation(Protocol& protocol, bool& previous, bool active)
-    {
-        if (active == previous) return false;
-        previous = active;
-        if (active) protocol.Submit({ .target = TargetState::Sealed, .kind = RequestKind::Exposure });
-        // Only our overlay changed. Forgetting vanilla intent fabricates a
-        // decision edge and discards a deliberate manual choice.
-        else protocol.CancelAnticipatedExposure();
-        return true;
+        m_protocol.Tick(Context{
+            .loading = m_loading,
+            .playerStable = !blocker,
+            .animationAvailable = m_animationAvailable,
+            .dialogue = blocker == InterruptReason::Dialogue
+        });
     }
 }

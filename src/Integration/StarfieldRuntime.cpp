@@ -3,7 +3,6 @@
 #include "Integration/HelmetGripRuntime.h"
 #include "Integration/FirstPersonHelmet.h"
 #include "Integration/FirstPersonResources.h"
-#include "Integration/RuntimeServiceTestHooks.h"
 #include "Integration/PluginPaths.h"
 #include "Core/HelmetScenes.h"
 #include "Integration/PapyrusDispatch.h"
@@ -54,7 +53,6 @@ namespace SuitProtocol
 
         bool EvaluateFor(RE::TESConditionItem& item, RE::TESObjectREFR* actor)
         {
-            FrameProfiler::TestScope scope{ PerfZone::ConditionEvaluation };
             RE::ConditionCheckParams params{};
             params.actionRef.reset(actor);
             return item.IsTrue(params);
@@ -103,26 +101,11 @@ namespace SuitProtocol
             return ui && ui->IsMenuOpen(name);
         }
 
-        const char* FormEditorID(const RE::TESForm* form)
-        {
-            const char* editorID = form ? form->GetFormEditorID() : nullptr;
-            return editorID && *editorID ? editorID : "<none>";
-        }
-
         // The engine accessor, not PlayerCharacter's declared location member,
         // which overlaps unrelated runtime data in the current layout.
         RE::BGSLocation* ResolveCurrentLocation(RE::TESObjectREFR* reference)
         {
             return reference ? reference->GetCurrentLocation() : nullptr;
-        }
-
-        EnvironmentIdentity IdentityOf(const RE::Actor& actor, const RE::BGSLocation* location, const RE::TESObjectREFR* ship)
-        {
-            return {
-                .cellFormID = actor.parentCell ? actor.parentCell->formID : 0,
-                .locationFormID = location ? location->formID : 0,
-                .shipFormID = ship ? ship->formID : 0
-            };
         }
 
         bool HasKeywordInLocationHierarchy(RE::BGSLocation* location, RE::BGSKeyword* keyword)
@@ -259,7 +242,6 @@ namespace SuitProtocol
             // Explicit profiles also decide which helmets can animate with hip display off.
             LoadHelmetProfiles();
         }
-        m_appliedProfileRevision = s_profileRevision;
         SceneAPI();
         m_lastVisualSealed = VisualSealed();
         REX::INFO("[Runtime] render-only helmet actor value resolved to {:08X}", m_hideHelmetAV->formID);
@@ -451,6 +433,12 @@ namespace SuitProtocol
         return EngineMutationBlocked() || IsMenuOpen(loadingMenu) || (m_actor ? !ActorLoaded() : !GetActor());
     }
 
+    bool StarfieldRuntime::IsFading() const
+    {
+        static const RE::BSFixedString faderMenu{ "FaderMenu" };
+        return IsMenuOpen(faderMenu);
+    }
+
     const OSF::API::OSFEngineAPI* StarfieldRuntime::EngineAPI() const
     {
         if (!m_engine) m_engine = OSF::API::RequestEngineAPI();
@@ -509,72 +497,28 @@ namespace SuitProtocol
         return std::nullopt;
     }
 
-    DeferralReason StarfieldRuntime::ReadBodyDeferral() const
+    BusyReason StarfieldRuntime::ReadBodyBusy() const
     {
         const auto* actor = GetActor();
-        if (!actor) return DeferralReason::Loading;
-        // Same verified boolBits word that IsDead() reads; plain bit tests,
-        // no relocation. Both bits still need in-game confirmation.
-        if (actor->boolBits.all(RE::Actor::BOOL_BITS::kSwimming)) return DeferralReason::Swimming;
-        if (actor->boolBits.all(RE::Actor::BOOL_BITS::kHasSceneExtra)) return DeferralReason::ScriptedScene;
-        return DeferralReason::None;
+        if (!actor) return BusyReason::Loading;
+        if (actor->boolBits.all(RE::Actor::BOOL_BITS::kSwimming)) return BusyReason::Swimming;
+        if (actor->boolBits.all(RE::Actor::BOOL_BITS::kHasSceneExtra)) return BusyReason::ScriptedScene;
+        return BusyReason::None;
     }
 
-    EnvironmentIdentity StarfieldRuntime::ReadEnvironmentIdentity() const
+    ActorPlace StarfieldRuntime::ReadPlace() const
     {
-        FrameProfiler::TestScope scope{ PerfZone::EnvironmentIdentity };
         auto* actor = GetActor();
-        return actor ? IdentityOf(*actor, ResolveCurrentLocation(actor), actor->GetSpaceship(false)) : EnvironmentIdentity{};
-    }
-
-    std::optional<EnvironmentProbe> StarfieldRuntime::ProbeEnvironment(double now, const EnvironmentIdentity& previous,
-        EnvironmentSampling sampling)
-    {
-        FrameProfiler::Scope scope{ PerfZone::EnvironmentProbe };
-        // Keep the native location and ship reads frame-local and share them
-        // between the identity comparison and the detailed evidence below.
-        auto* actor = GetActor();
-        auto* location = ResolveCurrentLocation(actor);
-        auto* ship = actor ? actor->GetSpaceship(false) : nullptr;
-        const auto identity = actor ? IdentityOf(*actor, location, ship) : EnvironmentIdentity{};
-        const bool due = m_environmentProbeCadence.NeedsEnvironmentProbe(now, m_lastVisualSealed && m_observedVisualSealed,
-            identity != previous, sampling);
-        const auto hideValue = RefreshHelmetPresentation(now, due || sampling == EnvironmentSampling::Motion);
-        // A cosmetic or safety edge can invalidate evidence during that read.
-        if (!due && m_vanillaSealed && !m_environmentProbeCadence.Due(now, m_lastVisualSealed && m_observedVisualSealed))
-            return std::nullopt;
-        m_environmentProbeCadence.Sampled(now);
-        EnvironmentProbe result;
-        if (!actor) return result;
-        auto* cell = actor->parentCell;
-        result.playerPresent = true;
-        result.identity = identity;
-        if (cell) {
-            result.cellAttached = cell->IsAttached();
-            result.cellInterior = cell->IsInterior();
-            result.cellExterior = cell->IsExterior();
-            result.usesPlanetGravity = cell->UsesPlanetGravity();
-            result.worldspaceFormID = cell->cellWorldspace ? cell->cellWorldspace->formID : 0;
-        }
-        result.vanillaHideValue = hideValue.value_or(m_lastVisualSealed ? 0.0F : 1.0F);
-        result.sealedAirlockInterior = InSafeAirlockInterior();
-        result.locationNotSealed = HasKeywordInLocationHierarchy(location, m_notSealedEnvironmentKeyword);
-        if (ship) {
-            result.shipNotSealed = m_notSealedEnvironmentKeyword && ship->HasKeyword(m_notSealedEnvironmentKeyword);
-            result.shipInSpace = ship->IsInSpace(true);
-        }
-
-        // Bethesda uses this same condition form to decide whether an exterior
-        // door's location needs ENV_Loc_NotSealedEnvironment. Its negative
-        // result only proves exposure in an exterior cell; a sealed interior on
-        // an airless planet remains deliberately UNKNOWN unless another signal
-        // confirms it. Starfield.esm form 0x20E1D9 has one outer CTDA, which
-        // delegates the complete atmosphere test to
-        // ENV_CND_InBreathableAtmosphere_Any (0x23C7B8), so evaluating the head
-        // evaluates the complete outer condition form.
-        auto* atmosphere = m_breathableAtmosphereCondition ? m_breathableAtmosphereCondition->conditions.head : nullptr;
-        if (result.cellExterior && atmosphere) result.breathablePlanetAtmosphere = EvaluateFor(*atmosphere, actor);
-        return result;
+        auto* cell = actor ? actor->parentCell : nullptr;
+        if (!actor || !cell || !cell->IsAttached()) return {};
+        auto* ship = actor->GetSpaceship(false);
+        return {
+            .cell = cell->formID,
+            .worldspace = cell->cellWorldspace ? cell->cellWorldspace->formID : 0,
+            .ship = ship ? ship->formID : 0,
+            .exterior = cell->IsExterior(),
+            .valid = true
+        };
     }
 
     bool StarfieldRuntime::InSafeAirlockInterior() const
@@ -583,73 +527,14 @@ namespace SuitProtocol
         return actor && CanHideHelmet() && m_airlockInteriorKeyword && actor->HasKeyword(m_airlockInteriorKeyword);
     }
 
-    EnvironmentClass StarfieldRuntime::ProbeAirlockExterior(std::uint32_t doorID) const
+    bool StarfieldRuntime::IsAirlockExteriorExposed(std::uint32_t doorID) const
     {
         auto* door = LookupForm<RE::TESObjectREFR>(doorID);
-        return ClassifyExteriorReference(door, door ? door->parentCell : nullptr);
-    }
-
-    EnvironmentClass StarfieldRuntime::ClassifyExteriorReference(RE::TESObjectREFR* reference, RE::TESObjectCELL* cell) const
-    {
+        auto* cell = door ? door->parentCell : nullptr;
         auto* atmosphere = m_breathableAtmosphereCondition ? m_breathableAtmosphereCondition->conditions.head : nullptr;
-        if (!reference || !cell || !cell->IsExterior() || !atmosphere) return EnvironmentClass::Unknown;
-        if (HasKeywordInLocationHierarchy(ResolveCurrentLocation(reference), m_notSealedEnvironmentKeyword)) return EnvironmentClass::Exposed;
-        return EvaluateFor(*atmosphere, reference) ? EnvironmentClass::Breathable : EnvironmentClass::Exposed;
-    }
-
-    StarfieldRuntime::DepartureDestination StarfieldRuntime::ProbeDepartureDestination(std::uint32_t doorID) const
-    {
-        auto* source = LookupForm<RE::TESObjectREFR>(doorID);
-        const auto* extra = source && source->extraDataList ? source->extraDataList->GetByType<RE::ExtraTeleport>() : nullptr;
-        // Same linked-door handle as the engine's GetTeleportCell. Papyrus
-        // returns null when the target is unloaded; so does the handle.
-        if (!extra || !extra->teleportData) return {};
-        const auto reference = extra->teleportData->linkedDoor.get();
-        if (!reference) return {};
-        return ClassifyDepartureReference(reference.get());
-    }
-
-    StarfieldRuntime::DepartureDestination StarfieldRuntime::ProbeCockpitDestination() const
-    {
-        auto* actor = GetActor();
-        if (!actor || !actor->parentCell || !actor->parentCell->IsInterior()) return {};
-        auto* ship = actor->GetSpaceship(true);
-        // Same landed predicate and exit marker as TakeoffMenu's travel worker.
-        // No generic home-planet or fallback-marker inference.
-        RE::NiPointer<RE::TESObjectREFR> destination;
-        if (ship && ship->IsSpaceshipLanded()) destination = ship->GetSpaceshipExitMarker();
-        return destination ? ClassifyDepartureReference(destination.get()) : DepartureDestination{};
-    }
-
-    StarfieldRuntime::DepartureDestination StarfieldRuntime::ClassifyDepartureReference(RE::TESObjectREFR* reference) const
-    {
-        auto* cell = reference->parentCell;
-        if (!cell && reference->extraDataList) {
-            // Native persistent-cell fallback. Never load a destination just to inspect it.
-            const auto* persistent = reference->extraDataList->GetByType<RE::ExtraPersistentCell>();
-            if (persistent) cell = persistent->persistentCell;
-        }
-        DepartureDestination result{ .door = reference->formID, .cell = cell ? cell->formID : 0 };
-        result.environment = ClassifyExteriorReference(reference, cell);
-        return result;
-    }
-
-    void StarfieldRuntime::LogEnvironmentDiagnostics(const EnvironmentProbe& probe) const
-    {
-        const auto& identity = probe.identity;
-        REX::INFO("[EnvironmentProbe] actor={} cell={:08X} '{}' location={:08X} '{}' worldspace={:08X} '{}' ship={:08X} '{}'",
-            probe.playerPresent, identity.cellFormID, FormEditorID(LookupForm<RE::TESObjectCELL>(identity.cellFormID)),
-            identity.locationFormID, FormEditorID(LookupForm<RE::BGSLocation>(identity.locationFormID)), probe.worldspaceFormID,
-            FormEditorID(LookupForm<RE::TESWorldSpace>(probe.worldspaceFormID)), identity.shipFormID,
-            FormEditorID(LookupForm<RE::TESObjectREFR>(identity.shipFormID)));
-        const char* atmosphere = !probe.breathablePlanetAtmosphere ? "UNAVAILABLE" : *probe.breathablePlanetAtmosphere ? "BREATHABLE" : "NOT_BREATHABLE";
-        REX::INFO("[EnvironmentProbe] cell attached={} interior={} exterior={} planetGravity={} atmosphere={} locationNotSealed={} shipNotSealed={}",
-            probe.cellAttached, probe.cellInterior, probe.cellExterior, probe.usesPlanetGravity, atmosphere, probe.locationNotSealed,
-            probe.shipNotSealed);
-        REX::INFO("[EnvironmentProbe] ship inSpace={} vanillaHidePreferenceAV={:.3f} visual={} policy={} canHide={} forceHide={}",
-            probe.shipInSpace, probe.vanillaHideValue, SealedName(VisualSealed()), m_vanillaSealed ? SealedName(*m_vanillaSealed) : "UNAVAILABLE",
-            m_canHideHelmet, m_presentationValues.forceHide);
-        REX::INFO("[EnvironmentProbe] safeAirlockInterior={}", probe.sealedAirlockInterior);
+        if (!door || !cell || !cell->IsExterior() || !atmosphere) return false;
+        if (HasKeywordInLocationHierarchy(ResolveCurrentLocation(door), m_notSealedEnvironmentKeyword)) return true;
+        return !EvaluateFor(*atmosphere, door);
     }
 
     bool StarfieldRuntime::HasHelmetKeyword(const RE::TESObjectARMO& armor) const
@@ -816,35 +701,33 @@ namespace SuitProtocol
         RefreshHelmetPresentation(now, true);
     }
 
-    std::optional<float> StarfieldRuntime::RefreshHelmetPresentation(double now, bool forceConditions)
+    bool StarfieldRuntime::RefreshHelmetPresentation(double now, bool forceConditions)
     {
-        FrameProfiler::TestScope scope{ PerfZone::PresentationRead };
         const bool hadSample = m_vanillaSealed.has_value();
         forceConditions |= !hadSample;
         m_vanillaSealed.reset();
-        if (EngineMutationBlocked()) return std::nullopt;
+        if (EngineMutationBlocked()) return false;
         std::uint32_t snapshot{};
         if (PresentationPersistence::TakeLoaded(ActorFormID(), snapshot, m_presentationEpoch)) {
             m_presentation.Restore(snapshot);
-            m_environmentProbeCadence.Invalidate();
             forceConditions = true;
             REX::INFO("[Presentation] restored cosmetic ownership {:#x}", snapshot);
         }
         auto* actor = GetActor();
-        if (!actor) return std::nullopt;
+        if (!actor) return false;
         const auto preference = ReadHideActorValue(*actor, *m_hideHelmetAV);
-        if (!preference) return std::nullopt;
+        if (!preference) return false;
         const auto force = ReadHideActorValue(*actor, *m_forceHideHelmetAV);
-        if (!force) return preference;
+        if (!force) return false;
 
         // Observe writes from vanilla, mods and the user every frame, even
         // when the more expensive native conditions can reuse their result.
         HelmetPresentation::Values actual{ *preference >= 0.5F, *force >= 0.5F };
         if (m_actor) {
             const auto suit = ReadHideActorValue(*actor, *m_showSuitAV);
-            if (!suit) return preference;
+            if (!suit) return false;
             const auto forceSuit = ReadHideActorValue(*actor, *m_forceHideSuitAV);
-            if (!forceSuit) return preference;
+            if (!forceSuit) return false;
             actual.showSuit = *suit >= 0.5F;
             forceConditions |= m_forceHideSuit != (*forceSuit >= 0.5F);
             m_forceHideSuit = *forceSuit >= 0.5F;
@@ -853,9 +736,7 @@ namespace SuitProtocol
         const bool valuesChanged = actual != m_presentationValues;
         if (forceConditions || valuesChanged || m_policyCadence.Due(now, m_lastVisualSealed && m_observedVisualSealed)) {
             FrameProfiler::Get().CountHelmetPolicyRead();
-            const bool couldHide = m_canHideHelmet;
             m_canHideHelmet = EvaluateFor(*m_helmetBreathableItem, actor) && EvaluateFor(*m_helmetHazardItem, actor);
-            if (!hadSample || valuesChanged || couldHide != m_canHideHelmet) m_environmentProbeCadence.Invalidate();
             if (m_actor) m_companionSuitAllowed = !m_forceHideSuit && EvaluateFor(*m_suitCosmeticAllowedItem, actor) &&
                 EvaluateFor(*m_wornSuitItem, actor);
             m_policyCadence.Sampled(now);
@@ -866,7 +747,7 @@ namespace SuitProtocol
         m_observedVisualSealed = ObservedSealed();
         if (const auto current = m_presentation.Snapshot(); m_published != std::pair{ current, m_presentationEpoch })
             PublishPresentation(current);
-        return preference;
+        return true;
     }
 
     // The save adapter takes a lock. Only this runtime writes its actor's

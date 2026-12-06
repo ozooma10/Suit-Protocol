@@ -168,10 +168,9 @@ try {
     $requiredPex = [ordered]@{
         SPFirstPersonRemoval = @('Play', 'Equip', 'PlaybackState', 'ReportPhase')
         SuitProtocolNative    = @('RequestState', 'ToggleManual', 'ToggleHelmetHold', 'SetEnvironmentState', 'DebugDumpProtocol',
-            'DebugDumpPerf', 'ReportFollowers', 'ReportFollowerWatch', 'IsFollowerWatchCurrent', 'ReportDeparture', 'ReportAirlock')
+            'DebugDumpPerf', 'ReportFollowers', 'ReportFollowerWatch', 'IsFollowerWatchCurrent', 'ReportAirlock')
         SuitProtocolFollowers = @('Poll', 'ReportFollowers')
         SuitProtocolFollowerEvents = @('Subscribe', 'RefreshWatchedActors', 'OnAliasChanged', 'OnActorValueChanged', 'ReportFollowerWatch')
-        SuitProtocolDeparture = @('Poll', 'ReportDeparture')
         SuitProtocolAirlock   = @('Poll', 'ReportAirlock')
     }
     foreach ($scriptName in $requiredPex.Keys) {

@@ -1,8 +1,8 @@
 #include "Papyrus.h"
 
-#include "RuntimeService.h"
-#include "Integration/FirstPersonHelmet.h"
 #include "Core/Types.h"
+#include "Integration/FirstPersonHelmet.h"
+#include "RuntimeService.h"
 
 namespace SuitProtocol::Papyrus
 {
@@ -19,12 +19,11 @@ namespace SuitProtocol::Papyrus
                 REX::WARN("[Papyrus] RequestState ignored invalid kind {}", kind);
                 return false;
             }
-            const auto requestKind = static_cast<RequestKind>(kind);
-            if (!sealed && requestKind == RequestKind::Exposure) {
-                REX::WARN("[Papyrus] RequestState ignored an unseal with sealing-only kind {}", kind);
-                return false;
-            }
-            RuntimeService::Get().QueueRequest(Request{ .target = TargetFor(sealed), .kind = requestKind, .instant = instant });
+            RuntimeService::Get().QueueRequest(Request{
+                .target = TargetFor(sealed),
+                .kind = static_cast<RequestKind>(kind),
+                .instant = instant
+            });
             return true;
         }
 
@@ -40,16 +39,6 @@ namespace SuitProtocol::Papyrus
             REX::INFO("[Papyrus] ToggleHelmetHold()");
             RuntimeService::Get().QueueAction(Action::HelmetHold);
             return true;
-        }
-
-        void SetEnvironmentState(VM&, std::uint32_t, std::monostate, std::int32_t environment)
-        {
-            if (!IsValidEnumValue<EnvironmentClass>(environment)) {
-                REX::WARN("[Papyrus] SetEnvironmentState ignored invalid value {}", environment);
-                return;
-            }
-            REX::INFO("[Papyrus] SetEnvironmentState({})", environment);
-            RuntimeService::Get().QueueEnvironment(static_cast<EnvironmentClass>(environment));
         }
 
         void ForceReconciliation(VM&, std::uint32_t, std::monostate)
@@ -105,30 +94,14 @@ namespace SuitProtocol::Papyrus
             }
             RuntimeService::Get().QueueFollowerReport(token, std::move(snapshot));
         }
-
-        void ReportDeparture(VM&, std::uint32_t, std::monostate, std::int32_t token, std::uint32_t cell,
-            std::uint32_t door, bool accessible)
-        {
-            if (token > 0) RuntimeService::Get().QueueDepartureReport(token, cell, door, accessible);
-        }
-
-        void ReportAirlock(VM&, std::uint32_t, std::monostate, std::int32_t token, std::uint32_t cell,
-            std::uint32_t volume, std::uint32_t outsideDoor, std::int32_t insideState, std::int32_t outsideState,
-            bool inChamber, std::vector<std::uint32_t> companions)
-        {
-            if (token > 0) RuntimeService::Get().QueueAirlockReport(token, cell,
-                { volume, outsideDoor, std::move(companions), insideState, outsideState, inChamber });
-        }
     }
 
     void Register(RE::BSScript::IVirtualMachine* vm)
     {
-        RegisterTestHooks(vm);
         FirstPersonHelmet::Register(vm);
         vm->BindNativeMethod(kScript, "RequestState", &RequestState, false, false);
         vm->BindNativeMethod(kScript, "ToggleManual", &ToggleManual, false, false);
         vm->BindNativeMethod(kScript, "ToggleHelmetHold", &ToggleHelmetHold, false, false);
-        vm->BindNativeMethod(kScript, "SetEnvironmentState", &SetEnvironmentState, false, false);
         vm->BindNativeMethod(kScript, "ForceReconciliation", &ForceReconciliation, false, false);
         vm->BindNativeMethod(kScript, "DebugDumpHelmet", &Queue<Action::HelmetDiagnostics>, false, false);
         vm->BindNativeMethod(kScript, "DebugDumpProtocol", &Queue<Action::ProtocolDiagnostics>, false, false);
@@ -140,8 +113,6 @@ namespace SuitProtocol::Papyrus
         vm->BindNativeMethod(kScript, "ReportFollowers", &ReportFollowers, false, false);
         vm->BindNativeMethod(kScript, "IsFollowerWatchCurrent", &IsFollowerWatchCurrent, false, false);
         vm->BindNativeMethod(kScript, "ReportFollowerWatch", &ReportFollowerWatch, false, false);
-        vm->BindNativeMethod(kScript, "ReportDeparture", &ReportDeparture, false, false);
-        vm->BindNativeMethod(kScript, "ReportAirlock", &ReportAirlock, false, false);
         REX::INFO("[Papyrus] registered natives on script '{}'", kScript);
     }
 

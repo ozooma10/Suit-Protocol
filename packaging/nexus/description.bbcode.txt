@@ -1,11 +1,11 @@
 Walk back into Cydonia with Sarah. A moment after your helmet comes off, she lifts hers over her head, lowers it into her hands and hangs it on her right hip. It stays there as you walk into town.
 
-Suit Protocol animates helmets for you and one active human companion in [b]third person[/b]. When Starfield would hide a supported helmet in breathable air, you take it off. On a steady approach to a door leading into vacuum, you can both put your helmets back on before it opens. Your real helmet stays equipped, so you keep its protection and stats.
+Suit Protocol animates helmets for you and one active human companion in [b]third person[/b]. When Starfield would hide a supported helmet in breathable air, you take it off. Step out into vacuum and you both put your helmets back on. Your real helmet stays equipped, so you keep its protection and stats.
 
 [b]Try it at Cydonia[/b]
-Turn on Starfield's option to hide your helmet in breathable areas. Equip a Constellation helmet and have your companion equip a supported helmet. Switch to third person, holster your weapon and walk toward the Cydonia exit. On the return trip, turn toward your companion as you step inside.
+Turn on Starfield's option to hide your helmet in breathable areas. Equip a Constellation helmet and have your companion equip a supported helmet. Switch to third person, holster your weapon and walk out through the Cydonia exit. On the return trip, turn toward your companion as you step inside.
 
-Automatic mode is on by default. When you both have time to seal up indoors, your companion starts a couple of seconds after you. If you hurry through the door, your helmets can go on outside. In combat or with a weapon drawn, the game can use its usual instant change.
+Automatic mode is on by default. When you both take your helmets off indoors, your companion starts a couple of seconds after you. In combat or with a weapon drawn, the game can use its usual instant change.
 
 [b]Helmet controls[/b]
 Open [b]Mod Settings → Suit Protocol → General[/b] from the pause menu. [b]Animate companion[/b] and [b]Show helmet on hip[/b] are both on by default. A companion you ask to wait or dismiss returns to their usual outfit behavior.

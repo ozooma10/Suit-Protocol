@@ -56,11 +56,7 @@ Test-hook builds also report latency distributions. Keep configuration,
 content, scene, resolution and warm-up matched; scene calls and native state
 must actually complete. See [performance evidence](../../docs/archive/PERFORMANCE_OPTIMIZATION.md).
 
-## Ships, cockpits, airlocks and departures
-
-`Run-DepartureEligibility.ps1` adds live distance, lock/unlock and disable/enable
-checks in the private Cydonia fixture. It restores the initially unlocked,
-enabled door and original player position even on a failed assertion.
+## Ships, cockpits and airlocks
 
 `Run-CompanionRecovery.ps1 -Check CleanupRoster|PendingSave|DelayedArrival|ExpiredArrival|PendingArrivalSave`
 adds focused recovery checks to a private `-Automatic -CockpitCandidate` run.
@@ -107,15 +103,7 @@ and arrival in the Eye interior. Test scripts never ship in production.
 checks real breathable/docked hatch travel with both actors. It verifies the
 current ship is the home ship, the actual teleport destination is accessible,
 and the companion starts loaded in the same cabin. `-Reload` saves/loads on
-both sides and checks ownership without stale departure intent. `-TravelOnly`
-omits the approach assertion explicitly. For approach, supply the inspected
-`-Path startX,startY,endX,endY -Z floorHeight`; `-NativePath` uses the guarded
-frame-drain trajectory when Papyrus position calls arrive too slowly. The start
-must already be within 2 m; paths are limited to 10 m and 1..10 seconds and
-cancel across loading/cell/timing boundaries. Camera direction is left alone
-by the native path; the runner deliberately sets it against the movement.
-`Run-DepartureApproach.ps1` also accepts `-NativePath` for its wall/pass-by checks.
-This requires `-CockpitCandidate`; production builds expose no path native.
+both sides and checks ownership.
 
 Use `SuitProtocolShipTest.DockingDoors` to survey the vanilla docking-door
 collection, rather than selecting an ordinary interior door. After cockpit
@@ -130,7 +118,7 @@ ship; both ship runners convert dynamic form IDs to signed Papyrus integers.
 
 For vanilla airlocks, start the private helper with `-Automatic -AirlockCandidate`
 and the explicit cloned-save seed. That switch stages the current local DLL and
-the airlock/native/departure scripts in the owned harness mod; it does not
+the airlock/native scripts in the owned harness mod; it does not
 replace the production install. Then run `Run-Airlock.ps1 -Check Prepare`,
 `-Check Cycle`, and `-Check OutsideChamber`. Preparation uses the Luna relay
 airlock, unlocks its two quest-locked doors in the disposable world, and disables
@@ -153,12 +141,7 @@ fixture-only restraint and placement. Design and results:
 For the landed Frontier, start with `-Automatic -AirlockCandidate` as above.
 `SuitProtocolShipTest.Sample` identifies the actual
 home ship and its exterior load doors; `Board` enters through the single real
-hatch. From inside, read `DepartureDump` and pass its interior hatch ID to
-`Run-ShipHatch.ps1 -Door <decimal form ID>`. This runner validates its calibrated
-hatch coordinates before moving, then checks idle/pass-by, camera-away approach,
-actual exit and return. It requires the exposed landing-site fixture and isolates
-the player by disabling Sarah during setup. It does not exercise cockpit menu
-travel or arbitrary ship layouts. See [ship checks](../../docs/archive/SHIP_EXIT_CHECKS.md).
+hatch. Earlier results: [ship checks](../../docs/archive/SHIP_EXIT_CHECKS.md).
 
 For cockpit checks, build the test-hook DLL from the repository root in PowerShell.
 Git Bash can select MinGW when rebuilding spdlog. If the build runs out of PCH
@@ -187,19 +170,6 @@ TakeoffMenu is open. It checks idle, Get Up, exposed exit without a late helmet
 scene, and return/removal. Test natives are absent from the normal build; reset
 `--suit_test_hooks=n` before building/deploying. The deploy target rejects test
 builds. These tests do not exercise a physical keyboard/controller button.
-
-`Run-DepartureApproach.ps1 -Check Control|PassBy|Wall|All` uses a private automatic
-fixture already positioned in Cydonia. `SuitProtocolApproachProbe.psc` provides
-the geometric ray probe, a solid divider, and a cached-coordinate trajectory.
-This is scripted positioning, not natural walking/collision-feel acceptance.
-The wall check removes only its recorded reference. On failure its identity
-and evidence remain for inspection; close the disposable game without saving.
-Use `Test-Companion.ps1 -Automatic -DepartureCandidate` to compile the current
-production ray source into the private payload and retain that exact PEX.
-Companions can obstruct the ray. Results and limits:
-[departure validation](../../docs/archive/DEPARTURE_VALIDATION.md).
-Console `cgf` does not honor omitted optional arguments; departure helpers
-explicitly normalize a zero door ID to the Cydonia fixture default.
 
 ## Helmet variants and female fixture
 
@@ -433,33 +403,8 @@ the harness status lists selected menus and omits `DialogueMenu`. The runner
 uses `Game.RequestDialogueExit`, with no desktop input, and retains timestamped
 results/captures for separate visual review.
 
-`Run-Departure.ps1` also starts from the original exposed `-Automatic` seed.
-It moves the disposable fixture toward Cydonia's actual load door with the
-camera facing away. Ten groups cover locked-door refusal, standing still,
-animated sealing of both actors before activation, camera independence,
-retreat after sealing, early and late retreat during sealing, Manual-mode
-release, exposed departure and normal indoor return. The runner
-requires both scene-start evidence and settled native state, and captures the
-endpoints for separate visual review. No synthetic departure injection is used.
-Reload the original copied seed before each different regression runner.
-Natural camera input, ship hatches, open ramps and continuous motion remain
-separate acceptance checks. See [departure sealing](../../docs/DEPARTURE_SEALING.md).
-
-`Run-BreathableDeparture.ps1` adds a negative check at the Lodge's actual
-exterior door. It requires a confirmed `BREATHABLE` destination report and
-an armed nearby-door approach, verifies that neither actor starts anticipation,
-and checks both unsealed endpoints. An unknown destination cannot pass this
-check. Start from the same copied seed in the private automatic fixture.
-Both runners require the updated `SuitProtocolDepartureTest.Approach` helper;
-start a fresh fixture so it is compiled. It supplies successive position samples
-over two seconds without changing the camera. These samples test native discovery
-and the directed approach but do not establish natural walking or corridor
-behavior. `Inspect` also records the engine's direct LOS result. Fresh live checks
-must cover a door behind a wall (LOS false, no seal), passing beside a clear exit
-(no seal), and approaching it with the camera turned away (seal). These revised
-runners and those real-layout checks still need a fresh live run.
-
 ## History
 
 The retired hair compression runners and probes live in Git history at commit
-`8b962df`, together with the compression build they require.
+`8b962df`, together with the compression build they require. The retired
+walk-up door sealing runners, approach probe and design note live at `d389cc9`.

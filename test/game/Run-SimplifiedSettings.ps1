@@ -173,7 +173,7 @@ try {
     Command 'cgf "SuitProtocolNative.SetEnvironmentState" 0'
     Change-SuitSetting 'mode' 'Left' 'automatic'
     $dump = Wait-PlayerSettled 'UNSEALED' -NoPending
-    Assert-Test ($dump -match 'timeout=5\.00s' -and $dump -match '\[DepartureDump\]') 'Built-in timeout and departure preparation are reported'
+    Assert-Test ($dump -match 'timeout=5\.00s') 'Built-in timeout is reported'
     $null = Wait-CompanionSettled 0
 
     $state = Open-SuitMenu

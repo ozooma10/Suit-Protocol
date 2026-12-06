@@ -28,9 +28,8 @@ These are the defaults for a fresh install. Enable Starfield's option to hide
 your helmet in breathable areas. Bring a human companion wearing a supported
 helmet and holster your weapon.
 
-Walk from inside Cydonia toward the exit to Mars. On a steady approach, you and
-your companion can put on your helmets before the door opens. If you reach the
-door too quickly, the helmets can go on outside. Walk back inside and keep your
+Walk out of Cydonia through the exit to Mars. You and your companion put on
+your helmets on the far side of the door. Walk back inside and keep your
 companion in view to see the helmet come off and settle on their hip.
 If your companion is still catching up, has a weapon drawn, or is using
 furniture, they keep the helmet on until they can play the removal motion.

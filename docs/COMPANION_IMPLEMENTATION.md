@@ -68,12 +68,13 @@ requires fresh live checks; see [current status](IMPLEMENTATION_STATUS.md).
   clean-moment timeout. Automatic removal keeps the helmet worn while a
   companion is busy, even past the five-second timeout. If the air still
   permits removal when the companion is ready, the usual removal scene plays.
-  If departure intent expires before the companion starts,
+  If anticipation ends before the companion starts,
   its queued motion is withdrawn; an already-started scene finishes normally.
 - Equipment changes reconcile the companion independently. Death or unsupported
   equipment requests release. Loading/unloaded 3D suspends motion; return to a
   loaded actor reconciles safely; automatic sessions retain their committed state
-  across travel before observing the destination. Explicit release
+  across travel before observing the destination. Walking across exterior
+  cells of one worldspace is not travel and interrupts nothing. Explicit release
   while unloaded remains pending until safe cleanup can run.
   Turning support back on during that pending cleanup permits re-enrollment
   afterward; it does not create a permanent explicit-release suppression.
@@ -164,8 +165,8 @@ requirements and commands are in [the game test guide](../test/game/README.md).
 [Companion validation](archive/COMPANION_VALIDATION.md) indexes retained accepted and
 rejected runs without treating their older DLLs as current acceptance.
 [Native apparel refresh](COMPANION_APPAREL.md) documents the guarded handoff.
-[Departure sealing](DEPARTURE_SEALING.md) and [ship exit checks](archive/SHIP_EXIT_CHECKS.md)
-cover shared intent, travel and recovery. Natural controller/movement feel,
+[Airlock cycles](AIRLOCK_CYCLES.md) and [ship exit checks](archive/SHIP_EXIT_CHECKS.md)
+cover shared anticipation, travel and recovery. Natural controller/movement feel,
 continuous motion, broader equipment/layout coverage and natural long loads
 remain unqualified. Companion sounds are listener-relative; spatial audio is
 not implemented.
