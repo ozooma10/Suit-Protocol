@@ -109,7 +109,8 @@ keep walking, sneaking and looking around while it plays. In breathable air, use
 helmet** in Manual mode to take the helmet off or put it back on. Removing it
 takes about four seconds and putting it on takes about five. Toggle again to
 cancel or reverse the motion. Automatic mode uses the same animations when an
-eligible helmet change starts in first person.
+eligible helmet change starts in first person. Both directions play the
+third-person helmet sounds, retimed to the first-person hands.
 
 The hands use the equipped helmet's third-person grip for both directions.
 The wrists follow the fitted contact points as the shell turns, and the fingers

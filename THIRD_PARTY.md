@@ -87,6 +87,10 @@ use short forward-playing excerpts from Bethesda Game Studios' `ITMHelmetPickup0
 placement in its output receipt. These are private local derivatives; this
 provenance does not grant redistribution rights to game assets.
 
+`Sound/OSF/SuitProtocol/helmet_unequip_foley_1p.wav` is the removal foley from
+frame 42 followed by the stow foley, with no other edit
+(`authoring/build_first_person_foley.py`). The same provenance applies.
+
 ### Former custom helmet unseal and seal candidates
 
 The former unseal and generic seal candidates are edited, filtered, and layered derivatives

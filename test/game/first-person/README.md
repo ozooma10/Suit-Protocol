@@ -27,6 +27,14 @@ On equip, the helmet shell fades out over the last 0.30 s before it seats.
 On removal, it fades in over 0.30 s from the moment the hands pick it up.
 The gloves stay visible throughout both fades.
 
+Each idle starts one listener-relative sound on the frame it begins. Equip
+plays Lin's MQ101 helmet event from the game's sound bank; the idle opens three
+frames after her third-person cue, so the contact peak lands 0.1 s after the
+seat. Removal plays `helmet_unequip_foley_1p.wav`, the third-person removal and
+stow foley cut to this idle: hand contact at frame 13, head release at 21 and
+hip contact at 114. Cancelling, reversing or leaving first person stops the
+sound. A finished motion lets its tail ring out.
+
 Both clips start at frame 42 of the original route. Equip opens on Lin's
 two-handed lift, and removal opens as the hands leave the collar for the visor.
 The plugin starts the idle on the game frame when the fitted clip is ready.

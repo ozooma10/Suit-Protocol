@@ -4,6 +4,7 @@
 #include "Integration/FirstPersonResources.h"
 #include "Integration/GeometryModelFade.h"
 #include "Integration/HelmetGripRuntime.h"
+#include "Integration/OSFEngineAPI.h"
 #include "Integration/StarfieldRuntime.h"
 #include "Core/Protocol.h"
 #include "Util/SceneGraph.h"
@@ -56,6 +57,28 @@ namespace SuitProtocol::FirstPersonHelmet
         };
         HandVisual g_hand;
         GeometryModelFade g_handFade{ GeometryModelFade::Channel::MaterialAlpha };
+        // Both sounds start with their idle. The removal track is the third-person foley cut to the
+        // idle's joins (build_first_person_foley.py). The idle opens three frames after Lin's
+        // third-person cue, so her contact peak lands 0.1 s after the seat.
+        constexpr char kEquipSound[] = "event:QSTMQ10108LinPutOnHelmetOneshot";
+        constexpr char kRemovalSound[] = "Sound/OSF/SuitProtocol/helmet_unequip_foley_1p.wav";
+        std::uint64_t g_sound{}; // Frame thread only. Stays open after a finished motion so the tail rings out.
+
+        void PlaySound(bool equip)
+        {
+            const auto* engine = OSF::API::RequestEngineAPI();
+            if (!g_sound) g_sound = engine->CreateAudioChannel();
+            const char* spec = equip ? kEquipSound : kRemovalSound;
+            if (!g_sound || !engine->PlayAudioChannel(g_sound, spec)) REX::WARN("[FirstPerson] could not play '{}'", spec);
+        }
+
+        void StopSound()
+        {
+            if (!g_sound) return;
+            // A world reset has already revoked the channel; closing it again is harmless.
+            OSF::API::RequestEngineAPI()->CloseAudioChannel(g_sound);
+            g_sound = 0;
+        }
 
         RE::NiPointer<RE::NiAVObject> FirstPersonRoot()
         {
@@ -187,6 +210,7 @@ namespace SuitProtocol::FirstPersonHelmet
                 RE::ActorUtils::PlayIdle(player, stop);
                 return std::unexpected("VM dispatch failed");
             }
+            PlaySound(g_run.equip);
             return {};
         }
 
@@ -291,6 +315,7 @@ namespace SuitProtocol::FirstPersonHelmet
             g_currentHandle.store(0, std::memory_order_release);
             g_pendingResources = {};
         }
+        StopSound();
         // A load can retire the entire player rig. As with the hip copy,
         // only change topology if the skeleton still belongs to this world.
         ReleaseHand(g_hand.root && g_hand.root != FirstPersonRoot());
@@ -320,6 +345,7 @@ namespace SuitProtocol::FirstPersonHelmet
                 g_currentHandle.store(0, std::memory_order_release);
             }
         }
+        if (sample.stopping || sample.failed) StopSound(); // A cancelled or interrupted motion falls silent.
         if (!sample.handle || sample.stopping) {
             ReleaseHand();
             if (notifyTimeout) protocol.OnSceneEnd(sample.handle, false);

@@ -110,6 +110,7 @@ try {
         'OSF\SuitProtocol\Animations\helmet_hold.af',
         'OSF\SuitProtocol\Animations\helmet_held_to_head_heller.af',
         'Sound\OSF\SuitProtocol\helmet_unequip_foley.wav',
+        'Sound\OSF\SuitProtocol\helmet_unequip_foley_1p.wav',
         'Sound\OSF\SuitProtocol\helmet_unstow_foley.wav',
         'Sound\OSF\SuitProtocol\helmet_stow_foley.wav'
     )
