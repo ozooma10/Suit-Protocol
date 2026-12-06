@@ -205,8 +205,15 @@ namespace SuitProtocol
             if (m_needsReconcile) {
                 ExecuteReconciliation(ReconcileOrigin::Load);
                 m_needsReconcile = false;
-            } else if (place.valid) {
-                m_place = place;
+            } else {
+                if (place.valid) m_place = place;
+                // Vanilla starts or stops drawing the suit on a settlement
+                // boundary or a suit change, with no helmet equipment event.
+                if (const bool excluded = m_runtime->HelmetPresentationExcluded(); excluded != m_excluded) {
+                    REX::INFO("[Runtime] helmet presentation {}; reconciling", excluded ? "yields to vanilla" : "resumes");
+                    m_runtime->DestroyProxy();
+                    ExecuteReconciliation(ReconcileOrigin::Forced);
+                }
             }
             m_airlock.Observe(m_place.cell, automatic, nowSeconds);
             if (m_airlock.PollDue(nowSeconds)) PollAirlock(nowSeconds);
@@ -464,7 +471,7 @@ namespace SuitProtocol
         if (action == Action::Toggle || action == Action::HelmetHold) {
             m_runtime->InvalidateEquippedHelmet();
             if (m_runtime->HelmetPresentationExcluded()) {
-                m_runtime->Notify("STARBORN SUIT USES VANILLA VISIBILITY");
+                m_runtime->Notify(m_runtime->HelmetWithoutVisibleSuit() ? "HELMET NEEDS A VISIBLE SPACESUIT" : "STARBORN SUIT USES VANILLA VISIBILITY");
                 return;
             }
         }
@@ -744,6 +751,7 @@ namespace SuitProtocol
         m_activity.Reset();
         m_place = m_runtime->ReadPlace();
         m_faded = false;
+        m_excluded = m_runtime->HelmetPresentationExcluded();
     }
 
     void RuntimeService::HandleEquipmentChange(const EquipmentCommand& command)

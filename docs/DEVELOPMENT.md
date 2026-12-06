@@ -68,7 +68,13 @@ the equipped suit and pack remain visible throughout the held/stowed cycle too.
 Release restores the original value. A differing external write, native
 settlement suppression, force-hidden suit, or missing equipped suit releases the
 session instead of fighting native policy. The player does not acquire this
-override. Initialization validates the relevant `E55E4` and `BEA53` conditions;
+override. The player is excluded like a Starborn suit while vanilla
+`ActorShouldShowSpacesuit` (`194ABF`) is false: no worn `ArmorTypeSpacesuitBody`,
+or apparel worn with neither a gameplay need, the cosmetic preference nor a
+show-spacesuit location. Its seven conditions are evaluated by position with
+each full policy check (three ANDs, then one OR block), and a change in
+exclusion reconciles on the next frame. Initialization validates the relevant
+`E55E4` and `BEA53` conditions;
 evaluation and writes use the same guarded frame-drain path as helmet values.
 
 Companion persistence uses `COMP` version 3: a form ID, nine ownership bits

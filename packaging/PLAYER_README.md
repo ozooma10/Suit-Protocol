@@ -12,7 +12,8 @@ motions. This includes multi-follower parties recruited with The Gang's All Here
    and OSF Settings 1.2.0 or newer, with their dependencies.
 2. In MO2, choose **Install a new mod from an archive**, select the Suit Protocol
    ZIP and enable the mod and `SuitProtocolFirstPerson.esm` in the profile you play. Integrated Starborn suits use
-   vanilla visibility in both modes. The helmet hotkeys skip these suits.
+   vanilla visibility in both modes. The helmet hotkeys skip these suits. While no spacesuit is
+   drawn on you (none equipped, or hidden in a settlement), vanilla hides the helmet too and Suit Protocol waits.
 3. Launch Starfield through SFSE in MO2. Equip a supported helmet, such as the
    Constellation helmet, and switch to third person.
 

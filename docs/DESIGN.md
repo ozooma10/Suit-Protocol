@@ -79,6 +79,11 @@ any of these hold:
 - the helmet cannot be carried: an excluded fit, a profile veto, or an
   integrated suit. Unfitted standalone helmets animate without model correction.
 
+A player helmet is left to vanilla entirely while vanilla is not drawing the
+spacesuit: none is worn, or `ActorShouldShowSpacesuit` hides it for a
+settlement. Vanilla hides the helmet with the suit, so there is no worn state
+to perform. Nothing is carried or stowed until the suit is drawn again.
+
 Activating a load door holds an already pending removal through departure;
 door fades also suspend automatic motion and its timeout. Keep the committed
 helmet state until the destination is known, then reconsider its policy with

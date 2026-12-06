@@ -165,6 +165,7 @@ namespace SuitProtocol
         ActorPlace m_place;
         bool m_faded{};
         bool m_needsReconcile{ true };
+        bool m_excluded{}; // Helmet presentation exclusion as of the last reconciliation.
         bool m_wasLoading{};
         bool m_protocolDiagnosticsFollowup{};
         bool m_perfResetPending{};

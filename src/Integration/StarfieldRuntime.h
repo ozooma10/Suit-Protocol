@@ -86,7 +86,14 @@ namespace SuitProtocol
             m_policyCadence.Invalidate();
         }
         bool HasEquippedHelmet() const { return ResolveEquippedHelmet(); }
-        bool HelmetPresentationExcluded() const override { return ResolveEquippedHelmet() && m_equippedStarbornSuit; }
+        // Vanilla draws the helmet only with the spacesuit. With no suit worn,
+        // or one hidden for a settlement, there is no worn state to perform.
+        // Companions release their session through their own suit conditions.
+        bool HelmetWithoutVisibleSuit() const { return !m_actor && ResolveEquippedHelmet() && !m_suitShown; }
+        bool HelmetPresentationExcluded() const override
+        {
+            return ResolveEquippedHelmet() && (m_equippedStarbornSuit || HelmetWithoutVisibleSuit());
+        }
         std::uint32_t EquippedHelmetForm() const;
         // A measured or authored fit. Diagnostics only; animation does not require one.
         bool EquippedHelmetFitted() const;
@@ -186,6 +193,7 @@ namespace SuitProtocol
         RE::TESConditionItem* m_wornSuitItem{};
         RE::TESConditionItem* m_helmetBreathableItem{};
         RE::TESConditionItem* m_helmetHazardItem{};
+        std::array<RE::TESConditionItem*, 7> m_suitShownItems{}; // Player only: vanilla CNDF 194ABF.
         // Optional forms; their absence only weakens detection.
         RE::BGSKeyword* m_notSealedEnvironmentKeyword{};
         RE::BGSKeyword* m_airlockInteriorKeyword{};
@@ -204,6 +212,7 @@ namespace SuitProtocol
         std::optional<bool> m_vanillaSealed; // Null when this frame's sample is unavailable.
         bool m_canHideHelmet{};
         bool m_companionSuitAllowed{ true };
+        bool m_suitShown{ true }; // Player only: vanilla draws the worn spacesuit here.
         bool m_suitOverrideChanged{};
         bool m_releasingPresentation{};
         bool m_apparelRefreshPending{};

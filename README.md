@@ -122,6 +122,9 @@ A helmet with only a carried-model fit uses the Constellation hand pose.
 1. Enable the mod and dependencies in MO2 and start through SFSE.
    Integrated Starborn suits use Starfield's own visibility in both modes.
    Suit Protocol skips helmet removal, equipping, carrying and stowing while you wear one.
+   The same applies while Starfield is not drawing a spacesuit on you: none is equipped,
+   or **Hide spacesuit in settlements** has swapped it for your outfit. Starfield hides the
+   helmet too, so the player's helmet is not carried or stowed until the suit is visible again.
 2. In OSF Settings, choose **Suit Protocol**, set **Helmet control** to **Manual**,
    and bind **Toggle helmet**. Both hotkeys start unbound.
 3. Equip the vanilla Constellation helmet in a breathable area, holster your weapon,

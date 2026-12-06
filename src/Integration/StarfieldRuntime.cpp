@@ -38,6 +38,7 @@ namespace SuitProtocol
         constexpr RE::TESFormID kForceHideSuitActorValueFormID = 0x000B120E;
         constexpr RE::TESFormID kSuitCosmeticConditionFormID = 0x000E55E4;
         constexpr RE::TESFormID kHelmetWornSuitConditionFormID = 0x000BEA53;
+        constexpr RE::TESFormID kShowSuitConditionFormID = 0x00194ABF;
         constexpr RE::TESFormID kArmorTypeSpacesuitHelmetFormID = 0x0023C7C1;
         constexpr RE::TESFormID kArmorTypeSpacesuitBodyFormID = 0x0023C7C0;
         constexpr RE::TESFormID kManufacturerStarbornFormID = 0x0035545C;
@@ -187,6 +188,22 @@ namespace SuitProtocol
         if (!m_helmetBreathableItem || !m_helmetHazardItem) {
             REX::ERROR("[Runtime] vanilla helmet conditions missing; presentation disabled");
             return false;
+        }
+
+        if (!m_actor) {
+            // Starfield.esm 194ABF (ActorShouldShowSpacesuit): allowed race AND
+            // not force-hidden AND worn spacesuit body AND (no apparel worn OR
+            // gameplay need OR cosmetic preference OR show-spacesuit location).
+            const auto* showSuit = RE::TESForm::LookupByID<RE::BGSConditionForm>(kShowSuitConditionFormID);
+            auto* item = showSuit ? showSuit->conditions.head : nullptr;
+            for (auto& slot : m_suitShownItems) {
+                slot = item;
+                item = NextCondition(item);
+            }
+            if (!m_suitShownItems.back()) {
+                REX::ERROR("[Runtime] vanilla spacesuit visibility condition missing; presentation disabled");
+                return false;
+            }
         }
 
         if (m_actor) {
@@ -739,6 +756,10 @@ namespace SuitProtocol
             m_canHideHelmet = EvaluateFor(*m_helmetBreathableItem, actor) && EvaluateFor(*m_helmetHazardItem, actor);
             if (m_actor) m_companionSuitAllowed = !m_forceHideSuit && EvaluateFor(*m_suitCosmeticAllowedItem, actor) &&
                 EvaluateFor(*m_wornSuitItem, actor);
+            else {
+                const auto holds = [&](std::size_t index) { return EvaluateFor(*m_suitShownItems[index], actor); };
+                m_suitShown = holds(0) && holds(1) && holds(2) && (holds(3) || holds(4) || holds(5) || holds(6));
+            }
             m_policyCadence.Sampled(now);
         }
         m_presentationValues = actual;
