@@ -30,8 +30,7 @@ namespace
 SFSE_PLUGIN_LOAD(const SFSE::LoadInterface* sfse)
 {
     SFSE::Init(sfse);
-    REX::INFO("[Boot] {} v{} loading on Starfield {}", SFSE::GetPluginName(), SFSE::GetPluginVersion().string(),
-        sfse->RuntimeVersion().string());
+    REX::INFO("[Boot] {} v{} loading on Starfield {}", SFSE::GetPluginName(), SFSE::GetPluginVersion().string(), sfse->RuntimeVersion().string());
     SFSE::GetMessagingInterface()->RegisterListener(OnMessage);
     return true;
 }
