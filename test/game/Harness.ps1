@@ -98,7 +98,7 @@ function Since([int]$Line, [string]$File = $script:log, [switch]$Lines) {
 function Get-LogMark([string]$File = $script:log) { (Read-LiveLines $File).Length }
 
 function Test-DumpComplete([string]$Text, [string]$Kind) {
-    $protocol = $Text -match '\[EnvironmentProbe\] safeAirlockInterior='
+    $protocol = $Text -match '\[ProtocolDump\] availability='
     $companion = $Text -match '\[CompanionDump\] end'
     switch ($Kind) {
         Protocol { $protocol }

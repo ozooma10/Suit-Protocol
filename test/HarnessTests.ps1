@@ -73,10 +73,10 @@ Assert (@(Since 20 -File $testLog -Lines).Count -eq 0) 'A truncated log must not
 $emptyLog = Join-Path $testRoot 'empty.log'
 [IO.File]::WriteAllText($emptyLog, '')
 Assert ((Since 0 -File $emptyLog) -eq '') 'Empty log must return empty text.'
-Assert (-not (Test-DumpComplete '[EnvironmentProbe] ship inSpace=true' Protocol)) 'Penultimate protocol line accepted.'
+Assert (-not (Test-DumpComplete '[AirlockDump] chamber=00000000' Protocol)) 'Penultimate protocol line accepted.'
 Assert (-not (Test-DumpComplete '[Follower] state=0' Companion)) 'First companion line accepted as completion.'
-Assert (-not (Test-DumpComplete '[EnvironmentProbe] safeAirlockInterior=false' Both)) 'Both dump requires companion completion.'
-Assert (Test-DumpComplete "[EnvironmentProbe] safeAirlockInterior=false`n[CompanionDump] end" Both) 'Complete dump was rejected.'
+Assert (-not (Test-DumpComplete '[ProtocolDump] availability=AVAILABLE' Both)) 'Both dump requires companion completion.'
+Assert (Test-DumpComplete "[ProtocolDump] availability=AVAILABLE`n[CompanionDump] end" Both) 'Complete dump was rejected.'
 Assert ((ConvertTo-PapyrusInt ([uint32]::MaxValue)) -eq -1) 'Papyrus form conversion must preserve all bits.'
 Assert ((ConvertTo-PapyrusInt 0x5986) -eq 0x5986) 'Low form ID changed.'
 $settled = 'phase=SEALED stable=SEALED desired=SEALED visual=SEALED override=NONE active=false helmetHold=false'
@@ -96,7 +96,7 @@ function Wait-Observed($Label, [scriptblock]$Read, [scriptblock]$Accept, $Timeou
     throw "Incomplete offline observation: $Label"
 }
 Start-SuitCheck 'polling'
-$script:finishObservation = { Add-Content $testLog @('[EnvironmentProbe] safeAirlockInterior=false', '[CompanionDump] end') }
+$script:finishObservation = { Add-Content $testLog @('[ProtocolDump] availability=AVAILABLE', '[CompanionDump] end') }
 $dump = Get-Dump Both
 Assert (Test-DumpComplete $dump Both) 'Fresh dump did not wait for both completions.'
 Assert (($script:commands[-2..-1] -join ',') -eq 'cgf "SuitProtocolNative.DebugDumpProtocol",cgf "SuitProtocolNative.DebugDumpCompanion"') 'Dump commands lost order.'

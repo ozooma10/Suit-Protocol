@@ -7,7 +7,7 @@ function Sample {
  $p=(Get-LogMark $pap); $n=(Get-LogMark $log)
  Command 'cgf "SuitProtocolAirlockTest.Sample" 15796'
  $a=Wait-Observed 'airlock sample' {Since $p -File $pap} {param($s) $s -match '\[SuitAirlockTest\] chamber='} 8
- $b=Wait-Observed 'player and companion protocol sample' {Since $n -File $log} {param($s) $s -match '\[EnvironmentProbe\] safeAirlockInterior=' -and $s -match '\[CompanionDump\] end'} 8
+ $b=Wait-Observed 'player and companion protocol sample' {Since $n -File $log} {param($s) $s -match '\[ProtocolDump\] availability=' -and $s -match '\[CompanionDump\] end'} 8
  $a+"`n"+$b
 }
 
