@@ -50,7 +50,7 @@ namespace SuitProtocol
         bool m_reportedMatch{};
         RE::NiPointer<RE::NiAVObject> m_root;
         RE::NiPointer<RE::NiAVObject> m_face;
-        std::vector<RE::NiPointer<RE::NiAVObject>> m_snapshot;
+        std::vector<RE::NiAVObject*> m_snapshot;
         std::vector<RE::NiPointer<RE::NiAVObject>> m_objects; // Facegen snapshot the targets came from.
         std::vector<RE::NiPointer<RE::NiAVObject>> m_targets;
         std::vector<std::string> m_modelStems;

@@ -43,6 +43,20 @@ namespace SuitProtocol::Util
         }
     }
 
+    void CollectObjects(::RE::NiAVObject* root, std::vector<::RE::NiAVObject*>& objects)
+    {
+        objects.clear();
+        if (!root) return;
+        objects.push_back(root);
+        for (std::size_t i = 0; i < objects.size(); ++i) {
+            const auto* node = objects[i]->GetAsNiNode();
+            if (!node) continue;
+            for (std::uint16_t slot = 0; slot < node->childrenSize; ++slot) {
+                if (auto* child = node->children[slot]) objects.push_back(child);
+            }
+        }
+    }
+
     bool IsInSubtree(::RE::NiAVObject* object, ::RE::NiAVObject* root)
     {
         if (!root) return false;

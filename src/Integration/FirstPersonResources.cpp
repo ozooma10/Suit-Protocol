@@ -15,7 +15,12 @@ namespace SuitProtocol::FirstPersonHelmet
         const fs::path kIdleFolder = "actors/human/_1stperson/animations/suitprotocol";
 
         constexpr size_t kSlotCount = 256; // packaging/stage_first_person.py
-        std::unordered_map<std::string, fs::path> g_handModels;
+        struct HandModelSlot
+        {
+            fs::path path;
+            std::shared_future<void> prepared;
+        };
+        std::unordered_map<std::string, HandModelSlot> g_handModels;
 
         std::string ModelKey(const char* ground)
         {
@@ -37,20 +42,23 @@ namespace SuitProtocol::FirstPersonHelmet
             if (!out) throw std::runtime_error("could not write " + path.string());
         }
 
-        fs::path HandModel(const char* ground)
+        HandModelSlot HandModel(const char* ground)
         {
             if (!ground || !*ground) throw std::runtime_error("no ground model for the equipped helmet");
             auto gamePath = ModelKey(ground);
             if (auto it = g_handModels.find(gamePath); it != g_handModels.end()) return it->second;
+            if (g_handModels.size() >= kSlotCount) throw std::runtime_error("first-person hand model slots exhausted");
             RE::BSResourceNiBinaryStream source(gamePath);
             const auto size = source.Good() ? source.GetSize() : 0;
             if (!size || size > 32 * 1024 * 1024) throw std::runtime_error("could not read " + gamePath);
             std::vector<uint8_t> bytes(size);
             if (source.DoRead(bytes.data(), size) != size) throw std::runtime_error("incomplete " + gamePath);
             auto path = (fs::path("AnimObjects/SuitProtocol") / std::format("sp_hand_{:03}.nif", g_handModels.size())).make_preferred();
-            WriteRegisteredFile(path, MakeHandModel(bytes));
-            g_handModels.emplace(gamePath, path);
-            return path;
+            if (!fs::is_regular_file(kMeshRoot / path)) throw std::runtime_error("first-person resource slot unavailable: " + path.string());
+            auto job = std::async(std::launch::async, [path, bytes = std::move(bytes)] {
+                           WriteRegisteredFile(path, MakeHandModel(bytes));
+                       }).share();
+            return g_handModels.emplace(std::move(gamePath), HandModelSlot{ std::move(path), std::move(job) }).first->second;
         }
 
         struct Clip
@@ -103,17 +111,19 @@ namespace SuitProtocol::FirstPersonHelmet
 
     std::function<bool()> PrepareResources(bool equip, Grip::FirstPersonGrip grip, RE::TESObjectARMO& helmet)
     {
-        const auto model = HandModel(helmet.worldModels[0].model.c_str());
-        return [equip, model, clip = FittedIdle(equip, std::move(grip))] {
+        auto model = HandModel(helmet.worldModels[0].model.c_str());
+        return [equip, model = std::move(model), clip = FittedIdle(equip, std::move(grip))] {
+            if (model.prepared.valid() && model.prepared.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return false;
             if (clip.prepared.valid() && clip.prepared.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return false;
+            if (model.prepared.valid()) model.prepared.get();
             const auto path = clip.prepared.valid() && !clip.prepared.get() ? StockIdle(equip) : clip.path;
             auto* prop = RE::TESForm::LookupByEditorID<RE::TESObjectANIO>(RE::BSFixedString("SPConstellationHandProp"));
             auto* idle = RE::TESForm::LookupByEditorID<RE::TESIdleForm>(
                 RE::BSFixedString(equip ? "SPConstellationEquip1P" : "SPConstellationRemove1P"));
             if (!prop || !idle) throw std::runtime_error("first-person forms unavailable");
-            prop->model = RE::BSFixedString(model.string().c_str());
+            prop->model = RE::BSFixedString(model.path.string().c_str());
             idle->animFileName = RE::BSFixedString(path.string().c_str());
-            REX::INFO("[FirstPerson] equipped hand model={} grip clip={}", model.string(), path.string());
+            REX::INFO("[FirstPerson] equipped hand model={} grip clip={}", model.path.string(), path.string());
             return true;
         };
     }

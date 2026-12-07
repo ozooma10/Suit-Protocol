@@ -75,17 +75,22 @@ namespace SuitProtocol
         const auto typeCount = in.Get<uint16_t>();
         if (!typeCount || typeCount > 4096) throw std::runtime_error("invalid NIF block types");
         std::vector<std::string> types, strings;
+        types.reserve(typeCount + 1);
         for (unsigned i = 0; i < typeCount; ++i) types.push_back(in.String());
         std::vector<uint16_t> ids;
+        ids.reserve(count + 1);
         for (unsigned i = 0; i < count; ++i) ids.push_back(in.Get<uint16_t>());
         std::vector<uint32_t> sizes;
+        sizes.reserve(count);
         for (unsigned i = 0; i < count; ++i) sizes.push_back(in.Get<uint32_t>());
         const auto stringCount = in.Get<uint32_t>();
         auto maxLength = in.Get<uint32_t>();
         if (stringCount > 100000) throw std::runtime_error("invalid NIF string table");
+        strings.reserve(stringCount + 3);
         for (unsigned i = 0; i < stringCount; ++i) strings.push_back(in.String());
         if (in.Get<uint32_t>() != 0) throw std::runtime_error("grouped ground NIF");
         std::vector<View> blocks;
+        blocks.reserve(count + 1);
         for (auto size : sizes) blocks.push_back(in.Take(size));
         auto footer = in.rest;
         if (in.Get<uint32_t>() != 1) throw std::runtime_error("multiple ground NIF roots");
@@ -96,6 +101,7 @@ namespace SuitProtocol
         node.Take(4);
         auto extraCount = node.Get<uint32_t>();
         std::vector<uint32_t> extras;
+        extras.reserve(extraCount + 1);
         for (unsigned i = 0; i < extraCount; ++i) {
             const auto id = node.Get<uint32_t>();
             if (id == std::numeric_limits<uint32_t>::max()) continue;
@@ -108,6 +114,7 @@ namespace SuitProtocol
         }
         extras.push_back(count);
         Bytes fixed;
+        fixed.reserve(blocks[root].size() + 8);
         Put(fixed, Intern(strings, "SuitProtocol_AnimatedHelmet"));
         Put(fixed, static_cast<uint32_t>(extras.size()));
         for (auto id : extras) Put(fixed, id);
@@ -126,6 +133,7 @@ namespace SuitProtocol
         ids.push_back(static_cast<uint16_t>(Intern(types, "NiStringExtraData")));
         blocks.push_back(attachment);
         Bytes out;
+        out.reserve(nif.size() + 128);
         Append(out, nif.first(countOffset));
         Put(out, count + 1);
         Append(out, nif.subspan(countOffset + 4, headerSize - countOffset - 4));

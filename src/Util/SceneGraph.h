@@ -31,6 +31,7 @@ namespace SuitProtocol::Util
 {
     // root and every object below it, parents before their children.
     void CollectObjects(::RE::NiAVObject* root, std::vector<::RE::NiPointer<::RE::NiAVObject>>& objects);
+    void CollectObjects(::RE::NiAVObject* root, std::vector<::RE::NiAVObject*>& objects);
 
     // Is object the root or one of its descendants?
     bool IsInSubtree(::RE::NiAVObject* object, ::RE::NiAVObject* root);

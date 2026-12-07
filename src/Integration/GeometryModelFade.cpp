@@ -251,55 +251,74 @@ namespace SuitProtocol
 
     bool GeometryModelFade::Apply(const RE::NiPointer<RE::NiAVObject>& object, float opacity)
     {
-        if (!object || !std::isfinite(opacity)) return false;
-        std::uint32_t geometry{};
-        if (!GeometryHandle(object.get(), geometry)) return false;
-        const auto keys = ForeignKeys(geometry);
-        if (!keys || !EnsureModel()) return false;
-        auto found = std::ranges::find(m_entries, object, &Entry::object);
-        if (found == m_entries.end()) found = m_entries.insert(found, Entry{ .object = object, .originalKeys = *keys });
-        found->geometry = geometry;
-        const auto owner = OwnerModel(object.get());
-        MirrorOwner(owner != kInvalid ? owner : static_cast<std::uint32_t>(found->originalKeys));
-        // A newly drawn prop can receive its first scene binding after this tick.
-        // Set the Model opacity before any geometry begins rendering with it.
+        return Apply(std::span{ &object, 1 }, opacity) > 0;
+    }
+
+    std::size_t GeometryModelFade::Apply(std::span<const RE::NiPointer<RE::NiAVObject>> objects, float opacity)
+    {
+        if (objects.empty() || !std::isfinite(opacity)) return 0;
         const float alpha = std::clamp(opacity, 0.0F, 1.0F);
-        if (m_channel == Channel::MaterialAlpha) {
-            const auto alphaByte = static_cast<std::uint32_t>(std::clamp<long>(std::lround(alpha * 255.0F), 0L, 255L));
-            const std::uint32_t rgba = 0x00FFFFFFU | (alphaByte << 24);
-            if (rgba != m_rgba) {
-                FadeNodeProxy proxy;
-                proxy.WriteU32(kFadeNodeEffectHandle, m_effect);
-                SetFadeRGBA(proxy, rgba);
-                const auto updated = proxy.ReadU32(kFadeNodeEffectHandle);
-                if (updated != m_effect) {
-                    m_effect = updated;
+        bool opacityUpdated = false;
+        std::uint32_t mirroredOwner = kInvalid;
+        std::size_t applied = 0;
+        for (const auto& object : objects) {
+            if (!object) continue;
+            std::uint32_t geometry{};
+            if (!GeometryHandle(object.get(), geometry)) continue;
+            const auto keys = ForeignKeys(geometry);
+            if (!keys || !EnsureModel()) continue;
+            auto found = std::ranges::find(m_entries, object, &Entry::object);
+            if (found == m_entries.end()) found = m_entries.insert(found, Entry{ .object = object, .originalKeys = *keys });
+            found->geometry = geometry;
+            const auto owner = OwnerModel(object.get());
+            const auto targetOwner = owner != kInvalid ? owner : static_cast<std::uint32_t>(found->originalKeys);
+            if (targetOwner != mirroredOwner) {
+                MirrorOwner(targetOwner);
+                mirroredOwner = targetOwner;
+            }
+            if (!opacityUpdated) {
+                // A newly drawn prop can receive its first scene binding after this tick.
+                // Set the Model opacity before any geometry begins rendering with it.
+                if (m_channel == Channel::MaterialAlpha) {
+                    const auto alphaByte = static_cast<std::uint32_t>(std::clamp<long>(std::lround(alpha * 255.0F), 0L, 255L));
+                    const std::uint32_t rgba = 0x00FFFFFFU | (alphaByte << 24);
+                    if (rgba != m_rgba) {
+                        FadeNodeProxy proxy;
+                        proxy.WriteU32(kFadeNodeEffectHandle, m_effect);
+                        SetFadeRGBA(proxy, rgba);
+                        const auto updated = proxy.ReadU32(kFadeNodeEffectHandle);
+                        if (updated != m_effect) {
+                            m_effect = updated;
+                            m_modelDirty = true;
+                            REX::INFO("[GeometryFade] allocated private fade effect {:08X} for Model {:08X}", m_effect, m_model);
+                        }
+                        m_rgba = rgba;
+                    }
+                } else if (alpha != m_alpha) {
+                    m_alpha = alpha;
                     m_modelDirty = true;
-                    REX::INFO("[GeometryFade] allocated private fade effect {:08X} for Model {:08X}", m_effect, m_model);
                 }
-                m_rgba = rgba;
+                opacityUpdated = true;
             }
-        } else if (alpha != m_alpha) {
-            m_alpha = alpha;
-            m_modelDirty = true;
-        }
-        if (m_modelDirty) SyncModelState();
-        if (static_cast<std::uint32_t>(*keys) != m_model) {
-            // Not ours (first bind, or the engine re-keyed it): remember its Model.
-            found->originalKeys = *keys;
-            SetForeignKeys(geometry, (*keys & 0xFFFFFFFF00000000ULL) | m_model);
-            const auto after = ForeignKeys(geometry);
-            const bool bound = after && static_cast<std::uint32_t>(*after) == m_model;
-            const bool registered = bound && Reregister(geometry);
-            if (!m_reportedBind || !registered) {
-                REX::INFO("[GeometryFade] '{}' geometry {:08X} keys {:016X} -> {:016X} ({})", object->name.c_str(), geometry, *keys,
-                    after.value_or(0),
-                    registered ? "bound and re-registered" : bound ? "bound, NOT re-registered" : "REJECTED");
-                m_reportedBind = true;
+            if (m_modelDirty) SyncModelState();
+            if (static_cast<std::uint32_t>(*keys) != m_model) {
+                // Not ours (first bind, or the engine re-keyed it): remember its Model.
+                found->originalKeys = *keys;
+                SetForeignKeys(geometry, (*keys & 0xFFFFFFFF00000000ULL) | m_model);
+                const auto after = ForeignKeys(geometry);
+                const bool bound = after && static_cast<std::uint32_t>(*after) == m_model;
+                const bool registered = bound && Reregister(geometry);
+                if (!m_reportedBind || !registered) {
+                    REX::INFO("[GeometryFade] '{}' geometry {:08X} keys {:016X} -> {:016X} ({})", object->name.c_str(), geometry, *keys,
+                        after.value_or(0),
+                        registered ? "bound and re-registered" : bound ? "bound, NOT re-registered" : "REJECTED");
+                    m_reportedBind = true;
+                }
+                if (!registered) continue;
             }
-            if (!registered) return false;
+            ++applied;
         }
-        return true;
+        return applied;
     }
 
     void GeometryModelFade::Restore()

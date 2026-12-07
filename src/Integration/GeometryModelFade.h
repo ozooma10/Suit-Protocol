@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <vector>
 
 namespace SuitProtocol
@@ -37,9 +38,10 @@ namespace SuitProtocol
 
         explicit GeometryModelFade(Channel channel = Channel::ForceFade) : m_channel(channel) {}
 
-        // Binds the geometry object to the private Model (allocated on first
+        // Binds the geometry object(s) to the private Model (allocated on first
         // use) and sets its fade to opacity (0 = invisible, 1 = opaque).
         bool Apply(const RE::NiPointer<RE::NiAVObject>& object, float opacity);
+        std::size_t Apply(std::span<const RE::NiPointer<RE::NiAVObject>> objects, float opacity);
 
         // Re-keys retained geometry still bound to the private Model to its
         // nearest fade-node ancestor's Model (or the saved original),

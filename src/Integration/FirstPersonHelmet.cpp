@@ -54,6 +54,7 @@ namespace SuitProtocol::FirstPersonHelmet
             RE::NiPointer<RE::NiAVObject> previous;
             Clock::time_point drawnAt;
             std::vector<RE::NiPointer<RE::NiAVObject>> objects;
+            bool objectsCollected{};
         };
         HandVisual g_hand;
         GeometryModelFade g_handFade{ GeometryModelFade::Channel::MaterialAlpha };
@@ -139,10 +140,14 @@ namespace SuitProtocol::FirstPersonHelmet
                 if (g_handFade.Active()) g_handFade.Restore();
                 return;
             }
-            if (g_hand.objects.empty()) Util::CollectObjects(g_hand.model.get(), g_hand.objects);
+            if (!g_hand.objectsCollected) {
+                Util::CollectObjects(g_hand.model.get(), g_hand.objects);
+                std::erase_if(g_hand.objects, [](const auto& object) { return !object || !object->GetAsBSGeometry(); });
+                g_hand.objectsCollected = true;
+            }
             const float t = std::clamp(seconds / kFaceFadeSeconds, 0.0F, 1.0F);
             const float opacity = t * t * (3.0F - 2.0F * t);
-            for (const auto& object : g_hand.objects) g_handFade.Apply(object, opacity);
+            g_handFade.Apply(g_hand.objects, opacity);
         }
 
         int State(VM&, std::uint32_t, std::monostate, int handle)
@@ -324,6 +329,7 @@ namespace SuitProtocol::FirstPersonHelmet
     void Tick(Protocol& protocol)
     {
         PollStart();
+        if (g_currentHandle.load(std::memory_order_acquire) == 0 && !g_hand.model) return;
         Playback sample;
         bool notifyTimeout = false;
         {

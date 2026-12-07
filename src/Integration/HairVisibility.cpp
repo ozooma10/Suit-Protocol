@@ -49,13 +49,13 @@ namespace SuitProtocol
 
     bool HairVisibility::NativelyHidden(const RE::NiPointer<RE::NiAVObject>& object) const
     {
-        if (!object || !Util::IsInSubtree(object.get(), m_root.get())) return true;
+        if (!object || !m_root) return true;
         // Native helmet presentation culls the hair or one of its containers.
         for (auto* node = object.get(); node; node = node->parent) {
             if (node->flags & kAppCulled) return true;
-            if (node == m_root.get()) break;
+            if (node == m_root.get()) return false;
         }
-        return false;
+        return true;
     }
 
     void HairVisibility::ResetForLoad()
@@ -130,14 +130,16 @@ namespace SuitProtocol
     {
         FrameProfiler::Scope scope{ PerfZone::HairMatch };
         m_targets.clear();
-        for (const auto& object : m_snapshot) {
-            const char* name = object.get() != face ? object->name.c_str() : nullptr;
+        m_objects.clear();
+        m_objects.reserve(m_snapshot.size());
+        for (auto* object : m_snapshot) {
+            m_objects.emplace_back(object);
+            const char* name = object != face ? object->name.c_str() : nullptr;
             if (!name) continue;
             const auto lowercase = ToLowerAscii(name);
             const auto matches = [&](const auto& stem) { return IsLowercaseScalpHairGeometry(lowercase, stem); };
-            if (IsLowercaseScalpHairGeometry(lowercase) || std::ranges::any_of(m_modelStems, matches)) m_targets.push_back(object);
+            if (IsLowercaseScalpHairGeometry(lowercase) || std::ranges::any_of(m_modelStems, matches)) m_targets.emplace_back(object);
         }
-        m_objects.swap(m_snapshot);
         // Replaced scalp geometry: re-key old objects home; Tick rebinds the current ones.
         m_fade.Restore();
         if (m_reportedMatch || m_targets.empty()) return;
@@ -181,8 +183,12 @@ namespace SuitProtocol
             if (!m_face) return;
             Util::CollectObjects(m_face.get(), m_snapshot);
         }
-        if (m_snapshot != m_objects) MatchTargets(m_face.get());
-        m_snapshot.clear(); // Keep capacity, release stale scene objects.
+        const bool sameSnapshot = m_snapshot.size() == m_objects.size() &&
+            std::ranges::equal(m_snapshot, m_objects, [](const RE::NiAVObject* raw, const RE::NiPointer<RE::NiAVObject>& owned) {
+                return raw == owned.get();
+            });
+        if (!sameSnapshot) MatchTargets(m_face.get());
+        m_snapshot.clear(); // Keep capacity, release raw pointers.
 
         // Restoring natively hidden hair is invisible: finish immediately.
         const bool hidden = m_target >= 1.0F && m_alpha < 1.0F && !m_targets.empty() &&
@@ -199,13 +205,12 @@ namespace SuitProtocol
         if (!m_holdForNative) Advance();
 
         if (m_alpha >= 1.0F && m_target >= 1.0F) {
-            if (!m_fade.Active() && !m_fade.Size()) return;
-            m_fade.Restore();
-            REX::INFO("[HairFade] opacity restored");
+            const bool hadFade = m_fade.Active() || m_fade.Size() > 0;
+            Restore();
+            if (hadFade) REX::INFO("[HairFade] opacity restored");
             return;
         }
-        std::size_t applied = 0;
-        for (const auto& object : m_targets) applied += m_fade.Apply(object, m_alpha);
+        const std::size_t applied = m_fade.Apply(m_targets, m_alpha);
         if (!m_reportedTarget && m_alpha == m_target) {
             REX::INFO("[HairFade] reached {:.2f} on {}/{} scalp objects", m_alpha, applied, m_targets.size());
             m_reportedTarget = true;
