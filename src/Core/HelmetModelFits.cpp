@@ -46,7 +46,9 @@ namespace SuitProtocol
 
     bool IsSuitContainerModel(std::string_view path) noexcept
     {
-        return SamePath(path, "setdressing/spacesuitcontainer_black.nif");
+        // SpaceSuitContainer01/_black/_yellow and OutfitContainer01.
+        path = ModelPath(path);
+        return StartsWith(path, "setdressing/spacesuitcontainer") || StartsWith(path, "setdressing/outfitcontainer");
     }
 
     const HelmetModelFit* FindHelmetModelFit(std::string_view ground, std::string_view worn) noexcept

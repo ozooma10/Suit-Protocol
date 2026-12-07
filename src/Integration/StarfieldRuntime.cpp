@@ -41,9 +41,6 @@ namespace SuitProtocol
         constexpr RE::TESFormID kShowSuitConditionFormID = 0x00194ABF;
         constexpr RE::TESFormID kArmorTypeSpacesuitHelmetFormID = 0x0023C7C1;
         constexpr RE::TESFormID kArmorTypeSpacesuitBodyFormID = 0x0023C7C0;
-        constexpr RE::TESFormID kManufacturerStarbornFormID = 0x0035545C;
-        // The non-playable Starborn suit without ManufacturerStarborn.
-        constexpr RE::TESFormID kUnbrandedStarbornSuitFormID = 0x0022856E;
         constexpr RE::TESFormID kAirlockInsideActorsKeywordFormID = 0x00046614; // SQ_Airlock InsideActors alias keyword.
         constexpr std::uint32_t kHelmetSlotMask = 1U << (36U - 30U); // Biped slot 36.
 
@@ -224,7 +221,6 @@ namespace SuitProtocol
 
         m_spacesuitHelmetKeyword = LookupForm<RE::BGSKeyword>(kArmorTypeSpacesuitHelmetFormID);
         m_spacesuitBodyKeyword = LookupForm<RE::BGSKeyword>(kArmorTypeSpacesuitBodyFormID);
-        m_starbornManufacturer = LookupForm<RE::BGSKeyword>(kManufacturerStarbornFormID);
         m_helmetKeyword = LookupEditorID<RE::BGSKeyword>("ArmorTypeHelmet");
         if (!m_spacesuitHelmetKeyword && !m_helmetKeyword) {
             REX::WARN("[Runtime] helmet keywords were not found; equipped-helmet detection will use biped slots only");
@@ -567,23 +563,23 @@ namespace SuitProtocol
 
         FrameProfiler::Scope scope{ PerfZone::HelmetInventoryScan };
         RE::TESObjectARMO* helmet{};
-        m_equippedStarbornSuit = false;
+        m_equippedIntegratedSuit = false;
         m_equippedHelmetInstance.reset();
         actor->ForEachEquippedItem([&](const RE::BGSInventoryItem& item) {
             auto* armor = item.object ? item.object->As<RE::TESObjectARMO>() : nullptr;
             if (!armor) return RE::BSContainer::ForEachResult::kContinue;
-            // All vanilla Starborn suits combine the helmet and body keywords.
-            if (m_spacesuitHelmetKeyword && armor->HasKeyword(m_spacesuitHelmetKeyword) &&
-                m_spacesuitBodyKeyword && armor->HasKeyword(m_spacesuitBodyKeyword) &&
-                ((m_starbornManufacturer && armor->HasKeyword(m_starbornManufacturer)) || armor->formID == kUnbrandedStarbornSuitFormID)) {
-                m_equippedStarbornSuit = true;
+            const auto slots = armor->bipedModelData.bipedObjectSlots | AddonSlots(*armor);
+            if (!(slots & kHelmetSlotMask) && !HasHelmetKeyword(*armor)) return RE::BSContainer::ForEachResult::kContinue;
+            // A suit that is its own helmet (Starborn, Apollo, powered rigs,
+            // costumes) has no separate helmet to remove or carry. Every such
+            // official record combines the helmet and body keywords.
+            if (m_spacesuitBodyKeyword && armor->HasKeyword(m_spacesuitBodyKeyword)) {
+                m_equippedIntegratedSuit = true;
                 helmet = armor;
                 m_equippedHelmetInstance = item.instanceData;
                 return RE::BSContainer::ForEachResult::kStop;
             }
             if (helmet) return RE::BSContainer::ForEachResult::kContinue;
-            const auto slots = armor->bipedModelData.bipedObjectSlots | AddonSlots(*armor);
-            if (!(slots & kHelmetSlotMask) && !HasHelmetKeyword(*armor)) return RE::BSContainer::ForEachResult::kContinue;
             helmet = armor;
             m_equippedHelmetInstance = item.instanceData;
             return RE::BSContainer::ForEachResult::kContinue;
@@ -660,7 +656,7 @@ namespace SuitProtocol
     RE::TESObjectARMO* StarfieldRuntime::ResolveStandaloneHelmet() const
     {
         auto* helmet = ResolveEquippedHelmet();
-        return m_equippedStarbornSuit || m_equippedSuitContainer ? nullptr : helmet;
+        return m_equippedIntegratedSuit || m_equippedSuitContainer ? nullptr : helmet;
     }
 
     bool StarfieldRuntime::EquippedHelmetCarriable() const

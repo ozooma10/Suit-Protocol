@@ -2921,6 +2921,12 @@ namespace
         CHECK(!FindHelmetModelFit("clothes/spacesuit_suitzero/spacesuit_suitzero_helmet_go.nif",
             "clothes/spacesuit_suitzero/spacesuit_suitzero_helmet_m.nif"));
 
+        // Every official integrated suit grounds to one of these storage cases.
+        for (const auto container : { "SetDressing\\SpaceSuitContainer01.nif", "SetDressing\\SpaceSuitContainer_yellow.nif",
+                 "Data\\Meshes\\SetDressing\\SpaceSuitContainer_black.nif", "setdressing/outfitcontainer01.nif" })
+            CHECK(IsSuitContainerModel(container));
+        CHECK(!IsSuitContainerModel(""));
+        for (const auto& fit : fits) CHECK(!IsSuitContainerModel(fit.ground));
     }
 
     TEST(TestHelmetAlignmentComposesInPropSpace)
@@ -2974,7 +2980,7 @@ namespace
         CHECK(!RelativeHelmetPlacement(invalidWorld, hip));
     }
 
-    TEST(TestIntegratedStarbornSuitYieldsToVanillaAcrossHelmetChanges)
+    TEST(TestIntegratedSuitYieldsToVanillaAcrossHelmetChanges)
     {
         FakeRuntime runtime;
         Protocol protocol(runtime);

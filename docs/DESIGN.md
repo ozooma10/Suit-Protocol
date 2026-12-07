@@ -76,10 +76,16 @@ any of these hold:
   with the helmet already held, but motion does not start inside it);
 - the actor is seated, in furniture, or in a scripted scene;
 - another OSF scene owns the actor;
-- the helmet cannot be carried: an excluded fit, a profile veto, or an
-  integrated suit. Unfitted standalone helmets animate without model correction.
+- the helmet cannot be carried: an excluded fit, a profile veto, or a
+  storage-case ground model. Unfitted standalone helmets animate without model correction.
 
-A player helmet is left to vanilla entirely while vanilla is not drawing the
+An integrated suit is left to vanilla entirely. Any worn helmet, by biped slot 36
+or a helmet keyword, that also carries `ArmorTypeSpacesuitBody` is one: the Starborn
+suits, Apollo, both Heavy Miner Powered Rigs, the Monster Costume and the
+Terran robot outfits. Its ground model is a storage case, so there is no helmet
+to remove, carry or stow.
+
+A player helmet is likewise left to vanilla while vanilla is not drawing the
 spacesuit: none is worn, or `ActorShouldShowSpacesuit` hides it for a
 settlement. Vanilla hides the helmet with the suit, so there is no worn state
 to perform. Nothing is carried or stowed until the suit is drawn again.

@@ -471,7 +471,7 @@ namespace SuitProtocol
         if (action == Action::Toggle || action == Action::HelmetHold) {
             m_runtime->InvalidateEquippedHelmet();
             if (m_runtime->HelmetPresentationExcluded()) {
-                m_runtime->Notify(m_runtime->HelmetWithoutVisibleSuit() ? "HELMET NEEDS A VISIBLE SPACESUIT" : "STARBORN SUIT USES VANILLA VISIBILITY");
+                m_runtime->Notify(m_runtime->HelmetWithoutVisibleSuit() ? "HELMET NEEDS A VISIBLE SPACESUIT" : "INTEGRATED SUIT USES VANILLA VISIBILITY");
                 return;
             }
         }

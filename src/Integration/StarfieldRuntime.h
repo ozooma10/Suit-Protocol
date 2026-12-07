@@ -90,9 +90,10 @@ namespace SuitProtocol
         // or one hidden for a settlement, there is no worn state to perform.
         // Companions release their session through their own suit conditions.
         bool HelmetWithoutVisibleSuit() const { return !m_actor && ResolveEquippedHelmet() && !m_suitShown; }
+        // Integrated suits and helmets vanilla is not drawing stay entirely with vanilla.
         bool HelmetPresentationExcluded() const override
         {
-            return ResolveEquippedHelmet() && (m_equippedStarbornSuit || HelmetWithoutVisibleSuit());
+            return ResolveEquippedHelmet() && (m_equippedIntegratedSuit || HelmetWithoutVisibleSuit());
         }
         std::uint32_t EquippedHelmetForm() const;
         // A measured or authored fit. Diagnostics only; animation does not require one.
@@ -200,7 +201,6 @@ namespace SuitProtocol
         RE::BGSConditionForm* m_breathableAtmosphereCondition{};
         RE::BGSKeyword* m_spacesuitHelmetKeyword{};
         RE::BGSKeyword* m_spacesuitBodyKeyword{};
-        RE::BGSKeyword* m_starbornManufacturer{};
         RE::BGSKeyword* m_helmetKeyword{};
 
         HelmetPresentation m_presentation;
@@ -222,7 +222,7 @@ namespace SuitProtocol
         // Engaged nullptr means a completed scan found no helmet.
         mutable std::optional<RE::TESObjectARMO*> m_equippedHelmet;
         mutable bool m_equippedSuitContainer{};
-        mutable bool m_equippedStarbornSuit{};
+        mutable bool m_equippedIntegratedSuit{}; // The worn spacesuit body is also the helmet.
         mutable std::optional<const HelmetModelFit*> m_equippedModelFit;
         mutable HelmetModelFit m_authoredModelFit{};
         mutable std::uint64_t m_fitRevision{};

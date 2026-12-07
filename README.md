@@ -77,7 +77,8 @@ preference, including across save/load.
   The shipped fit catalog adds nine reviewed pairs, including Mark I and helmets from official add-ons.
   Automatic mode resolves the worn meshes for the actor’s body before selecting a fit.
   Explicit `profiles.json` entries can also provide fitted placement. Other standalone helmets still animate,
-  with the default grip and no model correction. Excluded helmets and integrated suits use the vanilla instant swap.
+  with the default grip and no model correction. Excluded helmets and storage-case ground models use the vanilla instant swap.
+  Integrated suits are left to Starfield entirely.
 - The **Toggle helmet** hotkey is still an override. It countermands motion in
   progress, and your choice holds until vanilla makes a new decision after an
   area change (a door, boarding a ship, or a load). Walking across open ground
@@ -120,7 +121,9 @@ A helmet with only a carried-model fit uses the Constellation hand pose.
 ## Manual mode
 
 1. Enable the mod and dependencies in MO2 and start through SFSE.
-   Integrated Starborn suits use Starfield's own visibility in both modes.
+   Integrated suits, whose helmet is part of the suit itself (Starborn, Apollo, Heavy Miner
+   Powered Rig, Monster Costume, the Terran robot outfits and any modded helmet that also
+   carries the spacesuit body keyword), use Starfield's own visibility in both modes.
    Suit Protocol skips helmet removal, equipping, carrying and stowing while you wear one.
    The same applies while Starfield is not drawing a spacesuit on you: none is equipped,
    or **Hide spacesuit in settlements** has swapped it for your outfit. Starfield hides the
