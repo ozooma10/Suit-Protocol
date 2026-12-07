@@ -10,7 +10,11 @@ namespace SuitProtocol
             m_manualOverride.reset();
         }
 
-        const TargetState desired = m_manualOverride.value_or(NaturalTarget(in.breathable, in.airlockSealing));
+        const TargetState natural = NaturalTarget(in.breathable, in.airlockSealing);
+        const auto effectiveOverride = (!in.breathable || in.airlockSealing)
+            ? std::nullopt
+            : (m_manualOverride ? m_manualOverride : in.mirroredOverride);
+        const TargetState desired = effectiveOverride.value_or(natural);
 
         // Arriving via load/fade/cell transition into unsafe air starts already sealed.
         if (in.areaChanged) {

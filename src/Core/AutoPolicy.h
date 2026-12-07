@@ -37,6 +37,9 @@ namespace SuitProtocol
         TargetState current{ TargetState::Sealed };
         bool animating{};
         double startNotBefore{}; // Companion stagger deadline in breathable air (0 = none)
+        // Player's active Auto-mode manual toggle override, mirrored to followers
+        // in the same area whenever the follower is in safe air.
+        std::optional<TargetState> mirroredOverride;
     };
 
     // Pure Automatic-mode policy shared identically by the player and companions.

@@ -87,6 +87,11 @@ namespace SuitProtocol
             from.worldspace != 0 && from.worldspace == to.worldspace && from.ship == to.ship;
     }
 
+    constexpr bool SamePlace(const ActorPlace& a, const ActorPlace& b)
+    {
+        return a.valid && b.valid && (a.cell == b.cell || SameExteriorWalk(a, b));
+    }
+
     struct Request
     {
         TargetState target{ TargetState::Sealed };

@@ -12,16 +12,14 @@ namespace SuitProtocol
     class CompanionStagger
     {
     public:
-        void Observe(double now, std::uint32_t cell, const Status& player)
+        void Observe(double now, std::uint32_t cell, const Status& player, bool automaticMode = true)
         {
-            if (!player.active || !player.sceneHandle) { m_scene = 0; return; }
+            if (!automaticMode || !player.active || !player.sceneHandle) { m_scene = 0; return; }
             if (player.sceneHandle == m_scene) return;
             m_scene = player.sceneHandle;
-            if (player.active->kind == RequestKind::Automatic) {
-                m_cell = cell;
-                m_target = player.active->target;
-                m_until = now + 2.0;
-            }
+            m_cell = cell;
+            m_target = player.active->target;
+            m_until = now + 2.0;
         }
         double Until(std::uint32_t cell, TargetState target) const
         {

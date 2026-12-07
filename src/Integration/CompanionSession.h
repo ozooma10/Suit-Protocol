@@ -18,7 +18,8 @@ namespace SuitProtocol
         CompanionSession(const LiveSettings& settings, HelmetVariation& variation, RE::Actor* actor, bool automatic = false);
         bool Initialize(bool restoring);
         void Tick(double nowSeconds, bool loading, bool animationAvailable, const CompanionStagger& stagger,
-            bool airlockSealing, FollowerState follower, const Status& player, std::optional<Request> manualCommand);
+            bool airlockSealing, FollowerState follower, const Status& player, std::optional<Request> manualCommand,
+            const ActorPlace& playerPlace, std::optional<TargetState> playerOverride);
         void RequestState(bool sealed);
         void EquipmentChanged();
         void OnSceneEvent(const OSF::API::OSFSceneEvent& event);

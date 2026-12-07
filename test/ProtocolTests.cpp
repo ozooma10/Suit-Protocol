@@ -3316,6 +3316,63 @@ namespace
         boarded.ship = 0x99;
         CHECK(!SameExteriorWalk(from, boarded));
         CHECK(!SameExteriorWalk(ActorPlace{}, to));
+
+        // SamePlace matches exact cell or exterior walk on the same worldspace/ship.
+        CHECK(SamePlace(from, to));
+        CHECK(SamePlace(interior, interior));
+        CHECK(!SamePlace(from, interior));
+        CHECK(!SamePlace(from, otherWorld));
+        CHECK(!SamePlace(from, boarded));
+        CHECK(!SamePlace(ActorPlace{}, to));
+    }
+
+    TEST(TestAutoPolicyMirroredOverrideFollowsPlayerWhenSafe)
+    {
+        AutoPolicy companion;
+        // Player toggles helmet ON indoors in Auto mode -> follower animates ON after stagger/settle.
+        AutoPolicyInput in{ .now = 1.0, .breathable = true, .current = TargetState::Unsealed,
+            .mirroredOverride = TargetState::Sealed };
+        CHECK(companion.Update(in) == AutoAction::None);
+        in.now = 1.15;
+        CHECK(companion.Update(in) == AutoAction::AnimateSeal);
+
+        // Holds helmet ON indoors while player's override remains active.
+        in.current = TargetState::Sealed;
+        in.now = 10.0;
+        CHECK(companion.Update(in) == AutoAction::None);
+
+        // When player's override clears (e.g. area change), follower returns to normal Auto removal.
+        in.mirroredOverride.reset();
+        in.now = 11.0;
+        CHECK(companion.Update(in) == AutoAction::None);
+        in.now = 11.6;
+        CHECK(companion.Update(in) == AutoAction::AnimateUnseal);
+
+        // Unsafe air or airlock cycling on the follower always overrides a mirrored Unsealed choice.
+        in.current = TargetState::Unsealed;
+        in.mirroredOverride = TargetState::Unsealed;
+        in.breathable = false;
+        in.now = 20.0;
+        CHECK(companion.Update(in) == AutoAction::None);
+        in.now = 20.15;
+        CHECK(companion.Update(in) == AutoAction::AnimateSeal);
+
+        in.breathable = true;
+        in.airlockSealing = true;
+        in.now = 30.0;
+        CHECK(companion.Update(in) == AutoAction::None);
+        in.now = 30.15;
+        CHECK(companion.Update(in) == AutoAction::AnimateSeal);
+
+        // Stagger also applies to player manual-toggle overrides in Automatic mode, but not in Manual mode.
+        CompanionStagger stagger;
+        Status player;
+        player.sceneHandle = 77;
+        player.active = Request{ .target = TargetState::Sealed, .kind = RequestKind::Manual };
+        stagger.Observe(10.0, 7, player, false);
+        CHECK(stagger.Until(7, TargetState::Sealed) == 0.0);
+        stagger.Observe(10.0, 7, player, true);
+        CHECK(stagger.Until(7, TargetState::Sealed) == 12.0);
     }
 }
 

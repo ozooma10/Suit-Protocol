@@ -21,7 +21,8 @@ namespace SuitProtocol
     }
 
     void CompanionSession::Tick(double nowSeconds, bool loading, bool animationAvailable, const CompanionStagger& stagger,
-        bool airlockSealing, FollowerState follower, const Status& player, std::optional<Request> manualCommand)
+        bool airlockSealing, FollowerState follower, const Status& player, std::optional<Request> manualCommand,
+        const ActorPlace& playerPlace, std::optional<TargetState> playerOverride)
     {
         if (m_released) return;
         ActorFrame frame{ m_runtime, m_protocol, m_activity, nowSeconds, loading, animationAvailable };
@@ -103,8 +104,10 @@ namespace SuitProtocol
                 m_protocol.AbortUnseal();
                 status = m_protocol.GetStatus();
             }
+            const auto mirroredOverride = SamePlace(playerPlace, m_place) ? playerOverride : std::nullopt;
             const auto natural = AutoPolicy::NaturalTarget(breathable, airlockSealing);
-            busy = frame.ReadBusy(blocker, !IsSealed(natural));
+            const auto desired = (!breathable || airlockSealing) ? natural : mirroredOverride.value_or(natural);
+            busy = frame.ReadBusy(blocker, !IsSealed(desired));
             const auto action = m_autoPolicy.Update({
                 .now = nowSeconds,
                 .breathable = breathable,
@@ -115,15 +118,16 @@ namespace SuitProtocol
                 .animationAvailable = animationAvailable,
                 .current = status.stable,
                 .animating = status.active.has_value(),
-                .startNotBefore = stagger.Until(frame.Cell(), natural)
+                .startNotBefore = stagger.Until(frame.Cell(), desired),
+                .mirroredOverride = mirroredOverride
             });
             if (action != AutoAction::None) {
                 REX::INFO("[Companion {:08X}] automatic -> {}", ActorFormID(),
                     (action == AutoAction::AnimateSeal || action == AutoAction::SnapSeal) ? "SEALED" : "UNSEALED");
                 frame.ApplyAutoAction(action);
-            } else if (natural != status.stable && !status.active && busy != BusyReason::None && busy != m_loggedBusy) {
+            } else if (desired != status.stable && !status.active && busy != BusyReason::None && busy != m_loggedBusy) {
                 REX::INFO("[Companion {:08X}] waiting to go {}: {}", ActorFormID(),
-                    EnumName(natural, kTargetNames), EnumName(busy, kBusyNames));
+                    EnumName(desired, kTargetNames), EnumName(busy, kBusyNames));
             }
         } else if (m_automatic && follower == FollowerState::Following) {
             if (manualCommand) m_manualFollow.Queue(*manualCommand);

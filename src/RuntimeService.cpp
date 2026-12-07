@@ -296,7 +296,7 @@ namespace SuitProtocol
             m_runtime->TickHairVisibility(loading);
         }
 
-        if (!loading) m_companionStagger.Observe(nowSeconds, frame.Cell(), status);
+        if (!loading) m_companionStagger.Observe(nowSeconds, frame.Cell(), status, automatic);
         TickCompanion(Util::NowSeconds(), loading, animationAvailable, status);
 
         if (profiler.EndFrame() >= profiler.SpikeThresholdMs()) REX::INFO("[Perf] slow frame: {}", profiler.FormatLastFrame());
@@ -727,7 +727,8 @@ namespace SuitProtocol
             }
             const bool airlockSealing = m_airlock.Active(nowSeconds) && std::ranges::contains(m_airlock.Companions(), id);
             session->Tick(nowSeconds, loading || awaitingActor, animationAvailable,
-                m_companionStagger, airlockSealing, state, player, m_frameManualCommand);
+                m_companionStagger, airlockSealing, state, player, m_frameManualCommand,
+                m_place, m_autoPolicy.ManualOverride());
             if (session->ReleaseComplete()) {
                 if (session->SuppressedActorAfterRelease()) m_suppressedCompanions.insert(id);
                 m_variation.Forget(id);
