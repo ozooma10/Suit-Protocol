@@ -79,6 +79,7 @@ namespace SuitProtocol
             std::scoped_lock lock{ m_commandLock };
             m_initFailed = true;
             m_commands.clear();
+            m_hasCommands.store(false, std::memory_order_release);
             return false;
         };
         const auto* tasks = SFSE::GetTaskInterface();
@@ -127,6 +128,7 @@ namespace SuitProtocol
         std::scoped_lock lock{ m_commandLock };
         if (m_initFailed || (!m_worldCommandsOpen && !CanWaitForWorld(command))) return;
         m_commands.push_back({ std::move(command), m_commandEpoch.load(std::memory_order_acquire) });
+        m_hasCommands.store(true, std::memory_order_release);
     }
 
     void RuntimeService::QueueApplySettings(LiveSettings settings)
@@ -138,10 +140,12 @@ namespace SuitProtocol
             if (auto* existing = std::get_if<ApplySettingsCommand>(&envelope.command)) {
                 existing->settings = std::move(settings);
                 envelope.epoch = epoch;
+                m_hasCommands.store(true, std::memory_order_release);
                 return;
             }
         }
         m_commands.push_back({ ApplySettingsCommand{ std::move(settings) }, epoch });
+        m_hasCommands.store(true, std::memory_order_release);
     }
 
     void RuntimeService::QueueCompanion(CompanionAction action, std::uint32_t actor, bool sealed)
@@ -163,14 +167,15 @@ namespace SuitProtocol
                 std::scoped_lock lock{ m_commandLock };
                 m_initFailed = true;
                 m_commands.clear();
+                m_hasCommands.store(false, std::memory_order_release);
                 REX::ERROR("[Runtime] Suit Protocol could not start; helmets keep the vanilla presentation");
                 return;
             }
         }
 
         auto& profiler = FrameProfiler::Get();
-        profiler.BeginFrame();
         const double nowSeconds = Util::NowSeconds();
+        profiler.BeginFrameAt(nowSeconds * 1000.0);
         const bool animationReady = m_runtime->AnimationAvailable();
         if (animationReady && !m_sceneEventToken) {
             m_sceneEventToken = m_runtime->RegisterSceneEventCallback(&OnSceneEvent, this, 0,
@@ -178,7 +183,8 @@ namespace SuitProtocol
             if (m_sceneEventToken) REX::INFO("[Runtime] registered synchronous OSF native scene events (token {:#018x})", m_sceneEventToken);
         }
         const bool animationAvailable = animationReady && m_sceneEventToken;
-        const bool loading = m_runtime->IsLoading();
+        const auto ui = SampleFrameUI();
+        const bool loading = ui.loading || !m_runtime->GetActor();
 
         std::scoped_lock lock{ m_protocolLock };
         TrackLifecycle(loading);
@@ -186,27 +192,23 @@ namespace SuitProtocol
         if (m_worldResetPending.exchange(false, std::memory_order_acq_rel)) ResetWorld();
 
         const bool automatic = m_settings.mode == BehaviorMode::Automatic;
-        ActorPlace place{};
         bool areaChanged = false;
         if (loading) {
-            m_faded = true;
+            m_place.MarkFaded();
             m_airlock.Reset();
             m_companionStagger.Reset();
         } else {
-            place = m_runtime->ReadPlace();
-            if (m_runtime->IsFading()) m_faded = true;
-            const bool cellChanged = m_place.valid && place.valid && place.cell != m_place.cell;
-            areaChanged = !m_needsReconcile && cellChanged && (m_faded || !SameExteriorWalk(m_place, place));
-            if (place.valid && (areaChanged || !m_runtime->IsFading())) m_faded = false;
+            const auto step = m_place.Observe(m_runtime->ReadPlace(&m_place.Current()), ui.fading, m_needsReconcile);
+            areaChanged = step.areaChanged;
 
-            const bool forceConditions = m_needsReconcile || areaChanged || cellChanged ||
-                HelmetPolicyCadence::NeedsFreshPolicy(m_protocol->GetStatus()) || m_airlock.Active(nowSeconds);
+            const bool forceConditions = m_needsReconcile || areaChanged || step.cellChanged ||
+                HelmetPolicyCadence::NeedsFreshPolicy(m_protocol->GetStatus());
             m_runtime->RefreshHelmetPresentation(nowSeconds, forceConditions);
             if (m_needsReconcile) {
                 ExecuteReconciliation(ReconcileOrigin::Load);
                 m_needsReconcile = false;
             } else {
-                if (place.valid) m_place = place;
+                m_place.Commit(step.place);
                 // Vanilla starts or stops drawing the suit on a settlement
                 // boundary or a suit change, with no helmet equipment event.
                 if (const bool excluded = m_runtime->HelmetPresentationExcluded(); excluded != m_excluded) {
@@ -215,17 +217,17 @@ namespace SuitProtocol
                     ExecuteReconciliation(ReconcileOrigin::Forced);
                 }
             }
-            m_airlock.Observe(m_place.cell, automatic, nowSeconds);
+            m_airlock.Observe(m_place.Current().cell, automatic, nowSeconds);
             if (m_airlock.PollDue(nowSeconds)) PollAirlock(nowSeconds);
         }
 
         {
             FrameProfiler::Scope scope{ PerfZone::DrainCommands };
             m_frameManualCommand.reset();
-            DrainCommands(loading, commandEpoch);
+            DrainCommands(loading, commandEpoch, nowSeconds);
         }
 
-        ActorFrame frame{ *m_runtime, *m_protocol, m_activity, nowSeconds, loading, animationAvailable };
+        ActorFrame frame{ *m_runtime, *m_protocol, m_activity, nowSeconds, ui, loading, animationAvailable };
         {
             FrameProfiler::Scope scope{ PerfZone::ProxyMaintenance };
             m_runtime->TickProxyMaintenance(loading);
@@ -297,7 +299,7 @@ namespace SuitProtocol
         }
 
         if (!loading) m_companionStagger.Observe(nowSeconds, frame.Cell(), status, automatic);
-        TickCompanion(Util::NowSeconds(), loading, animationAvailable, status);
+        TickCompanion(nowSeconds, ui, loading, animationAvailable, status);
 
         if (profiler.EndFrame() >= profiler.SpikeThresholdMs()) REX::INFO("[Perf] slow frame: {}", profiler.FormatLastFrame());
         if (std::exchange(m_perfResetPending, false)) {
@@ -329,8 +331,7 @@ namespace SuitProtocol
         m_companionStagger.Reset();
         m_airlock.Reset();
         m_autoPolicy.Reset();
-        m_place = {};
-        m_faded = false;
+        m_place.Reset();
         m_nextCompanionBindAt = 0;
         m_runtime->ResetHelmetSceneAppearance();
         m_variation.Reset();
@@ -349,9 +350,13 @@ namespace SuitProtocol
 
     void RuntimeService::SuspendWorldCommands()
     {
+        if (!m_worldOpen.load(std::memory_order_acquire)) return;
         std::scoped_lock lock{ m_commandLock };
-        if (std::exchange(m_worldCommandsOpen, false))
+        if (std::exchange(m_worldCommandsOpen, false)) {
+            m_worldOpen.store(false, std::memory_order_release);
             std::erase_if(m_commands, [](const CommandEnvelope& entry) { return !CanWaitForWorld(entry.command); });
+            m_hasCommands.store(!m_commands.empty(), std::memory_order_release);
+        }
     }
 
     bool RuntimeService::AcceptCommand(const Command& command, bool current)
@@ -362,16 +367,20 @@ namespace SuitProtocol
             *action == Action::PerfDiagnostics || *action == Action::CompanionDiagnostics);
     }
 
-    void RuntimeService::DrainCommands(bool loading, std::uint64_t epoch)
+    void RuntimeService::DrainCommands(bool loading, std::uint64_t epoch, double nowSeconds)
     {
+        if (m_worldOpen.load(std::memory_order_acquire) && !m_hasCommands.load(std::memory_order_acquire)) return;
         std::vector<CommandEnvelope> commands;
         {
             std::scoped_lock lock{ m_commandLock };
             if (epoch != m_commandEpoch.load(std::memory_order_acquire)) return;
             m_worldCommandsOpen = true;
+            m_worldOpen.store(true, std::memory_order_release);
             commands.swap(m_commands);
+            m_hasCommands.store(false, std::memory_order_release);
         }
-        const CommandContext context{ loading, Util::NowSeconds() };
+        if (commands.empty()) return;
+        const CommandContext context{ loading, nowSeconds };
         for (auto& envelope : commands) {
             if (!AcceptCommand(envelope.command, !loading && envelope.epoch == epoch)) {
                 REX::INFO("[Command] discarded stale or lifecycle-blocked command (kind={})", envelope.command.index());
@@ -535,7 +544,8 @@ namespace SuitProtocol
 
     void RuntimeService::PollAirlock(double nowSeconds)
     {
-        const auto sample = AirlockAccess::Read(m_airlock.Cell(), 0, m_airlock.Volume(), CompanionIDs());
+        const auto ids = m_companions.empty() ? std::vector<std::uint32_t>{} : CompanionIDs();
+        const auto sample = AirlockAccess::Read(m_airlock.Cell(), 0, m_airlock.Volume(), ids);
         const bool wasActive = m_airlock.Active(nowSeconds);
         const bool hadProgress = m_airlock.Progress();
         m_airlock.Update(sample.value_or(AirlockSnapshot{}), m_runtime->InSafeAirlockInterior(),
@@ -555,9 +565,11 @@ namespace SuitProtocol
         if (!base || !base->Is(RE::FormType::kDOOR) || !player ||
             player->data.location.GetSquaredDistance(reference->data.location) > 144.0F) return;
 
-        const auto sample = AirlockAccess::Read(m_place.cell, command.formID, 0, CompanionIDs());
+        const auto cell = m_place.Current().cell;
+        const auto ids = m_companions.empty() ? std::vector<std::uint32_t>{} : CompanionIDs();
+        const auto sample = AirlockAccess::Read(cell, command.formID, 0, ids);
         if (!sample) return;
-        if (m_airlock.TryStart(m_place.cell, command.formID, *sample,
+        if (m_airlock.TryStart(cell, command.formID, *sample,
             m_runtime->IsAirlockExteriorExposed(sample->outsideDoor), true, nowSeconds)) {
             REX::INFO("[Airlock] outward cycle started chamber={:08X} outer={:08X} companions={}",
                 m_airlock.Volume(), m_airlock.OutsideDoor(), m_airlock.Companions().size());
@@ -664,10 +676,16 @@ namespace SuitProtocol
 
     void RuntimeService::RefreshEquipmentActors()
     {
-        auto actors = m_followingActors;
-        for (const auto& [id, session] : m_companions) actors.insert(id);
-        m_equipmentActors.store(actors.empty() ? nullptr :
-            std::make_shared<const std::set<std::uint32_t>>(std::move(actors)), std::memory_order_release);
+        std::vector<std::uint32_t> actors;
+        actors.reserve(m_followingActors.size() + m_companions.size());
+        for (const auto id : m_followingActors) actors.push_back(id);
+        for (const auto& [id, session] : m_companions) {
+            if (!std::ranges::contains(actors, id)) actors.push_back(id);
+        }
+        const bool nonEmpty = !actors.empty();
+        m_equipmentActors.store(nonEmpty ?
+            std::make_shared<const std::vector<std::uint32_t>>(std::move(actors)) : nullptr, std::memory_order_release);
+        m_hasEquipmentActors.store(nonEmpty, std::memory_order_release);
     }
 
     void RuntimeService::ObserveFollowers(FollowerSnapshot members, double now)
@@ -700,7 +718,7 @@ namespace SuitProtocol
         }
     }
 
-    void RuntimeService::TickCompanion(double nowSeconds, bool loading, bool animationAvailable, const Status& player)
+    void RuntimeService::TickCompanion(double nowSeconds, const FrameUIState& ui, bool loading, bool animationAvailable, const Status& player)
     {
         const bool enabled = m_settings.companionEnabled;
         if (loading) {
@@ -726,9 +744,9 @@ namespace SuitProtocol
                     CompanionReleaseReason::RosterUnavailable : CompanionReleaseReason::SelectionChanged);
             }
             const bool airlockSealing = m_airlock.Active(nowSeconds) && std::ranges::contains(m_airlock.Companions(), id);
-            session->Tick(nowSeconds, loading || awaitingActor, animationAvailable,
+            session->Tick(nowSeconds, ui, loading || awaitingActor, animationAvailable,
                 m_companionStagger, airlockSealing, state, player, m_frameManualCommand,
-                m_place, m_autoPolicy.ManualOverride());
+                m_place.Current(), m_autoPolicy.ManualOverride());
             if (session->ReleaseComplete()) {
                 if (session->SuppressedActorAfterRelease()) m_suppressedCompanions.insert(id);
                 m_variation.Forget(id);
@@ -750,8 +768,7 @@ namespace SuitProtocol
         m_autoPolicy.Reset();
         m_airlock.Reset();
         m_activity.Reset();
-        m_place = m_runtime->ReadPlace();
-        m_faded = false;
+        m_place.Set(m_runtime->ReadPlace());
         m_excluded = m_runtime->HelmetPresentationExcluded();
     }
 
@@ -824,7 +841,7 @@ namespace SuitProtocol
         REX::INFO("[ProtocolDump] availability={} blocker={} loading={} animation={} combat={} combatHoldUntil={:.3f} carriable={} fitted={} cell={:08X}",
             blocker ? "BLOCKED" : "AVAILABLE", blocker ? EnumName(*blocker, kInterruptReasonNames) : "NONE",
             m_runtime->IsLoading(), m_runtime->AnimationAvailable(), m_activity.InCombat(), m_activity.HoldUntil(),
-            m_runtime->EquippedHelmetCarriable(), m_runtime->EquippedHelmetFitted(), m_place.cell);
+            m_runtime->EquippedHelmetCarriable(), m_runtime->EquippedHelmetFitted(), m_place.Current().cell);
     }
 
     void RuntimeService::LogPerfDiagnostics()
@@ -844,8 +861,9 @@ namespace SuitProtocol
         const auto* actor = event.actor.get();
         const auto actorID = actor ? actor->formID : 0;
         if (actorID != kPlayerFormID) {
+            if (!m_hasEquipmentActors.load(std::memory_order_acquire)) return RE::BSEventNotifyControl::kContinue;
             const auto members = m_equipmentActors.load(std::memory_order_acquire);
-            if (!members || !members->contains(actorID)) return RE::BSEventNotifyControl::kContinue;
+            if (!members || !std::ranges::contains(*members, actorID)) return RE::BSEventNotifyControl::kContinue;
         }
         Enqueue(EquipmentCommand{ actorID, event.baseObject, event.equipped });
         return RE::BSEventNotifyControl::kContinue;

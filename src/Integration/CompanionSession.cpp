@@ -20,15 +20,15 @@ namespace SuitProtocol
         return true;
     }
 
-    void CompanionSession::Tick(double nowSeconds, bool loading, bool animationAvailable, const CompanionStagger& stagger,
-        bool airlockSealing, FollowerState follower, const Status& player, std::optional<Request> manualCommand,
-        const ActorPlace& playerPlace, std::optional<TargetState> playerOverride)
+    void CompanionSession::Tick(double nowSeconds, const FrameUIState& ui, bool loading, bool animationAvailable,
+        const CompanionStagger& stagger, bool airlockSealing, FollowerState follower, const Status& player,
+        std::optional<Request> manualCommand, const ActorPlace& playerPlace, std::optional<TargetState> playerOverride)
     {
         if (m_released) return;
-        ActorFrame frame{ m_runtime, m_protocol, m_activity, nowSeconds, loading, animationAvailable };
+        ActorFrame frame{ m_runtime, m_protocol, m_activity, nowSeconds, ui, loading, animationAvailable };
         if (loading || !m_runtime.ActorLoaded()) {
             m_manualFollow.Reset();
-            m_faded = true;
+            m_place.MarkFaded();
             if (!m_unavailable) {
                 m_loggedBusy = BusyReason::None;
                 m_protocol.Tick(Context{ .loading = true });
@@ -43,22 +43,15 @@ namespace SuitProtocol
         if (m_unavailable) m_runtime.InvalidateEquippedHelmet();
         m_unavailable = false;
 
-        const auto place = m_runtime.ReadPlace();
-        if (m_runtime.IsFading()) m_faded = true;
-        const bool cellChanged = m_place.valid && place.valid && place.cell != m_place.cell;
-        const bool areaChanged = cellChanged && (m_faded || !SameExteriorWalk(m_place, place));
-        if (place.valid) {
-            if (areaChanged) m_faded = false;
-            else if (!m_runtime.IsFading()) m_faded = false;
-        }
+        const auto [place, cellChanged, areaChanged] = m_place.Observe(m_runtime.ReadPlace(&m_place.Current()), ui.fading);
 
         m_runtime.RefreshHelmetPresentation(nowSeconds, m_needsReconcile || areaChanged || cellChanged ||
-            HelmetPolicyCadence::NeedsFreshPolicy(m_protocol.GetStatus()) || m_cleanup.Requested() ||
-            manualCommand || m_manualFollow.Pending() || airlockSealing);
+            HelmetPolicyCadence::NeedsFreshPolicy(m_protocol.GetStatus()) || m_cleanup.Requested() || manualCommand);
         if (!m_runtime.VanillaSealed()) return;
 
         auto* actor = frame.Actor();
-        if ((actor->IsDead() || !m_runtime.EquippedHelmetCarriable()) && !m_cleanup.Requested())
+        const bool carriable = m_runtime.EquippedHelmetCarriable();
+        if ((actor->IsDead() || !carriable) && !m_cleanup.Requested())
             RequestRelease(CompanionReleaseReason::PresentationConflict);
         if (!m_runtime.CompanionPresentationAllowed() && !m_cleanup.Requested()) {
             REX::WARN("[Companion {:08X}] releasing: suit unavailable, hidden by native policy, or externally changed", ActorFormID());
@@ -88,10 +81,9 @@ namespace SuitProtocol
             m_manualFollow.Reset();
             m_needsReconcile = false;
             m_adopted = true;
-            m_place = place;
-            m_faded = false;
-        } else if (place.valid) {
-            m_place = place;
+            m_place.Set(place);
+        } else {
+            m_place.Commit(place);
         }
 
         auto status = m_protocol.GetStatus();
@@ -104,7 +96,7 @@ namespace SuitProtocol
                 m_protocol.AbortUnseal();
                 status = m_protocol.GetStatus();
             }
-            const auto mirroredOverride = SamePlace(playerPlace, m_place) ? playerOverride : std::nullopt;
+            const auto mirroredOverride = SamePlace(playerPlace, m_place.Current()) ? playerOverride : std::nullopt;
             const auto natural = AutoPolicy::NaturalTarget(breathable, airlockSealing);
             const auto desired = (!breathable || airlockSealing) ? natural : mirroredOverride.value_or(natural);
             busy = frame.ReadBusy(blocker, !IsSealed(desired));
@@ -114,7 +106,7 @@ namespace SuitProtocol
                 .airlockSealing = airlockSealing,
                 .busy = busy != BusyReason::None,
                 .areaChanged = areaChanged,
-                .carriable = m_runtime.EquippedHelmetCarriable(),
+                .carriable = carriable,
                 .animationAvailable = animationAvailable,
                 .current = status.stable,
                 .animating = status.active.has_value(),

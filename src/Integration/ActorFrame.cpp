@@ -3,11 +3,12 @@
 namespace SuitProtocol
 {
     ActorFrame::ActorFrame(StarfieldRuntime& runtime, Protocol& protocol, PlayerActivityTracker& activity,
-        double now, bool loading, bool animationAvailable) :
+        double now, const FrameUIState& ui, bool loading, bool animationAvailable) :
         m_runtime(runtime), m_protocol(protocol), m_activity(activity), m_actor(loading ? nullptr : runtime.GetActor()),
-        m_cell(m_actor && m_actor->parentCell ? m_actor->parentCell->formID : 0), m_now(now), m_loading(loading),
+        m_cell(m_actor && m_actor->parentCell ? m_actor->parentCell->formID : 0), m_now(now), m_ui(ui), m_loading(loading),
         m_animationAvailable(animationAvailable)
     {
+        m_ui.loading |= loading;
         m_runtime.m_frameRoot.reset();
         m_runtime.m_samplingFrame = true;
     }
@@ -30,7 +31,7 @@ namespace SuitProtocol
 
     std::optional<InterruptReason> ActorFrame::CheckAvailability(Status& status)
     {
-        const auto blocker = m_runtime.TransitionBlocker(status.OwnedSceneHandle(), m_loading);
+        const auto blocker = m_runtime.TransitionBlocker(status.OwnedSceneHandle(), m_ui);
         if (blocker && (status.active || status.helmetHoldSceneHandle)) {
             m_protocol.Interrupt(*blocker, false);
             status = m_protocol.GetStatus();

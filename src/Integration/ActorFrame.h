@@ -12,7 +12,7 @@ namespace SuitProtocol
     {
     public:
         ActorFrame(StarfieldRuntime& runtime, Protocol& protocol, PlayerActivityTracker& activity,
-            double now, bool loading, bool animationAvailable);
+            double now, const FrameUIState& ui, bool loading, bool animationAvailable);
         ~ActorFrame();
         ActorFrame(const ActorFrame&) = delete;
         ActorFrame& operator=(const ActorFrame&) = delete;
@@ -33,6 +33,7 @@ namespace SuitProtocol
         RE::Actor* m_actor;
         std::uint32_t m_cell;
         double m_now;
+        FrameUIState m_ui;
         bool m_loading;
         bool m_animationAvailable;
     };

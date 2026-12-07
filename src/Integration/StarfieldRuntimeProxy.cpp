@@ -55,16 +55,6 @@ namespace SuitProtocol
                 { t.x, t.y, t.z }, transform.scale };
         }
 
-        RE::NiTransform InterpolateTransform(const RE::NiTransform& from, const RE::NiTransform& to, float t)
-        {
-            RE::NiTransform result;
-            result.translate = from.translate * (1.0F - t) + to.translate * t;
-            RE::NiQuaternion::Slerp(RE::NiQuaternion{ from.rotate }.Normalize(),
-                RE::NiQuaternion{ to.rotate }.Normalize(), t).Normalize().ToMatrix(result.rotate);
-            result.scale = std::lerp(from.scale, to.scale, t);
-            return result;
-        }
-
         void LogTransform(std::string_view label, const RE::NiTransform& transform)
         {
             const auto& t = transform.translate;
@@ -101,6 +91,8 @@ namespace SuitProtocol
 
     void StarfieldRuntime::ResolveHelmetProfiles()
     {
+        m_equippedHelmet.reset();
+        m_equippedProfile = nullptr;
         m_equippedModelFit.reset();
         s_resolvedProfiles.clear();
         for (const auto& profile : s_profiles.Profiles()) {
@@ -155,6 +147,7 @@ namespace SuitProtocol
         // Fallback(), not Default(): the loaded file's `default` block is what
         // every helmet without its own entry uses, and on a stock install that
         // is every helmet.
+        if (s_resolvedProfiles.empty()) return s_profiles.Fallback();
         const auto it = s_resolvedProfiles.find(formID);
         return it != s_resolvedProfiles.end() ? *it->second : s_profiles.Fallback();
     }
@@ -485,11 +478,20 @@ namespace SuitProtocol
                 if (local) source = TransformFromPlacement(*local);
             }
             if (!AttachProxy(profile.stow, loading)) return;
+            const auto targetTransform = m_proxy->local;
             if (source) {
                 m_proxy->local = *source; // Includes the model fit; never apply it twice.
                 if (!RefreshProxyVisual()) return;
             }
-            m_stowHandoffOrigin = m_proxy->local;
+            const auto& origin = m_proxy->local;
+            m_stowHandoffLerp = {
+                .fromPos = origin.translate,
+                .toPos = targetTransform.translate,
+                .fromRot = RE::NiQuaternion{ origin.rotate }.Normalize(),
+                .toRot = RE::NiQuaternion{ targetTransform.rotate }.Normalize(),
+                .fromScale = origin.scale,
+                .toScale = targetTransform.scale
+            };
             m_stowHandoffStarted = std::chrono::steady_clock::now();
             m_stowHandoffPhase = StowHandoffPhase::Active;
             return;
@@ -509,8 +511,11 @@ namespace SuitProtocol
             return;
         }
         const float linear = (elapsedMs - holdMs) / settleMs;
-        ApplyProxyTransform(profile.stow);
-        m_proxy->local = InterpolateTransform(m_stowHandoffOrigin, m_proxy->local, linear * linear * (3.0F - 2.0F * linear));
+        const float t = linear * linear * (3.0F - 2.0F * linear);
+        auto& local = m_proxy->local;
+        local.translate = m_stowHandoffLerp.fromPos * (1.0F - t) + m_stowHandoffLerp.toPos * t;
+        RE::NiQuaternion::Slerp(m_stowHandoffLerp.fromRot, m_stowHandoffLerp.toRot, t).Normalize().ToMatrix(local.rotate);
+        local.scale = std::lerp(m_stowHandoffLerp.fromScale, m_stowHandoffLerp.toScale, t);
         RefreshProxyVisual();
     }
 

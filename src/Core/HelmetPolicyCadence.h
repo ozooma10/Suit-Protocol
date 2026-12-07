@@ -17,7 +17,7 @@ namespace SuitProtocol
 
         static bool NeedsFreshPolicy(const Status& status)
         {
-            return status.phase == Phase::Reconciling || status.pending || status.active || status.helmetHoldSceneHandle;
+            return status.phase == Phase::Reconciling || status.pending || status.active;
         }
 
     private:

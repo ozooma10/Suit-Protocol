@@ -92,6 +92,37 @@ namespace SuitProtocol
         return a.valid && b.valid && (a.cell == b.cell || SameExteriorWalk(a, b));
     }
 
+    // Tracks cell/area transitions and screen-fade continuity for one actor.
+    class PlaceTracker
+    {
+    public:
+        struct Step
+        {
+            ActorPlace place{};
+            bool cellChanged{};
+            bool areaChanged{};
+        };
+
+        Step Observe(const ActorPlace& place, bool fading, bool reconciling = false)
+        {
+            if (fading) m_faded = true;
+            const bool cellChanged = m_place.valid && place.valid && place.cell != m_place.cell;
+            const bool areaChanged = !reconciling && cellChanged && (m_faded || !SameExteriorWalk(m_place, place));
+            if (place.valid && (areaChanged || !fading)) m_faded = false;
+            return { place, cellChanged, areaChanged };
+        }
+
+        void Commit(const ActorPlace& place) { if (place.valid) m_place = place; }
+        void Set(const ActorPlace& place) { m_place = place; m_faded = false; }
+        void MarkFaded() { m_faded = true; }
+        void Reset() { m_place = {}; m_faded = false; }
+        const ActorPlace& Current() const { return m_place; }
+
+    private:
+        ActorPlace m_place;
+        bool m_faded{};
+    };
+
     struct Request
     {
         TargetState target{ TargetState::Sealed };

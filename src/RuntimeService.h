@@ -99,7 +99,7 @@ namespace SuitProtocol
         static bool CanWaitForWorld(const Command& command);
         void SuspendWorldCommands();
         static bool AcceptCommand(const Command& command, bool current);
-        void DrainCommands(bool loading, std::uint64_t epoch);
+        void DrainCommands(bool loading, std::uint64_t epoch, double nowSeconds);
         void Handle(const Request& value, const CommandContext& context);
         void Handle(EquipmentCommand& value, const CommandContext& context);
         void Handle(CompanionCommand& value, const CommandContext& context);
@@ -120,7 +120,7 @@ namespace SuitProtocol
         void ObserveFollowers(FollowerSnapshot members, double now);
         void RefreshFollowingActors(double now);
         void RefreshEquipmentActors();
-        void TickCompanion(double nowSeconds, bool loading, bool animationAvailable, const Status& player);
+        void TickCompanion(double nowSeconds, const FrameUIState& ui, bool loading, bool animationAvailable, const Status& player);
         void ExecuteReconciliation(ReconcileOrigin origin);
         void LogBusy(BusyReason busy, bool wantsChange);
 
@@ -138,9 +138,12 @@ namespace SuitProtocol
         std::mutex m_commandLock;
         bool m_worldCommandsOpen{}; // Protected by m_commandLock.
         std::vector<CommandEnvelope> m_commands;
+        std::atomic_bool m_worldOpen{};
+        std::atomic_bool m_hasCommands{};
         std::atomic<std::uint64_t> m_commandEpoch{ 1 };
         std::atomic_bool m_worldResetPending{};
-        std::atomic<std::shared_ptr<const std::set<std::uint32_t>>> m_equipmentActors;
+        std::atomic_bool m_hasEquipmentActors{};
+        std::atomic<std::shared_ptr<const std::vector<std::uint32_t>>> m_equipmentActors;
 
         // Frame-drain side. Recursive: scene callbacks re-enter during scene start/stop.
         mutable std::recursive_mutex m_protocolLock;
@@ -162,8 +165,7 @@ namespace SuitProtocol
         double m_nextCompanionBindAt{};
         PlayerActivityTracker m_activity;
         AirlockCycle m_airlock;
-        ActorPlace m_place;
-        bool m_faded{};
+        PlaceTracker m_place;
         bool m_needsReconcile{ true };
         bool m_excluded{}; // Helmet presentation exclusion as of the last reconciliation.
         bool m_wasLoading{};

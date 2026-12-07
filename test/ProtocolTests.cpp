@@ -6,6 +6,7 @@
 #include "Core/HelmetProfiles.h"
 #include "Core/HelmetModelFits.h"
 #include "Core/HelmetFitCatalog.h"
+#include "Core/ModelPath.h"
 #include "Core/HelmetScenes.h"
 #include "Core/HelmetPresentation.h"
 #include "Core/HelmetPolicyCadence.h"
@@ -1968,6 +1969,27 @@ namespace
         CHECK(pointer == 0x5A5A5A5A5A5A5A5AULL);
         CHECK(VirtualFree(memory.get() + page, page, MEM_DECOMMIT));
         CHECK(!Read::Pointer(base + page, pointer));
+
+        // Batched actor-value cache entry read: valid, null cache, and fault cases.
+        struct FakeEntry { std::uint32_t value; std::uint32_t dirty; };
+        struct FakeCache { std::uintptr_t entries; };
+        struct FakeProcess { std::uintptr_t cache; };
+        FakeEntry entries[2]{ { 0x3F800000U, 0U }, { 0x00000000U, 1U } };
+        FakeCache cache{ reinterpret_cast<std::uintptr_t>(entries) };
+        FakeProcess process{ reinterpret_cast<std::uintptr_t>(&cache) };
+        std::uint32_t outBits = 0x11111111U, outDirty = 0x22222222U;
+        CHECK(Read::ActorValueCacheEntry(reinterpret_cast<std::uintptr_t>(&process), 0, 0, sizeof(FakeEntry), 0, 4, outBits, outDirty) ==
+            Read::CacheEntryResult::Ok);
+        CHECK(outBits == 0U && outDirty == 1U);
+        process.cache = 0;
+        CHECK(Read::ActorValueCacheEntry(reinterpret_cast<std::uintptr_t>(&process), 0, 0, 0, 0, 4, outBits, outDirty) ==
+            Read::CacheEntryResult::Empty);
+        process.cache = base + page; // decommitted page
+        outBits = 0x33333333U;
+        outDirty = 0x44444444U;
+        CHECK(Read::ActorValueCacheEntry(reinterpret_cast<std::uintptr_t>(&process), 0, 0, 0, 0, 4, outBits, outDirty) ==
+            Read::CacheEntryResult::Fault);
+        CHECK(outBits == 0x33333333U && outDirty == 0x44444444U);
     }
 
 
@@ -3072,7 +3094,7 @@ namespace
         CHECK(cadence.Due(120.0, true));
     }
 
-    TEST(TestHelmetPolicySamplesWhileTransitionOrHoldCanWrite)
+    TEST(TestHelmetPolicySamplesWhileTransitionCanWrite)
     {
         Status status;
         CHECK(HelmetPolicyCadence::NeedsFreshPolicy(status));
@@ -3085,7 +3107,7 @@ namespace
         CHECK(HelmetPolicyCadence::NeedsFreshPolicy(status));
         status.active.reset();
         status.helmetHoldSceneHandle = 7;
-        CHECK(HelmetPolicyCadence::NeedsFreshPolicy(status));
+        CHECK(!HelmetPolicyCadence::NeedsFreshPolicy(status));
     }
 
     // ---- Rebuilt AutoPolicy, Protocol, AirlockCycle, and ActorPlace tests ----
@@ -3373,6 +3395,58 @@ namespace
         CHECK(stagger.Until(7, TargetState::Sealed) == 0.0);
         stagger.Observe(10.0, 7, player, true);
         CHECK(stagger.Until(7, TargetState::Sealed) == 12.0);
+    }
+
+    TEST(TestPlaceTrackerAndModelPath)
+    {
+        PlaceTracker tracker;
+        const ActorPlace extA{ .cell = 10, .worldspace = 1, .exterior = true, .valid = true };
+        const ActorPlace extB{ .cell = 11, .worldspace = 1, .exterior = true, .valid = true };
+        const ActorPlace interior{ .cell = 20, .exterior = false, .valid = true };
+
+        auto step = tracker.Observe(extA, false);
+        CHECK(!step.cellChanged && !step.areaChanged);
+        tracker.Commit(step.place);
+
+        // Walking across an exterior grid without fading is not an area change.
+        step = tracker.Observe(extB, false);
+        CHECK(step.cellChanged && !step.areaChanged);
+        tracker.Commit(step.place);
+
+        // Fading before an exterior cell change makes it an area change.
+        tracker.Observe(extB, true);
+        step = tracker.Observe(extA, false);
+        CHECK(step.cellChanged && step.areaChanged);
+        tracker.Commit(step.place);
+
+        // Entering an interior cell is an area change unless reconciling.
+        step = tracker.Observe(interior, false, true);
+        CHECK(step.cellChanged && !step.areaChanged);
+        step = tracker.Observe(interior, false, false);
+        CHECK(step.cellChanged && step.areaChanged);
+        tracker.Set(interior);
+        CHECK(tracker.Current() == interior);
+
+        CHECK(NormalizeModelPath("./Data\\Meshes\\Clothes\\Helmet.NIF") == "clothes/helmet.nif");
+        CHECK(SameModelPath("DATA/meshes/A/B.nif", "a\\b.NIF"));
+        CHECK(!SameModelPath("", ""));
+
+        HelmetFitCatalog catalog;
+        std::string error;
+        std::istringstream stream{ R"({
+            "schema": 1,
+            "reference": "constellation-v1",
+            "fits": [
+                { "ground": "meshes/a/g.nif", "worn": "a/w.nif", "disabled": true },
+                { "id": "ok", "ground": "a/g2.nif", "worn": "a/w2.nif",
+                  "rotation": [1,0,0, 0,1,0, 0,0,1], "translation": [0,0,0] }
+            ]
+        })" };
+        CHECK(catalog.Load(stream, error));
+        const auto dis = catalog.Lookup("A\\G.NIF", "Data/Meshes/a/w.nif");
+        CHECK(dis.disabled && !dis.fit);
+        const auto ok = catalog.Lookup("a/g2.nif", "a/w2.nif");
+        CHECK(!ok.disabled && ok.fit && ok.fit->id == "ok");
     }
 }
 

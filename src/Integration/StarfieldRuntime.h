@@ -23,6 +23,18 @@ namespace SuitProtocol
     // Quit and reset tear the world down under us; no engine write may start then.
     bool EngineMutationBlocked() noexcept;
 
+    // UI and pause menus sampled once per engine tick and shared across the
+    // player and all active companions.
+    struct FrameUIState
+    {
+        bool loading{};
+        bool fading{};
+        bool menuPaused{};
+        bool dialogueOpen{};
+    };
+
+    FrameUIState SampleFrameUI() noexcept;
+
     // The engine side of the protocol. Every method runs in OSF Animation's
     // verified frame drain or a synchronous scene callback from it.
     class StarfieldRuntime final : public IRuntime
@@ -66,13 +78,12 @@ namespace SuitProtocol
 
         // Bound actor state.
         bool IsLoading() const;
-        bool IsFading() const;
         // Why the bound actor cannot start or continue helmet motion now; nullopt when free.
         std::optional<InterruptReason> TransitionBlocker(std::int32_t ownSceneHandle);
-        std::optional<InterruptReason> TransitionBlocker(std::int32_t ownSceneHandle, bool loading);
+        std::optional<InterruptReason> TransitionBlocker(std::int32_t ownSceneHandle, const FrameUIState& ui);
         // Swimming and scripted-scene busy signals from the actor's own flag word.
         BusyReason ReadBodyBusy() const;
-        ActorPlace ReadPlace() const;
+        ActorPlace ReadPlace(const ActorPlace* previous = nullptr) const;
         bool IsAirlockExteriorExposed(std::uint32_t doorID) const;
         bool InSafeAirlockInterior() const;
 
@@ -80,6 +91,7 @@ namespace SuitProtocol
         void InvalidateEquippedHelmet()
         {
             m_equippedHelmet.reset();
+            m_equippedProfile = nullptr;
             m_equippedModelFit.reset();
             m_equippedModelFitDisabled = false;
             m_frameRoot.reset();
@@ -185,24 +197,6 @@ namespace SuitProtocol
         OSF::API::IOSFSceneAPI* m_osf{};
         mutable const OSF::API::OSFEngineAPI* m_engine{};
 
-        // Vanilla forms, all present after a successful Initialize.
-        RE::ActorValueInfo* m_hideHelmetAV{};
-        RE::ActorValueInfo* m_forceHideHelmetAV{};
-        RE::ActorValueInfo* m_showSuitAV{};
-        RE::ActorValueInfo* m_forceHideSuitAV{};
-        RE::TESConditionItem* m_suitCosmeticAllowedItem{};
-        RE::TESConditionItem* m_wornSuitItem{};
-        RE::TESConditionItem* m_helmetBreathableItem{};
-        RE::TESConditionItem* m_helmetHazardItem{};
-        std::array<RE::TESConditionItem*, 7> m_suitShownItems{}; // Player only: vanilla CNDF 194ABF.
-        // Optional forms; their absence only weakens detection.
-        RE::BGSKeyword* m_notSealedEnvironmentKeyword{};
-        RE::BGSKeyword* m_airlockInteriorKeyword{};
-        RE::BGSConditionForm* m_breathableAtmosphereCondition{};
-        RE::BGSKeyword* m_spacesuitHelmetKeyword{};
-        RE::BGSKeyword* m_spacesuitBodyKeyword{};
-        RE::BGSKeyword* m_helmetKeyword{};
-
         HelmetPresentation m_presentation;
         HelmetPolicyCadence m_policyCadence;
         HelmetPresentation::Values m_presentationValues;
@@ -221,6 +215,7 @@ namespace SuitProtocol
         mutable std::uint32_t m_hideValueFaults{};
         // Engaged nullptr means a completed scan found no helmet.
         mutable std::optional<RE::TESObjectARMO*> m_equippedHelmet;
+        mutable const HelmetProfile* m_equippedProfile{};
         mutable bool m_equippedSuitContainer{};
         mutable bool m_equippedIntegratedSuit{}; // The worn spacesuit body is also the helmet.
         mutable std::optional<const HelmetModelFit*> m_equippedModelFit;
@@ -251,9 +246,15 @@ namespace SuitProtocol
         std::uint32_t m_proxyFailures{};
         std::uint32_t m_proxyFailedForm{};
         RE::BSTSmartPointer<RE::TBO_InstanceData> m_proxyFailedInstance;
+        struct StowHandoffLerp
+        {
+            RE::NiPoint3 fromPos{}, toPos{};
+            RE::NiQuaternion fromRot{}, toRot{};
+            float fromScale{ 1.0F }, toScale{ 1.0F };
+        };
         StowHandoffPhase m_stowHandoffPhase{ StowHandoffPhase::Inactive };
         std::chrono::steady_clock::time_point m_stowHandoffStarted{};
-        RE::NiTransform m_stowHandoffOrigin{}; // Already model-fitted, in the stow parent's space.
+        StowHandoffLerp m_stowHandoffLerp{}; // Precomputed origin/target in the stow parent's space.
         RE::NiPointer<RE::NiAVObject> m_proxy;
         RE::NiPointer<RE::NiAVObject> m_proxyActorRoot;
         std::uint32_t m_proxyHelmetForm{};

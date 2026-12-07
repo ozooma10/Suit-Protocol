@@ -25,16 +25,16 @@ namespace SuitProtocol::AirlockAccess
         std::optional<std::uint32_t> NearestChamberID(RE::PlayerCharacter& player)
         {
             std::uint32_t nearest{};
-            float best = kActivationSearchMetres;
+            float bestSq = kActivationSearchMetres * kActivationSearchMetres;
             if (!player.parentCell) return std::nullopt;
             player.parentCell->ForEachReference([&](const RE::NiPointer<RE::TESObjectREFR>& reference) {
                 // Acquiring the base touches its reference count. Only references
                 // close enough to replace the current chamber need that lookup.
-                const float metres = Distance(*reference, player);
-                if (!(metres <= best)) return RE::BSContainer::ForEachResult::kContinue;
+                const float distSq = reference->data.location.GetSquaredDistance(player.data.location);
+                if (!(distSq <= bestSq) || reference->IsDeleted()) return RE::BSContainer::ForEachResult::kContinue;
                 const auto base = reference->GetBaseObject();
-                if (base && base->formID == kChamberTrigger && !reference->IsDeleted()) {
-                    best = metres;
+                if (base && base->formID == kChamberTrigger) {
+                    bestSq = distSq;
                     nearest = reference->formID;
                 }
                 return RE::BSContainer::ForEachResult::kContinue;
@@ -49,7 +49,7 @@ namespace SuitProtocol::AirlockAccess
     }
 
     std::optional<AirlockSnapshot> Read(std::uint32_t cell, std::uint32_t activation, std::uint32_t volume,
-        const std::vector<std::uint32_t>& companions)
+        std::span<const std::uint32_t> companions)
     {
         auto* player = RE::PlayerCharacter::GetSingleton();
         auto* chamber = volume ? RE::TESForm::LookupByID<RE::TESObjectREFR>(volume) : nullptr;
@@ -63,8 +63,10 @@ namespace SuitProtocol::AirlockAccess
         RE::TESObjectREFR* outer{};
         if (player && player->parentCell && player->parentCell->formID == cell && Present(chamber) &&
             ReferenceState::Is3DLoaded(*chamber) && Distance(*player, *chamber) <= kChamberReachMetres) {
-            auto* inner = ReferenceState::GetLinkedRef(*chamber, RE::TESForm::LookupByID<RE::BGSKeyword>(kInnerDoorLink));
-            outer = ReferenceState::GetLinkedRef(*chamber, RE::TESForm::LookupByID<RE::BGSKeyword>(kOuterDoorLink));
+            static auto* const innerLink = RE::TESForm::LookupByID<RE::BGSKeyword>(kInnerDoorLink);
+            static auto* const outerLink = RE::TESForm::LookupByID<RE::BGSKeyword>(kOuterDoorLink);
+            auto* inner = ReferenceState::GetLinkedRef(*chamber, innerLink);
+            outer = ReferenceState::GetLinkedRef(*chamber, outerLink);
             // A direct activation counts only for the authored outer door.
             if (Present(inner) && Present(outer) && (!activation || (outer->formID == activation &&
                 !ReferenceState::IsLocked(*outer) && !ReferenceState::IsDoorInaccessible(*outer)))) {

@@ -17,7 +17,7 @@ namespace SuitProtocol
     public:
         CompanionSession(const LiveSettings& settings, HelmetVariation& variation, RE::Actor* actor, bool automatic = false);
         bool Initialize(bool restoring);
-        void Tick(double nowSeconds, bool loading, bool animationAvailable, const CompanionStagger& stagger,
+        void Tick(double nowSeconds, const FrameUIState& ui, bool loading, bool animationAvailable, const CompanionStagger& stagger,
             bool airlockSealing, FollowerState follower, const Status& player, std::optional<Request> manualCommand,
             const ActorPlace& playerPlace, std::optional<TargetState> playerOverride);
         void RequestState(bool sealed);
@@ -44,8 +44,7 @@ namespace SuitProtocol
         bool m_automatic{};
         ManualCompanionFollow m_manualFollow;
         bool m_adopted{};
-        ActorPlace m_place;
-        bool m_faded{};
+        PlaceTracker m_place;
         bool m_needsReconcile{ true };
         bool m_unavailable{};
         FollowerRecovery m_rosterRecovery;
