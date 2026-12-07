@@ -1,6 +1,7 @@
 #include "Integration/PresentationPersistence.h"
 #include "Integration/OSFPersistenceAPI.h"
 
+#include <atomic>
 #include <mutex>
 
 namespace SuitProtocol::PresentationPersistence
@@ -12,11 +13,15 @@ namespace SuitProtocol::PresentationPersistence
         constexpr auto kCompanion = OSF_PERSISTENCE_FOURCC('C', 'O', 'M', 'P');
         std::mutex g_lock;
         PresentationState g_state;
+        std::atomic<std::uint64_t> g_epoch{ 1 };
+        std::atomic_bool g_hasCompanions{ false };
 
         void Loaded(PresentationState::Snapshot state)
         {
             std::scoped_lock lock{ g_lock };
             g_state.Load(std::move(state));
+            g_epoch.fetch_add(1, std::memory_order_release);
+            g_hasCompanions.store(!g_state.Save().companions.empty(), std::memory_order_release);
         }
 
         std::uint8_t Save(void*, OSFRecordWriterV1* writer) noexcept try
@@ -91,6 +96,7 @@ namespace SuitProtocol::PresentationPersistence
 
     bool TakeLoaded(std::uint32_t actor, std::uint32_t& snapshot, std::uint64_t& epoch)
     {
+        if (epoch && epoch == g_epoch.load(std::memory_order_acquire)) return false;
         std::scoped_lock lock{ g_lock };
         return g_state.TakeLoaded(actor, snapshot, epoch);
     }
@@ -103,6 +109,7 @@ namespace SuitProtocol::PresentationPersistence
 
     PresentationState::Companions Companions()
     {
+        if (!g_hasCompanions.load(std::memory_order_acquire)) return {};
         std::scoped_lock lock{ g_lock };
         return g_state.Save().companions;
     }
@@ -110,12 +117,16 @@ namespace SuitProtocol::PresentationPersistence
     bool BindCompanion(std::uint32_t actor, bool automatic)
     {
         std::scoped_lock lock{ g_lock };
-        return g_state.BindCompanion(actor, automatic);
+        const bool bound = g_state.BindCompanion(actor, automatic);
+        if (bound) g_hasCompanions.store(true, std::memory_order_release);
+        return bound;
     }
 
     bool ClearCompanion(std::uint32_t actor, std::uint64_t epoch)
     {
         std::scoped_lock lock{ g_lock };
-        return g_state.ClearCompanion(actor, epoch);
+        const bool cleared = g_state.ClearCompanion(actor, epoch);
+        if (cleared) g_hasCompanions.store(!g_state.Save().companions.empty(), std::memory_order_release);
+        return cleared;
     }
 }
