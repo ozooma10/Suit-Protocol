@@ -1,9 +1,12 @@
 #include "Integration/HelmetGripRuntime.h"
 #include "Core/GripMotion.h"
+#include "Core/ModelPath.h"
 #include "Integration/OSFClipPose.h"
 #include "Integration/HelmetModelSelection.h"
 #include "Integration/PluginPaths.h"
 #include "RuntimeService.h"
+#include <atomic>
+#include <bit>
 #include <map>
 #include "Core/Types.h"
 
@@ -23,8 +26,9 @@ namespace SuitProtocol::Grip
         };
         std::vector<Entry> g_defaults, g_overrides;
         // Game-thread writers publish a complete snapshot for animation worker callbacks.
-        using Bindings = std::map<unsigned, std::shared_ptr<const Motion>>;
+        using Bindings = std::vector<std::pair<unsigned, std::shared_ptr<const Motion>>>;
         std::atomic<std::shared_ptr<const Bindings>> g_bindings;
+        std::atomic_bool g_hasBindings{ false };
         std::map<std::string, std::shared_ptr<const Motion>> g_motionCache;
         bool g_ready = false;
         struct StudioState
@@ -37,17 +41,6 @@ namespace SuitProtocol::Grip
         StudioState g_studio;
         std::uint64_t g_fitRevision{};
         std::optional<StudioState> g_nextRemoval;
-        std::string PathKey(std::string s)
-        {
-            for (char& c : s) {
-                if (c == '\\') c = '/';
-                else if (c >= 'A' && c <= 'Z') c = char(c - 'A' + 'a');
-            }
-            if (s.starts_with("./")) s.erase(0, 2);
-            if (s.starts_with("data/")) s.erase(0, 5);
-            if (s.starts_with("meshes/")) s.erase(0, 7);
-            return s;
-        }
         bool IsValidMeshPath(const std::string& p)
         {
             return !p.empty() && p.size() <= 512 && p.front() != '/' && p.ends_with(".nif") && p.find(':') == p.npos &&
@@ -56,7 +49,7 @@ namespace SuitProtocol::Grip
         std::vector<std::string> NormalizePaths(std::vector<std::string> keys)
         {
             for (auto& p : keys) {
-                p = PathKey(std::move(p));
+                p = NormalizeModelPath(p);
                 if (!IsValidMeshPath(p)) throw std::runtime_error("invalid worn mesh path");
             }
             std::ranges::sort(keys);
@@ -68,7 +61,7 @@ namespace SuitProtocol::Grip
             Entry e;
             e.meshes = NormalizePaths(j.at("wornMeshes").get<std::vector<std::string>>());
             if (e.meshes.empty() || e.meshes.size() > 64) throw std::runtime_error("expected one or more worn meshes");
-            e.ground = PathKey(j.value("ground", ""));
+            e.ground = NormalizeModelPath(j.value("ground", ""));
             e.preset = j.value("baseGrip", "constellation-v1");
             if (!g_library.at("presets").contains(e.preset)) throw std::runtime_error("unknown baseGrip: " + e.preset);
             e.edit = ReadAdjustment(j);
@@ -103,7 +96,7 @@ namespace SuitProtocol::Grip
             const auto directory = PluginPaths::HelmetGrips();
             if (std::filesystem::exists(directory))
                 for (auto& f : std::filesystem::directory_iterator(directory))
-                    if (f.is_regular_file() && PathKey(f.path().extension().string()) == ".json") files.push_back(f.path());
+                    if (f.is_regular_file() && NormalizeModelPath(f.path().extension().string()) == ".json") files.push_back(f.path());
             std::ranges::sort(files);
             for (const auto& f : files) try {
                     auto rows = ReadProfiles(f);
@@ -127,7 +120,7 @@ namespace SuitProtocol::Grip
                 }
             e.meshes = NormalizePaths(std::move(e.meshes));
             const char* ground = armor->worldModels[0].model.c_str();
-            e.ground = PathKey(ground ? ground : "");
+            e.ground = NormalizeModelPath(ground ? ground : "");
             return e;
         }
         Entry Identify(RE::Actor* actor, RE::TESObjectARMO* armor)
@@ -168,7 +161,27 @@ namespace SuitProtocol::Grip
         }
         std::string GripKey(const Entry& row)
         {
-            return row.preset + (row.female ? "/female/" : "/male/") + WriteAdjustment(row.edit).dump();
+            std::string key = row.preset;
+            key += row.female ? "/f" : "/m";
+            bool anyEdit = row.edit.liftClearanceMm[0] != 0.0 || row.edit.liftClearanceMm[1] != 0.0;
+            for (size_t s = 0; !anyEdit && s < 2; ++s)
+                for (double v : row.edit.hands[s])
+                    if (v != 0.0) {
+                        anyEdit = true;
+                        break;
+                    }
+            if (anyEdit) {
+                const auto appendVal = [&](double v) {
+                    if (v == 0.0) v = 0.0;
+                    const auto bits = std::bit_cast<std::uint64_t>(v);
+                    key.append(reinterpret_cast<const char*>(&bits), sizeof(bits));
+                };
+                key.push_back(':');
+                for (double v : row.edit.liftClearanceMm) appendVal(v);
+                for (const auto& hand : row.edit.hands)
+                    for (double v : hand) appendVal(v);
+            }
+            return key;
         }
         std::shared_ptr<const Motion> PreparedGrip(const Entry& row)
         {
@@ -177,7 +190,7 @@ namespace SuitProtocol::Grip
             if (it == g_motionCache.end()) {
                 auto motion = Prepare(g_library, row.preset, row.edit, row.female);
                 if (g_motionCache.size() >= 96) g_motionCache.clear();
-                it = g_motionCache.emplace(key, std::move(motion)).first;
+                it = g_motionCache.emplace(std::move(key), std::move(motion)).first;
             }
             return it->second;
         }
@@ -185,15 +198,21 @@ namespace SuitProtocol::Grip
         {
             const auto current = g_bindings.load();
             auto next = current ? std::make_shared<Bindings>(*current) : std::make_shared<Bindings>();
-            (*next)[actor] = PreparedGrip(row);
+            auto motion = PreparedGrip(row);
+            auto found = std::ranges::find(*next, actor, &Bindings::value_type::first);
+            if (found != next->end()) found->second = std::move(motion);
+            else next->emplace_back(actor, std::move(motion));
             g_bindings.store(std::move(next));
+            g_hasBindings.store(true, std::memory_order_release);
         }
         std::shared_ptr<const Motion> BoundMotion(unsigned actor)
         {
+            if (!g_hasBindings.load(std::memory_order_acquire)) return {};
             const auto current = g_bindings.load();
             if (!current) return {};
-            const auto it = current->find(actor);
-            return it == current->end() ? nullptr : it->second;
+            for (const auto& [id, motion] : *current)
+                if (id == actor) return motion;
+            return {};
         }
         void SampleGrip(unsigned actor, float seconds, float* const* slots, unsigned count) noexcept
         {
@@ -310,13 +329,16 @@ namespace SuitProtocol::Grip
     void Clear(unsigned actor)
     {
         const auto current = g_bindings.load();
-        if (!current || !current->contains(actor)) return;
+        if (!current || std::ranges::find(*current, actor, &Bindings::value_type::first) == current->end()) return;
         auto next = std::make_shared<Bindings>(*current);
-        next->erase(actor);
-        g_bindings.store(std::move(next));
+        std::erase_if(*next, [actor](const auto& entry) { return entry.first == actor; });
+        const bool nonEmpty = !next->empty();
+        g_bindings.store(nonEmpty ? std::move(next) : nullptr);
+        g_hasBindings.store(nonEmpty, std::memory_order_release);
     }
     void ResetWorld()
     {
+        g_hasBindings.store(false, std::memory_order_release);
         g_bindings.store(nullptr);
         g_studio = {};
         ++g_fitRevision;

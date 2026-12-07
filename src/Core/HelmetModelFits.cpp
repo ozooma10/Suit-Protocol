@@ -1,60 +1,24 @@
 #include "Core/HelmetModelFits.h"
 #include "Core/HelmetModelFits.generated.h"
+#include "Core/ModelPath.h"
 
 #include <cmath>
 
 namespace SuitProtocol
 {
-    namespace
-    {
-        constexpr char PathChar(char c) noexcept
-        {
-            if (c == '\\') return '/';
-            return c >= 'A' && c <= 'Z' ? static_cast<char>(c + ('a' - 'A')) : c;
-        }
-
-        bool StartsWith(std::string_view path, std::string_view prefix) noexcept
-        {
-            if (path.size() < prefix.size()) return false;
-            for (std::size_t i = 0; i < prefix.size(); ++i) {
-                if (PathChar(path[i]) != prefix[i]) return false;
-            }
-            return true;
-        }
-
-        std::string_view ModelPath(std::string_view path) noexcept
-        {
-            for (const auto prefix : { std::string_view{ "./" }, std::string_view{ "data/" }, std::string_view{ "meshes/" } }) {
-                if (StartsWith(path, prefix)) path.remove_prefix(prefix.size());
-            }
-            return path;
-        }
-
-        bool SamePath(std::string_view a, std::string_view b) noexcept
-        {
-            a = ModelPath(a);
-            b = ModelPath(b);
-            if (a.empty() || a.size() != b.size()) return false;
-            for (std::size_t i = 0; i < a.size(); ++i) {
-                if (PathChar(a[i]) != PathChar(b[i])) return false;
-            }
-            return true;
-        }
-    }
-
     std::span<const HelmetModelFit> HelmetModelFits() noexcept { return kHelmetModelFits; }
 
     bool IsSuitContainerModel(std::string_view path) noexcept
     {
         // SpaceSuitContainer01/_black/_yellow and OutfitContainer01.
-        path = ModelPath(path);
-        return StartsWith(path, "setdressing/spacesuitcontainer") || StartsWith(path, "setdressing/outfitcontainer");
+        path = StripModelPrefix(path);
+        return StartsWithPath(path, "setdressing/spacesuitcontainer") || StartsWithPath(path, "setdressing/outfitcontainer");
     }
 
     const HelmetModelFit* FindHelmetModelFit(std::string_view ground, std::string_view worn) noexcept
     {
         for (const auto& fit : kHelmetModelFits) {
-            if (SamePath(ground, fit.ground) && SamePath(worn, fit.worn)) return &fit;
+            if (SameModelPath(ground, fit.ground) && SameModelPath(worn, fit.worn)) return &fit;
         }
         return nullptr;
     }

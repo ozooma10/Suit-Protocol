@@ -134,52 +134,71 @@ namespace SuitProtocol::Grip
                 return u * u * (1 + 2 * t) * y[i] + t * u * u * h * m[i] + t * t * (3 - 2 * t) * y[i + 1] - t * t * u * h * m[i + 1];
             }
         };
-        using World = std::unordered_map<std::string, Pose>;
-        Pose SolveArm(const World& w, World& out, const std::string& side, Pose delta)
+        struct ArmPoses
         {
-            const auto bone = [&](std::string name) -> const Pose& { return w.at(side + name); };
-            auto wrist = bone("Wrist"), upper = bone("Biceps"), lower = bone("Forearm");
-            auto shoulder = upper.p, elbow = lower.p;
-            auto target = delta * wrist;
-            double a = Length(elbow - shoulder), b = Length(wrist.p - elbow);
-            auto dir = Unit(target.p - shoulder), old = Unit(wrist.p - shoulder);
+            Pose upper, lower, wrist;
+        };
+        Pose SolveArm(ArmPoses in, ArmPoses& out, Pose delta)
+        {
+            const auto shoulder = in.upper.p, elbow = in.lower.p;
+            auto target = delta * in.wrist;
+            const double a = Length(elbow - shoulder), b = Length(in.wrist.p - elbow);
+            const auto dir = Unit(target.p - shoulder), old = Unit(in.wrist.p - shoulder);
             // Clamp an author's extreme nudge to reachable limb length.
-            double distance = std::clamp(Length(target.p - shoulder), std::abs(a - b) + 1.e-5, a + b - 1.e-5);
+            const double distance = std::clamp(Length(target.p - shoulder), std::abs(a - b) + 1.e-5, a + b - 1.e-5);
             target.p = shoulder + dir * distance;
-            delta.p = target.p - delta.q * wrist.p;
-            auto pole = Unit(Swing(old, dir) * ((elbow - shoulder) - old * Dot(elbow - shoulder, old)));
-            double travel = (a * a - b * b + distance * distance) / (2 * distance);
-            auto e = shoulder + dir * travel + pole * std::sqrt(std::max(0., a * a - travel * travel));
-            out[side + "Biceps"] = { Swing(elbow - shoulder, e - shoulder) * upper.q, shoulder };
-            out[side + "Forearm"] = { Swing(wrist.p - elbow, target.p - e) * lower.q, e };
-            out[side + "Wrist"] = target;
+            delta.p = target.p - delta.q * in.wrist.p;
+            const auto pole = Unit(Swing(old, dir) * ((elbow - shoulder) - old * Dot(elbow - shoulder, old)));
+            const double travel = (a * a - b * b + distance * distance) / (2 * distance);
+            const auto e = shoulder + dir * travel + pole * std::sqrt(std::max(0., a * a - travel * travel));
+            out.upper = { Swing(elbow - shoulder, e - shoulder) * in.upper.q, shoulder };
+            out.lower = { Swing(in.wrist.p - elbow, target.p - e) * in.lower.q, e };
+            out.wrist = target;
             return delta;
         }
-        void SolveHand(const World& w, World& out, std::string side, const Hand& k)
+        struct SideHandIndices
         {
-            const auto bone = [&](std::string name) -> const Pose& { return w.at(side + name); };
-            const auto wrist = bone("Wrist");
-            Vec along = Unit((bone("Index").p + bone("Pinky").p) * .5 - wrist.p);
-            Vec width = bone("Index").p - bone("Pinky").p;
+            size_t biceps{}, forearm{}, wrist{}, cup{}, index{}, middle{}, pinky{};
+            std::array<std::array<size_t, 3>, 5> digits{};
+        };
+        struct EquipSideIndices
+        {
+            size_t clavicle{}, biceps{}, forearm{}, wrist{};
+        };
+        std::unordered_map<std::string, size_t> BuildBoneIndex(const std::vector<std::string>& names)
+        {
+            std::unordered_map<std::string, size_t> index;
+            index.reserve(names.size());
+            for (size_t i = 0; i < names.size(); ++i) index.emplace(names[i], i);
+            return index;
+        }
+        void SolveHand(const std::vector<Pose>& w, std::vector<Pose>& out, size_t headIdx, const SideHandIndices& idx, const Hand& k)
+        {
+            const auto& wrist = w[idx.wrist];
+            const Vec along = Unit((w[idx.index].p + w[idx.pinky].p) * .5 - wrist.p);
+            const Vec width = w[idx.index].p - w[idx.pinky].p;
             Vec normal = Unit(Cross(along, width));
-            if (Dot(normal, w.at("C_Head").p - bone("Middle").p) < 0) normal = normal * -1;
+            if (Dot(normal, w[headIdx].p - w[idx.middle].p) < 0) normal = normal * -1;
             const auto across = Cross(normal, along);
             const auto axis = [&](size_t i) { return along * k[i] + across * k[i + 1] + normal * k[i + 2]; };
-            auto rv = axis(3);
+            const auto rv = axis(3);
             auto delta = About(Turn(rv, Length(rv) * kRadians), wrist.p, axis(0) * .001);
-            delta = SolveArm(w, out, side, delta);
-            out[side + "Cup"] = delta * bone("Cup");
+            ArmPoses armOut{};
+            delta = SolveArm({ w[idx.biceps], w[idx.forearm], wrist }, armOut, delta);
+            out[idx.biceps] = armOut.upper;
+            out[idx.forearm] = armOut.lower;
+            out[idx.wrist] = armOut.wrist;
+            out[idx.cup] = delta * w[idx.cup];
             for (size_t j = 0; j < kDigits.size(); ++j) {
-                std::string finger = kDigits[j];
                 Pose d = delta;
                 for (size_t link = 0; link < 2; ++link) {
-                    auto suffix = link ? "1" : "";
-                    const auto& joint = bone(finger + suffix);
-                    auto segment = bone(finger + (link ? "2" : "1")).p - joint.p;
+                    const size_t jointIdx = idx.digits[j][link];
+                    const auto& joint = w[jointIdx];
+                    const auto segment = w[idx.digits[j][link + 1]].p - joint.p;
                     Q q = Turn(Cross(segment, normal), k[6 + j * 3 + link] * kRadians);
                     if (!link) q = Turn(normal, k[8 + j * 3] * kRadians) * q;
                     d = d * About(q, joint.p);
-                    out[side + finger + suffix] = d * joint;
+                    out[jointIdx] = d * joint;
                 }
             }
         }
@@ -201,14 +220,12 @@ namespace SuitProtocol::Grip
             m[9] = float(2 * (y * z - w * x));
             m[10] = float(1 - 2 * (x * x + y * y));
         }
-        World ReferencePose(const Json& row, const std::vector<std::string>& names)
+        void ReadReferencePose(const Json& row, std::vector<Pose>& world)
         {
-            World world;
-            for (size_t i = 0; i < names.size(); ++i) {
-                const auto v = row.at(i).get<std::array<double, 7>>();
-                world[names[i]] = { Normalized({ v[0], v[1], v[2], v[3] }), { v[4], v[5], v[6] } };
+            for (size_t i = 0; i < world.size(); ++i) {
+                const auto& v = row.at(i);
+                world[i] = { Normalized({ v.at(0), v.at(1), v.at(2), v.at(3) }), { v.at(4), v.at(5), v.at(6) } };
             }
-            return world;
         }
         std::vector<EquipFrame> PrepareEquip(const Json& keys, const Json& reference, const std::vector<std::string>& bones)
         {
@@ -224,25 +241,43 @@ namespace SuitProtocol::Grip
             for (auto& curve : curves) curve.Finish();
             if (curves[0].x.front() != 0 || curves[0].x.back() + 1 != reference.size())
                 throw std::runtime_error("equip grip and reference durations differ");
+            const auto boneIndex = BuildBoneIndex(bones);
+            const size_t headIdx = boneIndex.at("C_Head");
+            const size_t carrierIdx = boneIndex.at("R_AnimObject1");
+            std::array<EquipSideIndices, 2> sideIdx{};
+            for (size_t s = 0; s < 2; ++s) {
+                const std::string side = s ? "R_" : "L_";
+                sideIdx[s] = {
+                    .clavicle = boneIndex.at(side + "Clavicle"),
+                    .biceps = boneIndex.at(side + "Biceps"),
+                    .forearm = boneIndex.at(side + "Forearm"),
+                    .wrist = boneIndex.at(side + "Wrist")
+                };
+            }
+            std::vector<Pose> w(bones.size()), out(bones.size());
             std::vector<EquipFrame> result;
             result.reserve(reference.size());
             for (const auto& row : reference) {
                 const auto f = static_cast<double>(result.size());
-                const auto w = ReferencePose(row, bones);
-                auto out = w;
+                ReadReferencePose(row, w);
+                out = w;
                 auto& frame = result.emplace_back();
                 for (size_t s = 0; s < 2; ++s) {
-                    const std::string side = s ? "R_" : "L_";
+                    const auto& idx = sideIdx[s];
                     const auto i = s * 3;
                     const Vec mm{ curves[i].At(f), curves[i + 1].At(f), curves[i + 2].At(f) };
                     if (Length(mm) > 1.e-6) {
                         frame.active[s] = true;
-                        SolveArm(w, out, side, { {}, w.at("C_Head").q * (mm * .001) });
+                        ArmPoses armOut{};
+                        SolveArm({ w[idx.biceps], w[idx.forearm], w[idx.wrist] }, armOut, { {}, w[headIdx].q * (mm * .001) });
+                        out[idx.biceps] = armOut.upper;
+                        out[idx.forearm] = armOut.lower;
+                        out[idx.wrist] = armOut.wrist;
                     }
-                    auto parent = out.at(side + "Clavicle");
+                    auto parent = out[idx.clavicle];
                     size_t joint = i;
-                    for (const auto* name : { "Biceps", "Forearm", "Wrist" }) {
-                        const auto pose = out.at(side + name);
+                    for (const size_t boneIdx : { idx.biceps, idx.forearm, idx.wrist }) {
+                        const auto& pose = out[boneIdx];
                         const auto q = Normalized(parent.q.Inverse() * pose.q);
                         frame.arms[joint++] = { q.w, q.x, q.y, q.z };
                         parent = pose;
@@ -250,7 +285,7 @@ namespace SuitProtocol::Grip
                 }
                 // The carried model is parented to the wrist. Keep its authored world
                 // path while the glove moves around it.
-                const auto p = (out.at("R_Wrist").Inverse() * w.at("R_AnimObject1")).p;
+                const auto p = (out[sideIdx[1].wrist].Inverse() * w[carrierIdx]).p;
                 frame.carrierPosition = { p.x, p.y, p.z };
             }
             return result;
@@ -328,33 +363,60 @@ namespace SuitProtocol::Grip
         const auto names = lib.at("bones").get<std::vector<std::string>>();
         const auto output = lib.at("output").get<std::array<std::string, kOutputBones>>();
         const auto parents = lib.at("outputParents").get<std::array<std::string, kOutputBones>>();
+        const auto boneIndex = BuildBoneIndex(names);
+        const size_t headIdx = boneIndex.at("C_Head");
+        const size_t carrierIdx = boneIndex.at("R_AnimObject1");
+        std::array<SideHandIndices, 2> sideIdx{};
+        for (size_t s = 0; s < 2; ++s) {
+            const std::string side = s ? "R_" : "L_";
+            auto& idx = sideIdx[s];
+            idx.biceps = boneIndex.at(side + "Biceps");
+            idx.forearm = boneIndex.at(side + "Forearm");
+            idx.wrist = boneIndex.at(side + "Wrist");
+            idx.cup = boneIndex.at(side + "Cup");
+            idx.index = boneIndex.at(side + "Index");
+            idx.middle = boneIndex.at(side + "Middle");
+            idx.pinky = boneIndex.at(side + "Pinky");
+            for (size_t j = 0; j < kDigits.size(); ++j) {
+                const std::string finger = side + kDigits[j];
+                idx.digits[j] = { boneIndex.at(finger), boneIndex.at(finger + "1"), boneIndex.at(finger + "2") };
+            }
+        }
+        std::array<size_t, kOutputBones> outputIdx{}, parentIdx{};
+        for (size_t i = 0; i < kOutputBones; ++i) {
+            outputIdx[i] = boneIndex.at(output[i]);
+            parentIdx[i] = boneIndex.at(parents[i]);
+        }
         auto motion = std::make_shared<Motion>();
         if (preset.contains("visorReach")) {
             preset.at("visorReach").get_to(motion->visorReach);
             if (motion->visorReach.size() < 2 || motion->visorReach.size() > 50)
                 throw std::runtime_error("unexpected visor reach frame count");
         }
-        for (const auto& row : lib.at("reference")) {
+        const auto& reference = lib.at("reference");
+        motion->frames.reserve(reference.size());
+        std::vector<Pose> w(names.size()), out(names.size());
+        for (const auto& row : reference) {
             const double f = kGripFirstFrame + static_cast<double>(motion->frames.size());
             const double weight = Smooth((f - kGripFirstFrame) / 10) * Smooth((kGripLastFrame - f) / 14);
-            const auto w = ReferencePose(row, names);
-            auto out = w;
+            ReadReferencePose(row, w);
+            out = w;
             for (size_t s = 0; s < 2; ++s) {
                 Hand key;
                 for (size_t i = 0; i < 21; ++i) key[i] = curves[s][i].At(f) + weight * edit.hands[s][i];
                 key[2] -= curves[s][21].At(f) + edit.liftClearanceMm[s] * Smooth((f - 62) / 5) * Smooth((kGripLastFrame - f) / 9);
-                SolveHand(w, out, s ? "R_" : "L_", key);
+                SolveHand(w, out, headIdx, sideIdx[s], key);
             }
             if (f == 63) {
                 for (size_t side = 0; side < 2; ++side) {
-                    auto p = w.at("R_AnimObject1").Inverse() * out.at(side ? "R_Wrist" : "L_Wrist");
+                    const auto p = w[carrierIdx].Inverse() * out[sideIdx[side].wrist];
                     motion->crown[side] = { { p.q.w, p.q.x, p.q.y, p.q.z }, { p.p.x, p.p.y, p.p.z } };
                 }
             }
             auto& frame = motion->frames.emplace_back();
-            for (size_t i = 0; i < output.size(); ++i) {
-                const auto p = out.at(parents[i]).Inverse() * out.at(output[i]);
-                auto q = Normalized(p.q);
+            for (size_t i = 0; i < outputIdx.size(); ++i) {
+                const auto p = out[parentIdx[i]].Inverse() * out[outputIdx[i]];
+                const auto q = Normalized(p.q);
                 frame[i] = { { q.w, q.x, q.y, q.z }, { p.p.x, p.p.y, p.p.z } };
             }
         }
@@ -383,7 +445,6 @@ namespace SuitProtocol::Grip
         const double t = at - i;
         for (unsigned n = 0; n < (reach ? unsigned{ kArmBones } : count); ++n) {
             auto* m = slots[n];
-            if (!m) continue;
             const auto& u = reach ? visorReach[i][n] : frames[i][n].rotation;
             const auto& v = reach ? visorReach[j][n] : frames[j][n].rotation;
             WriteRotation(m, u, v, t);
@@ -540,12 +601,11 @@ namespace SuitProtocol::Grip
                     Pose target = shell * Pose{ GripQ(grip.rotation), { p[0], p[1], p[2] } };
                     target.q = MixRotation(wrist.q, target.q, carry);
                     target.p = wrist.p + (target.p - wrist.p) * carry;
-                    World arm{ { "Biceps", upper }, { "Forearm", lower }, { "Wrist", wrist } };
-                    auto solved = arm;
-                    SolveArm(arm, solved, "", target * wrist.Inverse());
-                    for (auto [j, name] : { std::pair{ first, "Biceps" }, { first + 1, "Forearm" }, { first + 2, "Wrist" } }) {
-                        pose[j].q = Normalized(parent.q.Inverse() * solved.at(name).q);
-                        parent = solved.at(name);
+                    ArmPoses solved{};
+                    SolveArm({ upper, lower, wrist }, solved, target * wrist.Inverse());
+                    for (auto [j, bonePose] : { std::pair{ first, &solved.upper }, { first + 1, &solved.lower }, { first + 2, &solved.wrist } }) {
+                        pose[j].q = Normalized(parent.q.Inverse() * bonePose->q);
+                        parent = *bonePose;
                     }
                 } else parent = wrist;
                 if (side) right = parent;

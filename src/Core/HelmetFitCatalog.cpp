@@ -1,4 +1,5 @@
 #include "Core/HelmetFitCatalog.h"
+#include "Core/ModelPath.h"
 
 #include <algorithm>
 #include <cmath>
@@ -13,22 +14,9 @@ namespace SuitProtocol
 {
     namespace
     {
-        std::string Path(std::string_view value)
-        {
-            std::string result{ value };
-            for (auto& c : result) {
-                if (c == '\\') c = '/';
-                else if (c >= 'A' && c <= 'Z') c += 'a' - 'A';
-            }
-            for (const auto prefix : { "./", "data/", "meshes/" }) {
-                if (result.starts_with(prefix)) result.erase(0, std::char_traits<char>::length(prefix));
-            }
-            return result;
-        }
-
         std::string ReadPath(const nlohmann::json& row, const char* key)
         {
-            auto path = Path(row.at(key).get<std::string>());
+            auto path = NormalizeModelPath(row.at(key).get<std::string>());
             if (path.empty() || path.size() > 1024 || path.front() == '/' || path.find(':') != path.npos ||
                 path.find('\0') != path.npos || !path.ends_with(".nif")) throw std::runtime_error("invalid model path");
             for (const auto& part : std::filesystem::path{ path }) {
@@ -110,7 +98,7 @@ namespace SuitProtocol
             std::vector<std::filesystem::path> paths;
             if (std::filesystem::exists(directory)) {
                 for (const auto& file : std::filesystem::directory_iterator{ directory }) {
-                    if (file.is_regular_file() && Path(file.path().extension().string()) == ".json") paths.push_back(file.path());
+                    if (file.is_regular_file() && NormalizeModelPath(file.path().extension().string()) == ".json") paths.push_back(file.path());
                 }
             }
             std::ranges::sort(paths);
@@ -128,16 +116,17 @@ namespace SuitProtocol
         } catch (const std::exception& e) { error = e.what(); return false; }
     }
 
-    const HelmetModelFit* HelmetFitCatalog::Find(std::string_view ground, std::string_view worn) const
+    HelmetFitCatalog::LookupResult HelmetFitCatalog::Lookup(std::string_view ground, std::string_view worn) const
     {
-        const auto it = m_entries.find({ Path(ground), Path(worn) });
-        if (it != m_entries.end()) return it->second->disabled ? nullptr : &it->second->fit;
-        return FindHelmetModelFit(ground, worn);
+        if (const auto it = m_entries.find({ NormalizeModelPath(ground), NormalizeModelPath(worn) }); it != m_entries.end()) {
+            return it->second->disabled ? LookupResult{ nullptr, true } : LookupResult{ &it->second->fit, false };
+        }
+        return { FindHelmetModelFit(ground, worn), false };
     }
 
     bool HelmetFitCatalog::Disabled(std::string_view ground, std::string_view worn) const
     {
-        const auto it = m_entries.find({ Path(ground), Path(worn) });
+        const auto it = m_entries.find({ NormalizeModelPath(ground), NormalizeModelPath(worn) });
         return it != m_entries.end() && it->second->disabled;
     }
 }
