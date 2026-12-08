@@ -36,7 +36,7 @@ The default limits are engineering targets in [performance-budgets.json](perform
 
 ### Profile an extracted helmet
 
-Pass a Data directory containing the extracted `meshes` and `geometries` trees, the report path, the ground NIF, and the worn NIF for each applicable armor addon. Supply the worn models for one actor sex per run. For example, with the Ground Crew resources extracted:
+Pass a Data directory containing the extracted `meshes` and `geometries` trees, the report path, the ground NIF, and the worn NIF for each applicable armor addon. Supply the worn models for one actor sex per run. This example uses the Ground Crew helmet.
 
 ```powershell
 xmake run suit-protocol-bench --helmet-asset C:/Temp/HelmetData build/groundcrew.json clothes/spacesuit_groundcrew/spacesuit_groundcrew_01_helmet_go.nif clothes/spacesuit_groundcrew/spacesuit_groundcrew_helmet_m.nif
