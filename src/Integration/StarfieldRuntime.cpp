@@ -506,8 +506,7 @@ namespace SuitProtocol
             if (m_firstPersonScaleGuarded && m_firstPersonProp && m_firstPersonPropRoot &&
                 m_firstPersonPropRoot.get() == FirstPersonRoot().get()) {
                 m_firstPersonProp->local.scale = m_firstPersonRestoredScale;
-                std::string error;
-                Util::UpdateOwnedVisual(m_firstPersonProp.get(), m_firstPersonPropRoot.get(), &error);
+                Util::UpdateOwnedVisual(m_firstPersonProp.get(), m_firstPersonPropRoot.get());
             }
             m_firstPersonFade.Restore();
         } else {
@@ -538,8 +537,7 @@ namespace SuitProtocol
             if (elapsed >= kFirstPersonFadeSeconds) {
                 if (m_firstPersonScaleGuarded) {
                     m_firstPersonProp->local.scale = m_firstPersonRestoredScale;
-                    std::string error;
-                    Util::UpdateOwnedVisual(m_firstPersonProp.get(), root.get(), &error);
+                    Util::UpdateOwnedVisual(m_firstPersonProp.get(), root.get());
                     m_firstPersonScaleGuarded = false;
                 }
                 m_firstPersonFade.Restore();
@@ -552,14 +550,12 @@ namespace SuitProtocol
                 if (!m_firstPersonScaleGuarded) {
                     m_firstPersonRestoredScale = m_firstPersonProp->local.scale;
                     m_firstPersonProp->local.scale = kFirstPersonScaleGuard;
-                    std::string error;
-                    Util::UpdateOwnedVisual(m_firstPersonProp.get(), root.get(), &error);
+                    Util::UpdateOwnedVisual(m_firstPersonProp.get(), root.get());
                     m_firstPersonScaleGuarded = true;
                 }
             } else if (m_firstPersonScaleGuarded) {
                 m_firstPersonProp->local.scale = m_firstPersonRestoredScale;
-                std::string error;
-                Util::UpdateOwnedVisual(m_firstPersonProp.get(), root.get(), &error);
+                Util::UpdateOwnedVisual(m_firstPersonProp.get(), root.get());
                 m_firstPersonScaleGuarded = false;
             }
             return;
@@ -690,9 +686,8 @@ namespace SuitProtocol
                 m_firstPersonRestoredScale = prop->local.scale;
                 prop->local.scale = kFirstPersonScaleGuard;
             }
-            std::string error;
-            if (!Util::UpdateOwnedVisual(prop.get(), root.get(), &error)) {
-                REX::WARN("[HelmetFit] scene prop update failed: {}", error);
+            if (!Util::UpdateOwnedVisual(prop.get(), root.get())) {
+                REX::WARN("[HelmetFit] scene prop update failed");
             } else {
                 REX::INFO("[HelmetFit] scene {:#010x} applied {} actor={:08X}{}", sceneHandle,
                     fit ? fit->id : "identity", actor->formID, firstPerson ? " (1P)" : "");

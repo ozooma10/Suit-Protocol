@@ -191,7 +191,6 @@ namespace SuitProtocol
         }
 
         RE::NiPointer<RE::NiAVObject> clone;
-        std::string error;
         bool cloned{};
         auto& profiler = FrameProfiler::Get();
         const FrameProfiler::ZoneDelta cloneTime{ profiler, PerfZone::ProxyClone };
@@ -200,10 +199,10 @@ namespace SuitProtocol
             // Clone3D can synchronously touch model data, making it the prime
             // hitch suspect on the seal/unseal edge.
             FrameProfiler::Scope scope{ PerfZone::ProxyClone };
-            cloned = Util::CreateEquippedHelmetVisual(helmet, clone, &error);
+            cloned = Util::CreateEquippedHelmetVisual(helmet, clone);
         }
         if (!cloned) {
-            REX::WARN("[Proxy] helmet {:08X} visual creation failed: {}", helmet->formID, error);
+            REX::WARN("[Proxy] helmet {:08X} Clone3D produced no visual", helmet->formID);
             NoteProxyFailure(helmet->formID, loading);
             return false;
         }
@@ -257,9 +256,8 @@ namespace SuitProtocol
     bool StarfieldRuntime::RefreshProxyVisual()
     {
         FrameProfiler::Scope scope{ PerfZone::ProxyTransformUpdate };
-        std::string error;
-        if (Util::UpdateOwnedVisual(m_proxy.get(), m_proxyActorRoot.get(), &error)) return true;
-        REX::ERROR("[Proxy] visual update failed: {}", error);
+        if (Util::UpdateOwnedVisual(m_proxy.get(), m_proxyActorRoot.get())) return true;
+        REX::ERROR("[Proxy] visual update failed");
         return false;
     }
 
@@ -268,9 +266,8 @@ namespace SuitProtocol
         auto* parent = m_proxy ? m_proxy->parent : nullptr;
         if (!parent) return true;
         FrameProfiler::Scope scope{ PerfZone::ProxyDetach };
-        std::string error;
-        if (Util::DetachChild(parent, m_proxy.get(), &error)) return true;
-        REX::ERROR("[Proxy] DetachChild failed: {}", error);
+        if (Util::DetachChild(parent, m_proxy.get())) return true;
+        REX::ERROR("[Proxy] DetachChild failed");
         return false;
     }
 
@@ -339,14 +336,13 @@ namespace SuitProtocol
             auto& profiler = FrameProfiler::Get();
             const FrameProfiler::ZoneDelta attachTime{ profiler, PerfZone::ProxyAttach };
             const FrameProfiler::ZoneDelta nativeTime{ profiler, PerfZone::ProxyAttachNative, PerfZone::ProxyDetachNative };
-            std::string error;
             bool attached{};
             {
                 FrameProfiler::Scope scope{ PerfZone::ProxyAttach };
-                attached = currentParent ? Util::Reparent(m_proxy.get(), target, &error) : Util::AttachChild(target, m_proxy.get(), &error);
+                attached = Util::AttachChild(target, m_proxy.get());
             }
             if (!attached) {
-                REX::ERROR("[Proxy] {}('{}') failed: {}", currentParent ? "Reparent" : "AttachChild", attachment.node, error);
+                REX::ERROR("[Proxy] AttachChild('{}') failed", attachment.node);
                 // Do not retain a detached or ambiguously parented clone. A null
                 // proxy makes maintenance recreate and retry it on a later frame,
                 // until the shared failure cap stops re-cloning this helmet.
