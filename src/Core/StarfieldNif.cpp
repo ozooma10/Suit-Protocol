@@ -16,6 +16,10 @@ namespace SuitProtocol::Grip::Detail
         while (!path.empty() && path.front() == '/') path.erase(path.begin());
         if (path.starts_with("data/")) path.erase(0, 5);
         if (!path.starts_with("geometries/")) path.insert(0, "geometries/");
+        // A model can retain a factory directory on an unused geometry part.
+        // Only named factories refer to external mesh resources.
+        const auto filename = std::string_view(path).substr(path.find_last_of('/') + 1);
+        if (filename.empty() || filename == ".mesh" || filename == ".") return {};
         if (!path.ends_with(".mesh")) path += ".mesh";
         return path;
     }

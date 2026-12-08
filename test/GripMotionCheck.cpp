@@ -341,6 +341,10 @@ namespace
         const std::vector<std::uint8_t> junk{ 1, 2, 3, 4, 5, 6, 7, 8 };
         if (!ParseWornNifGeometry(junk).empty() || ReadSkinnedMeshBone(junk, 0).has_value())
             throw std::runtime_error("runtime helmet fit accepted corrupt binary data");
+        if (!Detail::NormalizeMeshResource("fortnitemando\\").empty() ||
+            !Detail::NormalizeMeshResource("geometries/fortnitemando/.mesh").empty() ||
+            Detail::NormalizeMeshResource("Kellic\\helmet") != "geometries/kellic/helmet.mesh")
+            throw std::runtime_error("optional mesh factory directory did not resolve correctly");
 
         const Test::RuntimeFitFixture fixture;
         const auto& groundPart = fixture.groundPart;
