@@ -9,7 +9,7 @@
   "basis": "C_Head bone of worn shell",
   "liftGeometry": "worn shell carried from the frame 63 handoff (studio preview)",
   "surfaceContact": {
-    "baseSHA256": "c8f057dbef4cf61de4c7d880ae932b7ac77049dc3edab63d302473c65a7f815c",
+    "baseSHA256": "04029bbcc6e78f7cd442dd5f45bf293e6214b6a8e72e0b37ab725562e7690bdd",
     "keys": [
       {
         "frame": 49,
@@ -544,7 +544,7 @@
       }
     }
   },
-  "sha256": "08afda4c98501c17335affdc861d2502804a3380af66477580fcb07bb7ac0acf",
+  "sha256": "0c7ef66c8d0b5d11d9983a61eb3a07cff1e0d76dc950c81bf37b77df7f7e7453",
   "auxiliaryBindParents": {
     "L_Hat_Flap": "C_Head",
     "R_Hat_Flap": "C_Head"

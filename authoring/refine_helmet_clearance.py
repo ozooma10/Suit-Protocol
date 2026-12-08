@@ -1,9 +1,9 @@
-"""Raise and tilt the accepted Lin helmet transit, with length-preserving arm IK.
+"""Raise and tilt the accepted Lin helmet transit, with shoulder relief and length-preserving arm IK.
 
 Uses the accepted clips from Git as immutable inputs, not the edited dist files.
-Only the six arm rotation tracks change; the carrier, fingers, translations,
-head/body, and duration retain their original packed data. Endpoint arm poses
-are preserved within AF quantization tolerance.
+Only the two clavicle and six arm rotation tracks change; the carrier, fingers,
+translations, head/body, and duration retain their original packed data. Endpoint
+arm poses are preserved within AF quantization tolerance.
 Outputs and numeric/mesh-preview evidence stay in build until explicitly copied.
 """
 from __future__ import annotations
@@ -30,11 +30,19 @@ SOURCES = {
     "helmet_held_to_head": "bb58e745b01b8807ea9b1ec7c15705f6d982dcf4c360d50f9eff9866d07e8551",
     "helmet_head_to_held": "02d7e3722eb5ffe2487b492a21a26b90cf3556b598f4bab017a4263ea3ffd34f",
 }
+CLAVICLE_BONES = ("L_Clavicle", "R_Clavicle")
 ARM_BONES = tuple(f"{side}_{joint}" for side in ("L", "R")
                   for joint in ("Biceps", "Forearm", "Wrist"))
+CLEARANCE_BONES = (*CLAVICLE_BONES, *ARM_BONES)
 LIFT_M = 0.080
 FORWARD_M = 0.015
 TILT_DEGREES = 18.0
+# Scapulohumeral relief across the +8 cm clearance apex so clavicle elevation,
+# protraction, axial roll, and a gentle elbow-pole ease share the overhead reach.
+CLAVICLE_LIFT_DEGREES = 12.0
+CLAVICLE_PROTRACT_DEGREES = 6.0
+CLAVICLE_ROLL_DEGREES = 20.0
+ELBOW_POLE_DROP_DEGREES = 12.0
 # Source-ground shell bbox center (Constellation Helmet02 mesh), metres.
 PIVOT = np.array([-0.0010663, 0.0089289, 0.1433760, 1.0])
 EQUIP_HAIR_HIDE = 65
@@ -112,6 +120,67 @@ def solve_arms(world, delta, sides=("L", "R")):
     return result, reach
 
 
+def apply_shoulder_relief(world, amount, sides=("L", "R")):
+    """Add scapulohumeral clavicle lift/protraction/roll and elbow-pole ease without moving wrists."""
+    result = {name: matrix.copy() for name, matrix in world.items()}
+    reach = 0.
+    if amount <= 0.:
+        return result, reach
+    for side in sides:
+        side_sign = 1. if side == "R" else -1.
+        clav = f"{side}_Clavicle"
+        upper, lower, hand = (f"{side}_{s}" for s in ("Biceps", "Forearm", "Wrist"))
+        lift = axis_rotation([0., -1., 0.], np.radians(CLAVICLE_LIFT_DEGREES * amount))
+        protract = axis_rotation([0., 0., 1.], np.radians(side_sign * CLAVICLE_PROTRACT_DEGREES * amount))
+        roll = axis_rotation([1., 0., 0.], np.radians(side_sign * CLAVICLE_ROLL_DEGREES * amount))
+        new_clav = world[clav].copy()
+        new_clav[:3, :3] = world[clav][:3, :3] @ (lift @ protract @ roll)
+        clav_delta = new_clav @ np.linalg.inv(world[clav])
+        carried_upper = clav_delta @ world[upper]
+        carried_lower = clav_delta @ world[lower]
+        carried_hand = clav_delta @ world[hand]
+        shoulder, elbow, wrist = carried_upper[:3, 3], carried_lower[:3, 3], carried_hand[:3, 3]
+        target = world[hand]
+        distance = np.linalg.norm(target[:3, 3] - shoulder)
+        length_a, length_b = np.linalg.norm(elbow - shoulder), np.linalg.norm(wrist - elbow)
+        reach = max(reach, float(distance / (length_a + length_b)))
+        if not abs(length_a - length_b) + 1e-5 < distance < (length_a + length_b) * .995:
+            raise ValueError(f"{side} target outside comfortable arm reach after shoulder relief: {reach:.4f}")
+        direction = unit_axis(target[:3, 3] - shoulder)
+        old_direction = unit_axis(wrist - shoulder)
+        pole = elbow - shoulder - old_direction * ((elbow - shoulder) @ old_direction)
+        pole = unit_axis(swing(old_direction, direction) @ pole)
+        pole_roll = np.radians(side_sign * ELBOW_POLE_DROP_DEGREES * amount)
+        if abs(pole_roll) > 1e-9:
+            pole = unit_axis(axis_rotation(direction, pole_roll) @ pole)
+        along = (length_a**2 - length_b**2 + distance**2) / (2 * distance)
+        height = np.sqrt(max(0., length_a**2 - along**2))
+        new_elbow = shoulder + direction * along + pole * height
+        old_u, new_u = unit_axis(elbow - shoulder), unit_axis(new_elbow - shoulder)
+        old_l, new_l = unit_axis(wrist - elbow), unit_axis(target[:3, 3] - new_elbow)
+        swing_u = swing(old_u, new_u)
+        n_old, n_new = np.cross(old_u, old_l), np.cross(new_u, new_l)
+        if abs(pole_roll) > 1e-9 and np.linalg.norm(n_old) > 1e-6 and np.linalg.norm(n_new) > 1e-6:
+            # Keep the elbow hinge axis aligned with the new arm plane so forearm twist stays unchanged.
+            n_sw, n_tgt = swing_u @ unit_axis(n_old), unit_axis(n_new)
+            hinge_roll = np.arctan2(float(new_u @ np.cross(n_sw, n_tgt)), float(np.clip(n_sw @ n_tgt, -1., 1.)))
+            upper_step = axis_rotation(new_u, hinge_roll) @ swing_u
+            result[upper] = carried_upper.copy()
+            result[upper][:3, :3] = upper_step @ carried_upper[:3, :3]
+            result[lower] = carried_lower.copy()
+            result[lower][:3, :3] = swing(upper_step @ old_l, new_l) @ (upper_step @ carried_lower[:3, :3])
+            result[lower][:3, 3] = new_elbow
+        else:
+            result[upper] = carried_upper.copy()
+            result[upper][:3, :3] = swing_u @ carried_upper[:3, :3]
+            result[lower] = carried_lower.copy()
+            result[lower][:3, :3] = swing(old_l, new_l) @ carried_lower[:3, :3]
+            result[lower][:3, 3] = new_elbow
+        result[clav] = new_clav
+        result[hand] = target.copy()
+    return result, reach
+
+
 
 def build_clip(name, args, api, skeleton, rig_path, fit):
     Clip = tool_module("af_blocks", args.tools).Clip
@@ -125,26 +194,28 @@ def build_clip(name, args, api, skeleton, rig_path, fit):
     tracks = {b["boneName"]: b for b in source["animationBlocks"]}
     sampled = prepare_tracks(tracks)
     original = Clip.read(source_bytes)
-    edited = {bone: copy.deepcopy(tracks[bone]) for bone in ARM_BONES}
+    edited = {bone: copy.deepcopy(tracks[bone]) for bone in CLEARANCE_BONES}
     for block in edited.values():
         block["rotationSequence"] = []
     maximum_reach = 0.
     for frame in range(original.frame_count):
         equip_frame = frame if name == "helmet_held_to_head" else 134 - frame
-        world = skeleton.pose(sampled, frame, names=(*ARM_BONES, "C_Head", "R_AnimObject1"))
-        if weight(equip_frame) > 0:
-            adjusted, reach = solve_arms(world, correction(world, equip_frame))
-            maximum_reach = max(maximum_reach, reach)
+        world = skeleton.pose(sampled, frame, names=(*CLEARANCE_BONES, "C_Head", "R_AnimObject1"))
+        amount = weight(equip_frame)
+        if amount > 0:
+            cleared, reach = solve_arms(world, correction(world, equip_frame))
+            adjusted, relief_reach = apply_shoulder_relief(cleared, amount)
+            maximum_reach = max(maximum_reach, reach, relief_reach)
         else:
             adjusted = world
-        for bone in ARM_BONES:
+        for bone in CLEARANCE_BONES:
             edited[bone]["rotationSequence"].append({
                 "frame": frame, "value": skeleton.local_rotation(bone, adjusted)})
     encoded_path = args.output / f"{name}.arms.af"
     encode(api, list(edited.values()), rig_path, len(skeleton.bones), encoded_path)
     encoded = Clip.read(encoded_path.read_bytes())
     result = copy.deepcopy(original)
-    indices = {skeleton.index[n] for n in ARM_BONES}
+    indices = {skeleton.index[n] for n in CLEARANCE_BONES}
     for index in indices:
         block = copy.deepcopy(encoded.blocks[index])
         # Rotation only. Preserve every original translation/scale/priority key.
@@ -161,14 +232,14 @@ def build_clip(name, args, api, skeleton, rig_path, fit):
     for index in indices:
         old, new = original.blocks[index], packed.blocks[index]
         if old.counts[2:] != new.counts[2:] or old.frames[1:] != new.frames[1:] or old.payloads[2:] != new.payloads[2:]:
-            raise ValueError("arm translation, scale, or priority changed")
+            raise ValueError("clavicle/arm translation, scale, or priority changed")
     decoded = api.decode(target, rig_path, args.output / f"{name}.decoded.json")
     actual_tracks = {b["boneName"]: b for b in decoded["animationBlocks"]}
     actual_sampled = prepare_tracks(actual_tracks)
     errors = dict(helmetPositionM=0., helmetRotationDegrees=0.,
                   gripPositionM=0., gripRotationDegrees=0., seatedPositionM=0., seatedRotationDegrees=0.)
     for frame in np.arange(0, original.frame_count - .75, .5):
-        before, after = skeleton.pose(sampled, frame, names=(*ARM_BONES, "C_Head", "R_AnimObject1")), skeleton.pose(actual_sampled, frame, names=(*ARM_BONES, "C_Head", "R_AnimObject1"))
+        before, after = skeleton.pose(sampled, frame, names=(*CLEARANCE_BONES, "C_Head", "R_AnimObject1")), skeleton.pose(actual_sampled, frame, names=(*CLEARANCE_BONES, "C_Head", "R_AnimObject1"))
         equip_frame = frame if name == "helmet_held_to_head" else 134 - frame
         delta = correction(before, equip_frame)
         difference = np.linalg.inv(delta @ before["R_AnimObject1"]) @ after["R_AnimObject1"]
@@ -195,7 +266,7 @@ def build_clip(name, args, api, skeleton, rig_path, fit):
                               capture_output=True, text=True, check=True)
     (args.output / f"{name}.native-import.txt").write_text(imported.stdout)
     return {"sourceSHA256": SOURCES[name], "outputSHA256": digest(target),
-            "frameCount": original.frame_count, "rotationTracksChanged": list(ARM_BONES),
+            "frameCount": original.frame_count, "rotationTracksChanged": list(CLEARANCE_BONES),
             "otherPackedTracksUnchanged": True, "translationsScalesPrioritiesUnchanged": True,
             "maxArmReachRatio": maximum_reach, "validationStepFrames": .5,
             "errors": errors, "nativeImporterPassed": True}, tracks, actual_tracks
@@ -260,7 +331,11 @@ def main():
     fit = np.array(json.loads(args.alignment.read_text())["headFromGround"])
     api = Calumi(args.calumi)
     report = {"sourceCommit": SOURCE_REF, "liftMeters": LIFT_M, "forwardMeters": FORWARD_M,
-              "tiltDegrees": TILT_DEGREES, "equipHairHideFrame": EQUIP_HAIR_HIDE,
+              "tiltDegrees": TILT_DEGREES, "clavicleLiftDegrees": CLAVICLE_LIFT_DEGREES,
+              "clavicleProtractDegrees": CLAVICLE_PROTRACT_DEGREES,
+              "clavicleRollDegrees": CLAVICLE_ROLL_DEGREES,
+              "elbowPoleDropDegrees": ELBOW_POLE_DROP_DEGREES,
+              "equipHairHideFrame": EQUIP_HAIR_HIDE,
               "removalHairReleaseFrame": REMOVAL_HAIR_RELEASE, "clips": {},
               "visualAcceptance": "pending user in-game rear/side view test"}
     for name in SOURCES:

@@ -9,7 +9,7 @@
   "basis": "C_Head bone of worn shell",
   "liftGeometry": "worn shell carried from the frame 63 handoff (studio preview)",
   "surfaceContact": {
-    "baseSHA256": "c8f057dbef4cf61de4c7d880ae932b7ac77049dc3edab63d302473c65a7f815c",
+    "baseSHA256": "04029bbcc6e78f7cd442dd5f45bf293e6214b6a8e72e0b37ab725562e7690bdd",
     "keys": [
       {
         "frame": 49,
@@ -544,7 +544,7 @@
       }
     }
   },
-  "sha256": "5d5b9d2f93c9ab933f378b6500e443b945a232597473a03229cf29a4bfb02212",
+  "sha256": "fbd418647c1d798314baee4c776d48d60b4a1b15bacfc3aa2778fc95104e456b",
   "auxiliaryBindParents": {},
   "geometry": {
     "clothes/outfit_utilityoveralls_01/outfit_utilityoveralls_welding_helmet_up_01_m.nif": [

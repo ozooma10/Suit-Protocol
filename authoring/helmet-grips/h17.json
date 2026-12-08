@@ -9,7 +9,7 @@
   "basis": "C_Head bone of worn shell",
   "liftGeometry": "worn shell carried from the frame 63 handoff (studio preview)",
   "surfaceContact": {
-    "baseSHA256": "c8f057dbef4cf61de4c7d880ae932b7ac77049dc3edab63d302473c65a7f815c",
+    "baseSHA256": "04029bbcc6e78f7cd442dd5f45bf293e6214b6a8e72e0b37ab725562e7690bdd",
     "keys": [
       {
         "frame": 49,
@@ -544,7 +544,7 @@
       }
     }
   },
-  "sha256": "595b310bec27557823bbeb432d1475bae027c8d7005a0ac3d691c25310baedc5",
+  "sha256": "3c5fce2788aa289f48b7eb330df579e984bde08ec5a03caceac4ac9d9cd3a876",
   "auxiliaryBindParents": {},
   "geometry": {
     "clothes/spacesuit_child_explorer/spacesuit_child_helmet.nif": [

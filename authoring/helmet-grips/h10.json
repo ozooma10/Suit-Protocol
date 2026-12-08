@@ -9,7 +9,7 @@
   "basis": "C_Head bone of worn shell",
   "liftGeometry": "worn shell carried from the frame 63 handoff (studio preview)",
   "surfaceContact": {
-    "baseSHA256": "c8f057dbef4cf61de4c7d880ae932b7ac77049dc3edab63d302473c65a7f815c",
+    "baseSHA256": "04029bbcc6e78f7cd442dd5f45bf293e6214b6a8e72e0b37ab725562e7690bdd",
     "keys": [
       {
         "frame": 49,
@@ -544,7 +544,7 @@
       }
     }
   },
-  "sha256": "1fddd9a270952ab0989c6271eba5f11c300c0c9f51c0c5de83ddb9b8b927a9d7",
+  "sha256": "0a8ef14f0e8feffb0169015cd101ccc9987040cfe2901d9d1e95f03dd867fa0f",
   "auxiliaryBindParents": {},
   "geometry": {
     "clothes/outfit_ucpolice/outfit_ucpolice_helmet_m.nif": [

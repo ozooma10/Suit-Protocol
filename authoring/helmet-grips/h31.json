@@ -36,7 +36,7 @@
     {"frame":49,"L":[0.0,0.0,0.0,0.0,0.0,0.0],"R":[0.0,0.0,0.0,0.0,0.0,0.0]}
   ],
   "surfaceContact": {
-    "baseSHA256": "c8f057dbef4cf61de4c7d880ae932b7ac77049dc3edab63d302473c65a7f815c",
+    "baseSHA256": "04029bbcc6e78f7cd442dd5f45bf293e6214b6a8e72e0b37ab725562e7690bdd",
     "keys": [
       {
         "frame": 49,
@@ -571,7 +571,7 @@
       }
     }
   },
-  "sha256": "457a5c46b7edf108966d38a94c06c9d5705756de9f4c8b4b8f8286bdb77516ed",
+  "sha256": "b2b138dda7e68936546097f19646949f355901652228bf6eb1ac6db66b4e6c2a",
   "auxiliaryBindParents": {},
   "geometry": {
     "clothes/spacesuit_groundcrew/spacesuit_groundcrew_helmet_m.nif": [

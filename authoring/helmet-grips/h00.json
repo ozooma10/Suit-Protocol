@@ -9,7 +9,7 @@
   "basis": "C_Head bone of worn shell",
   "liftGeometry": "worn shell carried from the frame 63 handoff (studio preview)",
   "surfaceContact": {
-    "baseSHA256": "c8f057dbef4cf61de4c7d880ae932b7ac77049dc3edab63d302473c65a7f815c",
+    "baseSHA256": "04029bbcc6e78f7cd442dd5f45bf293e6214b6a8e72e0b37ab725562e7690bdd",
     "keys": [
       {
         "frame": 49,
@@ -544,7 +544,7 @@
       }
     }
   },
-  "sha256": "d56fb7eddb148c749119d3c1daee8c9691ef918463eee6bca2eaf910f8852417",
+  "sha256": "f59504b69c79a371a1f4f8b32d7d9b8b121056aa5cfe6e757551d087bdaf3246",
   "auxiliaryBindParents": {},
   "geometry": {
     "clothes/sfbgs050/outfit_crewmarine/outfit_crewmarine_helmet_m.nif": [
