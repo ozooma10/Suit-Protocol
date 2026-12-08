@@ -430,7 +430,7 @@ namespace SuitProtocol
 
     RE::NiPointer<RE::NiAVObject> StarfieldRuntime::FirstPersonRoot() const
     {
-        if (m_actor || EngineMutationBlocked()) return {};
+        if (m_actor) return {};
         auto* player = RE::PlayerCharacter::GetSingleton();
         return player ? player->Get3D(true) : RE::NiPointer<RE::NiAVObject>{};
     }
@@ -482,7 +482,6 @@ namespace SuitProtocol
 
     void StarfieldRuntime::BeginFirstPersonFade(bool fadeIn)
     {
-        if (EngineMutationBlocked()) return;
         if (!m_firstPersonProp) {
             const auto root = FirstPersonRoot();
             bool ambiguous = false;
@@ -591,7 +590,7 @@ namespace SuitProtocol
         RE::Actor* actors[]{ actor };
         std::int32_t handle{};
         m_appearanceSceneProp.reset();
-        EndFirstPersonFade(EngineMutationBlocked());
+        EndFirstPersonFade();
         // Synchronous frame-0 cues can arrive inside StartScene before it returns.
         m_activeFirstPersonScene = firstPerson;
         m_sceneOwnership.BeginStart();
@@ -604,7 +603,7 @@ namespace SuitProtocol
         m_sceneOwnership.EndStart(handle);
         if (!handle) {
             if (m_activeFirstPersonScene) StopFirstPersonAudio();
-            EndFirstPersonFade(EngineMutationBlocked());
+            EndFirstPersonFade();
             m_activeFirstPersonScene = false;
         }
         REX::INFO("[Runtime] OSF scene '{}' -> handle {:#010x} actor={:08X}", scene, handle, actor->formID);
@@ -613,7 +612,7 @@ namespace SuitProtocol
 
     void StarfieldRuntime::ResetHelmetSceneAppearance()
     {
-        EndFirstPersonFade(EngineMutationBlocked());
+        EndFirstPersonFade();
         m_activeFirstPersonScene = false;
         m_sceneOwnership.Reset();
         m_appearanceSceneProp.reset();
@@ -663,7 +662,7 @@ namespace SuitProtocol
 
     void StarfieldRuntime::ApplySceneHelmetAppearance(RE::Actor* actor, std::int32_t sceneHandle, bool restoreIdentity)
     {
-        if (EngineMutationBlocked() || !m_osf || m_osf->GetSceneForActor(actor) != sceneHandle) return;
+        if (!m_osf || m_osf->GetSceneForActor(actor) != sceneHandle) return;
         const bool firstPerson = !m_actor && m_activeFirstPersonScene;
         const auto* fit = ResolveEquippedModelFit();
         const auto root = firstPerson ? FirstPersonRoot() : ResolveActorRoot();
@@ -741,7 +740,7 @@ namespace SuitProtocol
         if (owned && m_activeFirstPersonScene) {
             REX::INFO("[FirstPerson] stopping scene {:#010x}", handle);
             StopFirstPersonAudio();
-            EndFirstPersonFade(EngineMutationBlocked());
+            EndFirstPersonFade();
         }
         FrameProfiler::Scope scope{ PerfZone::SceneStop };
         m_frameRoot.reset();
@@ -766,7 +765,7 @@ namespace SuitProtocol
     {
         auto* actor = GetActor();
         const auto* engine = EngineAPI();
-        if (EngineMutationBlocked() || !handle || !actor || !m_osf || !engine ||
+        if (!handle || !actor || !m_osf || !engine ||
             m_osf->GetSceneForActor(actor) != handle) return -1.0F;
         return engine->GetSceneSpeed(handle);
     }
@@ -1017,7 +1016,7 @@ namespace SuitProtocol
     void StarfieldRuntime::RefreshStudioAlignment()
     {
         m_equippedModelFit.reset();
-        if (EngineMutationBlocked() || IsLoading() || !ActorLoaded()) return;
+        if (IsLoading() || !ActorLoaded()) return;
         const auto handle = CurrentActorScene();
         if (m_sceneOwnership.Owns(handle)) ApplySceneHelmetAppearance(GetActor(), handle, true);
         if (m_proxy && m_proxyLocation == ProxyLocation::Stow && m_proxyHelmetForm == EquippedHelmetForm() &&
@@ -1220,7 +1219,7 @@ namespace SuitProtocol
 
     void StarfieldRuntime::SetHairFade(float target, float seconds)
     {
-        if (!EngineMutationBlocked() && !IsLoading() && HelmetPresentationExcluded()) {
+        if (!IsLoading() && HelmetPresentationExcluded()) {
             if (m_hairVisibility.HasWork()) {
                 m_hairVisibility.ResetForLoad();
                 TickHairVisibility(false);
@@ -1235,7 +1234,7 @@ namespace SuitProtocol
 
     void StarfieldRuntime::TickHairVisibility(bool loading)
     {
-        if (!m_hairVisibility.HasWork() || EngineMutationBlocked()) return;
+        if (!m_hairVisibility.HasWork()) return;
         FrameProfiler::Scope scope{ PerfZone::HairUpdate };
         if (loading || IsLoading()) {
             m_hairVisibility.ResetForLoad();

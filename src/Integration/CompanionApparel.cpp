@@ -1,7 +1,5 @@
 #include "Integration/CompanionApparel.h"
 
-#include "Integration/StarfieldRuntime.h"
-
 namespace SuitProtocol
 {
     bool RefreshCompanionApparel(RE::Actor& actor)
@@ -9,7 +7,6 @@ namespace SuitProtocol
         // The engine's own callers compute the five apparel visibility bits,
         // store them in the process data, then apply them to the actor's worn
         // objects. See docs/COMPANION_APPAREL.md.
-        if (EngineMutationBlocked()) return false;
         auto* process = actor.currentProcess;
         auto* middleHigh = process ? process->middleHigh : nullptr;
         if (!middleHigh) return false;

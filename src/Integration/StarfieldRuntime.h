@@ -176,7 +176,7 @@ namespace SuitProtocol
         void PlayFirstPersonAudio(bool equip);
         void StopFirstPersonAudio();
         void BeginFirstPersonFade(bool fadeIn);
-        void EndFirstPersonFade(bool retiredWorld);
+        void EndFirstPersonFade(bool retiredWorld = false);
         // A hide value, or nullopt when the read faulted because the engine was rebuilding its cache.
         std::optional<float> ReadHideActorValue(RE::Actor& actor, RE::ActorValueInfo& value) const;
         RE::TESObjectARMO* ResolveEquippedHelmet() const;
