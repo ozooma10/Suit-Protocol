@@ -98,6 +98,8 @@ try {
     Record 'modded-automatic-removal'
     $mark = Get-LogMark
     Command 'cgf "SuitProtocolNative.ToggleHelmetHold"'
+    $null = Wait-Observed 'player carry hold' { Get-Dump } { param($s) $s -match 'helmetHold=true holdHandle=[1-9]' } 15
+    Command 'cgf "SuitProtocolNative.ToggleHelmetHold"'
     Motion 'modded-hold'
     $null = Wait-PlayerSettled UNSEALED -NoPending
     Fits $mark hold $case.fit 3

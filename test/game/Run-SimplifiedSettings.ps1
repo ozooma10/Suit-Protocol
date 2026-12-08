@@ -158,6 +158,7 @@ try {
     Send-Key $holdKey
     $null = Wait-Dump 'helmetHold=true holdHandle=[1-9]'
     $null = Capture-Suit ($attempt + '-hold-hotkey-active')
+    Send-Key $holdKey
     $null = Wait-Dump 'helmetHold=false holdHandle=0'
     Assert-Test ((Since $line) -match '\[Command\] ToggleHelmetHold') 'Bound hold hotkey dispatched to Suit Protocol'
     Record 'hold-hotkey-gesture-completes'

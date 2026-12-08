@@ -119,6 +119,8 @@ try {
     foreach ($repeat in 1..2) {
         $line = (Get-LogMark $log)
         Command 'cgf "SuitProtocolNative.ToggleHelmetHold"'
+        $null = Wait-Observed 'player carry hold' { Get-Dump } { param($s) $s -match 'helmetHold=true holdHandle=[1-9]' } 15
+        Command 'cgf "SuitProtocolNative.ToggleHelmetHold"'
         $null = Motion ("$attempt-repeat-hold-$repeat") 700
         $null = Settled $false
         CheckFits $line '00000014' 'hold' $player.fit 3
