@@ -8,6 +8,12 @@ param(
     [switch]$ImmediateRequest
 )
 $ErrorActionPreference = 'Stop'
+function Get-LogDeltaMs([string]$From, [string]$To) {
+    $elapsed = [timespan]::Parse($To) - [timespan]::Parse($From)
+    if ($elapsed.TotalHours -lt -23) { $elapsed = $elapsed.Add([timespan]::FromDays(1)) }
+    if ($elapsed.TotalHours -gt 23) { $elapsed = $elapsed.Subtract([timespan]::FromDays(1)) }
+    return $elapsed.TotalMilliseconds
+}
 if ($BenchDirectory) {
     $null = . (Join-Path $PSScriptRoot '../../tools/Test-Companion.ps1') -Action Status -BenchDirectory $BenchDirectory
     . (Join-Path $PSScriptRoot 'Harness.ps1') -DefinitionsOnly
@@ -91,10 +97,8 @@ try {
     $ready = [regex]::Match($text,$stamp + ".*?(?:$readyPattern).*$",$options)
     if (!$equipped.Success -or !$ready.Success) { throw 'Could not identify native equip and fit completion times.' }
     $result.fitCompletionLog = $ready.Value.Trim()
-    $elapsed = [timespan]::Parse($ready.Groups['time'].Value) - [timespan]::Parse($equipped.Groups['time'].Value)
-    if ($elapsed.TotalHours -lt -23) { $elapsed = $elapsed.Add([timespan]::FromDays(1)) }
-    if ($elapsed.TotalMilliseconds -lt 0 -or $elapsed.TotalSeconds -gt 30) { throw 'Native fit timestamps fall outside the observed equip window.' }
-    $result.equipToReadyMs = $elapsed.TotalMilliseconds
+    $result.equipToReadyMs = Get-LogDeltaMs $equipped.Groups['time'].Value $ready.Groups['time'].Value
+    if ($result.equipToReadyMs -lt 0 -or $result.equipToReadyMs -gt 30000) { throw 'Native fit timestamps fall outside the observed equip window.' }
     if ($ready.Groups['worker'].Success) {
         $result.workerMs = [double]::Parse($ready.Groups['worker'].Value,[cultureinfo]::InvariantCulture)
     }
@@ -111,17 +115,24 @@ try {
     }
     $null = Wait-PlayerSettled SEALED -NoPending
     $events = Since $markScene
-    $start = [regex]::Match($events,"OSF scene 'suitprotocol\.route\.helmet\.stowed_to_head(?:\.heller)?' -> handle (0x(?!00000000)[0-9a-f]+) actor=00000014")
+    $start = [regex]::Match($events,$stamp + ".*?OSF scene 'suitprotocol\.route\.helmet\.stowed_to_head(?:\.heller)?' -> handle (?<handle>0x(?!00000000)[0-9a-f]+) actor=00000014",$options)
     if (!$start.Success) { throw 'Player failed to start the fitted equip route.' }
     if ($ImmediateRequest) {
-        $request = [regex]::Match($events, '\[Papyrus\] RequestState\(SEALED, kind 1, instant false\)')
+        $request = [regex]::Match($events,$stamp + '.*?\[Papyrus\] RequestState\(SEALED, kind 1, instant false\)',$options)
         $result.requestBeforeReady = $request.Success -and $request.Index -lt $ready.Index
         $result.readyBeforeSceneStart = $ready.Index -lt $start.Index
         if (!$request.Success -or ($Variant -eq 'candidate' -and !($result.requestBeforeReady -and $result.readyBeforeSceneStart))) {
             throw 'The candidate must receive its immediate equip request before the fit completes and start the scene after it completes.'
         }
+        $result.nativeTiming = @{
+            inventory=$equipped.Groups['time'].Value; request=$request.Groups['time'].Value
+            fitReady=$ready.Groups['time'].Value; sceneStart=$start.Groups['time'].Value
+            inventoryToRequestMs=(Get-LogDeltaMs $equipped.Groups['time'].Value $request.Groups['time'].Value)
+            requestToReadyMs=(Get-LogDeltaMs $request.Groups['time'].Value $ready.Groups['time'].Value)
+            requestToSceneMs=(Get-LogDeltaMs $request.Groups['time'].Value $start.Groups['time'].Value)
+        }
     }
-    $result.scene = $start.Groups[1].Value
+    $result.scene = $start.Groups['handle'].Value
     if ($events -notmatch ("\[HelmetFit\] scene " + $result.scene + ' applied ' + [regex]::Escape($case.fitId) + ' actor=00000014') -or
         $events -notmatch ("\[HelmetAppearance\] applied helmet " + $form + " material swaps to 'OSF_SceneProp'")) {
         throw 'Player scene did not use this equipped armor and its completed fit.'

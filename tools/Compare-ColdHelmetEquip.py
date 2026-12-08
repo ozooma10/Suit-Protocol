@@ -61,6 +61,7 @@ def collect(paths, variant):
                               "worker_ms": report.get("workerMs"), "spikes": profile["spikes"],
                               "request_before_ready": report.get("requestBeforeReady"),
                               "ready_before_scene_start": report.get("readyBeforeSceneStart"),
+                              "native_timing": report.get("nativeTiming"),
                               "under_budget": under})
     if len(builds) != 1:
         raise ValueError(f"Expected exactly one {variant} DLL, got {len(builds)}")
