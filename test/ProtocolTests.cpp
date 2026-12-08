@@ -43,6 +43,7 @@
 #include <set>
 #include <memory>
 #include <limits>
+#include <new>
 #include <string>
 #include <sstream>
 #include <thread>
@@ -2309,6 +2310,30 @@ namespace
         }
         CHECK(worker.Start([](const Grip::MeshBytesLoader& load) { return int(load("new.nif").size()); }));
         CHECK(PollUntilReady(worker, [](const std::string&) { return Bytes{1, 2, 3}; }) == 3);
+    }
+
+    TEST(TestFailedHelmetPublicationRetiresTheRequestAndAllowsTheNextCompletion)
+    {
+        std::optional<std::string> active{ "first.nif" };
+        std::uint64_t revision = 12;
+        bool allocationFailed = false;
+        try {
+            Grip::PublishCompletedHelmetAsset(active, revision, [&](const std::string& request) {
+                CHECK(!active && revision == 13 && request == "first.nif");
+                throw std::bad_alloc{};
+            });
+        } catch (const std::bad_alloc&) {
+            allocationFailed = true;
+        }
+        CHECK(allocationFailed && !active && revision == 13);
+
+        active.emplace("second.nif");
+        bool published = false;
+        Grip::PublishCompletedHelmetAsset(active, revision, [&](const std::string& request) {
+            CHECK(!active && revision == 14 && request == "second.nif");
+            published = true;
+        });
+        CHECK(published && !active && revision == 14);
     }
 
     TEST(TestAssetWorkerReleasesPendingReadOnShutdown)

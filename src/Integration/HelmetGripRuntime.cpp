@@ -326,6 +326,29 @@ namespace SuitProtocol::Grip
             result.elapsedMs = std::chrono::duration<double, std::milli>(elapsed).count();
             return result;
         }
+        void PublishAsset(const AssetRequest& request, const AssetResult& result)
+        {
+            if (g_profileCache.size() >= 256) {
+                g_profileCache.clear();
+                ++g_profileCacheEpoch;
+            }
+            if (request.worn.empty()) {
+                g_profileCache.insert_or_assign(request.key, result.profile);
+            } else {
+                const auto& solved = result.solved;
+                const auto readyMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - request.queuedAt).count();
+                REX::INFO("[HelmetFit] geometric worker '{}' {:.3f} ms, matched={}, elapsed={:.3f} ms, ready={:.3f} ms",
+                    request.key, result.workerMs, solved.has_value(), result.elapsedMs, readyMs);
+                if (solved) {
+                    REX::INFO("[HelmetFit] {} '{}' <-> '{}' (err={:.2f}mm, rev={:.0f}%, verts={})",
+                        solved->fit.id, request.ground, solved->matchedWorn, solved->residualMm,
+                        solved->reverseCoverage * 100.0F, solved->rigidVertices);
+                    g_profileCache.insert_or_assign(ParametricCacheKey(request.ground, &solved->fit), result.profile);
+                }
+                if (g_runtimeFitCache.size() >= 256) g_runtimeFitCache.clear();
+                g_runtimeFitCache.insert_or_assign(request.key, solved ? std::optional{solved->fit} : std::nullopt);
+            }
+        }
         void QueueAsset(AssetRequest request)
         {
             auto& pipeline = Pipeline();
@@ -663,37 +686,32 @@ namespace SuitProtocol::Grip
             // storage avoids running engine code after the resource system exits.
             static auto* reader = new FrameResourceReader;
             std::optional<AssetResult> result;
+            std::exception_ptr failure;
             try {
                 result = pipeline.worker.Poll([&](const std::string& path) { return reader->Read(path); });
-            } catch (const std::exception& e) {
+            } catch (...) {
+                // A frame-side polling error leaves the future intact for
+                // another frame. A consumed future has already released its job.
+                if (pipeline.worker.Busy()) throw;
                 reader->Reset();
-                REX::WARN("[HelmetFit] asset worker failed for '{}': {}", pipeline.active->ground, e.what());
-                result.emplace();
+                failure = std::current_exception();
             }
-            if (!result) return;
-            const auto& request = *pipeline.active;
-            if (g_profileCache.size() >= 256) {
-                g_profileCache.clear();
-                ++g_profileCacheEpoch;
-            }
-            if (request.worn.empty()) {
-                g_profileCache.insert_or_assign(request.key, result->profile);
-            } else {
-                const auto& solved = result->solved;
-                const auto readyMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - request.queuedAt).count();
-                REX::INFO("[HelmetFit] geometric worker '{}' {:.3f} ms, matched={}, elapsed={:.3f} ms, ready={:.3f} ms",
-                    request.key, result->workerMs, solved.has_value(), result->elapsedMs, readyMs);
-                if (solved) {
-                    REX::INFO("[HelmetFit] {} '{}' <-> '{}' (err={:.2f}mm, rev={:.0f}%, verts={})",
-                        solved->fit.id, request.ground, solved->matchedWorn, solved->residualMm,
-                        solved->reverseCoverage * 100.0F, solved->rigidVertices);
-                    g_profileCache.insert_or_assign(ParametricCacheKey(request.ground, &solved->fit), result->profile);
+            if (!result && !failure) return;
+            PublishCompletedHelmetAsset(pipeline.active, g_completedFits, [&](const AssetRequest& request) {
+                if (failure) {
+                    try { std::rethrow_exception(failure); }
+                    catch (const std::bad_alloc&) {
+                        REX::WARN("[HelmetFit] insufficient memory preparing '{}'; retrying on demand", request.ground);
+                        return;
+                    } catch (const std::exception& e) {
+                        REX::WARN("[HelmetFit] asset worker failed for '{}': {}", request.ground, e.what());
+                    } catch (...) {
+                        REX::WARN("[HelmetFit] asset worker failed for '{}'", request.ground);
+                    }
+                    result.emplace();
                 }
-                if (g_runtimeFitCache.size() >= 256) g_runtimeFitCache.clear();
-                g_runtimeFitCache.insert_or_assign(request.key, solved ? std::optional{solved->fit} : std::nullopt);
-            }
-            pipeline.active.reset();
-            ++g_completedFits;
+                PublishAsset(request, *result);
+            });
         }
         if (pipeline.queued.empty()) return;
         // Drop redundant profile requests if a coupled fit job supplied that

@@ -6,10 +6,23 @@
 #include <condition_variable>
 #include <future>
 #include <mutex>
+#include <type_traits>
 #include <utility>
 
 namespace SuitProtocol::Grip
 {
+    // Once get() consumes a future, no further frame can collect it. Retire
+    // the request and wake consumers even if logging or cache publication fails.
+    template <class Request, class Publish>
+    void PublishCompletedHelmetAsset(std::optional<Request>& active, std::uint64_t& revision, Publish&& publish)
+    {
+        static_assert(std::is_nothrow_move_constructible_v<Request>);
+        auto request = std::move(*active);
+        active.reset();
+        ++revision;
+        std::forward<Publish>(publish)(request);
+    }
+
     // The frame thread owns Start and Poll. One CPU job may request one resource
     // at a time. Only the worker waits for it. Nullopt from the frame reader
     // leaves a partially read stream outstanding until the next frame.
@@ -46,15 +59,17 @@ namespace SuitProtocol::Grip
         {
             if (!Busy()) return {};
             if (m_job.wait_for(std::chrono::seconds{0}) == std::future_status::ready) return m_job.get();
-            std::string path;
+            const std::string* path{};
             {
                 std::unique_lock lock{ m_mutex, std::try_to_lock };
                 if (!lock || !m_path) return {};
-                path = *m_path;
+                // Read() holds this string unchanged while its worker waits.
+                // This frame is the only owner that can clear the request.
+                path = &*m_path;
             }
             std::optional<Bytes> bytes;
             std::exception_ptr failure;
-            try { bytes = reader(path); }
+            try { bytes = reader(*path); }
             catch (...) { failure = std::current_exception(); }
             if (!bytes && !failure) return {};
             {
