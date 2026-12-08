@@ -68,15 +68,15 @@ namespace SuitProtocol::Grip
 
     // Parse Starfield NIF (v20.2.0.7, bsVersion 170..180) and return every BSGeometry
     // block with its root-space transform, AABB, and optional LOD0 .mesh resource path.
-    std::vector<GroundGeometryPart> ParseGroundNifGeometry(std::span<const std::uint8_t> nif) noexcept;
+    std::vector<GroundGeometryPart> ParseGroundNifGeometry(std::span<const std::uint8_t> nif);
 
     // Unpack quantized int16 vertex positions (metres) from a Starfield .mesh resource.
-    std::vector<std::array<float, 3>> ReadMeshVertices(std::span<const std::uint8_t> mesh) noexcept;
+    std::vector<std::array<float, 3>> ReadMeshVertices(std::span<const std::uint8_t> mesh);
 
     // Load and transform LOD0 .mesh vertices into NIF root space for each geometry part.
     std::vector<std::vector<std::array<float, 3>>> LoadGroundPartVertices(
         std::span<const GroundGeometryPart> parts,
-        const MeshBytesLoader& loadMesh) noexcept;
+        const MeshBytesLoader& loadMesh);
 
     // Fast AABB-only bounds profile from already-parsed NIF geometry parts (no .mesh I/O).
     std::optional<HelmetProfile> MeasureBoundsFromParts(std::span<const GroundGeometryPart> parts,
@@ -87,18 +87,18 @@ namespace SuitProtocol::Grip
     std::optional<HelmetProfile> MeasureHelmetProfileFromVertices(
         std::span<const GroundGeometryPart> parts,
         std::span<const std::vector<std::array<float, 3>>> partVertices,
-        const HelmetModelFit* fit) noexcept;
+        const HelmetModelFit* fit);
 
     // Measure a helmet's side and crown profile from already-parsed NIF geometry parts,
     // streaming external .mesh vertices via loadMesh when available or falling back to AABBs.
     std::optional<HelmetProfile> MeasureHelmetProfileFromParts(std::span<const GroundGeometryPart> parts,
                                                                const HelmetModelFit* fit,
-                                                               const MeshBytesLoader& loadMesh = {}) noexcept;
+                                                               const MeshBytesLoader& loadMesh = {});
 
     // Convenience overload that parses nif and measures its profile in one call.
     std::optional<HelmetProfile> MeasureHelmetProfile(std::span<const std::uint8_t> nif,
                                                       const HelmetModelFit* fit,
-                                                      const MeshBytesLoader& loadMesh = {}) noexcept;
+                                                      const MeshBytesLoader& loadMesh = {});
 
     // Convert a measured helmet profile into a parametric Adjustment on top of
     // the constellation-v1 base grip.

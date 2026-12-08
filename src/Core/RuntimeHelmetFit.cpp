@@ -650,10 +650,9 @@ namespace SuitProtocol::Grip
         }
     } // namespace
 
-    std::vector<WornGeometryPart> ParseWornNifGeometry(std::span<const std::uint8_t> nif) noexcept
+    std::vector<WornGeometryPart> ParseWornNifGeometry(std::span<const std::uint8_t> nif)
     {
-        try {
-            const auto parsed = Detail::ParseNifContainer(nif, true, false);
+        const auto parsed = Detail::ParseNifContainer(nif, true, false);
             if (!parsed) return {};
             const auto blockCount = static_cast<std::uint32_t>(parsed->blocks.size());
 
@@ -743,16 +742,12 @@ namespace SuitProtocol::Grip
                 if (bdOk && !part.bones.empty()) parts.push_back(std::move(part));
             }
             return parts;
-        } catch (...) {
-            return {};
-        }
     }
 
     std::optional<SkinnedMeshData> ReadSkinnedMeshBone(std::span<const std::uint8_t> mesh,
-                                                       std::uint16_t boneIndex) noexcept
+                                                       std::uint16_t boneIndex)
     {
-        try {
-            auto header = Detail::ParseMeshHeader(mesh);
+        auto header = Detail::ParseMeshHeader(mesh);
             if (!header || header->weightsPerVertex == 0 || header->weightsPerVertex > 16) return std::nullopt;
             auto& in = header->afterVerts;
 
@@ -795,18 +790,14 @@ namespace SuitProtocol::Grip
                 }
             }
             return out;
-        } catch (...) {
-            return std::nullopt;
-        }
     }
 
     std::optional<RuntimeFitResult> SolveRuntimeHelmetFitFromVertices(
         std::span<const std::vector<std::array<float, 3>>> groundPartVertices,
         std::span<const std::string> wornNifPaths,
-        const MeshBytesLoader& loadResource) noexcept
+        const MeshBytesLoader& loadResource)
     {
-        try {
-            if (groundPartVertices.empty() || wornNifPaths.empty() || !loadResource) return std::nullopt;
+        if (groundPartVertices.empty() || wornNifPaths.empty() || !loadResource) return std::nullopt;
 
             std::size_t totalGroundVerts = 0;
             for (const auto& verts : groundPartVertices) totalGroundVerts += verts.size();
@@ -1106,15 +1097,12 @@ namespace SuitProtocol::Grip
             }
 
             return std::nullopt;
-        } catch (...) {
-            return std::nullopt;
-        }
     }
 
     std::optional<RuntimeFitResult> SolveRuntimeHelmetFit(
         std::span<const GroundGeometryPart> groundParts,
         std::span<const std::string> wornNifPaths,
-        const MeshBytesLoader& loadResource) noexcept
+        const MeshBytesLoader& loadResource)
     {
         if (groundParts.empty() || wornNifPaths.empty() || !loadResource) return std::nullopt;
         const auto partVerts = LoadGroundPartVertices(groundParts, loadResource);

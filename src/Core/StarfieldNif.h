@@ -113,7 +113,7 @@ namespace SuitProtocol::Grip::Detail
     std::string NormalizeMeshResource(std::string_view raw);
 
     // Parse Starfield NIF container (v20.2.0.7, bsVersion 170..180) into block slices.
-    std::optional<NifContainer> ParseNifContainer(ByteView nif, bool readStrings, bool readRoots) noexcept;
+    std::optional<NifContainer> ParseNifContainer(ByteView nif, bool readStrings, bool readRoots);
 
     // Parse the common NiAVObject header (name, extraData refs, controller, flags, T/R/S, collision).
     // When outExtras is non-null, captures extraData block references; when outTransform is non-null,

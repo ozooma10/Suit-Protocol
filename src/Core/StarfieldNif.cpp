@@ -20,81 +20,77 @@ namespace SuitProtocol::Grip::Detail
         return path;
     }
 
-    std::optional<NifContainer> ParseNifContainer(ByteView nif, bool readStrings, bool readRoots) noexcept
+    std::optional<NifContainer> ParseNifContainer(ByteView nif, bool readStrings, bool readRoots)
     {
-        try {
-            BinaryReader in{ nif };
-            constexpr std::string_view kMagic = "Gamebryo File Format, Version 20.2.0.7\n";
-            auto sig = in.Take(kMagic.size());
-            if (!in.ok || !std::equal(sig.begin(), sig.end(), kMagic.begin())) return std::nullopt;
-            if (in.Get<std::uint32_t>() != 0x14020007U || in.Get<std::uint8_t>() != 1 || in.Get<std::uint32_t>() != 12)
-                return std::nullopt;
-            const auto blockCount = in.Get<std::uint32_t>();
-            const auto bsVer = in.Get<std::uint32_t>();
-            if (!in.ok || !blockCount || blockCount > 65535 || bsVer < 170 || bsVer > 180) return std::nullopt;
-
-            if (!in.Skip(in.Get<std::uint8_t>())) return std::nullopt;
-            if (!in.Skip(4)) return std::nullopt;
-            if (!in.Skip(in.Get<std::uint8_t>())) return std::nullopt;
-            if (!in.Skip(in.Get<std::uint8_t>())) return std::nullopt;
-
-            const auto typeCount = in.Get<std::uint16_t>();
-            if (!in.ok || !typeCount || typeCount > 4096) return std::nullopt;
-
-            NifContainer out{};
-            out.types.reserve(typeCount);
-            for (std::uint16_t i = 0; i < typeCount; ++i) {
-                out.types.push_back(in.SizedView32());
-                if (!in.ok) return std::nullopt;
-            }
-
-            out.typeIds.resize(blockCount);
-            for (std::uint32_t i = 0; i < blockCount; ++i) {
-                out.typeIds[i] = in.Get<std::uint16_t>();
-                if (!in.ok || out.typeIds[i] >= typeCount) return std::nullopt;
-            }
-
-            std::vector<std::uint32_t> sizes(blockCount);
-            for (std::uint32_t i = 0; i < blockCount; ++i) sizes[i] = in.Get<std::uint32_t>();
-            if (!in.ok) return std::nullopt;
-
-            const auto stringCount = in.Get<std::uint32_t>();
-            (void)in.Get<std::uint32_t>(); // maxStringLength
-            if (!in.ok || stringCount > 100000) return std::nullopt;
-            if (readStrings) out.strings.reserve(stringCount);
-            for (std::uint32_t i = 0; i < stringCount; ++i) {
-                const auto len = in.Get<std::uint32_t>();
-                if (!in.ok || len > 65536) return std::nullopt;
-                if (readStrings) {
-                    const auto bytes = in.Take(len);
-                    if (!in.ok) return std::nullopt;
-                    out.strings.emplace_back(reinterpret_cast<const char*>(bytes.data()), bytes.size());
-                } else if (!in.Skip(len)) {
-                    return std::nullopt;
-                }
-            }
-
-            const auto groupCount = in.Get<std::uint32_t>();
-            if (!in.ok || groupCount > 1024 || !in.Skip(std::size_t(groupCount) * 4)) return std::nullopt;
-
-            out.blocks.reserve(blockCount);
-            for (std::uint32_t i = 0; i < blockCount; ++i) {
-                out.blocks.push_back(in.Take(sizes[i]));
-                if (!in.ok) return std::nullopt;
-            }
-
-            if (readRoots) {
-                const auto rootCount = in.Get<std::uint32_t>();
-                if (!in.ok || rootCount > 64) return std::nullopt;
-                out.roots.resize(rootCount);
-                for (std::uint32_t i = 0; i < rootCount; ++i) out.roots[i] = in.Get<std::uint32_t>();
-                if (!in.ok) return std::nullopt;
-            }
-
-            return out;
-        } catch (...) {
+        BinaryReader in{ nif };
+        constexpr std::string_view kMagic = "Gamebryo File Format, Version 20.2.0.7\n";
+        auto sig = in.Take(kMagic.size());
+        if (!in.ok || !std::equal(sig.begin(), sig.end(), kMagic.begin())) return std::nullopt;
+        if (in.Get<std::uint32_t>() != 0x14020007U || in.Get<std::uint8_t>() != 1 || in.Get<std::uint32_t>() != 12)
             return std::nullopt;
+        const auto blockCount = in.Get<std::uint32_t>();
+        const auto bsVer = in.Get<std::uint32_t>();
+        if (!in.ok || !blockCount || blockCount > 65535 || bsVer < 170 || bsVer > 180) return std::nullopt;
+
+        if (!in.Skip(in.Get<std::uint8_t>())) return std::nullopt;
+        if (!in.Skip(4)) return std::nullopt;
+        if (!in.Skip(in.Get<std::uint8_t>())) return std::nullopt;
+        if (!in.Skip(in.Get<std::uint8_t>())) return std::nullopt;
+
+        const auto typeCount = in.Get<std::uint16_t>();
+        if (!in.ok || !typeCount || typeCount > 4096) return std::nullopt;
+
+        NifContainer out{};
+        out.types.reserve(typeCount);
+        for (std::uint16_t i = 0; i < typeCount; ++i) {
+            out.types.push_back(in.SizedView32());
+            if (!in.ok) return std::nullopt;
         }
+
+        out.typeIds.resize(blockCount);
+        for (std::uint32_t i = 0; i < blockCount; ++i) {
+            out.typeIds[i] = in.Get<std::uint16_t>();
+            if (!in.ok || out.typeIds[i] >= typeCount) return std::nullopt;
+        }
+
+        std::vector<std::uint32_t> sizes(blockCount);
+        for (std::uint32_t i = 0; i < blockCount; ++i) sizes[i] = in.Get<std::uint32_t>();
+        if (!in.ok) return std::nullopt;
+
+        const auto stringCount = in.Get<std::uint32_t>();
+        (void)in.Get<std::uint32_t>(); // maxStringLength
+        if (!in.ok || stringCount > 100000) return std::nullopt;
+        if (readStrings) out.strings.reserve(stringCount);
+        for (std::uint32_t i = 0; i < stringCount; ++i) {
+            const auto len = in.Get<std::uint32_t>();
+            if (!in.ok || len > 65536) return std::nullopt;
+            if (readStrings) {
+                const auto bytes = in.Take(len);
+                if (!in.ok) return std::nullopt;
+                out.strings.emplace_back(reinterpret_cast<const char*>(bytes.data()), bytes.size());
+            } else if (!in.Skip(len)) {
+                return std::nullopt;
+            }
+        }
+
+        const auto groupCount = in.Get<std::uint32_t>();
+        if (!in.ok || groupCount > 1024 || !in.Skip(std::size_t(groupCount) * 4)) return std::nullopt;
+
+        out.blocks.reserve(blockCount);
+        for (std::uint32_t i = 0; i < blockCount; ++i) {
+            out.blocks.push_back(in.Take(sizes[i]));
+            if (!in.ok) return std::nullopt;
+        }
+
+        if (readRoots) {
+            const auto rootCount = in.Get<std::uint32_t>();
+            if (!in.ok || rootCount > 64) return std::nullopt;
+            out.roots.resize(rootCount);
+            for (std::uint32_t i = 0; i < rootCount; ++i) out.roots[i] = in.Get<std::uint32_t>();
+            if (!in.ok) return std::nullopt;
+        }
+
+        return out;
     }
 
     bool ReadAVObjectHeader(BinaryReader& in,

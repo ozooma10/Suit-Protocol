@@ -210,106 +210,94 @@ namespace SuitProtocol::Grip
         } };
     } // namespace
 
-    std::vector<GroundGeometryPart> ParseGroundNifGeometry(std::span<const std::uint8_t> nif) noexcept
+    std::vector<GroundGeometryPart> ParseGroundNifGeometry(std::span<const std::uint8_t> nif)
     {
-        try {
-            const auto parsed = Detail::ParseNifContainer(nif, false, true);
-            if (!parsed) return {};
-            const auto blockCount = static_cast<std::uint32_t>(parsed->blocks.size());
+        const auto parsed = Detail::ParseNifContainer(nif, false, true);
+        if (!parsed) return {};
+        const auto blockCount = static_cast<std::uint32_t>(parsed->blocks.size());
 
-            std::vector<GroundGeometryPart> parts;
-            std::vector<std::uint8_t> visited(blockCount, 0);
+        std::vector<GroundGeometryPart> parts;
+        std::vector<std::uint8_t> visited(blockCount, 0);
 
-            auto walk = [&](auto& self, std::uint32_t id, const RigidTransform& parentWorld, int depth) -> void {
-                if (id >= blockCount || visited[id] || depth > 64) return;
-                visited[id] = 1;
-                const auto type = parsed->BlockType(id);
-                if (type == "BSGeometry") {
-                    GroundGeometryPart part{};
-                    if (ParseGeometryBlock(parsed->blocks[id], parentWorld, part)) parts.push_back(std::move(part));
-                    return;
-                }
-                if (Detail::IsNiNodeType(type)) {
-                    BinaryReader node{ parsed->blocks[id] };
-                    RigidTransform local{};
-                    if (!Detail::ReadAVObjectHeader(node, &local)) return;
-                    // Clone3D attachment replaces the root node's local transform, so child
-                    // geometry coordinates are always relative to the NIF root node.
-                    const auto world = depth == 0 ? RigidTransform{} : Compose(parentWorld, local);
-                    if (!IsValidTransform(world)) return;
-                    const auto childCount = node.Get<std::uint32_t>();
-                    if (!node.ok || childCount > 4096) return;
-                    for (std::uint32_t c = 0; c < childCount; ++c) {
-                        const auto childId = node.Get<std::int32_t>();
-                        if (!node.ok) return;
-                        if (childId >= 0) self(self, static_cast<std::uint32_t>(childId), world, depth + 1);
-                    }
-                }
-            };
-
-            for (const auto root : parsed->roots) walk(walk, root, RigidTransform{}, 0);
-            // Catch any BSGeometry sitting under an unrecognized NiNode subclass.
-            for (std::uint32_t id = 0; id < blockCount; ++id) {
-                if (!visited[id] && parsed->BlockType(id) == "BSGeometry") {
-                    GroundGeometryPart part{};
-                    if (ParseGeometryBlock(parsed->blocks[id], RigidTransform{}, part)) parts.push_back(std::move(part));
+        auto walk = [&](auto& self, std::uint32_t id, const RigidTransform& parentWorld, int depth) -> void {
+            if (id >= blockCount || visited[id] || depth > 64) return;
+            visited[id] = 1;
+            const auto type = parsed->BlockType(id);
+            if (type == "BSGeometry") {
+                GroundGeometryPart part{};
+                if (ParseGeometryBlock(parsed->blocks[id], parentWorld, part)) parts.push_back(std::move(part));
+                return;
+            }
+            if (Detail::IsNiNodeType(type)) {
+                BinaryReader node{ parsed->blocks[id] };
+                RigidTransform local{};
+                if (!Detail::ReadAVObjectHeader(node, &local)) return;
+                // Clone3D attachment replaces the root node's local transform, so child
+                // geometry coordinates are always relative to the NIF root node.
+                const auto world = depth == 0 ? RigidTransform{} : Compose(parentWorld, local);
+                if (!IsValidTransform(world)) return;
+                const auto childCount = node.Get<std::uint32_t>();
+                if (!node.ok || childCount > 4096) return;
+                for (std::uint32_t c = 0; c < childCount; ++c) {
+                    const auto childId = node.Get<std::int32_t>();
+                    if (!node.ok) return;
+                    if (childId >= 0) self(self, static_cast<std::uint32_t>(childId), world, depth + 1);
                 }
             }
-            return parts;
-        } catch (...) {
-            return {};
+        };
+
+        for (const auto root : parsed->roots) walk(walk, root, RigidTransform{}, 0);
+        // Catch any BSGeometry sitting under an unrecognized NiNode subclass.
+        for (std::uint32_t id = 0; id < blockCount; ++id) {
+            if (!visited[id] && parsed->BlockType(id) == "BSGeometry") {
+                GroundGeometryPart part{};
+                if (ParseGeometryBlock(parsed->blocks[id], RigidTransform{}, part)) parts.push_back(std::move(part));
+            }
         }
+        return parts;
     }
 
-    std::vector<std::array<float, 3>> ReadMeshVertices(std::span<const std::uint8_t> mesh) noexcept
+    std::vector<std::array<float, 3>> ReadMeshVertices(std::span<const std::uint8_t> mesh)
     {
-        try {
-            const auto buf = Detail::ParseMeshHeader(mesh);
-            if (!buf) return {};
-            std::vector<std::array<float, 3>> out;
-            out.reserve(buf->count);
-            for (std::uint32_t i = 0; i < buf->count; ++i) {
-                std::int16_t xyz[3]{};
-                std::memcpy(xyz, buf->rawVerts.data() + std::size_t(i) * 6, 6);
-                out.push_back({ float(xyz[0]) * buf->scale, float(xyz[1]) * buf->scale, float(xyz[2]) * buf->scale });
-            }
-            return out;
-        } catch (...) {
-            return {};
+        const auto buf = Detail::ParseMeshHeader(mesh);
+        if (!buf) return {};
+        std::vector<std::array<float, 3>> out;
+        out.reserve(buf->count);
+        for (std::uint32_t i = 0; i < buf->count; ++i) {
+            std::int16_t xyz[3]{};
+            std::memcpy(xyz, buf->rawVerts.data() + std::size_t(i) * 6, 6);
+            out.push_back({ float(xyz[0]) * buf->scale, float(xyz[1]) * buf->scale, float(xyz[2]) * buf->scale });
         }
+        return out;
     }
 
     std::vector<std::vector<std::array<float, 3>>> LoadGroundPartVertices(
         std::span<const GroundGeometryPart> parts,
-        const MeshBytesLoader& loadMesh) noexcept
+        const MeshBytesLoader& loadMesh)
     {
         std::vector<std::vector<std::array<float, 3>>> out;
         if (parts.empty() || !loadMesh) return out;
-        try {
-            out.resize(parts.size());
-            for (std::size_t pi = 0; pi < parts.size(); ++pi) {
-                const auto& part = parts[pi];
-                if (part.lod0MeshPath.empty()) continue;
-                const auto bytes = loadMesh(part.lod0MeshPath);
-                if (bytes.empty()) continue;
-                const auto buf = Detail::ParseMeshHeader(bytes);
-                if (!buf) continue;
-                RigidTransform xf{ part.rotation, part.translation, part.scale };
-                if (!IsValidTransform(xf)) continue;
-                xf.s *= buf->scale;
-                if (!std::isfinite(xf.s)) continue;
-                auto& dst = out[pi];
-                dst.reserve(buf->count);
-                const auto* raw = buf->rawVerts.data();
-                for (std::uint32_t i = 0; i < buf->count; ++i) {
-                    std::int16_t xyz[3]{};
-                    std::memcpy(xyz, raw + std::size_t(i) * 6, 6);
-                    const auto p = ApplyTransform(xf, float(xyz[0]), float(xyz[1]), float(xyz[2]));
-                    if (IsFinite3(p)) dst.push_back(p);
-                }
+        out.resize(parts.size());
+        for (std::size_t pi = 0; pi < parts.size(); ++pi) {
+            const auto& part = parts[pi];
+            if (part.lod0MeshPath.empty()) continue;
+            const auto bytes = loadMesh(part.lod0MeshPath);
+            if (bytes.empty()) continue;
+            const auto buf = Detail::ParseMeshHeader(bytes);
+            if (!buf) continue;
+            RigidTransform xf{ part.rotation, part.translation, part.scale };
+            if (!IsValidTransform(xf)) continue;
+            xf.s *= buf->scale;
+            if (!std::isfinite(xf.s)) continue;
+            auto& dst = out[pi];
+            dst.reserve(buf->count);
+            const auto* raw = buf->rawVerts.data();
+            for (std::uint32_t i = 0; i < buf->count; ++i) {
+                std::int16_t xyz[3]{};
+                std::memcpy(xyz, raw + std::size_t(i) * 6, 6);
+                const auto p = ApplyTransform(xf, float(xyz[0]), float(xyz[1]), float(xyz[2]));
+                if (IsFinite3(p)) dst.push_back(p);
             }
-        } catch (...) {
-            out.clear();
         }
         return out;
     }
@@ -378,10 +366,9 @@ namespace SuitProtocol::Grip
     std::optional<HelmetProfile> MeasureHelmetProfileFromVertices(
         std::span<const GroundGeometryPart> parts,
         std::span<const std::vector<std::array<float, 3>>> partVertices,
-        const HelmetModelFit* fit) noexcept
+        const HelmetModelFit* fit)
     {
-        try {
-            if (parts.empty()) return std::nullopt;
+        if (parts.empty()) return std::nullopt;
 
             RigidTransform fitXf{};
             const bool hasFit = fit != nullptr;
@@ -630,14 +617,11 @@ namespace SuitProtocol::Grip
             }
 
             return MeasureBoundsFromParts(parts, fit);
-        } catch (...) {
-            return std::nullopt;
-        }
     }
 
     std::optional<HelmetProfile> MeasureHelmetProfileFromParts(std::span<const GroundGeometryPart> parts,
                                                                const HelmetModelFit* fit,
-                                                               const MeshBytesLoader& loadMesh) noexcept
+                                                               const MeshBytesLoader& loadMesh)
     {
         if (parts.empty()) return std::nullopt;
         const auto partVerts = loadMesh ? LoadGroundPartVertices(parts, loadMesh) : std::vector<std::vector<std::array<float, 3>>>{};
@@ -646,7 +630,7 @@ namespace SuitProtocol::Grip
 
     std::optional<HelmetProfile> MeasureHelmetProfile(std::span<const std::uint8_t> nif,
                                                       const HelmetModelFit* fit,
-                                                      const MeshBytesLoader& loadMesh) noexcept
+                                                      const MeshBytesLoader& loadMesh)
     {
         const auto parts = ParseGroundNifGeometry(nif);
         return MeasureHelmetProfileFromParts(parts, fit, loadMesh);
