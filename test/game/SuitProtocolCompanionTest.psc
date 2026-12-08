@@ -32,3 +32,20 @@ bool Function Bind() Global
     endif
     return false
 EndFunction
+
+; Resolve the winning loaded form without equipping or inspecting its models.
+Function ResolveHelmet(string pluginName, int localId) Global
+    Armor helmet = Game.GetFormFromFile(localId, pluginName) as Armor
+    if helmet
+        Debug.Trace("[SuitColdEquip] plugin=" + pluginName + " local=" + localId + " armor=" + helmet.GetFormID())
+    endif
+EndFunction
+
+; Issue both operations in one VM invocation so the harness round trip cannot warm the fit.
+Function EquipAndRequestHelmet(string pluginName, int localId) Global
+    Armor helmet = Game.GetFormFromFile(localId, pluginName) as Armor
+    if helmet
+        Game.GetPlayer().EquipItem(helmet, false, true)
+        SuitProtocolNative.RequestState(true, 1, false)
+    endif
+EndFunction

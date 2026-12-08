@@ -65,6 +65,21 @@ To recheck a retained full benchmark, run `python tools/Summarize-Performance.py
 
 The runner also checks the startup-to-first-reset log against the transition limits. It requires the one-time `initializeRuntime` zone and checks its separate 25 ms ceiling. The Ground Crew case has a 100 ms worker-latency target for that specific vanilla asset. While it runs, the frame drain keeps the existing placement until the completed correction can be applied between scenes and handoffs.
 
+### Cold first equip
+
+Start a fresh private automatic companion fixture with the exact candidate DLL and data directory. For the heavy installed case, pass `-HelmetMod 'Kellic - Bounty Hunter Veteran Outfit (Star Wars)' -HelmetPlugin Kellic.esm` to the fixture launcher. It enables the existing assets in the disposable profile and records their hashes. From the repository root, run each case once per game process.
+
+```powershell
+pwsh -NoProfile -File test/game/Run-ColdHelmetEquip.ps1 -Variant baseline -CaseName kellic
+pwsh -NoProfile -File test/game/Run-ColdHelmetEquip.ps1 -Variant baseline -CaseName ground-crew
+```
+
+Repeat with fresh processes and `-Variant candidate`. Use the same save, case files, installed asset versions and camera. Each case resolves the live armor form and rejects previous use of the target asset in that process. A single profiler window runs from just before the inventory equip through fit publication and a completed player equip scene. The report records game-thread tick time, synchronous scene callbacks, and elapsed time until the fit is ready. The OS file cache can be warm on later launches. Baseline runs retain legitimate overruns. A candidate must stay strictly below the configured cold-equip ceiling.
+
+Use a fresh game process and add `-ImmediateRequest` to the same case on both DLLs to test an animation requested at the moment of inventory equip. The candidate must record the request before the fit is ready and start the fitted scene after publication. The comparison reports these runs separately.
+
+To compare matched repetitions, pass the completed scenario JSON files to `python tools/Compare-ColdHelmetEquip.py --before <baseline-files> --after <candidate-files> --output <comparison.json>`. The comparison checks DLL identities, distinct processes, seed, helmet assets, fit, budget and run counts. Its exit status also checks every candidate timing window.
+
 ## Ships, cockpits and airlocks
 
 The airlock fixture reads the vanilla chamber and door states. Historical cockpit and recovery fault-injection scenarios below describe the pre-`84da1bd` build. Those scenarios require requalification against the current native interfaces before they can serve as release checks.
