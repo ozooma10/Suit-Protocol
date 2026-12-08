@@ -70,6 +70,7 @@ namespace SuitProtocol
         std::uint64_t RegisterSceneEventCallback(OSF::API::OSFSceneEventCallback callback, void* context, std::int32_t sceneFilter,
             std::int32_t eventMask);
         std::int32_t StartTransition(const Request& request) override;
+        bool TransitionAppearanceReady(const Request& request) override;
         std::int32_t StartHelmetHold() override;
         void StopTransition(std::int32_t handle) override;
         float SceneSpeed(std::int32_t handle) const override;
@@ -97,6 +98,7 @@ namespace SuitProtocol
             m_equippedProfile = nullptr;
             m_equippedModelFit.reset();
             m_waitingForModelFit = false;
+            m_appearanceWaitUntil.reset();
             m_stowFitChanged = false;
             m_equippedModelFitDisabled = false;
             m_frameRoot.reset();
@@ -120,6 +122,7 @@ namespace SuitProtocol
         bool EquippedHelmetCarriable() const;
         bool StudioHipAvailable() const { return m_settings.helmetProxyEnabled; }
         const HelmetModelFit* StudioCurrentFit() const { return ResolveEquippedModelFit(); }
+        bool StudioFitPending() const { return m_waitingForModelFit; }
         void RefreshStudioAlignment();
 
         // Worn-helmet presentation through vanilla's own hide values.
@@ -239,6 +242,7 @@ namespace SuitProtocol
         mutable bool m_equippedIntegratedSuit{}; // The worn spacesuit body is also the helmet.
         mutable std::optional<const HelmetModelFit*> m_equippedModelFit;
         mutable bool m_waitingForModelFit{};
+        std::optional<std::chrono::steady_clock::time_point> m_appearanceWaitUntil;
         mutable bool m_stowFitChanged{};
         mutable std::uint64_t m_completedFits{};
         mutable HelmetModelFit m_authoredModelFit{};

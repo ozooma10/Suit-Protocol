@@ -2,7 +2,7 @@
 #include "Core/GripMotion.h"
 #include "Core/HelmetBoundsGrip.h"
 #include "Core/RuntimeHelmetFit.h"
-#include "Core/DeferredHelmetFit.h"
+#include "Core/DeferredHelmetAssets.h"
 #include "Core/ModelPath.h"
 #include "Integration/OSFClipPose.h"
 #include "Integration/HelmetModelSelection.h"
@@ -12,6 +12,7 @@
 #include "Util/FrameProfiler.h"
 #include <atomic>
 #include <bit>
+#include <deque>
 #include <numbers>
 #include <unordered_map>
 #include <unordered_set>
@@ -52,19 +53,39 @@ namespace SuitProtocol::Grip
         {
             std::string ground;
             std::vector<GroundGeometryPart> parts;
-            std::shared_ptr<const GroundPartVertices> partVertices;
+            GroundPartVertices partVertices;
         };
         constexpr std::size_t kMaxGroundAssets = 4;
-        std::vector<CachedGroundAsset> g_groundCache;
-        std::unordered_set<std::string> g_missingGrounds;
         std::unordered_map<std::string, std::optional<HelmetProfile>> g_profileCache;
         std::unordered_map<std::string, std::optional<HelmetModelFit>> g_runtimeFitCache;
-        // SFSE plugins are process-lifetime. Keep the future alive through DLL
-        // shutdown so the Windows loader lock is never held while joining it.
-        DeferredHelmetFit& FitWorker()
+        struct AssetRequest
         {
-            static auto* worker = new DeferredHelmetFit;
-            return *worker;
+            std::string key, ground;
+            std::vector<std::string> worn; // Nonempty only when computing a runtime fit.
+            std::optional<HelmetModelFit> transform; // Only rotation and translation are used.
+            std::chrono::steady_clock::time_point queuedAt{std::chrono::steady_clock::now()};
+        };
+        struct AssetResult
+        {
+            std::optional<RuntimeFitResult> solved;
+            std::optional<HelmetProfile> profile;
+            double workerMs{}, elapsedMs{};
+        };
+        // These caches and the worker can outlive world references. The worker
+        // only holds asset names, byte buffers and math results. Joining it at
+        // DLL process detach would wait for the game thread under loader lock.
+        struct AssetPipeline
+        {
+            DeferredHelmetAssets<AssetResult> worker;
+            std::vector<CachedGroundAsset> groundCache; // Accessed by the single worker only.
+            std::unordered_set<std::string> missingGrounds;
+            std::optional<AssetRequest> active; // Frame thread owns request queue and result caches.
+            std::deque<AssetRequest> queued;
+        };
+        AssetPipeline& Pipeline()
+        {
+            static auto* pipeline = new AssetPipeline;
+            return *pipeline;
         }
         std::uint64_t g_completedFits{};
         std::unordered_set<std::string> g_loggedAutoSized;
@@ -77,6 +98,8 @@ namespace SuitProtocol::Grip
             CarriedAlignment startingAlignment;
         };
         StudioState g_studio;
+        std::optional<StudioState> g_preparingStudio;
+        std::uint64_t g_studioPreparationID{};
         std::uint64_t g_fitRevision{};
         std::optional<StudioState> g_nextRemoval;
         bool IsValidMeshPath(const std::string& p)
@@ -186,19 +209,56 @@ namespace SuitProtocol::Grip
                 if (it->alignment && it->ground == identity.ground && it->meshes == identity.meshes) return it->alignment;
             return {};
         }
-        std::vector<std::uint8_t> ReadResourceBytes(std::string_view relative)
+        // BSResourceNiBinaryStream is opened, read and closed only on the game
+        // thread. A large loose or archived asset cannot monopolize one tick
+        // through a long sequence of reads or a full-file zero initialization.
+        class FrameResourceReader
         {
-            if (relative.empty()) return {};
-            std::string preferred;
-            preferred.reserve(relative.size());
-            for (char c : relative) preferred.push_back(c == '/' ? '\\' : c);
-            RE::BSResourceNiBinaryStream stream(preferred);
-            const auto size = stream.Good() ? stream.GetSize() : 0;
-            if (!size || size > 32 * 1024 * 1024) return {};
-            std::vector<std::uint8_t> bytes(size);
-            if (stream.DoRead(bytes.data(), size) != size) return {};
-            return bytes;
-        }
+        public:
+            using Bytes = std::vector<std::uint8_t>;
+            std::optional<Bytes> Read(const std::string& path)
+            {
+                FrameProfiler::Scope scope{ PerfZone::GroundGeometryLoad };
+                const auto deadline = std::chrono::steady_clock::now() + std::chrono::microseconds{450};
+                if (!m_stream) {
+                    if (path.empty()) return Bytes{};
+                    std::string preferred = path;
+                    std::ranges::replace(preferred, '/', '\\');
+                    m_stream = std::make_unique<RE::BSResourceNiBinaryStream>(preferred);
+                    m_size = m_stream->Good() ? m_stream->GetSize() : 0;
+                    if (!m_size || m_size > 32 * 1024 * 1024) {
+                        Reset();
+                        return Bytes{};
+                    }
+                    m_bytes.reserve(m_size);
+                    if (std::chrono::steady_clock::now() >= deadline) return {};
+                }
+                for (unsigned chunk = 0; chunk < 4; ++chunk) {
+                    const auto offset = m_bytes.size();
+                    const auto count = std::min<std::size_t>(m_size - offset, 128 * 1024);
+                    m_bytes.resize(offset + count);
+                    if (m_stream->DoRead(m_bytes.data() + offset, count) != count) {
+                        Reset();
+                        return Bytes{};
+                    }
+                    if (m_bytes.size() == m_size) {
+                        m_stream.reset();
+                        return std::exchange(m_bytes, {});
+                    }
+                    if (std::chrono::steady_clock::now() >= deadline) break;
+                }
+                return {};
+            }
+            void Reset()
+            {
+                m_stream.reset();
+                Bytes{}.swap(m_bytes);
+            }
+        private:
+            std::unique_ptr<RE::BSResourceNiBinaryStream> m_stream;
+            Bytes m_bytes;
+            std::size_t m_size{};
+        };
         std::string ParametricCacheKey(const std::string& ground, const HelmetModelFit* fit)
         {
             std::string key = ground;
@@ -214,47 +274,79 @@ namespace SuitProtocol::Grip
             }
             return key;
         }
-        const CachedGroundAsset* CachedGround(const std::string& ground)
+        const CachedGroundAsset* WorkerGround(const std::string& ground, const MeshBytesLoader& load)
         {
-            if (!IsValidMeshPath(ground) || IsSuitContainerModel(ground)) return nullptr;
-            if (const auto it = std::ranges::find(g_groundCache, ground, &CachedGroundAsset::ground); it != g_groundCache.end()) {
-                if (it != g_groundCache.begin()) std::rotate(g_groundCache.begin(), it, it + 1);
-                return &g_groundCache.front();
+            auto& cache = Pipeline().groundCache;
+            auto& missing = Pipeline().missingGrounds;
+            if (const auto it = std::ranges::find(cache, ground, &CachedGroundAsset::ground); it != cache.end()) {
+                if (it != cache.begin()) std::rotate(cache.begin(), it, it + 1);
+                return &cache.front();
             }
-            if (g_missingGrounds.contains(ground)) return nullptr;
-            FrameProfiler::Scope scope{ PerfZone::GroundGeometryLoad };
+            if (missing.contains(ground)) return nullptr;
             CachedGroundAsset asset{};
             asset.ground = ground;
-            const auto nif = ReadResourceBytes("meshes/" + ground);
+            const auto nif = load("meshes/" + ground);
             if (!nif.empty()) {
                 asset.parts = ParseGroundNifGeometry(nif);
-                if (!asset.parts.empty()) {
-                    asset.partVertices = std::make_shared<const GroundPartVertices>(LoadGroundPartVertices(
-                        asset.parts, [](const std::string& path) { return ReadResourceBytes(path); }));
-                }
+                if (!asset.parts.empty()) asset.partVertices = LoadGroundPartVertices(asset.parts, load);
             }
             if (asset.parts.empty()) {
-                if (g_missingGrounds.size() >= 256) g_missingGrounds.clear();
-                g_missingGrounds.insert(ground);
+                if (missing.size() >= 256) missing.clear();
+                missing.insert(ground);
                 return nullptr;
             }
-            if (g_groundCache.size() >= kMaxGroundAssets) g_groundCache.pop_back();
-            g_groundCache.insert(g_groundCache.begin(), std::move(asset));
-            return &g_groundCache.front();
+            if (cache.size() >= kMaxGroundAssets) cache.pop_back();
+            cache.insert(cache.begin(), std::move(asset));
+            return &cache.front();
         }
-        const HelmetProfile* CachedHelmetProfile(const std::string& ground, const HelmetModelFit* fit)
+        AssetResult ComputeAsset(const AssetRequest& request, const MeshBytesLoader& load)
+        {
+            using Clock = std::chrono::steady_clock;
+            const auto start = Clock::now();
+            Clock::duration resourceWait{};
+            const MeshBytesLoader timedLoader = [&](const std::string& path) {
+                const auto begin = Clock::now();
+                auto bytes = load(path);
+                resourceWait += Clock::now() - begin;
+                return bytes;
+            };
+            AssetResult result;
+            if (const auto* ground = WorkerGround(request.ground, timedLoader)) {
+                if (!request.worn.empty()) {
+                    result.solved = SolveRuntimeHelmetFitFromVertices(ground->partVertices, request.worn, timedLoader);
+                }
+                const auto* transform = result.solved ? &result.solved->fit :
+                    (request.transform ? &*request.transform : nullptr);
+                if (request.worn.empty() || result.solved)
+                    result.profile = MeasureHelmetProfileFromVertices(ground->parts, ground->partVertices, transform);
+            }
+            const auto elapsed = Clock::now() - start;
+            result.workerMs = std::chrono::duration<double, std::milli>(elapsed - resourceWait).count();
+            result.elapsedMs = std::chrono::duration<double, std::milli>(elapsed).count();
+            return result;
+        }
+        void QueueAsset(AssetRequest request)
+        {
+            auto& pipeline = Pipeline();
+            if (pipeline.active && pipeline.active->key == request.key) return;
+            if (pipeline.queued.size() < 16 && std::ranges::find(pipeline.queued, request.key, &AssetRequest::key) == pipeline.queued.end())
+                pipeline.queued.push_back(std::move(request));
+            // A saturated queue completes other requests first. Its completion
+            // revision wakes pending actors so they can try admission again.
+        }
+        const HelmetProfile* CachedHelmetProfile(const std::string& ground, const HelmetModelFit* fit, bool* pending = nullptr)
         {
             if (!IsValidMeshPath(ground) || IsSuitContainerModel(ground)) return nullptr;
             const auto key = ParametricCacheKey(ground, fit);
             if (const auto it = g_profileCache.find(key); it != g_profileCache.end())
                 return it->second ? &*it->second : nullptr;
-            std::optional<HelmetProfile> result;
-            if (const auto* asset = CachedGround(ground)) {
-                result = MeasureHelmetProfileFromVertices(asset->parts, *asset->partVertices, fit);
-            }
-            if (g_profileCache.size() >= 256) g_profileCache.clear();
-            const auto [it, _] = g_profileCache.emplace(key, std::move(result));
-            return it->second ? &*it->second : nullptr;
+            AssetRequest request{ .key = key, .ground = ground };
+            // Catalog and Studio string_views are game-thread data. Transfer
+            // only the numerical transform consumed by profile measurement.
+            if (fit) request.transform = HelmetModelFit{ {}, {}, {}, fit->rotation, fit->translation };
+            QueueAsset(std::move(request));
+            if (pending) *pending = true;
+            return nullptr;
         }
         std::optional<Adjustment> EstimateFromGroundModel(const std::string& ground, const HelmetModelFit* fit)
         {
@@ -561,14 +653,62 @@ namespace SuitProtocol::Grip
 
     void CollectRuntimeFit()
     {
-        auto finished = FitWorker().Poll();
-        if (!finished) return;
-        if (finished->error) REX::WARN("[HelmetFit] geometric worker failed for '{}'", finished->key);
-        REX::INFO("[HelmetFit] geometric worker '{}' {:.3f} ms, matched={}", finished->key, finished->workerMs,
-            finished->fit.has_value());
-        if (g_runtimeFitCache.size() >= 256) g_runtimeFitCache.clear();
-        g_runtimeFitCache.emplace(std::move(finished->key), finished->fit ? std::optional{finished->fit->fit} : std::nullopt);
-        ++g_completedFits;
+        auto& pipeline = Pipeline();
+        if (!pipeline.active && pipeline.queued.empty()) return;
+        FrameProfiler::Scope frameWork{ PerfZone::RuntimeFitSolve };
+        if (pipeline.active) {
+            // Stream destruction also belongs on the frame thread. Process-lifetime
+            // storage avoids running engine code after the resource system exits.
+            static auto* reader = new FrameResourceReader;
+            std::optional<AssetResult> result;
+            try {
+                result = pipeline.worker.Poll([&](const std::string& path) { return reader->Read(path); });
+            } catch (const std::exception& e) {
+                reader->Reset();
+                REX::WARN("[HelmetFit] asset worker failed for '{}': {}", pipeline.active->ground, e.what());
+                result.emplace();
+            }
+            if (!result) return;
+            const auto& request = *pipeline.active;
+            if (g_profileCache.size() >= 256) g_profileCache.clear();
+            if (request.worn.empty()) {
+                g_profileCache.insert_or_assign(request.key, result->profile);
+            } else {
+                const auto& solved = result->solved;
+                const auto readyMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - request.queuedAt).count();
+                REX::INFO("[HelmetFit] geometric worker '{}' {:.3f} ms, matched={}, elapsed={:.3f} ms, ready={:.3f} ms",
+                    request.key, result->workerMs, solved.has_value(), result->elapsedMs, readyMs);
+                if (solved) {
+                    REX::INFO("[HelmetFit] {} '{}' <-> '{}' (err={:.2f}mm, rev={:.0f}%, verts={})",
+                        solved->fit.id, request.ground, solved->matchedWorn, solved->residualMm,
+                        solved->reverseCoverage * 100.0F, solved->rigidVertices);
+                    g_profileCache.insert_or_assign(ParametricCacheKey(request.ground, &solved->fit), result->profile);
+                }
+                if (g_runtimeFitCache.size() >= 256) g_runtimeFitCache.clear();
+                g_runtimeFitCache.insert_or_assign(request.key, solved ? std::optional{solved->fit} : std::nullopt);
+            }
+            pipeline.active.reset();
+            ++g_completedFits;
+        }
+        if (pipeline.queued.empty()) return;
+        // Drop redundant profile requests if a coupled fit job supplied that
+        // exact transform while the request waited for its turn.
+        const auto& request = pipeline.queued.front();
+        if (request.worn.empty() && g_profileCache.contains(request.key)) {
+            pipeline.queued.pop_front();
+            return;
+        }
+        static auto retryAt = std::chrono::steady_clock::time_point::min();
+        if (std::chrono::steady_clock::now() < retryAt) return;
+        try {
+            if (pipeline.worker.Start([request](const MeshBytesLoader& load) { return ComputeAsset(request, load); })) {
+                pipeline.active.emplace(std::move(pipeline.queued.front()));
+                pipeline.queued.pop_front();
+            }
+        } catch (const std::system_error& e) {
+            retryAt = std::chrono::steady_clock::now() + std::chrono::seconds{1};
+            REX::WARN("[HelmetFit] could not start asset worker for '{}': {}", request.ground, e.what());
+        }
     }
 
     std::optional<HelmetModelFit> RuntimeHelmetFit(std::string_view ground, std::span<const std::string> wornPaths, bool& pending)
@@ -585,6 +725,7 @@ namespace SuitProtocol::Grip
         if (normWorn.empty()) return {};
         std::ranges::sort(normWorn);
         normWorn.erase(std::unique(normWorn.begin(), normWorn.end()), normWorn.end());
+        if (normWorn.size() > 64) return {};
 
         std::string key = normGround;
         for (const auto& w : normWorn) {
@@ -592,38 +733,18 @@ namespace SuitProtocol::Grip
             key += w;
         }
         if (const auto it = g_runtimeFitCache.find(key); it != g_runtimeFitCache.end()) return it->second;
-        if (FitWorker().Busy()) {
-            pending = true;
-            return {};
-        }
-
-        std::optional<HelmetModelFit> result;
-        if (const auto* asset = CachedGround(normGround)) {
-            FrameProfiler::Scope scope{ PerfZone::RuntimeFitSolve };
-            GeometricHelmetFitJob geometric;
-            if (auto solved = PrepareRuntimeHelmetFit(asset->partVertices, normWorn,
-                    [](const std::string& path) { return ReadResourceBytes(path); }, geometric)) {
-                const auto& r = solved->fit.rotation;
-                const double cosA = std::clamp((double(r[0]) + r[4] + r[8] - 1.0) * 0.5, -1.0, 1.0);
-                const double deg = std::acos(cosA) * (180.0 / std::numbers::pi);
-                REX::INFO("[HelmetFit] {} '{}' <-> '{}' (err={:.2f}mm, rev={:.0f}%, verts={}) T=({:+.1f}, {:+.1f}, {:+.1f})mm rot={:.2f}deg",
-                    solved->fit.id, normGround, solved->matchedWorn, solved->residualMm,
-                    solved->reverseCoverage * 100.0F, solved->rigidVertices,
-                    solved->fit.translation[0] * 1000.0F, solved->fit.translation[1] * 1000.0F,
-                    solved->fit.translation[2] * 1000.0F, deg);
-                result = solved->fit;
-            } else if (geometric) {
-                try {
-                    pending = FitWorker().Start(key, std::move(geometric));
-                    if (pending) return {};
-                } catch (const std::system_error& e) {
-                    REX::WARN("[HelmetFit] could not start geometric fit for '{}': {}", key, e.what());
-                }
-            }
-        }
-        if (g_runtimeFitCache.size() >= 256) g_runtimeFitCache.clear();
-        g_runtimeFitCache.emplace(std::move(key), result);
-        return result;
+        // Prepare the translation-only fallback before the potentially longer
+        // worn solve. A scene keeps the transform it selected at its start.
+        (void)CachedHelmetProfile(normGround, nullptr);
+        QueueAsset({ .key = std::move(key), .ground = normGround, .worn = std::move(normWorn) });
+        pending = true;
+        return {};
+    }
+    bool ProfilePending(std::string_view ground, const HelmetModelFit* fit)
+    {
+        bool pending = false;
+        (void)CachedHelmetProfile(NormalizeModelPath(ground), fit, &pending);
+        return pending;
     }
     std::optional<HelmetModelFit> AutoCenterFit(std::string_view ground)
     {
@@ -653,6 +774,7 @@ namespace SuitProtocol::Grip
         g_hasBindings.store(false, std::memory_order_release);
         g_bindings.store(nullptr);
         g_studio = {};
+        g_preparingStudio.reset();
         ++g_fitRevision;
         g_nextRemoval.reset();
     }
@@ -745,6 +867,7 @@ namespace SuitProtocol::Grip
                 }
                 const bool hadDraft = g_studio.form != 0;
                 g_studio = {};
+                g_preparingStudio.reset();
                 if (hadDraft) {
                     ++g_fitRevision;
                     runtime->RefreshStudioAlignment();
@@ -756,14 +879,34 @@ namespace SuitProtocol::Grip
             if (!armor) throw std::runtime_error("Equip a helmet first.");
             auto identity = Identify(a, armor);
             if (identity.meshes.empty()) throw std::runtime_error("No third-person worn mesh on this helmet.");
-            if (op == "begin" || op == "reload") {
-                g_studio = {};
-                ++g_fitRevision;
-                if (op == "reload") ReadOverrides();
-                auto e = Resolve(std::move(identity), armor, runtime->StudioCurrentFit(), true);
+            if (op == "begin" || op == "reload" || op == "resumeBegin") {
+                if (op == "resumeBegin") {
+                    if (!g_preparingStudio || j.at("preparation").get<std::uint64_t>() != g_studioPreparationID ||
+                        g_preparingStudio->form != armor->formID || g_preparingStudio->cell != room->formID ||
+                        g_preparingStudio->selected.female != identity.female || g_preparingStudio->selected.ground != identity.ground ||
+                        g_preparingStudio->selected.meshes != identity.meshes)
+                        throw std::runtime_error("Equipment or preview changed. Start a fresh preview.");
+                    op = "begin";
+                } else {
+                    g_preparingStudio.reset();
+                    ++g_studioPreparationID;
+                    g_studio = {};
+                    ++g_fitRevision;
+                    if (op == "reload") ReadOverrides();
+                }
+                const auto* fit = runtime->StudioCurrentFit();
+                if (runtime->StudioFitPending() || ProfilePending(identity.ground, fit)) {
+                    if (!g_preparingStudio) g_preparingStudio.emplace(StudioState{ armor->formID, std::move(identity), room->formID, {} });
+                    const Json pending = { { "error", "Helmet measurements are loading. Inspect the helmet again." },
+                        { "preparation", g_studioPreparationID } };
+                    reply(pending.dump().c_str(), context);
+                    return;
+                }
+                g_preparingStudio.reset();
+                auto e = Resolve(std::move(identity), armor, fit, true);
                 if (e.preset.empty()) e.preset = "constellation-v1";
-                Publish(kPlayerFormID, e, runtime->StudioCurrentFit());
-                const auto starting = CarriedAlignment::FromFit(runtime->StudioCurrentFit());
+                Publish(kPlayerFormID, e, fit);
+                const auto starting = CarriedAlignment::FromFit(fit);
                 g_studio = { armor->formID, std::move(e), room->formID, starting };
                 runtime->RefreshStudioAlignment();
             } else if (g_studio.form != armor->formID || g_studio.selected.female != identity.female ||

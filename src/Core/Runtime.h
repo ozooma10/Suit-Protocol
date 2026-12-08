@@ -19,6 +19,9 @@ namespace SuitProtocol
         virtual void SetHairFade(float target, float seconds) = 0;
 
         virtual std::int32_t CurrentActorScene() = 0;
+        // A pending animated transition can briefly wait for its first visible
+        // prop/hand placement. Instant state changes skip this hook.
+        virtual bool TransitionAppearanceReady(const Request&) { return true; }
         virtual std::int32_t StartTransition(const Request& request) = 0;
         virtual std::int32_t StartHelmetHold() = 0;
         virtual void StopTransition(std::int32_t handle) = 0;

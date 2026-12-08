@@ -715,6 +715,22 @@ namespace SuitProtocol
         }
     }
 
+    bool StarfieldRuntime::TransitionAppearanceReady(const Request& request)
+    {
+        // Airlock departures and exposed seals follow the normal safety clock.
+        // A prop already in hand keeps the placement selected for its handoff.
+        if (request.fromHelmetHold || !CanHideHelmet() ||
+            (IsSealed(request.target) && request.kind == RequestKind::Automatic)) return true;
+        (void)ResolveEquippedModelFit();
+        if (!m_waitingForModelFit) {
+            m_appearanceWaitUntil.reset();
+            return true;
+        }
+        const auto now = std::chrono::steady_clock::now();
+        if (!m_appearanceWaitUntil) m_appearanceWaitUntil = now + std::chrono::milliseconds{750};
+        return now >= *m_appearanceWaitUntil;
+    }
+
     std::int32_t StarfieldRuntime::StartTransition(const Request& request)
     {
         const bool equip = IsSealed(request.target);
@@ -965,10 +981,12 @@ namespace SuitProtocol
         if (!helmet || !npc) return nullptr;
         const bool female = npc->IsFemale();
         const auto revision = Grip::FitRevision(actor);
+        bool refreshStow = false;
         if (m_equippedModelFit && female == m_equippedModelFemale && m_fitRevision == revision) {
             // Keep the current hand placement through an authored scene/handoff.
             if (!m_waitingForModelFit || m_completedFits == Grip::CompletedFits() || m_sceneOwnership.Active() ||
                 m_stowHandoffPhase != StowHandoffPhase::Inactive) return *m_equippedModelFit;
+            refreshStow = m_proxyLocation == ProxyLocation::Stow;
         }
         m_waitingForModelFit = false;
         m_completedFits = Grip::CompletedFits();
@@ -1013,7 +1031,6 @@ namespace SuitProtocol
                 m_authoredModelFit = *runtimeFit;
                 fit = &m_authoredModelFit;
                 m_equippedModelFitVerified = true;
-                m_stowFitChanged = m_proxyLocation == ProxyLocation::Stow;
             } else if (auto centered = Grip::AutoCenterFit(ground)) {
                 m_authoredModelFit = *centered;
                 fit = &m_authoredModelFit;
@@ -1021,6 +1038,12 @@ namespace SuitProtocol
                     ground, fit->translation[0] * 1000.0F, fit->translation[1] * 1000.0F, fit->translation[2] * 1000.0F);
             }
         }
+        // Prewarm the parametric grip, hip and waist measurements together.
+        // Revision changes are consumed only between scenes and handoffs above.
+        // Also retry missing raw centering for helmets without eligible worn paths.
+        const bool profilePending = Grip::ProfilePending(ground, fit);
+        m_waitingForModelFit = m_waitingForModelFit || profilePending;
+        m_stowFitChanged = m_stowFitChanged || refreshStow;
         m_equippedModelFit = fit;
         return fit;
     }
