@@ -462,22 +462,22 @@ namespace SuitProtocol::Grip
             auto names = g_library.at("output").get<std::array<std::string, kOutputBones>>();
             std::array<const char*, kOutputBones> pointers{};
             for (size_t i = 0; i < names.size(); ++i) pointers[i] = names[i].c_str();
+            std::array<const char*, kEquipBones> equipPointers{};
+            equipPointers[0] = "L_Clavicle";
+            equipPointers[1] = "R_Clavicle";
+            for (size_t i = 0; i < names.size(); ++i) equipPointers[2 + i] = names[i].c_str();
             g_ready = fn && fn(kGripResource, pointers.data(), kOutputBones, SampleGrip);
             if (g_ready && g_library.contains("equipReference")) {
                 const bool lin =
-                    fn("OSF/SuitProtocol/Animations/helmet_held_to_head.af", pointers.data(), kEquipBones, SampleEquip<EquipClip::Lin>);
+                    fn("OSF/SuitProtocol/Animations/helmet_held_to_head.af", equipPointers.data(), kEquipBones, SampleEquip<EquipClip::Lin>);
                 const bool heller =
-                    fn("OSF/SuitProtocol/Animations/helmet_held_to_head_heller.af", pointers.data(), kEquipBones, SampleEquip<EquipClip::Heller>);
+                    fn("OSF/SuitProtocol/Animations/helmet_held_to_head_heller.af", equipPointers.data(), kEquipBones, SampleEquip<EquipClip::Heller>);
                 REX::INFO("[HelmetGrip] equip playback Lin={} Heller={}", lin, heller);
             }
             if (g_ready) {
-                std::array<const char*, kFirstPersonBones> fpPointers{};
-                fpPointers[0] = "L_Clavicle";
-                fpPointers[1] = "R_Clavicle";
-                for (size_t i = 0; i < names.size(); ++i) fpPointers[2 + i] = names[i].c_str();
-                const bool fpEquip = fn("OSF/SuitProtocol/Animations/helmet_1p_equip.af", fpPointers.data(),
+                const bool fpEquip = fn("OSF/SuitProtocol/Animations/helmet_1p_equip.af", equipPointers.data(),
                     kFirstPersonBones, SampleFirstPerson<true>);
-                const bool fpRemove = fn("OSF/SuitProtocol/Animations/helmet_1p_remove.af", fpPointers.data(),
+                const bool fpRemove = fn("OSF/SuitProtocol/Animations/helmet_1p_remove.af", equipPointers.data(),
                     kFirstPersonBones, SampleFirstPerson<false>);
                 REX::INFO("[HelmetGrip] first-person playback Equip={} Remove={}", fpEquip, fpRemove);
             }

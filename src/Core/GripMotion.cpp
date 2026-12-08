@@ -82,6 +82,12 @@ namespace SuitProtocol::Grip
             return { q, pivot + shift - q * pivot };
         }
         constexpr double kRadians = std::numbers::pi / 180;
+        // Prototype scapulohumeral shoulder relief for Lin 3P equip's +8 cm clearance apex (F24..F71).
+        // Mirrors refine_helmet_clearance.py's smoothstep envelope so endpoints and seated fit stay exact;
+        // once tuned in-game, bake these values back into refine_helmet_clearance.py and the shipped AFs.
+        constexpr double kLinApexClavicleLiftDeg = 12.0;
+        constexpr double kLinApexClavicleProtractDeg = 6.0;
+        constexpr double kLinApexElbowPoleDropDeg = 12.0;
         constexpr std::array<const char*, 5> kDigits{ "Thumb", "Index", "Middle", "Ring", "Pinky" };
         constexpr std::array<const char*, 2> kSides{ "leftHand", "rightHand" };
         double Smooth(double x)
@@ -137,7 +143,7 @@ namespace SuitProtocol::Grip
         {
             Pose upper, lower, wrist;
         };
-        Pose SolveArm(ArmPoses in, ArmPoses& out, Pose delta)
+        Pose SolveArm(ArmPoses in, ArmPoses& out, Pose delta, double poleRollRad = 0.0)
         {
             const auto shoulder = in.upper.p, elbow = in.lower.p;
             auto target = delta * in.wrist;
@@ -147,9 +153,27 @@ namespace SuitProtocol::Grip
             const double distance = std::clamp(Length(target.p - shoulder), std::abs(a - b) + 1.e-5, a + b - 1.e-5);
             target.p = shoulder + dir * distance;
             delta.p = target.p - delta.q * in.wrist.p;
-            const auto pole = Unit(Swing(old, dir) * ((elbow - shoulder) - old * Dot(elbow - shoulder, old)));
+            auto pole = Unit(Swing(old, dir) * ((elbow - shoulder) - old * Dot(elbow - shoulder, old)));
+            if (std::abs(poleRollRad) > 1.e-9) pole = Unit(Turn(dir, poleRollRad) * pole);
             const double travel = (a * a - b * b + distance * distance) / (2 * distance);
             const auto e = shoulder + dir * travel + pole * std::sqrt(std::max(0., a * a - travel * travel));
+            const auto oldU = Unit(elbow - shoulder), newU = Unit(e - shoulder);
+            const auto oldL = Unit(in.wrist.p - elbow), newL = Unit(target.p - e);
+            const Q swingU = Swing(oldU, newU);
+            if (std::abs(poleRollRad) > 1.e-9) {
+                // Keep the elbow hinge axis aligned with the new arm plane so forearm twist stays unchanged.
+                const Vec nOld = Cross(oldU, oldL), nNew = Cross(newU, newL);
+                if (Length(nOld) > 1.e-6 && Length(nNew) > 1.e-6) {
+                    const Vec nSw = swingU * Unit(nOld), nTgt = Unit(nNew);
+                    const double rollAngle = std::atan2(Dot(newU, Cross(nSw, nTgt)), std::clamp(Dot(nSw, nTgt), -1.0, 1.0));
+                    const Q upperStep = Normalized(Turn(newU, rollAngle) * swingU);
+                    out.upper = { Normalized(upperStep * in.upper.q), shoulder };
+                    const Q lowerPre = Normalized(upperStep * in.lower.q);
+                    out.lower = { Normalized(Swing(upperStep * oldL, newL) * lowerPre), e };
+                    out.wrist = target;
+                    return delta;
+                }
+            }
             out.upper = { Swing(elbow - shoulder, e - shoulder) * in.upper.q, shoulder };
             out.lower = { Swing(in.wrist.p - elbow, target.p - e) * in.lower.q, e };
             out.wrist = target;
@@ -327,6 +351,10 @@ namespace SuitProtocol::Grip
                 const double carry = family == EquipClip::Lin
                     ? Smooth((f - 28.0) / 12.0) * Smooth((82.0 - f) / 8.0)
                     : Smooth((f - 20.0) / 12.0) * Smooth((82.0 - f) / 8.0);
+                // Matches refine_helmet_clearance.py's smoothstep lift envelope (F24..F71) on Lin 3P equip.
+                const double apex = family == EquipClip::Lin
+                    ? Smooth((f - 24.0) / 18.0) * Smooth((71.0 - f) / 11.0)
+                    : 0.0;
                 frame.fingerWeight = carry;
                 for (size_t s = 0; s < 2; ++s) {
                     const auto& idx = sideIdx[s];
@@ -334,7 +362,7 @@ namespace SuitProtocol::Grip
                     Vec mm{};
                     if (keys) mm = Vec{ curves[i].At(f), curves[i + 1].At(f), curves[i + 2].At(f) } * (1.0 - carry);
                     const bool hasOffset = Length(mm) > 1.e-6;
-                    if (carry > 0 || hasOffset) {
+                    if (carry > 0 || hasOffset || apex > 0) {
                         frame.active[s] = true;
                         Pose baseWrist = w[idx.wrist];
                         if (hasOffset) baseWrist.p = baseWrist.p + w[headIdx].q * (mm * .001);
@@ -348,8 +376,22 @@ namespace SuitProtocol::Grip
                                 target.p = target.p + w[carrierIdx].q * Vec{ crownLateralDelta[s] * carry, 0.0, 0.0 };
                             }
                         }
+                        ArmPoses armIn{ w[idx.biceps], w[idx.forearm], w[idx.wrist] };
+                        double poleRollRad = 0.0;
+                        if (apex > 0) {
+                            const Q liftQ = Turn({ 0.0, -1.0, 0.0 }, kLinApexClavicleLiftDeg * apex * kRadians);
+                            const Q protractQ = Turn({ 0.0, 0.0, 1.0 }, (s ? 1.0 : -1.0) * kLinApexClavicleProtractDeg * apex * kRadians);
+                            const Q clavDeltaLocal = Normalized(liftQ * protractQ);
+                            frame.clavicles[s] = { clavDeltaLocal.w, clavDeltaLocal.x, clavDeltaLocal.y, clavDeltaLocal.z };
+                            const Pose newClav{ Normalized(w[idx.clavicle].q * clavDeltaLocal), w[idx.clavicle].p };
+                            out[idx.clavicle] = newClav;
+                            // Carry the arm rigidly with the shrugged clavicle so upper/lower bone lengths stay exact.
+                            const Pose clavWorldDelta = newClav * w[idx.clavicle].Inverse();
+                            armIn = { clavWorldDelta * w[idx.biceps], clavWorldDelta * w[idx.forearm], clavWorldDelta * w[idx.wrist] };
+                            poleRollRad = (s ? 1.0 : -1.0) * kLinApexElbowPoleDropDeg * apex * kRadians;
+                        }
                         ArmPoses armOut{};
-                        SolveArm({ w[idx.biceps], w[idx.forearm], w[idx.wrist] }, armOut, target * w[idx.wrist].Inverse());
+                        SolveArm(armIn, armOut, target * armIn.wrist.Inverse(), poleRollRad);
                         out[idx.biceps] = armOut.upper;
                         out[idx.forearm] = armOut.lower;
                         out[idx.wrist] = armOut.wrist;
@@ -367,15 +409,12 @@ namespace SuitProtocol::Grip
                         if (!hasOffset) {
                             for (size_t k = 0; k < 3; ++k) deltaRow[i + k] = { 1.0, 0.0, 0.0, 0.0 };
                         } else {
-                            // First-person playback performs its own crown-carry IK, so keep
-                            // equipFirstPersonDeltas offset-only (ramping smoothly by 1 - carry).
-                            std::array<Pose, 3> offsetPoses{ out[idx.biceps], out[idx.forearm], out[idx.wrist] };
-                            if (carry > 0) {
-                                ArmPoses offsetArm{};
-                                SolveArm({ w[idx.biceps], w[idx.forearm], w[idx.wrist] }, offsetArm,
-                                    { {}, w[headIdx].q * (mm * .001) });
-                                offsetPoses = { offsetArm.upper, offsetArm.lower, offsetArm.wrist };
-                            }
+                            // First-person playback performs its own crown-carry IK and uses its own 1P clavicle,
+                            // so keep equipFirstPersonDeltas offset-only from the un-shrugged base pose.
+                            ArmPoses offsetArm{};
+                            SolveArm({ w[idx.biceps], w[idx.forearm], w[idx.wrist] }, offsetArm,
+                                { {}, w[headIdx].q * (mm * .001) });
+                            const std::array<Pose, 3> offsetPoses{ offsetArm.upper, offsetArm.lower, offsetArm.wrist };
                             auto origParent = w[idx.clavicle];
                             auto offParent = w[idx.clavicle];
                             const std::array<size_t, 3> armIdx{ idx.biceps, idx.forearm, idx.wrist };
@@ -661,26 +700,34 @@ namespace SuitProtocol::Grip
         const auto i = static_cast<size_t>(f);
         const auto &a = poses[i], &b = poses[std::min(i + 1, poses.size() - 1)];
         const double t = f - i;
+        float* const* outSlots = slots + 2;
         for (size_t side = 0; side < 2; ++side) {
             if (!a.active[side] && !b.active[side]) continue;
             const auto first = side * 3;
-            if (!slots[first] || !slots[first + 1] || !slots[first + 2] || (side && !slots[kShellBone])) continue;
-            for (size_t j = first; j < first + 3; ++j) WriteRotation(slots[j], a.arms[j], b.arms[j], t);
+            if (!outSlots[first] || !outSlots[first + 1] || !outSlots[first + 2] || (side && !outSlots[kShellBone])) continue;
+            if (slots[side]) {
+                Q baseClav{};
+                if (ReadRotation(slots[side], baseClav)) {
+                    const Q clavDelta = MixRotation(GripQ(a.clavicles[side]), GripQ(b.clavicles[side]), t);
+                    if (std::abs(clavDelta.w) < 1.0 - 1.e-9) WriteQ(slots[side], Normalized(baseClav * clavDelta));
+                }
+            }
+            for (size_t j = first; j < first + 3; ++j) WriteRotation(outSlots[j], a.arms[j], b.arms[j], t);
             if (side) {
-                WriteRotation(slots[kShellBone], a.carrier.rotation, b.carrier.rotation, t);
+                WriteRotation(outSlots[kShellBone], a.carrier.rotation, b.carrier.rotation, t);
                 for (size_t k = 0; k < 3; ++k)
-                    slots[kShellBone][12 + k] = float((1 - t) * a.carrier.position[k] + t * b.carrier.position[k]);
+                    outSlots[kShellBone][12 + k] = float((1 - t) * a.carrier.position[k] + t * b.carrier.position[k]);
             }
         }
         const double fw = (1 - t) * a.fingerWeight + t * b.fingerWeight;
         if (fw > 1.e-6) {
             for (size_t n = kArmBones; n < kShellBone; ++n) {
-                if (!slots[n]) continue;
+                if (!outSlots[n]) continue;
                 const auto& cf = crownFingers[n - kArmBones];
                 const Q target{ cf[0], cf[1], cf[2], cf[3] };
                 Q base{};
-                if (fw < 1.0 - 1.e-6 && ReadRotation(slots[n], base)) WriteQ(slots[n], MixRotation(base, target, fw));
-                else WriteQ(slots[n], target);
+                if (fw < 1.0 - 1.e-6 && ReadRotation(outSlots[n], base)) WriteQ(outSlots[n], MixRotation(base, target, fw));
+                else WriteQ(outSlots[n], target);
             }
         }
     }

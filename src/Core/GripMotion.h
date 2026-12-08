@@ -19,15 +19,14 @@ namespace SuitProtocol::Grip
     inline constexpr std::size_t kGripFrames = kGripLastFrame - kGripFirstFrame + 1;
 
     // Library output bones: biceps, forearm and wrist on each side first, ten
-    // finger joints per hand next, and the carried helmet shell last. Both
-    // removal and equip clips use this layout.
+    // finger joints per hand next, and the carried helmet shell last.
     inline constexpr std::size_t kOutputBones = 27;
     inline constexpr std::size_t kArmBones = 6;
     inline constexpr std::size_t kShellBone = kOutputBones - 1;
     inline constexpr std::size_t kFingerBones = kShellBone - kArmBones;
-    inline constexpr std::size_t kEquipBones = kOutputBones;
-    // First-person live pose callback layout: L_Clavicle, R_Clavicle (read-only),
-    // followed by the 27 library output bones (6 arm, 20 fingers, R_AnimObject1).
+    // Third-person equip and first-person live callbacks both prepend L_Clavicle, R_Clavicle
+    // before the 27 library output bones (6 arm, 20 fingers, R_AnimObject1).
+    inline constexpr std::size_t kEquipBones = 2 + kOutputBones;
     inline constexpr std::size_t kFirstPersonBones = 2 + kOutputBones;
     inline constexpr int kFirstPersonRouteOffset = 42;
     inline constexpr int kFirstPersonEquipSrcOffset = 24;
@@ -51,6 +50,7 @@ namespace SuitProtocol::Grip
     };
     struct EquipFrame
     {
+        std::array<std::array<double, 4>, 2> clavicles{ { { 1.0, 0.0, 0.0, 0.0 }, { 1.0, 0.0, 0.0, 0.0 } } };
         std::array<std::array<double, 4>, kArmBones> arms{};
         Sample carrier{};
         double fingerWeight{};

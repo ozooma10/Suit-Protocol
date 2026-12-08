@@ -190,25 +190,41 @@ namespace
             for (size_t j = 0; j < slots.size(); ++j) slots[j] = matrices[j].data();
             for (size_t f = 0; f + 1 < poses.size(); ++f) {
                 matrices = {};
-                for (size_t j = kArmBones; j < kShellBone; ++j) matrices[j][0] = matrices[j][5] = matrices[j][10] = matrices[j][15] = 1.f;
+                matrices[0] = IdentityAt(-0.024F, 0.005F, 0.150F);
+                matrices[1] = IdentityAt(0.024F, 0.005F, 0.150F);
+                for (size_t j = kArmBones; j < kShellBone; ++j)
+                    matrices[2 + j][0] = matrices[2 + j][5] = matrices[2 + j][10] = matrices[2 + j][15] = 1.f;
                 motion.ApplyEquip(family, (float(f) + .5f) / 30, slots.data(), kEquipBones);
                 for (size_t s = 0; s < 2; ++s) {
+                    const auto& clav = matrices[s];
+                    const double c0 = double(clav[0]) * clav[0] + double(clav[1]) * clav[1] + double(clav[2]) * clav[2];
+                    if (!std::isfinite(c0) || std::abs(c0 - 1.0) > 1.e-5 ||
+                        std::abs(clav[12] - (s ? 0.024F : -0.024F)) > 1.e-6F || std::abs(clav[13] - 0.005F) > 1.e-6F ||
+                        std::abs(clav[14] - 0.150F) > 1.e-6F)
+                        throw std::runtime_error("invalid equip clavicle transform");
+                    const bool expectShrug = family == EquipClip::Lin && f >= 24 && f < 71;
+                    const bool rotated = std::abs(clav[0] - 1.0F) > 1.e-5F || std::abs(clav[5] - 1.0F) > 1.e-5F ||
+                                         std::abs(clav[10] - 1.0F) > 1.e-5F;
+                    if (expectShrug && f >= 42 && f <= 59 && !rotated)
+                        throw std::runtime_error("missing apex clavicle shrug on Lin equip");
+                    if (!expectShrug && rotated)
+                        throw std::runtime_error("unexpected clavicle shrug outside Lin apex window");
                     const bool active = poses[f].active[s] || poses[f + 1].active[s];
                     for (size_t j = s * 3; j < s * 3 + 3; ++j) {
-                        const auto& m = matrices[j];
+                        const auto& m = matrices[2 + j];
                         const double norm = double(m[0]) * m[0] + double(m[1]) * m[1] + double(m[2]) * m[2];
                         if (!std::isfinite(norm) || std::abs(norm - double(active)) > 1.e-5 || m[12] || m[13] || m[14])
                             throw std::runtime_error("invalid equip arm rotation");
                     }
                 }
                 const bool rightActive = poses[f].active[1] || poses[f + 1].active[1];
-                const auto& carrier = matrices[kShellBone];
+                const auto& carrier = matrices[2 + kShellBone];
                 const double cnorm = double(carrier[0]) * carrier[0] + double(carrier[1]) * carrier[1] + double(carrier[2]) * carrier[2];
                 if (!std::isfinite(cnorm) || std::abs(cnorm - double(rightActive)) > 1.e-5 ||
                     !std::isfinite(carrier[12]) || !std::isfinite(carrier[13]) || !std::isfinite(carrier[14]))
                     throw std::runtime_error("invalid equip carrier transform");
                 for (size_t j = kArmBones; j < kShellBone; ++j) {
-                    const auto& m = matrices[j];
+                    const auto& m = matrices[2 + j];
                     const double fnorm = double(m[0]) * m[0] + double(m[1]) * m[1] + double(m[2]) * m[2];
                     if (!std::isfinite(fnorm) || std::abs(fnorm - 1.) > 1.e-5 || m[12] || m[13] || m[14])
                         throw std::runtime_error("invalid equip finger rotation");
