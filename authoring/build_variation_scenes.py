@@ -59,6 +59,14 @@ def build(document):
         cues[0]['atFrame'] = frame
         stage['cue'].sort(key=lambda cue: cue['atFrame'])
         stage['sound'] = [{'atFrame':frame, 'spec':spec, 'role':'player', 'emitter':'role'}]
+    carry_stage = base['hold']['stages'][1]
+    carry_stage['loops'] = 0
+    carry_stage['advanceEdge'] = {
+        'id': 'stow',
+        'label': 'Stow helmet',
+        'when': 'advance',
+        'default': True,
+    }
     scenes = [copy.deepcopy(base[n]) for n in BASE_IDS]
 
     def heller(scene):
@@ -88,7 +96,10 @@ def build(document):
             raise ValueError('Removal contact must be the first clip')
         # Retain the published scene IDs. All removals sample the same clip.
         scenes.append(scene)
-    return write_routes(document, scenes)
+    result = write_routes(document, scenes)
+    result['nodes'].extend(copy.deepcopy(node) for node in document['nodes']
+                           if not node['id'].startswith(PREFIX))
+    return result
 
 
 def main():

@@ -8,7 +8,7 @@ def read_route(document, entry):
     nodes = {node['id']: node for node in document['nodes']}
     first = nodes[entry]
     route = {key: copy.deepcopy(value) for key, value in first.items()
-             if key not in (*TRACKS, 'stages', 'edges')}
+             if key not in (*TRACKS, 'stages', 'edges', 'loops')}
     route['stages'] = []
     visited = set()
     current = entry
@@ -20,11 +20,15 @@ def read_route(document, entry):
         if len(node['stages']) != 1:
             raise ValueError(f'Expected one timed segment at {current}')
         stage = copy.deepcopy(node['stages'][0])
+        if 'loops' in node:
+            stage['loops'] = copy.deepcopy(node['loops'])
         stage.update({key: copy.deepcopy(node[key]) for key in TRACKS if key in node})
-        route['stages'].append(stage)
         edges = node.get('edges', [])
-        if len(edges) > 1 or any(edge['when'] != 'end' for edge in edges):
-            raise ValueError(f'Expected a single automatic continuation at {current}')
+        if len(edges) > 1 or any(edge['when'] not in ('end', 'advance') for edge in edges):
+            raise ValueError(f'Expected a single continuation at {current}')
+        if edges and edges[0]['when'] == 'advance':
+            stage['advanceEdge'] = {key: copy.deepcopy(value) for key, value in edges[0].items() if key != 'to'}
+        route['stages'].append(stage)
         current = edges[0]['to'] if edges else '$end'
     return route
 
@@ -39,9 +43,19 @@ def write_routes(document, routes):
         for index, stage in enumerate(segments):
             node = {key: copy.deepcopy(value) for key, value in route.items() if key != 'stages'}
             node['id'] = ids[index]
-            node['stages'] = [{key: copy.deepcopy(value) for key, value in stage.items() if key not in TRACKS}]
+            advance_edge = stage.get('advanceEdge')
+            hold_node = advance_edge is not None and stage.get('loops') == 0
+            if hold_node:
+                node['loops'] = 0
+            stage_skip = set(TRACKS) | {'advanceEdge'} | ({'loops'} if hold_node else set())
+            node['stages'] = [{key: copy.deepcopy(value) for key, value in stage.items() if key not in stage_skip}]
             node.update({key: copy.deepcopy(stage[key]) for key in TRACKS if key in stage})
             if index + 1 < len(ids):
-                node['edges'] = [{'to': ids[index + 1], 'when': 'end'}]
+                if advance_edge is not None:
+                    edge = copy.deepcopy(advance_edge)
+                    edge['to'] = ids[index + 1]
+                    node['edges'] = [edge]
+                else:
+                    node['edges'] = [{'to': ids[index + 1], 'when': 'end'}]
             result['nodes'].append(node)
     return result

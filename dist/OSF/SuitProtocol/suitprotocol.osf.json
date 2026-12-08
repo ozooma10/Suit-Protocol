@@ -577,9 +577,9 @@
         "hold",
         "gesture"
       ],
+      "loops": 0,
       "stages": [
         {
-          "loops": 1,
           "clips": [
             {
               "file": "OSF/SuitProtocol/Animations/helmet_hold.af",
@@ -607,8 +607,11 @@
       ],
       "edges": [
         {
-          "to": "suitprotocol.route.helmet.hold/segment-3",
-          "when": "end"
+          "id": "stow",
+          "label": "Stow helmet",
+          "when": "advance",
+          "default": true,
+          "to": "suitprotocol.route.helmet.hold/segment-3"
         }
       ]
     },
