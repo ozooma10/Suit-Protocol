@@ -23,3 +23,6 @@ __pycache__/
 
 # Per-machine Claude Code permissions
 .claude/settings.local.json
+
+# Local trailer raw captures, music, and renders
+trailer/
