@@ -36,7 +36,7 @@
     {"frame":49,"L":[0.0,0.0,0.0,0.0,0.0,0.0],"R":[0.0,0.0,0.0,0.0,0.0,0.0]}
   ],
   "surfaceContact": {
-    "baseSHA256": "04029bbcc6e78f7cd442dd5f45bf293e6214b6a8e72e0b37ab725562e7690bdd",
+    "baseSHA256": "619c4389c1b8d410585ffe9d1011f0aede791ffa264f74c196db47114ad0e8f3",
     "keys": [
       {
         "frame": 49,
@@ -571,7 +571,7 @@
       }
     }
   },
-  "sha256": "946c137509a6176b9a329670fcc0d5d9444fb56fb8fe08db749f49ac1c047f8a",
+  "sha256": "153dfb7b46ab1bb802070e830fcd7842e1d00fc178c1b91e8c38de11aa623888",
   "auxiliaryBindParents": {},
   "geometry": {
     "clothes/spacesuit_pirateset/pirateset_assault_helmet_m.nif": [

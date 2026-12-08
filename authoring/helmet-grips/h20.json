@@ -36,7 +36,7 @@
     {"frame":49,"L":[0.0,0.0,0.0,0.0,0.0,0.0],"R":[0.0,0.0,0.0,0.0,0.0,0.0]}
   ],
   "surfaceContact": {
-    "baseSHA256": "04029bbcc6e78f7cd442dd5f45bf293e6214b6a8e72e0b37ab725562e7690bdd",
+    "baseSHA256": "619c4389c1b8d410585ffe9d1011f0aede791ffa264f74c196db47114ad0e8f3",
     "keys": [
       {
         "frame": 49,
@@ -571,7 +571,7 @@
       }
     }
   },
-  "sha256": "3704fe82fe42650aa6311c86c95ae5323d1c63cd71fd18935771aa9d66270b26",
+  "sha256": "4725a5f267eab56bf45826624574e469b23e0a039c66a71090778d3f7fb6364b",
   "auxiliaryBindParents": {},
   "geometry": {
     "clothes/sfbgs050/spacesuit_armada/spacesuit_armada_helmet_m.nif": [

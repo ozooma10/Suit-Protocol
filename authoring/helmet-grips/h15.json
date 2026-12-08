@@ -9,7 +9,7 @@
   "basis": "C_Head bone of worn shell",
   "liftGeometry": "worn shell carried from the frame 63 handoff (studio preview)",
   "surfaceContact": {
-    "baseSHA256": "04029bbcc6e78f7cd442dd5f45bf293e6214b6a8e72e0b37ab725562e7690bdd",
+    "baseSHA256": "619c4389c1b8d410585ffe9d1011f0aede791ffa264f74c196db47114ad0e8f3",
     "keys": [
       {
         "frame": 49,
@@ -544,7 +544,7 @@
       }
     }
   },
-  "sha256": "e6d3438e078ae202bce59f3028c818b0e61f95d6515d335749760582192a3685",
+  "sha256": "3a860e10ea1eb85c1f35fc6efa8f8fdf91d2c49dfce1a7ef0acbc84f00129cad",
   "auxiliaryBindParents": {},
   "geometry": {
     "clothes/spacesuit_starborn_01/spacesuit_starborn_helmet_01_m.nif": [

@@ -36,7 +36,7 @@
     {"frame":49,"L":[0.0,0.0,0.0,0.0,0.0,0.0],"R":[0.0,0.0,0.0,0.0,0.0,0.0]}
   ],
   "surfaceContact": {
-    "baseSHA256": "04029bbcc6e78f7cd442dd5f45bf293e6214b6a8e72e0b37ab725562e7690bdd",
+    "baseSHA256": "619c4389c1b8d410585ffe9d1011f0aede791ffa264f74c196db47114ad0e8f3",
     "keys": [
       {
         "frame": 49,
@@ -571,7 +571,7 @@
       }
     }
   },
-  "sha256": "cdae72668d39447df68375316ba20a382ae5899ddb2bb665aeb1891e4a72cadf",
+  "sha256": "de78d39d45639a3def9dc9b0797fcb39ebdea8f699a31b2504301bbea0f56a09",
   "auxiliaryBindParents": {},
   "geometry": {
     "clothes/spacesuit_ecliptic/spacesuit_ecliptic_helmet_m.nif": [

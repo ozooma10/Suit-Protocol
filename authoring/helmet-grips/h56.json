@@ -36,7 +36,7 @@
     {"frame":49,"L":[0.0,0.0,0.0,0.0,0.0,0.0],"R":[0.0,0.0,0.0,0.0,0.0,0.0]}
   ],
   "surfaceContact": {
-    "baseSHA256": "04029bbcc6e78f7cd442dd5f45bf293e6214b6a8e72e0b37ab725562e7690bdd",
+    "baseSHA256": "619c4389c1b8d410585ffe9d1011f0aede791ffa264f74c196db47114ad0e8f3",
     "keys": [
       {
         "frame": 49,
@@ -571,7 +571,7 @@
       }
     }
   },
-  "sha256": "ab7df19cb30cd6ecaa892cf3a0e1b39269f385fbd05850a5d3cb726c87342a0d",
+  "sha256": "b0e273d63ed2c3502c11296147486bb3069226e37a7817ca10e54c2ff34faeef",
   "auxiliaryBindParents": {},
   "geometry": {
     "clothes/spacesuit_varuun_01/spacesuit_varuun_helmet_01_m.nif": [

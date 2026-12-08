@@ -36,7 +36,7 @@
     {"frame":49,"L":[0.0,0.0,0.0,0.0,0.0,0.0],"R":[0.0,0.0,0.0,0.0,0.0,0.0]}
   ],
   "surfaceContact": {
-    "baseSHA256": "04029bbcc6e78f7cd442dd5f45bf293e6214b6a8e72e0b37ab725562e7690bdd",
+    "baseSHA256": "619c4389c1b8d410585ffe9d1011f0aede791ffa264f74c196db47114ad0e8f3",
     "keys": [
       {
         "frame": 49,
@@ -571,7 +571,7 @@
       }
     }
   },
-  "sha256": "9aa33b57aab172fb7bf2c1eae349e848b875f85192233d58e70a86b017231951",
+  "sha256": "525cb44cae99b07386cb0020e892270449edc4320a7a175374d89a0ac824a16f",
   "auxiliaryBindParents": {},
   "geometry": {
     "clothes/sfbgs029/spacesuit_powerassistarmor/spacesuit_paa_helmet_m.nif": [

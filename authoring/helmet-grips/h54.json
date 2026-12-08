@@ -36,7 +36,7 @@
     {"frame":49,"L":[0.0,0.0,0.0,0.0,0.0,0.0],"R":[0.0,0.0,0.0,0.0,0.0,0.0]}
   ],
   "surfaceContact": {
-    "baseSHA256": "04029bbcc6e78f7cd442dd5f45bf293e6214b6a8e72e0b37ab725562e7690bdd",
+    "baseSHA256": "619c4389c1b8d410585ffe9d1011f0aede791ffa264f74c196db47114ad0e8f3",
     "keys": [
       {
         "frame": 49,
@@ -571,7 +571,7 @@
       }
     }
   },
-  "sha256": "d678b709f54b6d2ac64abe57d843a30859a4d20de390b21fa0d78cbc235e0af8",
+  "sha256": "64ecb0e08d7b8e2d967971a9fbf9d82aa80d92ff4a56dee785ac95175719cc37",
   "auxiliaryBindParents": {},
   "geometry": {
     "clothes/sfbgs027/spacesuit_uc_tacticalagilitysuit/spacesuit_uc_tacticalagilitysuit_helmet_01_m.nif": [

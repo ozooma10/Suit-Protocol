@@ -9,7 +9,7 @@
   "basis": "ground NIF",
   "liftGeometry": "installed ground fit",
   "surfaceContact": {
-    "baseSHA256": "04029bbcc6e78f7cd442dd5f45bf293e6214b6a8e72e0b37ab725562e7690bdd",
+    "baseSHA256": "619c4389c1b8d410585ffe9d1011f0aede791ffa264f74c196db47114ad0e8f3",
     "keys": [
       {
         "frame": 49,
@@ -544,7 +544,7 @@
       }
     }
   },
-  "sha256": "90d78be03df8505b870df7a7ecfcd978f5736cbb619a860f5395a669b21b3850",
+  "sha256": "f61893b5abfedcbcb67019a728448268416ff0a0d0fb772287fbbd01b2246c75",
   "auxiliaryBindParents": {},
   "geometry": {
     "clothes/sfbgs028/spacesuit_scavenged/spacesuit_scavenged_helmet.nif": [

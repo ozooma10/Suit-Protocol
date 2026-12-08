@@ -36,7 +36,7 @@
     {"frame":49,"L":[0.0,0.0,0.0,0.0,0.0,0.0],"R":[0.0,0.0,0.0,0.0,0.0,0.0]}
   ],
   "surfaceContact": {
-    "baseSHA256": "04029bbcc6e78f7cd442dd5f45bf293e6214b6a8e72e0b37ab725562e7690bdd",
+    "baseSHA256": "619c4389c1b8d410585ffe9d1011f0aede791ffa264f74c196db47114ad0e8f3",
     "keys": [
       {
         "frame": 49,
@@ -571,7 +571,7 @@
       }
     }
   },
-  "sha256": "6506fe90d17814929e7dcf2f8408104a801222d794dfe99ceca4f4590724b828",
+  "sha256": "234f1465124d690fb1d4a7a5c0f6d303841078cb79358e94af0a5c40d5a2e360",
   "auxiliaryBindParents": {},
   "geometry": {
     "clothes/spacesuit_suitzero/spacesuit_suitzero_helmet_m.nif": [

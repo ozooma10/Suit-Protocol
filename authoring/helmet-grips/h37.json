@@ -36,7 +36,7 @@
     {"frame":49,"L":[0.0,0.0,0.0,0.0,0.0,0.0],"R":[0.0,0.0,0.0,0.0,0.0,0.0]}
   ],
   "surfaceContact": {
-    "baseSHA256": "04029bbcc6e78f7cd442dd5f45bf293e6214b6a8e72e0b37ab725562e7690bdd",
+    "baseSHA256": "619c4389c1b8d410585ffe9d1011f0aede791ffa264f74c196db47114ad0e8f3",
     "keys": [
       {
         "frame": 49,
@@ -571,7 +571,7 @@
       }
     }
   },
-  "sha256": "f92856a61048a4a7955c0c9cc2047503612a494e59ff99271009f981189a30dd",
+  "sha256": "42800a0050daca925cc665c843cbcbe6cc824b1e90346179c71fe938e11ee931",
   "auxiliaryBindParents": {},
   "geometry": {
     "clothes/spacesuit_mercury_01/spacesuit_mercury_helmet_01_m.nif": [

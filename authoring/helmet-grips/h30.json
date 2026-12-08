@@ -36,7 +36,7 @@
     {"frame":49,"L":[0.0,0.0,0.0,0.0,0.0,0.0],"R":[0.0,0.0,0.0,0.0,0.0,0.0]}
   ],
   "surfaceContact": {
-    "baseSHA256": "04029bbcc6e78f7cd442dd5f45bf293e6214b6a8e72e0b37ab725562e7690bdd",
+    "baseSHA256": "619c4389c1b8d410585ffe9d1011f0aede791ffa264f74c196db47114ad0e8f3",
     "keys": [
       {
         "frame": 49,
@@ -571,7 +571,7 @@
       }
     }
   },
-  "sha256": "562f08c8bd311d463b521c321f6aeab9f3287a0b725078ef923c7c51ee30663b",
+  "sha256": "8fac76bab67dba311fb5f7d8c59613ce288b97881e2a618ea88a01fab6de0596",
   "auxiliaryBindParents": {},
   "geometry": {
     "clothes/sfbgs003/spacesuit_etes/spacesuit_etes_helmet_m.nif": [

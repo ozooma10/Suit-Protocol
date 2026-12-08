@@ -36,7 +36,7 @@
     {"frame":49,"L":[0.0,0.0,0.0,0.0,0.0,0.0],"R":[0.0,0.0,0.0,0.0,0.0,0.0]}
   ],
   "surfaceContact": {
-    "baseSHA256": "04029bbcc6e78f7cd442dd5f45bf293e6214b6a8e72e0b37ab725562e7690bdd",
+    "baseSHA256": "619c4389c1b8d410585ffe9d1011f0aede791ffa264f74c196db47114ad0e8f3",
     "keys": [
       {
         "frame": 49,
@@ -571,7 +571,7 @@
       }
     }
   },
-  "sha256": "ef59e29086f9a24e834614b132b017d71907b02b7bd88d33033ac292db189d8a",
+  "sha256": "f6bdf19bf6aeb994872f54d909c326dec59753df8a9d1b9fcd58dfbecdb09d2f",
   "auxiliaryBindParents": {},
   "geometry": {
     "clothes/spacesuit_pirateset/pirateset_charger_helmet_m.nif": [

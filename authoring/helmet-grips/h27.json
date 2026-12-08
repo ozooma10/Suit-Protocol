@@ -9,7 +9,7 @@
   "basis": "ground NIF",
   "liftGeometry": "installed ground fit",
   "surfaceContact": {
-    "baseSHA256": "04029bbcc6e78f7cd442dd5f45bf293e6214b6a8e72e0b37ab725562e7690bdd",
+    "baseSHA256": "619c4389c1b8d410585ffe9d1011f0aede791ffa264f74c196db47114ad0e8f3",
     "keys": [
       {
         "frame": 49,
@@ -544,7 +544,7 @@
       }
     }
   },
-  "sha256": "f48842f89ab986645210729ea0f88d3ac7eb2b9b6cfe2c64cad0b24e5aba4040",
+  "sha256": "e207879b0b521dacddf3e0ed348d5c17b4343be9469804e65c0408c220c646d0",
   "auxiliaryBindParents": {},
   "geometry": {
     "clothes/spacesuit_miner/ssminer_helmet_m.nif": [

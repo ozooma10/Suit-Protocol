@@ -36,7 +36,7 @@
     {"frame":49,"L":[0.0,0.0,0.0,0.0,0.0,0.0],"R":[0.0,0.0,0.0,0.0,0.0,0.0]}
   ],
   "surfaceContact": {
-    "baseSHA256": "04029bbcc6e78f7cd442dd5f45bf293e6214b6a8e72e0b37ab725562e7690bdd",
+    "baseSHA256": "619c4389c1b8d410585ffe9d1011f0aede791ffa264f74c196db47114ad0e8f3",
     "keys": [
       {
         "frame": 49,
@@ -571,7 +571,7 @@
       }
     }
   },
-  "sha256": "9a09e81ef3d1e90824155409d4b0cffb46d491145415689733ce8caa0488981d",
+  "sha256": "4c5495248966a33013c94ef76a44f2ab20cf7b23f2d685f02f1ea28896079532",
   "auxiliaryBindParents": {},
   "geometry": {
     "clothes/spacesuit_ranger_01/spacesuit_ranger_helmet_01_m.nif": [

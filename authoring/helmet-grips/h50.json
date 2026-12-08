@@ -9,7 +9,7 @@
   "basis": "ground NIF",
   "liftGeometry": "installed ground fit",
   "surfaceContact": {
-    "baseSHA256": "04029bbcc6e78f7cd442dd5f45bf293e6214b6a8e72e0b37ab725562e7690bdd",
+    "baseSHA256": "619c4389c1b8d410585ffe9d1011f0aede791ffa264f74c196db47114ad0e8f3",
     "keys": [
       {
         "frame": 49,
@@ -544,7 +544,7 @@
       }
     }
   },
-  "sha256": "0191e4accd2dbc96f802555c0e8453a7a7ec7b6273e8ad4eb66c834911c3e4f4",
+  "sha256": "a445c88bbd7ba08d7d2f046df2df71d2323743c7d9f3784b29b5948c7c6069ef",
   "auxiliaryBindParents": {},
   "geometry": {
     "clothes/spacesuit_ucpilot_01/spacesuit_ucpilot_helmet_01_m.nif": [

@@ -37,7 +37,7 @@
     {"frame":49,"L":[0.0,0.0,0.0,0.0,0.0,0.0],"R":[0.0,0.0,0.0,0.0,0.0,0.0]}
   ],
   "surfaceContact": {
-    "baseSHA256": "04029bbcc6e78f7cd442dd5f45bf293e6214b6a8e72e0b37ab725562e7690bdd",
+    "baseSHA256": "619c4389c1b8d410585ffe9d1011f0aede791ffa264f74c196db47114ad0e8f3",
     "keys": [
       {
         "frame": 49,
@@ -572,7 +572,7 @@
       }
     }
   },
-  "sha256": "867f1b5b6ea1e7dd3ab7edd2103f6b98c27b82d6437228d032f8c4472bce6fc6",
+  "sha256": "15b8bdd73fb2ca47cf85efc36f6316fb3d9642e25f17f2ceaf64a9b3e0c1147f",
   "auxiliaryBindParents": {},
   "geometry": {
     "clothes/spacesuit_ucmarine/ucmarine_helmet_m.nif": [

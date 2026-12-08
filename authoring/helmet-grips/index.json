@@ -19,7 +19,7 @@
       "sharedEditorIDs": [],
       "category": "Apparel",
       "recipe": "h00.json",
-      "bakedSHA256": "f59504b69c79a371a1f4f8b32d7d9b8b121056aa5cfe6e757551d087bdaf3246"
+      "bakedSHA256": "286bd6e1ef04b0bd14c8228e5fc8e58128bdf0b25336c22cb12c70ca7000678a"
     },
     {
       "id": "h01",
@@ -32,7 +32,7 @@
       ],
       "category": "Apparel",
       "recipe": "h01.json",
-      "bakedSHA256": "0fafa32a68c71663dac7c6bd9696bc4ce69f7b38325c21599cf7482c95585251"
+      "bakedSHA256": "a40e69abe8d9f1531d0601026d02e0521221e44c826373a6a4c5b2f4ec4ae178"
     },
     {
       "id": "h02",
@@ -42,7 +42,7 @@
       "sharedEditorIDs": [],
       "category": "Apparel",
       "recipe": "h02.json",
-      "bakedSHA256": "0c7ef66c8d0b5d11d9983a61eb3a07cff1e0d76dc950c81bf37b77df7f7e7453"
+      "bakedSHA256": "642191ae8bf0b216a825e6d9308aa66d4d3c94a2c77dd07f3a33cbec4d9edfc0"
     },
     {
       "id": "h03",
@@ -57,7 +57,7 @@
       ],
       "category": "Apparel",
       "recipe": "h03.json",
-      "bakedSHA256": "c95a77cd8bab468017745869b4f230bcae08241fc8126e6cbc66225b85f209d3"
+      "bakedSHA256": "f7f9163a8a99a2f4f65542306ea6d7b9cf656cec95576a3a4b7b2af8367203e7"
     },
     {
       "id": "h04",
@@ -70,7 +70,7 @@
       ],
       "category": "Apparel",
       "recipe": "h04.json",
-      "bakedSHA256": "4d4ebe8a34176958e08801be8f866cc031f6b142dbdf5cad75467872893c6cd7"
+      "bakedSHA256": "ea038bffc9de1f9989b0573de476be4f446721bc5762938d21f8f57c4b5c655d"
     },
     {
       "id": "h05",
@@ -80,7 +80,7 @@
       "sharedEditorIDs": [],
       "category": "Apparel",
       "recipe": "h05.json",
-      "bakedSHA256": "658f36be93b7b9b4af29553836d173f3374fffb785250e9bc5a201ee90100e5b"
+      "bakedSHA256": "2fbb45fe4b11683aaf20a1eb6e8418107271659a9c6b59bba33d0d03b5a70fe0"
     },
     {
       "id": "h06",
@@ -95,7 +95,7 @@
       ],
       "category": "Apparel",
       "recipe": "h06.json",
-      "bakedSHA256": "fbd418647c1d798314baee4c776d48d60b4a1b15bacfc3aa2778fc95104e456b"
+      "bakedSHA256": "cfafd4deefa0930bc670dd439716f2c8d4f6feb962e1c4c24667ff79ea58e94b"
     },
     {
       "id": "h07",
@@ -107,7 +107,7 @@
       ],
       "category": "Apparel",
       "recipe": "h07.json",
-      "bakedSHA256": "95b35ee1ed59d6e3114d34ad07e5e9b97bf60924fc282688c5cd5abddb1f086b"
+      "bakedSHA256": "d47e544e09407eada069ebf497e069402a3bb0452a7e82b23fb73cc971fa33d5"
     },
     {
       "id": "h08",
@@ -123,7 +123,7 @@
       ],
       "category": "Apparel",
       "recipe": "h08.json",
-      "bakedSHA256": "c193cc55c83dbf0ec927b25180da28c56f49ed4feb20dec7d700d6dbf76e3f00"
+      "bakedSHA256": "62f09e06fd1d206a59bc574b77e08137dc5a2e8328671309843b60969b86ab30"
     },
     {
       "id": "h09",
@@ -135,7 +135,7 @@
       ],
       "category": "Apparel",
       "recipe": "h09.json",
-      "bakedSHA256": "0433c0929d04142895d2aeb4f2912a55678f72043bb82e5d658752b5b565e1c7"
+      "bakedSHA256": "0ec5995ee813701d0b5a5abbde29e06fc70ff695a0ec7ead09095fcabdfbcfda"
     },
     {
       "id": "h10",
@@ -145,7 +145,7 @@
       "sharedEditorIDs": [],
       "category": "Apparel",
       "recipe": "h10.json",
-      "bakedSHA256": "0a8ef14f0e8feffb0169015cd101ccc9987040cfe2901d9d1e95f03dd867fa0f"
+      "bakedSHA256": "35fe59674369bf94b19fee52d206aae11bbce23695cf3b1753604f75123f03e5"
     },
     {
       "id": "h11",
@@ -155,7 +155,7 @@
       "sharedEditorIDs": [],
       "category": "Integrated suit",
       "recipe": "h11.json",
-      "bakedSHA256": "9961c40c9ce7cb3e5b60dd76d3e73c3943bc12e0b33ce17a167bf4dc5cdeac5c"
+      "bakedSHA256": "e3585a57de1bb1fd9494600a7f3ed9f452e2ba8c69bf9b6fa804f59825a66568"
     },
     {
       "id": "h12",
@@ -165,7 +165,7 @@
       "sharedEditorIDs": [],
       "category": "Integrated suit",
       "recipe": "h12.json",
-      "bakedSHA256": "426a34601da1e30bb73bb4f2a23d151ed30ae2051dcdacddaf3be3c846541b25"
+      "bakedSHA256": "bfac6e2cf6e7e3fcc042c7b72d67b5d84327f20c06b1958e27009722e8687003"
     },
     {
       "id": "h13",
@@ -175,7 +175,7 @@
       "sharedEditorIDs": [],
       "category": "Integrated suit",
       "recipe": "h13.json",
-      "bakedSHA256": "1393100eeb6e94a6aac18686219c218add1060e1671b97fc92b0943652c6c02f"
+      "bakedSHA256": "c6e2401ab662dd2523b1d7a87aa3e9c3332fce37e73438f532519c3e593eb61c"
     },
     {
       "id": "h14",
@@ -185,7 +185,7 @@
       "sharedEditorIDs": [],
       "category": "Integrated suit",
       "recipe": "h14.json",
-      "bakedSHA256": "760390a16d62ae601fbaac2983502c8f6f2285f0038a6c9257ba57475af234e1"
+      "bakedSHA256": "121f8ff2219cee99a0db5d5de024153578bc4825a331765fd9bc7a8089453b9c"
     },
     {
       "id": "h15",
@@ -202,7 +202,7 @@
       ],
       "category": "Integrated suit",
       "recipe": "h15.json",
-      "bakedSHA256": "e6d3438e078ae202bce59f3028c818b0e61f95d6515d335749760582192a3685"
+      "bakedSHA256": "3a860e10ea1eb85c1f35fc6efa8f8fdf91d2c49dfce1a7ef0acbc84f00129cad"
     },
     {
       "id": "h16",
@@ -218,7 +218,7 @@
       ],
       "category": "Integrated suit",
       "recipe": "h16.json",
-      "bakedSHA256": "4a129695ed10b2384ae4f4b2c450fec15c4900b5b597afeb49ae12314b020a00"
+      "bakedSHA256": "5e1a3e156652c5eb5da8566d6de61b1ad621b9ab127b3959353064ecfc22460f"
     },
     {
       "id": "h17",
@@ -228,7 +228,7 @@
       "sharedEditorIDs": [],
       "category": "NPC-only",
       "recipe": "h17.json",
-      "bakedSHA256": "3c5fce2788aa289f48b7eb330df579e984bde08ec5a03caceac4ac9d9cd3a876"
+      "bakedSHA256": "1f1e20196a05aec5dd3216914c65eea0eb48152aa0b412db811320de2170bd34"
     },
     {
       "id": "h18",
@@ -238,7 +238,7 @@
       "sharedEditorIDs": [],
       "category": "NPC-only",
       "recipe": "h18.json",
-      "bakedSHA256": "e6d3438e078ae202bce59f3028c818b0e61f95d6515d335749760582192a3685"
+      "bakedSHA256": "3a860e10ea1eb85c1f35fc6efa8f8fdf91d2c49dfce1a7ef0acbc84f00129cad"
     },
     {
       "id": "h19",
@@ -248,7 +248,7 @@
       "sharedEditorIDs": [],
       "category": "NPC-only",
       "recipe": "h19.json",
-      "bakedSHA256": "4a129695ed10b2384ae4f4b2c450fec15c4900b5b597afeb49ae12314b020a00"
+      "bakedSHA256": "5e1a3e156652c5eb5da8566d6de61b1ad621b9ab127b3959353064ecfc22460f"
     },
     {
       "id": "h20",
@@ -258,7 +258,7 @@
       "sharedEditorIDs": [],
       "category": "Spacesuit helmet",
       "recipe": "h20.json",
-      "bakedSHA256": "3704fe82fe42650aa6311c86c95ae5323d1c63cd71fd18935771aa9d66270b26"
+      "bakedSHA256": "4725a5f267eab56bf45826624574e469b23e0a039c66a71090778d3f7fb6364b"
     },
     {
       "id": "h21",
@@ -268,7 +268,7 @@
       "sharedEditorIDs": [],
       "category": "Spacesuit helmet",
       "recipe": "h21.json",
-      "bakedSHA256": "3704fe82fe42650aa6311c86c95ae5323d1c63cd71fd18935771aa9d66270b26"
+      "bakedSHA256": "4725a5f267eab56bf45826624574e469b23e0a039c66a71090778d3f7fb6364b"
     },
     {
       "id": "h22",
@@ -281,7 +281,7 @@
       ],
       "category": "Spacesuit helmet",
       "recipe": "h22.json",
-      "bakedSHA256": "f9d3643feed35af059796698552a9ce5bf936ab7bc60073335d82d3b877bf56e"
+      "bakedSHA256": "87a807b7d564d279a00ec88ee1626642af89bc15c5e647cfaf8530d6299cc961"
     },
     {
       "id": "h23",
@@ -291,7 +291,7 @@
       "sharedEditorIDs": [],
       "category": "Spacesuit helmet",
       "recipe": "h23.json",
-      "bakedSHA256": "2ad6edd48feeac2d27e383daf7f0f29de63dc3c85d19dcea91dbc16637b7a10d"
+      "bakedSHA256": "e3d28022be04f3da495404d11466dcac48ea9d15acf3b76c06b1efc7d004cb7f"
     },
     {
       "id": "h25",
@@ -304,7 +304,7 @@
       ],
       "category": "Spacesuit helmet",
       "recipe": "h25.json",
-      "bakedSHA256": "3afbffa023c90a8ea2cb3c5a2407c4da583eae3daaac8f32f00cdcd548f68a20"
+      "bakedSHA256": "74cc4dfb0afd293b6ca4b375a87f43e179687fdba9252e666fbe8f014627749e"
     },
     {
       "id": "h26",
@@ -317,7 +317,7 @@
       ],
       "category": "Spacesuit helmet",
       "recipe": "h26.json",
-      "bakedSHA256": "166b0922b7c8c2634dad21c228537539f0369adfba2fa446d2ceb11239885f5c"
+      "bakedSHA256": "44070bb11d6f92025e73a74a27f183a15b56f1e7ebee63f12466250d9ff6ab1c"
     },
     {
       "id": "h27",
@@ -334,7 +334,7 @@
       ],
       "category": "Spacesuit helmet",
       "recipe": "h27.json",
-      "bakedSHA256": "f48842f89ab986645210729ea0f88d3ac7eb2b9b6cfe2c64cad0b24e5aba4040"
+      "bakedSHA256": "e207879b0b521dacddf3e0ed348d5c17b4343be9469804e65c0408c220c646d0"
     },
     {
       "id": "h28",
@@ -344,7 +344,7 @@
       "sharedEditorIDs": [],
       "category": "Spacesuit helmet",
       "recipe": "h28.json",
-      "bakedSHA256": "cdae72668d39447df68375316ba20a382ae5899ddb2bb665aeb1891e4a72cadf"
+      "bakedSHA256": "de78d39d45639a3def9dc9b0797fcb39ebdea8f699a31b2504301bbea0f56a09"
     },
     {
       "id": "h29",
@@ -357,7 +357,7 @@
       ],
       "category": "Spacesuit helmet",
       "recipe": "h29.json",
-      "bakedSHA256": "1c5e6693bb578229ddb31fb9e041bdd9ed30e9123960f102a675e72e4004d204"
+      "bakedSHA256": "36ae2190c0d14ecc710fe40c7d57246b1dfcdbf88c28778bd8c7c9e1e7096367"
     },
     {
       "id": "h30",
@@ -367,7 +367,7 @@
       "sharedEditorIDs": [],
       "category": "Spacesuit helmet",
       "recipe": "h30.json",
-      "bakedSHA256": "562f08c8bd311d463b521c321f6aeab9f3287a0b725078ef923c7c51ee30663b"
+      "bakedSHA256": "8fac76bab67dba311fb5f7d8c59613ce288b97881e2a618ea88a01fab6de0596"
     },
     {
       "id": "h31",
@@ -377,7 +377,7 @@
       "sharedEditorIDs": [],
       "category": "Spacesuit helmet",
       "recipe": "h31.json",
-      "bakedSHA256": "b2b138dda7e68936546097f19646949f355901652228bf6eb1ac6db66b4e6c2a"
+      "bakedSHA256": "4b3482350f8572d107fe96696437f06eeabde82ff17862f45f86105f7ba9e7eb"
     },
     {
       "id": "h32",
@@ -387,7 +387,7 @@
       "sharedEditorIDs": [],
       "category": "Spacesuit helmet",
       "recipe": "h32.json",
-      "bakedSHA256": "3295c5a3adaed1466da3a0ce0e559d9ff7c7551ce38f1b7de7b41bfb257bd7ab"
+      "bakedSHA256": "95a7ea31730a374239819484df56fb6e157afb6886be9628e234c24e59979b5f"
     },
     {
       "id": "h33",
@@ -397,7 +397,7 @@
       "sharedEditorIDs": [],
       "category": "Spacesuit helmet",
       "recipe": "h33.json",
-      "bakedSHA256": "a8d43d9cda59483673fc8e0ebf75f83b7d64d53383ce59c33a7536c5839a95c4"
+      "bakedSHA256": "5db1045ea171214bb402e9d45ce7126e06674f295517089d3dbf4d17b5a4cb91"
     },
     {
       "id": "h34",
@@ -407,7 +407,7 @@
       "sharedEditorIDs": [],
       "category": "Spacesuit helmet",
       "recipe": "h34.json",
-      "bakedSHA256": "2902c60c3bb27cf301cc63115eca5517217ab4f77c4e881a86ddc594b957a325"
+      "bakedSHA256": "87e225228a6929d58aa63bfa4d941a9e13b16ee4674dfefbfd3e00249a812f13"
     },
     {
       "id": "h35",
@@ -417,7 +417,7 @@
       "sharedEditorIDs": [],
       "category": "Spacesuit helmet",
       "recipe": "h35.json",
-      "bakedSHA256": "6506fe90d17814929e7dcf2f8408104a801222d794dfe99ceca4f4590724b828"
+      "bakedSHA256": "234f1465124d690fb1d4a7a5c0f6d303841078cb79358e94af0a5c40d5a2e360"
     },
     {
       "id": "h36",
@@ -429,7 +429,7 @@
       ],
       "category": "Spacesuit helmet",
       "recipe": "h36.json",
-      "bakedSHA256": "2f4524165ca30d8fd2146de786d14eb6da57416c75c1cc0b05eb1d4f230733a4"
+      "bakedSHA256": "29017546531b1430143113b0fd5d28aa803a36a364a19a7ecf1b8b3d74aefdce"
     },
     {
       "id": "h37",
@@ -439,7 +439,7 @@
       "sharedEditorIDs": [],
       "category": "Spacesuit helmet",
       "recipe": "h37.json",
-      "bakedSHA256": "f92856a61048a4a7955c0c9cc2047503612a494e59ff99271009f981189a30dd"
+      "bakedSHA256": "42800a0050daca925cc665c843cbcbe6cc824b1e90346179c71fe938e11ee931"
     },
     {
       "id": "h38",
@@ -451,7 +451,7 @@
       ],
       "category": "Spacesuit helmet",
       "recipe": "h38.json",
-      "bakedSHA256": "01ad6194bc2b44babdc7c2c4917e4f0924072077d074781ee9bf8a7ffc47e6d4"
+      "bakedSHA256": "92bd56dfc33db17fd6cd0138b1ac3985812fc59e10b0f537d67df73012264a20"
     },
     {
       "id": "h39",
@@ -463,7 +463,7 @@
       ],
       "category": "Spacesuit helmet",
       "recipe": "h39.json",
-      "bakedSHA256": "946c137509a6176b9a329670fcc0d5d9444fb56fb8fe08db749f49ac1c047f8a"
+      "bakedSHA256": "153dfb7b46ab1bb802070e830fcd7842e1d00fc178c1b91e8c38de11aa623888"
     },
     {
       "id": "h40",
@@ -475,7 +475,7 @@
       ],
       "category": "Spacesuit helmet",
       "recipe": "h40.json",
-      "bakedSHA256": "ef59e29086f9a24e834614b132b017d71907b02b7bd88d33033ac292db189d8a"
+      "bakedSHA256": "f6bdf19bf6aeb994872f54d909c326dec59753df8a9d1b9fcd58dfbecdb09d2f"
     },
     {
       "id": "h41",
@@ -485,7 +485,7 @@
       "sharedEditorIDs": [],
       "category": "Spacesuit helmet",
       "recipe": "h41.json",
-      "bakedSHA256": "b1e6b50a857ef5e192e3a07738be159f1e02c75a5ecd05ee56bd2347279f9dc6"
+      "bakedSHA256": "db9fd14164eebafbbb3e861606e5f55fb824daf2e7dd40167ac699c90d5d98e9"
     },
     {
       "id": "h42",
@@ -495,7 +495,7 @@
       "sharedEditorIDs": [],
       "category": "Spacesuit helmet",
       "recipe": "h42.json",
-      "bakedSHA256": "155250b43b235105d4248a608513b7de474233e01c19917601d626038a78ed47"
+      "bakedSHA256": "cb76c738b3b614aa36cf45359e1539c00e77b42523e3dbd0a51a338a82d46d3c"
     },
     {
       "id": "h43",
@@ -505,7 +505,7 @@
       "sharedEditorIDs": [],
       "category": "Spacesuit helmet",
       "recipe": "h43.json",
-      "bakedSHA256": "9aa33b57aab172fb7bf2c1eae349e848b875f85192233d58e70a86b017231951"
+      "bakedSHA256": "525cb44cae99b07386cb0020e892270449edc4320a7a175374d89a0ac824a16f"
     },
     {
       "id": "h44",
@@ -518,7 +518,7 @@
       ],
       "category": "Spacesuit helmet",
       "recipe": "h44.json",
-      "bakedSHA256": "9a09e81ef3d1e90824155409d4b0cffb46d491145415689733ce8caa0488981d"
+      "bakedSHA256": "4c5495248966a33013c94ef76a44f2ab20cf7b23f2d685f02f1ea28896079532"
     },
     {
       "id": "h45",
@@ -528,7 +528,7 @@
       "sharedEditorIDs": [],
       "category": "Spacesuit helmet",
       "recipe": "h45.json",
-      "bakedSHA256": "d85de69c2194001fe0dde01b98e85f2684c4050d82d519e003735176d4bb05d6"
+      "bakedSHA256": "5b7af97ce9f3f4e9fe8d715c824ad16c8574b3dd03bc2db32f529da980720273"
     },
     {
       "id": "h46",
@@ -538,7 +538,7 @@
       "sharedEditorIDs": [],
       "category": "Spacesuit helmet",
       "recipe": "h46.json",
-      "bakedSHA256": "90d78be03df8505b870df7a7ecfcd978f5736cbb619a860f5395a669b21b3850"
+      "bakedSHA256": "f61893b5abfedcbcb67019a728448268416ff0a0d0fb772287fbbd01b2246c75"
     },
     {
       "id": "h47",
@@ -552,7 +552,7 @@
       ],
       "category": "Spacesuit helmet",
       "recipe": "h47.json",
-      "bakedSHA256": "246e1cb53ad1e00f8067edba241c941d998183158857478978373217395dc43b"
+      "bakedSHA256": "b1803e4ea918d0549a89dbc9b89a844d9221ad4d6b982f5d2d306874aa8cb224"
     },
     {
       "id": "h48",
@@ -566,7 +566,7 @@
       ],
       "category": "Spacesuit helmet",
       "recipe": "h48.json",
-      "bakedSHA256": "11beb51b22549f128065ce9b392f2268cde3c91c7867ee9bcefb338a3e7ba906"
+      "bakedSHA256": "0af6eae4d83e58f0c53951204205e299ac70e951066f4ec14f64751c9fa7e915"
     },
     {
       "id": "h49",
@@ -576,7 +576,7 @@
       "sharedEditorIDs": [],
       "category": "Spacesuit helmet",
       "recipe": "h49.json",
-      "bakedSHA256": "659acbb910e885326c978a1a6492f9055832bf8179f68e61b6fad654cbcf8146"
+      "bakedSHA256": "1e080cffa774070b1a7fd6f08c48d26fa62c603aae5028c0848e581854710fc6"
     },
     {
       "id": "h50",
@@ -592,7 +592,7 @@
       ],
       "category": "Spacesuit helmet",
       "recipe": "h50.json",
-      "bakedSHA256": "0191e4accd2dbc96f802555c0e8453a7a7ec7b6273e8ad4eb66c834911c3e4f4"
+      "bakedSHA256": "a445c88bbd7ba08d7d2f046df2df71d2323743c7d9f3784b29b5948c7c6069ef"
     },
     {
       "id": "h51",
@@ -604,7 +604,7 @@
       ],
       "category": "Spacesuit helmet",
       "recipe": "h51.json",
-      "bakedSHA256": "6f11635df8af199e2b57833f98490f41c5b2801b6fa566f874771ceba718bd41"
+      "bakedSHA256": "234e8c0281ea042574b21621f41d4a62b3ee360fbcc46e52491a387090ce59e8"
     },
     {
       "id": "h52",
@@ -618,7 +618,7 @@
       ],
       "category": "Spacesuit helmet",
       "recipe": "h52.json",
-      "bakedSHA256": "867f1b5b6ea1e7dd3ab7edd2103f6b98c27b82d6437228d032f8c4472bce6fc6"
+      "bakedSHA256": "15b8bdd73fb2ca47cf85efc36f6316fb3d9642e25f17f2ceaf64a9b3e0c1147f"
     },
     {
       "id": "h53",
@@ -632,7 +632,7 @@
       ],
       "category": "Spacesuit helmet",
       "recipe": "h53.json",
-      "bakedSHA256": "c40ab21eb99bce4751a0e980b39f5379b7835053ea84c7611e8a0077d19e25c5"
+      "bakedSHA256": "842a0e59ffee66f109ad429a808e44fcf6423ebfc5e394acdcb8277845349a07"
     },
     {
       "id": "h54",
@@ -642,7 +642,7 @@
       "sharedEditorIDs": [],
       "category": "Spacesuit helmet",
       "recipe": "h54.json",
-      "bakedSHA256": "d678b709f54b6d2ac64abe57d843a30859a4d20de390b21fa0d78cbc235e0af8"
+      "bakedSHA256": "64ecb0e08d7b8e2d967971a9fbf9d82aa80d92ff4a56dee785ac95175719cc37"
     },
     {
       "id": "h55",
@@ -655,7 +655,7 @@
       ],
       "category": "Spacesuit helmet",
       "recipe": "h55.json",
-      "bakedSHA256": "b0b0d29e3ebf7040026edb22aeae705bc8d56a12ffd6e31ed8a2da7c6968f5ce"
+      "bakedSHA256": "05eda23e2d8b99a3a654165228101f1483215f45399212803bb91695fc0a8b46"
     },
     {
       "id": "h56",
@@ -669,7 +669,7 @@
       ],
       "category": "Spacesuit helmet",
       "recipe": "h56.json",
-      "bakedSHA256": "ab7df19cb30cd6ecaa892cf3a0e1b39269f385fbd05850a5d3cb726c87342a0d"
+      "bakedSHA256": "b0e273d63ed2c3502c11296147486bb3069226e37a7817ca10e54c2ff34faeef"
     }
   ]
 }
