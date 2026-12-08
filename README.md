@@ -27,7 +27,7 @@ OSF Settings > Suit Protocol has five controls under **General**:
 - **Animate companion:** include all eligible active followers in Automatic or Manual mode.
 - **Show helmet on hip:** show the removed helmet at the hip.
 - **Toggle helmet:** an optional player override, unbound by default.
-- **Hold helmet briefly:** an optional photo gesture, unbound by default.
+- **Carry helmet:** an optional player carry toggle, unbound by default.
 
 Everything else is automatic: helmet changes animate at normal speed when the
 moment permits, with an instant fallback when needed. Automatic mode seals
@@ -86,7 +86,9 @@ preference, including across save/load.
 - The **Toggle helmet** hotkey is still an override. It countermands motion in
   progress, and your choice holds until vanilla makes a new decision after an
   area change (a door, boarding a ship, or a load). Walking across open ground
-  keeps it. **Hold helmet briefly** remains a screenshot gesture.
+  keeps it. **Carry helmet** toggles holding your stowed helmet under your arm
+  while walking, idling, or talking until you press it again, draw a weapon, or
+  seal up.
 
 With **Animate companion** enabled, Automatic mode animates **each active human
 follower wearing a supported helmet**. This includes companions and crew recruited
@@ -95,16 +97,18 @@ roster. Crew assigned only to a ship or outpost keep their normal outfits. Each 
 uses their own breathable/hazard conditions, holds their equipped suit visible
 while managed, and returns to vanilla outfit handling when waiting or dismissed.
 In Automatic mode, your **Toggle helmet** override mirrors to active followers in
-the same area, while **Hold helmet briefly** remains a player-only gesture. Shared automatic helmet motions in
+the same area, while **Carry helmet** remains a player-only toggle. Shared automatic helmet motions in
 breathable air start the companion at least two seconds after the player when
 both are ready together. This includes sealing for an airlock cycle and
 taking helmets off indoors. Actual exposure bypasses this delay.
 See [companion behavior and validation](docs/COMPANION_IMPLEMENTATION.md).
 
 Starting a conversation while the player or companion already holds a helmet
-keeps that pose through dialogue. The existing scene resumes and stows the
-helmet afterward. Dialogue still blocks new removal/equip motion; combat,
-weapon draw, loading, equipment changes and release end the held pose normally.
+keeps that pose through dialogue. The existing scene resumes afterward. Opening
+Photo Mode likewise freezes active third-person helmet motions and carried
+poses for the player and companions until Photo Mode closes. Dialogue and Photo
+Mode still block new removal/equip motion; combat, weapon draw, loading,
+equipment changes and release end the held pose normally.
 
 ## First-person helmet animations
 
@@ -143,12 +147,14 @@ unmatched helmets also apply in first person.
    and use third person. Disable vanilla automatic helmet hiding for this test.
 4. Toggle: head -> hand -> three-second pause -> hip. After stowing, toggle again:
    hip -> hand -> head. Press during the held pause to seal directly from the hand.
-   **Hold helmet briefly** is an optional hip -> hand -> pause -> hip gesture.
+   **Carry helmet** toggles hip -> hand carry until pressed again (animating back
+   to the hip), interrupted by combat/weapon draw/furniture, or sealed directly
+   from the hand.
 
 With **Animate companion** enabled, each active human follower follows **Toggle
 helmet** with their own supported helmet. They normally start 0.35–0.9 seconds
 after you. Toggling again reverses or cancels their first action. Each actor
-must be safe to remove their helmet. **Hold helmet briefly** is a player gesture.
+must be safe to remove their helmet. **Carry helmet** is a player toggle.
 
 In Manual mode confirmed exposure still seals, using the same animated equip as
 Automatic mode: it waits for a clean moment and takes the instant swap after

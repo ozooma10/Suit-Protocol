@@ -44,9 +44,13 @@ For direct control, set **Helmet control** to **Manual** and bind **Toggle
 helmet**. Toggle in breathable air to remove or put on your helmet. With
 **Animate companion** enabled, each active human follower follows your toggle
 after a short, variable delay when their own conditions permit it (in Automatic
-mode, your manual toggle override also mirrors to followers). **Hold helmet
-briefly** lets you pose with your own helmet. Both hotkeys start unbound.
-Confirmed exposure forces the helmet on.
+mode, your manual toggle override also mirrors to followers). **Carry helmet**
+toggles holding your stowed helmet under your arm while walking, idling, or
+talking—press it again to stow it back on your hip, or press **Toggle helmet**
+to put it straight on from your hand. Opening Photo Mode freezes active
+third-person helmet motions and carried poses for both you and your companions
+until Photo Mode closes. Both hotkeys start unbound. Confirmed exposure forces
+the helmet on.
 
 First-person animations work in both Automatic and Manual mode whenever your
 weapon is holstered and you are standing in first person. You can walk, sneak,
