@@ -38,6 +38,7 @@ namespace SuitProtocol::Grip
     {
         std::array<Hand, 2> hands{};
         std::array<double, 2> liftClearanceMm{};
+        bool wideBrim{};
     };
     struct Sample
     {
@@ -73,6 +74,20 @@ namespace SuitProtocol::Grip
         void ApplyEquip(EquipClip clip, float seconds, float* const* slots, unsigned count) const noexcept;
         void ApplyFirstPerson(float seconds, bool equip, float* const* slots, unsigned count) const noexcept;
     };
+    class CompiledLibrary
+    {
+    public:
+        struct Impl;
+        CompiledLibrary() = default;
+        explicit operator bool() const noexcept { return m_impl != nullptr; }
+        bool HasPreset(const std::string& preset) const noexcept;
+        std::shared_ptr<const Motion> Prepare(const std::string& preset, const Adjustment& edit, bool female = false) const;
+
+    private:
+        friend CompiledLibrary CompileLibrary(const Json& library);
+        std::shared_ptr<const Impl> m_impl;
+    };
+    CompiledLibrary CompileLibrary(const Json& library);
     std::shared_ptr<const Motion> Prepare(const Json& library, const std::string& preset, const Adjustment& edit, bool female = false);
     const std::array<std::string, 21>& Channels();
     Adjustment ReadAdjustment(const Json& file);

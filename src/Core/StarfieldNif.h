@@ -1,0 +1,96 @@
+#pragma once
+
+#include <cstdint>
+#include <cstring>
+#include <optional>
+#include <span>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace SuitProtocol::Grip::Detail
+{
+    using ByteView = std::span<const std::uint8_t>;
+
+    struct BinaryReader
+    {
+        ByteView rest;
+        bool ok{ true };
+
+        bool Skip(std::size_t n) noexcept
+        {
+            if (!ok || n > rest.size()) {
+                ok = false;
+                return false;
+            }
+            rest = rest.subspan(n);
+            return true;
+        }
+
+        ByteView Take(std::size_t n) noexcept
+        {
+            if (!ok || n > rest.size()) {
+                ok = false;
+                return {};
+            }
+            auto part = rest.first(n);
+            rest = rest.subspan(n);
+            return part;
+        }
+
+        template <class T>
+        T Get() noexcept
+        {
+            T value{};
+            auto part = Take(sizeof(T));
+            if (ok) std::memcpy(&value, part.data(), sizeof(T));
+            return value;
+        }
+
+        std::string_view SizedView32(std::uint32_t maxLen = 4096) noexcept
+        {
+            const auto len = Get<std::uint32_t>();
+            if (!ok || len > maxLen) {
+                ok = false;
+                return {};
+            }
+            auto part = Take(len);
+            if (!ok) return {};
+            return { reinterpret_cast<const char*>(part.data()), part.size() };
+        }
+    };
+
+    struct NifContainer
+    {
+        std::vector<std::string_view> types;
+        std::vector<std::uint16_t> typeIds;
+        std::vector<std::string_view> strings;
+        std::vector<ByteView> blocks;
+        std::vector<std::uint32_t> roots;
+
+        std::string_view BlockType(std::uint32_t id) const noexcept
+        {
+            return id < typeIds.size() ? types[typeIds[id]] : std::string_view{};
+        }
+    };
+
+    struct QuantizedMeshHeader
+    {
+        ByteView rawVerts;
+        std::uint32_t count{};
+        std::uint32_t weightsPerVertex{};
+        float scale{};
+        BinaryReader afterVerts;
+    };
+
+    std::string NormalizeMeshResource(std::string_view raw);
+
+    // Parse Starfield NIF container (v20.2.0.7, bsVersion 170..180) into block slices.
+    std::optional<NifContainer> ParseNifContainer(ByteView nif, bool readStrings, bool readRoots) noexcept;
+
+    // Parse the optional LOD0 external .mesh reference at the tail of a BSGeometry block.
+    void ReadLod0ExternalMesh(BinaryReader& in, std::uint32_t& outVertices, std::string& outMeshPath);
+
+    // Parse Starfield .mesh (v1/v2) header through its quantized int16 vertex position buffer.
+    std::optional<QuantizedMeshHeader> ParseMeshHeader(ByteView mesh) noexcept;
+} // namespace SuitProtocol::Grip::Detail

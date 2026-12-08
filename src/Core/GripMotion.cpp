@@ -4,6 +4,7 @@
 #include <numbers>
 #include <stdexcept>
 #include <unordered_map>
+
 namespace SuitProtocol::Grip
 {
     namespace
@@ -11,47 +12,66 @@ namespace SuitProtocol::Grip
         struct Vec
         {
             double x{}, y{}, z{};
-            Vec operator+(Vec b) const { return { x + b.x, y + b.y, z + b.z }; }
-            Vec operator-(Vec b) const { return { x - b.x, y - b.y, z - b.z }; }
-            Vec operator*(double t) const { return { x * t, y * t, z * t }; }
+            Vec operator+(Vec b) const noexcept { return { x + b.x, y + b.y, z + b.z }; }
+            Vec operator-(Vec b) const noexcept { return { x - b.x, y - b.y, z - b.z }; }
+            Vec operator*(double t) const noexcept { return { x * t, y * t, z * t }; }
         };
-        double Dot(Vec a, Vec b)
+        double Dot(Vec a, Vec b) noexcept
         {
             return a.x * b.x + a.y * b.y + a.z * b.z;
         }
-        Vec Cross(Vec a, Vec b)
+        Vec Cross(Vec a, Vec b) noexcept
         {
             return { a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x };
         }
-        double Length(Vec a)
+        double Length(Vec a) noexcept
         {
             return std::sqrt(Dot(a, a));
         }
-        Vec Unit(Vec a)
+        bool TryUnit(Vec a, Vec& out) noexcept
         {
             const auto n = Length(a);
-            if (n < 1e-10) throw std::runtime_error("degenerate grip axis");
-            return a * (1 / n);
+            if (!std::isfinite(n) || n < 1e-10) return false;
+            out = a * (1.0 / n);
+            return true;
+        }
+        Vec Unit(Vec a)
+        {
+            Vec out{};
+            if (!TryUnit(a, out)) throw std::runtime_error("degenerate grip axis");
+            return out;
+        }
+        Vec OrthogonalUnit(Vec a) noexcept
+        {
+            const Vec ref = std::abs(a.x) < 0.9 ? Vec{ 1.0, 0.0, 0.0 } : Vec{ 0.0, 1.0, 0.0 };
+            Vec out{};
+            return TryUnit(Cross(a, ref), out) ? out : Vec{ 0.0, 0.0, 1.0 };
         }
         struct Q
         {
             double w{ 1 }, x{}, y{}, z{};
-            Q Inverse() const { return { w, -x, -y, -z }; }
-            Q operator*(Q b) const
+            Q Inverse() const noexcept { return { w, -x, -y, -z }; }
+            Q operator*(Q b) const noexcept
             {
                 return { w * b.w - x * b.x - y * b.y - z * b.z, w * b.x + x * b.w + y * b.z - z * b.y,
                          w * b.y - x * b.z + y * b.w + z * b.x, w * b.z + x * b.y - y * b.x + z * b.w };
             }
-            Vec operator*(Vec v) const
+            Vec operator*(Vec v) const noexcept
             {
                 Vec u{ x, y, z };
-                return v + Cross(u, Cross(u, v) + v * w) * 2;
+                return v + Cross(u, Cross(u, v) + v * w) * 2.0;
             }
         };
-        Q Normalized(Q q)
+        Q Normalized(Q q) noexcept
         {
             const double n = std::sqrt(q.w * q.w + q.x * q.x + q.y * q.y + q.z * q.z);
-            return { q.w / n, q.x / n, q.y / n, q.z / n };
+            if (!std::isfinite(n) || n < 1e-12) return {};
+            const double inv = 1.0 / n;
+            return { q.w * inv, q.x * inv, q.y * inv, q.z * inv };
+        }
+        Q RawQ(const std::array<double, 4>& r) noexcept
+        {
+            return { r[0], r[1], r[2], r[3] };
         }
         Q Turn(Vec axis, double rad)
         {
@@ -59,32 +79,38 @@ namespace SuitProtocol::Grip
             auto v = Unit(axis) * std::sin(rad * .5);
             return { std::cos(rad * .5), v.x, v.y, v.z };
         }
-        Q Swing(Vec a, Vec b)
+        bool TrySwing(Vec a, Vec b, Q& out) noexcept
         {
-            a = Unit(a);
-            b = Unit(b);
-            auto v = Cross(a, b);
-            return Normalized({ 1 + std::clamp(Dot(a, b), -1., 1.), v.x, v.y, v.z });
+            if (!TryUnit(a, a) || !TryUnit(b, b)) return false;
+            const double d = std::clamp(Dot(a, b), -1.0, 1.0);
+            if (d < -1.0 + 1e-10) {
+                const Vec axis = OrthogonalUnit(a);
+                out = { 0.0, axis.x, axis.y, axis.z };
+                return true;
+            }
+            const auto v = Cross(a, b);
+            out = Normalized({ 1.0 + d, v.x, v.y, v.z });
+            return true;
         }
         struct Pose
         {
             Q q;
             Vec p;
-            Pose operator*(Pose b) const { return { q * b.q, p + q * b.p }; }
-            Pose Inverse() const
+            Pose operator*(Pose b) const noexcept { return { q * b.q, p + q * b.p }; }
+            Pose Inverse() const noexcept
             {
                 auto i = q.Inverse();
-                return { i, i * (p * -1) };
+                return { i, i * (p * -1.0) };
             }
         };
-        Pose About(Q q, Vec pivot, Vec shift = {})
+        Pose About(Q q, Vec pivot, Vec shift = {}) noexcept
         {
             return { q, pivot + shift - q * pivot };
         }
         constexpr double kRadians = std::numbers::pi / 180;
         constexpr std::array<const char*, 5> kDigits{ "Thumb", "Index", "Middle", "Ring", "Pinky" };
         constexpr std::array<const char*, 2> kSides{ "leftHand", "rightHand" };
-        double Smooth(double x)
+        double Smooth(double x) noexcept
         {
             x = std::clamp(x, 0., 1.);
             return x * x * (3 - 2 * x);
@@ -124,7 +150,7 @@ namespace SuitProtocol::Grip
                         m[i] = (a + b) / (a / d[i - 1] + b / d[i]);
                     }
             }
-            double At(double f) const
+            double At(double f) const noexcept
             {
                 if (f <= x.front()) return y.front();
                 if (f >= x.back()) return y.back();
@@ -137,22 +163,36 @@ namespace SuitProtocol::Grip
         {
             Pose upper, lower, wrist;
         };
-        Pose SolveArm(ArmPoses in, ArmPoses& out, Pose delta)
+        bool TrySolveArm(ArmPoses in, ArmPoses& out, Pose& delta) noexcept
         {
             const auto shoulder = in.upper.p, elbow = in.lower.p;
             auto target = delta * in.wrist;
             const double a = Length(elbow - shoulder), b = Length(in.wrist.p - elbow);
-            const auto dir = Unit(target.p - shoulder), old = Unit(in.wrist.p - shoulder);
+            if (!std::isfinite(a) || !std::isfinite(b) || a < 1e-6 || b < 1e-6) return false;
+            Vec dir{}, old{};
+            if (!TryUnit(target.p - shoulder, dir) || !TryUnit(in.wrist.p - shoulder, old)) return false;
             // Clamp an author's extreme nudge to reachable limb length.
             const double distance = std::clamp(Length(target.p - shoulder), std::abs(a - b) + 1.e-5, a + b - 1.e-5);
             target.p = shoulder + dir * distance;
             delta.p = target.p - delta.q * in.wrist.p;
-            const auto pole = Unit(Swing(old, dir) * ((elbow - shoulder) - old * Dot(elbow - shoulder, old)));
-            const double travel = (a * a - b * b + distance * distance) / (2 * distance);
-            const auto e = shoulder + dir * travel + pole * std::sqrt(std::max(0., a * a - travel * travel));
-            out.upper = { Swing(elbow - shoulder, e - shoulder) * in.upper.q, shoulder };
-            out.lower = { Swing(in.wrist.p - elbow, target.p - e) * in.lower.q, e };
+            Q swingArm{};
+            if (!TrySwing(old, dir, swingArm)) return false;
+            Vec pole{};
+            const Vec elbowOffset = (elbow - shoulder) - old * Dot(elbow - shoulder, old);
+            if (!TryUnit(swingArm * elbowOffset, pole)) pole = OrthogonalUnit(dir);
+            const double travel = (a * a - b * b + distance * distance) / (2.0 * distance);
+            const auto e = shoulder + dir * travel + pole * std::sqrt(std::max(0.0, a * a - travel * travel));
+            Q swingUpper{}, swingLower{};
+            if (!TrySwing(elbow - shoulder, e - shoulder, swingUpper) || !TrySwing(in.wrist.p - elbow, target.p - e, swingLower))
+                return false;
+            out.upper = { swingUpper * in.upper.q, shoulder };
+            out.lower = { swingLower * in.lower.q, e };
             out.wrist = target;
+            return true;
+        }
+        Pose SolveArm(ArmPoses in, ArmPoses& out, Pose delta)
+        {
+            if (!TrySolveArm(in, out, delta)) throw std::runtime_error("degenerate grip axis");
             return delta;
         }
         struct SideHandIndices
@@ -171,15 +211,11 @@ namespace SuitProtocol::Grip
             for (size_t i = 0; i < names.size(); ++i) index.emplace(names[i], i);
             return index;
         }
-        Q MixRotation(Q a, Q b, double weight)
+        Q MixRotation(Q a, Q b, double weight) noexcept
         {
             const double t = a.w * b.w + a.x * b.x + a.y * b.y + a.z * b.z < 0 ? -weight : weight;
             return Normalized(
                 { (1 - weight) * a.w + t * b.w, (1 - weight) * a.x + t * b.x, (1 - weight) * a.y + t * b.y, (1 - weight) * a.z + t * b.z });
-        }
-        Q GripQ(const std::array<double, 4>& r)
-        {
-            return Normalized({ r[0], r[1], r[2], r[3] });
         }
         void WriteQ(float* m, Q q) noexcept
         {
@@ -227,7 +263,7 @@ namespace SuitProtocol::Grip
             const size_t i = static_cast<size_t>(at);
             const size_t j = std::min(i + 1, deltas.size() - 1);
             const double t = at - static_cast<double>(i);
-            return MixRotation(GripQ(deltas[i][joint]), GripQ(deltas[j][joint]), t);
+            return MixRotation(RawQ(deltas[i][joint]), RawQ(deltas[j][joint]), t);
         }
         Vec PalmNormal(const std::vector<Pose>& w, size_t headIdx, const SideHandIndices& idx)
         {
@@ -279,73 +315,135 @@ namespace SuitProtocol::Grip
                 world[i] = { Normalized({ v.at(0), v.at(1), v.at(2), v.at(3) }), { v.at(4), v.at(5), v.at(6) } };
             }
         }
-        std::vector<EquipFrame> PrepareEquip(EquipClip family, const Json* keys, const Json& reference, const std::vector<std::string>& bones,
-                                             const std::array<Pose, 2>& crownPose, const std::array<double, 2>& crownLateralDelta,
-                                             std::vector<std::array<std::array<double, 4>, kArmBones>>* equipDeltasOut = nullptr)
+        std::array<Curve, 6> ParseEquipCurves(const Json& keys, size_t expectedFrames)
         {
             std::array<Curve, 6> curves;
-            if (keys) {
-                for (const auto& row : *keys) {
-                    const auto key = row.get<std::array<double, 7>>();
-                    for (size_t i = 0; i < curves.size(); ++i) {
-                        if (!std::isfinite(key[0]) || !std::isfinite(key[i + 1])) throw std::runtime_error("invalid equip grip key");
-                        curves[i].x.push_back(key[0]);
-                        curves[i].y.push_back(key[i + 1]);
+            for (const auto& row : keys) {
+                const auto key = row.get<std::array<double, 7>>();
+                for (size_t i = 0; i < curves.size(); ++i) {
+                    if (!std::isfinite(key[0]) || !std::isfinite(key[i + 1])) throw std::runtime_error("invalid equip grip key");
+                    curves[i].x.push_back(key[0]);
+                    curves[i].y.push_back(key[i + 1]);
+                }
+            }
+            for (auto& curve : curves) curve.Finish();
+            if (curves[0].x.front() != 0 || curves[0].x.back() + 1 != expectedFrames)
+                throw std::runtime_error("equip grip and reference durations differ");
+            return curves;
+        }
+        struct CompiledEquipRef
+        {
+            bool present{};
+            size_t boneCount{};
+            size_t headIdx{};
+            size_t carrierIdx{};
+            std::array<EquipSideIndices, 2> sideIdx{};
+            std::array<std::vector<std::vector<Pose>>, 2> frames;
+        };
+        struct CompiledPreset
+        {
+            std::array<std::array<Curve, 21>, 2> curves;
+            std::array<double, 2> femBaseline{};
+            std::vector<std::array<std::array<double, 4>, kArmBones>> visorReach;
+            std::array<std::optional<std::array<Curve, 6>>, 2> equipOffsets;
+        };
+        CompiledPreset ParsePreset(const Json& preset, const CompiledEquipRef& equipRef)
+        {
+            CompiledPreset out{};
+            for (size_t s = 0; s < 2; ++s) {
+                const char* side = s ? "R" : "L";
+                auto& c = out.curves[s];
+                for (const auto& key : preset.at("keys"))
+                    for (size_t i = 0; i < 21; ++i) {
+                        c[i].x.push_back(key.at("frame"));
+                        c[i].y.push_back(key.at(side).at(i));
+                    }
+                for (auto& curve : c) curve.Finish();
+                if (preset.contains("femaleOutwardClearanceMm")) {
+                    Curve maleClr, femClr;
+                    for (const auto& key : preset.at("outwardClearanceMm")) {
+                        maleClr.x.push_back(key.at("frame"));
+                        maleClr.y.push_back(key.at(side));
+                    }
+                    for (const auto& key : preset.at("femaleOutwardClearanceMm")) {
+                        femClr.x.push_back(key.at("frame"));
+                        femClr.y.push_back(key.at(side));
+                    }
+                    maleClr.Finish();
+                    femClr.Finish();
+                    // Keep only the F62 static female rig/glove delta rather than
+                    // the old lift-sliding clearance spikes.
+                    out.femBaseline[s] = std::max(0.0, femClr.At(62.0) - maleClr.At(62.0));
+                }
+            }
+            if (preset.contains("visorReach")) {
+                preset.at("visorReach").get_to(out.visorReach);
+                if (out.visorReach.size() < 2 || out.visorReach.size() > 50)
+                    throw std::runtime_error("unexpected visor reach frame count");
+            }
+            if (equipRef.present && preset.contains("equipOffsets")) {
+                const auto& offsets = preset.at("equipOffsets");
+                for (auto family : { EquipClip::Lin, EquipClip::Heller }) {
+                    const auto name = family == EquipClip::Lin ? "lin" : "heller";
+                    if (offsets.contains(name)) {
+                        const auto famIdx = static_cast<size_t>(family);
+                        out.equipOffsets[famIdx] = ParseEquipCurves(offsets.at(name), equipRef.frames[famIdx].size());
                     }
                 }
-                for (auto& curve : curves) curve.Finish();
-                if (curves[0].x.front() != 0 || curves[0].x.back() + 1 != reference.size())
-                    throw std::runtime_error("equip grip and reference durations differ");
             }
-            const auto boneIndex = BuildBoneIndex(bones);
-            const size_t headIdx = boneIndex.at("C_Head");
-            const size_t carrierIdx = boneIndex.at("R_AnimObject1");
-            std::array<EquipSideIndices, 2> sideIdx{};
-            for (size_t s = 0; s < 2; ++s) {
-                const std::string side = s ? "R_" : "L_";
-                sideIdx[s] = {
-                    .clavicle = boneIndex.at(side + "Clavicle"),
-                    .biceps = boneIndex.at(side + "Biceps"),
-                    .forearm = boneIndex.at(side + "Forearm"),
-                    .wrist = boneIndex.at(side + "Wrist")
-                };
-            }
-            std::vector<Pose> w(bones.size()), out(bones.size());
+            return out;
+        }
+        std::vector<EquipFrame> PrepareEquip(EquipClip family,
+                                             const std::array<Curve, 6>* curves,
+                                             const CompiledEquipRef& ref,
+                                             const std::array<Pose, 2>& crownPose,
+                                             const std::array<double, 2>& crownLateralDelta,
+                                             bool wideBrim = false,
+                                             std::vector<std::array<std::array<double, 4>, kArmBones>>* equipDeltasOut = nullptr)
+        {
+            const auto& refFrames = ref.frames[static_cast<size_t>(family)];
+            std::vector<Pose> out(ref.boneCount);
             std::vector<EquipFrame> result;
-            result.reserve(reference.size());
+            result.reserve(refFrames.size());
             if (equipDeltasOut) {
                 equipDeltasOut->clear();
-                equipDeltasOut->reserve(reference.size());
+                equipDeltasOut->reserve(refFrames.size());
             }
-            for (const auto& row : reference) {
+            for (const auto& w : refFrames) {
                 const auto f = static_cast<double>(result.size());
-                ReadReferencePose(row, w);
                 out = w;
                 auto& frame = result.emplace_back();
                 // Lin shares the removal crown grasp during lift and seat (F40-F74);
                 // Heller grips the lower rim (F32-F74) and receives the helmet's lateral width delta.
-                const double carry = family == EquipClip::Lin
-                    ? Smooth((f - 28.0) / 12.0) * Smooth((82.0 - f) / 8.0)
+                // Wide-brimmed hats hold release clearance slightly longer so hands clear the brim
+                // (Lin drops below the brim before moving inward; Heller's left hand stays outside
+                // the brim while steadying the hat during the right hand's collar latch).
+                const double linEnd = wideBrim ? 85.0 : 82.0;
+                const double carryBase = family == EquipClip::Lin
+                    ? Smooth((f - 28.0) / 12.0) * Smooth((linEnd - f) / 8.0)
                     : Smooth((f - 20.0) / 12.0) * Smooth((82.0 - f) / 8.0);
-                frame.fingerWeight = carry;
+                frame.fingerWeight = carryBase;
                 for (size_t s = 0; s < 2; ++s) {
-                    const auto& idx = sideIdx[s];
+                    const double carry = (wideBrim && family == EquipClip::Heller && s == 0)
+                        ? Smooth((f - 20.0) / 12.0) * Smooth((112.0 - f) / 8.0)
+                        : carryBase;
+                    const auto& idx = ref.sideIdx[s];
                     const auto i = s * 3;
                     Vec mm{};
-                    if (keys) mm = Vec{ curves[i].At(f), curves[i + 1].At(f), curves[i + 2].At(f) } * (1.0 - carry);
+                    if (curves) mm = Vec{ (*curves)[i].At(f), (*curves)[i + 1].At(f), (*curves)[i + 2].At(f) } * (1.0 - carry);
                     const bool hasOffset = Length(mm) > 1.e-6;
                     if (carry > 0 || hasOffset) {
                         frame.active[s] = true;
                         Pose baseWrist = w[idx.wrist];
-                        if (hasOffset) baseWrist.p = baseWrist.p + w[headIdx].q * (mm * .001);
+                        if (hasOffset) baseWrist.p = baseWrist.p + w[ref.headIdx].q * (mm * .001);
                         Pose target = baseWrist;
                         if (carry > 0) {
                             if (family == EquipClip::Lin) {
-                                const Pose crownTarget = w[carrierIdx] * crownPose[s];
+                                const Pose crownTarget = w[ref.carrierIdx] * crownPose[s];
                                 target = { MixRotation(baseWrist.q, crownTarget.q, carry),
                                            baseWrist.p + (crownTarget.p - baseWrist.p) * carry };
                             } else {
-                                target.p = target.p + w[carrierIdx].q * Vec{ crownLateralDelta[s] * carry, 0.0, 0.0 };
+                                target.p = target.p + w[ref.carrierIdx].q * Vec{ crownLateralDelta[s] * carry, 0.0, 0.0 };
                             }
                         }
                         ArmPoses armOut{};
@@ -373,7 +471,7 @@ namespace SuitProtocol::Grip
                             if (carry > 0) {
                                 ArmPoses offsetArm{};
                                 SolveArm({ w[idx.biceps], w[idx.forearm], w[idx.wrist] }, offsetArm,
-                                    { {}, w[headIdx].q * (mm * .001) });
+                                    { {}, w[ref.headIdx].q * (mm * .001) });
                                 offsetPoses = { offsetArm.upper, offsetArm.lower, offsetArm.wrist };
                             }
                             auto origParent = w[idx.clavicle];
@@ -392,13 +490,231 @@ namespace SuitProtocol::Grip
                 }
                 // The carried model is parented to the right wrist. Compensate both
                 // rotation and translation so the helmet follows its authored world path.
-                const auto c = out[sideIdx[1].wrist].Inverse() * w[carrierIdx];
+                const auto c = out[ref.sideIdx[1].wrist].Inverse() * w[ref.carrierIdx];
                 const auto cq = Normalized(c.q);
                 frame.carrier = { { cq.w, cq.x, cq.y, cq.z }, { c.p.x, c.p.y, c.p.z } };
             }
             return result;
         }
     } // namespace
+
+    struct CompiledLibrary::Impl
+    {
+        size_t boneCount{};
+        size_t headIdx{};
+        size_t carrierIdx{};
+        std::array<SideHandIndices, 2> sideIdx{};
+        std::array<size_t, kOutputBones> outputIdx{};
+        std::array<size_t, kOutputBones> parentIdx{};
+        std::vector<std::vector<Pose>> reference;
+        std::vector<std::array<Q, kArmBones>> visorReachRef;
+        CompiledEquipRef equipRef;
+        std::unordered_map<std::string, CompiledPreset> presets;
+    };
+
+    namespace
+    {
+        void ParseLibraryReferences(const Json& lib, CompiledLibrary::Impl& out)
+        {
+            const auto names = lib.at("bones").get<std::vector<std::string>>();
+            const auto output = lib.at("output").get<std::array<std::string, kOutputBones>>();
+            const auto parents = lib.at("outputParents").get<std::array<std::string, kOutputBones>>();
+            const auto boneIndex = BuildBoneIndex(names);
+            out.boneCount = names.size();
+            out.headIdx = boneIndex.at("C_Head");
+            out.carrierIdx = boneIndex.at("R_AnimObject1");
+            for (size_t s = 0; s < 2; ++s) {
+                const std::string side = s ? "R_" : "L_";
+                auto& idx = out.sideIdx[s];
+                idx.biceps = boneIndex.at(side + "Biceps");
+                idx.forearm = boneIndex.at(side + "Forearm");
+                idx.wrist = boneIndex.at(side + "Wrist");
+                idx.cup = boneIndex.at(side + "Cup");
+                idx.index = boneIndex.at(side + "Index");
+                idx.middle = boneIndex.at(side + "Middle");
+                idx.pinky = boneIndex.at(side + "Pinky");
+                for (size_t j = 0; j < kDigits.size(); ++j) {
+                    const std::string finger = side + kDigits[j];
+                    idx.digits[j] = { boneIndex.at(finger), boneIndex.at(finger + "1"), boneIndex.at(finger + "2") };
+                }
+            }
+            for (size_t i = 0; i < kOutputBones; ++i) {
+                out.outputIdx[i] = boneIndex.at(output[i]);
+                out.parentIdx[i] = boneIndex.at(parents[i]);
+            }
+            const auto& reference = lib.at("reference");
+            if (reference.size() != kGripFrames) throw std::runtime_error("unexpected grip reference frame count");
+            out.reference.resize(reference.size(), std::vector<Pose>(out.boneCount));
+            for (size_t f = 0; f < reference.size(); ++f) ReadReferencePose(reference.at(f), out.reference[f]);
+
+            if (lib.contains("visorReachReference")) {
+                const auto& vrRef = lib.at("visorReachReference");
+                const int vrFirst = vrRef.at("first").get<int>();
+                const auto& vrFrames = vrRef.at("frames");
+                constexpr size_t kReachRefFrames = static_cast<size_t>(kGripFirstFrame - kFirstPersonRouteOffset + 1);
+                if (vrFirst != kFirstPersonRouteOffset || vrFrames.size() != kReachRefFrames)
+                    throw std::runtime_error("unexpected visor reach reference window");
+                out.visorReachRef.resize(kReachRefFrames);
+                for (size_t k = 0; k < kReachRefFrames; ++k) {
+                    for (size_t j = 0; j < kArmBones; ++j) {
+                        const auto& r = vrFrames.at(k).at(j);
+                        out.visorReachRef[k][j] = Normalized({ r.at(0), r.at(1), r.at(2), r.at(3) });
+                    }
+                }
+            }
+
+            if (lib.contains("equipReference")) {
+                const auto& ref = lib.at("equipReference");
+                const auto bones = ref.at("bones").get<std::vector<std::string>>();
+                const auto eqBoneIndex = BuildBoneIndex(bones);
+                out.equipRef.present = true;
+                out.equipRef.boneCount = bones.size();
+                out.equipRef.headIdx = eqBoneIndex.at("C_Head");
+                out.equipRef.carrierIdx = eqBoneIndex.at("R_AnimObject1");
+                for (size_t s = 0; s < 2; ++s) {
+                    const std::string side = s ? "R_" : "L_";
+                    out.equipRef.sideIdx[s] = {
+                        .clavicle = eqBoneIndex.at(side + "Clavicle"),
+                        .biceps = eqBoneIndex.at(side + "Biceps"),
+                        .forearm = eqBoneIndex.at(side + "Forearm"),
+                        .wrist = eqBoneIndex.at(side + "Wrist")
+                    };
+                }
+                for (auto family : { EquipClip::Lin, EquipClip::Heller }) {
+                    const auto famIdx = static_cast<size_t>(family);
+                    const auto& rows = ref.at(family == EquipClip::Lin ? "lin" : "heller");
+                    auto& dst = out.equipRef.frames[famIdx];
+                    dst.resize(rows.size(), std::vector<Pose>(out.equipRef.boneCount));
+                    for (size_t f = 0; f < rows.size(); ++f) ReadReferencePose(rows.at(f), dst[f]);
+                }
+            }
+        }
+
+        std::shared_ptr<const Motion> PrepareCompiled(const CompiledLibrary::Impl& lib,
+                                                      const CompiledPreset& preset,
+                                                      const Adjustment& edit,
+                                                      bool female)
+        {
+            const std::array<double, 2> femBaseline = female ? preset.femBaseline : std::array<double, 2>{};
+            auto motion = std::make_shared<Motion>();
+            // Suppress Constellation's inward faceplate touch on wide-brimmed hats so
+            // the hands stay down/forward of the front brim before the F49 approach.
+            if (!edit.wideBrim && !preset.visorReach.empty()) motion->visorReach = preset.visorReach;
+
+            // Solve the grounded surface-contact grasp at F62 (last worn frame, before
+            // any lift drift). Both wrists and all 20 finger joints lock to this pose
+            // in carried-helmet space throughout the two-handed lift in 3P and 1P.
+            const auto& w62 = lib.reference[62 - kGripFirstFrame];
+            std::vector<Pose> out = w62;
+            std::array<Pose, 2> crownPose{};
+            std::array<Vec, 2> crownNormalHelmet{};
+            std::array<double, 2> crownLateralDelta{};
+            for (size_t s = 0; s < 2; ++s) {
+                Hand key{};
+                for (size_t i = 0; i < 21; ++i) key[i] = preset.curves[s][i].At(62.0) + edit.hands[s][i];
+                key[2] -= femBaseline[s];
+                SolveHand(w62, out, lib.headIdx, lib.sideIdx[s], key);
+                crownPose[s] = w62[lib.carrierIdx].Inverse() * out[lib.sideIdx[s].wrist];
+                const auto cq = Normalized(crownPose[s].q);
+                motion->crown[s] = { { cq.w, cq.x, cq.y, cq.z }, { crownPose[s].p.x, crownPose[s].p.y, crownPose[s].p.z } };
+                crownNormalHelmet[s] = w62[lib.carrierIdx].q.Inverse() * PalmNormal(w62, lib.headIdx, lib.sideIdx[s]);
+                const auto baseCrown = w62[lib.carrierIdx].Inverse() * w62[lib.sideIdx[s].wrist];
+                crownLateralDelta[s] = crownPose[s].p.x - baseCrown.p.x;
+            }
+            for (size_t i = kArmBones; i < kShellBone; ++i) {
+                const auto q = Normalized(out[lib.parentIdx[i]].q.Inverse() * out[lib.outputIdx[i]].q);
+                motion->crownFingers[i - kArmBones] = { q.w, q.x, q.y, q.z };
+            }
+
+            motion->frames.reserve(lib.reference.size());
+            motion->removeFirstPersonDeltas.reserve(lib.reference.size());
+            for (const auto& w : lib.reference) {
+                const double f = kGripFirstFrame + static_cast<double>(motion->frames.size());
+                const double approach = Smooth((f - kGripFirstFrame) / 10);
+                out = w;
+                auto& frame = motion->frames.emplace_back();
+                auto& fpDelta = motion->removeFirstPersonDeltas.emplace_back();
+                if (f <= 62.0) {
+                    for (size_t s = 0; s < 2; ++s) {
+                        Hand key{};
+                        for (size_t i = 0; i < 21; ++i) key[i] = preset.curves[s][i].At(f) + approach * edit.hands[s][i];
+                        key[2] -= femBaseline[s] * approach;
+                        SolveHand(w, out, lib.headIdx, lib.sideIdx[s], key);
+                    }
+                    for (size_t i = 0; i < lib.outputIdx.size(); ++i) {
+                        const auto p = out[lib.parentIdx[i]].Inverse() * out[lib.outputIdx[i]];
+                        const auto q = Normalized(p.q);
+                        frame[i] = { { q.w, q.x, q.y, q.z }, { p.p.x, p.p.y, p.p.z } };
+                    }
+                } else {
+                    // Hold the helmet-space grasp rigidly through F79, then blend smoothly
+                    // back to the base clip by F87 so F87 -> F88 has zero pop.
+                    const double lock = Smooth((kGripLastFrame - f) / 8.0);
+                    const double liftCurve = Smooth((f - 62.0) / 5.0) * Smooth((kGripLastFrame - f) / 9.0);
+                    for (size_t s = 0; s < 2; ++s) {
+                        const auto& idx = lib.sideIdx[s];
+                        Pose target = w[lib.carrierIdx] * crownPose[s];
+                        if (edit.liftClearanceMm[s] > 0)
+                            target.p = target.p - (w[lib.carrierIdx].q * crownNormalHelmet[s]) * (edit.liftClearanceMm[s] * 0.001 * liftCurve);
+                        const Pose blended{ MixRotation(w[idx.wrist].q, target.q, lock),
+                                            w[idx.wrist].p + (target.p - w[idx.wrist].p) * lock };
+                        ArmPoses armOut{};
+                        SolveArm({ w[idx.biceps], w[idx.forearm], w[idx.wrist] }, armOut, blended * w[idx.wrist].Inverse());
+                        out[idx.biceps] = armOut.upper;
+                        out[idx.forearm] = armOut.lower;
+                        out[idx.wrist] = armOut.wrist;
+                    }
+                    for (size_t i = 0; i < lib.outputIdx.size(); ++i) {
+                        if (i >= kArmBones && i < kShellBone) {
+                            const auto baseLocal = w[lib.parentIdx[i]].Inverse() * w[lib.outputIdx[i]];
+                            const auto q = MixRotation(Normalized(baseLocal.q), RawQ(motion->crownFingers[i - kArmBones]), lock);
+                            frame[i] = { { q.w, q.x, q.y, q.z }, { baseLocal.p.x, baseLocal.p.y, baseLocal.p.z } };
+                        } else {
+                            const auto p = out[lib.parentIdx[i]].Inverse() * out[lib.outputIdx[i]];
+                            const auto q = Normalized(p.q);
+                            frame[i] = { { q.w, q.x, q.y, q.z }, { p.p.x, p.p.y, p.p.z } };
+                        }
+                    }
+                }
+                for (size_t i = 0; i < kShellBone; ++i) {
+                    const auto origQ = Normalized(w[lib.parentIdx[i]].q.Inverse() * w[lib.outputIdx[i]].q);
+                    const auto dq = Normalized(origQ.Inverse() * RawQ(frame[i].rotation));
+                    fpDelta[i] = { dq.w, dq.x, dq.y, dq.z };
+                }
+            }
+
+            if (!motion->visorReach.empty() && !lib.visorReachRef.empty()) {
+                const size_t kReachRefFrames = lib.visorReachRef.size();
+                const int reachStart = kGripFirstFrame + 1 - static_cast<int>(motion->visorReach.size());
+                motion->visorReachFirstPersonDeltas.resize(kReachRefFrames);
+                for (size_t k = 0; k < kReachRefFrames; ++k) {
+                    const int src = kFirstPersonRouteOffset + static_cast<int>(k);
+                    for (size_t j = 0; j < kArmBones; ++j) {
+                        if (src >= reachStart) {
+                            const auto& origQ = lib.visorReachRef[k][j];
+                            const auto fitQ = Normalized(RawQ(motion->visorReach.at(static_cast<size_t>(src - reachStart))[j]));
+                            const auto dq = Normalized(origQ.Inverse() * fitQ);
+                            motion->visorReachFirstPersonDeltas[k][j] = { dq.w, dq.x, dq.y, dq.z };
+                        } else {
+                            motion->visorReachFirstPersonDeltas[k][j] = { 1.0, 0.0, 0.0, 0.0 };
+                        }
+                    }
+                }
+            }
+
+            if (lib.equipRef.present) {
+                for (auto family : { EquipClip::Lin, EquipClip::Heller }) {
+                    const auto famIdx = static_cast<size_t>(family);
+                    const auto* curves = preset.equipOffsets[famIdx] ? &*preset.equipOffsets[famIdx] : nullptr;
+                    motion->equip[famIdx] = PrepareEquip(
+                        family, curves, lib.equipRef, crownPose, crownLateralDelta, edit.wideBrim,
+                        family == EquipClip::Lin ? &motion->equipFirstPersonDeltas : nullptr);
+                }
+            }
+            return motion;
+        }
+    } // namespace
+
     const std::array<std::string, 21>& Channels()
     {
         static const auto names = []() {
@@ -416,12 +732,17 @@ namespace SuitProtocol::Grip
     Adjustment ReadAdjustment(const Json& file)
     {
         Adjustment e;
+        if (file.contains("wideBrim")) {
+            if (!file.at("wideBrim").is_boolean()) throw std::runtime_error("wideBrim must be a boolean");
+            e.wideBrim = file.at("wideBrim").get<bool>();
+        }
         for (size_t s = 0; s < 2; ++s)
             if (file.contains(kSides[s])) {
                 const auto& hand = file.at(kSides[s]);
                 if (!hand.is_object()) throw std::runtime_error("expected a hand object");
                 for (auto& [k, v] : hand.items()) {
                     if (k == "liftClearanceMm") {
+                        if (!v.is_number()) throw std::runtime_error("liftClearanceMm must be a number");
                         double mm = v.get<double>();
                         if (!std::isfinite(mm) || mm < 0 || mm > 100) throw std::runtime_error("liftClearanceMm must be between 0 and 100");
                         e.liftClearanceMm[s] = mm;
@@ -431,7 +752,7 @@ namespace SuitProtocol::Grip
                     if (found == Channels().end() || !v.is_number()) throw std::runtime_error("unknown or invalid hand offset: " + k);
                     const auto i = size_t(found - Channels().begin());
                     double n = v.get<double>();
-                    if (!std::isfinite(n) || std::abs(n) > (i < 3 ? 100. : 90.))
+                    if (!std::isfinite(n) || std::abs(n) > (i < 3 ? 150. : 90.))
                         throw std::runtime_error("hand offset outside supported range: " + k);
                     e.hands[s][i] = n;
                 }
@@ -441,6 +762,7 @@ namespace SuitProtocol::Grip
     Json WriteAdjustment(const Adjustment& edit)
     {
         Json j = Json::object();
+        if (edit.wideBrim) j["wideBrim"] = true;
         for (size_t s = 0; s < 2; ++s)
             if (edit.liftClearanceMm[s] != 0) j[kSides[s]]["liftClearanceMm"] = edit.liftClearanceMm[s];
         for (size_t s = 0; s < 2; ++s)
@@ -448,197 +770,43 @@ namespace SuitProtocol::Grip
                 if (edit.hands[s][i] != 0) j[kSides[s]][Channels()[i]] = edit.hands[s][i];
         return j;
     }
+    CompiledLibrary CompileLibrary(const Json& lib)
+    {
+        auto impl = std::make_shared<CompiledLibrary::Impl>();
+        ParseLibraryReferences(lib, *impl);
+        const auto& presets = lib.at("presets");
+        impl->presets.reserve(presets.size());
+        for (const auto& [name, preset] : presets.items()) {
+            impl->presets.emplace(name, ParsePreset(preset, impl->equipRef));
+        }
+        CompiledLibrary out;
+        out.m_impl = std::move(impl);
+        return out;
+    }
+    bool CompiledLibrary::HasPreset(const std::string& preset) const noexcept
+    {
+        return m_impl && m_impl->presets.contains(preset);
+    }
+    std::shared_ptr<const Motion> CompiledLibrary::Prepare(const std::string& id, const Adjustment& edit, bool female) const
+    {
+        if (!m_impl) throw std::runtime_error("grip library not compiled");
+        return PrepareCompiled(*m_impl, m_impl->presets.at(id), edit, female);
+    }
     std::shared_ptr<const Motion> Prepare(const Json& lib, const std::string& id, const Adjustment& edit, bool female)
     {
-        const auto& preset = lib.at("presets").at(id);
-        std::array<std::array<Curve, 21>, 2> curves;
-        std::array<double, 2> femBaseline{};
-        for (size_t s = 0; s < 2; ++s) {
-            const char* side = s ? "R" : "L";
-            auto& c = curves[s];
-            for (const auto& key : preset.at("keys"))
-                for (size_t i = 0; i < 21; ++i) {
-                    c[i].x.push_back(key.at("frame"));
-                    c[i].y.push_back(key.at(side).at(i));
-                }
-            for (auto& curve : c) curve.Finish();
-            if (female && preset.contains("femaleOutwardClearanceMm")) {
-                Curve maleClr, femClr;
-                for (const auto& key : preset.at("outwardClearanceMm")) {
-                    maleClr.x.push_back(key.at("frame"));
-                    maleClr.y.push_back(key.at(side));
-                }
-                for (const auto& key : preset.at("femaleOutwardClearanceMm")) {
-                    femClr.x.push_back(key.at("frame"));
-                    femClr.y.push_back(key.at(side));
-                }
-                maleClr.Finish();
-                femClr.Finish();
-                // Keep only the F62 static female rig/glove delta rather than
-                // the old lift-sliding clearance spikes.
-                femBaseline[s] = std::max(0.0, femClr.At(62.0) - maleClr.At(62.0));
-            }
-        }
-        const auto names = lib.at("bones").get<std::vector<std::string>>();
-        const auto output = lib.at("output").get<std::array<std::string, kOutputBones>>();
-        const auto parents = lib.at("outputParents").get<std::array<std::string, kOutputBones>>();
-        const auto boneIndex = BuildBoneIndex(names);
-        const size_t headIdx = boneIndex.at("C_Head");
-        const size_t carrierIdx = boneIndex.at("R_AnimObject1");
-        std::array<SideHandIndices, 2> sideIdx{};
-        for (size_t s = 0; s < 2; ++s) {
-            const std::string side = s ? "R_" : "L_";
-            auto& idx = sideIdx[s];
-            idx.biceps = boneIndex.at(side + "Biceps");
-            idx.forearm = boneIndex.at(side + "Forearm");
-            idx.wrist = boneIndex.at(side + "Wrist");
-            idx.cup = boneIndex.at(side + "Cup");
-            idx.index = boneIndex.at(side + "Index");
-            idx.middle = boneIndex.at(side + "Middle");
-            idx.pinky = boneIndex.at(side + "Pinky");
-            for (size_t j = 0; j < kDigits.size(); ++j) {
-                const std::string finger = side + kDigits[j];
-                idx.digits[j] = { boneIndex.at(finger), boneIndex.at(finger + "1"), boneIndex.at(finger + "2") };
-            }
-        }
-        std::array<size_t, kOutputBones> outputIdx{}, parentIdx{};
-        for (size_t i = 0; i < kOutputBones; ++i) {
-            outputIdx[i] = boneIndex.at(output[i]);
-            parentIdx[i] = boneIndex.at(parents[i]);
-        }
-        auto motion = std::make_shared<Motion>();
-        if (preset.contains("visorReach")) {
-            preset.at("visorReach").get_to(motion->visorReach);
-            if (motion->visorReach.size() < 2 || motion->visorReach.size() > 50)
-                throw std::runtime_error("unexpected visor reach frame count");
-        }
-        const auto& reference = lib.at("reference");
-        if (reference.size() != kGripFrames) throw std::runtime_error("unexpected grip reference frame count");
-        // Solve the grounded surface-contact grasp at F62 (last worn frame, before
-        // any lift drift). Both wrists and all 20 finger joints lock to this pose
-        // in carried-helmet space throughout the two-handed lift in 3P and 1P.
-        std::vector<Pose> w(names.size()), out(names.size());
-        ReadReferencePose(reference.at(62 - kGripFirstFrame), w);
-        out = w;
-        std::array<Pose, 2> crownPose{};
-        std::array<Vec, 2> crownNormalHelmet{};
-        std::array<double, 2> crownLateralDelta{};
-        for (size_t s = 0; s < 2; ++s) {
-            Hand key{};
-            for (size_t i = 0; i < 21; ++i) key[i] = curves[s][i].At(62.0) + edit.hands[s][i];
-            key[2] -= femBaseline[s];
-            SolveHand(w, out, headIdx, sideIdx[s], key);
-            crownPose[s] = w[carrierIdx].Inverse() * out[sideIdx[s].wrist];
-            const auto cq = Normalized(crownPose[s].q);
-            motion->crown[s] = { { cq.w, cq.x, cq.y, cq.z }, { crownPose[s].p.x, crownPose[s].p.y, crownPose[s].p.z } };
-            crownNormalHelmet[s] = w[carrierIdx].q.Inverse() * PalmNormal(w, headIdx, sideIdx[s]);
-            const auto baseCrown = w[carrierIdx].Inverse() * w[sideIdx[s].wrist];
-            crownLateralDelta[s] = crownPose[s].p.x - baseCrown.p.x;
-        }
-        for (size_t i = kArmBones; i < kShellBone; ++i) {
-            const auto q = Normalized(out[parentIdx[i]].q.Inverse() * out[outputIdx[i]].q);
-            motion->crownFingers[i - kArmBones] = { q.w, q.x, q.y, q.z };
-        }
-        motion->frames.reserve(reference.size());
-        motion->removeFirstPersonDeltas.reserve(reference.size());
-        for (const auto& row : reference) {
-            const double f = kGripFirstFrame + static_cast<double>(motion->frames.size());
-            const double approach = Smooth((f - kGripFirstFrame) / 10);
-            ReadReferencePose(row, w);
-            out = w;
-            auto& frame = motion->frames.emplace_back();
-            auto& fpDelta = motion->removeFirstPersonDeltas.emplace_back();
-            if (f <= 62.0) {
-                for (size_t s = 0; s < 2; ++s) {
-                    Hand key{};
-                    for (size_t i = 0; i < 21; ++i) key[i] = curves[s][i].At(f) + approach * edit.hands[s][i];
-                    key[2] -= femBaseline[s] * approach;
-                    SolveHand(w, out, headIdx, sideIdx[s], key);
-                }
-                for (size_t i = 0; i < outputIdx.size(); ++i) {
-                    const auto p = out[parentIdx[i]].Inverse() * out[outputIdx[i]];
-                    const auto q = Normalized(p.q);
-                    frame[i] = { { q.w, q.x, q.y, q.z }, { p.p.x, p.p.y, p.p.z } };
-                }
-            } else {
-                // Hold the helmet-space grasp rigidly through F79, then blend smoothly
-                // back to the base clip by F87 so F87 -> F88 has zero pop.
-                const double lock = Smooth((kGripLastFrame - f) / 8.0);
-                const double liftCurve = Smooth((f - 62.0) / 5.0) * Smooth((kGripLastFrame - f) / 9.0);
-                for (size_t s = 0; s < 2; ++s) {
-                    const auto& idx = sideIdx[s];
-                    Pose target = w[carrierIdx] * crownPose[s];
-                    if (edit.liftClearanceMm[s] > 0)
-                        target.p = target.p - (w[carrierIdx].q * crownNormalHelmet[s]) * (edit.liftClearanceMm[s] * 0.001 * liftCurve);
-                    const Pose blended{ MixRotation(w[idx.wrist].q, target.q, lock),
-                                        w[idx.wrist].p + (target.p - w[idx.wrist].p) * lock };
-                    ArmPoses armOut{};
-                    SolveArm({ w[idx.biceps], w[idx.forearm], w[idx.wrist] }, armOut, blended * w[idx.wrist].Inverse());
-                    out[idx.biceps] = armOut.upper;
-                    out[idx.forearm] = armOut.lower;
-                    out[idx.wrist] = armOut.wrist;
-                }
-                for (size_t i = 0; i < outputIdx.size(); ++i) {
-                    if (i >= kArmBones && i < kShellBone) {
-                        const auto baseLocal = w[parentIdx[i]].Inverse() * w[outputIdx[i]];
-                        const auto q = MixRotation(Normalized(baseLocal.q), GripQ(motion->crownFingers[i - kArmBones]), lock);
-                        frame[i] = { { q.w, q.x, q.y, q.z }, { baseLocal.p.x, baseLocal.p.y, baseLocal.p.z } };
-                    } else {
-                        const auto p = out[parentIdx[i]].Inverse() * out[outputIdx[i]];
-                        const auto q = Normalized(p.q);
-                        frame[i] = { { q.w, q.x, q.y, q.z }, { p.p.x, p.p.y, p.p.z } };
-                    }
-                }
-            }
-            for (size_t i = 0; i < kShellBone; ++i) {
-                const auto origQ = Normalized(w[parentIdx[i]].q.Inverse() * w[outputIdx[i]].q);
-                const auto dq = Normalized(origQ.Inverse() * GripQ(frame[i].rotation));
-                fpDelta[i] = { dq.w, dq.x, dq.y, dq.z };
-            }
-        }
-        if (!motion->visorReach.empty() && lib.contains("visorReachReference")) {
-            const auto& vrRef = lib.at("visorReachReference");
-            const int vrFirst = vrRef.at("first").get<int>();
-            const auto& vrFrames = vrRef.at("frames");
-            constexpr size_t kReachRefFrames = static_cast<size_t>(kGripFirstFrame - kFirstPersonRouteOffset + 1);
-            if (vrFirst != kFirstPersonRouteOffset || vrFrames.size() != kReachRefFrames)
-                throw std::runtime_error("unexpected visor reach reference window");
-            const int reachStart = kGripFirstFrame + 1 - static_cast<int>(motion->visorReach.size());
-            motion->visorReachFirstPersonDeltas.resize(kReachRefFrames);
-            for (size_t k = 0; k < kReachRefFrames; ++k) {
-                const int src = kFirstPersonRouteOffset + static_cast<int>(k);
-                for (size_t j = 0; j < kArmBones; ++j) {
-                    if (src >= reachStart) {
-                        const auto& r = vrFrames.at(k).at(j);
-                        const auto origQ = Normalized({ r.at(0), r.at(1), r.at(2), r.at(3) });
-                        const auto fitQ = GripQ(motion->visorReach.at(static_cast<size_t>(src - reachStart))[j]);
-                        const auto dq = Normalized(origQ.Inverse() * fitQ);
-                        motion->visorReachFirstPersonDeltas[k][j] = { dq.w, dq.x, dq.y, dq.z };
-                    } else {
-                        motion->visorReachFirstPersonDeltas[k][j] = { 1.0, 0.0, 0.0, 0.0 };
-                    }
-                }
-            }
-        }
-        if (lib.contains("equipReference")) {
-            const auto& ref = lib.at("equipReference");
-            const auto bones = ref.at("bones").get<std::vector<std::string>>();
-            const Json* offsets = preset.contains("equipOffsets") ? &preset.at("equipOffsets") : nullptr;
-            for (auto family : { EquipClip::Lin, EquipClip::Heller }) {
-                const auto name = family == EquipClip::Lin ? "lin" : "heller";
-                const Json* keys = offsets && offsets->contains(name) ? &offsets->at(name) : nullptr;
-                motion->equip[static_cast<size_t>(family)] = PrepareEquip(
-                    family, keys, ref.at(name), bones, crownPose, crownLateralDelta,
-                    family == EquipClip::Lin ? &motion->equipFirstPersonDeltas : nullptr);
-            }
-        }
-        return motion;
+        CompiledLibrary::Impl compiled{};
+        ParseLibraryReferences(lib, compiled);
+        const auto preset = ParsePreset(lib.at("presets").at(id), compiled.equipRef);
+        return PrepareCompiled(compiled, preset, edit, female);
     }
     void Motion::Apply(float seconds, float* const* slots, unsigned count) const noexcept
     {
         double at = double(seconds) * kLibraryFps - kGripFirstFrame;
         const bool reach = at < 0;
-        if (reach) at += static_cast<double>(visorReach.size()) - 1;
+        if (reach) {
+            if (visorReach.empty()) return;
+            at += static_cast<double>(visorReach.size()) - 1;
+        }
         if (count != kOutputBones || !slots || !std::isfinite(at) || at < 0 || (!reach && at > kGripFrames - 1) || frames.size() != kGripFrames ||
             std::any_of(slots, slots + count, [](const float* slot) { return !slot; }))
             return;
@@ -676,8 +844,7 @@ namespace SuitProtocol::Grip
         if (fw > 1.e-6) {
             for (size_t n = kArmBones; n < kShellBone; ++n) {
                 if (!slots[n]) continue;
-                const auto& cf = crownFingers[n - kArmBones];
-                const Q target{ cf[0], cf[1], cf[2], cf[3] };
+                const Q target = RawQ(crownFingers[n - kArmBones]);
                 Q base{};
                 if (fw < 1.0 - 1.e-6 && ReadRotation(slots[n], base)) WriteQ(slots[n], MixRotation(base, target, fw));
                 else WriteQ(slots[n], target);
@@ -686,9 +853,7 @@ namespace SuitProtocol::Grip
     }
     void Motion::ApplyFirstPerson(float seconds, bool equipClip, float* const* slots, unsigned count) const noexcept
     {
-        if (count != kFirstPersonBones || !slots || !std::isfinite(seconds) || frames.size() != kGripFrames ||
-            std::any_of(slots, slots + count, [](const float* slot) { return !slot; }))
-            return;
+        if (count != kFirstPersonBones || !slots || !std::isfinite(seconds) || frames.size() != kGripFrames) return;
         const double f = double(seconds) * kLibraryFps;
         const double route = kFirstPersonRouteOffset + f;
         const double src = equipClip ? route - kFirstPersonEquipSrcOffset : route;
@@ -703,56 +868,69 @@ namespace SuitProtocol::Grip
             ? carryL
             : Smooth((route - 59.0) / 4.0) * Smooth((135.0 - route) / 15.0);
 
-        if (equipClip && carryL == 0.0 && (equipFirstPersonDeltas.empty() || src > double(equipFirstPersonDeltas.size() - 1))) return;
+        const bool hasEquipDeltas = equipClip && !equipFirstPersonDeltas.empty() && src <= double(equipFirstPersonDeltas.size() - 1);
+        const bool hasRemoveDeltas = !equipClip && src >= kGripFirstFrame && src <= kGripLastFrame &&
+                                     removeFirstPersonDeltas.size() == kGripFrames;
+        const bool hasVisorDeltas = !equipClip && src >= kFirstPersonRouteOffset && src < kGripFirstFrame &&
+                                    !visorReachFirstPersonDeltas.empty();
+
+        if (!hasEquipDeltas && !hasRemoveDeltas && !hasVisorDeltas && carryL == 0.0 && carryR == 0.0) return;
+        if (std::any_of(slots, slots + count, [](const float* slot) { return !slot; })) return;
 
         std::array<Pose, 2> clavicles{};
         if (!ReadPose(slots[0], clavicles[0]) || !ReadPose(slots[1], clavicles[1])) return;
-        std::array<Pose, kOutputBones> base{}, pose{};
-        for (size_t j = 0; j < kOutputBones; ++j)
-            if (!ReadPose(slots[2 + j], base[j])) return;
-        pose = base;
+        std::array<Pose, kArmBones> baseArms{}, poseArms{};
+        for (size_t j = 0; j < kArmBones; ++j)
+            if (!ReadPose(slots[2 + j], baseArms[j])) return;
+        Pose baseShell{};
+        if (!ReadPose(slots[2 + kShellBone], baseShell)) return;
 
-        for (size_t j = 0; j < kShellBone; ++j) {
-            if (equipClip) {
-                if (j < kArmBones && !equipFirstPersonDeltas.empty() && src <= double(equipFirstPersonDeltas.size() - 1)) {
-                    pose[j].q = Normalized(base[j].q * SampleDelta(equipFirstPersonDeltas, src, j));
+        const bool touchFingers = hasRemoveDeltas || carryL > 0.0 || carryR > 0.0;
+        std::array<Q, kFingerBones> fingerQ{};
+        if (touchFingers) {
+            for (size_t j = 0; j < kFingerBones; ++j) {
+                if (!ReadRotation(slots[2 + kArmBones + j], fingerQ[j])) return;
+                if (hasRemoveDeltas) {
+                    fingerQ[j] = Normalized(fingerQ[j] * SampleDelta(removeFirstPersonDeltas, src - kGripFirstFrame, kArmBones + j));
                 }
-            } else if (src >= kGripFirstFrame && src <= kGripLastFrame && removeFirstPersonDeltas.size() == kGripFrames) {
-                pose[j].q = Normalized(base[j].q * SampleDelta(removeFirstPersonDeltas, src - kGripFirstFrame, j));
-            } else if (j < kArmBones && src >= kFirstPersonRouteOffset && src < kGripFirstFrame && !visorReachFirstPersonDeltas.empty()) {
-                pose[j].q = Normalized(base[j].q * SampleDelta(visorReachFirstPersonDeltas, src - kFirstPersonRouteOffset, j));
+                const double fingerCarry = j < kFingerBones / 2 ? carryL : carryR;
+                if (fingerCarry > 0.0) fingerQ[j] = MixRotation(fingerQ[j], RawQ(crownFingers[j]), fingerCarry);
             }
-            if (j >= kArmBones) {
-                const double fingerCarry = j < kArmBones + kFingerBones / 2 ? carryL : carryR;
-                if (fingerCarry > 0.0) pose[j].q = MixRotation(pose[j].q, GripQ(crownFingers[j - kArmBones]), fingerCarry);
+        }
+
+        poseArms = baseArms;
+        for (size_t j = 0; j < kArmBones; ++j) {
+            if (hasEquipDeltas) {
+                poseArms[j].q = Normalized(baseArms[j].q * SampleDelta(equipFirstPersonDeltas, src, j));
+            } else if (hasRemoveDeltas) {
+                poseArms[j].q = Normalized(baseArms[j].q * SampleDelta(removeFirstPersonDeltas, src - kGripFirstFrame, j));
+            } else if (hasVisorDeltas) {
+                poseArms[j].q = Normalized(baseArms[j].q * SampleDelta(visorReachFirstPersonDeltas, src - kFirstPersonRouteOffset, j));
             }
         }
 
         // L_Clavicle and R_Clavicle share C_Chest as their parent, so C_Chest's world
         // transform cancels identically in rigid two-bone IK and relative shell compensation.
-        const Pose shell = clavicles[1] * base[3] * base[4] * base[5] * base[kShellBone];
+        const Pose shell = clavicles[1] * baseArms[3] * baseArms[4] * baseArms[5] * baseShell;
         Pose right{};
         for (size_t side = 0; side < 2; ++side) {
             const size_t first = side * 3;
             const double carry = side ? carryR : carryL;
             Pose parent = clavicles[side];
-            const Pose upper = parent * pose[first];
-            const Pose lower = upper * pose[first + 1];
-            const Pose wrist = lower * pose[first + 2];
+            const Pose upper = parent * poseArms[first];
+            const Pose lower = upper * poseArms[first + 1];
+            const Pose wrist = lower * poseArms[first + 2];
             if (carry > 0.0) {
                 const auto& grip = crown[side];
                 const auto& p = grip.position;
-                Pose target = shell * Pose{ GripQ(grip.rotation), { p[0], p[1], p[2] } };
+                Pose target = shell * Pose{ RawQ(grip.rotation), { p[0], p[1], p[2] } };
                 target.q = MixRotation(wrist.q, target.q, carry);
                 target.p = wrist.p + (target.p - wrist.p) * carry;
                 ArmPoses solved{};
-                try {
-                    SolveArm({ upper, lower, wrist }, solved, target * wrist.Inverse());
-                } catch (...) {
-                    return;
-                }
+                Pose ikDelta = target * wrist.Inverse();
+                if (!TrySolveArm({ upper, lower, wrist }, solved, ikDelta)) return;
                 for (auto [j, bonePose] : { std::pair{ first, &solved.upper }, { first + 1, &solved.lower }, { first + 2, &solved.wrist } }) {
-                    pose[j].q = Normalized(parent.q.Inverse() * bonePose->q);
+                    poseArms[j].q = Normalized(parent.q.Inverse() * bonePose->q);
                     parent = *bonePose;
                 }
             } else {
@@ -760,13 +938,15 @@ namespace SuitProtocol::Grip
             }
             if (side) right = parent;
         }
-        pose[kShellBone] = right.Inverse() * shell;
+        const Pose shellOut = right.Inverse() * shell;
 
-        for (size_t j = 0; j < kShellBone; ++j) WriteQ(slots[2 + j], pose[j].q);
-        WriteQ(slots[2 + kShellBone], pose[kShellBone].q);
-        slots[2 + kShellBone][12] = float(pose[kShellBone].p.x);
-        slots[2 + kShellBone][13] = float(pose[kShellBone].p.y);
-        slots[2 + kShellBone][14] = float(pose[kShellBone].p.z);
+        for (size_t j = 0; j < kArmBones; ++j) WriteQ(slots[2 + j], poseArms[j].q);
+        if (touchFingers) {
+            for (size_t j = 0; j < kFingerBones; ++j) WriteQ(slots[2 + kArmBones + j], fingerQ[j]);
+        }
+        WriteQ(slots[2 + kShellBone], shellOut.q);
+        slots[2 + kShellBone][12] = float(shellOut.p.x);
+        slots[2 + kShellBone][13] = float(shellOut.p.y);
+        slots[2 + kShellBone][14] = float(shellOut.p.z);
     }
-
 } // namespace SuitProtocol::Grip

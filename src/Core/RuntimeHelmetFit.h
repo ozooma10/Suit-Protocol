@@ -55,6 +55,13 @@ namespace SuitProtocol::Grip
     std::optional<SkinnedMeshData> ReadSkinnedMeshBone(std::span<const std::uint8_t> mesh,
                                                        std::uint16_t boneIndex) noexcept;
 
+    // Solve the rigid correction D = inv(H_constellation) * H_helmet using already-decoded
+    // NIF-root-space ground part vertices (avoiding redundant ground .mesh I/O).
+    std::optional<RuntimeFitResult> SolveRuntimeHelmetFitFromVertices(
+        std::span<const std::vector<std::array<float, 3>>> groundPartVertices,
+        std::span<const std::string> wornNifPaths,
+        const MeshBytesLoader& loadResource) noexcept;
+
     // Solve the rigid correction D = inv(H_constellation) * H_helmet aligning a helmet's
     // ground NIF onto its worn C_Head-skinned NIF directly from VFS bytes.
     // Tries exact vertex-correspondence Kabsch first, then multi-start KD-tree ICP.

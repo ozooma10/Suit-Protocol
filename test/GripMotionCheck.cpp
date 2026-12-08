@@ -311,8 +311,8 @@ namespace
                 throw std::runtime_error("Constellation should not trigger auto-centering");
             if (EstimateHipClearanceOffset(*meshProfile).has_value())
                 throw std::runtime_error("Constellation should not trigger hip clearance");
-            if (EstimateWaistHoldOffset(*meshProfile).has_value())
-                throw std::runtime_error("Constellation should not trigger waist-hold seating");
+            if (EstimateWaistHoldPose(*meshProfile).has_value())
+                throw std::runtime_error("Constellation should not trigger waist-hold tuck");
             const auto aabbProfile = MeasureBoundsFromParts(parts, nullptr);
             if (!aabbProfile || aabbProfile->fromMesh)
                 throw std::runtime_error("failed to measure Constellation AABB bounds profile");
@@ -630,26 +630,28 @@ namespace
             throw std::runtime_error("protruding rangefinder stalk biased shell center/height");
 
         const auto fittedProfile = MeasureHelmetProfileFromParts(std::span{ &groundPart, 1 }, &exactRes->fit, loader);
-        if (!fittedProfile || !fittedProfile->fromMesh || !fittedProfile->hasWaistCradle)
-            throw std::runtime_error("fitted Boba-like helmet missing waist cradle measurement");
-        const auto waistShift = EstimateWaistHoldOffset(*fittedProfile);
-        if (!waistShift || (*waistShift)[2] > -0.025F || (*waistShift)[2] < -0.048F)
-            throw std::runtime_error("fitted Boba-like helmet did not produce expected downward waist-hold seating");
+        if (!fittedProfile || !fittedProfile->fromMesh || !fittedProfile->hasWaistCradle || !fittedProfile->hasWaistBack)
+            throw std::runtime_error("fitted Boba-like helmet missing waist cradle/back measurements");
+        const auto waistPose = EstimateWaistHoldPose(*fittedProfile);
+        if (!waistPose || waistPose->pitchRad >= -0.10F || waistPose->pitchRad < -0.40F ||
+            waistPose->translation[1] <= 0.002F || waistPose->translation[2] > 0.0F)
+            throw std::runtime_error("fitted Boba-like helmet did not produce expected forward pitch + tuck");
 
-        // Normal-height and AABB-only profiles must produce no waist-hold shift.
-        const HelmetProfile normalCradle{ -0.120, 0.120, -0.106, 0.106, { 0.0, 0.009, 0.1434 }, 0.120, 0.155, 0.141, true, true, 0.008, true };
-        if (EstimateWaistHoldOffset(normalCradle).has_value())
-            throw std::runtime_error("normal-height helmet unexpectedly triggered waist-hold seating");
-        const HelmetProfile aabbOnly{ -0.120, 0.120, -0.106, 0.106, { 0.0, 0.009, 0.1434 }, 0.120, 0.155, 0.141, false, false, 0.045, true };
-        if (EstimateWaistHoldOffset(aabbOnly).has_value())
-            throw std::runtime_error("AABB-only helmet unexpectedly triggered waist-hold seating");
-        const HelmetProfile extremeCradle{ -0.120, 0.120, -0.106, 0.106, { 0.0, 0.009, 0.1434 }, 0.120, 0.155, 0.141, true, true, 0.090, true };
-        const auto clampedShift = EstimateWaistHoldOffset(extremeCradle);
-        if (!clampedShift || std::abs((*clampedShift)[2] + 0.048F) > 1e-5F)
-            throw std::runtime_error("extreme waist-hold seating did not clamp to -48 mm");
+        // Normal-height and AABB-only profiles must produce no waist-hold tuck.
+        const HelmetProfile normalCradle{ -0.120, 0.120, -0.106, 0.106, { 0.0, 0.009, 0.1434 }, 0.120, 0.155, 0.141, true, true, 0.008, true, 0.008, true };
+        if (EstimateWaistHoldPose(normalCradle).has_value())
+            throw std::runtime_error("normal-height helmet unexpectedly triggered waist-hold tuck");
+        const HelmetProfile aabbOnly{ -0.120, 0.120, -0.106, 0.106, { 0.0, 0.009, 0.1434 }, 0.120, 0.155, 0.141, false, false, 0.045, true, 0.005, true };
+        if (EstimateWaistHoldPose(aabbOnly).has_value())
+            throw std::runtime_error("AABB-only helmet unexpectedly triggered waist-hold tuck");
+        // Flat high-bottom helmet (no backward slope) -> pure Z downward clamping at -45 mm.
+        const HelmetProfile extremeFlat{ -0.120, 0.120, -0.106, 0.106, { 0.0, 0.009, 0.1434 }, 0.120, 0.155, 0.141, true, true, 0.090, true, 0.090, true };
+        const auto clampedPose = EstimateWaistHoldPose(extremeFlat);
+        if (!clampedPose || std::abs(clampedPose->pitchRad) > 1e-5F || std::abs(clampedPose->translation[2] + 0.045F) > 1e-5F)
+            throw std::runtime_error("extreme flat waist-hold seating did not clamp cleanly to -45 mm");
 
-        // ApplyWaistHoldCarrierOffset must right-multiply column-major 4x4 matrix by Trans(w * offset).
-        // 90 deg around X: col0=(1,0,0), col1=(0,0,1), col2=(0,-1,0), trans=(0.1, 0.2, 0.3).
+        // ApplyWaistHoldCarrierPose must right-multiply column-major 4x4 matrix by [Rx(w*pitch), t]
+        // preserving orthonormality and keeping the pivot point fixed when translation == 0.
         std::array<float, 16> rotMat{
             1, 0, 0, 0,
             0, 0, 1, 0,
@@ -657,13 +659,289 @@ namespace
             0.1F, 0.2F, 0.3F, 1
         };
         const auto unchangedMat = rotMat;
-        ApplyWaistHoldCarrierOffset(rotMat.data(), { 0.0F, 0.0F, -0.04F }, 0.0F);
+        const WaistHoldPose testPose{ -0.4F, { 0.0F, 0.02F, 0.14F }, { 0.0F, 0.0F, -0.04F } };
+        ApplyWaistHoldCarrierPose(rotMat.data(), testPose, 0.0F);
         if (rotMat != unchangedMat)
-            throw std::runtime_error("zero-weight waist offset mutated carrier matrix");
-        ApplyWaistHoldCarrierOffset(rotMat.data(), { 0.0F, 0.0F, -0.04F }, 0.5F);
-        // col2 * (0.5 * -0.04) = (0, -1, 0) * (-0.02) = (0, +0.02, 0).
-        if (std::abs(rotMat[12] - 0.1F) > 1e-5F || std::abs(rotMat[13] - 0.22F) > 1e-5F || std::abs(rotMat[14] - 0.3F) > 1e-5F)
+            throw std::runtime_error("zero-weight waist pose mutated carrier matrix");
+        // Pure pivot check (translation = 0): pivot in world space must stay invariant!
+        auto pivotMat = unchangedMat;
+        const WaistHoldPose purePitch{ -0.5F, { 0.0F, 0.02F, 0.14F }, { 0.0F, 0.0F, 0.0F } };
+        auto mulPt = [](const std::array<float, 16>& m, const std::array<float, 3>& p) {
+            return std::array<float, 3>{
+                m[0] * p[0] + m[4] * p[1] + m[8] * p[2] + m[12],
+                m[1] * p[0] + m[5] * p[1] + m[9] * p[2] + m[13],
+                m[2] * p[0] + m[6] * p[1] + m[10] * p[2] + m[14]
+            };
+        };
+        const auto pivBefore = mulPt(pivotMat, purePitch.pivot);
+        ApplyWaistHoldCarrierPose(pivotMat.data(), purePitch, 1.0F);
+        const auto pivAfter = mulPt(pivotMat, purePitch.pivot);
+        for (int k = 0; k < 3; ++k)
+            if (std::abs(pivBefore[k] - pivAfter[k]) > 1e-5F)
+                throw std::runtime_error("waist carrier pitch moved the pivot point");
+        // Check column unit norms and orthogonality after pitch.
+        for (int c = 0; c < 3; ++c) {
+            const float n = pivotMat[c * 4] * pivotMat[c * 4] + pivotMat[c * 4 + 1] * pivotMat[c * 4 + 1] + pivotMat[c * 4 + 2] * pivotMat[c * 4 + 2];
+            if (std::abs(n - 1.0F) > 1e-5F)
+                throw std::runtime_error("waist carrier pitch broke rotation unit length");
+        }
+        const float dot12 = pivotMat[4] * pivotMat[8] + pivotMat[5] * pivotMat[9] + pivotMat[6] * pivotMat[10];
+        if (std::abs(dot12) > 1e-5F)
+            throw std::runtime_error("waist carrier pitch broke rotation orthogonality");
+        // Pure translation check at pitch = 0: col2 * (-0.02) = (0, -1, 0) * (-0.02) = (0, +0.02, 0).
+        auto transMat = unchangedMat;
+        ApplyWaistHoldCarrierPose(transMat.data(), { 0.0F, {}, { 0.0F, 0.0F, -0.04F } }, 0.5F);
+        if (std::abs(transMat[12] - 0.1F) > 1e-5F || std::abs(transMat[13] - 0.22F) > 1e-5F || std::abs(transMat[14] - 0.3F) > 1e-5F)
             throw std::runtime_error("waist carrier right-multiplication computed wrong translation");
+    }
+
+    void CheckWideBrim(const Json& library)
+    {
+        auto appendU32 = [](std::vector<std::uint8_t>& b, std::uint32_t v) {
+            const auto off = b.size(); b.resize(off + 4); std::memcpy(b.data() + off, &v, 4);
+        };
+        auto appendF32 = [](std::vector<std::uint8_t>& b, float v) {
+            const auto off = b.size(); b.resize(off + 4); std::memcpy(b.data() + off, &v, 4);
+        };
+        auto buildMesh = [&](const std::vector<std::array<float, 3>>& verts) {
+            std::vector<std::uint8_t> out;
+            appendU32(out, 2U);
+            appendU32(out, 0U);
+            const float maxBorder = 1.0F;
+            appendF32(out, maxBorder);
+            appendU32(out, 0U);
+            appendU32(out, static_cast<std::uint32_t>(verts.size()));
+            for (const auto& v : verts) {
+                for (float c : v) {
+                    const auto q = static_cast<std::int16_t>(std::lround(std::clamp(c / maxBorder, -1.0F, 1.0F) * 32767.0F));
+                    const auto off = out.size(); out.resize(off + 2); std::memcpy(out.data() + off, &q, 2);
+                }
+            }
+            return out;
+        };
+
+        // Synthetic wide-brimmed hat with dense hanging lower facemask (mirrors 4-Eyes):
+        // mask drops to Z=-0.06m (pulling bbox centerZ down to ~0.105m), tilted 456mm brim
+        // at Z = 0.168 + 0.36*Y, narrow 160mm crown above.
+        std::vector<std::array<float, 3>> brimHatVerts;
+        for (int iz = 0; iz <= 24; ++iz) {
+            const double z = -0.06 + 0.26 * (double(iz) / 24.0);
+            for (int ia = 0; ia < 40; ++ia) {
+                const double ang = 2.0 * 3.14159265358979323846 * (double(ia) / 40.0);
+                brimHatVerts.push_back({ float(0.085 * std::cos(ang)), float(0.095 * std::sin(ang)), float(z) });
+            }
+        }
+        for (int iz = 0; iz <= 10; ++iz) {
+            const double z = 0.18 + 0.095 * (double(iz) / 10.0);
+            for (int ia = 0; ia < 24; ++ia) {
+                const double ang = 2.0 * 3.14159265358979323846 * (double(ia) / 24.0);
+                brimHatVerts.push_back({ float(0.078 * std::cos(ang)), float(0.090 * std::sin(ang)), float(z) });
+            }
+        }
+        for (int ir = 0; ir < 5; ++ir) {
+            const double r = 0.10 + 0.128 * (double(ir) / 4.0);
+            for (int ia = 0; ia < 32; ++ia) {
+                const double ang = 2.0 * 3.14159265358979323846 * (double(ia) / 32.0);
+                const double x = r * std::cos(ang);
+                const double y = r * std::sin(ang);
+                const double z = 0.168 + 0.36 * y;
+                brimHatVerts.push_back({ float(x), float(y), float(z) });
+            }
+        }
+
+        // Negative control: wide boxy 330mm dome helmet (no narrow crown step-in).
+        std::vector<std::array<float, 3>> wideBoxVerts;
+        for (int iz = 0; iz <= 20; ++iz) {
+            const double z = 0.02 + 0.25 * (double(iz) / 20.0);
+            const double r = 0.165 * std::sqrt(std::max(0.10, 1.0 - std::pow((z - 0.13) / 0.16, 2.0)));
+            for (int ia = 0; ia < 32; ++ia) {
+                const double ang = 2.0 * 3.14159265358979323846 * (double(ia) / 32.0);
+                wideBoxVerts.push_back({ float(r * std::cos(ang)), float(r * 1.08 * std::sin(ang)), float(z) });
+            }
+        }
+
+        std::unordered_map<std::string, std::vector<std::uint8_t>> vfs;
+        vfs["geometries/test/brim_hat.mesh"] = buildMesh(brimHatVerts);
+        vfs["geometries/test/wide_box.mesh"] = buildMesh(wideBoxVerts);
+        auto loader = [&](const std::string& p) {
+            const auto it = vfs.find(p);
+            return it != vfs.end() ? it->second : std::vector<std::uint8_t>{};
+        };
+
+        const GroundGeometryPart brimPart{ .hasBounds = true, .boundHalfExtents = { 0.23F, 0.23F, 0.17F }, .lod0Vertices = static_cast<std::uint32_t>(brimHatVerts.size()), .lod0MeshPath = "geometries/test/brim_hat.mesh" };
+        const auto brimProf = MeasureHelmetProfileFromParts(std::span{ &brimPart, 1 }, nullptr, loader);
+        if (!brimProf || !brimProf->fromMesh || !brimProf->hasWideBrim || brimProf->hasShiftedZ)
+            throw std::runtime_error("wide-brimmed hat with lower mask was not detected cleanly");
+        if (brimProf->brimLeftX > -0.215 || brimProf->brimRightX < 0.215 || std::abs(brimProf->brimSideZ - 0.168) > 0.012)
+            throw std::runtime_error("wide-brimmed hat measured wrong brim width or side Z");
+
+        const auto brimEdit = EstimateParametricAdjustment(*brimProf);
+        if (!brimEdit.wideBrim || brimEdit.hands[0][2] > -90.0 || brimEdit.hands[1][2] > -90.0 ||
+            brimEdit.hands[0][4] >= -10.0 || brimEdit.hands[1][4] >= -10.0 ||
+            brimEdit.hands[0][6] <= 10.0 || brimEdit.hands[1][6] <= 10.0)
+            throw std::runtime_error("wide-brim parametric adjustment did not generate expected brim-pinch grip");
+        const auto rtEdit = ReadAdjustment(WriteAdjustment(brimEdit));
+        if (!rtEdit.wideBrim || rtEdit.hands != brimEdit.hands)
+            throw std::runtime_error("wide-brim adjustment failed JSON round-trip");
+
+        for (bool female : { false, true }) {
+            auto motion = Prepare(library, "constellation-v1", brimEdit, female);
+            if (!motion->visorReach.empty() || !motion->visorReachFirstPersonDeltas.empty())
+                throw std::runtime_error("wide-brim grip failed to suppress constellation visorReach");
+            CheckVisorReach(*motion, false);
+            CheckEquip(*motion);
+            CheckRemovalLock(*motion, "wide-brim");
+            // Heller left hand must stay active past F85 to clear the brim during right-hand collar latch,
+            // while right hand releases by F85 (before F89 collar offset).
+            const auto& heller = motion->equip[static_cast<size_t>(EquipClip::Heller)];
+            if (!heller.at(85).active[0] || heller.at(85).active[1] || !heller.at(95).active[0] || heller.at(114).active[0])
+                throw std::runtime_error("wide-brim Heller left-hand clearance window invalid");
+            // Lin release must stay active slightly past F82.
+            const auto& lin = motion->equip[static_cast<size_t>(EquipClip::Lin)];
+            if (!lin.at(83).active[0] || !lin.at(83).active[1] || lin.at(86).active[0])
+                throw std::runtime_error("wide-brim Lin release clearance window invalid");
+
+            // First-person wide-brim continuity check across every frame boundary.
+            auto make1P = []() {
+                std::array<std::array<float, 16>, kFirstPersonBones> mats{};
+                mats[0] = IdentityAt(-0.15F, 0.0F, 0.0F);
+                mats[1] = IdentityAt(0.15F, 0.0F, 0.0F);
+                mats[2] = IdentityAt(-0.04F, 0.0F, 0.0F);
+                mats[3] = IdentityAt(0.0F, 0.20F, -0.18F);
+                mats[4] = IdentityAt(0.0F, 0.14F, 0.21F);
+                mats[5] = IdentityAt(0.04F, 0.0F, 0.0F);
+                mats[6] = IdentityAt(0.0F, 0.20F, -0.18F);
+                mats[7] = IdentityAt(0.0F, 0.14F, 0.21F);
+                for (size_t j = 8; j < 28; ++j) mats[j] = IdentityAt(0.0F, 0.03F, 0.0F);
+                mats[28] = IdentityAt(-0.19F, -0.02F, 0.03F);
+                return mats;
+            };
+            for (bool equip : { false, true }) {
+                const int nFrames = equip ? kFirstPersonEquipFrames : kFirstPersonRemoveFrames;
+                for (int f = 1; f < nFrames; ++f) {
+                    auto mA = make1P(), mB = mA;
+                    std::array<float*, kFirstPersonBones> pA{}, pB{};
+                    for (size_t k = 0; k < kFirstPersonBones; ++k) { pA[k] = mA[k].data(); pB[k] = mB[k].data(); }
+                    motion->ApplyFirstPerson((float(f) - 0.0001F) / 30.0F, equip, pA.data(), kFirstPersonBones);
+                    motion->ApplyFirstPerson((float(f) + 0.0001F) / 30.0F, equip, pB.data(), kFirstPersonBones);
+                    for (size_t k = 2; k < kFirstPersonBones; ++k) {
+                        double tr = 0.0;
+                        for (int r = 0; r < 3; ++r)
+                            for (int c = 0; c < 3; ++c) tr += double(mA[k][c * 4 + r]) * double(mB[k][c * 4 + r]);
+                        const double deg = std::acos(std::clamp((tr - 1.0) * 0.5, -1.0, 1.0)) * 180.0 / 3.14159265358979323846;
+                        if (!std::isfinite(deg) || deg > 0.25)
+                            throw std::runtime_error("wide-brim 1P continuity jump across frame " + std::to_string(f));
+                    }
+                }
+            }
+        }
+
+        // Verify wide-brim hip clearance exceeds normal 45 mm cap and waist-hold skips destabilizing tilt.
+        const auto brimHip = EstimateHipClearanceOffset(*brimProf);
+        if (!brimHip) throw std::runtime_error("wide-brim hat missing hip clearance offset");
+        const double hipLen = std::sqrt(double((*brimHip)[0]) * (*brimHip)[0] + double((*brimHip)[1]) * (*brimHip)[1] +
+                                        double((*brimHip)[2]) * (*brimHip)[2]);
+        if (hipLen <= 0.046 || hipLen > 0.096)
+            throw std::runtime_error("wide-brim hip clearance offset outside expected 46..95 mm range");
+
+        if (EstimateWaistHoldPose(*brimProf).has_value())
+            throw std::runtime_error("wide-brim waist-hold pose should remain neutral");
+
+        // Helmet with wide upper side ear-flaps (mirrors Kellic): flaps stick out in +/-X high on
+        // the crown without intruding toward the hip, so hip clearance must stay zero.
+        std::vector<std::array<float, 3>> earFlapVerts;
+        for (int iz = 0; iz <= 20; ++iz) {
+            const double z = 0.04 + 0.22 * (double(iz) / 20.0);
+            const double r = 0.105 * std::sqrt(std::max(0.15, 1.0 - std::pow((z - 0.14) / 0.14, 2.0)));
+            for (int ia = 0; ia < 32; ++ia) {
+                const double ang = 2.0 * 3.14159265358979323846 * (double(ia) / 32.0);
+                earFlapVerts.push_back({ float(r * std::cos(ang)), float(r * 1.15 * std::sin(ang)), float(z) });
+            }
+        }
+        for (int side : { -1, 1 }) {
+            for (int ix = 0; ix <= 4; ++ix) {
+                const double x = double(side) * (0.145 + 0.070 * (double(ix) / 4.0));
+                for (int iy = 0; iy <= 6; ++iy) {
+                    const double y = -0.060 + 0.100 * (double(iy) / 6.0);
+                    for (int iz = 0; iz <= 3; ++iz) {
+                        const double z = 0.150 + 0.060 * (double(iz) / 3.0);
+                        earFlapVerts.push_back({ float(x), float(y), float(z) });
+                    }
+                }
+            }
+        }
+        vfs["geometries/test/ear_flap.mesh"] = buildMesh(earFlapVerts);
+        const GroundGeometryPart earFlapPart{ .hasBounds = true, .boundHalfExtents = { 0.215F, 0.15F, 0.115F }, .lod0Vertices = static_cast<std::uint32_t>(earFlapVerts.size()), .lod0MeshPath = "geometries/test/ear_flap.mesh" };
+        const auto earFlapProf = MeasureHelmetProfileFromParts(std::span{ &earFlapPart, 1 }, nullptr, loader);
+        if (!earFlapProf || !earFlapProf->fromMesh || !earFlapProf->hasHipBodyProj)
+            throw std::runtime_error("ear-flap helmet failed mesh profile measurement");
+        if (EstimateHipClearanceOffset(*earFlapProf).has_value())
+            throw std::runtime_error("helmet with wide upper side ear-flaps should not float off the hip");
+
+        // Negative control: wide boxy helmet must NOT trigger wide-brim mode or >45 mm hip offset.
+        const GroundGeometryPart boxPart{ .hasBounds = true, .boundHalfExtents = { 0.17F, 0.18F, 0.13F }, .lod0Vertices = static_cast<std::uint32_t>(wideBoxVerts.size()), .lod0MeshPath = "geometries/test/wide_box.mesh" };
+        const auto boxProf = MeasureHelmetProfileFromParts(std::span{ &boxPart, 1 }, nullptr, loader);
+        if (!boxProf || !boxProf->fromMesh || boxProf->hasWideBrim)
+            throw std::runtime_error("wide boxy helmet falsely triggered wide-brim detection");
+        const auto boxHip = EstimateHipClearanceOffset(*boxProf);
+        if (!boxHip) throw std::runtime_error("wide boxy helmet missing hip clearance");
+        const double boxHipLen = std::sqrt(double((*boxHip)[0]) * (*boxHip)[0] + double((*boxHip)[1]) * (*boxHip)[1] +
+                                           double((*boxHip)[2]) * (*boxHip)[2]);
+        if (boxHipLen > 0.046)
+            throw std::runtime_error("wide boxy helmet exceeded normal 45 mm hip clearance cap");
+
+        // Cached vertex API matches streaming API with zero extra loads.
+        const auto cachedVerts = LoadGroundPartVertices(std::span{ &brimPart, 1 }, loader);
+        const auto cachedBrimProf = MeasureHelmetProfileFromVertices(std::span{ &brimPart, 1 }, cachedVerts, nullptr);
+        if (!cachedBrimProf || !cachedBrimProf->hasWideBrim ||
+            std::abs(cachedBrimProf->brimLeftX - brimProf->brimLeftX) > 1e-6 ||
+            std::abs(cachedBrimProf->brimRightX - brimProf->brimRightX) > 1e-6)
+            throw std::runtime_error("MeasureHelmetProfileFromVertices diverged from streaming measurement");
+
+        // Partial-mesh NIF (tiny external lamp on one side + inline main helmet AABB) must
+        // fall back to AABB bounds rather than returning nullopt.
+        std::vector<std::array<float, 3>> lampVerts;
+        for (int i = 0; i < 80; ++i) lampVerts.push_back({ 0.12F + 0.0002F * float(i), 0.05F, 0.20F });
+        vfs["geometries/test/lamp.mesh"] = buildMesh(lampVerts);
+        const std::array<GroundGeometryPart, 2> mixedParts{
+            GroundGeometryPart{ .hasBounds = true, .boundCenter = { 0.0F, 0.01F, 0.14F }, .boundHalfExtents = { 0.13F, 0.15F, 0.14F }, .lod0Vertices = 500 },
+            GroundGeometryPart{ .hasBounds = true, .boundCenter = { 0.13F, 0.05F, 0.20F }, .boundHalfExtents = { 0.01F, 0.01F, 0.01F }, .lod0Vertices = 80, .lod0MeshPath = "geometries/test/lamp.mesh" }
+        };
+        const auto mixedProf = MeasureHelmetProfileFromParts(mixedParts, nullptr, loader);
+        if (!mixedProf || mixedProf->fromMesh)
+            throw std::runtime_error("partial external mesh failed to fall back cleanly to AABB bounds");
+
+        // Shallow wide-brim hat (11 cm tall) must still qualify for auto-centering.
+        const HelmetProfile shallowHat{ -0.19, 0.19, -0.11, 0.11, { 0.0, 0.0, 0.0 }, 0.19, 0.19, 0.055, true, true };
+        if (!EstimateAutoCenterFit(shallowHat).has_value())
+            throw std::runtime_error("shallow wide-brim hat was rejected by EstimateAutoCenterFit");
+
+        // Wide-brim 1P remove before F49 (visorReach suppressed) must early-out without mutating slots,
+        // and collinear straight-arm 1P IK must never produce NaN or drop the frame.
+        {
+            const auto brimMotion = Prepare(library, "constellation-v1", brimEdit);
+            std::array<std::array<float, 16>, kFirstPersonBones> mats{};
+            std::array<float*, kFirstPersonBones> ptrs{};
+            for (size_t i = 0; i < kFirstPersonBones; ++i) {
+                mats[i] = { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 };
+                ptrs[i] = mats[i].data();
+            }
+            // Place straight collinear arms along +X on both sides.
+            mats[0][12] = -0.15F; mats[1][12] = 0.15F;
+            mats[2 + 0][12] = -0.10F; mats[2 + 1][12] = -0.25F; mats[2 + 2][12] = -0.25F;
+            mats[2 + 3][12] = 0.10F;  mats[2 + 4][12] = 0.25F;  mats[2 + 5][12] = 0.25F;
+            mats[2 + kShellBone][12] = 0.05F;
+            const auto beforeEarly = mats;
+            brimMotion->ApplyFirstPerson(0.1F, false, ptrs.data(), kFirstPersonBones);
+            if (mats != beforeEarly)
+                throw std::runtime_error("wide-brim 1P remove mutated slots before F49 without visorReach");
+
+            // At 1.0s (route=72, carry=1.0), collinear arm must solve cleanly with finite matrices.
+            brimMotion->ApplyFirstPerson(1.0F, false, ptrs.data(), kFirstPersonBones);
+            for (size_t i = 0; i < kFirstPersonBones; ++i)
+                for (float v : mats[i])
+                    if (!std::isfinite(v)) throw std::runtime_error("1P collinear arm IK produced non-finite value");
+        }
     }
 }
 int main(int argc, char** argv)
@@ -684,6 +962,7 @@ int main(int argc, char** argv)
         CheckCarriedAlignment();
         CheckBoundsGrip(library);
         CheckRuntimeHelmetFit();
+        CheckWideBrim(library);
         CheckFirstPersonLive(library);
         Json dump = Json::object();
         Adjustment edits;
@@ -701,10 +980,24 @@ int main(int argc, char** argv)
                 return true;
             }
         };
-        if (!reject({ { "leftHand", { { "inwardMm", 1000 } } } }) || !reject({ { "rightHand", { { "invalid", 1 } } } }))
+        if (!reject({ { "leftHand", { { "inwardMm", 1000 } } } }) ||
+            !reject({ { "leftHand", { { "inwardMm", 200 } } } }) ||
+            !reject({ { "leftHand", { { "liftClearanceMm", "10" } } } }) ||
+            !reject({ { "wideBrim", "yes" } }) ||
+            !reject({ { "rightHand", { { "invalid", 1 } } } }))
             throw std::runtime_error("accepted invalid grip");
+        const auto compiled = CompileLibrary(library);
+        if (!compiled.HasPreset("constellation-v1") || compiled.HasPreset("nonexistent-preset"))
+            throw std::runtime_error("CompiledLibrary HasPreset check failed");
         for (const auto& [name, preset] : library.at("presets").items()) {
-            auto motion = Prepare(library, name, {}, female);
+            auto motion = compiled.Prepare(name, {}, female);
+            if (name == "constellation-v1") {
+                const auto fromJson = Prepare(library, name, {}, female);
+                if (fromJson->frames.size() != motion->frames.size() ||
+                    fromJson->frames[13][2].rotation != motion->frames[13][2].rotation ||
+                    fromJson->equip[0][55].arms[2] != motion->equip[0][55].arms[2])
+                    throw std::runtime_error("CompiledLibrary Prepare diverged from JSON Prepare");
+            }
             CheckVisorReach(*motion, preset.contains("visorReach"));
             CheckEquip(*motion);
             CheckRemovalLock(*motion, name);

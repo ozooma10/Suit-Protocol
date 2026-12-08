@@ -44,6 +44,24 @@ namespace SuitProtocol::Grip
         bool hasTipBand{};
         double waistCradleZ{};
         bool hasWaistCradle{};
+        double waistBackZ{};
+        bool hasWaistBack{};
+        bool hasWideBrim{};
+        double brimLeftX{};
+        double brimRightX{};
+        double brimSideZ{};
+        bool hasShiftedZ{};
+        double hipBodyProj{};
+        bool hasHipBodyProj{};
+    };
+
+    struct WaistHoldPose
+    {
+        // Local adjustment in R_AnimObject1 (Constellation ground) space:
+        // pitch around helmet +X through pivot (metres), followed by translation (metres).
+        float pitchRad{};
+        std::array<float, 3> pivot{};
+        std::array<float, 3> translation{};
     };
 
     using MeshBytesLoader = std::function<std::vector<std::uint8_t>(const std::string&)>;
@@ -55,9 +73,21 @@ namespace SuitProtocol::Grip
     // Unpack quantized int16 vertex positions (metres) from a Starfield .mesh resource.
     std::vector<std::array<float, 3>> ReadMeshVertices(std::span<const std::uint8_t> mesh) noexcept;
 
+    // Load and transform LOD0 .mesh vertices into NIF root space for each geometry part.
+    std::vector<std::vector<std::array<float, 3>>> LoadGroundPartVertices(
+        std::span<const GroundGeometryPart> parts,
+        const MeshBytesLoader& loadMesh) noexcept;
+
     // Fast AABB-only bounds profile from already-parsed NIF geometry parts (no .mesh I/O).
     std::optional<HelmetProfile> MeasureBoundsFromParts(std::span<const GroundGeometryPart> parts,
                                                         const HelmetModelFit* fit) noexcept;
+
+    // Measure a helmet's side and crown profile from cached NIF-root-space part vertices,
+    // falling back to AABB bounds when mesh extraction cannot supply a valid palm band.
+    std::optional<HelmetProfile> MeasureHelmetProfileFromVertices(
+        std::span<const GroundGeometryPart> parts,
+        std::span<const std::vector<std::array<float, 3>>> partVertices,
+        const HelmetModelFit* fit) noexcept;
 
     // Measure a helmet's side and crown profile from already-parsed NIF geometry parts,
     // streaming external .mesh vertices via loadMesh when available or falling back to AABBs.
@@ -82,12 +112,12 @@ namespace SuitProtocol::Grip
     // wider/deeper helmets clear the resting right glove and thigh when stowed.
     std::optional<std::array<float, 3>> EstimateHipClearanceOffset(const HelmetProfile& profile) noexcept;
 
-    // Estimate a local translation in R_AnimObject1 (Constellation ground) space
-    // to seat short/jawline-cut helmets down into the cupped right hand during
-    // waist-hold playback without altering head-contact alignment.
-    std::optional<std::array<float, 3>> EstimateWaistHoldOffset(const HelmetProfile& profile) noexcept;
+    // Estimate a local rigid pose in R_AnimObject1 (Constellation ground) space
+    // to tuck short or backward-pitched helmets naturally into the cupped waist
+    // hand and forearm without altering head-contact alignment.
+    std::optional<WaistHoldPose> EstimateWaistHoldPose(const HelmetProfile& profile) noexcept;
 
     // Right-multiply a column-major 4x4 R_AnimObject1 local transform by a weighted
-    // local translation (metres). Leaves rotation untouched and ignores non-finite input.
-    void ApplyWaistHoldCarrierOffset(float* shellMatrix, const std::array<float, 3>& offset, float weight) noexcept;
+    // waist-hold pose (pitch around pivot + translation). Ignores non-finite input.
+    void ApplyWaistHoldCarrierPose(float* shellMatrix, const WaistHoldPose& pose, float weight) noexcept;
 } // namespace SuitProtocol::Grip
