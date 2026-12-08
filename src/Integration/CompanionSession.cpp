@@ -90,7 +90,7 @@ namespace SuitProtocol
         const auto blocker = frame.CheckAvailability(status);
         if (m_automatic) frame.ObserveActivity(automaticPolicy);
 
-        BusyReason busy{ BusyReason::None };
+        BusyReason loggedBusy{ BusyReason::None };
         if (automaticPolicy) {
             if (!breathable) {
                 m_protocol.AbortUnseal();
@@ -99,7 +99,7 @@ namespace SuitProtocol
             const auto mirroredOverride = SamePlace(playerPlace, m_place.Current()) ? playerOverride : std::nullopt;
             const auto natural = AutoPolicy::NaturalTarget(breathable, airlockSealing);
             const auto desired = (!breathable || airlockSealing) ? natural : mirroredOverride.value_or(natural);
-            busy = frame.ReadBusy(blocker, !IsSealed(desired));
+            const auto busy = frame.ReadBusy(blocker, !IsSealed(desired));
             const auto action = m_autoPolicy.Update({
                 .now = nowSeconds,
                 .breathable = breathable,
@@ -117,16 +117,28 @@ namespace SuitProtocol
                 REX::INFO("[Companion {:08X}] automatic -> {}", ActorFormID(),
                     (action == AutoAction::AnimateSeal || action == AutoAction::SnapSeal) ? "SEALED" : "UNSEALED");
                 frame.ApplyAutoAction(action);
-            } else if (desired != status.stable && !status.active && busy != BusyReason::None && busy != m_loggedBusy) {
-                REX::INFO("[Companion {:08X}] waiting to go {}: {}", ActorFormID(),
-                    EnumName(desired, kTargetNames), EnumName(busy, kBusyNames));
+            } else if (desired != status.stable && !status.active && busy != BusyReason::None) {
+                loggedBusy = busy;
+                if (busy != m_loggedBusy) {
+                    REX::INFO("[Companion {:08X}] waiting to go {}: {}", ActorFormID(),
+                        EnumName(desired, kTargetNames), EnumName(busy, kBusyNames));
+                }
             }
         } else if (m_automatic && follower == FollowerState::Following) {
             if (manualCommand) m_manualFollow.Queue(*manualCommand);
-            if (auto request = m_manualFollow.TakeReady(nowSeconds, player, status))
+            if (auto request = m_manualFollow.TakeReady(nowSeconds, player, status)) {
                 m_protocol.Submit(*request);
+                status = m_protocol.GetStatus();
+            }
+            if (status.pending && !status.active && blocker) {
+                loggedBusy = BusyFromInterrupt(*blocker);
+                if (loggedBusy != BusyReason::None && loggedBusy != m_loggedBusy) {
+                    REX::INFO("[Companion {:08X}] waiting to go {}: {}", ActorFormID(),
+                        EnumName(status.pending->target, kTargetNames), EnumName(loggedBusy, kBusyNames));
+                }
+            }
         }
-        m_loggedBusy = busy;
+        m_loggedBusy = loggedBusy;
         m_runtime.MaintainHelmetPresentation();
         m_runtime.TickProxyMaintenance(false);
         frame.TickProtocol(blocker);

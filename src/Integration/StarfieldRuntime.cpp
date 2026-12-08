@@ -56,6 +56,20 @@ namespace SuitProtocol
             return !check || !check->conditionFunction || !check->conditionFunction(params, nullptr, nullptr, value) || value != 0.0F;
         }
 
+        bool Sleeping(RE::Actor* actor)
+        {
+            static const auto* check = RE::Script::LocateScriptCommand("GetSleeping");
+            if (!check || !check->conditionFunction) {
+                static bool warned{};
+                if (!std::exchange(warned, true)) REX::WARN("[Runtime] GetSleeping condition unavailable; sleeping companions will not be detected");
+                return false;
+            }
+            RE::ConditionCheckParams params{};
+            params.actionRef.reset(actor);
+            float value{};
+            return check->conditionFunction(params, nullptr, nullptr, value) && value != 0.0F;
+        }
+
         RE::TESConditionItem* NextCondition(const RE::TESConditionItem* item)
         {
             return item ? item->next : nullptr;
@@ -767,7 +781,13 @@ namespace SuitProtocol
 
         auto* process = actor->currentProcess;
         if (!process || !process->high || !process->middleHigh) return InterruptReason::Loading;
-        if (process->middleHigh->currentFurniture || process->middleHigh->occupiedFurniture) return InterruptReason::Furniture;
+        if (process->middleHigh->currentFurniture || process->middleHigh->occupiedFurniture) {
+            // Companions frequently sandbox into ship/hub furniture idles (leaning,
+            // consoles, seating). Their 3P helmet scenes use followActor + upperBody/rightArm
+            // masks, so allow non-sleeping furniture idles while still blocking beds/sleeping
+            // and preserving player furniture blocking (e.g., pilot chair).
+            if (!m_actor || Sleeping(actor)) return InterruptReason::Furniture;
+        }
         // 1.16.244 Papyrus IsWeaponDrawn (RVA 1FD1490) reads actor+FC:
         // (actorState2 & 7) >= 3. The AI alert flag misses a drawn weapon
         // held at rest, allowing helmet motion while the actor holds a gun.
