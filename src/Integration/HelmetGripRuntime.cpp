@@ -88,6 +88,7 @@ namespace SuitProtocol::Grip
             return *pipeline;
         }
         std::uint64_t g_completedFits{};
+        std::uint64_t g_profileCacheEpoch{};
         std::unordered_set<std::string> g_loggedAutoSized;
         bool g_ready = false;
         struct StudioState
@@ -650,6 +651,7 @@ namespace SuitProtocol::Grip
         }
     }
     std::uint64_t CompletedFits() { return g_completedFits; }
+    std::uint64_t ProfileCacheEpoch() { return g_profileCacheEpoch; }
 
     void CollectRuntimeFit()
     {
@@ -670,7 +672,10 @@ namespace SuitProtocol::Grip
             }
             if (!result) return;
             const auto& request = *pipeline.active;
-            if (g_profileCache.size() >= 256) g_profileCache.clear();
+            if (g_profileCache.size() >= 256) {
+                g_profileCache.clear();
+                ++g_profileCacheEpoch;
+            }
             if (request.worn.empty()) {
                 g_profileCache.insert_or_assign(request.key, result->profile);
             } else {

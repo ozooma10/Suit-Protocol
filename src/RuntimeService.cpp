@@ -512,7 +512,7 @@ namespace SuitProtocol
     {
         if (context.loading && action != Action::PerfDiagnostics) return;
         if (action == Action::Toggle || action == Action::HelmetHold) {
-            m_runtime->InvalidateEquippedHelmet();
+            m_runtime->InvalidateEquipmentObservation();
             if (m_runtime->HelmetPresentationExcluded()) {
                 m_runtime->Notify(m_runtime->HelmetWithoutVisibleSuit() ? "HELMET NEEDS A VISIBLE SPACESUIT" : "INTEGRATED SUIT USES VANILLA VISIBILITY");
                 return;
@@ -811,7 +811,9 @@ namespace SuitProtocol
 
     void RuntimeService::HandleEquipmentChange(const EquipmentCommand& command)
     {
-        m_runtime->InvalidateEquippedHelmet();
+        // Re-read actual gear, including material instances. An unrelated equip
+        // must preserve the hand/grip selection already visible in an owned scene.
+        m_runtime->InvalidateEquipmentObservation();
         if (command.equipped && RE::TESForm::LookupByID<RE::TESObjectWEAP>(command.formID)) {
             REX::INFO("[Runtime] player equipped weapon {:08X}; interrupting helmet presentation", command.formID);
             m_protocol->Interrupt(InterruptReason::EquipmentChanged, false);

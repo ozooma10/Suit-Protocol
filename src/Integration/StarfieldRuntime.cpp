@@ -722,7 +722,7 @@ namespace SuitProtocol
         if (request.fromHelmetHold || !CanHideHelmet() ||
             (IsSealed(request.target) && request.kind == RequestKind::Automatic)) return true;
         (void)ResolveEquippedModelFit();
-        if (!m_waitingForModelFit) {
+        if (!m_fitMemo.Pending()) {
             m_appearanceWaitUntil.reset();
             return true;
         }
@@ -980,23 +980,31 @@ namespace SuitProtocol
         // then, but retain completed misses just like the inventory cache does.
         if (!helmet || !npc) return nullptr;
         const bool female = npc->IsFemale();
-        const auto revision = Grip::FitRevision(actor);
+        const HelmetFitMemo::Identity identity{ helmet->formID, female, Grip::FitRevision(actor) };
+        const auto published = Grip::CompletedFits();
+        const auto profileEpoch = Grip::ProfileCacheEpoch();
+        const char* ground = helmet->worldModels[0].model.c_str();
         bool refreshStow = false;
-        if (m_equippedModelFit && female == m_equippedModelFemale && m_fitRevision == revision) {
-            // Keep the current hand placement through an authored scene/handoff.
-            if (!m_waitingForModelFit || m_completedFits == Grip::CompletedFits() || m_sceneOwnership.Active() ||
-                m_stowHandoffPhase != StowHandoffPhase::Inactive) return *m_equippedModelFit;
-            refreshStow = m_proxyLocation == ProxyLocation::Stow;
+        if (m_equippedModelFit) {
+            const auto action = m_fitMemo.Next(identity, published, profileEpoch,
+                m_sceneOwnership.Active() || m_stowHandoffPhase != StowHandoffPhase::Inactive);
+            if (action == HelmetFitMemo::Action::Reuse) return *m_equippedModelFit;
+            if (action == HelmetFitMemo::Action::CheckProfile) {
+                m_fitMemo.profilePending = ground && !m_equippedModelFitDisabled && m_equippedProfile &&
+                    m_equippedProfile->SupportsProxy() && Grip::ProfilePending(ground, *m_equippedModelFit);
+                m_fitMemo.completed = published;
+                m_fitMemo.profileEpoch = profileEpoch;
+                if (!m_fitMemo.profilePending && m_proxyLocation == ProxyLocation::Stow) m_stowFitChanged = true;
+                return *m_equippedModelFit;
+            }
+            refreshStow = m_proxyLocation == ProxyLocation::Stow && identity == m_fitMemo.identity;
         }
-        m_waitingForModelFit = false;
-        m_completedFits = Grip::CompletedFits();
-        m_fitRevision = revision;
-        m_equippedModelFemale = female;
+        if (identity != m_fitMemo.identity) m_appearanceWaitUntil.reset();
+        m_fitMemo = { .identity = identity, .completed = published, .profileEpoch = profileEpoch };
         m_equippedModelFit = nullptr;
         m_equippedModelFitDisabled = false;
         m_equippedModelFitVerified = false;
         if (!m_equippedProfile || !m_equippedProfile->SupportsProxy()) return nullptr;
-        const char* ground = helmet->worldModels[0].model.c_str();
         if (!ground) return nullptr;
         const HelmetModelFit* fit{};
         bool ambiguous = false;
@@ -1026,8 +1034,9 @@ namespace SuitProtocol
             fit = &m_authoredModelFit;
         } else if (ambiguous) fit = nullptr;
         m_equippedModelFitVerified = (fit != nullptr);
-        if (!fit && !ambiguous && !IsSuitContainerModel(ground)) {
-            if (auto runtimeFit = Grip::RuntimeHelmetFit(ground, wornPaths, m_waitingForModelFit)) {
+        const bool automaticFit = !fit && !ambiguous && !IsSuitContainerModel(ground);
+        if (automaticFit) {
+            if (auto runtimeFit = Grip::RuntimeHelmetFit(ground, wornPaths, m_fitMemo.fitPending)) {
                 m_authoredModelFit = *runtimeFit;
                 fit = &m_authoredModelFit;
                 m_equippedModelFitVerified = true;
@@ -1041,8 +1050,8 @@ namespace SuitProtocol
         // Prewarm the parametric grip, hip and waist measurements together.
         // Revision changes are consumed only between scenes and handoffs above.
         // Also retry missing raw centering for helmets without eligible worn paths.
-        const bool profilePending = Grip::ProfilePending(ground, fit);
-        m_waitingForModelFit = m_waitingForModelFit || profilePending;
+        m_fitMemo.profilePending = Grip::ProfilePending(ground, fit);
+        if (automaticFit && !fit && m_fitMemo.profilePending) m_fitMemo.fitPending = true;
         m_stowFitChanged = m_stowFitChanged || refreshStow;
         m_equippedModelFit = fit;
         return fit;

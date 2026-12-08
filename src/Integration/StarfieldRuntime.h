@@ -6,6 +6,7 @@
 #include "Core/HelmetProfiles.h"
 #include "Core/HelmetModelFits.h"
 #include "Core/HelmetFitCatalog.h"
+#include "Core/HelmetFitMemo.h"
 #include "Core/Runtime.h"
 #include "Core/SceneOwnership.h"
 #include "Core/HelmetVariation.h"
@@ -91,18 +92,22 @@ namespace SuitProtocol
         bool InSafeAirlockInterior() const;
 
         // Equipped helmet. Cached until equipment events or world/load changes invalidate it.
-        void InvalidateEquippedHelmet()
+        void InvalidateEquipmentObservation()
         {
             m_equippedHelmetForm.reset();
             m_equippedHelmetInstance.reset();
             m_equippedProfile = nullptr;
+            m_frameRoot.reset();
+            m_policyCadence.Invalidate();
+        }
+        void InvalidateEquippedHelmet()
+        {
+            InvalidateEquipmentObservation();
             m_equippedModelFit.reset();
-            m_waitingForModelFit = false;
+            m_fitMemo = {};
             m_appearanceWaitUntil.reset();
             m_stowFitChanged = false;
             m_equippedModelFitDisabled = false;
-            m_frameRoot.reset();
-            m_policyCadence.Invalidate();
         }
         bool HasEquippedHelmet() const { return EquippedHelmetForm() != 0; }
         // Vanilla draws the helmet only with the spacesuit. With no suit worn,
@@ -122,7 +127,7 @@ namespace SuitProtocol
         bool EquippedHelmetCarriable() const;
         bool StudioHipAvailable() const { return m_settings.helmetProxyEnabled; }
         const HelmetModelFit* StudioCurrentFit() const { return ResolveEquippedModelFit(); }
-        bool StudioFitPending() const { return m_waitingForModelFit; }
+        bool StudioFitPending() const { return m_fitMemo.Pending(); }
         void RefreshStudioAlignment();
 
         // Worn-helmet presentation through vanilla's own hide values.
@@ -241,15 +246,12 @@ namespace SuitProtocol
         mutable bool m_equippedSuitContainer{};
         mutable bool m_equippedIntegratedSuit{}; // The worn spacesuit body is also the helmet.
         mutable std::optional<const HelmetModelFit*> m_equippedModelFit;
-        mutable bool m_waitingForModelFit{};
-        std::optional<std::chrono::steady_clock::time_point> m_appearanceWaitUntil;
+        mutable HelmetFitMemo m_fitMemo;
+        mutable std::optional<std::chrono::steady_clock::time_point> m_appearanceWaitUntil;
         mutable bool m_stowFitChanged{};
-        mutable std::uint64_t m_completedFits{};
         mutable HelmetModelFit m_authoredModelFit{};
-        mutable std::uint64_t m_fitRevision{};
         mutable bool m_equippedModelFitDisabled{};
         mutable bool m_equippedModelFitVerified{};
-        mutable bool m_equippedModelFemale{};
         bool m_samplingFrame{};
         mutable std::optional<RE::NiPointer<RE::NiAVObject>> m_frameRoot;
         mutable RE::BSTSmartPointer<RE::TBO_InstanceData> m_equippedHelmetInstance;

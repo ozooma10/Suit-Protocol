@@ -9,6 +9,7 @@
 #include "Core/HelmetProfiles.h"
 #include "Core/HelmetModelFits.h"
 #include "Core/HelmetFitCatalog.h"
+#include "Core/HelmetFitMemo.h"
 #include "Core/ModelPath.h"
 #include "Core/HelmetScenes.h"
 #include "Core/HelmetPresentation.h"
@@ -411,6 +412,51 @@ namespace
         if (state == FollowerState::Unavailable) return std::nullopt;
         if (state == FollowerState::None) return FollowerMembers{};
         return FollowerMembers{ { actor, state } };
+    }
+
+    TEST(TestProfileEvictionRechecksGripWithoutResolvingTheHelmetAgain)
+    {
+        using Action = HelmetFitMemo::Action;
+        const HelmetFitMemo::Identity helmet{ 0x002392B4, false, 3 };
+        HelmetFitMemo memo{};
+        memo.identity = helmet;
+        memo.completed = 5;
+        memo.profileEpoch = 8;
+        CHECK(!memo.Pending());
+        CHECK(memo.Next(helmet, 6, 8, false) == Action::Reuse);
+        // Another actor filled the shared profile cache. Keep this helmet's
+        // verified transform and ask the cache for just its selected profile.
+        CHECK(memo.Next(helmet, 6, 9, false) == Action::CheckProfile);
+        memo.completed = 6;
+        memo.profileEpoch = 9;
+        memo.profilePending = true;
+        CHECK(memo.Pending());
+        CHECK(memo.Next(helmet, 6, 9, false) == Action::Reuse);
+        CHECK(memo.Next(helmet, 7, 9, false) == Action::CheckProfile);
+        memo.profilePending = false;
+        memo.fitPending = true;
+        CHECK(memo.Pending());
+        CHECK(memo.Next(helmet, 7, 9, false) == Action::Resolve);
+    }
+
+    TEST(TestPinnedFitSurvivesUnrelatedEquipmentAndHonorsRealIdentityChanges)
+    {
+        using Action = HelmetFitMemo::Action;
+        const HelmetFitMemo::Identity helmet{ 0x000807, false, 2 };
+        HelmetFitMemo memo{};
+        memo.identity = helmet;
+        memo.completed = 3;
+        memo.profileEpoch = 7;
+        memo.fitPending = memo.profilePending = true;
+        // An unrelated equipment notification re-observes the same helmet
+        // while its scene/handoff still uses the placement selected at start.
+        CHECK(memo.Next(helmet, 4, 8, true) == Action::Reuse);
+        CHECK(memo.Next(helmet, 4, 8, false) == Action::Resolve);
+        for (const auto current : {HelmetFitMemo::Identity{0x000808, false, 2},
+                                   HelmetFitMemo::Identity{0x000807, true, 2},
+                                   HelmetFitMemo::Identity{0x000807, false, 3}}) {
+            CHECK(memo.Next(current, 3, 7, true) == Action::Resolve);
+        }
     }
 
     TEST(TestAnimatedTransitionWaitsForAppearanceAfterActorIsReady)
