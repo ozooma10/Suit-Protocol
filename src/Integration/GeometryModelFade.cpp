@@ -97,7 +97,9 @@ namespace SuitProtocol
         template <class T>
         std::optional<T> Cell(std::uintptr_t storageGlobal, std::uintptr_t columnOffset, std::uint32_t handle)
         {
-            const auto column = Load<std::uintptr_t>(Load<std::uintptr_t>(storageGlobal) + columnOffset);
+            const auto storage = Load<std::uintptr_t>(storageGlobal);
+            if (!storage) return std::nullopt;
+            const auto column = Load<std::uintptr_t>(storage + columnOffset);
             if (!column) return std::nullopt;
             const auto rows = Load<std::uintptr_t>(column + kColumnRowIndex);
             const auto data = Load<std::uintptr_t>(column + kColumnRowData);

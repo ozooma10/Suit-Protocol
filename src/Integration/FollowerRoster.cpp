@@ -65,10 +65,10 @@ namespace SuitProtocol::FollowerRoster
 
     FollowerSnapshot Read(FollowerMembers& confirmed)
     {
-        static auto* const followers = RE::TESForm::LookupByID<RE::TESQuest>(kFollowersQuest);
-        static auto* const followerState = RE::TESForm::LookupByID<RE::ActorValueInfo>(kFollowerStateValue);
-        static const auto* const follow = RE::TESForm::LookupByID<RE::TESGlobal>(kFollowGlobal);
-        static const auto* const wait = RE::TESForm::LookupByID<RE::TESGlobal>(kWaitGlobal);
+        auto* followers = RE::TESForm::LookupByID<RE::TESQuest>(kFollowersQuest);
+        auto* followerState = RE::TESForm::LookupByID<RE::ActorValueInfo>(kFollowerStateValue);
+        const auto* follow = RE::TESForm::LookupByID<RE::TESGlobal>(kFollowGlobal);
+        const auto* wait = RE::TESForm::LookupByID<RE::TESGlobal>(kWaitGlobal);
         if (!followers || !followerState || !follow || !wait) {
             Reject("a follower quest, actor value or global is missing");
             return std::nullopt;

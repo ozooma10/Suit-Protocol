@@ -63,8 +63,8 @@ namespace SuitProtocol::AirlockAccess
         RE::TESObjectREFR* outer{};
         if (player && player->parentCell && player->parentCell->formID == cell && Present(chamber) &&
             ReferenceState::Is3DLoaded(*chamber) && Distance(*player, *chamber) <= kChamberReachMetres) {
-            static auto* const innerLink = RE::TESForm::LookupByID<RE::BGSKeyword>(kInnerDoorLink);
-            static auto* const outerLink = RE::TESForm::LookupByID<RE::BGSKeyword>(kOuterDoorLink);
+            auto* innerLink = RE::TESForm::LookupByID<RE::BGSKeyword>(kInnerDoorLink);
+            auto* outerLink = RE::TESForm::LookupByID<RE::BGSKeyword>(kOuterDoorLink);
             auto* inner = ReferenceState::GetLinkedRef(*chamber, innerLink);
             outer = ReferenceState::GetLinkedRef(*chamber, outerLink);
             // A direct activation counts only for the authored outer door.
