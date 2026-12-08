@@ -36,7 +36,7 @@
     {"frame":49,"L":[0.0,0.0,0.0,0.0,0.0,0.0],"R":[0.0,0.0,0.0,0.0,0.0,0.0]}
   ],
   "surfaceContact": {
-    "baseSHA256": "619c4389c1b8d410585ffe9d1011f0aede791ffa264f74c196db47114ad0e8f3",
+    "baseSHA256": "7a131aaccf77af4d80c6f17e93ada9864b3e0c8fe2834ef9947ad339d424bc85",
     "keys": [
       {
         "frame": 49,
@@ -571,7 +571,7 @@
       }
     }
   },
-  "sha256": "95a7ea31730a374239819484df56fb6e157afb6886be9628e234c24e59979b5f",
+  "sha256": "abcaae0ba553a3e2e0f03121165b706f808f16d166b1d2fd40dd0a4450e4299f",
   "auxiliaryBindParents": {},
   "geometry": {
     "clothes/sfbgs050/spacesuit_hyperpadded/spacesuit_hyperpadded_helmet_m.nif": [

@@ -36,7 +36,7 @@
     {"frame":49,"L":[0.0,0.0,0.0,0.0,0.0,0.0],"R":[0.0,0.0,0.0,0.0,0.0,0.0]}
   ],
   "surfaceContact": {
-    "baseSHA256": "619c4389c1b8d410585ffe9d1011f0aede791ffa264f74c196db47114ad0e8f3",
+    "baseSHA256": "7a131aaccf77af4d80c6f17e93ada9864b3e0c8fe2834ef9947ad339d424bc85",
     "keys": [
       {
         "frame": 49,
@@ -571,7 +571,7 @@
       }
     }
   },
-  "sha256": "1e080cffa774070b1a7fd6f08c48d26fa62c603aae5028c0848e581854710fc6",
+  "sha256": "432301f2c86213a7fc24f46c2ab86837db4cb2d800cd4b67416b40a77f3a9275",
   "auxiliaryBindParents": {},
   "geometry": {
     "clothes/spacesuit_bountyhunter_02/spacesuit_bountyhunter_02_helmet_m.nif": [

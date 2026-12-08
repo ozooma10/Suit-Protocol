@@ -36,7 +36,7 @@
     {"frame":49,"L":[0.0,0.0,0.0,0.0,0.0,0.0],"R":[0.0,0.0,0.0,0.0,0.0,0.0]}
   ],
   "surfaceContact": {
-    "baseSHA256": "619c4389c1b8d410585ffe9d1011f0aede791ffa264f74c196db47114ad0e8f3",
+    "baseSHA256": "7a131aaccf77af4d80c6f17e93ada9864b3e0c8fe2834ef9947ad339d424bc85",
     "keys": [
       {
         "frame": 49,
@@ -571,7 +571,7 @@
       }
     }
   },
-  "sha256": "87e225228a6929d58aa63bfa4d941a9e13b16ee4674dfefbfd3e00249a812f13",
+  "sha256": "802ab73c0c672da47299d0b2534cdd04a4f6e1859581d618294b8f10a3fcf24f",
   "auxiliaryBindParents": {},
   "geometry": {
     "clothes/spacesuit_mantis/spacesuit_mantis_m_helmet.nif": [

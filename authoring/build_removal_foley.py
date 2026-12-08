@@ -19,7 +19,7 @@ from af_motion import ROOT
 from asset_io import digest
 
 RATE = 48000
-CLIP_SHA256 = 'cebeefd8a2b3dd4af3780892f46394f004e8543b3a72223d51dd98787bf27aa8'
+CLIP_SHA256 = 'f18d0db1f84ce53324399f381f6d1abe0392823e71328f24329acf6c16730b93'
 SHOTS = [
     dict(name='reach texture', source='ITMHelmetPickup04', start=.28, end=.55,
          anchorFrame=30, peakDbfs=-27, highpass=170, lowpass=4700),

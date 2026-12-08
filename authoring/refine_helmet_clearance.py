@@ -37,11 +37,11 @@ CLEARANCE_BONES = (*CLAVICLE_BONES, *ARM_BONES)
 LIFT_M = 0.080
 FORWARD_M = 0.015
 TILT_DEGREES = 18.0
-# Scapulohumeral relief across the +8 cm clearance apex so clavicle elevation,
-# protraction, axial roll, and a gentle elbow-pole ease share the overhead reach.
-CLAVICLE_LIFT_DEGREES = 12.0
-CLAVICLE_PROTRACT_DEGREES = 6.0
-CLAVICLE_ROLL_DEGREES = 20.0
+# Mild clavicle elevation + elbow-pole ease across the +8 cm clearance apex without
+# axial roll or protraction, avoiding pinching heavily clavicle-skinned suit chest plates.
+CLAVICLE_LIFT_DEGREES = 4.0
+CLAVICLE_PROTRACT_DEGREES = 0.0
+CLAVICLE_ROLL_DEGREES = 0.0
 ELBOW_POLE_DROP_DEGREES = 12.0
 # Source-ground shell bbox center (Constellation Helmet02 mesh), metres.
 PIVOT = np.array([-0.0010663, 0.0089289, 0.1433760, 1.0])

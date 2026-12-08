@@ -36,7 +36,7 @@
     {"frame":49,"L":[0.0,0.0,0.0,0.0,0.0,0.0],"R":[0.0,0.0,0.0,0.0,0.0,0.0]}
   ],
   "surfaceContact": {
-    "baseSHA256": "619c4389c1b8d410585ffe9d1011f0aede791ffa264f74c196db47114ad0e8f3",
+    "baseSHA256": "7a131aaccf77af4d80c6f17e93ada9864b3e0c8fe2834ef9947ad339d424bc85",
     "keys": [
       {
         "frame": 49,
@@ -571,7 +571,7 @@
       }
     }
   },
-  "sha256": "5db1045ea171214bb402e9d45ce7126e06674f295517089d3dbf4d17b5a4cb91",
+  "sha256": "0608089b57f1b702fff3ec897b6c4cc4925089d26bd9a35d8b40dfb2db09588c",
   "auxiliaryBindParents": {},
   "geometry": {
     "clothes/sfbgs050/spacesuit_luxurious/spacesuit_luxurious_helmet_m.nif": [
