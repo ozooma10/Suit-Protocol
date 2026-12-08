@@ -229,6 +229,8 @@ the existing profile and mod-manager metadata. Packaging is documented in
 
 ## Diagnostics
 
+Run `pwsh -NoProfile -File tools/Test-SuitProtocol.ps1` to check the release build, offline regressions and native performance budgets. The private game benchmark measures player and follower ticks and verifies which scenes actually ran. [Offline verification](test/README.md) · [In-game profiling](test/game/README.md#performance)
+
 The [companion diagnostic API](docs/COMPANION_IMPLEMENTATION.md) supports explicit
 actor binding and independent manual requests alongside automatic discovery.
 The [handoff retest](docs/COMPANION_APPAREL.md) records Sarah's indoor

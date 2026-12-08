@@ -10,8 +10,10 @@ Engine work runs in its verified frame drain. A mutex protects protocol state bu
 does not establish an engine execution context. Never move actor values, inventory,
 or scene graph work onto an arbitrary SFSE task.
 
-Suit Protocol owns no worker thread or native morph hooks. Engine work,
-including scalp-hair opacity, uses Animation's service.
+Engine work, including scalp-hair opacity and VFS access, uses Animation's
+frame service. One CPU worker can align an uncataloged helmet from owned
+vertex data. The frame drain collects the completed transform by model pair.
+An in-progress scene or hip handoff keeps its chosen placement through completion.
 The current Animation service drains posts after Main update at
 `REL::ID(99488) + 0x2D6`. Suit Protocol allows one outstanding frame post.
 The command mutex protects producers; the recursive protocol mutex protects
@@ -107,14 +109,9 @@ motion or use an instant fallback, including with Instant style. Once the fade
 ends, the destination policy can cancel the old request or begin a fresh bounded
 wait. Ordinary weapon and scene deferrals still use the built-in timeout.
 
-Profile hot reload exists only in test-hook builds, where `profiles.json` is
-re-read about once a second; release builds perform no periodic profile-file
-reads. The profile and fit-catalog paths are fixed under
-`Data/SFSE/Plugins/SuitProtocol/`; there is no load-time settings file.
-
-Test-hook code lives in `RuntimeServiceTestHooks.*`. Production files call
-every hook point unconditionally; production builds link the no-op stubs in
-that file's `#else` branch, and `FrameProfiler::TestScope` records nothing.
+Helmet profiles and fit catalogs load at startup from
+`Data/SFSE/Plugins/SuitProtocol/`. Current runtime budgets use the production
+profiler and the [offline and live benchmarks](../test/README.md#performance-budgets).
 
 The process-lifetime service retains Settings and Animation subscriptions.
 WorldReset only advances the command epoch and marks state invalid in its
@@ -227,33 +224,25 @@ not establish rendered placement or actual game lifecycle behavior.
 
 ## Private acceptance harness
 
-Private acceptance tools find the sibling `OSF Test Harness` by default;
-`SUIT_TEST_HARNESS` selects another checkout. Candidate companion fixtures use
-`-CandidateDll` (or `SUIT_TEST_DLL`), defaulting to
-`build/testhooks/windows/x64/releasedbg/Suit Protocol.dll`. Build that candidate
-with test hooks enabled before starting the fixture. Updated companion dump
-waiters require the DLL's `[CompanionDump] end` marker, after all helmet details.
-Runner source snapshots now use the attempt timestamp in their filename.
+Private acceptance tools use the sibling `OSF Test Harness` by default.
+Pass the exact release DLL with `-CandidateDll` and the corresponding data
+directory with `-CandidateData`. The fixture records staged file hashes.
+The [game scenario guide](../test/game/README.md) describes setup and ownership.
 
 ## Runtime profiling
 
-`test/game/Run-Performance.ps1` records matched idle, arrival, two-actor motion
-and populated-interior windows in a private `Test-Companion.ps1` session.
-`-CandidateData <repo>/dist` stages current content in that owned test mod while
-retaining the installed tuned profile. `tools/Summarize-Performance.py` extracts
-inclusive totals, individual zones and the helmet and follower sampling counts.
-With `suit_test_hooks=y`, the existing profiler also records fixed-storage latency
-histograms (percentile upper bounds), native condition/identity/companion detail,
-lock waits and command batch sizes.
-These additions are absent with the required production configuration `n`.
-The [December companion and helmet profile](archive/FOLLOWER_AND_HELMET_PROFILE.md)
-and the [October performance pass](archive/PERFORMANCE_OPTIMIZATION.md) record
-the measured workloads and build identities.
+The production profiler records complete gameplay ticks, bounded percentile
+estimates, phase and detail timings, scene callbacks, and helmet and follower
+sampling counts. `DebugDumpPerf` emits and resets the window after the tick
+finishes. Scene callbacks can occur between ticks. The live gate checks their
+maximum separately. The worker reports its wall time on completion. The
+`runtimeFitSolve` frame zone measures synchronous resource decoding, exact
+matching and worker submission on a cold runtime fit.
 
-`DebugDumpPerf` also reports the `ownedRigSync` detail zone.
-Measure it during handoff settling before adding
-long-lived caches. Rig maps can rebuild in place. A cached matching index alone cannot preserve
-the owned-node uniqueness check.
+See [test budgets and reproduction](../test/README.md#performance-budgets)
+and [live scenarios](../test/game/README.md#performance). Prior instrumented
+build measurements remain in the [December profile](archive/FOLLOWER_AND_HELMET_PROFILE.md)
+and the [October performance pass](archive/PERFORMANCE_OPTIMIZATION.md).
 
 ## Papyrus compilation
 
@@ -275,10 +264,8 @@ If the flags file is instead installed under the game directory, point
 
 ## Tuning and diagnostics
 
-Profile hot reload keeps prior values on parse failure. Deployment preserves the
-existing profile. Use the shipped profile as the reference for attachment and
-handoff fields. The game pauses on focus loss, so reload lands after refocusing.
-Avoid changing a profile mid-transition.
+Deployment preserves the existing user profile. The shipped example documents
+the attachment and handoff fields. Restart the game to read a changed profile.
 
 DebugDumpHelmet reports identity, profile, transforms, model paths, clone
 failures, and the hair fade state. `[Hair]` and `[HairFade]` entries record

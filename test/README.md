@@ -1,6 +1,13 @@
 # Suit Protocol tests
 
-Run the offline suites from the repository root:
+For the full offline check, use PowerShell 7 from the repository root.
+
+```powershell
+xmake f -y -m releasedbg -o build/revival
+pwsh -NoProfile -File tools/Test-SuitProtocol.ps1
+```
+
+The runner builds the production DLL, checks the protocol, grip and fit catalog, runs Python and harness tests, then runs the timing gates. It exits on failure and saves the exit codes, binary hashes, source revision, working-tree status, budgets and timing results under `build/verification`. Pass `-Python <path-to-python.exe>` to use an environment with `authoring/requirements.txt` installed. For an individual suite, run its command directly.
 
 ```powershell
 xmake build -y suit-protocol-test
@@ -9,9 +16,33 @@ python -m unittest discover -s test -p 'test_*.py'
 pwsh -NoProfile -File test/HarnessTests.ps1
 ```
 
-Python needs the packages in `authoring/requirements.txt`. The native target uses
-the project's configured XMake dependencies. These commands do not launch or
-deploy to the game.
+## Performance budgets
+
+```powershell
+xmake build -y suit-protocol-bench
+xmake run suit-protocol-bench
+```
+
+The native benchmark uses shipped assets and the same synthetic skeleton and mesh fixtures as the correctness tests. Each workload warms up once, takes 21 samples and gates on the nearest-rank p95. Sub-microsecond operations are batched, so their p95 describes batch means. Cold CPU or file-cache state is machine dependent. The default output is `build/suit-protocol-bench.json`. Two optional arguments select the report and budget file.
+
+| Measured offline | What the measurement includes |
+| --- | --- |
+| Policy, roster, airlock and persistence | Policy decisions, four-actor snapshot lookup, a chamber update and scalar save/load ownership |
+| Fit catalog and grip setup | Reading the shipped fit catalog, pair lookup, parsing and compiling the grip library, preparing a preset |
+| First- and third-person playback | Equip and removal with a reachable arm skeleton, including first-person IK, bones and carried shell |
+| Uncataloged mesh fitting | Exact decode and solve, frame-side preparation and dispatch with decoded ground data, and the geometric worker's elapsed time |
+
+The default limits are engineering targets in [performance-budgets.json](performance-budgets.json). The geometric worker has its own 40 ms target on the reference fixture. The frame thread retains a 4 ms submission ceiling. Engine file reads, actor equipment, materials, proxies, renderer fades and synchronous scene callbacks also need [live profiling](game/README.md#performance). The live gate covers the plugin's gameplay tick. GPU time, whole-game FPS, and latency inside other mods require separate capture.
+
+### Profile an extracted helmet
+
+Pass a Data directory containing the extracted `meshes` and `geometries` trees, the report path, the ground NIF, and the worn NIF for each applicable armor addon. Supply the worn models for one actor sex per run. For example, with the Ground Crew resources extracted:
+
+```powershell
+xmake run suit-protocol-bench --helmet-asset C:/Temp/HelmetData build/groundcrew.json clothes/spacesuit_groundcrew/spacesuit_groundcrew_01_helmet_go.nif clothes/spacesuit_groundcrew/spacesuit_groundcrew_helmet_m.nif
+```
+
+The first pass times loose-file reads with the OS cache in its current state. The next 21 passes start each fit from the same in-memory resource bytes and report median, p95 and maximum milliseconds. Indexed preparation and geometric computation have separate timings. The geometric step runs on the benchmark thread to isolate its cost. The report includes vertex counts, asset sizes and the selected fit. Valid inputs yield `exact`, `geometric` or `no-match` and exit zero. Missing or unreadable resources, inconsistent repeat results and output errors exit nonzero. This mode reports measurements for the supplied asset without applying the synthetic fixture's timing limits.
 
 ## Coverage boundaries
 
@@ -49,7 +80,5 @@ deploy to the game.
   formatting-dependent option-order assertion. Kept settings defaults and
   value-parsing contracts.
 
-Engine shutdown timing, native ABI correctness, proxy rebinding, and hot-path
-cost still require code review and the relevant live acceptance checks. Passing
-offline tests does not qualify those behaviors. No runtime code or game
-scenarios were changed by this audit.
+Engine shutdown, native ABI, proxy rebinding and rendered appearance require
+the relevant live acceptance checks.
