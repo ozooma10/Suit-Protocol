@@ -1,7 +1,6 @@
 #include "Papyrus.h"
 
 #include "Core/Types.h"
-#include "Integration/FirstPersonHelmet.h"
 #include "RuntimeService.h"
 
 namespace SuitProtocol::Papyrus
@@ -98,7 +97,6 @@ namespace SuitProtocol::Papyrus
 
     void Register(RE::BSScript::IVirtualMachine* vm)
     {
-        FirstPersonHelmet::Register(vm);
         vm->BindNativeMethod(kScript, "RequestState", &RequestState, false, false);
         vm->BindNativeMethod(kScript, "ToggleManual", &ToggleManual, false, false);
         vm->BindNativeMethod(kScript, "ToggleHelmetHold", &ToggleHelmetHold, false, false);

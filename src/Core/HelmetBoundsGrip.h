@@ -1,0 +1,82 @@
+#pragma once
+
+#include "Core/GripMotion.h"
+#include "Core/HelmetModelFits.h"
+
+#include <array>
+#include <cstdint>
+#include <functional>
+#include <optional>
+#include <span>
+#include <string>
+#include <vector>
+
+namespace SuitProtocol::Grip
+{
+    struct GroundGeometryPart
+    {
+        // Accumulated local-to-root transform inside the ground NIF.
+        // Row-major column-vector rotation; translation in metres.
+        std::array<float, 9> rotation{ 1, 0, 0, 0, 1, 0, 0, 0, 1 };
+        std::array<float, 3> translation{};
+        float scale{ 1.0F };
+
+        bool hasBounds{};
+        std::array<float, 3> boundCenter{};
+        std::array<float, 3> boundHalfExtents{};
+
+        std::uint32_t lod0Vertices{};
+        std::string lod0MeshPath; // Normalized "geometries/<dir>/<hash>.mesh" when external.
+    };
+
+    struct HelmetProfile
+    {
+        // All coordinates in metres in R_AnimObject1 (Constellation ground) space.
+        double leftPalmX{};
+        double rightPalmX{};
+        double leftTipX{};
+        double rightTipX{};
+        std::array<double, 3> center{};
+        double halfWidthX{};
+        double halfDepthY{};
+        double halfHeightZ{};
+        bool fromMesh{};
+        bool hasTipBand{};
+    };
+
+    using MeshBytesLoader = std::function<std::vector<std::uint8_t>(const std::string&)>;
+
+    // Parse Starfield NIF (v20.2.0.7, bsVersion 170..180) and return every BSGeometry
+    // block with its root-space transform, AABB, and optional LOD0 .mesh resource path.
+    std::vector<GroundGeometryPart> ParseGroundNifGeometry(std::span<const std::uint8_t> nif) noexcept;
+
+    // Unpack quantized int16 vertex positions (metres) from a Starfield .mesh resource.
+    std::vector<std::array<float, 3>> ReadMeshVertices(std::span<const std::uint8_t> mesh) noexcept;
+
+    // Fast AABB-only bounds profile from already-parsed NIF geometry parts (no .mesh I/O).
+    std::optional<HelmetProfile> MeasureBoundsFromParts(std::span<const GroundGeometryPart> parts,
+                                                        const HelmetModelFit* fit) noexcept;
+
+    // Measure a helmet's side and crown profile from already-parsed NIF geometry parts,
+    // streaming external .mesh vertices via loadMesh when available or falling back to AABBs.
+    std::optional<HelmetProfile> MeasureHelmetProfileFromParts(std::span<const GroundGeometryPart> parts,
+                                                               const HelmetModelFit* fit,
+                                                               const MeshBytesLoader& loadMesh = {}) noexcept;
+
+    // Convenience overload that parses nif and measures its profile in one call.
+    std::optional<HelmetProfile> MeasureHelmetProfile(std::span<const std::uint8_t> nif,
+                                                      const HelmetModelFit* fit,
+                                                      const MeshBytesLoader& loadMesh = {}) noexcept;
+
+    // Convert a measured helmet profile into a parametric Adjustment on top of
+    // the constellation-v1 base grip.
+    Adjustment EstimateParametricAdjustment(const HelmetProfile& profile) noexcept;
+
+    // Estimate a translation-only centering correction for an unfitted ground NIF
+    // whose raw centroid differs noticeably from Constellation's reference shell.
+    std::optional<HelmetModelFit> EstimateAutoCenterFit(const HelmetProfile& rawGroundProfile) noexcept;
+
+    // Estimate a rear-right outward nudge in C_Hips local coordinates (metres) so
+    // wider/deeper helmets clear the resting right glove and thigh when stowed.
+    std::optional<std::array<float, 3>> EstimateHipClearanceOffset(const HelmetProfile& profile) noexcept;
+} // namespace SuitProtocol::Grip

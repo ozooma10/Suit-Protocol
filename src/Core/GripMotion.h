@@ -1,7 +1,6 @@
 #pragma once
 #include <array>
 #include <cstdint>
-#include <filesystem>
 #include <memory>
 #include <string>
 #include <vector>
@@ -19,12 +18,21 @@ namespace SuitProtocol::Grip
     inline constexpr int kGripLastFrame = 87;
     inline constexpr std::size_t kGripFrames = kGripLastFrame - kGripFirstFrame + 1;
 
-    // Library output bones: biceps, forearm and wrist on each side first, the
-    // carried helmet shell last. Equip clips drive the arm bones plus the shell carrier.
+    // Library output bones: biceps, forearm and wrist on each side first, ten
+    // finger joints per hand next, and the carried helmet shell last. Both
+    // removal and equip clips use this layout.
     inline constexpr std::size_t kOutputBones = 27;
     inline constexpr std::size_t kArmBones = 6;
     inline constexpr std::size_t kShellBone = kOutputBones - 1;
-    inline constexpr std::size_t kEquipBones = kArmBones + 1;
+    inline constexpr std::size_t kFingerBones = kShellBone - kArmBones;
+    inline constexpr std::size_t kEquipBones = kOutputBones;
+    // First-person live pose callback layout: L_Clavicle, R_Clavicle (read-only),
+    // followed by the 27 library output bones (6 arm, 20 fingers, R_AnimObject1).
+    inline constexpr std::size_t kFirstPersonBones = 2 + kOutputBones;
+    inline constexpr int kFirstPersonRouteOffset = 42;
+    inline constexpr int kFirstPersonEquipSrcOffset = 24;
+    inline constexpr int kFirstPersonEquipFrames = 147;
+    inline constexpr int kFirstPersonRemoveFrames = 123;
 
     struct Adjustment
     {
@@ -44,7 +52,8 @@ namespace SuitProtocol::Grip
     struct EquipFrame
     {
         std::array<std::array<double, 4>, kArmBones> arms{};
-        std::array<double, 3> carrierPosition{};
+        Sample carrier{};
+        double fingerWeight{};
         std::array<bool, 2> active{};
     };
     struct Motion
@@ -53,19 +62,18 @@ namespace SuitProtocol::Grip
         // The optional prefix ends at F49, where the ordinary grip takes over.
         std::vector<std::array<std::array<double, 4>, kArmBones>> visorReach;
         std::vector<std::array<Sample, kOutputBones>> frames;
-        std::array<Sample, 2> crown; // F63 wrists in carried helmet space.
+        std::array<Sample, 2> crown; // Grounded F62 wrists in carried helmet space.
+        std::array<std::array<double, 4>, kFingerBones> crownFingers{}; // Grounded F62 local finger rotations.
         std::array<std::vector<EquipFrame>, 2> equip;
+        // Precomputed relative rotation deltas (original^-1 * fitted) for live 1P playback.
+        std::vector<std::array<std::array<double, 4>, kShellBone>> removeFirstPersonDeltas;
+        std::vector<std::array<std::array<double, 4>, kArmBones>> visorReachFirstPersonDeltas;
+        std::vector<std::array<std::array<double, 4>, kArmBones>> equipFirstPersonDeltas;
         void Apply(float seconds, float* const* slots, unsigned count) const noexcept;
         void ApplyEquip(EquipClip clip, float seconds, float* const* slots, unsigned count) const noexcept;
+        void ApplyFirstPerson(float seconds, bool equip, float* const* slots, unsigned count) const noexcept;
     };
     std::shared_ptr<const Motion> Prepare(const Json& library, const std::string& preset, const Adjustment& edit, bool female = false);
-    struct FirstPersonClipTemplate
-    {
-        Json reference;
-        std::vector<std::uint8_t> animation;
-        explicit FirstPersonClipTemplate(const std::filesystem::path& path);
-    };
-    std::vector<std::uint8_t> FitFirstPersonClip(const Motion& motion, const Json& reference, std::vector<std::uint8_t> af, bool equip);
     const std::array<std::string, 21>& Channels();
     Adjustment ReadAdjustment(const Json& file);
     Json WriteAdjustment(const Adjustment& edit);

@@ -2,7 +2,6 @@
 #include "Core/DiagnosticNames.h"
 #include "Integration/ActorFrame.h"
 #include "Integration/AirlockAccess.h"
-#include "Integration/FirstPersonHelmet.h"
 #include "Integration/HelmetGripRuntime.h"
 #include "Integration/OSFEngineAPI.h"
 #include "Integration/PapyrusDispatch.h"
@@ -156,6 +155,13 @@ namespace SuitProtocol
     void RuntimeService::Tick()
     {
         if (!HasPlayerWorld()) {
+            // Drop retired-world actors, scene-graph refs, and fade handles as
+            // soon as WorldReset arrives (including while at the main menu),
+            // instead of keeping them alive across teardown until the next world.
+            if (m_initialized && !EngineMutationBlocked() && m_worldResetPending.exchange(false, std::memory_order_acq_rel)) {
+                std::scoped_lock lock{ m_protocolLock };
+                ResetWorld(true);
+            }
             SuspendWorldCommands();
             m_protocolDiagnosticsFollowup = false;
             m_wasLoading = true;
@@ -242,7 +248,6 @@ namespace SuitProtocol
             FrameProfiler::Scope scope{ PerfZone::AvailabilityCheck };
             blocker = frame.CheckAvailability(status);
         }
-        if (!loading) FirstPersonHelmet::Tick(*m_protocol);
         if (m_protocolDiagnosticsFollowup && !loading && blocker != InterruptReason::Menu) {
             m_protocolDiagnosticsFollowup = false;
             REX::INFO("[ProtocolDump] follow-up after diagnostic menu closed");
@@ -296,6 +301,7 @@ namespace SuitProtocol
         {
             FrameProfiler::Scope scope{ PerfZone::HairMaintenance };
             m_runtime->TickHairVisibility(loading);
+            m_runtime->TickFirstPersonFade(loading);
         }
 
         if (!loading) m_companionStagger.Observe(nowSeconds, frame.Cell(), status, automatic);
@@ -317,9 +323,8 @@ namespace SuitProtocol
         REX::INFO("[Command] lifecycle epoch {} on {} loading", epoch, loading ? "entering" : "leaving");
     }
 
-    void RuntimeService::ResetWorld()
+    void RuntimeService::ResetWorld(bool retiredWorld)
     {
-        FirstPersonHelmet::Reset();
         Grip::ResetWorld();
         for (auto& [id, session] : m_companions) session->DiscardRetiredWorld();
         m_companions.clear();
@@ -333,12 +338,17 @@ namespace SuitProtocol
         m_autoPolicy.Reset();
         m_place.Reset();
         m_nextCompanionBindAt = 0;
-        m_runtime->ResetHelmetSceneAppearance();
         m_variation.Reset();
-        m_runtime->InvalidateEquippedHelmet();
         m_protocol->ResetForLoad();
-        m_runtime->ResetHairVisibilityForLoad();
-        m_runtime->ResetProxyForLoad();
+        if (retiredWorld) {
+            m_runtime->DiscardRetiredWorld();
+        } else {
+            m_runtime->ResetFirstPersonForLoad();
+            m_runtime->ResetHelmetSceneAppearance();
+            m_runtime->InvalidateEquippedHelmet();
+            m_runtime->ResetHairVisibilityForLoad();
+            m_runtime->ResetProxyForLoad();
+        }
         m_needsReconcile = true;
     }
 

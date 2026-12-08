@@ -1,22 +1,25 @@
 # First-person helmet playback
 
-Suit Protocol plays a dedicated idle in each direction when the
-standing player toggles a fitted standalone helmet in first person. Both idles target
-`Human_1stPersonRoot.agx` using `DynamicIdle` and require a holstered weapon.
-The player may walk, sneak and look around while they play. Any standalone
-helmet whose ground model can be carried plays them; an unfitted one uses the
-default Constellation grip with no model correction. The armor stays equipped
-throughout.
+Suit Protocol plays a dedicated first-person OSF Animation scene in each
+direction (`suitprotocol.helmet_1p_equip`, `suitprotocol.helmet_1p_remove`) when
+the standing player toggles a standalone helmet in first person. Both scenes
+target Starfield's first-person skeleton (`skeleton: "firstPerson"`,
+`mask: "arms"`) and require a holstered weapon. The player may walk, sneak and
+look around while they play. Any standalone helmet whose ground model can be
+carried plays them; an unfitted one receives automatic runtime centering and
+mesh-sized hand grips (falling back to the default Constellation grip if its
+ground geometry cannot be read). The armor stays equipped throughout.
 
-The builder reads the shipped Lin equip, the calibrated Constellation removal
-and the hip stow motion. It bakes them at 30 fps onto the stock
-first-person arm hierarchy. The idles are `Motion Driven`, so the camera
-stays under player control; `Animation Driven` would lock its yaw. Both
-arms and the hand prop follow the same head-relative transform, with a pitch
-around the shoulder line during the overhead lift. That preserves the
-finger grip as the helmet approaches the first-person camera. During the
-under-chin adjustment, a two-joint solve brings the wrists back toward the
-collar and below the eyes. It eases out before the hands grasp the shell.
+The builder reads the shipped Lin equip, the un-surfaced removal reference, and
+the hip stow motion. It bakes them at 30 fps onto the stock first-person arm
+hierarchy (`dist/OSF/SuitProtocol/Animations/helmet_1p_equip.af` and
+`helmet_1p_remove.af`). Because OSF Animation only masks the arm bones
+(`mask: "arms"`), the camera stays under player control while walking, sneaking,
+and looking around. Both arms and the hand prop follow the same head-relative
+transform, with a pitch around the shoulder line during the overhead lift. That
+preserves the finger grip as the helmet approaches the first-person camera.
+During the under-chin adjustment, a two-joint solve brings the wrists back toward
+the collar and below the eyes. It eases out before the hands grasp the shell.
 
 | Motion | Pickup | Handoff | Length |
 |---|---|---|---|
@@ -37,21 +40,20 @@ sound. A finished motion lets its tail ring out.
 
 Both clips start at frame 42 of the original route. Equip opens on Lin's
 two-handed lift, and removal opens as the hands leave the collar for the visor.
-The plugin starts the idle on the game frame when the fitted clip is ready.
-The script times the prop cues from that native start. At the pickup cue
-the graph draws a private animation object carrying the equipped
-armor's ground model on `R_AnimObject1`. It renders with the arms, allowing the
-shell to obscure the fingers. The plugin applies the equipped item's material
-swaps and carried alignment. Both motions use the matching third-person wrist
-and finger fit during the two-handed lift. Starfield indexes the plugin's loose
-resource names at startup. The plugin fills each name on first use and keeps it
-assigned to the same model or fitted animation until exit. Source motion
-credits and local-use terms are in [THIRD_PARTY.md](../../../THIRD_PARTY.md).
-The production idles and `SuitProtocolFirstPerson.esm` live in `dist`. To
-regenerate them, install `authoring/requirements.txt`, set `SUIT_GLB2AF` to
-the glb2af checkout and run `python test/game/first-person/build_fixture.py
-"<game>/Data/Starfield.esm" dist` from the repository. The builder extracts
-the rigs into a temporary directory.
+OSF Animation attaches a cloned ground model of the equipped armor on
+`R_AnimObject1` of the player's first-person skeleton with first-person render
+flags (`0x1008`) so the shell renders on the first-person depth layer and
+properly occludes the gloves. Suit Protocol applies the equipped item's material
+swaps and carried alignment, drives face-fade via `GeometryModelFade`
+(`Channel::MaterialAlpha`), and applies each helmet's wrist, finger, and
+`R_AnimObject1` grip adjustments live in memory via `OSF_RegisterClipPoseV1`—
+requiring zero ESMs, zero placeholder slot files, and zero runtime disk writes.
+Source motion credits and local-use terms are in
+[THIRD_PARTY.md](../../../THIRD_PARTY.md). The production clips live in
+`dist/OSF/SuitProtocol/Animations/`. To regenerate them, install
+`authoring/requirements.txt`, set `SUIT_GLB2AF` to the glb2af checkout and run
+`python test/game/first-person/build_fixture.py "<game>/Data/Starfield.esm" dist`
+from the repository. The builder extracts the rigs into a temporary directory.
 
 ## In-game check
 
@@ -87,23 +89,12 @@ fixture save. The builder uses the authoring Python dependencies, the sibling
 
 ```powershell
 $prototype = Join-Path $PWD 'build/first-person-retarget'
-$data = Join-Path $prototype 'data'
 $bench = Join-Path $prototype 'session'
-$game = 'C:\Program Files (x86)\Steam\steamapps\common\Starfield'
-$imports = (Resolve-Path '../PapyrusSource').Path
-$source = (Resolve-Path 'dist/Scripts/Source').Path
-$env:SUIT_GLB2AF = (Resolve-Path '../Tools/glb2af').Path
-$env:XMAKE_CONFIGDIR = Join-Path $prototype 'xmake'
-xmake f -y -m releasedbg -o "$prototype/bin" --suit_test_hooks=y
+xmake f -y -m releasedbg -o "$prototype/bin"
 xmake build -y "Suit Protocol"
-python test/game/first-person/build_fixture.py "$game/Data/Starfield.esm" $data
-python packaging/stage_first_person.py $data
-New-Item -Force -ItemType Directory "$data/Scripts" | Out-Null
-& "$game/Tools/Papyrus Compiler/PapyrusCompiler.exe" SPFirstPersonRemoval.psc `
-    "-i=$source;$imports" "-o=$data/Scripts" "-f=$imports/Starfield_Papyrus_Flags.flg"
 $dll = Join-Path $prototype 'bin/windows/x64/releasedbg/Suit Protocol.dll'
 ./tools/Test-Companion.ps1 -Action Start -FirstPersonCandidate -BenchDirectory $bench `
-    -FixtureSave $seed -CandidateDll $dll -CandidateData $data
+    -FixtureSave $seed -CandidateDll $dll -CandidateData dist
 foreach ($direction in 'Equip','Remove') {
     foreach ($case in 'Complete','BeforeCommit','AfterCommit') {
         ./test/game/first-person/Run-HelmetMotion.ps1 -BenchDirectory $bench -Direction $direction -Case $case

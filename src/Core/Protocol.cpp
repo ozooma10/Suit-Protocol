@@ -333,7 +333,7 @@ namespace SuitProtocol
         // Transient blockers retry an uncommitted manual transition; AutoPolicy
         // re-evaluates automatic transitions naturally once busy clears.
         const bool transient = reason != InterruptReason::Loading && reason != InterruptReason::CellChanged &&
-            reason != InterruptReason::EquipmentChanged;
+            reason != InterruptReason::EquipmentChanged && reason != InterruptReason::CameraChanged;
         std::optional<Request> retry;
         if (transient && !forceDesired && m_active && !m_active->committed && !m_active->holdingHelmet &&
             m_active->request.kind == RequestKind::Manual) {

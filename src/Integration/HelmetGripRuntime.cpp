@@ -1,13 +1,16 @@
 #include "Integration/HelmetGripRuntime.h"
 #include "Core/GripMotion.h"
+#include "Core/HelmetBoundsGrip.h"
 #include "Core/ModelPath.h"
 #include "Integration/OSFClipPose.h"
 #include "Integration/HelmetModelSelection.h"
 #include "Integration/PluginPaths.h"
+#include "RE/B/BSResourceNiBinaryStream.h"
 #include "RuntimeService.h"
 #include <atomic>
 #include <bit>
 #include <map>
+#include <unordered_map>
 #include "Core/Types.h"
 
 namespace SuitProtocol::Grip
@@ -30,6 +33,10 @@ namespace SuitProtocol::Grip
         std::atomic<std::shared_ptr<const Bindings>> g_bindings;
         std::atomic_bool g_hasBindings{ false };
         std::map<std::string, std::shared_ptr<const Motion>> g_motionCache;
+        // Ground NIF geometry and derived parametric grips depend only on immutable
+        // VFS assets, so both caches persist across save loads / world resets.
+        std::unordered_map<std::string, std::vector<GroundGeometryPart>> g_nifPartsCache;
+        std::unordered_map<std::string, std::optional<Adjustment>> g_parametricCache;
         bool g_ready = false;
         struct StudioState
         {
@@ -148,13 +155,85 @@ namespace SuitProtocol::Grip
                 if (it->alignment && it->ground == identity.ground && it->meshes == identity.meshes) return it->alignment;
             return {};
         }
-        Entry Resolve(Entry identity)
+        std::vector<std::uint8_t> ReadResourceBytes(std::string_view relative)
+        {
+            if (relative.empty()) return {};
+            std::string preferred;
+            preferred.reserve(relative.size());
+            for (char c : relative) preferred.push_back(c == '/' ? '\\' : c);
+            RE::BSResourceNiBinaryStream stream(preferred);
+            const auto size = stream.Good() ? stream.GetSize() : 0;
+            if (!size || size > 32 * 1024 * 1024) return {};
+            std::vector<std::uint8_t> bytes(size);
+            if (stream.DoRead(bytes.data(), size) != size) return {};
+            return bytes;
+        }
+        std::string ParametricCacheKey(const std::string& ground, const HelmetModelFit* fit)
+        {
+            std::string key = ground;
+            if (fit) {
+                key.push_back('|');
+                auto appendFloat = [&](float v) {
+                    if (v == 0.0F) v = 0.0F;
+                    const auto bits = std::bit_cast<std::uint32_t>(v);
+                    key.append(reinterpret_cast<const char*>(&bits), sizeof(bits));
+                };
+                for (float v : fit->rotation) appendFloat(v);
+                for (float v : fit->translation) appendFloat(v);
+            }
+            return key;
+        }
+        const std::vector<GroundGeometryPart>* CachedGroundParts(const std::string& ground)
+        {
+            if (!IsValidMeshPath(ground) || IsSuitContainerModel(ground)) return nullptr;
+            if (const auto it = g_nifPartsCache.find(ground); it != g_nifPartsCache.end())
+                return it->second.empty() ? nullptr : &it->second;
+            std::vector<GroundGeometryPart> parts;
+            const auto nif = ReadResourceBytes("meshes/" + ground);
+            if (!nif.empty()) parts = ParseGroundNifGeometry(nif);
+            if (g_nifPartsCache.size() >= 256) g_nifPartsCache.clear();
+            const auto [it, _] = g_nifPartsCache.emplace(ground, std::move(parts));
+            return it->second.empty() ? nullptr : &it->second;
+        }
+        std::optional<Adjustment> EstimateFromGroundModel(const std::string& ground, const HelmetModelFit* fit)
+        {
+            if (!IsValidMeshPath(ground) || IsSuitContainerModel(ground)) return {};
+            const auto key = ParametricCacheKey(ground, fit);
+            if (const auto it = g_parametricCache.find(key); it != g_parametricCache.end()) return it->second;
+            std::optional<Adjustment> result;
+            if (const auto* parts = CachedGroundParts(ground)) {
+                if (const auto profile = MeasureHelmetProfileFromParts(*parts, fit,
+                        [](const std::string& path) { return ReadResourceBytes(path); })) {
+                    result = EstimateParametricAdjustment(*profile);
+                    REX::INFO("[HelmetGrip] auto-sized '{}' ({}) L_x={:+.1f}mm R_x={:+.1f}mm -> L_in={:+.1f}mm R_in={:+.1f}mm",
+                        ground, profile->fromMesh ? "mesh" : "aabb",
+                        profile->leftPalmX * 1000.0, profile->rightPalmX * 1000.0,
+                        result->hands[0][2], result->hands[1][2]);
+                }
+            }
+            if (g_parametricCache.size() >= 256) g_parametricCache.clear();
+            g_parametricCache.emplace(key, result);
+            return result;
+        }
+        Entry Resolve(Entry identity, RE::TESObjectARMO* armor = nullptr, const HelmetModelFit* fit = nullptr, bool allowParametric = false)
         {
             auto e = Match(g_overrides, identity, true);
             if (!e) e = Match(g_defaults, identity, false);
+            // If a distinct female worn mesh (_f.nif) has no dedicated profile yet,
+            // fall back to the armor's male preset while retaining female clearance.
+            if (!e && identity.female && armor) {
+                const auto male = Identify(armor, false);
+                if (!male.meshes.empty() && male.meshes != identity.meshes) {
+                    e = Match(g_overrides, male, true);
+                    if (!e) e = Match(g_defaults, male, false);
+                }
+            }
             if (e) {
                 identity.preset = e->preset;
                 identity.edit = e->edit;
+            } else if (allowParametric && g_library.contains("presets") && g_library.at("presets").contains("constellation-v1")) {
+                identity.preset = "constellation-v1";
+                if (auto estimated = EstimateFromGroundModel(identity.ground, fit)) identity.edit = *estimated;
             }
             identity.alignment = InstalledAlignment(identity);
             return identity;
@@ -222,6 +301,10 @@ namespace SuitProtocol::Grip
         template <EquipClip Clip> void SampleEquip(unsigned actor, float seconds, float* const* slots, unsigned count) noexcept
         {
             if (const auto motion = BoundMotion(actor)) motion->ApplyEquip(Clip, seconds, slots, count);
+        }
+        template <bool Equip> void SampleFirstPerson(unsigned actor, float seconds, float* const* slots, unsigned count) noexcept
+        {
+            if (const auto motion = BoundMotion(actor)) motion->ApplyFirstPerson(seconds, Equip, slots, count);
         }
         Json ProfileJson(const Entry& e)
         {
@@ -293,9 +376,9 @@ namespace SuitProtocol::Grip
             if (!out || error) throw std::runtime_error("unable to export grip profile");
             return file;
         }
-        Entry SelectEntry(RE::Actor* actor, RE::TESObjectARMO* armor, bool removal)
+        Entry SelectEntry(RE::Actor* actor, RE::TESObjectARMO* armor, bool removal, const HelmetModelFit* fit)
         {
-            auto e = Resolve(Identify(actor, armor));
+            auto e = Resolve(Identify(actor, armor), armor, fit, armor != nullptr);
             if (removal && actor->formID == kPlayerFormID && g_nextRemoval) {
                 const auto draft = std::exchange(g_nextRemoval, std::nullopt);
                 auto* room = RE::TESForm::LookupByEditorID<RE::TESObjectCELL>(RE::BSFixedString("SPHelmetStudio"));
@@ -325,6 +408,25 @@ namespace SuitProtocol::Grip
             REX::WARN("[HelmetFit] model identification: {}", e.what());
             return {};
         }
+    }
+    std::optional<HelmetModelFit> AutoCenterFit(std::string_view ground)
+    {
+        const auto* parts = CachedGroundParts(NormalizeModelPath(ground));
+        if (!parts) return {};
+        const auto bounds = MeasureBoundsFromParts(*parts, nullptr);
+        if (!bounds) return {};
+        return EstimateAutoCenterFit(*bounds);
+    }
+    std::optional<std::array<float, 3>> HipClearanceOffset(RE::TESObjectARMO* armor, const HelmetModelFit* fit)
+    {
+        if (!armor) return {};
+        const char* ground = armor->worldModels[0].model.c_str();
+        if (!ground || !*ground) return {};
+        const auto* parts = CachedGroundParts(NormalizeModelPath(ground));
+        if (!parts) return {};
+        const auto bounds = MeasureBoundsFromParts(*parts, fit);
+        if (!bounds) return {};
+        return EstimateHipClearanceOffset(*bounds);
     }
     void Clear(unsigned actor)
     {
@@ -362,15 +464,22 @@ namespace SuitProtocol::Grip
             for (size_t i = 0; i < names.size(); ++i) pointers[i] = names[i].c_str();
             g_ready = fn && fn(kGripResource, pointers.data(), kOutputBones, SampleGrip);
             if (g_ready && g_library.contains("equipReference")) {
-                // The arm bones, then the shell bone that carries the helmet.
-                std::array<const char*, kEquipBones> equipBones{};
-                std::copy_n(pointers.begin(), kArmBones, equipBones.begin());
-                equipBones.back() = pointers[kShellBone];
                 const bool lin =
-                    fn("OSF/SuitProtocol/Animations/helmet_held_to_head.af", equipBones.data(), kEquipBones, SampleEquip<EquipClip::Lin>);
+                    fn("OSF/SuitProtocol/Animations/helmet_held_to_head.af", pointers.data(), kEquipBones, SampleEquip<EquipClip::Lin>);
                 const bool heller =
-                    fn("OSF/SuitProtocol/Animations/helmet_held_to_head_heller.af", equipBones.data(), kEquipBones, SampleEquip<EquipClip::Heller>);
+                    fn("OSF/SuitProtocol/Animations/helmet_held_to_head_heller.af", pointers.data(), kEquipBones, SampleEquip<EquipClip::Heller>);
                 REX::INFO("[HelmetGrip] equip playback Lin={} Heller={}", lin, heller);
+            }
+            if (g_ready) {
+                std::array<const char*, kFirstPersonBones> fpPointers{};
+                fpPointers[0] = "L_Clavicle";
+                fpPointers[1] = "R_Clavicle";
+                for (size_t i = 0; i < names.size(); ++i) fpPointers[2 + i] = names[i].c_str();
+                const bool fpEquip = fn("OSF/SuitProtocol/Animations/helmet_1p_equip.af", fpPointers.data(),
+                    kFirstPersonBones, SampleFirstPerson<true>);
+                const bool fpRemove = fn("OSF/SuitProtocol/Animations/helmet_1p_remove.af", fpPointers.data(),
+                    kFirstPersonBones, SampleFirstPerson<false>);
+                REX::INFO("[HelmetGrip] first-person playback Equip={} Remove={}", fpEquip, fpRemove);
             }
             REX::INFO("[HelmetGrip] shared playback {} ({} fitted profiles)", g_ready, g_defaults.size());
             return g_ready;
@@ -379,11 +488,11 @@ namespace SuitProtocol::Grip
             return false;
         }
     }
-    bool Select(RE::Actor* actor, RE::TESObjectARMO* armor, bool removal)
+    bool Select(RE::Actor* actor, RE::TESObjectARMO* armor, bool removal, const HelmetModelFit* fit)
     {
         if (!actor || !g_ready) return false;
         try {
-            auto e = SelectEntry(actor, armor, removal);
+            auto e = SelectEntry(actor, armor, removal, fit);
             if (!e.preset.empty()) {
                 Publish(actor->formID, e);
                 REX::INFO("[HelmetGrip] actor {:08X} using {}", actor->formID, e.preset);
@@ -394,21 +503,6 @@ namespace SuitProtocol::Grip
         }
         Clear(actor->formID);
         return false;
-    }
-    FirstPersonGrip FirstPersonMotion(RE::Actor* actor, RE::TESObjectARMO* armor, bool removal)
-    {
-        if (!actor || actor->formID != kPlayerFormID || !g_library.contains("presets"))
-            throw std::runtime_error("player grip library unavailable");
-        auto entry = SelectEntry(actor, armor, removal);
-        // A separately fitted ground mesh can use the default hand preset.
-        if (entry.preset.empty()) entry.preset = "constellation-v1";
-        REX::INFO("[FirstPerson] player using grip {}", entry.preset);
-        auto key = GripKey(entry);
-        if (const auto it = g_motionCache.find(key); it != g_motionCache.end()) return { std::move(key), [motion = it->second] { return motion; } };
-        // The worker uses only copied profile data and the immutable installed library.
-        return { std::move(key), [preset = std::move(entry.preset), edit = entry.edit, female = entry.female] {
-                    return Prepare(g_library, preset, edit, female);
-                } };
     }
     // Called only from the studio's verified game-thread drain. A different item requires
     // a fresh preview so an equip event cannot accidentally export the previous helmet.
@@ -448,7 +542,7 @@ namespace SuitProtocol::Grip
                 g_studio = {};
                 ++g_fitRevision;
                 if (op == "reload") ReadOverrides();
-                auto e = Resolve(std::move(identity));
+                auto e = Resolve(std::move(identity), armor, runtime->StudioCurrentFit(), true);
                 if (e.preset.empty()) e.preset = "constellation-v1";
                 Publish(kPlayerFormID, e);
                 const auto starting = CarriedAlignment::FromFit(runtime->StudioCurrentFit());

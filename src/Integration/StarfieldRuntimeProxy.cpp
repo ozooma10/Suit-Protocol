@@ -1,8 +1,6 @@
 #include "Integration/StarfieldRuntime.h"
 #include "Integration/StarfieldRuntimeDetail.h"
 #include "Integration/HelmetGripRuntime.h"
-#include "Integration/FirstPersonHelmet.h"
-#include "Integration/FirstPersonResources.h"
 #include "Core/HelmetScenes.h"
 #include "Integration/PluginPaths.h"
 #include "Integration/PapyrusDispatch.h"
@@ -55,6 +53,11 @@ namespace SuitProtocol
                 { t.x, t.y, t.z }, transform.scale };
         }
 
+        const char* SafeStr(const char* value) noexcept
+        {
+            return value ? value : "";
+        }
+
         void LogTransform(std::string_view label, const RE::NiTransform& transform)
         {
             const auto& t = transform.translate;
@@ -91,7 +94,7 @@ namespace SuitProtocol
 
     void StarfieldRuntime::ResolveHelmetProfiles()
     {
-        m_equippedHelmet.reset();
+        m_equippedHelmetForm.reset();
         m_equippedProfile = nullptr;
         m_equippedModelFit.reset();
         s_resolvedProfiles.clear();
@@ -155,10 +158,17 @@ namespace SuitProtocol
     void StarfieldRuntime::ApplyProxyTransform(const ProxyAttachment& attachment)
     {
         // Explicit per-form profiles contain final, user-fitted hip placements.
-        // Only inherited Constellation placements receive the built-in delta.
-        const auto* fit = !s_resolvedProfiles.contains(m_proxyHelmetForm) &&
-            m_proxyHelmetForm == EquippedHelmetForm() ? ResolveEquippedModelFit() : nullptr;
-        ApplyTransform(*m_proxy, attachment, fit);
+        // Only inherited Constellation placements receive the built-in delta
+        // and automatic bulky-helmet hip clearance.
+        const bool inherited = !s_resolvedProfiles.contains(m_proxyHelmetForm) && m_proxyHelmetForm == EquippedHelmetForm();
+        const auto* fit = inherited ? ResolveEquippedModelFit() : nullptr;
+        ProxyAttachment adjusted = attachment;
+        if (inherited) {
+            if (const auto shift = Grip::HipClearanceOffset(ResolveStandaloneHelmet(), fit)) {
+                for (std::size_t i = 0; i < 3; ++i) adjusted.position[i] += (*shift)[i];
+            }
+        }
+        ApplyTransform(*m_proxy, adjusted, fit);
     }
 
     bool StarfieldRuntime::EnsureProxy(bool loading)
@@ -198,7 +208,8 @@ namespace SuitProtocol
             return false;
         }
         clone->name = "SuitProtocol_HelmetProxy";
-        if (ResolveEquippedModelFit() && !ApplyHelmetAppearance(clone.get(), helmet, m_equippedHelmetInstance.get())) {
+        (void)ResolveEquippedModelFit();
+        if (!m_equippedModelFitDisabled && !ApplyHelmetAppearance(clone.get(), helmet, m_equippedHelmetInstance.get())) {
             NoteProxyFailure(helmet->formID, loading);
             return false;
         }
@@ -210,7 +221,7 @@ namespace SuitProtocol
         // the owned clone unbound until a live root is available for attachment.
         ClearProxyBinding();
         REX::INFO("[Proxy] cloned helmet {:08X} '{}' using {} profile during {} (total {:.3f} ms, native {:.3f} ms)", helmet->formID,
-            helmet->GetFormEditorID(), HelmetProfileSet::KindName(profile.kind), loading ? "loading" : "gameplay",
+            SafeStr(helmet->GetFormEditorID()), HelmetProfileSet::KindName(profile.kind), loading ? "loading" : "gameplay",
             cloneTime.Milliseconds(), nativeTime.Milliseconds());
         return true;
     }
@@ -616,15 +627,15 @@ namespace SuitProtocol
                 const auto occupied = middle.occupiedFurniture.get();
                 REX::INFO("[Availability {:08X}] state2={:#x} currentFurniture={:08X} ref={:08X} base='{}' occupiedFurniture={:08X} ref={:08X} base='{}'",
                     actor->formID, actor->actorState2, middle.currentFurniture.get_handle(), current ? current->formID : 0,
-                    current && current->GetBaseObject() ? current->GetBaseObject()->GetFormEditorID() : "",
+                    current && current->GetBaseObject() ? SafeStr(current->GetBaseObject()->GetFormEditorID()) : "",
                     middle.occupiedFurniture.get_handle(), occupied ? occupied->formID : 0,
-                    occupied && occupied->GetBaseObject() ? occupied->GetBaseObject()->GetFormEditorID() : "");
+                    occupied && occupied->GetBaseObject() ? SafeStr(occupied->GetBaseObject()->GetFormEditorID()) : "");
             }
             actor->ForEachEquippedItem([&](const RE::BGSInventoryItem& item) {
                 if (auto* armor = item.object ? item.object->As<RE::TESObjectARMO>() : nullptr) {
                     ++equippedArmorCount;
                     REX::INFO("[Proxy] diagnostic: equipped ARMO {:08X} '{}', base slots {:#010x}, addon slots {:#010x}, helmet keyword {}",
-                        armor->formID, armor->GetFormEditorID(), armor->bipedModelData.bipedObjectSlots, AddonSlots(*armor), HasHelmetKeyword(*armor));
+                        armor->formID, SafeStr(armor->GetFormEditorID()), armor->bipedModelData.bipedObjectSlots, AddonSlots(*armor), HasHelmetKeyword(*armor));
                 }
                 return RE::BSContainer::ForEachResult::kContinue;
             });
@@ -637,7 +648,7 @@ namespace SuitProtocol
             return;
         }
         const auto& profile = ResolveProfile(helmet->formID);
-        REX::INFO("[Proxy] diagnostic: helmet {:08X} '{}', slots {:#010x}, {} {} profile", helmet->formID, helmet->GetFormEditorID(),
+        REX::INFO("[Proxy] diagnostic: helmet {:08X} '{}', slots {:#010x}, {} {} profile", helmet->formID, SafeStr(helmet->GetFormEditorID()),
             helmet->bipedModelData.bipedObjectSlots, s_resolvedProfiles.contains(helmet->formID) ? "custom" : "fallback",
             HelmetProfileSet::KindName(profile.kind));
         LogAttachment("stow node", profile.stow);
@@ -647,7 +658,7 @@ namespace SuitProtocol
             s_resolvedProfiles.contains(helmet->formID));
         for (const auto& entry : helmet->modelArray) {
             if (const auto* addon = entry.armorAddon) {
-                REX::INFO("[Proxy] ARMA {:08X} '{}' slots {:#010x}; model[0]='{}', model[1]='{}'", addon->formID, addon->GetFormEditorID(),
+                REX::INFO("[Proxy] ARMA {:08X} '{}' slots {:#010x}; model[0]='{}', model[1]='{}'", addon->formID, SafeStr(addon->GetFormEditorID()),
                     addon->bipedModelData.bipedObjectSlots, addon->bipedModel[0].model.c_str(), addon->bipedModel[1].model.c_str());
                 const auto* actor = GetActor();
                 const auto* npc = actor ? actor->GetNPC() : nullptr;

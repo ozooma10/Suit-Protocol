@@ -13,14 +13,15 @@ $equip = $Direction -eq 'Equip'
 $startState = if ($equip) { 'UNSEALED' } else { 'SEALED' }
 $endState = if ($equip) { 'SEALED' } else { 'UNSEALED' }
 $startPlacement = if ($equip) { 'stow desiredVisible=true' } else { 'stashed desiredVisible=false' }
-$commitPhase = if ($equip) { 3 } else { 2 }
+$sceneId = if ($equip) { 'suitprotocol.helmet_1p_equip' } else { 'suitprotocol.helmet_1p_remove' }
+$escapedScene = [regex]::Escape($sceneId)
 if ($Case -eq 'SwapInHand' -and (!$ReplacementHelmet -or $ReplacementHelmet -eq $Helmet)) {
     throw 'SwapInHand needs a different ReplacementHelmet.'
 }
 Start-SuitCheck -Name "first-person-$Helmet-$Direction-$Case" -RequireCell 0x2BE3A9 -SourcePath $PSCommandPath
 try {
     Command @("player.additem $Helmet 1","player.equipitem $Helmet",'player.setvalue B120B 0',
-        'cgf "SuitProtocolNative.SetEnvironmentState" 1',('cgf "SuitProtocolNative.RequestState" ' + (!$equip).ToString().ToLowerInvariant() + ' 2 true'),
+        'cgf "SuitProtocolNative.SetEnvironmentState" 1',('cgf "SuitProtocolNative.RequestState" ' + (!$equip).ToString().ToLowerInvariant() + ' 1 true'),
         'cgf "Game.ForceFirstPerson"')
     $result.before = Wait-PlayerSettled $startState -NoPending
     $mark = Get-LogMark
@@ -39,17 +40,20 @@ try {
         $result.motion = Invoke-Input capture @('--path',(Join-Path $script:Run.path "$tag-motion.png"),
             '--frames',[string]$count,'--interval-ms',[string][int](6500 / ($count - 1)),'--timeout-ms','15000')
         if (!$result.motion.completed -or $result.motion.frames.Count -ne $count) { throw 'Incomplete capture.' }
-        $null = Wait-Observed 'accepted idle, pickup, handoff and completion' { Since $mark } {
-            param($s) $s -match "drew equipped helmet $Helmet on R_AnimObject1" -and $s -match '(?s)\[FirstPerson\].*VM phase=1.*VM phase=2.*VM phase=3.*VM phase=4'
-        } 8
+        $null = Wait-Observed 'accepted 1P OSF scene, appearance, commit and completion' { Since $mark } {
+            param($s) $s -match "OSF scene '$escapedScene' -> handle (0x(?!00000000)[0-9a-f]+) actor=00000014" -and
+                $s -match '\[HelmetFit\] scene 0x[0-9a-f]+ applied .+ actor=00000014 \(1P\)' -and
+                $s -match '\[FirstPerson\] scene 0x[0-9a-f]+ committed' -and
+                $s -match '\[FirstPerson\] scene 0x[0-9a-f]+ ended cause=0'
+        } 10
         Command 'cgf "Game.ForceThirdPerson"'
     } elseif ($Case -eq 'SwapInHand') {
-        $null = Wait-Observed 'original helmet in hand' { Since $mark } {
-            param($s) $s -match "drew equipped helmet $Helmet on R_AnimObject1"
+        $null = Wait-Observed 'original helmet in hand (1P)' { Since $mark } {
+            param($s) $s -match '\[HelmetFit\] scene 0x[0-9a-f]+ applied .+ actor=00000014 \(1P\)'
         } 8
         Command @("player.additem $ReplacementHelmet 1","player.equipitem $ReplacementHelmet")
-        $null = Wait-Observed 'old hand copy released and its idle cancelled' { Since $mark } {
-            param($s) $s -match "released equipped helmet $Helmet" -and $s -match 'VM phase=-1'
+        $null = Wait-Observed '1P scene stopped on equipment change' { Since $mark } {
+            param($s) $s -match '\[FirstPerson\] stopping scene 0x[0-9a-f]+' -or $s -match '\[FirstPerson\] scene 0x[0-9a-f]+ ended cause=[12]'
         } 8
         Command 'cgf "Game.ForceThirdPerson"'
         $dump = Wait-Observed 'replacement armor settled' { Get-Dump } {
@@ -57,18 +61,33 @@ try {
         } 8
         $endState = if (Test-PlayerSettled $dump SEALED -NoPending) { 'SEALED' } else { 'UNSEALED' }
     } else {
-        $phase = if ($Case -eq 'BeforeCommit') { $commitPhase - 1 } else { $commitPhase }
-        $null = Wait-Observed "first-person phase $phase" { Since $mark } { param($s) $s -match "VM phase=$phase" } 8
-        if ($equip -and $Case -eq 'BeforeCommit') {
-            $inHandMark = Get-LogMark
-            Command 'cgf "SuitProtocolNative.DebugDumpHelmet"'
-            $result.inHandProxy = Wait-Observed 'hip copy hidden during first-person lift' { Since $inHandMark } {
-                param($s) $s -match "location=stashed desiredVisible=false cachedTarget='C_Hips'"
-            } 3
+        if ($Case -eq 'BeforeCommit') {
+            if ($equip) {
+                $null = Wait-Observed '1P equip started with helmet in hand' { Since $mark } {
+                    param($s) $s -match '\[HelmetFit\] scene 0x[0-9a-f]+ applied .+ actor=00000014 \(1P\)'
+                } 8
+                $inHandMark = Get-LogMark
+                Command 'cgf "SuitProtocolNative.DebugDumpHelmet"'
+                $result.inHandProxy = Wait-Observed 'hip copy hidden during first-person lift' { Since $inHandMark } {
+                    param($s) $s -match "location=stashed desiredVisible=false cachedTarget='C_Hips'"
+                } 3
+            } else {
+                $null = Wait-Observed '1P removal started before head release' { Since $mark } {
+                    param($s) $s -match "OSF scene '$escapedScene' -> handle 0x(?!00000000)[0-9a-f]+ actor=00000014"
+                } 8
+            }
+        } else {
+            $null = Wait-Observed '1P scene reached commit cue' { Since $mark } {
+                param($s) $s -match '\[FirstPerson\] scene 0x[0-9a-f]+ committed'
+            } 8
         }
         Command 'cgf "Game.ForceThirdPerson"'
-        $null = Wait-Observed 'idle cancelled after view change' { Since $mark } { param($s) $s -match 'VM phase=-1' } 8
-        if ($Case -eq 'BeforeCommit' -and (Since $mark) -match "VM phase=$commitPhase") { throw 'View change missed the pre-commit window.' }
+        $null = Wait-Observed '1P scene cancelled after view change' { Since $mark } {
+            param($s) $s -match '\[FirstPerson\] stopping scene 0x[0-9a-f]+' -or $s -match '\[FirstPerson\] scene 0x[0-9a-f]+ ended cause=[12]'
+        } 8
+        if ($Case -eq 'BeforeCommit' -and (Since $mark) -match '\[FirstPerson\] scene 0x[0-9a-f]+ committed') {
+            throw 'View change missed the pre-commit window.'
+        }
     }
     $expected = if ($Case -eq 'BeforeCommit') { $startState } else { $endState }
     $result.after = Wait-PlayerSettled $expected -NoPending

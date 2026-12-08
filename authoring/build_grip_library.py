@@ -116,8 +116,19 @@ def build(args):
         for frame in range(49,88):
             world = rig.pose(tracks,frame)
             frames.append([[*quaternion(world[n]).round(8).tolist(), *world[n][:3,3].round(8).tolist()] for n in required])
+        # Pre-F49 local arm rotations of un-surfaced reference.af (F42..F49) so first-person
+        # visorReach transfers cleanly onto helmet_1p_remove.af without shipping a full source table.
+        arm_names = names[:6]
+        visor_reach_ref = []
+        for frame in range(42, 50):
+            world = rig.pose(tracks, frame)
+            visor_reach_ref.append([
+                quaternion(np.linalg.solve(world[parents[n]], world[n])).round(8).tolist()
+                for n in arm_names
+            ])
     output = {"schema":1,"first":49,"fps":30,"bones":required,"output":names,
               "outputParents":[parents[n] for n in names],"reference":frames,"equipReference":equip_reference,
+              "visorReachReference":{"first":42,"frames":visor_reach_ref},
               "presets":presets,"labels":labels,"matches":selectors}
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(output,separators=(",",":"))+"\n",encoding="utf-8")

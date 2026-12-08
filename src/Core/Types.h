@@ -49,6 +49,7 @@ namespace SuitProtocol
         Menu,
         Dialogue,
         Furniture,
+        CameraChanged,
         Count
     };
 
@@ -177,6 +178,7 @@ namespace SuitProtocol
         case InterruptReason::Loading:
         case InterruptReason::CellChanged:
         case InterruptReason::EquipmentChanged: return BusyReason::Loading;
+        case InterruptReason::CameraChanged: return BusyReason::None;
         default: return BusyReason::ExternalScene;
         }
     }

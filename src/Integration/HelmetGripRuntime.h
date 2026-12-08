@@ -1,6 +1,5 @@
 #pragma once
 #include "Core/CarriedAlignment.h"
-#include <functional>
 namespace RE
 {
     class Actor;
@@ -8,17 +7,16 @@ namespace RE
 } // namespace RE
 namespace SuitProtocol::Grip
 {
-    struct Motion;
-    struct FirstPersonGrip
-    {
-        std::string key;
-        std::function<std::shared_ptr<const Motion>()> prepare;
-    };
-    FirstPersonGrip FirstPersonMotion(RE::Actor* actor, RE::TESObjectARMO* armor, bool removal);
     bool Install();
-    bool Select(RE::Actor* actor, RE::TESObjectARMO* armor, bool removal);
+    bool Select(RE::Actor* actor, RE::TESObjectARMO* armor, bool removal, const HelmetModelFit* fit = nullptr);
     // Game-thread only. Returns a value so reloads cannot invalidate runtime caches.
     std::optional<CarriedAlignment> CarriedFit(RE::Actor* actor, RE::TESObjectARMO* armor);
+    // Translation-only centering fallback for unfitted ground NIFs whose centroid
+    // is offset from Constellation's reference shell.
+    std::optional<HelmetModelFit> AutoCenterFit(std::string_view ground);
+    // Rear-right outward shift in C_Hips local coordinates (metres) for helmets
+    // wider or deeper than Constellation so they clear the resting glove and thigh.
+    std::optional<std::array<float, 3>> HipClearanceOffset(RE::TESObjectARMO* armor, const HelmetModelFit* fit);
     std::uint64_t FitRevision(RE::Actor* actor);
     void Clear(unsigned actor);
     void ResetWorld();

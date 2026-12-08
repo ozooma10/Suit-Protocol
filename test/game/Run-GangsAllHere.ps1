@@ -34,20 +34,21 @@ function Test-FirstPersonReversal([bool]$EquipFirst) {
     $start = if ($EquipFirst) { 'UNSEALED' } else { 'SEALED' }
     $initial = if ($EquipFirst) { 'equip' } else { 'removal' }
     $inverse = if ($EquipFirst) { 'removal' } else { 'equip' }
-    $phase = if ($EquipFirst) { 3 } else { 2 }
+    $initialScene = [regex]::Escape($(if ($EquipFirst) { 'suitprotocol.helmet_1p_equip' } else { 'suitprotocol.helmet_1p_remove' }))
+    $inverseScene = [regex]::Escape($(if ($EquipFirst) { 'suitprotocol.helmet_1p_remove' } else { 'suitprotocol.helmet_1p_equip' }))
     $sealed = (!$EquipFirst).ToString().ToLowerInvariant()
-    Command ('cgf "SuitProtocolNative.RequestState" ' + $sealed + ' 2 true')
+    Command ('cgf "SuitProtocolNative.RequestState" ' + $sealed + ' 1 true')
     $null = Wait-PlayerSettled $start -NoPending
     $line = Get-LogMark
     Command 'cgf "SuitProtocolNative.ToggleManual"'
-    $first = Wait-Observed "first-person $initial reached its handoff" { Since $line } {
-        param($s) $s -match "(?s)requested $initial .*?handle=(-\d+).*?handle=\1 VM phase=$phase"
+    $first = Wait-Observed "first-person $initial reached its commit cue" { Since $line } {
+        param($s) $s -match "(?s)OSF scene '$initialScene' -> handle (0x(?!00000000)[0-9a-f]+) actor=00000014.*?\[FirstPerson\] scene \1 committed"
     } 12
-    if ($first -notmatch "requested $initial .*?handle=(-\d+)") { throw 'Missing original handle.' }
+    if ($first -notmatch "OSF scene '$initialScene' -> handle (0x(?!00000000)[0-9a-f]+) actor=00000014") { throw 'Missing original handle.' }
     $old = $Matches[1]
     Command 'cgf "SuitProtocolNative.ToggleManual"'
     $null = Wait-Observed "cancelled $old and animated the complete reverse $inverse" { Since $line } {
-        param($s) $s -match "(?s)handle=$old VM phase=-1.*?requested $inverse .*?handle=(-\d+).*?handle=\1 VM phase=2.*?handle=\1 VM phase=3.*?handle=\1 VM phase=4"
+        param($s) $s -match "(?s)\[FirstPerson\] stopping scene $old.*?OSF scene '$inverseScene' -> handle (0x(?!00000000)[0-9a-f]+) actor=00000014.*?\[FirstPerson\] scene \1 committed.*?\[FirstPerson\] scene \1 ended cause=0"
     } 17
     $null = Wait-PlayerSettled $start -NoPending
     Record "first-person-$initial-reversed-to-$inverse" $line

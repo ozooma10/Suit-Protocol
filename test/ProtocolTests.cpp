@@ -1,5 +1,6 @@
 #include "Core/Protocol.h"
 #include "Core/AutoPolicy.h"
+#include "Core/DiagnosticNames.h"
 #include "Core/PollToken.h"
 #include "Core/AirlockCycle.h"
 #include "Core/HairGeometryNames.h"
@@ -962,7 +963,7 @@ namespace
         for (const auto& scene : SceneRoutes()) {
             const auto id = scene["id"].get<std::string>();
             const bool hold = id.starts_with(HelmetScenes::Hold);
-            const bool remove = id.starts_with("suitprotocol.route.helmet.head_to_");
+            const bool remove = id.starts_with("suitprotocol.route.helmet.head_to_") || id == HelmetScenes::Remove1P;
             auto [runtime, protocol] = Rig{ remove ? TargetState::Sealed : TargetState::Unsealed };
             if (hold) CHECK(protocol.ToggleHelmetHold());
             else {
@@ -1056,14 +1057,19 @@ namespace
         std::size_t maskedHoldCount = 0;
         for (std::size_t index = 0; index < SceneRoutes().size(); ++index) {
             CHECK(sceneIDs[index] == SceneRoutes()[index]["id"]);
+            const bool firstPerson = sceneIDs[index] == HelmetScenes::Equip1P || sceneIDs[index] == HelmetScenes::Remove1P;
             for (const auto& stage : SceneRoutes()[index]["stages"]) {
                 const auto& clip = stage["clips"][0];
                 CHECK(clip.is_string() || clip.is_object());
                 const auto file = clip.is_string() ? clip.get<std::string>() : clip.at("file").get<std::string>();
                 CHECK(clip.is_object());
-                const bool contact = file.ends_with("helmet_head_to_held.af") || file.ends_with("helmet_held_to_head.af") ||
-                    file.ends_with("helmet_held_to_head_heller.af");
-                CHECK(clip.at("mask") == (contact ? "upperBody" : "rightArm"));
+                if (firstPerson) {
+                    CHECK(clip.at("mask") == "arms");
+                } else {
+                    const bool contact = file.ends_with("helmet_head_to_held.af") || file.ends_with("helmet_held_to_head.af") ||
+                        file.ends_with("helmet_held_to_head_heller.af");
+                    CHECK(clip.at("mask") == (contact ? "upperBody" : "rightArm"));
+                }
                 if (file.ends_with("helmet_hold.af")) ++maskedHoldCount;
                 CHECK(file.find('/') != std::string::npos);
                 if (file.starts_with("OSF/")) {
@@ -1154,6 +1160,40 @@ namespace
         CHECK(HasCue(hold["stages"][2], "suitprotocol.hold.exit", 0));
         CHECK(HasCue(hold["stages"][2], "suitprotocol.stow.handoff", 16));
 
+        const auto& equip1p = FindScene(HelmetScenes::Equip1P);
+        CHECK(equip1p["roles"] == nlohmann::json::array({
+            { { "name", "player" }, { "skeleton", "firstPerson" }, { "mask", "arms" } } }));
+        CHECK(equip1p["stages"].size() == 1);
+        CHECK(equip1p["stages"][0]["clips"][0]["file"] == "OSF/SuitProtocol/Animations/helmet_1p_equip.af");
+        CHECK(ClipFrameCount(equip1p["stages"][0]) == 147);
+        CHECK(HasCue(equip1p["stages"][0], "suitprotocol.helmet.apply_appearance", 0));
+        CHECK(HasCue(equip1p["stages"][0], "suitprotocol.stow.suspend", 0));
+        CHECK(HasCue(equip1p["stages"][0], "suitprotocol.audio.1p_equip", 0));
+        CHECK(HasCue(equip1p["stages"][0], "suitprotocol.helmet.fade_out", 44));
+        CHECK(HasCue(equip1p["stages"][0], "suitprotocol.helmet.show_head", 53));
+        CHECK(HasCue(equip1p["stages"][0], "suitprotocol.transition.commit", 53));
+        CHECK(equip1p["stages"][0]["action"][0]["type"] == "osf.prop.attach");
+        CHECK(equip1p["stages"][0]["action"][0]["atFrame"] == 0);
+        CHECK(equip1p["stages"][0]["action"][1]["type"] == "osf.prop.destroy");
+        CHECK(equip1p["stages"][0]["action"][1]["atFrame"] == 53);
+
+        const auto& remove1p = FindScene(HelmetScenes::Remove1P);
+        CHECK(remove1p["roles"] == nlohmann::json::array({
+            { { "name", "player" }, { "skeleton", "firstPerson" }, { "mask", "arms" } } }));
+        CHECK(remove1p["stages"].size() == 1);
+        CHECK(remove1p["stages"][0]["clips"][0]["file"] == "OSF/SuitProtocol/Animations/helmet_1p_remove.af");
+        CHECK(ClipFrameCount(remove1p["stages"][0]) == 123);
+        CHECK(HasCue(remove1p["stages"][0], "suitprotocol.audio.1p_remove", 0));
+        CHECK(HasCue(remove1p["stages"][0], "suitprotocol.helmet.apply_appearance", 21));
+        CHECK(HasCue(remove1p["stages"][0], "suitprotocol.helmet.fade_in", 21));
+        CHECK(HasCue(remove1p["stages"][0], "suitprotocol.helmet.hide_head", 21));
+        CHECK(HasCue(remove1p["stages"][0], "suitprotocol.transition.commit", 21));
+        CHECK(HasCue(remove1p["stages"][0], "suitprotocol.stow.resume", 114));
+        CHECK(remove1p["stages"][0]["action"][0]["type"] == "osf.prop.attach");
+        CHECK(remove1p["stages"][0]["action"][0]["atFrame"] == 21);
+        CHECK(remove1p["stages"][0]["action"][1]["type"] == "osf.prop.destroy");
+        CHECK(remove1p["stages"][0]["action"][1]["atFrame"] == 114);
+
         CHECK(text.find("helmet_equip.af") == std::string::npos);
         CHECK(text.find("helmet_unequip.af") == std::string::npos);
     }
@@ -1240,7 +1280,8 @@ namespace
     {
         int contactScenes = 0;
         for (const auto& scene : SceneRoutes()) {
-            if (scene["id"].get<std::string>().starts_with(HelmetScenes::Hold)) continue;
+            const auto sceneId = scene["id"].get<std::string>();
+            if (sceneId.starts_with(HelmetScenes::Hold) || sceneId == HelmetScenes::Equip1P || sceneId == HelmetScenes::Remove1P) continue;
             ++contactScenes;
             const bool removing = scene["tags"][0] == "unseal";
             auto [runtime, protocol] = Rig{ removing ? TargetState::Sealed : TargetState::Unsealed };
@@ -1512,6 +1553,8 @@ namespace
         std::size_t hellerSoundCount = 0;
         std::size_t unsealSoundCount = 0;
         for (const auto& scene : SceneRoutes()) {
+            const auto sceneId = scene.at("id").get<std::string>();
+            const bool firstPerson = sceneId == HelmetScenes::Equip1P || sceneId == HelmetScenes::Remove1P;
             for (const auto& stage : scene.at("stages")) {
                 CHECK(stage.at("clips").size() == 1);
                 const auto& clip = stage.at("clips").at(0);
@@ -1543,7 +1586,7 @@ namespace
                         }
                     }
                     CHECK(replacementAt >= 0);
-                    CHECK(actionAt > replacementAt);
+                    CHECK(firstPerson ? actionAt >= replacementAt : actionAt > replacementAt);
                 }
 
                 std::int32_t previousCueAt = -1;
@@ -1607,7 +1650,7 @@ namespace
                 }
             }
         }
-        CHECK(destroyCount == 9);
+        CHECK(destroyCount == 11);
         CHECK(sealSoundCount == 4);
         CHECK(linSoundCount == 2);
         CHECK(hellerSoundCount == 2);
@@ -3447,6 +3490,42 @@ namespace
         CHECK(dis.disabled && !dis.fit);
         const auto ok = catalog.Lookup("a/g2.nif", "a/w2.nif");
         CHECK(!ok.disabled && ok.fit && ok.fit->id == "ok");
+    }
+
+    TEST(TestCameraChangedInterruptSettlesWithoutRetry)
+    {
+        CHECK(BusyFromInterrupt(InterruptReason::CameraChanged) == BusyReason::None);
+        CHECK(std::string_view{ EnumName(InterruptReason::CameraChanged, kInterruptReasonNames) } == "CAMERA_CHANGED");
+        CHECK(kInterruptReasonNames.size() == static_cast<std::size_t>(InterruptReason::Count));
+
+        for (const bool removing : { false, true }) {
+            const auto startState = removing ? TargetState::Sealed : TargetState::Unsealed;
+            const auto targetState = removing ? TargetState::Unsealed : TargetState::Sealed;
+            for (const bool committed : { false, true }) {
+                auto [runtime, protocol] = Rig{ startState };
+                protocol.Submit(RequestFor(targetState, RequestKind::Manual));
+                protocol.Tick(Ctx(1));
+                const auto handle = protocol.GetStatus().sceneHandle;
+                CHECK(handle != 0);
+                if (committed) {
+                    protocol.OnCue(handle, "suitprotocol.transition.commit");
+                }
+                protocol.Interrupt(InterruptReason::CameraChanged);
+                const auto expected = committed ? targetState : startState;
+                const auto status = protocol.GetStatus();
+                CHECK(!status.active);
+                CHECK(!status.pending);
+                CHECK(status.stable == expected);
+                CHECK(status.desired == expected);
+                CHECK(runtime.visualSealed == IsSealed(expected));
+                CHECK(runtime.stowedHelmetVisible == !IsSealed(expected));
+                // Next tick must not re-launch a 3P retry.
+                const auto startsBefore = runtime.startedTransitions.size();
+                protocol.Tick(Ctx(2));
+                CHECK(runtime.startedTransitions.size() == startsBefore);
+                CHECK(!protocol.GetStatus().active);
+            }
+        }
     }
 }
 

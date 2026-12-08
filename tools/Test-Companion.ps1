@@ -19,8 +19,8 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 if ($Action -eq 'Start' -and $MotionCapture -and -not $Automatic) { throw '-MotionCapture requires -Automatic.' }
-if ($Action -eq 'Start' -and $FirstPersonCandidate -and (!$CandidateDll -or !$CandidateData -or $Automatic)) {
-    throw 'First-person testing needs the candidate DLL and private fixture data in Manual mode.'
+if ($Action -eq 'Start' -and $FirstPersonCandidate -and $Automatic) {
+    throw 'First-person testing runs in Manual mode.'
 }
 $repo = Split-Path $PSScriptRoot -Parent
 $bench = Join-Path $repo 'build/companion-acceptance'
@@ -79,7 +79,7 @@ try {
                 if ("-$gangMod" -notin $lines -and "+$gangMod" -notin $lines) { $lines += "+$gangMod" }
                 foreach ($name in 'plugins.txt','loadorder.txt') {
                     $file = Join-Path $script:ProfileRoot $name
-                    $testPlugins = @($gangPlugin, 'SuitProtocolFirstPerson.esm')
+                    $testPlugins = @($gangPlugin)
                     $entries = @(Get-Content -LiteralPath $file | Where-Object { $_.TrimStart('*') -notin $testPlugins })
                     foreach ($plugin in $testPlugins) {
                         $entries += if ($name -eq 'plugins.txt') { "*$plugin" } else { $plugin }
@@ -89,7 +89,7 @@ try {
                 $script:Run.gangsAllHere = $gangPlugin
             }
             $lines = @($lines | ForEach-Object {
-                if ($FirstPersonCandidate -and $_.StartsWith('+') -and $_.Substring(1) -notin ($required + @('OSF Settings','OSF UI','Baka Achievement Enabler (SFSE)','Undelayed Launching - Latest Version')) -and $_ -notlike '+*SFSE Address Library*') { '-' + $_.Substring(1) }
+                if ($FirstPersonCandidate -and $_.StartsWith('+') -and $_.Substring(1) -notin ($required + @('OSF Settings','OSF UI','Baka Achievement Enabler (SFSE)','Undelayed Launching - Latest Version')) -and $_ -notlike '+*Address Library*') { '-' + $_.Substring(1) }
                 elseif ($_.StartsWith('+') -and $_.Substring(1) -in $disabled) { '-' + $_.Substring(1) }
                 elseif ($_.StartsWith('-') -and $_.Substring(1) -in $required) { '+' + $_.Substring(1) }
                 else { $_ }
@@ -124,12 +124,9 @@ try {
                 $script:Run.settingsValues = $values
             }
             if ($FirstPersonCandidate) {
-                foreach ($file in 'SuitProtocolFirstPerson.esm','Scripts/SPFirstPersonRemoval.pex') {
-                    if (!(Test-Path -LiteralPath (Join-Path $payload $file) -PathType Leaf)) { throw "Missing prototype asset: $file" }
-                }
                 $plugins = Join-Path $script:ProfileRoot 'plugins.txt'
                 $entries = @(Get-Content -LiteralPath $plugins)
-                foreach ($plugin in 'SuitProtocolFirstPerson.esm','SuitProtocolHelmetFixture.esm') {
+                foreach ($plugin in @('SuitProtocolHelmetFixture.esm')) {
                     if ((Test-Path -LiteralPath (Join-Path $payload $plugin)) -and $entries -notcontains "*$plugin") {
                         $entries = @($entries | Where-Object { $_ -ne $plugin }) + "*$plugin"
                     }

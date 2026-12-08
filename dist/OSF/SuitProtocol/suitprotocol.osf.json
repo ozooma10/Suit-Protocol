@@ -1153,6 +1153,132 @@
           "emitter": "role"
         }
       ]
+    },
+    {
+      "id": "suitprotocol.helmet_1p_equip",
+      "name": "Suit Protocol - First-Person Helmet Equip",
+      "tags": [
+        "seal",
+        "firstPerson"
+      ],
+      "roles": [
+        {
+          "name": "player",
+          "skeleton": "firstPerson",
+          "mask": "arms"
+        }
+      ],
+      "stages": [
+        {
+          "clips": [
+            {
+              "file": "OSF/SuitProtocol/Animations/helmet_1p_equip.af",
+              "mask": "arms"
+            }
+          ]
+        }
+      ],
+      "action": [
+        {
+          "atFrame": 0,
+          "type": "osf.prop.attach",
+          "prop": "helmet"
+        },
+        {
+          "atFrame": 53,
+          "type": "osf.prop.destroy",
+          "prop": "helmet"
+        }
+      ],
+      "cue": [
+        {
+          "atFrame": 0,
+          "id": "suitprotocol.helmet.apply_appearance"
+        },
+        {
+          "atFrame": 0,
+          "id": "suitprotocol.stow.suspend"
+        },
+        {
+          "atFrame": 0,
+          "id": "suitprotocol.audio.1p_equip"
+        },
+        {
+          "atFrame": 44,
+          "id": "suitprotocol.helmet.fade_out"
+        },
+        {
+          "atFrame": 53,
+          "id": "suitprotocol.helmet.show_head"
+        },
+        {
+          "atFrame": 53,
+          "id": "suitprotocol.transition.commit"
+        }
+      ]
+    },
+    {
+      "id": "suitprotocol.helmet_1p_remove",
+      "name": "Suit Protocol - First-Person Helmet Remove",
+      "tags": [
+        "unseal",
+        "firstPerson"
+      ],
+      "roles": [
+        {
+          "name": "player",
+          "skeleton": "firstPerson",
+          "mask": "arms"
+        }
+      ],
+      "stages": [
+        {
+          "clips": [
+            {
+              "file": "OSF/SuitProtocol/Animations/helmet_1p_remove.af",
+              "mask": "arms"
+            }
+          ]
+        }
+      ],
+      "action": [
+        {
+          "atFrame": 21,
+          "type": "osf.prop.attach",
+          "prop": "helmet"
+        },
+        {
+          "atFrame": 114,
+          "type": "osf.prop.destroy",
+          "prop": "helmet"
+        }
+      ],
+      "cue": [
+        {
+          "atFrame": 0,
+          "id": "suitprotocol.audio.1p_remove"
+        },
+        {
+          "atFrame": 21,
+          "id": "suitprotocol.helmet.apply_appearance"
+        },
+        {
+          "atFrame": 21,
+          "id": "suitprotocol.helmet.fade_in"
+        },
+        {
+          "atFrame": 21,
+          "id": "suitprotocol.helmet.hide_head"
+        },
+        {
+          "atFrame": 21,
+          "id": "suitprotocol.transition.commit"
+        },
+        {
+          "atFrame": 114,
+          "id": "suitprotocol.stow.resume"
+        }
+      ]
     }
   ]
 }

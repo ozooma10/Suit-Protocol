@@ -36,8 +36,8 @@ function Copy-Required([string] $Source, [string] $Destination) {
 
 if (-not $Version) {
     $match = Select-String -Path (Join-Path $repo 'xmake.lua') `
-        -Pattern 'local\s+project_version\s*=\s*"([^"]+)"' | Select-Object -First 1
-    if (-not $match) { Die 'Could not parse project_version from xmake.lua.' }
+        -Pattern 'set_version\(\s*"([^"]+)"\s*\)' | Select-Object -First 1
+    if (-not $match) { Die 'Could not parse set_version(...) from xmake.lua.' }
     $Version = $match.Matches[0].Groups[1].Value
 }
 $versionLabel = if ($Tag) { "$Version-$Tag" } else { $Version }
@@ -53,7 +53,7 @@ if (-not $SkipBuild) {
         Push-Location $repo
         try {
             Step "Configuring $DllFlavor"
-            xmake f -m $DllFlavor -o build/revival -P . -y --suit_test_hooks=n
+            xmake f -m $DllFlavor -o build/revival -P . -y
             if ($LASTEXITCODE -ne 0) { Die 'xmake configure failed.' }
             Step 'Building Suit Protocol'
             xmake -P . -y
@@ -63,6 +63,17 @@ if (-not $SkipBuild) {
             if ($LASTEXITCODE -ne 0) { Die 'Core test build failed.' }
             xmake run -P . suit-protocol-test
             if ($LASTEXITCODE -ne 0) { Die 'Core tests failed.' }
+            Step 'Verifying shipped fit catalog and grip library'
+            xmake build -P . -y suit-protocol-fit-check
+            if ($LASTEXITCODE -ne 0) { Die 'Fit catalog check build failed.' }
+            xmake run -P . suit-protocol-fit-check dist\SFSE\Plugins\SuitProtocol\HelmetFits\60-vanilla-reviewed.json
+            if ($LASTEXITCODE -ne 0) { Die 'Fit catalog check failed.' }
+            xmake build -P . -y suit-protocol-grip-check
+            if ($LASTEXITCODE -ne 0) { Die 'Grip library check build failed.' }
+            xmake run -P . suit-protocol-grip-check dist\SFSE\Plugins\SuitProtocol\grip-library.json
+            if ($LASTEXITCODE -ne 0) { Die 'Grip library check failed.' }
+            xmake run -P . suit-protocol-grip-check dist\SFSE\Plugins\SuitProtocol\grip-library.json --first-person
+            if ($LASTEXITCODE -ne 0) { Die 'First-person grip check failed.' }
         } finally {
             Pop-Location
         }
@@ -93,16 +104,14 @@ try {
     $dist = Join-Path $repo 'dist'
 
     $distFiles = @(
-        'SuitProtocolFirstPerson.esm',
-        'Scripts\Source\SPFirstPersonRemoval.psc',
         'SFSE\Plugins\OSF\Settings\schemas\osf.suit-protocol.json',
         'SFSE\Plugins\SuitProtocol\profiles.example.json',
         'OSF\SuitProtocol\suitprotocol.osf.json',
         'OSF\SuitProtocol\CREDITS.txt',
         'OSF\SuitProtocol\Animations\helmet_head_to_held.af',
+        'OSF\SuitProtocol\Animations\helmet_1p_equip.af',
+        'OSF\SuitProtocol\Animations\helmet_1p_remove.af',
         'SFSE\Plugins\SuitProtocol\grip-library.json',
-        'SFSE\Plugins\SuitProtocol\first-person-on.spg',
-        'SFSE\Plugins\SuitProtocol\first-person-off.spg',
         'SFSE\Plugins\SuitProtocol\HelmetFits\60-vanilla-reviewed.json',
         'OSF\SuitProtocol\Animations\helmet_held_to_stow.af',
         'OSF\SuitProtocol\Animations\helmet_stow_to_held.af',
@@ -115,13 +124,6 @@ try {
         'Sound\OSF\SuitProtocol\helmet_stow_foley.wav'
     )
 
-    $idles = 'meshes\actors\human\_1stperson\animations\suitprotocol'
-    foreach ($motion in 'on', 'off', 'stop') {
-        foreach ($extension in 'af', 'afx') {
-            $distFiles += "$idles\sp_constellation_${motion}_1p.$extension"
-        }
-    }
-
     Step 'Staging the release allowlist'
     Copy-Required $dll (Join-Path $stage 'SFSE\Plugins\Suit Protocol.dll')
     if ($IncludePdb) {
@@ -131,9 +133,6 @@ try {
     foreach ($relative in $distFiles) {
         Copy-Required (Join-Path $dist $relative) (Join-Path $stage $relative)
     }
-
-    & python (Join-Path $PSScriptRoot 'stage_first_person.py') $stage
-    if ($LASTEXITCODE -ne 0) { Die 'Could not stage the first-person graph resources.' }
 
     $docRoot = Join-Path $stage 'SFSE\Plugins\SuitProtocol'
     Copy-Required (Join-Path $PSScriptRoot 'PLAYER_README.md') (Join-Path $docRoot 'README.md')
@@ -166,12 +165,12 @@ try {
 
     # Check both ends of the listener and query interfaces in the clean stage.
     $requiredPex = [ordered]@{
-        SPFirstPersonRemoval = @('Play', 'Equip', 'PlaybackState', 'ReportPhase')
-        SuitProtocolNative    = @('RequestState', 'ToggleManual', 'ToggleHelmetHold', 'SetEnvironmentState', 'DebugDumpProtocol',
-            'DebugDumpPerf', 'ReportFollowers', 'ReportFollowerWatch', 'IsFollowerWatchCurrent', 'ReportAirlock')
-        SuitProtocolFollowers = @('Poll', 'ReportFollowers')
-        SuitProtocolFollowerEvents = @('Subscribe', 'RefreshWatchedActors', 'OnAliasChanged', 'OnActorValueChanged', 'ReportFollowerWatch')
-        SuitProtocolAirlock   = @('Poll', 'ReportAirlock')
+        SuitProtocolNative         = @('RequestState', 'ToggleManual', 'ToggleHelmetHold', 'ForceReconciliation',
+            'DebugDumpProtocol', 'DebugDumpHelmet', 'DebugDumpPerf', 'ReportFollowers', 'ReportFollowerWatch',
+            'IsFollowerWatchCurrent')
+        SuitProtocolFollowers      = @('Poll', 'ReportFollowers')
+        SuitProtocolFollowerEvents = @('Subscribe', 'RefreshWatchedActors', 'OnAliasChanged', 'OnActorValueChanged',
+            'ReportFollowerWatch')
     }
     foreach ($scriptName in $requiredPex.Keys) {
         $pex = Join-Path $scriptOutput "$scriptName.pex"
@@ -207,6 +206,10 @@ try {
     }
     $difference = @(Compare-Object $expectedEntries $actualEntries)
     if ($difference) { Die "ZIP contents differ from the verified stage: $($difference | Out-String)" }
+    $forbidden = @($actualEntries | Where-Object {
+        $_ -match '(^|/)sp_hand_|(^|/)sp_grip_|\.spg$|SuitProtocolFirstPerson\.esm$|SPFirstPersonRemoval\.(psc|pex)$|sp_constellation_.*_1p\.(af|afx)$'
+    })
+    if ($forbidden) { Die "ZIP contains obsolete first-person placeholder artifacts: $($forbidden -join ', ')" }
 
     $fileCount = $expectedEntries.Count
     $sizeMiB = [Math]::Round((Get-Item -LiteralPath $zip).Length / 1MB, 2)

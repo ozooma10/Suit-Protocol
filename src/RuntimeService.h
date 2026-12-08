@@ -94,7 +94,7 @@ namespace SuitProtocol
         void Enqueue(Command command);
 
         void TrackLifecycle(bool loading);
-        void ResetWorld();
+        void ResetWorld(bool retiredWorld = false);
         struct CommandContext { bool loading; double nowSeconds; };
         static bool CanWaitForWorld(const Command& command);
         void SuspendWorldCommands();

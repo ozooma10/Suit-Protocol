@@ -34,7 +34,7 @@
   <header>
     <div class="meta">Starfield &nbsp; / &nbsp; Animations &nbsp; / &nbsp; v0.2.0</div>
     <h1>Suit Protocol – Animated Helmets</h1>
-    <p>Take off your helmet in breathable air, wear it on your hip and seal up before stepping onto Mars. Your active companion handles their own helmet too. Third-person animations for Starfield on Steam PC.</p>
+    <p>Take off your helmet in breathable air, wear it on your hip and seal up before stepping onto Mars. Active human followers handle their own helmets too. Third-person and first-person animations for Starfield on Steam PC.</p>
   </header>
   <video controls playsinline preload="metadata" poster="cover.jpg" aria-label="Sarah removes her helmet and stows it on her hip inside Cydonia">
     <source src="sarah-at-cydonia.mp4" type="video/mp4">
@@ -42,24 +42,25 @@
   </video>
   <article>
     <p>Walk back into Cydonia with Sarah. A moment after your helmet comes off, she lifts hers over her head, lowers it into her hands and hangs it on her right hip. It stays there as you walk into town.</p>
-    <p>Suit Protocol animates helmets for you and one active human companion in <strong>third person</strong>. When Starfield would hide a supported helmet in breathable air, you take it off. Step out into vacuum and you both put your helmets back on. Your real helmet stays equipped, so you keep its protection and stats.</p>
+    <p>Suit Protocol animates helmets in <strong>third person and first person</strong> for you, and in third person for <strong>all active human followers</strong> (including multi-follower parties recruited with The Gang's All Here). When Starfield would hide a helmet in breathable air, you take it off. Step out into vacuum and you put it back on. Your real helmet stays equipped, so you keep its protection and stats.</p>
     <h2>Try it at Cydonia</h2>
-    <p>Turn on Starfield's option to hide your helmet in breathable areas. Equip a Constellation helmet and have your companion equip a supported helmet. Switch to third person, holster your weapon and walk out through the Cydonia exit. On the return trip, turn toward your companion as you step inside.</p>
-    <p>Automatic mode is on by default. When you both take your helmets off indoors, your companion starts a couple of seconds after you. In combat or with a weapon drawn, the game can use its usual instant change.</p>
-    <h2>Helmet controls</h2>
-    <p>Open <strong>Mod Settings → Suit Protocol → General</strong> from the pause menu. <strong>Animate companion</strong> and <strong>Show helmet on hip</strong> are both on by default. A companion you ask to wait or dismiss returns to their usual outfit behavior.</p>
-    <p>Prefer to choose the moment yourself? Set <strong>Helmet control</strong> to <strong>Manual</strong> and bind <strong>Toggle helmet</strong>. In breathable air, tap it to take your helmet off or put it back on. Tap again while you're holding it to put it straight back on. With <strong>Animate companion</strong> enabled, your active companion follows your toggle after a short, variable delay when their own conditions permit it. For a photo, bind <strong>Hold helmet briefly</strong> to pose with your own helmet. Both keys start unbound. Your helmet seals automatically when the game confirms you're exposed.</p>
+    <p>Turn on Starfield's option to hide your helmet in breathable areas. Equip a Constellation helmet and have your companion equip a standalone helmet. Holster your weapon and walk out through the Cydonia exit. On the return trip, turn toward your companion as you step inside.</p>
+    <p>Automatic mode is on by default. When you and your followers take helmets off indoors, companions start a couple of seconds after you. In combat or with a weapon drawn, the game waits for a clean moment or uses its usual instant swap.</p>
+    <h2>First person and helmet controls</h2>
+    <p>First-person equip and removal animations with retimed helmet sounds work out of the box—no plugin ESM required. You can keep walking, sneaking and looking around while they play, and tap <strong>Toggle helmet</strong> again to cancel or reverse mid-motion.</p>
+    <p>Open <strong>Mod Settings → Suit Protocol → General</strong> from the pause menu. <strong>Animate companion</strong> and <strong>Show helmet on hip</strong> are both on by default. Companions you ask to wait or dismiss return to their usual outfit behavior.</p>
+    <p>Prefer to choose the moment yourself? Set <strong>Helmet control</strong> to <strong>Manual</strong> and bind <strong>Toggle helmet</strong>. In breathable air, tap it to take your helmet off or put it back on; tap again while holding it to put it straight back on. With <strong>Animate companion</strong> enabled, active human followers mirror your toggle after a short, variable delay when their own conditions permit it. For a photo, bind <strong>Hold helmet briefly</strong> to pose with your own helmet. Both keys start unbound. Your helmet seals automatically when the game confirms you're exposed.</p>
     <h2>Helmet support</h2>
-    <p>The built-in fits cover 19 helmet model pairs shared by 49 base-game armor records, including Constellation, Cydonia and Deimos helmets. Mark I and integrated suits such as Starborn suits fall outside those fits. Modded helmets with their own meshes may need a separate fit. When Automatic mode finds no matching fit, it uses Starfield's instant visibility change.</p>
+    <p>Suit Protocol ships 19 native model fits (49 base-game armor records), 9 additional reviewed vanilla fits (including Mark I and official add-on helmets), and 57 per-mesh hand grip presets. Other standalone helmets—including modded helmets—still animate automatically with runtime centering, mesh-based hand sizing and bulky-shell hip clearance, and authors can drop custom Helmet Studio profiles into <code>Data/SFSE/Plugins/SuitProtocol/HelmetGrips/</code>. Integrated suits (such as Starborn suits) and hidden settlement spacesuits are left to Starfield's own visibility.</p>
     <h2>Requirements and installation</h2>
     <p>Use the Steam PC edition of <strong>Starfield 1.16.244.0</strong>. Install these four requirements before Suit Protocol.</p>
     <ul>
       <li><a href="https://www.nexusmods.com/starfield/mods/106">Starfield Script Extender (SFSE)</a> for this game version.</li>
       <li><a href="https://www.nexusmods.com/starfield/mods/3256">Address Library for SFSE Plugins</a> — the All in One file for this game version.</li>
       <li><a href="https://www.nexusmods.com/starfield/mods/18326">OSF Settings</a> 1.2.0 or newer for the in-game menu and hotkeys.</li>
-      <li><a href="https://www.nexusmods.com/starfield/mods/17457">OSF Animation</a> 2.0.0 or newer. Choose the engine download. The separate Animation Browser and OSF UI are optional.</li>
+      <li><a href="https://www.nexusmods.com/starfield/mods/17457">OSF Animation</a> 2.0.0 or newer (with <code>OSF_RegisterClipPoseV1</code> for per-mesh hand grips). Choose the engine download. The separate Animation Browser and OSF UI are optional.</li>
     </ul>
-    <p>In Mod Organizer 2, install the Suit Protocol archive and enable it in the profile you play. Start Starfield through SFSE. Automatic mode works without a key binding.</p>
+    <p>In Mod Organizer 2, install and enable the Suit Protocol archive in the profile you play (no plugin ESM to enable). Start Starfield through SFSE. Automatic mode works without a key binding.</p>
     <h2>Credits</h2>
     <p>The helmet pickup, hold and stow motions adapt <a href="https://www.nexusmods.com/skyrimspecialedition/mods/77605">Read the Room</a> by <strong>istayzoomin</strong>. <strong>Bethesda Game Studios</strong> created Lin and Heller's original helmet motions and sounds for Starfield's opening mining scene. Suit Protocol plays their equip sounds from the game's sound bank and uses edits of Starfield's helmet recordings for removal, pickup and stow. The archive includes the full credits and license.</p>
     <h2>Page and video</h2>
@@ -72,7 +73,7 @@
       <dt>Game and category</dt><dd>Starfield · Animations</dd>
       <dt>Mod name and summary</dt><dd>Use the headline and short paragraph above the video.</dd>
       <dt>Long description</dt><dd><a href="description.bbcode.txt">Open the text for the BBCode editor</a>.</dd>
-      <dt>Main file</dt><dd><a href="../out/Suit%20Protocol%20v0.2.0.zip">Suit Protocol v0.2.0</a> · Automatic helmet animations for the player and one active human companion. Install with Mod Organizer 2 and launch through SFSE.</dd>
+      <dt>Main file</dt><dd><a href="../out/Suit%20Protocol%20v0.2.0.zip">Suit Protocol v0.2.0</a> · Automatic third-person and first-person helmet animations for the player and all active human followers. Install with Mod Organizer 2 and launch through SFSE (no plugin ESM).</dd>
       <dt>Nexus requirements</dt><dd>Add the four mods listed under Requirements and installation, with the listed minimum versions.</dd>
       <dt>Card image</dt><dd><a href="cover.jpg">Sarah lifting her helmet at Cydonia</a> · 1920 × 1080 JPEG.</dd>
       <dt>Gallery video</dt><dd><a href="sarah-at-cydonia.mp4">Suit Protocol – Sarah stows her helmet at Cydonia</a> · 12.25 seconds. Nexus accepts a YouTube URL in its <a href="https://www.youtube.com/watch?v=VnvfjWxhTD4">video gallery</a>.</dd>

@@ -1,12 +1,11 @@
 """Bake Suit Protocol's standing helmet route onto the stock first-person arm rig."""
 import argparse
-from pathlib import Path
+import json
 
 import numpy as np
 
 from af_motion import CALUMI, ROOT, TOOLS, Calumi, Skeleton, encode, frame_count, prepare_tracks
 from bake_constellation_grip import bake
-from grip_template import build_template
 from refine_helmet_clearance import axis_rotation, solve_arms
 from rigid_math import quaternion, rigid, rotation_error, smoothstep, transform
 
@@ -136,9 +135,15 @@ def write_clip(api, target, rig, frames, path, scratch):
 def build_motions(source_rig, target_rig, directory, scratch):
     source, target = Skeleton.read(source_rig), Skeleton.read(target_rig)
     api = Calumi(CALUMI)
-    fitted = scratch / "constellation_removal.af"
-    bake(argparse.Namespace(recipe=ROOT / "authoring/constellation-unequip-grip.json",
-                            rig=source_rig, tools=TOOLS, calumi=CALUMI, output=fitted), scratch)
+    # Bake the un-surfaced removal reference (matching build_grip_library.py) so runtime
+    # live pose adjustment transfers directly from grip-library.json without an .spg source table.
+    common = json.loads((ROOT / "authoring/constellation-unequip-grip.json").read_text(encoding="utf-8"))
+    common.pop("surfaceContact", None)
+    common.pop("visorReach", None)
+    reference_recipe = scratch / "reference.json"
+    reference_recipe.write_text(json.dumps(common), encoding="utf-8")
+    reference = scratch / "reference.af"
+    bake(argparse.Namespace(recipe=reference_recipe, rig=source_rig, tools=TOOLS, calumi=CALUMI, output=reference), scratch)
     # Only deforming arm chains and the carried helmet belong in the viewmodel.
     names = {"L_Clavicle", "R_Clavicle"}
     for i in target.order:
@@ -152,18 +157,15 @@ def build_motions(source_rig, target_rig, directory, scratch):
     def read(path, contact=None):
         return sample_clip(api, source, target, path, source_rig, scratch, ordered_names, contact)
     seat = read(CLIPS / "helmet_held_to_head.af", "equip")
-    lift = read(fitted, "remove")
+    lift = read(reference, "remove")
     stow = read(CLIPS / "helmet_held_to_stow.af")
     if tuple(map(len, (seat, lift, stow))) != (165, 141, 25):
         raise ValueError("Third-person clip lengths have changed. Check the first-person handoff frames.")
     # The full equip route starts Lin's clip at frame 24, after the hip pickup.
-    motions = {"on": seat[FIRST_ROUTE_FRAME - 24:], "off": join(lift[FIRST_ROUTE_FRAME:], stow, 5),
-               "stop": [stow[-1]] * 8}
+    motions = {
+        "equip": seat[FIRST_ROUTE_FRAME - 24:],
+        "remove": join(lift[FIRST_ROUTE_FRAME:], stow, 5),
+    }
     for name, frames in motions.items():
-        write_clip(api, target, target_rig, frames, directory / f"sp_constellation_{name}_1p.af", scratch)
-    config = directory.parents[5] / "SFSE/Plugins/SuitProtocol"
-    for motion, body in (("on", CLIPS / "helmet_held_to_head.af"), ("off", fitted)):
-        build_template(api, source, target, source_rig, target_rig,
-                       directory / f"sp_constellation_{motion}_1p.af", body,
-                       config / f"first-person-{motion}.spg", scratch, FIRST_ROUTE_FRAME)
+        write_clip(api, target, target_rig, frames, directory / f"helmet_1p_{name}.af", scratch)
     return {name: len(frames) for name, frames in motions.items()}

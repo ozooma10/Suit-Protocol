@@ -9,12 +9,14 @@
 #include "Core/Runtime.h"
 #include "Core/SceneOwnership.h"
 #include "Core/HelmetVariation.h"
+#include "Integration/GeometryModelFade.h"
 #include "Integration/HairVisibility.h"
 #include "Integration/OSFSceneAPI.h"
 
 #include <chrono>
 #include <optional>
 #include <utility>
+#include <vector>
 
 namespace OSF::API { struct OSFEngineAPI; }
 
@@ -90,22 +92,23 @@ namespace SuitProtocol
         // Equipped helmet. Cached until equipment events or world/load changes invalidate it.
         void InvalidateEquippedHelmet()
         {
-            m_equippedHelmet.reset();
+            m_equippedHelmetForm.reset();
+            m_equippedHelmetInstance.reset();
             m_equippedProfile = nullptr;
             m_equippedModelFit.reset();
             m_equippedModelFitDisabled = false;
             m_frameRoot.reset();
             m_policyCadence.Invalidate();
         }
-        bool HasEquippedHelmet() const { return ResolveEquippedHelmet(); }
+        bool HasEquippedHelmet() const { return EquippedHelmetForm() != 0; }
         // Vanilla draws the helmet only with the spacesuit. With no suit worn,
         // or one hidden for a settlement, there is no worn state to perform.
         // Companions release their session through their own suit conditions.
-        bool HelmetWithoutVisibleSuit() const { return !m_actor && ResolveEquippedHelmet() && !m_suitShown; }
+        bool HelmetWithoutVisibleSuit() const { return !m_actor && HasEquippedHelmet() && !m_suitShown; }
         // Integrated suits and helmets vanilla is not drawing stay entirely with vanilla.
         bool HelmetPresentationExcluded() const override
         {
-            return ResolveEquippedHelmet() && (m_equippedIntegratedSuit || HelmetWithoutVisibleSuit());
+            return HasEquippedHelmet() && (m_equippedIntegratedSuit || HelmetWithoutVisibleSuit());
         }
         std::uint32_t EquippedHelmetForm() const;
         // A measured or authored fit. Diagnostics only; animation does not require one.
@@ -129,6 +132,10 @@ namespace SuitProtocol
         void SetHairFade(float target, float seconds) override;
         void TickHairVisibility(bool loading);
         void ResetHairVisibilityForLoad() { m_hairVisibility.ResetForLoad(); }
+
+        // First-person helmet face-fade and audio lifecycle.
+        void TickFirstPersonFade(bool loading);
+        void ResetFirstPersonForLoad();
 
         // Stowed helmet proxy.
         void SetStowedHelmetVisible(bool visible) override;
@@ -156,11 +163,19 @@ namespace SuitProtocol
             Stashed
         };
         enum class StowHandoffPhase { Inactive, Pending, Active };
+        enum class FirstPersonFadeMode { None, FadeIn, FadeOut };
 
         OSF::API::IOSFSceneAPI* SceneAPI(); // Null until OSF Animation is ready.
         const OSF::API::OSFEngineAPI* EngineAPI() const;
-        std::int32_t StartActorScene(const char* scene);
+        std::int32_t StartActorScene(const char* scene, float blendIn = 0.25F, bool firstPerson = false);
         void ApplySceneHelmetAppearance(RE::Actor* actor, std::int32_t sceneHandle, bool restoreIdentity = false);
+        RE::NiPointer<RE::NiAVObject> FirstPersonRoot() const;
+        bool IsPlayerInFirstPersonView(RE::Actor* player) const;
+        bool CanStartFirstPerson(RE::Actor* player) const;
+        void PlayFirstPersonAudio(bool equip);
+        void StopFirstPersonAudio();
+        void BeginFirstPersonFade(bool fadeIn);
+        void EndFirstPersonFade(bool retiredWorld);
         // A hide value, or nullopt when the read faulted because the engine was rebuilding its cache.
         std::optional<float> ReadHideActorValue(RE::Actor& actor, RE::ActorValueInfo& value) const;
         RE::TESObjectARMO* ResolveEquippedHelmet() const;
@@ -213,8 +228,8 @@ namespace SuitProtocol
         bool m_observedVisualSealed{ true };
         bool m_lastVisualSealed{ true };
         mutable std::uint32_t m_hideValueFaults{};
-        // Engaged nullptr means a completed scan found no helmet.
-        mutable std::optional<RE::TESObjectARMO*> m_equippedHelmet;
+        // Engaged 0 means a completed scan found no helmet.
+        mutable std::optional<std::uint32_t> m_equippedHelmetForm;
         mutable const HelmetProfile* m_equippedProfile{};
         mutable bool m_equippedSuitContainer{};
         mutable bool m_equippedIntegratedSuit{}; // The worn spacesuit body is also the helmet.
@@ -222,6 +237,7 @@ namespace SuitProtocol
         mutable HelmetModelFit m_authoredModelFit{};
         mutable std::uint64_t m_fitRevision{};
         mutable bool m_equippedModelFitDisabled{};
+        mutable bool m_equippedModelFitVerified{};
         mutable bool m_equippedModelFemale{};
         bool m_samplingFrame{};
         mutable std::optional<RE::NiPointer<RE::NiAVObject>> m_frameRoot;
@@ -229,6 +245,16 @@ namespace SuitProtocol
         RE::BSTSmartPointer<RE::TBO_InstanceData> m_proxyHelmetInstance;
         SceneOwnership m_sceneOwnership;
         RE::NiPointer<RE::NiAVObject> m_appearanceSceneProp;
+        bool m_activeFirstPersonScene{};
+        std::uint64_t m_firstPersonAudioChannel{};
+        GeometryModelFade m_firstPersonFade{ GeometryModelFade::Channel::MaterialAlpha };
+        FirstPersonFadeMode m_firstPersonFadeMode{ FirstPersonFadeMode::None };
+        std::chrono::steady_clock::time_point m_firstPersonFadeStart{};
+        RE::NiPointer<RE::NiAVObject> m_firstPersonProp;
+        RE::NiPointer<RE::NiAVObject> m_firstPersonPropRoot;
+        std::vector<RE::NiPointer<RE::NiAVObject>> m_firstPersonPropObjects;
+        bool m_firstPersonScaleGuarded{};
+        float m_firstPersonRestoredScale{ 1.0F };
         HelmetVariation& m_variation;
 
         HairVisibility m_hairVisibility;

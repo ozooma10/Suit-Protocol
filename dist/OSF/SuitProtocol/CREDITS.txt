@@ -1,46 +1,29 @@
 ANIMATION CREDIT
 ================
 
-Helmet route and hold animations:
+Helmet pickup, stow, hold, and held-endpoint animations:
 Read the Room by istayzoomin
 https://www.nexusmods.com/skyrimspecialedition/mods/77605
 
-Converted and modified for Starfield/Suit Protocol.
+Converted and modified for Starfield / Suit Protocol.
 Used under the original author's stated permissions for asset reuse,
 modification, and conversion to other games with credit. Noncommercial use.
 
-Local Lin/Heller helmet contact motion:
-Bethesda Game Studios, from the installed Starfield MQ101 mining scene.
-Locally fitted and modified.
-See THIRD_PARTY.md for source provenance and local-use limitations.
+Lin and Heller helmet contact motions and first-person retargets:
+Bethesda Game Studios, derived from Starfield's MQ101 mining scene.
+Fitted, retargeted, and modified for Starfield gameplay.
+See THIRD_PARTY.md for source provenance.
 
 SOUND CREDIT
 ============
 
 Lin and Heller helmet equip recordings:
 Bethesda Game Studios, Starfield MQ101 mining introduction.
-Each animation calls its matching Wwise event in Starfield's sound bank.
-See THIRD_PARTY.md for source IDs, hashes, and local-use limitations.
+Each third-person equip scene and the first-person equip idle call their
+matching Wwise event directly from Starfield's sound bank.
 
-Helmet visor click:
-"Click of a Motorcycle Helmet Visor" by rylandbrooks
-https://freesound.org/people/rylandbrooks/sounds/328103/
-Creative Commons CC0 1.0.
-
-Pressure hiss:
-"Steam/hiss" by wubitog
-https://freesound.org/people/wubitog/sounds/234782/
-Creative Commons CC0 1.0.
-
-The former unseal and generic seal candidates are edited, filtered, and layered
-derivatives of these two sounds.
-
-Current helmet removal foley:
-Bethesda Game Studios, Starfield helmet pickup and Lin/Heller equip recordings.
-Short forward-playing snippets, filtered, faded, reduced, and aligned to removal.
-See THIRD_PARTY.md for source IDs and local-use limitations.
-
-Hip pickup and stow foley:
-Bethesda Game Studios, Starfield ITMHelmetPickup02/04 and ITMHelmetPutdown02.
-Short forward-playing excerpts, filtered, faded and aligned to the hip contacts.
-See THIRD_PARTY.md for source provenance and local-use limitations.
+Helmet removal and hip handling foley (third-person and first-person):
+Bethesda Game Studios, Starfield ITMHelmetPickup02/04, ITMHelmetPutdown02,
+and Lin/Heller equip recordings.
+Short forward-playing excerpts, filtered, faded, and aligned to the motions.
+See THIRD_PARTY.md for source provenance.

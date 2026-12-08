@@ -79,7 +79,21 @@ target("suit-protocol-deploy")
             for _, source in ipairs(os.files(path.join(distroot, "**"))) do
                 copy(source, path.join(dataroot, path.relative(source, distroot)))
             end
-            os.vrunv("python", {path.join(os.projectdir(), "packaging", "stage_first_person.py"), dataroot})
+            -- Clean obsolete pre-staged 1P placeholder files from earlier deploys.
+            for _, obsolete in ipairs({
+                "SuitProtocolFirstPerson.esm",
+                path.join("Scripts", "SPFirstPersonRemoval.pex"),
+                path.join("Scripts", "Source", "SPFirstPersonRemoval.psc"),
+                path.join("SFSE", "Plugins", "SuitProtocol", "first-person-on.spg"),
+                path.join("SFSE", "Plugins", "SuitProtocol", "first-person-off.spg"),
+                path.join("meshes", "actors", "human", "_1stperson", "animations", "suitprotocol"),
+                path.join("meshes", "AnimObjects", "SuitProtocol")
+            }) do
+                local target_path = path.join(dataroot, obsolete)
+                if os.exists(target_path) then
+                    os.rm(target_path)
+                end
+            end
             cprint("${green}[Suit Protocol] deployed to %s", dataroot)
         end
         deploy_suit_protocol(target:dep("Suit Protocol"))
@@ -113,5 +127,5 @@ target("suit-protocol-grip-check")
     set_rundir(os.projectdir())
     add_packages("nlohmann_json")
     add_files("src/Core/GripMotion.cpp", "src/Core/CarriedAlignment.cpp", "src/Core/HelmetModelFits.cpp",
-              "test/GripMotionCheck.cpp")
+              "src/Core/HelmetBoundsGrip.cpp", "test/GripMotionCheck.cpp")
     add_includedirs("src")

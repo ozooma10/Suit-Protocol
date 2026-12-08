@@ -76,8 +76,12 @@ preference, including across save/load.
 - The 19 native ground/worn model pairs cover 49 surveyed base-game armor records.
   The shipped fit catalog adds nine reviewed pairs, including Mark I and helmets from official add-ons.
   Automatic mode resolves the worn meshes for the actor’s body before selecting a fit.
-  Explicit `profiles.json` entries can also provide fitted placement. Other standalone helmets still animate,
-  with the default grip and no model correction. Excluded helmets and storage-case ground models use the vanilla instant swap.
+  Explicit `profiles.json` entries can also provide fitted placement. Other standalone helmets still animate:
+  unmatched ground models automatically center their centroid if offset from Constellation's reference origin,
+  size their hand grip from their ground NIF's LOD0 `.mesh` side/crown profile (or `BSGeometry` bounds),
+  and nudge wide/deep shells slightly rear-right at the hip to clear the resting glove and thigh.
+  Distinct female worn meshes without a dedicated profile fall back to the armor's male preset with female clearance.
+  Excluded helmets and storage-case ground models use the vanilla instant swap.
   Integrated suits are left to Starfield entirely.
 - The **Toggle helmet** hotkey is still an override. It countermands motion in
   progress, and your choice holds until vanilla makes a new decision after an
@@ -90,7 +94,8 @@ through The Gang's All Here and other mods that use Starfield's active follower
 roster. Crew assigned only to a ship or outpost keep their normal outfits. Each follower
 uses their own breathable/hazard conditions, holds their equipped suit visible
 while managed, and returns to vanilla outfit handling when waiting or dismissed.
-In Automatic mode, player hotkeys affect only the player. Shared automatic helmet motions in
+In Automatic mode, your **Toggle helmet** override mirrors to active followers in
+the same area, while **Hold helmet briefly** remains a player-only gesture. Shared automatic helmet motions in
 breathable air start the companion at least two seconds after the player when
 both are ready together. This includes sealing for an airlock cycle and
 taking helmets off indoors. Actual exposure bypasses this delay.
@@ -103,20 +108,24 @@ weapon draw, loading, equipment changes and release end the held pose normally.
 
 ## First-person helmet animations
 
-Enable `SuitProtocolFirstPerson.esm` in your MO2 profile. Equip a
-standalone helmet, switch to first person, and holster your weapon. You can
-keep walking, sneaking and looking around while it plays. In breathable air, use **Toggle
-helmet** in Manual mode to take the helmet off or put it back on. Removing it
-takes about four seconds and putting it on takes about five. Toggle again to
-cancel or reverse the motion. Automatic mode uses the same animations when an
-eligible helmet change starts in first person. Both directions play the
-third-person helmet sounds, retimed to the first-person hands.
+Equip a standalone helmet, switch to first person, and holster your weapon (no
+extra plugin ESM is required). You can keep walking, sneaking and looking around
+while it plays. In breathable air, use **Toggle helmet** in Manual mode to take
+the helmet off or put it back on. Removing it takes about four seconds and
+putting it on takes about five. Toggle again to cancel or reverse the motion.
+Automatic mode uses the same animations when an eligible helmet change starts in
+first person. Both directions play the third-person helmet sounds, retimed to
+the first-person hands.
 
-The hands use the equipped helmet's third-person grip for both directions.
-The wrists follow the fitted contact points as the shell turns, and the fingers
-keep the preset's curl during the two-handed lift. Installed Helmet Studio
-grips, carried alignment and item material swaps also apply in first person.
-A helmet with only a carried-model fit uses the Constellation hand pose.
+Playback runs directly through OSF Animation's native first-person scenes
+(`suitprotocol.helmet_1p_equip` and `suitprotocol.helmet_1p_remove`) with live
+in-memory `OSF_RegisterClipPoseV1` grip adjustment—no placeholder slot files and
+no runtime disk writes. The hands use the equipped helmet's third-person grip
+for both directions. The wrists stay locked to the grounded contact points in
+carried-helmet space as the shell turns, and the fingers keep the preset's curl
+throughout the two-handed lift. Installed Helmet Studio grips, carried
+alignment, item material swaps, and automatic runtime sizing/centering for
+unmatched helmets also apply in first person.
 
 ## Manual mode
 
@@ -187,15 +196,14 @@ Scene IDs and vanilla actor-value IDs are built in.
 See [model alignment](docs/HELMET_MODEL_ALIGNMENT.md) for coverage and limitations.
 
 The current [hip placement candidate](docs/archive/HELMET_HIP_PLACEMENT.md) tucks the
-helmet against the rear-right belt with slight suit overlap. Pickup and release
-meet the same resting pose, and release transfers the actual visible prop pose
-before a small settle. Fresh visual acceptance of this placement and motion
-is pending.
+helmet against the rear-right belt with slight suit overlap. Inherited hip placements
+automatically add a small rear-right clearance nudge for shells wider or deeper than
+Constellation; explicit per-form entries in `profiles.json` are left untouched. Pickup
+and release meet the same resting pose, and release transfers the actual visible prop
+pose before a small settle. Fresh visual acceptance of this placement and motion is pending.
 
-Live `profiles.json` reload while fitting helmets is available only in
-test-hook builds; release builds read profiles once at startup. Matched helmet clones retain the equipped
-variant's materials. Distinct unmeasured female meshes, approximate/custom model
-fitting, broader OMOD skin coverage and flashlight intent remain future work. See [female helmet validation](docs/archive/FEMALE_HELMET_VALIDATION.md)
+Profiles are read once at startup. Matched helmet clones retain the equipped
+variant's materials. Broader OMOD skin coverage remains future work; distinct unmeasured female meshes now fall back to the armor's male preset with female clearance, and unmatched custom models receive automatic centroid centering and parametric grip sizing. See [female helmet validation](docs/archive/FEMALE_HELMET_VALIDATION.md)
 for the model-selection and stowed-visibility follow-up. Converted animation and
 sound credits are in `THIRD_PARTY.md`.
 
