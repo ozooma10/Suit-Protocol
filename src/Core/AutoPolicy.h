@@ -40,6 +40,7 @@ namespace SuitProtocol
         // Player's active Auto-mode manual toggle override, mirrored to followers
         // in the same area whenever the follower is in safe air.
         std::optional<TargetState> mirroredOverride;
+        BehaviorMode mode{ BehaviorMode::Automatic };
     };
 
     // Pure Automatic-mode policy shared identically by the player and companions.

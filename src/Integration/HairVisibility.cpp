@@ -166,21 +166,24 @@ namespace SuitProtocol
             m_readModels = false;
         }
         if (!m_root) return;
-        if (!m_readModels) {
-            ReadHairModels(npc);
-            m_objects.clear(); // Retry matching if head-part data arrived late.
-        }
-
         {
             FrameProfiler::Scope scope{ PerfZone::HairLookup };
             static const RE::BSFixedString faceName{ "BSFaceGenNiNodeSkinned" };
             // Appearance edits may replace facegen under the same actor root.
-            if (m_face && !Util::IsInSubtree(m_face.get(), m_root.get())) m_face.reset();
+            if (m_face && !Util::IsInSubtree(m_face.get(), m_root.get())) {
+                m_face.reset();
+                m_readModels = false;
+            }
             if (!m_face) m_face.reset(m_root->GetObjectByName(faceName));
+        }
+        if (!m_readModels && m_face && npc) {
+            ReadHairModels(npc);
+            m_objects.clear(); // Rematch existing geometry if NPC data arrived late.
         }
         {
             FrameProfiler::Scope scope{ PerfZone::HairSnapshot };
-            if (!m_face) return;
+            // A missing face is an empty snapshot. Release detached targets
+            // and keep advancing the fade so a restore cue can reach idle.
             Util::CollectObjects(m_face.get(), m_snapshot);
         }
         const bool sameSnapshot = m_snapshot.size() == m_objects.size() &&

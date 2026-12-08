@@ -270,10 +270,11 @@ namespace SuitProtocol
             const auto keys = ForeignKeys(geometry);
             if (!keys || !EnsureModel()) continue;
             auto found = std::ranges::find(m_entries, object, &Entry::object);
-            if (found == m_entries.end()) found = m_entries.insert(found, Entry{ .object = object, .originalKeys = *keys });
-            found->geometry = geometry;
+            if (found == m_entries.end()) found = m_entries.insert(found, Entry{ .object = object, .binding = { .originalKeys = *keys } });
             const auto owner = OwnerModel(object.get());
-            const auto targetOwner = owner != kInvalid ? owner : static_cast<std::uint32_t>(found->originalKeys);
+            const auto currentModel = static_cast<std::uint32_t>(*keys);
+            const auto targetOwner = owner != kInvalid ? owner :
+                (currentModel == m_model ? static_cast<std::uint32_t>(found->binding.originalKeys) : currentModel);
             if (targetOwner != mirroredOwner) {
                 MirrorOwner(targetOwner);
                 mirroredOwner = targetOwner;
@@ -303,22 +304,19 @@ namespace SuitProtocol
                 opacityUpdated = true;
             }
             if (m_modelDirty) SyncModelState();
-            if (static_cast<std::uint32_t>(*keys) != m_model) {
-                // Not ours (first bind, or the engine re-keyed it): remember its Model.
-                found->originalKeys = *keys;
-                SetForeignKeys(geometry, (*keys & 0xFFFFFFFF00000000ULL) | m_model);
+            const auto setKeys = [&](std::uint64_t updated) {
+                SetForeignKeys(geometry, updated);
                 const auto after = ForeignKeys(geometry);
-                const bool bound = after && static_cast<std::uint32_t>(*after) == m_model;
-                const bool registered = bound && Reregister(geometry);
-                if (!m_reportedBind || !registered) {
-                    REX::INFO("[GeometryFade] '{}' geometry {:08X} keys {:016X} -> {:016X} ({})", object->name.c_str(), geometry, *keys,
-                        after.value_or(0),
-                        registered ? "bound and re-registered" : bound ? "bound, NOT re-registered" : "REJECTED");
+                return after && static_cast<std::uint32_t>(*after) == m_model;
+            };
+            if (found->binding.Apply(geometry, *keys, m_model, setKeys, [&] { return Reregister(geometry); })) {
+                if (!m_reportedBind) {
+                    REX::INFO("[GeometryFade] '{}' geometry {:08X} bound and re-registered to Model {:08X}",
+                        object->name.c_str(), geometry, m_model);
                     m_reportedBind = true;
                 }
-                if (!registered) continue;
+                ++applied;
             }
-            ++applied;
         }
         return applied;
     }
@@ -327,11 +325,11 @@ namespace SuitProtocol
     {
         for (const auto& entry : m_entries) {
             std::uint32_t geometry{};
-            if (m_model == kInvalid || !GeometryHandle(entry.object.get(), geometry) || geometry != entry.geometry) continue;
+            if (m_model == kInvalid || !GeometryHandle(entry.object.get(), geometry) || geometry != entry.binding.geometry) continue;
             const auto keys = ForeignKeys(geometry);
             if (!keys || static_cast<std::uint32_t>(*keys) != m_model) continue; // The engine already owns these keys.
             const auto owner = OwnerModel(entry.object.get());
-            const auto target = owner != kInvalid ? owner : static_cast<std::uint32_t>(entry.originalKeys);
+            const auto target = owner != kInvalid ? owner : static_cast<std::uint32_t>(entry.binding.originalKeys);
             SetForeignKeys(geometry, (*keys & 0xFFFFFFFF00000000ULL) | target);
             const bool registered = Reregister(geometry);
             REX::INFO("[GeometryFade] '{}' geometry {:08X} restored to Model {:08X}{}{}",

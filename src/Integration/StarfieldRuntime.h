@@ -96,6 +96,8 @@ namespace SuitProtocol
             m_equippedHelmetInstance.reset();
             m_equippedProfile = nullptr;
             m_equippedModelFit.reset();
+            m_waitingForModelFit = false;
+            m_stowFitChanged = false;
             m_equippedModelFitDisabled = false;
             m_frameRoot.reset();
             m_policyCadence.Invalidate();
@@ -135,7 +137,7 @@ namespace SuitProtocol
 
         // First-person helmet face-fade and audio lifecycle.
         void TickFirstPersonFade(bool loading);
-        void ResetFirstPersonForLoad();
+        void ResetFirstPersonForLoad(bool retiredWorld = false);
 
         // Stowed helmet proxy.
         void SetStowedHelmetVisible(bool visible) override;
@@ -163,7 +165,7 @@ namespace SuitProtocol
             Stashed
         };
         enum class StowHandoffPhase { Inactive, Pending, Active };
-        enum class FirstPersonFadeMode { None, FadeIn, FadeOut };
+        enum class FirstPersonFadeMode { None, FadeIn, FadeOut, AwaitingCleanup };
 
         OSF::API::IOSFSceneAPI* SceneAPI(); // Null until OSF Animation is ready.
         const OSF::API::OSFEngineAPI* EngineAPI() const;
@@ -236,6 +238,9 @@ namespace SuitProtocol
         mutable bool m_equippedSuitContainer{};
         mutable bool m_equippedIntegratedSuit{}; // The worn spacesuit body is also the helmet.
         mutable std::optional<const HelmetModelFit*> m_equippedModelFit;
+        mutable bool m_waitingForModelFit{};
+        mutable bool m_stowFitChanged{};
+        mutable std::uint64_t m_completedFits{};
         mutable HelmetModelFit m_authoredModelFit{};
         mutable std::uint64_t m_fitRevision{};
         mutable bool m_equippedModelFitDisabled{};

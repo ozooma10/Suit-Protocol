@@ -106,6 +106,17 @@ namespace SuitProtocol
     bool RuntimeService::InitializeOnFrame()
     {
         std::scoped_lock lock{ m_protocolLock };
+        // The first reconciliation can touch saved presentation immediately.
+        // Use the Settings snapshot received during startup for that first frame.
+        {
+            std::scoped_lock commands{ m_commandLock };
+            std::erase_if(m_commands, [this](const CommandEnvelope& envelope) {
+                const auto* apply = std::get_if<ApplySettingsCommand>(&envelope.command);
+                if (apply) m_settings = apply->settings;
+                return apply != nullptr;
+            });
+            m_hasCommands.store(!m_commands.empty(), std::memory_order_release);
+        }
         m_runtime = std::make_unique<StarfieldRuntime>(m_settings, m_variation);
         if (!m_runtime->Initialize()) return false;
         m_protocol = std::make_unique<Protocol>(*m_runtime);
@@ -135,7 +146,10 @@ namespace SuitProtocol
         std::scoped_lock lock{ m_commandLock };
         if (m_initFailed) return;
         const auto epoch = m_commandEpoch.load(std::memory_order_acquire);
-        for (auto& envelope : m_commands) {
+        if (!m_commands.empty()) {
+            // A queued toggle or request must see the settings at its position
+            // in the queue, even when another settings event follows it.
+            auto& envelope = m_commands.back();
             if (auto* existing = std::get_if<ApplySettingsCommand>(&envelope.command)) {
                 existing->settings = std::move(settings);
                 envelope.epoch = epoch;
@@ -169,6 +183,7 @@ namespace SuitProtocol
         }
         if (!m_initialized) {
             if (m_initFailed) return;
+            FrameProfiler::Scope initTime{ PerfZone::InitializeRuntime };
             if (!InitializeOnFrame()) {
                 std::scoped_lock lock{ m_commandLock };
                 m_initFailed = true;
@@ -197,13 +212,14 @@ namespace SuitProtocol
         const auto commandEpoch = m_commandEpoch.load(std::memory_order_acquire);
         if (m_worldResetPending.exchange(false, std::memory_order_acq_rel)) ResetWorld();
 
-        const bool automatic = m_settings.mode == BehaviorMode::Automatic;
         bool areaChanged = false;
         if (loading) {
             m_place.MarkFaded();
             m_airlock.Reset();
             m_companionStagger.Reset();
         } else {
+            FrameProfiler::Scope environmentTime{ PerfZone::Environment };
+            Grip::CollectRuntimeFit();
             const auto step = m_place.Observe(m_runtime->ReadPlace(&m_place.Current()), ui.fading, m_needsReconcile);
             areaChanged = step.areaChanged;
 
@@ -223,7 +239,7 @@ namespace SuitProtocol
                     ExecuteReconciliation(ReconcileOrigin::Forced);
                 }
             }
-            m_airlock.Observe(m_place.Current().cell, automatic, nowSeconds);
+            m_airlock.Observe(m_place.Current().cell, m_settings.mode == BehaviorMode::Automatic, nowSeconds);
             if (m_airlock.PollDue(nowSeconds)) PollAirlock(nowSeconds);
         }
 
@@ -233,6 +249,7 @@ namespace SuitProtocol
             DrainCommands(loading, commandEpoch, nowSeconds);
         }
 
+        const bool automatic = m_settings.mode == BehaviorMode::Automatic;
         ActorFrame frame{ *m_runtime, *m_protocol, m_activity, nowSeconds, ui, loading, animationAvailable };
         {
             FrameProfiler::Scope scope{ PerfZone::ProxyMaintenance };
@@ -256,7 +273,7 @@ namespace SuitProtocol
 
         {
             FrameProfiler::Scope scope{ PerfZone::PolicyObservation };
-            if (automatic && !loading && m_runtime->HasEquippedHelmet() &&
+            if (!loading && m_runtime->HasEquippedHelmet() &&
                 !m_runtime->HelmetPresentationExcluded() && m_runtime->VanillaSealed()) {
                 const bool breathable = m_runtime->CanHideHelmet();
                 const bool airlockSealing = m_airlock.Active(nowSeconds);
@@ -265,21 +282,22 @@ namespace SuitProtocol
                     status = m_protocol->GetStatus();
                 }
                 const auto natural = AutoPolicy::NaturalTarget(breathable, airlockSealing);
-                const auto effectiveDesired = (areaChanged || !breathable || airlockSealing) ?
-                    natural : m_autoPolicy.ManualOverride().value_or(natural);
-                const auto busy = frame.ReadBusy(blocker, !IsSealed(effectiveDesired));
+                const auto effectiveDesired = !automatic && breathable ? status.stable :
+                    (areaChanged || !breathable || airlockSealing) ? natural : m_autoPolicy.ManualOverride().value_or(natural);
+                const bool wantsChange = effectiveDesired != status.stable && !status.active;
+                const auto busy = wantsChange ? frame.ReadBusy(blocker, !IsSealed(effectiveDesired)) : BusyReason::None;
                 const auto action = m_autoPolicy.Update({
                     .now = nowSeconds,
                     .breathable = breathable,
                     .airlockSealing = airlockSealing,
                     .busy = busy != BusyReason::None,
                     .areaChanged = areaChanged,
-                    .carriable = m_runtime->EquippedHelmetCarriable(),
+                    .carriable = !wantsChange || m_runtime->EquippedHelmetCarriable(),
                     .animationAvailable = animationAvailable,
                     .current = status.stable,
-                    .animating = status.active.has_value()
+                    .animating = status.active.has_value(),
+                    .mode = m_settings.mode
                 });
-                const bool wantsChange = effectiveDesired != status.stable && !status.active;
                 LogBusy(wantsChange ? busy : BusyReason::None, wantsChange);
                 if (action != AutoAction::None) {
                     REX::INFO("[Automatic] action -> {} (breathable={} airlock={} areaChanged={})",
@@ -304,11 +322,15 @@ namespace SuitProtocol
             m_runtime->TickFirstPersonFade(loading);
         }
 
-        if (!loading) m_companionStagger.Observe(nowSeconds, frame.Cell(), status, automatic);
-        TickCompanion(nowSeconds, ui, loading, animationAvailable, status);
+        {
+            FrameProfiler::Scope scope{ PerfZone::CompanionTick };
+            if (!loading) m_companionStagger.Observe(nowSeconds, frame.Cell(), status, automatic);
+            TickCompanion(nowSeconds, ui, loading, animationAvailable, status);
+        }
 
         if (profiler.EndFrame() >= profiler.SpikeThresholdMs()) REX::INFO("[Perf] slow frame: {}", profiler.FormatLastFrame());
         if (std::exchange(m_perfResetPending, false)) {
+            for (const auto& line : profiler.SummaryLines()) REX::INFO("[Perf] {}", line);
             profiler.Reset();
             REX::INFO("[Perf] counters reset at frame boundary");
         }
@@ -402,12 +424,14 @@ namespace SuitProtocol
 
     void RuntimeService::Handle(const Request& value, const CommandContext&)
     {
-        if (value.kind == RequestKind::Manual && m_settings.mode == BehaviorMode::Automatic) {
+        if (value.kind == RequestKind::Manual) {
+            if (!IsSealed(value.target)) m_runtime->RefreshHelmetPresentation();
             if (!IsSealed(value.target) && !m_runtime->CanHideHelmet()) {
+                REX::INFO("[Command] manual removal requires confirmed safe air");
                 m_runtime->Notify("EXTERNAL ENVIRONMENT UNSAFE");
                 return;
             }
-            m_autoPolicy.SetManualOverride(value.target);
+            if (m_settings.mode == BehaviorMode::Automatic) m_autoPolicy.SetManualOverride(value.target);
         }
         m_protocol->Submit(value);
         if (value.kind == RequestKind::Manual && m_settings.mode == BehaviorMode::Manual && m_settings.companionEnabled)
@@ -518,7 +542,7 @@ namespace SuitProtocol
             break;
         case Action::HelmetDiagnostics: m_runtime->LogHelmetDiagnostics(); break;
         case Action::ProtocolDiagnostics: LogProtocolDiagnostics(); break;
-        case Action::PerfDiagnostics: LogPerfDiagnostics(); break;
+        case Action::PerfDiagnostics: m_perfResetPending = true; break;
         case Action::CompanionDiagnostics: {
             const auto* members = m_followers.Members(context.nowSeconds);
             const auto logMember = [&](std::uint32_t id, FollowerState state) {
@@ -554,6 +578,7 @@ namespace SuitProtocol
 
     void RuntimeService::PollAirlock(double nowSeconds)
     {
+        FrameProfiler::Scope scope{ PerfZone::AirlockPoll };
         const auto ids = m_companions.empty() ? std::vector<std::uint32_t>{} : CompanionIDs();
         const auto sample = AirlockAccess::Read(m_airlock.Cell(), 0, m_airlock.Volume(), ids);
         const bool wasActive = m_airlock.Active(nowSeconds);
@@ -568,7 +593,7 @@ namespace SuitProtocol
 
     void RuntimeService::HandleActivation(const ActivationCommand& command, double nowSeconds)
     {
-        if (m_settings.mode != BehaviorMode::Automatic || !m_runtime->InSafeAirlockInterior()) return;
+        if (m_settings.mode != BehaviorMode::Automatic || m_airlock.Active(nowSeconds) || !m_runtime->InSafeAirlockInterior()) return;
         auto* reference = RE::TESForm::LookupByID<RE::TESObjectREFR>(command.formID);
         auto* player = RE::PlayerCharacter::GetSingleton();
         const auto base = reference ? reference->GetBaseObject() : nullptr;
@@ -662,6 +687,7 @@ namespace SuitProtocol
             }
         }
         if (nowSeconds >= m_nextNativeFollowerAt) {
+            FrameProfiler::Scope scope{ PerfZone::FollowerRead };
             FrameProfiler::Get().CountFollowerRead();
             FollowerMembers confirmed;
             auto native = FollowerRoster::Read(confirmed);
@@ -768,6 +794,7 @@ namespace SuitProtocol
 
     void RuntimeService::ExecuteReconciliation(ReconcileOrigin origin)
     {
+        FrameProfiler::Scope scope{ PerfZone::Reconciliation };
         m_runtime->InvalidateEquippedHelmet();
         m_runtime->RefreshHelmetPresentation();
         REX::INFO("[Command] {}", origin == ReconcileOrigin::Load ? "LoadReconciliation" : "ForceReconciliation");
@@ -806,6 +833,7 @@ namespace SuitProtocol
         try {
             std::scoped_lock lock{ self.m_protocolLock };
             if (self.m_worldResetPending.load(std::memory_order_acquire) || !HasPlayerWorld()) return;
+            FrameProfiler::Scope scope{ PerfZone::SceneEvent };
             if (self.m_protocol && !self.m_needsReconcile && self.m_runtime->HandleHelmetSceneEvent(*event, self.m_needsReconcile)) {
                 if (event->eventType == OSF::API::SceneEventType::kCue) self.m_protocol->OnCue(event->sceneHandle, event->cue ? event->cue : "");
                 else if (event->eventType == OSF::API::SceneEventType::kSceneEnd) {
@@ -852,12 +880,6 @@ namespace SuitProtocol
             blocker ? "BLOCKED" : "AVAILABLE", blocker ? EnumName(*blocker, kInterruptReasonNames) : "NONE",
             m_runtime->IsLoading(), m_runtime->AnimationAvailable(), m_activity.InCombat(), m_activity.HoldUntil(),
             m_runtime->EquippedHelmetCarriable(), m_runtime->EquippedHelmetFitted(), m_place.Current().cell);
-    }
-
-    void RuntimeService::LogPerfDiagnostics()
-    {
-        for (const auto& line : FrameProfiler::Get().SummaryLines()) REX::INFO("[Perf] {}", line);
-        m_perfResetPending = true;
     }
 
     RE::BSEventNotifyControl RuntimeService::ProcessEvent(const RE::TESLoadGameEvent&, RE::BSTEventSource<RE::TESLoadGameEvent>*)

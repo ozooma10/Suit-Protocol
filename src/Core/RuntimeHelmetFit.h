@@ -6,6 +6,7 @@
 #include <array>
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -39,6 +40,9 @@ namespace SuitProtocol::Grip
         std::uint32_t rigidVertices{};
     };
 
+    using GroundPartVertices = std::vector<std::vector<std::array<float, 3>>>;
+    using GeometricHelmetFitJob = std::move_only_function<std::optional<RuntimeFitResult>()>;
+
     // Parse a skinned Starfield NIF (v20.2.0.7, bsVersion 170..180) and return every
     // BSGeometry block carrying BSSkin::Instance / BSSkin::BoneData bone transforms.
     std::vector<WornGeometryPart> ParseWornNifGeometry(std::span<const std::uint8_t> nif);
@@ -61,6 +65,15 @@ namespace SuitProtocol::Grip
         std::span<const std::vector<std::array<float, 3>>> groundPartVertices,
         std::span<const std::string> wornNifPaths,
         const MeshBytesLoader& loadResource);
+
+    // Resolve resources and try indexed correspondence on the calling thread.
+    // A nonempty job owns the decoded worn candidates and shares immutable
+    // ground vertices. It can run on a worker after the VFS loader is gone.
+    std::optional<RuntimeFitResult> PrepareRuntimeHelmetFit(
+        std::shared_ptr<const GroundPartVertices> ground,
+        std::span<const std::string> wornPaths,
+        const MeshBytesLoader& loadResource,
+        GeometricHelmetFitJob& geometric);
 
     // Solve the rigid correction D = inv(H_constellation) * H_helmet aligning a helmet's
     // ground NIF onto its worn C_Head-skinned NIF directly from VFS bytes.

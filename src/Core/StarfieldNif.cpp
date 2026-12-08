@@ -152,7 +152,7 @@ namespace SuitProtocol::Grip::Detail
         const auto weightsPerVertex = in.Get<std::uint32_t>();
         const auto numVerts = in.Get<std::uint32_t>();
         if (!in.ok || !std::isfinite(maxBorder) || maxBorder <= 0.0F || maxBorder > 100.0F ||
-            numVerts == 0 || numVerts > 2'000'000U)
+            numVerts == 0 || numVerts > kMaxFitVertices)
             return std::nullopt;
         const auto vertBytes = std::uint64_t(numVerts) * 6ULL;
         if (vertBytes > in.rest.size()) return std::nullopt;

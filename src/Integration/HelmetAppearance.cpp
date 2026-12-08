@@ -1,4 +1,5 @@
 #include "Integration/HelmetAppearance.h"
+#include "Util/FrameProfiler.h"
 
 namespace SuitProtocol
 {
@@ -12,6 +13,7 @@ namespace SuitProtocol
         using Apply = void (*)(RE::NiAVObject*, RE::TESModel*, std::uintptr_t, RE::TBO_InstanceData*);
         static const REL::Relocation<Apply> apply{ REL::ID(41678) };
         if (!clone || !armor) return false;
+        FrameProfiler::Scope scope{ PerfZone::MaterialSwap };
         apply(clone, &armor->worldModels[0], 0, instance);
         REX::INFO("[HelmetAppearance] applied helmet {:08X} material swaps to '{}'", armor->formID, clone->name.c_str());
         return true;

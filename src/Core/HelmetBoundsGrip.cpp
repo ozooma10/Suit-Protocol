@@ -277,6 +277,12 @@ namespace SuitProtocol::Grip
     {
         std::vector<std::vector<std::array<float, 3>>> out;
         if (parts.empty() || !loadMesh) return out;
+        std::uint64_t declaredVertices{};
+        for (const auto& part : parts) {
+            if (!part.lod0MeshPath.empty()) declaredVertices += part.lod0Vertices;
+            if (declaredVertices > Detail::kMaxFitVertices) return {};
+        }
+        auto remaining = Detail::kMaxFitVertices;
         out.resize(parts.size());
         for (std::size_t pi = 0; pi < parts.size(); ++pi) {
             const auto& part = parts[pi];
@@ -285,6 +291,10 @@ namespace SuitProtocol::Grip
             if (bytes.empty()) continue;
             const auto buf = Detail::ParseMeshHeader(bytes);
             if (!buf) continue;
+            // External meshes can disagree with the NIF. Fall back to the
+            // model bounds as a whole instead of estimating from a partial shell.
+            if (buf->count > remaining) return {};
+            remaining -= buf->count;
             RigidTransform xf{ part.rotation, part.translation, part.scale };
             if (!IsValidTransform(xf)) continue;
             xf.s *= buf->scale;

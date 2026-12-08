@@ -11,7 +11,13 @@ namespace SuitProtocol
         // the handle that identifies them. OnCue/OnSceneEnd defer those.
         m_deferredSceneEvents.clear();
         m_sceneStartInProgress = true;
-        const auto handle = transition ? m_runtime.StartTransition(*transition) : m_runtime.StartHelmetHold();
+        std::int32_t handle{};
+        try {
+            handle = transition ? m_runtime.StartTransition(*transition) : m_runtime.StartHelmetHold();
+        } catch (...) {
+            // Treat a failed runtime call like a rejected start, including any
+            // cues it already emitted. Start() applies the existing fallback.
+        }
         m_sceneStartInProgress = false;
         if (!handle) m_deferredSceneEvents.clear();
         return handle;
@@ -61,9 +67,14 @@ namespace SuitProtocol
 
         if (!m_active) {
             if (request.target == m_stable) {
+                if (m_pending && m_pending->fromHelmetHold) m_runtime.SetStowedHelmetVisible(true);
                 m_desired = request.target;
                 m_pending.reset();
             } else {
+                if (m_pending) {
+                    request.fromHelmetHold |= m_pending->fromHelmetHold;
+                    if (m_pending->kind == RequestKind::Manual) request.kind = RequestKind::Manual;
+                }
                 m_desired = request.target;
                 m_pending = std::move(request);
             }
@@ -190,6 +201,7 @@ namespace SuitProtocol
                 Finish(request.target);
             } else {
                 m_desired = m_stable;
+                if (request.fromHelmetHold) m_runtime.SetStowedHelmetVisible(true);
                 m_runtime.Notify("HELMET ANIMATION UNAVAILABLE");
             }
             return;

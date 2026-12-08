@@ -2,12 +2,14 @@
 #include "Core/GripMotion.h"
 #include "Core/HelmetBoundsGrip.h"
 #include "Core/RuntimeHelmetFit.h"
+#include "Core/DeferredHelmetFit.h"
 #include "Core/ModelPath.h"
 #include "Integration/OSFClipPose.h"
 #include "Integration/HelmetModelSelection.h"
 #include "Integration/PluginPaths.h"
 #include "RE/B/BSResourceNiBinaryStream.h"
 #include "RuntimeService.h"
+#include "Util/FrameProfiler.h"
 #include <atomic>
 #include <bit>
 #include <numbers>
@@ -50,13 +52,21 @@ namespace SuitProtocol::Grip
         {
             std::string ground;
             std::vector<GroundGeometryPart> parts;
-            std::vector<std::vector<std::array<float, 3>>> partVertices;
+            std::shared_ptr<const GroundPartVertices> partVertices;
         };
         constexpr std::size_t kMaxGroundAssets = 4;
         std::vector<CachedGroundAsset> g_groundCache;
         std::unordered_set<std::string> g_missingGrounds;
         std::unordered_map<std::string, std::optional<HelmetProfile>> g_profileCache;
         std::unordered_map<std::string, std::optional<HelmetModelFit>> g_runtimeFitCache;
+        // SFSE plugins are process-lifetime. Keep the future alive through DLL
+        // shutdown so the Windows loader lock is never held while joining it.
+        DeferredHelmetFit& FitWorker()
+        {
+            static auto* worker = new DeferredHelmetFit;
+            return *worker;
+        }
+        std::uint64_t g_completedFits{};
         std::unordered_set<std::string> g_loggedAutoSized;
         bool g_ready = false;
         struct StudioState
@@ -212,14 +222,15 @@ namespace SuitProtocol::Grip
                 return &g_groundCache.front();
             }
             if (g_missingGrounds.contains(ground)) return nullptr;
+            FrameProfiler::Scope scope{ PerfZone::GroundGeometryLoad };
             CachedGroundAsset asset{};
             asset.ground = ground;
             const auto nif = ReadResourceBytes("meshes/" + ground);
             if (!nif.empty()) {
                 asset.parts = ParseGroundNifGeometry(nif);
                 if (!asset.parts.empty()) {
-                    asset.partVertices = LoadGroundPartVertices(
-                        asset.parts, [](const std::string& path) { return ReadResourceBytes(path); });
+                    asset.partVertices = std::make_shared<const GroundPartVertices>(LoadGroundPartVertices(
+                        asset.parts, [](const std::string& path) { return ReadResourceBytes(path); }));
                 }
             }
             if (asset.parts.empty()) {
@@ -239,7 +250,7 @@ namespace SuitProtocol::Grip
                 return it->second ? &*it->second : nullptr;
             std::optional<HelmetProfile> result;
             if (const auto* asset = CachedGround(ground)) {
-                result = MeasureHelmetProfileFromVertices(asset->parts, asset->partVertices, fit);
+                result = MeasureHelmetProfileFromVertices(asset->parts, *asset->partVertices, fit);
             }
             if (g_profileCache.size() >= 256) g_profileCache.clear();
             const auto [it, _] = g_profileCache.emplace(key, std::move(result));
@@ -318,6 +329,7 @@ namespace SuitProtocol::Grip
             auto key = GripKey(row);
             auto it = g_motionCache.find(key);
             if (it == g_motionCache.end()) {
+                FrameProfiler::Scope scope{ PerfZone::GripPrepare };
                 auto motion = g_library.Prepare(row.preset, row.edit, row.female);
                 if (g_motionCache.size() >= 96) g_motionCache.clear();
                 it = g_motionCache.emplace(std::move(key), std::move(motion)).first;
@@ -545,8 +557,23 @@ namespace SuitProtocol::Grip
             return {};
         }
     }
-    std::optional<HelmetModelFit> RuntimeHelmetFit(std::string_view ground, std::span<const std::string> wornPaths)
+    std::uint64_t CompletedFits() { return g_completedFits; }
+
+    void CollectRuntimeFit()
     {
+        auto finished = FitWorker().Poll();
+        if (!finished) return;
+        if (finished->error) REX::WARN("[HelmetFit] geometric worker failed for '{}'", finished->key);
+        REX::INFO("[HelmetFit] geometric worker '{}' {:.3f} ms, matched={}", finished->key, finished->workerMs,
+            finished->fit.has_value());
+        if (g_runtimeFitCache.size() >= 256) g_runtimeFitCache.clear();
+        g_runtimeFitCache.emplace(std::move(finished->key), finished->fit ? std::optional{finished->fit->fit} : std::nullopt);
+        ++g_completedFits;
+    }
+
+    std::optional<HelmetModelFit> RuntimeHelmetFit(std::string_view ground, std::span<const std::string> wornPaths, bool& pending)
+    {
+        pending = false;
         const auto normGround = NormalizeModelPath(ground);
         if (!IsValidMeshPath(normGround) || IsSuitContainerModel(normGround)) return {};
         std::vector<std::string> normWorn;
@@ -565,11 +592,17 @@ namespace SuitProtocol::Grip
             key += w;
         }
         if (const auto it = g_runtimeFitCache.find(key); it != g_runtimeFitCache.end()) return it->second;
+        if (FitWorker().Busy()) {
+            pending = true;
+            return {};
+        }
 
         std::optional<HelmetModelFit> result;
         if (const auto* asset = CachedGround(normGround)) {
-            if (auto solved = SolveRuntimeHelmetFitFromVertices(asset->partVertices, normWorn,
-                    [](const std::string& path) { return ReadResourceBytes(path); })) {
+            FrameProfiler::Scope scope{ PerfZone::RuntimeFitSolve };
+            GeometricHelmetFitJob geometric;
+            if (auto solved = PrepareRuntimeHelmetFit(asset->partVertices, normWorn,
+                    [](const std::string& path) { return ReadResourceBytes(path); }, geometric)) {
                 const auto& r = solved->fit.rotation;
                 const double cosA = std::clamp((double(r[0]) + r[4] + r[8] - 1.0) * 0.5, -1.0, 1.0);
                 const double deg = std::acos(cosA) * (180.0 / std::numbers::pi);
@@ -579,6 +612,13 @@ namespace SuitProtocol::Grip
                     solved->fit.translation[0] * 1000.0F, solved->fit.translation[1] * 1000.0F,
                     solved->fit.translation[2] * 1000.0F, deg);
                 result = solved->fit;
+            } else if (geometric) {
+                try {
+                    pending = FitWorker().Start(key, std::move(geometric));
+                    if (pending) return {};
+                } catch (const std::system_error& e) {
+                    REX::WARN("[HelmetFit] could not start geometric fit for '{}': {}", key, e.what());
+                }
             }
         }
         if (g_runtimeFitCache.size() >= 256) g_runtimeFitCache.clear();

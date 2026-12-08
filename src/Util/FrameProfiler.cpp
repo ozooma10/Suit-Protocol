@@ -9,10 +9,11 @@ namespace SuitProtocol
     namespace
     {
         constexpr std::array kZoneNames{ "drainCommands", "proxyMaintenance", "availabilityCheck",
-            "policyObservation", "protocolTick", "hairMaintenance", "proxyClone", "proxyTargetLookup", "proxyAttach",
+            "policyObservation", "protocolTick", "hairMaintenance", "environment", "companionTick", "proxyClone", "proxyTargetLookup", "proxyAttach",
             "proxyDetach", "sceneStart", "sceneStop", "hairLookup", "hairSnapshot", "hairMatch", "hairUpdate",
             "proxyCloneNative", "proxyAttachNative", "proxyDetachNative", "helmetInventoryScan", "proxyTransformUpdate",
-            "ownedRigSync"
+            "ownedRigSync", "initializeRuntime", "airlockPoll", "followerRead", "sceneEvent", "reconciliation",
+            "groundGeometryLoad", "runtimeFitSolve", "gripPrepare", "materialSwap", "firstPersonFade"
         };
         static_assert(kZoneNames.size() == static_cast<std::size_t>(PerfZone::Count));
 
@@ -45,6 +46,7 @@ namespace SuitProtocol
         m_lastFrameTotalMs = totalMs;
         m_lastFrameZoneMs = m_frameZoneMs;
         ++m_frames;
+        ++m_tickHistogram[std::lower_bound(kTickBoundsMs.begin(), kTickBoundsMs.end(), totalMs) - kTickBoundsMs.begin()];
         m_totalFrameMs += totalMs;
         if (totalMs >= m_spikeThresholdMs) ++m_spikes;
         if (totalMs > m_worstFrameTotalMs) {
@@ -52,6 +54,18 @@ namespace SuitProtocol
             m_worstFrameZoneMs = m_frameZoneMs;
         }
         return totalMs;
+    }
+
+    double FrameProfiler::PercentileUpperMs(unsigned percentile) const
+    {
+        if (!m_frames) return 0.;
+        percentile = std::clamp(percentile, 1U, 100U);
+        auto rank = (m_frames / 100) * percentile + ((m_frames % 100) * percentile + 99) / 100;
+        for (std::size_t i = 0; i < kTickBoundsMs.size(); ++i) {
+            if (rank <= m_tickHistogram[i]) return kTickBoundsMs[i];
+            rank -= m_tickHistogram[i];
+        }
+        return m_worstFrameTotalMs;
     }
 
     void FrameProfiler::Record(PerfZone zone, double milliseconds)
@@ -84,6 +98,8 @@ namespace SuitProtocol
         lines.push_back(std::format("frames {}, mod time total {:.3f} ms, avg {:.4f} ms, spikes(>={:.3f} ms) {}", m_frames,
             m_totalFrameMs, m_totalFrameMs / static_cast<double>(m_frames), m_spikeThresholdMs, m_spikes));
         lines.push_back("worst frame: " + FormatFrame(m_worstFrameZoneMs, m_worstFrameTotalMs));
+        lines.push_back(std::format("tick distribution: p50<={:.4f} ms, p95<={:.4f} ms, p99<={:.4f} ms",
+            PercentileUpperMs(50), PercentileUpperMs(95), PercentileUpperMs(99)));
         lines.push_back(std::format("helmet policy reads {}, follower roster reads {}, follower change notifications {}",
             m_helmetPolicyReads, m_followerReads, m_followerEvents));
         for (std::size_t index = 0; index < m_zones.size(); ++index) {

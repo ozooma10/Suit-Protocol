@@ -1,7 +1,9 @@
 #include "Core/GripMotion.h"
 #include "Core/CarriedAlignment.h"
 #include "Core/HelmetBoundsGrip.h"
-#include "Core/RuntimeHelmetFit.h"
+#include "Core/StarfieldNif.h"
+#include "RuntimeFitFixture.h"
+#include "FirstPersonPoseFixture.h"
 #include <cmath>
 #include <cstring>
 #include <fstream>
@@ -12,37 +14,10 @@
 using namespace SuitProtocol::Grip;
 namespace
 {
-    std::array<float, 16> IdentityAt(float x, float y, float z)
-    {
-        std::array<float, 16> m{};
-        m[0] = m[5] = m[10] = m[15] = 1.0F;
-        m[12] = x;
-        m[13] = y;
-        m[14] = z;
-        return m;
-    }
+    using SuitProtocol::Grip::Test::IdentityAt;
+    using SuitProtocol::Grip::Test::MakeFirstPersonPose;
     void CheckFirstPersonLive(const Json& library)
     {
-        // Synthetic reachable two-arm 1P hierarchy in C_Chest space:
-        // L/R clavicles, upper arms (27 cm), forearms (25 cm), wrists, 20 fingers, and carried shell ~32 cm ahead.
-        auto makeBasePose = [](double t) {
-            std::array<std::array<float, 16>, kFirstPersonBones> mats{};
-            mats[0] = IdentityAt(-0.15F, 0.0F, 0.0F);
-            mats[1] = IdentityAt(0.15F, 0.0F, 0.0F);
-            // Left arm chain (bent elbow so shoulder->wrist ~ 0.34 m < 0.52 m reach)
-            mats[2] = IdentityAt(-0.04F, 0.0F, 0.0F);
-            mats[3] = IdentityAt(0.0F, 0.20F, -0.18F);
-            mats[4] = IdentityAt(0.0F, 0.14F, 0.21F);
-            // Right arm chain
-            mats[5] = IdentityAt(0.04F, 0.0F, 0.0F);
-            mats[6] = IdentityAt(0.0F, 0.20F, -0.18F);
-            mats[7] = IdentityAt(0.0F, 0.14F, 0.21F);
-            // 20 fingers
-            for (size_t j = 8; j < 28; ++j) mats[j] = IdentityAt(0.0F, 0.03F, 0.0F);
-            // R_AnimObject1 (carried helmet moves smoothly along reachable arc in front of chest)
-            mats[28] = IdentityAt(-0.19F, float(-0.02 + 0.03 * std::sin(t)), float(0.03 * std::cos(t)));
-            return mats;
-        };
         auto checkUnit = [](const std::array<float, 16>& m, const char* label) {
             for (int c = 0; c < 3; ++c) {
                 const double n = double(m[c * 4]) * m[c * 4] + double(m[c * 4 + 1]) * m[c * 4 + 1] + double(m[c * 4 + 2]) * m[c * 4 + 2];
@@ -60,7 +35,7 @@ namespace
                     const int firmLast = equip ? 38 : 58;
                     std::optional<std::array<float, 16>> firmShell;
                     for (int f = 0; f < nFrames; f += 3) {
-                        auto mats = makeBasePose(double(f) * 0.05);
+                        auto mats = MakeFirstPersonPose(double(f) * 0.05);
                         std::array<float*, kFirstPersonBones> ptrs{};
                         for (size_t k = 0; k < kFirstPersonBones; ++k) ptrs[k] = mats[k].data();
                         grip->ApplyFirstPerson((float(f) + 0.25F) / 30.0F, equip, ptrs.data(), kFirstPersonBones);
@@ -75,7 +50,7 @@ namespace
                         }
                     }
                     // Out-of-range times must leave every bone untouched.
-                    auto untouched = makeBasePose(0.0);
+                    auto untouched = MakeFirstPersonPose(0.0);
                     auto checkOut = untouched;
                     std::array<float*, kFirstPersonBones> ptrs{};
                     for (size_t k = 0; k < kFirstPersonBones; ++k) ptrs[k] = checkOut[k].data();
@@ -89,7 +64,7 @@ namespace
             auto standard = Prepare(library, "constellation-v1", {});
             auto changed = Prepare(library, "constellation-v1", edit);
             const float sampleSec = equip ? 20.0F / 30.0F : 35.0F / 30.0F;
-            auto mStd = makeBasePose(1.0), mEdit = makeBasePose(1.0);
+            auto mStd = MakeFirstPersonPose(1.0), mEdit = MakeFirstPersonPose(1.0);
             std::array<float*, kFirstPersonBones> pStd{}, pEdit{};
             for (size_t k = 0; k < kFirstPersonBones; ++k) { pStd[k] = mStd[k].data(); pEdit[k] = mEdit[k].data(); }
             standard->ApplyFirstPerson(sampleSec, equip, pStd.data(), kFirstPersonBones);
@@ -99,7 +74,7 @@ namespace
         // Pre-F49 visorReach must affect 1P arm rotations on presets that author visorReach.
         auto reachMotion = Prepare(library, "constellation-v1", {});
         if (reachMotion->visorReachFirstPersonDeltas.empty()) throw std::runtime_error("missing 1P visorReach deltas");
-        auto before = makeBasePose(0.0), after = before;
+        auto before = MakeFirstPersonPose(0.0), after = before;
         std::array<float*, kFirstPersonBones> ptrs{};
         for (size_t k = 0; k < kFirstPersonBones; ++k) ptrs[k] = after[k].data();
         reachMotion->ApplyFirstPerson(3.5F / 30.0F, false, ptrs.data(), kFirstPersonBones);
@@ -126,7 +101,7 @@ namespace
                 for (const auto& [name, preset] : library.at("presets").items()) {
                     auto grip = Prepare(library, name, {}, female);
                     for (int f = 1; f < nFrames; ++f) {
-                        auto mA = makeBasePose(0.0), mB = mA;
+                        auto mA = MakeFirstPersonPose(0.0), mB = mA;
                         std::array<float*, kFirstPersonBones> pA{}, pB{};
                         for (size_t k = 0; k < kFirstPersonBones; ++k) { pA[k] = mA[k].data(); pB[k] = mB[k].data(); }
                         grip->ApplyFirstPerson((float(f) - 0.0001F) / 30.0F, equip, pA.data(), kFirstPersonBones);
@@ -367,201 +342,51 @@ namespace
         if (!ParseWornNifGeometry(junk).empty() || ReadSkinnedMeshBone(junk, 0).has_value())
             throw std::runtime_error("runtime helmet fit accepted corrupt binary data");
 
-        auto appendU8 = [](std::vector<std::uint8_t>& b, std::uint8_t v) { b.push_back(v); };
-        auto appendU16 = [](std::vector<std::uint8_t>& b, std::uint16_t v) {
-            const auto off = b.size(); b.resize(off + 2); std::memcpy(b.data() + off, &v, 2);
-        };
-        auto appendU32 = [](std::vector<std::uint8_t>& b, std::uint32_t v) {
-            const auto off = b.size(); b.resize(off + 4); std::memcpy(b.data() + off, &v, 4);
-        };
-        auto appendI32 = [](std::vector<std::uint8_t>& b, std::int32_t v) {
-            const auto off = b.size(); b.resize(off + 4); std::memcpy(b.data() + off, &v, 4);
-        };
-        auto appendF32 = [](std::vector<std::uint8_t>& b, float v) {
-            const auto off = b.size(); b.resize(off + 4); std::memcpy(b.data() + off, &v, 4);
-        };
-        auto appendStr32 = [&](std::vector<std::uint8_t>& b, std::string_view s) {
-            appendU32(b, static_cast<std::uint32_t>(s.size()));
-            b.insert(b.end(), s.begin(), s.end());
-        };
+        const Test::RuntimeFitFixture fixture;
+        const auto& groundPart = fixture.groundPart;
+        const auto& groundVerts = fixture.groundVerts;
+        const auto& groundRot90 = fixture.groundRot90;
+        const auto loader = std::cref(fixture);
+        // A multipart helmet must respect one decode budget even when each
+        // individual part is legal. Keep the cheap bounds fallback usable.
+        auto largePart = groundPart;
+        largePart.lod0Vertices = Detail::kMaxFitVertices / 2 + 1;
+        const std::array largeParts{ largePart, largePart };
+        unsigned reads = 0;
+        const auto overBudget = LoadGroundPartVertices(largeParts, [&](const std::string&) {
+            ++reads;
+            return std::vector<std::uint8_t>{};
+        });
+        const auto bounds = MeasureHelmetProfileFromVertices(largeParts, overBudget, nullptr);
+        if (!overBudget.empty() || reads || !bounds || bounds->fromMesh)
+            throw std::runtime_error("oversize multipart NIF did not use the bounds fallback");
+        // Asset tools can leave a stale NIF count. Enforce the same budget on
+        // the real external vertex counts before allocating the second part.
+        auto mesh = fixture(groundPart.lod0MeshPath);
+        std::memcpy(mesh.data() + 16, &largePart.lod0Vertices, sizeof(largePart.lod0Vertices));
+        mesh.resize(20 + std::size_t(largePart.lod0Vertices) * 6);
+        const std::array staleParts{ groundPart, groundPart };
+        if (!LoadGroundPartVertices(staleParts, [&](const std::string&) { return mesh; }).empty())
+            throw std::runtime_error("underspecified multipart NIF exceeded the decoded vertex budget");
 
-        auto buildMesh = [&](const std::vector<std::array<float, 3>>& verts, bool skinned, std::uint16_t boneIdx = 0) {
-            std::vector<std::uint8_t> out;
-            appendU32(out, 2U); // version
-            appendU32(out, 0U); // numIndices
-            const float maxBorder = 1.0F;
-            appendF32(out, maxBorder);
-            appendU32(out, skinned ? 1U : 0U);
-            appendU32(out, static_cast<std::uint32_t>(verts.size()));
-            for (const auto& v : verts) {
-                for (float c : v) {
-                    const auto q = static_cast<std::int16_t>(std::lround(std::clamp(c / maxBorder, -1.0F, 1.0F) * 32767.0F));
-                    const auto off = out.size(); out.resize(off + 2); std::memcpy(out.data() + off, &q, 2);
+        // Indexed strap/stalk vertices alone cannot determine a helmet's
+        // orientation. A diagonal line has a sizeable AABB on every axis.
+        const std::array<std::string, 1> helmetOnly{ "clothes/test/boba.nif" };
+        const auto lineLoader = [&](const std::string& path) {
+            auto bytes = fixture(path);
+            if (path.ends_with(".mesh")) {
+                for (std::size_t i = 0; i < groundVerts.size(); ++i) {
+                    const auto coordinate = static_cast<std::int16_t>(7 * i);
+                    for (unsigned axis = 0; axis < 3; ++axis)
+                        std::memcpy(bytes.data() + 20 + i * 6 + axis * 2, &coordinate, sizeof(coordinate));
                 }
             }
-            if (skinned) {
-                for (int a = 0; a < 5; ++a) appendU32(out, 0U); // uv1, uv2, colors, normals, tangents
-                appendU32(out, static_cast<std::uint32_t>(verts.size()));
-                for (std::size_t i = 0; i < verts.size(); ++i) {
-                    appendU16(out, boneIdx);
-                    appendU16(out, 65535U);
-                }
-            }
-            return out;
+            return bytes;
         };
+        if (SolveRuntimeHelmetFit(std::span{ &groundPart, 1 }, helmetOnly, lineLoader))
+            throw std::runtime_error("collinear head vertices yielded an ambiguous helmet fit");
 
-        auto buildNif = [&](const std::vector<std::string>& types,
-                            const std::vector<std::uint16_t>& typeIds,
-                            const std::vector<std::vector<std::uint8_t>>& blocks,
-                            const std::vector<std::string>& strings) {
-            std::vector<std::uint8_t> out;
-            constexpr std::string_view kMagic = "Gamebryo File Format, Version 20.2.0.7\n";
-            out.insert(out.end(), kMagic.begin(), kMagic.end());
-            appendU32(out, 0x14020007U);
-            appendU8(out, 1);
-            appendU32(out, 12);
-            appendU32(out, static_cast<std::uint32_t>(blocks.size()));
-            appendU32(out, 172);
-            appendU8(out, 0);
-            appendU32(out, 0);
-            appendU8(out, 0);
-            appendU8(out, 0);
-            appendU16(out, static_cast<std::uint16_t>(types.size()));
-            for (const auto& t : types) appendStr32(out, t);
-            for (const auto tid : typeIds) appendU16(out, tid);
-            for (const auto& blk : blocks) appendU32(out, static_cast<std::uint32_t>(blk.size()));
-            appendU32(out, static_cast<std::uint32_t>(strings.size()));
-            appendU32(out, 64);
-            for (const auto& s : strings) appendStr32(out, s);
-            appendU32(out, 0); // groupCount
-            for (const auto& blk : blocks) out.insert(out.end(), blk.begin(), blk.end());
-            appendU32(out, 1); // rootCount
-            appendU32(out, 0); // root = block 0
-            return out;
-        };
-
-        auto buildWornNif = [&](std::string_view meshFactory, std::uint32_t numVerts,
-                                const std::array<float, 9>& skinR, const std::array<float, 3>& skinT) {
-            std::vector<std::uint8_t> root;
-            appendU32(root, 0); appendU32(root, 0); appendI32(root, -1); appendU32(root, 0);
-            for (int k = 0; k < 3; ++k) appendF32(root, 0.0F);
-            const float eye[9]{ 1,0,0, 0,1,0, 0,0,1 };
-            for (float v : eye) appendF32(root, v);
-            appendF32(root, 1.0F); appendI32(root, -1);
-            appendU32(root, 1); appendI32(root, 1); // child = block 1 (BSGeometry)
-
-            std::vector<std::uint8_t> geo;
-            appendU32(geo, 1); appendU32(geo, 1); appendI32(geo, 2); // extra = block 2 (SkinAttach)
-            appendI32(geo, -1); appendU32(geo, 0);
-            for (int k = 0; k < 3; ++k) appendF32(geo, 0.0F);
-            for (float v : eye) appendF32(geo, v);
-            appendF32(geo, 1.0F); appendI32(geo, -1);
-            for (int k = 0; k < 10; ++k) appendF32(geo, 0.0F); // sphere + aabb
-            appendI32(geo, 3); appendI32(geo, -1); appendU32(geo, 0); // skin = block 3
-            appendU8(geo, 1); appendU32(geo, 0); appendU32(geo, numVerts); appendU32(geo, 0x40U);
-            appendStr32(geo, meshFactory);
-
-            // Duplicate C_Head entries with bone refs = -1 (mirrors modded Boba Fett 1313 NIFs).
-            std::vector<std::uint8_t> sa;
-            appendU32(sa, 2); appendU32(sa, 2);
-            appendStr32(sa, "C_Head");
-            appendStr32(sa, "C_Head");
-
-            std::vector<std::uint8_t> skinInst;
-            appendI32(skinInst, 0); appendI32(skinInst, 4); appendU32(skinInst, 2);
-            appendI32(skinInst, -1); appendI32(skinInst, -1);
-
-            std::vector<std::uint8_t> boneData;
-            appendU32(boneData, 2);
-            for (int b = 0; b < 2; ++b) {
-                for (int k = 0; k < 4; ++k) appendF32(boneData, 0.0F);
-                for (float v : skinR) appendF32(boneData, v);
-                for (int k = 0; k < 3; ++k) appendF32(boneData, b == 0 ? skinT[k] : skinT[k] + 0.15F);
-                appendF32(boneData, 1.0F);
-            }
-
-            return buildNif(
-                { "NiNode", "BSGeometry", "SkinAttach", "BSSkin::Instance", "BSSkin::BoneData" },
-                { 0, 1, 2, 3, 4 },
-                { root, geo, sa, skinInst, boneData },
-                { "ExportScene", "TestHelmet:0", "SkinBMP" });
-        };
-
-        // Asymmetric helmet point cloud (dome + protruding visor + right-side rangefinder stalk).
-        std::vector<std::array<float, 3>> groundVerts;
-        for (int iz = 0; iz <= 14; ++iz) {
-            const double z = 0.02 + 0.24 * (double(iz) / 14.0);
-            const double radius = 0.125 * std::sqrt(std::max(0.05, 1.0 - std::pow((z - 0.12) / 0.16, 2.0)));
-            for (int ia = 0; ia < 24; ++ia) {
-                const double ang = 2.0 * 3.14159265358979323846 * (double(ia) / 24.0);
-                double x = radius * std::cos(ang);
-                double y = radius * 1.18 * std::sin(ang);
-                if (y > 0.05 && z > 0.08 && z < 0.18) y += 0.035; // protruding front visor
-                groundVerts.push_back({ float(x), float(y), float(z) });
-            }
-        }
-        // Asymmetric right-side rangefinder pod & stalk.
-        for (int k = 0; k < 40; ++k) {
-            const float z = 0.14F + 0.0045F * float(k);
-            groundVerts.push_back({ 0.132F, 0.015F, z });
-            groundVerts.push_back({ 0.124F, 0.030F, z });
-        }
-
-        // Apply known rigid transform (ground -> worn local): -11 deg pitch around X + translation.
-        const double pitch = -11.0 * 3.14159265358979323846 / 180.0;
-        const double cp = std::cos(pitch), sp = std::sin(pitch);
-        const std::array<double, 9> rFit{ 1, 0, 0, 0, cp, -sp, 0, sp, cp };
-        const std::array<double, 3> tFit{ 0.0, -0.0153, -0.0785 };
-        std::vector<std::array<float, 3>> wornVerts;
-        wornVerts.reserve(groundVerts.size());
-        for (const auto& p : groundVerts) {
-            wornVerts.push_back({
-                float(rFit[0] * p[0] + rFit[1] * p[1] + rFit[2] * p[2] + tFit[0]),
-                float(rFit[3] * p[0] + rFit[4] * p[1] + rFit[5] * p[2] + tFit[1]),
-                float(rFit[6] * p[0] + rFit[7] * p[1] + rFit[8] * p[2] + tFit[2])
-            });
-        }
-
-        // Realistic C_Head skin matrix (same orientation convention as Starfield helmets).
-        const std::array<float, 9> skinR{
-            -6.5e-5F,  0.013655F,  0.999907F,
-            -2.3e-5F,  0.999907F, -0.013655F,
-            -1.0F,    -2.3e-5F,   -6.4e-5F
-        };
-        const std::array<float, 3> skinT{ 0.0F, 0.0F, 0.0F };
-
-        const GroundGeometryPart groundPart{
-            .rotation = { 1, 0, 0, 0, 1, 0, 0, 0, 1 },
-            .translation = { 0, 0, 0 },
-            .scale = 1.0F,
-            .hasBounds = true,
-            .boundCenter = { 0.0F, 0.02647F, 0.10415F }, // Deliberately stale donor AABB!
-            .boundHalfExtents = { 0.135F, 0.175F, 0.114F },
-            .lod0Vertices = static_cast<std::uint32_t>(groundVerts.size()),
-            .lod0MeshPath = "geometries/test/boba_go.mesh"
-        };
-
-        std::unordered_map<std::string, std::vector<std::uint8_t>> vfs;
-        vfs["geometries/test/boba_go.mesh"] = buildMesh(groundVerts, false);
-        vfs["geometries/test/boba_worn.mesh"] = buildMesh(wornVerts, true, 0);
-        vfs["meshes/clothes/test/boba.nif"] = buildWornNif("test\\boba_worn", static_cast<std::uint32_t>(wornVerts.size()), skinR, skinT);
-        // Unrelated flightcap addon to verify multi-addon filtering.
-        std::vector<std::array<float, 3>> capVerts;
-        for (int i = 0; i < 150; ++i) {
-            const float a = 0.04F * float(i);
-            capVerts.push_back({ 0.08F * std::cos(a), 0.08F * std::sin(a), 0.02F + 0.0005F * float(i) });
-        }
-        vfs["geometries/test/cap.mesh"] = buildMesh(capVerts, true, 0);
-        vfs["meshes/clothes/test/cap.nif"] = buildWornNif("test\\cap", static_cast<std::uint32_t>(capVerts.size()), skinR, skinT);
-
-        auto loader = [&](const std::string& path) -> std::vector<std::uint8_t> {
-            const auto it = vfs.find(path);
-            return it != vfs.end() ? it->second : std::vector<std::uint8_t>{};
-        };
-
-        // Case A: Exact correspondence + multi-addon list (cap + helmet).
-        const std::vector<std::string> multiWorn{ "clothes/test/cap.nif", "clothes/test/boba.nif" };
-        const auto exactRes = SolveRuntimeHelmetFit(std::span{ &groundPart, 1 }, multiWorn, loader);
+        const auto exactRes = fixture.SolveExact();
         if (!exactRes || !exactRes->exact || exactRes->matchedWorn != "clothes/test/boba.nif" || exactRes->residualMm > 0.2F)
             throw std::runtime_error("runtime fitter failed exact multi-addon correspondence");
         // Check recovered correction matches expected ~(+0, +18.7, +17.8) mm and ~13.52 deg pitch.
@@ -571,29 +396,20 @@ namespace
             std::abs(exactRes->fit.translation[2] * 1000.0 - 17.8) > 0.5)
             throw std::runtime_error("runtime exact fit recovered wrong Boba-like correction");
 
-        // Case B: Shuffled, decimated worn cloud + extra ground collar + 90-degree Z-rotated ground mesh -> ICP tier.
-        std::vector<std::array<float, 3>> groundRot90;
-        groundRot90.reserve(groundVerts.size() + 120);
-        for (const auto& p : groundVerts) groundRot90.push_back({ -p[1], p[0], p[2] }); // +90 deg around Z
-        for (int i = 0; i < 120; ++i) {
-            const double ang = 2.0 * 3.14159265358979323846 * (double(i) / 120.0);
-            groundRot90.push_back({ float(0.11 * std::cos(ang)), float(0.11 * std::sin(ang)), -0.025F }); // ground-only collar
-        }
-        std::vector<std::array<float, 3>> wornShuffled;
-        for (std::size_t i = 0; i < wornVerts.size(); ++i)
-            if (i % 7 != 0) wornShuffled.push_back(wornVerts[i]);
-        std::reverse(wornShuffled.begin(), wornShuffled.end());
-
-        vfs["geometries/test/boba_rot_go.mesh"] = buildMesh(groundRot90, false);
-        vfs["geometries/test/boba_shuf.mesh"] = buildMesh(wornShuffled, true, 0);
-        vfs["meshes/clothes/test/boba_shuf.nif"] = buildWornNif("test\\boba_shuf", static_cast<std::uint32_t>(wornShuffled.size()), skinR, skinT);
-        auto rotGroundPart = groundPart;
-        rotGroundPart.lod0MeshPath = "geometries/test/boba_rot_go.mesh";
-        rotGroundPart.lod0Vertices = static_cast<std::uint32_t>(groundRot90.size());
-        const std::vector<std::string> shufWorn{ "clothes/test/boba_shuf.nif" };
-        const auto icpRes = SolveRuntimeHelmetFit(std::span{ &rotGroundPart, 1 }, shufWorn, loader);
+        const auto icpRes = fixture.SolveGeometric();
         if (!icpRes || icpRes->exact || icpRes->residualMm > 1.0F)
             throw std::runtime_error("runtime ICP failed on 90-deg rotated + shuffled + collared helmet");
+        auto job = Test::RuntimeFitFixture{}.PrepareGeometric(); // Source VFS and fixture are now gone.
+        if (!job) throw std::runtime_error("missing deferred geometry solve");
+        const auto deferred = job();
+        if (!deferred || deferred->exact || deferred->matchedWorn != icpRes->matchedWorn ||
+            deferred->fit.translation != icpRes->fit.translation || deferred->fit.rotation != icpRes->fit.rotation)
+            throw std::runtime_error("deferred geometry fit disagreed with synchronous validation");
+        auto exactGround = std::make_shared<const GroundPartVertices>(
+            LoadGroundPartVertices(std::span{ &groundPart, 1 }, loader));
+        const auto immediate = PrepareRuntimeHelmetFit(exactGround, fixture.multiWorn, loader, job);
+        if (job || !immediate || !immediate->exact || immediate->fit.translation != exactRes->fit.translation)
+            throw std::runtime_error("exact fit unexpectedly deferred or retained previous geometry job");
         // Verify that applying icpRes->fit to the 90-deg rotated ground cloud reproduces exactRes->fit on unrotated ground!
         double maxDiffMm = 0.0;
         for (std::size_t i = 0; i < groundVerts.size(); ++i) {

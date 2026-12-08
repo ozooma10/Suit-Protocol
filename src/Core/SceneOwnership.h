@@ -9,9 +9,15 @@ namespace SuitProtocol
     {
     public:
         void BeginStart() { m_handle = 0; m_starting = true; }
-        void EndStart(std::int32_t handle) { m_starting = false; m_handle = handle; }
+        void EndStart(std::int32_t handle)
+        {
+            // A synchronous scene end can already have reset this owner.
+            if (m_starting) m_handle = handle;
+            m_starting = false;
+        }
         void Reset() { m_starting = false; m_handle = 0; }
         bool Owns(std::int32_t handle) const { return handle != 0 && handle == m_handle; }
+        bool Active() const { return m_starting || m_handle != 0; }
         bool Accepts(std::int32_t handle, bool actorMatches, auto&& sceneForActor) const
         {
             return handle != 0 && actorMatches &&

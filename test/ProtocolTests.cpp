@@ -1,9 +1,11 @@
 #include "Core/Protocol.h"
+#include "Core/DeferredHelmetFit.h"
 #include "Core/AutoPolicy.h"
 #include "Core/DiagnosticNames.h"
 #include "Core/PollToken.h"
 #include "Core/AirlockCycle.h"
 #include "Core/HairGeometryNames.h"
+#include "Core/GeometryFadeState.h"
 #include "Core/HelmetProfiles.h"
 #include "Core/HelmetModelFits.h"
 #include "Core/HelmetFitCatalog.h"
@@ -813,6 +815,38 @@ namespace
         CHECK(runtime.stowedHelmetVisible);
     }
 
+    TEST(TestThrowingSceneStartDiscardsEarlyCuesAndRecovers)
+    {
+        auto [runtime, protocol] = Rig{ TargetState::Sealed };
+        runtime.onStart = [&](std::int32_t handle) {
+            protocol.OnCue(handle, "suitprotocol.transition.commit");
+            throw std::runtime_error("transition start failed after a cue");
+        };
+        protocol.Submit(RequestFor(TargetState::Unsealed, RequestKind::Manual));
+        protocol.Tick(Ctx(1));
+        CHECK(protocol.GetStatus().desired == TargetState::Sealed);
+        CHECK(!protocol.GetStatus().active && !protocol.GetStatus().pending);
+        CHECK(runtime.visualSealed && !runtime.stowedHelmetVisible);
+        CHECK(runtime.events.back() == "HELMET ANIMATION FAILED");
+        protocol.Submit(RequestFor(TargetState::Unsealed, RequestKind::Automatic));
+        protocol.Tick(Ctx(2));
+        CHECK(protocol.GetStatus().stable == TargetState::Unsealed && runtime.stowedHelmetVisible);
+
+        runtime.onHoldStart = [&](std::int32_t handle) {
+            protocol.OnCue(handle, "suitprotocol.hold.enter");
+            throw std::runtime_error("hold start failed after a cue");
+        };
+        CHECK(!protocol.ToggleHelmetHold());
+        CHECK(!protocol.GetStatus().holdingHelmet && runtime.stowedHelmetVisible);
+        CHECK(runtime.events.back() == "HELMET HOLD UNAVAILABLE");
+        runtime.onHoldStart = [&](std::int32_t handle) { protocol.OnCue(handle, "suitprotocol.hold.enter"); };
+        CHECK(protocol.ToggleHelmetHold());
+        const auto handle = protocol.GetStatus().helmetHoldSceneHandle;
+        CHECK(handle && protocol.GetStatus().holdingHelmet && !runtime.stowedHelmetVisible);
+        protocol.OnSceneEnd(handle, true);
+        CHECK(!protocol.GetStatus().holdingHelmet && runtime.stowedHelmetVisible);
+    }
+
     TEST(TestSealBeforeHeldUsesStowedRoute)
     {
         auto [runtime, protocol] = Rig{ TargetState::Unsealed };
@@ -825,6 +859,33 @@ namespace
 
         CHECK(protocol.GetStatus().active);
         CHECK(!runtime.startedTransitions.back().fromHelmetHold);
+    }
+
+    TEST(TestPendingEquipFromHandSurvivesRepeatAndRestoresStowOnCancellation)
+    {
+        for (const bool cancel : { false, true }) {
+            auto [runtime, protocol] = Rig{ TargetState::Unsealed };
+            CHECK(protocol.ToggleHelmetHold());
+            protocol.OnCue(protocol.GetStatus().helmetHoldSceneHandle, "suitprotocol.hold.enter");
+            protocol.Submit(RequestFor(TargetState::Sealed, RequestKind::Manual));
+            runtime.currentActorScene = 100; // OSF is still releasing the hold.
+            protocol.Tick(Ctx(1.0));
+            protocol.Submit(RequestFor(TargetState::Sealed, RequestKind::Automatic));
+            CHECK(protocol.GetStatus().pending->fromHelmetHold);
+            CHECK(protocol.GetStatus().pending->kind == RequestKind::Manual);
+            CHECK(!runtime.stowedHelmetVisible);
+            if (cancel) {
+                protocol.Submit(RequestFor(TargetState::Unsealed, RequestKind::Manual));
+            } else {
+                runtime.currentActorScene = 0;
+                auto context = Ctx(2.0);
+                context.animationAvailable = false;
+                protocol.Tick(context);
+            }
+            CHECK(!protocol.GetStatus().pending);
+            CHECK(protocol.GetStatus().desired == TargetState::Unsealed);
+            CHECK(runtime.stowedHelmetVisible);
+        }
     }
 
     TEST(TestHelmetHoldCompletesThroughNativeStowHandoff)
@@ -1978,6 +2039,56 @@ namespace
         CHECK(settings == LiveSettings{});
     }
 
+    TEST(TestFadeWaitsForRendererRegistration)
+    {
+        FadeGeometryBinding binding;
+        constexpr std::uint32_t model = 23;
+        std::uint64_t keys = 0xabc000000045ULL;
+        bool writable = false, sceneReady = false;
+        int writes = 0, registrations = 0;
+        const auto apply = [&](std::uint32_t geometry) {
+            return binding.Apply(geometry, keys, model, [&](std::uint64_t updated) {
+                ++writes;
+                if (writable) keys = updated;
+                return writable;
+            }, [&] {
+                ++registrations;
+                return sceneReady;
+            });
+        };
+        CHECK(!apply(19));
+        CHECK(writes == 1 && registrations == 0);
+        writable = true;
+        CHECK(!apply(19));
+        CHECK(keys == 0xabc000000017ULL);
+        CHECK(!apply(19)); // Keys changed, but a shader still cannot use the private Model.
+        CHECK(writes == 2 && registrations == 2);
+        sceneReady = true;
+        CHECK(apply(19));
+        CHECK(apply(19));
+        CHECK(writes == 2 && registrations == 3);
+        CHECK(binding.originalKeys == 0xabc000000045ULL);
+
+        CHECK(apply(20)); // A new renderer handle must establish its own registration.
+        CHECK(writes == 2 && registrations == 4);
+        keys = 0xdef000000008ULL; // The engine rebound the geometry during apparel refresh.
+        CHECK(apply(20));
+        CHECK(keys == 0xdef000000017ULL && binding.originalKeys == 0xdef000000008ULL);
+        CHECK(writes == 3 && registrations == 5);
+    }
+
+    TEST(TestFirstPersonFadeLoadCleanup)
+    {
+        int retained{}, replacement{};
+        CHECK(ChooseFadeCleanup(false, true, &retained, nullptr) == FadeCleanup::Wait);
+        CHECK(ChooseFadeCleanup(false, true, &retained, &retained) == FadeCleanup::Wait);
+        CHECK(ChooseFadeCleanup(false, false, &retained, nullptr) == FadeCleanup::Wait);
+        CHECK(ChooseFadeCleanup(false, false, &retained, &retained) == FadeCleanup::Restore);
+        CHECK(ChooseFadeCleanup(false, false, &retained, &replacement) == FadeCleanup::Discard);
+        CHECK(ChooseFadeCleanup(true, true, &retained, &retained) == FadeCleanup::Discard);
+        CHECK(ChooseFadeCleanup(false, true, nullptr, nullptr) == FadeCleanup::Discard);
+    }
+
     TEST(TestSceneGraphReadsRejectInaccessibleMemory)
     {
         namespace Read = Util::GraphRead;
@@ -2015,6 +2126,51 @@ namespace
         CHECK(outBits == 0x33333333U && outDirty == 0x44444444U);
     }
 
+
+    TEST(TestFitWorkerPublishesOnlyCompletedAsset)
+    {
+        Grip::DeferredHelmetFit worker;
+        std::promise<void> release;
+        const auto gate = release.get_future().share();
+        const bool started = worker.Start("first", [gate]() -> std::optional<Grip::RuntimeFitResult> {
+            gate.wait();
+            return Grip::RuntimeFitResult{ .matchedWorn = "first.nif" };
+        });
+        const bool busy = worker.Busy();
+        const bool premature = worker.Poll().has_value();
+        const bool replaced = worker.Start("second", [] { return std::optional<Grip::RuntimeFitResult>{}; });
+        release.set_value(); // release even when an assertion fails
+        CHECK(started && busy && !premature && !replaced);
+        auto wait = [&] {
+            const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+            while (std::chrono::steady_clock::now() < deadline) {
+                if (auto result = worker.Poll()) return result;
+                std::this_thread::yield();
+            }
+            return std::optional<Grip::DeferredHelmetFit::Result>{};
+        };
+        auto first = wait();
+        CHECK(first && first->key == "first" && first->fit && first->fit->matchedWorn == "first.nif");
+        CHECK(!worker.Busy() && !worker.Poll());
+        CHECK(worker.Start("second", []() -> std::optional<Grip::RuntimeFitResult> { throw std::runtime_error("bad model"); }));
+        auto second = wait();
+        CHECK(second && second->key == "second" && !second->fit && second->error);
+        CHECK(!worker.Busy());
+    }
+
+    TEST(TestFramePercentileBoundariesAndReset)
+    {
+        FrameProfiler profiler;
+        for (int i = 0; i < 100; ++i) {
+            profiler.BeginFrameAt(0.);
+            profiler.EndFrameAt(i < 95 ? 0.25 : i < 99 ? 0.26 : 22.);
+        }
+        CHECK(profiler.PercentileUpperMs(95) == 0.25);
+        CHECK(profiler.PercentileUpperMs(99) == 0.5);
+        CHECK(profiler.PercentileUpperMs(100) == 22.);
+        profiler.Reset();
+        CHECK(profiler.PercentileUpperMs(99) == 0.);
+    }
 
     TEST(TestFrameProfilerAccumulatesZoneStats)
     {
@@ -2706,6 +2862,7 @@ namespace
         CHECK(!accepts(playerScene, 0, true, 0));
         CHECK(actorSceneLookups == 2); // Owned, unrelated and late cues use the stored handle.
         // A previous scene's late end cannot clear ownership during a new start.
+        playerScene.BeginStart();
         playerScene.EndStart(100);
         playerScene.BeginStart();
         CHECK(!accepts(playerScene, 100, true, 101));
@@ -2716,6 +2873,10 @@ namespace
         playerScene.EndStart(101);
         CHECK(accepts(playerScene, 101, true, 0)); // End callbacks can follow roster removal.
         CHECK(actorSceneLookups == 4);
+        playerScene.BeginStart();
+        playerScene.Reset(); // An end callback arrived inside StartScene.
+        playerScene.EndStart(102);
+        CHECK(!playerScene.Active() && !accepts(playerScene, 102, true, 102));
     }
 
     TEST(TestHelmetPreferenceSurvivesArrivalRoundTrip)
@@ -3259,6 +3420,33 @@ namespace
         CHECK(policy.Update({ .now = 3.0, .breathable = true, .areaChanged = true,
             .current = TargetState::Sealed }) == AutoAction::None);
         CHECK(policy.Update({ .now = 3.6, .breathable = true, .current = TargetState::Sealed }) == AutoAction::AnimateUnseal);
+    }
+
+    TEST(TestManualModeRetainsIndoorStateAndSealsInExposure)
+    {
+        AutoPolicy policy;
+        AutoPolicyInput input{ .breathable = true, .current = TargetState::Sealed, .mode = BehaviorMode::Manual };
+        CHECK(policy.Update(input) == AutoAction::None);
+        input.now = 10.0;
+        CHECK(policy.Update(input) == AutoAction::None);
+        input.breathable = false;
+        input.areaChanged = true;
+        input.current = TargetState::Unsealed;
+        CHECK(policy.Update(input) == AutoAction::None);
+        input.now += 0.15;
+        input.areaChanged = false;
+        CHECK(policy.Update(input) == AutoAction::AnimateSeal);
+
+        input.busy = true;
+        CHECK(policy.Update(input) == AutoAction::None);
+        input.now += 4.9;
+        input.breathable = true;
+        CHECK(policy.Update(input) == AutoAction::None);
+        input.breathable = false;
+        input.now += 0.2;
+        CHECK(policy.Update(input) == AutoAction::None);
+        input.now += 5.0;
+        CHECK(policy.Update(input) == AutoAction::SnapSeal);
     }
 
     TEST(TestAutoPolicyManualOverrideAndClearing)

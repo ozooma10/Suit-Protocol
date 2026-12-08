@@ -322,15 +322,33 @@ namespace SuitProtocol::Grip
             return b;
         }
 
-        bool HasValid3DSpread(const CloudBounds& b, float minSpan = 0.02F, float maxSpan = 1.50F) noexcept
+        bool HasValid3DSpread(std::span<const std::array<float, 3>> pts, const CloudBounds& b,
+                              float minSpan = 0.02F, float maxSpan = 1.50F) noexcept
         {
             int wideAxes = 0;
+            int longestAxis = 0;
             for (int k = 0; k < 3; ++k) {
                 const float span = b.high[k] - b.low[k];
                 if (!std::isfinite(span) || span > maxSpan) return false;
                 if (span >= minSpan) ++wideAxes;
+                if (span > b.high[longestAxis] - b.low[longestAxis]) longestAxis = k;
             }
-            return wideAxes >= 2;
+            if (wideAxes < 2) return false;
+            // A diagonal line can span all three AABB axes while leaving the
+            // rotation about the line undetermined. Require support at least
+            // 1 mm off the line through the extremes of the widest axis.
+            const auto ends = std::ranges::minmax_element(pts, {}, [longestAxis](const auto& p) { return p[longestAxis]; });
+            const auto& a = *ends.min;
+            const auto& z = *ends.max;
+            const Vec3 d{ z[0] - a[0], z[1] - a[1], z[2] - a[2] };
+            const double threshold = 1.e-6 * (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+            return std::ranges::any_of(pts, [&](const auto& p) {
+                const Vec3 v{ p[0] - a[0], p[1] - a[1], p[2] - a[2] };
+                const double x = d[1] * v[2] - d[2] * v[1];
+                const double y = d[2] * v[0] - d[0] * v[2];
+                const double zCross = d[0] * v[1] - d[1] * v[0];
+                return x * x + y * y + zCross * zCross >= threshold;
+            });
         }
 
         std::vector<std::array<float, 3>> VoxelDownsample(std::span<const std::array<float, 3>> pts, float cellSize, std::size_t maxPoints = 0)
@@ -744,12 +762,13 @@ namespace SuitProtocol::Grip
             return parts;
     }
 
-    std::optional<SkinnedMeshData> ReadSkinnedMeshBone(std::span<const std::uint8_t> mesh,
-                                                       std::uint16_t boneIndex)
+    namespace
     {
-        auto header = Detail::ParseMeshHeader(mesh);
-            if (!header || header->weightsPerVertex == 0 || header->weightsPerVertex > 16) return std::nullopt;
-            auto& in = header->afterVerts;
+        std::optional<SkinnedMeshData> DecodeSkinnedMeshBone(const Detail::QuantizedMeshHeader& header,
+                                                             std::uint16_t boneIndex)
+        {
+            if (header.weightsPerVertex == 0 || header.weightsPerVertex > 16) return std::nullopt;
+            auto in = header.afterVerts;
 
             // Skip uv1, uv2, vertex colors, normals, tangents (4 bytes per element each).
             for (int attr = 0; attr < 5; ++attr) {
@@ -760,26 +779,26 @@ namespace SuitProtocol::Grip
             }
 
             const auto weightCount = in.Get<std::uint32_t>();
-            const auto expectedWeights = std::uint64_t(header->count) * std::uint64_t(header->weightsPerVertex);
+            const auto expectedWeights = std::uint64_t(header.count) * std::uint64_t(header.weightsPerVertex);
             const auto weightBytes = expectedWeights * 4ULL;
             if (!in.ok || weightCount != expectedWeights || weightBytes > in.rest.size()) return std::nullopt;
             const auto rawWeights = in.Take(static_cast<std::size_t>(weightBytes));
 
             SkinnedMeshData out{};
-            out.vertices.resize(header->count);
-            out.rigidMask.resize(header->count, 0);
-            const float scale = header->scale;
-            const auto* vPtr = header->rawVerts.data();
+            out.vertices.resize(header.count);
+            out.rigidMask.resize(header.count, 0);
+            const float scale = header.scale;
+            const auto* vPtr = header.rawVerts.data();
             const auto* wPtr = rawWeights.data();
 
-            for (std::uint32_t i = 0; i < header->count; ++i) {
+            for (std::uint32_t i = 0; i < header.count; ++i) {
                 std::int16_t xyz[3]{};
                 std::memcpy(xyz, vPtr + std::size_t(i) * 6, 6);
                 out.vertices[i] = { float(xyz[0]) * scale, float(xyz[1]) * scale, float(xyz[2]) * scale };
 
                 std::uint32_t headWeight = 0;
-                const std::size_t base = std::size_t(i) * std::size_t(header->weightsPerVertex) * 4;
-                for (std::uint32_t k = 0; k < header->weightsPerVertex; ++k) {
+                const std::size_t base = std::size_t(i) * std::size_t(header.weightsPerVertex) * 4;
+                for (std::uint32_t k = 0; k < header.weightsPerVertex; ++k) {
                     std::uint16_t pair[2]{};
                     std::memcpy(pair, wPtr + base + std::size_t(k) * 4, 4);
                     if (pair[0] == boneIndex) headWeight += pair[1];
@@ -790,29 +809,49 @@ namespace SuitProtocol::Grip
                 }
             }
             return out;
+        }
     }
 
-    std::optional<RuntimeFitResult> SolveRuntimeHelmetFitFromVertices(
-        std::span<const std::vector<std::array<float, 3>>> groundPartVertices,
-        std::span<const std::string> wornNifPaths,
-        const MeshBytesLoader& loadResource)
+    std::optional<SkinnedMeshData> ReadSkinnedMeshBone(std::span<const std::uint8_t> mesh,
+                                                      std::uint16_t boneIndex)
     {
-        if (groundPartVertices.empty() || wornNifPaths.empty() || !loadResource) return std::nullopt;
+        const auto header = Detail::ParseMeshHeader(mesh);
+        return header ? DecodeSkinnedMeshBone(*header, boneIndex) : std::nullopt;
+    }
+
+    namespace
+    {
+        struct WornCandidate
+        {
+            std::string wornPath;
+            Rigid4 skin;
+            std::size_t totalVertCount{};
+            std::vector<std::uint8_t> rigidMask;
+            std::vector<std::array<float, 3>> rigidVerts;
+        };
+
+        struct IndexedFit
+        {
+            std::optional<RuntimeFitResult> exact;
+            std::vector<WornCandidate> candidates;
+        };
+
+        IndexedFit MatchIndexedHelmet(std::span<const std::vector<std::array<float, 3>>> groundPartVertices,
+                                      std::span<const std::string> wornNifPaths,
+                                      const MeshBytesLoader& loadResource)
+        {
+            if (groundPartVertices.empty() || wornNifPaths.empty() || !loadResource) return {};
 
             std::size_t totalGroundVerts = 0;
-            for (const auto& verts : groundPartVertices) totalGroundVerts += verts.size();
-            if (totalGroundVerts < 100) return std::nullopt;
+            for (const auto& verts : groundPartVertices) {
+                if (verts.size() > Detail::kMaxFitVertices - totalGroundVerts) return {};
+                totalGroundVerts += verts.size();
+            }
+            if (totalGroundVerts < 100) return {};
 
-            struct WornCandidate
-            {
-                std::string wornPath;
-                Rigid4 skin;
-                std::size_t totalVertCount{};
-                std::vector<std::uint8_t> rigidMask;
-                std::vector<std::array<float, 3>> rigidVerts;
-            };
             std::vector<WornCandidate> wornCandidates;
 
+            auto remainingWornVertices = Detail::kMaxFitVertices;
             for (const auto& wornPath : wornNifPaths) {
                 if (wornPath.empty()) continue;
                 const auto nifBytes = loadResource("meshes/" + wornPath);
@@ -825,7 +864,8 @@ namespace SuitProtocol::Grip
                     }
                     if (headBones.empty()) continue;
                     const auto meshBytes = loadResource(wp.lod0MeshPath);
-                    if (meshBytes.empty()) continue;
+                    const auto header = Detail::ParseMeshHeader(meshBytes);
+                    if (!header) continue;
                     for (const std::uint16_t hi : headBones) {
                         const auto& bone = wp.bones[hi];
                         if (!std::isfinite(bone.scale) || std::abs(bone.scale - 1.0F) > 0.05F) continue;
@@ -835,7 +875,9 @@ namespace SuitProtocol::Grip
                         if (!IsFinite(skin.t) || !IsNearProperRotation(skin.r)) continue;
                         skin.r = Orthonormalize(skin.r);
 
-                        auto skinned = ReadSkinnedMeshBone(meshBytes, hi);
+                        if (header->count > remainingWornVertices) return {};
+                        remainingWornVertices -= header->count;
+                        auto skinned = DecodeSkinnedMeshBone(*header, hi);
                         if (!skinned || skinned->rigidCount < 100) continue;
 
                         WornCandidate cand{};
@@ -846,14 +888,14 @@ namespace SuitProtocol::Grip
                             if (skinned->rigidMask[i] && IsFinite3(skinned->vertices[i]))
                                 cand.rigidVerts.push_back(skinned->vertices[i]);
                         }
-                        if (cand.rigidVerts.size() < 100 || !HasValid3DSpread(ComputeBounds(cand.rigidVerts))) continue;
+                        if (cand.rigidVerts.size() < 100 || !HasValid3DSpread(cand.rigidVerts, ComputeBounds(cand.rigidVerts))) continue;
                         cand.totalVertCount = skinned->vertices.size();
                         cand.rigidMask = std::move(skinned->rigidMask);
                         wornCandidates.push_back(std::move(cand));
                     }
                 }
             }
-            if (wornCandidates.empty()) return std::nullopt;
+            if (wornCandidates.empty()) return {};
 
             // Tier 1: Exact indexed vertex-correspondence Kabsch fit.
             std::optional<RuntimeFitResult> bestExact;
@@ -865,7 +907,7 @@ namespace SuitProtocol::Grip
                     for (std::size_t i = 0; i < groundVerts.size(); ++i) {
                         if (worn.rigidMask[i]) srcRigid.push_back(groundVerts[i]);
                     }
-                    if (srcRigid.size() != worn.rigidVerts.size() || !HasValid3DSpread(ComputeBounds(srcRigid))) continue;
+                    if (srcRigid.size() != worn.rigidVerts.size() || !HasValid3DSpread(srcRigid, ComputeBounds(srcRigid))) continue;
                     const Rigid4 fit = SolveKabsch(srcRigid, worn.rigidVerts);
 
                     double maxD2 = 0.0;
@@ -900,10 +942,18 @@ namespace SuitProtocol::Grip
                     }
                 }
             }
-            if (bestExact) return bestExact;
+            if (bestExact) return { std::move(bestExact), {} };
+            return { {}, std::move(wornCandidates) };
+        }
 
+        std::optional<RuntimeFitResult> SolveGeometricHelmet(
+            std::span<const std::vector<std::array<float, 3>>> groundPartVertices,
+            std::vector<WornCandidate>& wornCandidates)
+        {
             // Tier 2: Multi-start KD-tree trimmed ICP for non-identical vertex order / counts.
             std::vector<std::array<float, 3>> combinedGround;
+            std::size_t totalGroundVerts{};
+            for (const auto& verts : groundPartVertices) totalGroundVerts += verts.size();
             combinedGround.reserve(totalGroundVerts);
             for (const auto& verts : groundPartVertices)
                 combinedGround.insert(combinedGround.end(), verts.begin(), verts.end());
@@ -914,7 +964,7 @@ namespace SuitProtocol::Grip
 
             const auto groundFull = VoxelDownsample(combinedGround, 0.0005F);
             const auto groundBounds = ComputeBounds(groundFull);
-            if (groundFull.size() < 100 || !HasValid3DSpread(groundBounds, 0.05F, 1.20F)) return std::nullopt;
+            if (groundFull.size() < 100 || !HasValid3DSpread(groundFull, groundBounds, 0.05F, 1.20F)) return std::nullopt;
 
             const auto srcCoarse = VoxelDownsample(groundFull, 0.012F, 600);
             const auto srcMed = VoxelDownsample(groundFull, 0.006F, 2500);
@@ -940,7 +990,7 @@ namespace SuitProtocol::Grip
                 const auto& worn = wornCandidates[wi];
                 const auto wornFull = VoxelDownsample(worn.rigidVerts, 0.0005F);
                 const auto wornBounds = ComputeBounds(wornFull);
-                if (wornFull.size() < 100 || !HasValid3DSpread(wornBounds, 0.05F, 1.20F)) continue;
+                if (wornFull.size() < 100 || !HasValid3DSpread(wornFull, wornBounds, 0.05F, 1.20F)) continue;
 
                 const auto dstCoarse = VoxelDownsample(wornFull, 0.012F, 500);
                 const auto dstMed = VoxelDownsample(wornFull, 0.006F, 1200);
@@ -1097,6 +1147,34 @@ namespace SuitProtocol::Grip
             }
 
             return std::nullopt;
+        }
+    }
+
+    std::optional<RuntimeFitResult> SolveRuntimeHelmetFitFromVertices(
+        std::span<const std::vector<std::array<float, 3>>> groundPartVertices,
+        std::span<const std::string> wornNifPaths,
+        const MeshBytesLoader& loadResource)
+    {
+        auto indexed = MatchIndexedHelmet(groundPartVertices, wornNifPaths, loadResource);
+        if (indexed.candidates.empty()) return indexed.exact;
+        return SolveGeometricHelmet(groundPartVertices, indexed.candidates);
+    }
+
+    std::optional<RuntimeFitResult> PrepareRuntimeHelmetFit(
+        std::shared_ptr<const GroundPartVertices> ground,
+        std::span<const std::string> wornPaths,
+        const MeshBytesLoader& loadResource,
+        GeometricHelmetFitJob& geometric)
+    {
+        geometric = nullptr;
+        if (!ground) return {};
+        auto indexed = MatchIndexedHelmet(*ground, wornPaths, loadResource);
+        if (!indexed.candidates.empty()) {
+            geometric = [ground = std::move(ground), candidates = std::move(indexed.candidates)]() mutable {
+                return SolveGeometricHelmet(*ground, candidates);
+            };
+        }
+        return indexed.exact;
     }
 
     std::optional<RuntimeFitResult> SolveRuntimeHelmetFit(

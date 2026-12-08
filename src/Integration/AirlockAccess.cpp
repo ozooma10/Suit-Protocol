@@ -31,7 +31,7 @@ namespace SuitProtocol::AirlockAccess
                 // Acquiring the base touches its reference count. Only references
                 // close enough to replace the current chamber need that lookup.
                 const float distSq = reference->data.location.GetSquaredDistance(player.data.location);
-                if (!(distSq <= bestSq) || reference->IsDeleted()) return RE::BSContainer::ForEachResult::kContinue;
+                if (!(distSq <= bestSq) || reference->IsDeleted() || reference->IsDisabled()) return RE::BSContainer::ForEachResult::kContinue;
                 const auto base = reference->GetBaseObject();
                 if (base && base->formID == kChamberTrigger) {
                     bestSq = distSq;
@@ -65,6 +65,7 @@ namespace SuitProtocol::AirlockAccess
             ReferenceState::Is3DLoaded(*chamber) && Distance(*player, *chamber) <= kChamberReachMetres) {
             auto* innerLink = RE::TESForm::LookupByID<RE::BGSKeyword>(kInnerDoorLink);
             auto* outerLink = RE::TESForm::LookupByID<RE::BGSKeyword>(kOuterDoorLink);
+            if (!innerLink || !outerLink) return snapshot;
             auto* inner = ReferenceState::GetLinkedRef(*chamber, innerLink);
             outer = ReferenceState::GetLinkedRef(*chamber, outerLink);
             // A direct activation counts only for the authored outer door.

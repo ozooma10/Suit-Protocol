@@ -126,7 +126,6 @@ namespace SuitProtocol
 
         static void OnSceneEvent(const OSF::API::OSFSceneEvent* event, void* context);
         void LogProtocolDiagnostics();
-        void LogPerfDiagnostics();
 
         bool m_tickInstalled{};
         bool m_initialized{};

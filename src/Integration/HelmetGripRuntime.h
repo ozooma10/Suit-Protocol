@@ -15,7 +15,9 @@ namespace SuitProtocol::Grip
     std::optional<CarriedAlignment> CarriedFit(RE::Actor* actor, RE::TESObjectARMO* armor);
     // Solve a rigid ground-to-worn model correction directly from live VFS NIF/.mesh
     // assets when no shipped, installed, or Studio alignment matches.
-    std::optional<HelmetModelFit> RuntimeHelmetFit(std::string_view ground, std::span<const std::string> wornPaths);
+    std::optional<HelmetModelFit> RuntimeHelmetFit(std::string_view ground, std::span<const std::string> wornPaths, bool& pending);
+    void CollectRuntimeFit();
+    std::uint64_t CompletedFits();
     // Translation-only centering fallback for unfitted ground NIFs whose centroid
     // is offset from Constellation's reference shell.
     std::optional<HelmetModelFit> AutoCenterFit(std::string_view ground);

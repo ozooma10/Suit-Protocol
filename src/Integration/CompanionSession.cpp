@@ -91,8 +91,9 @@ namespace SuitProtocol
         if (m_automatic) frame.ObserveActivity(automaticPolicy);
 
         BusyReason loggedBusy{ BusyReason::None };
-        if (automaticPolicy) {
+        if (automaticPolicy || !breathable) {
             if (!breathable) {
+                m_manualFollow.Reset();
                 m_protocol.AbortUnseal();
                 status = m_protocol.GetStatus();
             }
@@ -111,7 +112,8 @@ namespace SuitProtocol
                 .current = status.stable,
                 .animating = status.active.has_value(),
                 .startNotBefore = stagger.Until(frame.Cell(), desired),
-                .mirroredOverride = mirroredOverride
+                .mirroredOverride = mirroredOverride,
+                .mode = automaticPolicy ? BehaviorMode::Automatic : BehaviorMode::Manual
             });
             if (action != AutoAction::None) {
                 REX::INFO("[Companion {:08X}] automatic -> {}", ActorFormID(),
@@ -124,7 +126,12 @@ namespace SuitProtocol
                         EnumName(desired, kTargetNames), EnumName(busy, kBusyNames));
                 }
             }
-        } else if (m_automatic && follower == FollowerState::Following) {
+        } else {
+            // A safe observation ends this exposure's timeout even for actors
+            // whose ordinary helmet movement is controlled manually.
+            m_autoPolicy.Reset();
+        }
+        if (breathable && !automaticPolicy && m_automatic && follower == FollowerState::Following) {
             if (manualCommand) m_manualFollow.Queue(*manualCommand);
             if (auto request = m_manualFollow.TakeReady(nowSeconds, player, status)) {
                 m_protocol.Submit(*request);
@@ -154,6 +161,10 @@ namespace SuitProtocol
         }
         m_runtime.RefreshHelmetPresentation();
         if (!m_runtime.VanillaSealed() || !m_runtime.CompanionPresentationAllowed()) return;
+        if (!sealed && !m_runtime.CanHideHelmet()) {
+            REX::INFO("[Companion {:08X}] removal rejected by the actor's native environment conditions", ActorFormID());
+            return;
+        }
         const auto status = m_protocol.GetStatus();
         if (const auto blocker = m_runtime.TransitionBlocker(status.OwnedSceneHandle())) {
             REX::WARN("[Companion {:08X}] request rejected: actor busy ({})", ActorFormID(), EnumName(*blocker, kInterruptReasonNames));

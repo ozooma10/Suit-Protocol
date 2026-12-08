@@ -17,6 +17,8 @@ namespace SuitProtocol
         PolicyObservation,
         ProtocolTick,
         HairMaintenance,
+        Environment,
+        CompanionTick,
         // Detail zones may nest inside the phases above or run in scene cues.
         ProxyClone,
         ProxyTargetLookup,
@@ -34,6 +36,16 @@ namespace SuitProtocol
         HelmetInventoryScan,
         ProxyTransformUpdate,
         OwnedRigSync,
+        InitializeRuntime,
+        AirlockPoll,
+        FollowerRead,
+        SceneEvent,
+        Reconciliation,
+        GroundGeometryLoad,
+        RuntimeFitSolve,
+        GripPrepare,
+        MaterialSwap,
+        FirstPersonFade,
         Count
     };
 
@@ -94,6 +106,7 @@ namespace SuitProtocol
         std::uint64_t Frames() const { return m_frames; }
         std::uint64_t Spikes() const { return m_spikes; }
         double WorstFrameMs() const { return m_worstFrameTotalMs; }
+        double PercentileUpperMs(unsigned percentile) const;
         void CountHelmetPolicyRead() { ++m_helmetPolicyReads; }
         void CountFollowerRead() { ++m_followerReads; }
         void CountFollowerEvent() { ++m_followerEvents; }
@@ -119,6 +132,10 @@ namespace SuitProtocol
         std::uint64_t m_spikes{};
         std::uint64_t m_helmetPolicyReads{}, m_followerReads{}, m_followerEvents{};
         double m_totalFrameMs{};
+        // One bounded increment per completed gameplay tick. The overflow
+        // bucket uses the observed maximum as its upper bound.
+        static constexpr std::array kTickBoundsMs{ 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1., 2., 4., 8., 16. };
+        std::array<std::uint64_t, kTickBoundsMs.size() + 1> m_tickHistogram{};
         std::array<ZoneStats, static_cast<std::size_t>(PerfZone::Count)> m_zones{};
     };
 }

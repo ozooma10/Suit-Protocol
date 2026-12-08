@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Core/GeometryFadeState.h"
 #include "RE/N/NiAVObject.h"
 
 #include <array>
@@ -58,8 +59,7 @@ namespace SuitProtocol
         struct Entry
         {
             RE::NiPointer<RE::NiAVObject> object;
-            std::uint32_t geometry{ kInvalidHandle };
-            std::uint64_t originalKeys{};
+            FadeGeometryBinding binding;
         };
 
         bool EnsureModel();

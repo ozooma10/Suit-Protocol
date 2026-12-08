@@ -359,7 +359,7 @@ namespace SuitProtocol
     {
         // No traversal, detach or AV restoration in a replaced world.
         Grip::Clear(ActorFormID());
-        ResetFirstPersonForLoad();
+        ResetFirstPersonForLoad(true);
         ResetHelmetSceneAppearance();
         m_hairVisibility.Release(true);
         m_apparelRefreshPending = false;
@@ -501,15 +501,24 @@ namespace SuitProtocol
 
     void StarfieldRuntime::EndFirstPersonFade(bool retiredWorld)
     {
-        if (!retiredWorld && !EngineMutationBlocked()) {
-            if (m_firstPersonScaleGuarded && m_firstPersonProp && m_firstPersonPropRoot &&
-                m_firstPersonPropRoot.get() == FirstPersonRoot().get()) {
+        const bool loading = m_firstPersonPropRoot && !retiredWorld && IsLoading();
+        const auto currentRoot = m_firstPersonPropRoot && !retiredWorld && !loading ? FirstPersonRoot() : RE::NiPointer<RE::NiAVObject>{};
+        switch (ChooseFadeCleanup(retiredWorld, loading, m_firstPersonPropRoot.get(), currentRoot.get())) {
+        case FadeCleanup::Wait:
+            // Keep both the Model and the old prop pinned through a transient load.
+            // The original skeleton can return, with its keys and tiny scale intact.
+            m_firstPersonFadeMode = FirstPersonFadeMode::AwaitingCleanup;
+            return;
+        case FadeCleanup::Restore:
+            if (m_firstPersonScaleGuarded && m_firstPersonProp) {
                 m_firstPersonProp->local.scale = m_firstPersonRestoredScale;
                 Util::UpdateOwnedVisual(m_firstPersonProp.get(), m_firstPersonPropRoot.get());
             }
             m_firstPersonFade.Restore();
-        } else {
+            break;
+        case FadeCleanup::Discard:
             m_firstPersonFade.Discard();
+            break;
         }
         m_firstPersonFadeMode = FirstPersonFadeMode::None;
         m_firstPersonScaleGuarded = false;
@@ -522,13 +531,14 @@ namespace SuitProtocol
     void StarfieldRuntime::TickFirstPersonFade(bool loading)
     {
         if (m_firstPersonFadeMode == FirstPersonFadeMode::None) return;
-        if (loading || EngineMutationBlocked()) {
-            EndFirstPersonFade(true);
+        FrameProfiler::Scope scope{ PerfZone::FirstPersonFade };
+        if (m_firstPersonFadeMode == FirstPersonFadeMode::AwaitingCleanup || loading || EngineMutationBlocked()) {
+            EndFirstPersonFade();
             return;
         }
         const auto root = FirstPersonRoot();
         if (!m_firstPersonProp || !root || root.get() != m_firstPersonPropRoot.get()) {
-            EndFirstPersonFade(true);
+            EndFirstPersonFade();
             return;
         }
         const float elapsed = std::chrono::duration<float>(std::chrono::steady_clock::now() - m_firstPersonFadeStart).count();
@@ -564,10 +574,10 @@ namespace SuitProtocol
         m_firstPersonFade.Apply(m_firstPersonPropObjects, opacity);
     }
 
-    void StarfieldRuntime::ResetFirstPersonForLoad()
+    void StarfieldRuntime::ResetFirstPersonForLoad(bool retiredWorld)
     {
         StopFirstPersonAudio();
-        EndFirstPersonFade(true);
+        EndFirstPersonFade(retiredWorld);
         m_activeFirstPersonScene = false;
     }
 
@@ -595,16 +605,20 @@ namespace SuitProtocol
         m_activeFirstPersonScene = firstPerson;
         m_sceneOwnership.BeginStart();
         m_frameRoot.reset();
-        {
+        try {
             FrameProfiler::Scope scope{ PerfZone::SceneStart };
             handle = osf->StartScene(actors, 1, scene, options);
+        } catch (...) {
+            // The ABI reports rejection as zero. Release first-person state
+            // and temporary cue ownership on an exceptional return as well.
+            m_sceneOwnership.Reset();
+            REX::WARN("[Runtime] OSF threw while starting scene '{}'", scene);
         }
         m_frameRoot.reset();
         m_sceneOwnership.EndStart(handle);
         if (!handle) {
             if (m_activeFirstPersonScene) StopFirstPersonAudio();
-            EndFirstPersonFade();
-            m_activeFirstPersonScene = false;
+            ResetHelmetSceneAppearance();
         }
         REX::INFO("[Runtime] OSF scene '{}' -> handle {:#010x} actor={:08X}", scene, handle, actor->formID);
         return handle;
@@ -716,7 +730,14 @@ namespace SuitProtocol
             const auto choice = m_variation.ChooseEquip(actor, now);
             const auto* scene = HelmetScenes::Equip(choice, request.fromHelmetHold);
             const auto handle = StartActorScene(scene);
-            if (handle) m_variation.CommitEquip(actor, choice, now);
+            if (handle) {
+                try {
+                    m_variation.CommitEquip(actor, choice, now);
+                } catch (const std::bad_alloc&) {
+                    // Variation history is optional. Preserve the live handle.
+                    REX::WARN("[Runtime] could not record equip variation for actor {:08X}", actor);
+                }
+            }
             return handle;
         }
         return StartActorScene(HelmetScenes::Remove(request.kind == RequestKind::Manual));
@@ -944,7 +965,13 @@ namespace SuitProtocol
         if (!helmet || !npc) return nullptr;
         const bool female = npc->IsFemale();
         const auto revision = Grip::FitRevision(actor);
-        if (m_equippedModelFit && female == m_equippedModelFemale && m_fitRevision == revision) return *m_equippedModelFit;
+        if (m_equippedModelFit && female == m_equippedModelFemale && m_fitRevision == revision) {
+            // Keep the current hand placement through an authored scene/handoff.
+            if (!m_waitingForModelFit || m_completedFits == Grip::CompletedFits() || m_sceneOwnership.Active() ||
+                m_stowHandoffPhase != StowHandoffPhase::Inactive) return *m_equippedModelFit;
+        }
+        m_waitingForModelFit = false;
+        m_completedFits = Grip::CompletedFits();
         m_fitRevision = revision;
         m_equippedModelFemale = female;
         m_equippedModelFit = nullptr;
@@ -982,10 +1009,11 @@ namespace SuitProtocol
         } else if (ambiguous) fit = nullptr;
         m_equippedModelFitVerified = (fit != nullptr);
         if (!fit && !ambiguous && !IsSuitContainerModel(ground)) {
-            if (auto runtimeFit = Grip::RuntimeHelmetFit(ground, wornPaths)) {
+            if (auto runtimeFit = Grip::RuntimeHelmetFit(ground, wornPaths, m_waitingForModelFit)) {
                 m_authoredModelFit = *runtimeFit;
                 fit = &m_authoredModelFit;
                 m_equippedModelFitVerified = true;
+                m_stowFitChanged = m_proxyLocation == ProxyLocation::Stow;
             } else if (auto centered = Grip::AutoCenterFit(ground)) {
                 m_authoredModelFit = *centered;
                 fit = &m_authoredModelFit;

@@ -4,6 +4,10 @@ namespace SuitProtocol
 {
     AutoAction AutoPolicy::Update(const AutoPolicyInput& in)
     {
+        if (in.mode == BehaviorMode::Manual && in.breathable) {
+            Reset();
+            return AutoAction::None;
+        }
         // Area transitions, unsafe air, and outward airlock cycles supersede any
         // prior manual override.
         if (in.areaChanged || !in.breathable || in.airlockSealing) {
@@ -17,7 +21,7 @@ namespace SuitProtocol
         const TargetState desired = effectiveOverride.value_or(natural);
 
         // Arriving via load/fade/cell transition into unsafe air starts already sealed.
-        if (in.areaChanged) {
+        if (in.areaChanged && in.mode == BehaviorMode::Automatic) {
             ResetTimers();
             if (!in.breathable && (in.current != TargetState::Sealed || in.animating)) {
                 return AutoAction::SnapSeal;

@@ -13,6 +13,8 @@
 namespace SuitProtocol::Grip::Detail
 {
     using ByteView = std::span<const std::uint8_t>;
+    // Bound synchronous decoding across an entire ground model or worn-model search.
+    inline constexpr std::uint32_t kMaxFitVertices = 2'000'000;
 
     inline bool IsFinite3(const std::array<float, 3>& v) noexcept
     {
