@@ -1,6 +1,6 @@
 #include "Core/AirlockCycle.h"
 #include "Core/AutoPolicy.h"
-#include "Core/DeferredHelmetFit.h"
+#include "Core/DeferredHelmetAssets.h"
 #include "Core/FollowerDiscovery.h"
 #include "Core/GripMotion.h"
 #include "Core/HelmetFitCatalog.h"
@@ -168,24 +168,46 @@ namespace
             if (!fit || !fit->exact) throw std::runtime_error("exact solver missed");
             return fit->rigidVertices;
         });
-        // Measure the actual frame-thread submission separately from the
-        // worker. Never include waiting for one job in the next frame sample.
-        std::array<double, 21> submission{}, computation{};
-        DeferredHelmetFit worker;
+        // Separate submission, the slowest frame-side pump in each cold fit,
+        // and worker computation. The fixture stands in for engine VFS reads.
+        using Microseconds = std::chrono::duration<double, std::micro>;
+        std::array<double, 21> submission{}, pump{}, computation{};
+        DeferredHelmetAssets<double> worker;
         for (std::size_t i = 0; i <= submission.size(); ++i) {
             const auto start = Clock::now();
-            if (!worker.Start("fixture", fixture.PrepareGeometric())) throw std::runtime_error("missing geometric work");
-            const double submittedUs = std::chrono::duration<double, std::micro>(Clock::now() - start).count();
-            std::optional<DeferredHelmetFit::Result> finished;
+            const bool started = worker.Start([&fixture](const MeshBytesLoader& load) {
+                const auto began = Clock::now();
+                Clock::duration waiting{};
+                auto fit = SolveRuntimeHelmetFit(std::span{ &fixture.rotGroundPart, 1 }, fixture.shufWorn,
+                    [&](const std::string& path) {
+                        const auto request = Clock::now();
+                        auto bytes = load(path);
+                        waiting += Clock::now() - request;
+                        return bytes;
+                    });
+                if (!fit || fit->exact) throw std::runtime_error("geometric solver missed");
+                return Microseconds(Clock::now() - began - waiting).count();
+            });
+            if (!started) throw std::runtime_error("failed to submit cold fit");
+            const double submittedUs = Microseconds(Clock::now() - start).count();
+            std::optional<double> finished;
+            double maxPumpUs = 0;
             const auto deadline = start + std::chrono::seconds(5);
-            while (!(finished = worker.Poll()) && Clock::now() < deadline) std::this_thread::sleep_for(std::chrono::milliseconds(1));
-            if (!finished || finished->error || !finished->fit || finished->fit->exact) throw std::runtime_error("geometric solver missed");
+            do {
+                const auto tick = Clock::now();
+                finished = worker.Poll(std::cref(fixture));
+                maxPumpUs = std::max(maxPumpUs, Microseconds(Clock::now() - tick).count());
+                if (!finished) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            } while (!finished && Clock::now() < deadline);
+            if (!finished) throw std::runtime_error("cold fit timed out");
             if (i) {
                 submission[i - 1] = submittedUs;
-                computation[i - 1] = finished->workerMs * 1000.;
+                pump[i - 1] = maxPumpUs;
+                computation[i - 1] = *finished;
             }
         }
         bench.Record("runtime_fit_submit", 1, submission);
+        bench.Record("runtime_fit_pump", 1, pump);
         bench.Record("runtime_fit_worker", 1, computation);
     }
 }

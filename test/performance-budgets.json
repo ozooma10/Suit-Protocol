@@ -14,11 +14,13 @@
     "first_person_equip": 50,
     "runtime_fit_exact": 1000,
     "runtime_fit_submit": 4000,
+    "runtime_fit_pump": 1000,
     "runtime_fit_worker": 40000
   },
   "live": {
     "min_frames": 100,
     "initialize_runtime_ms": 25,
+    "cold_equip_worst_ms": 4,
     "ground_crew_worker_ms": 100,
     "steady": {"mean_ms": 0.25, "p99_ms": 1, "worst_ms": 4},
     "transition": {"mean_ms": 0.5, "p99_ms": 2, "worst_ms": 8}
