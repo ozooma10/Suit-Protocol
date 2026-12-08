@@ -77,6 +77,12 @@ player were both inside the trigger at activation. Sarah's equip started
 2.157 seconds after the player's. Both stayed sealed with the outer door open
 and returned to unsealed after the inward cycle.
 
+Activating the outer door with the player outside the trigger left the player
+unsealed. Sarah stayed unsealed while standing behind the chamber. After the
+vanilla wait command released her session, she received no cycle animation.
+The runner repositions Sarah and checks vanilla trigger occupancy immediately
+before the paired activation because she can drift after the setup run.
+
 The paired window recorded 3,654 plugin ticks, a mean of 0.0521 ms, p99 at
 or below 0.25 ms, and a maximum of 0.388 ms. Its 56 native chamber polls
 averaged 0.0105 ms and peaked at 0.057 ms. These timings include the real

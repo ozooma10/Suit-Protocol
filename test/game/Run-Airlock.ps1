@@ -60,7 +60,10 @@ try {
  }
  if($Check -eq 'OutsideChamber') {
   Command 'player.setpos y -793'
-  $null=Wait-Observed 'outside trigger on inside side' {Sample} {param($s) $s -match 'occupied=false' -and $s -match 'insideKeyword=true'} 12
+  $null=Wait-Observed 'outside trigger on inside side' {Sample} {param($s)
+   $s -match '\[SuitAirlockTest\] chamber=15796 occupied=false' -and
+   $s -match '\[SuitAirlockTest\] cell=[^\r\n]*insideKeyword=true'
+  } 12
  }
  Command 'cgf "SuitProtocolAirlockTest.ActivateDoor" 15794'
  if($Check -eq 'OutsideChamber') {
