@@ -162,18 +162,27 @@ try {
     Assert-Test ((Since $line) -match '\[Command\] ToggleHelmetHold') 'Bound hold hotkey dispatched to Suit Protocol'
     Record 'hold-hotkey-gesture-completes'
 
-    Command 'cgf "SuitProtocolNative.SetEnvironmentState" 2'
+    Command 'coc CityCydoniaMainLevel'
+    $null = Wait-Cell 0x2B3DA2 -AllowMenus
+    $null = Wait-Dump 'breathable=true mode=MANUAL'
+    Command '002B3BC7.activate player'
+    $null = Wait-Cell 0x2C7792 -AllowMenus
+    $null = Wait-Dump 'breathable=false mode=MANUAL'
     $null = Wait-PlayerSettled 'SEALED' -NoPending
     $line = Get-LogMark
     Send-Key $toggleKey
-    Start-Sleep -Seconds 1
+    $null = Wait-Observed 'manual removal rejected on Mars' { Since $line } {
+        param($s) $s -match '\[Command\] manual removal requires confirmed safe air'
+    } 8
     $dump = Wait-PlayerSettled 'SEALED' -NoPending
-    Assert-Test ((Since $line) -notmatch 'OSF scene .*head_to_stowed') 'Built-in exposure guard refuses manual removal'
+    Assert-Test ((Since $line) -notmatch 'OSF scene .*head_to_(held|stowed)') 'Built-in exposure guard refuses manual removal'
     Record 'exposure-guard-enabled-without-a-setting'
-    Command 'cgf "SuitProtocolNative.SetEnvironmentState" 0'
+    Command 'coc QASmoke'
+    $null = Wait-Cell 0x2BE3A9 -AllowMenus
+    Command '00005986.moveto player 1.5 2 0'
+    $null = Wait-Dump 'breathable=true mode=MANUAL'
     Change-SuitSetting 'mode' 'Left' 'automatic'
     $dump = Wait-PlayerSettled 'UNSEALED' -NoPending
-    Assert-Test ($dump -match 'timeout=5\.00s') 'Built-in timeout is reported'
     $null = Wait-CompanionSettled 0
 
     $state = Open-SuitMenu

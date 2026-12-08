@@ -62,7 +62,8 @@ try {
         $mark = Get-LogMark
         Command ('player.additem '+$case.formId+' 1')
         Command ('player.equipitem '+$case.formId)
-        Command @('player.setav 000B120B 0','player.setav 000B120D 0','cgf "SuitProtocolNative.ForceReconciliation"','cgf "SuitProtocolNative.SetEnvironmentState" 1','player.setangle z 240')
+        Command @('player.setav 000B120B 0','player.setav 000B120D 0','cgf "SuitProtocolNative.ForceReconciliation"','player.setangle z 240')
+        $null = Wait-Dump 'breathable=true'
         $null = Wait-PlayerSettled SEALED -NoPending
         Command 'cgf "SuitProtocolNative.DebugDumpHelmet"'
         $null = Wait-Observed 'equipped helmet and generated fit' { Since $mark } { param($s)
@@ -87,7 +88,8 @@ try {
     }
     # The modded case remains equipped. Exercise the other three routes using
     # the production preference input and held-dwell reversal.
-    Command @('cgf "SuitProtocolNative.ForceReconciliation"','cgf "SuitProtocolNative.SetEnvironmentState" 1')
+    Command 'cgf "SuitProtocolNative.ForceReconciliation"'
+    $null = Wait-Dump 'breathable=true'
     $mark = Get-LogMark
     Command 'player.setav 000B120B 1'
     Motion 'modded-automatic-remove'

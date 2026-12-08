@@ -20,8 +20,9 @@ if ($Case -eq 'SwapInHand' -and (!$ReplacementHelmet -or $ReplacementHelmet -eq 
 }
 Start-SuitCheck -Name "first-person-$Helmet-$Direction-$Case" -RequireCell 0x2BE3A9 -SourcePath $PSCommandPath
 try {
+    $null = Wait-Dump 'breathable=true'
     Command @("player.additem $Helmet 1","player.equipitem $Helmet",'player.setvalue B120B 0',
-        'cgf "SuitProtocolNative.SetEnvironmentState" 1',('cgf "SuitProtocolNative.RequestState" ' + (!$equip).ToString().ToLowerInvariant() + ' 1 true'),
+        ('cgf "SuitProtocolNative.RequestState" ' + (!$equip).ToString().ToLowerInvariant() + ' 1 true'),
         'cgf "Game.ForceFirstPerson"')
     $result.before = Wait-PlayerSettled $startState -NoPending
     $mark = Get-LogMark

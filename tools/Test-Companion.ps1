@@ -141,6 +141,10 @@ try {
             $scripts = Join-Path $payload 'Scripts'
             [IO.Directory]::CreateDirectory($scripts) | Out-Null
             $dll = Join-Path $script:ModRoot 'Suit Protocol/SFSE/Plugins/Suit Protocol.dll'
+            if (!$CandidateDll -and $Automatic -and ($AirlockCandidate -or $CockpitCandidate)) {
+                # Keep the original default for older locally built comparison fixtures.
+                $CandidateDll = Join-Path $repo 'build/testhooks/windows/x64/releasedbg/Suit Protocol.dll'
+            }
             if ($CandidateDll) {
                 $dll = Join-Path $pluginDir 'Suit Protocol.dll'
                 Copy-Item -LiteralPath $CandidateDll -Destination $dll -Force
@@ -153,10 +157,7 @@ try {
                 $fixtureScripts += @('SuitProtocolDoorTest','SuitProtocolFollowerTest','SuitProtocolShipTest')
                 if ($MotionCapture) { $fixtureScripts += 'SuitProtocolVisualTest' }
                 if ($AirlockCandidate -or $CockpitCandidate) {
-                    $candidate = if ($CandidateDll) { $CandidateDll } else { Join-Path $repo 'build/testhooks/windows/x64/releasedbg/Suit Protocol.dll' }
-                    Copy-Item -LiteralPath $candidate -Destination $pluginDir
-                    $dll = Join-Path $pluginDir 'Suit Protocol.dll'
-                    $candidateScripts += @('SuitProtocolAirlock','SuitProtocolNative')
+                    $candidateScripts += 'SuitProtocolNative'
                     $fixtureScripts += 'SuitProtocolAirlockTest'
                 }
                 if ($CockpitCandidate) {
@@ -168,6 +169,12 @@ try {
             $sourceScripts = Join-Path $repo 'dist/Scripts/Source'
             if ($CandidateData -and (Test-Path -LiteralPath (Join-Path $dataRoot 'Scripts/Source/SuitProtocolNative.psc'))) {
                 $sourceScripts = Join-Path $dataRoot 'Scripts/Source'
+            }
+            # Older explicitly supplied comparison payloads can still contain
+            # the Papyrus airlock reader. Current candidates use native reads.
+            if ($Automatic -and ($AirlockCandidate -or $CockpitCandidate) -and $CandidateData -and
+                (Test-Path -LiteralPath (Join-Path $sourceScripts 'SuitProtocolAirlock.psc'))) {
+                $candidateScripts += 'SuitProtocolAirlock'
             }
             if ($Automatic -and $CandidateData) {
                 $candidateScripts += 'SuitProtocolFollowers'
@@ -216,7 +223,17 @@ try {
             if ($MotionCapture) {
                 $script:Run.motionCapture = $true
             }
-            Write-JsonFile (Join-Path $script:Run.path 'payload.json') @(@{path=$dll; sha256=(Get-FileHash -LiteralPath $dll).Hash}, @{path=(Join-Path $scripts 'SuitProtocolCompanionTest.pex'); sha256=(Get-FileHash -LiteralPath (Join-Path $scripts 'SuitProtocolCompanionTest.pex')).Hash})
+            $staged = @(foreach ($name in $fixtureScripts + $candidateScripts) { Join-Path $scripts ($name + '.pex') }
+                if ($CandidateData) {
+                    foreach ($file in Get-ChildItem -LiteralPath $dataRoot -Recurse -File) {
+                        Join-Path $payload ([IO.Path]::GetRelativePath($dataRoot, $file.FullName))
+                    }
+                })
+            # Keep the candidate DLL first for existing report consumers.
+            $payloadFiles = @($dll) + @($staged | Where-Object { $_ -ne $dll } | Sort-Object -Unique)
+            Write-JsonFile (Join-Path $script:Run.path 'payload.json') @($payloadFiles | ForEach-Object {
+                @{path=$_; sha256=(Get-FileHash -LiteralPath $_).Hash}
+            })
             Write-JsonFile $metadata $script:Run
             Start-TestGame -RequiredTestMods (@($script:HarnessModName,$script:AutoLoadModName) + $required) -AllowProductionSettings | ConvertTo-Json -Depth 10
             Write-JsonFile $metadata $script:Run

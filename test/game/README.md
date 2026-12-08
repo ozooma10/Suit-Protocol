@@ -45,18 +45,29 @@ helmet hotkeys and automatic requests, with each vanilla helmet-hide preference.
 
 ## Performance
 
-For repeatable profiling, start a fresh private companion fixture with
-`-Automatic -CockpitCandidate -CandidateDll <DLL> -CandidateData <repo>/dist`,
-then run `Run-Performance.ps1 -Label <label>` (20-second idle windows, three
-two-actor cycles). For a before/after comparison, pass the matching DLL and
-data directory from each build. The fixture uses the supplied compiled gameplay
-scripts and records their hashes. Production performance dumps include helmet
-policy reads, native follower reads and accepted follower change notifications.
-Test-hook builds also report latency distributions. Keep configuration,
-content, scene, resolution and warm-up matched; scene calls and native state
-must actually complete. See [performance evidence](../../docs/archive/PERFORMANCE_OPTIMIZATION.md).
+Start a fresh private companion fixture from a disposable exposed save with a carriable helmet. Supply `-Automatic -CandidateDll <exact DLL> -CandidateData <repo>/dist` to `tools/Test-Companion.ps1 -Action Start`. Use the workspace desktop watcher to launch that helper. Then run the following command from the project root.
+
+```powershell
+pwsh -NoProfile -File test/game/Run-Performance.ps1 -Label candidate -FirstPerson
+```
+
+The default run includes four 20-second steady windows, the first two-actor arrival, three warm equip/removal cycles and a populated Cydonia arrival. `-FirstPerson` adds a player first-person cycle while Sarah follows. The runner checks actor IDs, nonzero handles and route order. Each window must meet the recorded frame, mean, p99 and worst-tick limits. A scene callback also has to meet the worst-time limit even if it ran between ticks. Reports retain the raw dump, budget file, staged payload and process/thread measurements. The latter include all work in Starfield. Use `-BenchDirectory` with a nondefault private fixture and `-BudgetFile` for a hardware-specific budget.
+
+To profile another acceptance scenario that uses `Start-SuitCheck`, set `SUIT_PROFILE_WINDOW` to `steady` or `transition` in that scenario's PowerShell process. Set `SUIT_PROFILE_ZONES` to a comma-separated list of required zone names. The harness opens and closes the measurement at frame boundaries while holding its scenario lease, retains a standalone JSON and raw log, and fails if any required work is missing or exceeds the selected window limits. For example, require `airlockPoll` during an outward airlock cycle or `sceneEvent` during a manual exposure test. `SUIT_PROFILE_BUDGETS` selects an alternate JSON budget file. Clear these variables after the run.
+
+These focused cases extend the main benchmark.
+
+- `Run-ManualExposure.ps1 -BenchDirectory <bench>` uses real Cydonia doors, checks the transition to vacuum and the response to a forced unseal, and restores Automatic mode.
+- `Run-DeferredHelmetFit.ps1 -BenchDirectory <bench>` equips vanilla Ground Crew helmet `002392B4` in breathable air and requires a cold geometric match plus application of that result to the player's third-person scene. Use a fresh process with the male model and the shipped fit catalog. Require `runtimeFitSolve,sceneEvent` to capture both preparation and playback.
+- `Run-FirstPersonReload.ps1 -BenchDirectory <bench>` saves in breathable air, interrupts an active first-person equip by reloading, and requires the saved state to settle and a replacement equip to commit and finish. Require `reconciliation,sceneEvent,firstPersonFade` to time the load and replacement scene. Add `-DuringFade` to wait for the first helmet's renderer binding and require its private model to be released before the interrupted scene commits.
+
+To recheck a retained full benchmark, run `python tools/Summarize-Performance.py <report.json> --budgets test/performance-budgets.json --output <summary.json>`. For a single native dump, pass its log file and add `--window transition --require-zone <zone>`. The [offline benchmarks](../README.md#performance-budgets) measure the compute kernels independently.
+
+The runner also checks the startup-to-first-reset log against the transition limits. It requires the one-time `initializeRuntime` zone and checks its separate 25 ms ceiling. The Ground Crew case has a 100 ms worker-latency target for that specific vanilla asset. While it runs, the frame drain keeps the existing placement until the completed correction can be applied between scenes and handoffs.
 
 ## Ships, cockpits and airlocks
+
+The airlock fixture reads the vanilla chamber and door states. Historical cockpit and recovery fault-injection scenarios below describe the pre-`84da1bd` build. Those scenarios require requalification against the current native interfaces before they can serve as release checks.
 
 `Run-CompanionRecovery.ps1 -Check CleanupRoster|PendingSave|DelayedArrival|ExpiredArrival|PendingArrivalSave`
 adds focused recovery checks to a private `-Automatic -CockpitCandidate` run.
@@ -117,7 +128,7 @@ template's quest lock. The cockpit runner accepts any verified current home
 ship; both ship runners convert dynamic form IDs to signed Papyrus integers.
 
 For vanilla airlocks, start the private helper with `-Automatic -AirlockCandidate`
-and the explicit cloned-save seed. That switch stages the current local DLL and
+and the explicit cloned-save seed, candidate DLL and data directory. That stages the supplied DLL and
 the airlock/native scripts in the owned harness mod; it does not
 replace the production install. Then run `Run-Airlock.ps1 -Check Prepare`,
 `-Check Cycle`, and `-Check OutsideChamber`. Preparation uses the Luna relay

@@ -24,12 +24,11 @@ in `ReferenceState`):
 - `Is3DLoaded` reads the reference's loaded 3D root.
 
 `Game.FindClosestReferenceOfTypeFromRef` is replaced by a scan of the player's
-interior cell for the nearest chamber trigger (base 00046611) within 12 m,
-because the script only uses it there. The release build uses Papyrus if the
-chamber search is unavailable. A successful native read completes the
-query on the same frame, including when the search found no chamber.
-Test-hook builds also ask Papyrus with the same token and log distinct
-`[AirlockCheck]` results during outward and return cycles.
+current cell for the nearest enabled chamber trigger (base 00046611) within 12 m.
+The native read completes on the frame drain. If the cell, trigger, authored
+door links or door states are unavailable, ordinary environment policy continues.
+The private acceptance script independently samples the vanilla trigger, doors
+and occupancy through Papyrus.
 
 Once accepted, the request remains held while the chamber cycles, including
 the both-doors-closed interval. Return requires the outer door closed, inner
@@ -41,9 +40,8 @@ chamber into actual exposure hands control back to ordinary environment policy.
 
 The inside-airlock keyword together with confirmed helmet safety identifies
 sealed pockets inside exterior cells on airless planets. That evidence takes
-precedence over the planet/location's exterior classification, but an explicit
-environment report still takes precedence. The keyword alone cannot permit
-removal when vanilla's safety checks fail.
+precedence over the exposed exterior for the occupied chamber. A failing
+vanilla helmet safety condition keeps the helmet on.
 
 The existing automatic companion participates only when the same chamber
 contains that companion. Its existing scene ownership and stagger rules remain.
@@ -58,19 +56,33 @@ contains that companion. Its existing scene ownership and stagger rules remain.
 - Discovery uses the nearest matching chamber within 12 metres; occupancy is
   still required. Ambiguous adjacent/overlapping chambers can conservatively
   miss a request. No geometric LOS ray is used for this path.
-- Reports refresh every 0.25 seconds, have a two-second deadline, and expire
-  after three seconds without fresh evidence. A cycle holds for at most 60
-  seconds, even if doors stay stuck. Loading, cell changes, reconciliation,
-  disabling anticipation or leaving Automatic mode clear it. Tokens survive
-  resets so delayed replies cannot revive an old cycle.
+- Native reads refresh every 0.25 seconds during an active cycle. A missing
+  or mismatched chamber snapshot clears it immediately. A cycle holds for at
+  most 60 seconds, even if the doors stay stuck. Loading, cell changes,
+  reconciliation and leaving Automatic mode also clear it.
 
 ## Validation
 
-Native build and production Papyrus compilation pass. All 144 core test groups
-pass, including activation/occupancy gates, full cycle/return, stale replies,
-cell/load-style reset, disabled mode, poll loss, stuck-door bound, rejected
-request, exterior handoff, breathable-interior precedence, and independent
-handling of paired inner/outer activation replies in either completion order.
+The current native suite covers activation and occupancy, cycle progression
+and return, exterior handoff, mismatched door identities, expiry and resets.
+The live runner records the production cycle-start marker, the sealed endpoint,
+and the return to breathable air. Running it with `SUIT_PROFILE_WINDOW=transition`
+and `SUIT_PROFILE_ZONES=airlockPoll` also checks the frame budget and requires
+an actual timed chamber poll.
+
+The 2026-12-08 private run on Starfield 1.16.244 used DLL SHA-256
+`4DD5EB155B99FB74B9095F65FE9ECD629B106A607B0548DB619582A10F59D04F`.
+The outer-door activation started sealing in breathable air. Sarah and the
+player were both inside the trigger at activation. Sarah's equip started
+2.157 seconds after the player's. Both stayed sealed with the outer door open
+and returned to unsealed after the inward cycle.
+
+The paired window recorded 3,654 plugin ticks, a mean of 0.0521 ms, p99 at
+or below 0.25 ms, and a maximum of 0.388 ms. Its 56 native chamber polls
+averaged 0.0105 ms and peaked at 0.057 ms. These timings include the real
+door, trigger and follower reads on this host. The interval includes setup
+and travel between observed states. Evidence is under
+`build/companion-acceptance/artifacts/20261208-181107-041-SuitCompanion/131446394-airlock-Cycle-companion.json`.
 
 Background integration passed on 2026-10-21 in the real Luna relay airlock
 (`LC126MoonbaseExt04`, chamber `00003DB4`, inner `00003DB5`, outer `00003DB2`).

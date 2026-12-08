@@ -72,10 +72,10 @@ try {
     Dialogue $false
     Record 'dialogue-does-not-start-new-removal'
 
-    Command 'cgf "SuitProtocolNative.RequestState" true 2 true'
+    Command 'cgf "SuitProtocolNative.RequestState" true 1 true'
     $null = Player 'phase=SEALED stable=SEALED desired=SEALED visual=SEALED'
     Request $false
-    Command 'cgf "SuitProtocolNative.RequestState" false 2'
+    Command 'cgf "SuitProtocolNative.RequestState" false 1'
     $null = State 'phase=3 .*holdingHelmet=true dialogueHeld=false'
     $null = Player 'active=true helmetHold=true .*dialogueHeld=false'
     Dialogue $true

@@ -25,7 +25,8 @@ try {
         if ($pair.Count -ne 1 -or -not $pair[0].disabled) { throw 'Expected an explicitly excluded installed pair.' }
         $mark = Get-LogMark
         Command @('player.setav 000B120B 0','player.setav 000B120D 0',('player.additem '+$case.formId+' 1'),('player.equipitem '+$case.formId),
-            'cgf "SuitProtocolNative.ForceReconciliation"','cgf "SuitProtocolNative.SetEnvironmentState" 1','player.setangle z 240')
+            'cgf "SuitProtocolNative.ForceReconciliation"','player.setangle z 240')
+        $null = Wait-Dump 'breathable=true'
         $null = Wait-PlayerSettled SEALED -NoPending
         Command 'cgf "SuitProtocolNative.DebugDumpHelmet"'
         $null = Wait-Observed 'equipped excluded helmet' { Since $mark } { param($s)

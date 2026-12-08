@@ -1,0 +1,26 @@
+{
+  "offline_p95_us": {
+    "policy_tick": 1,
+    "follower_snapshot": 5,
+    "persistence_roundtrip": 5,
+    "airlock_cycle": 2,
+    "fit_catalog_load": 4000,
+    "fit_lookup": 5,
+    "grip_library_startup": 100000,
+    "grip_prepare": 4000,
+    "third_person_remove": 50,
+    "third_person_equip": 50,
+    "first_person_remove": 50,
+    "first_person_equip": 50,
+    "runtime_fit_exact": 1000,
+    "runtime_fit_submit": 4000,
+    "runtime_fit_worker": 40000
+  },
+  "live": {
+    "min_frames": 100,
+    "initialize_runtime_ms": 25,
+    "ground_crew_worker_ms": 100,
+    "steady": {"mean_ms": 0.25, "p99_ms": 1, "worst_ms": 4},
+    "transition": {"mean_ms": 0.5, "p99_ms": 2, "worst_ms": 8}
+  }
+}

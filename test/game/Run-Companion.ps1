@@ -10,7 +10,7 @@ function Companion([string]$Pattern) { Wait-Dump $Pattern -Timeout 15 -Kind Comp
 function Player([string]$State) { Wait-PlayerSettled $State -Timeout 15 }
 function Bind { Command ('cgf "SuitProtocolNative.DebugBindCompanion" ' + $Actor); $null = Companion 'phase=2 desired=1 scene=0 hold=0' }
 function Request([bool]$Sealed) { Command ('cgf "SuitProtocolNative.DebugRequestCompanionState" ' + $Actor + ' ' + $Sealed.ToString().ToLowerInvariant()) }
-function PlayerRequest([bool]$Sealed) { Command ('cgf "SuitProtocolNative.RequestState" ' + $Sealed.ToString().ToLowerInvariant() + ' 2') }
+function PlayerRequest([bool]$Sealed) { Command ('cgf "SuitProtocolNative.RequestState" ' + $Sealed.ToString().ToLowerInvariant() + ' 1') }
 function Release { Command ('cgf "SuitProtocolNative.DebugReleaseCompanion" ' + $Actor); $null = Companion 'no live session; saved binding 00000000' }
 function Capture([string]$Name) { $null = Save-Capture $Name }
 function CaptureMotion([string]$Name) {
@@ -43,7 +43,7 @@ try {
     Command ($actorHex + '.moveto player 1.5 2 0')
     Start-Sleep -Seconds 2
     Capture 'indoor-native-outfit'
-    Command 'cgf "SuitProtocolNative.SetEnvironmentState" 1'
+    $null = Wait-Dump 'breathable=true'
     $line = (Get-LogMark $log)
     Bind
     $sample = Companion 'visual=SEALED showSuit=true suitAllowed=true externalSuitChange=false ownership=0x140'

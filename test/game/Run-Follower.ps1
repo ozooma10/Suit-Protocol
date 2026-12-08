@@ -35,11 +35,16 @@ try {
     Fixture 'ResumeSarah'
     $null = State 'phase=0 desired=0 scene=0 hold=0 .*automatic=true'
     Capture 'resumed-stowed'
-    Command 'cgf "SuitProtocolNative.SetEnvironmentState" 2'
-    Start-Sleep -Seconds 1
+    # A following actor in the same breathable cell mirrors a real manual
+    # override, including its reversal after re-enrollment.
+    $null = Wait-PlayerSettled UNSEALED -NoPending
+    Command 'cgf "SuitProtocolNative.ToggleManual"'
+    $null = Wait-PlayerSettled SEALED -NoPending
+    $null = State 'phase=2 desired=1 scene=0 hold=0 .*automatic=true'
+    Command 'cgf "SuitProtocolNative.ToggleManual"'
+    $null = Wait-PlayerSettled UNSEALED -NoPending
     $null = State 'phase=0 desired=0 scene=0 hold=0 .*automatic=true'
-    Command 'cgf "SuitProtocolNative.SetEnvironmentState" 0'
-    Record 'resume-and-player-environment-isolation'
+    Record 'resumed-follower-mirrors-safe-cell-overrides'
 
     $save = 'SPFollower' + [guid]::NewGuid().ToString('N')
     Save-PrivateGame $save

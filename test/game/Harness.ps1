@@ -51,7 +51,24 @@ function Start-SuitCheck {
         $script:SuitCheck = @{Name=$Name; Result=$script:result; Lease=$lease; StartLine=$script:startLine;
             Path=(Join-Path $script:Run.path ($script:attempt + '-' + $Name));
             FreshSeconds=$FreshSeconds; AllowMenus=[bool]$AllowMenus; ExpectedCell=$ExpectedCell}
-    } catch { $lease.Dispose(); throw }
+        if ($env:SUIT_PROFILE_WINDOW -and !$Details.ContainsKey('windows')) {
+            if ($env:SUIT_PROFILE_WINDOW -notin 'steady','transition') { throw 'SUIT_PROFILE_WINDOW must be steady or transition.' }
+            $script:SuitCheck.ProfileWindow = $env:SUIT_PROFILE_WINDOW
+            $null = Read-SuitPerfBoundary
+        }
+    } catch {
+        $lease.Dispose()
+        if ((Test-Path variable:script:SuitCheck) -and $script:SuitCheck) { $script:SuitCheck.Lease = $null }
+        throw
+    }
+}
+
+function Read-SuitPerfBoundary {
+    $mark = Get-LogMark
+    $null = Invoke-ConsoleCommand 'cgf "SuitProtocolNative.DebugDumpPerf"'
+    Wait-Observed 'native profiler frame boundary' { Since $mark } {
+        param($s) $s -match '\[Perf\] counters reset at frame boundary'
+    } 12
 }
 
 function Command([string[]]$Text, [double]$Wait = 0) {
@@ -153,13 +170,20 @@ function Assert-FixtureUnchanged($Fixture) {
 }
 
 function Save-PrivateGame([string]$Name) {
+    $previous = @{}
+    foreach ($file in Get-ChildItem -LiteralPath $script:SaveRoot -Filter ($Name + '.*') -File) {
+        $previous[$file.Name] = @($file.Length, $file.LastWriteTimeUtc.Ticks)
+    }
     Command ('save ' + $Name)
     $null = Wait-Observed 'private save and sidecar' {
-        @(Get-ChildItem -LiteralPath $script:SaveRoot -Filter ($Name + '.*') | Select-Object Name, Extension, Length)
+        @(Get-ChildItem -LiteralPath $script:SaveRoot -Filter ($Name + '.*') -File | Where-Object {
+            $before = $previous[$_.Name]
+            $_.Length -gt 0 -and (-not $before -or $_.Length -ne $before[0] -or $_.LastWriteTimeUtc.Ticks -ne $before[1])
+        } | Select-Object Name, Extension, Length)
     } {
         param($files)
-        @($files | Where-Object { $_.Extension -eq '.sfs' -and $_.Length -gt 0 }).Count -eq 1 -and
-        @($files | Where-Object { $_.Extension -eq '.osf' -and $_.Length -gt 0 }).Count -eq 1
+        @($files | Where-Object { $_ -and $_.Extension -eq '.sfs' }).Count -eq 1 -and
+        @($files | Where-Object { $_ -and $_.Extension -eq '.osf' }).Count -eq 1
     } 15
 }
 
@@ -231,6 +255,26 @@ function Complete-SuitCheck([scriptblock]$Cleanup) {
     $check = $script:SuitCheck
     try {
         $cleanupFailure = $null
+        $profileFailure = $null
+        if ($check.ContainsKey('ProfileWindow')) {
+            try {
+                $dump = $check.Path + '-perf.log'
+                Read-SuitPerfBoundary | Set-Content -LiteralPath $dump
+                $budgetSource = if ($env:SUIT_PROFILE_BUDGETS) { $env:SUIT_PROFILE_BUDGETS } else { Join-Path $repo 'test/performance-budgets.json' }
+                $budgets = $check.Path + '-budgets.json'
+                Copy-Item -LiteralPath $budgetSource -Destination $budgets
+                $zones = foreach ($zone in ($env:SUIT_PROFILE_ZONES -split ',')) {
+                    if ($zone.Trim()) { '--require-zone'; $zone.Trim() }
+                }
+                $summary = $check.Path + '-perf.json'
+                $gate = & python (Join-Path $repo 'tools/Summarize-Performance.py') $dump --window $check.ProfileWindow --budgets $budgets --output $summary @zones
+                $check.Result.profile = @{window=$check.ProfileWindow; summary=$summary; dump=$dump; exitCode=$LASTEXITCODE}
+                if ($LASTEXITCODE) { throw ($gate -join [Environment]::NewLine) }
+            } catch {
+                $check.Result.profileError = $_.ToString()
+                if ($check.Result.outcome -ne 'failed') { $profileFailure = $_; Set-SuitCheckFailure $_ }
+            }
+        }
         try { if ($Cleanup) { . $Cleanup } }
         catch { $cleanupFailure = $_; Set-SuitCheckFailure $_ }
         if ($check.Result.outcome -eq 'running') { $check.Result.outcome = 'passed' }
@@ -239,6 +283,7 @@ function Complete-SuitCheck([scriptblock]$Cleanup) {
         Since $check.StartLine | Set-Content -LiteralPath ($check.Path + '.log')
         Add-Evidence $check.Name $check.Result.outcome $check.Result
         if ($cleanupFailure) { throw $cleanupFailure }
+        if ($profileFailure) { throw $profileFailure }
     } catch {
         Set-SuitCheckFailure $_
         throw

@@ -1,6 +1,8 @@
 #requires -Version 7.2
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
+# This suite owns its simulated measurement windows.
+$env:SUIT_PROFILE_WINDOW = $null
 . (Join-Path $PSScriptRoot 'game/Harness.ps1') -DefinitionsOnly
 
 # The imported native harness owns Session and replaces it with a handshake map.
@@ -109,8 +111,33 @@ $script:finishObservation = {
 }
 Save-PrivateGame offline
 Assert ((Get-Item (Join-Path $testRoot 'offline.osf')).Length -gt 0) 'Empty sidecar was accepted.'
+# Retrying the same save name must observe both new writes before accepting.
+$script:finishObservation = { [IO.File]::AppendAllText((Join-Path $testRoot 'offline.sfs'), 'updated') }
+$caught = $false
+try { Save-PrivateGame offline } catch { $caught = $true }
+Assert $caught 'Stale nonempty sidecar from the previous save was accepted.'
 Complete-SuitCheck
 Assert-Unlocked
+
+$env:SUIT_PROFILE_WINDOW = 'transition'
+$env:SUIT_PROFILE_BUDGETS = Join-Path $repo 'test/performance-budgets.json'
+$env:SUIT_PROFILE_ZONES = 'airlockPoll'
+$script:finishObservation = {
+    Add-Content $testLog @('[Perf] frames 100, mod time total 10.000 ms, avg 0.1000 ms, spikes(>=4.000 ms) 0',
+        '[Perf] worst frame: total 1.000 ms', '[Perf] tick distribution: p50<=0.1 ms, p95<=0.5 ms, p99<=1.0 ms',
+        '[Perf] zone airlockPoll: calls 4, total 0.040 ms, avg 0.0100 ms, max 0.012 ms',
+        '[Perf] counters reset at frame boundary')
+}
+Start-SuitCheck 'scoped-profile'
+Complete-SuitCheck
+Assert ($script:SuitCheck.Result.profile.exitCode -eq 0) 'Scoped performance window failed.'
+$env:SUIT_PROFILE_ZONES = 'unobservedZone'
+Start-SuitCheck 'missing-zone'
+$caught = $false
+try { Complete-SuitCheck } catch { $caught = $true }
+Assert ($caught -and $script:SuitCheck.Result.outcome -eq 'failed') 'Unobserved required work passed its budget.'
+Assert-Unlocked
+$env:SUIT_PROFILE_WINDOW = $null
 
 # All runner/helper edits must remain parseable without importing the live harness.
 foreach ($file in Get-ChildItem (Join-Path $repo 'test/game/*.ps1'), (Join-Path $repo 'tools/*.ps1'), (Join-Path $repo 'packaging/*.ps1')) {

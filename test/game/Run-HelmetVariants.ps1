@@ -43,7 +43,7 @@ try {
             Command 'player.setav 000B120B 0'
             Command 'player.setav 000B120D 0'
             Command 'cgf "SuitProtocolNative.ForceReconciliation"'
-            Command 'cgf "SuitProtocolNative.SetEnvironmentState" 1'
+            $null = Wait-Dump 'breathable=true'
             Command ('player.setangle z ' + $FrontAngle)
             $result.baseline = Endpoint 'SEALED'
             Command 'cgf "SuitProtocolNative.DebugDumpHelmet"'
