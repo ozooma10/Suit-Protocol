@@ -314,15 +314,28 @@ namespace SuitProtocol
     FrameUIState SampleFrameUI() noexcept
     {
         static const RE::BSFixedString loadingMenu{ "LoadingMenu" }, faderMenu{ "FaderMenu" },
-            console{ "Console" }, photoModeMenu{ "PhotoModeMenu" }, dialogueMenu{ "DialogueMenu" };
+            mainMenu{ "MainMenu" }, console{ "Console" }, pauseMenu{ "PauseMenu" },
+            photoModeMenu{ "PhotoModeMenu" }, dialogueMenu{ "DialogueMenu" },
+            osfSettingsMenu{ "OSFSettingsMenu" }, inventoryMenu{ "InventoryMenu" },
+            dataMenu{ "DataMenu" }, containerMenu{ "ContainerMenu" }, chargenMenu{ "ChargenMenu" },
+            workshopMenu{ "WorkshopMenu" }, spaceshipEditorMenu{ "SpaceshipEditorMenu" };
         auto* main = RE::Main::GetSingleton();
         auto* ui = RE::UI::GetSingleton();
-        if (!main || main->quitGame || main->resetGame || (ui && ui->IsMenuOpen(loadingMenu))) {
+        if (!main || main->quitGame || main->resetGame ||
+            (ui && (ui->IsMenuOpen(loadingMenu) || ui->IsMenuOpen(mainMenu)))) {
             return { .loading = true };
         }
         if (ui && ui->IsMenuOpen(faderMenu)) return { .fading = true };
+        const auto* camera = RE::PlayerCamera::GetSingleton();
+        const bool photoCamera = camera && camera->QCameraEquals(RE::CameraState::kPhotoMode);
+        const bool blockingMenu = ui && (ui->IsMenuOpen(console) || ui->IsMenuOpen(osfSettingsMenu) ||
+            ui->IsMenuOpen(inventoryMenu) || ui->IsMenuOpen(dataMenu) || ui->IsMenuOpen(containerMenu) ||
+            ui->IsMenuOpen(chargenMenu) || ui->IsMenuOpen(workshopMenu) || ui->IsMenuOpen(spaceshipEditorMenu));
+        const bool photoOrPause = !blockingMenu && (photoCamera ||
+            (ui && (ui->IsMenuOpen(photoModeMenu) || ui->IsMenuOpen(pauseMenu))));
         return {
-            .menuPaused = main->isGameMenuPaused || (ui && (ui->IsMenuOpen(console) || ui->IsMenuOpen(photoModeMenu))),
+            .menuPaused = !photoOrPause && (main->isGameMenuPaused || blockingMenu),
+            .photoModeOpen = photoOrPause,
             .dialogueOpen = ui && ui->IsMenuOpen(dialogueMenu)
         };
     }
@@ -754,6 +767,20 @@ namespace SuitProtocol
         return StartActorScene(HelmetScenes::Hold);
     }
 
+    bool StarfieldRuntime::AdvanceHelmetHold(std::int32_t handle)
+    {
+        auto* actor = GetActor();
+        if (!handle || !actor || !m_osf || !m_sceneOwnership.Owns(handle) ||
+            m_osf->GetSceneForActor(actor) != handle) {
+            return false;
+        }
+        if (m_osf->Navigate(handle, "stow")) {
+            REX::INFO("[Runtime] helmet carry stowing scene {:#010x}", handle);
+            return true;
+        }
+        return false;
+    }
+
     void StarfieldRuntime::StopTransition(std::int32_t handle)
     {
         if (!m_osf || !handle) return;
@@ -837,6 +864,9 @@ namespace SuitProtocol
             !IsPlayerInFirstPersonView(actor)) {
             return InterruptReason::CameraChanged;
         }
+        // Photo mode freezes active third-person motion and holds; hard blockers
+        // and first-person camera switches still take precedence above.
+        if (ui.photoModeOpen) return InterruptReason::PhotoMode;
         // Dialogue may retain an existing held pose. Hard blockers must win
         // when they overlap it, including combat, weapon draw and furniture.
         if (ui.dialogueOpen || process->high->dialoguewithPlayer) return InterruptReason::Dialogue;

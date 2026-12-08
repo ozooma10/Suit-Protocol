@@ -47,6 +47,7 @@ namespace SuitProtocol
         Loading,
         ExternalScene,
         Menu,
+        PhotoMode,
         Dialogue,
         Furniture,
         CameraChanged,
@@ -139,6 +140,7 @@ namespace SuitProtocol
         bool playerStable{ true };
         bool animationAvailable{ true };
         bool dialogue{};
+        bool photoMode{};
     };
 
     // Automatic mode waits this long after combat ends before taking off the helmet.
@@ -153,9 +155,11 @@ namespace SuitProtocol
         std::int32_t helmetHoldSceneHandle{};
         bool committed{};
         bool holdingHelmet{};
+        bool helmetHoldReleasing{};
         std::optional<Request> pending;
         std::optional<Request> active;
         bool dialogueHeld{};
+        bool photoModeHeld{};
 
         std::int32_t OwnedSceneHandle() const { return sceneHandle ? sceneHandle : helmetHoldSceneHandle; }
     };
@@ -172,7 +176,8 @@ namespace SuitProtocol
         case InterruptReason::Combat:
         case InterruptReason::Hit: return BusyReason::Combat;
         case InterruptReason::WeaponDrawn: return BusyReason::WeaponDrawn;
-        case InterruptReason::Menu: return BusyReason::Menu;
+        case InterruptReason::Menu:
+        case InterruptReason::PhotoMode: return BusyReason::Menu;
         case InterruptReason::Dialogue: return BusyReason::Dialogue;
         case InterruptReason::Furniture: return BusyReason::Furniture;
         case InterruptReason::Loading:

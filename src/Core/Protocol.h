@@ -11,7 +11,7 @@ namespace SuitProtocol
 {
     // Pure helmet animation & presentation state machine.
     // Owns scene execution, cue-gated commits, hair fades, hip stow handoffs,
-    // held-helmet pauses (including dialogue pause), and manual countermand.
+    // held-helmet pauses (dialogue & photo mode), carry toggle, and manual countermand.
     // Automatic-mode policy lives separately in AutoPolicy.
     class Protocol
     {
@@ -69,8 +69,10 @@ namespace SuitProtocol
         void Abort(bool forceDesired, bool preserveHelmetHandoff = false);
         void AbandonAll();
         void EndHelmetHold(bool restoreStow);
+        bool PauseScene(std::int32_t handle);
         bool HoldForDialogue();
-        void ForgetDialogueHold(std::int32_t handle);
+        bool HoldForPhotoMode();
+        void ForgetPausedScene(std::int32_t handle);
 
         IRuntime& m_runtime;
         Phase m_phase{ Phase::Reconciling };
@@ -80,9 +82,12 @@ namespace SuitProtocol
         std::optional<Transition> m_active;
         std::int32_t m_helmetHoldSceneHandle{};
         bool m_helmetHoldEntered{};
+        bool m_helmetHoldReleasing{};
         std::vector<DeferredSceneEvent> m_deferredSceneEvents;
         bool m_sceneStartInProgress{};
-        std::int32_t m_dialogueSceneHandle{};
-        float m_dialogueResumeSpeed{ 1.0F };
+        std::int32_t m_pausedSceneHandle{};
+        float m_pausedResumeSpeed{ 1.0F };
+        bool m_dialoguePaused{};
+        bool m_photoModePaused{};
     };
 }

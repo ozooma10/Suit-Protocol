@@ -19,5 +19,5 @@ namespace SuitProtocol
     constexpr std::array kPhaseNames{ "UNSEALED", "SEALING", "SEALED", "UNSEALING", "RECONCILING" };
     constexpr std::array kRequestKindNames{ "AUTOMATIC", "MANUAL" };
     constexpr std::array kInterruptReasonNames{ "MOVEMENT", "HIT", "COMBAT", "WEAPON_DRAWN", "CELL_CHANGED", "EQUIPMENT_CHANGED",
-        "LOADING", "EXTERNAL_SCENE", "MENU", "DIALOGUE", "FURNITURE", "CAMERA_CHANGED" };
+        "LOADING", "EXTERNAL_SCENE", "MENU", "PHOTO_MODE", "DIALOGUE", "FURNITURE", "CAMERA_CHANGED" };
 }

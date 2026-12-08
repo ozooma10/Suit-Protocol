@@ -32,6 +32,7 @@ namespace SuitProtocol
         bool loading{};
         bool fading{};
         bool menuPaused{};
+        bool photoModeOpen{};
         bool dialogueOpen{};
     };
 
@@ -71,6 +72,7 @@ namespace SuitProtocol
             std::int32_t eventMask);
         std::int32_t StartTransition(const Request& request) override;
         std::int32_t StartHelmetHold() override;
+        bool AdvanceHelmetHold(std::int32_t handle) override;
         void StopTransition(std::int32_t handle) override;
         float SceneSpeed(std::int32_t handle) const override;
         bool SetSceneSpeed(std::int32_t handle, float speed) override;

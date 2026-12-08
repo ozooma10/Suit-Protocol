@@ -58,11 +58,13 @@ namespace
         std::int32_t CurrentActorScene() override { return currentActorScene; }
         bool failStart{};
         bool failHoldStart{};
+        bool failHoldAdvance{};
         bool stowedHelmetVisible{};
         std::vector<Request> startedTransitions;
         std::function<void(std::int32_t)> onStart;
         std::vector<std::string> events;
         std::function<void(std::int32_t)> onHoldStart;
+        std::function<void(std::int32_t)> onHoldAdvance;
         std::function<void(std::int32_t)> onStop;
         float sceneSpeed{ 1.0F };
         bool failSpeedChange{};
@@ -115,6 +117,17 @@ namespace
                 onHoldStart(handle);
             }
             return handle;
+        }
+        bool AdvanceHelmetHold(std::int32_t handle) override
+        {
+            events.push_back("hold:advance");
+            if (failHoldAdvance) {
+                return false;
+            }
+            if (onHoldAdvance) {
+                onHoldAdvance(handle);
+            }
+            return true;
         }
         void StopTransition(std::int32_t handle) override
         {
@@ -271,16 +284,21 @@ namespace
                     const auto& node = *nodes.at(current);
                     CHECK(node.at("stages").size() == 1);
                     auto stage = node.at("stages").at(0);
+                    if (node.contains("loops")) stage["loops"] = node.at("loops");
                     for (const auto* lane : { "action", "cue", "sound", "camera" }) {
                         CHECK(!stage.contains(lane));
                         if (node.contains(lane)) stage[lane] = node.at(lane);
                     }
-                    route["stages"].push_back(std::move(stage));
                     const auto edges = node.value("edges", nlohmann::json::array());
                     CHECK(edges.size() <= 1);
+                    if (!edges.empty() && edges.at(0).at("when") == "advance") {
+                        stage["advanceEdge"] = edges.at(0);
+                    }
+                    route["stages"].push_back(std::move(stage));
                     if (edges.empty()) current = "$end";
                     else {
-                        CHECK(edges.at(0).at("when") == "end");
+                        const auto& when = edges.at(0).at("when");
+                        CHECK(when == "end" || when == "advance");
                         current = edges.at(0).at("to").get<std::string>();
                     }
                 }
@@ -762,6 +780,7 @@ namespace
         CHECK(protocol.ToggleHelmetHold());
         CHECK(protocol.GetStatus().helmetHoldSceneHandle == 100);
         CHECK(!protocol.GetStatus().holdingHelmet);
+        CHECK(!protocol.GetStatus().helmetHoldReleasing);
         CHECK(runtime.stowedHelmetVisible);
         CHECK(runtime.events.size() == 1);
         CHECK(runtime.events[0] == "start:hold");
@@ -770,17 +789,75 @@ namespace
         CHECK(!runtime.stowedHelmetVisible);
         protocol.OnCue(100, "suitprotocol.hold.enter");
         CHECK(protocol.GetStatus().holdingHelmet);
-        runtime.onStop = [&protocol](std::int32_t stopped) {
-            protocol.OnSceneEnd(stopped, true);
-        };
+
+        // Second press while carrying advances smoothly to the stow segment.
         runtime.events.clear();
         CHECK(protocol.ToggleHelmetHold());
+        CHECK(protocol.GetStatus().helmetHoldSceneHandle == 100);
+        CHECK(protocol.GetStatus().helmetHoldReleasing);
+        CHECK(runtime.events.size() == 1);
+        CHECK(runtime.events[0] == "hold:advance");
+
+        // Redundant press while already stowing is ignored instead of snapping.
+        CHECK(protocol.ToggleHelmetHold());
+        CHECK(runtime.events.size() == 1);
+
+        protocol.OnCue(100, "suitprotocol.hold.exit");
+        CHECK(!protocol.GetStatus().holdingHelmet);
+        protocol.OnCue(100, "suitprotocol.stow.handoff");
+        CHECK(runtime.stowedHelmetVisible);
+        protocol.OnSceneEnd(100, true);
         CHECK(protocol.GetStatus().helmetHoldSceneHandle == 0);
         CHECK(!protocol.GetStatus().holdingHelmet);
+        CHECK(!protocol.GetStatus().helmetHoldReleasing);
         CHECK(runtime.stowedHelmetVisible);
-        CHECK(runtime.events.size() == 2);
-        CHECK(runtime.events[0] == "stow:visible");
-        CHECK(runtime.events[1] == "scene:stop");
+    }
+
+    TEST(TestHelmetHoldFallbacksBeforeEnterAndOnFailedAdvance)
+    {
+        // Toggling off before entering carry cancels pickup cleanly.
+        {
+            auto [runtime, protocol] = Rig{ TargetState::Unsealed };
+            runtime.onStop = [&protocol](std::int32_t stopped) { protocol.OnSceneEnd(stopped, true); };
+            CHECK(protocol.ToggleHelmetHold());
+            protocol.OnCue(100, "suitprotocol.stow.suspend");
+            runtime.events.clear();
+            CHECK(protocol.ToggleHelmetHold());
+            CHECK(protocol.GetStatus().helmetHoldSceneHandle == 0);
+            CHECK(runtime.stowedHelmetVisible);
+            CHECK((runtime.events == std::vector<std::string>{ "stow:visible", "scene:stop" }));
+        }
+        // Failed advance falls back to stopping the hold and restoring hip stow.
+        {
+            auto [runtime, protocol] = Rig{ TargetState::Unsealed };
+            runtime.failHoldAdvance = true;
+            runtime.onStop = [&protocol](std::int32_t stopped) { protocol.OnSceneEnd(stopped, true); };
+            CHECK(protocol.ToggleHelmetHold());
+            protocol.OnCue(100, "suitprotocol.stow.suspend");
+            protocol.OnCue(100, "suitprotocol.hold.enter");
+            runtime.events.clear();
+            CHECK(protocol.ToggleHelmetHold());
+            CHECK(protocol.GetStatus().helmetHoldSceneHandle == 0);
+            CHECK(!protocol.GetStatus().holdingHelmet);
+            CHECK(!protocol.GetStatus().helmetHoldReleasing);
+            CHECK(runtime.stowedHelmetVisible);
+            CHECK((runtime.events == std::vector<std::string>{ "hold:advance", "stow:visible", "scene:stop" }));
+        }
+        // Toggling off while paused in dialogue drops cleanly instead of sticking at speed 0.
+        {
+            auto [runtime, protocol] = Rig{ TargetState::Unsealed };
+            runtime.onStop = [&protocol](std::int32_t stopped) { protocol.OnSceneEnd(stopped, true); };
+            CHECK(protocol.ToggleHelmetHold());
+            protocol.OnCue(100, "suitprotocol.hold.enter");
+            protocol.Interrupt(InterruptReason::Dialogue);
+            CHECK(protocol.GetStatus().dialogueHeld);
+            runtime.events.clear();
+            CHECK(protocol.ToggleHelmetHold());
+            CHECK(protocol.GetStatus().helmetHoldSceneHandle == 0);
+            CHECK(!protocol.GetStatus().dialogueHeld);
+            CHECK(runtime.stowedHelmetVisible);
+            CHECK((runtime.events == std::vector<std::string>{ "stow:visible", "scene:stop" }));
+        }
     }
 
     TEST(TestHelmetHoldRejectsSealedStateAndFailedStart)
@@ -1215,7 +1292,11 @@ namespace
         CHECK(secondAttach == thirdAttach);
 
         const auto& hold = FindScene("suitprotocol.route.helmet.hold");
-        CHECK(hold["stages"][1]["loops"] == 1);
+        CHECK(hold["stages"][1]["loops"] == 0);
+        CHECK(hold["stages"][1]["advanceEdge"]["id"] == "stow");
+        CHECK(hold["stages"][1]["advanceEdge"]["when"] == "advance");
+        CHECK(hold["stages"][1]["advanceEdge"]["default"] == true);
+        CHECK(hold["stages"][1]["advanceEdge"]["to"] == "suitprotocol.route.helmet.hold/segment-3");
         CHECK(hold["stages"][1]["clips"][0]["mask"] == "rightArm");
         CHECK(HasCue(hold["stages"][1], "suitprotocol.hold.enter", 0));
         CHECK(HasCue(hold["stages"][2], "suitprotocol.hold.exit", 0));
@@ -1423,7 +1504,14 @@ namespace
                         protocol.OnSceneEnd(stopped, false);
                     };
                     if (exit < interruptCount) {
-                        protocol.Interrupt(static_cast<InterruptReason>(exit));
+                        const auto reason = static_cast<InterruptReason>(exit);
+                        protocol.Interrupt(reason);
+                        if (reason == InterruptReason::PhotoMode) {
+                            CHECK(protocol.GetStatus().active);
+                            CHECK(protocol.GetStatus().photoModeHeld);
+                            CHECK(runtime.hairFade == 0.0F);
+                            protocol.Interrupt(InterruptReason::Combat);
+                        }
                         CHECK(runtime.visualSealed == IsSealed(committed ? target : initial));
                     } else {
                         switch (static_cast<Exit>(exit)) {
@@ -3757,6 +3845,131 @@ namespace
                 protocol.Tick(Ctx(2));
                 CHECK(runtime.startedTransitions.size() == startsBefore);
                 CHECK(!protocol.GetStatus().active);
+            }
+        }
+    }
+
+    TEST(TestPhotoModeFreezesActiveTransitionsAndCarryAndResumes)
+    {
+        CHECK(BusyFromInterrupt(InterruptReason::PhotoMode) == BusyReason::Menu);
+        CHECK(std::string_view{ EnumName(InterruptReason::PhotoMode, kInterruptReasonNames) } == "PHOTO_MODE");
+
+        // Mid-removal (before commit) freezes at speed 0 and resumes original speed on exit.
+        {
+            auto [runtime, protocol] = Rig{ TargetState::Sealed };
+            protocol.Submit(RequestFor(TargetState::Unsealed, RequestKind::Manual));
+            protocol.Tick(Ctx(1.0));
+            const auto handle = protocol.GetStatus().sceneHandle;
+            CHECK(handle != 0);
+            runtime.sceneSpeed = 0.85F;
+            protocol.Interrupt(InterruptReason::PhotoMode);
+            CHECK(protocol.GetStatus().photoModeHeld);
+            CHECK(!protocol.GetStatus().dialogueHeld);
+            CHECK(protocol.GetStatus().sceneHandle == handle);
+            CHECK(runtime.sceneSpeed == 0.0F);
+            const auto photoCtx = Context{ .playerStable = false, .photoMode = true };
+            for (int i = 0; i < 4; ++i) {
+                protocol.Interrupt(InterruptReason::PhotoMode);
+                protocol.Tick(photoCtx);
+            }
+            CHECK(runtime.speedChanges.size() == 1);
+            protocol.Tick(Ctx(2.0));
+            CHECK(!protocol.GetStatus().photoModeHeld);
+            CHECK(runtime.sceneSpeed == 0.85F);
+            CHECK(runtime.speedChanges.size() == 2);
+            CHECK(protocol.GetStatus().sceneHandle == handle);
+        }
+
+        // Active carry hold freezes in Photo Mode and resumes carrying on exit.
+        {
+            auto [runtime, protocol] = Rig{ TargetState::Unsealed };
+            CHECK(protocol.ToggleHelmetHold());
+            const auto handle = protocol.GetStatus().helmetHoldSceneHandle;
+            protocol.OnCue(handle, "suitprotocol.stow.suspend");
+            protocol.OnCue(handle, "suitprotocol.hold.enter");
+            protocol.Interrupt(InterruptReason::PhotoMode);
+            CHECK(protocol.GetStatus().photoModeHeld);
+            CHECK(protocol.GetStatus().helmetHoldSceneHandle == handle);
+            CHECK(protocol.GetStatus().holdingHelmet);
+            CHECK(!runtime.stowedHelmetVisible);
+            CHECK(runtime.sceneSpeed == 0.0F);
+            protocol.Tick(Context{ .playerStable = false, .photoMode = true });
+            CHECK(protocol.GetStatus().photoModeHeld);
+            protocol.Tick(Ctx(3.0));
+            CHECK(!protocol.GetStatus().photoModeHeld);
+            CHECK(runtime.sceneSpeed == 1.0F);
+            CHECK(protocol.GetStatus().helmetHoldSceneHandle == handle);
+            CHECK(protocol.GetStatus().holdingHelmet);
+        }
+
+        // Overlapping dialogue + photo mode stays paused until both end.
+        {
+            FakeRuntime runtime;
+            Protocol protocol{ runtime };
+            const auto handle = StartHeldRemoval(protocol);
+            protocol.Interrupt(InterruptReason::Dialogue);
+            CHECK(protocol.GetStatus().dialogueHeld);
+            CHECK(!protocol.GetStatus().photoModeHeld);
+            protocol.Interrupt(InterruptReason::PhotoMode);
+            CHECK(protocol.GetStatus().dialogueHeld);
+            CHECK(protocol.GetStatus().photoModeHeld);
+            CHECK(runtime.speedChanges.size() == 1);
+            // Exit photo mode while still in dialogue: remain paused.
+            protocol.Tick(Context{ .playerStable = false, .dialogue = true, .photoMode = false });
+            CHECK(protocol.GetStatus().dialogueHeld);
+            CHECK(!protocol.GetStatus().photoModeHeld);
+            CHECK(runtime.sceneSpeed == 0.0F);
+            CHECK(runtime.speedChanges.size() == 1);
+            // Exit dialogue: now resume.
+            protocol.Tick(Ctx(4.0));
+            CHECK(!protocol.GetStatus().dialogueHeld);
+            CHECK(!protocol.GetStatus().photoModeHeld);
+            CHECK(runtime.sceneSpeed == 1.0F);
+            CHECK(protocol.GetStatus().sceneHandle == handle);
+        }
+
+        // Hard blockers and load reset still cancel/clear Photo Mode pauses cleanly.
+        {
+            FakeRuntime runtime;
+            Protocol protocol{ runtime };
+            const auto handle = StartHeldRemoval(protocol);
+            protocol.Interrupt(InterruptReason::PhotoMode);
+            CHECK(protocol.GetStatus().photoModeHeld);
+            protocol.Interrupt(InterruptReason::Combat);
+            CHECK(!protocol.GetStatus().photoModeHeld);
+            CHECK(!protocol.GetStatus().active);
+            CHECK(runtime.stowedHelmetVisible);
+            protocol.OnSceneEnd(handle, true);
+            protocol.Tick(Ctx(5.0));
+            CHECK(runtime.speedChanges.size() == 1);
+        }
+        {
+            FakeRuntime runtime;
+            Protocol protocol{ runtime };
+            const auto handle = StartHeldRemoval(protocol);
+            protocol.Interrupt(InterruptReason::PhotoMode);
+            runtime.events.clear();
+            protocol.ResetForLoad();
+            protocol.OnSceneEnd(handle, true);
+            CHECK(runtime.events.empty());
+            CHECK(!protocol.GetStatus().photoModeHeld);
+        }
+        // Failed pause/resume settles safely.
+        {
+            for (const bool failPause : { false, true }) {
+                FakeRuntime runtime;
+                Protocol protocol{ runtime };
+                StartHeldRemoval(protocol);
+                runtime.failSpeedChange = failPause;
+                protocol.Interrupt(InterruptReason::PhotoMode);
+                if (!failPause) {
+                    CHECK(protocol.GetStatus().photoModeHeld);
+                    runtime.failSpeedChange = true;
+                    protocol.Tick(Ctx(2.0));
+                }
+                CHECK(!protocol.GetStatus().photoModeHeld);
+                CHECK(!protocol.GetStatus().active);
+                CHECK(runtime.stowedHelmetVisible);
             }
         }
     }

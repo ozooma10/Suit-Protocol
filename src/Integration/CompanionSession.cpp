@@ -91,7 +91,7 @@ namespace SuitProtocol
         if (m_automatic) frame.ObserveActivity(automaticPolicy);
 
         BusyReason loggedBusy{ BusyReason::None };
-        if (automaticPolicy || !breathable) {
+        if (!ui.photoModeOpen && (automaticPolicy || !breathable)) {
             if (!breathable) {
                 m_manualFollow.Reset();
                 m_protocol.AbortUnseal();
@@ -126,12 +126,12 @@ namespace SuitProtocol
                         EnumName(desired, kTargetNames), EnumName(busy, kBusyNames));
                 }
             }
-        } else {
+        } else if (!ui.photoModeOpen) {
             // A safe observation ends this exposure's timeout even for actors
             // whose ordinary helmet movement is controlled manually.
             m_autoPolicy.Reset();
         }
-        if (breathable && !automaticPolicy && m_automatic && follower == FollowerState::Following) {
+        if (!ui.photoModeOpen && breathable && !automaticPolicy && m_automatic && follower == FollowerState::Following) {
             if (manualCommand) m_manualFollow.Queue(*manualCommand);
             if (auto request = m_manualFollow.TakeReady(nowSeconds, player, status)) {
                 m_protocol.Submit(*request);
@@ -149,7 +149,7 @@ namespace SuitProtocol
         m_runtime.MaintainHelmetPresentation();
         m_runtime.TickProxyMaintenance(false);
         frame.TickProtocol(blocker);
-        m_runtime.TickHairVisibility(false);
+        if (!m_protocol.GetStatus().photoModeHeld) m_runtime.TickHairVisibility(false);
     }
 
     void CompanionSession::RequestState(bool sealed)
@@ -211,10 +211,10 @@ namespace SuitProtocol
         const auto status = m_protocol.GetStatus();
         const bool loaded = m_runtime.ActorLoaded();
         const auto* actor = loaded ? m_runtime.GetActor() : nullptr;
-        REX::INFO("[Companion {:08X}] phase={} desired={} scene={} hold={} loaded={} fitted={} reconcile={} releasing={} automatic={} cell={:08X} holdingHelmet={} dialogueHeld={}",
+        REX::INFO("[Companion {:08X}] phase={} desired={} scene={} hold={} loaded={} fitted={} reconcile={} releasing={} automatic={} cell={:08X} holdingHelmet={} dialogueHeld={} photoModeHeld={}",
             ActorFormID(), static_cast<int>(status.phase), static_cast<int>(status.desired), status.sceneHandle,
             status.helmetHoldSceneHandle, loaded, loaded && m_runtime.EquippedHelmetFitted(), m_needsReconcile, m_cleanup.Requested(), m_automatic,
-            actor && actor->parentCell ? actor->parentCell->formID : 0, status.holdingHelmet, status.dialogueHeld);
+            actor && actor->parentCell ? actor->parentCell->formID : 0, status.holdingHelmet, status.dialogueHeld, status.photoModeHeld);
         if (loaded) m_runtime.LogHelmetDiagnostics();
     }
 }

@@ -21,6 +21,7 @@ namespace SuitProtocol
         virtual std::int32_t CurrentActorScene() = 0;
         virtual std::int32_t StartTransition(const Request& request) = 0;
         virtual std::int32_t StartHelmetHold() = 0;
+        virtual bool AdvanceHelmetHold(std::int32_t handle) = 0;
         virtual void StopTransition(std::int32_t handle) = 0;
         // Operate only on this actor's exact owned scene; -1 means unavailable.
         virtual float SceneSpeed(std::int32_t handle) const = 0;

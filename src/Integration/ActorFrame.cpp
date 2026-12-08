@@ -71,7 +71,8 @@ namespace SuitProtocol
             .loading = m_loading,
             .playerStable = !blocker,
             .animationAvailable = m_animationAvailable,
-            .dialogue = blocker == InterruptReason::Dialogue
+            .dialogue = blocker == InterruptReason::Dialogue,
+            .photoMode = blocker == InterruptReason::PhotoMode
         });
     }
 }

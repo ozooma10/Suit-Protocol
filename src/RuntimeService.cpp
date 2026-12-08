@@ -273,7 +273,7 @@ namespace SuitProtocol
 
         {
             FrameProfiler::Scope scope{ PerfZone::PolicyObservation };
-            if (!loading && m_runtime->HasEquippedHelmet() &&
+            if (!loading && !ui.photoModeOpen && m_runtime->HasEquippedHelmet() &&
                 !m_runtime->HelmetPresentationExcluded() && m_runtime->VanillaSealed()) {
                 const bool breathable = m_runtime->CanHideHelmet();
                 const bool airlockSealing = m_airlock.Active(nowSeconds);
@@ -318,13 +318,15 @@ namespace SuitProtocol
         status = m_protocol->GetStatus();
         {
             FrameProfiler::Scope scope{ PerfZone::HairMaintenance };
-            m_runtime->TickHairVisibility(loading);
-            m_runtime->TickFirstPersonFade(loading);
+            if (!status.photoModeHeld) {
+                m_runtime->TickHairVisibility(loading);
+                m_runtime->TickFirstPersonFade(loading);
+            }
         }
 
         {
             FrameProfiler::Scope scope{ PerfZone::CompanionTick };
-            if (!loading) m_companionStagger.Observe(nowSeconds, frame.Cell(), status, automatic);
+            if (!loading && !ui.photoModeOpen) m_companionStagger.Observe(nowSeconds, frame.Cell(), status, automatic);
             TickCompanion(nowSeconds, ui, loading, animationAvailable, status);
         }
 
@@ -864,11 +866,11 @@ namespace SuitProtocol
         const auto manualOverride = m_autoPolicy.ManualOverride();
 
         REX::INFO("[ProtocolDump] phase={} stable={} desired={} visual={} breathable={} mode={} override={} active={} "
-            "helmetHold={} holdHandle={} dialogueHeld={}", EnumName(status.phase, kPhaseNames), EnumName(status.stable, kTargetNames),
+            "helmetHold={} holdHandle={} dialogueHeld={} photoModeHeld={}", EnumName(status.phase, kPhaseNames), EnumName(status.stable, kTargetNames),
             EnumName(status.desired, kTargetNames), EnumName(TargetFor(m_runtime->VisualSealed()), kTargetNames),
             m_runtime->CanHideHelmet(), EnumName(m_settings.mode, kModeNames),
             manualOverride ? EnumName(*manualOverride, kTargetNames) : "NONE",
-            status.active.has_value(), status.holdingHelmet, status.helmetHoldSceneHandle, status.dialogueHeld);
+            status.active.has_value(), status.holdingHelmet, status.helmetHoldSceneHandle, status.dialogueHeld, status.photoModeHeld);
         for (const auto& [label, request] : { std::pair{ "active", &status.active }, std::pair{ "pending", &status.pending } }) {
             if (!*request) REX::INFO("[ProtocolDump] {}=NONE", label);
             else REX::INFO("[ProtocolDump] {} target={} kind={} instant={}", label, EnumName((*request)->target, kTargetNames),
