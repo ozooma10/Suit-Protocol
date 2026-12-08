@@ -66,6 +66,7 @@ namespace SuitProtocol::PresentationPersistence
                     }
                 }
             }
+            saved.playerRecorded = playerSeen;
             Loaded(std::move(saved));
             return 1;
         } catch (const std::exception& e) {
@@ -94,11 +95,11 @@ namespace SuitProtocol::PresentationPersistence
         return api->RegisterClient(api, &client) != 0;
     }
 
-    bool TakeLoaded(std::uint32_t actor, std::uint32_t& snapshot, std::uint64_t& epoch)
+    bool TakeLoaded(std::uint32_t actor, std::uint32_t& snapshot, std::uint64_t& epoch, bool* recorded)
     {
         if (epoch && epoch == g_epoch.load(std::memory_order_acquire)) return false;
         std::scoped_lock lock{ g_lock };
-        return g_state.TakeLoaded(actor, snapshot, epoch);
+        return g_state.TakeLoaded(actor, snapshot, epoch, recorded);
     }
 
     bool Publish(std::uint32_t actor, std::uint32_t snapshot, std::uint64_t epoch)

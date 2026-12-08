@@ -2901,6 +2901,71 @@ namespace
         CHECK(!presentation.VanillaSealed(true));
     }
 
+    TEST(TestAdoptForceHideOnMissingPlayerRecord)
+    {
+        PresentationState store;
+        std::uint32_t bits{};
+        std::uint64_t epoch{};
+        bool recorded = true;
+
+        // Clean load / revert carries no saved player record.
+        store.Load({});
+        CHECK(store.TakeLoaded(PresentationState::kPlayer, bits, epoch, &recorded));
+        CHECK(bits == 0 && !recorded);
+
+        // Adopting an orphaned force-hide on a sidecar-less save lets a later seal clear it.
+        HelmetPresentation presentation;
+        presentation.Restore(bits);
+        presentation.Observe({ false, true });
+        CHECK(!recorded && presentation.AdoptForceHide());
+        CHECK(!presentation.AdoptForceHide()); // Already owned; idempotent.
+        CHECK(presentation.VanillaSealed(true));
+        const auto adopted = presentation.Snapshot();
+        CHECK(adopted != 0 && store.Publish(PresentationState::kPlayer, adopted, epoch));
+
+        // Staying unsealed preserves the adopted force-hide without snapping.
+        const auto heldUnsealed = presentation.Present(false, true);
+        CHECK(!heldUnsealed.hideInBreathable && heldUnsealed.forceHide);
+        CHECK(presentation.Snapshot() == adopted);
+
+        // Next equip/seal clears the adopted force-hide and drops ownership.
+        const auto sealed = presentation.Present(true, true);
+        CHECK(!sealed.hideInBreathable && !sealed.forceHide);
+        CHECK(presentation.Snapshot() == 0);
+
+        // Round-tripping the adopted ownership through a new save still releases cleanly.
+        HelmetPresentation reloaded;
+        reloaded.Restore(adopted);
+        reloaded.Observe({ false, true });
+        const auto released = reloaded.Release();
+        CHECK(!released.forceHide && reloaded.Snapshot() == 0);
+
+        // A sidecar-less load with force-hide clear does nothing.
+        HelmetPresentation clean;
+        clean.Restore(0);
+        clean.Observe({ false, false });
+        CHECK(!clean.AdoptForceHide() && clean.Snapshot() == 0);
+
+        // A save that did carry a player HELM record (even 0) marks recorded=true;
+        // an unowned force-hide there is external and must not be adopted.
+        store.Load({ .player = 0, .playerRecorded = true });
+        CHECK(store.TakeLoaded(PresentationState::kPlayer, bits, epoch, &recorded));
+        CHECK(bits == 0 && recorded);
+        HelmetPresentation external;
+        external.Restore(bits);
+        external.Observe({ false, true });
+        if (!recorded) external.AdoptForceHide();
+        CHECK(external.Snapshot() == 0);
+        CHECK(external.Present(true, true).forceHide);
+
+        // Companions never report missing player records.
+        CHECK(store.BindCompanion(0x5986));
+        std::uint64_t compEpoch{};
+        bool compRecorded = false;
+        CHECK(store.TakeLoaded(0x5986, bits, compEpoch, &compRecorded));
+        CHECK(compRecorded);
+    }
+
     TEST(TestSaveBetweenCosmeticWritesKeepsPreference)
     {
         HelmetPresentation before;

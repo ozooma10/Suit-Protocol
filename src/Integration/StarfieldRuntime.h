@@ -216,6 +216,7 @@ namespace SuitProtocol
         HelmetPolicyCadence m_policyCadence;
         HelmetPresentation::Values m_presentationValues;
         bool m_forceHideSuit{};
+        bool m_adoptPlayerForceHide{};
         std::uint64_t m_presentationEpoch{};
         std::optional<std::pair<std::uint32_t, std::uint64_t>> m_published; // Last stored snapshot and epoch.
         std::optional<bool> m_vanillaSealed; // Null when this frame's sample is unavailable.

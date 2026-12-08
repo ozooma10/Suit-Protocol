@@ -22,6 +22,15 @@ namespace SuitProtocol
             m_suit.Observe(actual.showSuit);
         }
 
+        // Adopt an unowned force-hide after a load with no saved player record
+        // so a subsequent seal/equip clears an orphaned hide from a missing sidecar.
+        bool AdoptForceHide()
+        {
+            if (m_force.owned || !m_force.baseline) return false;
+            m_force = { true, false, true };
+            return true;
+        }
+
         // Whether these values show the worn helmet where vanilla can (or cannot) hide it.
         static bool Sealed(Values values, bool canHide) { return !values.forceHide && !(values.hideInBreathable && canHide); }
         bool VanillaSealed(bool canHide) const { return Sealed({ m_preference.baseline, m_force.baseline }, canHide); }

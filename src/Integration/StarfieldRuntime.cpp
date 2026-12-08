@@ -324,6 +324,7 @@ namespace SuitProtocol
         ResetHelmetSceneAppearance();
         m_hairVisibility.Release(true);
         m_apparelRefreshPending = false;
+        m_adoptPlayerForceHide = false;
         DiscardProxy();
         ForgetProxyFailures();
         InvalidateEquippedHelmet();
@@ -1048,10 +1049,13 @@ namespace SuitProtocol
         m_vanillaSealed.reset();
         if (EngineMutationBlocked()) return false;
         std::uint32_t snapshot{};
-        if (PresentationPersistence::TakeLoaded(ActorFormID(), snapshot, m_presentationEpoch)) {
+        bool recorded{};
+        if (PresentationPersistence::TakeLoaded(ActorFormID(), snapshot, m_presentationEpoch, &recorded)) {
             m_presentation.Restore(snapshot);
+            m_adoptPlayerForceHide = !m_actor && !recorded;
             forceConditions = true;
-            REX::INFO("[Presentation] restored cosmetic ownership {:#x}", snapshot);
+            REX::INFO("[Presentation] restored cosmetic ownership {:#x}{}", snapshot,
+                recorded ? "" : " (no saved record)");
         }
         auto* actor = GetActor();
         if (!actor) return false;
@@ -1105,6 +1109,9 @@ namespace SuitProtocol
         }
         m_presentationValues = actual;
         m_presentation.Observe(m_presentationValues);
+        if (std::exchange(m_adoptPlayerForceHide, false) && m_presentation.AdoptForceHide()) {
+            REX::INFO("[Presentation] adopted unowned player force-hide after load without saved record");
+        }
         m_vanillaSealed = m_presentation.VanillaSealed(m_canHideHelmet);
         m_observedVisualSealed = ObservedSealed();
         if (const auto current = m_presentation.Snapshot(); m_published != std::pair{ current, m_presentationEpoch })

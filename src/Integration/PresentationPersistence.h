@@ -6,7 +6,7 @@ namespace SuitProtocol::PresentationPersistence
 {
     bool Register();
     // Callbacks only exchange scalar state. Engine access stays on the frame drain.
-    bool TakeLoaded(std::uint32_t actor, std::uint32_t& snapshot, std::uint64_t& epoch);
+    bool TakeLoaded(std::uint32_t actor, std::uint32_t& snapshot, std::uint64_t& epoch, bool* recorded = nullptr);
     bool Publish(std::uint32_t actor, std::uint32_t snapshot, std::uint64_t epoch);
     PresentationState::Companions Companions();
     bool BindCompanion(std::uint32_t actor, bool automatic = false);

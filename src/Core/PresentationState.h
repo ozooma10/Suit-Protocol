@@ -25,6 +25,7 @@ namespace SuitProtocol
         {
             std::uint32_t player{};
             Companions companions;
+            bool playerRecorded{};
         };
 
         const Snapshot& Save() const { return m_saved; }
@@ -42,11 +43,12 @@ namespace SuitProtocol
             m_saved.companions.erase(it);
             return true;
         }
-        bool TakeLoaded(std::uint32_t form, std::uint32_t& bits, std::uint64_t& epoch) const
+        bool TakeLoaded(std::uint32_t form, std::uint32_t& bits, std::uint64_t& epoch, bool* recorded = nullptr) const
         {
             if (!Owns(form)) { epoch = 0; return false; }
             if (epoch == m_epoch) return false;
             bits = form == kPlayer ? m_saved.player : m_saved.companions.at(form).bits;
+            if (recorded) *recorded = form == kPlayer ? m_saved.playerRecorded : true;
             epoch = m_epoch;
             return true;
         }
