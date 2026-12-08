@@ -1,0 +1,65 @@
+#pragma once
+
+#include "Core/HelmetBoundsGrip.h"
+#include "Core/HelmetModelFits.h"
+
+#include <array>
+#include <cstdint>
+#include <functional>
+#include <optional>
+#include <span>
+#include <string>
+#include <vector>
+
+namespace SuitProtocol::Grip
+{
+    struct WornBoneSkin
+    {
+        std::string boneName;
+        // Row-major column-vector rotation and translation from BSSkin::BoneData (metres).
+        std::array<float, 9> rotation{ 1, 0, 0, 0, 1, 0, 0, 0, 1 };
+        std::array<float, 3> translation{};
+        float scale{ 1.0F };
+    };
+
+    struct WornGeometryPart
+    {
+        std::uint32_t lod0Vertices{};
+        std::string lod0MeshPath; // Normalized "geometries/<dir>/<hash>.mesh" when external.
+        std::vector<WornBoneSkin> bones;
+    };
+
+    struct RuntimeFitResult
+    {
+        HelmetModelFit fit;
+        std::string matchedWorn;
+        bool exact{};
+        float residualMm{};     // Max vertex error (exact) or forward p95 error (ICP).
+        float reverseCoverage{}; // Fraction [0, 1] of ground vertices matched (1.0 for exact).
+        std::uint32_t rigidVertices{};
+    };
+
+    // Parse a skinned Starfield NIF (v20.2.0.7, bsVersion 170..180) and return every
+    // BSGeometry block carrying BSSkin::Instance / BSSkin::BoneData bone transforms.
+    std::vector<WornGeometryPart> ParseWornNifGeometry(std::span<const std::uint8_t> nif) noexcept;
+
+    // Parse quantized positions (metres) and rigid C_Head vertex mask (weight >= 0.999)
+    // from a Starfield .mesh resource for a single bone index.
+    struct SkinnedMeshData
+    {
+        std::vector<std::array<float, 3>> vertices;
+        std::vector<std::uint8_t> rigidMask;
+        std::uint32_t rigidCount{};
+    };
+
+    std::optional<SkinnedMeshData> ReadSkinnedMeshBone(std::span<const std::uint8_t> mesh,
+                                                       std::uint16_t boneIndex) noexcept;
+
+    // Solve the rigid correction D = inv(H_constellation) * H_helmet aligning a helmet's
+    // ground NIF onto its worn C_Head-skinned NIF directly from VFS bytes.
+    // Tries exact vertex-correspondence Kabsch first, then multi-start KD-tree ICP.
+    std::optional<RuntimeFitResult> SolveRuntimeHelmetFit(
+        std::span<const GroundGeometryPart> groundParts,
+        std::span<const std::string> wornNifPaths,
+        const MeshBytesLoader& loadResource) noexcept;
+} // namespace SuitProtocol::Grip

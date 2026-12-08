@@ -215,6 +215,96 @@ namespace SuitProtocol::Grip
             return static_cast<double>(values[idx]);
         }
 
+        // Reject sparse thin protrusions (rangefinders, antennas, comms stalks) when
+        // computing shell extents along each axis by keeping the main contiguous run
+        // of 2.5 cm slabs whose orthogonal cross-section spans at least 8 cm x 5 cm.
+        void ComputeRobustShellBounds(const std::vector<std::array<float, 3>>& cloud,
+                                      const std::array<float, 3>& rawMin,
+                                      const std::array<float, 3>& rawMax,
+                                      std::array<float, 3>& outMin,
+                                      std::array<float, 3>& outMax) noexcept
+        {
+            outMin = rawMin;
+            outMax = rawMax;
+            constexpr float kSlabSize = 0.025F;
+            struct Slab
+            {
+                std::uint32_t count{};
+                float minA{ std::numeric_limits<float>::max() };
+                float maxA{ -std::numeric_limits<float>::max() };
+                float minB{ std::numeric_limits<float>::max() };
+                float maxB{ -std::numeric_limits<float>::max() };
+            };
+            std::array<Slab, 80> slabs{};
+            for (int axis = 0; axis < 3; ++axis) {
+                const float span = rawMax[axis] - rawMin[axis];
+                if (!std::isfinite(span) || span <= 1e-4F || span > 2.0F) continue;
+                const int numBins = std::clamp(static_cast<int>(std::ceil(span / kSlabSize)), 1, 80);
+                const float binStep = span / static_cast<float>(numBins);
+                const int a = (axis + 1) % 3;
+                const int b = (axis + 2) % 3;
+                for (int i = 0; i < numBins; ++i) slabs[i] = Slab{};
+                for (const auto& p : cloud) {
+                    const int bi = std::clamp(static_cast<int>((p[axis] - rawMin[axis]) / binStep), 0, numBins - 1);
+                    auto& s = slabs[bi];
+                    ++s.count;
+                    s.minA = std::min(s.minA, p[a]);
+                    s.maxA = std::max(s.maxA, p[a]);
+                    s.minB = std::min(s.minB, p[b]);
+                    s.maxB = std::max(s.maxB, p[b]);
+                }
+                int bestLo = -1, bestHi = -1, bestSpan = 0;
+                std::uint64_t bestVerts = 0;
+                int runLo = -1, runHi = -1;
+                std::uint64_t runVerts = 0;
+                auto flushRun = [&]() {
+                    if (runLo < 0) return;
+                    const int runSpan = runHi - runLo + 1;
+                    if (runSpan > bestSpan || (runSpan == bestSpan && runVerts > bestVerts)) {
+                        bestLo = runLo;
+                        bestHi = runHi;
+                        bestSpan = runSpan;
+                        bestVerts = runVerts;
+                    }
+                    runLo = runHi = -1;
+                    runVerts = 0;
+                };
+                for (int i = 0; i < numBins; ++i) {
+                    const auto& s = slabs[i];
+                    const float spanA = s.count ? (s.maxA - s.minA) : 0.0F;
+                    const float spanB = s.count ? (s.maxB - s.minB) : 0.0F;
+                    const bool isShell = s.count >= 4 && std::max(spanA, spanB) >= 0.08F && std::min(spanA, spanB) >= 0.05F;
+                    if (!isShell) continue;
+                    // Allow a 1-slab gap for low-poly vertical walls (e.g., straight cheek panels).
+                    if (runLo >= 0 && i - runHi <= 2) {
+                        runHi = i;
+                        runVerts += s.count;
+                    } else {
+                        flushRun();
+                        runLo = runHi = i;
+                        runVerts = s.count;
+                    }
+                }
+                flushRun();
+                if (bestLo < 0) continue;
+                const float loBound = rawMin[axis] + static_cast<float>(bestLo) * binStep - 1e-5F;
+                const float hiBound = rawMin[axis] + static_cast<float>(bestHi + 1) * binStep + 1e-5F;
+                float loVal = std::numeric_limits<float>::max();
+                float hiVal = -std::numeric_limits<float>::max();
+                bool any = false;
+                for (const auto& p : cloud) {
+                    if (p[axis] < loBound || p[axis] > hiBound) continue;
+                    loVal = std::min(loVal, p[axis]);
+                    hiVal = std::max(hiVal, p[axis]);
+                    any = true;
+                }
+                if (any) {
+                    outMin[axis] = loVal;
+                    outMax[axis] = hiVal;
+                }
+            }
+        }
+
         // Measured reference values for Constellation (spacesuit_constellation_helmet_go.nif)
         // in R_AnimObject1 space, metres and millimetres.
         constexpr double kRefLeftPalmX = -0.122074;
@@ -312,7 +402,9 @@ namespace SuitProtocol::Grip
                     Reader node{ blocks[id] };
                     RigidTransform local{};
                     if (!ReadAVObjectHeader(node, local)) return;
-                    const auto world = Compose(parentWorld, local);
+                    // Clone3D attachment replaces the root node's local transform, so child
+                    // geometry coordinates are always relative to the NIF root node.
+                    const auto world = depth == 0 ? RigidTransform{} : Compose(parentWorld, local);
                     const auto childCount = node.Get<std::uint32_t>();
                     if (!node.ok || childCount > 4096) return;
                     for (std::uint32_t c = 0; c < childCount; ++c) {
@@ -458,9 +550,12 @@ namespace SuitProtocol::Grip
             }
 
             if (cloud.size() >= 64) {
-                const double centerX = 0.5 * (double(minX) + double(maxX));
-                const double centerY = 0.5 * (double(minY) + double(maxY));
-                const double centerZ = 0.5 * (double(minZ) + double(maxZ));
+                std::array<float, 3> shellMin{ minX, minY, minZ };
+                std::array<float, 3> shellMax{ maxX, maxY, maxZ };
+                ComputeRobustShellBounds(cloud, { minX, minY, minZ }, { maxX, maxY, maxZ }, shellMin, shellMax);
+                const double centerX = 0.5 * (double(shellMin[0]) + double(shellMax[0]));
+                const double centerY = 0.5 * (double(shellMin[1]) + double(shellMax[1]));
+                const double centerZ = 0.5 * (double(shellMin[2]) + double(shellMax[2]));
                 const float centerXf = static_cast<float>(centerX);
 
                 auto collectBand = [&](double zLo, double zHi, double yLo, double yHi,
@@ -490,9 +585,9 @@ namespace SuitProtocol::Grip
                     collectBand(0.125 + bandDz, 0.195 + bandDz, -0.03 + bandDy, 0.10 + bandDy, leftPalm, rightPalm);
                 }
                 if (leftPalm.size() < 16 || rightPalm.size() < 16) {
-                    collectBand(double(minZ) + 0.3 * (double(maxZ) - double(minZ)),
-                                double(minZ) + 0.75 * (double(maxZ) - double(minZ)),
-                                double(minY), double(maxY), leftPalm, rightPalm);
+                    collectBand(double(shellMin[2]) + 0.3 * (double(shellMax[2]) - double(shellMin[2])),
+                                double(shellMin[2]) + 0.75 * (double(shellMax[2]) - double(shellMin[2])),
+                                double(shellMin[1]), double(shellMax[1]), leftPalm, rightPalm);
                 }
                 if (leftPalm.size() < 8 || rightPalm.size() < 8) return std::nullopt;
 
@@ -502,9 +597,9 @@ namespace SuitProtocol::Grip
                 profile.leftPalmX = Percentile(leftPalm, 0.02);
                 profile.rightPalmX = Percentile(rightPalm, 0.98);
                 profile.center = { centerX, centerY, centerZ };
-                profile.halfWidthX = 0.5 * (double(maxX) - double(minX));
-                profile.halfDepthY = 0.5 * (double(maxY) - double(minY));
-                profile.halfHeightZ = 0.5 * (double(maxZ) - double(minZ));
+                profile.halfWidthX = 0.5 * (double(shellMax[0]) - double(shellMin[0]));
+                profile.halfDepthY = 0.5 * (double(shellMax[1]) - double(shellMin[1]));
+                profile.halfHeightZ = 0.5 * (double(shellMax[2]) - double(shellMin[2]));
                 profile.fromMesh = true;
                 if (leftTip.size() >= 16 && rightTip.size() >= 16) {
                     profile.leftTipX = Percentile(leftTip, 0.02);
@@ -513,6 +608,18 @@ namespace SuitProtocol::Grip
                 } else {
                     profile.leftTipX = profile.leftPalmX + kRefLeftTaperMm * 0.001;
                     profile.rightTipX = profile.rightPalmX - kRefRightTaperMm * 0.001;
+                }
+
+                // Right-hand waist-hold finger cradle zone in Constellation R_AnimObject1 space:
+                // R_Index/Middle/Ring/Pinky curl under X in [0.00, 0.14], Y in [0.05, 0.18].
+                std::vector<float> cradleZ;
+                for (const auto& p : cloud) {
+                    if (p[0] >= 0.00F && p[0] <= 0.14F && p[1] >= 0.05F && p[1] <= 0.18F)
+                        cradleZ.push_back(p[2]);
+                }
+                if (cradleZ.size() >= 8) {
+                    profile.waistCradleZ = Percentile(cradleZ, 0.02);
+                    profile.hasWaistCradle = true;
                 }
 
                 const double width = profile.rightPalmX - profile.leftPalmX;
@@ -607,5 +714,37 @@ namespace SuitProtocol::Grip
         if (extra <= 0.001) return std::nullopt;
         const float amount = static_cast<float>(extra);
         return std::array<float, 3>{ kHipsOutwardDir[0] * amount, kHipsOutwardDir[1] * amount, kHipsOutwardDir[2] * amount };
+    }
+
+    std::optional<std::array<float, 3>> EstimateWaistHoldOffset(const HelmetProfile& profile) noexcept
+    {
+        if (!profile.fromMesh || !profile.hasWaistCradle || !std::isfinite(profile.waistCradleZ)) return std::nullopt;
+        // All vanilla spacesuit helmets sit with cradle p02 Z <= 10.6 mm (Constellation = 3.1 mm).
+        // Short/jawline-cut helmets sit 20-50+ mm higher and float visibly above the cupped hand.
+        constexpr double kDeadzoneZ = 0.0135;
+        constexpr double kTargetCradleZ = 0.005;
+        const double excess = profile.waistCradleZ - kDeadzoneZ;
+        if (excess <= 0.0) return std::nullopt;
+        const double ramp = std::clamp(excess / 0.010, 0.0, 1.0);
+        const double dz = -std::clamp(ramp * std::max(0.0, profile.waistCradleZ - kTargetCradleZ), 0.0, 0.048);
+        if (dz > -0.001) return std::nullopt;
+        return std::array<float, 3>{ 0.0F, 0.0F, static_cast<float>(dz) };
+    }
+
+    void ApplyWaistHoldCarrierOffset(float* shellMatrix, const std::array<float, 3>& offset, float weight) noexcept
+    {
+        if (!shellMatrix || !std::isfinite(weight) || weight <= 0.0F) return;
+        const float dx = offset[0] * weight;
+        const float dy = offset[1] * weight;
+        const float dz = offset[2] * weight;
+        if (!std::isfinite(dx) || !std::isfinite(dy) || !std::isfinite(dz)) return;
+        for (int i = 0; i < 15; ++i) {
+            if (i == 3 || i == 7 || i == 11) continue;
+            if (!std::isfinite(shellMatrix[i])) return;
+        }
+        // Right-multiply column-major 4x4 R_AnimObject1 local transform by Trans(dx, dy, dz).
+        shellMatrix[12] += shellMatrix[0] * dx + shellMatrix[4] * dy + shellMatrix[8] * dz;
+        shellMatrix[13] += shellMatrix[1] * dx + shellMatrix[5] * dy + shellMatrix[9] * dz;
+        shellMatrix[14] += shellMatrix[2] * dx + shellMatrix[6] * dy + shellMatrix[10] * dz;
     }
 } // namespace SuitProtocol::Grip

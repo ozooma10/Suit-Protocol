@@ -693,10 +693,12 @@ namespace SuitProtocol
 
     std::int32_t StarfieldRuntime::StartHelmetHold()
     {
-        if (!ResolveEquippedHelmet()) {
+        auto* helmet = ResolveStandaloneHelmet();
+        if (!helmet) {
             REX::INFO("[Runtime] helmet hold unavailable: no equipped helmet");
             return 0;
         }
+        Grip::Select(GetActor(), helmet, false, ResolveEquippedModelFit());
         return StartActorScene(HelmetScenes::Hold);
     }
 
@@ -916,6 +918,7 @@ namespace SuitProtocol
         if (!ground) return nullptr;
         const HelmetModelFit* fit{};
         bool ambiguous = false;
+        std::vector<std::string> wornPaths;
         // The survey admits only standalone helmets. Match its complete pair
         // among all addons, including helmets with separate caps/lights.
         // CommonLib's biped slot fields read zero on the live 1.16.244 forms;
@@ -925,7 +928,8 @@ namespace SuitProtocol
             if (!addon) continue;
             const auto* model = ResolveHelmetWornModel(addon, female);
             const char* worn = model ? model->model.c_str() : nullptr;
-            if (!worn) continue;
+            if (!worn || !*worn) continue;
+            wornPaths.emplace_back(worn);
             const auto found = s_modelFits.Lookup(ground, worn);
             if (found.disabled) {
                 m_equippedModelFitDisabled = true;
@@ -941,7 +945,11 @@ namespace SuitProtocol
         } else if (ambiguous) fit = nullptr;
         m_equippedModelFitVerified = (fit != nullptr);
         if (!fit && !ambiguous && !IsSuitContainerModel(ground)) {
-            if (auto centered = Grip::AutoCenterFit(ground)) {
+            if (auto runtimeFit = Grip::RuntimeHelmetFit(ground, wornPaths)) {
+                m_authoredModelFit = *runtimeFit;
+                fit = &m_authoredModelFit;
+                m_equippedModelFitVerified = true;
+            } else if (auto centered = Grip::AutoCenterFit(ground)) {
                 m_authoredModelFit = *centered;
                 fit = &m_authoredModelFit;
                 REX::INFO("[HelmetFit] auto-centered '{}' by ({:+.1f}, {:+.1f}, {:+.1f}) mm",

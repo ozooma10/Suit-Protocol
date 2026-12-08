@@ -1,5 +1,7 @@
 #pragma once
 #include "Core/CarriedAlignment.h"
+#include <span>
+#include <string>
 namespace RE
 {
     class Actor;
@@ -11,6 +13,9 @@ namespace SuitProtocol::Grip
     bool Select(RE::Actor* actor, RE::TESObjectARMO* armor, bool removal, const HelmetModelFit* fit = nullptr);
     // Game-thread only. Returns a value so reloads cannot invalidate runtime caches.
     std::optional<CarriedAlignment> CarriedFit(RE::Actor* actor, RE::TESObjectARMO* armor);
+    // Solve a rigid ground-to-worn model correction directly from live VFS NIF/.mesh
+    // assets when no shipped, installed, or Studio alignment matches.
+    std::optional<HelmetModelFit> RuntimeHelmetFit(std::string_view ground, std::span<const std::string> wornPaths);
     // Translation-only centering fallback for unfitted ground NIFs whose centroid
     // is offset from Constellation's reference shell.
     std::optional<HelmetModelFit> AutoCenterFit(std::string_view ground);

@@ -42,6 +42,8 @@ namespace SuitProtocol::Grip
         double halfHeightZ{};
         bool fromMesh{};
         bool hasTipBand{};
+        double waistCradleZ{};
+        bool hasWaistCradle{};
     };
 
     using MeshBytesLoader = std::function<std::vector<std::uint8_t>(const std::string&)>;
@@ -79,4 +81,13 @@ namespace SuitProtocol::Grip
     // Estimate a rear-right outward nudge in C_Hips local coordinates (metres) so
     // wider/deeper helmets clear the resting right glove and thigh when stowed.
     std::optional<std::array<float, 3>> EstimateHipClearanceOffset(const HelmetProfile& profile) noexcept;
+
+    // Estimate a local translation in R_AnimObject1 (Constellation ground) space
+    // to seat short/jawline-cut helmets down into the cupped right hand during
+    // waist-hold playback without altering head-contact alignment.
+    std::optional<std::array<float, 3>> EstimateWaistHoldOffset(const HelmetProfile& profile) noexcept;
+
+    // Right-multiply a column-major 4x4 R_AnimObject1 local transform by a weighted
+    // local translation (metres). Leaves rotation untouched and ignores non-finite input.
+    void ApplyWaistHoldCarrierOffset(float* shellMatrix, const std::array<float, 3>& offset, float weight) noexcept;
 } // namespace SuitProtocol::Grip
