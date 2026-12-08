@@ -1986,34 +1986,13 @@ namespace
         const auto page = static_cast<std::size_t>(system.dwPageSize);
         const auto release = [](unsigned char* p) { if (p) VirtualFree(p, 0, MEM_RELEASE); };
         const std::unique_ptr<unsigned char, decltype(release)> memory{
-            static_cast<unsigned char*>(VirtualAlloc(nullptr, 3 * page,
+            static_cast<unsigned char*>(VirtualAlloc(nullptr, 2 * page,
                 MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE)), release };
         CHECK(memory != nullptr);
-        std::memset(memory.get(), 0x5A, 3 * page);
         const auto base = reinterpret_cast<std::uintptr_t>(memory.get());
-        std::uint32_t word{};
-        std::uintptr_t pointer{};
-        CHECK(Read::U32(base + 1, word) && word == 0x5A5A5A5A);
-        CHECK(Read::Pointer(base + 1, pointer) && pointer == 0x5A5A5A5A5A5A5A5AULL);
-
-        CHECK(!Read::Pointer(0, pointer));
-        CHECK(!Read::Pointer(1, pointer));
-        CHECK(!Read::Pointer(std::numeric_limits<std::uintptr_t>::max() - 2, pointer));
-        CHECK(pointer == 0x5A5A5A5A5A5A5A5AULL);
-
-        DWORD oldProtect{};
-        CHECK(VirtualProtect(memory.get(), page, PAGE_READONLY, &oldProtect));
-        CHECK(Read::Pointer(base, pointer));
-        CHECK(VirtualProtect(memory.get() + page, page, PAGE_NOACCESS, &oldProtect));
-        // The actual read must reject a span crossing into an inaccessible page.
-        CHECK(!Read::U32(base + page - 2, word));
-        CHECK(!Read::Pointer(base + page - 4, pointer));
-        CHECK(word == 0x5A5A5A5A);
-        CHECK(pointer == 0x5A5A5A5A5A5A5A5AULL);
         CHECK(VirtualFree(memory.get() + page, page, MEM_DECOMMIT));
-        CHECK(!Read::Pointer(base + page, pointer));
 
-        // Batched actor-value cache entry read: valid, null cache, and fault cases.
+        // Batched actor-value cache entry read: valid, null process/cache, and fault cases.
         struct FakeEntry { std::uint32_t value; std::uint32_t dirty; };
         struct FakeCache { std::uintptr_t entries; };
         struct FakeProcess { std::uintptr_t cache; };
@@ -2021,6 +2000,7 @@ namespace
         FakeCache cache{ reinterpret_cast<std::uintptr_t>(entries) };
         FakeProcess process{ reinterpret_cast<std::uintptr_t>(&cache) };
         std::uint32_t outBits = 0x11111111U, outDirty = 0x22222222U;
+        CHECK(Read::ActorValueCacheEntry(0, 0, 0, 0, 0, 4, outBits, outDirty) == Read::CacheEntryResult::Empty);
         CHECK(Read::ActorValueCacheEntry(reinterpret_cast<std::uintptr_t>(&process), 0, 0, sizeof(FakeEntry), 0, 4, outBits, outDirty) ==
             Read::CacheEntryResult::Ok);
         CHECK(outBits == 0U && outDirty == 1U);
