@@ -8,8 +8,6 @@ param(
     [string]$BenchDirectory = '',
     [switch]$Automatic,
     [switch]$GangsAllHere,
-    [string]$HelmetMod,
-    [string]$HelmetPlugin,
     [switch]$AirlockCandidate,
     [switch]$CockpitCandidate,
     [switch]$MotionCapture,
@@ -71,31 +69,6 @@ try {
             $lines = @(Get-Content -LiteralPath (Join-Path $sourceProfile 'modlist.txt'))
             $disabled = @('OSF Test Harness','OSF Testing - Auto Load','Auto Load')
             $required = @('Suit Protocol','OSF Animation')
-            if ($HelmetMod -or $HelmetPlugin) {
-                if (!$HelmetMod -or !$HelmetPlugin -or $HelmetMod -in '.', '..' -or
-                    [IO.Path]::GetFileName($HelmetMod) -ne $HelmetMod -or
-                    $HelmetMod.IndexOfAny([IO.Path]::GetInvalidFileNameChars()) -ge 0 -or
-                    $HelmetPlugin -notmatch '^[\w .()-]+\.(esm|esp)$') {
-                    throw 'Specify a single installed helmet mod directory and plugin filename.'
-                }
-                $helmetRoot = Join-Path $script:ModRoot $HelmetMod
-                $helmetEsm = Join-Path $helmetRoot $HelmetPlugin
-                if (!(Test-Path -LiteralPath $helmetEsm -PathType Leaf)) { throw "Missing fixture plugin $helmetEsm" }
-                $required += $HelmetMod
-                if ("-$HelmetMod" -notin $lines -and "+$HelmetMod" -notin $lines) { $lines += "+$HelmetMod" }
-                foreach ($name in 'plugins.txt','loadorder.txt') {
-                    $file = Join-Path $script:ProfileRoot $name
-                    $entries = @(Get-Content -LiteralPath $file | Where-Object { $_.TrimStart('*') -ne $HelmetPlugin })
-                    $entries += if ($name -eq 'plugins.txt') { "*$HelmetPlugin" } else { $HelmetPlugin }
-                    [IO.File]::WriteAllLines($file, $entries)
-                }
-                $script:Run.helmetMod = $HelmetMod
-                $script:Run.helmetPlugin = $HelmetPlugin
-                $script:Run.helmetAssets = @(Get-ChildItem -LiteralPath $helmetRoot -File -Recurse |
-                    Where-Object { $_.Extension -in '.esm','.esp','.ba2','.nif','.mesh' } | Sort-Object FullName |
-                    ForEach-Object { @{file=[IO.Path]::GetRelativePath($helmetRoot,$_.FullName); bytes=$_.Length;
-                        sha256=(Get-FileHash -LiteralPath $_.FullName).Hash} })
-            }
             if ($GangsAllHere) {
                 $gangMod = "The Gang's All Here - Multiple Companions and Crew"
                 $gangPlugin = 'Aurie_TheGangsAllHere.esm'

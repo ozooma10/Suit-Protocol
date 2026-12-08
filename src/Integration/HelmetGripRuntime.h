@@ -18,9 +18,6 @@ namespace SuitProtocol::Grip
     std::optional<HelmetModelFit> RuntimeHelmetFit(std::string_view ground, std::span<const std::string> wornPaths, bool& pending);
     void CollectRuntimeFit();
     std::uint64_t CompletedFits();
-    std::uint64_t ProfileCacheEpoch();
-    // Start a missing profile calculation and report whether its result is pending.
-    bool ProfilePending(std::string_view ground, const HelmetModelFit* fit);
     // Translation-only centering fallback for unfitted ground NIFs whose centroid
     // is offset from Constellation's reference shell.
     std::optional<HelmetModelFit> AutoCenterFit(std::string_view ground);

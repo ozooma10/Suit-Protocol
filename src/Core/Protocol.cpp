@@ -181,7 +181,7 @@ namespace SuitProtocol
             if (!context.playerStable) return;
             // After a countermand stops an owned scene, OSF may still reserve
             // the actor until it processes the stop.
-            if (context.animationAvailable && (m_runtime.CurrentActorScene() || !m_runtime.TransitionAppearanceReady(request))) return;
+            if (context.animationAvailable && m_runtime.CurrentActorScene()) return;
         }
 
         m_pending.reset();

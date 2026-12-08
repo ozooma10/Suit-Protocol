@@ -11,7 +11,6 @@ namespace
 constexpr char view[] = "suitprotocol/grips";
 constexpr char editorNode[] = "suitprotocol.route.helmet.head_to_held.studio.grip";
 OSFUI::API::Client ui;
-std::atomic<unsigned> menuGeneration{};
 unsigned room()
 {
     auto *actor = RE::PlayerCharacter::GetSingleton();
@@ -23,19 +22,15 @@ Json handle(unsigned studio, Json cmd)
     const auto op = cmd.at("op").get<std::string>();
     if (op == "reload") return GripCommand(studio, std::move(cmd));
     if (op == "carried" && InspectingCarried()) return GripCommand(studio, {{"op", "state"}});
-    if (op == "begin" || op == "resumeBegin")
+    if (op == "begin")
     {
-        Json r;
-        const bool preview = op == "begin" || cmd.value("preview", false);
-        if (op == "resumeBegin") r = GripCommand(studio, std::move(cmd));
-        else {
-            EnsureStudioCamera(studio);
-            r = GripCommand(studio, {{"op", "state"}});
-            if (r.contains("error")) r = GripCommand(studio, {{"op", "begin"}});
-        }
+        EnsureStudioCamera(studio);
+        auto r = GripCommand(studio, {{"op", "state"}});
+        if (r.contains("error"))
+            r = GripCommand(studio, {{"op", "begin"}});
         if (r.contains("error"))
             return r;
-        if (preview && !StartPreview(studio, editorNode))
+        if (!StartPreview(studio, editorNode))
             throw std::runtime_error("Another animation is playing. End it, then inspect frame 62.");
         return r;
     }
@@ -57,27 +52,16 @@ struct Call
 {
     OSFUI::API::Request reply;
     Json cmd;
-    unsigned generation{menuGeneration.load()};
-    std::chrono::steady_clock::time_point deadline{std::chrono::steady_clock::now() + std::chrono::seconds{10}};
 };
 void run(void *opaque, bool execute) noexcept
 {
     std::unique_ptr<Call> call(static_cast<Call *>(opaque));
     try
     {
-        const auto studio = execute && call->generation == menuGeneration.load() ? room() : 0;
+        const auto studio = execute ? room() : 0;
         if (!studio)
             throw std::runtime_error("Load the Helmet Inspection Studio save first.");
-        const bool preview = call->cmd.at("op") == "begin" || call->cmd.value("preview", false);
         auto response = handle(studio, std::move(call->cmd));
-        if (response.contains("preparation") && std::chrono::steady_clock::now() < call->deadline) {
-            call->cmd = {{"op", "resumeBegin"}, {"preparation", response.at("preparation")}, {"preview", preview}};
-            auto* api = OSF::API::RequestEngineAPI();
-            if (api && api->Post(run, call.get())) {
-                call.release();
-                return;
-            }
-        }
         if (response.contains("error"))
             throw std::runtime_error(response.at("error").get<std::string>());
         call->reply.Reply(response.dump().c_str());
@@ -129,6 +113,7 @@ Json GripCommand(unsigned studio, Json cmd)
 }
 namespace
 {
+std::atomic<unsigned> menuGeneration{};
 void onLifecycle(const char *, OSFUI::API::ViewLifecyclePhase phase, void *) noexcept
 {
     if (phase == OSFUI::API::ViewLifecyclePhase::kShown)

@@ -609,8 +609,7 @@ namespace SuitProtocol
         else if (m_stowHandoffPhase != StowHandoffPhase::Inactive) TickStowHandoff(loading);
         else if (m_proxyLocation != ProxyLocation::Stow) AttachStowedProxy(loading);
         else if (!loading && !m_sceneOwnership.Active()) {
-            if ((m_fitMemo.Pending() && m_fitMemo.completed != Grip::CompletedFits()) ||
-                m_fitMemo.profileEpoch != Grip::ProfileCacheEpoch()) (void)ResolveEquippedModelFit();
+            if (m_waitingForModelFit && m_completedFits != Grip::CompletedFits()) (void)ResolveEquippedModelFit();
             if (std::exchange(m_stowFitChanged, false)) {
                 ApplyProxyTransform(ResolveProfile(m_proxyHelmetForm).stow);
                 RefreshProxyVisual();

@@ -30,9 +30,9 @@ The native benchmark uses shipped assets and the same synthetic skeleton and mes
 | Policy, roster, airlock and persistence | Policy decisions, four-actor snapshot lookup, a chamber update and scalar save/load ownership |
 | Fit catalog and grip setup | Reading the shipped fit catalog, pair lookup, parsing and compiling the grip library, preparing a preset |
 | First- and third-person playback | Equip and removal with a reachable arm skeleton, including first-person IK, bones and carried shell |
-| Uncataloged mesh fitting | Exact decode and solve, submitting a cold request, the slowest frame-side resource delivery or polling step for each fit, and worker computation excluding waits for resource bytes |
+| Uncataloged mesh fitting | Exact decode and solve, frame-side preparation and dispatch with decoded ground data, and the geometric worker's elapsed time |
 
-The default limits are engineering targets in [performance-budgets.json](performance-budgets.json). The geometric worker has its own 40 ms target on the reference fixture. The frame side has a 4 ms submission budget and a 1 ms p95 budget for the slowest pump step per fit using memory-backed fixture bytes. The separate live first-equip gate requires every plugin tick and scene callback in the cold window to stay below 4 ms. Engine file reads, actor equipment, materials, proxies and renderer fades are included in [live profiling](game/README.md#performance). GPU time, whole-game FPS and latency inside other mods require separate capture.
+The default limits are engineering targets in [performance-budgets.json](performance-budgets.json). The geometric worker has its own 40 ms target on the reference fixture. The frame thread retains a 4 ms submission ceiling. Engine file reads, actor equipment, materials, proxies, renderer fades and synchronous scene callbacks also need [live profiling](game/README.md#performance). The live gate covers the plugin's gameplay tick. GPU time, whole-game FPS, and latency inside other mods require separate capture.
 
 ### Profile an extracted helmet
 

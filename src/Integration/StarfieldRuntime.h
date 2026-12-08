@@ -6,7 +6,6 @@
 #include "Core/HelmetProfiles.h"
 #include "Core/HelmetModelFits.h"
 #include "Core/HelmetFitCatalog.h"
-#include "Core/HelmetFitMemo.h"
 #include "Core/Runtime.h"
 #include "Core/SceneOwnership.h"
 #include "Core/HelmetVariation.h"
@@ -71,7 +70,6 @@ namespace SuitProtocol
         std::uint64_t RegisterSceneEventCallback(OSF::API::OSFSceneEventCallback callback, void* context, std::int32_t sceneFilter,
             std::int32_t eventMask);
         std::int32_t StartTransition(const Request& request) override;
-        bool TransitionAppearanceReady(const Request& request) override;
         std::int32_t StartHelmetHold() override;
         void StopTransition(std::int32_t handle) override;
         float SceneSpeed(std::int32_t handle) const override;
@@ -104,8 +102,8 @@ namespace SuitProtocol
         {
             InvalidateEquipmentObservation();
             m_equippedModelFit.reset();
-            m_fitMemo = {};
-            m_appearanceWaitUntil.reset();
+            m_equippedModelFitForm = 0;
+            m_waitingForModelFit = false;
             m_stowFitChanged = false;
             m_equippedModelFitDisabled = false;
         }
@@ -127,7 +125,6 @@ namespace SuitProtocol
         bool EquippedHelmetCarriable() const;
         bool StudioHipAvailable() const { return m_settings.helmetProxyEnabled; }
         const HelmetModelFit* StudioCurrentFit() const { return ResolveEquippedModelFit(); }
-        bool StudioFitPending() const { return m_fitMemo.Pending(); }
         void RefreshStudioAlignment();
 
         // Worn-helmet presentation through vanilla's own hide values.
@@ -246,12 +243,15 @@ namespace SuitProtocol
         mutable bool m_equippedSuitContainer{};
         mutable bool m_equippedIntegratedSuit{}; // The worn spacesuit body is also the helmet.
         mutable std::optional<const HelmetModelFit*> m_equippedModelFit;
-        mutable HelmetFitMemo m_fitMemo;
-        mutable std::optional<std::chrono::steady_clock::time_point> m_appearanceWaitUntil;
+        mutable std::uint32_t m_equippedModelFitForm{};
+        mutable bool m_waitingForModelFit{};
         mutable bool m_stowFitChanged{};
+        mutable std::uint64_t m_completedFits{};
         mutable HelmetModelFit m_authoredModelFit{};
+        mutable std::uint64_t m_fitRevision{};
         mutable bool m_equippedModelFitDisabled{};
         mutable bool m_equippedModelFitVerified{};
+        mutable bool m_equippedModelFemale{};
         bool m_samplingFrame{};
         mutable std::optional<RE::NiPointer<RE::NiAVObject>> m_frameRoot;
         mutable RE::BSTSmartPointer<RE::TBO_InstanceData> m_equippedHelmetInstance;

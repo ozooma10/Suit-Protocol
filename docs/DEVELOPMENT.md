@@ -11,14 +11,8 @@ does not establish an engine execution context. Never move actor values, invento
 or scene graph work onto an arbitrary SFSE task.
 
 Engine work, including scalp-hair opacity and VFS access, uses Animation's
-frame service. On a cache miss a worker requests owned resource bytes through
-the frame drain. It parses the NIFs, decodes the meshes, measures the grip
-profile and computes the indexed or geometric fit. The drain publishes results
-by model pair and transform and continues gameplay during the calculation.
-The frame reader checks the time between 128 KiB reads and yields after 0.45 ms
-or 512 KiB. One native open or read can take longer. In breathable air a new
-animated transition can wait up to 750 ms for its first placement. Instant
-changes, automatic seals and transfers from a held helmet bypass that wait.
+frame service. One CPU worker can align an uncataloged helmet from owned
+vertex data. The frame drain collects the completed transform by model pair.
 An in-progress scene or hip handoff keeps its chosen placement through completion.
 The current Animation service drains posts after Main update at
 `REL::ID(99488) + 0x2D6`. Suit Protocol allows one outstanding frame post.
@@ -241,11 +235,9 @@ The production profiler records complete gameplay ticks, bounded percentile
 estimates, phase and detail timings, scene callbacks, and helmet and follower
 sampling counts. `DebugDumpPerf` emits and resets the window after the tick
 finishes. Scene callbacks can occur between ticks. The live gate checks their
-maximum separately. The worker reports compute time excluding waits for
-resource delivery, plus elapsed time including the waits. The cold request's
-ready time also includes time in the asset queue. The `runtimeFitSolve` frame
-zone covers servicing the asset pipeline. Its nested `groundGeometryLoad`
-zone measures game-thread VFS work for ground and worn model resources.
+maximum separately. The worker reports its wall time on completion. The
+`runtimeFitSolve` frame zone measures synchronous resource decoding, exact
+matching and worker submission on a cold runtime fit.
 
 See [test budgets and reproduction](../test/README.md#performance-budgets)
 and [live scenarios](../test/game/README.md#performance). Prior instrumented

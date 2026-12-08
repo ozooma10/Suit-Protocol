@@ -1,5 +1,5 @@
 #include "Core/Protocol.h"
-#include "Core/DeferredHelmetAssets.h"
+#include "Core/DeferredHelmetFit.h"
 #include "Core/AutoPolicy.h"
 #include "Core/DiagnosticNames.h"
 #include "Core/PollToken.h"
@@ -9,7 +9,6 @@
 #include "Core/HelmetProfiles.h"
 #include "Core/HelmetModelFits.h"
 #include "Core/HelmetFitCatalog.h"
-#include "Core/HelmetFitMemo.h"
 #include "Core/ModelPath.h"
 #include "Core/HelmetScenes.h"
 #include "Core/HelmetPresentation.h"
@@ -31,22 +30,18 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
-#include <chrono>
 #include <cmath>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <functional>
-#include <future>
 #include <iostream>
 #include <map>
 #include <set>
 #include <memory>
 #include <limits>
-#include <new>
 #include <string>
 #include <sstream>
-#include <thread>
 #include <vector>
 
 namespace
@@ -61,13 +56,6 @@ namespace
         std::int32_t nextHandle{ 100 };
         std::int32_t currentActorScene{};
         std::int32_t CurrentActorScene() override { return currentActorScene; }
-        bool appearanceReady{ true };
-        unsigned appearanceChecks{};
-        bool TransitionAppearanceReady(const Request&) override
-        {
-            ++appearanceChecks;
-            return appearanceReady;
-        }
         bool failStart{};
         bool failHoldStart{};
         bool stowedHelmetVisible{};
@@ -413,91 +401,6 @@ namespace
         if (state == FollowerState::Unavailable) return std::nullopt;
         if (state == FollowerState::None) return FollowerMembers{};
         return FollowerMembers{ { actor, state } };
-    }
-
-    TEST(TestProfileEvictionRechecksGripWithoutResolvingTheHelmetAgain)
-    {
-        using Action = HelmetFitMemo::Action;
-        const HelmetFitMemo::Identity helmet{ 0x002392B4, false, 3 };
-        HelmetFitMemo memo{};
-        memo.identity = helmet;
-        memo.completed = 5;
-        memo.profileEpoch = 8;
-        CHECK(!memo.Pending());
-        CHECK(memo.Next(helmet, 6, 8, false) == Action::Reuse);
-        // Another actor filled the shared profile cache. Keep this helmet's
-        // verified transform and ask the cache for just its selected profile.
-        CHECK(memo.Next(helmet, 6, 9, false) == Action::CheckProfile);
-        memo.completed = 6;
-        memo.profileEpoch = 9;
-        memo.profilePending = true;
-        CHECK(memo.Pending());
-        CHECK(memo.Next(helmet, 6, 9, false) == Action::Reuse);
-        CHECK(memo.Next(helmet, 7, 9, false) == Action::CheckProfile);
-        memo.profilePending = false;
-        memo.fitPending = true;
-        CHECK(memo.Pending());
-        CHECK(memo.Next(helmet, 7, 9, false) == Action::Resolve);
-    }
-
-    TEST(TestPinnedFitSurvivesUnrelatedEquipmentAndHonorsRealIdentityChanges)
-    {
-        using Action = HelmetFitMemo::Action;
-        const HelmetFitMemo::Identity helmet{ 0x000807, false, 2 };
-        HelmetFitMemo memo{};
-        memo.identity = helmet;
-        memo.completed = 3;
-        memo.profileEpoch = 7;
-        memo.fitPending = memo.profilePending = true;
-        // An unrelated equipment notification re-observes the same helmet
-        // while its scene/handoff still uses the placement selected at start.
-        CHECK(memo.Next(helmet, 4, 8, true) == Action::Reuse);
-        CHECK(memo.Next(helmet, 4, 8, false) == Action::Resolve);
-        for (const auto current : {HelmetFitMemo::Identity{0x000808, false, 2},
-                                   HelmetFitMemo::Identity{0x000807, true, 2},
-                                   HelmetFitMemo::Identity{0x000807, false, 3}}) {
-            CHECK(memo.Next(current, 3, 7, true) == Action::Resolve);
-        }
-    }
-
-    TEST(TestAnimatedTransitionWaitsForAppearanceAfterActorIsReady)
-    {
-        auto [runtime, protocol] = Rig{ TargetState::Sealed };
-        runtime.appearanceReady = false;
-        protocol.Submit(RequestFor(TargetState::Unsealed, RequestKind::Manual));
-        protocol.Tick(Ctx(0.0, false, false));
-        runtime.currentActorScene = 83;
-        protocol.Tick(Ctx());
-        CHECK(runtime.appearanceChecks == 0);
-
-        runtime.currentActorScene = 0;
-        protocol.Tick(Ctx());
-        protocol.Tick(Ctx());
-        CHECK(runtime.appearanceChecks == 2);
-        CHECK(protocol.GetStatus().pending.has_value());
-        CHECK(!protocol.GetStatus().active);
-        CHECK(runtime.visualSealed);
-        CHECK(runtime.startedTransitions.empty());
-
-        runtime.appearanceReady = true;
-        protocol.Tick(Ctx());
-        protocol.Tick(Ctx());
-        CHECK(runtime.appearanceChecks == 3);
-        CHECK(!protocol.GetStatus().pending);
-        CHECK(protocol.GetStatus().active);
-        CHECK(runtime.startedTransitions.size() == 1);
-    }
-
-    TEST(TestInstantTransitionBypassesAppearanceReadiness)
-    {
-        auto [runtime, protocol] = Rig{ TargetState::Sealed };
-        runtime.appearanceReady = false;
-        protocol.Submit(RequestFor(TargetState::Unsealed, RequestKind::Manual, true));
-        protocol.Tick(Ctx());
-        CHECK(runtime.appearanceChecks == 0);
-        CHECK(!protocol.GetStatus().pending);
-        CHECK(!runtime.visualSealed);
-        CHECK(runtime.startedTransitions.empty());
     }
 
     TEST(TestManualCountermandCancelsBeforeCommit)
@@ -2224,139 +2127,35 @@ namespace
     }
 
 
-    template<class Result, class Reader>
-    Result PollUntilReady(Grip::DeferredHelmetAssets<Result>& worker, Reader reader)
+    TEST(TestFitWorkerPublishesOnlyCompletedAsset)
     {
-        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
-        while (std::chrono::steady_clock::now() < deadline) {
-            if (auto result = worker.Poll(reader)) return std::move(*result);
-            std::this_thread::yield();
-        }
-        throw std::runtime_error("asset worker did not finish");
-    }
-
-    TEST(TestAssetWorkerDoesNotWaitForCpuWorkOnFrameThread)
-    {
-        using Bytes = std::vector<std::uint8_t>;
-        const auto frameThread = std::this_thread::get_id();
-        std::promise<void> entered, release;
-        auto enteredSignal = entered.get_future();
-        auto gate = release.get_future();
-        Grip::DeferredHelmetAssets<bool> worker;
-        CHECK(worker.Start([&](const Grip::MeshBytesLoader&) {
-            entered.set_value();
-            return gate.wait_for(std::chrono::seconds(5)) == std::future_status::ready &&
-                std::this_thread::get_id() != frameThread;
-        }));
-        const bool running = enteredSignal.wait_for(std::chrono::seconds(2)) == std::future_status::ready;
-        unsigned reads{};
-        auto reader = [&](const std::string&) { ++reads; return Bytes{}; };
-        const bool premature = worker.Poll(reader).has_value();
-        const bool replaced = worker.Start([](const Grip::MeshBytesLoader&) { return false; });
-        release.set_value();
-        CHECK(running && worker.Busy() && !premature && !replaced);
-        CHECK(PollUntilReady(worker, reader));
-        CHECK(!worker.Busy() && !worker.Poll(reader) && !reads);
-    }
-
-    TEST(TestAssetWorkerReadsOneResourcePerFrameAndRetainsPartialReads)
-    {
-        using Bytes = std::vector<std::uint8_t>;
-        Grip::DeferredHelmetAssets<bool> worker;
-        const auto frameThread = std::this_thread::get_id();
-        CHECK(worker.Start([](const Grip::MeshBytesLoader& load) {
-            const auto nif = load("model.nif");
-            const auto mesh = load("vertices.mesh");
-            const auto missing = load("missing.mesh");
-            return nif == Bytes{5, 6} && mesh == Bytes{7} && missing.empty();
-        }));
-        std::vector<std::string> requests;
-        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
-        std::optional<bool> finished;
-        while (!finished && std::chrono::steady_clock::now() < deadline) {
-            const auto before = requests.size();
-            finished = worker.Poll([&](const std::string& path) -> std::optional<Bytes> {
-                CHECK(frameThread == std::this_thread::get_id());
-                requests.push_back(path);
-                if (requests.size() == 1) return std::nullopt;
-                if (path == "model.nif") return Bytes{5, 6};
-                if (path == "vertices.mesh") return Bytes{7};
-                return Bytes{};
-            });
-            CHECK(requests.size() - before <= 1);
-            std::this_thread::yield();
-        }
-        CHECK(finished && *finished);
-        const std::vector<std::string> expected{"model.nif", "model.nif", "vertices.mesh", "missing.mesh"};
-        CHECK(requests == expected);
-    }
-
-    TEST(TestAssetWorkerPropagatesFailuresAndReusesItsSlot)
-    {
-        using Bytes = std::vector<std::uint8_t>;
-        Grip::DeferredHelmetAssets<int> worker;
-        for (bool failRead : { false, true }) {
-            CHECK(worker.Start([=](const Grip::MeshBytesLoader& load) -> int {
-                if (failRead) return static_cast<int>(load("bad.mesh").size());
-                throw std::runtime_error("bad geometry");
-            }));
-            bool failed = false;
-            try {
-                PollUntilReady(worker, [](const std::string& path) -> std::optional<Bytes> { throw std::runtime_error(path); });
-            } catch (const std::runtime_error& error) {
-                failed = std::string_view(error.what()) == (failRead ? "bad.mesh" : "bad geometry");
-            }
-            CHECK(failed && !worker.Busy());
-        }
-        CHECK(worker.Start([](const Grip::MeshBytesLoader& load) { return int(load("new.nif").size()); }));
-        CHECK(PollUntilReady(worker, [](const std::string&) { return Bytes{1, 2, 3}; }) == 3);
-    }
-
-    TEST(TestFailedHelmetPublicationRetiresTheRequestAndAllowsTheNextCompletion)
-    {
-        std::optional<std::string> active{ "first.nif" };
-        std::uint64_t revision = 12;
-        bool allocationFailed = false;
-        try {
-            Grip::PublishCompletedHelmetAsset(active, revision, [&](const std::string& request) {
-                CHECK(!active && revision == 13 && request == "first.nif");
-                throw std::bad_alloc{};
-            });
-        } catch (const std::bad_alloc&) {
-            allocationFailed = true;
-        }
-        CHECK(allocationFailed && !active && revision == 13);
-
-        active.emplace("second.nif");
-        bool published = false;
-        Grip::PublishCompletedHelmetAsset(active, revision, [&](const std::string& request) {
-            CHECK(!active && revision == 14 && request == "second.nif");
-            published = true;
+        Grip::DeferredHelmetFit worker;
+        std::promise<void> release;
+        const auto gate = release.get_future().share();
+        const bool started = worker.Start("first", [gate]() -> std::optional<Grip::RuntimeFitResult> {
+            gate.wait();
+            return Grip::RuntimeFitResult{ .matchedWorn = "first.nif" };
         });
-        CHECK(published && !active && revision == 14);
-    }
-
-    TEST(TestAssetWorkerReleasesPendingReadOnShutdown)
-    {
-        using Bytes = std::vector<std::uint8_t>;
-        std::promise<bool> received;
-        auto unwound = received.get_future();
-        {
-            Grip::DeferredHelmetAssets<bool> worker;
-            CHECK(worker.Start([&](const Grip::MeshBytesLoader& load) {
-                const auto bytes = load("unfinished.mesh");
-                received.set_value(bytes.empty());
-                return true;
-            }));
-            bool pending = false;
+        const bool busy = worker.Busy();
+        const bool premature = worker.Poll().has_value();
+        const bool replaced = worker.Start("second", [] { return std::optional<Grip::RuntimeFitResult>{}; });
+        release.set_value(); // release even when an assertion fails
+        CHECK(started && busy && !premature && !replaced);
+        auto wait = [&] {
             const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
-            while (!pending && std::chrono::steady_clock::now() < deadline) {
-                worker.Poll([&](const std::string&) -> std::optional<Bytes> { pending = true; return std::nullopt; });
+            while (std::chrono::steady_clock::now() < deadline) {
+                if (auto result = worker.Poll()) return result;
                 std::this_thread::yield();
             }
-            CHECK(pending);
-        }
-        CHECK(unwound.get());
+            return std::optional<Grip::DeferredHelmetFit::Result>{};
+        };
+        auto first = wait();
+        CHECK(first && first->key == "first" && first->fit && first->fit->matchedWorn == "first.nif");
+        CHECK(!worker.Busy() && !worker.Poll());
+        CHECK(worker.Start("second", []() -> std::optional<Grip::RuntimeFitResult> { throw std::runtime_error("bad model"); }));
+        auto second = wait();
+        CHECK(second && second->key == "second" && !second->fit && second->error);
+        CHECK(!worker.Busy());
     }
 
     TEST(TestFramePercentileBoundariesAndReset)
