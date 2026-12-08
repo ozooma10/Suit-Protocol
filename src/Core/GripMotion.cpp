@@ -87,6 +87,7 @@ namespace SuitProtocol::Grip
         // once tuned in-game, bake these values back into refine_helmet_clearance.py and the shipped AFs.
         constexpr double kLinApexClavicleLiftDeg = 12.0;
         constexpr double kLinApexClavicleProtractDeg = 6.0;
+        constexpr double kLinApexClavicleRollDeg = 20.0;
         constexpr double kLinApexElbowPoleDropDeg = 12.0;
         constexpr std::array<const char*, 5> kDigits{ "Thumb", "Index", "Middle", "Ring", "Pinky" };
         constexpr std::array<const char*, 2> kSides{ "leftHand", "rightHand" };
@@ -379,16 +380,18 @@ namespace SuitProtocol::Grip
                         ArmPoses armIn{ w[idx.biceps], w[idx.forearm], w[idx.wrist] };
                         double poleRollRad = 0.0;
                         if (apex > 0) {
+                            const double sideSign = s ? 1.0 : -1.0;
                             const Q liftQ = Turn({ 0.0, -1.0, 0.0 }, kLinApexClavicleLiftDeg * apex * kRadians);
-                            const Q protractQ = Turn({ 0.0, 0.0, 1.0 }, (s ? 1.0 : -1.0) * kLinApexClavicleProtractDeg * apex * kRadians);
-                            const Q clavDeltaLocal = Normalized(liftQ * protractQ);
+                            const Q protractQ = Turn({ 0.0, 0.0, 1.0 }, sideSign * kLinApexClavicleProtractDeg * apex * kRadians);
+                            const Q rollQ = Turn({ 1.0, 0.0, 0.0 }, sideSign * kLinApexClavicleRollDeg * apex * kRadians);
+                            const Q clavDeltaLocal = Normalized(liftQ * protractQ * rollQ);
                             frame.clavicles[s] = { clavDeltaLocal.w, clavDeltaLocal.x, clavDeltaLocal.y, clavDeltaLocal.z };
                             const Pose newClav{ Normalized(w[idx.clavicle].q * clavDeltaLocal), w[idx.clavicle].p };
                             out[idx.clavicle] = newClav;
                             // Carry the arm rigidly with the shrugged clavicle so upper/lower bone lengths stay exact.
                             const Pose clavWorldDelta = newClav * w[idx.clavicle].Inverse();
                             armIn = { clavWorldDelta * w[idx.biceps], clavWorldDelta * w[idx.forearm], clavWorldDelta * w[idx.wrist] };
-                            poleRollRad = (s ? 1.0 : -1.0) * kLinApexElbowPoleDropDeg * apex * kRadians;
+                            poleRollRad = sideSign * kLinApexElbowPoleDropDeg * apex * kRadians;
                         }
                         ArmPoses armOut{};
                         SolveArm(armIn, armOut, target * armIn.wrist.Inverse(), poleRollRad);
