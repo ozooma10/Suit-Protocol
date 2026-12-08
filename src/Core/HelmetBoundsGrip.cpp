@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstring>
 #include <limits>
+#include <numbers>
 #include <string_view>
 
 namespace SuitProtocol::Grip
@@ -13,26 +14,9 @@ namespace SuitProtocol::Grip
     {
         using Detail::BinaryReader;
         using Detail::ByteView;
-
-        struct RigidTransform
-        {
-            std::array<float, 9> r{ 1, 0, 0, 0, 1, 0, 0, 0, 1 };
-            std::array<float, 3> t{};
-            float s{ 1.0F };
-        };
-
-        bool IsFinite3(const std::array<float, 3>& v) noexcept
-        {
-            return std::isfinite(v[0]) && std::isfinite(v[1]) && std::isfinite(v[2]);
-        }
-
-        bool IsValidTransform(const RigidTransform& xf) noexcept
-        {
-            if (!IsFinite3(xf.t) || !std::isfinite(xf.s) || xf.s <= 0.0F || xf.s > 1000.0F) return false;
-            for (float v : xf.r)
-                if (!std::isfinite(v)) return false;
-            return true;
-        }
+        using Detail::IsFinite3;
+        using Detail::IsValidTransform;
+        using RigidTransform = Detail::NifRigidTransform;
 
         std::array<float, 3> ApplyTransform(const RigidTransform& xf, float x, float y, float z) noexcept
         {
@@ -65,27 +49,11 @@ namespace SuitProtocol::Grip
             return IsFinite3(e) && e[0] > 1e-4F && e[1] > 1e-4F && e[2] > 1e-4F && e[0] < 5.0F && e[1] < 5.0F && e[2] < 5.0F;
         }
 
-        bool ReadAVObjectHeader(BinaryReader& in, RigidTransform& xf) noexcept
-        {
-            (void)in.Get<std::uint32_t>(); // name index
-            const auto extraCount = in.Get<std::uint32_t>();
-            if (!in.ok || extraCount > 1024) return false;
-            if (!in.Skip(std::size_t(extraCount) * 4)) return false;
-            (void)in.Get<std::int32_t>();  // controller
-            (void)in.Get<std::uint32_t>(); // flags
-            for (float& v : xf.t) v = in.Get<float>();
-            for (float& v : xf.r) v = in.Get<float>();
-            xf.s = in.Get<float>();
-            (void)in.Get<std::int32_t>(); // collision
-            if (!in.ok || !IsValidTransform(xf) || xf.s > 100.0F) return false;
-            return true;
-        }
-
         bool ParseGeometryBlock(ByteView block, const RigidTransform& parentWorld, GroundGeometryPart& out)
         {
             BinaryReader in{ block };
             RigidTransform local{};
-            if (!ReadAVObjectHeader(in, local)) return false;
+            if (!Detail::ReadAVObjectHeader(in, &local)) return false;
             const auto world = Compose(parentWorld, local);
             if (!IsValidTransform(world)) return false;
             out.rotation = world.r;
@@ -119,7 +87,7 @@ namespace SuitProtocol::Grip
         // Reject sparse thin protrusions (rangefinders, antennas, comms stalks) when
         // computing shell extents along each axis by keeping the main contiguous run
         // of 2.5 cm slabs whose orthogonal cross-section spans at least 8 cm x 5 cm.
-        void ComputeRobustShellBounds(const std::vector<std::array<float, 3>>& cloud,
+        void ComputeRobustShellBounds(std::span<const std::array<float, 3>> cloud,
                                       const std::array<float, 3>& rawMin,
                                       const std::array<float, 3>& rawMax,
                                       std::array<float, 3>& outMin,
@@ -233,7 +201,7 @@ namespace SuitProtocol::Grip
         constexpr std::array<float, 3> kHipsOutwardDir{ 0.330F, 0.484F, -0.810F };
         // Same outward direction rotated into Constellation ground space via R_stow^T
         // for the built-in stow rotation (16.745165, -150.558502, -58.589766) deg.
-        constexpr std::array<double, 3> kHelmetHipOutwardDir{ -0.18825788, 0.74890124, 0.63537855 };
+        constexpr std::array<float, 3> kHelmetHipOutwardDir{ -0.18825788F, 0.74890124F, 0.63537855F };
 
         // Orthonormal F62 palm axes (along, across, normal) in Constellation helmet space.
         constexpr std::array<std::array<std::array<double, 3>, 3>, 2> kPalmAxes{ {
@@ -261,10 +229,10 @@ namespace SuitProtocol::Grip
                     if (ParseGeometryBlock(parsed->blocks[id], parentWorld, part)) parts.push_back(std::move(part));
                     return;
                 }
-                if (type == "NiNode" || type == "BSFadeNode" || type == "BSMultiBoundNode" || type == "BSOrderedNode") {
+                if (Detail::IsNiNodeType(type)) {
                     BinaryReader node{ parsed->blocks[id] };
                     RigidTransform local{};
-                    if (!ReadAVObjectHeader(node, local)) return;
+                    if (!Detail::ReadAVObjectHeader(node, &local)) return;
                     // Clone3D attachment replaces the root node's local transform, so child
                     // geometry coordinates are always relative to the NIF root node.
                     const auto world = depth == 0 ? RigidTransform{} : Compose(parentWorld, local);
@@ -424,26 +392,56 @@ namespace SuitProtocol::Grip
             }
 
             std::size_t totalVerts = 0;
-            for (const auto& pv : partVertices) totalVerts += pv.size();
+            std::size_t nonEmptyParts = 0;
+            const std::vector<std::array<float, 3>>* singlePart = nullptr;
+            for (const auto& pv : partVertices) {
+                if (!pv.empty()) {
+                    totalVerts += pv.size();
+                    ++nonEmptyParts;
+                    singlePart = &pv;
+                }
+            }
 
-            std::vector<std::array<float, 3>> cloud;
-            cloud.reserve(totalVerts);
+            std::vector<std::array<float, 3>> ownedCloud;
+            std::span<const std::array<float, 3>> cloud;
             float minX = std::numeric_limits<float>::max(), maxX = -minX;
             float minY = minX, maxY = -minX;
             float minZ = minX, maxZ = -minX;
 
-            for (const auto& pv : partVertices) {
-                for (const auto& v : pv) {
-                    const auto p = hasFit ? ApplyTransform(fitXf, v[0], v[1], v[2]) : v;
-                    if (!IsFinite3(p)) continue;
+            bool zeroCopyOk = !hasFit && nonEmptyParts == 1 && singlePart != nullptr;
+            if (zeroCopyOk) {
+                for (const auto& p : *singlePart) {
+                    if (!IsFinite3(p)) {
+                        zeroCopyOk = false;
+                        break;
+                    }
                     minX = std::min(minX, p[0]);
                     maxX = std::max(maxX, p[0]);
                     minY = std::min(minY, p[1]);
                     maxY = std::max(maxY, p[1]);
                     minZ = std::min(minZ, p[2]);
                     maxZ = std::max(maxZ, p[2]);
-                    cloud.push_back(p);
                 }
+                if (zeroCopyOk) cloud = *singlePart;
+            }
+            if (!zeroCopyOk) {
+                minX = minY = minZ = std::numeric_limits<float>::max();
+                maxX = maxY = maxZ = -minX;
+                ownedCloud.reserve(totalVerts);
+                for (const auto& pv : partVertices) {
+                    for (const auto& v : pv) {
+                        const auto p = hasFit ? ApplyTransform(fitXf, v[0], v[1], v[2]) : v;
+                        if (!IsFinite3(p)) continue;
+                        minX = std::min(minX, p[0]);
+                        maxX = std::max(maxX, p[0]);
+                        minY = std::min(minY, p[1]);
+                        maxY = std::max(maxY, p[1]);
+                        minZ = std::min(minZ, p[2]);
+                        maxZ = std::max(maxZ, p[2]);
+                        ownedCloud.push_back(p);
+                    }
+                }
+                cloud = ownedCloud;
             }
 
             if (cloud.size() >= 64) {
@@ -533,10 +531,10 @@ namespace SuitProtocol::Grip
                             cradleZ.push_back(p[2]);
                         if (p[0] >= -0.10F && p[0] <= 0.10F && p[1] <= -0.04F)
                             backZ.push_back(p[2]);
-                        hipProj.push_back(static_cast<float>(
-                            double(p[0]) * kHelmetHipOutwardDir[0] +
-                            double(p[1]) * kHelmetHipOutwardDir[1] +
-                            double(p[2]) * kHelmetHipOutwardDir[2]));
+                        hipProj.push_back(
+                            p[0] * kHelmetHipOutwardDir[0] +
+                            p[1] * kHelmetHipOutwardDir[1] +
+                            p[2] * kHelmetHipOutwardDir[2]);
                     }
 
                     HelmetProfile profile{};
@@ -778,7 +776,7 @@ namespace SuitProtocol::Grip
         // sit higher at the front rim and stand upright instead of tucking under the forearm.
         constexpr double kDeadzoneZ = 0.0135;
         constexpr double kTargetCradleZ = 0.008;
-        constexpr double kMaxPitchRad = 22.0 * (3.14159265358979323846 / 180.0);
+        constexpr double kMaxPitchRad = 22.0 * (std::numbers::pi / 180.0);
 
         const double backZ = (profile.hasWaistBack && std::isfinite(profile.waistBackZ)) ? profile.waistBackZ : profile.waistCradleZ;
         const double slope = profile.waistCradleZ - backZ;

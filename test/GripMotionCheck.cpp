@@ -941,6 +941,17 @@ namespace
             for (size_t i = 0; i < kFirstPersonBones; ++i)
                 for (float v : mats[i])
                     if (!std::isfinite(v)) throw std::runtime_error("1P collinear arm IK produced non-finite value");
+
+            // 1P equip outside the carry window must leave slots untouched when equip offsets are inactive.
+            for (size_t i = 0; i < kFirstPersonBones; ++i) mats[i] = IdentityAt(0.0F, 0.0F, 0.0F);
+            const auto beforeEquipTail = mats;
+            // route = 42 + 70 = 112 > 106 (carry = 0), src = 88 (after Lin equip finishes any offset).
+            brimMotion->ApplyFirstPerson(70.0F / 30.0F, true, ptrs.data(), kFirstPersonBones);
+            if (!brimMotion->equipFirstPersonDeltas.empty() &&
+                brimMotion->equipFirstPersonActive.size() != brimMotion->equipFirstPersonDeltas.size())
+                throw std::runtime_error("1P equipFirstPersonActive size diverged from equipFirstPersonDeltas");
+            if (brimMotion->equipFirstPersonDeltas.empty() && mats != beforeEquipTail)
+                throw std::runtime_error("1P equip mutated slots outside carry window with no equip offsets");
         }
     }
 }

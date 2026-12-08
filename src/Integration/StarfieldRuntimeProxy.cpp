@@ -476,7 +476,8 @@ namespace SuitProtocol
             std::optional<RE::NiTransform> source;
             auto* actor = GetActor();
             const auto root = ResolveActorRoot();
-            auto* carrier = root ? root->GetObjectByName(RE::BSFixedString("R_AnimObject1")) : nullptr;
+            static const RE::BSFixedString kCarrier{ "R_AnimObject1" };
+            auto* carrier = root ? root->GetObjectByName(kCarrier) : nullptr;
             auto* target = root ? ResolveProxyTarget(root, profile.stow.node) : nullptr;
             if (actor && m_osf && m_sceneOwnership.Owns(m_osf->GetSceneForActor(actor)) &&
                 m_appearanceSceneProp && carrier && target &&

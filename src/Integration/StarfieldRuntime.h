@@ -170,6 +170,7 @@ namespace SuitProtocol
         std::int32_t StartActorScene(const char* scene, float blendIn = 0.25F, bool firstPerson = false);
         void ApplySceneHelmetAppearance(RE::Actor* actor, std::int32_t sceneHandle, bool restoreIdentity = false);
         RE::NiPointer<RE::NiAVObject> FirstPersonRoot() const;
+        RE::NiPointer<RE::NiAVObject> ActiveFirstPersonRoot(RE::Actor* player) const;
         bool IsPlayerInFirstPersonView(RE::Actor* player) const;
         bool CanStartFirstPerson(RE::Actor* player) const;
         void PlayFirstPersonAudio(bool equip);

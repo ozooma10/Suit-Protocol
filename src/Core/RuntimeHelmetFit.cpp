@@ -6,14 +6,15 @@
 #include <cmath>
 #include <cstring>
 #include <limits>
+#include <numbers>
 #include <numeric>
-#include <unordered_set>
 
 namespace SuitProtocol::Grip
 {
     namespace
     {
         using Detail::BinaryReader;
+        using Detail::IsFinite3;
         using Vec3 = std::array<double, 3>;
         using Mat3 = std::array<double, 9>;
 
@@ -41,11 +42,6 @@ namespace SuitProtocol::Grip
                     return false;
             }
             return true;
-        }
-
-        bool IsFinite3(const std::array<float, 3>& v) noexcept
-        {
-            return std::isfinite(v[0]) && std::isfinite(v[1]) && std::isfinite(v[2]);
         }
 
         bool IsFinite(const Vec3& v) noexcept
@@ -223,18 +219,17 @@ namespace SuitProtocol::Grip
             return true;
         }
 
-        // Compute optimal rigid transform mapping src[i] -> dst[i].
-        Rigid4 SolveKabsch(std::span<const std::array<float, 3>> src,
-                           std::span<const std::array<float, 3>> dst) noexcept
+        // Compute optimal rigid transform mapping getSrc(i) -> getDst(i) for i in [0, n).
+        template <class GetSrc, class GetDst>
+        Rigid4 SolveKabschImpl(std::size_t n, GetSrc&& getSrc, GetDst&& getDst) noexcept
         {
-            const std::size_t n = std::min(src.size(), dst.size());
             if (n < 3) return {};
             Vec3 sc{}, dc{};
             for (std::size_t i = 0; i < n; ++i) {
-                for (int k = 0; k < 3; ++k) {
-                    sc[k] += src[i][k];
-                    dc[k] += dst[i][k];
-                }
+                const auto& s = getSrc(i);
+                const auto& d = getDst(i);
+                sc[0] += s[0]; sc[1] += s[1]; sc[2] += s[2];
+                dc[0] += d[0]; dc[1] += d[1]; dc[2] += d[2];
             }
             const double invN = 1.0 / static_cast<double>(n);
             for (int k = 0; k < 3; ++k) {
@@ -243,8 +238,10 @@ namespace SuitProtocol::Grip
             }
             Mat3 h{};
             for (std::size_t i = 0; i < n; ++i) {
-                const double px = src[i][0] - sc[0], py = src[i][1] - sc[1], pz = src[i][2] - sc[2];
-                const double qx = dst[i][0] - dc[0], qy = dst[i][1] - dc[1], qz = dst[i][2] - dc[2];
+                const auto& s = getSrc(i);
+                const auto& d = getDst(i);
+                const double px = s[0] - sc[0], py = s[1] - sc[1], pz = s[2] - sc[2];
+                const double qx = d[0] - dc[0], qy = d[1] - dc[1], qz = d[2] - dc[2];
                 h[0] += px * qx; h[1] += px * qy; h[2] += px * qz;
                 h[3] += py * qx; h[4] += py * qy; h[5] += py * qz;
                 h[6] += pz * qx; h[7] += pz * qy; h[8] += pz * qz;
@@ -254,11 +251,19 @@ namespace SuitProtocol::Grip
             return { r, { dc[0] - rsc[0], dc[1] - rsc[1], dc[2] - rsc[2] } };
         }
 
+        // Compute optimal rigid transform mapping src[i] -> dst[i].
+        Rigid4 SolveKabsch(std::span<const std::array<float, 3>> src,
+                           std::span<const std::array<float, 3>> dst) noexcept
+        {
+            return SolveKabschImpl(std::min(src.size(), dst.size()),
+                [&](std::size_t i) -> const auto& { return src[i]; },
+                [&](std::size_t i) -> const auto& { return dst[i]; });
+        }
+
         // Compute principal axes (columns sorted by ascending eigenvalue) of a point cloud.
-        Mat3 PrincipalAxes(std::span<const std::array<float, 3>> pts, std::array<double, 3>& evalsOut) noexcept
+        Mat3 PrincipalAxes(std::span<const std::array<float, 3>> pts) noexcept
         {
             if (pts.size() < 3) {
-                evalsOut = {};
                 return { 1, 0, 0, 0, 1, 0, 0, 0, 1 };
             }
             Vec3 mean{};
@@ -284,7 +289,6 @@ namespace SuitProtocol::Grip
             std::ranges::sort(order, [&](std::size_t a, std::size_t b) { return evals[a] < evals[b]; });
             Mat3 axes{};
             for (std::size_t col = 0; col < 3; ++col) {
-                evalsOut[col] = evals[order[col]];
                 for (std::size_t row = 0; row < 3; ++row) axes[row * 3 + col] = evecs[row][order[col]];
             }
             if (Det(axes) < 0.0) {
@@ -334,10 +338,15 @@ namespace SuitProtocol::Grip
             std::vector<std::array<float, 3>> out;
             if (pts.empty() || cellSize <= 0.0F) return out;
             const float inv = 1.0F / cellSize;
-            std::unordered_set<std::uint64_t> seen;
-            seen.reserve(std::min<std::size_t>(pts.size(), 8192));
-            out.reserve(std::min<std::size_t>(pts.size(), 8192));
-            for (const auto& p : pts) {
+            struct KeyedIndex
+            {
+                std::uint64_t key;
+                std::uint32_t idx;
+            };
+            std::vector<KeyedIndex> keyed;
+            keyed.reserve(pts.size());
+            for (std::size_t i = 0; i < pts.size(); ++i) {
+                const auto& p = pts[i];
                 if (!IsFinite3(p) || std::abs(p[0]) > 500.0F || std::abs(p[1]) > 500.0F || std::abs(p[2]) > 500.0F)
                     continue;
                 const auto ix = static_cast<std::int64_t>(std::floor(p[0] * inv)) + (1LL << 20);
@@ -346,15 +355,28 @@ namespace SuitProtocol::Grip
                 const std::uint64_t key = ((static_cast<std::uint64_t>(ix) & 0x1FFFFFULL) << 42) |
                                           ((static_cast<std::uint64_t>(iy) & 0x1FFFFFULL) << 21) |
                                           (static_cast<std::uint64_t>(iz) & 0x1FFFFFULL);
-                if (seen.insert(key).second) out.push_back(p);
+                keyed.push_back({ key, static_cast<std::uint32_t>(i) });
             }
-            if (maxPoints > 0 && out.size() > maxPoints) {
-                std::vector<std::array<float, 3>> sub;
-                sub.reserve(maxPoints);
-                const double step = static_cast<double>(out.size()) / static_cast<double>(maxPoints);
-                for (std::size_t i = 0; i < maxPoints; ++i) sub.push_back(out[static_cast<std::size_t>(static_cast<double>(i) * step)]);
-                return sub;
+            if (keyed.empty()) return out;
+            std::ranges::sort(keyed, [](const KeyedIndex& a, const KeyedIndex& b) {
+                return a.key != b.key ? a.key < b.key : a.idx < b.idx;
+            });
+            std::vector<std::uint32_t> kept;
+            kept.reserve(keyed.size());
+            kept.push_back(keyed[0].idx);
+            for (std::size_t i = 1; i < keyed.size(); ++i) {
+                if (keyed[i].key != keyed[i - 1].key) kept.push_back(keyed[i].idx);
             }
+            std::ranges::sort(kept);
+            if (maxPoints > 0 && kept.size() > maxPoints) {
+                out.reserve(maxPoints);
+                const double step = static_cast<double>(kept.size()) / static_cast<double>(maxPoints);
+                for (std::size_t i = 0; i < maxPoints; ++i)
+                    out.push_back(pts[kept[static_cast<std::size_t>(static_cast<double>(i) * step)]]);
+                return out;
+            }
+            out.reserve(kept.size());
+            for (const std::uint32_t idx : kept) out.push_back(pts[idx]);
             return out;
         }
 
@@ -419,8 +441,8 @@ namespace SuitProtocol::Grip
                         const float diff2 = diff * diff;
                         const std::uint32_t nearChild = diff < 0.0F ? n.a : n.b;
                         const std::uint32_t farChild = diff < 0.0F ? n.b : n.a;
-                        if (diff2 < bestD2 && top < 63) stack[top++] = { farChild, diff2 };
-                        if (top < 63) stack[top++] = { nearChild, cur.minD2 };
+                        if (diff2 < bestD2 && top < 62) stack[top++] = { farChild, diff2 };
+                        if (top < 64) stack[top++] = { nearChild, cur.minD2 };
                     }
                 }
                 return { bestIdx, bestD2 };
@@ -492,33 +514,37 @@ namespace SuitProtocol::Grip
                                   std::span<const IcpMatch> matches,
                                   std::size_t count) noexcept
         {
-            if (count < 3) return {};
-            Vec3 sc{}, dc{};
-            for (std::size_t i = 0; i < count; ++i) {
-                const auto& s = sourceTree.Point(matches[i].srcIdx);
-                const auto& d = target[matches[i].dstIdx];
-                sc[0] += s[0]; sc[1] += s[1]; sc[2] += s[2];
-                dc[0] += d[0]; dc[1] += d[1]; dc[2] += d[2];
-            }
-            const double invN = 1.0 / static_cast<double>(count);
-            for (int k = 0; k < 3; ++k) {
-                sc[k] *= invN;
-                dc[k] *= invN;
-            }
-            Mat3 h{};
-            for (std::size_t i = 0; i < count; ++i) {
-                const auto& s = sourceTree.Point(matches[i].srcIdx);
-                const auto& d = target[matches[i].dstIdx];
-                const double px = s[0] - sc[0], py = s[1] - sc[1], pz = s[2] - sc[2];
-                const double qx = d[0] - dc[0], qy = d[1] - dc[1], qz = d[2] - dc[2];
-                h[0] += px * qx; h[1] += px * qy; h[2] += px * qz;
-                h[3] += py * qx; h[4] += py * qy; h[5] += py * qz;
-                h[6] += pz * qx; h[7] += pz * qy; h[8] += pz * qz;
-            }
-            const Mat3 r = HornRotation(h);
-            const Vec3 rsc = MatVec(r, sc);
-            return { r, { dc[0] - rsc[0], dc[1] - rsc[1], dc[2] - rsc[2] } };
+            return SolveKabschImpl(count,
+                [&](std::size_t i) -> const auto& { return sourceTree.Point(matches[i].srcIdx); },
+                [&](std::size_t i) -> const auto& { return target[matches[i].dstIdx]; });
         }
+
+        // Precomputed float inverse rigid transform q = R^T * p + (-R^T * t) for fast ICP queries.
+        struct FloatInverseRigid
+        {
+            float rt[9];
+            float negRtT[3];
+
+            explicit FloatInverseRigid(const Rigid4& xf) noexcept
+            {
+                const Vec3 nt = MatTVec(xf.r, { -xf.t[0], -xf.t[1], -xf.t[2] });
+                rt[0] = static_cast<float>(xf.r[0]); rt[1] = static_cast<float>(xf.r[3]); rt[2] = static_cast<float>(xf.r[6]);
+                rt[3] = static_cast<float>(xf.r[1]); rt[4] = static_cast<float>(xf.r[4]); rt[5] = static_cast<float>(xf.r[7]);
+                rt[6] = static_cast<float>(xf.r[2]); rt[7] = static_cast<float>(xf.r[5]); rt[8] = static_cast<float>(xf.r[8]);
+                negRtT[0] = static_cast<float>(nt[0]);
+                negRtT[1] = static_cast<float>(nt[1]);
+                negRtT[2] = static_cast<float>(nt[2]);
+            }
+
+            std::array<float, 3> Apply(const std::array<float, 3>& p) const noexcept
+            {
+                return {
+                    rt[0] * p[0] + rt[1] * p[1] + rt[2] * p[2] + negRtT[0],
+                    rt[3] * p[0] + rt[4] * p[1] + rt[5] * p[2] + negRtT[1],
+                    rt[6] * p[0] + rt[7] * p[1] + rt[8] * p[2] + negRtT[2],
+                };
+            }
+        };
 
         // Trimmed point-to-point ICP querying target points in fixed sourceTree space:
         // q = R^T * (target - t) -> nearest p in sourceTree.
@@ -537,14 +563,9 @@ namespace SuitProtocol::Grip
 
             bool converged = false;
             for (int iter = 0; iter < maxIters; ++iter) {
+                const FloatInverseRigid invXf(xf);
                 for (std::size_t i = 0; i < n; ++i) {
-                    const Vec3 shifted{
-                        target[i][0] - xf.t[0],
-                        target[i][1] - xf.t[1],
-                        target[i][2] - xf.t[2]
-                    };
-                    const Vec3 q = MatTVec(xf.r, shifted);
-                    const auto [srcIdx, d2] = sourceTree.Nearest({ static_cast<float>(q[0]), static_cast<float>(q[1]), static_cast<float>(q[2]) });
+                    const auto [srcIdx, d2] = sourceTree.Nearest(invXf.Apply(target[i]));
                     matches[i] = { d2, srcIdx, static_cast<std::uint32_t>(i) };
                 }
                 if (keepCount < n) {
@@ -567,9 +588,9 @@ namespace SuitProtocol::Grip
             double rms = std::numeric_limits<double>::max();
             if (computeFinalRms) {
                 if (!converged) {
+                    const FloatInverseRigid invXf(xf);
                     for (std::size_t i = 0; i < n; ++i) {
-                        const Vec3 q = MatTVec(xf.r, { target[i][0] - xf.t[0], target[i][1] - xf.t[1], target[i][2] - xf.t[2] });
-                        matches[i].d2 = sourceTree.Nearest({ static_cast<float>(q[0]), static_cast<float>(q[1]), static_cast<float>(q[2]) }).second;
+                        matches[i].d2 = sourceTree.Nearest(invXf.Apply(target[i])).second;
                     }
                     if (keepCount < n) {
                         std::nth_element(matches.begin(), matches.begin() + keepCount, matches.end(),
@@ -639,8 +660,7 @@ namespace SuitProtocol::Grip
             auto nodeName = [&](std::int32_t blockId) -> std::string_view {
                 if (blockId < 0 || static_cast<std::uint32_t>(blockId) >= blockCount) return {};
                 const auto type = parsed->BlockType(static_cast<std::uint32_t>(blockId));
-                if (type != "NiNode" && type != "BSFadeNode" && type != "BSMultiBoundNode" &&
-                    type != "BSOrderedNode" && type != "BSGeometry")
+                if (!Detail::IsNiNodeType(type) && type != "BSGeometry")
                     return {};
                 BinaryReader nr{ parsed->blocks[static_cast<std::uint32_t>(blockId)] };
                 const auto nameIdx = nr.Get<std::uint32_t>();
@@ -648,17 +668,14 @@ namespace SuitProtocol::Grip
             };
 
             std::vector<WornGeometryPart> parts;
+            std::vector<std::int32_t> extras;
             for (std::uint32_t id = 0; id < blockCount; ++id) {
                 if (parsed->BlockType(id) != "BSGeometry") continue;
                 BinaryReader geo{ parsed->blocks[id] };
-                (void)geo.Get<std::uint32_t>(); // name index
-                const auto extraCount = geo.Get<std::uint32_t>();
-                if (!geo.ok || extraCount > 1024) continue;
-                std::vector<std::int32_t> extras(extraCount);
-                for (std::uint32_t e = 0; e < extraCount; ++e) extras[e] = geo.Get<std::int32_t>();
-                // Skip controller (4), flags (4), T (12), R (36), S (4), collision (4),
-                // bounding sphere (16), AABB center (12) + half-extents (12).
-                if (!geo.Skip(4 + 4 + 12 + 36 + 4 + 4 + 16 + 12 + 12)) continue;
+                extras.clear();
+                if (!Detail::ReadAVObjectHeader(geo, nullptr, &extras)) continue;
+                // Skip bounding sphere (16), AABB center (12) + half-extents (12).
+                if (!geo.Skip(16 + 12 + 12)) continue;
                 const auto skinId = geo.Get<std::int32_t>();
                 (void)geo.Get<std::int32_t>();  // shader
                 (void)geo.Get<std::uint32_t>(); // geo flags
@@ -799,7 +816,7 @@ namespace SuitProtocol::Grip
             {
                 std::string wornPath;
                 Rigid4 skin;
-                std::vector<std::array<float, 3>> allVerts;
+                std::size_t totalVertCount{};
                 std::vector<std::uint8_t> rigidMask;
                 std::vector<std::array<float, 3>> rigidVerts;
             };
@@ -839,7 +856,7 @@ namespace SuitProtocol::Grip
                                 cand.rigidVerts.push_back(skinned->vertices[i]);
                         }
                         if (cand.rigidVerts.size() < 100 || !HasValid3DSpread(ComputeBounds(cand.rigidVerts))) continue;
-                        cand.allVerts = std::move(skinned->vertices);
+                        cand.totalVertCount = skinned->vertices.size();
                         cand.rigidMask = std::move(skinned->rigidMask);
                         wornCandidates.push_back(std::move(cand));
                     }
@@ -851,7 +868,7 @@ namespace SuitProtocol::Grip
             std::optional<RuntimeFitResult> bestExact;
             for (const auto& worn : wornCandidates) {
                 for (const auto& groundVerts : groundPartVertices) {
-                    if (groundVerts.empty() || groundVerts.size() != worn.allVerts.size()) continue;
+                    if (groundVerts.empty() || groundVerts.size() != worn.totalVertCount) continue;
                     std::vector<std::array<float, 3>> srcRigid;
                     srcRigid.reserve(worn.rigidVerts.size());
                     for (std::size_t i = 0; i < groundVerts.size(); ++i) {
@@ -917,8 +934,7 @@ namespace SuitProtocol::Grip
             medTree.Build(srcMed);
             fullTree.Build(groundFull);
 
-            std::array<double, 3> srcEvals{};
-            const Mat3 srcAxes = PrincipalAxes(srcCoarse, srcEvals);
+            const Mat3 srcAxes = PrincipalAxes(srcCoarse);
             const auto srcCoarseBounds = ComputeBounds(srcCoarse);
             const auto groundRevSample = StrideSample(groundFull, 2000);
 
@@ -928,7 +944,6 @@ namespace SuitProtocol::Grip
             }
 
             std::vector<IcpMatch> icpMatches;
-            constexpr double kPi = 3.14159265358979323846;
             const std::size_t maxWornChecks = std::min<std::size_t>(wornCandidates.size(), 3);
             for (std::size_t wi = 0; wi < maxWornChecks; ++wi) {
                 const auto& worn = wornCandidates[wi];
@@ -941,8 +956,7 @@ namespace SuitProtocol::Grip
                 const auto dstFine = StrideSample(wornFull, 1200);
                 if (dstCoarse.size() < 40) continue;
 
-                std::array<double, 3> dstEvals{};
-                const Mat3 dstAxes = PrincipalAxes(dstCoarse, dstEvals);
+                const Mat3 dstAxes = PrincipalAxes(dstCoarse);
                 const auto dstCoarseBounds = ComputeBounds(dstCoarse);
 
                 // Candidate starting rotations: identity, Constellation prior, PCA permutations,
@@ -969,7 +983,7 @@ namespace SuitProtocol::Grip
                     addStart(Orthonormalize(Mul(scaled, srcAxesT)));
                 }
                 for (int axis = 0; axis < 3; ++axis) {
-                    for (double angle : { 0.5 * kPi, -0.5 * kPi, kPi }) {
+                    for (double angle : { 0.5 * std::numbers::pi, -0.5 * std::numbers::pi, std::numbers::pi }) {
                         addStart(Orthonormalize(Mul(constPrior, AxisRotation(axis, angle))));
                     }
                 }

@@ -47,6 +47,45 @@ namespace SuitProtocol
         constexpr char kFirstPersonEquipSound[] = "event:QSTMQ10108LinPutOnHelmetOneshot";
         constexpr char kFirstPersonRemoveSound[] = "Sound/OSF/SuitProtocol/helmet_unequip_foley_1p.wav";
 
+        const RE::BSFixedString& CarrierNodeName()
+        {
+            static const RE::BSFixedString kCarrier{ "R_AnimObject1" };
+            return kCarrier;
+        }
+
+        float SmoothStep(float x) noexcept
+        {
+            const float u = std::clamp(x, 0.0F, 1.0F);
+            return u * u * (3.0F - 2.0F * u);
+        }
+
+        RE::NiPointer<RE::NiAVObject> FindSceneProp(const RE::NiPointer<RE::NiAVObject>& root, bool* ambiguous = nullptr)
+        {
+            if (ambiguous) *ambiguous = false;
+            auto* carrier = root ? root->GetObjectByName(CarrierNodeName()) : nullptr;
+            if (!carrier) return {};
+            std::vector<RE::NiPointer<RE::NiAVObject>> objects;
+            Util::CollectObjects(carrier, objects);
+            RE::NiPointer<RE::NiAVObject> prop;
+            for (const auto& object : objects) {
+                if (std::string_view{ object->name.c_str() ? object->name.c_str() : "" } != "OSF_SceneProp") continue;
+                if (prop) {
+                    if (ambiguous) *ambiguous = true;
+                    return {};
+                }
+                prop = object;
+            }
+            return prop;
+        }
+
+        void CollectGeometryObjects(RE::NiAVObject* prop, std::vector<RE::NiPointer<RE::NiAVObject>>& out)
+        {
+            out.clear();
+            if (!prop) return;
+            Util::CollectObjects(prop, out);
+            std::erase_if(out, [](const auto& object) { return !object || !object->GetAsBSGeometry(); });
+        }
+
         bool Seated(RE::Actor* player)
         {
             static const auto* check = RE::Script::LocateScriptCommand("GetSitting");
@@ -396,26 +435,29 @@ namespace SuitProtocol
         return player ? player->Get3D(true) : RE::NiPointer<RE::NiAVObject>{};
     }
 
-    bool StarfieldRuntime::IsPlayerInFirstPersonView(RE::Actor* player) const
+    RE::NiPointer<RE::NiAVObject> StarfieldRuntime::ActiveFirstPersonRoot(RE::Actor* player) const
     {
-        if (m_actor || !player) return false;
+        if (m_actor || !player) return {};
         auto* camera = RE::PlayerCamera::GetSingleton();
-        if (!camera || !camera->IsInFirstPerson()) return false;
+        if (!camera || !camera->IsInFirstPerson()) return {};
         static const RE::BSFixedString kFirstPersonVar{ "bIsFirstPerson" };
         bool inView = false;
-        if (!player->GetGraphVariableImplBool(kFirstPersonVar, inView) || !inView) return false;
-        const auto root = FirstPersonRoot();
-        if (!root) return false;
-        if (m_firstPersonPropRoot && root.get() != m_firstPersonPropRoot.get()) return false;
-        return true;
+        if (!player->GetGraphVariableImplBool(kFirstPersonVar, inView) || !inView) return {};
+        auto root = FirstPersonRoot();
+        if (!root || (m_firstPersonPropRoot && root.get() != m_firstPersonPropRoot.get())) return {};
+        return root;
+    }
+
+    bool StarfieldRuntime::IsPlayerInFirstPersonView(RE::Actor* player) const
+    {
+        return ActiveFirstPersonRoot(player) != nullptr;
     }
 
     bool StarfieldRuntime::CanStartFirstPerson(RE::Actor* player) const
     {
-        if (!IsPlayerInFirstPersonView(player) || Seated(player)) return false;
-        const auto root = FirstPersonRoot();
-        static const RE::BSFixedString kCarrier{ "R_AnimObject1" };
-        auto* carrier = root ? root->GetObjectByName(kCarrier) : nullptr;
+        const auto root = ActiveFirstPersonRoot(player);
+        if (!root || Seated(player)) return false;
+        auto* carrier = root->GetObjectByName(CarrierNodeName());
         return carrier && carrier->GetAsNiNode() != nullptr;
     }
 
@@ -443,22 +485,13 @@ namespace SuitProtocol
         if (EngineMutationBlocked()) return;
         if (!m_firstPersonProp) {
             const auto root = FirstPersonRoot();
-            auto* carrier = root ? root->GetObjectByName(RE::BSFixedString("R_AnimObject1")) : nullptr;
-            if (carrier) {
-                std::vector<RE::NiPointer<RE::NiAVObject>> objects;
-                Util::CollectObjects(carrier, objects);
-                for (const auto& object : objects) {
-                    if (std::string_view{ object->name.c_str() ? object->name.c_str() : "" } == "OSF_SceneProp") {
-                        m_firstPersonProp = object;
-                        m_firstPersonPropRoot = root;
-                        break;
-                    }
-                }
-            }
-            if (m_firstPersonProp) {
-                m_firstPersonPropObjects.clear();
-                Util::CollectObjects(m_firstPersonProp.get(), m_firstPersonPropObjects);
-                std::erase_if(m_firstPersonPropObjects, [](const auto& object) { return !object || !object->GetAsBSGeometry(); });
+            bool ambiguous = false;
+            if (auto prop = FindSceneProp(root, &ambiguous)) {
+                m_firstPersonProp = std::move(prop);
+                m_firstPersonPropRoot = root;
+                CollectGeometryObjects(m_firstPersonProp.get(), m_firstPersonPropObjects);
+            } else if (ambiguous) {
+                REX::WARN("[FirstPerson] ambiguous scene props; skipping fade");
             }
         }
         if (!m_firstPersonProp || m_firstPersonPropObjects.empty()) return;
@@ -513,8 +546,7 @@ namespace SuitProtocol
                 m_firstPersonFadeMode = FirstPersonFadeMode::None;
                 return;
             }
-            const float u = std::clamp(elapsed / kFirstPersonFadeSeconds, 0.0F, 1.0F);
-            const float opacity = u * u * (3.0F - 2.0F * u);
+            const float opacity = SmoothStep(elapsed / kFirstPersonFadeSeconds);
             const auto applied = m_firstPersonFade.Apply(m_firstPersonPropObjects, opacity);
             if (applied < m_firstPersonPropObjects.size()) {
                 if (!m_firstPersonScaleGuarded) {
@@ -533,8 +565,7 @@ namespace SuitProtocol
             return;
         }
 
-        const float remaining = std::clamp(1.0F - elapsed / kFirstPersonFadeSeconds, 0.0F, 1.0F);
-        const float opacity = remaining * remaining * (3.0F - 2.0F * remaining);
+        const float opacity = SmoothStep(1.0F - elapsed / kFirstPersonFadeSeconds);
         m_firstPersonFade.Apply(m_firstPersonPropObjects, opacity);
     }
 
@@ -640,16 +671,9 @@ namespace SuitProtocol
         const bool firstPerson = !m_actor && m_activeFirstPersonScene;
         const auto* fit = ResolveEquippedModelFit();
         const auto root = firstPerson ? FirstPersonRoot() : ResolveActorRoot();
-        auto* carrier = root ? root->GetObjectByName(RE::BSFixedString("R_AnimObject1")) : nullptr;
-        std::vector<RE::NiPointer<RE::NiAVObject>> objects;
-        if (!carrier) return;
-        Util::CollectObjects(carrier, objects);
-        RE::NiPointer<RE::NiAVObject> prop;
-        for (const auto& object : objects) {
-            if (std::string_view{ object->name.c_str() ? object->name.c_str() : "" } != "OSF_SceneProp") continue;
-            if (prop) { REX::WARN("[HelmetAppearance] ambiguous scene props; skipping"); return; }
-            prop = object;
-        }
+        bool ambiguous = false;
+        auto prop = FindSceneProp(root, &ambiguous);
+        if (ambiguous) { REX::WARN("[HelmetAppearance] ambiguous scene props; skipping"); return; }
         if (!prop) return;
         // Material swaps mutate the clone once; a reattach only needs the fit.
         // Always apply material swaps to non-disabled helmets even when no model fit is installed.
@@ -679,9 +703,7 @@ namespace SuitProtocol
         if (firstPerson) {
             m_firstPersonProp = prop;
             m_firstPersonPropRoot = root;
-            m_firstPersonPropObjects.clear();
-            Util::CollectObjects(prop.get(), m_firstPersonPropObjects);
-            std::erase_if(m_firstPersonPropObjects, [](const auto& object) { return !object || !object->GetAsBSGeometry(); });
+            CollectGeometryObjects(prop.get(), m_firstPersonPropObjects);
         }
     }
 

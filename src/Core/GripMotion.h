@@ -70,6 +70,7 @@ namespace SuitProtocol::Grip
         std::vector<std::array<std::array<double, 4>, kShellBone>> removeFirstPersonDeltas;
         std::vector<std::array<std::array<double, 4>, kArmBones>> visorReachFirstPersonDeltas;
         std::vector<std::array<std::array<double, 4>, kArmBones>> equipFirstPersonDeltas;
+        std::vector<std::uint8_t> equipFirstPersonActive;
         void Apply(float seconds, float* const* slots, unsigned count) const noexcept;
         void ApplyEquip(EquipClip clip, float seconds, float* const* slots, unsigned count) const noexcept;
         void ApplyFirstPerson(float seconds, bool equip, float* const* slots, unsigned count) const noexcept;

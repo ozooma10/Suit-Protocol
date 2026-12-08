@@ -97,6 +97,33 @@ namespace SuitProtocol::Grip::Detail
         }
     }
 
+    bool ReadAVObjectHeader(BinaryReader& in,
+                            NifRigidTransform* outTransform,
+                            std::vector<std::int32_t>* outExtras)
+    {
+        (void)in.Get<std::uint32_t>(); // name index
+        const auto extraCount = in.Get<std::uint32_t>();
+        if (!in.ok || extraCount > 1024) return false;
+        if (outExtras) {
+            outExtras->resize(extraCount);
+            for (std::uint32_t i = 0; i < extraCount; ++i) (*outExtras)[i] = in.Get<std::int32_t>();
+            if (!in.ok) return false;
+        } else if (!in.Skip(std::size_t(extraCount) * 4)) {
+            return false;
+        }
+        if (outTransform) {
+            (void)in.Get<std::int32_t>();  // controller
+            (void)in.Get<std::uint32_t>(); // flags
+            for (float& v : outTransform->t) v = in.Get<float>();
+            for (float& v : outTransform->r) v = in.Get<float>();
+            outTransform->s = in.Get<float>();
+            (void)in.Get<std::int32_t>(); // collision
+            return in.ok && IsValidTransform(*outTransform) && outTransform->s <= 100.0F;
+        }
+        // Skip controller (4), flags (4), T (12), R (36), S (4), collision (4).
+        return in.Skip(4 + 4 + 12 + 36 + 4 + 4);
+    }
+
     void ReadLod0ExternalMesh(BinaryReader& in, std::uint32_t& outVertices, std::string& outMeshPath)
     {
         if (in.rest.empty()) return;

@@ -399,15 +399,22 @@ namespace SuitProtocol::Grip
                                              const std::array<Pose, 2>& crownPose,
                                              const std::array<double, 2>& crownLateralDelta,
                                              bool wideBrim = false,
-                                             std::vector<std::array<std::array<double, 4>, kArmBones>>* equipDeltasOut = nullptr)
+                                             std::vector<std::array<std::array<double, 4>, kArmBones>>* equipDeltasOut = nullptr,
+                                             std::vector<std::uint8_t>* equipActiveOut = nullptr)
         {
             const auto& refFrames = ref.frames[static_cast<size_t>(family)];
             std::vector<Pose> out(ref.boneCount);
             std::vector<EquipFrame> result;
             result.reserve(refFrames.size());
+            const bool collectEquipDeltas = equipDeltasOut != nullptr && curves != nullptr;
+            bool anyEquipDelta = false;
             if (equipDeltasOut) {
                 equipDeltasOut->clear();
-                equipDeltasOut->reserve(refFrames.size());
+                if (collectEquipDeltas) equipDeltasOut->reserve(refFrames.size());
+            }
+            if (equipActiveOut) {
+                equipActiveOut->clear();
+                if (collectEquipDeltas) equipActiveOut->reserve(refFrames.size());
             }
             for (const auto& w : refFrames) {
                 const auto f = static_cast<double>(result.size());
@@ -460,11 +467,14 @@ namespace SuitProtocol::Grip
                         frame.arms[joint++] = { q.w, q.x, q.y, q.z };
                         parent = pose;
                     }
-                    if (equipDeltasOut) {
+                    if (collectEquipDeltas) {
                         auto& deltaRow = s == 0 ? equipDeltasOut->emplace_back() : equipDeltasOut->back();
+                        if (equipActiveOut && s == 0) equipActiveOut->push_back(0);
                         if (!hasOffset) {
                             for (size_t k = 0; k < 3; ++k) deltaRow[i + k] = { 1.0, 0.0, 0.0, 0.0 };
                         } else {
+                            anyEquipDelta = true;
+                            if (equipActiveOut) equipActiveOut->back() = 1;
                             // First-person playback performs its own crown-carry IK, so keep
                             // equipFirstPersonDeltas offset-only (ramping smoothly by 1 - carry).
                             std::array<Pose, 3> offsetPoses{ out[idx.biceps], out[idx.forearm], out[idx.wrist] };
@@ -493,6 +503,10 @@ namespace SuitProtocol::Grip
                 const auto c = out[ref.sideIdx[1].wrist].Inverse() * w[ref.carrierIdx];
                 const auto cq = Normalized(c.q);
                 frame.carrier = { { cq.w, cq.x, cq.y, cq.z }, { c.p.x, c.p.y, c.p.z } };
+            }
+            if (collectEquipDeltas && !anyEquipDelta) {
+                equipDeltasOut->clear();
+                if (equipActiveOut) equipActiveOut->clear();
             }
             return result;
         }
@@ -708,7 +722,8 @@ namespace SuitProtocol::Grip
                     const auto* curves = preset.equipOffsets[famIdx] ? &*preset.equipOffsets[famIdx] : nullptr;
                     motion->equip[famIdx] = PrepareEquip(
                         family, curves, lib.equipRef, crownPose, crownLateralDelta, edit.wideBrim,
-                        family == EquipClip::Lin ? &motion->equipFirstPersonDeltas : nullptr);
+                        family == EquipClip::Lin ? &motion->equipFirstPersonDeltas : nullptr,
+                        family == EquipClip::Lin ? &motion->equipFirstPersonActive : nullptr);
                 }
             }
             return motion;
@@ -868,7 +883,12 @@ namespace SuitProtocol::Grip
             ? carryL
             : Smooth((route - 59.0) / 4.0) * Smooth((135.0 - route) / 15.0);
 
-        const bool hasEquipDeltas = equipClip && !equipFirstPersonDeltas.empty() && src <= double(equipFirstPersonDeltas.size() - 1);
+        bool hasEquipDeltas = equipClip && !equipFirstPersonDeltas.empty() && src <= double(equipFirstPersonDeltas.size() - 1);
+        if (hasEquipDeltas && equipFirstPersonActive.size() == equipFirstPersonDeltas.size()) {
+            const size_t i = static_cast<size_t>(src);
+            const size_t j = std::min(i + 1, equipFirstPersonActive.size() - 1);
+            hasEquipDeltas = (equipFirstPersonActive[i] | equipFirstPersonActive[j]) != 0;
+        }
         const bool hasRemoveDeltas = !equipClip && src >= kGripFirstFrame && src <= kGripLastFrame &&
                                      removeFirstPersonDeltas.size() == kGripFrames;
         const bool hasVisorDeltas = !equipClip && src >= kFirstPersonRouteOffset && src < kGripFirstFrame &&
@@ -889,11 +909,15 @@ namespace SuitProtocol::Grip
         std::array<Q, kFingerBones> fingerQ{};
         if (touchFingers) {
             for (size_t j = 0; j < kFingerBones; ++j) {
+                const double fingerCarry = j < kFingerBones / 2 ? carryL : carryR;
+                if (fingerCarry >= 1.0 - 1.e-6) {
+                    fingerQ[j] = RawQ(crownFingers[j]);
+                    continue;
+                }
                 if (!ReadRotation(slots[2 + kArmBones + j], fingerQ[j])) return;
                 if (hasRemoveDeltas) {
                     fingerQ[j] = Normalized(fingerQ[j] * SampleDelta(removeFirstPersonDeltas, src - kGripFirstFrame, kArmBones + j));
                 }
-                const double fingerCarry = j < kFingerBones / 2 ? carryL : carryR;
                 if (fingerCarry > 0.0) fingerQ[j] = MixRotation(fingerQ[j], RawQ(crownFingers[j]), fingerCarry);
             }
         }

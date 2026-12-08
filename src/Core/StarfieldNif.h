@@ -1,5 +1,7 @@
 #pragma once
 
+#include <array>
+#include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <optional>
@@ -11,6 +13,31 @@
 namespace SuitProtocol::Grip::Detail
 {
     using ByteView = std::span<const std::uint8_t>;
+
+    inline bool IsFinite3(const std::array<float, 3>& v) noexcept
+    {
+        return std::isfinite(v[0]) && std::isfinite(v[1]) && std::isfinite(v[2]);
+    }
+
+    inline bool IsNiNodeType(std::string_view type) noexcept
+    {
+        return type == "NiNode" || type == "BSFadeNode" || type == "BSMultiBoundNode" || type == "BSOrderedNode";
+    }
+
+    struct NifRigidTransform
+    {
+        std::array<float, 9> r{ 1, 0, 0, 0, 1, 0, 0, 0, 1 };
+        std::array<float, 3> t{};
+        float s{ 1.0F };
+    };
+
+    inline bool IsValidTransform(const NifRigidTransform& xf) noexcept
+    {
+        if (!IsFinite3(xf.t) || !std::isfinite(xf.s) || xf.s <= 0.0F || xf.s > 1000.0F) return false;
+        for (float v : xf.r)
+            if (!std::isfinite(v)) return false;
+        return true;
+    }
 
     struct BinaryReader
     {
@@ -87,6 +114,13 @@ namespace SuitProtocol::Grip::Detail
 
     // Parse Starfield NIF container (v20.2.0.7, bsVersion 170..180) into block slices.
     std::optional<NifContainer> ParseNifContainer(ByteView nif, bool readStrings, bool readRoots) noexcept;
+
+    // Parse the common NiAVObject header (name, extraData refs, controller, flags, T/R/S, collision).
+    // When outExtras is non-null, captures extraData block references; when outTransform is non-null,
+    // reads and validates the local rigid transform (otherwise skips those bytes).
+    bool ReadAVObjectHeader(BinaryReader& in,
+                            NifRigidTransform* outTransform,
+                            std::vector<std::int32_t>* outExtras = nullptr);
 
     // Parse the optional LOD0 external .mesh reference at the tail of a BSGeometry block.
     void ReadLod0ExternalMesh(BinaryReader& in, std::uint32_t& outVertices, std::string& outMeshPath);
