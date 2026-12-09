@@ -110,6 +110,8 @@ namespace SuitProtocol::Grip::Detail
         std::uint32_t weightsPerVertex{};
         float scale{};
         BinaryReader afterVerts;
+        ByteView rawIndices{};
+        std::uint32_t indexCount{};
     };
 
     std::string NormalizeMeshResource(std::string_view raw);

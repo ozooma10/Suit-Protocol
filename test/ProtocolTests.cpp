@@ -4813,6 +4813,178 @@ namespace
         CHECK(std::abs(pendulum.OutTiltRad() - layout.emptyRestOutRad) < 2.0F * kDeg);
         CHECK(std::abs(pendulum.TanSwayRad()) < 2.0F * kDeg);
     }
+
+    TEST(TestMeasureSuitHipProfileRayProbeIgnoresPouchesAndHandlesSlimWaists)
+    {
+        auto pushU8 = [](std::vector<std::uint8_t>& b, std::uint8_t v) { b.push_back(v); };
+        auto pushU16 = [](std::vector<std::uint8_t>& b, std::uint16_t v) {
+            const auto off = b.size(); b.resize(off + 2); std::memcpy(b.data() + off, &v, 2);
+        };
+        auto pushI16 = [](std::vector<std::uint8_t>& b, std::int16_t v) {
+            const auto off = b.size(); b.resize(off + 2); std::memcpy(b.data() + off, &v, 2);
+        };
+        auto pushU32 = [](std::vector<std::uint8_t>& b, std::uint32_t v) {
+            const auto off = b.size(); b.resize(off + 4); std::memcpy(b.data() + off, &v, 4);
+        };
+        auto pushI32 = [](std::vector<std::uint8_t>& b, std::int32_t v) {
+            const auto off = b.size(); b.resize(off + 4); std::memcpy(b.data() + off, &v, 4);
+        };
+        auto pushF32 = [](std::vector<std::uint8_t>& b, float v) {
+            const auto off = b.size(); b.resize(off + 4); std::memcpy(b.data() + off, &v, 4);
+        };
+        auto pushStr32 = [&](std::vector<std::uint8_t>& b, std::string_view s) {
+            pushU32(b, static_cast<std::uint32_t>(s.size()));
+            b.insert(b.end(), s.begin(), s.end());
+        };
+
+        auto buildSyntheticSuit = [&](float beltR, float hipR, float upperPouchR, float sidePouchR) {
+            // Build triangle mesh in actor-rel-hips space, stored in C_Hips local via kHipsFromActor
+            // (so skinning with C_Hips bind + identity boneData recovers exact actor-rel-hips coords).
+            std::vector<std::array<float, 3>> verts;
+            std::vector<std::array<std::uint16_t, 3>> tris;
+
+            auto addArcBand = [&](float zBot, float zTop, float r, float azStartDeg, float azEndDeg, int segs) {
+                const std::uint16_t base = static_cast<std::uint16_t>(verts.size());
+                for (int i = 0; i <= segs; ++i) {
+                    const float a = (azStartDeg + (azEndDeg - azStartDeg) * (float(i) / float(segs))) * (3.14159265F / 180.0F);
+                    const float x = r * std::cos(a);
+                    const float y = r * std::sin(a);
+                    // Convert actor-rel-hips -> C_Hips local: (-z, -y, -x).
+                    verts.push_back({ -zBot, -y, -x });
+                    verts.push_back({ -zTop, -y, -x });
+                }
+                for (int i = 0; i < segs; ++i) {
+                    const std::uint16_t b0 = static_cast<std::uint16_t>(base + i * 2);
+                    tris.push_back({ b0, static_cast<std::uint16_t>(b0 + 2), static_cast<std::uint16_t>(b0 + 1) });
+                    tris.push_back({ static_cast<std::uint16_t>(b0 + 1), static_cast<std::uint16_t>(b0 + 2), static_cast<std::uint16_t>(b0 + 3) });
+                }
+            };
+
+            // Lower/upper hip shell [-250..+0] mm, waist belt [+0..+48] mm, plus overhanging upper lumbar pouch
+            // [+46..+80] mm and adjacent rear pouch at az [-72..-63] deg that would poison wide vertex bands.
+            addArcBand(-0.250F, -0.005F, hipR, -75.0F, -35.0F, 16);
+            addArcBand(-0.005F, 0.048F, beltR, -75.0F, -35.0F, 16);
+            if (upperPouchR > 0.0F) addArcBand(0.046F, 0.080F, upperPouchR, -72.0F, -40.0F, 16);
+            if (sidePouchR > 0.0F) addArcBand(0.010F, 0.055F, sidePouchR, -72.0F, -63.0F, 8);
+
+            // Serialize Starfield .mesh v2
+            std::vector<std::uint8_t> mesh;
+            pushU32(mesh, 2U);
+            pushU32(mesh, static_cast<std::uint32_t>(tris.size() * 3));
+            for (const auto& t : tris) { pushU16(mesh, t[0]); pushU16(mesh, t[1]); pushU16(mesh, t[2]); }
+            const float maxBorder = 0.5F;
+            pushF32(mesh, maxBorder);
+            pushU32(mesh, 1U); // weightsPerVertex
+            pushU32(mesh, static_cast<std::uint32_t>(verts.size()));
+            for (const auto& v : verts) {
+                for (float c : v) {
+                    pushI16(mesh, static_cast<std::int16_t>(std::lround(std::clamp(c / maxBorder, -1.0F, 1.0F) * 32767.0F)));
+                }
+            }
+            for (int attr = 0; attr < 5; ++attr) pushU32(mesh, 0U);
+            pushU32(mesh, static_cast<std::uint32_t>(verts.size()));
+            for (std::size_t i = 0; i < verts.size(); ++i) { pushU16(mesh, 0U); pushU16(mesh, 65535U); }
+
+            // Serialize minimal Starfield .nif container with 4 blocks:
+            //   0: NiNode ("C_Hips")
+            //   1: BSGeometry (refs skin 2, external mesh "geometries/test/suit.mesh")
+            //   2: BSSkin::Instance (refs boneData 3, bone [0])
+            //   3: BSSkin::BoneData (1 identity bone)
+            std::vector<std::uint8_t> b0;
+            pushU32(b0, 0U); // nameIdx "C_Hips"
+
+            std::vector<std::uint8_t> b1;
+            pushU32(b1, 1U); // nameIdx "SuitGeo"
+            pushU32(b1, 0U); // extraCount
+            for (int i = 0; i < 4 + 4 + 12 + 36 + 4 + 4 + 16 + 12 + 12; ++i) pushU8(b1, 0U);
+            pushI32(b1, 2);  // skinId
+            pushI32(b1, -1); // shader
+            pushU32(b1, 0U); // geo flags
+            pushU8(b1, 1U);  // hasMesh
+            pushU32(b1, static_cast<std::uint32_t>(tris.size() * 3));
+            pushU32(b1, static_cast<std::uint32_t>(verts.size()));
+            pushU32(b1, 0x40U); // external mesh flag
+            pushStr32(b1, "test/suit.mesh");
+
+            std::vector<std::uint8_t> b2;
+            pushI32(b2, 0); // skeleton root
+            pushI32(b2, 3); // boneDataId
+            pushU32(b2, 1U); // numBones
+            pushI32(b2, 0); // boneRef -> block 0 ("C_Hips")
+
+            std::vector<std::uint8_t> b3;
+            pushU32(b3, 1U); // bdCount
+            for (int i = 0; i < 4; ++i) pushF32(b3, 0.0F); // bounding sphere
+            constexpr std::array<float, 9> kEye{ 1, 0, 0, 0, 1, 0, 0, 0, 1 };
+            for (float v : kEye) pushF32(b3, v);
+            for (int i = 0; i < 3; ++i) pushF32(b3, 0.0F);
+            pushF32(b3, 1.0F); // scale
+
+            std::vector<std::uint8_t> nif;
+            constexpr std::string_view kMagic = "Gamebryo File Format, Version 20.2.0.7\n";
+            nif.insert(nif.end(), kMagic.begin(), kMagic.end());
+            pushU32(nif, 0x14020007U);
+            pushU8(nif, 1U);
+            pushU32(nif, 12U);
+            pushU32(nif, 4U);   // blockCount
+            pushU32(nif, 172U); // bsVer
+            pushU8(nif, 0U);    // author
+            pushU32(nif, 0U);   // unknown
+            pushU8(nif, 0U);    // process
+            pushU8(nif, 0U);    // export
+            pushU16(nif, 4U);   // typeCount
+            pushStr32(nif, "NiNode");
+            pushStr32(nif, "BSGeometry");
+            pushStr32(nif, "BSSkin::Instance");
+            pushStr32(nif, "BSSkin::BoneData");
+            for (std::uint16_t tid : std::array<std::uint16_t, 4>{ 0, 1, 2, 3 }) pushU16(nif, tid);
+            pushU32(nif, static_cast<std::uint32_t>(b0.size()));
+            pushU32(nif, static_cast<std::uint32_t>(b1.size()));
+            pushU32(nif, static_cast<std::uint32_t>(b2.size()));
+            pushU32(nif, static_cast<std::uint32_t>(b3.size()));
+            pushU32(nif, 2U);  // stringCount
+            pushU32(nif, 16U); // maxStringLength
+            pushStr32(nif, "C_Hips");
+            pushStr32(nif, "SuitGeo");
+            pushU32(nif, 0U); // groupCount
+            for (const auto* blk : { &b0, &b1, &b2, &b3 }) nif.insert(nif.end(), blk->begin(), blk->end());
+            return std::pair{ std::move(nif), std::move(mesh) };
+        };
+
+        // 1. Armada-like suit: 141 mm waist with a 196 mm upper lumbar pouch & 240 mm rear pouch.
+        // Ray-probing the BeltClip footprint must measure 141 mm (zero floating!) while still detecting 175 mm hip below.
+        {
+            const auto [nif, mesh] = buildSyntheticSuit(0.141F, 0.175F, 0.196F, 0.240F);
+            const std::array<std::string, 1> nifs{ "clothes/test_armada.nif" };
+            const auto prof = MeasureSuitHipProfile(nifs, [&](const std::string& p) -> std::vector<std::uint8_t> {
+                if (p == "meshes/clothes/test_armada.nif") return nif;
+                if (p == "geometries/test/suit.mesh") return mesh;
+                return {};
+            });
+            CHECK(prof.measured);
+            CHECK(std::abs(prof.beltRadius - 0.141F) < 0.003F);
+            CHECK(std::abs(prof.upperHipRadius - 0.175F) < 0.004F);
+            CHECK(std::abs(prof.lowerHipRadius - 0.175F) < 0.004F);
+        }
+
+        // 2. Slim Starborn-like waist (105 mm) + thin morph must not clamp outward to 115 mm.
+        {
+            const auto [nif, mesh] = buildSyntheticSuit(0.105F, 0.165F, 0.0F, 0.0F);
+            const std::array<std::string, 1> nifs{ "clothes/test_starborn.nif" };
+            const auto base = MeasureSuitHipProfile(nifs, [&](const std::string& p) -> std::vector<std::uint8_t> {
+                if (p == "meshes/clothes/test_starborn.nif") return nif;
+                if (p == "geometries/test/suit.mesh") return mesh;
+                return {};
+            });
+            CHECK(base.measured);
+            CHECK(std::abs(base.beltRadius - 0.105F) < 0.003F);
+            const auto slim = ApplyBodyMorphToSuitProfile(base, { .thin = 1.0F });
+            CHECK(slim.beltRadius < 0.102F && slim.beltRadius > 0.095F);
+            const auto layout = SolveBeltTetherLayout(slim, nullptr);
+            const float anchorR = std::hypot(layout.anchorInHips.translation[2], layout.anchorInHips.translation[1]);
+            CHECK(std::abs(anchorR - (slim.beltRadius - 0.006F)) < 1e-4F);
+        }
+    }
 }
 
 int main()

@@ -150,7 +150,9 @@ namespace SuitProtocol::Grip::Detail
         const auto numIndices = in.Get<std::uint32_t>();
         if (!in.ok || (version != 1U && version != 2U)) return std::nullopt;
         const auto indexBytes = std::uint64_t(numIndices) * 2ULL;
-        if (indexBytes > in.rest.size() || !in.Skip(static_cast<std::size_t>(indexBytes))) return std::nullopt;
+        if (indexBytes > in.rest.size()) return std::nullopt;
+        const auto rawIndices = in.Take(static_cast<std::size_t>(indexBytes));
+        if (!in.ok) return std::nullopt;
 
         const auto maxBorder = in.Get<float>();
         const auto weightsPerVertex = in.Get<std::uint32_t>();
@@ -162,7 +164,7 @@ namespace SuitProtocol::Grip::Detail
         if (vertBytes > in.rest.size()) return std::nullopt;
 
         const auto rawVerts = in.Take(static_cast<std::size_t>(vertBytes));
-        return QuantizedMeshHeader{ rawVerts, numVerts, weightsPerVertex, maxBorder / 32767.0F, in };
+        return QuantizedMeshHeader{ rawVerts, numVerts, weightsPerVertex, maxBorder / 32767.0F, in, rawIndices, numIndices };
     }
 
     bool MeshHasSkinWeights(ByteView mesh) noexcept

@@ -46,12 +46,12 @@ namespace SuitProtocol
 
         // Verified Starfield human skeleton.nif bind transforms relative to C_Hips
         // in actor-root coordinates (+X right, +Y forward, +Z up).
-        constexpr std::array<BindBoneRelHips, 8> kHipRegionBindBones{ {
+        constexpr std::array<BindBoneRelHips, 13> kHipRegionBindBones{ {
             { "C_Hips",
               { 0.0F, 0.0F, -1.0F, 0.0F, -1.0F, 0.0F, -1.0F, 0.0F, 0.0F },
               { 0.0F, 0.0F, 0.0F } },
             { "C_Spine",
-              { 0.0F, 0.0F, -1.0F, 0.065006F, 0.997885F, 0.0F, 0.997885F, -0.065006F, 0.0F },
+              { 0.0F, 0.0F, -1.0F, 0.065005F, 0.997885F, 0.0F, 0.997885F, -0.065005F, 0.0F },
               { 0.0F, 0.0F, 0.006000F } },
             { "C_Spine1",
               { 0.0F, 0.0F, -1.0F, -0.044693F, 0.999001F, 0.0F, 0.999001F, 0.044693F, 0.0F },
@@ -59,12 +59,27 @@ namespace SuitProtocol
             { "C_Spine2",
               { 0.0F, 0.0F, -1.0F, -0.024779F, 0.999693F, 0.0F, 0.999693F, 0.024779F, 0.0F },
               { 0.0F, 0.000673F, 0.117750F } },
+            { "C_Chest",
+              { 0.0F, 0.0F, -1.0F, -0.084785F, 0.996399F, 0.0F, 0.996399F, 0.084785F, 0.0F },
+              { 0.0F, -0.000760F, 0.175550F } },
             { "R_Thigh",
-              { 0.072199F, 0.178424F, 0.981301F, -0.096918F, 0.980468F, -0.171142F, -0.992670F, -0.082749F, 0.088081F },
+              { 0.072199F, 0.178425F, 0.981301F, -0.096918F, 0.980468F, -0.171142F, -0.992670F, -0.082749F, 0.088081F },
               { 0.115602F, 0.0F, -0.114007F } },
             { "L_Thigh",
-              { -0.072197F, 0.178495F, -0.981288F, -0.096917F, 0.980456F, -0.171213F, -0.992670F, 0.082743F, 0.088085F },
+              { -0.072197F, 0.178495F, -0.981288F, -0.096917F, -0.980456F, -0.171213F, -0.992670F, 0.082743F, 0.088086F },
               { -0.115603F, 0.0F, -0.114007F } },
+            { "R_Thigh_Twist",
+              { 0.072199F, 0.178425F, 0.981301F, -0.096918F, 0.980468F, -0.171142F, -0.992670F, -0.082749F, 0.088082F },
+              { 0.117587F, -0.002664F, -0.141296F } },
+            { "R_Thigh_Twist1",
+              { 0.072200F, 0.178425F, 0.981301F, -0.096918F, 0.980468F, -0.171142F, -0.992670F, -0.082749F, 0.088082F },
+              { 0.130926F, -0.020570F, -0.324691F } },
+            { "L_Thigh_Twist",
+              { -0.072197F, 0.178495F, -0.981288F, -0.096917F, -0.980456F, -0.171213F, -0.992670F, 0.082742F, 0.088085F },
+              { -0.117586F, -0.002664F, -0.141296F } },
+            { "L_Thigh_Twist1",
+              { -0.072197F, 0.178495F, -0.981288F, -0.096917F, -0.980456F, -0.171213F, -0.992670F, 0.082743F, 0.088085F },
+              { -0.130925F, -0.020570F, -0.324692F } },
             { "R_Butt",
               { 0.118273F, 0.014715F, 0.992872F, -0.152714F, 0.988264F, 0.003545F, -0.981168F, -0.152045F, 0.119132F },
               { 0.079759F, -0.123064F, -0.087914F } },
@@ -167,6 +182,39 @@ namespace SuitProtocol
         {
             return std::isfinite(v[0]) && std::isfinite(v[1]) && std::isfinite(v[2]);
         }
+
+        // Horizontal outward Möller-Trumbore ray-triangle hit from (0, 0, zOrigin) along (dx, dy, 0).
+        // Returns hit radius in [0.075, 0.360] m, or 0.0F on miss.
+        float HorizontalRayTriangleHit(const std::array<float, 3>& v0,
+                                       const std::array<float, 3>& v1,
+                                       const std::array<float, 3>& v2,
+                                       float zOrigin,
+                                       float dx,
+                                       float dy) noexcept
+        {
+            const float e1x = v1[0] - v0[0], e1y = v1[1] - v0[1], e1z = v1[2] - v0[2];
+            const float e2x = v2[0] - v0[0], e2y = v2[1] - v0[1], e2z = v2[2] - v0[2];
+            // h = dir x e2 with dir = (dx, dy, 0).
+            const float hx = dy * e2z;
+            const float hy = -dx * e2z;
+            const float hz = dx * e2y - dy * e2x;
+            const float det = e1x * hx + e1y * hy + e1z * hz;
+            if (std::abs(det) < 1e-8F) return 0.0F;
+            const float invDet = 1.0F / det;
+
+            const float sx = -v0[0], sy = -v0[1], sz = zOrigin - v0[2];
+            const float u = (sx * hx + sy * hy + sz * hz) * invDet;
+            if (u < -1e-4F || u > 1.0001F) return 0.0F;
+
+            const float qx = sy * e1z - sz * e1y;
+            const float qy = sz * e1x - sx * e1z;
+            const float qz = sx * e1y - sy * e1x;
+            const float v = (dx * qx + dy * qy) * invDet;
+            if (v < -1e-4F || u + v > 1.0001F) return 0.0F;
+
+            const float t = (e2x * qx + e2y * qy + e2z * qz) * invDet;
+            return (std::isfinite(t) && t >= 0.075F && t <= 0.360F) ? t : 0.0F;
+        }
     } // namespace
 
     SuitHipProfile MeasureSuitHipProfile(std::span<const std::string> wornSuitNifs,
@@ -178,11 +226,52 @@ namespace SuitProtocol
         constexpr float kAzCenterRad = kBeltAzDeg * kDegToRad;
         const float uOutX = std::cos(kAzCenterRad);
         const float uOutY = std::sin(kAzCenterRad);
-        const float kCosHalfWedge = std::cos(12.0F * kDegToRad);
+        const float kCosNarrowWedge = std::cos(8.0F * kDegToRad);
+        const float kCosHipWedge = std::cos(12.0F * kDegToRad);
 
-        std::vector<float> beltR;
-        std::vector<float> upperHipR;
-        std::vector<float> lowerHipR;
+        // Probe the true skinned triangle surface with horizontal outward rays across:
+        //   [0..11]  Belt anchor footprint (4 heights in [+24..+38] mm x 3 azimuths [-59..-51] deg)
+        //   [12..23] Upper hip clearance   (4 heights in [-115..-25] mm x 3 azimuths [-63..-47] deg)
+        //   [24..32] Lower hip clearance   (3 heights in [-235..-155] mm x 3 azimuths [-63..-47] deg)
+        // Raycasting the exact BeltClip footprint prevents protruding lumbar pouches above Z=+48 mm
+        // or hip armor skirts below Z=+15 mm from floating the carabiner out into mid-air.
+        struct ProbeRay
+        {
+            float z;
+            float dx;
+            float dy;
+        };
+        constexpr std::size_t kBeltRayCount = 12;
+        constexpr std::size_t kUpperHipRayCount = 12;
+        constexpr std::size_t kLowerHipRayCount = 9;
+        constexpr std::size_t kTotalRays = kBeltRayCount + kUpperHipRayCount + kLowerHipRayCount;
+        std::array<ProbeRay, kTotalRays> rays{};
+        std::size_t rIdx = 0;
+        for (float z : { 0.024F, 0.030F, 0.034F, 0.038F }) {
+            for (float azDeg : { -59.0F, -55.0F, -51.0F }) {
+                const float a = azDeg * kDegToRad;
+                rays[rIdx++] = { z, std::cos(a), std::sin(a) };
+            }
+        }
+        for (float z : { -0.025F, -0.055F, -0.085F, -0.115F }) {
+            for (float azDeg : { -63.0F, -55.0F, -47.0F }) {
+                const float a = azDeg * kDegToRad;
+                rays[rIdx++] = { z, std::cos(a), std::sin(a) };
+            }
+        }
+        for (float z : { -0.155F, -0.195F, -0.235F }) {
+            for (float azDeg : { -63.0F, -55.0F, -47.0F }) {
+                const float a = azDeg * kDegToRad;
+                rays[rIdx++] = { z, std::cos(a), std::sin(a) };
+            }
+        }
+        std::array<float, kTotalRays> maxRayHit{};
+
+        std::vector<float> beltFallbackR;
+        std::vector<float> upperHipFallbackR;
+        std::vector<float> lowerHipFallbackR;
+        std::vector<std::array<float, 3>> skinnedPos;
+        std::vector<std::uint8_t> vertValid;
         std::uint32_t remainingVerts = Grip::Detail::kMaxFitVertices;
 
         for (const auto& nifRel : wornSuitNifs) {
@@ -248,6 +337,9 @@ namespace SuitProtocol
                 const auto* wPtr = rawWeights.data();
                 const float scale = header->scale;
 
+                skinnedPos.resize(header->count);
+                vertValid.assign(header->count, 0U);
+
                 for (std::uint32_t i = 0; i < header->count; ++i) {
                     std::int16_t xyz[3]{};
                     std::memcpy(xyz, vPtr + static_cast<std::size_t>(i) * 6, 6);
@@ -283,32 +375,86 @@ namespace SuitProtocol
                     ay *= invW;
                     az *= invW;
                     if (!std::isfinite(ax) || !std::isfinite(ay) || !std::isfinite(az)) continue;
-                    if (az < -0.270F || az > 0.075F) continue;
 
+                    skinnedPos[i] = { ax, ay, az };
+                    vertValid[i] = 1U;
+
+                    if (az < -0.270F || az > 0.044F) continue;
                     const float rad = std::hypot(ax, ay);
                     if (rad < 0.06F || rad > 0.45F) continue;
                     const float dot = (ax * uOutX + ay * uOutY) / rad;
-                    if (dot < kCosHalfWedge) continue;
+                    if (az >= 0.020F) {
+                        if (dot >= kCosNarrowWedge) beltFallbackR.push_back(rad);
+                    } else if (dot >= kCosHipWedge) {
+                        if (az >= -0.140F && az < -0.005F) upperHipFallbackR.push_back(rad);
+                        else if (az < -0.140F) lowerHipFallbackR.push_back(rad);
+                    }
+                }
 
-                    if (az >= -0.005F) beltR.push_back(rad);
-                    else if (az >= -0.140F) upperHipR.push_back(rad);
-                    else lowerHipR.push_back(rad);
+                // Cast horizontal outward rays against all valid hip/waist triangles in this part.
+                const std::uint32_t triCount = header->indexCount / 3U;
+                const auto* idxPtr = header->rawIndices.data();
+                for (std::uint32_t t = 0; t < triCount; ++t) {
+                    std::uint16_t tri[3]{};
+                    std::memcpy(tri, idxPtr + static_cast<std::size_t>(t) * 6, 6);
+                    if (tri[0] >= header->count || tri[1] >= header->count || tri[2] >= header->count) continue;
+                    if (!vertValid[tri[0]] || !vertValid[tri[1]] || !vertValid[tri[2]]) continue;
+
+                    const auto& v0 = skinnedPos[tri[0]];
+                    const auto& v1 = skinnedPos[tri[1]];
+                    const auto& v2 = skinnedPos[tri[2]];
+                    const float zMin = std::min({ v0[2], v1[2], v2[2] });
+                    const float zMax = std::max({ v0[2], v1[2], v2[2] });
+                    if (zMax < -0.240F || zMin > 0.042F) continue;
+                    const float xMax = std::max({ v0[0], v1[0], v2[0] });
+                    const float yMin = std::min({ v0[1], v1[1], v2[1] });
+                    if (xMax < 0.02F || yMin > 0.02F) continue;
+
+                    for (std::size_t ri = 0; ri < kTotalRays; ++ri) {
+                        const auto& ray = rays[ri];
+                        if (ray.z < zMin || ray.z > zMax) continue;
+                        const float hit = HorizontalRayTriangleHit(v0, v1, v2, ray.z, ray.dx, ray.dy);
+                        if (hit > maxRayHit[ri]) maxRayHit[ri] = hit;
+                    }
                 }
             }
         }
 
-        if (beltR.size() >= 12) {
-            result.beltRadius = std::clamp(Percentile(beltR, 0.95), 0.115F, 0.285F);
+        auto collectHits = [&](std::size_t begin, std::size_t count) {
+            std::vector<float> hits;
+            hits.reserve(count);
+            for (std::size_t i = begin; i < begin + count; ++i) {
+                if (maxRayHit[i] > 0.0F) hits.push_back(maxRayHit[i]);
+            }
+            return hits;
+        };
+
+        auto beltHits = collectHits(0, kBeltRayCount);
+        if (beltHits.size() >= 4) {
+            result.beltRadius = std::clamp(Percentile(beltHits, 0.50), 0.085F, 0.285F);
+            result.measured = true;
+        } else if (beltFallbackR.size() >= 6) {
+            result.beltRadius = std::clamp(Percentile(beltFallbackR, 0.50), 0.085F, 0.285F);
             result.measured = true;
         }
-        if (upperHipR.size() >= 12) {
-            result.upperHipRadius = std::clamp(Percentile(upperHipR, 0.96), 0.115F, 0.300F);
+
+        auto upperHits = collectHits(kBeltRayCount, kUpperHipRayCount);
+        if (upperHits.size() >= 4) {
+            result.upperHipRadius = std::clamp(Percentile(upperHits, 0.90), 0.085F, 0.300F);
+            result.measured = true;
+        } else if (upperHipFallbackR.size() >= 12) {
+            result.upperHipRadius = std::clamp(Percentile(upperHipFallbackR, 0.96), 0.085F, 0.300F);
             result.measured = true;
         } else if (result.measured) {
             result.upperHipRadius = result.beltRadius;
         }
-        if (lowerHipR.size() >= 12) {
-            result.lowerHipRadius = std::clamp(Percentile(lowerHipR, 0.96), 0.110F, 0.300F);
+
+        auto lowerHits = collectHits(kBeltRayCount + kUpperHipRayCount, kLowerHipRayCount);
+        if (lowerHits.size() >= 3) {
+            result.lowerHipRadius = std::clamp(Percentile(lowerHits, 0.90), 0.085F, 0.300F);
+            result.measured = true;
+        } else if (lowerHipFallbackR.size() >= 12) {
+            result.lowerHipRadius = std::clamp(Percentile(lowerHipFallbackR, 0.96), 0.085F, 0.300F);
             result.measured = true;
         } else if (result.measured) {
             result.lowerHipRadius = result.upperHipRadius * 0.95F;
@@ -323,9 +469,9 @@ namespace SuitProtocol
         const float muscular = std::isfinite(morph.muscular) ? std::clamp(morph.muscular, 0.0F, 1.0F) : 0.0F;
         const float heavy = std::isfinite(morph.heavy) ? std::clamp(morph.heavy, 0.0F, 1.0F) : 0.0F;
         const float extra = std::clamp(0.018F * heavy + 0.008F * muscular - 0.006F * thin, -0.006F, 0.022F);
-        out.beltRadius = std::clamp(base.beltRadius + extra, 0.115F, 0.300F);
-        out.upperHipRadius = std::clamp(base.upperHipRadius + extra, 0.115F, 0.315F);
-        out.lowerHipRadius = std::clamp(base.lowerHipRadius + extra, 0.110F, 0.315F);
+        out.beltRadius = std::clamp(base.beltRadius + extra, 0.085F, 0.300F);
+        out.upperHipRadius = std::clamp(base.upperHipRadius + extra, 0.085F, 0.315F);
+        out.lowerHipRadius = std::clamp(base.lowerHipRadius + extra, 0.085F, 0.315F);
         return out;
     }
 
@@ -346,7 +492,7 @@ namespace SuitProtocol
             uOut[1], uTan[1], uUp[1],
             uOut[2], uTan[2], uUp[2],
         };
-        const float rBelt = std::clamp(suit.beltRadius, 0.115F, 0.300F);
+        const float rBelt = std::clamp(suit.beltRadius, 0.085F, 0.300F);
         const std::array<float, 3> tAnchorInActor{
             (rBelt - kBeltEmbed) * uOut[0],
             (rBelt - kBeltEmbed) * uOut[1],
@@ -362,7 +508,7 @@ namespace SuitProtocol
         // under gravity; armored/wasp-waisted suits drape gently outward across the hip bulge.
         const float maxHipR = std::max(suit.upperHipRadius, suit.lowerHipRadius);
         const float hipBulge = std::max(0.0F, maxHipR - rBelt);
-        const float pivotStandoff = std::clamp(hipBulge * 0.30F, 0.0F, 0.010F);
+        const float pivotStandoff = std::clamp(hipBulge * 0.15F, 0.0F, 0.004F);
         layout.pivotOriginInAnchor = {
             kBasePivotOrigin[0] + pivotStandoff,
             kBasePivotOrigin[1],
@@ -385,7 +531,7 @@ namespace SuitProtocol
         const float baseStrapDeg = std::isfinite(tuning.restStrapDeg) ? std::clamp(tuning.restStrapDeg, 4.0F, 28.0F) : 11.0F;
         const float bulgeAngle = std::atan2(hipBulge * 0.85F + static_cast<float>(helmetExtra) * 0.50F, 0.145F);
         layout.emptyRestOutRad = 5.0F * kDegToRad;
-        layout.loadedRestOutRad = std::clamp(baseStrapDeg * kDegToRad + bulgeAngle, 4.0F * kDegToRad, 34.0F * kDegToRad);
+        layout.loadedRestOutRad = std::clamp(baseStrapDeg * kDegToRad + bulgeAngle, 4.0F * kDegToRad, 44.0F * kDegToRad);
 
         // Candidate B (Chin-Collar) helmet transform inside TetherPivot local space:
         // In TetherPivot local space: +X = tetherOut, +Y = tetherTan, -Z = tetherDown.
