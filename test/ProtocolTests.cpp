@@ -4792,9 +4792,15 @@ namespace
         for (int i = 0; i < 100; ++i) {
             pendulum.Step(1.0F / 60.0F, kUpright, { 0.0F, 0.0F, 1.0F }, layout.loadedRestOutRad, true);
             minOutSeen = std::min(minOutSeen, pendulum.Pose().helmOutRad);
-            if (i == 6) {
-                CHECK(pendulum.Pose().strapTanRad < 32.0F * kDeg && pendulum.Pose().strapTanRad > 12.0F * kDeg);
-                CHECK(pendulum.Pose().helmOutRad < 62.0F * kDeg && pendulum.Pose().helmOutRad > 30.0F * kDeg);
+            if (i == 5) {
+                // Crisp 1g gravity acceleration: mid-fall at 0.10 s without slow-motion float.
+                CHECK(pendulum.Pose().strapTanRad < 26.0F * kDeg && pendulum.Pose().strapTanRad > 8.0F * kDeg);
+                CHECK(pendulum.Pose().helmOutRad < 50.0F * kDeg && pendulum.Pose().helmOutRad > 18.0F * kDeg);
+            }
+            if (i == 42) {
+                // Settled crisply within 0.70 s (no slow-creep tail).
+                CHECK(std::abs(pendulum.Pose().helmOutRad) < 5.0F * kDeg);
+                CHECK(std::abs(pendulum.Pose().strapTanRad) < 5.0F * kDeg);
             }
         }
         CHECK(minOutSeen >= -8.0F * kDeg);

@@ -202,6 +202,7 @@ namespace SuitProtocol
         float m_releaseDropOutMax{};
         float m_releaseDropTanMax{};
         float m_releaseDropTwistMax{};
+        float m_releaseDropTimer{};
         bool m_hasPrevPos{};
         bool m_hasPrevYaw{};
     };

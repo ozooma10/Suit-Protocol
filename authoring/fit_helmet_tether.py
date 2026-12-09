@@ -224,12 +224,13 @@ def step_2link_pendulum(
     v_so, v_st, v_ho, v_ht, v_htw = v_rad_s
     substeps = max(1, int(round(dt_total / (1.0 / 120.0))))
     dt = dt_total / substeps
-    w1, z1 = 6.8, 0.58
-    w2, z2 = 6.0, 0.56
-    w_tw, z_tw = 5.8, 0.60
+    w1, z1 = 9.6, 0.44
+    w2 = 8.6
+    w_tw, z_tw = 8.8, 0.45
     min_so = loaded_rest_out
     min_ho = -math.radians(5.25)
     for _ in range(substeps):
+        z2 = 0.22 if (ho > 0.05 and v_ho < 0.0) else 0.54
         dd_so = -(w1 * w1) * (so - loaded_rest_out) - (2.0 * z1 * w1) * v_so
         dd_st = -(w1 * w1) * st - (2.0 * z1 * w1) * v_st
         dd_ho = -(w2 * w2) * ho - (2.0 * z2 * w2) * v_ho
@@ -244,7 +245,7 @@ def step_2link_pendulum(
             if v_so < 0.0: v_so = 0.0
         if ho < min_ho:
             ho = min_ho
-            if v_ho < 0.0: v_ho = -v_ho * 0.18
+            if v_ho < 0.0: v_ho = -v_ho * 0.26
     return (so, st, ho, ht, htw), (v_so, v_st, v_ho, v_ht, v_htw)
 
 
