@@ -62,10 +62,24 @@ namespace SuitProtocol
     // Adjust a base suit profile for NPC body morph weights (thin/muscular/heavy).
     SuitHipProfile ApplyBodyMorphToSuitProfile(const SuitHipProfile& base, const BodyMorphWeights& morph) noexcept;
 
+    // Tunable physics and hang parameters (supports live Numpad tweaking without restarting).
+    struct TetherTuning
+    {
+        float motionGain{ 1.60F };   // [0.20 .. 4.00] inertial, turn, and centrifugal drive scale
+        float damping{ 0.42F };      // [0.15 .. 1.00] Link 2 damping ratio (Link 1 = +0.12, twist = +0.08)
+        float stiffness{ 5.20F };    // [2.50 .. 10.0] Link 2 natural freq omega (Link 1 = *1.45)
+        float maxSwingDeg{ 18.0F };  // [4.0  .. 36.0] max swing envelope (deg)
+        float thighPush{ 0.34F };    // [0.00 .. 0.70] right-thigh stride clearance scale
+        float filterMs{ 55.0F };     // [20.0 .. 140.0] fast velocity smoothing window (ms)
+        float restDroopDeg{ 58.0F }; // [30.0 .. 72.0] world-relative crown droop below horizontal (deg)
+        float restStrapDeg{ 11.0F }; // [4.0  .. 28.0] base loaded strap outward tilt (deg)
+    };
+
     // Solve Candidate B belt-carabiner anchor, pivot standoff, taut gravity rest tilt,
     // and crown-down chin-collar hang placement for any spacesuit + helmet combination.
     BeltTetherLayout SolveBeltTetherLayout(const SuitHipProfile& suit,
-                                           const Grip::HelmetProfile* helmetProfile) noexcept;
+                                           const Grip::HelmetProfile* helmetProfile,
+                                           const TetherTuning& tuning = {}) noexcept;
 
     // Compose two rigid ModelPlacements: out = a * b.
     ModelPlacement ComposePlacement(const ModelPlacement& a, const ModelPlacement& b) noexcept;
@@ -94,13 +108,14 @@ namespace SuitProtocol
     {
     public:
         void Reset(float restOutRad) noexcept;
-        void KickReleaseImpulse() noexcept;
+        void KickReleaseImpulse(const TetherTuning& tuning = {}) noexcept;
         void Step(float dt,
                   const std::array<float, 9>& anchorWorldRotation,
                   const std::array<float, 3>& pivotWorldPos,
                   float minOutRad,
                   bool loaded,
-                  float thighRearward = 0.0F) noexcept;
+                  float thighRearward = 0.0F,
+                  const TetherTuning& tuning = {}) noexcept;
 
         [[nodiscard]] TetherPose Pose() const noexcept { return m_pose; }
         [[nodiscard]] float OutTiltRad() const noexcept { return m_pose.strapOutRad; }
