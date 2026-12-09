@@ -121,7 +121,13 @@ try {
         'Sound\OSF\SuitProtocol\helmet_unequip_foley.wav',
         'Sound\OSF\SuitProtocol\helmet_unequip_foley_1p.wav',
         'Sound\OSF\SuitProtocol\helmet_unstow_foley.wav',
-        'Sound\OSF\SuitProtocol\helmet_stow_foley.wav'
+        'Sound\OSF\SuitProtocol\helmet_stow_foley.wav',
+        'Meshes\SuitProtocol\helmet_carabiner.nif',
+        'Geometries\33468bbc0f10be9d1e5e\6bb8fc3412df8834c080.mesh',
+        'Geometries\50007efc15291cdbdfa1\a55c11c40394356642ff.mesh',
+        'Geometries\6ff4e6daf67b0416760b\f04ffaf006099642e355.mesh',
+        'Geometries\96dcfaa835acf6d9aff1\ef572a6d44e016f55ec0.mesh',
+        'Geometries\a1e55c221c7573163eb8\620284d64a5ef4c6d7fa.mesh'
     )
 
     Step 'Staging the release allowlist'
