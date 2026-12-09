@@ -3,7 +3,7 @@
 Reads the immutable pre-tether base handling tracks from Git (commit 45584df,
 verified before any carabiner clicks were added) so running this script is strictly
 idempotent and never double-layers. Retimes the quiet handling/contact bed cleanly
-to the 40-frame (1.333 s @ 30 fps) two-handed upperBody clips (stow latch at F28,
+to the 34-frame (1.133 s @ 30 fps) single-arc upperBody clips (stow latch at F23,
 unstow unclip at F15). Output remains dry, mono, 48 kHz 16-bit PCM.
 """
 from __future__ import annotations
@@ -26,8 +26,8 @@ BASE_HASHES = {
     "helmet_stow_foley.wav": None,
     "helmet_unstow_foley.wav": None,
 }
-TARGET_FRAMES = 40
-TARGET_SAMPLES = int(round((TARGET_FRAMES / 30.0) * RATE))  # 64000 samples (1.3333 s)
+TARGET_FRAMES = 34
+TARGET_SAMPLES = int(round((TARGET_FRAMES / 30.0) * RATE))  # 54400 samples (1.1333 s)
 
 
 def _read_wav_bytes(raw: bytes) -> tuple[np.ndarray, int]:
@@ -163,42 +163,42 @@ def synth_carabiner_unstow(n_samples: int, contact_frame: int = 15, sr: int = RA
 
 
 def _retime_base(base: np.ndarray, is_stow: bool, sr: int = RATE) -> np.ndarray:
-    """Retime 0.833 s (25-frame) pre-tether base handling audio cleanly to 1.333 s (40 frames).
+    """Retime 0.833 s (25-frame) pre-tether base handling audio cleanly to 1.133 s (34 frames).
 
     Base tracks have clean silence in [0.30, 0.40] s separating the early cloth rustle
     ([0.04, 0.30] s) from the hip contact thump ([0.40, 0.76] s).
-    - Stow: keep early rustle (F01..F09), add a gentle -3 dB flip rustle across F10..F18,
-      and shift the contact thump by +12 frames (+0.400 s) so its peak aligns with F28!
-    - Unstow: keep [0.00, 0.76] s intact (approach + F15 contact), and add a gentle -3 dB
-      flip handling rustle across F22..F29.
+    - Stow: keep early rustle (F01..F09), add a gentle -4 dB sweep rustle across F09..F16,
+      and shift the contact thump by +7 frames (+0.233 s) so its peak aligns with F23!
+    - Unstow: keep [0.00, 0.76] s intact (approach + F15 contact), and add a gentle -4 dB
+      scoop handling rustle across F20..F27.
     """
     out = np.zeros(TARGET_SAMPLES, dtype=np.float64)
-    rustle = base[int(0.04 * sr):int(0.30 * sr)].copy()
+    rustle = base[int(0.04 * sr):int(0.28 * sr)].copy()
     fade = min(int(0.015 * sr), len(rustle) // 4)
     if fade > 0:
         rustle[:fade] *= np.linspace(0.0, 1.0, fade)
         rustle[-fade:] *= np.linspace(1.0, 0.0, fade)
 
     if is_stow:
-        # Early rustle (F01..F09)
-        c0 = min(int(0.35 * sr), len(base))
+        c0 = min(int(0.32 * sr), len(base))
         out[:c0] += base[:c0]
-        # Subtle two-handed flip rustle (0.36..0.62 s = F11..F19)
-        i_flip = int(0.36 * sr)
-        out[i_flip:i_flip + len(rustle)] += rustle * (10.0 ** (-3.0 / 20.0))
-        # Contact thump shifted +12 frames (+0.400 s): 0.40..0.76 s -> 0.80..1.16 s (peak @ 0.947 s = F28.4)
+        i_sweep = int(0.30 * sr)
+        out[i_sweep:i_sweep + len(rustle)] += rustle * (10.0 ** (-4.0 / 20.0))
+        # Contact thump shifted +7 frames (+0.233 s): 0.40..0.76 s -> 0.63..0.99 s (peak @ 0.780 s = F23.4)
         s_start = int(0.38 * sr)
         s_end = min(int(0.78 * sr), len(base))
-        dst = s_start + int(round((12.0 / 30.0) * sr))
+        dst = s_start + int(round((7.0 / 30.0) * sr))
         seg = base[s_start:s_end]
-        out[dst:dst + len(seg)] += seg
+        count = min(len(seg), TARGET_SAMPLES - dst)
+        if count > 0:
+            out[dst:dst + count] += seg[:count]
     else:
-        # Keep approach + F15 contact intact
         c0 = min(len(base), TARGET_SAMPLES)
         out[:c0] += base[:c0]
-        # Subtle two-handed upright-flip rustle (0.72..0.98 s = F22..F29)
-        i_flip = int(0.72 * sr)
-        out[i_flip:i_flip + len(rustle)] += rustle * (10.0 ** (-3.0 / 20.0))
+        i_scoop = int(0.68 * sr)
+        count = min(len(rustle), TARGET_SAMPLES - i_scoop)
+        if count > 0:
+            out[i_scoop:i_scoop + count] += rustle[:count] * (10.0 ** (-4.0 / 20.0))
     return out
 
 
@@ -212,7 +212,7 @@ def main() -> None:
     out.mkdir(parents=True, exist_ok=True)
 
     specs = [
-        ("helmet_stow_foley.wav", "helmet_held_to_stow", 28, True, synth_carabiner_stow),
+        ("helmet_stow_foley.wav", "helmet_held_to_stow", 23, True, synth_carabiner_stow),
         ("helmet_unstow_foley.wav", "helmet_stow_to_held", 15, False, synth_carabiner_unstow),
     ]
     report = {}

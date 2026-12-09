@@ -339,7 +339,7 @@
           "prop": "helmet"
         },
         {
-          "atFrame": 29,
+          "atFrame": 24,
           "type": "osf.prop.destroy",
           "prop": "helmet"
         }
@@ -354,7 +354,7 @@
           "id": "suitprotocol.hold.exit"
         },
         {
-          "atFrame": 28,
+          "atFrame": 23,
           "id": "suitprotocol.stow.handoff"
         }
       ],
@@ -501,7 +501,7 @@
           "prop": "helmet"
         },
         {
-          "atFrame": 29,
+          "atFrame": 24,
           "type": "osf.prop.destroy",
           "prop": "helmet"
         }
@@ -516,7 +516,7 @@
           "id": "suitprotocol.hold.exit"
         },
         {
-          "atFrame": 28,
+          "atFrame": 23,
           "id": "suitprotocol.stow.handoff"
         }
       ],
@@ -604,7 +604,7 @@
           "prop": "helmet"
         },
         {
-          "atFrame": 29,
+          "atFrame": 24,
           "type": "osf.prop.destroy",
           "prop": "helmet"
         }
@@ -619,7 +619,7 @@
           "id": "suitprotocol.hold.exit"
         },
         {
-          "atFrame": 28,
+          "atFrame": 23,
           "id": "suitprotocol.stow.handoff"
         }
       ],
@@ -750,7 +750,7 @@
           "prop": "helmet"
         },
         {
-          "atFrame": 29,
+          "atFrame": 24,
           "type": "osf.prop.destroy",
           "prop": "helmet"
         }
@@ -765,7 +765,7 @@
           "id": "suitprotocol.hold.exit"
         },
         {
-          "atFrame": 28,
+          "atFrame": 23,
           "id": "suitprotocol.stow.handoff"
         }
       ],
@@ -1086,7 +1086,7 @@
           "prop": "helmet"
         },
         {
-          "atFrame": 29,
+          "atFrame": 24,
           "type": "osf.prop.destroy",
           "prop": "helmet"
         }
@@ -1101,7 +1101,7 @@
           "id": "suitprotocol.hold.exit"
         },
         {
-          "atFrame": 28,
+          "atFrame": 23,
           "id": "suitprotocol.stow.handoff"
         }
       ],
@@ -1248,7 +1248,7 @@
           "prop": "helmet"
         },
         {
-          "atFrame": 29,
+          "atFrame": 24,
           "type": "osf.prop.destroy",
           "prop": "helmet"
         }
@@ -1263,7 +1263,7 @@
           "id": "suitprotocol.hold.exit"
         },
         {
-          "atFrame": 28,
+          "atFrame": 23,
           "id": "suitprotocol.stow.handoff"
         }
       ],
