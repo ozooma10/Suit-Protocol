@@ -30,12 +30,12 @@ input/camera and use in-place playback at 1.0x speed.
 | head_to_held F0 | Start full-timeline foley; hand contact at F55, release at F63 |
 | head_to_held F63 | Attach hand prop, hide worn helmet, commit unsealed |
 | hold F0 | Attach/reuse prop; hold.enter marks direct-to-head reversal window |
-| held_to_stow F0 | Start stow foley; internal contact peak at F16 |
+| held_to_stow F0 | Start stow foley; internal carabiner latch peak at F28 |
 | held_to_stow F0 | hold.exit closes that reversal window |
-| held_to_stow F16 | stow.handoff starts profile overlap and settle |
-| held_to_stow F17 | Destroy hand prop |
+| held_to_stow F28 | stow.handoff starts profile overlap and carabiner handoff |
+| held_to_stow F29 | Destroy hand prop |
 | stow_to_held F15 | Attach hand prop, stow.suspend hides hip clone |
-| stow_to_held F0 | Start pickup foley; internal contact peak at F15 |
+| stow_to_held F0 | Start pickup foley; internal carabiner unclip peak at F15 |
 | held_to_head F0-12 | Hold Lin's first pose while OSF blends from the live pickup/held pose |
 | held_to_head F15 | Start Lin's actor-positioned helmet-equip event |
 | held_to_head F71 | Reveal worn helmet and commit sealed; recording contact peak lands here |
@@ -73,9 +73,10 @@ to follow the shell without changing bone lengths or the source hand grips;
 carrier, fingers, head/body, duration, pickup, hold, and stow remain intact.
 See `docs/archive/HELMET_CLEARANCE.md` for derivation, numeric checks, and visual limits.
 
-Head-contact clips use `upperBody`; other clips use `rightArm`. Animation's old
-`contactPose` override is gone; this candidate plays the authored upper-body pose
-during head contact. Do not restore unsupported fields to the JSON.
+Head-contact and two-handed belt-carabiner stow/unstow clips use `upperBody`;
+`helmet_hold.af` uses `rightArm`. Animation's old `contactPose` override is gone;
+this candidate plays the authored upper-body pose during head contact and
+two-handed hip stow/unstow. Do not restore unsupported fields to the JSON.
 
 Scalp hair uses render opacity around helmet contact. The 2026-10-20 decision
 retires the Hat/HideEar compression experiment. No temporary scalp culling or

@@ -1,9 +1,10 @@
 """Layer physically modeled EVA carabiner gate click foley onto stow/unstow WAVs.
 
-Reads the immutable pre-tether base handling tracks from Git (commit HEAD at
-authoring time, verified by SHA-256) so running this script is strictly
-idempotent and never double-layers. Output remains dry, mono, 48 kHz 16-bit PCM
-matching Suit Protocol's 25-frame (0.833 s) emitter audio contract.
+Reads the immutable pre-tether base handling tracks from Git (commit 45584df,
+verified before any carabiner clicks were added) so running this script is strictly
+idempotent and never double-layers. Retimes the quiet handling/contact bed cleanly
+to the 40-frame (1.333 s @ 30 fps) two-handed upperBody clips (stow latch at F28,
+unstow unclip at F15). Output remains dry, mono, 48 kHz 16-bit PCM.
 """
 from __future__ import annotations
 
@@ -20,11 +21,13 @@ import numpy as np
 from af_motion import ROOT, frame_count
 from build_removal_foley import RATE, write_wav
 
-BASE_COMMIT = "HEAD"
+BASE_COMMIT = "45584df"
 BASE_HASHES = {
     "helmet_stow_foley.wav": None,
     "helmet_unstow_foley.wav": None,
 }
+TARGET_FRAMES = 40
+TARGET_SAMPLES = int(round((TARGET_FRAMES / 30.0) * RATE))  # 64000 samples (1.3333 s)
 
 
 def _read_wav_bytes(raw: bytes) -> tuple[np.ndarray, int]:
@@ -159,6 +162,46 @@ def synth_carabiner_unstow(n_samples: int, contact_frame: int = 15, sr: int = RA
     return layer
 
 
+def _retime_base(base: np.ndarray, is_stow: bool, sr: int = RATE) -> np.ndarray:
+    """Retime 0.833 s (25-frame) pre-tether base handling audio cleanly to 1.333 s (40 frames).
+
+    Base tracks have clean silence in [0.30, 0.40] s separating the early cloth rustle
+    ([0.04, 0.30] s) from the hip contact thump ([0.40, 0.76] s).
+    - Stow: keep early rustle (F01..F09), add a gentle -3 dB flip rustle across F10..F18,
+      and shift the contact thump by +12 frames (+0.400 s) so its peak aligns with F28!
+    - Unstow: keep [0.00, 0.76] s intact (approach + F15 contact), and add a gentle -3 dB
+      flip handling rustle across F22..F29.
+    """
+    out = np.zeros(TARGET_SAMPLES, dtype=np.float64)
+    rustle = base[int(0.04 * sr):int(0.30 * sr)].copy()
+    fade = min(int(0.015 * sr), len(rustle) // 4)
+    if fade > 0:
+        rustle[:fade] *= np.linspace(0.0, 1.0, fade)
+        rustle[-fade:] *= np.linspace(1.0, 0.0, fade)
+
+    if is_stow:
+        # Early rustle (F01..F09)
+        c0 = min(int(0.35 * sr), len(base))
+        out[:c0] += base[:c0]
+        # Subtle two-handed flip rustle (0.36..0.62 s = F11..F19)
+        i_flip = int(0.36 * sr)
+        out[i_flip:i_flip + len(rustle)] += rustle * (10.0 ** (-3.0 / 20.0))
+        # Contact thump shifted +12 frames (+0.400 s): 0.40..0.76 s -> 0.80..1.16 s (peak @ 0.947 s = F28.4)
+        s_start = int(0.38 * sr)
+        s_end = min(int(0.78 * sr), len(base))
+        dst = s_start + int(round((12.0 / 30.0) * sr))
+        seg = base[s_start:s_end]
+        out[dst:dst + len(seg)] += seg
+    else:
+        # Keep approach + F15 contact intact
+        c0 = min(len(base), TARGET_SAMPLES)
+        out[:c0] += base[:c0]
+        # Subtle two-handed upright-flip rustle (0.72..0.98 s = F22..F29)
+        i_flip = int(0.72 * sr)
+        out[i_flip:i_flip + len(rustle)] += rustle * (10.0 ** (-3.0 / 20.0))
+    return out
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, default=ROOT / "build/helmet-tether-audio")
@@ -169,22 +212,24 @@ def main() -> None:
     out.mkdir(parents=True, exist_ok=True)
 
     specs = [
-        ("helmet_stow_foley.wav", "helmet_held_to_stow", 16, synth_carabiner_stow),
-        ("helmet_unstow_foley.wav", "helmet_stow_to_held", 15, synth_carabiner_unstow),
+        ("helmet_stow_foley.wav", "helmet_held_to_stow", 28, True, synth_carabiner_stow),
+        ("helmet_unstow_foley.wav", "helmet_stow_to_held", 15, False, synth_carabiner_unstow),
     ]
     report = {}
-    for wav_name, clip_name, contact_frame, synth_fn in specs:
+    for wav_name, clip_name, contact_frame, is_stow, synth_fn in specs:
         clip_path = ROOT / "dist/OSF/SuitProtocol/Animations" / f"{clip_name}.af"
         count = frame_count(clip_path)
-        if count != 25:
-            raise ValueError(f"{clip_name}: expected 25 frames, got {count}")
+        if count != TARGET_FRAMES:
+            raise ValueError(f"{clip_name}: expected {TARGET_FRAMES} frames, got {count}")
 
         base_raw = subprocess.run(
             ["git", "show", f"{BASE_COMMIT}:dist/Sound/OSF/SuitProtocol/{wav_name}"],
             cwd=ROOT, capture_output=True, check=True,
         ).stdout
         base_sha = hashlib.sha256(base_raw).hexdigest()
-        base_samples, n_samples = _read_wav_bytes(base_raw)
+        raw_samples, _ = _read_wav_bytes(base_raw)
+        base_samples = _retime_base(raw_samples, is_stow=is_stow, sr=RATE)
+        n_samples = len(base_samples)
 
         carabiner = synth_fn(n_samples, contact_frame=contact_frame, sr=RATE)
         mixed = base_samples + carabiner
