@@ -17,6 +17,16 @@ namespace OSF::API
 		float headingRad{};
 		bool hasHeading{};
 		bool covered{}; // exclusive fade; bounded preparation and stamped-pose reveal
+		float blendIn{-1.0f};   // secs; < 0 inherits default blend duration
+		float startTime{0.0f};  // clip-local entry secs (>= 0); skips marks strictly before startTime
+	};
+
+	struct ScenePlaybackTime {
+		std::uint32_t size{sizeof(ScenePlaybackTime)};
+		std::int32_t stage{-1};
+		float time{0.0f};
+		float duration{0.0f};
+		float speed{0.0f};
 	};
 
 	struct AudioChannelOptions {
@@ -53,6 +63,17 @@ namespace OSF::API
 	enum class EngineEvent : std::uint32_t { WorldReset = 1, CatalogChanged = 2, ScenesChanged = 4, ContentReloaded = 8 };
 	using EngineCallback = void (*)(EngineEvent, void*);
 	using TextCallback = void (*)(const char*, void*);
+	struct ControlEdge { const char* id; const char* label; const char* to; bool isDefault; };
+	struct SceneControls {
+		const char* node;
+		std::int32_t stage;
+		bool automatic;
+		float speed;
+		const ControlEdge* edges;
+		std::uint32_t edgeCount;
+	};
+	using ControlsCallback = void (*)(const SceneControls*, void*);
+	using MatchesCallback = void (*)(const char* const*, std::uint32_t, void*);
 	// Receives the immutable base ClipSourceSnapshot (OSFCatalog.h, schema 1), excluding provider scenes.
 	// Emit exactly one JSON array of OSFClipScene.h records, synchronously. No registry/API reentry.
 	using ClipSceneProvider = void (*)(const char*, TextCallback emit, void* emitContext, void* context);
@@ -137,7 +158,7 @@ namespace OSF::API
 		std::uint64_t (*CreateAudioChannel)();
 		// Literal Data-relative audio file or event: spec; copied before return. No pool queries.
 		// Files queue without IO on the caller. true means accepted, not audible/decoded.
-		// Event specs submit inline. Listener-relative until actor emitters are supported.
+		// Event specs submit inline. This verb uses the listener.
 		// Latest published request replaces this channel's voice; older completions cannot post.
 		bool (*PlayAudioChannel)(std::uint64_t, const char* spec);
 		// Permanently retires the handle, cancels queued work and stops its submitted voice.
@@ -191,7 +212,26 @@ namespace OSF::API
 		bool (*RegisterClipSourceProvider)(const char* owner, ClipSceneProvider, void*);
 		// Output written only on Ok; overflow fails without a partial inventory.
 		ActorStateStatus (*ReadActorInventory)(RE::Actor*, ActorInventory*);
+		// Borrowed arrays and strings last through one synchronous callback,
+		// including an empty array for a valid match with no results.
+		bool (*ReadControlState)(std::int32_t, ControlsCallback, void*);
+		bool (*ReadCastMatches)(RE::Actor* const*, std::uint32_t, MatchesCallback, void*);
+		bool (*ReadAnchorMatches)(RE::TESObjectREFR*, MatchesCallback, void*);
+		// Verified frame. Pending includes cover-only transitions. Ended handles retain their reason.
+		// Pass a null reason callback for scalar-only polling. Outputs are written on success.
+		bool (*ReadPreparationState)(std::int32_t, bool* pending, std::uint64_t* cover, TextCallback reason, void*);
+		// Verified frame, including native timed scene callbacks. Submit a literal
+		// on the actor's moving emitter, using this channel's lifetime, replacement and deadline.
+		// The channel may be independent of authored actor sounds. Missing emitters return false.
+		bool (*PlayRoleAudioChannelAt)(std::uint64_t channel, RE::Actor* actor, const char* spec, std::uint64_t detectedNs);
+		// Any thread. Live playback stage, clip-local time, duration, and speed for a scene handle.
+		bool (*ReadScenePlayback)(std::int32_t handle, ScenePlaybackTime* out);
 	};
+
+	inline constexpr std::size_t EngineRequiredSize(std::uint32_t) noexcept
+	{
+		return sizeof(OSFEngineAPI);
+	}
 
 	inline const OSFEngineAPI* RequestEngineAPI(std::uint32_t version = kOSFEngineAPIVersion) noexcept
 	{
@@ -199,6 +239,6 @@ namespace OSF::API
 		using Request = const OSFEngineAPI* (*)(std::uint32_t);
 		const auto fn = mod ? reinterpret_cast<Request>(REX::W32::GetProcAddress(mod, "OSF_RequestEngineAPI")) : nullptr;
 		const auto* api = fn ? fn(version) : nullptr;
-		return api && EngineTableSupported(version, api->version, api->size, sizeof(OSFEngineAPI)) ? api : nullptr;
+		return api && EngineTableSupported(version, api->version, api->size, EngineRequiredSize(version)) ? api : nullptr;
 	}
 }

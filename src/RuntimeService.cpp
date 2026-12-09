@@ -200,7 +200,7 @@ namespace SuitProtocol
         const bool animationReady = m_runtime->AnimationAvailable();
         if (animationReady && !m_sceneEventToken) {
             m_sceneEventToken = m_runtime->RegisterSceneEventCallback(&OnSceneEvent, this, 0,
-                OSF::API::SceneEventType::kCue | OSF::API::SceneEventType::kSceneEnd);
+                OSF::API::SceneEventType::kCue | OSF::API::SceneEventType::kSceneEnd | OSF::API::SceneEventType::kNodeTransition);
             if (m_sceneEventToken) REX::INFO("[Runtime] registered synchronous OSF native scene events (token {:#018x})", m_sceneEventToken);
         }
         const bool animationAvailable = animationReady && m_sceneEventToken;
@@ -527,8 +527,10 @@ namespace SuitProtocol
                 break;
             }
             const auto target = TargetFor(!IsSealed(m_protocol->GetStatus().desired));
-            REX::INFO("[Command] ToggleManual -> {}", EnumName(target, kTargetNames));
-            Handle(Request{ .target = target, .kind = RequestKind::Manual }, context);
+            const bool nonCarriable = !m_runtime->EquippedHelmetCarriable();
+            REX::INFO("[Command] ToggleManual -> {}{}", EnumName(target, kTargetNames), nonCarriable ? " (instant)" : "");
+            Handle(Request{ .target = target, .kind = RequestKind::Manual, .instant = nonCarriable }, context);
+            if (nonCarriable && m_frameManualCommand) m_frameManualCommand->instant = false;
             break;
         }
         case Action::HelmetHold:
@@ -840,6 +842,7 @@ namespace SuitProtocol
             FrameProfiler::Scope scope{ PerfZone::SceneEvent };
             if (self.m_protocol && !self.m_needsReconcile && self.m_runtime->HandleHelmetSceneEvent(*event, self.m_needsReconcile)) {
                 if (event->eventType == OSF::API::SceneEventType::kCue) self.m_protocol->OnCue(event->sceneHandle, event->cue ? event->cue : "");
+                else if (event->eventType == OSF::API::SceneEventType::kNodeTransition) self.m_protocol->OnNodeTransition(event->sceneHandle);
                 else if (event->eventType == OSF::API::SceneEventType::kSceneEnd) {
                     self.m_protocol->OnSceneEnd(event->sceneHandle, event->result == 0);
                 }
@@ -876,7 +879,8 @@ namespace SuitProtocol
             else REX::INFO("[ProtocolDump] {} target={} kind={} instant={}", label, EnumName((*request)->target, kTargetNames),
                 EnumName((*request)->kind, kRequestKindNames), (*request)->instant);
         }
-        if (status.active) REX::INFO("[ProtocolDump] active handle={} committed={}", status.sceneHandle, status.committed);
+        if (status.active) REX::INFO("[ProtocolDump] active handle={} committed={} carrier={} commitLocked={} redirecting={}",
+            status.sceneHandle, status.committed, static_cast<int>(status.carrier), status.commitLocked, status.redirecting);
         REX::INFO("[AirlockDump] chamber={:08X} outer={:08X} cell={:08X} active={} progress={} companions={} safeInside={}",
             m_airlock.Volume(), m_airlock.OutsideDoor(), m_airlock.Cell(), m_airlock.Active(nowSeconds), m_airlock.Progress(),
             m_airlock.Companions().size(), m_runtime->InSafeAirlockInterior());

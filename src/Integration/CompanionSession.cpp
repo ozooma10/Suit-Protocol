@@ -186,6 +186,7 @@ namespace SuitProtocol
     {
         if (m_cleanup.Requested() || m_needsReconcile || !m_runtime.HandleHelmetSceneEvent(event, m_needsReconcile)) return;
         if (event.eventType == OSF::API::SceneEventType::kCue) m_protocol.OnCue(event.sceneHandle, event.cue ? event.cue : "");
+        else if (event.eventType == OSF::API::SceneEventType::kNodeTransition) m_protocol.OnNodeTransition(event.sceneHandle);
         else if (event.eventType == OSF::API::SceneEventType::kSceneEnd) m_protocol.OnSceneEnd(event.sceneHandle, event.result == 0);
     }
 

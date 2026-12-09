@@ -74,6 +74,9 @@ namespace SuitProtocol
         std::int32_t StartHelmetHold() override;
         bool AdvanceHelmetHold(std::int32_t handle) override;
         void StopTransition(std::int32_t handle) override;
+        bool RedirectTransition(std::int32_t handle, const RedirectPlan& plan) override;
+        bool RedirectPending(std::int32_t handle) const override;
+        void StopTransitionAudio() override;
         float SceneSpeed(std::int32_t handle) const override;
         bool SetSceneSpeed(std::int32_t handle, float speed) override;
         // A true result routes this actor's event to its protocol.
@@ -182,8 +185,11 @@ namespace SuitProtocol
         RE::NiPointer<RE::NiAVObject> ActiveFirstPersonRoot(RE::Actor* player) const;
         bool IsPlayerInFirstPersonView(RE::Actor* player) const;
         bool CanStartFirstPerson(RE::Actor* player) const;
-        void PlayFirstPersonAudio(bool equip);
+        void PlayFirstPersonAudio(const char* spec);
         void StopFirstPersonAudio();
+        void EnsureActorAudioChannel(RE::Actor* actor);
+        void StopActorAudioChannel(bool rebind, RE::Actor* actor = nullptr);
+        void PlayActorAudio(RE::Actor* actor, const char* spec);
         void BeginFirstPersonFade(bool fadeIn);
         void EndFirstPersonFade(bool retiredWorld = false);
         // A hide value, or nullopt when the read faulted because the engine was rebuilding its cache.
@@ -243,6 +249,7 @@ namespace SuitProtocol
         mutable std::optional<std::uint32_t> m_equippedHelmetForm;
         mutable const HelmetProfile* m_equippedProfile{};
         mutable bool m_equippedSuitContainer{};
+        mutable bool m_equippedSkinnedGround{};
         mutable bool m_equippedIntegratedSuit{}; // The worn spacesuit body is also the helmet.
         mutable std::optional<const HelmetModelFit*> m_equippedModelFit;
         mutable std::uint32_t m_equippedModelFitForm{};
@@ -259,12 +266,21 @@ namespace SuitProtocol
         mutable RE::BSTSmartPointer<RE::TBO_InstanceData> m_equippedHelmetInstance;
         RE::BSTSmartPointer<RE::TBO_InstanceData> m_proxyHelmetInstance;
         SceneOwnership m_sceneOwnership;
+        std::string m_activeNodeId;
+        std::string m_pendingRedirectNode;
         RE::NiPointer<RE::NiAVObject> m_appearanceSceneProp;
         bool m_activeFirstPersonScene{};
         std::uint64_t m_firstPersonAudioChannel{};
+        std::uint64_t m_actorAudioChannel{};
+        bool m_actorAudioBound{};
+        bool m_firstPersonRedirectAudio{};
+        bool m_thirdPersonRedirectAudio{};
         GeometryModelFade m_firstPersonFade{ GeometryModelFade::Channel::MaterialAlpha };
         FirstPersonFadeMode m_firstPersonFadeMode{ FirstPersonFadeMode::None };
         std::chrono::steady_clock::time_point m_firstPersonFadeStart{};
+        float m_firstPersonFadeFrom{ 1.0F };
+        float m_firstPersonFadeAlpha{ 1.0F };
+        float m_firstPersonFadeDuration{ 0.30F };
         RE::NiPointer<RE::NiAVObject> m_firstPersonProp;
         RE::NiPointer<RE::NiAVObject> m_firstPersonPropRoot;
         std::vector<RE::NiPointer<RE::NiAVObject>> m_firstPersonPropObjects;
