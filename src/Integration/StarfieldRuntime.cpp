@@ -756,6 +756,7 @@ namespace SuitProtocol
         m_sceneOwnership.Reset();
         m_appearanceSceneProp.reset();
         CancelPickupBlend();
+        EndTetherStrapTracking();
     }
 
     bool StarfieldRuntime::HandleHelmetSceneEvent(const OSF::API::OSFSceneEvent& event, bool& needsReconcile)
@@ -795,11 +796,22 @@ namespace SuitProtocol
             ResetHelmetSceneAppearance();
         } else if (event.eventType == OSF::API::SceneEventType::kNodeTransition) {
             if (event.node && event.node[0]) m_activeNodeId = event.node;
+            if (m_tetherStrapTrack == TetherStrapTrackMode::PostUnclip) {
+                m_tetherStrapTrack = TetherStrapTrackMode::None;
+            }
         } else if (event.eventType == OSF::API::SceneEventType::kCue && event.cue) {
             if (event.node && event.node[0]) m_activeNodeId = event.node;
             const std::string_view cue{ event.cue };
             if (cue == "suitprotocol.helmet.apply_appearance") {
                 ApplySceneHelmetAppearance(actor, event.sceneHandle);
+            } else if (!m_activeFirstPersonScene && cue == "suitprotocol.stow.suspend") {
+                BeginTetherUnstowPull();
+            } else if (!m_activeFirstPersonScene && cue == "suitprotocol.tether.unclip") {
+                HandleTetherUnclipCue();
+            } else if (!m_activeFirstPersonScene && cue == "suitprotocol.hold.exit") {
+                if (m_tetherStrapTrack == TetherStrapTrackMode::PostUnclip) {
+                    m_tetherStrapTrack = TetherStrapTrackMode::None;
+                }
             } else if (!m_activeFirstPersonScene && cue == "suitprotocol.hold.enter" &&
                        std::exchange(m_thirdPersonRedirectAudio, false)) {
                 // Cut the redirected F42 remove track before its early F114 hip click fires during the 3s hold.
@@ -1073,7 +1085,7 @@ namespace SuitProtocol
             } else {
                 const double now = Util::NowSeconds();
                 const HelmetEquip choice = m_variation.ChooseEquip(ActorFormID(), now);
-                // If triggered in the single frame between stow.handoff (F23) and osf.prop.destroy (F24),
+                // If triggered in the single frame between stow.handoff (F16) and osf.prop.destroy (F17),
                 // the hand prop is still alive; re-entering held_to_head at F0 reuses it and hides the hip proxy.
                 const bool handPropAlive = FindSceneProp(ResolveActorRoot()) != nullptr;
                 targetNode = HelmetScenes::Equip(choice, handPropAlive);
@@ -1094,6 +1106,7 @@ namespace SuitProtocol
         if (!engine->ReplaceNode(handle, targetNode, nullptr, 0, &opts)) return false;
 
         m_pendingRedirectNode = targetNode;
+        EndTetherStrapTracking();
         Grip::Select(actor, helmet, !IsSealed(plan.request.target), ResolveEquippedModelFit(), ResolveBeltTetherReachDelta());
         engine->SetSceneSpeed(handle, speed);
         if (commitVariationChoice) {

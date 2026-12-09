@@ -523,18 +523,96 @@ namespace SuitProtocol
         return dActor;
     }
 
+    BeltTetherStrapSolve SolveBeltTetherStrapToHook(const BeltTetherLayout& layout,
+                                                    const ModelPlacement& helmetInHips,
+                                                    const HelmetModelFit* fit,
+                                                    float minOutRad) noexcept
+    {
+        BeltTetherStrapSolve out{};
+        if (!IsFinite3(helmetInHips.translation) || !IsFinite3(layout.anchorInHips.translation) ||
+            !std::isfinite(helmetInHips.scale) || helmetInHips.scale <= 1e-4F) {
+            return out;
+        }
+        // Recover the exact chin-collar hook point in base ground-helmet space from helmetInPivot:
+        // SolveBeltTetherLayout constructed helmetInPivot so R_h * hook + t_h == cradleInPivot.
+        const std::array<float, 3> cradleDelta{
+            layout.cradleInPivot[0] - layout.helmetInPivot.translation[0],
+            layout.cradleInPivot[1] - layout.helmetInPivot.translation[1],
+            layout.cradleInPivot[2] - layout.helmetInPivot.translation[2],
+        };
+        const auto hookInBase = MulVec3(Transpose3(layout.helmetInPivot.rotation), cradleDelta);
+
+        // Undo optional right-multiplied HelmetModelFit so hookInBase maps into live C_Hips space.
+        ModelPlacement baseInHips = helmetInHips;
+        if (fit) {
+            const auto rFitT = Transpose3(fit->rotation);
+            const auto invFitT = MulVec3(rFitT, fit->translation);
+            ModelPlacement invFit{};
+            invFit.rotation = rFitT;
+            invFit.translation = { -invFitT[0], -invFitT[1], -invFitT[2] };
+            invFit.scale = 1.0F;
+            baseInHips = ComposePlacement(helmetInHips, invFit);
+        }
+        const auto rotHook = MulVec3(baseInHips.rotation, hookInBase);
+        const std::array<float, 3> hookInHips{
+            baseInHips.translation[0] + baseInHips.scale * rotHook[0],
+            baseInHips.translation[1] + baseInHips.scale * rotHook[1],
+            baseInHips.translation[2] + baseInHips.scale * rotHook[2],
+        };
+        const std::array<float, 3> relAnchor{
+            hookInHips[0] - layout.anchorInHips.translation[0],
+            hookInHips[1] - layout.anchorInHips.translation[1],
+            hookInHips[2] - layout.anchorInHips.translation[2],
+        };
+        const auto hookInAnchor = MulVec3(Transpose3(layout.anchorInHips.rotation), relAnchor);
+        const std::array<float, 3> v{
+            hookInAnchor[0] - layout.pivotOriginInAnchor[0],
+            hookInAnchor[1] - layout.pivotOriginInAnchor[1],
+            hookInAnchor[2] - layout.pivotOriginInAnchor[2],
+        };
+        const float dist = std::sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+        if (!std::isfinite(dist) || dist < 1e-4F) return out;
+
+        // BuildTetherPivotPlacement rotates cradle = (cx, 0, cz) by RotX(tan) * RotY(-out).
+        // With alpha0 = atan2(cx, -cz), RotX(tan)*RotY(-out)*cradle = L * (sin(out+alpha0), cos(out+alpha0)*sin(tan), -cos(out+alpha0)*cos(tan)).
+        const float alpha0 = std::atan2(layout.cradleInPivot[0], -layout.cradleInPivot[2]);
+        const float rawOut = std::asin(std::clamp(v[0] / dist, -0.999F, 0.999F)) - alpha0;
+        const float rawTan = std::atan2(v[1], -v[2]);
+        if (!std::isfinite(rawOut) || !std::isfinite(rawTan)) return out;
+
+        const float safeMinOut = std::isfinite(minOutRad) ? std::clamp(minOutRad, 0.0F, 0.85F) : layout.emptyRestOutRad;
+        out.strapOutRad = std::clamp(rawOut, safeMinOut, 55.0F * kDegToRad);
+        out.strapTanRad = std::clamp(rawTan, -45.0F * kDegToRad, 85.0F * kDegToRad);
+
+        const auto solvedRot = Mul3(RotX(out.strapTanRad), RotY(-out.strapOutRad));
+        const auto solvedCradle = MulVec3(solvedRot, layout.cradleInPivot);
+        const float gx = v[0] - solvedCradle[0];
+        const float gy = v[1] - solvedCradle[1];
+        const float gz = v[2] - solvedCradle[2];
+        out.cradleGapM = std::sqrt(gx * gx + gy * gy + gz * gz);
+        out.valid = std::isfinite(out.cradleGapM);
+        return out;
+    }
+
     BeltTetherReleaseState DecomposeBeltTetherRelease(const BeltTetherLayout& layout,
                                                       const ModelPlacement& releaseInHips,
                                                       const HelmetModelFit* fit) noexcept
     {
         BeltTetherReleaseState out{};
-        const auto pivot = BuildTetherPivotPlacement(layout.pivotOriginInAnchor, layout.loadedRestOutRad, 0.0F);
-        const auto pivotInHips = ComposePlacement(layout.anchorInHips, pivot);
-        const auto restInHips = EvaluateTetheredHelmetInHips(layout, layout.loadedRestOutRad, 0.0F, fit);
+        out.strapOutRad = layout.loadedRestOutRad;
+        out.strapTanRad = 0.0F;
+        if (const auto strap = SolveBeltTetherStrapToHook(layout, releaseInHips, fit, layout.loadedRestOutRad); strap.valid) {
+            out.strapOutRad = strap.strapOutRad;
+            out.strapTanRad = strap.strapTanRad;
+        }
 
-        // release = pivotInHips * secondary * helmetInPivot * fit, while rest = pivotInHips * helmetInPivot * fit.
-        // Thus R_sec = R_pivot^T * (R_release * R_rest^T) * R_pivot (fit cancels identically).
-        const auto rRelHips = Mul3(releaseInHips.rotation, Transpose3(restInHips.rotation));
+        const auto pivot = BuildTetherPivotPlacement(layout.pivotOriginInAnchor, out.strapOutRad, out.strapTanRad);
+        const auto pivotInHips = ComposePlacement(layout.anchorInHips, pivot);
+        const auto restAtStrap = EvaluateTetheredHelmetInHips(layout, out.strapOutRad, out.strapTanRad, fit);
+
+        // release = pivotInHips * secondary * helmetInPivot * fit, while restAtStrap = pivotInHips * helmetInPivot * fit.
+        // Thus R_sec = R_pivot^T * (R_release * R_restAtStrap^T) * R_pivot (fit cancels identically).
+        const auto rRelHips = Mul3(releaseInHips.rotation, Transpose3(restAtStrap.rotation));
         const auto rSec = Mul3(Transpose3(pivotInHips.rotation), Mul3(rRelHips, pivotInHips.rotation));
 
         // rSec = RotZ(twist) * RotX(tan) * RotY(-out).
@@ -548,7 +626,8 @@ namespace SuitProtocol
         if (std::isfinite(rawTwist)) out.helmTwistRad = std::clamp(rawTwist, -1.55F, 1.55F);
 
         const auto hinged = EvaluateTetheredHelmetInHips(layout, TetherPose{
-            .strapOutRad = layout.loadedRestOutRad,
+            .strapOutRad = out.strapOutRad,
+            .strapTanRad = out.strapTanRad,
             .helmOutRad = out.helmOutRad,
             .helmTanRad = out.helmTanRad,
             .helmTwistRad = out.helmTwistRad,
@@ -588,6 +667,8 @@ namespace SuitProtocol
         m_filteredThighRear = 0.0F;
         m_filteredThighFwd = 0.0F;
         m_prevThighFwd = 0.0F;
+        m_releaseDropStrapOutMax = 0.0F;
+        m_releaseDropStrapTanMax = 0.0F;
         m_releaseDropOutMax = 0.0F;
         m_releaseDropTanMax = 0.0F;
         m_releaseDropTwistMax = 0.0F;
@@ -595,21 +676,75 @@ namespace SuitProtocol
         m_hasPrevYaw = false;
     }
 
-    void TetherPendulum::BeginReleaseDrop(float restOutRad,
+    void TetherPendulum::SetDrivenStrap(float strapOutRad, float strapTanRad) noexcept
+    {
+        m_pose = {};
+        m_pose.strapOutRad = std::isfinite(strapOutRad) ? std::clamp(strapOutRad, 0.0F, 1.10F) : 0.08726646F;
+        m_pose.strapTanRad = std::isfinite(strapTanRad) ? std::clamp(strapTanRad, -1.05F, 1.55F) : 0.0F;
+        m_strapOutVel = 0.0F;
+        m_strapTanVel = 0.0F;
+        m_helmOutVel = 0.0F;
+        m_helmTanVel = 0.0F;
+        m_helmTwistVel = 0.0F;
+        m_releaseDropStrapOutMax = 0.0F;
+        m_releaseDropStrapTanMax = 0.0F;
+        m_releaseDropOutMax = 0.0F;
+        m_releaseDropTanMax = 0.0F;
+        m_releaseDropTwistMax = 0.0F;
+    }
+
+    void TetherPendulum::BeginReleaseDrop(float initStrapOutRad,
+                                          float initStrapTanRad,
                                           float initHelmOutRad,
                                           float initHelmTanRad,
                                           float initHelmTwistRad) noexcept
     {
-        Reset(restOutRad);
+        m_pose = {};
+        m_pose.strapOutRad = std::isfinite(initStrapOutRad) ? std::clamp(initStrapOutRad, 0.0F, 1.10F) : 0.19198622F;
+        m_pose.strapTanRad = std::isfinite(initStrapTanRad) ? std::clamp(initStrapTanRad, -1.05F, 1.55F) : 0.0F;
         m_pose.helmOutRad = std::isfinite(initHelmOutRad) ? std::clamp(initHelmOutRad, -0.45F, 2.75F) : 0.0F;
         m_pose.helmTanRad = std::isfinite(initHelmTanRad) ? std::clamp(initHelmTanRad, -1.40F, 1.40F) : 0.0F;
         m_pose.helmTwistRad = std::isfinite(initHelmTwistRad) ? std::clamp(initHelmTwistRad, -1.55F, 1.55F) : 0.0F;
-        m_releaseDropOutMax = std::max(0.0F, m_pose.helmOutRad);
+
+        const bool swungDrop = std::abs(m_pose.strapTanRad) > 0.35F || m_pose.helmOutRad > 0.30F;
+        m_releaseDropStrapOutMax = swungDrop ? std::max(0.0F, m_pose.strapOutRad + 0.12F) : std::max(0.0F, m_pose.strapOutRad);
+        m_releaseDropStrapTanMax = std::abs(m_pose.strapTanRad);
+        m_releaseDropOutMax = swungDrop ? std::max(0.0F, m_pose.helmOutRad + 0.08F) : std::max(0.0F, m_pose.helmOutRad);
         m_releaseDropTanMax = std::abs(m_pose.helmTanRad);
         m_releaseDropTwistMax = std::abs(m_pose.helmTwistRad);
-        // Gentle downward gravity kick when dropping from an upright clip-on pose.
-        m_helmOutVel = m_pose.helmOutRad > 0.30F ? -0.65F : 0.85F;
-        m_strapOutVel = 0.35F;
+
+        if (swungDrop) {
+            // Coupled 2-link gravity release from the side-waist clip pose: the hand releases
+            // outward-forward while gravity swings both carabiner strap and helmet back & down.
+            m_strapOutVel = 0.55F;
+            m_strapTanVel = std::abs(m_pose.strapTanRad) > 0.10F ? -std::copysign(1.65F, m_pose.strapTanRad) : 0.0F;
+            m_helmOutVel = -1.25F;
+            m_helmTanVel = 0.45F;
+            m_helmTwistVel = std::abs(m_pose.helmTwistRad) > 0.10F ? -std::copysign(0.85F, m_pose.helmTwistRad) : 0.0F;
+        } else {
+            m_strapOutVel = 0.35F;
+            m_strapTanVel = 0.0F;
+            m_helmOutVel = 0.85F;
+            m_helmTanVel = 0.0F;
+            m_helmTwistVel = 0.0F;
+        }
+    }
+
+    void TetherPendulum::BeginEmptyRelease(float initStrapOutRad, float initStrapTanRad) noexcept
+    {
+        m_pose = {};
+        m_pose.strapOutRad = std::isfinite(initStrapOutRad) ? std::clamp(initStrapOutRad, 0.0F, 1.10F) : 0.08726646F;
+        m_pose.strapTanRad = std::isfinite(initStrapTanRad) ? std::clamp(initStrapTanRad, -1.05F, 1.55F) : 0.0F;
+        m_strapOutVel = 0.0F;
+        m_strapTanVel = std::abs(m_pose.strapTanRad) > 0.25F ? -std::copysign(1.60F, m_pose.strapTanRad) : 0.0F;
+        m_helmOutVel = 0.0F;
+        m_helmTanVel = 0.0F;
+        m_helmTwistVel = 0.0F;
+        m_releaseDropStrapOutMax = std::max(0.0F, m_pose.strapOutRad);
+        m_releaseDropStrapTanMax = std::abs(m_pose.strapTanRad);
+        m_releaseDropOutMax = 0.0F;
+        m_releaseDropTanMax = 0.0F;
+        m_releaseDropTwistMax = 0.0F;
     }
 
     void TetherPendulum::KickReleaseImpulse(const TetherTuning& tuning) noexcept
@@ -745,14 +880,20 @@ namespace SuitProtocol
         const float effectiveOutForce = (aCentrifugal - accOut) + accUp * 0.16F;
         const float effectiveTanForce = -(accTan + aTurnTan) - thighFwdVel * strideSway * 1.4F * strideWeight;
 
-        // 5. Link 1 (belt webbing + carabiner) — taut, damped, inward-clamped at dynamicFloor.
+        // 5. Link 1 (belt webbing + carabiner) — taut, damped, inward-clamped at dynamicFloor,
+        // with an expanded monotonic drop envelope during 2-link stow drop or empty unclip spring-back.
         const float maxStrapOut = dynamicFloor + (loaded ? maxDeg : maxDeg * 0.65F) * kDegToRad;
         const float maxStrapTan = (loaded ? maxDeg * 0.78F : maxDeg * 0.50F) * kDegToRad;
+        const bool strapDropping = m_releaseDropStrapOutMax > maxStrapOut + 0.03F ||
+            m_releaseDropStrapTanMax > maxStrapTan + 0.03F;
+        const float effMaxStrapOut = std::max(maxStrapOut, m_releaseDropStrapOutMax);
+        const float effMaxStrapTan = std::max(maxStrapTan, m_releaseDropStrapTanMax);
         const float targetStrapOut = std::clamp(std::max(dynamicFloor + strideOutLift, gravOut), dynamicFloor, maxStrapOut);
         const float targetStrapTan = std::clamp(gravTan + trailTan * 0.55F + strideTanOffset * 0.50F, -maxStrapTan, maxStrapTan);
 
-        const float omega1 = loaded ? (omega2 * 1.42F) : (omega2 * 2.00F);
-        const float zeta1 = loaded ? std::clamp(damp + 0.10F, 0.22F, 1.0F) : std::clamp(damp + 0.20F, 0.30F, 1.0F);
+        const float omega1 = strapDropping ? (loaded ? 7.40F : 11.50F) : (loaded ? (omega2 * 1.42F) : (omega2 * 2.00F));
+        const float zeta1 = strapDropping ? (loaded ? 0.56F : 0.52F)
+            : (loaded ? std::clamp(damp + 0.10F, 0.22F, 1.0F) : std::clamp(damp + 0.20F, 0.30F, 1.0F));
         const float invLever1 = (loaded ? 1.55F : 2.10F) * gain;
         const float ddStrapOut = (omega1 * omega1) * (targetStrapOut - m_pose.strapOutRad)
                                - (2.0F * zeta1 * omega1) * m_strapOutVel
@@ -770,16 +911,24 @@ namespace SuitProtocol
         if (m_pose.strapOutRad < dynamicFloor) {
             m_pose.strapOutRad = dynamicFloor;
             if (m_strapOutVel < 0.0F) m_strapOutVel = 0.0F;
-        } else if (m_pose.strapOutRad > maxStrapOut) {
-            m_pose.strapOutRad = maxStrapOut;
+        } else if (m_pose.strapOutRad > effMaxStrapOut) {
+            m_pose.strapOutRad = effMaxStrapOut;
             if (m_strapOutVel > 0.0F) m_strapOutVel = 0.0F;
         }
-        if (m_pose.strapTanRad < -maxStrapTan) {
-            m_pose.strapTanRad = -maxStrapTan;
+        if (m_pose.strapTanRad < -effMaxStrapTan) {
+            m_pose.strapTanRad = -effMaxStrapTan;
             if (m_strapTanVel < 0.0F) m_strapTanVel = 0.0F;
-        } else if (m_pose.strapTanRad > maxStrapTan) {
-            m_pose.strapTanRad = maxStrapTan;
+        } else if (m_pose.strapTanRad > effMaxStrapTan) {
+            m_pose.strapTanRad = effMaxStrapTan;
             if (m_strapTanVel > 0.0F) m_strapTanVel = 0.0F;
+        }
+
+        if (strapDropping) {
+            m_releaseDropStrapOutMax = std::min(m_releaseDropStrapOutMax, std::max(maxStrapOut, m_pose.strapOutRad + 0.04F));
+            m_releaseDropStrapTanMax = std::min(m_releaseDropStrapTanMax, std::max(maxStrapTan, std::abs(m_pose.strapTanRad) + 0.04F));
+        } else {
+            m_releaseDropStrapOutMax = 0.0F;
+            m_releaseDropStrapTanMax = 0.0F;
         }
 
         // 6. Link 2 (helmet hanging on carabiner cradle) — weighty secondary swing + subtle swivel.
@@ -790,6 +939,9 @@ namespace SuitProtocol
             m_helmOutVel = 0.0F;
             m_helmTanVel = 0.0F;
             m_helmTwistVel = 0.0F;
+            m_releaseDropOutMax = 0.0F;
+            m_releaseDropTanMax = 0.0F;
+            m_releaseDropTwistMax = 0.0F;
             return;
         }
 
@@ -798,7 +950,8 @@ namespace SuitProtocol
         const float maxHelmTan = (maxDeg * 0.72F) * kDegToRad;
         const float maxHelmTwist = (maxDeg * 0.45F) * kDegToRad;
 
-        const bool dropping = m_releaseDropOutMax > maxHelmOut + 0.03F ||
+        const bool dropping = strapDropping ||
+            m_releaseDropOutMax > maxHelmOut + 0.03F ||
             m_releaseDropTanMax > maxHelmTan + 0.03F ||
             m_releaseDropTwistMax > maxHelmTwist + 0.03F;
         const float effMaxHelmOut = std::max(maxHelmOut, m_releaseDropOutMax);
@@ -808,8 +961,8 @@ namespace SuitProtocol
         const float targetHelmOut = std::clamp((gravOut - m_pose.strapOutRad) * 0.28F + strideOutLift * 0.65F, minHelmOut, maxHelmOut);
         const float targetHelmTan = std::clamp((gravTan - m_pose.strapTanRad) * 0.32F + trailTan * 0.70F + strideTanOffset * 0.65F, -maxHelmTan, maxHelmTan);
 
-        const float effOmega2 = dropping ? 6.20F : omega2;
-        const float zeta2 = dropping ? 0.62F : damp;
+        const float effOmega2 = dropping ? 6.60F : omega2;
+        const float zeta2 = dropping ? 0.54F : damp;
         const float invLever2 = 1.45F * gain;
 
         const float ddHelmOut = (effOmega2 * effOmega2) * (targetHelmOut - m_pose.helmOutRad)
@@ -817,10 +970,11 @@ namespace SuitProtocol
                               + effectiveOutForce * invLever2;
         const float ddHelmTan = (effOmega2 * effOmega2) * (targetHelmTan - m_pose.helmTanRad)
                               - (2.0F * zeta2 * effOmega2) * m_helmTanVel
-                              + effectiveTanForce * invLever2;
+                              + effectiveTanForce * invLever2
+                              - (dropping ? (0.16F * ddStrapTan) : 0.0F);
 
-        const float omegaTwist = dropping ? 5.40F : (omega2 * 0.85F);
-        const float zetaTwist = dropping ? 0.66F : std::clamp(damp + 0.08F, 0.20F, 1.0F);
+        const float omegaTwist = dropping ? 6.20F : (omega2 * 0.85F);
+        const float zetaTwist = dropping ? 0.58F : std::clamp(damp + 0.08F, 0.20F, 1.0F);
         const float ddTwist = -(omegaTwist * omegaTwist) * m_pose.helmTwistRad
                             - (2.0F * zetaTwist * omegaTwist) * m_helmTwistVel
                             - deadzone(smoothYawAcc, 0.65F) * 0.16F * gain

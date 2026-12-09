@@ -108,10 +108,28 @@ namespace SuitProtocol
     // comfortable ergonomic reach sphere (<= 60 mm) for live right-arm IK adaptation.
     std::array<float, 3> SolveBeltTetherReachDeltaActor(const BeltTetherLayout& layout) noexcept;
 
-    // Decomposed Link 2 hinge angles strictly around layout.cradleInPivot plus any tiny residual
-    // C_Hips translation offset (from live idle torso stance) at the moment the hand clips on.
+    // Analytical Link 1 inverse kinematics: aims TetherPivot's cradle directly at a live
+    // carried helmet's chin-collar hook in C_Hips space, returning clamped (strapOut, strapTan)
+    // and the remaining distance from the solved cradle to the live collar hook.
+    struct BeltTetherStrapSolve
+    {
+        float strapOutRad{};
+        float strapTanRad{};
+        float cradleGapM{};
+        bool valid{};
+    };
+
+    BeltTetherStrapSolve SolveBeltTetherStrapToHook(const BeltTetherLayout& layout,
+                                                    const ModelPlacement& helmetInHips,
+                                                    const HelmetModelFit* fit,
+                                                    float minOutRad) noexcept;
+
+    // Decomposed 2-link release pose (Link 1 swung strap + Link 2 hinge angles strictly around
+    // layout.cradleInPivot) plus any tiny residual C_Hips translation offset at clip-on.
     struct BeltTetherReleaseState
     {
+        float strapOutRad{};
+        float strapTanRad{};
         float helmOutRad{};
         float helmTanRad{};
         float helmTwistRad{};
@@ -129,10 +147,13 @@ namespace SuitProtocol
     {
     public:
         void Reset(float restOutRad) noexcept;
-        void BeginReleaseDrop(float restOutRad,
+        void SetDrivenStrap(float strapOutRad, float strapTanRad) noexcept;
+        void BeginReleaseDrop(float initStrapOutRad,
+                              float initStrapTanRad,
                               float initHelmOutRad,
                               float initHelmTanRad,
                               float initHelmTwistRad) noexcept;
+        void BeginEmptyRelease(float initStrapOutRad, float initStrapTanRad) noexcept;
         void KickReleaseImpulse(const TetherTuning& tuning = {}) noexcept;
         void Step(float dt,
                   const std::array<float, 9>& anchorWorldRotation,
@@ -164,6 +185,8 @@ namespace SuitProtocol
         float m_filteredThighRear{};
         float m_filteredThighFwd{};
         float m_prevThighFwd{};
+        float m_releaseDropStrapOutMax{};
+        float m_releaseDropStrapTanMax{};
         float m_releaseDropOutMax{};
         float m_releaseDropTanMax{};
         float m_releaseDropTwistMax{};

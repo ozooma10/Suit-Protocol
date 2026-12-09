@@ -4666,38 +4666,84 @@ namespace
             .translation = { 0.008F, -0.012F, 0.005F },
         };
         const TetherPose authored{
-            .strapOutRad = layout.loadedRestOutRad,
-            .helmOutRad = 135.0F * kDeg,
-            .helmTanRad = 10.0F * kDeg,
-            .helmTwistRad = 20.0F * kDeg,
+            .strapOutRad = 24.0F * kDeg,
+            .strapTanRad = 72.0F * kDeg,
+            .helmOutRad = 82.0F * kDeg,
+            .helmTanRad = -40.0F * kDeg,
+            .helmTwistRad = 75.0F * kDeg,
         };
-        auto releaseInHips = EvaluateTetheredHelmetInHips(layout, authored, &fit);
-        releaseInHips.translation[0] += 0.014F;
-        releaseInHips.translation[1] -= 0.018F;
-        releaseInHips.translation[2] += 0.006F;
+        const auto exactInHips = EvaluateTetheredHelmetInHips(layout, authored, &fit);
 
-        const auto dec = DecomposeBeltTetherRelease(layout, releaseInHips, &fit);
-        CHECK(std::abs(dec.helmOutRad - authored.helmOutRad) < 1e-3F);
-        CHECK(std::abs(dec.helmTanRad - authored.helmTanRad) < 1e-3F);
-        CHECK(std::abs(dec.helmTwistRad - authored.helmTwistRad) < 1e-3F);
-        CHECK(std::abs(dec.residualOffsetInHips[0] - 0.014F) < 1e-4F);
-        CHECK(std::abs(dec.residualOffsetInHips[1] + 0.018F) < 1e-4F);
-        CHECK(std::abs(dec.residualOffsetInHips[2] - 0.006F) < 1e-4F);
+        // Analytical Link 1 strap IK must recover exact swung strap angles with zero cradle gap.
+        const auto solvedStrap = SolveBeltTetherStrapToHook(layout, exactInHips, &fit, layout.loadedRestOutRad);
+        CHECK(solvedStrap.valid);
+        CHECK(std::abs(solvedStrap.strapOutRad - authored.strapOutRad) < 1e-3F);
+        CHECK(std::abs(solvedStrap.strapTanRad - authored.strapTanRad) < 1e-3F);
+        CHECK(solvedStrap.cradleGapM < 1e-4F);
 
-        // Simulate gravity drop from 135 deg -> must drop smoothly to rest within ~1.2 s without clipping inward.
+        // Exact 2-link decomposition recovers all 5 angles with zero residual offset.
+        const auto decExact = DecomposeBeltTetherRelease(layout, exactInHips, &fit);
+        CHECK(std::abs(decExact.strapOutRad - authored.strapOutRad) < 1e-3F);
+        CHECK(std::abs(decExact.strapTanRad - authored.strapTanRad) < 1e-3F);
+        CHECK(std::abs(decExact.helmOutRad - authored.helmOutRad) < 1e-3F);
+        CHECK(std::abs(decExact.helmTanRad - authored.helmTanRad) < 1e-3F);
+        CHECK(std::abs(decExact.helmTwistRad - authored.helmTwistRad) < 1e-3F);
+        CHECK(std::abs(decExact.residualOffsetInHips[0]) < 1e-4F);
+        CHECK(std::abs(decExact.residualOffsetInHips[1]) < 1e-4F);
+        CHECK(std::abs(decExact.residualOffsetInHips[2]) < 1e-4F);
+
+        // Live-spine offset: strap aims at shifted hook, and reconstructed handoff pose matches exactly.
+        auto perturbedInHips = exactInHips;
+        perturbedInHips.translation[0] += 0.014F;
+        perturbedInHips.translation[1] -= 0.018F;
+        perturbedInHips.translation[2] += 0.006F;
+        const auto decPerturbed = DecomposeBeltTetherRelease(layout, perturbedInHips, &fit);
+        const auto recon = EvaluateTetheredHelmetInHips(layout, TetherPose{
+            .strapOutRad = decPerturbed.strapOutRad,
+            .strapTanRad = decPerturbed.strapTanRad,
+            .helmOutRad = decPerturbed.helmOutRad,
+            .helmTanRad = decPerturbed.helmTanRad,
+            .helmTwistRad = decPerturbed.helmTwistRad,
+        }, &fit);
+        for (int i = 0; i < 3; ++i) {
+            CHECK(std::abs((recon.translation[i] + decPerturbed.residualOffsetInHips[i]) - perturbedInHips.translation[i]) < 1e-4F);
+        }
+        for (int i = 0; i < 9; ++i) {
+            CHECK(std::abs(recon.rotation[i] - perturbedInHips.rotation[i]) < 2e-3F);
+        }
+
+        // Simulate coupled 2-link gravity drop from side-waist clip -> both strap & helmet must
+        // swing smoothly back & down to rest within ~1.4 s without clipping inward into the hip.
         TetherPendulum pendulum;
-        pendulum.BeginReleaseDrop(layout.loadedRestOutRad, dec.helmOutRad, dec.helmTanRad, dec.helmTwistRad);
+        pendulum.BeginReleaseDrop(
+            decExact.strapOutRad, decExact.strapTanRad, decExact.helmOutRad, decExact.helmTanRad, decExact.helmTwistRad);
         const std::array<float, 9> kUpright{ 1, 0, 0, 0, 1, 0, 0, 0, 1 };
         float minOutSeen = 10.0F;
-        for (int i = 0; i < 90; ++i) {
+        for (int i = 0; i < 100; ++i) {
             pendulum.Step(1.0F / 60.0F, kUpright, { 0.0F, 0.0F, 1.0F }, layout.loadedRestOutRad, true);
             minOutSeen = std::min(minOutSeen, pendulum.Pose().helmOutRad);
-            if (i == 12) CHECK(pendulum.Pose().helmOutRad < 115.0F * kDeg && pendulum.Pose().helmOutRad > 45.0F * kDeg);
+            if (i == 12) {
+                CHECK(pendulum.Pose().strapTanRad < 60.0F * kDeg && pendulum.Pose().strapTanRad > 12.0F * kDeg);
+                CHECK(pendulum.Pose().helmOutRad < 65.0F * kDeg && pendulum.Pose().helmOutRad > 10.0F * kDeg);
+            }
         }
         CHECK(minOutSeen >= -8.0F * kDeg);
+        CHECK(std::abs(pendulum.Pose().strapOutRad - layout.loadedRestOutRad) < 3.0F * kDeg);
+        CHECK(std::abs(pendulum.Pose().strapTanRad) < 3.0F * kDeg);
         CHECK(std::abs(pendulum.Pose().helmOutRad) < 4.0F * kDeg);
         CHECK(std::abs(pendulum.Pose().helmTanRad) < 3.0F * kDeg);
         CHECK(std::abs(pendulum.Pose().helmTwistRad) < 3.0F * kDeg);
+
+        // Simulate unstow pull tracking followed by empty carabiner spring-back at unclip.
+        pendulum.SetDrivenStrap(24.0F * kDeg, 72.0F * kDeg);
+        CHECK(std::abs(pendulum.OutTiltRad() - 24.0F * kDeg) < 1e-4F);
+        CHECK(std::abs(pendulum.TanSwayRad() - 72.0F * kDeg) < 1e-4F);
+        pendulum.BeginEmptyRelease(pendulum.OutTiltRad(), pendulum.TanSwayRad());
+        for (int i = 0; i < 48; ++i) {
+            pendulum.Step(1.0F / 60.0F, kUpright, { 0.0F, 0.0F, 1.0F }, layout.emptyRestOutRad, false);
+        }
+        CHECK(std::abs(pendulum.OutTiltRad() - layout.emptyRestOutRad) < 2.0F * kDeg);
+        CHECK(std::abs(pendulum.TanSwayRad()) < 2.0F * kDeg);
     }
 }
 

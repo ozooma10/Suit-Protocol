@@ -446,12 +446,12 @@ namespace SuitProtocol::Grip
             if (seconds < 0.0F || !std::isfinite(seconds) || !slots || count < kTetherArmBones) return;
             const float frame = seconds * static_cast<float>(kLibraryFps);
             // Fade per-helmet waist-hold carrier offset smoothly out across F02..F14 while
-            // the right-side pendulum sweep begins, and ramp bulky-suit rear-hip reach shift
-            // smoothly into the F23..F24 carabiner seat and back to zero by F33.
+            // carrying rigidly to the side waist, and ramp bulky-suit belt reach shift smoothly
+            // into the F16..F17 swung-carabiner clip and back to zero by F26.
             const float waistW = 1.0F - SmoothWeight((frame - 2.0F) / 12.0F);
-            const float reachW = frame <= 10.0F ? 0.0F
-                : (frame <= 23.0F ? SmoothWeight((frame - 10.0F) / 13.0F)
-                : (frame <= 24.0F ? 1.0F : 1.0F - SmoothWeight((frame - 24.0F) / 9.0F)));
+            const float reachW = frame <= 4.0F ? 0.0F
+                : (frame <= 16.0F ? SmoothWeight((frame - 4.0F) / 12.0F)
+                : (frame <= 17.0F ? 1.0F : 1.0F - SmoothWeight((frame - 17.0F) / 9.0F)));
             if (waistW <= 0.0F && reachW <= 0.0F) return;
             WithBoundActor(actor, [&](const ActorBinding& b) {
                 if (reachW > 0.0F && b.hasTetherReachDelta) {
@@ -466,11 +466,11 @@ namespace SuitProtocol::Grip
         {
             if (seconds < 0.0F || !std::isfinite(seconds) || !slots || count < kTetherArmBones) return;
             const float frame = seconds * static_cast<float>(kLibraryFps);
-            // Apply bulky-suit rear-hip reach adaptation across pickup (F00..F15..F24) and
-            // blend per-helmet waist-hold carrier offset in cleanly across the scoop into F33.
-            const float waistW = SmoothWeight((frame - 21.0F) / 12.0F);
-            const float reachW = frame <= 15.0F ? SmoothWeight(frame / 15.0F)
-                : 1.0F - SmoothWeight((frame - 15.0F) / 9.0F);
+            // Hold bulky-suit belt reach shift across grab (F11) through the entire carabiner-coupled
+            // pull to unclip (F23), then release smoothly and fade waist-hold tuck in into F33.
+            const float waistW = SmoothWeight((frame - 23.0F) / 10.0F);
+            const float reachW = frame <= 11.0F ? SmoothWeight(frame / 11.0F)
+                : (frame <= 23.0F ? 1.0F : 1.0F - SmoothWeight((frame - 23.0F) / 9.0F));
             if (waistW <= 0.0F && reachW <= 0.0F) return;
             WithBoundActor(actor, [&](const ActorBinding& b) {
                 if (reachW > 0.0F && b.hasTetherReachDelta) {

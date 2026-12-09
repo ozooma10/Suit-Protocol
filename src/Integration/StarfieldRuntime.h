@@ -178,6 +178,7 @@ namespace SuitProtocol
         };
         enum class StowHandoffPhase { Inactive, Pending, Active };
         enum class FirstPersonFadeMode { None, FadeIn, FadeOut, AwaitingCleanup };
+        enum class TetherStrapTrackMode { None, UnstowPull, PostUnclip };
 
         OSF::API::IOSFSceneAPI* SceneAPI(); // Null until OSF Animation is ready.
         const OSF::API::OSFEngineAPI* EngineAPI() const;
@@ -239,6 +240,9 @@ namespace SuitProtocol
         void ClearTetherBinding();
         void DestroyTether();
         void DiscardTether();
+        void BeginTetherUnstowPull();
+        void HandleTetherUnclipCue();
+        void EndTetherStrapTracking();
         void TickBeltTether(const RE::NiPointer<RE::NiAVObject>& root, bool loading);
 
         LiveSettings m_settings;
@@ -362,6 +366,7 @@ namespace SuitProtocol
         std::array<float, 3> m_tetherReleaseOffsetInHips{};
         std::chrono::steady_clock::time_point m_tetherReleaseStarted{};
         bool m_tetherReleaseActive{};
+        TetherStrapTrackMode m_tetherStrapTrack{ TetherStrapTrackMode::None };
         RE::NiPointer<RE::NiAVObject> m_tether;
         RE::NiPointer<RE::NiAVObject> m_tetherPivot;
         RE::NiPointer<RE::NiAVObject> m_tetherRightThigh;
