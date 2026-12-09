@@ -127,6 +127,10 @@
         {
           "atFrame": 71,
           "id": "suitprotocol.transition.commit"
+        },
+        {
+          "atFrame": 74,
+          "id": "suitprotocol.seat.settled"
         }
       ],
       "sound": [
@@ -192,6 +196,10 @@
         {
           "atFrame": 71,
           "id": "suitprotocol.transition.commit"
+        },
+        {
+          "atFrame": 74,
+          "id": "suitprotocol.seat.settled"
         }
       ],
       "sound": [
@@ -522,6 +530,109 @@
       ]
     },
     {
+      "id": "suitprotocol.route.helmet.abort_to_stowed",
+      "name": "Suit Protocol - Abort to Stowed",
+      "tags": [
+        "unseal"
+      ],
+      "stages": [
+        {
+          "clips": [
+            {
+              "file": "OSF/SuitProtocol/Animations/helmet_head_to_held.af",
+              "mask": "upperBody"
+            }
+          ]
+        }
+      ],
+      "action": [
+        {
+          "atFrame": 63,
+          "type": "osf.prop.attach",
+          "prop": "helmet"
+        }
+      ],
+      "cue": [
+        {
+          "atFrame": 62,
+          "id": "suitprotocol.hair.fade_hidden"
+        },
+        {
+          "atFrame": 63,
+          "id": "suitprotocol.helmet.apply_appearance"
+        },
+        {
+          "atFrame": 63,
+          "id": "suitprotocol.helmet.hide_head"
+        },
+        {
+          "atFrame": 63,
+          "id": "suitprotocol.transition.commit"
+        },
+        {
+          "atFrame": 63,
+          "id": "suitprotocol.hair.fade_in"
+        }
+      ],
+      "edges": [
+        {
+          "to": "suitprotocol.route.helmet.abort_to_stowed/segment-2",
+          "when": "end"
+        }
+      ]
+    },
+    {
+      "id": "suitprotocol.route.helmet.abort_to_stowed/segment-2",
+      "name": "Suit Protocol - Abort to Stowed",
+      "tags": [
+        "unseal"
+      ],
+      "stages": [
+        {
+          "clips": [
+            {
+              "file": "OSF/SuitProtocol/Animations/helmet_held_to_stow.af",
+              "mask": "rightArm"
+            }
+          ]
+        }
+      ],
+      "action": [
+        {
+          "atFrame": 0,
+          "type": "osf.prop.attach",
+          "prop": "helmet"
+        },
+        {
+          "atFrame": 17,
+          "type": "osf.prop.destroy",
+          "prop": "helmet"
+        }
+      ],
+      "cue": [
+        {
+          "atFrame": 0,
+          "id": "suitprotocol.helmet.apply_appearance"
+        },
+        {
+          "atFrame": 0,
+          "id": "suitprotocol.hold.exit"
+        },
+        {
+          "atFrame": 16,
+          "id": "suitprotocol.stow.handoff"
+        }
+      ],
+      "sound": [
+        {
+          "atFrame": 0,
+          "spec": "Sound/OSF/SuitProtocol/helmet_stow_foley.wav",
+          "role": "player",
+          "emitter": "role"
+        }
+      ]
+    },
+    {
       "id": "suitprotocol.route.helmet.hold",
       "name": "Suit Protocol - Hold Helmet",
       "tags": [
@@ -763,6 +874,10 @@
         {
           "atFrame": 73,
           "id": "suitprotocol.transition.commit"
+        },
+        {
+          "atFrame": 76,
+          "id": "suitprotocol.seat.settled"
         }
       ],
       "sound": [
@@ -828,6 +943,10 @@
         {
           "atFrame": 73,
           "id": "suitprotocol.transition.commit"
+        },
+        {
+          "atFrame": 76,
+          "id": "suitprotocol.seat.settled"
         }
       ],
       "sound": [
@@ -1217,6 +1336,10 @@
         {
           "atFrame": 53,
           "id": "suitprotocol.transition.commit"
+        },
+        {
+          "atFrame": 54,
+          "id": "suitprotocol.seat.settled"
         }
       ]
     },
@@ -1276,6 +1399,10 @@
         {
           "atFrame": 21,
           "id": "suitprotocol.transition.commit"
+        },
+        {
+          "atFrame": 98,
+          "id": "suitprotocol.audio.1p_stow"
         },
         {
           "atFrame": 114,

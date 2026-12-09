@@ -9,7 +9,7 @@ ROOT = Path(__file__).resolve().parents[1]
 PATH = ROOT / 'dist/OSF/SuitProtocol/suitprotocol.osf.json'
 PREFIX = 'suitprotocol.route.helmet.'
 FILES = 'OSF/SuitProtocol/Animations/'
-BASE_IDS = ['stowed_to_head','held_to_head','head_to_stowed','head_to_held','hold']
+BASE_IDS = ['stowed_to_head','held_to_head','head_to_stowed','head_to_held','abort_to_stowed','hold']
 # Align the recording's main contact transient with the fitted seated pose.
 # Decoded 10 ms RMS peaks: Lin 1.87 s (~56 frames), Heller 1.16 s (~35).
 # The original quest markers left Lin's peak about 0.4 s after seating.
