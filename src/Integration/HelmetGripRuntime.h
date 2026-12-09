@@ -1,4 +1,5 @@
 #pragma once
+#include "Core/BeltTether.h"
 #include "Core/CarriedAlignment.h"
 #include <span>
 #include <string>
@@ -24,6 +25,10 @@ namespace SuitProtocol::Grip
     // Rear-right outward shift in C_Hips local coordinates (metres) for helmets
     // wider or deeper than Constellation so they clear the resting glove and thigh.
     std::optional<std::array<float, 3>> HipClearanceOffset(RE::TESObjectARMO* armor, const HelmetModelFit* fit);
+    // Cached measured helmet profile (including chin-collar hook point) for belt-tether placement.
+    const HelmetProfile* CachedProfileForHelmet(RE::TESObjectARMO* armor, const HelmetModelFit* fit);
+    // Measure/lookup the equipped spacesuit's rear-right belt & hip radii (adjusted for actor body morphs).
+    SuitHipProfile ResolveSuitHipProfile(RE::Actor* actor, std::uint32_t* outSuitForm = nullptr);
     // Returns true when the ground NIF carries a skin reference or points at
     // skinned external .mesh resources (weightsPerVertex > 0).
     bool HasSkinnedGroundModel(std::string_view ground);

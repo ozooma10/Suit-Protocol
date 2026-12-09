@@ -32,6 +32,10 @@ namespace SuitProtocol::Util
     // Clone the helmet's world-model visual with TESBoundObject::Clone3D(nullptr, out).
     bool CreateEquippedHelmetVisual(::RE::TESBoundObject* helmet, ::RE::NiPointer<::RE::NiAVObject>& out);
 
+    // Load and clone a Starfield NIF directly from VFS (Data\Meshes\<meshPath> or BA2)
+    // via BSModelDB::Demand + NiObject::Clone, requiring no ESM form.
+    bool CreateLooseModelVisual(const char* meshPath, ::RE::NiPointer<::RE::NiAVObject>& out);
+
     // Refresh an owned clone after local placement/scale changes and sync its
     // BGSModelNode rig local entry when the actor rig has adopted it.
     bool UpdateOwnedVisual(::RE::NiAVObject* root, ::RE::NiAVObject* actorRoot);

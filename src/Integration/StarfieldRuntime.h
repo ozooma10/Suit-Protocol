@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Core/BeltTether.h"
 #include "Core/LiveSettings.h"
 #include "Core/HelmetPresentation.h"
 #include "Core/HelmetPolicyCadence.h"
@@ -102,6 +103,7 @@ namespace SuitProtocol
             m_equippedProfile = nullptr;
             m_frameRoot.reset();
             m_policyCadence.Invalidate();
+            m_tetherSuitDirty = true;
         }
         void InvalidateEquippedHelmet()
         {
@@ -222,6 +224,16 @@ namespace SuitProtocol
         void TickStowHandoff(bool loading = false);
         void CancelStowHandoff() { m_stowHandoffPhase = StowHandoffPhase::Inactive; }
         void ResetStowRetry(std::uint32_t form) { m_stowedRetryHelmetForm = form; m_stowedRetryFrames = 0; }
+        bool UseBeltTetherFor(std::uint32_t helmetForm) const;
+        void RefreshTetherLayout(bool force = false);
+        bool EnsureTether(bool loading = false);
+        bool AttachTether(const RE::NiPointer<RE::NiAVObject>& root, bool loading = false);
+        void StashTether();
+        bool DetachTether();
+        void ClearTetherBinding();
+        void DestroyTether();
+        void DiscardTether();
+        void TickBeltTether(const RE::NiPointer<RE::NiAVObject>& root, bool loading);
 
         LiveSettings m_settings;
         RE::NiPointer<RE::Actor> m_actor;
@@ -318,5 +330,23 @@ namespace SuitProtocol
         ProxyLocation m_proxyLocation{ ProxyLocation::Detached };
         RE::NiPointer<RE::NiAVObject> m_proxyTarget;
         std::string m_proxyTargetName;
+
+        // Grounded belt carabiner / quickdraw tether hardware + damped pendulum.
+        BeltTetherLayout m_tetherLayout{};
+        TetherPendulum m_tetherPendulum{};
+        std::chrono::steady_clock::time_point m_tetherLastTick{};
+        bool m_tetherHasTick{};
+        bool m_tetherLayoutReady{};
+        bool m_tetherSuitDirty{ true };
+        bool m_tetherLoadFailed{};
+        bool m_tetherWasLoaded{};
+        bool m_tetherAnchorDirty{ true };
+        std::uint32_t m_tetherSuitForm{};
+        std::uint32_t m_tetherHelmetForm{};
+        std::string m_tetherFitId;
+        RE::NiPointer<RE::NiAVObject> m_tether;
+        RE::NiPointer<RE::NiAVObject> m_tetherPivot;
+        RE::NiPointer<RE::NiAVObject> m_tetherRightThigh;
+        ProxyLocation m_tetherLocation{ ProxyLocation::Detached };
     };
 }

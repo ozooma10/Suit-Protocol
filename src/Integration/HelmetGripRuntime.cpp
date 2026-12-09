@@ -60,6 +60,7 @@ namespace SuitProtocol::Grip
         std::unordered_map<std::string, bool> g_groundSkinnedCache;
         std::unordered_set<std::string> g_loggedSkinnedGrounds;
         std::unordered_map<std::string, std::optional<HelmetProfile>> g_profileCache;
+        std::unordered_map<std::string, SuitHipProfile> g_suitHipCache;
         std::unordered_map<std::string, std::optional<HelmetModelFit>> g_runtimeFitCache;
         // SFSE plugins are process-lifetime. Keep the future alive through DLL
         // shutdown so the Windows loader lock is never held while joining it.
@@ -651,6 +652,79 @@ namespace SuitProtocol::Grip
         if (!ground || !*ground) return {};
         const auto* profile = CachedHelmetProfile(NormalizeModelPath(ground), fit);
         return profile ? EstimateHipClearanceOffset(*profile) : std::nullopt;
+    }
+    const HelmetProfile* CachedProfileForHelmet(RE::TESObjectARMO* armor, const HelmetModelFit* fit)
+    {
+        if (!armor) return nullptr;
+        const char* ground = armor->worldModels[0].model.c_str();
+        if (!ground || !*ground) return nullptr;
+        return CachedHelmetProfile(NormalizeModelPath(ground), fit);
+    }
+    SuitHipProfile ResolveSuitHipProfile(RE::Actor* actor, std::uint32_t* outSuitForm)
+    {
+        if (outSuitForm) *outSuitForm = 0;
+        SuitHipProfile base{};
+        if (!actor) return base;
+
+        constexpr RE::TESFormID kSpacesuitBodyKeywordID = 0x0023C7C0;
+        auto* suitKeyword = RE::TESForm::LookupByID<RE::BGSKeyword>(kSpacesuitBodyKeywordID);
+        RE::TESObjectARMO* suitArmor{};
+        actor->ForEachEquippedItem([&](const RE::BGSInventoryItem& item) {
+            auto* armor = item.object ? item.object->As<RE::TESObjectARMO>() : nullptr;
+            if (!armor) return RE::BSContainer::ForEachResult::kContinue;
+            if (suitKeyword && armor->HasKeyword(suitKeyword)) {
+                suitArmor = armor;
+                return RE::BSContainer::ForEachResult::kStop;
+            }
+            return RE::BSContainer::ForEachResult::kContinue;
+        });
+
+        const auto* npc = actor->GetNPC();
+        const bool female = npc && npc->IsFemale();
+        BodyMorphWeights morph{};
+        if (npc) {
+            morph.thin = npc->morphWeight.thin;
+            morph.muscular = npc->morphWeight.muscular;
+            morph.heavy = npc->morphWeight.fat;
+        }
+        if (!suitArmor) return ApplyBodyMorphToSuitProfile(base, morph);
+        if (outSuitForm) *outSuitForm = suitArmor->formID;
+
+        std::vector<std::string> wornPaths;
+        for (const auto& entry : suitArmor->modelArray) {
+            const auto* addon = entry.armorAddon;
+            if (!addon) continue;
+            const char* primary = addon->bipedModel[female ? 1 : 0].model.c_str();
+            const char* fallback = addon->bipedModel[0].model.c_str();
+            const char* raw = (primary && *primary) ? primary : fallback;
+            if (!raw || !*raw) continue;
+            auto norm = NormalizeModelPath(raw);
+            if (!IsValidMeshPath(norm)) continue;
+            // Skip first-person and glove-only/sleeve-only meshes to save I/O.
+            if (norm.find("_1st") != std::string::npos || norm.find("1stperson") != std::string::npos) continue;
+            wornPaths.push_back(std::move(norm));
+        }
+        if (!wornPaths.empty()) {
+            std::ranges::sort(wornPaths);
+            wornPaths.erase(std::unique(wornPaths.begin(), wornPaths.end()), wornPaths.end());
+
+            std::string key = female ? "F" : "M";
+            for (const auto& p : wornPaths) {
+                key.push_back('|');
+                key += p;
+            }
+            if (const auto it = g_suitHipCache.find(key); it != g_suitHipCache.end()) {
+                base = it->second;
+            } else {
+                base = MeasureSuitHipProfile(wornPaths, [](const std::string& path) { return ReadResourceBytes(path); });
+                if (g_suitHipCache.size() >= 128) g_suitHipCache.clear();
+                g_suitHipCache.emplace(key, base);
+                REX::INFO("[Proxy] measured spacesuit {:08X} ({}) belt={:.1f}mm upperHip={:.1f}mm lowerHip={:.1f}mm measured={}",
+                    suitArmor->formID, female ? "F" : "M",
+                    base.beltRadius * 1000.0F, base.upperHipRadius * 1000.0F, base.lowerHipRadius * 1000.0F, base.measured);
+            }
+        }
+        return ApplyBodyMorphToSuitProfile(base, morph);
     }
     bool HasSkinnedGroundModel(std::string_view ground)
     {

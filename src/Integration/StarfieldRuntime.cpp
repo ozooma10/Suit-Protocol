@@ -1407,6 +1407,7 @@ namespace SuitProtocol
     void StarfieldRuntime::RefreshStudioAlignment()
     {
         m_equippedModelFit.reset();
+        m_tetherSuitDirty = true;
         if (IsLoading() || !ActorLoaded()) return;
         const auto handle = CurrentActorScene();
         if (m_sceneOwnership.Owns(handle)) ApplySceneHelmetAppearance(GetActor(), handle, true);
