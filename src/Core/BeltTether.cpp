@@ -843,7 +843,8 @@ namespace SuitProtocol
                                           float initStrapTanRad,
                                           float initHelmOutRad,
                                           float initHelmTanRad,
-                                          float initHelmTwistRad) noexcept
+                                          float initHelmTwistRad,
+                                          const TetherVelocity* measuredVel) noexcept
     {
         m_pose = {};
         m_pose.strapOutRad = std::isfinite(initStrapOutRad) ? std::clamp(initStrapOutRad, 0.0F, 1.10F) : 0.19198622F;
@@ -852,21 +853,30 @@ namespace SuitProtocol
         m_pose.helmTanRad = std::isfinite(initHelmTanRad) ? std::clamp(initHelmTanRad, -1.40F, 1.40F) : 0.0F;
         m_pose.helmTwistRad = std::isfinite(initHelmTwistRad) ? std::clamp(initHelmTwistRad, -1.55F, 1.55F) : 0.0F;
 
-        const bool swungDrop = std::abs(m_pose.strapTanRad) > 0.35F || m_pose.helmOutRad > 0.30F;
+        const bool swungDrop = std::abs(m_pose.strapTanRad) > 0.25F || m_pose.helmOutRad > 0.30F;
         m_releaseDropStrapOutMax = swungDrop ? std::max(0.0F, m_pose.strapOutRad + 0.12F) : std::max(0.0F, m_pose.strapOutRad);
         m_releaseDropStrapTanMax = std::abs(m_pose.strapTanRad);
         m_releaseDropOutMax = swungDrop ? std::max(0.0F, m_pose.helmOutRad + 0.08F) : std::max(0.0F, m_pose.helmOutRad);
         m_releaseDropTanMax = std::abs(m_pose.helmTanRad);
         m_releaseDropTwistMax = std::abs(m_pose.helmTwistRad);
 
-        if (swungDrop) {
-            // Coupled 2-link gravity release from the side-waist clip pose: the hand releases
-            // outward-forward while gravity swings both carabiner strap and helmet back & down.
-            m_strapOutVel = 0.55F;
-            m_strapTanVel = std::abs(m_pose.strapTanRad) > 0.10F ? -std::copysign(1.65F, m_pose.strapTanRad) : 0.0F;
-            m_helmOutVel = -1.25F;
-            m_helmTanVel = 0.45F;
-            m_helmTwistVel = std::abs(m_pose.helmTwistRad) > 0.10F ? -std::copysign(0.85F, m_pose.helmTwistRad) : 0.0F;
+        if (measuredVel &&
+            std::isfinite(measuredVel->strapOut) && std::isfinite(measuredVel->strapTan) &&
+            std::isfinite(measuredVel->helmOut) && std::isfinite(measuredVel->helmTan) &&
+            std::isfinite(measuredVel->helmTwist)) {
+            // True C1 momentum inheritance from the live hand-carried arc at fly-through clip-on.
+            m_strapOutVel = std::clamp(measuredVel->strapOut, -3.50F, 3.50F);
+            m_strapTanVel = std::clamp(measuredVel->strapTan, -4.50F, 2.50F);
+            m_helmOutVel = std::clamp(measuredVel->helmOut, -5.50F, 2.50F);
+            m_helmTanVel = std::clamp(measuredVel->helmTan, -3.50F, 3.50F);
+            m_helmTwistVel = std::clamp(measuredVel->helmTwist, -3.50F, 3.50F);
+        } else if (swungDrop) {
+            // Authored v9 Balanced Guided Catch fly-through velocity fallback.
+            m_strapOutVel = -0.25F;
+            m_strapTanVel = std::abs(m_pose.strapTanRad) > 0.10F ? -std::copysign(2.55F, m_pose.strapTanRad) : 0.0F;
+            m_helmOutVel = -3.35F;
+            m_helmTanVel = 0.70F;
+            m_helmTwistVel = std::abs(m_pose.helmTwistRad) > 0.10F ? -std::copysign(1.15F, m_pose.helmTwistRad) : 0.0F;
         } else {
             m_strapOutVel = 0.35F;
             m_strapTanVel = 0.0F;
@@ -1037,8 +1047,8 @@ namespace SuitProtocol
         const float targetStrapOut = std::clamp(std::max(dynamicFloor + strideOutLift, gravOut), dynamicFloor, maxStrapOut);
         const float targetStrapTan = std::clamp(gravTan + trailTan * 0.55F + strideTanOffset * 0.50F, -maxStrapTan, maxStrapTan);
 
-        const float omega1 = strapDropping ? (loaded ? 7.40F : 11.50F) : (loaded ? (omega2 * 1.42F) : (omega2 * 2.00F));
-        const float zeta1 = strapDropping ? (loaded ? 0.56F : 0.52F)
+        const float omega1 = strapDropping ? (loaded ? 6.80F : 11.50F) : (loaded ? (omega2 * 1.42F) : (omega2 * 2.00F));
+        const float zeta1 = strapDropping ? (loaded ? 0.58F : 0.52F)
             : (loaded ? std::clamp(damp + 0.10F, 0.22F, 1.0F) : std::clamp(damp + 0.20F, 0.30F, 1.0F));
         const float invLever1 = (loaded ? 1.55F : 2.10F) * gain;
         const float ddStrapOut = (omega1 * omega1) * (targetStrapOut - m_pose.strapOutRad)
@@ -1107,8 +1117,8 @@ namespace SuitProtocol
         const float targetHelmOut = std::clamp((gravOut - m_pose.strapOutRad) * 0.28F + strideOutLift * 0.65F, minHelmOut, maxHelmOut);
         const float targetHelmTan = std::clamp((gravTan - m_pose.strapTanRad) * 0.32F + trailTan * 0.70F + strideTanOffset * 0.65F, -maxHelmTan, maxHelmTan);
 
-        const float effOmega2 = dropping ? 6.60F : omega2;
-        const float zeta2 = dropping ? 0.54F : damp;
+        const float effOmega2 = dropping ? 6.00F : omega2;
+        const float zeta2 = dropping ? 0.56F : damp;
         const float invLever2 = 1.45F * gain;
 
         const float ddHelmOut = (effOmega2 * effOmega2) * (targetHelmOut - m_pose.helmOutRad)
@@ -1117,10 +1127,10 @@ namespace SuitProtocol
         const float ddHelmTan = (effOmega2 * effOmega2) * (targetHelmTan - m_pose.helmTanRad)
                               - (2.0F * zeta2 * effOmega2) * m_helmTanVel
                               + effectiveTanForce * invLever2
-                              - (dropping ? (0.16F * ddStrapTan) : 0.0F);
+                              - (dropping ? (0.14F * ddStrapTan) : 0.0F);
 
-        const float omegaTwist = dropping ? 6.20F : (omega2 * 0.85F);
-        const float zetaTwist = dropping ? 0.58F : std::clamp(damp + 0.08F, 0.20F, 1.0F);
+        const float omegaTwist = dropping ? 5.80F : (omega2 * 0.85F);
+        const float zetaTwist = dropping ? 0.60F : std::clamp(damp + 0.08F, 0.20F, 1.0F);
         const float ddTwist = -(omegaTwist * omegaTwist) * m_pose.helmTwistRad
                             - (2.0F * zetaTwist * omegaTwist) * m_helmTwistVel
                             - deadzone(smoothYawAcc, 0.65F) * 0.16F * gain
@@ -1138,7 +1148,7 @@ namespace SuitProtocol
         const float minAllowedHelmOut = std::max(minHelmOut, (combinedFloor - m_pose.strapOutRad) / 0.65F);
         if (m_pose.helmOutRad < minAllowedHelmOut) {
             m_pose.helmOutRad = minAllowedHelmOut;
-            if (m_helmOutVel < 0.0F) m_helmOutVel = dropping ? (-m_helmOutVel * 0.20F) : 0.0F;
+            if (m_helmOutVel < 0.0F) m_helmOutVel = dropping ? (-m_helmOutVel * 0.18F) : 0.0F;
         } else if (m_pose.helmOutRad > effMaxHelmOut) {
             m_pose.helmOutRad = effMaxHelmOut;
             if (m_helmOutVel > 0.0F) m_helmOutVel = 0.0F;

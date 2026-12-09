@@ -368,6 +368,14 @@ namespace SuitProtocol
         std::chrono::steady_clock::time_point m_tetherReleaseStarted{};
         bool m_tetherReleaseActive{};
         TetherStrapTrackMode m_tetherStrapTrack{ TetherStrapTrackMode::None };
+        struct TetherApproachSample
+        {
+            BeltTetherReleaseState pose{};
+            std::chrono::steady_clock::time_point time{};
+            bool valid{};
+        };
+        TetherApproachSample m_tetherApproachPrev{};
+        TetherApproachSample m_tetherApproachCurr{};
         RE::NiPointer<RE::NiAVObject> m_tether;
         RE::NiPointer<RE::NiAVObject> m_tetherPivot;
         RE::NiPointer<RE::NiAVObject> m_tetherRightThigh;

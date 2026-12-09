@@ -140,6 +140,17 @@ namespace SuitProtocol
                                                       const ModelPlacement& releaseInHips,
                                                       const HelmetModelFit* fit) noexcept;
 
+    // Angular velocities (rad/s) for all 5 DOFs of the coupled 2-link belt tether,
+    // used to inherit true C1 hand-carried momentum at fly-through stow clip-on.
+    struct TetherVelocity
+    {
+        float strapOut{};
+        float strapTan{};
+        float helmOut{};
+        float helmTan{};
+        float helmTwist{};
+    };
+
     // Coupled 2-link gravity-aligned, inward-clamped double pendulum for the belt tether & helmet.
     // Driven by true world linear acceleration, yaw-turn centrifugal/tangential forces, gravity,
     // and live right-thigh stride contact.
@@ -152,7 +163,8 @@ namespace SuitProtocol
                               float initStrapTanRad,
                               float initHelmOutRad,
                               float initHelmTanRad,
-                              float initHelmTwistRad) noexcept;
+                              float initHelmTwistRad,
+                              const TetherVelocity* measuredVel = nullptr) noexcept;
         void BeginEmptyRelease(float initStrapOutRad, float initStrapTanRad) noexcept;
         void KickReleaseImpulse(const TetherTuning& tuning = {}) noexcept;
         void Step(float dt,

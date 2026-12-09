@@ -1291,7 +1291,7 @@ namespace
         CHECK(seal["stages"][0]["action"][0]["atFrame"] == 11);
         CHECK(HasCue(seal["stages"][0], "suitprotocol.helmet.apply_appearance", 11));
         CHECK(HasCue(seal["stages"][0], "suitprotocol.stow.suspend", 11));
-        CHECK(HasCue(seal["stages"][0], "suitprotocol.tether.unclip", 23));
+        CHECK(HasCue(seal["stages"][0], "suitprotocol.tether.unclip", 21));
         CHECK(seal["stages"][1]["action"][0]["atFrame"] == 0);
         CHECK(!HasCue(seal["stages"][0], "suitprotocol.hold.enter", 0));
         CHECK(HasCue(seal["stages"][1], "suitprotocol.seat.settled", 74));
@@ -1305,7 +1305,7 @@ namespace
 
         const auto& sealHeller = FindScene(HelmetScenes::SealHeller);
         CHECK(HasCue(sealHeller["stages"][0], "suitprotocol.stow.suspend", 11));
-        CHECK(HasCue(sealHeller["stages"][0], "suitprotocol.tether.unclip", 23));
+        CHECK(HasCue(sealHeller["stages"][0], "suitprotocol.tether.unclip", 21));
         CHECK(HasCue(sealHeller["stages"][1], "suitprotocol.seat.settled", 76));
         const auto& heldToHeadHeller = FindScene(HelmetScenes::SealFromHoldHeller);
         CHECK(HasCue(heldToHeadHeller["stages"][0], "suitprotocol.seat.settled", 76));
@@ -1313,9 +1313,9 @@ namespace
         const auto& abortToStowed = FindScene(HelmetScenes::AbortToStowed);
         CHECK(abortToStowed["stages"].size() == 2);
         CHECK(CountActions(abortToStowed["stages"][0], "osf.prop.destroy") == 0);
-        CHECK(HasCue(abortToStowed["stages"][1], "suitprotocol.stow.handoff", 16));
+        CHECK(HasCue(abortToStowed["stages"][1], "suitprotocol.stow.handoff", 18));
         CHECK(abortToStowed["stages"][1]["action"][1]["type"] == "osf.prop.destroy");
-        CHECK(abortToStowed["stages"][1]["action"][1]["atFrame"] == 17);
+        CHECK(abortToStowed["stages"][1]["action"][1]["atFrame"] == 19);
         CHECK(abortToStowed["stages"][1]["sound"][0]["spec"] == "Sound/OSF/SuitProtocol/helmet_stow_foley.wav");
 
         const auto& unseal = FindScene(
@@ -1325,8 +1325,8 @@ namespace
         CHECK(CountActions(unseal["stages"][0], "osf.prop.destroy") == 0);
         CHECK(HasCue(unseal["stages"][0], "suitprotocol.transition.commit", 63));
         CHECK(HasCue(unseal["stages"][1], "suitprotocol.hold.enter", 0));
-        CHECK(HasCue(unseal["stages"][2], "suitprotocol.stow.handoff", 16));
-        CHECK(unseal["stages"][2]["action"][1]["atFrame"] == 17);
+        CHECK(HasCue(unseal["stages"][2], "suitprotocol.stow.handoff", 18));
+        CHECK(unseal["stages"][2]["action"][1]["atFrame"] == 19);
 
         const auto& carried = FindScene(
             "suitprotocol.route.helmet.head_to_held");
@@ -1354,7 +1354,7 @@ namespace
 
         const auto& hold = FindScene("suitprotocol.route.helmet.hold");
         CHECK(HasCue(hold["stages"][0], "suitprotocol.stow.suspend", 11));
-        CHECK(HasCue(hold["stages"][0], "suitprotocol.tether.unclip", 23));
+        CHECK(HasCue(hold["stages"][0], "suitprotocol.tether.unclip", 21));
         CHECK(hold["stages"][1]["loops"] == 0);
         CHECK(hold["stages"][1]["advanceEdge"]["id"] == "stow");
         CHECK(hold["stages"][1]["advanceEdge"]["when"] == "advance");
@@ -1363,13 +1363,13 @@ namespace
         CHECK(hold["stages"][1]["clips"][0]["mask"] == "rightArm");
         CHECK(HasCue(hold["stages"][1], "suitprotocol.hold.enter", 0));
         CHECK(HasCue(hold["stages"][2], "suitprotocol.hold.exit", 0));
-        CHECK(HasCue(hold["stages"][2], "suitprotocol.stow.handoff", 16));
+        CHECK(HasCue(hold["stages"][2], "suitprotocol.stow.handoff", 18));
 
         const auto& sealTucked = FindScene(HelmetScenes::SealTucked);
         CHECK(sealTucked["stages"][0]["clips"][0]["mask"] == "rightArm");
         CHECK(sealTucked["stages"][0]["action"][0]["atFrame"] == 15);
         CHECK(HasCue(sealTucked["stages"][0], "suitprotocol.stow.suspend", 15));
-        CHECK(!HasCue(sealTucked["stages"][0], "suitprotocol.tether.unclip", 23));
+        CHECK(!HasCue(sealTucked["stages"][0], "suitprotocol.tether.unclip", 21));
         CHECK(sealTucked["stages"][0]["sound"][0]["spec"] == "Sound/OSF/SuitProtocol/helmet_unstow_foley_tucked.wav");
         const auto& unsealTucked = FindScene(HelmetScenes::UnsealTucked);
         CHECK(unsealTucked["stages"][2]["clips"][0]["mask"] == "rightArm");
@@ -4734,11 +4734,11 @@ namespace
             .translation = { 0.008F, -0.012F, 0.005F },
         };
         const TetherPose authored{
-            .strapOutRad = 24.0F * kDeg,
-            .strapTanRad = 72.0F * kDeg,
-            .helmOutRad = 82.0F * kDeg,
-            .helmTanRad = -40.0F * kDeg,
-            .helmTwistRad = 75.0F * kDeg,
+            .strapOutRad = 22.0F * kDeg,
+            .strapTanRad = 38.0F * kDeg,
+            .helmOutRad = 78.0F * kDeg,
+            .helmTanRad = -20.0F * kDeg,
+            .helmTwistRad = 25.0F * kDeg,
         };
         const auto exactInHips = EvaluateTetheredHelmetInHips(layout, authored, &fit);
 
@@ -4780,19 +4780,21 @@ namespace
             CHECK(std::abs(recon.rotation[i] - perturbedInHips.rotation[i]) < 2e-3F);
         }
 
-        // Simulate coupled 2-link gravity drop from side-waist clip -> both strap & helmet must
+        // Simulate coupled 2-link C1 velocity-inherited gravity catch -> both strap & helmet must
         // swing smoothly back & down to rest within ~1.4 s without clipping inward into the hip.
         TetherPendulum pendulum;
+        const TetherVelocity liveVel{ -0.25F, -2.55F, -3.35F, 0.70F, -1.15F };
         pendulum.BeginReleaseDrop(
-            decExact.strapOutRad, decExact.strapTanRad, decExact.helmOutRad, decExact.helmTanRad, decExact.helmTwistRad);
+            decExact.strapOutRad, decExact.strapTanRad, decExact.helmOutRad, decExact.helmTanRad, decExact.helmTwistRad,
+            &liveVel);
         const std::array<float, 9> kUpright{ 1, 0, 0, 0, 1, 0, 0, 0, 1 };
         float minOutSeen = 10.0F;
         for (int i = 0; i < 100; ++i) {
             pendulum.Step(1.0F / 60.0F, kUpright, { 0.0F, 0.0F, 1.0F }, layout.loadedRestOutRad, true);
             minOutSeen = std::min(minOutSeen, pendulum.Pose().helmOutRad);
-            if (i == 12) {
-                CHECK(pendulum.Pose().strapTanRad < 60.0F * kDeg && pendulum.Pose().strapTanRad > 12.0F * kDeg);
-                CHECK(pendulum.Pose().helmOutRad < 65.0F * kDeg && pendulum.Pose().helmOutRad > 10.0F * kDeg);
+            if (i == 6) {
+                CHECK(pendulum.Pose().strapTanRad < 32.0F * kDeg && pendulum.Pose().strapTanRad > 12.0F * kDeg);
+                CHECK(pendulum.Pose().helmOutRad < 62.0F * kDeg && pendulum.Pose().helmOutRad > 30.0F * kDeg);
             }
         }
         CHECK(minOutSeen >= -8.0F * kDeg);
@@ -4803,9 +4805,9 @@ namespace
         CHECK(std::abs(pendulum.Pose().helmTwistRad) < 3.0F * kDeg);
 
         // Simulate unstow pull tracking followed by empty carabiner spring-back at unclip.
-        pendulum.SetDrivenStrap(24.0F * kDeg, 72.0F * kDeg);
-        CHECK(std::abs(pendulum.OutTiltRad() - 24.0F * kDeg) < 1e-4F);
-        CHECK(std::abs(pendulum.TanSwayRad() - 72.0F * kDeg) < 1e-4F);
+        pendulum.SetDrivenStrap(22.0F * kDeg, 38.0F * kDeg);
+        CHECK(std::abs(pendulum.OutTiltRad() - 22.0F * kDeg) < 1e-4F);
+        CHECK(std::abs(pendulum.TanSwayRad() - 38.0F * kDeg) < 1e-4F);
         pendulum.BeginEmptyRelease(pendulum.OutTiltRad(), pendulum.TanSwayRad());
         for (int i = 0; i < 48; ++i) {
             pendulum.Step(1.0F / 60.0F, kUpright, { 0.0F, 0.0F, 1.0F }, layout.emptyRestOutRad, false);

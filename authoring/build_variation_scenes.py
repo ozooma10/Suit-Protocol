@@ -130,6 +130,13 @@ def build(document):
                     for cue in stage.get('cue', [])
                     if cue.get('id') != 'suitprotocol.tether.unclip'
                 ]
+            elif filename == 'helmet_held_to_stow.af':
+                for action in stage.get('action', []):
+                    if action.get('type') == 'osf.prop.destroy':
+                        action['atFrame'] = 17
+                for cue in stage.get('cue', []):
+                    if cue.get('id') == 'suitprotocol.stow.handoff':
+                        cue['atFrame'] = 16
         return scene
 
     for source in (

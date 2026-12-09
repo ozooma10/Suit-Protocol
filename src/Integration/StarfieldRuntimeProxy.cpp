@@ -29,18 +29,18 @@ namespace SuitProtocol
         // zero that nothing in the engine divides by a degenerate scale.
         constexpr float kStashedProxyScale = 0.0001F;
         constexpr char kBeltTetherMeshPath[] = "SuitProtocol\\helmet_carabiner.nif";
-        // Animated-carabiner side-waist stow clips the chin-collar rim onto the swung carabiner
-        // at F16 (1-frame overlap until osf.prop.destroy at F17), then launches the coupled
-        // 2-link gravity pendulum drop so physics swings strap + helmet back & down to rest.
-        constexpr float kTetherReleaseHoldMs = 34.0F;
-        constexpr float kTetherReleaseSeatMs = 75.0F;
+        // Balanced Guided Catch (v9) fly-through stow clips onto the carabiner IN MOTION at F18
+        // (1-frame moving overlap until osf.prop.destroy at F19) with ZERO freeze frame, inheriting
+        // live carried angular velocity directly into TetherPendulum!
+        constexpr float kTetherReleaseHoldMs = 0.0F;
+        constexpr float kTetherReleaseSeatMs = 60.0F;
         constexpr float kPickupBlendMs = 75.0F;
         constexpr float kDegToRad = std::numbers::pi_v<float> / 180.0F;
-        constexpr float kDefaultStowClipStrapOutRad = 24.0F * kDegToRad;
-        constexpr float kDefaultStowClipStrapTanRad = 72.0F * kDegToRad;
-        constexpr float kDefaultStowClipOutRad = 82.0F * kDegToRad;
-        constexpr float kDefaultStowClipTanRad = -40.0F * kDegToRad;
-        constexpr float kDefaultStowClipTwistRad = 75.0F * kDegToRad;
+        constexpr float kDefaultStowClipStrapOutRad = 22.0F * kDegToRad;
+        constexpr float kDefaultStowClipStrapTanRad = 38.0F * kDegToRad;
+        constexpr float kDefaultStowClipOutRad = 78.0F * kDegToRad;
+        constexpr float kDefaultStowClipTanRad = -20.0F * kDegToRad;
+        constexpr float kDefaultStowClipTwistRad = 25.0F * kDegToRad;
 
         bool EqualNoCase(std::string_view lhs, std::string_view rhs)
         {
@@ -274,6 +274,8 @@ namespace SuitProtocol
     void StarfieldRuntime::StashTether()
     {
         m_tetherStrapTrack = TetherStrapTrackMode::None;
+        m_tetherApproachPrev = {};
+        m_tetherApproachCurr = {};
         if (!m_tether || m_tetherLocation != ProxyLocation::Stow) return;
         m_tether->local.scale = kStashedProxyScale;
         Util::UpdateOwnedVisual(m_tether.get(), m_proxyActorRoot.get());
@@ -312,6 +314,8 @@ namespace SuitProtocol
         m_tetherWasLoaded = false;
         m_tetherReleaseActive = false;
         m_tetherStrapTrack = TetherStrapTrackMode::None;
+        m_tetherApproachPrev = {};
+        m_tetherApproachCurr = {};
         m_tetherReleaseOffsetInHips = {};
     }
 
@@ -341,6 +345,8 @@ namespace SuitProtocol
             m_tetherPendulum.BeginEmptyRelease(pose.strapOutRad, pose.strapTanRad);
         }
         m_tetherStrapTrack = TetherStrapTrackMode::None;
+        m_tetherApproachPrev = {};
+        m_tetherApproachCurr = {};
     }
 
     void StarfieldRuntime::ApplyProxyTransform(const ProxyAttachment& attachment)
@@ -690,9 +696,10 @@ namespace SuitProtocol
             }
             if (!AttachProxy(profile.stow, loading)) return;
             if (UseBeltTetherFor(m_proxyHelmetForm)) {
-                // Capture exact live 2-link clip pose at F16 (swung side-waist carabiner + rigid
-                // held helmet) and launch the coupled 2-link gravity pendulum drop after 1-frame overlap.
+                // Capture exact live 2-link clip pose + angular velocity at F18 (Balanced Guided Catch)
+                // and launch the coupled 2-link gravity catch IMMEDIATELY (zero freeze frame!).
                 const auto* fit = ResolveEquippedModelFit();
+                const auto now = std::chrono::steady_clock::now();
                 BeltTetherReleaseState rel{
                     .strapOutRad = kDefaultStowClipStrapOutRad,
                     .strapTanRad = kDefaultStowClipStrapTanRad,
@@ -700,14 +707,38 @@ namespace SuitProtocol
                     .helmTanRad = kDefaultStowClipTanRad,
                     .helmTwistRad = kDefaultStowClipTwistRad,
                 };
+                std::optional<TetherVelocity> measuredVel;
                 if (source) {
                     rel = DecomposeBeltTetherRelease(m_tetherLayout, PlacementFromTransform(*source), fit);
+                    // Derive true C1 angular velocity from the live carried-helmet approach history.
+                    const TetherApproachSample* refSample = nullptr;
+                    auto dtOf = [&](const TetherApproachSample& s) {
+                        return std::chrono::duration<float>(now - s.time).count();
+                    };
+                    if (m_tetherApproachCurr.valid && dtOf(m_tetherApproachCurr) >= 0.012F && dtOf(m_tetherApproachCurr) <= 0.120F) {
+                        refSample = &m_tetherApproachCurr;
+                    } else if (m_tetherApproachPrev.valid && dtOf(m_tetherApproachPrev) >= 0.012F && dtOf(m_tetherApproachPrev) <= 0.140F) {
+                        refSample = &m_tetherApproachPrev;
+                    }
+                    if (refSample) {
+                        const float invDt = 1.0F / dtOf(*refSample);
+                        measuredVel = TetherVelocity{
+                            .strapOut = (rel.strapOutRad - refSample->pose.strapOutRad) * invDt,
+                            .strapTan = (rel.strapTanRad - refSample->pose.strapTanRad) * invDt,
+                            .helmOut = (rel.helmOutRad - refSample->pose.helmOutRad) * invDt,
+                            .helmTan = (rel.helmTanRad - refSample->pose.helmTanRad) * invDt,
+                            .helmTwist = (rel.helmTwistRad - refSample->pose.helmTwistRad) * invDt,
+                        };
+                    }
                 }
                 m_tetherStrapTrack = TetherStrapTrackMode::None;
+                m_tetherApproachPrev = {};
+                m_tetherApproachCurr = {};
                 m_tetherPendulum.BeginReleaseDrop(
-                    rel.strapOutRad, rel.strapTanRad, rel.helmOutRad, rel.helmTanRad, rel.helmTwistRad);
+                    rel.strapOutRad, rel.strapTanRad, rel.helmOutRad, rel.helmTanRad, rel.helmTwistRad,
+                    measuredVel ? &*measuredVel : nullptr);
                 m_tetherReleaseOffsetInHips = rel.residualOffsetInHips;
-                m_tetherReleaseStarted = std::chrono::steady_clock::now();
+                m_tetherReleaseStarted = now;
                 m_tetherReleaseActive = true;
                 m_tetherWasLoaded = true;
                 const auto pose = m_tetherPendulum.Pose();
@@ -722,12 +753,13 @@ namespace SuitProtocol
                 m_proxy->local = TransformFromPlacement(placement);
                 (void)RefreshProxyVisual();
                 CancelStowHandoff();
-                REX::DEBUG("[Proxy] tether 2-link drop strap=({:+.1f},{:+.1f})deg helm=({:+.1f},{:+.1f},{:+.1f})deg res=({:+.1f},{:+.1f},{:+.1f})mm",
+                REX::DEBUG("[Proxy] tether C1 catch strap=({:+.1f},{:+.1f})deg helm=({:+.1f},{:+.1f},{:+.1f})deg vel={} res=({:+.1f},{:+.1f},{:+.1f})mm",
                     rel.strapOutRad * (180.0F / std::numbers::pi_v<float>),
                     rel.strapTanRad * (180.0F / std::numbers::pi_v<float>),
                     rel.helmOutRad * (180.0F / std::numbers::pi_v<float>),
                     rel.helmTanRad * (180.0F / std::numbers::pi_v<float>),
                     rel.helmTwistRad * (180.0F / std::numbers::pi_v<float>),
+                    measuredVel ? "live" : "authored",
                     rel.residualOffsetInHips[0] * 1000.0F,
                     rel.residualOffsetInHips[1] * 1000.0F,
                     rel.residualOffsetInHips[2] * 1000.0F);
@@ -1048,7 +1080,13 @@ namespace SuitProtocol
             }
         }
 
-        const auto solveLiveCarriedStrap = [&]() -> std::optional<BeltTetherStrapSolve> {
+        struct LiveCarriedSample
+        {
+            ModelPlacement localInHips{};
+            BeltTetherStrapSolve strap{};
+            const HelmetModelFit* fit{};
+        };
+        const auto sampleLiveCarried = [&]() -> std::optional<LiveCarriedSample> {
             if (!actor || !m_osf || !m_sceneOwnership.Owns(m_osf->GetSceneForActor(const_cast<RE::Actor*>(actor))) ||
                 m_activeFirstPersonScene || !m_appearanceSceneProp) {
                 return std::nullopt;
@@ -1065,7 +1103,8 @@ namespace SuitProtocol
                 ? m_tetherLayout.loadedRestOutRad
                 : m_tetherLayout.emptyRestOutRad;
             const auto solved = SolveBeltTetherStrapToHook(m_tetherLayout, *local, fit, minOut);
-            return solved.valid ? std::optional{ solved } : std::nullopt;
+            if (!solved.valid) return std::nullopt;
+            return LiveCarriedSample{ *local, solved, fit };
         };
 
         if (handoffActive) {
@@ -1078,18 +1117,19 @@ namespace SuitProtocol
             pose.strapOutRad = std::lerp(m_tetherLayout.emptyRestOutRad, m_tetherLayout.loadedRestOutRad, s);
             m_tetherPendulum.Reset(pose.strapOutRad);
         } else if (holdingRelease) {
-            // Keep the swung carabiner + helmet pinned at the exact F16 clip pose for 1 frame until osf.prop.destroy at F17.
             pose = m_tetherPendulum.Pose();
         } else if (!loaded && m_tetherStrapTrack == TetherStrapTrackMode::UnstowPull) {
-            // Unstow F11..F23: keep the carabiner locked to the moving helmet's chin-collar hook
-            // as the player pulls it forward-outward to the side waist before unclipping at F23.
-            if (const auto solved = solveLiveCarriedStrap()) {
-                m_tetherPendulum.SetDrivenStrap(solved->strapOutRad, solved->strapTanRad);
+            // Unstow F11..F21: keep the carabiner locked to the moving helmet's chin-collar hook
+            // as the player pulls it forward-outward before fly-through unclip at F21.
+            if (const auto carried = sampleLiveCarried()) {
+                m_tetherPendulum.SetDrivenStrap(carried->strap.strapOutRad, carried->strap.strapTanRad);
             }
             pose = m_tetherPendulum.Pose();
         } else {
             if (loaded) {
                 m_tetherStrapTrack = TetherStrapTrackMode::None;
+                m_tetherApproachPrev = {};
+                m_tetherApproachCurr = {};
                 if (!m_tetherWasLoaded) {
                     m_tetherPendulum.Reset(m_tetherLayout.loadedRestOutRad);
                     m_tetherPendulum.KickReleaseImpulse();
@@ -1103,18 +1143,35 @@ namespace SuitProtocol
             pose = m_tetherPendulum.Pose();
 
             if (!loaded) {
-                const auto solved = solveLiveCarriedStrap();
+                const auto carried = sampleLiveCarried();
                 if (m_tetherStrapTrack == TetherStrapTrackMode::PostUnclip) {
-                    if (!solved || solved->cradleGapM > 0.175F) {
+                    if (!carried || carried->strap.cradleGapM > 0.140F) {
                         m_tetherStrapTrack = TetherStrapTrackMode::None;
                     }
-                } else if (solved && solved->cradleGapM < 0.145F) {
-                    // Stow approach (F08..F16): smoothly swing the empty carabiner outward-forward
-                    // to meet the helmet's chin-collar rim right as it arrives at the side waist.
-                    const float u = std::clamp((0.145F - solved->cradleGapM) / 0.130F, 0.0F, 1.0F);
-                    const float w = u * u * (3.0F - 2.0F * u);
-                    pose.strapOutRad = std::lerp(pose.strapOutRad, solved->strapOutRad, w);
-                    pose.strapTanRad = std::lerp(pose.strapTanRad, solved->strapTanRad, w);
+                } else if (carried && carried->strap.cradleGapM < 0.090F) {
+                    // Record live carried 2-link pose on final approach so F18 stow.handoff
+                    // inherits exact C1 linear & angular momentum into TetherPendulum.
+                    const bool pushSample = !m_tetherApproachCurr.valid ||
+                        std::chrono::duration<float>(now - m_tetherApproachCurr.time).count() >= 0.010F;
+                    if (pushSample) {
+                        m_tetherApproachPrev = m_tetherApproachCurr;
+                        m_tetherApproachCurr = {
+                            DecomposeBeltTetherRelease(m_tetherLayout, carried->localInHips, carried->fit),
+                            now,
+                            true,
+                        };
+                    }
+                    // Contact-driven carabiner deflection: hangs completely still at rest until
+                    // the chin-collar rim physically reaches the carabiner gate (< 48 mm).
+                    if (carried->strap.cradleGapM < 0.048F) {
+                        const float u = std::clamp((0.048F - carried->strap.cradleGapM) / 0.046F, 0.0F, 1.0F);
+                        const float w = u * u * (3.0F - 2.0F * u);
+                        pose.strapOutRad = std::lerp(pose.strapOutRad, carried->strap.strapOutRad, w);
+                        pose.strapTanRad = std::lerp(pose.strapTanRad, carried->strap.strapTanRad, w);
+                    }
+                } else {
+                    m_tetherApproachPrev = {};
+                    m_tetherApproachCurr = {};
                 }
             }
         }

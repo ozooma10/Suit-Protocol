@@ -1,30 +1,27 @@
-"""Author animated-carabiner side-waist stow/drop (28f) & pull-unclip (34f) clips.
+"""Author Balanced Guided Catch (v9) continuous-arc stow (30f) & pull-unclip (34f) clips.
 
 Produces upperBody clips anchored over neutral C_Hips using OSF Animation's exact
 upperBody spine feather weights (C_Spine=0.25, C_Spine1=0.50, C_Spine2=0.75, C_Chest=1.00):
 
-- helmet_held_to_stow.af (28 frames = 0.900 s @ 30 fps; stow.handoff F16, destroy F17):
-    - F00..F16: Right hand carries the helmet 100% RIGIDLY in grip_held (0.0 deg local
-                hand slip! Zero telekinetic spin, zero OSF 0.40s crossfade drift!) a
-                short, natural arc (~34 deg tilt) just past the side waist to meet the
-                carabiner strap swung outward-forward (strapOut=+24 deg, strapTan=+72 deg).
-    - F16..F17: Two-frame clip-on overlap at the exact swung-carabiner side-waist pose
-                (helmOut=+82 deg, helmTan=-40 deg, helmTwist=+75 deg). At F16 the runtime
-                captures both Link 1 (swung strap) and Link 2 (helmet) and launches the
-                coupled 2-link gravity pendulum drop!
-    - F17..F27: Right hand releases cleanly outward-forward to idle while live 2-link
-                pendulum physics swings both carabiner strap and helmet back and down
-                together into the Candidate B 58-deg gravity hang!
+- helmet_held_to_stow.af (30 frames = 0.967 s @ 30 fps; stow.handoff F18, destroy F19):
+    - F00..F18: ONE continuous C1 SE(3) Hermite arc on the exact helmet_hold -> rest geodesic
+                (detour = 2.2 deg!), letting the heavy crown pivot naturally by gravity inside
+                the palm (0.0 mm palm slide) into the contact-driven carabiner gate (strapTan=+38 deg)
+                with ZERO deceleration stop at F18!
+    - F18..F19: Moving 1-frame overlap: F19 moves along the exact live 2-link pendulum step while
+                C++ TetherPendulum inherits the live carried angular velocity with zero freeze frame
+                (0.5 deg rotation-axis delta across hand-to-physics handoff!).
+    - F19..F29: Fingers uncurl gently off the rim and right hand peels cleanly outward-forward
+                back to idle while physics catches the momentum into the Candidate B 58-deg hang.
 
-- helmet_stow_to_held.af (34 frames = 1.100 s @ 30 fps; grab/suspend F11, unclip F23):
+- helmet_stow_to_held.af (34 frames = 1.100 s @ 30 fps; grab/suspend F11, unclip F21):
     - F00..F11: Subtle right torso turn and natural rear-hip reach onto the stowed helmet.
-    - F11..F23: 12-frame (0.40 s) smooth pull outward-forward to the side waist while the
-                live carabiner strap visibly swings forward attached to the chin-collar
-                rim (0 -> +72 deg), transitioning cleanly into grip_held by F23.
-    - F23:      Carabiner unclips cleanly at the side waist (suitprotocol.tether.unclip)
-                and springs back down to empty rest under live pendulum physics.
-    - F23..F33: Right hand carries the helmet 100% RIGIDLY in grip_held (0.0 deg slip!)
-                forward into exact helmet_hold.af F00 (and seamlessly into Equip lift!).
+    - F11..F21: 10-frame (0.33 s) fly-through pull forward ON the swinging carabiner strap
+                (0 -> +38 deg) with non-zero forward momentum at F21 (zero mid-pull stop!).
+    - F21:      Carabiner unclips cleanly in motion (suitprotocol.tether.unclip) and springs
+                back down to empty rest under live pendulum physics.
+    - F21..F33: C1-matched SE(3) Hermite lift straight into exact helmet_hold.af F00 (0.0 mm
+                palm slide!), flowing seamlessly into helmet_held_to_head on Equip.
 
 Target rest pose matches SuitProtocol::SolveBeltTetherLayout() for Constellation
 (Candidate B: rear-right azimuth -55 deg, 58-deg crown droop, 11-deg loaded strap).
@@ -50,11 +47,12 @@ SOURCES = {
     "helmet_held_to_stow": "e6204984453ba8c3a91f0eca7dcf305a5110ddb0491b80e44b8688920de6792e",
     "helmet_stow_to_held": "72452cd7e98cc9af2a9dc8d9affb1c5ec98f6aabb42453103fff9d1d978b20a9",
 }
-STOW_FRAMES = 28
+STOW_FRAMES = 30
 UNSTOW_FRAMES = 34
-STOW_CONTACT_FRAMES = (16, 17)
+STOW_CLIP_FRAME = 18
+STOW_CONTACT_FRAMES = (STOW_CLIP_FRAME,)
 UNSTOW_GRAB_FRAME = 11
-UNSTOW_UNCLIP_FRAME = 23
+UNSTOW_UNCLIP_FRAME = 21
 
 CARRIER = "R_AnimObject1"
 R_ARM = ("R_Biceps", "R_Forearm", "R_Wrist")
@@ -67,13 +65,19 @@ SHELL_CENTER_H = np.array([0.0, 0.010, 0.125])
 R_PALM_CONTACT_H = np.array([0.112, 0.102, 0.056])
 R_FINGER_PREFIXES = ("R_Thumb", "R_Index", "R_Middle", "R_Ring", "R_Pinky", "R_Cup")
 
-# Exact swung-carabiner side-waist clip/unclip pose (0.0 deg local hand slip from grip_held!,
-# relaxed 95 deg elbow, 13.6 cm forearm clearance matching helmet_hold, 34 deg total tilt!).
-CLIP_STRAP_OUT_DEG = 24.0
-CLIP_STRAP_TAN_DEG = 72.0
-CLIP_HELM_OUT_DEG = 82.0
-CLIP_HELM_TAN_DEG = -40.0
-CLIP_HELM_TWIST_DEG = 75.0
+# Balanced Guided Catch (v9) fly-through clip/unclip pose on the exact helmet_hold -> rest geodesic
+# (detour = 2.2 deg!): contact-driven 38-deg strap deflection (no early magnet float), relaxed
+# 115-deg elbow, 15.6 cm forearm clearance, 0.0 mm palm slide (45-deg gravity pivot in palm).
+CLIP_STRAP_OUT_DEG = 22.0
+CLIP_STRAP_TAN_DEG = 38.0
+CLIP_HELM_OUT_DEG = 78.0
+CLIP_HELM_TAN_DEG = -20.0
+CLIP_HELM_TWIST_DEG = 25.0
+CLIP_PALM_PIVOT_DEG = -45.0
+
+# Exact C1 fly-through angular velocity (rad/s) at stow clip-on (F18), inherited directly by C++ TetherPendulum!
+# Tuned so hand speed builds monotonically through F00..F18 (~0.85 m/s) into ONE unbroken bell curve!
+CLIP_RELEASE_VEL_RAD_S = (-0.25, -2.55, -3.35, 0.70, -1.15)
 
 
 def _rx(rad: float) -> np.ndarray:
@@ -149,6 +153,99 @@ def _interp_m4(ma: np.ndarray, mb: np.ndarray, t: float) -> np.ndarray:
     q = _slerp(quaternion(ma), quaternion(mb), t)
     p = ma[:3, 3] * (1.0 - t) + mb[:3, 3] * t
     return transform(q, p)
+
+
+def _so3_log(r: np.ndarray) -> np.ndarray:
+    """Exact logarithm SO(3) -> R^3 via unit quaternion (singularity-free up to pi)."""
+    q = quaternion(_m4(r, np.zeros(3)))
+    if q[0] < 0.0:
+        q = -q
+    v = q[1:]
+    nv = float(np.linalg.norm(v))
+    if nv < 1e-8:
+        return np.zeros(3, dtype=float)
+    angle = 2.0 * math.atan2(nv, float(q[0]))
+    return (angle / nv) * v
+
+
+def _so3_exp(phi: np.ndarray) -> np.ndarray:
+    angle = float(np.linalg.norm(phi))
+    if angle < 1e-8:
+        return np.eye(3, dtype=float)
+    return _axis_angle(phi / angle, angle)
+
+
+def _se3_hermite(
+    m0: np.ndarray,
+    v0: np.ndarray,
+    w0_body: np.ndarray,
+    m1: np.ndarray,
+    v1: np.ndarray,
+    w1_body: np.ndarray,
+    s: float,
+    duration_s: float,
+    arc_vec: np.ndarray | None = None,
+) -> np.ndarray:
+    """C1-exact cubic Hermite spline on SE(3) matching endpoint poses and linear/angular velocities.
+
+    Uses right-invariant Lie-algebra coordinates relative to m1 so dR/dt at s=1 equals R1*[w1_body]_x
+    identically; optional arc_vec uses sin^2(pi*s) so endpoint derivatives remain exact!
+    """
+    h00 = 2.0 * s * s * s - 3.0 * s * s + 1.0
+    h10 = s * s * s - 2.0 * s * s + s
+    h01 = -2.0 * s * s * s + 3.0 * s * s
+    h11 = s * s * s - s * s
+
+    p = h00 * m0[:3, 3] + h10 * (duration_s * v0) + h01 * m1[:3, 3] + h11 * (duration_s * v1)
+    if arc_vec is not None:
+        p = p + (math.sin(math.pi * s) ** 2) * arc_vec
+
+    # For zero start velocity (stow) use m1-anchored log; for zero end velocity (unstow) use m0-anchored log
+    # so the non-zero velocity endpoint sits at phi=0 where d(exp)/d(phi) = I identically!
+    if float(np.linalg.norm(w0_body)) < 1e-7:
+        phi0 = _so3_log(m1[:3, :3].T @ m0[:3, :3])
+        phi = h00 * phi0 + h11 * (duration_s * w1_body)
+        r = m1[:3, :3] @ _so3_exp(phi)
+    else:
+        phi1 = _so3_log(m0[:3, :3].T @ m1[:3, :3])
+        phi = h10 * (duration_s * w0_body) + h01 * phi1
+        r = m0[:3, :3] @ _so3_exp(phi)
+    return _m4(r, p)
+
+
+def step_2link_pendulum(
+    q_rad: tuple[float, float, float, float, float],
+    v_rad_s: tuple[float, float, float, float, float],
+    dt_total: float,
+    loaded_rest_out: float = math.radians(11.0),
+) -> tuple[tuple[float, float, float, float, float], tuple[float, float, float, float, float]]:
+    """Exact Python mirror of SuitProtocol::TetherPendulum::Step() during 2-link release catch."""
+    so, st, ho, ht, htw = q_rad
+    v_so, v_st, v_ho, v_ht, v_htw = v_rad_s
+    substeps = max(1, int(round(dt_total / (1.0 / 120.0))))
+    dt = dt_total / substeps
+    w1, z1 = 6.8, 0.58
+    w2, z2 = 6.0, 0.56
+    w_tw, z_tw = 5.8, 0.60
+    min_so = loaded_rest_out
+    min_ho = -math.radians(5.25)
+    for _ in range(substeps):
+        dd_so = -(w1 * w1) * (so - loaded_rest_out) - (2.0 * z1 * w1) * v_so
+        dd_st = -(w1 * w1) * st - (2.0 * z1 * w1) * v_st
+        dd_ho = -(w2 * w2) * ho - (2.0 * z2 * w2) * v_ho
+        dd_ht = -(w2 * w2) * ht - (2.0 * z2 * w2) * v_ht - 0.14 * dd_st
+        dd_htw = -(w_tw * w_tw) * htw - (2.0 * z_tw * w_tw) * v_htw
+        v_so += dd_so * dt; v_st += dd_st * dt
+        v_ho += dd_ho * dt; v_ht += dd_ht * dt; v_htw += dd_htw * dt
+        so += v_so * dt; st += v_st * dt
+        ho += v_ho * dt; ht += v_ht * dt; htw += v_htw * dt
+        if so < min_so:
+            so = min_so
+            if v_so < 0.0: v_so = 0.0
+        if ho < min_ho:
+            ho = min_ho
+            if v_ho < 0.0: v_ho = -v_ho * 0.18
+    return (so, st, ho, ht, htw), (v_so, v_st, v_ho, v_ht, v_htw)
 
 
 def _twist_deg_about(r_rel: np.ndarray, axis: np.ndarray) -> float:
@@ -388,23 +485,73 @@ def plan_clip(
     grip_held = np.linalg.inv(ao_held) @ r_wrist_held
     grip_rest = contact_grip_in_helmet(rest_helmet)
     r_wrist_rest = rest_helmet @ grip_rest
-    r_wrist_clip = clip_helmet @ grip_held
     r_wrist_idle = w_idle["R_Wrist"]
 
     r_palm_held_h = (grip_held @ np.append(PALM_IN_WRIST, 1.0))[:3]
     r_z_held_h = grip_held[:3, 2]
     r_z_rest_h = grip_rest[:3, 2]
 
+    def pivoted_grip(roll_deg: float) -> np.ndarray:
+        """Pure gravity pivot around palm normal at the exact held contact point (0.0 mm palm slide!)."""
+        if abs(roll_deg) < 1e-6:
+            return grip_held
+        r_piv = _axis_angle(r_z_held_h, math.radians(roll_deg))
+        r_g = r_piv @ grip_held[:3, :3]
+        t_g = r_palm_held_h - r_g @ PALM_IN_WRIST
+        return _m4(r_g, t_g)
+
+    grip_clip = pivoted_grip(CLIP_PALM_PIVOT_DEG)
+    r_wrist_clip = clip_helmet @ grip_clip
+
+    def eval_2link_world(q_rad: tuple[float, float, float, float, float]) -> np.ndarray:
+        so, st, ho, ht, htw = q_rad
+        h_hips, _ = constellation_tether_helmet_in_hips(
+            (math.degrees(ho), math.degrees(ht), math.degrees(htw)),
+            (math.degrees(so), math.degrees(st)),
+        )
+        return hips_bind @ h_hips
+
+    # Exact C1 release velocity at STOW_CLIP_FRAME (F20) & 1-frame overlap pose (F21) moving in lockstep with physics!
+    q_clip_rad = (
+        math.radians(CLIP_STRAP_OUT_DEG),
+        math.radians(CLIP_STRAP_TAN_DEG),
+        math.radians(CLIP_HELM_OUT_DEG),
+        math.radians(CLIP_HELM_TAN_DEG),
+        math.radians(CLIP_HELM_TWIST_DEG),
+    )
+    eps = 1e-4
+    q_plus = tuple(q_clip_rad[i] + eps * CLIP_RELEASE_VEL_RAD_S[i] for i in range(5))
+    q_minus = tuple(q_clip_rad[i] - eps * CLIP_RELEASE_VEL_RAD_S[i] for i in range(5))
+    m_plus = eval_2link_world(q_plus)
+    m_minus = eval_2link_world(q_minus)
+    v_clip_world = (m_plus[:3, 3] - m_minus[:3, 3]) / (2.0 * eps)
+    w_clip_body = (_so3_log(clip_helmet[:3, :3].T @ m_plus[:3, :3]) - _so3_log(clip_helmet[:3, :3].T @ m_minus[:3, :3])) / (2.0 * eps)
+    q_f21_rad, _ = step_2link_pendulum(q_clip_rad, CLIP_RELEASE_VEL_RAD_S, 1.0 / 30.0)
+    clip_overlap_helmet = eval_2link_world(q_f21_rad)
+
+    # Exact C1 fly-through velocity at UNSTOW_UNCLIP_FRAME (F21) so unstow NEVER stops mid-pull!
+    unstow_pull_dur = float(UNSTOW_UNCLIP_FRAME - UNSTOW_GRAB_FRAME) / 30.0
+    unstow_exit_slope = 1.15  # du/ds at s=1: continuous forward-upward momentum through unclip!
+    u_dot_unclip = unstow_exit_slope / unstow_pull_dur
+    q_rest_rad = (math.radians(11.0), 0.0, 0.0, 0.0, 0.0)
+    q_unclip_vel = tuple((q_clip_rad[i] - q_rest_rad[i]) * u_dot_unclip for i in range(5))
+    mu_plus = eval_2link_world(tuple(q_clip_rad[i] + eps * q_unclip_vel[i] for i in range(5)))
+    mu_minus = eval_2link_world(tuple(q_clip_rad[i] - eps * q_unclip_vel[i] for i in range(5)))
+    v_unclip_world = (mu_plus[:3, 3] - mu_minus[:3, 3]) / (2.0 * eps)
+    w_unclip_body = (_so3_log(clip_helmet[:3, :3].T @ mu_plus[:3, :3]) - _so3_log(clip_helmet[:3, :3].T @ mu_minus[:3, :3])) / (2.0 * eps)
+
     def pull_wrist_on_shell(ao: np.ndarray, g_t: float) -> np.ndarray:
-        """Smoothly blend right palm from rest grab (g_t=0) -> exact grip_held (g_t=1) during F11..F17 pull."""
+        """Smoothly blend right palm from rest grab (g_t=0) -> grip_clip (g_t=1) during F11..F21 pull."""
         if g_t <= 1e-6:
             return ao @ grip_rest
         if g_t >= 1.0 - 1e-6:
-            return ao @ grip_held
+            return ao @ grip_clip
+        r_palm_clip_h = (grip_clip @ np.append(PALM_IN_WRIST, 1.0))[:3]
+        r_z_clip_h = grip_clip[:3, 2]
         palm_h = SHELL_CENTER_H + _slerp_vec(
-            R_PALM_CONTACT_H - SHELL_CENTER_H, r_palm_held_h - SHELL_CENTER_H, g_t
+            R_PALM_CONTACT_H - SHELL_CENTER_H, r_palm_clip_h - SHELL_CENTER_H, g_t
         )
-        z_h = unit(_slerp_vec(r_z_rest_h, r_z_held_h, g_t))
+        z_h = unit(_slerp_vec(r_z_rest_h, r_z_clip_h, g_t))
         z_w = unit(ao[:3, :3] @ z_h)
         x_t = _slerp_vec(r_wrist_rest[:3, 0], r_wrist_clip[:3, 0], g_t)
         x_w = unit(x_t - z_w * float(x_t @ z_w))
@@ -413,7 +560,7 @@ def plan_clip(
         palm_w = (ao @ np.append(palm_h, 1.0))[:3]
         return _m4(r_wr, palm_w - r_wr @ PALM_IN_WRIST)
 
-    hand_clear_w = np.array([0.88, 0.34, 0.16])
+    hand_clear_w = np.array([0.88, 0.30, 0.14])
     hip_clear_w = np.array([0.85, -0.15, 0.12])
     l_clav_idle_q = base_idle_deltas["L_Clavicle"][0]
     r_clav_idle_q = base_idle_deltas["R_Clavicle"][0]
@@ -421,48 +568,64 @@ def plan_clip(
 
     contact_target = clip_helmet if name == "helmet_held_to_stow" else rest_helmet
     num_frames = STOW_FRAMES if name == "helmet_held_to_stow" else UNSTOW_FRAMES
+    stow_approach_dur = float(STOW_CLIP_FRAME) / 30.0
+    unstow_lift_dur = float(num_frames - 1 - UNSTOW_UNCLIP_FRAME) / 30.0
+
+    # Hand follow-through velocity at F18 release: peels briskly outward-down off the moving rim
+    # so the glove clears the helmet cheek cleanly on F19..F22 with generous daylight.
+    r_wr_rel_vel = np.array([0.42, 0.14, -0.16], dtype=float)
+
     plan = []
     for f in range(num_frames):
         if name == "helmet_held_to_stow":
-            # === STOW (F00..F27, clip & drop at F16..F17) ===
-            if f <= 16:
-                torso_w = 0.75 * smoothstep(f / 15.0)
-            elif f == 17:
-                torso_w = 0.75
+            # === STOW (F00..F31, C1 fly-through clip at F20, moving overlap at F21, organic follow-through!) ===
+            # Subtle offset torso/shoulder lead-follow: leads by ~2f on approach, settles smoothly after release.
+            if f <= STOW_CLIP_FRAME + 2:
+                torso_w = 0.80 * smoothstep(f / float(STOW_CLIP_FRAME - 1))
             else:
-                torso_w = 0.75 * (1.0 - smoothstep((f - 17.0) / (num_frames - 1 - 17.0)))
+                torso_w = 0.80 * (1.0 - smoothstep((f - (STOW_CLIP_FRAME + 2.0)) / float(num_frames - 1 - (STOW_CLIP_FRAME + 2.0))))
 
-            right_retract_w = 0.65 * smoothstep((f - 4.0) / 11.0) * (1.0 - smoothstep((f - 17.0) / 9.0))
-            head_hip_w = 0.70 * smoothstep((f - 2.0) / 12.0) * (1.0 - smoothstep((f - 17.0) / 9.0))
-            r_held_w = 1.0 - 0.65 * smoothstep((f - 4.0) / 12.0)
-            if f > 17:
-                r_held_w = 0.35 * (1.0 - smoothstep((f - 17.0) / 9.0))
-            r_grip_w = 1.0 - smoothstep((f - 17.0) / 5.0)
-            r_contact_blend = smoothstep((f - 4.0) / 11.0) * (1.0 - smoothstep((f - 17.0) / 9.0))
+            right_retract_w = 0.72 * smoothstep((f - 2.0) / 14.0) * (1.0 - smoothstep((f - (STOW_CLIP_FRAME + 1.0)) / 10.0))
+            head_hip_w = 0.72 * smoothstep((f - 1.0) / 14.0) * (1.0 - smoothstep((f - (STOW_CLIP_FRAME + 1.0)) / 10.0))
+            r_held_w = 1.0 - 0.65 * smoothstep((f - 3.0) / 15.0)
+            if f > STOW_CLIP_FRAME:
+                r_held_w = 0.35 * (1.0 - smoothstep((f - float(STOW_CLIP_FRAME)) / 10.0))
+            # Fingers begin uncurling gently right across F19..F24 as the hand lets go of the rim!
+            r_grip_w = 1.0 - smoothstep((f - (STOW_CLIP_FRAME - 0.5)) / 4.5)
+            r_contact_blend = smoothstep((f - 4.0) / 14.0) * (1.0 - smoothstep((f - (STOW_CLIP_FRAME + 1.0)) / 10.0))
 
             if f == 0:
                 ao = ao_held.copy()
                 r_wr = r_wrist_held.copy()
                 r_on_shell = True
-            elif f <= 16:
-                # 100% RIGID grip_held carry (0.0 deg hand slip!) to swung-forward carabiner at side waist!
-                u = smoothstep(f / 16.0)
-                ao = _interp_m4(ao_held, clip_helmet, u)
-                ao[:3, 3] += 0.032 * math.sin(math.pi * u) * hip_clear_w
-                r_wr = ao @ grip_held
-                r_on_shell = True
-            elif f == 17:
-                ao = clip_helmet.copy()
-                r_wr = r_wrist_clip.copy()
+            elif f <= STOW_CLIP_FRAME:
+                # ONE continuous C1 SE(3) Hermite arc accelerating smoothly through F00..F20 into exact pendulum velocity!
+                s = f / float(STOW_CLIP_FRAME)
+                ao = _se3_hermite(
+                    ao_held, z3, z3, clip_helmet, v_clip_world, w_clip_body,
+                    s, stow_approach_dur, 0.022 * hip_clear_w,
+                )
+                # Hold exact grip_held during early crossfade (F00..F04), then smooth gravity pivot in palm to F20 (0.0 mm slide!).
+                piv_w = smoothstep((f - 4.0) / float(STOW_CLIP_FRAME - 4.0))
+                r_wr = ao @ pivoted_grip(CLIP_PALM_PIVOT_DEG * piv_w)
                 r_on_shell = True
             elif f < num_frames - 1:
-                # Brisk outward-forward hand release so hand cleanly clears the dropping helmet!
-                t_rel = (f - 17.0) / (num_frames - 1 - 17.0)
-                v = 1.0 - (1.0 - t_rel) ** 2 * (1.0 + 0.45 * t_rel)
-                r_wr = _interp_m4(r_wrist_clip, r_wrist_idle, v)
-                r_wr[:3, 3] += 0.088 * math.sin(math.pi * v) * hand_clear_w
-                rel_17 = np.linalg.inv(r_wrist_clip) @ clip_helmet
-                ao = r_wr @ _interp_m4(rel_17, np.eye(4), v)
+                # Organic follow-through hand release (F21..F30): Hermite out of clip wrist with outward-forward peel!
+                t_rel = (f - float(STOW_CLIP_FRAME)) / float(num_frames - 1 - STOW_CLIP_FRAME)
+                rel_dur = float(num_frames - 1 - STOW_CLIP_FRAME) / 30.0
+                h00 = 2.0 * t_rel**3 - 3.0 * t_rel**2 + 1.0
+                h10 = t_rel**3 - 2.0 * t_rel**2 + t_rel
+                h01 = -2.0 * t_rel**3 + 3.0 * t_rel**2
+                wr_p = h00 * r_wrist_clip[:3, 3] + h10 * (rel_dur * r_wr_rel_vel) + h01 * r_wrist_idle[:3, 3]
+                wr_p = wr_p + (0.092 * math.sin(math.pi * t_rel)) * hand_clear_w
+                wr_q = _slerp(quaternion(r_wrist_clip), quaternion(r_wrist_idle), smoothstep(t_rel))
+                r_wr = transform(wr_q, wr_p)
+                if f == STOW_CLIP_FRAME + 1:
+                    # 1-frame moving overlap (F21 = osf.prop.destroy): stays in EXACT lockstep with live pendulum step!
+                    ao = clip_overlap_helmet.copy()
+                else:
+                    rel_end = np.linalg.inv(r_wrist_clip) @ clip_helmet
+                    ao = r_wr @ _interp_m4(rel_end, np.eye(4), smoothstep(t_rel))
                 r_on_shell = False
             else:
                 ao = w_idle[CARRIER].copy()
@@ -471,17 +634,17 @@ def plan_clip(
 
             exact_r_endpoint = (f in (0, num_frames - 1))
         else:
-            # === UNSTOW (F00..F33, grab at F11, pull forward ON swinging carabiner F11..F23, unclip F23!) ===
+            # === UNSTOW (F00..F33, grab F11 -> continuous pull on carabiner -> fly-through unclip F21 -> lift F33!) ===
             if f <= UNSTOW_GRAB_FRAME:
                 torso_w = 0.90 * smoothstep(f / float(UNSTOW_GRAB_FRAME))
             elif f <= UNSTOW_UNCLIP_FRAME:
-                torso_w = 0.90 - 0.15 * smoothstep((f - UNSTOW_GRAB_FRAME) / float(UNSTOW_UNCLIP_FRAME - UNSTOW_GRAB_FRAME))
+                torso_w = 0.90 - 0.12 * smoothstep((f - UNSTOW_GRAB_FRAME) / float(UNSTOW_UNCLIP_FRAME - UNSTOW_GRAB_FRAME))
             else:
-                torso_w = 0.75 * (1.0 - smoothstep((f - UNSTOW_UNCLIP_FRAME) / float(num_frames - 1 - UNSTOW_UNCLIP_FRAME)))
+                torso_w = 0.78 * (1.0 - smoothstep((f - UNSTOW_UNCLIP_FRAME) / float(num_frames - 1 - UNSTOW_UNCLIP_FRAME)))
 
             right_retract_w = 0.85 * smoothstep(f / float(UNSTOW_GRAB_FRAME)) * (1.0 - smoothstep((f - 18.0) / 14.0))
             head_hip_w = 0.85 * smoothstep(f / 10.0) * (1.0 - smoothstep((f - 18.0) / 14.0))
-            r_held_w = smoothstep((f - 13.0) / 15.0)
+            r_held_w = smoothstep((f - 12.0) / 16.0)
             r_grip_w = smoothstep((f - 6.0) / 5.0)
             r_contact_blend = smoothstep(f / float(UNSTOW_GRAB_FRAME)) * (1.0 - smoothstep((f - 20.0) / 12.0))
 
@@ -501,23 +664,22 @@ def plan_clip(
                 r_wr = r_wrist_rest.copy()
                 r_on_shell = True
             elif f <= UNSTOW_UNCLIP_FRAME:
-                # 12 FULL FRAMES (0.40 s) pulling forward ON the swinging carabiner strap (0 -> +72 deg)!
-                u = smoothstep((f - UNSTOW_GRAB_FRAME) / float(UNSTOW_UNCLIP_FRAME - UNSTOW_GRAB_FRAME))
-                so_d = 11.0 * (1.0 - u) + CLIP_STRAP_OUT_DEG * u
-                st_d = CLIP_STRAP_TAN_DEG * u
-                ho_d = CLIP_HELM_OUT_DEG * u
-                ht_d = CLIP_HELM_TAN_DEG * u
-                htw_d = CLIP_HELM_TWIST_DEG * u
-                h_hips, _ = constellation_tether_helmet_in_hips((ho_d, ht_d, htw_d), (so_d, st_d))
-                ao = hips_bind @ h_hips
+                # Fly-through cubic pull ON the carabiner strap (0 -> +38 deg): u'(0)=0, u'(1)=1.15 (ZERO stop at F21!).
+                s = (f - UNSTOW_GRAB_FRAME) / float(UNSTOW_UNCLIP_FRAME - UNSTOW_GRAB_FRAME)
+                u = (3.0 - unstow_exit_slope) * s * s + (unstow_exit_slope - 2.0) * s * s * s
+                q_now = tuple(q_rest_rad[i] * (1.0 - u) + q_clip_rad[i] * u for i in range(5))
+                ao = eval_2link_world(q_now)
                 r_wr = pull_wrist_on_shell(ao, u)
                 r_on_shell = True
             elif f < num_frames - 1:
-                # Post-unclip (F23..F33): 100% RIGID grip_held (0.0 deg slip!) lift into helmet_hold!
-                u = smoothstep((f - UNSTOW_UNCLIP_FRAME) / float(num_frames - 1 - UNSTOW_UNCLIP_FRAME))
-                ao = _interp_m4(clip_helmet, ao_held, u)
-                ao[:3, 3] += 0.032 * math.sin(math.pi * u) * hip_clear_w
-                r_wr = ao @ grip_held
+                # Post-unclip (F21..F33): C1-matched SE(3) Hermite lift straight into helmet_hold (0.0 mm palm slide!).
+                s = (f - UNSTOW_UNCLIP_FRAME) / float(num_frames - 1 - UNSTOW_UNCLIP_FRAME)
+                ao = _se3_hermite(
+                    clip_helmet, v_unclip_world, w_unclip_body, ao_held, z3, z3,
+                    s, unstow_lift_dur, 0.024 * hip_clear_w,
+                )
+                piv_w = 1.0 - smoothstep(s)
+                r_wr = ao @ pivoted_grip(CLIP_PALM_PIVOT_DEG * piv_w)
                 r_on_shell = True
             else:
                 ao = ao_held.copy()

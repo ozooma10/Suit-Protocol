@@ -4,9 +4,9 @@ Reads the immutable pre-tether base handling tracks from Git (commit 45584df,
 verified before any carabiner clicks were added) so running this script is strictly
 idempotent and never double-layers. Retimes the quiet handling/contact bed cleanly
 to the animated-carabiner clips:
-- helmet_stow_foley.wav:   28 frames (0.933 s @ 30 fps), metallic clip latch at F16
+- helmet_stow_foley.wav:   30 frames (1.000 s @ 30 fps), metallic clip latch at F18
 - helmet_unstow_foley.wav: 34 frames (1.133 s @ 30 fps), soft grab tick at F11,
-                           crisp side-waist carabiner unclip click at F23.
+                           crisp fly-through carabiner unclip click at F21.
 Output remains dry, mono, 48 kHz 16-bit PCM.
 """
 from __future__ import annotations
@@ -29,7 +29,7 @@ BASE_HASHES = {
     "helmet_stow_foley.wav": None,
     "helmet_unstow_foley.wav": None,
 }
-STOW_FRAMES = 28
+STOW_FRAMES = 30
 UNSTOW_FRAMES = 34
 
 
@@ -193,18 +193,26 @@ def _retime_base(base: np.ndarray, target_frames: int, is_stow: bool, sr: int = 
         rustle[-fade:] *= np.linspace(1.0, 0.0, fade)
 
     if is_stow:
-        c0 = min(len(base), target_samples)
+        c0 = min(int(0.32 * sr), len(base))
         out[:c0] += base[:c0]
+        # Shift contact/settle bed +2 frames (+0.067 s) so peak aligns with F18 fly-through clip.
+        s_start = int(0.38 * sr)
+        s_end = min(int(0.78 * sr), len(base))
+        dst = s_start + int(round((2.0 / 30.0) * sr))
+        seg = base[s_start:s_end]
+        count = min(len(seg), target_samples - dst)
+        if count > 0:
+            out[dst:dst + count] += seg[:count]
     else:
         c0 = min(int(0.32 * sr), len(base))
         out[:c0] += base[:c0]
         # Subtle pull rustle across F11..F19 as the helmet swings forward on the carabiner strap.
         i_pull = int(0.35 * sr)
         out[i_pull:i_pull + len(rustle)] += rustle * (10.0 ** (-5.0 / 20.0))
-        # Shift contact/unclip handling bed +7 frames (+0.233 s) so peak aligns with F23 unclip.
+        # Shift contact/unclip handling bed +5 frames (+0.167 s) so peak aligns with F21 unclip.
         s_start = int(0.38 * sr)
         s_end = min(int(0.78 * sr), len(base))
-        dst = s_start + int(round((7.0 / 30.0) * sr))
+        dst = s_start + int(round((5.0 / 30.0) * sr))
         seg = base[s_start:s_end]
         count = min(len(seg), target_samples - dst)
         if count > 0:
@@ -222,8 +230,8 @@ def main() -> None:
     out.mkdir(parents=True, exist_ok=True)
 
     specs = [
-        ("helmet_stow_foley.wav", "helmet_held_to_stow", STOW_FRAMES, 16, True, synth_carabiner_stow),
-        ("helmet_unstow_foley.wav", "helmet_stow_to_held", UNSTOW_FRAMES, 23, False, synth_carabiner_unstow),
+        ("helmet_stow_foley.wav", "helmet_held_to_stow", STOW_FRAMES, 18, True, synth_carabiner_stow),
+        ("helmet_unstow_foley.wav", "helmet_stow_to_held", UNSTOW_FRAMES, 21, False, synth_carabiner_unstow),
     ]
     report = {}
     for wav_name, clip_name, expected_frames, contact_frame, is_stow, synth_fn in specs:

@@ -64,7 +64,7 @@
           "id": "suitprotocol.stow.suspend"
         },
         {
-          "atFrame": 23,
+          "atFrame": 21,
           "id": "suitprotocol.tether.unclip"
         }
       ],
@@ -343,7 +343,7 @@
           "prop": "helmet"
         },
         {
-          "atFrame": 17,
+          "atFrame": 19,
           "type": "osf.prop.destroy",
           "prop": "helmet"
         }
@@ -358,7 +358,7 @@
           "id": "suitprotocol.hold.exit"
         },
         {
-          "atFrame": 16,
+          "atFrame": 18,
           "id": "suitprotocol.stow.handoff"
         }
       ],
@@ -505,7 +505,7 @@
           "prop": "helmet"
         },
         {
-          "atFrame": 17,
+          "atFrame": 19,
           "type": "osf.prop.destroy",
           "prop": "helmet"
         }
@@ -520,7 +520,7 @@
           "id": "suitprotocol.hold.exit"
         },
         {
-          "atFrame": 16,
+          "atFrame": 18,
           "id": "suitprotocol.stow.handoff"
         }
       ],
@@ -608,7 +608,7 @@
           "prop": "helmet"
         },
         {
-          "atFrame": 17,
+          "atFrame": 19,
           "type": "osf.prop.destroy",
           "prop": "helmet"
         }
@@ -623,7 +623,7 @@
           "id": "suitprotocol.hold.exit"
         },
         {
-          "atFrame": 16,
+          "atFrame": 18,
           "id": "suitprotocol.stow.handoff"
         }
       ],
@@ -670,7 +670,7 @@
           "id": "suitprotocol.stow.suspend"
         },
         {
-          "atFrame": 23,
+          "atFrame": 21,
           "id": "suitprotocol.tether.unclip"
         }
       ],
@@ -758,7 +758,7 @@
           "prop": "helmet"
         },
         {
-          "atFrame": 17,
+          "atFrame": 19,
           "type": "osf.prop.destroy",
           "prop": "helmet"
         }
@@ -773,7 +773,7 @@
           "id": "suitprotocol.hold.exit"
         },
         {
-          "atFrame": 16,
+          "atFrame": 18,
           "id": "suitprotocol.stow.handoff"
         }
       ],
@@ -819,7 +819,7 @@
           "id": "suitprotocol.stow.suspend"
         },
         {
-          "atFrame": 23,
+          "atFrame": 21,
           "id": "suitprotocol.tether.unclip"
         }
       ],
@@ -1098,7 +1098,7 @@
           "prop": "helmet"
         },
         {
-          "atFrame": 17,
+          "atFrame": 19,
           "type": "osf.prop.destroy",
           "prop": "helmet"
         }
@@ -1113,7 +1113,7 @@
           "id": "suitprotocol.hold.exit"
         },
         {
-          "atFrame": 16,
+          "atFrame": 18,
           "id": "suitprotocol.stow.handoff"
         }
       ],
@@ -1260,7 +1260,7 @@
           "prop": "helmet"
         },
         {
-          "atFrame": 17,
+          "atFrame": 19,
           "type": "osf.prop.destroy",
           "prop": "helmet"
         }
@@ -1275,7 +1275,7 @@
           "id": "suitprotocol.hold.exit"
         },
         {
-          "atFrame": 16,
+          "atFrame": 18,
           "id": "suitprotocol.stow.handoff"
         }
       ],
