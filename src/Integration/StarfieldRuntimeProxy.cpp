@@ -16,6 +16,7 @@
 #include "Util/SceneGraph.h"
 
 #include <bit>
+#include <numbers>
 #include "Core/Types.h"
 
 namespace SuitProtocol
@@ -28,11 +29,15 @@ namespace SuitProtocol
         // zero that nothing in the engine divides by a degenerate scale.
         constexpr float kStashedProxyScale = 0.0001F;
         constexpr char kBeltTetherMeshPath[] = "SuitProtocol\\helmet_carabiner.nif";
-        // Belt-tether clips already match the suit-adapted carabiner pose via live arm IK;
-        // keep stow/pickup handoffs crisp so the helmet never floats after release or grab.
-        constexpr float kTetherHandoffHoldMs = 16.0F;
-        constexpr float kTetherHandoffSettleMs = 85.0F;
+        // Belt-tether stow clips onto the carabiner ring at F16 (1-frame overlap until
+        // osf.prop.destroy at F17), then drops under gravity strictly around cradleInPivot
+        // while easing any tiny idle-spine translation residual in 55 ms.
+        constexpr float kTetherReleaseHoldMs = 34.0F;
+        constexpr float kTetherReleaseSeatMs = 55.0F;
         constexpr float kPickupBlendMs = 75.0F;
+        constexpr float kDefaultStowClipOutRad = 135.0F * (std::numbers::pi_v<float> / 180.0F);
+        constexpr float kDefaultStowClipTanRad = 10.0F * (std::numbers::pi_v<float> / 180.0F);
+        constexpr float kDefaultStowClipTwistRad = 20.0F * (std::numbers::pi_v<float> / 180.0F);
 
         bool EqualNoCase(std::string_view lhs, std::string_view rhs)
         {
@@ -295,6 +300,8 @@ namespace SuitProtocol
         m_tetherPivot.reset();
         ClearTetherBinding();
         m_tetherWasLoaded = false;
+        m_tetherReleaseActive = false;
+        m_tetherReleaseOffsetInHips = {};
     }
 
     void StarfieldRuntime::ApplyProxyTransform(const ProxyAttachment& attachment)
@@ -643,6 +650,39 @@ namespace SuitProtocol
                 if (local) source = TransformFromPlacement(*local);
             }
             if (!AttachProxy(profile.stow, loading)) return;
+            if (UseBeltTetherFor(m_proxyHelmetForm)) {
+                // Hinge-pinned gravity release drop: keep the chin-collar rim locked to
+                // cradleInPivot at the exact clip-on pose for the 1-frame F16..F17 overlap,
+                // then let TetherPendulum Link 2 swing the heavy dome down under gravity.
+                const auto* fit = ResolveEquippedModelFit();
+                BeltTetherReleaseState rel{
+                    .helmOutRad = kDefaultStowClipOutRad,
+                    .helmTanRad = kDefaultStowClipTanRad,
+                    .helmTwistRad = kDefaultStowClipTwistRad,
+                };
+                if (source) {
+                    rel = DecomposeBeltTetherRelease(m_tetherLayout, PlacementFromTransform(*source), fit);
+                }
+                m_tetherPendulum.BeginReleaseDrop(
+                    m_tetherLayout.loadedRestOutRad, rel.helmOutRad, rel.helmTanRad, rel.helmTwistRad);
+                m_tetherReleaseOffsetInHips = rel.residualOffsetInHips;
+                m_tetherReleaseStarted = std::chrono::steady_clock::now();
+                m_tetherReleaseActive = true;
+                m_tetherWasLoaded = true;
+                auto placement = EvaluateTetheredHelmetInHips(m_tetherLayout, m_tetherPendulum.Pose(), fit);
+                for (std::size_t i = 0; i < 3; ++i) placement.translation[i] += m_tetherReleaseOffsetInHips[i];
+                m_proxy->local = TransformFromPlacement(placement);
+                (void)RefreshProxyVisual();
+                CancelStowHandoff();
+                REX::DEBUG("[Proxy] tether gravity drop out={:+.1f}deg tan={:+.1f}deg tw={:+.1f}deg res=({:+.1f},{:+.1f},{:+.1f})mm",
+                    rel.helmOutRad * (180.0F / std::numbers::pi_v<float>),
+                    rel.helmTanRad * (180.0F / std::numbers::pi_v<float>),
+                    rel.helmTwistRad * (180.0F / std::numbers::pi_v<float>),
+                    rel.residualOffsetInHips[0] * 1000.0F,
+                    rel.residualOffsetInHips[1] * 1000.0F,
+                    rel.residualOffsetInHips[2] * 1000.0F);
+                return;
+            }
             const auto targetTransform = m_proxy->local;
             if (source) {
                 m_proxy->local = *source; // Includes the model fit; never apply it twice.
@@ -667,9 +707,8 @@ namespace SuitProtocol
         }
 
         const float elapsedMs = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - m_stowHandoffStarted).count();
-        const bool beltTether = UseBeltTetherFor(m_proxyHelmetForm);
-        const float holdMs = beltTether ? kTetherHandoffHoldMs : static_cast<float>(profile.handoffHoldMs);
-        const float settleMs = beltTether ? kTetherHandoffSettleMs : static_cast<float>(profile.handoffSettleMs);
+        const float holdMs = static_cast<float>(profile.handoffHoldMs);
+        const float settleMs = static_cast<float>(profile.handoffSettleMs);
         if (elapsedMs < holdMs) return;
         if (settleMs <= 0.0F || elapsedMs >= holdMs + settleMs) {
             CancelStowHandoff();
@@ -941,16 +980,36 @@ namespace SuitProtocol
 
         const bool handoffActive = m_stowHandoffPhase == StowHandoffPhase::Active && m_stowedHelmetDesired;
         const bool loaded = m_stowedHelmetDesired && m_proxyLocation == ProxyLocation::Stow && !handoffActive;
+        if (!loaded) m_tetherReleaseActive = false;
 
         TetherPose pose = m_tetherPendulum.Pose();
+        bool holdingRelease = false;
+        float releaseSeatWeight = 0.0F;
+        if (loaded && m_tetherReleaseActive) {
+            const float relMs = std::chrono::duration<float, std::milli>(now - m_tetherReleaseStarted).count();
+            if (relMs < kTetherReleaseHoldMs) {
+                holdingRelease = true;
+                releaseSeatWeight = 1.0F;
+            } else if (relMs < kTetherReleaseHoldMs + kTetherReleaseSeatMs) {
+                const float u = std::clamp((relMs - kTetherReleaseHoldMs) / kTetherReleaseSeatMs, 0.0F, 1.0F);
+                releaseSeatWeight = 1.0F - u * u * (3.0F - 2.0F * u);
+            } else {
+                m_tetherReleaseActive = false;
+            }
+        }
+
         if (handoffActive) {
+            const auto& profile = ResolveProfile(m_proxyHelmetForm);
             const float elapsedMs = std::chrono::duration<float, std::milli>(now - m_stowHandoffStarted).count();
-            const float totalMs = std::max(1.0F, kTetherHandoffHoldMs + kTetherHandoffSettleMs);
+            const float totalMs = std::max(1.0F, static_cast<float>(profile.handoffHoldMs + profile.handoffSettleMs));
             const float u = std::clamp(elapsedMs / totalMs, 0.0F, 1.0F);
             const float s = u * u * (3.0F - 2.0F * u);
             pose = {};
             pose.strapOutRad = std::lerp(m_tetherLayout.emptyRestOutRad, m_tetherLayout.loadedRestOutRad, s);
             m_tetherPendulum.Reset(pose.strapOutRad);
+        } else if (holdingRelease) {
+            // Keep the helmet pinned at the exact F16 handoff pose for 1 frame until osf.prop.destroy at F17.
+            pose = m_tetherPendulum.Pose();
         } else {
             if (loaded && !m_tetherWasLoaded) {
                 m_tetherPendulum.Reset(m_tetherLayout.loadedRestOutRad);
@@ -973,7 +1032,13 @@ namespace SuitProtocol
 
         if (loaded && m_proxy) {
             const auto* fit = ResolveEquippedModelFit();
-            m_proxy->local = TransformFromPlacement(EvaluateTetheredHelmetInHips(m_tetherLayout, pose, fit));
+            auto placement = EvaluateTetheredHelmetInHips(m_tetherLayout, pose, fit);
+            if (releaseSeatWeight > 0.0F) {
+                for (std::size_t i = 0; i < 3; ++i) {
+                    placement.translation[i] += releaseSeatWeight * m_tetherReleaseOffsetInHips[i];
+                }
+            }
+            m_proxy->local = TransformFromPlacement(placement);
             RefreshProxyVisual();
         }
     }

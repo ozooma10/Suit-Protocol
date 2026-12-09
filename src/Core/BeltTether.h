@@ -108,6 +108,20 @@ namespace SuitProtocol
     // comfortable ergonomic reach sphere (<= 60 mm) for live right-arm IK adaptation.
     std::array<float, 3> SolveBeltTetherReachDeltaActor(const BeltTetherLayout& layout) noexcept;
 
+    // Decomposed Link 2 hinge angles strictly around layout.cradleInPivot plus any tiny residual
+    // C_Hips translation offset (from live idle torso stance) at the moment the hand clips on.
+    struct BeltTetherReleaseState
+    {
+        float helmOutRad{};
+        float helmTanRad{};
+        float helmTwistRad{};
+        std::array<float, 3> residualOffsetInHips{};
+    };
+
+    BeltTetherReleaseState DecomposeBeltTetherRelease(const BeltTetherLayout& layout,
+                                                      const ModelPlacement& releaseInHips,
+                                                      const HelmetModelFit* fit) noexcept;
+
     // Coupled 2-link gravity-aligned, inward-clamped double pendulum for the belt tether & helmet.
     // Driven by true world linear acceleration, yaw-turn centrifugal/tangential forces, gravity,
     // and live right-thigh stride contact.
@@ -115,6 +129,10 @@ namespace SuitProtocol
     {
     public:
         void Reset(float restOutRad) noexcept;
+        void BeginReleaseDrop(float restOutRad,
+                              float initHelmOutRad,
+                              float initHelmTanRad,
+                              float initHelmTwistRad) noexcept;
         void KickReleaseImpulse(const TetherTuning& tuning = {}) noexcept;
         void Step(float dt,
                   const std::array<float, 9>& anchorWorldRotation,
@@ -146,6 +164,9 @@ namespace SuitProtocol
         float m_filteredThighRear{};
         float m_filteredThighFwd{};
         float m_prevThighFwd{};
+        float m_releaseDropOutMax{};
+        float m_releaseDropTanMax{};
+        float m_releaseDropTwistMax{};
         bool m_hasPrevPos{};
         bool m_hasPrevYaw{};
     };

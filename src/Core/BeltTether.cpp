@@ -523,6 +523,55 @@ namespace SuitProtocol
         return dActor;
     }
 
+    BeltTetherReleaseState DecomposeBeltTetherRelease(const BeltTetherLayout& layout,
+                                                      const ModelPlacement& releaseInHips,
+                                                      const HelmetModelFit* fit) noexcept
+    {
+        BeltTetherReleaseState out{};
+        const auto pivot = BuildTetherPivotPlacement(layout.pivotOriginInAnchor, layout.loadedRestOutRad, 0.0F);
+        const auto pivotInHips = ComposePlacement(layout.anchorInHips, pivot);
+        const auto restInHips = EvaluateTetheredHelmetInHips(layout, layout.loadedRestOutRad, 0.0F, fit);
+
+        // release = pivotInHips * secondary * helmetInPivot * fit, while rest = pivotInHips * helmetInPivot * fit.
+        // Thus R_sec = R_pivot^T * (R_release * R_rest^T) * R_pivot (fit cancels identically).
+        const auto rRelHips = Mul3(releaseInHips.rotation, Transpose3(restInHips.rotation));
+        const auto rSec = Mul3(Transpose3(pivotInHips.rotation), Mul3(rRelHips, pivotInHips.rotation));
+
+        // rSec = RotZ(twist) * RotX(tan) * RotY(-out).
+        const float sinTan = std::clamp(rSec[2 * 3 + 1], -0.999F, 0.999F);
+        const float rawTan = std::asin(sinTan);
+        const float rawOut = std::atan2(rSec[2 * 3 + 0], rSec[2 * 3 + 2]);
+        const float rawTwist = std::atan2(-rSec[0 * 3 + 1], rSec[1 * 3 + 1]);
+
+        if (std::isfinite(rawOut)) out.helmOutRad = std::clamp(rawOut, -0.45F, 2.75F);
+        if (std::isfinite(rawTan)) out.helmTanRad = std::clamp(rawTan, -1.40F, 1.40F);
+        if (std::isfinite(rawTwist)) out.helmTwistRad = std::clamp(rawTwist, -1.55F, 1.55F);
+
+        const auto hinged = EvaluateTetheredHelmetInHips(layout, TetherPose{
+            .strapOutRad = layout.loadedRestOutRad,
+            .helmOutRad = out.helmOutRad,
+            .helmTanRad = out.helmTanRad,
+            .helmTwistRad = out.helmTwistRad,
+        }, fit);
+        std::array<float, 3> res{
+            releaseInHips.translation[0] - hinged.translation[0],
+            releaseInHips.translation[1] - hinged.translation[1],
+            releaseInHips.translation[2] - hinged.translation[2],
+        };
+        if (IsFinite3(res)) {
+            constexpr float kMaxResidualM = 0.16F;
+            const float len = std::sqrt(res[0] * res[0] + res[1] * res[1] + res[2] * res[2]);
+            if (len > kMaxResidualM && len > 1e-6F) {
+                const float s = kMaxResidualM / len;
+                res[0] *= s;
+                res[1] *= s;
+                res[2] *= s;
+            }
+            out.residualOffsetInHips = res;
+        }
+        return out;
+    }
+
     void TetherPendulum::Reset(float restOutRad) noexcept
     {
         m_pose = {};
@@ -539,8 +588,28 @@ namespace SuitProtocol
         m_filteredThighRear = 0.0F;
         m_filteredThighFwd = 0.0F;
         m_prevThighFwd = 0.0F;
+        m_releaseDropOutMax = 0.0F;
+        m_releaseDropTanMax = 0.0F;
+        m_releaseDropTwistMax = 0.0F;
         m_hasPrevPos = false;
         m_hasPrevYaw = false;
+    }
+
+    void TetherPendulum::BeginReleaseDrop(float restOutRad,
+                                          float initHelmOutRad,
+                                          float initHelmTanRad,
+                                          float initHelmTwistRad) noexcept
+    {
+        Reset(restOutRad);
+        m_pose.helmOutRad = std::isfinite(initHelmOutRad) ? std::clamp(initHelmOutRad, -0.45F, 2.75F) : 0.0F;
+        m_pose.helmTanRad = std::isfinite(initHelmTanRad) ? std::clamp(initHelmTanRad, -1.40F, 1.40F) : 0.0F;
+        m_pose.helmTwistRad = std::isfinite(initHelmTwistRad) ? std::clamp(initHelmTwistRad, -1.55F, 1.55F) : 0.0F;
+        m_releaseDropOutMax = std::max(0.0F, m_pose.helmOutRad);
+        m_releaseDropTanMax = std::abs(m_pose.helmTanRad);
+        m_releaseDropTwistMax = std::abs(m_pose.helmTwistRad);
+        // Gentle downward gravity kick when dropping from an upright clip-on pose.
+        m_helmOutVel = m_pose.helmOutRad > 0.30F ? -0.65F : 0.85F;
+        m_strapOutVel = 0.35F;
     }
 
     void TetherPendulum::KickReleaseImpulse(const TetherTuning& tuning) noexcept
@@ -729,21 +798,29 @@ namespace SuitProtocol
         const float maxHelmTan = (maxDeg * 0.72F) * kDegToRad;
         const float maxHelmTwist = (maxDeg * 0.45F) * kDegToRad;
 
+        const bool dropping = m_releaseDropOutMax > maxHelmOut + 0.03F ||
+            m_releaseDropTanMax > maxHelmTan + 0.03F ||
+            m_releaseDropTwistMax > maxHelmTwist + 0.03F;
+        const float effMaxHelmOut = std::max(maxHelmOut, m_releaseDropOutMax);
+        const float effMaxHelmTan = std::max(maxHelmTan, m_releaseDropTanMax);
+        const float effMaxHelmTwist = std::max(maxHelmTwist, m_releaseDropTwistMax);
+
         const float targetHelmOut = std::clamp((gravOut - m_pose.strapOutRad) * 0.28F + strideOutLift * 0.65F, minHelmOut, maxHelmOut);
         const float targetHelmTan = std::clamp((gravTan - m_pose.strapTanRad) * 0.32F + trailTan * 0.70F + strideTanOffset * 0.65F, -maxHelmTan, maxHelmTan);
 
-        const float zeta2 = damp;
+        const float effOmega2 = dropping ? 6.20F : omega2;
+        const float zeta2 = dropping ? 0.62F : damp;
         const float invLever2 = 1.45F * gain;
 
-        const float ddHelmOut = (omega2 * omega2) * (targetHelmOut - m_pose.helmOutRad)
-                              - (2.0F * zeta2 * omega2) * m_helmOutVel
+        const float ddHelmOut = (effOmega2 * effOmega2) * (targetHelmOut - m_pose.helmOutRad)
+                              - (2.0F * zeta2 * effOmega2) * m_helmOutVel
                               + effectiveOutForce * invLever2;
-        const float ddHelmTan = (omega2 * omega2) * (targetHelmTan - m_pose.helmTanRad)
-                              - (2.0F * zeta2 * omega2) * m_helmTanVel
+        const float ddHelmTan = (effOmega2 * effOmega2) * (targetHelmTan - m_pose.helmTanRad)
+                              - (2.0F * zeta2 * effOmega2) * m_helmTanVel
                               + effectiveTanForce * invLever2;
 
-        const float omegaTwist = omega2 * 0.85F;
-        const float zetaTwist = std::clamp(damp + 0.08F, 0.20F, 1.0F);
+        const float omegaTwist = dropping ? 5.40F : (omega2 * 0.85F);
+        const float zetaTwist = dropping ? 0.66F : std::clamp(damp + 0.08F, 0.20F, 1.0F);
         const float ddTwist = -(omegaTwist * omegaTwist) * m_pose.helmTwistRad
                             - (2.0F * zetaTwist * omegaTwist) * m_helmTwistVel
                             - deadzone(smoothYawAcc, 0.65F) * 0.16F * gain
@@ -761,24 +838,35 @@ namespace SuitProtocol
         const float minAllowedHelmOut = std::max(minHelmOut, (combinedFloor - m_pose.strapOutRad) / 0.65F);
         if (m_pose.helmOutRad < minAllowedHelmOut) {
             m_pose.helmOutRad = minAllowedHelmOut;
-            if (m_helmOutVel < 0.0F) m_helmOutVel = 0.0F;
-        } else if (m_pose.helmOutRad > maxHelmOut) {
-            m_pose.helmOutRad = maxHelmOut;
+            if (m_helmOutVel < 0.0F) m_helmOutVel = dropping ? (-m_helmOutVel * 0.20F) : 0.0F;
+        } else if (m_pose.helmOutRad > effMaxHelmOut) {
+            m_pose.helmOutRad = effMaxHelmOut;
             if (m_helmOutVel > 0.0F) m_helmOutVel = 0.0F;
         }
-        if (m_pose.helmTanRad < -maxHelmTan) {
-            m_pose.helmTanRad = -maxHelmTan;
+        if (m_pose.helmTanRad < -effMaxHelmTan) {
+            m_pose.helmTanRad = -effMaxHelmTan;
             if (m_helmTanVel < 0.0F) m_helmTanVel = 0.0F;
-        } else if (m_pose.helmTanRad > maxHelmTan) {
-            m_pose.helmTanRad = maxHelmTan;
+        } else if (m_pose.helmTanRad > effMaxHelmTan) {
+            m_pose.helmTanRad = effMaxHelmTan;
             if (m_helmTanVel > 0.0F) m_helmTanVel = 0.0F;
         }
-        if (m_pose.helmTwistRad < -maxHelmTwist) {
-            m_pose.helmTwistRad = -maxHelmTwist;
+        if (m_pose.helmTwistRad < -effMaxHelmTwist) {
+            m_pose.helmTwistRad = -effMaxHelmTwist;
             if (m_helmTwistVel < 0.0F) m_helmTwistVel = 0.0F;
-        } else if (m_pose.helmTwistRad > maxHelmTwist) {
-            m_pose.helmTwistRad = maxHelmTwist;
+        } else if (m_pose.helmTwistRad > effMaxHelmTwist) {
+            m_pose.helmTwistRad = effMaxHelmTwist;
             if (m_helmTwistVel > 0.0F) m_helmTwistVel = 0.0F;
+        }
+
+        // Monotonically contract the release-drop envelope back down to the normal pendulum band.
+        if (dropping) {
+            m_releaseDropOutMax = std::min(m_releaseDropOutMax, std::max(maxHelmOut, m_pose.helmOutRad + 0.04F));
+            m_releaseDropTanMax = std::min(m_releaseDropTanMax, std::max(maxHelmTan, std::abs(m_pose.helmTanRad) + 0.04F));
+            m_releaseDropTwistMax = std::min(m_releaseDropTwistMax, std::max(maxHelmTwist, std::abs(m_pose.helmTwistRad) + 0.04F));
+        } else {
+            m_releaseDropOutMax = 0.0F;
+            m_releaseDropTanMax = 0.0F;
+            m_releaseDropTwistMax = 0.0F;
         }
     }
 } // namespace SuitProtocol

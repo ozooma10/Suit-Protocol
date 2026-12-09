@@ -4652,6 +4652,52 @@ namespace
         CHECK(std::abs(dist3(afterUpper, afterLower) - origA) < 1e-4F);
         CHECK(std::abs(dist3(afterLower, afterW) - origB) < 1e-4F);
     }
+
+    TEST(TestBeltTetherReleaseDecomposeAndGravityDrop)
+    {
+        const auto layout = SolveBeltTetherLayout(SuitHipProfile{}, nullptr);
+        constexpr float kDeg = 3.14159265F / 180.0F;
+        // Include a non-trivial rotated HelmetModelFit to prove fit cancels identically.
+        const float fAng = 0.35F;
+        const HelmetModelFit fit{
+            .id = "test-rot",
+            .rotation = { std::cos(fAng), -std::sin(fAng), 0.0F, std::sin(fAng), std::cos(fAng), 0.0F, 0.0F, 0.0F, 1.0F },
+            .translation = { 0.008F, -0.012F, 0.005F },
+        };
+        const TetherPose authored{
+            .strapOutRad = layout.loadedRestOutRad,
+            .helmOutRad = 135.0F * kDeg,
+            .helmTanRad = 10.0F * kDeg,
+            .helmTwistRad = 20.0F * kDeg,
+        };
+        auto releaseInHips = EvaluateTetheredHelmetInHips(layout, authored, &fit);
+        releaseInHips.translation[0] += 0.014F;
+        releaseInHips.translation[1] -= 0.018F;
+        releaseInHips.translation[2] += 0.006F;
+
+        const auto dec = DecomposeBeltTetherRelease(layout, releaseInHips, &fit);
+        CHECK(std::abs(dec.helmOutRad - authored.helmOutRad) < 1e-3F);
+        CHECK(std::abs(dec.helmTanRad - authored.helmTanRad) < 1e-3F);
+        CHECK(std::abs(dec.helmTwistRad - authored.helmTwistRad) < 1e-3F);
+        CHECK(std::abs(dec.residualOffsetInHips[0] - 0.014F) < 1e-4F);
+        CHECK(std::abs(dec.residualOffsetInHips[1] + 0.018F) < 1e-4F);
+        CHECK(std::abs(dec.residualOffsetInHips[2] - 0.006F) < 1e-4F);
+
+        // Simulate gravity drop from 135 deg -> must drop smoothly to rest within ~1.2 s without clipping inward.
+        TetherPendulum pendulum;
+        pendulum.BeginReleaseDrop(layout.loadedRestOutRad, dec.helmOutRad, dec.helmTanRad, dec.helmTwistRad);
+        const std::array<float, 9> kUpright{ 1, 0, 0, 0, 1, 0, 0, 0, 1 };
+        float minOutSeen = 10.0F;
+        for (int i = 0; i < 90; ++i) {
+            pendulum.Step(1.0F / 60.0F, kUpright, { 0.0F, 0.0F, 1.0F }, layout.loadedRestOutRad, true);
+            minOutSeen = std::min(minOutSeen, pendulum.Pose().helmOutRad);
+            if (i == 12) CHECK(pendulum.Pose().helmOutRad < 115.0F * kDeg && pendulum.Pose().helmOutRad > 45.0F * kDeg);
+        }
+        CHECK(minOutSeen >= -8.0F * kDeg);
+        CHECK(std::abs(pendulum.Pose().helmOutRad) < 4.0F * kDeg);
+        CHECK(std::abs(pendulum.Pose().helmTanRad) < 3.0F * kDeg);
+        CHECK(std::abs(pendulum.Pose().helmTwistRad) < 3.0F * kDeg);
+    }
 }
 
 int main()

@@ -359,6 +359,9 @@ namespace SuitProtocol
         std::uint32_t m_tetherSuitForm{};
         std::uint32_t m_tetherHelmetForm{};
         std::string m_tetherFitId;
+        std::array<float, 3> m_tetherReleaseOffsetInHips{};
+        std::chrono::steady_clock::time_point m_tetherReleaseStarted{};
+        bool m_tetherReleaseActive{};
         RE::NiPointer<RE::NiAVObject> m_tether;
         RE::NiPointer<RE::NiAVObject> m_tetherPivot;
         RE::NiPointer<RE::NiAVObject> m_tetherRightThigh;
