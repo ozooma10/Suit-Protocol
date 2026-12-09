@@ -29,6 +29,9 @@ namespace SuitProtocol::Grip
     // First-person live pose callback layout: L_Clavicle, R_Clavicle (read-only),
     // followed by the 27 library output bones (6 arm, 20 fingers, R_AnimObject1).
     inline constexpr std::size_t kFirstPersonBones = 2 + kOutputBones;
+    // Right-arm callback layout for belt-tether stow/unstow clips:
+    // R_Biceps, R_Forearm, R_Wrist, R_AnimObject1.
+    inline constexpr std::size_t kTetherArmBones = 4;
     inline constexpr int kFirstPersonRouteOffset = 42;
     inline constexpr int kFirstPersonEquipSrcOffset = 24;
     inline constexpr int kFirstPersonEquipFrames = 147;
@@ -93,4 +96,12 @@ namespace SuitProtocol::Grip
     const std::array<std::string, 21>& Channels();
     Adjustment ReadAdjustment(const Json& file);
     Json WriteAdjustment(const Adjustment& edit);
+
+    // Shift the right wrist (and its child R_AnimObject1) by `deltaActor * weight` in actor-root
+    // meters (+X right, +Y forward, +Z up) using rigid 2-bone right-arm IK in R_Clavicle space,
+    // preserving wrist orientation and palm-to-helmet contact. No-op for near-zero shift/weight.
+    bool ApplyTetherReachShift(float* const* slots,
+                               unsigned count,
+                               const std::array<float, 3>& deltaActor,
+                               float weight) noexcept;
 } // namespace SuitProtocol::Grip

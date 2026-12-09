@@ -23,6 +23,16 @@ namespace SuitProtocol::RuntimeDetail
         return slots;
     }
 
+    inline ModelPlacement PlacementFromTransform(const RE::NiTransform& transform)
+    {
+        const auto& r = transform.rotate;
+        const auto& t = transform.translate;
+        // Engine storage is transposed relative to column-vector math.
+        // Read it with the exact inverse mapping of TransformFromPlacement.
+        return { { r[0].x, r[1].x, r[2].x, r[0].y, r[1].y, r[2].y, r[0].z, r[1].z, r[2].z },
+            { t.x, t.y, t.z }, transform.scale };
+    }
+
     inline RE::NiTransform TransformFromPlacement(const ModelPlacement& placement)
     {
         RE::NiTransform transform;

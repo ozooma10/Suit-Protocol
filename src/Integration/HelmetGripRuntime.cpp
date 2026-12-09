@@ -40,6 +40,8 @@ namespace SuitProtocol::Grip
             std::shared_ptr<const Motion> motion;
             WaistHoldPose waistHoldPose{};
             bool hasWaistHoldPose{};
+            std::array<float, 3> tetherReachDelta{};
+            bool hasTetherReachDelta{};
         };
         using Bindings = std::vector<ActorBinding>;
         std::atomic<std::shared_ptr<const Bindings>> g_bindings;
@@ -359,14 +361,23 @@ namespace SuitProtocol::Grip
                    binding.waistHoldPose.pivot == pose->pivot &&
                    binding.waistHoldPose.translation == pose->translation;
         }
-        void Publish(unsigned actor, const Entry& row, const HelmetModelFit* fit = nullptr)
+        bool HasReachDelta(const std::array<float, 3>& delta) noexcept
+        {
+            return (delta[0] * delta[0] + delta[1] * delta[1] + delta[2] * delta[2]) > 1e-10F;
+        }
+        void Publish(unsigned actor,
+                     const Entry& row,
+                     const HelmetModelFit* fit = nullptr,
+                     const std::array<float, 3>& tetherReachDelta = {})
         {
             const auto current = g_bindings.load();
             auto motion = PreparedGrip(row);
             const auto waist = row.edit.wideBrim ? std::nullopt : WaistHoldAdjustment(row.ground, fit);
+            const bool hasReach = HasReachDelta(tetherReachDelta);
             if (current) {
                 if (const auto existing = std::ranges::find(*current, actor, &ActorBinding::actor);
-                    existing != current->end() && existing->motion == motion && SameWaistHold(*existing, waist)) {
+                    existing != current->end() && existing->motion == motion && SameWaistHold(*existing, waist) &&
+                    existing->hasTetherReachDelta == hasReach && existing->tetherReachDelta == tetherReachDelta) {
                     return;
                 }
             }
@@ -376,7 +387,12 @@ namespace SuitProtocol::Grip
                     actor, row.ground, waist->pitchRad * (180.0F / std::numbers::pi_v<float>),
                     waist->translation[0] * 1000.0F, waist->translation[1] * 1000.0F, waist->translation[2] * 1000.0F);
             }
-            ActorBinding updated{ actor, std::move(motion), waist.value_or(WaistHoldPose{}), waist.has_value() };
+            if (hasReach) {
+                REX::DEBUG("[HelmetGrip] actor {:08X} tether reach delta ({:+.1f}, {:+.1f}, {:+.1f}) mm",
+                    actor, tetherReachDelta[0] * 1000.0F, tetherReachDelta[1] * 1000.0F, tetherReachDelta[2] * 1000.0F);
+            }
+            ActorBinding updated{ actor, std::move(motion), waist.value_or(WaistHoldPose{}), waist.has_value(),
+                                  tetherReachDelta, hasReach };
             auto found = std::ranges::find(*next, actor, &ActorBinding::actor);
             if (found != next->end()) *found = std::move(updated);
             else next->push_back(std::move(updated));
@@ -427,22 +443,36 @@ namespace SuitProtocol::Grip
         }
         void SampleHeldToStow(unsigned actor, float seconds, float* const* slots, unsigned count) noexcept
         {
-            if (seconds < 0.0F || !std::isfinite(seconds) || !slots || count < 1 || !slots[0]) return;
+            if (seconds < 0.0F || !std::isfinite(seconds) || !slots || count < kTetherArmBones) return;
             const float frame = seconds * static_cast<float>(kLibraryFps);
-            const float w = 1.0F - SmoothWeight((frame - 2.0F) / 14.0F);
-            if (w <= 0.0F) return;
+            const float waistW = 1.0F - SmoothWeight((frame - 2.0F) / 14.0F);
+            const float reachW = frame <= 16.0F ? SmoothWeight(frame / 16.0F)
+                : (frame <= 17.0F ? 1.0F : 1.0F - SmoothWeight((frame - 17.0F) / 7.0F));
+            if (waistW <= 0.0F && reachW <= 0.0F) return;
             WithBoundActor(actor, [&](const ActorBinding& b) {
-                if (b.hasWaistHoldPose) ApplyWaistHoldCarrierPose(slots[0], b.waistHoldPose, w);
+                if (reachW > 0.0F && b.hasTetherReachDelta) {
+                    (void)ApplyTetherReachShift(slots, count, b.tetherReachDelta, reachW);
+                }
+                if (waistW > 0.0F && b.hasWaistHoldPose && slots[3]) {
+                    ApplyWaistHoldCarrierPose(slots[3], b.waistHoldPose, waistW);
+                }
             });
         }
         void SampleStowToHeld(unsigned actor, float seconds, float* const* slots, unsigned count) noexcept
         {
-            if (seconds < 0.0F || !std::isfinite(seconds) || !slots || count < 1 || !slots[0]) return;
+            if (seconds < 0.0F || !std::isfinite(seconds) || !slots || count < kTetherArmBones) return;
             const float frame = seconds * static_cast<float>(kLibraryFps);
-            const float w = SmoothWeight((frame - 15.0F) / 9.0F);
-            if (w <= 0.0F) return;
+            const float waistW = SmoothWeight((frame - 15.0F) / 9.0F);
+            const float reachW = frame <= 15.0F ? SmoothWeight(frame / 15.0F)
+                : 1.0F - SmoothWeight((frame - 15.0F) / 9.0F);
+            if (waistW <= 0.0F && reachW <= 0.0F) return;
             WithBoundActor(actor, [&](const ActorBinding& b) {
-                if (b.hasWaistHoldPose) ApplyWaistHoldCarrierPose(slots[0], b.waistHoldPose, w);
+                if (reachW > 0.0F && b.hasTetherReachDelta) {
+                    (void)ApplyTetherReachShift(slots, count, b.tetherReachDelta, reachW);
+                }
+                if (waistW > 0.0F && b.hasWaistHoldPose && slots[3]) {
+                    ApplyWaistHoldCarrierPose(slots[3], b.waistHoldPose, waistW);
+                }
             });
         }
         template <EquipClip Clip> void SampleEquip(unsigned actor, float seconds, float* const* slots, unsigned count) noexcept
@@ -782,9 +812,10 @@ namespace SuitProtocol::Grip
             }
             if (g_ready) {
                 const char* shellOnly[]{ "R_AnimObject1" };
+                const char* tetherArm[]{ "R_Biceps", "R_Forearm", "R_Wrist", "R_AnimObject1" };
                 const bool hold = fn("OSF/SuitProtocol/Animations/helmet_hold.af", shellOnly, 1, SampleWaistHold);
-                const bool toStow = fn("OSF/SuitProtocol/Animations/helmet_held_to_stow.af", shellOnly, 1, SampleHeldToStow);
-                const bool fromStow = fn("OSF/SuitProtocol/Animations/helmet_stow_to_held.af", shellOnly, 1, SampleStowToHeld);
+                const bool toStow = fn("OSF/SuitProtocol/Animations/helmet_held_to_stow.af", tetherArm, kTetherArmBones, SampleHeldToStow);
+                const bool fromStow = fn("OSF/SuitProtocol/Animations/helmet_stow_to_held.af", tetherArm, kTetherArmBones, SampleStowToHeld);
                 REX::INFO("[HelmetGrip] waist-hold playback Hold={} HeldToStow={} StowToHeld={}", hold, toStow, fromStow);
 
                 std::array<const char*, kFirstPersonBones> fpPointers{};
@@ -804,13 +835,17 @@ namespace SuitProtocol::Grip
             return false;
         }
     }
-    bool Select(RE::Actor* actor, RE::TESObjectARMO* armor, bool removal, const HelmetModelFit* fit)
+    bool Select(RE::Actor* actor,
+                RE::TESObjectARMO* armor,
+                bool removal,
+                const HelmetModelFit* fit,
+                const std::array<float, 3>& tetherReachDeltaActor)
     {
         if (!actor || !g_ready) return false;
         try {
             auto e = SelectEntry(actor, armor, removal, fit);
             if (!e.preset.empty()) {
-                Publish(actor->formID, e, fit);
+                Publish(actor->formID, e, fit, tetherReachDeltaActor);
                 REX::INFO("[HelmetGrip] actor {:08X} using {}", actor->formID, e.preset);
                 return true;
             }

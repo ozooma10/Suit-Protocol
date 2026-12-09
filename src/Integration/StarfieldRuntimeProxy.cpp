@@ -28,6 +28,11 @@ namespace SuitProtocol
         // zero that nothing in the engine divides by a degenerate scale.
         constexpr float kStashedProxyScale = 0.0001F;
         constexpr char kBeltTetherMeshPath[] = "SuitProtocol\\helmet_carabiner.nif";
+        // Belt-tether clips already match the suit-adapted carabiner pose via live arm IK;
+        // keep stow/pickup handoffs crisp so the helmet never floats after release or grab.
+        constexpr float kTetherHandoffHoldMs = 16.0F;
+        constexpr float kTetherHandoffSettleMs = 85.0F;
+        constexpr float kPickupBlendMs = 75.0F;
 
         bool EqualNoCase(std::string_view lhs, std::string_view rhs)
         {
@@ -42,16 +47,6 @@ namespace SuitProtocol
             const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), result, 16);
             if (text.empty() || error != std::errc{} || end != text.data() + text.size()) return std::nullopt;
             return result;
-        }
-
-        ModelPlacement PlacementFromTransform(const RE::NiTransform& transform)
-        {
-            const auto& r = transform.rotate;
-            const auto& t = transform.translate;
-            // Engine storage is transposed relative to column-vector math.
-            // Read it with the exact inverse mapping of TransformFromPlacement.
-            return { { r[0].x, r[1].x, r[2].x, r[0].y, r[1].y, r[2].y, r[0].z, r[1].z, r[2].z },
-                { t.x, t.y, t.z }, transform.scale };
         }
 
         const char* SafeStr(const char* value) noexcept
@@ -161,6 +156,17 @@ namespace SuitProtocol
         if (!helmetForm || s_resolvedProfiles.contains(helmetForm)) return false;
         const auto& profile = ResolveProfile(helmetForm);
         return profile.SupportsProxy() && profile.stow.node == "C_Hips";
+    }
+
+    std::array<float, 3> StarfieldRuntime::ResolveBeltTetherReachDelta()
+    {
+        const auto* helmet = ResolveStandaloneHelmet();
+        if (!helmet || !m_settings.helmetProxyEnabled || HelmetPresentationExcluded() ||
+            !UseBeltTetherFor(helmet->formID)) {
+            return { 0.0F, 0.0F, 0.0F };
+        }
+        RefreshTetherLayout();
+        return SolveBeltTetherReachDeltaActor(m_tetherLayout);
     }
 
     void StarfieldRuntime::RefreshTetherLayout(bool force)
@@ -541,6 +547,7 @@ namespace SuitProtocol
     void StarfieldRuntime::DestroyProxy()
     {
         CancelStowHandoff();
+        CancelPickupBlend();
         DestroyTether();
         if (m_proxy) {
             if (!DetachProxy()) {
@@ -566,6 +573,7 @@ namespace SuitProtocol
     void StarfieldRuntime::DiscardProxy()
     {
         CancelStowHandoff();
+        CancelPickupBlend();
         DiscardTether();
         m_proxy.reset();
         m_proxyHelmetInstance.reset();
@@ -659,8 +667,9 @@ namespace SuitProtocol
         }
 
         const float elapsedMs = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - m_stowHandoffStarted).count();
-        const auto holdMs = static_cast<float>(profile.handoffHoldMs);
-        const auto settleMs = static_cast<float>(profile.handoffSettleMs);
+        const bool beltTether = UseBeltTetherFor(m_proxyHelmetForm);
+        const float holdMs = beltTether ? kTetherHandoffHoldMs : static_cast<float>(profile.handoffHoldMs);
+        const float settleMs = beltTether ? kTetherHandoffSettleMs : static_cast<float>(profile.handoffSettleMs);
         if (elapsedMs < holdMs) return;
         if (settleMs <= 0.0F || elapsedMs >= holdMs + settleMs) {
             CancelStowHandoff();
@@ -676,8 +685,83 @@ namespace SuitProtocol
         RefreshProxyVisual();
     }
 
+    void StarfieldRuntime::CancelPickupBlend()
+    {
+        m_pickupBlend = {};
+    }
+
+    void StarfieldRuntime::BeginPickupBlend(const RE::NiPointer<RE::NiAVObject>& prop,
+                                            const RE::NiPointer<RE::NiAVObject>& root,
+                                            const RE::NiTransform& targetLocal)
+    {
+        if (!prop || !root || !prop->parent || !m_proxy || m_proxyLocation != ProxyLocation::Stow ||
+            !m_stowedHelmetDesired || !UseBeltTetherFor(m_proxyHelmetForm)) {
+            return;
+        }
+        const auto captured = RelativeHelmetPlacement(
+            PlacementFromTransform(m_proxy->world),
+            PlacementFromTransform(prop->parent->world));
+        if (!captured) return;
+        const auto from = TransformFromPlacement(*captured);
+        const float dx = from.translate.x - targetLocal.translate.x;
+        const float dy = from.translate.y - targetLocal.translate.y;
+        const float dz = from.translate.z - targetLocal.translate.z;
+        const float dist = std::sqrt(dx * dx + dy * dy + dz * dz);
+        if (!std::isfinite(dist) || dist <= 0.002F || dist >= 0.20F) return;
+
+        m_pickupBlend = PickupBlend{
+            .prop = prop,
+            .parent = RE::NiPointer<RE::NiAVObject>{ prop->parent },
+            .lerp = {
+                .fromPos = from.translate,
+                .toPos = targetLocal.translate,
+                .fromRot = RE::NiQuaternion{ from.rotate }.Normalize(),
+                .toRot = RE::NiQuaternion{ targetLocal.rotate }.Normalize(),
+                .fromScale = from.scale,
+                .toScale = targetLocal.scale
+            },
+            .started = std::chrono::steady_clock::now(),
+            .active = true
+        };
+        prop->local = from;
+        (void)Util::UpdateOwnedVisual(prop.get(), root.get());
+    }
+
+    void StarfieldRuntime::TickPickupBlend(bool loading)
+    {
+        if (!m_pickupBlend.active) return;
+        if (loading || !m_sceneOwnership.Active() || !m_pickupBlend.prop || !m_pickupBlend.parent ||
+            m_pickupBlend.prop->parent != m_pickupBlend.parent.get()) {
+            CancelPickupBlend();
+            return;
+        }
+        const auto root = ResolveActorRoot();
+        if (!root) {
+            CancelPickupBlend();
+            return;
+        }
+        const float elapsedMs = std::chrono::duration<float, std::milli>(
+            std::chrono::steady_clock::now() - m_pickupBlend.started).count();
+        auto& local = m_pickupBlend.prop->local;
+        if (elapsedMs >= kPickupBlendMs) {
+            local.translate = m_pickupBlend.lerp.toPos;
+            m_pickupBlend.lerp.toRot.ToMatrix(local.rotate);
+            local.scale = m_pickupBlend.lerp.toScale;
+            (void)Util::UpdateOwnedVisual(m_pickupBlend.prop.get(), root.get());
+            CancelPickupBlend();
+            return;
+        }
+        const float u = std::clamp(elapsedMs / kPickupBlendMs, 0.0F, 1.0F);
+        const float t = u * u * (3.0F - 2.0F * u);
+        local.translate = m_pickupBlend.lerp.fromPos * (1.0F - t) + m_pickupBlend.lerp.toPos * t;
+        RE::NiQuaternion::Slerp(m_pickupBlend.lerp.fromRot, m_pickupBlend.lerp.toRot, t).Normalize().ToMatrix(local.rotate);
+        local.scale = std::lerp(m_pickupBlend.lerp.fromScale, m_pickupBlend.lerp.toScale, t);
+        (void)Util::UpdateOwnedVisual(m_pickupBlend.prop.get(), root.get());
+    }
+
     void StarfieldRuntime::TickProxyMaintenance(bool loading)
     {
+        TickPickupBlend(loading);
         if (loading) ForgetProxyFailures();
         if ((m_proxy || m_tether || m_settings.helmetProxyEnabled) && HelmetPresentationExcluded()) {
             m_stowedHelmetDesired = false;
@@ -860,9 +944,8 @@ namespace SuitProtocol
 
         TetherPose pose = m_tetherPendulum.Pose();
         if (handoffActive) {
-            const auto& profile = ResolveProfile(m_proxyHelmetForm);
             const float elapsedMs = std::chrono::duration<float, std::milli>(now - m_stowHandoffStarted).count();
-            const float totalMs = std::max(1.0F, static_cast<float>(profile.handoffHoldMs + profile.handoffSettleMs));
+            const float totalMs = std::max(1.0F, kTetherHandoffHoldMs + kTetherHandoffSettleMs);
             const float u = std::clamp(elapsedMs / totalMs, 0.0F, 1.0F);
             const float s = u * u * (3.0F - 2.0F * u);
             pose = {};

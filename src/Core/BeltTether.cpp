@@ -498,6 +498,31 @@ namespace SuitProtocol
         }, fit);
     }
 
+    std::array<float, 3> SolveBeltTetherReachDeltaActor(const BeltTetherLayout& layout) noexcept
+    {
+        const auto refLayout = SolveBeltTetherLayout(SuitHipProfile{}, nullptr);
+        const auto refInHips = EvaluateTetheredHelmetInHips(refLayout, refLayout.loadedRestOutRad, 0.0F, nullptr);
+        const auto actualInHips = EvaluateTetheredHelmetInHips(layout, layout.loadedRestOutRad, 0.0F, nullptr);
+        const std::array<float, 3> dHips{
+            actualInHips.translation[0] - refInHips.translation[0],
+            actualInHips.translation[1] - refInHips.translation[1],
+            actualInHips.translation[2] - refInHips.translation[2],
+        };
+        if (!IsFinite3(dHips)) return { 0.0F, 0.0F, 0.0F };
+        // kHipsFromActor is symmetric orthogonal (A^T == A), so it converts both ways.
+        auto dActor = MulVec3(kHipsFromActor, dHips);
+        constexpr float kMaxReachDeltaM = 0.060F;
+        const float len = std::sqrt(dActor[0] * dActor[0] + dActor[1] * dActor[1] + dActor[2] * dActor[2]);
+        if (!std::isfinite(len) || len <= 1e-5F) return { 0.0F, 0.0F, 0.0F };
+        if (len > kMaxReachDeltaM) {
+            const float s = kMaxReachDeltaM / len;
+            dActor[0] *= s;
+            dActor[1] *= s;
+            dActor[2] *= s;
+        }
+        return dActor;
+    }
+
     void TetherPendulum::Reset(float restOutRad) noexcept
     {
         m_pose = {};

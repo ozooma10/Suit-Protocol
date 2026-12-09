@@ -973,4 +973,57 @@ namespace SuitProtocol::Grip
         slots[2 + kShellBone][13] = float(shellOut.p.y);
         slots[2 + kShellBone][14] = float(shellOut.p.z);
     }
+
+    bool ApplyTetherReachShift(float* const* slots,
+                               unsigned count,
+                               const std::array<float, 3>& deltaActor,
+                               float weight) noexcept
+    {
+        if (!slots || count < 3 || !slots[0] || !slots[1] || !slots[2] || !std::isfinite(weight) || weight <= 1e-4F) {
+            return false;
+        }
+        const double w = std::clamp(static_cast<double>(weight), 0.0, 1.0);
+        const Vec dActor{
+            static_cast<double>(deltaActor[0]) * w,
+            static_cast<double>(deltaActor[1]) * w,
+            static_cast<double>(deltaActor[2]) * w,
+        };
+        if (!std::isfinite(dActor.x) || !std::isfinite(dActor.y) || !std::isfinite(dActor.z) || Length(dActor) <= 1e-5) {
+            return false;
+        }
+
+        // Convert actor-root offset (+X right, +Y forward, +Z up) into R_Clavicle's neutral bind frame
+        // (R_clav_bind^T * dActor, verified from Starfield human_skeleton.rig).
+        const Vec shiftClav{
+            +0.98014398 * dActor.x - 0.09204453 * dActor.y + 0.17562900 * dActor.z,
+            +0.08894581 * dActor.x + 0.99571123 * dActor.y + 0.02545179 * dActor.z,
+            -0.17721847 * dActor.x - 0.00932495 * dActor.y + 0.98412735 * dActor.z,
+        };
+
+        Pose b{}, f{}, wr{};
+        if (!ReadPose(slots[0], b) || !ReadPose(slots[1], f) || !ReadPose(slots[2], wr)) return false;
+
+        const Pose upper = b;
+        const Pose lower = upper * f;
+        const Pose wrist = lower * wr;
+        const double a = Length(lower.p - upper.p);
+        const double bLen = Length(wrist.p - lower.p);
+        if (!std::isfinite(a) || !std::isfinite(bLen) || a < 1e-4 || bLen < 1e-4) return false;
+
+        Vec targetP = wrist.p + shiftClav;
+        const double maxReach = (a + bLen) * 0.97;
+        const double dist = Length(targetP - upper.p);
+        if (dist > maxReach && dist > 1e-6) {
+            targetP = upper.p + (targetP - upper.p) * (maxReach / dist);
+        }
+
+        ArmPoses solved{};
+        Pose ikDelta{ Q{}, targetP - wrist.p };
+        if (!TrySolveArm({ upper, lower, wrist }, solved, ikDelta)) return false;
+
+        WriteQ(slots[0], Normalized(solved.upper.q));
+        WriteQ(slots[1], Normalized(solved.upper.q.Inverse() * solved.lower.q));
+        WriteQ(slots[2], Normalized(solved.lower.q.Inverse() * solved.wrist.q));
+        return true;
+    }
 } // namespace SuitProtocol::Grip

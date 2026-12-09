@@ -103,6 +103,11 @@ namespace SuitProtocol
                                                 float tanSwayRad,
                                                 const HelmetModelFit* fit) noexcept;
 
+    // Actor-space (+X right, +Y forward, +Z up) translation delta from the baked Constellation
+    // Candidate B hang target to this suit+helmet layout's actual rest target, clamped to a
+    // comfortable ergonomic reach sphere (<= 60 mm) for live right-arm IK adaptation.
+    std::array<float, 3> SolveBeltTetherReachDeltaActor(const BeltTetherLayout& layout) noexcept;
+
     // Coupled 2-link gravity-aligned, inward-clamped double pendulum for the belt tether & helmet.
     // Driven by true world linear acceleration, yaw-turn centrifugal/tangential forces, gravity,
     // and live right-thigh stride contact.

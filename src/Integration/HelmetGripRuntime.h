@@ -11,7 +11,11 @@ namespace RE
 namespace SuitProtocol::Grip
 {
     bool Install();
-    bool Select(RE::Actor* actor, RE::TESObjectARMO* armor, bool removal, const HelmetModelFit* fit = nullptr);
+    bool Select(RE::Actor* actor,
+                RE::TESObjectARMO* armor,
+                bool removal,
+                const HelmetModelFit* fit = nullptr,
+                const std::array<float, 3>& tetherReachDeltaActor = {});
     // Game-thread only. Returns a value so reloads cannot invalidate runtime caches.
     std::optional<CarriedAlignment> CarriedFit(RE::Actor* actor, RE::TESObjectARMO* armor);
     // Solve a rigid ground-to-worn model correction directly from live VFS NIF/.mesh

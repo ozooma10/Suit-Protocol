@@ -223,8 +223,14 @@ namespace SuitProtocol
         bool PublishPresentation(std::uint32_t snapshot);
         void TickStowHandoff(bool loading = false);
         void CancelStowHandoff() { m_stowHandoffPhase = StowHandoffPhase::Inactive; }
+        void BeginPickupBlend(const RE::NiPointer<RE::NiAVObject>& prop,
+                              const RE::NiPointer<RE::NiAVObject>& root,
+                              const RE::NiTransform& targetLocal);
+        void TickPickupBlend(bool loading);
+        void CancelPickupBlend();
         void ResetStowRetry(std::uint32_t form) { m_stowedRetryHelmetForm = form; m_stowedRetryFrames = 0; }
         bool UseBeltTetherFor(std::uint32_t helmetForm) const;
+        std::array<float, 3> ResolveBeltTetherReachDelta();
         void RefreshTetherLayout(bool force = false);
         bool EnsureTether(bool loading = false);
         bool AttachTether(const RE::NiPointer<RE::NiAVObject>& root, bool loading = false);
@@ -324,6 +330,15 @@ namespace SuitProtocol
         StowHandoffPhase m_stowHandoffPhase{ StowHandoffPhase::Inactive };
         std::chrono::steady_clock::time_point m_stowHandoffStarted{};
         StowHandoffLerp m_stowHandoffLerp{}; // Precomputed origin/target in the stow parent's space.
+        struct PickupBlend
+        {
+            RE::NiPointer<RE::NiAVObject> prop;
+            RE::NiPointer<RE::NiAVObject> parent;
+            StowHandoffLerp lerp{};
+            std::chrono::steady_clock::time_point started{};
+            bool active{};
+        };
+        PickupBlend m_pickupBlend{};
         RE::NiPointer<RE::NiAVObject> m_proxy;
         RE::NiPointer<RE::NiAVObject> m_proxyActorRoot;
         std::uint32_t m_proxyHelmetForm{};

@@ -7,6 +7,7 @@
 #include "Core/HairGeometryNames.h"
 #include "Core/GeometryFadeState.h"
 #include "Core/BeltTether.h"
+#include "Core/GripMotion.h"
 #include "Core/HelmetProfiles.h"
 #include "Core/HelmetModelFits.h"
 #include "Core/HelmetFitCatalog.h"
@@ -4553,6 +4554,103 @@ namespace
             totalVerts += cloud.size();
         }
         CHECK(totalVerts >= 1000 && totalVerts <= 5000);
+    }
+
+    TEST(TestBeltTetherReachDeltaActor)
+    {
+        // Constellation reference profile must produce exact zero delta.
+        const auto refLayout = SolveBeltTetherLayout(SuitHipProfile{}, nullptr);
+        const auto refDelta = SolveBeltTetherReachDeltaActor(refLayout);
+        CHECK(std::abs(refDelta[0]) < 1e-5F && std::abs(refDelta[1]) < 1e-5F && std::abs(refDelta[2]) < 1e-5F);
+
+        // Bulky spacesuit shifts the carabiner outward (+X) and rearward (-Y) along az = -55 deg.
+        const SuitHipProfile bulky{ .beltRadius = 0.215F, .upperHipRadius = 0.220F, .lowerHipRadius = 0.210F, .measured = true };
+        const auto bulkyDelta = SolveBeltTetherReachDeltaActor(SolveBeltTetherLayout(bulky, nullptr));
+        const float bulkyLen = std::sqrt(bulkyDelta[0] * bulkyDelta[0] + bulkyDelta[1] * bulkyDelta[1] + bulkyDelta[2] * bulkyDelta[2]);
+        CHECK(bulkyDelta[0] > 0.015F && bulkyDelta[1] < -0.020F);
+        CHECK(bulkyLen > 0.028F && bulkyLen < 0.045F);
+
+        // Extreme modded suit is safely clamped to <= 60 mm.
+        const SuitHipProfile extreme{ .beltRadius = 0.340F, .upperHipRadius = 0.360F, .lowerHipRadius = 0.350F, .measured = true };
+        const auto extremeDelta = SolveBeltTetherReachDeltaActor(SolveBeltTetherLayout(extreme, nullptr));
+        const float extremeLen = std::sqrt(extremeDelta[0] * extremeDelta[0] + extremeDelta[1] * extremeDelta[1] + extremeDelta[2] * extremeDelta[2]);
+        CHECK(extremeLen <= 0.0601F && extremeLen >= 0.0595F);
+    }
+
+    TEST(TestApplyTetherReachShiftPreservesBoneLengthsAndWristOrientation)
+    {
+        // Build a bent 2-bone right arm chain in R_Clavicle column-major local matrices:
+        // R_Biceps at (0.18, 0, 0), R_Forearm +0.26 m down-rear, R_Wrist +0.25 m forward-down.
+        auto makeColMat = [](const std::array<float, 9>& colR, const std::array<float, 3>& t) {
+            std::array<float, 16> m{};
+            m[0] = colR[0]; m[1] = colR[1]; m[2] = colR[2]; m[3] = 0.0F;
+            m[4] = colR[3]; m[5] = colR[4]; m[6] = colR[5]; m[7] = 0.0F;
+            m[8] = colR[6]; m[9] = colR[7]; m[10] = colR[8]; m[11] = 0.0F;
+            m[12] = t[0];   m[13] = t[1];   m[14] = t[2];   m[15] = 1.0F;
+            return m;
+        };
+        auto mulCol = [](const std::array<float, 16>& a, const std::array<float, 16>& b) {
+            std::array<float, 16> out{};
+            for (int c = 0; c < 4; ++c) {
+                for (int r = 0; r < 4; ++r) {
+                    float sum = 0.0F;
+                    for (int k = 0; k < 4; ++k) sum += a[k * 4 + r] * b[c * 4 + k];
+                    out[c * 4 + r] = sum;
+                }
+            }
+            return out;
+        };
+        const std::array<float, 9> kEye{ 1, 0, 0, 0, 1, 0, 0, 0, 1 };
+        // 40-deg bend at elbow around Y so the arm is comfortably bent (reach ~0.82).
+        const float ang = 0.70F;
+        const float c = std::cos(ang), s = std::sin(ang);
+        const std::array<float, 9> kBend{ c, 0, -s, 0, 1, 0, s, 0, c };
+
+        auto mBiceps = makeColMat(kEye, { 0.18F, -0.02F, 0.03F });
+        auto mForearm = makeColMat(kBend, { 0.0F, -0.08F, -0.25F });
+        auto mWrist = makeColMat(kEye, { 0.04F, 0.05F, -0.24F });
+        auto mCarrier = makeColMat(kEye, { 0.08F, 0.02F, -0.03F });
+
+        std::array<float*, 4> slots{ mBiceps.data(), mForearm.data(), mWrist.data(), mCarrier.data() };
+        const auto beforeW = mulCol(mulCol(mBiceps, mForearm), mWrist);
+
+        // Zero shift / zero weight is an exact no-op.
+        CHECK(!Grip::ApplyTetherReachShift(slots.data(), 4, { 0.0F, 0.0F, 0.0F }, 1.0F));
+        CHECK(!Grip::ApplyTetherReachShift(slots.data(), 4, { 0.02F, -0.03F, 0.0F }, 0.0F));
+
+        // Apply a 35 mm bulky-suit outward-rear shift at full weight.
+        const std::array<float, 3> deltaActor{ 0.020F, -0.029F, 0.002F };
+        CHECK(Grip::ApplyTetherReachShift(slots.data(), 4, deltaActor, 1.0F));
+
+        const auto afterUpper = mBiceps;
+        const auto afterLower = mulCol(afterUpper, mForearm);
+        const auto afterW = mulCol(afterLower, mWrist);
+
+        // Expected shift in R_Clavicle frame = R_clav_bind^T * deltaActor.
+        const float expX = +0.98014398F * deltaActor[0] - 0.09204453F * deltaActor[1] + 0.17562900F * deltaActor[2];
+        const float expY = +0.08894581F * deltaActor[0] + 0.99571123F * deltaActor[1] + 0.02545179F * deltaActor[2];
+        const float expZ = -0.17721847F * deltaActor[0] - 0.00932495F * deltaActor[1] + 0.98412735F * deltaActor[2];
+        CHECK(std::abs((afterW[12] - beforeW[12]) - expX) < 1e-4F);
+        CHECK(std::abs((afterW[13] - beforeW[13]) - expY) < 1e-4F);
+        CHECK(std::abs((afterW[14] - beforeW[14]) - expZ) < 1e-4F);
+
+        // Wrist orientation must stay identical (0.000 mm palm slip on R_AnimObject1).
+        for (int col = 0; col < 3; ++col) {
+            for (int row = 0; row < 3; ++row) {
+                CHECK(std::abs(afterW[col * 4 + row] - beforeW[col * 4 + row]) < 1e-4F);
+            }
+        }
+        // R_AnimObject1 local transform must be untouched.
+        CHECK(std::abs(mCarrier[12] - 0.08F) < 1e-6F && std::abs(mCarrier[13] - 0.02F) < 1e-6F && std::abs(mCarrier[14] + 0.03F) < 1e-6F);
+
+        // Bone lengths must remain invariant.
+        const auto dist3 = [](const std::array<float, 16>& a, const std::array<float, 16>& b) {
+            return std::sqrt((a[12] - b[12]) * (a[12] - b[12]) + (a[13] - b[13]) * (a[13] - b[13]) + (a[14] - b[14]) * (a[14] - b[14]));
+        };
+        const float origA = std::sqrt(0.08F * 0.08F + 0.25F * 0.25F);
+        const float origB = std::sqrt(0.04F * 0.04F + 0.05F * 0.05F + 0.24F * 0.24F);
+        CHECK(std::abs(dist3(afterUpper, afterLower) - origA) < 1e-4F);
+        CHECK(std::abs(dist3(afterLower, afterW) - origB) < 1e-4F);
     }
 }
 

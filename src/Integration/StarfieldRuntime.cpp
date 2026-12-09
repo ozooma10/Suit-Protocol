@@ -755,6 +755,7 @@ namespace SuitProtocol
         m_thirdPersonRedirectAudio = false;
         m_sceneOwnership.Reset();
         m_appearanceSceneProp.reset();
+        CancelPickupBlend();
     }
 
     bool StarfieldRuntime::HandleHelmetSceneEvent(const OSF::API::OSFSceneEvent& event, bool& needsReconcile)
@@ -840,6 +841,7 @@ namespace SuitProtocol
             ApplyHelmetAppearance(prop.get(), ResolveEquippedHelmet(), m_equippedHelmetInstance.get())) {
             m_appearanceSceneProp = prop;
         }
+        CancelPickupBlend();
         if (fit || restoreIdentity) {
             // Every attach resets OSF's local transform, even for the same object.
             // Every built-in scene attaches at identity. Rebuild from identity
@@ -858,6 +860,9 @@ namespace SuitProtocol
         } else if (firstPerson) {
             REX::INFO("[HelmetFit] scene {:#010x} applied identity actor={:08X} (1P)", sceneHandle, actor->formID);
         }
+        if (!firstPerson && !restoreIdentity) {
+            BeginPickupBlend(prop, root, prop->local);
+        }
         if (firstPerson) {
             m_firstPersonProp = prop;
             m_firstPersonPropRoot = root;
@@ -869,7 +874,7 @@ namespace SuitProtocol
     {
         const bool equip = IsSealed(request.target);
         const auto* fit = ResolveEquippedModelFit();
-        Grip::Select(GetActor(), ResolveStandaloneHelmet(), !equip, fit);
+        Grip::Select(GetActor(), ResolveStandaloneHelmet(), !equip, fit, ResolveBeltTetherReachDelta());
         if (!m_actor && !request.fromHelmetHold && EquippedHelmetCarriable() && CanStartFirstPerson(GetActor())) {
             return StartActorScene(equip ? HelmetScenes::Equip1P : HelmetScenes::Remove1P,
                 kFirstPersonBlendInSeconds, true);
@@ -900,7 +905,7 @@ namespace SuitProtocol
             REX::INFO("[Runtime] helmet hold unavailable: no equipped helmet");
             return 0;
         }
-        Grip::Select(GetActor(), helmet, false, ResolveEquippedModelFit());
+        Grip::Select(GetActor(), helmet, false, ResolveEquippedModelFit(), ResolveBeltTetherReachDelta());
         return StartActorScene(HelmetScenes::Hold);
     }
 
@@ -1088,7 +1093,7 @@ namespace SuitProtocol
         if (!engine->ReplaceNode(handle, targetNode, nullptr, 0, &opts)) return false;
 
         m_pendingRedirectNode = targetNode;
-        Grip::Select(actor, helmet, !IsSealed(plan.request.target), ResolveEquippedModelFit());
+        Grip::Select(actor, helmet, !IsSealed(plan.request.target), ResolveEquippedModelFit(), ResolveBeltTetherReachDelta());
         engine->SetSceneSpeed(handle, speed);
         if (commitVariationChoice) {
             try {
