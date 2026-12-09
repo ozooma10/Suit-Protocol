@@ -57,6 +57,8 @@ namespace SuitProtocol::Grip
         constexpr std::size_t kMaxGroundAssets = 4;
         std::vector<CachedGroundAsset> g_groundCache;
         std::unordered_set<std::string> g_missingGrounds;
+        std::unordered_map<std::string, bool> g_groundSkinnedCache;
+        std::unordered_set<std::string> g_loggedSkinnedGrounds;
         std::unordered_map<std::string, std::optional<HelmetProfile>> g_profileCache;
         std::unordered_map<std::string, std::optional<HelmetModelFit>> g_runtimeFitCache;
         // SFSE plugins are process-lifetime. Keep the future alive through DLL
@@ -217,6 +219,7 @@ namespace SuitProtocol::Grip
         const CachedGroundAsset* CachedGround(const std::string& ground)
         {
             if (!IsValidMeshPath(ground) || IsSuitContainerModel(ground)) return nullptr;
+            if (const auto it = g_groundSkinnedCache.find(ground); it != g_groundSkinnedCache.end() && it->second) return nullptr;
             if (const auto it = std::ranges::find(g_groundCache, ground, &CachedGroundAsset::ground); it != g_groundCache.end()) {
                 if (it != g_groundCache.begin()) std::rotate(g_groundCache.begin(), it, it + 1);
                 return &g_groundCache.front();
@@ -226,16 +229,27 @@ namespace SuitProtocol::Grip
             CachedGroundAsset asset{};
             asset.ground = ground;
             const auto nif = ReadResourceBytes("meshes/" + ground);
+            bool skinned = false;
             if (!nif.empty()) {
                 asset.parts = ParseGroundNifGeometry(nif);
                 if (!asset.parts.empty()) {
                     asset.partVertices = std::make_shared<const GroundPartVertices>(LoadGroundPartVertices(
-                        asset.parts, [](const std::string& path) { return ReadResourceBytes(path); }));
+                        asset.parts, [](const std::string& path) { return ReadResourceBytes(path); }, &skinned));
                 }
             }
             if (asset.parts.empty()) {
                 if (g_missingGrounds.size() >= 256) g_missingGrounds.clear();
                 g_missingGrounds.insert(ground);
+                return nullptr;
+            }
+            if (g_groundSkinnedCache.size() >= 256) g_groundSkinnedCache.clear();
+            g_groundSkinnedCache[ground] = skinned;
+            if (skinned) {
+                if (g_loggedSkinnedGrounds.size() >= 256) g_loggedSkinnedGrounds.clear();
+                if (g_loggedSkinnedGrounds.insert(ground).second) {
+                    REX::WARN("[Proxy] ground model '{}' contains skinned geometry; disabling stowed/carried proxy and falling back to instant visibility",
+                        ground);
+                }
                 return nullptr;
             }
             if (g_groundCache.size() >= kMaxGroundAssets) g_groundCache.pop_back();
@@ -637,6 +651,16 @@ namespace SuitProtocol::Grip
         if (!ground || !*ground) return {};
         const auto* profile = CachedHelmetProfile(NormalizeModelPath(ground), fit);
         return profile ? EstimateHipClearanceOffset(*profile) : std::nullopt;
+    }
+    bool HasSkinnedGroundModel(std::string_view ground)
+    {
+        const auto normGround = NormalizeModelPath(ground);
+        if (!IsValidMeshPath(normGround) || IsSuitContainerModel(normGround)) return false;
+        if (const auto it = g_groundSkinnedCache.find(normGround); it != g_groundSkinnedCache.end()) return it->second;
+        if (g_missingGrounds.contains(normGround)) return false;
+        (void)CachedGround(normGround);
+        const auto it = g_groundSkinnedCache.find(normGround);
+        return it != g_groundSkinnedCache.end() && it->second;
     }
     void Clear(unsigned actor)
     {

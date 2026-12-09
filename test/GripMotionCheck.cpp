@@ -440,6 +440,69 @@ namespace
         if (SolveRuntimeHelmetFit(std::span{ &groundPart, 1 }, badWorn, loader).has_value())
             throw std::runtime_error("runtime fitter accepted unrelated cap geometry");
 
+        // Case C2: Skinned ground-model guard (NIF skin reference or external .mesh with weightsPerVertex > 0).
+        {
+            if (Detail::MeshHasSkinWeights(junk) || Detail::MeshHasSkinWeights(fixture(groundPart.lod0MeshPath)) ||
+                !Detail::MeshHasSkinWeights(fixture("geometries/test/boba_worn.mesh")))
+                throw std::runtime_error("MeshHasSkinWeights misclassified test mesh headers");
+
+            bool skinned = true;
+            const auto cleanVerts = LoadGroundPartVertices(std::span{ &groundPart, 1 }, loader, &skinned);
+            if (cleanVerts.empty() || skinned || HasSkinnedGroundGeometry(std::span{ &groundPart, 1 }, loader))
+                throw std::runtime_error("unskinned ground mesh was falsely flagged as skinned");
+
+            // Unskinned BSGeometry (skin=-1) pointing directly at a skinned worn .mesh (mirrors 4-Eyes hat_go.nif).
+            auto skinnedMeshPart = groundPart;
+            skinnedMeshPart.lod0MeshPath = "geometries/test/boba_worn.mesh";
+            if (!HasSkinnedGroundGeometry(std::span{ &skinnedMeshPart, 1 }, loader))
+                throw std::runtime_error("ground part referencing skinned .mesh was not detected");
+            skinned = false;
+            const auto rejectedSingle = LoadGroundPartVertices(std::span{ &skinnedMeshPart, 1 }, loader, &skinned);
+            if (!rejectedSingle.empty() || !skinned)
+                throw std::runtime_error("LoadGroundPartVertices failed to reject skinned ground .mesh");
+            if (SolveRuntimeHelmetFit(std::span{ &skinnedMeshPart, 1 }, fixture.multiWorn, loader).has_value())
+                throw std::runtime_error("runtime fitter accepted ground part referencing skinned .mesh");
+
+            // Mixed multipart ground NIF (unskinned part 0 + skinned part 1) must reject the whole model.
+            const std::array mixedSkinned{ groundPart, skinnedMeshPart };
+            skinned = false;
+            const auto rejectedMixed = LoadGroundPartVertices(mixedSkinned, loader, &skinned);
+            if (!rejectedMixed.empty() || !skinned || !HasSkinnedGroundGeometry(mixedSkinned, loader))
+                throw std::runtime_error("multipart ground NIF with one skinned .mesh was not rejected");
+
+            // Over-budget declared vertex count must not bypass skinned-mesh detection when requested.
+            auto overBudgetSkinned = skinnedMeshPart;
+            overBudgetSkinned.lod0Vertices = Detail::kMaxFitVertices + 1;
+            skinned = false;
+            const auto rejectedOverBudget = LoadGroundPartVertices(std::span{ &overBudgetSkinned, 1 }, loader, &skinned);
+            if (!rejectedOverBudget.empty() || !skinned)
+                throw std::runtime_error("over-budget ground NIF bypassed skinned-mesh guard");
+
+            // Over-budget actual vertex count on part 0 must still scan later parts for skin weights.
+            auto oversizedClean = fixture(groundPart.lod0MeshPath);
+            const auto halfPlusOne = Detail::kMaxFitVertices / 2 + 1;
+            std::memcpy(oversizedClean.data() + 16, &halfPlusOne, sizeof(halfPlusOne));
+            oversizedClean.resize(20 + std::size_t(halfPlusOne) * 6);
+            auto secondClean = groundPart;
+            secondClean.lod0MeshPath = "geometries/test/oversized_clean.mesh";
+            const std::array actualOverBudget{ secondClean, secondClean, skinnedMeshPart };
+            skinned = false;
+            const auto rejectedActual = LoadGroundPartVertices(actualOverBudget, [&](const std::string& p) {
+                return p == "geometries/test/oversized_clean.mesh" ? oversizedClean : fixture(p);
+            }, &skinned);
+            if (!rejectedActual.empty() || !skinned)
+                throw std::runtime_error("actual over-budget part bypassed skinned check on subsequent part");
+
+            // NIF-level BSSkin::Instance reference on a ground NIF must be flagged by ParseGroundNifGeometry.
+            const auto parsedSkinnedNif = ParseGroundNifGeometry(fixture("meshes/clothes/test/boba.nif"));
+            if (parsedSkinnedNif.empty() || !parsedSkinnedNif[0].hasSkin || !HasSkinnedGroundGeometry(parsedSkinnedNif, {}))
+                throw std::runtime_error("ParseGroundNifGeometry did not flag BSGeometry skin reference");
+            skinned = false;
+            const auto rejectedNifSkin = LoadGroundPartVertices(parsedSkinnedNif, {}, &skinned);
+            if (!rejectedNifSkin.empty() || !skinned)
+                throw std::runtime_error("LoadGroundPartVertices did not reject NIF-level skin reference");
+        }
+
         // Case D: Protruding rangefinder stalk must not bias shell center/height, and
         // short/jawline-cut fitted helmet must compute downward waist-hold seating.
         const auto rawProfile = MeasureHelmetProfileFromParts(std::span{ &groundPart, 1 }, nullptr, loader);

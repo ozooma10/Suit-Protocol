@@ -129,4 +129,7 @@ namespace SuitProtocol::Grip::Detail
 
     // Parse Starfield .mesh (v1/v2) header through its quantized int16 vertex position buffer.
     std::optional<QuantizedMeshHeader> ParseMeshHeader(ByteView mesh) noexcept;
+
+    // Returns true when a valid Starfield .mesh (v1/v2) header declares vertex skin weights.
+    bool MeshHasSkinWeights(ByteView mesh) noexcept;
 } // namespace SuitProtocol::Grip::Detail

@@ -164,4 +164,20 @@ namespace SuitProtocol::Grip::Detail
         const auto rawVerts = in.Take(static_cast<std::size_t>(vertBytes));
         return QuantizedMeshHeader{ rawVerts, numVerts, weightsPerVertex, maxBorder / 32767.0F, in };
     }
+
+    bool MeshHasSkinWeights(ByteView mesh) noexcept
+    {
+        BinaryReader in{ mesh };
+        const auto version = in.Get<std::uint32_t>();
+        const auto numIndices = in.Get<std::uint32_t>();
+        if (!in.ok || (version != 1U && version != 2U)) return false;
+        const auto indexBytes = std::uint64_t(numIndices) * 2ULL;
+        if (indexBytes > in.rest.size() || !in.Skip(static_cast<std::size_t>(indexBytes))) return false;
+
+        const auto maxBorder = in.Get<float>();
+        const auto weightsPerVertex = in.Get<std::uint32_t>();
+        const auto numVerts = in.Get<std::uint32_t>();
+        return in.ok && std::isfinite(maxBorder) && maxBorder > 0.0F && maxBorder <= 100.0F &&
+               numVerts > 0 && weightsPerVertex > 0;
+    }
 } // namespace SuitProtocol::Grip::Detail

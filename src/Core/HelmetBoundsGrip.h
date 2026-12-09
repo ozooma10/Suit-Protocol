@@ -25,6 +25,7 @@ namespace SuitProtocol::Grip
         std::array<float, 3> boundCenter{};
         std::array<float, 3> boundHalfExtents{};
 
+        bool hasSkin{};
         std::uint32_t lod0Vertices{};
         std::string lod0MeshPath; // Normalized "geometries/<dir>/<hash>.mesh" when external.
     };
@@ -73,10 +74,19 @@ namespace SuitProtocol::Grip
     // Unpack quantized int16 vertex positions (metres) from a Starfield .mesh resource.
     std::vector<std::array<float, 3>> ReadMeshVertices(std::span<const std::uint8_t> mesh);
 
+    // Returns true when any ground BSGeometry carries a NIF skin reference or
+    // references an external LOD0 .mesh with vertex skin weights (weightsPerVertex > 0).
+    // Rigidly attaching such a ground model to an actor skeleton causes undefined
+    // skinning behavior in Starfield's renderer.
+    bool HasSkinnedGroundGeometry(std::span<const GroundGeometryPart> parts,
+                                  const MeshBytesLoader& loadMesh);
+
     // Load and transform LOD0 .mesh vertices into NIF root space for each geometry part.
+    // Returns empty when any part is skinned, reporting that via outHasSkinnedGeometry.
     std::vector<std::vector<std::array<float, 3>>> LoadGroundPartVertices(
         std::span<const GroundGeometryPart> parts,
-        const MeshBytesLoader& loadMesh);
+        const MeshBytesLoader& loadMesh,
+        bool* outHasSkinnedGeometry = nullptr);
 
     // Fast AABB-only bounds profile from already-parsed NIF geometry parts (no .mesh I/O).
     std::optional<HelmetProfile> MeasureBoundsFromParts(std::span<const GroundGeometryPart> parts,

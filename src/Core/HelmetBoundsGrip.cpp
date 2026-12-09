@@ -65,11 +65,12 @@ namespace SuitProtocol::Grip
             if (!in.Skip(16)) return false; // bounding sphere
             for (float& v : out.boundCenter) v = in.Get<float>();
             for (float& v : out.boundHalfExtents) v = in.Get<float>();
-            (void)in.Get<std::int32_t>();  // skin
+            const auto skinRef = in.Get<std::int32_t>();
             (void)in.Get<std::int32_t>();  // shader
             (void)in.Get<std::uint32_t>(); // geo flags
             if (!in.ok) return false;
 
+            out.hasSkin = skinRef >= 0;
             out.hasBounds = IsFinite3(out.boundCenter) && IsValidExtent(out.boundHalfExtents);
             Detail::ReadLod0ExternalMesh(in, out.lod0Vertices, out.lod0MeshPath);
             return true;
@@ -271,16 +272,43 @@ namespace SuitProtocol::Grip
         return out;
     }
 
+    bool HasSkinnedGroundGeometry(std::span<const GroundGeometryPart> parts,
+                                  const MeshBytesLoader& loadMesh)
+    {
+        for (const auto& part : parts) {
+            if (part.hasSkin) return true;
+        }
+        if (!loadMesh) return false;
+        for (const auto& part : parts) {
+            if (part.lod0MeshPath.empty()) continue;
+            const auto bytes = loadMesh(part.lod0MeshPath);
+            if (!bytes.empty() && Detail::MeshHasSkinWeights(bytes)) return true;
+        }
+        return false;
+    }
+
     std::vector<std::vector<std::array<float, 3>>> LoadGroundPartVertices(
         std::span<const GroundGeometryPart> parts,
-        const MeshBytesLoader& loadMesh)
+        const MeshBytesLoader& loadMesh,
+        bool* outHasSkinnedGeometry)
     {
+        if (outHasSkinnedGeometry) *outHasSkinnedGeometry = false;
         std::vector<std::vector<std::array<float, 3>>> out;
-        if (parts.empty() || !loadMesh) return out;
+        if (parts.empty()) return out;
+        for (const auto& part : parts) {
+            if (part.hasSkin) {
+                if (outHasSkinnedGeometry) *outHasSkinnedGeometry = true;
+                return {};
+            }
+        }
+        if (!loadMesh) return out;
         std::uint64_t declaredVertices{};
         for (const auto& part : parts) {
             if (!part.lod0MeshPath.empty()) declaredVertices += part.lod0Vertices;
-            if (declaredVertices > Detail::kMaxFitVertices) return {};
+            if (declaredVertices > Detail::kMaxFitVertices) {
+                if (outHasSkinnedGeometry) *outHasSkinnedGeometry = HasSkinnedGroundGeometry(parts, loadMesh);
+                return {};
+            }
         }
         auto remaining = Detail::kMaxFitVertices;
         out.resize(parts.size());
@@ -290,10 +318,32 @@ namespace SuitProtocol::Grip
             const auto bytes = loadMesh(part.lod0MeshPath);
             if (bytes.empty()) continue;
             const auto buf = Detail::ParseMeshHeader(bytes);
-            if (!buf) continue;
+            if (!buf) {
+                if (Detail::MeshHasSkinWeights(bytes)) {
+                    if (outHasSkinnedGeometry) *outHasSkinnedGeometry = true;
+                    return {};
+                }
+                continue;
+            }
+            if (buf->weightsPerVertex > 0) {
+                if (outHasSkinnedGeometry) *outHasSkinnedGeometry = true;
+                return {};
+            }
             // External meshes can disagree with the NIF. Fall back to the
             // model bounds as a whole instead of estimating from a partial shell.
-            if (buf->count > remaining) return {};
+            if (buf->count > remaining) {
+                if (outHasSkinnedGeometry) {
+                    for (std::size_t rest = pi + 1; rest < parts.size(); ++rest) {
+                        if (parts[rest].lod0MeshPath.empty()) continue;
+                        const auto restBytes = loadMesh(parts[rest].lod0MeshPath);
+                        if (!restBytes.empty() && Detail::MeshHasSkinWeights(restBytes)) {
+                            *outHasSkinnedGeometry = true;
+                            break;
+                        }
+                    }
+                }
+                return {};
+            }
             remaining -= buf->count;
             RigidTransform xf{ part.rotation, part.translation, part.scale };
             if (!IsValidTransform(xf)) continue;
