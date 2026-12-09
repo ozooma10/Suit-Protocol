@@ -1073,7 +1073,7 @@ namespace SuitProtocol
             } else {
                 const double now = Util::NowSeconds();
                 const HelmetEquip choice = m_variation.ChooseEquip(ActorFormID(), now);
-                // If triggered in the single frame between stow.handoff (F28) and osf.prop.destroy (F29),
+                // If triggered in the single frame between stow.handoff (F23) and osf.prop.destroy (F24),
                 // the hand prop is still alive; re-entering held_to_head at F0 reuses it and hides the hip proxy.
                 const bool handPropAlive = FindSceneProp(ResolveActorRoot()) != nullptr;
                 targetNode = HelmetScenes::Equip(choice, handPropAlive);

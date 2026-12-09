@@ -29,9 +29,9 @@ namespace SuitProtocol
         // zero that nothing in the engine divides by a degenerate scale.
         constexpr float kStashedProxyScale = 0.0001F;
         constexpr char kBeltTetherMeshPath[] = "SuitProtocol\\helmet_carabiner.nif";
-        // Two-handed upperBody stow seats the chin-collar rim directly onto the carabiner ring
-        // at the exact Candidate B 58-deg rest hang at F28 (1-frame overlap until osf.prop.destroy
-        // at F29); TetherPendulum then absorbs any tiny live-spine residual and adds a subtle settle.
+        // Single-arc right-side pendulum stow seats the chin-collar rim directly onto the carabiner
+        // at the exact Candidate B 58-deg rest hang at F23 (1-frame overlap until osf.prop.destroy
+        // at F24); TetherPendulum then absorbs any tiny live-spine residual and adds a subtle settle.
         constexpr float kTetherReleaseHoldMs = 34.0F;
         constexpr float kTetherReleaseSeatMs = 55.0F;
         constexpr float kPickupBlendMs = 75.0F;
@@ -651,8 +651,8 @@ namespace SuitProtocol
             }
             if (!AttachProxy(profile.stow, loading)) return;
             if (UseBeltTetherFor(m_proxyHelmetForm)) {
-                // Capture exact live handoff pose relative to the carabiner rest hang at F28
-                // (two-handed stow lands directly at the 58-deg rest pose, so any tiny live-spine
+                // Capture exact live handoff pose relative to the carabiner rest hang at F23
+                // (single-arc stow lands directly at the 58-deg rest pose, so any tiny live-spine
                 // delta eases out smoothly over 55 ms with a subtle release settle).
                 const auto* fit = ResolveEquippedModelFit();
                 BeltTetherReleaseState rel{
