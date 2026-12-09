@@ -108,6 +108,32 @@ namespace SuitProtocol::Util
         return true;
     }
 
+    std::size_t StripCollision(::RE::NiAVObject* root)
+    {
+        if (!root) return 0;
+        // Ground-object NIFs (*_go.nif) carry a dynamic bhkNPCollisionObject +
+        // bhkPhysicsSystem. While unattached to a bhkWorld it sits dormant, but
+        // actor scene-graph collision passes (furniture entry, ship/cell physics
+        // attach) call bhkNPCollisionObject::AddToWorld on every descendant
+        // collisionObject, spawning a live Havok rigid body that falls under
+        // gravity and overrides NiAVObject::UpdateWorldData.
+        // Verified 1.16.244 Address Library ID for NiAVObject::SetCollisionObject:
+        //   REL::ID(42124) (RVA 0x459230).
+        using SetCollisionFn = void (*)(::RE::NiAVObject*, ::RE::NiCollisionObject*);
+        static const REL::Relocation<SetCollisionFn> setCollision{ REL::ID(42124) };
+        static_assert(offsetof(::RE::NiAVObject, collisionObject) == 0x110);
+
+        std::vector<::RE::NiAVObject*> objects;
+        CollectObjects(root, objects);
+        std::size_t stripped{};
+        for (auto* object : objects) {
+            if (!object || !object->collisionObject) continue;
+            setCollision(object, nullptr);
+            ++stripped;
+        }
+        return stripped;
+    }
+
     bool CreateEquippedHelmetVisual(::RE::TESBoundObject* helmet, ::RE::NiPointer<::RE::NiAVObject>& out)
     {
         out.reset();
@@ -120,6 +146,10 @@ namespace SuitProtocol::Util
         if (const auto* node = out->GetAsNiNode(); node && !node->childrenSize) {
             out.reset();
             return false;
+        }
+        const auto stripped = StripCollision(out.get());
+        if (stripped) {
+            REX::DEBUG("[Proxy] stripped {} collision object(s) from cloned helmet {:08X}", stripped, helmet->formID);
         }
         return true;
     }
@@ -205,6 +235,7 @@ namespace SuitProtocol::Util
 
         if (!cloned || cloned->parent) return false;
         if (const auto* node = cloned->GetAsNiNode(); node && !node->childrenSize) return false;
+        (void)StripCollision(cloned.get());
         out = std::move(cloned);
         return true;
     }

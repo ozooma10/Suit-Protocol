@@ -1102,8 +1102,10 @@ namespace SuitProtocol
             }
         }
         constexpr std::array kLocationNames{ "detached", "stow", "stashed" };
-        REX::INFO("[Proxy] diagnostic: proxy={} location={} desiredVisible={} cachedTarget='{}'", m_proxy ? "present" : "absent",
-            kLocationNames[static_cast<std::size_t>(m_proxyLocation)], m_stowedHelmetDesired, m_proxyTargetName);
+        REX::INFO("[Proxy] diagnostic: proxy={} location={} desiredVisible={} cachedTarget='{}' collision={}",
+            m_proxy ? "present" : "absent",
+            kLocationNames[static_cast<std::size_t>(m_proxyLocation)], m_stowedHelmetDesired, m_proxyTargetName,
+            (m_proxy && m_proxy->collisionObject) ? "present" : "absent");
         if (UseBeltTetherFor(helmet->formID)) {
             constexpr float kRadToDeg = 180.0F / 3.14159265F;
             const auto p = m_tetherPendulum.Pose();

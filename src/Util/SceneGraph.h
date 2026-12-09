@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <vector>
 
 namespace RE
@@ -29,7 +30,13 @@ namespace SuitProtocol::Util
     // Detach child from its current parent while keeping it alive until return.
     bool DetachChild(::RE::NiNode* parent, ::RE::NiAVObject* child);
 
-    // Clone the helmet's world-model visual with TESBoundObject::Clone3D(nullptr, out).
+    // Remove cloned NiCollisionObject instances (e.g. dynamic bhkNPCollisionObject
+    // rigid bodies from ground-model NIFs) across root and its descendants so
+    // actor scene-graph collision passes never add an attached visual to Havok.
+    std::size_t StripCollision(::RE::NiAVObject* root);
+
+    // Clone the helmet's world-model visual with TESBoundObject::Clone3D(nullptr, out)
+    // and strip any ground-object Havok collision before actor attachment.
     bool CreateEquippedHelmetVisual(::RE::TESBoundObject* helmet, ::RE::NiPointer<::RE::NiAVObject>& out);
 
     // Load and clone a Starfield NIF directly from VFS (Data\Meshes\<meshPath> or BA2)

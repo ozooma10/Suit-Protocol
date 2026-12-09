@@ -835,6 +835,7 @@ namespace SuitProtocol
         auto prop = FindSceneProp(root, &ambiguous);
         if (ambiguous) { REX::WARN("[HelmetAppearance] ambiguous scene props; skipping"); return; }
         if (!prop) return;
+        (void)Util::StripCollision(prop.get());
         // Material swaps mutate the clone once; a reattach only needs the fit.
         // Always apply material swaps to non-disabled helmets even when no model fit is installed.
         if (!m_equippedModelFitDisabled && prop.get() != m_appearanceSceneProp.get() &&
