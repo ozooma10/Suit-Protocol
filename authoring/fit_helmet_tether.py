@@ -35,6 +35,11 @@ ARM = ("R_Biceps", "R_Forearm", "R_Wrist")
 CARRIER = "R_AnimObject1"
 
 
+def _rx(rad: float) -> np.ndarray:
+    c, s = math.cos(rad), math.sin(rad)
+    return np.array([[1.0, 0.0, 0.0], [0.0, c, -s], [0.0, s, c]], dtype=float)
+
+
 def _ry(rad: float) -> np.ndarray:
     c, s = math.cos(rad), math.sin(rad)
     return np.array([[c, 0.0, s], [0.0, 1.0, 0.0], [-s, 0.0, c]], dtype=float)
@@ -43,6 +48,30 @@ def _ry(rad: float) -> np.ndarray:
 def _rz(rad: float) -> np.ndarray:
     c, s = math.cos(rad), math.sin(rad)
     return np.array([[c, -s, 0.0], [s, c, 0.0], [0.0, 0.0, 1.0]], dtype=float)
+
+
+def _axis_angle(axis: np.ndarray, rad: float) -> np.ndarray:
+    if abs(rad) < 1e-8:
+        return np.eye(3, dtype=float)
+    a = unit(axis)
+    c, s = math.cos(rad), math.sin(rad)
+    kx, ky, kz = float(a[0]), float(a[1]), float(a[2])
+    k = np.array([[0.0, -kz, ky], [kz, 0.0, -kx], [-ky, kx, 0.0]], dtype=float)
+    return np.eye(3, dtype=float) + s * k + (1.0 - c) * (k @ k)
+
+
+def _twist_deg_about(r_rel: np.ndarray, axis: np.ndarray) -> float:
+    q = quaternion(_m4(r_rel, np.zeros(3)))
+    a = unit(axis)
+    proj = float(np.dot(q[1:], a))
+    qt = np.array([q[0], proj * a[0], proj * a[1], proj * a[2]], dtype=float)
+    n = float(np.linalg.norm(qt))
+    if n < 1e-8:
+        return 0.0
+    qt /= n
+    if qt[0] < 0.0:
+        qt = -qt
+    return math.degrees(2.0 * math.atan2(float(np.dot(qt[1:], a)), float(qt[0])))
 
 
 def _m4(rot: np.ndarray, trans: np.ndarray) -> np.ndarray:
@@ -123,8 +152,17 @@ def _midpoint_helmet_rot() -> np.ndarray:
     return np.column_stack([x_mid, y_mid, z_mid])
 
 
-def constellation_tether_helmet_in_hips() -> tuple[np.ndarray, float]:
-    """Exact mirror of SuitProtocol::SolveBeltTetherLayout() for Constellation."""
+# Rigid-grip stow clip-on hinge angles (deg) strictly around cradleInPivot:
+# Helmet stays 100% locked to the F00 waist-hold hand grip (0.0 deg local spin!) while
+# seating the chin-collar rim directly onto the carabiner ring at F16; gravity (TetherPendulum
+# Link 2) then drops the heavy crown outward-and-down around cradleInPivot into the 58-deg hang.
+STOW_CLIP_ANGLES_DEG = (135.0, 10.0, 20.0)
+
+
+def constellation_tether_helmet_in_hips(
+    secondary_deg: tuple[float, float, float] = (0.0, 0.0, 0.0)
+) -> tuple[np.ndarray, float]:
+    """Exact mirror of SuitProtocol::EvaluateTetheredHelmetInHips() for Constellation."""
     az = math.radians(-55.0)
     u_out = np.array([math.cos(az), math.sin(az), 0.0])
     u_tan = np.array([-u_out[1], u_out[0], 0.0])
@@ -144,6 +182,7 @@ def constellation_tether_helmet_in_hips() -> tuple[np.ndarray, float]:
     loaded_rest_out = max(math.radians(8.0), min(math.radians(24.0), math.radians(11.0) + bulge_angle))
     pivot_in_anchor = _m4(_ry(-loaded_rest_out), pivot_origin)
 
+    cradle_in_pivot = np.array([0.004, 0.0, -0.090])
     hook_pt = np.array([-0.0410, 0.0879, 0.0060])
     e_rim = np.array([-0.42261826, 0.90630779, 0.0])
     e_side = np.array([-e_rim[1], e_rim[0], 0.0])
@@ -151,8 +190,14 @@ def constellation_tether_helmet_in_hips() -> tuple[np.ndarray, float]:
     w_base = np.array([[0.0, 0.0, 1.0], [0.0, -1.0, 0.0], [1.0, 0.0, 0.0]])
     w_basis = _rz(-math.radians(-18.0)) @ _ry(math.radians(58.0) + loaded_rest_out) @ w_base
     r_helmet = w_basis @ h_basis.T
-    t_helmet = np.array([0.004, 0.0, -0.090]) - r_helmet @ hook_pt
+    t_helmet = cradle_in_pivot - r_helmet @ hook_pt
     helmet_in_pivot = _m4(r_helmet, t_helmet)
+
+    out_d, tan_d, tw_d = secondary_deg
+    if abs(out_d) > 1e-6 or abs(tan_d) > 1e-6 or abs(tw_d) > 1e-6:
+        r_sec = _rz(math.radians(tw_d)) @ _rx(math.radians(tan_d)) @ _ry(-math.radians(out_d))
+        secondary = _m4(r_sec, cradle_in_pivot - r_sec @ cradle_in_pivot)
+        helmet_in_pivot = secondary @ helmet_in_pivot
 
     return anchor_in_hips @ pivot_in_anchor @ helmet_in_pivot, loaded_rest_out
 
@@ -178,7 +223,13 @@ def contact_grip_in_helmet(helmet_world: np.ndarray) -> np.ndarray:
     return _m4(r_grip, t_wrist_h)
 
 
-def solve_right_arm_ik(world: dict[str, np.ndarray], target_wrist: np.ndarray, pole_hint: np.ndarray) -> tuple[dict[str, np.ndarray], float]:
+def solve_right_arm_ik(
+    world: dict[str, np.ndarray],
+    target_wrist: np.ndarray,
+    pole_hint: np.ndarray,
+    wrist_bind_rot: np.ndarray | None = None,
+    forearm_twist_share: float = 0.0,
+) -> tuple[dict[str, np.ndarray], float]:
     result = {name: matrix.copy() for name, matrix in world.items()}
     shoulder = world["R_Biceps"][:3, 3]
     elbow = world["R_Forearm"][:3, 3]
@@ -197,9 +248,16 @@ def solve_right_arm_ik(world: dict[str, np.ndarray], target_wrist: np.ndarray, p
     along = (a * a - b * b + distance * distance) / (2.0 * distance)
     new_elbow = shoulder + direction * along + pole * math.sqrt(max(0.0, a * a - along * along))
 
-    # Preserve forearm twist continuity relative to source frame, then swing bones cleanly.
+    # Swing biceps and forearm cleanly, then share axial pronation/supination into R_Forearm
+    # so OSF's twist drivers distribute sleeve roll naturally instead of kinking R_Wrist.
     r_biceps = swing(elbow - shoulder, new_elbow - shoulder) @ world["R_Biceps"][:3, :3]
     r_forearm = swing(wrist - elbow, target_wrist[:3, 3] - new_elbow) @ world["R_Forearm"][:3, :3]
+    if wrist_bind_rot is not None and forearm_twist_share > 1e-4:
+        fa_axis_local = unit(world["R_Forearm"][:3, :3].T @ (wrist - elbow))
+        twist_deg = _twist_deg_about(r_forearm.T @ target_wrist[:3, :3] @ wrist_bind_rot.T, fa_axis_local)
+        fa_twist_deg = max(-80.0, min(80.0, twist_deg * forearm_twist_share))
+        r_forearm = _axis_angle(target_wrist[:3, 3] - new_elbow, math.radians(fa_twist_deg)) @ r_forearm
+
     result["R_Biceps"][:3, :3] = r_biceps
     result["R_Forearm"][:3, :3] = r_forearm
     result["R_Forearm"][:3, 3] = new_elbow
@@ -217,12 +275,14 @@ def _pole_for_frame(world: dict[str, np.ndarray], blend_contact: float) -> np.nd
     return unit(blended)
 
 
-def plan_clip_targets(name: str, worlds: list[dict[str, np.ndarray]], helmet_in_hips: np.ndarray):
+def plan_clip_targets(name: str, worlds: list[dict[str, np.ndarray]], helmet_in_hips: np.ndarray,
+                      stow_clip_in_hips: np.ndarray):
     """Build smooth, palm-locked 25-frame targets for wrist and helmet carrier."""
     hips = worlds[0]["C_Hips"]
-    cand_helmet = hips @ helmet_in_hips
-    grip_contact = contact_grip_in_helmet(cand_helmet)
-    wrist_contact = cand_helmet @ grip_contact
+    rest_helmet = hips @ helmet_in_hips
+    stow_clip_helmet = hips @ stow_clip_in_hips
+    grip_contact = contact_grip_in_helmet(rest_helmet)
+    wrist_contact = rest_helmet @ grip_contact
 
     held_idx = 0 if name == "helmet_held_to_stow" else 24
     idle_idx = 24 if name == "helmet_held_to_stow" else 0
@@ -230,6 +290,9 @@ def plan_clip_targets(name: str, worlds: list[dict[str, np.ndarray]], helmet_in_
     wrist_held = worlds[held_idx]["R_Wrist"]
     grip_held = np.linalg.inv(ao_held) @ wrist_held
     wrist_idle = worlds[idle_idx]["R_Wrist"]
+    # For stow, the hand keeps its EXACT F00 waist-hold grip (0.0 deg local spin!) all the way
+    # onto the carabiner cradle at F16; gravity then drops the helmet around cradleInPivot.
+    wrist_stow_clip = stow_clip_helmet @ grip_held
 
     r_mid = _midpoint_helmet_rot()
     palm_held_h = (grip_held @ np.append(PALM_IN_WRIST, 1.0))[:3]
@@ -237,7 +300,7 @@ def plan_clip_targets(name: str, worlds: list[dict[str, np.ndarray]], helmet_in_
     z_cont_h = grip_contact[:3, 2]
 
     def palm_locked_wrist(ao: np.ndarray, g_t: float) -> np.ndarray:
-        """Keep the palm flat on the spherical helmet shell throughout the flip."""
+        """Keep the palm flat on the spherical helmet shell throughout unstow."""
         palm_h = SHELL_CENTER_H + _slerp_vec(palm_held_h - SHELL_CENTER_H, PALM_CONTACT_H - SHELL_CENTER_H, g_t)
         z_h = unit(_slerp_vec(z_held_h, z_cont_h, g_t))
         z_w = unit(ao[:3, :3] @ z_h)
@@ -256,6 +319,7 @@ def plan_clip_targets(name: str, worlds: list[dict[str, np.ndarray]], helmet_in_
     targets_wrist: list[np.ndarray] = []
     targets_ao: list[np.ndarray] = []
     contact_blends: list[float] = []
+    contact_target = stow_clip_helmet if name == "helmet_held_to_stow" else rest_helmet
 
     for f in range(len(worlds)):
         if name == "helmet_held_to_stow":
@@ -265,28 +329,28 @@ def plan_clip_targets(name: str, worlds: list[dict[str, np.ndarray]], helmet_in_
                 contact_blends.append(0.0)
             elif f <= 16:
                 u = smoothstep(f / 16.0)
-                r_ao = _bezier_rot(ao_held[:3, :3], r_mid, cand_helmet[:3, :3], u)
-                p_ao = ao_held[:3, 3] * (1.0 - u) + cand_helmet[:3, 3] * u
-                # Swing helmet cleanly outboard around the spacesuit hip.
-                p_ao = p_ao + 0.055 * math.sin(math.pi * u) * hip_clear_w
-                # Approach carabiner slightly above gate at F12-14, then seat crisply onto F16.
-                lift_env = smoothstep((f - 7.0) / 5.0) * (1.0 - smoothstep((f - 13.0) / 3.0))
-                p_ao = p_ao + 0.020 * lift_env * hook_lift_w
-                ao = _m4(r_ao, p_ao)
+                ao = _interp_m4(ao_held, stow_clip_helmet, u)
+                # Gentle outboard arc around the belt/hip, then crisp seat down onto the gate at F16.
+                ao[:3, 3] += 0.028 * math.sin(math.pi * u) * hip_clear_w
+                lift_env = smoothstep((f - 8.0) / 4.5) * (1.0 - smoothstep((f - 13.0) / 3.0))
+                ao[:3, 3] += 0.022 * lift_env * hook_lift_w
                 targets_ao.append(ao)
-                targets_wrist.append(palm_locked_wrist(ao, u))
+                # Zero-spin rigid hand carry: helmet stays locked 0.0 deg / 0.0 mm in the gloved hand!
+                targets_wrist.append(ao @ grip_held)
                 contact_blends.append(smoothstep(f / 15.0))
             elif f == 17:
-                # Two-frame overlap at exact Candidate B handoff pose (F16..F17).
-                targets_ao.append(cand_helmet.copy())
-                targets_wrist.append(wrist_contact.copy())
+                # Two-frame overlap at exact carabiner clip-on pose (F16..F17).
+                targets_ao.append(stow_clip_helmet.copy())
+                targets_wrist.append(wrist_stow_clip.copy())
                 contact_blends.append(1.0)
             elif f < 24:
-                v = smoothstep((f - 17.0) / 7.0)
-                wr = _interp_m4(wrist_contact, wrist_idle, v)
-                wr[:3, 3] += 0.045 * math.sin(math.pi * v) * hand_clear_w
+                # Brisk initial clearance off the rim (F17->F20) so the hand clears the dropping helmet cleanly.
+                t_rel = (f - 17.0) / 7.0
+                v = 1.0 - (1.0 - t_rel) ** 2 * (1.0 + 0.55 * t_rel)
+                wr = _interp_m4(wrist_stow_clip, wrist_idle, v)
+                wr[:3, 3] += 0.075 * math.sin(math.pi * v) * np.array([0.92, 0.34, 0.20])
                 # Hidden carrier after F17: blend smoothly back to identity on wrist.
-                rel_17 = np.linalg.inv(wrist_contact) @ cand_helmet
+                rel_17 = np.linalg.inv(wrist_stow_clip) @ stow_clip_helmet
                 ao = wr @ _interp_m4(rel_17, np.eye(4), v)
                 targets_wrist.append(wr)
                 targets_ao.append(ao)
@@ -307,22 +371,22 @@ def plan_clip_targets(name: str, worlds: list[dict[str, np.ndarray]], helmet_in_
                 wr = _interp_m4(wrist_idle, wrist_contact, u)
                 wr[:3, 3] += 0.045 * math.sin(math.pi * u) * hand_clear_w
                 # Hidden carrier before F15: blend into exact contact offset so F14->F15 has zero jump.
-                rel_15 = np.linalg.inv(wrist_contact) @ cand_helmet
+                rel_15 = np.linalg.inv(wrist_contact) @ rest_helmet
                 ao = wr @ _interp_m4(np.eye(4), rel_15, smoothstep((f - 8.0) / 6.0))
                 targets_wrist.append(wr)
                 targets_ao.append(ao)
                 contact_blends.append(u)
             elif f == 15:
                 # Exact Candidate B pose at attach + stow.suspend cue (F15).
-                targets_ao.append(cand_helmet.copy())
+                targets_ao.append(rest_helmet.copy())
                 targets_wrist.append(wrist_contact.copy())
                 contact_blends.append(1.0)
             elif f < 24:
                 # Brisk immediate unclip off the gate at F15->F16 with exact zero-velocity settle into F24.
                 t_lin = (f - 15.0) / 9.0
                 v = 1.0 - (1.0 - t_lin) ** 2 * (1.0 + 0.65 * t_lin)
-                r_ao = _bezier_rot(cand_helmet[:3, :3], r_mid, ao_held[:3, :3], v)
-                p_ao = cand_helmet[:3, 3] * (1.0 - v) + ao_held[:3, 3] * v
+                r_ao = _bezier_rot(rest_helmet[:3, :3], r_mid, ao_held[:3, :3], v)
+                p_ao = rest_helmet[:3, 3] * (1.0 - v) + ao_held[:3, 3] * v
                 p_ao = p_ao + 0.055 * math.sin(math.pi * v) * hip_clear_w
                 # Crisp upward-outward unclip lift off the carabiner gate at F16..F18.
                 lift_env = smoothstep((f - 15.0) / 1.8) * (1.0 - smoothstep((f - 17.0) / 4.0))
@@ -336,11 +400,11 @@ def plan_clip_targets(name: str, worlds: list[dict[str, np.ndarray]], helmet_in_
                 targets_ao.append(ao_held.copy())
                 contact_blends.append(0.0)
 
-    return targets_wrist, targets_ao, contact_blends, cand_helmet
+    return targets_wrist, targets_ao, contact_blends, contact_target
 
 
 def build(name: str, out: Path, api: Calumi, sk: Skeleton, rig: Path, tools: Path, importer: Path,
-          helmet_in_hips: np.ndarray) -> dict:
+          helmet_in_hips: np.ndarray, stow_clip_in_hips: np.ndarray) -> dict:
     Clip = tool_module("af_blocks", tools).Clip
     source = subprocess.run(["git", "show", f"{SOURCE_REF}:dist/OSF/SuitProtocol/Animations/{name}.af"],
                             cwd=ROOT, capture_output=True, check=True).stdout
@@ -354,7 +418,9 @@ def build(name: str, out: Path, api: Calumi, sk: Skeleton, rig: Path, tools: Pat
     frames = original.frame_count
     worlds = [sk.pose(tracks, f) for f in range(frames)]
 
-    targets_wrist, targets_ao, contact_blends, cand_helmet = plan_clip_targets(name, worlds, helmet_in_hips)
+    targets_wrist, targets_ao, contact_blends, cand_helmet = plan_clip_targets(
+        name, worlds, helmet_in_hips, stow_clip_in_hips
+    )
 
     edited_arm = {n: copy.deepcopy(tracks[n]) for n in ARM}
     for track in edited_arm.values():
@@ -366,6 +432,7 @@ def build(name: str, out: Path, api: Calumi, sk: Skeleton, rig: Path, tools: Pat
     carrier_idx = sk.index[CARRIER]
     carrier_bind_inv = np.linalg.inv(sk.binds[carrier_idx])
     wrist_idx = sk.index["R_Wrist"]
+    wrist_bind_rot = sk.binds[wrist_idx][:3, :3]
     wrist_bind_inv = np.linalg.inv(sk.binds[wrist_idx])
 
     max_reach = 0.0
@@ -380,7 +447,9 @@ def build(name: str, out: Path, api: Calumi, sk: Skeleton, rig: Path, tools: Pat
             ratio = float(np.linalg.norm(wr - sh) / (np.linalg.norm(el - sh) + np.linalg.norm(wr - el)))
         else:
             pole = _pole_for_frame(world, contact_blends[f])
-            adjusted, ratio = solve_right_arm_ik(world, targets_wrist[f], pole)
+            # Blend forearm pronation/supination smoothly with contact so endpoints stay exact.
+            twist_share = 0.70 * contact_blends[f]
+            adjusted, ratio = solve_right_arm_ik(world, targets_wrist[f], pole, wrist_bind_rot, twist_share)
 
         max_reach = max(max_reach, ratio)
         # Measure ergonomic diagnostics.
@@ -496,14 +565,18 @@ def main() -> None:
     rig = args.rig.resolve()
     sk, api = Skeleton.read(rig, args.tools), Calumi(args.calumi.resolve())
     helmet_in_hips, loaded_rest_out = constellation_tether_helmet_in_hips()
+    stow_clip_in_hips, _ = constellation_tether_helmet_in_hips(STOW_CLIP_ANGLES_DEG)
 
     report = dict(
         sourceCommit=SOURCE_REF,
-        tetherTarget="Constellation Candidate B chin-collar hang",
+        tetherTarget="Constellation Candidate B chin-collar hang (rigid clip-and-drop stow)",
         loadedRestOutDegrees=round(math.degrees(loaded_rest_out), 3),
+        stowClipSecondaryDegrees=list(STOW_CLIP_ANGLES_DEG),
         helmetInHips=helmet_in_hips.tolist(),
+        stowClipHelmetInHips=stow_clip_in_hips.tolist(),
         reference="rightArm over neutral human rig",
-        clips={name: build(name, out, api, sk, rig, args.tools, args.importer.resolve(), helmet_in_hips)
+        clips={name: build(name, out, api, sk, rig, args.tools, args.importer.resolve(),
+                           helmet_in_hips, stow_clip_in_hips)
                for name in SOURCES},
     )
     (out / "fit-report.json").write_text(json.dumps(report, indent=2) + "\n")
