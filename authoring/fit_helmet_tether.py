@@ -67,10 +67,60 @@ def _slerp(qa: np.ndarray, qb: np.ndarray, t: float) -> np.ndarray:
     return (math.sin((1.0 - t) * theta) * qa + math.sin(t * theta) * qb) / s
 
 
+def _quat_to_rot(q: np.ndarray) -> np.ndarray:
+    w, x, y, z = q / np.linalg.norm(q)
+    return np.array([
+        [1.0 - 2.0 * (y * y + z * z), 2.0 * (x * y - w * z), 2.0 * (x * z + w * y)],
+        [2.0 * (x * y + w * z), 1.0 - 2.0 * (x * x + z * z), 2.0 * (y * z - w * x)],
+        [2.0 * (x * z - w * y), 2.0 * (y * z + w * x), 1.0 - 2.0 * (x * x + y * y)],
+    ], dtype=float)
+
+
+def _bezier_rot(ra: np.ndarray, rmid: np.ndarray, rb: np.ndarray, t: float) -> np.ndarray:
+    """Quadratic De Casteljau quaternion Bezier avoiding the 180-deg SLERP singularity."""
+    qa = quaternion(_m4(ra, np.zeros(3)))
+    qm = quaternion(_m4(rmid, np.zeros(3)))
+    qb = quaternion(_m4(rb, np.zeros(3)))
+    return _quat_to_rot(_slerp(_slerp(qa, qm, t), _slerp(qm, qb, t), t))
+
+
+def _slerp_vec(va: np.ndarray, vb: np.ndarray, t: float) -> np.ndarray:
+    """Spherical interpolation of direction plus linear interpolation of radius."""
+    na, nb = float(np.linalg.norm(va)), float(np.linalg.norm(vb))
+    ua, ub = va / na, vb / nb
+    dot = max(-1.0, min(1.0, float(ua @ ub)))
+    theta = math.acos(dot)
+    if theta < 1e-5:
+        u = unit(ua * (1.0 - t) + ub * t)
+    else:
+        s = math.sin(theta)
+        u = (math.sin((1.0 - t) * theta) * ua + math.sin(t * theta) * ub) / s
+    return u * (na * (1.0 - t) + nb * t)
+
+
 def _interp_m4(ma: np.ndarray, mb: np.ndarray, t: float) -> np.ndarray:
     q = _slerp(quaternion(ma), quaternion(mb), t)
     p = ma[:3, 3] * (1.0 - t) + mb[:3, 3] * t
     return transform(q, p)
+
+
+# Wrist-local palm center and Constellation helmet-local shell center (ground space).
+PALM_IN_WRIST = np.array([0.075, 0.0, -0.018])
+SHELL_CENTER_H = np.array([0.0, 0.010, 0.125])
+PALM_CONTACT_H = np.array([0.014, 0.144, 0.048])
+
+
+def _midpoint_helmet_rot() -> np.ndarray:
+    """Controlled mid-swing helmet orientation between waist-hold and Candidate B hang.
+
+    Splits the 173.8-deg flip cleanly into ~113 deg + ~79 deg while keeping the visor
+    and crown sweeping outboard (+X) around the spacesuit hip instead of diving inward.
+    """
+    y_mid = unit(np.array([0.82, 0.56, 0.08]))
+    z_mid = np.array([0.52, -0.78, 0.10])
+    z_mid = unit(z_mid - y_mid * float(z_mid @ y_mid))
+    x_mid = np.cross(y_mid, z_mid)
+    return np.column_stack([x_mid, y_mid, z_mid])
 
 
 def constellation_tether_helmet_in_hips() -> tuple[np.ndarray, float]:
@@ -123,10 +173,8 @@ def contact_grip_in_helmet(helmet_world: np.ndarray) -> np.ndarray:
 
     r_grip = r_inv @ np.column_stack([x_w, y_w, z_w])
 
-    # Place palm center (wrist local [0.075, 0.0, -0.018]) snug on the upper outer visor/chin rim
-    # right beside the carabiner hook (helmet local [0.015, 0.148, 0.048]).
-    p_palm_h = np.array([0.015, 0.152, 0.048])
-    t_wrist_h = p_palm_h - r_grip @ np.array([0.075, 0.0, -0.018])
+    # Place palm center snug on the upper outer visor/chin rim right beside the carabiner hook.
+    t_wrist_h = PALM_CONTACT_H - r_grip @ PALM_IN_WRIST
     return _m4(r_grip, t_wrist_h)
 
 
@@ -170,7 +218,7 @@ def _pole_for_frame(world: dict[str, np.ndarray], blend_contact: float) -> np.nd
 
 
 def plan_clip_targets(name: str, worlds: list[dict[str, np.ndarray]], helmet_in_hips: np.ndarray):
-    """Build smooth, collision-clearing 25-frame targets for wrist and helmet carrier."""
+    """Build smooth, palm-locked 25-frame targets for wrist and helmet carrier."""
     hips = worlds[0]["C_Hips"]
     cand_helmet = hips @ helmet_in_hips
     grip_contact = contact_grip_in_helmet(cand_helmet)
@@ -183,9 +231,25 @@ def plan_clip_targets(name: str, worlds: list[dict[str, np.ndarray]], helmet_in_
     grip_held = np.linalg.inv(ao_held) @ wrist_held
     wrist_idle = worlds[idle_idx]["R_Wrist"]
 
-    # Outward normal in helmet space during re-grip so fingers glide outside shell.
-    grip_out_h = unit(np.array([0.75, 0.65, 0.12]))
-    hip_clear_w = np.array([0.75, -0.25, 0.10])
+    r_mid = _midpoint_helmet_rot()
+    palm_held_h = (grip_held @ np.append(PALM_IN_WRIST, 1.0))[:3]
+    z_held_h = grip_held[:3, 2]
+    z_cont_h = grip_contact[:3, 2]
+
+    def palm_locked_wrist(ao: np.ndarray, g_t: float) -> np.ndarray:
+        """Keep the palm flat on the spherical helmet shell throughout the flip."""
+        palm_h = SHELL_CENTER_H + _slerp_vec(palm_held_h - SHELL_CENTER_H, PALM_CONTACT_H - SHELL_CENTER_H, g_t)
+        z_h = unit(_slerp_vec(z_held_h, z_cont_h, g_t))
+        z_w = unit(ao[:3, :3] @ z_h)
+        # Keep finger direction continuous along the forearm in world space, orthogonalized to z_w.
+        x_target_w = _slerp_vec(wrist_held[:3, 0], wrist_contact[:3, 0], g_t)
+        x_w = unit(x_target_w - z_w * float(x_target_w @ z_w))
+        y_w = np.cross(z_w, x_w)
+        r_wr = np.column_stack([x_w, y_w, z_w])
+        palm_w = (ao @ np.append(palm_h, 1.0))[:3]
+        return _m4(r_wr, palm_w - r_wr @ PALM_IN_WRIST)
+
+    hip_clear_w = np.array([0.85, -0.15, 0.06])
     hand_clear_w = np.array([0.85, 0.18, 0.30])
     hook_lift_w = np.array([0.28, -0.14, 0.95])
 
@@ -201,22 +265,16 @@ def plan_clip_targets(name: str, worlds: list[dict[str, np.ndarray]], helmet_in_
                 contact_blends.append(0.0)
             elif f <= 16:
                 u = smoothstep(f / 16.0)
-                ao = _interp_m4(ao_held, cand_helmet, u)
-                # Swing helmet gently outboard around spacesuit hip.
-                ao[:3, 3] += 0.042 * math.sin(math.pi * u) * hip_clear_w
+                r_ao = _bezier_rot(ao_held[:3, :3], r_mid, cand_helmet[:3, :3], u)
+                p_ao = ao_held[:3, 3] * (1.0 - u) + cand_helmet[:3, 3] * u
+                # Swing helmet cleanly outboard around the spacesuit hip.
+                p_ao = p_ao + 0.055 * math.sin(math.pi * u) * hip_clear_w
                 # Approach carabiner slightly above gate at F12-14, then seat crisply onto F16.
                 lift_env = smoothstep((f - 7.0) / 5.0) * (1.0 - smoothstep((f - 13.0) / 3.0))
-                ao[:3, 3] += 0.020 * lift_env * hook_lift_w
-
-                g_t = smoothstep((f - 1.5) / 14.0)
-                grip_pos_h = grip_held[:3, 3] * (1.0 - g_t) + grip_contact[:3, 3] * g_t
-                grip_pos_h = grip_pos_h + 0.025 * math.sin(math.pi * g_t) * grip_out_h
-                wr_pos = (ao @ np.append(grip_pos_h, 1.0))[:3]
-                # SLERP wrist orientation directly in world space (~45 deg) so large helmet rotation
-                # never flips the forearm/wrist upside down mid-swing.
-                wr_q = _slerp(quaternion(wrist_held), quaternion(wrist_contact), g_t)
+                p_ao = p_ao + 0.020 * lift_env * hook_lift_w
+                ao = _m4(r_ao, p_ao)
                 targets_ao.append(ao)
-                targets_wrist.append(transform(wr_q, wr_pos))
+                targets_wrist.append(palm_locked_wrist(ao, u))
                 contact_blends.append(smoothstep(f / 15.0))
             elif f == 17:
                 # Two-frame overlap at exact Candidate B handoff pose (F16..F17).
@@ -244,7 +302,8 @@ def plan_clip_targets(name: str, worlds: list[dict[str, np.ndarray]], helmet_in_
                 targets_ao.append(worlds[0][CARRIER].copy())
                 contact_blends.append(0.0)
             elif f < 15:
-                u = smoothstep(f / 15.0)
+                # Purposeful reach that lands crisply on the rim at F15 instead of stalling from F12.
+                u = smoothstep((f / 15.0) ** 1.15)
                 wr = _interp_m4(wrist_idle, wrist_contact, u)
                 wr[:3, 3] += 0.045 * math.sin(math.pi * u) * hand_clear_w
                 # Hidden carrier before F15: blend into exact contact offset so F14->F15 has zero jump.
@@ -259,20 +318,18 @@ def plan_clip_targets(name: str, worlds: list[dict[str, np.ndarray]], helmet_in_
                 targets_wrist.append(wrist_contact.copy())
                 contact_blends.append(1.0)
             elif f < 24:
-                v = smoothstep((f - 15.0) / 9.0)
-                ao = _interp_m4(cand_helmet, ao_held, v)
-                ao[:3, 3] += 0.042 * math.sin(math.pi * v) * hip_clear_w
+                # Brisk immediate unclip off the gate at F15->F16 with exact zero-velocity settle into F24.
+                t_lin = (f - 15.0) / 9.0
+                v = 1.0 - (1.0 - t_lin) ** 2 * (1.0 + 0.65 * t_lin)
+                r_ao = _bezier_rot(cand_helmet[:3, :3], r_mid, ao_held[:3, :3], v)
+                p_ao = cand_helmet[:3, 3] * (1.0 - v) + ao_held[:3, 3] * v
+                p_ao = p_ao + 0.055 * math.sin(math.pi * v) * hip_clear_w
                 # Crisp upward-outward unclip lift off the carabiner gate at F16..F18.
-                lift_env = smoothstep((f - 15.0) / 2.0) * (1.0 - smoothstep((f - 17.0) / 4.0))
-                ao[:3, 3] += 0.022 * lift_env * hook_lift_w
-
-                g_t = smoothstep((f - 16.0) / 8.0)
-                grip_pos_h = grip_contact[:3, 3] * (1.0 - g_t) + grip_held[:3, 3] * g_t
-                grip_pos_h = grip_pos_h + 0.025 * math.sin(math.pi * g_t) * grip_out_h
-                wr_pos = (ao @ np.append(grip_pos_h, 1.0))[:3]
-                wr_q = _slerp(quaternion(wrist_contact), quaternion(wrist_held), g_t)
+                lift_env = smoothstep((f - 15.0) / 1.8) * (1.0 - smoothstep((f - 17.0) / 4.0))
+                p_ao = p_ao + 0.022 * lift_env * hook_lift_w
+                ao = _m4(r_ao, p_ao)
                 targets_ao.append(ao)
-                targets_wrist.append(transform(wr_q, wr_pos))
+                targets_wrist.append(palm_locked_wrist(ao, 1.0 - v))
                 contact_blends.append(1.0 - v)
             else:
                 targets_wrist.append(wrist_held.copy())
