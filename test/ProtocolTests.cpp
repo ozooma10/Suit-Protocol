@@ -4428,21 +4428,21 @@ namespace
         // Upright anchor in world space: uOut = +X, uTan = +Y, uUp = +Z.
         constexpr std::array<float, 9> kUpright{ 1, 0, 0, 0, 1, 0, 0, 0, 1 };
 
-        // Release kick swings both strap and secondary helmet hinge outward then damps smoothly back.
+        // Release kick swings both strap and secondary helmet hinge outward subtly then damps calmly back.
         pendulum.KickReleaseImpulse();
         float peakOut = kMinOut;
         float peakHelmOut = 0.0F;
-        for (int i = 0; i < 240; ++i) {
+        for (int i = 0; i < 180; ++i) {
             pendulum.Step(1.0F / 60.0F, kUpright, { 0.0F, 0.0F, 1.0F }, kMinOut, true);
             CHECK(pendulum.OutTiltRad() >= kMinOut - 1e-5F);
             peakOut = std::max(peakOut, pendulum.OutTiltRad());
             peakHelmOut = std::max(peakHelmOut, pendulum.Pose().helmOutRad);
         }
-        CHECK(peakOut > kMinOut + 0.06F);
-        CHECK(peakHelmOut > 0.10F);
-        CHECK(std::abs(pendulum.OutTiltRad() - kMinOut) < 0.03F);
+        CHECK(peakOut > kMinOut + 0.025F && peakOut < kMinOut + 0.14F);
+        CHECK(peakHelmOut > 0.04F && peakHelmOut < 0.20F);
+        CHECK(std::abs(pendulum.OutTiltRad() - kMinOut) < 0.015F);
 
-        // Rapid yaw spinning produces outward centrifugal lift and swivel on the carabiner ring.
+        // Rapid yaw spinning produces restrained outward centrifugal lift without excessive swing.
         pendulum.Reset(kMinOut);
         float spinPeakOut = kMinOut;
         for (int i = 0; i < 45; ++i) {
@@ -4452,15 +4452,25 @@ namespace
             pendulum.Step(1.0F / 60.0F, rot, { 0.0F, 0.0F, 1.0F }, kMinOut, true);
             spinPeakOut = std::max(spinPeakOut, pendulum.OutTiltRad() + pendulum.Pose().helmOutRad);
         }
-        CHECK(spinPeakOut > kMinOut + 0.08F);
+        CHECK(spinPeakOut > kMinOut + 0.04F && spinPeakOut < kMinOut + 0.35F);
 
-        // Right-thigh rearward stride pushes dynamic floor outward cleanly.
+        // Right-thigh rearward stride smoothly lifts the dynamic collision floor outward.
         pendulum.Reset(kMinOut);
         for (int i = 0; i < 20; ++i) {
             const float thigh = 0.45F * (static_cast<float>(i) / 19.0F);
             pendulum.Step(1.0F / 60.0F, kUpright, { 0.0F, 0.0F, 1.0F }, kMinOut, true, thigh);
         }
-        CHECK(pendulum.OutTiltRad() > kMinOut + 0.15F);
+        CHECK(pendulum.OutTiltRad() > kMinOut + 0.05F && pendulum.OutTiltRad() < kMinOut + 0.18F);
+
+        // High-frequency 2 mm position jitter while standing idle stays calm (no buzz/wobble).
+        pendulum.Reset(kMinOut);
+        float jitterPeak = 0.0F;
+        for (int i = 0; i < 60; ++i) {
+            const float j = (i & 1) ? 0.002F : -0.002F;
+            pendulum.Step(1.0F / 60.0F, kUpright, { j, -j, 1.0F }, kMinOut, true);
+            jitterPeak = std::max(jitterPeak, std::abs(pendulum.TanSwayRad()) + std::abs(pendulum.Pose().helmTanRad));
+        }
+        CHECK(jitterPeak < 0.025F);
 
         // Strong outward acceleration pushes pendulum inward -> hard clamp must hold strictly >= kMinOut.
         pendulum.Reset(kMinOut);

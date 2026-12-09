@@ -115,15 +115,13 @@ namespace SuitProtocol
         float m_helmTwistVel{};
 
         std::array<float, 3> m_prevPos{};
-        std::array<float, 3> m_prevVel{};
-        std::array<float, 3> m_filteredAcc{};
+        std::array<float, 3> m_fastVel{};
+        std::array<float, 3> m_slowVel{};
         float m_prevYaw{};
-        float m_prevYawVel{};
-        float m_filteredYawAcc{};
-        float m_prevThighRear{};
+        float m_fastYawVel{};
+        float m_slowYawVel{};
+        float m_filteredThighRear{};
         bool m_hasPrevPos{};
-        bool m_hasPrevVel{};
         bool m_hasPrevYaw{};
-        bool m_hasPrevYawVel{};
     };
 } // namespace SuitProtocol
