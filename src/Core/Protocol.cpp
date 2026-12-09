@@ -28,6 +28,7 @@ namespace SuitProtocol
         for (const auto& event : std::exchange(m_deferredSceneEvents, {})) {
             if (event.sceneHandle != sceneHandle) continue;
             if (event.sceneEnd) OnSceneEnd(event.sceneHandle, event.runtimeSucceeded);
+            else if (event.nodeTransition) OnNodeTransition(event.sceneHandle);
             else OnCue(event.sceneHandle, event.cue);
         }
     }
@@ -41,7 +42,19 @@ namespace SuitProtocol
                 m_helmetHoldReleasing = true;
                 if (m_runtime.AdvanceHelmetHold(m_helmetHoldSceneHandle)) return true;
                 m_helmetHoldReleasing = false;
+            } else if (!m_helmetHoldEntered && m_helmetHoldCarrier == HelmetCarrier::Hand &&
+                       m_pausedSceneHandle != m_helmetHoldSceneHandle) {
+                const RedirectPlan plan{
+                    .kind = RedirectKind::LowerToStow,
+                    .request = Request{ .target = TargetState::Unsealed, .kind = RequestKind::Manual }
+                };
+                if (m_runtime.RedirectTransition(m_helmetHoldSceneHandle, plan)) {
+                    m_helmetHoldReleasing = true;
+                    m_helmetHoldRedirectInFlight = true;
+                    return true;
+                }
             }
+            m_runtime.StopTransitionAudio();
             EndHelmetHold(true);
             return true;
         }
@@ -51,8 +64,10 @@ namespace SuitProtocol
             return false;
         }
 
+        m_helmetHoldCarrier = HelmetCarrier::Hip;
         m_helmetHoldEntered = false;
         m_helmetHoldReleasing = false;
+        m_helmetHoldRedirectInFlight = false;
         const auto handle = StartScene(nullptr);
         if (!handle) {
             m_runtime.Notify("HELMET HOLD UNAVAILABLE");
@@ -63,11 +78,123 @@ namespace SuitProtocol
         return true;
     }
 
+    bool Protocol::PromoteHelmetHoldToSeal(Request request, bool urgent)
+    {
+        if (!m_helmetHoldSceneHandle || request.instant) return false;
+        const auto handle = m_helmetHoldSceneHandle;
+        std::optional<RedirectKind> kind;
+        HelmetCarrier carrier = m_helmetHoldCarrier;
+        if (m_helmetHoldCarrier == HelmetCarrier::Hand) {
+            kind = RedirectKind::RaiseFromHand;
+            request.fromHelmetHold = true;
+        } else if (m_helmetHoldCarrier == HelmetCarrier::Hip && m_helmetHoldReleasing) {
+            kind = RedirectKind::QuickPickupFromHip;
+            request.fromHelmetHold = false;
+        }
+        if (!kind) return false;
+
+        ForgetPausedScene(handle);
+        if (!m_runtime.RedirectTransition(handle, { .kind = *kind, .request = request, .urgent = urgent })) return false;
+
+        m_helmetHoldSceneHandle = 0;
+        m_helmetHoldCarrier = HelmetCarrier::Hip;
+        m_helmetHoldEntered = false;
+        m_helmetHoldReleasing = false;
+        m_helmetHoldRedirectInFlight = false;
+        m_pending.reset();
+        m_desired = TargetState::Sealed;
+        m_phase = Phase::Sealing;
+        m_active = Transition{
+            .request = std::move(request),
+            .snapshot = { .stable = m_stable, .visualSealed = m_runtime.VisualSealed() },
+            .sceneHandle = handle,
+            .carrier = carrier,
+            .redirectInFlight = true
+        };
+        return true;
+    }
+
+    bool Protocol::TryRedirectActive(RedirectKind kind, Request request, bool urgent)
+    {
+        if (!m_active) return false;
+        const auto handle = m_active->sceneHandle;
+        ForgetPausedScene(handle);
+        if (kind == RedirectKind::LowerToStow) {
+            m_runtime.SetHairFade(1.0F, kHairFadeInSeconds);
+        }
+        if (!m_runtime.RedirectTransition(handle, { .kind = kind, .request = request, .urgent = urgent })) return false;
+
+        m_pending.reset();
+        switch (kind) {
+        case RedirectKind::LowerToStow:
+            m_stable = TargetState::Unsealed;
+            m_desired = TargetState::Unsealed;
+            m_phase = Phase::Unsealing;
+            m_active->snapshot = { .stable = TargetState::Unsealed, .visualSealed = false };
+            m_active->request = std::move(request);
+            m_active->carrier = HelmetCarrier::Hand;
+            m_active->committed = true;
+            m_active->holdingHelmet = false;
+            m_active->commitLocked = false;
+            m_active->redirectInFlight = true;
+            m_active->bufferedReverse.reset();
+            break;
+        case RedirectKind::FastRemoveFromHead:
+            m_stable = TargetState::Sealed;
+            m_desired = TargetState::Unsealed;
+            m_phase = Phase::Unsealing;
+            m_active->snapshot = { .stable = TargetState::Sealed, .visualSealed = true };
+            m_active->request = std::move(request);
+            m_active->carrier = HelmetCarrier::Head;
+            m_active->committed = false;
+            m_active->holdingHelmet = false;
+            m_active->commitLocked = false;
+            m_active->redirectInFlight = true;
+            m_active->bufferedReverse.reset();
+            break;
+        case RedirectKind::RaiseFromHand:
+            m_stable = TargetState::Unsealed;
+            m_desired = TargetState::Sealed;
+            m_phase = Phase::Sealing;
+            m_active->snapshot = { .stable = TargetState::Unsealed, .visualSealed = false };
+            m_active->request = std::move(request);
+            m_active->carrier = HelmetCarrier::Hand;
+            m_active->committed = false;
+            m_active->holdingHelmet = false;
+            m_active->commitLocked = false;
+            m_active->redirectInFlight = true;
+            m_active->bufferedReverse.reset();
+            break;
+        case RedirectKind::QuickPickupFromHip:
+            m_stable = TargetState::Unsealed;
+            m_desired = TargetState::Sealed;
+            m_phase = Phase::Sealing;
+            m_active->snapshot = { .stable = TargetState::Unsealed, .visualSealed = false };
+            m_active->request = std::move(request);
+            m_active->carrier = HelmetCarrier::Hip;
+            m_active->committed = false;
+            m_active->holdingHelmet = false;
+            m_active->commitLocked = false;
+            m_active->redirectInFlight = true;
+            m_active->bufferedReverse.reset();
+            break;
+        }
+        return true;
+    }
+
+    void Protocol::FlushBufferedReverse()
+    {
+        if (!m_active || m_active->commitLocked || m_active->redirectInFlight || !m_active->bufferedReverse) return;
+        auto next = *std::exchange(m_active->bufferedReverse, std::nullopt);
+        if (next.target != m_active->request.target) Submit(std::move(next));
+    }
+
     void Protocol::Submit(Request request)
     {
         if (m_runtime.HelmetPresentationExcluded()) return;
 
         if (request.target == TargetState::Sealed && m_helmetHoldSceneHandle) {
+            if (!request.instant && PromoteHelmetHoldToSeal(request, false)) return;
             request.fromHelmetHold = m_helmetHoldEntered;
             EndHelmetHold(!request.fromHelmetHold);
         }
@@ -89,15 +216,63 @@ namespace SuitProtocol
         }
 
         if (request.target == m_active->request.target) {
+            if (m_active->bufferedReverse) {
+                m_active->bufferedReverse.reset();
+                if (m_active->commitLocked && m_pausedSceneHandle != m_active->sceneHandle) {
+                    m_runtime.SetSceneSpeed(m_active->sceneHandle, 1.0F);
+                }
+            }
             if (request.kind == RequestKind::Manual) m_active->request.kind = RequestKind::Manual;
             m_desired = request.target;
             return;
         }
 
-        // A second manual press countermands the motion in progress: before the
-        // commit cue it restores the starting state; after commit it finalizes
-        // the visible state and queues the inverse as soon as OSF releases the actor.
+        if (request.instant) {
+            Snap(request.target);
+            return;
+        }
+
+        // A second manual press countermands the motion in progress without teleporting
+        // the helmet: keep the live hand prop and redirect in-session whenever possible,
+        // micro-buffering across the brief seating overlap and coalescing rapid taps.
         if (request.kind == RequestKind::Manual) {
+            if (m_active->commitLocked) {
+                m_active->bufferedReverse = std::move(request);
+                m_desired = m_active->bufferedReverse->target;
+                if (m_pausedSceneHandle != m_active->sceneHandle) {
+                    m_runtime.SetSceneSpeed(m_active->sceneHandle, 1.25F);
+                }
+                return;
+            }
+            if (m_active->redirectInFlight) {
+                m_active->bufferedReverse = std::move(request);
+                m_desired = m_active->bufferedReverse->target;
+                return;
+            }
+
+            if (request.target == TargetState::Unsealed) {
+                if (m_active->carrier == HelmetCarrier::Hand &&
+                    TryRedirectActive(RedirectKind::LowerToStow, request, false)) {
+                    return;
+                }
+                if (m_active->carrier == HelmetCarrier::Head &&
+                    TryRedirectActive(RedirectKind::FastRemoveFromHead, request, false)) {
+                    return;
+                }
+            } else {
+                if (m_active->carrier == HelmetCarrier::Hand &&
+                    TryRedirectActive(RedirectKind::RaiseFromHand, request, false)) {
+                    return;
+                }
+                if (m_active->carrier == HelmetCarrier::Hip &&
+                    TryRedirectActive(RedirectKind::QuickPickupFromHip, request, false)) {
+                    return;
+                }
+            }
+
+            // Clean pre-pickup/pre-unseal cancel (helmet never left Hip/Head), or fallback
+            // when seamless in-session redirection is unavailable.
+            m_runtime.StopTransitionAudio();
             request.fromHelmetHold = request.target == TargetState::Sealed && m_active->holdingHelmet;
             m_pending.reset();
             Abort(false, request.fromHelmetHold);
@@ -107,10 +282,6 @@ namespace SuitProtocol
                 m_pending = std::move(request);
             }
             return;
-        }
-
-        if (request.instant) {
-            Snap(request.target);
         }
     }
 
@@ -124,12 +295,25 @@ namespace SuitProtocol
     void Protocol::AbortUnseal()
     {
         if (m_runtime.HelmetPresentationExcluded()) return;
-        EndHelmetHold(true);
+        if (m_helmetHoldSceneHandle) {
+            if (m_helmetHoldCarrier == HelmetCarrier::Hand &&
+                PromoteHelmetHoldToSeal(Request{ .target = TargetState::Sealed, .kind = RequestKind::Automatic }, true)) {
+                return;
+            }
+            m_runtime.StopTransitionAudio();
+            EndHelmetHold(true);
+        }
         if (m_pending && m_pending->target == TargetState::Unsealed) {
             m_pending.reset();
             m_desired = m_stable;
         }
         if (m_active && m_active->request.target == TargetState::Unsealed) {
+            if (m_active->carrier == HelmetCarrier::Hand && !m_active->redirectInFlight &&
+                TryRedirectActive(RedirectKind::RaiseFromHand,
+                    Request{ .target = TargetState::Sealed, .kind = RequestKind::Automatic }, true)) {
+                return;
+            }
+            m_runtime.StopTransitionAudio();
             Abort(false);
         }
     }
@@ -137,6 +321,7 @@ namespace SuitProtocol
     void Protocol::AbandonAll()
     {
         m_runtime.SetHairFade(1.0F, kHairFadeInSeconds);
+        m_runtime.StopTransitionAudio();
         EndHelmetHold(false);
         Abort(false);
         m_pending.reset();
@@ -152,6 +337,7 @@ namespace SuitProtocol
 
         if (context.loading) {
             m_runtime.SetHairFade(1.0F, 0.0F);
+            m_runtime.StopTransitionAudio();
             EndHelmetHold(false);
             m_pending.reset();
             if (m_active) Interrupt(InterruptReason::Loading, false);
@@ -164,6 +350,15 @@ namespace SuitProtocol
         if (m_phase == Phase::Reconciling) {
             m_phase = StablePhase(m_stable);
             m_runtime.SetStowedHelmetVisible(!IsSealed(m_stable) && !m_helmetHoldEntered);
+        }
+
+        if (m_helmetHoldSceneHandle && m_helmetHoldRedirectInFlight &&
+            !m_runtime.RedirectPending(m_helmetHoldSceneHandle)) {
+            m_helmetHoldRedirectInFlight = false;
+        }
+        if (m_active && m_active->redirectInFlight && !m_runtime.RedirectPending(m_active->sceneHandle)) {
+            m_active->redirectInFlight = false;
+            FlushBufferedReverse();
         }
 
         if (m_dialoguePaused && !context.dialogue) m_dialoguePaused = false;
@@ -228,9 +423,30 @@ namespace SuitProtocol
             return;
         }
 
+        const auto initialCarrier = sealing
+            ? (request.fromHelmetHold ? HelmetCarrier::Hand : HelmetCarrier::Hip)
+            : HelmetCarrier::Head;
         m_phase = sealing ? Phase::Sealing : Phase::Unsealing;
-        m_active = Transition{ .request = request, .snapshot = snapshot, .sceneHandle = handle };
+        m_active = Transition{ .request = request, .snapshot = snapshot, .sceneHandle = handle, .carrier = initialCarrier };
         ReplayDeferredSceneEvents(handle);
+    }
+
+    void Protocol::OnNodeTransition(std::int32_t sceneHandle)
+    {
+        if (m_runtime.HelmetPresentationExcluded()) return;
+        if (m_sceneStartInProgress) {
+            m_deferredSceneEvents.push_back({ .sceneHandle = sceneHandle, .nodeTransition = true });
+            return;
+        }
+        if (m_helmetHoldSceneHandle && m_helmetHoldSceneHandle == sceneHandle) {
+            m_helmetHoldRedirectInFlight = false;
+            return;
+        }
+        if (!m_active || m_active->sceneHandle != sceneHandle) return;
+        if (m_active->redirectInFlight) {
+            m_active->redirectInFlight = false;
+            FlushBufferedReverse();
+        }
     }
 
     void Protocol::OnCue(std::int32_t sceneHandle, std::string_view cue)
@@ -242,20 +458,27 @@ namespace SuitProtocol
         }
         const bool hold = m_helmetHoldSceneHandle && m_helmetHoldSceneHandle == sceneHandle;
         if (!hold && (!m_active || m_active->sceneHandle != sceneHandle)) return;
+        // Ignore stale cues emitted by the outgoing node while an in-session ReplaceNode is preparing.
+        if (hold ? m_helmetHoldRedirectInFlight : m_active->redirectInFlight) return;
 
         auto& holding = hold ? m_helmetHoldEntered : m_active->holdingHelmet;
+        auto& carrier = hold ? m_helmetHoldCarrier : m_active->carrier;
         if (cue == "suitprotocol.hold.enter") {
             holding = true;
+            carrier = HelmetCarrier::Hand;
             m_runtime.SetStowedHelmetVisible(false);
         } else if (cue == "suitprotocol.hold.exit") {
             holding = false;
         } else if (cue == "suitprotocol.stow.suspend") {
+            carrier = HelmetCarrier::Hand;
             m_runtime.SetStowedHelmetVisible(false);
         } else if (cue == "suitprotocol.stow.resume") {
             holding = false;
+            carrier = HelmetCarrier::Hip;
             m_runtime.SetStowedHelmetVisible(true);
         } else if (cue == "suitprotocol.stow.handoff") {
             holding = false;
+            carrier = HelmetCarrier::Hip;
             m_runtime.BeginStowedHelmetHandoff();
         }
         if (m_dialoguePaused && m_pausedSceneHandle == sceneHandle && !holding) {
@@ -265,18 +488,27 @@ namespace SuitProtocol
         if (hold) return;
 
         if (cue == "suitprotocol.hair.fade_out") {
+            if (IsSealed(m_active->request.target)) m_active->commitLocked = true;
             m_runtime.SetHairFade(0.0F, kHairFadeOutSeconds);
+        } else if (cue == "suitprotocol.helmet.fade_out") {
+            if (IsSealed(m_active->request.target)) m_active->commitLocked = true;
         } else if (cue == "suitprotocol.hair.fade_hidden") {
             m_runtime.SetHairFade(0.0F, 0.0F);
         } else if (cue == "suitprotocol.hair.fade_in") {
             m_runtime.SetHairFade(1.0F, kHairFadeInSeconds);
         } else if (cue == "suitprotocol.helmet.show_head") {
+            m_active->carrier = HelmetCarrier::Head;
             m_runtime.SetVisualSealed(true);
         } else if (cue == "suitprotocol.helmet.hide_head") {
+            m_active->carrier = HelmetCarrier::Hand;
             m_runtime.SetVisualSealed(false);
         } else if (cue == "suitprotocol.transition.commit" && !m_active->committed) {
             m_active->committed = true;
+            m_active->carrier = IsSealed(m_active->request.target) ? HelmetCarrier::Head : HelmetCarrier::Hand;
             m_runtime.SetVisualSealed(IsSealed(m_active->request.target));
+        } else if (cue == "suitprotocol.seat.settled") {
+            m_active->commitLocked = false;
+            FlushBufferedReverse();
         }
     }
 
@@ -309,20 +541,26 @@ namespace SuitProtocol
         ForgetPausedScene(sceneHandle);
         if (m_helmetHoldSceneHandle && m_helmetHoldSceneHandle == sceneHandle) {
             m_helmetHoldSceneHandle = 0;
+            m_helmetHoldCarrier = HelmetCarrier::Hip;
             m_helmetHoldEntered = false;
             m_helmetHoldReleasing = false;
+            m_helmetHoldRedirectInFlight = false;
             if (m_stable == TargetState::Unsealed && m_desired == TargetState::Unsealed) m_runtime.SetStowedHelmetVisible(true);
             return;
         }
         if (!m_active || m_active->sceneHandle != sceneHandle) return;
 
-        const auto finished = *std::exchange(m_active, std::nullopt);
+        auto finished = *std::exchange(m_active, std::nullopt);
         const auto target = finished.request.target;
         if (finished.committed || (runtimeSucceeded && IsSealed(target)) ||
             finished.request.kind == RequestKind::Automatic) {
             Finish(target);
         } else {
             Restore(finished.snapshot);
+        }
+        if (finished.bufferedReverse && finished.bufferedReverse->target != m_stable) {
+            m_desired = finished.bufferedReverse->target;
+            m_pending = std::move(*finished.bufferedReverse);
         }
     }
 
@@ -331,6 +569,7 @@ namespace SuitProtocol
         if (!m_active) return;
         const auto interrupted = *std::exchange(m_active, std::nullopt);
         ForgetPausedScene(interrupted.sceneHandle);
+        m_runtime.StopTransitionAudio();
         m_runtime.StopTransition(interrupted.sceneHandle);
 
         if (interrupted.committed || forceDesired) Finish(interrupted.request.target, !preserveHelmetHandoff);
@@ -342,8 +581,10 @@ namespace SuitProtocol
         if (!m_helmetHoldSceneHandle) return;
         const auto handle = std::exchange(m_helmetHoldSceneHandle, 0);
         ForgetPausedScene(handle);
+        m_helmetHoldCarrier = HelmetCarrier::Hip;
         m_helmetHoldEntered = false;
         m_helmetHoldReleasing = false;
+        m_helmetHoldRedirectInFlight = false;
         if (restoreStow && m_stable == TargetState::Unsealed) m_runtime.SetStowedHelmetVisible(true);
         m_runtime.StopTransition(handle);
     }
@@ -355,6 +596,7 @@ namespace SuitProtocol
             if (reason == InterruptReason::PhotoMode && HoldForPhotoMode()) return;
         }
         m_runtime.SetHairFade(1.0F, kHairFadeInSeconds);
+        m_runtime.StopTransitionAudio();
         EndHelmetHold(true);
         // Transient blockers retry an uncommitted manual transition; AutoPolicy
         // re-evaluates automatic transitions naturally once busy clears.
@@ -417,8 +659,10 @@ namespace SuitProtocol
         m_active.reset();
         m_pending.reset();
         m_helmetHoldSceneHandle = 0;
+        m_helmetHoldCarrier = HelmetCarrier::Hip;
         m_helmetHoldEntered = false;
         m_helmetHoldReleasing = false;
+        m_helmetHoldRedirectInFlight = false;
         m_deferredSceneEvents.clear();
         m_sceneStartInProgress = false;
         m_pausedSceneHandle = 0;
@@ -433,6 +677,7 @@ namespace SuitProtocol
             const auto transition = m_active ? m_active->sceneHandle : 0;
             const auto hold = m_helmetHoldSceneHandle;
             ResetForLoad();
+            m_runtime.StopTransitionAudio();
             if (transition) m_runtime.StopTransition(transition);
             if (hold) m_runtime.StopTransition(hold);
             m_runtime.SetHairFade(1.0F, 0.0F);
@@ -461,13 +706,19 @@ namespace SuitProtocol
             .helmetHoldReleasing = m_helmetHoldReleasing,
             .pending = m_pending,
             .dialogueHeld = m_pausedSceneHandle != 0 && m_dialoguePaused,
-            .photoModeHeld = m_pausedSceneHandle != 0 && m_photoModePaused
+            .photoModeHeld = m_pausedSceneHandle != 0 && m_photoModePaused,
+            .carrier = m_helmetHoldSceneHandle ? m_helmetHoldCarrier
+                : (IsSealed(m_stable) ? HelmetCarrier::Head : HelmetCarrier::Hip),
+            .redirecting = m_helmetHoldRedirectInFlight
         };
         if (m_active) {
             status.active = m_active->request;
             status.sceneHandle = m_active->sceneHandle;
             status.committed = m_active->committed;
             status.holdingHelmet = m_active->holdingHelmet;
+            status.carrier = m_active->carrier;
+            status.commitLocked = m_active->commitLocked;
+            status.redirecting = m_active->redirectInFlight;
         }
         return status;
     }

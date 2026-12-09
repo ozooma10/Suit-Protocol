@@ -23,6 +23,13 @@ namespace SuitProtocol
         virtual std::int32_t StartHelmetHold() = 0;
         virtual bool AdvanceHelmetHold(std::int32_t handle) = 0;
         virtual void StopTransition(std::int32_t handle) = 0;
+        // Seamless in-session node replacement keeping the live hand prop and blending
+        // directly from the displayed pose. Returns false when unavailable or refused.
+        virtual bool RedirectTransition(std::int32_t /*handle*/, const RedirectPlan& /*plan*/) { return false; }
+        // True while an in-session RedirectTransition is still preparing in OSF.
+        virtual bool RedirectPending(std::int32_t /*handle*/) const { return false; }
+        // Stops owned transition audio on clean cancel so aborted sounds do not ring out.
+        virtual void StopTransitionAudio() {}
         // Operate only on this actor's exact owned scene; -1 means unavailable.
         virtual float SceneSpeed(std::int32_t handle) const = 0;
         virtual bool SetSceneSpeed(std::int32_t handle, float speed) = 0;

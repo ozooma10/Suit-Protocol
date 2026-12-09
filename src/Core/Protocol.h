@@ -28,6 +28,7 @@ namespace SuitProtocol
 
         void Tick(const Context& context);
         void OnCue(std::int32_t sceneHandle, std::string_view cue);
+        void OnNodeTransition(std::int32_t sceneHandle);
         void OnSceneEnd(std::int32_t sceneHandle, bool runtimeSucceeded);
         void Interrupt(InterruptReason reason, bool forceDesired = false);
         void Reconcile(std::optional<TargetState> forcedState = std::nullopt);
@@ -48,14 +49,19 @@ namespace SuitProtocol
             Request request;
             Snapshot snapshot;
             std::int32_t sceneHandle{};
+            HelmetCarrier carrier{ HelmetCarrier::Hip };
             bool committed{};
             bool holdingHelmet{};
+            bool commitLocked{};
+            bool redirectInFlight{};
+            std::optional<Request> bufferedReverse;
         };
 
         struct DeferredSceneEvent
         {
             std::int32_t sceneHandle{};
             std::string cue;
+            bool nodeTransition{};
             bool sceneEnd{};
             bool runtimeSucceeded{};
         };
@@ -63,6 +69,9 @@ namespace SuitProtocol
         void Start(const Request& request, const Context& context);
         std::int32_t StartScene(const Request* transition); // Null starts the helmet hold.
         void ReplayDeferredSceneEvents(std::int32_t sceneHandle);
+        bool PromoteHelmetHoldToSeal(Request request, bool urgent);
+        bool TryRedirectActive(RedirectKind kind, Request request, bool urgent);
+        void FlushBufferedReverse();
         void Settle(TargetState stable, bool visualSealed, bool showStow);
         void Finish(TargetState target, bool restoreStow = true);
         void Restore(const Snapshot& snapshot);
@@ -81,8 +90,10 @@ namespace SuitProtocol
         std::optional<Request> m_pending;
         std::optional<Transition> m_active;
         std::int32_t m_helmetHoldSceneHandle{};
+        HelmetCarrier m_helmetHoldCarrier{ HelmetCarrier::Hip };
         bool m_helmetHoldEntered{};
         bool m_helmetHoldReleasing{};
+        bool m_helmetHoldRedirectInFlight{};
         std::vector<DeferredSceneEvent> m_deferredSceneEvents;
         bool m_sceneStartInProgress{};
         std::int32_t m_pausedSceneHandle{};

@@ -69,6 +69,24 @@ namespace
         float sceneSpeed{ 1.0F };
         bool failSpeedChange{};
         std::vector<std::pair<std::int32_t, float>> speedChanges;
+        bool allowRedirect{};
+        bool redirectPending{};
+        struct RedirectRecord { std::int32_t handle{}; RedirectPlan plan; };
+        std::vector<RedirectRecord> redirects;
+        int audioStops{};
+
+        bool RedirectTransition(std::int32_t handle, const RedirectPlan& plan) override
+        {
+            if (!allowRedirect) return false;
+            redirects.push_back({ handle, plan });
+            events.push_back("scene:redirect");
+            return true;
+        }
+        bool RedirectPending(std::int32_t) const override { return redirectPending; }
+        void StopTransitionAudio() override
+        {
+            ++audioStops;
+        }
 
         float SceneSpeed(std::int32_t) const override { return sceneSpeed; }
         bool SetSceneSpeed(std::int32_t handle, float speed) override
@@ -1101,7 +1119,8 @@ namespace
         for (const auto& scene : SceneRoutes()) {
             const auto id = scene["id"].get<std::string>();
             const bool hold = id.starts_with(HelmetScenes::Hold);
-            const bool remove = id.starts_with("suitprotocol.route.helmet.head_to_") || id == HelmetScenes::Remove1P;
+            const bool remove = id.starts_with("suitprotocol.route.helmet.head_to_") ||
+                id == HelmetScenes::Remove1P || id == HelmetScenes::AbortToStowed;
             auto [runtime, protocol] = Rig{ remove ? TargetState::Sealed : TargetState::Unsealed };
             if (hold) CHECK(protocol.ToggleHelmetHold());
             else {
@@ -1235,6 +1254,7 @@ namespace
             { HelmetScenes::SealFromHold, { kHeldToHeadClip } },
             { HelmetScenes::Unseal, { kHeadToHeldClip, kHeldLoopClip, kHeldToStowClip } },
             { HelmetScenes::UnsealHold, { kHeadToHeldClip, kHeldLoopClip, kHeldToStowClip } },
+            { HelmetScenes::AbortToStowed, { kHeadToHeldClip, kHeldToStowClip } },
             { HelmetScenes::UnsealConstellation, { kHeadToHeldClip, kHeldLoopClip, kHeldToStowClip } },
             { HelmetScenes::UnsealHoldConstellation, { kHeadToHeldClip, kHeldLoopClip, kHeldToStowClip } },
             { HelmetScenes::Hold, { kStowToHeldClip, kHeldLoopClip, kHeldToStowClip } },
@@ -1250,12 +1270,27 @@ namespace
         CHECK(CountActions(seal["stages"][0], "osf.prop.destroy") == 0);
         CHECK(seal["stages"][1]["action"][0]["atFrame"] == 0);
         CHECK(!HasCue(seal["stages"][0], "suitprotocol.hold.enter", 0));
+        CHECK(HasCue(seal["stages"][1], "suitprotocol.seat.settled", 74));
 
         const auto& heldToHead = FindScene(
             "suitprotocol.route.helmet.held_to_head");
         CHECK(HasCue(heldToHead["stages"][0], "suitprotocol.helmet.show_head", 71));
+        CHECK(HasCue(heldToHead["stages"][0], "suitprotocol.seat.settled", 74));
         CHECK(heldToHead["stages"][0]["action"][1]["type"] == "osf.prop.destroy");
         CHECK(heldToHead["stages"][0]["action"][1]["atFrame"] == 73);
+
+        const auto& sealHeller = FindScene(HelmetScenes::SealHeller);
+        CHECK(HasCue(sealHeller["stages"][1], "suitprotocol.seat.settled", 76));
+        const auto& heldToHeadHeller = FindScene(HelmetScenes::SealFromHoldHeller);
+        CHECK(HasCue(heldToHeadHeller["stages"][0], "suitprotocol.seat.settled", 76));
+
+        const auto& abortToStowed = FindScene(HelmetScenes::AbortToStowed);
+        CHECK(abortToStowed["stages"].size() == 2);
+        CHECK(CountActions(abortToStowed["stages"][0], "osf.prop.destroy") == 0);
+        CHECK(HasCue(abortToStowed["stages"][1], "suitprotocol.stow.handoff", 16));
+        CHECK(abortToStowed["stages"][1]["action"][1]["type"] == "osf.prop.destroy");
+        CHECK(abortToStowed["stages"][1]["action"][1]["atFrame"] == 17);
+        CHECK(abortToStowed["stages"][1]["sound"][0]["spec"] == "Sound/OSF/SuitProtocol/helmet_stow_foley.wav");
 
         const auto& unseal = FindScene(
             "suitprotocol.route.helmet.head_to_stowed");
@@ -1314,6 +1349,7 @@ namespace
         CHECK(HasCue(equip1p["stages"][0], "suitprotocol.helmet.fade_out", 44));
         CHECK(HasCue(equip1p["stages"][0], "suitprotocol.helmet.show_head", 53));
         CHECK(HasCue(equip1p["stages"][0], "suitprotocol.transition.commit", 53));
+        CHECK(HasCue(equip1p["stages"][0], "suitprotocol.seat.settled", 54));
         CHECK(equip1p["stages"][0]["action"][0]["type"] == "osf.prop.attach");
         CHECK(equip1p["stages"][0]["action"][0]["atFrame"] == 0);
         CHECK(equip1p["stages"][0]["action"][1]["type"] == "osf.prop.destroy");
@@ -1330,6 +1366,7 @@ namespace
         CHECK(HasCue(remove1p["stages"][0], "suitprotocol.helmet.fade_in", 21));
         CHECK(HasCue(remove1p["stages"][0], "suitprotocol.helmet.hide_head", 21));
         CHECK(HasCue(remove1p["stages"][0], "suitprotocol.transition.commit", 21));
+        CHECK(HasCue(remove1p["stages"][0], "suitprotocol.audio.1p_stow", 98));
         CHECK(HasCue(remove1p["stages"][0], "suitprotocol.stow.resume", 114));
         CHECK(remove1p["stages"][0]["action"][0]["type"] == "osf.prop.attach");
         CHECK(remove1p["stages"][0]["action"][0]["atFrame"] == 21);
@@ -1470,7 +1507,7 @@ namespace
                 std::vector<std::string>{ "hair:fade:out:now", "hair:fade:in" } :
                 std::vector<std::string>{ "hair:fade:out", "hair:fade:in" }));
         }
-        CHECK(contactScenes == 8);
+        CHECK(contactScenes == 9);
     }
 
     TEST(TestHairCleanupPaths)
@@ -1799,7 +1836,7 @@ namespace
                 }
             }
         }
-        CHECK(destroyCount == 11);
+        CHECK(destroyCount == 12);
         CHECK(sealSoundCount == 4);
         CHECK(linSoundCount == 2);
         CHECK(hellerSoundCount == 2);
@@ -3971,6 +4008,349 @@ namespace
                 CHECK(!protocol.GetStatus().active);
                 CHECK(runtime.stowedHelmetVisible);
             }
+        }
+    }
+
+    TEST(TestSeamlessEquipCancelWindows)
+    {
+        // E1: pre-pickup (carrier still on Hip) -> clean stop, audio stopped, helmet stays on hip.
+        {
+            auto [runtime, protocol] = Rig{ TargetState::Unsealed };
+            runtime.allowRedirect = true;
+            protocol.Submit(RequestFor(TargetState::Sealed, RequestKind::Manual));
+            protocol.Tick(Ctx(1.0));
+            const auto handle = protocol.GetStatus().sceneHandle;
+            CHECK(handle != 0 && protocol.GetStatus().carrier == HelmetCarrier::Hip);
+
+            runtime.events.clear();
+            protocol.Submit(RequestFor(TargetState::Unsealed, RequestKind::Manual));
+            CHECK(!protocol.GetStatus().active);
+            CHECK(protocol.GetStatus().stable == TargetState::Unsealed);
+            CHECK(runtime.redirects.empty());
+            CHECK(runtime.audioStops > 0);
+            CHECK(Contains(runtime.events, "scene:stop"));
+            CHECK(runtime.stowedHelmetVisible);
+        }
+
+        // E2a/E2b: helmet in Hand after stow.suspend -> LowerToStow in-session (zero hip snap, same handle).
+        {
+            auto [runtime, protocol] = Rig{ TargetState::Unsealed };
+            runtime.allowRedirect = true;
+            protocol.Submit(RequestFor(TargetState::Sealed, RequestKind::Manual));
+            protocol.Tick(Ctx(1.0));
+            const auto handle = protocol.GetStatus().sceneHandle;
+            protocol.OnCue(handle, "suitprotocol.stow.suspend");
+            CHECK(protocol.GetStatus().carrier == HelmetCarrier::Hand);
+            CHECK(!runtime.stowedHelmetVisible);
+
+            runtime.events.clear();
+            runtime.redirectPending = true;
+            protocol.Submit(RequestFor(TargetState::Unsealed, RequestKind::Manual));
+            const auto redirected = protocol.GetStatus();
+            CHECK(redirected.active && redirected.sceneHandle == handle);
+            CHECK(redirected.phase == Phase::Unsealing);
+            CHECK(redirected.desired == TargetState::Unsealed);
+            CHECK(redirected.carrier == HelmetCarrier::Hand);
+            CHECK(redirected.redirecting);
+            CHECK(!runtime.stowedHelmetVisible); // Never teleports back to hip!
+            CHECK(!Contains(runtime.events, "scene:stop"));
+            CHECK(runtime.redirects.size() == 1);
+            CHECK(runtime.redirects[0].plan.kind == RedirectKind::LowerToStow);
+
+            // Stale cues from the outgoing equip clip are ignored until OnNodeTransition.
+            protocol.OnCue(handle, "suitprotocol.helmet.show_head");
+            CHECK(!runtime.visualSealed);
+
+            runtime.redirectPending = false;
+            protocol.OnNodeTransition(handle);
+            CHECK(!protocol.GetStatus().redirecting);
+            protocol.OnCue(handle, "suitprotocol.stow.handoff");
+            CHECK(runtime.stowedHelmetVisible);
+            CHECK(protocol.GetStatus().carrier == HelmetCarrier::Hip);
+            protocol.OnSceneEnd(handle, true);
+            CHECK(!protocol.GetStatus().active);
+            CHECK(protocol.GetStatus().stable == TargetState::Unsealed);
+            CHECK(runtime.stowedHelmetVisible && !runtime.visualSealed);
+        }
+
+        // E2c: seating micro-buffer (hair.fade_out / helmet.fade_out -> seat.settled).
+        for (const char* lockCue : { "suitprotocol.hair.fade_out", "suitprotocol.helmet.fade_out" }) {
+            auto [runtime, protocol] = Rig{ TargetState::Unsealed };
+            runtime.allowRedirect = true;
+            protocol.Submit(RequestFor(TargetState::Sealed, RequestKind::Manual));
+            protocol.Tick(Ctx(1.0));
+            const auto handle = protocol.GetStatus().sceneHandle;
+            protocol.OnCue(handle, "suitprotocol.stow.suspend");
+            protocol.OnCue(handle, lockCue);
+            CHECK(protocol.GetStatus().commitLocked);
+
+            // Press Unequip during seating overlap -> buffers and speeds up 1.25x, does not redirect yet.
+            protocol.Submit(RequestFor(TargetState::Unsealed, RequestKind::Manual));
+            CHECK(protocol.GetStatus().desired == TargetState::Unsealed);
+            CHECK(runtime.redirects.empty());
+            CHECK(runtime.sceneSpeed == 1.25F);
+
+            // Toggling back to Sealed before seat.settled cancels the buffer and restores 1.0x.
+            protocol.Submit(RequestFor(TargetState::Sealed, RequestKind::Manual));
+            CHECK(protocol.GetStatus().desired == TargetState::Sealed);
+            CHECK(runtime.sceneSpeed == 1.0F);
+
+            // Press Unequip again, then complete seating -> seat.settled flushes FastRemoveFromHead!
+            protocol.Submit(RequestFor(TargetState::Unsealed, RequestKind::Manual));
+            CHECK(runtime.sceneSpeed == 1.25F);
+            protocol.OnCue(handle, "suitprotocol.helmet.show_head");
+            protocol.OnCue(handle, "suitprotocol.transition.commit");
+            CHECK(runtime.redirects.empty());
+            protocol.OnCue(handle, "suitprotocol.seat.settled");
+            CHECK(!protocol.GetStatus().commitLocked);
+            CHECK(runtime.redirects.size() == 1);
+            CHECK(runtime.redirects[0].handle == handle);
+            CHECK(runtime.redirects[0].plan.kind == RedirectKind::FastRemoveFromHead);
+            CHECK(protocol.GetStatus().phase == Phase::Unsealing);
+            CHECK(!protocol.GetStatus().committed);
+            CHECK(protocol.GetStatus().carrier == HelmetCarrier::Head);
+        }
+
+        // E3: post-seat follow-through (after seat.settled) -> immediate FastRemoveFromHead.
+        {
+            auto [runtime, protocol] = Rig{ TargetState::Unsealed };
+            runtime.allowRedirect = true;
+            protocol.Submit(RequestFor(TargetState::Sealed, RequestKind::Manual));
+            protocol.Tick(Ctx(1.0));
+            const auto handle = protocol.GetStatus().sceneHandle;
+            protocol.OnCue(handle, "suitprotocol.stow.suspend");
+            protocol.OnCue(handle, "suitprotocol.hair.fade_out");
+            protocol.OnCue(handle, "suitprotocol.helmet.show_head");
+            protocol.OnCue(handle, "suitprotocol.transition.commit");
+            protocol.OnCue(handle, "suitprotocol.seat.settled");
+            CHECK(protocol.GetStatus().carrier == HelmetCarrier::Head && !protocol.GetStatus().commitLocked);
+
+            protocol.Submit(RequestFor(TargetState::Unsealed, RequestKind::Manual));
+            CHECK(runtime.redirects.size() == 1);
+            CHECK(runtime.redirects[0].plan.kind == RedirectKind::FastRemoveFromHead);
+            CHECK(protocol.GetStatus().sceneHandle == handle);
+            CHECK(protocol.GetStatus().phase == Phase::Unsealing);
+            CHECK(!protocol.GetStatus().committed);
+        }
+    }
+
+    TEST(TestSeamlessRemoveCancelWindows)
+    {
+        // U1: pre-unseal (carrier still on Head) -> clean stop, audio stopped, helmet stays on head.
+        {
+            auto [runtime, protocol] = Rig{ TargetState::Sealed };
+            runtime.allowRedirect = true;
+            protocol.Submit(RequestFor(TargetState::Unsealed, RequestKind::Manual));
+            protocol.Tick(Ctx(1.0));
+            const auto handle = protocol.GetStatus().sceneHandle;
+            CHECK(handle != 0 && protocol.GetStatus().carrier == HelmetCarrier::Head);
+
+            protocol.Submit(RequestFor(TargetState::Sealed, RequestKind::Manual));
+            CHECK(!protocol.GetStatus().active);
+            CHECK(protocol.GetStatus().stable == TargetState::Sealed);
+            CHECK(runtime.redirects.empty());
+            CHECK(runtime.audioStops > 0);
+            CHECK(runtime.visualSealed && !runtime.stowedHelmetVisible);
+        }
+
+        // U2 (mid-lowering), U3 (waist hold), U4 (mid-stow) -> RaiseFromHand in-session (zero hip snap!).
+        for (int stage = 0; stage < 3; ++stage) {
+            auto [runtime, protocol] = Rig{ TargetState::Sealed };
+            runtime.allowRedirect = true;
+            protocol.Submit(RequestFor(TargetState::Unsealed, RequestKind::Manual));
+            protocol.Tick(Ctx(1.0));
+            const auto handle = protocol.GetStatus().sceneHandle;
+            protocol.OnCue(handle, "suitprotocol.helmet.hide_head");
+            protocol.OnCue(handle, "suitprotocol.transition.commit");
+            if (stage >= 1) protocol.OnCue(handle, "suitprotocol.hold.enter");
+            if (stage >= 2) protocol.OnCue(handle, "suitprotocol.hold.exit");
+            CHECK(protocol.GetStatus().carrier == HelmetCarrier::Hand);
+            CHECK(!runtime.stowedHelmetVisible);
+
+            runtime.events.clear();
+            protocol.Submit(RequestFor(TargetState::Sealed, RequestKind::Manual));
+            CHECK(protocol.GetStatus().active && protocol.GetStatus().sceneHandle == handle);
+            CHECK(protocol.GetStatus().phase == Phase::Sealing);
+            CHECK(!runtime.stowedHelmetVisible);
+            CHECK(!Contains(runtime.events, "scene:stop"));
+            CHECK(runtime.redirects.size() == 1);
+            CHECK(runtime.redirects[0].plan.kind == RedirectKind::RaiseFromHand);
+            CHECK(!runtime.redirects[0].plan.urgent);
+        }
+
+        // U5: post-stow.handoff (carrier on Hip) -> QuickPickupFromHip in-session.
+        {
+            auto [runtime, protocol] = Rig{ TargetState::Sealed };
+            runtime.allowRedirect = true;
+            protocol.Submit(RequestFor(TargetState::Unsealed, RequestKind::Manual));
+            protocol.Tick(Ctx(1.0));
+            const auto handle = protocol.GetStatus().sceneHandle;
+            protocol.OnCue(handle, "suitprotocol.helmet.hide_head");
+            protocol.OnCue(handle, "suitprotocol.transition.commit");
+            protocol.OnCue(handle, "suitprotocol.hold.enter");
+            protocol.OnCue(handle, "suitprotocol.hold.exit");
+            protocol.OnCue(handle, "suitprotocol.stow.handoff");
+            CHECK(protocol.GetStatus().carrier == HelmetCarrier::Hip);
+            CHECK(runtime.stowedHelmetVisible);
+
+            protocol.Submit(RequestFor(TargetState::Sealed, RequestKind::Manual));
+            CHECK(protocol.GetStatus().active && protocol.GetStatus().sceneHandle == handle);
+            CHECK(protocol.GetStatus().phase == Phase::Sealing);
+            CHECK(runtime.redirects.size() == 1);
+            CHECK(runtime.redirects[0].plan.kind == RedirectKind::QuickPickupFromHip);
+        }
+    }
+
+    TEST(TestSeamlessHelmetHoldAndUrgentAbort)
+    {
+        // Standalone ToggleHelmetHold: cancel during pickup (after stow.suspend) -> LowerToStow.
+        {
+            auto [runtime, protocol] = Rig{ TargetState::Unsealed };
+            runtime.allowRedirect = true;
+            CHECK(protocol.ToggleHelmetHold());
+            const auto handle = protocol.GetStatus().helmetHoldSceneHandle;
+            protocol.OnCue(handle, "suitprotocol.stow.suspend");
+            CHECK(protocol.GetStatus().carrier == HelmetCarrier::Hand);
+            CHECK(!protocol.GetStatus().holdingHelmet);
+
+            CHECK(protocol.ToggleHelmetHold());
+            CHECK(protocol.GetStatus().helmetHoldSceneHandle == handle);
+            CHECK(protocol.GetStatus().helmetHoldReleasing);
+            CHECK(runtime.redirects.size() == 1);
+            CHECK(runtime.redirects[0].plan.kind == RedirectKind::LowerToStow);
+            CHECK(!runtime.stowedHelmetVisible);
+        }
+
+        // Standalone ToggleHelmetHold: Equip while helmet is in Hand promotes live handle via RaiseFromHand.
+        {
+            auto [runtime, protocol] = Rig{ TargetState::Unsealed };
+            runtime.allowRedirect = true;
+            CHECK(protocol.ToggleHelmetHold());
+            const auto handle = protocol.GetStatus().helmetHoldSceneHandle;
+            protocol.OnCue(handle, "suitprotocol.stow.suspend");
+            protocol.OnCue(handle, "suitprotocol.hold.enter");
+
+            runtime.events.clear();
+            protocol.Submit(RequestFor(TargetState::Sealed, RequestKind::Manual));
+            const auto status = protocol.GetStatus();
+            CHECK(status.helmetHoldSceneHandle == 0);
+            CHECK(status.active && status.sceneHandle == handle);
+            CHECK(status.phase == Phase::Sealing);
+            CHECK(!runtime.stowedHelmetVisible);
+            CHECK(!Contains(runtime.events, "scene:stop"));
+            CHECK(runtime.redirects.size() == 1);
+            CHECK(runtime.redirects[0].plan.kind == RedirectKind::RaiseFromHand);
+        }
+
+        // Standalone ToggleHelmetHold: Equip after stow.handoff promotes via QuickPickupFromHip.
+        {
+            auto [runtime, protocol] = Rig{ TargetState::Unsealed };
+            runtime.allowRedirect = true;
+            CHECK(protocol.ToggleHelmetHold());
+            const auto handle = protocol.GetStatus().helmetHoldSceneHandle;
+            protocol.OnCue(handle, "suitprotocol.stow.suspend");
+            protocol.OnCue(handle, "suitprotocol.hold.enter");
+            CHECK(protocol.ToggleHelmetHold());
+            protocol.OnCue(handle, "suitprotocol.hold.exit");
+            protocol.OnCue(handle, "suitprotocol.stow.handoff");
+
+            protocol.Submit(RequestFor(TargetState::Sealed, RequestKind::Manual));
+            CHECK(protocol.GetStatus().sceneHandle == handle);
+            CHECK(runtime.redirects.size() == 1);
+            CHECK(runtime.redirects[0].plan.kind == RedirectKind::QuickPickupFromHip);
+        }
+
+        // Urgent vacuum AbortUnseal while helmet is in Hand -> urgent RaiseFromHand (no hip snap!).
+        {
+            auto [runtime, protocol] = Rig{ TargetState::Sealed };
+            runtime.allowRedirect = true;
+            protocol.Submit(RequestFor(TargetState::Unsealed, RequestKind::Manual));
+            protocol.Tick(Ctx(1.0));
+            const auto handle = protocol.GetStatus().sceneHandle;
+            protocol.OnCue(handle, "suitprotocol.helmet.hide_head");
+            protocol.OnCue(handle, "suitprotocol.transition.commit");
+
+            protocol.AbortUnseal();
+            CHECK(protocol.GetStatus().active && protocol.GetStatus().sceneHandle == handle);
+            CHECK(protocol.GetStatus().phase == Phase::Sealing);
+            CHECK(!runtime.stowedHelmetVisible);
+            CHECK(runtime.redirects.size() == 1);
+            CHECK(runtime.redirects[0].plan.kind == RedirectKind::RaiseFromHand);
+            CHECK(runtime.redirects[0].plan.urgent);
+        }
+
+        // Hard gameplay interrupt (WeaponDrawn) still aborts immediately and stops audio.
+        {
+            auto [runtime, protocol] = Rig{ TargetState::Unsealed };
+            runtime.allowRedirect = true;
+            protocol.Submit(RequestFor(TargetState::Sealed, RequestKind::Manual));
+            protocol.Tick(Ctx(1.0));
+            const auto handle = protocol.GetStatus().sceneHandle;
+            protocol.OnCue(handle, "suitprotocol.stow.suspend");
+            runtime.audioStops = 0;
+            protocol.Interrupt(InterruptReason::WeaponDrawn);
+            CHECK(!protocol.GetStatus().active);
+            CHECK(runtime.audioStops > 0);
+            CHECK(runtime.stowedHelmetVisible);
+        }
+    }
+
+    TEST(TestRapidTapCoalescingAndPendingRecovery)
+    {
+        // Spam taps during redirectInFlight coalesce to latest intent and flush on OnNodeTransition.
+        {
+            auto [runtime, protocol] = Rig{ TargetState::Unsealed };
+            runtime.allowRedirect = true;
+            protocol.Submit(RequestFor(TargetState::Sealed, RequestKind::Manual));
+            protocol.Tick(Ctx(1.0));
+            const auto handle = protocol.GetStatus().sceneHandle;
+            protocol.OnCue(handle, "suitprotocol.stow.suspend");
+
+            runtime.redirectPending = true;
+            protocol.Submit(RequestFor(TargetState::Unsealed, RequestKind::Manual));
+            CHECK(runtime.redirects.size() == 1);
+            CHECK(protocol.GetStatus().redirecting);
+
+            // Rapidly tap Equip -> Unequip -> Equip while redirect #1 is still preparing.
+            protocol.Submit(RequestFor(TargetState::Sealed, RequestKind::Manual));
+            CHECK(protocol.GetStatus().desired == TargetState::Sealed);
+            protocol.Submit(RequestFor(TargetState::Unsealed, RequestKind::Manual));
+            CHECK(protocol.GetStatus().desired == TargetState::Unsealed);
+            protocol.Submit(RequestFor(TargetState::Sealed, RequestKind::Manual));
+            CHECK(protocol.GetStatus().desired == TargetState::Sealed);
+            CHECK(runtime.redirects.size() == 1); // Only 1 redirect dispatched so far.
+
+            // OnNodeTransition finishes redirect #1 -> flushes latest intent (Sealed -> RaiseFromHand).
+            protocol.OnNodeTransition(handle);
+            CHECK(runtime.redirects.size() == 2);
+            CHECK(runtime.redirects[1].plan.kind == RedirectKind::RaiseFromHand);
+            CHECK(protocol.GetStatus().phase == Phase::Sealing);
+            CHECK(protocol.GetStatus().redirecting);
+        }
+
+        // Hang-proof recovery: if OnNodeTransition never arrives (async refusal), Tick clears redirectInFlight
+        // once RedirectPending drops to false and flushes any buffered reverse.
+        {
+            auto [runtime, protocol] = Rig{ TargetState::Unsealed };
+            runtime.allowRedirect = true;
+            protocol.Submit(RequestFor(TargetState::Sealed, RequestKind::Manual));
+            protocol.Tick(Ctx(1.0));
+            const auto handle = protocol.GetStatus().sceneHandle;
+            protocol.OnCue(handle, "suitprotocol.stow.suspend");
+
+            runtime.redirectPending = true;
+            protocol.Submit(RequestFor(TargetState::Unsealed, RequestKind::Manual));
+            protocol.Submit(RequestFor(TargetState::Sealed, RequestKind::Manual));
+            CHECK(runtime.redirects.size() == 1);
+
+            protocol.Tick(Ctx(1.1));
+            CHECK(protocol.GetStatus().redirecting);
+            CHECK(runtime.redirects.size() == 1);
+
+            runtime.redirectPending = false;
+            protocol.Tick(Ctx(1.2));
+            CHECK(runtime.redirects.size() == 2);
+            CHECK(runtime.redirects[1].plan.kind == RedirectKind::RaiseFromHand);
         }
     }
 }

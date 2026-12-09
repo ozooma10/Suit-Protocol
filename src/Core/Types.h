@@ -29,6 +29,22 @@ namespace SuitProtocol
         Reconciling
     };
 
+    // Physical location of the helmet along Head <-> Hand <-> Hip.
+    enum class HelmetCarrier : std::uint8_t
+    {
+        Head,
+        Hand,
+        Hip
+    };
+
+    enum class RedirectKind : std::uint8_t
+    {
+        LowerToStow,        // Helmet in hand during equip/pickup -> lower & tuck to hip (no 3s dwell)
+        FastRemoveFromHead, // Helmet just seated on head -> re-grab & remove without dropping arms
+        RaiseFromHand,      // Helmet in hand during removal/hold/stow -> lift straight onto head
+        QuickPickupFromHip  // Helmet just docked on hip -> grab right back off hip
+    };
+
     enum class RequestKind : std::uint8_t
     {
         Automatic,
@@ -134,6 +150,13 @@ namespace SuitProtocol
         bool fromHelmetHold{};
     };
 
+    struct RedirectPlan
+    {
+        RedirectKind kind{ RedirectKind::RaiseFromHand };
+        Request request;
+        bool urgent{}; // e.g. automatic vacuum exposure reversal
+    };
+
     struct Context
     {
         bool loading{};
@@ -160,6 +183,9 @@ namespace SuitProtocol
         std::optional<Request> active;
         bool dialogueHeld{};
         bool photoModeHeld{};
+        HelmetCarrier carrier{ HelmetCarrier::Head };
+        bool commitLocked{};
+        bool redirecting{};
 
         std::int32_t OwnedSceneHandle() const { return sceneHandle ? sceneHandle : helmetHoldSceneHandle; }
     };
