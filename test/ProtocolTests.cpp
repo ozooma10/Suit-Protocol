@@ -1271,6 +1271,10 @@ namespace
         const auto& seal = FindScene(
             "suitprotocol.route.helmet.stowed_to_head");
         CHECK(CountActions(seal["stages"][0], "osf.prop.destroy") == 0);
+        CHECK(seal["stages"][0]["action"][0]["atFrame"] == 11);
+        CHECK(HasCue(seal["stages"][0], "suitprotocol.helmet.apply_appearance", 11));
+        CHECK(HasCue(seal["stages"][0], "suitprotocol.stow.suspend", 11));
+        CHECK(HasCue(seal["stages"][0], "suitprotocol.tether.unclip", 23));
         CHECK(seal["stages"][1]["action"][0]["atFrame"] == 0);
         CHECK(!HasCue(seal["stages"][0], "suitprotocol.hold.enter", 0));
         CHECK(HasCue(seal["stages"][1], "suitprotocol.seat.settled", 74));
@@ -1283,6 +1287,8 @@ namespace
         CHECK(heldToHead["stages"][0]["action"][1]["atFrame"] == 73);
 
         const auto& sealHeller = FindScene(HelmetScenes::SealHeller);
+        CHECK(HasCue(sealHeller["stages"][0], "suitprotocol.stow.suspend", 11));
+        CHECK(HasCue(sealHeller["stages"][0], "suitprotocol.tether.unclip", 23));
         CHECK(HasCue(sealHeller["stages"][1], "suitprotocol.seat.settled", 76));
         const auto& heldToHeadHeller = FindScene(HelmetScenes::SealFromHoldHeller);
         CHECK(HasCue(heldToHeadHeller["stages"][0], "suitprotocol.seat.settled", 76));
@@ -1290,9 +1296,9 @@ namespace
         const auto& abortToStowed = FindScene(HelmetScenes::AbortToStowed);
         CHECK(abortToStowed["stages"].size() == 2);
         CHECK(CountActions(abortToStowed["stages"][0], "osf.prop.destroy") == 0);
-        CHECK(HasCue(abortToStowed["stages"][1], "suitprotocol.stow.handoff", 23));
+        CHECK(HasCue(abortToStowed["stages"][1], "suitprotocol.stow.handoff", 16));
         CHECK(abortToStowed["stages"][1]["action"][1]["type"] == "osf.prop.destroy");
-        CHECK(abortToStowed["stages"][1]["action"][1]["atFrame"] == 24);
+        CHECK(abortToStowed["stages"][1]["action"][1]["atFrame"] == 17);
         CHECK(abortToStowed["stages"][1]["sound"][0]["spec"] == "Sound/OSF/SuitProtocol/helmet_stow_foley.wav");
 
         const auto& unseal = FindScene(
@@ -1302,8 +1308,8 @@ namespace
         CHECK(CountActions(unseal["stages"][0], "osf.prop.destroy") == 0);
         CHECK(HasCue(unseal["stages"][0], "suitprotocol.transition.commit", 63));
         CHECK(HasCue(unseal["stages"][1], "suitprotocol.hold.enter", 0));
-        CHECK(HasCue(unseal["stages"][2], "suitprotocol.stow.handoff", 23));
-        CHECK(unseal["stages"][2]["action"][1]["atFrame"] == 24);
+        CHECK(HasCue(unseal["stages"][2], "suitprotocol.stow.handoff", 16));
+        CHECK(unseal["stages"][2]["action"][1]["atFrame"] == 17);
 
         const auto& carried = FindScene(
             "suitprotocol.route.helmet.head_to_held");
@@ -1330,6 +1336,8 @@ namespace
         CHECK(secondAttach == thirdAttach);
 
         const auto& hold = FindScene("suitprotocol.route.helmet.hold");
+        CHECK(HasCue(hold["stages"][0], "suitprotocol.stow.suspend", 11));
+        CHECK(HasCue(hold["stages"][0], "suitprotocol.tether.unclip", 23));
         CHECK(hold["stages"][1]["loops"] == 0);
         CHECK(hold["stages"][1]["advanceEdge"]["id"] == "stow");
         CHECK(hold["stages"][1]["advanceEdge"]["when"] == "advance");
@@ -1338,7 +1346,7 @@ namespace
         CHECK(hold["stages"][1]["clips"][0]["mask"] == "rightArm");
         CHECK(HasCue(hold["stages"][1], "suitprotocol.hold.enter", 0));
         CHECK(HasCue(hold["stages"][2], "suitprotocol.hold.exit", 0));
-        CHECK(HasCue(hold["stages"][2], "suitprotocol.stow.handoff", 23));
+        CHECK(HasCue(hold["stages"][2], "suitprotocol.stow.handoff", 16));
 
         const auto& equip1p = FindScene(HelmetScenes::Equip1P);
         CHECK(equip1p["roles"] == nlohmann::json::array({

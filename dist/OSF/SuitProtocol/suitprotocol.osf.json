@@ -49,19 +49,23 @@
       ],
       "action": [
         {
-          "atFrame": 15,
+          "atFrame": 11,
           "type": "osf.prop.attach",
           "prop": "helmet"
         }
       ],
       "cue": [
         {
-          "atFrame": 15,
+          "atFrame": 11,
           "id": "suitprotocol.helmet.apply_appearance"
         },
         {
-          "atFrame": 15,
+          "atFrame": 11,
           "id": "suitprotocol.stow.suspend"
+        },
+        {
+          "atFrame": 23,
+          "id": "suitprotocol.tether.unclip"
         }
       ],
       "sound": [
@@ -339,7 +343,7 @@
           "prop": "helmet"
         },
         {
-          "atFrame": 24,
+          "atFrame": 17,
           "type": "osf.prop.destroy",
           "prop": "helmet"
         }
@@ -354,7 +358,7 @@
           "id": "suitprotocol.hold.exit"
         },
         {
-          "atFrame": 23,
+          "atFrame": 16,
           "id": "suitprotocol.stow.handoff"
         }
       ],
@@ -501,7 +505,7 @@
           "prop": "helmet"
         },
         {
-          "atFrame": 24,
+          "atFrame": 17,
           "type": "osf.prop.destroy",
           "prop": "helmet"
         }
@@ -516,7 +520,7 @@
           "id": "suitprotocol.hold.exit"
         },
         {
-          "atFrame": 23,
+          "atFrame": 16,
           "id": "suitprotocol.stow.handoff"
         }
       ],
@@ -604,7 +608,7 @@
           "prop": "helmet"
         },
         {
-          "atFrame": 24,
+          "atFrame": 17,
           "type": "osf.prop.destroy",
           "prop": "helmet"
         }
@@ -619,7 +623,7 @@
           "id": "suitprotocol.hold.exit"
         },
         {
-          "atFrame": 23,
+          "atFrame": 16,
           "id": "suitprotocol.stow.handoff"
         }
       ],
@@ -651,19 +655,23 @@
       ],
       "action": [
         {
-          "atFrame": 15,
+          "atFrame": 11,
           "type": "osf.prop.attach",
           "prop": "helmet"
         }
       ],
       "cue": [
         {
-          "atFrame": 15,
+          "atFrame": 11,
           "id": "suitprotocol.helmet.apply_appearance"
         },
         {
-          "atFrame": 15,
+          "atFrame": 11,
           "id": "suitprotocol.stow.suspend"
+        },
+        {
+          "atFrame": 23,
+          "id": "suitprotocol.tether.unclip"
         }
       ],
       "sound": [
@@ -750,7 +758,7 @@
           "prop": "helmet"
         },
         {
-          "atFrame": 24,
+          "atFrame": 17,
           "type": "osf.prop.destroy",
           "prop": "helmet"
         }
@@ -765,7 +773,7 @@
           "id": "suitprotocol.hold.exit"
         },
         {
-          "atFrame": 23,
+          "atFrame": 16,
           "id": "suitprotocol.stow.handoff"
         }
       ],
@@ -796,19 +804,23 @@
       ],
       "action": [
         {
-          "atFrame": 15,
+          "atFrame": 11,
           "type": "osf.prop.attach",
           "prop": "helmet"
         }
       ],
       "cue": [
         {
-          "atFrame": 15,
+          "atFrame": 11,
           "id": "suitprotocol.helmet.apply_appearance"
         },
         {
-          "atFrame": 15,
+          "atFrame": 11,
           "id": "suitprotocol.stow.suspend"
+        },
+        {
+          "atFrame": 23,
+          "id": "suitprotocol.tether.unclip"
         }
       ],
       "sound": [
@@ -1086,7 +1098,7 @@
           "prop": "helmet"
         },
         {
-          "atFrame": 24,
+          "atFrame": 17,
           "type": "osf.prop.destroy",
           "prop": "helmet"
         }
@@ -1101,7 +1113,7 @@
           "id": "suitprotocol.hold.exit"
         },
         {
-          "atFrame": 23,
+          "atFrame": 16,
           "id": "suitprotocol.stow.handoff"
         }
       ],
@@ -1248,7 +1260,7 @@
           "prop": "helmet"
         },
         {
-          "atFrame": 24,
+          "atFrame": 17,
           "type": "osf.prop.destroy",
           "prop": "helmet"
         }
@@ -1263,7 +1275,7 @@
           "id": "suitprotocol.hold.exit"
         },
         {
-          "atFrame": 23,
+          "atFrame": 16,
           "id": "suitprotocol.stow.handoff"
         }
       ],

@@ -3,8 +3,11 @@
 Reads the immutable pre-tether base handling tracks from Git (commit 45584df,
 verified before any carabiner clicks were added) so running this script is strictly
 idempotent and never double-layers. Retimes the quiet handling/contact bed cleanly
-to the 34-frame (1.133 s @ 30 fps) single-arc upperBody clips (stow latch at F23,
-unstow unclip at F15). Output remains dry, mono, 48 kHz 16-bit PCM.
+to the animated-carabiner clips:
+- helmet_stow_foley.wav:   28 frames (0.933 s @ 30 fps), metallic clip latch at F16
+- helmet_unstow_foley.wav: 34 frames (1.133 s @ 30 fps), soft grab tick at F11,
+                           crisp side-waist carabiner unclip click at F23.
+Output remains dry, mono, 48 kHz 16-bit PCM.
 """
 from __future__ import annotations
 
@@ -26,8 +29,8 @@ BASE_HASHES = {
     "helmet_stow_foley.wav": None,
     "helmet_unstow_foley.wav": None,
 }
-TARGET_FRAMES = 34
-TARGET_SAMPLES = int(round((TARGET_FRAMES / 30.0) * RATE))  # 54400 samples (1.1333 s)
+STOW_FRAMES = 28
+UNSTOW_FRAMES = 34
 
 
 def _read_wav_bytes(raw: bytes) -> tuple[np.ndarray, int]:
@@ -126,13 +129,22 @@ def synth_carabiner_stow(n_samples: int, contact_frame: int = 16, sr: int = RATE
     return layer
 
 
-def synth_carabiner_unstow(n_samples: int, contact_frame: int = 15, sr: int = RATE) -> np.ndarray:
-    """Two-stage carabiner unclip: thumb depresses gate -> collar clears -> gate snaps back."""
+def synth_carabiner_unstow(n_samples: int, contact_frame: int = 23, grab_frame: int = 11, sr: int = RATE) -> np.ndarray:
+    """Two-phase pull-unclip foley: soft grab-load clink at F11 -> crisp side-waist unclip at F23."""
     rng = np.random.default_rng(20261210)
     layer = np.zeros(n_samples, dtype=np.float64)
-    t_contact = contact_frame / 30.0  # 0.5000 s
+    t_grab = grab_frame / 30.0      # 0.3667 s
+    t_contact = contact_frame / 30.0  # 0.7667 s
 
-    # 1. Thumb pressing carabiner gate open (-18 ms)
+    # 0. Subtle collar/D-ring shift tick when hand grips stowed helmet at F11
+    grab_tick = _modal_ping(
+        rng, sr, 0.045,
+        modes=[(1620.0, 0.65, 0.011), (2840.0, 0.40, 0.008), (1050.0, 0.35, 0.014)],
+        noise_amp=0.45, noise_decay=0.0050,
+    )
+    _add_at(layer, grab_tick, t_grab + 0.004, -25.5, sr)
+
+    # 1. Thumb pressing carabiner gate open (-18 ms before F23 unclip)
     press = _modal_ping(
         rng, sr, 0.045,
         modes=[(3120.0, 0.65, 0.009), (4780.0, 0.50, 0.006), (1890.0, 0.35, 0.011)],
@@ -140,7 +152,7 @@ def synth_carabiner_unstow(n_samples: int, contact_frame: int = 15, sr: int = RA
     )
     _add_at(layer, press, t_contact - 0.018, -20.5, sr)
 
-    # 2. Collar clearing hook rim (at exact F15)
+    # 2. Collar clearing hook rim (at exact F23)
     clear = _modal_ping(
         rng, sr, 0.055,
         modes=[(1960.0, 0.60, 0.012), (3310.0, 0.50, 0.009), (4950.0, 0.35, 0.006)],
@@ -162,17 +174,18 @@ def synth_carabiner_unstow(n_samples: int, contact_frame: int = 15, sr: int = RA
     return layer
 
 
-def _retime_base(base: np.ndarray, is_stow: bool, sr: int = RATE) -> np.ndarray:
-    """Retime 0.833 s (25-frame) pre-tether base handling audio cleanly to 1.133 s (34 frames).
+def _retime_base(base: np.ndarray, target_frames: int, is_stow: bool, sr: int = RATE) -> np.ndarray:
+    """Retime 0.833 s (25-frame) pre-tether base handling audio cleanly to v8 clip lengths.
 
-    Base tracks have clean silence in [0.30, 0.40] s separating the early cloth rustle
-    ([0.04, 0.30] s) from the hip contact thump ([0.40, 0.76] s).
-    - Stow: keep early rustle (F01..F09), add a gentle -4 dB sweep rustle across F09..F16,
-      and shift the contact thump by +7 frames (+0.233 s) so its peak aligns with F23!
-    - Unstow: keep [0.00, 0.76] s intact (approach + F15 contact), and add a gentle -4 dB
-      scoop handling rustle across F20..F27.
+    Base tracks have clean silence in [0.30, 0.40] s separating early cloth rustle
+    ([0.04, 0.30] s) from hip contact ([0.40, 0.76] s, peak ~0.53 s = F16).
+    - Stow (28f = 0.933 s): base F16 peak already aligns with F16 side-waist clip; pad tail +3f
+      so the 2-link carabiner drop & metallic settle breathe cleanly to the clip end.
+    - Unstow (34f = 1.133 s): keep early reach rustle ([0.00, 0.32] s), place soft cloth pull
+      rustle across F11..F20, and shift the handling/unclip bed +7f so its peak lands near F23.
     """
-    out = np.zeros(TARGET_SAMPLES, dtype=np.float64)
+    target_samples = int(round((target_frames / 30.0) * sr))
+    out = np.zeros(target_samples, dtype=np.float64)
     rustle = base[int(0.04 * sr):int(0.28 * sr)].copy()
     fade = min(int(0.015 * sr), len(rustle) // 4)
     if fade > 0:
@@ -180,25 +193,22 @@ def _retime_base(base: np.ndarray, is_stow: bool, sr: int = RATE) -> np.ndarray:
         rustle[-fade:] *= np.linspace(1.0, 0.0, fade)
 
     if is_stow:
+        c0 = min(len(base), target_samples)
+        out[:c0] += base[:c0]
+    else:
         c0 = min(int(0.32 * sr), len(base))
         out[:c0] += base[:c0]
-        i_sweep = int(0.30 * sr)
-        out[i_sweep:i_sweep + len(rustle)] += rustle * (10.0 ** (-4.0 / 20.0))
-        # Contact thump shifted +7 frames (+0.233 s): 0.40..0.76 s -> 0.63..0.99 s (peak @ 0.780 s = F23.4)
+        # Subtle pull rustle across F11..F19 as the helmet swings forward on the carabiner strap.
+        i_pull = int(0.35 * sr)
+        out[i_pull:i_pull + len(rustle)] += rustle * (10.0 ** (-5.0 / 20.0))
+        # Shift contact/unclip handling bed +7 frames (+0.233 s) so peak aligns with F23 unclip.
         s_start = int(0.38 * sr)
         s_end = min(int(0.78 * sr), len(base))
         dst = s_start + int(round((7.0 / 30.0) * sr))
         seg = base[s_start:s_end]
-        count = min(len(seg), TARGET_SAMPLES - dst)
+        count = min(len(seg), target_samples - dst)
         if count > 0:
             out[dst:dst + count] += seg[:count]
-    else:
-        c0 = min(len(base), TARGET_SAMPLES)
-        out[:c0] += base[:c0]
-        i_scoop = int(0.68 * sr)
-        count = min(len(rustle), TARGET_SAMPLES - i_scoop)
-        if count > 0:
-            out[i_scoop:i_scoop + count] += rustle[:count] * (10.0 ** (-4.0 / 20.0))
     return out
 
 
@@ -212,15 +222,15 @@ def main() -> None:
     out.mkdir(parents=True, exist_ok=True)
 
     specs = [
-        ("helmet_stow_foley.wav", "helmet_held_to_stow", 23, True, synth_carabiner_stow),
-        ("helmet_unstow_foley.wav", "helmet_stow_to_held", 15, False, synth_carabiner_unstow),
+        ("helmet_stow_foley.wav", "helmet_held_to_stow", STOW_FRAMES, 16, True, synth_carabiner_stow),
+        ("helmet_unstow_foley.wav", "helmet_stow_to_held", UNSTOW_FRAMES, 23, False, synth_carabiner_unstow),
     ]
     report = {}
-    for wav_name, clip_name, contact_frame, is_stow, synth_fn in specs:
+    for wav_name, clip_name, expected_frames, contact_frame, is_stow, synth_fn in specs:
         clip_path = ROOT / "dist/OSF/SuitProtocol/Animations" / f"{clip_name}.af"
         count = frame_count(clip_path)
-        if count != TARGET_FRAMES:
-            raise ValueError(f"{clip_name}: expected {TARGET_FRAMES} frames, got {count}")
+        if count != expected_frames:
+            raise ValueError(f"{clip_name}: expected {expected_frames} frames, got {count}")
 
         base_raw = subprocess.run(
             ["git", "show", f"{BASE_COMMIT}:dist/Sound/OSF/SuitProtocol/{wav_name}"],
@@ -228,7 +238,7 @@ def main() -> None:
         ).stdout
         base_sha = hashlib.sha256(base_raw).hexdigest()
         raw_samples, _ = _read_wav_bytes(base_raw)
-        base_samples = _retime_base(raw_samples, is_stow=is_stow, sr=RATE)
+        base_samples = _retime_base(raw_samples, target_frames=expected_frames, is_stow=is_stow, sr=RATE)
         n_samples = len(base_samples)
 
         carabiner = synth_fn(n_samples, contact_frame=contact_frame, sr=RATE)
