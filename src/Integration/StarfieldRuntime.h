@@ -343,7 +343,6 @@ namespace SuitProtocol
         bool m_tetherAnchorDirty{ true };
         std::uint32_t m_tetherSuitForm{};
         std::uint32_t m_tetherHelmetForm{};
-        std::uint64_t m_tetherTuningVersion{};
         std::string m_tetherFitId;
         RE::NiPointer<RE::NiAVObject> m_tether;
         RE::NiPointer<RE::NiAVObject> m_tetherPivot;

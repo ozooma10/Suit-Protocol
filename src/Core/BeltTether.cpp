@@ -329,33 +329,6 @@ namespace SuitProtocol
         return out;
     }
 
-    TetherTuning GetTetherPreset(std::size_t index) noexcept
-    {
-        // 9 curated, jitter-free presets arranged from restrained tactical (1-3),
-        // to balanced weighty EVA (4-6), to lively/expressive (7-9).
-        constexpr std::array<TetherTuning, kTetherPresetCount> kPresets{ {
-            // 1: Tactical Tight — disciplined military rig, subtle lag on stops & hard turns
-            { "Tactical Tight",     1.05F, 0.70F, 6.20F,  9.0F, 0.22F, 0.09F, 0.010F, 65.0F, 58.0F, 11.0F },
-            // 2: Heavy Snug — dense ~2.5 kg ceramic shell, slow deliberate gravity swing
-            { "Heavy Snug",         1.35F, 0.62F, 4.00F, 11.5F, 0.26F, 0.14F, 0.016F, 60.0F, 58.0F, 11.0F },
-            // 3: Stride Subtle — calm turns/stops, clean smooth leg-stride rhythm while walking
-            { "Stride Subtle",      1.30F, 0.56F, 4.90F, 13.0F, 0.32F, 0.22F, 0.020F, 55.0F, 58.0F, 11.0F },
-            // 4: Balanced EVA (default) — grounded everyday weight, clear stride + crisp stop settle
-            { "Balanced EVA",       1.85F, 0.48F, 4.80F, 15.5F, 0.34F, 0.24F, 0.022F, 50.0F, 58.0F, 11.0F },
-            // 5: Weighty Pendulum — deeper slower mass swing (~1.5 weighty settle oscillations)
-            { "Weighty Pendulum",   2.15F, 0.40F, 4.10F, 17.5F, 0.36F, 0.28F, 0.026F, 50.0F, 58.0F, 11.0F },
-            // 6: Snappy Carabiner — quicker metal-ring response, brisk settle without lingering wobble
-            { "Snappy Carabiner",   2.10F, 0.44F, 5.80F, 16.5F, 0.34F, 0.26F, 0.020F, 45.0F, 58.0F, 11.0F },
-            // 7: Active Stride — vivid walk/jog/sprint leg-stride sway, calm when standing still
-            { "Active Stride",      2.20F, 0.44F, 4.90F, 19.5F, 0.44F, 0.38F, 0.030F, 45.0F, 58.0F, 11.0F },
-            // 8: Loose Tether — freer quickdraw hang with expressive ~2-swing settle & swivel
-            { "Loose Tether",       2.55F, 0.34F, 4.30F, 22.0F, 0.40F, 0.34F, 0.032F, 42.0F, 58.0F, 11.0F },
-            // 9: Cinematic Dynamic — boldest expressive swing (upper-bound A/B reference)
-            { "Cinematic Dynamic",  3.00F, 0.30F, 4.70F, 25.0F, 0.46F, 0.42F, 0.036F, 40.0F, 58.0F, 11.0F },
-        } };
-        return kPresets[index < kTetherPresetCount ? index : kDefaultTetherPresetIndex];
-    }
-
     BeltTetherLayout SolveBeltTetherLayout(const SuitHipProfile& suit,
                                            const Grip::HelmetProfile* helmetProfile,
                                            const TetherTuning& tuning) noexcept
@@ -547,7 +520,7 @@ namespace SuitProtocol
 
     void TetherPendulum::KickReleaseImpulse(const TetherTuning& tuning) noexcept
     {
-        const float g = std::isfinite(tuning.motionGain) ? std::clamp(tuning.motionGain, 0.20F, 4.00F) : 1.85F;
+        const float g = std::isfinite(tuning.motionGain) ? std::clamp(tuning.motionGain, 0.20F, 4.00F) : 2.15F;
         const float scale = std::clamp(0.45F + 0.45F * g, 0.50F, 2.20F);
         m_strapOutVel += 0.55F * scale;
         m_strapTanVel -= 0.30F * scale;
@@ -574,13 +547,13 @@ namespace SuitProtocol
         }
         dt = std::clamp(dt, 0.001F, 0.050F);
 
-        const float gain = std::isfinite(tuning.motionGain) ? std::clamp(tuning.motionGain, 0.20F, 4.00F) : 1.85F;
-        const float damp = std::isfinite(tuning.damping) ? std::clamp(tuning.damping, 0.15F, 1.00F) : 0.48F;
-        const float omega2 = std::isfinite(tuning.stiffness) ? std::clamp(tuning.stiffness, 2.50F, 10.0F) : 4.80F;
-        const float maxDeg = std::isfinite(tuning.maxSwingDeg) ? std::clamp(tuning.maxSwingDeg, 4.0F, 36.0F) : 15.5F;
-        const float thighGain = std::isfinite(tuning.thighPush) ? std::clamp(tuning.thighPush, 0.00F, 0.70F) : 0.34F;
-        const float strideSway = std::isfinite(tuning.strideSway) ? std::clamp(tuning.strideSway, 0.00F, 0.70F) : 0.24F;
-        const float speedTrail = std::isfinite(tuning.speedTrail) ? std::clamp(tuning.speedTrail, 0.00F, 0.06F) : 0.022F;
+        const float gain = std::isfinite(tuning.motionGain) ? std::clamp(tuning.motionGain, 0.20F, 4.00F) : 2.15F;
+        const float damp = std::isfinite(tuning.damping) ? std::clamp(tuning.damping, 0.15F, 1.00F) : 0.40F;
+        const float omega2 = std::isfinite(tuning.stiffness) ? std::clamp(tuning.stiffness, 2.50F, 10.0F) : 4.10F;
+        const float maxDeg = std::isfinite(tuning.maxSwingDeg) ? std::clamp(tuning.maxSwingDeg, 4.0F, 36.0F) : 17.5F;
+        const float thighGain = std::isfinite(tuning.thighPush) ? std::clamp(tuning.thighPush, 0.00F, 0.70F) : 0.36F;
+        const float strideSway = std::isfinite(tuning.strideSway) ? std::clamp(tuning.strideSway, 0.00F, 0.70F) : 0.28F;
+        const float speedTrail = std::isfinite(tuning.speedTrail) ? std::clamp(tuning.speedTrail, 0.00F, 0.06F) : 0.026F;
         const float tauFastV = (std::isfinite(tuning.filterMs) ? std::clamp(tuning.filterMs, 20.0F, 140.0F) : 50.0F) * 0.001F;
         const float tauSlowV = tauFastV * 3.0F;
 

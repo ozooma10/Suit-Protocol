@@ -16,8 +16,6 @@
 #include "Util/SceneGraph.h"
 
 #include <bit>
-#include <fstream>
-#include <nlohmann/json.hpp>
 #include "Core/Types.h"
 
 namespace SuitProtocol
@@ -76,193 +74,6 @@ namespace SuitProtocol
             const auto& r = placement.rotation;
             REX::INFO("[Proxy] {} '{}' pos ({:.6f}, {:.6f}, {:.6f}) rot ({:.3f}, {:.3f}, {:.3f}) scale {:.3f}", label, placement.node,
                 p[0], p[1], p[2], r[0], r[1], r[2], placement.scale);
-        }
-
-        // Live Numpad 1-9 physics preset selector (player-only, foreground-window-guarded, saves to tether-tuning.json).
-        std::size_t g_tetherPresetIndex{ kDefaultTetherPresetIndex };
-        TetherTuning g_tetherTuning{ GetTetherPreset(kDefaultTetherPresetIndex) };
-        std::uint64_t g_tetherTuningVersion{ 1 };
-        bool g_tetherTuningLoaded{};
-
-        std::filesystem::path TetherTuningPath()
-        {
-            return PluginPaths::Data() / "tether-tuning.json";
-        }
-
-        void EnsureTetherTuningLoaded()
-        {
-            if (g_tetherTuningLoaded) return;
-            g_tetherTuningLoaded = true;
-            const auto path = TetherTuningPath();
-            std::error_code ec;
-            if (!std::filesystem::exists(path, ec)) return;
-            try {
-                std::ifstream in(path);
-                const auto j = nlohmann::json::parse(in);
-                if (j.contains("preset") && j["preset"].is_number_integer()) {
-                    const auto num = j["preset"].get<int>();
-                    if (num >= 1 && num <= static_cast<int>(kTetherPresetCount)) {
-                        g_tetherPresetIndex = static_cast<std::size_t>(num - 1);
-                        g_tetherTuning = GetTetherPreset(g_tetherPresetIndex);
-                    }
-                }
-                auto read = [&](const char* key, float& field, float lo, float hi) {
-                    if (j.contains(key) && j[key].is_number()) {
-                        const float v = j[key].get<float>();
-                        if (std::isfinite(v)) field = std::clamp(v, lo, hi);
-                    }
-                };
-                read("motionGain", g_tetherTuning.motionGain, 0.20F, 4.00F);
-                read("damping", g_tetherTuning.damping, 0.15F, 1.00F);
-                read("stiffness", g_tetherTuning.stiffness, 2.50F, 10.0F);
-                read("maxSwingDeg", g_tetherTuning.maxSwingDeg, 4.0F, 36.0F);
-                read("thighPush", g_tetherTuning.thighPush, 0.00F, 0.70F);
-                read("strideSway", g_tetherTuning.strideSway, 0.00F, 0.70F);
-                read("speedTrail", g_tetherTuning.speedTrail, 0.00F, 0.06F);
-                read("filterMs", g_tetherTuning.filterMs, 20.0F, 140.0F);
-                read("restDroopDeg", g_tetherTuning.restDroopDeg, 30.0F, 72.0F);
-                read("restStrapDeg", g_tetherTuning.restStrapDeg, 4.0F, 28.0F);
-                ++g_tetherTuningVersion;
-                REX::INFO("[Proxy] loaded tether preset {}/{} '{}' from '{}'",
-                    g_tetherPresetIndex + 1, kTetherPresetCount, g_tetherTuning.name, path.string());
-            } catch (const std::exception& e) {
-                REX::WARN("[Proxy] failed to parse '{}': {}", path.string(), e.what());
-            }
-        }
-
-        bool SaveTetherTuning()
-        {
-            const auto path = TetherTuningPath();
-            try {
-                std::filesystem::create_directories(path.parent_path());
-                nlohmann::json j{
-                    { "preset", static_cast<int>(g_tetherPresetIndex + 1) },
-                    { "name", g_tetherTuning.name },
-                    { "motionGain", g_tetherTuning.motionGain },
-                    { "damping", g_tetherTuning.damping },
-                    { "stiffness", g_tetherTuning.stiffness },
-                    { "maxSwingDeg", g_tetherTuning.maxSwingDeg },
-                    { "thighPush", g_tetherTuning.thighPush },
-                    { "strideSway", g_tetherTuning.strideSway },
-                    { "speedTrail", g_tetherTuning.speedTrail },
-                    { "filterMs", g_tetherTuning.filterMs },
-                    { "restDroopDeg", g_tetherTuning.restDroopDeg },
-                    { "restStrapDeg", g_tetherTuning.restStrapDeg },
-                };
-                std::ofstream out(path, std::ios::binary | std::ios::trunc);
-                out << j.dump(2) << '\n';
-                out.close();
-                REX::INFO("[Proxy] saved tether preset {}/{} '{}' to '{}'",
-                    g_tetherPresetIndex + 1, kTetherPresetCount, g_tetherTuning.name, path.string());
-                return static_cast<bool>(out);
-            } catch (const std::exception& e) {
-                REX::WARN("[Proxy] failed to save '{}': {}", path.string(), e.what());
-                return false;
-            }
-        }
-
-        struct TunerKeysApi
-        {
-            using GetAsyncKeyStateFn = std::int16_t(__stdcall*)(int);
-            using GetForegroundWindowFn = void*(__stdcall*)();
-            using GetWindowThreadProcessIdFn = std::uint32_t(__stdcall*)(void*, std::uint32_t*);
-            using GetCurrentProcessIdFn = std::uint32_t(__stdcall*)();
-            GetAsyncKeyStateFn getAsyncKeyState{};
-            GetForegroundWindowFn getForegroundWindow{};
-            GetWindowThreadProcessIdFn getWindowThreadProcessId{};
-            GetCurrentProcessIdFn getCurrentProcessId{};
-            bool checked{};
-            bool available{};
-        };
-
-        const TunerKeysApi& ResolveTunerKeysApi() noexcept
-        {
-            static TunerKeysApi api{};
-            if (api.checked) return api;
-            api.checked = true;
-            auto user32 = REX::W32::GetModuleHandleW(L"user32.dll");
-            auto kernel32 = REX::W32::GetModuleHandleW(L"kernel32.dll");
-            if (!user32 || !kernel32) return api;
-            api.getAsyncKeyState = reinterpret_cast<TunerKeysApi::GetAsyncKeyStateFn>(
-                REX::W32::GetProcAddress(user32, "GetAsyncKeyState"));
-            api.getForegroundWindow = reinterpret_cast<TunerKeysApi::GetForegroundWindowFn>(
-                REX::W32::GetProcAddress(user32, "GetForegroundWindow"));
-            api.getWindowThreadProcessId = reinterpret_cast<TunerKeysApi::GetWindowThreadProcessIdFn>(
-                REX::W32::GetProcAddress(user32, "GetWindowThreadProcessId"));
-            api.getCurrentProcessId = reinterpret_cast<TunerKeysApi::GetCurrentProcessIdFn>(
-                REX::W32::GetProcAddress(kernel32, "GetCurrentProcessId"));
-            api.available = api.getAsyncKeyState && api.getForegroundWindow &&
-                            api.getWindowThreadProcessId && api.getCurrentProcessId;
-            return api;
-        }
-
-        bool IsStarfieldForegroundAndUnpaused() noexcept
-        {
-            const auto& api = ResolveTunerKeysApi();
-            if (!api.available) return false;
-            void* fg = api.getForegroundWindow();
-            if (!fg) return false;
-            std::uint32_t pid{};
-            (void)api.getWindowThreadProcessId(fg, &pid);
-            if (pid != api.getCurrentProcessId()) return false;
-            if (auto* ui = RE::UI::GetSingleton()) {
-                static const RE::BSFixedString kConsole{ "Console" };
-                static const RE::BSFixedString kPause{ "PauseMenu" };
-                static const RE::BSFixedString kMain{ "MainMenu" };
-                if (ui->IsMenuOpen(kConsole) || ui->IsMenuOpen(kPause) || ui->IsMenuOpen(kMain)) return false;
-            }
-            return true;
-        }
-
-        struct TetherTunerResult
-        {
-            bool layoutChanged{};
-            bool testKick{};
-            std::string toast;
-        };
-
-        TetherTunerResult PollLiveTetherTuner()
-        {
-            TetherTunerResult result{};
-            // VK_NUMPAD0..9 = 0x60..0x69, VK_DECIMAL = 0x6E.
-            constexpr std::array<int, 11> kVks{
-                0x60, 0x61, 0x62, 0x63, 0x64, 0x65, 0x66, 0x67, 0x68, 0x69, 0x6E
-            };
-            static std::array<bool, 11> s_prevDown{};
-
-            if (!IsStarfieldForegroundAndUnpaused()) {
-                s_prevDown.fill(false);
-                return result;
-            }
-            const auto& api = ResolveTunerKeysApi();
-            std::array<bool, 11> pressed{};
-            for (std::size_t i = 0; i < kVks.size(); ++i) {
-                const bool down = (api.getAsyncKeyState(kVks[i]) & 0x8000) != 0;
-                pressed[i] = down && !s_prevDown[i];
-                s_prevDown[i] = down;
-            }
-
-            // Numpad 1..9: instantly switch between the 9 curated physics presets.
-            for (std::size_t n = 1; n <= kTetherPresetCount; ++n) {
-                if (pressed[n]) {
-                    g_tetherPresetIndex = n - 1;
-                    g_tetherTuning = GetTetherPreset(g_tetherPresetIndex);
-                    ++g_tetherTuningVersion;
-                    result.layoutChanged = true;
-                    result.toast = std::format("Tether Preset {}/{}: {}", n, kTetherPresetCount, g_tetherTuning.name);
-                    REX::INFO("[Proxy] live tether preset -> {}/{} '{}'", n, kTetherPresetCount, g_tetherTuning.name);
-                    return result;
-                }
-            }
-            if (pressed[0]) { // Num0: save & log selected preset
-                result.toast = SaveTetherTuning()
-                    ? std::format("Tether: Saved Preset {} ({})", g_tetherPresetIndex + 1, g_tetherTuning.name)
-                    : "Tether: Save failed (check log)";
-            } else if (pressed[10]) { // Num.: fire test drop-catch impulse on current preset
-                result.testKick = true;
-                result.toast = std::format("Tether: Test impulse on Preset {} ({})", g_tetherPresetIndex + 1, g_tetherTuning.name);
-            }
-            return result;
         }
     }
 
@@ -354,20 +165,18 @@ namespace SuitProtocol
 
     void StarfieldRuntime::RefreshTetherLayout(bool force)
     {
-        EnsureTetherTuningLoaded();
         const auto* helmet = ResolveStandaloneHelmet();
         const std::uint32_t helmetForm = helmet ? helmet->formID : 0U;
         const auto* fit = helmetForm ? ResolveEquippedModelFit() : nullptr;
         const std::string_view fitId = fit ? std::string_view{ fit->id } : std::string_view{};
         if (!force && m_tetherLayoutReady && !m_tetherSuitDirty &&
-            m_tetherHelmetForm == helmetForm && m_tetherFitId == fitId &&
-            m_tetherTuningVersion == g_tetherTuningVersion) {
+            m_tetherHelmetForm == helmetForm && m_tetherFitId == fitId) {
             return;
         }
         std::uint32_t suitForm{};
         const auto suitProfile = Grip::ResolveSuitHipProfile(GetActor(), &suitForm);
         const auto* helmetProfile = helmet ? Grip::CachedProfileForHelmet(ResolveStandaloneHelmet(), fit) : nullptr;
-        const auto next = SolveBeltTetherLayout(suitProfile, helmetProfile, g_tetherTuning);
+        const auto next = SolveBeltTetherLayout(suitProfile, helmetProfile);
         const bool anchorChanged = !m_tetherLayoutReady ||
             m_tetherSuitForm != suitForm ||
             std::abs(next.anchorInHips.translation[0] - m_tetherLayout.anchorInHips.translation[0]) > 1e-4F ||
@@ -378,7 +187,6 @@ namespace SuitProtocol
         m_tetherSuitDirty = false;
         m_tetherSuitForm = suitForm;
         m_tetherHelmetForm = helmetForm;
-        m_tetherTuningVersion = g_tetherTuningVersion;
         m_tetherFitId = std::string{ fitId };
         if (anchorChanged) m_tetherAnchorDirty = true;
         if (!m_tetherHasTick) {
@@ -990,13 +798,6 @@ namespace SuitProtocol
             return;
         }
 
-        if (!m_actor) {
-            const auto tune = PollLiveTetherTuner();
-            if (tune.layoutChanged) RefreshTetherLayout(true);
-            if (tune.testKick) m_tetherPendulum.KickReleaseImpulse(g_tetherTuning);
-            if (!tune.toast.empty()) Notify(tune.toast);
-        }
-
         auto* hipsNode = ResolveProxyTarget(root, "C_Hips");
         if (!hipsNode) return;
 
@@ -1070,12 +871,12 @@ namespace SuitProtocol
         } else {
             if (loaded && !m_tetherWasLoaded) {
                 m_tetherPendulum.Reset(m_tetherLayout.loadedRestOutRad);
-                m_tetherPendulum.KickReleaseImpulse(g_tetherTuning);
+                m_tetherPendulum.KickReleaseImpulse();
             } else if (!loaded && m_tetherWasLoaded) {
                 m_tetherPendulum.Reset(m_tetherLayout.emptyRestOutRad);
             }
             const float minOut = loaded ? m_tetherLayout.loadedRestOutRad : m_tetherLayout.emptyRestOutRad;
-            m_tetherPendulum.Step(dt, anchorWorld.rotation, pivotWorldPos, minOut, loaded, thighRearward, g_tetherTuning, thighForward);
+            m_tetherPendulum.Step(dt, anchorWorld.rotation, pivotWorldPos, minOut, loaded, thighRearward, {}, thighForward);
             pose = m_tetherPendulum.Pose();
         }
         m_tetherWasLoaded = loaded;

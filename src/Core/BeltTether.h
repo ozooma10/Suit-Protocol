@@ -62,27 +62,20 @@ namespace SuitProtocol
     // Adjust a base suit profile for NPC body morph weights (thin/muscular/heavy).
     SuitHipProfile ApplyBodyMorphToSuitProfile(const SuitHipProfile& base, const BodyMorphWeights& morph) noexcept;
 
-    // Tunable physics and hang parameters (driven by 9 curated Numpad presets or JSON override).
+    // Production physics and rest-hang parameters (tuned to the accepted "Weighty Pendulum" profile).
     struct TetherTuning
     {
-        const char* name{ "Balanced EVA" };
-        float motionGain{ 1.85F };   // inertial, turn, and centrifugal drive scale
-        float damping{ 0.48F };      // Link 2 damping ratio (Link 1 = +0.10, twist = +0.08)
-        float stiffness{ 4.80F };    // Link 2 natural freq omega (Link 1 = *1.42)
-        float maxSwingDeg{ 15.0F };  // max outward/tangential swing envelope (deg)
-        float thighPush{ 0.34F };    // right-thigh back-stride outward clearance gain
-        float strideSway{ 0.22F };   // smooth footstep-synced fore/aft + outward hip-stride sway
-        float speedTrail{ 0.022F };  // subtle rearward trail lean while running/sprinting (rad per m/s)
+        float motionGain{ 2.15F };   // inertial, turn, and centrifugal drive scale
+        float damping{ 0.40F };      // Link 2 damping ratio (Link 1 = +0.10, twist = +0.08)
+        float stiffness{ 4.10F };    // Link 2 natural freq omega (Link 1 = *1.42)
+        float maxSwingDeg{ 17.5F };  // max outward/tangential swing envelope (deg)
+        float thighPush{ 0.36F };    // right-thigh back-stride outward clearance gain
+        float strideSway{ 0.28F };   // smooth footstep-synced fore/aft + outward hip-stride sway
+        float speedTrail{ 0.026F };  // subtle rearward trail lean while running/sprinting (rad per m/s)
         float filterMs{ 50.0F };     // fast velocity smoothing window (ms)
         float restDroopDeg{ 58.0F }; // world-relative crown droop below horizontal (deg)
         float restStrapDeg{ 11.0F }; // base loaded strap outward tilt (deg)
     };
-
-    inline constexpr std::size_t kTetherPresetCount = 9;
-    inline constexpr std::size_t kDefaultTetherPresetIndex = 3; // Preset 4: Balanced EVA
-
-    // Return one of the 9 curated physics presets (index 0..8 -> Numpad 1..9).
-    [[nodiscard]] TetherTuning GetTetherPreset(std::size_t index) noexcept;
 
     // Solve Candidate B belt-carabiner anchor, pivot standoff, taut gravity rest tilt,
     // and crown-down chin-collar hang placement for any spacesuit + helmet combination.

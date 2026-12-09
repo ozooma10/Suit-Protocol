@@ -4432,15 +4432,15 @@ namespace
         pendulum.KickReleaseImpulse();
         float peakOut = kMinOut;
         float peakHelmOut = 0.0F;
-        for (int i = 0; i < 180; ++i) {
+        for (int i = 0; i < 240; ++i) {
             pendulum.Step(1.0F / 60.0F, kUpright, { 0.0F, 0.0F, 1.0F }, kMinOut, true);
             CHECK(pendulum.OutTiltRad() >= kMinOut - 1e-5F);
             peakOut = std::max(peakOut, pendulum.OutTiltRad());
             peakHelmOut = std::max(peakHelmOut, pendulum.Pose().helmOutRad);
         }
-        CHECK(peakOut > kMinOut + 0.025F && peakOut < kMinOut + 0.14F);
-        CHECK(peakHelmOut > 0.04F && peakHelmOut < 0.20F);
-        CHECK(std::abs(pendulum.OutTiltRad() - kMinOut) < 0.015F);
+        CHECK(peakOut > kMinOut + 0.03F && peakOut < kMinOut + 0.22F);
+        CHECK(peakHelmOut > 0.05F && peakHelmOut < 0.28F);
+        CHECK(std::abs(pendulum.OutTiltRad() - kMinOut) < 0.02F);
 
         // Rapid yaw spinning produces restrained outward centrifugal lift without excessive swing.
         pendulum.Reset(kMinOut);
@@ -4452,7 +4452,7 @@ namespace
             pendulum.Step(1.0F / 60.0F, rot, { 0.0F, 0.0F, 1.0F }, kMinOut, true);
             spinPeakOut = std::max(spinPeakOut, pendulum.OutTiltRad() + pendulum.Pose().helmOutRad);
         }
-        CHECK(spinPeakOut > kMinOut + 0.05F && spinPeakOut < kMinOut + 0.55F);
+        CHECK(spinPeakOut > kMinOut + 0.06F && spinPeakOut < kMinOut + 0.65F);
 
         // Right-thigh rearward stride smoothly lifts the dynamic collision floor outward.
         pendulum.Reset(kMinOut);
@@ -4460,21 +4460,17 @@ namespace
             const float thigh = 0.45F * (static_cast<float>(i) / 19.0F);
             pendulum.Step(1.0F / 60.0F, kUpright, { 0.0F, 0.0F, 1.0F }, kMinOut, true, thigh);
         }
-        CHECK(pendulum.OutTiltRad() > kMinOut + 0.05F && pendulum.OutTiltRad() < kMinOut + 0.22F);
+        CHECK(pendulum.OutTiltRad() > kMinOut + 0.05F && pendulum.OutTiltRad() < kMinOut + 0.25F);
 
-        // All 9 curated presets stay calm under 2 mm 60 Hz idle jitter.
-        for (std::size_t pi = 0; pi < kTetherPresetCount; ++pi) {
-            const auto preset = GetTetherPreset(pi);
-            CHECK(preset.name != nullptr && preset.name[0] != '\0');
-            pendulum.Reset(kMinOut);
-            float jitterPeak = 0.0F;
-            for (int i = 0; i < 60; ++i) {
-                const float j = (i & 1) ? 0.002F : -0.002F;
-                pendulum.Step(1.0F / 60.0F, kUpright, { j, -j, 1.0F }, kMinOut, true, 0.0F, preset, 0.0F);
-                jitterPeak = std::max(jitterPeak, std::abs(pendulum.TanSwayRad()) + std::abs(pendulum.Pose().helmTanRad));
-            }
-            CHECK(jitterPeak < 0.025F);
+        // Production profile stays calm under 2 mm 60 Hz idle jitter.
+        pendulum.Reset(kMinOut);
+        float jitterPeak = 0.0F;
+        for (int i = 0; i < 60; ++i) {
+            const float j = (i & 1) ? 0.002F : -0.002F;
+            pendulum.Step(1.0F / 60.0F, kUpright, { j, -j, 1.0F }, kMinOut, true);
+            jitterPeak = std::max(jitterPeak, std::abs(pendulum.TanSwayRad()) + std::abs(pendulum.Pose().helmTanRad));
         }
+        CHECK(jitterPeak < 0.025F);
 
         // Strong outward acceleration pushes pendulum inward -> hard clamp must hold strictly >= kMinOut.
         pendulum.Reset(kMinOut);
