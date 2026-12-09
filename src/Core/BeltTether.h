@@ -1,0 +1,129 @@
+#pragma once
+
+#include "Core/HelmetBoundsGrip.h"
+#include "Core/HelmetModelFits.h"
+#include "Core/Types.h"
+
+#include <array>
+#include <span>
+#include <string>
+
+namespace SuitProtocol
+{
+    // Radial profile of a worn spacesuit around C_Hips in the rear-right tether wedge (-55 deg +/- 12 deg).
+    // All distances are in meters from the C_Hips vertical axis (excluding arm-weighted geometry).
+    struct SuitHipProfile
+    {
+        float beltRadius{ 0.184F };     // Z_rel in [-0.005, +0.075] m (visual belt line at +0.034 m)
+        float upperHipRadius{ 0.176F }; // Z_rel in [-0.140, -0.005) m (glute / outer hip curve)
+        float lowerHipRadius{ 0.167F }; // Z_rel in [-0.270, -0.140) m (upper thigh / hip taper)
+        bool measured{};
+    };
+
+    struct BodyMorphWeights
+    {
+        float thin{};
+        float muscular{};
+        float heavy{};
+    };
+
+    // Full articulated 2-link pose for the belt carabiner and hanging helmet:
+    //   Link 1 (TetherPivot): belt D-ring -> webbing + carabiner body
+    //   Link 2 (Helmet at cradle): independent gravity-driven swing + swivel on the carabiner ring
+    struct TetherPose
+    {
+        float strapOutRad{};  // Link 1 outward tilt from belt (>= dynamic hip floor)
+        float strapTanRad{};  // Link 1 fore/aft tangential sway
+        float helmOutRad{};   // Link 2 independent outward/inward swing around carabiner cradle
+        float helmTanRad{};   // Link 2 independent fore/aft swing around carabiner cradle
+        float helmTwistRad{}; // Link 2 swivel around carabiner hook axis
+    };
+
+    // Solved rigid-body layout for the Candidate B (Chin-Collar) belt-carabiner hang.
+    // The carabiner root attaches to C_Hips at anchorInHips; its child node "TetherPivot"
+    // articulates around pivotOriginInAnchor; the stowed helmet proxy attaches to C_Hips
+    // and evaluates EvaluateTetheredHelmetInHips(layout, pose, fit) so the collar rim stays
+    // locked to cradleInPivot while swinging freely on the carabiner ring.
+    struct BeltTetherLayout
+    {
+        ModelPlacement anchorInHips{};
+        std::array<float, 3> pivotOriginInAnchor{ 0.012F, 0.0F, -0.015F };
+        std::array<float, 3> cradleInPivot{ 0.004F, 0.0F, -0.090F };
+        ModelPlacement helmetInPivot{};
+        float emptyRestOutRad{ 0.08726646F };  // ~5 deg flat against belt when unclipped
+        float loadedRestOutRad{ 0.19198622F }; // ~11 deg taut gravity hang on tapered suits
+    };
+
+    // Measure a worn spacesuit's hip/belt radii from its skinned NIF(s) + LOD0 .mesh files,
+    // excluding arm-weighted vertices so resting arms never inflate belt/hip measurements.
+    SuitHipProfile MeasureSuitHipProfile(std::span<const std::string> wornSuitNifs,
+                                         const Grip::MeshBytesLoader& loadResource);
+
+    // Adjust a base suit profile for NPC body morph weights (thin/muscular/heavy).
+    SuitHipProfile ApplyBodyMorphToSuitProfile(const SuitHipProfile& base, const BodyMorphWeights& morph) noexcept;
+
+    // Solve Candidate B belt-carabiner anchor, pivot standoff, taut gravity rest tilt,
+    // and crown-down chin-collar hang placement for any spacesuit + helmet combination.
+    BeltTetherLayout SolveBeltTetherLayout(const SuitHipProfile& suit,
+                                           const Grip::HelmetProfile* helmetProfile) noexcept;
+
+    // Compose two rigid ModelPlacements: out = a * b.
+    ModelPlacement ComposePlacement(const ModelPlacement& a, const ModelPlacement& b) noexcept;
+
+    // Local transform of the "TetherPivot" child node inside the belt carabiner NIF.
+    ModelPlacement BuildTetherPivotPlacement(const std::array<float, 3>& pivotOrigin,
+                                             float outTiltRad,
+                                             float tanSwayRad) noexcept;
+
+    // Evaluate the stowed helmet proxy transform in C_Hips local space for a given 2-link TetherPose.
+    // Link 2 rotates strictly around layout.cradleInPivot so the collar rim stays locked on the carabiner.
+    ModelPlacement EvaluateTetheredHelmetInHips(const BeltTetherLayout& layout,
+                                                const TetherPose& pose,
+                                                const HelmetModelFit* fit) noexcept;
+
+    // Convenience overload for zero secondary offset (static rest / handoff target).
+    ModelPlacement EvaluateTetheredHelmetInHips(const BeltTetherLayout& layout,
+                                                float outTiltRad,
+                                                float tanSwayRad,
+                                                const HelmetModelFit* fit) noexcept;
+
+    // Coupled 2-link gravity-aligned, inward-clamped double pendulum for the belt tether & helmet.
+    // Driven by true world linear acceleration, yaw-turn centrifugal/tangential forces, gravity,
+    // and live right-thigh stride contact.
+    class TetherPendulum
+    {
+    public:
+        void Reset(float restOutRad) noexcept;
+        void KickReleaseImpulse() noexcept;
+        void Step(float dt,
+                  const std::array<float, 9>& anchorWorldRotation,
+                  const std::array<float, 3>& pivotWorldPos,
+                  float minOutRad,
+                  bool loaded,
+                  float thighRearward = 0.0F) noexcept;
+
+        [[nodiscard]] TetherPose Pose() const noexcept { return m_pose; }
+        [[nodiscard]] float OutTiltRad() const noexcept { return m_pose.strapOutRad; }
+        [[nodiscard]] float TanSwayRad() const noexcept { return m_pose.strapTanRad; }
+
+    private:
+        TetherPose m_pose{ .strapOutRad = 0.08726646F };
+        float m_strapOutVel{};
+        float m_strapTanVel{};
+        float m_helmOutVel{};
+        float m_helmTanVel{};
+        float m_helmTwistVel{};
+
+        std::array<float, 3> m_prevPos{};
+        std::array<float, 3> m_prevVel{};
+        std::array<float, 3> m_filteredAcc{};
+        float m_prevYaw{};
+        float m_prevYawVel{};
+        float m_filteredYawAcc{};
+        float m_prevThighRear{};
+        bool m_hasPrevPos{};
+        bool m_hasPrevVel{};
+        bool m_hasPrevYaw{};
+        bool m_hasPrevYawVel{};
+    };
+} // namespace SuitProtocol

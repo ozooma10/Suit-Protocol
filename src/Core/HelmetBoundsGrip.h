@@ -54,6 +54,12 @@ namespace SuitProtocol::Grip
         bool hasShiftedZ{};
         double hipBodyProj{};
         bool hasHipBodyProj{};
+        // Chin-collar rim hook point in R_AnimObject1 (Constellation ground) space (metres),
+        // sampled in the bottom 2.5 cm collar band at azimuth +115 deg (Candidate B chin-collar hang).
+        std::array<double, 3> collarHookPoint{};
+        std::array<double, 3> collarRimOut{ -0.42261826, 0.90630779, 0.0 };
+        double collarOuterRadius{};
+        bool hasCollarHook{};
     };
 
     struct WaistHoldPose

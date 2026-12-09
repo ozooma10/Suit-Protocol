@@ -6,6 +6,7 @@
 #include "Core/AirlockCycle.h"
 #include "Core/HairGeometryNames.h"
 #include "Core/GeometryFadeState.h"
+#include "Core/BeltTether.h"
 #include "Core/HelmetProfiles.h"
 #include "Core/HelmetModelFits.h"
 #include "Core/HelmetFitCatalog.h"
@@ -4352,6 +4353,196 @@ namespace
             CHECK(runtime.redirects.size() == 2);
             CHECK(runtime.redirects[1].plan.kind == RedirectKind::RaiseFromHand);
         }
+    }
+
+    TEST(TestBeltTetherLayoutAndCollarLock)
+    {
+        auto det3 = [](const std::array<float, 9>& r) {
+            return r[0] * (r[4] * r[8] - r[5] * r[7]) - r[1] * (r[3] * r[8] - r[5] * r[6]) +
+                   r[2] * (r[3] * r[7] - r[4] * r[6]);
+        };
+
+        // 1. Constellation baseline layout produces proper SO(3) transforms and locks chin collar inside carabiner basket.
+        const SuitHipProfile constellation{ .beltRadius = 0.183F, .upperHipRadius = 0.176F, .lowerHipRadius = 0.165F, .measured = true };
+        Grip::HelmetProfile helmet{};
+        helmet.halfWidthX = 0.122;
+        helmet.halfDepthY = 0.157;
+        helmet.collarHookPoint = { -0.041, 0.088, 0.006 };
+        helmet.collarRimOut = { -0.42261826, 0.90630779, 0.0 };
+        helmet.collarOuterRadius = 0.112;
+        helmet.hasCollarHook = true;
+
+        const auto layout = SolveBeltTetherLayout(constellation, &helmet);
+        CHECK(std::abs(det3(layout.anchorInHips.rotation) - 1.0F) < 1e-4F);
+        CHECK(std::abs(det3(layout.helmetInPivot.rotation) - 1.0F) < 1e-4F);
+        // Belt height is +34 mm above C_Hips (in C_Hips local, -X is actor +Z).
+        CHECK(std::abs(layout.anchorInHips.translation[0] - (-0.034F)) < 1e-4F);
+        // Collar hook point mapped by helmetInPivot lands right at the carabiner cradle (0.004, 0, -0.090).
+        const auto& r = layout.helmetInPivot.rotation;
+        const auto& t = layout.helmetInPivot.translation;
+        const float hx = static_cast<float>(helmet.collarHookPoint[0]);
+        const float hy = static_cast<float>(helmet.collarHookPoint[1]);
+        const float hz = static_cast<float>(helmet.collarHookPoint[2]);
+        const float cx = r[0] * hx + r[1] * hy + r[2] * hz + t[0];
+        const float cy = r[3] * hx + r[4] * hy + r[5] * hz + t[1];
+        const float cz = r[6] * hx + r[7] * hy + r[8] * hz + t[2];
+        CHECK(std::abs(cx - 0.004F) < 1e-4F && std::abs(cy) < 1e-4F && std::abs(cz - (-0.090F)) < 1e-4F);
+
+        // Even under large 5-DOF secondary swing + swivel, the collar hook stays mathematically locked
+        // to the carabiner cradle position (0.000 mm drift).
+        const TetherPose activePose{ 0.32F, -0.18F, 0.25F, 0.22F, -0.20F };
+        const auto restHips = EvaluateTetheredHelmetInHips(layout, activePose.strapOutRad, activePose.strapTanRad, nullptr);
+        const auto swingHips = EvaluateTetheredHelmetInHips(layout, activePose, nullptr);
+        auto mapPt = [](const ModelPlacement& p, float x, float y, float z) {
+            return std::array<float, 3>{
+                p.rotation[0] * x + p.rotation[1] * y + p.rotation[2] * z + p.translation[0],
+                p.rotation[3] * x + p.rotation[4] * y + p.rotation[5] * z + p.translation[1],
+                p.rotation[6] * x + p.rotation[7] * y + p.rotation[8] * z + p.translation[2],
+            };
+        };
+        const auto hRest = mapPt(restHips, hx, hy, hz);
+        const auto hSwing = mapPt(swingHips, hx, hy, hz);
+        CHECK(std::abs(hRest[0] - hSwing[0]) < 1e-4F &&
+              std::abs(hRest[1] - hSwing[1]) < 1e-4F &&
+              std::abs(hRest[2] - hSwing[2]) < 1e-4F);
+
+        // 2. Wasp-waisted armored suits (hip wider than waist) increase pivot standoff & loaded rest angle.
+        const SuitHipProfile varuun{ .beltRadius = 0.140F, .upperHipRadius = 0.167F, .lowerHipRadius = 0.160F, .measured = true };
+        const auto varuunLayout = SolveBeltTetherLayout(varuun, &helmet);
+        CHECK(varuunLayout.pivotOriginInAnchor[0] > layout.pivotOriginInAnchor[0]);
+        CHECK(varuunLayout.loadedRestOutRad > layout.loadedRestOutRad);
+        CHECK(varuunLayout.emptyRestOutRad < varuunLayout.loadedRestOutRad);
+
+        // 3. Body morph weights expand heavy/muscular suits and slim thin suits within bounded margins.
+        const auto heavySuit = ApplyBodyMorphToSuitProfile(constellation, { .thin = 0.0F, .muscular = 0.0F, .heavy = 1.0F });
+        const auto thinSuit = ApplyBodyMorphToSuitProfile(constellation, { .thin = 1.0F, .muscular = 0.0F, .heavy = 0.0F });
+        CHECK(heavySuit.beltRadius > constellation.beltRadius + 0.015F);
+        CHECK(thinSuit.beltRadius < constellation.beltRadius - 0.004F);
+    }
+
+    TEST(TestTetherPendulumInwardClampGravityAndReset)
+    {
+        TetherPendulum pendulum;
+        constexpr float kMinOut = 0.45F; // ~25.8 deg
+        pendulum.Reset(kMinOut);
+        // Upright anchor in world space: uOut = +X, uTan = +Y, uUp = +Z.
+        constexpr std::array<float, 9> kUpright{ 1, 0, 0, 0, 1, 0, 0, 0, 1 };
+
+        // Release kick swings both strap and secondary helmet hinge outward then damps smoothly back.
+        pendulum.KickReleaseImpulse();
+        float peakOut = kMinOut;
+        float peakHelmOut = 0.0F;
+        for (int i = 0; i < 240; ++i) {
+            pendulum.Step(1.0F / 60.0F, kUpright, { 0.0F, 0.0F, 1.0F }, kMinOut, true);
+            CHECK(pendulum.OutTiltRad() >= kMinOut - 1e-5F);
+            peakOut = std::max(peakOut, pendulum.OutTiltRad());
+            peakHelmOut = std::max(peakHelmOut, pendulum.Pose().helmOutRad);
+        }
+        CHECK(peakOut > kMinOut + 0.06F);
+        CHECK(peakHelmOut > 0.10F);
+        CHECK(std::abs(pendulum.OutTiltRad() - kMinOut) < 0.03F);
+
+        // Rapid yaw spinning produces outward centrifugal lift and swivel on the carabiner ring.
+        pendulum.Reset(kMinOut);
+        float spinPeakOut = kMinOut;
+        for (int i = 0; i < 45; ++i) {
+            const float yaw = static_cast<float>(i) * (4.0F / 60.0F);
+            const float c = std::cos(yaw), s = std::sin(yaw);
+            const std::array<float, 9> rot{ c, -s, 0, s, c, 0, 0, 0, 1 };
+            pendulum.Step(1.0F / 60.0F, rot, { 0.0F, 0.0F, 1.0F }, kMinOut, true);
+            spinPeakOut = std::max(spinPeakOut, pendulum.OutTiltRad() + pendulum.Pose().helmOutRad);
+        }
+        CHECK(spinPeakOut > kMinOut + 0.08F);
+
+        // Right-thigh rearward stride pushes dynamic floor outward cleanly.
+        pendulum.Reset(kMinOut);
+        for (int i = 0; i < 20; ++i) {
+            const float thigh = 0.45F * (static_cast<float>(i) / 19.0F);
+            pendulum.Step(1.0F / 60.0F, kUpright, { 0.0F, 0.0F, 1.0F }, kMinOut, true, thigh);
+        }
+        CHECK(pendulum.OutTiltRad() > kMinOut + 0.15F);
+
+        // Strong outward acceleration pushes pendulum inward -> hard clamp must hold strictly >= kMinOut.
+        pendulum.Reset(kMinOut);
+        for (int i = 0; i < 60; ++i) {
+            const float t = static_cast<float>(i) / 60.0F;
+            const float x = 4.0F * t * t; // +8 m/s^2 along +uOut drives inward (-out) inertial torque
+            pendulum.Step(1.0F / 60.0F, kUpright, { x, 0.0F, 1.0F }, kMinOut, true);
+            CHECK(pendulum.OutTiltRad() >= kMinOut - 1e-5F);
+        }
+
+        // Large position jump (load/teleport) resets pendulum cleanly without flailing.
+        pendulum.Step(1.0F / 60.0F, kUpright, { 50.0F, 0.0F, 1.0F }, kMinOut, true);
+        CHECK(std::abs(pendulum.OutTiltRad() - kMinOut) < 1e-4F);
+        CHECK(std::abs(pendulum.TanSwayRad()) < 1e-4F);
+        CHECK(std::abs(pendulum.Pose().helmOutRad) < 1e-4F);
+    }
+
+    TEST(TestHelmetProfileExtractsChinCollarHook)
+    {
+        // Synthetic Constellation-like cylinder/dome cloud with bottom collar rim at Z = 0.002 m, R = 0.09..0.11 m.
+        std::vector<std::array<float, 3>> verts;
+        for (int iz = 0; iz <= 28; ++iz) {
+            const float z = 0.002F + 0.010F * static_cast<float>(iz);
+            const float rOuter = iz <= 2 ? 0.112F : (iz <= 20 ? 0.122F : 0.105F);
+            for (int ia = 0; ia < 36; ++ia) {
+                const float a = static_cast<float>(ia) * (2.0F * 3.14159265F / 36.0F);
+                verts.push_back({ rOuter * std::cos(a), rOuter * std::sin(a), z });
+                if (iz <= 2) verts.push_back({ 0.088F * std::cos(a), 0.088F * std::sin(a), z });
+            }
+        }
+        Grip::GroundGeometryPart part{};
+        part.hasBounds = true;
+        part.boundCenter = { 0.0F, 0.0F, 0.142F };
+        part.boundHalfExtents = { 0.122F, 0.122F, 0.140F };
+        std::array<Grip::GroundGeometryPart, 1> parts{ part };
+        std::array<std::vector<std::array<float, 3>>, 1> clouds{ std::move(verts) };
+        const auto profile = Grip::MeasureHelmetProfileFromVertices(parts, clouds, nullptr);
+        CHECK(profile.has_value());
+        CHECK(profile->hasCollarHook);
+        // Hook should sit at azimuth +115 deg, radius ~0.100 m, Z ~ 0.006 m.
+        const double hookR = std::hypot(profile->collarHookPoint[0], profile->collarHookPoint[1]);
+        CHECK(hookR > 0.092 && hookR < 0.108);
+        CHECK(profile->collarHookPoint[0] < -0.030 && profile->collarHookPoint[1] > 0.080);
+        CHECK(profile->collarHookPoint[2] > 0.003 && profile->collarHookPoint[2] < 0.015);
+    }
+
+    TEST(TestShippedBeltCarabinerNifAndMeshes)
+    {
+        auto readFile = [](const std::filesystem::path& path) -> std::vector<std::uint8_t> {
+            std::ifstream in(path, std::ios::binary | std::ios::ate);
+            if (!in) return {};
+            const auto sz = in.tellg();
+            if (sz <= 0) return {};
+            std::vector<std::uint8_t> buf(static_cast<std::size_t>(sz));
+            in.seekg(0);
+            in.read(reinterpret_cast<char*>(buf.data()), sz);
+            return in ? buf : std::vector<std::uint8_t>{};
+        };
+
+        const auto distRoot = std::filesystem::path{ "dist" };
+        const auto nifBytes = readFile(distRoot / "Meshes/SuitProtocol/helmet_carabiner.nif");
+        CHECK(!nifBytes.empty());
+
+        const std::string_view nifText{ reinterpret_cast<const char*>(nifBytes.data()), nifBytes.size() };
+        CHECK(nifText.find("TetherPivot") != std::string_view::npos);
+        CHECK(nifText.find("MetalSteel02_Gray01.mat") != std::string_view::npos);
+        CHECK(nifText.find("NAMetalGoldPattern01b.mat") != std::string_view::npos);
+
+        const auto parts = Grip::ParseGroundNifGeometry(nifBytes);
+        CHECK(parts.size() == 5);
+        bool skinned = false;
+        const auto clouds = Grip::LoadGroundPartVertices(parts, [&](const std::string& rel) {
+            return readFile(distRoot / rel);
+        }, &skinned);
+        CHECK(!skinned);
+        CHECK(clouds.size() == 5);
+        std::size_t totalVerts = 0;
+        for (const auto& cloud : clouds) {
+            CHECK(cloud.size() >= 16);
+            totalVerts += cloud.size();
+        }
+        CHECK(totalVerts >= 1000 && totalVerts <= 5000);
     }
 }
 

@@ -555,6 +555,8 @@ namespace SuitProtocol::Grip
                     std::vector<float> cradleZ, backZ;
                     std::vector<float> hipProj;
                     hipProj.reserve(cloud.size());
+                    const float collarZHi = shellMin[2] + 0.025F;
+                    std::vector<std::array<float, 3>> collarPts;
 
                     for (const auto& p : cloud) {
                         if (p[2] >= tipZLo && p[2] <= tipZHi && p[1] >= tipYLo && p[1] <= tipYHi) {
@@ -578,6 +580,7 @@ namespace SuitProtocol::Grip
                             cradleZ.push_back(p[2]);
                         if (p[0] >= -0.10F && p[0] <= 0.10F && p[1] <= -0.04F)
                             backZ.push_back(p[2]);
+                        if (p[2] <= collarZHi) collarPts.push_back(p);
                         hipProj.push_back(
                             p[0] * kHelmetHipOutwardDir[0] +
                             p[1] * kHelmetHipOutwardDir[1] +
@@ -670,6 +673,57 @@ namespace SuitProtocol::Grip
 
                     profile.hipBodyProj = Percentile(hipProj, 0.005);
                     profile.hasHipBodyProj = true;
+
+                    // Extract the chin-collar rim hook point at azimuth +115 deg (Candidate B)
+                    // from the bottom 2.5 cm neck-seal band.
+                    if (collarPts.size() >= 8) {
+                        float cMinX = collarPts[0][0], cMaxX = collarPts[0][0];
+                        float cMinY = collarPts[0][1], cMaxY = collarPts[0][1];
+                        for (const auto& cp : collarPts) {
+                            cMinX = std::min(cMinX, cp[0]);
+                            cMaxX = std::max(cMaxX, cp[0]);
+                            cMinY = std::min(cMinY, cp[1]);
+                            cMaxY = std::max(cMaxY, cp[1]);
+                        }
+                        const double ccx = 0.5 * (double(cMinX) + double(cMaxX));
+                        const double ccy = 0.5 * (double(cMinY) + double(cMaxY));
+                        constexpr double kCollarAzDeg = 115.0;
+                        constexpr double kCollarAzRad = kCollarAzDeg * (std::numbers::pi / 180.0);
+                        const double ux = std::cos(kCollarAzRad);
+                        const double uy = std::sin(kCollarAzRad);
+
+                        std::vector<float> secR, secZ, allR, allZ;
+                        allR.reserve(collarPts.size());
+                        allZ.reserve(collarPts.size());
+                        for (const auto& cp : collarPts) {
+                            const double dx = double(cp[0]) - ccx;
+                            const double dy = double(cp[1]) - ccy;
+                            const double rad = std::hypot(dx, dy);
+                            allR.push_back(static_cast<float>(rad));
+                            allZ.push_back(cp[2]);
+                            if (rad > 1e-4) {
+                                const double dot = (dx * ux + dy * uy) / rad;
+                                if (dot >= 0.9396926) { // cos(20 deg)
+                                    secR.push_back(static_cast<float>(rad));
+                                    secZ.push_back(cp[2]);
+                                }
+                            }
+                        }
+                        auto& useR = secR.size() >= 4 ? secR : allR;
+                        auto& useZ = secZ.size() >= 4 ? secZ : allZ;
+                        if (!useR.empty()) {
+                            const double rInner = Percentile(useR, 0.15);
+                            const double rOuter = Percentile(useR, 0.92);
+                            const double rMid = std::clamp(0.5 * (rInner + rOuter), 0.04, 0.18);
+                            const double zHook = Percentile(useZ, 0.15) + 0.004;
+                            if (std::isfinite(rMid) && std::isfinite(zHook)) {
+                                profile.collarHookPoint = { ccx + rMid * ux, ccy + rMid * uy, zHook };
+                                profile.collarRimOut = { ux, uy, 0.0 };
+                                profile.collarOuterRadius = std::clamp(rOuter, 0.05, 0.20);
+                                profile.hasCollarHook = true;
+                            }
+                        }
+                    }
 
                     const double width = profile.rightPalmX - profile.leftPalmX;
                     if (std::isfinite(width) && width >= 0.13 && width <= 0.65) return profile;
