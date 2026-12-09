@@ -109,6 +109,33 @@ Suit Protocol intentionally defers motion in busy states. While rolling:
   - **5.0 s animation wait** before Automatic falls back to vanilla instant swap
     (always verify the real animation played, not the fallback).
 
+## Automated per-clip setup (`bat sp_*`)
+
+Instead of manually teleporting, switching modes, and equipping suits between
+takes, run `python trailer/setup_shoot.py` to install 23 live console batch
+scripts into the Starfield game root (works even while Starfield is already
+running; remove afterward with `python trailer/setup_shoot.py --remove`).
+
+Open the console (`~`), type `bat <name>`, close the console, and roll:
+
+| Command | Prepares |
+|---|---|
+| `bat sp_prep` | Session baseline: `fov 70`, disable vanity orbit, vanilla helmet hide ON, settlement suit visible, Belt clip, Companions ON, Constellation set |
+| `bat sp_01` | **Beat 1 / 8b:** Cydonia interior, Manual, Belt clip, 3P (then run `bat sp_stow` to start on hip) |
+| `bat sp_02` | **Beat 2:** Mars exterior daylight, Automatic, 3P |
+| `bat sp_03a` / `bat sp_03b` | **Beat 3a / 3b:** 1P Cydonia return (Automatic) / 1P equip (Manual, then `bat sp_stow`) |
+| `bat sp_04` | **Beat 4 (Peak):** Mars exterior at Cydonia entry, Automatic, Belt clip, 3P |
+| `bat sp_05` | **Beat 5 (Crew):** Mars exterior at Cydonia entry, Automatic (after load run `bat sp_crew` or `bat sp_crew2`) |
+| `bat sp_06` / `bat sp_06a` | **Beat 6:** The Lodge interior / New Atlantis Lodge plaza, Manual, Belt clip (run `bat sp_crew` after load for Sarah) |
+| `bat sp_07a` / `sp_07b` / `sp_07c` | **Beat 7 (Variety):** Swap in-place to Cydonia Assault / Mark I / UC Marine + Deep Recon, pre-sealed for toggle |
+| `bat sp_08a` | **Beat 8a:** The Lodge warm backdrop, Automatic, ready to open Mod Settings |
+| `bat sp_airlock` → `bat sp_airlock_in` | **Bonus Airlock:** Luna Relay cycling airlock (`LC126MoonbaseExt04`) |
+| `bat sp_10b` / `bat sp_10a` | **Beat 10 Coda:** Mod side (save `save TRAILER-10-coda` right before walking out) / Vanilla side (zero OSF calls) |
+| `bat sp_stow` / `bat sp_seal` / `bat sp_cam` / `bat sp_reset` | Helpers: instant stow, instant seal, re-lock FOV/vanity, restore defaults after shoot |
+
+After framing any starting angle, type `save TRAILER-01` (etc.) in console so
+retakes reload in one command (`load TRAILER-01`).
+
 ## Capture save set
 
 Create hard saves at these 5–6 spots before rolling so you can reload cleanly
