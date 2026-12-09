@@ -481,6 +481,26 @@ namespace SuitProtocol::Grip
                 }
             });
         }
+        void SampleHeldToStowTucked(unsigned actor, float seconds, float* const* slots, unsigned count) noexcept
+        {
+            if (seconds < 0.0F || !std::isfinite(seconds) || !slots || count < 1 || !slots[0]) return;
+            const float frame = seconds * static_cast<float>(kLibraryFps);
+            const float w = 1.0F - SmoothWeight((frame - 2.0F) / 14.0F);
+            if (w <= 0.0F) return;
+            WithBoundActor(actor, [&](const ActorBinding& b) {
+                if (b.hasWaistHoldPose) ApplyWaistHoldCarrierPose(slots[0], b.waistHoldPose, w);
+            });
+        }
+        void SampleStowToHeldTucked(unsigned actor, float seconds, float* const* slots, unsigned count) noexcept
+        {
+            if (seconds < 0.0F || !std::isfinite(seconds) || !slots || count < 1 || !slots[0]) return;
+            const float frame = seconds * static_cast<float>(kLibraryFps);
+            const float w = SmoothWeight((frame - 15.0F) / 9.0F);
+            if (w <= 0.0F) return;
+            WithBoundActor(actor, [&](const ActorBinding& b) {
+                if (b.hasWaistHoldPose) ApplyWaistHoldCarrierPose(slots[0], b.waistHoldPose, w);
+            });
+        }
         template <EquipClip Clip> void SampleEquip(unsigned actor, float seconds, float* const* slots, unsigned count) noexcept
         {
             if (seconds < 0.0F || !std::isfinite(seconds)) return;
@@ -822,7 +842,10 @@ namespace SuitProtocol::Grip
                 const bool hold = fn("OSF/SuitProtocol/Animations/helmet_hold.af", shellOnly, 1, SampleWaistHold);
                 const bool toStow = fn("OSF/SuitProtocol/Animations/helmet_held_to_stow.af", tetherArm, kTetherArmBones, SampleHeldToStow);
                 const bool fromStow = fn("OSF/SuitProtocol/Animations/helmet_stow_to_held.af", tetherArm, kTetherArmBones, SampleStowToHeld);
-                REX::INFO("[HelmetGrip] waist-hold playback Hold={} HeldToStow={} StowToHeld={}", hold, toStow, fromStow);
+                const bool toStowTucked = fn("OSF/SuitProtocol/Animations/helmet_held_to_stow_tucked.af", shellOnly, 1, SampleHeldToStowTucked);
+                const bool fromStowTucked = fn("OSF/SuitProtocol/Animations/helmet_stow_to_held_tucked.af", shellOnly, 1, SampleStowToHeldTucked);
+                REX::INFO("[HelmetGrip] waist-hold playback Hold={} HeldToStow={} StowToHeld={} Tucked=({},{})",
+                    hold, toStow, fromStow, toStowTucked, fromStowTucked);
 
                 std::array<const char*, kFirstPersonBones> fpPointers{};
                 fpPointers[0] = "L_Clavicle";
@@ -935,7 +958,7 @@ namespace SuitProtocol::Grip
                 RuntimeService::Get().QueueRequest(Request{ .target = TargetFor(false), .kind = RequestKind::Manual });
             } else if (op == "seal" || op == "hip") {
                 if (op == "hip" && !runtime->StudioHipAvailable())
-                    throw std::runtime_error("Enable Show helmet on hip in Suit Protocol settings.");
+                    throw std::runtime_error("Set Stowed helmet to Belt clip or Tucked in Suit Protocol settings.");
                 RuntimeService::Get().QueueRequest(
                     Request{ .target = TargetFor(op == "seal"), .kind = RequestKind::Manual, .instant = true });
             } else if (op == "export") result["path"] = Save(g_studio.selected, Identify(armor, !a->GetNPC()->IsFemale())).string();

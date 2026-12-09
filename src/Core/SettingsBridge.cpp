@@ -36,7 +36,7 @@ namespace SuitProtocol
         const std::array kSettings{
             Setting{ "companion.enabled", [](const Json& value, LiveSettings& settings) { return ReadBool(value, settings.companionEnabled); } },
             Setting{ "mode", [](const Json& value, LiveSettings& settings) { return ReadEnum(value, settings.mode, ParseBehaviorMode); } },
-            Setting{ "proxy.enabled", [](const Json& value, LiveSettings& settings) { return ReadBool(value, settings.helmetProxyEnabled); } }
+            Setting{ "proxy.mode", [](const Json& value, LiveSettings& settings) { return ReadEnum(value, settings.stowDisplay, ParseStowDisplayMode); } }
         };
 
         // OSF also delivers hotkey values; their bindings are handled separately.
@@ -47,6 +47,14 @@ namespace SuitProtocol
     {
         if (value == "manual") return BehaviorMode::Manual;
         if (value == "automatic") return BehaviorMode::Automatic;
+        return std::nullopt;
+    }
+
+    std::optional<StowDisplayMode> ParseStowDisplayMode(std::string_view value) noexcept
+    {
+        if (value == "clipped") return StowDisplayMode::Clipped;
+        if (value == "tucked") return StowDisplayMode::Tucked;
+        if (value == "hidden") return StowDisplayMode::Hidden;
         return std::nullopt;
     }
 

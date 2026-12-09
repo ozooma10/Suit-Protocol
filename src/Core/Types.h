@@ -20,6 +20,13 @@ namespace SuitProtocol
         Manual
     };
 
+    enum class StowDisplayMode : std::uint8_t
+    {
+        Clipped,
+        Tucked,
+        Hidden
+    };
+
     enum class Phase : std::uint8_t
     {
         Unsealed,

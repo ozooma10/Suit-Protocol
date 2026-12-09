@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "title": "Suit Protocol",
-  "description": "Animated helmet handling for you and your companion. Your real helmet stays equipped and its stats stay unchanged.",
+  "description": "Animated helmet handling for you and your companions. Your real helmet stays equipped and its stats stay unchanged.",
   "groups": {
     "General": [
       {
@@ -12,22 +12,27 @@
           "automatic": "Automatic",
           "manual": "Manual"
         },
-        "label": "Helmet control",
+        "label": "Helmet mode",
         "hint": "Automatic follows the game's helmet visibility; keep vanilla automatic helmet hiding enabled. Manual uses your toggle, and confirmed exposure still puts the helmet on."
       },
       {
         "key": "companion.enabled",
         "type": "bool",
         "default": true,
-        "label": "Animate companion",
+        "label": "Companion helmets",
         "hint": "Each active human follower with a supported helmet follows local conditions in Automatic mode and your helmet toggle in Manual mode."
       },
       {
-        "key": "proxy.enabled",
-        "type": "bool",
-        "default": true,
-        "label": "Show helmet on hip",
-        "hint": "Show the removed helmet on the hip. Turning this off removes the stowed copy immediately."
+        "key": "proxy.mode",
+        "type": "enum",
+        "default": "clipped",
+        "options": {
+          "clipped": "Belt clip",
+          "tucked": "Tucked",
+          "hidden": "Hidden"
+        },
+        "label": "Stowed helmet",
+        "hint": "How the removed helmet is carried at the hip: clipped to a belt carabiner with physics, tucked against the hip, or hidden."
       }
     ]
   },

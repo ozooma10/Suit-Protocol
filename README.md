@@ -23,9 +23,9 @@ SDK provenance is recorded in `sdk-lock.json`.
 
 OSF Settings > Suit Protocol has five controls under **General**:
 
-- **Helmet control:** Automatic (default) or Manual.
-- **Animate companion:** include all eligible active followers in Automatic or Manual mode.
-- **Show helmet on hip:** show the removed helmet at the hip.
+- **Helmet mode:** Automatic (default) or Manual.
+- **Companion helmets:** include all eligible active followers in Automatic or Manual mode.
+- **Stowed helmet:** Belt clip (default, belt carabiner with physics), Tucked (classic tucked hip placement), or Hidden.
 - **Toggle helmet:** an optional player override, unbound by default.
 - **Carry helmet:** an optional player carry toggle, unbound by default.
 
@@ -90,7 +90,7 @@ preference, including across save/load.
   while walking, idling, or talking until you press it again, draw a weapon, or
   seal up.
 
-With **Animate companion** enabled, Automatic mode animates **each active human
+With **Companion helmets** enabled, Automatic mode animates **each active human
 follower wearing a supported helmet**. This includes companions and crew recruited
 through The Gang's All Here and other mods that use Starfield's active follower
 roster. Crew assigned only to a ship or outpost keep their normal outfits. Each follower
@@ -141,7 +141,7 @@ unmatched helmets also apply in first person.
    The same applies while Starfield is not drawing a spacesuit on you: none is equipped,
    or **Hide spacesuit in settlements** has swapped it for your outfit. Starfield hides the
    helmet too, so the player's helmet is not carried or stowed until the suit is visible again.
-2. In OSF Settings, choose **Suit Protocol**, set **Helmet control** to **Manual**,
+2. In OSF Settings, choose **Suit Protocol**, set **Helmet mode** to **Manual**,
    and bind **Toggle helmet**. Both hotkeys start unbound.
 3. Equip the vanilla Constellation helmet in a breathable area, holster your weapon,
    and use third person. Disable vanilla automatic helmet hiding for this test.
@@ -151,7 +151,7 @@ unmatched helmets also apply in first person.
    to the hip), interrupted by combat/weapon draw/furniture, or sealed directly
    from the hand.
 
-With **Animate companion** enabled, each active human follower follows **Toggle
+With **Companion helmets** enabled, each active human follower follows **Toggle
 helmet** with their own supported helmet. They normally start 0.35–0.9 seconds
 after you. Toggling again reverses or cancels their first action. Each actor
 must be safe to remove their helmet. **Carry helmet** is a player toggle.

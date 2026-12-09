@@ -26,8 +26,9 @@ helmet too and Suit Protocol waits.
 
 ## Try the Cydonia doorway
 
-Under **OSF Settings → Suit Protocol → General**, set **Helmet control** to
-**Automatic** and enable **Animate companion** and **Show helmet on hip**.
+Under **OSF Settings → Suit Protocol → General**, set **Helmet mode** to
+**Automatic**, enable **Companion helmets**, and set **Stowed helmet** to
+**Belt clip** (or **Tucked** / **Hidden**).
 These are the defaults for a fresh install. Enable Starfield's option to hide
 your helmet in breathable areas. Bring a human companion wearing a standalone
 helmet and holster your weapon.
@@ -40,9 +41,9 @@ keep the helmet on until they can play the removal motion.
 
 ## Manual controls and first-person animations
 
-For direct control, set **Helmet control** to **Manual** and bind **Toggle
+For direct control, set **Helmet mode** to **Manual** and bind **Toggle
 helmet**. Toggle in breathable air to remove or put on your helmet. With
-**Animate companion** enabled, each active human follower follows your toggle
+**Companion helmets** enabled, each active human follower follows your toggle
 after a short, variable delay when their own conditions permit it (in Automatic
 mode, your manual toggle override also mirrors to followers). **Carry helmet**
 toggles holding your stowed helmet under your arm while walking, idling, or

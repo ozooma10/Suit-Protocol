@@ -48,6 +48,7 @@ namespace SuitProtocol
         constexpr char kFirstPersonRemoveSound[] = "Sound/OSF/SuitProtocol/helmet_unequip_foley_1p.wav";
         constexpr char kHellerEquipSound[] = "event:QSTMQ10106HellerPutOnHelmetOneshot";
         constexpr char kStowFoleySound[] = "Sound/OSF/SuitProtocol/helmet_stow_foley.wav";
+        constexpr char kStowFoleyTuckedSound[] = "Sound/OSF/SuitProtocol/helmet_stow_foley_tucked.wav";
 
         bool IsLoweringNode(std::string_view node) noexcept
         {
@@ -55,14 +56,20 @@ namespace SuitProtocol
                 node == HelmetScenes::UnsealHold ||
                 node == HelmetScenes::UnsealConstellation ||
                 node == HelmetScenes::UnsealHoldConstellation ||
-                node == HelmetScenes::AbortToStowed;
+                node == HelmetScenes::AbortToStowed ||
+                node == HelmetScenes::UnsealTucked ||
+                node == HelmetScenes::UnsealHoldTucked ||
+                node == HelmetScenes::AbortToStowedTucked;
         }
 
         bool IsPickupNode(std::string_view node) noexcept
         {
             return node == HelmetScenes::Seal ||
                 node == HelmetScenes::SealHeller ||
-                node == HelmetScenes::Hold;
+                node == HelmetScenes::Hold ||
+                node == HelmetScenes::SealTucked ||
+                node == HelmetScenes::SealHellerTucked ||
+                node == HelmetScenes::HoldTucked;
         }
 
         bool IsHellerNode(std::string_view node) noexcept
@@ -432,14 +439,29 @@ namespace SuitProtocol
     void StarfieldRuntime::ApplySettings(const LiveSettings& live)
     {
         m_policyCadence.Invalidate();
-        const bool proxyWas = m_settings.helmetProxyEnabled;
+        const auto stowWas = m_settings.stowDisplay;
         static_cast<LiveSettings&>(m_settings) = live;
-        if (proxyWas && !m_settings.helmetProxyEnabled) {
+        if (stowWas == m_settings.stowDisplay) return;
+        if (!m_settings.ShowStowedHelmet()) {
             // m_stowedHelmetDesired is kept so re-enabling restores the stow
-            // without a reconcile; EnsureProxy refuses while the flag is off.
+            // without a reconcile; EnsureProxy refuses while Hidden is selected.
             DestroyProxy();
             ForgetProxyFailures();
             m_stowedRetryFrames = 0;
+            return;
+        }
+        m_stowedRetryFrames = 0;
+        if (!m_settings.UseBeltClip()) {
+            DestroyTether();
+            CancelStowHandoff();
+        } else {
+            m_tetherSuitDirty = true;
+            m_tetherAnchorDirty = true;
+            m_tetherHasTick = false;
+        }
+        if (m_proxy && m_proxyLocation == ProxyLocation::Stow && !IsLoading()) {
+            ApplyProxyTransform(ResolveProfile(m_proxyHelmetForm).stow);
+            (void)RefreshProxyVisual();
         }
     }
 
@@ -824,7 +846,9 @@ namespace SuitProtocol
                     m_firstPersonRedirectAudio = false;
                     PlayFirstPersonAudio(kFirstPersonRemoveSound);
                 } else if (cue == "suitprotocol.audio.1p_stow") {
-                    if (std::exchange(m_firstPersonRedirectAudio, false)) PlayFirstPersonAudio(kStowFoleySound);
+                    if (std::exchange(m_firstPersonRedirectAudio, false)) {
+                        PlayFirstPersonAudio(m_settings.UseBeltClip() ? kStowFoleySound : kStowFoleyTuckedSound);
+                    }
                 } else if (cue == "suitprotocol.helmet.fade_in") BeginFirstPersonFade(true);
                 else if (cue == "suitprotocol.helmet.fade_out") BeginFirstPersonFade(false);
                 else if (cue == "suitprotocol.transition.commit") {
@@ -896,7 +920,7 @@ namespace SuitProtocol
             const auto actor = ActorFormID();
             const auto now = Util::NowSeconds();
             const auto choice = m_variation.ChooseEquip(actor, now);
-            const auto* scene = HelmetScenes::Equip(choice, request.fromHelmetHold);
+            const auto* scene = HelmetScenes::Equip(choice, request.fromHelmetHold, UseBeltClipRoutes());
             const auto handle = StartActorScene(scene);
             if (handle) {
                 try {
@@ -908,7 +932,7 @@ namespace SuitProtocol
             }
             return handle;
         }
-        return StartActorScene(HelmetScenes::Remove(request.kind == RequestKind::Manual));
+        return StartActorScene(HelmetScenes::Remove(request.kind == RequestKind::Manual, UseBeltClipRoutes()));
     }
 
     std::int32_t StarfieldRuntime::StartHelmetHold()
@@ -919,7 +943,7 @@ namespace SuitProtocol
             return 0;
         }
         Grip::Select(GetActor(), helmet, false, ResolveEquippedModelFit(), ResolveBeltTetherReachDelta());
-        return StartActorScene(HelmetScenes::Hold);
+        return StartActorScene(HelmetScenes::HoldRoute(UseBeltClipRoutes()));
     }
 
     bool StarfieldRuntime::AdvanceHelmetHold(std::int32_t handle)
@@ -972,6 +996,8 @@ namespace SuitProtocol
         const float currentFrame = std::max(0.0F, pb.time * 30.0F);
         const float progress = pb.duration > 0.0F ? std::clamp(pb.time / pb.duration, 0.0F, 1.0F) : 0.0F;
 
+        const bool beltClip = UseBeltClipRoutes();
+        const char* stowFoley = beltClip ? kStowFoleySound : kStowFoleyTuckedSound;
         const char* targetNode = nullptr;
         float targetFrame = 0.0F;
         float blendIn = 0.24F;
@@ -993,17 +1019,17 @@ namespace SuitProtocol
                 armFirstPersonStowAudio = true;
                 recoverFirstPersonFade = true;
             } else if (IsPickupNode(m_activeNodeId)) {
-                targetNode = HelmetScenes::AbortToStowedStow;
+                targetNode = HelmetScenes::AbortStow(beltClip);
                 targetFrame = 0.0F;
                 blendIn = 0.20F;
                 speed = progress < 0.35F ? 1.25F : 1.15F;
             } else if (currentFrame <= 30.0F) {
-                targetNode = HelmetScenes::AbortToStowedStow;
+                targetNode = HelmetScenes::AbortStow(beltClip);
                 targetFrame = 0.0F;
                 blendIn = 0.26F;
                 speed = 1.15F;
             } else {
-                targetNode = HelmetScenes::AbortToStowed;
+                targetNode = HelmetScenes::Abort(beltClip);
                 if (IsHellerNode(m_activeNodeId)) {
                     const float u = std::clamp((currentFrame - 12.0F) / (73.0F - 12.0F), 0.0F, 1.0F);
                     targetFrame = std::clamp(122.0F - u * (122.0F - 65.0F), 65.0F, 118.0F);
@@ -1022,7 +1048,7 @@ namespace SuitProtocol
                 blendIn = 0.20F;
                 speed = currentFrame < 105.0F ? 1.15F : 1.0F;
             } else {
-                targetNode = HelmetScenes::Remove(plan.request.kind == RequestKind::Manual);
+                targetNode = HelmetScenes::Remove(plan.request.kind == RequestKind::Manual, beltClip);
                 const float handsUpCutoff = IsHellerNode(m_activeNodeId) ? 105.0F : 115.0F;
                 if (currentFrame < handsUpCutoff) {
                     targetFrame = 42.0F;
@@ -1049,24 +1075,24 @@ namespace SuitProtocol
                     const float remSec = (53.0F - targetFrame) / (30.0F * speed);
                     if (remSec >= 1.35F) manualAudio = kFirstPersonEquipSound;
                     else if (remSec >= 0.80F) manualAudio = kHellerEquipSound;
-                    else manualAudio = kStowFoleySound;
+                    else manualAudio = stowFoley;
                 }
             } else {
                 const double now = Util::NowSeconds();
                 if (IsLoweringNode(m_activeNodeId) && currentFrame < 110.0F) {
                     const HelmetEquip choice = HelmetEquip::Lin;
-                    targetNode = HelmetScenes::Equip(choice, true);
+                    targetNode = HelmetScenes::Equip(choice, true, beltClip);
                     targetFrame = std::clamp(134.0F - currentFrame, 12.0F, 56.0F);
                     blendIn = 0.26F;
                     speed = plan.urgent ? 1.25F : 1.15F;
                     commitVariationChoice = choice;
                     commitVariationNow = now;
                     if (targetFrame > 15.0F) {
-                        manualAudio = targetFrame <= 42.0F ? kHellerEquipSound : kStowFoleySound;
+                        manualAudio = targetFrame <= 42.0F ? kHellerEquipSound : stowFoley;
                     }
                 } else {
                     const HelmetEquip choice = m_variation.ChooseEquip(ActorFormID(), now);
-                    targetNode = HelmetScenes::Equip(choice, true);
+                    targetNode = HelmetScenes::Equip(choice, true, beltClip);
                     targetFrame = 12.0F;
                     blendIn = 0.24F;
                     speed = plan.urgent ? 1.25F : 1.10F;
@@ -1088,7 +1114,7 @@ namespace SuitProtocol
                 // If triggered in the single frame between stow.handoff (F16) and osf.prop.destroy (F17),
                 // the hand prop is still alive; re-entering held_to_head at F0 reuses it and hides the hip proxy.
                 const bool handPropAlive = FindSceneProp(ResolveActorRoot()) != nullptr;
-                targetNode = HelmetScenes::Equip(choice, handPropAlive);
+                targetNode = HelmetScenes::Equip(choice, handPropAlive, beltClip);
                 targetFrame = 0.0F;
                 blendIn = 0.18F;
                 speed = plan.urgent ? 1.25F : 1.20F;

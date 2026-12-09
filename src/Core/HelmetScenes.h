@@ -18,19 +18,45 @@ namespace SuitProtocol::HelmetScenes
 
     inline constexpr char UnsealConstellation[] = "suitprotocol.route.helmet.head_to_stowed.constellation";
     inline constexpr char UnsealHoldConstellation[] = "suitprotocol.route.helmet.head_to_held.constellation";
+
+    inline constexpr char SealTucked[] = "suitprotocol.route.helmet.stowed_to_head.tucked";
+    inline constexpr char UnsealTucked[] = "suitprotocol.route.helmet.head_to_stowed.tucked";
+    inline constexpr char UnsealHoldTucked[] = "suitprotocol.route.helmet.head_to_held.tucked";
+    inline constexpr char AbortToStowedTucked[] = "suitprotocol.route.helmet.abort_to_stowed.tucked";
+    inline constexpr char AbortToStowedTuckedStow[] = "suitprotocol.route.helmet.abort_to_stowed.tucked/segment-2";
+    inline constexpr char HoldTucked[] = "suitprotocol.route.helmet.hold.tucked";
+    inline constexpr char SealHellerTucked[] = "suitprotocol.route.helmet.stowed_to_head.heller.tucked";
+
     inline constexpr char Equip1P[] = "suitprotocol.helmet_1p_equip";
     inline constexpr char Remove1P[] = "suitprotocol.helmet_1p_remove";
 
     inline constexpr std::array All{ Seal, SealFromHold, Unseal, UnsealHold, AbortToStowed, Hold,
-        SealHeller, SealFromHoldHeller, UnsealConstellation, UnsealHoldConstellation, Equip1P, Remove1P };
+        SealHeller, SealFromHoldHeller, UnsealConstellation, UnsealHoldConstellation,
+        SealTucked, UnsealTucked, UnsealHoldTucked, AbortToStowedTucked, HoldTucked, SealHellerTucked,
+        Equip1P, Remove1P };
 
-    inline const char* Equip(HelmetEquip style, bool fromHold)
+    inline const char* Equip(HelmetEquip style, bool fromHold, bool beltClip = true)
     {
-        if (style == HelmetEquip::Heller) return fromHold ? SealFromHoldHeller : SealHeller;
-        return fromHold ? SealFromHold : Seal;
+        if (style == HelmetEquip::Heller) {
+            return fromHold ? SealFromHoldHeller : (beltClip ? SealHeller : SealHellerTucked);
+        }
+        return fromHold ? SealFromHold : (beltClip ? Seal : SealTucked);
     }
-    inline const char* Remove(bool manual)
+    inline const char* Remove(bool manual, bool beltClip = true)
     {
-        return manual ? UnsealHold : Unseal;
+        if (manual) return beltClip ? UnsealHold : UnsealHoldTucked;
+        return beltClip ? Unseal : UnsealTucked;
+    }
+    inline const char* Abort(bool beltClip = true)
+    {
+        return beltClip ? AbortToStowed : AbortToStowedTucked;
+    }
+    inline const char* AbortStow(bool beltClip = true)
+    {
+        return beltClip ? AbortToStowedStow : AbortToStowedTuckedStow;
+    }
+    inline const char* HoldRoute(bool beltClip = true)
+    {
+        return beltClip ? Hold : HoldTucked;
     }
 }

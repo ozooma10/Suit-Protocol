@@ -1122,7 +1122,8 @@ namespace
             const auto id = scene["id"].get<std::string>();
             const bool hold = id.starts_with(HelmetScenes::Hold);
             const bool remove = id.starts_with("suitprotocol.route.helmet.head_to_") ||
-                id == HelmetScenes::Remove1P || id == HelmetScenes::AbortToStowed;
+                id == HelmetScenes::Remove1P || id == HelmetScenes::AbortToStowed ||
+                id == HelmetScenes::AbortToStowedTucked;
             auto [runtime, protocol] = Rig{ remove ? TargetState::Sealed : TargetState::Unsealed };
             if (hold) CHECK(protocol.ToggleHelmetHold());
             else {
@@ -1237,9 +1238,16 @@ namespace
                 }
             }
         }
-        CHECK(maskedHoldCount == 5);
+        CHECK(maskedHoldCount == 8);
         CHECK(HelmetScenes::Remove(true) == HelmetScenes::UnsealHold);
         CHECK(HelmetScenes::Remove(false) == HelmetScenes::Unseal);
+        CHECK(HelmetScenes::Remove(true, false) == HelmetScenes::UnsealHoldTucked);
+        CHECK(HelmetScenes::Remove(false, false) == HelmetScenes::UnsealTucked);
+        CHECK(HelmetScenes::Equip(HelmetEquip::Lin, false, false) == HelmetScenes::SealTucked);
+        CHECK(HelmetScenes::Equip(HelmetEquip::Heller, false, false) == HelmetScenes::SealHellerTucked);
+        CHECK(HelmetScenes::Abort(false) == HelmetScenes::AbortToStowedTucked);
+        CHECK(HelmetScenes::AbortStow(false) == HelmetScenes::AbortToStowedTuckedStow);
+        CHECK(HelmetScenes::HoldRoute(false) == HelmetScenes::HoldTucked);
 
         constexpr auto kHeadToHeldClip =
             "OSF/SuitProtocol/Animations/helmet_head_to_held.af";
@@ -1247,6 +1255,10 @@ namespace
             "OSF/SuitProtocol/Animations/helmet_held_to_stow.af";
         constexpr auto kStowToHeldClip =
             "OSF/SuitProtocol/Animations/helmet_stow_to_held.af";
+        constexpr auto kHeldToStowTuckedClip =
+            "OSF/SuitProtocol/Animations/helmet_held_to_stow_tucked.af";
+        constexpr auto kStowToHeldTuckedClip =
+            "OSF/SuitProtocol/Animations/helmet_stow_to_held_tucked.af";
         constexpr auto kHeldToHeadClip =
             "OSF/SuitProtocol/Animations/helmet_held_to_head.af";
         constexpr auto kHeldLoopClip =
@@ -1261,6 +1273,11 @@ namespace
             { HelmetScenes::UnsealConstellation, { kHeadToHeldClip, kHeldLoopClip, kHeldToStowClip } },
             { HelmetScenes::UnsealHoldConstellation, { kHeadToHeldClip, kHeldLoopClip, kHeldToStowClip } },
             { HelmetScenes::Hold, { kStowToHeldClip, kHeldLoopClip, kHeldToStowClip } },
+            { HelmetScenes::SealTucked, { kStowToHeldTuckedClip, kHeldToHeadClip } },
+            { HelmetScenes::UnsealTucked, { kHeadToHeldClip, kHeldLoopClip, kHeldToStowTuckedClip } },
+            { HelmetScenes::UnsealHoldTucked, { kHeadToHeldClip, kHeldLoopClip, kHeldToStowTuckedClip } },
+            { HelmetScenes::AbortToStowedTucked, { kHeadToHeldClip, kHeldToStowTuckedClip } },
+            { HelmetScenes::HoldTucked, { kStowToHeldTuckedClip, kHeldLoopClip, kHeldToStowTuckedClip } },
         };
         for (const auto& [id, clips] : layouts) {
             const auto& stages = FindScene(id).at("stages");
@@ -1347,6 +1364,18 @@ namespace
         CHECK(HasCue(hold["stages"][1], "suitprotocol.hold.enter", 0));
         CHECK(HasCue(hold["stages"][2], "suitprotocol.hold.exit", 0));
         CHECK(HasCue(hold["stages"][2], "suitprotocol.stow.handoff", 16));
+
+        const auto& sealTucked = FindScene(HelmetScenes::SealTucked);
+        CHECK(sealTucked["stages"][0]["clips"][0]["mask"] == "rightArm");
+        CHECK(sealTucked["stages"][0]["action"][0]["atFrame"] == 15);
+        CHECK(HasCue(sealTucked["stages"][0], "suitprotocol.stow.suspend", 15));
+        CHECK(!HasCue(sealTucked["stages"][0], "suitprotocol.tether.unclip", 23));
+        CHECK(sealTucked["stages"][0]["sound"][0]["spec"] == "Sound/OSF/SuitProtocol/helmet_unstow_foley_tucked.wav");
+        const auto& unsealTucked = FindScene(HelmetScenes::UnsealTucked);
+        CHECK(unsealTucked["stages"][2]["clips"][0]["mask"] == "rightArm");
+        CHECK(HasCue(unsealTucked["stages"][2], "suitprotocol.stow.handoff", 16));
+        CHECK(unsealTucked["stages"][2]["action"][1]["atFrame"] == 17);
+        CHECK(unsealTucked["stages"][2]["sound"][0]["spec"] == "Sound/OSF/SuitProtocol/helmet_stow_foley_tucked.wav");
 
         const auto& equip1p = FindScene(HelmetScenes::Equip1P);
         CHECK(equip1p["roles"] == nlohmann::json::array({
@@ -1487,7 +1516,7 @@ namespace
                         if (cue.at("atFrame") != frame) continue;
                         const auto id = cue.at("id").get<std::string>();
                         if (id == (removing ? "suitprotocol.helmet.hide_head" : "suitprotocol.helmet.show_head")) {
-                            CHECK(frame == (removing ? 63 : scene["id"].get<std::string>().ends_with(".heller") ? 73 : 71));
+                            CHECK(frame == (removing ? 63 : sceneId.find(".heller") != std::string::npos ? 73 : 71));
                             ++headSwaps;
                         }
                         if (id == (removing ? "suitprotocol.helmet.hide_head" : "suitprotocol.helmet.show_head")) {
@@ -1518,7 +1547,7 @@ namespace
                 std::vector<std::string>{ "hair:fade:out:now", "hair:fade:in" } :
                 std::vector<std::string>{ "hair:fade:out", "hair:fade:in" }));
         }
-        CHECK(contactScenes == 9);
+        CHECK(contactScenes == 14);
     }
 
     TEST(TestHairCleanupPaths)
@@ -1808,17 +1837,20 @@ namespace
                     const bool unseal = spec == "Sound/OSF/SuitProtocol/helmet_unequip_foley.wav";
                     const bool unstow = spec == "Sound/OSF/SuitProtocol/helmet_unstow_foley.wav";
                     const bool stow = spec == "Sound/OSF/SuitProtocol/helmet_stow_foley.wav";
-                    CHECK(seal || unseal || unstow || stow);
+                    const bool unstowTucked = spec == "Sound/OSF/SuitProtocol/helmet_unstow_foley_tucked.wav";
+                    const bool stowTucked = spec == "Sound/OSF/SuitProtocol/helmet_stow_foley_tucked.wav";
+                    CHECK(seal || unseal || unstow || stow || unstowTucked || stowTucked);
                     sealSoundCount += seal ? 1 : 0;
                     linSoundCount += lin ? 1 : 0;
                     hellerSoundCount += heller ? 1 : 0;
                     unsealSoundCount += unseal ? 1 : 0;
                     CHECK(sound.at("emitter") == "role");
                     if (!seal) CHECK(std::filesystem::is_regular_file(root / "dist" / spec));
-                    if (unstow || stow) {
-                        CHECK(clip.at("file") == (unstow ?
-                            "OSF/SuitProtocol/Animations/helmet_stow_to_held.af" :
-                            "OSF/SuitProtocol/Animations/helmet_held_to_stow.af"));
+                    if (unstow || stow || unstowTucked || stowTucked) {
+                        CHECK(clip.at("file") == (unstow ? "OSF/SuitProtocol/Animations/helmet_stow_to_held.af"
+                            : stow ? "OSF/SuitProtocol/Animations/helmet_held_to_stow.af"
+                            : unstowTucked ? "OSF/SuitProtocol/Animations/helmet_stow_to_held_tucked.af"
+                            : "OSF/SuitProtocol/Animations/helmet_held_to_stow_tucked.af"));
                         CHECK(sound.at("atFrame") == 0);
                         continue; // The WAV's internal contact follows the hip handoff cue.
                     }
@@ -1847,11 +1879,11 @@ namespace
                 }
             }
         }
-        CHECK(destroyCount == 12);
-        CHECK(sealSoundCount == 4);
-        CHECK(linSoundCount == 2);
-        CHECK(hellerSoundCount == 2);
-        CHECK(unsealSoundCount == 4);
+        CHECK(destroyCount == 18);
+        CHECK(sealSoundCount == 6);
+        CHECK(linSoundCount == 3);
+        CHECK(hellerSoundCount == 3);
+        CHECK(unsealSoundCount == 6);
 
         // On the composed automatic unseal, the action lane must create the OSF
         // prop at the exact mark where the cue lane hides the equipped helmet.
@@ -2032,7 +2064,7 @@ namespace
         LiveSettings applied;
         applied.mode = BehaviorMode::Manual;
         applied.companionEnabled = false;
-        applied.helmetProxyEnabled = false;
+        applied.stowDisplay = StowDisplayMode::Hidden;
         CHECK(!(applied == LiveSettings{}));
 
         std::vector<std::string> schemaKeys;
@@ -2071,7 +2103,7 @@ namespace
         const std::vector<std::string> expectedKeys{
             "mode",
             "companion.enabled",
-            "proxy.enabled"
+            "proxy.mode"
         };
         CHECK(schemaKeys.size() == expectedKeys.size());
         for (const auto& key : expectedKeys) {
@@ -2120,29 +2152,47 @@ namespace
         CHECK(builtIn.unsealSettleSeconds == 0.6);
         CHECK(builtIn.sealSettleSeconds == 0.15);
         expect("companion.enabled", true);
-        expect("proxy.enabled", true);
-        // Both modes stay selectable.
+        expect("proxy.mode", "clipped");
+        // Both modes and all three stowed-helmet modes stay selectable with expected labels.
         bool sawMode = false;
+        bool sawCompanion = false;
+        bool sawProxyMode = false;
         for (const auto wrapped : SchemaControls()) {
             const auto& item = wrapped.get();
-            if (item.value("key", "") != "mode") {
-                continue;
+            const auto key = item.value("key", "");
+            if (key == "mode") {
+                sawMode = true;
+                CHECK(item.at("label") == "Helmet mode");
+                const auto& options = item.at("options");
+                CHECK(options.size() == 2);
+                CHECK(options.at("automatic") == "Automatic");
+                CHECK(options.at("manual") == "Manual");
+                CHECK(ParseBehaviorMode("automatic") == BehaviorMode::Automatic);
+                CHECK(ParseBehaviorMode("manual") == BehaviorMode::Manual);
+            } else if (key == "companion.enabled") {
+                sawCompanion = true;
+                CHECK(item.at("label") == "Companion helmets");
+            } else if (key == "proxy.mode") {
+                sawProxyMode = true;
+                CHECK(item.at("label") == "Stowed helmet");
+                const auto& options = item.at("options");
+                CHECK(options.size() == 3);
+                CHECK(options.at("clipped") == "Belt clip");
+                CHECK(options.at("tucked") == "Tucked");
+                CHECK(options.at("hidden") == "Hidden");
+                CHECK(ParseStowDisplayMode("clipped") == StowDisplayMode::Clipped);
+                CHECK(ParseStowDisplayMode("tucked") == StowDisplayMode::Tucked);
+                CHECK(ParseStowDisplayMode("hidden") == StowDisplayMode::Hidden);
             }
-            sawMode = true;
-            const auto& options = item.at("options");
-            CHECK(options.size() == 2);
-            CHECK(options.at("automatic") == "Automatic");
-            CHECK(options.at("manual") == "Manual");
-            CHECK(ParseBehaviorMode("automatic") == BehaviorMode::Automatic);
-            CHECK(ParseBehaviorMode("manual") == BehaviorMode::Manual);
-
         }
-        CHECK(sawMode);
+        CHECK(sawMode && sawCompanion && sawProxyMode);
     }
 
     TEST(TestUISettingValueParsing)
     {
         LiveSettings settings;
+        CHECK(settings.ShowStowedHelmet());
+        CHECK(settings.UseBeltClip());
         CHECK(ApplySetting("mode", "manual", settings) == SettingApply::Applied);
         CHECK(settings.mode == BehaviorMode::Manual);
         CHECK(ApplySetting("mode", "follow_game", settings) == SettingApply::BadValue);
@@ -2151,11 +2201,21 @@ namespace
         CHECK(ApplySetting("mode", "automatic", settings) == SettingApply::Applied);
         CHECK(settings.mode == BehaviorMode::Automatic);
 
-        CHECK(ApplySetting("proxy.enabled", false, settings) == SettingApply::Applied);
-        CHECK(!settings.helmetProxyEnabled);
-        CHECK(ApplySetting("proxy.enabled", "yes", settings) == SettingApply::BadValue);
-        CHECK(!settings.helmetProxyEnabled);
-        CHECK(ApplySetting("proxy.enabled", true, settings) == SettingApply::Applied);
+        CHECK(ApplySetting("proxy.mode", "tucked", settings) == SettingApply::Applied);
+        CHECK(settings.stowDisplay == StowDisplayMode::Tucked);
+        CHECK(settings.ShowStowedHelmet());
+        CHECK(!settings.UseBeltClip());
+        CHECK(ApplySetting("proxy.mode", "hidden", settings) == SettingApply::Applied);
+        CHECK(settings.stowDisplay == StowDisplayMode::Hidden);
+        CHECK(!settings.ShowStowedHelmet());
+        CHECK(!settings.UseBeltClip());
+        CHECK(ApplySetting("proxy.mode", "yes", settings) == SettingApply::BadValue);
+        CHECK(ApplySetting("proxy.mode", false, settings) == SettingApply::BadValue);
+        CHECK(settings.stowDisplay == StowDisplayMode::Hidden);
+        CHECK(ApplySetting("proxy.mode", "clipped", settings) == SettingApply::Applied);
+        CHECK(settings.stowDisplay == StowDisplayMode::Clipped);
+        CHECK(settings.ShowStowedHelmet());
+        CHECK(settings.UseBeltClip());
         CHECK(ApplySetting("companion.enabled", false, settings) == SettingApply::Applied);
         CHECK(!settings.companionEnabled);
         CHECK(ApplySetting("companion.enabled", 1, settings) == SettingApply::BadValue);

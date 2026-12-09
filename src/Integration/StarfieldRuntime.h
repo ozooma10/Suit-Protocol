@@ -130,7 +130,7 @@ namespace SuitProtocol
         // A standalone helmet whose ground model can be carried, fitted or not.
         // The player and companions animate any such helmet; an unfitted one gets no model correction.
         bool EquippedHelmetCarriable() const;
-        bool StudioHipAvailable() const { return m_settings.helmetProxyEnabled; }
+        bool StudioHipAvailable() const { return m_settings.ShowStowedHelmet(); }
         const HelmetModelFit* StudioCurrentFit() const { return ResolveEquippedModelFit(); }
         void RefreshStudioAlignment();
 
@@ -231,6 +231,7 @@ namespace SuitProtocol
         void CancelPickupBlend();
         void ResetStowRetry(std::uint32_t form) { m_stowedRetryHelmetForm = form; m_stowedRetryFrames = 0; }
         bool UseBeltTetherFor(std::uint32_t helmetForm) const;
+        bool UseBeltClipRoutes() const;
         std::array<float, 3> ResolveBeltTetherReachDelta();
         void RefreshTetherLayout(bool force = false);
         bool EnsureTether(bool loading = false);

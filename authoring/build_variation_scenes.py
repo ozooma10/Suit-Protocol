@@ -1,4 +1,4 @@
-"""Regenerate the two Heller equip scenes from the five accepted base scenes."""
+"""Regenerate the Heller, Constellation, and classic Tucked routes from the base scenes."""
 import argparse
 import copy
 import json
@@ -23,6 +23,16 @@ REMOVAL_SOUND = (0, 'Sound/OSF/SuitProtocol/helmet_unequip_foley.wav')
 HANDLING_SOUNDS = {
     'helmet_stow_to_held.af': 'Sound/OSF/SuitProtocol/helmet_unstow_foley.wav',
     'helmet_held_to_stow.af': 'Sound/OSF/SuitProtocol/helmet_stow_foley.wav',
+}
+TUCKED_CLIPS = {
+    'helmet_stow_to_held.af': (
+        FILES + 'helmet_stow_to_held_tucked.af',
+        'Sound/OSF/SuitProtocol/helmet_unstow_foley_tucked.wav',
+    ),
+    'helmet_held_to_stow.af': (
+        FILES + 'helmet_held_to_stow_tucked.af',
+        'Sound/OSF/SuitProtocol/helmet_stow_foley_tucked.wav',
+    ),
 }
 
 
@@ -86,7 +96,8 @@ def build(document):
         equip_sound(stage, 'heller')
         return scene
 
-    scenes += [heller(base['stowed_to_head']),heller(base['held_to_head'])]
+    heller_stowed = heller(base['stowed_to_head'])
+    scenes += [heller_stowed, heller(base['held_to_head'])]
     for name in ('head_to_stowed', 'head_to_held'):
         scene = copy.deepcopy(base[name])
         scene['id'] += '.constellation'
@@ -96,6 +107,41 @@ def build(document):
             raise ValueError('Removal contact must be the first clip')
         # Retain the published scene IDs. All removals sample the same clip.
         scenes.append(scene)
+
+    def tucked(scene):
+        scene = copy.deepcopy(scene)
+        scene['id'] += '.tucked'
+        scene['name'] += ' - Tucked'
+        for stage in scene['stages']:
+            clip = stage['clips'][0]
+            filename = clip['file'].rsplit('/', 1)[-1]
+            if filename not in TUCKED_CLIPS:
+                continue
+            new_clip, new_sound = TUCKED_CLIPS[filename]
+            clip['file'] = new_clip
+            clip['mask'] = 'rightArm'
+            stage['sound'] = [{'atFrame': 0, 'spec': new_sound, 'role': 'player', 'emitter': 'role'}]
+            if filename == 'helmet_stow_to_held.af':
+                for action in stage.get('action', []):
+                    if action.get('type') == 'osf.prop.attach':
+                        action['atFrame'] = 15
+                stage['cue'] = [
+                    {**cue, 'atFrame': 15}
+                    for cue in stage.get('cue', [])
+                    if cue.get('id') != 'suitprotocol.tether.unclip'
+                ]
+        return scene
+
+    for source in (
+        base['stowed_to_head'],
+        base['head_to_stowed'],
+        base['head_to_held'],
+        base['abort_to_stowed'],
+        base['hold'],
+        heller_stowed,
+    ):
+        scenes.append(tucked(source))
+
     result = write_routes(document, scenes)
     result['nodes'].extend(copy.deepcopy(node) for node in document['nodes']
                            if not node['id'].startswith(PREFIX))

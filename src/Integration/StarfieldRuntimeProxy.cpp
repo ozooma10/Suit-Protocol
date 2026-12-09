@@ -161,15 +161,21 @@ namespace SuitProtocol
 
     bool StarfieldRuntime::UseBeltTetherFor(std::uint32_t helmetForm) const
     {
-        if (!helmetForm || s_resolvedProfiles.contains(helmetForm)) return false;
+        if (!m_settings.UseBeltClip() || !helmetForm || s_resolvedProfiles.contains(helmetForm)) return false;
         const auto& profile = ResolveProfile(helmetForm);
         return profile.SupportsProxy() && profile.stow.node == "C_Hips";
+    }
+
+    bool StarfieldRuntime::UseBeltClipRoutes() const
+    {
+        const auto* helmet = ResolveStandaloneHelmet();
+        return helmet && UseBeltTetherFor(helmet->formID);
     }
 
     std::array<float, 3> StarfieldRuntime::ResolveBeltTetherReachDelta()
     {
         const auto* helmet = ResolveStandaloneHelmet();
-        if (!helmet || !m_settings.helmetProxyEnabled || HelmetPresentationExcluded() ||
+        if (!helmet || !m_settings.UseBeltClip() || HelmetPresentationExcluded() ||
             !UseBeltTetherFor(helmet->formID)) {
             return { 0.0F, 0.0F, 0.0F };
         }
@@ -360,7 +366,7 @@ namespace SuitProtocol
 
     bool StarfieldRuntime::EnsureProxy(bool loading)
     {
-        if (!m_settings.helmetProxyEnabled) return false;
+        if (!m_settings.ShowStowedHelmet()) return false;
         auto* helmet = ResolveStandaloneHelmet();
         if (!helmet) return false;
         if (m_proxy && m_proxyHelmetForm == helmet->formID && m_proxyHelmetInstance.get() == m_equippedHelmetInstance.get()) return true;
@@ -846,7 +852,7 @@ namespace SuitProtocol
     {
         TickPickupBlend(loading);
         if (loading) ForgetProxyFailures();
-        if ((m_proxy || m_tether || m_settings.helmetProxyEnabled) && HelmetPresentationExcluded()) {
+        if ((m_proxy || m_tether || m_settings.ShowStowedHelmet()) && HelmetPresentationExcluded()) {
             m_stowedHelmetDesired = false;
             if (m_proxy || m_tether) DestroyProxy();
             return;
@@ -855,7 +861,7 @@ namespace SuitProtocol
             // Clone independently of actor 3D so loading can pay this cost as soon
             // as inventory is ready. Target lookup and topology attachment remain
             // staged on later game-thread ticks when a live root exists.
-            if (!m_settings.helmetProxyEnabled) {
+            if (!m_settings.ShowStowedHelmet()) {
                 if (m_tether) DestroyTether();
                 return;
             }
@@ -944,7 +950,7 @@ namespace SuitProtocol
     void StarfieldRuntime::TickBeltTether(const RE::NiPointer<RE::NiAVObject>& root, bool loading)
     {
         const bool companionSuitHidden = m_actor && (!m_companionSuitAllowed || !m_presentationValues.showSuit);
-        if (!root || !m_settings.helmetProxyEnabled || HelmetPresentationExcluded() || companionSuitHidden ||
+        if (!root || !m_settings.UseBeltClip() || HelmetPresentationExcluded() || companionSuitHidden ||
             !UseBeltTetherFor(m_proxyHelmetForm)) {
             StashTether();
             m_tetherWasLoaded = false;
