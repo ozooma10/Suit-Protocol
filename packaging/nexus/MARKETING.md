@@ -1,9 +1,8 @@
 # Suit Protocol marketing package
 
-Drafted 2026-10-22. This is positioning, not product. The fantasy and pillars of
-record stay in [DESIGN.md](../../docs/DESIGN.md); this page decides how the mod is named,
-described, shot and shipped to players, and names the product changes that would
-raise the ceiling on all three.
+Updated 2026-12-09 for initial public release. This is positioning, not product.
+The fantasy and pillars of record stay in [DESIGN.md](../../docs/DESIGN.md);
+this page decides how the mod is named, described, shot, and shipped to players.
 
 ## The central problem
 
@@ -15,17 +14,20 @@ The design pillars are a good product brief and a hostile trailer brief.
 
 > **Moments over frequency.** The fantasy lands in a few recurring beats. Everything else should stay quiet.
 
-That is the correct design. It is also unfilmable. You cannot shoot "you never
-have to think about it," and a mod page whose headline promise is the absence of
-friction gives a browsing player nothing to want.
+That is the correct design. It is also hard to film if you pitch it as a system.
+You cannot shoot "you never have to think about it," and a mod page whose
+headline promise is the absence of friction gives a browsing player nothing to
+want.
 
 The resolution is a split, and every decision below follows from it:
 
-- **The product stays invisible.** Do not add stakes, timers, prompts or UI to
+- **The product stays invisible.** Do not add stakes, timers, prompts, or UI to
   make the mod easier to sell. The quiet is the moat.
-- **The marketing sells the moments.** Five or six specific images, not the
-  system that produces them. DESIGN.md's "beats" section is already the
-  storyboard; it just needs to be treated as marketing copy rather than scope.
+- **The marketing sells the moments.** Concrete, grounded images—first-person
+  hands lifting the shell, the metallic clip onto the belt carabiner with
+  weighty stride sway, your crew staggering off their helmets behind you, a
+  quiet dialogue holding your helmet under your arm—rather than a wall of
+  mechanics.
 
 ## The fantasy, restated for players
 
@@ -35,76 +37,70 @@ The design doc's version is accurate and unromantic:
 > astronauts would, and you never have to think about it.
 
 The player-facing fantasy is not realism. Realism is the mechanism. The fantasy
-has three layers, in order of selling power:
+has four layers, in order of selling power:
 
 **1. Competence.** The mod's real subject is a person who has done this a
-thousand times. One hand to the hip, lift, seat, keep walking. Nobody stops,
-nobody stands at attention, nothing blinks into existence. The register is *For
-All Mankind* and *The Expanse*: professionals in their element. Vanilla's instant
-swap makes your character look like an avatar wearing equipment; this makes them
-look like someone who works here. Competence is the most reliably pleasurable
-thing a presentation mod can sell, because the player gets the credit for it.
+thousand times. Unclip from the belt carabiner, lift, seat, keep walking—in
+third person or first person. Nobody freezes, nobody stands at attention,
+nothing teleports into existence. The register is *For All Mankind* and *The
+Expanse*: professionals in their element. Vanilla's instant swap makes your
+character look like an avatar wearing equipment; this makes them look like
+someone who works here.
 
-**2. Threshold.** The helmet going on is the moment the world turns hostile.
-Vanilla erases that moment — the seal costs nothing, so the door means nothing.
+**2. Tactile presence.** When the helmet comes off, it does not vanish into
+hammerspace. It swings onto a grounded EVA belt carabiner with real pendulum
+weight as you walk, tucks neatly to the hip if you prefer, or rests naturally
+under your arm while you stroll or talk. In first person, your own hands grip
+your actual equipped helmet—matching its mesh and finish—while you keep walking,
+sneaking, and looking around.
+
+**3. Threshold.** The helmet going on is the moment the world turns hostile.
+Vanilla erases that moment—the seal costs nothing, so the airlock means nothing.
 Restoring the motion restores the threshold, and a planet you have to *prepare*
-to walk onto is a different planet. This is why airlock and sit-down mods land
-far above their apparent weight class.
+to walk onto is a different planet.
 
-**3. Crew.** Sarah takes her helmet off two seconds after you do, and then stands
-there holding it while she talks to you. The project documents this as a feature
-row. It is the strongest thing in the mod. One actor handling their own gear is a
-nice animation; two actors doing it with a beat between them is a scene, and it
-converts companions from followers into colleagues. **This should be the key
-image of the entire campaign.**
+**4. Crew.** Your followers—Sarah, Barrett, Sam, Andreja, or a full multi-follower
+party via *The Gang's All Here*—take their helmets off a beat after you do, clip
+them to their belts, and stand there holding them while they talk to you. One
+actor handling their own gear is a nice animation; a whole crew doing it with a
+natural beat between them is a scene, turning followers into colleagues.
 
 ## Goals
 
-1. Make a player notice an immersion break they had stopped seeing — and then be
+1. Make a player notice an immersion break they had stopped seeing—and then be
    unable to unsee it.
-2. Make arrival and departure feel like events rather than loading boundaries.
-3. Make the active companion read as crew.
-4. Cost the player nothing: no stats touched, no settings to learn, no risk of
-   the mod looking broken in front of them.
+2. Make arrival, airlocks, and departure feel like events rather than loading
+   boundaries, in both first person and third person.
+3. Make every active follower read as crew.
+4. Cost the player nothing: zero plugins (`.esm`/`.esp`), no stats or oxygen
+   touched, no menus required out of the box, and no risk of the mod looking
+   broken in front of them.
 
 Goal 4 is also the main *objection handler*, and it belongs above the fold on
 every surface. Starfield players have been burned by cosmetic mods that quietly
-changed suit behaviour. "Your real helmet stays equipped; oxygen, hazards and
-stats are untouched by construction" needs to be in the first paragraph of the
-mod page and on a card in the trailer.
+changed suit behaviour or needed fragile ESP patches. "Pluginless. Your real
+helmet stays equipped; oxygen, hazards, and stats are untouched by construction"
+belongs in the first paragraph of the mod page and on screen in the trailer.
 
 ## What the player should feel, in sequence
 
 | Moment | Target feeling | Failure mode |
 |---|---|---|
-| Watching the trailer | Recognition, then irritation at vanilla — *"oh no, it really does just pop on"* | "Neat animation" — admiring the craft instead of resenting its absence |
-| Install | Nothing. No prompt, no menu, no key to bind | Being asked to configure anything |
-| ~30 minutes in | A double-take. *"Wait, did she just take her helmet off?"* | Noticing the mod before it has earned it |
-| Ongoing | Quiet pride in the character; the urge to screenshot | Watching for the animation instead of living in it |
-| Ever | — | "That looked janky" / "I have to manage this now" |
+| Watching the trailer | Recognition, then irritation at vanilla — *"oh no, it really does just pop on"* | "Neat animation demo" — admiring the craft instead of resenting its absence |
+| Install | Nothing. Pluginless, no prompt, no key required | Being asked to configure a dozen sliders before playing |
+| ~30 minutes in | A double-take. *"Wait, did Sarah just clip her helmet to her belt?"* | Noticing jank before the mod has earned trust |
+| Ongoing | Quiet pride in the character; the urge to enter Photo Mode | Watching for bugs instead of living in the world |
+| Ever | — | "That clipped badly" / "I have to micromanage this now" |
 
 The screenshot urge in row four is not a nicety. Presentation mods spread
-through other people's screenshots, which is why the hip helmet and the
-helmet-in-hand dialogue pose are commercially the most valuable features in the
-project: they are *permanently visible state*, not a two-second animation, so
-they appear in every shot a player takes for some other reason.
+through other people's screenshots, which is why the **belt carabiner**, the
+**under-arm Carry toggle**, the **dialogue hold**, and **Photo Mode pose freeze**
+are commercially the most valuable persistent features in the project: they stay
+visible in every screenshot a player takes for some other reason.
 
 ## Naming
 
-**Recommendation: keep Suit Protocol as the brand, and never ship it naked.**
-
-The name works as a brand — short, clean, sounds like a system, memorable, and it
-already carries thirteen prototype releases and the whole native/scene namespace.
-It fails as a *label*, in two specific ways:
-
-- It does not contain the word "helmet," so it does not surface for the search a
-  prospective user actually types.
-- "Suit" and "Protocol" both read as *systems* vocabulary. A player scanning a
-  mod list reads it as an oxygen or hazard overhaul. That mis-sorts the audience
-  in both directions: survival players click and bounce, animation players never
-  click. The name is currently working against the mod.
-
-A subtitle fixes a label without costing a brand:
+**Keep Suit Protocol as the brand, and pair it with a clear subtitle.**
 
 > **Suit Protocol — Animated Helmets**
 
@@ -117,204 +113,154 @@ Taglines, in order of preference:
 
 One-line short description for the mod page:
 
-> Your helmet comes off into your hand, rests on your hip, and goes back on when
-> the air runs out — automatically, with no change to your suit, oxygen or stats.
+> Take off your helmet into your hand, clip it to a physics belt carabiner, and
+> seal up before stepping into vacuum—in third person and first person, for you
+> and all active followers, with zero plugins and zero changes to suit stats.
 
-If a rename is genuinely on the table, the strongest pure-marketing option is
-**Helmets Off**: plain English, instantly legible, warm, and it says exactly what
-it does. I would not take it. The discoverability gain is real but small next to
-losing an established identity, and the subtitle recovers most of it.
+## Launch differentiators & scope discipline
 
-## Product changes that would raise the ceiling
+### Shipped for initial release (highlight these)
 
-Marketing changes move the conversion rate. These move the audience size. Each is
-listed against the pillars it has to respect. Items 1–4 apply to the initial,
-third-person-only release; item 5 is the largest lever available afterwards.
+- **Third person & first person out of the box** — full 1P equip/remove with
+  live per-helmet hand grips, material swaps, retimed sounds, free movement/look,
+  and mid-motion cancel/reversal (no extra ESM).
+- **Grounded EVA belt carabiner with physics** — default **Belt clip** stow
+  probing each suit's belt footprint (no floating), 2-link carabiner strap,
+  single-arc drop/unclip, 1g gravity catch, weighty stride sway, and layered
+  latch foley—plus **Tucked** and **Hidden** options.
+- **All active human followers** — works across single companions and
+  multi-follower parties (*The Gang's All Here*), with independent environmental
+  checks, natural stagger, mirrored manual toggles, and coordinated Lin/Heller
+  equip variety.
+- **Carry helmet, Dialogue hold & Photo Mode freeze** — toggle continuous
+  under-arm carry while walking or talking, hold naturally through dialogue, and
+  freeze active 3P motions and carried poses in Photo Mode.
+- **Deep helmet support & fitted grips** — 28 reviewed vanilla/DLC fits
+  (covering 49+ base-game armors including Mark I), 57 per-mesh hand-grip
+  presets with grounded wrist/finger locking (3P & 1P), automatic runtime
+  centering/sizing/bulky-hip clearance for unmatched modded standalone helmets,
+  and optional **Helmet Studio** for mod authors.
+- **Five clean settings, zero plugins** — Automatic works immediately; no ESP/ESM,
+  no material INI tweaks required.
 
-### 1. Treat the hip helmet and the dialogue pose as the headline features.
+### Explicitly do not add (and never imply in marketing)
 
-Both already work and both are already on by default. Neither is marketed. They
-are the mod's only *persistent* visual state and therefore the only parts that
-appear in screenshots a player didn't set out to take. Promote them from
-mechanism to selling point: the hip helmet is a silhouette change, and the
-dialogue pose is the key art.
+- Any oxygen, exposure, timer, or survival penalty interaction. The absence of
+  stakes is the product.
+- Any post-produced visor overlay, audio muffle, breath sound, or camera dip in
+  the trailer that the mod does not actually ship.
 
-### 2. Hold the helmet through photo mode.
+### Post-launch opportunities (do not promise in launch trailer)
 
-**Hold helmet briefly** is an unbound gesture whose dwell expires on a timer. If
-entering photo mode froze an active hold instead of letting it lapse, the mod
-would feed the exact loop that distributes presentation mods. Worth checking for
-feasibility; cheap if the hook exists.
+- Optional first-person visor/acoustic-muffle layer.
+- Community-submitted Helmet Studio profile hub for popular modded armors.
 
-### 3. Make modded-helmet compatibility a public, open page.
+## Trailer — Cinematic Showcase (~85–90s)
 
-19 measured pairs across 49 base-game records is strong coverage of vanilla, and
-the Starfield armour scene runs on custom suits. "Does it work with *X* suit?"
-will be the busiest thread on the page from week one. A visible compatibility
-list plus a documented way for other authors to ship a profile entry turns that
-thread into inbound links from their mod pages.
-[MODDED_HELMETS.md](../../docs/MODDED_HELMETS.md) is most of this already; it needs to
-become a player-facing page that invites submissions, not an internal note.
+**Format:** 16:9 (1440p or 1080p, 60 fps), ~85–90 seconds including a crisp
+Vanilla vs. Suit Protocol A/B coda. **No voiceover.** Minimal, restrained
+aerospace-style lower-third feature callouts (2 short lines, unobtrusive bottom-left)
+so every key capability lands at a glance without breaking the *For All Mankind*
+cinematic tone.
 
-### 4. Say loudly what is not supported.
+The before/after comparison stays at the **end**, not the start: opening on
+vanilla makes it a technical demo; opening on the seal hooks the viewer in five
+seconds, the body sells the feeling and breadth, and the coda closes the skeptic.
 
-Third person only, unmeasured female meshes, approximate fits, Mark I. State the
-camera first and state it in the first screen of the mod page: the mod has no
-first-person presentation, so a player who never leaves the default camera sees
-nothing.
+The dramatic order is **Seal → Vacuum → First Person → Home & Carabiner → Crew →
+Living Moments → Variety → Clean Setup → Title → Vanilla A/B Coda**.
 
-Naming limits above the fold buys disproportionate goodwill and kills most of the
-bug queue. A presentation mod's reputation is set by its worst observed frame, so
-pre-describing the worst frame is free insurance.
+### Visual & audio identity
 
-### 5. After launch: the first-person layer. The largest remaining lever.
+- **Typography & palette** (matching `nexus-page.html`):
+  - Dark background cards: `#181a19`
+  - Primary ink: `#edeae2` (`Bahnschrift` tracked uppercase for labels/titles)
+  - Accent rule / highlight: `#f4bf81` (warm Constellation amber)
+  - Secondary copy: `#b6b6ab` (`Segoe UI` / `Segoe UI Semilight`)
+- **Lower-third callouts:** Appear ~0.5 s after a cut, stay 2.5–3.5 s, fade out
+  cleanly before the next cut. Never cover the character's hands, face, or hip.
+- **Music:** Understated, modern hard-sci-fi ambient/pulse bed (sparse low synth,
+  gentle rhythmic pulse from Beat 5 onward, no bombastic orchestral trailer horns).
+  In-game music is muted during capture so all authentic mod foley mixes cleanly
+  above the music bed—with a **complete 1.5-second music drop** on Beat 4.
 
-Deferred from the initial release by decision, and worth returning to first.
+### Beat-by-beat storyboard
 
-Most Starfield players play in first person, so while the mod is third-person
-only its reach is capped at players who already run that camera or who take
-screenshots. That cap is the difference between a mod screenshot-takers love and
-a mod *everybody feels*, plausibly an order of magnitude.
+| Beat | Time | Duration | Visual | Audio | On-screen callout |
+|---|---|---|---|---|---|
+| **1. Cold Open: The Seal** | 0:00–0:07 | 7 s | Black → warm Cydonia interior or Luna airlock. 3P three-quarter shot: player walks steadily toward the exit without breaking stride, unclips helmet from belt carabiner in one fluid arc, lifts two-handed, seats helmet (hair fades cleanly). Hard cut on seal clunk. | Room tone only (no music). Carabiner unclip + authentic Lin/Heller seal clunk loud and crisp in the clear. | *(None — pure hook)* |
+| **2. Threshold & Airlock** | 0:07–0:14 | 7 s | Airlock cycles outward / Mars doorway opens into stark red exterior light. Wide shot stepping out onto Mars/Luna surface, sealed silhouette against harsh vacuum. | Interior hum gives way to thin exterior wind / lunar silence. Low sustained synth note enters gently. | **AUTOMATIC**<br>*Starfield decides when. Suit Protocol shows how.* |
+| **3. First-Person Immersion** | 0:14–0:26 | 12 s | Two unbroken 1P cuts: **(3a)** Stepping indoors, player keeps walking and looking around while hands lift their equipped helmet cleanly off and down to the hip (~4.5 s); **(3b)** Contrasting doorway/exterior beat lifting the helmet back on over the eyes with smooth alpha fade (~5.5 s). | Retimed 1P removal/stow foley and Lin equip audio clear above light music pulse. | **FIRST & THIRD PERSON**<br>*Walk, sneak, look around — cancel or reverse anytime* |
+| **4. Home & Belt Carabiner** *(Peak)* | 0:26–0:38 | 12 s | Stepping back inside Cydonia (`002DC7E0`), 3P rear-right three-quarter angle framing both hands and the right hip. Unbroken walk: helmet lifts off, hair fades in, right hand clips it onto the EVA belt carabiner — visible metallic latch, crisp 1g gravity drop-catch, and natural weighty pendulum sway as the character walks on. | **Drop music completely for 1.5 s** across helmet release and metallic carabiner latch; let the foley land in silence, then gently bring the bed back as the walk continues. | **BELT-CARABINER PHYSICS**<br>*Suit-probed clip · Pendulum sway · Tucked & Hidden options* |
+| **5. Crew: Active Followers** | 0:38–0:50 | 12 s | Inside Cydonia or ship bay with active human followers (Sarah + multi-follower party via *The Gang's All Here* if available, or Sarah + crew). Right after the player unseals, followers stagger naturally (~2 s delay), lift off their distinct helmets (or seal with coordinated Lin/Heller variety), clip them to their belts, and stride forward as a crew. | Spatial actor audio — followers' removal and carabiner clicks layered in the room. Music pulse settles into a warm groove. | **ALL ACTIVE FOLLOWERS**<br>*Independent conditions · Natural stagger · Multi-follower ready* |
+| **6. Carry · Dialogue · Photo Mode** | 0:50–1:02 | 12 s | Three cohesive ~4 s beats: **(6a)** Toggling **Carry helmet** to hold the helmet under the arm while strolling through New Atlantis / Lodge; **(6b)** **Hero thumbnail beat:** Dialogue two-shot with Sarah in the Lodge, helmet held naturally under the arm while talking (Sarah's helmet on hip or held); **(6c)** Mid-motion or held pose snapping cleanly into Photo Mode with the pose frozen in place. | Warm understated lift; clean ambient room tone on dialogue beat. | **CARRY · DIALOGUE · PHOTO MODE**<br>*Hold under your arm anytime · Freeze active poses in Photo Mode* |
+| **7. Helmet Variety & Fitted Grips** | 1:02–1:12 | 10 s | 3–4 crisp, unbroken ~2.5–3 s clips showcasing distinct shells with grounded finger/wrist grips and clean belt stows across male & female bodies: e.g. Cydonia variant (material swap), Mark I or Deep Recon, UC Tactical Agility / Pirate Sniper, plus an unmatched/modded standalone helmet. | Rhythmic pulse building softly; crisp contact foley accents on each beat. | **57 HAND-GRIP PRESETS**<br>*Vanilla, DLC & automatic modded standalone helmet support* |
+| **8. Clean Settings & Final Seal** | 1:12–1:18 | 6 s | **(8a)** Brief 2.5 s crisp view of **OSF Settings → Suit Protocol → General** showing all 5 clean controls (quick highlight of Belt clip / Tucked / Hidden); **(8b)** Final 3.5 s confident seal-up into airlock light, cutting sharply to black on the clunk. | Music swells gently, then cuts dead on the final helmet seal clunk. | **FIVE SETTINGS · ZERO PLUGINS**<br>*No .esm/.esp · Real helmet stays equipped* |
+| **9. Title Card** | 1:18–1:24 | 6 s | Dark slate card (`#181a19`): **SUIT PROTOCOL** / *Animated Helmets for Starfield* / *Third-Person · First-Person · Followers · Belt Physics*. Beat pause, then solo bottom line: *Your suit stats and oxygen never change.* | Low resonant tail fading into near-silence. | *(Full-screen Title Card)* |
+| **10. Vanilla A/B Coda & End Card** | 1:24–1:33 | 9 s | Exact same Cydonia doorway, identical camera & FOV: **VANILLA** (~2 s — helmet teleports instantly and silently; hold half a beat too long) → **SUIT PROTOCOL** (~4 s — smooth belt unclip, lift, and seal clunk) → **End Card** (~3 s — requirements + *Pluginless · Steam PC 1.16.244.0*). | Total silence on Vanilla pop; full authentic unclip + seal on Suit Protocol; quiet end fade. | `VANILLA` / `SUIT PROTOCOL` corner badges + Requirements End Card |
 
-DESIGN.md scopes the cheap version, which needs no animation and no first-person
-skeleton support:
-
-- seal and release sounds;
-- a short audio muffle while sealed, lifted on removal;
-- a faint visor frame or breath fog fading in on seal and out on release;
-- a small camera dip during the motion.
-
-That package is, by itself, a complete and marketable mod for the first-person
-player, and a far better second release than more helmet coverage. The muffle is
-the part people write comments about: it makes the inside of the helmet a
-different acoustic space, so the threshold fantasy lands without a single visible
-arm. It would also give a future trailer its first first-person shot.
-
-### Explicitly do not add
-
-Any oxygen, exposure, timer or penalty interaction. It breaks the no-stakes
-pillar, moves the mod into a crowded category where it would compete with
-survival overhauls on their terms, and — worst — turns every deferred animation
-from a cosmetic shrug into a gameplay bug. The absence of stakes is the product.
-
-## Trailer
-
-About 60 seconds plus a 6-second coda. No voiceover. No text until the title
-card. The session that shoots it — locations, saves, console and camera setup,
-and a take-by-take checklist — is in
-[trailer capture](TRAILER_CAPTURE.md).
-
-A narrated trailer contradicts the thing being sold; if the mod needs explaining,
-it has failed. The before/after comparison goes at the **end**, not the start:
-opening on vanilla makes it a feature video, and a feature video sells to people
-who are already convinced. The body sells the feeling; the coda closes the
-skeptic.
-
-The dramatic order is deliberately *not* DESIGN.md's frequency order. Out,
-hostile, home, human.
-
-### Shot list
-
-**0:00–0:05 — The seal.** Black, then room tone. Third person, tight on the
-shoulders, warm hab interior. The character walks toward the airlock and, without
-breaking stride, sweeps the right hand to the hip, lifts, seats the helmet.
-Hiss-clunk. Hard cut to black on the clunk. Five seconds, no words, and the
-audience already knows what the mod is.
-
-**0:05–0:12 — Out.** The airlock cycles. Light turns from warm interior to hard
-exterior white. Wide: the character steps onto bare ground. The audio world flips
-to the game's own exterior bed — wind, or the thin dead quiet of an airless
-moon. Music enters on one low sustained note.
-
-**0:13–0:22 — Vacuum.** Two or three short shots working or walking outside,
-sealed. Purpose is contrast only: out here the helmet is always on. Keep it
-brief; this is the trough.
-
-**0:23–0:33 — Home.** Approach a habitat door, interior. The character keeps
-walking and the helmet comes off into the hand one-handed, stride unbroken. The
-exterior bed gives way to interior room tone, and the release sound lands in the
-clear — **drop the music entirely for one full second here.** This is the
-emotional peak of the piece and it is carried by sound, not picture. Then the
-helmet drops to the hip.
-
-**0:34–0:44 — Human.** Sarah is in the room, her own helmet under her arm.
-Dialogue camera. They talk. Hold it. Two people in a room holding their helmets,
-no text, no music swell. This is the thumbnail, and the screenshot that gets
-reposted.
-
-**0:45–0:50 — Signature.** Three quick beauty shots: the helmet on the hip in a
-New Atlantis crowd; the character at a console, helmet still held; a photo-mode
-hold. Music builds.
-
-**0:51–0:56 — Title.** Hard cut to black on a final seal. **SUIT PROTOCOL** /
-*Animated helmets. Automatic.* Then one line, alone: *Your suit stats never
-change.* That card answers most of the comment section before it exists.
-
-**0:57–1:03 — Coda.** A/B, two seconds each, played twice. VANILLA: the helmet
-pops on, silent, instant — hold a half-beat too long on it. SUIT PROTOCOL: the
-motion. Then the requirements card (SFSE, OSF Animation, OSF Settings) and the
-URL.
+*(Target runtime: **1:30–1:33**. If a tighter ~75 s cut is desired during assembly, trim 1–2 s each from Beats 2, 3, 6, and 7 without cutting inside any animation.)*
 
 ### Craft rules
 
-- **Never cut inside an animation.** Every motion plays start to finish in one
-  unbroken shot. The entire product claim is "this does not look janky"; a cut
-  mid-motion reads as concealment. This rule outranks every other note here.
-- **No slow motion, no speed ramps, no orbiting camera.** All three read as an
-  animation showcase, which undercuts the ordinary-competence register. The
-  camera stays still or walks with the character.
-- **The sound is the mod.** Mix the seal and release above everything else, and
-  put silence around them — a sound with nothing underneath it feels physical.
-- **One take per beat.** A take with a clip, a pop or a bad hair frame gets
-  reshot, not fixed in the edit.
-- **Mix nothing the mod does not ship.** The mod has no first-person audio or
-  visor layer, so the edit must not add a helmet muffle, a visor overlay, breath
-  or a camera dip in post. Everything on the soundtrack is either the game's own
-  audio or music that is unmistakably music. A trailer effect that a player
-  cannot reproduce after installing reads as a bait, and it is the fastest way to
-  lose the goodwill the "it doesn't touch your stats" card buys.
-- **Third person only, and say so on the card.** Not buried in the description —
-  on screen, in the requirements card at the end: *Third-person presentation.
-  First person not yet supported.*
-- HUD off, consistent time of day, letterbox. Cheap cohesion.
+- **Never cut inside an animation.** Every removal, equip, carry transition, and
+  carabiner clip plays cleanly from start to finish in one unbroken shot. The
+  product claim is "this does not look janky"; cutting mid-motion reads as hiding
+  clipping. This rule outranks every other note.
+- **No slow motion, no speed ramps, no manic orbiting camera.** Keep camera motion
+  calm—either walking naturally with the player or gently tracking/locked—so it
+  reads as lived-in gameplay, not a tech reel.
+- **The sound is the mod.** Capture with in-game music at 0 and effects at 100%.
+  Mix the authentic shipped Lin/Heller equip sounds, removal foley, and carabiner
+  latches above the music bed, and leave true silence around the Beat 4 peak.
+- **One clean take per beat.** A take with a glove clip, hair poke-through, failed
+  fallback swap, or vanity-camera drift gets reshot, not disguised in the edit.
+- **Mix nothing the mod does not ship.** No fake visor overlay, no fake helmet
+  muffle, no fake breathing audio, and no post-production camera dip. Everything
+  heard is Starfield + Suit Protocol's shipped audio + an obvious music bed.
+- **HUD off (`tm`) for gameplay beats** (except Beat 6c Photo Mode UI framing if
+  desired, and Beat 8a showing the clean 5-control OSF Settings menu). Consistent
+  time of day and clean framing.
 
 ### Gate
 
-The trailer cannot be shot before the pending in-game visual acceptance passes.
-[IMPLEMENTATION_STATUS.md](../../docs/IMPLEMENTATION_STATUS.md) still lists rear-view
-clearance, the current hip placement candidate and all-angle hair clearance
-during the transition as unverified in game, and the no-cut rule above means a
-single bad frame costs a whole beat. Shooting the trailer *is* the harshest
-available acceptance test; expect the shoot itself to surface fit problems, and
-budget for that rather than treating capture as a post-release task.
+Capture runs on the rebuilt production release build (`suit_test_hooks=false`)
+with the published OSF Animation 2.0.0+ (`OSF_RegisterClipPoseV1`) and OSF
+Settings 1.2.0+ dependencies. Because the no-cut rule exposes every single frame
+of motion, shooting the trailer doubles as final visual acceptance for 3P/1P
+grips, belt-carabiner physics, hair fade, and multi-follower staggering. Fix any
+visual issue discovered on set rather than cutting around it.
 
 ## Mod page
 
 **Title:** Suit Protocol — Animated Helmets
 
-**Images, in order:**
+**Gallery order:**
 
-1. The dialogue two-shot — player and Sarah, helmets held. (Hero.)
-2. Mid-removal, helmet in hand, walking.
-3. Helmet on the hip, in a crowd, from behind.
-4. Sealing at an airlock door, exterior light on the visor.
-5. The settings page. Five controls, one group — shown deliberately, because
-   "this is all there is" is itself the pitch.
+1. **Trailer** (YouTube link to the ~90 s Cinematic Showcase above).
+2. **Hero image:** Dialogue two-shot — player and Sarah in the Lodge, helmet held
+   under the arm.
+3. **Belt carabiner close-up:** Helmet clipped to the EVA belt carabiner while
+   walking through Cydonia / New Atlantis.
+4. **First-person lift:** Hands gripping a fitted helmet mid-lift in first person.
+5. **Crew moment:** Multiple followers removing/stowing helmets together inside
+   Cydonia.
+6. **Settings page:** OSF Settings → Suit Protocol → General (5 controls, one
+   group — showing how lightweight and pluginless the setup is).
 
 **Description order:**
 
-1. The feeling, in two sentences. No mechanism.
-2. Two facts, both above the fold: it does not change your suit, oxygen, hazards
-   or stats; and it is third-person only, with first person not yet supported.
-3. The beats — arrival, dialogue, the hip, departure — as four short lines.
-4. Companions.
-5. Requirements and versions.
-6. Supported helmets, with a link to the compatibility page and an invitation.
-7. Known limits, stated plainly.
-8. Credits, licence, third-party terms.
-
-Install instructions go last, or on a second tab. A player deciding whether they
-want this does not need MO2 steps, and the current README's ordering — settings
-and mechanism before fantasy — is the wrong shape for a page whose job is to make
-someone want the mod. Keep the README as it is for developers; the mod page is a
-different document with a different reader.
+1. The feeling in two vivid sentences (no mechanics).
+2. Above-the-fold facts: **Third-person & first-person**, **all active human
+   followers**, **pluginless (no ESM)**, and **real helmet stays equipped
+   (stats/oxygen/hazards untouched)**.
+3. Key features in crisp scannable bullets (Automatic & airlocks, Belt-carabiner
+   physics / Tucked / Hidden, 1P free-movement animations, Multi-follower crew,
+   Carry / Dialogue / Photo Mode freeze, 57 hand-grip presets + automatic modded
+   standalone helmet support).
+4. Requirements & installation (Starfield 1.16.244.0 Steam, SFSE, Address
+   Library, OSF Animation 2.0.0+, OSF Settings 1.2.0+).
+5. Supported helmets & Helmet Studio note for mod authors.
+6. Known limits stated plainly (integrated suits & hidden settlement spacesuits
+   use vanilla visibility).
+7. Credits, license, and disclosure.
