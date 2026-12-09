@@ -29,15 +29,15 @@ namespace SuitProtocol
         // zero that nothing in the engine divides by a degenerate scale.
         constexpr float kStashedProxyScale = 0.0001F;
         constexpr char kBeltTetherMeshPath[] = "SuitProtocol\\helmet_carabiner.nif";
-        // Belt-tether stow clips onto the carabiner ring at F16 (1-frame overlap until
-        // osf.prop.destroy at F17), then drops under gravity strictly around cradleInPivot
-        // while easing any tiny idle-spine translation residual in 55 ms.
+        // Two-handed upperBody stow seats the chin-collar rim directly onto the carabiner ring
+        // at the exact Candidate B 58-deg rest hang at F28 (1-frame overlap until osf.prop.destroy
+        // at F29); TetherPendulum then absorbs any tiny live-spine residual and adds a subtle settle.
         constexpr float kTetherReleaseHoldMs = 34.0F;
         constexpr float kTetherReleaseSeatMs = 55.0F;
         constexpr float kPickupBlendMs = 75.0F;
-        constexpr float kDefaultStowClipOutRad = 135.0F * (std::numbers::pi_v<float> / 180.0F);
-        constexpr float kDefaultStowClipTanRad = 10.0F * (std::numbers::pi_v<float> / 180.0F);
-        constexpr float kDefaultStowClipTwistRad = 20.0F * (std::numbers::pi_v<float> / 180.0F);
+        constexpr float kDefaultStowClipOutRad = 0.0F;
+        constexpr float kDefaultStowClipTanRad = 0.0F;
+        constexpr float kDefaultStowClipTwistRad = 0.0F;
 
         bool EqualNoCase(std::string_view lhs, std::string_view rhs)
         {
@@ -651,9 +651,9 @@ namespace SuitProtocol
             }
             if (!AttachProxy(profile.stow, loading)) return;
             if (UseBeltTetherFor(m_proxyHelmetForm)) {
-                // Hinge-pinned gravity release drop: keep the chin-collar rim locked to
-                // cradleInPivot at the exact clip-on pose for the 1-frame F16..F17 overlap,
-                // then let TetherPendulum Link 2 swing the heavy dome down under gravity.
+                // Capture exact live handoff pose relative to the carabiner rest hang at F28
+                // (two-handed stow lands directly at the 58-deg rest pose, so any tiny live-spine
+                // delta eases out smoothly over 55 ms with a subtle release settle).
                 const auto* fit = ResolveEquippedModelFit();
                 BeltTetherReleaseState rel{
                     .helmOutRad = kDefaultStowClipOutRad,

@@ -1225,9 +1225,10 @@ namespace
                 if (firstPerson) {
                     CHECK(clip.at("mask") == "arms");
                 } else {
-                    const bool contact = file.ends_with("helmet_head_to_held.af") || file.ends_with("helmet_held_to_head.af") ||
-                        file.ends_with("helmet_held_to_head_heller.af");
-                    CHECK(clip.at("mask") == (contact ? "upperBody" : "rightArm"));
+                    const bool upperBody = file.ends_with("helmet_head_to_held.af") || file.ends_with("helmet_held_to_head.af") ||
+                        file.ends_with("helmet_held_to_head_heller.af") ||
+                        file.ends_with("helmet_held_to_stow.af") || file.ends_with("helmet_stow_to_held.af");
+                    CHECK(clip.at("mask") == (upperBody ? "upperBody" : "rightArm"));
                 }
                 if (file.ends_with("helmet_hold.af")) ++maskedHoldCount;
                 CHECK(file.find('/') != std::string::npos);
@@ -1289,9 +1290,9 @@ namespace
         const auto& abortToStowed = FindScene(HelmetScenes::AbortToStowed);
         CHECK(abortToStowed["stages"].size() == 2);
         CHECK(CountActions(abortToStowed["stages"][0], "osf.prop.destroy") == 0);
-        CHECK(HasCue(abortToStowed["stages"][1], "suitprotocol.stow.handoff", 16));
+        CHECK(HasCue(abortToStowed["stages"][1], "suitprotocol.stow.handoff", 28));
         CHECK(abortToStowed["stages"][1]["action"][1]["type"] == "osf.prop.destroy");
-        CHECK(abortToStowed["stages"][1]["action"][1]["atFrame"] == 17);
+        CHECK(abortToStowed["stages"][1]["action"][1]["atFrame"] == 29);
         CHECK(abortToStowed["stages"][1]["sound"][0]["spec"] == "Sound/OSF/SuitProtocol/helmet_stow_foley.wav");
 
         const auto& unseal = FindScene(
@@ -1301,8 +1302,8 @@ namespace
         CHECK(CountActions(unseal["stages"][0], "osf.prop.destroy") == 0);
         CHECK(HasCue(unseal["stages"][0], "suitprotocol.transition.commit", 63));
         CHECK(HasCue(unseal["stages"][1], "suitprotocol.hold.enter", 0));
-        CHECK(HasCue(unseal["stages"][2], "suitprotocol.stow.handoff", 16));
-        CHECK(unseal["stages"][2]["action"][1]["atFrame"] == 17);
+        CHECK(HasCue(unseal["stages"][2], "suitprotocol.stow.handoff", 28));
+        CHECK(unseal["stages"][2]["action"][1]["atFrame"] == 29);
 
         const auto& carried = FindScene(
             "suitprotocol.route.helmet.head_to_held");
@@ -1337,7 +1338,7 @@ namespace
         CHECK(hold["stages"][1]["clips"][0]["mask"] == "rightArm");
         CHECK(HasCue(hold["stages"][1], "suitprotocol.hold.enter", 0));
         CHECK(HasCue(hold["stages"][2], "suitprotocol.hold.exit", 0));
-        CHECK(HasCue(hold["stages"][2], "suitprotocol.stow.handoff", 16));
+        CHECK(HasCue(hold["stages"][2], "suitprotocol.stow.handoff", 28));
 
         const auto& equip1p = FindScene(HelmetScenes::Equip1P);
         CHECK(equip1p["roles"] == nlohmann::json::array({

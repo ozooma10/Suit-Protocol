@@ -445,9 +445,14 @@ namespace SuitProtocol::Grip
         {
             if (seconds < 0.0F || !std::isfinite(seconds) || !slots || count < kTetherArmBones) return;
             const float frame = seconds * static_cast<float>(kLibraryFps);
-            const float waistW = 1.0F - SmoothWeight((frame - 2.0F) / 14.0F);
-            const float reachW = frame <= 16.0F ? SmoothWeight(frame / 16.0F)
-                : (frame <= 17.0F ? 1.0F : 1.0F - SmoothWeight((frame - 17.0F) / 7.0F));
+            // Fade per-helmet waist-hold carrier offset smoothly out across F02..F14 while
+            // the two-handed flip begins, and apply bulky-suit rear-hip reach adaptation only
+            // during the rear-hip approach/clip window (F18..F28..F29..F38) so the front-of-chest
+            // flip stays untouched.
+            const float waistW = 1.0F - SmoothWeight((frame - 2.0F) / 12.0F);
+            const float reachW = frame <= 18.0F ? 0.0F
+                : (frame <= 28.0F ? SmoothWeight((frame - 18.0F) / 10.0F)
+                : (frame <= 29.0F ? 1.0F : 1.0F - SmoothWeight((frame - 29.0F) / 9.0F)));
             if (waistW <= 0.0F && reachW <= 0.0F) return;
             WithBoundActor(actor, [&](const ActorBinding& b) {
                 if (reachW > 0.0F && b.hasTetherReachDelta) {
@@ -462,9 +467,11 @@ namespace SuitProtocol::Grip
         {
             if (seconds < 0.0F || !std::isfinite(seconds) || !slots || count < kTetherArmBones) return;
             const float frame = seconds * static_cast<float>(kLibraryFps);
-            const float waistW = SmoothWeight((frame - 15.0F) / 9.0F);
+            // Apply bulky-suit rear-hip reach adaptation across pickup (F00..F15..F22) and
+            // blend per-helmet waist-hold carrier offset in cleanly during the final tuck (F28..F39).
+            const float waistW = SmoothWeight((frame - 28.0F) / 11.0F);
             const float reachW = frame <= 15.0F ? SmoothWeight(frame / 15.0F)
-                : 1.0F - SmoothWeight((frame - 15.0F) / 9.0F);
+                : 1.0F - SmoothWeight((frame - 15.0F) / 7.0F);
             if (waistW <= 0.0F && reachW <= 0.0F) return;
             WithBoundActor(actor, [&](const ActorBinding& b) {
                 if (reachW > 0.0F && b.hasTetherReachDelta) {
