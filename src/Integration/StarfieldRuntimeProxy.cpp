@@ -78,8 +78,9 @@ namespace SuitProtocol
                 p[0], p[1], p[2], r[0], r[1], r[2], placement.scale);
         }
 
-        // Live Numpad physics & hang tuner (player-only, foreground-window-guarded, saves to tether-tuning.json).
-        TetherTuning g_tetherTuning{};
+        // Live Numpad 1-9 physics preset selector (player-only, foreground-window-guarded, saves to tether-tuning.json).
+        std::size_t g_tetherPresetIndex{ kDefaultTetherPresetIndex };
+        TetherTuning g_tetherTuning{ GetTetherPreset(kDefaultTetherPresetIndex) };
         std::uint64_t g_tetherTuningVersion{ 1 };
         bool g_tetherTuningLoaded{};
 
@@ -98,6 +99,13 @@ namespace SuitProtocol
             try {
                 std::ifstream in(path);
                 const auto j = nlohmann::json::parse(in);
+                if (j.contains("preset") && j["preset"].is_number_integer()) {
+                    const auto num = j["preset"].get<int>();
+                    if (num >= 1 && num <= static_cast<int>(kTetherPresetCount)) {
+                        g_tetherPresetIndex = static_cast<std::size_t>(num - 1);
+                        g_tetherTuning = GetTetherPreset(g_tetherPresetIndex);
+                    }
+                }
                 auto read = [&](const char* key, float& field, float lo, float hi) {
                     if (j.contains(key) && j[key].is_number()) {
                         const float v = j[key].get<float>();
@@ -109,14 +117,14 @@ namespace SuitProtocol
                 read("stiffness", g_tetherTuning.stiffness, 2.50F, 10.0F);
                 read("maxSwingDeg", g_tetherTuning.maxSwingDeg, 4.0F, 36.0F);
                 read("thighPush", g_tetherTuning.thighPush, 0.00F, 0.70F);
+                read("strideSway", g_tetherTuning.strideSway, 0.00F, 0.70F);
+                read("speedTrail", g_tetherTuning.speedTrail, 0.00F, 0.06F);
                 read("filterMs", g_tetherTuning.filterMs, 20.0F, 140.0F);
                 read("restDroopDeg", g_tetherTuning.restDroopDeg, 30.0F, 72.0F);
                 read("restStrapDeg", g_tetherTuning.restStrapDeg, 4.0F, 28.0F);
                 ++g_tetherTuningVersion;
-                REX::INFO("[Proxy] loaded tether tuning from '{}': gain={:.2f} damp={:.2f} stiff={:.1f} maxDeg={:.0f} thigh={:.2f} filter={:.0f}ms droop={:.0f}deg strap={:.0f}deg",
-                    path.string(), g_tetherTuning.motionGain, g_tetherTuning.damping, g_tetherTuning.stiffness,
-                    g_tetherTuning.maxSwingDeg, g_tetherTuning.thighPush, g_tetherTuning.filterMs,
-                    g_tetherTuning.restDroopDeg, g_tetherTuning.restStrapDeg);
+                REX::INFO("[Proxy] loaded tether preset {}/{} '{}' from '{}'",
+                    g_tetherPresetIndex + 1, kTetherPresetCount, g_tetherTuning.name, path.string());
             } catch (const std::exception& e) {
                 REX::WARN("[Proxy] failed to parse '{}': {}", path.string(), e.what());
             }
@@ -128,11 +136,15 @@ namespace SuitProtocol
             try {
                 std::filesystem::create_directories(path.parent_path());
                 nlohmann::json j{
+                    { "preset", static_cast<int>(g_tetherPresetIndex + 1) },
+                    { "name", g_tetherTuning.name },
                     { "motionGain", g_tetherTuning.motionGain },
                     { "damping", g_tetherTuning.damping },
                     { "stiffness", g_tetherTuning.stiffness },
                     { "maxSwingDeg", g_tetherTuning.maxSwingDeg },
                     { "thighPush", g_tetherTuning.thighPush },
+                    { "strideSway", g_tetherTuning.strideSway },
+                    { "speedTrail", g_tetherTuning.speedTrail },
                     { "filterMs", g_tetherTuning.filterMs },
                     { "restDroopDeg", g_tetherTuning.restDroopDeg },
                     { "restStrapDeg", g_tetherTuning.restStrapDeg },
@@ -140,10 +152,8 @@ namespace SuitProtocol
                 std::ofstream out(path, std::ios::binary | std::ios::trunc);
                 out << j.dump(2) << '\n';
                 out.close();
-                REX::INFO("[Proxy] saved tether tuning to '{}': gain={:.2f} damp={:.2f} stiff={:.1f} maxDeg={:.0f} thigh={:.2f} filter={:.0f}ms droop={:.0f}deg strap={:.0f}deg",
-                    path.string(), g_tetherTuning.motionGain, g_tetherTuning.damping, g_tetherTuning.stiffness,
-                    g_tetherTuning.maxSwingDeg, g_tetherTuning.thighPush, g_tetherTuning.filterMs,
-                    g_tetherTuning.restDroopDeg, g_tetherTuning.restStrapDeg);
+                REX::INFO("[Proxy] saved tether preset {}/{} '{}' to '{}'",
+                    g_tetherPresetIndex + 1, kTetherPresetCount, g_tetherTuning.name, path.string());
                 return static_cast<bool>(out);
             } catch (const std::exception& e) {
                 REX::WARN("[Proxy] failed to save '{}': {}", path.string(), e.what());
@@ -204,28 +214,6 @@ namespace SuitProtocol
             return true;
         }
 
-        struct TunerParam
-        {
-            const char* label;
-            float TetherTuning::*field;
-            float lo;
-            float hi;
-            float step;
-            const char* unit;
-            bool updatesLayout;
-        };
-
-        constexpr std::array<TunerParam, 8> kTunerParams{ {
-            { "Motion Gain", &TetherTuning::motionGain,   0.20F, 4.00F, 0.20F, "",    false },
-            { "Damping",     &TetherTuning::damping,      0.15F, 1.00F, 0.04F, "",    false },
-            { "Stiffness",   &TetherTuning::stiffness,    2.50F, 10.0F, 0.40F, "",    false },
-            { "Max Swing",   &TetherTuning::maxSwingDeg,  4.00F, 36.0F, 2.00F, "deg", false },
-            { "Thigh Push",  &TetherTuning::thighPush,    0.00F, 0.70F, 0.04F, "",    false },
-            { "Smoothing",   &TetherTuning::filterMs,     20.0F, 140.F, 10.0F, "ms",  false },
-            { "Hang Droop",  &TetherTuning::restDroopDeg, 30.0F, 72.0F, 2.00F, "deg", true  },
-            { "Strap Tilt",  &TetherTuning::restStrapDeg, 4.00F, 28.0F, 1.00F, "deg", true  },
-        } };
-
         struct TetherTunerResult
         {
             bool layoutChanged{};
@@ -241,7 +229,6 @@ namespace SuitProtocol
                 0x60, 0x61, 0x62, 0x63, 0x64, 0x65, 0x66, 0x67, 0x68, 0x69, 0x6E
             };
             static std::array<bool, 11> s_prevDown{};
-            static std::size_t s_selected{};
 
             if (!IsStarfieldForegroundAndUnpaused()) {
                 s_prevDown.fill(false);
@@ -255,63 +242,25 @@ namespace SuitProtocol
                 s_prevDown[i] = down;
             }
 
-            auto formatVal = [](const TunerParam& p) {
-                const float v = g_tetherTuning.*(p.field);
-                return p.step >= 1.0F ? std::format("{:.0f}{}", v, p.unit) : std::format("{:.2f}{}", v, p.unit);
-            };
-            auto stepParam = [&](std::size_t idx, float dir) {
-                const auto& p = kTunerParams[idx];
-                float& v = g_tetherTuning.*(p.field);
-                v = std::clamp(v + dir * p.step, p.lo, p.hi);
-                if (p.updatesLayout) {
+            // Numpad 1..9: instantly switch between the 9 curated physics presets.
+            for (std::size_t n = 1; n <= kTetherPresetCount; ++n) {
+                if (pressed[n]) {
+                    g_tetherPresetIndex = n - 1;
+                    g_tetherTuning = GetTetherPreset(g_tetherPresetIndex);
                     ++g_tetherTuningVersion;
                     result.layoutChanged = true;
+                    result.toast = std::format("Tether Preset {}/{}: {}", n, kTetherPresetCount, g_tetherTuning.name);
+                    REX::INFO("[Proxy] live tether preset -> {}/{} '{}'", n, kTetherPresetCount, g_tetherTuning.name);
+                    return result;
                 }
-                result.toast = std::format("Tether: {} = {}", p.label, formatVal(p));
-                REX::INFO("[Proxy] live tune: {} = {}", p.label, formatVal(p));
-            };
-
-            if (pressed[7]) { // Num7: prev param
-                s_selected = (s_selected + kTunerParams.size() - 1) % kTunerParams.size();
-                const auto& p = kTunerParams[s_selected];
-                result.toast = std::format("Tether [{}/{}]: {} = {} (Num4-/6+)", s_selected + 1, kTunerParams.size(), p.label, formatVal(p));
-            } else if (pressed[8]) { // Num8: next param
-                s_selected = (s_selected + 1) % kTunerParams.size();
-                const auto& p = kTunerParams[s_selected];
-                result.toast = std::format("Tether [{}/{}]: {} = {} (Num4-/6+)", s_selected + 1, kTunerParams.size(), p.label, formatVal(p));
-            } else if (pressed[4]) { // Num4: decrease selected
-                stepParam(s_selected, -1.0F);
-            } else if (pressed[6]) { // Num6: increase selected
-                stepParam(s_selected, +1.0F);
-            } else if (pressed[1]) { // Num1: quick Motion Gain -
-                s_selected = 0;
-                stepParam(0, -1.0F);
-            } else if (pressed[3]) { // Num3: quick Motion Gain +
-                s_selected = 0;
-                stepParam(0, +1.0F);
-            } else if (pressed[2]) { // Num2: quick Damping + (calmer)
-                s_selected = 1;
-                stepParam(1, +1.0F);
-            } else if (pressed[5]) { // Num5: quick Damping - (livelier)
-                s_selected = 1;
-                stepParam(1, -1.0F);
-            } else if (pressed[9]) { // Num9: test impulse kick
-                result.testKick = true;
-                result.toast = std::format("Tether: Test impulse (gain={:.2f}, damp={:.2f})",
-                    g_tetherTuning.motionGain, g_tetherTuning.damping);
-            } else if (pressed[0]) { // Num0: save & log preset
+            }
+            if (pressed[0]) { // Num0: save & log selected preset
                 result.toast = SaveTetherTuning()
-                    ? std::format("Tether: Saved (gain={:.2f} damp={:.2f} stiff={:.1f} max={:.0f}deg)",
-                        g_tetherTuning.motionGain, g_tetherTuning.damping, g_tetherTuning.stiffness, g_tetherTuning.maxSwingDeg)
+                    ? std::format("Tether: Saved Preset {} ({})", g_tetherPresetIndex + 1, g_tetherTuning.name)
                     : "Tether: Save failed (check log)";
-            } else if (pressed[10]) { // Num.: reset defaults
-                g_tetherTuning = {};
-                ++g_tetherTuningVersion;
-                result.layoutChanged = true;
-                std::error_code ec;
-                std::filesystem::remove(TetherTuningPath(), ec);
-                result.toast = "Tether: Reset to defaults";
-                REX::INFO("[Proxy] live tune: reset to defaults");
+            } else if (pressed[10]) { // Num.: fire test drop-catch impulse on current preset
+                result.testKick = true;
+                result.toast = std::format("Tether: Test impulse on Preset {} ({})", g_tetherPresetIndex + 1, g_tetherTuning.name);
             }
             return result;
         }
@@ -1091,15 +1040,18 @@ namespace SuitProtocol
             m_tetherRightThigh = RE::NiPointer<RE::NiAVObject>{ root->GetObjectByName(kRightThigh) };
         }
         float thighRearward = 0.0F;
+        float thighForward = 0.0F;
         if (m_tetherRightThigh) {
             const auto thighWorld = PlacementFromTransform(m_tetherRightThigh->world);
             // Column 0 of R_Thigh is the +X bone axis pointing from hip down to knee.
             const float tx = thighWorld.rotation[0];
             const float ty = thighWorld.rotation[3];
             const float tz = thighWorld.rotation[6];
-            // Project onto anchor outward axis uOut (rear-right -55 deg).
+            // Project onto anchor outward axis uOut (rear-right -55 deg) and tangent axis uTan (+35 deg).
             const float dotOut = tx * ar[0] + ty * ar[3] + tz * ar[6];
+            const float dotTan = tx * ar[1] + ty * ar[4] + tz * ar[7];
             thighRearward = std::clamp(dotOut - 0.06F, 0.0F, 0.70F);
+            thighForward = std::clamp(dotTan, -0.70F, 0.70F);
         }
 
         const bool handoffActive = m_stowHandoffPhase == StowHandoffPhase::Active && m_stowedHelmetDesired;
@@ -1123,7 +1075,7 @@ namespace SuitProtocol
                 m_tetherPendulum.Reset(m_tetherLayout.emptyRestOutRad);
             }
             const float minOut = loaded ? m_tetherLayout.loadedRestOutRad : m_tetherLayout.emptyRestOutRad;
-            m_tetherPendulum.Step(dt, anchorWorld.rotation, pivotWorldPos, minOut, loaded, thighRearward, g_tetherTuning);
+            m_tetherPendulum.Step(dt, anchorWorld.rotation, pivotWorldPos, minOut, loaded, thighRearward, g_tetherTuning, thighForward);
             pose = m_tetherPendulum.Pose();
         }
         m_tetherWasLoaded = loaded;

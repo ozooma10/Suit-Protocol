@@ -329,6 +329,33 @@ namespace SuitProtocol
         return out;
     }
 
+    TetherTuning GetTetherPreset(std::size_t index) noexcept
+    {
+        // 9 curated, jitter-free presets arranged from restrained tactical (1-3),
+        // to balanced weighty EVA (4-6), to lively/expressive (7-9).
+        constexpr std::array<TetherTuning, kTetherPresetCount> kPresets{ {
+            // 1: Tactical Tight — disciplined military rig, subtle lag on stops & hard turns
+            { "Tactical Tight",     1.05F, 0.70F, 6.20F,  9.0F, 0.22F, 0.09F, 0.010F, 65.0F, 58.0F, 11.0F },
+            // 2: Heavy Snug — dense ~2.5 kg ceramic shell, slow deliberate gravity swing
+            { "Heavy Snug",         1.35F, 0.62F, 4.00F, 11.5F, 0.26F, 0.14F, 0.016F, 60.0F, 58.0F, 11.0F },
+            // 3: Stride Subtle — calm turns/stops, clean smooth leg-stride rhythm while walking
+            { "Stride Subtle",      1.30F, 0.56F, 4.90F, 13.0F, 0.32F, 0.22F, 0.020F, 55.0F, 58.0F, 11.0F },
+            // 4: Balanced EVA (default) — grounded everyday weight, clear stride + crisp stop settle
+            { "Balanced EVA",       1.85F, 0.48F, 4.80F, 15.5F, 0.34F, 0.24F, 0.022F, 50.0F, 58.0F, 11.0F },
+            // 5: Weighty Pendulum — deeper slower mass swing (~1.5 weighty settle oscillations)
+            { "Weighty Pendulum",   2.15F, 0.40F, 4.10F, 17.5F, 0.36F, 0.28F, 0.026F, 50.0F, 58.0F, 11.0F },
+            // 6: Snappy Carabiner — quicker metal-ring response, brisk settle without lingering wobble
+            { "Snappy Carabiner",   2.10F, 0.44F, 5.80F, 16.5F, 0.34F, 0.26F, 0.020F, 45.0F, 58.0F, 11.0F },
+            // 7: Active Stride — vivid walk/jog/sprint leg-stride sway, calm when standing still
+            { "Active Stride",      2.20F, 0.44F, 4.90F, 19.5F, 0.44F, 0.38F, 0.030F, 45.0F, 58.0F, 11.0F },
+            // 8: Loose Tether — freer quickdraw hang with expressive ~2-swing settle & swivel
+            { "Loose Tether",       2.55F, 0.34F, 4.30F, 22.0F, 0.40F, 0.34F, 0.032F, 42.0F, 58.0F, 11.0F },
+            // 9: Cinematic Dynamic — boldest expressive swing (upper-bound A/B reference)
+            { "Cinematic Dynamic",  3.00F, 0.30F, 4.70F, 25.0F, 0.46F, 0.42F, 0.036F, 40.0F, 58.0F, 11.0F },
+        } };
+        return kPresets[index < kTetherPresetCount ? index : kDefaultTetherPresetIndex];
+    }
+
     BeltTetherLayout SolveBeltTetherLayout(const SuitHipProfile& suit,
                                            const Grip::HelmetProfile* helmetProfile,
                                            const TetherTuning& tuning) noexcept
@@ -512,13 +539,15 @@ namespace SuitProtocol
         m_fastYawVel = 0.0F;
         m_slowYawVel = 0.0F;
         m_filteredThighRear = 0.0F;
+        m_filteredThighFwd = 0.0F;
+        m_prevThighFwd = 0.0F;
         m_hasPrevPos = false;
         m_hasPrevYaw = false;
     }
 
     void TetherPendulum::KickReleaseImpulse(const TetherTuning& tuning) noexcept
     {
-        const float g = std::isfinite(tuning.motionGain) ? std::clamp(tuning.motionGain, 0.20F, 4.00F) : 1.60F;
+        const float g = std::isfinite(tuning.motionGain) ? std::clamp(tuning.motionGain, 0.20F, 4.00F) : 1.85F;
         const float scale = std::clamp(0.45F + 0.45F * g, 0.50F, 2.20F);
         m_strapOutVel += 0.55F * scale;
         m_strapTanVel -= 0.30F * scale;
@@ -533,22 +562,26 @@ namespace SuitProtocol
                               float minOutRad,
                               bool loaded,
                               float thighRearward,
-                              const TetherTuning& tuning) noexcept
+                              const TetherTuning& tuning,
+                              float thighForward) noexcept
     {
         const float safeMinOut = std::isfinite(minOutRad) ? std::clamp(minOutRad, 0.0F, 0.85F) : 0.08726646F;
         const float safeThigh = std::isfinite(thighRearward) ? std::clamp(thighRearward, 0.0F, 0.75F) : 0.0F;
+        const float safeThighFwd = std::isfinite(thighForward) ? std::clamp(thighForward, -0.75F, 0.75F) : 0.0F;
         if (!std::isfinite(dt) || dt <= 1e-5F || !IsFinite3(pivotWorldPos)) {
             m_pose.strapOutRad = std::max(m_pose.strapOutRad, safeMinOut);
             return;
         }
         dt = std::clamp(dt, 0.001F, 0.050F);
 
-        const float gain = std::isfinite(tuning.motionGain) ? std::clamp(tuning.motionGain, 0.20F, 4.00F) : 1.60F;
-        const float damp = std::isfinite(tuning.damping) ? std::clamp(tuning.damping, 0.15F, 1.00F) : 0.42F;
-        const float omega2 = std::isfinite(tuning.stiffness) ? std::clamp(tuning.stiffness, 2.50F, 10.0F) : 5.20F;
-        const float maxDeg = std::isfinite(tuning.maxSwingDeg) ? std::clamp(tuning.maxSwingDeg, 4.0F, 36.0F) : 18.0F;
+        const float gain = std::isfinite(tuning.motionGain) ? std::clamp(tuning.motionGain, 0.20F, 4.00F) : 1.85F;
+        const float damp = std::isfinite(tuning.damping) ? std::clamp(tuning.damping, 0.15F, 1.00F) : 0.48F;
+        const float omega2 = std::isfinite(tuning.stiffness) ? std::clamp(tuning.stiffness, 2.50F, 10.0F) : 4.80F;
+        const float maxDeg = std::isfinite(tuning.maxSwingDeg) ? std::clamp(tuning.maxSwingDeg, 4.0F, 36.0F) : 15.5F;
         const float thighGain = std::isfinite(tuning.thighPush) ? std::clamp(tuning.thighPush, 0.00F, 0.70F) : 0.34F;
-        const float tauFastV = (std::isfinite(tuning.filterMs) ? std::clamp(tuning.filterMs, 20.0F, 140.0F) : 55.0F) * 0.001F;
+        const float strideSway = std::isfinite(tuning.strideSway) ? std::clamp(tuning.strideSway, 0.00F, 0.70F) : 0.24F;
+        const float speedTrail = std::isfinite(tuning.speedTrail) ? std::clamp(tuning.speedTrail, 0.00F, 0.06F) : 0.022F;
+        const float tauFastV = (std::isfinite(tuning.filterMs) ? std::clamp(tuning.filterMs, 20.0F, 140.0F) : 50.0F) * 0.001F;
         const float tauSlowV = tauFastV * 3.0F;
 
         // Anchor world basis columns: uOut = col 0, uTan = col 1, uUp = col 2.
@@ -611,6 +644,10 @@ namespace SuitProtocol
         // 3. Smooth right-thigh stride clearance (soft contact follow, no velocity spikes).
         const float alphaThigh = std::clamp(dt / (0.055F + dt), 0.0F, 1.0F);
         m_filteredThighRear += alphaThigh * (safeThigh - m_filteredThighRear);
+        const float prevFwd = m_filteredThighFwd;
+        m_filteredThighFwd += alphaThigh * (safeThighFwd - m_filteredThighFwd);
+        const float thighFwdVel = std::clamp((m_filteredThighFwd - prevFwd) / dt, -5.0F, 5.0F);
+        m_prevThighFwd = m_filteredThighFwd;
         const float dynamicFloor = safeMinOut + (loaded ? m_filteredThighRear * thighGain : m_filteredThighRear * thighGain * 0.45F);
 
         // 4. Project gravity and inertial forces into the belt anchor basis (with subtle idle deadzone).
@@ -624,23 +661,31 @@ namespace SuitProtocol
             const float av = std::abs(v);
             return av <= dz ? 0.0F : std::copysign(av - dz, v);
         };
-        const float accOut = deadzone(smoothAcc[0] * uOut[0] + smoothAcc[1] * uOut[1] + smoothAcc[2] * uOut[2], 0.28F);
-        const float accTan = deadzone(smoothAcc[0] * uTan[0] + smoothAcc[1] * uTan[1] + smoothAcc[2] * uTan[2], 0.28F);
-        const float accUp = deadzone(smoothAcc[0] * uUp[0] + smoothAcc[1] * uUp[1] + smoothAcc[2] * uUp[2], 0.40F);
+        const float accOut = deadzone(smoothAcc[0] * uOut[0] + smoothAcc[1] * uOut[1] + smoothAcc[2] * uOut[2], 0.25F);
+        const float accTan = deadzone(smoothAcc[0] * uTan[0] + smoothAcc[1] * uTan[1] + smoothAcc[2] * uTan[2], 0.25F);
+        const float accUp = deadzone(smoothAcc[0] * uUp[0] + smoothAcc[1] * uUp[1] + smoothAcc[2] * uUp[2], 0.35F);
 
-        const float aCentrifugal = m_fastYawVel * m_fastYawVel * 0.16F;
-        const float aTurnTan = deadzone(smoothYawAcc, 0.65F) * 0.15F;
-        const float effectiveOutForce = (aCentrifugal - accOut) + accUp * 0.14F;
-        const float effectiveTanForce = -(accTan + aTurnTan);
+        // Subtle rearward trail lean + footstep-synchronized stride sway while walking/jogging/sprinting.
+        const float speedTan = std::clamp(m_fastVel[0] * uTan[0] + m_fastVel[1] * uTan[1] + m_fastVel[2] * uTan[2], -7.0F, 7.0F);
+        const float horizSpeed = std::hypot(m_fastVel[0], m_fastVel[1]);
+        const float strideWeight = std::clamp((horizSpeed - 0.15F) / 1.2F, 0.0F, 1.0F);
+        const float trailTan = -speedTan * speedTrail;
+        const float strideTanOffset = -m_filteredThighFwd * strideSway * strideWeight;
+        const float strideOutLift = std::abs(thighFwdVel) * strideSway * 0.14F * strideWeight;
+
+        const float aCentrifugal = m_fastYawVel * m_fastYawVel * 0.18F;
+        const float aTurnTan = deadzone(smoothYawAcc, 0.55F) * 0.18F;
+        const float effectiveOutForce = (aCentrifugal - accOut) + accUp * 0.16F;
+        const float effectiveTanForce = -(accTan + aTurnTan) - thighFwdVel * strideSway * 1.4F * strideWeight;
 
         // 5. Link 1 (belt webbing + carabiner) — taut, damped, inward-clamped at dynamicFloor.
         const float maxStrapOut = dynamicFloor + (loaded ? maxDeg : maxDeg * 0.65F) * kDegToRad;
-        const float maxStrapTan = (loaded ? maxDeg * 0.72F : maxDeg * 0.50F) * kDegToRad;
-        const float targetStrapOut = std::clamp(std::max(dynamicFloor, gravOut), dynamicFloor, maxStrapOut);
-        const float targetStrapTan = std::clamp(gravTan, -maxStrapTan, maxStrapTan);
+        const float maxStrapTan = (loaded ? maxDeg * 0.78F : maxDeg * 0.50F) * kDegToRad;
+        const float targetStrapOut = std::clamp(std::max(dynamicFloor + strideOutLift, gravOut), dynamicFloor, maxStrapOut);
+        const float targetStrapTan = std::clamp(gravTan + trailTan * 0.55F + strideTanOffset * 0.50F, -maxStrapTan, maxStrapTan);
 
-        const float omega1 = loaded ? (omega2 * 1.45F) : (omega2 * 2.00F);
-        const float zeta1 = loaded ? std::clamp(damp + 0.12F, 0.22F, 1.0F) : std::clamp(damp + 0.22F, 0.30F, 1.0F);
+        const float omega1 = loaded ? (omega2 * 1.42F) : (omega2 * 2.00F);
+        const float zeta1 = loaded ? std::clamp(damp + 0.10F, 0.22F, 1.0F) : std::clamp(damp + 0.20F, 0.30F, 1.0F);
         const float invLever1 = (loaded ? 1.55F : 2.10F) * gain;
         const float ddStrapOut = (omega1 * omega1) * (targetStrapOut - m_pose.strapOutRad)
                                - (2.0F * zeta1 * omega1) * m_strapOutVel
@@ -686,8 +731,8 @@ namespace SuitProtocol
         const float maxHelmTan = (maxDeg * 0.72F) * kDegToRad;
         const float maxHelmTwist = (maxDeg * 0.45F) * kDegToRad;
 
-        const float targetHelmOut = std::clamp((gravOut - m_pose.strapOutRad) * 0.30F, minHelmOut, maxHelmOut);
-        const float targetHelmTan = std::clamp((gravTan - m_pose.strapTanRad) * 0.35F, -maxHelmTan, maxHelmTan);
+        const float targetHelmOut = std::clamp((gravOut - m_pose.strapOutRad) * 0.28F + strideOutLift * 0.65F, minHelmOut, maxHelmOut);
+        const float targetHelmTan = std::clamp((gravTan - m_pose.strapTanRad) * 0.32F + trailTan * 0.70F + strideTanOffset * 0.65F, -maxHelmTan, maxHelmTan);
 
         const float zeta2 = damp;
         const float invLever2 = 1.45F * gain;
