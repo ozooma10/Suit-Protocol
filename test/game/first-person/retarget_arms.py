@@ -158,7 +158,7 @@ def build_motions(source_rig, target_rig, directory, scratch):
         return sample_clip(api, source, target, path, source_rig, scratch, ordered_names, contact)
     seat = read(CLIPS / "helmet_held_to_head.af", "equip")
     lift = read(reference, "remove")
-    stow = read(CLIPS / "helmet_held_to_stow.af")
+    stow = read(CLIPS / "helmet_held_to_stow_tucked.af")
     if tuple(map(len, (seat, lift, stow))) != (165, 141, 25):
         raise ValueError("Third-person clip lengths have changed. Check the first-person handoff frames.")
     # The full equip route starts Lin's clip at frame 24, after the hip pickup.
