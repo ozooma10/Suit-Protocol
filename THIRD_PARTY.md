@@ -4,56 +4,13 @@
 
 ### Starfield MQ101 Lin helmet motion
 
-`helmet_held_to_head.af` is derived from Starfield's
-`scenes/mq101_001_miningscene/female/animstart_lin.af` (source frames 2958-3110),
-authored by Bethesda Game Studios. Edits normalize placement, fit/rebase the
-helmet carrier, and add a 12-frame lead-in.
+`helmet_held_to_head.af` is derived from Starfield's `scenes/mq101_001_miningscene/female/animstart_lin.af` 
 
-`helmet_head_to_held.af` uses the fitted Lin crop in reverse, with the chin
-adjustment shortened, a 12-frame entry pose, and an 18-frame blend into the
-Read the Room-derived held endpoint. The first-person clips
-(`helmet_1p_equip.af`, `helmet_1p_remove.af`) retarget the Lin equip, removal,
-and hip motions onto Starfield's first-person arm hierarchy. The preserved
-inputs and derivation are described in `authoring/history/README.md` and
-`test/game/first-person/README.md`.
+The first-person clips (`helmet_1p_equip.af`, `helmet_1p_remove.af`) retarget the Lin equip, removal, and hip motions onto Starfield's first-person arm hierarchy.
 
 ### Starfield Heller equip
 
-`helmet_held_to_head_heller.af` derives from
-`scenes/mq101_001_miningscene/animstart_heller.af` (F2510-2632), authored by
-Bethesda Game Studios, with a fitted carrier, 12-frame lead, and arm-clearance
-pass. See `authoring/build_motion_variations.py` for the pinned source hash and
-`docs/MOTION_VARIATIONS.md` for the derivation.
-
-### Starfield MQ101 helmet equip sounds
-
-The third-person equip scenes and first-person equip idle reference Bethesda
-Game Studios' native Wwise events `QSTMQ10106HellerPutOnHelmetOneshot` and
-`QSTMQ10108LinPutOnHelmetOneshot`, played directly from the game's sound bank.
-No unchanged game audio files are packaged. The scene generator aligns the
-measured contact peaks to the cropped clips, starting Lin at F15 and Heller at
-F38 (and starting Lin's event on the opening frame of the first-person equip
-idle).
-
-### Starfield helmet removal and hip handling foley
-
-- `Sound/OSF/SuitProtocol/helmet_unequip_foley.wav` combines short,
-  forward-playing snippets from Bethesda Game Studios' `ITMHelmetPickup02`
-  (WEM `527290786`), `ITMHelmetPickup04` (WEM `499498450`), and the Lin/Heller
-  equip recordings above, filtered, faded, lowered in level, and aligned to the
-  removal motion (`authoring/build_removal_foley.py`).
-- `Sound/OSF/SuitProtocol/helmet_unstow_foley.wav` and
-  `Sound/OSF/SuitProtocol/helmet_stow_foley.wav` use short forward-playing
-  excerpts from Bethesda Game Studios' `ITMHelmetPickup04`, `ITMHelmetPickup02`,
-  and `ITMHelmetPutdown02` (`authoring/build_handling_foley.py`).
-- `Sound/OSF/SuitProtocol/helmet_unequip_foley_1p.wav` trims the removal foley
-  from frame 42 and appends the stow foley for the first-person removal idle
-  (`authoring/build_first_person_foley.py`).
-
-All Starfield-derived animations and foley originate from Bethesda Game Studios
-game assets and are provided solely for use with Starfield.
-
-## Code
+`helmet_held_to_head_heller.af` derives from `scenes/mq101_001_miningscene/animstart_heller.af` (
 
 ### CommonLibSF
 
