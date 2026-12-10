@@ -845,7 +845,32 @@ def render_trailer(manifest: dict[str, Any], output_override: Path | None, draft
                     af_chain.append(f"afade=t=in:st=0:d={afin:.3f}")
                 if afout > 0:
                     af_chain.append(f"afade=t=out:st={max(0.0, dur - afout):.3f}:d={afout:.3f}")
-                filters.append(f"[{audio_src_idx}:a]{','.join(af_chain)}[aout]")
+                # Optional sound effects layered onto this segment's own audio, each placed
+                # "at" seconds from the segment start: {"file": "sfx/x.wav", "at": 6.4, "gain_db": -4}
+                sfx_list = seg.get("sfx") or []
+                if sfx_list:
+                    filters.append(f"[{audio_src_idx}:a]{','.join(af_chain[:2])}[abase]")
+                    mix_labels = ["[abase]"]
+                    for n, sfx in enumerate(sfx_list):
+                        sfx_path = TRAILER_DIR / sfx["file"]
+                        if not sfx_path.exists():
+                            raise FileNotFoundError(f"sfx file missing for {seg_id}: {sfx_path}")
+                        cmd += ["-i", str(sfx_path)]
+                        delay_ms = max(0, int(round(float(sfx.get("at", 0.0)) * 1000)))
+                        filters.append(
+                            f"[{extra_inputs}:a]aresample=48000,aformat=channel_layouts=stereo,"
+                            f"volume={float(sfx.get('gain_db', 0.0)):.2f}dB,"
+                            f"adelay={delay_ms}:all=1[sfx{n}]"
+                        )
+                        mix_labels.append(f"[sfx{n}]")
+                        extra_inputs += 1
+                    filters.append(
+                        f"{''.join(mix_labels)}amix=inputs={len(mix_labels)}:duration=first:normalize=0[amixed]"
+                    )
+                    post = af_chain[2:] or ["anull"]
+                    filters.append(f"[amixed]{','.join(post)}[aout]")
+                else:
+                    filters.append(f"[{audio_src_idx}:a]{','.join(af_chain)}[aout]")
 
                 cmd += [
                     "-filter_complex",
