@@ -28,4 +28,20 @@ namespace SuitProtocol::Util::GraphRead
         outDirty = dirty;
         return CacheEntryResult::Ok;
     }
+
+    bool ReadSkyWind(std::uintptr_t skyAddress, std::uintptr_t speedOffset, std::uintptr_t directionOffset,
+        std::uintptr_t turbulenceOffset, SkyWindSample& outSample) noexcept
+    {
+        if (!skyAddress) return false;
+        SkyWindSample sample{};
+        __try {
+            std::memcpy(&sample.speed, reinterpret_cast<const void*>(skyAddress + speedOffset), sizeof(sample.speed));
+            std::memcpy(&sample.directionRad, reinterpret_cast<const void*>(skyAddress + directionOffset), sizeof(sample.directionRad));
+            std::memcpy(&sample.turbulence, reinterpret_cast<const void*>(skyAddress + turbulenceOffset), sizeof(sample.turbulence));
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+            return false;
+        }
+        outSample = sample;
+        return true;
+    }
 }

@@ -1235,6 +1235,114 @@ namespace SuitProtocol
         return pivot;
     }
 
+    ModelPlacement BuildCarabinerGatePlacement(const std::array<float, 3>& hingeOrigin,
+                                               float openRad,
+                                               float scale) noexcept
+    {
+        ModelPlacement gate{};
+        gate.translation = IsFinite3(hingeOrigin) ? hingeOrigin : std::array<float, 3>{};
+        const float safeOpen = std::isfinite(openRad) ? std::clamp(openRad, 0.0F, 0.70F) : 0.0F;
+        // The carabiner lies in the X-Z plane of TetherPivot with the gate extending upward (+Z)
+        // from its lower hinge on the +X side. RotY(-openRad) deflects the gate tip inward (-X)
+        // toward the carabiner spine.
+        gate.rotation = RotY(-safeOpen);
+        gate.scale = (std::isfinite(scale) && scale > 1e-4F) ? scale : 1.0F;
+        return gate;
+    }
+
+    void CarabinerGateSpring::Reset() noexcept
+    {
+        m_angleRad = 0.0F;
+        m_velRad = 0.0F;
+        m_pushElapsed = 0.0F;
+        m_pushStartRad = 0.0F;
+        m_pushTargetRad = kDefaultPeakRad;
+        m_pushing = false;
+        m_active = false;
+    }
+
+    void CarabinerGateSpring::Trigger(float peakRad) noexcept
+    {
+        const float safePeak = std::isfinite(peakRad) ? std::clamp(peakRad, 0.05F, 0.65F) : kDefaultPeakRad;
+        m_pushStartRad = m_angleRad;
+        m_pushTargetRad = std::max(safePeak, m_angleRad);
+        m_pushElapsed = 0.0F;
+        m_velRad = 0.0F;
+        m_pushing = true;
+        m_active = true;
+    }
+
+    void CarabinerGateSpring::Step(float dt) noexcept
+    {
+        if (!m_active || !std::isfinite(dt) || dt <= 1e-5F) return;
+        float remaining = std::clamp(dt, 0.0005F, 0.050F);
+        constexpr float kMaxSubstep = 0.004F;
+        constexpr float kSnapOmega = 36.0F; // crisp steel coil spring (~44 ms snap-shut, readable at 60 FPS)
+        constexpr float kSnapZeta = 0.18F;
+        constexpr float kNoseRestitution = 0.34F;
+        constexpr float kSettleSpeedThreshold = 1.20F;
+
+        while (remaining > 1e-6F && m_active) {
+            const float subDt = std::min(remaining, kMaxSubstep);
+            remaining -= subDt;
+
+            if (m_pushing) {
+                m_pushElapsed += subDt;
+                const float u = std::clamp(m_pushElapsed / kPushDurationSec, 0.0F, 1.0F);
+                const float s = u * u * (3.0F - 2.0F * u);
+                m_angleRad = std::lerp(m_pushStartRad, m_pushTargetRad, s);
+                m_velRad = 0.0F;
+                if (m_pushElapsed >= kPushDurationSec) {
+                    m_angleRad = m_pushTargetRad;
+                    m_velRad = 0.0F;
+                    m_pushing = false;
+                }
+                continue;
+            }
+
+            const float dd = -(kSnapOmega * kSnapOmega) * m_angleRad - (2.0F * kSnapZeta * kSnapOmega) * m_velRad;
+            m_velRad += dd * subDt;
+            m_angleRad += m_velRad * subDt;
+
+            // Solid forged carabiner nose stop at 0.0 rad: gate rebounds slightly inward instead of
+            // passing outward through the nose, then snaps cleanly shut.
+            if (m_angleRad <= 0.0F) {
+                m_angleRad = 0.0F;
+                if (m_velRad < -kSettleSpeedThreshold) {
+                    m_velRad = -m_velRad * kNoseRestitution;
+                } else {
+                    m_velRad = 0.0F;
+                    m_active = false;
+                }
+            } else if (m_angleRad > 0.65F) {
+                m_angleRad = 0.65F;
+                if (m_velRad > 0.0F) m_velRad = 0.0F;
+            }
+        }
+    }
+
+    void ApplySkyWindToEnvironment(TetherEnvironment& env,
+                                   float rawWindSpeed,
+                                   float windDirectionRad,
+                                   float rawWindTurbulence) noexcept
+    {
+        if (!std::isfinite(rawWindSpeed) || rawWindSpeed <= 1e-4F || !std::isfinite(windDirectionRad)) {
+            env.windWorldAccel = { 0.0F, 0.0F, 0.0F };
+            env.windTurbulence = 0.0F;
+            return;
+        }
+        // Smooth conservative saturation so unknown engine speed units can never destabilize
+        // the pendulum: ~0.76 m/s^2 at 0.2, ~1.8 m/s^2 at 0.5, ~3.1 m/s^2 at 1.0, capped at 4.5 m/s^2.
+        constexpr float kMaxWindAccel = 4.5F;
+        const float accelMag = kMaxWindAccel * std::tanh(rawWindSpeed * 0.85F);
+        env.windWorldAccel = {
+            accelMag * std::cos(windDirectionRad),
+            accelMag * std::sin(windDirectionRad),
+            0.0F,
+        };
+        env.windTurbulence = std::isfinite(rawWindTurbulence) ? std::clamp(rawWindTurbulence, 0.0F, 1.0F) : 0.0F;
+    }
+
     ModelPlacement EvaluateTetheredHelmetInHips(const BeltTetherLayout& layout,
                                                 const TetherPose& pose,
                                                 const HelmetModelFit* fit) noexcept
@@ -1460,6 +1568,7 @@ namespace SuitProtocol
         m_releaseDropTanMax = 0.0F;
         m_releaseDropTwistMax = 0.0F;
         m_releaseDropTimer = 0.0F;
+        m_simTime = 0.0;
         m_hasPrevPos = false;
         m_hasPrevYaw = false;
     }
@@ -1573,7 +1682,8 @@ namespace SuitProtocol
                               bool loaded,
                               float thighRearward,
                               const TetherTuning& tuning,
-                              float thighForward) noexcept
+                              float thighForward,
+                              const TetherEnvironment& env) noexcept
     {
         const float safeMinOut = std::isfinite(minOutRad) ? std::clamp(minOutRad, 0.0F, 0.85F) : 0.08726646F;
         const float safeThigh = std::isfinite(thighRearward) ? std::clamp(thighRearward, 0.0F, 0.75F) : 0.0F;
@@ -1583,6 +1693,7 @@ namespace SuitProtocol
             return;
         }
         dt = std::clamp(dt, 0.001F, 0.050F);
+        m_simTime += static_cast<double>(dt);
 
         const float gain = std::isfinite(tuning.motionGain) ? std::clamp(tuning.motionGain, 0.20F, 4.00F) : 2.15F;
         const float damp = std::isfinite(tuning.damping) ? std::clamp(tuning.damping, 0.15F, 1.00F) : 0.40F;
@@ -1593,6 +1704,40 @@ namespace SuitProtocol
         const float speedTrail = std::isfinite(tuning.speedTrail) ? std::clamp(tuning.speedTrail, 0.00F, 0.06F) : 0.026F;
         const float tauFastV = (std::isfinite(tuning.filterMs) ? std::clamp(tuning.filterMs, 20.0F, 140.0F) : 50.0F) * 0.001F;
         const float tauSlowV = tauFastV * 3.0F;
+
+        // Ambient gravity regime (1.0g reduces identically to the baseline 1g physics):
+        //   High-G (> 1.0g): sqrt(g) stiffer frequency, tauter hang & envelope, slightly crisper settle
+        //   Low-G (0.03g..0.85g): sqrt(g) slower languid swings, wider inertial arc/trail, gentle settle
+        //   Zero-G (< 0.03g): gravity restoring torque vanishes -> weightless off-hip float in all 5 DOFs
+        const float gRaw = std::isfinite(env.gravityG) ? std::clamp(env.gravityG, 0.0F, 3.0F) : 1.0F;
+        float zeroGBlend = 0.0F;
+        if (gRaw < 0.03F) {
+            const float u = std::clamp((0.03F - gRaw) / 0.03F, 0.0F, 1.0F);
+            zeroGBlend = u * u * (3.0F - 2.0F * u);
+        }
+        const float gravWeight = 1.0F - zeroGBlend;
+        const float gEffective = std::max(gRaw, 0.03F);
+        const float gravFreqScale = std::sqrt(gEffective);
+        float gravDampScale = 1.0F;
+        if (gRaw > 1.0F) {
+            gravDampScale = 1.0F + 0.08F * (gRaw - 1.0F);
+        } else if (gRaw < 1.0F) {
+            gravDampScale = std::lerp(0.84F, 1.0F, gravFreqScale);
+        }
+        float envScale = 1.0F;
+        if (gRaw > 1.0F) {
+            envScale = 1.0F / (1.0F + 0.14F * (gRaw - 1.0F));
+        } else if (gRaw < 1.0F) {
+            envScale = 1.0F + 0.65F * (1.0F - gravFreqScale);
+        }
+        float trailGravScale = 1.0F;
+        if (gRaw > 1.0F) {
+            trailGravScale = 1.0F / gravFreqScale;
+        } else if (gRaw < 1.0F) {
+            trailGravScale = std::min(1.85F, 1.0F / gravFreqScale);
+        }
+        trailGravScale *= gravWeight;
+        const float strideLiftScale = (gRaw > 1.0F ? (1.0F / gravFreqScale) : 1.0F) * gravWeight;
 
         // Anchor world basis columns: uOut = col 0, uTan = col 1, uUp = col 2.
         const std::array<float, 3> uOut{ anchorWorldRotation[0], anchorWorldRotation[3], anchorWorldRotation[6] };
@@ -1660,12 +1805,12 @@ namespace SuitProtocol
         m_prevThighFwd = m_filteredThighFwd;
         const float dynamicFloor = safeMinOut + (loaded ? m_filteredThighRear * thighGain : m_filteredThighRear * thighGain * 0.45F);
 
-        // 4. Project gravity and inertial forces into the belt anchor basis (with subtle idle deadzone).
+        // 4. Project gravity, inertial forces, and exterior weather wind into the belt anchor basis.
         const float gOut = -uOut[2];
         const float gTan = -uTan[2];
         const float gDown = std::max(0.25F, uUp[2]);
-        const float gravOut = std::atan2(gOut, gDown);
-        const float gravTan = std::atan2(gTan, gDown);
+        const float gravOut = std::atan2(gOut, gDown) * gravWeight;
+        const float gravTan = std::atan2(gTan, gDown) * gravWeight;
 
         auto deadzone = [](float v, float dz) noexcept {
             const float av = std::abs(v);
@@ -1675,23 +1820,111 @@ namespace SuitProtocol
         const float accTan = deadzone(smoothAcc[0] * uTan[0] + smoothAcc[1] * uTan[1] + smoothAcc[2] * uTan[2], 0.25F);
         const float accUp = deadzone(smoothAcc[0] * uUp[0] + smoothAcc[1] * uUp[1] + smoothAcc[2] * uUp[2], 0.35F);
 
+        // Exterior weather wind projection + smooth deterministic gust/flutter modulation.
+        // Zero wind produces exact 0.0F across all channels.
+        float windOutForce1 = 0.0F;
+        float windTanForce1 = 0.0F;
+        float windOutForce2 = 0.0F;
+        float windTanForce2 = 0.0F;
+        float windTwistAcc = 0.0F;
+        if (IsFinite3(env.windWorldAccel)) {
+            const float rawWindMag = std::sqrt(env.windWorldAccel[0] * env.windWorldAccel[0] +
+                                               env.windWorldAccel[1] * env.windWorldAccel[1] +
+                                               env.windWorldAccel[2] * env.windWorldAccel[2]);
+            if (std::isfinite(rawWindMag) && rawWindMag > 1e-4F) {
+                constexpr float kMaxInputWindAccel = 12.0F;
+                const float clampScale = rawWindMag > kMaxInputWindAccel ? (kMaxInputWindAccel / rawWindMag) : 1.0F;
+                const float wx = env.windWorldAccel[0] * clampScale;
+                const float wy = env.windWorldAccel[1] * clampScale;
+                const float wz = env.windWorldAccel[2] * clampScale;
+                const float windMag = rawWindMag * clampScale;
+                const float turb = std::isfinite(env.windTurbulence) ? std::clamp(env.windTurbulence, 0.0F, 1.0F) : 0.0F;
+
+                // Wind pushes the hanging gear in the direction of the wind vector (+wOut / +wTan).
+                const float wOut = wx * uOut[0] + wy * uOut[1] + wz * uOut[2];
+                const float wTan = wx * uTan[0] + wy * uTan[1] + wz * uTan[2];
+                const float t = static_cast<float>(m_simTime);
+                const float gustMain = 1.0F + (0.28F + 0.55F * turb) *
+                    (0.62F * std::sin(2.15F * t) + 0.38F * std::sin(5.07F * t + 1.10F));
+
+                if (loaded) {
+                    const float eddyOut = (0.10F + 0.30F * turb) * windMag * std::sin(4.10F * t + 0.60F);
+                    const float eddyTan = (0.14F + 0.34F * turb) * windMag * std::sin(3.65F * t + 1.75F);
+                    const float crossLift = 0.16F * std::abs(wTan);
+                    windOutForce1 = (wOut + crossLift) * 0.32F * gustMain + eddyOut * 0.28F;
+                    windTanForce1 = wTan * 0.34F * gustMain + eddyTan * 0.30F;
+                    windOutForce2 = (wOut + crossLift) * 0.46F * gustMain + eddyOut * 0.42F;
+                    windTanForce2 = wTan * 0.48F * gustMain + eddyTan * 0.46F;
+                    windTwistAcc = (0.32F * wTan * gustMain +
+                                    (0.18F + 0.38F * turb) * windMag * std::sin(3.35F * t + 2.10F)) *
+                                   (0.48F * gain);
+                } else {
+                    // Empty webbing + carabiner has higher drag-to-mass ratio: livelier high-frequency flutter.
+                    const float flutterOut = (0.24F + 0.56F * turb) * windMag *
+                        (0.60F * std::sin(7.90F * t + 0.40F) + 0.40F * std::sin(12.70F * t + 1.90F));
+                    const float flutterTan = (0.28F + 0.62F * turb) * windMag *
+                        (0.65F * std::sin(6.80F * t + 1.30F) + 0.35F * std::sin(11.30F * t + 0.20F));
+                    const float crossLift = 0.24F * std::abs(wTan);
+                    windOutForce1 = (wOut + crossLift) * 0.78F * gustMain + flutterOut * 0.72F;
+                    windTanForce1 = wTan * 0.82F * gustMain + flutterTan * 0.78F;
+                }
+            }
+        }
+
         // Subtle rearward trail lean + footstep-synchronized stride sway while walking/jogging/sprinting.
         const float speedTan = std::clamp(m_fastVel[0] * uTan[0] + m_fastVel[1] * uTan[1] + m_fastVel[2] * uTan[2], -7.0F, 7.0F);
         const float horizSpeed = std::hypot(m_fastVel[0], m_fastVel[1]);
         const float strideWeight = std::clamp((horizSpeed - 0.15F) / 1.2F, 0.0F, 1.0F);
-        const float trailTan = -speedTan * speedTrail;
-        const float strideTanOffset = -m_filteredThighFwd * strideSway * strideWeight;
-        const float strideOutLift = std::abs(thighFwdVel) * strideSway * 0.14F * strideWeight;
+        const float trailTan = -speedTan * speedTrail * trailGravScale;
+        const float strideTanOffset = -m_filteredThighFwd * strideSway * strideWeight * gravWeight;
+        const float strideOutLift = std::abs(thighFwdVel) * strideSway * 0.14F * strideWeight * strideLiftScale;
 
         const float aCentrifugal = m_fastYawVel * m_fastYawVel * 0.18F;
         const float aTurnTan = deadzone(smoothYawAcc, 0.55F) * 0.18F;
         const float effectiveOutForce = (aCentrifugal - accOut) + accUp * 0.16F;
-        const float effectiveTanForce = -(accTan + aTurnTan) - thighFwdVel * strideSway * 1.4F * strideWeight;
+        const float effectiveTanForce = -(accTan + aTurnTan) - thighFwdVel * strideSway * 1.4F * strideWeight * gravWeight;
+
+        // Subtle deterministic zero-G micro-drift so the floating helmet stays organically alive
+        // even when the actor hovers stationary in zero-G (strictly 0.0F whenever gravity >= 0.03g).
+        float zeroGDriftStrapOut = 0.0F;
+        float zeroGDriftStrapTan = 0.0F;
+        float zeroGDriftHelmOut = 0.0F;
+        float zeroGDriftHelmTan = 0.0F;
+        float zeroGDriftTwist = 0.0F;
+        if (zeroGBlend > 0.0F) {
+            const float t = static_cast<float>(m_simTime);
+            zeroGDriftStrapOut = zeroGBlend * 0.025F * std::sin(0.83F * t + 0.40F);
+            zeroGDriftStrapTan = zeroGBlend * 0.045F * (0.65F * std::sin(0.71F * t + 1.10F) + 0.35F * std::sin(1.37F * t));
+            zeroGDriftHelmOut = zeroGBlend * 0.035F * std::sin(0.61F * t + 2.00F);
+            zeroGDriftHelmTan = zeroGBlend * 0.045F * (0.60F * std::sin(0.53F * t + 0.70F) + 0.40F * std::sin(1.19F * t + 1.80F));
+            zeroGDriftTwist = zeroGBlend * 0.050F * std::sin(0.47F * t + 2.60F);
+        }
+
+        // Soft strap-length cushion near the outer zero-G angular envelope (exact 0.0F at >= 0.03g).
+        auto softOuterStop = [](float val, float hi, float span, float blend) noexcept -> float {
+            if (blend <= 0.0F || span <= 0.05F) return 0.0F;
+            const float margin = std::min(0.18F, span * 0.22F);
+            if (val > hi - margin) return -blend * 14.0F * (val - (hi - margin));
+            return 0.0F;
+        };
+        auto softSymmetricStop = [](float val, float lim, float blend) noexcept -> float {
+            if (blend <= 0.0F || lim <= 0.05F) return 0.0F;
+            const float margin = std::min(0.16F, lim * 0.22F);
+            if (val > lim - margin) return -blend * 14.0F * (val - (lim - margin));
+            if (val < -(lim - margin)) return blend * 14.0F * (-(lim - margin) - val);
+            return 0.0F;
+        };
 
         // 5. Link 1 (belt webbing + carabiner) — taut, damped, inward-clamped at dynamicFloor,
-        // with a real-1g gravity catch regime that smoothly blends back into normal locomotion tuning.
-        const float maxStrapOut = dynamicFloor + (loaded ? maxDeg : maxDeg * 0.65F) * kDegToRad;
-        const float maxStrapTan = (loaded ? maxDeg * 0.78F : maxDeg * 0.50F) * kDegToRad;
+        // with gravity-scaled compound-pendulum drop & weightless zero-G drift.
+        const float gravMaxStrapOut = dynamicFloor + (loaded ? maxDeg : maxDeg * 0.65F) * envScale * kDegToRad;
+        const float gravMaxStrapTan = (loaded ? maxDeg * 0.78F : maxDeg * 0.50F) * envScale * kDegToRad;
+        const float zeroGMaxStrapOut = std::clamp(dynamicFloor + (loaded ? 55.0F : 38.0F) * kDegToRad,
+                                                  dynamicFloor + 0.35F, 1.25F);
+        const float zeroGMaxStrapTan = (loaded ? 42.0F : 32.0F) * kDegToRad;
+        const float maxStrapOut = std::lerp(gravMaxStrapOut, zeroGMaxStrapOut, zeroGBlend);
+        const float maxStrapTan = std::lerp(gravMaxStrapTan, zeroGMaxStrapTan, zeroGBlend);
+
         const bool strapDropping = m_releaseDropTimer > 0.0F ||
             m_releaseDropStrapOutMax > maxStrapOut + 0.03F ||
             m_releaseDropStrapTanMax > maxStrapTan + 0.03F;
@@ -1700,44 +1933,177 @@ namespace SuitProtocol
             : 0.0F;
         const float effMaxStrapOut = std::max(maxStrapOut, m_releaseDropStrapOutMax);
         const float effMaxStrapTan = std::max(maxStrapTan, m_releaseDropStrapTanMax);
-        const float targetStrapOut = std::clamp(std::max(dynamicFloor + strideOutLift, gravOut), dynamicFloor, maxStrapOut);
+
+        const float gravTargetStrapOut = std::clamp(std::max(dynamicFloor + strideOutLift, gravOut), dynamicFloor, maxStrapOut);
+        const float zeroGTargetStrapOut = std::clamp(dynamicFloor + (loaded ? 0.38F : 0.24F), dynamicFloor, maxStrapOut);
+        const float targetStrapOut = std::lerp(gravTargetStrapOut, zeroGTargetStrapOut, zeroGBlend);
         const float targetStrapTan = std::clamp(gravTan + trailTan * 0.55F + strideTanOffset * 0.50F, -maxStrapTan, maxStrapTan);
 
-        const float baseOmega1 = loaded ? (omega2 * 1.42F) : (omega2 * 2.00F);
-        const float baseZeta1 = loaded ? std::clamp(damp + 0.10F, 0.22F, 1.0F) : std::clamp(damp + 0.20F, 0.30F, 1.0F);
-        // True 1g compound-pendulum drop frequencies (L_eff ~ 0.23 m -> sqrt(g/L_eff) ~ 6.5 rad/s)
-        // with sin(theta) gravitational torque so large release angles never slingshot faster than 1g.
-        const float dropOmega1 = loaded ? 6.70F : 11.50F;
-        const float dropZeta1 = loaded ? 0.58F : 0.52F;
-        const float omega1 = std::lerp(baseOmega1, dropOmega1, dropBlend);
-        const float zeta1 = std::lerp(baseZeta1, dropZeta1, dropBlend);
+        const float baseOmega1 = (loaded ? (omega2 * 1.42F) : (omega2 * 2.00F)) * gravFreqScale;
+        const float baseZeta1 = std::clamp((loaded ? (damp + 0.10F) : (damp + 0.20F)) * gravDampScale,
+                                           loaded ? 0.20F : 0.26F, 1.0F);
+        // True gravity-scaled compound-pendulum drop frequencies (at 1g, L_eff ~ 0.23 m -> ~6.5 rad/s)
+        // with sin(theta) gravitational torque so large release angles match local planetary gravity.
+        const float dropOmega1 = (loaded ? 6.70F : 11.50F) * gravFreqScale;
+        const float dropZeta1 = std::clamp((loaded ? 0.58F : 0.52F) * gravDampScale, 0.24F, 1.0F);
+        const float gravOmega1 = std::lerp(baseOmega1, dropOmega1, dropBlend);
+        const float gravZeta1 = std::lerp(baseZeta1, dropZeta1, dropBlend);
+        const float omega1 = std::lerp(gravOmega1, loaded ? 0.55F : 0.90F, zeroGBlend);
+        const float zeta1 = std::lerp(gravZeta1, loaded ? 0.34F : 0.42F, zeroGBlend);
         const float invLever1 = (loaded ? 1.55F : 2.10F) * gain;
-        const float ddStrapOut = (omega1 * omega1) * std::sin(targetStrapOut - m_pose.strapOutRad)
-                               - (2.0F * zeta1 * omega1) * m_strapOutVel
-                               + effectiveOutForce * invLever1;
-        const float ddStrapTan = (omega1 * omega1) * std::sin(targetStrapTan - m_pose.strapTanRad)
-                               - (2.0F * zeta1 * omega1) * m_strapTanVel
-                               + effectiveTanForce * invLever1;
 
-        m_strapOutVel += ddStrapOut * dt;
-        m_strapTanVel += ddStrapTan * dt;
-        m_pose.strapOutRad += m_strapOutVel * dt;
-        m_pose.strapTanRad += m_strapTanVel * dt;
+        // Precompute Link 2 envelope/frequencies when loaded so substep count covers both links.
+        float minHelmOut = 0.0F;
+        float maxHelmOut = 0.0F;
+        float maxHelmTan = 0.0F;
+        float maxHelmTwist = 0.0F;
+        bool dropping = false;
+        float helmDropBlend = 0.0F;
+        float effMaxHelmOut = 0.0F;
+        float effMaxHelmTan = 0.0F;
+        float effMaxHelmTwist = 0.0F;
+        float effOmega2 = 0.0F;
+        float omegaTwist = 0.0F;
+        float zetaTwist = 0.0F;
+        const float invLever2 = 1.45F * gain;
 
-        // Soft padded contact stop against the spacesuit (no ping-pong bounce).
-        if (m_pose.strapOutRad < dynamicFloor) {
-            m_pose.strapOutRad = dynamicFloor;
-            if (m_strapOutVel < 0.0F) m_strapOutVel = 0.0F;
-        } else if (m_pose.strapOutRad > effMaxStrapOut) {
-            m_pose.strapOutRad = effMaxStrapOut;
-            if (m_strapOutVel > 0.0F) m_strapOutVel = 0.0F;
+        if (loaded) {
+            minHelmOut = -std::min(7.0F, maxDeg * 0.30F) * kDegToRad;
+            const float gravMaxHelmOut = (maxDeg * 0.85F) * envScale * kDegToRad;
+            const float gravMaxHelmTan = (maxDeg * 0.72F) * envScale * kDegToRad;
+            const float gravMaxHelmTwist = (maxDeg * 0.45F) * envScale * kDegToRad;
+            maxHelmOut = std::lerp(gravMaxHelmOut, 55.0F * kDegToRad, zeroGBlend);
+            maxHelmTan = std::lerp(gravMaxHelmTan, 38.0F * kDegToRad, zeroGBlend);
+            maxHelmTwist = std::lerp(gravMaxHelmTwist, 40.0F * kDegToRad, zeroGBlend);
+
+            dropping = strapDropping ||
+                m_releaseDropOutMax > maxHelmOut + 0.03F ||
+                m_releaseDropTanMax > maxHelmTan + 0.03F ||
+                m_releaseDropTwistMax > maxHelmTwist + 0.03F;
+            helmDropBlend = dropping
+                ? (m_releaseDropTimer > 0.0F ? std::clamp(m_releaseDropTimer / 0.18F, 0.0F, 1.0F) : 1.0F)
+                : 0.0F;
+            effMaxHelmOut = std::max(maxHelmOut, m_releaseDropOutMax);
+            effMaxHelmTan = std::max(maxHelmTan, m_releaseDropTanMax);
+            effMaxHelmTwist = std::max(maxHelmTwist, m_releaseDropTwistMax);
+
+            const float gravOmega2 = std::lerp(omega2, 6.40F, helmDropBlend) * gravFreqScale;
+            effOmega2 = std::lerp(gravOmega2, 0.42F, zeroGBlend);
+
+            const float gravOmegaTwist = std::lerp(omega2 * 0.85F, 6.70F, helmDropBlend) * gravFreqScale;
+            const float gravZetaTwist = std::clamp(
+                std::lerp(std::clamp(damp + 0.08F, 0.20F, 1.0F), 0.58F, helmDropBlend) * gravDampScale,
+                0.20F, 1.0F);
+            omegaTwist = std::lerp(gravOmegaTwist, 0.35F, zeroGBlend);
+            zetaTwist = std::lerp(gravZetaTwist, 0.28F, zeroGBlend);
         }
-        if (m_pose.strapTanRad < -effMaxStrapTan) {
-            m_pose.strapTanRad = -effMaxStrapTan;
-            if (m_strapTanVel < 0.0F) m_strapTanVel = 0.0F;
-        } else if (m_pose.strapTanRad > effMaxStrapTan) {
-            m_pose.strapTanRad = effMaxStrapTan;
-            if (m_strapTanVel > 0.0F) m_strapTanVel = 0.0F;
+
+        // Substep automatically at high-G or low framerates while preserving exact 1-step integration at 1g/60Hz.
+        const float maxOmega = loaded ? std::max({ omega1, effOmega2, omegaTwist }) : omega1;
+        const int substeps = std::clamp(static_cast<int>(std::ceil((maxOmega * dt) / 0.25F)), 1, 6);
+        const float subDt = dt / static_cast<float>(substeps);
+        const float zeroGBounce = 0.16F * zeroGBlend;
+
+        for (int stepIdx = 0; stepIdx < substeps; ++stepIdx) {
+            const float ddStrapOut = (omega1 * omega1) * std::sin(targetStrapOut - m_pose.strapOutRad)
+                                   - (2.0F * zeta1 * omega1) * m_strapOutVel
+                                   + (effectiveOutForce + windOutForce1) * invLever1
+                                   + zeroGDriftStrapOut
+                                   + softOuterStop(m_pose.strapOutRad, effMaxStrapOut, effMaxStrapOut - dynamicFloor, zeroGBlend);
+            const float ddStrapTan = (omega1 * omega1) * std::sin(targetStrapTan - m_pose.strapTanRad)
+                                   - (2.0F * zeta1 * omega1) * m_strapTanVel
+                                   + (effectiveTanForce + windTanForce1) * invLever1
+                                   + zeroGDriftStrapTan
+                                   + softSymmetricStop(m_pose.strapTanRad, effMaxStrapTan, zeroGBlend);
+
+            m_strapOutVel += ddStrapOut * subDt;
+            m_strapTanVel += ddStrapTan * subDt;
+            m_pose.strapOutRad += m_strapOutVel * subDt;
+            m_pose.strapTanRad += m_strapTanVel * subDt;
+
+            // Soft padded contact stop against the spacesuit (no ping-pong bounce in gravity; gentle float rebound in zero-G).
+            if (m_pose.strapOutRad < dynamicFloor) {
+                m_pose.strapOutRad = dynamicFloor;
+                if (m_strapOutVel < 0.0F) m_strapOutVel = -m_strapOutVel * zeroGBounce;
+            } else if (m_pose.strapOutRad > effMaxStrapOut) {
+                m_pose.strapOutRad = effMaxStrapOut;
+                if (m_strapOutVel > 0.0F) m_strapOutVel = -m_strapOutVel * zeroGBounce;
+            }
+            if (m_pose.strapTanRad < -effMaxStrapTan) {
+                m_pose.strapTanRad = -effMaxStrapTan;
+                if (m_strapTanVel < 0.0F) m_strapTanVel = -m_strapTanVel * zeroGBounce;
+            } else if (m_pose.strapTanRad > effMaxStrapTan) {
+                m_pose.strapTanRad = effMaxStrapTan;
+                if (m_strapTanVel > 0.0F) m_strapTanVel = -m_strapTanVel * zeroGBounce;
+            }
+
+            if (!loaded) continue;
+
+            // 6. Link 2 (helmet hanging on carabiner cradle) — weighty secondary swing + subtle swivel.
+            const float gravTargetHelmOut = std::clamp(
+                (gravOut - m_pose.strapOutRad * gravWeight) * 0.28F + strideOutLift * 0.65F,
+                minHelmOut, maxHelmOut);
+            const float zeroGTargetHelmOut = std::clamp(0.46F, minHelmOut, maxHelmOut);
+            const float targetHelmOut = std::lerp(gravTargetHelmOut, zeroGTargetHelmOut, zeroGBlend);
+            const float targetHelmTan = std::clamp(
+                (gravTan - m_pose.strapTanRad * gravWeight) * 0.32F + trailTan * 0.70F + strideTanOffset * 0.65F,
+                -maxHelmTan, maxHelmTan);
+
+            const bool fallingDown = m_pose.helmOutRad > 0.05F && m_helmOutVel < 0.0F;
+            const float dropZeta2 = fallingDown ? 0.46F : 0.68F;
+            const float gravZeta2 = std::clamp(std::lerp(damp, dropZeta2, helmDropBlend) * gravDampScale, 0.15F, 1.0F);
+            const float zeta2 = std::lerp(gravZeta2, 0.30F, zeroGBlend);
+
+            const float ddHelmOut = (effOmega2 * effOmega2) * std::sin(targetHelmOut - m_pose.helmOutRad)
+                                  - (2.0F * zeta2 * effOmega2) * m_helmOutVel
+                                  + (effectiveOutForce + windOutForce2) * invLever2
+                                  + zeroGDriftHelmOut
+                                  + softOuterStop(m_pose.helmOutRad, effMaxHelmOut, effMaxHelmOut - minHelmOut, zeroGBlend);
+            const float ddHelmTan = (effOmega2 * effOmega2) * std::sin(targetHelmTan - m_pose.helmTanRad)
+                                  - (2.0F * zeta2 * effOmega2) * m_helmTanVel
+                                  + (effectiveTanForce + windTanForce2) * invLever2
+                                  - (0.12F * helmDropBlend * ddStrapTan)
+                                  + zeroGDriftHelmTan
+                                  + softSymmetricStop(m_pose.helmTanRad, effMaxHelmTan, zeroGBlend);
+            const float ddTwist = -(omegaTwist * omegaTwist) * std::sin(m_pose.helmTwistRad)
+                                - (2.0F * zetaTwist * omegaTwist) * m_helmTwistVel
+                                - deadzone(smoothYawAcc, 0.65F) * 0.16F * gain
+                                + effectiveTanForce * 0.32F * gain
+                                + windTwistAcc
+                                + zeroGDriftTwist
+                                + softSymmetricStop(m_pose.helmTwistRad, effMaxHelmTwist, zeroGBlend);
+
+            m_helmOutVel += ddHelmOut * subDt;
+            m_helmTanVel += ddHelmTan * subDt;
+            m_helmTwistVel += ddTwist * subDt;
+            m_pose.helmOutRad += m_helmOutVel * subDt;
+            m_pose.helmTanRad += m_helmTanVel * subDt;
+            m_pose.helmTwistRad += m_helmTwistVel * subDt;
+
+            // Soft hip collision stop: absorb inward momentum gently against the padded suit.
+            const float combinedFloor = dynamicFloor - 0.030F;
+            const float minAllowedHelmOut = std::max(minHelmOut, (combinedFloor - m_pose.strapOutRad) / 0.65F);
+            if (m_pose.helmOutRad < minAllowedHelmOut) {
+                m_pose.helmOutRad = minAllowedHelmOut;
+                if (m_helmOutVel < 0.0F) m_helmOutVel = dropping ? (-m_helmOutVel * 0.10F) : (-m_helmOutVel * zeroGBounce);
+            } else if (m_pose.helmOutRad > effMaxHelmOut) {
+                m_pose.helmOutRad = effMaxHelmOut;
+                if (m_helmOutVel > 0.0F) m_helmOutVel = -m_helmOutVel * zeroGBounce;
+            }
+            if (m_pose.helmTanRad < -effMaxHelmTan) {
+                m_pose.helmTanRad = -effMaxHelmTan;
+                if (m_helmTanVel < 0.0F) m_helmTanVel = -m_helmTanVel * zeroGBounce;
+            } else if (m_pose.helmTanRad > effMaxHelmTan) {
+                m_pose.helmTanRad = effMaxHelmTan;
+                if (m_helmTanVel > 0.0F) m_helmTanVel = -m_helmTanVel * zeroGBounce;
+            }
+            if (m_pose.helmTwistRad < -effMaxHelmTwist) {
+                m_pose.helmTwistRad = -effMaxHelmTwist;
+                if (m_helmTwistVel < 0.0F) m_helmTwistVel = -m_helmTwistVel * zeroGBounce;
+            } else if (m_pose.helmTwistRad > effMaxHelmTwist) {
+                m_pose.helmTwistRad = effMaxHelmTwist;
+                if (m_helmTwistVel > 0.0F) m_helmTwistVel = -m_helmTwistVel * zeroGBounce;
+            }
         }
 
         if (strapDropping) {
@@ -1748,7 +2114,6 @@ namespace SuitProtocol
             m_releaseDropStrapTanMax = 0.0F;
         }
 
-        // 6. Link 2 (helmet hanging on carabiner cradle) — weighty secondary swing + subtle swivel.
         if (!loaded) {
             m_pose.helmOutRad = 0.0F;
             m_pose.helmTanRad = 0.0F;
@@ -1761,80 +2126,6 @@ namespace SuitProtocol
             m_releaseDropTwistMax = 0.0F;
             m_releaseDropTimer = std::max(0.0F, m_releaseDropTimer - dt);
             return;
-        }
-
-        const float minHelmOut = -std::min(7.0F, maxDeg * 0.30F) * kDegToRad;
-        const float maxHelmOut = (maxDeg * 0.85F) * kDegToRad;
-        const float maxHelmTan = (maxDeg * 0.72F) * kDegToRad;
-        const float maxHelmTwist = (maxDeg * 0.45F) * kDegToRad;
-
-        const bool dropping = strapDropping ||
-            m_releaseDropOutMax > maxHelmOut + 0.03F ||
-            m_releaseDropTanMax > maxHelmTan + 0.03F ||
-            m_releaseDropTwistMax > maxHelmTwist + 0.03F;
-        const float helmDropBlend = dropping
-            ? (m_releaseDropTimer > 0.0F ? std::clamp(m_releaseDropTimer / 0.18F, 0.0F, 1.0F) : 1.0F)
-            : 0.0F;
-        const float effMaxHelmOut = std::max(maxHelmOut, m_releaseDropOutMax);
-        const float effMaxHelmTan = std::max(maxHelmTan, m_releaseDropTanMax);
-        const float effMaxHelmTwist = std::max(maxHelmTwist, m_releaseDropTwistMax);
-
-        const float targetHelmOut = std::clamp((gravOut - m_pose.strapOutRad) * 0.28F + strideOutLift * 0.65F, minHelmOut, maxHelmOut);
-        const float targetHelmTan = std::clamp((gravTan - m_pose.strapTanRad) * 0.32F + trailTan * 0.70F + strideTanOffset * 0.65F, -maxHelmTan, maxHelmTan);
-
-        // Physical 1g compound-pendulum gravity catch: sin(theta) torque at L_eff ~ 0.23 m carries
-        // handoff momentum smoothly without a sudden gravity-whip spike, then settles with weight.
-        const bool fallingDown = m_pose.helmOutRad > 0.05F && m_helmOutVel < 0.0F;
-        const float dropZeta2 = fallingDown ? 0.46F : 0.68F;
-        const float effOmega2 = std::lerp(omega2, 6.40F, helmDropBlend);
-        const float zeta2 = std::lerp(damp, dropZeta2, helmDropBlend);
-        const float invLever2 = 1.45F * gain;
-
-        const float ddHelmOut = (effOmega2 * effOmega2) * std::sin(targetHelmOut - m_pose.helmOutRad)
-                              - (2.0F * zeta2 * effOmega2) * m_helmOutVel
-                              + effectiveOutForce * invLever2;
-        const float ddHelmTan = (effOmega2 * effOmega2) * std::sin(targetHelmTan - m_pose.helmTanRad)
-                              - (2.0F * zeta2 * effOmega2) * m_helmTanVel
-                              + effectiveTanForce * invLever2
-                              - (0.12F * helmDropBlend * ddStrapTan);
-
-        const float omegaTwist = std::lerp(omega2 * 0.85F, 6.70F, helmDropBlend);
-        const float zetaTwist = std::lerp(std::clamp(damp + 0.08F, 0.20F, 1.0F), 0.58F, helmDropBlend);
-        const float ddTwist = -(omegaTwist * omegaTwist) * std::sin(m_pose.helmTwistRad)
-                            - (2.0F * zetaTwist * omegaTwist) * m_helmTwistVel
-                            - deadzone(smoothYawAcc, 0.65F) * 0.16F * gain
-                            + effectiveTanForce * 0.32F * gain;
-
-        m_helmOutVel += ddHelmOut * dt;
-        m_helmTanVel += ddHelmTan * dt;
-        m_helmTwistVel += ddTwist * dt;
-        m_pose.helmOutRad += m_helmOutVel * dt;
-        m_pose.helmTanRad += m_helmTanVel * dt;
-        m_pose.helmTwistRad += m_helmTwistVel * dt;
-
-        // Soft hip collision stop: absorb inward momentum gently against the padded suit.
-        const float combinedFloor = dynamicFloor - 0.030F;
-        const float minAllowedHelmOut = std::max(minHelmOut, (combinedFloor - m_pose.strapOutRad) / 0.65F);
-        if (m_pose.helmOutRad < minAllowedHelmOut) {
-            m_pose.helmOutRad = minAllowedHelmOut;
-            if (m_helmOutVel < 0.0F) m_helmOutVel = dropping ? (-m_helmOutVel * 0.10F) : 0.0F;
-        } else if (m_pose.helmOutRad > effMaxHelmOut) {
-            m_pose.helmOutRad = effMaxHelmOut;
-            if (m_helmOutVel > 0.0F) m_helmOutVel = 0.0F;
-        }
-        if (m_pose.helmTanRad < -effMaxHelmTan) {
-            m_pose.helmTanRad = -effMaxHelmTan;
-            if (m_helmTanVel < 0.0F) m_helmTanVel = 0.0F;
-        } else if (m_pose.helmTanRad > effMaxHelmTan) {
-            m_pose.helmTanRad = effMaxHelmTan;
-            if (m_helmTanVel > 0.0F) m_helmTanVel = 0.0F;
-        }
-        if (m_pose.helmTwistRad < -effMaxHelmTwist) {
-            m_pose.helmTwistRad = -effMaxHelmTwist;
-            if (m_helmTwistVel < 0.0F) m_helmTwistVel = 0.0F;
-        } else if (m_pose.helmTwistRad > effMaxHelmTwist) {
-            m_pose.helmTwistRad = effMaxHelmTwist;
-            if (m_helmTwistVel > 0.0F) m_helmTwistVel = 0.0F;
         }
 
         // Monotonically contract the release-drop envelope back down to the normal pendulum band.
