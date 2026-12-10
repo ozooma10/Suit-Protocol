@@ -47,6 +47,8 @@ $distFiles = @(
     'Geometries\cbf2603b15b525676b22\6bb8fc3412df8834c080.mesh'
     'Geometries\ea5ce08b44ecfc408604\a55c11c40394356642ff.mesh'
     'Geometries\f8a042553ac3cfab4109\620284d64a5ef4c6d7fa.mesh'
+    'Scripts\Source\SuitProtocolFollowerEvents.psc'
+    'Scripts\Source\SuitProtocolFollowers.psc'
     'Scripts\Source\SuitProtocolNative.psc'
 )
 
