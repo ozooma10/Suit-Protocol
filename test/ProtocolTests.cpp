@@ -3759,10 +3759,11 @@ namespace
         HelmetPolicyCadence cadence;
         CHECK(cadence.Due(0.0, true));
         cadence.Sampled(1.0);
-        CHECK(!cadence.Due(1.049, false));
-        CHECK(cadence.Due(1.05, false));
-        CHECK(!cadence.Due(1.199, true));
-        CHECK(cadence.Due(1.2, true));
+        // Steady unsealed polls at 10 Hz (0.10 s); steady sealed polls at 4 Hz (0.25 s).
+        CHECK(!cadence.Due(1.099, false));
+        CHECK(cadence.Due(1.10, false));
+        CHECK(!cadence.Due(1.249, true));
+        CHECK(cadence.Due(1.25, true));
         CHECK(cadence.Due(120.0, true));
         cadence.Sampled(120.0);
         cadence.Invalidate();
@@ -3771,18 +3772,68 @@ namespace
 
     TEST(TestHelmetPolicySamplesWhileTransitionCanWrite)
     {
+        HelmetPolicyCadence cadence;
+        cadence.Sampled(10.0);
+
         Status status;
+        // Reconciling requires immediate fresh conditions.
         CHECK(HelmetPolicyCadence::NeedsFreshPolicy(status));
+        CHECK(cadence.Due(10.0, true, status));
+
         status.phase = Phase::Sealed;
         CHECK(!HelmetPolicyCadence::NeedsFreshPolicy(status));
+        CHECK(!cadence.Due(10.20, true, status));
+        CHECK(cadence.Due(10.25, true, status));
+
+        // Pending transition polls at 20 Hz (0.05 s) rather than every single frame.
         status.pending.emplace();
-        CHECK(HelmetPolicyCadence::NeedsFreshPolicy(status));
+        CHECK(!HelmetPolicyCadence::NeedsFreshPolicy(status));
+        CHECK(!cadence.Due(10.049, true, status));
+        CHECK(cadence.Due(10.05, true, status));
         status.pending.reset();
-        status.active.emplace();
-        CHECK(HelmetPolicyCadence::NeedsFreshPolicy(status));
+
+        // Active unsealing polls at 20 Hz (0.05 s) to abort quickly on atmosphere loss.
+        status.active = Request{ .target = TargetState::Unsealed, .kind = RequestKind::Automatic };
+        CHECK(!cadence.Due(10.049, true, status));
+        CHECK(cadence.Due(10.05, true, status));
+
+        // Active sealing polls at 5 Hz (0.20 s) since helmet is already going onto head.
+        status.active = Request{ .target = TargetState::Sealed, .kind = RequestKind::Automatic };
+        CHECK(!cadence.Due(10.199, false, status));
+        CHECK(cadence.Due(10.20, false, status));
+
         status.active.reset();
         status.helmetHoldSceneHandle = 7;
         CHECK(!HelmetPolicyCadence::NeedsFreshPolicy(status));
+        CHECK(!cadence.Due(10.099, false, status));
+        CHECK(cadence.Due(10.10, false, status));
+    }
+
+    TEST(TestTetherPendulumSettlesAtRestAndWakesOnMotion)
+    {
+        TetherPendulum p;
+        const std::array<float, 9> rot{ 1.0F, 0.0F, 0.0F, 0.0F, 1.0F, 0.0F, 0.0F, 0.0F, 1.0F };
+        const std::array<float, 3> pos{ 0.0F, 0.0F, 1.0F };
+        p.Reset(0.18F);
+        CHECK(!p.IsSettled());
+        // Step stationary at 1g until settled.
+        for (int i = 0; i < 120; ++i) {
+            p.Step(1.0F / 60.0F, rot, pos, 0.18F, true);
+        }
+        CHECK(p.IsSettled());
+
+        // Sudden motion immediately wakes the pendulum.
+        const std::array<float, 3> moved{ 0.25F, 0.0F, 1.0F };
+        p.Step(1.0F / 60.0F, rot, moved, 0.18F, true);
+        CHECK(!p.IsSettled());
+
+        // Zero-G never reports settled because micro-drift stays alive.
+        p.Reset(0.18F);
+        const TetherEnvironment zeroG{ .gravityG = 0.0F };
+        for (int i = 0; i < 120; ++i) {
+            p.Step(1.0F / 60.0F, rot, pos, 0.18F, true, 0.0F, {}, 0.0F, zeroG);
+        }
+        CHECK(!p.IsSettled());
     }
 
     // ---- Rebuilt AutoPolicy, Protocol, AirlockCycle, and ActorPlace tests ----

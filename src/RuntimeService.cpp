@@ -144,6 +144,7 @@ namespace SuitProtocol
             source->RegisterSink(static_cast<RE::BSTEventSink<RE::TESLoadGameEvent>*>(this));
         if (auto* source = RE::TESEquipEvent::GetEventSource())
             source->RegisterSink(static_cast<RE::BSTEventSink<RE::TESEquipEvent>*>(this));
+        InstallMenuStateSink();
 
         m_initialized = true;
         REX::INFO("[Runtime] Suit Protocol initialized in {} mode", EnumName(m_settings.mode, kModeNames));
@@ -256,9 +257,11 @@ namespace SuitProtocol
                 m_place.Observe(m_runtime->ReadPlace(&m_place.Current()), ui.fading, m_needsReconcile));
             areaChanged = step.areaChanged;
 
+            const auto protocolStatus = m_protocol->GetStatus();
             const bool forceConditions = m_needsReconcile || areaChanged || step.cellChanged ||
-                HelmetPolicyCadence::NeedsFreshPolicy(m_protocol->GetStatus());
-            SP_PROFILE_CALL("Tick.HelmetPresentation", m_runtime->RefreshHelmetPresentation(nowSeconds, forceConditions));
+                HelmetPolicyCadence::NeedsFreshPolicy(protocolStatus);
+            SP_PROFILE_CALL("Tick.HelmetPresentation",
+                m_runtime->RefreshHelmetPresentation(nowSeconds, forceConditions, &protocolStatus));
             if (m_needsReconcile) {
                 ExecuteReconciliation(ReconcileOrigin::Load);
                 m_needsReconcile = false;
@@ -302,10 +305,19 @@ namespace SuitProtocol
         const bool loadDoorSealing = !loading && m_loadDoor.Active(nowSeconds);
         auto status = m_protocol->GetStatus();
         std::optional<InterruptReason> blocker;
-        {
-            SP_PROFILE_SCOPE("Tick.Availability");
-            FrameProfiler::Scope scope{ PerfZone::AvailabilityCheck };
-            blocker = frame.CheckAvailability(status, loadDoorSealing);
+        bool blockerSampled = false;
+        const auto ensureBlocker = [&]() -> std::optional<InterruptReason> {
+            if (!blockerSampled) {
+                SP_PROFILE_SCOPE("Tick.Availability");
+                FrameProfiler::Scope scope{ PerfZone::AvailabilityCheck };
+                blocker = frame.CheckAvailability(status, loadDoorSealing);
+                blockerSampled = true;
+            }
+            return blocker;
+        };
+        if (loading || status.active || status.pending || status.helmetHoldSceneHandle ||
+            status.photoModeHeld || status.dialogueHeld || m_protocolDiagnosticsFollowup) {
+            (void)ensureBlocker();
         }
         const bool canPerspectiveHandoff = status.active && !status.redirecting &&
             (!status.committed || (!IsSealed(status.active->target) &&
@@ -330,7 +342,7 @@ namespace SuitProtocol
                 const bool breathable = m_runtime->CanHideHelmet();
                 const bool airlockSealing = m_airlock.Active(nowSeconds);
                 const bool anticipatedSeal = airlockSealing || loadDoorSealing;
-                if (!breathable || (anticipatedSeal && !blocker && m_runtime->ReadBodyBusy() == BusyReason::None)) {
+                if (!breathable || (anticipatedSeal && !ensureBlocker() && m_runtime->ReadBodyBusy() == BusyReason::None)) {
                     m_protocol->AbortUnseal();
                     status = m_protocol->GetStatus();
                 }
@@ -338,7 +350,7 @@ namespace SuitProtocol
                 const auto effectiveDesired = !automatic && breathable ? status.stable :
                     (areaChanged || !breathable || anticipatedSeal) ? natural : m_autoPolicy.ManualOverride().value_or(natural);
                 const bool wantsChange = effectiveDesired != status.stable && !status.active;
-                const auto busy = wantsChange ? frame.ReadBusy(blocker, !IsSealed(effectiveDesired)) : BusyReason::None;
+                const auto busy = wantsChange ? frame.ReadBusy(ensureBlocker(), !IsSealed(effectiveDesired)) : BusyReason::None;
                 const auto action = m_autoPolicy.Update({
                     .now = nowSeconds,
                     .breathable = breathable,
@@ -432,6 +444,7 @@ namespace SuitProtocol
 
     void RuntimeService::ResetWorld(bool retiredWorld)
     {
+        ResyncMenuStateMask();
         Telemetry::PoseTelemetry::Get().OnWorldReset(retiredWorld ? "retired-world" : "world-reset");
         Grip::ResetWorld();
         for (auto& [id, session] : m_companions) session->DiscardRetiredWorld();

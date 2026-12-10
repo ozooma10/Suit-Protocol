@@ -248,6 +248,7 @@ namespace SuitProtocol
         }
         [[nodiscard]] float LastHipImpactSpeed() const noexcept { return m_lastHipImpactSpeed; }
         [[nodiscard]] bool ReleaseDropActive() const noexcept { return m_releaseDropTimer > 0.0F; }
+        [[nodiscard]] bool IsSettled() const noexcept { return m_settledFrames >= 8U; }
         [[nodiscard]] float OutTiltRad() const noexcept { return m_pose.strapOutRad; }
         [[nodiscard]] float TanSwayRad() const noexcept { return m_pose.strapTanRad; }
 
@@ -278,5 +279,6 @@ namespace SuitProtocol
         float m_lastHipImpactSpeed{};
         bool m_hasPrevPos{};
         bool m_hasPrevYaw{};
+        std::uint8_t m_settledFrames{};
     };
 } // namespace SuitProtocol

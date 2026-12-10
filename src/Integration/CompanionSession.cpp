@@ -52,9 +52,10 @@ namespace SuitProtocol
         const auto [place, cellChanged, areaChanged] = m_place.Observe(m_runtime.ReadPlace(&m_place.Current()), ui.fading);
 
         const bool hasAirlockInterior = m_runtime.HasAirlockInteriorKeyword();
+        const auto currentStatus = m_protocol.GetStatus();
         m_runtime.RefreshHelmetPresentation(nowSeconds, m_needsReconcile || areaChanged || cellChanged ||
-            HelmetPolicyCadence::NeedsFreshPolicy(m_protocol.GetStatus()) || m_cleanup.Requested() || manualCommand ||
-            m_staleAirlock.NeedsFreshConditions(hasAirlockInterior));
+            HelmetPolicyCadence::NeedsFreshPolicy(currentStatus) || m_cleanup.Requested() || manualCommand ||
+            m_staleAirlock.NeedsFreshConditions(hasAirlockInterior), &currentStatus);
         if (!m_runtime.VanillaSealed()) return;
 
         auto* actor = frame.Actor();
@@ -109,23 +110,37 @@ namespace SuitProtocol
         }
 
         auto status = m_protocol.GetStatus();
-        const auto blocker = frame.CheckAvailability(status, loadDoorSealing);
+        const bool anticipatedSeal = airlockSealing || loadDoorSealing;
+        std::optional<InterruptReason> blocker;
+        bool blockerSampled = false;
+        const auto ensureBlocker = [&]() -> std::optional<InterruptReason> {
+            if (!blockerSampled) {
+                blocker = frame.CheckAvailability(status, loadDoorSealing);
+                blockerSampled = true;
+            }
+            return blocker;
+        };
+        if (loading || status.active || status.pending || status.helmetHoldSceneHandle ||
+            status.photoModeHeld || status.dialogueHeld || anticipatedSeal ||
+            manualCommand.has_value() || m_manualFollow.Pending()) {
+            (void)ensureBlocker();
+        }
         if (m_automatic) frame.ObserveActivity(automaticPolicy);
 
-        const bool anticipatedSeal = airlockSealing || loadDoorSealing;
         BusyReason loggedBusy{ BusyReason::None };
         if (!ui.photoModeOpen && (automaticPolicy || !breathable)) {
             const auto mirroredOverride = SamePlace(playerPlace, m_place.Current()) ? playerOverride : std::nullopt;
             const auto natural = AutoPolicy::NaturalTarget(breathable, anticipatedSeal);
             const auto desired = (!breathable || anticipatedSeal) ? natural : mirroredOverride.value_or(natural);
             const double startNotBefore = stagger.Until(frame.Cell(), desired, ActorFormID());
-            if (!breathable || (anticipatedSeal && !blocker && m_runtime.ReadBodyBusy() == BusyReason::None &&
+            if (!breathable || (anticipatedSeal && !ensureBlocker() && m_runtime.ReadBodyBusy() == BusyReason::None &&
                 nowSeconds >= startNotBefore)) {
                 m_manualFollow.Reset();
                 m_protocol.AbortUnseal();
                 status = m_protocol.GetStatus();
             }
-            const auto busy = frame.ReadBusy(blocker, !IsSealed(desired));
+            const bool wantsChange = desired != status.stable && !status.active;
+            const auto busy = wantsChange ? frame.ReadBusy(ensureBlocker(), !IsSealed(desired)) : BusyReason::None;
             const auto action = m_autoPolicy.Update({
                 .now = nowSeconds,
                 .breathable = breathable,

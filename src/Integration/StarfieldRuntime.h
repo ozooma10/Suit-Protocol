@@ -44,6 +44,8 @@ namespace SuitProtocol
     };
 
     FrameUIState SampleFrameUI() noexcept;
+    void InstallMenuStateSink() noexcept;
+    void ResyncMenuStateMask() noexcept;
 
     // The engine side of the protocol. Every method runs in OSF Animation's
     // verified frame drain or a synchronous scene callback from it.
@@ -146,7 +148,7 @@ namespace SuitProtocol
 
         // Worn-helmet presentation through vanilla's own hide values.
         void RefreshHelmetPresentation();
-        bool RefreshHelmetPresentation(double now, bool forceConditions);
+        bool RefreshHelmetPresentation(double now, bool forceConditions, const Status* status = nullptr);
         void MaintainHelmetPresentation();
         void SyncPlayerHelmetAcoustics(bool force = false);
         void ObserveExposure(double nowSeconds, bool breathable, bool airlockActive);
@@ -433,5 +435,24 @@ namespace SuitProtocol
         std::array<RE::NiPointer<RE::NiAVObject>, kBeltSkinBoneCount> m_tetherSkinBones{};
         std::array<bool, kBeltSkinBoneCount> m_tetherSkinBoneLookedUp{};
         ProxyLocation m_tetherLocation{ ProxyLocation::Detached };
+        // Cached environment gravity and dirty/sleep state to avoid redundant scene-graph writes & pendulum steps at rest.
+        TetherEnvironment m_tetherEnvCache{};
+        std::uint32_t m_tetherEnvCell{};
+        std::chrono::steady_clock::time_point m_tetherEnvSampledAt{};
+        bool m_tetherEnvValid{};
+        bool m_tetherVisualSynced{};
+        ModelPlacement m_tetherLastWrittenAnchor{};
+        float m_tetherLastStrapOut{};
+        float m_tetherLastStrapTan{};
+        bool m_tetherProxySynced{};
+        TetherPose m_tetherLastWrittenPose{};
+        bool m_tetherLastReleaseActive{};
+        bool m_tetherSleepRefValid{};
+        std::array<float, 3> m_tetherLastPivotPos{};
+        std::array<float, 9> m_tetherLastAnchorRot{};
+        float m_tetherLastThighRear{};
+        float m_tetherLastThighFwd{};
+        float m_tetherLastMinOut{};
+        float m_tetherLastGravityG{ 1.0F };
     };
 }
