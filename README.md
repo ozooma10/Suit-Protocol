@@ -21,7 +21,7 @@ Suit Protocol automatically removes your helmet when you enter breathable air, a
 - [Starfield Script Extender (SFSE)](https://www.nexusmods.com/starfield/mods/106)
 - [Address Library for SFSE Plugins](https://www.nexusmods.com/starfield/mods/3256)
 - [OSF Animation](https://www.nexusmods.com/starfield/mods/17457) 2.0.0 or newer
-- [OSF Settings](https://www.nexusmods.com/starfield/mods/18326) 1.2.0 or newer
+- [OSF Settings](https://www.nexusmods.com/starfield/mods/18326) 1.3.0 or newer
 
 ## Getting started
 

@@ -1,5 +1,6 @@
 {
   "schemaVersion": 1,
+  "expectedSettingsVersion": "1.3.0",
   "title": "Suit Protocol",
   "description": "Animated helmet handling for you and your companions. Your real helmet stays equipped and its stats stay unchanged.",
   "groups": {
