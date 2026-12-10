@@ -306,18 +306,25 @@ namespace SuitProtocol
         auto status = m_protocol->GetStatus();
         std::optional<InterruptReason> blocker;
         bool blockerSampled = false;
-        const auto ensureBlocker = [&]() -> std::optional<InterruptReason> {
+        const auto ensureBlocker = [&](bool recordZone = true) -> std::optional<InterruptReason> {
             if (!blockerSampled) {
                 SP_PROFILE_SCOPE("Tick.Availability");
-                FrameProfiler::Scope scope{ PerfZone::AvailabilityCheck };
-                blocker = frame.CheckAvailability(status, loadDoorSealing);
+                if (recordZone) {
+                    FrameProfiler::Scope scope{ PerfZone::AvailabilityCheck };
+                    blocker = frame.CheckAvailability(status, loadDoorSealing);
+                } else {
+                    blocker = frame.CheckAvailability(status, loadDoorSealing);
+                }
                 blockerSampled = true;
             }
             return blocker;
         };
-        if (loading || status.active || status.pending || status.helmetHoldSceneHandle ||
-            status.photoModeHeld || status.dialogueHeld || m_protocolDiagnosticsFollowup) {
-            (void)ensureBlocker();
+        {
+            FrameProfiler::Scope scope{ PerfZone::AvailabilityCheck };
+            if (loading || status.active || status.pending || status.helmetHoldSceneHandle ||
+                status.photoModeHeld || status.dialogueHeld || m_protocolDiagnosticsFollowup) {
+                (void)ensureBlocker(false);
+            }
         }
         const bool canPerspectiveHandoff = status.active && !status.redirecting &&
             (!status.committed || (!IsSealed(status.active->target) &&
