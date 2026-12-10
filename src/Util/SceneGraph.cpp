@@ -75,37 +75,61 @@ namespace SuitProtocol::Util
         return !child->parent;
     }
 
-    bool UpdateOwnedVisual(::RE::NiAVObject* root, ::RE::NiAVObject* actorRoot)
+    bool UpdateOwnedVisualSubtree(::RE::NiAVObject* root,
+                                  std::span<::RE::NiAVObject* const> rigSyncChildren,
+                                  ::RE::NiAVObject* actorRoot)
     {
         if (!root) return false;
-        // Keep the actor rig's local buffer entry in sync when it has adopted this node;
-        // a scene-node-only update is overwritten on the next rig compose.
+        // Keep the actor rig's local buffer entries in sync for root and any articulated children
+        // in one linear pass over model->nodes, then issue a single top-down NiAVObject::Update.
         auto* fadeRoot = actorRoot ? actorRoot->GetAsFadeNode() : nullptr;
         if (auto* model = fadeRoot ? fadeRoot->bgsModelNode.get() : nullptr) {
             SuitProtocol::FrameProfiler::Scope scope{ SuitProtocol::PerfZone::OwnedRigSync };
-            const ::RE::BGSModelNode::NodeEntry* match{};
-            for (const auto& entry : model->nodes) {
-                if (entry.node != root) continue;
-                if (match) return false;
-                match = &entry;
+            constexpr std::size_t kMaxTargets = 4;
+            std::array<::RE::NiAVObject*, kMaxTargets> targets{};
+            std::array<const ::RE::BGSModelNode::NodeEntry*, kMaxTargets> matches{};
+            std::size_t targetCount = 0;
+            targets[targetCount++] = root;
+            for (auto* child : rigSyncChildren) {
+                if (child && child != root && targetCount < kMaxTargets) {
+                    targets[targetCount++] = child;
+                }
             }
-            if (match) {
-                const auto* rig = model->rig;
-                if (match->rigIndex >= model->rigBoneCount || !rig || !rig->local || !rig->local->data) {
-                    return false;
+
+            for (const auto& entry : model->nodes) {
+                auto* node = entry.node;
+                if (!node) continue;
+                for (std::size_t i = 0; i < targetCount; ++i) {
+                    if (node != targets[i]) continue;
+                    if (matches[i]) return false;
+                    matches[i] = &entry;
                 }
-                auto& local = rig->local->data[match->rigIndex];
-                if (std::abs(local.scale - root->local.scale) > 0.00001F) {
+            }
+
+            const auto* rig = model->rig;
+            auto* localData = (rig && rig->local) ? rig->local->data : nullptr;
+            for (std::size_t i = 0; i < targetCount; ++i) {
+                const auto* match = matches[i];
+                if (!match) continue;
+                if (match->rigIndex >= model->rigBoneCount || !localData) return false;
+                auto& local = localData[match->rigIndex];
+                auto* target = targets[i];
+                if (i == 0 && std::abs(local.scale - target->local.scale) > 0.00001F) {
                     REX::INFO("[Proxy] synchronized owned rig entry {}/{} scale {:.6f} -> {:.6f}",
-                        match->rigIndex, model->rigBoneCount, local.scale, root->local.scale);
+                        match->rigIndex, model->rigBoneCount, local.scale, target->local.scale);
                 }
-                local = root->local;
+                local = target->local;
             }
         }
         ::RE::NiUpdateData data{};
         data.flags = data.flags2 = data.flags3 = 0;
         root->Update(&data);
         return true;
+    }
+
+    bool UpdateOwnedVisual(::RE::NiAVObject* root, ::RE::NiAVObject* actorRoot)
+    {
+        return UpdateOwnedVisualSubtree(root, {}, actorRoot);
     }
 
     std::size_t StripCollision(::RE::NiAVObject* root)

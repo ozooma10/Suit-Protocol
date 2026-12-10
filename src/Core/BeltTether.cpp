@@ -156,14 +156,7 @@ namespace SuitProtocol
             return std::nullopt;
         }
 
-        const BindBoneRelHips* FindBindBoneForBeltSkin(BeltSkinBone bone) noexcept
-        {
-            const auto idx = static_cast<std::size_t>(bone);
-            if (idx >= kBeltSkinBoneCount) return nullptr;
-            return FindBindBone(kBeltSkinBoneNames[idx]);
-        }
-
-        std::array<float, 9> Mul3(const std::array<float, 9>& a, const std::array<float, 9>& b) noexcept
+        constexpr std::array<float, 9> Mul3(const std::array<float, 9>& a, const std::array<float, 9>& b) noexcept
         {
             std::array<float, 9> out{};
             for (int r = 0; r < 3; ++r) {
@@ -174,12 +167,12 @@ namespace SuitProtocol
             return out;
         }
 
-        std::array<float, 9> Transpose3(const std::array<float, 9>& m) noexcept
+        constexpr std::array<float, 9> Transpose3(const std::array<float, 9>& m) noexcept
         {
             return { m[0], m[3], m[6], m[1], m[4], m[7], m[2], m[5], m[8] };
         }
 
-        std::array<float, 3> MulVec3(const std::array<float, 9>& m, const std::array<float, 3>& v) noexcept
+        constexpr std::array<float, 3> MulVec3(const std::array<float, 9>& m, const std::array<float, 3>& v) noexcept
         {
             return {
                 m[0] * v[0] + m[1] * v[1] + m[2] * v[2],
@@ -187,6 +180,33 @@ namespace SuitProtocol
                 m[6] * v[0] + m[7] * v[1] + m[8] * v[2],
             };
         }
+
+        struct BindBoneInHips
+        {
+            std::array<float, 9> rTransposed{};
+            std::array<float, 3> t{};
+            bool valid{};
+        };
+
+        // Compile-time O(1) bind-transform table indexed directly by BeltSkinBone:
+        // eliminates per-frame string scanning and kHipsFromActor multiplication in EvaluateLiveBeltAnchorInHips.
+        consteval std::array<BindBoneInHips, kBeltSkinBoneCount> MakeBeltSkinBindInHips() noexcept
+        {
+            std::array<BindBoneInHips, kBeltSkinBoneCount> table{};
+            for (std::size_t i = 0; i < kBeltSkinBoneCount; ++i) {
+                const auto target = kBeltSkinBoneNames[i];
+                for (const auto& b : kHipRegionBindBones) {
+                    if (b.name == target) {
+                        const auto rB = Mul3(kHipsFromActor, b.r);
+                        table[i] = { Transpose3(rB), MulVec3(kHipsFromActor, b.t), true };
+                        break;
+                    }
+                }
+            }
+            return table;
+        }
+
+        constexpr std::array<BindBoneInHips, kBeltSkinBoneCount> kBeltSkinBindInHips = MakeBeltSkinBindInHips();
 
         float Dot3(const std::array<float, 3>& a, const std::array<float, 3>& b) noexcept
         {
@@ -592,6 +612,37 @@ namespace SuitProtocol
         return idx < kBeltSkinBoneCount ? kBeltSkinBoneNames[idx] : std::string_view{};
     }
 
+    bool IsHipRegionBoneName(std::string_view boneName) noexcept
+    {
+        return FindBindBone(boneName) != nullptr;
+    }
+
+    bool IsLikelyNonWaistSuitMesh(std::string_view normalizedNifPath) noexcept
+    {
+        if (normalizedNifPath.empty()) return true;
+        // Inspect only the filename stem (after the last '/' or '\\') so folder names like
+        // "clothes/nightwatch_suit/torso_m.nif" are never falsely skipped.
+        const auto slash = normalizedNifPath.find_last_of("/\\");
+        const std::string_view stem = slash == std::string_view::npos
+            ? normalizedNifPath
+            : normalizedNifPath.substr(slash + 1);
+        constexpr std::array<std::string_view, 21> kSkipTokens{
+            "_1st", "1stperson", "sleeve", "glove", "chronowatch", "_watch",
+            "_patch", "patch_", "skillpatch", "decal", "badge", "_collar", "collard",
+            "visor", "helmet", "backpack", "jetpack", "boostpack",
+            "flightcap", "insignia", "facelight"
+        };
+        for (const auto tok : kSkipTokens) {
+            if (ContainsNoCase(stem, tok)) return true;
+        }
+        return false;
+    }
+
+    std::vector<std::string> BuildSuitMorphDatCandidates(std::string_view nifRel)
+    {
+        return BuildMorphDatCandidates(nifRel);
+    }
+
     SuitHipProfile MeasureSuitHipProfile(std::span<const std::string> wornSuitNifs,
                                          const Grip::MeshBytesLoader& loadResource)
     {
@@ -653,7 +704,8 @@ namespace SuitProtocol
         std::vector<float> muscularMorphSamples;
         std::vector<float> thinMorphSamples;
         std::vector<std::array<float, 3>> skinnedPos;
-        std::vector<std::array<float, kBeltSkinBoneCount>> vertSkinW;
+        std::vector<std::int32_t> vertBeltSkinIdx;
+        std::vector<std::array<float, kBeltSkinBoneCount>> beltSkinPool;
         std::vector<std::uint8_t> vertValid;
         std::vector<std::uint32_t> partBeltVerts;
         std::uint32_t remainingVerts = Grip::Detail::kMaxFitVertices;
@@ -716,9 +768,43 @@ namespace SuitProtocol
                 const float scale = header->scale;
 
                 skinnedPos.resize(header->count);
-                vertSkinW.assign(header->count, {});
+                vertBeltSkinIdx.assign(header->count, -1);
+                beltSkinPool.clear();
                 vertValid.assign(header->count, 0U);
                 partBeltVerts.clear();
+
+                // Lazily decode normalized BeltSkinBone weights only for vertices near the belt band
+                // (~1% of mesh verts), avoiding a ~1.3 MB per-part dense allocation on dense suits.
+                auto computeVertSkin = [&](std::uint32_t vi) -> std::array<float, kBeltSkinBoneCount> {
+                    std::array<float, kBeltSkinBoneCount> vSkin{};
+                    std::uint32_t hipW = 0;
+                    const std::size_t base = static_cast<std::size_t>(vi) * header->weightsPerVertex * 4U;
+                    for (std::uint32_t k = 0; k < header->weightsPerVertex; ++k) {
+                        std::uint16_t pair[2]{};
+                        std::memcpy(pair, wPtr + base + static_cast<std::size_t>(k) * 4U, 4);
+                        const std::uint16_t bi = pair[0];
+                        const std::uint16_t wt = pair[1];
+                        if (wt == 0 || bi >= slots.size() || !slots[bi].hasBind) continue;
+                        hipW += wt;
+                        if (slots[bi].skinBone) {
+                            vSkin[static_cast<std::size_t>(*slots[bi].skinBone)] += static_cast<float>(wt);
+                        }
+                    }
+                    if (hipW > 0) {
+                        const float invW = 1.0F / static_cast<float>(hipW);
+                        for (float& w : vSkin) w *= invW;
+                    }
+                    return vSkin;
+                };
+                auto getOrComputeVertSkin = [&](std::uint32_t vi) -> const std::array<float, kBeltSkinBoneCount>& {
+                    std::int32_t idx = vertBeltSkinIdx[vi];
+                    if (idx < 0) {
+                        idx = static_cast<std::int32_t>(beltSkinPool.size());
+                        beltSkinPool.push_back(computeVertSkin(vi));
+                        vertBeltSkinIdx[vi] = idx;
+                    }
+                    return beltSkinPool[static_cast<std::size_t>(idx)];
+                };
 
                 for (std::uint32_t i = 0; i < header->count; ++i) {
                     std::int16_t xyz[3]{};
@@ -729,7 +815,6 @@ namespace SuitProtocol
                     std::uint32_t armW = 0;
                     std::uint32_t hipW = 0;
                     float ax = 0.0F, ay = 0.0F, az = 0.0F;
-                    std::array<float, kBeltSkinBoneCount> vSkin{};
 
                     const std::size_t base = static_cast<std::size_t>(i) * header->weightsPerVertex * 4;
                     for (std::uint32_t k = 0; k < header->weightsPerVertex; ++k) {
@@ -747,9 +832,6 @@ namespace SuitProtocol
                             ay += (tp[1] + slots[bi].t[1]) * wf;
                             az += (tp[2] + slots[bi].t[2]) * wf;
                             hipW += wt;
-                            if (slots[bi].skinBone) {
-                                vSkin[static_cast<std::size_t>(*slots[bi].skinBone)] += wf;
-                            }
                         }
                     }
 
@@ -760,9 +842,7 @@ namespace SuitProtocol
                     az *= invW;
                     if (!std::isfinite(ax) || !std::isfinite(ay) || !std::isfinite(az)) continue;
 
-                    for (float& w : vSkin) w *= invW;
                     skinnedPos[i] = { ax, ay, az };
-                    vertSkinW[i] = vSkin;
                     vertValid[i] = 1U;
 
                     if (az < -0.270F || az > 0.044F) continue;
@@ -772,6 +852,7 @@ namespace SuitProtocol
                     if (az >= 0.020F) {
                         if (dot >= kCosNarrowWedge) {
                             beltFallbackR.push_back(rad);
+                            const auto& vSkin = getOrComputeVertSkin(i);
                             for (std::size_t b = 0; b < kBeltSkinBoneCount; ++b) beltFallbackSkinSum[b] += vSkin[b];
                             partBeltVerts.push_back(i);
                         }
@@ -781,7 +862,9 @@ namespace SuitProtocol
                     }
                 }
 
-                // Cast horizontal outward rays against all valid hip/waist triangles in this part.
+                // Cast horizontal outward rays against valid hip/waist triangles using 3-band Z culling
+                // (skipping dead Z gaps between belt, upper-hip, and lower-hip ray banks).
+                bool partHitBeltRay = false;
                 const std::uint32_t triCount = header->indexCount / 3U;
                 const auto* idxPtr = header->rawIndices.data();
                 for (std::uint32_t t = 0; t < triCount; ++t) {
@@ -795,22 +878,27 @@ namespace SuitProtocol
                     const auto& v2 = skinnedPos[tri[2]];
                     const float zMin = std::min({ v0[2], v1[2], v2[2] });
                     const float zMax = std::max({ v0[2], v1[2], v2[2] });
-                    if (zMax < -0.240F || zMin > 0.042F) continue;
+                    const bool inBeltBand = zMax >= 0.024F && zMin <= 0.038F;
+                    const bool inUpperBand = zMax >= -0.115F && zMin <= -0.025F;
+                    const bool inLowerBand = zMax >= -0.235F && zMin <= -0.155F;
+                    if (!inBeltBand && !inUpperBand && !inLowerBand) continue;
+
                     const float xMax = std::max({ v0[0], v1[0], v2[0] });
                     const float yMin = std::min({ v0[1], v1[1], v2[1] });
                     if (xMax < 0.02F || yMin > 0.02F) continue;
 
-                    for (std::size_t ri = 0; ri < kTotalRays; ++ri) {
-                        const auto& ray = rays[ri];
-                        if (ray.z < zMin || ray.z > zMax) continue;
-                        const auto hit = HorizontalRayTriangleHit(v0, v1, v2, ray.z, ray.dx, ray.dy);
-                        if (hit.t > maxRayHit[ri]) {
-                            maxRayHit[ri] = hit.t;
-                            if (ri < kBeltRayCount) {
+                    if (inBeltBand) {
+                        for (std::size_t ri = 0; ri < kBeltRayCount; ++ri) {
+                            const auto& ray = rays[ri];
+                            if (ray.z < zMin || ray.z > zMax) continue;
+                            const auto hit = HorizontalRayTriangleHit(v0, v1, v2, ray.z, ray.dx, ray.dy);
+                            if (hit.t > maxRayHit[ri]) {
+                                maxRayHit[ri] = hit.t;
+                                partHitBeltRay = true;
                                 const float w0 = 1.0F - hit.u - hit.v;
-                                const auto& sw0 = vertSkinW[tri[0]];
-                                const auto& sw1 = vertSkinW[tri[1]];
-                                const auto& sw2 = vertSkinW[tri[2]];
+                                const auto sw0 = getOrComputeVertSkin(tri[0]);
+                                const auto sw1 = getOrComputeVertSkin(tri[1]);
+                                const auto sw2 = getOrComputeVertSkin(tri[2]);
                                 for (std::size_t b = 0; b < kBeltSkinBoneCount; ++b) {
                                     beltRaySkinW[ri][b] = w0 * sw0[b] + hit.u * sw1[b] + hit.v * sw2[b];
                                 }
@@ -833,9 +921,27 @@ namespace SuitProtocol
                             }
                         }
                     }
+                    if (inUpperBand) {
+                        for (std::size_t ri = kBeltRayCount; ri < kBeltRayCount + kUpperHipRayCount; ++ri) {
+                            const auto& ray = rays[ri];
+                            if (ray.z < zMin || ray.z > zMax) continue;
+                            const auto hit = HorizontalRayTriangleHit(v0, v1, v2, ray.z, ray.dx, ray.dy);
+                            if (hit.t > maxRayHit[ri]) maxRayHit[ri] = hit.t;
+                        }
+                    }
+                    if (inLowerBand) {
+                        for (std::size_t ri = kBeltRayCount + kUpperHipRayCount; ri < kTotalRays; ++ri) {
+                            const auto& ray = rays[ri];
+                            if (ray.z < zMin || ray.z > zMax) continue;
+                            const auto hit = HorizontalRayTriangleHit(v0, v1, v2, ray.z, ray.dx, ray.dy);
+                            if (hit.t > maxRayHit[ri]) maxRayHit[ri] = hit.t;
+                        }
+                    }
                 }
 
-                if (!partBeltVerts.empty()) {
+                const bool alreadyHaveMorphs = heavyMorphSamples.size() >= 8 ||
+                    muscularMorphSamples.size() >= 8 || thinMorphSamples.size() >= 8;
+                if (!partBeltVerts.empty() && (partHitBeltRay || !alreadyHaveMorphs)) {
                     TryMeasurePartBeltMorphs(nifRel, header->count, slots, rawWeights, header->weightsPerVertex,
                         skinnedPos, partBeltVerts, loadResource, heavyMorphSamples, muscularMorphSamples, thinMorphSamples);
                 }
@@ -1115,17 +1221,13 @@ namespace SuitProtocol
                 continue;
             }
             const auto& bw = liveBonesWorld[i];
-            const auto* bind = FindBindBoneForBeltSkin(static_cast<BeltSkinBone>(i));
-            if (!bw.valid || !bind || !IsFinite9(bw.world.rotation) || !IsFinite3(bw.world.translation) ||
+            const auto& bind = kBeltSkinBindInHips[i];
+            if (!bw.valid || !bind.valid || !IsFinite9(bw.world.rotation) || !IsFinite3(bw.world.translation) ||
                 !std::isfinite(bw.world.scale) || bw.world.scale <= 1e-3F || bw.world.scale >= 10.0F) {
                 // Gracefully fold missing optional bones (e.g. female-only C_Waist on male rigs) onto C_Hips.
                 hipsWeight += w;
                 continue;
             }
-
-            // Bind transform of bone b expressed in C_Hips local space.
-            const auto rB = Mul3(kHipsFromActor, bind->r);
-            const auto tB = MulVec3(kHipsFromActor, bind->t);
 
             // Live transform of bone b expressed in C_Hips local space: L_b = W_hips^-1 * W_b.
             const float sL = bw.world.scale * invSH;
@@ -1141,9 +1243,9 @@ namespace SuitProtocol
             tL[2] *= invSH;
 
             // LBS bone delta in C_Hips local space: D_b(p) = (sL * rL * rB^T) * p + (tL - A_b * tB).
-            auto aB = Mul3(rL, Transpose3(rB));
+            auto aB = Mul3(rL, bind.rTransposed);
             for (float& m : aB) m *= sL;
-            const auto atB = MulVec3(aB, tB);
+            const auto atB = MulVec3(aB, bind.t);
             const std::array<float, 3> cB{
                 tL[0] - atB[0],
                 tL[1] - atB[1],

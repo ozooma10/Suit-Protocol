@@ -245,22 +245,43 @@ namespace SuitProtocol
         const std::uint32_t helmetForm = helmet ? helmet->formID : 0U;
         const auto* fit = helmetForm ? ResolveEquippedModelFit() : nullptr;
         const std::string_view fitId = fit ? std::string_view{ fit->id } : std::string_view{};
-        if (!force && m_tetherLayoutReady && !m_tetherSuitDirty &&
+        const bool suitMeasureReady = m_waitingForSuitMeasure &&
+            m_completedSuitMeasures != Grip::CompletedSuitMeasures();
+        if (!force && m_tetherLayoutReady && !m_tetherSuitDirty && !suitMeasureReady &&
             m_tetherHelmetForm == helmetForm && m_tetherFitId == fitId) {
             return;
         }
         std::uint32_t suitForm{};
-        const auto suitProfile = Grip::ResolveSuitHipProfile(GetActor(), &suitForm);
+        bool suitPending{};
+        const auto suitProfile = Grip::ResolveSuitHipProfile(GetActor(), &suitForm, &suitPending);
         const auto* helmetProfile = helmet ? Grip::CachedProfileForHelmet(ResolveStandaloneHelmet(), fit) : nullptr;
         const auto next = SolveBeltTetherLayout(suitProfile, helmetProfile);
-        const bool anchorChanged = !m_tetherLayoutReady ||
+        bool anchorChanged = !m_tetherLayoutReady ||
             m_tetherSuitForm != suitForm ||
             std::abs(next.anchorInHips.translation[0] - m_tetherLayout.anchorInHips.translation[0]) > 1e-4F ||
             std::abs(next.anchorInHips.translation[1] - m_tetherLayout.anchorInHips.translation[1]) > 1e-4F ||
             std::abs(next.anchorInHips.translation[2] - m_tetherLayout.anchorInHips.translation[2]) > 1e-4F;
+        if (!anchorChanged) {
+            for (std::size_t i = 0; i < 9; ++i) {
+                if (std::abs(next.anchorInHips.rotation[i] - m_tetherLayout.anchorInHips.rotation[i]) > 1e-4F) {
+                    anchorChanged = true;
+                    break;
+                }
+            }
+        }
+        if (!anchorChanged) {
+            for (std::size_t i = 0; i < kBeltSkinBoneCount; ++i) {
+                if (std::abs(next.beltSkinWeights[i] - m_tetherLayout.beltSkinWeights[i]) > 1e-3F) {
+                    anchorChanged = true;
+                    break;
+                }
+            }
+        }
         m_tetherLayout = next;
         m_tetherLayoutReady = true;
         m_tetherSuitDirty = false;
+        m_waitingForSuitMeasure = suitPending;
+        m_completedSuitMeasures = Grip::CompletedSuitMeasures();
         m_tetherSuitForm = suitForm;
         m_tetherHelmetForm = helmetForm;
         m_tetherFitId = std::string{ fitId };
@@ -356,17 +377,34 @@ namespace SuitProtocol
         m_tetherGateSpring.Reset();
         m_tetherLocation = ProxyLocation::Detached;
         m_tetherAnchorDirty = true;
+        m_tetherGateDirty = true;
         REX::INFO("[Proxy] loaded belt carabiner '{}' for actor {:08X} (gate={})", kBeltTetherMeshPath, ActorFormID(),
             m_tetherGate ? "present" : "absent");
         return true;
     }
 
-    void StarfieldRuntime::ApplyTetherGateVisual(const RE::NiPointer<RE::NiAVObject>& root)
+    bool StarfieldRuntime::SyncTetherVisualSubtree(const RE::NiPointer<RE::NiAVObject>& root,
+                                                   const BeltTetherLayout& layout,
+                                                   float strapOutRad,
+                                                   float strapTanRad)
     {
-        if (!m_tetherGate || !root) return;
-        m_tetherGate->local = TransformFromPlacement(
-            BuildCarabinerGatePlacement(m_tetherGateOrigin, m_tetherGateSpring.AngleRad(), m_tetherGateRestScale));
-        Util::UpdateOwnedVisual(m_tetherGate.get(), root.get());
+        if (!m_tether || !root) return false;
+        m_tether->local = TransformFromPlacement(layout.anchorInHips);
+        if (m_tetherPivot) {
+            m_tetherPivot->local = TransformFromPlacement(
+                BuildTetherPivotPlacement(layout.pivotOriginInAnchor, strapOutRad, strapTanRad));
+        }
+        const bool gateNeedsSync = m_tetherGate && (m_tetherGateSpring.IsActive() || m_tetherGateDirty);
+        if (gateNeedsSync) {
+            m_tetherGate->local = TransformFromPlacement(
+                BuildCarabinerGatePlacement(m_tetherGateOrigin, m_tetherGateSpring.AngleRad(), m_tetherGateRestScale));
+            m_tetherGateDirty = m_tetherGateSpring.IsActive();
+        }
+        const std::array<RE::NiAVObject*, 2> rigChildren{
+            m_tetherPivot.get(),
+            gateNeedsSync ? m_tetherGate.get() : nullptr,
+        };
+        return Util::UpdateOwnedVisualSubtree(m_tether.get(), rigChildren, root.get());
     }
 
     bool StarfieldRuntime::AttachTether(const RE::NiPointer<RE::NiAVObject>& root, bool loading)
@@ -385,15 +423,9 @@ namespace SuitProtocol
                 return false;
             }
         }
-        if (m_tetherPivot) {
-            m_tetherPivot->local = TransformFromPlacement(
-                BuildTetherPivotPlacement(liveLayout.pivotOriginInAnchor, m_tetherPendulum.OutTiltRad(), m_tetherPendulum.TanSwayRad()));
-        }
-        // Update parent (m_tether) before child (m_tetherPivot) and grandchild (m_tetherGate) so rig slots and world transforms stay coherent.
-        if (!Util::UpdateOwnedVisual(m_tether.get(), root.get())) return false;
-        if (m_tetherPivot) {
-            Util::UpdateOwnedVisual(m_tetherPivot.get(), root.get());
-            ApplyTetherGateVisual(root);
+        m_tetherGateDirty = true;
+        if (!SyncTetherVisualSubtree(root, liveLayout, m_tetherPendulum.OutTiltRad(), m_tetherPendulum.TanSwayRad())) {
+            return false;
         }
         m_tetherLocation = ProxyLocation::Stow;
         m_tetherAnchorDirty = false;
@@ -406,6 +438,7 @@ namespace SuitProtocol
         m_tetherApproachPrev = {};
         m_tetherApproachCurr = {};
         m_tetherGateSpring.Reset();
+        m_tetherGateDirty = true;
         m_rattleDetector.Reset();
         if (!m_tether || m_tetherLocation != ProxyLocation::Stow) return;
         m_tether->local.scale = kStashedProxyScale;
@@ -424,6 +457,7 @@ namespace SuitProtocol
     {
         m_tetherLocation = ProxyLocation::Detached;
         m_tetherAnchorDirty = true;
+        m_tetherGateDirty = true;
         m_tetherHasTick = false;
         m_tetherRightThigh.reset();
         for (auto& bone : m_tetherSkinBones) bone.reset();
@@ -899,12 +933,7 @@ namespace SuitProtocol
                 m_tetherWasLoaded = true;
                 const auto pose = m_tetherPendulum.Pose();
                 if (m_tether && m_tetherPivot && m_tetherLocation == ProxyLocation::Stow && root) {
-                    m_tether->local = TransformFromPlacement(liveLayout.anchorInHips);
-                    m_tetherPivot->local = TransformFromPlacement(
-                        BuildTetherPivotPlacement(liveLayout.pivotOriginInAnchor, pose.strapOutRad, pose.strapTanRad));
-                    Util::UpdateOwnedVisual(m_tether.get(), root.get());
-                    Util::UpdateOwnedVisual(m_tetherPivot.get(), root.get());
-                    ApplyTetherGateVisual(root);
+                    (void)SyncTetherVisualSubtree(root, liveLayout, pose.strapOutRad, pose.strapTanRad);
                     m_tetherAnchorDirty = false;
                 }
                 auto placement = EvaluateTetheredHelmetInHips(liveLayout, pose, fit);
@@ -1365,12 +1394,7 @@ namespace SuitProtocol
 
         if (m_tether && m_tetherPivot && m_tetherLocation == ProxyLocation::Stow) {
             SP_PROFILE_SCOPE("Tether.SceneGraphWrite");
-            m_tether->local = TransformFromPlacement(liveLayout.anchorInHips);
-            m_tetherPivot->local = TransformFromPlacement(
-                BuildTetherPivotPlacement(liveLayout.pivotOriginInAnchor, pose.strapOutRad, pose.strapTanRad));
-            Util::UpdateOwnedVisual(m_tether.get(), root.get());
-            Util::UpdateOwnedVisual(m_tetherPivot.get(), root.get());
-            ApplyTetherGateVisual(root);
+            (void)SyncTetherVisualSubtree(root, liveLayout, pose.strapOutRad, pose.strapTanRad);
             m_tetherAnchorDirty = false;
         }
 

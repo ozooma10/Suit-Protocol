@@ -3,6 +3,7 @@
 #include "Core/HelmetBoundsGrip.h"
 #include "Core/RuntimeHelmetFit.h"
 #include "Core/DeferredHelmetFit.h"
+#include "Core/DeferredSuitHipMeasure.h"
 #include "Core/ModelPath.h"
 #include "Integration/OSFClipPose.h"
 #include "Integration/HelmetModelSelection.h"
@@ -157,7 +158,13 @@ namespace SuitProtocol::Grip
             static auto* worker = new DeferredHelmetFit;
             return *worker;
         }
+        DeferredSuitHipMeasure& SuitHipWorker()
+        {
+            static auto* worker = new DeferredSuitHipMeasure;
+            return *worker;
+        }
         std::uint64_t g_completedFits{};
+        std::uint64_t g_completedSuitMeasures{};
         std::unordered_set<std::string> g_loggedAutoSized;
         bool g_ready = false;
         struct StudioState
@@ -928,17 +935,50 @@ namespace SuitProtocol::Grip
         }
     }
     std::uint64_t CompletedFits() { return g_completedFits; }
+    std::uint64_t CompletedSuitMeasures() { return g_completedSuitMeasures; }
 
     void CollectRuntimeFit()
     {
-        auto finished = FitWorker().Poll();
-        if (!finished) return;
-        if (finished->error) REX::WARN("[HelmetFit] geometric worker failed for '{}'", finished->key);
-        REX::INFO("[HelmetFit] geometric worker '{}' {:.3f} ms, matched={}", finished->key, finished->workerMs,
-            finished->fit.has_value());
-        if (g_runtimeFitCache.size() >= 256) g_runtimeFitCache.clear();
-        g_runtimeFitCache.emplace(std::move(finished->key), finished->fit ? std::optional{finished->fit->fit} : std::nullopt);
-        ++g_completedFits;
+        if (auto finished = FitWorker().Poll()) {
+            if (finished->error) REX::WARN("[HelmetFit] geometric worker failed for '{}'", finished->key);
+            REX::INFO("[HelmetFit] geometric worker '{}' {:.3f} ms, matched={}", finished->key, finished->workerMs,
+                finished->fit.has_value());
+            if (g_runtimeFitCache.size() >= 256) g_runtimeFitCache.clear();
+            g_runtimeFitCache.emplace(std::move(finished->key), finished->fit ? std::optional{ finished->fit->fit } : std::nullopt);
+            ++g_completedFits;
+        }
+
+        // Advance staged spacesuit VFS reads (at most 1 NIF per frame) and collect completed off-thread measurements.
+        try {
+            SuitHipWorker().StepStage([](const std::string& path) { return ReadResourceBytes(path); });
+        } catch (const std::exception& e) {
+            REX::WARN("[Proxy] suit hip measurement staging failed: {}", e.what());
+        }
+        if (auto finished = SuitHipWorker().Poll()) {
+            if (finished->error) REX::WARN("[Proxy] suit hip measurement worker failed for {:08X}", finished->suitForm);
+            const auto& base = finished->profile;
+            if (g_suitHipCache.size() >= 128) g_suitHipCache.clear();
+            g_suitHipCache.emplace(finished->key, base);
+            ++g_completedSuitMeasures;
+            std::string skinSummary;
+            for (std::size_t i = 0; i < kBeltSkinBoneCount; ++i) {
+                if (base.beltSkinWeights[i] < 0.01F) continue;
+                if (!skinSummary.empty()) skinSummary.push_back(',');
+                skinSummary += BeltSkinBoneName(static_cast<BeltSkinBone>(i));
+                skinSummary.push_back('=');
+                skinSummary += std::to_string(static_cast<int>(std::lround(base.beltSkinWeights[i] * 100.0F)));
+                skinSummary.push_back('%');
+            }
+            constexpr float kRadToDeg = 180.0F / 3.14159265F;
+            REX::INFO("[Proxy] measured spacesuit {:08X} ({}) belt={:.1f}mm upperHip={:.1f}mm lowerHip={:.1f}mm "
+                      "normal=({:.1f},{:+.1f})deg skin=[{}] morph={}({:+.1f}/{:+.1f}/{:+.1f}mm) measured={} worker={:.2f}ms",
+                finished->suitForm, finished->female ? "F" : "M",
+                base.beltRadius * 1000.0F, base.upperHipRadius * 1000.0F, base.lowerHipRadius * 1000.0F,
+                base.beltNormalAzRad * kRadToDeg, base.beltNormalPitchRad * kRadToDeg,
+                skinSummary, base.morphMeasured ? "mdat" : "fallback",
+                base.morphHeavyDelta * 1000.0F, base.morphMuscularDelta * 1000.0F, base.morphThinDelta * 1000.0F,
+                base.measured, finished->workerMs);
+        }
     }
 
     std::optional<HelmetModelFit> RuntimeHelmetFit(std::string_view ground, std::span<const std::string> wornPaths, bool& pending)
@@ -1016,9 +1056,10 @@ namespace SuitProtocol::Grip
         if (!ground || !*ground) return nullptr;
         return CachedHelmetProfile(NormalizeModelPath(ground), fit);
     }
-    SuitHipProfile ResolveSuitHipProfile(RE::Actor* actor, std::uint32_t* outSuitForm)
+    SuitHipProfile ResolveSuitHipProfile(RE::Actor* actor, std::uint32_t* outSuitForm, bool* outPending)
     {
         if (outSuitForm) *outSuitForm = 0;
+        if (outPending) *outPending = false;
         SuitHipProfile base{};
         if (!actor) return base;
 
@@ -1047,6 +1088,7 @@ namespace SuitProtocol::Grip
         if (outSuitForm) *outSuitForm = suitArmor->formID;
 
         std::vector<std::string> wornPaths;
+        std::vector<std::string> unfilteredPaths;
         for (const auto& entry : suitArmor->modelArray) {
             const auto* addon = entry.armorAddon;
             if (!addon) continue;
@@ -1056,10 +1098,13 @@ namespace SuitProtocol::Grip
             if (!raw || !*raw) continue;
             auto norm = NormalizeModelPath(raw);
             if (!IsValidMeshPath(norm)) continue;
-            // Skip first-person and glove-only/sleeve-only meshes to save I/O.
             if (norm.find("_1st") != std::string::npos || norm.find("1stperson") != std::string::npos) continue;
-            wornPaths.push_back(std::move(norm));
+            if (!IsLikelyNonWaistSuitMesh(norm)) wornPaths.push_back(norm);
+            unfilteredPaths.push_back(std::move(norm));
         }
+        // Fallback if a custom modded suit only had filenames matching non-waist filter tokens.
+        if (wornPaths.empty()) wornPaths = std::move(unfilteredPaths);
+
         if (!wornPaths.empty()) {
             std::ranges::sort(wornPaths);
             wornPaths.erase(std::unique(wornPaths.begin(), wornPaths.end()), wornPaths.end());
@@ -1072,28 +1117,12 @@ namespace SuitProtocol::Grip
             if (const auto it = g_suitHipCache.find(key); it != g_suitHipCache.end()) {
                 base = it->second;
             } else {
-                SP_PROFILE_SCOPE("Fit.SuitHipMeasure");
-                base = MeasureSuitHipProfile(wornPaths, [](const std::string& path) { return ReadResourceBytes(path); });
-                if (g_suitHipCache.size() >= 128) g_suitHipCache.clear();
-                g_suitHipCache.emplace(key, base);
-                std::string skinSummary;
-                for (std::size_t i = 0; i < kBeltSkinBoneCount; ++i) {
-                    if (base.beltSkinWeights[i] < 0.01F) continue;
-                    if (!skinSummary.empty()) skinSummary.push_back(',');
-                    skinSummary += BeltSkinBoneName(static_cast<BeltSkinBone>(i));
-                    skinSummary.push_back('=');
-                    skinSummary += std::to_string(static_cast<int>(std::lround(base.beltSkinWeights[i] * 100.0F)));
-                    skinSummary.push_back('%');
+                // Schedule staged VFS preload (1 NIF/frame) + off-thread CPU measurement so equipping
+                // a new suit never hits the game thread with a multi-millisecond synchronous raycast stall.
+                if (!SuitHipWorker().Busy()) {
+                    (void)SuitHipWorker().Start(std::move(key), suitArmor->formID, female, std::move(wornPaths));
                 }
-                constexpr float kRadToDeg = 180.0F / 3.14159265F;
-                REX::INFO("[Proxy] measured spacesuit {:08X} ({}) belt={:.1f}mm upperHip={:.1f}mm lowerHip={:.1f}mm "
-                          "normal=({:.1f},{:+.1f})deg skin=[{}] morph={}({:+.1f}/{:+.1f}/{:+.1f}mm) measured={}",
-                    suitArmor->formID, female ? "F" : "M",
-                    base.beltRadius * 1000.0F, base.upperHipRadius * 1000.0F, base.lowerHipRadius * 1000.0F,
-                    base.beltNormalAzRad * kRadToDeg, base.beltNormalPitchRad * kRadToDeg,
-                    skinSummary, base.morphMeasured ? "mdat" : "fallback",
-                    base.morphHeavyDelta * 1000.0F, base.morphMuscularDelta * 1000.0F, base.morphThinDelta * 1000.0F,
-                    base.measured);
+                if (outPending) *outPending = true;
             }
         }
         return ApplyBodyMorphToSuitProfile(base, morph);

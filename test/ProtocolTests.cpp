@@ -3,6 +3,7 @@
 #include "Core/HeadlampPolicy.h"
 #include "Core/StarfieldNif.h"
 #include "Core/DeferredHelmetFit.h"
+#include "Core/DeferredSuitHipMeasure.h"
 #include "Core/AutoPolicy.h"
 #include "Core/DiagnosticNames.h"
 #include "Core/PollToken.h"
@@ -5929,6 +5930,86 @@ namespace
         corrupt[static_cast<std::size_t>(BeltSkinBone::Spine)].world.translation[2] += 5.0F; // > 35 cm glitch
         const auto guarded = EvaluateLiveBeltAnchorInHips(layout, corrupt);
         for (int i = 0; i < 3; ++i) CHECK(std::abs(guarded.translation[i] - layout.anchorInHips.translation[i]) < 1e-6F);
+
+        // 5. Staged VFS preload + off-thread DeferredSuitHipMeasure produces bit-identical results
+        //    while reading at most 1 NIF per StepStage and touching zero VFS callbacks from the worker.
+        Grip::DeferredSuitHipMeasure worker;
+        CHECK(!worker.Busy());
+        const std::vector<std::string> stagedPaths{
+            "clothes/spacesuit_testellip/missing_accessory_m.nif",
+            "clothes/spacesuit_testellip/spacesuit_testellip_torso_m.nif",
+        };
+        CHECK(worker.Start("M|ellip", 0x001E2B18U, false, stagedPaths));
+        CHECK(worker.Busy());
+        CHECK(worker.IsActiveKey("M|ellip"));
+
+        int vfsCalls = 0;
+        const auto mainTid = std::this_thread::get_id();
+        bool wrongThreadRead = false;
+        auto readRes = [&](const std::string& p) -> std::vector<std::uint8_t> {
+            ++vfsCalls;
+            if (std::this_thread::get_id() != mainTid) wrongThreadRead = true;
+            if (p == "meshes/clothes/spacesuit_testellip/spacesuit_testellip_torso_m.nif") return nif;
+            if (p == "geometries/test/elliptical.mesh") return mesh;
+            if (p == "meshes/morphs/clothes/spacesuit_testellip/spacesuit_testellip_m/chargen/spacesuit_testellip_torso_m/morph.dat") {
+                return mdat;
+            }
+            return {};
+        };
+        // Step 1 reads only NIF #0 (missing accessory) and does NOT launch the worker yet.
+        worker.StepStage(readRes);
+        CHECK(vfsCalls == 1);
+        CHECK(!worker.Poll().has_value());
+        // Step 2 reads NIF #1 + mesh + morph.dat and launches the background worker.
+        worker.StepStage(readRes);
+        CHECK(vfsCalls >= 4);
+
+        std::optional<Grip::DeferredSuitHipMeasure::Result> asyncRes;
+        for (int tries = 0; tries < 200 && !asyncRes; ++tries) {
+            asyncRes = worker.Poll();
+            if (!asyncRes) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        CHECK(asyncRes.has_value());
+        CHECK(!wrongThreadRead);
+        CHECK(!worker.Busy());
+        CHECK(!asyncRes->error);
+        CHECK(asyncRes->profile.measured);
+        CHECK(std::abs(asyncRes->profile.beltRadius - prof.beltRadius) < 1e-5F);
+        CHECK(std::abs(asyncRes->profile.beltNormalAzRad - prof.beltNormalAzRad) < 1e-5F);
+        CHECK(asyncRes->profile.morphMeasured);
+        CHECK(std::abs(asyncRes->profile.morphHeavyDelta - prof.morphHeavyDelta) < 1e-5F);
+        for (std::size_t b = 0; b < kBeltSkinBoneCount; ++b) {
+            CHECK(std::abs(asyncRes->profile.beltSkinWeights[b] - prof.beltSkinWeights[b]) < 1e-5F);
+        }
+    }
+
+    TEST(TestNonWaistSuitMeshFilterAndHipBoneHelper)
+    {
+        // Accessories, decals, sleeves, gloves, watches, and 1st-person meshes must be skipped.
+        CHECK(IsLikelyNonWaistSuitMesh("clothes/spacesuit_constellation/spacesuit_constellation_sleeves_m.nif"));
+        CHECK(IsLikelyNonWaistSuitMesh("clothes/spacesuit_constellation/spacesuit_constellation_chronowatch_f.nif"));
+        CHECK(IsLikelyNonWaistSuitMesh("clothes/spacesuit_constellation/spacesuit_constellation_logo_patch_m.nif"));
+        CHECK(IsLikelyNonWaistSuitMesh("clothes/spacesuit_constellation/spacesuit_constellation_skillpatchname_m.nif"));
+        CHECK(IsLikelyNonWaistSuitMesh("clothes/spacesuit_assault_01/spacesuit_assault_decals_01_m.nif"));
+        CHECK(IsLikelyNonWaistSuitMesh("clothes/spacesuit_constellation/spacesuit_constellation_torso_m_1st.nif"));
+        CHECK(IsLikelyNonWaistSuitMesh("clothes/spacesuit_ucmarine/ucmarine_glove_m.nif"));
+        CHECK(IsLikelyNonWaistSuitMesh("clothes/spacesuit_constellation/spacesuit_constellation_backpack_m.nif"));
+
+        // Body/torso/legs meshes must be kept, even when a folder name contains a skip-like word.
+        CHECK(!IsLikelyNonWaistSuitMesh("clothes/spacesuit_constellation/spacesuit_constellation_torso_m.nif"));
+        CHECK(!IsLikelyNonWaistSuitMesh("clothes/spacesuit_constellation/spacesuit_constellation_legs_f.nif"));
+        CHECK(!IsLikelyNonWaistSuitMesh("clothes/spacesuit_assault_01/spacesuit_assault_upperbody_01_m.nif"));
+        CHECK(!IsLikelyNonWaistSuitMesh("clothes/spacesuit_assault_01/spacesuit_assault_lowerbody_01_f.nif"));
+        CHECK(!IsLikelyNonWaistSuitMesh("clothes/nightwatch_suit/nightwatch_torso_m.nif"));
+
+        // Hip/waist bone table helper.
+        CHECK(IsHipRegionBoneName("C_Hips"));
+        CHECK(IsHipRegionBoneName("C_Spine"));
+        CHECK(IsHipRegionBoneName("C_Spine1"));
+        CHECK(IsHipRegionBoneName("R_Butt"));
+        CHECK(IsHipRegionBoneName("C_Waist"));
+        CHECK(!IsHipRegionBoneName("R_Wrist"));
+        CHECK(!IsHipRegionBoneName("C_Head"));
     }
 
     TEST(PoseTelemetryMathAndCsvSchema)

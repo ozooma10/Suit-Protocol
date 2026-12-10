@@ -9,6 +9,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace SuitProtocol
 {
@@ -104,6 +105,16 @@ namespace SuitProtocol
     // excluding arm-weighted vertices so resting arms never inflate belt/hip measurements.
     SuitHipProfile MeasureSuitHipProfile(std::span<const std::string> wornSuitNifs,
                                          const Grip::MeshBytesLoader& loadResource);
+
+    // Fast filename-stem pre-filter skipping non-waist spacesuit accessories (sleeves, gloves,
+    // patches, decals, watches, collars, visors, helmets, packs, 1st-person meshes) before VFS I/O.
+    [[nodiscard]] bool IsLikelyNonWaistSuitMesh(std::string_view normalizedNifPath) noexcept;
+
+    // Returns true if boneName is in Starfield's hip/waist/spine skinning bind table.
+    [[nodiscard]] bool IsHipRegionBoneName(std::string_view boneName) noexcept;
+
+    // Candidate Starfield chargen morph.dat VFS paths for a worn spacesuit NIF.
+    [[nodiscard]] std::vector<std::string> BuildSuitMorphDatCandidates(std::string_view nifRel);
 
     // Adjust a base suit profile for NPC body morph weights (thin/muscular/heavy).
     SuitHipProfile ApplyBodyMorphToSuitProfile(const SuitHipProfile& base, const BodyMorphWeights& morph) noexcept;

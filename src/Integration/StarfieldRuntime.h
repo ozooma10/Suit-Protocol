@@ -302,7 +302,10 @@ namespace SuitProtocol
         void BeginTetherUnstowPull();
         void HandleTetherUnclipCue(std::uint64_t detectedNs = 0);
         void EndTetherStrapTracking();
-        void ApplyTetherGateVisual(const RE::NiPointer<RE::NiAVObject>& root);
+        bool SyncTetherVisualSubtree(const RE::NiPointer<RE::NiAVObject>& root,
+                                     const BeltTetherLayout& layout,
+                                     float strapOutRad,
+                                     float strapTanRad);
         void TickBeltTether(const RE::NiPointer<RE::NiAVObject>& root, bool loading);
 
         LiveSettings m_settings;
@@ -445,9 +448,12 @@ namespace SuitProtocol
         bool m_tetherHasTick{};
         bool m_tetherLayoutReady{};
         bool m_tetherSuitDirty{ true };
+        bool m_waitingForSuitMeasure{};
+        std::uint64_t m_completedSuitMeasures{};
         bool m_tetherLoadFailed{};
         bool m_tetherWasLoaded{};
         bool m_tetherAnchorDirty{ true };
+        bool m_tetherGateDirty{ true };
         std::uint32_t m_tetherSuitForm{};
         std::uint32_t m_tetherHelmetForm{};
         std::string m_tetherFitId;

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstddef>
+#include <span>
 #include <vector>
 
 namespace RE
@@ -46,4 +47,10 @@ namespace SuitProtocol::Util
     // Refresh an owned clone after local placement/scale changes and sync its
     // BGSModelNode rig local entry when the actor rig has adopted it.
     bool UpdateOwnedVisual(::RE::NiAVObject* root, ::RE::NiAVObject* actorRoot);
+
+    // Refresh an owned subtree root once while syncing BGSModelNode rig local entries for
+    // root plus any articulated child nodes in a single pass over model->nodes.
+    bool UpdateOwnedVisualSubtree(::RE::NiAVObject* root,
+                                  std::span<::RE::NiAVObject* const> rigSyncChildren,
+                                  ::RE::NiAVObject* actorRoot);
 }
