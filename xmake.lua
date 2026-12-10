@@ -119,7 +119,12 @@ target("suit-protocol-deploy")
                 path.join("Geometries", "50007efc15291cdbdfa1"),
                 path.join("Geometries", "6ff4e6daf67b0416760b"),
                 path.join("Geometries", "96dcfaa835acf6d9aff1"),
-                path.join("Geometries", "a1e55c221c7573163eb8")
+                path.join("Geometries", "a1e55c221c7573163eb8"),
+                path.join("Geometries", "0ba7d170e0826bd2f507"),
+                path.join("Geometries", "2ba0179c621c7e9c6ecb"),
+                path.join("Geometries", "b73bbb1652cb778576db"),
+                path.join("Geometries", "cb8e271e10ef0eafb987"),
+                path.join("Geometries", "e5b3e7128f7773da80ef")
             }) do
                 local target_path = path.join(dataroot, obsolete)
                 if os.exists(target_path) then

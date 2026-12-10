@@ -4837,13 +4837,15 @@ namespace
 
         const std::string_view nifText{ reinterpret_cast<const char*>(nifBytes.data()), nifBytes.size() };
         CHECK(nifText.find("TetherPivot") != std::string_view::npos);
-        CHECK(nifText.find("CarabinerGate") != std::string_view::npos);
         CHECK(nifText.find("MetalSteel02_Gray01.mat") != std::string_view::npos);
+        CHECK(nifText.find("PlasticPlainMatte02_Black01.mat") != std::string_view::npos);
         CHECK(nifText.find("NAMetalGoldPattern01b.mat") != std::string_view::npos);
 
-        // Verify CarabinerGate is an articulated NiNode positioned at the lower gate hinge under TetherPivot.
+        // Verify TetherPivot is an articulated NiNode positioned at kBasePivotOrigin (0.012, 0, -0.015),
+        // and no unused CarabinerGate NiNode remains in the scene graph.
         const auto container = Grip::Detail::ParseNifContainer(nifBytes, true, true);
         CHECK(container.has_value());
+        bool foundPivotNode = false;
         bool foundGateNode = false;
         if (container) {
             for (std::uint32_t i = 0; i < container->blocks.size(); ++i) {
@@ -4851,32 +4853,39 @@ namespace
                 Grip::Detail::BinaryReader in{ container->blocks[i] };
                 const auto nameIdx = in.Get<std::int32_t>();
                 if (!in.ok || nameIdx < 0 || static_cast<std::size_t>(nameIdx) >= container->strings.size()) continue;
-                if (container->strings[static_cast<std::size_t>(nameIdx)] != "CarabinerGate") continue;
+                const auto& nodeName = container->strings[static_cast<std::size_t>(nameIdx)];
+                if (nodeName == "CarabinerGate") {
+                    foundGateNode = true;
+                    continue;
+                }
+                if (nodeName != "TetherPivot") continue;
                 Grip::Detail::BinaryReader headerIn{ container->blocks[i] };
                 Grip::Detail::NifRigidTransform xf{};
                 CHECK(Grip::Detail::ReadAVObjectHeader(headerIn, &xf));
-                CHECK(std::abs(xf.t[0] - 0.02496F) < 1e-3F);
-                CHECK(std::abs(xf.t[1]) < 1e-3F);
-                CHECK(std::abs(xf.t[2] - (-0.08904F)) < 1e-3F);
-                foundGateNode = true;
+                CHECK(std::abs(xf.t[0] - 0.012F) < 1e-4F);
+                CHECK(std::abs(xf.t[1]) < 1e-4F);
+                CHECK(std::abs(xf.t[2] - (-0.015F)) < 1e-4F);
+                foundPivotNode = true;
             }
         }
-        CHECK(foundGateNode);
+        CHECK(foundPivotNode);
+        CHECK(!foundGateNode);
 
+        // Optimized 4-draw-call topology (merged static belt clip + bail, webbing, carabiner body, gold gate).
         const auto parts = Grip::ParseGroundNifGeometry(nifBytes);
-        CHECK(parts.size() == 5);
+        CHECK(parts.size() == 4);
         bool skinned = false;
         const auto clouds = Grip::LoadGroundPartVertices(parts, [&](const std::string& rel) {
             return readFile(distRoot / rel);
         }, &skinned);
         CHECK(!skinned);
-        CHECK(clouds.size() == 5);
+        CHECK(clouds.size() == 4);
         std::size_t totalVerts = 0;
         for (const auto& cloud : clouds) {
             CHECK(cloud.size() >= 16);
             totalVerts += cloud.size();
         }
-        CHECK(totalVerts >= 1000 && totalVerts <= 5000);
+        CHECK(totalVerts >= 300 && totalVerts <= 800);
     }
 
     TEST(TestBeltTetherReachDeltaActor)
