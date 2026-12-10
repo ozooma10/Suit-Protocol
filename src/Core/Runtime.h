@@ -26,9 +26,11 @@ namespace SuitProtocol
         // Seamless in-session node replacement keeping the live hand prop and blending
         // directly from the displayed pose. Returns false when unavailable or refused.
         virtual bool RedirectTransition(std::int32_t /*handle*/, const RedirectPlan& /*plan*/) { return false; }
-        // Seamless in-session 1P <-> 3P perspective switch on an uncommitted active transition.
+        // Seamless in-session 1P <-> 3P perspective switch on an active transition
+        // (pre-commit equip/remove, or post-commit removal while carrying in hand).
         // Returns true when ReplaceNode was accepted in-place; false falls back safely.
-        virtual bool SwitchPerspective(std::int32_t /*handle*/, bool /*toFirstPerson*/, const Request& /*activeRequest*/) { return false; }
+        virtual bool SwitchPerspective(std::int32_t /*handle*/, bool /*toFirstPerson*/, const Request& /*activeRequest*/,
+            bool /*committed*/ = false) { return false; }
         // True while an in-session RedirectTransition is still preparing in OSF.
         virtual bool RedirectPending(std::int32_t /*handle*/) const { return false; }
         // Stops owned transition audio on clean cancel so aborted sounds do not ring out.

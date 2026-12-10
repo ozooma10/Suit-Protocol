@@ -649,7 +649,7 @@ namespace SuitProtocol::FirstPerson
 
     std::optional<PerspectiveHandoffPlan> PlanPerspectiveHandoff(const PerspectiveHandoffRequest& request) noexcept
     {
-        if (request.committed || !std::isfinite(request.currentTimeSec) || request.currentTimeSec < 0.0F) {
+        if (!std::isfinite(request.currentTimeSec) || request.currentTimeSec < 0.0F) {
             return std::nullopt;
         }
         const auto* src = FindNodeSpec(request.currentNode);
@@ -658,6 +658,59 @@ namespace SuitProtocol::FirstPerson
         }
 
         const float currentFrame = request.currentTimeSec * kFps;
+
+        // Post-commit removal handoff: helmet is already off the head and carried in hand
+        // while lowering to the hip (1P F21..F112 or 3P F63..F105). Target a frame just
+        // before the destination's osf.prop.attach so OSF reparents the live prop cleanly
+        // across skeletons while hide_head/commit remain idempotent.
+        if (request.committed) {
+            if (src->family != MotionFamily::Remove) {
+                return std::nullopt;
+            }
+            if (!request.toFirstPerson) {
+                if (currentFrame < src->commitFrame - 0.5F || currentFrame >= 112.0F) {
+                    return std::nullopt;
+                }
+                const float progress = std::clamp((currentFrame - 21.0F) / (114.0F - 21.0F), 0.0F, 1.0F);
+                PerspectiveHandoffPlan plan{};
+                plan.normalizedProgress = progress;
+                plan.remainingToCommitSec = 0.0F;
+                plan.toFirstPerson = false;
+                if (currentFrame >= 75.0F && request.explicitTargetNode.empty()) {
+                    plan.targetNode = HelmetScenes::HoldStow(request.beltClip);
+                    plan.targetFrame = 0.0F;
+                    plan.startTimeSec = 0.0F;
+                    plan.blendInSec = 0.18F;
+                    return plan;
+                }
+                const char* targetId = HelmetScenes::Remove(request.manualRequest, request.beltClip);
+                if (!request.explicitTargetNode.empty()) {
+                    const auto* explicitSpec = FindNodeSpec(request.explicitTargetNode);
+                    if (!explicitSpec || explicitSpec->family != MotionFamily::Remove || explicitSpec->firstPerson) {
+                        return std::nullopt;
+                    }
+                    targetId = explicitSpec->id;
+                }
+                plan.targetNode = targetId;
+                plan.targetFrame = 62.5F;
+                plan.startTimeSec = 62.5F / kFps;
+                plan.blendInSec = 0.20F;
+                return plan;
+            }
+            if (currentFrame < src->commitFrame - 0.5F || currentFrame >= 105.0F) {
+                return std::nullopt;
+            }
+            PerspectiveHandoffPlan plan{};
+            plan.targetNode = HelmetScenes::Remove1P;
+            plan.targetFrame = 20.5F;
+            plan.startTimeSec = 20.5F / kFps;
+            plan.blendInSec = 0.16F;
+            plan.normalizedProgress = std::clamp((currentFrame - 63.0F) / (142.0F - 63.0F), 0.0F, 1.0F);
+            plan.remainingToCommitSec = 0.0F;
+            plan.toFirstPerson = true;
+            return plan;
+        }
+
         if (currentFrame >= src->commitFrame) {
             return std::nullopt;
         }

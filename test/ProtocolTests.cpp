@@ -91,7 +91,7 @@ namespace
         bool allowPerspectiveSwitch{};
         bool redirectPending{};
         struct RedirectRecord { std::int32_t handle{}; RedirectPlan plan; };
-        struct PerspectiveSwitchRecord { std::int32_t handle{}; bool toFirstPerson{}; Request request; };
+        struct PerspectiveSwitchRecord { std::int32_t handle{}; bool toFirstPerson{}; Request request; bool committed{}; };
         std::vector<RedirectRecord> redirects;
         std::vector<PerspectiveSwitchRecord> perspectiveSwitches;
         int audioStops{};
@@ -124,10 +124,10 @@ namespace
             events.push_back("scene:redirect");
             return true;
         }
-        bool SwitchPerspective(std::int32_t handle, bool toFirstPerson, const Request& activeRequest) override
+        bool SwitchPerspective(std::int32_t handle, bool toFirstPerson, const Request& activeRequest, bool committed = false) override
         {
             if (!allowPerspectiveSwitch) return false;
-            perspectiveSwitches.push_back({ handle, toFirstPerson, activeRequest });
+            perspectiveSwitches.push_back({ handle, toFirstPerson, activeRequest, committed });
             events.push_back(toFirstPerson ? "scene:switch:1p" : "scene:switch:3p");
             return true;
         }
@@ -7805,7 +7805,62 @@ namespace
             CHECK(earlyRemove->targetFrame == 0.0F);
         }
 
-        // 3. Committed transitions, post-commit frames, hold/segment nodes, same-POV, and invalid times are refused.
+        // 3. Post-commit Removal handoff (helmet carried in hand while lowering):
+        // 1P F21..F75 -> 3P Remove @62.5f (fires F63 prop reattach), 1P F75..F112 -> 3P HoldStow @0f,
+        // 3P F63..F105 -> 1P Remove1P @20.5f (fires F21 prop reattach).
+        {
+            const auto earlyPost1PTo3P = PlanPerspectiveHandoff({
+                .currentNode = HelmetScenes::Remove1P,
+                .currentTimeSec = 40.0F / 30.0F,
+                .toFirstPerson = false,
+                .committed = true,
+                .manualRequest = false,
+                .beltClip = true
+            });
+            CHECK(earlyPost1PTo3P.has_value());
+            CHECK(std::string_view{ earlyPost1PTo3P->targetNode } == HelmetScenes::Unseal);
+            CHECK(std::abs(earlyPost1PTo3P->targetFrame - 62.5F) < 1e-3F);
+
+            const auto latePost1PTo3P = PlanPerspectiveHandoff({
+                .currentNode = HelmetScenes::Remove1P,
+                .currentTimeSec = 85.0F / 30.0F,
+                .toFirstPerson = false,
+                .committed = true,
+                .manualRequest = false,
+                .beltClip = true
+            });
+            CHECK(latePost1PTo3P.has_value());
+            CHECK(std::string_view{ latePost1PTo3P->targetNode } == HelmetScenes::HoldStow(true));
+            CHECK(latePost1PTo3P->targetFrame == 0.0F);
+
+            // Past F112 (right before F114 destroy) refuses handoff cleanly.
+            CHECK(!PlanPerspectiveHandoff({
+                .currentNode = HelmetScenes::Remove1P,
+                .currentTimeSec = 113.0F / 30.0F,
+                .toFirstPerson = false,
+                .committed = true
+            }).has_value());
+
+            const auto post3PTo1P = PlanPerspectiveHandoff({
+                .currentNode = HelmetScenes::Unseal,
+                .currentTimeSec = 80.0F / 30.0F,
+                .toFirstPerson = true,
+                .committed = true
+            });
+            CHECK(post3PTo1P.has_value());
+            CHECK(std::string_view{ post3PTo1P->targetNode } == HelmetScenes::Remove1P);
+            CHECK(std::abs(post3PTo1P->targetFrame - 20.5F) < 1e-3F);
+
+            // Late 3P removal (>= F105, already near waist) refuses handoff cleanly.
+            CHECK(!PlanPerspectiveHandoff({
+                .currentNode = HelmetScenes::Unseal,
+                .currentTimeSec = 110.0F / 30.0F,
+                .toFirstPerson = true,
+                .committed = true
+            }).has_value());
+        }
+
+        // 4. Committed equip transitions, uncommitted past-commit frames, hold/segment nodes, same-POV, and invalid times are refused.
         CHECK(!PlanPerspectiveHandoff({ .currentNode = HelmetScenes::Equip1P, .currentTimeSec = 0.5F, .toFirstPerson = false, .committed = true }).has_value());
         CHECK(!PlanPerspectiveHandoff({ .currentNode = HelmetScenes::Remove1P, .currentTimeSec = 21.0F / 30.0F, .toFirstPerson = false, .committed = false }).has_value());
         CHECK(!PlanPerspectiveHandoff({ .currentNode = HelmetScenes::Equip1P, .currentTimeSec = 0.5F, .toFirstPerson = true, .committed = false }).has_value());
@@ -7893,6 +7948,41 @@ namespace
             CHECK(runtime.perspectiveSwitches.empty());
             CHECK(!protocol.GetStatus().active);
             CHECK(protocol.GetStatus().stable == TargetState::Sealed);
+        }
+
+        // 3b. Post-commit Removal while carried in hand (before hold.enter) allows seamless 1P <-> 3P handoff.
+        {
+            auto [runtime, protocol] = Rig{ TargetState::Sealed };
+            runtime.allowPerspectiveSwitch = true;
+            protocol.Submit(RequestFor(TargetState::Unsealed, RequestKind::Manual));
+            protocol.Tick(Ctx(1.0));
+            const auto handle = protocol.GetStatus().sceneHandle;
+            protocol.OnCue(handle, "suitprotocol.helmet.hide_head");
+            protocol.OnCue(handle, "suitprotocol.transition.commit");
+            CHECK(protocol.GetStatus().committed);
+            CHECK(protocol.GetStatus().carrier == HelmetCarrier::Hand);
+            CHECK(!protocol.GetStatus().holdingHelmet);
+
+            runtime.redirectPending = true;
+            protocol.Interrupt(InterruptReason::CameraChanged);
+            CHECK(protocol.GetStatus().active);
+            CHECK(protocol.GetStatus().redirecting);
+            CHECK(runtime.perspectiveSwitches.size() == 1);
+            CHECK(!runtime.perspectiveSwitches[0].toFirstPerson);
+            CHECK(runtime.perspectiveSwitches[0].committed);
+
+            runtime.redirectPending = false;
+            protocol.OnNodeTransition(handle);
+            // Destination re-fires hide_head/commit idempotently without re-triggering detach VFX.
+            const int detachBefore = runtime.helmetDetachedCount;
+            protocol.OnCue(handle, "suitprotocol.helmet.hide_head");
+            protocol.OnCue(handle, "suitprotocol.transition.commit");
+            CHECK(runtime.helmetDetachedCount == detachBefore);
+            // Once hold.enter fires, waist hold is 3P-only and refuses 3P -> 1P handoff.
+            protocol.OnCue(handle, "suitprotocol.hold.enter");
+            CHECK(!protocol.TrySwitchPerspective(true));
+            protocol.OnSceneEnd(handle, true);
+            CHECK(protocol.GetStatus().stable == TargetState::Unsealed);
         }
 
         // 4. Refused SwitchPerspective (e.g. target 3D null / ReplaceNode rejected) falls back to existing CameraChanged abort.

@@ -664,12 +664,18 @@ namespace SuitProtocol
     bool Protocol::TrySwitchPerspective(bool toFirstPerson)
     {
         if (m_runtime.HelmetPresentationExcluded()) return false;
-        if (!m_active || m_active->committed || m_active->redirectInFlight ||
-            m_pausedSceneHandle == m_active->sceneHandle) {
+        if (!m_active || m_active->redirectInFlight || m_pausedSceneHandle == m_active->sceneHandle) {
+            return false;
+        }
+        const bool postCommitRemoval = m_active->committed &&
+            !IsSealed(m_active->request.target) &&
+            m_active->carrier == HelmetCarrier::Hand &&
+            !m_active->holdingHelmet;
+        if (m_active->committed && !postCommitRemoval) {
             return false;
         }
         const auto handle = m_active->sceneHandle;
-        if (!m_runtime.SwitchPerspective(handle, toFirstPerson, m_active->request)) {
+        if (!m_runtime.SwitchPerspective(handle, toFirstPerson, m_active->request, m_active->committed)) {
             return false;
         }
         m_active->redirectInFlight = true;

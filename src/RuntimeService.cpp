@@ -294,7 +294,11 @@ namespace SuitProtocol
             FrameProfiler::Scope scope{ PerfZone::AvailabilityCheck };
             blocker = frame.CheckAvailability(status);
         }
-        if (!loading && !blocker && status.active && !status.committed && !status.redirecting &&
+        const bool canPerspectiveHandoff = status.active && !status.redirecting &&
+            (!status.committed || (!IsSealed(status.active->target) &&
+                                   status.carrier == HelmetCarrier::Hand &&
+                                   !status.holdingHelmet));
+        if (!loading && !blocker && canPerspectiveHandoff &&
             m_runtime->CanSwitchToFirstPerson(status.sceneHandle) &&
             m_protocol->TrySwitchPerspective(true)) {
             status = m_protocol->GetStatus();

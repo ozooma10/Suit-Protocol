@@ -19,6 +19,7 @@ namespace OSF::API
 		bool covered{}; // exclusive fade; bounded preparation and stamped-pose reveal
 		float blendIn{-1.0f};   // secs; < 0 inherits default blend duration
 		float startTime{0.0f};  // clip-local entry secs (>= 0); skips marks strictly before startTime
+		std::int32_t autoAdvanceMode{-1}; // -1 = retain session policy, 0 = off, 1 = on (applied on commit)
 	};
 
 	struct ScenePlaybackTime {
@@ -27,6 +28,7 @@ namespace OSF::API
 		float time{0.0f};
 		float duration{0.0f};
 		float speed{0.0f};
+		std::int32_t loopIndex{0};
 	};
 
 	struct AudioChannelOptions {

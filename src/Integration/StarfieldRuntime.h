@@ -86,7 +86,7 @@ namespace SuitProtocol
         bool AdvanceHelmetHold(std::int32_t handle) override;
         void StopTransition(std::int32_t handle) override;
         bool RedirectTransition(std::int32_t handle, const RedirectPlan& plan) override;
-        bool SwitchPerspective(std::int32_t handle, bool toFirstPerson, const Request& activeRequest) override;
+        bool SwitchPerspective(std::int32_t handle, bool toFirstPerson, const Request& activeRequest, bool committed = false) override;
         bool RedirectPending(std::int32_t handle) const override;
         bool CanSwitchToFirstPerson(std::int32_t handle) const;
         void StopTransitionAudio() override;

@@ -1378,7 +1378,11 @@ namespace SuitProtocol
         if (firstPerson && !IsPlayerInFirstPersonView(actor)) return false;
 
         OSF::API::ScenePlaybackTime pb{};
-        if (!engine->ReadScenePlayback(handle, &pb)) return false;
+        if (!engine->ReadScenePlayback(handle, &pb)) {
+            REX::WARN("[Runtime] redirect aborted: ReadScenePlayback failed for scene {:#010x} (size={})",
+                handle, pb.size);
+            return false;
+        }
         const float currentFrame = std::max(0.0F, pb.time * 30.0F);
         const float progress = pb.duration > 0.0F ? std::clamp(pb.time / pb.duration, 0.0F, 1.0F) : 0.0F;
 
@@ -1523,7 +1527,11 @@ namespace SuitProtocol
         OSF::API::OSFTransitionOptions opts{};
         opts.blendIn = blendIn;
         opts.startTime = targetFrame / 30.0F;
-        if (!engine->ReplaceNode(handle, targetNode, nullptr, 0, &opts)) return false;
+        if (!engine->ReplaceNode(handle, targetNode, nullptr, 0, &opts)) {
+            REX::WARN("[Runtime] redirect aborted: ReplaceNode({:#010x} -> '{}' @{:.1f}f) failed (opts.size={})",
+                handle, targetNode, targetFrame, opts.size);
+            return false;
+        }
 
         m_pendingRedirectNode = targetNode;
         EndTetherStrapTracking();
@@ -1567,7 +1575,7 @@ namespace SuitProtocol
         return actor && EquippedHelmetCarriable() && CanStartFirstPerson(actor);
     }
 
-    bool StarfieldRuntime::SwitchPerspective(std::int32_t handle, bool toFirstPerson, const Request& activeRequest)
+    bool StarfieldRuntime::SwitchPerspective(std::int32_t handle, bool toFirstPerson, const Request& activeRequest, bool committed)
     {
         if (m_actor) return false;
         auto* actor = GetActor();
@@ -1582,32 +1590,61 @@ namespace SuitProtocol
             if (!EquippedHelmetCarriable() || !CanStartFirstPerson(actor)) return false;
         } else {
             const auto* camera = RE::PlayerCamera::GetSingleton();
-            if (!camera || (!camera->IsInThirdPerson() && !camera->QCameraEquals(RE::CameraState::kPCTransition))) {
+            // Accept kFirstPerson as well when bIsFirstPerson has already flipped false on the
+            // first frame of a 1P -> 3P toggle before camera->currentState switches to kPCTransition.
+            const bool validThirdPersonTarget = camera && (
+                camera->IsInThirdPerson() ||
+                camera->QCameraEquals(RE::CameraState::kPCTransition) ||
+                camera->QCameraEquals(RE::CameraState::kAutoVanity) ||
+                camera->QCameraEquals(RE::CameraState::kFreeWalk) ||
+                camera->QCameraEquals(RE::CameraState::kFreeAdvanced) ||
+                camera->QCameraEquals(RE::CameraState::kFreeFly) ||
+                camera->QCameraEquals(RE::CameraState::kFreeTethered) ||
+                camera->IsInFirstPerson());
+            if (!validThirdPersonTarget) {
+                REX::INFO("[Runtime] 1P->3P perspective handoff skipped: unsupported camera state");
                 return false;
             }
             const auto root3P = ResolveActorRoot();
             auto* carrier3P = root3P ? root3P->GetObjectByName(CarrierNodeName()) : nullptr;
-            if (!carrier3P || !carrier3P->GetAsNiNode()) return false;
+            if (!carrier3P || !carrier3P->GetAsNiNode()) {
+                REX::INFO("[Runtime] 1P->3P perspective handoff skipped: 3P carrier '{}' unavailable", CarrierNodeName());
+                return false;
+            }
         }
 
         OSF::API::ScenePlaybackTime pb{};
-        if (!engine->ReadScenePlayback(handle, &pb)) return false;
+        if (!engine->ReadScenePlayback(handle, &pb)) {
+            REX::WARN("[Runtime] perspective handoff failed: ReadScenePlayback rejected scene {:#010x} (size={})",
+                handle, pb.size);
+            return false;
+        }
 
         const auto plan = FirstPerson::PlanPerspectiveHandoff({
             .currentNode = m_activeNodeId,
             .currentTimeSec = pb.time,
             .toFirstPerson = toFirstPerson,
-            .committed = false,
+            .committed = committed,
             .manualRequest = activeRequest.kind == RequestKind::Manual,
             .beltClip = UseBeltClipRoutes(),
             .equipStyle = m_activeEquipStyle
         });
-        if (!plan || !plan->targetNode) return false;
+        if (!plan || !plan->targetNode) {
+            if (!toFirstPerson) {
+                REX::DEBUG("[Runtime] 1P->3P perspective handoff declined (node='{}' frame={:.1f} committed={})",
+                    m_activeNodeId, pb.time * FirstPerson::kFps, committed);
+            }
+            return false;
+        }
 
         OSF::API::OSFTransitionOptions opts{};
         opts.blendIn = plan->blendInSec;
         opts.startTime = plan->startTimeSec;
-        if (!engine->ReplaceNode(handle, plan->targetNode, nullptr, 0, &opts)) return false;
+        if (!engine->ReplaceNode(handle, plan->targetNode, nullptr, 0, &opts)) {
+            REX::WARN("[Runtime] perspective handoff failed: ReplaceNode({:#010x} -> '{}' @{:.1f}f) rejected (opts.size={})",
+                handle, plan->targetNode, plan->targetFrame, opts.size);
+            return false;
+        }
 
         m_pendingRedirectNode = plan->targetNode;
         EndTetherStrapTracking();
@@ -1621,7 +1658,8 @@ namespace SuitProtocol
             m_firstPersonLag.Reset();
             Grip::ResetFirstPersonLag();
             m_firstPersonJuiceLastTime = -1.0;
-            m_firstPersonBeats.Reset(plan->targetNode, plan->targetFrame);
+            // Suppress duplicate UnsealRecoil beat when entering Remove1P post-commit.
+            m_firstPersonBeats.Reset(plan->targetNode, committed ? 28.0F : plan->targetFrame);
             m_pendingFirstPersonFadeOut = plan->missedFirstPersonFadeOut;
             m_pendingFirstPersonFadeDuration = plan->remainingToCommitSec;
         } else {
@@ -1642,9 +1680,9 @@ namespace SuitProtocol
                 SetHairFade(0.0F, plan->remainingToCommitSec);
             }
         }
-        REX::INFO("[Runtime] perspective handoff scene {:#010x} ({} @{:.1f}f -> '{}' @{:.1f}f {})",
+        REX::INFO("[Runtime] perspective handoff scene {:#010x} ({} @{:.1f}f -> '{}' @{:.1f}f {} committed={})",
             handle, m_activeNodeId, pb.time * FirstPerson::kFps, plan->targetNode, plan->targetFrame,
-            toFirstPerson ? "3P->1P" : "1P->3P");
+            toFirstPerson ? "3P->1P" : "1P->3P", committed);
         return true;
     }
 
