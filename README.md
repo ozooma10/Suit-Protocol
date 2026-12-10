@@ -102,7 +102,6 @@ More detail:
 
 ## License
 
-GPL-3.0-or-later. Animation and sound credits are in
-[CREDITS.txt](dist/OSF/SuitProtocol/CREDITS.txt).
+GPL-3.0-or-later.
 
 THIS MOD IS NOT MADE, GUARANTEED OR SUPPORTED BY ZENIMAX OR ITS AFFILIATES.
