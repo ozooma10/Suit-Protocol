@@ -9,7 +9,8 @@ belt tangent, +Z up; origin at back face of belt clip flush on spacesuit belt):
    └── TetherPivot       (child NiNode at (0.012, 0.0, -0.015) — pendulum driven!)
          ├── QuickdrawWebbing  (tactical nylon strap, PlasticPlainMatte02_Black01.mat)
          ├── CarabinerBody     (D-shaped EVA carabiner spine/basket, MetalSteel02_Gray01.mat)
-         └── CarabinerGate     (locking gate bar + knurled sleeve, NAMetalGoldPattern01b.mat)
+         └── CarabinerGate     (child NiNode at lower gate hinge — spring-latch driven!)
+               └── SP_CarabinerGate (locking gate bar + knurled sleeve, NAMetalGoldPattern01b.mat)
 
 Uses 100% vanilla base-game materials from Starfield - Materials.ba2 so no loose
 material INI (bLoadLooseFiles:Materials) or ESM plugin is required.
@@ -222,7 +223,16 @@ def build_scene() -> bpy.types.Object:
     )
     finalize_mesh_obj("SP_CarabinerBody", bm_cara, MAT_STEEL, pivot, col)
 
-    # 3c. CarabinerGate (spring locking gate + wider screwlock barrel sleeve on visible outward side)
+    # 3c. CarabinerGate child NiNode (origin at lower gate hinge; spring-latch rotates this node!)
+    gate_hinge = Vector((w_out * 1.04, 0.0, z_mid - half_h * 0.56))
+    gate_pivot = bpy.data.objects.new("CarabinerGate", None)
+    gate_pivot.empty_display_type = "PLAIN_AXES"
+    gate_pivot.location = gate_hinge
+    gate_pivot.parent = pivot
+    col.objects.link(gate_pivot)
+
+    # Spring locking gate + wider screwlock barrel sleeve on visible outward side,
+    # authored in CarabinerGate local coordinates (origin at lower gate hinge).
     gate_2d = [
         (w_out * 1.04, -half_h * 0.56, 0.0038),
         (w_out * 0.96, -half_h * 0.28, 0.0038),
@@ -234,12 +244,12 @@ def build_scene() -> bpy.types.Object:
     bm_gate = bmesh.new()
     add_swept_tube(
         bm_gate,
-        [Vector((x, 0.0, z_mid + z)) for (x, z, _) in gate_2d],
+        [Vector((x, 0.0, z_mid + z)) - gate_hinge for (x, z, _) in gate_2d],
         [r for (_, _, r) in gate_2d],
         closed=False,
         segs=12,
     )
-    finalize_mesh_obj("SP_CarabinerGate", bm_gate, MAT_GATE_GOLD, pivot, col)
+    finalize_mesh_obj("SP_CarabinerGate", bm_gate, MAT_GATE_GOLD, gate_pivot, col)
 
     return root
 
@@ -270,17 +280,24 @@ def main() -> None:
     # Roundtrip verification via MeshConverter
     parsed = json.loads(MeshConverter.ImportNifAsJson(str(staged_nif), False, ""))
     found_pivot = None
+    found_gate = None
 
-    def walk(node):
-        nonlocal found_pivot
-        if node.get("name") == "TetherPivot":
+    def walk(node, under_pivot: bool = False):
+        nonlocal found_pivot, found_gate
+        name = node.get("name")
+        in_pivot = under_pivot or (name == "TetherPivot")
+        if name == "TetherPivot":
             found_pivot = node
+        elif name == "CarabinerGate" and under_pivot:
+            found_gate = node
         for c in node.get("children", []):
-            walk(c)
+            walk(c, in_pivot)
 
     walk(parsed)
     if found_pivot is None:
         raise RuntimeError("Exported NIF is missing required TetherPivot child NiNode!")
+    if found_gate is None:
+        raise RuntimeError("Exported NIF is missing required CarabinerGate child NiNode under TetherPivot!")
 
     geos = parsed.get("geometries", [])
     if len(geos) != 5:
@@ -304,6 +321,7 @@ def main() -> None:
 
     print("EXPORT_OK:", dst_nif)
     print("PIVOT_MATRIX:", found_pivot.get("matrix"))
+    print("GATE_MATRIX:", found_gate.get("matrix"))
     for factory, mat, nv in copied_meshes:
         print(f"  MESH {factory}.mesh ({nv} verts) -> {mat}")
 
