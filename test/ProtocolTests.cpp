@@ -7216,12 +7216,22 @@ namespace
 
     TEST(TestLoadDoorSealImmediateAndDelayedOpenConfirmation)
     {
-        // Immediate start when GetOpenState is already 2 (Opening) at activation.
+        // Animated door already in state 2 (Opening) at activation waits for
+        // kMinOpenDelaySeconds of sustained Opening before starting to seal,
+        // filtering out fast load doors while firing cleanly on delayed gates.
         LoadDoorSeal seal;
         CHECK(seal.TryArm(0x2B3DA2, 0x2B3BC7, { 0x5986 }, 2, false, 10.0));
-        CHECK(seal.Active(10.0) && !seal.Confirming());
+        CHECK(seal.PendingOrActive() && seal.Confirming() && !seal.Active(10.0));
         CHECK(seal.Door() == 0x2B3BC7 && seal.Cell() == 0x2B3DA2);
         CHECK(seal.Companions().size() == 1 && seal.Companions()[0] == 0x5986);
+
+        // Still confirming at 0.74 s; repeated Use or another door cannot reset timer.
+        CHECK(!seal.TryArm(0x2B3DA2, 0x2B3BC7, { 0x5986 }, 2, false, 10.40));
+        CHECK(!seal.TryArm(0x2B3DA2, 0x2B3FFF, {}, 3, false, 10.50));
+        seal.Observe(0x2B3DA2, true, true, 2, false, 10.74);
+        CHECK(seal.Confirming() && !seal.Active(10.74));
+        seal.Observe(0x2B3DA2, true, true, 2, false, 10.75);
+        CHECK(seal.Active(10.75) && !seal.Confirming());
 
         // Stays active across a multi-second animated opening (e.g. Cydonia 5.46 s)
         // and through FaderMenu fade-out after openState transitions 2 -> 1.
@@ -7237,16 +7247,20 @@ namespace
         seal.Observe(0x2C7792, true, true, 1, true, 16.0);
         CHECK(!seal.PendingOrActive() && !seal.Active(16.0));
 
-        // One-frame anim-graph lag: openState == 3 (Closed) at activation enters Confirming,
-        // then promotes to Sealing once GetOpenState reports 2 (Opening) within 0.25 s.
+        // One-frame anim-graph lag: openState == 3 (Closed) at activation waits up to
+        // 0.25 s for 3 -> 2, then requires kMinOpenDelaySeconds of sustained Opening.
         CHECK(seal.TryArm(0x2B3DA2, 0x2B3BC7, { 0x5986 }, 3, false, 20.0));
         CHECK(seal.PendingOrActive() && seal.Confirming() && !seal.Active(20.0));
         seal.Observe(0x2B3DA2, true, true, 3, false, 20.05);
         CHECK(seal.Confirming() && !seal.Active(20.05));
         seal.Observe(0x2B3DA2, true, true, 2, false, 20.08);
-        CHECK(seal.Active(20.08) && !seal.Confirming());
+        CHECK(seal.Confirming() && !seal.Active(20.08));
+        seal.Observe(0x2B3DA2, true, true, 2, false, 20.82);
+        CHECK(seal.Confirming() && !seal.Active(20.82));
+        seal.Observe(0x2B3DA2, true, true, 2, false, 20.83);
+        CHECK(seal.Active(20.83) && !seal.Confirming());
         // Leaving Automatic mode immediately clears sealing.
-        seal.Observe(0x2B3DA2, false, true, 2, false, 20.20);
+        seal.Observe(0x2B3DA2, false, true, 2, false, 21.0);
         CHECK(!seal.PendingOrActive());
     }
 
@@ -7255,6 +7269,11 @@ namespace
         LoadDoorSeal seal;
         const double dnan = std::numeric_limits<double>::quiet_NaN();
         const double dinf = std::numeric_limits<double>::infinity();
+        const auto startSealing = [&](std::uint32_t cell, std::uint32_t door, double t0) {
+            CHECK(seal.TryArm(cell, door, {}, 2, false, t0));
+            seal.Observe(cell, true, true, 2, false, t0 + LoadDoorSeal::kMinOpenDelaySeconds);
+            CHECK(seal.Active(t0 + LoadDoorSeal::kMinOpenDelaySeconds));
+        };
 
         // Reject invalid inputs, non-animated/instant states, and already-fading activations.
         CHECK(!seal.TryArm(0, 0x100, {}, 2, false, 1.0));
@@ -7265,6 +7284,18 @@ namespace
         CHECK(!seal.TryArm(0x10, 0x100, {}, 4, false, 1.0));
         CHECK(!seal.TryArm(0x10, 0x100, {}, 2, false, dnan));
         CHECK(!seal.TryArm(0x10, 0x100, {}, 2, false, dinf));
+
+        // Fast animated load door (e.g. 0.53 s ship hatch or 0.67 s industrial door)
+        // finishes opening or begins fading before kMinOpenDelaySeconds -> never seals.
+        CHECK(seal.TryArm(0x10, 0x150, {}, 2, false, 2.0));
+        seal.Observe(0x10, true, true, 2, false, 2.50);
+        CHECK(seal.Confirming() && !seal.Active(2.50));
+        seal.Observe(0x10, true, true, 1, false, 2.67);
+        CHECK(!seal.PendingOrActive() && !seal.Active(2.67));
+
+        CHECK(seal.TryArm(0x10, 0x151, {}, 2, false, 3.0));
+        seal.Observe(0x10, true, true, 2, true, 3.53);
+        CHECK(!seal.PendingOrActive() && !seal.Active(3.53));
 
         // Script-blocked door stays Closed (3): expires after kConfirmWindowSeconds,
         // and repeated activations cannot extend the confirmation window.
@@ -7282,7 +7313,7 @@ namespace
 
         // Door that opens (2 -> 1) without ever fading (e.g. script-cancelled teleport)
         // releases cleanly after kPostOpenGraceSeconds.
-        CHECK(seal.TryArm(0x10, 0x102, {}, 2, false, 20.0));
+        startSealing(0x10, 0x102, 20.0);
         seal.Observe(0x10, true, true, 1, false, 22.0);
         CHECK(seal.Active(22.0));
         seal.Observe(0x10, true, true, 1, false, 23.4);
@@ -7291,24 +7322,25 @@ namespace
         CHECK(!seal.PendingOrActive() && !seal.Active(23.5));
 
         // Repeated Use (same or different door) during Sealing cannot downgrade or extend kMaxSealingSeconds.
-        CHECK(seal.TryArm(0x10, 0x103, {}, 2, false, 30.0));
+        startSealing(0x10, 0x103, 30.0);
+        const double sealStart = 30.0 + LoadDoorSeal::kMinOpenDelaySeconds;
         CHECK(!seal.TryArm(0x10, 0x103, {}, 2, false, 40.0));
         CHECK(!seal.TryArm(0x10, 0x199, {}, 3, false, 35.0));
         CHECK(seal.Active(35.0) && seal.Door() == 0x103);
-        CHECK(seal.Active(49.9));
-        CHECK(!seal.Active(50.0));
-        seal.Observe(0x10, true, true, 2, false, 50.0);
+        CHECK(seal.Active(sealStart + LoadDoorSeal::kMaxSealingSeconds - 0.1));
+        CHECK(!seal.Active(sealStart + LoadDoorSeal::kMaxSealingSeconds));
+        seal.Observe(0x10, true, true, 2, false, sealStart + LoadDoorSeal::kMaxSealingSeconds);
         CHECK(!seal.PendingOrActive());
 
         // Non-finite or backward clock samples reset cleanly (including during post-open grace).
-        CHECK(seal.TryArm(0x10, 0x104, {}, 2, false, 60.0));
+        startSealing(0x10, 0x104, 60.0);
         CHECK(!seal.Active(dnan));
         seal.Observe(0x10, true, true, 1, false, 62.0);
         CHECK(seal.Active(62.0));
         seal.Observe(0x10, true, true, 1, false, 61.5);
         CHECK(!seal.PendingOrActive());
 
-        CHECK(seal.TryArm(0x10, 0x104, {}, 2, false, 70.0));
+        startSealing(0x10, 0x104, 70.0);
         seal.Observe(0x10, true, true, 2, false, 69.0);
         CHECK(!seal.PendingOrActive());
     }

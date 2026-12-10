@@ -73,8 +73,11 @@ Cydonia's main gate (`002B3BC7`, ~5.5 s opening delay) or airlock/temple load
 doors.
 
 - A short confirmation window (0.25 s) waits for `3 -> 2` on the next animation
-  tick, so locked, script-blocked, and instant non-animated load doors
-  (`AutoloadDoor_Cave`, `LoadElevator_InvisibleDoor`, etc.) never trigger it.
+  tick, and `GetOpenState() == 2` must sustain for at least 0.75 s without
+  `FaderMenu` starting before sealing engages. Locked, script-blocked, instant
+  non-animated load doors (`AutoloadDoor_Cave`, `LoadElevator_InvisibleDoor`,
+  etc.), and fast standard load doors (~0.45–0.70 s, such as ship hatches and
+  ordinary industrial doors) therefore never trigger a clipped arm motion.
 - Nearby automatic followers in the same cell (within 20 m of the door or
   player) participate under the normal breathable stagger rules.
 - When `FaderMenu` begins, any still-running load-door seal scene stops cleanly

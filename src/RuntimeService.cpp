@@ -702,7 +702,7 @@ namespace SuitProtocol
                     m_loadDoor.Door(), m_loadDoor.Cell(), openState, m_loadDoor.Companions().size());
             } else {
                 REX::INFO("[LoadDoor] {} door={:08X} openState={} fading={}",
-                    wasActive ? "outward seal ended" : "door did not open", trackedDoor, openState, fading);
+                    wasActive ? "outward seal ended" : "fast or blocked door skipped", trackedDoor, openState, fading);
             }
         }
     }
