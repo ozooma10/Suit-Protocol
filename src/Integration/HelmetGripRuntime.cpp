@@ -481,7 +481,7 @@ namespace SuitProtocol::Grip
                 REX::DEBUG("[HelmetGrip] actor {:08X} tether reach delta ({:+.1f}, {:+.1f}, {:+.1f}) mm",
                     actor, tetherReachDelta[0] * 1000.0F, tetherReachDelta[1] * 1000.0F, tetherReachDelta[2] * 1000.0F);
             }
-            REX::DEBUG("[HelmetGrip] actor {:08X} juice mass={:.2f}kg (factor={:.2f}, tempo={:.3f}x, {}) chinTuck={:.1f}deg",
+            REX::INFO("[HelmetGrip] actor {:08X} juice mass={:.2f}kg (factor={:.2f}, tempo={:.3f}x, {}) chinTuck={:.1f}deg",
                 actor, mass.weightKg, mass.massFactor, mass.tempoMultiplier,
                 mass.fromWeight ? "weight" : "volume", chinTuckMaxDeg);
             ActorBinding updated{

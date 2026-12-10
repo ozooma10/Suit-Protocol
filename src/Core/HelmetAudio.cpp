@@ -9,8 +9,8 @@ namespace SuitProtocol
 {
     namespace
     {
-        constexpr float kHeavyWeightKg = 5.0F;
-        constexpr float kSleekWeightKg = 2.4F;
+        constexpr float kHeavyWeightKg = 4.10F;
+        constexpr float kSleekWeightKg = 2.05F;
         constexpr double kBulkyHalfWidthM = 0.142;
         constexpr double kBulkyHalfDepthM = 0.180;
         constexpr double kBulkyPairWidthM = 0.135;
@@ -91,15 +91,18 @@ namespace SuitProtocol
 
     HelmetAcousticArchetype ClassifyHelmetArchetype(const HelmetAcousticInput& input) noexcept
     {
-        static constexpr std::array<std::string_view, 18> kHeavyTokens{
+        static constexpr std::array<std::string_view, 24> kHeavyTokens{
             "bountyhunter", "bounty_hunter", "bounty hunter",
             "deepcore", "deep_core", "deep core",
-            "ucmarine", "uc_marine", "uc marine", "marine",
-            "shocktroop", "antixeno", "anti_xeno", "anti-xeno",
+            "marine_helmet_armored", "uc_marine_armored",
+            "shocktroop", "shockarmor", "shock_armor", "shock armor",
+            "antixeno", "anti_xeno", "anti-xeno", "xenospecialist",
+            "mercenary", "ecliptic", "varuun", "mercury",
             "heavy", "juggernaut", "bulwark", "armored"
         };
-        static constexpr std::array<std::string_view, 13> kSleekTokens{
-            "mantis", "recon", "striker", "stealth", "operative",
+        static constexpr std::array<std::string_view, 15> kSleekTokens{
+            "recon", "sniper", "groundcrew", "ground_crew",
+            "striker", "stealth", "operative",
             "infiltrator", "scout", "sleek", "lightweight",
             "agile", "assassin", "sy-920", "sy920"
         };

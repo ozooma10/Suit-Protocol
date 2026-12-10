@@ -2302,7 +2302,7 @@ namespace SuitProtocol
 
         const auto archetype = ClassifyHelmetArchetype(input);
         m_equippedArchetype = archetype;
-        REX::DEBUG("[Audio] helmet {:08X} '{}' weight={:.2f}kg -> archetype={}",
+        REX::INFO("[Audio] helmet {:08X} '{}' weight={:.2f}kg -> archetype={}",
             helmet->formID, input.editorID, input.weightKg, ArchetypeName(archetype));
         return archetype;
     }

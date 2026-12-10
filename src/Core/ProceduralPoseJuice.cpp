@@ -268,31 +268,32 @@ namespace SuitProtocol::Juice
                 hz = std::min(hz, 0.095);
             }
             const double volRatio = (hx * hy * hz) / kRefVolumeFactor;
-            out.weightKg = std::clamp(static_cast<float>(3.5 * volRatio), 1.2F, 7.5F);
+            out.weightKg = std::clamp(static_cast<float>(2.6 * volRatio), 1.4F, 7.0F);
             out.fromWeight = false;
         } else {
-            out.weightKg = 3.5F;
+            out.weightKg = 2.6F;
             out.fromWeight = false;
         }
 
-        // Piecewise mapping anchored at 1.5 kg -> 0.0 (ultra-light), 3.5 kg -> 0.5 (standard), 6.5+ kg -> 1.0 (heavy).
+        // Piecewise mapping calibrated to Starfield.esm standalone helmets:
+        // <= 1.8 kg -> 0.0 (Recon/Sniper/Groundcrew), 2.6 kg -> 0.5 (Explorer/Standard), >= 6.0 kg -> 1.0 (Bounty Hunter).
         float m = 0.5F;
-        if (out.weightKg <= 1.5F) {
+        if (out.weightKg <= 1.8F) {
             m = 0.0F;
-        } else if (out.weightKg <= 3.5F) {
-            m = 0.5F * (out.weightKg - 1.5F) / 2.0F;
-        } else if (out.weightKg < 6.5F) {
-            m = 0.5F + 0.5F * (out.weightKg - 3.5F) / 3.0F;
+        } else if (out.weightKg <= 2.6F) {
+            m = 0.5F * (out.weightKg - 1.8F) / 0.8F;
+        } else if (out.weightKg < 6.0F) {
+            m = 0.5F + 0.5F * (out.weightKg - 2.6F) / 3.4F;
         } else {
             m = 1.0F;
         }
         out.massFactor = std::clamp(m, 0.0F, 1.0F);
 
-        // Tempo: 1.06x (ultra-light snappy) -> 1.00x (standard 3.5 kg exact sync) -> 0.90x (heavy deliberate heave).
+        // Tempo: 1.10x (light snappy) -> 1.00x (standard 2.6 kg exact sync) -> 0.84x (heavy deliberate heave).
         out.tempoMultiplier = out.massFactor <= 0.5F
-            ? (1.06F - 0.12F * out.massFactor)
-            : (1.00F - 0.20F * (out.massFactor - 0.5F));
-        out.tempoMultiplier = std::clamp(out.tempoMultiplier, 0.90F, 1.06F);
+            ? (1.10F - 0.20F * out.massFactor)
+            : (1.00F - 0.32F * (out.massFactor - 0.5F));
+        out.tempoMultiplier = std::clamp(out.tempoMultiplier, 0.84F, 1.10F);
         out.wristDroopGain = 0.15F + 0.85F * out.massFactor;
         out.counterBalanceGain = 0.20F + 0.80F * out.massFactor;
         return out;
@@ -301,8 +302,8 @@ namespace SuitProtocol::Juice
     float ComposeMassScaledSpeed(float baseSpeed, float tempoMultiplier) noexcept
     {
         if (!std::isfinite(baseSpeed) || baseSpeed <= 0.0F) return 0.0F;
-        const float safeTempo = std::isfinite(tempoMultiplier) ? std::clamp(tempoMultiplier, 0.85F, 1.15F) : 1.0F;
-        return std::clamp(baseSpeed * safeTempo, 0.85F, 1.40F);
+        const float safeTempo = std::isfinite(tempoMultiplier) ? std::clamp(tempoMultiplier, 0.80F, 1.18F) : 1.0F;
+        return std::clamp(baseSpeed * safeTempo, 0.78F, 1.45F);
     }
 
     double FingerRollAcquireWeight(double frame, double startFrame, double endFrame, std::size_t digit, double fps) noexcept
@@ -610,8 +611,8 @@ namespace SuitProtocol::Juice
         const float turnLatShiftX = std::clamp(yawRate * 0.0020F, -0.006F, 0.006F);
 
         // 5. Mass-proportional R_Clavicle shoulder droop + breath rise + regrip heft.
-        const float baseDroopDeg = 0.40F + 2.00F * m; // 0.4 deg light -> 1.4 deg std -> 2.4 deg heavy
-        out.clavicleDroopDeg = std::clamp(baseDroopDeg - 0.35F * breath - 0.45F * regripPulse * regripScale, -1.0F, 3.2F);
+        const float baseDroopDeg = 0.50F + 3.30F * m; // 0.5 deg light -> 2.15 deg std -> 3.8 deg heavy
+        out.clavicleDroopDeg = std::clamp(baseDroopDeg - 0.35F * breath - 0.45F * regripPulse * regripScale, -1.5F, 4.8F);
 
         // Compose & hard-clamp wrist actor-space shift (m) and rotation (deg).
         const float shiftX = turnLatShiftX + 0.0012F * b2;
@@ -640,15 +641,15 @@ namespace SuitProtocol::Juice
         const float cEnv = std::isfinite(catchDroopEnvelope) ? std::clamp(catchDroopEnvelope, 0.0F, 1.0F) : 0.0F;
         const float m = std::isfinite(mass.massFactor) ? std::clamp(mass.massFactor, 0.0F, 1.0F) : 0.5F;
 
-        // Spine counter-balance sits cleanly in 1.2-2.2 deg at full weight, scaled by massFactor.
-        const float spineScale = 1.20F + 1.00F * m; // 1.2 deg light -> 1.7 deg std -> 2.2 deg heavy
+        // Spine counter-balance scales cleanly across 1.2-3.4 deg at full weight, scaled by massFactor.
+        const float spineScale = 1.20F + 2.20F * m; // 1.2 deg light -> 2.3 deg std -> 3.4 deg heavy
         const float leanLeft = twoHandedOverhead ? (spineScale * 0.35F * bEnv) : (spineScale * 0.85F * bEnv);
         const float leanBack = twoHandedOverhead ? (spineScale * 0.90F * bEnv) : (spineScale * 0.40F * bEnv);
 
-        // Matches helmet_hold.af's base shoulder droop (0.40 + 2.00 * m) for seamless boundary continuity.
-        const float clavicleDroop = (0.40F + 2.00F * m) * dEnv;
-        // Mass-scaled wrist catch droop: subtle gravity dip when taking full helmet weight (0.8 deg light -> 3.0 deg heavy).
-        const float catchDroop = (0.80F + 2.20F * m) * cEnv;
+        // Matches helmet_hold.af's base shoulder droop (0.50 + 3.30 * m) for seamless boundary continuity.
+        const float clavicleDroop = (0.50F + 3.30F * m) * dEnv;
+        // Mass-scaled wrist catch droop: clear gravity dip when taking full helmet weight (0.8 deg light -> 4.5 deg heavy).
+        const float catchDroop = (0.80F + 3.70F * m) * cEnv;
 
         return {
             .spineLeanLeftDeg = leanLeft,

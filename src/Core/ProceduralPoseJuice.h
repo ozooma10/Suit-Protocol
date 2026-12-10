@@ -19,9 +19,9 @@ namespace SuitProtocol::Juice
     // and upper-body spine/clavicle counter-balance.
     struct HelmetMassProfile
     {
-        float weightKg{ 3.5F };
-        float massFactor{ 0.5F };         // 0.0 = ultra-light (<=1.5 kg), 0.5 = standard (3.5 kg), 1.0 = heavy (>=6.5 kg)
-        float tempoMultiplier{ 1.0F };    // 1.06 (ultra-light) -> 1.00 (standard) -> 0.90 (heavy)
+        float weightKg{ 2.6F };
+        float massFactor{ 0.5F };         // 0.0 = light (<=1.8 kg), 0.5 = standard (2.6 kg), 1.0 = heavy (>=6.0 kg)
+        float tempoMultiplier{ 1.0F };    // 1.10 (light) -> 1.00 (standard) -> 0.84 (heavy)
         float wristDroopGain{ 0.575F };   // scales procedural wrist catch droop
         float counterBalanceGain{ 0.6F }; // scales spine/clavicle counter-balance
         bool fromWeight{};                // true when derived from valid ARMO weight; false on volume/default fallback

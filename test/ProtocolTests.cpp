@@ -6040,31 +6040,37 @@ namespace
 
     TEST(TestHelmetAcousticArchetypeClassification)
     {
-        // 1. StandardComposite (Constellation, Explorer, generic default).
+        // 1. StandardComposite (Constellation 2.3 kg, Explorer 2.6 kg, UC Marine 2.2 kg, generic default).
         {
             HelmetAcousticInput constellation{};
-            constellation.weightKg = 2.8F;
-            constellation.editorID = "Spacesuit_Constellation_Helmet";
+            constellation.weightKg = 2.3F;
+            constellation.editorID = "Spacesuit_Constellation_Helmet_01";
             constellation.fullName = "Constellation Space Helmet";
             CHECK(ClassifyHelmetArchetype(constellation) == HelmetAcousticArchetype::StandardComposite);
             CHECK(std::string_view{ LatchStemFor(ClassifyHelmetArchetype(constellation)) } == FoleyStems::kLatchStandard);
 
             HelmetAcousticInput explorer{};
-            explorer.weightKg = 3.1F;
+            explorer.weightKg = 2.6F;
             explorer.editorID = "Spacesuit_Explorer_Helmet";
             explorer.fullName = "Explorer Space Helmet";
             CHECK(ClassifyHelmetArchetype(explorer) == HelmetAcousticArchetype::StandardComposite);
 
+            HelmetAcousticInput ucMarine{};
+            ucMarine.weightKg = 2.2F;
+            ucMarine.editorID = "Spacesuit_UCMarine_Helmet";
+            ucMarine.fullName = "UC Marine Space Helmet";
+            CHECK(ClassifyHelmetArchetype(ucMarine) == HelmetAcousticArchetype::StandardComposite);
+
             HelmetAcousticInput generic{};
-            generic.weightKg = 3.5F;
+            generic.weightKg = 3.2F;
             generic.editorID = "Modded_CustomHelmet_01";
             CHECK(ClassifyHelmetArchetype(generic) == HelmetAcousticArchetype::StandardComposite);
         }
 
-        // 2. HeavyArmored (Bounty Hunter, Deepcore, UC Marine, weight >= 5.0 kg, bulky shell, heavy keyword).
+        // 2. HeavyArmored (Bounty Hunter, Deepcore, UC Marine Armored, Mantis 5.4 kg, weight >= 4.1 kg, bulky shell, heavy keyword).
         {
             HelmetAcousticInput bounty{};
-            bounty.weightKg = 5.6F;
+            bounty.weightKg = 6.9F;
             bounty.editorID = "Spacesuit_BountyHunter_Helmet";
             CHECK(ClassifyHelmetArchetype(bounty) == HelmetAcousticArchetype::HeavyArmored);
             CHECK(std::string_view{ LatchStemFor(ClassifyHelmetArchetype(bounty)) } == FoleyStems::kLatchHeavy);
@@ -6074,13 +6080,19 @@ namespace
             deepcore.editorID = "Spacesuit_Deepcore_Helmet";
             CHECK(ClassifyHelmetArchetype(deepcore) == HelmetAcousticArchetype::HeavyArmored);
 
-            HelmetAcousticInput ucMarine{};
-            ucMarine.weightKg = 4.4F;
-            ucMarine.fullName = "UC Marine Space Helmet";
-            CHECK(ClassifyHelmetArchetype(ucMarine) == HelmetAcousticArchetype::HeavyArmored);
+            HelmetAcousticInput ucMarineArmored{};
+            ucMarineArmored.weightKg = 3.7F;
+            ucMarineArmored.editorID = "Spacesuit_UCMarine_Helmet_Armored";
+            ucMarineArmored.fullName = "UC Marine Armored Space Helmet";
+            CHECK(ClassifyHelmetArchetype(ucMarineArmored) == HelmetAcousticArchetype::HeavyArmored);
+
+            HelmetAcousticInput mantis{};
+            mantis.weightKg = 5.4F;
+            mantis.editorID = "Spacesuit_Mantis_Helmet";
+            CHECK(ClassifyHelmetArchetype(mantis) == HelmetAcousticArchetype::HeavyArmored);
 
             HelmetAcousticInput heavyByWeight{};
-            heavyByWeight.weightKg = 5.0F;
+            heavyByWeight.weightKg = 4.1F;
             heavyByWeight.editorID = "Unknown_Helmet_A";
             CHECK(ClassifyHelmetArchetype(heavyByWeight) == HelmetAcousticArchetype::HeavyArmored);
 
@@ -6088,7 +6100,7 @@ namespace
             bulky.halfWidthX = 0.148;
             bulky.halfDepthY = 0.186;
             HelmetAcousticInput heavyByShell{};
-            heavyByShell.weightKg = 3.8F;
+            heavyByShell.weightKg = 3.6F;
             heavyByShell.profile = &bulky;
             heavyByShell.editorID = "Unknown_Bulky_Helmet";
             CHECK(ClassifyHelmetArchetype(heavyByShell) == HelmetAcousticArchetype::HeavyArmored);
@@ -6100,18 +6112,13 @@ namespace
             CHECK(ClassifyHelmetArchetype(heavyByKw) == HelmetAcousticArchetype::HeavyArmored);
         }
 
-        // 3. SleekRecon (Mantis, Recon, Striker, weight <= 2.4 kg, compact shell).
+        // 3. SleekRecon (Recon, Sniper, Striker, Miner 1.9 kg / weight <= 2.05 kg, compact shell).
         {
-            HelmetAcousticInput mantis{};
-            mantis.weightKg = 2.3F;
-            mantis.editorID = "Spacesuit_Mantis_Helmet";
-            CHECK(ClassifyHelmetArchetype(mantis) == HelmetAcousticArchetype::SleekRecon);
-            CHECK(std::string_view{ LatchStemFor(ClassifyHelmetArchetype(mantis)) } == FoleyStems::kLatchSleek);
-
             HelmetAcousticInput recon{};
-            recon.weightKg = 2.7F;
+            recon.weightKg = 1.8F;
             recon.fullName = "Deep Recon Space Helmet";
             CHECK(ClassifyHelmetArchetype(recon) == HelmetAcousticArchetype::SleekRecon);
+            CHECK(std::string_view{ LatchStemFor(ClassifyHelmetArchetype(recon)) } == FoleyStems::kLatchSleek);
 
             HelmetAcousticInput striker{};
             striker.weightKg = 2.6F;
@@ -6119,8 +6126,8 @@ namespace
             CHECK(ClassifyHelmetArchetype(striker) == HelmetAcousticArchetype::SleekRecon);
 
             HelmetAcousticInput lightByWeight{};
-            lightByWeight.weightKg = 2.4F;
-            lightByWeight.editorID = "Unknown_Light_Helmet";
+            lightByWeight.weightKg = 1.9F;
+            lightByWeight.editorID = "Spacesuit_Miner_Helmet";
             CHECK(ClassifyHelmetArchetype(lightByWeight) == HelmetAcousticArchetype::SleekRecon);
 
             Grip::HelmetProfile compact{};
@@ -6627,34 +6634,34 @@ namespace
     {
         using namespace SuitProtocol::Juice;
 
-        // Exact weight anchors: 1.5 kg (ultra-light) -> 3.5 kg (standard) -> 6.5+ kg (heavy).
-        const auto ultraLight = ComputeHelmetMassProfile(1.5F);
+        // Exact weight anchors calibrated to Starfield.esm: 1.8 kg (light) -> 2.6 kg (standard) -> 6.0+ kg (heavy).
+        const auto ultraLight = ComputeHelmetMassProfile(1.8F);
         CHECK(ultraLight.fromWeight);
         CHECK(std::abs(ultraLight.massFactor - 0.0F) < 1e-5F);
-        CHECK(std::abs(ultraLight.tempoMultiplier - 1.06F) < 1e-5F);
+        CHECK(std::abs(ultraLight.tempoMultiplier - 1.10F) < 1e-5F);
 
-        const auto standard = ComputeHelmetMassProfile(3.5F);
+        const auto standard = ComputeHelmetMassProfile(2.6F);
         CHECK(standard.fromWeight);
         CHECK(std::abs(standard.massFactor - 0.5F) < 1e-5F);
         CHECK(std::abs(standard.tempoMultiplier - 1.00F) < 1e-5F);
 
-        const auto heavy = ComputeHelmetMassProfile(6.5F);
+        const auto heavy = ComputeHelmetMassProfile(6.0F);
         CHECK(heavy.fromWeight);
         CHECK(std::abs(heavy.massFactor - 1.0F) < 1e-5F);
-        CHECK(std::abs(heavy.tempoMultiplier - 0.90F) < 1e-5F);
+        CHECK(std::abs(heavy.tempoMultiplier - 0.84F) < 1e-5F);
 
         // Extreme weight clamping & monotonicity.
         const auto feather = ComputeHelmetMassProfile(0.2F);
         const auto juggernaut = ComputeHelmetMassProfile(14.0F);
-        CHECK(feather.massFactor == 0.0F && std::abs(feather.tempoMultiplier - 1.06F) < 1e-5F);
-        CHECK(juggernaut.massFactor == 1.0F && std::abs(juggernaut.tempoMultiplier - 0.90F) < 1e-5F);
+        CHECK(feather.massFactor == 0.0F && std::abs(feather.tempoMultiplier - 1.10F) < 1e-5F);
+        CHECK(juggernaut.massFactor == 1.0F && std::abs(juggernaut.tempoMultiplier - 0.84F) < 1e-5F);
         float prevMass = -1.0F;
         float prevTempo = 2.0F;
         for (float w = 0.5F; w <= 10.0F; w += 0.5F) {
             const auto p = ComputeHelmetMassProfile(w);
             CHECK(p.massFactor >= prevMass - 1e-6F);
             CHECK(p.tempoMultiplier <= prevTempo + 1e-6F);
-            CHECK(p.tempoMultiplier >= 0.90F - 1e-6F && p.tempoMultiplier <= 1.06F + 1e-6F);
+            CHECK(p.tempoMultiplier >= 0.84F - 1e-6F && p.tempoMultiplier <= 1.10F + 1e-6F);
             prevMass = p.massFactor;
             prevTempo = p.tempoMultiplier;
         }
@@ -6680,13 +6687,13 @@ namespace
         CHECK(std::abs(fbNone.massFactor - 0.5F) < 1e-5F && std::abs(fbNone.tempoMultiplier - 1.0F) < 1e-5F);
 
         // Speed composition preserves pause (0.0) and clamps safely.
-        CHECK(ComposeMassScaledSpeed(0.0F, 1.06F) == 0.0F);
-        CHECK(ComposeMassScaledSpeed(-1.0F, 0.90F) == 0.0F);
+        CHECK(ComposeMassScaledSpeed(0.0F, 1.10F) == 0.0F);
+        CHECK(ComposeMassScaledSpeed(-1.0F, 0.84F) == 0.0F);
         CHECK(ComposeMassScaledSpeed(std::numeric_limits<float>::quiet_NaN(), 1.0F) == 0.0F);
-        CHECK(std::abs(ComposeMassScaledSpeed(1.0F, 0.90F) - 0.90F) < 1e-5F);
-        CHECK(std::abs(ComposeMassScaledSpeed(1.25F, 1.06F) - 1.325F) < 1e-5F);
-        CHECK(ComposeMassScaledSpeed(2.0F, 1.06F) <= 1.40F + 1e-5F);
-        CHECK(ComposeMassScaledSpeed(0.5F, 0.90F) >= 0.85F - 1e-5F);
+        CHECK(std::abs(ComposeMassScaledSpeed(1.0F, 0.84F) - 0.84F) < 1e-5F);
+        CHECK(std::abs(ComposeMassScaledSpeed(1.25F, 1.10F) - 1.375F) < 1e-5F);
+        CHECK(ComposeMassScaledSpeed(2.0F, 1.10F) <= 1.45F + 1e-5F);
+        CHECK(ComposeMassScaledSpeed(0.5F, 0.84F) >= 0.78F - 1e-5F);
     }
 
     TEST(ProceduralPoseJuiceSequentialFingerRoll)
@@ -6843,9 +6850,9 @@ namespace
         auto rClav = makeIdentity();
         const auto heavyMass = ComputeHelmetMassProfile(7.0F);
         const auto bal = EvaluateUpperBodyMassBalance(1.0F, 1.0F, 1.0F, heavyMass, false);
-        CHECK(bal.spineLeanLeftDeg > 1.2F && bal.spineLeanLeftDeg <= 2.2F);
-        CHECK(bal.clavicleDroopDeg > 1.8F && bal.clavicleDroopDeg <= 3.0F);
-        CHECK(bal.wristCatchDroopDeg > 2.0F && bal.wristCatchDroopDeg <= 3.5F);
+        CHECK(bal.spineLeanLeftDeg > 2.2F && bal.spineLeanLeftDeg <= 3.4F);
+        CHECK(bal.clavicleDroopDeg > 3.2F && bal.clavicleDroopDeg <= 4.0F);
+        CHECK(bal.wristCatchDroopDeg > 3.8F && bal.wristCatchDroopDeg <= 4.8F);
         ApplySpineClavicleBalance(spine.data(), rClav.data(), bal.spineLeanLeftDeg, bal.spineLeanBackDeg, bal.clavicleDroopDeg);
         checkOrthonormal(spine);
         checkOrthonormal(rClav);
@@ -6902,7 +6909,7 @@ namespace
             const float t = static_cast<float>(step) / 60.0F;
             const ActorKinematicsSnapshot idleKin{ 0.0F, 0.0F, t, 0.0F, true };
             const auto d = EvaluateHoldIdle(idleKin, heavyMass);
-            CHECK(std::isfinite(d.clavicleDroopDeg) && d.clavicleDroopDeg >= -1.0F && d.clavicleDroopDeg <= 3.2F);
+            CHECK(std::isfinite(d.clavicleDroopDeg) && d.clavicleDroopDeg >= -1.5F && d.clavicleDroopDeg <= 4.8F);
             CHECK(std::abs(d.wristShiftActor[0]) <= 0.008F + 1e-6F);
             CHECK(std::abs(d.wristShiftActor[1]) <= 0.008F + 1e-6F);
             CHECK(std::abs(d.wristShiftActor[2]) <= 0.012F + 1e-6F);
