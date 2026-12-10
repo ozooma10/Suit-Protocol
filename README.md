@@ -253,9 +253,9 @@ Both are built into Automatic mode. Travel is never delayed; unknown
 destinations retain ordinary policy. Activating an accessible, animated load
 door whose teleport destination is confirmed exposed (such as the Cydonia main
 gate or an airlock load door) starts sealing while the door's opening animation
-plays and lets an in-progress seal continue through the fade-out; instant
-non-animated load doors, locked doors, and breathable or interior destinations
-retain ordinary policy.
+plays and settles an in-progress seal onto the head when the travel fade begins;
+instant non-animated load doors, locked doors, and breathable or interior
+destinations retain ordinary policy.
 
 Console equivalents (close the console to let queued gameplay work run):
 

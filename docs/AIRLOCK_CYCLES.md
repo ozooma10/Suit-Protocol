@@ -77,9 +77,9 @@ doors.
   (`AutoloadDoor_Cave`, `LoadElevator_InvisibleDoor`, etc.) never trigger it.
 - Nearby automatic followers in the same cell (within 20 m of the door or
   player) participate under the normal breathable stagger rules.
-- An already-running seal continues smoothly through `FaderMenu` fade-out until
-  `LoadingMenu` or cell change instead of snapping back to the hip mid-fade; no
-  new animation starts during a fade.
+- When `FaderMenu` begins, any still-running load-door seal scene stops cleanly
+  before `PositionPlayer` executes and settles onto the head (`Sealed`) instead
+  of rolling back to the hip; no new animation starts during a fade.
 - Doors that open without fading release after 1.5 s, and sealing is hard-capped
   at 20 s; loading, cell changes, reconciliation, and leaving Automatic mode
   clear it immediately.

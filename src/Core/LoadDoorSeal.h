@@ -55,15 +55,10 @@ namespace SuitProtocol
                     bool fading,
                     double now)
         {
-            if (!std::isfinite(now) || !cell || !door || fading) return false;
-            if (m_state != State::Inactive && m_cell == cell && m_door == door) {
-                if (m_state == State::Sealing && now >= m_startedAt && now < m_startedAt + kMaxSealingSeconds) {
-                    return false;
-                }
-                if (m_state == State::Confirming && openState == 3 &&
-                    now >= m_startedAt && now < m_startedAt + kConfirmWindowSeconds) {
-                    return false;
-                }
+            if (!std::isfinite(now) || !cell || !door || fading || Active(now)) return false;
+            if (m_state == State::Confirming && m_cell == cell && m_door == door &&
+                openState == 3 && now >= m_startedAt && now < m_startedAt + kConfirmWindowSeconds) {
+                return false;
             }
             if (openState != 2 && openState != 3) return false;
 
@@ -128,7 +123,7 @@ namespace SuitProtocol
             // the door did not trigger travel.
             if (m_openFinishedAt < 0.0) {
                 m_openFinishedAt = now;
-            } else if (now - m_openFinishedAt >= kPostOpenGraceSeconds) {
+            } else if (now < m_openFinishedAt || now - m_openFinishedAt >= kPostOpenGraceSeconds) {
                 Reset();
             }
         }

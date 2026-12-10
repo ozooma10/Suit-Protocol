@@ -119,7 +119,8 @@ namespace SuitProtocol
             const auto natural = AutoPolicy::NaturalTarget(breathable, anticipatedSeal);
             const auto desired = (!breathable || anticipatedSeal) ? natural : mirroredOverride.value_or(natural);
             const double startNotBefore = stagger.Until(frame.Cell(), desired, ActorFormID());
-            if (!breathable || (anticipatedSeal && !blocker && nowSeconds >= startNotBefore)) {
+            if (!breathable || (anticipatedSeal && !blocker && m_runtime.ReadBodyBusy() == BusyReason::None &&
+                nowSeconds >= startNotBefore)) {
                 m_manualFollow.Reset();
                 m_protocol.AbortUnseal();
                 status = m_protocol.GetStatus();

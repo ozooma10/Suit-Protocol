@@ -113,7 +113,7 @@ namespace SuitProtocol
         void HandleEquipmentChange(const EquipmentCommand& command);
         void HandleActivation(const ActivationCommand& command, bool fading, double nowSeconds);
         void PollAirlock(double nowSeconds);
-        void PollLoadDoor(bool fading, double nowSeconds);
+        void PollLoadDoor(std::uint32_t cell, bool fading, double nowSeconds);
         std::vector<std::uint32_t> CompanionIDs() const;
         void HandleCompanion(const CompanionCommand& command);
         void BindCompanion(std::uint32_t actor, bool restoring, bool automatic = false);

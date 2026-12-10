@@ -1446,7 +1446,7 @@ namespace SuitProtocol
         const auto* extra = door.extraDataList ? door.extraDataList->GetByType<RE::ExtraTeleport>() : nullptr;
         if (!extra || !extra->teleportData) return false;
         const auto destination = extra->teleportData->linkedDoor.get();
-        if (!destination) return false;
+        if (!destination || destination->IsDeleted()) return false;
         auto* cell = destination->parentCell;
         if (!cell && destination->extraDataList) {
             if (const auto* persistent = destination->extraDataList->GetByType<RE::ExtraPersistentCell>()) {

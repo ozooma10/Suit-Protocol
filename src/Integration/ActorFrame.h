@@ -18,7 +18,7 @@ namespace SuitProtocol
         ActorFrame& operator=(const ActorFrame&) = delete;
 
         bool ObserveActivity(bool automatic);
-        std::optional<InterruptReason> CheckAvailability(Status& status, bool allowActiveFadeThrough = false);
+        std::optional<InterruptReason> CheckAvailability(Status& status, bool finishSealOnFade = false);
         BusyReason ReadBusy(std::optional<InterruptReason> blocker, bool forUnseal) const;
         void ApplyAutoAction(AutoAction action);
         void TickProtocol(std::optional<InterruptReason> blocker);

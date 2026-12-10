@@ -29,24 +29,20 @@ namespace SuitProtocol
             automatic, m_now, kPostCombatCalmSeconds);
     }
 
-    std::optional<InterruptReason> ActorFrame::CheckAvailability(Status& status, bool allowActiveFadeThrough)
+    std::optional<InterruptReason> ActorFrame::CheckAvailability(Status& status, bool finishSealOnFade)
     {
-        auto ui = m_ui;
-        if (allowActiveFadeThrough && status.active && IsSealed(status.active->target)) {
-            ui.fading = false;
-        }
-        auto blocker = m_runtime.TransitionBlocker(status.OwnedSceneHandle(), ui);
+        auto blocker = m_runtime.TransitionBlocker(status.OwnedSceneHandle(), m_ui);
         if (blocker && (status.active || status.helmetHoldSceneHandle)) {
-            m_protocol.Interrupt(*blocker, false);
+            // FaderMenu is the last guaranteed frame drain before PositionPlayer runs.
+            // Always tear down active OSF scenes before cell travel, but settle an
+            // in-progress load-door seal onto the head instead of snapping back to hip.
+            const bool forceSeal = finishSealOnFade && *blocker == InterruptReason::Loading &&
+                m_ui.fading && !m_ui.loading && status.active && IsSealed(status.active->target);
+            m_protocol.Interrupt(*blocker, forceSeal);
             status = m_protocol.GetStatus();
             if (*blocker == InterruptReason::CameraChanged && status.active && status.redirecting) {
                 blocker.reset();
             }
-        }
-        // Never allow a NEW transition to start while FaderMenu is open; only an
-        // already-running load-door seal may continue smoothly through fade-out.
-        if (!blocker && m_ui.fading && !status.active) {
-            return InterruptReason::Loading;
         }
         return blocker;
     }

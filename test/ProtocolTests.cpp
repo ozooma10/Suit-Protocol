@@ -7290,19 +7290,45 @@ namespace
         seal.Observe(0x10, true, true, 1, false, 23.5);
         CHECK(!seal.PendingOrActive() && !seal.Active(23.5));
 
-        // Repeated Use during Sealing cannot extend kMaxSealingSeconds; stuck door expires.
+        // Repeated Use (same or different door) during Sealing cannot downgrade or extend kMaxSealingSeconds.
         CHECK(seal.TryArm(0x10, 0x103, {}, 2, false, 30.0));
         CHECK(!seal.TryArm(0x10, 0x103, {}, 2, false, 40.0));
+        CHECK(!seal.TryArm(0x10, 0x199, {}, 3, false, 35.0));
+        CHECK(seal.Active(35.0) && seal.Door() == 0x103);
         CHECK(seal.Active(49.9));
         CHECK(!seal.Active(50.0));
         seal.Observe(0x10, true, true, 2, false, 50.0);
         CHECK(!seal.PendingOrActive());
 
-        // Non-finite or backward clock samples reset cleanly.
+        // Non-finite or backward clock samples reset cleanly (including during post-open grace).
         CHECK(seal.TryArm(0x10, 0x104, {}, 2, false, 60.0));
         CHECK(!seal.Active(dnan));
-        seal.Observe(0x10, true, true, 2, false, 59.0);
+        seal.Observe(0x10, true, true, 1, false, 62.0);
+        CHECK(seal.Active(62.0));
+        seal.Observe(0x10, true, true, 1, false, 61.5);
         CHECK(!seal.PendingOrActive());
+
+        CHECK(seal.TryArm(0x10, 0x104, {}, 2, false, 70.0));
+        seal.Observe(0x10, true, true, 2, false, 69.0);
+        CHECK(!seal.PendingOrActive());
+    }
+
+    TEST(TestLoadDoorFadeInterruptStopsSceneAndSettlesSealed)
+    {
+        // When FaderMenu interrupts an uncommitted load-door seal (forceDesired=true),
+        // the OSF scene stops cleanly before PositionPlayer while settling to Sealed.
+        auto [runtime, protocol] = Rig{ TargetState::Unsealed };
+        protocol.Submit(RequestFor(TargetState::Sealed, RequestKind::Automatic));
+        protocol.Tick(Ctx());
+        const auto handle = protocol.GetStatus().sceneHandle;
+        CHECK(handle != 0 && protocol.GetStatus().phase == Phase::Sealing && !protocol.GetStatus().committed);
+
+        protocol.Interrupt(InterruptReason::Loading, true);
+        const auto status = protocol.GetStatus();
+        CHECK(!status.active && status.sceneHandle == 0);
+        CHECK(status.phase == Phase::Sealed && status.stable == TargetState::Sealed && status.desired == TargetState::Sealed);
+        CHECK(runtime.visualSealed && !runtime.stowedHelmetVisible);
+        CHECK(runtime.currentActorScene == 0 && runtime.sealFinishedCount == 1);
     }
 
     TEST(TestLoadDoorSealReversesActiveUnsealAndHeldHelmet)

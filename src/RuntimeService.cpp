@@ -272,7 +272,7 @@ namespace SuitProtocol
             }
             m_airlock.Observe(m_place.Current().cell, m_settings.mode == BehaviorMode::Automatic, nowSeconds);
             if (m_airlock.PollDue(nowSeconds)) PollAirlock(nowSeconds);
-            PollLoadDoor(ui.fading, nowSeconds);
+            PollLoadDoor(step.place.valid ? m_place.Current().cell : 0U, ui.fading, nowSeconds);
             if (m_runtime->VanillaSealed()) {
                 SP_PROFILE_CALL("Tick.ExposureAudio",
                     m_runtime->ObserveExposure(nowSeconds, m_runtime->CanHideHelmet(),
@@ -328,7 +328,7 @@ namespace SuitProtocol
                 const bool breathable = m_runtime->CanHideHelmet();
                 const bool airlockSealing = m_airlock.Active(nowSeconds);
                 const bool anticipatedSeal = airlockSealing || loadDoorSealing;
-                if (!breathable || (anticipatedSeal && !blocker)) {
+                if (!breathable || (anticipatedSeal && !blocker && m_runtime->ReadBodyBusy() == BusyReason::None)) {
                     m_protocol->AbortUnseal();
                     status = m_protocol->GetStatus();
                 }
@@ -683,17 +683,18 @@ namespace SuitProtocol
         }
     }
 
-    void RuntimeService::PollLoadDoor(bool fading, double nowSeconds)
+    void RuntimeService::PollLoadDoor(std::uint32_t cell, bool fading, double nowSeconds)
     {
         if (!m_loadDoor.PendingOrActive()) return;
         SP_PROFILE_SCOPE("Tick.LoadDoorPoll");
         auto* door = RE::TESForm::LookupByID<RE::TESObjectREFR>(m_loadDoor.Door());
-        const bool present = door && !door->IsDisabled() && !door->IsDeleted();
+        const bool present = door && !door->IsDisabled() && !door->IsDeleted() &&
+            door->parentCell && door->parentCell->IsAttached() && ReferenceState::Is3DLoaded(*door);
         const std::int32_t openState = present ? ReferenceState::GetOpenState(*door) : 0;
         const bool wasActive = m_loadDoor.Active(nowSeconds);
         const auto prevState = m_loadDoor.CurrentState();
         const auto trackedDoor = m_loadDoor.Door();
-        m_loadDoor.Observe(m_place.Current().cell, m_settings.mode == BehaviorMode::Automatic,
+        m_loadDoor.Observe(cell, m_settings.mode == BehaviorMode::Automatic,
             present, openState, fading, nowSeconds);
         if (prevState != m_loadDoor.CurrentState()) {
             if (m_loadDoor.Active(nowSeconds)) {
@@ -713,10 +714,14 @@ namespace SuitProtocol
         auto* reference = RE::TESForm::LookupByID<RE::TESObjectREFR>(command.formID);
         auto* player = RE::PlayerCharacter::GetSingleton();
         const auto base = reference ? reference->GetBaseObject() : nullptr;
-        if (!base || !base->Is(RE::FormType::kDOOR) || reference->IsDisabled() || reference->IsDeleted() || !player ||
-            player->data.location.GetSquaredDistance(reference->data.location) > 144.0F) return;
-
         const auto cell = m_place.Current().cell;
+        if (!base || !base->Is(RE::FormType::kDOOR) || reference->IsDisabled() || reference->IsDeleted() ||
+            !player || !cell || !player->parentCell || player->parentCell->formID != cell ||
+            !reference->parentCell || !reference->parentCell->IsAttached()) return;
+        if ((player->parentCell->IsInterior() || reference->parentCell->IsInterior()) &&
+            reference->parentCell != player->parentCell) return;
+        if (!(player->data.location.GetSquaredDistance(reference->data.location) <= 144.0F)) return;
+
         if (m_runtime->InSafeAirlockInterior()) {
             const auto ids = m_companions.empty() ? std::vector<std::uint32_t>{} : CompanionIDs();
             const auto sample = AirlockAccess::Read(cell, command.formID, 0, ids);
@@ -729,7 +734,8 @@ namespace SuitProtocol
             }
         }
 
-        if (fading || ReferenceState::IsLocked(*reference) || ReferenceState::IsDoorInaccessible(*reference)) return;
+        if (fading || m_loadDoor.Active(nowSeconds) || !ReferenceState::Is3DLoaded(*reference) ||
+            ReferenceState::IsLocked(*reference) || ReferenceState::IsDoorInaccessible(*reference)) return;
         if (!m_runtime->IsLoadDoorDestinationExposed(*reference)) return;
         const auto openState = ReferenceState::GetOpenState(*reference);
         std::vector<std::uint32_t> nearbyCompanions;
