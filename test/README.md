@@ -7,11 +7,11 @@ xmake f -y -m releasedbg -o build/revival
 pwsh -NoProfile -File tools/Test-SuitProtocol.ps1
 ```
 
-The runner builds the production DLL, checks the protocol, grip and fit catalog, runs Python and harness tests, then runs the timing gates. It exits on failure and saves the exit codes, binary hashes, source revision, working-tree status, budgets and timing results under `build/verification`. Pass `-Python <path-to-python.exe>` to use an environment with `authoring/requirements.txt` installed. For an individual suite, run its command directly.
+The runner builds the production DLL, then runs the native, Python and harness tests and the timing gates. It stops at the first failure. Pass `-Python <path-to-python.exe>` to use an environment with `authoring/requirements.txt` installed. For an individual suite, run its command directly.
 
 ```powershell
-xmake build -y suit-protocol-test
-xmake run suit-protocol-test
+xmake test -y                         # all native tests (targets in test/xmake.lua)
+xmake test -y suit-protocol-test/*    # one of them
 python -m unittest discover -s test -p 'test_*.py'
 pwsh -NoProfile -File test/HarnessTests.ps1
 ```

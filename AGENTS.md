@@ -8,11 +8,8 @@ Keep Suit Protocol **pluginless** (zero `.esm` files) and use vanilla `materials
 
 - **Plugin DLL:** `xmake build -y "Suit Protocol"` (mode `releasedbg`).
 - **Deploy to MO2 (only when Starfield is closed):** `xmake build -y suit-protocol-deploy` (copies DLL/PDB and `dist/**` to `XSE_SF_MODS_PATH/Suit Protocol`).
-- **Offline test suites (run after native/asset changes):**
-  - `xmake build -y suit-protocol-test && xmake run suit-protocol-test`
-  - `xmake build -y suit-protocol-fit-check && xmake run suit-protocol-fit-check dist\SFSE\Plugins\SuitProtocol\HelmetFits\60-vanilla-reviewed.json`
-  - `xmake build -y suit-protocol-grip-check && xmake run suit-protocol-grip-check dist\SFSE\Plugins\SuitProtocol\grip-library.json`
-  - `xmake run suit-protocol-grip-check dist\SFSE\Plugins\SuitProtocol\grip-library.json --first-person`
+- **Native tests (run after native/asset changes):** `xmake test -y`. Targets are in `test/xmake.lua`.
+- **Full offline check:** `tools\Test-SuitProtocol.ps1` adds the Python, harness and timing suites.
 - **Release packaging:** `packaging\build-archive.ps1` stages only its explicit `$distFiles` allowlist; keep it updated whenever new assets are added under `dist/`.
 - **Authoring scripts:** Reproducible asset/animation/foley generators live under `authoring/`; keep scratch scripts and temporary renders outside the repo.
 

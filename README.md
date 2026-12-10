@@ -85,8 +85,7 @@ the [Papyrus build instructions](docs/DEVELOPMENT.md#papyrus-compilation).
 ```powershell
 xmake f -y -c -m releasedbg -o build/revival
 xmake build -y 'Suit Protocol'
-xmake build -y suit-protocol-test
-xmake run suit-protocol-test
+xmake test -y
 # Close Starfield first. XSE_SF_MODS_PATH selects the MO2 mods root.
 xmake build -y suit-protocol-deploy
 ```

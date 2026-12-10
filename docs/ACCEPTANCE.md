@@ -12,7 +12,7 @@ follow-up. The checklist below remains the broader acceptance scope.
 ## Offline gates
 
 - Build the production `Suit Protocol` plugin.
-- Build and run `suit-protocol-test`, `suit-protocol-fit-check`, and `suit-protocol-grip-check`.
+- Run the native tests with `xmake test -y`.
 - Run `python -m unittest discover -s test -p 'test_*.py'` with
   `authoring/requirements.txt` installed. This includes generated-fit freshness.
 - Parse changed PowerShell; run `test/HarnessTests.ps1` for harness changes.

@@ -202,9 +202,7 @@ attachment cues use loaded corrections through the same route as built-ins.
 
 ```powershell
 python -m unittest discover -s test -p 'test_*.py'
-xmake build -y suit-protocol-test
-xmake run suit-protocol-test
-xmake build -y suit-protocol-fit-check
+xmake test -y
 xmake run suit-protocol-fit-check build/installed-helmet-fits/mod/SFSE/Plugins/SuitProtocol/HelmetFits/50-installed.json
 xmake build -y 'Suit Protocol'
 ```

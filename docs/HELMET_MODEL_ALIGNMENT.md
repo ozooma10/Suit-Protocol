@@ -103,8 +103,7 @@ separate asset treatment and a new verification result.
 python authoring/build_helmet_model_fits.py --check
 python -m unittest discover -s test -p test_helmet_model_fits.py -v
 xmake build -y 'Suit Protocol'
-xmake build -y suit-protocol-test
-xmake run suit-protocol-test
+xmake test -y
 ```
 
 With the original local extracted assets and a working MeshConverter wrapper:
@@ -122,8 +121,7 @@ checks the input hashes before applying each shipped scene correction to its
 selected vertices.
 
 `build/helmet-fit-survey/shipped-fit-verification.json` records each residual.
-Packaging includes only the base scene file; deployment removes the retired variants. Build alone does
-not deploy.
+Packaging includes only the base scene file. Build alone does not deploy.
 
 ## Local deployment and live checks (2026-10-20)
 

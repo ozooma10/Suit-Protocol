@@ -24,10 +24,7 @@ With Starfield closed:
 
 ```powershell
 xmake build -y "Suit Protocol"
-xmake build -y suit-protocol-test && xmake run suit-protocol-test
-xmake build -y suit-protocol-fit-check && xmake run suit-protocol-fit-check dist\SFSE\Plugins\SuitProtocol\HelmetFits\60-vanilla-reviewed.json
-xmake build -y suit-protocol-grip-check && xmake run suit-protocol-grip-check dist\SFSE\Plugins\SuitProtocol\grip-library.json
-xmake run suit-protocol-grip-check dist\SFSE\Plugins\SuitProtocol\grip-library.json --first-person
+xmake test -y
 xmake build -y suit-protocol-deploy
 ```
 
