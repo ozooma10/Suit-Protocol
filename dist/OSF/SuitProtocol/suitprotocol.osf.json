@@ -126,7 +126,7 @@
       ],
       "action": [
         {
-          "atFrame": 0,
+          "at": "enter",
           "type": "osf.prop.attach",
           "prop": "helmet"
         },
@@ -138,11 +138,11 @@
       ],
       "cue": [
         {
-          "atFrame": 0,
+          "at": "enter",
           "id": "suitprotocol.helmet.apply_appearance"
         },
         {
-          "atFrame": 0,
+          "at": "enter",
           "id": "suitprotocol.stow.suspend"
         },
         {
@@ -821,7 +821,7 @@
       ],
       "action": [
         {
-          "atFrame": 0,
+          "at": "enter",
           "type": "osf.prop.attach",
           "prop": "helmet"
         },
@@ -833,11 +833,11 @@
       ],
       "cue": [
         {
-          "atFrame": 0,
+          "at": "enter",
           "id": "suitprotocol.helmet.apply_appearance"
         },
         {
-          "atFrame": 0,
+          "at": "enter",
           "id": "suitprotocol.stow.suspend"
         },
         {
@@ -1895,7 +1895,7 @@
       ],
       "action": [
         {
-          "atFrame": 0,
+          "at": "enter",
           "type": "osf.prop.attach",
           "prop": "helmet"
         },
@@ -1907,11 +1907,11 @@
       ],
       "cue": [
         {
-          "atFrame": 0,
+          "at": "enter",
           "id": "suitprotocol.helmet.apply_appearance"
         },
         {
-          "atFrame": 0,
+          "at": "enter",
           "id": "suitprotocol.stow.suspend"
         },
         {

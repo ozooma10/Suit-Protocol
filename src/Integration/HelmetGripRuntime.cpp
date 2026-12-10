@@ -106,6 +106,31 @@ namespace SuitProtocol::Grip
             const float w = armor->instanceData->weight;
             return std::isfinite(w) ? w : 0.0F;
         }
+
+        static_assert(FirstPerson::kFirstPersonSlotCount == kFirstPersonBones);
+        struct SeqlockLag
+        {
+            std::atomic<std::uint32_t> seq{ 0 };
+            FirstPerson::ViewmodelLagPose value{};
+        };
+        SeqlockLag g_firstPersonLag{};
+        std::atomic_bool g_hasFirstPersonLag{ false };
+
+        bool TryReadFirstPersonLag(FirstPerson::ViewmodelLagPose& out) noexcept
+        {
+            for (int attempt = 0; attempt < 4; ++attempt) {
+                const auto s1 = g_firstPersonLag.seq.load(std::memory_order_acquire);
+                if (s1 & 1U) continue;
+                const auto copy = g_firstPersonLag.value;
+                std::atomic_thread_fence(std::memory_order_acquire);
+                const auto s2 = g_firstPersonLag.seq.load(std::memory_order_relaxed);
+                if (s1 == s2) {
+                    out = copy;
+                    return true;
+                }
+            }
+            return false;
+        }
         std::unordered_map<std::string, std::shared_ptr<const Motion>> g_motionCache;
         // Derived profiles and runtime fits depend only on immutable VFS assets, so they persist
         // across loads. Raw decoded NIF-root-space vertex clouds are kept in a tiny LRU solely to
@@ -765,6 +790,12 @@ namespace SuitProtocol::Grip
             WithBoundActor(actor, [&](const ActorBinding& b) {
                 if (b.motion) b.motion->ApplyFirstPerson(seconds, Equip, slots, count);
             });
+            if (actor == kPlayerFormID && g_hasFirstPersonLag.load(std::memory_order_acquire)) {
+                FirstPerson::ViewmodelLagPose lag{};
+                if (TryReadFirstPersonLag(lag) && !lag.IsNeutral()) {
+                    (void)FirstPerson::ApplyViewmodelLag(slots, count, lag);
+                }
+            }
         }
         RE::TESObjectCELL* LookupStudioCell()
         {
@@ -1066,9 +1097,25 @@ namespace SuitProtocol::Grip
         const auto* profile = CachedProfileForHelmet(armor, fit);
         return Juice::ComputeHelmetMassProfile(ReadArmorWeightKg(armor), profile);
     }
+    void PublishFirstPersonLag(const FirstPerson::ViewmodelLagPose& lag) noexcept
+    {
+        const bool active = !lag.IsNeutral();
+        const auto next = active ? lag : FirstPerson::ViewmodelLagPose{};
+        const auto s = g_firstPersonLag.seq.load(std::memory_order_relaxed);
+        g_firstPersonLag.seq.store(s + 1U, std::memory_order_relaxed);
+        std::atomic_thread_fence(std::memory_order_release);
+        g_firstPersonLag.value = next;
+        g_firstPersonLag.seq.store(s + 2U, std::memory_order_release);
+        g_hasFirstPersonLag.store(active, std::memory_order_release);
+    }
+    void ResetFirstPersonLag() noexcept
+    {
+        PublishFirstPersonLag({});
+    }
     void Clear(unsigned actor)
     {
         g_actorKinematics.erase(actor);
+        if (actor == kPlayerFormID) ResetFirstPersonLag();
         const auto current = g_bindings.load();
         if (!current || std::ranges::find(*current, actor, &ActorBinding::actor) == current->end()) return;
         auto next = std::make_shared<Bindings>(*current);
@@ -1079,6 +1126,7 @@ namespace SuitProtocol::Grip
     }
     void ResetWorld()
     {
+        ResetFirstPersonLag();
         g_hasBindings.store(false, std::memory_order_release);
         g_bindings.store(nullptr);
         g_actorKinematics.clear();

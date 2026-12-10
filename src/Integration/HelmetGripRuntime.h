@@ -1,6 +1,7 @@
 #pragma once
 #include "Core/BeltTether.h"
 #include "Core/CarriedAlignment.h"
+#include "Core/FirstPersonJuice.h"
 #include "Core/PacingPolicy.h"
 #include "Core/ProceduralPoseJuice.h"
 #include <span>
@@ -45,6 +46,8 @@ namespace SuitProtocol::Grip
     // skinned external .mesh resources (weightsPerVertex > 0).
     bool HasSkinnedGroundModel(std::string_view ground);
     std::uint64_t FitRevision(RE::Actor* actor);
+    void PublishFirstPersonLag(const FirstPerson::ViewmodelLagPose& lag) noexcept;
+    void ResetFirstPersonLag() noexcept;
     void Clear(unsigned actor);
     void ResetWorld();
 } // namespace SuitProtocol::Grip

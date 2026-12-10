@@ -389,10 +389,36 @@ namespace
         });
     }
 
+    std::optional<std::int32_t> EntryFrame(const nlohmann::json& entry)
+    {
+        if (entry.contains("atFrame") && entry["atFrame"].is_number_integer()) {
+            return entry["atFrame"].get<std::int32_t>();
+        }
+        if (entry.contains("at") && entry["at"] == "enter") {
+            return 0;
+        }
+        return std::nullopt;
+    }
+
+    bool EntryMatchesFrame(const nlohmann::json& entry, std::int32_t frame)
+    {
+        const auto at = EntryFrame(entry);
+        return at.has_value() && *at == frame;
+    }
+
     bool HasCue(const nlohmann::json& stage, std::string_view id, std::int32_t frame)
     {
         for (const auto& cue : stage.value("cue", nlohmann::json::array())) {
-            if (cue["id"].get_ref<const std::string&>() == id && cue["atFrame"] == frame) return true;
+            if (cue["id"].get_ref<const std::string&>() == id && EntryMatchesFrame(cue, frame)) return true;
+        }
+        return false;
+    }
+
+    bool HasEnterCue(const nlohmann::json& stage, std::string_view id)
+    {
+        for (const auto& cue : stage.value("cue", nlohmann::json::array())) {
+            if (cue["id"].get_ref<const std::string&>() == id &&
+                cue.contains("at") && cue["at"] == "enter") return true;
         }
         return false;
     }
@@ -1179,10 +1205,10 @@ namespace
             for (const auto& stage : scene["stages"]) {
                 for (int frame = 0; frame < ClipFrameCount(stage); ++frame) {
                     for (const auto& action : stage.value("action", nlohmann::json::array())) {
-                        if (action.at("atFrame") == frame) hand = action.at("type") == "osf.prop.attach";
+                        if (EntryMatchesFrame(action, frame)) hand = action.at("type") == "osf.prop.attach";
                     }
                     for (const auto& cue : stage.value("cue", nlohmann::json::array())) {
-                        if (cue.at("atFrame") == frame) protocol.OnCue(handle, cue.at("id").get<std::string>());
+                        if (EntryMatchesFrame(cue, frame)) protocol.OnCue(handle, cue.at("id").get<std::string>());
                     }
                     CHECK(runtime.visualSealed || hand || runtime.stowedHelmetVisible);
                 }
@@ -1359,6 +1385,10 @@ namespace
 
         const auto& heldToHead = FindScene(
             "suitprotocol.route.helmet.held_to_head");
+        CHECK(heldToHead["stages"][0]["action"][0]["type"] == "osf.prop.attach");
+        CHECK(heldToHead["stages"][0]["action"][0]["at"] == "enter");
+        CHECK(HasEnterCue(heldToHead["stages"][0], "suitprotocol.helmet.apply_appearance"));
+        CHECK(HasEnterCue(heldToHead["stages"][0], "suitprotocol.stow.suspend"));
         CHECK(HasCue(heldToHead["stages"][0], "suitprotocol.helmet.show_head", 71));
         CHECK(HasCue(heldToHead["stages"][0], "suitprotocol.seat.settled", 74));
         CHECK(heldToHead["stages"][0]["action"][1]["type"] == "osf.prop.destroy");
@@ -1373,6 +1403,9 @@ namespace
         CHECK(HasCue(sealHeller["stages"][0], "suitprotocol.helmet.show_head", 82));
         CHECK(HasCue(sealHeller["stages"][0], "suitprotocol.seat.settled", 85));
         const auto& heldToHeadHeller = FindScene(HelmetScenes::SealFromHoldHeller);
+        CHECK(heldToHeadHeller["stages"][0]["action"][0]["type"] == "osf.prop.attach");
+        CHECK(heldToHeadHeller["stages"][0]["action"][0]["at"] == "enter");
+        CHECK(HasEnterCue(heldToHeadHeller["stages"][0], "suitprotocol.helmet.apply_appearance"));
         CHECK(HasCue(heldToHeadHeller["stages"][0], "suitprotocol.seat.settled", 76));
 
         const auto& abortToStowed = FindScene(HelmetScenes::AbortToStowed);
@@ -1463,15 +1496,15 @@ namespace
         CHECK(equip1p["stages"].size() == 1);
         CHECK(equip1p["stages"][0]["clips"][0]["file"] == "OSF/SuitProtocol/Animations/helmet_1p_equip.af");
         CHECK(ClipFrameCount(equip1p["stages"][0]) == 147);
-        CHECK(HasCue(equip1p["stages"][0], "suitprotocol.helmet.apply_appearance", 0));
-        CHECK(HasCue(equip1p["stages"][0], "suitprotocol.stow.suspend", 0));
+        CHECK(HasEnterCue(equip1p["stages"][0], "suitprotocol.helmet.apply_appearance"));
+        CHECK(HasEnterCue(equip1p["stages"][0], "suitprotocol.stow.suspend"));
         CHECK(HasCue(equip1p["stages"][0], "suitprotocol.audio.1p_equip", 0));
         CHECK(HasCue(equip1p["stages"][0], "suitprotocol.helmet.fade_out", 44));
         CHECK(HasCue(equip1p["stages"][0], "suitprotocol.helmet.show_head", 53));
         CHECK(HasCue(equip1p["stages"][0], "suitprotocol.transition.commit", 53));
         CHECK(HasCue(equip1p["stages"][0], "suitprotocol.seat.settled", 54));
         CHECK(equip1p["stages"][0]["action"][0]["type"] == "osf.prop.attach");
-        CHECK(equip1p["stages"][0]["action"][0]["atFrame"] == 0);
+        CHECK(equip1p["stages"][0]["action"][0]["at"] == "enter");
         CHECK(equip1p["stages"][0]["action"][1]["type"] == "osf.prop.destroy");
         CHECK(equip1p["stages"][0]["action"][1]["atFrame"] == 53);
 
@@ -1510,10 +1543,10 @@ namespace
                 const int frameCount = ClipFrameCount(stage);
                 for (int frame = 0; frame < frameCount; ++frame) {
                     for (const auto& action : stage.value("action", nlohmann::json::array())) {
-                        if (action.at("atFrame") == frame) handVisible = action.at("type") == "osf.prop.attach";
+                        if (EntryMatchesFrame(action, frame)) handVisible = action.at("type") == "osf.prop.attach";
                     }
                     for (const auto& cue : stage.value("cue", nlohmann::json::array())) {
-                        if (cue.at("atFrame") == frame) protocol.OnCue(handle, cue.at("id").get<std::string>());
+                        if (EntryMatchesFrame(cue, frame)) protocol.OnCue(handle, cue.at("id").get<std::string>());
                     }
                     CHECK(runtime.visualSealed || handVisible || runtime.stowedHelmetVisible);
                 }
@@ -1593,7 +1626,7 @@ namespace
                 const int frameCount = ClipFrameCount(stage);
                 for (int frame = 0; frame < frameCount; ++frame) {
                     for (const auto& cue : stage.value("cue", nlohmann::json::array())) {
-                        if (cue.at("atFrame") != frame) continue;
+                        if (!EntryMatchesFrame(cue, frame)) continue;
                         const auto id = cue.at("id").get<std::string>();
                         if (id == (removing ? "suitprotocol.helmet.hide_head" : "suitprotocol.helmet.show_head")) {
                             int expected = 63;
@@ -1882,7 +1915,9 @@ namespace
                 const int frameCount = ClipFrameCount(stage);
                 std::int32_t previousActionAt = -1;
                 for (const auto& action : actions) {
-                    const auto actionAt = action.at("atFrame").get<std::int32_t>();
+                    const auto actionAtOpt = EntryFrame(action);
+                    CHECK(actionAtOpt.has_value());
+                    const auto actionAt = *actionAtOpt;
                     CHECK(actionAt >= 0 && actionAt < frameCount);
                     CHECK(actionAt >= previousActionAt);
                     previousActionAt = actionAt;
@@ -1893,12 +1928,12 @@ namespace
                     ++destroyCount;
                     std::int32_t replacementAt = -1;
                     for (const auto& cue : cues) {
-                        if (!cue.at("atFrame").is_number_integer()) {
+                        const auto cueAt = EntryFrame(cue);
+                        if (!cueAt) {
                             continue;
                         }
-                        const auto cueAt = cue.at("atFrame").get<std::int32_t>();
-                        if (cueAt <= actionAt) {
-                            replacementAt = std::max(replacementAt, cueAt);
+                        if (*cueAt <= actionAt) {
+                            replacementAt = std::max(replacementAt, *cueAt);
                         }
                     }
                     CHECK(replacementAt >= 0);
@@ -1907,10 +1942,11 @@ namespace
 
                 std::int32_t previousCueAt = -1;
                 for (const auto& cue : cues) {
-                    if (!cue.at("atFrame").is_number_integer()) {
+                    const auto cueAtOpt = EntryFrame(cue);
+                    if (!cueAtOpt) {
                         continue;
                     }
-                    const auto cueAt = cue.at("atFrame").get<std::int32_t>();
+                    const auto cueAt = *cueAtOpt;
                     CHECK(cueAt >= 0 && cueAt < frameCount);
                     CHECK(cueAt >= previousCueAt);
                     previousCueAt = cueAt;
@@ -3628,18 +3664,26 @@ namespace
         for (const auto key : { "position", "rotation", "scale" }) CHECK(!prop.contains(key));
         for (const auto& scene : SceneRoutes()) {
             for (const auto& stage : scene.at("stages")) {
-                std::vector<int> attachments, cues;
+                std::vector<std::pair<bool, int>> attachments, cues;
                 for (const auto& action : stage.value("action", nlohmann::json::array())) {
                     if (action.at("type") != "osf.prop.attach") continue;
                     CHECK(action.at("prop") == "helmet");
                     for (const auto key : { "source", "node", "attachmentNode", "position", "rotation", "scale", "use" })
                         CHECK(!action.contains(key));
-                    attachments.push_back(action.at("atFrame").get<int>());
+                    const bool isEnter = action.contains("at") && action["at"] == "enter";
+                    const auto at = EntryFrame(action);
+                    CHECK(at.has_value());
+                    attachments.emplace_back(isEnter, *at);
                 }
                 for (const auto& cue : stage.value("cue", nlohmann::json::array())) {
-                    if (cue.at("id") == "suitprotocol.helmet.apply_appearance") cues.push_back(cue.at("atFrame").get<int>());
+                    if (cue.at("id") == "suitprotocol.helmet.apply_appearance") {
+                        const bool isEnter = cue.contains("at") && cue["at"] == "enter";
+                        const auto at = EntryFrame(cue);
+                        CHECK(at.has_value());
+                        cues.emplace_back(isEnter, *at);
+                    }
                 }
-                CHECK(attachments == cues); // Includes same-object reattachments at stage boundaries.
+                CHECK(attachments == cues); // Includes same-object reattachments at stage boundaries and "enter" handoffs.
             }
         }
         for (const auto& fit : HelmetModelFits()) {
