@@ -51,11 +51,19 @@ namespace SuitProtocol
 
         const auto [place, cellChanged, areaChanged] = m_place.Observe(m_runtime.ReadPlace(&m_place.Current()), ui.fading);
 
-        const bool hasAirlockInterior = m_runtime.HasAirlockInteriorKeyword();
+        std::optional<bool> hasAirlockInteriorCache;
+        const auto readAirlockInterior = [&]() {
+            if (!hasAirlockInteriorCache) {
+                hasAirlockInteriorCache = m_runtime.HasAirlockInteriorKeyword();
+            }
+            return *hasAirlockInteriorCache;
+        };
         const auto currentStatus = m_protocol.GetStatus();
+        const bool staleClearFinished = m_staleAirlock.ClearedInFlight() &&
+            m_staleAirlock.NeedsFreshConditions(readAirlockInterior());
         m_runtime.RefreshHelmetPresentation(nowSeconds, m_needsReconcile || areaChanged || cellChanged ||
             HelmetPolicyCadence::NeedsFreshPolicy(currentStatus) || m_cleanup.Requested() || manualCommand ||
-            m_staleAirlock.NeedsFreshConditions(hasAirlockInterior), &currentStatus);
+            staleClearFinished, &currentStatus);
         if (!m_runtime.VanillaSealed()) return;
 
         auto* actor = frame.Actor();
@@ -78,18 +86,24 @@ namespace SuitProtocol
 
         const bool automaticPolicy = m_automatic && m_runtime.Mode() == BehaviorMode::Automatic;
         bool breathable = m_runtime.CanHideHelmet();
-        const bool staleAirlockEligible = m_automatic && follower == FollowerState::Following &&
-            playerExposedExterior && SameExteriorWalk(playerPlace, place) && breathable && hasAirlockInterior;
-        if (const auto stale = m_staleAirlock.Evaluate(nowSeconds, staleAirlockEligible, hasAirlockInterior, [&] {
-                auto* playerActor = RE::PlayerCharacter::GetSingleton();
-                return playerActor && actor && AirlockAccess::IsStaleAirlockInteriorCompanion(*playerActor, *actor);
-            }); stale.overrideExposed) {
-            breathable = false;
-            if (stale.dispatchClear && actor) {
-                const bool dispatched = AirlockAccess::ClearStaleInsideAirlock(*actor);
-                REX::INFO("[Airlock {:08X}] {} stale inside-airlock state in exposed exterior",
-                    ActorFormID(), dispatched ? "cleared" : "detected (quest dispatch unavailable)");
+        const bool staleAirlockContext = m_automatic && follower == FollowerState::Following &&
+            playerExposedExterior && SameExteriorWalk(playerPlace, place) && breathable;
+        if (m_staleAirlock.ClearedInFlight() || staleAirlockContext) {
+            const bool hasAirlockInterior = readAirlockInterior();
+            const bool staleAirlockEligible = staleAirlockContext && hasAirlockInterior;
+            if (const auto stale = m_staleAirlock.Evaluate(nowSeconds, staleAirlockEligible, hasAirlockInterior, [&] {
+                    auto* playerActor = RE::PlayerCharacter::GetSingleton();
+                    return playerActor && actor && AirlockAccess::IsStaleAirlockInteriorCompanion(*playerActor, *actor);
+                }); stale.overrideExposed) {
+                breathable = false;
+                if (stale.dispatchClear && actor) {
+                    const bool dispatched = AirlockAccess::ClearStaleInsideAirlock(*actor);
+                    REX::INFO("[Airlock {:08X}] {} stale inside-airlock state in exposed exterior",
+                        ActorFormID(), dispatched ? "cleared" : "detected (quest dispatch unavailable)");
+                }
             }
+        } else {
+            m_staleAirlock.Reset();
         }
 
         if (m_needsReconcile) {

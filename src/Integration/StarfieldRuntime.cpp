@@ -1667,6 +1667,12 @@ namespace SuitProtocol
         return helmet ? helmet->formID : 0;
     }
 
+    std::uint32_t StarfieldRuntime::StandaloneHelmetForm() const
+    {
+        const auto form = EquippedHelmetForm();
+        return (!form || m_equippedIntegratedSuit || m_equippedSuitContainer || m_equippedSkinnedGround) ? 0U : form;
+    }
+
     bool StarfieldRuntime::EquippedHelmetFitted() const
     {
         const auto* helmet = ResolveStandaloneHelmet();
@@ -1757,17 +1763,30 @@ namespace SuitProtocol
 
     bool StarfieldRuntime::EquippedHelmetCarriable() const
     {
+        if (m_equippedCarriableCache && !m_waitingForModelFit && m_equippedHelmetForm &&
+            m_fitRevision == Grip::FitRevision(GetActor())) {
+            return *m_equippedCarriableCache;
+        }
         const auto* helmet = ResolveStandaloneHelmet();
-        if (!helmet || !m_equippedProfile || !m_equippedProfile->SupportsProxy()) return false;
+        if (!helmet || !m_equippedProfile || !m_equippedProfile->SupportsProxy()) {
+            m_equippedCarriableCache = false;
+            return false;
+        }
         const char* ground = helmet->worldModels[0].model.c_str();
-        if (!ground || !*ground) return false;
+        if (!ground || !*ground) {
+            m_equippedCarriableCache = false;
+            return false;
+        }
         ResolveEquippedModelFit();
-        return !m_equippedModelFitDisabled;
+        const bool carriable = !m_equippedModelFitDisabled;
+        if (!m_waitingForModelFit) m_equippedCarriableCache = carriable;
+        return carriable;
     }
 
     void StarfieldRuntime::RefreshStudioAlignment()
     {
         m_equippedModelFit.reset();
+        m_equippedCarriableCache.reset();
         m_tetherSuitDirty = true;
         if (IsLoading() || !ActorLoaded()) return;
         const auto handle = CurrentActorScene();

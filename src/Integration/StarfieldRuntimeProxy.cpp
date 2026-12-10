@@ -69,24 +69,40 @@ namespace SuitProtocol
             return env;
         }
 
-        bool PlacementsClose(const ModelPlacement& a, const ModelPlacement& b) noexcept
+        bool PlacementsClose(const ModelPlacement& a, const ModelPlacement& b, float posEps = 3e-4F, float rotEps = 6e-4F) noexcept
         {
             for (std::size_t i = 0; i < 3; ++i) {
-                if (std::abs(a.translation[i] - b.translation[i]) > 1e-4F) return false;
+                if (std::abs(a.translation[i] - b.translation[i]) > posEps) return false;
             }
             for (std::size_t i = 0; i < 9; ++i) {
-                if (std::abs(a.rotation[i] - b.rotation[i]) > 1e-4F) return false;
+                if (std::abs(a.rotation[i] - b.rotation[i]) > rotEps) return false;
             }
-            return std::abs(a.scale - b.scale) <= 1e-4F;
+            return std::abs(a.scale - b.scale) <= posEps;
         }
 
-        bool PosesClose(const TetherPose& a, const TetherPose& b) noexcept
+        bool PosesClose(const TetherPose& a, const TetherPose& b, float radEps = 8e-4F) noexcept
         {
-            return std::abs(a.strapOutRad - b.strapOutRad) <= 3e-4F &&
-                   std::abs(a.strapTanRad - b.strapTanRad) <= 3e-4F &&
-                   std::abs(a.helmOutRad - b.helmOutRad) <= 3e-4F &&
-                   std::abs(a.helmTanRad - b.helmTanRad) <= 3e-4F &&
-                   std::abs(a.helmTwistRad - b.helmTwistRad) <= 3e-4F;
+            return std::abs(a.strapOutRad - b.strapOutRad) <= radEps &&
+                   std::abs(a.strapTanRad - b.strapTanRad) <= radEps &&
+                   std::abs(a.helmOutRad - b.helmOutRad) <= radEps &&
+                   std::abs(a.helmTanRad - b.helmTanRad) <= radEps &&
+                   std::abs(a.helmTwistRad - b.helmTwistRad) <= radEps;
+        }
+
+        bool RotationsClose(const std::array<float, 9>& a, const std::array<float, 9>& b, float eps) noexcept
+        {
+            for (std::size_t i = 0; i < 9; ++i) {
+                if (std::abs(a[i] - b[i]) > eps) return false;
+            }
+            return true;
+        }
+
+        float DistSq3(const std::array<float, 3>& a, const std::array<float, 3>& b) noexcept
+        {
+            const float dx = a[0] - b[0];
+            const float dy = a[1] - b[1];
+            const float dz = a[2] - b[2];
+            return dx * dx + dy * dy + dz * dz;
         }
 
         bool EqualNoCase(std::string_view lhs, std::string_view rhs)
@@ -1075,8 +1091,7 @@ namespace SuitProtocol
         }
 
         const auto root = ResolveActorRoot();
-        const auto* standalone = ResolveStandaloneHelmet();
-        const auto helmetForm = standalone ? standalone->formID : 0U;
+        const auto helmetForm = StandaloneHelmetForm();
         if (helmetForm != m_proxyHelmetForm || m_proxyHelmetInstance.get() != m_equippedHelmetInstance.get()) {
             REX::INFO("[Proxy] invalidated by equipment change");
             DestroyProxy();
@@ -1185,26 +1200,9 @@ namespace SuitProtocol
         auto* hipsNode = ResolveProxyTarget(root, "C_Hips");
         if (!hipsNode) return;
 
-        // Evaluate live multi-bone LBS belt anchor in C_Hips local space so SP_BeltClip stays
-        // riveted to the deforming spacesuit belt while C_Hips and C_Spine move independently.
-        const auto liveLayout = ResolveLiveTetherLayout(root, hipsNode);
-
         const auto now = std::chrono::steady_clock::now();
-        float dt = 1.0F / 60.0F;
-        if (m_tetherHasTick) {
-            dt = std::chrono::duration<float>(now - m_tetherLastTick).count();
-        }
-        m_tetherLastTick = now;
-        m_tetherHasTick = true;
-
-        const auto hipsWorld = PlacementFromTransform(hipsNode->world);
-        const auto anchorWorld = ComposePlacement(hipsWorld, liveLayout.anchorInHips);
-        const auto& ar = anchorWorld.rotation;
-        const auto& po = liveLayout.pivotOriginInAnchor;
-        // Combine actor->data.location (true world meters, immune to Starfield's camera-relative
-        // floating origin) with the bone's actor-local offset from root so running, stopping,
-        // jumping and landing all drive true inertial acceleration.
-        const auto actorLoc = actor ? actor->data.location : RE::NiPoint3{};
+        const auto actorLocPt = actor ? actor->data.location : RE::NiPoint3{};
+        const std::array<float, 3> actorLocArr{ actorLocPt.x, actorLocPt.y, actorLocPt.z };
         const std::uint32_t envCell = (actor && actor->parentCell) ? actor->parentCell->formID : 0U;
         if (!m_tetherEnvValid || envCell != m_tetherEnvCell ||
             std::chrono::duration<float>(now - m_tetherEnvSampledAt).count() >= 0.50F) {
@@ -1214,6 +1212,42 @@ namespace SuitProtocol
             m_tetherEnvValid = true;
         }
         const auto tetherEnv = m_tetherEnvCache;
+        const auto hipsWorld = PlacementFromTransform(hipsNode->world);
+
+        // Empty-clip standing idle fast-path: the empty carabiner is already parented to C_Hips,
+        // so while the actor stands still with a settled carabiner in gravity, skip LBS, pendulum,
+        // and scene-graph writes completely until real movement, rotation, or a scene begins.
+        if (!loaded && !handoffActive && !m_tetherReleaseActive && !m_tetherAnchorDirty &&
+            m_tetherVisualSynced && m_tetherSleepRefValid && m_tetherWasLoaded == loaded &&
+            m_tetherStrapTrack == TetherStrapTrackMode::None && !m_appearanceSceneProp &&
+            tetherEnv.gravityG >= 0.05F && m_tetherPendulum.IsSettled() &&
+            std::abs(tetherEnv.gravityG - m_tetherLastGravityG) <= 1e-2F &&
+            DistSq3(actorLocArr, m_tetherLastActorLoc) <= (8e-3F * 8e-3F) &&
+            DistSq3(hipsWorld.translation, m_tetherLastHipsPos) <= (1.2e-2F * 1.2e-2F) &&
+            RotationsClose(hipsWorld.rotation, m_tetherLastHipsRot, 1.5e-2F)) {
+            m_tetherLastTick = now;
+            m_tetherHasTick = true;
+            return;
+        }
+
+        // Evaluate live multi-bone LBS belt anchor in C_Hips local space so SP_BeltClip stays
+        // riveted to the deforming spacesuit belt while C_Hips and C_Spine move independently.
+        const auto liveLayout = ResolveLiveTetherLayout(root, hipsNode);
+
+        float dt = 1.0F / 60.0F;
+        if (m_tetherHasTick) {
+            dt = std::chrono::duration<float>(now - m_tetherLastTick).count();
+        }
+        m_tetherLastTick = now;
+        m_tetherHasTick = true;
+
+        const auto anchorWorld = ComposePlacement(hipsWorld, liveLayout.anchorInHips);
+        const auto& ar = anchorWorld.rotation;
+        const auto& po = liveLayout.pivotOriginInAnchor;
+        // Combine actor->data.location (true world meters, immune to Starfield's camera-relative
+        // floating origin) with the bone's actor-local offset from root so running, stopping,
+        // jumping and landing all drive true inertial acceleration.
+        const auto actorLoc = actorLocPt;
         const std::array<float, 3> hipsRelRoot{
             hipsNode->world.translate.x - root->world.translate.x,
             hipsNode->world.translate.y - root->world.translate.y,
@@ -1336,29 +1370,25 @@ namespace SuitProtocol
             bool skipPendulum = false;
             if (m_tetherSleepRefValid && m_tetherPendulum.IsSettled() && tetherEnv.gravityG >= 0.05F &&
                 m_tetherWasLoaded == loaded && (loaded || !m_appearanceSceneProp)) {
-                const float dx = pivotWorldPos[0] - m_tetherLastPivotPos[0];
-                const float dy = pivotWorldPos[1] - m_tetherLastPivotPos[1];
-                const float dz = pivotWorldPos[2] - m_tetherLastPivotPos[2];
-                const float posEpsSq = loaded ? (4e-4F * 4e-4F) : (3e-3F * 3e-3F);
-                const float rotEps = loaded ? 5e-4F : 4e-3F;
-                if ((dx * dx + dy * dy + dz * dz) <= posEpsSq &&
-                    std::abs(thighRearward - m_tetherLastThighRear) <= 2e-3F &&
-                    std::abs(thighForward - m_tetherLastThighFwd) <= 2e-3F &&
-                    std::abs(minOut - m_tetherLastMinOut) <= 5e-4F &&
-                    std::abs(tetherEnv.gravityG - m_tetherLastGravityG) <= 1e-2F) {
-                    bool rotClose = true;
-                    for (std::size_t i = 0; i < 9; ++i) {
-                        if (std::abs(anchorWorld.rotation[i] - m_tetherLastAnchorRot[i]) > rotEps) {
-                            rotClose = false;
-                            break;
-                        }
-                    }
-                    skipPendulum = rotClose;
+                const float locEpsSq = loaded ? (4e-3F * 4e-3F) : (8e-3F * 8e-3F);
+                const float pivotEpsSq = loaded ? (5e-3F * 5e-3F) : (1.2e-2F * 1.2e-2F);
+                const float rotEps = loaded ? 4e-3F : 1.5e-2F;
+                if (DistSq3(actorLocArr, m_tetherLastActorLoc) <= locEpsSq &&
+                    DistSq3(pivotWorldPos, m_tetherLastPivotPos) <= pivotEpsSq &&
+                    std::abs(thighRearward - m_tetherLastThighRear) <= 6e-3F &&
+                    std::abs(thighForward - m_tetherLastThighFwd) <= 6e-3F &&
+                    std::abs(minOut - m_tetherLastMinOut) <= 1e-3F &&
+                    std::abs(tetherEnv.gravityG - m_tetherLastGravityG) <= 1e-2F &&
+                    RotationsClose(anchorWorld.rotation, m_tetherLastAnchorRot, rotEps)) {
+                    skipPendulum = true;
                 }
             }
             if (!skipPendulum) {
                 SP_PROFILE_CALL("Tether.PendulumStep",
                     m_tetherPendulum.Step(dt, anchorWorld.rotation, pivotWorldPos, minOut, loaded, thighRearward, {}, thighForward, tetherEnv));
+                m_tetherLastActorLoc = actorLocArr;
+                m_tetherLastHipsPos = hipsWorld.translation;
+                m_tetherLastHipsRot = hipsWorld.rotation;
                 m_tetherLastPivotPos = pivotWorldPos;
                 m_tetherLastAnchorRot = anchorWorld.rotation;
                 m_tetherLastThighRear = thighRearward;
@@ -1405,12 +1435,15 @@ namespace SuitProtocol
         }
         m_tetherWasLoaded = loaded;
 
+        const float anchorPosEps = loaded ? 3e-4F : 1.5e-3F;
+        const float anchorRotEps = loaded ? 6e-4F : 4e-3F;
+        const float strapEps = loaded ? 8e-4F : 3e-3F;
         const bool anchorChanged = !m_tetherVisualSynced || m_tetherAnchorDirty ||
-            !PlacementsClose(liveLayout.anchorInHips, m_tetherLastWrittenAnchor);
+            !PlacementsClose(liveLayout.anchorInHips, m_tetherLastWrittenAnchor, anchorPosEps, anchorRotEps);
         if (m_tether && m_tetherPivot && m_tetherLocation == ProxyLocation::Stow) {
             const bool strapChanged = !m_tetherVisualSynced ||
-                std::abs(pose.strapOutRad - m_tetherLastStrapOut) > 3e-4F ||
-                std::abs(pose.strapTanRad - m_tetherLastStrapTan) > 3e-4F;
+                std::abs(pose.strapOutRad - m_tetherLastStrapOut) > strapEps ||
+                std::abs(pose.strapTanRad - m_tetherLastStrapTan) > strapEps;
             if (anchorChanged || strapChanged) {
                 SP_PROFILE_SCOPE("Tether.SceneGraphWrite");
                 if (SyncTetherVisualSubtree(root, liveLayout, pose.strapOutRad, pose.strapTanRad)) {

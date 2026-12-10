@@ -2094,15 +2094,17 @@ namespace SuitProtocol
         const auto updateSettled = [&](bool activeLoaded) noexcept {
             const float velSq = m_fastVel[0] * m_fastVel[0] + m_fastVel[1] * m_fastVel[1] + m_fastVel[2] * m_fastVel[2]
                               + m_slowVel[0] * m_slowVel[0] + m_slowVel[1] * m_slowVel[1] + m_slowVel[2] * m_slowVel[2];
+            // Allow sub-locomotion standing idle breathing (~1-4 cm/s) to settle as long as all
+            // pendulum angles and angular velocities have decayed to rest.
             bool quiet = zeroGBlend == 0.0F && !strapDropping && !dropping && m_releaseDropTimer <= 0.0F &&
                 m_hasPrevPos && m_hasPrevYaw &&
-                velSq < 1e-4F && std::abs(m_fastYawVel) < 2e-2F && std::abs(m_slowYawVel) < 2e-2F &&
-                m_filteredThighRear < 2e-3F && std::abs(m_filteredThighFwd) < 2e-3F &&
-                std::abs(m_strapOutVel) < 1.5e-3F && std::abs(m_strapTanVel) < 1.5e-3F &&
+                velSq < 4e-3F && std::abs(m_fastYawVel) < 4e-2F && std::abs(m_slowYawVel) < 4e-2F &&
+                m_filteredThighRear < 4e-3F && std::abs(m_filteredThighFwd) < 4e-3F &&
+                std::abs(m_strapOutVel) < 2e-3F && std::abs(m_strapTanVel) < 2e-3F &&
                 std::abs(m_pose.strapOutRad - poseBefore.strapOutRad) < 5e-4F &&
                 std::abs(m_pose.strapTanRad - poseBefore.strapTanRad) < 5e-4F;
             if (quiet && activeLoaded) {
-                quiet = std::abs(m_helmOutVel) < 1.5e-3F && std::abs(m_helmTanVel) < 1.5e-3F && std::abs(m_helmTwistVel) < 1.5e-3F &&
+                quiet = std::abs(m_helmOutVel) < 2e-3F && std::abs(m_helmTanVel) < 2e-3F && std::abs(m_helmTwistVel) < 2e-3F &&
                     std::abs(m_pose.helmOutRad - poseBefore.helmOutRad) < 5e-4F &&
                     std::abs(m_pose.helmTanRad - poseBefore.helmTanRad) < 5e-4F &&
                     std::abs(m_pose.helmTwistRad - poseBefore.helmTwistRad) < 5e-4F;

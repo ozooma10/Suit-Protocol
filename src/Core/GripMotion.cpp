@@ -2,6 +2,7 @@
 #include "Core/ProceduralPoseJuice.h"
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <numbers>
 #include <stdexcept>
 #include <unordered_map>
@@ -1026,6 +1027,255 @@ namespace SuitProtocol::Grip
         slots[2 + kShellBone][12] = float(shellOut.p.x);
         slots[2 + kShellBone][13] = float(shellOut.p.y);
         slots[2 + kShellBone][14] = float(shellOut.p.z);
+    }
+
+    bool CompiledLibrary::HasEquipReference() const noexcept
+    {
+        return m_impl && m_impl->equipRef.present;
+    }
+
+    namespace
+    {
+        constexpr char kGripBinMagic[4] = { 'S', 'P', 'G', 'L' };
+        constexpr std::uint32_t kGripBinVersion = 1;
+
+        template <class T>
+        void WritePod(std::vector<std::uint8_t>& out, const T& val)
+        {
+            static_assert(std::is_trivially_copyable_v<T>);
+            const auto off = out.size();
+            out.resize(off + sizeof(T));
+            std::memcpy(out.data() + off, &val, sizeof(T));
+        }
+
+        template <class T>
+        void WritePodSpan(std::vector<std::uint8_t>& out, const T* ptr, std::size_t count)
+        {
+            static_assert(std::is_trivially_copyable_v<T>);
+            WritePod(out, static_cast<std::uint32_t>(count));
+            if (count == 0) return;
+            const auto bytes = count * sizeof(T);
+            const auto off = out.size();
+            out.resize(off + bytes);
+            std::memcpy(out.data() + off, ptr, bytes);
+        }
+
+        void WriteCurve(std::vector<std::uint8_t>& out, const Curve& c)
+        {
+            WritePodSpan(out, c.x.data(), c.x.size());
+            WritePodSpan(out, c.y.data(), c.y.size());
+            WritePodSpan(out, c.m.data(), c.m.size());
+        }
+
+        struct BinReader
+        {
+            std::span<const std::uint8_t> data;
+            std::size_t pos{};
+
+            template <class T>
+            bool ReadPod(T& out) noexcept
+            {
+                static_assert(std::is_trivially_copyable_v<T>);
+                if (sizeof(T) > data.size() - pos) return false;
+                std::memcpy(&out, data.data() + pos, sizeof(T));
+                pos += sizeof(T);
+                return true;
+            }
+
+            template <class T>
+            bool ReadPodVec(std::vector<T>& out, std::uint32_t maxCount)
+            {
+                static_assert(std::is_trivially_copyable_v<T>);
+                std::uint32_t count{};
+                if (!ReadPod(count) || count > maxCount) return false;
+                const std::size_t bytes = static_cast<std::size_t>(count) * sizeof(T);
+                if (bytes > data.size() - pos) return false;
+                out.resize(count);
+                if (bytes > 0) {
+                    std::memcpy(out.data(), data.data() + pos, bytes);
+                    pos += bytes;
+                }
+                return true;
+            }
+
+            bool ReadString(std::string& out, std::uint32_t maxLen = 1024)
+            {
+                std::uint32_t len{};
+                if (!ReadPod(len) || len > maxLen || len > data.size() - pos) return false;
+                out.assign(reinterpret_cast<const char*>(data.data() + pos), len);
+                pos += len;
+                return true;
+            }
+
+            bool ReadCurve(Curve& c)
+            {
+                return ReadPodVec(c.x, 4096) && ReadPodVec(c.y, 4096) && ReadPodVec(c.m, 4096) &&
+                       c.x.size() >= 2 && c.x.size() == c.y.size() && c.x.size() == c.m.size();
+            }
+        };
+    } // namespace
+
+    bool CompiledLibrary::Serialize(std::vector<std::uint8_t>& out) const
+    {
+        if (!m_impl) return false;
+        const auto& impl = *m_impl;
+        out.clear();
+        out.reserve(512 * 1024);
+        out.insert(out.end(), std::begin(kGripBinMagic), std::end(kGripBinMagic));
+        WritePod(out, kGripBinVersion);
+        WritePod(out, static_cast<std::uint32_t>(impl.boneCount));
+        WritePod(out, static_cast<std::uint32_t>(impl.headIdx));
+        WritePod(out, static_cast<std::uint32_t>(impl.carrierIdx));
+        for (const auto& s : impl.sideIdx) {
+            WritePod(out, static_cast<std::uint32_t>(s.biceps));
+            WritePod(out, static_cast<std::uint32_t>(s.forearm));
+            WritePod(out, static_cast<std::uint32_t>(s.wrist));
+            WritePod(out, static_cast<std::uint32_t>(s.cup));
+            WritePod(out, static_cast<std::uint32_t>(s.index));
+            WritePod(out, static_cast<std::uint32_t>(s.middle));
+            WritePod(out, static_cast<std::uint32_t>(s.pinky));
+            for (const auto& d : s.digits) {
+                for (std::size_t v : d) WritePod(out, static_cast<std::uint32_t>(v));
+            }
+        }
+        for (std::size_t v : impl.outputIdx) WritePod(out, static_cast<std::uint32_t>(v));
+        for (std::size_t v : impl.parentIdx) WritePod(out, static_cast<std::uint32_t>(v));
+
+        WritePod(out, static_cast<std::uint32_t>(impl.reference.size()));
+        for (const auto& row : impl.reference) WritePodSpan(out, row.data(), row.size());
+        WritePodSpan(out, impl.visorReachRef.data(), impl.visorReachRef.size());
+
+        WritePod(out, static_cast<std::uint8_t>(impl.equipRef.present ? 1 : 0));
+        if (impl.equipRef.present) {
+            WritePod(out, static_cast<std::uint32_t>(impl.equipRef.boneCount));
+            WritePod(out, static_cast<std::uint32_t>(impl.equipRef.headIdx));
+            WritePod(out, static_cast<std::uint32_t>(impl.equipRef.carrierIdx));
+            for (const auto& s : impl.equipRef.sideIdx) {
+                WritePod(out, static_cast<std::uint32_t>(s.clavicle));
+                WritePod(out, static_cast<std::uint32_t>(s.biceps));
+                WritePod(out, static_cast<std::uint32_t>(s.forearm));
+                WritePod(out, static_cast<std::uint32_t>(s.wrist));
+            }
+            for (const auto& fam : impl.equipRef.frames) {
+                WritePod(out, static_cast<std::uint32_t>(fam.size()));
+                for (const auto& row : fam) WritePodSpan(out, row.data(), row.size());
+            }
+        }
+
+        WritePod(out, static_cast<std::uint32_t>(impl.presets.size()));
+        for (const auto& [name, preset] : impl.presets) {
+            WritePod(out, static_cast<std::uint32_t>(name.size()));
+            out.insert(out.end(), name.begin(), name.end());
+            for (const auto& side : preset.curves) {
+                for (const auto& c : side) WriteCurve(out, c);
+            }
+            WritePod(out, preset.femBaseline);
+            WritePodSpan(out, preset.visorReach.data(), preset.visorReach.size());
+            for (const auto& eq : preset.equipOffsets) {
+                WritePod(out, static_cast<std::uint8_t>(eq.has_value() ? 1 : 0));
+                if (eq) {
+                    for (const auto& c : *eq) WriteCurve(out, c);
+                }
+            }
+        }
+        return true;
+    }
+
+    std::optional<CompiledLibrary> CompiledLibrary::Deserialize(std::span<const std::uint8_t> bytes)
+    {
+        BinReader r{ bytes, 0 };
+        char magic[4]{};
+        std::uint32_t version{};
+        if (!r.ReadPod(magic) || std::memcmp(magic, kGripBinMagic, 4) != 0 ||
+            !r.ReadPod(version) || version != kGripBinVersion) {
+            return std::nullopt;
+        }
+        auto impl = std::make_shared<Impl>();
+        auto readIdx = [&](std::size_t& dst, std::size_t limit) -> bool {
+            std::uint32_t v{};
+            if (!r.ReadPod(v) || v >= limit) return false;
+            dst = v;
+            return true;
+        };
+        std::uint32_t boneCount{};
+        if (!r.ReadPod(boneCount) || boneCount == 0 || boneCount > 512) return std::nullopt;
+        impl->boneCount = boneCount;
+        if (!readIdx(impl->headIdx, boneCount) || !readIdx(impl->carrierIdx, boneCount)) return std::nullopt;
+        for (auto& s : impl->sideIdx) {
+            if (!readIdx(s.biceps, boneCount) || !readIdx(s.forearm, boneCount) || !readIdx(s.wrist, boneCount) ||
+                !readIdx(s.cup, boneCount) || !readIdx(s.index, boneCount) || !readIdx(s.middle, boneCount) ||
+                !readIdx(s.pinky, boneCount)) return std::nullopt;
+            for (auto& d : s.digits) {
+                for (auto& v : d) {
+                    if (!readIdx(v, boneCount)) return std::nullopt;
+                }
+            }
+        }
+        for (auto& v : impl->outputIdx) if (!readIdx(v, boneCount)) return std::nullopt;
+        for (auto& v : impl->parentIdx) if (!readIdx(v, boneCount)) return std::nullopt;
+
+        std::uint32_t refFrames{};
+        if (!r.ReadPod(refFrames) || refFrames != kGripFrames) return std::nullopt;
+        impl->reference.resize(refFrames);
+        for (auto& row : impl->reference) {
+            if (!r.ReadPodVec(row, 512) || row.size() != boneCount) return std::nullopt;
+        }
+        if (!r.ReadPodVec(impl->visorReachRef, 64)) return std::nullopt;
+
+        std::uint8_t hasEquip{};
+        if (!r.ReadPod(hasEquip)) return std::nullopt;
+        impl->equipRef.present = (hasEquip != 0);
+        if (impl->equipRef.present) {
+            std::uint32_t eqBones{};
+            if (!r.ReadPod(eqBones) || eqBones == 0 || eqBones > 512) return std::nullopt;
+            impl->equipRef.boneCount = eqBones;
+            if (!readIdx(impl->equipRef.headIdx, eqBones) || !readIdx(impl->equipRef.carrierIdx, eqBones)) return std::nullopt;
+            for (auto& s : impl->equipRef.sideIdx) {
+                if (!readIdx(s.clavicle, eqBones) || !readIdx(s.biceps, eqBones) ||
+                    !readIdx(s.forearm, eqBones) || !readIdx(s.wrist, eqBones)) return std::nullopt;
+            }
+            for (auto& fam : impl->equipRef.frames) {
+                std::uint32_t fcount{};
+                if (!r.ReadPod(fcount) || fcount == 0 || fcount > 4096) return std::nullopt;
+                fam.resize(fcount);
+                for (auto& row : fam) {
+                    if (!r.ReadPodVec(row, 512) || row.size() != eqBones) return std::nullopt;
+                }
+            }
+        }
+
+        std::uint32_t presetCount{};
+        if (!r.ReadPod(presetCount) || presetCount > 4096) return std::nullopt;
+        impl->presets.reserve(presetCount);
+        for (std::uint32_t p = 0; p < presetCount; ++p) {
+            std::string name;
+            if (!r.ReadString(name, 256) || name.empty()) return std::nullopt;
+            CompiledPreset preset{};
+            for (auto& side : preset.curves) {
+                for (auto& c : side) {
+                    if (!r.ReadCurve(c)) return std::nullopt;
+                }
+            }
+            if (!r.ReadPod(preset.femBaseline)) return std::nullopt;
+            if (!r.ReadPodVec(preset.visorReach, 64)) return std::nullopt;
+            for (auto& eq : preset.equipOffsets) {
+                std::uint8_t present{};
+                if (!r.ReadPod(present)) return std::nullopt;
+                if (present != 0) {
+                    std::array<Curve, 6> arr{};
+                    for (auto& c : arr) {
+                        if (!r.ReadCurve(c)) return std::nullopt;
+                    }
+                    eq = std::move(arr);
+                }
+            }
+            impl->presets.emplace(std::move(name), std::move(preset));
+        }
+
+        if (r.pos != bytes.size()) return std::nullopt;
+        CompiledLibrary out;
+        out.m_impl = std::move(impl);
+        return out;
     }
 
     bool ApplyTetherReachShift(float* const* slots,

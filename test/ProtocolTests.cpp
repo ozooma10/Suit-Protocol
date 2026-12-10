@@ -5917,7 +5917,19 @@ namespace
         worker.StepStage(readRes);
         CHECK(vfsCalls == 1);
         CHECK(!worker.Poll().has_value());
-        // Step 2 reads NIF #1 + mesh + morph.dat and launches the background worker.
+        // Step 2 reads only NIF #1 (paced to 1 resource read per frame).
+        worker.StepStage(readRes);
+        CHECK(vfsCalls == 2);
+        CHECK(!worker.Poll().has_value());
+        // Step 3 reads only the hip-region LOD0 .mesh.
+        worker.StepStage(readRes);
+        CHECK(vfsCalls == 3);
+        CHECK(!worker.Poll().has_value());
+        // Step 4 reads morph.dat and launches the background worker (Step 5 launches if morph was last).
+        for (int s = 0; s < 3 && !worker.Poll().has_value(); ++s) {
+            worker.StepStage(readRes);
+            if (vfsCalls >= 4) break;
+        }
         worker.StepStage(readRes);
         CHECK(vfsCalls >= 4);
 
@@ -7479,6 +7491,104 @@ namespace
             CHECK(status.active && status.active->fromHelmetHold);
             CHECK(!runtime.redirects.empty() && runtime.redirects.back().plan.kind == RedirectKind::RaiseFromHand);
         }
+    }
+
+    TEST(TestCompiledGripLibraryBinaryRoundTrip)
+    {
+        const auto libraryPath = std::filesystem::path("dist/SFSE/Plugins/SuitProtocol/grip-library.json");
+        std::ifstream in(libraryPath);
+        CHECK(in.good());
+        const auto json = Grip::Json::parse(in);
+        const auto fromJson = Grip::CompileLibrary(json);
+        CHECK(static_cast<bool>(fromJson));
+        CHECK(fromJson.HasEquipReference());
+
+        std::vector<std::uint8_t> blob;
+        CHECK(fromJson.Serialize(blob));
+        CHECK(blob.size() > 1024);
+
+        // Corrupted/truncated blobs must fail cleanly without throwing.
+        CHECK(!Grip::CompiledLibrary::Deserialize({}).has_value());
+        CHECK(!Grip::CompiledLibrary::Deserialize(std::span<const std::uint8_t>(blob.data(), 12)).has_value());
+        auto badMagic = blob;
+        badMagic[0] = 'X';
+        CHECK(!Grip::CompiledLibrary::Deserialize(badMagic).has_value());
+
+        const auto fromBin = Grip::CompiledLibrary::Deserialize(blob);
+        CHECK(fromBin.has_value());
+        CHECK(fromBin->HasEquipReference() == fromJson.HasEquipReference());
+
+        for (const std::string& preset : { std::string("constellation-v1"), std::string("h00"), std::string("h05") }) {
+            CHECK(fromBin->HasPreset(preset));
+            Grip::Adjustment edit{};
+            edit.hands[0][0] = 2.5;
+            edit.hands[1][2] = -1.5;
+            const auto mJson = fromJson.Prepare(preset, edit, true);
+            const auto mBin = fromBin->Prepare(preset, edit, true);
+            CHECK(mJson && mBin);
+            CHECK(mJson->frames.size() == mBin->frames.size());
+            CHECK(mJson->visorReach.size() == mBin->visorReach.size());
+            CHECK(mJson->equip[0].size() == mBin->equip[0].size());
+            CHECK(mJson->equip[1].size() == mBin->equip[1].size());
+            for (std::size_t f = 0; f < mJson->frames.size(); ++f) {
+                for (std::size_t b = 0; b < Grip::kOutputBones; ++b) {
+                    for (std::size_t k = 0; k < 4; ++k) {
+                        CHECK(mJson->frames[f][b].rotation[k] == mBin->frames[f][b].rotation[k]);
+                    }
+                    for (std::size_t k = 0; k < 3; ++k) {
+                        CHECK(mJson->frames[f][b].position[k] == mBin->frames[f][b].position[k]);
+                    }
+                }
+            }
+        }
+    }
+
+    TEST(TestDeferredSuitHipMeasurePacesOneResourcePerStep)
+    {
+        Grip::DeferredSuitHipMeasure measure;
+        CHECK(!measure.Busy());
+        const std::vector<std::string> worn{ "armor/test/suit_a.nif", "armor/test/suit_b.nif" };
+        CHECK(measure.Start("M|suit_a|suit_b", 0x1234U, false, worn));
+        CHECK(measure.Busy());
+
+        std::vector<std::string> calls;
+        int steps = 0;
+        while (measure.Busy() && steps < 32) {
+            std::size_t nonEmptyThisStep = 0;
+            measure.StepStage([&](const std::string& path) -> std::vector<std::uint8_t> {
+                calls.push_back(path);
+                // Return non-empty dummy bytes for NIFs (no hip parts -> cleanly advances 1 NIF/step).
+                if (path.ends_with(".nif")) {
+                    ++nonEmptyThisStep;
+                    return { 1, 2, 3, 4 };
+                }
+                return {};
+            });
+            CHECK(nonEmptyThisStep <= 1U);
+            if (auto res = measure.Poll()) {
+                CHECK(res->suitForm == 0x1234U);
+                CHECK(!res->error);
+                break;
+            }
+            ++steps;
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        CHECK(!measure.Busy());
+        CHECK(calls.size() == 2U);
+    }
+
+    TEST(TestStaleAirlockGuardClearedInFlight)
+    {
+        StaleAirlockGuard guard;
+        CHECK(!guard.ClearedInFlight());
+        CHECK(!guard.NeedsFreshConditions(false));
+        const auto res = guard.Evaluate(10.0, true, true, [] { return true; });
+        CHECK(res.overrideExposed && res.dispatchClear);
+        CHECK(guard.ClearedInFlight());
+        CHECK(guard.NeedsFreshConditions(false));
+        CHECK(!guard.NeedsFreshConditions(true));
+        (void)guard.Evaluate(10.5, true, false, [] { return false; });
+        CHECK(!guard.ClearedInFlight());
     }
 }
 

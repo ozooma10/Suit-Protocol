@@ -32,6 +32,7 @@ namespace SuitProtocol
 
         // True once a dispatched clear finishes removing the keyword so the
         // caller forces an immediate condition refresh instead of waiting on cadence.
+        [[nodiscard]] bool ClearedInFlight() const noexcept { return m_clearedInFlight; }
         bool NeedsFreshConditions(bool hasAirlockInteriorKeyword) const
         {
             return m_clearedInFlight && !hasAirlockInteriorKeyword;

@@ -2,6 +2,8 @@
 #include <array>
 #include <cstdint>
 #include <memory>
+#include <optional>
+#include <span>
 #include <string>
 #include <vector>
 #include <nlohmann/json.hpp>
@@ -96,7 +98,11 @@ namespace SuitProtocol::Grip
         CompiledLibrary() = default;
         explicit operator bool() const noexcept { return m_impl != nullptr; }
         bool HasPreset(const std::string& preset) const noexcept;
+        bool HasEquipReference() const noexcept;
         std::shared_ptr<const Motion> Prepare(const std::string& preset, const Adjustment& edit, bool female = false) const;
+
+        bool Serialize(std::vector<std::uint8_t>& out) const;
+        static std::optional<CompiledLibrary> Deserialize(std::span<const std::uint8_t> bytes);
 
     private:
         friend CompiledLibrary CompileLibrary(const Json& library);
