@@ -1,309 +1,71 @@
-# Development notes
+# Development
 
-## Ownership and execution
+## Design rules
 
-Settings/Papyrus and player equipment callbacks enqueue commands.
-Equipment callbacks copy the form ID and equipped flag. Inventory queries run
-when commands are drained, and old-world commands are discarded by epoch.
-An SFSE permanent task posts a coalesced tick to OSF Animation Engine Services 1.0.
-Engine work runs in its verified frame drain. A mutex protects protocol state but
-does not establish an engine execution context. Never move actor values, inventory,
-or scene graph work onto an arbitrary SFSE task.
+- **Vanilla decides, the mod performs.** Starfield decides when a helmet is worn. The mod only animates it.
+- **The real helmet stays equipped.** Only its visibility changes, never stats, oxygen or equipment.
+- **No animation beats a bad animation.** If the moment isn't clean, wait or use the instant swap.
+- **No plugins.** No ESM/ESP, and shipped meshes use vanilla materials.
 
-Engine work, including scalp-hair opacity and VFS access, uses Animation's
-frame service. One CPU worker can align an uncataloged helmet from owned
-vertex data. The frame drain collects the completed transform by model pair.
-An in-progress scene or hip handoff keeps its chosen placement through completion.
-The current Animation service drains posts after Main update at
-`REL::ID(99488) + 0x2D6`. Suit Protocol allows one outstanding frame post.
-The command mutex protects producers; the recursive protocol mutex protects
-status reads and synchronous scene callbacks that can reenter during scene
-start/stop. These locks do not choose the engine execution phase.
+## How it works
 
-The 2026-10-20 presentation choice is hair fading only; see Hair presentation below.
+`RuntimeService` runs everything once per frame. Events, hotkeys, settings and Papyrus calls only queue
+commands for it.
 
-Equipped-helmet lookup is lazy and cached, including the no-helmet result.
-Equipment events, reconciliation, world reset, loading ticks, and the end of
-loading invalidate it. Normal idle frames do not walk inventory. The profiler's
-`helmetInventoryScan` zone counts/times actual scans so this can be checked live.
-Player 3D is read afresh each actor frame: appearance work can replace it without
-changing equipment. The shared `ActorFrame` retains that frame's root sample for
-availability, proxy and hair work, invalidating it around native scene/apparel
-changes and at every accepted scene event. It never retains a sample across
-frames. Hair maintenance returns immediately when it has no work.
+| Piece | Job |
+| --- | --- |
+| `AutoPolicy` | Decides when Automatic mode should seal or unseal |
+| `Protocol` | State machine for one actor's helmet: head, hand or hip |
+| `StarfieldRuntime` | Engine side for one actor: scenes, visibility, hair, hip model |
+| `CompanionSession` | A separate `Protocol` and runtime for each follower |
+| `HelmetGripRuntime` | Fits the hands to each helmet during the shared clips |
 
-Each available actor frame reads the breathable-hide preference (B120B) and
-force-hide override (B120D) through the guarded accessor so external cosmetic
-writes remain observable. A full policy check evaluates the last two AND
-conditions of vanilla CNDF B1208, which delegate the not-breathable (B1205)
-and hazard (11F365) rules. B120B alone records the inventory preference.
-During stable play the full check runs on the first frame at or after 50 ms
-when either the intended or observed helmet is open, or 200 ms when both are
-sealed. Same-cell weather and keyword changes can take that interval plus
-frame scheduling time to appear. Travel, equipment changes, new cosmetic
-writes and state-changing commands trigger fresh samples. Pending motion,
-active scenes and held poses check each actor's helmet policy every frame.
-The player's separate cell, ship and atmosphere probe keeps its 50/200 ms
-deadline during motion. An identity change, external cosmetic write, change
-in helmet safety, or relevant command also refreshes that evidence immediately.
-`DebugDumpPerf` counts the full actor policy checks.
-The 1.16.244 condition-list evaluator follows `TESConditionItem+8` (RVA E467CF);
-CommonLib's partial declaration incorrectly places `next` at zero. Condition
-evaluation also copies through context offset 0x68 (RVA E478E1), beyond the
-declared 0x68-byte structure. The local wrapper supplies the zeroed native tail
-and validates the three vanilla conditions once at initialization. No hook or
-dependency checkout modification is involved.
+`src/Core` has no engine code and is covered by the native tests. `src/Integration` is the engine side.
 
-`HelmetPresentation` remembers the baseline and last written value for each
-temporary override. A differing external write relinquishes ownership. Natural
-endpoints restore the baseline; an exposed-side equip can temporarily force-hide
-the worn helmet until its cue. This changes only cosmetic values, never equipment.
-OSF Persistence API 1.0 saves the six ownership bits in client `SUIT`, record
-`HELM` version 1. Load/revert callbacks exchange scalar state only; a generation
-check prevents an old frame from overwriting a newly loaded snapshot. All actor
-value reads/writes remain on Animation's frame drain. Missing persistence disables
-the runtime rather than allowing temporary overrides to corrupt saved preference.
+OSF Animation plays the scenes and owns the helmet in the hand. Suit Protocol owns the helmet on the hip.
+Scene cues tell it when to swap them. See [authoring](../authoring/README.md#scene-cues).
 
-An explicit companion session also holds `ActorShouldShowSpacesuitCosmetic_AV`
-(`A73F8`) at 1. NPC helmet visibility depends on this full-suit prerequisite:
-the equipped suit and pack remain visible throughout the held/stowed cycle too.
-Release restores the original value. A differing external write, native
-settlement suppression, force-hidden suit, or missing equipped suit releases the
-session instead of fighting native policy. The player does not acquire this
-override. The player is excluded like an integrated suit while vanilla
-`ActorShouldShowSpacesuit` (`194ABF`) is false: no worn `ArmorTypeSpacesuitBody`,
-or apparel worn with neither a gameplay need, the cosmetic preference nor a
-show-spacesuit location. Its seven conditions are evaluated by position with
-each full policy check (three ANDs, then one OR block), and a change in
-exclusion reconciles on the next frame. Initialization validates the relevant
-`E55E4` and `BEA53` conditions;
-evaluation and writes use the same guarded frame-drain path as helmet values.
+### Threads
 
-Companion persistence uses `COMP` version 3: a form ID, nine ownership bits
-(including suit-show bits 6 through 8), and the automatic/manual binding flag.
-Player persistence uses `HELM` version 1. Only these current record formats are
-accepted. The write journal covers all three values so a
-save during restoration can recover either side of each write. Diagnostics now
-include suit-show, permission, external change and ownership; they still describe
-native presentation inputs, not a renderer geometry inspection.
+Touch the engine only from `RuntimeService::Tick`, which runs in OSF Animation's frame callback. From
+anywhere else, queue a command. Commands from before a load are dropped.
 
-The activation-based transit hold protects an already pending removal when
-an unlocked teleport door in the player's current cell is activated. It copies
-only the target form ID into the epoch-checked command queue; form/extra-data
-inspection and presentation work run on the frame drain. Non-door activations,
-ordinary doors, locked doors, manual requests, and stale commands do not arm it.
+### Automatic mode
 
-Installed 1.16.244 Address Library ID 838217 resolves to the activation source
-object at RVA 0x5977888; its vtable at RVA 0x4B98800 was rechecked in the executable
-and is validated once before registration. CommonLib's getter remains unmapped.
-The departure hold ends on a cell change, reconciliation/load, mode change, or
-cancellation of the pending removal. An abandoned activation expires after 30 s
-and resumes the ordinary wait; repeated events do not extend an existing hold.
+- The target comes from vanilla's own "can hide helmet" condition (`000B1208`), checked per actor.
+- It waits while the actor is busy: combat and 4 s after, weapon drawn, menus, dialogue, furniture,
+  swimming or another scene.
+- A removal waits as long as it has to. A seal in unsafe air snaps on after 5 s.
+- Arriving somewhere unsafe through a load starts already sealed.
+- Opening the outer door of a vanilla airlock seals early. So does a load door to an exposed exterior if it
+  takes more than 0.75 s to open. Ship hatches are too quick.
+- **Toggle helmet** overrides all this until the area changes or the air turns unsafe.
 
-Departure can retain the old breathable cell before `FaderMenu` even opens.
-The activation hold reports `kLoading` until that cell changes. Availability also reports
-`kLoading` during that fade, independently of `IsLoading()` and world-reset
-reconciliation. An automatic pending request with that deferral retains its
-committed presentation and resets its timeout/safe-dwell clocks; it cannot start
-motion or use an instant fallback, including with Instant style. Once the fade
-ends, the destination policy can cancel the old request or begin a fresh bounded
-wait. Ordinary weapon and scene deferrals still use the built-in timeout.
+### Followers
 
-Helmet profiles and fit catalogs load at startup from
-`Data/SFSE/Plugins/SuitProtocol/`. Current runtime budgets use the production
-profiler and the [offline and live benchmarks](../test/README.md#performance-budgets).
+The roster is vanilla's `ActiveFollowers` collection, so multi-follower mods work. Papyrus polling is the
+fallback. Each follower uses its own surroundings and starts a moment after the player, nearest first.
 
-The process-lifetime service retains Settings and Animation subscriptions.
-WorldReset only advances the command epoch and marks state invalid in its
-callback. The next permitted frame drops old handles, cleans up the owned clone,
-and reconciles after loading. Scene callbacks during pending reset/reconciliation
-are ignored. Native scene cues otherwise remain synchronous for authored swaps;
-events inside StartScene buffer until the returned handle identifies their owner.
+### Saves
 
-Protocol uses IRuntime for side effects. Pre-commit interruption rolls back;
-post-commit interruption finishes the visible state. A held-dwell countermand
-chooses held-to-head; after hold.exit it restores hip ownership and uses the hip
-pickup. Failed animated unseals retain the helmet.
-
-OSF owns each scene's hand prop. Suit owns one hip Clone3D, retains its exact
-pointer/root, and detaches only that object. Equipment changes destroy it;
-ordinary root regeneration rebinds it. Clone, target lookup, and attachment are
-staged across frames. Stow is rigid; do not reintroduce the rejected procedural
-or native spring motion. Both approaches were removed after player testing.
-See `authoring/SCENE-CONTRACT.md` for masks and cues.
-
-Proxy setup uses CommonLibSF's `NiNode`/`NiAVObject` members and virtuals
-directly, as OSF Animation's wrappers do: null, parent and cycle checks before a
-mutation and a parent check after it. This requires retained objects and the
-verified frame drain; it does not permit worker-thread mutations. The old
-clone/attach/detach timing zones included per-field diagnostic queries, so their
-9/59 ms setup spikes in the 2026-10-16 13:45 playtest did not isolate native
-engine cost.
-`proxyCloneNative`, `proxyAttachNative`, and `proxyDetachNative` now time only
-the native calls inside the existing zones. Successful setup logs total and
-native costs even below the slow-frame threshold. Clone/lookup/attach staging,
-stashed reuse, animations, cues, and hair/hood cleanup are unchanged. The focused
-2026-10-16 live run measured idle at 0.0124-0.0154 ms/tick with zero inventory
-scans in unchanged-equipment windows. Warm scene starts were 0.338-0.388 ms;
-the first removal's cold start was 3.135 ms. The status document at commit
-`6a0519f` records the scope, measurement limits, and equipment/save-load results.
-
-## Coding style
-
-Follow OSF UI/Settings's direct engine access where the contract is established.
-Keep checks for nullable gameplay state, external settings/profiles/API results,
-owned-object lifetime, and load/reset boundaries. Avoid auditing engine internals
-on every successful call: `Clone3D` uses normal virtual dispatch without a
-vanilla-function fingerprint, exact reference-count test, or before/after
-base-form memory comparison. The returned model still has to exist and be usable.
-
-Scene-graph and renderer-table access trusts the CommonLibSF forge headers and
-Address Library IDs: no runtime gate, vtable fingerprint, guarded read or
-post-call audit. Layout facts the plugin proves belong in those headers with
-`offsetof` assertions. The one guarded read left is the hide-value cache
-(`SceneGraphRead`), which addresses a recorded equipment race on another thread.
-
-## Hair presentation
-
-Contact scenes fade scalp hair by opacity only (cue frames in
-`authoring/SCENE-CONTRACT.md`): equip fades it out before the seat, removal hides
-it under the worn helmet and fades it back in once the shell lifts.
-`HairVisibility` scans only `BSFaceGenNiNodeSkinned`, matching vanilla scalp
-names or the selected hair/extra-hair head-part models, and rematches only when
-that facegen object list changes. `GeometryModelFade` re-keys the matched geometry
-to one private renderer Model and writes its fade; its header records the
-1.16.244 contract. A restore requested under a just-sealed helmet waits up to 1 s
-for the native helmet to hide the hair, then restores invisibly (or fades in if
-it never did). Interruption, reconciliation, completion and loading restore
-opacity; a world reset releases the private Model without writing retired
-geometry. No head-part, inventory, morph, or face rebuild is performed.
-
-Snapshots walk the facegen subtree through `NiNode::children` in the verified
-frame drain. Do not add per-node or per-field memory validation here: an early
-hair candidate produced 160-804 ms ticks on that path.
-The profiler exposes hairMaintenance plus nested hairUpdate, hairLookup,
-hairSnapshot, and hairMatch costs.
-
-The temporary APP_CULLED scalp suppression (`hair.hide`/`hair.release`), the
-fitted-hood reveal, Hat/HideEar compression, and their request-file probes are
-retired. Their designs and live evidence remain in Git history, in the status
-document before commit `7099c50`.
-
-## Settings
-
-The shipped `osf.suit-protocol.json` schema defines menu/defaults/native hotkeys.
-InstallSettings runs at kPostLoad, after Settings loads schemas. It subscribes
-before reading a coherent typed registry snapshot, copies borrowed values,
-validates via SettingsBridge, and queues a coalesced LiveSettings update.
-Callbacks have no engine-thread guarantee. Exceptions stay within callbacks.
-
-The apply command updates RuntimeService and runtime settings together; protocol
-timing is a built-in `ProtocolConfig` that tests may shorten but nothing applies
-at runtime. Invalid snapshots retain prior values. Tests pin schema/C++
-defaults. The menu has one General group: control mode, companion animation,
-hip display, and two optional hotkeys. Mode values are `automatic` and `manual`.
-Airlock and cockpit sealing, the exposed-air removal guard, and timing are built in; they have no settings parser or saved overrides. Unknown
-keys and invalid values are rejected. If Settings is absent, an error is logged
-and Papyrus can still use defaults.
-
-Suit Protocol is unreleased. Maintain only the current settings/profile layout,
-script API, and save formats. Remove obsolete code and update fixtures directly;
-do not add migration, retired-key lists, aliases, or wrappers for prior development
-builds. Game and dependency version validation remains required.
-
-The runtime requests Animation Scene API 2.0,
-Engine Services 1.0 and Persistence 1.0. The Settings headers come from v1.1.2.
-
-## Build and verification
-
-Follow the root README; `build/revival` avoids pre-archive PCH paths. Core tests
-cover safety, request ranking, interruption, synchronous startup, held exit, world
-reset, failures, settings, profiles, and the shipped manual cue cycle. They do
-not establish rendered placement or actual game lifecycle behavior.
-
-## Private acceptance harness
-
-Private acceptance tools use the sibling `OSF Test Harness` by default.
-Pass the exact release DLL with `-CandidateDll` and the corresponding data
-directory with `-CandidateData`. The fixture records staged file hashes.
-The [game scenario guide](../test/game/README.md) describes setup and ownership.
-
-## Runtime profiling
-
-The production profiler records complete gameplay ticks, bounded percentile
-estimates, phase and detail timings, scene callbacks, and helmet and follower
-sampling counts. `DebugDumpPerf` emits and resets the window after the tick
-finishes. Scene callbacks can occur between ticks. The live gate checks their
-maximum separately. The worker reports its wall time on completion. The
-`runtimeFitSolve` frame zone measures synchronous resource decoding, exact
-matching and worker submission on a cold runtime fit.
-
-See [test budgets and reproduction](../test/README.md#performance-budgets)
-and [live scenarios](../test/game/README.md#performance). Prior instrumented
-build measurements remain in the [December profile](archive/FOLLOWER_AND_HELMET_PROFILE.md)
-and the [October performance pass](archive/PERFORMANCE_OPTIMIZATION.md).
+The mod changes a few cosmetic actor values while it runs. It saves which ones it owns, so the player's own
+setting is restored after a load. If something else changes a value, the mod gives it up.
 
 ## Papyrus compilation
 
-Run from the project root:
-
 ```powershell
+$base = 'C:\Modding\Starfield\PapyrusSource'
 $compiler = 'C:\Program Files (x86)\Steam\steamapps\common\Starfield\Tools\Papyrus Compiler\PapyrusCompiler.exe'
-$imports = @(
-  "$PWD\dist\Scripts\Source",
-  'C:\Modding\Starfield\PapyrusSource'
-) -join ';'
-$flags = 'C:\Modding\Starfield\PapyrusSource\Starfield_Papyrus_Flags.flg'
-
-& $compiler "$PWD\dist\Scripts\Source" "-i=$imports" "-f=$flags" "-o=$PWD\dist\Scripts" -all
+& $compiler "$PWD\dist\Scripts\Source" "-i=$PWD\dist\Scripts\Source;$base" "-f=$base\Starfield_Papyrus_Flags.flg" "-o=$PWD\dist\Scripts" -all
 ```
 
-If the flags file is instead installed under the game directory, point
-`$flags` at `Data\Scripts\Source\Starfield_Papyrus_Flags.flg`.
+## Engine notes
 
-## Tuning and diagnostics
+Found on 1.16.244. Full notes are in the OSF RE repo under `tools/ghidra/context_repo/modules`.
 
-Deployment preserves the existing user profile. The shipped example documents
-the attachment and handoff fields. Restart the game to read a changed profile.
-
-DebugDumpHelmet reports identity, profile, transforms, model paths, clone
-failures, and the hair fade state. `[Hair]` and `[HairFade]` entries record
-matched scalp objects and fade targets. `[GeometryFade]` records renderer
-Model binding and restoration for scalp hair and first-person helmets.
-DebugDumpProtocol reports state, requests, blockers, and environment.
-DebugDumpPerf reports per-zone costs and resets after the frame; frames >=4 ms
-log an attributed breakdown. Diagnostics run from the same permitted frame.
-
-## Policy API
-
-RequestState(sealed, kind = 2, instant = false). Kinds, weakest to strongest:
-0 automatic (vanilla's decision), 1 exposure (predicted or confirmed airless
-exposure; seal only), 2 manual (player choice). Pass `instant = true` for a
-swap without a scene. A request never replaces a pending or active request of a
-stronger kind.
-Invalid kinds and unseals with a seal-only kind are refused and return false.
-SetEnvironmentState: 0 release to classifier, 1 breathable, 2 exposed. Explicit
-evidence expires across identity/load boundaries. Unknown never automatically
-unseals; confirmed exposure takes precedence.
-
-Automatic mode observes vanilla's preference plus environment decision
-(`VanillaPresentationObserver`), separately from committed presentation. Returning
-to the committed state through a door cancels a deferred automatic request.
-Automatic and exposure requests are
-automatic. They wait while `Context::deferral` is set and they would animate.
-After `deferralTimeoutSeconds` or a permanent deferral (no fitted profile),
-they take the silent instant swap. The fallback never unseals outside a
-confirmed breathable reading. Failed automatic scenes take the same swap
-instead of the manual refusal. The classifier gates unseals, and in both modes
-confirmed exposure submits a deferrable exposure seal. Combat only arms the post-combat calm. The retired ship-exit event
-sinks are removed.
-Sprint/airborne detection is kinematic
-(`MotionDeferralTracker`, meters from `data.location`). CommonLibSF's
-`IsJumping` is unmapped on 1.16.244, and the graph-variable vslot is unproven.
-
-Weapon deferral reads `(player->actorState2 & 7) >= 3`, matching the installed
-1.16.244 Papyrus `IsWeaponDrawn` callback at RVA `0x1FD1490` (actor offset `0xFC`).
-The AI process `weaponAlertDrawn` flag misses a pistol held at rest. Aiming still
-blocks independently. The native callback bytes and registration are retained
-under `build/deferral-acceptance/native-weapon-*.txt`; the background acceptance
-fixture calls the real Papyrus DrawWeapon/SheatheWeapon functions.
+- `Clone3D` needs a null requester or the helmet comes back without geometry. That skips material swaps, so
+  `HelmetAppearance` applies them afterwards.
+- CommonLibSF reads armor slot fields as zero. Match helmets by model path instead.
+- Refresh only the helmet and headwear bits of a follower's apparel mask. Refreshing the whole outfit made
+  suits disappear after a load.
+- Hair is faded with opacity. Culling and morphing it were tried and dropped.

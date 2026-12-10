@@ -13,6 +13,11 @@ Keep Suit Protocol **pluginless** (zero `.esm` files) and use vanilla `materials
 - **Release packaging:** `packaging\build-archive.ps1` stages only its explicit `$distFiles` allowlist; keep it updated whenever new assets are added under `dist/`.
 - **Authoring scripts:** Reproducible asset/animation/foley generators live under `authoring/`; keep scratch scripts and temporary renders outside the repo.
 
+## Docs
+
+- Keep docs short and plain, and describe only how things work now. Update an existing file before adding a new one.
+- Don't commit validation logs, status reports, plans, hashes or dated findings. Put those in the commit message or `build/`.
+
 ## Git workflow
 
 - **Commit as we go:** Create small, focused, descriptive git commits after each verified milestone, feature slice, or bug fix rather than leaving large uncommitted diffs across iterations.

@@ -1,8 +1,13 @@
 """Read-only load-order and asset resolution for the installed-helmet fitter.
 
-Form IDs use Starfield's separate full/small/medium master spaces. See the
-primary-source references in docs/MODDED_HELMETS.md. This deliberately accepts
-explicit standalone ARMO/ARMA models, not inherited or object-mod model swaps.
+Form IDs use Starfield's separate full/small/medium master spaces. This
+deliberately accepts explicit standalone ARMO/ARMA models, not inherited or
+object-mod model swaps.
+
+Record layouts:    https://github.com/TES5Edit/TES5Edit/blob/dev-4.1.6/Core/wbDefinitionsSF1.pas
+Master namespaces: https://blog.ortham.net/posts/2024-06-28-load-order-in-starfield/
+Implicit plugins:  https://github.com/Ortham/libloadorder/blob/master/src/game_settings.rs
+BA2 association:   https://github.com/Mutagen-Modding/Mutagen/blob/dev/Mutagen.Bethesda.Core/Archives/Archive.cs
 """
 from __future__ import annotations
 

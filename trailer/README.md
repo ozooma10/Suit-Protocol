@@ -1,38 +1,30 @@
-# Local Trailer Workspace (`trailer/`)
+# Trailer
 
-The lightweight scripts and manifest (`README.md`, `edit_manifest.json`,
-`assemble_trailer.py`, `setup_shoot.py`) are tracked in Git so you can move
-between machines cleanly. Large media and generated outputs (`raw/`, `music/`,
-`cards/`, `bat/`, `renders/`) remain gitignored.
+Recordings, music and renders stay local. Only the scripts and `edit_manifest.json` are in Git.
 
-## Layout
+1. Install the console shortcuts. Each `bat sp_*` command sets up one shot. `--list` shows them all and
+   `--remove` uninstalls them.
 
-- `raw/` — Drop your 60 fps OBS/ShadowPlay recordings here using the filenames
-  listed in `packaging/nexus/TRAILER_CAPTURE.md` (and `edit_manifest.json`).
-- `music/` — Optional royalty-free ambient sci-fi music bed (`bed.mp3` or `bed.wav`).
-- `cards/` — Auto-generated 1920x1080 PNG title cards, lower-third callouts,
-  and Vanilla/Suit Protocol A/B badges.
-- `renders/` — Output MP4 renders (`suit_protocol_trailer.mp4`).
-- `edit_manifest.json` — Declarative timeline (clip trims, audio levels,
-  segment-anchored music ducking, callout copy, and card timings).
-- `assemble_trailer.py` — Audits takes, generates PNG overlays, and renders
-  the trailer via FFmpeg.
+   ```powershell
+   python trailer/setup_shoot.py
+   ```
 
-## Quick Commands
+2. Record into `trailer/raw/` using the filenames in `edit_manifest.json`.
+3. Check the clips, then render. Add `--draft` for a quick preview. Needs FFmpeg.
 
-```powershell
-# 1. Check raw clips, music, and FFmpeg status
-python trailer/assemble_trailer.py --check
+   ```powershell
+   python trailer/assemble_trailer.py --check
+   ```
 
-# 2. Preview/regenerate title cards and lower-third PNGs (no FFmpeg required)
-python trailer/assemble_trailer.py --cards-only
+   ```powershell
+   python trailer/assemble_trailer.py
+   ```
 
-# 3. Install FFmpeg once (if not yet installed), then open a new shell
-winget install Gyan.FFmpeg
+## Recording
 
-# 4. Fast draft render while tuning trim timestamps in edit_manifest.json
-python trailer/assemble_trailer.py --draft
-
-# 5. Final high-quality YouTube/Nexus master render
-python trailer/assemble_trailer.py
-```
+- 60 fps, game music at 0, effects at 100. Motion blur, depth of field and frame generation off.
+- Run `bat sp_prep` first. Hide the HUD with `tm`. Use `tfc` for free camera, not `tfc 1`, which pauses the game.
+- Holster your weapon, walk, and leave two seconds before and after each motion.
+- Don't cut inside an animation. If it clips or falls back to the instant swap, reshoot it.
+- Only use sounds and effects that are in the mod.
+- For the vanilla comparison, use the same save, camera and FOV with the mod disabled.

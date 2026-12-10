@@ -9,7 +9,6 @@ namespace SuitProtocol
         // requester. A null requester is required for our ground-model clones,
         // so replay this omitted step explicitly. R8 is unused. The helper
         // enumerates TESModel swaps, then instance vslot 0x78's swap array.
-        // See docs/HELMET_APPEARANCE.md for static and runtime evidence.
         using Apply = void (*)(RE::NiAVObject*, RE::TESModel*, std::uintptr_t, RE::TBO_InstanceData*);
         static const REL::Relocation<Apply> apply{ REL::ID(41678) };
         if (!clone || !armor) return false;

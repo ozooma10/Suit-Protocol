@@ -17,6 +17,7 @@ Suit Protocol automatically removes your helmet when you enter breathable air, a
 
 ## Requirements
 
+- Starfield 1.16.244.0 (Steam)
 - [Starfield Script Extender (SFSE)](https://www.nexusmods.com/starfield/mods/106)
 - [Address Library for SFSE Plugins](https://www.nexusmods.com/starfield/mods/3256)
 - [OSF Animation](https://www.nexusmods.com/starfield/mods/17457) 2.0.0 or newer
@@ -47,7 +48,7 @@ Open **Mod Settings > Suit Protocol** from the pause menu.
 
 ## Good to know
 
-- The helmet goes on when you are exposed, in either mode. Automatic mode also seals before an airlock cycles or you exit your ship into vacuum.
+- The helmet goes on when you are exposed, in either mode. Automatic mode also seals early when you open an airlock or a slow door into vacuum. After other doors, such as leaving your ship, you arrive with it already on.
 - Followers copy your **Toggle helmet**. **Carry helmet** is player-only.
 - A helmet you are holding stays in your hand through dialogue and Photo Mode.
 - Suits with a built-in helmet (Starborn, Apollo, Heavy Miner Powered Rig, and similar) or helmets without ground models are ignored.
@@ -56,7 +57,7 @@ Open **Mod Settings > Suit Protocol** from the pause menu.
 
 ## Custom helmet fits
 
-Helmet mod authors can ship their own hand grip and carry fit as a JSON file in `Data/SFSE/Plugins/SuitProtocol/HelmetGrips/`. See the [Helmet Studio guide](docs/HELMET_GRIPS.md).
+Helmet mod authors can ship their own hand grip and carry fit as a JSON file in `Data/SFSE/Plugins/SuitProtocol/HelmetGrips/`. See [fitting a helmet](docs/HELMET_GRIPS.md).
 
 To change the hip placement yourself, copy `profiles.example.json` to `profiles.json` in `Data/SFSE/Plugins/SuitProtocol/` and restart the game.
 
@@ -93,16 +94,15 @@ xmake build -y suit-protocol-deploy
 `pwsh -NoProfile -File tools/Test-SuitProtocol.ps1` runs the full offline check.
 
 More detail:
-[development notes](docs/DEVELOPMENT.md) ·
-[design](docs/DESIGN.md) ·
-[current status](docs/IMPLEMENTATION_STATUS.md) ·
-[companions](docs/COMPANION_IMPLEMENTATION.md) ·
-[airlocks](docs/AIRLOCK_CYCLES.md) ·
-[modded helmet fitting](docs/MODDED_HELMETS.md) ·
+[how it works](docs/DEVELOPMENT.md) ·
 [tests](test/README.md) ·
+[profiling](docs/PROFILING.md) ·
+[animations and sounds](authoring/README.md) ·
 [packaging](packaging/README.md)
 
 ## License
 
 GPL-3.0-or-later. Animation and sound credits are in
-[THIRD_PARTY.md](THIRD_PARTY.md).
+[CREDITS.txt](dist/OSF/SuitProtocol/CREDITS.txt).
+
+THIS MOD IS NOT MADE, GUARANTEED OR SUPPORTED BY ZENIMAX OR ITS AFFILIATES.

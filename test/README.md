@@ -1,84 +1,62 @@
-# Suit Protocol tests
+# Tests
 
-For the full offline check, use PowerShell 7 from the repository root.
-
-```powershell
-xmake f -y -m releasedbg -o build/revival
-pwsh -NoProfile -File tools/Test-SuitProtocol.ps1
-```
-
-The runner builds the production DLL, then runs the native, Python and harness tests and the timing gates. It stops at the first failure. Pass `-Python <path-to-python.exe>` to use an environment with `authoring/requirements.txt` installed. For an individual suite, run its command directly.
+## Offline
 
 ```powershell
-xmake test -y                         # all native tests (targets in test/xmake.lua)
-xmake test -y suit-protocol-test/*    # one of them
-python -m unittest discover -s test -p 'test_*.py'
-pwsh -NoProfile -File test/HarnessTests.ps1
+pwsh tools/Test-SuitProtocol.ps1
 ```
 
-## Performance budgets
+This builds the DLL, runs every offline test and checks the timing limits in `performance-budgets.json`. To run
+only the native tests, use `xmake test -y`.
+
+## In game
+
+The scripts in `game/` drive a private copy of the game setup through the sibling `OSF Test Harness` repo. Use
+a disposable save.
 
 ```powershell
-xmake build -y suit-protocol-bench
-xmake run suit-protocol-bench
+xmake build -y 'Suit Protocol'
 ```
-
-The native benchmark uses shipped assets and the same synthetic skeleton and mesh fixtures as the correctness tests. Each workload warms up once, takes 21 samples and gates on the nearest-rank p95. Sub-microsecond operations are batched, so their p95 describes batch means. Cold CPU or file-cache state is machine dependent. The default output is `build/suit-protocol-bench.json`. Two optional arguments select the report and budget file.
-
-| Measured offline | What the measurement includes |
-| --- | --- |
-| Policy, roster, airlock and persistence | Policy decisions, four-actor snapshot lookup, a chamber update and scalar save/load ownership |
-| Fit catalog and grip setup | Reading the shipped fit catalog, pair lookup, parsing and compiling the grip library, preparing a preset |
-| First- and third-person playback | Equip and removal with a reachable arm skeleton, including first-person IK, bones and carried shell |
-| Uncataloged mesh fitting | Exact decode and solve, frame-side preparation and dispatch with decoded ground data, and the geometric worker's elapsed time |
-
-The default limits are engineering targets in [performance-budgets.json](performance-budgets.json). The geometric worker has its own 40 ms target on the reference fixture. The frame thread retains a 4 ms submission ceiling. Engine file reads, actor equipment, materials, proxies, renderer fades and synchronous scene callbacks also need [live profiling](game/README.md#performance). The live gate covers the plugin's gameplay tick. GPU time, whole-game FPS, and latency inside other mods require separate capture.
-
-### Profile an extracted helmet
-
-Pass a Data directory containing the extracted `meshes` and `geometries` trees, the report path, the ground NIF, and the worn NIF for each applicable armor addon. Supply the worn models for one actor sex per run. This example uses the Ground Crew helmet.
 
 ```powershell
-xmake run suit-protocol-bench --helmet-asset C:/Temp/HelmetData build/groundcrew.json clothes/spacesuit_groundcrew/spacesuit_groundcrew_01_helmet_go.nif clothes/spacesuit_groundcrew/spacesuit_groundcrew_helmet_m.nif
+./tools/Test-Companion.ps1 -Action Start -Automatic -FixtureSave 'C:\path\to\test.sfs' -CandidateDll 'build/revival/windows/x64/releasedbg/Suit Protocol.dll' -CandidateData dist
 ```
 
-The first pass times loose-file reads with the OS cache in its current state. The next 21 passes start each fit from the same in-memory resource bytes and report median, p95 and maximum milliseconds. Indexed preparation and geometric computation have separate timings. The geometric step runs on the benchmark thread to isolate its cost. The report includes vertex counts, asset sizes and the selected fit. Valid inputs yield `exact`, `geometric` or `no-match` and exit zero. Missing or unreadable resources, inconsistent repeat results and output errors exit nonzero. This mode reports measurements for the supplied asset without applying the synthetic fixture's timing limits.
+```powershell
+./test/game/Run-Follower.ps1
+```
 
-## Coverage boundaries
+```powershell
+./tools/Test-Companion.ps1 -Action Stop -Outcome passed -ResultMessage 'what you saw'
+```
 
-- `ProtocolTests.cpp` exercises protocol transitions, interruptions, delayed
-  evidence, actor ownership, persistence, settings parsing, profile loading,
-  memory-read rejection, and profiler accounting. It also checks the shipped
-  scene graph, attachment cues, lane ordering, and presentation continuity.
-- The Python suites exercise motion math, generated fit freshness, geometric
-  rejection, plugin/archive precedence, cache invalidation, and publication.
-  CLI help checks preserve use without private native authoring dependencies.
-- `HarnessTests.ps1` checks runner leases, failure reporting, cleanup, fresh log
-  observation, save completion, and PowerShell syntax without a game session.
-- `HelmetFitCatalogCheck.cpp` loads generated correction files through the real
-  native catalog. It remains useful at the Python/native format boundary.
-- [Game scenarios](game/README.md) check engine integration and collect visual
-  evidence. Their overlap with core tests covers different execution paths.
+Results and captures go to `build/companion-acceptance`. A pass only covers state, so look at the captures too.
 
-## Audit decisions — 2026-10-23
+| Script | Checks | Start with |
+| --- | --- | --- |
+| `Run-Companion` | Player and follower cycles, interruptions, save/load | No `-Automatic` |
+| `Run-Follower`, `Run-CompanionLifecycle` | Joining, waiting, dismissal, travel | `-Automatic` |
+| `Run-GangsAllHere` | Two followers | `-Automatic -GangsAllHere` |
+| `Run-HeldDialogue` | Holding the helmet through dialogue | `-Automatic` |
+| `Run-Airlock` | Sealing in a real airlock. Run `-Check Prepare` first | `-Automatic -AirlockCandidate` |
+| `Run-ManualExposure` | Manual mode going into vacuum | `-Automatic` |
+| `Run-Performance` | Frame cost in play | `-Automatic` |
+| `first-person/Run-HelmetMotion` | First-person motion and camera switches | `-FirstPersonCandidate`, no `-Automatic` |
+| `Run-Deferrals`, `Run-DoorReversal`, `Run-HelmetVariants`, `Run-HelmetVisibility` | Waiting, doors, helmet models | `tools/Test-Arrival.ps1` |
+| `Run-InstalledHelmetCycles`, `Run-InstalledHelmetExclusions` | Modded helmets | `tools/Test-HelmetFits.ps1` |
 
-- Removed native source-string checks for call names, statement order, fixed
-  addresses, and hot-path implementation details, along with their C++ function
-  parser and its test. They could pass for dead code and fail on harmless edits.
-  Preserved actual memory-read rejection and nested profiler accounting tests.
-- Removed Python-constant scraping from the profile tests and assertions that
-  copied the built-in stow coordinates. Retained shipped example loading and
-  folded partial-field inheritance into the profile parser test.
-- Removed the narrow hair interruption/load test, covered by `TestHairCueBinding`
-  and `TestHairCleanupPaths`. Moved its immediate-load-restoration assertion into
-  the cleanup matrix. Removed the committed-unseal stow test, covered by
-  synchronous callback replay and shipped-scene playback tests.
-- Removed Python's stale attachment-cue test, which assumed schema-1 scenes and
-  the old `node` field. `TestHelmetSceneAttachmentsUseIdentityAndFitCues` owns
-  that contract against the current schema-2 payload.
-- Removed duplicate in-process imports before CLI subprocess checks and a JSON
-  formatting-dependent option-order assertion. Kept settings defaults and
-  value-parsing contracts.
+The other scripts each check one narrow case. `Run-SimplifiedSettings` takes over the keyboard.
 
-Engine shutdown, native ABI, proxy rebinding and rendered appearance require
-the relevant live acceptance checks.
+`Run-CockpitExit`, `Run-CockpitSafeExit` and `Run-CompanionRecovery` no longer work. They call test functions
+that were removed from the plugin.
+
+## Before a release
+
+Play these by hand and watch from the side and behind:
+
+- Cydonia and back with a follower, in third and first person.
+- Toggle, carry and reverse mid-animation.
+- All three **Stowed helmet** options.
+- Dialogue and Photo Mode while holding the helmet.
+- Save and load mid-animation.
+- A bulky helmet, a modded helmet and a female character.

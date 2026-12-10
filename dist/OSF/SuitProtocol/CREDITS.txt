@@ -12,7 +12,6 @@ modification, and conversion to other games with credit. Noncommercial use.
 Lin and Heller helmet contact motions and first-person retargets:
 Bethesda Game Studios, derived from Starfield's MQ101 mining scene.
 Fitted, retargeted, and modified for Starfield gameplay.
-See THIRD_PARTY.md for source provenance.
 
 SOUND CREDIT
 ============
@@ -26,4 +25,3 @@ Helmet removal and hip handling foley (third-person and first-person):
 Bethesda Game Studios, Starfield ITMHelmetPickup02/04, ITMHelmetPutdown02,
 and Lin/Heller equip recordings.
 Short forward-playing excerpts, filtered, faded, and aligned to the motions.
-See THIRD_PARTY.md for source provenance.

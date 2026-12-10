@@ -693,7 +693,7 @@ def check_workspace(manifest: dict[str, Any]) -> int:
     print("-" * 92)
     print(f"Estimated total runtime: {format_tc(cursor)} ({cursor:.1f} s)")
     if missing_clips:
-        print(f"\nMissing raw clips: {missing_clips}. Record them per packaging/nexus/TRAILER_CAPTURE.md.")
+        print(f"\nMissing raw clips: {missing_clips}. See trailer/README.md.")
         return 1
     if not ffmpeg or not ffprobe:
         print("\nAll clips present, but FFmpeg is not installed yet (winget install Gyan.FFmpeg).")

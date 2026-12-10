@@ -34,9 +34,6 @@ try {
     }
     & "$repo\test\game\helmet-studio\Stage-GripEditor.ps1" -Destination "$work\studio" -StudioLibrary (Join-Path $BinaryDir 'HelmetStudioView.dll')
     Stage studio 'Docs\Helmet Studio\Helmet Grips.md' "$repo\docs\HELMET_GRIPS.md"
-    foreach ($doc in 'VANILLA_HELMET_FITS.md', 'vanilla-helmet-carry-review.html', 'MODDED_HELMETS.md') {
-        Stage studio "Docs\Helmet Studio\$doc" "$repo\docs\$doc"
-    }
 
     Stage candidates 'SFSE\Plugins\SuitProtocol\HelmetFits\65-studio-vanilla-candidates.json' "$repo\authoring\helmet-grips\vanilla-carry-candidates.json"
 
