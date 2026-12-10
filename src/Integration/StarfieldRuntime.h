@@ -192,7 +192,7 @@ namespace SuitProtocol
         void StopFirstPersonAudio();
         void EnsureActorAudioChannel(RE::Actor* actor);
         void StopActorAudioChannel(bool rebind, RE::Actor* actor = nullptr);
-        void PlayActorAudio(RE::Actor* actor, const char* spec);
+        void PlayActorAudio(RE::Actor* actor, const char* spec, std::uint64_t detectedNs = 0);
         void BeginFirstPersonFade(bool fadeIn);
         void EndFirstPersonFade(bool retiredWorld = false);
         // A hide value, or nullopt when the read faulted because the engine was rebuilding its cache.

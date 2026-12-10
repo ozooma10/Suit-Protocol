@@ -1316,7 +1316,8 @@ namespace
         CHECK(HasCue(abortToStowed["stages"][1], "suitprotocol.stow.handoff", 18));
         CHECK(abortToStowed["stages"][1]["action"][1]["type"] == "osf.prop.destroy");
         CHECK(abortToStowed["stages"][1]["action"][1]["atFrame"] == 19);
-        CHECK(abortToStowed["stages"][1]["sound"][0]["spec"] == "Sound/OSF/SuitProtocol/helmet_stow_foley.wav");
+        CHECK(HasCue(abortToStowed["stages"][1], "suitprotocol.audio.stow", 0));
+        CHECK(!abortToStowed["stages"][1].contains("sound"));
 
         const auto& unseal = FindScene(
             "suitprotocol.route.helmet.head_to_stowed");
@@ -1370,12 +1371,14 @@ namespace
         CHECK(sealTucked["stages"][0]["action"][0]["atFrame"] == 15);
         CHECK(HasCue(sealTucked["stages"][0], "suitprotocol.stow.suspend", 15));
         CHECK(!HasCue(sealTucked["stages"][0], "suitprotocol.tether.unclip", 21));
-        CHECK(sealTucked["stages"][0]["sound"][0]["spec"] == "Sound/OSF/SuitProtocol/helmet_unstow_foley_tucked.wav");
+        CHECK(HasCue(sealTucked["stages"][0], "suitprotocol.audio.unstow_tucked", 0));
+        CHECK(!sealTucked["stages"][0].contains("sound"));
         const auto& unsealTucked = FindScene(HelmetScenes::UnsealTucked);
         CHECK(unsealTucked["stages"][2]["clips"][0]["mask"] == "rightArm");
         CHECK(HasCue(unsealTucked["stages"][2], "suitprotocol.stow.handoff", 16));
         CHECK(unsealTucked["stages"][2]["action"][1]["atFrame"] == 17);
-        CHECK(unsealTucked["stages"][2]["sound"][0]["spec"] == "Sound/OSF/SuitProtocol/helmet_stow_foley_tucked.wav");
+        CHECK(HasCue(unsealTucked["stages"][2], "suitprotocol.audio.stow_tucked", 0));
+        CHECK(!unsealTucked["stages"][2].contains("sound"));
 
         const auto& equip1p = FindScene(HelmetScenes::Equip1P);
         CHECK(equip1p["roles"] == nlohmann::json::array({
@@ -1826,6 +1829,29 @@ namespace
                     previousCueAt = cueAt;
                 }
 
+                // Hip stow/unstow foley is player-only and cue-driven at F0 so companions do not echo belt clips.
+                const auto clipFile = clip.at("file").get<std::string>();
+                const char* expectedHandlingCue = nullptr;
+                const char* expectedHandlingWav = nullptr;
+                if (clipFile == "OSF/SuitProtocol/Animations/helmet_stow_to_held.af") {
+                    expectedHandlingCue = "suitprotocol.audio.unstow";
+                    expectedHandlingWav = "Sound/OSF/SuitProtocol/helmet_unstow_foley.wav";
+                } else if (clipFile == "OSF/SuitProtocol/Animations/helmet_held_to_stow.af") {
+                    expectedHandlingCue = "suitprotocol.audio.stow";
+                    expectedHandlingWav = "Sound/OSF/SuitProtocol/helmet_stow_foley.wav";
+                } else if (clipFile == "OSF/SuitProtocol/Animations/helmet_stow_to_held_tucked.af") {
+                    expectedHandlingCue = "suitprotocol.audio.unstow_tucked";
+                    expectedHandlingWav = "Sound/OSF/SuitProtocol/helmet_unstow_foley_tucked.wav";
+                } else if (clipFile == "OSF/SuitProtocol/Animations/helmet_held_to_stow_tucked.af") {
+                    expectedHandlingCue = "suitprotocol.audio.stow_tucked";
+                    expectedHandlingWav = "Sound/OSF/SuitProtocol/helmet_stow_foley_tucked.wav";
+                }
+                if (expectedHandlingCue) {
+                    CHECK(sounds.empty());
+                    CHECK(HasCue(stage, expectedHandlingCue, 0));
+                    CHECK(std::filesystem::is_regular_file(root / "dist" / expectedHandlingWav));
+                }
+
                 for (const auto& sound : sounds) {
                     CHECK(sound.at("atFrame").is_number_integer());
                     CHECK(sound.at("atFrame").get<int>() >= 0 && sound.at("atFrame").get<int>() < frameCount);
@@ -1835,33 +1861,21 @@ namespace
                     const bool heller = spec == "event:QSTMQ10106HellerPutOnHelmetOneshot";
                     const bool seal = lin || heller;
                     const bool unseal = spec == "Sound/OSF/SuitProtocol/helmet_unequip_foley.wav";
-                    const bool unstow = spec == "Sound/OSF/SuitProtocol/helmet_unstow_foley.wav";
-                    const bool stow = spec == "Sound/OSF/SuitProtocol/helmet_stow_foley.wav";
-                    const bool unstowTucked = spec == "Sound/OSF/SuitProtocol/helmet_unstow_foley_tucked.wav";
-                    const bool stowTucked = spec == "Sound/OSF/SuitProtocol/helmet_stow_foley_tucked.wav";
-                    CHECK(seal || unseal || unstow || stow || unstowTucked || stowTucked);
+                    CHECK(seal || unseal);
                     sealSoundCount += seal ? 1 : 0;
                     linSoundCount += lin ? 1 : 0;
                     hellerSoundCount += heller ? 1 : 0;
                     unsealSoundCount += unseal ? 1 : 0;
                     CHECK(sound.at("emitter") == "role");
                     if (!seal) CHECK(std::filesystem::is_regular_file(root / "dist" / spec));
-                    if (unstow || stow || unstowTucked || stowTucked) {
-                        CHECK(clip.at("file") == (unstow ? "OSF/SuitProtocol/Animations/helmet_stow_to_held.af"
-                            : stow ? "OSF/SuitProtocol/Animations/helmet_held_to_stow.af"
-                            : unstowTucked ? "OSF/SuitProtocol/Animations/helmet_stow_to_held_tucked.af"
-                            : "OSF/SuitProtocol/Animations/helmet_held_to_stow_tucked.af"));
-                        CHECK(sound.at("atFrame") == 0);
-                        continue; // The WAV's internal contact follows the hip handoff cue.
-                    }
                     if (seal) {
-                        CHECK(clip.at("file") == (lin ?
+                        CHECK(clipFile == (lin ?
                             "OSF/SuitProtocol/Animations/helmet_held_to_head.af" :
                             "OSF/SuitProtocol/Animations/helmet_held_to_head_heller.af"));
                         // Seated handoff minus the recording's measured contact peak.
                         CHECK(sound.at("atFrame") == (lin ? 71 - 56 : 73 - 35));
                     } else {
-                        CHECK(clip.at("file") == "OSF/SuitProtocol/Animations/helmet_head_to_held.af");
+                        CHECK(clipFile == "OSF/SuitProtocol/Animations/helmet_head_to_held.af");
                         CHECK(sound.at("atFrame") == 0);
                     }
 

@@ -20,20 +20,35 @@ EQUIP_SOUNDS = {
 # The foley file includes the full removal timeline, including leading silence.
 # Start with the animation so its contact/release peaks remain at F55/F63.
 REMOVAL_SOUND = (0, 'Sound/OSF/SuitProtocol/helmet_unequip_foley.wav')
-HANDLING_SOUNDS = {
-    'helmet_stow_to_held.af': 'Sound/OSF/SuitProtocol/helmet_unstow_foley.wav',
-    'helmet_held_to_stow.af': 'Sound/OSF/SuitProtocol/helmet_stow_foley.wav',
+# Hip handling foley (belt carabiner / tucked pickup & stow) is driven by F0 cues
+# in StarfieldRuntime so only the player plays close-mic hip foley, avoiding
+# companion double-unclip/clip echoes through Wwise external-source projection.
+HANDLING_AUDIO_CUES = {
+    'helmet_stow_to_held.af': 'suitprotocol.audio.unstow',
+    'helmet_held_to_stow.af': 'suitprotocol.audio.stow',
 }
 TUCKED_CLIPS = {
     'helmet_stow_to_held.af': (
         FILES + 'helmet_stow_to_held_tucked.af',
-        'Sound/OSF/SuitProtocol/helmet_unstow_foley_tucked.wav',
+        'suitprotocol.audio.unstow_tucked',
     ),
     'helmet_held_to_stow.af': (
         FILES + 'helmet_held_to_stow_tucked.af',
-        'Sound/OSF/SuitProtocol/helmet_stow_foley_tucked.wav',
+        'suitprotocol.audio.stow_tucked',
     ),
 }
+ALL_HANDLING_AUDIO_CUES = frozenset({
+    *HANDLING_AUDIO_CUES.values(),
+    *(cue for _, cue in TUCKED_CLIPS.values()),
+})
+
+
+def set_handling_audio_cue(stage, cue_id):
+    stage.pop('sound', None)
+    cues = [cue for cue in stage.get('cue', []) if cue.get('id') not in ALL_HANDLING_AUDIO_CUES]
+    cues.append({'atFrame': 0, 'id': cue_id})
+    cues.sort(key=lambda cue: cue['atFrame'])
+    stage['cue'] = cues
 
 
 def equip_sound(stage, family):
@@ -55,9 +70,8 @@ def build(document):
     for route in base.values():
         for stage in route['stages']:
             filename = stage['clips'][0]['file'].rsplit('/', 1)[-1]
-            if filename in HANDLING_SOUNDS:
-                stage['sound'] = [{'atFrame': 0, 'spec': HANDLING_SOUNDS[filename],
-                                   'role': 'player', 'emitter': 'role'}]
+            if filename in HANDLING_AUDIO_CUES:
+                set_handling_audio_cue(stage, HANDLING_AUDIO_CUES[filename])
     for name in ('stowed_to_head', 'held_to_head'):
         equip_sound(base[name]['stages'][-1], 'lin')
     for name in ('head_to_stowed', 'head_to_held'):
@@ -117,10 +131,9 @@ def build(document):
             filename = clip['file'].rsplit('/', 1)[-1]
             if filename not in TUCKED_CLIPS:
                 continue
-            new_clip, new_sound = TUCKED_CLIPS[filename]
+            new_clip, new_cue = TUCKED_CLIPS[filename]
             clip['file'] = new_clip
             clip['mask'] = 'rightArm'
-            stage['sound'] = [{'atFrame': 0, 'spec': new_sound, 'role': 'player', 'emitter': 'role'}]
             if filename == 'helmet_stow_to_held.af':
                 for action in stage.get('action', []):
                     if action.get('type') == 'osf.prop.attach':
@@ -128,7 +141,7 @@ def build(document):
                 stage['cue'] = [
                     {**cue, 'atFrame': 15}
                     for cue in stage.get('cue', [])
-                    if cue.get('id') != 'suitprotocol.tether.unclip'
+                    if cue.get('id') not in ('suitprotocol.tether.unclip', *ALL_HANDLING_AUDIO_CUES)
                 ]
             elif filename == 'helmet_held_to_stow.af':
                 for action in stage.get('action', []):
@@ -137,6 +150,7 @@ def build(document):
                 for cue in stage.get('cue', []):
                     if cue.get('id') == 'suitprotocol.stow.handoff':
                         cue['atFrame'] = 16
+            set_handling_audio_cue(stage, new_cue)
         return scene
 
     for source in (

@@ -47,6 +47,8 @@ namespace SuitProtocol
         constexpr char kFirstPersonEquipSound[] = "event:QSTMQ10108LinPutOnHelmetOneshot";
         constexpr char kFirstPersonRemoveSound[] = "Sound/OSF/SuitProtocol/helmet_unequip_foley_1p.wav";
         constexpr char kHellerEquipSound[] = "event:QSTMQ10106HellerPutOnHelmetOneshot";
+        constexpr char kUnstowFoleySound[] = "Sound/OSF/SuitProtocol/helmet_unstow_foley.wav";
+        constexpr char kUnstowFoleyTuckedSound[] = "Sound/OSF/SuitProtocol/helmet_unstow_foley_tucked.wav";
         constexpr char kStowFoleySound[] = "Sound/OSF/SuitProtocol/helmet_stow_foley.wav";
         constexpr char kStowFoleyTuckedSound[] = "Sound/OSF/SuitProtocol/helmet_stow_foley_tucked.wav";
 
@@ -569,7 +571,7 @@ namespace SuitProtocol
         if (rebind && actor) EnsureActorAudioChannel(actor);
     }
 
-    void StarfieldRuntime::PlayActorAudio(RE::Actor* actor, const char* spec)
+    void StarfieldRuntime::PlayActorAudio(RE::Actor* actor, const char* spec, std::uint64_t detectedNs)
     {
         const auto* engine = EngineAPI();
         if (!engine || !actor || !spec || !*spec) return;
@@ -577,7 +579,8 @@ namespace SuitProtocol
         if (!m_actorAudioChannel) return;
         bool played = false;
         if (engine->PlayRoleAudioChannelAt && engine->AudioClockNs) {
-            played = engine->PlayRoleAudioChannelAt(m_actorAudioChannel, actor, spec, engine->AudioClockNs());
+            const auto timestamp = detectedNs ? detectedNs : engine->AudioClockNs();
+            played = engine->PlayRoleAudioChannelAt(m_actorAudioChannel, actor, spec, timestamp);
         } else if (!m_actor) {
             played = engine->PlayAudioChannel(m_actorAudioChannel, spec);
         }
@@ -834,6 +837,14 @@ namespace SuitProtocol
                 if (m_tetherStrapTrack == TetherStrapTrackMode::PostUnclip) {
                     m_tetherStrapTrack = TetherStrapTrackMode::None;
                 }
+            } else if (!m_activeFirstPersonScene && !m_actor && cue == "suitprotocol.audio.unstow") {
+                PlayActorAudio(actor, kUnstowFoleySound, event.detectedNs);
+            } else if (!m_activeFirstPersonScene && !m_actor && cue == "suitprotocol.audio.stow") {
+                PlayActorAudio(actor, kStowFoleySound, event.detectedNs);
+            } else if (!m_activeFirstPersonScene && !m_actor && cue == "suitprotocol.audio.unstow_tucked") {
+                PlayActorAudio(actor, kUnstowFoleyTuckedSound, event.detectedNs);
+            } else if (!m_activeFirstPersonScene && !m_actor && cue == "suitprotocol.audio.stow_tucked") {
+                PlayActorAudio(actor, kStowFoleyTuckedSound, event.detectedNs);
             } else if (!m_activeFirstPersonScene && cue == "suitprotocol.hold.enter" &&
                        std::exchange(m_thirdPersonRedirectAudio, false)) {
                 // Cut the redirected F42 remove track before its early F114 hip click fires during the 3s hold.
@@ -997,7 +1008,6 @@ namespace SuitProtocol
         const float progress = pb.duration > 0.0F ? std::clamp(pb.time / pb.duration, 0.0F, 1.0F) : 0.0F;
 
         const bool beltClip = UseBeltClipRoutes();
-        const char* stowFoley = beltClip ? kStowFoleySound : kStowFoleyTuckedSound;
         const char* targetNode = nullptr;
         float targetFrame = 0.0F;
         float blendIn = 0.24F;
@@ -1075,7 +1085,7 @@ namespace SuitProtocol
                     const float remSec = (53.0F - targetFrame) / (30.0F * speed);
                     if (remSec >= 1.35F) manualAudio = kFirstPersonEquipSound;
                     else if (remSec >= 0.80F) manualAudio = kHellerEquipSound;
-                    else manualAudio = stowFoley;
+                    else manualAudio = kStowFoleyTuckedSound;
                 }
             } else {
                 const double now = Util::NowSeconds();
@@ -1088,7 +1098,7 @@ namespace SuitProtocol
                     commitVariationChoice = choice;
                     commitVariationNow = now;
                     if (targetFrame > 15.0F) {
-                        manualAudio = targetFrame <= 42.0F ? kHellerEquipSound : stowFoley;
+                        manualAudio = targetFrame <= 42.0F ? kHellerEquipSound : (m_actor ? nullptr : kStowFoleyTuckedSound);
                     }
                 } else {
                     const HelmetEquip choice = m_variation.ChooseEquip(ActorFormID(), now);

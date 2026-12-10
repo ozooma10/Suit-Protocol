@@ -56,6 +56,10 @@
       ],
       "cue": [
         {
+          "atFrame": 0,
+          "id": "suitprotocol.audio.unstow"
+        },
+        {
           "atFrame": 11,
           "id": "suitprotocol.helmet.apply_appearance"
         },
@@ -66,14 +70,6 @@
         {
           "atFrame": 21,
           "id": "suitprotocol.tether.unclip"
-        }
-      ],
-      "sound": [
-        {
-          "atFrame": 0,
-          "spec": "Sound/OSF/SuitProtocol/helmet_unstow_foley.wav",
-          "role": "player",
-          "emitter": "role"
         }
       ],
       "edges": [
@@ -358,16 +354,12 @@
           "id": "suitprotocol.hold.exit"
         },
         {
+          "atFrame": 0,
+          "id": "suitprotocol.audio.stow"
+        },
+        {
           "atFrame": 18,
           "id": "suitprotocol.stow.handoff"
-        }
-      ],
-      "sound": [
-        {
-          "atFrame": 0,
-          "spec": "Sound/OSF/SuitProtocol/helmet_stow_foley.wav",
-          "role": "player",
-          "emitter": "role"
         }
       ]
     },
@@ -520,16 +512,12 @@
           "id": "suitprotocol.hold.exit"
         },
         {
+          "atFrame": 0,
+          "id": "suitprotocol.audio.stow"
+        },
+        {
           "atFrame": 18,
           "id": "suitprotocol.stow.handoff"
-        }
-      ],
-      "sound": [
-        {
-          "atFrame": 0,
-          "spec": "Sound/OSF/SuitProtocol/helmet_stow_foley.wav",
-          "role": "player",
-          "emitter": "role"
         }
       ]
     },
@@ -623,16 +611,12 @@
           "id": "suitprotocol.hold.exit"
         },
         {
+          "atFrame": 0,
+          "id": "suitprotocol.audio.stow"
+        },
+        {
           "atFrame": 18,
           "id": "suitprotocol.stow.handoff"
-        }
-      ],
-      "sound": [
-        {
-          "atFrame": 0,
-          "spec": "Sound/OSF/SuitProtocol/helmet_stow_foley.wav",
-          "role": "player",
-          "emitter": "role"
         }
       ]
     },
@@ -662,6 +646,10 @@
       ],
       "cue": [
         {
+          "atFrame": 0,
+          "id": "suitprotocol.audio.unstow"
+        },
+        {
           "atFrame": 11,
           "id": "suitprotocol.helmet.apply_appearance"
         },
@@ -672,14 +660,6 @@
         {
           "atFrame": 21,
           "id": "suitprotocol.tether.unclip"
-        }
-      ],
-      "sound": [
-        {
-          "atFrame": 0,
-          "spec": "Sound/OSF/SuitProtocol/helmet_unstow_foley.wav",
-          "role": "player",
-          "emitter": "role"
         }
       ],
       "edges": [
@@ -773,16 +753,12 @@
           "id": "suitprotocol.hold.exit"
         },
         {
+          "atFrame": 0,
+          "id": "suitprotocol.audio.stow"
+        },
+        {
           "atFrame": 18,
           "id": "suitprotocol.stow.handoff"
-        }
-      ],
-      "sound": [
-        {
-          "atFrame": 0,
-          "spec": "Sound/OSF/SuitProtocol/helmet_stow_foley.wav",
-          "role": "player",
-          "emitter": "role"
         }
       ]
     },
@@ -811,6 +787,10 @@
       ],
       "cue": [
         {
+          "atFrame": 0,
+          "id": "suitprotocol.audio.unstow"
+        },
+        {
           "atFrame": 11,
           "id": "suitprotocol.helmet.apply_appearance"
         },
@@ -821,14 +801,6 @@
         {
           "atFrame": 21,
           "id": "suitprotocol.tether.unclip"
-        }
-      ],
-      "sound": [
-        {
-          "atFrame": 0,
-          "spec": "Sound/OSF/SuitProtocol/helmet_unstow_foley.wav",
-          "role": "player",
-          "emitter": "role"
         }
       ],
       "edges": [
@@ -1113,16 +1085,12 @@
           "id": "suitprotocol.hold.exit"
         },
         {
+          "atFrame": 0,
+          "id": "suitprotocol.audio.stow"
+        },
+        {
           "atFrame": 18,
           "id": "suitprotocol.stow.handoff"
-        }
-      ],
-      "sound": [
-        {
-          "atFrame": 0,
-          "spec": "Sound/OSF/SuitProtocol/helmet_stow_foley.wav",
-          "role": "player",
-          "emitter": "role"
         }
       ]
     },
@@ -1275,16 +1243,12 @@
           "id": "suitprotocol.hold.exit"
         },
         {
+          "atFrame": 0,
+          "id": "suitprotocol.audio.stow"
+        },
+        {
           "atFrame": 18,
           "id": "suitprotocol.stow.handoff"
-        }
-      ],
-      "sound": [
-        {
-          "atFrame": 0,
-          "spec": "Sound/OSF/SuitProtocol/helmet_stow_foley.wav",
-          "role": "player",
-          "emitter": "role"
         }
       ]
     },
@@ -1313,20 +1277,16 @@
       ],
       "cue": [
         {
+          "atFrame": 0,
+          "id": "suitprotocol.audio.unstow_tucked"
+        },
+        {
           "atFrame": 15,
           "id": "suitprotocol.helmet.apply_appearance"
         },
         {
           "atFrame": 15,
           "id": "suitprotocol.stow.suspend"
-        }
-      ],
-      "sound": [
-        {
-          "atFrame": 0,
-          "spec": "Sound/OSF/SuitProtocol/helmet_unstow_foley_tucked.wav",
-          "role": "player",
-          "emitter": "role"
         }
       ],
       "edges": [
@@ -1542,16 +1502,12 @@
           "id": "suitprotocol.hold.exit"
         },
         {
+          "atFrame": 0,
+          "id": "suitprotocol.audio.stow_tucked"
+        },
+        {
           "atFrame": 16,
           "id": "suitprotocol.stow.handoff"
-        }
-      ],
-      "sound": [
-        {
-          "atFrame": 0,
-          "spec": "Sound/OSF/SuitProtocol/helmet_stow_foley_tucked.wav",
-          "role": "player",
-          "emitter": "role"
         }
       ]
     },
@@ -1704,16 +1660,12 @@
           "id": "suitprotocol.hold.exit"
         },
         {
+          "atFrame": 0,
+          "id": "suitprotocol.audio.stow_tucked"
+        },
+        {
           "atFrame": 16,
           "id": "suitprotocol.stow.handoff"
-        }
-      ],
-      "sound": [
-        {
-          "atFrame": 0,
-          "spec": "Sound/OSF/SuitProtocol/helmet_stow_foley_tucked.wav",
-          "role": "player",
-          "emitter": "role"
         }
       ]
     },
@@ -1807,16 +1759,12 @@
           "id": "suitprotocol.hold.exit"
         },
         {
+          "atFrame": 0,
+          "id": "suitprotocol.audio.stow_tucked"
+        },
+        {
           "atFrame": 16,
           "id": "suitprotocol.stow.handoff"
-        }
-      ],
-      "sound": [
-        {
-          "atFrame": 0,
-          "spec": "Sound/OSF/SuitProtocol/helmet_stow_foley_tucked.wav",
-          "role": "player",
-          "emitter": "role"
         }
       ]
     },
@@ -1846,20 +1794,16 @@
       ],
       "cue": [
         {
+          "atFrame": 0,
+          "id": "suitprotocol.audio.unstow_tucked"
+        },
+        {
           "atFrame": 15,
           "id": "suitprotocol.helmet.apply_appearance"
         },
         {
           "atFrame": 15,
           "id": "suitprotocol.stow.suspend"
-        }
-      ],
-      "sound": [
-        {
-          "atFrame": 0,
-          "spec": "Sound/OSF/SuitProtocol/helmet_unstow_foley_tucked.wav",
-          "role": "player",
-          "emitter": "role"
         }
       ],
       "edges": [
@@ -1953,16 +1897,12 @@
           "id": "suitprotocol.hold.exit"
         },
         {
+          "atFrame": 0,
+          "id": "suitprotocol.audio.stow_tucked"
+        },
+        {
           "atFrame": 16,
           "id": "suitprotocol.stow.handoff"
-        }
-      ],
-      "sound": [
-        {
-          "atFrame": 0,
-          "spec": "Sound/OSF/SuitProtocol/helmet_stow_foley_tucked.wav",
-          "role": "player",
-          "emitter": "role"
         }
       ]
     },
@@ -1991,20 +1931,16 @@
       ],
       "cue": [
         {
+          "atFrame": 0,
+          "id": "suitprotocol.audio.unstow_tucked"
+        },
+        {
           "atFrame": 15,
           "id": "suitprotocol.helmet.apply_appearance"
         },
         {
           "atFrame": 15,
           "id": "suitprotocol.stow.suspend"
-        }
-      ],
-      "sound": [
-        {
-          "atFrame": 0,
-          "spec": "Sound/OSF/SuitProtocol/helmet_unstow_foley_tucked.wav",
-          "role": "player",
-          "emitter": "role"
         }
       ],
       "edges": [

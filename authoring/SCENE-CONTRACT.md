@@ -30,11 +30,11 @@ input/camera and use in-place playback at 1.0x speed.
 | head_to_held F0 | Start full-timeline foley; hand contact at F55, release at F63 |
 | head_to_held F63 | Attach hand prop, hide worn helmet, commit unsealed |
 | hold F0 | Attach/reuse prop; hold.enter marks direct-to-head reversal window |
-| held_to_stow F0 | Start stow foley; internal carabiner latch peak at F18 |
+| held_to_stow F0 | `suitprotocol.audio.stow` (player-only) starts stow foley; internal carabiner latch peak at F18 |
 | held_to_stow F0 | hold.exit closes that reversal window |
 | held_to_stow F18 | stow.handoff captures live 2-link pose + angular velocity and launches C1 gravity catch |
 | held_to_stow F19 | Destroy hand prop after moving 1-frame overlap |
-| stow_to_held F0 | Start pickup foley; soft grab tick at F11, carabiner unclip peak at F21 |
+| stow_to_held F0 | `suitprotocol.audio.unstow` (player-only) starts pickup foley; soft grab tick at F11, carabiner unclip peak at F21 |
 | stow_to_held F11 | Attach hand prop, stow.suspend hides hip clone while carabiner tracks helmet pull |
 | stow_to_held F21 | tether.unclip detaches strap in motion and launches empty carabiner spring-back |
 | held_to_head F0-12 | Hold Lin's first pose while OSF blends from the live pickup/held pose |
