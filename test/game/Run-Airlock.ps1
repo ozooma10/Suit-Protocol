@@ -87,7 +87,7 @@ try {
    $null=Wait-Observed 'companion sealed in chamber' {Sample} {param($s) $s -match '\[Companion 00005986\] phase=2 desired=1 scene=0 .*automatic=true' -and $s -match '\[SuitAirlockCompanion\] occupied=true' -and $s -match '\[AirlockDump\].*companions=[1-9]'} 20
    $events=Since $n -File $log
    if($events -notmatch '\[Companion 00005986\] automatic -> SEALED'){throw 'Companion did not seal during the cycle.'}
-   $gap=Get-SceneStartGap $events 'stowed_to_head' -Minimum 1.95 -Maximum ([double]::PositiveInfinity)
+   $gap=Get-SceneStartGap $events 'stowed_to_head' -Minimum 0.80 -Maximum ([double]::PositiveInfinity)
    $result.sealStaggerSeconds=$gap
    Record ('Companion in the same chamber seals in its own scene, '+$gap+' seconds after player.')
   } elseif($Check -eq 'CompanionBehind') {

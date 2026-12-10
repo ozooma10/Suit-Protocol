@@ -503,6 +503,8 @@ namespace SuitProtocol
 
     void RuntimeService::Handle(const Request& value, const CommandContext&)
     {
+        m_runtime->InvalidateEquipmentObservation();
+        if (m_runtime->HelmetPresentationExcluded()) return;
         if (value.kind == RequestKind::Manual) {
             if (!IsSealed(value.target)) m_runtime->RefreshHelmetPresentation();
             if (!IsSealed(value.target) && !m_runtime->CanHideHelmet()) {

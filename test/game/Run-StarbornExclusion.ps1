@@ -24,10 +24,11 @@ try {
                 'cgf "SuitProtocolNative.RequestState" true 1 true')
             $state = Get-Dump
             $equipment = Read-StarbornEquipment $form
+            $expectedVisual = if ($preference -eq 0) { 'SEALED' } else { 'UNSEALED' }
             if ($equipment -notmatch 'diagnostic: proxy=absent location=detached desiredVisible=false' -or
+                $equipment -notmatch ("\[Presentation 00000014\] visual=$expectedVisual .*ownership=0x0\b") -or
                 $state -notmatch 'override=NONE active=false helmetHold=false' -or
-                $state -notmatch '\[ProtocolDump\] pending=NONE' -or
-                $state -notmatch "vanillaHidePreferenceAV=$preference\.000 .*forceHide=false") {
+                $state -notmatch '\[ProtocolDump\] pending=NONE') {
                 throw "Suit Protocol took control of $form with vanilla hide preference $preference."
             }
         }
