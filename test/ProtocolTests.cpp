@@ -14,6 +14,7 @@
 #include "Core/GripMotion.h"
 #include "Core/HapticPatterns.h"
 #include "Core/HelmetAudio.h"
+#include "Core/ProceduralPoseJuice.h"
 #include "Core/HelmetProfiles.h"
 #include "Core/HelmetModelFits.h"
 #include "Core/HelmetFitCatalog.h"
@@ -6540,6 +6541,424 @@ namespace
             CHECK(!Grip::Detail::MeshHasSkinWeights(meshBytes));
         }
         CHECK(geometryCount == 2);
+    }
+
+    TEST(ProceduralPoseJuiceMassProfileScalingAndFallback)
+    {
+        using namespace SuitProtocol::Juice;
+
+        // Exact weight anchors: 1.5 kg (ultra-light) -> 3.5 kg (standard) -> 6.5+ kg (heavy).
+        const auto ultraLight = ComputeHelmetMassProfile(1.5F);
+        CHECK(ultraLight.fromWeight);
+        CHECK(std::abs(ultraLight.massFactor - 0.0F) < 1e-5F);
+        CHECK(std::abs(ultraLight.tempoMultiplier - 1.06F) < 1e-5F);
+
+        const auto standard = ComputeHelmetMassProfile(3.5F);
+        CHECK(standard.fromWeight);
+        CHECK(std::abs(standard.massFactor - 0.5F) < 1e-5F);
+        CHECK(std::abs(standard.tempoMultiplier - 1.00F) < 1e-5F);
+
+        const auto heavy = ComputeHelmetMassProfile(6.5F);
+        CHECK(heavy.fromWeight);
+        CHECK(std::abs(heavy.massFactor - 1.0F) < 1e-5F);
+        CHECK(std::abs(heavy.tempoMultiplier - 0.90F) < 1e-5F);
+
+        // Extreme weight clamping & monotonicity.
+        const auto feather = ComputeHelmetMassProfile(0.2F);
+        const auto juggernaut = ComputeHelmetMassProfile(14.0F);
+        CHECK(feather.massFactor == 0.0F && std::abs(feather.tempoMultiplier - 1.06F) < 1e-5F);
+        CHECK(juggernaut.massFactor == 1.0F && std::abs(juggernaut.tempoMultiplier - 0.90F) < 1e-5F);
+        float prevMass = -1.0F;
+        float prevTempo = 2.0F;
+        for (float w = 0.5F; w <= 10.0F; w += 0.5F) {
+            const auto p = ComputeHelmetMassProfile(w);
+            CHECK(p.massFactor >= prevMass - 1e-6F);
+            CHECK(p.tempoMultiplier <= prevTempo + 1e-6F);
+            CHECK(p.tempoMultiplier >= 0.90F - 1e-6F && p.tempoMultiplier <= 1.06F + 1e-6F);
+            prevMass = p.massFactor;
+            prevTempo = p.tempoMultiplier;
+        }
+        CHECK(heavy.wristDroopGain > standard.wristDroopGain && standard.wristDroopGain > ultraLight.wristDroopGain);
+        CHECK(heavy.counterBalanceGain > standard.counterBalanceGain && standard.counterBalanceGain > ultraLight.counterBalanceGain);
+
+        // Fallback to HelmetProfile bounding volume when weight is zero, negative, NaN, or absurd.
+        Grip::HelmetProfile compact{};
+        compact.halfWidthX = 0.095; compact.halfDepthY = 0.125; compact.halfHeightZ = 0.115;
+        Grip::HelmetProfile bulky{};
+        bulky.halfWidthX = 0.160; bulky.halfDepthY = 0.195; bulky.halfHeightZ = 0.175;
+        Grip::HelmetProfile brimHat{};
+        brimHat.halfWidthX = 0.220; brimHat.halfDepthY = 0.220; brimHat.halfHeightZ = 0.100; brimHat.hasWideBrim = true;
+
+        const auto fbCompact = ComputeHelmetMassProfile(0.0F, &compact);
+        const auto fbBulky = ComputeHelmetMassProfile(-2.0F, &bulky);
+        const auto fbBrim = ComputeHelmetMassProfile(std::numeric_limits<float>::quiet_NaN(), &brimHat);
+        const auto fbNone = ComputeHelmetMassProfile(999.0F, nullptr);
+        CHECK(!fbCompact.fromWeight && !fbBulky.fromWeight && !fbBrim.fromWeight && !fbNone.fromWeight);
+        CHECK(fbBulky.massFactor > fbCompact.massFactor + 0.35F);
+        CHECK(fbBulky.tempoMultiplier < fbCompact.tempoMultiplier);
+        CHECK(fbBrim.massFactor < 0.20F);
+        CHECK(std::abs(fbNone.massFactor - 0.5F) < 1e-5F && std::abs(fbNone.tempoMultiplier - 1.0F) < 1e-5F);
+
+        // Speed composition preserves pause (0.0) and clamps safely.
+        CHECK(ComposeMassScaledSpeed(0.0F, 1.06F) == 0.0F);
+        CHECK(ComposeMassScaledSpeed(-1.0F, 0.90F) == 0.0F);
+        CHECK(ComposeMassScaledSpeed(std::numeric_limits<float>::quiet_NaN(), 1.0F) == 0.0F);
+        CHECK(std::abs(ComposeMassScaledSpeed(1.0F, 0.90F) - 0.90F) < 1e-5F);
+        CHECK(std::abs(ComposeMassScaledSpeed(1.25F, 1.06F) - 1.325F) < 1e-5F);
+        CHECK(ComposeMassScaledSpeed(2.0F, 1.06F) <= 1.40F + 1e-5F);
+        CHECK(ComposeMassScaledSpeed(0.5F, 0.90F) >= 0.85F - 1e-5F);
+    }
+
+    TEST(ProceduralPoseJuiceSequentialFingerRoll)
+    {
+        using namespace SuitProtocol::Juice;
+
+        // Grab/acquire monotonicity and Thumb > Index > Middle > Ring > Pinky ordering.
+        for (std::size_t d = 0; d < kDigitCount; ++d) {
+            CHECK(FingerRollAcquireWeight(28.0, 28.0, 40.0, d) == 0.0);
+            CHECK(FingerRollAcquireWeight(27.0, 28.0, 40.0, d) == 0.0);
+            CHECK(FingerRollAcquireWeight(40.0, 28.0, 40.0, d) == 1.0);
+            CHECK(FingerRollAcquireWeight(45.0, 28.0, 40.0, d) == 1.0);
+            double prev = -1.0;
+            for (double f = 28.0; f <= 40.0; f += 0.25) {
+                const double w = FingerRollAcquireWeight(f, 28.0, 40.0, d);
+                CHECK(std::isfinite(w) && w >= prev - 1e-12 && w >= 0.0 && w <= 1.0);
+                prev = w;
+            }
+        }
+        // Mid-acquire frame: strict sequential stagger ordering.
+        const double acqMid = 34.0;
+        for (std::size_t d = 0; d + 1 < kDigitCount; ++d) {
+            CHECK(FingerRollAcquireWeight(acqMid, 28.0, 40.0, d) >
+                  FingerRollAcquireWeight(acqMid, 28.0, 40.0, d + 1));
+        }
+
+        // Release monotonicity and Pinky < Ring < Middle < Index < Thumb ordering (pinky opens first).
+        for (std::size_t d = 0; d < kDigitCount; ++d) {
+            CHECK(FingerRollReleaseWeight(74.0, 74.0, 82.0, d) == 1.0);
+            CHECK(FingerRollReleaseWeight(70.0, 74.0, 82.0, d) == 1.0);
+            CHECK(FingerRollReleaseWeight(82.0, 74.0, 82.0, d) == 0.0);
+            CHECK(FingerRollReleaseWeight(85.0, 74.0, 82.0, d) == 0.0);
+            double prev = 2.0;
+            for (double f = 74.0; f <= 82.0; f += 0.25) {
+                const double w = FingerRollReleaseWeight(f, 74.0, 82.0, d);
+                CHECK(std::isfinite(w) && w <= prev + 1e-12 && w >= 0.0 && w <= 1.0);
+                prev = w;
+            }
+        }
+        const double relMid = 78.0;
+        for (std::size_t d = 0; d + 1 < kDigitCount; ++d) {
+            CHECK(FingerRollReleaseWeight(relMid, 74.0, 82.0, d) >
+                  FingerRollReleaseWeight(relMid, 74.0, 82.0, d + 1));
+        }
+
+        // Peak-contact hold plateau stays exact 1.0 for every digit, and short 4-frame 1P acquire stays bounded.
+        for (std::size_t d = 0; d < kDigitCount; ++d) {
+            for (double f = 40.0; f <= 74.0; f += 2.0) {
+                CHECK(FingerRollHoldEnvelope(f, 28.0, 40.0, 74.0, 82.0, d) == 1.0);
+            }
+            CHECK(FingerRollAcquireWeight(59.0, 59.0, 63.0, d) == 0.0);
+            CHECK(FingerRollAcquireWeight(63.0, 59.0, 63.0, d) == 1.0);
+        }
+        CHECK(FingerRollAcquireWeight(61.0, 59.0, 63.0, 0) > FingerRollAcquireWeight(61.0, 59.0, 63.0, 4));
+
+        // Verify live grip-library.json EquipFrame carries staggered fingerWeights and exact 1.0 peak contact.
+        const auto libPath = FindProjectRoot() / "dist/SFSE/Plugins/SuitProtocol/grip-library.json";
+        if (std::filesystem::is_regular_file(libPath)) {
+            std::ifstream in(libPath);
+            const auto libJson = nlohmann::json::parse(in);
+            const auto motion = Grip::Prepare(libJson, "constellation-v1", {}, false);
+            const auto& lin = motion->equip[static_cast<std::size_t>(Grip::EquipClip::Lin)];
+            CHECK(lin.size() > 82);
+            for (std::size_t d = 0; d < kDigitCount; ++d) {
+                CHECK(lin[50].fingerWeights[d] == 1.0);
+                CHECK(lin[28].fingerWeights[d] == 0.0);
+                CHECK(lin[82].fingerWeights[d] == 0.0);
+            }
+            for (std::size_t d = 0; d + 1 < kDigitCount; ++d) {
+                CHECK(lin[34].fingerWeights[d] > lin[34].fingerWeights[d + 1]);
+                CHECK(lin[78].fingerWeights[d] > lin[78].fingerWeights[d + 1]);
+            }
+        }
+    }
+
+    TEST(ProceduralPoseJuiceGlanceNodChinTuckAndOrthonormality)
+    {
+        using namespace SuitProtocol::Juice;
+
+        auto makeIdentity = []() -> std::array<float, 16> {
+            return { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0.05F, -0.02F, 0.14F, 1 };
+        };
+        auto checkOrthonormal = [](const std::array<float, 16>& m) {
+            for (int i = 0; i < 16; ++i) CHECK(std::isfinite(m[i]));
+            for (int c = 0; c < 3; ++c) {
+                const float n = m[c * 4] * m[c * 4] + m[c * 4 + 1] * m[c * 4 + 1] + m[c * 4 + 2] * m[c * 4 + 2];
+                CHECK(std::abs(n - 1.0F) < 1e-4F);
+            }
+            const float d01 = m[0] * m[4] + m[1] * m[5] + m[2] * m[6];
+            const float d02 = m[0] * m[8] + m[1] * m[9] + m[2] * m[10];
+            const float d12 = m[4] * m[8] + m[5] * m[9] + m[6] * m[10];
+            CHECK(std::abs(d01) < 1e-4F && std::abs(d02) < 1e-4F && std::abs(d12) < 1e-4F);
+        };
+
+        // 1. Pre-stow hip glance: exact 0 outside window, ~8-11 deg total at peak.
+        const auto gBefore = EvaluateHipGlance(5.0F, 5.0F, 12.5F, 20.5F);
+        const auto gAfter = EvaluateHipGlance(20.5F, 5.0F, 12.5F, 20.5F);
+        const auto gPeak = EvaluateHipGlance(12.5F, 5.0F, 12.5F, 20.5F);
+        CHECK(gBefore.neckYawRightDeg == 0.0F && gBefore.headPitchDownDeg == 0.0F);
+        CHECK(gAfter.neckYawRightDeg == 0.0F && gAfter.headPitchDownDeg == 0.0F);
+        const float totalYaw = gPeak.neckYawRightDeg + gPeak.headYawRightDeg;
+        const float totalPitch = gPeak.neckPitchDownDeg + gPeak.headPitchDownDeg;
+        CHECK(totalYaw >= 8.0F && totalYaw <= 11.0F);
+        CHECK(totalPitch >= 8.0F && totalPitch <= 11.0F);
+
+        // 2. Post-seal comfort nod: exact 0 at seatSettled and after settle, subtle chin-tuck in between.
+        const auto nodStart = EvaluatePostSealComfortNod(74.0F, 74.0F, 0.5F);
+        const auto nodPeakLight = EvaluatePostSealComfortNod(78.2F, 74.0F, 0.0F);
+        const auto nodPeakHeavy = EvaluatePostSealComfortNod(78.2F, 74.0F, 1.0F);
+        const auto nodEnd = EvaluatePostSealComfortNod(86.0F, 74.0F, 0.5F);
+        CHECK(nodStart.headPitchDownDeg == 0.0F && nodStart.neckPitchDownDeg == 0.0F);
+        CHECK(nodEnd.headPitchDownDeg == 0.0F && nodEnd.neckPitchDownDeg == 0.0F);
+        const float lightNod = nodPeakLight.neckPitchDownDeg + nodPeakLight.headPitchDownDeg;
+        const float heavyNod = nodPeakHeavy.neckPitchDownDeg + nodPeakHeavy.headPitchDownDeg;
+        CHECK(lightNod >= 2.0F && lightNod <= 3.5F);
+        CHECK(heavyNod > lightNod && heavyNod <= 4.5F);
+        CHECK(nodPeakHeavy.headYawRightDeg == 0.0F && nodPeakHeavy.neckYawRightDeg == 0.0F);
+
+        // 3. Bulky-shell dynamic chin-tuck: 0 for Constellation, proportional 0..6 deg for bulky domes.
+        Grip::HelmetProfile constellation{};
+        constellation.halfWidthX = 0.1220; constellation.halfDepthY = 0.1567; constellation.halfHeightZ = 0.1413;
+        CHECK(ComputeBulkyChinTuckMaxDeg(&constellation) == 0.0F);
+        CHECK(ComputeBulkyChinTuckMaxDeg(nullptr) == 0.0F);
+
+        Grip::HelmetProfile medBulk = constellation;
+        medBulk.halfDepthY = 0.172; medBulk.halfHeightZ = 0.155;
+        const float medDeg = ComputeBulkyChinTuckMaxDeg(&medBulk);
+        CHECK(medDeg > 1.0F && medDeg < 5.5F);
+
+        Grip::HelmetProfile giantDome = constellation;
+        giantDome.halfWidthX = 0.200; giantDome.halfDepthY = 0.220; giantDome.halfHeightZ = 0.210;
+        const float maxDeg = ComputeBulkyChinTuckMaxDeg(&giantDome);
+        CHECK(std::abs(maxDeg - 6.0F) < 1e-4F);
+
+        const auto ctBefore = EvaluateBulkyChinTuck(44.0F, 44.0F, 68.0F, maxDeg);
+        const auto ctMid = EvaluateBulkyChinTuck(56.0F, 44.0F, 68.0F, maxDeg);
+        const auto ctAfter = EvaluateBulkyChinTuck(68.0F, 44.0F, 68.0F, maxDeg);
+        CHECK(ctBefore.headPitchDownDeg == 0.0F && ctAfter.headPitchDownDeg == 0.0F);
+        CHECK(std::abs((ctMid.neckPitchDownDeg + ctMid.headPitchDownDeg) - 6.0F) < 1e-3F);
+
+        // 4. Matrix application preserves orthonormality, translation, and verified direction signs.
+        auto neck = makeIdentity();
+        auto head = makeIdentity();
+        ApplyHeadNeckAdditive(neck.data(), head.data(), gPeak);
+        checkOrthonormal(neck);
+        checkOrthonormal(head);
+        CHECK(head[12] == 0.05F && head[13] == -0.02F && head[14] == 0.14F);
+        // Verify C_Head face direction (local +Y = actor +Y fwd) tilted toward actor +X (local -Z) and -Z (local -X)!
+        // Column 1 of `head` is the rotated local +Y vector:
+        CHECK(head[4] < -0.05F); // tilted toward local -X = actor -Z (DOWN)
+        CHECK(head[6] < -0.05F); // tilted toward local -Z = actor +X (RIGHT)
+
+        auto spine = makeIdentity();
+        auto rClav = makeIdentity();
+        const auto heavyMass = ComputeHelmetMassProfile(7.0F);
+        const auto bal = EvaluateUpperBodyMassBalance(1.0F, 1.0F, 1.0F, heavyMass, false);
+        CHECK(bal.spineLeanLeftDeg > 1.2F && bal.spineLeanLeftDeg <= 2.2F);
+        CHECK(bal.clavicleDroopDeg > 1.8F && bal.clavicleDroopDeg <= 3.0F);
+        CHECK(bal.wristCatchDroopDeg > 2.0F && bal.wristCatchDroopDeg <= 3.5F);
+        ApplySpineClavicleBalance(spine.data(), rClav.data(), bal.spineLeanLeftDeg, bal.spineLeanBackDeg, bal.clavicleDroopDeg);
+        checkOrthonormal(spine);
+        checkOrthonormal(rClav);
+        // R_Clavicle extends along local +X (actor +X); shoulder droop rotates column 0 toward local -Z (actor -Z = DOWN)!
+        CHECK(rClav[2] < -0.02F);
+
+        // NaN inputs must never corrupt joint matrices.
+        auto untouched = makeIdentity();
+        ApplyHeadNeckAdditive(untouched.data(), nullptr,
+            { std::numeric_limits<float>::quiet_NaN(), std::numeric_limits<float>::infinity(), 0.0F, 0.0F });
+        CHECK(untouched == makeIdentity());
+    }
+
+    TEST(ProceduralPoseJuiceCarryInertiaAndLivingHoldIdle)
+    {
+        using namespace SuitProtocol::Juice;
+
+        // 1. Kinematics tracker: smooth speed/yaw, wrap-around, teleport guard, and photo-mode freeze.
+        ActorKinematicsTracker tracker{};
+        ActorKinematicsSnapshot snap{};
+        for (int i = 0; i < 60; ++i) {
+            const float x = static_cast<float>(i) * (3.0F / 60.0F); // 3.0 m/s
+            const float yaw = 3.10F + static_cast<float>(i) * (0.5F / 60.0F); // crosses +pi wrap
+            snap = tracker.Step(1.0F / 60.0F, { x, 0.0F, 0.0F }, yaw, false);
+        }
+        CHECK(snap.valid);
+        CHECK(snap.horizontalSpeedMps > 2.5F && snap.horizontalSpeedMps < 3.2F);
+        CHECK(snap.yawRateRadPerSec > 0.35F && snap.yawRateRadPerSec < 0.65F);
+        CHECK(snap.monotonicSeconds > 0.90F);
+
+        // Frozen (Photo Mode / pause) holds monotonicSeconds constant and zeroes locomotion rates.
+        const float frozenClock = snap.monotonicSeconds;
+        const auto frozenSnap = tracker.Step(1.0F / 60.0F, { 4.0F, 0.0F, 0.0F }, 0.0F, true);
+        CHECK(frozenSnap.monotonicSeconds == frozenClock);
+        CHECK(frozenSnap.horizontalSpeedMps == 0.0F && frozenSnap.yawRateRadPerSec == 0.0F);
+
+        // Teleport (> 1.5 m single step) must not inject a huge speed spike.
+        const auto afterTeleport = tracker.Step(1.0F / 60.0F, { 500.0F, 0.0F, 0.0F }, 0.0F, false);
+        CHECK(std::isfinite(afterTeleport.horizontalSpeedMps) && afterTeleport.horizontalSpeedMps < 3.5F);
+        CHECK(afterTeleport.yawRateRadPerSec == 0.0F);
+
+        // 2. Living hold idle: bounded amplitudes, frame-to-frame smoothness, and ~7-9 s micro-regrip cadence.
+        const auto lightMass = ComputeHelmetMassProfile(1.5F);
+        const auto heavyMass = ComputeHelmetMassProfile(7.0F);
+
+        HoldIdlePoseDelta prevIdle{};
+        bool hasPrev = false;
+        std::vector<float> regripPeakTimes;
+        bool inRegrip = false;
+        float peakZ = -1.0F;
+        float peakT = 0.0F;
+
+        for (int step = 0; step <= 60 * 35; ++step) {
+            const float t = static_cast<float>(step) / 60.0F;
+            const ActorKinematicsSnapshot idleKin{ 0.0F, 0.0F, t, 0.0F, true };
+            const auto d = EvaluateHoldIdle(idleKin, heavyMass);
+            CHECK(std::isfinite(d.clavicleDroopDeg) && d.clavicleDroopDeg >= -1.0F && d.clavicleDroopDeg <= 3.2F);
+            CHECK(std::abs(d.wristShiftActor[0]) <= 0.008F + 1e-6F);
+            CHECK(std::abs(d.wristShiftActor[1]) <= 0.008F + 1e-6F);
+            CHECK(std::abs(d.wristShiftActor[2]) <= 0.012F + 1e-6F);
+            CHECK(std::abs(d.wristPitchDeg) <= 4.5F + 1e-5F);
+            CHECK(std::abs(d.wristRollDeg) <= 4.5F + 1e-5F);
+            CHECK(std::abs(d.wristYawDeg) <= 4.5F + 1e-5F);
+            if (hasPrev) {
+                // Smoothness: small per-frame deltas across breath and regrip transitions.
+                CHECK(std::abs(d.wristShiftActor[2] - prevIdle.wristShiftActor[2]) < 0.0015F);
+                CHECK(std::abs(d.wristRollDeg - prevIdle.wristRollDeg) < 0.25F);
+                CHECK(std::abs(d.clavicleDroopDeg - prevIdle.clavicleDroopDeg) < 0.15F);
+            }
+            if (d.wristRollDeg > 1.1F) {
+                if (!inRegrip || d.wristShiftActor[2] > peakZ) {
+                    peakZ = d.wristShiftActor[2];
+                    peakT = t;
+                }
+                inRegrip = true;
+            } else if (inRegrip) {
+                regripPeakTimes.push_back(peakT);
+                inRegrip = false;
+                peakZ = -1.0F;
+            }
+            prevIdle = d;
+            hasPrev = true;
+        }
+        // Over 35 s we expect 3-5 regrip weight shifts spaced roughly 6.8-9.5 s apart (non-repeating).
+        CHECK(regripPeakTimes.size() >= 3 && regripPeakTimes.size() <= 5);
+        for (std::size_t i = 1; i < regripPeakTimes.size(); ++i) {
+            const float gap = regripPeakTimes[i] - regripPeakTimes[i - 1];
+            CHECK(gap >= 6.5F && gap <= 9.8F);
+        }
+
+        // Mass shoulder droop & locomotion/turn-rate coupling direction and bounds.
+        const ActorKinematicsSnapshot stillKin{ 0.0F, 0.0F, 1.0F, 0.0F, true };
+        const auto idleLight = EvaluateHoldIdle(stillKin, lightMass);
+        const auto idleHeavy = EvaluateHoldIdle(stillKin, heavyMass);
+        CHECK(idleHeavy.clavicleDroopDeg > idleLight.clavicleDroopDeg + 1.5F);
+
+        const ActorKinematicsSnapshot turnLeft{ 3.5F, +3.0F, 1.0F, 0.785F, true };
+        const ActorKinematicsSnapshot turnRight{ 3.5F, -3.0F, 1.0F, 0.785F, true };
+        const auto dLeft = EvaluateHoldIdle(turnLeft, heavyMass);
+        const auto dRight = EvaluateHoldIdle(turnRight, heavyMass);
+        CHECK(dLeft.wristYawDeg < -1.5F && dRight.wristYawDeg > 1.5F);
+        CHECK(std::abs(dLeft.wristShiftActor[2]) <= 0.012F + 1e-6F);
+
+        // ApplyWristActorRotation keeps matrices orthonormal under live arm chain.
+        std::array<float, 16> id{ 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 };
+        auto wrist = id;
+        CHECK(ApplyWristActorRotation(id.data(), id.data(), id.data(), wrist.data(), 2.5F, -1.5F, 3.0F));
+        for (int c = 0; c < 3; ++c) {
+            const float n = wrist[c * 4] * wrist[c * 4] + wrist[c * 4 + 1] * wrist[c * 4 + 1] + wrist[c * 4 + 2] * wrist[c * 4 + 2];
+            CHECK(std::abs(n - 1.0F) < 1e-4F);
+        }
+    }
+
+    TEST(ProceduralPoseJuiceHeadHandoffConvergenceClampAndDecay)
+    {
+        using namespace SuitProtocol::Juice;
+
+        // Canonical Constellation C_Head^-1 * R_AnimObject1 matrix (column-major).
+        const std::array<float, 16> kCanonicalCarrierInHead{
+            -6.43902e-05F, -2.09348e-05F, -1.0F,           0.0F,
+            -0.40250034F,   0.91541984F,   6.75295e-06F,   0.0F,
+             0.91541984F,   0.40250034F,  -6.73703e-05F,   0.0F,
+            -0.08747343F,  -0.03846130F,   6.51626e-06F,   1.0F,
+        };
+        const std::array<float, 16> kIdentity{
+            1, 0, 0, 0,
+            0, 1, 0, 0,
+            0, 0, 1, 0,
+            0, 0, 0, 1,
+        };
+
+        // 1. Zero residual at canonical alignment.
+        const auto zeroDelta = ComputeHeadHandoffDelta(kIdentity.data(), kCanonicalCarrierInHead.data());
+        CHECK(zeroDelta.valid && !zeroDelta.clamped);
+        CHECK(zeroDelta.measuredPosMm < 0.05F);
+        CHECK(zeroDelta.measuredRotDeg < 0.02F);
+
+        // 2. Small residual (6 mm + 1.5 deg) stays unclamped and converges to ~0 at weight = 1.0.
+        auto smallCarrier = kCanonicalCarrierInHead;
+        smallCarrier[12] += 0.006F; // +6 mm offset
+        CHECK(ApplyLocalAxisRotation(smallCarrier.data(), { 0.0F, 0.0F, 1.0F }, 1.5F));
+        const auto smallDelta = ComputeHeadHandoffDelta(kIdentity.data(), smallCarrier.data());
+        CHECK(smallDelta.valid && !smallDelta.clamped);
+        CHECK(std::abs(smallDelta.measuredPosMm - 6.0F) < 0.2F);
+        CHECK(std::abs(smallDelta.measuredRotDeg - 1.5F) < 0.1F);
+
+        auto converged = smallCarrier;
+        CHECK(ApplyHeadHandoffDelta(converged.data(), smallDelta, 1.0F));
+        const auto residual = ComputeHeadHandoffDelta(kIdentity.data(), converged.data());
+        CHECK(residual.valid && residual.measuredPosMm < 0.05F && residual.measuredRotDeg < 0.02F);
+
+        // 3. Oversized residual (35 mm + 12 deg) is hard-clamped to <= 12 mm and <= 3 deg.
+        auto hugeCarrier = kCanonicalCarrierInHead;
+        hugeCarrier[12] += 0.035F;
+        CHECK(ApplyLocalAxisRotation(hugeCarrier.data(), { 1.0F, 0.0F, 0.0F }, 12.0F));
+        const auto hugeDelta = ComputeHeadHandoffDelta(kIdentity.data(), hugeCarrier.data());
+        CHECK(hugeDelta.valid && hugeDelta.clamped);
+        const float clampedPosM = std::sqrt(
+            hugeDelta.translation[0] * hugeDelta.translation[0] +
+            hugeDelta.translation[1] * hugeDelta.translation[1] +
+            hugeDelta.translation[2] * hugeDelta.translation[2]);
+        const float clampedAngleDeg =
+            2.0F * std::acos(std::clamp(std::abs(hugeDelta.rotation[0]), 0.0F, 1.0F)) * (180.0F / 3.14159265F);
+        CHECK(std::abs(clampedPosM - kMaxHeadHandoffPosM) < 1e-4F);
+        CHECK(std::abs(clampedAngleDeg - kMaxHeadHandoffRotDeg) < 0.05F);
+
+        // 4. Deterministic 3-frame micro-convergence envelopes entering (show_head) and leaving (hide_head).
+        CHECK(EvaluateHeadHandoffEnvelope(68.0F, 71.0F, true, 3.0F) == 0.0F);
+        CHECK(EvaluateHeadHandoffEnvelope(69.5F, 71.0F, true, 3.0F) > 0.4F &&
+              EvaluateHeadHandoffEnvelope(69.5F, 71.0F, true, 3.0F) < 0.6F);
+        CHECK(EvaluateHeadHandoffEnvelope(71.0F, 71.0F, true, 3.0F) == 1.0F);
+        CHECK(EvaluateHeadHandoffEnvelope(73.0F, 71.0F, true, 3.0F) == 1.0F);
+        CHECK(EvaluateHeadHandoffEnvelope(76.0F, 71.0F, true, 3.0F) == 0.0F);
+
+        CHECK(EvaluateHeadHandoffEnvelope(62.0F, 63.0F, false, 3.0F) == 1.0F);
+        CHECK(EvaluateHeadHandoffEnvelope(63.0F, 63.0F, false, 3.0F) == 1.0F);
+        const float leave1 = EvaluateHeadHandoffEnvelope(64.0F, 63.0F, false, 3.0F);
+        const float leave2 = EvaluateHeadHandoffEnvelope(65.0F, 63.0F, false, 3.0F);
+        CHECK(leave1 < 1.0F && leave1 > leave2 && leave2 > 0.0F);
+        CHECK(EvaluateHeadHandoffEnvelope(66.0F, 63.0F, false, 3.0F) == 0.0F);
+
+        // 5. End-to-end 8-joint live FK convergence.
+        auto liveCarrier = smallCarrier;
+        CHECK(ApplyLiveHeadHandoffConvergence(
+            kIdentity.data(), kIdentity.data(), kIdentity.data(),
+            kIdentity.data(), kIdentity.data(), kIdentity.data(), kIdentity.data(),
+            liveCarrier.data(), 1.0F));
+        const auto liveRes = ComputeHeadHandoffDelta(kIdentity.data(), liveCarrier.data());
+        CHECK(liveRes.valid && liveRes.measuredPosMm < 0.05F && liveRes.measuredRotDeg < 0.02F);
+        CHECK(!ApplyLiveHeadHandoffConvergence(
+            nullptr, kIdentity.data(), kIdentity.data(),
+            kIdentity.data(), kIdentity.data(), kIdentity.data(), kIdentity.data(),
+            liveCarrier.data(), 1.0F));
     }
 }
 
