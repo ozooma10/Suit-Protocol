@@ -593,8 +593,10 @@ namespace SuitProtocol
     {
         if (m_tether) {
             (void)DetachTether();
-            ClearTetherBinding();
         }
+        // Always release cached LBS skin/thigh bone pointers even when the visual
+        // carabiner failed to load, so a regenerated skeleton never mixes old bones.
+        ClearTetherBinding();
         if (!m_proxy) return true;
         if (!DetachProxy()) return false;
         // Suit Protocol still owns the unparented clone. Only the attachment
@@ -608,7 +610,8 @@ namespace SuitProtocol
     RE::NiNode* StarfieldRuntime::ResolveProxyTarget(const RE::NiPointer<RE::NiAVObject>& root, std::string_view node)
     {
         if (!root) return nullptr;
-        if (m_proxyTarget && m_proxyTargetName == node) return m_proxyTarget->GetAsNiNode();
+        const bool matchesBoundRoot = m_proxyActorRoot && m_proxyActorRoot.get() == root.get();
+        if (matchesBoundRoot && m_proxyTarget && m_proxyTargetName == node) return m_proxyTarget->GetAsNiNode();
 
         FrameProfiler::Scope scope{ PerfZone::ProxyTargetLookup };
         RE::NiNode* target{};
@@ -619,8 +622,10 @@ namespace SuitProtocol
             auto* object = root->GetObjectByName(RE::BSFixedString(name.c_str()));
             target = object ? object->GetAsNiNode() : nullptr;
         }
-        m_proxyTarget = RE::NiPointer<RE::NiAVObject>{ target };
-        m_proxyTargetName = target ? std::string{ node } : std::string{};
+        if (matchesBoundRoot) {
+            m_proxyTarget = RE::NiPointer<RE::NiAVObject>{ target };
+            m_proxyTargetName = target ? std::string{ node } : std::string{};
+        }
         return target;
     }
 

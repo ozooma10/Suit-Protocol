@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cmath>
 #include <cstdint>
 #include <limits>
 #include <vector>
@@ -39,6 +40,9 @@ namespace SuitProtocol
         template <class Probe>
         Result Evaluate(double now, bool eligible, bool hasAirlockInteriorKeyword, Probe&& confirmedOutside)
         {
+            if (!std::isfinite(now)) {
+                return {};
+            }
             if (!hasAirlockInteriorKeyword) {
                 Reset();
                 return {};

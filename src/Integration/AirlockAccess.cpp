@@ -112,10 +112,11 @@ namespace SuitProtocol::AirlockAccess
             float bestSq = kActivationSearchMetres * kActivationSearchMetres;
             if (!player.parentCell) return std::nullopt;
             player.parentCell->ForEachReference([&](const RE::NiPointer<RE::TESObjectREFR>& reference) {
+                if (!reference || reference->IsDeleted() || reference->IsDisabled()) return RE::BSContainer::ForEachResult::kContinue;
                 // Acquiring the base touches its reference count. Only references
                 // close enough to replace the current chamber need that lookup.
                 const float distSq = reference->data.location.GetSquaredDistance(player.data.location);
-                if (!(distSq <= bestSq) || reference->IsDeleted() || reference->IsDisabled()) return RE::BSContainer::ForEachResult::kContinue;
+                if (!(distSq <= bestSq)) return RE::BSContainer::ForEachResult::kContinue;
                 const auto base = reference->GetBaseObject();
                 if (base && base->formID == kChamberTrigger) {
                     bestSq = distSq;

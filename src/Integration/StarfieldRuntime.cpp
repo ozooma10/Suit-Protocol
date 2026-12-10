@@ -1799,10 +1799,16 @@ namespace SuitProtocol
         RE::ActorValueInfo* hideHelmetAV = preferenceChanged ? LookupForm<RE::ActorValueInfo>(kVanillaHideHelmetActorValueFormID) : nullptr;
         RE::ActorValueInfo* forceHideHelmetAV = forceChanged ? LookupForm<RE::ActorValueInfo>(kForceHideHelmetActorValueFormID) : nullptr;
         RE::ActorValueInfo* showSuitAV = suitChanged ? LookupForm<RE::ActorValueInfo>(kShowSuitActorValueFormID) : nullptr;
-        if ((preferenceChanged && !hideHelmetAV) || (forceChanged && !forceHideHelmetAV) || (suitChanged && !showSuitAV)) return;
+        if ((preferenceChanged && !hideHelmetAV) || (forceChanged && !forceHideHelmetAV) || (suitChanged && !showSuitAV)) {
+            m_presentation.Restore(previousOwnership);
+            return;
+        }
         // Publish before writes, so a save during the cue retains their ownership.
         const auto written = HelmetPresentation::WriteSnapshot(previousOwnership, m_presentation.Snapshot());
-        if (!PublishPresentation(written)) return;
+        if (!PublishPresentation(written)) {
+            m_presentation.Restore(previousOwnership);
+            return;
+        }
         if (preferenceChanged || forceChanged || suitChanged) m_frameRoot.reset();
         // AV readback is not a rendered handoff. Refresh native worn apparel at
         // the same cue as the prop, including restoration when the session ends.

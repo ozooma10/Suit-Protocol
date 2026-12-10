@@ -7133,6 +7133,85 @@ namespace
             CHECK(quickHip.targetFrame == 0.0F);
         }
     }
+
+    TEST(TestBeltTetherAndStaleAirlockRejectNonFiniteInputs)
+    {
+        const float qnan = std::numeric_limits<float>::quiet_NaN();
+        const float inf = std::numeric_limits<float>::infinity();
+
+        // Non-finite suit profile and morph weights must never produce NaN/Inf anchor or pivot transforms.
+        {
+            SuitHipProfile badSuit{};
+            badSuit.beltRadius = qnan;
+            badSuit.upperHipRadius = inf;
+            badSuit.lowerHipRadius = -inf;
+            badSuit.beltNormalAzRad = qnan;
+            badSuit.beltNormalPitchRad = inf;
+            badSuit.morphHeavyDelta = qnan;
+            badSuit.morphMuscularDelta = inf;
+            badSuit.morphThinDelta = -inf;
+            badSuit.morphMeasured = true;
+
+            const BodyMorphWeights badMorph{ .thin = qnan, .muscular = inf, .heavy = -inf };
+            const auto morphed = ApplyBodyMorphToSuitProfile(badSuit, badMorph);
+            CHECK(std::isfinite(morphed.beltRadius));
+            CHECK(std::isfinite(morphed.upperHipRadius));
+            CHECK(std::isfinite(morphed.lowerHipRadius));
+
+            Grip::HelmetProfile badHelmet{};
+            badHelmet.hasCollarHook = true;
+            badHelmet.collarHookPoint = { qnan, inf, -inf };
+            badHelmet.collarRimOut = { inf, qnan, 0.0 };
+
+            const auto layout = SolveBeltTetherLayout(morphed, &badHelmet);
+            auto allFinite3 = [](const std::array<float, 3>& v) {
+                return std::isfinite(v[0]) && std::isfinite(v[1]) && std::isfinite(v[2]);
+            };
+            auto allFinite9 = [](const std::array<float, 9>& m) {
+                for (float x : m) {
+                    if (!std::isfinite(x)) return false;
+                }
+                return true;
+            };
+            CHECK(allFinite3(layout.anchorInHips.translation));
+            CHECK(allFinite9(layout.anchorInHips.rotation));
+            CHECK(allFinite3(layout.pivotOriginInAnchor));
+            CHECK(allFinite3(layout.cradleInPivot));
+            CHECK(allFinite3(layout.helmetInPivot.translation));
+            CHECK(allFinite9(layout.helmetInPivot.rotation));
+            CHECK(std::isfinite(layout.emptyRestOutRad));
+            CHECK(std::isfinite(layout.loadedRestOutRad));
+
+            std::array<BeltSkinBoneWorld, kBeltSkinBoneCount> badBones{};
+            badBones[0].valid = true;
+            badBones[0].world.translation = { qnan, inf, 0.0F };
+            badBones[0].world.rotation = { qnan, 0.0F, 0.0F, 0.0F, 1.0F, 0.0F, 0.0F, 0.0F, 1.0F };
+            const auto live = EvaluateLiveBeltAnchorInHips(layout, badBones);
+            CHECK(allFinite3(live.translation));
+            CHECK(allFinite9(live.rotation));
+        }
+
+        // Non-finite clock samples must never poison StaleAirlockGuard state or invoke the probe.
+        {
+            StaleAirlockGuard guard;
+            int probeCalls = 0;
+            auto probe = [&]() {
+                ++probeCalls;
+                return true;
+            };
+            const double dnan = std::numeric_limits<double>::quiet_NaN();
+            const double dinf = std::numeric_limits<double>::infinity();
+            const auto evNan = guard.Evaluate(dnan, true, true, probe);
+            CHECK(!evNan.overrideExposed && !evNan.dispatchClear && probeCalls == 0);
+            const auto evInf = guard.Evaluate(dinf, true, true, probe);
+            CHECK(!evInf.overrideExposed && !evInf.dispatchClear && probeCalls == 0);
+            // Guard must still function cleanly on subsequent finite timestamps.
+            const auto ev0 = guard.Evaluate(1.0, true, true, probe);
+            CHECK(ev0.overrideExposed && ev0.dispatchClear && probeCalls == 1);
+            const auto ev1 = guard.Evaluate(1.5, true, true, probe);
+            CHECK(ev1.overrideExposed && !ev1.dispatchClear && probeCalls == 1);
+        }
+    }
 }
 
 int main()

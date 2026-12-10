@@ -124,7 +124,15 @@ target("suit-protocol-deploy")
                 path.join("Geometries", "2ba0179c621c7e9c6ecb"),
                 path.join("Geometries", "b73bbb1652cb778576db"),
                 path.join("Geometries", "cb8e271e10ef0eafb987"),
-                path.join("Geometries", "e5b3e7128f7773da80ef")
+                path.join("Geometries", "e5b3e7128f7773da80ef"),
+                path.join("Meshes", "SuitProtocol", "collar_vapor_puff.nif"),
+                path.join("Geometries", "8f41f960389c00bc561e"),
+                path.join("Geometries", "c721dc47c7d08b3f8d38"),
+                path.join("Geometries", "01fd02c4dbc136a7bdde"),
+                path.join("Geometries", "25b2ee43ec88d3df6ed2"),
+                path.join("Geometries", "2bfdc3cf660fbeb5fee0"),
+                path.join("Geometries", "39e7d54e67b42be08531"),
+                path.join("Geometries", "7de7e86f300d5ccd35f0")
             }) do
                 local target_path = path.join(dataroot, obsolete)
                 if os.exists(target_path) then

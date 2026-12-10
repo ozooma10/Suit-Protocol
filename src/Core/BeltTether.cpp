@@ -1053,16 +1053,23 @@ namespace SuitProtocol
     SuitHipProfile ApplyBodyMorphToSuitProfile(const SuitHipProfile& base, const BodyMorphWeights& morph) noexcept
     {
         SuitHipProfile out = base;
+        constexpr SuitHipProfile kDefaults{};
+        const float baseBelt = std::isfinite(base.beltRadius) ? base.beltRadius : kDefaults.beltRadius;
+        const float baseUpper = std::isfinite(base.upperHipRadius) ? base.upperHipRadius : kDefaults.upperHipRadius;
+        const float baseLower = std::isfinite(base.lowerHipRadius) ? base.lowerHipRadius : kDefaults.lowerHipRadius;
         const float thin = std::isfinite(morph.thin) ? std::clamp(morph.thin, 0.0F, 1.0F) : 0.0F;
         const float muscular = std::isfinite(morph.muscular) ? std::clamp(morph.muscular, 0.0F, 1.0F) : 0.0F;
         const float heavy = std::isfinite(morph.heavy) ? std::clamp(morph.heavy, 0.0F, 1.0F) : 0.0F;
+        const float heavyDelta = std::isfinite(base.morphHeavyDelta) ? base.morphHeavyDelta : 0.0F;
+        const float muscularDelta = std::isfinite(base.morphMuscularDelta) ? base.morphMuscularDelta : 0.0F;
+        const float thinDelta = std::isfinite(base.morphThinDelta) ? base.morphThinDelta : 0.0F;
         const float extra = base.morphMeasured
-            ? std::clamp(heavy * base.morphHeavyDelta + muscular * base.morphMuscularDelta + thin * base.morphThinDelta,
+            ? std::clamp(heavy * heavyDelta + muscular * muscularDelta + thin * thinDelta,
                          -0.025F, 0.065F)
             : std::clamp(0.016F * heavy + 0.004F * muscular - 0.005F * thin, -0.006F, 0.022F);
-        out.beltRadius = std::clamp(base.beltRadius + extra, 0.085F, 0.300F);
-        out.upperHipRadius = std::clamp(base.upperHipRadius + extra, 0.085F, 0.315F);
-        out.lowerHipRadius = std::clamp(base.lowerHipRadius + extra, 0.085F, 0.315F);
+        out.beltRadius = std::clamp(baseBelt + extra, 0.085F, 0.300F);
+        out.upperHipRadius = std::clamp(baseUpper + extra, 0.085F, 0.315F);
+        out.lowerHipRadius = std::clamp(baseLower + extra, 0.085F, 0.315F);
         return out;
     }
 
@@ -1097,7 +1104,10 @@ namespace SuitProtocol
             uOut[1], uTan[1], uUp[1],
             uOut[2], uTan[2], uUp[2],
         };
-        const float rBelt = std::clamp(suit.beltRadius, 0.085F, 0.300F);
+        constexpr SuitHipProfile kDefaults{};
+        const float rBelt = std::isfinite(suit.beltRadius)
+            ? std::clamp(suit.beltRadius, 0.085F, 0.300F)
+            : kDefaults.beltRadius;
         const std::array<float, 3> tAnchorInActor{
             (rBelt - kBeltEmbed) * uPosOut[0],
             (rBelt - kBeltEmbed) * uPosOut[1],
@@ -1112,7 +1122,13 @@ namespace SuitProtocol
         // Solve hip-bulge & oversized-shell clearance without floating the strap out into mid-air:
         // on tapered/straight hips (e.g. Constellation), the webbing hangs nearly vertical (~11 deg)
         // under gravity; armored/wasp-waisted suits drape gently outward across the hip bulge.
-        const float maxHipR = std::max(suit.upperHipRadius, suit.lowerHipRadius);
+        const float safeUpper = std::isfinite(suit.upperHipRadius)
+            ? std::clamp(suit.upperHipRadius, 0.085F, 0.315F)
+            : kDefaults.upperHipRadius;
+        const float safeLower = std::isfinite(suit.lowerHipRadius)
+            ? std::clamp(suit.lowerHipRadius, 0.085F, 0.315F)
+            : kDefaults.lowerHipRadius;
+        const float maxHipR = std::max(safeUpper, safeLower);
         const float hipBulge = std::max(0.0F, maxHipR - rBelt);
         const float pivotStandoff = std::clamp(hipBulge * 0.15F, 0.0F, 0.004F);
         layout.pivotOriginInAnchor = {
@@ -1141,9 +1157,11 @@ namespace SuitProtocol
 
         // Candidate B (Chin-Collar) helmet transform inside TetherPivot local space:
         // In TetherPivot local space: +X = tetherOut, +Y = tetherTan, -Z = tetherDown.
-        const auto hookPt = (helmetProfile && helmetProfile->hasCollarHook) ? helmetProfile->collarHookPoint : kRefCollarHook;
+        const auto hookRaw = (helmetProfile && helmetProfile->hasCollarHook) ? helmetProfile->collarHookPoint : kRefCollarHook;
+        const bool hookValid = std::isfinite(hookRaw[0]) && std::isfinite(hookRaw[1]) && std::isfinite(hookRaw[2]);
+        const auto hookPt = hookValid ? hookRaw : kRefCollarHook;
         const auto rimRaw = (helmetProfile && helmetProfile->hasCollarHook) ? helmetProfile->collarRimOut : kRefCollarRimOut;
-        const double rimLen = std::hypot(rimRaw[0], rimRaw[1]);
+        const double rimLen = (std::isfinite(rimRaw[0]) && std::isfinite(rimRaw[1])) ? std::hypot(rimRaw[0], rimRaw[1]) : 0.0;
         const std::array<float, 3> eRim = rimLen > 1e-6
             ? std::array<float, 3>{ static_cast<float>(rimRaw[0] / rimLen), static_cast<float>(rimRaw[1] / rimLen), 0.0F }
             : std::array<float, 3>{ -0.42261826F, 0.90630779F, 0.0F };
