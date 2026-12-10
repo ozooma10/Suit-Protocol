@@ -316,18 +316,170 @@ namespace SuitProtocol
         return !main || main->quitGame || main->resetGame;
     }
 
+    namespace
+    {
+        enum MenuBit : std::uint32_t
+        {
+            kMenuLoading = 1U << 0,
+            kMenuMain = 1U << 1,
+            kMenuFader = 1U << 2,
+            kMenuConsole = 1U << 3,
+            kMenuPause = 1U << 4,
+            kMenuPhotoMode = 1U << 5,
+            kMenuDialogue = 1U << 6,
+            kMenuOSFSettings = 1U << 7,
+            kMenuInventory = 1U << 8,
+            kMenuData = 1U << 9,
+            kMenuContainer = 1U << 10,
+            kMenuChargen = 1U << 11,
+            kMenuWorkshop = 1U << 12,
+            kMenuSpaceshipEditor = 1U << 13,
+            kMenuLoadingMask = kMenuLoading | kMenuMain,
+            kMenuBlockingMask = kMenuConsole | kMenuOSFSettings | kMenuInventory | kMenuData |
+                kMenuContainer | kMenuChargen | kMenuWorkshop | kMenuSpaceshipEditor,
+            kMenuPhotoOrPauseMask = kMenuPhotoMode | kMenuPause
+        };
+
+        struct MenuEntry
+        {
+            const char* name;
+            std::uint32_t bit;
+        };
+
+        constexpr std::array<MenuEntry, 14> kTrackedMenus{{
+            { "LoadingMenu", kMenuLoading },
+            { "MainMenu", kMenuMain },
+            { "FaderMenu", kMenuFader },
+            { "Console", kMenuConsole },
+            { "PauseMenu", kMenuPause },
+            { "PhotoModeMenu", kMenuPhotoMode },
+            { "DialogueMenu", kMenuDialogue },
+            { "OSFSettingsMenu", kMenuOSFSettings },
+            { "InventoryMenu", kMenuInventory },
+            { "DataMenu", kMenuData },
+            { "ContainerMenu", kMenuContainer },
+            { "ChargenMenu", kMenuChargen },
+            { "WorkshopMenu", kMenuWorkshop },
+            { "SpaceshipEditorMenu", kMenuSpaceshipEditor }
+        }};
+
+        class MenuStateTracker final : public RE::BSTEventSink<RE::MenuOpenCloseEvent>
+        {
+        public:
+            static MenuStateTracker& Get() noexcept
+            {
+                static MenuStateTracker instance;
+                return instance;
+            }
+
+            void InitNames() noexcept
+            {
+                if (m_namesReady) return;
+                for (std::size_t i = 0; i < kTrackedMenus.size(); ++i) {
+                    m_names[i] = kTrackedMenus[i].name;
+                }
+                m_namesReady = true;
+            }
+
+            void SeedFromUI(const RE::UI* ui) noexcept
+            {
+                if (!ui) return;
+                InitNames();
+                std::uint32_t bits = 0;
+                for (std::size_t i = 0; i < kTrackedMenus.size(); ++i) {
+                    if (ui->IsMenuOpen(m_names[i])) bits |= kTrackedMenus[i].bit;
+                }
+                m_mask.store(bits, std::memory_order_release);
+            }
+
+            void Install() noexcept
+            {
+                if (m_installed.load(std::memory_order_acquire)) return;
+                auto* ui = RE::UI::GetSingleton();
+                if (!ui) return;
+                InitNames();
+                ui->RegisterSink<RE::MenuOpenCloseEvent>(this);
+                SeedFromUI(ui);
+                m_installed.store(true, std::memory_order_release);
+            }
+
+            void Resync() noexcept
+            {
+                if (!m_installed.load(std::memory_order_acquire)) return;
+                SeedFromUI(RE::UI::GetSingleton());
+            }
+
+            [[nodiscard]] bool Installed() const noexcept
+            {
+                return m_installed.load(std::memory_order_acquire);
+            }
+
+            [[nodiscard]] std::uint32_t Mask() const noexcept
+            {
+                return m_mask.load(std::memory_order_acquire);
+            }
+
+            RE::BSEventNotifyControl ProcessEvent(const RE::MenuOpenCloseEvent& event,
+                RE::BSTEventSource<RE::MenuOpenCloseEvent>*) override
+            {
+                for (std::size_t i = 0; i < kTrackedMenus.size(); ++i) {
+                    if (event.menuName == m_names[i]) {
+                        if (event.opening) m_mask.fetch_or(kTrackedMenus[i].bit, std::memory_order_acq_rel);
+                        else m_mask.fetch_and(~kTrackedMenus[i].bit, std::memory_order_acq_rel);
+                        break;
+                    }
+                }
+                return RE::BSEventNotifyControl::kContinue;
+            }
+
+        private:
+            std::array<RE::BSFixedString, kTrackedMenus.size()> m_names{};
+            bool m_namesReady{};
+            std::atomic<std::uint32_t> m_mask{};
+            std::atomic_bool m_installed{};
+        };
+    }
+
+    void InstallMenuStateSink() noexcept
+    {
+        MenuStateTracker::Get().Install();
+    }
+
+    void ResyncMenuStateMask() noexcept
+    {
+        MenuStateTracker::Get().Resync();
+    }
+
     FrameUIState SampleFrameUI() noexcept
     {
+        auto* main = RE::Main::GetSingleton();
+        if (!main || main->quitGame || main->resetGame) {
+            return { .loading = true };
+        }
+        const auto& tracker = MenuStateTracker::Get();
+        if (tracker.Installed()) {
+            const std::uint32_t open = tracker.Mask();
+            if ((open & kMenuLoadingMask) != 0U) return { .loading = true };
+            if ((open & kMenuFader) != 0U) return { .fading = true };
+            const auto* camera = RE::PlayerCamera::GetSingleton();
+            const bool photoCamera = camera && camera->QCameraEquals(RE::CameraState::kPhotoMode);
+            const bool blockingMenu = (open & kMenuBlockingMask) != 0U;
+            const bool photoOrPause = !blockingMenu && (photoCamera || (open & kMenuPhotoOrPauseMask) != 0U);
+            return {
+                .menuPaused = !photoOrPause && (main->isGameMenuPaused || blockingMenu),
+                .photoModeOpen = photoOrPause,
+                .dialogueOpen = (open & kMenuDialogue) != 0U
+            };
+        }
+
         static const RE::BSFixedString loadingMenu{ "LoadingMenu" }, faderMenu{ "FaderMenu" },
             mainMenu{ "MainMenu" }, console{ "Console" }, pauseMenu{ "PauseMenu" },
             photoModeMenu{ "PhotoModeMenu" }, dialogueMenu{ "DialogueMenu" },
             osfSettingsMenu{ "OSFSettingsMenu" }, inventoryMenu{ "InventoryMenu" },
             dataMenu{ "DataMenu" }, containerMenu{ "ContainerMenu" }, chargenMenu{ "ChargenMenu" },
             workshopMenu{ "WorkshopMenu" }, spaceshipEditorMenu{ "SpaceshipEditorMenu" };
-        auto* main = RE::Main::GetSingleton();
         auto* ui = RE::UI::GetSingleton();
-        if (!main || main->quitGame || main->resetGame ||
-            (ui && (ui->IsMenuOpen(loadingMenu) || ui->IsMenuOpen(mainMenu)))) {
+        if (ui && (ui->IsMenuOpen(loadingMenu) || ui->IsMenuOpen(mainMenu))) {
             return { .loading = true };
         }
         if (ui && ui->IsMenuOpen(faderMenu)) return { .fading = true };
@@ -1422,16 +1574,38 @@ namespace SuitProtocol
         return CanHideHelmet() && HasAirlockInteriorKeyword();
     }
 
+    namespace
+    {
+        bool IsExteriorReferenceExposed(RE::TESObjectREFR* reference, RE::TESObjectCELL* cell)
+        {
+            auto* breathableCondition = LookupBreathableAtmosphereCondition();
+            auto* atmosphere = breathableCondition ? breathableCondition->conditions.head : nullptr;
+            if (!reference || !cell || !cell->IsExterior() || !atmosphere) return false;
+            auto* notSealedEnvironmentKeyword = LookupEditorID<RE::BGSKeyword>("ENV_Loc_NotSealedEnvironment");
+            if (HasKeywordInLocationHierarchy(ResolveCurrentLocation(reference), notSealedEnvironmentKeyword)) return true;
+            return !EvaluateFor(*atmosphere, reference);
+        }
+    }
+
     bool StarfieldRuntime::IsAirlockExteriorExposed(std::uint32_t doorID) const
     {
         auto* door = LookupForm<RE::TESObjectREFR>(doorID);
-        auto* cell = door ? door->parentCell : nullptr;
-        auto* breathableCondition = LookupBreathableAtmosphereCondition();
-        auto* atmosphere = breathableCondition ? breathableCondition->conditions.head : nullptr;
-        if (!door || !cell || !cell->IsExterior() || !atmosphere) return false;
-        auto* notSealedEnvironmentKeyword = LookupEditorID<RE::BGSKeyword>("ENV_Loc_NotSealedEnvironment");
-        if (HasKeywordInLocationHierarchy(ResolveCurrentLocation(door), notSealedEnvironmentKeyword)) return true;
-        return !EvaluateFor(*atmosphere, door);
+        return IsExteriorReferenceExposed(door, door ? door->parentCell : nullptr);
+    }
+
+    bool StarfieldRuntime::IsLoadDoorDestinationExposed(const RE::TESObjectREFR& door) const
+    {
+        const auto* extra = door.extraDataList ? door.extraDataList->GetByType<RE::ExtraTeleport>() : nullptr;
+        if (!extra || !extra->teleportData) return false;
+        const auto destination = extra->teleportData->linkedDoor.get();
+        if (!destination || destination->IsDeleted()) return false;
+        auto* cell = destination->parentCell;
+        if (!cell && destination->extraDataList) {
+            if (const auto* persistent = destination->extraDataList->GetByType<RE::ExtraPersistentCell>()) {
+                cell = persistent->persistentCell;
+            }
+        }
+        return IsExteriorReferenceExposed(destination.get(), cell);
     }
 
     bool StarfieldRuntime::HasHelmetKeyword(const RE::TESObjectARMO& armor) const
@@ -1491,6 +1665,12 @@ namespace SuitProtocol
         if (m_equippedHelmetForm) return *m_equippedHelmetForm;
         const auto* helmet = ResolveEquippedHelmet();
         return helmet ? helmet->formID : 0;
+    }
+
+    std::uint32_t StarfieldRuntime::StandaloneHelmetForm() const
+    {
+        const auto form = EquippedHelmetForm();
+        return (!form || m_equippedIntegratedSuit || m_equippedSuitContainer || m_equippedSkinnedGround) ? 0U : form;
     }
 
     bool StarfieldRuntime::EquippedHelmetFitted() const
@@ -1583,17 +1763,30 @@ namespace SuitProtocol
 
     bool StarfieldRuntime::EquippedHelmetCarriable() const
     {
+        if (m_equippedCarriableCache && !m_waitingForModelFit && m_equippedHelmetForm &&
+            m_fitRevision == Grip::FitRevision(GetActor())) {
+            return *m_equippedCarriableCache;
+        }
         const auto* helmet = ResolveStandaloneHelmet();
-        if (!helmet || !m_equippedProfile || !m_equippedProfile->SupportsProxy()) return false;
+        if (!helmet || !m_equippedProfile || !m_equippedProfile->SupportsProxy()) {
+            m_equippedCarriableCache = false;
+            return false;
+        }
         const char* ground = helmet->worldModels[0].model.c_str();
-        if (!ground || !*ground) return false;
+        if (!ground || !*ground) {
+            m_equippedCarriableCache = false;
+            return false;
+        }
         ResolveEquippedModelFit();
-        return !m_equippedModelFitDisabled;
+        const bool carriable = !m_equippedModelFitDisabled;
+        if (!m_waitingForModelFit) m_equippedCarriableCache = carriable;
+        return carriable;
     }
 
     void StarfieldRuntime::RefreshStudioAlignment()
     {
         m_equippedModelFit.reset();
+        m_equippedCarriableCache.reset();
         m_tetherSuitDirty = true;
         if (IsLoading() || !ActorLoaded()) return;
         const auto handle = CurrentActorScene();
@@ -1637,7 +1830,7 @@ namespace SuitProtocol
         RefreshHelmetPresentation(now, true);
     }
 
-    bool StarfieldRuntime::RefreshHelmetPresentation(double now, bool forceConditions)
+    bool StarfieldRuntime::RefreshHelmetPresentation(double now, bool forceConditions, const Status* status)
     {
         const bool hadSample = m_vanillaSealed.has_value();
         forceConditions |= !hadSample;
@@ -1679,7 +1872,10 @@ namespace SuitProtocol
             m_suitOverrideChanged |= m_presentation.SuitOverrideChanged(actual.showSuit);
         }
         const bool valuesChanged = actual != m_presentationValues;
-        if (forceConditions || valuesChanged || m_policyCadence.Due(now, m_lastVisualSealed && m_observedVisualSealed)) {
+        const bool visualSealed = m_lastVisualSealed && m_observedVisualSealed;
+        const bool cadenceDue = status ? m_policyCadence.Due(now, visualSealed, *status)
+                                       : m_policyCadence.Due(now, visualSealed);
+        if (forceConditions || valuesChanged || cadenceDue) {
             SP_PROFILE_SCOPE("Presentation.Conditions");
             FrameProfiler::Get().CountHelmetPolicyRead();
             RE::TESConditionItem* helmetBreathableItem{};

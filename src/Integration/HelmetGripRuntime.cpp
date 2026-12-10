@@ -702,11 +702,14 @@ namespace SuitProtocol::Grip
             return {};
         }
     }
+    std::atomic_bool g_hasPendingFitWork{ false };
+    bool HasPendingRuntimeFit() noexcept { return g_hasPendingFitWork.load(std::memory_order_acquire); }
     std::uint64_t CompletedFits() { return g_completedFits; }
     std::uint64_t CompletedSuitMeasures() { return g_completedSuitMeasures; }
 
     void CollectRuntimeFit()
     {
+        if (!g_hasPendingFitWork.load(std::memory_order_acquire)) return;
         if (auto finished = FitWorker().Poll()) {
             if (finished->error) REX::WARN("[HelmetFit] geometric worker failed for '{}'", finished->key);
             REX::INFO("[HelmetFit] geometric worker '{}' {:.3f} ms, matched={}", finished->key, finished->workerMs,
@@ -746,6 +749,9 @@ namespace SuitProtocol::Grip
                 skinSummary, base.morphMeasured ? "mdat" : "fallback",
                 base.morphHeavyDelta * 1000.0F, base.morphMuscularDelta * 1000.0F, base.morphThinDelta * 1000.0F,
                 base.measured, finished->workerMs);
+        }
+        if (!FitWorker().Busy() && !SuitHipWorker().Busy()) {
+            g_hasPendingFitWork.store(false, std::memory_order_release);
         }
     }
 
@@ -794,7 +800,10 @@ namespace SuitProtocol::Grip
             } else if (geometric) {
                 try {
                     pending = FitWorker().Start(key, std::move(geometric));
-                    if (pending) return {};
+                    if (pending) {
+                        g_hasPendingFitWork.store(true, std::memory_order_release);
+                        return {};
+                    }
                 } catch (const std::system_error& e) {
                     REX::WARN("[HelmetFit] could not start geometric fit for '{}': {}", key, e.what());
                 }
@@ -888,7 +897,9 @@ namespace SuitProtocol::Grip
                 // Schedule staged VFS preload (1 NIF/frame) + off-thread CPU measurement so equipping
                 // a new suit never hits the game thread with a multi-millisecond synchronous raycast stall.
                 if (!SuitHipWorker().Busy()) {
-                    (void)SuitHipWorker().Start(std::move(key), suitArmor->formID, female, std::move(wornPaths));
+                    if (SuitHipWorker().Start(std::move(key), suitArmor->formID, female, std::move(wornPaths))) {
+                        g_hasPendingFitWork.store(true, std::memory_order_release);
+                    }
                 }
                 if (outPending) *outPending = true;
             }
@@ -923,22 +934,230 @@ namespace SuitProtocol::Grip
         ++g_fitRevision;
         g_nextRemoval.reset();
     }
+    namespace
+    {
+        std::uint64_t Fnv1a64(std::span<const std::uint8_t> bytes) noexcept
+        {
+            std::uint64_t h = 14695981039346656037ULL;
+            for (const auto b : bytes) {
+                h ^= b;
+                h *= 1099511628211ULL;
+            }
+            return h;
+        }
+
+        std::filesystem::path GripCachePath()
+        {
+            if (const auto logs = SFSE::log::log_directory()) {
+                return logs->parent_path() / "SuitProtocol" / "cache" / "grip-library.bin";
+            }
+            return {};
+        }
+
+        constexpr char kGripCacheMagic[4] = { 'S', 'P', 'G', 'C' };
+        constexpr std::uint32_t kGripCacheVersion = 1;
+
+        template <class T>
+        void CacheWritePod(std::vector<std::uint8_t>& out, const T& val)
+        {
+            const auto off = out.size();
+            out.resize(off + sizeof(T));
+            std::memcpy(out.data() + off, &val, sizeof(T));
+        }
+
+        void CacheWriteStr(std::vector<std::uint8_t>& out, std::string_view s)
+        {
+            CacheWritePod(out, static_cast<std::uint32_t>(s.size()));
+            out.insert(out.end(), s.begin(), s.end());
+        }
+
+        struct CacheReader
+        {
+            std::span<const std::uint8_t> data;
+            std::size_t pos{};
+
+            template <class T>
+            bool ReadPod(T& out) noexcept
+            {
+                if (sizeof(T) > data.size() - pos) return false;
+                std::memcpy(&out, data.data() + pos, sizeof(T));
+                pos += sizeof(T);
+                return true;
+            }
+
+            bool ReadStr(std::string& out, std::uint32_t maxLen = 4096)
+            {
+                std::uint32_t len{};
+                if (!ReadPod(len) || len > maxLen || len > data.size() - pos) return false;
+                out.assign(reinterpret_cast<const char*>(data.data() + pos), len);
+                pos += len;
+                return true;
+            }
+        };
+
+        bool TryLoadGripCache(const std::filesystem::path& cachePath,
+                              std::uint64_t sourceSize,
+                              std::uint64_t sourceHash,
+                              std::array<std::string, kOutputBones>& outNames)
+        {
+            if (cachePath.empty()) return false;
+            std::error_code ec;
+            const auto fileSize = std::filesystem::file_size(cachePath, ec);
+            if (ec || fileSize < 32 || fileSize > 64ULL * 1024ULL * 1024ULL) return false;
+            std::vector<std::uint8_t> buf(static_cast<std::size_t>(fileSize));
+            std::ifstream in(cachePath, std::ios::binary);
+            if (!in.read(reinterpret_cast<char*>(buf.data()), static_cast<std::streamsize>(buf.size()))) return false;
+
+            CacheReader r{ buf, 0 };
+            char magic[4]{};
+            std::uint32_t ver{};
+            std::uint64_t cachedSize{}, cachedHash{};
+            if (!r.ReadPod(magic) || std::memcmp(magic, kGripCacheMagic, 4) != 0 ||
+                !r.ReadPod(ver) || ver != kGripCacheVersion ||
+                !r.ReadPod(cachedSize) || cachedSize != sourceSize ||
+                !r.ReadPod(cachedHash) || cachedHash != sourceHash) {
+                return false;
+            }
+            std::array<std::string, kOutputBones> names{};
+            for (auto& n : names) {
+                if (!r.ReadStr(n, 256) || n.empty()) return false;
+            }
+            std::uint32_t labelCount{};
+            if (!r.ReadPod(labelCount) || labelCount > 4096) return false;
+            Json labels = Json::object();
+            for (std::uint32_t i = 0; i < labelCount; ++i) {
+                std::string k, v;
+                if (!r.ReadStr(k, 256) || !r.ReadStr(v, 512)) return false;
+                labels[std::move(k)] = std::move(v);
+            }
+            std::uint32_t matchCount{};
+            if (!r.ReadPod(matchCount) || matchCount > 8192) return false;
+            std::vector<Entry> defaults;
+            defaults.reserve(matchCount);
+            for (std::uint32_t i = 0; i < matchCount; ++i) {
+                Entry e{};
+                std::uint32_t meshCount{};
+                if (!r.ReadPod(meshCount) || meshCount > 256) return false;
+                e.meshes.resize(meshCount);
+                for (auto& m : e.meshes) {
+                    if (!r.ReadStr(m, 1024)) return false;
+                }
+                if (!r.ReadStr(e.ground, 1024) || !r.ReadStr(e.preset, 256)) return false;
+                if (!r.ReadPod(e.edit.hands) || !r.ReadPod(e.edit.liftClearanceMm)) return false;
+                std::uint8_t flags{};
+                if (!r.ReadPod(flags)) return false;
+                e.edit.wideBrim = (flags & 1U) != 0;
+                e.female = (flags & 2U) != 0;
+                if ((flags & 4U) != 0) {
+                    CarriedAlignment ca{};
+                    if (!r.ReadPod(ca.positionMm) || !r.ReadPod(ca.rotationDegrees)) return false;
+                    e.alignment = ca;
+                }
+                defaults.push_back(std::move(e));
+            }
+            std::uint32_t libSize{};
+            if (!r.ReadPod(libSize) || libSize > buf.size() - r.pos || r.pos + libSize != buf.size()) return false;
+            auto lib = CompiledLibrary::Deserialize(std::span<const std::uint8_t>(buf.data() + r.pos, libSize));
+            if (!lib) return false;
+
+            g_library = std::move(*lib);
+            g_presetLabels = std::move(labels);
+            g_defaults = std::move(defaults);
+            outNames = std::move(names);
+            return true;
+        }
+
+        void SaveGripCache(const std::filesystem::path& cachePath,
+                           std::uint64_t sourceSize,
+                           std::uint64_t sourceHash,
+                           const std::array<std::string, kOutputBones>& names)
+        {
+            if (cachePath.empty() || !g_library) return;
+            std::vector<std::uint8_t> libBlob;
+            if (!g_library.Serialize(libBlob)) return;
+            std::vector<std::uint8_t> out;
+            out.reserve(libBlob.size() + 64 * 1024);
+            out.insert(out.end(), std::begin(kGripCacheMagic), std::end(kGripCacheMagic));
+            CacheWritePod(out, kGripCacheVersion);
+            CacheWritePod(out, sourceSize);
+            CacheWritePod(out, sourceHash);
+            for (const auto& n : names) CacheWriteStr(out, n);
+            const std::uint32_t labelCount = g_presetLabels.is_object() ? static_cast<std::uint32_t>(g_presetLabels.size()) : 0U;
+            CacheWritePod(out, labelCount);
+            if (g_presetLabels.is_object()) {
+                for (const auto& [k, v] : g_presetLabels.items()) {
+                    CacheWriteStr(out, k);
+                    CacheWriteStr(out, v.is_string() ? v.get_ref<const std::string&>() : std::string{});
+                }
+            }
+            CacheWritePod(out, static_cast<std::uint32_t>(g_defaults.size()));
+            for (const auto& e : g_defaults) {
+                CacheWritePod(out, static_cast<std::uint32_t>(e.meshes.size()));
+                for (const auto& m : e.meshes) CacheWriteStr(out, m);
+                CacheWriteStr(out, e.ground);
+                CacheWriteStr(out, e.preset);
+                CacheWritePod(out, e.edit.hands);
+                CacheWritePod(out, e.edit.liftClearanceMm);
+                const std::uint8_t flags = (e.edit.wideBrim ? 1U : 0U) | (e.female ? 2U : 0U) | (e.alignment ? 4U : 0U);
+                CacheWritePod(out, flags);
+                if (e.alignment) {
+                    CacheWritePod(out, e.alignment->positionMm);
+                    CacheWritePod(out, e.alignment->rotationDegrees);
+                }
+            }
+            CacheWritePod(out, static_cast<std::uint32_t>(libBlob.size()));
+            out.insert(out.end(), libBlob.begin(), libBlob.end());
+
+            std::error_code ec;
+            std::filesystem::create_directories(cachePath.parent_path(), ec);
+            auto tmpPath = cachePath;
+            tmpPath += ".tmp";
+            {
+                std::ofstream f(tmpPath, std::ios::binary | std::ios::trunc);
+                if (!f.write(reinterpret_cast<const char*>(out.data()), static_cast<std::streamsize>(out.size()))) return;
+            }
+            std::filesystem::rename(tmpPath, cachePath, ec);
+            if (ec) std::filesystem::remove(tmpPath, ec);
+        }
+    } // namespace
+
     bool Install()
     {
         try {
-            std::ifstream in(PluginPaths::Data() / "grip-library.json");
-            const auto libraryJson = Json::parse(in);
-            if (libraryJson.at("schema") != 1 || libraryJson.at("fps") != kLibraryFps || libraryJson.at("first") != kGripFirstFrame)
-                throw std::runtime_error("invalid grip library");
-            g_library = CompileLibrary(libraryJson);
-            g_presetLabels = libraryJson.at("labels");
-            g_defaults.clear();
-            for (const auto& j : libraryJson.at("matches")) g_defaults.push_back(ParseEntry(j));
+            const auto libraryPath = PluginPaths::Data() / "grip-library.json";
+            std::string rawJson;
+            {
+                std::ifstream in(libraryPath, std::ios::binary | std::ios::ate);
+                if (!in) throw std::runtime_error("missing grip-library.json");
+                const auto sz = in.tellg();
+                if (sz <= 0) throw std::runtime_error("empty grip-library.json");
+                rawJson.resize(static_cast<std::size_t>(sz));
+                in.seekg(0);
+                if (!in.read(rawJson.data(), sz)) throw std::runtime_error("failed to read grip-library.json");
+            }
+            const auto sourceBytes = std::span<const std::uint8_t>(
+                reinterpret_cast<const std::uint8_t*>(rawJson.data()), rawJson.size());
+            const std::uint64_t sourceSize = sourceBytes.size();
+            const std::uint64_t sourceHash = Fnv1a64(sourceBytes);
+            const auto cachePath = GripCachePath();
+
+            std::array<std::string, kOutputBones> names{};
+            bool cacheHit = TryLoadGripCache(cachePath, sourceSize, sourceHash, names);
+            if (!cacheHit) {
+                const auto libraryJson = Json::parse(rawJson);
+                if (libraryJson.at("schema") != 1 || libraryJson.at("fps") != kLibraryFps || libraryJson.at("first") != kGripFirstFrame)
+                    throw std::runtime_error("invalid grip library");
+                g_library = CompileLibrary(libraryJson);
+                g_presetLabels = libraryJson.at("labels");
+                g_defaults.clear();
+                for (const auto& j : libraryJson.at("matches")) g_defaults.push_back(ParseEntry(j));
+                names = libraryJson.at("output").get<std::array<std::string, kOutputBones>>();
+                SaveGripCache(cachePath, sourceSize, sourceHash, names);
+            }
             ReadOverrides();
             auto module = REX::W32::GetModuleHandleW(L"OSF Animation.dll");
             auto fn =
                 module ? reinterpret_cast<OSF::API::RegisterClipPose>(REX::W32::GetProcAddress(module, "OSF_RegisterClipPoseV1")) : nullptr;
-            auto names = libraryJson.at("output").get<std::array<std::string, kOutputBones>>();
             std::array<const char*, kOutputBones> gripPointers{};
             for (size_t i = 0; i < names.size(); ++i) gripPointers[i] = names[i].c_str();
             std::array<const char*, kStowedToHeadBones> stowedToHeadPointers{};
@@ -946,7 +1165,7 @@ namespace SuitProtocol::Grip
             stowedToHeadPointers[kIdxGlanceNeck] = "C_Neck";
             stowedToHeadPointers[kIdxGlanceHead] = "C_Head";
             g_ready = fn && fn(kGripResource, gripPointers.data(), static_cast<std::uint32_t>(kOutputBones), SampleGrip);
-            if (g_ready && libraryJson.contains("equipReference")) {
+            if (g_ready && g_library.HasEquipReference()) {
                 const bool lin = fn("OSF/SuitProtocol/Animations/helmet_held_to_head.af",
                     gripPointers.data(), static_cast<std::uint32_t>(kOutputBones), SampleEquip<EquipClip::Lin>);
                 const bool heller = fn("OSF/SuitProtocol/Animations/helmet_held_to_head_heller.af",
@@ -996,7 +1215,8 @@ namespace SuitProtocol::Grip
                     kFirstPersonBones, SampleFirstPerson<false>);
                 REX::INFO("[HelmetGrip] first-person playback Equip={} Remove={}", fpEquip, fpRemove);
             }
-            REX::INFO("[HelmetGrip] shared playback {} ({} fitted profiles)", g_ready, g_defaults.size());
+            REX::INFO("[HelmetGrip] shared playback {} ({} fitted profiles, cache={})",
+                g_ready, g_defaults.size(), cacheHit ? "hit" : "built");
             return g_ready;
         } catch (const std::exception& e) {
             REX::WARN("[HelmetGrip] {}", e.what());

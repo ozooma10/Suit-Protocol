@@ -4,6 +4,7 @@
 #include "Core/AutoPolicy.h"
 #include "Core/FollowerDiscovery.h"
 #include "Core/LiveSettings.h"
+#include "Core/LoadDoorSeal.h"
 #include "Core/PlayerActivityTracker.h"
 #include "Core/Protocol.h"
 #include "Integration/CompanionSession.h"
@@ -95,11 +96,11 @@ namespace SuitProtocol
 
         void TrackLifecycle(bool loading);
         void ResetWorld(bool retiredWorld = false);
-        struct CommandContext { bool loading; double nowSeconds; };
+        struct CommandContext { bool loading; bool fading; double nowSeconds; };
         static bool CanWaitForWorld(const Command& command);
         void SuspendWorldCommands();
         static bool AcceptCommand(const Command& command, bool current);
-        void DrainCommands(bool loading, std::uint64_t epoch, double nowSeconds);
+        void DrainCommands(bool loading, bool fading, std::uint64_t epoch, double nowSeconds);
         void Handle(const Request& value, const CommandContext& context);
         void Handle(EquipmentCommand& value, const CommandContext& context);
         void Handle(CompanionCommand& value, const CommandContext& context);
@@ -110,8 +111,9 @@ namespace SuitProtocol
         void Handle(ReconcileCommand& value, const CommandContext& context);
         void Handle(Action& value, const CommandContext& context);
         void HandleEquipmentChange(const EquipmentCommand& command);
-        void HandleActivation(const ActivationCommand& command, double nowSeconds);
+        void HandleActivation(const ActivationCommand& command, bool fading, double nowSeconds);
         void PollAirlock(double nowSeconds);
+        void PollLoadDoor(std::uint32_t cell, bool fading, double nowSeconds);
         std::vector<std::uint32_t> CompanionIDs() const;
         void HandleCompanion(const CompanionCommand& command);
         void BindCompanion(std::uint32_t actor, bool restoring, bool automatic = false);
@@ -121,7 +123,7 @@ namespace SuitProtocol
         void RefreshFollowingActors(double now);
         void RefreshEquipmentActors();
         void TickCompanion(double nowSeconds, const FrameUIState& ui, bool loading, bool animationAvailable, const Status& player);
-        std::vector<FollowerProximity> SampleCompanionProximity() const;
+        void SampleCompanionProximity(std::vector<FollowerProximity>& out) const;
         void ExecuteReconciliation(ReconcileOrigin origin);
         void LogBusy(BusyReason busy, bool wantsChange);
 
@@ -145,6 +147,7 @@ namespace SuitProtocol
         std::atomic_bool m_worldResetPending{};
         std::atomic_bool m_hasEquipmentActors{};
         std::atomic<std::shared_ptr<const std::vector<std::uint32_t>>> m_equipmentActors;
+        std::vector<CommandEnvelope> m_drainScratch; // Frame-drain side scratch buffer; swapped with m_commands to avoid per-drain heap allocs.
 
         // Frame-drain side. Recursive: scene callbacks re-enter during scene start/stop.
         mutable std::recursive_mutex m_protocolLock;
@@ -162,10 +165,13 @@ namespace SuitProtocol
         bool m_nativeFollowers{};
         double m_nextNativeFollowerAt{};
         CompanionStagger m_companionStagger;
+        std::vector<FollowerProximity> m_proximityScratch;
+        std::vector<std::pair<std::uint32_t, std::size_t>> m_manualRanksScratch;
         std::optional<Request> m_frameManualCommand;
         double m_nextCompanionBindAt{};
         PlayerActivityTracker m_activity;
         AirlockCycle m_airlock;
+        LoadDoorSeal m_loadDoor;
         PlaceTracker m_place;
         bool m_needsReconcile{ true };
         bool m_excluded{}; // Helmet presentation exclusion as of the last reconciliation.

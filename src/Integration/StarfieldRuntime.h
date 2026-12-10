@@ -44,6 +44,8 @@ namespace SuitProtocol
     };
 
     FrameUIState SampleFrameUI() noexcept;
+    void InstallMenuStateSink() noexcept;
+    void ResyncMenuStateMask() noexcept;
 
     // The engine side of the protocol. Every method runs in OSF Animation's
     // verified frame drain or a synchronous scene callback from it.
@@ -101,6 +103,7 @@ namespace SuitProtocol
         BusyReason ReadBodyBusy() const;
         ActorPlace ReadPlace(const ActorPlace* previous = nullptr) const;
         bool IsAirlockExteriorExposed(std::uint32_t doorID) const;
+        bool IsLoadDoorDestinationExposed(const RE::TESObjectREFR& door) const;
         bool HasAirlockInteriorKeyword() const;
         bool InSafeAirlockInterior() const;
 
@@ -110,6 +113,7 @@ namespace SuitProtocol
             m_equippedHelmetForm.reset();
             m_equippedHelmetInstance.reset();
             m_equippedProfile = nullptr;
+            m_equippedCarriableCache.reset();
             m_frameRoot.reset();
             m_policyCadence.Invalidate();
             m_tetherSuitDirty = true;
@@ -122,6 +126,7 @@ namespace SuitProtocol
             m_waitingForModelFit = false;
             m_stowFitChanged = false;
             m_equippedModelFitDisabled = false;
+            m_equippedCarriableCache.reset();
         }
         bool HasEquippedHelmet() const { return EquippedHelmetForm() != 0; }
         // Vanilla draws the helmet only with the spacesuit. With no suit worn,
@@ -134,6 +139,7 @@ namespace SuitProtocol
             return HasEquippedHelmet() && (m_equippedIntegratedSuit || HelmetWithoutVisibleSuit());
         }
         std::uint32_t EquippedHelmetForm() const;
+        std::uint32_t StandaloneHelmetForm() const;
         // A measured or authored fit. Diagnostics only; animation does not require one.
         bool EquippedHelmetFitted() const;
         // A standalone helmet whose ground model can be carried, fitted or not.
@@ -145,7 +151,7 @@ namespace SuitProtocol
 
         // Worn-helmet presentation through vanilla's own hide values.
         void RefreshHelmetPresentation();
-        bool RefreshHelmetPresentation(double now, bool forceConditions);
+        bool RefreshHelmetPresentation(double now, bool forceConditions, const Status* status = nullptr);
         void MaintainHelmetPresentation();
         void SyncPlayerHelmetAcoustics(bool force = false);
         void ObserveExposure(double nowSeconds, bool breathable, bool airlockActive);
@@ -317,6 +323,7 @@ namespace SuitProtocol
         mutable bool m_equippedModelFitDisabled{};
         mutable bool m_equippedModelFitVerified{};
         mutable bool m_equippedModelFemale{};
+        mutable std::optional<bool> m_equippedCarriableCache;
         bool m_samplingFrame{};
         mutable std::optional<RE::NiPointer<RE::NiAVObject>> m_frameRoot;
         mutable RE::BSTSmartPointer<RE::TBO_InstanceData> m_equippedHelmetInstance;
@@ -432,5 +439,27 @@ namespace SuitProtocol
         std::array<RE::NiPointer<RE::NiAVObject>, kBeltSkinBoneCount> m_tetherSkinBones{};
         std::array<bool, kBeltSkinBoneCount> m_tetherSkinBoneLookedUp{};
         ProxyLocation m_tetherLocation{ ProxyLocation::Detached };
+        // Cached environment gravity and dirty/sleep state to avoid redundant scene-graph writes & pendulum steps at rest.
+        TetherEnvironment m_tetherEnvCache{};
+        std::uint32_t m_tetherEnvCell{};
+        std::chrono::steady_clock::time_point m_tetherEnvSampledAt{};
+        bool m_tetherEnvValid{};
+        bool m_tetherVisualSynced{};
+        ModelPlacement m_tetherLastWrittenAnchor{};
+        float m_tetherLastStrapOut{};
+        float m_tetherLastStrapTan{};
+        bool m_tetherProxySynced{};
+        TetherPose m_tetherLastWrittenPose{};
+        bool m_tetherLastReleaseActive{};
+        bool m_tetherSleepRefValid{};
+        std::array<float, 3> m_tetherLastActorLoc{};
+        std::array<float, 3> m_tetherLastHipsPos{};
+        std::array<float, 9> m_tetherLastHipsRot{};
+        std::array<float, 3> m_tetherLastPivotPos{};
+        std::array<float, 9> m_tetherLastAnchorRot{};
+        float m_tetherLastThighRear{};
+        float m_tetherLastThighFwd{};
+        float m_tetherLastMinOut{};
+        float m_tetherLastGravityG{ 1.0F };
     };
 }

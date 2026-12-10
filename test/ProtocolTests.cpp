@@ -7,6 +7,7 @@
 #include "Core/DiagnosticNames.h"
 #include "Core/PollToken.h"
 #include "Core/AirlockCycle.h"
+#include "Core/LoadDoorSeal.h"
 #include "Core/HairGeometryNames.h"
 #include "Core/GeometryFadeState.h"
 #include "Core/BeltTether.h"
@@ -3758,10 +3759,11 @@ namespace
         HelmetPolicyCadence cadence;
         CHECK(cadence.Due(0.0, true));
         cadence.Sampled(1.0);
-        CHECK(!cadence.Due(1.049, false));
-        CHECK(cadence.Due(1.05, false));
-        CHECK(!cadence.Due(1.199, true));
-        CHECK(cadence.Due(1.2, true));
+        // Steady unsealed polls at 10 Hz (0.10 s); steady sealed polls at 4 Hz (0.25 s).
+        CHECK(!cadence.Due(1.099, false));
+        CHECK(cadence.Due(1.10, false));
+        CHECK(!cadence.Due(1.249, true));
+        CHECK(cadence.Due(1.25, true));
         CHECK(cadence.Due(120.0, true));
         cadence.Sampled(120.0);
         cadence.Invalidate();
@@ -3770,18 +3772,68 @@ namespace
 
     TEST(TestHelmetPolicySamplesWhileTransitionCanWrite)
     {
+        HelmetPolicyCadence cadence;
+        cadence.Sampled(10.0);
+
         Status status;
+        // Reconciling requires immediate fresh conditions.
         CHECK(HelmetPolicyCadence::NeedsFreshPolicy(status));
+        CHECK(cadence.Due(10.0, true, status));
+
         status.phase = Phase::Sealed;
         CHECK(!HelmetPolicyCadence::NeedsFreshPolicy(status));
+        CHECK(!cadence.Due(10.20, true, status));
+        CHECK(cadence.Due(10.25, true, status));
+
+        // Pending transition polls at 20 Hz (0.05 s) rather than every single frame.
         status.pending.emplace();
-        CHECK(HelmetPolicyCadence::NeedsFreshPolicy(status));
+        CHECK(!HelmetPolicyCadence::NeedsFreshPolicy(status));
+        CHECK(!cadence.Due(10.049, true, status));
+        CHECK(cadence.Due(10.05, true, status));
         status.pending.reset();
-        status.active.emplace();
-        CHECK(HelmetPolicyCadence::NeedsFreshPolicy(status));
+
+        // Active unsealing polls at 20 Hz (0.05 s) to abort quickly on atmosphere loss.
+        status.active = Request{ .target = TargetState::Unsealed, .kind = RequestKind::Automatic };
+        CHECK(!cadence.Due(10.049, true, status));
+        CHECK(cadence.Due(10.05, true, status));
+
+        // Active sealing polls at 5 Hz (0.20 s) since helmet is already going onto head.
+        status.active = Request{ .target = TargetState::Sealed, .kind = RequestKind::Automatic };
+        CHECK(!cadence.Due(10.199, false, status));
+        CHECK(cadence.Due(10.20, false, status));
+
         status.active.reset();
         status.helmetHoldSceneHandle = 7;
         CHECK(!HelmetPolicyCadence::NeedsFreshPolicy(status));
+        CHECK(!cadence.Due(10.099, false, status));
+        CHECK(cadence.Due(10.10, false, status));
+    }
+
+    TEST(TestTetherPendulumSettlesAtRestAndWakesOnMotion)
+    {
+        TetherPendulum p;
+        const std::array<float, 9> rot{ 1.0F, 0.0F, 0.0F, 0.0F, 1.0F, 0.0F, 0.0F, 0.0F, 1.0F };
+        const std::array<float, 3> pos{ 0.0F, 0.0F, 1.0F };
+        p.Reset(0.18F);
+        CHECK(!p.IsSettled());
+        // Step stationary at 1g until settled.
+        for (int i = 0; i < 120; ++i) {
+            p.Step(1.0F / 60.0F, rot, pos, 0.18F, true);
+        }
+        CHECK(p.IsSettled());
+
+        // Sudden motion immediately wakes the pendulum.
+        const std::array<float, 3> moved{ 0.25F, 0.0F, 1.0F };
+        p.Step(1.0F / 60.0F, rot, moved, 0.18F, true);
+        CHECK(!p.IsSettled());
+
+        // Zero-G never reports settled because micro-drift stays alive.
+        p.Reset(0.18F);
+        const TetherEnvironment zeroG{ .gravityG = 0.0F };
+        for (int i = 0; i < 120; ++i) {
+            p.Step(1.0F / 60.0F, rot, pos, 0.18F, true, 0.0F, {}, 0.0F, zeroG);
+        }
+        CHECK(!p.IsSettled());
     }
 
     // ---- Rebuilt AutoPolicy, Protocol, AirlockCycle, and ActorPlace tests ----
@@ -5865,7 +5917,19 @@ namespace
         worker.StepStage(readRes);
         CHECK(vfsCalls == 1);
         CHECK(!worker.Poll().has_value());
-        // Step 2 reads NIF #1 + mesh + morph.dat and launches the background worker.
+        // Step 2 reads only NIF #1 (paced to 1 resource read per frame).
+        worker.StepStage(readRes);
+        CHECK(vfsCalls == 2);
+        CHECK(!worker.Poll().has_value());
+        // Step 3 reads only the hip-region LOD0 .mesh.
+        worker.StepStage(readRes);
+        CHECK(vfsCalls == 3);
+        CHECK(!worker.Poll().has_value());
+        // Step 4 reads morph.dat and launches the background worker (Step 5 launches if morph was last).
+        for (int s = 0; s < 3 && !worker.Poll().has_value(); ++s) {
+            worker.StepStage(readRes);
+            if (vfsCalls >= 4) break;
+        }
         worker.StepStage(readRes);
         CHECK(vfsCalls >= 4);
 
@@ -6491,6 +6555,35 @@ namespace
                     .startNotBefore = deadline }) == AutoAction::AnimateSeal);
             }
         }
+    }
+
+    TEST(TestCompanionStaggerNeedsProximitySampleOnlyOnNewAutoScene)
+    {
+        CompanionStagger stagger;
+        Status idle;
+        CHECK(!stagger.NeedsProximitySample(idle, true));
+        CHECK(!stagger.NeedsProximitySample(idle, false));
+
+        Status active;
+        active.sceneHandle = 77;
+        active.active = Request{ .target = TargetState::Unsealed, .kind = RequestKind::Automatic };
+        CHECK(!stagger.NeedsProximitySample(active, false));
+        CHECK(stagger.NeedsProximitySample(active, true));
+
+        const std::array f1{ FollowerProximity{ .actorID = 0x501, .distanceM = 2.0F, .inLineOfSight = true } };
+        stagger.Observe(1.0, 5, active, true, f1);
+        // Same scene handle: no further proximity sampling needed on subsequent frames.
+        CHECK(!stagger.NeedsProximitySample(active, true));
+
+        // New scene handle needs fresh proximity sample.
+        active.sceneHandle = 78;
+        CHECK(stagger.NeedsProximitySample(active, true));
+
+        // Returning to idle clears m_scene so a reused handle would sample again.
+        stagger.Observe(2.0, 5, idle, true, {});
+        CHECK(!stagger.NeedsProximitySample(idle, true));
+        active.sceneHandle = 77;
+        CHECK(stagger.NeedsProximitySample(active, true));
     }
 
     TEST(FirstPersonBrowSweepAlphaCurveShaping)
@@ -7211,6 +7304,291 @@ namespace
             const auto ev1 = guard.Evaluate(1.5, true, true, probe);
             CHECK(ev1.overrideExposed && !ev1.dispatchClear && probeCalls == 1);
         }
+    }
+
+    TEST(TestLoadDoorSealImmediateAndDelayedOpenConfirmation)
+    {
+        // Animated door already in state 2 (Opening) at activation waits for
+        // kMinOpenDelaySeconds of sustained Opening before starting to seal,
+        // filtering out fast load doors while firing cleanly on delayed gates.
+        LoadDoorSeal seal;
+        CHECK(seal.TryArm(0x2B3DA2, 0x2B3BC7, { 0x5986 }, 2, false, 10.0));
+        CHECK(seal.PendingOrActive() && seal.Confirming() && !seal.Active(10.0));
+        CHECK(seal.Door() == 0x2B3BC7 && seal.Cell() == 0x2B3DA2);
+        CHECK(seal.Companions().size() == 1 && seal.Companions()[0] == 0x5986);
+
+        // Still confirming at 0.74 s; repeated Use or another door cannot reset timer.
+        CHECK(!seal.TryArm(0x2B3DA2, 0x2B3BC7, { 0x5986 }, 2, false, 10.40));
+        CHECK(!seal.TryArm(0x2B3DA2, 0x2B3FFF, {}, 3, false, 10.50));
+        seal.Observe(0x2B3DA2, true, true, 2, false, 10.74);
+        CHECK(seal.Confirming() && !seal.Active(10.74));
+        seal.Observe(0x2B3DA2, true, true, 2, false, 10.75);
+        CHECK(seal.Active(10.75) && !seal.Confirming());
+
+        // Stays active across a multi-second animated opening (e.g. Cydonia 5.46 s)
+        // and through FaderMenu fade-out after openState transitions 2 -> 1.
+        seal.Observe(0x2B3DA2, true, true, 2, false, 15.0);
+        CHECK(seal.Active(15.0));
+        seal.Observe(0x2B3DA2, true, true, 1, false, 15.46); // brief frame before FaderMenu
+        CHECK(seal.Active(15.46));
+        seal.Observe(0x2B3DA2, true, true, 1, true, 15.50);  // FaderMenu fading out
+        CHECK(seal.Active(15.50));
+        seal.Observe(0x2B3DA2, true, true, 1, true, 15.90);
+        CHECK(seal.Active(15.90));
+        // Cell change resets cleanly on arrival.
+        seal.Observe(0x2C7792, true, true, 1, true, 16.0);
+        CHECK(!seal.PendingOrActive() && !seal.Active(16.0));
+
+        // One-frame anim-graph lag: openState == 3 (Closed) at activation waits up to
+        // 0.25 s for 3 -> 2, then requires kMinOpenDelaySeconds of sustained Opening.
+        CHECK(seal.TryArm(0x2B3DA2, 0x2B3BC7, { 0x5986 }, 3, false, 20.0));
+        CHECK(seal.PendingOrActive() && seal.Confirming() && !seal.Active(20.0));
+        seal.Observe(0x2B3DA2, true, true, 3, false, 20.05);
+        CHECK(seal.Confirming() && !seal.Active(20.05));
+        seal.Observe(0x2B3DA2, true, true, 2, false, 20.08);
+        CHECK(seal.Confirming() && !seal.Active(20.08));
+        seal.Observe(0x2B3DA2, true, true, 2, false, 20.82);
+        CHECK(seal.Confirming() && !seal.Active(20.82));
+        seal.Observe(0x2B3DA2, true, true, 2, false, 20.83);
+        CHECK(seal.Active(20.83) && !seal.Confirming());
+        // Leaving Automatic mode immediately clears sealing.
+        seal.Observe(0x2B3DA2, false, true, 2, false, 21.0);
+        CHECK(!seal.PendingOrActive());
+    }
+
+    TEST(TestLoadDoorSealRejectsInstantBlockedAndStuckDoors)
+    {
+        LoadDoorSeal seal;
+        const double dnan = std::numeric_limits<double>::quiet_NaN();
+        const double dinf = std::numeric_limits<double>::infinity();
+        const auto startSealing = [&](std::uint32_t cell, std::uint32_t door, double t0) {
+            CHECK(seal.TryArm(cell, door, {}, 2, false, t0));
+            seal.Observe(cell, true, true, 2, false, t0 + LoadDoorSeal::kMinOpenDelaySeconds);
+            CHECK(seal.Active(t0 + LoadDoorSeal::kMinOpenDelaySeconds));
+        };
+
+        // Reject invalid inputs, non-animated/instant states, and already-fading activations.
+        CHECK(!seal.TryArm(0, 0x100, {}, 2, false, 1.0));
+        CHECK(!seal.TryArm(0x10, 0, {}, 2, false, 1.0));
+        CHECK(!seal.TryArm(0x10, 0x100, {}, 2, true, 1.0));
+        CHECK(!seal.TryArm(0x10, 0x100, {}, 0, false, 1.0));
+        CHECK(!seal.TryArm(0x10, 0x100, {}, 1, false, 1.0));
+        CHECK(!seal.TryArm(0x10, 0x100, {}, 4, false, 1.0));
+        CHECK(!seal.TryArm(0x10, 0x100, {}, 2, false, dnan));
+        CHECK(!seal.TryArm(0x10, 0x100, {}, 2, false, dinf));
+
+        // Fast animated load door (e.g. 0.53 s ship hatch or 0.67 s industrial door)
+        // finishes opening or begins fading before kMinOpenDelaySeconds -> never seals.
+        CHECK(seal.TryArm(0x10, 0x150, {}, 2, false, 2.0));
+        seal.Observe(0x10, true, true, 2, false, 2.50);
+        CHECK(seal.Confirming() && !seal.Active(2.50));
+        seal.Observe(0x10, true, true, 1, false, 2.67);
+        CHECK(!seal.PendingOrActive() && !seal.Active(2.67));
+
+        CHECK(seal.TryArm(0x10, 0x151, {}, 2, false, 3.0));
+        seal.Observe(0x10, true, true, 2, true, 3.53);
+        CHECK(!seal.PendingOrActive() && !seal.Active(3.53));
+
+        // Script-blocked door stays Closed (3): expires after kConfirmWindowSeconds,
+        // and repeated activations cannot extend the confirmation window.
+        CHECK(seal.TryArm(0x10, 0x100, {}, 3, false, 5.0));
+        CHECK(!seal.TryArm(0x10, 0x100, {}, 3, false, 5.20));
+        seal.Observe(0x10, true, true, 3, false, 5.24);
+        CHECK(seal.Confirming());
+        seal.Observe(0x10, true, true, 3, false, 5.25);
+        CHECK(!seal.PendingOrActive() && !seal.Active(5.25));
+
+        // Instant door that fades while Confirming cancels without ever sealing.
+        CHECK(seal.TryArm(0x10, 0x101, {}, 3, false, 10.0));
+        seal.Observe(0x10, true, true, 3, true, 10.02);
+        CHECK(!seal.PendingOrActive());
+
+        // Door that opens (2 -> 1) without ever fading (e.g. script-cancelled teleport)
+        // releases cleanly after kPostOpenGraceSeconds.
+        startSealing(0x10, 0x102, 20.0);
+        seal.Observe(0x10, true, true, 1, false, 22.0);
+        CHECK(seal.Active(22.0));
+        seal.Observe(0x10, true, true, 1, false, 23.4);
+        CHECK(seal.Active(23.4));
+        seal.Observe(0x10, true, true, 1, false, 23.5);
+        CHECK(!seal.PendingOrActive() && !seal.Active(23.5));
+
+        // Repeated Use (same or different door) during Sealing cannot downgrade or extend kMaxSealingSeconds.
+        startSealing(0x10, 0x103, 30.0);
+        const double sealStart = 30.0 + LoadDoorSeal::kMinOpenDelaySeconds;
+        CHECK(!seal.TryArm(0x10, 0x103, {}, 2, false, 40.0));
+        CHECK(!seal.TryArm(0x10, 0x199, {}, 3, false, 35.0));
+        CHECK(seal.Active(35.0) && seal.Door() == 0x103);
+        CHECK(seal.Active(sealStart + LoadDoorSeal::kMaxSealingSeconds - 0.1));
+        CHECK(!seal.Active(sealStart + LoadDoorSeal::kMaxSealingSeconds));
+        seal.Observe(0x10, true, true, 2, false, sealStart + LoadDoorSeal::kMaxSealingSeconds);
+        CHECK(!seal.PendingOrActive());
+
+        // Non-finite or backward clock samples reset cleanly (including during post-open grace).
+        startSealing(0x10, 0x104, 60.0);
+        CHECK(!seal.Active(dnan));
+        seal.Observe(0x10, true, true, 1, false, 62.0);
+        CHECK(seal.Active(62.0));
+        seal.Observe(0x10, true, true, 1, false, 61.5);
+        CHECK(!seal.PendingOrActive());
+
+        startSealing(0x10, 0x104, 70.0);
+        seal.Observe(0x10, true, true, 2, false, 69.0);
+        CHECK(!seal.PendingOrActive());
+    }
+
+    TEST(TestLoadDoorFadeInterruptStopsSceneAndSettlesSealed)
+    {
+        // When FaderMenu interrupts an uncommitted load-door seal (forceDesired=true),
+        // the OSF scene stops cleanly before PositionPlayer while settling to Sealed.
+        auto [runtime, protocol] = Rig{ TargetState::Unsealed };
+        protocol.Submit(RequestFor(TargetState::Sealed, RequestKind::Automatic));
+        protocol.Tick(Ctx());
+        const auto handle = protocol.GetStatus().sceneHandle;
+        CHECK(handle != 0 && protocol.GetStatus().phase == Phase::Sealing && !protocol.GetStatus().committed);
+
+        protocol.Interrupt(InterruptReason::Loading, true);
+        const auto status = protocol.GetStatus();
+        CHECK(!status.active && status.sceneHandle == 0);
+        CHECK(status.phase == Phase::Sealed && status.stable == TargetState::Sealed && status.desired == TargetState::Sealed);
+        CHECK(runtime.visualSealed && !runtime.stowedHelmetVisible);
+        CHECK(runtime.currentActorScene == 0 && runtime.sealFinishedCount == 1);
+    }
+
+    TEST(TestLoadDoorSealReversesActiveUnsealAndHeldHelmet)
+    {
+        // Activating an exposed load door while mid-unseal (helmet in hand) redirects
+        // straight to RaiseFromHand instead of finishing stow first.
+        {
+            auto [runtime, protocol] = Rig{ TargetState::Sealed };
+            runtime.allowRedirect = true;
+            protocol.Submit(RequestFor(TargetState::Unsealed, RequestKind::Automatic));
+            protocol.Tick(Ctx());
+            const auto handle = protocol.GetStatus().sceneHandle;
+            protocol.OnCue(handle, "suitprotocol.helmet.hide_head");
+            protocol.OnCue(handle, "suitprotocol.transition.commit");
+            CHECK(protocol.GetStatus().carrier == HelmetCarrier::Hand);
+
+            protocol.AbortUnseal();
+            const auto status = protocol.GetStatus();
+            CHECK(status.phase == Phase::Sealing && status.desired == TargetState::Sealed);
+            CHECK(status.redirecting && status.sceneHandle == handle);
+            CHECK(!runtime.redirects.empty() && runtime.redirects.back().plan.kind == RedirectKind::RaiseFromHand);
+        }
+
+        // Activating an exposed load door while carrying a helmet promotes the hold to seal.
+        {
+            auto [runtime, protocol] = Rig{ TargetState::Unsealed };
+            runtime.allowRedirect = true;
+            CHECK(protocol.ToggleHelmetHold());
+            const auto handle = protocol.GetStatus().helmetHoldSceneHandle;
+            protocol.OnCue(handle, "suitprotocol.hold.enter");
+            CHECK(protocol.GetStatus().holdingHelmet && protocol.GetStatus().carrier == HelmetCarrier::Hand);
+
+            protocol.AbortUnseal();
+            const auto status = protocol.GetStatus();
+            CHECK(status.phase == Phase::Sealing && status.sceneHandle == handle);
+            CHECK(status.active && status.active->fromHelmetHold);
+            CHECK(!runtime.redirects.empty() && runtime.redirects.back().plan.kind == RedirectKind::RaiseFromHand);
+        }
+    }
+
+    TEST(TestCompiledGripLibraryBinaryRoundTrip)
+    {
+        const auto libraryPath = std::filesystem::path("dist/SFSE/Plugins/SuitProtocol/grip-library.json");
+        std::ifstream in(libraryPath);
+        CHECK(in.good());
+        const auto json = Grip::Json::parse(in);
+        const auto fromJson = Grip::CompileLibrary(json);
+        CHECK(static_cast<bool>(fromJson));
+        CHECK(fromJson.HasEquipReference());
+
+        std::vector<std::uint8_t> blob;
+        CHECK(fromJson.Serialize(blob));
+        CHECK(blob.size() > 1024);
+
+        // Corrupted/truncated blobs must fail cleanly without throwing.
+        CHECK(!Grip::CompiledLibrary::Deserialize({}).has_value());
+        CHECK(!Grip::CompiledLibrary::Deserialize(std::span<const std::uint8_t>(blob.data(), 12)).has_value());
+        auto badMagic = blob;
+        badMagic[0] = 'X';
+        CHECK(!Grip::CompiledLibrary::Deserialize(badMagic).has_value());
+
+        const auto fromBin = Grip::CompiledLibrary::Deserialize(blob);
+        CHECK(fromBin.has_value());
+        CHECK(fromBin->HasEquipReference() == fromJson.HasEquipReference());
+
+        for (const std::string& preset : { std::string("constellation-v1"), std::string("h00"), std::string("h05") }) {
+            CHECK(fromBin->HasPreset(preset));
+            Grip::Adjustment edit{};
+            edit.hands[0][0] = 2.5;
+            edit.hands[1][2] = -1.5;
+            const auto mJson = fromJson.Prepare(preset, edit, true);
+            const auto mBin = fromBin->Prepare(preset, edit, true);
+            CHECK(mJson && mBin);
+            CHECK(mJson->frames.size() == mBin->frames.size());
+            CHECK(mJson->visorReach.size() == mBin->visorReach.size());
+            CHECK(mJson->equip[0].size() == mBin->equip[0].size());
+            CHECK(mJson->equip[1].size() == mBin->equip[1].size());
+            for (std::size_t f = 0; f < mJson->frames.size(); ++f) {
+                for (std::size_t b = 0; b < Grip::kOutputBones; ++b) {
+                    for (std::size_t k = 0; k < 4; ++k) {
+                        CHECK(mJson->frames[f][b].rotation[k] == mBin->frames[f][b].rotation[k]);
+                    }
+                    for (std::size_t k = 0; k < 3; ++k) {
+                        CHECK(mJson->frames[f][b].position[k] == mBin->frames[f][b].position[k]);
+                    }
+                }
+            }
+        }
+    }
+
+    TEST(TestDeferredSuitHipMeasurePacesOneResourcePerStep)
+    {
+        Grip::DeferredSuitHipMeasure measure;
+        CHECK(!measure.Busy());
+        const std::vector<std::string> worn{ "armor/test/suit_a.nif", "armor/test/suit_b.nif" };
+        CHECK(measure.Start("M|suit_a|suit_b", 0x1234U, false, worn));
+        CHECK(measure.Busy());
+
+        std::vector<std::string> calls;
+        int steps = 0;
+        while (measure.Busy() && steps < 32) {
+            std::size_t nonEmptyThisStep = 0;
+            measure.StepStage([&](const std::string& path) -> std::vector<std::uint8_t> {
+                calls.push_back(path);
+                // Return non-empty dummy bytes for NIFs (no hip parts -> cleanly advances 1 NIF/step).
+                if (path.ends_with(".nif")) {
+                    ++nonEmptyThisStep;
+                    return { 1, 2, 3, 4 };
+                }
+                return {};
+            });
+            CHECK(nonEmptyThisStep <= 1U);
+            if (auto res = measure.Poll()) {
+                CHECK(res->suitForm == 0x1234U);
+                CHECK(!res->error);
+                break;
+            }
+            ++steps;
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        CHECK(!measure.Busy());
+        CHECK(calls.size() == 2U);
+    }
+
+    TEST(TestStaleAirlockGuardClearedInFlight)
+    {
+        StaleAirlockGuard guard;
+        CHECK(!guard.ClearedInFlight());
+        CHECK(!guard.NeedsFreshConditions(false));
+        const auto res = guard.Evaluate(10.0, true, true, [] { return true; });
+        CHECK(res.overrideExposed && res.dispatchClear);
+        CHECK(guard.ClearedInFlight());
+        CHECK(guard.NeedsFreshConditions(false));
+        CHECK(!guard.NeedsFreshConditions(true));
+        (void)guard.Evaluate(10.5, true, false, [] { return false; });
+        CHECK(!guard.ClearedInFlight());
     }
 }
 

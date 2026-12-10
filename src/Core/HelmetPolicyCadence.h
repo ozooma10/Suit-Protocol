@@ -11,13 +11,38 @@ namespace SuitProtocol
     class HelmetPolicyCadence
     {
     public:
-        bool Due(double now, bool sealed) const { return now >= m_sampledAt + (sealed ? 0.20 : 0.05); }
-        void Sampled(double now) { m_sampledAt = now; }
-        void Invalidate() { m_sampledAt = -std::numeric_limits<double>::infinity(); }
+        static constexpr double kSealedSteadySeconds = 0.25;
+        static constexpr double kUnsealedSteadySeconds = 0.10;
+        static constexpr double kActiveUnsealSeconds = 0.05;
+        static constexpr double kActiveSealSeconds = 0.20;
 
-        static bool NeedsFreshPolicy(const Status& status)
+        [[nodiscard]] static double Interval(bool sealed, const Status& status) noexcept
         {
-            return status.phase == Phase::Reconciling || status.pending || status.active;
+            if (status.phase == Phase::Reconciling) return 0.0;
+            if (status.pending) return kActiveUnsealSeconds;
+            if (status.active) {
+                return IsSealed(status.active->target) ? kActiveSealSeconds : kActiveUnsealSeconds;
+            }
+            return sealed ? kSealedSteadySeconds : kUnsealedSteadySeconds;
+        }
+
+        [[nodiscard]] bool Due(double now, bool sealed) const noexcept
+        {
+            return now >= m_sampledAt + (sealed ? kSealedSteadySeconds : kUnsealedSteadySeconds);
+        }
+
+        [[nodiscard]] bool Due(double now, bool sealed, const Status& status) const noexcept
+        {
+            if (status.phase == Phase::Reconciling) return true;
+            return now >= m_sampledAt + Interval(sealed, status);
+        }
+
+        void Sampled(double now) noexcept { m_sampledAt = now; }
+        void Invalidate() noexcept { m_sampledAt = -std::numeric_limits<double>::infinity(); }
+
+        [[nodiscard]] static bool NeedsFreshPolicy(const Status& status) noexcept
+        {
+            return status.phase == Phase::Reconciling;
         }
 
     private:

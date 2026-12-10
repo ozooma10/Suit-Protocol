@@ -11,8 +11,8 @@ add_rules("plugin.vsxmake.autoupdate")
 add_requires("nlohmann_json 3.11.3")
 
 option("dev_telemetry")
-    set_default(true)
-    set_description("F10/F11 pose and helmet mesh CSV capture (off for release packages)")
+    set_default(false)
+    set_description("F10/F11 pose and helmet mesh CSV capture (opt-in, development only; never ship)")
     add_defines("SUIT_PROTOCOL_DEV_TELEMETRY=1")
 option_end()
 

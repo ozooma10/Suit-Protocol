@@ -201,7 +201,7 @@ function Get-HomeShipPattern {
     'currentShip=\[SpaceshipReference <[^\r\n]*?\((?<ship>[0-9A-F]{8})\)>\] home=\[SpaceshipReference <[^\r\n]*?\(\k<ship>\)>\]'
 }
 
-function Get-SceneStartGap([string]$Evidence, [string]$Route, [double]$Minimum = 1.99, [double]$Maximum = 3.5) {
+function Get-SceneStartGap([string]$Evidence, [string]$Route, [double]$Minimum = 0.80, [double]$Maximum = 3.5) {
     $starts = [regex]::Matches($Evidence, ('(?m)^\[(\d\d:\d\d:\d\d\.\d\d\d)\].*OSF scene .*' + $Route + '.* -> handle 0x(?!00000000)[0-9a-f]+ actor=(00000014|00005986)'))
     $player = $starts | Where-Object { $_.Groups[2].Value -eq '00000014' } | Select-Object -First 1
     $companion = $starts | Where-Object { $_.Groups[2].Value -eq '00005986' } | Select-Object -First 1

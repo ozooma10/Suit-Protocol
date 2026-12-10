@@ -23,9 +23,9 @@ namespace SuitProtocol
     }
 
     void CompanionSession::Tick(double nowSeconds, const FrameUIState& ui, bool loading, bool animationAvailable,
-        const CompanionStagger& stagger, std::size_t proximityRank, bool airlockSealing, FollowerState follower, const Status& player,
-        std::optional<Request> manualCommand, const ActorPlace& playerPlace, bool playerExposedExterior,
-        std::optional<TargetState> playerOverride)
+        const CompanionStagger& stagger, std::size_t proximityRank, bool airlockSealing, bool loadDoorSealing,
+        FollowerState follower, const Status& player, std::optional<Request> manualCommand,
+        const ActorPlace& playerPlace, bool playerExposedExterior, std::optional<TargetState> playerOverride)
     {
         if (m_released) return;
         SP_PROFILE_SCOPE("Companion.SessionTick");
@@ -51,10 +51,19 @@ namespace SuitProtocol
 
         const auto [place, cellChanged, areaChanged] = m_place.Observe(m_runtime.ReadPlace(&m_place.Current()), ui.fading);
 
-        const bool hasAirlockInterior = m_runtime.HasAirlockInteriorKeyword();
+        std::optional<bool> hasAirlockInteriorCache;
+        const auto readAirlockInterior = [&]() {
+            if (!hasAirlockInteriorCache) {
+                hasAirlockInteriorCache = m_runtime.HasAirlockInteriorKeyword();
+            }
+            return *hasAirlockInteriorCache;
+        };
+        const auto currentStatus = m_protocol.GetStatus();
+        const bool staleClearFinished = m_staleAirlock.ClearedInFlight() &&
+            m_staleAirlock.NeedsFreshConditions(readAirlockInterior());
         m_runtime.RefreshHelmetPresentation(nowSeconds, m_needsReconcile || areaChanged || cellChanged ||
-            HelmetPolicyCadence::NeedsFreshPolicy(m_protocol.GetStatus()) || m_cleanup.Requested() || manualCommand ||
-            m_staleAirlock.NeedsFreshConditions(hasAirlockInterior));
+            HelmetPolicyCadence::NeedsFreshPolicy(currentStatus) || m_cleanup.Requested() || manualCommand ||
+            staleClearFinished, &currentStatus);
         if (!m_runtime.VanillaSealed()) return;
 
         auto* actor = frame.Actor();
@@ -77,18 +86,24 @@ namespace SuitProtocol
 
         const bool automaticPolicy = m_automatic && m_runtime.Mode() == BehaviorMode::Automatic;
         bool breathable = m_runtime.CanHideHelmet();
-        const bool staleAirlockEligible = m_automatic && follower == FollowerState::Following &&
-            playerExposedExterior && SameExteriorWalk(playerPlace, place) && breathable && hasAirlockInterior;
-        if (const auto stale = m_staleAirlock.Evaluate(nowSeconds, staleAirlockEligible, hasAirlockInterior, [&] {
-                auto* playerActor = RE::PlayerCharacter::GetSingleton();
-                return playerActor && actor && AirlockAccess::IsStaleAirlockInteriorCompanion(*playerActor, *actor);
-            }); stale.overrideExposed) {
-            breathable = false;
-            if (stale.dispatchClear && actor) {
-                const bool dispatched = AirlockAccess::ClearStaleInsideAirlock(*actor);
-                REX::INFO("[Airlock {:08X}] {} stale inside-airlock state in exposed exterior",
-                    ActorFormID(), dispatched ? "cleared" : "detected (quest dispatch unavailable)");
+        const bool staleAirlockContext = m_automatic && follower == FollowerState::Following &&
+            playerExposedExterior && SameExteriorWalk(playerPlace, place) && breathable;
+        if (m_staleAirlock.ClearedInFlight() || staleAirlockContext) {
+            const bool hasAirlockInterior = readAirlockInterior();
+            const bool staleAirlockEligible = staleAirlockContext && hasAirlockInterior;
+            if (const auto stale = m_staleAirlock.Evaluate(nowSeconds, staleAirlockEligible, hasAirlockInterior, [&] {
+                    auto* playerActor = RE::PlayerCharacter::GetSingleton();
+                    return playerActor && actor && AirlockAccess::IsStaleAirlockInteriorCompanion(*playerActor, *actor);
+                }); stale.overrideExposed) {
+                breathable = false;
+                if (stale.dispatchClear && actor) {
+                    const bool dispatched = AirlockAccess::ClearStaleInsideAirlock(*actor);
+                    REX::INFO("[Airlock {:08X}] {} stale inside-airlock state in exposed exterior",
+                        ActorFormID(), dispatched ? "cleared" : "detected (quest dispatch unavailable)");
+                }
             }
+        } else {
+            m_staleAirlock.Reset();
         }
 
         if (m_needsReconcile) {
@@ -109,31 +124,48 @@ namespace SuitProtocol
         }
 
         auto status = m_protocol.GetStatus();
-        const auto blocker = frame.CheckAvailability(status);
+        const bool anticipatedSeal = airlockSealing || loadDoorSealing;
+        std::optional<InterruptReason> blocker;
+        bool blockerSampled = false;
+        const auto ensureBlocker = [&]() -> std::optional<InterruptReason> {
+            if (!blockerSampled) {
+                blocker = frame.CheckAvailability(status, loadDoorSealing);
+                blockerSampled = true;
+            }
+            return blocker;
+        };
+        if (loading || status.active || status.pending || status.helmetHoldSceneHandle ||
+            status.photoModeHeld || status.dialogueHeld || anticipatedSeal ||
+            manualCommand.has_value() || m_manualFollow.Pending()) {
+            (void)ensureBlocker();
+        }
         if (m_automatic) frame.ObserveActivity(automaticPolicy);
 
         BusyReason loggedBusy{ BusyReason::None };
         if (!ui.photoModeOpen && (automaticPolicy || !breathable)) {
-            if (!breathable) {
+            const auto mirroredOverride = SamePlace(playerPlace, m_place.Current()) ? playerOverride : std::nullopt;
+            const auto natural = AutoPolicy::NaturalTarget(breathable, anticipatedSeal);
+            const auto desired = (!breathable || anticipatedSeal) ? natural : mirroredOverride.value_or(natural);
+            const double startNotBefore = stagger.Until(frame.Cell(), desired, ActorFormID());
+            if (!breathable || (anticipatedSeal && !ensureBlocker() && m_runtime.ReadBodyBusy() == BusyReason::None &&
+                nowSeconds >= startNotBefore)) {
                 m_manualFollow.Reset();
                 m_protocol.AbortUnseal();
                 status = m_protocol.GetStatus();
             }
-            const auto mirroredOverride = SamePlace(playerPlace, m_place.Current()) ? playerOverride : std::nullopt;
-            const auto natural = AutoPolicy::NaturalTarget(breathable, airlockSealing);
-            const auto desired = (!breathable || airlockSealing) ? natural : mirroredOverride.value_or(natural);
-            const auto busy = frame.ReadBusy(blocker, !IsSealed(desired));
+            const bool wantsChange = desired != status.stable && !status.active;
+            const auto busy = wantsChange ? frame.ReadBusy(ensureBlocker(), !IsSealed(desired)) : BusyReason::None;
             const auto action = m_autoPolicy.Update({
                 .now = nowSeconds,
                 .breathable = breathable,
-                .airlockSealing = airlockSealing,
+                .airlockSealing = anticipatedSeal,
                 .busy = busy != BusyReason::None,
                 .areaChanged = areaChanged,
                 .carriable = carriable,
                 .animationAvailable = animationAvailable,
                 .current = status.stable,
                 .animating = status.active.has_value(),
-                .startNotBefore = stagger.Until(frame.Cell(), desired, ActorFormID()),
+                .startNotBefore = startNotBefore,
                 .mirroredOverride = mirroredOverride,
                 .mode = automaticPolicy ? BehaviorMode::Automatic : BehaviorMode::Manual
             });

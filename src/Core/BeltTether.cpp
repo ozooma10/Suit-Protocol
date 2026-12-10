@@ -1584,10 +1584,12 @@ namespace SuitProtocol
         m_lastHipImpactSpeed = 0.0F;
         m_hasPrevPos = false;
         m_hasPrevYaw = false;
+        m_settledFrames = 0;
     }
 
     void TetherPendulum::SetDrivenStrap(float strapOutRad, float strapTanRad) noexcept
     {
+        m_settledFrames = 0;
         m_pose = {};
         m_pose.strapOutRad = std::isfinite(strapOutRad) ? std::clamp(strapOutRad, 0.0F, 1.10F) : 0.08726646F;
         m_pose.strapTanRad = std::isfinite(strapTanRad) ? std::clamp(strapTanRad, -1.05F, 1.55F) : 0.0F;
@@ -1627,6 +1629,7 @@ namespace SuitProtocol
         m_releaseDropTwistMax = std::abs(m_pose.helmTwistRad);
         m_releaseDropTimer = swungDrop ? 0.85F : 0.0F;
         m_lastHipImpactSpeed = 0.0F;
+        m_settledFrames = 0;
 
         if (measuredVel &&
             std::isfinite(measuredVel->strapOut) && std::isfinite(measuredVel->strapTan) &&
@@ -1678,10 +1681,12 @@ namespace SuitProtocol
         m_releaseDropTwistMax = 0.0F;
         m_releaseDropTimer = std::abs(m_pose.strapTanRad) > 0.20F ? 0.45F : 0.0F;
         m_lastHipImpactSpeed = 0.0F;
+        m_settledFrames = 0;
     }
 
     void TetherPendulum::KickReleaseImpulse(const TetherTuning& tuning) noexcept
     {
+        m_settledFrames = 0;
         const float g = std::isfinite(tuning.motionGain) ? std::clamp(tuning.motionGain, 0.20F, 4.00F) : 2.15F;
         const float scale = std::clamp(0.45F + 0.45F * g, 0.50F, 2.20F);
         m_strapOutVel += 0.55F * scale;
@@ -1702,6 +1707,7 @@ namespace SuitProtocol
                               const TetherEnvironment& env) noexcept
     {
         m_lastHipImpactSpeed = 0.0F;
+        const TetherPose poseBefore = m_pose;
         const float safeMinOut = std::isfinite(minOutRad) ? std::clamp(minOutRad, 0.0F, 0.85F) : 0.08726646F;
         const float safeThigh = std::isfinite(thighRearward) ? std::clamp(thighRearward, 0.0F, 0.75F) : 0.0F;
         const float safeThighFwd = std::isfinite(thighForward) ? std::clamp(thighForward, -0.75F, 0.75F) : 0.0F;
@@ -2085,6 +2091,31 @@ namespace SuitProtocol
             m_releaseDropStrapTanMax = 0.0F;
         }
 
+        const auto updateSettled = [&](bool activeLoaded) noexcept {
+            const float velSq = m_fastVel[0] * m_fastVel[0] + m_fastVel[1] * m_fastVel[1] + m_fastVel[2] * m_fastVel[2]
+                              + m_slowVel[0] * m_slowVel[0] + m_slowVel[1] * m_slowVel[1] + m_slowVel[2] * m_slowVel[2];
+            // Allow sub-locomotion standing idle breathing (~1-4 cm/s) to settle as long as all
+            // pendulum angles and angular velocities have decayed to rest.
+            bool quiet = zeroGBlend == 0.0F && !strapDropping && !dropping && m_releaseDropTimer <= 0.0F &&
+                m_hasPrevPos && m_hasPrevYaw &&
+                velSq < 4e-3F && std::abs(m_fastYawVel) < 4e-2F && std::abs(m_slowYawVel) < 4e-2F &&
+                m_filteredThighRear < 4e-3F && std::abs(m_filteredThighFwd) < 4e-3F &&
+                std::abs(m_strapOutVel) < 2e-3F && std::abs(m_strapTanVel) < 2e-3F &&
+                std::abs(m_pose.strapOutRad - poseBefore.strapOutRad) < 5e-4F &&
+                std::abs(m_pose.strapTanRad - poseBefore.strapTanRad) < 5e-4F;
+            if (quiet && activeLoaded) {
+                quiet = std::abs(m_helmOutVel) < 2e-3F && std::abs(m_helmTanVel) < 2e-3F && std::abs(m_helmTwistVel) < 2e-3F &&
+                    std::abs(m_pose.helmOutRad - poseBefore.helmOutRad) < 5e-4F &&
+                    std::abs(m_pose.helmTanRad - poseBefore.helmTanRad) < 5e-4F &&
+                    std::abs(m_pose.helmTwistRad - poseBefore.helmTwistRad) < 5e-4F;
+            }
+            if (quiet) {
+                if (m_settledFrames < 8U) ++m_settledFrames;
+            } else {
+                m_settledFrames = 0;
+            }
+        };
+
         if (!loaded) {
             m_pose.helmOutRad = 0.0F;
             m_pose.helmTanRad = 0.0F;
@@ -2096,6 +2127,7 @@ namespace SuitProtocol
             m_releaseDropTanMax = 0.0F;
             m_releaseDropTwistMax = 0.0F;
             m_releaseDropTimer = std::max(0.0F, m_releaseDropTimer - dt);
+            updateSettled(false);
             return;
         }
 
@@ -2110,5 +2142,6 @@ namespace SuitProtocol
             m_releaseDropTwistMax = 0.0F;
         }
         m_releaseDropTimer = std::max(0.0F, m_releaseDropTimer - dt);
+        updateSettled(true);
     }
 } // namespace SuitProtocol

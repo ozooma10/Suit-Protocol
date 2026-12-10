@@ -867,6 +867,15 @@ namespace
                 if (!library.HasPreset(preset)) throw std::runtime_error("missing shipped grip");
                 return 1;
             });
+        std::vector<std::uint8_t> gripBlob;
+        if (!library) library = CompileLibrary(libraryJson);
+        if (!library.Serialize(gripBlob)) throw std::runtime_error("grip binary serialize failed");
+        bench.Measure("grip_library_binary_load", "pose", "startup_or_cold",
+            "CompiledLibrary::Deserialize warm binary cache load", 4, [&](unsigned) {
+                auto loaded = CompiledLibrary::Deserialize(gripBlob);
+                if (!loaded || !loaded->HasPreset(preset)) throw std::runtime_error("missing cached grip");
+                return gripBlob.size();
+            });
         if (!library) library = CompileLibrary(libraryJson);
 
         bench.Measure("grip_prepare", "pose", "per_event",

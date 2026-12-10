@@ -6,7 +6,7 @@
   Enable that mod at a higher priority than "Suit Protocol" while profiling. The normal mod and
   the development xmake configuration are not touched.
 #>
-param([switch] $DisableDevTelemetry)
+param([switch] $EnableDevTelemetry)
 
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
@@ -19,7 +19,7 @@ $savedConfigDir = $env:XMAKE_CONFIGDIR
 Push-Location $repo
 try {
     $env:XMAKE_CONFIGDIR = Join-Path $repo 'build\profile'
-    xmake f -y -m releasedbg -o build/profile --profiling=y "--dev_telemetry=$($DisableDevTelemetry ? 'n' : 'y')"
+    xmake f -y -m releasedbg -o build/profile --profiling=y "--dev_telemetry=$($EnableDevTelemetry ? 'y' : 'n')"
     xmake build -y 'Suit Protocol'
 
     $plugins = New-Item -ItemType Directory -Force (Join-Path $mod 'SFSE\Plugins')

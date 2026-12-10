@@ -21,6 +21,7 @@
 #include <mutex>
 #include <numbers>
 #include <optional>
+#include <thread>
 #include <vector>
 #endif
 
@@ -646,34 +647,45 @@ namespace SuitProtocol::Telemetry
             return;
         }
         const auto path = MakeCapturePath(ResolveCaptureDirectory(), wasAuto, tag);
-        std::ofstream out(path, std::ios::binary | std::ios::trunc);
-        if (!out) {
-            REX::ERROR("[PoseTelemetry] failed to write CSV capture to '{}'", path.string());
-            QueueHudNotice("SUIT PROTOCOL: CAPTURE SAVE FAILED");
-            return;
-        }
-        out << kCsvHeader;
-        for (const auto& row : captured) {
-            out << FormatCsvRow(row);
-        }
-        out.flush();
+        const std::size_t frameCount = captured.size();
+        const double durationSec = captured.back().timeSec;
+        std::string reasonStr = reason ? reason : "?";
+        QueueHudNotice((wasAuto ? "SUIT PROTOCOL: AUTO-SAVING " : "SUIT PROTOCOL: SAVING ") +
+            std::to_string(frameCount) + " FRAMES");
 
-        REX::INFO(
-            "[PoseTelemetry] SAVED ({}): {} frames ({:.2f}s) -> '{}' | "
-            "maxRElbow={:.1f}mm@f{} maxRWrist={:.1f}mm@f{} maxCarrier={:.1f}mm@f{} | "
-            "maxLocalRot={:.1f}deg({}@f{}) snaps>10deg={} | "
-            "maxProp={:.1f}mm@f{} maxProxy={:.1f}mm@f{} maxOverlapGap={:.1f}mm@f{}",
-            reason ? reason : "?",
-            captured.size(), captured.back().timeSec, path.string(),
-            stats.maxRElbowPosMm, stats.maxRElbowPosFrame,
-            stats.maxRWristPosMm, stats.maxRWristPosFrame,
-            stats.maxCarrierPosMm, stats.maxCarrierPosFrame,
-            stats.maxLocalRotDeg, stats.maxLocalRotBone, stats.maxLocalRotFrame, stats.snapEventsOver10Deg,
-            stats.maxPropPosMm, stats.maxPropPosFrame,
-            stats.maxProxyPosMm, stats.maxProxyPosFrame,
-            stats.maxHandoffGapMm, stats.maxHandoffGapFrame);
-        QueueHudNotice((wasAuto ? "SUIT PROTOCOL: AUTO-SAVED " : "SUIT PROTOCOL: SAVED ") +
-            std::to_string(captured.size()) + " FRAMES");
+        // Offload CSV formatting and disk flush off the game main thread so dev telemetry
+        // never introduces 15-35 ms frame stutters when a transition settles.
+        std::thread([rows = std::move(captured), stats = std::move(stats), path, reasonStr = std::move(reasonStr), frameCount, durationSec]() {
+            try {
+                std::ofstream out(path, std::ios::binary | std::ios::trunc);
+                if (!out) {
+                    REX::ERROR("[PoseTelemetry] failed to write CSV capture to '{}'", path.string());
+                    return;
+                }
+                out << kCsvHeader;
+                for (const auto& row : rows) {
+                    out << FormatCsvRow(row);
+                }
+                out.flush();
+
+                REX::INFO(
+                    "[PoseTelemetry] SAVED ({}): {} frames ({:.2f}s) -> '{}' | "
+                    "maxRElbow={:.1f}mm@f{} maxRWrist={:.1f}mm@f{} maxCarrier={:.1f}mm@f{} | "
+                    "maxLocalRot={:.1f}deg({}@f{}) snaps>10deg={} | "
+                    "maxProp={:.1f}mm@f{} maxProxy={:.1f}mm@f{} maxOverlapGap={:.1f}mm@f{}",
+                    reasonStr,
+                    frameCount, durationSec, path.string(),
+                    stats.maxRElbowPosMm, stats.maxRElbowPosFrame,
+                    stats.maxRWristPosMm, stats.maxRWristPosFrame,
+                    stats.maxCarrierPosMm, stats.maxCarrierPosFrame,
+                    stats.maxLocalRotDeg, stats.maxLocalRotBone, stats.maxLocalRotFrame, stats.snapEventsOver10Deg,
+                    stats.maxPropPosMm, stats.maxPropPosFrame,
+                    stats.maxProxyPosMm, stats.maxProxyPosFrame,
+                    stats.maxHandoffGapMm, stats.maxHandoffGapFrame);
+            } catch (const std::exception& e) {
+                REX::ERROR("[PoseTelemetry] async CSV flush failed: {}", e.what());
+            } catch (...) {}
+        }).detach();
 #else
         (void)reason;
 #endif

@@ -29,11 +29,16 @@ namespace SuitProtocol
             automatic, m_now, kPostCombatCalmSeconds);
     }
 
-    std::optional<InterruptReason> ActorFrame::CheckAvailability(Status& status)
+    std::optional<InterruptReason> ActorFrame::CheckAvailability(Status& status, bool finishSealOnFade)
     {
         auto blocker = m_runtime.TransitionBlocker(status.OwnedSceneHandle(), m_ui);
         if (blocker && (status.active || status.helmetHoldSceneHandle)) {
-            m_protocol.Interrupt(*blocker, false);
+            // FaderMenu is the last guaranteed frame drain before PositionPlayer runs.
+            // Always tear down active OSF scenes before cell travel, but settle an
+            // in-progress load-door seal onto the head instead of snapping back to hip.
+            const bool forceSeal = finishSealOnFade && *blocker == InterruptReason::Loading &&
+                m_ui.fading && !m_ui.loading && status.active && IsSealed(status.active->target);
+            m_protocol.Interrupt(*blocker, forceSeal);
             status = m_protocol.GetStatus();
             if (*blocker == InterruptReason::CameraChanged && status.active && status.redirecting) {
                 blocker.reset();
