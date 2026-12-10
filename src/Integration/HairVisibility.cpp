@@ -34,7 +34,7 @@ namespace SuitProtocol
         // hide the hair (then restore invisibly), or fade after a short bound.
         m_holdForNative = target >= 1.0F && holdWhileCovered && m_alpha < 1.0F;
         if (duration <= 0.0 && !m_holdForNative) m_alpha = target;
-        REX::INFO("[HairFade] fade {:.2f} -> {:.2f} over {:.3f} s{}", m_from, target, duration,
+        REX::DEBUG("[HairFade] fade {:.2f} -> {:.2f} over {:.3f} s{}", m_from, target, duration,
             m_holdForNative ? " after native helmet cover" : "");
     }
 
@@ -144,8 +144,8 @@ namespace SuitProtocol
         m_fade.Restore();
         if (m_reportedMatch || m_targets.empty()) return;
         m_reportedMatch = true;
-        REX::INFO("[Hair] matched {} scalp objects", m_targets.size());
-        for (const auto& object : m_targets) REX::INFO("[Hair]   scalp '{}'", object->name.c_str());
+        REX::DEBUG("[Hair] matched {} scalp objects", m_targets.size());
+        for (const auto& object : m_targets) REX::DEBUG("[Hair]   scalp '{}'", object->name.c_str());
     }
 
     void HairVisibility::Tick(const RE::NiPointer<RE::NiAVObject>& root, RE::TESNPC* npc)
@@ -197,11 +197,11 @@ namespace SuitProtocol
         const bool hidden = m_target >= 1.0F && m_alpha < 1.0F && !m_targets.empty() &&
             std::ranges::all_of(m_targets, [&](const auto& object) { return NativelyHidden(object); });
         if (hidden) {
-            REX::INFO("[HairFade] scalp hair natively hidden; opacity restored without fade");
+            REX::DEBUG("[HairFade] scalp hair natively hidden; opacity restored without fade");
             m_alpha = 1.0F;
             m_holdForNative = false;
         } else if (m_holdForNative && std::chrono::steady_clock::now() - m_start >= kNativeCoverWait) {
-            REX::INFO("[HairFade] native helmet did not hide the hair; fading back in");
+            REX::DEBUG("[HairFade] native helmet did not hide the hair; fading back in");
             m_holdForNative = false;
             m_start = std::chrono::steady_clock::now();
         }
@@ -210,12 +210,12 @@ namespace SuitProtocol
         if (m_alpha >= 1.0F && m_target >= 1.0F) {
             const bool hadFade = m_fade.Active() || m_fade.Size() > 0;
             Restore();
-            if (hadFade) REX::INFO("[HairFade] opacity restored");
+            if (hadFade) REX::DEBUG("[HairFade] opacity restored");
             return;
         }
         const std::size_t applied = m_fade.Apply(m_targets, m_alpha);
         if (!m_reportedTarget && m_alpha == m_target) {
-            REX::INFO("[HairFade] reached {:.2f} on {}/{} scalp objects", m_alpha, applied, m_targets.size());
+            REX::DEBUG("[HairFade] reached {:.2f} on {}/{} scalp objects", m_alpha, applied, m_targets.size());
             m_reportedTarget = true;
         }
     }

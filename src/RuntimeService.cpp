@@ -116,7 +116,7 @@ namespace SuitProtocol
         static FrameTickTask frameTickTask{ engine };
         tasks->AddPermanentTask(&frameTickTask);
         m_tickInstalled = true;
-        REX::INFO("[Runtime] helmet processing scheduled through OSF Animation's frame service");
+        REX::DEBUG("[Runtime] helmet processing scheduled through OSF Animation's frame service");
         return true;
     }
 
@@ -227,7 +227,7 @@ namespace SuitProtocol
         if (animationReady && !m_sceneEventToken) {
             m_sceneEventToken = m_runtime->RegisterSceneEventCallback(&OnSceneEvent, this, 0,
                 OSF::API::SceneEventType::kCue | OSF::API::SceneEventType::kSceneEnd | OSF::API::SceneEventType::kNodeTransition);
-            if (m_sceneEventToken) REX::INFO("[Runtime] registered synchronous OSF native scene events (token {:#018x})", m_sceneEventToken);
+            if (m_sceneEventToken) REX::DEBUG("[Runtime] registered synchronous OSF native scene events (token {:#018x})", m_sceneEventToken);
         }
         const bool animationAvailable = animationReady && m_sceneEventToken;
         const auto ui = SP_PROFILE_CALL("Tick.FrameUI", SampleFrameUI());
@@ -299,7 +299,7 @@ namespace SuitProtocol
             SP_PROFILE_CALL("Tick.ProxyMaintenance", m_runtime->TickProxyMaintenance(loading));
         }
         if (SP_PROFILE_CALL("Tick.ActivityObserve", frame.ObserveActivity(automatic))) {
-            REX::INFO("[Automatic] combat ended; automatic removal waits {:.2f}s", kPostCombatCalmSeconds);
+            REX::DEBUG("[Automatic] combat ended; automatic removal waits {:.2f}s", kPostCombatCalmSeconds);
         }
 
         const bool loadDoorSealing = !loading && m_loadDoor.Active(nowSeconds);
@@ -432,7 +432,7 @@ namespace SuitProtocol
             m_runtime->Notify(*notice);
         }
 
-        if (profiler.EndFrame() >= profiler.SpikeThresholdMs()) REX::INFO("[Perf] slow frame: {}", profiler.FormatLastFrame());
+        if (profiler.EndFrame() >= profiler.SpikeThresholdMs()) REX::DEBUG("[Perf] slow frame: {}", profiler.FormatLastFrame());
         if (std::exchange(m_perfResetPending, false)) {
             for (const auto& line : profiler.SummaryLines()) REX::INFO("[Perf] {}", line);
             profiler.Reset();
@@ -448,7 +448,7 @@ namespace SuitProtocol
         if (loading == m_wasLoading) return;
         m_wasLoading = loading;
         const auto epoch = m_commandEpoch.fetch_add(1, std::memory_order_acq_rel) + 1;
-        REX::INFO("[Command] lifecycle epoch {} on {} loading", epoch, loading ? "entering" : "leaving");
+        REX::DEBUG("[Command] lifecycle epoch {} on {} loading", epoch, loading ? "entering" : "leaving");
     }
 
     void RuntimeService::ResetWorld(bool retiredWorld)
@@ -532,7 +532,7 @@ namespace SuitProtocol
         const CommandContext context{ loading, fading, nowSeconds };
         for (auto& envelope : m_drainScratch) {
             if (!AcceptCommand(envelope.command, !loading && envelope.epoch == epoch)) {
-                REX::INFO("[Command] discarded stale or lifecycle-blocked command (kind={})", envelope.command.index());
+                REX::DEBUG("[Command] discarded stale or lifecycle-blocked command (kind={})", envelope.command.index());
                 continue;
             }
             std::visit([&](auto& value) { Handle(value, context); }, envelope.command);
@@ -575,7 +575,7 @@ namespace SuitProtocol
         if (!IsFollowerWatchCurrent(value.token) || !m_settings.companionEnabled) return;
         if (value.ready) {
             if (!m_followerWatch.Acknowledge(value.token, std::move(value.actors), context.nowSeconds)) return;
-            REX::INFO("[Follower] event subscriptions ready");
+            REX::DEBUG("[Follower] event subscriptions ready");
         } else {
             if (!m_followerWatch.AcceptEvent(value.token, std::move(value.actors))) return;
             FrameProfiler::Get().CountFollowerEvent();
@@ -716,7 +716,7 @@ namespace SuitProtocol
         m_airlock.Update(sample.value_or(AirlockSnapshot{}), m_runtime->InSafeAirlockInterior(),
             m_runtime->CanHideHelmet(), nowSeconds);
         if (wasActive != m_airlock.Active(nowSeconds) || hadProgress != m_airlock.Progress()) {
-            REX::INFO("[Airlock] active={} progress={} chamber={:08X} outer={:08X}",
+            REX::DEBUG("[Airlock] active={} progress={} chamber={:08X} outer={:08X}",
                 m_airlock.Active(nowSeconds), m_airlock.Progress(), m_airlock.Volume(), m_airlock.OutsideDoor());
         }
     }
@@ -739,7 +739,7 @@ namespace SuitProtocol
                 REX::INFO("[LoadDoor] outward seal started door={:08X} cell={:08X} openState={} companions={}",
                     m_loadDoor.Door(), m_loadDoor.Cell(), openState, m_loadDoor.Companions().size());
             } else {
-                REX::INFO("[LoadDoor] {} door={:08X} openState={} fading={}",
+                REX::DEBUG("[LoadDoor] {} door={:08X} openState={} fading={}",
                     wasActive ? "outward seal ended" : "fast or blocked door skipped", trackedDoor, openState, fading);
             }
         }
@@ -788,9 +788,13 @@ namespace SuitProtocol
             }
         }
         if (m_loadDoor.TryArm(cell, command.formID, std::move(nearbyCompanions), openState, fading, nowSeconds)) {
-            REX::INFO("[LoadDoor] {} door={:08X} cell={:08X} openState={} companions={}",
-                m_loadDoor.Active(nowSeconds) ? "outward seal started" : "awaiting door open",
-                m_loadDoor.Door(), m_loadDoor.Cell(), openState, m_loadDoor.Companions().size());
+            if (m_loadDoor.Active(nowSeconds)) {
+                REX::INFO("[LoadDoor] outward seal started door={:08X} cell={:08X} openState={} companions={}",
+                    m_loadDoor.Door(), m_loadDoor.Cell(), openState, m_loadDoor.Companions().size());
+            } else {
+                REX::DEBUG("[LoadDoor] awaiting door open door={:08X} cell={:08X} openState={} companions={}",
+                    m_loadDoor.Door(), m_loadDoor.Cell(), openState, m_loadDoor.Companions().size());
+            }
         }
     }
 
@@ -798,7 +802,7 @@ namespace SuitProtocol
     {
         if (busy == m_loggedBusy) return;
         if (busy != BusyReason::None) REX::INFO("[Automatic] waiting for a clean moment: {}", EnumName(busy, kBusyNames));
-        else if (wantsChange) REX::INFO("[Automatic] clean moment after {}", EnumName(m_loggedBusy, kBusyNames));
+        else if (wantsChange) REX::DEBUG("[Automatic] clean moment after {}", EnumName(m_loggedBusy, kBusyNames));
         m_loggedBusy = busy;
     }
 
@@ -880,7 +884,7 @@ namespace SuitProtocol
             m_nextNativeFollowerAt = nowSeconds + (!native ? 0.25 : m_followerWatch.ReadInterval());
             if (native.has_value() != m_nativeFollowers) {
                 m_followers.RestartPolling();
-                REX::INFO("[Follower] roster source -> {}", native ? "native" : "Papyrus");
+                REX::DEBUG("[Follower] roster source -> {}", native ? "native" : "Papyrus");
                 m_nativeFollowers = native.has_value();
             }
             if (native) ObserveFollowers(std::move(native), nowSeconds);
@@ -1059,7 +1063,12 @@ namespace SuitProtocol
         const bool previousExcluded = m_runtime->HelmetPresentationExcluded();
         m_runtime->InvalidateEquipmentObservation();
         if (command.equipped && RE::TESForm::LookupByID<RE::TESObjectWEAP>(command.formID)) {
-            REX::INFO("[Runtime] player equipped weapon {:08X}; interrupting helmet presentation", command.formID);
+            const auto status = m_protocol->GetStatus();
+            if (status.active || status.helmetHoldSceneHandle) {
+                REX::INFO("[Runtime] player equipped weapon {:08X}; interrupting helmet presentation", command.formID);
+            } else {
+                REX::DEBUG("[Runtime] player equipped weapon {:08X}", command.formID);
+            }
             m_protocol->Interrupt(InterruptReason::EquipmentChanged, false);
             return;
         }

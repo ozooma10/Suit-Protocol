@@ -18,7 +18,7 @@ namespace SuitProtocol
         // missing suit geometry after load/rebind in the Sarah regression.
         constexpr std::uint32_t kHelmetAndHeadwear = 0x12;
         if (((before ^ mask) & ~kHelmetAndHeadwear) != 0) {
-            REX::INFO("[Apparel {:08X}] outfit mask {:#x} -> {:#x} left to vanilla", actor.formID, before, mask);
+            REX::DEBUG("[Apparel {:08X}] outfit mask {:#x} -> {:#x} left to vanilla", actor.formID, before, mask);
             return true;
         }
         // The retained actor and its process belong to this frame drain. Recheck
@@ -26,7 +26,7 @@ namespace SuitProtocol
         if (actor.currentProcess != process || process->middleHigh != middleHigh) return false;
         middleHigh->apparelVisibilityMask = mask;
         actor.ApplyApparelVisibility();
-        REX::INFO("[Apparel {:08X}] refreshed native visibility mask {:#x} -> {:#x}", actor.formID, before, mask);
+        REX::DEBUG("[Apparel {:08X}] refreshed native visibility mask {:#x} -> {:#x}", actor.formID, before, mask);
         return true;
     }
 }

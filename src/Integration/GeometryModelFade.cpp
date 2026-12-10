@@ -198,7 +198,7 @@ namespace SuitProtocol
         m_modelDirty = false;
         m_reportedBind = false;
         m_reportedMirror = false;
-        REX::INFO("[GeometryFade] allocated private renderer Model {:08X}", m_model);
+        REX::DEBUG("[GeometryFade] allocated private renderer Model {:08X}", m_model);
         return true;
     }
 
@@ -230,7 +230,7 @@ namespace SuitProtocol
             m_sceneBinding = binding;
         }
         if (!m_reportedMirror && m_sceneBinding) {
-            REX::INFO("[GeometryFade] mirrored Model {:08X} -> {:08X} (flags={:04X} scene={:08X} invRadius={:.4f})",
+            REX::DEBUG("[GeometryFade] mirrored Model {:08X} -> {:08X} (flags={:04X} scene={:08X} invRadius={:.4f})",
                 owner, m_model, m_flags.value_or(0), *m_sceneBinding, m_invRadius.value_or(1.0F));
             m_reportedMirror = true;
         }
@@ -293,7 +293,7 @@ namespace SuitProtocol
                         if (updated != m_effect) {
                             m_effect = updated;
                             m_modelDirty = true;
-                            REX::INFO("[GeometryFade] allocated private fade effect {:08X} for Model {:08X}", m_effect, m_model);
+                            REX::DEBUG("[GeometryFade] allocated private fade effect {:08X} for Model {:08X}", m_effect, m_model);
                         }
                         m_rgba = rgba;
                     }
@@ -311,8 +311,13 @@ namespace SuitProtocol
             };
             if (found->binding.Apply(geometry, *keys, m_model, setKeys, [&] { return Reregister(geometry); })) {
                 if (!m_reportedBind) {
-                    REX::INFO("[GeometryFade] '{}' geometry {:08X} bound and re-registered to Model {:08X}",
-                        object->name.c_str(), geometry, m_model);
+                    if (m_channel == Channel::MaterialAlpha) {
+                        REX::INFO("[GeometryFade] '{}' geometry {:08X} bound and re-registered to Model {:08X}",
+                            object->name.c_str(), geometry, m_model);
+                    } else {
+                        REX::DEBUG("[GeometryFade] '{}' geometry {:08X} bound and re-registered to Model {:08X}",
+                            object->name.c_str(), geometry, m_model);
+                    }
                     m_reportedBind = true;
                 }
                 ++applied;
@@ -332,7 +337,7 @@ namespace SuitProtocol
             const auto target = owner != kInvalid ? owner : static_cast<std::uint32_t>(entry.binding.originalKeys);
             SetForeignKeys(geometry, (*keys & 0xFFFFFFFF00000000ULL) | target);
             const bool registered = Reregister(geometry);
-            REX::INFO("[GeometryFade] '{}' geometry {:08X} restored to Model {:08X}{}{}",
+            REX::DEBUG("[GeometryFade] '{}' geometry {:08X} restored to Model {:08X}{}{}",
                 entry.object->name.c_str(), geometry, target, owner == kInvalid ? " (saved original)" : "",
                 registered ? "" : " (scene binding unchanged)");
         }
@@ -356,13 +361,17 @@ namespace SuitProtocol
             SyncFadeModel(proxy);
             std::uint32_t handle = m_model;
             reinterpret_cast<void (*)(std::uint32_t*)>(n.releaseModel)(&handle);
-            REX::INFO("[GeometryFade] released private renderer Model {:08X}", m_model);
+            if (m_channel == Channel::MaterialAlpha) {
+                REX::INFO("[GeometryFade] released private renderer Model {:08X}", m_model);
+            } else {
+                REX::DEBUG("[GeometryFade] released private renderer Model {:08X}", m_model);
+            }
             m_model = kInvalid;
         }
         if (m_effect != kInvalid) {
             std::uint32_t handle = m_effect;
             reinterpret_cast<void (*)(std::uint32_t*)>(n.releaseEffect)(&handle);
-            REX::INFO("[GeometryFade] released private fade effect {:08X}", m_effect);
+            REX::DEBUG("[GeometryFade] released private fade effect {:08X}", m_effect);
             m_effect = kInvalid;
         }
         m_alpha = 1.0F;

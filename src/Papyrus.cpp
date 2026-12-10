@@ -28,21 +28,21 @@ namespace SuitProtocol::Papyrus
 
         bool ToggleManual(VM&, std::uint32_t, std::monostate)
         {
-            REX::INFO("[Papyrus] ToggleManual()");
+            REX::DEBUG("[Papyrus] ToggleManual()");
             RuntimeService::Get().QueueAction(Action::Toggle);
             return true;
         }
 
         bool ToggleHelmetHold(VM&, std::uint32_t, std::monostate)
         {
-            REX::INFO("[Papyrus] ToggleHelmetHold()");
+            REX::DEBUG("[Papyrus] ToggleHelmetHold()");
             RuntimeService::Get().QueueAction(Action::HelmetHold);
             return true;
         }
 
         void ForceReconciliation(VM&, std::uint32_t, std::monostate)
         {
-            REX::INFO("[Papyrus] ForceReconciliation()");
+            REX::DEBUG("[Papyrus] ForceReconciliation()");
             RuntimeService::Get().QueueReconcile();
         }
 
@@ -134,7 +134,7 @@ namespace SuitProtocol::Papyrus
         vm->BindNativeMethod(kScript, "ReportFollowers", &ReportFollowers, false, false);
         vm->BindNativeMethod(kScript, "IsFollowerWatchCurrent", &IsFollowerWatchCurrent, false, false);
         vm->BindNativeMethod(kScript, "ReportFollowerWatch", &ReportFollowerWatch, false, false);
-        REX::INFO("[Papyrus] registered natives on script '{}'", kScript);
+        REX::DEBUG("[Papyrus] registered natives on script '{}'", kScript);
     }
 
     bool Register()

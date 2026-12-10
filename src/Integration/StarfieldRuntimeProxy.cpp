@@ -148,7 +148,7 @@ namespace SuitProtocol
         // No profiles.json ships; its absence is the normal built-in placement.
         const auto file = PluginPaths::HelmetProfiles();
         if (std::error_code ec; !std::filesystem::exists(file, ec)) {
-            REX::INFO("[Proxy] no '{}'; using the built-in placement", file.string());
+            REX::DEBUG("[Proxy] no '{}'; using the built-in placement", file.string());
             return;
         }
         std::string error;
@@ -173,7 +173,7 @@ namespace SuitProtocol
             }
             if (s_resolvedProfiles.contains(*formID)) REX::WARN("[Proxy] multiple entries resolve to {:08X}; last profile wins", *formID);
             s_resolvedProfiles[*formID] = &profile;
-            REX::INFO("[Proxy] profile '{}' ({}) -> {:08X}", profile.form, HelmetProfileSet::KindName(profile.kind), *formID);
+            REX::DEBUG("[Proxy] profile '{}' ({}) -> {:08X}", profile.form, HelmetProfileSet::KindName(profile.kind), *formID);
         }
         REX::INFO("[Proxy] loaded {} profile(s), resolved {}", s_profiles.Profiles().size(), s_resolvedProfiles.size());
         LogAttachment("fallback stow", s_profiles.Fallback().stow);
@@ -373,7 +373,7 @@ namespace SuitProtocol
         m_tetherPivot = RE::NiPointer<RE::NiAVObject>{ pivotNode };
         m_tetherLocation = ProxyLocation::Detached;
         m_tetherAnchorDirty = true;
-        REX::INFO("[Proxy] loaded belt carabiner '{}' for actor {:08X}", kBeltTetherMeshPath, ActorFormID());
+        REX::DEBUG("[Proxy] loaded belt carabiner '{}' for actor {:08X}", kBeltTetherMeshPath, ActorFormID());
         return true;
     }
 
@@ -547,7 +547,7 @@ namespace SuitProtocol
         }
         const auto& profile = ResolveProfile(helmet->formID);
         if (!profile.SupportsProxy()) {
-            REX::INFO("[Proxy] helmet {:08X} profile '{}' does not create a proxy", helmet->formID, HelmetProfileSet::KindName(profile.kind));
+            REX::DEBUG("[Proxy] helmet {:08X} profile '{}' does not create a proxy", helmet->formID, HelmetProfileSet::KindName(profile.kind));
             return false;
         }
 
@@ -580,7 +580,7 @@ namespace SuitProtocol
         // Clone3D(nullptr, ...) is independent of the actor's current 3D. Keep
         // the owned clone unbound until a live root is available for attachment.
         ClearProxyBinding();
-        REX::INFO("[Proxy] cloned helmet {:08X} '{}' using {} profile during {} (total {:.3f} ms, native {:.3f} ms)", helmet->formID,
+        REX::DEBUG("[Proxy] cloned helmet {:08X} '{}' using {} profile during {} (total {:.3f} ms, native {:.3f} ms)", helmet->formID,
             SafeStr(helmet->GetFormEditorID()), HelmetProfileSet::KindName(profile.kind), loading ? "loading" : "gameplay",
             cloneTime.Milliseconds(), nativeTime.Milliseconds());
         return true;
@@ -690,7 +690,7 @@ namespace SuitProtocol
             return false;
         }
         if (m_proxyActorRoot && root.get() != m_proxyActorRoot.get()) {
-            REX::INFO("[Proxy] rebinding owned helmet clone to regenerated actor 3D");
+            REX::DEBUG("[Proxy] rebinding owned helmet clone to regenerated actor 3D");
             if (!DetachProxyForRebind()) return false;
         }
         m_proxyActorRoot = root;
@@ -721,7 +721,7 @@ namespace SuitProtocol
                 NoteProxyFailure(form, loading);
                 return false;
             }
-            REX::INFO("[Proxy] topology attached helmet {:08X} to '{}' during {} (total {:.3f} ms, native {:.3f} ms)", m_proxyHelmetForm,
+            REX::DEBUG("[Proxy] topology attached helmet {:08X} to '{}' during {} (total {:.3f} ms, native {:.3f} ms)", m_proxyHelmetForm,
                 attachment.node, loading ? "loading" : "gameplay", attachTime.Milliseconds(),
                 nativeTime.Milliseconds());
         }
@@ -1093,13 +1093,13 @@ namespace SuitProtocol
         const auto root = ResolveActorRoot();
         const auto helmetForm = StandaloneHelmetForm();
         if (helmetForm != m_proxyHelmetForm || m_proxyHelmetInstance.get() != m_equippedHelmetInstance.get()) {
-            REX::INFO("[Proxy] invalidated by equipment change");
+            REX::DEBUG("[Proxy] invalidated by equipment change");
             DestroyProxy();
             ResetStowRetry(helmetForm);
             return;
         }
         if (m_proxyActorRoot && root.get() != m_proxyActorRoot.get()) {
-            REX::INFO("[Proxy] invalidated by actor 3D change; retaining owned clone");
+            REX::DEBUG("[Proxy] invalidated by actor 3D change; retaining owned clone");
             // Never compound detach with lookup/attach in this frame. The same
             // clone resumes its preparation pipeline on a later game-thread tick.
             if (DetachProxyForRebind()) {

@@ -176,7 +176,7 @@ namespace SuitProtocol
             } else if (desired != status.stable && !status.active && busy != BusyReason::None) {
                 loggedBusy = busy;
                 if (busy != m_loggedBusy) {
-                    REX::INFO("[Companion {:08X}] waiting to go {}: {}", ActorFormID(),
+                    REX::DEBUG("[Companion {:08X}] waiting to go {}: {}", ActorFormID(),
                         EnumName(desired, kTargetNames), EnumName(busy, kBusyNames));
                 }
             }
@@ -194,7 +194,7 @@ namespace SuitProtocol
             if (status.pending && !status.active && blocker) {
                 loggedBusy = BusyFromInterrupt(*blocker);
                 if (loggedBusy != BusyReason::None && loggedBusy != m_loggedBusy) {
-                    REX::INFO("[Companion {:08X}] waiting to go {}: {}", ActorFormID(),
+                    REX::DEBUG("[Companion {:08X}] waiting to go {}: {}", ActorFormID(),
                         EnumName(status.pending->target, kTargetNames), EnumName(loggedBusy, kBusyNames));
                 }
             }

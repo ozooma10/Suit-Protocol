@@ -271,7 +271,7 @@ namespace SuitProtocol
                 if (!spacesuitHelmetKeyword && !helmetKeyword) {
                     REX::WARN("[Runtime] helmet keywords were not found; equipped-helmet detection will use biped slots only");
                 } else {
-                    REX::INFO("[Runtime] helmet keywords resolved: spacesuit={}, generic={}",
+                    REX::DEBUG("[Runtime] helmet keywords resolved: spacesuit={}, generic={}",
                         spacesuitHelmetKeyword != nullptr, helmetKeyword != nullptr);
                 }
 
@@ -281,10 +281,10 @@ namespace SuitProtocol
                     REX::WARN("[Environment] vanilla forms incomplete: not-sealed keyword={} atmosphere condition={}",
                         notSealedEnvironmentKeyword != nullptr, breathableAtmosphereCondition != nullptr);
                 } else {
-                    REX::INFO("[Environment] vanilla not-sealed keyword {:08X} and atmosphere condition {:08X} resolved",
+                    REX::DEBUG("[Environment] vanilla not-sealed keyword {:08X} and atmosphere condition {:08X} resolved",
                         notSealedEnvironmentKeyword->formID, breathableAtmosphereCondition->formID);
                 }
-                REX::INFO("[Runtime] render-only helmet actor value resolved to {:08X}", hideHelmetAV->formID);
+                REX::DEBUG("[Runtime] render-only helmet actor value resolved to {:08X}", hideHelmetAV->formID);
                 g_formsValidated.baseReady = true;
             }
             if (!companion && !g_formsValidated.playerReady) {
@@ -1359,13 +1359,13 @@ namespace SuitProtocol
                 camera->QCameraEquals(RE::CameraState::kFreeTethered) ||
                 camera->IsInFirstPerson());
             if (!validThirdPersonTarget) {
-                REX::INFO("[Runtime] 1P->3P perspective handoff skipped: unsupported camera state");
+                REX::DEBUG("[Runtime] 1P->3P perspective handoff skipped: unsupported camera state");
                 return false;
             }
             const auto root3P = ResolveActorRoot();
             auto* carrier3P = root3P ? root3P->GetObjectByName(CarrierNodeName()) : nullptr;
             if (!carrier3P || !carrier3P->GetAsNiNode()) {
-                REX::INFO("[Runtime] 1P->3P perspective handoff skipped: 3P carrier '{}' unavailable", CarrierNodeName());
+                REX::DEBUG("[Runtime] 1P->3P perspective handoff skipped: 3P carrier '{}' unavailable", CarrierNodeName());
                 return false;
             }
         }
@@ -1774,7 +1774,7 @@ namespace SuitProtocol
             } else if (auto centered = Grip::AutoCenterFit(ground)) {
                 m_authoredModelFit = *centered;
                 fit = &m_authoredModelFit;
-                REX::INFO("[HelmetFit] auto-centered '{}' by ({:+.1f}, {:+.1f}, {:+.1f}) mm",
+                REX::DEBUG("[HelmetFit] auto-centered '{}' by ({:+.1f}, {:+.1f}, {:+.1f}) mm",
                     ground, fit->translation[0] * 1000.0F, fit->translation[1] * 1000.0F, fit->translation[2] * 1000.0F);
             }
         }

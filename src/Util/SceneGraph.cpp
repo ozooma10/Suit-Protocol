@@ -114,7 +114,7 @@ namespace SuitProtocol::Util
                 auto& local = localData[match->rigIndex];
                 auto* target = targets[i];
                 if (i == 0 && std::abs(local.scale - target->local.scale) > 0.00001F) {
-                    REX::INFO("[Proxy] synchronized owned rig entry {}/{} scale {:.6f} -> {:.6f}",
+                    REX::DEBUG("[Proxy] synchronized owned rig entry {}/{} scale {:.6f} -> {:.6f}",
                         match->rigIndex, model->rigBoneCount, local.scale, target->local.scale);
                 }
                 local = target->local;

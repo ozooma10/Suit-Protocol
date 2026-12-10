@@ -165,7 +165,8 @@ namespace SuitProtocol::Grip
                 }
             g_overrides = std::move(entries);
             ++g_fitRevision;
-            REX::INFO("[HelmetGrip] loaded {} author profiles", g_overrides.size());
+            if (!g_overrides.empty()) REX::INFO("[HelmetGrip] loaded {} author profiles", g_overrides.size());
+            else REX::DEBUG("[HelmetGrip] loaded 0 author profiles");
         }
         Entry Identify(RE::TESObjectARMO* armor, bool female)
         {
@@ -399,7 +400,7 @@ namespace SuitProtocol::Grip
             }
             auto next = current ? std::make_shared<Bindings>(*current) : std::make_shared<Bindings>();
             if (waist) {
-                REX::INFO("[HelmetGrip] actor {:08X} waist-hold tuck '{}' pitch={:+.1f}deg T=({:+.1f}, {:+.1f}, {:+.1f}) mm",
+                REX::DEBUG("[HelmetGrip] actor {:08X} waist-hold tuck '{}' pitch={:+.1f}deg T=({:+.1f}, {:+.1f}, {:+.1f}) mm",
                     actor, row.ground, waist->pitchRad * (180.0F / std::numbers::pi_v<float>),
                     waist->translation[0] * 1000.0F, waist->translation[1] * 1000.0F, waist->translation[2] * 1000.0F);
             }
@@ -742,8 +743,8 @@ namespace SuitProtocol::Grip
                 skinSummary.push_back('%');
             }
             constexpr float kRadToDeg = 180.0F / 3.14159265F;
-            REX::INFO("[Proxy] measured spacesuit {:08X} ({}) belt={:.1f}mm upperHip={:.1f}mm lowerHip={:.1f}mm "
-                      "normal=({:.1f},{:+.1f})deg skin=[{}] morph={}({:+.1f}/{:+.1f}/{:+.1f}mm) measured={} worker={:.2f}ms",
+            REX::DEBUG("[Proxy] measured spacesuit {:08X} ({}) belt={:.1f}mm upperHip={:.1f}mm lowerHip={:.1f}mm "
+                       "normal=({:.1f},{:+.1f})deg skin=[{}] morph={}({:+.1f}/{:+.1f}/{:+.1f}mm) measured={} worker={:.2f}ms",
                 finished->suitForm, finished->female ? "F" : "M",
                 base.beltRadius * 1000.0F, base.upperHipRadius * 1000.0F, base.lowerHipRadius * 1000.0F,
                 base.beltNormalAzRad * kRadToDeg, base.beltNormalPitchRad * kRadToDeg,
@@ -1210,8 +1211,13 @@ namespace SuitProtocol::Grip
                     "OSF/SuitProtocol/Animations/helmet_stowed_to_head_heller_tucked.af",
                     stowedToHeadPointers.data(), static_cast<std::uint32_t>(kStowedToHeadBones),
                     SampleStowedToHead<EquipClip::Heller, false, kContinuousTuckedHellerOutSplice, kContinuousTuckedHellerFrameOffset>);
-                REX::INFO("[HelmetGrip] equip playback Lin={} Heller={} Continuous=({},{}) Tucked=({},{})",
-                    lin, heller, contLin, contHeller, contTuckedLin, contTuckedHeller);
+                if (!(lin && heller && contLin && contHeller && contTuckedLin && contTuckedHeller)) {
+                    REX::WARN("[HelmetGrip] equip playback registration incomplete: Lin={} Heller={} Continuous=({},{}) Tucked=({},{})",
+                        lin, heller, contLin, contHeller, contTuckedLin, contTuckedHeller);
+                } else {
+                    REX::DEBUG("[HelmetGrip] equip playback Lin={} Heller={} Continuous=({},{}) Tucked=({},{})",
+                        lin, heller, contLin, contHeller, contTuckedLin, contTuckedHeller);
+                }
             }
             if (g_ready) {
                 const char* stowGlance[]{ "R_Biceps", "R_Forearm", "R_Wrist", "R_AnimObject1", "C_Neck", "C_Head" };
@@ -1226,8 +1232,13 @@ namespace SuitProtocol::Grip
                     carrierOnly, 1U, SampleHeldToStowTucked);
                 const bool fromStowTucked = fn("OSF/SuitProtocol/Animations/helmet_stow_to_held_tucked.af",
                     carrierOnly, 1U, SampleStowToHeldTucked);
-                REX::INFO("[HelmetGrip] waist-hold playback Hold={} HeldToStow={} StowToHeld={} Tucked=({},{})",
-                    hold, toStow, fromStow, toStowTucked, fromStowTucked);
+                if (!(hold && toStow && fromStow && toStowTucked && fromStowTucked)) {
+                    REX::WARN("[HelmetGrip] waist-hold playback registration incomplete: Hold={} HeldToStow={} StowToHeld={} Tucked=({},{})",
+                        hold, toStow, fromStow, toStowTucked, fromStowTucked);
+                } else {
+                    REX::DEBUG("[HelmetGrip] waist-hold playback Hold={} HeldToStow={} StowToHeld={} Tucked=({},{})",
+                        hold, toStow, fromStow, toStowTucked, fromStowTucked);
+                }
 
                 std::array<const char*, kFirstPersonBones> fpPointers{};
                 fpPointers[0] = "L_Clavicle";
@@ -1237,7 +1248,11 @@ namespace SuitProtocol::Grip
                     kFirstPersonBones, SampleFirstPerson<true>);
                 const bool fpRemove = fn("OSF/SuitProtocol/Animations/helmet_1p_remove.af", fpPointers.data(),
                     kFirstPersonBones, SampleFirstPerson<false>);
-                REX::INFO("[HelmetGrip] first-person playback Equip={} Remove={}", fpEquip, fpRemove);
+                if (!(fpEquip && fpRemove)) {
+                    REX::WARN("[HelmetGrip] first-person playback registration incomplete: Equip={} Remove={}", fpEquip, fpRemove);
+                } else {
+                    REX::DEBUG("[HelmetGrip] first-person playback Equip={} Remove={}", fpEquip, fpRemove);
+                }
             }
             REX::INFO("[HelmetGrip] shared playback {} ({} fitted profiles, cache={})",
                 g_ready, g_defaults.size(), cacheHit ? "hit" : "built");
@@ -1258,7 +1273,7 @@ namespace SuitProtocol::Grip
             auto e = SelectEntry(actor, armor, removal, fit);
             if (!e.preset.empty()) {
                 Publish(actor->formID, e, fit, tetherReachDeltaActor);
-                REX::INFO("[HelmetGrip] actor {:08X} using {}", actor->formID, e.preset);
+                REX::DEBUG("[HelmetGrip] actor {:08X} using {}", actor->formID, e.preset);
                 return true;
             }
         } catch (const std::exception& e) {
