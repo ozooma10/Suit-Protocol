@@ -9,6 +9,8 @@
 #include "Core/BeltTether.h"
 #include "Core/StarfieldNif.h"
 #include "Core/GripMotion.h"
+#include "Core/HapticPatterns.h"
+#include "Core/HelmetAudio.h"
 #include "Core/HelmetProfiles.h"
 #include "Core/HelmetModelFits.h"
 #include "Core/HelmetFitCatalog.h"
@@ -5940,6 +5942,280 @@ namespace
         CHECK(SanitizeCaptureTag("suitprotocol.route.helmet.head_to_stowed/segment-2") == "head_to_stowed_segment-2");
         CHECK(SanitizeCaptureTag("suitprotocol.helmet.hold:bad?name*") == "hold_badname");
         CHECK(SanitizeCaptureTag("").empty());
+    }
+
+    TEST(TestHelmetAcousticArchetypeClassification)
+    {
+        // 1. StandardComposite (Constellation, Explorer, generic default).
+        {
+            HelmetAcousticInput constellation{};
+            constellation.weightKg = 2.8F;
+            constellation.editorID = "Spacesuit_Constellation_Helmet";
+            constellation.fullName = "Constellation Space Helmet";
+            CHECK(ClassifyHelmetArchetype(constellation) == HelmetAcousticArchetype::StandardComposite);
+            CHECK(std::string_view{ LatchStemFor(ClassifyHelmetArchetype(constellation)) } == FoleyStems::kLatchStandard);
+
+            HelmetAcousticInput explorer{};
+            explorer.weightKg = 3.1F;
+            explorer.editorID = "Spacesuit_Explorer_Helmet";
+            explorer.fullName = "Explorer Space Helmet";
+            CHECK(ClassifyHelmetArchetype(explorer) == HelmetAcousticArchetype::StandardComposite);
+
+            HelmetAcousticInput generic{};
+            generic.weightKg = 3.5F;
+            generic.editorID = "Modded_CustomHelmet_01";
+            CHECK(ClassifyHelmetArchetype(generic) == HelmetAcousticArchetype::StandardComposite);
+        }
+
+        // 2. HeavyArmored (Bounty Hunter, Deepcore, UC Marine, weight >= 5.0 kg, bulky shell, heavy keyword).
+        {
+            HelmetAcousticInput bounty{};
+            bounty.weightKg = 5.6F;
+            bounty.editorID = "Spacesuit_BountyHunter_Helmet";
+            CHECK(ClassifyHelmetArchetype(bounty) == HelmetAcousticArchetype::HeavyArmored);
+            CHECK(std::string_view{ LatchStemFor(ClassifyHelmetArchetype(bounty)) } == FoleyStems::kLatchHeavy);
+
+            HelmetAcousticInput deepcore{};
+            deepcore.weightKg = 4.6F;
+            deepcore.editorID = "Spacesuit_Deepcore_Helmet";
+            CHECK(ClassifyHelmetArchetype(deepcore) == HelmetAcousticArchetype::HeavyArmored);
+
+            HelmetAcousticInput ucMarine{};
+            ucMarine.weightKg = 4.4F;
+            ucMarine.fullName = "UC Marine Space Helmet";
+            CHECK(ClassifyHelmetArchetype(ucMarine) == HelmetAcousticArchetype::HeavyArmored);
+
+            HelmetAcousticInput heavyByWeight{};
+            heavyByWeight.weightKg = 5.0F;
+            heavyByWeight.editorID = "Unknown_Helmet_A";
+            CHECK(ClassifyHelmetArchetype(heavyByWeight) == HelmetAcousticArchetype::HeavyArmored);
+
+            Grip::HelmetProfile bulky{};
+            bulky.halfWidthX = 0.148;
+            bulky.halfDepthY = 0.186;
+            HelmetAcousticInput heavyByShell{};
+            heavyByShell.weightKg = 3.8F;
+            heavyByShell.profile = &bulky;
+            heavyByShell.editorID = "Unknown_Bulky_Helmet";
+            CHECK(ClassifyHelmetArchetype(heavyByShell) == HelmetAcousticArchetype::HeavyArmored);
+
+            const std::array<std::string_view, 1> heavyKws{ "ArmorClass_HeavySpacesuit" };
+            HelmetAcousticInput heavyByKw{};
+            heavyByKw.weightKg = 3.6F;
+            heavyByKw.keywords = heavyKws;
+            CHECK(ClassifyHelmetArchetype(heavyByKw) == HelmetAcousticArchetype::HeavyArmored);
+        }
+
+        // 3. SleekRecon (Mantis, Recon, Striker, weight <= 2.4 kg, compact shell).
+        {
+            HelmetAcousticInput mantis{};
+            mantis.weightKg = 2.3F;
+            mantis.editorID = "Spacesuit_Mantis_Helmet";
+            CHECK(ClassifyHelmetArchetype(mantis) == HelmetAcousticArchetype::SleekRecon);
+            CHECK(std::string_view{ LatchStemFor(ClassifyHelmetArchetype(mantis)) } == FoleyStems::kLatchSleek);
+
+            HelmetAcousticInput recon{};
+            recon.weightKg = 2.7F;
+            recon.fullName = "Deep Recon Space Helmet";
+            CHECK(ClassifyHelmetArchetype(recon) == HelmetAcousticArchetype::SleekRecon);
+
+            HelmetAcousticInput striker{};
+            striker.weightKg = 2.6F;
+            striker.fullName = "Striker Space Helmet";
+            CHECK(ClassifyHelmetArchetype(striker) == HelmetAcousticArchetype::SleekRecon);
+
+            HelmetAcousticInput lightByWeight{};
+            lightByWeight.weightKg = 2.4F;
+            lightByWeight.editorID = "Unknown_Light_Helmet";
+            CHECK(ClassifyHelmetArchetype(lightByWeight) == HelmetAcousticArchetype::SleekRecon);
+
+            Grip::HelmetProfile compact{};
+            compact.halfWidthX = 0.106;
+            compact.halfDepthY = 0.136;
+            HelmetAcousticInput lightByShell{};
+            lightByShell.profile = &compact;
+            CHECK(ClassifyHelmetArchetype(lightByShell) == HelmetAcousticArchetype::SleekRecon);
+        }
+
+        // 4. Verify all 8 shipped micro-foley WAV stems exist with valid mono 48 kHz 16-bit RIFF/WAVE headers.
+        const auto root = FindProjectRoot();
+        CHECK(!root.empty());
+        const std::array<const char*, 8> stems{
+            FoleyStems::kLatchStandard,
+            FoleyStems::kLatchHeavy,
+            FoleyStems::kLatchSleek,
+            FoleyStems::kGasketHiss,
+            FoleyStems::kGasketPop,
+            FoleyStems::kRattleSoft,
+            FoleyStems::kSettleTap,
+            FoleyStems::kGateTink,
+        };
+        for (const char* rel : stems) {
+            const auto full = root / "dist" / rel;
+            CHECK(std::filesystem::is_regular_file(full));
+            std::ifstream in{ full, std::ios::binary };
+            std::array<std::uint8_t, 44> hdr{};
+            in.read(reinterpret_cast<char*>(hdr.data()), static_cast<std::streamsize>(hdr.size()));
+            CHECK(in.gcount() == 44);
+            CHECK(std::memcmp(hdr.data(), "RIFF", 4) == 0);
+            CHECK(std::memcmp(hdr.data() + 8, "WAVE", 4) == 0);
+            CHECK(std::memcmp(hdr.data() + 12, "fmt ", 4) == 0);
+            std::uint16_t fmtTag{}, channels{}, bitsPerSample{};
+            std::uint32_t sampleRate{}, dataBytes{};
+            std::memcpy(&fmtTag, hdr.data() + 20, 2);
+            std::memcpy(&channels, hdr.data() + 22, 2);
+            std::memcpy(&sampleRate, hdr.data() + 24, 4);
+            std::memcpy(&bitsPerSample, hdr.data() + 34, 2);
+            std::memcpy(&dataBytes, hdr.data() + 40, 4);
+            CHECK(fmtTag == 1u);
+            CHECK(channels == 1u);
+            CHECK(sampleRate == 48000u);
+            CHECK(bitsPerSample == 16u);
+            CHECK(dataBytes > 4800u); // > 50 ms of 16-bit 48 kHz mono audio
+        }
+    }
+
+    TEST(TestExposureAudioTrackerHissVsDryPop)
+    {
+        ExposureAudioTracker tracker{ 45.0 };
+
+        // Casual warm breathable air from the start -> dry rubber gasket pop.
+        tracker.Observe(10.0, true, false);
+        CHECK(!tracker.WasRecentlyExposed(10.0));
+        CHECK(!tracker.ConsumeUnsealPressureState(10.5));
+        CHECK(std::string_view{ UnsealGasketStem(false) } == FoleyStems::kGasketPop);
+
+        // Entering vacuum arms pressure equalize hiss upon returning to breathable air.
+        tracker.Observe(20.0, false, false);
+        tracker.Observe(25.0, true, false);
+        CHECK(tracker.WasRecentlyExposed(25.0));
+        CHECK(std::string_view{ UnsealGasketStem(true) } == FoleyStems::kGasketHiss);
+        CHECK(tracker.ConsumeUnsealPressureState(26.0));
+
+        // Second casual unseal in the same warm room after equalizing -> dry pop!
+        CHECK(!tracker.WasRecentlyExposed(28.0));
+        CHECK(!tracker.ConsumeUnsealPressureState(28.0));
+
+        // Airlock cycle also arms pressure equalize hiss.
+        tracker.Observe(100.0, true, true);
+        CHECK(tracker.WasRecentlyExposed(110.0));
+        // Waiting beyond the recent-exposure window (> 45 s) expires back to dry pop.
+        CHECK(!tracker.WasRecentlyExposed(146.0));
+        CHECK(!tracker.ConsumeUnsealPressureState(146.0));
+
+        // Reset clears exposure state on world reset / load.
+        tracker.Observe(200.0, false, false);
+        CHECK(tracker.WasRecentlyExposed(205.0));
+        tracker.Reset();
+        CHECK(!tracker.WasRecentlyExposed(205.0));
+    }
+
+    TEST(TestCarabinerRattleImpulseAndCooldown)
+    {
+        RattleImpulseDetector detector{};
+        CHECK(detector.Config().cooldownSeconds >= 1.8 && detector.Config().cooldownSeconds <= 2.5);
+
+        // 1. Unloaded / unstowed must never fire.
+        CHECK(detector.Observe(1.00, 0.016F, false, { 5.0F, 5.0F, 5.0F, 5.0F, 2.0F }, 3.0F, false) == RattleKind::None);
+
+        // 2. First loaded frame primes velocity history without false jerk spike.
+        CHECK(detector.Observe(2.00, 0.016F, true, { 0.2F, 0.3F, 0.4F, 0.2F, 0.1F }, 0.0F, false) == RattleKind::None);
+
+        // 3. Gentle walking stays silent.
+        CHECK(detector.Observe(2.016, 0.016F, true, { 0.4F, 0.5F, 0.7F, 0.4F, 0.2F }, 0.0F, false) == RattleKind::None);
+        CHECK(detector.Observe(2.032, 0.016F, true, { 0.5F, 0.6F, 0.8F, 0.5F, 0.2F }, 0.0F, false) == RattleKind::None);
+
+        // 4. Hard landing / sprint-stop spike triggers soft rattle once.
+        const auto firstHit = detector.Observe(2.048, 0.016F, true, { 1.4F, 2.4F, 2.2F, 1.8F, 0.8F }, 0.0F, false);
+        CHECK(firstHit == RattleKind::SoftRattle);
+        CHECK(std::string_view{ RattleStemFor(firstHit) } == FoleyStems::kRattleSoft);
+
+        // 5. Rate-limiting cooldown: repeated huge impulses inside cooldown NEVER spam!
+        for (int step = 1; step <= 20; ++step) {
+            const double t = 2.048 + step * 0.10; // up to +2.00 s (< 2.10 s cooldown)
+            const auto kind = detector.Observe(t, 0.016F, true, { 2.5F, 3.0F, 3.5F, 2.0F, 1.0F }, 2.5F, false);
+            CHECK(kind == RattleKind::None);
+        }
+
+        // 6. After cooldown elapses (>= 2.10 s), strong hip impact fires SettleTap.
+        const auto afterCooldown = detector.Observe(4.20, 0.016F, true, { 0.5F, 0.3F, 0.2F, 0.1F, 0.0F }, 1.6F, false);
+        CHECK(afterCooldown == RattleKind::SettleTap);
+        CHECK(std::string_view{ RattleStemFor(afterCooldown) } == FoleyStems::kSettleTap);
+
+        // 7. BeginReleaseDrop + live TetherPendulum settle: muted during F16 clip window (< 0.14 s),
+        // then fires at most ONE SettleTap during drop settle and never spams.
+        detector.Reset();
+        TetherPendulum pendulum{};
+        pendulum.Reset(0.19F);
+        pendulum.BeginReleaseDrop(0.38F, 0.66F, 1.36F, -0.35F, 0.43F, nullptr);
+        detector.NotifyReleaseDrop(10.0);
+
+        const std::array<float, 9> idRot{ 1, 0, 0, 0, 1, 0, 0, 0, 1 };
+        int settleCount = 0;
+        int earlyCount = 0;
+        for (int i = 0; i < 90; ++i) {
+            const float dt = 1.0F / 60.0F;
+            const double t = 10.0 + (i + 1) * dt;
+            pendulum.Step(dt, idRot, { 0.0F, 0.0F, 1.0F }, 0.19F, true);
+            const auto kind = detector.Observe(t, dt, true, pendulum.Velocity(),
+                pendulum.LastHipImpactSpeed(), pendulum.ReleaseDropActive());
+            if (kind != RattleKind::None) {
+                if (t - 10.0 < 0.14) ++earlyCount;
+                if (kind == RattleKind::SettleTap) ++settleCount;
+            }
+        }
+        CHECK(earlyCount == 0);
+        CHECK(settleCount == 1);
+
+        // 8. Non-finite inputs are cleanly ignored.
+        const float nan = std::numeric_limits<float>::quiet_NaN();
+        CHECK(detector.Observe(20.0, 0.016F, true, { nan, 0.0F, 0.0F, 0.0F, 0.0F }, 0.0F, false) == RattleKind::None);
+    }
+
+    TEST(TestHapticPatternRecipesAndBounds)
+    {
+        const auto snap = HapticPatternFor(HapticCue::CarabinerSnap);
+        CHECK(snap.leftStrength == 0.0F);
+        CHECK(std::abs(snap.rightStrength - 0.18F) < 1e-5F);
+        CHECK(std::abs(snap.durationSeconds - 0.025F) < 1e-5F);
+
+        const auto lock = HapticPatternFor(HapticCue::CollarLock);
+        CHECK(std::abs(lock.leftStrength - 0.28F) < 1e-5F);
+        CHECK(std::abs(lock.rightStrength - 0.14F) < 1e-5F);
+        CHECK(std::abs(lock.durationSeconds - 0.045F) < 1e-5F);
+
+        const auto hiss = HapticPatternFor(HapticCue::PressurizeHiss);
+        CHECK(hiss.leftStrength == 0.0F);
+        CHECK(std::abs(hiss.rightStrength - 0.10F) < 1e-5F);
+        CHECK(std::abs(hiss.durationSeconds - 0.120F) < 1e-5F);
+
+        const auto gasket = HapticPatternFor(HapticCue::GasketBreak);
+        CHECK(std::abs(gasket.leftStrength - 0.16F) < 1e-5F);
+        CHECK(gasket.rightStrength == 0.0F);
+        CHECK(std::abs(gasket.durationSeconds - 0.035F) < 1e-5F);
+
+        // All recipes stay strictly subtle and within motor/duration bounds.
+        for (std::uint8_t i = 0; i < static_cast<std::uint8_t>(HapticCue::Count); ++i) {
+            const auto cue = static_cast<HapticCue>(i);
+            const auto p = HapticPatternFor(cue);
+            CHECK(p.leftStrength >= 0.0F && p.leftStrength <= 0.50F);
+            CHECK(p.rightStrength >= 0.0F && p.rightStrength <= 0.50F);
+            CHECK(p.leftStrength > 0.0F || p.rightStrength > 0.0F);
+            CHECK(p.durationSeconds > 0.0F && p.durationSeconds <= kMaxHapticDurationSeconds);
+            CHECK(!HapticCueName(cue).empty());
+        }
+
+        // Sanitizer clamps NaN, negative, and oversized inputs cleanly.
+        const float nan = std::numeric_limits<float>::quiet_NaN();
+        const auto clampedHigh = SanitizeHapticPulse({ 2.5F, 9.0F, 5.0F });
+        CHECK(clampedHigh.leftStrength == kMaxHapticStrength);
+        CHECK(clampedHigh.rightStrength == kMaxHapticStrength);
+        CHECK(clampedHigh.durationSeconds == kMaxHapticDurationSeconds);
+
+        const auto clampedBad = SanitizeHapticPulse({ -0.5F, nan, nan });
+        CHECK(clampedBad.leftStrength == 0.0F);
+        CHECK(clampedBad.rightStrength == 0.0F);
+        CHECK(clampedBad.durationSeconds == 0.0F);
     }
 }
 

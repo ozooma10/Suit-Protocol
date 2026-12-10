@@ -273,6 +273,12 @@ namespace SuitProtocol
                   const TetherEnvironment& env = {}) noexcept;
 
         [[nodiscard]] TetherPose Pose() const noexcept { return m_pose; }
+        [[nodiscard]] TetherVelocity Velocity() const noexcept
+        {
+            return { m_strapOutVel, m_strapTanVel, m_helmOutVel, m_helmTanVel, m_helmTwistVel };
+        }
+        [[nodiscard]] float LastHipImpactSpeed() const noexcept { return m_lastHipImpactSpeed; }
+        [[nodiscard]] bool ReleaseDropActive() const noexcept { return m_releaseDropTimer > 0.0F; }
         [[nodiscard]] float OutTiltRad() const noexcept { return m_pose.strapOutRad; }
         [[nodiscard]] float TanSwayRad() const noexcept { return m_pose.strapTanRad; }
 
@@ -300,6 +306,7 @@ namespace SuitProtocol
         float m_releaseDropTwistMax{};
         float m_releaseDropTimer{};
         double m_simTime{};
+        float m_lastHipImpactSpeed{};
         bool m_hasPrevPos{};
         bool m_hasPrevYaw{};
     };

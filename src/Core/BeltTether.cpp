@@ -1569,6 +1569,7 @@ namespace SuitProtocol
         m_releaseDropTwistMax = 0.0F;
         m_releaseDropTimer = 0.0F;
         m_simTime = 0.0;
+        m_lastHipImpactSpeed = 0.0F;
         m_hasPrevPos = false;
         m_hasPrevYaw = false;
     }
@@ -1589,6 +1590,7 @@ namespace SuitProtocol
         m_releaseDropTanMax = 0.0F;
         m_releaseDropTwistMax = 0.0F;
         m_releaseDropTimer = 0.0F;
+        m_lastHipImpactSpeed = 0.0F;
     }
 
     void TetherPendulum::BeginReleaseDrop(float initStrapOutRad,
@@ -1612,6 +1614,7 @@ namespace SuitProtocol
         m_releaseDropTanMax = std::abs(m_pose.helmTanRad);
         m_releaseDropTwistMax = std::abs(m_pose.helmTwistRad);
         m_releaseDropTimer = swungDrop ? 0.85F : 0.0F;
+        m_lastHipImpactSpeed = 0.0F;
 
         if (measuredVel &&
             std::isfinite(measuredVel->strapOut) && std::isfinite(measuredVel->strapTan) &&
@@ -1662,6 +1665,7 @@ namespace SuitProtocol
         m_releaseDropTanMax = 0.0F;
         m_releaseDropTwistMax = 0.0F;
         m_releaseDropTimer = std::abs(m_pose.strapTanRad) > 0.20F ? 0.45F : 0.0F;
+        m_lastHipImpactSpeed = 0.0F;
     }
 
     void TetherPendulum::KickReleaseImpulse(const TetherTuning& tuning) noexcept
@@ -1685,6 +1689,7 @@ namespace SuitProtocol
                               float thighForward,
                               const TetherEnvironment& env) noexcept
     {
+        m_lastHipImpactSpeed = 0.0F;
         const float safeMinOut = std::isfinite(minOutRad) ? std::clamp(minOutRad, 0.0F, 0.85F) : 0.08726646F;
         const float safeThigh = std::isfinite(thighRearward) ? std::clamp(thighRearward, 0.0F, 0.75F) : 0.0F;
         const float safeThighFwd = std::isfinite(thighForward) ? std::clamp(thighForward, -0.75F, 0.75F) : 0.0F;
@@ -2024,7 +2029,10 @@ namespace SuitProtocol
             // Soft padded contact stop against the spacesuit (no ping-pong bounce in gravity; gentle float rebound in zero-G).
             if (m_pose.strapOutRad < dynamicFloor) {
                 m_pose.strapOutRad = dynamicFloor;
-                if (m_strapOutVel < 0.0F) m_strapOutVel = -m_strapOutVel * zeroGBounce;
+                if (m_strapOutVel < 0.0F) {
+                    if (loaded) m_lastHipImpactSpeed = std::max(m_lastHipImpactSpeed, -m_strapOutVel);
+                    m_strapOutVel = -m_strapOutVel * zeroGBounce;
+                }
             } else if (m_pose.strapOutRad > effMaxStrapOut) {
                 m_pose.strapOutRad = effMaxStrapOut;
                 if (m_strapOutVel > 0.0F) m_strapOutVel = -m_strapOutVel * zeroGBounce;
@@ -2085,7 +2093,10 @@ namespace SuitProtocol
             const float minAllowedHelmOut = std::max(minHelmOut, (combinedFloor - m_pose.strapOutRad) / 0.65F);
             if (m_pose.helmOutRad < minAllowedHelmOut) {
                 m_pose.helmOutRad = minAllowedHelmOut;
-                if (m_helmOutVel < 0.0F) m_helmOutVel = dropping ? (-m_helmOutVel * 0.10F) : (-m_helmOutVel * zeroGBounce);
+                if (m_helmOutVel < 0.0F) {
+                    m_lastHipImpactSpeed = std::max(m_lastHipImpactSpeed, -m_helmOutVel);
+                    m_helmOutVel = dropping ? (-m_helmOutVel * 0.10F) : (-m_helmOutVel * zeroGBounce);
+                }
             } else if (m_pose.helmOutRad > effMaxHelmOut) {
                 m_pose.helmOutRad = effMaxHelmOut;
                 if (m_helmOutVel > 0.0F) m_helmOutVel = -m_helmOutVel * zeroGBounce;
