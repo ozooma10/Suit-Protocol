@@ -3,6 +3,7 @@
 #include "Core/PacingPolicy.h"
 #include "Integration/ActorFrame.h"
 #include "Integration/AirlockAccess.h"
+#include "Integration/FirstPersonCameraHook.h"
 #include "Integration/HelmetAcoustics.h"
 #include "Integration/HelmetGripRuntime.h"
 #include "Integration/OSFEngineAPI.h"
@@ -132,6 +133,7 @@ namespace SuitProtocol
         }
         m_runtime = std::make_unique<StarfieldRuntime>(m_settings, m_variation);
         if (!m_runtime->Initialize()) return false;
+        (void)FirstPersonCameraHook::Install();
         m_protocol = std::make_unique<Protocol>(*m_runtime);
 
         if (auto* source = RE::TESActorActivatedRefEvent::GetEventSource())
@@ -182,6 +184,8 @@ namespace SuitProtocol
     void RuntimeService::Tick()
     {
         if (!HasPlayerWorld()) {
+            FirstPersonCameraHook::Clear();
+            Grip::ResetFirstPersonLag();
             if (Telemetry::PoseTelemetry::Get().IsRecording()) {
                 Telemetry::PoseTelemetry::Get().StopAndFlush("world-closed");
             }
@@ -290,6 +294,11 @@ namespace SuitProtocol
             FrameProfiler::Scope scope{ PerfZone::AvailabilityCheck };
             blocker = frame.CheckAvailability(status);
         }
+        if (!loading && !blocker && status.active && !status.committed && !status.redirecting &&
+            m_runtime->CanSwitchToFirstPerson(status.sceneHandle) &&
+            m_protocol->TrySwitchPerspective(true)) {
+            status = m_protocol->GetStatus();
+        }
         if (m_protocolDiagnosticsFollowup && !loading && blocker != InterruptReason::Menu) {
             m_protocolDiagnosticsFollowup = false;
             REX::INFO("[ProtocolDump] follow-up after diagnostic menu closed");
@@ -355,6 +364,7 @@ namespace SuitProtocol
                 m_runtime->TickHeadlamp(nowSeconds, loading);
                 m_runtime->TickCollarVapor(nowSeconds, loading);
             }
+            m_runtime->UpdateFirstPersonJuice(nowSeconds, ui, loading, status.sceneHandle);
         }
 
         {
@@ -399,6 +409,7 @@ namespace SuitProtocol
 
     void RuntimeService::ResetWorld(bool retiredWorld)
     {
+        FirstPersonCameraHook::Clear();
         Telemetry::PoseTelemetry::Get().OnWorldReset(retiredWorld ? "retired-world" : "world-reset");
         Grip::ResetWorld();
         for (auto& [id, session] : m_companions) session->DiscardRetiredWorld();

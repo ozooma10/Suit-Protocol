@@ -661,11 +661,27 @@ namespace SuitProtocol
         m_runtime.StopTransition(handle);
     }
 
+    bool Protocol::TrySwitchPerspective(bool toFirstPerson)
+    {
+        if (m_runtime.HelmetPresentationExcluded()) return false;
+        if (!m_active || m_active->committed || m_active->redirectInFlight ||
+            m_pausedSceneHandle == m_active->sceneHandle) {
+            return false;
+        }
+        const auto handle = m_active->sceneHandle;
+        if (!m_runtime.SwitchPerspective(handle, toFirstPerson, m_active->request)) {
+            return false;
+        }
+        m_active->redirectInFlight = true;
+        return true;
+    }
+
     void Protocol::Interrupt(InterruptReason reason, bool forceDesired)
     {
         if (!forceDesired) {
             if (reason == InterruptReason::Dialogue && HoldForDialogue()) return;
             if (reason == InterruptReason::PhotoMode && HoldForPhotoMode()) return;
+            if (reason == InterruptReason::CameraChanged && TrySwitchPerspective(false)) return;
         }
         m_runtime.SetHairFade(1.0F, kHairFadeInSeconds);
         m_runtime.StopTransitionAudio();

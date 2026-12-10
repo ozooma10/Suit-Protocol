@@ -31,10 +31,13 @@ namespace SuitProtocol
 
     std::optional<InterruptReason> ActorFrame::CheckAvailability(Status& status)
     {
-        const auto blocker = m_runtime.TransitionBlocker(status.OwnedSceneHandle(), m_ui);
+        auto blocker = m_runtime.TransitionBlocker(status.OwnedSceneHandle(), m_ui);
         if (blocker && (status.active || status.helmetHoldSceneHandle)) {
             m_protocol.Interrupt(*blocker, false);
             status = m_protocol.GetStatus();
+            if (*blocker == InterruptReason::CameraChanged && status.active && status.redirecting) {
+                blocker.reset();
+            }
         }
         return blocker;
     }

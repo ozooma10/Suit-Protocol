@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Core/BeltTether.h"
+#include "Core/FirstPersonJuice.h"
 #include "Core/HeadlampPolicy.h"
 #include "Core/HelmetAudio.h"
 #include "Core/ProceduralPoseJuice.h"
@@ -85,7 +86,9 @@ namespace SuitProtocol
         bool AdvanceHelmetHold(std::int32_t handle) override;
         void StopTransition(std::int32_t handle) override;
         bool RedirectTransition(std::int32_t handle, const RedirectPlan& plan) override;
+        bool SwitchPerspective(std::int32_t handle, bool toFirstPerson, const Request& activeRequest) override;
         bool RedirectPending(std::int32_t handle) const override;
+        bool CanSwitchToFirstPerson(std::int32_t handle) const;
         void StopTransitionAudio() override;
         float SceneSpeed(std::int32_t handle) const override;
         bool SetSceneSpeed(std::int32_t handle, float speed) override;
@@ -164,8 +167,9 @@ namespace SuitProtocol
         void TickHairVisibility(bool loading);
         void ResetHairVisibilityForLoad() { m_hairVisibility.ResetForLoad(); }
 
-        // First-person helmet face-fade and audio lifecycle.
+        // First-person helmet face-fade, visceral juice, and audio lifecycle.
         void TickFirstPersonFade(bool loading);
+        void UpdateFirstPersonJuice(double nowSeconds, const FrameUIState& ui, bool loading, std::int32_t activeSceneHandle);
         void ResetFirstPersonForLoad(bool retiredWorld = false);
 
         // Headlamp & visor light continuity.
@@ -243,7 +247,7 @@ namespace SuitProtocol
         void EnsureRattleAudioChannel();
         void StopRattleAudio();
         void PlayRattleAudio(RE::Actor* actor, const char* spec);
-        void BeginFirstPersonFade(bool fadeIn);
+        void BeginFirstPersonFade(bool fadeIn, std::optional<float> durationOverride = std::nullopt);
         void EndFirstPersonFade(bool retiredWorld = false);
         // A hide value, or nullopt when the read faulted because the engine was rebuilding its cache.
         std::optional<float> ReadHideActorValue(RE::Actor& actor, RE::ActorValueInfo& value) const;
@@ -376,6 +380,13 @@ namespace SuitProtocol
         std::vector<RE::NiPointer<RE::NiAVObject>> m_firstPersonPropObjects;
         bool m_firstPersonScaleGuarded{};
         float m_firstPersonRestoredScale{ 1.0F };
+        bool m_pendingFirstPersonFadeOut{};
+        float m_pendingFirstPersonFadeDuration{ FirstPerson::kBrowSweepFadeOutSeconds };
+        FirstPerson::ViewmodelLag m_firstPersonLag;
+        FirstPerson::CameraImpulse m_firstPersonCameraImpulse;
+        FirstPerson::BeatTracker m_firstPersonBeats;
+        double m_firstPersonJuiceLastTime{ -1.0 };
+        HelmetEquip m_activeEquipStyle{ HelmetEquip::Lin };
         HelmetVariation& m_variation;
 
         HairVisibility m_hairVisibility;

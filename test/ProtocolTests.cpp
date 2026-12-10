@@ -88,9 +88,12 @@ namespace
         bool failUnsealHoldAdvance{};
         std::vector<std::int32_t> unsealHoldAdvances;
         bool allowRedirect{};
+        bool allowPerspectiveSwitch{};
         bool redirectPending{};
         struct RedirectRecord { std::int32_t handle{}; RedirectPlan plan; };
+        struct PerspectiveSwitchRecord { std::int32_t handle{}; bool toFirstPerson{}; Request request; };
         std::vector<RedirectRecord> redirects;
+        std::vector<PerspectiveSwitchRecord> perspectiveSwitches;
         int audioStops{};
         int unsealStartedCount{};
         int unsealAbortedCount{};
@@ -119,6 +122,13 @@ namespace
             if (!allowRedirect) return false;
             redirects.push_back({ handle, plan });
             events.push_back("scene:redirect");
+            return true;
+        }
+        bool SwitchPerspective(std::int32_t handle, bool toFirstPerson, const Request& activeRequest) override
+        {
+            if (!allowPerspectiveSwitch) return false;
+            perspectiveSwitches.push_back({ handle, toFirstPerson, activeRequest });
+            events.push_back(toFirstPerson ? "scene:switch:1p" : "scene:switch:3p");
             return true;
         }
         bool RedirectPending(std::int32_t) const override { return redirectPending; }
@@ -7803,6 +7813,101 @@ namespace
         CHECK(!PlanPerspectiveHandoff({ .currentNode = "suitprotocol.route.helmet.head_to_stowed/segment-2", .currentTimeSec = 0.2F, .toFirstPerson = true, .committed = false }).has_value());
         CHECK(!PlanPerspectiveHandoff({ .currentNode = HelmetScenes::Equip1P, .currentTimeSec = -0.1F, .toFirstPerson = false, .committed = false }).has_value());
         CHECK(!PlanPerspectiveHandoff({ .currentNode = HelmetScenes::Equip1P, .currentTimeSec = std::numeric_limits<float>::quiet_NaN(), .toFirstPerson = false, .committed = false }).has_value());
+    }
+
+    TEST(TestProtocolPerspectiveHandoffAndFallback)
+    {
+        // 1. Pre-commit 1P -> 3P via CameraChanged interrupt keeps scene alive on same handle and completes cleanly.
+        for (const bool removing : { false, true }) {
+            const auto startState = removing ? TargetState::Sealed : TargetState::Unsealed;
+            const auto targetState = removing ? TargetState::Unsealed : TargetState::Sealed;
+            auto [runtime, protocol] = Rig{ startState };
+            runtime.allowPerspectiveSwitch = true;
+            protocol.Submit(RequestFor(targetState, RequestKind::Manual));
+            protocol.Tick(Ctx(1.0));
+            const auto handle = protocol.GetStatus().sceneHandle;
+            CHECK(handle != 0);
+
+            runtime.redirectPending = true;
+            protocol.Interrupt(InterruptReason::CameraChanged);
+            const auto switching = protocol.GetStatus();
+            CHECK(switching.active && switching.sceneHandle == handle);
+            CHECK(!switching.committed);
+            CHECK(switching.redirecting);
+            CHECK(runtime.perspectiveSwitches.size() == 1);
+            CHECK(runtime.perspectiveSwitches[0].handle == handle);
+            CHECK(!runtime.perspectiveSwitches[0].toFirstPerson);
+
+            // Stale commit cue from outgoing node is ignored while in flight.
+            protocol.OnCue(handle, "suitprotocol.transition.commit");
+            CHECK(!protocol.GetStatus().committed);
+
+            // Duplicate perspective switch while in flight is refused.
+            CHECK(!protocol.TrySwitchPerspective(true));
+            CHECK(runtime.perspectiveSwitches.size() == 1);
+
+            // Node transition completes handoff; new node commits and ends cleanly.
+            runtime.redirectPending = false;
+            protocol.OnNodeTransition(handle);
+            CHECK(!protocol.GetStatus().redirecting);
+            protocol.OnCue(handle, "suitprotocol.transition.commit");
+            CHECK(protocol.GetStatus().committed);
+            protocol.OnSceneEnd(handle, true);
+            CHECK(!protocol.GetStatus().active);
+            CHECK(protocol.GetStatus().stable == targetState);
+            CHECK(runtime.visualSealed == IsSealed(targetState));
+        }
+
+        // 2. Pre-commit 3P -> 1P via TrySwitchPerspective(true) hands off seamlessly.
+        {
+            auto [runtime, protocol] = Rig{ TargetState::Unsealed };
+            runtime.allowPerspectiveSwitch = true;
+            protocol.Submit(RequestFor(TargetState::Sealed, RequestKind::Manual));
+            protocol.Tick(Ctx(1.0));
+            const auto handle = protocol.GetStatus().sceneHandle;
+            CHECK(handle != 0);
+
+            runtime.redirectPending = true;
+            CHECK(protocol.TrySwitchPerspective(true));
+            CHECK(protocol.GetStatus().redirecting);
+            CHECK(runtime.perspectiveSwitches.size() == 1 && runtime.perspectiveSwitches[0].toFirstPerson);
+            runtime.redirectPending = false;
+            protocol.OnNodeTransition(handle);
+            CHECK(!protocol.GetStatus().redirecting);
+            protocol.OnCue(handle, "suitprotocol.transition.commit");
+            protocol.OnSceneEnd(handle, true);
+            CHECK(protocol.GetStatus().stable == TargetState::Sealed);
+        }
+
+        // 3. Post-commit CameraChanged must NOT call SwitchPerspective and settles cleanly without retry.
+        {
+            auto [runtime, protocol] = Rig{ TargetState::Unsealed };
+            runtime.allowPerspectiveSwitch = true;
+            protocol.Submit(RequestFor(TargetState::Sealed, RequestKind::Manual));
+            protocol.Tick(Ctx(1.0));
+            const auto handle = protocol.GetStatus().sceneHandle;
+            protocol.OnCue(handle, "suitprotocol.transition.commit");
+            CHECK(protocol.GetStatus().committed);
+            CHECK(!protocol.TrySwitchPerspective(false));
+            protocol.Interrupt(InterruptReason::CameraChanged);
+            CHECK(runtime.perspectiveSwitches.empty());
+            CHECK(!protocol.GetStatus().active);
+            CHECK(protocol.GetStatus().stable == TargetState::Sealed);
+        }
+
+        // 4. Refused SwitchPerspective (e.g. target 3D null / ReplaceNode rejected) falls back to existing CameraChanged abort.
+        {
+            auto [runtime, protocol] = Rig{ TargetState::Unsealed };
+            runtime.allowPerspectiveSwitch = false;
+            protocol.Submit(RequestFor(TargetState::Sealed, RequestKind::Manual));
+            protocol.Tick(Ctx(1.0));
+            protocol.Interrupt(InterruptReason::CameraChanged);
+            CHECK(runtime.perspectiveSwitches.empty());
+            CHECK(!protocol.GetStatus().active);
+            CHECK(protocol.GetStatus().stable == TargetState::Unsealed);
+            CHECK(!runtime.visualSealed);
+            CHECK(runtime.stowedHelmetVisible);
+        }
     }
 }
 

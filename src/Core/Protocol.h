@@ -31,6 +31,8 @@ namespace SuitProtocol
         void OnCue(std::int32_t sceneHandle, std::string_view cue);
         void OnNodeTransition(std::int32_t sceneHandle);
         void OnSceneEnd(std::int32_t sceneHandle, bool runtimeSucceeded);
+        // Attempts an in-place 1P <-> 3P perspective handoff on an uncommitted active transition.
+        bool TrySwitchPerspective(bool toFirstPerson);
         void Interrupt(InterruptReason reason, bool forceDesired = false);
         void Reconcile(std::optional<TargetState> forcedState = std::nullopt);
         // World replacement invalidates scene handles; never stop or restore the outgoing world.
