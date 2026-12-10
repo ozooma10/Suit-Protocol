@@ -1,40 +1,30 @@
-[center][size=5][b]Animated helmets for you and your followers.[/b][/size][/center]
-
-[center][b][color=#f08a24]Work in progress - report anything broken[/color][/b][/center]
+[center][size=5][b]Suit Protocol - Immersive Animated Helmets[/b][/size][/center]
 
 [line]
 
-Starfield hides your helmet the instant you walk into breathable air. With Suit Protocol you actually take it off, hold it for a second, and clip it to your hip. Head back out into vacuum and you put it on again.
-
-Your real helmet stays equipped the whole time, so its protection and stats don't change. No ESM or ESP.
-
+When you enter breathable air, you and your followers will unequip your helmet, and clip it to your hip. Head back out into vacuum and you put it on again.
 [list]
 [*][b]Third and first person[/b] - both have removal and equip animations with helmet sounds. You can keep walking and looking around while they play.[/*]
-[*][b]Followers too[/b] - every active human follower takes their helmet off and puts it on a moment after you do. Works with The Gang's All Here.[/*]
-[*][b]Automatic or Manual[/b] - Automatic follows the game's own helmet hiding. Manual gives you a [b]Toggle helmet[/b] hotkey.[/*]
+[*][b]Followers Support[/b] - every active human follower takes their helmet off and puts it on a moment after you do. [/*]
+[*][b]Automatic or Manual[/b] - Automatic tries to predict when you would want to equip/unequip your helmet. Manual gives you a [b]Toggle helmet[/b] hotkey.[/*]
 [*][b]Helmet on your hip[/b] - on a belt clip with physics, tucked against the hip, or hidden.[/*]
-[*][b]Carry helmet[/b] - a second hotkey to carry the helmet under your arm. Held poses stay put in dialogue and Photo Mode.[/*]
-[*][b]Waits for a good moment[/b] - nothing plays in combat, with a weapon drawn, or while sprinting or jumping. If no good moment comes you get the normal instant swap.[/*]
+[*][b]Carry helmet[/b] - a second hotkey to carry the helmet under your arm.[/*]
 [*][b]Modded helmets[/b] - vanilla helmets are fitted by hand. Other standalone helmets are fitted automatically.[/*]
 [/list]
 
 [b]How to use[/b]
-Keep Starfield's [b]Hide helmet in breathable areas[/b] option on. Wear a helmet, holster your weapon, and walk through an airlock. That's it.
+Keep Starfield's [b]Hide helmet in breathable areas[/b] option on. Wear a helmet, holster your weapon, and walk through an airlock.
 
 Settings are under [b]Mod Settings > Suit Protocol[/b] in the pause menu. Both hotkeys start unbound.
 
-[b]Requirements[/b]
-[list]
-[*]Starfield [b]1.16.244.0[/b] (Steam)[/*]
+[left][b]Requirements[/b][/left]
 [*][url=https://www.nexusmods.com/starfield/mods/106]Starfield Script Extender (SFSE)[/url][/*]
 [*][url=https://www.nexusmods.com/starfield/mods/3256]Address Library for SFSE Plugins[/url][/*]
 [*][url=https://www.nexusmods.com/starfield/mods/18326]OSF Settings[/url] 1.3.0 or newer[/*]
-[*][url=https://www.nexusmods.com/starfield/mods/17457]OSF Animation[/url] 2.0.0 or newer. Only the engine download is needed, not the Browser or OSF UI.[/*]
-[/list]
+[*][url=https://www.nexusmods.com/starfield/mods/17457]OSF Animation[/url] 2.0.0 or newer.
 
-Install with MO2 or Vortex and launch through SFSE.
 
-[b]Good to know[/b]
+[b]Notes[/b]
 [list]
 [*]Suits with a built-in helmet (Starborn, Apollo, Heavy Miner Powered Rig and similar) are left alone.[/*]
 [*]If Starfield is hiding your spacesuit in a settlement, the helmet is hidden with it.[/*]
@@ -43,9 +33,13 @@ Install with MO2 or Vortex and launch through SFSE.
 
 [b]Credits[/b]
 [list]
-[*][b]istayzoomin[/b] ([url=https://www.nexusmods.com/skyrimspecialedition/mods/77605]Read the Room[/url]) - the helmet pickup, hold and stow animations are converted from it[/*]
-[*][b]Bethesda Game Studios[/b] - Lin and Heller's helmet motions and sounds from the opening mining scene[/*]
 [*][b]ianpatt and the SFSE team[/b], [b]meh321[/b] (Address Library) and the [b]CommonLibSF[/b] contributors[/*]
 [/list]
-
-Let me know all your complaints and bugs!
+[heading]Credits[/heading]
+[list]
+[*][b]istayzoomin[/b] ([url=https://www.nexusmods.com/skyrimspecialedition/mods/77605]Read the Room[/url]) - Inspiration for mod[/*]
+[*]ianpatt for SFSE[/*]
+[*]meh321 for Address Library[/*]
+[/list]
+[url=https://github.com/ozooma10/Suit-Protocol]Source Code[/url]
+[/*]

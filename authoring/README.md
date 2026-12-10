@@ -17,7 +17,6 @@ Clips are in `dist/OSF/SuitProtocol/Animations`, sounds in `dist/Sound/OSF/SuitP
 | `helmet_held_to_stow.af`, `helmet_stow_to_held.af` | `fit_helmet_tether.py` |
 | `helmet_held_to_stow_tucked.af`, `helmet_stow_to_held_tucked.af` | `fit_helmet_hip.py`, copied and renamed by hand |
 | `helmet_stowed_to_head*.af` | `build_continuous_equip.py` |
-| `helmet_hold.af` | None. Converted from Read the Room |
 | `helmet_1p_*.af` | `test/game/first-person/build_fixture.py` |
 | `suitprotocol.osf.json` variants | `build_variation_scenes.py` |
 | `grip-library.json` | `build_grip_library.py` |
