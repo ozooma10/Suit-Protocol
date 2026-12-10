@@ -14,7 +14,6 @@
 #include "Core/Runtime.h"
 #include "Core/SceneOwnership.h"
 #include "Core/HelmetVariation.h"
-#include "Integration/CollarVaporVfx.h"
 #include "Integration/GeometryModelFade.h"
 #include "Integration/HairVisibility.h"
 #include "Integration/OSFSceneAPI.h"
@@ -177,13 +176,6 @@ namespace SuitProtocol
         void OnSealFinished() override;
         void TickHeadlamp(double nowSeconds, bool loading);
         void ResetHeadlamp() { m_headlampPolicy.Reset(); }
-
-        // Collar condensation vapor micro-VFX.
-        void OnHelmetDetachedFromHead() override;
-        void ObserveCollarVaporEnvironment(double nowSeconds, bool exposed, bool airlockActive);
-        void TickCollarVapor(double nowSeconds, bool loading);
-        void StopCollarVapor(bool retiredWorld = false);
-        void ResetCollarVaporForLoad(bool retiredWorld = false);
 
         // Stowed helmet proxy.
         void SetStowedHelmetVisible(bool visible) override;
@@ -393,7 +385,6 @@ namespace SuitProtocol
 
         HairVisibility m_hairVisibility;
         HeadlampPolicy m_headlampPolicy;
-        CollarVaporVfx m_collarVapor;
 
         // Initialized by the player before follower enrollment. Only the game thread accesses these.
         inline static HelmetProfileSet s_profiles;

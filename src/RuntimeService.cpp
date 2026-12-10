@@ -330,10 +330,6 @@ namespace SuitProtocol
         {
             SP_PROFILE_SCOPE("Tick.PolicyObservation");
             FrameProfiler::Scope scope{ PerfZone::PolicyObservation };
-            if (!loading && !ui.photoModeOpen && m_runtime->VanillaSealed()) {
-                SP_PROFILE_CALL("Tick.CollarVaporEnv",
-                    m_runtime->ObserveCollarVaporEnvironment(nowSeconds, !m_runtime->CanHideHelmet(), m_airlock.Active(nowSeconds)));
-            }
             if (!loading && !ui.photoModeOpen && m_runtime->HasEquippedHelmet() &&
                 !m_runtime->HelmetPresentationExcluded() && m_runtime->VanillaSealed()) {
                 const bool breathable = m_runtime->CanHideHelmet();
@@ -387,7 +383,6 @@ namespace SuitProtocol
                 SP_PROFILE_CALL("Tick.HairVisibility", m_runtime->TickHairVisibility(loading));
                 SP_PROFILE_CALL("Tick.FirstPersonFade", m_runtime->TickFirstPersonFade(loading));
                 SP_PROFILE_CALL("Tick.Headlamp", m_runtime->TickHeadlamp(nowSeconds, loading));
-                SP_PROFILE_CALL("Tick.CollarVapor", m_runtime->TickCollarVapor(nowSeconds, loading));
             }
             SP_PROFILE_CALL("Tick.FirstPersonJuice", m_runtime->UpdateFirstPersonJuice(nowSeconds, ui, loading, status.sceneHandle));
         }
@@ -467,7 +462,6 @@ namespace SuitProtocol
             m_runtime->ResetFirstPersonForLoad();
             m_runtime->ResetHelmetSceneAppearance();
             m_runtime->ResetHeadlamp();
-            m_runtime->ResetCollarVaporForLoad(false);
             m_runtime->InvalidateEquippedHelmet();
             m_runtime->ResetHairVisibilityForLoad();
             m_runtime->ResetProxyForLoad();
@@ -934,8 +928,6 @@ namespace SuitProtocol
         SP_PROFILE_SCOPE("Tick.Reconciliation");
         FrameProfiler::Scope scope{ PerfZone::Reconciliation };
         m_runtime->ResetHeadlamp();
-        if (origin == ReconcileOrigin::Load) m_runtime->ResetCollarVaporForLoad(false);
-        else m_runtime->StopCollarVapor(false);
         m_runtime->InvalidateEquippedHelmet();
         m_runtime->RefreshHelmetPresentation();
         REX::INFO("[Command] {}", origin == ReconcileOrigin::Load ? "LoadReconciliation" : "ForceReconciliation");

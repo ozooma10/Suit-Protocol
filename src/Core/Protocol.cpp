@@ -140,7 +140,6 @@ namespace SuitProtocol
             m_active->request = std::move(request);
             m_active->carrier = HelmetCarrier::Hand;
             m_active->committed = true;
-            m_active->detachedFromHead = true;
             m_active->holdingHelmet = false;
             m_active->commitLocked = false;
             m_active->redirectInFlight = true;
@@ -154,7 +153,6 @@ namespace SuitProtocol
             m_active->request = std::move(request);
             m_active->carrier = HelmetCarrier::Head;
             m_active->committed = false;
-            m_active->detachedFromHead = false;
             m_active->holdingHelmet = false;
             m_active->commitLocked = false;
             m_active->redirectInFlight = true;
@@ -169,7 +167,6 @@ namespace SuitProtocol
             m_active->request = std::move(request);
             m_active->carrier = HelmetCarrier::Hand;
             m_active->committed = false;
-            m_active->detachedFromHead = false;
             m_active->holdingHelmet = false;
             m_active->commitLocked = false;
             m_active->redirectInFlight = true;
@@ -183,7 +180,6 @@ namespace SuitProtocol
             m_active->request = std::move(request);
             m_active->carrier = HelmetCarrier::Hip;
             m_active->committed = false;
-            m_active->detachedFromHead = false;
             m_active->holdingHelmet = false;
             m_active->commitLocked = false;
             m_active->redirectInFlight = true;
@@ -561,16 +557,10 @@ namespace SuitProtocol
         } else if (cue == "suitprotocol.helmet.hide_head") {
             m_active->carrier = HelmetCarrier::Hand;
             m_runtime.SetVisualSealed(false);
-            if (!IsSealed(m_active->request.target) && !std::exchange(m_active->detachedFromHead, true)) {
-                m_runtime.OnHelmetDetachedFromHead();
-            }
         } else if (cue == "suitprotocol.transition.commit" && !m_active->committed) {
             m_active->committed = true;
             m_active->carrier = IsSealed(m_active->request.target) ? HelmetCarrier::Head : HelmetCarrier::Hand;
             m_runtime.SetVisualSealed(IsSealed(m_active->request.target));
-            if (!IsSealed(m_active->request.target) && !std::exchange(m_active->detachedFromHead, true)) {
-                m_runtime.OnHelmetDetachedFromHead();
-            }
         } else if (cue == "suitprotocol.seat.settled") {
             m_active->commitLocked = false;
             if (IsSealed(m_active->request.target)) {

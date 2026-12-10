@@ -371,7 +371,6 @@ namespace SuitProtocol
         if (!m_vanillaSealed) return false;
         SetVisualSealed(*m_vanillaSealed);
         SyncPlayerHelmetAcoustics(true);
-        StopCollarVapor(false);
         if (*m_vanillaSealed && m_headlampPolicy.SuppressedByProtocol()) {
             OnUnsealAbortedStayedSealed();
         }
@@ -395,7 +394,6 @@ namespace SuitProtocol
         ResetHelmetSceneAppearance();
         m_exposureTracker.Reset();
         m_headlampPolicy.Reset();
-        ResetCollarVaporForLoad(true);
         m_hairVisibility.Release(true);
         m_apparelRefreshPending = false;
         m_adoptPlayerForceHide = false;
@@ -2173,7 +2171,6 @@ namespace SuitProtocol
         const bool changed = std::exchange(m_lastVisualSealed, sealed) != sealed;
         if (changed) {
             REX::DEBUG("[Runtime] helmet presentation -> {}", SealedName(sealed));
-            if (sealed && m_collarVapor.Active()) m_collarVapor.Stop(ResolveActorRoot(), false);
         }
         SyncPlayerHelmetAcoustics(false);
         if (m_apparelRefreshPending) {
@@ -2231,7 +2228,6 @@ namespace SuitProtocol
 
     void StarfieldRuntime::OnUnsealAbortedStayedSealed()
     {
-        StopCollarVapor(false);
         if (IsLoading() || EngineMutationBlocked()) return;
         auto* actor = GetActor();
         if (!actor || !ActorLoaded()) return;
@@ -2279,35 +2275,6 @@ namespace SuitProtocol
         if (!currentLight.has_value()) return;
         const auto command = m_headlampPolicy.Tick(nowSeconds, m_lastVisualSealed, *currentLight);
         (void)HeadlampControl::ApplyCommand(actor, isPlayer, command);
-    }
-
-    void StarfieldRuntime::OnHelmetDetachedFromHead()
-    {
-        if (IsLoading() || EngineMutationBlocked() || HelmetPresentationExcluded()) return;
-        const bool firstPerson = !m_actor && m_activeFirstPersonScene;
-        (void)m_collarVapor.Trigger(ResolveActorRoot(), Util::NowSeconds(), firstPerson, ActorFormID());
-    }
-
-    void StarfieldRuntime::ObserveCollarVaporEnvironment(double nowSeconds, bool exposed, bool airlockActive)
-    {
-        m_collarVapor.ObserveEnvironment(nowSeconds, exposed, airlockActive);
-    }
-
-    void StarfieldRuntime::TickCollarVapor(double nowSeconds, bool loading)
-    {
-        if (!m_collarVapor.Active()) return;
-        m_collarVapor.Tick(loading ? RE::NiPointer<RE::NiAVObject>{} : ResolveActorRoot(), nowSeconds, loading);
-    }
-
-    void StarfieldRuntime::StopCollarVapor(bool retiredWorld)
-    {
-        if (!m_collarVapor.Active()) return;
-        m_collarVapor.Stop(retiredWorld ? RE::NiPointer<RE::NiAVObject>{} : ResolveActorRoot(), retiredWorld);
-    }
-
-    void StarfieldRuntime::ResetCollarVaporForLoad(bool retiredWorld)
-    {
-        m_collarVapor.ResetForLoad(retiredWorld ? RE::NiPointer<RE::NiAVObject>{} : ResolveActorRoot(), retiredWorld);
     }
 
     void StarfieldRuntime::Notify(std::string_view message)

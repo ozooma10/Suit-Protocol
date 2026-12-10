@@ -1,5 +1,4 @@
 #include "Core/Protocol.h"
-#include "Core/CollarVaporEffect.h"
 #include "Core/HeadlampPolicy.h"
 #include "Core/StarfieldNif.h"
 #include "Core/DeferredHelmetFit.h"
@@ -101,7 +100,6 @@ namespace
         int unsealAbortedCount{};
         int sealSettledCount{};
         int sealFinishedCount{};
-        int helmetDetachedCount{};
 
         bool SetSceneAutoAdvance(std::int32_t handle, bool enabled) override
         {
@@ -219,7 +217,6 @@ namespace
         void OnUnsealAbortedStayedSealed() override { ++unsealAbortedCount; }
         void OnSealSettled() override { ++sealSettledCount; }
         void OnSealFinished() override { ++sealFinishedCount; }
-        void OnHelmetDetachedFromHead() override { ++helmetDetachedCount; }
         void Notify(std::string_view message) override
         {
             events.emplace_back(message);
@@ -6307,20 +6304,17 @@ namespace
         CHECK(!policy.Tick(51.0, true, false).Any());
     }
 
-    TEST(TestProtocolHeadlampAndCollarDetachHooks)
+    TEST(TestProtocolHeadlampHooks)
     {
-        // 1. Animated unseal fires OnUnsealStarted once, OnHelmetDetachedFromHead once across
-        //    co-located hide_head + transition.commit, and does not re-fire OnUnsealStarted on end.
+        // 1. Animated unseal fires OnUnsealStarted once and does not re-fire on end.
         {
             Rig rig{ TargetState::Sealed };
             rig.protocol.Submit(Request{ .target = TargetState::Unsealed, .kind = RequestKind::Manual });
             rig.protocol.Tick(Context{});
             CHECK(rig.runtime.unsealStartedCount == 1);
-            CHECK(rig.runtime.helmetDetachedCount == 0);
             const auto handle = rig.protocol.GetStatus().sceneHandle;
             rig.protocol.OnCue(handle, "suitprotocol.helmet.hide_head");
             rig.protocol.OnCue(handle, "suitprotocol.transition.commit");
-            CHECK(rig.runtime.helmetDetachedCount == 1);
             rig.protocol.OnSceneEnd(handle, true);
             CHECK(rig.runtime.unsealStartedCount == 1);
             CHECK(rig.runtime.unsealAbortedCount == 0);
@@ -6337,8 +6331,7 @@ namespace
             CHECK(rig.runtime.sealFinishedCount == 1);
         }
 
-        // 2. Uncommitted unseal interruption triggers immediate headlamp restore (never stranded)
-        //    and does NOT trigger collar detach vapor.
+        // 2. Uncommitted unseal interruption triggers immediate headlamp restore (never stranded).
         {
             Rig rig{ TargetState::Sealed };
             rig.protocol.Submit(Request{ .target = TargetState::Unsealed, .kind = RequestKind::Manual });
@@ -6346,7 +6339,6 @@ namespace
             CHECK(rig.runtime.unsealStartedCount == 1);
             rig.protocol.Interrupt(InterruptReason::Combat);
             CHECK(rig.runtime.unsealAbortedCount == 1);
-            CHECK(rig.runtime.helmetDetachedCount == 0);
         }
 
         // 3. Reconcile during unseal does NOT spuriously invoke headlamp rollback or seal callbacks.
@@ -6369,149 +6361,6 @@ namespace
             rig.protocol.Snap(TargetState::Sealed);
             CHECK(rig.runtime.sealFinishedCount == 1);
         }
-    }
-
-    TEST(TestCollarVaporEffectEnvironmentGatingAndCurves)
-    {
-        CollarVaporEffect vfx;
-
-        // 1. Calm warm indoor toggle (never exposed) -> never triggers.
-        vfx.ObserveEnvironment(100.0, false, false);
-        vfx.ObserveEnvironment(105.0, false, false);
-        CHECK(!vfx.CanTrigger(106.0));
-        CHECK(!vfx.TryTrigger(106.0));
-        CHECK(!vfx.Active());
-        const auto idle = vfx.Evaluate(106.1);
-        CHECK(!idle.active && idle.opacity == 0.0F);
-
-        // 2. Confirmed exposure followed by unseal within <= 45 s triggers once and consumes token.
-        vfx.ObserveEnvironment(200.0, true, false);
-        vfx.ObserveEnvironment(204.0, false, false); // entered breathable cabin
-        CHECK(vfx.CanTrigger(206.0));
-        CHECK(vfx.TryTrigger(206.0));
-        CHECK(vfx.Active());
-        // Token consumed: a repeated casual indoor toggle right after must NOT re-spam.
-        CHECK(!vfx.CanTrigger(207.0));
-        CHECK(!vfx.TryTrigger(207.0));
-
-        // 3. Evaluate scale (0.55 -> 1.95), upward drift (0 -> 0.16 m), and perceptual opacity (0 -> 0.78 -> 0).
-        const auto s0 = vfx.Evaluate(206.0);
-        CHECK(s0.active);
-        CHECK(std::abs(s0.scale - 0.55F) < 1e-5F);
-        CHECK(std::abs(s0.upwardDrift) < 1e-5F);
-        CHECK(std::abs(s0.opacity) < 1e-5F);
-
-        const auto sPeak = vfx.Evaluate(206.07);
-        CHECK(sPeak.active);
-        CHECK(std::abs(sPeak.opacity - 0.78F) < 1e-4F);
-        CHECK(sPeak.scale > 0.55F && sPeak.scale < 1.95F);
-        CHECK(sPeak.upwardDrift > 0.0F && sPeak.upwardDrift < 0.16F);
-
-        float prevScale = s0.scale;
-        float prevDrift = s0.upwardDrift;
-        float prevDecayOpacity = sPeak.opacity;
-        for (int i = 1; i <= 59; ++i) {
-            const double t = 206.0 + 0.01 * static_cast<double>(i);
-            const auto sample = vfx.Evaluate(t);
-            CHECK(sample.active);
-            CHECK(sample.scale >= prevScale && sample.scale <= 1.95F + 1e-5F);
-            CHECK(sample.upwardDrift >= prevDrift && sample.upwardDrift <= 0.16F + 1e-5F);
-            CHECK(sample.opacity >= 0.0F && sample.opacity <= 0.78F + 1e-5F);
-            if (i >= 7) {
-                CHECK(sample.opacity <= prevDecayOpacity + 1e-5F);
-                prevDecayOpacity = sample.opacity;
-            }
-            prevScale = sample.scale;
-            prevDrift = sample.upwardDrift;
-        }
-
-        // At 0.60 s lifetime end: strictly inactive and opacity == 0.0F.
-        const auto sEnd = vfx.Evaluate(206.60);
-        CHECK(!sEnd.active);
-        CHECK(sEnd.opacity == 0.0F);
-        CHECK(std::abs(sEnd.scale - 1.95F) < 1e-5F);
-        CHECK(std::abs(sEnd.upwardDrift - 0.16F) < 1e-5F);
-        CHECK(!vfx.Active());
-
-        // 4. Exposure older than 45 s expires cleanly and does not trigger.
-        vfx.ObserveEnvironment(300.0, true, false);
-        vfx.ObserveEnvironment(346.0, false, false);
-        CHECK(!vfx.CanTrigger(345.01));
-        CHECK(!vfx.TryTrigger(345.01));
-
-        // 5. Recent airlock cycle enables trigger; Cancel stops active puff cleanly; Reset clears memory.
-        vfx.ObserveEnvironment(400.0, false, true);
-        CHECK(vfx.CanTrigger(445.0)); // boundary inclusive (<= 45 s)
-        CHECK(vfx.TryTrigger(405.0));
-        CHECK(vfx.Active());
-        vfx.Cancel();
-        CHECK(!vfx.Active());
-        CHECK(vfx.Evaluate(405.1).opacity == 0.0F);
-
-        vfx.ObserveEnvironment(500.0, true, false);
-        CHECK(vfx.CanTrigger(501.0));
-        vfx.Reset();
-        CHECK(!vfx.CanTrigger(501.0));
-        CHECK(!vfx.Active());
-    }
-
-    TEST(TestCollarVaporShippedNifAndMeshesParseWithStarfieldNif)
-    {
-        const auto root = FindProjectRoot();
-        CHECK(!root.empty());
-        const auto readBinary = [](const std::filesystem::path& p) -> std::vector<std::uint8_t> {
-            std::ifstream in(p, std::ios::binary);
-            if (!in) return {};
-            return { std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>() };
-        };
-
-        const auto nifBytes = readBinary(root / "dist" / "Meshes" / "SuitProtocol" / "collar_vapor_puff.nif");
-        CHECK(!nifBytes.empty());
-
-        const auto parsed = Grip::Detail::ParseNifContainer(nifBytes, true, true);
-        CHECK(parsed.has_value());
-        CHECK(!parsed->roots.empty());
-
-        bool sawCoreMaterial = false;
-        bool sawWispMaterial = false;
-        for (const auto s : parsed->strings) {
-            if (s == "Materials\\Effects\\Emissives\\GenericGlow01_White_Dim01.mat") {
-                sawCoreMaterial = true;
-            }
-            if (s == "Materials\\Effects\\Weather\\Precipitation\\WeatherSystem_Mist_01.mat") {
-                sawWispMaterial = true;
-            }
-        }
-        CHECK(sawCoreMaterial && sawWispMaterial);
-
-        int geometryCount = 0;
-        for (std::uint32_t i = 0; i < parsed->blocks.size(); ++i) {
-            if (parsed->BlockType(i) != "BSGeometry") continue;
-            ++geometryCount;
-            Grip::Detail::BinaryReader in{ parsed->blocks[i] };
-            Grip::Detail::NifRigidTransform xf{};
-            CHECK(Grip::Detail::ReadAVObjectHeader(in, &xf));
-            CHECK(in.Skip(16 + 12 + 12)); // bounding sphere + AABB center/half-extents
-            const auto skinRef = in.Get<std::int32_t>();
-            (void)in.Get<std::int32_t>();  // shader
-            (void)in.Get<std::uint32_t>(); // geo flags
-            CHECK(in.ok && skinRef < 0);
-
-            std::uint32_t lod0Verts = 0;
-            std::string lod0MeshPath;
-            Grip::Detail::ReadLod0ExternalMesh(in, lod0Verts, lod0MeshPath);
-            CHECK(lod0Verts > 0 && !lod0MeshPath.empty());
-
-            const auto meshBytes = readBinary(root / "dist" / lod0MeshPath);
-            CHECK(!meshBytes.empty());
-            const auto meshHeader = Grip::Detail::ParseMeshHeader(meshBytes);
-            CHECK(meshHeader.has_value());
-            CHECK(meshHeader->count == lod0Verts);
-            CHECK(meshHeader->indexCount > 0);
-            CHECK(meshHeader->weightsPerVertex == 0);
-            CHECK(!Grip::Detail::MeshHasSkinWeights(meshBytes));
-        }
-        CHECK(geometryCount == 2);
     }
 
     TEST(ProceduralPoseJuiceMassProfileScalingAndFallback)
@@ -7864,11 +7713,11 @@ namespace
 
             runtime.redirectPending = false;
             protocol.OnNodeTransition(handle);
-            // Destination re-fires hide_head/commit idempotently without re-triggering detach VFX.
-            const int detachBefore = runtime.helmetDetachedCount;
+            // Destination re-fires hide_head/commit idempotently without disturbing committed state.
             protocol.OnCue(handle, "suitprotocol.helmet.hide_head");
             protocol.OnCue(handle, "suitprotocol.transition.commit");
-            CHECK(runtime.helmetDetachedCount == detachBefore);
+            CHECK(protocol.GetStatus().committed);
+            CHECK(protocol.GetStatus().carrier == HelmetCarrier::Hand);
             // Once hold.enter fires, waist hold is 3P-only and refuses 3P -> 1P handoff.
             protocol.OnCue(handle, "suitprotocol.hold.enter");
             CHECK(!protocol.TrySwitchPerspective(true));

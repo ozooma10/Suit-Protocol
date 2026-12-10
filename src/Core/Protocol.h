@@ -54,7 +54,6 @@ namespace SuitProtocol
             std::int32_t sceneHandle{};
             HelmetCarrier carrier{ HelmetCarrier::Hip };
             bool committed{};
-            bool detachedFromHead{};
             bool holdingHelmet{};
             bool commitLocked{};
             bool redirectInFlight{};

@@ -36,7 +36,6 @@ namespace SuitProtocol
                 m_loggedBusy = BusyReason::None;
                 m_protocol.Tick(Context{ .loading = true });
                 m_runtime.ResetHeadlamp();
-                m_runtime.StopCollarVapor(false);
                 m_runtime.ResetHairVisibilityForLoad();
                 m_autoPolicy.Reset();
                 m_activity.Reset();
@@ -74,14 +73,9 @@ namespace SuitProtocol
 
         const bool automaticPolicy = m_automatic && m_runtime.Mode() == BehaviorMode::Automatic;
         const bool breathable = m_runtime.CanHideHelmet();
-        m_runtime.ObserveExposure(nowSeconds, breathable, airlockSealing);
-        if (!ui.photoModeOpen) {
-            m_runtime.ObserveCollarVaporEnvironment(nowSeconds, !breathable, airlockSealing);
-        }
 
         if (m_needsReconcile) {
             m_runtime.ResetHeadlamp();
-            m_runtime.StopCollarVapor(false);
             auto baseline = TargetFor(*m_runtime.VanillaSealed());
             if (m_automatic) {
                 baseline = m_adopted ? m_protocol.GetStatus().stable :
@@ -170,7 +164,6 @@ namespace SuitProtocol
         if (!m_protocol.GetStatus().photoModeHeld) {
             m_runtime.TickHairVisibility(false);
             m_runtime.TickHeadlamp(nowSeconds, false);
-            m_runtime.TickCollarVapor(nowSeconds, false);
         }
     }
 
@@ -198,7 +191,6 @@ namespace SuitProtocol
     void CompanionSession::EquipmentChanged()
     {
         m_runtime.ResetHeadlamp();
-        m_runtime.StopCollarVapor(false);
         m_runtime.InvalidateEquippedHelmet();
         m_needsReconcile = true;
         if (!m_runtime.ActorLoaded()) return;

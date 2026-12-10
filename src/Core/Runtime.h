@@ -52,9 +52,6 @@ namespace SuitProtocol
         virtual void OnSealSettled() {}
         virtual void OnSealFinished() {}
 
-        // Triggered once when an unseal detaches the helmet from the head collar.
-        virtual void OnHelmetDetachedFromHead() {}
-
         virtual void Notify(std::string_view message) = 0;
     };
 }

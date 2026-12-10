@@ -2,7 +2,6 @@
 #include "Core/AutoPolicy.h"
 #include "Core/BeltTether.h"
 #include "Core/CarriedAlignment.h"
-#include "Core/CollarVaporEffect.h"
 #include "Core/CompanionStagger.h"
 #include "Core/DeferredHelmetFit.h"
 #include "Core/FirstPersonJuice.h"
@@ -663,22 +662,6 @@ namespace
         }
 
         {
-            CollarVaporEffect vapor;
-            vapor.ObserveEnvironment(10.0, true, false);
-            vapor.TryTrigger(10.5);
-            bench.Measure("collar_vapor_tick", "policy", "per_frame_main",
-                "CollarVaporEffect::ObserveEnvironment + Evaluate", 8192, [&](unsigned i) {
-                    const double t = 10.5 + double(i % 30) * 0.018;
-                    if (i % 30 == 0) {
-                        vapor.ObserveEnvironment(t - 0.1, true, false);
-                        vapor.TryTrigger(t);
-                    }
-                    const auto s = vapor.Evaluate(t);
-                    return s.opacity + s.scale + s.upwardDrift;
-                });
-        }
-
-        {
             HelmetPresentation pres;
             bench.Measure("helmet_presentation_eval", "policy", "per_frame_main",
                 "HelmetPresentation Observe + Present + Snapshot", 8192, [&](unsigned i) {
@@ -761,51 +744,17 @@ namespace
     }
 
     // -------------------------------------------------------------------------
-    // Category 2: audio (acoustics classification, exposure tracker, rattle detector)
+    // Category 2: audio (exposure tracker)
     // -------------------------------------------------------------------------
     void BenchAudio(Bench& bench)
     {
-        const auto refProfile = MakeReferenceHelmetProfile();
-        const std::array<std::string_view, 3> kws{ "ArmorTypeSpacesuitHelmet", "Spacesuit_Heavy", "ObjectTypeArmor" };
-        bench.Measure("audio_classify_archetype", "audio", "per_event",
-            "ClassifyHelmetArchetype (weight + profile + keywords)", 4096, [&](unsigned i) {
-                const HelmetAcousticInput input{
-                    .weightKg = (i % 3 == 0) ? 5.2F : ((i % 3 == 1) ? 1.6F : 2.6F),
-                    .profile = &refProfile,
-                    .editorID = (i % 3 == 0) ? "Spacesuit_BountyHunter_Helmet" : "Spacesuit_Constellation_Helmet",
-                    .fullName = "Mark I Spacesuit Helmet",
-                    .modelPath = "clothes/spacesuit_constellation/spacesuit_constellation_helmet_go.nif",
-                    .keywords = kws
-                };
-                return int(ClassifyHelmetArchetype(input));
+        ExposureAudioTracker tracker;
+        bench.Measure("audio_exposure_tracker", "audio", "per_frame_main",
+            "ExposureAudioTracker::Observe + ConsumeUnsealPressureState", 8192, [&](unsigned i) {
+                const double t = i * 0.25;
+                tracker.Observe(t, (i % 16) >= 4, (i % 32) == 3);
+                return int(tracker.WasRecentlyExposed(t)) + ((i % 16 == 5) ? int(tracker.ConsumeUnsealPressureState(t)) : 0);
             });
-
-        {
-            ExposureAudioTracker tracker;
-            bench.Measure("audio_exposure_tracker", "audio", "per_frame_main",
-                "ExposureAudioTracker::Observe + ConsumeUnsealPressureState", 8192, [&](unsigned i) {
-                    const double t = i * 0.25;
-                    tracker.Observe(t, (i % 16) >= 4, (i % 32) == 3);
-                    return int(tracker.WasRecentlyExposed(t)) + ((i % 16 == 5) ? int(tracker.ConsumeUnsealPressureState(t)) : 0);
-                });
-        }
-
-        {
-            RattleImpulseDetector detector;
-            bench.Measure("audio_rattle_idle", "audio", "per_frame_main",
-                "RattleImpulseDetector::Observe steady walk", 8192, [&](unsigned i) {
-                    const double t = i / 60.0;
-                    const float s = std::sin(float(i) * 0.1F);
-                    const TetherVelocity v{ 0.3F * s, 0.4F * s, 0.6F * s, 0.5F * s, 0.2F * s };
-                    return int(detector.Observe(t, 1.0F / 60.0F, true, v, 0.1F, false));
-                });
-            bench.Measure("audio_rattle_spike", "audio", "per_frame_main",
-                "RattleImpulseDetector::Observe high-jerk impact spike", 4096, [&](unsigned i) {
-                    const double t = i * 3.5;
-                    const TetherVelocity v{ 2.5F, 3.2F, 5.4F, 4.1F, 1.8F };
-                    return int(detector.Observe(t, 1.0F / 60.0F, true, v, 3.1F, false));
-                });
-        }
     }
 
     // -------------------------------------------------------------------------
@@ -1304,15 +1253,9 @@ namespace
 
         // Shipped NIF & .mesh binary decode benchmarks (loaded in memory to isolate pure CPU parse cost).
         const auto carabinerNif = ReadBinaryFile(kDist / "Meshes/SuitProtocol/helmet_carabiner.nif");
-        const auto vaporNif = ReadBinaryFile(kDist / "Meshes/SuitProtocol/collar_vapor_puff.nif");
         bench.Measure("nif_parse_shipped_carabiner", "assets", "startup_or_cold",
             "ParseGroundNifGeometry on shipped helmet_carabiner.nif", 64, [&](unsigned) {
                 const auto parts = ParseGroundNifGeometry(carabinerNif);
-                return parts.size();
-            });
-        bench.Measure("nif_parse_shipped_vapor", "assets", "startup_or_cold",
-            "ParseGroundNifGeometry on shipped collar_vapor_puff.nif", 64, [&](unsigned) {
-                const auto parts = ParseGroundNifGeometry(vaporNif);
                 return parts.size();
             });
 
