@@ -31,6 +31,8 @@
 #include "Core/PlayerActivityTracker.h"
 #include "Core/SettingsBridge.h"
 #include "Core/PoseTelemetryMath.h"
+#include "Core/FirstPersonJuice.h"
+#include "FirstPersonPoseFixture.h"
 #include "Util/FrameProfiler.h"
 #include "Util/SceneGraphRead.h"
 
@@ -7337,6 +7339,426 @@ namespace
         const float col1Len = headMat[4] * headMat[4] + headMat[5] * headMat[5] + headMat[6] * headMat[6];
         const float col2Len = headMat[8] * headMat[8] + headMat[9] * headMat[9] + headMat[10] * headMat[10];
         CHECK(std::abs(col0Len - 1.0F) < 1e-4F && std::abs(col1Len - 1.0F) < 1e-4F && std::abs(col2Len - 1.0F) < 1e-4F);
+    }
+
+    TEST(FirstPersonViewmodelLagConvergenceClampingAndContactInvariance)
+    {
+        using namespace FirstPerson;
+        static_assert(kFirstPersonSlotCount == Grip::kFirstPersonBones);
+        constexpr float kRadToDeg = 180.0F / 3.14159265358979323846F;
+
+        // 1. Zero-velocity neutrality: stationary player stays strictly neutral and never mutates slots.
+        ViewmodelLag lag;
+        for (int i = 0; i < 30; ++i) {
+            const auto pose = lag.Update(1.0F / 60.0F, 1.2F, 0.1F, 10.0F, -5.0F);
+            CHECK(pose.IsNeutral());
+        }
+        auto untouched = Grip::Test::MakeFirstPersonPose(0.5);
+        auto checkZero = untouched;
+        std::array<float*, Grip::kFirstPersonBones> zeroSlots{};
+        for (std::size_t k = 0; k < Grip::kFirstPersonBones; ++k) zeroSlots[k] = checkZero[k].data();
+        CHECK(!ApplyViewmodelLag(zeroSlots.data(), Grip::kFirstPersonBones, lag.Current()));
+        CHECK(checkZero == untouched);
+
+        // 2. Sustained fast yaw/pitch pan must clamp strictly to <= 3.5 deg yaw and <= 2.5 deg pitch,
+        //    and wrap cleanly across +pi/-pi without spiking.
+        lag.Reset();
+        float yaw = 3.10F;
+        float pitch = 0.0F;
+        lag.Update(0.0F, yaw, pitch, 0.0F, 0.0F);
+        float peakYawDeg = 0.0F;
+        float peakPitchDeg = 0.0F;
+        for (int i = 0; i < 60; ++i) {
+            yaw = WrapAngleRad(yaw + 6.0F * (1.0F / 60.0F)); // 344 deg/s fast turn right across pi boundary
+            pitch += 5.0F * (1.0F / 60.0F);
+            const auto pose = lag.Update(1.0F / 60.0F, yaw, pitch, 0.0F, 0.0F);
+            CHECK(std::isfinite(pose.yawLagRad) && std::isfinite(pose.pitchLagRad));
+            peakYawDeg = std::max(peakYawDeg, std::abs(pose.yawLagRad) * kRadToDeg);
+            peakPitchDeg = std::max(peakPitchDeg, std::abs(pose.pitchLagRad) * kRadToDeg);
+            CHECK(std::abs(pose.yawLagRad) * kRadToDeg <= kMaxViewmodelYawLagDeg + 1e-3F);
+            CHECK(std::abs(pose.pitchLagRad) * kRadToDeg <= kMaxViewmodelPitchLagDeg + 1e-3F);
+        }
+        CHECK(peakYawDeg > 2.5F && peakYawDeg <= kMaxViewmodelYawLagDeg + 1e-3F);
+        CHECK(peakPitchDeg > 1.8F && peakPitchDeg <= kMaxViewmodelPitchLagDeg + 1e-3F);
+
+        // Stopping look pan converges smoothly back to exact neutral.
+        for (int i = 0; i < 120; ++i) {
+            lag.Update(1.0F / 60.0F, yaw, pitch, 0.0F, 0.0F);
+        }
+        CHECK(lag.Current().IsNeutral());
+
+        // 3. Locomotion walk-cadence bob activates while walking and settles to neutral on stop.
+        float posX = 0.0F;
+        float maxBobRight = 0.0F;
+        float maxBobUp = 0.0F;
+        for (int i = 0; i < 90; ++i) {
+            posX += 3.2F * (1.0F / 60.0F);
+            const auto pose = lag.Update(1.0F / 60.0F, yaw, pitch, posX, 0.0F);
+            maxBobRight = std::max(maxBobRight, std::abs(pose.bobRightM));
+            maxBobUp = std::max(maxBobUp, std::abs(pose.bobUpM));
+            CHECK(std::abs(pose.bobRightM) <= kMaxViewmodelBobRightM + 1e-5F);
+            CHECK(std::abs(pose.bobUpM) <= kMaxViewmodelBobUpM + 1e-5F);
+        }
+        CHECK(maxBobRight > 0.002F && maxBobUp > 0.002F);
+        for (int i = 0; i < 120; ++i) {
+            lag.Update(1.0F / 60.0F, yaw, pitch, posX, 0.0F);
+        }
+        CHECK(lag.Current().IsNeutral());
+
+        // 4. Rigid two-handed contact preservation: applying non-zero lag to both clavicles
+        //    must preserve the exact relative distance between L_Wrist and R_AnimObject1 (shell)
+        //    and keep every column orthonormal on both actor-aligned and Starfield C_Chest rigs.
+        auto mulMat = [](const std::array<float, 16>& a, const std::array<float, 16>& b) {
+            std::array<float, 16> out{};
+            for (int c = 0; c < 4; ++c) {
+                for (int r = 0; r < 4; ++r) {
+                    float s = 0.0F;
+                    for (int k = 0; k < 4; ++k) s += a[k * 4 + r] * b[c * 4 + k];
+                    out[c * 4 + r] = s;
+                }
+            }
+            return out;
+        };
+        auto checkRig = [&](std::array<std::array<float, 16>, Grip::kFirstPersonBones> mats) {
+            const auto lWristBefore = mulMat(mulMat(mulMat(mats[0], mats[2]), mats[3]), mats[4]);
+            const auto shellBefore = mulMat(mulMat(mulMat(mulMat(mats[1], mats[5]), mats[6]), mats[7]), mats[28]);
+            const float distBefore = std::hypot(
+                lWristBefore[12] - shellBefore[12],
+                lWristBefore[13] - shellBefore[13],
+                lWristBefore[14] - shellBefore[14]);
+
+            std::array<float*, Grip::kFirstPersonBones> ptrs{};
+            for (std::size_t k = 0; k < Grip::kFirstPersonBones; ++k) ptrs[k] = mats[k].data();
+            const ViewmodelLagPose activeLag{ 3.0F / kRadToDeg, -2.0F / kRadToDeg, 0.004F, -0.003F };
+            CHECK(ApplyViewmodelLag(ptrs.data(), Grip::kFirstPersonBones, activeLag));
+
+            for (std::size_t slot : { std::size_t{ 0 }, std::size_t{ 1 } }) {
+                for (int c = 0; c < 3; ++c) {
+                    const float n = mats[slot][c * 4] * mats[slot][c * 4] +
+                                    mats[slot][c * 4 + 1] * mats[slot][c * 4 + 1] +
+                                    mats[slot][c * 4 + 2] * mats[slot][c * 4 + 2];
+                    CHECK(std::isfinite(n) && std::abs(n - 1.0F) < 1e-4F);
+                }
+                CHECK(std::isfinite(mats[slot][12]) && std::isfinite(mats[slot][13]) && std::isfinite(mats[slot][14]));
+            }
+            const auto lWristAfter = mulMat(mulMat(mulMat(mats[0], mats[2]), mats[3]), mats[4]);
+            const auto shellAfter = mulMat(mulMat(mulMat(mulMat(mats[1], mats[5]), mats[6]), mats[7]), mats[28]);
+            const float distAfter = std::hypot(
+                lWristAfter[12] - shellAfter[12],
+                lWristAfter[13] - shellAfter[13],
+                lWristAfter[14] - shellAfter[14]);
+            CHECK(std::abs(distAfter - distBefore) < 1e-4F);
+            // Shell actually moved in chest space due to the lag!
+            const float moved = std::hypot(
+                shellAfter[12] - shellBefore[12],
+                shellAfter[13] - shellBefore[13],
+                shellAfter[14] - shellBefore[14]);
+            CHECK(moved > 0.005F);
+        };
+        checkRig(Grip::Test::MakeFirstPersonPose(0.5));
+        // Starfield Havok C_Chest rig orientation: +X up, +Y fwd, -Z right (L_Biceps at +Z, R_Biceps at -Z).
+        auto havokRig = Grip::Test::MakeFirstPersonPose(0.5);
+        havokRig[0] = Grip::Test::IdentityAt(0.15F, 0.0F, -0.024F);
+        havokRig[1] = Grip::Test::IdentityAt(0.15F, 0.0F, +0.024F);
+        havokRig[2] = Grip::Test::IdentityAt(0.035F, -0.015F, +0.19F);
+        havokRig[5] = Grip::Test::IdentityAt(0.035F, -0.015F, -0.19F);
+        checkRig(havokRig);
+    }
+
+    TEST(FirstPersonCameraImpulseBeatsPanGuardAndQuaternionComposition)
+    {
+        using namespace FirstPerson;
+        constexpr float kRadToDeg = 180.0F / 3.14159265358979323846F;
+        constexpr float kDegToRad = 3.14159265358979323846F / 180.0F;
+
+        auto measurePeak = [](CameraImpulseBeat beat, float panDegPerSec) {
+            CameraImpulse imp;
+            // Warm pan attenuation filter if testing active rapid pan.
+            for (int i = 0; i < 60; ++i) imp.Update(1.0F / 60.0F, panDegPerSec * kDegToRad);
+            imp.Trigger(beat);
+            float maxPitchDeg = 0.0F, minPitchDeg = 0.0F, maxAbsRollDeg = 0.0F;
+            for (int i = 0; i < 180; ++i) {
+                const auto out = imp.Update(1.0F / 60.0F, panDegPerSec * kDegToRad);
+                CHECK(std::isfinite(out.pitchDownRad) && std::isfinite(out.rollCwRad) && std::isfinite(out.yawRightRad));
+                const float p = out.pitchDownRad * kRadToDeg;
+                const float r = std::abs(out.rollCwRad) * kRadToDeg;
+                maxPitchDeg = std::max(maxPitchDeg, p);
+                minPitchDeg = std::min(minPitchDeg, p);
+                maxAbsRollDeg = std::max(maxAbsRollDeg, r);
+            }
+            CHECK(!imp.Active());
+            CHECK(imp.Current().IsNeutral());
+            return std::tuple{ maxPitchDeg, minPitchDeg, maxAbsRollDeg };
+        };
+
+        // 1. BrowDuck: ~0.8 deg downward duck, zero roll.
+        {
+            const auto [maxP, minP, maxR] = measurePeak(CameraImpulseBeat::BrowDuck, 0.0F);
+            CHECK(maxP > 0.70F && maxP < 0.90F);
+            CHECK(minP > -0.02F);
+            CHECK(maxR < 0.01F);
+        }
+        // 2. CollarLock: ~1.2 deg downward nudge + ~0.4 deg twist roll.
+        {
+            const auto [maxP, minP, maxR] = measurePeak(CameraImpulseBeat::CollarLock, 0.0F);
+            CHECK(maxP > 1.05F && maxP < 1.35F);
+            CHECK(minP > -0.02F);
+            CHECK(maxR > 0.32F && maxR < 0.48F);
+        }
+        // 3. UnsealRecoil: ~-0.7 deg upward suction-release recoil.
+        {
+            const auto [maxP, minP, maxR] = measurePeak(CameraImpulseBeat::UnsealRecoil, 0.0F);
+            CHECK(minP < -0.60F && minP > -0.80F);
+            CHECK(maxP < 0.02F);
+            CHECK(maxR > 0.15F && maxR < 0.25F);
+        }
+        // 4. Rapid pan motion-sickness guard (> 45 deg/s smoothly attenuates toward zero).
+        {
+            const auto [midP, _, midR] = measurePeak(CameraImpulseBeat::CollarLock, 90.0F);
+            const auto [fastP, _2, fastR] = measurePeak(CameraImpulseBeat::CollarLock, 180.0F);
+            CHECK(midP < 0.75F && midP > 0.35F);
+            CHECK(midR < 0.28F);
+            CHECK(fastP < 0.02F && fastR < 0.01F);
+        }
+        // 5. Clear immediately zeroes an active impulse.
+        {
+            CameraImpulse imp;
+            imp.Trigger(CameraImpulseBeat::CollarLock);
+            (void)imp.Update(0.03F, 0.0F);
+            CHECK(imp.Active() && !imp.Current().IsNeutral());
+            imp.Clear();
+            CHECK(!imp.Active() && imp.Current().IsNeutral());
+        }
+        // 6. BeatTracker deduplication across frame polling & cues + late-entry skip.
+        {
+            BeatTracker tracker;
+            tracker.Reset(HelmetScenes::Equip1P, 0.0F);
+            CHECK(!tracker.ObserveFrame(HelmetScenes::Equip1P, 39.5F).has_value());
+            CHECK(tracker.ObserveFrame(HelmetScenes::Equip1P, 40.2F) == CameraImpulseBeat::BrowDuck);
+            CHECK(!tracker.ObserveFrame(HelmetScenes::Equip1P, 41.0F).has_value());
+            CHECK(tracker.ObserveCue(HelmetScenes::Equip1P, "suitprotocol.seat.settled") == CameraImpulseBeat::CollarLock);
+            CHECK(!tracker.ObserveFrame(HelmetScenes::Equip1P, 53.5F).has_value());
+
+            tracker.Reset(HelmetScenes::Equip1P, 49.0F); // Late mid-motion entry past brow duck
+            CHECK(!tracker.ObserveFrame(HelmetScenes::Equip1P, 49.5F).has_value());
+            CHECK(tracker.ObserveFrame(HelmetScenes::Equip1P, 53.2F) == CameraImpulseBeat::CollarLock);
+
+            tracker.Reset(HelmetScenes::Remove1P, 0.0F);
+            CHECK(tracker.ObserveFrame(HelmetScenes::Remove1P, 20.1F) == CameraImpulseBeat::UnsealRecoil);
+            CHECK(!tracker.ObserveCue(HelmetScenes::Remove1P, "suitprotocol.helmet.fade_in").has_value());
+        }
+        // 7. ComposeCameraImpulseQuat: local downward pitch tilts camera forward purely downward
+        //    whether looking North (yaw=0) OR looking East (yaw=-90 deg), with zero roll!
+        auto forwardAndRight = [](const QuatWxyz& q) {
+            // Starfield NiQuaternion::ToMatrix row 0 (right) and row 1 (forward).
+            const float x2 = q.x + q.x, y2 = q.y + q.y, z2 = q.z + q.z;
+            const float xx = q.x * x2, xy = q.x * y2, xz = q.x * z2;
+            const float yy = q.y * y2, yz = q.y * z2, zz = q.z * z2;
+            const float wx = q.w * x2, wy = q.w * y2, wz = q.w * z2;
+            std::array<float, 3> right{ 1.0F - (zz + yy), xy + wz, xz - wy };
+            std::array<float, 3> fwd{ xy - wz, 1.0F - (zz + xx), yz + wx };
+            return std::pair{ right, fwd };
+        };
+        const CameraImpulseOutput duckOnly{ 2.0F * kDegToRad, 0.0F, 0.0F };
+        // Looking North: identity quaternion.
+        {
+            const auto q = ComposeCameraImpulseQuat({ 1.0F, 0.0F, 0.0F, 0.0F }, duckOnly);
+            const auto [right, fwd] = forwardAndRight(q);
+            CHECK(std::abs(right[2]) < 1e-5F); // Zero roll
+            CHECK(fwd[1] > 0.99F && fwd[2] < -0.03F); // Pitched down along +Y
+        }
+        // Looking East: yaw = -90 deg around +Z (w = cos(-45), z = sin(-45)).
+        {
+            const float s = std::sqrt(0.5F);
+            const QuatWxyz east{ s, 0.0F, 0.0F, -s };
+            const auto q = ComposeCameraImpulseQuat(east, duckOnly);
+            const auto [right, fwd] = forwardAndRight(q);
+            CHECK(std::abs(right[2]) < 1e-5F); // Still zero roll when facing East!
+            CHECK(fwd[0] > 0.99F && std::abs(fwd[1]) < 1e-5F && fwd[2] < -0.03F); // Pitched down along +X
+        }
+    }
+
+    TEST(FirstPersonBrowSweepAlphaCurveShaping)
+    {
+        using namespace FirstPerson;
+
+        // Boundary values & clamping (including out-of-range and NaN).
+        CHECK(EvaluateBrowSweepFadeIn(-0.5F) == 0.0F);
+        CHECK(EvaluateBrowSweepFadeIn(0.0F) == 0.0F);
+        CHECK(EvaluateBrowSweepFadeIn(1.0F) == 1.0F);
+        CHECK(EvaluateBrowSweepFadeIn(1.5F) == 1.0F);
+        CHECK(EvaluateBrowSweepFadeIn(std::numeric_limits<float>::quiet_NaN()) == 0.0F);
+
+        CHECK(EvaluateBrowSweepFadeOut(-0.5F) == 1.0F);
+        CHECK(EvaluateBrowSweepFadeOut(0.0F) == 1.0F);
+        CHECK(EvaluateBrowSweepFadeOut(1.0F) == 0.0F);
+        CHECK(EvaluateBrowSweepFadeOut(1.5F) == 0.0F);
+        CHECK(EvaluateBrowSweepFadeOut(std::numeric_limits<float>::quiet_NaN()) == 1.0F);
+
+        // Strict monotonicity and exact near-plane symmetry: FadeOut(t) == FadeIn(1 - t).
+        float prevIn = -1.0F;
+        float prevOut = 2.0F;
+        for (int i = 0; i <= 100; ++i) {
+            const float t = static_cast<float>(i) / 100.0F;
+            const float inVal = EvaluateBrowSweepFadeIn(t);
+            const float outVal = EvaluateBrowSweepFadeOut(t);
+            const float mirrorIn = EvaluateBrowSweepFadeIn(1.0F - t);
+            CHECK(inVal >= 0.0F && inVal <= 1.0F);
+            CHECK(outVal >= 0.0F && outVal <= 1.0F);
+            CHECK(inVal > prevIn);
+            CHECK(outVal < prevOut);
+            CHECK(std::abs(outVal - mirrorIn) < 1e-5F);
+            prevIn = inVal;
+            prevOut = outVal;
+        }
+        // Asymmetric near-plane shaping: stays ghostly near eye line (< 5% at t=0.25 on FadeIn and t=0.75 on FadeOut).
+        CHECK(EvaluateBrowSweepFadeIn(0.25F) < 0.05F);
+        CHECK(EvaluateBrowSweepFadeOut(0.75F) < 0.05F);
+        CHECK(EvaluateBrowSweepFadeIn(0.75F) > 0.70F);
+        CHECK(EvaluateBrowSweepFadeOut(0.25F) > 0.70F);
+
+        // Mid-fade reversal starts seamlessly at fromAlpha and reaches target.
+        CHECK(std::abs(EvaluateBrowSweepAlpha(0.0F, true, 0.42F) - 0.42F) < 1e-5F);
+        CHECK(std::abs(EvaluateBrowSweepAlpha(1.0F, true, 0.42F) - 1.0F) < 1e-5F);
+        CHECK(std::abs(EvaluateBrowSweepAlpha(0.0F, false, 0.65F) - 0.65F) < 1e-5F);
+        CHECK(std::abs(EvaluateBrowSweepAlpha(1.0F, false, 0.65F) - 0.0F) < 1e-5F);
+    }
+
+    TEST(FirstPersonPerspectiveHandoffProgressMapping)
+    {
+        using namespace FirstPerson;
+
+        // 1. 1P Equip -> 3P Equip default (held_to_head, exact 1:1 53-frame lift window + "enter" prop migration).
+        {
+            const auto plan = PlanPerspectiveHandoff({
+                .currentNode = HelmetScenes::Equip1P,
+                .currentTimeSec = 20.0F / 30.0F,
+                .toFirstPerson = false,
+                .committed = false,
+                .equipStyle = HelmetEquip::Lin
+            });
+            CHECK(plan.has_value());
+            CHECK(std::string_view{ plan->targetNode } == HelmetScenes::SealFromHold);
+            CHECK(std::abs(plan->targetFrame - 38.0F) < 1e-3F); // 18 + 20
+            CHECK(std::abs(plan->startTimeSec - (38.0F / 30.0F)) < 1e-4F);
+            CHECK(!plan->missedHairFadeOut);
+        }
+        // Late pre-commit 1P Equip -> 3P past hair.fade_out (F45 -> held_to_head F63 > F62) flags missedHairFadeOut.
+        {
+            const auto plan = PlanPerspectiveHandoff({
+                .currentNode = HelmetScenes::Equip1P,
+                .currentTimeSec = 45.0F / 30.0F,
+                .toFirstPerson = false,
+                .committed = false,
+                .equipStyle = HelmetEquip::Lin
+            });
+            CHECK(plan.has_value());
+            CHECK(std::abs(plan->targetFrame - 63.0F) < 1e-3F);
+            CHECK(plan->missedHairFadeOut);
+            CHECK(plan->targetFrame < 71.0F);
+        }
+        // 1P Equip -> explicit stowed_to_head (and Heller/tucked variants) maps cleanly onto each 53-frame lift window.
+        for (const auto& [target3P, liftStart, commitFrame] : std::array<std::tuple<const char*, float, float>, 4>{ {
+                 { HelmetScenes::Seal, 35.0F, 88.0F },
+                 { HelmetScenes::SealTucked, 30.0F, 83.0F },
+                 { HelmetScenes::SealHeller, 29.0F, 82.0F },
+                 { HelmetScenes::SealHellerTucked, 24.0F, 77.0F }
+             } }) {
+            const auto to3P = PlanPerspectiveHandoff({
+                .currentNode = HelmetScenes::Equip1P,
+                .currentTimeSec = 25.0F / 30.0F,
+                .toFirstPerson = false,
+                .committed = false,
+                .explicitTargetNode = target3P
+            });
+            CHECK(to3P.has_value());
+            CHECK(std::string_view{ to3P->targetNode } == target3P);
+            CHECK(std::abs(to3P->targetFrame - (liftStart + 25.0F)) < 1e-3F);
+
+            // Round-trip 3P -> 1P recovers the exact 1P frame!
+            const auto back1P = PlanPerspectiveHandoff({
+                .currentNode = target3P,
+                .currentTimeSec = to3P->startTimeSec,
+                .toFirstPerson = true,
+                .committed = false
+            });
+            CHECK(back1P.has_value());
+            CHECK(std::string_view{ back1P->targetNode } == HelmetScenes::Equip1P);
+            CHECK(std::abs(back1P->targetFrame - 25.0F) < 1e-3F);
+
+            // Early hip-pickup 3P frame (< liftStart) clamps cleanly to 1P F0 (startTime=0).
+            const auto early1P = PlanPerspectiveHandoff({
+                .currentNode = target3P,
+                .currentTimeSec = 5.0F / 30.0F,
+                .toFirstPerson = true,
+                .committed = false
+            });
+            CHECK(early1P.has_value());
+            CHECK(early1P->targetFrame == 0.0F && early1P->startTimeSec == 0.0F);
+
+            // Near-commit 3P frame clamps strictly below 1P commit (F52 <= F53 - 1) and flags missedFirstPersonFadeOut.
+            const auto late1P = PlanPerspectiveHandoff({
+                .currentNode = target3P,
+                .currentTimeSec = (commitFrame - 0.2F) / 30.0F,
+                .toFirstPerson = true,
+                .committed = false
+            });
+            CHECK(late1P.has_value());
+            CHECK(late1P->targetFrame <= 52.0F + 1e-3F);
+            CHECK(late1P->missedFirstPersonFadeOut);
+
+            // At/past commit frame refuses handoff cleanly.
+            CHECK(!PlanPerspectiveHandoff({
+                .currentNode = target3P,
+                .currentTimeSec = commitFrame / 30.0F,
+                .toFirstPerson = true,
+                .committed = false
+            }).has_value());
+        }
+
+        // 2. 1P Remove <-> 3P Remove (head_to_stowed / head_to_held / tucked) exact bidirectional mapping.
+        {
+            const auto to3P = PlanPerspectiveHandoff({
+                .currentNode = HelmetScenes::Remove1P,
+                .currentTimeSec = 10.0F / 30.0F,
+                .toFirstPerson = false,
+                .committed = false,
+                .manualRequest = false,
+                .beltClip = true
+            });
+            CHECK(to3P.has_value());
+            CHECK(std::string_view{ to3P->targetNode } == HelmetScenes::Unseal);
+            CHECK(std::abs(to3P->targetFrame - 52.0F) < 1e-3F); // 42 + 10
+
+            const auto back1P = PlanPerspectiveHandoff({
+                .currentNode = HelmetScenes::Unseal,
+                .currentTimeSec = to3P->startTimeSec,
+                .toFirstPerson = true,
+                .committed = false
+            });
+            CHECK(back1P.has_value());
+            CHECK(std::string_view{ back1P->targetNode } == HelmetScenes::Remove1P);
+            CHECK(std::abs(back1P->targetFrame - 10.0F) < 1e-3F);
+
+            // Early 3P reach (< F42) maps cleanly to 1P F0.
+            const auto earlyRemove = PlanPerspectiveHandoff({
+                .currentNode = HelmetScenes::UnsealTucked,
+                .currentTimeSec = 15.0F / 30.0F,
+                .toFirstPerson = true,
+                .committed = false
+            });
+            CHECK(earlyRemove.has_value());
+            CHECK(earlyRemove->targetFrame == 0.0F);
+        }
+
+        // 3. Committed transitions, post-commit frames, hold/segment nodes, same-POV, and invalid times are refused.
+        CHECK(!PlanPerspectiveHandoff({ .currentNode = HelmetScenes::Equip1P, .currentTimeSec = 0.5F, .toFirstPerson = false, .committed = true }).has_value());
+        CHECK(!PlanPerspectiveHandoff({ .currentNode = HelmetScenes::Remove1P, .currentTimeSec = 21.0F / 30.0F, .toFirstPerson = false, .committed = false }).has_value());
+        CHECK(!PlanPerspectiveHandoff({ .currentNode = HelmetScenes::Equip1P, .currentTimeSec = 0.5F, .toFirstPerson = true, .committed = false }).has_value());
+        CHECK(!PlanPerspectiveHandoff({ .currentNode = HelmetScenes::Hold, .currentTimeSec = 0.2F, .toFirstPerson = true, .committed = false }).has_value());
+        CHECK(!PlanPerspectiveHandoff({ .currentNode = "suitprotocol.route.helmet.head_to_stowed/segment-2", .currentTimeSec = 0.2F, .toFirstPerson = true, .committed = false }).has_value());
+        CHECK(!PlanPerspectiveHandoff({ .currentNode = HelmetScenes::Equip1P, .currentTimeSec = -0.1F, .toFirstPerson = false, .committed = false }).has_value());
+        CHECK(!PlanPerspectiveHandoff({ .currentNode = HelmetScenes::Equip1P, .currentTimeSec = std::numeric_limits<float>::quiet_NaN(), .toFirstPerson = false, .committed = false }).has_value());
     }
 }
 
