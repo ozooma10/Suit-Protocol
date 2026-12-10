@@ -164,6 +164,12 @@ namespace SuitProtocol
 
         void Notify(std::string_view message) override;
         void LogHelmetDiagnostics() const;
+        bool HasActiveTelemetryMotion() const noexcept
+        {
+            return m_stowHandoffPhase != StowHandoffPhase::Inactive ||
+                   m_pickupBlend.active ||
+                   m_tetherReleaseActive;
+        }
         void FillTelemetrySnapshot(const Status& status, Telemetry::RuntimeSnapshot& out, const RE::BGSModelNode*& outModel) const;
 
     private:

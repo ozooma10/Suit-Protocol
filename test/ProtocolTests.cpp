@@ -5156,6 +5156,34 @@ namespace
         CHECK(std::string_view{ sum.maxLocalRotBone } == "R_Wrist");
         CHECK(sum.snapEventsOver10Deg == 1U);
         CHECK(std::abs(sum.maxHandoffGapMm - 4.2F) < 0.01F);
+
+        // 5. AutoCaptureController lifecycle: start on motion, survive menus/chained motion, flush after tail, respect Manual.
+        AutoCaptureController ctrl{ .tailSeconds = 2.0 };
+        CHECK(ctrl.Update(false, false, 10.0) == AutoCaptureAction::None);
+        CHECK(ctrl.Update(true, true, 10.5) == AutoCaptureAction::None); // paused never starts
+        CHECK(ctrl.Update(true, false, 11.0) == AutoCaptureAction::StartAuto);
+        CHECK(ctrl.mode == CaptureMode::Auto);
+        CHECK(ctrl.Update(true, false, 12.0) == AutoCaptureAction::None);
+        CHECK(ctrl.Update(false, false, 12.5) == AutoCaptureAction::None); // begins settle tail
+        CHECK(ctrl.Update(false, false, 14.0) == AutoCaptureAction::None); // 1.5s < 2.0s tail
+        CHECK(ctrl.Update(false, true, 20.0) == AutoCaptureAction::None);  // paused resets tail deadline
+        CHECK(ctrl.Update(false, false, 21.5) == AutoCaptureAction::None); // 1.5s after resume
+        CHECK(ctrl.Update(true, false, 21.8) == AutoCaptureAction::None);  // chained transition keeps same capture
+        CHECK(ctrl.Update(false, false, 22.0) == AutoCaptureAction::None); // restarts tail
+        CHECK(ctrl.Update(false, false, 24.05) == AutoCaptureAction::FlushAuto);
+        CHECK(ctrl.mode == CaptureMode::Idle);
+
+        ctrl.OnManualStarted();
+        CHECK(ctrl.Update(true, false, 30.0) == AutoCaptureAction::None);
+        CHECK(ctrl.Update(false, false, 40.0) == AutoCaptureAction::None); // auto never stops manual
+        ctrl.OnStopped();
+        CHECK(ctrl.mode == CaptureMode::Idle);
+
+        // 6. SanitizeCaptureTag strips Suit Protocol prefixes and unsafe filename characters.
+        CHECK(SanitizeCaptureTag("suitprotocol.route.helmet.stow_to_held") == "stow_to_held");
+        CHECK(SanitizeCaptureTag("suitprotocol.route.helmet.head_to_stowed/segment-2") == "head_to_stowed_segment-2");
+        CHECK(SanitizeCaptureTag("suitprotocol.helmet.hold:bad?name*") == "hold_badname");
+        CHECK(SanitizeCaptureTag("").empty());
     }
 }
 

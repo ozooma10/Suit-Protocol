@@ -50,6 +50,7 @@ namespace SuitProtocol::Telemetry
 
         constexpr std::size_t kInitialRowReserve = 8192;
         constexpr std::size_t kMaxRecordedRows = 36000; // ~10 min at 60 fps
+        constexpr double kAutoSettleTailSeconds = 2.0;  // capture end crossfade + post-stow pendulum catch
 
         std::atomic_bool g_rawLayoutSupported{ false };
         std::atomic_bool g_recording{ false };
@@ -96,6 +97,9 @@ namespace SuitProtocol::Telemetry
             CaptureSummary summary{};
             std::uint64_t startNs{};
             PrevState prev{};
+            AutoCaptureController autoCtrl{ .tailSeconds = kAutoSettleTailSeconds };
+            CaptureMode captureMode{ CaptureMode::Idle };
+            std::string captureTag;
 
             std::mutex noticeLock;
             std::optional<std::string> pendingHudNotice;
@@ -201,17 +205,32 @@ namespace SuitProtocol::Telemetry
             return dir;
         }
 
-        std::string MakeTimestampName()
+        std::filesystem::path MakeCapturePath(const std::filesystem::path& dir, bool isAuto, std::string_view tag)
         {
             const auto now = std::chrono::system_clock::now();
             const std::time_t tt = std::chrono::system_clock::to_time_t(now);
             std::tm localTm{};
             localtime_s(&localTm, &tt);
-            char buf[64];
-            std::snprintf(buf, sizeof(buf), "pose_%04d%02d%02d_%02d%02d%02d.csv",
+            char stamp[64];
+            std::snprintf(stamp, sizeof(stamp), "%s_%04d%02d%02d_%02d%02d%02d",
+                isAuto ? "pose_auto" : "pose",
                 localTm.tm_year + 1900, localTm.tm_mon + 1, localTm.tm_mday,
                 localTm.tm_hour, localTm.tm_min, localTm.tm_sec);
-            return std::string(buf);
+            std::string stem = stamp;
+            if (isAuto && !tag.empty()) {
+                stem.push_back('_');
+                stem.append(tag);
+            }
+            std::error_code ec;
+            auto candidate = dir / (stem + ".csv");
+            if (!std::filesystem::exists(candidate, ec)) return candidate;
+            for (int i = 1; i <= 99; ++i) {
+                char suffix[16];
+                std::snprintf(suffix, sizeof(suffix), "_%02d.csv", i);
+                candidate = dir / (stem + suffix);
+                if (!std::filesystem::exists(candidate, ec)) return candidate;
+            }
+            return candidate;
         }
 
         bool MenuOwnsInput() noexcept
@@ -516,7 +535,7 @@ namespace SuitProtocol::Telemetry
             g_modelNodeHook.reset();
             return false;
         }
-        REX::INFO("[PoseTelemetry] installed BGSModelNode::Update capture hook (F10 toggle, F11 marker)");
+        REX::INFO("[PoseTelemetry] installed BGSModelNode::Update capture hook (auto-capture on transitions, F10 manual, F11 marker)");
         return true;
 #else
         return false;
@@ -584,12 +603,51 @@ namespace SuitProtocol::Telemetry
             g_session.prev = {};
             g_session.bones.Clear();
             g_session.pendingCues.clear();
+            g_session.captureTag.clear();
+            g_session.captureMode = CaptureMode::Manual;
+            g_session.autoCtrl.OnManualStarted();
         }
         g_markerId.store(0U, std::memory_order_relaxed);
         CachePlayerModelPointer(ResolvePlayerModelNode(RE::PlayerCharacter::GetSingleton()));
         g_recording.store(true, std::memory_order_release);
-        REX::INFO("[PoseTelemetry] Recording STARTED (F10 stop & save CSV, F11 marker)");
+        REX::INFO("[PoseTelemetry] Manual recording STARTED (F10 stop & save CSV, F11 marker)");
         QueueHudNotice("SUIT PROTOCOL: POSE CAPTURE ON (F10 STOP, F11 MARK)");
+#endif
+    }
+
+    void PoseTelemetry::UpdateAutoCapture(bool motionActive, bool paused, double nowSeconds)
+    {
+#if SUIT_PROTOCOL_DEV_TELEMETRY
+        if (!g_modelNodeHook || !g_modelNodeHook->GetEnabled()) return;
+        AutoCaptureAction action = AutoCaptureAction::None;
+        {
+            std::scoped_lock l{ g_session.lock };
+            action = g_session.autoCtrl.Update(motionActive, paused, nowSeconds);
+            if (action == AutoCaptureAction::StartAuto) {
+                g_session.rows.clear();
+                g_session.rows.reserve(kInitialRowReserve);
+                g_session.summary = {};
+                g_session.startNs = 0;
+                g_session.prev = {};
+                g_session.bones.Clear();
+                g_session.pendingCues.clear();
+                g_session.captureTag.clear();
+                g_session.captureMode = CaptureMode::Auto;
+            }
+        }
+        if (action == AutoCaptureAction::StartAuto) {
+            g_markerId.store(0U, std::memory_order_relaxed);
+            CachePlayerModelPointer(ResolvePlayerModelNode(RE::PlayerCharacter::GetSingleton()));
+            g_recording.store(true, std::memory_order_release);
+            REX::INFO("[PoseTelemetry] Auto-capture STARTED (auto-saves {:.1f}s after settle; F10 stops early)",
+                kAutoSettleTailSeconds);
+        } else if (action == AutoCaptureAction::FlushAuto) {
+            StopAndFlush("auto-settled");
+        }
+#else
+        (void)motionActive;
+        (void)paused;
+        (void)nowSeconds;
 #endif
     }
 
@@ -597,23 +655,35 @@ namespace SuitProtocol::Telemetry
     {
 #if SUIT_PROTOCOL_DEV_TELEMETRY
         if (!g_recording.exchange(false, std::memory_order_acq_rel)) {
+            std::scoped_lock l{ g_session.lock };
+            g_session.captureMode = CaptureMode::Idle;
+            g_session.autoCtrl.OnStopped();
             return;
         }
         std::vector<TelemetryRow> captured;
         CaptureSummary stats{};
+        bool wasAuto = false;
+        std::string tag;
         {
             std::scoped_lock l{ g_session.lock };
             captured.swap(g_session.rows);
             stats = g_session.summary;
+            wasAuto = (g_session.captureMode == CaptureMode::Auto);
+            tag = std::move(g_session.captureTag);
+            g_session.captureTag.clear();
+            g_session.captureMode = CaptureMode::Idle;
+            g_session.autoCtrl.OnStopped();
             g_session.prev = {};
             g_session.pendingCues.clear();
         }
         if (captured.empty()) {
             REX::INFO("[PoseTelemetry] Recording stopped ({}): 0 frames captured", reason ? reason : "?");
-            QueueHudNotice("SUIT PROTOCOL: CAPTURE STOPPED (0 FRAMES)");
+            if (!wasAuto) {
+                QueueHudNotice("SUIT PROTOCOL: CAPTURE STOPPED (0 FRAMES)");
+            }
             return;
         }
-        const auto path = ResolveCaptureDirectory() / MakeTimestampName();
+        const auto path = MakeCapturePath(ResolveCaptureDirectory(), wasAuto, tag);
         std::ofstream out(path, std::ios::binary | std::ios::trunc);
         if (!out) {
             REX::ERROR("[PoseTelemetry] failed to write CSV capture to '{}'", path.string());
@@ -640,7 +710,8 @@ namespace SuitProtocol::Telemetry
             stats.maxPropPosMm, stats.maxPropPosFrame,
             stats.maxProxyPosMm, stats.maxProxyPosFrame,
             stats.maxHandoffGapMm, stats.maxHandoffGapFrame);
-        QueueHudNotice("SUIT PROTOCOL: SAVED " + std::to_string(captured.size()) + " FRAMES");
+        QueueHudNotice((wasAuto ? "SUIT PROTOCOL: AUTO-SAVED " : "SUIT PROTOCOL: SAVED ") +
+            std::to_string(captured.size()) + " FRAMES");
 #else
         (void)reason;
 #endif
@@ -652,6 +723,9 @@ namespace SuitProtocol::Telemetry
         if (!g_recording.load(std::memory_order_relaxed)) return;
         CachePlayerModelPointer(playerModel);
         std::scoped_lock l{ g_session.lock };
+        if (g_session.captureTag.empty() && !snapshot.nodeId.empty()) {
+            g_session.captureTag = SanitizeCaptureTag(snapshot.nodeId);
+        }
         g_session.runtime = snapshot;
 #else
         (void)snapshot;

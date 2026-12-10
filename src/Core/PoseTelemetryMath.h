@@ -554,4 +554,111 @@ namespace SuitProtocol::Telemetry
         if (n <= 0) return {};
         return std::string(buf, static_cast<std::size_t>(std::min<int>(n, static_cast<int>(sizeof(buf) - 1))));
     }
+
+    enum class CaptureMode : std::uint8_t
+    {
+        Idle = 0,
+        Manual,
+        Auto
+    };
+
+    enum class AutoCaptureAction : std::uint8_t
+    {
+        None = 0,
+        StartAuto,
+        FlushAuto
+    };
+
+    struct AutoCaptureController
+    {
+        double tailSeconds{ 2.0 };
+        CaptureMode mode{ CaptureMode::Idle };
+        bool waitingTail{};
+        double idleSinceSec{};
+
+        void Reset() noexcept
+        {
+            mode = CaptureMode::Idle;
+            waitingTail = false;
+            idleSinceSec = 0.0;
+        }
+
+        void OnManualStarted() noexcept
+        {
+            mode = CaptureMode::Manual;
+            waitingTail = false;
+            idleSinceSec = 0.0;
+        }
+
+        void OnStopped() noexcept
+        {
+            Reset();
+        }
+
+        AutoCaptureAction Update(bool motionActive, bool paused, double nowSeconds) noexcept
+        {
+            if (mode == CaptureMode::Manual) {
+                return AutoCaptureAction::None;
+            }
+            if (paused) {
+                // Pause the settle countdown across menus/dialogue/photo mode so pausing
+                // mid-transition never splits an active capture into two CSVs.
+                if (mode == CaptureMode::Auto && waitingTail) {
+                    idleSinceSec = nowSeconds;
+                }
+                return AutoCaptureAction::None;
+            }
+            if (motionActive) {
+                waitingTail = false;
+                idleSinceSec = 0.0;
+                if (mode == CaptureMode::Idle) {
+                    mode = CaptureMode::Auto;
+                    return AutoCaptureAction::StartAuto;
+                }
+                return AutoCaptureAction::None;
+            }
+            if (mode != CaptureMode::Auto) {
+                return AutoCaptureAction::None;
+            }
+            if (!waitingTail) {
+                waitingTail = true;
+                idleSinceSec = nowSeconds;
+                return AutoCaptureAction::None;
+            }
+            if (nowSeconds - idleSinceSec >= tailSeconds) {
+                Reset();
+                return AutoCaptureAction::FlushAuto;
+            }
+            return AutoCaptureAction::None;
+        }
+    };
+
+    inline std::string SanitizeCaptureTag(std::string_view nodeId)
+    {
+        if (nodeId.empty()) return {};
+        constexpr std::string_view kPrefixes[]{
+            "suitprotocol.route.helmet.",
+            "suitprotocol.helmet.",
+            "suitprotocol."
+        };
+        for (const auto prefix : kPrefixes) {
+            if (nodeId.starts_with(prefix)) {
+                nodeId.remove_prefix(prefix.size());
+                break;
+            }
+        }
+        std::string out;
+        out.reserve(nodeId.size());
+        for (const char ch : nodeId) {
+            if ((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') ||
+                (ch >= '0' && ch <= '9') || ch == '_' || ch == '-') {
+                out.push_back(ch);
+            } else if (ch == '.' || ch == '/' || ch == ':') {
+                if (!out.empty() && out.back() != '_') out.push_back('_');
+            }
+            if (out.size() >= 48) break;
+        }
+        while (!out.empty() && out.back() == '_') out.pop_back();
+        return out;
+    }
 } // namespace SuitProtocol::Telemetry

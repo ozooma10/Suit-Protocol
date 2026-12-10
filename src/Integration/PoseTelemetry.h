@@ -71,6 +71,7 @@ namespace SuitProtocol::Telemetry
         void StopAndFlush(const char* reason);
 
         // Main-thread updates called from RuntimeService::Tick / OnSceneEvent / ResetWorld.
+        void UpdateAutoCapture(bool motionActive, bool paused, double nowSeconds);
         void PublishRuntimeState(const RuntimeSnapshot& snapshot, const RE::BGSModelNode* playerModel) noexcept;
         void NoteEvent(std::string_view label) noexcept;
         void OnWorldReset(const char* reason);

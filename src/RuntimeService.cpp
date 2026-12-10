@@ -29,6 +29,16 @@ namespace SuitProtocol
             return player && player->parentCell && player->parentCell->IsAttached();
         }
 
+        bool IsPlayerTelemetryMotionActive(const Status& status, const StarfieldRuntime& runtime) noexcept
+        {
+            return status.phase != Phase::Reconciling && (
+                status.active.has_value() ||
+                status.pending.has_value() ||
+                status.redirecting ||
+                (status.helmetHoldSceneHandle != 0 && (!status.holdingHelmet || status.helmetHoldReleasing)) ||
+                runtime.HasActiveTelemetryMotion());
+        }
+
         // SFSE supplies a beat, never an engine execution context. Animation owns
         // the verified frame drain and cancels queued work on world replacement.
         class FrameTickTask final : public SFSE::ITaskDelegate
@@ -334,11 +344,18 @@ namespace SuitProtocol
             TickCompanion(nowSeconds, ui, loading, animationAvailable, status);
         }
 
+        if constexpr (Build::kDevTelemetry) {
+            if (!loading) {
+                const bool paused = ui.menuPaused || ui.photoModeOpen || status.photoModeHeld || status.dialogueHeld;
+                const bool motionActive = IsPlayerTelemetryMotionActive(status, *m_runtime);
+                Telemetry::PoseTelemetry::Get().UpdateAutoCapture(motionActive, paused, nowSeconds);
+                if (Telemetry::PoseTelemetry::Get().IsRecording()) {
+                    PublishPlayerTelemetry();
+                }
+            }
+        }
         if (auto notice = Telemetry::PoseTelemetry::Get().TakeHudNotice()) {
             m_runtime->Notify(*notice);
-        }
-        if (!loading && Telemetry::PoseTelemetry::Get().IsRecording()) {
-            PublishPlayerTelemetry();
         }
 
         if (profiler.EndFrame() >= profiler.SpikeThresholdMs()) REX::INFO("[Perf] slow frame: {}", profiler.FormatLastFrame());
@@ -853,6 +870,12 @@ namespace SuitProtocol
             if (self.m_worldResetPending.load(std::memory_order_acquire) || !HasPlayerWorld()) return;
             FrameProfiler::Scope scope{ PerfZone::SceneEvent };
             if (self.m_protocol && !self.m_needsReconcile && self.m_runtime->HandleHelmetSceneEvent(*event, self.m_needsReconcile)) {
+                if constexpr (Build::kDevTelemetry) {
+                    if (event->eventType != OSF::API::SceneEventType::kSceneEnd &&
+                        IsPlayerTelemetryMotionActive(self.m_protocol->GetStatus(), *self.m_runtime)) {
+                        Telemetry::PoseTelemetry::Get().UpdateAutoCapture(true, false, Util::NowSeconds());
+                    }
+                }
                 if (event->eventType == OSF::API::SceneEventType::kCue) {
                     const char* cue = event->cue ? event->cue : "";
                     self.m_protocol->OnCue(event->sceneHandle, cue);
