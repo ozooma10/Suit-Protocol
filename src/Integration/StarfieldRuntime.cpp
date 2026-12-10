@@ -1,6 +1,9 @@
 #include "Integration/StarfieldRuntime.h"
 #include "Integration/StarfieldRuntimeDetail.h"
 #include "Core/GripMotion.h"
+#include "Core/HapticPatterns.h"
+#include "Integration/ControllerHaptics.h"
+#include "Integration/HelmetAcoustics.h"
 #include "Integration/HelmetGripRuntime.h"
 #include "Integration/PluginPaths.h"
 #include "Core/HelmetScenes.h"
@@ -400,8 +403,11 @@ namespace SuitProtocol
         RefreshHelmetPresentation();
         if (!m_vanillaSealed) return false;
         SetVisualSealed(*m_vanillaSealed);
+        SyncPlayerHelmetAcoustics(true);
         m_hairVisibility.Release(false);
         StopActorAudioChannel(false);
+        StopFoleyLayerAudio();
+        StopRattleAudio();
         SetStowedHelmetVisible(false);
         DestroyProxy();
         if (m_proxy || m_apparelRefreshPending || m_presentation.Snapshot()) return false;
@@ -415,6 +421,10 @@ namespace SuitProtocol
         Grip::Clear(ActorFormID());
         ResetFirstPersonForLoad(true);
         ResetHelmetSceneAppearance();
+        StopFoleyLayerAudio();
+        StopRattleAudio();
+        m_exposureTracker.Reset();
+        m_rattleDetector.Reset();
         m_hairVisibility.Release(true);
         m_apparelRefreshPending = false;
         m_adoptPlayerForceHide = false;
@@ -595,10 +605,86 @@ namespace SuitProtocol
         if (!played) REX::WARN("[Runtime] could not play actor audio '{}'", spec);
     }
 
+    void StarfieldRuntime::EnsureFoleyLayerChannel()
+    {
+        const auto* engine = EngineAPI();
+        if (!engine || m_foleyLayerChannel) return;
+        OSF::API::AudioChannelOptions opts{};
+        opts.latestPending = 1;
+        opts.maxAgeMs = 250;
+        m_foleyLayerChannel = engine->CreateAudioChannelWithOptions(&opts);
+        if (!m_foleyLayerChannel) m_foleyLayerChannel = engine->CreateAudioChannel();
+    }
+
+    void StarfieldRuntime::StopFoleyLayerAudio()
+    {
+        if (!m_foleyLayerChannel) return;
+        if (const auto* engine = EngineAPI()) engine->CloseAudioChannel(m_foleyLayerChannel);
+        m_foleyLayerChannel = 0;
+    }
+
+    void StarfieldRuntime::PlayFoleyLayerAudio(RE::Actor* actor, const char* spec, std::uint64_t detectedNs)
+    {
+        const auto* engine = EngineAPI();
+        if (!engine || !actor || !spec || !*spec) return;
+        EnsureFoleyLayerChannel();
+        if (!m_foleyLayerChannel) return;
+        bool played = false;
+        if (!m_actor && m_activeFirstPersonScene) {
+            if (engine->PlayAudioChannelAt && engine->AudioClockNs) {
+                const auto timestamp = detectedNs ? detectedNs : engine->AudioClockNs();
+                played = engine->PlayAudioChannelAt(m_foleyLayerChannel, spec, timestamp);
+            } else {
+                played = engine->PlayAudioChannel(m_foleyLayerChannel, spec);
+            }
+        } else if (engine->PlayRoleAudioChannelAt && engine->AudioClockNs) {
+            const auto timestamp = detectedNs ? detectedNs : engine->AudioClockNs();
+            played = engine->PlayRoleAudioChannelAt(m_foleyLayerChannel, actor, spec, timestamp);
+        } else if (!m_actor) {
+            // Companions must never fall back to centered listener audio.
+            played = engine->PlayAudioChannel(m_foleyLayerChannel, spec);
+        }
+        if (!played) REX::DEBUG("[Audio] could not play foley stem '{}' for actor {:08X}", spec, actor->formID);
+    }
+
+    void StarfieldRuntime::EnsureRattleAudioChannel()
+    {
+        const auto* engine = EngineAPI();
+        if (!engine || m_rattleAudioChannel) return;
+        OSF::API::AudioChannelOptions opts{};
+        opts.latestPending = 1;
+        opts.maxAgeMs = 250;
+        m_rattleAudioChannel = engine->CreateAudioChannelWithOptions(&opts);
+        if (!m_rattleAudioChannel) m_rattleAudioChannel = engine->CreateAudioChannel();
+    }
+
+    void StarfieldRuntime::StopRattleAudio()
+    {
+        if (!m_rattleAudioChannel) return;
+        if (const auto* engine = EngineAPI()) engine->CloseAudioChannel(m_rattleAudioChannel);
+        m_rattleAudioChannel = 0;
+    }
+
+    void StarfieldRuntime::PlayRattleAudio(RE::Actor* actor, const char* spec)
+    {
+        const auto* engine = EngineAPI();
+        if (!engine || !actor || !spec || !*spec) return;
+        EnsureRattleAudioChannel();
+        if (!m_rattleAudioChannel) return;
+        bool played = false;
+        if (engine->PlayRoleAudioChannelAt && engine->AudioClockNs) {
+            played = engine->PlayRoleAudioChannelAt(m_rattleAudioChannel, actor, spec, engine->AudioClockNs());
+        } else if (!m_actor) {
+            played = engine->PlayAudioChannel(m_rattleAudioChannel, spec);
+        }
+        if (!played) REX::DEBUG("[Audio] could not play belt rattle '{}' for actor {:08X}", spec, actor->formID);
+    }
+
     void StarfieldRuntime::StopTransitionAudio()
     {
         if (m_activeFirstPersonScene) StopFirstPersonAudio();
         else StopActorAudioChannel(false);
+        StopFoleyLayerAudio();
         m_firstPersonRedirectAudio = false;
         m_thirdPersonRedirectAudio = false;
     }
@@ -725,6 +811,7 @@ namespace SuitProtocol
     void StarfieldRuntime::ResetFirstPersonForLoad(bool retiredWorld)
     {
         StopFirstPersonAudio();
+        StopFoleyLayerAudio();
         EndFirstPersonFade(retiredWorld);
         m_activeFirstPersonScene = false;
     }
@@ -795,14 +882,21 @@ namespace SuitProtocol
     bool StarfieldRuntime::HandleHelmetSceneEvent(const OSF::API::OSFSceneEvent& event, bool& needsReconcile)
     {
         auto* actor = GetActor();
-        if (!actor || (event.actor && event.actor != actor)) return false;
+        if (!actor) return false;
+        if (event.actor && (event.actor != actor || event.actor->formID != actor->formID)) return false;
         m_frameRoot.reset(); // A synchronous cue can arrive after apparel or actor 3D was unloaded.
         if (IsLoading() || !ActorLoaded()) {
             if (m_sceneOwnership.Owns(event.sceneHandle)) needsReconcile = true;
             return false;
         }
-        if (!m_sceneOwnership.Accepts(event.sceneHandle, true,
-            [&] { return m_osf ? m_osf->GetSceneForActor(actor) : 0; })) return false;
+        const auto actorScene = [&] { return m_osf ? m_osf->GetSceneForActor(actor) : 0; };
+        if (!m_sceneOwnership.Accepts(event.sceneHandle, true, actorScene)) return false;
+        // When event.actor is null (unscoped scene cues), also verify the actor's live
+        // scene handle matches so a companion cue can never cross onto the player or a peer.
+        if (!event.actor && event.eventType != OSF::API::SceneEventType::kSceneEnd && m_osf) {
+            const auto liveHandle = actorScene();
+            if (liveHandle != 0 && liveHandle != event.sceneHandle) return false;
+        }
         if (HelmetPresentationExcluded()) {
             needsReconcile = true;
             return false;
@@ -826,6 +920,7 @@ namespace SuitProtocol
                 REX::INFO("[FirstPerson] scene {:#010x} ended cause={}", event.sceneHandle, event.cause);
                 if (event.cause != 0) StopFirstPersonAudio();
             }
+            if (event.cause != 0) StopFoleyLayerAudio();
             ResetHelmetSceneAppearance();
         } else if (event.eventType == OSF::API::SceneEventType::kNodeTransition) {
             if (event.node && event.node[0]) m_activeNodeId = event.node;
@@ -837,21 +932,35 @@ namespace SuitProtocol
             const std::string_view cue{ event.cue };
             if (cue == "suitprotocol.helmet.apply_appearance") {
                 ApplySceneHelmetAppearance(actor, event.sceneHandle);
+            } else if (cue == "suitprotocol.helmet.show_head") {
+                if (!VisualSealed()) {
+                    PlayFoleyLayerAudio(actor, LatchStemFor(ResolveEquippedHelmetArchetype()), event.detectedNs);
+                    if (!m_actor) ControllerHaptics::TriggerPlayerCue(HapticCue::CollarLock);
+                }
+                if (m_activeFirstPersonScene) EndFirstPersonFade(false);
+            } else if (cue == "suitprotocol.helmet.hide_head") {
+                if (VisualSealed()) {
+                    const bool recentlyExposed = m_exposureTracker.ConsumeUnsealPressureState(Util::NowSeconds());
+                    PlayFoleyLayerAudio(actor, UnsealGasketStem(recentlyExposed), event.detectedNs);
+                    if (!m_actor) {
+                        ControllerHaptics::TriggerPlayerCue(recentlyExposed ? HapticCue::PressurizeHiss : HapticCue::GasketBreak);
+                    }
+                }
             } else if (!m_activeFirstPersonScene && cue == "suitprotocol.stow.suspend") {
                 BeginTetherUnstowPull();
             } else if (!m_activeFirstPersonScene && cue == "suitprotocol.tether.unclip") {
-                HandleTetherUnclipCue();
+                HandleTetherUnclipCue(event.detectedNs);
             } else if (!m_activeFirstPersonScene && cue == "suitprotocol.hold.exit") {
                 if (m_tetherStrapTrack == TetherStrapTrackMode::PostUnclip) {
                     m_tetherStrapTrack = TetherStrapTrackMode::None;
                 }
-            } else if (!m_activeFirstPersonScene && !m_actor && cue == "suitprotocol.audio.unstow") {
+            } else if (!m_activeFirstPersonScene && cue == "suitprotocol.audio.unstow") {
                 PlayActorAudio(actor, kUnstowFoleySound, event.detectedNs);
-            } else if (!m_activeFirstPersonScene && !m_actor && cue == "suitprotocol.audio.stow") {
+            } else if (!m_activeFirstPersonScene && cue == "suitprotocol.audio.stow") {
                 PlayActorAudio(actor, kStowFoleySound, event.detectedNs);
-            } else if (!m_activeFirstPersonScene && !m_actor && cue == "suitprotocol.audio.unstow_tucked") {
+            } else if (!m_activeFirstPersonScene && cue == "suitprotocol.audio.unstow_tucked") {
                 PlayActorAudio(actor, kUnstowFoleyTuckedSound, event.detectedNs);
-            } else if (!m_activeFirstPersonScene && !m_actor && cue == "suitprotocol.audio.stow_tucked") {
+            } else if (!m_activeFirstPersonScene && cue == "suitprotocol.audio.stow_tucked") {
                 PlayActorAudio(actor, kStowFoleyTuckedSound, event.detectedNs);
             } else if (!m_activeFirstPersonScene && cue == "suitprotocol.hold.enter" &&
                        std::exchange(m_thirdPersonRedirectAudio, false)) {
@@ -861,6 +970,9 @@ namespace SuitProtocol
                 if (cue == "suitprotocol.audio.1p_equip") {
                     m_firstPersonRedirectAudio = false;
                     PlayFirstPersonAudio(kFirstPersonEquipSound);
+                    if (!m_actor && m_settings.UseBeltClip()) {
+                        ControllerHaptics::TriggerPlayerCue(HapticCue::CarabinerSnap);
+                    }
                 } else if (cue == "suitprotocol.audio.1p_remove") {
                     m_firstPersonRedirectAudio = false;
                     PlayFirstPersonAudio(kFirstPersonRemoveSound);
@@ -868,11 +980,14 @@ namespace SuitProtocol
                     if (std::exchange(m_firstPersonRedirectAudio, false)) {
                         PlayFirstPersonAudio(m_settings.UseBeltClip() ? kStowFoleySound : kStowFoleyTuckedSound);
                     }
+                    if (!m_actor && m_settings.UseBeltClip()) {
+                        ControllerHaptics::TriggerPlayerCue(HapticCue::CarabinerSnap);
+                    }
                 } else if (cue == "suitprotocol.helmet.fade_in") BeginFirstPersonFade(true);
                 else if (cue == "suitprotocol.helmet.fade_out") BeginFirstPersonFade(false);
                 else if (cue == "suitprotocol.transition.commit") {
                     REX::INFO("[FirstPerson] scene {:#010x} committed", event.sceneHandle);
-                } else if (cue == "suitprotocol.helmet.show_head" || cue == "suitprotocol.stow.resume") {
+                } else if (cue == "suitprotocol.stow.resume") {
                     EndFirstPersonFade(false);
                 }
             }
@@ -1124,7 +1239,7 @@ namespace SuitProtocol
                     commitVariationChoice = choice;
                     commitVariationNow = now;
                     if (targetFrame > 15.0F) {
-                        manualAudio = targetFrame <= 42.0F ? kHellerEquipSound : (m_actor ? nullptr : kStowFoleyTuckedSound);
+                        manualAudio = targetFrame <= 42.0F ? kHellerEquipSound : kStowFoleyTuckedSound;
                     }
                 } else {
                     const HelmetEquip choice = m_variation.ChooseEquip(ActorFormID(), now);
@@ -1178,6 +1293,7 @@ namespace SuitProtocol
                 REX::WARN("[Runtime] could not record equip variation for actor {:08X}", ActorFormID());
             }
         }
+        StopFoleyLayerAudio();
         if (firstPerson) {
             StopFirstPersonAudio();
             m_firstPersonRedirectAudio = armFirstPersonStowAudio;
@@ -1605,7 +1721,67 @@ namespace SuitProtocol
         m_observedVisualSealed = ObservedSealed();
         if (const auto current = m_presentation.Snapshot(); m_published != std::pair{ current, m_presentationEpoch })
             PublishPresentation(current);
+        SyncPlayerHelmetAcoustics(false);
         return true;
+    }
+
+    void StarfieldRuntime::SyncPlayerHelmetAcoustics(bool force)
+    {
+        if (m_actor || EngineMutationBlocked()) return;
+        bool acousticSealed = false;
+        if (!HasEquippedHelmet()) {
+            acousticSealed = false;
+        } else if (m_equippedIntegratedSuit) {
+            acousticSealed = m_vanillaSealed.value_or(true);
+        } else if (HelmetWithoutVisibleSuit()) {
+            acousticSealed = false;
+        } else {
+            acousticSealed = VisualSealed();
+        }
+        (void)HelmetAcoustics::SetPlayerHelmetAcousticState(acousticSealed, force);
+    }
+
+    void StarfieldRuntime::ObserveExposure(double nowSeconds, bool breathable, bool airlockActive)
+    {
+        m_exposureTracker.Observe(nowSeconds, breathable, airlockActive);
+    }
+
+    HelmetAcousticArchetype StarfieldRuntime::ResolveEquippedHelmetArchetype() const
+    {
+        if (m_equippedArchetype) return *m_equippedArchetype;
+        auto* helmet = ResolveEquippedHelmet();
+        if (!helmet) {
+            m_equippedArchetype = HelmetAcousticArchetype::StandardComposite;
+            return *m_equippedArchetype;
+        }
+
+        HelmetAcousticInput input{};
+        if (helmet->instanceData.has_value()) {
+            input.weightKg = helmet->instanceData->weight;
+        }
+        auto* standalone = ResolveStandaloneHelmet();
+        if (standalone) {
+            input.profile = Grip::CachedProfileForHelmet(standalone, ResolveEquippedModelFit());
+        }
+        if (const char* edid = helmet->GetFormEditorID(); edid && *edid) input.editorID = edid;
+        if (const char* name = helmet->GetFullName(); name && *name) input.fullName = name;
+        if (const char* model = helmet->worldModels[0].model.c_str(); model && *model) input.modelPath = model;
+
+        std::vector<std::string_view> kwIds;
+        kwIds.reserve(helmet->keywords.size());
+        for (const auto* kw : helmet->keywords) {
+            if (!kw) continue;
+            if (const char* id = kw->GetFormEditorID(); id && *id) {
+                kwIds.emplace_back(id);
+            }
+        }
+        input.keywords = kwIds;
+
+        const auto archetype = ClassifyHelmetArchetype(input);
+        m_equippedArchetype = archetype;
+        REX::DEBUG("[Audio] helmet {:08X} '{}' weight={:.2f}kg -> archetype={}",
+            helmet->formID, input.editorID, input.weightKg, ArchetypeName(archetype));
+        return archetype;
     }
 
     // The save adapter takes a lock. Only this runtime writes its actor's
@@ -1661,7 +1837,10 @@ namespace SuitProtocol
         // Maintenance reasserts the held state every frame. When nothing would
         // be written, published or refreshed, skip the save lock as well.
         if (!preferenceChanged && !forceChanged && !suitChanged && sealed == m_lastVisualSealed && !m_apparelRefreshPending &&
-            m_presentation.Snapshot() == previousOwnership) return;
+            m_presentation.Snapshot() == previousOwnership) {
+            SyncPlayerHelmetAcoustics(false);
+            return;
+        }
         RE::ActorValueInfo* hideHelmetAV = preferenceChanged ? LookupForm<RE::ActorValueInfo>(kVanillaHideHelmetActorValueFormID) : nullptr;
         RE::ActorValueInfo* forceHideHelmetAV = forceChanged ? LookupForm<RE::ActorValueInfo>(kForceHideHelmetActorValueFormID) : nullptr;
         RE::ActorValueInfo* showSuitAV = suitChanged ? LookupForm<RE::ActorValueInfo>(kShowSuitActorValueFormID) : nullptr;
@@ -1682,6 +1861,7 @@ namespace SuitProtocol
         m_observedVisualSealed = ObservedSealed();
         const bool changed = std::exchange(m_lastVisualSealed, sealed) != sealed;
         if (changed) REX::DEBUG("[Runtime] helmet presentation -> {}", SealedName(sealed));
+        SyncPlayerHelmetAcoustics(false);
         if (m_apparelRefreshPending) {
             if (RefreshCompanionApparel(*actor)) m_apparelRefreshPending = false;
             m_frameRoot.reset();

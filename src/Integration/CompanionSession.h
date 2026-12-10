@@ -22,7 +22,7 @@ namespace SuitProtocol
             const ActorPlace& playerPlace, std::optional<TargetState> playerOverride);
         void RequestState(bool sealed);
         void EquipmentChanged();
-        void OnSceneEvent(const OSF::API::OSFSceneEvent& event);
+        bool OnSceneEvent(const OSF::API::OSFSceneEvent& event);
         void ApplySettings(const LiveSettings& settings);
         void RequestRelease(CompanionReleaseReason reason) { m_cleanup.Request(reason); }
         bool ReleaseComplete() const { return m_released; }

@@ -69,6 +69,7 @@ namespace SuitProtocol
 
         const bool automaticPolicy = m_automatic && m_runtime.Mode() == BehaviorMode::Automatic;
         const bool breathable = m_runtime.CanHideHelmet();
+        m_runtime.ObserveExposure(nowSeconds, breathable, airlockSealing);
 
         if (m_needsReconcile) {
             auto baseline = TargetFor(*m_runtime.VanillaSealed());
@@ -182,12 +183,13 @@ namespace SuitProtocol
         m_runtime.DestroyProxy();
     }
 
-    void CompanionSession::OnSceneEvent(const OSF::API::OSFSceneEvent& event)
+    bool CompanionSession::OnSceneEvent(const OSF::API::OSFSceneEvent& event)
     {
-        if (m_cleanup.Requested() || m_needsReconcile || !m_runtime.HandleHelmetSceneEvent(event, m_needsReconcile)) return;
+        if (m_cleanup.Requested() || m_needsReconcile || !m_runtime.HandleHelmetSceneEvent(event, m_needsReconcile)) return false;
         if (event.eventType == OSF::API::SceneEventType::kCue) m_protocol.OnCue(event.sceneHandle, event.cue ? event.cue : "");
         else if (event.eventType == OSF::API::SceneEventType::kNodeTransition) m_protocol.OnNodeTransition(event.sceneHandle);
         else if (event.eventType == OSF::API::SceneEventType::kSceneEnd) m_protocol.OnSceneEnd(event.sceneHandle, event.result == 0);
+        return true;
     }
 
     void CompanionSession::ApplySettings(const LiveSettings& settings)

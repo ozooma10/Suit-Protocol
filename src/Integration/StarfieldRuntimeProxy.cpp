@@ -11,14 +11,18 @@
 #include "Integration/OSFEngineAPI.h"
 #include "Integration/PoseTelemetry.h"
 #include "Core/DiagnosticNames.h"
+#include "Core/HapticPatterns.h"
 #include "Core/Protocol.h"
+#include "Integration/ControllerHaptics.h"
 
 #include "RE/B/BSScriptUtil.h"
+#include "RE/M/Main.h"
 #include "RE/S/Script.h"
 #include "RE/S/Sky.h"
 #include "RE/T/TES.h"
 #include "RE/T/TESObjectCELL.h"
 #include "RE/T/TESObjectREFR.h"
+#include "Util/Clock.h"
 #include "Util/FrameProfiler.h"
 #include "Util/SceneGraph.h"
 #include "Util/SceneGraphRead.h"
@@ -399,6 +403,7 @@ namespace SuitProtocol
         m_tetherApproachPrev = {};
         m_tetherApproachCurr = {};
         m_tetherGateSpring.Reset();
+        m_rattleDetector.Reset();
         if (!m_tether || m_tetherLocation != ProxyLocation::Stow) return;
         m_tether->local.scale = kStashedProxyScale;
         Util::UpdateOwnedVisual(m_tether.get(), m_proxyActorRoot.get());
@@ -444,6 +449,7 @@ namespace SuitProtocol
         m_tetherApproachPrev = {};
         m_tetherApproachCurr = {};
         m_tetherReleaseOffsetInHips = {};
+        m_rattleDetector.Reset();
     }
 
     void StarfieldRuntime::BeginTetherUnstowPull()
@@ -452,7 +458,7 @@ namespace SuitProtocol
         m_tetherStrapTrack = TetherStrapTrackMode::UnstowPull;
     }
 
-    void StarfieldRuntime::HandleTetherUnclipCue()
+    void StarfieldRuntime::HandleTetherUnclipCue(std::uint64_t detectedNs)
     {
         if (m_activeFirstPersonScene || !UseBeltTetherFor(m_proxyHelmetForm)) return;
         m_tetherStrapTrack = TetherStrapTrackMode::PostUnclip;
@@ -461,6 +467,10 @@ namespace SuitProtocol
         const float tanRad = std::abs(pose.strapTanRad) > 0.15F ? pose.strapTanRad : kDefaultStowClipStrapTanRad;
         m_tetherPendulum.BeginEmptyRelease(outRad, tanRad);
         m_tetherGateSpring.Trigger();
+        PlayFoleyLayerAudio(GetActor(), CarabinerGateStem(), detectedNs);
+        if (!m_actor) {
+            ControllerHaptics::TriggerPlayerCue(HapticCue::CarabinerSnap);
+        }
         REX::DEBUG("[Proxy] tether unclip spring-back from strap=({:+.1f},{:+.1f})deg",
             outRad * (180.0F / std::numbers::pi_v<float>),
             tanRad * (180.0F / std::numbers::pi_v<float>));
@@ -729,6 +739,8 @@ namespace SuitProtocol
     {
         CancelStowHandoff();
         CancelPickupBlend();
+        StopRattleAudio();
+        m_rattleDetector.Reset();
         DestroyTether();
         if (m_proxy) {
             if (!DetachProxy()) {
@@ -742,6 +754,8 @@ namespace SuitProtocol
 
     void StarfieldRuntime::ResetProxyForLoad()
     {
+        StopRattleAudio();
+        m_rattleDetector.Reset();
         // A failed load can keep the original skeleton alive. Only detach
         // from that skeleton if it still belongs to the player.
         if (m_proxyActorRoot && ResolveActorRoot() == m_proxyActorRoot) DestroyProxy();
@@ -868,6 +882,10 @@ namespace SuitProtocol
                     rel.strapOutRad, rel.strapTanRad, rel.helmOutRad, rel.helmTanRad, rel.helmTwistRad,
                     measuredVel ? &*measuredVel : nullptr);
                 m_tetherGateSpring.Trigger();
+                m_rattleDetector.NotifyReleaseDrop(Util::NowSeconds());
+                if (!m_actor) {
+                    ControllerHaptics::TriggerPlayerCue(HapticCue::CarabinerSnap);
+                }
                 m_tetherReleaseOffsetInHips = rel.residualOffsetInHips;
                 m_tetherReleaseStarted = now;
                 m_tetherReleaseActive = true;
@@ -1283,6 +1301,23 @@ namespace SuitProtocol
             m_tetherPendulum.Step(dt, anchorWorld.rotation, pivotWorldPos, minOut, loaded, thighRearward, {}, thighForward, tetherEnv);
             pose = m_tetherPendulum.Pose();
 
+            const auto* main = RE::Main::GetSingleton();
+            const bool menuPaused = main && main->isGameMenuPaused;
+            if (loaded && !menuPaused && actor) {
+                const auto rattle = m_rattleDetector.Observe(
+                    Util::NowSeconds(),
+                    dt,
+                    true,
+                    m_tetherPendulum.Velocity(),
+                    m_tetherPendulum.LastHipImpactSpeed(),
+                    m_tetherPendulum.ReleaseDropActive());
+                if (const char* stem = RattleStemFor(rattle)) {
+                    PlayRattleAudio(const_cast<RE::Actor*>(actor), stem);
+                }
+            } else if (!loaded) {
+                m_rattleDetector.Reset();
+            }
+
             if (!loaded) {
                 const auto carried = sampleLiveCarried();
                 if (m_tetherStrapTrack == TetherStrapTrackMode::PostUnclip) {
@@ -1376,9 +1411,9 @@ namespace SuitProtocol
             return;
         }
         const auto& profile = ResolveProfile(helmet->formID);
-        REX::INFO("[Proxy] diagnostic: helmet {:08X} '{}', slots {:#010x}, {} {} profile", helmet->formID, SafeStr(helmet->GetFormEditorID()),
+        REX::INFO("[Proxy] diagnostic: helmet {:08X} '{}', slots {:#010x}, {} {} profile, acoustic={}", helmet->formID, SafeStr(helmet->GetFormEditorID()),
             helmet->bipedModelData.bipedObjectSlots, s_resolvedProfiles.contains(helmet->formID) ? "custom" : "fallback",
-            HelmetProfileSet::KindName(profile.kind));
+            HelmetProfileSet::KindName(profile.kind), ArchetypeName(ResolveEquippedHelmetArchetype()));
         LogAttachment("stow node", profile.stow);
         const auto* fit = ResolveEquippedModelFit();
         const std::string_view alignmentLabel = fit ? fit->id

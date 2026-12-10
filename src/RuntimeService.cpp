@@ -2,6 +2,7 @@
 #include "Core/DiagnosticNames.h"
 #include "Integration/ActorFrame.h"
 #include "Integration/AirlockAccess.h"
+#include "Integration/HelmetAcoustics.h"
 #include "Integration/HelmetGripRuntime.h"
 #include "Integration/OSFEngineAPI.h"
 #include "Integration/PapyrusDispatch.h"
@@ -255,6 +256,9 @@ namespace SuitProtocol
             }
             m_airlock.Observe(m_place.Current().cell, m_settings.mode == BehaviorMode::Automatic, nowSeconds);
             if (m_airlock.PollDue(nowSeconds)) PollAirlock(nowSeconds);
+            if (m_runtime->VanillaSealed()) {
+                m_runtime->ObserveExposure(nowSeconds, m_runtime->CanHideHelmet(), m_airlock.Active(nowSeconds));
+            }
         }
 
         {
@@ -393,6 +397,8 @@ namespace SuitProtocol
         m_nextCompanionBindAt = 0;
         m_variation.Reset();
         m_protocol->ResetForLoad();
+        HelmetAcoustics::ResetCachedState();
+        m_runtime->ResetExposureAudio();
         if (retiredWorld) {
             m_runtime->DiscardRetiredWorld();
         } else {
@@ -835,6 +841,7 @@ namespace SuitProtocol
         if (m_settings.mode == BehaviorMode::Automatic && m_runtime->VanillaSealed() && !m_runtime->CanHideHelmet())
             forced = TargetState::Sealed;
         m_protocol->Reconcile(forced);
+        m_runtime->SyncPlayerHelmetAcoustics(true);
         m_autoPolicy.Reset();
         m_airlock.Reset();
         m_activity.Reset();
@@ -853,11 +860,14 @@ namespace SuitProtocol
             return;
         }
         if (!RE::TESForm::LookupByID<RE::TESObjectARMO>(command.formID)) return;
+        HelmetAcoustics::ResetCachedState();
         const auto equippedHelmet = m_runtime->EquippedHelmetForm();
         if (command.formID == equippedHelmet || (!command.equipped && equippedHelmet == 0)) {
             REX::INFO("[Runtime] player helmet equipment changed {:08X}; reconciling", command.formID);
             m_runtime->DestroyProxy();
             ExecuteReconciliation(ReconcileOrigin::Forced);
+        } else {
+            m_runtime->SyncPlayerHelmetAcoustics(true);
         }
     }
 
@@ -869,7 +879,9 @@ namespace SuitProtocol
             std::scoped_lock lock{ self.m_protocolLock };
             if (self.m_worldResetPending.load(std::memory_order_acquire) || !HasPlayerWorld()) return;
             FrameProfiler::Scope scope{ PerfZone::SceneEvent };
-            if (self.m_protocol && !self.m_needsReconcile && self.m_runtime->HandleHelmetSceneEvent(*event, self.m_needsReconcile)) {
+            const bool mayBePlayer = !event->actor || event->actor == self.m_runtime->GetActor();
+            if (mayBePlayer && self.m_protocol && !self.m_needsReconcile &&
+                self.m_runtime->HandleHelmetSceneEvent(*event, self.m_needsReconcile)) {
                 if constexpr (Build::kDevTelemetry) {
                     if (event->eventType != OSF::API::SceneEventType::kSceneEnd &&
                         IsPlayerTelemetryMotionActive(self.m_protocol->GetStatus(), *self.m_runtime)) {
@@ -897,12 +909,15 @@ namespace SuitProtocol
                         self.PublishPlayerTelemetry();
                     }
                 }
+                return;
             }
             if (event->actor) {
                 const auto it = self.m_companions.find(event->actor->formID);
-                if (it != self.m_companions.end()) it->second->OnSceneEvent(*event);
+                if (it != self.m_companions.end()) (void)it->second->OnSceneEvent(*event);
             } else {
-                for (auto& [id, session] : self.m_companions) session->OnSceneEvent(*event);
+                for (auto& [id, session] : self.m_companions) {
+                    if (session->OnSceneEvent(*event)) break;
+                }
             }
         } catch (const std::exception& e) {
             REX::ERROR("[Runtime] helmet scene callback failed: {}", e.what());

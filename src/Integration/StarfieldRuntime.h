@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Core/BeltTether.h"
+#include "Core/HelmetAudio.h"
 #include "Core/LiveSettings.h"
 #include "Core/HelmetPresentation.h"
 #include "Core/HelmetPolicyCadence.h"
@@ -105,6 +106,7 @@ namespace SuitProtocol
             m_equippedHelmetForm.reset();
             m_equippedHelmetInstance.reset();
             m_equippedProfile = nullptr;
+            m_equippedArchetype.reset();
             m_frameRoot.reset();
             m_policyCadence.Invalidate();
             m_tetherSuitDirty = true;
@@ -142,6 +144,10 @@ namespace SuitProtocol
         void RefreshHelmetPresentation();
         bool RefreshHelmetPresentation(double now, bool forceConditions);
         void MaintainHelmetPresentation();
+        void SyncPlayerHelmetAcoustics(bool force = false);
+        void ObserveExposure(double nowSeconds, bool breathable, bool airlockActive);
+        void ResetExposureAudio() { m_exposureTracker.Reset(); }
+        HelmetAcousticArchetype ResolveEquippedHelmetArchetype() const;
         std::optional<bool> VanillaSealed() const { return m_vanillaSealed; }
         bool VisualSealed() const override { return m_vanillaSealed ? m_observedVisualSealed : m_lastVisualSealed; }
         void SetVisualSealed(bool sealed) override;
@@ -204,6 +210,12 @@ namespace SuitProtocol
         void EnsureActorAudioChannel(RE::Actor* actor);
         void StopActorAudioChannel(bool rebind, RE::Actor* actor = nullptr);
         void PlayActorAudio(RE::Actor* actor, const char* spec, std::uint64_t detectedNs = 0);
+        void EnsureFoleyLayerChannel();
+        void StopFoleyLayerAudio();
+        void PlayFoleyLayerAudio(RE::Actor* actor, const char* spec, std::uint64_t detectedNs = 0);
+        void EnsureRattleAudioChannel();
+        void StopRattleAudio();
+        void PlayRattleAudio(RE::Actor* actor, const char* spec);
         void BeginFirstPersonFade(bool fadeIn);
         void EndFirstPersonFade(bool retiredWorld = false);
         // A hide value, or nullopt when the read faulted because the engine was rebuilding its cache.
@@ -254,7 +266,7 @@ namespace SuitProtocol
         void DestroyTether();
         void DiscardTether();
         void BeginTetherUnstowPull();
-        void HandleTetherUnclipCue();
+        void HandleTetherUnclipCue(std::uint64_t detectedNs = 0);
         void EndTetherStrapTracking();
         void ApplyTetherGateVisual(const RE::NiPointer<RE::NiAVObject>& root);
         void TickBeltTether(const RE::NiPointer<RE::NiAVObject>& root, bool loading);
@@ -284,6 +296,7 @@ namespace SuitProtocol
         // Engaged 0 means a completed scan found no helmet.
         mutable std::optional<std::uint32_t> m_equippedHelmetForm;
         mutable const HelmetProfile* m_equippedProfile{};
+        mutable std::optional<HelmetAcousticArchetype> m_equippedArchetype;
         mutable bool m_equippedSuitContainer{};
         mutable bool m_equippedSkinnedGround{};
         mutable bool m_equippedIntegratedSuit{}; // The worn spacesuit body is also the helmet.
@@ -308,7 +321,11 @@ namespace SuitProtocol
         bool m_activeFirstPersonScene{};
         std::uint64_t m_firstPersonAudioChannel{};
         std::uint64_t m_actorAudioChannel{};
+        std::uint64_t m_foleyLayerChannel{};
+        std::uint64_t m_rattleAudioChannel{};
         bool m_actorAudioBound{};
+        ExposureAudioTracker m_exposureTracker{};
+        RattleImpulseDetector m_rattleDetector{};
         bool m_firstPersonRedirectAudio{};
         bool m_thirdPersonRedirectAudio{};
         GeometryModelFade m_firstPersonFade{ GeometryModelFade::Channel::MaterialAlpha };
