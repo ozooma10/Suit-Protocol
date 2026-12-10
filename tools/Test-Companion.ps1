@@ -9,7 +9,6 @@ param(
     [switch]$Automatic,
     [switch]$GangsAllHere,
     [switch]$AirlockCandidate,
-    [switch]$CockpitCandidate,
     [switch]$MotionCapture,
     [switch]$FirstPersonCandidate,
     [string[]]$Commands = @(),
@@ -141,7 +140,7 @@ try {
             $scripts = Join-Path $payload 'Scripts'
             [IO.Directory]::CreateDirectory($scripts) | Out-Null
             $dll = Join-Path $script:ModRoot 'Suit Protocol/SFSE/Plugins/Suit Protocol.dll'
-            if (!$CandidateDll -and $Automatic -and ($AirlockCandidate -or $CockpitCandidate)) {
+            if (!$CandidateDll -and $Automatic -and $AirlockCandidate) {
                 # Keep the original default for older locally built comparison fixtures.
                 $CandidateDll = Join-Path $repo 'build/testhooks/windows/x64/releasedbg/Suit Protocol.dll'
             }
@@ -156,13 +155,9 @@ try {
             if ($Automatic) {
                 $fixtureScripts += @('SuitProtocolDoorTest','SuitProtocolFollowerTest','SuitProtocolShipTest')
                 if ($MotionCapture) { $fixtureScripts += 'SuitProtocolVisualTest' }
-                if ($AirlockCandidate -or $CockpitCandidate) {
+                if ($AirlockCandidate) {
                     $candidateScripts += 'SuitProtocolNative'
-                    $fixtureScripts += 'SuitProtocolAirlockTest'
-                }
-                if ($CockpitCandidate) {
-                    $fixtureScripts += @('SuitProtocolCockpitTest','SuitProtocolShipDestinationTest')
-                    $script:Run.cockpitCandidate = $true
+                    $fixtureScripts += @('SuitProtocolAirlockTest','SuitProtocolShipDestinationTest')
                 }
             }
             $candidateFiles = @(@{path=$dll;sha256=(Get-FileHash -LiteralPath $dll).Hash})
@@ -172,7 +167,7 @@ try {
             }
             # Older explicitly supplied comparison payloads can still contain
             # the Papyrus airlock reader. Current candidates use native reads.
-            if ($Automatic -and ($AirlockCandidate -or $CockpitCandidate) -and $CandidateData -and
+            if ($Automatic -and $AirlockCandidate -and $CandidateData -and
                 (Test-Path -LiteralPath (Join-Path $sourceScripts 'SuitProtocolAirlock.psc'))) {
                 $candidateScripts += 'SuitProtocolAirlock'
             }
@@ -200,7 +195,7 @@ try {
                     $candidateFiles += @{path=$pex;sha256=(Get-FileHash -LiteralPath $pex).Hash}
                 }
             }
-            if ($Automatic -and ($AirlockCandidate -or $CockpitCandidate)) {
+            if ($Automatic -and $AirlockCandidate) {
                 Write-JsonFile (Join-Path $script:Run.path 'airlock-candidate.json') $candidateFiles
             }
             Copy-Item -LiteralPath $PSCommandPath -Destination $script:Run.path

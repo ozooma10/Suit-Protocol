@@ -47,9 +47,6 @@ Results and captures go to `build/companion-acceptance`. A pass only covers stat
 
 The other scripts each check one narrow case. `Run-SimplifiedSettings` takes over the keyboard.
 
-`Run-CockpitExit`, `Run-CockpitSafeExit` and `Run-CompanionRecovery` no longer work. They call test functions
-that were removed from the plugin.
-
 ## Before a release
 
 Play these by hand and watch from the side and behind:

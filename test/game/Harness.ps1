@@ -155,9 +155,9 @@ function Wait-CompanionSettled([int]$Phase, [int]$Timeout = 30, [string]$Actor =
     Wait-Observed "companion settled $Phase" { Get-Dump Companion } { param($s) Test-CompanionSettled $s $Phase $Actor $Extra } $Timeout
 }
 
-function Wait-Cell([uint32]$Cell, [int]$Timeout = 40, [switch]$AllowMenus, [switch]$Different) {
+function Wait-Cell([uint32]$Cell, [int]$Timeout = 40, [switch]$AllowMenus) {
     Wait-Observed ('fresh cell {0:X8}' -f $Cell) { Get-GameState } {
-        param($s) $s.loaded -and -not $s.snapshotStale -and (($s.cellFormId -eq $Cell) -ne [bool]$Different) -and
+        param($s) $s.loaded -and -not $s.snapshotStale -and $s.cellFormId -eq $Cell -and
             ($AllowMenus -or $s.menus.Count -eq 0)
     } $Timeout
 }
