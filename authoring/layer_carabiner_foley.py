@@ -43,28 +43,53 @@ def _read_wav_bytes(raw: bytes) -> tuple[np.ndarray, int]:
         return samples, w.getnframes()
 
 
+def _one_pole_lp(x: np.ndarray, cutoff_hz: float, sr: int) -> np.ndarray:
+    rc = 1.0 / (2.0 * np.pi * cutoff_hz)
+    dt = 1.0 / sr
+    alpha = dt / (rc + dt)
+    y = np.empty_like(x)
+    acc = 0.0
+    for i in range(len(x)):
+        acc += alpha * (x[i] - acc)
+        y[i] = acc
+    return y
+
+
+def _one_pole_hp(x: np.ndarray, cutoff_hz: float, sr: int) -> np.ndarray:
+    return x - _one_pole_lp(x, cutoff_hz, sr)
+
+
 def _modal_ping(rng: np.random.Generator, sr: int, duration: float,
                 modes: list[tuple[float, float, float]],
                 noise_amp: float, noise_decay: float,
-                pre_attack_ms: float = 0.6) -> np.ndarray:
-    """Synthesize a dry metallic micro-transient from damped modes + filtered contact noise."""
+                lp_hz: float = 4100.0, hp_hz: float = 400.0,
+                pre_attack_ms: float = 0.95) -> np.ndarray:
+    """Synthesize a dry, tightly damped mechanical latch click + matte contact burst."""
     n = max(16, int(round(duration * sr)))
     t = np.arange(n, dtype=np.float64) / sr
     out = np.zeros(n, dtype=np.float64)
     for freq, amp, decay in modes:
         phase = rng.uniform(0.0, 2.0 * np.pi)
-        # Slight upward/downward contact chirp during the first 1.5 ms for realism
-        inst_phase = 2.0 * np.pi * freq * t + 0.15 * np.exp(-t / 0.0015) + phase
+        # Subtle downward mechanical settling pitch bend across the first millisecond
+        inst_phase = 2.0 * np.pi * freq * t + 0.09 * np.exp(-t / 0.0010) + phase
         out += amp * np.sin(inst_phase) * np.exp(-t / decay)
 
-    # Short broadband metallic scraping/impact impulse, bandpass-shaped via simple 1-pole diffs
+    # Short broadband mechanical contact burst, band-shaped to match Starfield's matte foley
     burst = rng.standard_normal(n) * np.exp(-t / noise_decay)
-    # High-pass to remove low rumble, then mild low-pass to match game 6.2 kHz ceiling
-    burst = burst - np.convolve(burst, np.ones(15) / 15.0, mode="same")
-    burst = np.convolve(burst, np.array([0.2, 0.3, 0.3, 0.2]), mode="same")
-    out += noise_amp * burst
+    burst = _one_pole_hp(burst, hp_hz, sr)
+    burst = _one_pole_lp(burst, lp_hz, sr)
+    b_peak = float(np.max(np.abs(burst)))
+    if b_peak > 1e-9:
+        burst /= b_peak
+    m_peak = float(np.max(np.abs(out)))
+    if m_peak > 1e-9:
+        out /= m_peak
+    out = out + noise_amp * burst
 
-    # Crisp micro-attack ramp (0.6 ms) + smooth tail fade so zero DC/click edge
+    # Gentle high-frequency rolloff so transients sit softly under the vanilla handling beds
+    out = _one_pole_lp(out, lp_hz * 1.15, sr)
+
+    # Smooth micro-attack ramp (~0.9-1.3 ms) + smooth tail fade so zero DC/click edge
     attack = max(4, int(round(pre_attack_ms * 1e-3 * sr)))
     out[:attack] *= np.linspace(0.0, 1.0, attack) ** 2
     tail = min(int(round(0.008 * sr)), n // 3)
@@ -84,93 +109,96 @@ def _add_at(buf: np.ndarray, clip: np.ndarray, time_s: float, peak_dbfs: float, 
         buf[dst_start:end] += clip[src_start:src_start + count] * gain
 
 
-def synth_carabiner_stow(n_samples: int, contact_frame: int = 16, sr: int = RATE) -> np.ndarray:
-    """Two-stage carabiner clip-in: collar deflects gate -> gate snaps shut -> collar seats."""
+def synth_carabiner_stow(n_samples: int, contact_frame: int = 18, sr: int = RATE) -> np.ndarray:
+    """Two-stage EVA carabiner clip-in: collar deflects gate -> damped latch -> collar seats."""
     rng = np.random.default_rng(20261209)
     layer = np.zeros(n_samples, dtype=np.float64)
-    t_contact = contact_frame / 30.0  # 0.5333 s
+    t_contact = contact_frame / 30.0  # 0.6000 s @ F18
 
-    # 1. Collar rim pushing spring gate open (-24 ms before latch)
+    # 1. Collar rim deflecting spring gate (-22 ms before latch): delicate matte contact
     deflect = _modal_ping(
-        rng, sr, 0.045,
-        modes=[(2850.0, 0.55, 0.008), (4420.0, 0.40, 0.006), (1720.0, 0.30, 0.010)],
-        noise_amp=0.65, noise_decay=0.0045,
+        rng, sr, 0.030,
+        modes=[(1480.0, 0.50, 0.0040), (2420.0, 0.45, 0.0030), (3540.0, 0.25, 0.0020)],
+        noise_amp=0.95, noise_decay=0.0028, lp_hz=3800.0, hp_hz=450.0, pre_attack_ms=1.0,
     )
-    _add_at(layer, deflect, t_contact - 0.024, -22.5, sr)
+    _add_at(layer, deflect, t_contact - 0.022, -29.0, sr)
 
-    # 2. Primary spring-loaded carabiner gate snap-shut (at exact F16)
+    # 2. Primary EVA carabiner gate closing into nose (at exact F18): tight damped anodized click
     snap = _modal_ping(
-        rng, sr, 0.075,
-        modes=[
-            (2380.0, 0.85, 0.014),
-            (3740.0, 0.75, 0.011),
-            (5180.0, 0.50, 0.008),
-            (1340.0, 0.35, 0.018),
-        ],
-        noise_amp=0.95, noise_decay=0.0038,
-    )
-    _add_at(layer, snap, t_contact - 0.001, -15.2, sr)
-
-    # 3. Micro gate bounce settle (+7 ms)
-    bounce = _modal_ping(
         rng, sr, 0.040,
-        modes=[(3920.0, 0.65, 0.007), (5460.0, 0.45, 0.005), (2410.0, 0.40, 0.009)],
-        noise_amp=0.50, noise_decay=0.0028,
+        modes=[
+            (890.0, 0.42, 0.0062),
+            (1680.0, 0.65, 0.0045),
+            (2140.0, 0.60, 0.0042),
+            (2960.0, 0.45, 0.0034),
+            (3980.0, 0.22, 0.0022),
+        ],
+        noise_amp=1.05, noise_decay=0.0026, lp_hz=4100.0, hp_hz=380.0, pre_attack_ms=0.90,
     )
-    _add_at(layer, bounce, t_contact + 0.007, -23.0, sr)
+    _add_at(layer, snap, t_contact - 0.001, -21.8, sr)
 
-    # 4. Helmet collar settling weight onto D-ring (+44 ms, low damped clink)
-    seat = _modal_ping(
-        rng, sr, 0.065,
-        modes=[(1480.0, 0.70, 0.016), (2690.0, 0.45, 0.011), (980.0, 0.35, 0.020)],
-        noise_amp=0.40, noise_decay=0.0055,
+    # 3. Micro gate bounce settle (+8 ms)
+    bounce = _modal_ping(
+        rng, sr, 0.024,
+        modes=[(2320.0, 0.50, 0.0032), (3480.0, 0.30, 0.0020)],
+        noise_amp=0.75, noise_decay=0.0020, lp_hz=3700.0, hp_hz=500.0, pre_attack_ms=0.95,
     )
-    _add_at(layer, seat, t_contact + 0.044, -26.5, sr)
+    _add_at(layer, bounce, t_contact + 0.008, -30.0, sr)
+
+    # 4. Helmet collar settling weight onto D-ring (+42 ms, muted low clink)
+    seat = _modal_ping(
+        rng, sr, 0.040,
+        modes=[(740.0, 0.58, 0.0075), (1410.0, 0.50, 0.0052), (2240.0, 0.22, 0.0032)],
+        noise_amp=0.60, noise_decay=0.0040, lp_hz=2900.0, hp_hz=260.0, pre_attack_ms=1.3,
+    )
+    _add_at(layer, seat, t_contact + 0.042, -30.5, sr)
     return layer
 
 
-def synth_carabiner_unstow(n_samples: int, contact_frame: int = 23, grab_frame: int = 11, sr: int = RATE) -> np.ndarray:
-    """Two-phase pull-unclip foley: soft grab-load clink at F11 -> crisp side-waist unclip at F23."""
+def synth_carabiner_unstow(n_samples: int, contact_frame: int = 21, grab_frame: int = 11, sr: int = RATE) -> np.ndarray:
+    """Two-phase pull-unclip foley: subtle grab-load tick at F11 -> restrained unclip at F21."""
     rng = np.random.default_rng(20261210)
     layer = np.zeros(n_samples, dtype=np.float64)
-    t_grab = grab_frame / 30.0      # 0.3667 s
-    t_contact = contact_frame / 30.0  # 0.7667 s
+    t_grab = grab_frame / 30.0        # 0.3667 s @ F11
+    t_contact = contact_frame / 30.0  # 0.7000 s @ F21
 
     # 0. Subtle collar/D-ring shift tick when hand grips stowed helmet at F11
     grab_tick = _modal_ping(
-        rng, sr, 0.045,
-        modes=[(1620.0, 0.65, 0.011), (2840.0, 0.40, 0.008), (1050.0, 0.35, 0.014)],
-        noise_amp=0.45, noise_decay=0.0050,
+        rng, sr, 0.030,
+        modes=[(840.0, 0.48, 0.0058), (1510.0, 0.52, 0.0042), (2420.0, 0.24, 0.0026)],
+        noise_amp=0.70, noise_decay=0.0035, lp_hz=3100.0, hp_hz=320.0, pre_attack_ms=1.2,
     )
-    _add_at(layer, grab_tick, t_grab + 0.004, -25.5, sr)
+    _add_at(layer, grab_tick, t_grab + 0.004, -31.5, sr)
 
-    # 1. Thumb pressing carabiner gate open (-18 ms before F23 unclip)
+    # 1. Thumb pressing carabiner gate open (-18 ms before F21 unclip)
     press = _modal_ping(
-        rng, sr, 0.045,
-        modes=[(3120.0, 0.65, 0.009), (4780.0, 0.50, 0.006), (1890.0, 0.35, 0.011)],
-        noise_amp=0.75, noise_decay=0.0040,
+        rng, sr, 0.028,
+        modes=[(1640.0, 0.55, 0.0040), (2660.0, 0.42, 0.0028), (3720.0, 0.20, 0.0019)],
+        noise_amp=0.90, noise_decay=0.0028, lp_hz=3800.0, hp_hz=420.0, pre_attack_ms=1.0,
     )
-    _add_at(layer, press, t_contact - 0.018, -20.5, sr)
+    _add_at(layer, press, t_contact - 0.018, -28.0, sr)
 
-    # 2. Collar clearing hook rim (at exact F23)
+    # 2. Collar clearing hook rim (at exact F21)
     clear = _modal_ping(
-        rng, sr, 0.055,
-        modes=[(1960.0, 0.60, 0.012), (3310.0, 0.50, 0.009), (4950.0, 0.35, 0.006)],
-        noise_amp=0.80, noise_decay=0.0050,
+        rng, sr, 0.034,
+        modes=[(1080.0, 0.50, 0.0050), (1920.0, 0.62, 0.0042), (2980.0, 0.30, 0.0026)],
+        noise_amp=0.95, noise_decay=0.0034, lp_hz=3700.0, hp_hz=340.0, pre_attack_ms=1.0,
     )
-    _add_at(layer, clear, t_contact - 0.001, -18.5, sr)
+    _add_at(layer, clear, t_contact - 0.001, -25.8, sr)
 
-    # 3. Empty carabiner spring gate snapping shut (+26 ms, crisp brighter tick)
+    # 3. Empty carabiner spring gate closing softly (+25 ms, restrained damped click)
     rebound = _modal_ping(
-        rng, sr, 0.065,
+        rng, sr, 0.036,
         modes=[
-            (2680.0, 0.80, 0.013),
-            (4160.0, 0.75, 0.010),
-            (5620.0, 0.50, 0.007),
+            (1140.0, 0.35, 0.0050),
+            (1960.0, 0.65, 0.0045),
+            (2540.0, 0.55, 0.0038),
+            (3420.0, 0.35, 0.0028),
+            (4260.0, 0.16, 0.0020),
         ],
-        noise_amp=0.85, noise_decay=0.0032,
+        noise_amp=0.95, noise_decay=0.0024, lp_hz=4100.0, hp_hz=400.0, pre_attack_ms=0.90,
     )
-    _add_at(layer, rebound, t_contact + 0.026, -16.8, sr)
+    _add_at(layer, rebound, t_contact + 0.025, -24.5, sr)
     return layer
 
 
