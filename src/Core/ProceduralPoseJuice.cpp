@@ -588,45 +588,45 @@ namespace SuitProtocol::Juice
         const float b3 = std::sin(t * 2.33F + 2.41F);
         const float breath = 0.62F * b1 + 0.26F * b2 + 0.12F * b3;
 
-        // 2. Occasional micro-regrip weight shift every ~7-9 seconds (smooth warped cycle, non-repeating).
-        const float warpedCycle = t / 8.0F + 0.085F * std::sin(t * 0.29F + 0.70F);
+        // 2. Occasional micro-regrip weight shift every ~6.5-8.5 seconds (smooth warped cycle, non-repeating).
+        const float warpedCycle = t / 7.2F + 0.085F * std::sin(t * 0.29F + 0.70F);
         const float frac = warpedCycle - std::floor(warpedCycle);
         float regripPulse = 0.0F;
-        if (frac > 0.42F && frac < 0.56F) {
-            const float p = (frac - 0.42F) / 0.14F;
+        if (frac > 0.41F && frac < 0.57F) {
+            const float p = (frac - 0.41F) / 0.16F;
             const float s = std::sin(kPiF * p);
             regripPulse = s * s;
         }
         const float regripScale = 0.75F + 0.50F * m;
 
-        // 3. Locomotion-coupled vertical bob & gentle fore-aft carry inertia.
-        const float speedW = SmoothF((speed - 0.15F) / 3.4F);
-        const float locoBobZ = -0.0068F * speedW * std::sin(2.0F * phase);
-        const float locoSwayY = 0.0036F * speedW * std::cos(phase);
-        const float locoPitchDeg = -1.15F * speedW * std::cos(2.0F * phase);
+        // 3. Locomotion-coupled vertical bob & fore-aft carry inertia.
+        const float speedW = SmoothF((speed - 0.15F) / 3.2F);
+        const float locoBobZ = -0.0180F * speedW * std::sin(2.0F * phase);
+        const float locoSwayY = 0.0110F * speedW * std::cos(phase);
+        const float locoPitchDeg = -3.50F * speedW * std::cos(2.0F * phase);
 
         // 4. Turn-rate rotational & lateral inertia lag (opposes turn direction, clamped to prevent clipping).
-        const float turnYawLagDeg = std::clamp(-yawRate * 1.15F, -3.5F, 3.5F);
-        const float turnBankRollDeg = std::clamp(yawRate * 0.65F, -2.0F, 2.0F);
-        const float turnLatShiftX = std::clamp(yawRate * 0.0020F, -0.006F, 0.006F);
+        const float turnYawLagDeg = std::clamp(-yawRate * 2.50F, -7.5F, 7.5F);
+        const float turnBankRollDeg = std::clamp(yawRate * 1.50F, -4.5F, 4.5F);
+        const float turnLatShiftX = std::clamp(yawRate * 0.0045F, -0.014F, 0.014F);
 
         // 5. Mass-proportional R_Clavicle shoulder droop + breath rise + regrip heft.
         const float baseDroopDeg = 0.50F + 3.30F * m; // 0.5 deg light -> 2.15 deg std -> 3.8 deg heavy
-        out.clavicleDroopDeg = std::clamp(baseDroopDeg - 0.35F * breath - 0.45F * regripPulse * regripScale, -1.5F, 4.8F);
+        out.clavicleDroopDeg = std::clamp(baseDroopDeg - 0.85F * breath - 1.40F * regripPulse * regripScale, -1.5F, 4.8F);
 
         // Compose & hard-clamp wrist actor-space shift (m) and rotation (deg).
-        const float shiftX = turnLatShiftX + 0.0012F * b2;
-        const float shiftY = locoSwayY + 0.0010F * b3 - 0.0018F * regripPulse * regripScale;
-        const float shiftZ = 0.0028F * breath + 0.0052F * regripScale * regripPulse + locoBobZ;
+        const float shiftX = turnLatShiftX + 0.0025F * b2;
+        const float shiftY = locoSwayY + 0.0024F * b3 - 0.0045F * regripPulse * regripScale;
+        const float shiftZ = 0.0075F * breath + 0.0150F * regripScale * regripPulse + locoBobZ;
 
         out.wristShiftActor = {
-            std::clamp(shiftX, -0.008F, 0.008F),
-            std::clamp(shiftY, -0.008F, 0.008F),
-            std::clamp(shiftZ, -0.012F, 0.012F),
+            std::clamp(shiftX, -0.020F, 0.020F),
+            std::clamp(shiftY, -0.018F, 0.018F),
+            std::clamp(shiftZ, -0.026F, 0.026F),
         };
-        out.wristPitchDeg = std::clamp(0.45F * b1 + locoPitchDeg + 0.85F * regripScale * regripPulse, -4.5F, 4.5F);
-        out.wristRollDeg = std::clamp(0.40F * b2 + turnBankRollDeg + 1.35F * regripScale * regripPulse, -4.5F, 4.5F);
-        out.wristYawDeg = std::clamp(turnYawLagDeg + 0.25F * b3, -4.5F, 4.5F);
+        out.wristPitchDeg = std::clamp(1.80F * b1 + locoPitchDeg + 3.40F * regripScale * regripPulse, -9.0F, 9.0F);
+        out.wristRollDeg = std::clamp(1.40F * b2 + turnBankRollDeg + 4.20F * regripScale * regripPulse, -9.0F, 9.0F);
+        out.wristYawDeg = std::clamp(turnYawLagDeg + 0.70F * b3, -9.0F, 9.0F);
         return out;
     }
 

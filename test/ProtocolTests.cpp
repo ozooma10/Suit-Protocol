@@ -6895,8 +6895,8 @@ namespace
         CHECK(std::isfinite(afterTeleport.horizontalSpeedMps) && afterTeleport.horizontalSpeedMps < 3.5F);
         CHECK(afterTeleport.yawRateRadPerSec == 0.0F);
 
-        // 2. Living hold idle: bounded amplitudes, frame-to-frame smoothness, and ~7-9 s micro-regrip cadence.
-        const auto lightMass = ComputeHelmetMassProfile(1.5F);
+        // 2. Living hold idle: bounded amplitudes, frame-to-frame smoothness, and ~6.5-8.5 s micro-regrip cadence.
+        const auto lightMass = ComputeHelmetMassProfile(1.8F);
         const auto heavyMass = ComputeHelmetMassProfile(7.0F);
 
         HoldIdlePoseDelta prevIdle{};
@@ -6911,19 +6911,19 @@ namespace
             const ActorKinematicsSnapshot idleKin{ 0.0F, 0.0F, t, 0.0F, true };
             const auto d = EvaluateHoldIdle(idleKin, heavyMass);
             CHECK(std::isfinite(d.clavicleDroopDeg) && d.clavicleDroopDeg >= -1.5F && d.clavicleDroopDeg <= 4.8F);
-            CHECK(std::abs(d.wristShiftActor[0]) <= 0.008F + 1e-6F);
-            CHECK(std::abs(d.wristShiftActor[1]) <= 0.008F + 1e-6F);
-            CHECK(std::abs(d.wristShiftActor[2]) <= 0.012F + 1e-6F);
-            CHECK(std::abs(d.wristPitchDeg) <= 4.5F + 1e-5F);
-            CHECK(std::abs(d.wristRollDeg) <= 4.5F + 1e-5F);
-            CHECK(std::abs(d.wristYawDeg) <= 4.5F + 1e-5F);
+            CHECK(std::abs(d.wristShiftActor[0]) <= 0.020F + 1e-6F);
+            CHECK(std::abs(d.wristShiftActor[1]) <= 0.018F + 1e-6F);
+            CHECK(std::abs(d.wristShiftActor[2]) <= 0.026F + 1e-6F);
+            CHECK(std::abs(d.wristPitchDeg) <= 9.0F + 1e-5F);
+            CHECK(std::abs(d.wristRollDeg) <= 9.0F + 1e-5F);
+            CHECK(std::abs(d.wristYawDeg) <= 9.0F + 1e-5F);
             if (hasPrev) {
                 // Smoothness: small per-frame deltas across breath and regrip transitions.
-                CHECK(std::abs(d.wristShiftActor[2] - prevIdle.wristShiftActor[2]) < 0.0015F);
-                CHECK(std::abs(d.wristRollDeg - prevIdle.wristRollDeg) < 0.25F);
-                CHECK(std::abs(d.clavicleDroopDeg - prevIdle.clavicleDroopDeg) < 0.15F);
+                CHECK(std::abs(d.wristShiftActor[2] - prevIdle.wristShiftActor[2]) < 0.0025F);
+                CHECK(std::abs(d.wristRollDeg - prevIdle.wristRollDeg) < 0.45F);
+                CHECK(std::abs(d.clavicleDroopDeg - prevIdle.clavicleDroopDeg) < 0.25F);
             }
-            if (d.wristRollDeg > 1.1F) {
+            if (d.wristRollDeg > 3.0F) {
                 if (!inRegrip || d.wristShiftActor[2] > peakZ) {
                     peakZ = d.wristShiftActor[2];
                     peakT = t;
@@ -6937,25 +6937,25 @@ namespace
             prevIdle = d;
             hasPrev = true;
         }
-        // Over 35 s we expect 3-5 regrip weight shifts spaced roughly 6.8-9.5 s apart (non-repeating).
-        CHECK(regripPeakTimes.size() >= 3 && regripPeakTimes.size() <= 5);
+        // Over 35 s we expect 4-6 regrip weight shifts spaced roughly 5.8-8.8 s apart (non-repeating).
+        CHECK(regripPeakTimes.size() >= 4 && regripPeakTimes.size() <= 6);
         for (std::size_t i = 1; i < regripPeakTimes.size(); ++i) {
             const float gap = regripPeakTimes[i] - regripPeakTimes[i - 1];
-            CHECK(gap >= 6.5F && gap <= 9.8F);
+            CHECK(gap >= 5.8F && gap <= 8.8F);
         }
 
         // Mass shoulder droop & locomotion/turn-rate coupling direction and bounds.
         const ActorKinematicsSnapshot stillKin{ 0.0F, 0.0F, 1.0F, 0.0F, true };
         const auto idleLight = EvaluateHoldIdle(stillKin, lightMass);
         const auto idleHeavy = EvaluateHoldIdle(stillKin, heavyMass);
-        CHECK(idleHeavy.clavicleDroopDeg > idleLight.clavicleDroopDeg + 1.5F);
+        CHECK(idleHeavy.clavicleDroopDeg > idleLight.clavicleDroopDeg + 2.5F);
 
         const ActorKinematicsSnapshot turnLeft{ 3.5F, +3.0F, 1.0F, 0.785F, true };
         const ActorKinematicsSnapshot turnRight{ 3.5F, -3.0F, 1.0F, 0.785F, true };
         const auto dLeft = EvaluateHoldIdle(turnLeft, heavyMass);
         const auto dRight = EvaluateHoldIdle(turnRight, heavyMass);
-        CHECK(dLeft.wristYawDeg < -1.5F && dRight.wristYawDeg > 1.5F);
-        CHECK(std::abs(dLeft.wristShiftActor[2]) <= 0.012F + 1e-6F);
+        CHECK(dLeft.wristYawDeg < -4.0F && dRight.wristYawDeg > 4.0F);
+        CHECK(std::abs(dLeft.wristShiftActor[2]) <= 0.026F + 1e-6F);
 
         // ApplyWristActorRotation keeps matrices orthonormal under live arm chain.
         std::array<float, 16> id{ 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 };
@@ -7124,13 +7124,13 @@ namespace
         const CarryDwellContext npcCtx{ .active = true, .breathable = true, .scannerOpen = false, .moveSpeedMps = 1.0F, .approachingNpc = true };
         const CarryDwellContext unsafeCtx{ .active = true, .breathable = false, .scannerOpen = false, .moveSpeedMps = 1.0F, .approachingNpc = true };
 
-        CHECK(dwell.TargetSeconds(idleCtx) >= 1.8 && dwell.TargetSeconds(idleCtx) <= 2.5);
-        CHECK(dwell.TargetSeconds(runCtx) >= 1.8 && dwell.TargetSeconds(runCtx) <= 2.5);
-        CHECK(dwell.TargetSeconds(scanCtx) >= 1.8 && dwell.TargetSeconds(scanCtx) <= 2.5);
-        CHECK(dwell.TargetSeconds(walkCtx) >= 5.5 && dwell.TargetSeconds(walkCtx) <= 7.0);
-        CHECK(dwell.TargetSeconds(npcCtx) >= 5.5 && dwell.TargetSeconds(npcCtx) <= 7.0);
+        CHECK(dwell.TargetSeconds(idleCtx) >= 1.5 && dwell.TargetSeconds(idleCtx) <= 2.2);
+        CHECK(dwell.TargetSeconds(runCtx) >= 1.0 && dwell.TargetSeconds(runCtx) <= 1.8);
+        CHECK(dwell.TargetSeconds(scanCtx) >= 0.8 && dwell.TargetSeconds(scanCtx) <= 1.5);
+        CHECK(dwell.TargetSeconds(walkCtx) >= 5.0 && dwell.TargetSeconds(walkCtx) <= 6.5);
+        CHECK(dwell.TargetSeconds(npcCtx) >= 6.5 && dwell.TargetSeconds(npcCtx) <= 8.0);
         CHECK(dwell.TargetSeconds(npcCtx) > dwell.TargetSeconds(walkCtx));
-        CHECK(dwell.TargetSeconds(unsafeCtx) <= 2.0);
+        CHECK(dwell.TargetSeconds(unsafeCtx) <= 1.5);
 
         // NPC forward-cone check (Starfield heading 0 => forward = +Y).
         CHECK(IsNpcAheadInApproachCone({ 0.0F, 0.0F, 0.0F }, 0.0F, { 0.0F, 4.5F, 0.0F }));
@@ -7157,30 +7157,30 @@ namespace
             Context dlgCtx{ .playerStable = false, .dialogue = true, .dtSeconds = 0.2, .carryDwell = npcCtx };
             for (int i = 0; i < 40; ++i) protocol.Tick(dlgCtx);
             CHECK(runtime.unsealHoldAdvances.empty());
-            // Leave dialogue and advance remaining ~1.8s -> restores auto-advance and advances to stow!
-            for (int i = 0; i < 12; ++i) protocol.Tick(ctx);
+            // Leave dialogue and advance remaining ~2.5s -> restores auto-advance and advances to stow!
+            for (int i = 0; i < 15; ++i) protocol.Tick(ctx);
             CHECK(runtime.autoAdvanceEnabled);
             CHECK(runtime.unsealHoldAdvances.size() == 1 && runtime.unsealHoldAdvances.front() == handle);
         }
 
-        // 3. Protocol integration: standing idle or opening scanner stows promptly (~1.8-2.3s) without extending.
+        // 3. Protocol integration: standing idle or opening scanner stows promptly (~1.0-1.8s) without extending.
         {
             auto [runtime, protocol] = Rig{ TargetState::Sealed };
             const auto handle = StartHeldRemoval(protocol);
             Context ctx{ .dtSeconds = 0.2, .carryDwell = idleCtx };
-            for (int i = 0; i < 10; ++i) protocol.Tick(ctx); // 2.0 s
+            for (int i = 0; i < 8; ++i) protocol.Tick(ctx); // 1.6 s
             CHECK(runtime.autoAdvanceEnabled);
             CHECK(runtime.unsealHoldAdvances.empty());
-            for (int i = 0; i < 3; ++i) protocol.Tick(ctx); // 2.6 s >= 2.3 s
+            for (int i = 0; i < 2; ++i) protocol.Tick(ctx); // 2.0 s >= 1.8 s
             CHECK(runtime.unsealHoldAdvances.size() == 1 && runtime.unsealHoldAdvances.front() == handle);
         }
         {
             auto [runtime, protocol] = Rig{ TargetState::Sealed };
             const auto handle = StartHeldRemoval(protocol);
             Context ctx{ .dtSeconds = 0.2, .carryDwell = scanCtx };
-            for (int i = 0; i < 8; ++i) protocol.Tick(ctx); // 1.6 s
+            for (int i = 0; i < 4; ++i) protocol.Tick(ctx); // 0.8 s
             CHECK(runtime.unsealHoldAdvances.empty());
-            protocol.Tick(ctx); // 1.8 s
+            protocol.Tick(ctx); // 1.0 s
             CHECK(runtime.unsealHoldAdvances.size() == 1 && runtime.unsealHoldAdvances.front() == handle);
         }
 

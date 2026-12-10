@@ -49,15 +49,15 @@ namespace SuitProtocol
 
     struct SmartCarryDwellConfig
     {
-        double promptStowScannerSeconds{ 1.8 };
-        double promptStowRunningSeconds{ 1.9 };
-        double promptStowIdleSeconds{ 2.3 };
+        double promptStowScannerSeconds{ 1.0 };
+        double promptStowRunningSeconds{ 1.3 };
+        double promptStowIdleSeconds{ 1.8 };
         double extendedWalkSeconds{ 5.5 };
-        double extendedNpcApproachSeconds{ 6.8 };
+        double extendedNpcApproachSeconds{ 7.5 };
         float walkMinSpeedMps{ 0.4F };
         float walkMaxSpeedMps{ 2.5F };
         // Targets above this duration require suppressing OSF's 1-loop auto-advance on helmet_hold.af.
-        double extendThresholdSeconds{ 2.5 };
+        double extendThresholdSeconds{ 2.4 };
     };
 
     enum class CarryDwellAction : std::uint8_t

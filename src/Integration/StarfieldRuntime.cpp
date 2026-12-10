@@ -1776,7 +1776,7 @@ namespace SuitProtocol
         }
         if (!engine->SetSceneAutoAdvance(handle, enabled)) return false;
         m_autoAdvanceSuppressed = !enabled;
-        REX::DEBUG("[CarryDwell {:08X}] scene={:#010x} autoAdvance={}", ActorFormID(), handle, enabled);
+        REX::INFO("[CarryDwell {:08X}] scene={:#010x} autoAdvance={}", ActorFormID(), handle, enabled);
         return true;
     }
 
@@ -1805,7 +1805,7 @@ namespace SuitProtocol
         opts.blendIn = 0.14F;
         if (!engine->ReplaceNode(handle, targetNode.c_str(), nullptr, 0, &opts)) return false;
         m_pendingRedirectNode = targetNode;
-        REX::DEBUG("[CarryDwell {:08X}] stowing scene {:#010x} -> '{}' (blend=0.14s)", ActorFormID(), handle, targetNode);
+        REX::INFO("[CarryDwell {:08X}] stowing scene {:#010x} -> '{}' (blend=0.14s)", ActorFormID(), handle, targetNode);
         return true;
     }
 
