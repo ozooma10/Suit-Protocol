@@ -22,7 +22,6 @@ $distFiles = @(
     'SFSE\Plugins\SuitProtocol\grip-library.json'
     'SFSE\Plugins\SuitProtocol\HelmetFits\60-vanilla-reviewed.json'
     'OSF\SuitProtocol\suitprotocol.osf.json'
-    'OSF\SuitProtocol\CREDITS.txt'
     'OSF\SuitProtocol\Animations\helmet_1p_equip.af'
     'OSF\SuitProtocol\Animations\helmet_1p_remove.af'
     'OSF\SuitProtocol\Animations\helmet_head_to_held.af'
