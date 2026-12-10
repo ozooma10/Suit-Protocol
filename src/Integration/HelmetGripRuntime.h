@@ -20,8 +20,6 @@ namespace SuitProtocol::Grip
     // Game-thread only: lock-free publication of filtered per-actor locomotion kinematics
     // consumed by animation worker callbacks (zero locks, zero heap allocations per frame).
     void UpdateActorKinematics(unsigned actor, const Juice::ActorKinematicsSnapshot& snapshot) noexcept;
-    // Derive mass scaling profile from RE::TESObjectARMO weight with HelmetProfile volume fallback.
-    Juice::HelmetMassProfile ResolveHelmetMassProfile(RE::TESObjectARMO* armor, const HelmetModelFit* fit);
     // Game-thread only. Returns a value so reloads cannot invalidate runtime caches.
     std::optional<CarriedAlignment> CarriedFit(RE::Actor* actor, RE::TESObjectARMO* armor);
     // Solve a rigid ground-to-worn model correction directly from live VFS NIF/.mesh

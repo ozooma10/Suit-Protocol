@@ -707,13 +707,6 @@ namespace SuitProtocol
         m_pendingFirstPersonFadeOut = false;
     }
 
-    float StarfieldRuntime::ResolveHelmetTempoMultiplier() const
-    {
-        auto* helmet = ResolveStandaloneHelmet();
-        if (!helmet) return 1.0F;
-        return Grip::ResolveHelmetMassProfile(helmet, ResolveEquippedModelFit()).tempoMultiplier;
-    }
-
     void StarfieldRuntime::TickProceduralKinematics(double nowSeconds, bool frozen)
     {
         auto* actor = GetActor();
@@ -1000,12 +993,10 @@ namespace SuitProtocol
         auto* helmet = ResolveStandaloneHelmet();
         Grip::Select(actor, helmet, !equip, fit, ResolveBeltTetherReachDelta());
 
-        const float tempo = helmet ? Grip::ResolveHelmetMassProfile(helmet, fit).tempoMultiplier : 1.0F;
-
         if (!m_actor && !request.fromHelmetHold && EquippedHelmetCarriable() && CanStartFirstPerson(actor)) {
             m_activeEquipStyle = HelmetEquip::Lin;
             return StartActorScene(equip ? HelmetScenes::Equip1P : HelmetScenes::Remove1P,
-                kFirstPersonBlendInSeconds, true, tempo);
+                kFirstPersonBlendInSeconds, true);
         }
         if (equip) {
             const auto actorID = ActorFormID();
@@ -1013,7 +1004,7 @@ namespace SuitProtocol
             const auto choice = m_variation.ChooseEquip(actorID, now);
             m_activeEquipStyle = choice;
             const auto* scene = HelmetScenes::Equip(choice, request.fromHelmetHold, UseBeltClipRoutes());
-            const auto handle = StartActorScene(scene, 0.25F, false, tempo);
+            const auto handle = StartActorScene(scene, 0.25F, false);
             if (handle) {
                 try {
                     m_variation.CommitEquip(actorID, choice, now);
@@ -1025,7 +1016,7 @@ namespace SuitProtocol
             return handle;
         }
         return StartActorScene(HelmetScenes::Remove(request.kind == RequestKind::Manual, UseBeltClipRoutes()),
-            0.25F, false, tempo);
+            0.25F, false);
     }
 
     std::int32_t StarfieldRuntime::StartHelmetHold()
@@ -1037,8 +1028,7 @@ namespace SuitProtocol
         }
         const auto* fit = ResolveEquippedModelFit();
         Grip::Select(GetActor(), helmet, false, fit, ResolveBeltTetherReachDelta());
-        const float massTempo = Grip::ResolveHelmetMassProfile(helmet, fit).tempoMultiplier;
-        return StartActorScene(HelmetScenes::HoldRoute(UseBeltClipRoutes()), 0.25F, false, massTempo);
+        return StartActorScene(HelmetScenes::HoldRoute(UseBeltClipRoutes()), 0.25F, false);
     }
 
     bool StarfieldRuntime::AdvanceHelmetHold(std::int32_t handle)
@@ -1048,7 +1038,6 @@ namespace SuitProtocol
             m_osf->GetSceneForActor(actor) != handle) {
             return false;
         }
-        const float massTempo = ResolveHelmetTempoMultiplier();
         // Use a crisp 0.14 s blend-in from stationary waist hold into F00-matched held_to_stow
         // so the stow arm starts immediately instead of double-easing over OSF's 0.40 s default.
         if (const auto* engine = EngineAPI(); engine && engine->ReplaceNode) {
@@ -1060,17 +1049,12 @@ namespace SuitProtocol
             if (engine->ReplaceNode(handle, stowNode, nullptr, 0, &opts)) {
                 m_pendingRedirectNode = stowNode;
                 m_pendingRedirectCommit = {};
-                if (engine->SetSceneSpeed) (void)engine->SetSceneSpeed(handle, massTempo);
-                REX::INFO("[Runtime] helmet carry stowing scene {:#010x} -> '{}' (blend=0.14s speed={:.3f})",
-                    handle, stowNode, massTempo);
+                REX::INFO("[Runtime] helmet carry stowing scene {:#010x} -> '{}' (blend=0.14s)", handle, stowNode);
                 return true;
             }
         }
         if (m_osf->Navigate(handle, "stow")) {
-            if (const auto* engine = EngineAPI(); engine && engine->SetSceneSpeed) {
-                (void)engine->SetSceneSpeed(handle, massTempo);
-            }
-            REX::INFO("[Runtime] helmet carry stowing scene {:#010x} (speed={:.3f})", handle, massTempo);
+            REX::INFO("[Runtime] helmet carry stowing scene {:#010x}", handle);
             return true;
         }
         return false;
@@ -1162,9 +1146,6 @@ namespace SuitProtocol
 
         m_pendingRedirectNode = motion.targetNode;
         EndTetherStrapTracking();
-        const auto* fit = ResolveEquippedModelFit();
-        const float massTempo = Grip::ResolveHelmetMassProfile(helmet, fit).tempoMultiplier;
-        const float scaledSpeed = Juice::ComposeMassScaledSpeed(motion.speed, massTempo);
         // Defer Grip::Select and SetSceneSpeed until kNodeTransition commits the replacement
         // so the outgoing clip never twitches during OSF's ~2-frame async preparation window.
         m_pendingRedirectCommit = {
@@ -1172,7 +1153,7 @@ namespace SuitProtocol
             .targetNode = motion.targetNode,
             .removeGrip = !IsSealed(plan.request.target),
             .applySpeed = true,
-            .scaledSpeed = scaledSpeed,
+            .scaledSpeed = motion.speed,
             .active = true
         };
         if (motion.commitVariationChoice) {
@@ -1204,7 +1185,7 @@ namespace SuitProtocol
         }
         REX::INFO("[Runtime] redirected scene {:#010x} ({} @{:.1f}f -> '{}' @{:.1f}f blend={:.2f}s speed={:.2f}x gap~{:.0f}mm{})",
             handle, m_activeNodeId, currentFrame, motion.targetNode, motion.targetFrame,
-            motion.blendInSec, scaledSpeed, motion.estimatedGapMm, firstPerson ? " 1P" : "");
+            motion.blendInSec, motion.speed, motion.estimatedGapMm, firstPerson ? " 1P" : "");
         return true;
     }
 

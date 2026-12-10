@@ -211,7 +211,6 @@ namespace SuitProtocol
 
         OSF::API::IOSFSceneAPI* SceneAPI(); // Null until OSF Animation is ready.
         const OSF::API::OSFEngineAPI* EngineAPI() const;
-        float ResolveHelmetTempoMultiplier() const;
         std::int32_t StartActorScene(const char* scene, float blendIn = 0.25F, bool firstPerson = false, float speed = 1.0F);
         void ApplySceneHelmetAppearance(RE::Actor* actor, std::int32_t sceneHandle, bool restoreIdentity = false);
         RE::NiPointer<RE::NiAVObject> FirstPersonRoot() const;

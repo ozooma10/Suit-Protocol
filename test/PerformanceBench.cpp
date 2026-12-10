@@ -883,10 +883,8 @@ namespace
             motion->ApplyFirstPerson((12.0F + float(i % 24)) / 30.0F, true, slots.data(), kFirstPersonBones);
         });
 
-        const auto refProfile = MakeReferenceHelmetProfile();
         const WaistHoldPose waistPose{ .pitchRad = 0.14F, .pivot = { 0.0F, 0.02F, 0.05F }, .translation = { 0.01F, -0.015F, 0.008F } };
         const std::array<float, 3> reachDelta{ 0.022F, 0.015F, -0.008F };
-        const auto massProf = Juice::ComputeHelmetMassProfile(4.2F, &refProfile);
 
         bench.Measure("pose_waist_hold_carrier", "pose", "per_frame_worker",
             "ApplyWaistHoldCarrierPose shell matrix pitch+translate", 4096, [&](unsigned i) {
@@ -918,55 +916,25 @@ namespace
                     .horizontalSpeedMps = 1.6F, .yawRateRadPerSec = 0.85F,
                     .monotonicSeconds = float(i) / 60.0F, .stridePhaseRad = float(i) * 0.14F, .valid = true
                 };
-                const auto d = Juice::EvaluateHoldIdle(kin, massProf);
+                const auto d = Juice::EvaluateHoldIdle(kin);
                 return d.clavicleDroopDeg + d.wristShiftActor[2] + d.wristYawDeg;
             });
 
-        bench.Measure("pose_upper_body_mass_balance", "pose", "per_frame_worker",
-            "EvaluateUpperBodyMassBalance + ApplySpineClavicleBalance", 4096, [&](unsigned i) {
-                auto spine1 = SuitProtocol::Grip::Test::IdentityAt(0.0F, 0.0F, 0.12F);
-                auto rClav = SuitProtocol::Grip::Test::IdentityAt(0.15F, 0.0F, 0.0F);
-                const float f = 66.0F + float(i % 60);
-                const auto bal = Juice::EvaluateUpperBodyMassBalance(
-                    Juice::SmoothWindowEnvelope(f, 66.0F, 84.0F, 134.0F, 141.0F),
-                    Juice::SmoothWindowEnvelope(f, 86.0F, 114.0F, 141.0F, 142.0F),
-                    Juice::SmoothWindowEnvelope(f, 84.0F, 95.0F, 100.0F, 122.0F),
-                    massProf, false);
-                Juice::ApplySpineClavicleBalance(spine1.data(), rClav.data(),
-                    bal.spineLeanLeftDeg, bal.spineLeanBackDeg, bal.clavicleDroopDeg);
-                return spine1[0] + rClav[5];
-            });
-
-        bench.Measure("pose_head_neck_additives", "pose", "per_frame_worker",
-            "ChinTuck + HipGlance + ComfortNod + ApplyHeadNeckAdditive", 4096, [&](unsigned i) {
+        bench.Measure("pose_hip_glance", "pose", "per_frame_worker",
+            "EvaluateHipGlance + ApplyHeadNeckAdditive", 4096, [&](unsigned i) {
                 auto neck = SuitProtocol::Grip::Test::IdentityAt(0.0F, 0.0F, 0.10F);
                 auto head = SuitProtocol::Grip::Test::IdentityAt(0.0F, 0.0F, 0.09F);
-                const float f = 64.0F + float(i % 24);
-                const auto delta = Juice::EvaluateBulkyChinTuck(f, 64.0F, 88.0F, 4.5F) +
-                                   Juice::EvaluateHipGlance(f - 58.0F, 3.0F, 12.0F, 21.0F) +
-                                   Juice::EvaluatePostSealComfortNod(f + 12.0F, 74.0F, massProf.massFactor);
+                const float f = 3.0F + float(i % 18);
+                const auto delta = Juice::EvaluateHipGlance(f, 3.0F, 12.0F, 21.0F);
                 Juice::ApplyHeadNeckAdditive(neck.data(), head.data(), delta);
                 return neck[0] + head[5];
             });
 
         {
-            const auto neck = SuitProtocol::Grip::Test::IdentityAt(0.0F, 0.0F, 0.10F);
-            const auto neck1 = SuitProtocol::Grip::Test::IdentityAt(0.0F, 0.0F, 0.06F);
-            const auto head = SuitProtocol::Grip::Test::IdentityAt(0.0F, 0.0F, 0.08F);
             const auto rClav = SuitProtocol::Grip::Test::IdentityAt(0.14F, 0.0F, 0.0F);
             const auto rBic = SuitProtocol::Grip::Test::IdentityAt(0.04F, 0.0F, 0.0F);
             const auto rFor = SuitProtocol::Grip::Test::IdentityAt(0.0F, 0.20F, -0.18F);
             const auto rWr = SuitProtocol::Grip::Test::IdentityAt(0.0F, 0.14F, 0.21F);
-            bench.Measure("pose_head_handoff_convergence", "pose", "per_frame_worker",
-                "ApplyLiveHeadHandoffConvergence 8-bone chain + clamp", 2048, [&](unsigned i) {
-                    auto carrier = SuitProtocol::Grip::Test::IdentityAt(-0.14F, -0.02F, 0.18F);
-                    const bool ok = Juice::ApplyLiveHeadHandoffConvergence(
-                        neck.data(), neck1.data(), head.data(),
-                        rClav.data(), rBic.data(), rFor.data(), rWr.data(), carrier.data(),
-                        0.2F + float(i & 3U) * 0.2F);
-                    return (ok ? 1.0 : 0.0) + carrier[12] + carrier[0];
-                });
-
             bench.Measure("pose_wrist_actor_rotation", "pose", "per_frame_worker",
                 "ApplyWristActorRotation chain projection into R_Wrist", 4096, [&](unsigned i) {
                     auto wr = rWr;
@@ -987,44 +955,22 @@ namespace
                 return sum;
             });
 
-        bench.Measure("pose_mass_profile_compute", "pose", "per_event",
-            "ComputeHelmetMassProfile + ComputeBulkyChinTuckMaxDeg", 8192, [&](unsigned i) {
-                const auto m = Juice::ComputeHelmetMassProfile(1.8F + float(i % 10) * 0.45F, &refProfile);
-                return m.tempoMultiplier + Juice::ComputeBulkyChinTuckMaxDeg(&refProfile);
-            });
-
         // Composite full animation worker frame kernels (exact mirror of HelmetGripRuntime callbacks!).
         {
-            constexpr std::size_t kUpperBones = kOutputBones + 5;
-            std::array<std::array<float, 16>, kUpperBones> upperBase{};
-            for (std::size_t j = 0; j < kOutputBones; ++j) upperBase[j] = base[j + 2];
-            upperBase[kOutputBones + 0] = SuitProtocol::Grip::Test::IdentityAt(0.0F, 0.0F, 0.12F); // C_Spine1
-            upperBase[kOutputBones + 1] = SuitProtocol::Grip::Test::IdentityAt(0.0F, 0.0F, 0.10F); // C_Neck
-            upperBase[kOutputBones + 2] = SuitProtocol::Grip::Test::IdentityAt(0.0F, 0.0F, 0.06F); // C_Neck1
-            upperBase[kOutputBones + 3] = SuitProtocol::Grip::Test::IdentityAt(0.0F, 0.0F, 0.08F); // C_Head
-            upperBase[kOutputBones + 4] = base[1];                                                 // R_Clavicle
-            auto upper = upperBase;
-            std::array<float*, kUpperBones> uSlots{};
-            for (std::size_t j = 0; j < kUpperBones; ++j) uSlots[j] = upper[j].data();
+            std::array<std::array<float, 16>, kOutputBones> gripBase{};
+            for (std::size_t j = 0; j < kOutputBones; ++j) gripBase[j] = base[j + 2];
+            auto gripPose = gripBase;
+            std::array<float*, kOutputBones> gSlots{};
+            for (std::size_t j = 0; j < kOutputBones; ++j) gSlots[j] = gripPose[j].data();
 
             bench.Measure("worker_frame_sample_grip", "pose", "per_frame_worker",
-                "Full SampleGrip worker callback (Motion+Waist+Chin+Balance+Handoff)", 256, [&](unsigned i) {
-                    upper = upperBase;
+                "Full SampleGrip worker callback (Motion+Waist)", 256, [&](unsigned i) {
+                    gripPose = gripBase;
                     const float frame = 64.0F + float(i % 22);
                     const float sec = frame / 30.0F;
-                    motion->Apply(sec, uSlots.data(), static_cast<unsigned>(kOutputBones));
-                    ApplyWaistHoldCarrierPose(uSlots[kShellBone], waistPose, 0.5F);
-                    const auto ct = Juice::EvaluateBulkyChinTuck(frame, 64.0F, 88.0F, 3.5F);
-                    Juice::ApplyHeadNeckAdditive(uSlots[kOutputBones + 1], uSlots[kOutputBones + 3], ct);
-                    const auto bal = Juice::EvaluateUpperBodyMassBalance(0.8F, 0.6F, 0.5F, massProf, false);
-                    Juice::ApplySpineClavicleBalance(uSlots[kOutputBones + 0], uSlots[kOutputBones + 4],
-                        bal.spineLeanLeftDeg, bal.spineLeanBackDeg, bal.clavicleDroopDeg);
-                    (void)Juice::ApplyWristActorRotation(uSlots[kOutputBones + 4], uSlots[3], uSlots[4], uSlots[5],
-                        -bal.wristCatchDroopDeg, 0.0F, 0.0F);
-                    (void)Juice::ApplyLiveHeadHandoffConvergence(
-                        uSlots[kOutputBones + 1], uSlots[kOutputBones + 2], uSlots[kOutputBones + 3],
-                        uSlots[kOutputBones + 4], uSlots[3], uSlots[4], uSlots[5], uSlots[kShellBone], 0.5F);
-                    return upper[kShellBone][12] + upper[5][0];
+                    motion->Apply(sec, gSlots.data(), static_cast<unsigned>(kOutputBones));
+                    ApplyWaistHoldCarrierPose(gSlots[kShellBone], waistPose, 0.5F);
+                    return gripPose[kShellBone][12] + gripPose[5][0];
                 });
 
             std::array<std::array<float, 16>, 5> holdBase{ base[1], base[5], base[6], base[7], base[28] };
@@ -1039,8 +985,8 @@ namespace
                         .horizontalSpeedMps = 1.8F, .yawRateRadPerSec = 0.7F,
                         .monotonicSeconds = float(i) / 60.0F, .stridePhaseRad = float(i) * 0.12F, .valid = true
                     };
-                    const auto idle = Juice::EvaluateHoldIdle(kin, massProf);
-                    Juice::ApplySpineClavicleBalance(nullptr, hSlots[0], 0.0F, 0.0F, idle.clavicleDroopDeg);
+                    const auto idle = Juice::EvaluateHoldIdle(kin);
+                    (void)Juice::ApplyRightClavicleDroop(hSlots[0], idle.clavicleDroopDeg);
                     (void)ApplyTetherReachShift(hSlots.data() + 1, 3, idle.wristShiftActor, 1.0F);
                     (void)Juice::ApplyWristActorRotation(hSlots[0], hSlots[1], hSlots[2], hSlots[3],
                         idle.wristPitchDeg, idle.wristRollDeg, idle.wristYawDeg);
