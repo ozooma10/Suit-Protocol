@@ -4,7 +4,6 @@
 #include "Core/FirstPersonJuice.h"
 #include "Core/HeadlampPolicy.h"
 #include "Core/HelmetAudio.h"
-#include "Core/ProceduralPoseJuice.h"
 #include "Core/LiveSettings.h"
 #include "Core/HelmetPresentation.h"
 #include "Core/HelmetPolicyCadence.h"
@@ -175,8 +174,6 @@ namespace SuitProtocol
         void SetStowedHelmetVisible(bool visible) override;
         void BeginStowedHelmetHandoff() override;
         void TickProxyMaintenance(bool loading);
-        // Lock-free locomotion/clock publication for procedural carry inertia & living hold idle.
-        void TickProceduralKinematics(double nowSeconds, bool frozen);
         // Releases the stow clone entirely; also the diagnostic "clear" command.
         void DestroyProxy();
         void ResetProxyForLoad();
@@ -434,10 +431,5 @@ namespace SuitProtocol
         std::array<RE::NiPointer<RE::NiAVObject>, kBeltSkinBoneCount> m_tetherSkinBones{};
         std::array<bool, kBeltSkinBoneCount> m_tetherSkinBoneLookedUp{};
         ProxyLocation m_tetherLocation{ ProxyLocation::Detached };
-
-        // Filtered actor locomotion kinematics for lock-free procedural hold idle & carry inertia.
-        Juice::ActorKinematicsTracker m_kinematicsTracker{};
-        double m_kinematicsLastSec{};
-        bool m_kinematicsHasLast{};
     };
 }

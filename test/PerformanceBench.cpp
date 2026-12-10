@@ -900,26 +900,6 @@ namespace
                 return (ok ? 1.0 : 0.0) + pose[5][0] + pose[6][5];
             });
 
-        {
-            Juice::ActorKinematicsTracker tracker;
-            bench.Measure("pose_kinematics_tracker_step", "pose", "per_frame_main",
-                "Juice::ActorKinematicsTracker::Step locomotion filter", 8192, [&](unsigned i) {
-                    const float t = float(i) / 60.0F;
-                    const auto s = tracker.Step(1.0F / 60.0F, { 2.4F * t, 0.5F * std::sin(t), 0.0F }, 0.3F * std::cos(t), false);
-                    return s.horizontalSpeedMps + s.yawRateRadPerSec + s.stridePhaseRad;
-                });
-        }
-
-        bench.Measure("pose_eval_hold_idle", "pose", "per_frame_worker",
-            "Juice::EvaluateHoldIdle living carry breathing/regrip/bob/lag", 4096, [&](unsigned i) {
-                const Juice::ActorKinematicsSnapshot kin{
-                    .horizontalSpeedMps = 1.6F, .yawRateRadPerSec = 0.85F,
-                    .monotonicSeconds = float(i) / 60.0F, .stridePhaseRad = float(i) * 0.14F, .valid = true
-                };
-                const auto d = Juice::EvaluateHoldIdle(kin);
-                return d.clavicleDroopDeg + d.wristShiftActor[2] + d.wristYawDeg;
-            });
-
         bench.Measure("pose_hip_glance", "pose", "per_frame_worker",
             "EvaluateHipGlance + ApplyHeadNeckAdditive", 4096, [&](unsigned i) {
                 auto neck = SuitProtocol::Grip::Test::IdentityAt(0.0F, 0.0F, 0.10F);
@@ -929,21 +909,6 @@ namespace
                 Juice::ApplyHeadNeckAdditive(neck.data(), head.data(), delta);
                 return neck[0] + head[5];
             });
-
-        {
-            const auto rClav = SuitProtocol::Grip::Test::IdentityAt(0.14F, 0.0F, 0.0F);
-            const auto rBic = SuitProtocol::Grip::Test::IdentityAt(0.04F, 0.0F, 0.0F);
-            const auto rFor = SuitProtocol::Grip::Test::IdentityAt(0.0F, 0.20F, -0.18F);
-            const auto rWr = SuitProtocol::Grip::Test::IdentityAt(0.0F, 0.14F, 0.21F);
-            bench.Measure("pose_wrist_actor_rotation", "pose", "per_frame_worker",
-                "ApplyWristActorRotation chain projection into R_Wrist", 4096, [&](unsigned i) {
-                    auto wr = rWr;
-                    const bool ok = Juice::ApplyWristActorRotation(
-                        rClav.data(), rBic.data(), rFor.data(), wr.data(),
-                        -2.5F + float(i & 7U) * 0.4F, 1.2F, -1.8F);
-                    return (ok ? 1.0 : 0.0) + wr[0] + wr[5];
-                });
-        }
 
         bench.Measure("pose_finger_roll_5digits", "pose", "per_frame_worker",
             "Juice::FingerRollHoldEnvelope across all 5 digits", 8192, [&](unsigned i) {
@@ -971,26 +936,6 @@ namespace
                     motion->Apply(sec, gSlots.data(), static_cast<unsigned>(kOutputBones));
                     ApplyWaistHoldCarrierPose(gSlots[kShellBone], waistPose, 0.5F);
                     return gripPose[kShellBone][12] + gripPose[5][0];
-                });
-
-            std::array<std::array<float, 16>, 5> holdBase{ base[1], base[5], base[6], base[7], base[28] };
-            auto hold = holdBase;
-            std::array<float*, 5> hSlots{};
-            for (std::size_t j = 0; j < 5; ++j) hSlots[j] = hold[j].data();
-            bench.Measure("worker_frame_sample_waist_hold", "pose", "per_frame_worker",
-                "Full SampleWaistHold worker callback (living carry + IK + wrist)", 1024, [&](unsigned i) {
-                    hold = holdBase;
-                    ApplyWaistHoldCarrierPose(hSlots[4], waistPose, 1.0F);
-                    const Juice::ActorKinematicsSnapshot kin{
-                        .horizontalSpeedMps = 1.8F, .yawRateRadPerSec = 0.7F,
-                        .monotonicSeconds = float(i) / 60.0F, .stridePhaseRad = float(i) * 0.12F, .valid = true
-                    };
-                    const auto idle = Juice::EvaluateHoldIdle(kin);
-                    (void)Juice::ApplyRightClavicleDroop(hSlots[0], idle.clavicleDroopDeg);
-                    (void)ApplyTetherReachShift(hSlots.data() + 1, 3, idle.wristShiftActor, 1.0F);
-                    (void)Juice::ApplyWristActorRotation(hSlots[0], hSlots[1], hSlots[2], hSlots[3],
-                        idle.wristPitchDeg, idle.wristRollDeg, idle.wristYawDeg);
-                    return hold[4][12] + hold[3][5];
                 });
 
             bench.Measure("worker_frame_sample_1p", "pose", "per_frame_worker",

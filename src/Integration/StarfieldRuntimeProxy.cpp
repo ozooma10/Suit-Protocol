@@ -731,8 +731,6 @@ namespace SuitProtocol
         ForgetProxyFailures();
         m_tetherLoadFailed = false;
         m_tetherSuitDirty = true;
-        m_kinematicsTracker.Reset();
-        m_kinematicsHasLast = false;
     }
 
     void StarfieldRuntime::DiscardProxy()

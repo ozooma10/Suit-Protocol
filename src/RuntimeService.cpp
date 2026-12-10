@@ -288,8 +288,6 @@ namespace SuitProtocol
         {
             FrameProfiler::Scope scope{ PerfZone::ProxyMaintenance };
             SP_PROFILE_CALL("Tick.ProxyMaintenance", m_runtime->TickProxyMaintenance(loading));
-            SP_PROFILE_CALL("Tick.ProceduralKinematics",
-                m_runtime->TickProceduralKinematics(nowSeconds, loading || ui.menuPaused || ui.photoModeOpen));
         }
         if (SP_PROFILE_CALL("Tick.ActivityObserve", frame.ObserveActivity(automatic))) {
             REX::INFO("[Automatic] combat ended; automatic removal waits {:.2f}s", kPostCombatCalmSeconds);

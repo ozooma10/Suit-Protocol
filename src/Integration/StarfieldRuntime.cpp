@@ -383,8 +383,6 @@ namespace SuitProtocol
     {
         // No traversal, detach or AV restoration in a replaced world.
         Grip::Clear(ActorFormID());
-        m_kinematicsTracker.Reset();
-        m_kinematicsHasLast = false;
         ResetFirstPersonForLoad(true);
         ResetHelmetSceneAppearance();
         m_exposureTracker.Reset();
@@ -707,25 +705,6 @@ namespace SuitProtocol
         m_pendingFirstPersonFadeOut = false;
     }
 
-    void StarfieldRuntime::TickProceduralKinematics(double nowSeconds, bool frozen)
-    {
-        auto* actor = GetActor();
-        if (!actor || !std::isfinite(nowSeconds)) {
-            m_kinematicsHasLast = false;
-            return;
-        }
-        float dt = 1.0F / 60.0F;
-        if (m_kinematicsHasLast) {
-            dt = static_cast<float>(nowSeconds - m_kinematicsLastSec);
-        }
-        m_kinematicsLastSec = nowSeconds;
-        m_kinematicsHasLast = true;
-        const auto loc = actor->data.location;
-        // Starfield data.angle.z increases clockwise; negate for right-handed CCW yaw around actor +Z.
-        const float ccwYawRad = -actor->data.angle.z;
-        const auto snapshot = m_kinematicsTracker.Step(dt, { loc.x, loc.y, loc.z }, ccwYawRad, frozen);
-        Grip::UpdateActorKinematics(actor->formID, snapshot);
-    }
     std::int32_t StarfieldRuntime::StartActorScene(const char* scene, float blendIn, bool firstPerson, float speed)
     {
         auto* osf = SceneAPI();

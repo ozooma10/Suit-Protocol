@@ -6305,109 +6305,11 @@ namespace
         CHECK(head[4] < -0.05F); // tilted toward local -X = actor -Z (DOWN)
         CHECK(head[6] < -0.05F); // tilted toward local -Z = actor +X (RIGHT)
 
-        auto rClav = makeIdentity();
-        CHECK(ApplyRightClavicleDroop(rClav.data(), 2.5F));
-        checkOrthonormal(rClav);
-        // R_Clavicle extends along local +X (actor +X); shoulder droop rotates column 0 toward local -Z (actor -Z = DOWN)!
-        CHECK(rClav[2] < -0.02F);
-
         // NaN inputs must never corrupt joint matrices.
         auto untouched = makeIdentity();
         ApplyHeadNeckAdditive(untouched.data(), nullptr,
             { std::numeric_limits<float>::quiet_NaN(), std::numeric_limits<float>::infinity(), 0.0F, 0.0F });
         CHECK(untouched == makeIdentity());
-    }
-
-    TEST(ProceduralPoseJuiceCarryInertiaAndLivingHoldIdle)
-    {
-        using namespace SuitProtocol::Juice;
-
-        // 1. Kinematics tracker: smooth speed/yaw, wrap-around, teleport guard, and photo-mode freeze.
-        ActorKinematicsTracker tracker{};
-        ActorKinematicsSnapshot snap{};
-        for (int i = 0; i < 60; ++i) {
-            const float x = static_cast<float>(i) * (3.0F / 60.0F); // 3.0 m/s
-            const float yaw = 3.10F + static_cast<float>(i) * (0.5F / 60.0F); // crosses +pi wrap
-            snap = tracker.Step(1.0F / 60.0F, { x, 0.0F, 0.0F }, yaw, false);
-        }
-        CHECK(snap.valid);
-        CHECK(snap.horizontalSpeedMps > 2.5F && snap.horizontalSpeedMps < 3.2F);
-        CHECK(snap.yawRateRadPerSec > 0.35F && snap.yawRateRadPerSec < 0.65F);
-        CHECK(snap.monotonicSeconds > 0.90F);
-
-        // Frozen (Photo Mode / pause) holds monotonicSeconds constant and zeroes locomotion rates.
-        const float frozenClock = snap.monotonicSeconds;
-        const auto frozenSnap = tracker.Step(1.0F / 60.0F, { 4.0F, 0.0F, 0.0F }, 0.0F, true);
-        CHECK(frozenSnap.monotonicSeconds == frozenClock);
-        CHECK(frozenSnap.horizontalSpeedMps == 0.0F && frozenSnap.yawRateRadPerSec == 0.0F);
-
-        // Teleport (> 1.5 m single step) must not inject a huge speed spike.
-        const auto afterTeleport = tracker.Step(1.0F / 60.0F, { 500.0F, 0.0F, 0.0F }, 0.0F, false);
-        CHECK(std::isfinite(afterTeleport.horizontalSpeedMps) && afterTeleport.horizontalSpeedMps < 3.5F);
-        CHECK(afterTeleport.yawRateRadPerSec == 0.0F);
-
-        // 2. Living hold idle: bounded amplitudes, frame-to-frame smoothness, and ~6.5-8.5 s micro-regrip cadence.
-        HoldIdlePoseDelta prevIdle{};
-        bool hasPrev = false;
-        std::vector<float> regripPeakTimes;
-        bool inRegrip = false;
-        float peakZ = -1.0F;
-        float peakT = 0.0F;
-
-        for (int step = 0; step <= 60 * 35; ++step) {
-            const float t = static_cast<float>(step) / 60.0F;
-            const ActorKinematicsSnapshot idleKin{ 0.0F, 0.0F, t, 0.0F, true };
-            const auto d = EvaluateHoldIdle(idleKin);
-            CHECK(std::isfinite(d.clavicleDroopDeg) && d.clavicleDroopDeg >= -1.5F && d.clavicleDroopDeg <= 4.8F);
-            CHECK(std::abs(d.wristShiftActor[0]) <= 0.020F + 1e-6F);
-            CHECK(std::abs(d.wristShiftActor[1]) <= 0.018F + 1e-6F);
-            CHECK(std::abs(d.wristShiftActor[2]) <= 0.026F + 1e-6F);
-            CHECK(std::abs(d.wristPitchDeg) <= 9.0F + 1e-5F);
-            CHECK(std::abs(d.wristRollDeg) <= 9.0F + 1e-5F);
-            CHECK(std::abs(d.wristYawDeg) <= 9.0F + 1e-5F);
-            if (hasPrev) {
-                // Smoothness: small per-frame deltas across breath and regrip transitions.
-                CHECK(std::abs(d.wristShiftActor[2] - prevIdle.wristShiftActor[2]) < 0.0025F);
-                CHECK(std::abs(d.wristRollDeg - prevIdle.wristRollDeg) < 0.45F);
-                CHECK(std::abs(d.clavicleDroopDeg - prevIdle.clavicleDroopDeg) < 0.25F);
-            }
-            if (d.wristRollDeg > 2.4F) {
-                if (!inRegrip || d.wristShiftActor[2] > peakZ) {
-                    peakZ = d.wristShiftActor[2];
-                    peakT = t;
-                }
-                inRegrip = true;
-            } else if (inRegrip) {
-                regripPeakTimes.push_back(peakT);
-                inRegrip = false;
-                peakZ = -1.0F;
-            }
-            prevIdle = d;
-            hasPrev = true;
-        }
-        // Over 35 s we expect 4-6 regrip weight shifts spaced roughly 5.8-8.8 s apart (non-repeating).
-        CHECK(regripPeakTimes.size() >= 4 && regripPeakTimes.size() <= 6);
-        for (std::size_t i = 1; i < regripPeakTimes.size(); ++i) {
-            const float gap = regripPeakTimes[i] - regripPeakTimes[i - 1];
-            CHECK(gap >= 5.8F && gap <= 8.8F);
-        }
-
-        // Locomotion/turn-rate coupling direction and bounds.
-        const ActorKinematicsSnapshot turnLeft{ 3.5F, +3.0F, 1.0F, 0.785F, true };
-        const ActorKinematicsSnapshot turnRight{ 3.5F, -3.0F, 1.0F, 0.785F, true };
-        const auto dLeft = EvaluateHoldIdle(turnLeft);
-        const auto dRight = EvaluateHoldIdle(turnRight);
-        CHECK(dLeft.wristYawDeg < -4.0F && dRight.wristYawDeg > 4.0F);
-        CHECK(std::abs(dLeft.wristShiftActor[2]) <= 0.026F + 1e-6F);
-
-        // ApplyWristActorRotation keeps matrices orthonormal under live arm chain.
-        std::array<float, 16> id{ 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 };
-        auto wrist = id;
-        CHECK(ApplyWristActorRotation(id.data(), id.data(), id.data(), wrist.data(), 2.5F, -1.5F, 3.0F));
-        for (int c = 0; c < 3; ++c) {
-            const float n = wrist[c * 4] * wrist[c * 4] + wrist[c * 4 + 1] * wrist[c * 4 + 1] + wrist[c * 4 + 2] * wrist[c * 4 + 2];
-            CHECK(std::abs(n - 1.0F) < 1e-4F);
-        }
     }
 
     TEST(TestOrganicMultiFollowerCompanionStagger)

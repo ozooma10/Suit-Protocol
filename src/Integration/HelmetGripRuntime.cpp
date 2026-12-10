@@ -1,6 +1,7 @@
 #include "Integration/HelmetGripRuntime.h"
 #include "Core/GripMotion.h"
 #include "Core/HelmetBoundsGrip.h"
+#include "Core/ProceduralPoseJuice.h"
 #include "Core/RuntimeHelmetFit.h"
 #include "Core/DeferredHelmetFit.h"
 #include "Core/DeferredSuitHipMeasure.h"
@@ -39,39 +40,7 @@ namespace SuitProtocol::Grip
         constexpr std::size_t kIdxGlanceNeck = kOutputBones + 0;
         constexpr std::size_t kIdxGlanceHead = kOutputBones + 1;
 
-        constexpr std::size_t kStowGlanceBones = 6;   // R_Biceps, R_Forearm, R_Wrist, R_AnimObject1, C_Neck, C_Head
-        constexpr std::size_t kRightArmHoldBones = 5; // R_Clavicle, R_Biceps, R_Forearm, R_Wrist, R_AnimObject1
-
-        // Lock-free per-actor kinematics updated on the game-thread tick and read in animation worker callbacks.
-        struct AtomicActorKinematics
-        {
-            std::atomic<float> horizontalSpeedMps{ 0.0F };
-            std::atomic<float> yawRateRadPerSec{ 0.0F };
-            std::atomic<float> monotonicSeconds{ 0.0F };
-            std::atomic<float> stridePhaseRad{ 0.0F };
-            std::atomic<std::uint8_t> valid{ 0 };
-
-            void Store(const Juice::ActorKinematicsSnapshot& s) noexcept
-            {
-                horizontalSpeedMps.store(s.horizontalSpeedMps, std::memory_order_relaxed);
-                yawRateRadPerSec.store(s.yawRateRadPerSec, std::memory_order_relaxed);
-                monotonicSeconds.store(s.monotonicSeconds, std::memory_order_relaxed);
-                stridePhaseRad.store(s.stridePhaseRad, std::memory_order_relaxed);
-                valid.store(s.valid ? 1U : 0U, std::memory_order_release);
-            }
-
-            [[nodiscard]] Juice::ActorKinematicsSnapshot Load() const noexcept
-            {
-                if (valid.load(std::memory_order_acquire) == 0U) return {};
-                return {
-                    .horizontalSpeedMps = horizontalSpeedMps.load(std::memory_order_relaxed),
-                    .yawRateRadPerSec = yawRateRadPerSec.load(std::memory_order_relaxed),
-                    .monotonicSeconds = monotonicSeconds.load(std::memory_order_relaxed),
-                    .stridePhaseRad = stridePhaseRad.load(std::memory_order_relaxed),
-                    .valid = true,
-                };
-            }
-        };
+        constexpr std::size_t kStowGlanceBones = 6; // R_Biceps, R_Forearm, R_Wrist, R_AnimObject1, C_Neck, C_Head
 
         // Game-thread writers publish a complete snapshot for animation worker callbacks.
         struct ActorBinding
@@ -82,19 +51,10 @@ namespace SuitProtocol::Grip
             bool hasWaistHoldPose{};
             std::array<float, 3> tetherReachDelta{};
             bool hasTetherReachDelta{};
-            std::shared_ptr<const AtomicActorKinematics> kinematics;
         };
         using Bindings = std::vector<ActorBinding>;
         std::atomic<std::shared_ptr<const Bindings>> g_bindings;
         std::atomic_bool g_hasBindings{ false };
-        // Game-thread only: keeps each actor's AtomicActorKinematics alive across frame updates and Publish calls.
-        std::unordered_map<unsigned, std::shared_ptr<AtomicActorKinematics>> g_actorKinematics;
-        std::shared_ptr<AtomicActorKinematics> EnsureActorKinematics(unsigned actor)
-        {
-            auto& slot = g_actorKinematics[actor];
-            if (!slot) slot = std::make_shared<AtomicActorKinematics>();
-            return slot;
-        }
         std::unordered_map<std::string, std::shared_ptr<const Motion>> g_motionCache;
         // Derived profiles and runtime fits depend only on immutable VFS assets, so they persist
         // across loads. Raw decoded NIF-root-space vertex clouds are kept in a tiny LRU solely to
@@ -429,12 +389,10 @@ namespace SuitProtocol::Grip
             const auto* profile = CachedHelmetProfile(row.ground, fit);
             const auto waist = (row.edit.wideBrim || !profile) ? std::nullopt : EstimateWaistHoldPose(*profile);
             const bool hasReach = HasReachDelta(tetherReachDelta);
-            auto kinematics = EnsureActorKinematics(actor);
             if (current) {
                 if (const auto existing = std::ranges::find(*current, actor, &ActorBinding::actor);
                     existing != current->end() && existing->motion == motion && SameWaistHold(*existing, waist) &&
-                    existing->hasTetherReachDelta == hasReach && existing->tetherReachDelta == tetherReachDelta &&
-                    existing->kinematics == kinematics) {
+                    existing->hasTetherReachDelta == hasReach && existing->tetherReachDelta == tetherReachDelta) {
                     return;
                 }
             }
@@ -455,7 +413,6 @@ namespace SuitProtocol::Grip
                 waist.has_value(),
                 tetherReachDelta,
                 hasReach,
-                std::move(kinematics),
             };
             auto found = std::ranges::find(*next, actor, &ActorBinding::actor);
             if (found != next->end()) *found = std::move(updated);
@@ -502,17 +459,11 @@ namespace SuitProtocol::Grip
         void SampleWaistHold(unsigned actor, float seconds, float* const* slots, unsigned count) noexcept
         {
             SP_PROFILE_SCOPE("Anim.SampleWaistHold");
-            if (seconds < 0.0F || !std::isfinite(seconds) || !slots || count < kRightArmHoldBones) return;
+            if (seconds < 0.0F || !std::isfinite(seconds) || !slots || count < 1 || !slots[0]) return;
             WithBoundActor(actor, [&](const ActorBinding& b) {
-                if (b.hasWaistHoldPose && slots[4]) {
-                    ApplyWaistHoldCarrierPose(slots[4], b.waistHoldPose, 1.0F);
+                if (b.hasWaistHoldPose) {
+                    ApplyWaistHoldCarrierPose(slots[0], b.waistHoldPose, 1.0F);
                 }
-                const auto kin = b.kinematics ? b.kinematics->Load() : Juice::ActorKinematicsSnapshot{};
-                const auto idle = Juice::EvaluateHoldIdle(kin);
-                (void)Juice::ApplyRightClavicleDroop(slots[0], idle.clavicleDroopDeg);
-                (void)ApplyTetherReachShift(slots + 1, 3, idle.wristShiftActor, 1.0F);
-                (void)Juice::ApplyWristActorRotation(slots[0], slots[1], slots[2], slots[3],
-                    idle.wristPitchDeg, idle.wristRollDeg, idle.wristYawDeg);
             });
         }
         void SampleHeldToStow(unsigned actor, float seconds, float* const* slots, unsigned count) noexcept
@@ -954,17 +905,8 @@ namespace SuitProtocol::Grip
         const auto it = g_groundSkinnedCache.find(normGround);
         return it != g_groundSkinnedCache.end() && it->second;
     }
-    void UpdateActorKinematics(unsigned actor, const Juice::ActorKinematicsSnapshot& snapshot) noexcept
-    {
-        if (!actor) return;
-        const auto it = g_actorKinematics.find(actor);
-        if (it != g_actorKinematics.end() && it->second) {
-            it->second->Store(snapshot);
-        }
-    }
     void Clear(unsigned actor)
     {
-        g_actorKinematics.erase(actor);
         const auto current = g_bindings.load();
         if (!current || std::ranges::find(*current, actor, &ActorBinding::actor) == current->end()) return;
         auto next = std::make_shared<Bindings>(*current);
@@ -977,7 +919,6 @@ namespace SuitProtocol::Grip
     {
         g_hasBindings.store(false, std::memory_order_release);
         g_bindings.store(nullptr);
-        g_actorKinematics.clear();
         g_studio = {};
         ++g_fitRevision;
         g_nextRemoval.reset();
@@ -1030,11 +971,10 @@ namespace SuitProtocol::Grip
                     lin, heller, contLin, contHeller, contTuckedLin, contTuckedHeller);
             }
             if (g_ready) {
-                const char* rightArmHold[]{ "R_Clavicle", "R_Biceps", "R_Forearm", "R_Wrist", "R_AnimObject1" };
                 const char* stowGlance[]{ "R_Biceps", "R_Forearm", "R_Wrist", "R_AnimObject1", "C_Neck", "C_Head" };
                 const char* carrierOnly[]{ "R_AnimObject1" };
                 const bool hold = fn("OSF/SuitProtocol/Animations/helmet_hold.af",
-                    rightArmHold, static_cast<std::uint32_t>(kRightArmHoldBones), SampleWaistHold);
+                    carrierOnly, 1U, SampleWaistHold);
                 const bool toStow = fn("OSF/SuitProtocol/Animations/helmet_held_to_stow.af",
                     stowGlance, static_cast<std::uint32_t>(kStowGlanceBones), SampleHeldToStow);
                 const bool fromStow = fn("OSF/SuitProtocol/Animations/helmet_stow_to_held.af",
