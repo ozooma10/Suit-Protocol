@@ -1,36 +1,51 @@
-Walk back into Cydonia with Sarah. A moment after your helmet comes off, she lifts hers over her head, lowers it into her hands and hangs it on her right hip. It stays there as you walk into town.
+[center][size=5][b]Animated helmets for you and your followers.[/b][/size][/center]
 
-Suit Protocol animates helmets in [b]third person and first person[/b] for you, and in third person for [b]all active human followers[/b] (including multi-follower parties recruited with The Gang's All Here). When Starfield would hide a helmet in breathable air, you take it off. Step out into vacuum and you put it back on. Your real helmet stays equipped, so you keep its protection and stats.
+[center][b][color=#f08a24]Work in progress - report anything broken[/color][/b][/center]
 
-[b]Try it at Cydonia[/b]
-Turn on Starfield's option to hide your helmet in breathable areas. Equip a Constellation helmet and have your companion equip a standalone helmet. Holster your weapon and walk out through the Cydonia exit. On the return trip, turn toward your companion as you step inside.
+[line]
 
-Automatic mode is on by default. When you and your followers take helmets off indoors, companions start a couple of seconds after you. In combat or with a weapon drawn, the game waits for a clean moment or uses its usual instant swap.
+Starfield hides your helmet the instant you walk into breathable air. With Suit Protocol you actually take it off, hold it for a second, and clip it to your hip. Head back out into vacuum and you put it on again.
 
-[b]First person and helmet controls[/b]
-First-person equip and removal animations with retimed helmet sounds work out of the box—no plugin ESM required. You can keep walking, sneaking and looking around while they play, and tap [b]Toggle helmet[/b] again to cancel or reverse mid-motion.
+Your real helmet stays equipped the whole time, so its protection and stats don't change. No ESM or ESP.
 
-Open [b]Mod Settings → Suit Protocol → General[/b] from the pause menu. [b]Animate companion[/b] and [b]Show helmet on hip[/b] are both on by default. Companions you ask to wait or dismiss return to their usual outfit behavior.
-
-Prefer to choose the moment yourself? Set [b]Helmet control[/b] to [b]Manual[/b] and bind [b]Toggle helmet[/b]. In breathable air, tap it to take your helmet off or put it back on; tap again while holding it to put it straight back on. With [b]Animate companion[/b] enabled, active human followers mirror your toggle after a short, variable delay when their own conditions permit it. Bind [b]Carry helmet[/b] to toggle carrying your stowed helmet under your arm while walking, talking, or posing—tap again to stow it smoothly back on your hip, and open Photo Mode anytime to freeze active third-person motions or carried poses for screenshots. Both keys start unbound. Your helmet seals automatically when the game confirms you're exposed.
-
-[b]Helmet support[/b]
-Suit Protocol ships 19 native model fits (49 base-game armor records), 9 additional reviewed vanilla fits (including Mark I and official add-on helmets), and 57 per-mesh hand grip presets. Other standalone helmets—including modded helmets—still animate automatically with runtime centering, mesh-based hand sizing and bulky-shell hip clearance, and authors can drop custom Helmet Studio profiles into [code]Data/SFSE/Plugins/SuitProtocol/HelmetGrips/[/code]. Integrated suits (such as Starborn suits) and hidden settlement spacesuits are left to Starfield's own visibility.
-
-[b]Requirements and installation[/b]
-Use the Steam PC edition of [b]Starfield 1.16.244.0[/b]. Install these four requirements before Suit Protocol.
 [list]
-[*][url=https://www.nexusmods.com/starfield/mods/106]Starfield Script Extender (SFSE)[/url] for this game version.[/*]
-[*][url=https://www.nexusmods.com/starfield/mods/3256]Address Library for SFSE Plugins[/url] — the All in One file for this game version.[/*]
-[*][url=https://www.nexusmods.com/starfield/mods/18326]OSF Settings[/url] 1.2.0 or newer for the in-game menu and hotkeys.[/*]
-[*][url=https://www.nexusmods.com/starfield/mods/17457]OSF Animation[/url] 2.0.0 or newer (with [code]OSF_RegisterClipPoseV1[/code] for per-mesh hand grips). Choose the engine download. The separate Animation Browser and OSF UI are optional.[/*]
+[*][b]Third and first person[/b] - both have removal and equip animations with helmet sounds. You can keep walking and looking around while they play.[/*]
+[*][b]Followers too[/b] - every active human follower takes their helmet off and puts it on a moment after you do. Works with The Gang's All Here.[/*]
+[*][b]Automatic or Manual[/b] - Automatic follows the game's own helmet hiding. Manual gives you a [b]Toggle helmet[/b] hotkey.[/*]
+[*][b]Helmet on your hip[/b] - on a belt clip with physics, tucked against the hip, or hidden.[/*]
+[*][b]Carry helmet[/b] - a second hotkey to carry the helmet under your arm. Held poses stay put in dialogue and Photo Mode.[/*]
+[*][b]Waits for a good moment[/b] - nothing plays in combat, with a weapon drawn, or while sprinting or jumping. If no good moment comes you get the normal instant swap.[/*]
+[*][b]Modded helmets[/b] - vanilla helmets are fitted by hand. Other standalone helmets are fitted automatically.[/*]
 [/list]
-In Mod Organizer 2, install the Suit Protocol archive and enable the mod in the profile you play. Start Starfield through SFSE. Automatic mode works without a key binding.
+
+[b]How to use[/b]
+Keep Starfield's [b]Hide helmet in breathable areas[/b] option on. Wear a helmet, holster your weapon, and walk through an airlock. That's it.
+
+Settings are under [b]Mod Settings > Suit Protocol[/b] in the pause menu. Both hotkeys start unbound.
+
+[b]Requirements[/b]
+[list]
+[*]Starfield [b]1.16.244.0[/b] (Steam)[/*]
+[*][url=https://www.nexusmods.com/starfield/mods/106]Starfield Script Extender (SFSE)[/url][/*]
+[*][url=https://www.nexusmods.com/starfield/mods/3256]Address Library for SFSE Plugins[/url][/*]
+[*][url=https://www.nexusmods.com/starfield/mods/18326]OSF Settings[/url] 1.2.0 or newer[/*]
+[*][url=https://www.nexusmods.com/starfield/mods/17457]OSF Animation[/url] 2.0.0 or newer. Only the engine download is needed, not the Browser or OSF UI.[/*]
+[/list]
+
+Install with MO2 or Vortex and launch through SFSE.
+
+[b]Good to know[/b]
+[list]
+[*]Suits with a built-in helmet (Starborn, Apollo, Heavy Miner Powered Rig and similar) are left alone.[/*]
+[*]If Starfield is hiding your spacesuit in a settlement, the helmet is hidden with it.[/*]
+[*]Helmet mod authors can ship their own fit as a JSON file in [font=Courier New]Data/SFSE/Plugins/SuitProtocol/HelmetGrips/[/font].[/*]
+[/list]
 
 [b]Credits[/b]
-The helmet pickup, hold and stow motions adapt [url=https://www.nexusmods.com/skyrimspecialedition/mods/77605]Read the Room[/url] by [b]istayzoomin[/b]. [b]Bethesda Game Studios[/b] created Lin and Heller's original helmet motions and sounds for Starfield's opening mining scene. Suit Protocol plays their equip sounds from the game's sound bank and uses edits of Starfield's helmet recordings for removal, pickup and stow. The archive includes the full credits and license.
+[list]
+[*][b]istayzoomin[/b] ([url=https://www.nexusmods.com/skyrimspecialedition/mods/77605]Read the Room[/url]) - the helmet pickup, hold and stow animations are converted from it[/*]
+[*][b]Bethesda Game Studios[/b] - Lin and Heller's helmet motions and sounds from the opening mining scene[/*]
+[*][b]ianpatt and the SFSE team[/b], [b]meh321[/b] (Address Library) and the [b]CommonLibSF[/b] contributors[/*]
+[/list]
 
-[b]Page and video[/b]
-OpenAI Codex drafted this page and cut the Cydonia clip from footage and sound recorded in Starfield. The cover uses a frame from the same recording.
-
-THIS MOD IS NOT MADE, GUARANTEED OR SUPPORTED BY ZENIMAX OR ITS AFFILIATES.
+Let me know all your complaints and bugs!
