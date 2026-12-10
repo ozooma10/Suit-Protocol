@@ -1,4 +1,4 @@
-includes(os.getenv("COMMONLIBSF_PATH") or "../../../../commonlibsf")
+includes("../../../lib/commonlibsf")
 set_project("HelmetStudioView")
 set_version("1.0.0")
 set_languages("c++23")

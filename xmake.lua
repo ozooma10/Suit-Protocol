@@ -1,4 +1,4 @@
-includes(os.getenv("COMMONLIBSF_PATH") or "../commonlibsf")
+includes("lib/commonlibsf")
 
 set_project("Suit Protocol")
 set_version("0.2.0")

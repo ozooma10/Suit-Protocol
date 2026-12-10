@@ -78,11 +78,11 @@ The last two are the same as the **Toggle helmet** and **Carry helmet** hotkeys.
 
 ## Building from source
 
-Needs XMake, MSVC (C++23), and CommonLibSF beside the project or at
-`COMMONLIBSF_PATH`. Compile the Papyrus scripts into `dist/Scripts` first; see
+Needs XMake and MSVC (C++23). Compile the Papyrus scripts into `dist/Scripts` first; see
 the [Papyrus build instructions](docs/DEVELOPMENT.md#papyrus-compilation).
 
 ```powershell
+git submodule update --init --recursive
 xmake f -y -c -m releasedbg -o build/revival
 xmake build -y 'Suit Protocol'
 xmake test -y
