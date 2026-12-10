@@ -4,8 +4,8 @@ Suit Protocol ships with a three-layer performance profiling bench so you can au
 
 | Layer | What it measures | Binary |
 | --- | --- | --- |
-| **Offline Audit Bench** (`suit-protocol-bench` + `Run-AuditBench.ps1`) | 87 deterministic Core & Util workloads across 7 categories: p50/p95/p99/max/stddev latency, 60 Hz frame share, and exact per-operation heap allocations & bytes | Standalone native benchmark (`suit-protocol-bench.exe`) |
-| **Live Profiling Override** (`--profiling=y` + `Invoke-Profiler.ps1`) | Multi-threaded live gameplay profiling across Game Main, all 14 OSF animation worker callbacks, `FirstPersonState::GetRotation` camera hook, `DeferredHelmetFit` worker, event sinks, lock waits, inclusive + exclusive (self) time, per-scope p50/p95/p99 histograms, heap allocations, and Chrome/Perfetto `.trace.json` timelines | Separate dev-only MO2 override (`Suit Protocol Profiling`) |
+| **Offline Audit Bench** (`suit-protocol-bench` + `Run-AuditBench.ps1`) | 65 deterministic Core & Util workloads across 7 categories: p50/p95/p99/max/stddev latency, 60 Hz frame share, and exact per-operation heap allocations & bytes | Standalone native benchmark (`suit-protocol-bench.exe`) |
+| **Live Profiling Override** (`--profiling=y` + `Invoke-Profiler.ps1`) | Multi-threaded live gameplay profiling across Game Main, all 14 OSF animation worker callbacks, `DeferredHelmetFit` worker, event sinks, lock waits, inclusive + exclusive (self) time, per-scope p50/p95/p99 histograms, heap allocations, and Chrome/Perfetto `.trace.json` timelines | Separate dev-only MO2 override (`Suit Protocol Profiling`) |
 | **WPR / WPA CPU Sampling** (`Capture-Cpu.ps1`) | Function-level CPU sampling including engine, CommonLibSF, and third-party code | Unmodified shipping DLL |
 
 ## Production Safety (Zero Shipping Overhead)
@@ -19,7 +19,7 @@ All live deep-profiler instrumentation uses `SP_PROFILE_*` macros (`src/Profilin
 
 ## 1. Offline Audit Bench (Microbenchmarks + Allocations + Baseline Diffs)
 
-Run the full 87-workload audit, save a named baseline, and generate an interactive HTML dashboard:
+Run the full offline audit, save a named baseline, and generate an interactive HTML dashboard:
 
 ```powershell
 pwsh -NoProfile -File tools/profiling/Run-AuditBench.ps1 -SaveBaseline initial -OpenHtml
@@ -108,23 +108,22 @@ pwsh -NoProfile -File tools/profiling/Show-ProfileStats.ps1 -Path after.stats.js
 pwsh -NoProfile -File tools/profiling/Show-ProfileStats.ps1 -OnlyAllocating -SortBy allocs
 ```
 
-Open any `.trace.json` file in `https://ui.perfetto.dev` (or `chrome://tracing`) to inspect exact cross-thread timelines across **Game Main**, OSF animation worker threads, the camera hook, and **SuitProtocol FitWorker**, complete with `Frames` track (`modUs`, `mainUs`, `workerUs`) and per-event allocation args.
+Open any `.trace.json` file in `https://ui.perfetto.dev` (or `chrome://tracing`) to inspect exact cross-thread timelines across **Game Main**, OSF animation worker threads, and **SuitProtocol FitWorker**, complete with `Frames` track (`modUs`, `mainUs`, `workerUs`) and per-event allocation args.
 
 ### Instrumented Live Categories
 
 | Category | Covers |
 | --- | --- |
 | `Boot` | Plugin load, `kPostDataLoad`, `Grip::Install` (library compile + 14 callback registrations), `Papyrus::Register`, first-frame `InitializeRuntime` |
-| `Tick` | `Tick.Total` and every phase/subsystem independently: `FrameUI`, `Environment`, `CollectFit`, `PlaceObserve`, `HelmetPresentation`, `AirlockPoll`, `ExposureAudio`, `DrainCommands`, `ProxyMaintenance`, `ProceduralKinematics`, `ActivityObserve`, `Availability`, `PerspectiveHandoff`, `CollarVaporEnv`, `PolicyObservation`, `MaintainPresentation`, `Protocol`, `HairVisibility`, `FirstPersonFade`, `Headlamp`, `CollarVapor`, `FirstPersonJuice`, `CompanionProximity`, `CompanionStagger`, `CompanionTick`, `DevTelemetry`, `Reconciliation`, `WorldReset` |
-| `Anim` | All 14 OSF animation worker callbacks (`SampleGrip`, `SampleEquip.*`, `SampleStowedToHead.*`, `SampleWaistHold`, `SampleHeldToStow`, `SampleStowToHeld`, `SampleHeldToStowTucked`, `SampleStowToHeldTucked`, `SampleFirstPerson.*`) and sub-stages (`MotionApply`, `WaistHoldPose`, `HeadNeckJuice`, `MassBalance`, `HeadHandoff`, `FirstPersonMotion`, `FirstPersonLag`) |
-| `Camera` | `FirstPersonState::GetRotation` hook (`Camera.FirstPersonGetRotation`, plus `FastPathSkip` / `ImpulseApplied` counters) |
-| `Tether` | Belt carabiner tick, layout refresh, 10-bone live LBS anchor, environment sampling, 2-link pendulum step, scene-graph writes, helmet placement |
+| `Tick` | `Tick.Total` and every phase/subsystem independently: `FrameUI`, `Environment`, `CollectFit`, `PlaceObserve`, `HelmetPresentation`, `AirlockPoll`, `ExposureAudio`, `DrainCommands`, `ProxyMaintenance`, `ActivityObserve`, `Availability`, `PerspectiveHandoff`, `PolicyObservation`, `MaintainPresentation`, `Protocol`, `HairVisibility`, `FirstPersonFade`, `Headlamp`, `CompanionProximity`, `CompanionStagger`, `CompanionTick`, `DevTelemetry`, `Reconciliation`, `WorldReset` |
+| `Anim` | All 14 OSF animation worker callbacks (`SampleGrip`, `SampleEquip.*`, `SampleStowedToHead.*`, `SampleWaistHold`, `SampleHeldToStow`, `SampleStowToHeld`, `SampleHeldToStowTucked`, `SampleStowToHeldTucked`, `SampleFirstPerson.*`) and sub-stages (`MotionApply`, `WaistHoldPose`, `HeadNeckJuice`, `FirstPersonMotion`) |
+| `Tether` | Belt carabiner tick, layout refresh, 10-bone live LBS anchor, gravity sampling, 2-link pendulum step, scene-graph writes, helmet placement |
 | `Proxy` | Proxy cloning/ensure, stow handoff lerp, pickup blend |
 | `Fit` | Ground NIF/mesh load, helmet profile measurement, runtime fit solve, `DeferredHelmetFit` worker thread, spacesuit hip profile measure, grip prepare, actor binding publish |
 | `Presentation` | Native condition evaluation, inventory scans, actor-value writes (`SetVisualSealed`) |
 | `Companion` | Per-companion session tick, binding, follower roster reads, scene events, active count gauge |
-| `Scene` | Mid-motion perspective handoff, NPC approach cone scans |
-| `Vfx`, `Audio`, `Airlock`, `Event`, `Lock` | Collar vapor trigger/tick, 1P fade, hair fade, headlamp tick, Wwise acoustics state, controller haptics, airlock trigger reads, event sinks, `Lock.CommandQueue` / `Lock.Protocol` acquisition waits |
+| `Scene` | Mid-motion redirects (`Scene.Redirect`) and perspective handoffs (`Scene.SwitchPerspective`) |
+| `Vfx`, `Audio`, `Airlock`, `Event`, `Lock` | 1P fade, hair fade, headlamp tick, Wwise acoustics state, controller haptics, airlock trigger reads, event sinks, `Lock.CommandQueue` / `Lock.Protocol` acquisition waits |
 
 ## 3. CPU Sampling with WPR / WPA
 

@@ -26,6 +26,7 @@
 #include "Core/PresentationState.h"
 #include "Core/ProceduralPoseJuice.h"
 #include "Core/Protocol.h"
+#include "Core/RedirectMotion.h"
 #include "Core/RuntimeHelmetFit.h"
 #include "Core/SettingsBridge.h"
 #include "Core/StarfieldNif.h"
@@ -508,6 +509,25 @@ namespace
                     return int(proto.GetStatus().phase);
                 });
         }
+
+        bench.Measure("redirect_motion_plan", "policy", "per_event",
+            "PlanRedirectMotion pose-matched reversal curve lookup", 4096, [&](unsigned i) {
+                const bool firstPerson = (i & 4U) != 0U;
+                const auto kind = static_cast<RedirectKind>(i & 3U);
+                const auto plan = PlanRedirectMotion({
+                    .kind = kind,
+                    .activeNode = firstPerson ? HelmetScenes::Remove1P : HelmetScenes::Unseal,
+                    .currentFrame = 15.0F + float(i % 45),
+                    .progress = float(i % 45) / 60.0F,
+                    .firstPerson = firstPerson,
+                    .beltClip = (i & 8U) == 0U,
+                    .manualRequest = (i & 16U) != 0U,
+                    .urgent = (i & 32U) != 0U,
+                    .handPropAlive = true,
+                    .chosenStyle = (i & 64U) ? HelmetEquip::Heller : HelmetEquip::Lin
+                });
+                return plan.targetFrame + plan.blendInSec + plan.estimatedGapMm;
+            });
 
         {
             PlayerActivityTracker tracker;

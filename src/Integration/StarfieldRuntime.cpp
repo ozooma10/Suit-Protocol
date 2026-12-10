@@ -1077,6 +1077,7 @@ namespace SuitProtocol
 
     bool StarfieldRuntime::RedirectTransition(std::int32_t handle, const RedirectPlan& plan)
     {
+        SP_PROFILE_SCOPE("Scene.Redirect");
         auto* actor = GetActor();
         const auto* engine = EngineAPI();
         auto* helmet = ResolveStandaloneHelmet();

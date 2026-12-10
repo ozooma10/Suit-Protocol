@@ -48,7 +48,7 @@ try {
     try {
         Invoke-Xmake @('f', '-y', '-p', 'windows', '-a', 'x64', '-m', 'releasedbg', '-o', 'build/profile',
             '--profiling=y', $telemetryFlag) 'Profiling configuration failed'
-        Invoke-Xmake @('build', '-y', 'Suit Protocol') 'Profiling build failed'
+        Invoke-Xmake @('build', '-y', '-j', '8', 'Suit Protocol') 'Profiling build failed'
 
         if (-not (Test-Path -LiteralPath $builtDll)) { throw "Built profiling DLL missing: $builtDll" }
         $bytes = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($builtDll))
