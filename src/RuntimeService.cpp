@@ -10,6 +10,8 @@
 #include "Integration/PapyrusDispatch.h"
 #include "Integration/PoseTelemetry.h"
 #include "Integration/PresentationPersistence.h"
+#include "Profiling/Profile.h"
+#include "Profiling/ProfilerHost.h"
 #include "RE/M/Main.h"
 #include "Util/Clock.h"
 #include "Util/FrameProfiler.h"
@@ -103,6 +105,8 @@ namespace SuitProtocol
         if (!PresentationPersistence::Register()) return fail("OSF per-save persistence required for cosmetic ownership");
         m_engineEventToken = engine->Subscribe([](OSF::API::EngineEvent event, void* context) {
             if (event != OSF::API::EngineEvent::WorldReset) return;
+            SP_PROFILE_SCOPE("Event.WorldReset");
+            SP_PROFILE_HOST_WORLD_RESET("engine-world-reset");
             auto& self = *static_cast<RuntimeService*>(context);
             self.m_followerWatchToken.store(0, std::memory_order_release);
             self.m_commandEpoch.fetch_add(1, std::memory_order_acq_rel);
@@ -150,7 +154,7 @@ namespace SuitProtocol
 
     void RuntimeService::Enqueue(Command command)
     {
-        std::scoped_lock lock{ m_commandLock };
+        SP_PROFILE_LOCK(std::scoped_lock<std::mutex>, lock, "Lock.CommandQueue", m_commandLock);
         if (m_initFailed || (!m_worldCommandsOpen && !CanWaitForWorld(command))) return;
         m_commands.push_back({ std::move(command), m_commandEpoch.load(std::memory_order_acquire) });
         m_hasCommands.store(true, std::memory_order_release);
@@ -183,6 +187,7 @@ namespace SuitProtocol
 
     void RuntimeService::Tick()
     {
+        SP_PROFILE_HOST_POLL();
         if (!HasPlayerWorld()) {
             FirstPersonCameraHook::Clear();
             Grip::ResetFirstPersonLag();
@@ -193,7 +198,8 @@ namespace SuitProtocol
             // soon as WorldReset arrives (including while at the main menu),
             // instead of keeping them alive across teardown until the next world.
             if (m_initialized && !EngineMutationBlocked() && m_worldResetPending.exchange(false, std::memory_order_acq_rel)) {
-                std::scoped_lock lock{ m_protocolLock };
+                SP_PROFILE_SCOPE("Tick.WorldReset");
+                SP_PROFILE_LOCK(std::scoped_lock<std::recursive_mutex>, lock, "Lock.Protocol", m_protocolLock);
                 ResetWorld(true);
             }
             SuspendWorldCommands();
@@ -203,6 +209,7 @@ namespace SuitProtocol
         }
         if (!m_initialized) {
             if (m_initFailed) return;
+            SP_PROFILE_SCOPE("Boot.InitializeRuntime");
             FrameProfiler::Scope initTime{ PerfZone::InitializeRuntime };
             if (!InitializeOnFrame()) {
                 std::scoped_lock lock{ m_commandLock };
@@ -214,6 +221,8 @@ namespace SuitProtocol
             }
         }
 
+        {
+        SP_PROFILE_SCOPE("Tick.Total");
         auto& profiler = FrameProfiler::Get();
         const double nowSeconds = Util::NowSeconds();
         profiler.BeginFrameAt(nowSeconds * 1000.0);
@@ -224,13 +233,16 @@ namespace SuitProtocol
             if (m_sceneEventToken) REX::INFO("[Runtime] registered synchronous OSF native scene events (token {:#018x})", m_sceneEventToken);
         }
         const bool animationAvailable = animationReady && m_sceneEventToken;
-        const auto ui = SampleFrameUI();
+        const auto ui = SP_PROFILE_CALL("Tick.FrameUI", SampleFrameUI());
         const bool loading = ui.loading || !m_runtime->GetActor();
 
-        std::scoped_lock lock{ m_protocolLock };
+        SP_PROFILE_LOCK(std::scoped_lock<std::recursive_mutex>, lock, "Lock.Protocol", m_protocolLock);
         TrackLifecycle(loading);
         const auto commandEpoch = m_commandEpoch.load(std::memory_order_acquire);
-        if (m_worldResetPending.exchange(false, std::memory_order_acq_rel)) ResetWorld();
+        if (m_worldResetPending.exchange(false, std::memory_order_acq_rel)) {
+            SP_PROFILE_SCOPE("Tick.WorldReset");
+            ResetWorld();
+        }
 
         bool areaChanged = false;
         if (loading) {
@@ -238,14 +250,16 @@ namespace SuitProtocol
             m_airlock.Reset();
             m_companionStagger.Reset();
         } else {
+            SP_PROFILE_SCOPE("Tick.Environment");
             FrameProfiler::Scope environmentTime{ PerfZone::Environment };
-            Grip::CollectRuntimeFit();
-            const auto step = m_place.Observe(m_runtime->ReadPlace(&m_place.Current()), ui.fading, m_needsReconcile);
+            SP_PROFILE_CALL("Tick.CollectFit", Grip::CollectRuntimeFit());
+            const auto step = SP_PROFILE_CALL("Tick.PlaceObserve",
+                m_place.Observe(m_runtime->ReadPlace(&m_place.Current()), ui.fading, m_needsReconcile));
             areaChanged = step.areaChanged;
 
             const bool forceConditions = m_needsReconcile || areaChanged || step.cellChanged ||
                 HelmetPolicyCadence::NeedsFreshPolicy(m_protocol->GetStatus());
-            m_runtime->RefreshHelmetPresentation(nowSeconds, forceConditions);
+            SP_PROFILE_CALL("Tick.HelmetPresentation", m_runtime->RefreshHelmetPresentation(nowSeconds, forceConditions));
             if (m_needsReconcile) {
                 ExecuteReconciliation(ReconcileOrigin::Load);
                 m_needsReconcile = false;
@@ -262,11 +276,13 @@ namespace SuitProtocol
             m_airlock.Observe(m_place.Current().cell, m_settings.mode == BehaviorMode::Automatic, nowSeconds);
             if (m_airlock.PollDue(nowSeconds)) PollAirlock(nowSeconds);
             if (m_runtime->VanillaSealed()) {
-                m_runtime->ObserveExposure(nowSeconds, m_runtime->CanHideHelmet(), m_airlock.Active(nowSeconds));
+                SP_PROFILE_CALL("Tick.ExposureAudio",
+                    m_runtime->ObserveExposure(nowSeconds, m_runtime->CanHideHelmet(), m_airlock.Active(nowSeconds)));
             }
         }
 
         {
+            SP_PROFILE_SCOPE("Tick.DrainCommands");
             FrameProfiler::Scope scope{ PerfZone::DrainCommands };
             m_frameManualCommand.reset();
             DrainCommands(loading, commandEpoch, nowSeconds);
@@ -281,16 +297,18 @@ namespace SuitProtocol
         ActorFrame frame{ *m_runtime, *m_protocol, m_activity, nowSeconds, dtSeconds, ui, loading, animationAvailable };
         {
             FrameProfiler::Scope scope{ PerfZone::ProxyMaintenance };
-            m_runtime->TickProxyMaintenance(loading);
-            m_runtime->TickProceduralKinematics(nowSeconds, loading || ui.menuPaused || ui.photoModeOpen);
+            SP_PROFILE_CALL("Tick.ProxyMaintenance", m_runtime->TickProxyMaintenance(loading));
+            SP_PROFILE_CALL("Tick.ProceduralKinematics",
+                m_runtime->TickProceduralKinematics(nowSeconds, loading || ui.menuPaused || ui.photoModeOpen));
         }
-        if (frame.ObserveActivity(automatic)) {
+        if (SP_PROFILE_CALL("Tick.ActivityObserve", frame.ObserveActivity(automatic))) {
             REX::INFO("[Automatic] combat ended; automatic removal waits {:.2f}s", kPostCombatCalmSeconds);
         }
 
         auto status = m_protocol->GetStatus();
         std::optional<InterruptReason> blocker;
         {
+            SP_PROFILE_SCOPE("Tick.Availability");
             FrameProfiler::Scope scope{ PerfZone::AvailabilityCheck };
             blocker = frame.CheckAvailability(status);
         }
@@ -300,7 +318,7 @@ namespace SuitProtocol
                                    !status.holdingHelmet));
         if (!loading && !blocker && canPerspectiveHandoff &&
             m_runtime->CanSwitchToFirstPerson(status.sceneHandle) &&
-            m_protocol->TrySwitchPerspective(true)) {
+            SP_PROFILE_CALL("Tick.PerspectiveHandoff", m_protocol->TrySwitchPerspective(true))) {
             status = m_protocol->GetStatus();
         }
         if (m_protocolDiagnosticsFollowup && !loading && blocker != InterruptReason::Menu) {
@@ -310,9 +328,11 @@ namespace SuitProtocol
         }
 
         {
+            SP_PROFILE_SCOPE("Tick.PolicyObservation");
             FrameProfiler::Scope scope{ PerfZone::PolicyObservation };
             if (!loading && !ui.photoModeOpen && m_runtime->VanillaSealed()) {
-                m_runtime->ObserveCollarVaporEnvironment(nowSeconds, !m_runtime->CanHideHelmet(), m_airlock.Active(nowSeconds));
+                SP_PROFILE_CALL("Tick.CollarVaporEnv",
+                    m_runtime->ObserveCollarVaporEnvironment(nowSeconds, !m_runtime->CanHideHelmet(), m_airlock.Active(nowSeconds)));
             }
             if (!loading && !ui.photoModeOpen && m_runtime->HasEquippedHelmet() &&
                 !m_runtime->HelmetPresentationExcluded() && m_runtime->VanillaSealed()) {
@@ -354,8 +374,9 @@ namespace SuitProtocol
             }
         }
 
-        if (!loading) m_runtime->MaintainHelmetPresentation();
+        if (!loading) SP_PROFILE_CALL("Tick.MaintainPresentation", m_runtime->MaintainHelmetPresentation());
         {
+            SP_PROFILE_SCOPE("Tick.Protocol");
             FrameProfiler::Scope scope{ PerfZone::ProtocolTick };
             frame.TickProtocol(blocker, !loading && m_runtime->CanHideHelmet());
         }
@@ -363,25 +384,30 @@ namespace SuitProtocol
         {
             FrameProfiler::Scope scope{ PerfZone::HairMaintenance };
             if (!status.photoModeHeld) {
-                m_runtime->TickHairVisibility(loading);
-                m_runtime->TickFirstPersonFade(loading);
-                m_runtime->TickHeadlamp(nowSeconds, loading);
-                m_runtime->TickCollarVapor(nowSeconds, loading);
+                SP_PROFILE_CALL("Tick.HairVisibility", m_runtime->TickHairVisibility(loading));
+                SP_PROFILE_CALL("Tick.FirstPersonFade", m_runtime->TickFirstPersonFade(loading));
+                SP_PROFILE_CALL("Tick.Headlamp", m_runtime->TickHeadlamp(nowSeconds, loading));
+                SP_PROFILE_CALL("Tick.CollarVapor", m_runtime->TickCollarVapor(nowSeconds, loading));
             }
-            m_runtime->UpdateFirstPersonJuice(nowSeconds, ui, loading, status.sceneHandle);
+            SP_PROFILE_CALL("Tick.FirstPersonJuice", m_runtime->UpdateFirstPersonJuice(nowSeconds, ui, loading, status.sceneHandle));
         }
 
         {
+            SP_PROFILE_SCOPE("Tick.CompanionTick");
             FrameProfiler::Scope scope{ PerfZone::CompanionTick };
+            SP_PROFILE_GAUGE("Companion.ActiveCount", static_cast<std::int64_t>(m_companions.size()));
             if (!loading && !ui.photoModeOpen) {
-                const auto proximity = m_companions.empty() ? std::vector<FollowerProximity>{} : SampleCompanionProximity();
-                m_companionStagger.Observe(nowSeconds, frame.Cell(), status, automatic, proximity);
+                const auto proximity = m_companions.empty() ? std::vector<FollowerProximity>{}
+                    : SP_PROFILE_CALL("Tick.CompanionProximity", SampleCompanionProximity());
+                SP_PROFILE_CALL("Tick.CompanionStagger",
+                    m_companionStagger.Observe(nowSeconds, frame.Cell(), status, automatic, proximity));
             }
             TickCompanion(nowSeconds, dtSeconds, ui, loading, animationAvailable, status);
         }
 
         if constexpr (Build::kDevTelemetry) {
             if (!loading) {
+                SP_PROFILE_SCOPE("Tick.DevTelemetry");
                 const bool paused = ui.menuPaused || ui.photoModeOpen || status.photoModeHeld || status.dialogueHeld;
                 const bool motionActive = IsPlayerTelemetryMotionActive(status, *m_runtime);
                 Telemetry::PoseTelemetry::Get().UpdateAutoCapture(motionActive, paused, nowSeconds);
@@ -400,6 +426,8 @@ namespace SuitProtocol
             profiler.Reset();
             REX::INFO("[Perf] counters reset at frame boundary");
         }
+        }
+        SP_PROFILE_FRAME();
     }
 
     void RuntimeService::TrackLifecycle(bool loading)
@@ -477,13 +505,14 @@ namespace SuitProtocol
         if (m_worldOpen.load(std::memory_order_acquire) && !m_hasCommands.load(std::memory_order_acquire)) return;
         std::vector<CommandEnvelope> commands;
         {
-            std::scoped_lock lock{ m_commandLock };
+            SP_PROFILE_LOCK(std::scoped_lock<std::mutex>, lock, "Lock.CommandQueue", m_commandLock);
             if (epoch != m_commandEpoch.load(std::memory_order_acquire)) return;
             m_worldCommandsOpen = true;
             m_worldOpen.store(true, std::memory_order_release);
             commands.swap(m_commands);
             m_hasCommands.store(false, std::memory_order_release);
         }
+        SP_PROFILE_GAUGE("Tick.CommandBatchSize", static_cast<std::int64_t>(commands.size()));
         if (commands.empty()) return;
         const CommandContext context{ loading, nowSeconds };
         for (auto& envelope : commands) {
@@ -653,6 +682,7 @@ namespace SuitProtocol
 
     void RuntimeService::PollAirlock(double nowSeconds)
     {
+        SP_PROFILE_SCOPE("Tick.AirlockPoll");
         FrameProfiler::Scope scope{ PerfZone::AirlockPoll };
         const auto ids = m_companions.empty() ? std::vector<std::uint32_t>{} : CompanionIDs();
         const auto sample = AirlockAccess::Read(m_airlock.Cell(), 0, m_airlock.Volume(), ids);
@@ -668,6 +698,7 @@ namespace SuitProtocol
 
     void RuntimeService::HandleActivation(const ActivationCommand& command, double nowSeconds)
     {
+        SP_PROFILE_SCOPE("Airlock.Activation");
         if (m_settings.mode != BehaviorMode::Automatic || m_airlock.Active(nowSeconds) || !m_runtime->InSafeAirlockInterior()) return;
         auto* reference = RE::TESForm::LookupByID<RE::TESObjectREFR>(command.formID);
         auto* player = RE::PlayerCharacter::GetSingleton();
@@ -696,6 +727,7 @@ namespace SuitProtocol
 
     void RuntimeService::BindCompanion(std::uint32_t actorID, bool restoring, bool automatic)
     {
+        SP_PROFILE_SCOPE("Companion.Bind");
         if (m_companions.contains(actorID)) return;
         auto* actor = actorID && actorID != kPlayerFormID ? RE::TESForm::LookupByID<RE::Actor>(actorID) : nullptr;
         if (!actor) {
@@ -762,6 +794,7 @@ namespace SuitProtocol
             }
         }
         if (nowSeconds >= m_nextNativeFollowerAt) {
+            SP_PROFILE_SCOPE("Companion.FollowerRead");
             FrameProfiler::Scope scope{ PerfZone::FollowerRead };
             FrameProfiler::Get().CountFollowerRead();
             FollowerMembers confirmed;
@@ -898,6 +931,7 @@ namespace SuitProtocol
 
     void RuntimeService::ExecuteReconciliation(ReconcileOrigin origin)
     {
+        SP_PROFILE_SCOPE("Tick.Reconciliation");
         FrameProfiler::Scope scope{ PerfZone::Reconciliation };
         m_runtime->ResetHeadlamp();
         if (origin == ReconcileOrigin::Load) m_runtime->ResetCollarVaporForLoad(false);
@@ -944,7 +978,8 @@ namespace SuitProtocol
         if (!event || event->size < sizeof(OSF::API::OSFSceneEvent) || !context) return;
         auto& self = *static_cast<RuntimeService*>(context);
         try {
-            std::scoped_lock lock{ self.m_protocolLock };
+            SP_PROFILE_SCOPE("Event.SceneEvent");
+            SP_PROFILE_LOCK(std::scoped_lock<std::recursive_mutex>, lock, "Lock.Protocol", self.m_protocolLock);
             if (self.m_worldResetPending.load(std::memory_order_acquire) || !HasPlayerWorld()) return;
             FrameProfiler::Scope scope{ PerfZone::SceneEvent };
             const bool mayBePlayer = !event->actor || event->actor == self.m_runtime->GetActor();
@@ -972,6 +1007,7 @@ namespace SuitProtocol
                     }
                 } else if (event->eventType == OSF::API::SceneEventType::kSceneEnd) {
                     self.m_protocol->OnSceneEnd(event->sceneHandle, event->result == 0);
+                    SP_PROFILE_HOST_SCENE_END("player");
                     if (Telemetry::PoseTelemetry::Get().IsRecording()) {
                         Telemetry::PoseTelemetry::Get().NoteEvent("scene_end");
                         self.PublishPlayerTelemetry();
@@ -1035,12 +1071,14 @@ namespace SuitProtocol
 
     RE::BSEventNotifyControl RuntimeService::ProcessEvent(const RE::TESLoadGameEvent&, RE::BSTEventSource<RE::TESLoadGameEvent>*)
     {
+        SP_PROFILE_SCOPE("Event.LoadGame");
         Enqueue(ReconcileCommand{ ReconcileOrigin::Load });
         return RE::BSEventNotifyControl::kContinue;
     }
 
     RE::BSEventNotifyControl RuntimeService::ProcessEvent(const RE::TESEquipEvent& event, RE::BSTEventSource<RE::TESEquipEvent>*)
     {
+        SP_PROFILE_SCOPE("Event.Equip");
         const auto* actor = event.actor.get();
         const auto actorID = actor ? actor->formID : 0;
         if (actorID != kPlayerFormID) {
@@ -1054,6 +1092,7 @@ namespace SuitProtocol
 
     RE::BSEventNotifyControl RuntimeService::ProcessEvent(const RE::TESActorActivatedRefEvent& event, RE::BSTEventSource<RE::TESActorActivatedRefEvent>*)
     {
+        SP_PROFILE_SCOPE("Event.Activate");
         if (event.actor.get() == RE::PlayerCharacter::GetSingleton() && event.target) Enqueue(ActivationCommand{ event.target->GetFormID() });
         return RE::BSEventNotifyControl::kContinue;
     }

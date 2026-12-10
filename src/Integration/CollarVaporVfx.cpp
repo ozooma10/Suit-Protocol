@@ -1,6 +1,7 @@
 #include "Integration/CollarVaporVfx.h"
 #include "Integration/StarfieldRuntime.h"
 #include "Integration/StarfieldRuntimeDetail.h"
+#include "Profiling/Profile.h"
 #include "Util/SceneGraph.h"
 
 #include <algorithm>
@@ -72,6 +73,7 @@ namespace SuitProtocol
 
     bool CollarVaporVfx::Trigger(const RE::NiPointer<RE::NiAVObject>& actorRoot, double nowSeconds, bool firstPerson, std::uint32_t actorFormID)
     {
+        SP_PROFILE_SCOPE("Vfx.CollarVaporTrigger");
         if (EngineMutationBlocked()) return false;
         if (!m_effect.TryTrigger(nowSeconds)) return false;
 
@@ -140,6 +142,7 @@ namespace SuitProtocol
     void CollarVaporVfx::Tick(const RE::NiPointer<RE::NiAVObject>& actorRoot, double nowSeconds, bool loading)
     {
         if (!Active()) return;
+        SP_PROFILE_SCOPE("Vfx.CollarVaporTick");
 
         if (loading || EngineMutationBlocked() || !m_visual || !actorRoot ||
             (m_actorRoot && actorRoot.get() != m_actorRoot.get())) {

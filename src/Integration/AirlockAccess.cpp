@@ -1,5 +1,6 @@
 #include "Integration/AirlockAccess.h"
 #include "Integration/ReferenceState.h"
+#include "Profiling/Profile.h"
 
 #include <cmath>
 
@@ -51,6 +52,7 @@ namespace SuitProtocol::AirlockAccess
     std::optional<AirlockSnapshot> Read(std::uint32_t cell, std::uint32_t activation, std::uint32_t volume,
         std::span<const std::uint32_t> companions)
     {
+        SP_PROFILE_SCOPE("Airlock.Read");
         auto* player = RE::PlayerCharacter::GetSingleton();
         auto* chamber = volume ? RE::TESForm::LookupByID<RE::TESObjectREFR>(volume) : nullptr;
         if (!chamber && activation && player) {

@@ -1,5 +1,6 @@
 #include "Integration/StarfieldRuntime.h"
 #include "Integration/StarfieldRuntimeDetail.h"
+#include "Profiling/Profile.h"
 #include "Integration/HelmetGripRuntime.h"
 #include "Core/HelmetScenes.h"
 #include "Integration/PluginPaths.h"
@@ -239,6 +240,7 @@ namespace SuitProtocol
 
     void StarfieldRuntime::RefreshTetherLayout(bool force)
     {
+        SP_PROFILE_SCOPE("Tether.RefreshLayout");
         const auto* helmet = ResolveStandaloneHelmet();
         const std::uint32_t helmetForm = helmet ? helmet->formID : 0U;
         const auto* fit = helmetForm ? ResolveEquippedModelFit() : nullptr;
@@ -271,6 +273,7 @@ namespace SuitProtocol
     BeltTetherLayout StarfieldRuntime::ResolveLiveTetherLayout(
         const RE::NiPointer<RE::NiAVObject>& root, RE::NiAVObject* hipsNode)
     {
+        SP_PROFILE_SCOPE("Tether.LiveLBS");
         BeltTetherLayout live = m_tetherLayout;
         bool hasNonHips = false;
         for (std::size_t i = 1; i < kBeltSkinBoneCount; ++i) {
@@ -511,6 +514,7 @@ namespace SuitProtocol
 
     bool StarfieldRuntime::EnsureProxy(bool loading)
     {
+        SP_PROFILE_SCOPE("Proxy.EnsureProxy");
         if (!m_settings.ShowStowedHelmet()) return false;
         auto* helmet = ResolveStandaloneHelmet();
         if (!helmet) return false;
@@ -811,6 +815,7 @@ namespace SuitProtocol
 
     void StarfieldRuntime::TickStowHandoff(bool loading)
     {
+        SP_PROFILE_SCOPE("Proxy.StowHandoff");
         if (m_stowHandoffPhase == StowHandoffPhase::Inactive || !m_stowedHelmetDesired) return;
         if (!m_proxy && !EnsureProxy(loading)) return;
         const auto& profile = ResolveProfile(m_proxyHelmetForm);
@@ -1005,6 +1010,7 @@ namespace SuitProtocol
     void StarfieldRuntime::TickPickupBlend(bool loading)
     {
         if (!m_pickupBlend.active) return;
+        SP_PROFILE_SCOPE("Proxy.PickupBlend");
         if (loading || !m_sceneOwnership.Active() || !m_pickupBlend.prop || !m_pickupBlend.parent ||
             m_pickupBlend.prop->parent != m_pickupBlend.parent.get()) {
             CancelPickupBlend();
@@ -1135,6 +1141,7 @@ namespace SuitProtocol
 
     void StarfieldRuntime::TickBeltTether(const RE::NiPointer<RE::NiAVObject>& root, bool loading)
     {
+        SP_PROFILE_SCOPE("Tether.Tick");
         const bool companionSuitHidden = m_actor && (!m_companionSuitAllowed || !m_presentationValues.showSuit);
         if (!root || !m_settings.UseBeltClip() || HelmetPresentationExcluded() || companionSuitHidden ||
             !UseBeltTetherFor(m_proxyHelmetForm)) {
@@ -1182,7 +1189,7 @@ namespace SuitProtocol
         // jumping and landing all drive true inertial acceleration.
         auto* actor = GetActor();
         const auto actorLoc = actor ? actor->data.location : RE::NiPoint3{};
-        const auto tetherEnv = SampleTetherEnvironment(actor);
+        const auto tetherEnv = SP_PROFILE_CALL("Tether.Environment", SampleTetherEnvironment(actor));
         m_tetherGateSpring.Step(dt);
         const std::array<float, 3> hipsRelRoot{
             hipsNode->world.translate.x - root->world.translate.x,
@@ -1300,7 +1307,8 @@ namespace SuitProtocol
                 m_tetherPendulum.BeginEmptyRelease(cur.strapOutRad, cur.strapTanRad);
             }
             const float minOut = loaded ? liveLayout.loadedRestOutRad : liveLayout.emptyRestOutRad;
-            m_tetherPendulum.Step(dt, anchorWorld.rotation, pivotWorldPos, minOut, loaded, thighRearward, {}, thighForward, tetherEnv);
+            SP_PROFILE_CALL("Tether.PendulumStep",
+                m_tetherPendulum.Step(dt, anchorWorld.rotation, pivotWorldPos, minOut, loaded, thighRearward, {}, thighForward, tetherEnv));
             pose = m_tetherPendulum.Pose();
 
             const auto* main = RE::Main::GetSingleton();
@@ -1356,6 +1364,7 @@ namespace SuitProtocol
         m_tetherWasLoaded = loaded;
 
         if (m_tether && m_tetherPivot && m_tetherLocation == ProxyLocation::Stow) {
+            SP_PROFILE_SCOPE("Tether.SceneGraphWrite");
             m_tether->local = TransformFromPlacement(liveLayout.anchorInHips);
             m_tetherPivot->local = TransformFromPlacement(
                 BuildTetherPivotPlacement(liveLayout.pivotOriginInAnchor, pose.strapOutRad, pose.strapTanRad));
@@ -1366,6 +1375,7 @@ namespace SuitProtocol
         }
 
         if (loaded && m_proxy) {
+            SP_PROFILE_SCOPE("Tether.HelmetTransform");
             const auto* fit = ResolveEquippedModelFit();
             auto placement = EvaluateTetheredHelmetInHips(liveLayout, pose, fit);
             if (releaseSeatWeight > 0.0F) {

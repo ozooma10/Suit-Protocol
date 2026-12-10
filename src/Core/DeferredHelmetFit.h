@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Core/RuntimeHelmetFit.h"
+#include "Profiling/Profile.h"
 
 #include <chrono>
 #include <future>
@@ -26,6 +27,8 @@ namespace SuitProtocol::Grip
         {
             if (Busy() || !job) return false;
             m_pending = std::async(std::launch::async, [key = std::move(key), job = std::move(job)]() mutable {
+                SP_PROFILE_THREAD_NAME("SuitProtocol FitWorker");
+                SP_PROFILE_SCOPE("Fit.WorkerThread");
                 Result result{ .key = std::move(key) };
                 const auto start = std::chrono::steady_clock::now();
                 try { result.fit = job(); }

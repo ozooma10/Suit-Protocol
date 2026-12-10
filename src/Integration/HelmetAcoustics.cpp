@@ -1,4 +1,5 @@
 #include "Integration/HelmetAcoustics.h"
+#include "Profiling/Profile.h"
 
 #include <excpt.h>
 
@@ -103,6 +104,7 @@ namespace SuitProtocol::HelmetAcoustics
 
         auto& api = ResolveApi();
         if (!api.available || !api.fn) return false;
+        SP_PROFILE_SCOPE("Audio.AcousticsSetState");
 
         const std::uint32_t stateID = sealed ? kStatePlayerHelmetOn : kStatePlayerHelmetOff;
         std::uint32_t result = 0;

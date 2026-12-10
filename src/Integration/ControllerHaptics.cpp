@@ -1,4 +1,5 @@
 #include "Integration/ControllerHaptics.h"
+#include "Profiling/Profile.h"
 
 #include "RE/B/BSInputDeviceManager.h"
 
@@ -108,6 +109,7 @@ namespace SuitProtocol::ControllerHaptics
 
     bool TriggerPlayerPulse(HapticPulse pulse) noexcept
     {
+        SP_PROFILE_SCOPE("Audio.HapticsPulse");
         const auto safe = SanitizeHapticPulse(pulse);
         if (safe.durationSeconds <= 0.0F || (safe.leftStrength <= 0.0F && safe.rightStrength <= 0.0F)) {
             return false;

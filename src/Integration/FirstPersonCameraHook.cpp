@@ -1,4 +1,5 @@
 #include "Integration/FirstPersonCameraHook.h"
+#include "Profiling/Profile.h"
 
 #include "RE/M/Main.h"
 #include "RE/N/NiQuaternion.h"
@@ -103,7 +104,9 @@ namespace SuitProtocol::FirstPersonCameraHook
         {
             (*GetRotationHookSlot())(a_this, a_outQuat);
 
+            SP_PROFILE_SCOPE("Camera.FirstPersonGetRotation");
             if (!a_outQuat || !g_impulseActive.load(std::memory_order_acquire)) {
+                SP_PROFILE_COUNTER("Camera.FastPathSkip", 1);
                 return;
             }
             if (const auto* main = RE::Main::GetSingleton();
@@ -130,6 +133,7 @@ namespace SuitProtocol::FirstPersonCameraHook
                 return;
             }
 
+            SP_PROFILE_COUNTER("Camera.ImpulseApplied", 1);
             const auto composed = FirstPerson::ComposeCameraImpulseQuat({ w, x, y, z }, impulse);
             if (std::isfinite(composed.w) && std::isfinite(composed.x) &&
                 std::isfinite(composed.y) && std::isfinite(composed.z)) {

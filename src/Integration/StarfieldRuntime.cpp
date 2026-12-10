@@ -1,5 +1,6 @@
 #include "Integration/StarfieldRuntime.h"
 #include "Integration/StarfieldRuntimeDetail.h"
+#include "Profiling/Profile.h"
 #include "Core/GripMotion.h"
 #include "Core/HapticPatterns.h"
 #include "Core/PacingPolicy.h"
@@ -809,6 +810,7 @@ namespace SuitProtocol
     void StarfieldRuntime::TickFirstPersonFade(bool loading)
     {
         if (m_firstPersonFadeMode == FirstPersonFadeMode::None) return;
+        SP_PROFILE_SCOPE("Vfx.FirstPersonFade");
         FrameProfiler::Scope scope{ PerfZone::FirstPersonFade };
         if (m_firstPersonFadeMode == FirstPersonFadeMode::AwaitingCleanup || loading || EngineMutationBlocked()) {
             EndFirstPersonFade();
@@ -865,6 +867,7 @@ namespace SuitProtocol
     void StarfieldRuntime::UpdateFirstPersonJuice(double nowSeconds, const FrameUIState& ui, bool loading, std::int32_t activeSceneHandle)
     {
         if (m_actor) return;
+        SP_PROFILE_SCOPE("FirstPerson.JuiceUpdate");
         if (!loading && !FirstPersonCameraHook::Installed()) {
             (void)FirstPersonCameraHook::Install();
         }
@@ -1616,6 +1619,7 @@ namespace SuitProtocol
 
     bool StarfieldRuntime::SwitchPerspective(std::int32_t handle, bool toFirstPerson, const Request& activeRequest, bool committed)
     {
+        SP_PROFILE_SCOPE("Scene.SwitchPerspective");
         if (m_actor) return false;
         auto* actor = GetActor();
         const auto* engine = EngineAPI();
@@ -1845,6 +1849,7 @@ namespace SuitProtocol
     void StarfieldRuntime::RefreshNearbyApproachNpc(double nowSeconds)
     {
         if (m_actor || nowSeconds < m_nextNpcScanAt) return;
+        SP_PROFILE_SCOPE("Scene.NpcApproachScan");
         m_nextNpcScanAt = nowSeconds + 0.15;
         m_nearbyNpcAhead = false;
         m_nearestNpcDistanceM = -1.0F;
@@ -1916,6 +1921,7 @@ namespace SuitProtocol
 
     std::optional<InterruptReason> StarfieldRuntime::TransitionBlocker(std::int32_t ownSceneHandle, const FrameUIState& ui)
     {
+        SP_PROFILE_SCOPE("Runtime.TransitionBlocker");
         auto* actor = GetActor();
         // Door travel uses FaderMenu while the old cell can still be current.
         // Treat that interval as unavailable for presentation, without treating
@@ -2022,6 +2028,7 @@ namespace SuitProtocol
         if (!actor) return nullptr;
 
         FrameProfiler::Scope scope{ PerfZone::HelmetInventoryScan };
+        SP_PROFILE_SCOPE("Presentation.InventoryScan");
         auto* spacesuitHelmetKeyword = LookupForm<RE::BGSKeyword>(kArmorTypeSpacesuitHelmetFormID);
         auto* spacesuitBodyKeyword = LookupForm<RE::BGSKeyword>(kArmorTypeSpacesuitBodyFormID);
         auto* helmetKeyword = LookupEditorID<RE::BGSKeyword>("ArmorTypeHelmet");
@@ -2252,6 +2259,7 @@ namespace SuitProtocol
         }
         const bool valuesChanged = actual != m_presentationValues;
         if (forceConditions || valuesChanged || m_policyCadence.Due(now, m_lastVisualSealed && m_observedVisualSealed)) {
+            SP_PROFILE_SCOPE("Presentation.Conditions");
             FrameProfiler::Get().CountHelmetPolicyRead();
             RE::TESConditionItem* helmetBreathableItem{};
             RE::TESConditionItem* helmetHazardItem{};
@@ -2371,6 +2379,7 @@ namespace SuitProtocol
 
     void StarfieldRuntime::SetVisualSealed(bool sealed)
     {
+        SP_PROFILE_SCOPE("Presentation.SetVisualSealed");
         // Checked once: stopping between the writes below would leave the
         // actor values and the tracked state disagreeing.
         if (EngineMutationBlocked()) return;
@@ -2454,6 +2463,7 @@ namespace SuitProtocol
     {
         if (!m_hairVisibility.HasWork()) return;
         FrameProfiler::Scope scope{ PerfZone::HairUpdate };
+        SP_PROFILE_SCOPE("Vfx.HairVisibility");
         if (loading || IsLoading()) {
             m_hairVisibility.ResetForLoad();
             return;
@@ -2516,6 +2526,7 @@ namespace SuitProtocol
 
     void StarfieldRuntime::TickHeadlamp(double nowSeconds, bool loading)
     {
+        SP_PROFILE_SCOPE("Vfx.HeadlampTick");
         if (loading || IsLoading() || EngineMutationBlocked()) return;
         if (HelmetPresentationExcluded() || !HasEquippedHelmet()) {
             m_headlampPolicy.Reset();

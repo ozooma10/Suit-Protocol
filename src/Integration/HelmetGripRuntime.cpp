@@ -7,6 +7,7 @@
 #include "Integration/OSFClipPose.h"
 #include "Integration/HelmetModelSelection.h"
 #include "Integration/PluginPaths.h"
+#include "Profiling/Profile.h"
 #include "RE/B/BSResourceNiBinaryStream.h"
 #include "RuntimeService.h"
 #include "Util/FrameProfiler.h"
@@ -313,6 +314,7 @@ namespace SuitProtocol::Grip
                 return &g_groundCache.front();
             }
             if (g_missingGrounds.contains(ground)) return nullptr;
+            SP_PROFILE_SCOPE("Fit.GroundGeometryLoad");
             FrameProfiler::Scope scope{ PerfZone::GroundGeometryLoad };
             CachedGroundAsset asset{};
             asset.ground = ground;
@@ -352,6 +354,7 @@ namespace SuitProtocol::Grip
                 return it->second ? &*it->second : nullptr;
             std::optional<HelmetProfile> result;
             if (const auto* asset = CachedGround(ground)) {
+                SP_PROFILE_SCOPE("Fit.HelmetProfile");
                 result = MeasureHelmetProfileFromVertices(asset->parts, *asset->partVertices, fit);
             }
             if (g_profileCache.size() >= 256) g_profileCache.clear();
@@ -426,6 +429,7 @@ namespace SuitProtocol::Grip
             auto key = GripKey(row);
             auto it = g_motionCache.find(key);
             if (it == g_motionCache.end()) {
+                SP_PROFILE_SCOPE("Fit.GripPrepare");
                 FrameProfiler::Scope scope{ PerfZone::GripPrepare };
                 auto motion = g_library.Prepare(row.preset, row.edit, row.female);
                 if (g_motionCache.size() >= 96) g_motionCache.clear();
@@ -452,6 +456,7 @@ namespace SuitProtocol::Grip
                      const std::array<float, 3>& tetherReachDelta = {},
                      const SocialGlance& socialGlance = {})
         {
+            SP_PROFILE_SCOPE("Fit.PublishBinding");
             const auto current = g_bindings.load();
             auto motion = PreparedGrip(row);
             const auto* profile = CachedHelmetProfile(row.ground, fit);
@@ -522,6 +527,7 @@ namespace SuitProtocol::Grip
         }
         void SampleGrip(unsigned actor, float seconds, float* const* slots, unsigned count) noexcept
         {
+            SP_PROFILE_SCOPE("Anim.SampleGrip");
             if (seconds < 0.0F || !std::isfinite(seconds) || !slots || count < kOutputBones) return;
             const float frame = seconds * static_cast<float>(kLibraryFps);
             const bool inGrip = seconds <= float(kGripLastFrame) / kLibraryFps;
@@ -529,37 +535,41 @@ namespace SuitProtocol::Grip
             const bool hasExtra = count >= kUpperBodyGripBones;
             WithBoundActor(actor, [&](const ActorBinding& b) {
                 if (inGrip && b.motion) {
+                    SP_PROFILE_SCOPE("Anim.MotionApply");
                     b.motion->Apply(seconds, slots, static_cast<unsigned>(kOutputBones));
                 }
                 if (waistW > 0.0F && b.hasWaistHoldPose && slots[kShellBone]) {
+                    SP_PROFILE_SCOPE("Anim.WaistHoldPose");
                     ApplyWaistHoldCarrierPose(slots[kShellBone], b.waistHoldPose, waistW);
                 }
                 if (!hasExtra) return;
 
-                // Bulky-shell dynamic chin-tuck during crown-clearance lift (F64..F88; exact 0 at F63 hide_head)
-                // composed cleanly with companion airlock/mirrored social-cue glance on entry.
-                const auto chinTuck = Juice::EvaluateBulkyChinTuck(frame, 64.0F, 88.0F, b.bulkyChinTuckMaxDeg);
-                Juice::ApplyHeadNeckAdditive(slots[kIdxNeck], slots[kIdxHead], chinTuck);
-                if (b.socialGlance.active) {
-                    (void)ApplySocialGlance(slots[kIdxNeck], slots[kIdxHead], seconds, b.socialGlance);
+                {
+                    SP_PROFILE_SCOPE("Anim.HeadNeckJuice");
+                    const auto chinTuck = Juice::EvaluateBulkyChinTuck(frame, 64.0F, 88.0F, b.bulkyChinTuckMaxDeg);
+                    Juice::ApplyHeadNeckAdditive(slots[kIdxNeck], slots[kIdxHead], chinTuck);
+                    if (b.socialGlance.active) {
+                        (void)ApplySocialGlance(slots[kIdxNeck], slots[kIdxHead], seconds, b.socialGlance);
+                    }
                 }
 
-                // Mass-scaled spine counter-balance & shoulder droop as helmet lowers to waist, plus
-                // subtle single-hand catch droop as the left hand releases onto the right waist cradle.
-                const float balanceEnv = Juice::SmoothWindowEnvelope(frame, 66.0F, 84.0F, 134.0F, 141.0F);
-                const float droopEnv = Juice::SmoothWindowEnvelope(frame, 86.0F, 114.0F, 141.0F, 142.0F);
-                const float catchEnv = Juice::SmoothWindowEnvelope(frame, 84.0F, 95.0F, 100.0F, 122.0F);
-                const auto bal = Juice::EvaluateUpperBodyMassBalance(balanceEnv, droopEnv, catchEnv, b.massProfile, false);
-                Juice::ApplySpineClavicleBalance(slots[kIdxSpine1], slots[kIdxRClav],
-                    bal.spineLeanLeftDeg, bal.spineLeanBackDeg, bal.clavicleDroopDeg);
-                if (bal.wristCatchDroopDeg > 1e-4F) {
-                    (void)Juice::ApplyWristActorRotation(slots[kIdxRClav], slots[3], slots[4], slots[5],
-                        -bal.wristCatchDroopDeg, 0.0F, 0.0F);
+                {
+                    SP_PROFILE_SCOPE("Anim.MassBalance");
+                    const float balanceEnv = Juice::SmoothWindowEnvelope(frame, 66.0F, 84.0F, 134.0F, 141.0F);
+                    const float droopEnv = Juice::SmoothWindowEnvelope(frame, 86.0F, 114.0F, 141.0F, 142.0F);
+                    const float catchEnv = Juice::SmoothWindowEnvelope(frame, 84.0F, 95.0F, 100.0F, 122.0F);
+                    const auto bal = Juice::EvaluateUpperBodyMassBalance(balanceEnv, droopEnv, catchEnv, b.massProfile, false);
+                    Juice::ApplySpineClavicleBalance(slots[kIdxSpine1], slots[kIdxRClav],
+                        bal.spineLeanLeftDeg, bal.spineLeanBackDeg, bal.clavicleDroopDeg);
+                    if (bal.wristCatchDroopDeg > 1e-4F) {
+                        (void)Juice::ApplyWristActorRotation(slots[kIdxRClav], slots[3], slots[4], slots[5],
+                            -bal.wristCatchDroopDeg, 0.0F, 0.0F);
+                    }
                 }
 
-                // Zero-pop head handoff micro-convergence leaving hide_head (F63 -> F66).
                 const float handoffW = Juice::EvaluateHeadHandoffEnvelope(frame, 63.0F, false, 3.0F);
                 if (handoffW > 1e-5F) {
+                    SP_PROFILE_SCOPE("Anim.HeadHandoff");
                     (void)Juice::ApplyLiveHeadHandoffConvergence(
                         slots[kIdxNeck], slots[kIdxNeck1], slots[kIdxHead],
                         slots[kIdxRClav], slots[3], slots[4], slots[5], slots[kShellBone], handoffW);
@@ -568,6 +578,7 @@ namespace SuitProtocol::Grip
         }
         void SampleWaistHold(unsigned actor, float seconds, float* const* slots, unsigned count) noexcept
         {
+            SP_PROFILE_SCOPE("Anim.SampleWaistHold");
             if (seconds < 0.0F || !std::isfinite(seconds) || !slots || count < kRightArmHoldBones) return;
             WithBoundActor(actor, [&](const ActorBinding& b) {
                 if (b.hasWaistHoldPose && slots[4]) {
@@ -583,6 +594,7 @@ namespace SuitProtocol::Grip
         }
         void SampleHeldToStow(unsigned actor, float seconds, float* const* slots, unsigned count) noexcept
         {
+            SP_PROFILE_SCOPE("Anim.SampleHeldToStow");
             if (seconds < 0.0F || !std::isfinite(seconds) || !slots || count < kStowUpperBodyBones) return;
             const float frame = seconds * static_cast<float>(kLibraryFps);
             // Fade per-helmet waist-hold carrier offset smoothly out across F02..F12, and ramp
@@ -610,6 +622,7 @@ namespace SuitProtocol::Grip
         }
         void SampleStowToHeld(unsigned actor, float seconds, float* const* slots, unsigned count) noexcept
         {
+            SP_PROFILE_SCOPE("Anim.SampleStowToHeld");
             if (seconds < 0.0F || !std::isfinite(seconds) || !slots || count < kStowUpperBodyBones) return;
             const float frame = seconds * static_cast<float>(kLibraryFps);
             // Hold bulky-suit belt reach shift across grab (F11) through the carabiner-coupled
@@ -641,6 +654,7 @@ namespace SuitProtocol::Grip
         }
         void SampleHeldToStowTucked(unsigned actor, float seconds, float* const* slots, unsigned count) noexcept
         {
+            SP_PROFILE_SCOPE("Anim.SampleHeldToStowTucked");
             if (seconds < 0.0F || !std::isfinite(seconds) || !slots || count < kRightArmHoldBones) return;
             const float frame = seconds * static_cast<float>(kLibraryFps);
             const float w = 1.0F - SmoothWeight((frame - 2.0F) / 14.0F);
@@ -656,6 +670,7 @@ namespace SuitProtocol::Grip
         }
         void SampleStowToHeldTucked(unsigned actor, float seconds, float* const* slots, unsigned count) noexcept
         {
+            SP_PROFILE_SCOPE("Anim.SampleStowToHeldTucked");
             if (seconds < 0.0F || !std::isfinite(seconds) || !slots || count < kRightArmHoldBones) return;
             const float frame = seconds * static_cast<float>(kLibraryFps);
             const float w = SmoothWeight((frame - 15.0F) / 9.0F);
@@ -676,6 +691,7 @@ namespace SuitProtocol::Grip
         }
         template <EquipClip Clip> void SampleEquip(unsigned actor, float seconds, float* const* slots, unsigned count) noexcept
         {
+            SP_PROFILE_SCOPE(Clip == EquipClip::Lin ? "Anim.SampleEquip.Lin" : "Anim.SampleEquip.Heller");
             if (seconds < 0.0F || !std::isfinite(seconds) || !slots || count < kEquipBones) return;
             constexpr float kWaistFadeFrames = Clip == EquipClip::Lin ? 28.0F : 20.0F;
             constexpr float kShowHeadFrame = Clip == EquipClip::Lin ? 71.0F : 73.0F;
@@ -720,6 +736,7 @@ namespace SuitProtocol::Grip
         template <EquipClip Clip, bool BeltClip, int OutSpliceFrame, int FrameOffset>
         void SampleStowedToHead(unsigned actor, float seconds, float* const* slots, unsigned count) noexcept
         {
+            SP_PROFILE_SCOPE(BeltClip ? "Anim.SampleStowedToHead.Belt" : "Anim.SampleStowedToHead.Tucked");
             if (seconds < 0.0F || !std::isfinite(seconds) || !slots || count < kEquipBones) return;
             const float frame = seconds * static_cast<float>(kLibraryFps);
             const float srcFrame = frame - static_cast<float>(FrameOffset);
@@ -787,10 +804,15 @@ namespace SuitProtocol::Grip
         }
         template <bool Equip> void SampleFirstPerson(unsigned actor, float seconds, float* const* slots, unsigned count) noexcept
         {
+            SP_PROFILE_SCOPE(Equip ? "Anim.SampleFirstPerson.Equip" : "Anim.SampleFirstPerson.Remove");
             WithBoundActor(actor, [&](const ActorBinding& b) {
-                if (b.motion) b.motion->ApplyFirstPerson(seconds, Equip, slots, count);
+                if (b.motion) {
+                    SP_PROFILE_SCOPE("Anim.FirstPersonMotion");
+                    b.motion->ApplyFirstPerson(seconds, Equip, slots, count);
+                }
             });
             if (actor == kPlayerFormID && g_hasFirstPersonLag.load(std::memory_order_acquire)) {
+                SP_PROFILE_SCOPE("Anim.FirstPersonLag");
                 FirstPerson::ViewmodelLagPose lag{};
                 if (TryReadFirstPersonLag(lag) && !lag.IsNeutral()) {
                     (void)FirstPerson::ApplyViewmodelLag(slots, count, lag);
@@ -947,6 +969,7 @@ namespace SuitProtocol::Grip
 
         std::optional<HelmetModelFit> result;
         if (const auto* asset = CachedGround(normGround)) {
+            SP_PROFILE_SCOPE("Fit.RuntimeSolve");
             FrameProfiler::Scope scope{ PerfZone::RuntimeFitSolve };
             GeometricHelmetFitJob geometric;
             if (auto solved = PrepareRuntimeHelmetFit(asset->partVertices, normWorn,
@@ -1049,6 +1072,7 @@ namespace SuitProtocol::Grip
             if (const auto it = g_suitHipCache.find(key); it != g_suitHipCache.end()) {
                 base = it->second;
             } else {
+                SP_PROFILE_SCOPE("Fit.SuitHipMeasure");
                 base = MeasureSuitHipProfile(wornPaths, [](const std::string& path) { return ReadResourceBytes(path); });
                 if (g_suitHipCache.size() >= 128) g_suitHipCache.clear();
                 g_suitHipCache.emplace(key, base);

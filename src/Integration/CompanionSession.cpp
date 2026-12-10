@@ -3,6 +3,7 @@
 #include "Integration/PresentationPersistence.h"
 #include "Core/DiagnosticNames.h"
 #include "Core/PacingPolicy.h"
+#include "Profiling/Profile.h"
 
 namespace SuitProtocol
 {
@@ -26,6 +27,7 @@ namespace SuitProtocol
         std::optional<Request> manualCommand, const ActorPlace& playerPlace, std::optional<TargetState> playerOverride)
     {
         if (m_released) return;
+        SP_PROFILE_SCOPE("Companion.SessionTick");
         ActorFrame frame{ m_runtime, m_protocol, m_activity, nowSeconds, dtSeconds, ui, loading, animationAvailable };
         if (loading || !m_runtime.ActorLoaded()) {
             m_manualFollow.Reset();
@@ -206,6 +208,7 @@ namespace SuitProtocol
 
     bool CompanionSession::OnSceneEvent(const OSF::API::OSFSceneEvent& event)
     {
+        SP_PROFILE_SCOPE("Companion.SceneEvent");
         if (m_cleanup.Requested() || m_needsReconcile || !m_runtime.HandleHelmetSceneEvent(event, m_needsReconcile)) return false;
         if (event.eventType == OSF::API::SceneEventType::kCue) m_protocol.OnCue(event.sceneHandle, event.cue ? event.cue : "");
         else if (event.eventType == OSF::API::SceneEventType::kNodeTransition) m_protocol.OnNodeTransition(event.sceneHandle);
