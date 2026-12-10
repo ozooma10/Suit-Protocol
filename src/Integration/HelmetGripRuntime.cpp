@@ -445,12 +445,12 @@ namespace SuitProtocol::Grip
         {
             if (seconds < 0.0F || !std::isfinite(seconds) || !slots || count < kTetherArmBones) return;
             const float frame = seconds * static_cast<float>(kLibraryFps);
-            // Fade per-helmet waist-hold carrier offset smoothly out across F02..F14, and ramp
-            // bulky-suit belt reach shift smoothly into the F18..F19 fly-through clip and back by F28.
-            const float waistW = 1.0F - SmoothWeight((frame - 2.0F) / 12.0F);
-            const float reachW = frame <= 4.0F ? 0.0F
-                : (frame <= 18.0F ? SmoothWeight((frame - 4.0F) / 14.0F)
-                : (frame <= 19.0F ? 1.0F : 1.0F - SmoothWeight((frame - 19.0F) / 9.0F)));
+            // Fade per-helmet waist-hold carrier offset smoothly out across F02..F12, and ramp
+            // bulky-suit belt reach shift smoothly into the F16..F17 fly-through clip and back by F25.
+            const float waistW = 1.0F - SmoothWeight((frame - 2.0F) / 10.0F);
+            const float reachW = frame <= 2.0F ? 0.0F
+                : (frame <= 16.0F ? SmoothWeight((frame - 2.0F) / 14.0F)
+                : (frame <= 17.0F ? 1.0F : 1.0F - SmoothWeight((frame - 17.0F) / 8.0F)));
             if (waistW <= 0.0F && reachW <= 0.0F) return;
             WithBoundActor(actor, [&](const ActorBinding& b) {
                 if (reachW > 0.0F && b.hasTetherReachDelta) {

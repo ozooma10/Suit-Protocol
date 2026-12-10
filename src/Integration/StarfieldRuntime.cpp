@@ -972,6 +972,20 @@ namespace SuitProtocol
             m_osf->GetSceneForActor(actor) != handle) {
             return false;
         }
+        // Use a crisp 0.14 s blend-in from stationary waist hold into F00-matched held_to_stow
+        // so the stow arm starts immediately instead of double-easing over OSF's 0.40 s default.
+        if (const auto* engine = EngineAPI(); engine && engine->ReplaceNode) {
+            const bool activeTucked = m_activeNodeId.find(".tucked") != std::string::npos;
+            const bool beltClip = m_activeNodeId.empty() ? UseBeltClipRoutes() : !activeTucked;
+            const char* stowNode = HelmetScenes::HoldStow(beltClip);
+            OSF::API::OSFTransitionOptions opts{};
+            opts.blendIn = 0.14F;
+            if (engine->ReplaceNode(handle, stowNode, nullptr, 0, &opts)) {
+                m_pendingRedirectNode = stowNode;
+                REX::INFO("[Runtime] helmet carry stowing scene {:#010x} -> '{}' (blend=0.14s)", handle, stowNode);
+                return true;
+            }
+        }
         if (m_osf->Navigate(handle, "stow")) {
             REX::INFO("[Runtime] helmet carry stowing scene {:#010x}", handle);
             return true;

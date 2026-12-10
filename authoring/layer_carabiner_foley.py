@@ -4,7 +4,7 @@ Reads the immutable pre-tether base handling tracks from Git (commit 45584df,
 verified before any carabiner clicks were added) so running this script is strictly
 idempotent and never double-layers. Retimes the quiet handling/contact bed cleanly
 to the animated-carabiner clips:
-- helmet_stow_foley.wav:   30 frames (1.000 s @ 30 fps), metallic clip latch at F18
+- helmet_stow_foley.wav:   28 frames (0.933 s @ 30 fps), metallic clip latch at F16
 - helmet_unstow_foley.wav: 34 frames (1.133 s @ 30 fps), soft grab tick at F11,
                            crisp fly-through carabiner unclip click at F21.
 Output remains dry, mono, 48 kHz 16-bit PCM.
@@ -29,7 +29,7 @@ BASE_HASHES = {
     "helmet_stow_foley.wav": None,
     "helmet_unstow_foley.wav": None,
 }
-STOW_FRAMES = 30
+STOW_FRAMES = 28
 UNSTOW_FRAMES = 34
 
 
@@ -109,11 +109,11 @@ def _add_at(buf: np.ndarray, clip: np.ndarray, time_s: float, peak_dbfs: float, 
         buf[dst_start:end] += clip[src_start:src_start + count] * gain
 
 
-def synth_carabiner_stow(n_samples: int, contact_frame: int = 18, sr: int = RATE) -> np.ndarray:
+def synth_carabiner_stow(n_samples: int, contact_frame: int = 16, sr: int = RATE) -> np.ndarray:
     """Two-stage EVA carabiner clip-in: collar deflects gate -> damped latch -> collar seats."""
     rng = np.random.default_rng(20261209)
     layer = np.zeros(n_samples, dtype=np.float64)
-    t_contact = contact_frame / 30.0  # 0.6000 s @ F18
+    t_contact = contact_frame / 30.0  # 0.5333 s @ F16
 
     # 1. Collar rim deflecting spring gate (-22 ms before latch): delicate matte contact
     deflect = _modal_ping(
@@ -223,10 +223,11 @@ def _retime_base(base: np.ndarray, target_frames: int, is_stow: bool, sr: int = 
     if is_stow:
         c0 = min(int(0.32 * sr), len(base))
         out[:c0] += base[:c0]
-        # Shift contact/settle bed +2 frames (+0.067 s) so peak aligns with F18 fly-through clip.
+        # Base contact/settle peak (~0.53 s = F16) aligns directly with the F16 fly-through clip;
+        # keep +3f padded tail so the 1g pendulum drop & metallic settle breathe cleanly to F27.
         s_start = int(0.38 * sr)
         s_end = min(int(0.78 * sr), len(base))
-        dst = s_start + int(round((2.0 / 30.0) * sr))
+        dst = s_start
         seg = base[s_start:s_end]
         count = min(len(seg), target_samples - dst)
         if count > 0:
@@ -258,7 +259,7 @@ def main() -> None:
     out.mkdir(parents=True, exist_ok=True)
 
     specs = [
-        ("helmet_stow_foley.wav", "helmet_held_to_stow", STOW_FRAMES, 18, True, synth_carabiner_stow),
+        ("helmet_stow_foley.wav", "helmet_held_to_stow", STOW_FRAMES, 16, True, synth_carabiner_stow),
         ("helmet_unstow_foley.wav", "helmet_stow_to_held", UNSTOW_FRAMES, 21, False, synth_carabiner_unstow),
     ]
     report = {}

@@ -29,8 +29,8 @@ namespace SuitProtocol
         // zero that nothing in the engine divides by a degenerate scale.
         constexpr float kStashedProxyScale = 0.0001F;
         constexpr char kBeltTetherMeshPath[] = "SuitProtocol\\helmet_carabiner.nif";
-        // Balanced Guided Catch (v9) fly-through stow clips onto the carabiner IN MOTION at F18
-        // (1-frame moving overlap until osf.prop.destroy at F19) with ZERO freeze frame, inheriting
+        // Balanced Guided Catch fly-through stow clips onto the carabiner IN MOTION at F16
+        // (1-frame moving overlap until osf.prop.destroy at F17) with ZERO freeze frame, inheriting
         // live carried angular velocity directly into TetherPendulum!
         constexpr float kTetherReleaseHoldMs = 0.0F;
         constexpr float kTetherReleaseSeatMs = 60.0F;
@@ -696,8 +696,8 @@ namespace SuitProtocol
             }
             if (!AttachProxy(profile.stow, loading)) return;
             if (UseBeltTetherFor(m_proxyHelmetForm)) {
-                // Capture exact live 2-link clip pose + angular velocity at F18 (Balanced Guided Catch)
-                // and launch the coupled 2-link gravity catch IMMEDIATELY (zero freeze frame!).
+                // Capture exact live 2-link clip pose + angular velocity at F16 (Balanced Guided Catch)
+                // and launch the coupled 2-link 1g gravity catch IMMEDIATELY (zero freeze frame!).
                 const auto* fit = ResolveEquippedModelFit();
                 const auto now = std::chrono::steady_clock::now();
                 BeltTetherReleaseState rel{
@@ -1149,7 +1149,7 @@ namespace SuitProtocol
                         m_tetherStrapTrack = TetherStrapTrackMode::None;
                     }
                 } else if (carried && carried->strap.cradleGapM < 0.090F) {
-                    // Record live carried 2-link pose on final approach so F18 stow.handoff
+                    // Record live carried 2-link pose on final approach so F16 stow.handoff
                     // inherits exact C1 linear & angular momentum into TetherPendulum.
                     const bool pushSample = !m_tetherApproachCurr.valid ||
                         std::chrono::duration<float>(now - m_tetherApproachCurr.time).count() >= 0.010F;

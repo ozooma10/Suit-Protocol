@@ -1336,9 +1336,9 @@ namespace
         const auto& abortToStowed = FindScene(HelmetScenes::AbortToStowed);
         CHECK(abortToStowed["stages"].size() == 2);
         CHECK(CountActions(abortToStowed["stages"][0], "osf.prop.destroy") == 0);
-        CHECK(HasCue(abortToStowed["stages"][1], "suitprotocol.stow.handoff", 18));
+        CHECK(HasCue(abortToStowed["stages"][1], "suitprotocol.stow.handoff", 16));
         CHECK(abortToStowed["stages"][1]["action"][1]["type"] == "osf.prop.destroy");
-        CHECK(abortToStowed["stages"][1]["action"][1]["atFrame"] == 19);
+        CHECK(abortToStowed["stages"][1]["action"][1]["atFrame"] == 17);
         CHECK(HasCue(abortToStowed["stages"][1], "suitprotocol.audio.stow", 0));
         CHECK(!abortToStowed["stages"][1].contains("sound"));
 
@@ -1349,8 +1349,8 @@ namespace
         CHECK(CountActions(unseal["stages"][0], "osf.prop.destroy") == 0);
         CHECK(HasCue(unseal["stages"][0], "suitprotocol.transition.commit", 63));
         CHECK(HasCue(unseal["stages"][1], "suitprotocol.hold.enter", 0));
-        CHECK(HasCue(unseal["stages"][2], "suitprotocol.stow.handoff", 18));
-        CHECK(unseal["stages"][2]["action"][1]["atFrame"] == 19);
+        CHECK(HasCue(unseal["stages"][2], "suitprotocol.stow.handoff", 16));
+        CHECK(unseal["stages"][2]["action"][1]["atFrame"] == 17);
 
         const auto& carried = FindScene(
             "suitprotocol.route.helmet.head_to_held");
@@ -1387,7 +1387,7 @@ namespace
         CHECK(hold["stages"][1]["clips"][0]["mask"] == "rightArm");
         CHECK(HasCue(hold["stages"][1], "suitprotocol.hold.enter", 0));
         CHECK(HasCue(hold["stages"][2], "suitprotocol.hold.exit", 0));
-        CHECK(HasCue(hold["stages"][2], "suitprotocol.stow.handoff", 18));
+        CHECK(HasCue(hold["stages"][2], "suitprotocol.stow.handoff", 16));
 
         const auto& sealTucked = FindScene(HelmetScenes::SealTucked);
         CHECK(sealTucked["stages"].size() == 1);
@@ -4864,10 +4864,10 @@ namespace
             CHECK(std::abs(recon.rotation[i] - perturbedInHips.rotation[i]) < 2e-3F);
         }
 
-        // Simulate coupled 2-link C1 velocity-inherited gravity catch -> both strap & helmet must
-        // swing smoothly back & down to rest within ~1.4 s without clipping inward into the hip.
+        // Simulate coupled 2-link C1 velocity-inherited 1g gravity catch -> both strap & helmet must
+        // swing smoothly back & down to rest without an unphysical slingshot spike or hip clipping.
         TetherPendulum pendulum;
-        const TetherVelocity liveVel{ -0.25F, -2.55F, -3.35F, 0.70F, -1.15F };
+        const TetherVelocity liveVel{ -0.28F, -2.85F, -3.70F, 0.78F, -1.25F };
         pendulum.BeginReleaseDrop(
             decExact.strapOutRad, decExact.strapTanRad, decExact.helmOutRad, decExact.helmTanRad, decExact.helmTwistRad,
             &liveVel);
@@ -4877,14 +4877,14 @@ namespace
             pendulum.Step(1.0F / 60.0F, kUpright, { 0.0F, 0.0F, 1.0F }, layout.loadedRestOutRad, true);
             minOutSeen = std::min(minOutSeen, pendulum.Pose().helmOutRad);
             if (i == 5) {
-                // Crisp 1g gravity acceleration: mid-fall at 0.10 s without slow-motion float.
-                CHECK(pendulum.Pose().strapTanRad < 26.0F * kDeg && pendulum.Pose().strapTanRad > 8.0F * kDeg);
-                CHECK(pendulum.Pose().helmOutRad < 50.0F * kDeg && pendulum.Pose().helmOutRad > 18.0F * kDeg);
+                // Balanced 1g compound-pendulum drop: brisk mid-fall at 0.10 s without slingshot whip.
+                CHECK(pendulum.Pose().strapTanRad < 28.0F * kDeg && pendulum.Pose().strapTanRad > 14.0F * kDeg);
+                CHECK(pendulum.Pose().helmOutRad < 60.0F * kDeg && pendulum.Pose().helmOutRad > 40.0F * kDeg);
             }
             if (i == 42) {
-                // Settled crisply within 0.70 s (no slow-creep tail).
-                CHECK(std::abs(pendulum.Pose().helmOutRad) < 5.0F * kDeg);
-                CHECK(std::abs(pendulum.Pose().strapTanRad) < 5.0F * kDeg);
+                // Settled crisply within 0.72 s (no slow-creep tail or bouncy rebound).
+                CHECK(std::abs(pendulum.Pose().helmOutRad) < 4.0F * kDeg);
+                CHECK(std::abs(pendulum.Pose().strapTanRad) < 4.0F * kDeg);
             }
         }
         CHECK(minOutSeen >= -8.0F * kDeg);

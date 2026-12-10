@@ -1,18 +1,17 @@
-"""Author Balanced Guided Catch (v9) continuous-arc stow (30f) & pull-unclip (34f) clips.
+"""Author Balanced Guided Catch (v9) continuous-arc stow (28f) & pull-unclip (34f) clips.
 
 Produces upperBody clips anchored over neutral C_Hips using OSF Animation's exact
 upperBody spine feather weights (C_Spine=0.25, C_Spine1=0.50, C_Spine2=0.75, C_Chest=1.00):
 
-- helmet_held_to_stow.af (30 frames = 0.967 s @ 30 fps; stow.handoff F18, destroy F19):
-    - F00..F18: ONE continuous C1 SE(3) Hermite arc on the exact helmet_hold -> rest geodesic
+- helmet_held_to_stow.af (28 frames = 0.900 s @ 30 fps; stow.handoff F16, destroy F17):
+    - F00..F16: ONE continuous C1 SE(3) Hermite arc on the exact helmet_hold -> rest geodesic
                 (detour = 2.2 deg!), letting the heavy crown pivot naturally by gravity inside
                 the palm (0.0 mm palm slide) into the contact-driven carabiner gate (strapTan=+38 deg)
-                with ZERO deceleration stop at F18!
-    - F18..F19: Moving 1-frame overlap: F19 moves along the exact live 2-link pendulum step while
-                C++ TetherPendulum inherits the live carried angular velocity with zero freeze frame
-                (0.5 deg rotation-axis delta across hand-to-physics handoff!).
-    - F19..F29: Fingers uncurl gently off the rim and right hand peels cleanly outward-forward
-                back to idle while physics catches the momentum into the Candidate B 58-deg hang.
+                with ZERO deceleration stop at F16!
+    - F16..F17: Moving 1-frame overlap: F17 moves along the exact live 2-link 1g pendulum step while
+                C++ TetherPendulum inherits the live carried angular velocity with zero freeze frame.
+    - F17..F27: Fingers uncurl gently off the rim and right hand peels cleanly outward-forward
+                back to idle while 1g compound-pendulum physics catches the momentum smoothly.
 
 - helmet_stow_to_held.af (34 frames = 1.100 s @ 30 fps; grab/suspend F11, unclip F21):
     - F00..F11: Subtle right torso turn and natural rear-hip reach onto the stowed helmet.
@@ -47,9 +46,9 @@ SOURCES = {
     "helmet_held_to_stow": "e6204984453ba8c3a91f0eca7dcf305a5110ddb0491b80e44b8688920de6792e",
     "helmet_stow_to_held": "72452cd7e98cc9af2a9dc8d9affb1c5ec98f6aabb42453103fff9d1d978b20a9",
 }
-STOW_FRAMES = 30
+STOW_FRAMES = 28
 UNSTOW_FRAMES = 34
-STOW_CLIP_FRAME = 18
+STOW_CLIP_FRAME = 16
 STOW_CONTACT_FRAMES = (STOW_CLIP_FRAME,)
 UNSTOW_GRAB_FRAME = 11
 UNSTOW_UNCLIP_FRAME = 21
@@ -75,9 +74,9 @@ CLIP_HELM_TAN_DEG = -20.0
 CLIP_HELM_TWIST_DEG = 25.0
 CLIP_PALM_PIVOT_DEG = -45.0
 
-# Exact C1 fly-through angular velocity (rad/s) at stow clip-on (F18), inherited directly by C++ TetherPendulum!
-# Tuned so hand speed builds monotonically through F00..F18 (~0.85 m/s) into ONE unbroken bell curve!
-CLIP_RELEASE_VEL_RAD_S = (-0.25, -2.55, -3.35, 0.70, -1.15)
+# Exact C1 fly-through angular velocity (rad/s) at stow clip-on (F16), inherited directly by C++ TetherPendulum!
+# Matched to the brisk 16-frame carry (~0.92 m/s, ~310 deg/s) so true 1g gravity crests smoothly (~1.12 m/s).
+CLIP_RELEASE_VEL_RAD_S = (-0.28, -2.85, -3.70, 0.78, -1.25)
 
 
 def _rx(rad: float) -> np.ndarray:
@@ -219,23 +218,23 @@ def step_2link_pendulum(
     dt_total: float,
     loaded_rest_out: float = math.radians(11.0),
 ) -> tuple[tuple[float, float, float, float, float], tuple[float, float, float, float, float]]:
-    """Exact Python mirror of SuitProtocol::TetherPendulum::Step() during 2-link release catch."""
+    """Exact Python mirror of SuitProtocol::TetherPendulum::Step() during 2-link 1g release catch."""
     so, st, ho, ht, htw = q_rad
     v_so, v_st, v_ho, v_ht, v_htw = v_rad_s
     substeps = max(1, int(round(dt_total / (1.0 / 120.0))))
     dt = dt_total / substeps
-    w1, z1 = 9.6, 0.44
-    w2 = 8.6
-    w_tw, z_tw = 8.8, 0.45
+    w1, z1 = 6.7, 0.58
+    w2 = 6.4
+    w_tw, z_tw = 6.7, 0.58
     min_so = loaded_rest_out
     min_ho = -math.radians(5.25)
     for _ in range(substeps):
-        z2 = 0.22 if (ho > 0.05 and v_ho < 0.0) else 0.54
-        dd_so = -(w1 * w1) * (so - loaded_rest_out) - (2.0 * z1 * w1) * v_so
-        dd_st = -(w1 * w1) * st - (2.0 * z1 * w1) * v_st
-        dd_ho = -(w2 * w2) * ho - (2.0 * z2 * w2) * v_ho
-        dd_ht = -(w2 * w2) * ht - (2.0 * z2 * w2) * v_ht - 0.14 * dd_st
-        dd_htw = -(w_tw * w_tw) * htw - (2.0 * z_tw * w_tw) * v_htw
+        z2 = 0.46 if (ho > 0.05 and v_ho < 0.0) else 0.68
+        dd_so = (w1 * w1) * math.sin(loaded_rest_out - so) - (2.0 * z1 * w1) * v_so
+        dd_st = (w1 * w1) * math.sin(-st) - (2.0 * z1 * w1) * v_st
+        dd_ho = (w2 * w2) * math.sin(-ho) - (2.0 * z2 * w2) * v_ho
+        dd_ht = (w2 * w2) * math.sin(-ht) - (2.0 * z2 * w2) * v_ht - 0.12 * dd_st
+        dd_htw = -(w_tw * w_tw) * math.sin(htw) - (2.0 * z_tw * w_tw) * v_htw
         v_so += dd_so * dt; v_st += dd_st * dt
         v_ho += dd_ho * dt; v_ht += dd_ht * dt; v_htw += dd_htw * dt
         so += v_so * dt; st += v_st * dt
@@ -245,7 +244,7 @@ def step_2link_pendulum(
             if v_so < 0.0: v_so = 0.0
         if ho < min_ho:
             ho = min_ho
-            if v_ho < 0.0: v_ho = -v_ho * 0.26
+            if v_ho < 0.0: v_ho = -v_ho * 0.10
     return (so, st, ho, ht, htw), (v_so, v_st, v_ho, v_ht, v_htw)
 
 
@@ -579,35 +578,35 @@ def plan_clip(
     plan = []
     for f in range(num_frames):
         if name == "helmet_held_to_stow":
-            # === STOW (F00..F31, C1 fly-through clip at F20, moving overlap at F21, organic follow-through!) ===
-            # Subtle offset torso/shoulder lead-follow: leads by ~2f on approach, settles smoothly after release.
+            # === STOW (F00..F27, C1 fly-through clip at F16, moving overlap at F17, organic follow-through!) ===
+            # Subtle offset torso/shoulder lead-follow: leads by ~1f on approach, settles smoothly after release.
             if f <= STOW_CLIP_FRAME + 2:
                 torso_w = 0.80 * smoothstep(f / float(STOW_CLIP_FRAME - 1))
             else:
                 torso_w = 0.80 * (1.0 - smoothstep((f - (STOW_CLIP_FRAME + 2.0)) / float(num_frames - 1 - (STOW_CLIP_FRAME + 2.0))))
 
-            right_retract_w = 0.72 * smoothstep((f - 2.0) / 14.0) * (1.0 - smoothstep((f - (STOW_CLIP_FRAME + 1.0)) / 10.0))
-            head_hip_w = 0.72 * smoothstep((f - 1.0) / 14.0) * (1.0 - smoothstep((f - (STOW_CLIP_FRAME + 1.0)) / 10.0))
-            r_held_w = 1.0 - 0.65 * smoothstep((f - 3.0) / 15.0)
+            right_retract_w = 0.72 * smoothstep((f - 1.0) / float(STOW_CLIP_FRAME - 2)) * (1.0 - smoothstep((f - (STOW_CLIP_FRAME + 1.0)) / 9.0))
+            head_hip_w = 0.72 * smoothstep((f - 1.0) / float(STOW_CLIP_FRAME - 2)) * (1.0 - smoothstep((f - (STOW_CLIP_FRAME + 1.0)) / 9.0))
+            r_held_w = 1.0 - 0.65 * smoothstep((f - 2.0) / float(STOW_CLIP_FRAME - 2))
             if f > STOW_CLIP_FRAME:
-                r_held_w = 0.35 * (1.0 - smoothstep((f - float(STOW_CLIP_FRAME)) / 10.0))
-            # Fingers begin uncurling gently right across F19..F24 as the hand lets go of the rim!
+                r_held_w = 0.35 * (1.0 - smoothstep((f - float(STOW_CLIP_FRAME)) / 9.0))
+            # Fingers begin uncurling gently right across F16..F21 as the hand lets go of the rim!
             r_grip_w = 1.0 - smoothstep((f - (STOW_CLIP_FRAME - 0.5)) / 4.5)
-            r_contact_blend = smoothstep((f - 4.0) / 14.0) * (1.0 - smoothstep((f - (STOW_CLIP_FRAME + 1.0)) / 10.0))
+            r_contact_blend = smoothstep((f - 2.0) / float(STOW_CLIP_FRAME - 2)) * (1.0 - smoothstep((f - (STOW_CLIP_FRAME + 1.0)) / 9.0))
 
             if f == 0:
                 ao = ao_held.copy()
                 r_wr = r_wrist_held.copy()
                 r_on_shell = True
             elif f <= STOW_CLIP_FRAME:
-                # ONE continuous C1 SE(3) Hermite arc accelerating smoothly through F00..F20 into exact pendulum velocity!
+                # ONE continuous C1 SE(3) Hermite arc accelerating smoothly through F00..F16 into exact 1g pendulum velocity!
                 s = f / float(STOW_CLIP_FRAME)
                 ao = _se3_hermite(
                     ao_held, z3, z3, clip_helmet, v_clip_world, w_clip_body,
                     s, stow_approach_dur, 0.022 * hip_clear_w,
                 )
-                # Hold exact grip_held during early crossfade (F00..F04), then smooth gravity pivot in palm to F20 (0.0 mm slide!).
-                piv_w = smoothstep((f - 4.0) / float(STOW_CLIP_FRAME - 4.0))
+                # Hold exact grip_held during early blend (F00..F02), then smooth gravity pivot in palm to F16 (0.0 mm slide!).
+                piv_w = smoothstep((f - 2.0) / float(STOW_CLIP_FRAME - 2.0))
                 r_wr = ao @ pivoted_grip(CLIP_PALM_PIVOT_DEG * piv_w)
                 r_on_shell = True
             elif f < num_frames - 1:

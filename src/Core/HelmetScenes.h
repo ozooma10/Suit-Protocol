@@ -13,6 +13,7 @@ namespace SuitProtocol::HelmetScenes
     inline constexpr char AbortToStowed[] = "suitprotocol.route.helmet.abort_to_stowed";
     inline constexpr char AbortToStowedStow[] = "suitprotocol.route.helmet.abort_to_stowed/segment-2";
     inline constexpr char Hold[] = "suitprotocol.route.helmet.hold";
+    inline constexpr char HoldStowRoute[] = "suitprotocol.route.helmet.hold/segment-3";
     inline constexpr char SealHeller[] = "suitprotocol.route.helmet.stowed_to_head.heller";
     inline constexpr char SealFromHoldHeller[] = "suitprotocol.route.helmet.held_to_head.heller";
 
@@ -25,6 +26,7 @@ namespace SuitProtocol::HelmetScenes
     inline constexpr char AbortToStowedTucked[] = "suitprotocol.route.helmet.abort_to_stowed.tucked";
     inline constexpr char AbortToStowedTuckedStow[] = "suitprotocol.route.helmet.abort_to_stowed.tucked/segment-2";
     inline constexpr char HoldTucked[] = "suitprotocol.route.helmet.hold.tucked";
+    inline constexpr char HoldTuckedStowRoute[] = "suitprotocol.route.helmet.hold.tucked/segment-3";
     inline constexpr char SealHellerTucked[] = "suitprotocol.route.helmet.stowed_to_head.heller.tucked";
 
     inline constexpr char Equip1P[] = "suitprotocol.helmet_1p_equip";
@@ -58,5 +60,9 @@ namespace SuitProtocol::HelmetScenes
     inline const char* HoldRoute(bool beltClip = true)
     {
         return beltClip ? Hold : HoldTucked;
+    }
+    inline const char* HoldStow(bool beltClip = true)
+    {
+        return beltClip ? HoldStowRoute : HoldTuckedStowRoute;
     }
 }
