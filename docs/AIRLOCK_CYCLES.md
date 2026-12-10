@@ -61,6 +61,29 @@ contains that companion. Its existing scene ownership and stagger rules remain.
   most 60 seconds, even if the doors stay stuck. Loading, cell changes,
   reconciliation and leaving Automatic mode also clear it.
 
+## Animated load doors to exposed exteriors
+
+Automatic mode also anticipates sealing when the player activates an accessible,
+unlocked load door (`TESObjectDOOR` with `ExtraTeleport`) in breathable air
+whose linked destination resolves to a confirmed exposed exterior cell (using
+the same `ENV_Loc_NotSealedEnvironment` / atmosphere check as airlocks, with
+`ExtraPersistentCell` fallback for unloaded exteriors) and whose animation graph
+enters `GetOpenState() == 2` (Opening) before `FaderMenu` starts — for example,
+Cydonia's main gate (`002B3BC7`, ~5.5 s opening delay) or airlock/temple load
+doors.
+
+- A short confirmation window (0.25 s) waits for `3 -> 2` on the next animation
+  tick, so locked, script-blocked, and instant non-animated load doors
+  (`AutoloadDoor_Cave`, `LoadElevator_InvisibleDoor`, etc.) never trigger it.
+- Nearby automatic followers in the same cell (within 20 m of the door or
+  player) participate under the normal breathable stagger rules.
+- An already-running seal continues smoothly through `FaderMenu` fade-out until
+  `LoadingMenu` or cell change instead of snapping back to the hip mid-fade; no
+  new animation starts during a fade.
+- Doors that open without fading release after 1.5 s, and sealing is hard-capped
+  at 20 s; loading, cell changes, reconciliation, and leaving Automatic mode
+  clear it immediately.
+
 ## Validation
 
 The current native suite covers activation and occupancy, cycle progression

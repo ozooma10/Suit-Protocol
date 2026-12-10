@@ -250,8 +250,12 @@ A following companion from the same cabin seals on exposed arrival during the
 fade; companions waiting inside are unaffected. Breathable landings and docked
 station exits keep ordinary helmet behavior.
 Both are built into Automatic mode. Travel is never delayed; unknown
-destinations retain ordinary policy. An ordinary load door gives no advance
-signal: the helmet goes on at the far side.
+destinations retain ordinary policy. Activating an accessible, animated load
+door whose teleport destination is confirmed exposed (such as the Cydonia main
+gate or an airlock load door) starts sealing while the door's opening animation
+plays and lets an in-progress seal continue through the fade-out; instant
+non-animated load doors, locked doors, and breathable or interior destinations
+retain ordinary policy.
 
 Console equivalents (close the console to let queued gameplay work run):
 

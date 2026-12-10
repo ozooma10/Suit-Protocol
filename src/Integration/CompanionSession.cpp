@@ -23,9 +23,9 @@ namespace SuitProtocol
     }
 
     void CompanionSession::Tick(double nowSeconds, const FrameUIState& ui, bool loading, bool animationAvailable,
-        const CompanionStagger& stagger, std::size_t proximityRank, bool airlockSealing, FollowerState follower, const Status& player,
-        std::optional<Request> manualCommand, const ActorPlace& playerPlace, bool playerExposedExterior,
-        std::optional<TargetState> playerOverride)
+        const CompanionStagger& stagger, std::size_t proximityRank, bool airlockSealing, bool loadDoorSealing,
+        FollowerState follower, const Status& player, std::optional<Request> manualCommand,
+        const ActorPlace& playerPlace, bool playerExposedExterior, std::optional<TargetState> playerOverride)
     {
         if (m_released) return;
         SP_PROFILE_SCOPE("Companion.SessionTick");
@@ -109,31 +109,33 @@ namespace SuitProtocol
         }
 
         auto status = m_protocol.GetStatus();
-        const auto blocker = frame.CheckAvailability(status);
+        const auto blocker = frame.CheckAvailability(status, loadDoorSealing);
         if (m_automatic) frame.ObserveActivity(automaticPolicy);
 
+        const bool anticipatedSeal = airlockSealing || loadDoorSealing;
         BusyReason loggedBusy{ BusyReason::None };
         if (!ui.photoModeOpen && (automaticPolicy || !breathable)) {
-            if (!breathable) {
+            const auto mirroredOverride = SamePlace(playerPlace, m_place.Current()) ? playerOverride : std::nullopt;
+            const auto natural = AutoPolicy::NaturalTarget(breathable, anticipatedSeal);
+            const auto desired = (!breathable || anticipatedSeal) ? natural : mirroredOverride.value_or(natural);
+            const double startNotBefore = stagger.Until(frame.Cell(), desired, ActorFormID());
+            if (!breathable || (anticipatedSeal && !blocker && nowSeconds >= startNotBefore)) {
                 m_manualFollow.Reset();
                 m_protocol.AbortUnseal();
                 status = m_protocol.GetStatus();
             }
-            const auto mirroredOverride = SamePlace(playerPlace, m_place.Current()) ? playerOverride : std::nullopt;
-            const auto natural = AutoPolicy::NaturalTarget(breathable, airlockSealing);
-            const auto desired = (!breathable || airlockSealing) ? natural : mirroredOverride.value_or(natural);
             const auto busy = frame.ReadBusy(blocker, !IsSealed(desired));
             const auto action = m_autoPolicy.Update({
                 .now = nowSeconds,
                 .breathable = breathable,
-                .airlockSealing = airlockSealing,
+                .airlockSealing = anticipatedSeal,
                 .busy = busy != BusyReason::None,
                 .areaChanged = areaChanged,
                 .carriable = carriable,
                 .animationAvailable = animationAvailable,
                 .current = status.stable,
                 .animating = status.active.has_value(),
-                .startNotBefore = stagger.Until(frame.Cell(), desired, ActorFormID()),
+                .startNotBefore = startNotBefore,
                 .mirroredOverride = mirroredOverride,
                 .mode = automaticPolicy ? BehaviorMode::Automatic : BehaviorMode::Manual
             });

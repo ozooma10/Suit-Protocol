@@ -7,6 +7,7 @@
 #include "Core/DiagnosticNames.h"
 #include "Core/PollToken.h"
 #include "Core/AirlockCycle.h"
+#include "Core/LoadDoorSeal.h"
 #include "Core/HairGeometryNames.h"
 #include "Core/GeometryFadeState.h"
 #include "Core/BeltTether.h"
@@ -7210,6 +7211,135 @@ namespace
             CHECK(ev0.overrideExposed && ev0.dispatchClear && probeCalls == 1);
             const auto ev1 = guard.Evaluate(1.5, true, true, probe);
             CHECK(ev1.overrideExposed && !ev1.dispatchClear && probeCalls == 1);
+        }
+    }
+
+    TEST(TestLoadDoorSealImmediateAndDelayedOpenConfirmation)
+    {
+        // Immediate start when GetOpenState is already 2 (Opening) at activation.
+        LoadDoorSeal seal;
+        CHECK(seal.TryArm(0x2B3DA2, 0x2B3BC7, { 0x5986 }, 2, false, 10.0));
+        CHECK(seal.Active(10.0) && !seal.Confirming());
+        CHECK(seal.Door() == 0x2B3BC7 && seal.Cell() == 0x2B3DA2);
+        CHECK(seal.Companions().size() == 1 && seal.Companions()[0] == 0x5986);
+
+        // Stays active across a multi-second animated opening (e.g. Cydonia 5.46 s)
+        // and through FaderMenu fade-out after openState transitions 2 -> 1.
+        seal.Observe(0x2B3DA2, true, true, 2, false, 15.0);
+        CHECK(seal.Active(15.0));
+        seal.Observe(0x2B3DA2, true, true, 1, false, 15.46); // brief frame before FaderMenu
+        CHECK(seal.Active(15.46));
+        seal.Observe(0x2B3DA2, true, true, 1, true, 15.50);  // FaderMenu fading out
+        CHECK(seal.Active(15.50));
+        seal.Observe(0x2B3DA2, true, true, 1, true, 15.90);
+        CHECK(seal.Active(15.90));
+        // Cell change resets cleanly on arrival.
+        seal.Observe(0x2C7792, true, true, 1, true, 16.0);
+        CHECK(!seal.PendingOrActive() && !seal.Active(16.0));
+
+        // One-frame anim-graph lag: openState == 3 (Closed) at activation enters Confirming,
+        // then promotes to Sealing once GetOpenState reports 2 (Opening) within 0.25 s.
+        CHECK(seal.TryArm(0x2B3DA2, 0x2B3BC7, { 0x5986 }, 3, false, 20.0));
+        CHECK(seal.PendingOrActive() && seal.Confirming() && !seal.Active(20.0));
+        seal.Observe(0x2B3DA2, true, true, 3, false, 20.05);
+        CHECK(seal.Confirming() && !seal.Active(20.05));
+        seal.Observe(0x2B3DA2, true, true, 2, false, 20.08);
+        CHECK(seal.Active(20.08) && !seal.Confirming());
+        // Leaving Automatic mode immediately clears sealing.
+        seal.Observe(0x2B3DA2, false, true, 2, false, 20.20);
+        CHECK(!seal.PendingOrActive());
+    }
+
+    TEST(TestLoadDoorSealRejectsInstantBlockedAndStuckDoors)
+    {
+        LoadDoorSeal seal;
+        const double dnan = std::numeric_limits<double>::quiet_NaN();
+        const double dinf = std::numeric_limits<double>::infinity();
+
+        // Reject invalid inputs, non-animated/instant states, and already-fading activations.
+        CHECK(!seal.TryArm(0, 0x100, {}, 2, false, 1.0));
+        CHECK(!seal.TryArm(0x10, 0, {}, 2, false, 1.0));
+        CHECK(!seal.TryArm(0x10, 0x100, {}, 2, true, 1.0));
+        CHECK(!seal.TryArm(0x10, 0x100, {}, 0, false, 1.0));
+        CHECK(!seal.TryArm(0x10, 0x100, {}, 1, false, 1.0));
+        CHECK(!seal.TryArm(0x10, 0x100, {}, 4, false, 1.0));
+        CHECK(!seal.TryArm(0x10, 0x100, {}, 2, false, dnan));
+        CHECK(!seal.TryArm(0x10, 0x100, {}, 2, false, dinf));
+
+        // Script-blocked door stays Closed (3): expires after kConfirmWindowSeconds,
+        // and repeated activations cannot extend the confirmation window.
+        CHECK(seal.TryArm(0x10, 0x100, {}, 3, false, 5.0));
+        CHECK(!seal.TryArm(0x10, 0x100, {}, 3, false, 5.20));
+        seal.Observe(0x10, true, true, 3, false, 5.24);
+        CHECK(seal.Confirming());
+        seal.Observe(0x10, true, true, 3, false, 5.25);
+        CHECK(!seal.PendingOrActive() && !seal.Active(5.25));
+
+        // Instant door that fades while Confirming cancels without ever sealing.
+        CHECK(seal.TryArm(0x10, 0x101, {}, 3, false, 10.0));
+        seal.Observe(0x10, true, true, 3, true, 10.02);
+        CHECK(!seal.PendingOrActive());
+
+        // Door that opens (2 -> 1) without ever fading (e.g. script-cancelled teleport)
+        // releases cleanly after kPostOpenGraceSeconds.
+        CHECK(seal.TryArm(0x10, 0x102, {}, 2, false, 20.0));
+        seal.Observe(0x10, true, true, 1, false, 22.0);
+        CHECK(seal.Active(22.0));
+        seal.Observe(0x10, true, true, 1, false, 23.4);
+        CHECK(seal.Active(23.4));
+        seal.Observe(0x10, true, true, 1, false, 23.5);
+        CHECK(!seal.PendingOrActive() && !seal.Active(23.5));
+
+        // Repeated Use during Sealing cannot extend kMaxSealingSeconds; stuck door expires.
+        CHECK(seal.TryArm(0x10, 0x103, {}, 2, false, 30.0));
+        CHECK(!seal.TryArm(0x10, 0x103, {}, 2, false, 40.0));
+        CHECK(seal.Active(49.9));
+        CHECK(!seal.Active(50.0));
+        seal.Observe(0x10, true, true, 2, false, 50.0);
+        CHECK(!seal.PendingOrActive());
+
+        // Non-finite or backward clock samples reset cleanly.
+        CHECK(seal.TryArm(0x10, 0x104, {}, 2, false, 60.0));
+        CHECK(!seal.Active(dnan));
+        seal.Observe(0x10, true, true, 2, false, 59.0);
+        CHECK(!seal.PendingOrActive());
+    }
+
+    TEST(TestLoadDoorSealReversesActiveUnsealAndHeldHelmet)
+    {
+        // Activating an exposed load door while mid-unseal (helmet in hand) redirects
+        // straight to RaiseFromHand instead of finishing stow first.
+        {
+            auto [runtime, protocol] = Rig{ TargetState::Sealed };
+            runtime.allowRedirect = true;
+            protocol.Submit(RequestFor(TargetState::Unsealed, RequestKind::Automatic));
+            protocol.Tick(Ctx());
+            const auto handle = protocol.GetStatus().sceneHandle;
+            protocol.OnCue(handle, "suitprotocol.helmet.hide_head");
+            protocol.OnCue(handle, "suitprotocol.transition.commit");
+            CHECK(protocol.GetStatus().carrier == HelmetCarrier::Hand);
+
+            protocol.AbortUnseal();
+            const auto status = protocol.GetStatus();
+            CHECK(status.phase == Phase::Sealing && status.desired == TargetState::Sealed);
+            CHECK(status.redirecting && status.sceneHandle == handle);
+            CHECK(!runtime.redirects.empty() && runtime.redirects.back().plan.kind == RedirectKind::RaiseFromHand);
+        }
+
+        // Activating an exposed load door while carrying a helmet promotes the hold to seal.
+        {
+            auto [runtime, protocol] = Rig{ TargetState::Unsealed };
+            runtime.allowRedirect = true;
+            CHECK(protocol.ToggleHelmetHold());
+            const auto handle = protocol.GetStatus().helmetHoldSceneHandle;
+            protocol.OnCue(handle, "suitprotocol.hold.enter");
+            CHECK(protocol.GetStatus().holdingHelmet && protocol.GetStatus().carrier == HelmetCarrier::Hand);
+
+            protocol.AbortUnseal();
+            const auto status = protocol.GetStatus();
+            CHECK(status.phase == Phase::Sealing && status.sceneHandle == handle);
+            CHECK(status.active && status.active->fromHelmetHold);
+            CHECK(!runtime.redirects.empty() && runtime.redirects.back().plan.kind == RedirectKind::RaiseFromHand);
         }
     }
 }

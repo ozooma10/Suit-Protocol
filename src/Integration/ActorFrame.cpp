@@ -29,15 +29,24 @@ namespace SuitProtocol
             automatic, m_now, kPostCombatCalmSeconds);
     }
 
-    std::optional<InterruptReason> ActorFrame::CheckAvailability(Status& status)
+    std::optional<InterruptReason> ActorFrame::CheckAvailability(Status& status, bool allowActiveFadeThrough)
     {
-        auto blocker = m_runtime.TransitionBlocker(status.OwnedSceneHandle(), m_ui);
+        auto ui = m_ui;
+        if (allowActiveFadeThrough && status.active && IsSealed(status.active->target)) {
+            ui.fading = false;
+        }
+        auto blocker = m_runtime.TransitionBlocker(status.OwnedSceneHandle(), ui);
         if (blocker && (status.active || status.helmetHoldSceneHandle)) {
             m_protocol.Interrupt(*blocker, false);
             status = m_protocol.GetStatus();
             if (*blocker == InterruptReason::CameraChanged && status.active && status.redirecting) {
                 blocker.reset();
             }
+        }
+        // Never allow a NEW transition to start while FaderMenu is open; only an
+        // already-running load-door seal may continue smoothly through fade-out.
+        if (!blocker && m_ui.fading && !status.active) {
+            return InterruptReason::Loading;
         }
         return blocker;
     }

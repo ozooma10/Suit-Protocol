@@ -8,6 +8,7 @@
 #include "Integration/PapyrusDispatch.h"
 #include "Integration/PoseTelemetry.h"
 #include "Integration/PresentationPersistence.h"
+#include "Integration/ReferenceState.h"
 #include "Profiling/Profile.h"
 #include "Profiling/ProfilerHost.h"
 #include "RE/M/Main.h"
@@ -243,6 +244,7 @@ namespace SuitProtocol
         if (loading) {
             m_place.MarkFaded();
             m_airlock.Reset();
+            m_loadDoor.Reset();
             m_companionStagger.Reset();
         } else {
             SP_PROFILE_SCOPE("Tick.Environment");
@@ -270,9 +272,11 @@ namespace SuitProtocol
             }
             m_airlock.Observe(m_place.Current().cell, m_settings.mode == BehaviorMode::Automatic, nowSeconds);
             if (m_airlock.PollDue(nowSeconds)) PollAirlock(nowSeconds);
+            PollLoadDoor(ui.fading, nowSeconds);
             if (m_runtime->VanillaSealed()) {
                 SP_PROFILE_CALL("Tick.ExposureAudio",
-                    m_runtime->ObserveExposure(nowSeconds, m_runtime->CanHideHelmet(), m_airlock.Active(nowSeconds)));
+                    m_runtime->ObserveExposure(nowSeconds, m_runtime->CanHideHelmet(),
+                        m_airlock.Active(nowSeconds) || m_loadDoor.Active(nowSeconds)));
             }
         }
 
@@ -280,7 +284,7 @@ namespace SuitProtocol
             SP_PROFILE_SCOPE("Tick.DrainCommands");
             FrameProfiler::Scope scope{ PerfZone::DrainCommands };
             m_frameManualCommand.reset();
-            DrainCommands(loading, commandEpoch, nowSeconds);
+            DrainCommands(loading, ui.fading, commandEpoch, nowSeconds);
         }
 
         const bool automatic = m_settings.mode == BehaviorMode::Automatic;
@@ -293,18 +297,19 @@ namespace SuitProtocol
             REX::INFO("[Automatic] combat ended; automatic removal waits {:.2f}s", kPostCombatCalmSeconds);
         }
 
+        const bool loadDoorSealing = !loading && m_loadDoor.Active(nowSeconds);
         auto status = m_protocol->GetStatus();
         std::optional<InterruptReason> blocker;
         {
             SP_PROFILE_SCOPE("Tick.Availability");
             FrameProfiler::Scope scope{ PerfZone::AvailabilityCheck };
-            blocker = frame.CheckAvailability(status);
+            blocker = frame.CheckAvailability(status, loadDoorSealing);
         }
         const bool canPerspectiveHandoff = status.active && !status.redirecting &&
             (!status.committed || (!IsSealed(status.active->target) &&
                                    status.carrier == HelmetCarrier::Hand &&
                                    !status.holdingHelmet));
-        if (!loading && !blocker && canPerspectiveHandoff &&
+        if (!loading && !ui.fading && !blocker && canPerspectiveHandoff &&
             m_runtime->CanSwitchToFirstPerson(status.sceneHandle) &&
             SP_PROFILE_CALL("Tick.PerspectiveHandoff", m_protocol->TrySwitchPerspective(true))) {
             status = m_protocol->GetStatus();
@@ -322,19 +327,20 @@ namespace SuitProtocol
                 !m_runtime->HelmetPresentationExcluded() && m_runtime->VanillaSealed()) {
                 const bool breathable = m_runtime->CanHideHelmet();
                 const bool airlockSealing = m_airlock.Active(nowSeconds);
-                if (!breathable) {
+                const bool anticipatedSeal = airlockSealing || loadDoorSealing;
+                if (!breathable || (anticipatedSeal && !blocker)) {
                     m_protocol->AbortUnseal();
                     status = m_protocol->GetStatus();
                 }
-                const auto natural = AutoPolicy::NaturalTarget(breathable, airlockSealing);
+                const auto natural = AutoPolicy::NaturalTarget(breathable, anticipatedSeal);
                 const auto effectiveDesired = !automatic && breathable ? status.stable :
-                    (areaChanged || !breathable || airlockSealing) ? natural : m_autoPolicy.ManualOverride().value_or(natural);
+                    (areaChanged || !breathable || anticipatedSeal) ? natural : m_autoPolicy.ManualOverride().value_or(natural);
                 const bool wantsChange = effectiveDesired != status.stable && !status.active;
                 const auto busy = wantsChange ? frame.ReadBusy(blocker, !IsSealed(effectiveDesired)) : BusyReason::None;
                 const auto action = m_autoPolicy.Update({
                     .now = nowSeconds,
                     .breathable = breathable,
-                    .airlockSealing = airlockSealing,
+                    .airlockSealing = anticipatedSeal,
                     .busy = busy != BusyReason::None,
                     .areaChanged = areaChanged,
                     .carriable = !wantsChange || m_runtime->EquippedHelmetCarriable(),
@@ -346,9 +352,9 @@ namespace SuitProtocol
                 LogBusy(wantsChange ? busy : BusyReason::None, wantsChange);
                 if (action != AutoAction::None) {
                     const bool sealing = action == AutoAction::AnimateSeal || action == AutoAction::SnapSeal;
-                    REX::INFO("[Automatic] action -> {} (breathable={} airlock={} areaChanged={})",
+                    REX::INFO("[Automatic] action -> {} (breathable={} airlock={} loadDoor={} areaChanged={})",
                         sealing ? "SEALED" : "UNSEALED",
-                        breathable, airlockSealing, areaChanged);
+                        breathable, airlockSealing, loadDoorSealing, areaChanged);
                     frame.ApplyAutoAction(action);
                 }
             } else {
@@ -432,6 +438,7 @@ namespace SuitProtocol
         ResetFollowerWatch();
         m_companionStagger.Reset();
         m_airlock.Reset();
+        m_loadDoor.Reset();
         m_autoPolicy.Reset();
         m_place.Reset();
         m_nextCompanionBindAt = 0;
@@ -477,7 +484,7 @@ namespace SuitProtocol
             *action == Action::PerfDiagnostics || *action == Action::CompanionDiagnostics);
     }
 
-    void RuntimeService::DrainCommands(bool loading, std::uint64_t epoch, double nowSeconds)
+    void RuntimeService::DrainCommands(bool loading, bool fading, std::uint64_t epoch, double nowSeconds)
     {
         if (m_worldOpen.load(std::memory_order_acquire) && !m_hasCommands.load(std::memory_order_acquire)) return;
         std::vector<CommandEnvelope> commands;
@@ -491,7 +498,7 @@ namespace SuitProtocol
         }
         SP_PROFILE_GAUGE("Tick.CommandBatchSize", static_cast<std::int64_t>(commands.size()));
         if (commands.empty()) return;
-        const CommandContext context{ loading, nowSeconds };
+        const CommandContext context{ loading, fading, nowSeconds };
         for (auto& envelope : commands) {
             if (!AcceptCommand(envelope.command, !loading && envelope.epoch == epoch)) {
                 REX::INFO("[Command] discarded stale or lifecycle-blocked command (kind={})", envelope.command.index());
@@ -554,7 +561,7 @@ namespace SuitProtocol
 
     void RuntimeService::Handle(ActivationCommand& value, const CommandContext& context)
     {
-        HandleActivation(value, context.nowSeconds);
+        HandleActivation(value, context.fading, context.nowSeconds);
     }
 
     void RuntimeService::Handle(ApplySettingsCommand& value, const CommandContext&)
@@ -578,6 +585,7 @@ namespace SuitProtocol
             REX::INFO("[Command] mode -> {}", EnumName(m_settings.mode, kModeNames));
             m_autoPolicy.Reset();
             m_airlock.Reset();
+            m_loadDoor.Reset();
             if (m_settings.mode != BehaviorMode::Automatic) m_activity.CancelPostCombatHold();
         }
     }
@@ -675,24 +683,70 @@ namespace SuitProtocol
         }
     }
 
-    void RuntimeService::HandleActivation(const ActivationCommand& command, double nowSeconds)
+    void RuntimeService::PollLoadDoor(bool fading, double nowSeconds)
+    {
+        if (!m_loadDoor.PendingOrActive()) return;
+        SP_PROFILE_SCOPE("Tick.LoadDoorPoll");
+        auto* door = RE::TESForm::LookupByID<RE::TESObjectREFR>(m_loadDoor.Door());
+        const bool present = door && !door->IsDisabled() && !door->IsDeleted();
+        const std::int32_t openState = present ? ReferenceState::GetOpenState(*door) : 0;
+        const bool wasActive = m_loadDoor.Active(nowSeconds);
+        const auto prevState = m_loadDoor.CurrentState();
+        const auto trackedDoor = m_loadDoor.Door();
+        m_loadDoor.Observe(m_place.Current().cell, m_settings.mode == BehaviorMode::Automatic,
+            present, openState, fading, nowSeconds);
+        if (prevState != m_loadDoor.CurrentState()) {
+            if (m_loadDoor.Active(nowSeconds)) {
+                REX::INFO("[LoadDoor] outward seal started door={:08X} cell={:08X} openState={} companions={}",
+                    m_loadDoor.Door(), m_loadDoor.Cell(), openState, m_loadDoor.Companions().size());
+            } else {
+                REX::INFO("[LoadDoor] {} door={:08X} openState={} fading={}",
+                    wasActive ? "outward seal ended" : "door did not open", trackedDoor, openState, fading);
+            }
+        }
+    }
+
+    void RuntimeService::HandleActivation(const ActivationCommand& command, bool fading, double nowSeconds)
     {
         SP_PROFILE_SCOPE("Airlock.Activation");
-        if (m_settings.mode != BehaviorMode::Automatic || m_airlock.Active(nowSeconds) || !m_runtime->InSafeAirlockInterior()) return;
+        if (m_settings.mode != BehaviorMode::Automatic || m_airlock.Active(nowSeconds) || !m_runtime->CanHideHelmet()) return;
         auto* reference = RE::TESForm::LookupByID<RE::TESObjectREFR>(command.formID);
         auto* player = RE::PlayerCharacter::GetSingleton();
         const auto base = reference ? reference->GetBaseObject() : nullptr;
-        if (!base || !base->Is(RE::FormType::kDOOR) || !player ||
+        if (!base || !base->Is(RE::FormType::kDOOR) || reference->IsDisabled() || reference->IsDeleted() || !player ||
             player->data.location.GetSquaredDistance(reference->data.location) > 144.0F) return;
 
         const auto cell = m_place.Current().cell;
-        const auto ids = m_companions.empty() ? std::vector<std::uint32_t>{} : CompanionIDs();
-        const auto sample = AirlockAccess::Read(cell, command.formID, 0, ids);
-        if (!sample) return;
-        if (m_airlock.TryStart(cell, command.formID, *sample,
-            m_runtime->IsAirlockExteriorExposed(sample->outsideDoor), true, nowSeconds)) {
-            REX::INFO("[Airlock] outward cycle started chamber={:08X} outer={:08X} companions={}",
-                m_airlock.Volume(), m_airlock.OutsideDoor(), m_airlock.Companions().size());
+        if (m_runtime->InSafeAirlockInterior()) {
+            const auto ids = m_companions.empty() ? std::vector<std::uint32_t>{} : CompanionIDs();
+            const auto sample = AirlockAccess::Read(cell, command.formID, 0, ids);
+            if (sample && m_airlock.TryStart(cell, command.formID, *sample,
+                m_runtime->IsAirlockExteriorExposed(sample->outsideDoor), true, nowSeconds)) {
+                m_loadDoor.Reset();
+                REX::INFO("[Airlock] outward cycle started chamber={:08X} outer={:08X} companions={}",
+                    m_airlock.Volume(), m_airlock.OutsideDoor(), m_airlock.Companions().size());
+                return;
+            }
+        }
+
+        if (fading || ReferenceState::IsLocked(*reference) || ReferenceState::IsDoorInaccessible(*reference)) return;
+        if (!m_runtime->IsLoadDoorDestinationExposed(*reference)) return;
+        const auto openState = ReferenceState::GetOpenState(*reference);
+        std::vector<std::uint32_t> nearbyCompanions;
+        for (const auto& [id, session] : m_companions) {
+            if (!session || !session->Automatic()) continue;
+            if (m_followers.StateFor(id, nowSeconds) != FollowerState::Following) continue;
+            auto* comp = session->LoadedActor();
+            if (!comp || !comp->parentCell || comp->parentCell->formID != cell) continue;
+            if (comp->data.location.GetSquaredDistance(reference->data.location) <= 400.0F ||
+                comp->data.location.GetSquaredDistance(player->data.location) <= 400.0F) {
+                nearbyCompanions.push_back(id);
+            }
+        }
+        if (m_loadDoor.TryArm(cell, command.formID, std::move(nearbyCompanions), openState, fading, nowSeconds)) {
+            REX::INFO("[LoadDoor] {} door={:08X} cell={:08X} openState={} companions={}",
+                m_loadDoor.Active(nowSeconds) ? "outward seal started" : "awaiting door open",
+                m_loadDoor.Door(), m_loadDoor.Cell(), openState, m_loadDoor.Companions().size());
         }
     }
 
@@ -902,9 +956,10 @@ namespace SuitProtocol
                     CompanionReleaseReason::RosterUnavailable : CompanionReleaseReason::SelectionChanged);
             }
             const bool airlockSealing = m_airlock.Active(nowSeconds) && std::ranges::contains(m_airlock.Companions(), id);
+            const bool loadDoorSealing = !loading && m_loadDoor.Active(nowSeconds) && std::ranges::contains(m_loadDoor.Companions(), id);
             const std::size_t rank = manualRanks.contains(id) ? manualRanks.at(id) : 0;
             session->Tick(nowSeconds, ui, loading || awaitingActor, animationAvailable,
-                m_companionStagger, rank, airlockSealing, state, player, m_frameManualCommand,
+                m_companionStagger, rank, airlockSealing, loadDoorSealing, state, player, m_frameManualCommand,
                 m_place.Current(), playerExposedExterior, m_autoPolicy.ManualOverride());
             if (session->ReleaseComplete()) {
                 if (session->SuppressedActorAfterRelease()) m_suppressedCompanions.insert(id);
@@ -930,6 +985,7 @@ namespace SuitProtocol
         m_runtime->SyncPlayerHelmetAcoustics(true);
         m_autoPolicy.Reset();
         m_airlock.Reset();
+        m_loadDoor.Reset();
         m_activity.Reset();
         m_place.Set(m_runtime->ReadPlace());
         m_excluded = m_runtime->HelmetPresentationExcluded();
@@ -1047,6 +1103,9 @@ namespace SuitProtocol
         REX::INFO("[AirlockDump] chamber={:08X} outer={:08X} cell={:08X} active={} progress={} companions={} safeInside={}",
             m_airlock.Volume(), m_airlock.OutsideDoor(), m_airlock.Cell(), m_airlock.Active(nowSeconds), m_airlock.Progress(),
             m_airlock.Companions().size(), m_runtime->InSafeAirlockInterior());
+        REX::INFO("[LoadDoorDump] door={:08X} cell={:08X} state={} active={} companions={}",
+            m_loadDoor.Door(), m_loadDoor.Cell(), static_cast<int>(m_loadDoor.CurrentState()),
+            m_loadDoor.Active(nowSeconds), m_loadDoor.Companions().size());
         REX::INFO("[ProtocolDump] availability={} blocker={} loading={} animation={} combat={} combatHoldUntil={:.3f} carriable={} fitted={} cell={:08X}",
             blocker ? "BLOCKED" : "AVAILABLE", blocker ? EnumName(*blocker, kInterruptReasonNames) : "NONE",
             m_runtime->IsLoading(), m_runtime->AnimationAvailable(), m_activity.InCombat(), m_activity.HoldUntil(),

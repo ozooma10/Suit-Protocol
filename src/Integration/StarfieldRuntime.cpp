@@ -1422,16 +1422,38 @@ namespace SuitProtocol
         return CanHideHelmet() && HasAirlockInteriorKeyword();
     }
 
+    namespace
+    {
+        bool IsExteriorReferenceExposed(RE::TESObjectREFR* reference, RE::TESObjectCELL* cell)
+        {
+            auto* breathableCondition = LookupBreathableAtmosphereCondition();
+            auto* atmosphere = breathableCondition ? breathableCondition->conditions.head : nullptr;
+            if (!reference || !cell || !cell->IsExterior() || !atmosphere) return false;
+            auto* notSealedEnvironmentKeyword = LookupEditorID<RE::BGSKeyword>("ENV_Loc_NotSealedEnvironment");
+            if (HasKeywordInLocationHierarchy(ResolveCurrentLocation(reference), notSealedEnvironmentKeyword)) return true;
+            return !EvaluateFor(*atmosphere, reference);
+        }
+    }
+
     bool StarfieldRuntime::IsAirlockExteriorExposed(std::uint32_t doorID) const
     {
         auto* door = LookupForm<RE::TESObjectREFR>(doorID);
-        auto* cell = door ? door->parentCell : nullptr;
-        auto* breathableCondition = LookupBreathableAtmosphereCondition();
-        auto* atmosphere = breathableCondition ? breathableCondition->conditions.head : nullptr;
-        if (!door || !cell || !cell->IsExterior() || !atmosphere) return false;
-        auto* notSealedEnvironmentKeyword = LookupEditorID<RE::BGSKeyword>("ENV_Loc_NotSealedEnvironment");
-        if (HasKeywordInLocationHierarchy(ResolveCurrentLocation(door), notSealedEnvironmentKeyword)) return true;
-        return !EvaluateFor(*atmosphere, door);
+        return IsExteriorReferenceExposed(door, door ? door->parentCell : nullptr);
+    }
+
+    bool StarfieldRuntime::IsLoadDoorDestinationExposed(const RE::TESObjectREFR& door) const
+    {
+        const auto* extra = door.extraDataList ? door.extraDataList->GetByType<RE::ExtraTeleport>() : nullptr;
+        if (!extra || !extra->teleportData) return false;
+        const auto destination = extra->teleportData->linkedDoor.get();
+        if (!destination) return false;
+        auto* cell = destination->parentCell;
+        if (!cell && destination->extraDataList) {
+            if (const auto* persistent = destination->extraDataList->GetByType<RE::ExtraPersistentCell>()) {
+                cell = persistent->persistentCell;
+            }
+        }
+        return IsExteriorReferenceExposed(destination.get(), cell);
     }
 
     bool StarfieldRuntime::HasHelmetKeyword(const RE::TESObjectARMO& armor) const
