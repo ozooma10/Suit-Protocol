@@ -410,6 +410,55 @@ def solve_arm_ik(
     return result, reach
 
 
+def _extract_pole(world: dict[str, np.ndarray], side: str) -> np.ndarray:
+    sh = world[f"{side}_Biceps"][:3, 3]
+    el = world[f"{side}_Forearm"][:3, 3]
+    wr = world[f"{side}_Wrist"][:3, 3]
+    d = unit(wr - sh)
+    p = (el - sh) - d * float((el - sh) @ d)
+    return unit(p)
+
+
+def _measure_arm_twist_residuals(
+    side: str,
+    seed_world: dict[str, np.ndarray],
+    ref_world: dict[str, np.ndarray],
+    wrist_bind_rot: np.ndarray,
+    forearm_twist_share: float,
+) -> tuple[np.ndarray, float, float]:
+    """Measure exact elbow pole and (biceps, forearm) axial twist residuals relative to solve_arm_ik."""
+    b_sh, b_el, b_wr = f"{side}_Biceps", f"{side}_Forearm", f"{side}_Wrist"
+    pole = _extract_pole(ref_world, side)
+    solved, _ = solve_arm_ik(side, seed_world, ref_world[b_wr], pole, wrist_bind_rot, forearm_twist_share)
+    ua_axis_local = unit(solved[b_sh][:3, :3].T @ (solved[b_el][:3, 3] - solved[b_sh][:3, 3]))
+    fa_axis_local = unit(solved[b_el][:3, :3].T @ (solved[b_wr][:3, 3] - solved[b_el][:3, 3]))
+    ua_tw = _twist_deg_about(solved[b_sh][:3, :3].T @ ref_world[b_sh][:3, :3], ua_axis_local)
+    fa_tw = _twist_deg_about(solved[b_el][:3, :3].T @ ref_world[b_el][:3, :3], fa_axis_local)
+    return pole, ua_tw, fa_tw
+
+
+def _solve_arm_ik_matched(
+    side: str,
+    world: dict[str, np.ndarray],
+    target_wrist: np.ndarray,
+    pole_hint: np.ndarray,
+    wrist_bind_rot: np.ndarray,
+    forearm_twist_share: float,
+    extra_ua_twist_deg: float,
+    extra_fa_twist_deg: float,
+) -> tuple[dict[str, np.ndarray], float]:
+    """2-bone arm IK with endpoint-matched upper-arm and forearm axial twist for C1-smooth endpoints."""
+    result, reach = solve_arm_ik(side, world, target_wrist, pole_hint, wrist_bind_rot, forearm_twist_share)
+    b_sh, b_el, b_wr = f"{side}_Biceps", f"{side}_Forearm", f"{side}_Wrist"
+    if abs(extra_ua_twist_deg) > 1e-4:
+        ua_axis_world = result[b_el][:3, 3] - result[b_sh][:3, 3]
+        result[b_sh][:3, :3] = _axis_angle(ua_axis_world, math.radians(extra_ua_twist_deg)) @ result[b_sh][:3, :3]
+    if abs(extra_fa_twist_deg) > 1e-4:
+        fa_axis_world = result[b_wr][:3, 3] - result[b_el][:3, 3]
+        result[b_el][:3, :3] = _axis_angle(fa_axis_world, math.radians(extra_fa_twist_deg)) @ result[b_el][:3, :3]
+    return result, reach
+
+
 def _torso_head_clavicle_deltas(
     torso_w: float,
     right_retract_w: float,
@@ -593,6 +642,8 @@ def plan_clip(
             # Fingers begin uncurling gently right across F16..F21 as the hand lets go of the rim!
             r_grip_w = 1.0 - smoothstep((f - (STOW_CLIP_FRAME - 0.5)) / 4.5)
             r_contact_blend = smoothstep((f - 2.0) / float(STOW_CLIP_FRAME - 2)) * (1.0 - smoothstep((f - (STOW_CLIP_FRAME + 1.0)) / 9.0))
+            r_held_ik_w = 1.0 - smoothstep(f / float(STOW_CLIP_FRAME))
+            r_idle_ik_w = smoothstep((f - float(STOW_CLIP_FRAME)) / float(num_frames - 1 - STOW_CLIP_FRAME))
 
             if f == 0:
                 ao = ao_held.copy()
@@ -647,6 +698,8 @@ def plan_clip(
             r_held_w = smoothstep((f - 12.0) / 16.0)
             r_grip_w = smoothstep((f - 6.0) / 5.0)
             r_contact_blend = smoothstep(f / float(UNSTOW_GRAB_FRAME)) * (1.0 - smoothstep((f - 20.0) / 12.0))
+            r_idle_ik_w = 1.0 - smoothstep(f / float(UNSTOW_GRAB_FRAME))
+            r_held_ik_w = smoothstep((f - float(UNSTOW_UNCLIP_FRAME)) / float(num_frames - 1 - UNSTOW_UNCLIP_FRAME))
 
             if f == 0:
                 ao = w_idle[CARRIER].copy()
@@ -705,6 +758,8 @@ def plan_clip(
             r_wr=r_wr,
             r_on_shell=r_on_shell,
             r_contact_blend=r_contact_blend,
+            r_idle_ik_w=r_idle_ik_w,
+            r_held_ik_w=r_held_ik_w,
             upper_deltas=upper_deltas,
             finger_deltas=finger_deltas,
             exact_r_endpoint=exact_r_endpoint,
@@ -713,10 +768,18 @@ def plan_clip(
     return plan, base_idle_deltas, base_held_deltas, contact_target, clip_helmet
 
 
-def _pole_r(contact_blend: float) -> np.ndarray:
-    held_pole = unit(np.array([0.84, -0.48, -0.25]))
-    rear_pole = unit(np.array([0.74, -0.64, -0.10]))
-    return unit(held_pole * (1.0 - contact_blend) + rear_pole * contact_blend)
+def _pole_r_matched(
+    pole_idle: np.ndarray,
+    pole_held: np.ndarray,
+    rear_pole: np.ndarray,
+    r_idle_ik_w: float,
+    r_held_ik_w: float,
+) -> np.ndarray:
+    if r_idle_ik_w > 1e-6:
+        return unit(_slerp_vec(rear_pole, pole_idle, r_idle_ik_w))
+    if r_held_ik_w > 1e-6:
+        return unit(_slerp_vec(rear_pole, pole_held, r_held_ik_w))
+    return rear_pole
 
 
 def build(
@@ -760,6 +823,21 @@ def build(
     r_wrist_bind_rot = sk.binds[sk.index["R_Wrist"]][:3, :3]
     r_wrist_bind_inv = np.linalg.inv(sk.binds[sk.index["R_Wrist"]])
 
+    w_idle_ref = pose_upperbody_runtime(sk, base_idle_deltas)
+    w_held_ref = pose_upperbody_runtime(sk, base_held_deltas)
+    held_seed_deltas = dict(base_idle_deltas)
+    held_seed_deltas["R_Clavicle"] = base_held_deltas["R_Clavicle"]
+    w_held_seed = pose_upperbody_runtime(sk, held_seed_deltas)
+
+    fa_share = 0.75
+    pole_idle, ua_tw_idle, fa_tw_idle = _measure_arm_twist_residuals(
+        "R", w_idle_ref, w_idle_ref, r_wrist_bind_rot, fa_share,
+    )
+    pole_held, ua_tw_held, fa_tw_held = _measure_arm_twist_residuals(
+        "R", w_held_seed, w_held_ref, r_wrist_bind_rot, fa_share,
+    )
+    rear_pole = unit(np.array([0.74, -0.64, -0.10]))
+
     stats = dict(
         maxRightReach=0.0,
         minRightElbowDeg=180.0,
@@ -770,6 +848,8 @@ def build(
         minRightPalmDot=1.0,
         maxHelmetStepDeg=0.0,
         maxHelmetSpeedMps=0.0,
+        firstStepMaxArmDeg=0.0,
+        lastStepMaxArmDeg=0.0,
     )
 
     num_frames = len(plan)
@@ -782,21 +862,26 @@ def build(
         frame_deltas.update(item["upper_deltas"])
         frame_deltas.update(item["finger_deltas"])
 
-        if item["exact_r_endpoint"]:
-            src_r = base_held_deltas if ((name == "helmet_held_to_stow") == (f == 0)) else base_idle_deltas
-            for b in R_ARM:
-                frame_deltas[b] = src_r[b]
-
         world = pose_upperbody_runtime(sk, frame_deltas)
 
+        pole = _pole_r_matched(pole_idle, pole_held, rear_pole, item["r_idle_ik_w"], item["r_held_ik_w"])
+        ua_tw = ua_tw_idle * item["r_idle_ik_w"] + ua_tw_held * item["r_held_ik_w"]
+        fa_tw = fa_tw_idle * item["r_idle_ik_w"] + fa_tw_held * item["r_held_ik_w"]
+        r_adj, r_ratio = _solve_arm_ik_matched(
+            "R", world, item["r_wr"], pole, r_wrist_bind_rot, fa_share, ua_tw, fa_tw,
+        )
+        for b in R_ARM:
+            world[b] = r_adj[b]
+
         if item["exact_r_endpoint"]:
-            sh, el, wr = (world[n][:3, 3] for n in R_ARM)
-            r_ratio = float(np.linalg.norm(wr - sh) / (np.linalg.norm(el - sh) + np.linalg.norm(wr - el)))
-        else:
-            pole = _pole_r(item["r_contact_blend"])
-            r_adj, r_ratio = solve_arm_ik("R", world, item["r_wr"], pole, r_wrist_bind_rot, 0.75)
+            ref_end = w_held_ref if ((name == "helmet_held_to_stow") == (f == 0)) else w_idle_ref
             for b in R_ARM:
-                world[b] = r_adj[b]
+                d_end = np.linalg.inv(ref_end[b]) @ world[b]
+                if float(np.linalg.norm(d_end[:3, 3])) > 1e-4 or rotation_error(d_end) > 0.05:
+                    raise ValueError(
+                        f"{name} F{f} {b} endpoint IK residual too large: "
+                        f"pos={float(np.linalg.norm(d_end[:3, 3]))*1000:.3f}mm rot={rotation_error(d_end):.3f}deg"
+                    )
 
         world[CARRIER] = item["ao"].copy()
         solved_worlds.append(world)
@@ -895,10 +980,23 @@ def build(
             errors["contactM"] = max(errors["contactM"], float(np.linalg.norm(du[:3, 3])))
             errors["contactDeg"] = max(errors["contactDeg"], rotation_error(du))
         if f in (0, num_frames - 1):
-            for bn in ("C_Chest", "L_Wrist", "R_Wrist", CARRIER):
+            for bn in ("C_Chest", "L_Wrist", "R_Biceps", "R_Forearm", "R_Wrist", CARRIER):
                 de = np.linalg.inv(ref[bn]) @ pose[bn]
                 errors["endpointM"] = max(errors["endpointM"], float(np.linalg.norm(de[:3, 3])))
                 errors["endpointDeg"] = max(errors["endpointDeg"], rotation_error(de))
+
+    def _max_arm_step_deg(fa: int, fb: int) -> float:
+        da = extract_frame_deltas(after_tracks, fa)
+        db = extract_frame_deltas(after_tracks, fb)
+        worst = 0.0
+        for bn in R_ARM:
+            qa, qb = da[bn][0], db[bn][0]
+            dot = min(1.0, abs(float(np.dot(qa, qb))))
+            worst = max(worst, math.degrees(2.0 * math.acos(dot)))
+        return worst
+
+    stats["firstStepMaxArmDeg"] = _max_arm_step_deg(0, 1)
+    stats["lastStepMaxArmDeg"] = _max_arm_step_deg(num_frames - 2, num_frames - 1)
 
     limits = dict(
         rWristM=0.0015, rWristDeg=0.25, carrierM=0.0015, carrierDeg=0.50,
@@ -906,6 +1004,11 @@ def build(
     )
     if any(v > limits[k] for k, v in errors.items()):
         raise ValueError(f"{name}: encoded motion outside tolerance: {errors}")
+    if stats["firstStepMaxArmDeg"] > 10.0 or stats["lastStepMaxArmDeg"] > 10.0:
+        raise ValueError(
+            f"{name}: endpoint right-arm step too large: "
+            f"first={stats['firstStepMaxArmDeg']:.2f}deg last={stats['lastStepMaxArmDeg']:.2f}deg"
+        )
 
     imported = subprocess.run([str(importer), str(target), str(rig)], capture_output=True, text=True, check=True)
     (out / f"{name}.native-import.txt").write_text(imported.stdout)
@@ -926,7 +1029,11 @@ def main() -> None:
     parser.add_argument("--output", type=Path, default=ROOT / "build/helmet-tether-motion")
     parser.add_argument("--stage", action="store_true", help="Copy verified AFs into dist/OSF/SuitProtocol/Animations/")
     add_motion_arguments(parser)
-    parser.set_defaults(rig=Path(os.environ.get("SUIT_AF_RIG", ROOT / "authoring/local/human_skeleton.rig")))
+    parser.set_defaults(
+        rig=Path(os.environ.get("SUIT_AF_RIG", ROOT / "authoring/local/human_skeleton.rig")),
+        tools=Path(os.environ.get("SUIT_AF_TOOLS", ROOT.parent / "Tools/glb2af/tools")),
+        calumi=Path(os.environ.get("SUIT_CALUMI", ROOT.parent / "Tools/sf_animation_io/CALUMI.Animation.dll")),
+    )
     args = parser.parse_args()
 
     out = args.output.resolve()
