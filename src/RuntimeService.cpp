@@ -249,7 +249,9 @@ namespace SuitProtocol
         } else {
             SP_PROFILE_SCOPE("Tick.Environment");
             FrameProfiler::Scope environmentTime{ PerfZone::Environment };
-            SP_PROFILE_CALL("Tick.CollectFit", Grip::CollectRuntimeFit());
+            if (Grip::HasPendingRuntimeFit()) {
+                SP_PROFILE_CALL("Tick.CollectFit", Grip::CollectRuntimeFit());
+            }
             const auto step = SP_PROFILE_CALL("Tick.PlaceObserve",
                 m_place.Observe(m_runtime->ReadPlace(&m_place.Current()), ui.fading, m_needsReconcile));
             areaChanged = step.areaChanged;
@@ -383,10 +385,13 @@ namespace SuitProtocol
             FrameProfiler::Scope scope{ PerfZone::CompanionTick };
             SP_PROFILE_GAUGE("Companion.ActiveCount", static_cast<std::int64_t>(m_companions.size()));
             if (!loading && !ui.photoModeOpen) {
-                const auto proximity = m_companions.empty() ? std::vector<FollowerProximity>{}
-                    : SP_PROFILE_CALL("Tick.CompanionProximity", SampleCompanionProximity());
-                SP_PROFILE_CALL("Tick.CompanionStagger",
-                    m_companionStagger.Observe(nowSeconds, frame.Cell(), status, automatic, proximity));
+                if (!m_companions.empty() && m_companionStagger.NeedsProximitySample(status, automatic)) {
+                    SP_PROFILE_CALL("Tick.CompanionProximity", SampleCompanionProximity(m_proximityScratch));
+                    SP_PROFILE_CALL("Tick.CompanionStagger",
+                        m_companionStagger.Observe(nowSeconds, frame.Cell(), status, automatic, m_proximityScratch));
+                } else {
+                    m_companionStagger.Observe(nowSeconds, frame.Cell(), status, automatic, {});
+                }
             }
             TickCompanion(nowSeconds, ui, loading, animationAvailable, status);
         }
@@ -487,25 +492,26 @@ namespace SuitProtocol
     void RuntimeService::DrainCommands(bool loading, bool fading, std::uint64_t epoch, double nowSeconds)
     {
         if (m_worldOpen.load(std::memory_order_acquire) && !m_hasCommands.load(std::memory_order_acquire)) return;
-        std::vector<CommandEnvelope> commands;
+        m_drainScratch.clear();
         {
             SP_PROFILE_LOCK(std::scoped_lock<std::mutex>, lock, "Lock.CommandQueue", m_commandLock);
             if (epoch != m_commandEpoch.load(std::memory_order_acquire)) return;
             m_worldCommandsOpen = true;
             m_worldOpen.store(true, std::memory_order_release);
-            commands.swap(m_commands);
+            m_drainScratch.swap(m_commands);
             m_hasCommands.store(false, std::memory_order_release);
         }
-        SP_PROFILE_GAUGE("Tick.CommandBatchSize", static_cast<std::int64_t>(commands.size()));
-        if (commands.empty()) return;
+        SP_PROFILE_GAUGE("Tick.CommandBatchSize", static_cast<std::int64_t>(m_drainScratch.size()));
+        if (m_drainScratch.empty()) return;
         const CommandContext context{ loading, fading, nowSeconds };
-        for (auto& envelope : commands) {
+        for (auto& envelope : m_drainScratch) {
             if (!AcceptCommand(envelope.command, !loading && envelope.epoch == epoch)) {
                 REX::INFO("[Command] discarded stale or lifecycle-blocked command (kind={})", envelope.command.index());
                 continue;
             }
             std::visit([&](auto& value) { Handle(value, context); }, envelope.command);
         }
+        m_drainScratch.clear();
     }
 
     void RuntimeService::Handle(const Request& value, const CommandContext&)
@@ -901,12 +907,12 @@ namespace SuitProtocol
         }
     }
 
-    std::vector<FollowerProximity> RuntimeService::SampleCompanionProximity() const
+    void RuntimeService::SampleCompanionProximity(std::vector<FollowerProximity>& out) const
     {
-        std::vector<FollowerProximity> out;
+        out.clear();
         auto* player = m_runtime ? m_runtime->GetActor() : nullptr;
-        if (!player || m_companions.empty()) return out;
-        out.reserve(m_companions.size());
+        if (!player || m_companions.empty()) return;
+        if (out.capacity() < m_companions.size()) out.reserve(m_companions.size());
         const auto& pLoc = player->data.location;
         const float pHeading = player->data.angle.z;
         // Starfield data.angle.z increases clockwise from +Y (North): forward = (+sin h, +cos h).
@@ -925,7 +931,6 @@ namespace SuitProtocol
                 ((dx * fwdX + dy * fwdY) / std::sqrt(horizSq)) >= 0.34202014F;
             out.push_back(FollowerProximity{ .actorID = id, .distanceM = dist, .inLineOfSight = inLos });
         }
-        return out;
     }
 
     void RuntimeService::TickCompanion(double nowSeconds, const FrameUIState& ui, bool loading, bool animationAvailable, const Status& player)
@@ -945,12 +950,25 @@ namespace SuitProtocol
                         m_followers.StateFor(id, nowSeconds) == FollowerState::Following) BindCompanion(id, false, true);
             }
         }
-        std::unordered_map<std::uint32_t, std::size_t> manualRanks;
-        if (!loading && m_companions.size() > 1) {
-            auto ranked = SampleCompanionProximity();
-            SortFollowersByProximity(ranked);
-            for (std::size_t i = 0; i < ranked.size(); ++i) manualRanks.emplace(ranked[i].actorID, i);
+        if (m_companions.empty()) return;
+
+        m_manualRanksScratch.clear();
+        if (!loading && m_companions.size() > 1 && m_settings.mode == BehaviorMode::Manual) {
+            SampleCompanionProximity(m_proximityScratch);
+            SortFollowersByProximity(m_proximityScratch);
+            if (m_manualRanksScratch.capacity() < m_proximityScratch.size()) {
+                m_manualRanksScratch.reserve(m_proximityScratch.size());
+            }
+            for (std::size_t i = 0; i < m_proximityScratch.size(); ++i) {
+                m_manualRanksScratch.emplace_back(m_proximityScratch[i].actorID, i);
+            }
         }
+        const auto manualRankFor = [&](std::uint32_t id) noexcept -> std::size_t {
+            for (const auto& [actorId, rank] : m_manualRanksScratch) {
+                if (actorId == id) return rank;
+            }
+            return 0;
+        };
         const bool playerExposedExterior = !loading && m_place.Current().valid && m_place.Current().exterior &&
             m_runtime->VanillaSealed() && !m_runtime->CanHideHelmet() && !m_runtime->HasAirlockInteriorKeyword();
         for (auto it = m_companions.begin(); it != m_companions.end();) {
@@ -963,7 +981,7 @@ namespace SuitProtocol
             }
             const bool airlockSealing = m_airlock.Active(nowSeconds) && std::ranges::contains(m_airlock.Companions(), id);
             const bool loadDoorSealing = !loading && m_loadDoor.Active(nowSeconds) && std::ranges::contains(m_loadDoor.Companions(), id);
-            const std::size_t rank = manualRanks.contains(id) ? manualRanks.at(id) : 0;
+            const std::size_t rank = manualRankFor(id);
             session->Tick(nowSeconds, ui, loading || awaitingActor, animationAvailable,
                 m_companionStagger, rank, airlockSealing, loadDoorSealing, state, player, m_frameManualCommand,
                 m_place.Current(), playerExposedExterior, m_autoPolicy.ManualOverride());

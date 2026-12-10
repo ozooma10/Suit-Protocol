@@ -45,6 +45,11 @@ namespace SuitProtocol
     class CompanionStagger
     {
     public:
+        [[nodiscard]] bool NeedsProximitySample(const Status& player, bool automaticMode = true) const noexcept
+        {
+            return automaticMode && player.active && player.sceneHandle != 0 && player.sceneHandle != m_scene;
+        }
+
         void Observe(double now,
                      std::uint32_t cell,
                      const Status& player,
@@ -65,10 +70,10 @@ namespace SuitProtocol
             m_ranks.clear();
 
             if (!followers.empty()) {
-                std::vector<FollowerProximity> ranked(followers.begin(), followers.end());
-                SortFollowersByProximity(ranked);
+                m_rankedScratch.assign(followers.begin(), followers.end());
+                SortFollowersByProximity(m_rankedScratch);
                 std::size_t rank = 0;
-                for (const auto& entry : ranked) {
+                for (const auto& entry : m_rankedScratch) {
                     if (!entry.actorID || m_deadlines.contains(entry.actorID)) continue;
                     m_ranks.emplace(entry.actorID, rank);
                     m_deadlines.emplace(entry.actorID, now + CompanionStaggerDelaySeconds(rank, entry.actorID, m_eventSeq));
@@ -114,6 +119,7 @@ namespace SuitProtocol
         std::uint64_t m_eventSeq{};
         std::unordered_map<std::uint32_t, double> m_deadlines;
         std::unordered_map<std::uint32_t, std::size_t> m_ranks;
+        std::vector<FollowerProximity> m_rankedScratch;
     };
 
     // One follower mirrors the latest manual command, after the player's motion

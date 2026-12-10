@@ -27,9 +27,9 @@ add_rules("plugin.vsxmake.autoupdate")
 add_requires("nlohmann_json 3.11.3")
 
 option("dev_telemetry")
-    set_default(true)
+    set_default(false)
     set_showmenu(true)
-    set_description("Enable F10/F11 rendered bone & helmet mesh CSV telemetry capture (disable for release packaging)")
+    set_description("Enable F10/F11 rendered bone & helmet mesh CSV telemetry capture (opt-in dev only; never ship)")
 option_end()
 
 option("profiling")

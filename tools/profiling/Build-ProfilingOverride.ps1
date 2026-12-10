@@ -11,6 +11,7 @@
 #>
 [CmdletBinding()]
 param(
+    [switch]$EnableDevTelemetry,
     [switch]$DisableDevTelemetry
 )
 
@@ -40,7 +41,7 @@ function Invoke-Xmake([string[]]$Arguments, [string]$Failure) {
     if ($LASTEXITCODE -ne 0) { throw "$Failure (exit $LASTEXITCODE)." }
 }
 
-$telemetryFlag = if ($DisableDevTelemetry) { '--dev_telemetry=n' } else { '--dev_telemetry=y' }
+$telemetryFlag = if ($EnableDevTelemetry -and -not $DisableDevTelemetry) { '--dev_telemetry=y' } else { '--dev_telemetry=n' }
 
 $failure = $null
 Push-Location $repo

@@ -21,6 +21,7 @@ namespace SuitProtocol::Grip
     // Solve a rigid ground-to-worn model correction directly from live VFS NIF/.mesh
     // assets when no shipped, installed, or Studio alignment matches.
     std::optional<HelmetModelFit> RuntimeHelmetFit(std::string_view ground, std::span<const std::string> wornPaths, bool& pending);
+    bool HasPendingRuntimeFit() noexcept;
     void CollectRuntimeFit();
     std::uint64_t CompletedFits();
     // Translation-only centering fallback for unfitted ground NIFs whose centroid

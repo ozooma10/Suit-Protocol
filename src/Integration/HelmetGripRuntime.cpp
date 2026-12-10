@@ -702,11 +702,14 @@ namespace SuitProtocol::Grip
             return {};
         }
     }
+    std::atomic_bool g_hasPendingFitWork{ false };
+    bool HasPendingRuntimeFit() noexcept { return g_hasPendingFitWork.load(std::memory_order_acquire); }
     std::uint64_t CompletedFits() { return g_completedFits; }
     std::uint64_t CompletedSuitMeasures() { return g_completedSuitMeasures; }
 
     void CollectRuntimeFit()
     {
+        if (!g_hasPendingFitWork.load(std::memory_order_acquire)) return;
         if (auto finished = FitWorker().Poll()) {
             if (finished->error) REX::WARN("[HelmetFit] geometric worker failed for '{}'", finished->key);
             REX::INFO("[HelmetFit] geometric worker '{}' {:.3f} ms, matched={}", finished->key, finished->workerMs,
@@ -746,6 +749,9 @@ namespace SuitProtocol::Grip
                 skinSummary, base.morphMeasured ? "mdat" : "fallback",
                 base.morphHeavyDelta * 1000.0F, base.morphMuscularDelta * 1000.0F, base.morphThinDelta * 1000.0F,
                 base.measured, finished->workerMs);
+        }
+        if (!FitWorker().Busy() && !SuitHipWorker().Busy()) {
+            g_hasPendingFitWork.store(false, std::memory_order_release);
         }
     }
 
@@ -794,7 +800,10 @@ namespace SuitProtocol::Grip
             } else if (geometric) {
                 try {
                     pending = FitWorker().Start(key, std::move(geometric));
-                    if (pending) return {};
+                    if (pending) {
+                        g_hasPendingFitWork.store(true, std::memory_order_release);
+                        return {};
+                    }
                 } catch (const std::system_error& e) {
                     REX::WARN("[HelmetFit] could not start geometric fit for '{}': {}", key, e.what());
                 }
@@ -888,7 +897,9 @@ namespace SuitProtocol::Grip
                 // Schedule staged VFS preload (1 NIF/frame) + off-thread CPU measurement so equipping
                 // a new suit never hits the game thread with a multi-millisecond synchronous raycast stall.
                 if (!SuitHipWorker().Busy()) {
-                    (void)SuitHipWorker().Start(std::move(key), suitArmor->formID, female, std::move(wornPaths));
+                    if (SuitHipWorker().Start(std::move(key), suitArmor->formID, female, std::move(wornPaths))) {
+                        g_hasPendingFitWork.store(true, std::memory_order_release);
+                    }
                 }
                 if (outPending) *outPending = true;
             }

@@ -6494,6 +6494,35 @@ namespace
         }
     }
 
+    TEST(TestCompanionStaggerNeedsProximitySampleOnlyOnNewAutoScene)
+    {
+        CompanionStagger stagger;
+        Status idle;
+        CHECK(!stagger.NeedsProximitySample(idle, true));
+        CHECK(!stagger.NeedsProximitySample(idle, false));
+
+        Status active;
+        active.sceneHandle = 77;
+        active.active = Request{ .target = TargetState::Unsealed, .kind = RequestKind::Automatic };
+        CHECK(!stagger.NeedsProximitySample(active, false));
+        CHECK(stagger.NeedsProximitySample(active, true));
+
+        const std::array f1{ FollowerProximity{ .actorID = 0x501, .distanceM = 2.0F, .inLineOfSight = true } };
+        stagger.Observe(1.0, 5, active, true, f1);
+        // Same scene handle: no further proximity sampling needed on subsequent frames.
+        CHECK(!stagger.NeedsProximitySample(active, true));
+
+        // New scene handle needs fresh proximity sample.
+        active.sceneHandle = 78;
+        CHECK(stagger.NeedsProximitySample(active, true));
+
+        // Returning to idle clears m_scene so a reused handle would sample again.
+        stagger.Observe(2.0, 5, idle, true, {});
+        CHECK(!stagger.NeedsProximitySample(idle, true));
+        active.sceneHandle = 77;
+        CHECK(stagger.NeedsProximitySample(active, true));
+    }
+
     TEST(FirstPersonBrowSweepAlphaCurveShaping)
     {
         using namespace FirstPerson;

@@ -123,7 +123,7 @@ namespace SuitProtocol
         void RefreshFollowingActors(double now);
         void RefreshEquipmentActors();
         void TickCompanion(double nowSeconds, const FrameUIState& ui, bool loading, bool animationAvailable, const Status& player);
-        std::vector<FollowerProximity> SampleCompanionProximity() const;
+        void SampleCompanionProximity(std::vector<FollowerProximity>& out) const;
         void ExecuteReconciliation(ReconcileOrigin origin);
         void LogBusy(BusyReason busy, bool wantsChange);
 
@@ -147,6 +147,7 @@ namespace SuitProtocol
         std::atomic_bool m_worldResetPending{};
         std::atomic_bool m_hasEquipmentActors{};
         std::atomic<std::shared_ptr<const std::vector<std::uint32_t>>> m_equipmentActors;
+        std::vector<CommandEnvelope> m_drainScratch; // Frame-drain side scratch buffer; swapped with m_commands to avoid per-drain heap allocs.
 
         // Frame-drain side. Recursive: scene callbacks re-enter during scene start/stop.
         mutable std::recursive_mutex m_protocolLock;
@@ -164,6 +165,8 @@ namespace SuitProtocol
         bool m_nativeFollowers{};
         double m_nextNativeFollowerAt{};
         CompanionStagger m_companionStagger;
+        std::vector<FollowerProximity> m_proximityScratch;
+        std::vector<std::pair<std::uint32_t, std::size_t>> m_manualRanksScratch;
         std::optional<Request> m_frameManualCommand;
         double m_nextCompanionBindAt{};
         PlayerActivityTracker m_activity;
