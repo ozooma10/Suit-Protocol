@@ -273,6 +273,65 @@ def render_callout_png(
     img.save(out_path)
 
 
+def render_end_title_png(
+    out_path: Path,
+    width: int,
+    height: int,
+    style: dict[str, Any],
+    title: str,
+    subtitle: str,
+) -> None:
+    """Closing title laid over the last shot: same bar-and-text look as the callouts,
+    larger, on a soft bottom gradient so the footage stays visible behind it."""
+    scale = height / 1080.0
+    img = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+
+    bg_rgb = hex_to_rgba(style["bg_hex"])
+    grad_top = int(round(540 * scale))
+    grad = Image.new("RGBA", (width, height - grad_top), (0, 0, 0, 0))
+    grad_draw = ImageDraw.Draw(grad)
+    for gy in range(height - grad_top):
+        alpha = int(round(225 * (gy / max(1, height - grad_top - 1)) ** 1.3))
+        grad_draw.line([(0, gy), (width, gy)], fill=(bg_rgb[0], bg_rgb[1], bg_rgb[2], alpha))
+    img.alpha_composite(grad, (0, grad_top))
+    draw = ImageDraw.Draw(img)
+
+    title_font = load_font(style["font_display"], max(20, int(round(104 * scale))))
+    try:
+        title_font.set_variation_by_name("SemiBold")
+    except (OSError, AttributeError):
+        pass
+    sub_font = load_font(style.get("font_body_bold", style["font_body"]), max(14, int(round(38 * scale))))
+    subtitle = (subtitle or "").strip()
+
+    margin_x = int(round(92 * scale))
+    bar_w = max(3, int(round(7 * scale)))
+    text_x = margin_x + bar_w + int(round(30 * scale))
+    title_box = draw.textbbox((0, 0), title, font=title_font)
+    title_h = title_box[3] - title_box[1]
+    gap = int(round(26 * scale))
+    sub_box = draw.textbbox((0, 0), subtitle, font=sub_font) if subtitle else (0, 0, 0, 0)
+    block_h = title_h + ((gap + sub_box[3] - sub_box[1]) if subtitle else 0)
+    block_bottom = height - int(round(float(style.get("callout_bottom_px", 88)) * scale))
+    block_top = block_bottom - block_h
+
+    draw.rectangle(
+        [margin_x, block_top, margin_x + bar_w, block_bottom],
+        fill=hex_to_rgba(style["accent_hex"], 250),
+    )
+    draw.text((text_x, block_top - title_box[1]), title, font=title_font, fill=hex_to_rgba(style["text_hex"], 255))
+    if subtitle:
+        draw.text(
+            (text_x + int(round(2 * scale)), block_top + title_h + gap - sub_box[1]),
+            subtitle,
+            font=sub_font,
+            fill=(222, 220, 212, 250),
+        )
+
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    img.save(out_path)
+
+
 def render_badge_png(
     out_path: Path,
     width: int,
@@ -519,6 +578,17 @@ def generate_all_cards(manifest: dict[str, Any], cards_dir: Path) -> dict[str, d
                     seg["callout"]["subtitle"],
                 )
                 assets["callout"] = callout_p
+            if seg.get("end_title"):
+                end_title_p = cards_dir / f"{seg_id}_end_title.png"
+                render_end_title_png(
+                    end_title_p,
+                    width,
+                    height,
+                    style,
+                    seg["end_title"]["title"],
+                    seg["end_title"].get("subtitle", ""),
+                )
+                assets["end_title"] = end_title_p
             if "badge" in seg and seg["badge"]:
                 badge_p = cards_dir / f"{seg_id}_badge.png"
                 render_badge_png(
@@ -537,12 +607,14 @@ def generate_all_cards(manifest: dict[str, Any], cards_dir: Path) -> dict[str, d
 def compute_segment_duration(seg: dict[str, Any], probe: ProbeInfo | None) -> float:
     if seg["type"] == "card":
         return float(seg["duration"])
+    # "hold_last_sec" freezes the segment's last frame for that long after the footage ends
+    hold = max(0.0, float(seg.get("hold_last_sec", 0.0)))
     start = float(seg.get("trim_start", 0.0))
     end = seg.get("trim_end")
     if end is not None:
-        return max(0.1, float(end) - start)
+        return max(0.1, float(end) - start) + hold
     if probe is not None:
-        return max(0.1, probe.duration - start)
+        return max(0.1, probe.duration - start) + hold
     return 0.0
 
 
@@ -762,11 +834,18 @@ def render_trailer(manifest: dict[str, Any], output_override: Path | None, draft
                 clip_path = TRAILER_DIR / seg["file"]
                 probe = probes[seg_id]
                 trim_start = float(seg.get("trim_start", 0.0))
-                cmd += ["-ss", f"{trim_start:.3f}", "-t", f"{dur:.3f}", "-i", str(clip_path)]
+                hold = max(0.0, float(seg.get("hold_last_sec", 0.0)))
+                live_dur = dur - hold
+                cmd += ["-ss", f"{trim_start:.3f}", "-t", f"{live_dur:.3f}", "-i", str(clip_path)]
 
                 extra_inputs = 1
                 callout_input_idx = None
                 badge_input_idx = None
+                end_title_input_idx = None
+                if "end_title" in assets:
+                    cmd += ["-framerate", str(fps), "-loop", "1", "-t", f"{dur:.3f}", "-i", str(assets["end_title"])]
+                    end_title_input_idx = extra_inputs
+                    extra_inputs += 1
                 if "callout" in assets:
                     cmd += ["-framerate", str(fps), "-loop", "1", "-t", f"{dur:.3f}", "-i", str(assets["callout"])]
                     callout_input_idx = extra_inputs
@@ -797,6 +876,8 @@ def render_trailer(manifest: dict[str, Any], output_override: Path | None, draft
                     f"fps={fps}",
                     "setsar=1",
                 ]
+                if hold > 0:
+                    base_chain.append(f"tpad=stop_mode=clone:stop_duration={hold:.3f}")
                 if letterbox > 0:
                     base_chain.append(f"drawbox=x=0:y=0:w=iw:h={letterbox}:color=black:t=fill")
                     base_chain.append(f"drawbox=x=0:y=ih-{letterbox}:w=iw:h={letterbox}:color=black:t=fill")
@@ -824,6 +905,18 @@ def render_trailer(manifest: dict[str, Any], output_override: Path | None, draft
                     filters.append(f"[{v_label}][bov]overlay=0:0[v_bg]")
                     v_label = "v_bg"
 
+                if end_title_input_idx is not None:
+                    # Closing title: fades in over the footage and stays up to the segment's end
+                    t_cfg = seg["end_title"]
+                    t_delay = float(t_cfg.get("delay", 0.0))
+                    t_fade = float(t_cfg.get("fade", 0.6))
+                    filters.append(
+                        f"[{end_title_input_idx}:v]format=rgba,"
+                        f"fade=t=in:st={t_delay:.3f}:d={t_fade:.3f}:alpha=1[tov]"
+                    )
+                    filters.append(f"[{v_label}][tov]overlay=0:0:enable='gte(t,{t_delay:.3f})'[v_ti]")
+                    v_label = "v_ti"
+
                 vf_post = []
                 fin = float(seg.get("video_fade_in", 0.0))
                 fout = float(seg.get("video_fade_out", 0.0))
@@ -844,7 +937,9 @@ def render_trailer(manifest: dict[str, Any], output_override: Path | None, draft
                 if afin > 0:
                     af_chain.append(f"afade=t=in:st=0:d={afin:.3f}")
                 if afout > 0:
-                    af_chain.append(f"afade=t=out:st={max(0.0, dur - afout):.3f}:d={afout:.3f}")
+                    af_chain.append(f"afade=t=out:st={max(0.0, live_dur - afout):.3f}:d={afout:.3f}")
+                if hold > 0:
+                    af_chain.append(f"apad=whole_dur={dur:.3f}")
                 # Optional sound effects layered onto this segment's own audio, each placed
                 # "at" seconds from the segment start: {"file": "sfx/x.wav", "at": 6.4, "gain_db": -4}
                 sfx_list = seg.get("sfx") or []
@@ -879,6 +974,8 @@ def render_trailer(manifest: dict[str, Any], output_override: Path | None, draft
                     "[vout]",
                     "-map",
                     "[aout]",
+                    "-t",
+                    f"{dur:.3f}",
                     "-c:v",
                     "libx264",
                     "-preset",
