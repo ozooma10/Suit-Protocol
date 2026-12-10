@@ -2,6 +2,7 @@
 #include "Integration/Settings.h"
 #include "Integration/HelmetGripRuntime.h"
 #include "Integration/OSFSceneAPI.h"
+#include "Integration/OSFSettings_Diagnostics.h"
 #include "Integration/PoseTelemetry.h"
 #include "Papyrus.h"
 #include "Profiling/Profile.h"
@@ -10,6 +11,25 @@
 
 namespace
 {
+    // OSF Animation before 2.0 cannot report this itself, and its HUD warning fires before there is a HUD.
+    void ReportAnimationIssue(const char* title)
+    {
+        namespace Diagnostics = OSFSettings::API::Diagnostics;
+        Diagnostics::Client diagnostics;
+        (void)diagnostics.Init();
+        const auto status = diagnostics.Report({
+            .modId = "osf.suit-protocol",
+            .id = "osf-animation-version",
+            .severity = Diagnostics::Severity::Error,
+            .title = title,
+            .impact = "Suit Protocol is turned off. Helmets will not animate.",
+            .nextSteps = "Install OSF Animation 2.0.0 or newer."
+        });
+        if (status != OSFSettings::API::Status::Ok) {
+            REX::WARN("[Boot] could not list the OSF Animation problem in Mod Issues ({})", static_cast<unsigned>(status));
+        }
+    }
+
     void OnMessage(SFSE::MessagingInterface::Message* message)
     {
         if (!message) return;
@@ -29,8 +49,10 @@ namespace
         const auto minimumOSF = OSF::API::ReportMinimumVersion("Suit Protocol", 2, 0, 0);
         if (minimumOSF == OSF::API::MinimumVersionResult::kUpgradeRequired) {
             REX::ERROR("[Boot] installed OSF Animation is older than required 2.0.0");
+            ReportAnimationIssue("OSF Animation is too old");
         } else if (minimumOSF == OSF::API::MinimumVersionResult::kUnavailable) {
             REX::ERROR("[Boot] OSF Animation 2.0.0 is required; runtime cannot start without its frame service");
+            ReportAnimationIssue("OSF Animation is not installed");
         }
         SP_PROFILE_CALL("Boot.GripInstall", SuitProtocol::Grip::Install());
         if constexpr (SuitProtocol::Build::kDevTelemetry) {
