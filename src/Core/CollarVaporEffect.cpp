@@ -28,7 +28,7 @@ namespace SuitProtocol
         const double elapsedSinceExposure = nowSeconds - *m_lastExposedAt;
         const double window = std::isfinite(m_config.recentExposureWindowSeconds)
             ? std::max(0.0, m_config.recentExposureWindowSeconds)
-            : 15.0;
+            : 45.0;
         return elapsedSinceExposure >= 0.0 && elapsedSinceExposure <= window;
     }
 
@@ -54,7 +54,7 @@ namespace SuitProtocol
             };
         }
 
-        const float total = m_config.totalDurationSeconds > 0.0F ? m_config.totalDurationSeconds : 0.38F;
+        const float total = m_config.totalDurationSeconds > 0.0F ? m_config.totalDurationSeconds : 0.60F;
         const float fadeIn = std::clamp(m_config.fadeInSeconds, 0.0F, total);
         const float peak = std::clamp(m_config.peakOpacity, 0.0F, 1.0F);
         const float elapsed = std::isfinite(nowSeconds) ? std::max(0.0F, static_cast<float>(nowSeconds - m_startedAt)) : total;

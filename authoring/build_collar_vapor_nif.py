@@ -8,10 +8,12 @@ bone basis by CollarVaporVfx at runtime):
    ├── SP_CollarVaporCore  (whisper-thin sculpted primary collar ring plume)
    └── SP_CollarVaporWisp  (secondary phase-shifted outer buoyant halo wisp)
 
-Uses 100% vanilla base-game material from Starfield - Materials.ba2
-(`Materials\\Effects\\Powers\\PersonalAtmosphereDistortion.mat`, verified in
-`meshes/effects/powers/personalatmosphereair.nif`) so no loose material INI
-(`bLoadLooseFiles:Materials`) or ESM plugin is required.
+Uses 100% vanilla base-game materials from Starfield - Materials.ba2:
+- `Materials\\Effects\\Emissives\\GenericGlow01_White_Dim01.mat` (verified on
+  BSGeometry in vanilla `fxgasseousmist_5x5.nif` — soft glowing white mist)
+- `Materials\\Effects\\Weather\\Precipitation\\WeatherSystem_Mist_01.mat`
+  (vanilla translucent alpha-blended mist halo)
+so no loose material INI (`bLoadLooseFiles:Materials`) or ESM plugin is required.
 
 Run with Blender 5.1:
   blender -b --python authoring/build_collar_vapor_nif.py
@@ -37,7 +39,8 @@ REPO = Path(__file__).resolve().parents[1]
 DIST = REPO / "dist"
 STAGE = REPO / "build" / "collar-vapor-nif"
 
-MAT_VAPOR = r"Materials\Effects\Powers\PersonalAtmosphereDistortion.mat"
+MAT_VAPOR_CORE = r"Materials\Effects\Emissives\GenericGlow01_White_Dim01.mat"
+MAT_VAPOR_WISP = r"Materials\Effects\Weather\Precipitation\WeatherSystem_Mist_01.mat"
 
 
 def build_double_sided_vapor_ring(
@@ -47,6 +50,7 @@ def build_double_sided_vapor_ring(
     phase: float,
     ripple_r: float,
     ripple_z: float,
+    mat_path: str,
     parent: bpy.types.Object,
     collection: bpy.types.Collection,
 ) -> bpy.types.Object:
@@ -110,11 +114,11 @@ def build_double_sided_vapor_ring(
     mesh.polygons.foreach_set("use_smooth", [True] * len(mesh.polygons))
     mesh.update()
 
-    mat = bpy.data.materials.get(MAT_VAPOR) or bpy.data.materials.new(MAT_VAPOR)
+    mat = bpy.data.materials.get(mat_path) or bpy.data.materials.new(mat_path)
     mesh.materials.append(mat)
 
     obj = bpy.data.objects.new(name, mesh)
-    obj["Material_Path"] = MAT_VAPOR
+    obj["Material_Path"] = mat_path
     obj.parent = parent
     collection.objects.link(obj)
     return obj
@@ -131,40 +135,42 @@ def build_scene() -> bpy.types.Object:
     root.empty_display_type = "PLAIN_AXES"
     col.objects.link(root)
 
-    # 1. Primary sculpted depressurization collar ring (expands from r~0.04m at scale=0.35
-    #    out to r~0.25m at scale=1.45, gently curving upward from the collar seal).
+    # 1. Primary sculpted depressurization collar ring (expands from r~0.06m at scale=0.55
+    #    out to r~0.38m at scale=1.95, billowing cleanly outward and upward from the collar seal).
     core_profile = [
-        (0.098, -0.010, 0.05),
-        (0.116, -0.002, 0.30),
-        (0.138,  0.012, 0.58),
-        (0.160,  0.028, 0.82),
-        (0.174,  0.042, 1.00),
+        (0.105, -0.014, 0.04),
+        (0.128,  0.002, 0.28),
+        (0.154,  0.024, 0.56),
+        (0.178,  0.050, 0.82),
+        (0.196,  0.076, 1.00),
     ]
     build_double_sided_vapor_ring(
         name="SP_CollarVaporCore",
         profile=core_profile,
         radial_segs=24,
         phase=0.35,
-        ripple_r=0.007,
-        ripple_z=0.005,
+        ripple_r=0.011,
+        ripple_z=0.009,
+        mat_path=MAT_VAPOR_CORE,
         parent=root,
         collection=col,
     )
 
-    # 2. Secondary whisper-thin upper buoyant halo wisp for volumetric depth at all camera angles.
+    # 2. Secondary upper buoyant halo wisp for volumetric mist depth at all 3P camera angles.
     wisp_profile = [
-        (0.110,  0.004, 0.08),
-        (0.138,  0.018, 0.42),
-        (0.168,  0.036, 0.74),
-        (0.192,  0.056, 1.00),
+        (0.118,  0.006, 0.06),
+        (0.152,  0.030, 0.40),
+        (0.190,  0.062, 0.72),
+        (0.222,  0.098, 1.00),
     ]
     build_double_sided_vapor_ring(
         name="SP_CollarVaporWisp",
         profile=wisp_profile,
         radial_segs=24,
         phase=2.15,
-        ripple_r=0.009,
-        ripple_z=0.006,
+        ripple_r=0.014,
+        ripple_z=0.011,
+        mat_path=MAT_VAPOR_WISP,
         parent=root,
         collection=col,
     )

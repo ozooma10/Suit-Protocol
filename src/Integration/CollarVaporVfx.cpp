@@ -132,7 +132,7 @@ namespace SuitProtocol
             ApplySampleTransform(sample, false);
             (void)Util::UpdateOwnedVisual(m_visual.get(), actorRoot.get());
         }
-        REX::DEBUG("[CollarVapor] triggered collar depressurization puff for actor {:08X} ({} geometries)",
+        REX::INFO("[CollarVapor] triggered collar depressurization puff for actor {:08X} ({} geometries)",
             actorFormID, m_geometries.size());
         return true;
     }

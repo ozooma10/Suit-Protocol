@@ -7,21 +7,21 @@ namespace SuitProtocol
     struct CollarVaporConfig
     {
         // Moments over frequency: only trigger on unseal within this window of
-        // confirmed exposed/vacuum/airlock conditions (never spam warm indoors).
-        double recentExposureWindowSeconds{ 15.0 };
-        float totalDurationSeconds{ 0.38F };
-        float fadeInSeconds{ 0.05F };
-        float peakOpacity{ 0.42F };
-        float startScale{ 0.35F };
-        float endScale{ 1.45F };
-        float maxUpwardDriftMeters{ 0.08F };
+        // confirmed exposed/vacuum/airlock conditions (matches ExposureAudioTracker's 45 s window).
+        double recentExposureWindowSeconds{ 45.0 };
+        float totalDurationSeconds{ 0.60F };
+        float fadeInSeconds{ 0.07F };
+        float peakOpacity{ 0.78F };
+        float startScale{ 0.55F };
+        float endScale{ 1.95F };
+        float maxUpwardDriftMeters{ 0.16F };
     };
 
     struct CollarVaporSample
     {
         bool active{};
         float progress{};     // [0.0, 1.0]
-        float scale{ 0.35F }; // [startScale, endScale]
+        float scale{ 0.55F }; // [startScale, endScale]
         float upwardDrift{};  // [0.0, maxUpwardDriftMeters] along neck up-axis
         float opacity{};      // [0.0, peakOpacity], strictly 0.0F at start and end
     };

@@ -6505,7 +6505,7 @@ namespace
         const auto idle = vfx.Evaluate(106.1);
         CHECK(!idle.active && idle.opacity == 0.0F);
 
-        // 2. Confirmed exposure followed by unseal within <= 15 s triggers once and consumes token.
+        // 2. Confirmed exposure followed by unseal within <= 45 s triggers once and consumes token.
         vfx.ObserveEnvironment(200.0, true, false);
         vfx.ObserveEnvironment(204.0, false, false); // entered breathable cabin
         CHECK(vfx.CanTrigger(206.0));
@@ -6515,30 +6515,30 @@ namespace
         CHECK(!vfx.CanTrigger(207.0));
         CHECK(!vfx.TryTrigger(207.0));
 
-        // 3. Evaluate scale (0.35 -> 1.45), upward drift (0 -> 0.08 m), and perceptual opacity (0 -> 0.42 -> 0).
+        // 3. Evaluate scale (0.55 -> 1.95), upward drift (0 -> 0.16 m), and perceptual opacity (0 -> 0.78 -> 0).
         const auto s0 = vfx.Evaluate(206.0);
         CHECK(s0.active);
-        CHECK(std::abs(s0.scale - 0.35F) < 1e-5F);
+        CHECK(std::abs(s0.scale - 0.55F) < 1e-5F);
         CHECK(std::abs(s0.upwardDrift) < 1e-5F);
         CHECK(std::abs(s0.opacity) < 1e-5F);
 
-        const auto sPeak = vfx.Evaluate(206.05);
+        const auto sPeak = vfx.Evaluate(206.07);
         CHECK(sPeak.active);
-        CHECK(std::abs(sPeak.opacity - 0.42F) < 1e-4F);
-        CHECK(sPeak.scale > 0.35F && sPeak.scale < 1.45F);
-        CHECK(sPeak.upwardDrift > 0.0F && sPeak.upwardDrift < 0.08F);
+        CHECK(std::abs(sPeak.opacity - 0.78F) < 1e-4F);
+        CHECK(sPeak.scale > 0.55F && sPeak.scale < 1.95F);
+        CHECK(sPeak.upwardDrift > 0.0F && sPeak.upwardDrift < 0.16F);
 
         float prevScale = s0.scale;
         float prevDrift = s0.upwardDrift;
         float prevDecayOpacity = sPeak.opacity;
-        for (int i = 1; i <= 37; ++i) {
+        for (int i = 1; i <= 59; ++i) {
             const double t = 206.0 + 0.01 * static_cast<double>(i);
             const auto sample = vfx.Evaluate(t);
             CHECK(sample.active);
-            CHECK(sample.scale >= prevScale && sample.scale <= 1.45F + 1e-5F);
-            CHECK(sample.upwardDrift >= prevDrift && sample.upwardDrift <= 0.08F + 1e-5F);
-            CHECK(sample.opacity >= 0.0F && sample.opacity <= 0.42F + 1e-5F);
-            if (i >= 5) {
+            CHECK(sample.scale >= prevScale && sample.scale <= 1.95F + 1e-5F);
+            CHECK(sample.upwardDrift >= prevDrift && sample.upwardDrift <= 0.16F + 1e-5F);
+            CHECK(sample.opacity >= 0.0F && sample.opacity <= 0.78F + 1e-5F);
+            if (i >= 7) {
                 CHECK(sample.opacity <= prevDecayOpacity + 1e-5F);
                 prevDecayOpacity = sample.opacity;
             }
@@ -6546,23 +6546,23 @@ namespace
             prevDrift = sample.upwardDrift;
         }
 
-        // At 0.38 s lifetime end: strictly inactive and opacity == 0.0F.
-        const auto sEnd = vfx.Evaluate(206.38);
+        // At 0.60 s lifetime end: strictly inactive and opacity == 0.0F.
+        const auto sEnd = vfx.Evaluate(206.60);
         CHECK(!sEnd.active);
         CHECK(sEnd.opacity == 0.0F);
-        CHECK(std::abs(sEnd.scale - 1.45F) < 1e-5F);
-        CHECK(std::abs(sEnd.upwardDrift - 0.08F) < 1e-5F);
+        CHECK(std::abs(sEnd.scale - 1.95F) < 1e-5F);
+        CHECK(std::abs(sEnd.upwardDrift - 0.16F) < 1e-5F);
         CHECK(!vfx.Active());
 
-        // 4. Exposure older than 15 s expires cleanly and does not trigger.
+        // 4. Exposure older than 45 s expires cleanly and does not trigger.
         vfx.ObserveEnvironment(300.0, true, false);
-        vfx.ObserveEnvironment(316.0, false, false);
-        CHECK(!vfx.CanTrigger(315.01));
-        CHECK(!vfx.TryTrigger(315.01));
+        vfx.ObserveEnvironment(346.0, false, false);
+        CHECK(!vfx.CanTrigger(345.01));
+        CHECK(!vfx.TryTrigger(345.01));
 
         // 5. Recent airlock cycle enables trigger; Cancel stops active puff cleanly; Reset clears memory.
         vfx.ObserveEnvironment(400.0, false, true);
-        CHECK(vfx.CanTrigger(415.0)); // boundary inclusive (<= 15 s)
+        CHECK(vfx.CanTrigger(445.0)); // boundary inclusive (<= 45 s)
         CHECK(vfx.TryTrigger(405.0));
         CHECK(vfx.Active());
         vfx.Cancel();
@@ -6593,13 +6593,17 @@ namespace
         CHECK(parsed.has_value());
         CHECK(!parsed->roots.empty());
 
-        bool sawVanillaVaporMaterial = false;
+        bool sawCoreMaterial = false;
+        bool sawWispMaterial = false;
         for (const auto s : parsed->strings) {
-            if (s == "Materials\\Effects\\Powers\\PersonalAtmosphereDistortion.mat") {
-                sawVanillaVaporMaterial = true;
+            if (s == "Materials\\Effects\\Emissives\\GenericGlow01_White_Dim01.mat") {
+                sawCoreMaterial = true;
+            }
+            if (s == "Materials\\Effects\\Weather\\Precipitation\\WeatherSystem_Mist_01.mat") {
+                sawWispMaterial = true;
             }
         }
-        CHECK(sawVanillaVaporMaterial);
+        CHECK(sawCoreMaterial && sawWispMaterial);
 
         int geometryCount = 0;
         for (std::uint32_t i = 0; i < parsed->blocks.size(); ++i) {

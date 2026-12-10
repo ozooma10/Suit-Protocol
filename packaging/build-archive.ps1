@@ -146,8 +146,8 @@ try {
         'Geometries\cb8e271e10ef0eafb987\6bb8fc3412df8834c080.mesh',
         'Geometries\e5b3e7128f7773da80ef\a55c11c40394356642ff.mesh',
         'Meshes\SuitProtocol\collar_vapor_puff.nif',
-        'Geometries\ee164c6eb081cc2281d1\c215ed5c547ee0e354fa.mesh',
-        'Geometries\b8356d72d14f664b961e\fbce6c1ad7546cd75934.mesh'
+        'Geometries\8f41f960389c00bc561e\c215ed5c547ee0e354fa.mesh',
+        'Geometries\c721dc47c7d08b3f8d38\fbce6c1ad7546cd75934.mesh'
     )
 
     Step 'Staging the release allowlist'
