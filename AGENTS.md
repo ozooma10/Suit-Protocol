@@ -1,6 +1,6 @@
 # Suit Protocol
 
-SFSE plugin providing transactional animated helmet presentation, grounded belt-carabiner stowing, and companion helmet handling for Starfield (built on OSF Animation Engine Services 1.0, Scene ABI 2.0, Persistence API 1.0, and OSF Settings 1.0).
+SFSE plugin providing transactional animated helmet presentation, and companion helmet handling for Starfield (built on OSF Animation).
 
 Keep Suit Protocol **pluginless** (zero `.esm` files) and use vanilla `materialsbeta.cdb` material paths for shipped NIF assets so no `bLoadLooseFiles:Materials` INI setting is required.
 

@@ -2,25 +2,6 @@
 
 ## Assets
 
-### Read the Room
-
-Suit Protocol's pickup, stow, and hold animations, plus the held endpoint used
-in the Lin removal blend, are converted and modified from **Read the Room** by
-**istayzoomin**:
-
-https://www.nexusmods.com/skyrimspecialedition/mods/77605
-
-The original author permits asset reuse, modification, and conversion to other
-games with credit. These assets remain noncommercial. Donation Points are
-permitted under the author's stated permissions.
-
-Converted files:
-
-- The final held-pose blend in `helmet_head_to_held.af`
-- `helmet_held_to_stow.af`
-- `helmet_stow_to_held.af`
-- `helmet_hold.af`
-
 ### Starfield MQ101 Lin helmet motion
 
 `helmet_held_to_head.af` is derived from Starfield's
