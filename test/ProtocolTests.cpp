@@ -25,6 +25,7 @@
 #include "Core/PresentationState.h"
 #include "Core/FollowerDiscovery.h"
 #include "Core/CompanionStagger.h"
+#include "Core/PacingPolicy.h"
 #include "Core/CompanionCleanup.h"
 #include "Core/SceneOwnership.h"
 #include "Core/PlayerActivityTracker.h"
@@ -79,6 +80,11 @@ namespace
         float sceneSpeed{ 1.0F };
         bool failSpeedChange{};
         std::vector<std::pair<std::int32_t, float>> speedChanges;
+        bool autoAdvanceEnabled{ true };
+        bool failAutoAdvance{};
+        std::vector<std::pair<std::int32_t, bool>> autoAdvanceChanges;
+        bool failUnsealHoldAdvance{};
+        std::vector<std::int32_t> unsealHoldAdvances;
         bool allowRedirect{};
         bool redirectPending{};
         struct RedirectRecord { std::int32_t handle{}; RedirectPlan plan; };
@@ -89,6 +95,22 @@ namespace
         int sealSettledCount{};
         int sealFinishedCount{};
         int helmetDetachedCount{};
+
+        bool SetSceneAutoAdvance(std::int32_t handle, bool enabled) override
+        {
+            if (failAutoAdvance) return false;
+            autoAdvanceEnabled = enabled;
+            autoAdvanceChanges.emplace_back(handle, enabled);
+            events.push_back(enabled ? "scene:autoadvance:on" : "scene:autoadvance:off");
+            return true;
+        }
+        bool AdvanceUnsealHold(std::int32_t handle) override
+        {
+            if (failUnsealHoldAdvance) return false;
+            unsealHoldAdvances.push_back(handle);
+            events.push_back("unseal_hold:advance");
+            return true;
+        }
 
         bool RedirectTransition(std::int32_t handle, const RedirectPlan& plan) override
         {
@@ -3801,19 +3823,20 @@ namespace
         player.sceneHandle = 42;
         player.active = Request{ .target = TargetState::Unsealed, .kind = RequestKind::Automatic };
         stagger.Observe(10.0, 7, player);
-        CHECK(stagger.Until(7, TargetState::Unsealed) == 12.0);
+        const double deadline = stagger.Until(7, TargetState::Unsealed);
+        CHECK(deadline >= 10.85 && deadline <= 11.55);
         CHECK(stagger.Until(8, TargetState::Unsealed) == 0.0);
         CHECK(stagger.Until(7, TargetState::Sealed) == 0.0);
 
         AutoPolicy policy;
         AutoPolicyInput in{ .now = 10.0, .breathable = true, .current = TargetState::Sealed,
-            .startNotBefore = stagger.Until(7, TargetState::Unsealed) };
+            .startNotBefore = deadline };
         CHECK(policy.Update(in) == AutoAction::None);
-        in.now = 11.99;
+        in.now = deadline - 0.01;
         CHECK(policy.Update(in) == AutoAction::None);
-        in.now = 12.0;
-        CHECK(policy.Update(in) == AutoAction::None); // Settle begins at 12.0.
-        in.now = 12.6;
+        in.now = deadline;
+        CHECK(policy.Update(in) == AutoAction::None); // Settle begins at deadline.
+        in.now = deadline + 0.6;
         CHECK(policy.Update(in) == AutoAction::AnimateUnseal);
 
         // Actual vacuum bypasses stagger.
@@ -3968,7 +3991,8 @@ namespace
         stagger.Observe(10.0, 7, player, false);
         CHECK(stagger.Until(7, TargetState::Sealed) == 0.0);
         stagger.Observe(10.0, 7, player, true);
-        CHECK(stagger.Until(7, TargetState::Sealed) == 12.0);
+        const double overrideDeadline = stagger.Until(7, TargetState::Sealed);
+        CHECK(overrideDeadline >= 10.85 && overrideDeadline <= 11.55);
     }
 
     TEST(TestPlaceTrackerAndModelPath)
@@ -6959,6 +6983,360 @@ namespace
             nullptr, kIdentity.data(), kIdentity.data(),
             kIdentity.data(), kIdentity.data(), kIdentity.data(), kIdentity.data(),
             liveCarrier.data(), 1.0F));
+    }
+
+    TEST(TestPacingPolicyUrgencyTempoAndCompanionVariance)
+    {
+        // Player base tempos by urgency.
+        CHECK(std::abs(ComputeTransitionTempo({ .urgency = TransitionUrgency::CalmArrival, .actorFormID = kPlayerFormID, .isCompanion = false }) - 0.95F) < 1e-6F);
+        CHECK(std::abs(ComputeTransitionTempo({ .urgency = TransitionUrgency::ExposureUrgent, .actorFormID = kPlayerFormID, .isCompanion = false }) - 1.15F) < 1e-6F);
+        CHECK(std::abs(ComputeTransitionTempo({ .urgency = TransitionUrgency::PostCombatCalm, .actorFormID = kPlayerFormID, .isCompanion = false }) - 0.92F) < 1e-6F);
+        CHECK(std::abs(ComputeTransitionTempo({ .urgency = TransitionUrgency::Manual, .actorFormID = kPlayerFormID, .isCompanion = false }) - 1.00F) < 1e-6F);
+
+        // Auto urgency classification.
+        CHECK(ClassifyAutoUrgency(TargetState::Unsealed, true, false, false, false) == TransitionUrgency::CalmArrival);
+        CHECK(ClassifyAutoUrgency(TargetState::Unsealed, true, false, false, true) == TransitionUrgency::PostCombatCalm);
+        CHECK(ClassifyAutoUrgency(TargetState::Unsealed, true, false, true, true) == TransitionUrgency::Manual);
+        CHECK(ClassifyAutoUrgency(TargetState::Sealed, false, false, false, false) == TransitionUrgency::ExposureUrgent);
+        CHECK(ClassifyAutoUrgency(TargetState::Sealed, true, true, false, false) == TransitionUrgency::ExposureUrgent);
+        CHECK(ClassifyAutoUrgency(TargetState::Sealed, true, false, true, false) == TransitionUrgency::Manual);
+
+        // Post-combat tempo window in PlayerActivityTracker.
+        PlayerActivityTracker tracker;
+        CHECK(!tracker.InPostCombatTempoWindow(10.0));
+        tracker.UpdateAutomatic(true, true, true, 10.0, kPostCombatCalmSeconds);
+        CHECK(!tracker.InPostCombatTempoWindow(12.0));
+        CHECK(tracker.UpdateAutomatic(true, false, true, 20.0, kPostCombatCalmSeconds));
+        CHECK(tracker.AutomaticUnsealHeld(23.9));
+        CHECK(!tracker.AutomaticUnsealHeld(24.0));
+        CHECK(tracker.InPostCombatTempoWindow(24.6));
+        CHECK(tracker.InPostCombatTempoWindow(36.0));
+        CHECK(!tracker.InPostCombatTempoWindow(36.1));
+        tracker.CancelPostCombatHold();
+        CHECK(!tracker.InPostCombatTempoWindow(24.6));
+
+        // Deterministic ±7% companion speed jitter and strict [0.88, 1.18] clamping.
+        constexpr std::array<std::uint32_t, 3> squad{ 0x00005986U, 0x000059A9U, 0x00005788U };
+        std::array<float, 3> manualTempos{};
+        for (std::size_t i = 0; i < squad.size(); ++i) {
+            const float j0 = CompanionSpeedJitter(squad[i], 0);
+            const float j0Repeat = CompanionSpeedJitter(squad[i], 0);
+            const float j1 = CompanionSpeedJitter(squad[i], 1);
+            CHECK(j0 == j0Repeat);
+            CHECK(j0 >= 0.93F && j0 <= 1.07F);
+            CHECK(j1 >= 0.93F && j1 <= 1.07F);
+            CHECK(std::abs(j0 - j1) > 1e-4F);
+            manualTempos[i] = ComputeTransitionTempo({
+                .urgency = TransitionUrgency::Manual,
+                .actorFormID = squad[i],
+                .transitionSequence = 0,
+                .isCompanion = true
+            });
+            for (const auto u : { TransitionUrgency::Manual, TransitionUrgency::CalmArrival,
+                                  TransitionUrgency::PostCombatCalm, TransitionUrgency::ExposureUrgent }) {
+                for (std::uint32_t seq = 0; seq < 32; ++seq) {
+                    const float speed = ComputeTransitionTempo({
+                        .urgency = u, .actorFormID = squad[i], .transitionSequence = seq, .isCompanion = true
+                    });
+                    CHECK(std::isfinite(speed));
+                    CHECK(speed >= kMinTransitionSpeed && speed <= kMaxTransitionSpeed);
+                }
+            }
+        }
+        // No two squadmates hit keyframes at the exact same speed.
+        CHECK(std::abs(manualTempos[0] - manualTempos[1]) > 1e-4F);
+        CHECK(std::abs(manualTempos[1] - manualTempos[2]) > 1e-4F);
+        CHECK(std::abs(manualTempos[0] - manualTempos[2]) > 1e-4F);
+    }
+
+    TEST(TestSmartCarryDwellContextAndProtocolIntegration)
+    {
+        // 1. Pure SmartCarryDwell timing regimes.
+        SmartCarryDwell dwell;
+        const CarryDwellContext idleCtx{ .active = true, .breathable = true, .scannerOpen = false, .moveSpeedMps = 0.0F, .approachingNpc = false };
+        const CarryDwellContext runCtx{ .active = true, .breathable = true, .scannerOpen = false, .moveSpeedMps = 4.2F, .approachingNpc = true };
+        const CarryDwellContext scanCtx{ .active = true, .breathable = true, .scannerOpen = true, .moveSpeedMps = 1.2F, .approachingNpc = true };
+        const CarryDwellContext walkCtx{ .active = true, .breathable = true, .scannerOpen = false, .moveSpeedMps = 1.4F, .approachingNpc = false };
+        const CarryDwellContext npcCtx{ .active = true, .breathable = true, .scannerOpen = false, .moveSpeedMps = 1.0F, .approachingNpc = true };
+        const CarryDwellContext unsafeCtx{ .active = true, .breathable = false, .scannerOpen = false, .moveSpeedMps = 1.0F, .approachingNpc = true };
+
+        CHECK(dwell.TargetSeconds(idleCtx) >= 1.8 && dwell.TargetSeconds(idleCtx) <= 2.5);
+        CHECK(dwell.TargetSeconds(runCtx) >= 1.8 && dwell.TargetSeconds(runCtx) <= 2.5);
+        CHECK(dwell.TargetSeconds(scanCtx) >= 1.8 && dwell.TargetSeconds(scanCtx) <= 2.5);
+        CHECK(dwell.TargetSeconds(walkCtx) >= 5.5 && dwell.TargetSeconds(walkCtx) <= 7.0);
+        CHECK(dwell.TargetSeconds(npcCtx) >= 5.5 && dwell.TargetSeconds(npcCtx) <= 7.0);
+        CHECK(dwell.TargetSeconds(npcCtx) > dwell.TargetSeconds(walkCtx));
+        CHECK(dwell.TargetSeconds(unsafeCtx) <= 2.0);
+
+        // NPC forward-cone check (Starfield heading 0 => forward = +Y).
+        CHECK(IsNpcAheadInApproachCone({ 0.0F, 0.0F, 0.0F }, 0.0F, { 0.0F, 4.5F, 0.0F }));
+        CHECK(IsNpcAheadInApproachCone({ 0.0F, 0.0F, 0.0F }, 0.0F, { 2.0F, 4.0F, 0.5F }));
+        CHECK(!IsNpcAheadInApproachCone({ 0.0F, 0.0F, 0.0F }, 0.0F, { 0.0F, -3.0F, 0.0F })); // behind
+        CHECK(!IsNpcAheadInApproachCone({ 0.0F, 0.0F, 0.0F }, 0.0F, { 0.0F, 7.5F, 0.0F }));  // too far (> 6m)
+        CHECK(!IsNpcAheadInApproachCone({ 0.0F, 0.0F, 0.0F }, 0.0F, { 0.0F, 3.0F, 3.5F }));  // different floor
+        CHECK(!IsNpcAheadInApproachCone({ 0.0F, 0.0F, 0.0F }, 0.0F, { 4.0F, 0.5F, 0.0F }));  // outside cone
+
+        // 2. Protocol integration: walking/approaching NPC extends past 3s, then stows cleanly at target.
+        {
+            auto [runtime, protocol] = Rig{ TargetState::Sealed };
+            const auto handle = StartHeldRemoval(protocol);
+            Context ctx{ .dtSeconds = 0.2, .carryDwell = npcCtx };
+            protocol.Tick(ctx);
+            CHECK(!runtime.autoAdvanceEnabled);
+            CHECK(runtime.unsealHoldAdvances.empty());
+            // Advance to 5.0 s: still carrying!
+            for (int i = 0; i < 24; ++i) protocol.Tick(ctx);
+            CHECK(runtime.unsealHoldAdvances.empty());
+            // Dialogue pause freezes dwell elapsed time (even across 40 ticks = 8s).
+            protocol.Interrupt(InterruptReason::Dialogue);
+            CHECK(protocol.GetStatus().dialogueHeld);
+            Context dlgCtx{ .playerStable = false, .dialogue = true, .dtSeconds = 0.2, .carryDwell = npcCtx };
+            for (int i = 0; i < 40; ++i) protocol.Tick(dlgCtx);
+            CHECK(runtime.unsealHoldAdvances.empty());
+            // Leave dialogue and advance remaining ~1.8s -> restores auto-advance and advances to stow!
+            for (int i = 0; i < 12; ++i) protocol.Tick(ctx);
+            CHECK(runtime.autoAdvanceEnabled);
+            CHECK(runtime.unsealHoldAdvances.size() == 1 && runtime.unsealHoldAdvances.front() == handle);
+        }
+
+        // 3. Protocol integration: standing idle or opening scanner stows promptly (~1.8-2.3s) without extending.
+        {
+            auto [runtime, protocol] = Rig{ TargetState::Sealed };
+            const auto handle = StartHeldRemoval(protocol);
+            Context ctx{ .dtSeconds = 0.2, .carryDwell = idleCtx };
+            for (int i = 0; i < 10; ++i) protocol.Tick(ctx); // 2.0 s
+            CHECK(runtime.autoAdvanceEnabled);
+            CHECK(runtime.unsealHoldAdvances.empty());
+            for (int i = 0; i < 3; ++i) protocol.Tick(ctx); // 2.6 s >= 2.3 s
+            CHECK(runtime.unsealHoldAdvances.size() == 1 && runtime.unsealHoldAdvances.front() == handle);
+        }
+        {
+            auto [runtime, protocol] = Rig{ TargetState::Sealed };
+            const auto handle = StartHeldRemoval(protocol);
+            Context ctx{ .dtSeconds = 0.2, .carryDwell = scanCtx };
+            for (int i = 0; i < 8; ++i) protocol.Tick(ctx); // 1.6 s
+            CHECK(runtime.unsealHoldAdvances.empty());
+            protocol.Tick(ctx); // 1.8 s
+            CHECK(runtime.unsealHoldAdvances.size() == 1 && runtime.unsealHoldAdvances.front() == handle);
+        }
+
+        // 4. Urgent vacuum AbortUnseal during extended carry restores auto-advance cleanly before redirect.
+        {
+            auto [runtime, protocol] = Rig{ TargetState::Sealed };
+            runtime.allowRedirect = true;
+            StartHeldRemoval(protocol);
+            protocol.Tick(Context{ .dtSeconds = 0.2, .carryDwell = walkCtx });
+            CHECK(!runtime.autoAdvanceEnabled);
+            protocol.AbortUnseal();
+            CHECK(runtime.autoAdvanceEnabled);
+            CHECK(runtime.redirects.size() == 1 && runtime.redirects.front().plan.kind == RedirectKind::RaiseFromHand);
+        }
+
+        // 5. Explicit Carry Helmet hotkey stays indefinite regardless of idle/running/scanner context.
+        {
+            auto [runtime, protocol] = Rig{ TargetState::Unsealed };
+            CHECK(protocol.ToggleHelmetHold());
+            const auto holdHandle = protocol.GetStatus().helmetHoldSceneHandle;
+            protocol.OnCue(holdHandle, "suitprotocol.hold.enter");
+            CHECK(protocol.GetStatus().holdingHelmet);
+            for (const auto& c : { idleCtx, runCtx, scanCtx }) {
+                for (int i = 0; i < 60; ++i) protocol.Tick(Context{ .dtSeconds = 0.2, .carryDwell = c });
+            }
+            CHECK(protocol.GetStatus().helmetHoldSceneHandle == holdHandle);
+            CHECK(protocol.GetStatus().holdingHelmet);
+            CHECK(runtime.unsealHoldAdvances.empty());
+            CHECK(runtime.autoAdvanceEnabled);
+        }
+    }
+
+    TEST(TestOrganicMultiFollowerCompanionStagger)
+    {
+        Status player;
+        player.sceneHandle = 99;
+        player.active = Request{ .target = TargetState::Unsealed, .kind = RequestKind::Automatic };
+
+        // 1 follower: rank 0 in [0.85, 1.55].
+        {
+            CompanionStagger stagger;
+            const std::array f1{ FollowerProximity{ .actorID = 0x101, .distanceM = 2.5F, .inLineOfSight = true } };
+            stagger.Observe(10.0, 5, player, true, f1);
+            CHECK(stagger.RankOf(0x101) == 0U);
+            const double d0 = stagger.Until(5, TargetState::Unsealed, 0x101) - 10.0;
+            CHECK(d0 >= 0.85 && d0 <= 1.55);
+        }
+
+        // 2 followers: closer gets rank 0 [0.85, 1.55], farther gets rank 1 [1.65, 2.35].
+        {
+            CompanionStagger stagger;
+            const std::array f2{
+                FollowerProximity{ .actorID = 0x202, .distanceM = 5.0F, .inLineOfSight = false },
+                FollowerProximity{ .actorID = 0x201, .distanceM = 2.0F, .inLineOfSight = true }
+            };
+            stagger.Observe(10.0, 5, player, true, f2);
+            CHECK(stagger.RankOf(0x201) == 0U);
+            CHECK(stagger.RankOf(0x202) == 1U);
+            const double d0 = stagger.Until(5, TargetState::Unsealed, 0x201) - 10.0;
+            const double d1 = stagger.Until(5, TargetState::Unsealed, 0x202) - 10.0;
+            CHECK(d0 >= 0.85 && d0 <= 1.55);
+            CHECK(d1 >= 1.65 && d1 <= 2.35);
+            CHECK(d0 < d1);
+        }
+
+        // 3 followers: strictly ordered across rank 0, 1, 2.
+        {
+            CompanionStagger stagger;
+            const std::array f3{
+                FollowerProximity{ .actorID = 0x303, .distanceM = 6.0F, .inLineOfSight = false },
+                FollowerProximity{ .actorID = 0x301, .distanceM = 1.8F, .inLineOfSight = true },
+                FollowerProximity{ .actorID = 0x302, .distanceM = 3.5F, .inLineOfSight = false }
+            };
+            stagger.Observe(10.0, 5, player, true, f3);
+            const double d0 = stagger.Until(5, TargetState::Unsealed, 0x301) - 10.0;
+            const double d1 = stagger.Until(5, TargetState::Unsealed, 0x302) - 10.0;
+            const double d2 = stagger.Until(5, TargetState::Unsealed, 0x303) - 10.0;
+            CHECK(d0 >= 0.85 && d0 <= 1.55);
+            CHECK(d1 >= 1.65 && d1 <= 2.35);
+            CHECK(d2 >= 2.40 && d2 <= 3.20);
+            CHECK(d0 < d1 && d1 < d2);
+        }
+
+        // 5 followers (large squad): LoS breaks near tie, all rank 2..4 capped <= 3.20 s,
+        // and confirmed exposure bypasses stagger immediately for every follower.
+        {
+            CompanionStagger stagger;
+            const std::array f5{
+                FollowerProximity{ .actorID = 0x505, .distanceM = 9.0F, .inLineOfSight = false },
+                FollowerProximity{ .actorID = 0x502, .distanceM = 2.0F, .inLineOfSight = false }, // behind player
+                FollowerProximity{ .actorID = 0x501, .distanceM = 2.2F, .inLineOfSight = true },  // in LoS -> beats 0x502
+                FollowerProximity{ .actorID = 0x504, .distanceM = 6.5F, .inLineOfSight = false },
+                FollowerProximity{ .actorID = 0x503, .distanceM = 4.2F, .inLineOfSight = true }
+            };
+            stagger.Observe(10.0, 5, player, true, f5);
+            CHECK(stagger.RankOf(0x501) == 0U);
+            CHECK(stagger.RankOf(0x502) == 1U);
+            CHECK(stagger.RankOf(0x503) == 2U);
+            CHECK(stagger.RankOf(0x504) == 3U);
+            CHECK(stagger.RankOf(0x505) == 4U);
+
+            const std::array ids{ 0x501U, 0x502U, 0x503U, 0x504U, 0x505U };
+            std::array<double, 5> delays{};
+            for (std::size_t i = 0; i < ids.size(); ++i) {
+                delays[i] = stagger.Until(5, TargetState::Unsealed, ids[i]) - 10.0;
+            }
+            CHECK(delays[0] >= 0.85 && delays[0] <= 1.55);
+            CHECK(delays[1] >= 1.65 && delays[1] <= 2.35);
+            for (std::size_t i = 2; i < 5; ++i) {
+                CHECK(delays[i] >= 2.40 && delays[i] <= 3.20);
+            }
+            CHECK(delays[0] < delays[1] && delays[1] < delays[2]);
+            // Late-joining follower falls cleanly into capped window.
+            const double lateDelay = stagger.Until(5, TargetState::Unsealed, 0x599U) - 10.0;
+            CHECK(lateDelay >= 2.40 && lateDelay <= 3.20);
+
+            // Confirmed exposure bypasses stagger immediately for every follower in the squad!
+            Status sealPlayer;
+            sealPlayer.sceneHandle = 100;
+            sealPlayer.active = Request{ .target = TargetState::Sealed, .kind = RequestKind::Automatic };
+            stagger.Observe(20.0, 5, sealPlayer, true, f5);
+            for (std::uint32_t id : ids) {
+                AutoPolicy policy;
+                const double deadline = stagger.Until(5, TargetState::Sealed, id);
+                CHECK(deadline > 20.8);
+                CHECK(policy.Update({ .now = 20.0, .breathable = false, .current = TargetState::Unsealed,
+                    .startNotBefore = deadline }) == AutoAction::None);
+                CHECK(policy.Update({ .now = 20.15, .breathable = false, .current = TargetState::Unsealed,
+                    .startNotBefore = deadline }) == AutoAction::AnimateSeal);
+            }
+        }
+    }
+
+    TEST(TestSocialCueGlanceBearingAndEnvelope)
+    {
+        constexpr float kDegToRad = std::numbers::pi_v<float> / 180.0F;
+
+        // Directly ahead (heading 0 => forward = +Y, right = +X).
+        const auto ahead = ComputeSocialGlance({ 0.0F, 0.0F, 0.0F }, 0.0F, { 0.0F, 3.0F, 0.0F });
+        CHECK(ahead.active);
+        CHECK(std::abs(ahead.yawRightRad) < 1e-4F);
+        CHECK(std::abs(ahead.pitchUpRad) < 1e-4F);
+
+        // 20 deg right and 20 deg left.
+        const float s20 = std::sin(20.0F * kDegToRad);
+        const float c20 = std::cos(20.0F * kDegToRad);
+        const auto right20 = ComputeSocialGlance({ 0.0F, 0.0F, 0.0F }, 0.0F, { 3.0F * s20, 3.0F * c20, 0.0F });
+        const auto left20 = ComputeSocialGlance({ 0.0F, 0.0F, 0.0F }, 0.0F, { -3.0F * s20, 3.0F * c20, 0.0F });
+        CHECK(right20.active && std::abs(right20.yawRightRad - 20.0F * kDegToRad) < 1e-3F);
+        CHECK(left20.active && std::abs(left20.yawRightRad + 20.0F * kDegToRad) < 1e-3F);
+
+        // 90 deg right/left clamps strictly to ±32 deg, and steep elevation clamps to ±8 deg.
+        const auto right90 = ComputeSocialGlance({ 0.0F, 0.0F, 0.0F }, 0.0F, { 3.0F, 0.0F, 2.0F });
+        const auto left90 = ComputeSocialGlance({ 0.0F, 0.0F, 0.0F }, 0.0F, { -3.0F, 0.0F, -2.0F });
+        CHECK(right90.active);
+        CHECK(std::abs(right90.yawRightRad - kSocialGlanceMaxYawRad) < 1e-4F);
+        CHECK(std::abs(right90.pitchUpRad - kSocialGlanceMaxPitchRad) < 1e-4F);
+        CHECK(left90.active);
+        CHECK(std::abs(left90.yawRightRad + kSocialGlanceMaxYawRad) < 1e-4F);
+        CHECK(std::abs(left90.pitchUpRad + kSocialGlanceMaxPitchRad) < 1e-4F);
+
+        // Non-zero heading (+90 deg => forward = -X, right = +Y): target at +Y is 90 deg RIGHT.
+        const auto rotated = ComputeSocialGlance({ 0.0F, 0.0F, 0.0F }, 90.0F * kDegToRad, { 0.0F, 3.0F, 0.0F });
+        CHECK(rotated.active && std::abs(rotated.yawRightRad - kSocialGlanceMaxYawRad) < 1e-4F);
+
+        // Directly behind attenuates smoothly to 0 (no discontinuity).
+        const auto behind = ComputeSocialGlance({ 0.0F, 0.0F, 0.0F }, 0.0F, { 0.0F, -3.0F, 0.0F });
+        CHECK(behind.active && std::abs(behind.yawRightRad) < 1e-4F);
+
+        // Degenerate / out-of-range / NaN targets are safely rejected.
+        CHECK(!ComputeSocialGlance({ 0.0F, 0.0F, 0.0F }, 0.0F, { 0.05F, 0.0F, 0.0F }).active);
+        CHECK(!ComputeSocialGlance({ 0.0F, 0.0F, 0.0F }, 0.0F, { 0.0F, 25.0F, 0.0F }).active);
+        CHECK(!ComputeSocialGlance({ 0.0F, 0.0F, 0.0F }, std::numeric_limits<float>::quiet_NaN(), { 0.0F, 3.0F, 0.0F }).active);
+
+        // Smoothstep envelope: strictly 0 outside (0, duration), 1.0 across peak plateau.
+        const float dur = kSocialGlanceDefaultDurationSec;
+        CHECK(EvaluateSocialGlanceWeight(-0.1F, dur) == 0.0F);
+        CHECK(EvaluateSocialGlanceWeight(0.0F, dur) == 0.0F);
+        CHECK(EvaluateSocialGlanceWeight(dur, dur) == 0.0F);
+        CHECK(EvaluateSocialGlanceWeight(dur + 0.05F, dur) == 0.0F);
+        CHECK(EvaluateSocialGlanceWeight(std::numeric_limits<float>::quiet_NaN(), dur) == 0.0F);
+        const float wRise = EvaluateSocialGlanceWeight(0.15F * dur, dur);
+        const float wPeak = EvaluateSocialGlanceWeight(0.40F * dur, dur);
+        const float wFall = EvaluateSocialGlanceWeight(0.75F * dur, dur);
+        CHECK(wRise > 0.0F && wRise < 1.0F);
+        CHECK(std::abs(wPeak - 1.0F) < 1e-6F);
+        CHECK(wFall > 0.0F && wFall < 1.0F);
+
+        // Quaternions are finite unit quaternions and slot composition preserves translation & direction.
+        std::array<float, 4> qNeck{}, qHead{};
+        CHECK(!EvaluateSocialGlanceQuaternions(0.0F, right90, qNeck, qHead));
+        CHECK(!EvaluateSocialGlanceQuaternions(dur + 0.01F, right90, qNeck, qHead));
+        CHECK(EvaluateSocialGlanceQuaternions(0.40F * dur, right90, qNeck, qHead));
+        for (const auto& q : { qNeck, qHead }) {
+            const float normSq = q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3];
+            CHECK(std::isfinite(normSq) && std::abs(normSq - 1.0F) < 1e-5F);
+        }
+
+        // Compose onto column-major identity matrices with non-zero translation.
+        auto makeIdentity = [](float tx, float ty, float tz) {
+            std::array<float, 16> m{};
+            m[0] = 1.0F; m[5] = 1.0F; m[10] = 1.0F; m[15] = 1.0F;
+            m[12] = tx; m[13] = ty; m[14] = tz;
+            return m;
+        };
+        auto neckMat = makeIdentity(0.01F, 0.02F, 0.03F);
+        auto headMat = makeIdentity(0.04F, 0.05F, 0.06F);
+        CHECK(ApplySocialGlance(neckMat.data(), headMat.data(), 0.40F * dur, right90));
+        // Translation untouched.
+        CHECK(neckMat[12] == 0.01F && neckMat[13] == 0.02F && neckMat[14] == 0.03F);
+        CHECK(headMat[12] == 0.04F && headMat[13] == 0.05F && headMat[14] == 0.06F);
+        // Column 1 is rotated local +Y (forward): looking RIGHT & UP rotates +Y toward -Z_loc (right) and +X_loc (up).
+        CHECK(headMat[4] > 0.05F);  // +X_loc component (tilted UP)
+        CHECK(headMat[5] > 0.90F);  // still mostly forward
+        CHECK(headMat[6] < -0.25F); // -Z_loc component (turned RIGHT)
+        // Orthonormal basis check on headMat.
+        const float col0Len = headMat[0] * headMat[0] + headMat[1] * headMat[1] + headMat[2] * headMat[2];
+        const float col1Len = headMat[4] * headMat[4] + headMat[5] * headMat[5] + headMat[6] * headMat[6];
+        const float col2Len = headMat[8] * headMat[8] + headMat[9] * headMat[9] + headMat[10] * headMat[10];
+        CHECK(std::abs(col0Len - 1.0F) < 1e-4F && std::abs(col1Len - 1.0F) < 1e-4F && std::abs(col2Len - 1.0F) < 1e-4F);
     }
 }
 

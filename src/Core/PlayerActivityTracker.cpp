@@ -14,6 +14,7 @@ namespace SuitProtocol
         m_inCombat = inCombat;
         if (!inCombat) return CombatEdge::Exited;
         m_holdUntil = -1.0;
+        m_lastCombatExitAt = -1.0;
         return CombatEdge::Entered;
     }
 
@@ -21,6 +22,7 @@ namespace SuitProtocol
     {
         if (!m_holdArmed) return false;
         m_holdArmed = false;
+        m_lastCombatExitAt = nowSeconds;
         m_holdUntil = nowSeconds + std::max(holdSeconds, 0.0);
         return true;
     }
@@ -41,6 +43,7 @@ namespace SuitProtocol
     {
         m_holdArmed = false;
         m_holdUntil = -1.0;
+        m_lastCombatExitAt = -1.0;
     }
 
     void PlayerActivityTracker::Reset() noexcept

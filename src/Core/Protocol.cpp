@@ -122,8 +122,14 @@ namespace SuitProtocol
         if (kind == RedirectKind::LowerToStow) {
             m_runtime.SetHairFade(1.0F, kHairFadeInSeconds);
         }
+        if (m_active->autoAdvanceSuppressed) {
+            (void)m_runtime.SetSceneAutoAdvance(handle, true);
+            m_active->autoAdvanceSuppressed = false;
+        }
         if (!m_runtime.RedirectTransition(handle, { .kind = kind, .request = request, .urgent = urgent })) return false;
 
+        m_active->dwellAdvancing = false;
+        m_active->dwell.Reset();
         m_pending.reset();
         switch (kind) {
         case RedirectKind::LowerToStow:
@@ -224,7 +230,7 @@ namespace SuitProtocol
             if (m_active->bufferedReverse) {
                 m_active->bufferedReverse.reset();
                 if (m_active->commitLocked && m_pausedSceneHandle != m_active->sceneHandle) {
-                    m_runtime.SetSceneSpeed(m_active->sceneHandle, 1.0F);
+                    m_runtime.SetSceneSpeed(m_active->sceneHandle, m_active->preBoostSpeed);
                 }
             }
             if (request.kind == RequestKind::Manual) m_active->request.kind = RequestKind::Manual;
@@ -242,6 +248,10 @@ namespace SuitProtocol
         // micro-buffering across the brief seating overlap and coalescing rapid taps.
         if (request.kind == RequestKind::Manual) {
             if (m_active->commitLocked) {
+                if (!m_active->bufferedReverse && m_pausedSceneHandle != m_active->sceneHandle) {
+                    const auto currentSpeed = m_runtime.SceneSpeed(m_active->sceneHandle);
+                    m_active->preBoostSpeed = (std::isfinite(currentSpeed) && currentSpeed > 0.0F) ? currentSpeed : 1.0F;
+                }
                 m_active->bufferedReverse = std::move(request);
                 m_desired = m_active->bufferedReverse->target;
                 if (m_pausedSceneHandle != m_active->sceneHandle) {
@@ -384,6 +394,31 @@ namespace SuitProtocol
             }
         }
 
+        // Context-aware post-unseal carry dwell (never drives the explicit Carry hotkey).
+        if (m_active && m_active->committed && m_active->holdingHelmet &&
+            m_active->request.target == TargetState::Unsealed &&
+            !m_active->redirectInFlight && !m_active->dwellAdvancing &&
+            m_pausedSceneHandle != m_active->sceneHandle) {
+            switch (m_active->dwell.Update(context.dtSeconds, context.carryDwell)) {
+            case CarryDwellAction::Extend:
+                if (m_runtime.SetSceneAutoAdvance(m_active->sceneHandle, false)) {
+                    m_active->autoAdvanceSuppressed = true;
+                }
+                break;
+            case CarryDwellAction::StowNow:
+                m_active->dwellAdvancing = true;
+                if (m_active->autoAdvanceSuppressed) {
+                    (void)m_runtime.SetSceneAutoAdvance(m_active->sceneHandle, true);
+                    m_active->autoAdvanceSuppressed = false;
+                }
+                (void)m_runtime.AdvanceUnsealHold(m_active->sceneHandle);
+                break;
+            case CarryDwellAction::None:
+            case CarryDwellAction::Hold:
+                break;
+            }
+        }
+
         if (m_active || !m_pending) return;
         const Request request = *m_pending;
         if (request.target == m_stable) {
@@ -479,11 +514,20 @@ namespace SuitProtocol
         auto& holding = hold ? m_helmetHoldEntered : m_active->holdingHelmet;
         auto& carrier = hold ? m_helmetHoldCarrier : m_active->carrier;
         if (cue == "suitprotocol.hold.enter") {
+            const bool wasHolding = holding;
             holding = true;
             carrier = HelmetCarrier::Hand;
             m_runtime.SetStowedHelmetVisible(false);
+            if (!hold && !wasHolding && m_active && m_active->request.target == TargetState::Unsealed) {
+                m_active->dwell.Begin();
+                m_active->dwellAdvancing = false;
+            }
         } else if (cue == "suitprotocol.hold.exit") {
             holding = false;
+            if (!hold && m_active) {
+                m_active->dwell.Reset();
+                m_active->dwellAdvancing = false;
+            }
         } else if (cue == "suitprotocol.stow.suspend") {
             carrier = HelmetCarrier::Hand;
             m_runtime.SetStowedHelmetVisible(false);

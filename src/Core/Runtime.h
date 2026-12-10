@@ -33,6 +33,10 @@ namespace SuitProtocol
         // Operate only on this actor's exact owned scene; -1 means unavailable.
         virtual float SceneSpeed(std::int32_t handle) const = 0;
         virtual bool SetSceneSpeed(std::int32_t handle, float speed) = 0;
+        // Suppresses or restores OSF auto-advance on an owned scene (for SmartCarryDwell).
+        virtual bool SetSceneAutoAdvance(std::int32_t /*handle*/, bool /*enabled*/) { return false; }
+        // Smoothly advances a post-unseal held dwell into its hip-stow segment.
+        virtual bool AdvanceUnsealHold(std::int32_t /*handle*/) { return false; }
 
         virtual void SetStowedHelmetVisible(bool visible) = 0;
         virtual void BeginStowedHelmetHandoff() = 0;
