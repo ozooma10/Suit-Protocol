@@ -74,12 +74,18 @@ ALL_HANDLING_AUDIO_CUES = frozenset({
 })
 
 
+def event_sort_key(event):
+    if event.get('at') == 'enter':
+        return (0, 0)
+    return (1, event.get('atFrame', 0))
+
+
 def set_handling_audio_cue(stage, cue_id, *, preserve_sound=False):
     if not preserve_sound:
         stage.pop('sound', None)
     cues = [cue for cue in stage.get('cue', []) if cue.get('id') not in ALL_HANDLING_AUDIO_CUES]
     cues.append({'atFrame': 0, 'id': cue_id})
-    cues.sort(key=lambda cue: cue['atFrame'])
+    cues.sort(key=event_sort_key)
     stage['cue'] = cues
 
 
@@ -97,7 +103,7 @@ def equip_sound(stage, family):
     if len(audio_cues) != 1:
         raise ValueError('Equip stage must have exactly one seal audio cue')
     audio_cues[0]['atFrame'] = frame
-    stage['cue'].sort(key=lambda event: event['atFrame'])
+    stage['cue'].sort(key=event_sort_key)
     stage['sound'] = [{'atFrame':frame, 'spec':spec,
                        'role':'player', 'emitter':'role'}]
 
@@ -124,7 +130,7 @@ def build(document):
         if len(cues) != 1:
             raise ValueError('Removal must have exactly one unseal audio cue')
         cues[0]['atFrame'] = frame
-        stage['cue'].sort(key=lambda cue: cue['atFrame'])
+        stage['cue'].sort(key=event_sort_key)
         stage['sound'] = [{'atFrame':frame, 'spec':spec, 'role':'player', 'emitter':'role'}]
     carry_stage = base['hold']['stages'][1]
     carry_stage['loops'] = 0
@@ -147,7 +153,7 @@ def build(document):
             for lane in ('action', 'cue'):
                 for event in stage.get(lane, []):
                     # Heller seats two frames later in the fitted, padded crop.
-                    if event.get('id') != 'suitprotocol.audio.seal' and event['atFrame'] > 0:
+                    if event.get('id') != 'suitprotocol.audio.seal' and event.get('atFrame', 0) > 0:
                         event['atFrame'] += 2
         elif filename == 'helmet_stowed_to_head.af':
             stage['clips'][0]['file'] = FILES + 'helmet_stowed_to_head_heller.af'
