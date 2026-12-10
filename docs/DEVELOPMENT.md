@@ -211,8 +211,7 @@ script API, and save formats. Remove obsolete code and update fixtures directly;
 do not add migration, retired-key lists, aliases, or wrappers for prior development
 builds. Game and dependency version validation remains required.
 
-`sdk-lock.json` records each copied header's upstream commit and SHA-256 with
-line endings normalized to LF. The runtime requests Animation Scene API 2.0,
+The runtime requests Animation Scene API 2.0,
 Engine Services 1.0 and Persistence 1.0. The Settings headers come from v1.1.2.
 
 ## Build and verification
