@@ -21,6 +21,9 @@
           "keyword": [
             "ArmorTypeSpacesuitHelmet",
             "ArmorTypeHelmet"
+          ],
+          "excludeKeyword": [
+            "ArmorTypeSpacesuitBody"
           ]
         }
       },

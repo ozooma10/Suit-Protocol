@@ -635,13 +635,19 @@ namespace SuitProtocol
         if (action == Action::Toggle || action == Action::HelmetHold) {
             m_runtime->InvalidateEquipmentObservation();
             if (m_runtime->HelmetPresentationExcluded()) {
-                m_runtime->Notify(m_runtime->HelmetWithoutVisibleSuit() ? "HELMET NEEDS A VISIBLE SPACESUIT" : "INTEGRATED SUIT USES VANILLA VISIBILITY");
+                const bool noSuit = m_runtime->HelmetWithoutVisibleSuit();
+                REX::INFO("[Command] {} ignored: {} (helmet={:08X})",
+                    action == Action::Toggle ? "ToggleManual" : "ToggleHelmetHold",
+                    noSuit ? "helmet needs a visible spacesuit" : "integrated suit uses vanilla visibility",
+                    m_runtime->EquippedHelmetForm());
+                m_runtime->Notify(noSuit ? "HELMET NEEDS A VISIBLE SPACESUIT" : "INTEGRATED SUIT USES VANILLA VISIBILITY");
                 return;
             }
         }
         switch (action) {
         case Action::Toggle: {
             if (!m_runtime->HasEquippedHelmet()) {
+                REX::INFO("[Command] ToggleManual ignored: no equipped helmet");
                 m_runtime->Notify("EQUIP A HELMET FIRST");
                 break;
             }
@@ -1027,7 +1033,11 @@ namespace SuitProtocol
         m_runtime->ResetHeadlamp();
         m_runtime->InvalidateEquippedHelmet();
         m_runtime->RefreshHelmetPresentation();
-        REX::INFO("[Command] {}", origin == ReconcileOrigin::Load ? "LoadReconciliation" : "ForceReconciliation");
+        REX::INFO("[Command] {} (helmet={:08X} excluded={} integrated={} suitShown={} carriable={})",
+            origin == ReconcileOrigin::Load ? "LoadReconciliation" : "ForceReconciliation",
+            m_runtime->EquippedHelmetForm(), m_runtime->HelmetPresentationExcluded(),
+            m_runtime->EquippedIntegratedSuit(), !m_runtime->HelmetWithoutVisibleSuit(),
+            m_runtime->EquippedHelmetCarriable());
         std::optional<TargetState> forced;
         if (m_settings.mode == BehaviorMode::Automatic && m_runtime->VanillaSealed() && !m_runtime->CanHideHelmet())
             forced = TargetState::Sealed;
@@ -1045,6 +1055,8 @@ namespace SuitProtocol
     {
         // Re-read actual gear, including material instances. An unrelated equip
         // must preserve the hand/grip selection already visible in an owned scene.
+        const auto previousHelmet = m_runtime->EquippedHelmetForm();
+        const bool previousExcluded = m_runtime->HelmetPresentationExcluded();
         m_runtime->InvalidateEquipmentObservation();
         if (command.equipped && RE::TESForm::LookupByID<RE::TESObjectWEAP>(command.formID)) {
             REX::INFO("[Runtime] player equipped weapon {:08X}; interrupting helmet presentation", command.formID);
@@ -1054,7 +1066,10 @@ namespace SuitProtocol
         if (!RE::TESForm::LookupByID<RE::TESObjectARMO>(command.formID)) return;
         HelmetAcoustics::ResetCachedState();
         const auto equippedHelmet = m_runtime->EquippedHelmetForm();
-        if (command.formID == equippedHelmet || (!command.equipped && equippedHelmet == 0)) {
+        const bool excluded = m_runtime->HelmetPresentationExcluded();
+        if (command.formID == equippedHelmet || command.formID == previousHelmet ||
+            equippedHelmet != previousHelmet || excluded != previousExcluded ||
+            (!command.equipped && equippedHelmet == 0)) {
             REX::INFO("[Runtime] player helmet equipment changed {:08X}; reconciling", command.formID);
             m_runtime->DestroyProxy();
             ExecuteReconciliation(ReconcileOrigin::Forced);

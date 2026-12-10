@@ -1,4 +1,5 @@
 #include "Integration/HelmetGripRuntime.h"
+#include "Core/EquippedArmorSelection.h"
 #include "Core/GripMotion.h"
 #include "Core/HelmetBoundsGrip.h"
 #include "Core/ProceduralPoseJuice.h"
@@ -841,20 +842,43 @@ namespace SuitProtocol::Grip
         if (!actor) return base;
 
         constexpr RE::TESFormID kSpacesuitBodyKeywordID = 0x0023C7C0;
+        constexpr RE::TESFormID kSpacesuitHelmetKeywordID = 0x0023C7C1;
         auto* suitKeyword = RE::TESForm::LookupByID<RE::BGSKeyword>(kSpacesuitBodyKeywordID);
+        auto* helmetKeyword = RE::TESForm::LookupByID<RE::BGSKeyword>(kSpacesuitHelmetKeywordID);
+        const auto* npc = actor->GetNPC();
+        const bool female = npc && npc->IsFemale();
+        const auto hasWornMesh = [&](const RE::TESObjectARMO& armor) {
+            for (const auto& entry : armor.modelArray) {
+                const auto* addon = entry.armorAddon;
+                if (!addon) continue;
+                const char* primary = addon->bipedModel[female ? 1 : 0].model.c_str();
+                const char* fallback = addon->bipedModel[0].model.c_str();
+                const char* raw = (primary && *primary) ? primary : fallback;
+                if (!raw || !*raw) continue;
+                const auto norm = NormalizeModelPath(raw);
+                if (!IsValidMeshPath(norm)) continue;
+                if (norm.find("_1st") != std::string::npos || norm.find("1stperson") != std::string::npos) continue;
+                return true;
+            }
+            return false;
+        };
         RE::TESObjectARMO* suitArmor{};
+        int bestSuitRank = -1;
         actor->ForEachEquippedItem([&](const RE::BGSInventoryItem& item) {
             auto* armor = item.object ? item.object->As<RE::TESObjectARMO>() : nullptr;
-            if (!armor) return RE::BSContainer::ForEachResult::kContinue;
-            if (suitKeyword && armor->HasKeyword(suitKeyword)) {
+            if (!armor || !suitKeyword || !armor->HasKeyword(suitKeyword)) return RE::BSContainer::ForEachResult::kContinue;
+            const int rank = SpacesuitBodyCandidateRank({
+                .hasBody = true,
+                .hasHelmet = helmetKeyword && armor->HasKeyword(helmetKeyword),
+                .hasWornModel = hasWornMesh(*armor)
+            });
+            if (rank > bestSuitRank) {
+                bestSuitRank = rank;
                 suitArmor = armor;
-                return RE::BSContainer::ForEachResult::kStop;
             }
             return RE::BSContainer::ForEachResult::kContinue;
         });
 
-        const auto* npc = actor->GetNPC();
-        const bool female = npc && npc->IsFemale();
         BodyMorphWeights morph{};
         if (npc) {
             morph.thin = npc->morphWeight.thin;

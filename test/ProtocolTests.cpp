@@ -1,4 +1,5 @@
 #include "Core/Protocol.h"
+#include "Core/EquippedArmorSelection.h"
 #include "Core/HeadlampPolicy.h"
 #include "Core/StarfieldNif.h"
 #include "Core/DeferredHelmetFit.h"
@@ -1292,6 +1293,8 @@ namespace
         CHECK(document["tags"] == nlohmann::json::array({ "suitprotocol", "helmet" }));
         CHECK(document["roles"] == nlohmann::json::array({
             { { "name", "player" }, { "mask", "upperBody" } } }));
+        CHECK(document["props"]["helmet"]["source"]["equippedArmor"]["excludeKeyword"] ==
+            nlohmann::json::array({ "ArmorTypeSpacesuitBody" }));
         CHECK(SceneRoutes().size() == HelmetScenes::All.size());
         CHECK(!document.contains("routes"));
         const auto& sceneIDs = HelmetScenes::All;
@@ -7613,6 +7616,87 @@ namespace
         CHECK(!guard.NeedsFreshConditions(true));
         (void)guard.Evaluate(10.5, true, false, [] { return false; });
         CHECK(!guard.ClearedInFlight());
+    }
+
+    TEST(TestEquippedArmorSelectionPrefersStandaloneOverOverlays)
+    {
+        const auto pickHelmet = [](const std::vector<HelmetCandidate>& items) {
+            int bestRank = -1;
+            int bestIndex = -1;
+            for (int i = 0; i < static_cast<int>(items.size()); ++i) {
+                const int rank = HelmetCandidateRank(items[static_cast<std::size_t>(i)]);
+                if (rank > bestRank) {
+                    bestRank = rank;
+                    bestIndex = i;
+                }
+            }
+            return std::pair{ bestIndex, bestRank };
+        };
+
+        const HelmetCandidate spacesuitBody{ .hasHelmet = false, .hasBody = true, .hasGroundModel = true, .hasWornModel = true };
+        const HelmetCandidate standaloneHelmet{ .hasHelmet = true, .hasBody = false, .hasGroundModel = true, .hasWornModel = true };
+        const HelmetCandidate dualKeywordShield{ .hasHelmet = true, .hasBody = true, .hasGroundModel = true, .hasWornModel = true };
+        const HelmetCandidate emptyOverlay{ .hasHelmet = true, .hasBody = false, .hasGroundModel = false, .hasWornModel = false };
+        const HelmetCandidate containerHelmet{ .hasHelmet = true, .hasBody = false, .hasGroundModel = true, .isSuitContainer = true, .hasWornModel = true };
+
+        // Dual-keyword shield (e.g. N12 Energy Shields) before OR after standalone helmet never overrides it.
+        {
+            const auto [idx, rank] = pickHelmet({ dualKeywordShield, spacesuitBody, standaloneHelmet });
+            CHECK(idx == 2);
+            CHECK(!IsIntegratedHelmetRank(rank));
+        }
+        {
+            const auto [idx, rank] = pickHelmet({ standaloneHelmet, dualKeywordShield, spacesuitBody });
+            CHECK(idx == 0);
+            CHECK(!IsIntegratedHelmetRank(rank));
+        }
+        // Real integrated suit (Starborn / Apollo / powered rig) with no standalone helmet stays excluded.
+        {
+            const auto [idx, rank] = pickHelmet({ dualKeywordShield });
+            CHECK(idx == 0);
+            CHECK(IsIntegratedHelmetRank(rank));
+        }
+        // Invisible / empty-model helmet-keyword overlay never shadows a real standalone helmet.
+        {
+            const auto [idx, rank] = pickHelmet({ emptyOverlay, standaloneHelmet });
+            CHECK(idx == 1);
+            CHECK(!IsIntegratedHelmetRank(rank));
+        }
+        // Even a suit-container standalone helmet still beats a dual-keyword overlay.
+        {
+            const auto [idx, rank] = pickHelmet({ dualKeywordShield, containerHelmet });
+            CHECK(idx == 1);
+            CHECK(!IsIntegratedHelmetRank(rank));
+        }
+        // No helmet items equipped yields no match and not integrated.
+        {
+            const auto [idx, rank] = pickHelmet({ spacesuitBody });
+            CHECK(idx == -1);
+            CHECK(!IsIntegratedHelmetRank(rank));
+        }
+
+        const auto pickSuit = [](const std::vector<SpacesuitBodyCandidate>& items) {
+            int bestRank = -1;
+            int bestIndex = -1;
+            for (int i = 0; i < static_cast<int>(items.size()); ++i) {
+                const int rank = SpacesuitBodyCandidateRank(items[static_cast<std::size_t>(i)]);
+                if (rank > bestRank) {
+                    bestRank = rank;
+                    bestIndex = i;
+                }
+            }
+            return bestIndex;
+        };
+
+        const SpacesuitBodyCandidate shieldBody{ .hasBody = true, .hasHelmet = true, .hasWornModel = true };
+        const SpacesuitBodyCandidate realSuit{ .hasBody = true, .hasHelmet = false, .hasWornModel = true };
+        const SpacesuitBodyCandidate invisibleSuit{ .hasBody = true, .hasHelmet = false, .hasWornModel = false };
+        const SpacesuitBodyCandidate helmetOnly{ .hasBody = false, .hasHelmet = true, .hasWornModel = true };
+
+        CHECK(pickSuit({ shieldBody, helmetOnly, realSuit }) == 2);
+        CHECK(pickSuit({ invisibleSuit, realSuit }) == 1);
+        CHECK(pickSuit({ shieldBody, helmetOnly }) == 0);
+        CHECK(pickSuit({ helmetOnly }) == -1);
     }
 }
 

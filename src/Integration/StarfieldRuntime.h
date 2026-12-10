@@ -129,6 +129,7 @@ namespace SuitProtocol
             m_equippedCarriableCache.reset();
         }
         bool HasEquippedHelmet() const { return EquippedHelmetForm() != 0; }
+        bool EquippedIntegratedSuit() const { return HasEquippedHelmet() && m_equippedIntegratedSuit; }
         // Vanilla draws the helmet only with the spacesuit. With no suit worn,
         // or one hidden for a settlement, there is no worn state to perform.
         // Companions release their session through their own suit conditions.
@@ -234,6 +235,7 @@ namespace SuitProtocol
         RE::TESObjectARMO* ResolveEquippedHelmet() const;
         RE::TESObjectARMO* ResolveStandaloneHelmet() const;
         bool HasHelmetKeyword(const RE::TESObjectARMO& armor) const;
+        bool HasSpacesuitBodyKeyword(const RE::TESObjectARMO& armor) const;
         RE::NiPointer<RE::NiAVObject> ResolveActorRoot() const;
 
         void LoadHelmetProfiles();

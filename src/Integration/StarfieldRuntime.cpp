@@ -1,6 +1,7 @@
 #include "Integration/StarfieldRuntime.h"
 #include "Integration/StarfieldRuntimeDetail.h"
 #include "Profiling/Profile.h"
+#include "Core/EquippedArmorSelection.h"
 #include "Core/GripMotion.h"
 #include "Core/HapticPatterns.h"
 #include "Core/RedirectMotion.h"
@@ -1616,6 +1617,12 @@ namespace SuitProtocol
             (helmetKeyword && armor.HasKeyword(helmetKeyword));
     }
 
+    bool StarfieldRuntime::HasSpacesuitBodyKeyword(const RE::TESObjectARMO& armor) const
+    {
+        auto* spacesuitBodyKeyword = LookupForm<RE::BGSKeyword>(kArmorTypeSpacesuitBodyFormID);
+        return spacesuitBodyKeyword && armor.HasKeyword(spacesuitBodyKeyword);
+    }
+
     RE::TESObjectARMO* StarfieldRuntime::ResolveEquippedHelmet() const
     {
         if (m_equippedHelmetForm) return *m_equippedHelmetForm ? LookupForm<RE::TESObjectARMO>(*m_equippedHelmetForm) : nullptr;
@@ -1627,7 +1634,18 @@ namespace SuitProtocol
         auto* spacesuitHelmetKeyword = LookupForm<RE::BGSKeyword>(kArmorTypeSpacesuitHelmetFormID);
         auto* spacesuitBodyKeyword = LookupForm<RE::BGSKeyword>(kArmorTypeSpacesuitBodyFormID);
         auto* helmetKeyword = LookupEditorID<RE::BGSKeyword>("ArmorTypeHelmet");
+        const auto hasWornModel = [](const RE::TESObjectARMO& armor) {
+            for (const auto& entry : armor.modelArray) {
+                const auto* addon = entry.armorAddon;
+                if (!addon) continue;
+                const char* male = addon->bipedModel[0].model.c_str();
+                const char* female = addon->bipedModel[1].model.c_str();
+                if ((male && *male) || (female && *female)) return true;
+            }
+            return false;
+        };
         RE::TESObjectARMO* helmet{};
+        int bestRank = -1;
         m_equippedIntegratedSuit = false;
         m_equippedHelmetInstance.reset();
         actor->ForEachEquippedItem([&](const RE::BGSInventoryItem& item) {
@@ -1636,21 +1654,30 @@ namespace SuitProtocol
             const auto slots = armor->bipedModelData.bipedObjectSlots | AddonSlots(*armor);
             const bool hasHelmetKeyword = (spacesuitHelmetKeyword && armor->HasKeyword(spacesuitHelmetKeyword)) ||
                 (helmetKeyword && armor->HasKeyword(helmetKeyword));
-            if (!(slots & kHelmetSlotMask) && !hasHelmetKeyword) return RE::BSContainer::ForEachResult::kContinue;
-            // A suit that is its own helmet (Starborn, Apollo, powered rigs,
-            // costumes) has no separate helmet to remove or carry. Every such
-            // official record combines the helmet and body keywords.
-            if (spacesuitBodyKeyword && armor->HasKeyword(spacesuitBodyKeyword)) {
-                m_equippedIntegratedSuit = true;
+            const bool hasHelmet = (slots & kHelmetSlotMask) != 0U || hasHelmetKeyword;
+            if (!hasHelmet) return RE::BSContainer::ForEachResult::kContinue;
+            // A real integrated suit (Starborn, Apollo, powered rigs) occupies
+            // the helmet slot so no standalone helmet can be worn with it.
+            // Scan all equipped items so a dual-keyword overlay/shield item
+            // (e.g. N12 Energy Shields) cannot shadow a real standalone helmet.
+            const bool hasBody = spacesuitBodyKeyword && armor->HasKeyword(spacesuitBodyKeyword);
+            const char* armorGround = armor->worldModels[0].model.c_str();
+            const bool hasGround = armorGround && *armorGround;
+            const int rank = HelmetCandidateRank({
+                .hasHelmet = true,
+                .hasBody = hasBody,
+                .hasGroundModel = hasGround,
+                .isSuitContainer = hasGround && IsSuitContainerModel(armorGround),
+                .hasWornModel = !hasBody && hasWornModel(*armor)
+            });
+            if (rank > bestRank) {
+                bestRank = rank;
                 helmet = armor;
                 m_equippedHelmetInstance = item.instanceData;
-                return RE::BSContainer::ForEachResult::kStop;
             }
-            if (helmet) return RE::BSContainer::ForEachResult::kContinue;
-            helmet = armor;
-            m_equippedHelmetInstance = item.instanceData;
             return RE::BSContainer::ForEachResult::kContinue;
         });
+        m_equippedIntegratedSuit = IsIntegratedHelmetRank(bestRank);
         const char* ground = helmet ? helmet->worldModels[0].model.c_str() : nullptr;
         m_equippedSuitContainer = ground && IsSuitContainerModel(ground);
         m_equippedSkinnedGround = !m_equippedIntegratedSuit && !m_equippedSuitContainer && ground &&

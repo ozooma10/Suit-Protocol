@@ -1484,10 +1484,11 @@ namespace SuitProtocol
 
     void StarfieldRuntime::LogHelmetDiagnostics() const
     {
-        REX::INFO("[Presentation {:08X}] visual={} showSuit={} suitAllowed={} externalSuitChange={} ownership={:#x} canHide={} airlockInterior={}",
+        REX::INFO("[Presentation {:08X}] visual={} showSuit={} suitAllowed={} externalSuitChange={} ownership={:#x} canHide={} airlockInterior={} excluded={} integrated={} suitShown={}",
             ActorFormID(), SealedName(VisualSealed()), m_presentationValues.showSuit,
             m_companionSuitAllowed, m_suitOverrideChanged, m_presentation.Snapshot(),
-            CanHideHelmet(), HasAirlockInteriorKeyword());
+            CanHideHelmet(), HasAirlockInteriorKeyword(), HelmetPresentationExcluded(),
+            EquippedIntegratedSuit(), m_suitShown);
         REX::INFO("[Hair] diagnostic: fade alpha={:.2f} scalp targets={}", m_hairVisibility.Alpha(), m_hairVisibility.TargetCount());
         std::size_t equippedArmorCount{};
         if (auto* actor = GetActor()) {
@@ -1504,8 +1505,9 @@ namespace SuitProtocol
             actor->ForEachEquippedItem([&](const RE::BGSInventoryItem& item) {
                 if (auto* armor = item.object ? item.object->As<RE::TESObjectARMO>() : nullptr) {
                     ++equippedArmorCount;
-                    REX::INFO("[Proxy] diagnostic: equipped ARMO {:08X} '{}', base slots {:#010x}, addon slots {:#010x}, helmet keyword {}",
-                        armor->formID, SafeStr(armor->GetFormEditorID()), armor->bipedModelData.bipedObjectSlots, AddonSlots(*armor), HasHelmetKeyword(*armor));
+                    REX::INFO("[Proxy] diagnostic: equipped ARMO {:08X} '{}', base slots {:#010x}, addon slots {:#010x}, helmet keyword {}, body keyword {}, ground='{}'",
+                        armor->formID, SafeStr(armor->GetFormEditorID()), armor->bipedModelData.bipedObjectSlots, AddonSlots(*armor),
+                        HasHelmetKeyword(*armor), HasSpacesuitBodyKeyword(*armor), SafeStr(armor->worldModels[0].model.c_str()));
                 }
                 return RE::BSContainer::ForEachResult::kContinue;
             });
