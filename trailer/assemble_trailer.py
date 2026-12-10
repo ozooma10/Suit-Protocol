@@ -770,8 +770,16 @@ def render_trailer(manifest: dict[str, Any], output_override: Path | None, draft
                     audio_src_idx = 0
 
                 filters = []
-                base_chain = [
-                    f"scale={width}:{height}:force_original_aspect_ratio=decrease",
+                base_chain = []
+                # Optional per-segment source crop, e.g. to cut a 16:9 window (and the
+                # HUD) out of an ultrawide capture: {"x": 420, "y": 45, "w": 2400, "h": 1350}
+                crop = seg.get("crop")
+                if crop:
+                    base_chain.append(
+                        f"crop={int(crop['w'])}:{int(crop['h'])}:{int(crop['x'])}:{int(crop['y'])}"
+                    )
+                base_chain += [
+                    f"scale={width}:{height}:force_original_aspect_ratio=decrease:flags=lanczos",
                     f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:color=black",
                     f"fps={fps}",
                     "setsar=1",
