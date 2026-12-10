@@ -209,7 +209,9 @@ def render_callout_png(
     margin_x = int(round(92 * scale))
     bar_w = max(3, int(round(5 * scale)))
     box_h = int(round(98 * scale))
-    box_y = height - int(round(88 * scale)) - box_h
+    # style["callout_bottom_px"] (at 1080p scale) moves the lower-third, e.g. down into the
+    # bottom letterbox bar of an ultrawide capture so it never covers the picture or HUD.
+    box_y = height - int(round(float(style.get("callout_bottom_px", 88)) * scale)) - box_h
     pad_left = int(round(26 * scale))
     pad_after_text = int(round(54 * scale))
     fade_tail = int(round(130 * scale))
