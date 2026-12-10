@@ -203,12 +203,14 @@ def render_callout_png(
 
     tracking = max(2, int(round(4 * scale)))
     title_w, _ = measure_tracked_text(draw, title, title_font, tracking)
-    sub_w = int(round(draw.textlength(subtitle, font=sub_font)))
+    subtitle = (subtitle or "").strip()
+    sub_w = int(round(draw.textlength(subtitle, font=sub_font))) if subtitle else 0
     content_w = max(title_w, sub_w)
 
     margin_x = int(round(92 * scale))
     bar_w = max(3, int(round(5 * scale)))
-    box_h = int(round(98 * scale))
+    # A callout without a subtitle is a compact single-line box
+    box_h = int(round((98 if subtitle else 62) * scale))
     # style["callout_bottom_px"] (at 1080p scale) moves the lower-third, e.g. down into the
     # bottom letterbox bar of an ultrawide capture so it never covers the picture or HUD.
     box_y = height - int(round(float(style.get("callout_bottom_px", 88)) * scale)) - box_h
@@ -248,7 +250,8 @@ def render_callout_png(
     # Subtle 1px dark shadow for legibility over bright planetary surfaces
     shadow = (10, 12, 11, 160)
     draw_tracked_text(draw, (text_x + 1, title_y + 1), title, title_font, shadow, tracking=tracking)
-    draw.text((text_x + 1, sub_y + 1), subtitle, font=sub_font, fill=shadow)
+    if subtitle:
+        draw.text((text_x + 1, sub_y + 1), subtitle, font=sub_font, fill=shadow)
 
     draw_tracked_text(
         draw,
@@ -258,12 +261,13 @@ def render_callout_png(
         hex_to_rgba(style["text_hex"], 252),
         tracking=tracking,
     )
-    draw.text(
-        (text_x, sub_y),
-        subtitle,
-        font=sub_font,
-        fill=(222, 220, 212, 248),
-    )
+    if subtitle:
+        draw.text(
+            (text_x, sub_y),
+            subtitle,
+            font=sub_font,
+            fill=(222, 220, 212, 248),
+        )
 
     out_path.parent.mkdir(parents=True, exist_ok=True)
     img.save(out_path)
@@ -329,9 +333,15 @@ def render_title_cards(
     text_col = hex_to_rgba(style["text_hex"], 255)
     muted_col = hex_to_rgba(style["muted_hex"], 235)
 
+    # Pillars and reassurance lines are optional; keep whatever remains vertically centred
+    pillars = (seg.get("pillars") or "").strip()
+    r_line = (seg.get("reassurance") or "").strip()
+    block_bottom = 743 if r_line else (570 if pillars else 506)
+    y_off = int(round(max(0.0, 540 - (332 + block_bottom) / 2.0) * scale))
+
     # Top subtle hairline rule
     rule_w = int(round(92 * scale))
-    rule_y = int(round(332 * scale))
+    rule_y = int(round(332 * scale)) + y_off
     draw.rectangle(
         [cx - rule_w / 2.0, rule_y, cx + rule_w / 2.0, rule_y + max(2, int(round(3 * scale)))],
         fill=accent,
@@ -343,7 +353,7 @@ def render_title_cards(
 
     draw_tracked_text(
         draw,
-        (cx, int(round(366 * scale))),
+        (cx, int(round(366 * scale)) + y_off),
         seg["headline"],
         headline_font,
         text_col,
@@ -352,22 +362,23 @@ def render_title_cards(
     )
     draw_tracked_text(
         draw,
-        (cx, int(round(478 * scale))),
+        (cx, int(round(478 * scale)) + y_off),
         seg["subhead"],
         sub_font,
         accent,
         tracking=max(3, int(round(8 * scale))),
         anchor_center_x=True,
     )
-    draw_tracked_text(
-        draw,
-        (cx, int(round(546 * scale))),
-        seg["pillars"],
-        pillars_font,
-        muted_col,
-        tracking=max(1, int(round(2 * scale))),
-        anchor_center_x=True,
-    )
+    if pillars:
+        draw_tracked_text(
+            draw,
+            (cx, int(round(546 * scale)) + y_off),
+            pillars,
+            pillars_font,
+            muted_col,
+            tracking=max(1, int(round(2 * scale))),
+            anchor_center_x=True,
+        )
 
     base_path.parent.mkdir(parents=True, exist_ok=True)
     img.save(base_path)
@@ -376,20 +387,20 @@ def render_title_cards(
     reassure_img = Image.new("RGBA", (width, height), (0, 0, 0, 0))
     rdraw = ImageDraw.Draw(reassure_img)
     r_font = load_font(style["font_body_bold"], max(15, int(round(27 * scale))))
-    r_line = seg.get("reassurance", "")
-    r_w = rdraw.textlength(r_line, font=r_font)
-    sep_w = int(round(420 * scale))
-    sep_y = int(round(680 * scale))
-    rdraw.rectangle(
-        [cx - sep_w / 2.0, sep_y, cx + sep_w / 2.0, sep_y + 1],
-        fill=(84, 88, 79, 200),
-    )
-    rdraw.text(
-        (cx - r_w / 2.0, int(round(716 * scale))),
-        r_line,
-        font=r_font,
-        fill=hex_to_rgba(style["text_hex"], 242),
-    )
+    if r_line:
+        r_w = rdraw.textlength(r_line, font=r_font)
+        sep_w = int(round(420 * scale))
+        sep_y = int(round(680 * scale)) + y_off
+        rdraw.rectangle(
+            [cx - sep_w / 2.0, sep_y, cx + sep_w / 2.0, sep_y + 1],
+            fill=(84, 88, 79, 200),
+        )
+        rdraw.text(
+            (cx - r_w / 2.0, int(round(716 * scale)) + y_off),
+            r_line,
+            font=r_font,
+            fill=hex_to_rgba(style["text_hex"], 242),
+        )
     reassure_img.save(reassurance_path)
 
 
