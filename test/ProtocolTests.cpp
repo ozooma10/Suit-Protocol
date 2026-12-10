@@ -5057,7 +5057,7 @@ namespace
         a.KickReleaseImpulse();
         b.KickReleaseImpulse();
 
-        const TetherEnvironment explicitOneG{ .gravityG = 1.0F, .windWorldAccel = { 0.0F, 0.0F, 0.0F }, .windTurbulence = 0.0F };
+        const TetherEnvironment explicitOneG{ .gravityG = 1.0F };
         for (int i = 0; i < 120; ++i) {
             const float t = static_cast<float>(i) * kDt;
             const float yaw = 0.8F * std::sin(1.7F * t);
@@ -5079,12 +5079,12 @@ namespace
             CHECK(std::abs(pa.helmTwistRad - pb.helmTwistRad) < 1e-6F);
         }
 
-        // Non-finite gravity / wind sanitize cleanly to finite 1g behavior.
+        // Non-finite gravity sanitizes cleanly to finite 1g behavior.
         TetherPendulum badEnv;
         badEnv.Reset(kMinOut);
         badEnv.KickReleaseImpulse();
         const float nan = std::numeric_limits<float>::quiet_NaN();
-        const TetherEnvironment garbage{ .gravityG = nan, .windWorldAccel = { nan, 1e30F, -nan }, .windTurbulence = nan };
+        const TetherEnvironment garbage{ .gravityG = nan };
         for (int i = 0; i < 30; ++i) {
             badEnv.Step(kDt, kUpright, { 0.0F, 0.0F, 1.0F }, kMinOut, true, 0.0F, {}, 0.0F, garbage);
         }
@@ -5239,158 +5239,6 @@ namespace
         }
         CHECK(std::abs(extreme3g.Pose().helmOutRad) < 4.0F * kDeg);
         CHECK(std::abs(extreme3g.Pose().strapTanRad) < 4.0F * kDeg);
-    }
-
-    TEST(TestTetherPendulumExteriorWindAndSkyRead)
-    {
-        // 1. Sky wind conversion clamps safely and respects direction radians.
-        TetherEnvironment env{};
-        ApplySkyWindToEnvironment(env, 0.5F, 0.0F, 0.65F);
-        CHECK(env.windWorldAccel[0] > 1.5F && env.windWorldAccel[0] < 2.2F);
-        CHECK(std::abs(env.windWorldAccel[1]) < 1e-4F);
-        CHECK(std::abs(env.windTurbulence - 0.65F) < 1e-5F);
-
-        ApplySkyWindToEnvironment(env, 0.5F, 3.14159265F * 0.5F, 2.5F);
-        CHECK(std::abs(env.windWorldAccel[0]) < 1e-4F);
-        CHECK(env.windWorldAccel[1] > 1.5F);
-        CHECK(std::abs(env.windTurbulence - 1.0F) < 1e-5F);
-
-        // Huge unknown speed units saturate conservatively rather than exploding pendulum torque.
-        ApplySkyWindToEnvironment(env, 500.0F, 0.0F, 1.0F);
-        CHECK(env.windWorldAccel[0] <= 4.51F && env.windWorldAccel[0] >= 4.40F);
-
-        // Non-finite or negative speeds clear wind cleanly.
-        ApplySkyWindToEnvironment(env, -1.0F, 0.5F, 0.5F);
-        CHECK(env.windWorldAccel[0] == 0.0F && env.windWorldAccel[1] == 0.0F && env.windTurbulence == 0.0F);
-
-        // 2. SEH-guarded Sky wind reader extracts the verified 1.16.244 offsets cleanly and rejects null.
-        alignas(16) std::array<std::uint8_t, 0xF00> fakeSky{};
-        const float rawSpd = 0.75F, rawDir = 1.25F, rawTurb = 0.45F;
-        std::memcpy(fakeSky.data() + Util::GraphRead::kSkyWindSpeedOffset116244, &rawSpd, sizeof(rawSpd));
-        std::memcpy(fakeSky.data() + Util::GraphRead::kSkyWindDirectionOffset116244, &rawDir, sizeof(rawDir));
-        std::memcpy(fakeSky.data() + Util::GraphRead::kSkyWindTurbulenceOffset116244, &rawTurb, sizeof(rawTurb));
-        Util::GraphRead::SkyWindSample sample{};
-        CHECK(Util::GraphRead::ReadSkyWind(
-            reinterpret_cast<std::uintptr_t>(fakeSky.data()),
-            Util::GraphRead::kSkyWindSpeedOffset116244,
-            Util::GraphRead::kSkyWindDirectionOffset116244,
-            Util::GraphRead::kSkyWindTurbulenceOffset116244,
-            sample));
-        CHECK(std::abs(sample.speed - rawSpd) < 1e-6F);
-        CHECK(std::abs(sample.directionRad - rawDir) < 1e-6F);
-        CHECK(std::abs(sample.turbulence - rawTurb) < 1e-6F);
-        CHECK(!Util::GraphRead::ReadSkyWind(0, 0xED4, 0xED8, 0xEDC, sample));
-
-        // 3. Loaded helmet sways & twists gently under exterior crosswind while respecting floor.
-        constexpr float kMinOut = 0.20F;
-        constexpr float kEmptyMinOut = 0.09F;
-        constexpr float kDt = 1.0F / 60.0F;
-        constexpr std::array<float, 9> kUpright{ 1, 0, 0, 0, 1, 0, 0, 0, 1 };
-        const TetherEnvironment windy{ .gravityG = 1.0F, .windWorldAccel = { 2.4F, 2.2F, 0.0F }, .windTurbulence = 0.70F };
-
-        TetherPendulum loadedWind;
-        loadedWind.Reset(kMinOut);
-        float maxLoadedOut = kMinOut, maxLoadedTan = 0.0F, maxLoadedTwist = 0.0F;
-        float minLoadedTan = 10.0F;
-        for (int i = 0; i < 240; ++i) {
-            loadedWind.Step(kDt, kUpright, { 0.0F, 0.0F, 1.0F }, kMinOut, true, 0.0F, {}, 0.0F, windy);
-            const auto pose = loadedWind.Pose();
-            CHECK(pose.strapOutRad >= kMinOut - 1e-5F);
-            maxLoadedOut = std::max(maxLoadedOut, pose.strapOutRad + pose.helmOutRad);
-            maxLoadedTan = std::max(maxLoadedTan, pose.helmTanRad);
-            minLoadedTan = std::min(minLoadedTan, pose.helmTanRad);
-            maxLoadedTwist = std::max(maxLoadedTwist, std::abs(pose.helmTwistRad));
-        }
-        CHECK(maxLoadedOut > kMinOut + 0.08F);
-        CHECK(maxLoadedTan > 0.04F);
-        CHECK(maxLoadedTwist > 0.02F);
-
-        // 4. Empty strap exhibits livelier high-frequency flutter in the same exterior gale.
-        TetherPendulum emptyWind;
-        emptyWind.Reset(kEmptyMinOut);
-        float prevTan = 0.0F;
-        float emptyFlutterTravel = 0.0F;
-        float emptyMaxOut = kEmptyMinOut;
-        for (int i = 0; i < 240; ++i) {
-            emptyWind.Step(kDt, kUpright, { 0.0F, 0.0F, 1.0F }, kEmptyMinOut, false, 0.0F, {}, 0.0F, windy);
-            const auto pose = emptyWind.Pose();
-            CHECK(pose.strapOutRad >= kEmptyMinOut - 1e-5F);
-            emptyMaxOut = std::max(emptyMaxOut, pose.strapOutRad);
-            if (i > 20) emptyFlutterTravel += std::abs(pose.strapTanRad - prevTan);
-            prevTan = pose.strapTanRad;
-        }
-        CHECK(emptyMaxOut > kEmptyMinOut + 0.05F);
-        CHECK(emptyFlutterTravel > 0.40F);
-    }
-
-    TEST(TestCarabinerGateSpringDeflectionReboundAndSettle)
-    {
-        CarabinerGateSpring gate;
-        CHECK(!gate.IsActive());
-        CHECK(gate.AngleRad() == 0.0F);
-
-        gate.Trigger();
-        CHECK(gate.IsActive());
-
-        // Fine 240 Hz trace verifies exact push peak (~25 deg at ~80 ms), crisp snap-shut onto
-        // nose stop (0.0 rad), tiny elastic rebound inward, and clean zero-settle.
-        constexpr float kFineDt = 1.0F / 240.0F;
-        float peakRad = 0.0F;
-        float peakTimeSec = 0.0F;
-        bool reachedZeroAfterPeak = false;
-        float reboundPeakRad = 0.0F;
-
-        for (int i = 1; i <= 144; ++i) {
-            gate.Step(kFineDt);
-            const float t = static_cast<float>(i) * kFineDt;
-            const float a = gate.AngleRad();
-            CHECK(std::isfinite(a));
-            CHECK(a >= 0.0F); // solid forged nose stop at 0.0 rad: never clips outward
-            if (a > peakRad) {
-                peakRad = a;
-                peakTimeSec = t;
-            }
-            if (t > 0.085F) {
-                if (!reachedZeroAfterPeak && a <= 0.005F) {
-                    reachedZeroAfterPeak = true;
-                } else if (reachedZeroAfterPeak) {
-                    reboundPeakRad = std::max(reboundPeakRad, a);
-                }
-            }
-        }
-
-        // Peak inward deflection ~25 deg (~0.44 rad) at ~80 ms.
-        CHECK(peakRad >= 0.43F && peakRad <= 0.45F);
-        CHECK(peakTimeSec >= 0.075F && peakTimeSec <= 0.088F);
-        // Snaps shut against nose stop, exhibits a tiny elastic metallic rebound (~4-6 deg), then settles to exact 0.0 rad.
-        CHECK(reachedZeroAfterPeak);
-        CHECK(reboundPeakRad >= 0.045F && reboundPeakRad <= 0.14F);
-        CHECK(gate.AngleRad() == 0.0F);
-        CHECK(!gate.IsActive());
-
-        // Coarse 60 Hz stepping matches peak and settles identically to exact 0.0 rad.
-        gate.Trigger();
-        float coarsePeak = 0.0F;
-        for (int i = 0; i < 36; ++i) {
-            gate.Step(1.0F / 60.0F);
-            CHECK(gate.AngleRad() >= 0.0F);
-            coarsePeak = std::max(coarsePeak, gate.AngleRad());
-        }
-        CHECK(coarsePeak >= 0.42F && coarsePeak <= 0.45F);
-        CHECK(gate.AngleRad() == 0.0F);
-        CHECK(!gate.IsActive());
-
-        // Hinge placement rotates the gate tip inward (-X toward carabiner spine) around +Y.
-        const std::array<float, 3> hinge{ 0.02496F, 0.0F, -0.08904F };
-        const auto openXf = BuildCarabinerGatePlacement(hinge, CarabinerGateSpring::kDefaultPeakRad);
-        CHECK(std::abs(openXf.translation[0] - hinge[0]) < 1e-6F);
-        CHECK(std::abs(openXf.translation[1] - hinge[1]) < 1e-6F);
-        CHECK(std::abs(openXf.translation[2] - hinge[2]) < 1e-6F);
-        const std::array<float, 3> tipRel{ -0.00864F, 0.0F, 0.04148F };
-        const float tipX = openXf.rotation[0] * tipRel[0] + openXf.rotation[1] * tipRel[1] + openXf.rotation[2] * tipRel[2] + openXf.translation[0];
-        const float tipY = openXf.rotation[3] * tipRel[0] + openXf.rotation[4] * tipRel[1] + openXf.rotation[5] * tipRel[2] + openXf.translation[1];
-        CHECK(tipX < 0.002F && tipX > -0.010F); // deflected cleanly inward into basket without hitting spine at -0.0121
-        CHECK(std::abs(tipY) < 1e-6F);
     }
 
     TEST(TestMeasureSuitHipProfileRayProbeIgnoresPouchesAndHandlesSlimWaists)

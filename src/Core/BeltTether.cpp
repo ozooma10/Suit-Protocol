@@ -1337,114 +1337,6 @@ namespace SuitProtocol
         return pivot;
     }
 
-    ModelPlacement BuildCarabinerGatePlacement(const std::array<float, 3>& hingeOrigin,
-                                               float openRad,
-                                               float scale) noexcept
-    {
-        ModelPlacement gate{};
-        gate.translation = IsFinite3(hingeOrigin) ? hingeOrigin : std::array<float, 3>{};
-        const float safeOpen = std::isfinite(openRad) ? std::clamp(openRad, 0.0F, 0.70F) : 0.0F;
-        // The carabiner lies in the X-Z plane of TetherPivot with the gate extending upward (+Z)
-        // from its lower hinge on the +X side. RotY(-openRad) deflects the gate tip inward (-X)
-        // toward the carabiner spine.
-        gate.rotation = RotY(-safeOpen);
-        gate.scale = (std::isfinite(scale) && scale > 1e-4F) ? scale : 1.0F;
-        return gate;
-    }
-
-    void CarabinerGateSpring::Reset() noexcept
-    {
-        m_angleRad = 0.0F;
-        m_velRad = 0.0F;
-        m_pushElapsed = 0.0F;
-        m_pushStartRad = 0.0F;
-        m_pushTargetRad = kDefaultPeakRad;
-        m_pushing = false;
-        m_active = false;
-    }
-
-    void CarabinerGateSpring::Trigger(float peakRad) noexcept
-    {
-        const float safePeak = std::isfinite(peakRad) ? std::clamp(peakRad, 0.05F, 0.65F) : kDefaultPeakRad;
-        m_pushStartRad = m_angleRad;
-        m_pushTargetRad = std::max(safePeak, m_angleRad);
-        m_pushElapsed = 0.0F;
-        m_velRad = 0.0F;
-        m_pushing = true;
-        m_active = true;
-    }
-
-    void CarabinerGateSpring::Step(float dt) noexcept
-    {
-        if (!m_active || !std::isfinite(dt) || dt <= 1e-5F) return;
-        float remaining = std::clamp(dt, 0.0005F, 0.050F);
-        constexpr float kMaxSubstep = 0.004F;
-        constexpr float kSnapOmega = 36.0F; // crisp steel coil spring (~44 ms snap-shut, readable at 60 FPS)
-        constexpr float kSnapZeta = 0.18F;
-        constexpr float kNoseRestitution = 0.34F;
-        constexpr float kSettleSpeedThreshold = 1.20F;
-
-        while (remaining > 1e-6F && m_active) {
-            const float subDt = std::min(remaining, kMaxSubstep);
-            remaining -= subDt;
-
-            if (m_pushing) {
-                m_pushElapsed += subDt;
-                const float u = std::clamp(m_pushElapsed / kPushDurationSec, 0.0F, 1.0F);
-                const float s = u * u * (3.0F - 2.0F * u);
-                m_angleRad = std::lerp(m_pushStartRad, m_pushTargetRad, s);
-                m_velRad = 0.0F;
-                if (m_pushElapsed >= kPushDurationSec) {
-                    m_angleRad = m_pushTargetRad;
-                    m_velRad = 0.0F;
-                    m_pushing = false;
-                }
-                continue;
-            }
-
-            const float dd = -(kSnapOmega * kSnapOmega) * m_angleRad - (2.0F * kSnapZeta * kSnapOmega) * m_velRad;
-            m_velRad += dd * subDt;
-            m_angleRad += m_velRad * subDt;
-
-            // Solid forged carabiner nose stop at 0.0 rad: gate rebounds slightly inward instead of
-            // passing outward through the nose, then snaps cleanly shut.
-            if (m_angleRad <= 0.0F) {
-                m_angleRad = 0.0F;
-                if (m_velRad < -kSettleSpeedThreshold) {
-                    m_velRad = -m_velRad * kNoseRestitution;
-                } else {
-                    m_velRad = 0.0F;
-                    m_active = false;
-                }
-            } else if (m_angleRad > 0.65F) {
-                m_angleRad = 0.65F;
-                if (m_velRad > 0.0F) m_velRad = 0.0F;
-            }
-        }
-    }
-
-    void ApplySkyWindToEnvironment(TetherEnvironment& env,
-                                   float rawWindSpeed,
-                                   float windDirectionRad,
-                                   float rawWindTurbulence) noexcept
-    {
-        if (!std::isfinite(rawWindSpeed) || rawWindSpeed <= 1e-4F || !std::isfinite(windDirectionRad)) {
-            env.windWorldAccel = { 0.0F, 0.0F, 0.0F };
-            env.windTurbulence = 0.0F;
-            return;
-        }
-        // Smooth conservative saturation so unknown engine speed units can never destabilize
-        // the pendulum: ~0.76 m/s^2 at 0.2, ~1.8 m/s^2 at 0.5, ~3.1 m/s^2 at 1.0, capped at 4.5 m/s^2.
-        constexpr float kMaxWindAccel = 4.5F;
-        const float accelMag = kMaxWindAccel * std::tanh(rawWindSpeed * 0.85F);
-        env.windWorldAccel = {
-            accelMag * std::cos(windDirectionRad),
-            accelMag * std::sin(windDirectionRad),
-            0.0F,
-        };
-        env.windTurbulence = std::isfinite(rawWindTurbulence) ? std::clamp(rawWindTurbulence, 0.0F, 1.0F) : 0.0F;
-    }
-
     ModelPlacement EvaluateTetheredHelmetInHips(const BeltTetherLayout& layout,
                                                 const TetherPose& pose,
                                                 const HelmetModelFit* fit) noexcept
@@ -1927,57 +1819,6 @@ namespace SuitProtocol
         const float accTan = deadzone(smoothAcc[0] * uTan[0] + smoothAcc[1] * uTan[1] + smoothAcc[2] * uTan[2], 0.25F);
         const float accUp = deadzone(smoothAcc[0] * uUp[0] + smoothAcc[1] * uUp[1] + smoothAcc[2] * uUp[2], 0.35F);
 
-        // Exterior weather wind projection + smooth deterministic gust/flutter modulation.
-        // Zero wind produces exact 0.0F across all channels.
-        float windOutForce1 = 0.0F;
-        float windTanForce1 = 0.0F;
-        float windOutForce2 = 0.0F;
-        float windTanForce2 = 0.0F;
-        float windTwistAcc = 0.0F;
-        if (IsFinite3(env.windWorldAccel)) {
-            const float rawWindMag = std::sqrt(env.windWorldAccel[0] * env.windWorldAccel[0] +
-                                               env.windWorldAccel[1] * env.windWorldAccel[1] +
-                                               env.windWorldAccel[2] * env.windWorldAccel[2]);
-            if (std::isfinite(rawWindMag) && rawWindMag > 1e-4F) {
-                constexpr float kMaxInputWindAccel = 12.0F;
-                const float clampScale = rawWindMag > kMaxInputWindAccel ? (kMaxInputWindAccel / rawWindMag) : 1.0F;
-                const float wx = env.windWorldAccel[0] * clampScale;
-                const float wy = env.windWorldAccel[1] * clampScale;
-                const float wz = env.windWorldAccel[2] * clampScale;
-                const float windMag = rawWindMag * clampScale;
-                const float turb = std::isfinite(env.windTurbulence) ? std::clamp(env.windTurbulence, 0.0F, 1.0F) : 0.0F;
-
-                // Wind pushes the hanging gear in the direction of the wind vector (+wOut / +wTan).
-                const float wOut = wx * uOut[0] + wy * uOut[1] + wz * uOut[2];
-                const float wTan = wx * uTan[0] + wy * uTan[1] + wz * uTan[2];
-                const float t = static_cast<float>(m_simTime);
-                const float gustMain = 1.0F + (0.28F + 0.55F * turb) *
-                    (0.62F * std::sin(2.15F * t) + 0.38F * std::sin(5.07F * t + 1.10F));
-
-                if (loaded) {
-                    const float eddyOut = (0.10F + 0.30F * turb) * windMag * std::sin(4.10F * t + 0.60F);
-                    const float eddyTan = (0.14F + 0.34F * turb) * windMag * std::sin(3.65F * t + 1.75F);
-                    const float crossLift = 0.16F * std::abs(wTan);
-                    windOutForce1 = (wOut + crossLift) * 0.32F * gustMain + eddyOut * 0.28F;
-                    windTanForce1 = wTan * 0.34F * gustMain + eddyTan * 0.30F;
-                    windOutForce2 = (wOut + crossLift) * 0.46F * gustMain + eddyOut * 0.42F;
-                    windTanForce2 = wTan * 0.48F * gustMain + eddyTan * 0.46F;
-                    windTwistAcc = (0.32F * wTan * gustMain +
-                                    (0.18F + 0.38F * turb) * windMag * std::sin(3.35F * t + 2.10F)) *
-                                   (0.48F * gain);
-                } else {
-                    // Empty webbing + carabiner has higher drag-to-mass ratio: livelier high-frequency flutter.
-                    const float flutterOut = (0.24F + 0.56F * turb) * windMag *
-                        (0.60F * std::sin(7.90F * t + 0.40F) + 0.40F * std::sin(12.70F * t + 1.90F));
-                    const float flutterTan = (0.28F + 0.62F * turb) * windMag *
-                        (0.65F * std::sin(6.80F * t + 1.30F) + 0.35F * std::sin(11.30F * t + 0.20F));
-                    const float crossLift = 0.24F * std::abs(wTan);
-                    windOutForce1 = (wOut + crossLift) * 0.78F * gustMain + flutterOut * 0.72F;
-                    windTanForce1 = wTan * 0.82F * gustMain + flutterTan * 0.78F;
-                }
-            }
-        }
-
         // Subtle rearward trail lean + footstep-synchronized stride sway while walking/jogging/sprinting.
         const float speedTan = std::clamp(m_fastVel[0] * uTan[0] + m_fastVel[1] * uTan[1] + m_fastVel[2] * uTan[2], -7.0F, 7.0F);
         const float horizSpeed = std::hypot(m_fastVel[0], m_fastVel[1]);
@@ -2114,12 +1955,12 @@ namespace SuitProtocol
         for (int stepIdx = 0; stepIdx < substeps; ++stepIdx) {
             const float ddStrapOut = (omega1 * omega1) * std::sin(targetStrapOut - m_pose.strapOutRad)
                                    - (2.0F * zeta1 * omega1) * m_strapOutVel
-                                   + (effectiveOutForce + windOutForce1) * invLever1
+                                   + effectiveOutForce * invLever1
                                    + zeroGDriftStrapOut
                                    + softOuterStop(m_pose.strapOutRad, effMaxStrapOut, effMaxStrapOut - dynamicFloor, zeroGBlend);
             const float ddStrapTan = (omega1 * omega1) * std::sin(targetStrapTan - m_pose.strapTanRad)
                                    - (2.0F * zeta1 * omega1) * m_strapTanVel
-                                   + (effectiveTanForce + windTanForce1) * invLever1
+                                   + effectiveTanForce * invLever1
                                    + zeroGDriftStrapTan
                                    + softSymmetricStop(m_pose.strapTanRad, effMaxStrapTan, zeroGBlend);
 
@@ -2166,12 +2007,12 @@ namespace SuitProtocol
 
             const float ddHelmOut = (effOmega2 * effOmega2) * std::sin(targetHelmOut - m_pose.helmOutRad)
                                   - (2.0F * zeta2 * effOmega2) * m_helmOutVel
-                                  + (effectiveOutForce + windOutForce2) * invLever2
+                                  + effectiveOutForce * invLever2
                                   + zeroGDriftHelmOut
                                   + softOuterStop(m_pose.helmOutRad, effMaxHelmOut, effMaxHelmOut - minHelmOut, zeroGBlend);
             const float ddHelmTan = (effOmega2 * effOmega2) * std::sin(targetHelmTan - m_pose.helmTanRad)
                                   - (2.0F * zeta2 * effOmega2) * m_helmTanVel
-                                  + (effectiveTanForce + windTanForce2) * invLever2
+                                  + effectiveTanForce * invLever2
                                   - (0.12F * helmDropBlend * ddStrapTan)
                                   + zeroGDriftHelmTan
                                   + softSymmetricStop(m_pose.helmTanRad, effMaxHelmTan, zeroGBlend);
@@ -2179,7 +2020,6 @@ namespace SuitProtocol
                                 - (2.0F * zetaTwist * omegaTwist) * m_helmTwistVel
                                 - deadzone(smoothYawAcc, 0.65F) * 0.16F * gain
                                 + effectiveTanForce * 0.32F * gain
-                                + windTwistAcc
                                 + zeroGDriftTwist
                                 + softSymmetricStop(m_pose.helmTwistRad, effMaxHelmTwist, zeroGBlend);
 

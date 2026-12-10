@@ -822,25 +822,13 @@ namespace
                     return p.strapOutRad + p.helmOutRad + p.helmTwistRad;
                 });
 
-            TetherEnvironment windZeroG{};
-            windZeroG.gravityG = 0.0F;
-            ApplySkyWindToEnvironment(windZeroG, 0.85F, 1.2F, 0.7F);
-            bench.Measure("tether_pendulum_step_wind_zerog", "tether", "per_frame_main",
-                "TetherPendulum::Step (zero-G + turbulent exterior wind)", 4096, [&](unsigned i) {
+            const TetherEnvironment zeroG{ .gravityG = 0.0F };
+            bench.Measure("tether_pendulum_step_zerog", "tether", "per_frame_main",
+                "TetherPendulum::Step (zero-G float)", 4096, [&](unsigned i) {
                     const float t = float(i) / 60.0F;
                     const std::array<float, 3> pos{ 1.2F * t, 0.5F * std::cos(t), 1.0F };
-                    pend.Step(1.0F / 60.0F, idRot, pos, layout.loadedRestOutRad, true, 0.0F, {}, 0.0F, windZeroG);
+                    pend.Step(1.0F / 60.0F, idRot, pos, layout.loadedRestOutRad, true, 0.0F, {}, 0.0F, zeroG);
                     return pend.Pose().helmTanRad + pend.Pose().strapTanRad;
-                });
-        }
-
-        {
-            CarabinerGateSpring gate;
-            bench.Measure("tether_gate_spring_step", "tether", "per_frame_main",
-                "CarabinerGateSpring::Step articulated spring latch", 8192, [&](unsigned i) {
-                    if ((i & 31U) == 0U) gate.Trigger();
-                    gate.Step(1.0F / 60.0F);
-                    return gate.AngleRad();
                 });
         }
 
@@ -879,20 +867,11 @@ namespace
                     return d[0] + d[1] + d[2];
                 });
 
-            bench.Measure("tether_pivot_and_gate_placement", "tether", "per_frame_main",
-                "BuildTetherPivot + BuildCarabinerGate + ComposePlacement", 4096, [&](unsigned i) {
+            bench.Measure("tether_pivot_placement", "tether", "per_frame_main",
+                "BuildTetherPivotPlacement", 4096, [&](unsigned i) {
                     const float a = float(i & 31U) * 0.02F;
                     const auto piv = BuildTetherPivotPlacement(layout.pivotOriginInAnchor, 0.2F + a, 0.05F);
-                    const auto gt = BuildCarabinerGatePlacement({ 0.025F, 0.0F, -0.089F }, a);
-                    const auto comp = ComposePlacement(piv, gt);
-                    return comp.translation[0] + comp.rotation[8];
-                });
-
-            bench.Measure("tether_sky_wind_env", "tether", "per_frame_main",
-                "ApplySkyWindToEnvironment bounded wind vector", 8192, [&](unsigned i) {
-                    TetherEnvironment env{};
-                    ApplySkyWindToEnvironment(env, 0.65F, float(i & 63U) * 0.1F, 0.45F);
-                    return env.windWorldAccel[0] + env.windWorldAccel[1] + env.windTurbulence;
+                    return piv.translation[0] + piv.rotation[8];
                 });
         }
     }

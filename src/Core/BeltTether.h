@@ -148,54 +148,12 @@ namespace SuitProtocol
                                              float outTiltRad,
                                              float tanSwayRad) noexcept;
 
-    // Local transform of the "CarabinerGate" child node inside TetherPivot.
-    // Positive openRad rotates the gate bar inward (-X toward carabiner spine) around +Y.
-    ModelPlacement BuildCarabinerGatePlacement(const std::array<float, 3>& hingeOrigin,
-                                               float openRad,
-                                               float scale = 1.0F) noexcept;
-
-    // Pure-math articulated spring-latch for the carabiner gate bar.
-    // Deflects inward ~25 deg (~0.44 rad) over ~80 ms on clip-on and unclip, then snaps shut
-    // against the nose stop with a tiny elastic rebound and settles cleanly to 0.0 rad.
-    class CarabinerGateSpring
-    {
-    public:
-        static constexpr float kDefaultPeakRad = 0.44F; // ~25.2 deg inward deflection
-        static constexpr float kPushDurationSec = 0.080F;
-
-        void Reset() noexcept;
-        void Trigger(float peakRad = kDefaultPeakRad) noexcept;
-        void Step(float dt) noexcept;
-
-        [[nodiscard]] float AngleRad() const noexcept { return m_angleRad; }
-        [[nodiscard]] bool IsActive() const noexcept { return m_active; }
-
-    private:
-        float m_angleRad{};
-        float m_velRad{};
-        float m_pushElapsed{};
-        float m_pushStartRad{};
-        float m_pushTargetRad{ kDefaultPeakRad };
-        bool m_pushing{};
-        bool m_active{};
-    };
-
-    // Ambient gravity and exterior wind sampled around the actor each frame.
-    // Defaults represent standard 1g still air so callers omitting this parameter
-    // preserve exact 1g baseline behavior.
+    // Ambient gravity sampled around the actor each frame.
+    // Defaults to standard 1g so callers omitting this parameter preserve baseline behavior.
     struct TetherEnvironment
     {
-        float gravityG{ 1.0F };                                  // local gravity in Earth g (0.0 = zero-G, 1.0 = 1g)
-        std::array<float, 3> windWorldAccel{ 0.0F, 0.0F, 0.0F }; // exterior wind horizontal acceleration (world m/s^2)
-        float windTurbulence{ 0.0F };                            // normalized gustiness [0, 1]
+        float gravityG{ 1.0F }; // local gravity in Earth g (0.0 = zero-G, 1.0 = 1g)
     };
-
-    // Convert raw Starfield Sky exterior wind fields (speed, direction radians, turbulence)
-    // into a conservatively bounded TetherEnvironment wind perturbation.
-    void ApplySkyWindToEnvironment(TetherEnvironment& env,
-                                   float rawWindSpeed,
-                                   float windDirectionRad,
-                                   float rawWindTurbulence) noexcept;
 
     // Evaluate the stowed helmet proxy transform in C_Hips local space for a given 2-link TetherPose.
     // Link 2 rotates strictly around layout.cradleInPivot so the collar rim stays locked on the carabiner.
