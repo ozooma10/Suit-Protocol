@@ -10,8 +10,6 @@
 
 namespace
 {
-    constexpr REL::Version kVerifiedGameVersion{ 1, 16, 244, 0 };
-
     void OnMessage(SFSE::MessagingInterface::Message* message)
     {
         if (!message) return;
@@ -51,7 +49,6 @@ SFSE_PLUGIN_LOAD(const SFSE::LoadInterface* sfse)
     SP_PROFILE_SCOPE("Boot.PluginLoad");
     REX::INFO("[Boot] {} v{} loading on Starfield {}{}", SFSE::GetPluginName(), SFSE::GetPluginVersion().string(),
         version.string(), SuitProtocol::Build::kDevTelemetry ? " [dev-telemetry]" : "");
-    SuitProtocol::Telemetry::PoseTelemetry::Get().SetRawLayoutSupport(version == kVerifiedGameVersion);
     SFSE::GetMessagingInterface()->RegisterListener(OnMessage);
     return true;
 }

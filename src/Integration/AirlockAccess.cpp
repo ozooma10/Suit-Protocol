@@ -61,7 +61,7 @@ namespace SuitProtocol::AirlockAccess
         {
             static const REL::Relocation<CheckCameraCollision_t> checkCollision{ REL::ID(113412) };
             auto* camera = RE::PlayerCamera::GetSingleton();
-            if (!camera || !checkCollision.address()) return false;
+            if (!camera) return false;
 
             const RE::NiPoint3 start{
                 player.data.location.x,

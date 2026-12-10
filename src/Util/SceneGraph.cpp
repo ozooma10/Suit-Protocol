@@ -11,7 +11,6 @@
 #include <atomic>
 #include <cmath>
 #include <cstddef>
-#include <cstring>
 
 namespace SuitProtocol::Util
 {
@@ -189,44 +188,20 @@ namespace SuitProtocol::Util
         };
         static_assert(sizeof(ModelDbDemandArgs) == 8);
 
-        bool VerifyPrologue(std::uintptr_t address, std::span<const std::uint8_t> expected) noexcept
+        // BSModelDB::Demand
+        std::uint32_t DemandModel(const char* path, void** outEntry, const ModelDbDemandArgs* args)
         {
-            if (!address) return false;
-            const auto* bytes = reinterpret_cast<const std::uint8_t*>(address);
-            return std::memcmp(bytes, expected.data(), expected.size()) == 0;
+            using Demand = std::uint32_t (*)(const char*, void**, const ModelDbDemandArgs*);
+            static const REL::Relocation<Demand> demand{ REL::ID(127172) };
+            return demand(path, outEntry, args);
         }
 
-        struct LooseModelApi
+        // NiObject::Clone
+        ::RE::NiObject* CloneObject(::RE::NiObject* proto)
         {
-            using DemandFn = std::uint32_t (*)(const char* path, void** outEntry, const ModelDbDemandArgs* args);
-            using CloneFn = ::RE::NiObject* (*)(::RE::NiObject* proto);
-            DemandFn demand{};
-            CloneFn clone{};
-            bool checked{};
-            bool available{};
-        };
-
-        const LooseModelApi& ResolveLooseModelApi() noexcept
-        {
-            static LooseModelApi api{};
-            if (api.checked) return api;
-            api.checked = true;
-            // Verified 1.16.244 Address Library IDs & entry prologues:
-            //   BSModelDB::Demand = REL::ID(127172) (RVA 0x2429820)
-            //   NiObject::Clone   = REL::ID(147157) (RVA 0x2BD0010)
-            const std::uintptr_t demandAddr = REL::Relocation<std::uintptr_t>{ REL::ID(127172) }.address();
-            const std::uintptr_t cloneAddr = REL::Relocation<std::uintptr_t>{ REL::ID(147157) }.address();
-            constexpr std::array<std::uint8_t, 8> kDemandPrologue{ 0x48, 0x89, 0x5C, 0x24, 0x10, 0x55, 0x56, 0x57 };
-            constexpr std::array<std::uint8_t, 8> kClonePrologue{ 0x48, 0x89, 0x5C, 0x24, 0x18, 0x55, 0x56, 0x57 };
-            if (!VerifyPrologue(demandAddr, kDemandPrologue) || !VerifyPrologue(cloneAddr, kClonePrologue)) {
-                REX::WARN("[Proxy] loose NIF loader prologue mismatch (demand={:#x}, clone={:#x}); belt carabiner visual disabled",
-                    demandAddr, cloneAddr);
-                return api;
-            }
-            api.demand = reinterpret_cast<LooseModelApi::DemandFn>(demandAddr);
-            api.clone = reinterpret_cast<LooseModelApi::CloneFn>(cloneAddr);
-            api.available = true;
-            return api;
+            using Clone = ::RE::NiObject* (*)(::RE::NiObject*);
+            static const REL::Relocation<Clone> clone{ REL::ID(147157) };
+            return clone(proto);
         }
     } // namespace
 
@@ -234,12 +209,10 @@ namespace SuitProtocol::Util
     {
         out.reset();
         if (!meshPath || !*meshPath) return false;
-        const auto& api = ResolveLooseModelApi();
-        if (!api.available) return false;
 
         void* entry{};
         const ModelDbDemandArgs args{};
-        const std::uint32_t err = api.demand(meshPath, &entry, &args);
+        const std::uint32_t err = DemandModel(meshPath, &entry, &args);
         if (err != 0 || !entry) return false;
 
         // BSModelDB entry layout verified in Clone3D_Build (0x140A71A2D / 0x140A71B8E):
@@ -249,7 +222,7 @@ namespace SuitProtocol::Util
         ::RE::NiPointer<::RE::NiAVObject> cloned;
         if (proto) {
             // NiObject::Clone returns a fresh refcount-0 clone; NiPointer construction bumps 0 -> 1.
-            if (auto* raw = api.clone(proto)) {
+            if (auto* raw = CloneObject(proto)) {
                 cloned = ::RE::NiPointer<::RE::NiAVObject>{ static_cast<::RE::NiAVObject*>(raw) };
             }
         }

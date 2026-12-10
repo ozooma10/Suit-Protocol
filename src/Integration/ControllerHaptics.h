@@ -9,9 +9,7 @@ namespace SuitProtocol::ControllerHaptics
     bool IsGamepadActive() noexcept;
 
     // Triggers a subtle player-only haptic micro-pulse through Starfield's native
-    // AddControllerRumble (AddrLib 124243). Clean no-op when M&K is active or unavailable.
+    // AddControllerRumble (AddrLib 124243). Clean no-op when M&K is active.
     bool TriggerPlayerCue(HapticCue cue) noexcept;
     bool TriggerPlayerPulse(HapticPulse pulse) noexcept;
-
-    bool IsAvailable() noexcept;
 } // namespace SuitProtocol::ControllerHaptics

@@ -52,7 +52,6 @@ namespace SuitProtocol::Telemetry
         constexpr std::size_t kMaxRecordedRows = 36000; // ~10 min at 60 fps
         constexpr double kAutoSettleTailSeconds = 2.0;  // capture end crossfade + post-stow pendulum catch
 
-        std::atomic_bool g_rawLayoutSupported{ false };
         std::atomic_bool g_recording{ false };
         std::atomic<const RE::BGSModelNode*> g_cachedPlayerModelNode{ nullptr };
         std::atomic<std::uint32_t> g_cachedPlayerOwnerHandle{ 0U };
@@ -121,14 +120,6 @@ namespace SuitProtocol::Telemetry
             g_session.pendingHudNotice = std::move(message);
         }
 
-        bool IsPrimaryVtable(REL::ID id) noexcept
-        {
-            const auto vtbl = REL::Relocation<std::uintptr_t>{ id }.address();
-            if (!vtbl) return false;
-            const auto* locator = *reinterpret_cast<const std::uint32_t* const*>(vtbl - sizeof(void*));
-            return locator && locator[1] == 0;
-        }
-
         RE::BGSModelNode* ResolvePlayerModelNode(RE::PlayerCharacter* player, RE::BSFadeNode** outRoot = nullptr) noexcept
         {
             if (outRoot) *outRoot = nullptr;
@@ -144,12 +135,10 @@ namespace SuitProtocol::Telemetry
         void CachePlayerModelPointer(const RE::BGSModelNode* model) noexcept
         {
             if (model) {
-                if (g_rawLayoutSupported.load(std::memory_order_relaxed)) {
-                    const auto handle = *reinterpret_cast<const std::uint32_t*>(
-                        reinterpret_cast<const std::byte*>(model) + kModelNodeOwnerHandleOffset);
-                    if (handle != 0U) {
-                        g_cachedPlayerOwnerHandle.store(handle, std::memory_order_relaxed);
-                    }
+                const auto handle = *reinterpret_cast<const std::uint32_t*>(
+                    reinterpret_cast<const std::byte*>(model) + kModelNodeOwnerHandleOffset);
+                if (handle != 0U) {
+                    g_cachedPlayerOwnerHandle.store(handle, std::memory_order_relaxed);
                 }
                 g_cachedPlayerModelNode.store(model, std::memory_order_release);
             } else {
@@ -294,7 +283,7 @@ namespace SuitProtocol::Telemetry
             const auto* cachedModel = g_cachedPlayerModelNode.load(std::memory_order_acquire);
             bool maybePlayer = (a_this == cachedModel);
             bool matchedByOwnerHandle = false;
-            if (!maybePlayer && g_rawLayoutSupported.load(std::memory_order_relaxed)) {
+            if (!maybePlayer) {
                 const auto playerHandle = g_cachedPlayerOwnerHandle.load(std::memory_order_relaxed);
                 if (playerHandle != 0U) {
                     const auto nodeHandle = *reinterpret_cast<const std::uint32_t*>(
@@ -345,7 +334,7 @@ namespace SuitProtocol::Telemetry
 
             const std::uint64_t nowNs = NowNs();
             std::uint32_t engineFrame = 0U;
-            if (a_updateData && g_rawLayoutSupported.load(std::memory_order_relaxed)) {
+            if (a_updateData) {
                 engineFrame = *reinterpret_cast<const std::uint32_t*>(
                     reinterpret_cast<const std::byte*>(a_updateData) + kUpdateDataFrameStampOffset);
             }
@@ -511,24 +500,10 @@ namespace SuitProtocol::Telemetry
         return instance;
     }
 
-    void PoseTelemetry::SetRawLayoutSupport(bool supported) noexcept
-    {
-#if SUIT_PROTOCOL_DEV_TELEMETRY
-        g_rawLayoutSupported.store(supported, std::memory_order_relaxed);
-#else
-        (void)supported;
-#endif
-    }
-
     bool PoseTelemetry::InstallComposeHook()
     {
 #if SUIT_PROTOCOL_DEV_TELEMETRY
         if (g_modelNodeHook && g_modelNodeHook->GetEnabled()) return true;
-        if (!IsPrimaryVtable(kBGSModelNodeVtbl)) {
-            REX::WARN("[PoseTelemetry] AddressLib ID {} is not BGSModelNode primary vtable; pose capture disabled",
-                kBGSModelNodeVtbl.id());
-            return false;
-        }
         g_modelNodeHook.emplace("[PoseTelemetry] BGSModelNode::Update", kBGSModelNodeVtbl, kModelNodeUpdateSlot, &Hook_ModelNodeUpdate);
         if (!g_modelNodeHook->Enable()) {
             REX::WARN("[PoseTelemetry] failed to enable BGSModelNode::Update hook");
@@ -546,19 +521,6 @@ namespace SuitProtocol::Telemetry
     {
 #if SUIT_PROTOCOL_DEV_TELEMETRY
         if (g_inputHook && g_inputHook->GetEnabled()) return true;
-        auto* ui = RE::UI::GetSingleton();
-        if (!ui) {
-            REX::WARN("[PoseTelemetry] RE::UI singleton unavailable; dev hotkeys disabled");
-            return false;
-        }
-        auto* receiver = static_cast<RE::BSInputEventReceiver*>(ui);
-        const auto liveVptr = *reinterpret_cast<const std::uintptr_t*>(receiver);
-        const auto expectedVptr = REL::Relocation<std::uintptr_t>{ kInputReceiverVtbl }.address();
-        if (!expectedVptr || liveVptr != expectedVptr) {
-            REX::WARN("[PoseTelemetry] UI BSInputEventReceiver vptr mismatch ({:#x} != ID {} {:#x}); dev hotkeys disabled",
-                liveVptr, kInputReceiverVtbl.id(), expectedVptr);
-            return false;
-        }
         g_inputHook.emplace("[PoseTelemetry] UI::PerformInputProcessing", kInputReceiverVtbl, kInputProcessingSlot,
             &Hook_PerformInputProcessing);
         if (!g_inputHook->Enable()) {

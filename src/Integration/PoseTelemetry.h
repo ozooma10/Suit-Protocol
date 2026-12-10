@@ -62,7 +62,6 @@ namespace SuitProtocol::Telemetry
     public:
         static PoseTelemetry& Get();
 
-        void SetRawLayoutSupport(bool supported) noexcept;
         bool InstallComposeHook();
         bool InstallInputHook();
 
