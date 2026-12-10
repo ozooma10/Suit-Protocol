@@ -66,6 +66,7 @@ namespace SuitProtocol
         bool CanHideHelmet() const { return m_vanillaSealed && m_canHideHelmet; }
 
         bool Initialize();
+        static void SetSkyWindLayoutSupported(bool supported) noexcept;
         void ApplySettings(const LiveSettings& live);
         BehaviorMode Mode() const { return m_settings.mode; }
 
@@ -255,6 +256,7 @@ namespace SuitProtocol
         void BeginTetherUnstowPull();
         void HandleTetherUnclipCue();
         void EndTetherStrapTracking();
+        void ApplyTetherGateVisual(const RE::NiPointer<RE::NiAVObject>& root);
         void TickBeltTether(const RE::NiPointer<RE::NiAVObject>& root, bool loading);
 
         LiveSettings m_settings;
@@ -365,6 +367,9 @@ namespace SuitProtocol
         // Grounded belt carabiner / quickdraw tether hardware + damped pendulum.
         BeltTetherLayout m_tetherLayout{};
         TetherPendulum m_tetherPendulum{};
+        CarabinerGateSpring m_tetherGateSpring{};
+        std::array<float, 3> m_tetherGateOrigin{ 0.02496F, 0.0F, -0.08904F };
+        float m_tetherGateRestScale{ 1.0F };
         std::chrono::steady_clock::time_point m_tetherLastTick{};
         bool m_tetherHasTick{};
         bool m_tetherLayoutReady{};
@@ -389,6 +394,7 @@ namespace SuitProtocol
         TetherApproachSample m_tetherApproachCurr{};
         RE::NiPointer<RE::NiAVObject> m_tether;
         RE::NiPointer<RE::NiAVObject> m_tetherPivot;
+        RE::NiPointer<RE::NiAVObject> m_tetherGate;
         RE::NiPointer<RE::NiAVObject> m_tetherRightThigh;
         std::array<RE::NiPointer<RE::NiAVObject>, kBeltSkinBoneCount> m_tetherSkinBones{};
         std::array<bool, kBeltSkinBoneCount> m_tetherSkinBoneLookedUp{};

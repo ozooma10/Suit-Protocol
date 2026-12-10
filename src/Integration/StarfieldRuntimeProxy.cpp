@@ -15,8 +15,13 @@
 
 #include "RE/B/BSScriptUtil.h"
 #include "RE/S/Script.h"
+#include "RE/S/Sky.h"
+#include "RE/T/TES.h"
+#include "RE/T/TESObjectCELL.h"
+#include "RE/T/TESObjectREFR.h"
 #include "Util/FrameProfiler.h"
 #include "Util/SceneGraph.h"
+#include "Util/SceneGraphRead.h"
 
 #include <bit>
 #include <numbers>
@@ -44,6 +49,43 @@ namespace SuitProtocol
         constexpr float kDefaultStowClipOutRad = 78.0F * kDegToRad;
         constexpr float kDefaultStowClipTanRad = -20.0F * kDegToRad;
         constexpr float kDefaultStowClipTwistRad = 25.0F * kDegToRad;
+
+        std::atomic_bool g_skyWindLayoutSupported{ false };
+
+        TetherEnvironment SampleTetherEnvironment(RE::Actor* actor,
+                                                  Util::GraphRead::SkyWindSample* outRawWind = nullptr) noexcept
+        {
+            TetherEnvironment env{};
+            if (!actor) return env;
+
+            auto* cell = actor->parentCell;
+            if (cell) {
+                // Verified 1.16.244 virtual TESObjectREFR::GetGravityScale() (vtable slot 0x98):
+                // works uniformly for player and companions (1.0 = 1g, 0.0 = zero-G).
+                // Never read RE::PlayerCharacter::playerGravity (+0x10D0), which is stale on 1.16.244.
+                const float rawG = actor->GetGravityScale();
+                if (std::isfinite(rawG)) {
+                    env.gravityG = std::clamp(rawG, 0.0F, 3.0F);
+                }
+            }
+
+            // Exterior weather wind: gated strictly on exterior cells and verified 1.16.244 Sky offsets.
+            if (cell && cell->IsExterior() && g_skyWindLayoutSupported.load(std::memory_order_relaxed)) {
+                if (const auto* tes = RE::TES::GetSingleton(); tes && tes->sky) {
+                    Util::GraphRead::SkyWindSample sample{};
+                    if (Util::GraphRead::ReadSkyWind(
+                            reinterpret_cast<std::uintptr_t>(tes->sky),
+                            Util::GraphRead::kSkyWindSpeedOffset116244,
+                            Util::GraphRead::kSkyWindDirectionOffset116244,
+                            Util::GraphRead::kSkyWindTurbulenceOffset116244,
+                            sample)) {
+                        if (outRawWind) *outRawWind = sample;
+                        ApplySkyWindToEnvironment(env, sample.speed, sample.directionRad, sample.turbulence);
+                    }
+                }
+            }
+            return env;
+        }
 
         bool EqualNoCase(std::string_view lhs, std::string_view rhs)
         {
@@ -81,6 +123,11 @@ namespace SuitProtocol
             REX::INFO("[Proxy] {} '{}' pos ({:.6f}, {:.6f}, {:.6f}) rot ({:.3f}, {:.3f}, {:.3f}) scale {:.3f}", label, placement.node,
                 p[0], p[1], p[2], r[0], r[1], r[2], placement.scale);
         }
+    }
+
+    void StarfieldRuntime::SetSkyWindLayoutSupported(bool supported) noexcept
+    {
+        g_skyWindLayoutSupported.store(supported, std::memory_order_relaxed);
     }
 
     void StarfieldRuntime::LoadHelmetProfiles()
@@ -283,10 +330,36 @@ namespace SuitProtocol
         }
         m_tether = std::move(clone);
         m_tetherPivot = RE::NiPointer<RE::NiAVObject>{ pivotNode };
+        static const RE::BSFixedString kGateName{ "CarabinerGate" };
+        auto* gateObj = pivotNode->GetObjectByName(kGateName);
+        auto* gateNode = gateObj ? gateObj->GetAsNiNode() : nullptr;
+        if (gateNode) {
+            m_tetherGate = RE::NiPointer<RE::NiAVObject>{ gateNode };
+            m_tetherGateOrigin = {
+                gateNode->local.translate.x,
+                gateNode->local.translate.y,
+                gateNode->local.translate.z,
+            };
+            m_tetherGateRestScale = (std::isfinite(gateNode->local.scale) && gateNode->local.scale > 1e-4F)
+                ? gateNode->local.scale
+                : 1.0F;
+        } else {
+            m_tetherGate.reset();
+        }
+        m_tetherGateSpring.Reset();
         m_tetherLocation = ProxyLocation::Detached;
         m_tetherAnchorDirty = true;
-        REX::INFO("[Proxy] loaded belt carabiner '{}' for actor {:08X}", kBeltTetherMeshPath, ActorFormID());
+        REX::INFO("[Proxy] loaded belt carabiner '{}' for actor {:08X} (gate={})", kBeltTetherMeshPath, ActorFormID(),
+            m_tetherGate ? "present" : "absent");
         return true;
+    }
+
+    void StarfieldRuntime::ApplyTetherGateVisual(const RE::NiPointer<RE::NiAVObject>& root)
+    {
+        if (!m_tetherGate || !root) return;
+        m_tetherGate->local = TransformFromPlacement(
+            BuildCarabinerGatePlacement(m_tetherGateOrigin, m_tetherGateSpring.AngleRad(), m_tetherGateRestScale));
+        Util::UpdateOwnedVisual(m_tetherGate.get(), root.get());
     }
 
     bool StarfieldRuntime::AttachTether(const RE::NiPointer<RE::NiAVObject>& root, bool loading)
@@ -309,9 +382,12 @@ namespace SuitProtocol
             m_tetherPivot->local = TransformFromPlacement(
                 BuildTetherPivotPlacement(liveLayout.pivotOriginInAnchor, m_tetherPendulum.OutTiltRad(), m_tetherPendulum.TanSwayRad()));
         }
-        // Update parent (m_tether) before child (m_tetherPivot) so both rig slots and world transforms stay coherent.
+        // Update parent (m_tether) before child (m_tetherPivot) and grandchild (m_tetherGate) so rig slots and world transforms stay coherent.
         if (!Util::UpdateOwnedVisual(m_tether.get(), root.get())) return false;
-        if (m_tetherPivot) Util::UpdateOwnedVisual(m_tetherPivot.get(), root.get());
+        if (m_tetherPivot) {
+            Util::UpdateOwnedVisual(m_tetherPivot.get(), root.get());
+            ApplyTetherGateVisual(root);
+        }
         m_tetherLocation = ProxyLocation::Stow;
         m_tetherAnchorDirty = false;
         return true;
@@ -322,6 +398,7 @@ namespace SuitProtocol
         m_tetherStrapTrack = TetherStrapTrackMode::None;
         m_tetherApproachPrev = {};
         m_tetherApproachCurr = {};
+        m_tetherGateSpring.Reset();
         if (!m_tether || m_tetherLocation != ProxyLocation::Stow) return;
         m_tether->local.scale = kStashedProxyScale;
         Util::UpdateOwnedVisual(m_tether.get(), m_proxyActorRoot.get());
@@ -358,6 +435,8 @@ namespace SuitProtocol
     {
         m_tether.reset();
         m_tetherPivot.reset();
+        m_tetherGate.reset();
+        m_tetherGateSpring.Reset();
         ClearTetherBinding();
         m_tetherWasLoaded = false;
         m_tetherReleaseActive = false;
@@ -381,6 +460,7 @@ namespace SuitProtocol
         const float outRad = std::abs(pose.strapTanRad) > 0.15F ? pose.strapOutRad : kDefaultStowClipStrapOutRad;
         const float tanRad = std::abs(pose.strapTanRad) > 0.15F ? pose.strapTanRad : kDefaultStowClipStrapTanRad;
         m_tetherPendulum.BeginEmptyRelease(outRad, tanRad);
+        m_tetherGateSpring.Trigger();
         REX::DEBUG("[Proxy] tether unclip spring-back from strap=({:+.1f},{:+.1f})deg",
             outRad * (180.0F / std::numbers::pi_v<float>),
             tanRad * (180.0F / std::numbers::pi_v<float>));
@@ -787,6 +867,7 @@ namespace SuitProtocol
                 m_tetherPendulum.BeginReleaseDrop(
                     rel.strapOutRad, rel.strapTanRad, rel.helmOutRad, rel.helmTanRad, rel.helmTwistRad,
                     measuredVel ? &*measuredVel : nullptr);
+                m_tetherGateSpring.Trigger();
                 m_tetherReleaseOffsetInHips = rel.residualOffsetInHips;
                 m_tetherReleaseStarted = now;
                 m_tetherReleaseActive = true;
@@ -798,6 +879,7 @@ namespace SuitProtocol
                         BuildTetherPivotPlacement(liveLayout.pivotOriginInAnchor, pose.strapOutRad, pose.strapTanRad));
                     Util::UpdateOwnedVisual(m_tether.get(), root.get());
                     Util::UpdateOwnedVisual(m_tetherPivot.get(), root.get());
+                    ApplyTetherGateVisual(root);
                     m_tetherAnchorDirty = false;
                 }
                 auto placement = EvaluateTetheredHelmetInHips(liveLayout, pose, fit);
@@ -1078,8 +1160,10 @@ namespace SuitProtocol
         // Combine actor->data.location (true world meters, immune to Starfield's camera-relative
         // floating origin) with the bone's actor-local offset from root so running, stopping,
         // jumping and landing all drive true inertial acceleration.
-        const auto* actor = GetActor();
+        auto* actor = GetActor();
         const auto actorLoc = actor ? actor->data.location : RE::NiPoint3{};
+        const auto tetherEnv = SampleTetherEnvironment(actor);
+        m_tetherGateSpring.Step(dt);
         const std::array<float, 3> hipsRelRoot{
             hipsNode->world.translate.x - root->world.translate.x,
             hipsNode->world.translate.y - root->world.translate.y,
@@ -1196,7 +1280,7 @@ namespace SuitProtocol
                 m_tetherPendulum.BeginEmptyRelease(cur.strapOutRad, cur.strapTanRad);
             }
             const float minOut = loaded ? liveLayout.loadedRestOutRad : liveLayout.emptyRestOutRad;
-            m_tetherPendulum.Step(dt, anchorWorld.rotation, pivotWorldPos, minOut, loaded, thighRearward, {}, thighForward);
+            m_tetherPendulum.Step(dt, anchorWorld.rotation, pivotWorldPos, minOut, loaded, thighRearward, {}, thighForward, tetherEnv);
             pose = m_tetherPendulum.Pose();
 
             if (!loaded) {
@@ -1240,6 +1324,7 @@ namespace SuitProtocol
                 BuildTetherPivotPlacement(liveLayout.pivotOriginInAnchor, pose.strapOutRad, pose.strapTanRad));
             Util::UpdateOwnedVisual(m_tether.get(), root.get());
             Util::UpdateOwnedVisual(m_tetherPivot.get(), root.get());
+            ApplyTetherGateVisual(root);
             m_tetherAnchorDirty = false;
         }
 
@@ -1322,12 +1407,20 @@ namespace SuitProtocol
         if (UseBeltTetherFor(helmet->formID)) {
             constexpr float kRadToDeg = 180.0F / 3.14159265F;
             const auto p = m_tetherPendulum.Pose();
+            Util::GraphRead::SkyWindSample rawWind{};
+            const auto env = SampleTetherEnvironment(GetActor(), &rawWind);
             REX::INFO("[Proxy] belt tether: visual={} location={} suit={:08X} loadedRest={:.1f}deg strap=({:.1f},{:.1f})deg helm=({:.1f},{:.1f},{:.1f})deg",
                 m_tether ? "present" : (m_tetherLoadFailed ? "failed" : "absent"),
                 kLocationNames[static_cast<std::size_t>(m_tetherLocation)], m_tetherSuitForm,
                 m_tetherLayout.loadedRestOutRad * kRadToDeg,
                 p.strapOutRad * kRadToDeg, p.strapTanRad * kRadToDeg,
                 p.helmOutRad * kRadToDeg, p.helmTanRad * kRadToDeg, p.helmTwistRad * kRadToDeg);
+            REX::INFO("[Proxy] belt tether env: g={:.3f} gate={} ({:.1f}deg) skyWindRaw=(spd={:.3f}, dir={:.2f}rad, turb={:.3f}) windAccel=({:.2f},{:.2f})m/s^2",
+                env.gravityG,
+                m_tetherGate ? "present" : "absent",
+                m_tetherGateSpring.AngleRad() * kRadToDeg,
+                rawWind.speed, rawWind.directionRad, rawWind.turbulence,
+                env.windWorldAccel[0], env.windWorldAccel[1]);
         }
         if (!m_proxy) return;
 

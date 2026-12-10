@@ -47,6 +47,7 @@ SFSE_PLUGIN_LOAD(const SFSE::LoadInterface* sfse)
     REX::INFO("[Boot] {} v{} loading on Starfield {}{}", SFSE::GetPluginName(), SFSE::GetPluginVersion().string(),
         version.string(), SuitProtocol::Build::kDevTelemetry ? " [dev-telemetry]" : "");
     SuitProtocol::Telemetry::PoseTelemetry::Get().SetRawLayoutSupport(version == kVerifiedGameVersion);
+    SuitProtocol::StarfieldRuntime::SetSkyWindLayoutSupported(version == kVerifiedGameVersion);
     SFSE::GetMessagingInterface()->RegisterListener(OnMessage);
     return true;
 }
