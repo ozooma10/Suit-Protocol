@@ -65,6 +65,19 @@ FORM = {
     "ucmarine_pack": "00257807",
     "ucmarine_helmet": "00257806",
     "deeprecon_helmet": "00169F54",
+    # SFBGS050.esm armor (local IDs 019266-68, 08151D/23/24, 081761/67/68). The "03"
+    # load-order prefix is what this official full master resolves to in-game
+    # (observed in HelmetStudioView.log); if additem reports an unknown form, run
+    # `help "ryujin stealth" 4 ARMO` and update the prefix here.
+    "ryujin_suit": "03019266",
+    "ryujin_pack": "03019267",
+    "ryujin_helmet": "03019268",
+    "tactical_suit": "0308151D",
+    "tactical_pack": "03081523",
+    "tactical_helmet": "03081524",
+    "paa_suit": "03081761",
+    "paa_pack": "03081768",
+    "paa_helmet": "03081767",
     "sarah": "00005986",
     "sarah_suit": "002452A1",
     "sarah_pack": "00104631",
@@ -252,45 +265,45 @@ SCRIPTS: dict[str, tuple[str, list[str]]] = {
         ],
     ),
     "sp_07a": (
-        "Beat 7a (Variety 1): Equip Cydonia Assault full set + seal ready for toggle",
+        "Beat 7a (Variety 1): Equip Power Assist Armor full set (red shell) + seal ready for toggle",
         [
             *cam_baseline(),
             *vanilla_av_baseline(),
             *osf_settings("manual", "clipped", True),
             *equip_player_set(
-                FORM["cydonia_suit"],
-                FORM["cydonia_pack"],
-                FORM["cydonia_helmet"],
+                FORM["paa_suit"],
+                FORM["paa_pack"],
+                FORM["paa_helmet"],
             ),
             'cgf "Game.ForceThirdPerson"',
             'cgf "SuitProtocolNative.RequestState" true 1 true',
         ],
     ),
     "sp_07b": (
-        "Beat 7b (Variety 2): Equip Mark I full set + seal ready for toggle",
+        "Beat 7b (Variety 2): Equip Ryujin Stealth full set (narrow black shell) + seal ready for toggle",
         [
             *cam_baseline(),
             *vanilla_av_baseline(),
             *osf_settings("manual", "clipped", True),
             *equip_player_set(
-                FORM["mark1_suit"],
-                FORM["mark1_pack"],
-                FORM["mark1_helmet"],
+                FORM["ryujin_suit"],
+                FORM["ryujin_pack"],
+                FORM["ryujin_helmet"],
             ),
             'cgf "Game.ForceThirdPerson"',
             'cgf "SuitProtocolNative.RequestState" true 1 true',
         ],
     ),
     "sp_07c": (
-        "Beat 7c (Variety 3): Equip UC Marine + Deep Recon bubble visor + seal ready for toggle",
+        "Beat 7c (Variety 3): Equip UC Tactical Agility full set + seal ready for toggle",
         [
             *cam_baseline(),
             *vanilla_av_baseline(),
             *osf_settings("manual", "clipped", True),
             *equip_player_set(
-                FORM["ucmarine_suit"],
-                FORM["ucmarine_pack"],
-                FORM["deeprecon_helmet"],
+                FORM["tactical_suit"],
+                FORM["tactical_pack"],
+                FORM["tactical_helmet"],
             ),
             'cgf "Game.ForceThirdPerson"',
             'cgf "SuitProtocolNative.RequestState" true 1 true',
@@ -399,6 +412,18 @@ SCRIPTS: dict[str, tuple[str, list[str]]] = {
     "sp_wear_recon": (
         "Wardrobe: UC Marine suit + Deep Recon bubble-visor helmet",
         equip_player_set(FORM["ucmarine_suit"], FORM["ucmarine_pack"], FORM["deeprecon_helmet"]),
+    ),
+    "sp_wear_paa": (
+        "Wardrobe: Power Assist Armor set",
+        equip_player_set(FORM["paa_suit"], FORM["paa_pack"], FORM["paa_helmet"]),
+    ),
+    "sp_wear_ryujin": (
+        "Wardrobe: Ryujin Stealth set",
+        equip_player_set(FORM["ryujin_suit"], FORM["ryujin_pack"], FORM["ryujin_helmet"]),
+    ),
+    "sp_wear_tac": (
+        "Wardrobe: UC Tactical Agility set",
+        equip_player_set(FORM["tactical_suit"], FORM["tactical_pack"], FORM["tactical_helmet"]),
     ),
     "sp_stow": (
         "Helper: Instantly stow player helmet onto belt carabiner (ready to shoot Seal or Carry)",
