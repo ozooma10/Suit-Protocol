@@ -1,7 +1,7 @@
 """Cut the first-person removal track from the shipped third-person foley.
 
 The first-person removal idle is the third-person route from frame 42, joined
-to the hip stow on their shared frame (test/game/first-person/retarget_arms.py).
+to the tucked hip stow on their shared frame (test/game/first-person/retarget_arms.py).
 One track follows the same joins, so the plugin starts a single sound with the
 idle. Needs no vanilla sources: both inputs are already in dist.
 """
@@ -18,7 +18,7 @@ from build_removal_foley import RATE, write_wav
 SOUNDS = ROOT/'dist/Sound/OSF/SuitProtocol'
 FIRST_ROUTE_FRAME = 42  # retarget_arms.FIRST_ROUTE_FRAME
 REMOVAL_FRAMES = 141    # helmet_head_to_held.af
-STOW_FRAMES = 25        # helmet_held_to_stow.af
+STOW_FRAMES = 25        # helmet_held_to_stow_tucked.af
 IDLE_FRAMES = 123       # sp_constellation_off_1p.af
 
 
@@ -34,7 +34,7 @@ def read(name, frames):
 
 def build():
     removal = read('helmet_unequip_foley.wav', REMOVAL_FRAMES)
-    stow = read('helmet_stow_foley.wav', STOW_FRAMES)
+    stow = read('helmet_stow_foley_tucked.wav', STOW_FRAMES)
     cut = round(FIRST_ROUTE_FRAME/30*RATE)
     # The cut must land in the silence between the reach texture and hand contact.
     if np.max(np.abs(removal[cut-RATE//100:cut+RATE//100])) > 1e-4:
