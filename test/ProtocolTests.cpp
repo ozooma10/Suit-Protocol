@@ -33,6 +33,7 @@
 #include "Core/SettingsBridge.h"
 #include "Core/PoseTelemetryMath.h"
 #include "Core/FirstPersonJuice.h"
+#include "Core/RedirectMotion.h"
 #include "FirstPersonPoseFixture.h"
 #include "Util/FrameProfiler.h"
 #include "Util/SceneGraphRead.h"
@@ -7887,6 +7888,279 @@ namespace
             CHECK(protocol.GetStatus().stable == TargetState::Unsealed);
             CHECK(!runtime.visualSealed);
             CHECK(runtime.stowedHelmetVisible);
+        }
+    }
+
+    TEST(TestRedirectMotionTrajectoryMapping)
+    {
+        // 1. Lin stowed_to_head (clipped) -> LowerToStow: monotone hip return before F27.5,
+        //    seamless handoff into abort_to_stowed (helmet_head_to_held) across F27.5..F78.
+        {
+            float prevStow = 100.0F;
+            for (float f = 11.0F; f < 27.5F; f += 1.5F) {
+                const auto p = PlanRedirectMotion({
+                    .kind = RedirectKind::LowerToStow,
+                    .activeNode = HelmetScenes::Seal,
+                    .currentFrame = f,
+                    .beltClip = true
+                });
+                CHECK(std::string_view{ p.targetNode } == HelmetScenes::AbortToStowedStow);
+                CHECK(p.targetFrame >= 0.0F && p.targetFrame <= 14.0F);
+                CHECK(p.targetFrame <= prevStow + 1e-4F);
+                prevStow = p.targetFrame;
+            }
+            // Mid-lift F35..F47 must route to abort_to_stowed (never yank 80 cm down to stow F0).
+            float prevLower = 200.0F;
+            for (float f = 27.5F; f <= 78.0F; f += 2.5F) {
+                const auto p = PlanRedirectMotion({
+                    .kind = RedirectKind::LowerToStow,
+                    .activeNode = HelmetScenes::Seal,
+                    .currentFrame = f,
+                    .beltClip = true
+                });
+                CHECK(std::string_view{ p.targetNode } == HelmetScenes::AbortToStowed);
+                CHECK(p.targetFrame >= 73.0F && p.targetFrame <= 140.0F);
+                CHECK(p.targetFrame <= prevLower + 1e-4F);
+                prevLower = p.targetFrame;
+            }
+            // Exact mirror symmetry on F40..F78 (151 - f).
+            const auto mid = PlanRedirectMotion({
+                .kind = RedirectKind::LowerToStow,
+                .activeNode = HelmetScenes::Seal,
+                .currentFrame = 55.0F,
+                .beltClip = true
+            });
+            CHECK(std::abs(mid.targetFrame - 96.0F) < 0.05F);
+            // Tucked Lin continuous equip routes to tucked abort nodes.
+            const auto tuckedEarly = PlanRedirectMotion({
+                .kind = RedirectKind::LowerToStow,
+                .activeNode = HelmetScenes::SealTucked,
+                .currentFrame = 18.0F,
+                .beltClip = false
+            });
+            CHECK(std::string_view{ tuckedEarly.targetNode } == HelmetScenes::AbortToStowedTuckedStow);
+            CHECK(tuckedEarly.targetFrame > 5.0F && tuckedEarly.targetFrame <= 12.0F);
+            const auto tuckedMid = PlanRedirectMotion({
+                .kind = RedirectKind::LowerToStow,
+                .activeNode = HelmetScenes::SealTucked,
+                .currentFrame = 45.0F,
+                .beltClip = false
+            });
+            CHECK(std::string_view{ tuckedMid.targetNode } == HelmetScenes::AbortToStowedTucked);
+            CHECK(std::abs(tuckedMid.targetFrame - 101.0F) < 0.05F);
+        }
+
+        // 2. Heller continuous & held_to_head -> LowerToStow stays in front of face (>= F100)
+        //    instead of pushing backward through the forehead into F74..F95.
+        {
+            for (const char* node : { HelmetScenes::SealHeller, HelmetScenes::SealHellerTucked }) {
+                const bool beltClip = node == std::string_view{ HelmetScenes::SealHeller };
+                const float maxF = beltClip ? 72.0F : 67.0F;
+                const float startF = beltClip ? 40.0F : 35.0F;
+                float prev = 200.0F;
+                for (float f = startF; f <= maxF; f += 4.0F) {
+                    const auto p = PlanRedirectMotion({
+                        .kind = RedirectKind::LowerToStow,
+                        .activeNode = node,
+                        .currentFrame = f,
+                        .beltClip = beltClip
+                    });
+                    CHECK(std::string_view{ p.targetNode } == HelmetScenes::Abort(beltClip));
+                    CHECK(p.targetFrame >= 100.0F && p.targetFrame <= 112.0F);
+                    CHECK(p.targetFrame <= prev + 1e-4F);
+                    CHECK(p.blendInSec >= 0.28F);
+                    prev = p.targetFrame;
+                }
+            }
+            const auto heldLin = PlanRedirectMotion({
+                .kind = RedirectKind::LowerToStow,
+                .activeNode = HelmetScenes::SealFromHold,
+                .currentFrame = 20.0F,
+                .beltClip = true
+            });
+            CHECK(std::string_view{ heldLin.targetNode } == HelmetScenes::AbortToStowed);
+            CHECK(std::abs(heldLin.targetFrame - 114.0F) < 0.05F);
+            const auto heldHeller = PlanRedirectMotion({
+                .kind = RedirectKind::LowerToStow,
+                .activeNode = HelmetScenes::SealFromHoldHeller,
+                .currentFrame = 55.0F,
+                .beltClip = true
+            });
+            CHECK(std::string_view{ heldHeller.targetNode } == HelmetScenes::AbortToStowed);
+            CHECK(heldHeller.targetFrame >= 100.0F && heldHeller.targetFrame <= 104.0F);
+        }
+
+        // 3. Pickup (hold / hold.tucked) -> LowerToStow & RaiseFromHand.
+        {
+            const auto earlyCancel = PlanRedirectMotion({
+                .kind = RedirectKind::LowerToStow,
+                .activeNode = HelmetScenes::Hold,
+                .currentFrame = 15.0F,
+                .beltClip = true
+            });
+            CHECK(std::string_view{ earlyCancel.targetNode } == HelmetScenes::AbortToStowedStow);
+            CHECK(earlyCancel.targetFrame >= 13.0F && earlyCancel.targetFrame <= 14.5F);
+            const auto lateCancel = PlanRedirectMotion({
+                .kind = RedirectKind::LowerToStow,
+                .activeNode = HelmetScenes::Hold,
+                .currentFrame = 33.0F,
+                .beltClip = true
+            });
+            CHECK(lateCancel.targetFrame == 0.0F);
+
+            // Promote pickup pre-unclip (F16) keeps F21 tether.unclip ahead; post-unclip (F24) skips F21.
+            const auto preUnclipPromote = PlanRedirectMotion({
+                .kind = RedirectKind::RaiseFromHand,
+                .activeNode = HelmetScenes::Hold,
+                .currentFrame = 16.0F,
+                .beltClip = true,
+                .chosenStyle = HelmetEquip::Heller
+            });
+            CHECK(std::string_view{ preUnclipPromote.targetNode } == HelmetScenes::SealHeller);
+            CHECK(preUnclipPromote.targetFrame >= 12.0F && preUnclipPromote.targetFrame < 21.0F);
+            const auto postUnclipPromote = PlanRedirectMotion({
+                .kind = RedirectKind::RaiseFromHand,
+                .activeNode = HelmetScenes::Hold,
+                .currentFrame = 24.0F,
+                .beltClip = true,
+                .chosenStyle = HelmetEquip::Lin
+            });
+            CHECK(std::string_view{ postUnclipPromote.targetNode } == HelmetScenes::Seal);
+            CHECK(postUnclipPromote.targetFrame >= 22.0F);
+        }
+
+        // 4. RaiseFromHand during lowering (F63..F140), stowing (F0..F15), and stationary waist hold.
+        {
+            // Head-to-chest (F63..F122): Lin continuity, stays strictly before F62 hair.fade_out.
+            for (float f = 63.0F; f <= 122.0F; f += 5.0F) {
+                const auto p = PlanRedirectMotion({
+                    .kind = RedirectKind::RaiseFromHand,
+                    .activeNode = HelmetScenes::UnsealHold,
+                    .currentFrame = f,
+                    .beltClip = true,
+                    .chosenStyle = HelmetEquip::Heller // Must keep Lin continuity during active lowering.
+                });
+                CHECK(std::string_view{ p.targetNode } == HelmetScenes::SealFromHold);
+                CHECK(p.targetFrame >= 12.0F && p.targetFrame <= 61.0F);
+                CHECK(p.committedStyle == HelmetEquip::Lin);
+            }
+            // Chest-to-waist tail (F123..F140): enters stowed_to_head strictly past F21 unclip.
+            float prevTail = 100.0F;
+            for (float f = 123.0F; f <= 140.0F; f += 3.0F) {
+                const auto p = PlanRedirectMotion({
+                    .kind = RedirectKind::RaiseFromHand,
+                    .activeNode = HelmetScenes::UnsealHold,
+                    .currentFrame = f,
+                    .beltClip = true,
+                    .chosenStyle = HelmetEquip::Heller
+                });
+                CHECK(std::string_view{ p.targetNode } == HelmetScenes::Seal);
+                CHECK(p.targetFrame >= 26.0F && p.targetFrame <= 38.0F);
+                CHECK(p.targetFrame <= prevTail + 1e-4F);
+                CHECK(p.committedStyle == HelmetEquip::Lin);
+                prevTail = p.targetFrame;
+            }
+            // Stowing (clipped & tucked): enters continuous equip post-unclip / post-attach.
+            const auto stowClipRaise = PlanRedirectMotion({
+                .kind = RedirectKind::RaiseFromHand,
+                .activeNode = "suitprotocol.route.helmet.head_to_held/segment-3",
+                .currentFrame = 12.0F,
+                .beltClip = true
+            });
+            CHECK(std::string_view{ stowClipRaise.targetNode } == HelmetScenes::Seal);
+            CHECK(stowClipRaise.targetFrame >= 22.0F && stowClipRaise.targetFrame <= 26.0F);
+            const auto stowTuckRaise = PlanRedirectMotion({
+                .kind = RedirectKind::RaiseFromHand,
+                .activeNode = HelmetScenes::AbortToStowedTuckedStow,
+                .currentFrame = 10.0F,
+                .beltClip = false
+            });
+            CHECK(std::string_view{ stowTuckRaise.targetNode } == HelmetScenes::SealTucked);
+            CHECK(stowTuckRaise.targetFrame >= 16.0F && stowTuckRaise.targetFrame <= 21.5F);
+            // Stationary waist hold: starts at F26 (waist sweep) and honors variation style.
+            const auto waistHoldHeller = PlanRedirectMotion({
+                .kind = RedirectKind::RaiseFromHand,
+                .activeNode = "suitprotocol.route.helmet.hold/segment-2",
+                .currentFrame = 15.0F,
+                .beltClip = false,
+                .chosenStyle = HelmetEquip::Heller
+            });
+            CHECK(std::string_view{ waistHoldHeller.targetNode } == HelmetScenes::SealHeller);
+            CHECK(waistHoldHeller.targetFrame == 26.0F);
+            CHECK(waistHoldHeller.committedStyle == HelmetEquip::Heller);
+            CHECK(waistHoldHeller.audioCue == RedirectAudioCue::None);
+        }
+
+        // 5. FastRemoveFromHead (post-commit settle tail) & 1P reversals + QuickPickupFromHip.
+        {
+            const auto earlyTail = PlanRedirectMotion({
+                .kind = RedirectKind::FastRemoveFromHead,
+                .activeNode = HelmetScenes::Seal,
+                .currentFrame = 92.0F,
+                .beltClip = true,
+                .manualRequest = true
+            });
+            CHECK(std::string_view{ earlyTail.targetNode } == HelmetScenes::UnsealHold);
+            CHECK(earlyTail.targetFrame >= 50.0F && earlyTail.targetFrame <= 56.0F);
+            CHECK(earlyTail.audioCue == RedirectAudioCue::None); // Too close to F63 hide_head to restart full track.
+            const auto midTail = PlanRedirectMotion({
+                .kind = RedirectKind::FastRemoveFromHead,
+                .activeNode = HelmetScenes::Seal,
+                .currentFrame = 125.0F,
+                .beltClip = true,
+                .manualRequest = true
+            });
+            CHECK(midTail.targetFrame >= 35.0F && midTail.targetFrame <= 45.0F);
+            CHECK(midTail.audioCue == RedirectAudioCue::FirstPersonRemove);
+            CHECK(midTail.armThirdPersonHoldAudioCut);
+            const auto lateTail = PlanRedirectMotion({
+                .kind = RedirectKind::FastRemoveFromHead,
+                .activeNode = HelmetScenes::Seal,
+                .currentFrame = 175.0F,
+                .beltClip = true,
+                .manualRequest = true
+            });
+            CHECK(lateTail.targetFrame == 0.0F);
+
+            // 1P exact mirror + adaptive wider blend on late hip return (F100).
+            const auto fpLower = PlanRedirectMotion({
+                .kind = RedirectKind::LowerToStow,
+                .activeNode = HelmetScenes::Equip1P,
+                .currentFrame = 25.0F,
+                .firstPerson = true
+            });
+            CHECK(std::string_view{ fpLower.targetNode } == HelmetScenes::Remove1P);
+            CHECK(std::abs(fpLower.targetFrame - 49.0F) < 0.05F);
+            const auto fpRaiseLate = PlanRedirectMotion({
+                .kind = RedirectKind::RaiseFromHand,
+                .activeNode = HelmetScenes::Remove1P,
+                .currentFrame = 102.0F,
+                .firstPerson = true
+            });
+            CHECK(std::string_view{ fpRaiseLate.targetNode } == HelmetScenes::Equip1P);
+            CHECK(fpRaiseLate.targetFrame == 0.0F);
+            CHECK(fpRaiseLate.blendInSec >= 0.34F);
+            // High 1P raise (F28 -> Equip1P F43) stays before F44 fade_out and plays no bogus stow sound.
+            const auto fpRaiseHigh = PlanRedirectMotion({
+                .kind = RedirectKind::RaiseFromHand,
+                .activeNode = HelmetScenes::Remove1P,
+                .currentFrame = 28.0F,
+                .firstPerson = true
+            });
+            CHECK(fpRaiseHigh.targetFrame == 43.0F);
+            CHECK(fpRaiseHigh.audioCue == RedirectAudioCue::None);
+
+            // QuickPickupFromHip must always start at F0 so stow.suspend hides the visible hip proxy.
+            const auto quickHip = PlanRedirectMotion({
+                .kind = RedirectKind::QuickPickupFromHip,
+                .activeNode = HelmetScenes::AbortToStowedStow,
+                .currentFrame = 16.5F,
+                .beltClip = true,
+                .handPropAlive = true,
+                .chosenStyle = HelmetEquip::Lin
+            });
+            CHECK(std::string_view{ quickHip.targetNode } == HelmetScenes::SealFromHold);
+            CHECK(quickHip.targetFrame == 0.0F);
         }
     }
 }

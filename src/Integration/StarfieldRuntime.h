@@ -239,6 +239,7 @@ namespace SuitProtocol
         void EnsureActorAudioChannel(RE::Actor* actor);
         void StopActorAudioChannel(bool rebind, RE::Actor* actor = nullptr);
         void PlayActorAudio(RE::Actor* actor, const char* spec, std::uint64_t detectedNs = 0);
+        void ApplyPendingRedirectCommit(std::int32_t handle, std::string_view activeNode);
         void BeginFirstPersonFade(bool fadeIn, std::optional<float> durationOverride = std::nullopt);
         void EndFirstPersonFade(bool retiredWorld = false);
         // A hide value, or nullopt when the read faulted because the engine was rebuilding its cache.
@@ -342,6 +343,16 @@ namespace SuitProtocol
         SceneOwnership m_sceneOwnership;
         std::string m_activeNodeId;
         std::string m_pendingRedirectNode;
+        struct PendingRedirectCommit
+        {
+            std::int32_t handle{};
+            std::string targetNode;
+            bool removeGrip{};
+            bool applySpeed{};
+            float scaledSpeed{ 1.0F };
+            bool active{};
+        };
+        PendingRedirectCommit m_pendingRedirectCommit{};
         bool m_autoAdvanceSuppressed{};
         std::uint32_t m_transitionSequence{};
         RE::NiPoint3 m_lastMovePos{};

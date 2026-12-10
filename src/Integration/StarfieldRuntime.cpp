@@ -4,6 +4,7 @@
 #include "Core/GripMotion.h"
 #include "Core/HapticPatterns.h"
 #include "Core/PacingPolicy.h"
+#include "Core/RedirectMotion.h"
 #include "Integration/ControllerHaptics.h"
 #include "Integration/FirstPersonCameraHook.h"
 #include "Integration/HelmetAcoustics.h"
@@ -59,40 +60,6 @@ namespace SuitProtocol
         constexpr char kUnstowFoleyTuckedSound[] = "Sound/OSF/SuitProtocol/helmet_unstow_foley_tucked.wav";
         constexpr char kStowFoleySound[] = "Sound/OSF/SuitProtocol/helmet_stow_foley.wav";
         constexpr char kStowFoleyTuckedSound[] = "Sound/OSF/SuitProtocol/helmet_stow_foley_tucked.wav";
-
-        bool IsLoweringNode(std::string_view node) noexcept
-        {
-            return node == HelmetScenes::Unseal ||
-                node == HelmetScenes::UnsealHold ||
-                node == HelmetScenes::UnsealConstellation ||
-                node == HelmetScenes::UnsealHoldConstellation ||
-                node == HelmetScenes::AbortToStowed ||
-                node == HelmetScenes::UnsealTucked ||
-                node == HelmetScenes::UnsealHoldTucked ||
-                node == HelmetScenes::AbortToStowedTucked;
-        }
-
-        bool IsPickupNode(std::string_view node) noexcept
-        {
-            return node == HelmetScenes::Hold ||
-                node == HelmetScenes::HoldTucked;
-        }
-
-        // Frame offset mapping a continuous single-clip stowed_to_head timeline back onto
-        // its source held_to_head (Lin/Heller) frame space (matching build_continuous_equip.py).
-        std::optional<float> ContinuousEquipFrameOffset(std::string_view node) noexcept
-        {
-            if (node == HelmetScenes::Seal) return static_cast<float>(Grip::kContinuousLinFrameOffset);
-            if (node == HelmetScenes::SealHeller) return static_cast<float>(Grip::kContinuousHellerFrameOffset);
-            if (node == HelmetScenes::SealTucked) return static_cast<float>(Grip::kContinuousTuckedLinFrameOffset);
-            if (node == HelmetScenes::SealHellerTucked) return static_cast<float>(Grip::kContinuousTuckedHellerFrameOffset);
-            return std::nullopt;
-        }
-
-        bool IsHellerNode(std::string_view node) noexcept
-        {
-            return node.find(".heller") != std::string_view::npos;
-        }
 
         const RE::BSFixedString& CarrierNodeName()
         {
@@ -884,6 +851,7 @@ namespace SuitProtocol
         m_activeFirstPersonScene = firstPerson;
         m_activeNodeId = scene ? scene : "";
         m_pendingRedirectNode.clear();
+        m_pendingRedirectCommit = {};
         m_autoAdvanceSuppressed = false;
         m_pendingFirstPersonFadeOut = false;
         m_firstPersonRedirectAudio = false;
@@ -927,6 +895,7 @@ namespace SuitProtocol
         m_activeFirstPersonScene = false;
         m_activeNodeId.clear();
         m_pendingRedirectNode.clear();
+        m_pendingRedirectCommit = {};
         m_autoAdvanceSuppressed = false;
         m_pendingFirstPersonFadeOut = false;
         m_firstPersonRedirectAudio = false;
@@ -969,6 +938,11 @@ namespace SuitProtocol
                 const std::string_view eventNode{ event.node ? event.node : "" };
                 if (eventNode == m_pendingRedirectNode || !RedirectPending(event.sceneHandle)) {
                     m_pendingRedirectNode.clear();
+                    if (eventNode == m_pendingRedirectCommit.targetNode) {
+                        ApplyPendingRedirectCommit(event.sceneHandle, eventNode);
+                    } else {
+                        m_pendingRedirectCommit = {};
+                    }
                 } else {
                     return false; // Ignore outgoing-node cues while the replacement is in flight.
                 }
@@ -1002,6 +976,7 @@ namespace SuitProtocol
                     m_firstPersonJuiceLastTime = -1.0;
                 }
             }
+            ApplyPendingRedirectCommit(event.sceneHandle, m_activeNodeId);
             if (m_tetherStrapTrack == TetherStrapTrackMode::PostUnclip) {
                 m_tetherStrapTrack = TetherStrapTrackMode::None;
             }
@@ -1244,6 +1219,7 @@ namespace SuitProtocol
             opts.blendIn = 0.14F;
             if (engine->ReplaceNode(handle, stowNode, nullptr, 0, &opts)) {
                 m_pendingRedirectNode = stowNode;
+                m_pendingRedirectCommit = {};
                 if (engine->SetSceneSpeed) (void)engine->SetSceneSpeed(handle, massTempo);
                 REX::INFO("[Runtime] helmet carry stowing scene {:#010x} -> '{}' (blend=0.14s speed={:.3f})",
                     handle, stowNode, massTempo);
@@ -1282,6 +1258,24 @@ namespace SuitProtocol
         if (owned || m_sceneOwnership.Owns(handle)) ResetHelmetSceneAppearance();
     }
 
+    void StarfieldRuntime::ApplyPendingRedirectCommit(std::int32_t handle, std::string_view activeNode)
+    {
+        if (!m_pendingRedirectCommit.active) return;
+        const auto commit = std::exchange(m_pendingRedirectCommit, {});
+        if (commit.handle != handle) return;
+        if (!activeNode.empty() && !commit.targetNode.empty() && activeNode != commit.targetNode) return;
+        auto* actor = GetActor();
+        auto* helmet = ResolveStandaloneHelmet();
+        if (actor && helmet) {
+            Grip::Select(actor, helmet, commit.removeGrip, ResolveEquippedModelFit(), ResolveBeltTetherReachDelta());
+        }
+        if (commit.applySpeed) {
+            if (const auto* engine = EngineAPI(); engine && engine->SetSceneSpeed) {
+                (void)engine->SetSceneSpeed(handle, commit.scaledSpeed);
+            }
+        }
+    }
+
     bool StarfieldRuntime::RedirectTransition(std::int32_t handle, const RedirectPlan& plan)
     {
         auto* actor = GetActor();
@@ -1303,139 +1297,23 @@ namespace SuitProtocol
         }
         const float currentFrame = std::max(0.0F, pb.time * 30.0F);
         const float progress = pb.duration > 0.0F ? std::clamp(pb.time / pb.duration, 0.0F, 1.0F) : 0.0F;
+        const double now = Util::NowSeconds();
+        const bool handPropAlive = !firstPerson && plan.kind == RedirectKind::QuickPickupFromHip &&
+            FindSceneProp(ResolveActorRoot()) != nullptr;
 
-        const bool beltClip = UseBeltClipRoutes();
-        const char* targetNode = nullptr;
-        float targetFrame = 0.0F;
-        float blendIn = 0.24F;
-        float speed = 1.15F;
-        const char* manualAudio = nullptr;
-        bool armFirstPersonStowAudio = false;
-        bool armThirdPersonHoldAudioCut = false;
-        bool recoverFirstPersonFade = false;
-        std::optional<HelmetEquip> commitVariationChoice;
-        double commitVariationNow = 0.0;
-
-        switch (plan.kind) {
-        case RedirectKind::LowerToStow:
-            if (firstPerson) {
-                targetNode = HelmetScenes::Remove1P;
-                targetFrame = std::clamp(74.0F - currentFrame, 25.0F, 92.0F);
-                blendIn = 0.24F;
-                speed = 1.15F;
-                armFirstPersonStowAudio = true;
-                recoverFirstPersonFade = true;
-            } else if (IsPickupNode(m_activeNodeId)) {
-                targetNode = HelmetScenes::AbortStow(beltClip);
-                targetFrame = 0.0F;
-                blendIn = 0.20F;
-                speed = progress < 0.35F ? 1.25F : 1.15F;
-            } else {
-                const float equipFrame = currentFrame - ContinuousEquipFrameOffset(m_activeNodeId).value_or(0.0F);
-                if (equipFrame <= 30.0F) {
-                    targetNode = HelmetScenes::AbortStow(beltClip);
-                    targetFrame = 0.0F;
-                    blendIn = 0.24F;
-                    speed = 1.15F;
-                } else {
-                    targetNode = HelmetScenes::Abort(beltClip);
-                    if (IsHellerNode(m_activeNodeId)) {
-                        const float u = std::clamp((equipFrame - 12.0F) / (73.0F - 12.0F), 0.0F, 1.0F);
-                        targetFrame = std::clamp(122.0F - u * (122.0F - 65.0F), 65.0F, 118.0F);
-                    } else {
-                        targetFrame = std::clamp(134.0F - equipFrame, 65.0F, 118.0F);
-                    }
-                    blendIn = 0.26F;
-                    speed = 1.20F;
-                }
-            }
-            break;
-
-        case RedirectKind::FastRemoveFromHead:
-            if (firstPerson) {
-                targetNode = HelmetScenes::Remove1P;
-                targetFrame = 0.0F;
-                blendIn = 0.20F;
-                speed = currentFrame < 105.0F ? 1.15F : 1.0F;
-            } else {
-                const float equipFrame = currentFrame - ContinuousEquipFrameOffset(m_activeNodeId).value_or(0.0F);
-                targetNode = HelmetScenes::Remove(plan.request.kind == RequestKind::Manual, beltClip);
-                const float handsUpCutoff = IsHellerNode(m_activeNodeId) ? 105.0F : 115.0F;
-                if (equipFrame < handsUpCutoff) {
-                    targetFrame = 42.0F;
-                    blendIn = 0.24F;
-                    speed = 1.10F;
-                    manualAudio = kFirstPersonRemoveSound;
-                    armThirdPersonHoldAudioCut = true;
-                } else {
-                    targetFrame = 0.0F;
-                    blendIn = 0.22F;
-                    speed = 1.05F;
-                }
-            }
-            break;
-
-        case RedirectKind::RaiseFromHand:
-            if (firstPerson) {
-                targetNode = HelmetScenes::Equip1P;
-                targetFrame = std::clamp(74.0F - currentFrame, 0.0F, 40.0F);
-                blendIn = 0.24F;
-                speed = plan.urgent ? 1.25F : 1.15F;
-                recoverFirstPersonFade = true;
-                if (targetFrame > 0.0F) {
-                    const float remSec = (53.0F - targetFrame) / (30.0F * speed);
-                    if (remSec >= 1.35F) manualAudio = kFirstPersonEquipSound;
-                    else if (remSec >= 0.80F) manualAudio = kHellerEquipSound;
-                    else manualAudio = kStowFoleyTuckedSound;
-                }
-            } else {
-                const double now = Util::NowSeconds();
-                if (IsLoweringNode(m_activeNodeId) && currentFrame < 110.0F) {
-                    const HelmetEquip choice = HelmetEquip::Lin;
-                    targetNode = HelmetScenes::Equip(choice, true, beltClip);
-                    targetFrame = std::clamp(134.0F - currentFrame, 12.0F, 56.0F);
-                    blendIn = 0.26F;
-                    speed = plan.urgent ? 1.25F : 1.15F;
-                    commitVariationChoice = choice;
-                    commitVariationNow = now;
-                    if (targetFrame > 15.0F) {
-                        manualAudio = targetFrame <= 42.0F ? kHellerEquipSound : kStowFoleyTuckedSound;
-                    }
-                } else {
-                    const HelmetEquip choice = m_variation.ChooseEquip(ActorFormID(), now);
-                    targetNode = HelmetScenes::Equip(choice, true, beltClip);
-                    targetFrame = 12.0F;
-                    blendIn = 0.24F;
-                    speed = plan.urgent ? 1.25F : 1.10F;
-                    commitVariationChoice = choice;
-                    commitVariationNow = now;
-                }
-            }
-            break;
-
-        case RedirectKind::QuickPickupFromHip:
-            if (firstPerson) {
-                targetNode = HelmetScenes::Equip1P;
-                targetFrame = 0.0F;
-                blendIn = 0.18F;
-                speed = plan.urgent ? 1.25F : 1.10F;
-            } else {
-                const double now = Util::NowSeconds();
-                const HelmetEquip choice = m_variation.ChooseEquip(ActorFormID(), now);
-                // If triggered in the single frame between stow.handoff (F16) and osf.prop.destroy (F17),
-                // the hand prop is still alive; re-entering held_to_head at F0 reuses it and hides the hip proxy.
-                const bool handPropAlive = FindSceneProp(ResolveActorRoot()) != nullptr;
-                targetNode = HelmetScenes::Equip(choice, handPropAlive, beltClip);
-                targetFrame = 0.0F;
-                blendIn = 0.18F;
-                speed = plan.urgent ? 1.25F : 1.20F;
-                commitVariationChoice = choice;
-                commitVariationNow = now;
-            }
-            break;
-        }
-
-        if (!targetNode) return false;
+        const auto motion = PlanRedirectMotion({
+            .kind = plan.kind,
+            .activeNode = m_activeNodeId,
+            .currentFrame = currentFrame,
+            .progress = progress,
+            .firstPerson = firstPerson,
+            .beltClip = UseBeltClipRoutes(),
+            .manualRequest = plan.request.kind == RequestKind::Manual,
+            .urgent = plan.urgent,
+            .handPropAlive = handPropAlive,
+            .chosenStyle = m_variation.ChooseEquip(ActorFormID(), now)
+        });
+        if (!motion.targetNode) return false;
 
         if (m_autoAdvanceSuppressed && engine->SetSceneAutoAdvance) {
             (void)engine->SetSceneAutoAdvance(handle, true);
@@ -1443,43 +1321,60 @@ namespace SuitProtocol
         }
 
         OSF::API::OSFTransitionOptions opts{};
-        opts.blendIn = blendIn;
-        opts.startTime = targetFrame / 30.0F;
-        if (!engine->ReplaceNode(handle, targetNode, nullptr, 0, &opts)) {
+        opts.blendIn = motion.blendInSec;
+        opts.startTime = motion.targetFrame / 30.0F;
+        if (!engine->ReplaceNode(handle, motion.targetNode, nullptr, 0, &opts)) {
             REX::WARN("[Runtime] redirect aborted: ReplaceNode({:#010x} -> '{}' @{:.1f}f) failed (opts.size={})",
-                handle, targetNode, targetFrame, opts.size);
+                handle, motion.targetNode, motion.targetFrame, opts.size);
             return false;
         }
 
-        m_pendingRedirectNode = targetNode;
+        m_pendingRedirectNode = motion.targetNode;
         EndTetherStrapTracking();
         const auto* fit = ResolveEquippedModelFit();
-        Grip::Select(actor, helmet, !IsSealed(plan.request.target), fit, ResolveBeltTetherReachDelta());
         const float massTempo = Grip::ResolveHelmetMassProfile(helmet, fit).tempoMultiplier;
-        const float scaledSpeed = Juice::ComposeMassScaledSpeed(speed, massTempo);
-        engine->SetSceneSpeed(handle, scaledSpeed);
-        if (commitVariationChoice) {
+        const float scaledSpeed = Juice::ComposeMassScaledSpeed(motion.speed, massTempo);
+        // Defer Grip::Select and SetSceneSpeed until kNodeTransition commits the replacement
+        // so the outgoing clip never twitches during OSF's ~2-frame async preparation window.
+        m_pendingRedirectCommit = {
+            .handle = handle,
+            .targetNode = motion.targetNode,
+            .removeGrip = !IsSealed(plan.request.target),
+            .applySpeed = true,
+            .scaledSpeed = scaledSpeed,
+            .active = true
+        };
+        if (motion.commitVariationChoice) {
+            m_activeEquipStyle = motion.committedStyle;
             try {
-                m_variation.CommitEquip(ActorFormID(), *commitVariationChoice, commitVariationNow);
+                m_variation.CommitEquip(ActorFormID(), motion.committedStyle, now);
             } catch (const std::bad_alloc&) {
                 REX::WARN("[Runtime] could not record equip variation for actor {:08X}", ActorFormID());
             }
         }
+        const char* manualAudio = nullptr;
+        switch (motion.audioCue) {
+        case RedirectAudioCue::FirstPersonEquip: manualAudio = kFirstPersonEquipSound; break;
+        case RedirectAudioCue::FirstPersonRemove: manualAudio = kFirstPersonRemoveSound; break;
+        case RedirectAudioCue::HellerEquip: manualAudio = kHellerEquipSound; break;
+        case RedirectAudioCue::None: break;
+        }
         if (firstPerson) {
             StopFirstPersonAudio();
-            m_firstPersonBeats.Reset(targetNode, targetFrame);
-            m_firstPersonRedirectAudio = armFirstPersonStowAudio;
-            if (recoverFirstPersonFade && m_firstPersonFadeMode == FirstPersonFadeMode::FadeOut) {
+            m_firstPersonBeats.Reset(motion.targetNode, motion.targetFrame);
+            m_firstPersonRedirectAudio = motion.armFirstPersonStowAudio;
+            if (motion.recoverFirstPersonFade && m_firstPersonFadeMode == FirstPersonFadeMode::FadeOut) {
                 BeginFirstPersonFade(true);
             }
             if (manualAudio) PlayFirstPersonAudio(manualAudio);
         } else {
             StopActorAudioChannel(true, actor);
-            m_thirdPersonRedirectAudio = armThirdPersonHoldAudioCut;
+            m_thirdPersonRedirectAudio = motion.armThirdPersonHoldAudioCut;
             if (manualAudio) PlayActorAudio(actor, manualAudio);
         }
-        REX::INFO("[Runtime] redirected scene {:#010x} ({} -> '{}' @{:.1f}f blend={:.2f}s speed={:.2f}x{})",
-            handle, m_activeNodeId, targetNode, targetFrame, blendIn, scaledSpeed, firstPerson ? " 1P" : "");
+        REX::INFO("[Runtime] redirected scene {:#010x} ({} @{:.1f}f -> '{}' @{:.1f}f blend={:.2f}s speed={:.2f}x gap~{:.0f}mm{})",
+            handle, m_activeNodeId, currentFrame, motion.targetNode, motion.targetFrame,
+            motion.blendInSec, scaledSpeed, motion.estimatedGapMm, firstPerson ? " 1P" : "");
         return true;
     }
 
@@ -1567,7 +1462,14 @@ namespace SuitProtocol
         m_pendingRedirectNode = plan->targetNode;
         EndTetherStrapTracking();
         CancelPickupBlend();
-        Grip::Select(actor, helmet, !IsSealed(activeRequest.target), ResolveEquippedModelFit(), ResolveBeltTetherReachDelta());
+        m_pendingRedirectCommit = {
+            .handle = handle,
+            .targetNode = plan->targetNode,
+            .removeGrip = !IsSealed(activeRequest.target),
+            .applySpeed = false,
+            .scaledSpeed = 1.0F,
+            .active = true
+        };
 
         if (toFirstPerson) {
             StopActorAudioChannel(false);
@@ -1825,6 +1727,7 @@ namespace SuitProtocol
         if (!m_actor && ownSceneHandle && m_sceneOwnership.Owns(ownSceneHandle)) {
             if (!m_pendingRedirectNode.empty() && !RedirectPending(ownSceneHandle)) {
                 m_pendingRedirectNode.clear();
+                m_pendingRedirectCommit = {};
             }
             const bool effectiveFirstPerson = !m_pendingRedirectNode.empty()
                 ? FirstPerson::IsFirstPersonNode(m_pendingRedirectNode)
