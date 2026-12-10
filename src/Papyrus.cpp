@@ -46,6 +46,26 @@ namespace SuitProtocol::Papyrus
             RuntimeService::Get().QueueReconcile();
         }
 
+        HelmetStateReport HelmetStateOf(const RE::Actor* actor)
+        {
+            return RuntimeService::Get().HelmetState(actor ? actor->formID : kPlayerFormID);
+        }
+
+        std::int32_t GetHelmetState(VM&, std::uint32_t, std::monostate, RE::Actor* actor)
+        {
+            return HelmetStateOf(actor).state;
+        }
+
+        std::int32_t GetHelmetLocation(VM&, std::uint32_t, std::monostate, RE::Actor* actor)
+        {
+            return HelmetStateOf(actor).location;
+        }
+
+        bool IsHelmetOn(VM&, std::uint32_t, std::monostate, RE::Actor* actor)
+        {
+            return HelmetStateOf(actor).state == HelmetStateReport::kOn;
+        }
+
         template <Action action>
         void Queue(VM&, std::uint32_t, std::monostate)
         {
@@ -101,6 +121,9 @@ namespace SuitProtocol::Papyrus
         vm->BindNativeMethod(kScript, "ToggleManual", &ToggleManual, false, false);
         vm->BindNativeMethod(kScript, "ToggleHelmetHold", &ToggleHelmetHold, false, false);
         vm->BindNativeMethod(kScript, "ForceReconciliation", &ForceReconciliation, false, false);
+        vm->BindNativeMethod(kScript, "GetHelmetState", &GetHelmetState, false, false);
+        vm->BindNativeMethod(kScript, "GetHelmetLocation", &GetHelmetLocation, false, false);
+        vm->BindNativeMethod(kScript, "IsHelmetOn", &IsHelmetOn, false, false);
         vm->BindNativeMethod(kScript, "DebugDumpHelmet", &Queue<Action::HelmetDiagnostics>, false, false);
         vm->BindNativeMethod(kScript, "DebugDumpProtocol", &Queue<Action::ProtocolDiagnostics>, false, false);
         vm->BindNativeMethod(kScript, "DebugDumpPerf", &Queue<Action::PerfDiagnostics>, false, false);

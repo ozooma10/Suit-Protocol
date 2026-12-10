@@ -414,6 +414,8 @@ namespace SuitProtocol
             }
             TickCompanion(nowSeconds, ui, loading, animationAvailable, status);
         }
+        // A load screen keeps the last report; a new world starts empty.
+        if (!loading) PublishHelmetStates(status);
 
         if constexpr (Build::kDevTelemetry) {
             if (!loading) {
@@ -461,6 +463,10 @@ namespace SuitProtocol
         RefreshEquipmentActors();
         m_followers.Reset();
         ResetFollowerWatch();
+        {
+            std::scoped_lock lock{ m_helmetStateLock };
+            m_helmetStates.clear();
+        }
         m_companionStagger.Reset();
         m_airlock.Reset();
         m_loadDoor.Reset();
@@ -1121,6 +1127,23 @@ namespace SuitProtocol
         const RE::BGSModelNode* playerModel = nullptr;
         m_runtime->FillTelemetrySnapshot(m_protocol->GetStatus(), snapshot, playerModel);
         Telemetry::PoseTelemetry::Get().PublishRuntimeState(snapshot, playerModel);
+    }
+
+    void RuntimeService::PublishHelmetStates(const Status& player)
+    {
+        m_helmetStateScratch.clear();
+        m_helmetStateScratch.emplace_back(kPlayerFormID, ReportHelmetState(player,
+            m_runtime->HasEquippedHelmet() && !m_runtime->HelmetPresentationExcluded()));
+        for (const auto& [id, session] : m_companions) m_helmetStateScratch.emplace_back(id, session->HelmetState());
+        std::scoped_lock lock{ m_helmetStateLock };
+        m_helmetStates.swap(m_helmetStateScratch);
+    }
+
+    HelmetStateReport RuntimeService::HelmetState(std::uint32_t actorID) const
+    {
+        std::scoped_lock lock{ m_helmetStateLock };
+        const auto it = std::ranges::find(m_helmetStates, actorID, [](const auto& entry) { return entry.first; });
+        return it == m_helmetStates.end() ? HelmetStateReport{} : it->second;
     }
 
     void RuntimeService::LogProtocolDiagnostics()

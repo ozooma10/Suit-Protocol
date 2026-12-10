@@ -5,6 +5,7 @@
 #include "Core/CompanionCleanup.h"
 #include "Core/CompanionStagger.h"
 #include "Core/FollowerDiscovery.h"
+#include "Core/HelmetStateReport.h"
 #include "Core/PlayerActivityTracker.h"
 #include "Core/Protocol.h"
 #include "Integration/StarfieldRuntime.h"
@@ -33,6 +34,11 @@ namespace SuitProtocol
         bool AwaitingRoster(double now, bool enabled, bool loading, FollowerState state)
         { return m_automatic && m_rosterRecovery.Awaiting(now, enabled, loading, state); }
         bool Automatic() const { return m_automatic; }
+        HelmetStateReport HelmetState() const
+        {
+            return ReportHelmetState(m_protocol.GetStatus(), !m_released && !m_unavailable &&
+                m_runtime.HasEquippedHelmet() && !m_runtime.HelmetPresentationExcluded());
+        }
         void DiscardRetiredWorld();
         std::uint32_t ActorFormID() const { return m_runtime.ActorFormID(); }
         RE::Actor* LoadedActor() const { return m_runtime.ActorLoaded() ? m_runtime.GetActor() : nullptr; }

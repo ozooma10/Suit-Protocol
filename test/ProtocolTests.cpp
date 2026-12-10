@@ -23,6 +23,7 @@
 #include "Core/HelmetScenes.h"
 #include "Core/HelmetPresentation.h"
 #include "Core/HelmetPolicyCadence.h"
+#include "Core/HelmetStateReport.h"
 #include "Core/PresentationState.h"
 #include "Core/FollowerDiscovery.h"
 #include "Core/CompanionStagger.h"
@@ -888,6 +889,29 @@ namespace
         CHECK(!protocol.GetStatus().holdingHelmet);
         CHECK(!protocol.GetStatus().helmetHoldReleasing);
         CHECK(runtime.stowedHelmetVisible);
+    }
+
+    TEST(TestHelmetStateReportFollowsTheHelmet)
+    {
+        const HelmetStateReport notHandled{};
+        CHECK(notHandled.state == -1 && notHandled.location == -1);
+        CHECK(ReportHelmetState(Status{}, true) == notHandled); // Still reconciling.
+
+        auto [runtime, protocol] = Rig{ TargetState::Unsealed };
+        CHECK(ReportHelmetState(protocol.GetStatus(), false) == notHandled);
+        CHECK((ReportHelmetState(protocol.GetStatus(), true) == HelmetStateReport{ 0, 2 }));
+
+        // Carried under the arm: still off, but in the hand.
+        CHECK(protocol.ToggleHelmetHold());
+        protocol.OnCue(100, "suitprotocol.stow.suspend");
+        protocol.OnCue(100, "suitprotocol.hold.enter");
+        CHECK((ReportHelmetState(protocol.GetStatus(), true) == HelmetStateReport{ 0, 1 }));
+
+        auto [sealedRuntime, sealed] = Rig{ TargetState::Sealed };
+        CHECK((ReportHelmetState(sealed.GetStatus(), true) == HelmetStateReport{ 2, 0 }));
+        sealed.Submit(RequestFor(TargetState::Unsealed, RequestKind::Manual));
+        sealed.Tick(Ctx(1.0));
+        CHECK(ReportHelmetState(sealed.GetStatus(), true).state == 3);
     }
 
     TEST(TestHelmetHoldFallbacksBeforeEnterAndOnFailedAdvance)

@@ -3,6 +3,7 @@
 #include "Core/AirlockCycle.h"
 #include "Core/AutoPolicy.h"
 #include "Core/FollowerDiscovery.h"
+#include "Core/HelmetStateReport.h"
 #include "Core/LiveSettings.h"
 #include "Core/LoadDoorSeal.h"
 #include "Core/PlayerActivityTracker.h"
@@ -68,6 +69,8 @@ namespace SuitProtocol
         { return token == m_followerWatchToken.load(std::memory_order_acquire); }
         void QueueFollowerWatch(std::int32_t token, bool ready, std::vector<std::uint32_t> actors)
         { if (token > 0 && IsFollowerWatchCurrent(token)) Enqueue(FollowerWatchReport{ token, ready, std::move(actors) }); }
+        // Last published state for the player or a handled follower. Safe from any thread.
+        HelmetStateReport HelmetState(std::uint32_t actorID) const;
 
         RE::BSEventNotifyControl ProcessEvent(const RE::TESLoadGameEvent&, RE::BSTEventSource<RE::TESLoadGameEvent>*) override;
         RE::BSEventNotifyControl ProcessEvent(const RE::TESEquipEvent& event, RE::BSTEventSource<RE::TESEquipEvent>*) override;
@@ -130,6 +133,7 @@ namespace SuitProtocol
         static void OnSceneEvent(const OSF::API::OSFSceneEvent* event, void* context);
         void LogProtocolDiagnostics();
         void PublishPlayerTelemetry();
+        void PublishHelmetStates(const Status& player);
 
         bool m_tickInstalled{};
         bool m_initialized{};
@@ -147,6 +151,10 @@ namespace SuitProtocol
         std::atomic_bool m_worldResetPending{};
         std::atomic_bool m_hasEquipmentActors{};
         std::atomic<std::shared_ptr<const std::vector<std::uint32_t>>> m_equipmentActors;
+        // Written once per frame, read by Papyrus. Never held across an engine call.
+        mutable std::mutex m_helmetStateLock;
+        std::vector<std::pair<std::uint32_t, HelmetStateReport>> m_helmetStates; // Protected by m_helmetStateLock.
+        std::vector<std::pair<std::uint32_t, HelmetStateReport>> m_helmetStateScratch; // Frame-drain side.
         std::vector<CommandEnvelope> m_drainScratch; // Frame-drain side scratch buffer; swapped with m_commands to avoid per-drain heap allocs.
 
         // Frame-drain side. Recursive: scene callbacks re-enter during scene start/stop.

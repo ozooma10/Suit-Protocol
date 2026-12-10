@@ -61,6 +61,11 @@ Helmet mod authors can ship their own hand grip and carry fit as a JSON file in 
 
 To change the hip placement yourself, copy `profiles.example.json` to `profiles.json` in `Data/SFSE/Plugins/SuitProtocol/` and restart the game.
 
+## Script API
+
+Other mods can read helmet state through `SuitProtocolNative`: `GetHelmetState`, `GetHelmetLocation` and
+`IsHelmetOn`, for the player or a follower. The values are listed in `Scripts/Source/SuitProtocolNative.psc`.
+
 ## Troubleshooting
 
 Logs are in `Documents/My Games/Starfield/SFSE/Logs`. These console commands
