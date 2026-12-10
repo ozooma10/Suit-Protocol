@@ -1,9 +1,9 @@
 # Release packaging
 
-Run `packaging/build-archive.ps1` from the repository root. It configures
-`build/revival`, builds the DLL, runs core tests, compiles Papyrus into a clean
-stage, and verifies an explicit ZIP allowlist and SHA-256. It does not deploy,
-tag, or publish.
+Run `packaging/build-archive.ps1` from the repository root. It builds the DLL in
+its own `build/release` configuration, runs the native tests, compiles Papyrus
+into a clean stage, zips an explicit file allowlist into `packaging/out`, and
+prints its SHA-256. It does not deploy, tag, or publish.
 
 The payload includes the native Settings schema, `suitprotocol.osf.json`, six
 third-person animations, two first-person animations (`helmet_1p_equip.af` and
@@ -14,10 +14,9 @@ entirely in memory through OSF Animation's native first-person scene runtime and
 performing zero runtime writes into `Data/meshes/`.
 Lin and Heller equip sounds play from Starfield's sound bank.
 The archive installs the [player guide](PLAYER_README.md) as
-`SFSE/Plugins/SuitProtocol/README.md` alongside the license and asset notices.
+`SFSE/Plugins/SuitProtocol/README.md` alongside the license.
 
-Options: `-IncludePdb`, `-Tag rc1`, `-SkipBuild`. Use SkipBuild only with output
-verified from current source. Override Papyrus discovery via `-PapyrusCompiler`,
+Options: `-IncludePdb`, `-Tag rc1`. Override Papyrus discovery via `-PapyrusCompiler`,
 `-PapyrusSourceDir`, or `STARFIELD_PAPYRUS_COMPILER` / `STARFIELD_PAPYRUS_SOURCE`.
 Package verification is separate from the live Constellation acceptance checks.
 

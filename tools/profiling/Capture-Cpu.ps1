@@ -47,7 +47,6 @@ try {
 Write-Host "Saved ETW trace -> $etlPath" -ForegroundColor Green
 
 $pdbDirs = @(
-    (Join-Path $repo 'build\windows\x64\releasedbg'),
     (Join-Path $repo 'build\revival\windows\x64\releasedbg'),
     (Join-Path $repo 'build\profile\windows\x64\releasedbg')
 ) | Where-Object { Test-Path -LiteralPath $_ }

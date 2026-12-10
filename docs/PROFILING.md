@@ -14,7 +14,7 @@ All live deep-profiler instrumentation uses `SP_PROFILE_*` macros (`src/Profilin
 
 - Every macro compiles to nothing (or the plain C++ expression/lock it wraps).
 - `src/Profiling/*.cpp` (`Profiler.cpp`, `AllocationHooks.cpp`, `ProfilerHost.cpp`) are excluded from the build.
-- Every `--profiling=y` DLL embeds the `SuitProtocolProfilingBuild` safety marker. Both `xmake build suit-protocol-deploy` and `packaging/build-archive.ps1` refuse to deploy or package any DLL containing it.
+- `xmake build suit-protocol-deploy` refuses a `--profiling=y` configuration, and `packaging/build-archive.ps1` always builds with `--profiling=n` in its own `build/release` configuration.
 - `suit-protocol-profiler-test` compiles `test/ProfilerNoopTest.cpp` with `SUIT_PROTOCOL_PROFILING=0` to verify zero side effects and normal RAII locking in production builds.
 
 ## 1. Offline Audit Bench (Microbenchmarks + Allocations + Baseline Diffs)
@@ -49,11 +49,11 @@ xmake run suit-protocol-bench --helmet-asset C:/Temp/HelmetData build/groundcrew
   clothes/spacesuit_groundcrew/spacesuit_groundcrew_helmet_m.nif
 ```
 
-Artifacts are written under `build/profiles/<timestamp>-<label>/`:
+Artifacts are written under `build/profiles/<timestamp>/`:
 - `bench.json` / `bench.csv`: raw per-workload measurements (schema 2)
-- `audit-summary.json`: normalized audit summary, category rollups, automated efficiency findings, and baseline diff
 - `audit-dashboard.html`: standalone interactive dashboard (searchable, sortable, category/tier/alloc filters, 60 Hz frame-budget bars)
-- `profiler-overhead.log`: `suit-protocol-profiler-test --overhead-bench` measurements
+
+`xmake run suit-protocol-profiler-test --overhead-bench` measures the profiler's own cost.
 
 ## 2. Live In-Game Multi-Threaded Profiling Override
 
@@ -65,7 +65,7 @@ With Starfield closed:
 pwsh -NoProfile -File tools/profiling/Build-ProfilingOverride.ps1
 ```
 
-This configures `--profiling=y` into isolated `build/profile`, deploys only `meta.ini`, `Suit Protocol.dll`, and `Suit Protocol.pdb` to `<XSE_SF_MODS_PATH>\Suit Protocol Profiling`, verifies the normal `Suit Protocol` mod's DLL is untouched, and restores normal `--profiling=n` xmake config.
+This builds `--profiling=y` in its own `build/profile` configuration and deploys only `Suit Protocol.dll` and `Suit Protocol.pdb` to `<XSE_SF_MODS_PATH>\Suit Protocol Profiling`. The normal mod and the development configuration are not touched.
 
 In MO2, enable **Suit Protocol Profiling** at a higher priority (lower in the left pane) than **Suit Protocol**, then launch Starfield. Disable it when done profiling.
 
@@ -99,13 +99,13 @@ Pass `-AutoDump on` to automatically dump and reset on player scene end and worl
 
 ```powershell
 # Analyze newest live dump in console + generate interactive HTML dashboard
-pwsh -NoProfile -File tools/profiling/Show-ProfileStats.ps1 -Html build/profiles/live.html -OpenHtml
+pwsh -NoProfile -File tools/profiling/Show-ProfileStats.ps1 --html build/profiles/live.html
 
 # Compare two live captures (before vs after optimization)
-pwsh -NoProfile -File tools/profiling/Show-ProfileStats.ps1 -Path after.stats.json -Compare before.stats.json -SortBy self
+pwsh -NoProfile -File tools/profiling/Show-ProfileStats.ps1 -Path after.stats.json --compare before.stats.json --sort self
 
 # Find hot-path heap allocations in live gameplay
-pwsh -NoProfile -File tools/profiling/Show-ProfileStats.ps1 -OnlyAllocating -SortBy allocs
+pwsh -NoProfile -File tools/profiling/Show-ProfileStats.ps1 --only-allocating --sort allocs
 ```
 
 Open any `.trace.json` file in `https://ui.perfetto.dev` (or `chrome://tracing`) to inspect exact cross-thread timelines across **Game Main**, OSF animation worker threads, and **SuitProtocol FitWorker**, complete with `Frames` track (`modUs`, `mainUs`, `workerUs`) and per-event allocation args.

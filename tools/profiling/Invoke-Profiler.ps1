@@ -20,7 +20,6 @@ param(
     [switch]$Reset,
     [switch]$Focus,
     [switch]$Show,
-    [string]$Html,
     [switch]$PassThru,
     [ValidateRange(1, 600)][int]$TimeoutSec = 60,
     [string]$Directory = (Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'My Games\Starfield\SFSE\SuitProtocol\profiles')
@@ -123,8 +122,6 @@ if ($status.lastDump) {
     if ($status.lastDump.trace) { Write-Host "  trace: $($status.lastDump.trace)  (open in https://ui.perfetto.dev)" }
 }
 if ($Show -and $Command -eq 'dump' -and $status.lastDump.stats) {
-    $showParams = @{ Path = $status.lastDump.stats }
-    if ($Html) { $showParams.Html = $Html }
-    & (Join-Path $PSScriptRoot 'Show-ProfileStats.ps1') @showParams
+    & (Join-Path $PSScriptRoot 'Show-ProfileStats.ps1') -Path $status.lastDump.stats
 }
 if ($PassThru) { $status }
