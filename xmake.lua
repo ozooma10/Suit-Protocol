@@ -32,6 +32,12 @@ option("dev_telemetry")
     set_description("Enable F10/F11 rendered bone & helmet mesh CSV telemetry capture (disable for release packaging)")
 option_end()
 
+option("profiling")
+    set_default(false)
+    set_showmenu(true)
+    set_description("Build development-only multi-threaded profiler override (never ship or deploy to normal mod)")
+option_end()
+
 target("Suit Protocol")
     add_rules("commonlibsf.plugin", {
         name = "Suit Protocol",
@@ -42,7 +48,7 @@ target("Suit Protocol")
     -- effect of building whenever ambient XSE paths exist.
     set_values("commonlib.plugin.install", false)
 
-    add_options("dev_telemetry")
+    add_options("dev_telemetry", "profiling")
     add_packages("nlohmann_json")
     add_files("src/**.cpp")
     add_headerfiles("src/**.h")
@@ -54,6 +60,12 @@ target("Suit Protocol")
     else
         add_defines("SUIT_PROTOCOL_DEV_TELEMETRY=0")
     end
+    if has_config("profiling") then
+        add_defines("SUIT_PROTOCOL_PROFILING=1")
+    else
+        add_defines("SUIT_PROTOCOL_PROFILING=0")
+        remove_files("src/Profiling/**.cpp")
+    end
 
 
 target("suit-protocol-deploy")
@@ -61,6 +73,9 @@ target("suit-protocol-deploy")
     set_default(false)
     add_deps("Suit Protocol")
     on_build(function(target)
+        if has_config("profiling") then
+            raise("Refusing to deploy a profiling build to the normal mod. Use tools/profiling/Build-ProfilingOverride.ps1 instead.")
+        end
         -- File mutations require the build callback sandbox, not project scope.
         local function copy(source, destination)
             os.mkdir(path.directory(destination))
@@ -142,8 +157,21 @@ target("suit-protocol-bench")
     set_kind("binary")
     set_default(false)
     set_rundir(os.projectdir())
+    set_languages("c++23")
     add_packages("nlohmann_json")
-    add_files("src/Core/*.cpp", "test/PerformanceBench.cpp")
+    add_files("src/Core/*.cpp", "src/Util/FrameProfiler.cpp", "test/PerformanceBench.cpp")
+    add_includedirs("src")
+    add_defines("NOMINMAX", "WIN32_LEAN_AND_MEAN")
+
+target("suit-protocol-profiler-test")
+    set_kind("binary")
+    set_default(false)
+    set_rundir(os.projectdir())
+    set_languages("c++23")
+    add_packages("nlohmann_json")
+    add_files("src/Profiling/Profiler.cpp", "src/Profiling/AllocationHooks.cpp", { defines = { "SUIT_PROTOCOL_PROFILING=1" } })
+    add_files("test/ProfilerTests.cpp", { defines = { "SUIT_PROTOCOL_PROFILING=1" } })
+    add_files("test/ProfilerNoopTest.cpp", { defines = { "SUIT_PROTOCOL_PROFILING=0" } })
     add_includedirs("src")
     add_defines("NOMINMAX", "WIN32_LEAN_AND_MEAN")
 

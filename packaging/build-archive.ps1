@@ -52,8 +52,8 @@ if (-not $SkipBuild) {
         $env:XSE_SF_GAME_PATH = ''
         Push-Location $repo
         try {
-            Step "Configuring $DllFlavor (clean release, dev_telemetry=n)"
-            xmake f -m $DllFlavor --dev_telemetry=n -o build/revival -P . -y
+            Step "Configuring $DllFlavor (clean release, dev_telemetry=n, profiling=n)"
+            xmake f -m $DllFlavor --dev_telemetry=n --profiling=n -o build/revival -P . -y
             if ($LASTEXITCODE -ne 0) { Die 'xmake configure failed.' }
             Step 'Building Suit Protocol'
             xmake -P . -y
@@ -88,6 +88,10 @@ if (-not $SkipBuild) {
 $dll = Join-Path $repo "build\revival\windows\x64\$DllFlavor\Suit Protocol.dll"
 $pdb = [IO.Path]::ChangeExtension($dll, '.pdb')
 if (-not (Test-Path -LiteralPath $dll -PathType Leaf)) { Die "DLL not found: $dll" }
+$dllAscii = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($dll))
+if ($dllAscii.Contains('SuitProtocolProfilingBuild')) {
+    Die "Refusing to package a profiling build: $dll contains SuitProtocolProfilingBuild."
+}
 
 $expectedFileVersion = "$Version.0"
 $actualFileVersion = (Get-Item -LiteralPath $dll).VersionInfo.FileVersion
