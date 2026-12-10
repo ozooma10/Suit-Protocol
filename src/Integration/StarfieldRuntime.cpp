@@ -1,5 +1,6 @@
 #include "Integration/StarfieldRuntime.h"
 #include "Integration/StarfieldRuntimeDetail.h"
+#include "Core/GripMotion.h"
 #include "Integration/HelmetGripRuntime.h"
 #include "Integration/PluginPaths.h"
 #include "Core/HelmetScenes.h"
@@ -66,12 +67,19 @@ namespace SuitProtocol
 
         bool IsPickupNode(std::string_view node) noexcept
         {
-            return node == HelmetScenes::Seal ||
-                node == HelmetScenes::SealHeller ||
-                node == HelmetScenes::Hold ||
-                node == HelmetScenes::SealTucked ||
-                node == HelmetScenes::SealHellerTucked ||
+            return node == HelmetScenes::Hold ||
                 node == HelmetScenes::HoldTucked;
+        }
+
+        // Frame offset mapping a continuous single-clip stowed_to_head timeline back onto
+        // its source held_to_head (Lin/Heller) frame space (matching build_continuous_equip.py).
+        std::optional<float> ContinuousEquipFrameOffset(std::string_view node) noexcept
+        {
+            if (node == HelmetScenes::Seal) return static_cast<float>(Grip::kContinuousLinFrameOffset);
+            if (node == HelmetScenes::SealHeller) return static_cast<float>(Grip::kContinuousHellerFrameOffset);
+            if (node == HelmetScenes::SealTucked) return static_cast<float>(Grip::kContinuousTuckedLinFrameOffset);
+            if (node == HelmetScenes::SealHellerTucked) return static_cast<float>(Grip::kContinuousTuckedHellerFrameOffset);
+            return std::nullopt;
         }
 
         bool IsHellerNode(std::string_view node) noexcept
@@ -1033,21 +1041,24 @@ namespace SuitProtocol
                 targetFrame = 0.0F;
                 blendIn = 0.20F;
                 speed = progress < 0.35F ? 1.25F : 1.15F;
-            } else if (currentFrame <= 30.0F) {
-                targetNode = HelmetScenes::AbortStow(beltClip);
-                targetFrame = 0.0F;
-                blendIn = 0.26F;
-                speed = 1.15F;
             } else {
-                targetNode = HelmetScenes::Abort(beltClip);
-                if (IsHellerNode(m_activeNodeId)) {
-                    const float u = std::clamp((currentFrame - 12.0F) / (73.0F - 12.0F), 0.0F, 1.0F);
-                    targetFrame = std::clamp(122.0F - u * (122.0F - 65.0F), 65.0F, 118.0F);
+                const float equipFrame = currentFrame - ContinuousEquipFrameOffset(m_activeNodeId).value_or(0.0F);
+                if (equipFrame <= 30.0F) {
+                    targetNode = HelmetScenes::AbortStow(beltClip);
+                    targetFrame = 0.0F;
+                    blendIn = 0.24F;
+                    speed = 1.15F;
                 } else {
-                    targetFrame = std::clamp(134.0F - currentFrame, 65.0F, 118.0F);
+                    targetNode = HelmetScenes::Abort(beltClip);
+                    if (IsHellerNode(m_activeNodeId)) {
+                        const float u = std::clamp((equipFrame - 12.0F) / (73.0F - 12.0F), 0.0F, 1.0F);
+                        targetFrame = std::clamp(122.0F - u * (122.0F - 65.0F), 65.0F, 118.0F);
+                    } else {
+                        targetFrame = std::clamp(134.0F - equipFrame, 65.0F, 118.0F);
+                    }
+                    blendIn = 0.26F;
+                    speed = 1.20F;
                 }
-                blendIn = 0.26F;
-                speed = 1.20F;
             }
             break;
 
@@ -1058,9 +1069,10 @@ namespace SuitProtocol
                 blendIn = 0.20F;
                 speed = currentFrame < 105.0F ? 1.15F : 1.0F;
             } else {
+                const float equipFrame = currentFrame - ContinuousEquipFrameOffset(m_activeNodeId).value_or(0.0F);
                 targetNode = HelmetScenes::Remove(plan.request.kind == RequestKind::Manual, beltClip);
                 const float handsUpCutoff = IsHellerNode(m_activeNodeId) ? 105.0F : 115.0F;
-                if (currentFrame < handsUpCutoff) {
+                if (equipFrame < handsUpCutoff) {
                     targetFrame = 42.0F;
                     blendIn = 0.24F;
                     speed = 1.10F;

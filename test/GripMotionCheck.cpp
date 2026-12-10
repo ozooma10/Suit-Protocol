@@ -194,6 +194,36 @@ namespace
             }
             matrices = {};
             motion.ApplyEquip(family, 6.f, slots.data(), kEquipBones);
+            // Verify entryBlend ramp used by continuous single-clip stowed_to_head playback:
+            // entryBlend=0 must leave slots untouched, 0.5 must stay orthonormal and interpolate smoothly.
+            std::array<std::array<float, 16>, kEquipBones> base{};
+            for (size_t j = 0; j < kEquipBones; ++j) base[j] = IdentityAt(0.01F * float(j), -0.02F, 0.03F);
+            auto zero = base;
+            std::array<float*, kEquipBones> zeroSlots{};
+            for (size_t j = 0; j < kEquipBones; ++j) zeroSlots[j] = zero[j].data();
+            const float sampleSec = family == EquipClip::Lin ? 45.0F / 30.0F : 35.0F / 30.0F;
+            motion.ApplyEquip(family, sampleSec, zeroSlots.data(), kEquipBones, 0.0F);
+            if (zero != base) throw std::runtime_error("ApplyEquip with entryBlend=0 mutated slots");
+            auto half = base;
+            std::array<float*, kEquipBones> halfSlots{};
+            for (size_t j = 0; j < kEquipBones; ++j) halfSlots[j] = half[j].data();
+            motion.ApplyEquip(family, sampleSec, halfSlots.data(), kEquipBones, 0.5F);
+            for (size_t j = 0; j < kEquipBones; ++j) {
+                const auto& m = half[j];
+                const double norm = double(m[0]) * m[0] + double(m[1]) * m[1] + double(m[2]) * m[2];
+                if (!std::isfinite(norm) || std::abs(norm - 1.0) > 1.e-4 ||
+                    !std::isfinite(m[12]) || !std::isfinite(m[13]) || !std::isfinite(m[14]))
+                    throw std::runtime_error("ApplyEquip entryBlend=0.5 produced invalid matrix");
+            }
+            auto full = base;
+            std::array<float*, kEquipBones> fullSlots{};
+            for (size_t j = 0; j < kEquipBones; ++j) fullSlots[j] = full[j].data();
+            motion.ApplyEquip(family, sampleSec, fullSlots.data(), kEquipBones, 1.0F);
+            for (int k = 12; k < 15; ++k) {
+                const double expected = 0.5 * double(base[kShellBone][k]) + 0.5 * double(full[kShellBone][k]);
+                if (std::abs(double(half[kShellBone][k]) - expected) > 1.e-4)
+                    throw std::runtime_error("ApplyEquip entryBlend=0.5 carrier translation mismatch");
+            }
             if (matrices != decltype(matrices){}) throw std::runtime_error("equip fit exceeded clip window");
         }
     }

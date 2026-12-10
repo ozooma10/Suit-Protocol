@@ -7,7 +7,7 @@ IDs retain `suitprotocol.route.helmet.` solely for stable scene lookup.
 
 | Scene suffix | Stage sequence |
 |---|---|
-| stowed_to_head | stow_to_held -> held_to_head |
+| stowed_to_head | stowed_to_head (single continuous clip; no waist stop) |
 | head_to_stowed | head_to_held -> hold (one 90-frame loop) -> held_to_stow |
 | held_to_head | held_to_head |
 | head_to_held | head_to_held -> hold (one 90-frame loop) -> held_to_stow |
@@ -37,6 +37,9 @@ input/camera and use in-place playback at 1.0x speed.
 | stow_to_held F0 | `suitprotocol.audio.unstow` (player-only) starts pickup foley; soft grab tick at F11, carabiner unclip peak at F21 |
 | stow_to_held F11 | Attach hand prop, stow.suspend hides hip clone while carabiner tracks helmet pull |
 | stow_to_held F21 | tether.unclip detaches strap in motion and launches empty carabiner spring-back |
+| stowed_to_head F0 | `suitprotocol.audio.unstow` (player-only); F11 grab/suspend, F21 tether.unclip, F32 seal audio, F42 C1 splice into Lin F25 (+17), F79 hair fade-out, F88 show_head/commit, F90 prop destroy, F91 settled |
+| stowed_to_head_heller F0 | Same F0/F11/F21 carabiner pickup, F42 C1 splice into Heller F33 (+9), F47 Heller seal audio, F73 hair fade-out, F82 show_head/commit, F84 prop destroy, F85 settled |
+| stowed_to_head_tucked / _heller_tucked | F0 `suitprotocol.audio.unstow_tucked`, F15 tucked hip grab/suspend, F37 C1 splice into Lin F25 (+12, seat F83) or Heller F33 (+4, seat F77) |
 | held_to_head F0-12 | Hold Lin's first pose while OSF blends from the live pickup/held pose |
 | held_to_head F15 | Start Lin's actor-positioned helmet-equip event |
 | held_to_head F71 | Reveal worn helmet and commit sealed; recording contact peak lands here |

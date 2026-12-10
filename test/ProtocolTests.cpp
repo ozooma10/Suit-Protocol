@@ -1228,6 +1228,8 @@ namespace
                 } else {
                     const bool upperBody = file.ends_with("helmet_head_to_held.af") || file.ends_with("helmet_held_to_head.af") ||
                         file.ends_with("helmet_held_to_head_heller.af") ||
+                        file.ends_with("helmet_stowed_to_head.af") || file.ends_with("helmet_stowed_to_head_heller.af") ||
+                        file.ends_with("helmet_stowed_to_head_tucked.af") || file.ends_with("helmet_stowed_to_head_heller_tucked.af") ||
                         file.ends_with("helmet_held_to_stow.af") || file.ends_with("helmet_stow_to_held.af");
                     CHECK(clip.at("mask") == (upperBody ? "upperBody" : "rightArm"));
                 }
@@ -1261,19 +1263,29 @@ namespace
             "OSF/SuitProtocol/Animations/helmet_stow_to_held_tucked.af";
         constexpr auto kHeldToHeadClip =
             "OSF/SuitProtocol/Animations/helmet_held_to_head.af";
+        constexpr auto kStowedToHeadClip =
+            "OSF/SuitProtocol/Animations/helmet_stowed_to_head.af";
+        constexpr auto kStowedToHeadHellerClip =
+            "OSF/SuitProtocol/Animations/helmet_stowed_to_head_heller.af";
+        constexpr auto kStowedToHeadTuckedClip =
+            "OSF/SuitProtocol/Animations/helmet_stowed_to_head_tucked.af";
+        constexpr auto kStowedToHeadHellerTuckedClip =
+            "OSF/SuitProtocol/Animations/helmet_stowed_to_head_heller_tucked.af";
         constexpr auto kHeldLoopClip =
             "OSF/SuitProtocol/Animations/helmet_hold.af";
 
         const std::pair<const char*, std::vector<const char*>> layouts[]{
-            { HelmetScenes::Seal, { kStowToHeldClip, kHeldToHeadClip } },
+            { HelmetScenes::Seal, { kStowedToHeadClip } },
             { HelmetScenes::SealFromHold, { kHeldToHeadClip } },
+            { HelmetScenes::SealHeller, { kStowedToHeadHellerClip } },
             { HelmetScenes::Unseal, { kHeadToHeldClip, kHeldLoopClip, kHeldToStowClip } },
             { HelmetScenes::UnsealHold, { kHeadToHeldClip, kHeldLoopClip, kHeldToStowClip } },
             { HelmetScenes::AbortToStowed, { kHeadToHeldClip, kHeldToStowClip } },
             { HelmetScenes::UnsealConstellation, { kHeadToHeldClip, kHeldLoopClip, kHeldToStowClip } },
             { HelmetScenes::UnsealHoldConstellation, { kHeadToHeldClip, kHeldLoopClip, kHeldToStowClip } },
             { HelmetScenes::Hold, { kStowToHeldClip, kHeldLoopClip, kHeldToStowClip } },
-            { HelmetScenes::SealTucked, { kStowToHeldTuckedClip, kHeldToHeadClip } },
+            { HelmetScenes::SealTucked, { kStowedToHeadTuckedClip } },
+            { HelmetScenes::SealHellerTucked, { kStowedToHeadHellerTuckedClip } },
             { HelmetScenes::UnsealTucked, { kHeadToHeldClip, kHeldLoopClip, kHeldToStowTuckedClip } },
             { HelmetScenes::UnsealHoldTucked, { kHeadToHeldClip, kHeldLoopClip, kHeldToStowTuckedClip } },
             { HelmetScenes::AbortToStowedTucked, { kHeadToHeldClip, kHeldToStowTuckedClip } },
@@ -1287,14 +1299,21 @@ namespace
 
         const auto& seal = FindScene(
             "suitprotocol.route.helmet.stowed_to_head");
-        CHECK(CountActions(seal["stages"][0], "osf.prop.destroy") == 0);
+        CHECK(seal["stages"].size() == 1);
+        CHECK(CountActions(seal["stages"][0], "osf.prop.destroy") == 1);
         CHECK(seal["stages"][0]["action"][0]["atFrame"] == 11);
+        CHECK(seal["stages"][0]["action"][1]["type"] == "osf.prop.destroy");
+        CHECK(seal["stages"][0]["action"][1]["atFrame"] == 90);
+        CHECK(HasCue(seal["stages"][0], "suitprotocol.audio.unstow", 0));
         CHECK(HasCue(seal["stages"][0], "suitprotocol.helmet.apply_appearance", 11));
         CHECK(HasCue(seal["stages"][0], "suitprotocol.stow.suspend", 11));
         CHECK(HasCue(seal["stages"][0], "suitprotocol.tether.unclip", 21));
-        CHECK(seal["stages"][1]["action"][0]["atFrame"] == 0);
+        CHECK(HasCue(seal["stages"][0], "suitprotocol.audio.seal", 32));
+        CHECK(HasCue(seal["stages"][0], "suitprotocol.hair.fade_out", 79));
+        CHECK(HasCue(seal["stages"][0], "suitprotocol.helmet.show_head", 88));
+        CHECK(HasCue(seal["stages"][0], "suitprotocol.transition.commit", 88));
+        CHECK(HasCue(seal["stages"][0], "suitprotocol.seat.settled", 91));
         CHECK(!HasCue(seal["stages"][0], "suitprotocol.hold.enter", 0));
-        CHECK(HasCue(seal["stages"][1], "suitprotocol.seat.settled", 74));
 
         const auto& heldToHead = FindScene(
             "suitprotocol.route.helmet.held_to_head");
@@ -1304,9 +1323,13 @@ namespace
         CHECK(heldToHead["stages"][0]["action"][1]["atFrame"] == 73);
 
         const auto& sealHeller = FindScene(HelmetScenes::SealHeller);
+        CHECK(sealHeller["stages"].size() == 1);
+        CHECK(HasCue(sealHeller["stages"][0], "suitprotocol.audio.unstow", 0));
         CHECK(HasCue(sealHeller["stages"][0], "suitprotocol.stow.suspend", 11));
         CHECK(HasCue(sealHeller["stages"][0], "suitprotocol.tether.unclip", 21));
-        CHECK(HasCue(sealHeller["stages"][1], "suitprotocol.seat.settled", 76));
+        CHECK(HasCue(sealHeller["stages"][0], "suitprotocol.audio.seal", 47));
+        CHECK(HasCue(sealHeller["stages"][0], "suitprotocol.helmet.show_head", 82));
+        CHECK(HasCue(sealHeller["stages"][0], "suitprotocol.seat.settled", 85));
         const auto& heldToHeadHeller = FindScene(HelmetScenes::SealFromHoldHeller);
         CHECK(HasCue(heldToHeadHeller["stages"][0], "suitprotocol.seat.settled", 76));
 
@@ -1367,12 +1390,24 @@ namespace
         CHECK(HasCue(hold["stages"][2], "suitprotocol.stow.handoff", 18));
 
         const auto& sealTucked = FindScene(HelmetScenes::SealTucked);
-        CHECK(sealTucked["stages"][0]["clips"][0]["mask"] == "rightArm");
+        CHECK(sealTucked["stages"].size() == 1);
+        CHECK(sealTucked["stages"][0]["clips"][0]["mask"] == "upperBody");
         CHECK(sealTucked["stages"][0]["action"][0]["atFrame"] == 15);
+        CHECK(sealTucked["stages"][0]["action"][1]["type"] == "osf.prop.destroy");
+        CHECK(sealTucked["stages"][0]["action"][1]["atFrame"] == 85);
         CHECK(HasCue(sealTucked["stages"][0], "suitprotocol.stow.suspend", 15));
         CHECK(!HasCue(sealTucked["stages"][0], "suitprotocol.tether.unclip", 21));
         CHECK(HasCue(sealTucked["stages"][0], "suitprotocol.audio.unstow_tucked", 0));
-        CHECK(!sealTucked["stages"][0].contains("sound"));
+        CHECK(HasCue(sealTucked["stages"][0], "suitprotocol.audio.seal", 27));
+        CHECK(HasCue(sealTucked["stages"][0], "suitprotocol.helmet.show_head", 83));
+        CHECK(HasCue(sealTucked["stages"][0], "suitprotocol.seat.settled", 86));
+        const auto& sealHellerTucked = FindScene(HelmetScenes::SealHellerTucked);
+        CHECK(sealHellerTucked["stages"].size() == 1);
+        CHECK(sealHellerTucked["stages"][0]["clips"][0]["mask"] == "upperBody");
+        CHECK(HasCue(sealHellerTucked["stages"][0], "suitprotocol.audio.unstow_tucked", 0));
+        CHECK(HasCue(sealHellerTucked["stages"][0], "suitprotocol.audio.seal", 42));
+        CHECK(HasCue(sealHellerTucked["stages"][0], "suitprotocol.helmet.show_head", 77));
+        CHECK(HasCue(sealHellerTucked["stages"][0], "suitprotocol.seat.settled", 80));
         const auto& unsealTucked = FindScene(HelmetScenes::UnsealTucked);
         CHECK(unsealTucked["stages"][2]["clips"][0]["mask"] == "rightArm");
         CHECK(HasCue(unsealTucked["stages"][2], "suitprotocol.stow.handoff", 16));
@@ -1519,7 +1554,17 @@ namespace
                         if (cue.at("atFrame") != frame) continue;
                         const auto id = cue.at("id").get<std::string>();
                         if (id == (removing ? "suitprotocol.helmet.hide_head" : "suitprotocol.helmet.show_head")) {
-                            CHECK(frame == (removing ? 63 : sceneId.find(".heller") != std::string::npos ? 73 : 71));
+                            int expected = 63;
+                            if (!removing) {
+                                const bool heller = sceneId.find(".heller") != std::string::npos;
+                                int offset = 0;
+                                if (sceneId == HelmetScenes::Seal) offset = Grip::kContinuousLinFrameOffset;
+                                else if (sceneId == HelmetScenes::SealHeller) offset = Grip::kContinuousHellerFrameOffset;
+                                else if (sceneId == HelmetScenes::SealTucked) offset = Grip::kContinuousTuckedLinFrameOffset;
+                                else if (sceneId == HelmetScenes::SealHellerTucked) offset = Grip::kContinuousTuckedHellerFrameOffset;
+                                expected = (heller ? 73 : 71) + offset;
+                            }
+                            CHECK(frame == expected);
                             ++headSwaps;
                         }
                         if (id == (removing ? "suitprotocol.helmet.hide_head" : "suitprotocol.helmet.show_head")) {
@@ -1833,6 +1878,7 @@ namespace
                 const auto clipFile = clip.at("file").get<std::string>();
                 const char* expectedHandlingCue = nullptr;
                 const char* expectedHandlingWav = nullptr;
+                bool continuousEquip = false;
                 if (clipFile == "OSF/SuitProtocol/Animations/helmet_stow_to_held.af") {
                     expectedHandlingCue = "suitprotocol.audio.unstow";
                     expectedHandlingWav = "Sound/OSF/SuitProtocol/helmet_unstow_foley.wav";
@@ -1845,9 +1891,19 @@ namespace
                 } else if (clipFile == "OSF/SuitProtocol/Animations/helmet_held_to_stow_tucked.af") {
                     expectedHandlingCue = "suitprotocol.audio.stow_tucked";
                     expectedHandlingWav = "Sound/OSF/SuitProtocol/helmet_stow_foley_tucked.wav";
+                } else if (clipFile == "OSF/SuitProtocol/Animations/helmet_stowed_to_head.af" ||
+                           clipFile == "OSF/SuitProtocol/Animations/helmet_stowed_to_head_heller.af") {
+                    expectedHandlingCue = "suitprotocol.audio.unstow";
+                    expectedHandlingWav = "Sound/OSF/SuitProtocol/helmet_unstow_foley.wav";
+                    continuousEquip = true;
+                } else if (clipFile == "OSF/SuitProtocol/Animations/helmet_stowed_to_head_tucked.af" ||
+                           clipFile == "OSF/SuitProtocol/Animations/helmet_stowed_to_head_heller_tucked.af") {
+                    expectedHandlingCue = "suitprotocol.audio.unstow_tucked";
+                    expectedHandlingWav = "Sound/OSF/SuitProtocol/helmet_unstow_foley_tucked.wav";
+                    continuousEquip = true;
                 }
                 if (expectedHandlingCue) {
-                    CHECK(sounds.empty());
+                    if (!continuousEquip) CHECK(sounds.empty());
                     CHECK(HasCue(stage, expectedHandlingCue, 0));
                     CHECK(std::filesystem::is_regular_file(root / "dist" / expectedHandlingWav));
                 }
@@ -1869,11 +1925,25 @@ namespace
                     CHECK(sound.at("emitter") == "role");
                     if (!seal) CHECK(std::filesystem::is_regular_file(root / "dist" / spec));
                     if (seal) {
-                        CHECK(clipFile == (lin ?
-                            "OSF/SuitProtocol/Animations/helmet_held_to_head.af" :
-                            "OSF/SuitProtocol/Animations/helmet_held_to_head_heller.af"));
+                        const bool validLinClip =
+                            clipFile == "OSF/SuitProtocol/Animations/helmet_held_to_head.af" ||
+                            clipFile == "OSF/SuitProtocol/Animations/helmet_stowed_to_head.af" ||
+                            clipFile == "OSF/SuitProtocol/Animations/helmet_stowed_to_head_tucked.af";
+                        const bool validHellerClip =
+                            clipFile == "OSF/SuitProtocol/Animations/helmet_held_to_head_heller.af" ||
+                            clipFile == "OSF/SuitProtocol/Animations/helmet_stowed_to_head_heller.af" ||
+                            clipFile == "OSF/SuitProtocol/Animations/helmet_stowed_to_head_heller_tucked.af";
+                        CHECK(lin ? validLinClip : validHellerClip);
                         // Seated handoff minus the recording's measured contact peak.
-                        CHECK(sound.at("atFrame") == (lin ? 71 - 56 : 73 - 35));
+                        std::int32_t seatFrame = -1;
+                        for (const auto& cue : cues) {
+                            if (cue.at("id") == "suitprotocol.helmet.show_head") {
+                                seatFrame = cue.at("atFrame").get<std::int32_t>();
+                                break;
+                            }
+                        }
+                        CHECK(seatFrame > 0);
+                        CHECK(sound.at("atFrame") == seatFrame - (lin ? 56 : 35));
                     } else {
                         CHECK(clipFile == "OSF/SuitProtocol/Animations/helmet_head_to_held.af");
                         CHECK(sound.at("atFrame") == 0);

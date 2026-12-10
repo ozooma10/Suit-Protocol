@@ -513,6 +513,30 @@ namespace SuitProtocol::Grip
                 }
             });
         }
+        template <EquipClip Clip, bool BeltClip, int OutSpliceFrame, int FrameOffset>
+        void SampleStowedToHead(unsigned actor, float seconds, float* const* slots, unsigned count) noexcept
+        {
+            if (seconds < 0.0F || !std::isfinite(seconds) || !slots || count != kEquipBones) return;
+            const float frame = seconds * static_cast<float>(kLibraryFps);
+            // Belt-clip prefix (F00..F31): apply bulky-suit belt reach shift across grab (F11) through
+            // unclip (F21), fading cleanly to zero by F31 (well before the OutSpliceFrame=42 join).
+            const float reachW = BeltClip
+                ? (frame <= 11.0F ? SmoothWeight(frame / 11.0F)
+                : (frame <= 21.0F ? 1.0F : 1.0F - SmoothWeight((frame - 21.0F) / 10.0F)))
+                : 0.0F;
+            const bool inTail = frame >= static_cast<float>(OutSpliceFrame);
+            if (reachW <= 0.0F && !inTail) return;
+            WithBoundActor(actor, [&](const ActorBinding& b) {
+                if (reachW > 0.0F && b.hasTetherReachDelta) {
+                    (void)ApplyTetherReachShift(slots + 3, 3, b.tetherReachDelta, reachW);
+                }
+                if (inTail && b.motion) {
+                    const float srcSeconds = (frame - static_cast<float>(FrameOffset)) / static_cast<float>(kLibraryFps);
+                    const float entryBlend = SmoothWeight((frame - static_cast<float>(OutSpliceFrame)) / 6.0F);
+                    b.motion->ApplyEquip(Clip, srcSeconds, slots, count, entryBlend);
+                }
+            });
+        }
         template <bool Equip> void SampleFirstPerson(unsigned actor, float seconds, float* const* slots, unsigned count) noexcept
         {
             WithBoundActor(actor, [&](const ActorBinding& b) {
@@ -833,7 +857,24 @@ namespace SuitProtocol::Grip
                     fn("OSF/SuitProtocol/Animations/helmet_held_to_head.af", pointers.data(), kEquipBones, SampleEquip<EquipClip::Lin>);
                 const bool heller =
                     fn("OSF/SuitProtocol/Animations/helmet_held_to_head_heller.af", pointers.data(), kEquipBones, SampleEquip<EquipClip::Heller>);
-                REX::INFO("[HelmetGrip] equip playback Lin={} Heller={}", lin, heller);
+                const bool contLin = fn(
+                    "OSF/SuitProtocol/Animations/helmet_stowed_to_head.af",
+                    pointers.data(), kEquipBones,
+                    SampleStowedToHead<EquipClip::Lin, true, kContinuousLinOutSplice, kContinuousLinFrameOffset>);
+                const bool contHeller = fn(
+                    "OSF/SuitProtocol/Animations/helmet_stowed_to_head_heller.af",
+                    pointers.data(), kEquipBones,
+                    SampleStowedToHead<EquipClip::Heller, true, kContinuousHellerOutSplice, kContinuousHellerFrameOffset>);
+                const bool contTuckedLin = fn(
+                    "OSF/SuitProtocol/Animations/helmet_stowed_to_head_tucked.af",
+                    pointers.data(), kEquipBones,
+                    SampleStowedToHead<EquipClip::Lin, false, kContinuousTuckedLinOutSplice, kContinuousTuckedLinFrameOffset>);
+                const bool contTuckedHeller = fn(
+                    "OSF/SuitProtocol/Animations/helmet_stowed_to_head_heller_tucked.af",
+                    pointers.data(), kEquipBones,
+                    SampleStowedToHead<EquipClip::Heller, false, kContinuousTuckedHellerOutSplice, kContinuousTuckedHellerFrameOffset>);
+                REX::INFO("[HelmetGrip] equip playback Lin={} Heller={} Continuous=({},{}) Tucked=({},{})",
+                    lin, heller, contLin, contHeller, contTuckedLin, contTuckedHeller);
             }
             if (g_ready) {
                 const char* shellOnly[]{ "R_AnimObject1" };

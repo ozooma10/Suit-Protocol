@@ -836,11 +836,15 @@ namespace SuitProtocol::Grip
                 for (size_t k = 0; k < 3; ++k) m[12 + k] = float((1 - t) * frames[i][n].position[k] + t * frames[j][n].position[k]);
         }
     }
-    void Motion::ApplyEquip(EquipClip clip, float seconds, float* const* slots, unsigned count) const noexcept
+    void Motion::ApplyEquip(EquipClip clip, float seconds, float* const* slots, unsigned count, float entryBlend) const noexcept
     {
         const auto& poses = equip[static_cast<size_t>(clip)];
         const double f = double(seconds) * kLibraryFps;
-        if (poses.empty() || !std::isfinite(f) || f < 0 || f > poses.size() - 1 || !slots || count != kEquipBones) return;
+        if (poses.empty() || !std::isfinite(f) || f < 0 || f > poses.size() - 1 || !slots || count != kEquipBones ||
+            !std::isfinite(entryBlend) || entryBlend <= 1.e-6F)
+            return;
+        const double blend = std::clamp(static_cast<double>(entryBlend), 0.0, 1.0);
+        const bool full = blend >= 1.0 - 1.e-6;
         const auto i = static_cast<size_t>(f);
         const auto &a = poses[i], &b = poses[std::min(i + 1, poses.size() - 1)];
         const double t = f - i;
@@ -848,14 +852,35 @@ namespace SuitProtocol::Grip
             if (!a.active[side] && !b.active[side]) continue;
             const auto first = side * 3;
             if (!slots[first] || !slots[first + 1] || !slots[first + 2] || (side && !slots[kShellBone])) continue;
-            for (size_t j = first; j < first + 3; ++j) WriteRotation(slots[j], a.arms[j], b.arms[j], t);
+            for (size_t j = first; j < first + 3; ++j) {
+                if (full) {
+                    WriteRotation(slots[j], a.arms[j], b.arms[j], t);
+                } else {
+                    const Q target = MixRotation(RawQ(a.arms[j]), RawQ(b.arms[j]), t);
+                    Q base{};
+                    if (ReadRotation(slots[j], base)) WriteQ(slots[j], MixRotation(base, target, blend));
+                    else WriteQ(slots[j], target);
+                }
+            }
             if (side) {
-                WriteRotation(slots[kShellBone], a.carrier.rotation, b.carrier.rotation, t);
-                for (size_t k = 0; k < 3; ++k)
-                    slots[kShellBone][12 + k] = float((1 - t) * a.carrier.position[k] + t * b.carrier.position[k]);
+                if (full) {
+                    WriteRotation(slots[kShellBone], a.carrier.rotation, b.carrier.rotation, t);
+                    for (size_t k = 0; k < 3; ++k)
+                        slots[kShellBone][12 + k] = float((1 - t) * a.carrier.position[k] + t * b.carrier.position[k]);
+                } else {
+                    const Q targetQ = MixRotation(RawQ(a.carrier.rotation), RawQ(b.carrier.rotation), t);
+                    Q baseQ{};
+                    if (ReadRotation(slots[kShellBone], baseQ)) WriteQ(slots[kShellBone], MixRotation(baseQ, targetQ, blend));
+                    else WriteQ(slots[kShellBone], targetQ);
+                    for (size_t k = 0; k < 3; ++k) {
+                        const double targetP = (1 - t) * a.carrier.position[k] + t * b.carrier.position[k];
+                        const double baseP = slots[kShellBone][12 + k];
+                        slots[kShellBone][12 + k] = float(std::isfinite(baseP) ? (1.0 - blend) * baseP + blend * targetP : targetP);
+                    }
+                }
             }
         }
-        const double fw = (1 - t) * a.fingerWeight + t * b.fingerWeight;
+        const double fw = ((1 - t) * a.fingerWeight + t * b.fingerWeight) * blend;
         if (fw > 1.e-6) {
             for (size_t n = kArmBones; n < kShellBone; ++n) {
                 if (!slots[n]) continue;

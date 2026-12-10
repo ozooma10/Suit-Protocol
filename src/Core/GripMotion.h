@@ -36,6 +36,16 @@ namespace SuitProtocol::Grip
     inline constexpr int kFirstPersonEquipSrcOffset = 24;
     inline constexpr int kFirstPersonEquipFrames = 147;
     inline constexpr int kFirstPersonRemoveFrames = 123;
+    // Continuous single-clip stowed_to_head splice coordinates matching authoring/build_continuous_equip.py:
+    // for frames >= OutSplice, the clip tail equals the source held_to_head clip at (frame - FrameOffset).
+    inline constexpr int kContinuousLinOutSplice = 42;
+    inline constexpr int kContinuousLinFrameOffset = 17;
+    inline constexpr int kContinuousHellerOutSplice = 42;
+    inline constexpr int kContinuousHellerFrameOffset = 9;
+    inline constexpr int kContinuousTuckedLinOutSplice = 37;
+    inline constexpr int kContinuousTuckedLinFrameOffset = 12;
+    inline constexpr int kContinuousTuckedHellerOutSplice = 37;
+    inline constexpr int kContinuousTuckedHellerFrameOffset = 4;
 
     struct Adjustment
     {
@@ -75,7 +85,7 @@ namespace SuitProtocol::Grip
         std::vector<std::array<std::array<double, 4>, kArmBones>> equipFirstPersonDeltas;
         std::vector<std::uint8_t> equipFirstPersonActive;
         void Apply(float seconds, float* const* slots, unsigned count) const noexcept;
-        void ApplyEquip(EquipClip clip, float seconds, float* const* slots, unsigned count) const noexcept;
+        void ApplyEquip(EquipClip clip, float seconds, float* const* slots, unsigned count, float entryBlend = 1.0F) const noexcept;
         void ApplyFirstPerson(float seconds, bool equip, float* const* slots, unsigned count) const noexcept;
     };
     class CompiledLibrary

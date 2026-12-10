@@ -41,7 +41,7 @@
         {
           "clips": [
             {
-              "file": "OSF/SuitProtocol/Animations/helmet_stow_to_held.af",
+              "file": "OSF/SuitProtocol/Animations/helmet_stowed_to_head.af",
               "mask": "upperBody"
             }
           ]
@@ -51,6 +51,11 @@
         {
           "atFrame": 11,
           "type": "osf.prop.attach",
+          "prop": "helmet"
+        },
+        {
+          "atFrame": 90,
+          "type": "osf.prop.destroy",
           "prop": "helmet"
         }
       ],
@@ -70,72 +75,31 @@
         {
           "atFrame": 21,
           "id": "suitprotocol.tether.unclip"
-        }
-      ],
-      "edges": [
-        {
-          "to": "suitprotocol.route.helmet.stowed_to_head/segment-2",
-          "when": "end"
-        }
-      ]
-    },
-    {
-      "id": "suitprotocol.route.helmet.stowed_to_head/segment-2",
-      "name": "Suit Protocol - Stowed to Head",
-      "tags": [
-        "seal"
-      ],
-      "stages": [
-        {
-          "clips": [
-            {
-              "file": "OSF/SuitProtocol/Animations/helmet_held_to_head.af",
-              "mask": "upperBody"
-            }
-          ]
-        }
-      ],
-      "action": [
-        {
-          "atFrame": 0,
-          "type": "osf.prop.attach",
-          "prop": "helmet"
         },
         {
-          "atFrame": 73,
-          "type": "osf.prop.destroy",
-          "prop": "helmet"
-        }
-      ],
-      "cue": [
-        {
-          "atFrame": 0,
-          "id": "suitprotocol.helmet.apply_appearance"
-        },
-        {
-          "atFrame": 15,
+          "atFrame": 32,
           "id": "suitprotocol.audio.seal"
         },
         {
-          "atFrame": 62,
+          "atFrame": 79,
           "id": "suitprotocol.hair.fade_out"
         },
         {
-          "atFrame": 71,
+          "atFrame": 88,
           "id": "suitprotocol.helmet.show_head"
         },
         {
-          "atFrame": 71,
+          "atFrame": 88,
           "id": "suitprotocol.transition.commit"
         },
         {
-          "atFrame": 74,
+          "atFrame": 91,
           "id": "suitprotocol.seat.settled"
         }
       ],
       "sound": [
         {
-          "atFrame": 15,
+          "atFrame": 32,
           "spec": "event:QSTMQ10108LinPutOnHelmetOneshot",
           "role": "player",
           "emitter": "role"
@@ -772,7 +736,7 @@
         {
           "clips": [
             {
-              "file": "OSF/SuitProtocol/Animations/helmet_stow_to_held.af",
+              "file": "OSF/SuitProtocol/Animations/helmet_stowed_to_head_heller.af",
               "mask": "upperBody"
             }
           ]
@@ -782,6 +746,11 @@
         {
           "atFrame": 11,
           "type": "osf.prop.attach",
+          "prop": "helmet"
+        },
+        {
+          "atFrame": 84,
+          "type": "osf.prop.destroy",
           "prop": "helmet"
         }
       ],
@@ -801,72 +770,31 @@
         {
           "atFrame": 21,
           "id": "suitprotocol.tether.unclip"
-        }
-      ],
-      "edges": [
-        {
-          "to": "suitprotocol.route.helmet.stowed_to_head.heller/segment-2",
-          "when": "end"
-        }
-      ]
-    },
-    {
-      "id": "suitprotocol.route.helmet.stowed_to_head.heller/segment-2",
-      "name": "Suit Protocol - Stowed to Head - Heller",
-      "tags": [
-        "seal"
-      ],
-      "stages": [
-        {
-          "clips": [
-            {
-              "file": "OSF/SuitProtocol/Animations/helmet_held_to_head_heller.af",
-              "mask": "upperBody"
-            }
-          ]
-        }
-      ],
-      "action": [
-        {
-          "atFrame": 0,
-          "type": "osf.prop.attach",
-          "prop": "helmet"
         },
         {
-          "atFrame": 75,
-          "type": "osf.prop.destroy",
-          "prop": "helmet"
-        }
-      ],
-      "cue": [
-        {
-          "atFrame": 0,
-          "id": "suitprotocol.helmet.apply_appearance"
-        },
-        {
-          "atFrame": 38,
+          "atFrame": 47,
           "id": "suitprotocol.audio.seal"
         },
         {
-          "atFrame": 64,
+          "atFrame": 73,
           "id": "suitprotocol.hair.fade_out"
         },
         {
-          "atFrame": 73,
+          "atFrame": 82,
           "id": "suitprotocol.helmet.show_head"
         },
         {
-          "atFrame": 73,
+          "atFrame": 82,
           "id": "suitprotocol.transition.commit"
         },
         {
-          "atFrame": 76,
+          "atFrame": 85,
           "id": "suitprotocol.seat.settled"
         }
       ],
       "sound": [
         {
-          "atFrame": 38,
+          "atFrame": 47,
           "spec": "event:QSTMQ10106HellerPutOnHelmetOneshot",
           "role": "player",
           "emitter": "role"
@@ -1262,8 +1190,8 @@
         {
           "clips": [
             {
-              "file": "OSF/SuitProtocol/Animations/helmet_stow_to_held_tucked.af",
-              "mask": "rightArm"
+              "file": "OSF/SuitProtocol/Animations/helmet_stowed_to_head_tucked.af",
+              "mask": "upperBody"
             }
           ]
         }
@@ -1272,6 +1200,11 @@
         {
           "atFrame": 15,
           "type": "osf.prop.attach",
+          "prop": "helmet"
+        },
+        {
+          "atFrame": 85,
+          "type": "osf.prop.destroy",
           "prop": "helmet"
         }
       ],
@@ -1287,72 +1220,31 @@
         {
           "atFrame": 15,
           "id": "suitprotocol.stow.suspend"
-        }
-      ],
-      "edges": [
-        {
-          "to": "suitprotocol.route.helmet.stowed_to_head.tucked/segment-2",
-          "when": "end"
-        }
-      ]
-    },
-    {
-      "id": "suitprotocol.route.helmet.stowed_to_head.tucked/segment-2",
-      "name": "Suit Protocol - Stowed to Head - Tucked",
-      "tags": [
-        "seal"
-      ],
-      "stages": [
-        {
-          "clips": [
-            {
-              "file": "OSF/SuitProtocol/Animations/helmet_held_to_head.af",
-              "mask": "upperBody"
-            }
-          ]
-        }
-      ],
-      "action": [
-        {
-          "atFrame": 0,
-          "type": "osf.prop.attach",
-          "prop": "helmet"
         },
         {
-          "atFrame": 73,
-          "type": "osf.prop.destroy",
-          "prop": "helmet"
-        }
-      ],
-      "cue": [
-        {
-          "atFrame": 0,
-          "id": "suitprotocol.helmet.apply_appearance"
-        },
-        {
-          "atFrame": 15,
+          "atFrame": 27,
           "id": "suitprotocol.audio.seal"
         },
         {
-          "atFrame": 62,
+          "atFrame": 74,
           "id": "suitprotocol.hair.fade_out"
         },
         {
-          "atFrame": 71,
+          "atFrame": 83,
           "id": "suitprotocol.helmet.show_head"
         },
         {
-          "atFrame": 71,
+          "atFrame": 83,
           "id": "suitprotocol.transition.commit"
         },
         {
-          "atFrame": 74,
+          "atFrame": 86,
           "id": "suitprotocol.seat.settled"
         }
       ],
       "sound": [
         {
-          "atFrame": 15,
+          "atFrame": 27,
           "spec": "event:QSTMQ10108LinPutOnHelmetOneshot",
           "role": "player",
           "emitter": "role"
@@ -1916,8 +1808,8 @@
         {
           "clips": [
             {
-              "file": "OSF/SuitProtocol/Animations/helmet_stow_to_held_tucked.af",
-              "mask": "rightArm"
+              "file": "OSF/SuitProtocol/Animations/helmet_stowed_to_head_heller_tucked.af",
+              "mask": "upperBody"
             }
           ]
         }
@@ -1926,6 +1818,11 @@
         {
           "atFrame": 15,
           "type": "osf.prop.attach",
+          "prop": "helmet"
+        },
+        {
+          "atFrame": 79,
+          "type": "osf.prop.destroy",
           "prop": "helmet"
         }
       ],
@@ -1941,72 +1838,31 @@
         {
           "atFrame": 15,
           "id": "suitprotocol.stow.suspend"
-        }
-      ],
-      "edges": [
-        {
-          "to": "suitprotocol.route.helmet.stowed_to_head.heller.tucked/segment-2",
-          "when": "end"
-        }
-      ]
-    },
-    {
-      "id": "suitprotocol.route.helmet.stowed_to_head.heller.tucked/segment-2",
-      "name": "Suit Protocol - Stowed to Head - Heller - Tucked",
-      "tags": [
-        "seal"
-      ],
-      "stages": [
-        {
-          "clips": [
-            {
-              "file": "OSF/SuitProtocol/Animations/helmet_held_to_head_heller.af",
-              "mask": "upperBody"
-            }
-          ]
-        }
-      ],
-      "action": [
-        {
-          "atFrame": 0,
-          "type": "osf.prop.attach",
-          "prop": "helmet"
         },
         {
-          "atFrame": 75,
-          "type": "osf.prop.destroy",
-          "prop": "helmet"
-        }
-      ],
-      "cue": [
-        {
-          "atFrame": 0,
-          "id": "suitprotocol.helmet.apply_appearance"
-        },
-        {
-          "atFrame": 38,
+          "atFrame": 42,
           "id": "suitprotocol.audio.seal"
         },
         {
-          "atFrame": 64,
+          "atFrame": 68,
           "id": "suitprotocol.hair.fade_out"
         },
         {
-          "atFrame": 73,
+          "atFrame": 77,
           "id": "suitprotocol.helmet.show_head"
         },
         {
-          "atFrame": 73,
+          "atFrame": 77,
           "id": "suitprotocol.transition.commit"
         },
         {
-          "atFrame": 76,
+          "atFrame": 80,
           "id": "suitprotocol.seat.settled"
         }
       ],
       "sound": [
         {
-          "atFrame": 38,
+          "atFrame": 42,
           "spec": "event:QSTMQ10106HellerPutOnHelmetOneshot",
           "role": "player",
           "emitter": "role"
