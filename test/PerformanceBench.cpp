@@ -359,8 +359,6 @@ namespace
             speed = s;
             return true;
         }
-        bool SetSceneAutoAdvance(std::int32_t handle, bool) override { return handle == activeScene; }
-        bool AdvanceUnsealHold(std::int32_t handle) override { return handle == activeScene; }
         void SetStowedHelmetVisible(bool visible) override { stowedVisible = visible; }
         void BeginStowedHelmetHandoff() override { handoffCount++; }
         void Notify(std::string_view) override {}
@@ -414,7 +412,7 @@ namespace
             BenchRuntime rt;
             Protocol proto{ rt };
             proto.Reconcile(TargetState::Sealed);
-            const Context steadyCtx{ .playerStable = true, .animationAvailable = true, .dtSeconds = 1.0 / 60.0 };
+            const Context steadyCtx{ .playerStable = true, .animationAvailable = true };
             bench.Measure("protocol_steady_tick", "policy", "per_frame_main",
                 "Protocol::Tick steady idle frame", 4096, [&](unsigned) {
                     proto.Tick(steadyCtx);
@@ -426,10 +424,9 @@ namespace
             BenchRuntime rt;
             Protocol proto{ rt };
             proto.Reconcile(TargetState::Sealed);
-            const Context ctx{ .playerStable = true, .animationAvailable = true, .dtSeconds = 1.0 / 60.0,
-                .carryDwell = { .active = true, .breathable = true, .moveSpeedMps = 1.1F } };
+            const Context ctx{ .playerStable = true, .animationAvailable = true };
             bench.Measure("protocol_full_cycle", "policy", "per_event",
-                "Protocol full unseal -> cues -> dwell -> stow -> seal cycle", 256, [&](unsigned) {
+                "Protocol full unseal -> cues -> stow -> seal cycle", 256, [&](unsigned) {
                     proto.Submit(Request{ .target = TargetState::Unsealed, .kind = RequestKind::Automatic });
                     proto.Tick(ctx);
                     const auto h1 = proto.GetStatus().sceneHandle;
@@ -450,7 +447,7 @@ namespace
             BenchRuntime rt;
             Protocol proto{ rt };
             proto.Reconcile(TargetState::Sealed);
-            const Context ctx{ .playerStable = true, .animationAvailable = true, .dtSeconds = 1.0 / 60.0 };
+            const Context ctx{ .playerStable = true, .animationAvailable = true };
             bench.Measure("protocol_redirect_countermand", "policy", "per_event",
                 "Protocol in-flight manual reversal / RedirectTransition", 512, [&](unsigned) {
                     proto.Submit(Request{ .target = TargetState::Unsealed, .kind = RequestKind::Manual });
@@ -470,7 +467,7 @@ namespace
             BenchRuntime rt;
             Protocol proto{ rt };
             proto.Reconcile(TargetState::Sealed);
-            const Context ctx{ .playerStable = true, .animationAvailable = true, .dtSeconds = 1.0 / 60.0 };
+            const Context ctx{ .playerStable = true, .animationAvailable = true };
             bench.Measure("protocol_perspective_handoff", "policy", "per_event",
                 "Protocol mid-motion 3P<->1P TrySwitchPerspective", 512, [&](unsigned i) {
                     proto.Submit(Request{ .target = TargetState::Unsealed, .kind = RequestKind::Manual });
@@ -489,7 +486,7 @@ namespace
             BenchRuntime rt;
             Protocol proto{ rt };
             proto.Reconcile(TargetState::Unsealed);
-            const Context ctx{ .playerStable = true, .animationAvailable = true, .dtSeconds = 1.0 / 60.0 };
+            const Context ctx{ .playerStable = true, .animationAvailable = true };
             bench.Measure("protocol_helmet_hold_cycle", "policy", "per_event",
                 "Protocol ToggleHelmetHold enter -> hold -> release", 512, [&](unsigned) {
                     const bool entered = proto.ToggleHelmetHold();
@@ -515,11 +512,11 @@ namespace
         {
             PlayerActivityTracker tracker;
             bench.Measure("activity_tracker_update", "policy", "per_frame_main",
-                "PlayerActivityTracker::UpdateAutomatic + tempo window", 8192, [&](unsigned i) {
+                "PlayerActivityTracker::UpdateAutomatic + hold window", 8192, [&](unsigned i) {
                     const double t = i / 60.0;
                     const bool combat = (i % 240) < 30;
                     const bool started = tracker.UpdateAutomatic(true, combat, true, t, kPostCombatCalmSeconds);
-                    return int(started) + int(tracker.AutomaticUnsealHeld(t)) + int(tracker.InPostCombatTempoWindow(t));
+                    return int(started) + int(tracker.AutomaticUnsealHeld(t));
                 });
         }
 
@@ -595,53 +592,6 @@ namespace
                 airlock.Update(chamber, true, true, i + 0.25);
                 return airlock.Companions().size();
             });
-
-        bench.Measure("pacing_transition_tempo", "policy", "per_event",
-            "ComputeTransitionTempo + ClassifyAutoUrgency", 8192, [&](unsigned i) {
-                const auto urg = ClassifyAutoUrgency((i & 1U) ? TargetState::Sealed : TargetState::Unsealed,
-                    (i & 2U) != 0U, (i & 4U) != 0U, (i & 8U) != 0U, (i & 16U) != 0U);
-                return ComputeTransitionTempo({ .urgency = urg, .actorFormID = 0x5986 + (i & 7U),
-                    .transitionSequence = i, .isCompanion = (i & 1U) != 0U });
-            });
-
-        {
-            SmartCarryDwell dwell;
-            bench.Measure("pacing_carry_dwell", "policy", "per_frame_main",
-                "SmartCarryDwell::Update context-aware carry timer", 4096, [&](unsigned i) {
-                    if ((i & 63U) == 0U) dwell.Begin();
-                    const CarryDwellContext c{ .active = true, .breathable = true, .scannerOpen = (i % 19) == 0,
-                        .moveSpeedMps = 0.5F + float(i % 20) * 0.15F, .approachingNpc = (i % 7) == 0,
-                        .nearestNpcDistanceM = 3.2F };
-                    return int(dwell.Update(1.0 / 60.0, c));
-                });
-        }
-
-        bench.Measure("pacing_npc_cone", "policy", "per_frame_main",
-            "IsNpcAheadInApproachCone forward cone filter", 8192, [&](unsigned i) {
-                const float h = float(i & 63U) * 0.1F;
-                return int(IsNpcAheadInApproachCone({ 10.0F, 20.0F, 1.5F }, h,
-                    { 10.0F - 3.0F * std::sin(h), 20.0F + 3.0F * std::cos(h), 1.6F }));
-            });
-
-        bench.Measure("pacing_social_glance_compute", "policy", "per_event",
-            "ComputeSocialGlance companion relative bearing", 8192, [&](unsigned i) {
-                const float h = float(i & 63U) * 0.08F;
-                const auto g = ComputeSocialGlance({ 0.0F, 0.0F, 0.0F }, h, { 2.5F, 3.0F, 0.2F });
-                return g.yawRightRad + g.pitchUpRad;
-            });
-
-        {
-            auto neck = SuitProtocol::Grip::Test::IdentityAt(0.0F, 0.0F, 0.1F);
-            auto head = SuitProtocol::Grip::Test::IdentityAt(0.0F, 0.0F, 0.09F);
-            const auto glance = ComputeSocialGlance({ 0.0F, 0.0F, 0.0F }, 0.0F, { 1.8F, 3.0F, 0.15F });
-            bench.Measure("pacing_social_glance_apply", "policy", "per_frame_worker",
-                "ApplySocialGlance 4x4 additive neck+head compose", 4096, [&](unsigned i) {
-                    neck = SuitProtocol::Grip::Test::IdentityAt(0.0F, 0.0F, 0.1F);
-                    head = SuitProtocol::Grip::Test::IdentityAt(0.0F, 0.0F, 0.09F);
-                    const bool applied = ApplySocialGlance(neck.data(), head.data(), 0.05F + float(i % 20) * 0.012F, glance);
-                    return (applied ? 1.0 : 0.0) + head[0] + neck[5];
-                });
-        }
 
         {
             HeadlampPolicy headlamp;
@@ -1056,10 +1006,9 @@ namespace
             auto upper = upperBase;
             std::array<float*, kUpperBones> uSlots{};
             for (std::size_t j = 0; j < kUpperBones; ++j) uSlots[j] = upper[j].data();
-            const auto glance = ComputeSocialGlance({ 0.0F, 0.0F, 0.0F }, 0.0F, { 1.5F, 3.0F, 0.1F });
 
             bench.Measure("worker_frame_sample_grip", "pose", "per_frame_worker",
-                "Full SampleGrip worker callback (Motion+Waist+Chin+Glance+Balance+Handoff)", 256, [&](unsigned i) {
+                "Full SampleGrip worker callback (Motion+Waist+Chin+Balance+Handoff)", 256, [&](unsigned i) {
                     upper = upperBase;
                     const float frame = 64.0F + float(i % 22);
                     const float sec = frame / 30.0F;
@@ -1067,7 +1016,6 @@ namespace
                     ApplyWaistHoldCarrierPose(uSlots[kShellBone], waistPose, 0.5F);
                     const auto ct = Juice::EvaluateBulkyChinTuck(frame, 64.0F, 88.0F, 3.5F);
                     Juice::ApplyHeadNeckAdditive(uSlots[kOutputBones + 1], uSlots[kOutputBones + 3], ct);
-                    (void)ApplySocialGlance(uSlots[kOutputBones + 1], uSlots[kOutputBones + 3], sec * 0.1F, glance);
                     const auto bal = Juice::EvaluateUpperBodyMassBalance(0.8F, 0.6F, 0.5F, massProf, false);
                     Juice::ApplySpineClavicleBalance(uSlots[kOutputBones + 0], uSlots[kOutputBones + 4],
                         bal.spineLeanLeftDeg, bal.spineLeanBackDeg, bal.clavicleDroopDeg);

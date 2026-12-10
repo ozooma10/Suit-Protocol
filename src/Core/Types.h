@@ -59,14 +59,6 @@ namespace SuitProtocol
         Count
     };
 
-    enum class TransitionUrgency : std::uint8_t
-    {
-        Manual,
-        CalmArrival,
-        PostCombatCalm,
-        ExposureUrgent
-    };
-
     enum class InterruptReason : std::uint8_t
     {
         Movement,
@@ -163,18 +155,6 @@ namespace SuitProtocol
         // Swap without playing a scene.
         bool instant{};
         bool fromHelmetHold{};
-        TransitionUrgency urgency{ TransitionUrgency::Manual };
-        bool socialGlance{};
-    };
-
-    struct CarryDwellContext
-    {
-        bool active{};
-        bool breathable{ true };
-        bool scannerOpen{};
-        float moveSpeedMps{};
-        bool approachingNpc{};
-        float nearestNpcDistanceM{ -1.0F };
     };
 
     struct RedirectPlan
@@ -191,14 +171,10 @@ namespace SuitProtocol
         bool animationAvailable{ true };
         bool dialogue{};
         bool photoMode{};
-        double dtSeconds{};
-        CarryDwellContext carryDwell{};
     };
 
     // Automatic mode waits this long after combat ends before taking off the helmet.
     inline constexpr double kPostCombatCalmSeconds = 4.0;
-    // Window after combat exit during which automatic unseal uses the deliberate post-combat tempo.
-    inline constexpr double kPostCombatTempoWindowSeconds = 16.0;
 
     struct Status
     {

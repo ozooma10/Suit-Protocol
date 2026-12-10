@@ -37,16 +37,10 @@ namespace SuitProtocol
         bool InCombat() const noexcept { return m_inCombat; }
         double HoldUntil() const noexcept { return m_holdUntil; }
         bool AutomaticUnsealHeld(double nowSeconds) const noexcept { return m_inCombat || nowSeconds < m_holdUntil; }
-        bool InPostCombatTempoWindow(double nowSeconds, double windowSeconds = kPostCombatTempoWindowSeconds) const noexcept
-        {
-            return !m_inCombat && m_lastCombatExitAt >= 0.0 && nowSeconds >= m_lastCombatExitAt &&
-                (nowSeconds - m_lastCombatExitAt) <= windowSeconds;
-        }
 
     private:
         bool m_inCombat{};
         bool m_holdArmed{};
         double m_holdUntil{ -1.0 };
-        double m_lastCombatExitAt{ -1.0 };
     };
 }

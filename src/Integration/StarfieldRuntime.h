@@ -42,7 +42,6 @@ namespace SuitProtocol
         bool menuPaused{};
         bool photoModeOpen{};
         bool dialogueOpen{};
-        bool scannerOpen{};
     };
 
     FrameUIState SampleFrameUI() noexcept;
@@ -90,9 +89,6 @@ namespace SuitProtocol
         void StopTransitionAudio() override;
         float SceneSpeed(std::int32_t handle) const override;
         bool SetSceneSpeed(std::int32_t handle, float speed) override;
-        bool SetSceneAutoAdvance(std::int32_t handle, bool enabled) override;
-        bool AdvanceUnsealHold(std::int32_t handle) override;
-        CarryDwellContext SampleCarryDwellContext(double nowSeconds, const FrameUIState& ui, bool loading, bool breathable, bool holdingUnseal);
         // A true result routes this actor's event to its protocol.
         bool HandleHelmetSceneEvent(const OSF::API::OSFSceneEvent& event, bool& needsReconcile);
         void ResetHelmetSceneAppearance();
@@ -217,8 +213,6 @@ namespace SuitProtocol
         const OSF::API::OSFEngineAPI* EngineAPI() const;
         float ResolveHelmetTempoMultiplier() const;
         std::int32_t StartActorScene(const char* scene, float blendIn = 0.25F, bool firstPerson = false, float speed = 1.0F);
-        void UpdateMoveSpeed(double nowSeconds, bool loading);
-        void RefreshNearbyApproachNpc(double nowSeconds);
         void ApplySceneHelmetAppearance(RE::Actor* actor, std::int32_t sceneHandle, bool restoreIdentity = false);
         RE::NiPointer<RE::NiAVObject> FirstPersonRoot() const;
         RE::NiPointer<RE::NiAVObject> ActiveFirstPersonRoot(RE::Actor* player) const;
@@ -343,16 +337,6 @@ namespace SuitProtocol
             bool active{};
         };
         PendingRedirectCommit m_pendingRedirectCommit{};
-        bool m_autoAdvanceSuppressed{};
-        std::uint32_t m_transitionSequence{};
-        RE::NiPoint3 m_lastMovePos{};
-        double m_lastMoveTime{ -1.0 };
-        std::uint32_t m_lastMoveCell{};
-        bool m_hasMoveSample{};
-        float m_smoothedSpeedMps{};
-        double m_nextNpcScanAt{};
-        bool m_nearbyNpcAhead{};
-        float m_nearestNpcDistanceM{ -1.0F };
         RE::NiPointer<RE::NiAVObject> m_appearanceSceneProp;
         bool m_activeFirstPersonScene{};
         std::uint64_t m_firstPersonAudioChannel{};

@@ -1,6 +1,5 @@
 #pragma once
 
-#include "Core/PacingPolicy.h"
 #include "Core/Runtime.h"
 
 #include <optional>
@@ -57,10 +56,7 @@ namespace SuitProtocol
             bool holdingHelmet{};
             bool commitLocked{};
             bool redirectInFlight{};
-            bool dwellAdvancing{};
-            bool autoAdvanceSuppressed{};
             float preBoostSpeed{ 1.0F };
-            SmartCarryDwell dwell;
             std::optional<Request> bufferedReverse;
         };
 

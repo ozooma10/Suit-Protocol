@@ -3,7 +3,6 @@
 #include "Profiling/Profile.h"
 #include "Core/GripMotion.h"
 #include "Core/HapticPatterns.h"
-#include "Core/PacingPolicy.h"
 #include "Core/RedirectMotion.h"
 #include "Integration/ControllerHaptics.h"
 #include "Integration/HelmetAcoustics.h"
@@ -19,7 +18,6 @@
 #include "Integration/OSFEngineAPI.h"
 
 #include "RE/B/BSScriptUtil.h"
-#include "RE/P/ProcessLists.h"
 #include "RE/S/Script.h"
 #include "Util/Clock.h"
 #include "Util/FrameProfiler.h"
@@ -325,8 +323,7 @@ namespace SuitProtocol
             photoModeMenu{ "PhotoModeMenu" }, dialogueMenu{ "DialogueMenu" },
             osfSettingsMenu{ "OSFSettingsMenu" }, inventoryMenu{ "InventoryMenu" },
             dataMenu{ "DataMenu" }, containerMenu{ "ContainerMenu" }, chargenMenu{ "ChargenMenu" },
-            workshopMenu{ "WorkshopMenu" }, spaceshipEditorMenu{ "SpaceshipEditorMenu" },
-            monocleMenu{ "MonocleMenu" };
+            workshopMenu{ "WorkshopMenu" }, spaceshipEditorMenu{ "SpaceshipEditorMenu" };
         auto* main = RE::Main::GetSingleton();
         auto* ui = RE::UI::GetSingleton();
         if (!main || main->quitGame || main->resetGame ||
@@ -344,8 +341,7 @@ namespace SuitProtocol
         return {
             .menuPaused = !photoOrPause && (main->isGameMenuPaused || blockingMenu),
             .photoModeOpen = photoOrPause,
-            .dialogueOpen = ui && ui->IsMenuOpen(dialogueMenu),
-            .scannerOpen = ui && ui->IsMenuOpen(monocleMenu)
+            .dialogueOpen = ui && ui->IsMenuOpen(dialogueMenu)
         };
     }
 
@@ -400,12 +396,6 @@ namespace SuitProtocol
         ForgetProxyFailures();
         InvalidateEquippedHelmet();
         m_equippedHelmetInstance.reset();
-        m_transitionSequence = 0;
-        m_hasMoveSample = false;
-        m_smoothedSpeedMps = 0.0F;
-        m_nearbyNpcAhead = false;
-        m_nearestNpcDistanceM = -1.0F;
-        m_nextNpcScanAt = 0.0;
     }
 
     bool StarfieldRuntime::Initialize()
@@ -714,12 +704,6 @@ namespace SuitProtocol
         StopFirstPersonAudio();
         EndFirstPersonFade(retiredWorld);
         m_activeFirstPersonScene = false;
-        m_transitionSequence = 0;
-        m_hasMoveSample = false;
-        m_smoothedSpeedMps = 0.0F;
-        m_nearbyNpcAhead = false;
-        m_nearestNpcDistanceM = -1.0F;
-        m_nextNpcScanAt = 0.0;
         m_pendingFirstPersonFadeOut = false;
     }
 
@@ -775,7 +759,6 @@ namespace SuitProtocol
         m_activeNodeId = scene ? scene : "";
         m_pendingRedirectNode.clear();
         m_pendingRedirectCommit = {};
-        m_autoAdvanceSuppressed = false;
         m_pendingFirstPersonFadeOut = false;
         m_firstPersonRedirectAudio = false;
         m_thirdPersonRedirectAudio = false;
@@ -813,7 +796,6 @@ namespace SuitProtocol
         m_activeNodeId.clear();
         m_pendingRedirectNode.clear();
         m_pendingRedirectCommit = {};
-        m_autoAdvanceSuppressed = false;
         m_pendingFirstPersonFadeOut = false;
         m_firstPersonRedirectAudio = false;
         m_thirdPersonRedirectAudio = false;
@@ -1016,46 +998,14 @@ namespace SuitProtocol
         const auto* fit = ResolveEquippedModelFit();
         auto* actor = GetActor();
         auto* helmet = ResolveStandaloneHelmet();
-        SocialGlance glance{};
-        if (m_actor && request.socialGlance && actor) {
-            if (auto* player = RE::PlayerCharacter::GetSingleton(); player && player != actor) {
-                const auto& cPos = actor->data.location;
-                const auto& pPos = player->data.location;
-                glance = ComputeSocialGlance(
-                    { cPos.x, cPos.y, cPos.z },
-                    actor->data.angle.z,
-                    { pPos.x, pPos.y, pPos.z });
-            }
-        }
-        Grip::Select(actor, helmet, !equip, fit, ResolveBeltTetherReachDelta(), glance);
+        Grip::Select(actor, helmet, !equip, fit, ResolveBeltTetherReachDelta());
 
-        const float urgencyTempo = ComputeTransitionTempo({
-            .urgency = request.urgency,
-            .actorFormID = ActorFormID(),
-            .transitionSequence = m_transitionSequence,
-            .isCompanion = m_actor != nullptr
-        });
-        const float massTempo = helmet ? Grip::ResolveHelmetMassProfile(helmet, fit).tempoMultiplier : 1.0F;
-        const float tempo = Juice::ComposeMassScaledSpeed(urgencyTempo, massTempo);
-
-        const auto finalizeStart = [&](std::int32_t handle) {
-            if (handle) {
-                ++m_transitionSequence;
-                if (std::abs(tempo - 1.0F) > 1e-4F) {
-                    (void)SetSceneSpeed(handle, tempo);
-                }
-                REX::DEBUG("[Pacing {:08X}] scene={:#010x} urgency={} speed={:.3f} glance={} (yaw={:+.1f}deg pitch={:+.1f}deg)",
-                    ActorFormID(), handle, static_cast<int>(request.urgency), tempo, glance.active,
-                    glance.yawRightRad * (180.0F / std::numbers::pi_v<float>),
-                    glance.pitchUpRad * (180.0F / std::numbers::pi_v<float>));
-            }
-            return handle;
-        };
+        const float tempo = helmet ? Grip::ResolveHelmetMassProfile(helmet, fit).tempoMultiplier : 1.0F;
 
         if (!m_actor && !request.fromHelmetHold && EquippedHelmetCarriable() && CanStartFirstPerson(actor)) {
             m_activeEquipStyle = HelmetEquip::Lin;
-            return finalizeStart(StartActorScene(equip ? HelmetScenes::Equip1P : HelmetScenes::Remove1P,
-                kFirstPersonBlendInSeconds, true, tempo));
+            return StartActorScene(equip ? HelmetScenes::Equip1P : HelmetScenes::Remove1P,
+                kFirstPersonBlendInSeconds, true, tempo);
         }
         if (equip) {
             const auto actorID = ActorFormID();
@@ -1072,10 +1022,10 @@ namespace SuitProtocol
                     REX::WARN("[Runtime] could not record equip variation for actor {:08X}", actorID);
                 }
             }
-            return finalizeStart(handle);
+            return handle;
         }
-        return finalizeStart(StartActorScene(HelmetScenes::Remove(request.kind == RequestKind::Manual, UseBeltClipRoutes()),
-            0.25F, false, tempo));
+        return StartActorScene(HelmetScenes::Remove(request.kind == RequestKind::Manual, UseBeltClipRoutes()),
+            0.25F, false, tempo);
     }
 
     std::int32_t StarfieldRuntime::StartHelmetHold()
@@ -1200,11 +1150,6 @@ namespace SuitProtocol
             .chosenStyle = m_variation.ChooseEquip(ActorFormID(), now)
         });
         if (!motion.targetNode) return false;
-
-        if (m_autoAdvanceSuppressed && engine->SetSceneAutoAdvance) {
-            (void)engine->SetSceneAutoAdvance(handle, true);
-            m_autoAdvanceSuppressed = false;
-        }
 
         OSF::API::OSFTransitionOptions opts{};
         opts.blendIn = motion.blendInSec;
@@ -1419,148 +1364,6 @@ namespace SuitProtocol
         if (!engine || SceneSpeed(handle) < 0.0F || !engine->SetSceneSpeed(handle, speed)) return false;
         REX::INFO("[SceneSpeed {:08X}] scene={:#010x} speed={:.3f}", ActorFormID(), handle, speed);
         return true;
-    }
-
-    bool StarfieldRuntime::SetSceneAutoAdvance(std::int32_t handle, bool enabled)
-    {
-        auto* actor = GetActor();
-        const auto* engine = EngineAPI();
-        if (!handle || !actor || !m_osf || !engine || !engine->SetSceneAutoAdvance ||
-            !m_sceneOwnership.Owns(handle) || m_osf->GetSceneForActor(actor) != handle) {
-            return false;
-        }
-        if (!engine->SetSceneAutoAdvance(handle, enabled)) return false;
-        m_autoAdvanceSuppressed = !enabled;
-        REX::INFO("[CarryDwell {:08X}] scene={:#010x} autoAdvance={}", ActorFormID(), handle, enabled);
-        return true;
-    }
-
-    bool StarfieldRuntime::AdvanceUnsealHold(std::int32_t handle)
-    {
-        auto* actor = GetActor();
-        const auto* engine = EngineAPI();
-        if (!handle || !actor || !m_osf || !engine || !engine->ReplaceNode ||
-            !m_sceneOwnership.Owns(handle) || m_osf->GetSceneForActor(actor) != handle) {
-            return false;
-        }
-        if (m_autoAdvanceSuppressed && engine->SetSceneAutoAdvance) {
-            (void)engine->SetSceneAutoAdvance(handle, true);
-            m_autoAdvanceSuppressed = false;
-        }
-        std::string targetNode;
-        if (m_activeNodeId.ends_with("/segment-2")) {
-            targetNode = m_activeNodeId;
-            targetNode.back() = '3';
-        } else {
-            const bool activeTucked = m_activeNodeId.find(".tucked") != std::string::npos;
-            const bool beltClip = m_activeNodeId.empty() ? UseBeltClipRoutes() : !activeTucked;
-            targetNode = HelmetScenes::HoldStow(beltClip);
-        }
-        OSF::API::OSFTransitionOptions opts{};
-        opts.blendIn = 0.14F;
-        if (!engine->ReplaceNode(handle, targetNode.c_str(), nullptr, 0, &opts)) return false;
-        m_pendingRedirectNode = targetNode;
-        REX::INFO("[CarryDwell {:08X}] stowing scene {:#010x} -> '{}' (blend=0.14s)", ActorFormID(), handle, targetNode);
-        return true;
-    }
-
-    void StarfieldRuntime::UpdateMoveSpeed(double nowSeconds, bool loading)
-    {
-        auto* actor = loading ? nullptr : GetActor();
-        auto* cell = actor ? actor->parentCell : nullptr;
-        if (!actor || !cell || !cell->IsAttached()) {
-            m_hasMoveSample = false;
-            m_smoothedSpeedMps = 0.0F;
-            return;
-        }
-        const auto pos = actor->data.location;
-        const std::uint32_t cellID = cell->formID;
-        if (m_hasMoveSample && cellID == m_lastMoveCell) {
-            const double dt = nowSeconds - m_lastMoveTime;
-            if (dt > 1e-4 && dt < 0.5) {
-                const float inst = std::hypot(pos.x - m_lastMovePos.x, pos.y - m_lastMovePos.y) / static_cast<float>(dt);
-                if (std::isfinite(inst) && inst <= 20.0F) {
-                    const float alpha = 1.0F - std::exp(static_cast<float>(-dt / 0.12));
-                    m_smoothedSpeedMps += alpha * (inst - m_smoothedSpeedMps);
-                } else {
-                    m_smoothedSpeedMps = 0.0F;
-                }
-            } else if (dt >= 0.5) {
-                m_smoothedSpeedMps = 0.0F;
-            }
-        } else {
-            m_smoothedSpeedMps = 0.0F;
-        }
-        m_lastMovePos = pos;
-        m_lastMoveTime = nowSeconds;
-        m_lastMoveCell = cellID;
-        m_hasMoveSample = true;
-    }
-
-    void StarfieldRuntime::RefreshNearbyApproachNpc(double nowSeconds)
-    {
-        if (m_actor || nowSeconds < m_nextNpcScanAt) return;
-        SP_PROFILE_SCOPE("Scene.NpcApproachScan");
-        m_nextNpcScanAt = nowSeconds + 0.15;
-        m_nearbyNpcAhead = false;
-        m_nearestNpcDistanceM = -1.0F;
-
-        auto* player = GetActor();
-        auto* lists = RE::ProcessLists::GetSingleton();
-        if (!player || !lists || !player->parentCell) return;
-
-        const std::array<float, 3> pPos{ player->data.location.x, player->data.location.y, player->data.location.z };
-        const float pHeading = player->data.angle.z;
-        float bestDistSq = 36.0F; // 6.0 m radius
-
-        for (const auto& handle : lists->highActorHandles) {
-            const auto ref = handle.get();
-            auto* candidate = ref.get();
-            if (!candidate || candidate == player || candidate->IsDisabled() || candidate->IsDeleted() ||
-                candidate->IsDead() || candidate->combatController) {
-                continue;
-            }
-            if (!candidate->parentCell || !candidate->parentCell->IsAttached()) continue;
-            const std::array<float, 3> cPos{ candidate->data.location.x, candidate->data.location.y, candidate->data.location.z };
-            if (!IsNpcAheadInApproachCone(pPos, pHeading, cPos, 6.0F)) continue;
-            const auto* npc = candidate->GetNPC();
-            const auto* race = npc ? npc->GetRace() : nullptr;
-            const auto* raceName = race ? race->GetFormEditorID() : nullptr;
-            if (!raceName || std::string_view{ raceName } != "HumanRace") continue;
-            if (candidate->IsHostileToActor(player)) continue;
-            const float dx = cPos[0] - pPos[0];
-            const float dy = cPos[1] - pPos[1];
-            const float dSq = dx * dx + dy * dy;
-            if (dSq < bestDistSq) {
-                bestDistSq = dSq;
-                m_nearbyNpcAhead = true;
-                m_nearestNpcDistanceM = std::sqrt(dSq);
-            }
-        }
-    }
-
-    CarryDwellContext StarfieldRuntime::SampleCarryDwellContext(double nowSeconds,
-                                                                const FrameUIState& ui,
-                                                                bool loading,
-                                                                bool breathable,
-                                                                bool holdingUnseal)
-    {
-        UpdateMoveSpeed(nowSeconds, loading);
-        if (!holdingUnseal || loading) {
-            m_nearbyNpcAhead = false;
-            m_nearestNpcDistanceM = -1.0F;
-            m_nextNpcScanAt = 0.0;
-            return {};
-        }
-        if (!m_actor) RefreshNearbyApproachNpc(nowSeconds);
-        return CarryDwellContext{
-            .active = true,
-            .breathable = breathable,
-            .scannerOpen = !m_actor && ui.scannerOpen,
-            .moveSpeedMps = m_smoothedSpeedMps,
-            .approachingNpc = !m_actor && m_nearbyNpcAhead,
-            .nearestNpcDistanceM = !m_actor ? m_nearestNpcDistanceM : -1.0F
-        };
     }
 
     std::optional<InterruptReason> StarfieldRuntime::TransitionBlocker(std::int32_t ownSceneHandle)

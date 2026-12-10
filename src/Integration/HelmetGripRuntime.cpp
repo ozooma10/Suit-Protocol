@@ -89,7 +89,6 @@ namespace SuitProtocol::Grip
             Juice::HelmetMassProfile massProfile{};
             float bulkyChinTuckMaxDeg{};
             std::shared_ptr<const AtomicActorKinematics> kinematics;
-            SocialGlance socialGlance{};
         };
         using Bindings = std::vector<ActorBinding>;
         std::atomic<std::shared_ptr<const Bindings>> g_bindings;
@@ -435,8 +434,7 @@ namespace SuitProtocol::Grip
                      const Entry& row,
                      RE::TESObjectARMO* armor = nullptr,
                      const HelmetModelFit* fit = nullptr,
-                     const std::array<float, 3>& tetherReachDelta = {},
-                     const SocialGlance& socialGlance = {})
+                     const std::array<float, 3>& tetherReachDelta = {})
         {
             SP_PROFILE_SCOPE("Fit.PublishBinding");
             const auto current = g_bindings.load();
@@ -453,8 +451,7 @@ namespace SuitProtocol::Grip
                     existing->hasTetherReachDelta == hasReach && existing->tetherReachDelta == tetherReachDelta &&
                     existing->massProfile.massFactor == mass.massFactor &&
                     existing->bulkyChinTuckMaxDeg == chinTuckMaxDeg &&
-                    existing->kinematics == kinematics &&
-                    existing->socialGlance == socialGlance) {
+                    existing->kinematics == kinematics) {
                     return;
                 }
             }
@@ -481,7 +478,6 @@ namespace SuitProtocol::Grip
                 mass,
                 chinTuckMaxDeg,
                 std::move(kinematics),
-                socialGlance,
             };
             auto found = std::ranges::find(*next, actor, &ActorBinding::actor);
             if (found != next->end()) *found = std::move(updated);
@@ -530,9 +526,6 @@ namespace SuitProtocol::Grip
                     SP_PROFILE_SCOPE("Anim.HeadNeckJuice");
                     const auto chinTuck = Juice::EvaluateBulkyChinTuck(frame, 64.0F, 88.0F, b.bulkyChinTuckMaxDeg);
                     Juice::ApplyHeadNeckAdditive(slots[kIdxNeck], slots[kIdxHead], chinTuck);
-                    if (b.socialGlance.active) {
-                        (void)ApplySocialGlance(slots[kIdxNeck], slots[kIdxHead], seconds, b.socialGlance);
-                    }
                 }
 
                 {
@@ -690,14 +683,11 @@ namespace SuitProtocol::Grip
                 }
                 if (!hasExtra) return;
 
-                // Bulky-shell crown-clearance chin-tuck + post-seal comfort micro-nod + companion social glance.
+                // Bulky-shell crown-clearance chin-tuck + post-seal comfort micro-nod.
                 const auto headDelta =
                     Juice::EvaluateBulkyChinTuck(frame, kChinTuckStart, kChinTuckEnd, b.bulkyChinTuckMaxDeg) +
                     Juice::EvaluatePostSealComfortNod(frame, kSeatSettledFrame, b.massProfile.massFactor);
                 Juice::ApplyHeadNeckAdditive(slots[kIdxNeck], slots[kIdxHead], headDelta);
-                if (b.socialGlance.active) {
-                    (void)ApplySocialGlance(slots[kIdxNeck], slots[kIdxHead], seconds, b.socialGlance);
-                }
 
                 // Mass-scaled upper-body counter-balance during lift, settling to 0 before show_head.
                 const float balanceEnv = Juice::SmoothWindowEnvelope(frame, 4.0F, 24.0F, kShowHeadFrame - 9.0F, kShowHeadFrame - 3.0F);
@@ -748,7 +738,7 @@ namespace SuitProtocol::Grip
                 }
                 if (!hasExtra) return;
 
-                // Pre-unstow hip glance + bulky chin-tuck during crown pass + post-seal comfort micro-nod + companion social glance.
+                // Pre-unstow hip glance + bulky chin-tuck during crown pass + post-seal comfort micro-nod.
                 const auto glance = BeltClip
                     ? Juice::EvaluateHipGlance(frame, 3.0F, 12.0F, 21.0F)
                     : Juice::EvaluateHipGlance(frame, 5.0F, 14.0F, 23.0F);
@@ -756,9 +746,6 @@ namespace SuitProtocol::Grip
                     Juice::EvaluateBulkyChinTuck(srcFrame, kChinTuckStart, kChinTuckEnd, b.bulkyChinTuckMaxDeg) +
                     Juice::EvaluatePostSealComfortNod(frame, kSeatSettledFrame, b.massProfile.massFactor);
                 Juice::ApplyHeadNeckAdditive(slots[kIdxNeck], slots[kIdxHead], headDelta);
-                if (b.socialGlance.active) {
-                    (void)ApplySocialGlance(slots[kIdxNeck], slots[kIdxHead], seconds, b.socialGlance);
-                }
 
                 // Mass-scaled spine counter-balance, single-arm shoulder droop on sweep, and post-unclip catch droop.
                 const float balanceEnv = Juice::SmoothWindowEnvelope(frame, kGrabFrame, kUnclipFrame + 8.0F,
@@ -1226,14 +1213,13 @@ namespace SuitProtocol::Grip
                 RE::TESObjectARMO* armor,
                 bool removal,
                 const HelmetModelFit* fit,
-                const std::array<float, 3>& tetherReachDeltaActor,
-                const SocialGlance& socialGlance)
+                const std::array<float, 3>& tetherReachDeltaActor)
     {
         if (!actor || !g_ready) return false;
         try {
             auto e = SelectEntry(actor, armor, removal, fit);
             if (!e.preset.empty()) {
-                Publish(actor->formID, e, armor, fit, tetherReachDeltaActor, socialGlance);
+                Publish(actor->formID, e, armor, fit, tetherReachDeltaActor);
                 REX::INFO("[HelmetGrip] actor {:08X} using {}", actor->formID, e.preset);
                 return true;
             }

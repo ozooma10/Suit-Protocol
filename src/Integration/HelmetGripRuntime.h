@@ -1,7 +1,6 @@
 #pragma once
 #include "Core/BeltTether.h"
 #include "Core/CarriedAlignment.h"
-#include "Core/PacingPolicy.h"
 #include "Core/ProceduralPoseJuice.h"
 #include <span>
 #include <string>
@@ -17,8 +16,7 @@ namespace SuitProtocol::Grip
                 RE::TESObjectARMO* armor,
                 bool removal,
                 const HelmetModelFit* fit = nullptr,
-                const std::array<float, 3>& tetherReachDeltaActor = {},
-                const SocialGlance& socialGlance = {});
+                const std::array<float, 3>& tetherReachDeltaActor = {});
     // Game-thread only: lock-free publication of filtered per-actor locomotion kinematics
     // consumed by animation worker callbacks (zero locks, zero heap allocations per frame).
     void UpdateActorKinematics(unsigned actor, const Juice::ActorKinematicsSnapshot& snapshot) noexcept;
