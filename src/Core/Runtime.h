@@ -37,6 +37,15 @@ namespace SuitProtocol
         virtual void SetStowedHelmetVisible(bool visible) = 0;
         virtual void BeginStowedHelmetHandoff() = 0;
 
+        // Headlamp & interior visor light continuity hooks (default no-ops).
+        virtual void OnUnsealStarted() {}
+        virtual void OnUnsealAbortedStayedSealed() {}
+        virtual void OnSealSettled() {}
+        virtual void OnSealFinished() {}
+
+        // Triggered once when an unseal detaches the helmet from the head collar.
+        virtual void OnHelmetDetachedFromHead() {}
+
         virtual void Notify(std::string_view message) = 0;
     };
 }

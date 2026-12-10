@@ -291,6 +291,9 @@ namespace SuitProtocol
 
         {
             FrameProfiler::Scope scope{ PerfZone::PolicyObservation };
+            if (!loading && !ui.photoModeOpen && m_runtime->VanillaSealed()) {
+                m_runtime->ObserveCollarVaporEnvironment(nowSeconds, !m_runtime->CanHideHelmet(), m_airlock.Active(nowSeconds));
+            }
             if (!loading && !ui.photoModeOpen && m_runtime->HasEquippedHelmet() &&
                 !m_runtime->HelmetPresentationExcluded() && m_runtime->VanillaSealed()) {
                 const bool breathable = m_runtime->CanHideHelmet();
@@ -339,6 +342,8 @@ namespace SuitProtocol
             if (!status.photoModeHeld) {
                 m_runtime->TickHairVisibility(loading);
                 m_runtime->TickFirstPersonFade(loading);
+                m_runtime->TickHeadlamp(nowSeconds, loading);
+                m_runtime->TickCollarVapor(nowSeconds, loading);
             }
         }
 
@@ -404,6 +409,8 @@ namespace SuitProtocol
         } else {
             m_runtime->ResetFirstPersonForLoad();
             m_runtime->ResetHelmetSceneAppearance();
+            m_runtime->ResetHeadlamp();
+            m_runtime->ResetCollarVaporForLoad(false);
             m_runtime->InvalidateEquippedHelmet();
             m_runtime->ResetHairVisibilityForLoad();
             m_runtime->ResetProxyForLoad();
@@ -834,6 +841,9 @@ namespace SuitProtocol
     void RuntimeService::ExecuteReconciliation(ReconcileOrigin origin)
     {
         FrameProfiler::Scope scope{ PerfZone::Reconciliation };
+        m_runtime->ResetHeadlamp();
+        if (origin == ReconcileOrigin::Load) m_runtime->ResetCollarVaporForLoad(false);
+        else m_runtime->StopCollarVapor(false);
         m_runtime->InvalidateEquippedHelmet();
         m_runtime->RefreshHelmetPresentation();
         REX::INFO("[Command] {}", origin == ReconcileOrigin::Load ? "LoadReconciliation" : "ForceReconciliation");

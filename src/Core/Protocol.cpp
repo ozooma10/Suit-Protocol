@@ -134,6 +134,7 @@ namespace SuitProtocol
             m_active->request = std::move(request);
             m_active->carrier = HelmetCarrier::Hand;
             m_active->committed = true;
+            m_active->detachedFromHead = true;
             m_active->holdingHelmet = false;
             m_active->commitLocked = false;
             m_active->redirectInFlight = true;
@@ -147,10 +148,12 @@ namespace SuitProtocol
             m_active->request = std::move(request);
             m_active->carrier = HelmetCarrier::Head;
             m_active->committed = false;
+            m_active->detachedFromHead = false;
             m_active->holdingHelmet = false;
             m_active->commitLocked = false;
             m_active->redirectInFlight = true;
             m_active->bufferedReverse.reset();
+            m_runtime.OnUnsealStarted();
             break;
         case RedirectKind::RaiseFromHand:
             m_stable = TargetState::Unsealed;
@@ -160,6 +163,7 @@ namespace SuitProtocol
             m_active->request = std::move(request);
             m_active->carrier = HelmetCarrier::Hand;
             m_active->committed = false;
+            m_active->detachedFromHead = false;
             m_active->holdingHelmet = false;
             m_active->commitLocked = false;
             m_active->redirectInFlight = true;
@@ -173,6 +177,7 @@ namespace SuitProtocol
             m_active->request = std::move(request);
             m_active->carrier = HelmetCarrier::Hip;
             m_active->committed = false;
+            m_active->detachedFromHead = false;
             m_active->holdingHelmet = false;
             m_active->commitLocked = false;
             m_active->redirectInFlight = true;
@@ -288,7 +293,13 @@ namespace SuitProtocol
     void Protocol::Snap(TargetState target)
     {
         if (m_runtime.HelmetPresentationExcluded()) return;
-        AbandonAll();
+        const bool wasAlreadyUnsealing = m_active && !IsSealed(m_active->request.target);
+        const bool wasUncommittedUnseal = wasAlreadyUnsealing && !m_active->committed;
+        const bool wasSealed = m_stable == TargetState::Sealed;
+        AbandonAll(IsSealed(target) && wasUncommittedUnseal);
+        if (!IsSealed(target) && wasSealed && !wasAlreadyUnsealing) {
+            m_runtime.OnUnsealStarted();
+        }
         Finish(target);
     }
 
@@ -318,12 +329,12 @@ namespace SuitProtocol
         }
     }
 
-    void Protocol::AbandonAll()
+    void Protocol::AbandonAll(bool notifyHeadlampRollback)
     {
         m_runtime.SetHairFade(1.0F, kHairFadeInSeconds);
         m_runtime.StopTransitionAudio();
         EndHelmetHold(false);
-        Abort(false);
+        Abort(false, false, notifyHeadlampRollback);
         m_pending.reset();
     }
 
@@ -396,12 +407,14 @@ namespace SuitProtocol
     {
         const bool sealing = request.target == TargetState::Sealed;
         if (request.instant) {
+            if (!sealing && m_stable == TargetState::Sealed) m_runtime.OnUnsealStarted();
             Finish(request.target);
             return;
         }
 
         if (!context.animationAvailable) {
             if (request.kind == RequestKind::Automatic) {
+                if (!sealing && m_stable == TargetState::Sealed) m_runtime.OnUnsealStarted();
                 Finish(request.target);
             } else {
                 m_desired = m_stable;
@@ -415,6 +428,7 @@ namespace SuitProtocol
         const auto handle = StartScene(&request);
         if (!handle) {
             if (sealing || request.kind == RequestKind::Automatic) {
+                if (!sealing && m_stable == TargetState::Sealed) m_runtime.OnUnsealStarted();
                 Finish(request.target);
             } else {
                 Restore(snapshot);
@@ -428,6 +442,7 @@ namespace SuitProtocol
             : HelmetCarrier::Head;
         m_phase = sealing ? Phase::Sealing : Phase::Unsealing;
         m_active = Transition{ .request = request, .snapshot = snapshot, .sceneHandle = handle, .carrier = initialCarrier };
+        if (!sealing) m_runtime.OnUnsealStarted();
         ReplayDeferredSceneEvents(handle);
     }
 
@@ -502,12 +517,21 @@ namespace SuitProtocol
         } else if (cue == "suitprotocol.helmet.hide_head") {
             m_active->carrier = HelmetCarrier::Hand;
             m_runtime.SetVisualSealed(false);
+            if (!IsSealed(m_active->request.target) && !std::exchange(m_active->detachedFromHead, true)) {
+                m_runtime.OnHelmetDetachedFromHead();
+            }
         } else if (cue == "suitprotocol.transition.commit" && !m_active->committed) {
             m_active->committed = true;
             m_active->carrier = IsSealed(m_active->request.target) ? HelmetCarrier::Head : HelmetCarrier::Hand;
             m_runtime.SetVisualSealed(IsSealed(m_active->request.target));
+            if (!IsSealed(m_active->request.target) && !std::exchange(m_active->detachedFromHead, true)) {
+                m_runtime.OnHelmetDetachedFromHead();
+            }
         } else if (cue == "suitprotocol.seat.settled") {
             m_active->commitLocked = false;
+            if (IsSealed(m_active->request.target)) {
+                m_runtime.OnSealSettled();
+            }
             FlushBufferedReverse();
         }
     }
@@ -525,11 +549,15 @@ namespace SuitProtocol
     void Protocol::Finish(TargetState target, bool restoreStow)
     {
         Settle(target, IsSealed(target), restoreStow && !IsSealed(target));
+        if (IsSealed(target)) m_runtime.OnSealFinished();
     }
 
-    void Protocol::Restore(const Snapshot& snapshot)
+    void Protocol::Restore(const Snapshot& snapshot, bool notifyUnsealAborted)
     {
         Settle(snapshot.stable, snapshot.visualSealed, !IsSealed(snapshot.stable));
+        if (notifyUnsealAborted && IsSealed(snapshot.stable)) {
+            m_runtime.OnUnsealAbortedStayedSealed();
+        }
     }
 
     void Protocol::OnSceneEnd(std::int32_t sceneHandle, bool runtimeSucceeded)
@@ -556,7 +584,7 @@ namespace SuitProtocol
             finished.request.kind == RequestKind::Automatic) {
             Finish(target);
         } else {
-            Restore(finished.snapshot);
+            Restore(finished.snapshot, !IsSealed(target));
         }
         if (finished.bufferedReverse && finished.bufferedReverse->target != m_stable) {
             m_desired = finished.bufferedReverse->target;
@@ -564,7 +592,7 @@ namespace SuitProtocol
         }
     }
 
-    void Protocol::Abort(bool forceDesired, bool preserveHelmetHandoff)
+    void Protocol::Abort(bool forceDesired, bool preserveHelmetHandoff, bool notifyHeadlampRollback)
     {
         if (!m_active) return;
         const auto interrupted = *std::exchange(m_active, std::nullopt);
@@ -573,7 +601,7 @@ namespace SuitProtocol
         m_runtime.StopTransition(interrupted.sceneHandle);
 
         if (interrupted.committed || forceDesired) Finish(interrupted.request.target, !preserveHelmetHandoff);
-        else Restore(interrupted.snapshot);
+        else Restore(interrupted.snapshot, notifyHeadlampRollback && !IsSealed(interrupted.request.target));
     }
 
     void Protocol::EndHelmetHold(bool restoreStow)
@@ -686,7 +714,7 @@ namespace SuitProtocol
             m_phase = StablePhase(m_stable);
             return;
         }
-        AbandonAll();
+        AbandonAll(false);
 
         const auto resolved = forcedState.value_or(TargetFor(m_runtime.VisualSealed()));
         m_runtime.SetVisualSealed(IsSealed(resolved));

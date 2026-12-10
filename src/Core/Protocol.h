@@ -51,6 +51,7 @@ namespace SuitProtocol
             std::int32_t sceneHandle{};
             HelmetCarrier carrier{ HelmetCarrier::Hip };
             bool committed{};
+            bool detachedFromHead{};
             bool holdingHelmet{};
             bool commitLocked{};
             bool redirectInFlight{};
@@ -74,9 +75,9 @@ namespace SuitProtocol
         void FlushBufferedReverse();
         void Settle(TargetState stable, bool visualSealed, bool showStow);
         void Finish(TargetState target, bool restoreStow = true);
-        void Restore(const Snapshot& snapshot);
-        void Abort(bool forceDesired, bool preserveHelmetHandoff = false);
-        void AbandonAll();
+        void Restore(const Snapshot& snapshot, bool notifyUnsealAborted = false);
+        void Abort(bool forceDesired, bool preserveHelmetHandoff = false, bool notifyHeadlampRollback = true);
+        void AbandonAll(bool notifyHeadlampRollback = true);
         void EndHelmetHold(bool restoreStow);
         bool PauseScene(std::int32_t handle);
         bool HoldForDialogue();

@@ -1,4 +1,7 @@
 #include "Core/Protocol.h"
+#include "Core/CollarVaporEffect.h"
+#include "Core/HeadlampPolicy.h"
+#include "Core/StarfieldNif.h"
 #include "Core/DeferredHelmetFit.h"
 #include "Core/AutoPolicy.h"
 #include "Core/DiagnosticNames.h"
@@ -80,6 +83,11 @@ namespace
         struct RedirectRecord { std::int32_t handle{}; RedirectPlan plan; };
         std::vector<RedirectRecord> redirects;
         int audioStops{};
+        int unsealStartedCount{};
+        int unsealAbortedCount{};
+        int sealSettledCount{};
+        int sealFinishedCount{};
+        int helmetDetachedCount{};
 
         bool RedirectTransition(std::int32_t handle, const RedirectPlan& plan) override
         {
@@ -170,6 +178,11 @@ namespace
             stowedHelmetVisible = true;
             events.push_back("stow:handoff");
         }
+        void OnUnsealStarted() override { ++unsealStartedCount; }
+        void OnUnsealAbortedStayedSealed() override { ++unsealAbortedCount; }
+        void OnSealSettled() override { ++sealSettledCount; }
+        void OnSealFinished() override { ++sealFinishedCount; }
+        void OnHelmetDetachedFromHead() override { ++helmetDetachedCount; }
         void Notify(std::string_view message) override
         {
             events.emplace_back(message);
@@ -6216,6 +6229,317 @@ namespace
         CHECK(clampedBad.leftStrength == 0.0F);
         CHECK(clampedBad.rightStrength == 0.0F);
         CHECK(clampedBad.durationSeconds == 0.0F);
+    }
+
+    TEST(TestHeadlampPolicyRememberSuppressAndDelayedBootUp)
+    {
+        HeadlampPolicy policy;
+
+        // 1. Unseal while headlamp is ON -> remember, mark suppressed, turn headlamp & visor OFF.
+        const auto unsealCmd = policy.OnUnsealStart(true);
+        CHECK(unsealCmd == (HeadlampCommand{ .setHeadlampOn = false, .setFaceLightOn = false }));
+        CHECK(policy.RememberedLightOn());
+        CHECK(policy.SuppressedByProtocol());
+        CHECK(!policy.RestorePending());
+
+        policy.ConfirmSuppressedOff();
+        // While unsealed and headlamp remains OFF, ticks emit nothing.
+        CHECK(!policy.Tick(10.0, false, false).Any());
+        CHECK(policy.RememberedLightOn() && policy.SuppressedByProtocol());
+
+        // 2. Collar lock (`seat.settled`) arms the ~150 ms LED boot-up delay without immediate lamp-on.
+        CHECK(!policy.OnSealSettled(20.0).Any());
+        CHECK(policy.RestorePending());
+        CHECK(policy.RestoreAt().has_value() && std::abs(*policy.RestoreAt() - 20.15) < 1e-6);
+
+        // Idempotent OnSealFinished after OnSealSettled must not reset or double-fire the timer.
+        CHECK(!policy.OnSealFinished(20.10).Any());
+        CHECK(policy.RestoreAt().has_value() && std::abs(*policy.RestoreAt() - 20.15) < 1e-6);
+
+        // Before 150 ms elapses, no command fires.
+        CHECK(!policy.Tick(20.05, true, false).Any());
+        CHECK(!policy.Tick(20.149, true, false).Any());
+        CHECK(policy.RestorePending());
+
+        // At 150 ms, headlamp and visor face light smoothly boot back ON and clear state.
+        const auto bootCmd = policy.Tick(20.15, true, false);
+        CHECK(bootCmd == (HeadlampCommand{ .setHeadlampOn = true, .setFaceLightOn = true }));
+        CHECK(!policy.RememberedLightOn());
+        CHECK(!policy.SuppressedByProtocol());
+        CHECK(!policy.RestorePending());
+
+        // Subsequent ticks and OnSealFinished do not re-trigger.
+        CHECK(!policy.Tick(20.50, true, true).Any());
+        CHECK(!policy.OnSealFinished(20.60).Any());
+    }
+
+    TEST(TestHeadlampPolicyManualOverrideNeverFightsUser)
+    {
+        HeadlampPolicy policy;
+        CHECK(policy.OnUnsealStart(true) == (HeadlampCommand{ .setHeadlampOn = false, .setFaceLightOn = false }));
+        policy.ConfirmSuppressedOff();
+
+        // User manually toggles flashlight ON while helmet is unsealed/stowed -> clears memory immediately.
+        CHECK(!policy.Tick(5.0, false, true).Any());
+        CHECK(!policy.RememberedLightOn());
+        CHECK(!policy.SuppressedByProtocol());
+        CHECK(!policy.RestorePending());
+
+        // Even if user turns it back OFF before sealing, Suit Protocol respects user intent and leaves it OFF.
+        CHECK(!policy.Tick(6.0, false, false).Any());
+        CHECK(!policy.OnSealSettled(7.0).Any());
+        CHECK(!policy.RestorePending());
+        CHECK(!policy.Tick(7.5, true, false).Any());
+
+        // User manually toggling ON during the 150 ms post-seal boot-up window cancels the timer cleanly.
+        CHECK(policy.OnUnsealStart(true) == (HeadlampCommand{ .setHeadlampOn = false, .setFaceLightOn = false }));
+        policy.ConfirmSuppressedOff();
+        CHECK(!policy.OnSealSettled(10.0).Any());
+        CHECK(policy.RestorePending());
+        CHECK(!policy.Tick(10.08, true, true).Any());
+        CHECK(!policy.RestorePending() && !policy.RememberedLightOn() && !policy.SuppressedByProtocol());
+        CHECK(!policy.Tick(10.20, true, true).Any());
+    }
+
+    TEST(TestHeadlampPolicyFailedUnsealImmediateRestoreAndReset)
+    {
+        HeadlampPolicy policy;
+
+        // 1. Unseal starts (turns headlamp OFF), then aborts before leaving head -> immediate restore (0 ms).
+        CHECK(policy.OnUnsealStart(true) == (HeadlampCommand{ .setHeadlampOn = false, .setFaceLightOn = false }));
+        policy.ConfirmSuppressedOff();
+        const auto abortCmd = policy.OnUnsealAbortedStayedSealed(false);
+        CHECK(abortCmd == (HeadlampCommand{ .setHeadlampOn = true, .setFaceLightOn = true }));
+        CHECK(!policy.RememberedLightOn() && !policy.SuppressedByProtocol() && !policy.RestorePending());
+
+        // 2. Rapid re-unseal during the 150 ms post-seal window preserves remembered state for next seal.
+        CHECK(policy.OnUnsealStart(true) == (HeadlampCommand{ .setHeadlampOn = false, .setFaceLightOn = false }));
+        policy.ConfirmSuppressedOff();
+        CHECK(!policy.OnSealSettled(30.0).Any());
+        CHECK(policy.RestorePending());
+        // Before 150 ms elapses, player re-unseals while headlamp is still OFF -> keep remembered=true.
+        CHECK(!policy.OnUnsealStart(false).setHeadlampOn.has_value());
+        CHECK(policy.RememberedLightOn() && policy.SuppressedByProtocol() && !policy.RestorePending());
+        // Sealing again boots headlamp back ON after 150 ms.
+        CHECK(!policy.OnSealSettled(35.0).Any());
+        CHECK(policy.Tick(35.15, true, false) == (HeadlampCommand{ .setHeadlampOn = true, .setFaceLightOn = true }));
+
+        // 3. Headlamp OFF at unseal only suppresses/restores visor FaceLight without touching headlamp.
+        CHECK(policy.OnUnsealStart(false) == (HeadlampCommand{ .setHeadlampOn = std::nullopt, .setFaceLightOn = false }));
+        CHECK(!policy.RememberedLightOn() && !policy.SuppressedByProtocol());
+        CHECK(policy.OnSealSettled(40.0) == (HeadlampCommand{ .setHeadlampOn = std::nullopt, .setFaceLightOn = true }));
+        CHECK(!policy.RestorePending());
+
+        // 4. World reset / helmet unequip clears all state cleanly.
+        CHECK(policy.OnUnsealStart(true) == (HeadlampCommand{ .setHeadlampOn = false, .setFaceLightOn = false }));
+        CHECK(!policy.OnSealSettled(50.0).Any());
+        CHECK(policy.RestorePending());
+        policy.Reset();
+        CHECK(!policy.RememberedLightOn() && !policy.SuppressedByProtocol() && !policy.RestorePending());
+        CHECK(!policy.Tick(51.0, true, false).Any());
+    }
+
+    TEST(TestProtocolHeadlampAndCollarDetachHooks)
+    {
+        // 1. Animated unseal fires OnUnsealStarted once, OnHelmetDetachedFromHead once across
+        //    co-located hide_head + transition.commit, and does not re-fire OnUnsealStarted on end.
+        {
+            Rig rig{ TargetState::Sealed };
+            rig.protocol.Submit(Request{ .target = TargetState::Unsealed, .kind = RequestKind::Manual });
+            rig.protocol.Tick(Context{});
+            CHECK(rig.runtime.unsealStartedCount == 1);
+            CHECK(rig.runtime.helmetDetachedCount == 0);
+            const auto handle = rig.protocol.GetStatus().sceneHandle;
+            rig.protocol.OnCue(handle, "suitprotocol.helmet.hide_head");
+            rig.protocol.OnCue(handle, "suitprotocol.transition.commit");
+            CHECK(rig.runtime.helmetDetachedCount == 1);
+            rig.protocol.OnSceneEnd(handle, true);
+            CHECK(rig.runtime.unsealStartedCount == 1);
+            CHECK(rig.runtime.unsealAbortedCount == 0);
+
+            // Seal back on head -> seat.settled fires OnSealSettled, scene end fires OnSealFinished.
+            rig.protocol.Submit(Request{ .target = TargetState::Sealed, .kind = RequestKind::Manual });
+            rig.protocol.Tick(Context{});
+            const auto sealHandle = rig.protocol.GetStatus().sceneHandle;
+            rig.protocol.OnCue(sealHandle, "suitprotocol.helmet.show_head");
+            rig.protocol.OnCue(sealHandle, "suitprotocol.transition.commit");
+            rig.protocol.OnCue(sealHandle, "suitprotocol.seat.settled");
+            CHECK(rig.runtime.sealSettledCount == 1);
+            rig.protocol.OnSceneEnd(sealHandle, true);
+            CHECK(rig.runtime.sealFinishedCount == 1);
+        }
+
+        // 2. Uncommitted unseal interruption triggers immediate headlamp restore (never stranded)
+        //    and does NOT trigger collar detach vapor.
+        {
+            Rig rig{ TargetState::Sealed };
+            rig.protocol.Submit(Request{ .target = TargetState::Unsealed, .kind = RequestKind::Manual });
+            rig.protocol.Tick(Context{});
+            CHECK(rig.runtime.unsealStartedCount == 1);
+            rig.protocol.Interrupt(InterruptReason::Combat);
+            CHECK(rig.runtime.unsealAbortedCount == 1);
+            CHECK(rig.runtime.helmetDetachedCount == 0);
+        }
+
+        // 3. Reconcile during unseal does NOT spuriously invoke headlamp rollback or seal callbacks.
+        {
+            Rig rig{ TargetState::Sealed };
+            rig.protocol.Submit(Request{ .target = TargetState::Unsealed, .kind = RequestKind::Manual });
+            rig.protocol.Tick(Context{});
+            CHECK(rig.runtime.unsealStartedCount == 1);
+            rig.protocol.Reconcile(TargetState::Sealed);
+            CHECK(rig.runtime.unsealAbortedCount == 0);
+            CHECK(rig.runtime.sealFinishedCount == 0);
+        }
+
+        // 4. Instant Snap(Unsealed) and Snap(Sealed) fire unseal-start and seal-finished hooks cleanly.
+        {
+            Rig rig{ TargetState::Sealed };
+            rig.protocol.Snap(TargetState::Unsealed);
+            CHECK(rig.runtime.unsealStartedCount == 1);
+            CHECK(rig.runtime.unsealAbortedCount == 0);
+            rig.protocol.Snap(TargetState::Sealed);
+            CHECK(rig.runtime.sealFinishedCount == 1);
+        }
+    }
+
+    TEST(TestCollarVaporEffectEnvironmentGatingAndCurves)
+    {
+        CollarVaporEffect vfx;
+
+        // 1. Calm warm indoor toggle (never exposed) -> never triggers.
+        vfx.ObserveEnvironment(100.0, false, false);
+        vfx.ObserveEnvironment(105.0, false, false);
+        CHECK(!vfx.CanTrigger(106.0));
+        CHECK(!vfx.TryTrigger(106.0));
+        CHECK(!vfx.Active());
+        const auto idle = vfx.Evaluate(106.1);
+        CHECK(!idle.active && idle.opacity == 0.0F);
+
+        // 2. Confirmed exposure followed by unseal within <= 15 s triggers once and consumes token.
+        vfx.ObserveEnvironment(200.0, true, false);
+        vfx.ObserveEnvironment(204.0, false, false); // entered breathable cabin
+        CHECK(vfx.CanTrigger(206.0));
+        CHECK(vfx.TryTrigger(206.0));
+        CHECK(vfx.Active());
+        // Token consumed: a repeated casual indoor toggle right after must NOT re-spam.
+        CHECK(!vfx.CanTrigger(207.0));
+        CHECK(!vfx.TryTrigger(207.0));
+
+        // 3. Evaluate scale (0.35 -> 1.45), upward drift (0 -> 0.08 m), and perceptual opacity (0 -> 0.42 -> 0).
+        const auto s0 = vfx.Evaluate(206.0);
+        CHECK(s0.active);
+        CHECK(std::abs(s0.scale - 0.35F) < 1e-5F);
+        CHECK(std::abs(s0.upwardDrift) < 1e-5F);
+        CHECK(std::abs(s0.opacity) < 1e-5F);
+
+        const auto sPeak = vfx.Evaluate(206.05);
+        CHECK(sPeak.active);
+        CHECK(std::abs(sPeak.opacity - 0.42F) < 1e-4F);
+        CHECK(sPeak.scale > 0.35F && sPeak.scale < 1.45F);
+        CHECK(sPeak.upwardDrift > 0.0F && sPeak.upwardDrift < 0.08F);
+
+        float prevScale = s0.scale;
+        float prevDrift = s0.upwardDrift;
+        float prevDecayOpacity = sPeak.opacity;
+        for (int i = 1; i <= 37; ++i) {
+            const double t = 206.0 + 0.01 * static_cast<double>(i);
+            const auto sample = vfx.Evaluate(t);
+            CHECK(sample.active);
+            CHECK(sample.scale >= prevScale && sample.scale <= 1.45F + 1e-5F);
+            CHECK(sample.upwardDrift >= prevDrift && sample.upwardDrift <= 0.08F + 1e-5F);
+            CHECK(sample.opacity >= 0.0F && sample.opacity <= 0.42F + 1e-5F);
+            if (i >= 5) {
+                CHECK(sample.opacity <= prevDecayOpacity + 1e-5F);
+                prevDecayOpacity = sample.opacity;
+            }
+            prevScale = sample.scale;
+            prevDrift = sample.upwardDrift;
+        }
+
+        // At 0.38 s lifetime end: strictly inactive and opacity == 0.0F.
+        const auto sEnd = vfx.Evaluate(206.38);
+        CHECK(!sEnd.active);
+        CHECK(sEnd.opacity == 0.0F);
+        CHECK(std::abs(sEnd.scale - 1.45F) < 1e-5F);
+        CHECK(std::abs(sEnd.upwardDrift - 0.08F) < 1e-5F);
+        CHECK(!vfx.Active());
+
+        // 4. Exposure older than 15 s expires cleanly and does not trigger.
+        vfx.ObserveEnvironment(300.0, true, false);
+        vfx.ObserveEnvironment(316.0, false, false);
+        CHECK(!vfx.CanTrigger(315.01));
+        CHECK(!vfx.TryTrigger(315.01));
+
+        // 5. Recent airlock cycle enables trigger; Cancel stops active puff cleanly; Reset clears memory.
+        vfx.ObserveEnvironment(400.0, false, true);
+        CHECK(vfx.CanTrigger(415.0)); // boundary inclusive (<= 15 s)
+        CHECK(vfx.TryTrigger(405.0));
+        CHECK(vfx.Active());
+        vfx.Cancel();
+        CHECK(!vfx.Active());
+        CHECK(vfx.Evaluate(405.1).opacity == 0.0F);
+
+        vfx.ObserveEnvironment(500.0, true, false);
+        CHECK(vfx.CanTrigger(501.0));
+        vfx.Reset();
+        CHECK(!vfx.CanTrigger(501.0));
+        CHECK(!vfx.Active());
+    }
+
+    TEST(TestCollarVaporShippedNifAndMeshesParseWithStarfieldNif)
+    {
+        const auto root = FindProjectRoot();
+        CHECK(!root.empty());
+        const auto readBinary = [](const std::filesystem::path& p) -> std::vector<std::uint8_t> {
+            std::ifstream in(p, std::ios::binary);
+            if (!in) return {};
+            return { std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>() };
+        };
+
+        const auto nifBytes = readBinary(root / "dist" / "Meshes" / "SuitProtocol" / "collar_vapor_puff.nif");
+        CHECK(!nifBytes.empty());
+
+        const auto parsed = Grip::Detail::ParseNifContainer(nifBytes, true, true);
+        CHECK(parsed.has_value());
+        CHECK(!parsed->roots.empty());
+
+        bool sawVanillaVaporMaterial = false;
+        for (const auto s : parsed->strings) {
+            if (s == "Materials\\Effects\\Powers\\PersonalAtmosphereDistortion.mat") {
+                sawVanillaVaporMaterial = true;
+            }
+        }
+        CHECK(sawVanillaVaporMaterial);
+
+        int geometryCount = 0;
+        for (std::uint32_t i = 0; i < parsed->blocks.size(); ++i) {
+            if (parsed->BlockType(i) != "BSGeometry") continue;
+            ++geometryCount;
+            Grip::Detail::BinaryReader in{ parsed->blocks[i] };
+            Grip::Detail::NifRigidTransform xf{};
+            CHECK(Grip::Detail::ReadAVObjectHeader(in, &xf));
+            CHECK(in.Skip(16 + 12 + 12)); // bounding sphere + AABB center/half-extents
+            const auto skinRef = in.Get<std::int32_t>();
+            (void)in.Get<std::int32_t>();  // shader
+            (void)in.Get<std::uint32_t>(); // geo flags
+            CHECK(in.ok && skinRef < 0);
+
+            std::uint32_t lod0Verts = 0;
+            std::string lod0MeshPath;
+            Grip::Detail::ReadLod0ExternalMesh(in, lod0Verts, lod0MeshPath);
+            CHECK(lod0Verts > 0 && !lod0MeshPath.empty());
+
+            const auto meshBytes = readBinary(root / "dist" / lod0MeshPath);
+            CHECK(!meshBytes.empty());
+            const auto meshHeader = Grip::Detail::ParseMeshHeader(meshBytes);
+            CHECK(meshHeader.has_value());
+            CHECK(meshHeader->count == lod0Verts);
+            CHECK(meshHeader->indexCount > 0);
+            CHECK(meshHeader->weightsPerVertex == 0);
+            CHECK(!Grip::Detail::MeshHasSkinWeights(meshBytes));
+        }
+        CHECK(geometryCount == 2);
     }
 }
 
