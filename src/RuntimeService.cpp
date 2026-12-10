@@ -5,6 +5,7 @@
 #include "Integration/HelmetGripRuntime.h"
 #include "Integration/OSFEngineAPI.h"
 #include "Integration/PapyrusDispatch.h"
+#include "Integration/PoseTelemetry.h"
 #include "Integration/PresentationPersistence.h"
 #include "RE/M/Main.h"
 #include "Util/Clock.h"
@@ -169,6 +170,9 @@ namespace SuitProtocol
     void RuntimeService::Tick()
     {
         if (!HasPlayerWorld()) {
+            if (Telemetry::PoseTelemetry::Get().IsRecording()) {
+                Telemetry::PoseTelemetry::Get().StopAndFlush("world-closed");
+            }
             // Drop retired-world actors, scene-graph refs, and fade handles as
             // soon as WorldReset arrives (including while at the main menu),
             // instead of keeping them alive across teardown until the next world.
@@ -330,6 +334,13 @@ namespace SuitProtocol
             TickCompanion(nowSeconds, ui, loading, animationAvailable, status);
         }
 
+        if (auto notice = Telemetry::PoseTelemetry::Get().TakeHudNotice()) {
+            m_runtime->Notify(*notice);
+        }
+        if (!loading && Telemetry::PoseTelemetry::Get().IsRecording()) {
+            PublishPlayerTelemetry();
+        }
+
         if (profiler.EndFrame() >= profiler.SpikeThresholdMs()) REX::INFO("[Perf] slow frame: {}", profiler.FormatLastFrame());
         if (std::exchange(m_perfResetPending, false)) {
             for (const auto& line : profiler.SummaryLines()) REX::INFO("[Perf] {}", line);
@@ -349,6 +360,7 @@ namespace SuitProtocol
 
     void RuntimeService::ResetWorld(bool retiredWorld)
     {
+        Telemetry::PoseTelemetry::Get().OnWorldReset(retiredWorld ? "retired-world" : "world-reset");
         Grip::ResetWorld();
         for (auto& [id, session] : m_companions) session->DiscardRetiredWorld();
         m_companions.clear();
@@ -841,10 +853,26 @@ namespace SuitProtocol
             if (self.m_worldResetPending.load(std::memory_order_acquire) || !HasPlayerWorld()) return;
             FrameProfiler::Scope scope{ PerfZone::SceneEvent };
             if (self.m_protocol && !self.m_needsReconcile && self.m_runtime->HandleHelmetSceneEvent(*event, self.m_needsReconcile)) {
-                if (event->eventType == OSF::API::SceneEventType::kCue) self.m_protocol->OnCue(event->sceneHandle, event->cue ? event->cue : "");
-                else if (event->eventType == OSF::API::SceneEventType::kNodeTransition) self.m_protocol->OnNodeTransition(event->sceneHandle);
-                else if (event->eventType == OSF::API::SceneEventType::kSceneEnd) {
+                if (event->eventType == OSF::API::SceneEventType::kCue) {
+                    const char* cue = event->cue ? event->cue : "";
+                    self.m_protocol->OnCue(event->sceneHandle, cue);
+                    if (Telemetry::PoseTelemetry::Get().IsRecording()) {
+                        Telemetry::PoseTelemetry::Get().NoteEvent(cue);
+                        self.PublishPlayerTelemetry();
+                    }
+                } else if (event->eventType == OSF::API::SceneEventType::kNodeTransition) {
+                    self.m_protocol->OnNodeTransition(event->sceneHandle);
+                    if (Telemetry::PoseTelemetry::Get().IsRecording()) {
+                        Telemetry::PoseTelemetry::Get().NoteEvent(
+                            event->node && event->node[0] ? std::string("node:") + event->node : std::string("node_transition"));
+                        self.PublishPlayerTelemetry();
+                    }
+                } else if (event->eventType == OSF::API::SceneEventType::kSceneEnd) {
                     self.m_protocol->OnSceneEnd(event->sceneHandle, event->result == 0);
+                    if (Telemetry::PoseTelemetry::Get().IsRecording()) {
+                        Telemetry::PoseTelemetry::Get().NoteEvent("scene_end");
+                        self.PublishPlayerTelemetry();
+                    }
                 }
             }
             if (event->actor) {
@@ -858,6 +886,15 @@ namespace SuitProtocol
         } catch (...) {
             REX::ERROR("[Runtime] helmet scene callback failed");
         }
+    }
+
+    void RuntimeService::PublishPlayerTelemetry()
+    {
+        if (!m_runtime || !m_protocol) return;
+        Telemetry::RuntimeSnapshot snapshot{};
+        const RE::BGSModelNode* playerModel = nullptr;
+        m_runtime->FillTelemetrySnapshot(m_protocol->GetStatus(), snapshot, playerModel);
+        Telemetry::PoseTelemetry::Get().PublishRuntimeState(snapshot, playerModel);
     }
 
     void RuntimeService::LogProtocolDiagnostics()

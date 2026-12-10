@@ -20,9 +20,12 @@
 #include <vector>
 
 namespace OSF::API { struct OSFEngineAPI; }
+namespace RE { class BGSModelNode; }
 
 namespace SuitProtocol
 {
+    struct Status;
+    namespace Telemetry { struct RuntimeSnapshot; }
     // Quit and reset tear the world down under us; no engine write may start then.
     bool EngineMutationBlocked() noexcept;
 
@@ -161,6 +164,7 @@ namespace SuitProtocol
 
         void Notify(std::string_view message) override;
         void LogHelmetDiagnostics() const;
+        void FillTelemetrySnapshot(const Status& status, Telemetry::RuntimeSnapshot& out, const RE::BGSModelNode*& outModel) const;
 
     private:
         friend class ActorFrame;

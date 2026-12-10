@@ -9,6 +9,9 @@
 #include "Integration/HelmetModelSelection.h"
 #include "Integration/CompanionApparel.h"
 #include "Integration/OSFEngineAPI.h"
+#include "Integration/PoseTelemetry.h"
+#include "Core/DiagnosticNames.h"
+#include "Core/Protocol.h"
 
 #include "RE/B/BSScriptUtil.h"
 #include "RE/S/Script.h"
@@ -1286,5 +1289,102 @@ namespace SuitProtocol
         LogTransform("proxy world", m_proxy->world);
         LogTransform("proxy from root", rootInverse * m_proxy->world);
         LogTransform("computed proxy from root", parentFromRoot * m_proxy->local);
+    }
+
+    void StarfieldRuntime::FillTelemetrySnapshot(
+        const Status& status, Telemetry::RuntimeSnapshot& out, const RE::BGSModelNode*& outModel) const
+    {
+        out = {};
+        outModel = nullptr;
+        out.phase = EnumName(status.phase, kPhaseNames);
+        constexpr std::array kCarrierNames{ "Head", "Hand", "Hip" };
+        const auto carrierIdx = static_cast<std::size_t>(status.carrier);
+        out.carrier = carrierIdx < kCarrierNames.size() ? kCarrierNames[carrierIdx] : "?";
+        out.holding = status.holdingHelmet;
+        out.redirecting = status.redirecting;
+        const std::int32_t handle = status.OwnedSceneHandle();
+        out.sceneHandle = handle;
+        out.nodeId = m_activeNodeId;
+        out.visualSealed = VisualSealed();
+
+        constexpr std::array kLocationNames{ "detached", "stow", "stashed" };
+        out.proxyLoc = kLocationNames[static_cast<std::size_t>(m_proxyLocation)];
+        constexpr std::array kTetherTrackNames{ "none", "unstow_pull", "post_unclip" };
+        out.tetherTrack = kTetherTrackNames[static_cast<std::size_t>(m_tetherStrapTrack)];
+        out.pickupBlend = m_pickupBlend.active;
+        constexpr std::array kHandoffNames{ "inactive", "pending", "active" };
+        out.stowHandoff = kHandoffNames[static_cast<std::size_t>(m_stowHandoffPhase)];
+        out.camera1P = m_activeFirstPersonScene;
+
+        constexpr float kRadToDeg = 180.0F / std::numbers::pi_v<float>;
+        const auto tpose = m_tetherPendulum.Pose();
+        out.tetherStrapOutDeg = tpose.strapOutRad * kRadToDeg;
+        out.tetherStrapTanDeg = tpose.strapTanRad * kRadToDeg;
+        out.tetherHelmOutDeg = tpose.helmOutRad * kRadToDeg;
+        out.tetherHelmTanDeg = tpose.helmTanRad * kRadToDeg;
+        out.tetherHelmTwistDeg = tpose.helmTwistRad * kRadToDeg;
+
+        if (handle) {
+            if (const auto* engine = EngineAPI(); engine && engine->ReadScenePlayback) {
+                OSF::API::ScenePlaybackTime pb{};
+                if (engine->ReadScenePlayback(handle, &pb)) {
+                    out.clipTimeSec = pb.time;
+                    out.clipFrame = pb.time * 30.0F;
+                    out.clipDurationSec = pb.duration;
+                    out.clipSpeed = pb.speed;
+                }
+            }
+        }
+
+        const auto root = ResolveActorRoot();
+        if (auto* fade = root ? root->GetAsFadeNode() : nullptr) {
+            outModel = fade->bgsModelNode.get();
+        }
+        static_assert(sizeof(RE::NiTransform) == 16 * sizeof(float));
+
+        // Capture live scene prop under R_AnimObject1 (check current carrier directly so attach/destroy is exact).
+        if (root) {
+            static const RE::BSFixedString kCarrier{ "R_AnimObject1" };
+            if (auto* carrier = root->GetObjectByName(kCarrier)) {
+                RE::NiAVObject* liveProp = nullptr;
+                if (m_appearanceSceneProp && m_appearanceSceneProp->parent == carrier) {
+                    liveProp = m_appearanceSceneProp.get();
+                } else if (auto* carrierNode = carrier->GetAsNiNode(); carrierNode && carrierNode->children) {
+                    for (std::uint16_t i = 0; i < carrierNode->childrenSize; ++i) {
+                        auto* child = carrierNode->children[i];
+                        if (!child) continue;
+                        const char* n = child->name.c_str();
+                        if (n && std::string_view{ n } == "OSF_SceneProp") {
+                            liveProp = child;
+                            break;
+                        }
+                    }
+                }
+                if (liveProp && (liveProp->flags & 1ULL) == 0ULL && liveProp->local.scale > 0.01F) {
+                    out.propVisible = true;
+                    out.propScale = liveProp->local.scale;
+                    std::memcpy(out.propLocal.data(), &liveProp->local, sizeof(RE::NiTransform));
+                }
+            }
+        }
+
+        if (m_proxy && m_proxyLocation == ProxyLocation::Stow && m_proxy->parent &&
+            (m_proxy->flags & 1ULL) == 0ULL && m_proxy->local.scale > 0.01F) {
+            out.proxyVisible = true;
+            out.proxyScale = m_proxy->local.scale;
+            std::memcpy(out.proxyLocal.data(), &m_proxy->local, sizeof(RE::NiTransform));
+        }
+
+        if (m_tether && m_tetherPivot && m_tetherLocation == ProxyLocation::Stow && m_tether->parent &&
+            (m_tether->flags & 1ULL) == 0ULL && m_tether->local.scale > 0.01F) {
+            out.tetherVisible = true;
+            std::memcpy(out.tetherLocal.data(), &m_tether->local, sizeof(RE::NiTransform));
+            std::memcpy(out.tetherPivotLocal.data(), &m_tetherPivot->local, sizeof(RE::NiTransform));
+            out.tetherCradleInPivot = {
+                m_tetherLayout.cradleInPivot[0],
+                m_tetherLayout.cradleInPivot[1],
+                m_tetherLayout.cradleInPivot[2]
+            };
+        }
     }
 }

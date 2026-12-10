@@ -52,8 +52,8 @@ if (-not $SkipBuild) {
         $env:XSE_SF_GAME_PATH = ''
         Push-Location $repo
         try {
-            Step "Configuring $DllFlavor"
-            xmake f -m $DllFlavor -o build/revival -P . -y
+            Step "Configuring $DllFlavor (clean release, dev_telemetry=n)"
+            xmake f -m $DllFlavor --dev_telemetry=n -o build/revival -P . -y
             if ($LASTEXITCODE -ne 0) { Die 'xmake configure failed.' }
             Step 'Building Suit Protocol'
             xmake -P . -y

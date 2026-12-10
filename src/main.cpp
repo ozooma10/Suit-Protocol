@@ -1,16 +1,26 @@
+#include "BuildConfig.h"
 #include "Integration/Settings.h"
 #include "Integration/HelmetGripRuntime.h"
 #include "Integration/OSFSceneAPI.h"
+#include "Integration/PoseTelemetry.h"
 #include "Papyrus.h"
 #include "RuntimeService.h"
 
 namespace
 {
+    constexpr REL::Version kVerifiedGameVersion{ 1, 16, 244, 0 };
+
     void OnMessage(SFSE::MessagingInterface::Message* message)
     {
         if (!message) return;
         if (message->type == SFSE::MessagingInterface::kPostLoad) {
             SuitProtocol::API::InstallSettings();
+            return;
+        }
+        if (message->type == SFSE::MessagingInterface::kPostPostDataLoad) {
+            if constexpr (SuitProtocol::Build::kDevTelemetry) {
+                (void)SuitProtocol::Telemetry::PoseTelemetry::Get().InstallInputHook();
+            }
             return;
         }
         if (message->type != SFSE::MessagingInterface::kPostDataLoad) return;
@@ -22,6 +32,9 @@ namespace
             REX::ERROR("[Boot] OSF Animation 2.0.0 is required; runtime cannot start without its frame service");
         }
         SuitProtocol::Grip::Install();
+        if constexpr (SuitProtocol::Build::kDevTelemetry) {
+            (void)SuitProtocol::Telemetry::PoseTelemetry::Get().InstallComposeHook();
+        }
         if (!SuitProtocol::Papyrus::Register()) REX::ERROR("[Boot] Papyrus VM unavailable; native functions were not registered");
         if (!SuitProtocol::RuntimeService::Get().Initialize()) REX::ERROR("[Boot] Suit Protocol runtime failed to initialize");
     }
@@ -30,7 +43,10 @@ namespace
 SFSE_PLUGIN_LOAD(const SFSE::LoadInterface* sfse)
 {
     SFSE::Init(sfse);
-    REX::INFO("[Boot] {} v{} loading on Starfield {}", SFSE::GetPluginName(), SFSE::GetPluginVersion().string(), sfse->RuntimeVersion().string());
+    const auto version = sfse->RuntimeVersion();
+    REX::INFO("[Boot] {} v{} loading on Starfield {}{}", SFSE::GetPluginName(), SFSE::GetPluginVersion().string(),
+        version.string(), SuitProtocol::Build::kDevTelemetry ? " [dev-telemetry]" : "");
+    SuitProtocol::Telemetry::PoseTelemetry::Get().SetRawLayoutSupport(version == kVerifiedGameVersion);
     SFSE::GetMessagingInterface()->RegisterListener(OnMessage);
     return true;
 }

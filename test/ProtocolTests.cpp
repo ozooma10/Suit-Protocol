@@ -22,6 +22,7 @@
 #include "Core/SceneOwnership.h"
 #include "Core/PlayerActivityTracker.h"
 #include "Core/SettingsBridge.h"
+#include "Core/PoseTelemetryMath.h"
 #include "Util/FrameProfiler.h"
 #include "Util/SceneGraphRead.h"
 
@@ -5076,6 +5077,85 @@ namespace
             const float anchorR = std::hypot(layout.anchorInHips.translation[2], layout.anchorInHips.translation[1]);
             CHECK(std::abs(anchorR - (slim.beltRadius - 0.006F)) < 1e-4F);
         }
+    }
+
+    TEST(PoseTelemetryMathAndCsvSchema)
+    {
+        using namespace Telemetry;
+        // 1. Compose & RelativeTo round-trip under Starfield row-vector NiTransform layout.
+        const float yaw = 0.73F;
+        const float cy = std::cos(yaw), sy = std::sin(yaw);
+        // Column-vector RotZ(yaw) stored transposed as Starfield rows:
+        // row0 = (cy, sy, 0), row1 = (-sy, cy, 0), row2 = (0, 0, 1).
+        const std::array<float, 16> rawParent{
+            cy, sy, 0.0F, 0.0F,
+            -sy, cy, 0.0F, 0.0F,
+            0.0F, 0.0F, 1.0F, 0.0F,
+            10.0F, -4.0F, 2.5F, 1.0F
+        };
+        const float pitch = -0.45F;
+        const float cp = std::cos(pitch), sp = std::sin(pitch);
+        // Column-vector RotX(pitch) stored transposed as Starfield rows:
+        const std::array<float, 16> rawLocal{
+            1.0F, 0.0F, 0.0F, 0.0F,
+            0.0F, cp, sp, 0.0F,
+            0.0F, -sp, cp, 0.0F,
+            0.35F, 0.12F, 1.15F, 1.0F
+        };
+        const auto parent = ReadNiTransform(rawParent.data());
+        const auto local = ReadNiTransform(rawLocal.data());
+        CHECK(parent.has_value() && local.has_value());
+        const auto world = Compose(*parent, *local);
+        const auto back = RelativeTo(*parent, world);
+        CHECK(Length(back.pos - local->pos) < 1e-4F);
+        CHECK(QuatAngleDeg(MatrixToUnitQuat(back), MatrixToUnitQuat(*local)) < 0.05F);
+        CHECK(std::abs(QuatAngleDeg(Quat{ 0, 0, 0, 1 }, MatrixToUnitQuat(*local)) - std::abs(pitch) * (180.0F / 3.14159265F)) < 0.1F);
+
+        // 2. Right-arm metrics: 90-degree elbow flexion, pole pointing pure +X (az=0, el=0).
+        const auto arm = ComputeArmMetrics({ 0.0F, 0.0F, 1.4F }, { 0.3F, 0.0F, 1.1F }, { 0.0F, 0.0F, 0.8F });
+        CHECK(arm.valid);
+        CHECK(std::abs(arm.elbowDeg - 90.0F) < 0.1F);
+        CHECK(std::abs(arm.poleAzDeg - 0.0F) < 0.1F);
+        CHECK(std::abs(arm.poleElDeg - 0.0F) < 0.1F);
+        CHECK(std::abs(arm.reachRatio - std::sqrt(0.5F)) < 0.005F);
+
+        // 3. CSV header & row column counts must match identically, and commas in tokens must be sanitized.
+        TelemetryRow row{};
+        row.frame = 1;
+        row.timeSec = 0.033;
+        row.dtMs = 33.3F;
+        row.phase = "UNSEALED";
+        row.carrier = "Hand";
+        row.nodeId = "suitprotocol.route.helmet.hold";
+        row.cues = "a,b|c";
+        row.proxyLoc = "stashed";
+        row.tetherTrack = "unstow_pull";
+        row.stowHandoff = "inactive";
+        row.bones[static_cast<std::size_t>(TrackedBone::RForearm)].valid = true;
+        row.bones[static_cast<std::size_t>(TrackedBone::RForearm)].dPosMm = 19.5F;
+        row.bones[static_cast<std::size_t>(TrackedBone::RWrist)].valid = true;
+        row.bones[static_cast<std::size_t>(TrackedBone::RWrist)].dLocalRotDeg = 35.3F;
+        row.sceneProp.visible = true;
+        row.hipProxy.visible = true;
+        row.propProxyGapMm = 4.2F;
+
+        const std::string header{ kCsvHeader };
+        const std::string formatted = FormatCsvRow(row);
+        CHECK(!formatted.empty() && formatted.back() == '\n');
+        const auto headerCols = std::ranges::count(header, ',') + 1;
+        const auto rowCols = std::ranges::count(formatted, ',') + 1;
+        CHECK(headerCols == rowCols);
+        CHECK(formatted.find("a;b|c") != std::string::npos);
+
+        // 4. CaptureSummary records peaks and snap count.
+        CaptureSummary sum{};
+        sum.Observe(row);
+        CHECK(sum.frames == 1U);
+        CHECK(std::abs(sum.maxRElbowPosMm - 19.5F) < 0.01F);
+        CHECK(std::abs(sum.maxLocalRotDeg - 35.3F) < 0.01F);
+        CHECK(std::string_view{ sum.maxLocalRotBone } == "R_Wrist");
+        CHECK(sum.snapEventsOver10Deg == 1U);
+        CHECK(std::abs(sum.maxHandoffGapMm - 4.2F) < 0.01F);
     }
 }
 

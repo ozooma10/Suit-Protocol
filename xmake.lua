@@ -26,6 +26,12 @@ add_rules("mode.debug", "mode.releasedbg")
 add_rules("plugin.vsxmake.autoupdate")
 add_requires("nlohmann_json 3.11.3")
 
+option("dev_telemetry")
+    set_default(true)
+    set_showmenu(true)
+    set_description("Enable F10/F11 rendered bone & helmet mesh CSV telemetry capture (disable for release packaging)")
+option_end()
+
 target("Suit Protocol")
     add_rules("commonlibsf.plugin", {
         name = "Suit Protocol",
@@ -36,12 +42,18 @@ target("Suit Protocol")
     -- effect of building whenever ambient XSE paths exist.
     set_values("commonlib.plugin.install", false)
 
+    add_options("dev_telemetry")
     add_packages("nlohmann_json")
     add_files("src/**.cpp")
     add_headerfiles("src/**.h")
     add_includedirs("src")
     set_pcxxheader("src/pch.h")
     add_defines("NOMINMAX", "WIN32_LEAN_AND_MEAN", "_CRT_SECURE_NO_WARNINGS")
+    if has_config("dev_telemetry") then
+        add_defines("SUIT_PROTOCOL_DEV_TELEMETRY=1")
+    else
+        add_defines("SUIT_PROTOCOL_DEV_TELEMETRY=0")
+    end
 
 
 target("suit-protocol-deploy")
