@@ -646,22 +646,34 @@ namespace SuitProtocol
 
     std::array<float, 3> SolveBeltTetherReachDeltaActor(const BeltTetherLayout& layout) noexcept
     {
+        auto evalCradleInHips = [](const BeltTetherLayout& l) noexcept {
+            const auto pivot = BuildTetherPivotPlacement(l.pivotOriginInAnchor, l.loadedRestOutRad, 0.0F);
+            const auto pivotInHips = ComposePlacement(l.anchorInHips, pivot);
+            const auto rCradle = MulVec3(pivotInHips.rotation, l.cradleInPivot);
+            return std::array<float, 3>{
+                pivotInHips.translation[0] + pivotInHips.scale * rCradle[0],
+                pivotInHips.translation[1] + pivotInHips.scale * rCradle[1],
+                pivotInHips.translation[2] + pivotInHips.scale * rCradle[2],
+            };
+        };
         const auto refLayout = SolveBeltTetherLayout(SuitHipProfile{}, nullptr);
-        const auto refInHips = EvaluateTetheredHelmetInHips(refLayout, refLayout.loadedRestOutRad, 0.0F, nullptr);
-        const auto actualInHips = EvaluateTetheredHelmetInHips(layout, layout.loadedRestOutRad, 0.0F, nullptr);
+        const auto refCradle = evalCradleInHips(refLayout);
+        const auto actualCradle = evalCradleInHips(layout);
         const std::array<float, 3> dHips{
-            actualInHips.translation[0] - refInHips.translation[0],
-            actualInHips.translation[1] - refInHips.translation[1],
-            actualInHips.translation[2] - refInHips.translation[2],
+            actualCradle[0] - refCradle[0],
+            actualCradle[1] - refCradle[1],
+            actualCradle[2] - refCradle[2],
         };
         if (!IsFinite3(dHips)) return { 0.0F, 0.0F, 0.0F };
         // kHipsFromActor is symmetric orthogonal (A^T == A), so it converts both ways.
         auto dActor = MulVec3(kHipsFromActor, dHips);
-        constexpr float kMaxReachDeltaM = 0.060F;
+        const float azRad = kBeltAzDeg * kDegToRad;
+        const float outProj = dActor[0] * std::cos(azRad) + dActor[1] * std::sin(azRad);
+        const float maxDeltaM = outProj < 0.0F ? 0.035F : 0.060F;
         const float len = std::sqrt(dActor[0] * dActor[0] + dActor[1] * dActor[1] + dActor[2] * dActor[2]);
         if (!std::isfinite(len) || len <= 1e-5F) return { 0.0F, 0.0F, 0.0F };
-        if (len > kMaxReachDeltaM) {
-            const float s = kMaxReachDeltaM / len;
+        if (len > maxDeltaM) {
+            const float s = maxDeltaM / len;
             dActor[0] *= s;
             dActor[1] *= s;
             dActor[2] *= s;

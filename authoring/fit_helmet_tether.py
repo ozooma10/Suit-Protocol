@@ -60,8 +60,8 @@ SPINE_FEATHER = {"C_Spine": 0.25, "C_Spine1": 0.50, "C_Spine2": 0.75}
 # Wrist-local palm center (+X fingers, -Z palm normal, +Z back of hand).
 PALM_IN_WRIST = np.array([0.075, 0.0, -0.018])
 SHELL_CENTER_H = np.array([0.0, 0.010, 0.125])
-# SO(3)-optimal chin-rim grab point on stowed rest helmet (only 13 mm from grip_held!).
-R_PALM_CONTACT_H = np.array([0.112, 0.102, 0.056])
+# Outer-right shell grab point on stowed rest helmet (keeps palm & fingertips ~18-20 cm clear of R_Thigh!).
+R_PALM_CONTACT_H = np.array([0.045, 0.158, 0.130])
 R_FINGER_PREFIXES = ("R_Thumb", "R_Index", "R_Middle", "R_Ring", "R_Pinky", "R_Cup")
 
 # Balanced Guided Catch (v9) fly-through clip/unclip pose on the exact helmet_hold -> rest geodesic
@@ -356,11 +356,13 @@ def constellation_tether_helmet_in_hips(
 
 
 def contact_grip_in_helmet(helmet_world: np.ndarray) -> np.ndarray:
-    """Ergonomic right-hand chin-rim grab at the rear-right hanging rest pose (F11 unstow)."""
+    """Ergonomic outer-right shell grab at the rear-right hanging rest pose (F11 unstow)."""
     r_inv = helmet_world[:3, :3].T
-    z_w = unit(np.array([0.52, 0.72, 0.46]))
-    x_w = unit(np.array([-0.34, 0.64, -0.69]))
-    x_w = unit(x_w - z_w * float(x_w @ z_w))
+    sc_w = (helmet_world @ np.append(SHELL_CENTER_H, 1.0))[:3]
+    palm_w = (helmet_world @ np.append(R_PALM_CONTACT_H, 1.0))[:3]
+    z_w = unit(palm_w - sc_w)
+    x_hint = np.array([-0.08, 0.25, -0.96])
+    x_w = unit(x_hint - z_w * float(x_hint @ z_w))
     y_w = np.cross(z_w, x_w)
     r_grip = r_inv @ np.column_stack([x_w, y_w, z_w])
     t_wrist_h = R_PALM_CONTACT_H - r_grip @ PALM_IN_WRIST
@@ -722,7 +724,7 @@ def plan_clip(
                 u = (3.0 - unstow_exit_slope) * s * s + (unstow_exit_slope - 2.0) * s * s * s
                 q_now = tuple(q_rest_rad[i] * (1.0 - u) + q_clip_rad[i] * u for i in range(5))
                 ao = eval_2link_world(q_now)
-                r_wr = pull_wrist_on_shell(ao, u)
+                r_wr = pull_wrist_on_shell(ao, smoothstep(s))
                 r_on_shell = True
             elif f < num_frames - 1:
                 # Post-unclip (F21..F33): C1-matched SE(3) Hermite lift straight into helmet_hold (0.0 mm palm slide!).
@@ -848,9 +850,21 @@ def build(
         minRightPalmDot=1.0,
         maxHelmetStepDeg=0.0,
         maxHelmetSpeedMps=0.0,
+        minThighPalmClearCm=99.0,
+        minThighFingerClearCm=99.0,
         firstStepMaxArmDeg=0.0,
         lastStepMaxArmDeg=0.0,
     )
+
+    r_thigh_p0 = w_idle_ref["R_Thigh"][:3, 3] - w_idle_ref["C_Hips"][:3, 3]
+    r_thigh_p1 = w_idle_ref["R_Calf"][:3, 3] - w_idle_ref["C_Hips"][:3, 3]
+    r_thigh_seg = r_thigh_p1 - r_thigh_p0
+    r_thigh_seg_sq = float(np.dot(r_thigh_seg, r_thigh_seg))
+
+    def _thigh_clear_cm(pt_world: np.ndarray, hips_pos: np.ndarray) -> float:
+        rel = pt_world - hips_pos
+        t = max(0.0, min(1.0, float((rel - r_thigh_p0) @ r_thigh_seg / r_thigh_seg_sq)))
+        return float(np.linalg.norm(rel - (r_thigh_p0 + t * r_thigh_seg))) * 100.0
 
     num_frames = len(plan)
     solved_worlds: list[dict[str, np.ndarray]] = []
@@ -898,6 +912,12 @@ def build(
         r_fa = unit(wrp - el)
         bend = math.degrees(math.acos(max(-1.0, min(1.0, float(r_fa @ world["R_Wrist"][:3, 0])))))
         stats["maxRightWristBendDeg"] = max(stats["maxRightWristBendDeg"], bend)
+
+        hips_pos = world["C_Hips"][:3, 3]
+        palm_w_all = (world["R_Wrist"] @ np.append(PALM_IN_WRIST, 1.0))[:3]
+        fing_w_all = (world["R_Wrist"] @ np.array([0.14, 0.0, -0.02, 1.0]))[:3]
+        stats["minThighPalmClearCm"] = min(stats["minThighPalmClearCm"], _thigh_clear_cm(palm_w_all, hips_pos))
+        stats["minThighFingerClearCm"] = min(stats["minThighFingerClearCm"], _thigh_clear_cm(fing_w_all, hips_pos))
 
         ao = item["ao"]
         if item["r_on_shell"]:
@@ -1008,6 +1028,11 @@ def build(
         raise ValueError(
             f"{name}: endpoint right-arm step too large: "
             f"first={stats['firstStepMaxArmDeg']:.2f}deg last={stats['lastStepMaxArmDeg']:.2f}deg"
+        )
+    if stats["minThighPalmClearCm"] < 14.0 or stats["minThighFingerClearCm"] < 14.0:
+        raise ValueError(
+            f"{name}: right hand clips thigh: "
+            f"palm={stats['minThighPalmClearCm']:.1f}cm fingers={stats['minThighFingerClearCm']:.1f}cm"
         )
 
     imported = subprocess.run([str(importer), str(target), str(rig)], capture_output=True, text=True, check=True)

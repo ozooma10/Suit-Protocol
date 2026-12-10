@@ -4729,6 +4729,25 @@ namespace
         const auto extremeDelta = SolveBeltTetherReachDeltaActor(SolveBeltTetherLayout(extreme, nullptr));
         const float extremeLen = std::sqrt(extremeDelta[0] * extremeDelta[0] + extremeDelta[1] * extremeDelta[1] + extremeDelta[2] * extremeDelta[2]);
         CHECK(extremeLen <= 0.0601F && extremeLen >= 0.0595F);
+
+        // A helmet whose NIF collar hook sits at a shifted origin on a reference-sized suit must NOT
+        // generate a spurious inward reach shift into the player's thigh.
+        Grip::HelmetProfile shiftedHook{};
+        shiftedHook.halfWidthX = 0.1220;
+        shiftedHook.halfDepthY = 0.1567;
+        shiftedHook.hasCollarHook = true;
+        shiftedHook.collarHookPoint = { -0.095, 0.130, 0.045 };
+        shiftedHook.collarRimOut = { -0.42261826, 0.90630779, 0.0 };
+        const auto shiftedDelta = SolveBeltTetherReachDeltaActor(SolveBeltTetherLayout(SuitHipProfile{}, &shiftedHook));
+        const float shiftedLen = std::sqrt(shiftedDelta[0] * shiftedDelta[0] + shiftedDelta[1] * shiftedDelta[1] + shiftedDelta[2] * shiftedDelta[2]);
+        CHECK(shiftedLen < 1e-4F);
+
+        // Ultra-slim suit inward reach pull stays safely clamped <= 35 mm.
+        const SuitHipProfile ultraSlim{ .beltRadius = 0.105F, .upperHipRadius = 0.105F, .lowerHipRadius = 0.100F, .measured = true };
+        const auto slimDelta = SolveBeltTetherReachDeltaActor(SolveBeltTetherLayout(ultraSlim, nullptr));
+        const float slimLen = std::sqrt(slimDelta[0] * slimDelta[0] + slimDelta[1] * slimDelta[1] + slimDelta[2] * slimDelta[2]);
+        CHECK(slimDelta[0] < -0.010F && slimDelta[1] > 0.015F);
+        CHECK(slimLen <= 0.0351F && slimLen >= 0.0345F);
     }
 
     TEST(TestApplyTetherReachShiftPreservesBoneLengthsAndWristOrientation)
