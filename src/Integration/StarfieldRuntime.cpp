@@ -425,6 +425,8 @@ namespace SuitProtocol
     {
         // No traversal, detach or AV restoration in a replaced world.
         Grip::Clear(ActorFormID());
+        m_kinematicsTracker.Reset();
+        m_kinematicsHasLast = false;
         ResetFirstPersonForLoad(true);
         ResetHelmetSceneAppearance();
         StopFoleyLayerAudio();
@@ -824,20 +826,48 @@ namespace SuitProtocol
         m_activeFirstPersonScene = false;
     }
 
-    std::int32_t StarfieldRuntime::StartActorScene(const char* scene, float blendIn, bool firstPerson)
+    float StarfieldRuntime::ResolveHelmetTempoMultiplier() const
+    {
+        auto* helmet = ResolveStandaloneHelmet();
+        if (!helmet) return 1.0F;
+        return Grip::ResolveHelmetMassProfile(helmet, ResolveEquippedModelFit()).tempoMultiplier;
+    }
+
+    void StarfieldRuntime::TickProceduralKinematics(double nowSeconds, bool frozen)
+    {
+        auto* actor = GetActor();
+        if (!actor || !std::isfinite(nowSeconds)) {
+            m_kinematicsHasLast = false;
+            return;
+        }
+        float dt = 1.0F / 60.0F;
+        if (m_kinematicsHasLast) {
+            dt = static_cast<float>(nowSeconds - m_kinematicsLastSec);
+        }
+        m_kinematicsLastSec = nowSeconds;
+        m_kinematicsHasLast = true;
+        const auto loc = actor->data.location;
+        // Starfield data.angle.z increases clockwise; negate for right-handed CCW yaw around actor +Z.
+        const float ccwYawRad = -actor->data.angle.z;
+        const auto snapshot = m_kinematicsTracker.Step(dt, { loc.x, loc.y, loc.z }, ccwYawRad, frozen);
+        Grip::UpdateActorKinematics(actor->formID, snapshot);
+    }
+
+    std::int32_t StarfieldRuntime::StartActorScene(const char* scene, float blendIn, bool firstPerson, float speed)
     {
         auto* osf = SceneAPI();
         auto* actor = GetActor();
         const auto* helmet = ResolveStandaloneHelmet();
         if (!osf || !actor || !helmet || !ResolveProfile(helmet->formID).SupportsProxy()) return 0;
 
+        const float effectiveSpeed = Juice::ComposeMassScaledSpeed(speed > 0.0F ? speed : 1.0F, 1.0F);
         OSF::API::OSFStartOptions options;
         options.fadeMode = 0;
         options.followActorMode = 1;
         options.sceneControlsMode = 0;
         options.playerInputLockMode = 0;
         std::copy_n("none", 5, options.camera);
-        options.speed = 1.0F;
+        options.speed = effectiveSpeed;
         options.blendIn = blendIn;
 
         RE::Actor* actors[]{ actor };
@@ -867,8 +897,12 @@ namespace SuitProtocol
         if (!handle) {
             if (m_activeFirstPersonScene) StopFirstPersonAudio();
             ResetHelmetSceneAppearance();
+        } else if (std::abs(effectiveSpeed - 1.0F) > 1e-4F) {
+            if (const auto* engine = EngineAPI(); engine && engine->SetSceneSpeed) {
+                (void)engine->SetSceneSpeed(handle, effectiveSpeed);
+            }
         }
-        REX::INFO("[Runtime] OSF scene '{}' -> handle {:#010x} actor={:08X}", scene, handle, actor->formID);
+        REX::INFO("[Runtime] OSF scene '{}' -> handle {:#010x} actor={:08X} speed={:.3f}", scene, handle, actor->formID, effectiveSpeed);
         return handle;
     }
 
@@ -1053,17 +1087,19 @@ namespace SuitProtocol
     {
         const bool equip = IsSealed(request.target);
         const auto* fit = ResolveEquippedModelFit();
-        Grip::Select(GetActor(), ResolveStandaloneHelmet(), !equip, fit, ResolveBeltTetherReachDelta());
+        auto* helmet = ResolveStandaloneHelmet();
+        Grip::Select(GetActor(), helmet, !equip, fit, ResolveBeltTetherReachDelta());
+        const float massTempo = helmet ? Grip::ResolveHelmetMassProfile(helmet, fit).tempoMultiplier : 1.0F;
         if (!m_actor && !request.fromHelmetHold && EquippedHelmetCarriable() && CanStartFirstPerson(GetActor())) {
             return StartActorScene(equip ? HelmetScenes::Equip1P : HelmetScenes::Remove1P,
-                kFirstPersonBlendInSeconds, true);
+                kFirstPersonBlendInSeconds, true, massTempo);
         }
         if (equip) {
             const auto actor = ActorFormID();
             const auto now = Util::NowSeconds();
             const auto choice = m_variation.ChooseEquip(actor, now);
             const auto* scene = HelmetScenes::Equip(choice, request.fromHelmetHold, UseBeltClipRoutes());
-            const auto handle = StartActorScene(scene);
+            const auto handle = StartActorScene(scene, 0.25F, false, massTempo);
             if (handle) {
                 try {
                     m_variation.CommitEquip(actor, choice, now);
@@ -1074,7 +1110,8 @@ namespace SuitProtocol
             }
             return handle;
         }
-        return StartActorScene(HelmetScenes::Remove(request.kind == RequestKind::Manual, UseBeltClipRoutes()));
+        return StartActorScene(HelmetScenes::Remove(request.kind == RequestKind::Manual, UseBeltClipRoutes()),
+            0.25F, false, massTempo);
     }
 
     std::int32_t StarfieldRuntime::StartHelmetHold()
@@ -1084,8 +1121,10 @@ namespace SuitProtocol
             REX::INFO("[Runtime] helmet hold unavailable: no equipped helmet");
             return 0;
         }
-        Grip::Select(GetActor(), helmet, false, ResolveEquippedModelFit(), ResolveBeltTetherReachDelta());
-        return StartActorScene(HelmetScenes::HoldRoute(UseBeltClipRoutes()));
+        const auto* fit = ResolveEquippedModelFit();
+        Grip::Select(GetActor(), helmet, false, fit, ResolveBeltTetherReachDelta());
+        const float massTempo = Grip::ResolveHelmetMassProfile(helmet, fit).tempoMultiplier;
+        return StartActorScene(HelmetScenes::HoldRoute(UseBeltClipRoutes()), 0.25F, false, massTempo);
     }
 
     bool StarfieldRuntime::AdvanceHelmetHold(std::int32_t handle)
@@ -1095,6 +1134,7 @@ namespace SuitProtocol
             m_osf->GetSceneForActor(actor) != handle) {
             return false;
         }
+        const float massTempo = ResolveHelmetTempoMultiplier();
         // Use a crisp 0.14 s blend-in from stationary waist hold into F00-matched held_to_stow
         // so the stow arm starts immediately instead of double-easing over OSF's 0.40 s default.
         if (const auto* engine = EngineAPI(); engine && engine->ReplaceNode) {
@@ -1105,12 +1145,17 @@ namespace SuitProtocol
             opts.blendIn = 0.14F;
             if (engine->ReplaceNode(handle, stowNode, nullptr, 0, &opts)) {
                 m_pendingRedirectNode = stowNode;
-                REX::INFO("[Runtime] helmet carry stowing scene {:#010x} -> '{}' (blend=0.14s)", handle, stowNode);
+                if (engine->SetSceneSpeed) (void)engine->SetSceneSpeed(handle, massTempo);
+                REX::INFO("[Runtime] helmet carry stowing scene {:#010x} -> '{}' (blend=0.14s speed={:.3f})",
+                    handle, stowNode, massTempo);
                 return true;
             }
         }
         if (m_osf->Navigate(handle, "stow")) {
-            REX::INFO("[Runtime] helmet carry stowing scene {:#010x}", handle);
+            if (const auto* engine = EngineAPI(); engine && engine->SetSceneSpeed) {
+                (void)engine->SetSceneSpeed(handle, massTempo);
+            }
+            REX::INFO("[Runtime] helmet carry stowing scene {:#010x} (speed={:.3f})", handle, massTempo);
             return true;
         }
         return false;
@@ -1292,8 +1337,11 @@ namespace SuitProtocol
 
         m_pendingRedirectNode = targetNode;
         EndTetherStrapTracking();
-        Grip::Select(actor, helmet, !IsSealed(plan.request.target), ResolveEquippedModelFit(), ResolveBeltTetherReachDelta());
-        engine->SetSceneSpeed(handle, speed);
+        const auto* fit = ResolveEquippedModelFit();
+        Grip::Select(actor, helmet, !IsSealed(plan.request.target), fit, ResolveBeltTetherReachDelta());
+        const float massTempo = Grip::ResolveHelmetMassProfile(helmet, fit).tempoMultiplier;
+        const float scaledSpeed = Juice::ComposeMassScaledSpeed(speed, massTempo);
+        engine->SetSceneSpeed(handle, scaledSpeed);
         if (commitVariationChoice) {
             try {
                 m_variation.CommitEquip(ActorFormID(), *commitVariationChoice, commitVariationNow);
@@ -1315,7 +1363,7 @@ namespace SuitProtocol
             if (manualAudio) PlayActorAudio(actor, manualAudio);
         }
         REX::INFO("[Runtime] redirected scene {:#010x} ({} -> '{}' @{:.1f}f blend={:.2f}s speed={:.2f}x{})",
-            handle, m_activeNodeId, targetNode, targetFrame, blendIn, speed, firstPerson ? " 1P" : "");
+            handle, m_activeNodeId, targetNode, targetFrame, blendIn, scaledSpeed, firstPerson ? " 1P" : "");
         return true;
     }
 

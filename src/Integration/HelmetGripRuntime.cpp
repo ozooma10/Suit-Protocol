@@ -33,6 +33,48 @@ namespace SuitProtocol::Grip
             bool female{};
         };
         std::vector<Entry> g_defaults, g_overrides;
+        constexpr std::size_t kUpperBodyExtraBones = 5;
+        constexpr std::size_t kUpperBodyGripBones = kOutputBones + kUpperBodyExtraBones; // 32 <= 64 cap
+        constexpr std::size_t kIdxSpine1 = kOutputBones + 0;
+        constexpr std::size_t kIdxNeck = kOutputBones + 1;
+        constexpr std::size_t kIdxNeck1 = kOutputBones + 2;
+        constexpr std::size_t kIdxHead = kOutputBones + 3;
+        constexpr std::size_t kIdxRClav = kOutputBones + 4;
+
+        constexpr std::size_t kStowUpperBodyBones = 8; // R_Biceps..R_AnimObject1 + C_Spine1, C_Neck, C_Head, R_Clavicle
+        constexpr std::size_t kRightArmHoldBones = 5;  // R_Clavicle, R_Biceps, R_Forearm, R_Wrist, R_AnimObject1
+
+        // Lock-free per-actor kinematics updated on the game-thread tick and read in animation worker callbacks.
+        struct AtomicActorKinematics
+        {
+            std::atomic<float> horizontalSpeedMps{ 0.0F };
+            std::atomic<float> yawRateRadPerSec{ 0.0F };
+            std::atomic<float> monotonicSeconds{ 0.0F };
+            std::atomic<float> stridePhaseRad{ 0.0F };
+            std::atomic<std::uint8_t> valid{ 0 };
+
+            void Store(const Juice::ActorKinematicsSnapshot& s) noexcept
+            {
+                horizontalSpeedMps.store(s.horizontalSpeedMps, std::memory_order_relaxed);
+                yawRateRadPerSec.store(s.yawRateRadPerSec, std::memory_order_relaxed);
+                monotonicSeconds.store(s.monotonicSeconds, std::memory_order_relaxed);
+                stridePhaseRad.store(s.stridePhaseRad, std::memory_order_relaxed);
+                valid.store(s.valid ? 1U : 0U, std::memory_order_release);
+            }
+
+            [[nodiscard]] Juice::ActorKinematicsSnapshot Load() const noexcept
+            {
+                if (valid.load(std::memory_order_acquire) == 0U) return {};
+                return {
+                    .horizontalSpeedMps = horizontalSpeedMps.load(std::memory_order_relaxed),
+                    .yawRateRadPerSec = yawRateRadPerSec.load(std::memory_order_relaxed),
+                    .monotonicSeconds = monotonicSeconds.load(std::memory_order_relaxed),
+                    .stridePhaseRad = stridePhaseRad.load(std::memory_order_relaxed),
+                    .valid = true,
+                };
+            }
+        };
+
         // Game-thread writers publish a complete snapshot for animation worker callbacks.
         struct ActorBinding
         {
@@ -42,10 +84,27 @@ namespace SuitProtocol::Grip
             bool hasWaistHoldPose{};
             std::array<float, 3> tetherReachDelta{};
             bool hasTetherReachDelta{};
+            Juice::HelmetMassProfile massProfile{};
+            float bulkyChinTuckMaxDeg{};
+            std::shared_ptr<const AtomicActorKinematics> kinematics;
         };
         using Bindings = std::vector<ActorBinding>;
         std::atomic<std::shared_ptr<const Bindings>> g_bindings;
         std::atomic_bool g_hasBindings{ false };
+        // Game-thread only: keeps each actor's AtomicActorKinematics alive across frame updates and Publish calls.
+        std::unordered_map<unsigned, std::shared_ptr<AtomicActorKinematics>> g_actorKinematics;
+        std::shared_ptr<AtomicActorKinematics> EnsureActorKinematics(unsigned actor)
+        {
+            auto& slot = g_actorKinematics[actor];
+            if (!slot) slot = std::make_shared<AtomicActorKinematics>();
+            return slot;
+        }
+        float ReadArmorWeightKg(const RE::TESObjectARMO* armor) noexcept
+        {
+            if (!armor || !armor->instanceData.has_value()) return 0.0F;
+            const float w = armor->instanceData->weight;
+            return std::isfinite(w) ? w : 0.0F;
+        }
         std::unordered_map<std::string, std::shared_ptr<const Motion>> g_motionCache;
         // Derived profiles and runtime fits depend only on immutable VFS assets, so they persist
         // across loads. Raw decoded NIF-root-space vertex clouds are kept in a tiny LRU solely to
@@ -288,11 +347,6 @@ namespace SuitProtocol::Grip
             }
             return result;
         }
-        std::optional<WaistHoldPose> WaistHoldAdjustment(const std::string& ground, const HelmetModelFit* fit)
-        {
-            const auto* profile = CachedHelmetProfile(ground, fit);
-            return profile ? EstimateWaistHoldPose(*profile) : std::nullopt;
-        }
         Entry Resolve(Entry identity, RE::TESObjectARMO* armor = nullptr, const HelmetModelFit* fit = nullptr, bool allowParametric = false)
         {
             auto e = Match(g_overrides, identity, true);
@@ -367,17 +421,25 @@ namespace SuitProtocol::Grip
         }
         void Publish(unsigned actor,
                      const Entry& row,
+                     RE::TESObjectARMO* armor = nullptr,
                      const HelmetModelFit* fit = nullptr,
                      const std::array<float, 3>& tetherReachDelta = {})
         {
             const auto current = g_bindings.load();
             auto motion = PreparedGrip(row);
-            const auto waist = row.edit.wideBrim ? std::nullopt : WaistHoldAdjustment(row.ground, fit);
+            const auto* profile = CachedHelmetProfile(row.ground, fit);
+            const auto waist = (row.edit.wideBrim || !profile) ? std::nullopt : EstimateWaistHoldPose(*profile);
             const bool hasReach = HasReachDelta(tetherReachDelta);
+            const auto mass = Juice::ComputeHelmetMassProfile(ReadArmorWeightKg(armor), profile);
+            const float chinTuckMaxDeg = Juice::ComputeBulkyChinTuckMaxDeg(profile);
+            auto kinematics = EnsureActorKinematics(actor);
             if (current) {
                 if (const auto existing = std::ranges::find(*current, actor, &ActorBinding::actor);
                     existing != current->end() && existing->motion == motion && SameWaistHold(*existing, waist) &&
-                    existing->hasTetherReachDelta == hasReach && existing->tetherReachDelta == tetherReachDelta) {
+                    existing->hasTetherReachDelta == hasReach && existing->tetherReachDelta == tetherReachDelta &&
+                    existing->massProfile.massFactor == mass.massFactor &&
+                    existing->bulkyChinTuckMaxDeg == chinTuckMaxDeg &&
+                    existing->kinematics == kinematics) {
                     return;
                 }
             }
@@ -391,8 +453,20 @@ namespace SuitProtocol::Grip
                 REX::DEBUG("[HelmetGrip] actor {:08X} tether reach delta ({:+.1f}, {:+.1f}, {:+.1f}) mm",
                     actor, tetherReachDelta[0] * 1000.0F, tetherReachDelta[1] * 1000.0F, tetherReachDelta[2] * 1000.0F);
             }
-            ActorBinding updated{ actor, std::move(motion), waist.value_or(WaistHoldPose{}), waist.has_value(),
-                                  tetherReachDelta, hasReach };
+            REX::DEBUG("[HelmetGrip] actor {:08X} juice mass={:.2f}kg (factor={:.2f}, tempo={:.3f}x, {}) chinTuck={:.1f}deg",
+                actor, mass.weightKg, mass.massFactor, mass.tempoMultiplier,
+                mass.fromWeight ? "weight" : "volume", chinTuckMaxDeg);
+            ActorBinding updated{
+                actor,
+                std::move(motion),
+                waist.value_or(WaistHoldPose{}),
+                waist.has_value(),
+                tetherReachDelta,
+                hasReach,
+                mass,
+                chinTuckMaxDeg,
+                std::move(kinematics),
+            };
             auto found = std::ranges::find(*next, actor, &ActorBinding::actor);
             if (found != next->end()) *found = std::move(updated);
             else next->push_back(std::move(updated));
@@ -419,31 +493,64 @@ namespace SuitProtocol::Grip
         }
         void SampleGrip(unsigned actor, float seconds, float* const* slots, unsigned count) noexcept
         {
-            if (seconds < 0.0F || !std::isfinite(seconds)) return;
-            if (seconds <= float(kGripLastFrame) / kLibraryFps) {
-                WithBoundActor(actor, [&](const ActorBinding& b) {
-                    if (b.motion) b.motion->Apply(seconds, slots, count);
-                });
-                return;
-            }
-            if (!slots || count <= kShellBone || !slots[kShellBone]) return;
+            if (seconds < 0.0F || !std::isfinite(seconds) || !slots || count < kOutputBones) return;
             const float frame = seconds * static_cast<float>(kLibraryFps);
-            const float w = SmoothWeight((frame - 120.0F) / 18.0F);
-            if (w <= 0.0F) return;
+            const bool inGrip = seconds <= float(kGripLastFrame) / kLibraryFps;
+            const float waistW = SmoothWeight((frame - 120.0F) / 18.0F);
+            const bool hasExtra = count >= kUpperBodyGripBones;
             WithBoundActor(actor, [&](const ActorBinding& b) {
-                if (b.hasWaistHoldPose) ApplyWaistHoldCarrierPose(slots[kShellBone], b.waistHoldPose, w);
+                if (inGrip && b.motion) {
+                    b.motion->Apply(seconds, slots, static_cast<unsigned>(kOutputBones));
+                }
+                if (waistW > 0.0F && b.hasWaistHoldPose && slots[kShellBone]) {
+                    ApplyWaistHoldCarrierPose(slots[kShellBone], b.waistHoldPose, waistW);
+                }
+                if (!hasExtra) return;
+
+                // Bulky-shell dynamic chin-tuck during crown-clearance lift (F64..F88; exact 0 at F63 hide_head).
+                const auto chinTuck = Juice::EvaluateBulkyChinTuck(frame, 64.0F, 88.0F, b.bulkyChinTuckMaxDeg);
+                Juice::ApplyHeadNeckAdditive(slots[kIdxNeck], slots[kIdxHead], chinTuck);
+
+                // Mass-scaled spine counter-balance & shoulder droop as helmet lowers to waist, plus
+                // subtle single-hand catch droop as the left hand releases onto the right waist cradle.
+                const float balanceEnv = Juice::SmoothWindowEnvelope(frame, 66.0F, 84.0F, 134.0F, 141.0F);
+                const float droopEnv = Juice::SmoothWindowEnvelope(frame, 86.0F, 114.0F, 141.0F, 142.0F);
+                const float catchEnv = Juice::SmoothWindowEnvelope(frame, 84.0F, 95.0F, 100.0F, 122.0F);
+                const auto bal = Juice::EvaluateUpperBodyMassBalance(balanceEnv, droopEnv, catchEnv, b.massProfile, false);
+                Juice::ApplySpineClavicleBalance(slots[kIdxSpine1], slots[kIdxRClav],
+                    bal.spineLeanLeftDeg, bal.spineLeanBackDeg, bal.clavicleDroopDeg);
+                if (bal.wristCatchDroopDeg > 1e-4F) {
+                    (void)Juice::ApplyWristActorRotation(slots[kIdxRClav], slots[3], slots[4], slots[5],
+                        -bal.wristCatchDroopDeg, 0.0F, 0.0F);
+                }
+
+                // Zero-pop head handoff micro-convergence leaving hide_head (F63 -> F66).
+                const float handoffW = Juice::EvaluateHeadHandoffEnvelope(frame, 63.0F, false, 3.0F);
+                if (handoffW > 1e-5F) {
+                    (void)Juice::ApplyLiveHeadHandoffConvergence(
+                        slots[kIdxNeck], slots[kIdxNeck1], slots[kIdxHead],
+                        slots[kIdxRClav], slots[3], slots[4], slots[5], slots[kShellBone], handoffW);
+                }
             });
         }
         void SampleWaistHold(unsigned actor, float seconds, float* const* slots, unsigned count) noexcept
         {
-            if (seconds < 0.0F || !std::isfinite(seconds) || !slots || count < 1 || !slots[0]) return;
+            if (seconds < 0.0F || !std::isfinite(seconds) || !slots || count < kRightArmHoldBones) return;
             WithBoundActor(actor, [&](const ActorBinding& b) {
-                if (b.hasWaistHoldPose) ApplyWaistHoldCarrierPose(slots[0], b.waistHoldPose, 1.0F);
+                if (b.hasWaistHoldPose && slots[4]) {
+                    ApplyWaistHoldCarrierPose(slots[4], b.waistHoldPose, 1.0F);
+                }
+                const auto kin = b.kinematics ? b.kinematics->Load() : Juice::ActorKinematicsSnapshot{};
+                const auto idle = Juice::EvaluateHoldIdle(kin, b.massProfile);
+                Juice::ApplySpineClavicleBalance(nullptr, slots[0], 0.0F, 0.0F, idle.clavicleDroopDeg);
+                (void)ApplyTetherReachShift(slots + 1, 3, idle.wristShiftActor, 1.0F);
+                (void)Juice::ApplyWristActorRotation(slots[0], slots[1], slots[2], slots[3],
+                    idle.wristPitchDeg, idle.wristRollDeg, idle.wristYawDeg);
             });
         }
         void SampleHeldToStow(unsigned actor, float seconds, float* const* slots, unsigned count) noexcept
         {
-            if (seconds < 0.0F || !std::isfinite(seconds) || !slots || count < kTetherArmBones) return;
+            if (seconds < 0.0F || !std::isfinite(seconds) || !slots || count < kStowUpperBodyBones) return;
             const float frame = seconds * static_cast<float>(kLibraryFps);
             // Fade per-helmet waist-hold carrier offset smoothly out across F02..F12, and ramp
             // bulky-suit belt reach shift smoothly into the F16..F17 fly-through clip and back by F25.
@@ -451,73 +558,142 @@ namespace SuitProtocol::Grip
             const float reachW = frame <= 2.0F ? 0.0F
                 : (frame <= 16.0F ? SmoothWeight((frame - 2.0F) / 14.0F)
                 : (frame <= 17.0F ? 1.0F : 1.0F - SmoothWeight((frame - 17.0F) / 8.0F)));
-            if (waistW <= 0.0F && reachW <= 0.0F) return;
+            // Pre-stow down-right hip glance (~220 ms smoothstep bell leading the F16 carabiner clip).
+            const auto glance = Juice::EvaluateHipGlance(frame, 5.0F, 12.5F, 20.5F);
+            const float balanceEnv = Juice::SmoothWindowEnvelope(frame, 0.0F, 4.0F, 15.0F, 24.0F);
+            const float droopEnv = 1.0F - SmoothWeight((frame - 14.0F) / 9.0F);
             WithBoundActor(actor, [&](const ActorBinding& b) {
                 if (reachW > 0.0F && b.hasTetherReachDelta) {
-                    (void)ApplyTetherReachShift(slots, count, b.tetherReachDelta, reachW);
+                    (void)ApplyTetherReachShift(slots, 3, b.tetherReachDelta, reachW);
                 }
                 if (waistW > 0.0F && b.hasWaistHoldPose && slots[3]) {
                     ApplyWaistHoldCarrierPose(slots[3], b.waistHoldPose, waistW);
                 }
+                Juice::ApplyHeadNeckAdditive(slots[5], slots[6], glance);
+                const auto bal = Juice::EvaluateUpperBodyMassBalance(balanceEnv, droopEnv, 0.0F, b.massProfile, false);
+                Juice::ApplySpineClavicleBalance(slots[4], slots[7],
+                    bal.spineLeanLeftDeg, bal.spineLeanBackDeg, bal.clavicleDroopDeg);
             });
         }
         void SampleStowToHeld(unsigned actor, float seconds, float* const* slots, unsigned count) noexcept
         {
-            if (seconds < 0.0F || !std::isfinite(seconds) || !slots || count < kTetherArmBones) return;
+            if (seconds < 0.0F || !std::isfinite(seconds) || !slots || count < kStowUpperBodyBones) return;
             const float frame = seconds * static_cast<float>(kLibraryFps);
             // Hold bulky-suit belt reach shift across grab (F11) through the carabiner-coupled
             // pull to fly-through unclip (F21), then release smoothly and fade waist-hold tuck into F33.
             const float waistW = SmoothWeight((frame - 21.0F) / 11.0F);
             const float reachW = frame <= 11.0F ? SmoothWeight(frame / 11.0F)
                 : (frame <= 21.0F ? 1.0F : 1.0F - SmoothWeight((frame - 21.0F) / 10.0F));
-            if (waistW <= 0.0F && reachW <= 0.0F) return;
+            // Pre-unstow down-right hip glance (~220 ms smoothstep bell across grab F11 -> unclip F21).
+            const auto glance = Juice::EvaluateHipGlance(frame, 3.0F, 12.0F, 21.0F);
+            const float balanceEnv = Juice::SmoothWindowEnvelope(frame, 11.0F, 22.0F, 30.0F, 34.0F);
+            const float droopEnv = SmoothWeight((frame - 11.0F) / 14.0F);
+            const float catchEnv = Juice::SmoothWindowEnvelope(frame, 20.0F, 24.5F, 26.0F, 32.5F);
             WithBoundActor(actor, [&](const ActorBinding& b) {
                 if (reachW > 0.0F && b.hasTetherReachDelta) {
-                    (void)ApplyTetherReachShift(slots, count, b.tetherReachDelta, reachW);
+                    (void)ApplyTetherReachShift(slots, 3, b.tetherReachDelta, reachW);
                 }
                 if (waistW > 0.0F && b.hasWaistHoldPose && slots[3]) {
                     ApplyWaistHoldCarrierPose(slots[3], b.waistHoldPose, waistW);
+                }
+                Juice::ApplyHeadNeckAdditive(slots[5], slots[6], glance);
+                const auto bal = Juice::EvaluateUpperBodyMassBalance(balanceEnv, droopEnv, catchEnv, b.massProfile, false);
+                Juice::ApplySpineClavicleBalance(slots[4], slots[7],
+                    bal.spineLeanLeftDeg, bal.spineLeanBackDeg, bal.clavicleDroopDeg);
+                if (bal.wristCatchDroopDeg > 1e-4F) {
+                    (void)Juice::ApplyWristActorRotation(slots[7], slots[0], slots[1], slots[2],
+                        -bal.wristCatchDroopDeg, 0.0F, 0.0F);
                 }
             });
         }
         void SampleHeldToStowTucked(unsigned actor, float seconds, float* const* slots, unsigned count) noexcept
         {
-            if (seconds < 0.0F || !std::isfinite(seconds) || !slots || count < 1 || !slots[0]) return;
+            if (seconds < 0.0F || !std::isfinite(seconds) || !slots || count < kRightArmHoldBones) return;
             const float frame = seconds * static_cast<float>(kLibraryFps);
             const float w = 1.0F - SmoothWeight((frame - 2.0F) / 14.0F);
-            if (w <= 0.0F) return;
+            const float droopEnv = 1.0F - SmoothWeight((frame - 2.0F) / 14.0F);
+            if (w <= 0.0F && droopEnv <= 0.0F) return;
             WithBoundActor(actor, [&](const ActorBinding& b) {
-                if (b.hasWaistHoldPose) ApplyWaistHoldCarrierPose(slots[0], b.waistHoldPose, w);
+                if (w > 0.0F && b.hasWaistHoldPose && slots[4]) {
+                    ApplyWaistHoldCarrierPose(slots[4], b.waistHoldPose, w);
+                }
+                const auto bal = Juice::EvaluateUpperBodyMassBalance(0.0F, droopEnv, 0.0F, b.massProfile, false);
+                Juice::ApplySpineClavicleBalance(nullptr, slots[0], 0.0F, 0.0F, bal.clavicleDroopDeg);
             });
         }
         void SampleStowToHeldTucked(unsigned actor, float seconds, float* const* slots, unsigned count) noexcept
         {
-            if (seconds < 0.0F || !std::isfinite(seconds) || !slots || count < 1 || !slots[0]) return;
+            if (seconds < 0.0F || !std::isfinite(seconds) || !slots || count < kRightArmHoldBones) return;
             const float frame = seconds * static_cast<float>(kLibraryFps);
             const float w = SmoothWeight((frame - 15.0F) / 9.0F);
-            if (w <= 0.0F) return;
+            const float droopEnv = SmoothWeight((frame - 15.0F) / 9.0F);
+            const float catchEnv = Juice::SmoothWindowEnvelope(frame, 15.0F, 18.5F, 19.5F, 24.0F);
+            if (w <= 0.0F && droopEnv <= 0.0F && catchEnv <= 0.0F) return;
             WithBoundActor(actor, [&](const ActorBinding& b) {
-                if (b.hasWaistHoldPose) ApplyWaistHoldCarrierPose(slots[0], b.waistHoldPose, w);
+                if (w > 0.0F && b.hasWaistHoldPose && slots[4]) {
+                    ApplyWaistHoldCarrierPose(slots[4], b.waistHoldPose, w);
+                }
+                const auto bal = Juice::EvaluateUpperBodyMassBalance(0.0F, droopEnv, catchEnv, b.massProfile, false);
+                Juice::ApplySpineClavicleBalance(nullptr, slots[0], 0.0F, 0.0F, bal.clavicleDroopDeg);
+                if (bal.wristCatchDroopDeg > 1e-4F) {
+                    (void)Juice::ApplyWristActorRotation(slots[0], slots[1], slots[2], slots[3],
+                        -bal.wristCatchDroopDeg, 0.0F, 0.0F);
+                }
             });
         }
         template <EquipClip Clip> void SampleEquip(unsigned actor, float seconds, float* const* slots, unsigned count) noexcept
         {
-            if (seconds < 0.0F || !std::isfinite(seconds)) return;
+            if (seconds < 0.0F || !std::isfinite(seconds) || !slots || count < kEquipBones) return;
             constexpr float kWaistFadeFrames = Clip == EquipClip::Lin ? 28.0F : 20.0F;
+            constexpr float kShowHeadFrame = Clip == EquipClip::Lin ? 71.0F : 73.0F;
+            constexpr float kSeatSettledFrame = Clip == EquipClip::Lin ? 74.0F : 76.0F;
+            constexpr float kChinTuckStart = Clip == EquipClip::Lin ? 44.0F : 46.0F;
+            constexpr float kChinTuckEnd = Clip == EquipClip::Lin ? 68.0F : 70.0F;
             const float frame = seconds * static_cast<float>(kLibraryFps);
+            const bool hasExtra = count >= kUpperBodyGripBones;
             WithBoundActor(actor, [&](const ActorBinding& b) {
-                if (b.motion) b.motion->ApplyEquip(Clip, seconds, slots, count);
-                if (frame < kWaistFadeFrames && b.hasWaistHoldPose && slots && count > kShellBone && slots[kShellBone]) {
+                if (b.motion) b.motion->ApplyEquip(Clip, seconds, slots, static_cast<unsigned>(kEquipBones));
+                if (frame < kWaistFadeFrames && b.hasWaistHoldPose && slots[kShellBone]) {
                     const float w = 1.0F - SmoothWeight(frame / kWaistFadeFrames);
                     ApplyWaistHoldCarrierPose(slots[kShellBone], b.waistHoldPose, w);
+                }
+                if (!hasExtra) return;
+
+                // Bulky-shell crown-clearance chin-tuck + post-seal comfort micro-nod.
+                const auto headDelta =
+                    Juice::EvaluateBulkyChinTuck(frame, kChinTuckStart, kChinTuckEnd, b.bulkyChinTuckMaxDeg) +
+                    Juice::EvaluatePostSealComfortNod(frame, kSeatSettledFrame, b.massProfile.massFactor);
+                Juice::ApplyHeadNeckAdditive(slots[kIdxNeck], slots[kIdxHead], headDelta);
+
+                // Mass-scaled upper-body counter-balance during lift, settling to 0 before show_head.
+                const float balanceEnv = Juice::SmoothWindowEnvelope(frame, 4.0F, 24.0F, kShowHeadFrame - 9.0F, kShowHeadFrame - 3.0F);
+                const float droopEnv = 1.0F - SmoothWeight(frame / (Clip == EquipClip::Lin ? 24.0F : 18.0F));
+                const auto bal = Juice::EvaluateUpperBodyMassBalance(balanceEnv, droopEnv, 0.0F, b.massProfile, true);
+                Juice::ApplySpineClavicleBalance(slots[kIdxSpine1], slots[kIdxRClav],
+                    bal.spineLeanLeftDeg, bal.spineLeanBackDeg, bal.clavicleDroopDeg);
+
+                // Zero-pop head handoff micro-convergence entering show_head (3 frames into F71/F73).
+                const float handoffW = Juice::EvaluateHeadHandoffEnvelope(frame, kShowHeadFrame, true, 3.0F);
+                if (handoffW > 1e-5F) {
+                    (void)Juice::ApplyLiveHeadHandoffConvergence(
+                        slots[kIdxNeck], slots[kIdxNeck1], slots[kIdxHead],
+                        slots[kIdxRClav], slots[3], slots[4], slots[5], slots[kShellBone], handoffW);
                 }
             });
         }
         template <EquipClip Clip, bool BeltClip, int OutSpliceFrame, int FrameOffset>
         void SampleStowedToHead(unsigned actor, float seconds, float* const* slots, unsigned count) noexcept
         {
-            if (seconds < 0.0F || !std::isfinite(seconds) || !slots || count != kEquipBones) return;
+            if (seconds < 0.0F || !std::isfinite(seconds) || !slots || count < kEquipBones) return;
             const float frame = seconds * static_cast<float>(kLibraryFps);
+            const float srcFrame = frame - static_cast<float>(FrameOffset);
+            constexpr float kShowHeadFrame = (Clip == EquipClip::Lin ? 71.0F : 73.0F) + static_cast<float>(FrameOffset);
+            constexpr float kSeatSettledFrame = (Clip == EquipClip::Lin ? 74.0F : 76.0F) + static_cast<float>(FrameOffset);
+            constexpr float kChinTuckStart = Clip == EquipClip::Lin ? 44.0F : 46.0F;
+            constexpr float kChinTuckEnd = Clip == EquipClip::Lin ? 68.0F : 70.0F;
+            constexpr float kGrabFrame = BeltClip ? 11.0F : 15.0F;
+            constexpr float kUnclipFrame = BeltClip ? 21.0F : 15.0F;
+
             // Belt-clip prefix (F00..F31): apply bulky-suit belt reach shift across grab (F11) through
             // unclip (F21), fading cleanly to zero by F31 (well before the OutSpliceFrame=42 join).
             const float reachW = BeltClip
@@ -525,15 +701,48 @@ namespace SuitProtocol::Grip
                 : (frame <= 21.0F ? 1.0F : 1.0F - SmoothWeight((frame - 21.0F) / 10.0F)))
                 : 0.0F;
             const bool inTail = frame >= static_cast<float>(OutSpliceFrame);
-            if (reachW <= 0.0F && !inTail) return;
+            const bool hasExtra = count >= kUpperBodyGripBones;
             WithBoundActor(actor, [&](const ActorBinding& b) {
                 if (reachW > 0.0F && b.hasTetherReachDelta) {
                     (void)ApplyTetherReachShift(slots + 3, 3, b.tetherReachDelta, reachW);
                 }
                 if (inTail && b.motion) {
-                    const float srcSeconds = (frame - static_cast<float>(FrameOffset)) / static_cast<float>(kLibraryFps);
+                    const float srcSeconds = srcFrame / static_cast<float>(kLibraryFps);
                     const float entryBlend = SmoothWeight((frame - static_cast<float>(OutSpliceFrame)) / 6.0F);
-                    b.motion->ApplyEquip(Clip, srcSeconds, slots, count, entryBlend);
+                    b.motion->ApplyEquip(Clip, srcSeconds, slots, static_cast<unsigned>(kEquipBones), entryBlend);
+                }
+                if (!hasExtra) return;
+
+                // Pre-unstow hip glance + bulky chin-tuck during crown pass + post-seal comfort micro-nod.
+                const auto glance = BeltClip
+                    ? Juice::EvaluateHipGlance(frame, 3.0F, 12.0F, 21.0F)
+                    : Juice::EvaluateHipGlance(frame, 5.0F, 14.0F, 23.0F);
+                const auto headDelta = glance +
+                    Juice::EvaluateBulkyChinTuck(srcFrame, kChinTuckStart, kChinTuckEnd, b.bulkyChinTuckMaxDeg) +
+                    Juice::EvaluatePostSealComfortNod(frame, kSeatSettledFrame, b.massProfile.massFactor);
+                Juice::ApplyHeadNeckAdditive(slots[kIdxNeck], slots[kIdxHead], headDelta);
+
+                // Mass-scaled spine counter-balance, single-arm shoulder droop on sweep, and post-unclip catch droop.
+                const float balanceEnv = Juice::SmoothWindowEnvelope(frame, kGrabFrame, kUnclipFrame + 8.0F,
+                    kShowHeadFrame - 9.0F, kShowHeadFrame - 3.0F);
+                const float droopEnv = Juice::SmoothWindowEnvelope(frame, kGrabFrame, kUnclipFrame + 4.0F,
+                    static_cast<float>(OutSpliceFrame) - 4.0F, static_cast<float>(OutSpliceFrame) + 8.0F);
+                const float catchEnv = Juice::SmoothWindowEnvelope(frame, kUnclipFrame, kUnclipFrame + 5.0F,
+                    kUnclipFrame + 7.0F, std::min(static_cast<float>(OutSpliceFrame), kUnclipFrame + 15.0F));
+                const auto bal = Juice::EvaluateUpperBodyMassBalance(balanceEnv, droopEnv, catchEnv, b.massProfile, inTail);
+                Juice::ApplySpineClavicleBalance(slots[kIdxSpine1], slots[kIdxRClav],
+                    bal.spineLeanLeftDeg, bal.spineLeanBackDeg, bal.clavicleDroopDeg);
+                if (bal.wristCatchDroopDeg > 1e-4F) {
+                    (void)Juice::ApplyWristActorRotation(slots[kIdxRClav], slots[3], slots[4], slots[5],
+                        -bal.wristCatchDroopDeg, 0.0F, 0.0F);
+                }
+
+                // Zero-pop head handoff micro-convergence entering show_head (3 frames into kShowHeadFrame).
+                const float handoffW = Juice::EvaluateHeadHandoffEnvelope(frame, kShowHeadFrame, true, 3.0F);
+                if (handoffW > 1e-5F) {
+                    (void)Juice::ApplyLiveHeadHandoffConvergence(
+                        slots[kIdxNeck], slots[kIdxNeck1], slots[kIdxHead],
+                        slots[kIdxRClav], slots[3], slots[4], slots[5], slots[kShellBone], handoffW);
                 }
             });
         }
@@ -830,8 +1039,22 @@ namespace SuitProtocol::Grip
         const auto it = g_groundSkinnedCache.find(normGround);
         return it != g_groundSkinnedCache.end() && it->second;
     }
+    void UpdateActorKinematics(unsigned actor, const Juice::ActorKinematicsSnapshot& snapshot) noexcept
+    {
+        if (!actor) return;
+        const auto it = g_actorKinematics.find(actor);
+        if (it != g_actorKinematics.end() && it->second) {
+            it->second->Store(snapshot);
+        }
+    }
+    Juice::HelmetMassProfile ResolveHelmetMassProfile(RE::TESObjectARMO* armor, const HelmetModelFit* fit)
+    {
+        const auto* profile = CachedProfileForHelmet(armor, fit);
+        return Juice::ComputeHelmetMassProfile(ReadArmorWeightKg(armor), profile);
+    }
     void Clear(unsigned actor)
     {
+        g_actorKinematics.erase(actor);
         const auto current = g_bindings.load();
         if (!current || std::ranges::find(*current, actor, &ActorBinding::actor) == current->end()) return;
         auto next = std::make_shared<Bindings>(*current);
@@ -844,6 +1067,7 @@ namespace SuitProtocol::Grip
     {
         g_hasBindings.store(false, std::memory_order_release);
         g_bindings.store(nullptr);
+        g_actorKinematics.clear();
         g_studio = {};
         ++g_fitRevision;
         g_nextRemoval.reset();
@@ -864,41 +1088,54 @@ namespace SuitProtocol::Grip
             auto fn =
                 module ? reinterpret_cast<OSF::API::RegisterClipPose>(REX::W32::GetProcAddress(module, "OSF_RegisterClipPoseV1")) : nullptr;
             auto names = libraryJson.at("output").get<std::array<std::string, kOutputBones>>();
-            std::array<const char*, kOutputBones> pointers{};
-            for (size_t i = 0; i < names.size(); ++i) pointers[i] = names[i].c_str();
-            g_ready = fn && fn(kGripResource, pointers.data(), kOutputBones, SampleGrip);
+            // Append upper-body procedural joints (C_Spine1, C_Neck, C_Neck1, C_Head, R_Clavicle)
+            // after the 27 standard grip slots: 32 total joints (well within OSF's 64-joint cap).
+            std::array<const char*, kUpperBodyGripBones> upperPointers{};
+            for (size_t i = 0; i < names.size(); ++i) upperPointers[i] = names[i].c_str();
+            upperPointers[kIdxSpine1] = "C_Spine1";
+            upperPointers[kIdxNeck] = "C_Neck";
+            upperPointers[kIdxNeck1] = "C_Neck1";
+            upperPointers[kIdxHead] = "C_Head";
+            upperPointers[kIdxRClav] = "R_Clavicle";
+            g_ready = fn && fn(kGripResource, upperPointers.data(), static_cast<std::uint32_t>(kUpperBodyGripBones), SampleGrip);
             if (g_ready && libraryJson.contains("equipReference")) {
-                const bool lin =
-                    fn("OSF/SuitProtocol/Animations/helmet_held_to_head.af", pointers.data(), kEquipBones, SampleEquip<EquipClip::Lin>);
-                const bool heller =
-                    fn("OSF/SuitProtocol/Animations/helmet_held_to_head_heller.af", pointers.data(), kEquipBones, SampleEquip<EquipClip::Heller>);
+                const bool lin = fn("OSF/SuitProtocol/Animations/helmet_held_to_head.af",
+                    upperPointers.data(), static_cast<std::uint32_t>(kUpperBodyGripBones), SampleEquip<EquipClip::Lin>);
+                const bool heller = fn("OSF/SuitProtocol/Animations/helmet_held_to_head_heller.af",
+                    upperPointers.data(), static_cast<std::uint32_t>(kUpperBodyGripBones), SampleEquip<EquipClip::Heller>);
                 const bool contLin = fn(
                     "OSF/SuitProtocol/Animations/helmet_stowed_to_head.af",
-                    pointers.data(), kEquipBones,
+                    upperPointers.data(), static_cast<std::uint32_t>(kUpperBodyGripBones),
                     SampleStowedToHead<EquipClip::Lin, true, kContinuousLinOutSplice, kContinuousLinFrameOffset>);
                 const bool contHeller = fn(
                     "OSF/SuitProtocol/Animations/helmet_stowed_to_head_heller.af",
-                    pointers.data(), kEquipBones,
+                    upperPointers.data(), static_cast<std::uint32_t>(kUpperBodyGripBones),
                     SampleStowedToHead<EquipClip::Heller, true, kContinuousHellerOutSplice, kContinuousHellerFrameOffset>);
                 const bool contTuckedLin = fn(
                     "OSF/SuitProtocol/Animations/helmet_stowed_to_head_tucked.af",
-                    pointers.data(), kEquipBones,
+                    upperPointers.data(), static_cast<std::uint32_t>(kUpperBodyGripBones),
                     SampleStowedToHead<EquipClip::Lin, false, kContinuousTuckedLinOutSplice, kContinuousTuckedLinFrameOffset>);
                 const bool contTuckedHeller = fn(
                     "OSF/SuitProtocol/Animations/helmet_stowed_to_head_heller_tucked.af",
-                    pointers.data(), kEquipBones,
+                    upperPointers.data(), static_cast<std::uint32_t>(kUpperBodyGripBones),
                     SampleStowedToHead<EquipClip::Heller, false, kContinuousTuckedHellerOutSplice, kContinuousTuckedHellerFrameOffset>);
                 REX::INFO("[HelmetGrip] equip playback Lin={} Heller={} Continuous=({},{}) Tucked=({},{})",
                     lin, heller, contLin, contHeller, contTuckedLin, contTuckedHeller);
             }
             if (g_ready) {
-                const char* shellOnly[]{ "R_AnimObject1" };
-                const char* tetherArm[]{ "R_Biceps", "R_Forearm", "R_Wrist", "R_AnimObject1" };
-                const bool hold = fn("OSF/SuitProtocol/Animations/helmet_hold.af", shellOnly, 1, SampleWaistHold);
-                const bool toStow = fn("OSF/SuitProtocol/Animations/helmet_held_to_stow.af", tetherArm, kTetherArmBones, SampleHeldToStow);
-                const bool fromStow = fn("OSF/SuitProtocol/Animations/helmet_stow_to_held.af", tetherArm, kTetherArmBones, SampleStowToHeld);
-                const bool toStowTucked = fn("OSF/SuitProtocol/Animations/helmet_held_to_stow_tucked.af", shellOnly, 1, SampleHeldToStowTucked);
-                const bool fromStowTucked = fn("OSF/SuitProtocol/Animations/helmet_stow_to_held_tucked.af", shellOnly, 1, SampleStowToHeldTucked);
+                const char* rightArmHold[]{ "R_Clavicle", "R_Biceps", "R_Forearm", "R_Wrist", "R_AnimObject1" };
+                const char* stowUpper[]{ "R_Biceps", "R_Forearm", "R_Wrist", "R_AnimObject1",
+                                         "C_Spine1", "C_Neck", "C_Head", "R_Clavicle" };
+                const bool hold = fn("OSF/SuitProtocol/Animations/helmet_hold.af",
+                    rightArmHold, static_cast<std::uint32_t>(kRightArmHoldBones), SampleWaistHold);
+                const bool toStow = fn("OSF/SuitProtocol/Animations/helmet_held_to_stow.af",
+                    stowUpper, static_cast<std::uint32_t>(kStowUpperBodyBones), SampleHeldToStow);
+                const bool fromStow = fn("OSF/SuitProtocol/Animations/helmet_stow_to_held.af",
+                    stowUpper, static_cast<std::uint32_t>(kStowUpperBodyBones), SampleStowToHeld);
+                const bool toStowTucked = fn("OSF/SuitProtocol/Animations/helmet_held_to_stow_tucked.af",
+                    rightArmHold, static_cast<std::uint32_t>(kRightArmHoldBones), SampleHeldToStowTucked);
+                const bool fromStowTucked = fn("OSF/SuitProtocol/Animations/helmet_stow_to_held_tucked.af",
+                    rightArmHold, static_cast<std::uint32_t>(kRightArmHoldBones), SampleStowToHeldTucked);
                 REX::INFO("[HelmetGrip] waist-hold playback Hold={} HeldToStow={} StowToHeld={} Tucked=({},{})",
                     hold, toStow, fromStow, toStowTucked, fromStowTucked);
 
@@ -929,7 +1166,7 @@ namespace SuitProtocol::Grip
         try {
             auto e = SelectEntry(actor, armor, removal, fit);
             if (!e.preset.empty()) {
-                Publish(actor->formID, e, fit, tetherReachDeltaActor);
+                Publish(actor->formID, e, armor, fit, tetherReachDeltaActor);
                 REX::INFO("[HelmetGrip] actor {:08X} using {}", actor->formID, e.preset);
                 return true;
             }
@@ -979,7 +1216,7 @@ namespace SuitProtocol::Grip
                 if (op == "reload") ReadOverrides();
                 auto e = Resolve(std::move(identity), armor, runtime->StudioCurrentFit(), true);
                 if (e.preset.empty()) e.preset = "constellation-v1";
-                Publish(kPlayerFormID, e, runtime->StudioCurrentFit());
+                Publish(kPlayerFormID, e, armor, runtime->StudioCurrentFit());
                 const auto starting = CarriedAlignment::FromFit(runtime->StudioCurrentFit());
                 g_studio = { armor->formID, std::move(e), room->formID, starting };
                 runtime->RefreshStudioAlignment();
@@ -999,7 +1236,7 @@ namespace SuitProtocol::Grip
                 if (j.contains("baseGrip")) candidate.preset = j.at("baseGrip").get<std::string>();
                 if (!g_library.HasPreset(candidate.preset)) throw std::runtime_error("Unknown base grip.");
                 const auto draftFit = candidate.alignment ? std::optional{ candidate.alignment->Fit() } : std::nullopt;
-                Publish(kPlayerFormID, candidate, draftFit ? &*draftFit : runtime->StudioCurrentFit());
+                Publish(kPlayerFormID, candidate, armor, draftFit ? &*draftFit : runtime->StudioCurrentFit());
                 const bool changed = candidate.alignment != g_studio.selected.alignment;
                 g_studio.selected = std::move(candidate);
                 if (changed) {

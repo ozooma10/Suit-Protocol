@@ -272,6 +272,7 @@ namespace SuitProtocol
         {
             FrameProfiler::Scope scope{ PerfZone::ProxyMaintenance };
             m_runtime->TickProxyMaintenance(loading);
+            m_runtime->TickProceduralKinematics(nowSeconds, loading || ui.menuPaused || ui.photoModeOpen);
         }
         if (frame.ObserveActivity(automatic)) {
             REX::INFO("[Automatic] combat ended; automatic removal waits {:.2f}s", kPostCombatCalmSeconds);
