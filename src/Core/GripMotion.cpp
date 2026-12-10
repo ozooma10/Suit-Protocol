@@ -1,4 +1,5 @@
 #include "Core/GripMotion.h"
+#include "Core/ProceduralPoseJuice.h"
 #include <algorithm>
 #include <cmath>
 #include <numbers>
@@ -425,11 +426,17 @@ namespace SuitProtocol::Grip
                 // Wide-brimmed hats hold release clearance slightly longer so hands clear the brim
                 // (Lin drops below the brim before moving inward; Heller's left hand stays outside
                 // the brim while steadying the hat during the right hand's collar latch).
+                const double acqStart = family == EquipClip::Lin ? 28.0 : 20.0;
+                const double acqEnd = family == EquipClip::Lin ? 40.0 : 32.0;
                 const double linEnd = wideBrim ? 85.0 : 82.0;
-                const double carryBase = family == EquipClip::Lin
-                    ? Smooth((f - 28.0) / 12.0) * Smooth((linEnd - f) / 8.0)
-                    : Smooth((f - 20.0) / 12.0) * Smooth((82.0 - f) / 8.0);
+                const double relEnd = family == EquipClip::Lin ? linEnd : 82.0;
+                const double relStart = relEnd - 8.0;
+                const double carryBase = Smooth((f - acqStart) / 12.0) * Smooth((relEnd - f) / 8.0);
                 frame.fingerWeight = carryBase;
+                for (size_t d = 0; d < Juice::kDigitCount; ++d) {
+                    frame.fingerWeights[d] =
+                        Juice::FingerRollHoldEnvelope(f, acqStart, acqEnd, relStart, relEnd, d, double(kLibraryFps));
+                }
                 for (size_t s = 0; s < 2; ++s) {
                     const double carry = (wideBrim && family == EquipClip::Heller && s == 0)
                         ? Smooth((f - 20.0) / 12.0) * Smooth((112.0 - f) / 8.0)
@@ -651,7 +658,18 @@ namespace SuitProtocol::Grip
                 if (f <= 62.0) {
                     for (size_t s = 0; s < 2; ++s) {
                         Hand key{};
-                        for (size_t i = 0; i < 21; ++i) key[i] = preset.curves[s][i].At(f) + approach * edit.hands[s][i];
+                        for (size_t i = 0; i < 6; ++i) key[i] = preset.curves[s][i].At(f) + approach * edit.hands[s][i];
+                        // Sequential grab finger roll across F49..F62 (Thumb & Index lead ahead of Middle->Ring->Pinky),
+                        // locking all five digits to exact grounded F62 contact when f == 62.0.
+                        for (size_t d = 0; d < Juice::kDigitCount; ++d) {
+                            const double roll =
+                                Juice::FingerRollAcquireWeight(f, double(kGripFirstFrame), 62.0, d, double(kLibraryFps));
+                            const double fDigit = double(kGripFirstFrame) + (62.0 - double(kGripFirstFrame)) * roll;
+                            for (size_t c = 0; c < 3; ++c) {
+                                const size_t idx = 6 + d * 3 + c;
+                                key[idx] = preset.curves[s][idx].At(fDigit) + roll * edit.hands[s][idx];
+                            }
+                        }
                         key[2] -= femBaseline[s] * approach;
                         SolveHand(w, out, lib.headIdx, lib.sideIdx[s], key);
                     }
@@ -680,8 +698,13 @@ namespace SuitProtocol::Grip
                     }
                     for (size_t i = 0; i < lib.outputIdx.size(); ++i) {
                         if (i >= kArmBones && i < kShellBone) {
+                            const size_t fingerIdx = i - kArmBones;
+                            const size_t digit = (fingerIdx % (kFingerBones / 2)) / 2;
+                            // Hold exact 1.0 contact across F63..F79, then peel Pinky -> Ring -> Middle -> Index -> Thumb across F79..F87.
+                            const double digitLock =
+                                Juice::FingerRollReleaseWeight(f, 79.0, double(kGripLastFrame), digit, double(kLibraryFps));
                             const auto baseLocal = w[lib.parentIdx[i]].Inverse() * w[lib.outputIdx[i]];
-                            const auto q = MixRotation(Normalized(baseLocal.q), RawQ(motion->crownFingers[i - kArmBones]), lock);
+                            const auto q = MixRotation(Normalized(baseLocal.q), RawQ(motion->crownFingers[fingerIdx]), digitLock);
                             frame[i] = { { q.w, q.x, q.y, q.z }, { baseLocal.p.x, baseLocal.p.y, baseLocal.p.z } };
                         } else {
                             const auto p = out[lib.parentIdx[i]].Inverse() * out[lib.outputIdx[i]];
@@ -880,15 +903,16 @@ namespace SuitProtocol::Grip
                 }
             }
         }
-        const double fw = ((1 - t) * a.fingerWeight + t * b.fingerWeight) * blend;
-        if (fw > 1.e-6) {
-            for (size_t n = kArmBones; n < kShellBone; ++n) {
-                if (!slots[n]) continue;
-                const Q target = RawQ(crownFingers[n - kArmBones]);
-                Q base{};
-                if (fw < 1.0 - 1.e-6 && ReadRotation(slots[n], base)) WriteQ(slots[n], MixRotation(base, target, fw));
-                else WriteQ(slots[n], target);
-            }
+        for (size_t n = kArmBones; n < kShellBone; ++n) {
+            if (!slots[n]) continue;
+            const size_t fingerIdx = n - kArmBones;
+            const size_t digit = (fingerIdx % (kFingerBones / 2)) / 2;
+            const double fw = ((1.0 - t) * a.fingerWeights[digit] + t * b.fingerWeights[digit]) * blend;
+            if (fw <= 1.e-6) continue;
+            const Q target = RawQ(crownFingers[fingerIdx]);
+            Q base{};
+            if (fw < 1.0 - 1.e-6 && ReadRotation(slots[n], base)) WriteQ(slots[n], MixRotation(base, target, fw));
+            else WriteQ(slots[n], target);
         }
     }
     void Motion::ApplyFirstPerson(float seconds, bool equipClip, float* const* slots, unsigned count) const noexcept
@@ -934,7 +958,12 @@ namespace SuitProtocol::Grip
         std::array<Q, kFingerBones> fingerQ{};
         if (touchFingers) {
             for (size_t j = 0; j < kFingerBones; ++j) {
-                const double fingerCarry = j < kFingerBones / 2 ? carryL : carryR;
+                const bool rightSide = j >= kFingerBones / 2;
+                const size_t digit = (j % (kFingerBones / 2)) / 2;
+                const double fingerCarry = equipClip
+                    ? Juice::FingerRollHoldEnvelope(route, 30.0, 42.0, 98.0, 106.0, digit, double(kLibraryFps))
+                    : Juice::FingerRollHoldEnvelope(route, 59.0, 63.0,
+                        rightSide ? 120.0 : 104.0, rightSide ? 135.0 : 119.0, digit, double(kLibraryFps));
                 if (fingerCarry >= 1.0 - 1.e-6) {
                     fingerQ[j] = RawQ(crownFingers[j]);
                     continue;

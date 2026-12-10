@@ -68,6 +68,7 @@ namespace SuitProtocol::Grip
         std::array<std::array<double, 4>, kArmBones> arms{};
         Sample carrier{};
         double fingerWeight{};
+        std::array<double, 5> fingerWeights{}; // Per-digit sequential roll weights: Thumb..Pinky.
         std::array<bool, 2> active{};
     };
     struct Motion

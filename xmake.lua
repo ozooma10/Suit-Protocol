@@ -152,7 +152,7 @@ target("suit-protocol-grip-check")
     set_default(false)
     set_rundir(os.projectdir())
     add_packages("nlohmann_json")
-    add_files("src/Core/GripMotion.cpp", "src/Core/CarriedAlignment.cpp", "src/Core/HelmetModelFits.cpp",
-              "src/Core/StarfieldNif.cpp", "src/Core/HelmetBoundsGrip.cpp", "src/Core/RuntimeHelmetFit.cpp",
-              "test/GripMotionCheck.cpp")
+    add_files("src/Core/GripMotion.cpp", "src/Core/ProceduralPoseJuice.cpp", "src/Core/CarriedAlignment.cpp",
+              "src/Core/HelmetModelFits.cpp", "src/Core/StarfieldNif.cpp", "src/Core/HelmetBoundsGrip.cpp",
+              "src/Core/RuntimeHelmetFit.cpp", "test/GripMotionCheck.cpp")
     add_includedirs("src")
