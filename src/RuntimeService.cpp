@@ -3,7 +3,6 @@
 #include "Core/PacingPolicy.h"
 #include "Integration/ActorFrame.h"
 #include "Integration/AirlockAccess.h"
-#include "Integration/FirstPersonCameraHook.h"
 #include "Integration/HelmetAcoustics.h"
 #include "Integration/HelmetGripRuntime.h"
 #include "Integration/OSFEngineAPI.h"
@@ -137,7 +136,6 @@ namespace SuitProtocol
         }
         m_runtime = std::make_unique<StarfieldRuntime>(m_settings, m_variation);
         if (!m_runtime->Initialize()) return false;
-        (void)FirstPersonCameraHook::Install();
         m_protocol = std::make_unique<Protocol>(*m_runtime);
 
         if (auto* source = RE::TESActorActivatedRefEvent::GetEventSource())
@@ -189,8 +187,6 @@ namespace SuitProtocol
     {
         SP_PROFILE_HOST_POLL();
         if (!HasPlayerWorld()) {
-            FirstPersonCameraHook::Clear();
-            Grip::ResetFirstPersonLag();
             if (Telemetry::PoseTelemetry::Get().IsRecording()) {
                 Telemetry::PoseTelemetry::Get().StopAndFlush("world-closed");
             }
@@ -384,7 +380,6 @@ namespace SuitProtocol
                 SP_PROFILE_CALL("Tick.FirstPersonFade", m_runtime->TickFirstPersonFade(loading));
                 SP_PROFILE_CALL("Tick.Headlamp", m_runtime->TickHeadlamp(nowSeconds, loading));
             }
-            SP_PROFILE_CALL("Tick.FirstPersonJuice", m_runtime->UpdateFirstPersonJuice(nowSeconds, ui, loading, status.sceneHandle));
         }
 
         {
@@ -436,7 +431,6 @@ namespace SuitProtocol
 
     void RuntimeService::ResetWorld(bool retiredWorld)
     {
-        FirstPersonCameraHook::Clear();
         Telemetry::PoseTelemetry::Get().OnWorldReset(retiredWorld ? "retired-world" : "world-reset");
         Grip::ResetWorld();
         for (auto& [id, session] : m_companions) session->DiscardRetiredWorld();

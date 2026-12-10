@@ -6,7 +6,6 @@
 #include "Core/PacingPolicy.h"
 #include "Core/RedirectMotion.h"
 #include "Integration/ControllerHaptics.h"
-#include "Integration/FirstPersonCameraHook.h"
 #include "Integration/HelmetAcoustics.h"
 #include "Integration/HelmetGripRuntime.h"
 #include "Integration/PluginPaths.h"
@@ -710,72 +709,6 @@ namespace SuitProtocol
         }
     }
 
-    void StarfieldRuntime::UpdateFirstPersonJuice(double nowSeconds, const FrameUIState& ui, bool loading, std::int32_t activeSceneHandle)
-    {
-        if (m_actor) return;
-        SP_PROFILE_SCOPE("FirstPerson.JuiceUpdate");
-        if (!loading && !FirstPersonCameraHook::Installed()) {
-            (void)FirstPersonCameraHook::Install();
-        }
-        auto* player = GetActor();
-        const bool in1P = !loading && !ui.fading && !ui.menuPaused && !ui.photoModeOpen &&
-                          !EngineMutationBlocked() && player && IsPlayerInFirstPersonView(player);
-        if (!in1P) {
-            if (m_firstPersonCameraImpulse.Active()) {
-                m_firstPersonCameraImpulse.Clear();
-            }
-            FirstPersonCameraHook::Clear();
-            if (m_firstPersonLag.Initialized()) {
-                m_firstPersonLag.Reset();
-            }
-            Grip::ResetFirstPersonLag();
-            m_firstPersonJuiceLastTime = -1.0;
-            return;
-        }
-
-        if (!m_activeFirstPersonScene && !m_firstPersonCameraImpulse.Active()) {
-            if (m_firstPersonLag.Initialized()) {
-                m_firstPersonLag.Reset();
-                Grip::ResetFirstPersonLag();
-            }
-            FirstPersonCameraHook::Clear();
-            m_firstPersonJuiceLastTime = -1.0;
-            return;
-        }
-
-        float dt = 0.0F;
-        if (m_firstPersonJuiceLastTime >= 0.0 && nowSeconds > m_firstPersonJuiceLastTime) {
-            dt = static_cast<float>(std::clamp(
-                nowSeconds - m_firstPersonJuiceLastTime, 0.0, static_cast<double>(FirstPerson::kMaxJuiceDtSec)));
-        }
-        m_firstPersonJuiceLastTime = nowSeconds;
-
-        const float yawRad = player->data.angle.z;
-        const float pitchRad = player->data.angle.x;
-        const float posX = player->data.location.x;
-        const float posY = player->data.location.y;
-        const auto lagPose = m_firstPersonLag.Update(dt, yawRad, pitchRad, posX, posY);
-
-        if (m_activeFirstPersonScene) {
-            Grip::PublishFirstPersonLag(lagPose);
-            if (activeSceneHandle && m_pendingRedirectNode.empty() && m_sceneOwnership.Owns(activeSceneHandle)) {
-                if (const auto* engine = EngineAPI(); engine && engine->ReadScenePlayback) {
-                    OSF::API::ScenePlaybackTime pb{};
-                    if (engine->ReadScenePlayback(activeSceneHandle, &pb)) {
-                        if (const auto beat = m_firstPersonBeats.ObserveFrame(m_activeNodeId, pb.time * FirstPerson::kFps)) {
-                            m_firstPersonCameraImpulse.Trigger(*beat);
-                        }
-                    }
-                }
-            }
-        } else {
-            Grip::ResetFirstPersonLag();
-        }
-
-        const auto impulse = m_firstPersonCameraImpulse.Update(dt, m_firstPersonLag.LookAngularSpeedRadPerSec());
-        FirstPersonCameraHook::PublishImpulse(impulse);
-    }
-
     void StarfieldRuntime::ResetFirstPersonForLoad(bool retiredWorld)
     {
         StopFirstPersonAudio();
@@ -788,14 +721,6 @@ namespace SuitProtocol
         m_nearestNpcDistanceM = -1.0F;
         m_nextNpcScanAt = 0.0;
         m_pendingFirstPersonFadeOut = false;
-        m_firstPersonLag.Reset();
-        m_firstPersonCameraImpulse.Clear();
-        m_firstPersonBeats.Reset();
-        m_firstPersonJuiceLastTime = -1.0;
-        if (!m_actor) {
-            Grip::ResetFirstPersonLag();
-            FirstPersonCameraHook::Clear();
-        }
     }
 
     float StarfieldRuntime::ResolveHelmetTempoMultiplier() const
@@ -854,12 +779,6 @@ namespace SuitProtocol
         m_pendingFirstPersonFadeOut = false;
         m_firstPersonRedirectAudio = false;
         m_thirdPersonRedirectAudio = false;
-        if (!m_actor) {
-            m_firstPersonLag.Reset();
-            Grip::ResetFirstPersonLag();
-            m_firstPersonJuiceLastTime = -1.0;
-            m_firstPersonBeats.Reset(firstPerson ? std::string_view{ m_activeNodeId } : std::string_view{}, 0.0F);
-        }
         if (!firstPerson) StopActorAudioChannel(true, actor);
         m_sceneOwnership.BeginStart();
         m_frameRoot.reset();
@@ -898,9 +817,6 @@ namespace SuitProtocol
         m_pendingFirstPersonFadeOut = false;
         m_firstPersonRedirectAudio = false;
         m_thirdPersonRedirectAudio = false;
-        m_firstPersonLag.Reset();
-        m_firstPersonBeats.Reset();
-        if (!m_actor) Grip::ResetFirstPersonLag();
         m_sceneOwnership.Reset();
         m_appearanceSceneProp.reset();
         CancelPickupBlend();
@@ -961,17 +877,7 @@ namespace SuitProtocol
                 m_activeFirstPersonScene = !m_actor && FirstPerson::IsFirstPersonNode(m_activeNodeId);
                 if (wasFirstPerson && !m_activeFirstPersonScene) {
                     EndFirstPersonFade(false);
-                    m_firstPersonCameraImpulse.Clear();
-                    FirstPersonCameraHook::Clear();
-                    m_firstPersonLag.Reset();
-                    Grip::ResetFirstPersonLag();
-                    m_firstPersonBeats.Reset();
-                    m_firstPersonJuiceLastTime = -1.0;
                     m_pendingFirstPersonFadeOut = false;
-                } else if (!wasFirstPerson && m_activeFirstPersonScene) {
-                    m_firstPersonLag.Reset();
-                    Grip::ResetFirstPersonLag();
-                    m_firstPersonJuiceLastTime = -1.0;
                 }
             }
             ApplyPendingRedirectCommit(event.sceneHandle, m_activeNodeId);
@@ -985,17 +891,7 @@ namespace SuitProtocol
                 m_activeFirstPersonScene = !m_actor && FirstPerson::IsFirstPersonNode(m_activeNodeId);
                 if (wasFirstPerson && !m_activeFirstPersonScene) {
                     EndFirstPersonFade(false);
-                    m_firstPersonCameraImpulse.Clear();
-                    FirstPersonCameraHook::Clear();
-                    m_firstPersonLag.Reset();
-                    Grip::ResetFirstPersonLag();
-                    m_firstPersonBeats.Reset();
-                    m_firstPersonJuiceLastTime = -1.0;
                     m_pendingFirstPersonFadeOut = false;
-                } else if (!wasFirstPerson && m_activeFirstPersonScene) {
-                    m_firstPersonLag.Reset();
-                    Grip::ResetFirstPersonLag();
-                    m_firstPersonJuiceLastTime = -1.0;
                 }
             }
             const std::string_view cue{ event.cue };
@@ -1037,10 +933,6 @@ namespace SuitProtocol
                 // Cut the redirected F42 remove track before its early F114 hip click fires during the 3s hold.
                 StopActorAudioChannel(true, actor);
             } else if (m_activeFirstPersonScene) {
-                if (const auto beat = m_firstPersonBeats.ObserveCue(m_activeNodeId, cue)) {
-                    m_firstPersonCameraImpulse.Trigger(*beat);
-                    FirstPersonCameraHook::PublishImpulse(m_firstPersonCameraImpulse.Current());
-                }
                 if (cue == "suitprotocol.audio.1p_equip") {
                     m_firstPersonRedirectAudio = false;
                     PlayFirstPersonAudio(kFirstPersonEquipSound);
@@ -1242,10 +1134,6 @@ namespace SuitProtocol
             REX::INFO("[FirstPerson] stopping scene {:#010x}", handle);
             StopFirstPersonAudio();
             EndFirstPersonFade();
-            m_firstPersonCameraImpulse.Clear();
-            FirstPersonCameraHook::Clear();
-            m_firstPersonLag.Reset();
-            Grip::ResetFirstPersonLag();
         } else if (owned) {
             StopActorAudioChannel(false);
         }
@@ -1359,7 +1247,6 @@ namespace SuitProtocol
         }
         if (firstPerson) {
             StopFirstPersonAudio();
-            m_firstPersonBeats.Reset(motion.targetNode, motion.targetFrame);
             m_firstPersonRedirectAudio = motion.armFirstPersonStowAudio;
             if (motion.recoverFirstPersonFade && m_firstPersonFadeMode == FirstPersonFadeMode::FadeOut) {
                 BeginFirstPersonFade(true);
@@ -1473,11 +1360,6 @@ namespace SuitProtocol
             StopActorAudioChannel(false);
             m_firstPersonRedirectAudio =
                 std::string_view{ plan->targetNode } == HelmetScenes::Remove1P && plan->startTimeSec > 0.0F;
-            m_firstPersonLag.Reset();
-            Grip::ResetFirstPersonLag();
-            m_firstPersonJuiceLastTime = -1.0;
-            // Suppress duplicate UnsealRecoil beat when entering Remove1P post-commit.
-            m_firstPersonBeats.Reset(plan->targetNode, committed ? 28.0F : plan->targetFrame);
             m_pendingFirstPersonFadeOut = plan->missedFirstPersonFadeOut;
             m_pendingFirstPersonFadeDuration = plan->remainingToCommitSec;
         } else {
@@ -1487,12 +1369,6 @@ namespace SuitProtocol
             StopActorAudioChannel(true, actor);
             m_firstPersonRedirectAudio = false;
             m_thirdPersonRedirectAudio = false;
-            m_firstPersonCameraImpulse.Clear();
-            FirstPersonCameraHook::Clear();
-            m_firstPersonLag.Reset();
-            Grip::ResetFirstPersonLag();
-            m_firstPersonBeats.Reset();
-            m_firstPersonJuiceLastTime = -1.0;
             m_pendingFirstPersonFadeOut = false;
             if (plan->missedHairFadeOut) {
                 SetHairFade(0.0F, plan->remainingToCommitSec);

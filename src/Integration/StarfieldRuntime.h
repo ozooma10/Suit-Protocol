@@ -164,9 +164,8 @@ namespace SuitProtocol
         void TickHairVisibility(bool loading);
         void ResetHairVisibilityForLoad() { m_hairVisibility.ResetForLoad(); }
 
-        // First-person helmet face-fade, visceral juice, and audio lifecycle.
+        // First-person helmet face-fade and audio lifecycle.
         void TickFirstPersonFade(bool loading);
-        void UpdateFirstPersonJuice(double nowSeconds, const FrameUIState& ui, bool loading, std::int32_t activeSceneHandle);
         void ResetFirstPersonForLoad(bool retiredWorld = false);
 
         // Headlamp & visor light continuity.
@@ -376,10 +375,6 @@ namespace SuitProtocol
         float m_firstPersonRestoredScale{ 1.0F };
         bool m_pendingFirstPersonFadeOut{};
         float m_pendingFirstPersonFadeDuration{ FirstPerson::kBrowSweepFadeOutSeconds };
-        FirstPerson::ViewmodelLag m_firstPersonLag;
-        FirstPerson::CameraImpulse m_firstPersonCameraImpulse;
-        FirstPerson::BeatTracker m_firstPersonBeats;
-        double m_firstPersonJuiceLastTime{ -1.0 };
         HelmetEquip m_activeEquipStyle{ HelmetEquip::Lin };
         HelmetVariation& m_variation;
 

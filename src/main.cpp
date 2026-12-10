@@ -1,5 +1,4 @@
 #include "BuildConfig.h"
-#include "Integration/FirstPersonCameraHook.h"
 #include "Integration/Settings.h"
 #include "Integration/HelmetGripRuntime.h"
 #include "Integration/OSFSceneAPI.h"
@@ -52,7 +51,6 @@ SFSE_PLUGIN_LOAD(const SFSE::LoadInterface* sfse)
     SP_PROFILE_SCOPE("Boot.PluginLoad");
     REX::INFO("[Boot] {} v{} loading on Starfield {}{}", SFSE::GetPluginName(), SFSE::GetPluginVersion().string(),
         version.string(), SuitProtocol::Build::kDevTelemetry ? " [dev-telemetry]" : "");
-    SuitProtocol::FirstPersonCameraHook::SetRawLayoutSupport(version == kVerifiedGameVersion);
     SuitProtocol::Telemetry::PoseTelemetry::Get().SetRawLayoutSupport(version == kVerifiedGameVersion);
     SuitProtocol::StarfieldRuntime::SetSkyWindLayoutSupported(version == kVerifiedGameVersion);
     SFSE::GetMessagingInterface()->RegisterListener(OnMessage);

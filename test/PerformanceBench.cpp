@@ -1120,81 +1120,20 @@ namespace
                     return hold[4][12] + hold[3][5];
                 });
 
-            const FirstPerson::ViewmodelLagPose lag{ 0.032F, -0.021F, 0.003F, 0.002F };
             bench.Measure("worker_frame_sample_1p", "pose", "per_frame_worker",
-                "Full SampleFirstPerson worker callback (ApplyFirstPerson + ViewmodelLag)", 256, [&](unsigned i) {
+                "Full SampleFirstPerson worker callback (ApplyFirstPerson)", 256, [&](unsigned i) {
                     pose = base;
                     motion->ApplyFirstPerson((16.0F + float(i % 20)) / 30.0F, (i & 1U) != 0U, slots.data(), kFirstPersonBones);
-                    (void)FirstPerson::ApplyViewmodelLag(slots.data(), kFirstPersonBones, lag);
                     return pose[0][12] + pose.back()[12];
                 });
         }
     }
 
     // -------------------------------------------------------------------------
-    // Category 5: first_person (1P visceral lag, camera impulse, hook quat, beats, fade, handoff)
+    // Category 5: first_person (1P brow-sweep fade, perspective handoff)
     // -------------------------------------------------------------------------
     void BenchFirstPerson(Bench& bench)
     {
-        {
-            FirstPerson::ViewmodelLag lag;
-            bench.Measure("fp_viewmodel_lag_update", "first_person", "per_frame_main",
-                "FirstPerson::ViewmodelLag::Update critically-damped spring", 8192, [&](unsigned i) {
-                    const float t = float(i) / 60.0F;
-                    const auto out = lag.Update(1.0F / 60.0F, 0.5F * std::sin(t), 0.2F * std::cos(t), 2.0F * t, 0.3F * t);
-                    return out.yawLagRad + out.pitchLagRad + out.bobUpM;
-                });
-        }
-
-        {
-            const auto base = SuitProtocol::Grip::Test::MakeFirstPersonPose(0.0);
-            auto pose = base;
-            std::array<float*, kFirstPersonBones> slots{};
-            for (std::size_t j = 0; j < pose.size(); ++j) slots[j] = pose[j].data();
-            const FirstPerson::ViewmodelLagPose lagPose{ 0.035F, -0.018F, 0.0035F, -0.0022F };
-            bench.Measure("fp_apply_viewmodel_lag", "first_person", "per_frame_worker",
-                "FirstPerson::ApplyViewmodelLag clavicle rigid transform", 4096, [&](unsigned) {
-                    pose = base;
-                    const bool ok = FirstPerson::ApplyViewmodelLag(slots.data(), kFirstPersonBones, lagPose);
-                    return (ok ? 1.0 : 0.0) + pose[0][12] + pose[1][0];
-                });
-        }
-
-        {
-            FirstPerson::CameraImpulse impulse;
-            bench.Measure("fp_camera_impulse_update", "first_person", "per_frame_main",
-                "FirstPerson::CameraImpulse::Update 3-DOF spring + pan guard", 8192, [&](unsigned i) {
-                    if ((i & 63U) == 0U) impulse.Trigger(FirstPerson::CameraImpulseBeat::CollarLock);
-                    const auto out = impulse.Update(1.0F / 60.0F, 0.4F + float(i & 7U) * 0.2F);
-                    return out.pitchDownRad + out.rollCwRad + out.yawRightRad;
-                });
-        }
-
-        {
-            const FirstPerson::QuatWxyz baseQ{ 0.8660254F, 0.1F, -0.2F, 0.4472136F };
-            const FirstPerson::CameraImpulseOutput imp{ 0.021F, 0.007F, 0.004F };
-            bench.Measure("fp_compose_camera_quat", "first_person", "per_frame_camera_hook",
-                "FirstPerson::ComposeCameraImpulseQuat (inside GetRotation hook)", 8192, [&](unsigned i) {
-                    auto q = baseQ;
-                    q.z += float(i & 7U) * 0.001F;
-                    const auto out = FirstPerson::ComposeCameraImpulseQuat(q, imp);
-                    return out.w + out.x + out.y + out.z;
-                });
-        }
-
-        {
-            FirstPerson::BeatTracker beats;
-            bench.Measure("fp_beat_tracker_poll", "first_person", "per_frame_main",
-                "FirstPerson::BeatTracker ObserveFrame + ObserveCue", 8192, [&](unsigned i) {
-                    const float frame = float(i % 60);
-                    if (frame == 0.0F) beats.Reset(HelmetScenes::Equip1P, 0.0F);
-                    const auto b1 = beats.ObserveFrame(HelmetScenes::Equip1P, frame);
-                    const auto b2 = (frame == 53.0F) ? beats.ObserveCue(HelmetScenes::Equip1P, "suitprotocol.seat.settled")
-                                                     : std::nullopt;
-                    return int(b1.has_value()) + int(b2.has_value());
-                });
-        }
-
         bench.Measure("fp_brow_sweep_alpha", "first_person", "per_frame_main",
             "FirstPerson::EvaluateBrowSweepAlpha asymmetric near-plane ramp", 8192, [&](unsigned i) {
                 const float t = float(i & 63U) / 63.0F;
