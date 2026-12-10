@@ -954,10 +954,17 @@ namespace
     void BenchPoseAndWorkers(Bench& bench, CompiledLibrary& library, std::shared_ptr<const Motion>& motion)
     {
         const std::string preset = "constellation-v1";
-        const auto libraryJson = ReadJson(kAssets / "grip-library.json");
+        const auto libraryPath = kAssets / "grip-library.json";
+        const auto libraryJson = ReadJson(libraryPath);
 
         bench.Measure("grip_library_startup", "pose", "startup_or_cold",
-            "CompileLibrary on shipped grip-library.json", 1, [&](unsigned) {
+            "ReadJson + CompileLibrary on shipped grip-library.json", 1, [&](unsigned) {
+                library = CompileLibrary(ReadJson(libraryPath));
+                if (!library.HasPreset(preset)) throw std::runtime_error("missing shipped grip");
+                return 1;
+            });
+        bench.Measure("grip_library_compile_only", "pose", "startup_or_cold",
+            "CompileLibrary from parsed JSON (isolates compile vs JSON parse)", 1, [&](unsigned) {
                 library = CompileLibrary(libraryJson);
                 if (!library.HasPreset(preset)) throw std::runtime_error("missing shipped grip");
                 return 1;
