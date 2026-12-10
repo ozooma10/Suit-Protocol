@@ -2,6 +2,7 @@
 #include "Integration/ActorFrame.h"
 #include "Integration/PresentationPersistence.h"
 #include "Core/DiagnosticNames.h"
+#include "Core/PacingPolicy.h"
 
 namespace SuitProtocol
 {
@@ -20,12 +21,12 @@ namespace SuitProtocol
         return true;
     }
 
-    void CompanionSession::Tick(double nowSeconds, const FrameUIState& ui, bool loading, bool animationAvailable,
-        const CompanionStagger& stagger, bool airlockSealing, FollowerState follower, const Status& player,
+    void CompanionSession::Tick(double nowSeconds, double dtSeconds, const FrameUIState& ui, bool loading, bool animationAvailable,
+        const CompanionStagger& stagger, std::size_t proximityRank, bool airlockSealing, FollowerState follower, const Status& player,
         std::optional<Request> manualCommand, const ActorPlace& playerPlace, std::optional<TargetState> playerOverride)
     {
         if (m_released) return;
-        ActorFrame frame{ m_runtime, m_protocol, m_activity, nowSeconds, ui, loading, animationAvailable };
+        ActorFrame frame{ m_runtime, m_protocol, m_activity, nowSeconds, dtSeconds, ui, loading, animationAvailable };
         if (loading || !m_runtime.ActorLoaded()) {
             m_manualFollow.Reset();
             m_place.MarkFaded();
@@ -119,14 +120,18 @@ namespace SuitProtocol
                 .animationAvailable = animationAvailable,
                 .current = status.stable,
                 .animating = status.active.has_value(),
-                .startNotBefore = stagger.Until(frame.Cell(), desired),
+                .startNotBefore = stagger.Until(frame.Cell(), desired, ActorFormID()),
                 .mirroredOverride = mirroredOverride,
                 .mode = automaticPolicy ? BehaviorMode::Automatic : BehaviorMode::Manual
             });
             if (action != AutoAction::None) {
-                REX::INFO("[Companion {:08X}] automatic -> {}", ActorFormID(),
-                    (action == AutoAction::AnimateSeal || action == AutoAction::SnapSeal) ? "SEALED" : "UNSEALED");
-                frame.ApplyAutoAction(action);
+                const bool sealing = action == AutoAction::AnimateSeal || action == AutoAction::SnapSeal;
+                const auto target = TargetFor(sealing);
+                const auto urgency = ClassifyAutoUrgency(target, breathable, airlockSealing,
+                    mirroredOverride.has_value(), m_activity.InPostCombatTempoWindow(nowSeconds));
+                const bool socialGlance = (airlockSealing && sealing) || mirroredOverride.has_value();
+                REX::INFO("[Companion {:08X}] automatic -> {}", ActorFormID(), sealing ? "SEALED" : "UNSEALED");
+                frame.ApplyAutoAction(action, urgency, socialGlance);
             } else if (desired != status.stable && !status.active && busy != BusyReason::None) {
                 loggedBusy = busy;
                 if (busy != m_loggedBusy) {
@@ -141,7 +146,9 @@ namespace SuitProtocol
         }
         if (!ui.photoModeOpen && breathable && !automaticPolicy && m_automatic && follower == FollowerState::Following) {
             if (manualCommand) m_manualFollow.Queue(*manualCommand);
-            if (auto request = m_manualFollow.TakeReady(nowSeconds, player, status)) {
+            if (auto request = m_manualFollow.TakeReady(nowSeconds, player, status, proximityRank, ActorFormID())) {
+                request->urgency = TransitionUrgency::Manual;
+                request->socialGlance = true;
                 m_protocol.Submit(*request);
                 status = m_protocol.GetStatus();
             }
@@ -157,7 +164,7 @@ namespace SuitProtocol
         m_runtime.MaintainHelmetPresentation();
         m_runtime.TickProxyMaintenance(false);
         m_runtime.TickProceduralKinematics(nowSeconds, ui.menuPaused || ui.photoModeOpen);
-        frame.TickProtocol(blocker);
+        frame.TickProtocol(blocker, breathable);
         if (!m_protocol.GetStatus().photoModeHeld) {
             m_runtime.TickHairVisibility(false);
             m_runtime.TickHeadlamp(nowSeconds, false);

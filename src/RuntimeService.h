@@ -120,7 +120,8 @@ namespace SuitProtocol
         void ObserveFollowers(FollowerSnapshot members, double now);
         void RefreshFollowingActors(double now);
         void RefreshEquipmentActors();
-        void TickCompanion(double nowSeconds, const FrameUIState& ui, bool loading, bool animationAvailable, const Status& player);
+        void TickCompanion(double nowSeconds, double dtSeconds, const FrameUIState& ui, bool loading, bool animationAvailable, const Status& player);
+        std::vector<FollowerProximity> SampleCompanionProximity() const;
         void ExecuteReconciliation(ReconcileOrigin origin);
         void LogBusy(BusyReason busy, bool wantsChange);
 
@@ -169,6 +170,7 @@ namespace SuitProtocol
         bool m_needsReconcile{ true };
         bool m_excluded{}; // Helmet presentation exclusion as of the last reconciliation.
         bool m_wasLoading{};
+        double m_lastTickSeconds{ -1.0 };
         bool m_protocolDiagnosticsFollowup{};
         bool m_perfResetPending{};
         BusyReason m_loggedBusy{ BusyReason::None };

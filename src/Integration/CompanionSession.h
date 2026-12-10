@@ -17,9 +17,10 @@ namespace SuitProtocol
     public:
         CompanionSession(const LiveSettings& settings, HelmetVariation& variation, RE::Actor* actor, bool automatic = false);
         bool Initialize(bool restoring);
-        void Tick(double nowSeconds, const FrameUIState& ui, bool loading, bool animationAvailable, const CompanionStagger& stagger,
-            bool airlockSealing, FollowerState follower, const Status& player, std::optional<Request> manualCommand,
-            const ActorPlace& playerPlace, std::optional<TargetState> playerOverride);
+        void Tick(double nowSeconds, double dtSeconds, const FrameUIState& ui, bool loading, bool animationAvailable,
+            const CompanionStagger& stagger, std::size_t proximityRank, bool airlockSealing, FollowerState follower,
+            const Status& player, std::optional<Request> manualCommand, const ActorPlace& playerPlace,
+            std::optional<TargetState> playerOverride);
         void RequestState(bool sealed);
         void EquipmentChanged();
         bool OnSceneEvent(const OSF::API::OSFSceneEvent& event);
@@ -33,6 +34,7 @@ namespace SuitProtocol
         bool Automatic() const { return m_automatic; }
         void DiscardRetiredWorld();
         std::uint32_t ActorFormID() const { return m_runtime.ActorFormID(); }
+        RE::Actor* LoadedActor() const { return m_runtime.ActorLoaded() ? m_runtime.GetActor() : nullptr; }
         void Dump() const;
 
     private:

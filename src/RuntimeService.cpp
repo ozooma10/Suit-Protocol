@@ -1,5 +1,6 @@
 #include "RuntimeService.h"
 #include "Core/DiagnosticNames.h"
+#include "Core/PacingPolicy.h"
 #include "Integration/ActorFrame.h"
 #include "Integration/AirlockAccess.h"
 #include "Integration/HelmetAcoustics.h"
@@ -267,8 +268,13 @@ namespace SuitProtocol
             DrainCommands(loading, commandEpoch, nowSeconds);
         }
 
+        const double dtSeconds = (!loading && m_lastTickSeconds >= 0.0 && nowSeconds >= m_lastTickSeconds)
+            ? std::min(nowSeconds - m_lastTickSeconds, 0.25)
+            : 0.0;
+        m_lastTickSeconds = loading ? -1.0 : nowSeconds;
+
         const bool automatic = m_settings.mode == BehaviorMode::Automatic;
-        ActorFrame frame{ *m_runtime, *m_protocol, m_activity, nowSeconds, ui, loading, animationAvailable };
+        ActorFrame frame{ *m_runtime, *m_protocol, m_activity, nowSeconds, dtSeconds, ui, loading, animationAvailable };
         {
             FrameProfiler::Scope scope{ PerfZone::ProxyMaintenance };
             m_runtime->TickProxyMaintenance(loading);
@@ -322,10 +328,13 @@ namespace SuitProtocol
                 });
                 LogBusy(wantsChange ? busy : BusyReason::None, wantsChange);
                 if (action != AutoAction::None) {
+                    const bool sealing = action == AutoAction::AnimateSeal || action == AutoAction::SnapSeal;
+                    const auto urgency = ClassifyAutoUrgency(TargetFor(sealing), breathable, airlockSealing,
+                        false, m_activity.InPostCombatTempoWindow(nowSeconds));
                     REX::INFO("[Automatic] action -> {} (breathable={} airlock={} areaChanged={})",
-                        (action == AutoAction::AnimateSeal || action == AutoAction::SnapSeal) ? "SEALED" : "UNSEALED",
+                        sealing ? "SEALED" : "UNSEALED",
                         breathable, airlockSealing, areaChanged);
-                    frame.ApplyAutoAction(action);
+                    frame.ApplyAutoAction(action, urgency, false);
                 }
             } else {
                 LogBusy(BusyReason::None, false);
@@ -335,7 +344,7 @@ namespace SuitProtocol
         if (!loading) m_runtime->MaintainHelmetPresentation();
         {
             FrameProfiler::Scope scope{ PerfZone::ProtocolTick };
-            frame.TickProtocol(blocker);
+            frame.TickProtocol(blocker, !loading && m_runtime->CanHideHelmet());
         }
         status = m_protocol->GetStatus();
         {
@@ -350,8 +359,11 @@ namespace SuitProtocol
 
         {
             FrameProfiler::Scope scope{ PerfZone::CompanionTick };
-            if (!loading && !ui.photoModeOpen) m_companionStagger.Observe(nowSeconds, frame.Cell(), status, automatic);
-            TickCompanion(nowSeconds, ui, loading, animationAvailable, status);
+            if (!loading && !ui.photoModeOpen) {
+                const auto proximity = m_companions.empty() ? std::vector<FollowerProximity>{} : SampleCompanionProximity();
+                m_companionStagger.Observe(nowSeconds, frame.Cell(), status, automatic, proximity);
+            }
+            TickCompanion(nowSeconds, dtSeconds, ui, loading, animationAvailable, status);
         }
 
         if constexpr (Build::kDevTelemetry) {
@@ -400,6 +412,7 @@ namespace SuitProtocol
         m_airlock.Reset();
         m_autoPolicy.Reset();
         m_place.Reset();
+        m_lastTickSeconds = -1.0;
         m_nextCompanionBindAt = 0;
         m_variation.Reset();
         m_protocol->ResetForLoad();
@@ -801,7 +814,29 @@ namespace SuitProtocol
         }
     }
 
-    void RuntimeService::TickCompanion(double nowSeconds, const FrameUIState& ui, bool loading, bool animationAvailable, const Status& player)
+    std::vector<FollowerProximity> RuntimeService::SampleCompanionProximity() const
+    {
+        std::vector<FollowerProximity> out;
+        auto* player = m_runtime ? m_runtime->GetActor() : nullptr;
+        if (!player || m_companions.empty()) return out;
+        out.reserve(m_companions.size());
+        const std::array<float, 3> pPos{ player->data.location.x, player->data.location.y, player->data.location.z };
+        const float pHeading = player->data.angle.z;
+        for (const auto& [id, session] : m_companions) {
+            auto* comp = session ? session->LoadedActor() : nullptr;
+            if (!comp) continue;
+            const std::array<float, 3> cPos{ comp->data.location.x, comp->data.location.y, comp->data.location.z };
+            const float dx = cPos[0] - pPos[0];
+            const float dy = cPos[1] - pPos[1];
+            const float dz = cPos[2] - pPos[2];
+            const float dist = std::sqrt(dx * dx + dy * dy + dz * dz);
+            const bool inLos = IsNpcAheadInApproachCone(pPos, pHeading, cPos, 25.0F, 5.0F, 0.34202014F);
+            out.push_back(FollowerProximity{ .actorID = id, .distanceM = dist, .inLineOfSight = inLos });
+        }
+        return out;
+    }
+
+    void RuntimeService::TickCompanion(double nowSeconds, double dtSeconds, const FrameUIState& ui, bool loading, bool animationAvailable, const Status& player)
     {
         const bool enabled = m_settings.companionEnabled;
         if (loading) {
@@ -818,6 +853,12 @@ namespace SuitProtocol
                         m_followers.StateFor(id, nowSeconds) == FollowerState::Following) BindCompanion(id, false, true);
             }
         }
+        std::unordered_map<std::uint32_t, std::size_t> manualRanks;
+        if (!loading && m_companions.size() > 1) {
+            auto ranked = SampleCompanionProximity();
+            SortFollowersByProximity(ranked);
+            for (std::size_t i = 0; i < ranked.size(); ++i) manualRanks.emplace(ranked[i].actorID, i);
+        }
         for (auto it = m_companions.begin(); it != m_companions.end();) {
             const auto& [id, session] = *it;
             const auto state = m_followers.StateFor(id, nowSeconds);
@@ -827,8 +868,9 @@ namespace SuitProtocol
                     CompanionReleaseReason::RosterUnavailable : CompanionReleaseReason::SelectionChanged);
             }
             const bool airlockSealing = m_airlock.Active(nowSeconds) && std::ranges::contains(m_airlock.Companions(), id);
-            session->Tick(nowSeconds, ui, loading || awaitingActor, animationAvailable,
-                m_companionStagger, airlockSealing, state, player, m_frameManualCommand,
+            const std::size_t rank = manualRanks.contains(id) ? manualRanks.at(id) : 0;
+            session->Tick(nowSeconds, dtSeconds, ui, loading || awaitingActor, animationAvailable,
+                m_companionStagger, rank, airlockSealing, state, player, m_frameManualCommand,
                 m_place.Current(), m_autoPolicy.ManualOverride());
             if (session->ReleaseComplete()) {
                 if (session->SuppressedActorAfterRelease()) m_suppressedCompanions.insert(id);
