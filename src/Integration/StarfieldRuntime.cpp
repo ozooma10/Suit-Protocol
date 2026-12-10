@@ -1410,11 +1410,16 @@ namespace SuitProtocol
         };
     }
 
-    bool StarfieldRuntime::InSafeAirlockInterior() const
+    bool StarfieldRuntime::HasAirlockInteriorKeyword() const
     {
         auto* actor = GetActor();
         auto* airlockInteriorKeyword = LookupForm<RE::BGSKeyword>(kAirlockInsideActorsKeywordFormID);
-        return actor && CanHideHelmet() && airlockInteriorKeyword && actor->HasKeyword(airlockInteriorKeyword);
+        return actor && airlockInteriorKeyword && actor->HasKeyword(airlockInteriorKeyword);
+    }
+
+    bool StarfieldRuntime::InSafeAirlockInterior() const
+    {
+        return CanHideHelmet() && HasAirlockInteriorKeyword();
     }
 
     bool StarfieldRuntime::IsAirlockExteriorExposed(std::uint32_t doorID) const
@@ -1777,9 +1782,10 @@ namespace SuitProtocol
         }
         const auto previousOwnership = m_presentation.Snapshot();
         const bool excluded = HelmetPresentationExcluded();
-        if (excluded) sealed = *m_vanillaSealed;
-        const auto values = excluded ? m_presentation.Release() : m_presentation.Present(sealed, m_canHideHelmet,
-            m_actor && !m_releasingPresentation && CompanionPresentationAllowed());
+        const bool releasing = excluded || m_releasingPresentation;
+        if (releasing) sealed = *m_vanillaSealed;
+        const auto values = releasing ? m_presentation.Release() : m_presentation.Present(sealed, m_canHideHelmet,
+            m_actor && CompanionPresentationAllowed());
         const bool preferenceChanged = values.hideInBreathable != m_presentationValues.hideInBreathable;
         const bool forceChanged = values.forceHide != m_presentationValues.forceHide;
         const bool suitChanged = m_actor && values.showSuit != m_presentationValues.showSuit;

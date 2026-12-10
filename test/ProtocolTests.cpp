@@ -3239,7 +3239,9 @@ namespace
         actual = presentation.Present(false, true);
         CHECK(actual.hideInBreathable && !actual.forceHide);
         CHECK(presentation.Snapshot() == 0);
-        // Outside, preference stays ON but vanilla's decision is SEALED.
+        // Outside, preference is held off while sealed so entering a breathable
+        // airlock or interior never flickers the helmet off before our cue.
+        // Vanilla's baseline preference is still tracked and restored on release.
         presentation.Observe(actual);
         CHECK(presentation.VanillaSealed(false));
         actual = presentation.Present(false, false);
@@ -3247,10 +3249,25 @@ namespace
         presentation.Observe(actual);
         CHECK(presentation.VanillaSealed(false));
         actual = presentation.Present(true, false);
+        CHECK(!actual.hideInBreathable && !actual.forceHide);
+        CHECK(presentation.Snapshot() != 0);
+        presentation.Observe(actual);
+        CHECK(presentation.VanillaSealed(false));
+        CHECK(!presentation.VanillaSealed(true)); // Arrival works again.
+        // Crossing into breathable air while sealed keeps B120B off with no write.
+        const auto airlockEntry = presentation.Present(true, true);
+        CHECK(airlockEntry == actual);
+        // Unsealing in breathable air restores the user's preference and drops ownership.
+        actual = presentation.Present(false, true);
         CHECK(actual.hideInBreathable && !actual.forceHide);
         CHECK(presentation.Snapshot() == 0);
+        // Release while sealed outside also restores the user's preference.
         presentation.Observe(actual);
-        CHECK(!presentation.VanillaSealed(true)); // Arrival works again.
+        actual = presentation.Present(true, false);
+        CHECK(!actual.hideInBreathable && presentation.Snapshot() != 0);
+        presentation.Observe(actual);
+        actual = presentation.Release();
+        CHECK(actual.hideInBreathable && !actual.forceHide && presentation.Snapshot() == 0);
         // An unowned inventory preference change is respected.
         presentation.Observe({ false, false });
         CHECK(presentation.VanillaSealed(true));
@@ -3324,8 +3341,8 @@ namespace
             const auto before = presentation.Present(sourceSealed, sourceCanHide, true);
             presentation.Observe(before);
             const auto ownedBefore = presentation.Snapshot();
-            const auto after = presentation.Present(releasing ? presentation.VanillaSealed(destinationCanHide) :
-                !sourceSealed, destinationCanHide, !releasing);
+            const auto after = releasing ? presentation.Release() :
+                presentation.Present(!sourceSealed, destinationCanHide, true);
             const auto journal = HelmetPresentation::WriteSnapshot(ownedBefore, presentation.Snapshot());
             // The native adapter writes preference, force-hide,
             // then show-suit. Save at every point in that sequence.
@@ -3348,7 +3365,7 @@ namespace
             loaded.Restore(bits);
             loaded.Observe(actual);
             CHECK(loaded.VanillaSealed(loadedCanHide) == HelmetPresentation::Sealed(original, loadedCanHide));
-            const auto restored = loaded.Present(loaded.VanillaSealed(loadedCanHide), loadedCanHide);
+            const auto restored = loaded.Release();
             CHECK(restored.hideInBreathable == original.hideInBreathable);
             CHECK(restored.forceHide == original.forceHide && restored.showSuit == original.showSuit);
             CHECK(loaded.Snapshot() == 0);
@@ -3370,7 +3387,7 @@ namespace
             after.Restore(snapshot);
             after.Observe(actual);
             CHECK(after.VanillaSealed(canHide) == !canHide);
-            const auto released = after.Present(!canHide, canHide);
+            const auto released = after.Release();
             CHECK(released.hideInBreathable && !released.forceHide);
             CHECK(after.Snapshot() == 0);
         }
@@ -3471,6 +3488,60 @@ namespace
             const auto natural = loaded.Present(false, true);
             CHECK(natural.hideInBreathable && !natural.forceHide);
         }
+    }
+
+    TEST(TestStaleAirlockGuardProbingClearingAndRecovery)
+    {
+        StaleAirlockGuard guard;
+        int probes = 0;
+        bool clearPath = false;
+        const auto probe = [&] { ++probes; return clearPath; };
+
+        // Normal actors without ENV_Actor_InAirlockInterior never probe.
+        auto r = guard.Evaluate(1.0, false, false, probe);
+        CHECK(!r.overrideExposed && !r.dispatchClear && probes == 0);
+        CHECK(!guard.NeedsFreshConditions(false));
+
+        // Companion genuinely behind a closed airlock door: probes once, backs
+        // off for kRetryProbeSeconds, and never overrides breathable.
+        r = guard.Evaluate(1.0, true, true, probe);
+        CHECK(!r.overrideExposed && !r.dispatchClear && probes == 1);
+        r = guard.Evaluate(1.2, true, true, probe);
+        CHECK(!r.overrideExposed && !r.dispatchClear && probes == 1);
+
+        // Once the companion steps outside beside the player (clear path), the
+        // next probe overrides exposed immediately and dispatches one clear.
+        clearPath = true;
+        r = guard.Evaluate(1.5, true, true, probe);
+        CHECK(r.overrideExposed && r.dispatchClear && probes == 2);
+
+        // While the async Papyrus removal is in flight, stay exposed without
+        // re-probing or dispatching duplicate calls.
+        r = guard.Evaluate(1.6, true, true, probe);
+        CHECK(r.overrideExposed && !r.dispatchClear && probes == 2);
+        CHECK(!guard.NeedsFreshConditions(true));
+
+        // When the keyword clears, NeedsFreshConditions forces an immediate
+        // condition refresh and Evaluate resets cleanly.
+        CHECK(guard.NeedsFreshConditions(false));
+        r = guard.Evaluate(1.65, false, false, probe);
+        CHECK(!r.overrideExposed && !r.dispatchClear && !guard.NeedsFreshConditions(false));
+
+        // If the clear call didn't take effect within kClearHoldSeconds, it
+        // re-verifies before retrying.
+        clearPath = true;
+        r = guard.Evaluate(10.0, true, true, probe);
+        CHECK(r.overrideExposed && r.dispatchClear && probes == 3);
+        clearPath = false; // Companion walked back behind a wall before retry.
+        r = guard.Evaluate(11.1, true, true, probe);
+        CHECK(!r.overrideExposed && !r.dispatchClear && probes == 4);
+
+        // Load/reset discards any in-flight hold.
+        clearPath = true;
+        r = guard.Evaluate(12.0, true, true, probe);
+        CHECK(r.overrideExposed && r.dispatchClear);
+        guard.Reset();
+        CHECK(!guard.NeedsFreshConditions(false));
     }
 
     TEST(TestExternalHelmetFitsAndRejection)

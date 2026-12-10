@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Core/AirlockCycle.h"
 #include "Core/AutoPolicy.h"
 #include "Core/CompanionCleanup.h"
 #include "Core/CompanionStagger.h"
@@ -20,7 +21,7 @@ namespace SuitProtocol
         void Tick(double nowSeconds, const FrameUIState& ui, bool loading, bool animationAvailable,
             const CompanionStagger& stagger, std::size_t proximityRank, bool airlockSealing, FollowerState follower,
             const Status& player, std::optional<Request> manualCommand, const ActorPlace& playerPlace,
-            std::optional<TargetState> playerOverride);
+            bool playerExposedExterior, std::optional<TargetState> playerOverride);
         void RequestState(bool sealed);
         void EquipmentChanged();
         bool OnSceneEvent(const OSF::API::OSFSceneEvent& event);
@@ -50,6 +51,7 @@ namespace SuitProtocol
         bool m_needsReconcile{ true };
         bool m_unavailable{};
         FollowerRecovery m_rosterRecovery;
+        StaleAirlockGuard m_staleAirlock;
         CompanionCleanup m_cleanup;
         bool m_released{};
     };

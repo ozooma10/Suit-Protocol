@@ -101,6 +101,7 @@ namespace SuitProtocol
         BusyReason ReadBodyBusy() const;
         ActorPlace ReadPlace(const ActorPlace* previous = nullptr) const;
         bool IsAirlockExteriorExposed(std::uint32_t doorID) const;
+        bool HasAirlockInteriorKeyword() const;
         bool InSafeAirlockInterior() const;
 
         // Equipped helmet. Cached until equipment events or world/load changes invalidate it.

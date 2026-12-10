@@ -1322,9 +1322,10 @@ namespace SuitProtocol
 
     void StarfieldRuntime::LogHelmetDiagnostics() const
     {
-        REX::INFO("[Presentation {:08X}] visual={} showSuit={} suitAllowed={} externalSuitChange={} ownership={:#x}",
+        REX::INFO("[Presentation {:08X}] visual={} showSuit={} suitAllowed={} externalSuitChange={} ownership={:#x} canHide={} airlockInterior={}",
             ActorFormID(), SealedName(VisualSealed()), m_presentationValues.showSuit,
-            m_companionSuitAllowed, m_suitOverrideChanged, m_presentation.Snapshot());
+            m_companionSuitAllowed, m_suitOverrideChanged, m_presentation.Snapshot(),
+            CanHideHelmet(), HasAirlockInteriorKeyword());
         REX::INFO("[Hair] diagnostic: fade alpha={:.2f} scalp targets={}", m_hairVisibility.Alpha(), m_hairVisibility.TargetCount());
         std::size_t equippedArmorCount{};
         if (auto* actor = GetActor()) {

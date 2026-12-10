@@ -8,12 +8,95 @@ namespace SuitProtocol::AirlockAccess
 {
     namespace
     {
-        // Starfield.esm forms named by SuitProtocolAirlock.psc.
-        constexpr std::uint32_t kChamberTrigger = 0x00046611; // SQ_Airlock chamber trigger base
+        // Starfield.esm forms named by SuitProtocolAirlock.psc / SQ_Airlock.
+        constexpr std::uint32_t kChamberTrigger = 0x00046611; // SQ_Airlock_Doorway_Volume
+        constexpr std::uint32_t kInsideTrigger = 0x00046612;  // SQ_Airlock_Inside_Volume
+        constexpr std::uint32_t kAirlockQuest = 0x00046617;   // SQ_Airlock
         constexpr std::uint32_t kInnerDoorLink = 0x00046615;
         constexpr std::uint32_t kOuterDoorLink = 0x00046616;
         constexpr float kActivationSearchMetres = 12.0F;
         constexpr float kChamberReachMetres = 20.0F;
+        constexpr float kVolumeReachMetres = 60.0F;
+        constexpr float kClearPathMaxMetres = 40.0F;
+        constexpr float kClearPathEyeHeightMetres = 1.35F;
+        constexpr float kClearPathInsetMetres = 0.15F;
+        constexpr float kClearPathRadiusMetres = 0.06F;
+
+        // Verified 1.16.244 PlayerCamera::CheckCameraCollision (RVA 0x1e8dc20, ID 113412).
+        // Sweeps a Havok camera sphere against solid world geometry (walls, closed doors, glass).
+        using CheckCameraCollision_t = bool (*)(
+            RE::PlayerCamera*   camera,
+            const RE::NiPoint3* start,
+            RE::NiPoint3*       inOutEnd,
+            float               sphereRadius,
+            void**              outHitRef,
+            const RE::NiPoint3* midPoint,
+            float               minDist);
+
+        bool CellHasOccupiedAirlockVolume(RE::TESObjectCELL* cell, RE::Actor& actor)
+        {
+            if (!cell || !cell->IsAttached()) return false;
+            bool occupied = false;
+            constexpr float maxDistSq = kVolumeReachMetres * kVolumeReachMetres;
+            cell->ForEachReference([&](const RE::NiPointer<RE::TESObjectREFR>& reference) {
+                if (!reference || reference->IsDeleted() || reference->IsDisabled()) {
+                    return RE::BSContainer::ForEachResult::kContinue;
+                }
+                const float distSq = reference->data.location.GetSquaredDistance(actor.data.location);
+                if (!(distSq <= maxDistSq)) return RE::BSContainer::ForEachResult::kContinue;
+                const auto base = reference->GetBaseObject();
+                if (!base || (base->formID != kChamberTrigger && base->formID != kInsideTrigger)) {
+                    return RE::BSContainer::ForEachResult::kContinue;
+                }
+                if (ReferenceState::IsInTrigger(*reference, actor)) {
+                    occupied = true;
+                    return RE::BSContainer::ForEachResult::kStop;
+                }
+                return RE::BSContainer::ForEachResult::kContinue;
+            });
+            return occupied;
+        }
+
+        bool HasClearPhysicalPath(RE::Actor& player, RE::Actor& companion)
+        {
+            static const REL::Relocation<CheckCameraCollision_t> checkCollision{ REL::ID(113412) };
+            auto* camera = RE::PlayerCamera::GetSingleton();
+            if (!camera || !checkCollision.address()) return false;
+
+            const RE::NiPoint3 start{
+                player.data.location.x,
+                player.data.location.y,
+                player.data.location.z + kClearPathEyeHeightMetres
+            };
+            const RE::NiPoint3 end{
+                companion.data.location.x,
+                companion.data.location.y,
+                companion.data.location.z + kClearPathEyeHeightMetres
+            };
+            if (!std::isfinite(start.x) || !std::isfinite(start.y) || !std::isfinite(start.z) ||
+                !std::isfinite(end.x) || !std::isfinite(end.y) || !std::isfinite(end.z)) {
+                return false;
+            }
+            const float dx = end.x - start.x;
+            const float dy = end.y - start.y;
+            const float dz = end.z - start.z;
+            const float dist = std::sqrt(dx * dx + dy * dy + dz * dz);
+            if (!std::isfinite(dist) || dist > kClearPathMaxMetres) return false;
+            if (dist <= 0.05F) return true;
+
+            RE::NiPoint3 sweepStart = start;
+            RE::NiPoint3 sweepEnd = end;
+            float radius = kClearPathRadiusMetres;
+            if (dist > 3.0F * kClearPathInsetMetres) {
+                const float inv = kClearPathInsetMetres / dist;
+                sweepStart = { start.x + dx * inv, start.y + dy * inv, start.z + dz * inv };
+                sweepEnd = { end.x - dx * inv, end.y - dy * inv, end.z - dz * inv };
+            } else {
+                radius = 0.03F;
+            }
+            void* hitRef = nullptr;
+            return !checkCollision(camera, &sweepStart, &sweepEnd, radius, &hitRef, nullptr, 0.0F);
+        }
 
         float Distance(const RE::TESObjectREFR& a, const RE::TESObjectREFR& b)
         {
@@ -87,5 +170,36 @@ namespace SuitProtocol::AirlockAccess
             snapshot.outsideDoor = outer->formID;
         }
         return snapshot;
+    }
+
+    bool IsStaleAirlockInteriorCompanion(RE::Actor& player, RE::Actor& companion)
+    {
+        SP_PROFILE_SCOPE("Airlock.StaleCompanionCheck");
+        if (!player.parentCell || !companion.parentCell) return false;
+        if (CellHasOccupiedAirlockVolume(companion.parentCell, companion)) return false;
+        if (player.parentCell != companion.parentCell &&
+            CellHasOccupiedAirlockVolume(player.parentCell, companion)) {
+            return false;
+        }
+        return HasClearPhysicalPath(player, companion);
+    }
+
+    bool ClearStaleInsideAirlock(RE::Actor& actor)
+    {
+        auto* quest = RE::TESForm::LookupByID<RE::TESQuest>(kAirlockQuest);
+        auto* game = RE::GameVM::GetSingleton();
+        auto* vm = game ? game->GetVM() : nullptr;
+        if (!quest || !vm) return false;
+        const auto& handles = vm->GetObjectHandlePolicy();
+        const auto handle = handles.GetHandleForObject(static_cast<std::uint32_t>(quest->GetFormType()), quest);
+        if (handle == handles.EmptyHandle()) return false;
+        RE::BSTSmartPointer<RE::BSScript::Object> object;
+        if (!vm->FindBoundObject(handle, "SQ_Airlock_QuestScript", false, object, true) || !object) return false;
+        return vm->DispatchMethodCall(object, "RemoveActorFromInsideActorsAlias",
+            [target = &actor](RE::BSScrapArray<RE::BSScript::Variable>& args) {
+                args.resize(1);
+                RE::BSScript::PackVariable(args[0], target);
+                return true;
+            }, RE::BSTSmartPointer<RE::BSScript::IStackCallbackFunctor>(), 0);
     }
 }

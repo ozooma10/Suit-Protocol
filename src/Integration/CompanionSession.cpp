@@ -1,5 +1,6 @@
 #include "Integration/CompanionSession.h"
 #include "Integration/ActorFrame.h"
+#include "Integration/AirlockAccess.h"
 #include "Integration/PresentationPersistence.h"
 #include "Core/DiagnosticNames.h"
 #include "Profiling/Profile.h"
@@ -23,7 +24,8 @@ namespace SuitProtocol
 
     void CompanionSession::Tick(double nowSeconds, const FrameUIState& ui, bool loading, bool animationAvailable,
         const CompanionStagger& stagger, std::size_t proximityRank, bool airlockSealing, FollowerState follower, const Status& player,
-        std::optional<Request> manualCommand, const ActorPlace& playerPlace, std::optional<TargetState> playerOverride)
+        std::optional<Request> manualCommand, const ActorPlace& playerPlace, bool playerExposedExterior,
+        std::optional<TargetState> playerOverride)
     {
         if (m_released) return;
         SP_PROFILE_SCOPE("Companion.SessionTick");
@@ -31,6 +33,7 @@ namespace SuitProtocol
         if (loading || !m_runtime.ActorLoaded()) {
             m_manualFollow.Reset();
             m_place.MarkFaded();
+            m_staleAirlock.Reset();
             if (!m_unavailable) {
                 m_loggedBusy = BusyReason::None;
                 m_protocol.Tick(Context{ .loading = true });
@@ -48,8 +51,10 @@ namespace SuitProtocol
 
         const auto [place, cellChanged, areaChanged] = m_place.Observe(m_runtime.ReadPlace(&m_place.Current()), ui.fading);
 
+        const bool hasAirlockInterior = m_runtime.HasAirlockInteriorKeyword();
         m_runtime.RefreshHelmetPresentation(nowSeconds, m_needsReconcile || areaChanged || cellChanged ||
-            HelmetPolicyCadence::NeedsFreshPolicy(m_protocol.GetStatus()) || m_cleanup.Requested() || manualCommand);
+            HelmetPolicyCadence::NeedsFreshPolicy(m_protocol.GetStatus()) || m_cleanup.Requested() || manualCommand ||
+            m_staleAirlock.NeedsFreshConditions(hasAirlockInterior));
         if (!m_runtime.VanillaSealed()) return;
 
         auto* actor = frame.Actor();
@@ -71,7 +76,20 @@ namespace SuitProtocol
         }
 
         const bool automaticPolicy = m_automatic && m_runtime.Mode() == BehaviorMode::Automatic;
-        const bool breathable = m_runtime.CanHideHelmet();
+        bool breathable = m_runtime.CanHideHelmet();
+        const bool staleAirlockEligible = m_automatic && follower == FollowerState::Following &&
+            playerExposedExterior && SameExteriorWalk(playerPlace, place) && breathable && hasAirlockInterior;
+        if (const auto stale = m_staleAirlock.Evaluate(nowSeconds, staleAirlockEligible, hasAirlockInterior, [&] {
+                auto* playerActor = RE::PlayerCharacter::GetSingleton();
+                return playerActor && actor && AirlockAccess::IsStaleAirlockInteriorCompanion(*playerActor, *actor);
+            }); stale.overrideExposed) {
+            breathable = false;
+            if (stale.dispatchClear && actor) {
+                const bool dispatched = AirlockAccess::ClearStaleInsideAirlock(*actor);
+                REX::INFO("[Airlock {:08X}] {} stale inside-airlock state in exposed exterior",
+                    ActorFormID(), dispatched ? "cleared" : "detected (quest dispatch unavailable)");
+            }
+        }
 
         if (m_needsReconcile) {
             m_runtime.ResetHeadlamp();
@@ -213,6 +231,7 @@ namespace SuitProtocol
     void CompanionSession::DiscardRetiredWorld()
     {
         m_autoPolicy.Reset();
+        m_staleAirlock.Reset();
         m_protocol.ResetForLoad();
         m_runtime.DiscardRetiredWorld();
     }

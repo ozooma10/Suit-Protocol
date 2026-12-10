@@ -889,6 +889,8 @@ namespace SuitProtocol
             SortFollowersByProximity(ranked);
             for (std::size_t i = 0; i < ranked.size(); ++i) manualRanks.emplace(ranked[i].actorID, i);
         }
+        const bool playerExposedExterior = !loading && m_place.Current().valid && m_place.Current().exterior &&
+            m_runtime->VanillaSealed() && !m_runtime->CanHideHelmet() && !m_runtime->HasAirlockInteriorKeyword();
         for (auto it = m_companions.begin(); it != m_companions.end();) {
             const auto& [id, session] = *it;
             const auto state = m_followers.StateFor(id, nowSeconds);
@@ -901,7 +903,7 @@ namespace SuitProtocol
             const std::size_t rank = manualRanks.contains(id) ? manualRanks.at(id) : 0;
             session->Tick(nowSeconds, ui, loading || awaitingActor, animationAvailable,
                 m_companionStagger, rank, airlockSealing, state, player, m_frameManualCommand,
-                m_place.Current(), m_autoPolicy.ManualOverride());
+                m_place.Current(), playerExposedExterior, m_autoPolicy.ManualOverride());
             if (session->ReleaseComplete()) {
                 if (session->SuppressedActorAfterRelease()) m_suppressedCompanions.insert(id);
                 m_variation.Forget(id);

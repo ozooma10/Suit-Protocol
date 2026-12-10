@@ -39,10 +39,12 @@ namespace SuitProtocol
 
         Values Present(bool sealed, bool canHide, bool showSuit = false)
         {
-            // Restore the user's preference whenever vanilla can provide the
-            // requested state. Force-hide is needed only when holding an open
-            // helmet on the exposed side of a door, or for a manual unseal.
-            const bool preference = sealed && canHide ? false : m_preference.baseline;
+            // Hold B120B off whenever we present a helmet as sealed, even in
+            // unsafe air, so stepping into a breathable airlock or interior
+            // never lets vanilla hide the helmet before our removal cue fires.
+            // Force-hide is needed only when holding an open helmet on the
+            // exposed side of a door, or for a manual unseal.
+            const bool preference = sealed ? false : m_preference.baseline;
             const bool force = m_force.baseline || (!sealed && !(preference && canHide));
             m_preference.Write(preference);
             m_force.Write(force);
