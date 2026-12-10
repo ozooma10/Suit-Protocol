@@ -112,7 +112,7 @@ Suit Protocol intentionally defers motion in busy states. While rolling:
 ## Automated per-clip setup (`bat sp_*`)
 
 Instead of manually teleporting, switching modes, and equipping suits between
-takes, run `python trailer/setup_shoot.py` to install 23 live console batch
+takes, run `python trailer/setup_shoot.py` to install 27 live console batch
 scripts into the Starfield game root (works even while Starfield is already
 running; remove afterward with `python trailer/setup_shoot.py --remove`).
 
@@ -131,6 +131,7 @@ Open the console (`~`), type `bat <name>`, close the console, and roll:
 | `bat sp_08a` | **Beat 8a:** The Lodge warm backdrop, Automatic, ready to open Mod Settings |
 | `bat sp_airlock` → `bat sp_airlock_in` | **Bonus Airlock:** Luna Relay cycling airlock (`LC126MoonbaseExt04`) |
 | `bat sp_10b` / `bat sp_10a` | **Beat 10 Coda:** Mod side (save `save TRAILER-10-coda` right before walking out) / Vanilla side (zero OSF calls) |
+| `bat sp_wear_con` / `sp_wear_mark1` / `sp_wear_cyd` / `sp_wear_recon` | **Wardrobe:** swap the player into Constellation / Mark I / Cydonia Assault / UC Marine + Deep Recon after any location script. Defaults: Constellation for Beats 1, 2, 10; Mark I for 3a/3b; Deep Recon for 4; Cydonia Assault for 5 |
 | `bat sp_stow` / `bat sp_seal` / `bat sp_cam` / `bat sp_reset` | Helpers: instant stow, instant seal, re-lock FOV/vanity, restore defaults after shoot |
 
 After framing any starting angle, type `save TRAILER-01` (etc.) in console so
