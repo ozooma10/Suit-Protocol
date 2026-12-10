@@ -411,9 +411,6 @@ namespace SuitProtocol
         m_headlampPolicy.Reset();
         m_hairVisibility.Release(false);
         StopActorAudioChannel(false);
-        StopFoleyLayerAudio();
-        StopSealPressurizeAudio();
-        StopRattleAudio();
         SetStowedHelmetVisible(false);
         DestroyProxy();
         if (m_proxy || m_apparelRefreshPending || m_presentation.Snapshot()) return false;
@@ -429,11 +426,7 @@ namespace SuitProtocol
         m_kinematicsHasLast = false;
         ResetFirstPersonForLoad(true);
         ResetHelmetSceneAppearance();
-        StopFoleyLayerAudio();
-        StopSealPressurizeAudio();
-        StopRattleAudio();
         m_exposureTracker.Reset();
-        m_rattleDetector.Reset();
         m_headlampPolicy.Reset();
         ResetCollarVaporForLoad(true);
         m_hairVisibility.Release(true);
@@ -622,122 +615,10 @@ namespace SuitProtocol
         if (!played) REX::WARN("[Runtime] could not play actor audio '{}'", spec);
     }
 
-    void StarfieldRuntime::EnsureFoleyLayerChannel()
-    {
-        const auto* engine = EngineAPI();
-        if (!engine || m_foleyLayerChannel) return;
-        OSF::API::AudioChannelOptions opts{};
-        opts.latestPending = 1;
-        opts.maxAgeMs = 250;
-        m_foleyLayerChannel = engine->CreateAudioChannelWithOptions(&opts);
-        if (!m_foleyLayerChannel) m_foleyLayerChannel = engine->CreateAudioChannel();
-    }
-
-    void StarfieldRuntime::StopFoleyLayerAudio()
-    {
-        if (!m_foleyLayerChannel) return;
-        if (const auto* engine = EngineAPI()) engine->CloseAudioChannel(m_foleyLayerChannel);
-        m_foleyLayerChannel = 0;
-    }
-
-    void StarfieldRuntime::PlayFoleyLayerAudio(RE::Actor* actor, const char* spec, std::uint64_t detectedNs)
-    {
-        const auto* engine = EngineAPI();
-        if (!engine || !actor || !spec || !*spec) return;
-        EnsureFoleyLayerChannel();
-        if (!m_foleyLayerChannel) return;
-        bool played = false;
-        if (!m_actor && m_activeFirstPersonScene) {
-            if (engine->PlayAudioChannelAt && engine->AudioClockNs) {
-                const auto timestamp = detectedNs ? detectedNs : engine->AudioClockNs();
-                played = engine->PlayAudioChannelAt(m_foleyLayerChannel, spec, timestamp);
-            } else {
-                played = engine->PlayAudioChannel(m_foleyLayerChannel, spec);
-            }
-        } else if (engine->PlayRoleAudioChannelAt && engine->AudioClockNs) {
-            const auto timestamp = detectedNs ? detectedNs : engine->AudioClockNs();
-            played = engine->PlayRoleAudioChannelAt(m_foleyLayerChannel, actor, spec, timestamp);
-        } else if (!m_actor) {
-            // Companions must never fall back to centered listener audio.
-            played = engine->PlayAudioChannel(m_foleyLayerChannel, spec);
-        }
-        if (!played) REX::DEBUG("[Audio] could not play foley stem '{}' for actor {:08X}", spec, actor->formID);
-    }
-
-    void StarfieldRuntime::EnsureSealPressurizeChannel()
-    {
-        const auto* engine = EngineAPI();
-        if (!engine || m_sealPressurizeChannel) return;
-        OSF::API::AudioChannelOptions opts{};
-        opts.latestPending = 1;
-        opts.maxAgeMs = 250;
-        m_sealPressurizeChannel = engine->CreateAudioChannelWithOptions(&opts);
-        if (!m_sealPressurizeChannel) m_sealPressurizeChannel = engine->CreateAudioChannel();
-    }
-
-    void StarfieldRuntime::StopSealPressurizeAudio()
-    {
-        if (!m_sealPressurizeChannel) return;
-        if (const auto* engine = EngineAPI()) engine->CloseAudioChannel(m_sealPressurizeChannel);
-        m_sealPressurizeChannel = 0;
-    }
-
-    void StarfieldRuntime::PlaySealPressurizeAudio()
-    {
-        if (m_actor) return;
-        const auto* engine = EngineAPI();
-        if (!engine) return;
-        EnsureSealPressurizeChannel();
-        if (!m_sealPressurizeChannel) return;
-        const char* spec = SealPressurizeStem();
-        bool played = false;
-        if (engine->PlayAudioChannelAt && engine->AudioClockNs) {
-            played = engine->PlayAudioChannelAt(m_sealPressurizeChannel, spec, engine->AudioClockNs());
-        } else {
-            played = engine->PlayAudioChannel(m_sealPressurizeChannel, spec);
-        }
-        if (!played) REX::DEBUG("[Audio] could not play visor seal pressurize stem '{}'", spec);
-    }
-
-    void StarfieldRuntime::EnsureRattleAudioChannel()
-    {
-        const auto* engine = EngineAPI();
-        if (!engine || m_rattleAudioChannel) return;
-        OSF::API::AudioChannelOptions opts{};
-        opts.latestPending = 1;
-        opts.maxAgeMs = 250;
-        m_rattleAudioChannel = engine->CreateAudioChannelWithOptions(&opts);
-        if (!m_rattleAudioChannel) m_rattleAudioChannel = engine->CreateAudioChannel();
-    }
-
-    void StarfieldRuntime::StopRattleAudio()
-    {
-        if (!m_rattleAudioChannel) return;
-        if (const auto* engine = EngineAPI()) engine->CloseAudioChannel(m_rattleAudioChannel);
-        m_rattleAudioChannel = 0;
-    }
-
-    void StarfieldRuntime::PlayRattleAudio(RE::Actor* actor, const char* spec)
-    {
-        const auto* engine = EngineAPI();
-        if (!engine || !actor || !spec || !*spec) return;
-        EnsureRattleAudioChannel();
-        if (!m_rattleAudioChannel) return;
-        bool played = false;
-        if (engine->PlayRoleAudioChannelAt && engine->AudioClockNs) {
-            played = engine->PlayRoleAudioChannelAt(m_rattleAudioChannel, actor, spec, engine->AudioClockNs());
-        } else if (!m_actor) {
-            played = engine->PlayAudioChannel(m_rattleAudioChannel, spec);
-        }
-        if (!played) REX::DEBUG("[Audio] could not play belt rattle '{}' for actor {:08X}", spec, actor->formID);
-    }
-
     void StarfieldRuntime::StopTransitionAudio()
     {
         if (m_activeFirstPersonScene) StopFirstPersonAudio();
         else StopActorAudioChannel(false);
-        StopFoleyLayerAudio();
-        StopSealPressurizeAudio();
         m_firstPersonRedirectAudio = false;
         m_thirdPersonRedirectAudio = false;
     }
@@ -933,8 +814,6 @@ namespace SuitProtocol
     void StarfieldRuntime::ResetFirstPersonForLoad(bool retiredWorld)
     {
         StopFirstPersonAudio();
-        StopFoleyLayerAudio();
-        StopSealPressurizeAudio();
         EndFirstPersonFade(retiredWorld);
         m_activeFirstPersonScene = false;
         m_transitionSequence = 0;
@@ -1102,7 +981,6 @@ namespace SuitProtocol
                 REX::INFO("[FirstPerson] scene {:#010x} ended cause={}", event.sceneHandle, event.cause);
                 if (event.cause != 0) StopFirstPersonAudio();
             }
-            if (event.cause != 0) StopFoleyLayerAudio();
             ResetHelmetSceneAppearance();
         } else if (event.eventType == OSF::API::SceneEventType::kNodeTransition) {
             if (event.node && event.node[0]) {
@@ -1151,15 +1029,13 @@ namespace SuitProtocol
             if (cue == "suitprotocol.helmet.apply_appearance") {
                 ApplySceneHelmetAppearance(actor, event.sceneHandle);
             } else if (cue == "suitprotocol.helmet.show_head") {
-                if (!VisualSealed()) {
-                    PlayFoleyLayerAudio(actor, LatchStemFor(ResolveEquippedHelmetArchetype()), event.detectedNs);
-                    if (!m_actor) ControllerHaptics::TriggerPlayerCue(HapticCue::CollarLock);
+                if (!VisualSealed() && !m_actor) {
+                    ControllerHaptics::TriggerPlayerCue(HapticCue::CollarLock);
                 }
                 if (m_activeFirstPersonScene) EndFirstPersonFade(false);
             } else if (cue == "suitprotocol.helmet.hide_head") {
                 if (VisualSealed()) {
                     const bool recentlyExposed = m_exposureTracker.ConsumeUnsealPressureState(Util::NowSeconds());
-                    PlayFoleyLayerAudio(actor, UnsealGasketStem(recentlyExposed), event.detectedNs);
                     if (!m_actor) {
                         ControllerHaptics::TriggerPlayerCue(recentlyExposed ? HapticCue::PressurizeHiss : HapticCue::GasketBreak);
                     }
@@ -1170,7 +1046,7 @@ namespace SuitProtocol
                     BeginTetherUnstowPull();
                 }
             } else if (!m_activeFirstPersonScene && cue == "suitprotocol.tether.unclip") {
-                HandleTetherUnclipCue(event.detectedNs);
+                HandleTetherUnclipCue();
             } else if (!m_activeFirstPersonScene && cue == "suitprotocol.hold.exit") {
                 if (m_tetherStrapTrack == TetherStrapTrackMode::PostUnclip) {
                     m_tetherStrapTrack = TetherStrapTrackMode::None;
@@ -1589,7 +1465,6 @@ namespace SuitProtocol
                 REX::WARN("[Runtime] could not record equip variation for actor {:08X}", ActorFormID());
             }
         }
-        StopFoleyLayerAudio();
         if (firstPerson) {
             StopFirstPersonAudio();
             m_firstPersonBeats.Reset(targetNode, targetFrame);
@@ -2316,44 +2191,6 @@ namespace SuitProtocol
         m_exposureTracker.Observe(nowSeconds, breathable, airlockActive);
     }
 
-    HelmetAcousticArchetype StarfieldRuntime::ResolveEquippedHelmetArchetype() const
-    {
-        if (m_equippedArchetype) return *m_equippedArchetype;
-        auto* helmet = ResolveEquippedHelmet();
-        if (!helmet) {
-            m_equippedArchetype = HelmetAcousticArchetype::StandardComposite;
-            return *m_equippedArchetype;
-        }
-
-        HelmetAcousticInput input{};
-        if (helmet->instanceData.has_value()) {
-            input.weightKg = helmet->instanceData->weight;
-        }
-        auto* standalone = ResolveStandaloneHelmet();
-        if (standalone) {
-            input.profile = Grip::CachedProfileForHelmet(standalone, ResolveEquippedModelFit());
-        }
-        if (const char* edid = helmet->GetFormEditorID(); edid && *edid) input.editorID = edid;
-        if (const char* name = helmet->GetFullName(); name && *name) input.fullName = name;
-        if (const char* model = helmet->worldModels[0].model.c_str(); model && *model) input.modelPath = model;
-
-        std::vector<std::string_view> kwIds;
-        kwIds.reserve(helmet->keywords.size());
-        for (const auto* kw : helmet->keywords) {
-            if (!kw) continue;
-            if (const char* id = kw->GetFormEditorID(); id && *id) {
-                kwIds.emplace_back(id);
-            }
-        }
-        input.keywords = kwIds;
-
-        const auto archetype = ClassifyHelmetArchetype(input);
-        m_equippedArchetype = archetype;
-        REX::INFO("[Audio] helmet {:08X} '{}' weight={:.2f}kg -> archetype={}",
-            helmet->formID, input.editorID, input.weightKg, ArchetypeName(archetype));
-        return archetype;
-    }
-
     // The save adapter takes a lock. Only this runtime writes its actor's
     // bits and a load moves the epoch, so an unchanged pair is already stored.
     bool StarfieldRuntime::PublishPresentation(std::uint32_t snapshot)
@@ -2510,7 +2347,6 @@ namespace SuitProtocol
         if (IsLoading() || EngineMutationBlocked() || HelmetPresentationExcluded()) return;
         auto* actor = GetActor();
         if (!actor || !ActorLoaded()) return;
-        if (!m_actor) PlaySealPressurizeAudio();
         const auto command = m_headlampPolicy.OnSealSettled(Util::NowSeconds());
         (void)HeadlampControl::ApplyCommand(actor, !m_actor, command);
     }
