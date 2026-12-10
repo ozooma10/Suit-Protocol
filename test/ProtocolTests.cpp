@@ -6138,15 +6138,16 @@ namespace
             CHECK(ClassifyHelmetArchetype(lightByShell) == HelmetAcousticArchetype::SleekRecon);
         }
 
-        // 4. Verify all 8 shipped micro-foley WAV stems exist with valid mono 48 kHz 16-bit RIFF/WAVE headers.
+        // 4. Verify all 9 shipped micro-foley WAV stems exist with valid mono 48 kHz 16-bit RIFF/WAVE headers.
         const auto root = FindProjectRoot();
         CHECK(!root.empty());
-        const std::array<const char*, 8> stems{
+        const std::array<const char*, 9> stems{
             FoleyStems::kLatchStandard,
             FoleyStems::kLatchHeavy,
             FoleyStems::kLatchSleek,
             FoleyStems::kGasketHiss,
             FoleyStems::kGasketPop,
+            FoleyStems::kSealPressurize,
             FoleyStems::kRattleSoft,
             FoleyStems::kSettleTap,
             FoleyStems::kGateTink,
@@ -6214,7 +6215,7 @@ namespace
     TEST(TestCarabinerRattleImpulseAndCooldown)
     {
         RattleImpulseDetector detector{};
-        CHECK(detector.Config().cooldownSeconds >= 1.8 && detector.Config().cooldownSeconds <= 2.5);
+        CHECK(detector.Config().cooldownSeconds >= 1.8 && detector.Config().cooldownSeconds <= 3.5);
 
         // 1. Unloaded / unstowed must never fire.
         CHECK(detector.Observe(1.00, 0.016F, false, { 5.0F, 5.0F, 5.0F, 5.0F, 2.0F }, 3.0F, false) == RattleKind::None);
@@ -6222,24 +6223,24 @@ namespace
         // 2. First loaded frame primes velocity history without false jerk spike.
         CHECK(detector.Observe(2.00, 0.016F, true, { 0.2F, 0.3F, 0.4F, 0.2F, 0.1F }, 0.0F, false) == RattleKind::None);
 
-        // 3. Gentle walking stays silent.
+        // 3. Gentle walking AND normal jogging stay silent (no rhythmic jogging spam).
         CHECK(detector.Observe(2.016, 0.016F, true, { 0.4F, 0.5F, 0.7F, 0.4F, 0.2F }, 0.0F, false) == RattleKind::None);
-        CHECK(detector.Observe(2.032, 0.016F, true, { 0.5F, 0.6F, 0.8F, 0.5F, 0.2F }, 0.0F, false) == RattleKind::None);
+        CHECK(detector.Observe(2.032, 0.016F, true, { 0.8F, 1.2F, 1.4F, 1.0F, 0.4F }, 0.9F, false) == RattleKind::None);
 
         // 4. Hard landing / sprint-stop spike triggers soft rattle once.
-        const auto firstHit = detector.Observe(2.048, 0.016F, true, { 1.4F, 2.4F, 2.2F, 1.8F, 0.8F }, 0.0F, false);
+        const auto firstHit = detector.Observe(2.048, 0.016F, true, { 2.2F, 3.2F, 2.8F, 2.2F, 1.0F }, 0.0F, false);
         CHECK(firstHit == RattleKind::SoftRattle);
         CHECK(std::string_view{ RattleStemFor(firstHit) } == FoleyStems::kRattleSoft);
 
         // 5. Rate-limiting cooldown: repeated huge impulses inside cooldown NEVER spam!
-        for (int step = 1; step <= 20; ++step) {
-            const double t = 2.048 + step * 0.10; // up to +2.00 s (< 2.10 s cooldown)
-            const auto kind = detector.Observe(t, 0.016F, true, { 2.5F, 3.0F, 3.5F, 2.0F, 1.0F }, 2.5F, false);
+        for (int step = 1; step <= 26; ++step) {
+            const double t = 2.048 + step * 0.10; // up to +2.60 s (< 2.80 s cooldown)
+            const auto kind = detector.Observe(t, 0.016F, true, { 3.5F, 4.0F, 4.5F, 3.0F, 1.5F }, 3.0F, false);
             CHECK(kind == RattleKind::None);
         }
 
-        // 6. After cooldown elapses (>= 2.10 s), strong hip impact fires SettleTap.
-        const auto afterCooldown = detector.Observe(4.20, 0.016F, true, { 0.5F, 0.3F, 0.2F, 0.1F, 0.0F }, 1.6F, false);
+        // 6. After cooldown elapses (>= 2.80 s), strong hip impact fires SettleTap.
+        const auto afterCooldown = detector.Observe(4.95, 0.016F, true, { 0.5F, 0.3F, 0.2F, 0.1F, 0.0F }, 2.6F, false);
         CHECK(afterCooldown == RattleKind::SettleTap);
         CHECK(std::string_view{ RattleStemFor(afterCooldown) } == FoleyStems::kSettleTap);
 

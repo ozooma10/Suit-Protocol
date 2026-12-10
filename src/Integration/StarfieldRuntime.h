@@ -244,6 +244,9 @@ namespace SuitProtocol
         void EnsureFoleyLayerChannel();
         void StopFoleyLayerAudio();
         void PlayFoleyLayerAudio(RE::Actor* actor, const char* spec, std::uint64_t detectedNs = 0);
+        void EnsureSealPressurizeChannel();
+        void StopSealPressurizeAudio();
+        void PlaySealPressurizeAudio();
         void EnsureRattleAudioChannel();
         void StopRattleAudio();
         void PlayRattleAudio(RE::Actor* actor, const char* spec);
@@ -363,6 +366,7 @@ namespace SuitProtocol
         std::uint64_t m_firstPersonAudioChannel{};
         std::uint64_t m_actorAudioChannel{};
         std::uint64_t m_foleyLayerChannel{};
+        std::uint64_t m_sealPressurizeChannel{};
         std::uint64_t m_rattleAudioChannel{};
         bool m_actorAudioBound{};
         ExposureAudioTracker m_exposureTracker{};

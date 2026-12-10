@@ -135,6 +135,7 @@ try {
         'Sound\OSF\SuitProtocol\helmet_latch_sleek.wav',
         'Sound\OSF\SuitProtocol\helmet_gasket_hiss.wav',
         'Sound\OSF\SuitProtocol\helmet_gasket_pop.wav',
+        'Sound\OSF\SuitProtocol\helmet_seal_pressurize.wav',
         'Sound\OSF\SuitProtocol\carabiner_rattle_soft.wav',
         'Sound\OSF\SuitProtocol\carabiner_settle_tap.wav',
         'Sound\OSF\SuitProtocol\carabiner_gate_tink.wav',

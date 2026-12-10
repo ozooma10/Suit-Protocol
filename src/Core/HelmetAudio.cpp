@@ -163,6 +163,11 @@ namespace SuitProtocol
         return recentlyExposed ? FoleyStems::kGasketHiss : FoleyStems::kGasketPop;
     }
 
+    const char* SealPressurizeStem() noexcept
+    {
+        return FoleyStems::kSealPressurize;
+    }
+
     const char* CarabinerGateStem() noexcept
     {
         return FoleyStems::kGateTink;

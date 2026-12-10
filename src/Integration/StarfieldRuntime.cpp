@@ -411,6 +411,7 @@ namespace SuitProtocol
         m_hairVisibility.Release(false);
         StopActorAudioChannel(false);
         StopFoleyLayerAudio();
+        StopSealPressurizeAudio();
         StopRattleAudio();
         SetStowedHelmetVisible(false);
         DestroyProxy();
@@ -428,6 +429,7 @@ namespace SuitProtocol
         ResetFirstPersonForLoad(true);
         ResetHelmetSceneAppearance();
         StopFoleyLayerAudio();
+        StopSealPressurizeAudio();
         StopRattleAudio();
         m_exposureTracker.Reset();
         m_rattleDetector.Reset();
@@ -661,6 +663,41 @@ namespace SuitProtocol
         if (!played) REX::DEBUG("[Audio] could not play foley stem '{}' for actor {:08X}", spec, actor->formID);
     }
 
+    void StarfieldRuntime::EnsureSealPressurizeChannel()
+    {
+        const auto* engine = EngineAPI();
+        if (!engine || m_sealPressurizeChannel) return;
+        OSF::API::AudioChannelOptions opts{};
+        opts.latestPending = 1;
+        opts.maxAgeMs = 250;
+        m_sealPressurizeChannel = engine->CreateAudioChannelWithOptions(&opts);
+        if (!m_sealPressurizeChannel) m_sealPressurizeChannel = engine->CreateAudioChannel();
+    }
+
+    void StarfieldRuntime::StopSealPressurizeAudio()
+    {
+        if (!m_sealPressurizeChannel) return;
+        if (const auto* engine = EngineAPI()) engine->CloseAudioChannel(m_sealPressurizeChannel);
+        m_sealPressurizeChannel = 0;
+    }
+
+    void StarfieldRuntime::PlaySealPressurizeAudio()
+    {
+        if (m_actor) return;
+        const auto* engine = EngineAPI();
+        if (!engine) return;
+        EnsureSealPressurizeChannel();
+        if (!m_sealPressurizeChannel) return;
+        const char* spec = SealPressurizeStem();
+        bool played = false;
+        if (engine->PlayAudioChannelAt && engine->AudioClockNs) {
+            played = engine->PlayAudioChannelAt(m_sealPressurizeChannel, spec, engine->AudioClockNs());
+        } else {
+            played = engine->PlayAudioChannel(m_sealPressurizeChannel, spec);
+        }
+        if (!played) REX::DEBUG("[Audio] could not play visor seal pressurize stem '{}'", spec);
+    }
+
     void StarfieldRuntime::EnsureRattleAudioChannel()
     {
         const auto* engine = EngineAPI();
@@ -699,6 +736,7 @@ namespace SuitProtocol
         if (m_activeFirstPersonScene) StopFirstPersonAudio();
         else StopActorAudioChannel(false);
         StopFoleyLayerAudio();
+        StopSealPressurizeAudio();
         m_firstPersonRedirectAudio = false;
         m_thirdPersonRedirectAudio = false;
     }
@@ -893,6 +931,7 @@ namespace SuitProtocol
     {
         StopFirstPersonAudio();
         StopFoleyLayerAudio();
+        StopSealPressurizeAudio();
         EndFirstPersonFade(retiredWorld);
         m_activeFirstPersonScene = false;
         m_transitionSequence = 0;
@@ -2461,6 +2500,7 @@ namespace SuitProtocol
         if (IsLoading() || EngineMutationBlocked() || HelmetPresentationExcluded()) return;
         auto* actor = GetActor();
         if (!actor || !ActorLoaded()) return;
+        if (!m_actor) PlaySealPressurizeAudio();
         const auto command = m_headlampPolicy.OnSealSettled(Util::NowSeconds());
         (void)HeadlampControl::ApplyCommand(actor, !m_actor, command);
     }

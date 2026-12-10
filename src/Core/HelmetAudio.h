@@ -42,6 +42,7 @@ namespace SuitProtocol
         inline constexpr char kLatchSleek[] = "Sound/OSF/SuitProtocol/helmet_latch_sleek.wav";
         inline constexpr char kGasketHiss[] = "Sound/OSF/SuitProtocol/helmet_gasket_hiss.wav";
         inline constexpr char kGasketPop[] = "Sound/OSF/SuitProtocol/helmet_gasket_pop.wav";
+        inline constexpr char kSealPressurize[] = "Sound/OSF/SuitProtocol/helmet_seal_pressurize.wav";
         inline constexpr char kRattleSoft[] = "Sound/OSF/SuitProtocol/carabiner_rattle_soft.wav";
         inline constexpr char kSettleTap[] = "Sound/OSF/SuitProtocol/carabiner_settle_tap.wav";
         inline constexpr char kGateTink[] = "Sound/OSF/SuitProtocol/carabiner_gate_tink.wav";
@@ -51,6 +52,7 @@ namespace SuitProtocol
     [[nodiscard]] const char* ArchetypeName(HelmetAcousticArchetype archetype) noexcept;
     [[nodiscard]] const char* LatchStemFor(HelmetAcousticArchetype archetype) noexcept;
     [[nodiscard]] const char* UnsealGasketStem(bool recentlyExposed) noexcept;
+    [[nodiscard]] const char* SealPressurizeStem() noexcept;
     [[nodiscard]] const char* CarabinerGateStem() noexcept;
     [[nodiscard]] const char* RattleStemFor(RattleKind kind) noexcept;
 
@@ -80,11 +82,11 @@ namespace SuitProtocol
 
     struct RattleConfig
     {
-        double cooldownSeconds{ 2.10 };            // strict rate-limit in [1.8, 2.5] s
-        float velocityThresholdRadPerSec{ 3.10F }; // sustained swing spike (sprint-stop / sharp turn / hard land)
-        float jerkThresholdRadPerSec2{ 42.0F };    // sharp angular acceleration spike
-        float hipImpactThresholdRadPerSec{ 1.35F }; // padded-hip impact speed
-        double postDropMuteSeconds{ 0.14 };        // leave room for the F16 carabiner clip-in click
+        double cooldownSeconds{ 2.80 };             // strict rate-limit so belt gear never spams
+        float velocityThresholdRadPerSec{ 4.60F };  // hard sprint-stop / sharp spin / jump landing only
+        float jerkThresholdRadPerSec2{ 85.0F };     // sharp angular acceleration spike (normal jogging stays silent)
+        float hipImpactThresholdRadPerSec{ 2.40F }; // crisp padded-hip impact speed
+        double postDropMuteSeconds{ 0.14 };         // leave room for the F16 carabiner clip-in click
         double postDropSettleWindowSeconds{ 0.55 }; // settle bounce window after BeginReleaseDrop
         float postDropImpactThresholdRadPerSec{ 0.85F };
     };
