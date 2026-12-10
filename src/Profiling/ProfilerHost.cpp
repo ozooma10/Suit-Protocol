@@ -145,55 +145,75 @@ namespace SuitProtocol::Profiling::Host
                 REX::WARN("[Profile] dump '{}' skipped: previous dump is still writing", a_label);
                 return false;
             }
-            auto snapshot = std::make_shared<Snapshot>(Capture());
-            if (a_resetAfter) {
-                Reset();
-            }
-
-            DumpMeta meta;
-            std::filesystem::path dir;
+            struct WritingRollback
             {
-                std::scoped_lock lock{ state.lock };
-                if (a_resetAfter) state.captureStartedAt = UtcNow();
-                dir = state.dir;
-                meta.label = a_label.empty() ? state.label : a_label;
-                meta.reason = std::move(a_reason);
-                meta.plugin = "Suit Protocol";
-                meta.dllVersion = state.dllVersion;
-                meta.buildId = state.buildId;
-                meta.gameVersion = state.gameVersion;
-                WriteStatusLocked(state);
-            }
-
-            std::thread([snapshot = std::move(snapshot), dir = std::move(dir), meta = std::move(meta)]() mutable {
-                try {
-                    const auto res = Write(*snapshot, dir, meta);
-                    for (const auto& line : res.summary) {
-                        REX::INFO("[Profile] {}", line);
+                bool committed = false;
+                ~WritingRollback()
+                {
+                    if (!committed) {
+                        g_writing.store(false, std::memory_order_release);
                     }
-                    if (!res.error.empty()) {
-                        REX::ERROR("[Profile] dump '{}' failed: {}", meta.label, res.error);
-                    }
-                    auto& st = Get();
-                    std::scoped_lock lock{ st.lock };
-                    st.lastDump = {
-                        { "at", UtcNow() },
-                        { "label", meta.label },
-                        { "reason", meta.reason },
-                        { "stats", res.stats.empty() ? json(nullptr) : json(res.stats.string()) },
-                        { "trace", res.trace.empty() ? json(nullptr) : json(res.trace.string()) },
-                        { "error", res.error.empty() ? json(nullptr) : json(res.error) }
-                    };
-                    g_writing.store(false, std::memory_order_release);
-                    WriteStatusLocked(st);
-                } catch (const std::exception& e) {
-                    REX::ERROR("[Profile] dump thread failed: {}", e.what());
-                    g_writing.store(false, std::memory_order_release);
-                } catch (...) {
-                    g_writing.store(false, std::memory_order_release);
                 }
-            }).detach();
-            return true;
+            } rollback;
+
+            try {
+                auto snapshot = std::make_shared<Snapshot>(Capture());
+                if (a_resetAfter) {
+                    Reset();
+                }
+
+                DumpMeta meta;
+                std::filesystem::path dir;
+                {
+                    std::scoped_lock lock{ state.lock };
+                    if (a_resetAfter) state.captureStartedAt = UtcNow();
+                    dir = state.dir;
+                    meta.label = a_label.empty() ? state.label : a_label;
+                    meta.reason = std::move(a_reason);
+                    meta.plugin = "Suit Protocol";
+                    meta.dllVersion = state.dllVersion;
+                    meta.buildId = state.buildId;
+                    meta.gameVersion = state.gameVersion;
+                    WriteStatusLocked(state);
+                }
+
+                std::thread([snapshot = std::move(snapshot), dir = std::move(dir), meta = std::move(meta)]() mutable {
+                    try {
+                        const auto res = Write(*snapshot, dir, meta);
+                        for (const auto& line : res.summary) {
+                            REX::INFO("[Profile] {}", line);
+                        }
+                        if (!res.error.empty()) {
+                            REX::ERROR("[Profile] dump '{}' failed: {}", meta.label, res.error);
+                        }
+                        auto& st = Get();
+                        std::scoped_lock lock{ st.lock };
+                        st.lastDump = {
+                            { "at", UtcNow() },
+                            { "label", meta.label },
+                            { "reason", meta.reason },
+                            { "stats", res.stats.empty() ? json(nullptr) : json(res.stats.string()) },
+                            { "trace", res.trace.empty() ? json(nullptr) : json(res.trace.string()) },
+                            { "error", res.error.empty() ? json(nullptr) : json(res.error) }
+                        };
+                        g_writing.store(false, std::memory_order_release);
+                        WriteStatusLocked(st);
+                    } catch (const std::exception& e) {
+                        REX::ERROR("[Profile] dump thread failed: {}", e.what());
+                        g_writing.store(false, std::memory_order_release);
+                    } catch (...) {
+                        g_writing.store(false, std::memory_order_release);
+                    }
+                }).detach();
+                rollback.committed = true;
+                return true;
+            } catch (const std::exception& e) {
+                REX::ERROR("[Profile] dump '{}' launch failed: {}", a_label, e.what());
+                return false;
+            } catch (...) {
+                REX::ERROR("[Profile] dump '{}' launch failed", a_label);
+                return false;
+            }
         }
 
         void ExecuteCommand(const json& a_cmd)

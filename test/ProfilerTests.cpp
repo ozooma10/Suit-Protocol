@@ -190,6 +190,69 @@ namespace
         SetMode(Mode::kOff);
     }
 
+    void TestDeepRecursionAndZeroAllocRingIsolation()
+    {
+        // 1. Deep recursion (> 256) must not wrap nesting depth to 0 or corrupt rootClock / subsequent scopes.
+        SetRingCapacity(4096);
+        SetMode(Mode::kTrace);
+        Reset();
+
+        auto recurse = [](auto& self, int remaining) -> void {
+            SP_PROFILE_SCOPE("Audit.DeepRecurse");
+            if (remaining > 0) self(self, remaining - 1);
+        };
+        recurse(recurse, 270);
+
+        {
+            SP_PROFILE_SCOPE("Audit.PostDeepRecurse");
+            BusyWaitUs(50);
+        }
+        const auto deepSnap = Capture();
+        std::uint64_t deepCalls = 0;
+        std::uint64_t postCalls = 0;
+        for (const auto& t : deepSnap.threads) {
+            for (const auto& agg : t.aggs) {
+                if (agg.id < deepSnap.descs.size()) {
+                    const auto& name = deepSnap.descs[agg.id].name;
+                    if (name == "Audit.DeepRecurse") deepCalls += agg.count;
+                    if (name == "Audit.PostDeepRecurse") postCalls += agg.count;
+                }
+            }
+        }
+        Require(deepCalls == 271, "Expected 271 calls for 270-deep recursion");
+        Require(postCalls == 1, "Expected 1 call for PostDeepRecurse");
+
+        // 2. First-time trace ring allocation in a child scope must not charge selfAllocs to a zero-alloc parent.
+        SetMode(Mode::kOff);
+        Reset();
+        std::thread([&] {
+            SP_PROFILE_THREAD_NAME("RingIsolationWorker");
+            SetMode(Mode::kTrace);
+            SetRingCapacity(16384);
+            {
+                SP_PROFILE_SCOPE("Audit.ZeroAllocParent");
+                {
+                    SP_PROFILE_SCOPE("Audit.ZeroAllocChild");
+                }
+            }
+        }).join();
+
+        const auto isoSnap = Capture();
+        bool foundParent = false;
+        for (const auto& t : isoSnap.threads) {
+            if (t.name != "RingIsolationWorker") continue;
+            for (const auto& agg : t.aggs) {
+                if (agg.id < isoSnap.descs.size() && isoSnap.descs[agg.id].name == "Audit.ZeroAllocParent") {
+                    foundParent = true;
+                    Require(agg.selfAllocs == 0 && agg.selfAllocBytes == 0,
+                        "Profiler ring allocation leaked into parent selfAllocs");
+                }
+            }
+        }
+        Require(foundParent, "Missing Audit.ZeroAllocParent scope");
+        SetMode(Mode::kOff);
+    }
+
     void RunOverheadBench()
     {
         constexpr int kIterations = 200'000;
@@ -219,6 +282,7 @@ int main(int argc, char** argv) try
     SuitProtocol::Profiling::Test::RunNoopMacroChecks();
     TestNestedSelfTimeAndAllocations();
     TestMultiThreadTraceAndLockWait();
+    TestDeepRecursionAndZeroAllocRingIsolation();
     if (bench) RunOverheadBench();
     std::cout << "Suit Protocol profiler tests: PASS\n";
     return 0;

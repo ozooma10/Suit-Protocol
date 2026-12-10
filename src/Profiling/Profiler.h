@@ -116,7 +116,7 @@ namespace SuitProtocol::Profiling
         std::uint64_t        m_allocs = 0;
         std::uint64_t        m_bytes = 0;
         std::uint32_t        m_id = 0;
-        std::uint8_t         m_depth = 0;
+        std::uint32_t        m_depth = 0;
     };
 
     inline void RecordInterval(ScopeDesc& a_desc, std::uint64_t a_begin, std::uint64_t a_end) noexcept

@@ -94,7 +94,7 @@ namespace SuitProtocol::Profiling
                 explicit Ring(std::uint32_t a_capacity) :
                     capacity(a_capacity),
                     shift(static_cast<std::uint32_t>(std::countr_zero(a_capacity))),
-                    slots(new Slot[a_capacity])
+                    slots(new (std::nothrow) Slot[a_capacity])
                 {}
 
                 const std::uint32_t        capacity;
@@ -177,6 +177,19 @@ namespace SuitProtocol::Profiling
                 }
                 return out.empty() ? "session" : out;
             }
+            struct ScopedAllocIgnore
+            {
+                std::uint64_t allocs = t_allocCount;
+                std::uint64_t bytes = t_allocBytes;
+                std::uint64_t frees = t_freeCount;
+
+                ~ScopedAllocIgnore() noexcept
+                {
+                    t_allocCount = allocs;
+                    t_allocBytes = bytes;
+                    t_freeCount = frees;
+                }
+            };
         } // namespace
 
         struct ThreadState
@@ -185,7 +198,7 @@ namespace SuitProtocol::Profiling
             std::uint32_t                               osTid = 0;
             std::atomic<bool>                           exited{ false };
             std::atomic<std::uint64_t>                  epoch{ 0 };
-            std::uint8_t                                depth = 0;
+            std::uint32_t                               depth = 0;
             std::shared_ptr<Ring>                       ring;
             bool                                        traceAllocationFailed = false;
             std::uint64_t                               completedTicks = 0;
@@ -215,7 +228,7 @@ namespace SuitProtocol::Profiling
 
             void EnsureRing(std::uint32_t a_capacity) noexcept;
 
-            void AppendRing(std::uint32_t a_id, Kind a_kind, std::uint8_t a_depth,
+            void AppendRing(std::uint32_t a_id, Kind a_kind, std::uint32_t a_depth,
                             std::uint64_t a_begin, std::uint64_t a_end,
                             std::uint64_t a_allocs, std::uint64_t a_allocBytes) noexcept
             {
@@ -228,7 +241,7 @@ namespace SuitProtocol::Profiling
                 slot.seq.store(oddSeq, std::memory_order_release);
                 slot.id.store(static_cast<std::uint16_t>(a_id), std::memory_order_relaxed);
                 slot.kind.store(static_cast<std::uint8_t>(a_kind), std::memory_order_relaxed);
-                slot.depth.store(a_depth, std::memory_order_relaxed);
+                slot.depth.store(static_cast<std::uint8_t>(std::min<std::uint32_t>(a_depth, 255U)), std::memory_order_relaxed);
                 slot.begin.store(a_begin, std::memory_order_relaxed);
                 slot.end.store(a_end, std::memory_order_relaxed);
                 slot.allocs.store(static_cast<std::uint32_t>(std::min<std::uint64_t>(a_allocs, UINT32_MAX)), std::memory_order_relaxed);
@@ -298,23 +311,30 @@ namespace SuitProtocol::Profiling
             ThreadState* GetOrRegisterThread() noexcept
             {
                 if (t_thread.state) return t_thread.state;
-                auto& reg = Reg();
-                std::scoped_lock lock{ reg.lock };
-                const std::uint32_t count = reg.threadCount.load(std::memory_order_relaxed);
-                if (count >= kMaxThreads) {
-                    reg.droppedThreads.fetch_add(1, std::memory_order_relaxed);
+                ScopedAllocIgnore ignoreProfilerAllocs;
+                try {
+                    auto& reg = Reg();
+                    std::scoped_lock lock{ reg.lock };
+                    const std::uint32_t count = reg.threadCount.load(std::memory_order_relaxed);
+                    if (count >= kMaxThreads) {
+                        reg.droppedThreads.fetch_add(1, std::memory_order_relaxed);
+                        return nullptr;
+                    }
+                    auto* state = new (std::nothrow) ThreadState();
+                    if (!state) return nullptr;
+                    state->tid = count + 1;
+                    state->osTid = ::GetCurrentThreadId();
+                    try {
+                        state->name = std::format("thread-{}", state->osTid);
+                    } catch (...) {}
+                    state->epoch.store(reg.epoch.load(std::memory_order_acquire), std::memory_order_relaxed);
+                    reg.threads[count] = state;
+                    reg.threadCount.store(count + 1, std::memory_order_release);
+                    t_thread.state = state;
+                    return state;
+                } catch (...) {
                     return nullptr;
                 }
-                auto* state = new (std::nothrow) ThreadState();
-                if (!state) return nullptr;
-                state->tid = count + 1;
-                state->osTid = ::GetCurrentThreadId();
-                state->name = std::format("thread-{}", state->osTid);
-                state->epoch.store(reg.epoch.load(std::memory_order_acquire), std::memory_order_relaxed);
-                reg.threads[count] = state;
-                reg.threadCount.store(count + 1, std::memory_order_release);
-                t_thread.state = state;
-                return state;
             }
 
             std::uint32_t ResolveDesc(ScopeDesc& a_desc, Kind a_kind) noexcept
@@ -368,13 +388,20 @@ namespace SuitProtocol::Profiling
         {
             if (ring && ring->capacity == a_capacity) return;
             if (traceAllocationFailed) return;
-            auto fresh = std::shared_ptr<Ring>(new (std::nothrow) Ring(a_capacity));
-            if (!fresh || !fresh->slots) {
+            ScopedAllocIgnore ignoreProfilerAllocs;
+            try {
+                auto* raw = new (std::nothrow) Ring(a_capacity);
+                if (!raw || !raw->slots) {
+                    delete raw;
+                    traceAllocationFailed = true;
+                    return;
+                }
+                std::shared_ptr<Ring> fresh(raw);
+                std::scoped_lock lock{ Reg().lock };
+                ring = std::move(fresh);
+            } catch (...) {
                 traceAllocationFailed = true;
-                return;
             }
-            std::scoped_lock lock{ Reg().lock };
-            ring = std::move(fresh);
         }
 
         std::uint64_t Ticks() noexcept
@@ -656,6 +683,7 @@ namespace SuitProtocol::Profiling
 
     void Mark(std::string_view a_label)
     {
+        detail::ScopedAllocIgnore ignoreProfilerAllocs;
         auto& reg = detail::Reg();
         auto* thread = detail::GetOrRegisterThread();
         const std::uint32_t tid = thread ? thread->tid : 0;
