@@ -5098,6 +5098,371 @@ namespace
         }
     }
 
+    TEST(TestBeltTetherMultiBoneSkinningAndLiveLbsTracking)
+    {
+        auto pushU8 = [](std::vector<std::uint8_t>& b, std::uint8_t v) { b.push_back(v); };
+        auto pushU16 = [](std::vector<std::uint8_t>& b, std::uint16_t v) {
+            const auto off = b.size(); b.resize(off + 2); std::memcpy(b.data() + off, &v, 2);
+        };
+        auto pushI16 = [](std::vector<std::uint8_t>& b, std::int16_t v) {
+            const auto off = b.size(); b.resize(off + 2); std::memcpy(b.data() + off, &v, 2);
+        };
+        auto pushU32 = [](std::vector<std::uint8_t>& b, std::uint32_t v) {
+            const auto off = b.size(); b.resize(off + 4); std::memcpy(b.data() + off, &v, 4);
+        };
+        auto pushI32 = [](std::vector<std::uint8_t>& b, std::int32_t v) {
+            const auto off = b.size(); b.resize(off + 4); std::memcpy(b.data() + off, &v, 4);
+        };
+        auto pushF32 = [](std::vector<std::uint8_t>& b, float v) {
+            const auto off = b.size(); b.resize(off + 4); std::memcpy(b.data() + off, &v, 4);
+        };
+        auto pushStr32 = [&](std::vector<std::uint8_t>& b, std::string_view s) {
+            pushU32(b, static_cast<std::uint32_t>(s.size()));
+            b.insert(b.end(), s.begin(), s.end());
+        };
+        auto floatToHalf = [](float v) -> std::uint16_t {
+            if (v == 0.0F) return 0U;
+            const std::uint32_t bits = std::bit_cast<std::uint32_t>(v);
+            const std::uint16_t sign = static_cast<std::uint16_t>((bits >> 16U) & 0x8000U);
+            const int exp = static_cast<int>((bits >> 23U) & 0xFFU) - 127 + 15;
+            const std::uint32_t mant = (bits & 0x7FFFFFU) >> 13U;
+            if (exp <= 0) return sign;
+            if (exp >= 31) return static_cast<std::uint16_t>(sign | 0x7BFFU);
+            return static_cast<std::uint16_t>(sign | (static_cast<std::uint16_t>(exp) << 10U) | static_cast<std::uint16_t>(mant));
+        };
+        auto mul3 = [](const std::array<float, 9>& a, const std::array<float, 9>& b) {
+            std::array<float, 9> out{};
+            for (int r = 0; r < 3; ++r) {
+                for (int c = 0; c < 3; ++c) {
+                    out[r * 3 + c] = a[r * 3 + 0] * b[0 * 3 + c] + a[r * 3 + 1] * b[1 * 3 + c] + a[r * 3 + 2] * b[2 * 3 + c];
+                }
+            }
+            return out;
+        };
+        auto transpose3 = [](const std::array<float, 9>& m) {
+            return std::array<float, 9>{ m[0], m[3], m[6], m[1], m[4], m[7], m[2], m[5], m[8] };
+        };
+        auto mulVec3 = [](const std::array<float, 9>& m, const std::array<float, 3>& v) {
+            return std::array<float, 3>{
+                m[0] * v[0] + m[1] * v[1] + m[2] * v[2],
+                m[3] * v[0] + m[4] * v[1] + m[5] * v[2],
+                m[6] * v[0] + m[7] * v[1] + m[8] * v[2],
+            };
+        };
+        auto det3 = [](const std::array<float, 9>& r) {
+            return r[0] * (r[4] * r[8] - r[5] * r[7]) - r[1] * (r[3] * r[8] - r[5] * r[6]) +
+                   r[2] * (r[3] * r[7] - r[4] * r[6]);
+        };
+
+        // 1. Build a synthetic elliptical spacesuit skinned to 4 bones (35% C_Hips, 30% C_Spine, 25% C_Spine1, 10% R_Butt)
+        //    with boneData inverse-binds so every mesh vertex in actor-rel-hips space maps cleanly to itself at bind pose,
+        //    plus a single-column protruding belt loop at az=-59 deg and a matching MDAT morph.dat!
+        struct BoneDef
+        {
+            std::string_view name;
+            std::array<float, 9> bindR;
+            std::array<float, 3> bindT;
+            std::uint16_t weightU16;
+        };
+        const std::array<BoneDef, 4> suitBones{ {
+            { "C_Hips",
+              { 0.0F, 0.0F, -1.0F, 0.0F, -1.0F, 0.0F, -1.0F, 0.0F, 0.0F },
+              { 0.0F, 0.0F, 0.0F }, 22937U }, // ~35%
+            { "C_Spine",
+              { 0.0F, 0.0F, -1.0F, 0.065005F, 0.997885F, 0.0F, 0.997885F, -0.065005F, 0.0F },
+              { 0.0F, 0.0F, 0.006000F }, 19661U }, // ~30%
+            { "C_Spine1",
+              { 0.0F, 0.0F, -1.0F, -0.044693F, 0.999001F, 0.0F, 0.999001F, 0.044693F, 0.0F },
+              { 0.0F, 0.003363F, 0.057600F }, 16384U }, // ~25%
+            { "R_Butt",
+              { 0.118273F, 0.014715F, 0.992872F, -0.152714F, 0.988264F, 0.003545F, -0.981168F, -0.152045F, 0.119132F },
+              { 0.079759F, -0.123064F, -0.087914F }, 6553U }, // ~10%
+        } };
+
+        // Elliptical waist rx=0.200, ry=0.145 -> radius at az=-55 deg is ~0.160 m, outward normal az ~ -67 deg.
+        std::vector<std::array<float, 3>> actorVerts;
+        std::vector<std::array<std::uint16_t, 3>> tris;
+        constexpr float kPi = 3.14159265F;
+        auto addEllipseBand = [&](float zBot, float zTop, float rx, float ry, float azStartDeg, float azEndDeg, int segs) {
+            const std::uint16_t base = static_cast<std::uint16_t>(actorVerts.size());
+            for (int i = 0; i <= segs; ++i) {
+                const float a = (azStartDeg + (azEndDeg - azStartDeg) * (float(i) / float(segs))) * (kPi / 180.0F);
+                const float x = rx * std::cos(a);
+                const float y = ry * std::sin(a);
+                actorVerts.push_back({ x, y, zBot });
+                actorVerts.push_back({ x, y, zTop });
+            }
+            for (int i = 0; i < segs; ++i) {
+                const std::uint16_t b0 = static_cast<std::uint16_t>(base + i * 2);
+                tris.push_back({ b0, static_cast<std::uint16_t>(b0 + 2), static_cast<std::uint16_t>(b0 + 1) });
+                tris.push_back({ static_cast<std::uint16_t>(b0 + 1), static_cast<std::uint16_t>(b0 + 2), static_cast<std::uint16_t>(b0 + 3) });
+            }
+        };
+        addEllipseBand(-0.250F, 0.050F, 0.200F, 0.145F, -78.0F, -32.0F, 24);
+        // Protruding belt loop ONLY at -61..-57.5 deg (+14 mm out): 40th percentile must ignore it!
+        addEllipseBand(0.020F, 0.044F, 0.214F, 0.159F, -61.0F, -57.5F, 4);
+
+        // Compute expected ellipse radius & outward normal azimuth at -55 deg.
+        const float az55 = -55.0F * (kPi / 180.0F);
+        const float expectedBeltR = 1.0F / std::hypot(std::cos(az55) / 0.200F, std::sin(az55) / 0.145F);
+        const float ex55 = expectedBeltR * std::cos(az55);
+        const float ey55 = expectedBeltR * std::sin(az55);
+        const float expectedNormAz = std::atan2(ey55 / (0.145F * 0.145F), ex55 / (0.200F * 0.200F));
+
+        // Serialize .mesh v2 (weightsPerVertex = 4, raw vertices directly in actor-rel-hips space).
+        std::vector<std::uint8_t> mesh;
+        pushU32(mesh, 2U);
+        pushU32(mesh, static_cast<std::uint32_t>(tris.size() * 3));
+        for (const auto& t : tris) { pushU16(mesh, t[0]); pushU16(mesh, t[1]); pushU16(mesh, t[2]); }
+        const float maxBorder = 0.5F;
+        pushF32(mesh, maxBorder);
+        pushU32(mesh, 4U);
+        pushU32(mesh, static_cast<std::uint32_t>(actorVerts.size()));
+        for (const auto& v : actorVerts) {
+            for (float c : v) {
+                pushI16(mesh, static_cast<std::int16_t>(std::lround(std::clamp(c / maxBorder, -1.0F, 1.0F) * 32767.0F)));
+            }
+        }
+        for (int attr = 0; attr < 5; ++attr) pushU32(mesh, 0U);
+        pushU32(mesh, static_cast<std::uint32_t>(actorVerts.size() * 4));
+        for (std::size_t i = 0; i < actorVerts.size(); ++i) {
+            for (std::uint16_t b = 0; b < 4; ++b) {
+                pushU16(mesh, b);
+                pushU16(mesh, suitBones[b].weightU16);
+            }
+        }
+
+        // Serialize 4-bone NIF: blocks 0..3 = NiNode bone names, 4 = BSGeometry, 5 = BSSkin::Instance, 6 = BSSkin::BoneData.
+        std::vector<std::vector<std::uint8_t>> blocks(7);
+        for (std::uint32_t b = 0; b < 4; ++b) pushU32(blocks[b], b);
+        pushU32(blocks[4], 4U); // "SuitGeo"
+        pushU32(blocks[4], 0U); // extraCount
+        for (int i = 0; i < 4 + 4 + 12 + 36 + 4 + 4 + 16 + 12 + 12; ++i) pushU8(blocks[4], 0U);
+        pushI32(blocks[4], 5);  // skinId
+        pushI32(blocks[4], -1); // shader
+        pushU32(blocks[4], 0U); // geo flags
+        pushU8(blocks[4], 1U);  // hasMesh
+        pushU32(blocks[4], static_cast<std::uint32_t>(tris.size() * 3));
+        pushU32(blocks[4], static_cast<std::uint32_t>(actorVerts.size()));
+        pushU32(blocks[4], 0x40U);
+        pushStr32(blocks[4], "test/elliptical.mesh");
+
+        pushI32(blocks[5], 0);
+        pushI32(blocks[5], 6);
+        pushU32(blocks[5], 4U);
+        for (std::int32_t b = 0; b < 4; ++b) pushI32(blocks[5], b);
+
+        pushU32(blocks[6], 4U);
+        for (const auto& bd : suitBones) {
+            for (int i = 0; i < 4; ++i) pushF32(blocks[6], 0.0F);
+            // Inverse bind: R_inv = bindR^T, t_inv = -bindR^T * bindT -> slots[b].r = I, slots[b].t = 0.
+            const auto rInv = transpose3(bd.bindR);
+            const auto rt = mulVec3(rInv, bd.bindT);
+            for (float v : rInv) pushF32(blocks[6], v);
+            pushF32(blocks[6], -rt[0]);
+            pushF32(blocks[6], -rt[1]);
+            pushF32(blocks[6], -rt[2]);
+            pushF32(blocks[6], 1.0F);
+        }
+
+        std::vector<std::uint8_t> nif;
+        constexpr std::string_view kMagic = "Gamebryo File Format, Version 20.2.0.7\n";
+        nif.insert(nif.end(), kMagic.begin(), kMagic.end());
+        pushU32(nif, 0x14020007U);
+        pushU8(nif, 1U);
+        pushU32(nif, 12U);
+        pushU32(nif, 7U);
+        pushU32(nif, 172U);
+        pushU8(nif, 0U);
+        pushU32(nif, 0U);
+        pushU8(nif, 0U);
+        pushU8(nif, 0U);
+        pushU16(nif, 4U);
+        pushStr32(nif, "NiNode");
+        pushStr32(nif, "BSGeometry");
+        pushStr32(nif, "BSSkin::Instance");
+        pushStr32(nif, "BSSkin::BoneData");
+        for (std::uint16_t tid : std::array<std::uint16_t, 7>{ 0, 0, 0, 0, 1, 2, 3 }) pushU16(nif, tid);
+        for (const auto& blk : blocks) pushU32(nif, static_cast<std::uint32_t>(blk.size()));
+        pushU32(nif, 5U);
+        pushU32(nif, 16U);
+        for (const auto& bd : suitBones) pushStr32(nif, bd.name);
+        pushStr32(nif, "SuitGeo");
+        pushU32(nif, 0U);
+        for (const auto& blk : blocks) nif.insert(nif.end(), blk.begin(), blk.end());
+
+        // Serialize matching Starfield MDAT morph.dat (Overweight=+8 mm, Thin=-3 mm, Strong=+2 mm radially).
+        std::vector<std::uint8_t> mdat;
+        mdat.insert(mdat.end(), { 'M', 'D', 'A', 'T' });
+        pushU32(mdat, 3U);
+        pushU32(mdat, static_cast<std::uint32_t>(actorVerts.size()));
+        pushU32(mdat, 3U);
+        pushStr32(mdat, "Overweight");
+        pushStr32(mdat, "Thin");
+        pushStr32(mdat, "Strong");
+        pushU32(mdat, static_cast<std::uint32_t>(actorVerts.size() * 3));
+        pushU32(mdat, static_cast<std::uint32_t>(actorVerts.size()));
+        for (const auto& v : actorVerts) {
+            const float rad = std::max(1e-4F, std::hypot(v[0], v[1]));
+            const float ux = v[0] / rad, uy = v[1] / rad;
+            for (float dr : { 0.008F, -0.003F, 0.002F }) {
+                pushU16(mdat, floatToHalf(ux * dr));
+                pushU16(mdat, floatToHalf(uy * dr));
+                pushU16(mdat, 0U);
+                for (int pad = 0; pad < 10; ++pad) pushU8(mdat, 0U);
+            }
+        }
+        for (std::size_t i = 0; i < actorVerts.size(); ++i) {
+            pushU32(mdat, static_cast<std::uint32_t>(i * 3));
+            pushU32(mdat, 0x7U); // bits 0, 1, 2 set
+            pushU32(mdat, 0U);
+            pushU32(mdat, 0U);
+            pushU32(mdat, 0U);
+        }
+
+        const std::array<std::string, 1> nifs{ "clothes/spacesuit_testellip/spacesuit_testellip_torso_m.nif" };
+        const auto prof = MeasureSuitHipProfile(nifs, [&](const std::string& p) -> std::vector<std::uint8_t> {
+            if (p == "meshes/clothes/spacesuit_testellip/spacesuit_testellip_torso_m.nif") return nif;
+            if (p == "geometries/test/elliptical.mesh") return mesh;
+            if (p == "meshes/morphs/clothes/spacesuit_testellip/spacesuit_testellip_m/chargen/spacesuit_testellip_torso_m/morph.dat") {
+                return mdat;
+            }
+            return {};
+        });
+        CHECK(prof.measured);
+        CHECK(std::abs(prof.beltRadius - expectedBeltR) < 0.003F);
+        CHECK(std::abs(prof.beltNormalAzRad - expectedNormAz) < 0.05F);
+        CHECK(std::abs(prof.beltSkinWeights[static_cast<std::size_t>(BeltSkinBone::Hips)] - 0.35F) < 0.02F);
+        CHECK(std::abs(prof.beltSkinWeights[static_cast<std::size_t>(BeltSkinBone::Spine)] - 0.30F) < 0.02F);
+        CHECK(std::abs(prof.beltSkinWeights[static_cast<std::size_t>(BeltSkinBone::Spine1)] - 0.25F) < 0.02F);
+        CHECK(std::abs(prof.beltSkinWeights[static_cast<std::size_t>(BeltSkinBone::RButt)] - 0.10F) < 0.02F);
+        CHECK(prof.morphMeasured);
+        CHECK(std::abs(prof.morphHeavyDelta - 0.008F) < 0.0006F);
+        CHECK(std::abs(prof.morphThinDelta - (-0.003F)) < 0.0006F);
+        CHECK(std::abs(prof.morphMuscularDelta - 0.002F) < 0.0006F);
+
+        // ApplyBodyMorphToSuitProfile uses measured MDAT deltas instead of the coarser 16 mm heuristic.
+        const auto morphedHeavy = ApplyBodyMorphToSuitProfile(prof, { .heavy = 1.0F });
+        CHECK(std::abs((morphedHeavy.beltRadius - prof.beltRadius) - 0.008F) < 0.0006F);
+
+        const auto layout = SolveBeltTetherLayout(prof, nullptr);
+        CHECK(std::abs(det3(layout.anchorInHips.rotation) - 1.0F) < 1e-4F);
+        CHECK(std::abs(layout.beltSkinWeights[static_cast<std::size_t>(BeltSkinBone::Spine)] - 0.30F) < 0.02F);
+
+        // 2. EvaluateLiveBeltAnchorInHips: exact identity at bind pose under arbitrary world transform + NPC scale.
+        constexpr std::array<float, 9> kHipsFromActor{
+            0.0F, 0.0F, -1.0F,
+            0.0F, -1.0F, 0.0F,
+            -1.0F, 0.0F, 0.0F,
+        };
+        auto rotZ = [](float rad) {
+            const float c = std::cos(rad), s = std::sin(rad);
+            return std::array<float, 9>{ c, -s, 0, s, c, 0, 0, 0, 1 };
+        };
+        auto rotX = [](float rad) {
+            const float c = std::cos(rad), s = std::sin(rad);
+            return std::array<float, 9>{ 1, 0, 0, 0, c, -s, 0, s, c };
+        };
+        auto rotY = [](float rad) {
+            const float c = std::cos(rad), s = std::sin(rad);
+            return std::array<float, 9>{ c, 0, s, 0, 1, 0, -s, 0, c };
+        };
+
+        const float npcScale = 1.08F;
+        const auto actorWorldR = mul3(rotZ(1.15F), rotX(0.18F));
+        const std::array<float, 3> actorWorldT{ 12.5F, -4.3F, 1.8F };
+        const ModelPlacement wHips{
+            .rotation = mul3(actorWorldR, kHipsFromActor),
+            .translation = actorWorldT,
+            .scale = npcScale,
+        };
+
+        auto makeBindWorld = [&](const BoneDef& bd) -> BeltSkinBoneWorld {
+            const auto rRel = mul3(kHipsFromActor, bd.bindR);
+            const auto tRel = mulVec3(kHipsFromActor, bd.bindT);
+            return { ComposePlacement(wHips, ModelPlacement{ rRel, tRel, 1.0F }), true };
+        };
+
+        std::array<BeltSkinBoneWorld, kBeltSkinBoneCount> bindBones{};
+        bindBones[static_cast<std::size_t>(BeltSkinBone::Hips)] = { wHips, true };
+        bindBones[static_cast<std::size_t>(BeltSkinBone::Spine)] = makeBindWorld(suitBones[1]);
+        bindBones[static_cast<std::size_t>(BeltSkinBone::Spine1)] = makeBindWorld(suitBones[2]);
+        bindBones[static_cast<std::size_t>(BeltSkinBone::RButt)] = makeBindWorld(suitBones[3]);
+
+        const auto atBind = EvaluateLiveBeltAnchorInHips(layout, bindBones);
+        for (int i = 0; i < 3; ++i) CHECK(std::abs(atBind.translation[i] - layout.anchorInHips.translation[i]) < 1e-4F);
+        for (int i = 0; i < 9; ++i) CHECK(std::abs(atBind.rotation[i] - layout.anchorInHips.rotation[i]) < 1e-4F);
+
+        // 3. Apply realistic sneak/twist deformation (C_Spine & C_Spine1 counter-rotate + pitch forward relative to C_Hips)
+        //    and prove EvaluateLiveBeltAnchorInHips matches the exact GPU LBS skinned vertex to < 0.05 mm!
+        auto posedBones = bindBones;
+        auto poseBone = [&](BeltSkinBone idx, const BoneDef& bd, const std::array<float, 9>& deltaActorR,
+                            const std::array<float, 3>& deltaActorT) {
+            const auto liveActorR = mul3(deltaActorR, bd.bindR);
+            const auto liveActorT = std::array<float, 3>{
+                bd.bindT[0] + deltaActorT[0],
+                bd.bindT[1] + deltaActorT[1],
+                bd.bindT[2] + deltaActorT[2],
+            };
+            const auto rRel = mul3(kHipsFromActor, liveActorR);
+            const auto tRel = mulVec3(kHipsFromActor, liveActorT);
+            posedBones[static_cast<std::size_t>(idx)] = { ComposePlacement(wHips, ModelPlacement{ rRel, tRel, 1.0F }), true };
+        };
+        poseBone(BeltSkinBone::Spine, suitBones[1], mul3(rotZ(0.24F), rotX(-0.32F)), { 0.004F, 0.012F, -0.010F });
+        poseBone(BeltSkinBone::Spine1, suitBones[2], mul3(rotZ(0.38F), mul3(rotX(-0.52F), rotY(0.10F))), { 0.008F, 0.032F, -0.022F });
+        poseBone(BeltSkinBone::RButt, suitBones[3], rotY(0.08F), { 0.003F, -0.004F, -0.002F });
+
+        const auto liveAnchor = EvaluateLiveBeltAnchorInHips(layout, posedBones);
+        CHECK(std::abs(det3(liveAnchor.rotation) - 1.0F) < 1e-4F);
+
+        // Independent ground-truth GPU LBS vertex evaluation in world space, mapped back into C_Hips local space.
+        const auto pWorldBind = ComposePlacement(wHips, layout.anchorInHips).translation;
+        std::array<float, 3> gpuWorldSum{};
+        const std::array<std::pair<BeltSkinBone, std::size_t>, 4> checkBones{ {
+            { BeltSkinBone::Hips, 0 }, { BeltSkinBone::Spine, 1 },
+            { BeltSkinBone::Spine1, 2 }, { BeltSkinBone::RButt, 3 },
+        } };
+        for (const auto& [bEnum, bIdx] : checkBones) {
+            const float w = layout.beltSkinWeights[static_cast<std::size_t>(bEnum)];
+            const auto& bwBind = bindBones[static_cast<std::size_t>(bEnum)].world;
+            const auto& bwLive = posedBones[static_cast<std::size_t>(bEnum)].world;
+            const std::array<float, 3> diff{
+                pWorldBind[0] - bwBind.translation[0],
+                pWorldBind[1] - bwBind.translation[1],
+                pWorldBind[2] - bwBind.translation[2],
+            };
+            auto pInBone = mulVec3(transpose3(bwBind.rotation), diff);
+            for (float& c : pInBone) c /= bwBind.scale;
+            const auto pBoneLive = mulVec3(bwLive.rotation, pInBone);
+            for (int k = 0; k < 3; ++k) {
+                gpuWorldSum[k] += w * (bwLive.translation[k] + bwLive.scale * pBoneLive[k]);
+            }
+        }
+        const auto liveWorld = ComposePlacement(wHips, liveAnchor).translation;
+        const float errWorld = std::sqrt(
+            (liveWorld[0] - gpuWorldSum[0]) * (liveWorld[0] - gpuWorldSum[0]) +
+            (liveWorld[1] - gpuWorldSum[1]) * (liveWorld[1] - gpuWorldSum[1]) +
+            (liveWorld[2] - gpuWorldSum[2]) * (liveWorld[2] - gpuWorldSum[2]));
+        CHECK(errWorld < 5e-5F); // < 0.05 mm!
+        // Confirm real movement occurred (anchor moved > 25 mm relative to static C_Hips!).
+        const float movedInHips = std::sqrt(
+            (liveAnchor.translation[0] - layout.anchorInHips.translation[0]) * (liveAnchor.translation[0] - layout.anchorInHips.translation[0]) +
+            (liveAnchor.translation[1] - layout.anchorInHips.translation[1]) * (liveAnchor.translation[1] - layout.anchorInHips.translation[1]) +
+            (liveAnchor.translation[2] - layout.anchorInHips.translation[2]) * (liveAnchor.translation[2] - layout.anchorInHips.translation[2]));
+        CHECK(movedInHips > 0.025F);
+
+        // 4. Missing optional bone degrades smoothly without blowing up, and corrupt/teleported bones fail closed.
+        auto missingButt = posedBones;
+        missingButt[static_cast<std::size_t>(BeltSkinBone::RButt)].valid = false;
+        const auto withMissing = EvaluateLiveBeltAnchorInHips(layout, missingButt);
+        CHECK(std::abs(det3(withMissing.rotation) - 1.0F) < 1e-4F);
+
+        auto corrupt = posedBones;
+        corrupt[static_cast<std::size_t>(BeltSkinBone::Spine)].world.translation[2] += 5.0F; // > 35 cm glitch
+        const auto guarded = EvaluateLiveBeltAnchorInHips(layout, corrupt);
+        for (int i = 0; i < 3; ++i) CHECK(std::abs(guarded.translation[i] - layout.anchorInHips.translation[i]) < 1e-6F);
+    }
+
     TEST(PoseTelemetryMathAndCsvSchema)
     {
         using namespace Telemetry;

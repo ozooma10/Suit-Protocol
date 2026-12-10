@@ -131,11 +131,11 @@ try {
         'Sound\OSF\SuitProtocol\helmet_unstow_foley_tucked.wav',
         'Sound\OSF\SuitProtocol\helmet_stow_foley_tucked.wav',
         'Meshes\SuitProtocol\helmet_carabiner.nif',
-        'Geometries\33468bbc0f10be9d1e5e\6bb8fc3412df8834c080.mesh',
-        'Geometries\50007efc15291cdbdfa1\a55c11c40394356642ff.mesh',
-        'Geometries\6ff4e6daf67b0416760b\f04ffaf006099642e355.mesh',
-        'Geometries\96dcfaa835acf6d9aff1\ef572a6d44e016f55ec0.mesh',
-        'Geometries\a1e55c221c7573163eb8\620284d64a5ef4c6d7fa.mesh'
+        'Geometries\01fd02c4dbc136a7bdde\620284d64a5ef4c6d7fa.mesh',
+        'Geometries\25b2ee43ec88d3df6ed2\a55c11c40394356642ff.mesh',
+        'Geometries\2bfdc3cf660fbeb5fee0\6bb8fc3412df8834c080.mesh',
+        'Geometries\39e7d54e67b42be08531\ef572a6d44e016f55ec0.mesh',
+        'Geometries\7de7e86f300d5ccd35f0\f04ffaf006099642e355.mesh'
     )
 
     Step 'Staging the release allowlist'

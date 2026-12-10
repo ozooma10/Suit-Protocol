@@ -5,18 +5,55 @@
 #include "Core/Types.h"
 
 #include <array>
+#include <cstdint>
 #include <span>
 #include <string>
+#include <string_view>
 
 namespace SuitProtocol
 {
+    // Skeleton bones that deform spacesuit waist/belt geometry via Linear Blend Skinning (LBS).
+    // In Starfield's human skeleton, C_Spine and C_Waist are siblings of C_Hips under COM rather
+    // than children of C_Hips, so spacesuit belts typically carry 50-94% non-Hips skinning weight.
+    enum class BeltSkinBone : std::uint8_t
+    {
+        Hips = 0,
+        Spine,
+        Spine1,
+        Spine2,
+        Chest,
+        RButt,
+        LButt,
+        RThigh,
+        LThigh,
+        Waist,
+        Count
+    };
+
+    inline constexpr std::size_t kBeltSkinBoneCount = static_cast<std::size_t>(BeltSkinBone::Count);
+
+    [[nodiscard]] std::string_view BeltSkinBoneName(BeltSkinBone bone) noexcept;
+
+    struct BeltSkinBoneWorld
+    {
+        ModelPlacement world{};
+        bool valid{};
+    };
+
     // Radial profile of a worn spacesuit around C_Hips in the rear-right tether wedge (-55 deg +/- 12 deg).
     // All distances are in meters from the C_Hips vertical axis (excluding arm-weighted geometry).
     struct SuitHipProfile
     {
-        float beltRadius{ 0.184F };     // Z_rel in [-0.005, +0.075] m (visual belt line at +0.034 m)
-        float upperHipRadius{ 0.176F }; // Z_rel in [-0.140, -0.005) m (glute / outer hip curve)
-        float lowerHipRadius{ 0.167F }; // Z_rel in [-0.270, -0.140) m (upper thigh / hip taper)
+        float beltRadius{ 0.184F };                 // Z_rel in [+0.024, +0.038] m (visual belt line at +0.034 m)
+        float upperHipRadius{ 0.176F };             // Z_rel in [-0.140, -0.005) m (glute / outer hip curve)
+        float lowerHipRadius{ 0.167F };             // Z_rel in [-0.270, -0.140) m (upper thigh / hip taper)
+        float beltNormalAzRad{ -0.95993109F };      // outward belt surface normal azimuth (default radial -55 deg)
+        float beltNormalPitchRad{ 0.0F };           // outward belt surface normal elevation pitch (+ = upward)
+        std::array<float, kBeltSkinBoneCount> beltSkinWeights{ 1.0F }; // normalized LBS weights at the belt footprint
+        float morphHeavyDelta{ 0.0F };              // measured Overweight radial delta (m) from suit morph.dat
+        float morphMuscularDelta{ 0.0F };           // measured Strong radial delta (m) from suit morph.dat
+        float morphThinDelta{ 0.0F };               // measured Thin radial delta (m) from suit morph.dat
+        bool morphMeasured{};
         bool measured{};
     };
 
@@ -47,12 +84,21 @@ namespace SuitProtocol
     struct BeltTetherLayout
     {
         ModelPlacement anchorInHips{};
+        std::array<float, kBeltSkinBoneCount> beltSkinWeights{ 1.0F };
         std::array<float, 3> pivotOriginInAnchor{ 0.012F, 0.0F, -0.015F };
         std::array<float, 3> cradleInPivot{ 0.004F, 0.0F, -0.090F };
         ModelPlacement helmetInPivot{};
         float emptyRestOutRad{ 0.08726646F };  // ~5 deg flat against belt when unclipped
         float loadedRestOutRad{ 0.19198622F }; // ~11 deg taut gravity hang on tapered suits
     };
+
+    // Evaluate the live LBS-deformed belt anchor in C_Hips local coordinates so the carabiner base
+    // tracks multi-bone spacesuit belt skinning (C_Hips + C_Spine/Spine1/Spine2/Chest/R_Butt/...)
+    // during breathing, idle twist, locomotion, and crouching instead of floating rigidly on C_Hips.
+    // Falls back cleanly to layout.anchorInHips if C_Hips is invalid or matrices are degenerate.
+    ModelPlacement EvaluateLiveBeltAnchorInHips(
+        const BeltTetherLayout& layout,
+        const std::array<BeltSkinBoneWorld, kBeltSkinBoneCount>& liveBonesWorld) noexcept;
 
     // Measure a worn spacesuit's hip/belt radii from its skinned NIF(s) + LOD0 .mesh files,
     // excluding arm-weighted vertices so resting arms never inflate belt/hip measurements.

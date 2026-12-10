@@ -244,6 +244,7 @@ namespace SuitProtocol
         bool UseBeltClipRoutes() const;
         std::array<float, 3> ResolveBeltTetherReachDelta();
         void RefreshTetherLayout(bool force = false);
+        BeltTetherLayout ResolveLiveTetherLayout(const RE::NiPointer<RE::NiAVObject>& root, RE::NiAVObject* hipsNode = nullptr);
         bool EnsureTether(bool loading = false);
         bool AttachTether(const RE::NiPointer<RE::NiAVObject>& root, bool loading = false);
         void StashTether();
@@ -389,6 +390,8 @@ namespace SuitProtocol
         RE::NiPointer<RE::NiAVObject> m_tether;
         RE::NiPointer<RE::NiAVObject> m_tetherPivot;
         RE::NiPointer<RE::NiAVObject> m_tetherRightThigh;
+        std::array<RE::NiPointer<RE::NiAVObject>, kBeltSkinBoneCount> m_tetherSkinBones{};
+        std::array<bool, kBeltSkinBoneCount> m_tetherSkinBoneLookedUp{};
         ProxyLocation m_tetherLocation{ ProxyLocation::Detached };
     };
 }

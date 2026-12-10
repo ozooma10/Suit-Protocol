@@ -6,7 +6,7 @@ belt tangent, +Z up; origin at back face of belt clip flush on spacesuit belt):
   SuitProtocol_BeltTether (BSFadeNode / NiNode root)
    ├── BeltClip          (EVA belt clamp bracket, MetalSteel02_Gray01.mat)
    ├── BeltDRing         (hinge D-ring eye at pivot, MetalSteel02_Gray01.mat)
-   └── TetherPivot       (child NiNode at (0.017, 0.0, -0.016) — pendulum driven!)
+   └── TetherPivot       (child NiNode at (0.012, 0.0, -0.015) — pendulum driven!)
          ├── QuickdrawWebbing  (tactical nylon strap, PlasticPlainMatte02_Black01.mat)
          ├── CarabinerBody     (D-shaped EVA carabiner spine/basket, MetalSteel02_Gray01.mat)
          └── CarabinerGate     (locking gate bar + knurled sleeve, NAMetalGoldPattern01b.mat)
@@ -42,8 +42,8 @@ MAT_STEEL = r"Materials\SetDressing\Common_MaterialSwaps\Metal\MetalSteel02_Gray
 MAT_WEBBING = r"Materials\SetDressing\Common_MaterialSwaps\Plastic\PlasticPlainMatte02_Black01.mat"
 MAT_GATE_GOLD = r"Materials\Architecture\City\NewAtlantis\NAMetalGoldPattern01b.mat"
 
-# Must stay aligned with src/Core/BeltTether.cpp constants.
-PIVOT_ORIGIN = Vector((0.017, 0.0, -0.016))
+# Must stay aligned with src/Core/BeltTether.cpp kBasePivotOrigin.
+PIVOT_ORIGIN = Vector((0.012, 0.0, -0.015))
 
 
 def box_project_uvs(bm: bmesh.types.BMesh, uv_scale: float = 4.0) -> None:
@@ -156,21 +156,22 @@ def build_scene() -> bpy.types.Object:
     root.empty_display_type = "PLAIN_AXES"
     col.objects.link(root)
 
-    # 1. BeltClip (EVA MOLLE / belt clamp bracket flush on belt surface at X = 0)
+    # 1. BeltClip (EVA MOLLE / belt clamp bracket; anchor X=0 sits 6 mm inside belt surface,
+    #    so extending the backing to X=-5 mm guarantees solid seating on curved belts with no gap shadow)
     bm_clip = bmesh.new()
-    # Main clamp plate (24 mm wide along Y, 30 mm tall along Z, 12 mm deep along X)
-    add_beveled_box(bm_clip, Vector((0.0055, 0.0, 0.0)), Vector((0.012, 0.024, 0.030)), bevel=0.0024, segments=2)
-    # Recessed center rib / mounting lug extending to D-ring eye
-    add_beveled_box(bm_clip, Vector((0.0125, 0.0, -0.009)), Vector((0.009, 0.015, 0.014)), bevel=0.0018, segments=2)
+    # Main clamp plate (24 mm wide along Y, 30 mm tall along Z, X spans -5.0 mm .. +10.0 mm)
+    add_beveled_box(bm_clip, Vector((0.0025, 0.0, 0.0)), Vector((0.015, 0.024, 0.030)), bevel=0.0024, segments=2)
+    # Recessed center rib / mounting lug bridging plate (+5..+10 mm) into D-ring eye (+12 mm)
+    add_beveled_box(bm_clip, Vector((0.0090, 0.0, -0.009)), Vector((0.008, 0.015, 0.013)), bevel=0.0018, segments=2)
     finalize_mesh_obj("SP_BeltClip", bm_clip, MAT_STEEL, root, col)
 
-    # 2. BeltDRing (horizontal D-ring eye right at PIVOT_ORIGIN)
+    # 2. BeltDRing (horizontal D-ring eye centered right at PIVOT_ORIGIN)
     bm_dring = bmesh.new()
     d_pts = []
     d_rads = []
     for k in range(18):
         ang = 2.0 * math.pi * k / 18
-        p = PIVOT_ORIGIN + Vector((-0.002, 0.009 * math.cos(ang), 0.0065 * math.sin(ang)))
+        p = PIVOT_ORIGIN + Vector((0.0, 0.009 * math.cos(ang), 0.0065 * math.sin(ang)))
         d_pts.append(p)
         d_rads.append(0.0023)
     add_swept_tube(bm_dring, d_pts, d_rads, closed=True, segs=10)

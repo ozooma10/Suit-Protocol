@@ -217,6 +217,47 @@ namespace SuitProtocol
         }
     }
 
+    BeltTetherLayout StarfieldRuntime::ResolveLiveTetherLayout(
+        const RE::NiPointer<RE::NiAVObject>& root, RE::NiAVObject* hipsNode)
+    {
+        BeltTetherLayout live = m_tetherLayout;
+        bool hasNonHips = false;
+        for (std::size_t i = 1; i < kBeltSkinBoneCount; ++i) {
+            if (live.beltSkinWeights[i] > 1e-4F) {
+                hasNonHips = true;
+                break;
+            }
+        }
+        if (!hasNonHips || !root) return live;
+
+        auto* hips = hipsNode ? hipsNode : ResolveProxyTarget(root, "C_Hips");
+        if (!hips) return live;
+
+        std::array<BeltSkinBoneWorld, kBeltSkinBoneCount> bones{};
+        bones[static_cast<std::size_t>(BeltSkinBone::Hips)] = {
+            PlacementFromTransform(hips->world),
+            true,
+        };
+        for (std::size_t i = 1; i < kBeltSkinBoneCount; ++i) {
+            if (live.beltSkinWeights[i] <= 1e-4F) continue;
+            if (!m_tetherSkinBoneLookedUp[i]) {
+                m_tetherSkinBoneLookedUp[i] = true;
+                const auto name = BeltSkinBoneName(static_cast<BeltSkinBone>(i));
+                if (!name.empty()) {
+                    const std::string key{ name };
+                    m_tetherSkinBones[i] = RE::NiPointer<RE::NiAVObject>{
+                        root->GetObjectByName(RE::BSFixedString{ key.c_str() })
+                    };
+                }
+            }
+            if (m_tetherSkinBones[i]) {
+                bones[i] = { PlacementFromTransform(m_tetherSkinBones[i]->world), true };
+            }
+        }
+        live.anchorInHips = EvaluateLiveBeltAnchorInHips(m_tetherLayout, bones);
+        return live;
+    }
+
     bool StarfieldRuntime::EnsureTether(bool loading)
     {
         if (m_tether) return true;
@@ -254,7 +295,8 @@ namespace SuitProtocol
         if (!m_tether && !EnsureTether(loading)) return false;
         auto* target = ResolveProxyTarget(root, "C_Hips");
         if (!target) return false;
-        m_tether->local = TransformFromPlacement(m_tetherLayout.anchorInHips);
+        const auto liveLayout = ResolveLiveTetherLayout(root, target);
+        m_tether->local = TransformFromPlacement(liveLayout.anchorInHips);
         if (m_tether->parent != target) {
             if (!Util::AttachChild(target, m_tether.get())) {
                 REX::ERROR("[Proxy] AttachChild('C_Hips') failed for belt carabiner");
@@ -265,10 +307,11 @@ namespace SuitProtocol
         }
         if (m_tetherPivot) {
             m_tetherPivot->local = TransformFromPlacement(
-                BuildTetherPivotPlacement(m_tetherLayout.pivotOriginInAnchor, m_tetherPendulum.OutTiltRad(), m_tetherPendulum.TanSwayRad()));
-            Util::UpdateOwnedVisual(m_tetherPivot.get(), root.get());
+                BuildTetherPivotPlacement(liveLayout.pivotOriginInAnchor, m_tetherPendulum.OutTiltRad(), m_tetherPendulum.TanSwayRad()));
         }
+        // Update parent (m_tether) before child (m_tetherPivot) so both rig slots and world transforms stay coherent.
         if (!Util::UpdateOwnedVisual(m_tether.get(), root.get())) return false;
+        if (m_tetherPivot) Util::UpdateOwnedVisual(m_tetherPivot.get(), root.get());
         m_tetherLocation = ProxyLocation::Stow;
         m_tetherAnchorDirty = false;
         return true;
@@ -298,6 +341,8 @@ namespace SuitProtocol
         m_tetherAnchorDirty = true;
         m_tetherHasTick = false;
         m_tetherRightThigh.reset();
+        for (auto& bone : m_tetherSkinBones) bone.reset();
+        m_tetherSkinBoneLookedUp.fill(false);
     }
 
     void StarfieldRuntime::DestroyTether()
@@ -360,8 +405,9 @@ namespace SuitProtocol
         const auto* fit = inherited ? ResolveEquippedModelFit() : nullptr;
         if (inherited && UseBeltTetherFor(m_proxyHelmetForm)) {
             RefreshTetherLayout();
-            const float restOut = m_tetherLayout.loadedRestOutRad;
-            m_proxy->local = TransformFromPlacement(EvaluateTetheredHelmetInHips(m_tetherLayout, restOut, 0.0F, fit));
+            const auto liveLayout = ResolveLiveTetherLayout(ResolveActorRoot());
+            const float restOut = liveLayout.loadedRestOutRad;
+            m_proxy->local = TransformFromPlacement(EvaluateTetheredHelmetInHips(liveLayout, restOut, 0.0F, fit));
             return;
         }
         ProxyAttachment adjusted = attachment;
@@ -701,6 +747,7 @@ namespace SuitProtocol
             if (UseBeltTetherFor(m_proxyHelmetForm)) {
                 // Capture exact live 2-link clip pose + angular velocity at F16 (Balanced Guided Catch)
                 // and launch the coupled 2-link 1g gravity catch IMMEDIATELY (zero freeze frame!).
+                const auto liveLayout = ResolveLiveTetherLayout(root, target);
                 const auto* fit = ResolveEquippedModelFit();
                 const auto now = std::chrono::steady_clock::now();
                 BeltTetherReleaseState rel{
@@ -712,7 +759,7 @@ namespace SuitProtocol
                 };
                 std::optional<TetherVelocity> measuredVel;
                 if (source) {
-                    rel = DecomposeBeltTetherRelease(m_tetherLayout, PlacementFromTransform(*source), fit);
+                    rel = DecomposeBeltTetherRelease(liveLayout, PlacementFromTransform(*source), fit);
                     // Derive true C1 angular velocity from the live carried-helmet approach history.
                     const TetherApproachSample* refSample = nullptr;
                     auto dtOf = [&](const TetherApproachSample& s) {
@@ -746,12 +793,14 @@ namespace SuitProtocol
                 m_tetherWasLoaded = true;
                 const auto pose = m_tetherPendulum.Pose();
                 if (m_tether && m_tetherPivot && m_tetherLocation == ProxyLocation::Stow && root) {
+                    m_tether->local = TransformFromPlacement(liveLayout.anchorInHips);
                     m_tetherPivot->local = TransformFromPlacement(
-                        BuildTetherPivotPlacement(m_tetherLayout.pivotOriginInAnchor, pose.strapOutRad, pose.strapTanRad));
-                    Util::UpdateOwnedVisual(m_tetherPivot.get(), root.get());
+                        BuildTetherPivotPlacement(liveLayout.pivotOriginInAnchor, pose.strapOutRad, pose.strapTanRad));
                     Util::UpdateOwnedVisual(m_tether.get(), root.get());
+                    Util::UpdateOwnedVisual(m_tetherPivot.get(), root.get());
+                    m_tetherAnchorDirty = false;
                 }
-                auto placement = EvaluateTetheredHelmetInHips(m_tetherLayout, pose, fit);
+                auto placement = EvaluateTetheredHelmetInHips(liveLayout, pose, fit);
                 for (std::size_t i = 0; i < 3; ++i) placement.translation[i] += m_tetherReleaseOffsetInHips[i];
                 m_proxy->local = TransformFromPlacement(placement);
                 (void)RefreshProxyVisual();
@@ -995,19 +1044,24 @@ namespace SuitProtocol
         RefreshTetherLayout();
         if (m_tetherLocation != ProxyLocation::Stow) {
             (void)AttachTether(root, loading);
-        } else if (m_tetherAnchorDirty && m_tether) {
-            m_tether->local = TransformFromPlacement(m_tetherLayout.anchorInHips);
-            Util::UpdateOwnedVisual(m_tether.get(), root.get());
-            m_tetherAnchorDirty = false;
         }
 
         if (loading) {
+            if (m_tetherAnchorDirty && m_tether && m_tetherLocation == ProxyLocation::Stow) {
+                m_tether->local = TransformFromPlacement(m_tetherLayout.anchorInHips);
+                Util::UpdateOwnedVisual(m_tether.get(), root.get());
+                m_tetherAnchorDirty = false;
+            }
             m_tetherHasTick = false;
             return;
         }
 
         auto* hipsNode = ResolveProxyTarget(root, "C_Hips");
         if (!hipsNode) return;
+
+        // Evaluate live multi-bone LBS belt anchor in C_Hips local space so SP_BeltClip stays
+        // riveted to the deforming spacesuit belt while C_Hips and C_Spine move independently.
+        const auto liveLayout = ResolveLiveTetherLayout(root, hipsNode);
 
         const auto now = std::chrono::steady_clock::now();
         float dt = 1.0F / 60.0F;
@@ -1018,9 +1072,9 @@ namespace SuitProtocol
         m_tetherHasTick = true;
 
         const auto hipsWorld = PlacementFromTransform(hipsNode->world);
-        const auto anchorWorld = ComposePlacement(hipsWorld, m_tetherLayout.anchorInHips);
+        const auto anchorWorld = ComposePlacement(hipsWorld, liveLayout.anchorInHips);
         const auto& ar = anchorWorld.rotation;
-        const auto& po = m_tetherLayout.pivotOriginInAnchor;
+        const auto& po = liveLayout.pivotOriginInAnchor;
         // Combine actor->data.location (true world meters, immune to Starfield's camera-relative
         // floating origin) with the bone's actor-local offset from root so running, stopping,
         // jumping and landing all drive true inertial acceleration.
@@ -1103,9 +1157,9 @@ namespace SuitProtocol
             if (!local) return std::nullopt;
             const auto* fit = ResolveEquippedModelFit();
             const float minOut = m_tetherStrapTrack == TetherStrapTrackMode::UnstowPull
-                ? m_tetherLayout.loadedRestOutRad
-                : m_tetherLayout.emptyRestOutRad;
-            const auto solved = SolveBeltTetherStrapToHook(m_tetherLayout, *local, fit, minOut);
+                ? liveLayout.loadedRestOutRad
+                : liveLayout.emptyRestOutRad;
+            const auto solved = SolveBeltTetherStrapToHook(liveLayout, *local, fit, minOut);
             if (!solved.valid) return std::nullopt;
             return LiveCarriedSample{ *local, solved, fit };
         };
@@ -1117,7 +1171,7 @@ namespace SuitProtocol
             const float u = std::clamp(elapsedMs / totalMs, 0.0F, 1.0F);
             const float s = u * u * (3.0F - 2.0F * u);
             pose = {};
-            pose.strapOutRad = std::lerp(m_tetherLayout.emptyRestOutRad, m_tetherLayout.loadedRestOutRad, s);
+            pose.strapOutRad = std::lerp(liveLayout.emptyRestOutRad, liveLayout.loadedRestOutRad, s);
             m_tetherPendulum.Reset(pose.strapOutRad);
         } else if (holdingRelease) {
             pose = m_tetherPendulum.Pose();
@@ -1134,14 +1188,14 @@ namespace SuitProtocol
                 m_tetherApproachPrev = {};
                 m_tetherApproachCurr = {};
                 if (!m_tetherWasLoaded) {
-                    m_tetherPendulum.Reset(m_tetherLayout.loadedRestOutRad);
+                    m_tetherPendulum.Reset(liveLayout.loadedRestOutRad);
                     m_tetherPendulum.KickReleaseImpulse();
                 }
             } else if (m_tetherWasLoaded) {
                 const auto cur = m_tetherPendulum.Pose();
                 m_tetherPendulum.BeginEmptyRelease(cur.strapOutRad, cur.strapTanRad);
             }
-            const float minOut = loaded ? m_tetherLayout.loadedRestOutRad : m_tetherLayout.emptyRestOutRad;
+            const float minOut = loaded ? liveLayout.loadedRestOutRad : liveLayout.emptyRestOutRad;
             m_tetherPendulum.Step(dt, anchorWorld.rotation, pivotWorldPos, minOut, loaded, thighRearward, {}, thighForward);
             pose = m_tetherPendulum.Pose();
 
@@ -1159,7 +1213,7 @@ namespace SuitProtocol
                     if (pushSample) {
                         m_tetherApproachPrev = m_tetherApproachCurr;
                         m_tetherApproachCurr = {
-                            DecomposeBeltTetherRelease(m_tetherLayout, carried->localInHips, carried->fit),
+                            DecomposeBeltTetherRelease(liveLayout, carried->localInHips, carried->fit),
                             now,
                             true,
                         };
@@ -1181,15 +1235,17 @@ namespace SuitProtocol
         m_tetherWasLoaded = loaded;
 
         if (m_tether && m_tetherPivot && m_tetherLocation == ProxyLocation::Stow) {
+            m_tether->local = TransformFromPlacement(liveLayout.anchorInHips);
             m_tetherPivot->local = TransformFromPlacement(
-                BuildTetherPivotPlacement(m_tetherLayout.pivotOriginInAnchor, pose.strapOutRad, pose.strapTanRad));
-            Util::UpdateOwnedVisual(m_tetherPivot.get(), root.get());
+                BuildTetherPivotPlacement(liveLayout.pivotOriginInAnchor, pose.strapOutRad, pose.strapTanRad));
             Util::UpdateOwnedVisual(m_tether.get(), root.get());
+            Util::UpdateOwnedVisual(m_tetherPivot.get(), root.get());
+            m_tetherAnchorDirty = false;
         }
 
         if (loaded && m_proxy) {
             const auto* fit = ResolveEquippedModelFit();
-            auto placement = EvaluateTetheredHelmetInHips(m_tetherLayout, pose, fit);
+            auto placement = EvaluateTetheredHelmetInHips(liveLayout, pose, fit);
             if (releaseSeatWeight > 0.0F) {
                 for (std::size_t i = 0; i < 3; ++i) {
                     placement.translation[i] += releaseSeatWeight * m_tetherReleaseOffsetInHips[i];

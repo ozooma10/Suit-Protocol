@@ -99,7 +99,12 @@ target("suit-protocol-deploy")
                 path.join("SFSE", "Plugins", "SuitProtocol", "first-person-on.spg"),
                 path.join("SFSE", "Plugins", "SuitProtocol", "first-person-off.spg"),
                 path.join("meshes", "actors", "human", "_1stperson", "animations", "suitprotocol"),
-                path.join("meshes", "AnimObjects", "SuitProtocol")
+                path.join("meshes", "AnimObjects", "SuitProtocol"),
+                path.join("Geometries", "33468bbc0f10be9d1e5e"),
+                path.join("Geometries", "50007efc15291cdbdfa1"),
+                path.join("Geometries", "6ff4e6daf67b0416760b"),
+                path.join("Geometries", "96dcfaa835acf6d9aff1"),
+                path.join("Geometries", "a1e55c221c7573163eb8")
             }) do
                 local target_path = path.join(dataroot, obsolete)
                 if os.exists(target_path) then

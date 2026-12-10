@@ -798,9 +798,24 @@ namespace SuitProtocol::Grip
                 base = MeasureSuitHipProfile(wornPaths, [](const std::string& path) { return ReadResourceBytes(path); });
                 if (g_suitHipCache.size() >= 128) g_suitHipCache.clear();
                 g_suitHipCache.emplace(key, base);
-                REX::INFO("[Proxy] measured spacesuit {:08X} ({}) belt={:.1f}mm upperHip={:.1f}mm lowerHip={:.1f}mm measured={}",
+                std::string skinSummary;
+                for (std::size_t i = 0; i < kBeltSkinBoneCount; ++i) {
+                    if (base.beltSkinWeights[i] < 0.01F) continue;
+                    if (!skinSummary.empty()) skinSummary.push_back(',');
+                    skinSummary += BeltSkinBoneName(static_cast<BeltSkinBone>(i));
+                    skinSummary.push_back('=');
+                    skinSummary += std::to_string(static_cast<int>(std::lround(base.beltSkinWeights[i] * 100.0F)));
+                    skinSummary.push_back('%');
+                }
+                constexpr float kRadToDeg = 180.0F / 3.14159265F;
+                REX::INFO("[Proxy] measured spacesuit {:08X} ({}) belt={:.1f}mm upperHip={:.1f}mm lowerHip={:.1f}mm "
+                          "normal=({:.1f},{:+.1f})deg skin=[{}] morph={}({:+.1f}/{:+.1f}/{:+.1f}mm) measured={}",
                     suitArmor->formID, female ? "F" : "M",
-                    base.beltRadius * 1000.0F, base.upperHipRadius * 1000.0F, base.lowerHipRadius * 1000.0F, base.measured);
+                    base.beltRadius * 1000.0F, base.upperHipRadius * 1000.0F, base.lowerHipRadius * 1000.0F,
+                    base.beltNormalAzRad * kRadToDeg, base.beltNormalPitchRad * kRadToDeg,
+                    skinSummary, base.morphMeasured ? "mdat" : "fallback",
+                    base.morphHeavyDelta * 1000.0F, base.morphMuscularDelta * 1000.0F, base.morphThinDelta * 1000.0F,
+                    base.measured);
             }
         }
         return ApplyBodyMorphToSuitProfile(base, morph);
