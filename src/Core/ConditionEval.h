@@ -27,31 +27,20 @@ namespace SuitProtocol
     template <class Item, class NextFn, class IsOrFn, class EvalFn>
     [[nodiscard]] bool EvaluateConditionChain(Item* head, NextFn&& next, IsOrFn&& isOr, EvalFn&& eval)
     {
-        bool result = true;
         bool inOr = false;
         bool orAcc = false;
         for (auto* item = head; item != nullptr; item = next(item)) {
             const bool itemOr = isOr(item);
-            if (!inOr) {
+            if (!inOr || !orAcc) {
                 orAcc = eval(item);
-                if (itemOr) {
-                    inOr = true;
-                } else {
-                    result = result && orAcc;
-                }
-            } else {
-                if (!orAcc) {
-                    orAcc = eval(item);
-                }
-                if (!itemOr) {
-                    inOr = false;
-                    result = result && orAcc;
-                }
             }
-            if (!inOr && !result) {
-                break;
+            if (itemOr) {
+                inOr = true;
+            } else {
+                inOr = false;
+                if (!orAcc) return false;
             }
         }
-        return inOr ? (result && orAcc) : result;
+        return !inOr || orAcc;
     }
 }

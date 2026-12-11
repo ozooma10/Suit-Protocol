@@ -17,10 +17,6 @@ namespace SuitProtocol::FavoriteHelmetHook
 {
     namespace
     {
-        constexpr RE::TESFormID kArmorTypeSpacesuitHelmetFormID = 0x0023C7C1;
-        constexpr RE::TESFormID kArmorTypeSpacesuitBodyFormID = 0x0023C7C0;
-        constexpr std::uint32_t kHelmetSlotMask = 1U << (36U - 30U); // Biped slot 36.
-
         // All three Favorites activation paths funnel into FavoritesManager::UseQuickkey (113918):
         //   0. FavoritesManager::OnButtonEvent (113916 + 0x5F) — keyboard quickkeys 1-0, [, ]
         //   1. FavoritesMenu selection          (113938 + 0xBA) — direct cross selection
@@ -47,21 +43,6 @@ namespace SuitProtocol::FavoriteHelmetHook
             return hooks;
         }
 
-        bool IsStandaloneHelmetArmor(const RE::TESObjectARMO& armor)
-        {
-            auto* spacesuitBodyKeyword = RE::TESForm::LookupByID<RE::BGSKeyword>(kArmorTypeSpacesuitBodyFormID);
-            if (spacesuitBodyKeyword && armor.HasKeyword(spacesuitBodyKeyword)) return false;
-
-            const auto slots = armor.bipedModelData.bipedObjectSlots | RuntimeDetail::AddonSlots(armor);
-            if ((slots & kHelmetSlotMask) != 0U) return true;
-
-            auto* spacesuitHelmetKeyword = RE::TESForm::LookupByID<RE::BGSKeyword>(kArmorTypeSpacesuitHelmetFormID);
-            if (spacesuitHelmetKeyword && armor.HasKeyword(spacesuitHelmetKeyword)) return true;
-
-            auto* helmetKeyword = RuntimeDetail::LookupEditorID<RE::BGSKeyword>("ArmorTypeHelmet");
-            return helmetKeyword && armor.HasKeyword(helmetKeyword);
-        }
-
         FavoriteQuickkeyInput InspectFavoriteSlot(std::uint8_t slot, const FavoriteHelmetSnapshot& state)
         {
             FavoriteQuickkeyInput input{ .state = state };
@@ -76,7 +57,7 @@ namespace SuitProtocol::FavoriteHelmetHook
                 input.itemEquipped = item.IsEquipped();
                 if (const auto* armor = item.object ? item.object->As<RE::TESObjectARMO>() : nullptr) {
                     input.formID = armor->formID;
-                    input.isStandaloneHelmet = IsStandaloneHelmetArmor(*armor);
+                    input.isStandaloneHelmet = RuntimeDetail::IsStandaloneHelmetArmor(*armor);
                 }
                 return RE::BSContainer::ForEachResult::kStop;
             });

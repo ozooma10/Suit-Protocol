@@ -5,6 +5,10 @@
 // Helpers shared by StarfieldRuntime.cpp and StarfieldRuntimeProxy.cpp.
 namespace SuitProtocol::RuntimeDetail
 {
+    inline constexpr RE::TESFormID kArmorTypeSpacesuitHelmetFormID = 0x0023C7C1;
+    inline constexpr RE::TESFormID kArmorTypeSpacesuitBodyFormID = 0x0023C7C0;
+    inline constexpr std::uint32_t kHelmetSlotMask = 1U << (36U - 30U); // Biped slot 36.
+
     template <class T>
     inline T* LookupEditorID(const char* editorID)
     {
@@ -28,6 +32,31 @@ namespace SuitProtocol::RuntimeDetail
             if (entry.armorAddon) slots |= entry.armorAddon->bipedModelData.bipedObjectSlots;
         }
         return slots;
+    }
+
+    inline bool HasHelmetSlotOrKeyword(const RE::TESObjectARMO& armor,
+        RE::BGSKeyword* spacesuitHelmetKeyword, RE::BGSKeyword* helmetKeyword)
+    {
+        const auto slots = armor.bipedModelData.bipedObjectSlots | AddonSlots(armor);
+        if ((slots & kHelmetSlotMask) != 0U) return true;
+        return (spacesuitHelmetKeyword && armor.HasKeyword(spacesuitHelmetKeyword)) ||
+            (helmetKeyword && armor.HasKeyword(helmetKeyword));
+    }
+
+    inline bool IsStandaloneHelmetArmor(const RE::TESObjectARMO& armor)
+    {
+        if (auto* bodyKeyword = RE::TESForm::LookupByID<RE::BGSKeyword>(kArmorTypeSpacesuitBodyFormID);
+            bodyKeyword && armor.HasKeyword(bodyKeyword)) {
+            return false;
+        }
+        const auto slots = armor.bipedModelData.bipedObjectSlots | AddonSlots(armor);
+        if ((slots & kHelmetSlotMask) != 0U) return true;
+        if (auto* spacesuitHelmetKeyword = RE::TESForm::LookupByID<RE::BGSKeyword>(kArmorTypeSpacesuitHelmetFormID);
+            spacesuitHelmetKeyword && armor.HasKeyword(spacesuitHelmetKeyword)) {
+            return true;
+        }
+        auto* helmetKeyword = LookupEditorID<RE::BGSKeyword>("ArmorTypeHelmet");
+        return helmetKeyword && armor.HasKeyword(helmetKeyword);
     }
 
     inline ModelPlacement PlacementFromTransform(const RE::NiTransform& transform)

@@ -49,14 +49,11 @@ namespace SuitProtocol
         constexpr RE::TESFormID kForceHideSuitActorValueFormID = 0x000B120E;
         constexpr RE::TESFormID kSuitCosmeticConditionFormID = 0x000E55E4;
         constexpr RE::TESFormID kShowSuitConditionFormID = 0x00194ABF;
-        constexpr RE::TESFormID kArmorTypeSpacesuitHelmetFormID = 0x0023C7C1;
-        constexpr RE::TESFormID kArmorTypeSpacesuitBodyFormID = 0x0023C7C0;
         constexpr RE::TESFormID kInventoryCategoryApparelFormID = 0x001F0A14;
         constexpr RE::TESFormID kAirlockInsideActorsKeywordFormID = 0x00046614; // SQ_Airlock InsideActors alias keyword.
 
         static_assert(offsetof(RE::BGSConditionForm, conditions) == 0x38);
         static_assert(offsetof(RE::TESGlobal, value) == 0x48);
-        constexpr std::uint32_t kHelmetSlotMask = 1U << (36U - 30U); // Biped slot 36.
         constexpr float kFirstPersonScaleGuard = 0.0001F;
         constexpr float kFirstPersonBlendInSeconds = 0.15F;
         constexpr char kFirstPersonEquipSound[] = "event:QSTMQ10108LinPutOnHelmetOneshot";
@@ -319,8 +316,7 @@ namespace SuitProtocol
         struct VanillaFormValidation
         {
             bool baseReady{};
-            bool playerReady{};
-            bool companionReady{};
+            bool suitReady{};
         };
         VanillaFormValidation g_formsValidated;
 
@@ -489,29 +485,17 @@ namespace SuitProtocol
                 REX::DEBUG("[Runtime] render-only helmet actor value resolved to {:08X}", hideHelmetAV->formID);
                 g_formsValidated.baseReady = true;
             }
-            if (!companion && !g_formsValidated.playerReady) {
-                const auto* showSuitAV = LookupForm<RE::ActorValueInfo>(kShowSuitActorValueFormID);
-                const auto* hideSuitSettlementAV = LookupForm<RE::ActorValueInfo>(kHideSuitSettlementActorValueFormID);
-                const auto* forceHideSuitAV = LookupForm<RE::ActorValueInfo>(kForceHideSuitActorValueFormID);
+            if (!g_formsValidated.suitReady) {
+                const auto avs = StarfieldRuntime::ResolvePresentationActorValues();
                 const auto* showSuitCondition = LookupForm<RE::BGSConditionForm>(kShowSuitConditionFormID);
                 const auto* suitCosmeticCondition = LookupForm<RE::BGSConditionForm>(kSuitCosmeticConditionFormID);
-                if (!showSuitAV || !hideSuitSettlementAV || !forceHideSuitAV || !showSuitCondition || !suitCosmeticCondition) {
-                    REX::ERROR("[Runtime] vanilla spacesuit visibility forms missing; presentation disabled");
+                if (!avs.showSuit || !avs.hideSuitSettlement || !avs.forceHideSuit || !showSuitCondition || !suitCosmeticCondition) {
+                    REX::ERROR("[Runtime] {}", companion
+                        ? "NPC suit visibility forms missing; companion disabled"
+                        : "vanilla spacesuit visibility forms missing; presentation disabled");
                     return false;
                 }
-                g_formsValidated.playerReady = true;
-            }
-            if (companion && !g_formsValidated.companionReady) {
-                const auto* showSuitAV = LookupForm<RE::ActorValueInfo>(kShowSuitActorValueFormID);
-                const auto* hideSuitSettlementAV = LookupForm<RE::ActorValueInfo>(kHideSuitSettlementActorValueFormID);
-                const auto* forceHideSuitAV = LookupForm<RE::ActorValueInfo>(kForceHideSuitActorValueFormID);
-                const auto* showSuitCondition = LookupForm<RE::BGSConditionForm>(kShowSuitConditionFormID);
-                const auto* suitCosmeticCondition = LookupForm<RE::BGSConditionForm>(kSuitCosmeticConditionFormID);
-                if (!showSuitAV || !hideSuitSettlementAV || !forceHideSuitAV || !showSuitCondition || !suitCosmeticCondition) {
-                    REX::ERROR("[Runtime] NPC suit visibility forms missing; companion disabled");
-                    return false;
-                }
-                g_formsValidated.companionReady = true;
+                g_formsValidated.suitReady = true;
             }
             return true;
         }
@@ -1902,11 +1886,9 @@ namespace SuitProtocol
                     ? RE::BSContainer::ForEachResult::kStop
                     : RE::BSContainer::ForEachResult::kContinue;
             }
-            const auto slots = armor->bipedModelData.bipedObjectSlots | AddonSlots(*armor);
-            const bool hasHelmetKeyword = (spacesuitHelmetKeyword && armor->HasKeyword(spacesuitHelmetKeyword)) ||
-                (helmetKeyword && armor->HasKeyword(helmetKeyword));
-            const bool hasHelmet = (slots & kHelmetSlotMask) != 0U || hasHelmetKeyword;
-            if (!hasHelmet) return RE::BSContainer::ForEachResult::kContinue;
+            if (!HasHelmetSlotOrKeyword(*armor, spacesuitHelmetKeyword, helmetKeyword)) {
+                return RE::BSContainer::ForEachResult::kContinue;
+            }
             // A real integrated suit (Starborn, Apollo, powered rigs) occupies
             // the helmet slot so no standalone helmet can be worn with it.
             // Scan all equipped items so a dual-keyword overlay/shield item
