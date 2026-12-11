@@ -102,8 +102,9 @@ namespace SuitProtocol
         if (in.externalSuitOverride || !in.hasWornSpacesuitBody || in.companionForceHideSuit) {
             return {};
         }
-        const bool allowed = suitShownWithPolicy || suitShownNatively;
-        const bool holdShowSuit = allowed && eval.allowCosmeticPromotion && cosmeticAllowedOnCompanion;
+        const bool promotedAllowed = eval.allowCosmeticPromotion && suitShownWithPolicy;
+        const bool allowed = suitShownNatively || promotedAllowed;
+        const bool holdShowSuit = promotedAllowed && cosmeticAllowedOnCompanion;
         return {
             .allowed = allowed,
             .holdShowSuit = holdShowSuit,

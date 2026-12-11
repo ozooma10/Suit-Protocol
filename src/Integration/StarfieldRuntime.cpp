@@ -383,42 +383,45 @@ namespace SuitProtocol
             return owner->GetActorValue(value);
         }
 
-        std::optional<CompanionSuitDecision> EvaluateCompanionSuitDecision(RE::Actor& actor,
-            const CompanionSuitPolicyInput& input)
+        struct CompanionSuitForms
         {
-            const auto* hideHelmetAV = LookupForm<RE::ActorValueInfo>(kVanillaHideHelmetActorValueFormID);
-            const auto* showSuitAV = LookupForm<RE::ActorValueInfo>(kShowSuitActorValueFormID);
-            const auto* hideSuitSettlementAV = LookupForm<RE::ActorValueInfo>(kHideSuitSettlementActorValueFormID);
-            const auto* showSuitCondition = LookupForm<RE::BGSConditionForm>(kShowSuitConditionFormID);
-            const auto* suitCosmeticCondition = LookupForm<RE::BGSConditionForm>(kSuitCosmeticConditionFormID);
-            if (!hideHelmetAV || !showSuitAV || !hideSuitSettlementAV || !showSuitCondition || !suitCosmeticCondition) {
-                return std::nullopt;
-            }
+            const RE::ActorValueInfo* hideHelmetAV{};
+            const RE::ActorValueInfo* showSuitAV{};
+            const RE::ActorValueInfo* hideSuitSettlementAV{};
+            const RE::BGSConditionForm* showSuitCondition{};
+            const RE::BGSConditionForm* suitCosmeticCondition{};
+        };
+
+        CompanionSuitDecision EvaluateCompanionSuitDecision(RE::Actor& actor,
+            const CompanionSuitPolicyInput& input, const CompanionSuitForms& forms)
+        {
             const auto eval = PlanCompanionSuitEvaluation(input);
             const ActorValueOverride nativeOverrides[] = {
-                { showSuitAV, input.companionBaselineShowSuit ? 1.0F : 0.0F },
-                { hideHelmetAV, input.companionBaselineHideHelmet ? 1.0F : 0.0F }
+                { forms.showSuitAV, input.companionBaselineShowSuit ? 1.0F : 0.0F },
+                { forms.hideHelmetAV, input.companionBaselineHideHelmet ? 1.0F : 0.0F }
             };
-            const bool suitShownNatively = EvaluateConditionForm(showSuitCondition, &actor, nativeOverrides);
+            const bool suitShownNatively = EvaluateConditionForm(forms.showSuitCondition, &actor, nativeOverrides);
             bool suitShownWithPolicy = suitShownNatively;
-            if (eval.effectiveShowSuit != input.companionBaselineShowSuit ||
-                eval.effectiveHideSettlement != input.companionHideSettlement ||
-                eval.effectiveHideHelmet != input.companionBaselineHideHelmet) {
-                const ActorValueOverride policyOverrides[] = {
-                    { showSuitAV, eval.effectiveShowSuit ? 1.0F : 0.0F },
-                    { hideSuitSettlementAV, eval.effectiveHideSettlement ? 1.0F : 0.0F },
-                    { hideHelmetAV, eval.effectiveHideHelmet ? 1.0F : 0.0F }
-                };
-                suitShownWithPolicy = EvaluateConditionForm(showSuitCondition, &actor, policyOverrides);
-            }
             bool cosmeticAllowedOnCompanion = false;
-            if (eval.allowCosmeticPromotion && (suitShownWithPolicy || suitShownNatively)) {
-                const ActorValueOverride cosmeticOverrides[] = {
-                    { showSuitAV, 1.0F },
-                    { hideSuitSettlementAV, eval.effectiveHideSettlement ? 1.0F : 0.0F },
-                    { hideHelmetAV, eval.effectiveHideHelmet ? 1.0F : 0.0F }
-                };
-                cosmeticAllowedOnCompanion = EvaluateConditionForm(suitCosmeticCondition, &actor, cosmeticOverrides);
+            if (eval.allowCosmeticPromotion) {
+                if (eval.effectiveShowSuit != input.companionBaselineShowSuit ||
+                    eval.effectiveHideSettlement != input.companionHideSettlement ||
+                    eval.effectiveHideHelmet != input.companionBaselineHideHelmet) {
+                    const ActorValueOverride policyOverrides[] = {
+                        { forms.showSuitAV, eval.effectiveShowSuit ? 1.0F : 0.0F },
+                        { forms.hideSuitSettlementAV, eval.effectiveHideSettlement ? 1.0F : 0.0F },
+                        { forms.hideHelmetAV, eval.effectiveHideHelmet ? 1.0F : 0.0F }
+                    };
+                    suitShownWithPolicy = EvaluateConditionForm(forms.showSuitCondition, &actor, policyOverrides);
+                }
+                if (suitShownWithPolicy) {
+                    const ActorValueOverride cosmeticOverrides[] = {
+                        { forms.showSuitAV, 1.0F },
+                        { forms.hideSuitSettlementAV, eval.effectiveHideSettlement ? 1.0F : 0.0F },
+                        { forms.hideHelmetAV, eval.effectiveHideHelmet ? 1.0F : 0.0F }
+                    };
+                    cosmeticAllowedOnCompanion = EvaluateConditionForm(forms.suitCosmeticCondition, &actor, cosmeticOverrides);
+                }
             }
             return DecideCompanionSuit(input, eval, suitShownWithPolicy, suitShownNatively, cosmeticAllowedOnCompanion);
         }
@@ -1925,8 +1928,13 @@ namespace SuitProtocol
         auto* hideSuitSettlementAV = LookupForm<RE::ActorValueInfo>(kHideSuitSettlementActorValueFormID);
         auto* forceHideSuitAV = LookupForm<RE::ActorValueInfo>(kForceHideSuitActorValueFormID);
         const auto* helmetHideCondition = LookupForm<RE::BGSConditionForm>(kHelmetHideConditionFormID);
+        const auto* showSuitCondition = LookupForm<RE::BGSConditionForm>(kShowSuitConditionFormID);
+        const auto* suitCosmeticCondition = LookupForm<RE::BGSConditionForm>(kSuitCosmeticConditionFormID);
         auto* spacesuitBodyKeyword = LookupForm<RE::BGSKeyword>(kArmorTypeSpacesuitBodyFormID);
-        if (!hideHelmetAV || !showSuitAV || !hideSuitSettlementAV || !forceHideSuitAV || !helmetHideCondition) return false;
+        if (!hideHelmetAV || !showSuitAV || !hideSuitSettlementAV || !forceHideSuitAV ||
+            !helmetHideCondition || !showSuitCondition || !suitCosmeticCondition) {
+            return false;
+        }
         const auto hideHelmet = ReadActorValueGuarded(actor, *hideHelmetAV);
         const auto showSuit = ReadActorValueGuarded(actor, *showSuitAV);
         const auto hideSettlement = ReadActorValueGuarded(actor, *hideSuitSettlementAV);
@@ -1948,8 +1956,14 @@ namespace SuitProtocol
             .companionPlace = ReadActorPlace(&actor),
             .player = player
         };
-        const auto decision = EvaluateCompanionSuitDecision(actor, input);
-        return decision && decision->allowed;
+        const CompanionSuitForms forms{
+            .hideHelmetAV = hideHelmetAV,
+            .showSuitAV = showSuitAV,
+            .hideSuitSettlementAV = hideSuitSettlementAV,
+            .showSuitCondition = showSuitCondition,
+            .suitCosmeticCondition = suitCosmeticCondition
+        };
+        return EvaluateCompanionSuitDecision(actor, input, forms).allowed;
     }
 
     PlayerSuitContext StarfieldRuntime::GetPlayerSuitContext(const ActorPlace& place) const
@@ -2218,9 +2232,14 @@ namespace SuitProtocol
                     .companionPlace = actorPlace ? *actorPlace : ReadPlace(),
                     .player = m_lastPlayerSuit
                 };
-                const auto decision = EvaluateCompanionSuitDecision(*actor, input);
-                if (!decision) return false;
-                m_companionDecision = *decision;
+                const CompanionSuitForms forms{
+                    .hideHelmetAV = hideHelmetAV,
+                    .showSuitAV = showSuitAV,
+                    .hideSuitSettlementAV = hideSuitSettlementAV,
+                    .showSuitCondition = showSuitCondition,
+                    .suitCosmeticCondition = suitCosmeticCondition
+                };
+                m_companionDecision = EvaluateCompanionSuitDecision(*actor, input, forms);
                 m_companionSuitAllowed = m_companionDecision.allowed;
             } else {
                 // Evaluate player suit visibility against the player's real baseline B120B

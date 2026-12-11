@@ -8011,6 +8011,9 @@ namespace
 
         // 13. Mod linking suit hide to CNDF 0x000B1208 (B120B): PlanCompanionSuitEvaluation
         // mirrors the player's baseline B120B for companions that did not natively set A73F8=1.
+        // If suitShownWithPolicy rejects (e.g. a mod checks B120B/B120C directly in 0x00194ABF
+        // without changing 0x000E55E4), DecideCompanionSuit must not hold A73F8 even when the
+        // companion's own unconfigured AVs show the suit natively.
         {
             CompanionSuitPolicyInput linkedMod{
                 .hasWornSpacesuitBody = true,
@@ -8021,7 +8024,20 @@ namespace
                     .hideSuitInSettlements = true, .cosmeticSuitAllowed = true, .suitShown = true }
             };
             const auto plan = PlanCompanionSuitEvaluation(linkedMod);
-            CHECK(plan.effectiveHideHelmet && plan.effectiveHideSettlement);
+            CHECK(plan.effectiveHideHelmet && plan.effectiveHideSettlement && plan.allowCosmeticPromotion);
+
+            const auto nativeOnly = DecideCompanionSuit(linkedMod, plan,
+                /*suitShownWithPolicy=*/false, /*suitShownNatively=*/true, /*cosmeticAllowedOnCompanion=*/true);
+            CHECK(nativeOnly.allowed && !nativeOnly.holdShowSuit && nativeOnly.nativelyShown);
+
+            // When promotion is disallowed, suitShownWithPolicy alone cannot allow a non-native suit.
+            auto noPromo = linkedMod;
+            noPromo.player.showSuitCosmetic = false;
+            const auto noPromoPlan = PlanCompanionSuitEvaluation(noPromo);
+            CHECK(!noPromoPlan.allowCosmeticPromotion);
+            const auto denied = DecideCompanionSuit(noPromo, noPromoPlan,
+                /*suitShownWithPolicy=*/true, /*suitShownNatively=*/false, /*cosmeticAllowedOnCompanion=*/true);
+            CHECK(!denied.allowed && !denied.holdShowSuit && !denied.nativelyShown);
         }
     }
 
