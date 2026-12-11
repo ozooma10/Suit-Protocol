@@ -98,6 +98,7 @@ namespace SuitProtocol
         void Enqueue(Command command);
 
         void TrackLifecycle(bool loading);
+        void ReleaseRetiredWorldRefsLocked(bool discardPlayer);
         void ResetWorld(bool retiredWorld = false);
         struct CommandContext { bool loading; bool fading; double nowSeconds; };
         static bool CanWaitForWorld(const Command& command);
