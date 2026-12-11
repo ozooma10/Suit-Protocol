@@ -548,6 +548,7 @@ namespace SuitProtocol
         // No traversal, detach or AV restoration in a replaced world.
         if (!m_actor) HelmetVisorHUD::ResetCachedState();
         Grip::Clear(ActorFormID());
+        m_frameRoot.reset();
         ResetFirstPersonForLoad(true);
         ResetHelmetSceneAppearance();
         m_exposureTracker.Reset();

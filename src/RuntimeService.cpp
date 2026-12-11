@@ -1,5 +1,4 @@
 #include "RuntimeService.h"
-#include "Papyrus.h"
 #include "Core/DiagnosticNames.h"
 #include "Integration/ActorFrame.h"
 #include "Integration/AirlockAccess.h"
@@ -112,6 +111,19 @@ namespace SuitProtocol
             self.m_commandEpoch.fetch_add(1, std::memory_order_acq_rel);
             self.m_worldResetPending.store(true, std::memory_order_release);
             self.SuspendWorldCommands();
+            // Drop companion NiPointer<RE::Actor> refs synchronously before world teardown so
+            // old-universe actors destruct cleanly during Main::ResetWorld (Unity/NG+, New Game).
+            // During an unconditional engine reset/quit (Main+0x2E / +0x28), discard player refs
+            // now too; for SaveLoadEvent loads that may be refused (e.g. F9 with no quicksave),
+            // let Tick's ResetProxyForLoad detach cleanly if the old skeleton stays live.
+            std::unique_lock<std::recursive_mutex> lock{ self.m_protocolLock, std::try_to_lock };
+            if (lock.owns_lock() && self.m_initialized) {
+                const auto* main = RE::Main::GetSingleton();
+                const bool engineResetting = main &&
+                    (*reinterpret_cast<const std::uint8_t*>(&main->resetGame) != 0 ||
+                     *reinterpret_cast<const std::uint8_t*>(&main->quitGame) != 0);
+                self.ReleaseRetiredWorldRefsLocked(engineResetting);
+            }
         }, this);
         if (!m_engineEventToken) return fail("Animation world-reset subscription failed");
         static FrameTickTask frameTickTask{ engine };
@@ -452,16 +464,25 @@ namespace SuitProtocol
         REX::DEBUG("[Command] lifecycle epoch {} on {} loading", epoch, loading ? "entering" : "leaving");
     }
 
-    void RuntimeService::ResetWorld(bool retiredWorld)
+    void RuntimeService::ReleaseRetiredWorldRefsLocked(bool discardPlayer)
     {
-        ResyncMenuStateMask();
-        Telemetry::PoseTelemetry::Get().OnWorldReset(retiredWorld ? "retired-world" : "world-reset");
-        Grip::ResetWorld();
         for (auto& [id, session] : m_companions) session->DiscardRetiredWorld();
         m_companions.clear();
         m_followingActors.clear();
         m_suppressedCompanions.clear();
         RefreshEquipmentActors();
+        if (discardPlayer) {
+            if (m_protocol) m_protocol->ResetForLoad();
+            if (m_runtime) m_runtime->DiscardRetiredWorld();
+        }
+    }
+
+    void RuntimeService::ResetWorld(bool retiredWorld)
+    {
+        ResyncMenuStateMask();
+        Telemetry::PoseTelemetry::Get().OnWorldReset(retiredWorld ? "retired-world" : "world-reset");
+        Grip::ResetWorld();
+        ReleaseRetiredWorldRefsLocked(false);
         m_followers.Reset();
         ResetFollowerWatch();
         {
@@ -1207,9 +1228,6 @@ namespace SuitProtocol
     RE::BSEventNotifyControl RuntimeService::ProcessEvent(const RE::TESLoadGameEvent&, RE::BSTEventSource<RE::TESLoadGameEvent>*)
     {
         SP_PROFILE_SCOPE("Event.LoadGame");
-        if (!Papyrus::BindHookInstalled() && !Papyrus::Register()) {
-            REX::ERROR("[Papyrus] could not re-register natives after load (GameVM unavailable)");
-        }
         Enqueue(ReconcileCommand{ ReconcileOrigin::Load });
         return RE::BSEventNotifyControl::kContinue;
     }
