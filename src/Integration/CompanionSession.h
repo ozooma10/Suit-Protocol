@@ -39,6 +39,7 @@ namespace SuitProtocol
         bool AwaitingRoster(double now, bool enabled, bool loading, FollowerState state)
         { return m_automatic && m_rosterRecovery.Awaiting(now, enabled, loading, state); }
         bool Automatic() const { return m_automatic; }
+        bool NeedsManualFollowRank() const noexcept { return m_manualFollow.NeedsRank(); }
         HelmetStateReport HelmetState() const
         {
             return ReportHelmetState(m_protocol.GetStatus(), !m_released && !m_unavailable &&

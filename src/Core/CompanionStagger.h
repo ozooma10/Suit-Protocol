@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <tuple>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -25,17 +26,18 @@ namespace SuitProtocol
     inline void SortFollowersByProximity(std::vector<FollowerProximity>& ranked)
     {
         // Closest follower reacts first; slight line-of-sight advantage (0.6 m) breaks near ties
-        // in favor of companions standing in front of the player.
-        const auto score = [](const FollowerProximity& f) noexcept {
-            const float d = std::isfinite(f.distanceM) ? std::max(0.0F, f.distanceM) : 1.0e6F;
-            return d - (f.inLineOfSight ? 0.6F : 0.0F);
+        // in favor of companions standing in front of the player. Quantizing to 0.1 mm yields a
+        // strict weak ordering (no epsilon intransitivity) while keeping float LOS ties exact.
+        const auto key = [](const FollowerProximity& f) noexcept {
+            const double d = std::isfinite(f.distanceM)
+                ? std::clamp(static_cast<double>(f.distanceM), 0.0, 1.0e6)
+                : 1.0e6;
+            const auto bucket = static_cast<std::int64_t>(
+                std::llround((d - (f.inLineOfSight ? 0.6 : 0.0)) * 10000.0));
+            return std::tuple{ bucket, !f.inLineOfSight, f.actorID };
         };
         std::ranges::sort(ranked, [&](const FollowerProximity& a, const FollowerProximity& b) {
-            const float sa = score(a);
-            const float sb = score(b);
-            if (std::abs(sa - sb) > 1e-4F) return sa < sb;
-            if (a.inLineOfSight != b.inLineOfSight) return a.inLineOfSight;
-            return a.actorID < b.actorID;
+            return key(a) < key(b);
         });
     }
 
@@ -162,6 +164,7 @@ namespace SuitProtocol
 
         void Reset() { m_request.reset(); m_startAfter.reset(); }
         bool Pending() const { return m_request.has_value(); }
+        bool NeedsRank() const noexcept { return m_request.has_value() && !m_request->instant && !m_startAfter.has_value(); }
 
     private:
         std::optional<Request> m_request;

@@ -8321,6 +8321,94 @@ namespace
             CHECK(protocol.GetStatus().pending->kind == RequestKind::Manual);
         }
     }
+
+    TEST(TestFollowerProximitySortStrictWeakOrderingAndManualRankNeed)
+    {
+        // Previously, an epsilon comparator (|sa - sb| > 1e-4) violated transitivity on chains of
+        // closely spaced followers (1.00000, 1.00008, 1.00016 with descending actorIDs).
+        std::vector<FollowerProximity> base{
+            { .actorID = 3, .distanceM = 1.00000F, .inLineOfSight = false },
+            { .actorID = 2, .distanceM = 1.00008F, .inLineOfSight = false },
+            { .actorID = 1, .distanceM = 1.00016F, .inLineOfSight = false },
+            { .actorID = 5, .distanceM = 2.3F,     .inLineOfSight = true },  // effective 1.7m, LOS wins tie
+            { .actorID = 4, .distanceM = 1.7F,     .inLineOfSight = false }, // effective 1.7m
+            { .actorID = 6, .distanceM = std::numeric_limits<float>::quiet_NaN(), .inLineOfSight = false }
+        };
+        std::vector<std::uint32_t> expectedOrder{ 3, 2, 1, 5, 4, 6 };
+
+        // Every permutation must sort to the exact same deterministic order.
+        std::vector<std::size_t> perm{ 0, 1, 2, 3, 4, 5 };
+        do {
+            std::vector<FollowerProximity> sample;
+            sample.reserve(base.size());
+            for (const auto idx : perm) sample.push_back(base[idx]);
+            SortFollowersByProximity(sample);
+            for (std::size_t i = 0; i < sample.size(); ++i) {
+                CHECK(sample[i].actorID == expectedOrder[i]);
+            }
+        } while (std::next_permutation(perm.begin(), perm.end()));
+
+        // ManualCompanionFollow::NeedsRank is true only while waiting to assign a stagger deadline.
+        ManualCompanionFollow follow;
+        CHECK(!follow.NeedsRank());
+        follow.Queue(Request{ .target = TargetState::Unsealed, .kind = RequestKind::Manual, .instant = true });
+        CHECK(!follow.NeedsRank());
+        follow.Queue(Request{ .target = TargetState::Unsealed, .kind = RequestKind::Manual, .instant = false });
+        CHECK(follow.NeedsRank());
+
+        Status player{};
+        player.desired = TargetState::Unsealed;
+        Status companion{};
+        companion.stable = companion.desired = TargetState::Sealed;
+        // First TakeReady schedules m_startAfter; subsequent frames no longer need proximity rank.
+        CHECK(!follow.TakeReady(10.0, player, companion, 1, 0x5986).has_value());
+        CHECK(!follow.NeedsRank());
+    }
+
+    TEST(TestLoadDoorTimingEdgeCases)
+    {
+        // 1. Expired closed-door confirmation window must reset even if openState=2 arrives at/after
+        //    kConfirmWindowSeconds, and a fresh TryArm after expiry must re-arm with fresh state.
+        {
+            LoadDoorSeal seal;
+            CHECK(seal.TryArm(0x10, 0x200, { 0x1 }, 3, false, 5.0));
+            seal.Observe(0x10, true, true, 2, false, 5.0 + LoadDoorSeal::kConfirmWindowSeconds);
+            CHECK(!seal.PendingOrActive());
+
+            CHECK(seal.TryArm(0x10, 0x200, { 0x1 }, 3, false, 10.0));
+            // Without an intervening Observe, a fresh activation past kConfirmWindowSeconds re-arms cleanly.
+            CHECK(seal.TryArm(0x10, 0x200, { 0x2 }, 2, false, 10.0 + LoadDoorSeal::kConfirmWindowSeconds + 0.1));
+            CHECK(seal.Confirming());
+            CHECK(seal.Companions().size() == 1 && seal.Companions()[0] == 0x2);
+        }
+
+        // 2. Door closing/closed (openState 3 or 4) during Sealing releases immediately instead of
+        //    holding sealing for kPostOpenGraceSeconds.
+        for (const std::int32_t cancelledState : { 3, 4 }) {
+            LoadDoorSeal seal;
+            CHECK(seal.TryArm(0x10, 0x201, {}, 2, false, 20.0));
+            seal.Observe(0x10, true, true, 2, false, 20.0 + LoadDoorSeal::kMinOpenDelaySeconds);
+            CHECK(seal.Active(20.0 + LoadDoorSeal::kMinOpenDelaySeconds));
+            seal.Observe(0x10, true, true, cancelledState, false, 21.0);
+            CHECK(!seal.PendingOrActive() && !seal.Active(21.0));
+        }
+
+        // 3. Pausing menu time shifted via ShiftClock prevents a fast load door (0.53 s) from
+        //    falsely crossing kMinOpenDelaySeconds (0.75 s) on unpause.
+        {
+            LoadDoorSeal seal;
+            CHECK(seal.TryArm(0x10, 0x202, {}, 2, false, 30.0));
+            seal.Observe(0x10, true, true, 2, false, 30.10);
+            CHECK(seal.Confirming() && !seal.Active(30.10));
+
+            // Simulate a 2.0 s pause menu while the door animation is frozen.
+            seal.ShiftClock(2.0);
+            seal.Observe(0x10, true, true, 2, false, 32.10); // Unpaused elapsed = 0.10 s
+            CHECK(seal.Confirming() && !seal.Active(32.10));
+            seal.Observe(0x10, true, true, 1, false, 32.53); // Fast door finishes at 0.53 s unpaused
+            CHECK(!seal.PendingOrActive() && !seal.Active(32.53));
+        }
+    }
 }
 
 int main()

@@ -312,6 +312,7 @@ namespace SuitProtocol
 
         const bool pauseSkipped = !loading && !m_needsReconcile && ui.pauseFrozen;
         if (pauseSkipped) {
+            if (!m_pauseFrozenSince) m_pauseFrozenSince = nowSeconds;
             // Non-blocking pausing menus and Photo Mode freeze gameplay simulation.
             // Drain queued commands, freeze any active player/companion scenes, and
             // skip per-frame environment, policy, and companion polling until resume.
@@ -362,8 +363,16 @@ namespace SuitProtocol
                 Telemetry::PoseTelemetry::Get().UpdateAutoCapture(false, true, nowSeconds);
             }
         } else {
+            if (m_pauseFrozenSince) {
+                const double pausedSeconds = nowSeconds - *std::exchange(m_pauseFrozenSince, std::nullopt);
+                if (!loading && pausedSeconds > 0.0) {
+                    m_loadDoor.ShiftClock(pausedSeconds);
+                    m_airlock.ShiftClock(pausedSeconds);
+                }
+            }
             bool areaChanged = false;
             if (loading) {
+                m_pauseFrozenSince.reset();
                 m_frameManualCommand.reset();
                 PublishFavoriteHelmetState(false);
                 ResetPendingFavoriteEquip();
@@ -623,6 +632,7 @@ namespace SuitProtocol
         m_frameManualCommand.reset();
         m_airlock.Reset();
         m_loadDoor.Reset();
+        m_pauseFrozenSince.reset();
         m_autoPolicy.Reset();
         m_place.Reset();
         m_lastPlayerSuitShown = true;
@@ -1200,7 +1210,12 @@ namespace SuitProtocol
         if (m_companions.empty()) return;
 
         m_manualRanksScratch.clear();
-        if (!loading && m_companions.size() > 1 && m_settings.mode == BehaviorMode::Manual) {
+        const bool needManualRanks = !loading && m_companions.size() > 1 && m_settings.mode == BehaviorMode::Manual &&
+            ((m_frameManualCommand && !m_frameManualCommand->instant) ||
+                std::ranges::any_of(m_companions, [](const auto& entry) {
+                    return entry.second && entry.second->NeedsManualFollowRank();
+                }));
+        if (needManualRanks) {
             SampleCompanionProximity(m_proximityScratch);
             SortFollowersByProximity(m_proximityScratch);
             if (m_manualRanksScratch.capacity() < m_proximityScratch.size()) {

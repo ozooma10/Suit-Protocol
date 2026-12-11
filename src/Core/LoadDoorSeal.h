@@ -67,14 +67,11 @@ namespace SuitProtocol
             if (openState != 2 && openState != 3) return false;
             if (m_state == State::Confirming && m_cell == cell && now >= m_startedAt) {
                 // Never reset an already-opening door's delay timer (even on another
-                // door activation) or extend a closed door's confirmation window.
+                // door activation) or extend an active closed-door confirmation window.
                 if (m_openingSince >= 0.0 && now >= m_openingSince) return false;
-                if (m_door == door) {
-                    if (openState == 3 && now < m_startedAt + kConfirmWindowSeconds) return false;
-                    if (openState == 2) {
-                        m_openingSince = now;
-                        return false;
-                    }
+                if (m_door == door && now < m_startedAt + kConfirmWindowSeconds) {
+                    if (openState == 2) m_openingSince = now;
+                    return false;
                 }
             }
 
@@ -109,11 +106,15 @@ namespace SuitProtocol
                     return;
                 }
                 if (m_openingSince < 0.0) {
+                    if (now - m_startedAt >= kConfirmWindowSeconds) {
+                        Reset();
+                        return;
+                    }
                     if (openState == 2) {
                         m_openingSince = now;
                         return;
                     }
-                    if (openState != 3 || now - m_startedAt >= kConfirmWindowSeconds) {
+                    if (openState != 3) {
                         Reset();
                     }
                     return;
@@ -145,14 +146,28 @@ namespace SuitProtocol
                 m_openFinishedAt = -1.0;
                 return;
             }
-            // Door left Opening (or vanished) without fading yet: allow a short
-            // grace window for HandleOpenFinish -> FaderMenu, then release if
-            // the door did not trigger travel.
+            if (present && openState != 1) {
+                // Door closed/closing (3/4) or non-animated (0) without traveling: release immediately.
+                Reset();
+                return;
+            }
+            // Door finished opening (state 1) or vanished without fading yet: allow a short
+            // grace window for HandleOpenFinish -> FaderMenu, then release if travel didn't start.
             if (m_openFinishedAt < 0.0) {
                 m_openFinishedAt = now;
             } else if (now < m_openFinishedAt || now - m_openFinishedAt >= kPostOpenGraceSeconds) {
                 Reset();
             }
+        }
+
+        // Shifts active timestamps forward across pausing-menu intervals so frozen
+        // door animations do not accumulate wall-clock opening delay.
+        void ShiftClock(double deltaSeconds) noexcept
+        {
+            if (m_state == State::Inactive || !std::isfinite(deltaSeconds) || deltaSeconds <= 0.0) return;
+            m_startedAt += deltaSeconds;
+            if (m_openingSince >= 0.0) m_openingSince += deltaSeconds;
+            if (m_openFinishedAt >= 0.0) m_openFinishedAt += deltaSeconds;
         }
 
         bool PendingOrActive() const noexcept { return m_state != State::Inactive; }

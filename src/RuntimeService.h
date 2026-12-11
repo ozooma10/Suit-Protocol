@@ -203,6 +203,7 @@ namespace SuitProtocol
         bool m_needsReconcile{ true };
         bool m_excluded{}; // Helmet presentation exclusion as of the last reconciliation.
         bool m_wasLoading{};
+        std::optional<double> m_pauseFrozenSince;
         bool m_protocolDiagnosticsFollowup{};
         bool m_perfResetPending{};
         BusyReason m_loggedBusy{ BusyReason::None };
