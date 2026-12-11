@@ -71,13 +71,14 @@ namespace SuitProtocol
     {
     public:
         StarfieldRuntime(const LiveSettings& settings, HelmetVariation& variation, RE::Actor* actor = nullptr);
+        ~StarfieldRuntime() override;
 
         // A companion binding owns this exact actor until frame-drain teardown.
         // The player uses its normal singleton across world replacement.
         RE::Actor* GetActor() const;
-        std::uint32_t ActorFormID() const;
+        std::uint32_t ActorFormID() const noexcept { return m_actorFormID; }
         bool ReleasePresentation();
-        void BeginPresentationRelease() { m_releasingPresentation = true; }
+        void BeginPresentationRelease();
         bool CompanionPresentationAllowed() const { return m_suitShown; }
         bool SuitShown() const noexcept { return m_suitShown; }
         static CompanionSuitBindCheck CheckCompanionSuitForBind(RE::Actor& actor);
@@ -90,7 +91,9 @@ namespace SuitProtocol
             auto* actor = GetActor();
             return actor && actor->parentCell && actor->parentCell->IsAttached() && ResolveActorRoot();
         }
-        bool CanHideHelmet() const { return m_vanillaSealed && m_canHideHelmet; }
+        bool HasPresentationSample() const noexcept { return m_vanillaSealed.has_value(); }
+        bool AtmosphereSafe() const noexcept { return m_vanillaSealed.has_value() && m_atmosphereSafe; }
+        bool CanHideHelmet() const noexcept { return m_vanillaSealed.has_value() && m_canHideHelmet; }
 
         bool Initialize();
         void ApplySettings(const LiveSettings& live);
@@ -296,7 +299,7 @@ namespace SuitProtocol
         void StashTether();
         bool DetachTether();
         void ClearTetherBinding();
-        void DestroyTether();
+        bool DestroyTether();
         void DiscardTether();
         void BeginTetherUnstowPull();
         void HandleTetherUnclipCue();
@@ -309,6 +312,7 @@ namespace SuitProtocol
 
         LiveSettings m_settings;
         RE::NiPointer<RE::Actor> m_actor;
+        std::uint32_t m_actorFormID{ kPlayerFormID };
         OSF::API::IOSFSceneAPI* m_osf{};
         mutable const OSF::API::OSFEngineAPI* m_engine{};
 
@@ -317,6 +321,7 @@ namespace SuitProtocol
         std::uint32_t m_vanillaMask{};
         HelmetMaskOverride m_activeOverride{ HelmetMaskOverride::None };
         std::optional<bool> m_vanillaSealed; // Null when this frame's sample is unavailable.
+        bool m_atmosphereSafe{};
         bool m_canHideHelmet{};
         bool m_suitShown{ true }; // Vanilla/mod spacesuit body bit (0x01) from ComputeApparelVisibilityMask.
         bool m_releasingPresentation{};

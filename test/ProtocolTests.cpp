@@ -7469,21 +7469,21 @@ namespace
         //    suit shown, vanilla hides helmet, unsealing allowed.
         {
             const auto s = EvaluateApparelPresentation({ .vanillaMask = kUnsealed, .atmosphereSafe = true });
-            CHECK(s.suitShown && !s.vanillaSealed && s.canHideHelmet);
+            CHECK(s.suitShown && !s.vanillaSealed && s.atmosphereSafe && s.canHideHelmet);
         }
 
         // 2. Breathable ship/interior with vanilla "Hide Helmet" OFF (or Better Auto-Hide keeping helmet visible):
         //    suit shown, vanilla shows helmet, pure atmosphere safety STILL permits manual & automatic unsealing.
         {
             const auto s = EvaluateApparelPresentation({ .vanillaMask = kSealed, .atmosphereSafe = true });
-            CHECK(s.suitShown && s.vanillaSealed && s.canHideHelmet);
+            CHECK(s.suitShown && s.vanillaSealed && s.atmosphereSafe && s.canHideHelmet);
         }
 
         // 3. Vacuum or hazardous environment:
         //    suit shown, vanilla shows helmet, atmosphere unsafe -> blocks unsealing ("EXTERNAL ENVIRONMENT UNSAFE").
         {
             const auto s = EvaluateApparelPresentation({ .vanillaMask = kSealed, .atmosphereSafe = false });
-            CHECK(s.suitShown && s.vanillaSealed && !s.canHideHelmet);
+            CHECK(s.suitShown && s.vanillaSealed && !s.atmosphereSafe && !s.canHideHelmet);
         }
 
         // 4. Settlement / Hide Spacesuit in Breathable Areas / Linked Companion Spacesuit hiding suit:
@@ -7491,14 +7491,14 @@ namespace
         //    atmosphereSafe == true keeps exposure tracking aware the area is breathable.
         {
             const auto s = EvaluateApparelPresentation({ .vanillaMask = kCivilian, .atmosphereSafe = true });
-            CHECK(!s.suitShown && !s.vanillaSealed && s.canHideHelmet);
+            CHECK(!s.suitShown && !s.vanillaSealed && s.atmosphereSafe && s.canHideHelmet);
         }
 
         // 5. Mod or quest explicitly hides the helmet while showing the spacesuit (e.g. B120D=1 or custom 000B1209):
-        //    respected as hide-permitted regardless of atmosphereSafe.
+        //    respected as hide-permitted while keeping atmospheric safety independently false.
         {
             const auto s = EvaluateApparelPresentation({ .vanillaMask = kUnsealed, .atmosphereSafe = false });
-            CHECK(s.suitShown && !s.vanillaSealed && s.canHideHelmet);
+            CHECK(s.suitShown && !s.vanillaSealed && !s.atmosphereSafe && s.canHideHelmet);
         }
     }
 

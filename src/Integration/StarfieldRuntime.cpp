@@ -460,22 +460,34 @@ namespace SuitProtocol
     }
 
     StarfieldRuntime::StarfieldRuntime(const LiveSettings& settings, HelmetVariation& variation, RE::Actor* actor) :
-        m_settings(settings), m_actor(actor), m_variation(variation)
+        m_settings(settings), m_actor(actor), m_actorFormID(actor ? actor->formID : kPlayerFormID), m_variation(variation)
     {}
+
+    StarfieldRuntime::~StarfieldRuntime()
+    {
+        ApparelVisibilityHook::ClearOverride(m_actorFormID);
+    }
 
     RE::Actor* StarfieldRuntime::GetActor() const
     {
         return m_actor ? m_actor.get() : RE::PlayerCharacter::GetSingleton();
     }
 
-    std::uint32_t StarfieldRuntime::ActorFormID() const
+    void StarfieldRuntime::BeginPresentationRelease()
     {
-        return m_actor ? m_actor->formID : kPlayerFormID;
+        m_releasingPresentation = true;
+        if (m_activeOverride != HelmetMaskOverride::None ||
+            ApparelVisibilityHook::CurrentOverride(m_actorFormID) != HelmetMaskOverride::None) {
+            ApparelVisibilityHook::ClearOverride(m_actorFormID);
+            m_activeOverride = HelmetMaskOverride::None;
+            m_apparelRefreshPending = true;
+        }
     }
 
     bool StarfieldRuntime::ReleasePresentation()
     {
         if (EngineMutationBlocked()) return false;
+        BeginPresentationRelease();
         RefreshHelmetPresentation();
         if (!m_vanillaSealed) return false;
         SetVisualSealed(*m_vanillaSealed);
@@ -488,17 +500,22 @@ namespace SuitProtocol
         StopActorAudioChannel(false);
         SetStowedHelmetVisible(false);
         DestroyProxy();
-        if (m_proxy || m_apparelRefreshPending || m_activeOverride != HelmetMaskOverride::None) return false;
-        Grip::Clear(ActorFormID());
+        if (m_proxy || m_tether || m_apparelRefreshPending ||
+            m_activeOverride != HelmetMaskOverride::None ||
+            ApparelVisibilityHook::CurrentOverride(m_actorFormID) != HelmetMaskOverride::None) {
+            return false;
+        }
+        Grip::Clear(m_actorFormID);
         return true;
     }
 
     void StarfieldRuntime::ResetPresentationForLoad()
     {
-        ApparelVisibilityHook::ClearOverride(ActorFormID());
+        ApparelVisibilityHook::ClearOverride(m_actorFormID);
         m_activeOverride = HelmetMaskOverride::None;
         m_vanillaMask = 0U;
         m_vanillaSealed.reset();
+        m_atmosphereSafe = false;
         m_canHideHelmet = false;
         m_suitShown = true;
         m_releasingPresentation = false;
@@ -511,15 +528,15 @@ namespace SuitProtocol
     void StarfieldRuntime::DiscardRetiredWorld(DetachedActorVisuals* outVisuals)
     {
         if (outVisuals && m_proxyActorRoot && (m_proxy || m_tether)) {
-            outVisuals->actorFormID = ActorFormID();
+            outVisuals->actorFormID = m_actorFormID;
             outVisuals->expectedRootAddr = reinterpret_cast<std::uintptr_t>(m_proxyActorRoot.get());
             outVisuals->proxy = std::move(m_proxy);
             outVisuals->tether = std::move(m_tether);
         }
         // No traversal, detach or AV restoration in a replaced world.
-        ApparelVisibilityHook::ClearOverride(ActorFormID());
+        ApparelVisibilityHook::ClearOverride(m_actorFormID);
         if (!m_actor) HelmetVisorHUD::ResetCachedState();
-        Grip::Clear(ActorFormID());
+        Grip::Clear(m_actorFormID);
         m_frameRoot.reset();
         ResetFirstPersonForLoad(true);
         ResetHelmetSceneAppearance();
@@ -529,6 +546,7 @@ namespace SuitProtocol
         m_activeOverride = HelmetMaskOverride::None;
         m_vanillaMask = 0U;
         m_vanillaSealed.reset();
+        m_atmosphereSafe = false;
         m_canHideHelmet = false;
         m_suitShown = true;
         m_releasingPresentation = false;
@@ -879,8 +897,7 @@ namespace SuitProtocol
     {
         auto* osf = SceneAPI();
         auto* actor = GetActor();
-        const auto* helmet = ResolveStandaloneHelmet();
-        if (!osf || !actor || !helmet || !ResolveProfile(helmet->formID).SupportsProxy()) return 0;
+        if (!osf || !actor || !EquippedHelmetCarriable()) return 0;
 
         const float effectiveSpeed = (std::isfinite(speed) && speed > 0.0F) ? speed : 1.0F;
         OSF::API::OSFStartOptions options;
@@ -1175,8 +1192,8 @@ namespace SuitProtocol
     std::int32_t StarfieldRuntime::StartHelmetHold()
     {
         auto* helmet = ResolveStandaloneHelmet();
-        if (!helmet) {
-            REX::INFO("[Runtime] helmet hold unavailable: no equipped helmet");
+        if (!helmet || !EquippedHelmetCarriable()) {
+            REX::INFO("[Runtime] helmet hold unavailable: no carriable standalone helmet");
             return 0;
         }
         const auto* fit = ResolveEquippedModelFit();
@@ -1315,8 +1332,7 @@ namespace SuitProtocol
         SP_PROFILE_SCOPE("Scene.Redirect");
         auto* actor = GetActor();
         const auto* engine = EngineAPI();
-        auto* helmet = ResolveStandaloneHelmet();
-        if (!handle || !actor || !helmet || !m_osf || !engine ||
+        if (!handle || !actor || !EquippedHelmetCarriable() || !m_osf || !engine ||
             !engine->ReplaceNode || !engine->ReadScenePlayback ||
             m_pendingNodeTransition ||
             !m_sceneOwnership.Owns(handle) || m_osf->GetSceneForActor(actor) != handle) {
@@ -1401,8 +1417,7 @@ namespace SuitProtocol
         if (m_actor) return false;
         auto* actor = GetActor();
         const auto* engine = EngineAPI();
-        auto* helmet = ResolveStandaloneHelmet();
-        if (!handle || !actor || !helmet || !m_osf || !engine ||
+        if (!handle || !actor || !EquippedHelmetCarriable() || !m_osf || !engine ||
             !engine->ReplaceNode || !engine->ReadScenePlayback ||
             m_pendingNodeTransition ||
             !m_sceneOwnership.Owns(handle) || m_osf->GetSceneForActor(actor) != handle) {
@@ -1624,7 +1639,7 @@ namespace SuitProtocol
 
     bool StarfieldRuntime::InSafeAirlockInterior() const
     {
-        return CanHideHelmet() && HasAirlockInteriorKeyword();
+        return AtmosphereSafe() && HasAirlockInteriorKeyword();
     }
 
     namespace
@@ -2004,30 +2019,27 @@ namespace SuitProtocol
                 m_vanillaSealed.reset();
                 return false;
             }
-            const bool suitShown = (vanillaMask & kSpacesuitBody) != 0U;
-            const bool vanillaHelmetShown = (vanillaMask & kSpacesuitHelmet) != 0U;
-            bool atmosphereSafe = true;
-            if (!(suitShown && !vanillaHelmetShown)) {
-                const auto* notBreathable = LookupForm<RE::BGSConditionForm>(kNotBreathableConditionFormID);
-                const auto* hazardous = LookupForm<RE::BGSConditionForm>(kHazardousConditionFormID);
-                if (!notBreathable || !hazardous) {
-                    m_vanillaSealed.reset();
-                    return false;
-                }
-                atmosphereSafe = !EvaluateConditionForm(notBreathable, actor) &&
-                    !EvaluateConditionForm(hazardous, actor);
+            const auto* notBreathable = LookupForm<RE::BGSConditionForm>(kNotBreathableConditionFormID);
+            const auto* hazardous = LookupForm<RE::BGSConditionForm>(kHazardousConditionFormID);
+            if (!notBreathable || !hazardous) {
+                m_vanillaSealed.reset();
+                return false;
             }
+            const bool atmosphereSafe = !EvaluateConditionForm(notBreathable, actor) &&
+                !EvaluateConditionForm(hazardous, actor);
             const auto sample = EvaluateApparelPresentation({ vanillaMask, atmosphereSafe });
             m_vanillaMask = sample.vanillaMask;
             m_suitShown = sample.suitShown;
             m_vanillaSealed = sample.vanillaSealed;
+            m_atmosphereSafe = sample.atmosphereSafe;
             m_canHideHelmet = sample.canHideHelmet;
             m_policyCadence.Sampled(now);
         }
 
-        if (!HasEquippedHelmet() || HelmetPresentationExcluded()) {
-            if (m_activeOverride != HelmetMaskOverride::None) {
-                ApparelVisibilityHook::ClearOverride(ActorFormID());
+        if (!HasEquippedHelmet() || HelmetPresentationExcluded() || m_releasingPresentation) {
+            if (m_activeOverride != HelmetMaskOverride::None ||
+                ApparelVisibilityHook::CurrentOverride(m_actorFormID) != HelmetMaskOverride::None) {
+                ApparelVisibilityHook::ClearOverride(m_actorFormID);
                 m_activeOverride = HelmetMaskOverride::None;
                 m_apparelRefreshPending = true;
                 if (ApparelVisibilityHook::RefreshActorApparel(*actor)) {
@@ -2097,7 +2109,7 @@ namespace SuitProtocol
         const bool stateChanged = sealed != m_lastVisualSealed;
 
         bool liveMaskMismatch = false;
-        if (!releasing) {
+        if (!excluded || m_releasingPresentation) {
             if (auto* process = actor->currentProcess; process && process->middleHigh) {
                 const auto liveMask = process->middleHigh->apparelVisibilityMask;
                 if ((liveMask & kSpacesuitBody) != 0U) {

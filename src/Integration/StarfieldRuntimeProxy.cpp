@@ -452,13 +452,14 @@ namespace SuitProtocol
         m_tetherSkinBoneLookedUp.fill(false);
     }
 
-    void StarfieldRuntime::DestroyTether()
+    bool StarfieldRuntime::DestroyTether()
     {
         if (m_tether && !DetachTether()) {
             REX::ERROR("[Proxy] retaining belt carabiner because detach failed");
-            return;
+            return false;
         }
         DiscardTether();
+        return true;
     }
 
     void StarfieldRuntime::DiscardTether()
@@ -532,7 +533,8 @@ namespace SuitProtocol
     bool StarfieldRuntime::EnsureProxy(bool loading)
     {
         SP_PROFILE_SCOPE("Proxy.EnsureProxy");
-        if (!m_settings.ShowStowedHelmet()) return false;
+        if (!m_settings.ShowStowedHelmet() || m_releasingPresentation) return false;
+        if (!EquippedHelmetCarriable()) return false;
         auto* helmet = ResolveStandaloneHelmet();
         if (!helmet) return false;
         if (m_proxy && m_proxyHelmetForm == helmet->formID && m_proxyHelmetInstance.get() == m_equippedHelmetInstance.get()) return true;
@@ -640,8 +642,9 @@ namespace SuitProtocol
 
     bool StarfieldRuntime::DetachProxyForRebind()
     {
-        if (m_tether) {
-            (void)DetachTether();
+        if (m_tether && !DetachTether()) {
+            REX::ERROR("[Proxy] retaining belt carabiner binding because rebind detach failed");
+            return false;
         }
         // Always release cached LBS skin/thigh bone pointers even when the visual
         // carabiner failed to load, so a regenerated skeleton never mixes old bones.
@@ -767,13 +770,24 @@ namespace SuitProtocol
     {
         CancelStowHandoff();
         CancelPickupBlend();
-        DestroyTether();
+        const bool tetherDestroyed = DestroyTether();
         if (m_proxy) {
             if (!DetachProxy()) {
                 REX::ERROR("[Proxy] retaining ownership because detach failed");
                 return;
             }
             REX::DEBUG("[Proxy] destroying owned helmet proxy {:08X}", m_proxyHelmetForm);
+        }
+        if (!tetherDestroyed) {
+            // Release only the detached helmet proxy; keep m_tether and m_proxyActorRoot
+            // alive so subsequent cleanup or world teardown still owns the attached carabiner.
+            m_proxy.reset();
+            m_proxyHelmetInstance.reset();
+            m_proxyTarget.reset();
+            m_proxyTargetName.clear();
+            m_proxyLocation = ProxyLocation::Detached;
+            m_proxyHelmetForm = 0;
+            return;
         }
         DiscardProxy();
     }
@@ -802,7 +816,7 @@ namespace SuitProtocol
 
     void StarfieldRuntime::SetStowedHelmetVisible(bool visible)
     {
-        if (visible && HelmetPresentationExcluded()) visible = false;
+        if (visible && (HelmetPresentationExcluded() || m_releasingPresentation)) visible = false;
         const bool alreadyResolved = visible ? m_proxy && m_proxyLocation == ProxyLocation::Stow :
             !m_proxy || m_proxyLocation != ProxyLocation::Stow;
         if (m_stowedHelmetDesired == visible && alreadyResolved) return;
@@ -825,6 +839,7 @@ namespace SuitProtocol
 
     void StarfieldRuntime::BeginStowedHelmetHandoff()
     {
+        if (HelmetPresentationExcluded() || m_releasingPresentation) return;
         m_stowedHelmetDesired = true;
         m_stowedRetryFrames = 0;
         m_stowHandoffPhase = StowHandoffPhase::Pending;
@@ -1067,16 +1082,16 @@ namespace SuitProtocol
             // Clone independently of actor 3D so loading can pay this cost as soon
             // as inventory is ready. Target lookup and topology attachment remain
             // staged on later game-thread ticks when a live root exists.
-            if (!m_settings.ShowStowedHelmet()) {
-                if (m_tether) DestroyTether();
-                return;
+            if (m_tether && (!m_settings.ShowStowedHelmet() || !m_settings.UseBeltClip() || !EquippedHelmetCarriable())) {
+                (void)DestroyTether();
             }
+            if (!m_settings.ShowStowedHelmet()) return;
             const auto* standalone = ResolveStandaloneHelmet();
             const auto helmetForm = standalone ? standalone->formID : 0U;
             if (helmetForm != m_stowedRetryHelmetForm) {
                 ResetStowRetry(helmetForm);
             }
-            if (!helmetForm || !ResolveProfile(helmetForm).SupportsProxy()) return;
+            if (!helmetForm || !EquippedHelmetCarriable()) return;
             if (m_stowedRetryFrames > 0) {
                 --m_stowedRetryFrames;
                 return;
@@ -1482,9 +1497,9 @@ namespace SuitProtocol
 
     void StarfieldRuntime::LogHelmetDiagnostics() const
     {
-        REX::INFO("[Presentation {:08X}] visual={} vanillaMask={:#x} override={} suitShown={} vanillaSealed={} canHide={} airlockInterior={} excluded={} integrated={}",
+        REX::INFO("[Presentation {:08X}] visual={} vanillaMask={:#x} override={} suitShown={} vanillaSealed={} canHide={} atmosphereSafe={} airlockInterior={} excluded={} integrated={}",
             ActorFormID(), SealedName(VisualSealed()), m_vanillaMask, HelmetMaskOverrideName(m_activeOverride),
-            m_suitShown, m_vanillaSealed.value_or(true), CanHideHelmet(), HasAirlockInteriorKeyword(),
+            m_suitShown, m_vanillaSealed.value_or(true), CanHideHelmet(), AtmosphereSafe(), HasAirlockInteriorKeyword(),
             HelmetPresentationExcluded(), EquippedIntegratedSuit());
         REX::INFO("[Hair] diagnostic: fade alpha={:.2f} scalp targets={}", m_hairVisibility.Alpha(), m_hairVisibility.TargetCount());
         std::size_t equippedArmorCount{};

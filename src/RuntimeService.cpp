@@ -404,9 +404,9 @@ namespace SuitProtocol
                 m_airlock.Observe(m_place.Current().cell, m_settings.mode == BehaviorMode::Automatic, nowSeconds);
                 if (m_airlock.PollDue(nowSeconds)) PollAirlock(nowSeconds);
                 PollLoadDoor(step.place.valid ? m_place.Current().cell : 0U, ui.fading, nowSeconds);
-                if (m_runtime->VanillaSealed()) {
+                if (m_runtime->HasPresentationSample()) {
                     SP_PROFILE_CALL("Tick.ExposureAudio",
-                        m_runtime->ObserveExposure(nowSeconds, m_runtime->CanHideHelmet(),
+                        m_runtime->ObserveExposure(nowSeconds, m_runtime->AtmosphereSafe(),
                             m_airlock.Active(nowSeconds) || m_loadDoor.Active(nowSeconds)));
                 }
             }
@@ -829,6 +829,17 @@ namespace SuitProtocol
         case Action::HelmetHold:
             REX::INFO("[Command] ToggleHelmetHold");
             if (!m_protocol->GetStatus().helmetHoldSceneHandle) {
+                if (!m_runtime->HasEquippedHelmet()) {
+                    REX::INFO("[Command] helmet hold rejected: no equipped helmet");
+                    m_runtime->Notify("EQUIP A HELMET FIRST");
+                    break;
+                }
+                if (!m_runtime->EquippedHelmetCarriable()) {
+                    REX::INFO("[Command] helmet hold rejected: helmet {:08X} is not carriable",
+                        m_runtime->EquippedHelmetForm());
+                    m_runtime->Notify("HELMET HOLD UNAVAILABLE");
+                    break;
+                }
                 if (const auto blocker = m_runtime->TransitionBlocker(0)) {
                     REX::INFO("[Command] helmet hold rejected: {}", EnumName(*blocker, kInterruptReasonNames));
                     m_runtime->Notify("HANDS BUSY");
@@ -880,7 +891,7 @@ namespace SuitProtocol
         const bool wasActive = m_airlock.Active(nowSeconds);
         const bool hadProgress = m_airlock.Progress();
         m_airlock.Update(sample.value_or(AirlockSnapshot{}), m_runtime->InSafeAirlockInterior(),
-            m_runtime->CanHideHelmet(), nowSeconds);
+            m_runtime->AtmosphereSafe(), nowSeconds);
         if (wasActive != m_airlock.Active(nowSeconds) || hadProgress != m_airlock.Progress()) {
             REX::DEBUG("[Airlock] active={} progress={} chamber={:08X} outer={:08X}",
                 m_airlock.Active(nowSeconds), m_airlock.Progress(), m_airlock.Volume(), m_airlock.OutsideDoor());
@@ -914,7 +925,7 @@ namespace SuitProtocol
     void RuntimeService::HandleActivation(const ActivationCommand& command, bool fading, double nowSeconds)
     {
         SP_PROFILE_SCOPE("Airlock.Activation");
-        if (m_settings.mode != BehaviorMode::Automatic || m_airlock.Active(nowSeconds) || !m_runtime->CanHideHelmet()) return;
+        if (m_settings.mode != BehaviorMode::Automatic || m_airlock.Active(nowSeconds) || !m_runtime->AtmosphereSafe()) return;
         auto* reference = RE::TESForm::LookupByID<RE::TESObjectREFR>(command.formID);
         auto* player = RE::PlayerCharacter::GetSingleton();
         const auto base = reference ? reference->GetBaseObject() : nullptr;
@@ -1206,7 +1217,7 @@ namespace SuitProtocol
             return 0;
         };
         const bool playerExposedExterior = !loading && m_place.Current().valid && m_place.Current().exterior &&
-            m_runtime->VanillaSealed() && !m_runtime->CanHideHelmet() && !m_runtime->HasAirlockInteriorKeyword();
+            m_runtime->HasPresentationSample() && !m_runtime->AtmosphereSafe() && !m_runtime->HasAirlockInteriorKeyword();
         for (auto it = m_companions.begin(); it != m_companions.end();) {
             const auto& [id, session] = *it;
             const auto state = m_followers.StateFor(id, nowSeconds);

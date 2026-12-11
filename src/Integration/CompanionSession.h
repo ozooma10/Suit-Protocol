@@ -28,7 +28,11 @@ namespace SuitProtocol
         void EquipmentChanged();
         bool OnSceneEvent(const OSF::API::OSFSceneEvent& event);
         void ApplySettings(const LiveSettings& settings);
-        void RequestRelease(CompanionReleaseReason reason) { m_cleanup.Request(reason); }
+        void RequestRelease(CompanionReleaseReason reason)
+        {
+            m_cleanup.Request(reason);
+            m_runtime.BeginPresentationRelease();
+        }
         bool ReleaseComplete() const { return m_released; }
         std::uint32_t SuppressedActorAfterRelease() const
         { return m_released ? m_cleanup.SuppressedActor(ActorFormID(), m_automatic) : 0; }
