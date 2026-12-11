@@ -9,52 +9,13 @@
 
 #include <array>
 #include <atomic>
-#include <cstddef>
 #include <cstdint>
-#include <cstring>
 
 namespace SuitProtocol::HelmetVisorHUD
 {
     namespace
     {
         constexpr char kCallbackName[] = "OnSuitProtocolHelmetState";
-
-        // Mirrors RE::Scaleform::GFx::Value's verified 0x30-byte layout so we can
-        // invoke Starfield 1.16.244's exact ObjectInterface Address Library IDs
-        // without relying on commonlibsf-pinned's off-by-1 ObjectInterface table.
-        struct RawGFxValue
-        {
-            void* prev;
-            void* next;
-            void* objectInterface;
-            std::int32_t type;
-            std::uint32_t pad1C;
-            void* valueData;
-            std::size_t dataAux;
-        };
-        static_assert(sizeof(RawGFxValue) == sizeof(RE::Scaleform::GFx::Value));
-        static_assert(offsetof(RawGFxValue, objectInterface) == 0x10);
-        static_assert(offsetof(RawGFxValue, type) == 0x18);
-        static_assert(offsetof(RawGFxValue, valueData) == 0x20);
-
-        // Verified 1.16.244 against Starfield.exe callers:
-        // - 0x14038CB2F calls 0x143352560 (ID 169748): ObjectInterface::HasMember(iface, data, name, isDisplayObj)
-        // - 0x14138FB61 calls 0x1433530B0 (ID 169751): ObjectInterface::Invoke(iface, data, result, name, args, count, isDisplayObj)
-        bool GFxHasMember(void* objectInterface, void* data, const char* name, bool isDisplayObject) noexcept
-        {
-            using Fn = bool (*)(void*, void*, const char*, bool);
-            static const REL::Relocation<Fn> fn{ REL::ID(169748) };
-            return fn(objectInterface, data, name, isDisplayObject);
-        }
-
-        bool GFxInvoke(void* objectInterface, void* data, RE::Scaleform::GFx::Value* result, const char* name,
-            const RE::Scaleform::GFx::Value* args, std::size_t numArgs, bool isDisplayObject) noexcept
-        {
-            using Fn = bool (*)(void*, void*, RE::Scaleform::GFx::Value*, const char*,
-                const RE::Scaleform::GFx::Value*, std::size_t, bool);
-            static const REL::Relocation<Fn> fn{ REL::ID(169751) };
-            return fn(objectInterface, data, result, name, args, numArgs, isDisplayObject);
-        }
 
         struct MenuSlot
         {
@@ -131,24 +92,18 @@ namespace SuitProtocol::HelmetVisorHUD
 
             const auto* entry = ui->GetMenuEntry(menuName);
             auto* menu = entry ? entry->menu.get() : nullptr;
-            if (!menu || !menu->uiMovie.get() || !menu->menuObj.IsObject()) {
+            if (!menu || !menu->uiMovie.get() || !menu->uiMovie->asMovieRoot.get() || !menu->menuObj.IsObject()) {
                 // Menu is still loading its Scaleform movie; retry on the next tick.
                 continue;
             }
 
-            RawGFxValue raw{};
-            std::memcpy(&raw, &menu->menuObj, sizeof(raw));
-            if (!raw.objectInterface || !raw.valueData) {
-                continue;
-            }
-            const bool isDisplayObject = menu->menuObj.IsDisplayObject();
             const auto menuAddr = reinterpret_cast<std::uintptr_t>(menu);
 
             SP_PROFILE_SCOPE("UI.VisorHUDSync");
 
             if (state.NeedsProbe(menuAddr, gen, now, force)) {
                 const bool wasExhausted = state.ProbeExhausted();
-                const bool hasCallback = GFxHasMember(raw.objectInterface, raw.valueData, kCallbackName, isDisplayObject);
+                const bool hasCallback = menu->menuObj.HasMember(kCallbackName);
                 state.RecordProbe(menuAddr, gen, hasCallback, now);
                 if (hasCallback) {
                     REX::INFO("[VisorHUD] connected to '{}' callback '{}'", slot.name, kCallbackName);
@@ -168,8 +123,7 @@ namespace SuitProtocol::HelmetVisorHUD
             };
             const bool changed = !state.hasDelivered || state.lastEquipped != equipped || state.lastSealed != sealed;
             const std::uint8_t prevFailures = state.invokeFailures;
-            const bool invoked = GFxInvoke(raw.objectInterface, raw.valueData, nullptr, kCallbackName,
-                args.data(), args.size(), isDisplayObject);
+            const bool invoked = menu->menuObj.Invoke(kCallbackName, nullptr, args.data(), args.size());
             state.RecordInvoke(invoked, equipped, sealed, now);
             if (invoked) {
                 if (changed) {
