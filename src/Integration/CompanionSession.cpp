@@ -25,7 +25,8 @@ namespace SuitProtocol
     void CompanionSession::Tick(double nowSeconds, const FrameUIState& ui, bool loading, bool animationAvailable,
         const CompanionStagger& stagger, std::size_t proximityRank, bool airlockSealing, bool loadDoorSealing,
         FollowerState follower, const Status& player, std::optional<Request> manualCommand,
-        const PlayerSuitContext& playerSuit, bool playerExposedExterior, std::optional<TargetState> playerOverride)
+        const PlayerSuitContext& playerSuit, bool playerExposedExterior, std::optional<TargetState> playerOverride,
+        const PresentationActorValues* actorValues)
     {
         if (m_released) return;
         SP_PROFILE_SCOPE("Companion.SessionTick");
@@ -64,7 +65,7 @@ namespace SuitProtocol
             m_staleAirlock.NeedsFreshConditions(readAirlockInterior());
         m_runtime.RefreshHelmetPresentation(nowSeconds, m_needsReconcile || areaChanged || cellChanged ||
             HelmetPolicyCadence::NeedsFreshPolicy(currentStatus) || m_cleanup.Requested() || manualCommand ||
-            staleClearFinished, &currentStatus, &playerSuit, &place);
+            staleClearFinished, &currentStatus, &playerSuit, &place, actorValues);
         if (!m_runtime.VanillaSealed()) return;
 
         auto* actor = frame.Actor();

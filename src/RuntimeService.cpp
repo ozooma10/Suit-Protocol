@@ -307,6 +307,8 @@ namespace SuitProtocol
         }
 
         bool areaChanged = false;
+        PresentationActorValues frameActorValues{};
+        const PresentationActorValues* frameActorValuesPtr = nullptr;
         if (loading) {
             PublishFavoriteHelmetState(false);
             ResetPendingFavoriteEquip();
@@ -324,11 +326,13 @@ namespace SuitProtocol
                 m_place.Observe(m_runtime->ReadPlace(&m_place.Current()), ui.fading, m_needsReconcile));
             areaChanged = step.areaChanged;
 
+            frameActorValues = StarfieldRuntime::ResolvePresentationActorValues();
+            frameActorValuesPtr = &frameActorValues;
             const auto protocolStatus = m_protocol->GetStatus();
             const bool forceConditions = m_needsReconcile || areaChanged || step.cellChanged ||
                 HelmetPolicyCadence::NeedsFreshPolicy(protocolStatus);
             SP_PROFILE_CALL("Tick.HelmetPresentation",
-                m_runtime->RefreshHelmetPresentation(nowSeconds, forceConditions, &protocolStatus));
+                m_runtime->RefreshHelmetPresentation(nowSeconds, forceConditions, &protocolStatus, nullptr, nullptr, frameActorValuesPtr));
             if (m_needsReconcile) {
                 ExecuteReconciliation(ReconcileOrigin::Load);
                 m_needsReconcile = false;
@@ -481,7 +485,7 @@ namespace SuitProtocol
                     m_companionStagger.Observe(nowSeconds, frame.Cell(), status, automatic, {});
                 }
             }
-            TickCompanion(nowSeconds, ui, loading, animationAvailable, status);
+            TickCompanion(nowSeconds, ui, loading, animationAvailable, status, frameActorValuesPtr);
         }
         // A load screen keeps the last report; a new world starts empty.
         if (!loading) {
@@ -912,7 +916,7 @@ namespace SuitProtocol
     }
 
     void RuntimeService::BindCompanion(std::uint32_t actorID, bool restoring, bool automatic,
-        const PlayerSuitContext* playerSuit)
+        const PlayerSuitContext* playerSuit, const PresentationActorValues* actorValues)
     {
         SP_PROFILE_SCOPE("Companion.Bind");
         if (m_companions.contains(actorID)) return;
@@ -938,7 +942,8 @@ namespace SuitProtocol
             // automatic follower so Suit Protocol never promotes A73F8 in areas where
             // spacesuits should stay hidden. Leave the follower unsuppressed so they
             // enroll automatically once entering an area where suits are shown.
-            if (automatic && (!playerSuit || !playerSuit->valid || !StarfieldRuntime::IsCompanionSuitAllowed(*actor, *playerSuit))) {
+            if (automatic && (!playerSuit || !playerSuit->valid ||
+                !StarfieldRuntime::IsCompanionSuitAllowed(*actor, *playerSuit, actorValues))) {
                 return;
             }
         }
@@ -1082,7 +1087,8 @@ namespace SuitProtocol
         }
     }
 
-    void RuntimeService::TickCompanion(double nowSeconds, const FrameUIState& ui, bool loading, bool animationAvailable, const Status& player)
+    void RuntimeService::TickCompanion(double nowSeconds, const FrameUIState& ui, bool loading, bool animationAvailable,
+        const Status& player, const PresentationActorValues* actorValues)
     {
         const bool enabled = m_settings.companionEnabled;
         if (loading) {
@@ -1097,11 +1103,11 @@ namespace SuitProtocol
         if (!loading && nowSeconds >= m_nextCompanionBindAt) {
             m_nextCompanionBindAt = nowSeconds + 1.0;
             const auto saved = PresentationPersistence::Companions();
-            for (const auto& [id, state] : saved) BindCompanion(id, true, state.automatic, &playerSuit);
+            for (const auto& [id, state] : saved) BindCompanion(id, true, state.automatic, &playerSuit, actorValues);
             if (enabled) {
                 for (const auto id : m_followingActors)
                     if (!saved.contains(id) && !m_suppressedCompanions.contains(id) &&
-                        m_followers.StateFor(id, nowSeconds) == FollowerState::Following) BindCompanion(id, false, true, &playerSuit);
+                        m_followers.StateFor(id, nowSeconds) == FollowerState::Following) BindCompanion(id, false, true, &playerSuit, actorValues);
             }
         }
         if (m_companions.empty()) return;
@@ -1138,7 +1144,7 @@ namespace SuitProtocol
             const std::size_t rank = manualRankFor(id);
             session->Tick(nowSeconds, ui, loading || awaitingActor, animationAvailable,
                 m_companionStagger, rank, airlockSealing, loadDoorSealing, state, player, m_frameManualCommand,
-                playerSuit, playerExposedExterior, m_autoPolicy.ManualOverride());
+                playerSuit, playerExposedExterior, m_autoPolicy.ManualOverride(), actorValues);
             if (session->ReleaseComplete()) {
                 if (session->SuppressedActorAfterRelease()) m_suppressedCompanions.insert(id);
                 m_variation.Forget(id);

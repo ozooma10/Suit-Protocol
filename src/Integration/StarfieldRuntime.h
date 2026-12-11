@@ -24,7 +24,7 @@
 #include <vector>
 
 namespace OSF::API { struct OSFEngineAPI; }
-namespace RE { class BGSModelNode; }
+namespace RE { class ActorValueInfo; class BGSModelNode; }
 
 namespace SuitProtocol
 {
@@ -47,6 +47,22 @@ namespace SuitProtocol
     FrameUIState SampleFrameUI() noexcept;
     void InstallMenuStateSink() noexcept;
     void ResyncMenuStateMask() noexcept;
+
+    // Frame-scoped AVIF pointers resolved once per Tick and shared across
+    // player and companions without retaining TESForm* across frames.
+    struct PresentationActorValues
+    {
+        RE::ActorValueInfo* hideHelmet{};
+        RE::ActorValueInfo* forceHideHelmet{};
+        RE::ActorValueInfo* showSuit{};
+        RE::ActorValueInfo* hideSuitSettlement{};
+        RE::ActorValueInfo* forceHideSuit{};
+
+        [[nodiscard]] bool Valid() const noexcept
+        {
+            return hideHelmet && forceHideHelmet && showSuit && hideSuitSettlement && forceHideSuit;
+        }
+    };
 
     // Owned cloned proxy/tether visuals moved out of a companion session on a
     // non-resetting WorldReset (e.g. SaveLoadEvent begin) so the companion's
@@ -77,7 +93,9 @@ namespace SuitProtocol
         void BeginPresentationRelease() { m_releasingPresentation = true; }
         bool CompanionPresentationAllowed() const { return m_companionSuitAllowed && !m_suitOverrideChanged; }
         bool ExternalSuitOverrideChanged() const { return m_suitOverrideChanged; }
-        static bool IsCompanionSuitAllowed(RE::Actor& actor, const PlayerSuitContext& player);
+        static PresentationActorValues ResolvePresentationActorValues() noexcept;
+        static bool IsCompanionSuitAllowed(RE::Actor& actor, const PlayerSuitContext& player,
+            const PresentationActorValues* actorValues = nullptr);
         PlayerSuitContext GetPlayerSuitContext(const ActorPlace& place) const;
         void DiscardRetiredWorld(DetachedActorVisuals* outVisuals = nullptr);
         static void CleanupDetachedVisuals(std::vector<DetachedActorVisuals>& visuals, bool retiredWorld);
@@ -174,7 +192,8 @@ namespace SuitProtocol
         // Worn-helmet presentation through vanilla's own hide values.
         void RefreshHelmetPresentation();
         bool RefreshHelmetPresentation(double now, bool forceConditions, const Status* status = nullptr,
-            const PlayerSuitContext* playerSuit = nullptr, const ActorPlace* actorPlace = nullptr);
+            const PlayerSuitContext* playerSuit = nullptr, const ActorPlace* actorPlace = nullptr,
+            const PresentationActorValues* actorValues = nullptr);
         void MaintainHelmetPresentation();
         void SyncPlayerHelmetAcoustics(bool force = false);
         void ObserveExposure(double nowSeconds, bool breathable, bool airlockActive);

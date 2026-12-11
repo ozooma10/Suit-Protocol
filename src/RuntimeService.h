@@ -128,13 +128,14 @@ namespace SuitProtocol
         std::vector<std::uint32_t> CompanionIDs() const;
         void HandleCompanion(const CompanionCommand& command);
         void BindCompanion(std::uint32_t actor, bool restoring, bool automatic = false,
-            const PlayerSuitContext* playerSuit = nullptr);
+            const PlayerSuitContext* playerSuit = nullptr, const PresentationActorValues* actorValues = nullptr);
         void PollFollower(double nowSeconds);
         void ResetFollowerWatch();
         void ObserveFollowers(FollowerSnapshot members, double now);
         void RefreshFollowingActors(double now);
         void RefreshEquipmentActors();
-        void TickCompanion(double nowSeconds, const FrameUIState& ui, bool loading, bool animationAvailable, const Status& player);
+        void TickCompanion(double nowSeconds, const FrameUIState& ui, bool loading, bool animationAvailable,
+            const Status& player, const PresentationActorValues* actorValues = nullptr);
         void SampleCompanionProximity(std::vector<FollowerProximity>& out) const;
         void ExecuteReconciliation(ReconcileOrigin origin, bool animationAvailable = false, bool fading = false);
         void PublishFavoriteHelmetState(bool ready) noexcept;
