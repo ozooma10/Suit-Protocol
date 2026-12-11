@@ -11,6 +11,9 @@ namespace SuitProtocol
         bool hasWornModel{};
     };
 
+    inline constexpr int kMaxHelmetCandidateRank = 3;
+    inline constexpr int kMaxSpacesuitBodyCandidateRank = 3;
+
     // Rank equipped armor candidates for helmet resolution. Higher rank wins;
     // ties preserve the first equipped item seen. Real integrated suits
     // (Starborn, Apollo, powered rigs) occupy the helmet slot so no standalone
@@ -21,7 +24,7 @@ namespace SuitProtocol
         if (!candidate.hasHelmet) return -1;
         if (candidate.hasBody) return 0;
         if (candidate.hasGroundModel && !candidate.isSuitContainer) {
-            return candidate.hasWornModel ? 3 : 2;
+            return candidate.hasWornModel ? kMaxHelmetCandidateRank : 2;
         }
         return 1;
     }
@@ -43,7 +46,7 @@ namespace SuitProtocol
     constexpr int SpacesuitBodyCandidateRank(const SpacesuitBodyCandidate& candidate) noexcept
     {
         if (!candidate.hasBody) return -1;
-        if (!candidate.hasHelmet) return candidate.hasWornModel ? 3 : 2;
+        if (!candidate.hasHelmet) return candidate.hasWornModel ? kMaxSpacesuitBodyCandidateRank : 2;
         return candidate.hasWornModel ? 1 : 0;
     }
 }

@@ -6,8 +6,15 @@
 namespace SuitProtocol::RuntimeDetail
 {
     template <class T>
+    inline T* LookupEditorID(const char* editorID)
+    {
+        return editorID && *editorID ? RE::TESForm::LookupByEditorID<T>(RE::BSFixedString(editorID)) : nullptr;
+    }
+
+    template <class T>
     inline T* LookupEditorID(std::string_view editorID)
     {
+        if (editorID.empty()) return nullptr;
         const std::string name{ editorID };
         return RE::TESForm::LookupByEditorID<T>(RE::BSFixedString(name.c_str()));
     }

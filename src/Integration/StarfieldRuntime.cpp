@@ -1897,6 +1897,11 @@ namespace SuitProtocol
             const bool hasBody = spacesuitBodyKeyword && armor->HasKeyword(spacesuitBodyKeyword);
             if (hasBody) m_equippedSpacesuitBody = true;
             if (apparelKeyword && armor->HasKeyword(apparelKeyword)) m_equippedCivilianApparel = true;
+            if (bestRank >= kMaxHelmetCandidateRank) {
+                return (m_equippedSpacesuitBody && m_equippedCivilianApparel)
+                    ? RE::BSContainer::ForEachResult::kStop
+                    : RE::BSContainer::ForEachResult::kContinue;
+            }
             const auto slots = armor->bipedModelData.bipedObjectSlots | AddonSlots(*armor);
             const bool hasHelmetKeyword = (spacesuitHelmetKeyword && armor->HasKeyword(spacesuitHelmetKeyword)) ||
                 (helmetKeyword && armor->HasKeyword(helmetKeyword));
@@ -1920,7 +1925,9 @@ namespace SuitProtocol
                 helmet = armor;
                 m_equippedHelmetInstance = item.instanceData;
             }
-            return RE::BSContainer::ForEachResult::kContinue;
+            return (bestRank >= kMaxHelmetCandidateRank && m_equippedSpacesuitBody && m_equippedCivilianApparel)
+                ? RE::BSContainer::ForEachResult::kStop
+                : RE::BSContainer::ForEachResult::kContinue;
         });
         m_equippedIntegratedSuit = IsIntegratedHelmetRank(bestRank);
         const char* ground = helmet ? helmet->worldModels[0].model.c_str() : nullptr;
@@ -2397,10 +2404,10 @@ namespace SuitProtocol
         const bool forceChanged = values.forceHide != m_presentationValues.forceHide;
         const bool suitChanged = m_actor && values.showSuit != m_presentationValues.showSuit;
         // Maintenance reasserts the held state every frame. When nothing would
-        // be written, published or refreshed, skip the save lock as well.
+        // be written, published or refreshed, skip the save lock and redundant
+        // acoustics/HUD sync (RefreshHelmetPresentation already synced this tick).
         if (!preferenceChanged && !forceChanged && !suitChanged && sealed == m_lastVisualSealed && !m_apparelRefreshPending &&
             m_presentation.Snapshot() == previousOwnership) {
-            SyncPlayerHelmetAcoustics(false);
             return;
         }
         RE::ActorValueInfo* hideHelmetAV = preferenceChanged ? LookupForm<RE::ActorValueInfo>(kVanillaHideHelmetActorValueFormID) : nullptr;

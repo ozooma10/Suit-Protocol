@@ -865,20 +865,27 @@ namespace SuitProtocol::Grip
         };
         RE::TESObjectARMO* suitArmor{};
         int bestSuitRank = -1;
-        actor->ForEachEquippedItem([&](const RE::BGSInventoryItem& item) {
-            auto* armor = item.object ? item.object->As<RE::TESObjectARMO>() : nullptr;
-            if (!armor || !suitKeyword || !armor->HasKeyword(suitKeyword)) return RE::BSContainer::ForEachResult::kContinue;
-            const int rank = SpacesuitBodyCandidateRank({
-                .hasBody = true,
-                .hasHelmet = helmetKeyword && armor->HasKeyword(helmetKeyword),
-                .hasWornModel = hasWornMesh(*armor)
+        if (suitKeyword) {
+            actor->ForEachEquippedItem([&](const RE::BGSInventoryItem& item) {
+                auto* armor = item.object ? item.object->As<RE::TESObjectARMO>() : nullptr;
+                if (!armor || !armor->HasKeyword(suitKeyword)) return RE::BSContainer::ForEachResult::kContinue;
+                const bool hasHelmet = helmetKeyword && armor->HasKeyword(helmetKeyword);
+                if (hasHelmet && bestSuitRank >= 1) return RE::BSContainer::ForEachResult::kContinue;
+                const int rank = SpacesuitBodyCandidateRank({
+                    .hasBody = true,
+                    .hasHelmet = hasHelmet,
+                    .hasWornModel = hasWornMesh(*armor)
+                });
+                if (rank > bestSuitRank) {
+                    bestSuitRank = rank;
+                    suitArmor = armor;
+                    if (bestSuitRank >= kMaxSpacesuitBodyCandidateRank) {
+                        return RE::BSContainer::ForEachResult::kStop;
+                    }
+                }
+                return RE::BSContainer::ForEachResult::kContinue;
             });
-            if (rank > bestSuitRank) {
-                bestSuitRank = rank;
-                suitArmor = armor;
-            }
-            return RE::BSContainer::ForEachResult::kContinue;
-        });
+        }
 
         BodyMorphWeights morph{};
         if (npc) {
