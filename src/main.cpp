@@ -58,19 +58,20 @@ namespace
         if constexpr (SuitProtocol::Build::kDevTelemetry) {
             (void)SuitProtocol::Telemetry::PoseTelemetry::Get().InstallComposeHook();
         }
-        if (!SP_PROFILE_CALL("Boot.PapyrusRegister", SuitProtocol::Papyrus::Register())) REX::ERROR("[Boot] Papyrus VM unavailable; native functions were not registered");
+        if (!SP_PROFILE_CALL("Boot.PapyrusRegister", SuitProtocol::Papyrus::RegisterIfNeeded())) REX::ERROR("[Boot] Papyrus VM unavailable; native functions were not registered");
         if (!SP_PROFILE_CALL("Boot.RuntimeInit", SuitProtocol::RuntimeService::Get().Initialize())) REX::ERROR("[Boot] Suit Protocol runtime failed to initialize");
     }
 }
 
 SFSE_PLUGIN_LOAD(const SFSE::LoadInterface* sfse)
 {
-    SFSE::Init(sfse);
+    SFSE::Init(sfse, { .trampoline = true, .trampolineSize = 64 });
     const auto version = sfse->RuntimeVersion();
     SP_PROFILE_HOST_INIT(version.string());
     SP_PROFILE_SCOPE("Boot.PluginLoad");
     REX::INFO("[Boot] {} v{} loading on Starfield {}{}", SFSE::GetPluginName(), SFSE::GetPluginVersion().string(),
         version.string(), SuitProtocol::Build::kDevTelemetry ? " [dev-telemetry]" : "");
+    SuitProtocol::Papyrus::InstallBindHook();
     SFSE::GetMessagingInterface()->RegisterListener(OnMessage);
     return true;
 }
