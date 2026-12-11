@@ -1,4 +1,5 @@
 #include "BuildConfig.h"
+#include "Integration/FavoriteHelmetHook.h"
 #include "Integration/Settings.h"
 #include "Integration/HelmetGripRuntime.h"
 #include "Integration/OSFSceneAPI.h"
@@ -58,13 +59,17 @@ namespace
         if constexpr (SuitProtocol::Build::kDevTelemetry) {
             (void)SuitProtocol::Telemetry::PoseTelemetry::Get().InstallComposeHook();
         }
-        if (!SP_PROFILE_CALL("Boot.RuntimeInit", SuitProtocol::RuntimeService::Get().Initialize())) REX::ERROR("[Boot] Suit Protocol runtime failed to initialize");
+        if (!SP_PROFILE_CALL("Boot.RuntimeInit", SuitProtocol::RuntimeService::Get().Initialize())) {
+            REX::ERROR("[Boot] Suit Protocol runtime failed to initialize");
+        } else {
+            SP_PROFILE_CALL("Boot.FavoriteHelmetHook", SuitProtocol::FavoriteHelmetHook::Install());
+        }
     }
 }
 
 SFSE_PLUGIN_LOAD(const SFSE::LoadInterface* sfse)
 {
-    SFSE::Init(sfse, { .trampoline = true, .trampolineSize = 64 });
+    SFSE::Init(sfse, { .trampoline = true, .trampolineSize = 128 });
     const auto version = sfse->RuntimeVersion();
     SP_PROFILE_HOST_INIT(version.string());
     SP_PROFILE_SCOPE("Boot.PluginLoad");

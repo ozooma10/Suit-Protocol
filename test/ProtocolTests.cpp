@@ -1,5 +1,6 @@
 #include "Core/Protocol.h"
 #include "Core/EquippedArmorSelection.h"
+#include "Core/FavoriteHelmetPolicy.h"
 #include "Core/HeadlampPolicy.h"
 #include "Core/StarfieldNif.h"
 #include "Core/DeferredHelmetFit.h"
@@ -8038,6 +8039,154 @@ namespace
         cleanup.Request(CompanionReleaseReason::SuitHidden);
         CHECK(cleanup.SuppressRebind());
         CHECK(cleanup.SuppressedActor(actor, true) == actor);
+    }
+
+    TEST(TestFavoriteHelmetSnapshotPacking)
+    {
+        for (const FavoriteHelmetSnapshot sample : {
+            FavoriteHelmetSnapshot{},
+            FavoriteHelmetSnapshot{ .ready = true, .excluded = false, .equippedHelmet = 0U },
+            FavoriteHelmetSnapshot{ .ready = true, .excluded = false, .equippedHelmet = 0x001E2B17U },
+            FavoriteHelmetSnapshot{ .ready = true, .excluded = true, .equippedHelmet = 0xFE01ABCDU },
+            FavoriteHelmetSnapshot{ .ready = false, .excluded = true, .equippedHelmet = 0xFFFFFFFFU }
+        }) {
+            CHECK(UnpackFavoriteHelmetSnapshot(PackFavoriteHelmetSnapshot(sample)) == sample);
+        }
+    }
+
+    TEST(TestFavoriteHelmetQuickkeyRouting)
+    {
+        constexpr std::uint32_t kHelmetA = 0x001E2B17U;
+        constexpr std::uint32_t kHelmetB = 0x0022B8F6U;
+
+        const FavoriteHelmetSnapshot wearingA{ .ready = true, .excluded = false, .equippedHelmet = kHelmetA };
+        const FavoriteHelmetSnapshot excludedA{ .ready = true, .excluded = true, .equippedHelmet = kHelmetA };
+        const FavoriteHelmetSnapshot noHelmet{ .ready = true, .excluded = false, .equippedHelmet = 0U };
+        const FavoriteHelmetSnapshot notReady{ .ready = false, .excluded = false, .equippedHelmet = kHelmetA };
+
+        // World not ready, empty slot, weapon, or integrated suit always pass through silently.
+        CHECK(DecideFavoriteQuickkey({ true, true, true, kHelmetA, notReady }) == FavoriteQuickkeyAction::PassThrough);
+        CHECK(DecideFavoriteQuickkey({ false, false, false, 0U, wearingA }) == FavoriteQuickkeyAction::PassThrough);
+        CHECK(DecideFavoriteQuickkey({ true, false, true, kHelmetA, wearingA }) == FavoriteQuickkeyAction::PassThrough);
+        CHECK(DecideFavoriteQuickkey({ true, false, false, kHelmetB, wearingA }) == FavoriteQuickkeyAction::PassThrough);
+
+        // Currently equipped standalone helmet toggles head <-> belt when not excluded.
+        CHECK(DecideFavoriteQuickkey({ true, true, true, kHelmetA, wearingA }) == FavoriteQuickkeyAction::ToggleEquipped);
+
+        // Excluded states (integrated suit or hidden spacesuit in settlement) pass through silently.
+        CHECK(DecideFavoriteQuickkey({ true, true, true, kHelmetA, excludedA }) == FavoriteQuickkeyAction::PassThrough);
+
+        // Equipped item whose form differs from tracked primary helmet passes through.
+        CHECK(DecideFavoriteQuickkey({ true, true, true, kHelmetB, wearingA }) == FavoriteQuickkeyAction::PassThrough);
+        CHECK(DecideFavoriteQuickkey({ true, true, true, kHelmetA, noHelmet }) == FavoriteQuickkeyAction::PassThrough);
+
+        // Unequipped standalone helmet (no helmet worn, different helmet worn, or second copy of same base)
+        // lets vanilla equip it while arming stow-to-head staging.
+        CHECK(DecideFavoriteQuickkey({ true, true, false, kHelmetA, noHelmet }) == FavoriteQuickkeyAction::EquipUnequipped);
+        CHECK(DecideFavoriteQuickkey({ true, true, false, kHelmetB, wearingA }) == FavoriteQuickkeyAction::EquipUnequipped);
+        CHECK(DecideFavoriteQuickkey({ true, true, false, kHelmetA, wearingA }) == FavoriteQuickkeyAction::EquipUnequipped);
+        CHECK(DecideFavoriteQuickkey({ true, true, false, kHelmetB, excludedA }) == FavoriteQuickkeyAction::EquipUnequipped);
+    }
+
+    TEST(TestPendingFavoriteEquipLifecycle)
+    {
+        constexpr std::uint32_t kHelmetA = 0x001E2B17U;
+        constexpr std::uint32_t kHelmetB = 0x0022B8F6U;
+
+        PendingFavoriteEquip pending;
+        CHECK(!pending.Active());
+        CHECK(pending.Arm(0U, 10.0) == 0U);
+        CHECK(!pending.Active());
+
+        const auto token1 = pending.Arm(kHelmetB, 10.0);
+        CHECK(token1 != 0U && pending.Active() && pending.FormID() == kHelmetB);
+
+        // An unequip/equip for a different helmet (e.g. old Helmet A) must not consume Helmet B's intent.
+        CHECK(!pending.Consume(kHelmetA, 10.1));
+        CHECK(pending.Active() && pending.FormID() == kHelmetB);
+
+        // Matching equip within TTL consumes once and clears.
+        CHECK(pending.Consume(kHelmetB, 10.2));
+        CHECK(!pending.Active());
+        CHECK(!pending.Consume(kHelmetB, 10.2));
+
+        // Re-arming and cancelling checks exact token match.
+        const auto token2 = pending.Arm(kHelmetA, 20.0);
+        const auto token3 = pending.Arm(kHelmetB, 20.1);
+        CHECK(token3 > token2);
+        pending.Cancel(token2);
+        CHECK(pending.Active() && pending.FormID() == kHelmetB);
+        pending.Cancel(token3);
+        CHECK(!pending.Active());
+
+        // Expired intent does not fire later (e.g., if the player later equips via Inventory).
+        (void)pending.Arm(kHelmetA, 30.0);
+        CHECK(!pending.Consume(kHelmetA, 30.0 + kPendingFavoriteEquipSeconds + 0.01));
+        CHECK(!pending.Active());
+
+        // Explicit reset (e.g., world reset or toggle) clears immediately.
+        (void)pending.Arm(kHelmetA, 40.0);
+        pending.Reset();
+        CHECK(!pending.Active());
+    }
+
+    TEST(TestFavoriteHelmetEquipFromStowProtocolSequence)
+    {
+        FakeRuntime runtime;
+        runtime.visualSealed = true;
+        Protocol protocol{ runtime };
+        AutoPolicy policy;
+
+        // Favorite-equip reconciliation snaps the newly equipped helmet into stow, then
+        // immediately submits a manual seal so the player animates putting it on from the hip.
+        protocol.Reconcile(TargetState::Unsealed);
+        CHECK(!runtime.visualSealed);
+        CHECK(runtime.stowedHelmetVisible);
+        CHECK(protocol.GetStatus().stable == TargetState::Unsealed);
+
+        policy.Reset();
+        policy.SetManualOverride(TargetState::Sealed);
+        protocol.Submit({ .target = TargetState::Sealed, .kind = RequestKind::Manual, .instant = false });
+
+        // First clean frame starts the stow-to-head transition immediately.
+        protocol.Tick({ .loading = false, .animationAvailable = true });
+        CHECK(runtime.startedTransitions.size() == 1U);
+        CHECK(runtime.startedTransitions.back().target == TargetState::Sealed);
+        CHECK(protocol.GetStatus().phase == Phase::Sealing);
+
+        const auto handle = protocol.GetStatus().sceneHandle;
+        protocol.OnCue(handle, "suitprotocol.stow.suspend");
+        CHECK(!runtime.stowedHelmetVisible);
+        protocol.OnCue(handle, "suitprotocol.helmet.show_head");
+        protocol.OnCue(handle, "suitprotocol.transition.commit");
+        protocol.OnSceneEnd(handle, true);
+
+        CHECK(protocol.GetStatus().stable == TargetState::Sealed);
+        CHECK(runtime.visualSealed);
+        CHECK(!runtime.stowedHelmetVisible);
+
+        // In breathable air in Automatic mode, the manual override keeps the helmet on
+        // until the player toggles it off or changes areas.
+        const auto nextAuto = policy.Update({
+            .now = 5.0,
+            .breathable = true,
+            .airlockSealing = false,
+            .busy = false,
+            .areaChanged = false,
+            .carriable = true,
+            .animationAvailable = true,
+            .current = protocol.GetStatus().stable,
+            .animating = false,
+            .mode = BehaviorMode::Automatic
+        });
+        CHECK(nextAuto == AutoAction::None);
+
+        // Pressing the favorite slot again toggles back to Unsealed (removes to belt clip).
+        policy.SetManualOverride(TargetState::Unsealed);
+        protocol.Submit({ .target = TargetState::Unsealed, .kind = RequestKind::Manual, .instant = false });
+        protocol.Tick({ .loading = false, .animationAvailable = true });
+        CHECK(runtime.startedTransitions.size() == 2U);
+        CHECK(runtime.startedTransitions.back().target == TargetState::Unsealed);
     }
 }
 

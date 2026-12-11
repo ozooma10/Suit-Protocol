@@ -45,6 +45,7 @@ Open **Mod Settings > Suit Protocol** from the pause menu.
   **Toggle helmet** works as an override.
 - **Manual** leaves the helmet to you: press **Toggle helmet** in breathable air to take it off or put it back on. Press again mid-animation to reverse it.
 - **Carry helmet** moves the stowed helmet from your hip to under your arm. Press it again to stow it, or press **Toggle helmet** to put it straight on.
+- **Favorites** also toggles a favorited standalone helmet (keyboard quickkeys or controller D-pad): activating your equipped helmet takes it off onto your hip or puts it back on, and activating an unequipped helmet equips it and puts it on from your hip.
 
 ## Good to know
 

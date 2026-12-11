@@ -2,6 +2,7 @@
 
 #include "Core/AirlockCycle.h"
 #include "Core/AutoPolicy.h"
+#include "Core/FavoriteHelmetPolicy.h"
 #include "Core/FollowerDiscovery.h"
 #include "Core/HelmetStateReport.h"
 #include "Core/LiveSettings.h"
@@ -44,6 +45,7 @@ namespace SuitProtocol
         enum class Action : std::uint8_t
         {
             Toggle,
+            FavoriteToggle,
             HelmetHold,
             HelmetDiagnostics,
             ProtocolDiagnostics,
@@ -60,6 +62,11 @@ namespace SuitProtocol
 
         void QueueRequest(Request request) { Enqueue(std::move(request)); }
         void QueueAction(Action action) { Enqueue(action); }
+        void QueueFavoriteToggle();
+        FavoriteHelmetSnapshot FavoriteHelmetState() const noexcept
+        { return UnpackFavoriteHelmetSnapshot(m_favoriteHelmetState.load(std::memory_order_acquire)); }
+        std::uint64_t BeginFavoriteEquip(std::uint32_t formID);
+        void CancelFavoriteEquip(std::uint64_t token);
         void QueueReconcile() { Enqueue(ReconcileCommand{ ReconcileOrigin::Forced }); }
         void QueueApplySettings(LiveSettings settings);
         void QueueCompanion(CompanionAction action, std::uint32_t actor, bool sealed = true);
@@ -77,7 +84,7 @@ namespace SuitProtocol
         RE::BSEventNotifyControl ProcessEvent(const RE::TESActorActivatedRefEvent& event, RE::BSTEventSource<RE::TESActorActivatedRefEvent>*) override;
 
     private:
-        enum class ReconcileOrigin : std::uint8_t { Forced, Load };
+        enum class ReconcileOrigin : std::uint8_t { Forced, Load, FavoriteEquip };
         struct ApplySettingsCommand { LiveSettings settings; };
         struct EquipmentCommand { std::uint32_t actorID; std::uint32_t formID; bool equipped; };
         struct CompanionCommand { CompanionAction action; std::uint32_t actorID; bool sealed; };
@@ -100,11 +107,11 @@ namespace SuitProtocol
         void TrackLifecycle(bool loading);
         void ReleaseRetiredWorldRefsLocked(bool discardPlayer);
         void ResetWorld(bool retiredWorld = false);
-        struct CommandContext { bool loading; bool fading; double nowSeconds; };
+        struct CommandContext { bool loading; bool fading; bool animationAvailable; double nowSeconds; };
         static bool CanWaitForWorld(const Command& command);
         void SuspendWorldCommands();
         static bool AcceptCommand(const Command& command, bool current);
-        void DrainCommands(bool loading, bool fading, std::uint64_t epoch, double nowSeconds);
+        void DrainCommands(bool loading, bool fading, bool animationAvailable, std::uint64_t epoch, double nowSeconds);
         void Handle(const Request& value, const CommandContext& context);
         void Handle(EquipmentCommand& value, const CommandContext& context);
         void Handle(CompanionCommand& value, const CommandContext& context);
@@ -114,7 +121,7 @@ namespace SuitProtocol
         void Handle(ApplySettingsCommand& value, const CommandContext& context);
         void Handle(ReconcileCommand& value, const CommandContext& context);
         void Handle(Action& value, const CommandContext& context);
-        void HandleEquipmentChange(const EquipmentCommand& command);
+        void HandleEquipmentChange(const EquipmentCommand& command, const CommandContext& context);
         void HandleActivation(const ActivationCommand& command, bool fading, double nowSeconds);
         void PollAirlock(double nowSeconds);
         void PollLoadDoor(std::uint32_t cell, bool fading, double nowSeconds);
@@ -129,7 +136,10 @@ namespace SuitProtocol
         void RefreshEquipmentActors();
         void TickCompanion(double nowSeconds, const FrameUIState& ui, bool loading, bool animationAvailable, const Status& player);
         void SampleCompanionProximity(std::vector<FollowerProximity>& out) const;
-        void ExecuteReconciliation(ReconcileOrigin origin);
+        void ExecuteReconciliation(ReconcileOrigin origin, bool animationAvailable = false);
+        void PublishFavoriteHelmetState(bool ready) noexcept;
+        bool ConsumeFavoriteEquip(std::uint32_t formID, double nowSeconds);
+        void ResetPendingFavoriteEquip();
         void LogBusy(BusyReason busy, bool wantsChange);
 
         static void OnSceneEvent(const OSF::API::OSFSceneEvent* event, void* context);
@@ -153,6 +163,9 @@ namespace SuitProtocol
         std::atomic_bool m_worldResetPending{};
         std::atomic_bool m_hasEquipmentActors{};
         std::atomic<std::shared_ptr<const std::vector<std::uint32_t>>> m_equipmentActors;
+        std::atomic<std::uint64_t> m_favoriteHelmetState{};
+        std::mutex m_favoriteEquipLock;
+        PendingFavoriteEquip m_pendingFavoriteEquip; // Protected by m_favoriteEquipLock.
         // Written once per frame, read by Papyrus. Never held across an engine call.
         mutable std::mutex m_helmetStateLock;
         std::vector<std::pair<std::uint32_t, HelmetStateReport>> m_helmetStates; // Protected by m_helmetStateLock.
