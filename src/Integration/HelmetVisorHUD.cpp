@@ -1,5 +1,7 @@
 #include "Integration/HelmetVisorHUD.h"
+#include "Core/VisorHUDState.h"
 #include "Profiling/Profile.h"
+#include "Util/Clock.h"
 
 #include "RE/I/IMenu.h"
 #include "RE/S/ScaleformGFxValue.h"
@@ -9,6 +11,7 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 
 namespace SuitProtocol::HelmetVisorHUD
 {
@@ -56,13 +59,7 @@ namespace SuitProtocol::HelmetVisorHUD
         struct MenuSlot
         {
             const char* name{};
-            const RE::IMenu* lastMenu{};
-            std::uint32_t seenGeneration{};
-            bool lastEquipped{};
-            bool lastSealed{};
-            bool hasDelivered{};
-            bool probed{};
-            bool supported{};
+            VisorHUDMenuState state{};
         };
 
         std::array<MenuSlot, 2> g_slots{{
@@ -80,15 +77,6 @@ namespace SuitProtocol::HelmetVisorHUD
                 RE::BSFixedString{ "MonocleMenu" }
             };
             return kNames[index];
-        }
-
-        void ResetSlot(MenuSlot& slot, std::uint32_t generation) noexcept
-        {
-            slot.lastMenu = nullptr;
-            slot.seenGeneration = generation;
-            slot.hasDelivered = false;
-            slot.probed = false;
-            slot.supported = false;
         }
     } // namespace
 
@@ -111,7 +99,7 @@ namespace SuitProtocol::HelmetVisorHUD
     void ResetCachedState() noexcept
     {
         for (std::size_t i = 0; i < g_slots.size(); ++i) {
-            ResetSlot(g_slots[i], g_menuGeneration[i].load(std::memory_order_acquire));
+            g_slots[i].state.Reset(g_menuGeneration[i].load(std::memory_order_acquire));
         }
     }
 
@@ -120,28 +108,23 @@ namespace SuitProtocol::HelmetVisorHUD
         auto* ui = RE::UI::GetSingleton();
         if (!ui) return;
 
+        const double now = Util::NowSeconds();
+        const bool hintsSeeded = g_menuHintsSeeded.load(std::memory_order_acquire);
+
         for (std::size_t i = 0; i < g_slots.size(); ++i) {
             auto& slot = g_slots[i];
+            auto& state = slot.state;
             const std::uint32_t gen = g_menuGeneration[i].load(std::memory_order_acquire);
+            const bool openHint = hintsSeeded && g_menuOpenHint[i].load(std::memory_order_acquire);
 
-            if (!force && slot.seenGeneration == gen) {
-                if (slot.hasDelivered && slot.lastEquipped == equipped && slot.lastSealed == sealed) {
-                    continue;
-                }
-                if (slot.probed && !slot.supported) {
-                    continue;
-                }
-                if (g_menuHintsSeeded.load(std::memory_order_acquire) &&
-                    !g_menuOpenHint[i].load(std::memory_order_acquire) &&
-                    !slot.lastMenu && !slot.probed && !slot.hasDelivered) {
-                    continue;
-                }
+            if (state.ShouldSkipPoll(now, gen, equipped, sealed, force, hintsSeeded, openHint)) {
+                continue;
             }
 
             const auto& menuName = MenuNameFor(i);
             if (!ui->IsMenuOpen(menuName)) {
-                if (slot.lastMenu || slot.probed || slot.hasDelivered || slot.seenGeneration != gen) {
-                    ResetSlot(slot, gen);
+                if (state.lastMenuAddr || state.probed || state.hasDelivered || state.seenGeneration != gen) {
+                    state.Reset(gen);
                 }
                 continue;
             }
@@ -153,32 +136,28 @@ namespace SuitProtocol::HelmetVisorHUD
                 continue;
             }
 
-            const auto& raw = reinterpret_cast<const RawGFxValue&>(menu->menuObj);
+            RawGFxValue raw{};
+            std::memcpy(&raw, &menu->menuObj, sizeof(raw));
             if (!raw.objectInterface || !raw.valueData) {
                 continue;
             }
             const bool isDisplayObject = menu->menuObj.IsDisplayObject();
+            const auto menuAddr = reinterpret_cast<std::uintptr_t>(menu);
 
             SP_PROFILE_SCOPE("UI.VisorHUDSync");
 
-            if (!slot.probed || slot.lastMenu != menu || slot.seenGeneration != gen) {
+            if (state.NeedsProbe(menuAddr, gen, now, force)) {
+                const bool wasExhausted = state.ProbeExhausted();
                 const bool hasCallback = GFxHasMember(raw.objectInterface, raw.valueData, kCallbackName, isDisplayObject);
-                slot.lastMenu = menu;
-                slot.seenGeneration = gen;
-                slot.probed = true;
-                slot.supported = hasCallback;
-                slot.hasDelivered = false;
+                state.RecordProbe(menuAddr, gen, hasCallback, now);
                 if (hasCallback) {
                     REX::INFO("[VisorHUD] connected to '{}' callback '{}'", slot.name, kCallbackName);
-                } else {
+                } else if (!wasExhausted && state.ProbeExhausted()) {
                     REX::DEBUG("[VisorHUD] '{}' does not expose '{}'", slot.name, kCallbackName);
                 }
             }
 
-            if (!slot.supported) {
-                continue;
-            }
-            if (!force && slot.hasDelivered && slot.lastEquipped == equipped && slot.lastSealed == sealed) {
+            if (!state.ShouldInvoke(equipped, sealed, now, force)) {
                 continue;
             }
 
@@ -187,18 +166,20 @@ namespace SuitProtocol::HelmetVisorHUD
                 RE::Scaleform::GFx::Value{ equipped },
                 RE::Scaleform::GFx::Value{ sealed }
             };
+            const bool changed = !state.hasDelivered || state.lastEquipped != equipped || state.lastSealed != sealed;
+            const std::uint8_t prevFailures = state.invokeFailures;
             const bool invoked = GFxInvoke(raw.objectInterface, raw.valueData, nullptr, kCallbackName,
                 args.data(), args.size(), isDisplayObject);
+            state.RecordInvoke(invoked, equipped, sealed, now);
             if (invoked) {
-                const bool changed = !slot.hasDelivered || slot.lastEquipped != equipped || slot.lastSealed != sealed;
-                slot.lastEquipped = equipped;
-                slot.lastSealed = sealed;
-                slot.hasDelivered = true;
                 if (changed) {
                     REX::DEBUG("[VisorHUD] '{}' <- equipped={} sealed={}", slot.name, equipped, sealed);
                 }
-            } else {
-                REX::DEBUG("[VisorHUD] '{}' invoke '{}' returned false", slot.name, kCallbackName);
+            } else if (prevFailures == 0U) {
+                REX::DEBUG("[VisorHUD] '{}' invoke '{}' returned false; retrying", slot.name, kCallbackName);
+            } else if (state.InvokeExhausted() && prevFailures < VisorHUDMenuState::kMaxInvokeFailures) {
+                REX::WARN("[VisorHUD] '{}' invoke '{}' failed {} times; pausing delivery until menu reload or resync",
+                    slot.name, kCallbackName, VisorHUDMenuState::kMaxInvokeFailures);
             }
         }
     }

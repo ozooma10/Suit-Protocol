@@ -33,6 +33,7 @@
 #include "Core/CompanionCleanup.h"
 #include "Core/CompanionSuitPolicy.h"
 #include "Core/ConditionEval.h"
+#include "Core/VisorHUDState.h"
 #include "Core/SceneOwnership.h"
 #include "Core/PlayerActivityTracker.h"
 #include "Core/SettingsBridge.h"
@@ -8250,6 +8251,95 @@ namespace
         protocol.Tick({ .loading = false, .animationAvailable = true });
         CHECK(runtime.startedTransitions.size() == 2U);
         CHECK(runtime.startedTransitions.back().target == TargetState::Unsealed);
+    }
+
+    TEST(TestVisorHUDMenuStateDeferredProbeAndInvokeBackoff)
+    {
+        constexpr std::uintptr_t kMenuA = 0x1000U;
+        constexpr std::uintptr_t kMenuB = 0x2000U;
+
+        // 1. Deferred SFSE mod attaches OnSuitProtocolHelmetState after MenuOpenCloseEvent:
+        // initial probe misses, backs off, then connects on the retry window.
+        {
+            VisorHUDMenuState s;
+            CHECK(!s.ShouldSkipPoll(10.0, 1U, true, true, false, true, true));
+            CHECK(s.NeedsProbe(kMenuA, 1U, 10.0, false));
+            s.RecordProbe(kMenuA, 1U, false, 10.0);
+            CHECK(!s.supported && !s.ProbeExhausted());
+            CHECK(!s.ShouldInvoke(true, true, 10.0, false));
+
+            // Skipped until the first backoff deadline (10.10s).
+            CHECK(s.ShouldSkipPoll(10.05, 1U, true, true, false, true, true));
+            CHECK(!s.ShouldSkipPoll(10.10, 1U, true, true, false, true, true));
+            CHECK(s.NeedsProbe(kMenuA, 1U, 10.10, false));
+
+            // Mod callback appears on second probe -> connects and invokes immediately.
+            s.RecordProbe(kMenuA, 1U, true, 10.10);
+            CHECK(s.supported && !s.ProbeExhausted());
+            CHECK(s.ShouldInvoke(true, true, 10.10, false));
+            s.RecordInvoke(true, true, true, 10.10);
+            CHECK(s.hasDelivered && s.ShouldSkipPoll(10.11, 1U, true, true, false, true, true));
+            // State change wakes poll and invokes immediately.
+            CHECK(!s.ShouldSkipPoll(10.11, 1U, true, false, false, true, true));
+            CHECK(!s.NeedsProbe(kMenuA, 1U, 10.11, false));
+            CHECK(s.ShouldInvoke(true, false, 10.11, false));
+        }
+
+        // 2. Vanilla menu with no visor HUD mod exhausts initial probes and stays idle,
+        // while a later forced resync re-probes once without unlocking per-frame polling.
+        {
+            VisorHUDMenuState s;
+            double t = 20.0;
+            for (std::uint8_t i = 0; i < VisorHUDMenuState::kMaxInitialProbes; ++i) {
+                CHECK(!s.ShouldSkipPoll(t, 1U, true, true, false, true, true));
+                CHECK(s.NeedsProbe(kMenuA, 1U, t, false));
+                s.RecordProbe(kMenuA, 1U, false, t);
+                if (i < VisorHUDMenuState::kInitialProbeDelaysSec.size()) {
+                    t += VisorHUDMenuState::kInitialProbeDelaysSec[i];
+                }
+            }
+            CHECK(s.ProbeExhausted());
+            CHECK(s.ShouldSkipPoll(t + 100.0, 1U, true, false, false, true, true));
+
+            // Forced resync probes once; if still absent, remains exhausted.
+            CHECK(!s.ShouldSkipPoll(t + 100.0, 1U, true, false, true, true, true));
+            CHECK(s.NeedsProbe(kMenuA, 1U, t + 100.0, true));
+            s.RecordProbe(kMenuA, 1U, false, t + 100.0);
+            CHECK(s.ProbeExhausted());
+            CHECK(s.ShouldSkipPoll(t + 100.1, 1U, true, false, false, true, true));
+
+            // If a late mod registers it by the next forced resync, it connects.
+            CHECK(s.NeedsProbe(kMenuA, 1U, t + 105.0, true));
+            s.RecordProbe(kMenuA, 1U, true, t + 105.0);
+            CHECK(s.supported && s.ShouldInvoke(true, false, t + 105.0, true));
+        }
+
+        // 3. Broken callback returning false backs off and pauses after kMaxInvokeFailures,
+        // preventing infinite per-frame GFxInvoke loops; a new menu instance resets cleanly.
+        {
+            VisorHUDMenuState s;
+            s.RecordProbe(kMenuA, 1U, true, 30.0);
+            double t = 30.0;
+            for (std::uint8_t i = 0; i < VisorHUDMenuState::kMaxInvokeFailures; ++i) {
+                CHECK(!s.ShouldSkipPoll(t, 1U, true, true, false, true, true));
+                CHECK(s.ShouldInvoke(true, true, t, false));
+                s.RecordInvoke(false, true, true, t);
+                if (i + 1U < VisorHUDMenuState::kMaxInvokeFailures) {
+                    // Same-frame and sub-backoff calls are skipped.
+                    CHECK(s.ShouldSkipPoll(t, 1U, true, true, false, true, true));
+                    CHECK(s.ShouldSkipPoll(t + 0.10, 1U, true, true, false, true, true));
+                    t += VisorHUDMenuState::kInvokeRetryDelaySec;
+                }
+            }
+            CHECK(s.InvokeExhausted());
+            CHECK(s.ShouldSkipPoll(t + 60.0, 1U, true, true, false, true, true));
+            CHECK(!s.ShouldInvoke(true, true, t + 60.0, false));
+
+            // New menu pointer or generation resets failure count and probes fresh.
+            CHECK(s.NeedsProbe(kMenuB, 1U, t + 61.0, false));
+            s.RecordProbe(kMenuB, 1U, true, t + 61.0);
+            CHECK(!s.InvokeExhausted() && s.ShouldInvoke(true, true, t + 61.0, false));
+        }
     }
 }
 

@@ -4,6 +4,7 @@
 #include "Integration/AirlockAccess.h"
 #include "Integration/HelmetAcoustics.h"
 #include "Integration/HelmetGripRuntime.h"
+#include "Integration/HelmetVisorHUD.h"
 #include "Integration/OSFEngineAPI.h"
 #include "Integration/PapyrusDispatch.h"
 #include "Integration/PoseTelemetry.h"
@@ -569,6 +570,7 @@ namespace SuitProtocol
         m_variation.Reset();
         m_protocol->ResetForLoad();
         HelmetAcoustics::ResetCachedState();
+        HelmetVisorHUD::ResetCachedState();
         m_runtime->ResetExposureAudio();
         if (retiredWorld) {
             m_runtime->DiscardRetiredWorld();

@@ -2254,7 +2254,7 @@ namespace SuitProtocol
         if (!equipped) {
             acousticSealed = false;
         } else if (m_equippedIntegratedSuit) {
-            acousticSealed = m_vanillaSealed.value_or(true);
+            acousticSealed = m_playerSuitShown && m_vanillaSealed.value_or(true);
         } else if (HelmetWithoutVisibleSuit()) {
             acousticSealed = false;
         } else {
