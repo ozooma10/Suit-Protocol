@@ -18,12 +18,11 @@ namespace SuitProtocol
     {
     public:
         CompanionSession(const LiveSettings& settings, HelmetVariation& variation, RE::Actor* actor, bool automatic = false);
-        bool Initialize(bool restoring);
+        bool Initialize();
         void Tick(double nowSeconds, const FrameUIState& ui, bool loading, bool animationAvailable,
             const CompanionStagger& stagger, std::size_t proximityRank, bool airlockSealing, bool loadDoorSealing,
             FollowerState follower, const Status& player, std::optional<Request> manualCommand,
-            const PlayerSuitContext& playerSuit, bool playerExposedExterior, std::optional<TargetState> playerOverride,
-            const PresentationActorValues* actorValues = nullptr);
+            const ActorPlace& playerPlace, bool playerExposedExterior, std::optional<TargetState> playerOverride);
         void TickPaused(double nowSeconds, const FrameUIState& ui, bool animationAvailable);
         void RequestState(bool sealed);
         void EquipmentChanged();

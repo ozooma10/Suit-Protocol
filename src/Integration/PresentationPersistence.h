@@ -5,10 +5,12 @@
 namespace SuitProtocol::PresentationPersistence
 {
     bool Register();
-    // Callbacks only exchange scalar state. Engine access stays on the frame drain.
-    bool TakeLoaded(std::uint32_t actor, std::uint32_t& snapshot, std::uint64_t& epoch, bool* recorded = nullptr);
-    bool Publish(std::uint32_t actor, std::uint32_t snapshot, std::uint64_t epoch);
-    PresentationState::Companions Companions();
-    bool BindCompanion(std::uint32_t actor, bool automatic = false);
-    bool ClearCompanion(std::uint32_t actor, std::uint64_t epoch);
+    // Legacy v1.0.x / v1.1.0 save migration helpers. Callbacks exchange scalar state
+    // only; actual one-shot Actor Value restoration runs on the verified frame drain.
+    bool HasLegacyPlayer() noexcept;
+    bool HasLegacyCompanions() noexcept;
+    bool TakeLegacyPlayer(std::uint32_t& bits, std::uint64_t& epoch);
+    bool ClearLegacyPlayer(std::uint64_t epoch);
+    bool TakeLegacyCompanions(PresentationState::Companions& out, std::uint64_t& epoch);
+    bool ClearLegacyCompanion(std::uint32_t actor, std::uint64_t epoch);
 }

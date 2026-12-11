@@ -1,4 +1,5 @@
 #include "BuildConfig.h"
+#include "Integration/ApparelVisibilityHook.h"
 #include "Integration/FavoriteHelmetHook.h"
 #include "Integration/Settings.h"
 #include "Integration/HelmetGripRuntime.h"
@@ -61,6 +62,10 @@ namespace
         if constexpr (SuitProtocol::Build::kDevTelemetry) {
             (void)SuitProtocol::Telemetry::PoseTelemetry::Get().InstallComposeHook();
         }
+        if (!SP_PROFILE_CALL("Boot.ApparelVisibilityHook", SuitProtocol::ApparelVisibilityHook::Install())) {
+            REX::ERROR("[Boot] apparel visibility hook failed to install; helmets keep vanilla presentation");
+            return;
+        }
         if (!SP_PROFILE_CALL("Boot.RuntimeInit", SuitProtocol::RuntimeService::Get().Initialize())) {
             REX::ERROR("[Boot] Suit Protocol runtime failed to initialize");
         } else {
@@ -71,7 +76,7 @@ namespace
 
 SFSE_PLUGIN_LOAD(const SFSE::LoadInterface* sfse)
 {
-    SFSE::Init(sfse, { .trampoline = true, .trampolineSize = 128 });
+    SFSE::Init(sfse, { .trampoline = true, .trampolineSize = 256 });
     const auto version = sfse->RuntimeVersion();
     SP_PROFILE_HOST_INIT(version.string());
     SP_PROFILE_SCOPE("Boot.PluginLoad");

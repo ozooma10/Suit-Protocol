@@ -5,10 +5,8 @@
 #include "Core/HelmetScenes.h"
 #include "Integration/PluginPaths.h"
 #include "Integration/PapyrusDispatch.h"
-#include "Integration/PresentationPersistence.h"
 #include "Integration/HelmetAppearance.h"
 #include "Integration/HelmetModelSelection.h"
-#include "Integration/CompanionApparel.h"
 #include "Integration/OSFEngineAPI.h"
 #include "Integration/PoseTelemetry.h"
 #include "Core/DiagnosticNames.h"
@@ -1157,7 +1155,7 @@ namespace SuitProtocol
     void StarfieldRuntime::TickBeltTether(const RE::NiPointer<RE::NiAVObject>& root, bool loading)
     {
         SP_PROFILE_SCOPE("Tether.Tick");
-        const bool companionSuitHidden = m_actor && (!m_companionSuitAllowed || !m_presentationValues.showSuit);
+        const bool companionSuitHidden = m_actor && !m_suitShown;
         if (!root || !m_settings.UseBeltClip() || HelmetPresentationExcluded() || companionSuitHidden ||
             !UseBeltTetherFor(m_proxyHelmetForm)) {
             StashTether();
@@ -1484,13 +1482,10 @@ namespace SuitProtocol
 
     void StarfieldRuntime::LogHelmetDiagnostics() const
     {
-        REX::INFO("[Presentation {:08X}] visual={} showSuit={} suitAllowed={} externalSuitChange={} ownership={:#x} canHide={} airlockInterior={} excluded={} integrated={} suitShown={} holdShowSuit={} nativelyShown={}",
-            ActorFormID(), SealedName(VisualSealed()), m_presentationValues.showSuit,
-            m_companionSuitAllowed, m_suitOverrideChanged, m_presentation.Snapshot(),
-            CanHideHelmet(), HasAirlockInteriorKeyword(), HelmetPresentationExcluded(),
-            EquippedIntegratedSuit(), m_suitShown,
-            m_actor ? m_companionDecision.holdShowSuit : false,
-            m_actor ? m_companionDecision.nativelyShown : m_playerSuitShown);
+        REX::INFO("[Presentation {:08X}] visual={} vanillaMask={:#x} override={} suitShown={} vanillaSealed={} canHide={} airlockInterior={} excluded={} integrated={}",
+            ActorFormID(), SealedName(VisualSealed()), m_vanillaMask, HelmetMaskOverrideName(m_activeOverride),
+            m_suitShown, m_vanillaSealed.value_or(true), CanHideHelmet(), HasAirlockInteriorKeyword(),
+            HelmetPresentationExcluded(), EquippedIntegratedSuit());
         REX::INFO("[Hair] diagnostic: fade alpha={:.2f} scalp targets={}", m_hairVisibility.Alpha(), m_hairVisibility.TargetCount());
         std::size_t equippedArmorCount{};
         if (auto* actor = GetActor()) {

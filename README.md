@@ -26,8 +26,7 @@ Suit Protocol automatically removes your helmet when you enter breathable air, a
 ## Getting started
 
 1. Install with MO2 or Vortex and launch through SFSE.
-2. Keep Starfield's **Hide helmet in breathable areas** option on.
-3. Wear a helmet, holster your weapon, and walk through an airlock.
+2. Wear a spacesuit and helmet, holster your weapon, and walk through an airlock.
 
 ## Settings
 
@@ -53,7 +52,7 @@ Open **Mod Settings > Suit Protocol** from the pause menu.
 - Followers copy your **Toggle helmet**. **Carry helmet** is player-only.
 - A helmet you are holding stays in your hand through dialogue and Photo Mode.
 - Suits with a built-in helmet (Starborn, Apollo, Heavy Miner Powered Rig, and similar) or helmets without ground models are ignored.
-- If Starfield or a spacesuit auto-hide mod hides your spacesuit (for example in settlements or breathable areas), your helmet and your followers' spacesuits stay hidden with it.
+- Suit Protocol never edits your spacesuit or helmet Actor Values. If Starfield or an auto-hide/companion spacesuit mod hides your spacesuit or a follower's spacesuit, Suit Protocol leaves them in their normal outfits and only animates followers while their spacesuit is already shown.
 - Crew assigned only to a ship or outpost keep their normal outfits.
 
 ## Custom helmet fits

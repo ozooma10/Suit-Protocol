@@ -32,8 +32,12 @@ anywhere else, queue a command. Commands from before a load are dropped.
 
 ### Automatic mode
 
-- The target comes from vanilla's cosmetic helmet-hide condition (`000B1209`, which delegates to `000B1208`),
-  checked per actor.
+- Helmet visibility is controlled by hooking `Actor::ComputeApparelVisibilityMask` (vtable slot `0x134` on
+  `Actor` and `PlayerCharacter`, plus all seven direct engine call sites) rather than mutating cosmetic Actor
+  Values (`000B120B`, `000B120D`, `000A73F8`). The hook overrides only the helmet and headwear bits (`0x12`)
+  while the actor's spacesuit body bit (`0x01`) is shown.
+- Safe-air decisions come from Starfield's unmodified visibility mask together with the pure environment
+  conditions (`000B1205` not-breathable and `0011F365` hazardous), checked per actor.
 - It waits while the actor is busy: combat and 4 s after, weapon drawn, menus, dialogue, furniture,
   swimming or another scene.
 - A removal waits as long as it has to. A seal in unsafe air snaps on after 5 s.
@@ -46,17 +50,15 @@ anywhere else, queue a command. Commands from before a load are dropped.
 
 The roster is vanilla's `ActiveFollowers` collection, so multi-follower mods work. Papyrus polling is the
 fallback. Each follower uses its own surroundings and starts a moment after the player, nearest first.
-Followers only promote cosmetic spacesuit visibility (`000A73F8`) when Starfield's live suit conditions
-(`00194ABF`, `000E55E4`, `000B1208`, including `PlayerRef`-targeted conditions) and the player's spacesuit
-visibility and preferences (`000B120C`, `000B120B`, `000A73F8`, `000B120E`) allow spacesuits there, and skip
-promoting `000A73F8` in breathable air whenever a follower's suit is already shown natively (such as with
-linked-companion spacesuit mods). When a settlement, auto-hide, or companion spacesuit mod hides suits,
-followers release without suppressing automatic re-enrollment once suits are shown again.
+Suit Protocol never forces or promotes companion spacesuits (`000A73F8`): followers enroll only while
+Starfield or installed companion/spacesuit mods already show their spacesuit (`0x01` set in the unmodified
+visibility mask), and release cleanly without suppressing re-enrollment whenever their spacesuit is hidden.
 
 ### Saves
 
-The mod changes a few cosmetic actor values while it runs. It saves which ones it owns, so the player's own
-setting is restored after a load. If something else changes a value, the mod gives it up.
+Suit Protocol does not mutate cosmetic Actor Values during normal play. On loads of older v1.0.x / v1.1.0
+saves whose `.osf` sidecar recorded owned `000B120B`, `000B120D`, or `000A73F8` values, a one-shot migration
+restores any still-matching values back to their saved baselines and clears the record.
 
 ## Papyrus compilation
 

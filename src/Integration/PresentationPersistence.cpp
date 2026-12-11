@@ -13,15 +13,20 @@ namespace SuitProtocol::PresentationPersistence
         constexpr auto kCompanion = OSF_PERSISTENCE_FOURCC('C', 'O', 'M', 'P');
         std::mutex g_lock;
         PresentationState g_state;
-        std::atomic<std::uint64_t> g_epoch{ 1 };
-        std::atomic_bool g_hasCompanions{ false };
+        std::atomic_bool g_hasLegacyPlayer{ false };
+        std::atomic_bool g_hasLegacyCompanions{ false };
+
+        void SyncFlagsLocked() noexcept
+        {
+            g_hasLegacyPlayer.store(g_state.HasPendingPlayer(), std::memory_order_release);
+            g_hasLegacyCompanions.store(g_state.HasPendingCompanions(), std::memory_order_release);
+        }
 
         void Loaded(PresentationState::Snapshot state)
         {
             std::scoped_lock lock{ g_lock };
             g_state.Load(std::move(state));
-            g_epoch.fetch_add(1, std::memory_order_release);
-            g_hasCompanions.store(!g_state.Save().companions.empty(), std::memory_order_release);
+            SyncFlagsLocked();
         }
 
         std::uint8_t Save(void*, OSFRecordWriterV1* writer) noexcept try
@@ -35,10 +40,10 @@ namespace SuitProtocol::PresentationPersistence
             }
             return 1;
         } catch (const std::exception& e) {
-            REX::ERROR("[Persistence] could not save presentation state: {}", e.what());
+            REX::ERROR("[Persistence] could not save legacy presentation migration state: {}", e.what());
             return 0;
         } catch (...) {
-            REX::ERROR("[Persistence] could not save presentation state");
+            REX::ERROR("[Persistence] could not save legacy presentation migration state");
             return 0;
         }
 
@@ -59,6 +64,7 @@ namespace SuitProtocol::PresentationPersistence
                         reader->ReadRecordData(reader, companion, sizeof(companion)) != sizeof(companion) || companion[2] > 1 ||
                         !companion[0] || companion[0] == PresentationState::kPlayer ||
                         (companion[1] & ~PresentationState::kCompanionMask)) return 0;
+                    if (companion[1] == 0U) continue;
                     std::uint32_t resolved{};
                     if (reader->ResolveFormID(reader, companion[0], &resolved) && resolved && resolved != PresentationState::kPlayer) {
                         if (!saved.companions.emplace(resolved, PresentationState::Companion{ companion[1], companion[2] != 0 }).second)
@@ -66,14 +72,13 @@ namespace SuitProtocol::PresentationPersistence
                     }
                 }
             }
-            saved.playerRecorded = playerSeen;
             Loaded(std::move(saved));
             return 1;
         } catch (const std::exception& e) {
-            REX::ERROR("[Persistence] could not load presentation state: {}", e.what());
+            REX::ERROR("[Persistence] could not load legacy presentation migration state: {}", e.what());
             return 0;
         } catch (...) {
-            REX::ERROR("[Persistence] could not load presentation state");
+            REX::ERROR("[Persistence] could not load legacy presentation migration state");
             return 0;
         }
     }
@@ -95,39 +100,43 @@ namespace SuitProtocol::PresentationPersistence
         return api->RegisterClient(api, &client) != 0;
     }
 
-    bool TakeLoaded(std::uint32_t actor, std::uint32_t& snapshot, std::uint64_t& epoch, bool* recorded)
+    bool HasLegacyPlayer() noexcept
     {
-        if (epoch && epoch == g_epoch.load(std::memory_order_acquire)) return false;
-        std::scoped_lock lock{ g_lock };
-        return g_state.TakeLoaded(actor, snapshot, epoch, recorded);
+        return g_hasLegacyPlayer.load(std::memory_order_acquire);
     }
 
-    bool Publish(std::uint32_t actor, std::uint32_t snapshot, std::uint64_t epoch)
+    bool HasLegacyCompanions() noexcept
     {
-        std::scoped_lock lock{ g_lock };
-        return g_state.Publish(actor, snapshot, epoch);
+        return g_hasLegacyCompanions.load(std::memory_order_acquire);
     }
 
-    PresentationState::Companions Companions()
+    bool TakeLegacyPlayer(std::uint32_t& bits, std::uint64_t& epoch)
     {
-        if (!g_hasCompanions.load(std::memory_order_acquire)) return {};
+        if (!g_hasLegacyPlayer.load(std::memory_order_acquire)) return false;
         std::scoped_lock lock{ g_lock };
-        return g_state.Save().companions;
+        return g_state.TakePendingPlayer(bits, epoch);
     }
 
-    bool BindCompanion(std::uint32_t actor, bool automatic)
+    bool ClearLegacyPlayer(std::uint64_t epoch)
     {
         std::scoped_lock lock{ g_lock };
-        const bool bound = g_state.BindCompanion(actor, automatic);
-        if (bound) g_hasCompanions.store(true, std::memory_order_release);
-        return bound;
+        const bool cleared = g_state.ClearPendingPlayer(epoch);
+        SyncFlagsLocked();
+        return cleared;
     }
 
-    bool ClearCompanion(std::uint32_t actor, std::uint64_t epoch)
+    bool TakeLegacyCompanions(PresentationState::Companions& out, std::uint64_t& epoch)
+    {
+        if (!g_hasLegacyCompanions.load(std::memory_order_acquire)) return false;
+        std::scoped_lock lock{ g_lock };
+        return g_state.TakePendingCompanions(out, epoch);
+    }
+
+    bool ClearLegacyCompanion(std::uint32_t actor, std::uint64_t epoch)
     {
         std::scoped_lock lock{ g_lock };
-        const bool cleared = g_state.ClearCompanion(actor, epoch);
-        if (cleared) g_hasCompanions.store(!g_state.Save().companions.empty(), std::memory_order_release);
+        const bool cleared = g_state.ClearPendingCompanion(actor, epoch);
+        SyncFlagsLocked();
         return cleared;
     }
 }

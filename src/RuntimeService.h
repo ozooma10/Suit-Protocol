@@ -127,15 +127,15 @@ namespace SuitProtocol
         void PollLoadDoor(std::uint32_t cell, bool fading, double nowSeconds);
         std::vector<std::uint32_t> CompanionIDs() const;
         void HandleCompanion(const CompanionCommand& command);
-        void BindCompanion(std::uint32_t actor, bool restoring, bool automatic = false,
-            const PlayerSuitContext* playerSuit = nullptr, const PresentationActorValues* actorValues = nullptr);
+        void BindCompanion(std::uint32_t actor, bool automatic = false);
+        void MigrateLegacyCompanions();
         void PollFollower(double nowSeconds);
         void ResetFollowerWatch();
         void ObserveFollowers(FollowerSnapshot members, double now);
         void RefreshFollowingActors(double now);
         void RefreshEquipmentActors();
         void TickCompanion(double nowSeconds, const FrameUIState& ui, bool loading, bool animationAvailable,
-            const Status& player, const PresentationActorValues* actorValues = nullptr);
+            const Status& player);
         void SampleCompanionProximity(std::vector<FollowerProximity>& out) const;
         void ExecuteReconciliation(ReconcileOrigin origin, bool animationAvailable = false, bool fading = false);
         void PublishFavoriteHelmetState(bool ready) noexcept;
@@ -199,7 +199,7 @@ namespace SuitProtocol
         AirlockCycle m_airlock;
         LoadDoorSeal m_loadDoor;
         PlaceTracker m_place;
-        PlayerSuitContext m_lastPlayerSuit{};
+        bool m_lastPlayerSuitShown{ true };
         bool m_needsReconcile{ true };
         bool m_excluded{}; // Helmet presentation exclusion as of the last reconciliation.
         bool m_wasLoading{};

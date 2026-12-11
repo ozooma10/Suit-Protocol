@@ -41,19 +41,20 @@ try {
     Command 'coc QASmoke'
     $null = Wait-Cell 0x2BE3A9 -Timeout 20 -AllowMenus
     Command ($actorHex + '.moveto player 1.5 2 0')
+    Command ($actorHex + '.setav A73F8 1')
     Start-Sleep -Seconds 2
     Capture 'indoor-native-outfit'
     $null = Wait-Dump 'breathable=true'
     $line = (Get-LogMark $log)
     Bind
-    $sample = Companion 'visual=SEALED showSuit=true suitAllowed=true externalSuitChange=false ownership=0x140'
+    $sample = Companion 'visual=SEALED .*override=SEALED suitShown=true'
     Capture 'indoor-bound-helmet'
     Request $false
     $null = Companion 'phase=3 .*scene=[1-9]'
     Start-Sleep -Milliseconds 1000
     CaptureMotion 'sarah-removal-motion'
     $sample = Companion 'phase=0 desired=0 scene=0 hold=0'
-    if ($sample -notmatch 'visual=UNSEALED showSuit=true') { throw 'Suit prerequisite was not held during stow.' }
+    if ($sample -notmatch 'visual=UNSEALED .*suitShown=true') { throw 'Spacesuit was not shown during stow.' }
     $null = Player 'SEALED'
     Capture 'sarah-stowed'
     Request $true
@@ -102,15 +103,11 @@ try {
     Command 'cgf "SuitProtocolNative.ForceReconciliation"'
     $loadLine = (Get-LogMark $log)
     Command ('load ' + $saveName)
-    $null = Wait-Observed 'loaded companion ownership' { Since $loadLine } { param($s) $s -match 'restored explicit manual session' -and $s -match 'restored cosmetic ownership 0x1' } 25
-    $sample = Companion 'phase=2 desired=1 scene=0 hold=0'
-    if ($sample -notmatch 'visual=SEALED showSuit=true suitAllowed=true') { throw 'Loaded suit prerequisite is missing.' }
+    $null = Wait-Observed 'load reconciliation completed' { Since $loadLine } { param($s) $s -match '\[Command\] LoadReconciliation' } 25
     $null = Dump 'Protocol'
     Command ($actorHex + '.moveto player 1.5 2 0')
     Start-Sleep -Seconds 2
     Capture 'motion-load-helmet-restored'
-    Release
-    Capture 'motion-load-release-outfit'
     Record 'motion-save-load-release' $line
 
     $line = (Get-LogMark $log)
@@ -129,6 +126,7 @@ try {
     Command ($actorHex + '.setav A73F8 0')
     $null = Companion 'no live session; saved binding 00000000'
     Capture 'external-suit-write-respected'
+    Command ($actorHex + '.setav A73F8 1')
     Bind
     Command ($actorHex + '.setav B120E 1')
     $null = Companion 'no live session; saved binding 00000000'
@@ -137,6 +135,7 @@ try {
     Start-Sleep -Seconds 2
     Capture 'force-hide-rebound-helmet'
     Release
+    Command ($actorHex + '.setav A73F8 0')
     Capture 'final-native-outfit'
     Record 'native-and-external-hide-release' $line
     Command 'cgf "SuitProtocolNative.ForceReconciliation"'

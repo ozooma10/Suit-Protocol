@@ -1,7 +1,6 @@
 #include "Integration/CompanionSession.h"
 #include "Integration/ActorFrame.h"
 #include "Integration/AirlockAccess.h"
-#include "Integration/PresentationPersistence.h"
 #include "Core/DiagnosticNames.h"
 #include "Profiling/Profile.h"
 
@@ -11,13 +10,11 @@ namespace SuitProtocol
         m_runtime(settings, variation, actor), m_protocol(m_runtime), m_automatic(automatic)
     {}
 
-    bool CompanionSession::Initialize(bool restoring)
+    bool CompanionSession::Initialize()
     {
         if (!m_runtime.Initialize()) return false;
-        // Restore already-owned values even if equipment changed in the save.
-        if (!restoring && (!m_runtime.ActorLoaded() || !m_runtime.EquippedHelmetCarriable())) return false;
-        if (!PresentationPersistence::BindCompanion(ActorFormID(), m_automatic)) return false;
-        REX::INFO("[Companion {:08X}] {} {} session", ActorFormID(), restoring ? "restored" : "bound",
+        if (!m_runtime.ActorLoaded() || !m_runtime.EquippedHelmetCarriable()) return false;
+        REX::INFO("[Companion {:08X}] bound {} session", ActorFormID(),
             m_automatic ? "automatic follower" : "explicit manual");
         return true;
     }
@@ -25,8 +22,7 @@ namespace SuitProtocol
     void CompanionSession::Tick(double nowSeconds, const FrameUIState& ui, bool loading, bool animationAvailable,
         const CompanionStagger& stagger, std::size_t proximityRank, bool airlockSealing, bool loadDoorSealing,
         FollowerState follower, const Status& player, std::optional<Request> manualCommand,
-        const PlayerSuitContext& playerSuit, bool playerExposedExterior, std::optional<TargetState> playerOverride,
-        const PresentationActorValues* actorValues)
+        const ActorPlace& playerPlace, bool playerExposedExterior, std::optional<TargetState> playerOverride)
     {
         if (m_released) return;
         SP_PROFILE_SCOPE("Companion.SessionTick");
@@ -59,13 +55,12 @@ namespace SuitProtocol
             }
             return *hasAirlockInteriorCache;
         };
-        const auto& playerPlace = playerSuit.place;
         const auto currentStatus = m_protocol.GetStatus();
         const bool staleClearFinished = m_staleAirlock.ClearedInFlight() &&
             m_staleAirlock.NeedsFreshConditions(readAirlockInterior());
         m_runtime.RefreshHelmetPresentation(nowSeconds, m_needsReconcile || areaChanged || cellChanged ||
             HelmetPolicyCadence::NeedsFreshPolicy(currentStatus) || m_cleanup.Requested() || manualCommand ||
-            staleClearFinished, &currentStatus, &playerSuit, &place, actorValues);
+            staleClearFinished, &currentStatus);
         if (!m_runtime.VanillaSealed()) return;
 
         auto* actor = frame.Actor();
@@ -73,20 +68,15 @@ namespace SuitProtocol
         if ((actor->IsDead() || !carriable) && !m_cleanup.Requested())
             RequestRelease(CompanionReleaseReason::PresentationConflict);
         if (!m_runtime.CompanionPresentationAllowed() && !m_cleanup.Requested()) {
-            if (m_runtime.ExternalSuitOverrideChanged()) {
-                REX::WARN("[Companion {:08X}] releasing: spacesuit visibility externally changed", ActorFormID());
-                RequestRelease(CompanionReleaseReason::PresentationConflict);
-            } else {
-                REX::INFO("[Companion {:08X}] releasing: spacesuit hidden by native or mod policy", ActorFormID());
-                RequestRelease(CompanionReleaseReason::SuitHidden);
-            }
+            REX::INFO("[Companion {:08X}] releasing: spacesuit hidden by native or mod policy", ActorFormID());
+            RequestRelease(CompanionReleaseReason::SuitHidden);
         }
         if (m_cleanup.Requested()) {
             m_runtime.BeginPresentationRelease();
             m_protocol.Reconcile(TargetFor(*m_runtime.VanillaSealed()));
             if (m_runtime.ReleasePresentation()) {
-                m_released = PresentationPersistence::ClearCompanion(ActorFormID(), m_runtime.PresentationEpoch());
-                if (m_released) REX::INFO("[Companion {:08X}] released; vanilla presentation restored", ActorFormID());
+                m_released = true;
+                REX::INFO("[Companion {:08X}] released; vanilla presentation restored", ActorFormID());
             }
             return;
         }

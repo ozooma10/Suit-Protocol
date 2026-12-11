@@ -51,7 +51,7 @@ try {
     }
     Command ('load ' + $save)
     $null = Wait-Observed 'new load reconciliation after scene interruption' { Since $loadMark } {
-        param($text) $text -match '\[Command\] LoadReconciliation' -and $text -match '\[Presentation\] restored cosmetic ownership'
+        param($text) $text -match '\[Command\] LoadReconciliation'
     } 45
     if ((Since $mark) -match ('\[FirstPerson\] scene ' + $result.interruptedScene + ' ended cause=0')) {
         throw 'The first scene finished normally before the private save was restored.'

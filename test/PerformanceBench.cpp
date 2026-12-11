@@ -15,7 +15,7 @@
 #include "Core/HelmetBoundsGrip.h"
 #include "Core/HelmetFitCatalog.h"
 #include "Core/HelmetModelFits.h"
-#include "Core/HelmetPresentation.h"
+#include "Core/ApparelVisibility.h"
 #include "Core/HelmetProfiles.h"
 #include "Core/HelmetScenes.h"
 #include "Core/HelmetVariation.h"
@@ -591,16 +591,21 @@ namespace
         }
 
         PresentationState saved;
-        for (const auto& [id, state] : followers) saved.BindCompanion(id, true);
+        const PresentationState::Snapshot legacySeed{
+            .player = 0x28U,
+            .companions = { { 1U, { 0x140U, true } }, { 2U, { 0x140U, true } } }
+        };
         bench.Measure("persistence_roundtrip", "policy", "per_event",
-            "PresentationState save/load/take/publish", 128, [&](unsigned i) {
-                saved.Load(saved.Save());
+            "PresentationState legacy migration load/take/clear", 128, [&](unsigned i) {
+                saved.Load(legacySeed);
                 std::uint32_t bits{};
                 std::uint64_t epoch{};
-                const auto id = i % 4 + 1;
-                if (!saved.TakeLoaded(id, bits, epoch) || !saved.Publish(id, i & 63, epoch))
-                    throw std::runtime_error("persistence round trip failed");
-                return bits;
+                if (!saved.TakePendingPlayer(bits, epoch) || !saved.ClearPendingPlayer(epoch))
+                    throw std::runtime_error("legacy player migration round trip failed");
+                PresentationState::Companions pending;
+                if (!saved.TakePendingCompanions(pending, epoch) || !saved.ClearPendingCompanion((i & 1U) + 1U, epoch))
+                    throw std::runtime_error("legacy companion migration round trip failed");
+                return bits + static_cast<std::uint32_t>(pending.size());
             });
 
         AirlockCycle airlock;
@@ -632,13 +637,13 @@ namespace
         }
 
         {
-            HelmetPresentation pres;
             bench.Measure("helmet_presentation_eval", "policy", "per_frame_main",
-                "HelmetPresentation Observe + Present + Snapshot", 8192, [&](unsigned i) {
-                    const bool canHide = (i & 1U) != 0U;
-                    pres.Observe({ canHide, false, true });
-                    const auto v = pres.Present((i & 2U) != 0U, canHide, true);
-                    return int(pres.Snapshot()) + int(v.forceHide);
+                "ApparelVisibility evaluate + override + refresh guard", 8192, [&](unsigned i) {
+                    const std::uint32_t vanillaMask = (i & 1U) ? 0x15U : 0x07U;
+                    const auto sample = EvaluateApparelPresentation({ vanillaMask, (i & 2U) != 0U });
+                    const auto mode = (i & 4U) ? HelmetMaskOverride::Sealed : HelmetMaskOverride::Unsealed;
+                    const auto masked = ApplyHelmetMaskOverride(sample.vanillaMask, mode);
+                    return static_cast<int>(masked) + int(ShouldExpediteApparelRefresh(vanillaMask, masked));
                 });
         }
 

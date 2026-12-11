@@ -2,6 +2,7 @@
 #include "Core/DiagnosticNames.h"
 #include "Integration/ActorFrame.h"
 #include "Integration/AirlockAccess.h"
+#include "Integration/ApparelVisibilityHook.h"
 #include "Integration/HelmetAcoustics.h"
 #include "Integration/HelmetGripRuntime.h"
 #include "Integration/HelmetVisorHUD.h"
@@ -101,11 +102,14 @@ namespace SuitProtocol
         if (!tasks || tasks->Version() < SFSE::TaskInterface::kVersion || !engine) {
             return fail("SFSE tasks and OSF Animation Engine Services API are required");
         }
-        if (!PresentationPersistence::Register()) return fail("OSF per-save persistence required for cosmetic ownership");
+        if (!PresentationPersistence::Register()) {
+            REX::WARN("[Runtime] OSF per-save persistence unavailable; legacy v1.1 save AV migration skipped");
+        }
         m_engineEventToken = engine->Subscribe([](OSF::API::EngineEvent event, void* context) {
             if (event != OSF::API::EngineEvent::WorldReset) return;
             SP_PROFILE_SCOPE("Event.WorldReset");
             SP_PROFILE_HOST_WORLD_RESET("engine-world-reset");
+            ApparelVisibilityHook::ClearAllOverrides();
             auto& self = *static_cast<RuntimeService*>(context);
             self.m_followerWatchToken.store(0, std::memory_order_release);
             self.m_commandEpoch.fetch_add(1, std::memory_order_acq_rel);
@@ -359,8 +363,6 @@ namespace SuitProtocol
             }
         } else {
             bool areaChanged = false;
-            PresentationActorValues frameActorValues{};
-            const PresentationActorValues* frameActorValuesPtr = nullptr;
             if (loading) {
                 m_frameManualCommand.reset();
                 PublishFavoriteHelmetState(false);
@@ -379,13 +381,11 @@ namespace SuitProtocol
                     m_place.Observe(m_runtime->ReadPlace(&m_place.Current()), ui.fading, m_needsReconcile));
                 areaChanged = step.areaChanged;
 
-                frameActorValues = StarfieldRuntime::ResolvePresentationActorValues();
-                frameActorValuesPtr = &frameActorValues;
                 const auto protocolStatus = m_protocol->GetStatus();
                 const bool forceConditions = m_needsReconcile || areaChanged || step.cellChanged ||
                     HelmetPolicyCadence::NeedsFreshPolicy(protocolStatus);
                 SP_PROFILE_CALL("Tick.HelmetPresentation",
-                    m_runtime->RefreshHelmetPresentation(nowSeconds, forceConditions, &protocolStatus, nullptr, nullptr, frameActorValuesPtr));
+                    m_runtime->RefreshHelmetPresentation(nowSeconds, forceConditions, &protocolStatus));
                 if (m_needsReconcile) {
                     ExecuteReconciliation(ReconcileOrigin::Load);
                     m_needsReconcile = false;
@@ -537,10 +537,7 @@ namespace SuitProtocol
                         m_companionStagger.Observe(nowSeconds, frame.Cell(), status, automatic, {});
                     }
                 }
-                if (frameActorValuesPtr) {
-                    frameActorValues.playerLiveHideHelmet = m_runtime->LiveHideHelmetValue();
-                }
-                TickCompanion(nowSeconds, ui, loading, animationAvailable, status, frameActorValuesPtr);
+                TickCompanion(nowSeconds, ui, loading, animationAvailable, status);
                 m_frameManualCommand.reset();
             }
             // A load screen keeps the last report; a new world starts empty.
@@ -608,6 +605,7 @@ namespace SuitProtocol
 
     void RuntimeService::ResetWorld(bool retiredWorld)
     {
+        ApparelVisibilityHook::ClearAllOverrides();
         PublishFavoriteHelmetState(false);
         ResetPendingFavoriteEquip();
         ResyncMenuStateMask();
@@ -627,7 +625,7 @@ namespace SuitProtocol
         m_loadDoor.Reset();
         m_autoPolicy.Reset();
         m_place.Reset();
-        m_lastPlayerSuit = {};
+        m_lastPlayerSuitShown = true;
         m_nextCompanionBindAt = 0;
         m_variation.Reset();
         m_protocol->ResetForLoad();
@@ -637,6 +635,7 @@ namespace SuitProtocol
         if (retiredWorld) {
             m_runtime->DiscardRetiredWorld();
         } else {
+            m_runtime->ResetPresentationForLoad();
             m_runtime->ResetFirstPersonForLoad();
             m_runtime->ResetHelmetSceneAppearance();
             m_runtime->ResetHeadlamp();
@@ -856,9 +855,7 @@ namespace SuitProtocol
                 logMember(0, members ? FollowerState::None : FollowerState::Unavailable);
             for (const auto& [id, session] : m_companions) session->Dump();
             if (m_companions.empty()) {
-                const auto saved = PresentationPersistence::Companions();
-                if (saved.empty()) REX::INFO("[Companion] no live session; saved binding 00000000");
-                for (const auto& [id, state] : saved) REX::INFO("[Companion] no live session; saved binding {:08X}", id);
+                REX::INFO("[Companion] no live session; saved binding 00000000");
             }
             REX::INFO("[CompanionDump] end");
             break;
@@ -975,48 +972,60 @@ namespace SuitProtocol
         m_loggedBusy = busy;
     }
 
-    void RuntimeService::BindCompanion(std::uint32_t actorID, bool restoring, bool automatic,
-        const PlayerSuitContext* playerSuit, const PresentationActorValues* actorValues)
+    void RuntimeService::MigrateLegacyCompanions()
+    {
+        if (!PresentationPersistence::HasLegacyCompanions()) return;
+        PresentationState::Companions pending;
+        std::uint64_t epoch{};
+        if (!PresentationPersistence::TakeLegacyCompanions(pending, epoch)) return;
+        for (const auto& [actorID, state] : pending) {
+            auto* actor = RE::TESForm::LookupByID<RE::Actor>(actorID);
+            if (!actor || !actor->parentCell || !actor->parentCell->IsAttached()) continue;
+            if (StarfieldRuntime::MigrateLegacyActorValues(*actor, state.bits, true)) {
+                (void)PresentationPersistence::ClearLegacyCompanion(actorID, epoch);
+            }
+        }
+    }
+
+    void RuntimeService::BindCompanion(std::uint32_t actorID, bool automatic)
     {
         SP_PROFILE_SCOPE("Companion.Bind");
         if (m_companions.contains(actorID)) return;
         auto* actor = actorID && actorID != kPlayerFormID ? RE::TESForm::LookupByID<RE::Actor>(actorID) : nullptr;
         if (!actor) {
-            if (!automatic && !restoring) REX::WARN("[Companion] actor {:08X} is unavailable", actorID);
+            if (!automatic) REX::WARN("[Companion] actor {:08X} is unavailable", actorID);
             return;
         }
-        if (!restoring) {
-            if (automatic) {
-                const auto loaded = actor->loadedData.LockRead();
-                if (!*loaded || !(*loaded)->data3D) return;
-            }
-            auto* npc = actor->GetNPC();
-            auto* race = npc ? npc->GetRace() : nullptr;
-            const auto* raceName = race ? race->GetFormEditorID() : nullptr;
-            if (actor->IsDead() || !raceName || std::string_view{ raceName } != "HumanRace") {
-                REX::WARN("[Companion] {:08X} is not a living human reference", actorID);
-                if (automatic) m_suppressedCompanions.insert(actorID);
-                return;
-            }
-            // Respect native settlement hiding and auto-hide mods before binding an
-            // automatic follower so Suit Protocol never promotes A73F8 in areas where
-            // spacesuits should stay hidden. Suppress followers who aren't wearing a
-            // spacesuit body at all until a TESEquipEvent arrives; leave policy-hidden
-            // followers unsuppressed so they enroll once entering an area where suits show.
-            if (automatic) {
-                if (!playerSuit || !playerSuit->valid) return;
-                const auto check = StarfieldRuntime::CheckCompanionSuitForBind(*actor, *playerSuit, actorValues);
-                if (check == CompanionSuitBindCheck::NoSpacesuitBody) {
-                    m_suppressedCompanions.insert(actorID);
-                    return;
-                }
-                if (check != CompanionSuitBindCheck::Allowed) return;
-            }
+        if (automatic) {
+            const auto loaded = actor->loadedData.LockRead();
+            if (!*loaded || !(*loaded)->data3D) return;
+        }
+        auto* npc = actor->GetNPC();
+        auto* race = npc ? npc->GetRace() : nullptr;
+        const auto* raceName = race ? race->GetFormEditorID() : nullptr;
+        if (actor->IsDead() || !raceName || std::string_view{ raceName } != "HumanRace") {
+            REX::WARN("[Companion] {:08X} is not a living human reference", actorID);
+            if (automatic) m_suppressedCompanions.insert(actorID);
+            return;
+        }
+        // Only animate companions when Starfield or installed mods already show
+        // their spacesuit. Suppress followers without an equipped spacesuit body
+        // until a TESEquipEvent arrives; leave suit-hidden followers unsuppressed
+        // so they enroll as soon as Starfield or a mod shows their suit.
+        const auto check = StarfieldRuntime::CheckCompanionSuitForBind(*actor);
+        if (check == CompanionSuitBindCheck::NoSpacesuitBody) {
+            if (automatic) m_suppressedCompanions.insert(actorID);
+            else REX::WARN("[Companion] {:08X} binding rejected: no spacesuit body equipped", actorID);
+            return;
+        }
+        if (check != CompanionSuitBindCheck::Allowed) {
+            if (!automatic) REX::INFO("[Companion] {:08X} binding skipped: spacesuit currently hidden by Starfield or mods", actorID);
+            return;
         }
         auto session = std::make_unique<CompanionSession>(m_settings, m_variation, actor, automatic);
-        if (!session->Initialize(restoring)) {
+        if (!session->Initialize()) {
             REX::WARN("[Companion] {:08X} binding rejected; requires loaded 3D and a carriable standalone helmet", actorID);
-            if (automatic && !restoring) m_suppressedCompanions.insert(actorID);
+            if (automatic) m_suppressedCompanions.insert(actorID);
             return;
         }
         m_companions.emplace(actorID, std::move(session));
@@ -1154,26 +1163,27 @@ namespace SuitProtocol
     }
 
     void RuntimeService::TickCompanion(double nowSeconds, const FrameUIState& ui, bool loading, bool animationAvailable,
-        const Status& player, const PresentationActorValues* actorValues)
+        const Status& player)
     {
         const bool enabled = m_settings.companionEnabled;
         if (loading) {
             m_followers.Reset();
             m_nextNativeFollowerAt = 0.0;
         } else if (enabled) PollFollower(nowSeconds);
-        const PlayerSuitContext playerSuit = loading ? PlayerSuitContext{} : m_runtime->GetPlayerSuitContext(m_place.Current());
-        if (!loading && playerSuit.valid && playerSuit != m_lastPlayerSuit) {
-            m_lastPlayerSuit = playerSuit;
-            m_nextCompanionBindAt = 0.0;
+        if (!loading && m_runtime->VanillaSealed()) {
+            const bool playerSuitShown = m_runtime->SuitShown();
+            if (playerSuitShown != m_lastPlayerSuitShown) {
+                m_lastPlayerSuitShown = playerSuitShown;
+                m_nextCompanionBindAt = 0.0;
+            }
         }
         if (!loading && nowSeconds >= m_nextCompanionBindAt) {
             m_nextCompanionBindAt = nowSeconds + 1.0;
-            const auto saved = PresentationPersistence::Companions();
-            for (const auto& [id, state] : saved) BindCompanion(id, true, state.automatic, &playerSuit, actorValues);
+            MigrateLegacyCompanions();
             if (enabled) {
                 for (const auto id : m_followingActors)
-                    if (!saved.contains(id) && !m_suppressedCompanions.contains(id) &&
-                        m_followers.StateFor(id, nowSeconds) == FollowerState::Following) BindCompanion(id, false, true, &playerSuit, actorValues);
+                    if (!m_suppressedCompanions.contains(id) &&
+                        m_followers.StateFor(id, nowSeconds) == FollowerState::Following) BindCompanion(id, true);
             }
         }
         if (m_companions.empty()) return;
@@ -1210,7 +1220,7 @@ namespace SuitProtocol
             const std::size_t rank = manualRankFor(id);
             session->Tick(nowSeconds, ui, loading || awaitingActor, animationAvailable,
                 m_companionStagger, rank, airlockSealing, loadDoorSealing, state, player, m_frameManualCommand,
-                playerSuit, playerExposedExterior, m_autoPolicy.ManualOverride(), actorValues);
+                m_place.Current(), playerExposedExterior, m_autoPolicy.ManualOverride());
             if (session->ReleaseComplete()) {
                 if (session->SuppressedActorAfterRelease()) m_suppressedCompanions.insert(id);
                 m_variation.Forget(id);

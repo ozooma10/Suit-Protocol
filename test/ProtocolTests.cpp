@@ -23,7 +23,7 @@
 #include "Core/HelmetFitCatalog.h"
 #include "Core/ModelPath.h"
 #include "Core/HelmetScenes.h"
-#include "Core/HelmetPresentation.h"
+#include "Core/ApparelVisibility.h"
 #include "Core/HelmetPolicyCadence.h"
 #include "Core/HelmetStateReport.h"
 #include "Core/PresentationState.h"
@@ -31,8 +31,6 @@
 #include "Core/CompanionStagger.h"
 #include "Core/PacingPolicy.h"
 #include "Core/CompanionCleanup.h"
-#include "Core/CompanionSuitPolicy.h"
-#include "Core/ConditionEval.h"
 #include "Core/VisorHUDState.h"
 #include "Core/SceneOwnership.h"
 #include "Core/PlayerActivityTracker.h"
@@ -3090,24 +3088,15 @@ namespace
             CompanionCleanup cleanup;
             FollowerDiscovery followers;
             FollowerRecovery recovery;
-            PresentationState ownership;
             CHECK(followers.Complete(*followers.Poll(10.0), FollowerMembers{ { actor, FollowerState::Following } }, 10.0));
-            CHECK(ownership.BindCompanion(actor, true));
-            std::uint32_t bits{};
-            std::uint64_t epoch{};
-            CHECK(ownership.TakeLoaded(actor, bits, epoch));
-            CHECK(ownership.Publish(actor, 0x140, epoch));
             cleanup.Request(reason);
 
-            // The actor remains owned while 3D restoration is pending. The
+            // The actor remains held while 3D cleanup is pending. The
             // roster expires independently and does not authorize reacquisition.
             CHECK(recovery.Awaiting(14.0, true, false, followers.StateFor(actor, 14.0)));
             CHECK(!recovery.Awaiting(19.0, true, false, followers.StateFor(actor, 19.0)));
             cleanup.Request(CompanionReleaseReason::RosterUnavailable);
             CHECK(followers.StateFor(actor, 19.0) == FollowerState::Unavailable);
-            CHECK(!ownership.ClearCompanion(actor, epoch));
-            CHECK(ownership.Publish(actor, 0, epoch));
-            CHECK(ownership.ClearCompanion(actor, epoch));
             const auto suppressed = cleanup.SuppressedActor(actor, true);
             CHECK(suppressed == actor);
 
@@ -3120,67 +3109,63 @@ namespace
         }
     }
 
-    TEST(TestAutomaticCompanionOwnershipSurvivesLoadUntilCleanup)
+    TEST(TestLegacyPresentationMigrationStoreAndDecoder)
     {
-        PresentationState state;
-        CHECK(state.BindCompanion(0x5986, true));
-        std::uint32_t bits{};
-        std::uint64_t epoch{};
-        CHECK(state.TakeLoaded(0x5986, bits, epoch));
-        CHECK(state.Publish(0x5986, 0x140, epoch));
-        const auto saved = state.Save();
-        state.Load(saved);
-        CHECK(state.Save().companions.at(0x5986).automatic);
-        CHECK(!state.ClearCompanion(0x5986, epoch));
-        CHECK(state.TakeLoaded(0x5986, bits, epoch));
-        CHECK(bits == 0x140);
-        CHECK(state.BindCompanion(0x59A9));
-        CHECK(!state.ClearCompanion(0x5986, epoch));
-        CHECK(state.Publish(0x5986, 0, epoch));
-        CHECK(state.ClearCompanion(0x5986, epoch));
-        CHECK(!state.Save().companions.contains(0x5986));
-        CHECK(!state.Save().companions.at(0x59A9).automatic);
-        CHECK(!state.BindCompanion(0x59A9, true));
-    }
+        // Decode legacy v1.0.x / v1.1.0 owned AV triplets (000B120B, 000B120D, 000A73F8).
+        {
+            // Companion owning A73F8=1 over baseline 0 (0x140 = (1 | 0 | 4) << 6)
+            // plus B120B=0 over baseline 1 (0x03 = 1 | 2 | 0) and B120D=1 over baseline 0 (0x28 = (1 | 0 | 4) << 3).
+            const auto comp = LegacyActorValueMigration::Decode(0x140U | 0x28U | 0x03U, true);
+            CHECK(comp.AnyOwned());
+            CHECK(comp.hideHelmet.owned && comp.hideHelmet.baseline && !comp.hideHelmet.written);
+            CHECK(comp.hideHelmet.RestoreTarget(false) == std::optional<bool>{ true });
+            CHECK(comp.hideHelmet.RestoreTarget(true) == std::nullopt); // External write wins.
 
-    TEST(TestPresentationOwnershipIsIndependentAcrossActorsAndLoads)
-    {
+            CHECK(comp.forceHideHelmet.owned && !comp.forceHideHelmet.baseline && comp.forceHideHelmet.written);
+            CHECK(comp.forceHideHelmet.RestoreTarget(true) == std::optional<bool>{ false });
+            CHECK(comp.forceHideHelmet.RestoreTarget(false) == std::nullopt);
+
+            CHECK(comp.showSuit.owned && !comp.showSuit.baseline && comp.showSuit.written);
+            CHECK(comp.showSuit.RestoreTarget(true) == std::optional<bool>{ false });
+            CHECK(comp.showSuit.RestoreTarget(false) == std::nullopt);
+
+            // Player decoder never touches A73F8 (showSuit).
+            const auto player = LegacyActorValueMigration::Decode(0x140U | 0x03U, false);
+            CHECK(player.hideHelmet.owned && !player.showSuit.owned);
+            CHECK(!LegacyActorValueMigration::Decode(0U, true).AnyOwned());
+        }
+
+        // Legacy migration queue preserves un-migrated companions across saves and clears migrated entries.
         PresentationState store;
-        constexpr std::uint32_t companion = 0x1234;
-        std::uint32_t playerBits{}, companionBits{};
-        std::uint64_t playerEpoch{}, companionEpoch{};
-        CHECK(store.BindCompanion(companion));
-        CHECK(!store.BindCompanion(0) && !store.BindCompanion(0x14));
-        CHECK(store.TakeLoaded(0x14, playerBits, playerEpoch));
-        CHECK(store.TakeLoaded(companion, companionBits, companionEpoch));
-        CHECK(store.Publish(0x14, 3, playerEpoch));
-        CHECK(store.Publish(companion, 40, companionEpoch));
-        CHECK(store.Save().player == 3 && store.Save().companions.at(companion).bits == 40);
-        CHECK(!store.ClearCompanion(companion, companionEpoch)); // Restoration still owed.
-        std::uint64_t otherEpoch{};
-        std::uint32_t otherBits{};
-        CHECK(store.BindCompanion(0x5678, true));
-        CHECK(store.TakeLoaded(0x5678, otherBits, otherEpoch));
-        CHECK(store.Publish(0x5678, 0x140, otherEpoch));
+        CHECK(!store.HasPendingPlayer() && !store.HasPendingCompanions());
+        store.Load({
+            .player = 0x28U,
+            .companions = {
+                { 0x5986U, { 0x140U, true } },
+                { 0x59A9U, { 0U, true } },     // Zero-bit entries are dropped on load.
+                { 0x0014U, { 0x140U, false } } // Player ID cannot appear in companion map.
+            }
+        });
+        CHECK(store.HasPendingPlayer() && store.HasPendingCompanions());
+        CHECK(store.Save().companions.size() == 1U && store.Save().companions.contains(0x5986U));
+
+        std::uint32_t playerBits{};
+        std::uint64_t playerEpoch{};
+        CHECK(store.TakePendingPlayer(playerBits, playerEpoch) && playerBits == 0x28U);
+        CHECK(!store.TakePendingPlayer(playerBits, playerEpoch)); // Same epoch is idempotent.
+        CHECK(store.ClearPendingPlayer(playerEpoch));
+        CHECK(!store.HasPendingPlayer() && store.Save().player == 0U);
+
+        PresentationState::Companions pending;
+        std::uint64_t compEpoch{};
+        CHECK(store.TakePendingCompanions(pending, compEpoch) && pending.size() == 1U);
+        // Reload advances the epoch so stale clears cannot erase a newer load.
         const auto saved = store.Save();
         store.Load(saved);
-        CHECK(!store.Publish(0x5678, 0, otherEpoch));
-        CHECK(store.TakeLoaded(0x5678, otherBits, otherEpoch) && otherBits == 0x140);
-        CHECK(!store.Publish(0x14, 0, playerEpoch));
-        CHECK(!store.Publish(companion, 0, companionEpoch));
-        CHECK(store.TakeLoaded(0x14, playerBits, playerEpoch) && playerBits == 3);
-        CHECK(!store.TakeLoaded(0x14, playerBits, playerEpoch));
-        CHECK(store.TakeLoaded(companion, companionBits, companionEpoch) && companionBits == 40);
-        CHECK(store.Publish(companion, 0, companionEpoch));
-        CHECK(store.ClearCompanion(companion, companionEpoch));
-        CHECK(!store.Publish(companion, 40, companionEpoch));
-        CHECK(store.Save().companions.at(0x5678).bits == 0x140);
-        CHECK(store.Save().player == 3);
-        // A save with only a player record removes the companion without borrowing its bits.
-        store.Load({ .player = 5 });
-        CHECK(store.TakeLoaded(0x14, playerBits, playerEpoch) && playerBits == 5);
-        CHECK(!store.TakeLoaded(companion, companionBits, companionEpoch));
-        CHECK(store.Save().companions.empty());
+        CHECK(!store.ClearPendingCompanion(0x5986U, compEpoch));
+        CHECK(store.TakePendingCompanions(pending, compEpoch));
+        CHECK(store.ClearPendingCompanion(0x5986U, compEpoch));
+        CHECK(!store.HasPendingCompanions() && store.Save().companions.empty());
     }
 
     TEST(TestTwoActorsKeepSceneCuesHairAndPropsIndependent)
@@ -3258,272 +3243,44 @@ namespace
         CHECK(!playerScene.Active() && !accepts(playerScene, 102, true, 102));
     }
 
-    TEST(TestHelmetPreferenceSurvivesArrivalRoundTrip)
+    TEST(TestApparelVisibilityMaskOverridesAndRefreshGuard)
     {
-        HelmetPresentation presentation;
-        HelmetPresentation::Values actual{ true, false };
-        presentation.Observe(actual);
-        CHECK(!presentation.VanillaSealed(true));
-        // Hold the helmet on indoors before the removal cue.
-        actual = presentation.Present(true, true);
-        CHECK(!actual.hideInBreathable && !actual.forceHide);
-        presentation.Observe(actual);
-        CHECK(!presentation.VanillaSealed(true));
-        actual = presentation.Present(false, true);
-        CHECK(actual.hideInBreathable && !actual.forceHide);
-        CHECK(presentation.Snapshot() == 0);
-        // Outside, preference is held off while sealed so entering a breathable
-        // airlock or interior never flickers the helmet off before our cue.
-        // Vanilla's baseline preference is still tracked and restored on release.
-        presentation.Observe(actual);
-        CHECK(presentation.VanillaSealed(false));
-        actual = presentation.Present(false, false);
-        CHECK(actual.hideInBreathable && actual.forceHide);
-        presentation.Observe(actual);
-        CHECK(presentation.VanillaSealed(false));
-        actual = presentation.Present(true, false);
-        CHECK(!actual.hideInBreathable && !actual.forceHide);
-        CHECK(presentation.Snapshot() != 0);
-        presentation.Observe(actual);
-        CHECK(presentation.VanillaSealed(false));
-        CHECK(!presentation.VanillaSealed(true)); // Arrival works again.
-        // Crossing into breathable air while sealed keeps B120B off with no write.
-        const auto airlockEntry = presentation.Present(true, true);
-        CHECK(airlockEntry == actual);
-        // Unsealing in breathable air restores the user's preference and drops ownership.
-        actual = presentation.Present(false, true);
-        CHECK(actual.hideInBreathable && !actual.forceHide);
-        CHECK(presentation.Snapshot() == 0);
-        // Release while sealed outside also restores the user's preference.
-        presentation.Observe(actual);
-        actual = presentation.Present(true, false);
-        CHECK(!actual.hideInBreathable && presentation.Snapshot() != 0);
-        presentation.Observe(actual);
-        actual = presentation.Release();
-        CHECK(actual.hideInBreathable && !actual.forceHide && presentation.Snapshot() == 0);
-        // An unowned inventory preference change is respected.
-        presentation.Observe({ false, false });
-        CHECK(presentation.VanillaSealed(true));
-    }
+        constexpr std::uint32_t kSealedWithPack = kSpacesuitBody | kSpacesuitHelmet | kSpacesuitPack;     // 0x07
+        constexpr std::uint32_t kUnsealedWithPack = kSpacesuitBody | kSpacesuitPack | kHeadwear;          // 0x15
+        constexpr std::uint32_t kSealedNoPack = kSpacesuitBody | kSpacesuitHelmet;                        // 0x03
+        constexpr std::uint32_t kUnsealedNoPack = kSpacesuitBody | kHeadwear;                             // 0x11
+        constexpr std::uint32_t kCivilianOutfit = kCivilianApparel | kHeadwear;                           // 0x18
 
-    TEST(TestCompanionSuitOwnershipAndInterruptedRestoration)
-    {
-        for (const bool originalSuit : { false, true }) {
-            HelmetPresentation presentation;
-            presentation.Observe({ true, false, originalSuit });
-            const auto sealed = presentation.Present(true, true, true);
-            CHECK(sealed.showSuit && !sealed.hideInBreathable && !sealed.forceHide);
-            presentation.Observe(sealed);
-            const auto stowed = presentation.Present(false, true, true);
-            CHECK(stowed.showSuit && stowed.hideInBreathable);
-            presentation.Observe(stowed);
-            const auto before = presentation.Snapshot();
-            const auto released = presentation.Present(false, true);
-            CHECK(released.showSuit == originalSuit && presentation.Snapshot() == 0);
-            const auto journal = HelmetPresentation::WriteSnapshot(before, presentation.Snapshot());
-            // Saves on either side of the suit restoration must recover its
-            // original value, independently from the player's six-bit record.
-            for (const auto actual : { stowed, released }) {
-                HelmetPresentation loaded;
-                loaded.Restore(journal);
-                loaded.Observe(actual);
-                const auto restored = loaded.Present(false, true);
-                CHECK(restored.showSuit == originalSuit && loaded.Snapshot() == 0);
-            }
+        // None passes every mask through unchanged.
+        for (const auto mask : { 0U, kSealedWithPack, kUnsealedWithPack, kSealedNoPack, kUnsealedNoPack, kCivilianOutfit }) {
+            CHECK(ApplyHelmetMaskOverride(mask, HelmetMaskOverride::None) == mask);
         }
-        HelmetPresentation external;
-        external.Observe({ false, false, false });
-        const auto held = external.Present(true, true, true);
-        external.Observe(held);
-        CHECK(!external.SuitOverrideChanged(true));
-        CHECK(external.SuitOverrideChanged(false));
-        external.Observe({ false, false, false });
-        CHECK(!external.Present(true, true).showSuit);
-        CHECK(external.Snapshot() == 0);
 
-        PresentationState store;
-        std::uint32_t bits{};
-        std::uint64_t epoch{};
-        CHECK(store.BindCompanion(0x5986));
-        CHECK(store.TakeLoaded(0x5986, bits, epoch));
-        CHECK(store.Publish(0x5986, 0x140, epoch));
-        CHECK(!store.Publish(0x14, 0x140, epoch));
-        CHECK(!store.ClearCompanion(0x5986, epoch));
-        store.Load(store.Save());
-        CHECK(store.TakeLoaded(0x5986, bits, epoch) && bits == 0x140);
-        CHECK(store.Publish(0x5986, 0, epoch));
-        CHECK(store.ClearCompanion(0x5986, epoch));
-    }
+        // Sealed/Unsealed toggle only bits 0x02 (helmet) and 0x10 (headwear) while suit body is visible.
+        CHECK(ApplyHelmetMaskOverride(kUnsealedWithPack, HelmetMaskOverride::Sealed) == kSealedWithPack);
+        CHECK(ApplyHelmetMaskOverride(kSealedWithPack, HelmetMaskOverride::Sealed) == kSealedWithPack);
+        CHECK(ApplyHelmetMaskOverride(kSealedWithPack, HelmetMaskOverride::Unsealed) == kUnsealedWithPack);
+        CHECK(ApplyHelmetMaskOverride(kUnsealedWithPack, HelmetMaskOverride::Unsealed) == kUnsealedWithPack);
+        CHECK(ApplyHelmetMaskOverride(kUnsealedNoPack, HelmetMaskOverride::Sealed) == kSealedNoPack);
+        CHECK(ApplyHelmetMaskOverride(kSealedNoPack, HelmetMaskOverride::Unsealed) == kUnsealedNoPack);
 
-    TEST(TestCompanionSaveBetweenShipExitAndCleanupWrites)
-    {
-        constexpr std::uint32_t companion = 0x5986;
-        // 8 preferences x 4 binary input choices x 4 write checkpoints x 2
-        // loaded-cell policies. Flatten the complete product to 1,024 cases.
-        for (unsigned scenario = 0; scenario < 1024; ++scenario) {
-            const CaseContext caseContext{ "save interleaving " + std::to_string(scenario) };
-            const HelmetPresentation::Values original{ (scenario & 1) != 0, (scenario & 2) != 0, (scenario & 4) != 0 };
-            const bool sourceCanHide = (scenario & 8) != 0;
-            const bool sourceSealed = (scenario & 16) != 0;
-            const bool destinationCanHide = (scenario & 32) != 0;
-            const bool releasing = (scenario & 64) != 0;
-            const auto checkpoint = (scenario >> 7) & 3;
-            const bool loadedCanHide = (scenario & 512) != 0;
-            HelmetPresentation presentation;
-            presentation.Observe(original);
-            const auto before = presentation.Present(sourceSealed, sourceCanHide, true);
-            presentation.Observe(before);
-            const auto ownedBefore = presentation.Snapshot();
-            const auto after = releasing ? presentation.Release() :
-                presentation.Present(!sourceSealed, destinationCanHide, true);
-            const auto journal = HelmetPresentation::WriteSnapshot(ownedBefore, presentation.Snapshot());
-            // The native adapter writes preference, force-hide,
-            // then show-suit. Save at every point in that sequence.
-            const HelmetPresentation::Values stages[]{ before,
-                { after.hideInBreathable, before.forceHide, before.showSuit },
-                { after.hideInBreathable, after.forceHide, before.showSuit }, after };
-            const auto actual = stages[checkpoint];
-            PresentationState store;
-            std::uint32_t bits{};
-            std::uint64_t epoch{};
-            CHECK(store.BindCompanion(companion, true));
-            CHECK(store.TakeLoaded(companion, bits, epoch));
-            CHECK(store.Publish(companion, journal, epoch));
-            store.Load(store.Save());
-            CHECK(!store.Publish(companion, 0, epoch)); // Outgoing session cannot erase the loaded debt.
-            CHECK(!store.ClearCompanion(companion, epoch));
-            CHECK(store.BindCompanion(0x59A9, true)); // Other actors can enroll during cleanup.
-            CHECK(store.TakeLoaded(companion, bits, epoch));
-            HelmetPresentation loaded;
-            loaded.Restore(bits);
-            loaded.Observe(actual);
-            CHECK(loaded.VanillaSealed(loadedCanHide) == HelmetPresentation::Sealed(original, loadedCanHide));
-            const auto restored = loaded.Release();
-            CHECK(restored.hideInBreathable == original.hideInBreathable);
-            CHECK(restored.forceHide == original.forceHide && restored.showSuit == original.showSuit);
-            CHECK(loaded.Snapshot() == 0);
-            CHECK(store.Publish(companion, loaded.Snapshot(), epoch));
-            CHECK(store.ClearCompanion(companion, epoch));
-            CHECK(store.BindCompanion(0x59A9, true));
+        // When Starfield or a mod hides the spacesuit body (bit 0 = 0), NEVER override or force a suit on.
+        for (const std::uint32_t hiddenSuit : { 0U, kCivilianOutfit, std::uint32_t{ kCivilianApparel } }) {
+            CHECK(ApplyHelmetMaskOverride(hiddenSuit, HelmetMaskOverride::Sealed) == hiddenSuit);
+            CHECK(ApplyHelmetMaskOverride(hiddenSuit, HelmetMaskOverride::Unsealed) == hiddenSuit);
         }
-    }
 
-    TEST(TestHelmetPresentationSaveAndExternalOwnership)
-    {
-        for (const bool canHide : { false, true }) {
-            HelmetPresentation before;
-            before.Observe({ true, false });
-            const auto actual = before.Present(canHide, canHide);
-            const auto snapshot = before.Snapshot();
-            CHECK(snapshot != 0);
-            HelmetPresentation after;
-            after.Restore(snapshot);
-            after.Observe(actual);
-            CHECK(after.VanillaSealed(canHide) == !canHide);
-            const auto released = after.Release();
-            CHECK(released.hideInBreathable && !released.forceHide);
-            CHECK(after.Snapshot() == 0);
-        }
-        HelmetPresentation presentation;
-        presentation.Observe({ false, true }); // Another owner hides the helmet.
-        CHECK(presentation.BaselineForceHide());
-        const auto sealed = presentation.Present(true, true);
-        CHECK(sealed.forceHide); // Never clear another owner's force-hide.
-        CHECK(!presentation.VanillaSealed(false));
-        presentation.Restore(0); // A save without our record carries no old ownership.
-        presentation.Observe({ false, false });
-        CHECK(!presentation.BaselineForceHide());
-        CHECK(presentation.VanillaSealed(true));
-        const auto manualUnseal = presentation.Present(false, false);
-        CHECK(manualUnseal.forceHide && !presentation.BaselineForceHide());
-        presentation.Observe({ true, false }); // External writes supersede ours.
-        CHECK(presentation.Snapshot() == 0);
-        CHECK(!presentation.VanillaSealed(true));
-    }
-
-    TEST(TestAdoptForceHideOnMissingPlayerRecord)
-    {
-        PresentationState store;
-        std::uint32_t bits{};
-        std::uint64_t epoch{};
-        bool recorded = true;
-
-        // Clean load / revert carries no saved player record.
-        store.Load({});
-        CHECK(store.TakeLoaded(PresentationState::kPlayer, bits, epoch, &recorded));
-        CHECK(bits == 0 && !recorded);
-
-        // Adopting an orphaned force-hide on a sidecar-less save lets a later seal clear it.
-        HelmetPresentation presentation;
-        presentation.Restore(bits);
-        presentation.Observe({ false, true });
-        CHECK(!recorded && presentation.AdoptForceHide());
-        CHECK(!presentation.AdoptForceHide()); // Already owned; idempotent.
-        CHECK(presentation.VanillaSealed(true));
-        const auto adopted = presentation.Snapshot();
-        CHECK(adopted != 0 && store.Publish(PresentationState::kPlayer, adopted, epoch));
-
-        // Staying unsealed preserves the adopted force-hide without snapping.
-        const auto heldUnsealed = presentation.Present(false, true);
-        CHECK(!heldUnsealed.hideInBreathable && heldUnsealed.forceHide);
-        CHECK(presentation.Snapshot() == adopted);
-
-        // Next equip/seal clears the adopted force-hide and drops ownership.
-        const auto sealed = presentation.Present(true, true);
-        CHECK(!sealed.hideInBreathable && !sealed.forceHide);
-        CHECK(presentation.Snapshot() == 0);
-
-        // Round-tripping the adopted ownership through a new save still releases cleanly.
-        HelmetPresentation reloaded;
-        reloaded.Restore(adopted);
-        reloaded.Observe({ false, true });
-        const auto released = reloaded.Release();
-        CHECK(!released.forceHide && reloaded.Snapshot() == 0);
-
-        // A sidecar-less load with force-hide clear does nothing.
-        HelmetPresentation clean;
-        clean.Restore(0);
-        clean.Observe({ false, false });
-        CHECK(!clean.AdoptForceHide() && clean.Snapshot() == 0);
-
-        // A save that did carry a player HELM record (even 0) marks recorded=true;
-        // an unowned force-hide there is external and must not be adopted.
-        store.Load({ .player = 0, .playerRecorded = true });
-        CHECK(store.TakeLoaded(PresentationState::kPlayer, bits, epoch, &recorded));
-        CHECK(bits == 0 && recorded);
-        HelmetPresentation external;
-        external.Restore(bits);
-        external.Observe({ false, true });
-        if (!recorded) external.AdoptForceHide();
-        CHECK(external.Snapshot() == 0);
-        CHECK(external.Present(true, true).forceHide);
-
-        // Companions never report missing player records.
-        CHECK(store.BindCompanion(0x5986));
-        std::uint64_t compEpoch{};
-        bool compRecorded = false;
-        CHECK(store.TakeLoaded(0x5986, bits, compEpoch, &compRecorded));
-        CHECK(compRecorded);
-    }
-
-    TEST(TestSaveBetweenCosmeticWritesKeepsPreference)
-    {
-        HelmetPresentation before;
-        before.Observe({ true, false });
-        const auto openOutside = before.Present(false, false);
-        const auto prior = before.Snapshot();
-        const auto closedInside = before.Present(true, true);
-        const auto journal = HelmetPresentation::WriteSnapshot(prior, before.Snapshot());
-        for (const auto saved : { openOutside,
-            HelmetPresentation::Values{closedInside.hideInBreathable, openOutside.forceHide},
-            closedInside }) {
-            HelmetPresentation loaded;
-            loaded.Restore(journal);
-            loaded.Observe(saved);
-            CHECK(!loaded.VanillaSealed(true));
-            const auto natural = loaded.Present(false, true);
-            CHECK(natural.hideInBreathable && !natural.forceHide);
-        }
+        // Only expedite ApplyApparelVisibility when solely helmet/headwear bits (0x12) changed.
+        CHECK(ShouldExpediteApparelRefresh(kSealedWithPack, kUnsealedWithPack));
+        CHECK(ShouldExpediteApparelRefresh(kUnsealedWithPack, kSealedWithPack));
+        CHECK(ShouldExpediteApparelRefresh(kSealedNoPack, kUnsealedNoPack));
+        CHECK(ShouldExpediteApparelRefresh(kUnsealedNoPack, kSealedNoPack));
+        CHECK(!ShouldExpediteApparelRefresh(kSealedWithPack, kSealedWithPack));
+        CHECK(!ShouldExpediteApparelRefresh(0U, kSealedWithPack));
+        CHECK(!ShouldExpediteApparelRefresh(0U, kUnsealedWithPack));
+        CHECK(!ShouldExpediteApparelRefresh(kSealedWithPack, kCivilianOutfit));
+        CHECK(!ShouldExpediteApparelRefresh(kCivilianOutfit, kUnsealedWithPack));
+        CHECK(!ShouldExpediteApparelRefresh(kSealedNoPack, kSealedWithPack));
     }
 
     TEST(TestStaleAirlockGuardProbingClearingAndRecovery)
@@ -3731,22 +3488,14 @@ namespace
         CHECK(protocol.GetStatus().active);
     }
 
-    TEST(TestStarbornOptOutReleasesSavedHelmetAndSuitOverrides)
+    TEST(TestExcludedPresentationNeverOverridesMask)
     {
-        HelmetPresentation before;
-        const HelmetPresentation::Values baseline{ false, false, false };
-        before.Observe(baseline);
-        const auto written = before.Present(false, false, true);
-        CHECK(written.forceHide && written.showSuit);
-
-        HelmetPresentation loaded;
-        loaded.Restore(before.Snapshot());
-        loaded.Observe(written);
-        CHECK(loaded.Release() == baseline);
-        CHECK(loaded.Snapshot() == 0);
-        const HelmetPresentation::Values newUserSettings{ true, true, true };
-        loaded.Observe(newUserSettings);
-        CHECK(loaded.Release() == newUserSettings);
+        // Integrated suits and hidden spacesuits clear overrides and leave vanilla masks untouched.
+        constexpr std::uint32_t kSealedSuit = kSpacesuitBody | kSpacesuitHelmet | kSpacesuitPack;
+        constexpr std::uint32_t kCivilian = kCivilianApparel | kHeadwear;
+        CHECK(ApplyHelmetMaskOverride(kSealedSuit, HelmetMaskOverride::None) == kSealedSuit);
+        CHECK(ApplyHelmetMaskOverride(kCivilian, HelmetMaskOverride::Sealed) == kCivilian);
+        CHECK(ApplyHelmetMaskOverride(kCivilian, HelmetMaskOverride::Unsealed) == kCivilian);
     }
 
     TEST(TestHelmetSceneAttachmentsUseIdentityAndFitCues)
@@ -7707,426 +7456,46 @@ namespace
         CHECK(pickSuit({ helmetOnly }) == -1);
     }
 
-    TEST(TestConditionChainMatchesStarfieldBooleanSemantics)
+    TEST(TestEvaluateApparelPresentationVanillaAndMods)
     {
-        struct FakeItem
+        constexpr std::uint32_t kSealed = kSpacesuitBody | kSpacesuitHelmet | kSpacesuitPack;   // 0x07
+        constexpr std::uint32_t kUnsealed = kSpacesuitBody | kSpacesuitPack | kHeadwear;        // 0x15
+        constexpr std::uint32_t kCivilian = kCivilianApparel | kHeadwear;                       // 0x18
+
+        // 1. Vanilla breathable air with "Hide Helmet in Breathable Areas" ON:
+        //    suit shown, vanilla hides helmet, unsealing allowed.
         {
-            bool value{};
-            bool isOr{};
-            int evalCount{};
-            FakeItem* next{};
-        };
-
-        const auto run = [](FakeItem* head) {
-            return EvaluateConditionChain(
-                head,
-                [](FakeItem* item) { return item->next; },
-                [](const FakeItem* item) { return item->isOr; },
-                [](FakeItem* item) { ++item->evalCount; return item->value; });
-        };
-
-        // Empty list evaluates to true, matching TESCondition::IsTrue (0x140E466F0).
-        CHECK(run(nullptr));
-
-        // Vanilla 7-item 0x00194ABF shape: 0 && 1 && 2 && (3 || 4 || 5 || 6), trailing OR on [6].
-        for (unsigned mask = 0; mask < 128U; ++mask) {
-            FakeItem items[7]{};
-            for (int i = 0; i < 7; ++i) {
-                items[i].value = ((mask >> i) & 1U) != 0U;
-                items[i].isOr = i >= 3;
-                items[i].next = (i < 6) ? &items[i + 1] : nullptr;
-            }
-            const bool expected = items[0].value && items[1].value && items[2].value &&
-                (items[3].value || items[4].value || items[5].value || items[6].value);
-            CHECK(run(&items[0]) == expected);
+            const auto s = EvaluateApparelPresentation({ .vanillaMask = kUnsealed, .atmosphereSafe = true });
+            CHECK(s.suitShown && !s.vanillaSealed && s.canHideHelmet);
         }
 
-        // Mixed precedence: A AND (B OR C) AND D with short-circuiting.
-        for (unsigned mask = 0; mask < 16U; ++mask) {
-            FakeItem a{ (mask & 1U) != 0U, false }, b{ (mask & 2U) != 0U, true },
-                c{ (mask & 4U) != 0U, false }, d{ (mask & 8U) != 0U, false };
-            a.next = &b; b.next = &c; c.next = &d;
-            const bool expected = a.value && (b.value || c.value) && d.value;
-            CHECK(run(&a) == expected);
-            if (!a.value) CHECK(b.evalCount == 0 && c.evalCount == 0 && d.evalCount == 0);
-            if (a.value && b.value) CHECK(c.evalCount == 0);
-        }
-
-        // Modded 8-item 0x00194ABF: 0 && 1 && 2 && (3 || 4 || 5 || 6) && 7.
+        // 2. Breathable ship/interior with vanilla "Hide Helmet" OFF (or Better Auto-Hide keeping helmet visible):
+        //    suit shown, vanilla shows helmet, pure atmosphere safety STILL permits manual & automatic unsealing.
         {
-            FakeItem items[8]{};
-            for (int i = 0; i < 8; ++i) {
-                items[i].value = (i != 7);
-                items[i].isOr = (i >= 3 && i <= 5);
-                items[i].next = (i < 7) ? &items[i + 1] : nullptr;
-            }
-            CHECK(!run(&items[0]));
-            items[7].value = true;
-            CHECK(run(&items[0]));
+            const auto s = EvaluateApparelPresentation({ .vanillaMask = kSealed, .atmosphereSafe = true });
+            CHECK(s.suitShown && s.vanillaSealed && s.canHideHelmet);
         }
 
-        // Comparison operators and NaN handling.
-        CHECK(CompareConditionValue(0, 1.0F, 1.0F) && !CompareConditionValue(0, 0.0F, 1.0F));
-        CHECK(CompareConditionValue(1, 0.0F, 1.0F) && !CompareConditionValue(1, 1.0F, 1.0F));
-        CHECK(CompareConditionValue(2, 2.0F, 1.0F) && !CompareConditionValue(2, 1.0F, 1.0F));
-        CHECK(CompareConditionValue(3, 1.0F, 1.0F) && !CompareConditionValue(3, 0.0F, 1.0F));
-        CHECK(CompareConditionValue(4, 0.0F, 1.0F) && !CompareConditionValue(4, 1.0F, 1.0F));
-        CHECK(CompareConditionValue(5, 1.0F, 1.0F) && !CompareConditionValue(5, 2.0F, 1.0F));
-        CHECK(!CompareConditionValue(6, 1.0F, 1.0F));
-        const float nan = std::numeric_limits<float>::quiet_NaN();
-        for (std::uint8_t op = 0; op < 6; ++op) {
-            CHECK(!CompareConditionValue(op, nan, 1.0F));
-            CHECK(!CompareConditionValue(op, 1.0F, nan));
-        }
-
-        // Flag decoding (1.16.244 TESConditionItem::flags) and Subject/Reference(PlayerRef) override routing.
+        // 3. Vacuum or hazardous environment:
+        //    suit shown, vanilla shows helmet, atmosphere unsafe -> blocks unsealing ("EXTERNAL ENVIRONMENT UNSAFE").
         {
-            const auto plain = DecodeConditionFlags(0x60U); // op=3 (>=), no flags
-            CHECK(!plain.isOr && !plain.useAliases && !plain.useGlobal && !plain.swapTarget && plain.op == 3U && plain.CanInterceptParams());
-            const auto aliased = DecodeConditionFlags(0x02U);
-            CHECK(aliased.useAliases && !aliased.swapTarget && !aliased.CanInterceptParams());
-            const auto swapped = DecodeConditionFlags(0x10U);
-            CHECK(swapped.swapTarget && !swapped.useAliases && !swapped.CanInterceptParams());
-            const auto globalOr = DecodeConditionFlags(0x05U);
-            CHECK(globalOr.isOr && globalOr.useGlobal && globalOr.CanInterceptParams());
-
-            CHECK(SelectConditionOverrideTarget(0U, plain, false, false) == ConditionOverrideTarget::Subject);
-            CHECK(SelectConditionOverrideTarget(2U, plain, true, true) == ConditionOverrideTarget::Subject);
-            CHECK(SelectConditionOverrideTarget(2U, plain, false, true) == ConditionOverrideTarget::Player);
-            CHECK(SelectConditionOverrideTarget(2U, plain, false, false) == ConditionOverrideTarget::None);
-            CHECK(SelectConditionOverrideTarget(1U, plain, true, true) == ConditionOverrideTarget::None);
-            CHECK(SelectConditionOverrideTarget(0U, aliased, false, false) == ConditionOverrideTarget::None);
-            CHECK(SelectConditionOverrideTarget(0U, swapped, false, false) == ConditionOverrideTarget::None);
-            CHECK(SelectConditionOverrideTarget(2U, swapped, false, true) == ConditionOverrideTarget::None);
+            const auto s = EvaluateApparelPresentation({ .vanillaMask = kSealed, .atmosphereSafe = false });
+            CHECK(s.suitShown && s.vanillaSealed && !s.canHideHelmet);
         }
-    }
 
-    TEST(TestCompanionSuitPolicyRespectsSettlementAndAutoHideMods)
-    {
-        const ActorPlace cellA{ .cell = 0x100, .valid = true };
-        const ActorPlace cellB{ .cell = 0x200, .valid = true };
-
-        // Simulate Starfield's 0x00194ABF / 0x000E55E4 / 0x000B120A evaluation
-        // for vanilla, Hide Spacesuit in Breathable Areas (Mod 2095), and
-        // Linked Companion Spacesuit (Mod 2632).
-        const auto evaluate = [](const CompanionSuitPolicyInput& in, bool gameplayNeed, bool settlement,
-            bool mod2095BreathableHide, bool companionHasCivilianApparel = true,
-            bool mod2632LinkedCompanion = false) {
-            const auto eval = PlanCompanionSuitEvaluation(in);
-            const auto hide0B120A = [&](bool b120c) {
-                return b120c && (settlement || (mod2095BreathableHide && in.companionCanHideHelmet));
-            };
-            const auto cosmetic0E55E4 = [&](bool a73f8, bool b120c) {
-                return a73f8 && !hide0B120A(b120c);
-            };
-            const bool linkedShowsCompanion = mod2632LinkedCompanion && in.player.valid && in.player.suitShown;
-            const auto suit194ABF = [&](bool a73f8, bool b120c) {
-                return !in.companionForceHideSuit && in.hasWornSpacesuitBody &&
-                    (!companionHasCivilianApparel || gameplayNeed || linkedShowsCompanion || cosmetic0E55E4(a73f8, b120c));
-            };
-            const bool nativeShown = suit194ABF(in.companionBaselineShowSuit, in.companionHideSettlement);
-            const bool policyShown = suit194ABF(eval.effectiveShowSuit, eval.effectiveHideSettlement);
-            const bool cosmeticAllowed = eval.allowCosmeticPromotion && cosmetic0E55E4(true, eval.effectiveHideSettlement);
-            return DecideCompanionSuit(in, eval, policyShown, nativeShown, cosmeticAllowed);
-        };
-
-        // 1. Vanilla settlement (New Atlantis) with Player "Hide Spacesuit in Settlements" ON:
-        // Sarah has B120C=0, A73F8=0; she must stay in civilian clothes.
+        // 4. Settlement / Hide Spacesuit in Breathable Areas / Linked Companion Spacesuit hiding suit:
+        //    suitShown == false -> player yields to vanilla and companions stay in normal clothes without enrolling.
+        //    atmosphereSafe == true keeps exposure tracking aware the area is breathable.
         {
-            CompanionSuitPolicyInput in{
-                .hasWornSpacesuitBody = true,
-                .companionCanHideHelmet = true,
-                .companionPlace = cellA,
-                .player = { .place = cellA, .valid = true, .canHideHelmet = true,
-                    .showSuitCosmetic = true, .hideSuitInSettlements = true,
-                    .cosmeticSuitAllowed = false, .suitShown = false }
-            };
-            const auto d = evaluate(in, /*gameplay=*/false, /*settlement=*/true, /*mod2095=*/false);
-            CHECK(!d.allowed && !d.holdShowSuit && !d.nativelyShown);
+            const auto s = EvaluateApparelPresentation({ .vanillaMask = kCivilian, .atmosphereSafe = true });
+            CHECK(!s.suitShown && !s.vanillaSealed && s.canHideHelmet);
         }
 
-        // 2. Vanilla breathable non-settlement (Ship / QASmoke / Moonbase) with Player B120C=1:
-        // Sarah keeps her spacesuit on so helmet animations and hip stow work alongside the player.
+        // 5. Mod or quest explicitly hides the helmet while showing the spacesuit (e.g. B120D=1 or custom 000B1209):
+        //    respected as hide-permitted regardless of atmosphereSafe.
         {
-            CompanionSuitPolicyInput in{
-                .hasWornSpacesuitBody = true,
-                .companionCanHideHelmet = true,
-                .companionPlace = cellA,
-                .player = { .place = cellA, .valid = true, .canHideHelmet = true,
-                    .showSuitCosmetic = true, .hideSuitInSettlements = true,
-                    .cosmeticSuitAllowed = true, .suitShown = true }
-            };
-            const auto d = evaluate(in, false, false, false);
-            CHECK(d.allowed && d.holdShowSuit && !d.nativelyShown);
-        }
-
-        // 3. Vanilla with Player B120C=0 ("Hide Spacesuit in Settlements" OFF, e.g. Cydonia test):
-        {
-            CompanionSuitPolicyInput in{
-                .hasWornSpacesuitBody = true,
-                .companionCanHideHelmet = true,
-                .companionPlace = cellA,
-                .player = { .place = cellA, .valid = true, .canHideHelmet = true,
-                    .showSuitCosmetic = true, .hideSuitInSettlements = false,
-                    .cosmeticSuitAllowed = true, .suitShown = true }
-            };
-            const auto d = evaluate(in, false, true, false);
-            CHECK(d.allowed && d.holdShowSuit);
-        }
-
-        // 4. Hide Spacesuit in Breathable Areas (Mod 2095) with Player B120C=1 in ANY breathable area:
-        // Both when player is in the same breathable place AND when player stepped out into vacuum!
-        for (const bool playerOutside : { false, true }) {
-            CompanionSuitPolicyInput in{
-                .hasWornSpacesuitBody = true,
-                .companionCanHideHelmet = true,
-                .companionPlace = cellA,
-                .player = { .place = playerOutside ? cellB : cellA, .valid = true,
-                    .canHideHelmet = !playerOutside, .showSuitCosmetic = true,
-                    .hideSuitInSettlements = true, .cosmeticSuitAllowed = playerOutside,
-                    .suitShown = playerOutside }
-            };
-            const auto d = evaluate(in, false, false, /*mod2095=*/true);
-            CHECK(!d.allowed && !d.holdShowSuit && !d.nativelyShown);
-        }
-
-        // 5. Mod 2095 in unbreathable vacuum: companion wears suit natively via Gameplay.
-        {
-            CompanionSuitPolicyInput in{
-                .hasWornSpacesuitBody = true,
-                .companionCanHideHelmet = false,
-                .companionPlace = cellA,
-                .player = { .place = cellA, .valid = true, .canHideHelmet = false,
-                    .showSuitCosmetic = true, .hideSuitInSettlements = true,
-                    .cosmeticSuitAllowed = true, .suitShown = true }
-            };
-            const auto d = evaluate(in, /*gameplay=*/true, false, /*mod2095=*/true);
-            CHECK(d.allowed && d.nativelyShown);
-        }
-
-        // 6. Mod 2095 with Player B120C=0 (user turned Hide Spacesuit OFF): both wear suits + animate helmets.
-        {
-            CompanionSuitPolicyInput in{
-                .hasWornSpacesuitBody = true,
-                .companionCanHideHelmet = true,
-                .companionPlace = cellA,
-                .player = { .place = cellA, .valid = true, .canHideHelmet = true,
-                    .showSuitCosmetic = true, .hideSuitInSettlements = false,
-                    .cosmeticSuitAllowed = true, .suitShown = true }
-            };
-            const auto d = evaluate(in, false, false, /*mod2095=*/true);
-            CHECK(d.allowed && d.holdShowSuit);
-        }
-
-        // 7. Mod disables cosmetic suits via Player A73F8=0:
-        // Breathable -> companion stays in civilian clothes; Vacuum -> companion shows suit natively without promoting A73F8.
-        {
-            CompanionSuitPolicyInput breathable{
-                .hasWornSpacesuitBody = true,
-                .companionCanHideHelmet = true,
-                .companionPlace = cellA,
-                .player = { .place = cellA, .valid = true, .canHideHelmet = true,
-                    .showSuitCosmetic = false, .cosmeticSuitAllowed = false,
-                    .suitShown = false }
-            };
-            const auto db = evaluate(breathable, false, false, false);
-            CHECK(!db.allowed && !db.holdShowSuit);
-
-            auto vacuum = breathable;
-            vacuum.companionCanHideHelmet = false;
-            vacuum.player.canHideHelmet = false;
-            vacuum.player.suitShown = true;
-            const auto dv = evaluate(vacuum, /*gameplay=*/true, false, false);
-            CHECK(dv.allowed && !dv.holdShowSuit && dv.nativelyShown);
-        }
-
-        // 8. Scripted/SFSE mod sets Player B120E=1 in breathable air:
-        // Companion in same breathable air stays in civilian clothes; companion still outside in vacuum keeps suit.
-        {
-            CompanionSuitPolicyInput sameBreathable{
-                .hasWornSpacesuitBody = true,
-                .companionCanHideHelmet = true,
-                .companionPlace = cellA,
-                .player = { .place = cellA, .valid = true, .canHideHelmet = true,
-                    .showSuitCosmetic = true, .forceHideSuit = true,
-                    .cosmeticSuitAllowed = true, .suitShown = false }
-            };
-            const auto db = evaluate(sameBreathable, false, false, false);
-            CHECK(!db.allowed && !db.holdShowSuit);
-
-            auto companionVacuum = sameBreathable;
-            companionVacuum.companionCanHideHelmet = false;
-            const auto dv = evaluate(companionVacuum, /*gameplay=*/true, false, false);
-            CHECK(dv.allowed && dv.nativelyShown);
-        }
-
-        // 9. Player suit not shown in same breathable environment (direct 0x00194ABF hide OR player unequipped suit):
-        // Companion stays in civilian clothes instead of promoting A73F8; in vacuum, Gameplay still shows companion suit natively.
-        {
-            CompanionSuitPolicyInput playerHiddenOrUnequipped{
-                .hasWornSpacesuitBody = true,
-                .companionCanHideHelmet = true,
-                .companionPlace = cellA,
-                .player = { .place = cellA, .valid = true, .canHideHelmet = true,
-                    .showSuitCosmetic = true, .cosmeticSuitAllowed = true,
-                    .suitShown = false }
-            };
-            const auto db = evaluate(playerHiddenOrUnequipped, false, false, false);
-            CHECK(!db.allowed && !db.holdShowSuit);
-
-            auto vacuum = playerHiddenOrUnequipped;
-            vacuum.companionCanHideHelmet = false;
-            vacuum.player.canHideHelmet = false;
-            const auto dv = evaluate(vacuum, /*gameplay=*/true, false, false);
-            CHECK(dv.allowed && !dv.holdShowSuit && dv.nativelyShown);
-        }
-
-        // 10. Companion without civilian clothes (would be naked if suit hidden) in a settlement:
-        // Suit is shown natively without Suit Protocol writing A73F8.
-        {
-            CompanionSuitPolicyInput nakedUnderSuit{
-                .hasWornSpacesuitBody = true,
-                .companionCanHideHelmet = true,
-                .companionPlace = cellA,
-                .player = { .place = cellA, .valid = true, .canHideHelmet = true,
-                    .showSuitCosmetic = true, .hideSuitInSettlements = true,
-                    .cosmeticSuitAllowed = false, .suitShown = false }
-            };
-            const auto d = evaluate(nakedUnderSuit, false, true, false, /*hasCivilianApparel=*/false);
-            CHECK(d.allowed && !d.holdShowSuit && d.nativelyShown);
-        }
-
-        // 11. Companion with native baseline A73F8=1 (e.g. quest NPC) keeps own suit without promotion;
-        // whereas a v1.0.1 saved session owning A73F8=1 over baseline 0 reports BaselineShowSuit()==false.
-        {
-            HelmetPresentation restored;
-            restored.Restore(0x140); // Owned A73F8: baseline=0, written=1.
-            restored.Observe({ false, false, true });
-            CHECK(!restored.BaselineShowSuit());
-
-            HelmetPresentation nativeOptIn;
-            nativeOptIn.Observe({ false, false, true });
-            CHECK(nativeOptIn.BaselineShowSuit());
-
-            CompanionSuitPolicyInput questNpc{
-                .hasWornSpacesuitBody = true,
-                .companionBaselineShowSuit = nativeOptIn.BaselineShowSuit(),
-                .companionCanHideHelmet = true,
-                .companionPlace = cellA,
-                .player = { .place = cellA, .valid = true, .canHideHelmet = true,
-                    .showSuitCosmetic = true, .hideSuitInSettlements = true,
-                    .cosmeticSuitAllowed = false, .suitShown = false }
-            };
-            const auto d = evaluate(questNpc, false, true, false);
-            CHECK(d.allowed && !d.holdShowSuit && d.nativelyShown);
-        }
-
-        // 12. External A73F8 override, companion B120E=1, or missing spacesuit body always reject.
-        // An external A73F8=0 write only counts as a conflict (suppressing rebind) when policy
-        // itself would have shown the suit; if policy also hides the suit (e.g. scripted mod
-        // hiding companion suits in settlements), release as SuitHidden without suppressing rebind.
-        {
-            CompanionSuitPolicyInput base{
-                .hasWornSpacesuitBody = true,
-                .companionCanHideHelmet = true,
-                .companionPlace = cellA,
-                .player = { .place = cellA, .valid = true, .canHideHelmet = true,
-                    .showSuitCosmetic = true, .cosmeticSuitAllowed = true, .suitShown = true }
-            };
-            auto extAllowed = base; extAllowed.externalSuitOverride = true;
-            const auto conflict = evaluate(extAllowed, false, false, false);
-            CHECK(!conflict.allowed && conflict.externalConflict);
-
-            auto extHidden = base;
-            extHidden.externalSuitOverride = true;
-            extHidden.player.hideSuitInSettlements = true;
-            extHidden.player.cosmeticSuitAllowed = false;
-            extHidden.player.suitShown = false;
-            const auto agreedHide = evaluate(extHidden, false, true, false);
-            CHECK(!agreedHide.allowed && !agreedHide.externalConflict);
-
-            auto forceHide = base; forceHide.companionForceHideSuit = true;
-            CHECK(!evaluate(forceHide, true, false, false).allowed);
-            auto noBody = base; noBody.hasWornSpacesuitBody = false;
-            CHECK(!evaluate(noBody, true, false, false).allowed);
-        }
-
-        // 13. Mod linking suit hide to CNDF 0x000B1208 (B120B): PlanCompanionSuitEvaluation
-        // mirrors the player's baseline B120B for companions that did not natively set A73F8=1.
-        // If suitShownWithPolicy rejects (e.g. a mod checks B120B/B120C directly in 0x00194ABF
-        // without changing 0x000E55E4), DecideCompanionSuit must not hold A73F8 even when the
-        // companion's own unconfigured AVs show the suit natively.
-        {
-            CompanionSuitPolicyInput linkedMod{
-                .hasWornSpacesuitBody = true,
-                .companionCanHideHelmet = true,
-                .companionPlace = cellA,
-                .player = { .place = cellB, .valid = true, .canHideHelmet = false,
-                    .hideHelmetInBreathable = true, .showSuitCosmetic = true,
-                    .hideSuitInSettlements = true, .cosmeticSuitAllowed = true, .suitShown = true }
-            };
-            const auto plan = PlanCompanionSuitEvaluation(linkedMod);
-            CHECK(plan.effectiveHideHelmet && plan.effectiveHideSettlement && plan.allowCosmeticPromotion);
-
-            const auto nativeOnly = DecideCompanionSuit(linkedMod, plan,
-                /*suitShownWithPolicy=*/false, /*suitShownNatively=*/true, /*cosmeticAllowedOnCompanion=*/true);
-            CHECK(nativeOnly.allowed && !nativeOnly.holdShowSuit && nativeOnly.nativelyShown);
-
-            // When promotion is disallowed, suitShownWithPolicy alone cannot allow a non-native suit.
-            auto noPromo = linkedMod;
-            noPromo.player.showSuitCosmetic = false;
-            const auto noPromoPlan = PlanCompanionSuitEvaluation(noPromo);
-            CHECK(!noPromoPlan.allowCosmeticPromotion);
-            const auto denied = DecideCompanionSuit(noPromo, noPromoPlan,
-                /*suitShownWithPolicy=*/true, /*suitShownNatively=*/false, /*cosmeticAllowedOnCompanion=*/true);
-            CHECK(!denied.allowed && !denied.holdShowSuit && !denied.nativelyShown);
-        }
-
-        // 14. Linked Companion Spacesuit (Mod 2632) + Hide Spacesuit in Breathable Areas (Mod 2095):
-        // - Breathable + Hide ON -> hidden, no A73F8 write.
-        // - Breathable + Hide OFF -> companion suit is already shown natively by Mod 2632, so
-        //   Suit Protocol animates the helmet WITHOUT promoting A73F8 (holdShowSuit == false).
-        // - Breathable + Hide OFF + Player unequipped suit -> companion matches player (hidden).
-        // - Exposed vacuum airlock (vanilla, no Mod 2632) -> holdShowSuit remains true so
-        //   pressurizing into a breathable non-settlement never flickers the companion's outfit.
-        {
-            CompanionSuitPolicyInput lcsHidden{
-                .hasWornSpacesuitBody = true,
-                .companionCanHideHelmet = true,
-                .companionPlace = cellA,
-                .player = { .place = cellA, .valid = true, .canHideHelmet = true,
-                    .showSuitCosmetic = true, .hideSuitInSettlements = true,
-                    .cosmeticSuitAllowed = false, .suitShown = false }
-            };
-            const auto dHidden = evaluate(lcsHidden, false, false, /*mod2095=*/true, true, /*mod2632=*/true);
-            CHECK(!dHidden.allowed && !dHidden.holdShowSuit && !dHidden.nativelyShown);
-
-            CompanionSuitPolicyInput lcsShown{
-                .hasWornSpacesuitBody = true,
-                .companionCanHideHelmet = true,
-                .companionPlace = cellA,
-                .player = { .place = cellA, .valid = true, .canHideHelmet = true,
-                    .showSuitCosmetic = true, .hideSuitInSettlements = false,
-                    .cosmeticSuitAllowed = true, .suitShown = true }
-            };
-            const auto dShown = evaluate(lcsShown, false, false, /*mod2095=*/true, true, /*mod2632=*/true);
-            CHECK(dShown.allowed && dShown.nativelyShown && !dShown.holdShowSuit);
-
-            auto lcsPlayerUnequipped = lcsShown;
-            lcsPlayerUnequipped.player.suitShown = false;
-            const auto dUnequipped = evaluate(lcsPlayerUnequipped, false, false, /*mod2095=*/true, true, /*mod2632=*/true);
-            CHECK(!dUnequipped.allowed && !dUnequipped.holdShowSuit && !dUnequipped.nativelyShown);
-
-            CompanionSuitPolicyInput vanillaAirlockExposed{
-                .hasWornSpacesuitBody = true,
-                .companionCanHideHelmet = false,
-                .companionPlace = cellA,
-                .player = { .place = cellA, .valid = true, .canHideHelmet = false,
-                    .showSuitCosmetic = true, .hideSuitInSettlements = false,
-                    .cosmeticSuitAllowed = true, .suitShown = true }
-            };
-            const auto dAirlock = evaluate(vanillaAirlockExposed, /*gameplay=*/true, false, false, true, false);
-            CHECK(dAirlock.allowed && dAirlock.nativelyShown && dAirlock.holdShowSuit);
+            const auto s = EvaluateApparelPresentation({ .vanillaMask = kUnsealed, .atmosphereSafe = false });
+            CHECK(s.suitShown && !s.vanillaSealed && s.canHideHelmet);
         }
     }
 

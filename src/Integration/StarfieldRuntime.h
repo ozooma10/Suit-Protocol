@@ -1,13 +1,12 @@
 #pragma once
 
+#include "Core/ApparelVisibility.h"
 #include "Core/BeltTether.h"
-#include "Core/CompanionSuitPolicy.h"
 #include "Core/FirstPersonJuice.h"
 #include "Core/FrameUI.h"
 #include "Core/HeadlampPolicy.h"
 #include "Core/HelmetAudio.h"
 #include "Core/LiveSettings.h"
-#include "Core/HelmetPresentation.h"
 #include "Core/HelmetPolicyCadence.h"
 #include "Core/HelmetProfiles.h"
 #include "Core/HelmetModelFits.h"
@@ -46,23 +45,6 @@ namespace SuitProtocol
         Unavailable
     };
 
-    // Frame-scoped AVIF pointers resolved once per Tick and shared across
-    // player and companions without retaining TESForm* across frames.
-    struct PresentationActorValues
-    {
-        RE::ActorValueInfo* hideHelmet{};
-        RE::ActorValueInfo* forceHideHelmet{};
-        RE::ActorValueInfo* showSuit{};
-        RE::ActorValueInfo* hideSuitSettlement{};
-        RE::ActorValueInfo* forceHideSuit{};
-        std::optional<float> playerLiveHideHelmet;
-
-        [[nodiscard]] bool Valid() const noexcept
-        {
-            return hideHelmet && forceHideHelmet && showSuit && hideSuitSettlement && forceHideSuit;
-        }
-    };
-
     // Owned cloned proxy/tether visuals moved out of a companion session on a
     // non-resetting WorldReset (e.g. SaveLoadEvent begin) so the companion's
     // Actor and BSFadeNode refs release immediately while a refused quickload
@@ -90,16 +72,13 @@ namespace SuitProtocol
         std::uint32_t ActorFormID() const;
         bool ReleasePresentation();
         void BeginPresentationRelease() { m_releasingPresentation = true; }
-        bool CompanionPresentationAllowed() const { return m_companionSuitAllowed && !m_suitOverrideChanged; }
-        bool ExternalSuitOverrideChanged() const { return m_suitOverrideChanged; }
-        std::optional<float> LiveHideHelmetValue() const noexcept { return m_liveHideHelmet; }
-        static PresentationActorValues ResolvePresentationActorValues() noexcept;
-        static CompanionSuitBindCheck CheckCompanionSuitForBind(RE::Actor& actor, const PlayerSuitContext& player,
-            const PresentationActorValues* actorValues = nullptr);
-        PlayerSuitContext GetPlayerSuitContext(const ActorPlace& place) const;
+        bool CompanionPresentationAllowed() const { return m_suitShown; }
+        bool SuitShown() const noexcept { return m_suitShown; }
+        static CompanionSuitBindCheck CheckCompanionSuitForBind(RE::Actor& actor);
+        // One-shot restore of legacy v1.0.x / v1.1.0 owned Actor Values from old .osf sidecars.
+        static bool MigrateLegacyActorValues(RE::Actor& actor, std::uint32_t bits, bool isCompanion);
         void DiscardRetiredWorld(DetachedActorVisuals* outVisuals = nullptr);
         static void CleanupDetachedVisuals(std::vector<DetachedActorVisuals>& visuals, bool retiredWorld);
-        std::uint64_t PresentationEpoch() const { return m_presentationEpoch; }
         bool ActorLoaded() const
         {
             auto* actor = GetActor();
@@ -188,12 +167,11 @@ namespace SuitProtocol
         const HelmetModelFit* StudioCurrentFit() const { return ResolveEquippedModelFit(); }
         void RefreshStudioAlignment();
 
-        // Worn-helmet presentation through vanilla's own hide values.
+        // Worn-helmet presentation via the ComputeApparelVisibilityMask hook (zero AV mutation).
         void RefreshHelmetPresentation();
-        bool RefreshHelmetPresentation(double now, bool forceConditions, const Status* status = nullptr,
-            const PlayerSuitContext* playerSuit = nullptr, const ActorPlace* actorPlace = nullptr,
-            const PresentationActorValues* actorValues = nullptr);
+        bool RefreshHelmetPresentation(double now, bool forceConditions, const Status* status = nullptr);
         void MaintainHelmetPresentation();
+        void ResetPresentationForLoad();
         void SyncPlayerHelmetAcoustics(bool force = false);
         void ObserveExposure(double nowSeconds, bool breathable, bool airlockActive);
         void ResetExposureAudio() { m_exposureTracker.Reset(); }
@@ -238,7 +216,6 @@ namespace SuitProtocol
 
     private:
         friend class ActorFrame;
-        bool ObservedSealed() const;
         enum class ProxyLocation
         {
             Detached,
@@ -270,8 +247,6 @@ namespace SuitProtocol
         void ApplyPendingRedirectCommit(std::int32_t handle, std::string_view activeNode);
         void BeginFirstPersonFade(bool fadeIn, std::optional<float> durationOverride = std::nullopt);
         void EndFirstPersonFade(bool retiredWorld = false);
-        // A hide value, or nullopt when the read faulted because the engine was rebuilding its cache.
-        std::optional<float> ReadHideActorValue(RE::Actor& actor, RE::ActorValueInfo& value) const;
         RE::TESObjectARMO* ResolveEquippedHelmet() const;
         RE::TESObjectARMO* ResolveStandaloneHelmet() const;
         bool HasHelmetKeyword(const RE::TESObjectARMO& armor) const;
@@ -297,7 +272,6 @@ namespace SuitProtocol
         void DiscardProxy();
         bool NoteProxyFailure(std::uint32_t helmetForm, bool loading);
         void ForgetProxyFailures();
-        bool PublishPresentation(std::uint32_t snapshot);
         void TickStowHandoff(bool loading = false);
         void CancelStowHandoff() { m_stowHandoffPhase = StowHandoffPhase::Inactive; }
         void BeginPickupBlend(const RE::NiPointer<RE::NiAVObject>& prop,
@@ -332,30 +306,17 @@ namespace SuitProtocol
         OSF::API::IOSFSceneAPI* m_osf{};
         mutable const OSF::API::OSFEngineAPI* m_engine{};
 
-        HelmetPresentation m_presentation;
         HelmetPolicyCadence m_policyCadence;
-        HelmetPresentation::Values m_presentationValues;
-        bool m_forceHideSuit{};
-        bool m_hideSuitSettlement{};
-        bool m_playerShowSuitCosmetic{ true };
-        bool m_playerCosmeticAllowed{ true };
-        bool m_playerSuitShown{ true };
-        bool m_adoptPlayerForceHide{};
-        std::uint64_t m_presentationEpoch{};
-        std::optional<std::pair<std::uint32_t, std::uint64_t>> m_published; // Last stored snapshot and epoch.
+        std::uint64_t m_legacyMigrationEpoch{};
+        std::uint32_t m_vanillaMask{};
+        HelmetMaskOverride m_activeOverride{ HelmetMaskOverride::None };
         std::optional<bool> m_vanillaSealed; // Null when this frame's sample is unavailable.
         bool m_canHideHelmet{};
-        bool m_companionSuitAllowed{ true };
-        CompanionSuitDecision m_companionDecision{ .allowed = true, .holdShowSuit = true, .nativelyShown = false };
-        PlayerSuitContext m_lastPlayerSuit{};
-        bool m_suitShown{ true }; // Player only: vanilla draws the worn spacesuit here.
-        bool m_suitOverrideChanged{};
+        bool m_suitShown{ true }; // Vanilla/mod spacesuit body bit (0x01) from ComputeApparelVisibilityMask.
         bool m_releasingPresentation{};
         bool m_apparelRefreshPending{};
         bool m_observedVisualSealed{ true };
         bool m_lastVisualSealed{ true };
-        std::optional<float> m_liveHideHelmet;
-        mutable std::uint32_t m_hideValueFaults{};
         // Engaged 0 means a completed scan found no helmet.
         mutable std::optional<std::uint32_t> m_equippedHelmetForm;
         mutable const HelmetProfile* m_equippedProfile{};
