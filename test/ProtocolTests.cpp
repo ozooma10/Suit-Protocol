@@ -8160,6 +8160,167 @@ namespace
             CHECK(!runtime.visualSealed && runtime.stowedHelmetVisible);
         }
     }
+
+    TEST(TestAbortUnsealDropsBufferedRemoval)
+    {
+        // 1. Buffered removal queued during commit-locked seating must be cleared by AbortUnseal
+        //    (e.g. stepping into unsafe air), restoring scene speed and preventing post-seal removal.
+        {
+            auto [runtime, protocol] = Rig{ TargetState::Unsealed };
+            runtime.allowRedirect = true;
+            protocol.Submit(RequestFor(TargetState::Sealed, RequestKind::Manual));
+            protocol.Tick(Ctx(1.0));
+            const auto handle = protocol.GetStatus().sceneHandle;
+            protocol.OnCue(handle, "suitprotocol.stow.suspend");
+            protocol.OnCue(handle, "suitprotocol.hair.fade_out");
+            CHECK(protocol.GetStatus().commitLocked);
+
+            protocol.Submit(RequestFor(TargetState::Unsealed, RequestKind::Manual));
+            CHECK(protocol.GetStatus().desired == TargetState::Unsealed);
+            CHECK(runtime.sceneSpeed == 1.25F);
+
+            protocol.AbortUnseal();
+            CHECK(protocol.GetStatus().desired == TargetState::Sealed);
+            CHECK(runtime.sceneSpeed == 1.0F);
+
+            protocol.OnCue(handle, "suitprotocol.helmet.show_head");
+            protocol.OnCue(handle, "suitprotocol.transition.commit");
+            protocol.OnCue(handle, "suitprotocol.seat.settled");
+            CHECK(runtime.redirects.empty());
+            protocol.OnSceneEnd(handle, true);
+            CHECK(!protocol.GetStatus().active && !protocol.GetStatus().pending);
+            CHECK(protocol.GetStatus().stable == TargetState::Sealed);
+            CHECK(protocol.GetStatus().desired == TargetState::Sealed);
+            CHECK(runtime.visualSealed);
+        }
+
+        // 2. Buffered removal queued during an in-flight RaiseFromHand must also be cleared by AbortUnseal.
+        {
+            auto [runtime, protocol] = Rig{ TargetState::Sealed };
+            runtime.allowRedirect = true;
+            runtime.nodeTransitionState = NodeTransitionState::Pending;
+            protocol.Submit(RequestFor(TargetState::Unsealed, RequestKind::Manual));
+            protocol.Tick(Ctx(1.0));
+            const auto handle = protocol.GetStatus().sceneHandle;
+            protocol.OnCue(handle, "suitprotocol.helmet.hide_head");
+            protocol.OnCue(handle, "suitprotocol.transition.commit");
+
+            protocol.Submit(RequestFor(TargetState::Sealed, RequestKind::Manual));
+            CHECK(protocol.GetStatus().redirecting && protocol.GetStatus().phase == Phase::Sealing);
+            protocol.Submit(RequestFor(TargetState::Unsealed, RequestKind::Manual));
+            CHECK(protocol.GetStatus().desired == TargetState::Unsealed);
+
+            protocol.AbortUnseal();
+            CHECK(protocol.GetStatus().desired == TargetState::Sealed);
+
+            protocol.OnNodeTransition(handle);
+            CHECK(runtime.redirects.size() == 1); // No LowerToStow flushed after RaiseFromHand commits!
+            protocol.OnCue(handle, "suitprotocol.transition.commit");
+            protocol.OnSceneEnd(handle, true);
+            CHECK(!protocol.GetStatus().active && !protocol.GetStatus().pending);
+            CHECK(protocol.GetStatus().stable == TargetState::Sealed);
+            CHECK(runtime.visualSealed);
+        }
+    }
+
+    TEST(TestInterruptPreservesLatestManualReversal)
+    {
+        // 1. Pre-commit manual seal with buffered manual reversal to Unsealed interrupted by combat:
+        //    abort restores Unsealed and must NOT re-queue the superseded Seal request.
+        {
+            auto [runtime, protocol] = Rig{ TargetState::Unsealed };
+            runtime.allowRedirect = true;
+            protocol.Submit(RequestFor(TargetState::Sealed, RequestKind::Manual));
+            protocol.Tick(Ctx(1.0));
+            const auto handle = protocol.GetStatus().sceneHandle;
+            protocol.OnCue(handle, "suitprotocol.stow.suspend");
+            protocol.OnCue(handle, "suitprotocol.hair.fade_out");
+            CHECK(!protocol.GetStatus().committed && protocol.GetStatus().commitLocked);
+
+            protocol.Submit(RequestFor(TargetState::Unsealed, RequestKind::Manual));
+            CHECK(protocol.GetStatus().desired == TargetState::Unsealed);
+
+            protocol.Interrupt(InterruptReason::Combat);
+            CHECK(!protocol.GetStatus().active);
+            CHECK(!protocol.GetStatus().pending);
+            CHECK(protocol.GetStatus().stable == TargetState::Unsealed);
+            CHECK(protocol.GetStatus().desired == TargetState::Unsealed);
+            CHECK(!runtime.visualSealed && runtime.stowedHelmetVisible);
+
+            // Leaving combat must keep the helmet Unsealed (not seal it).
+            protocol.Tick(Ctx(2.0));
+            CHECK(!protocol.GetStatus().active && protocol.GetStatus().stable == TargetState::Unsealed);
+        }
+
+        // 2. Post-commit commit-locked seal with buffered manual reversal to Unsealed interrupted by combat:
+        //    abort finishes Sealed and MUST queue the manual Unsealed reversal to execute after combat.
+        {
+            auto [runtime, protocol] = Rig{ TargetState::Unsealed };
+            runtime.allowRedirect = true;
+            protocol.Submit(RequestFor(TargetState::Sealed, RequestKind::Manual));
+            protocol.Tick(Ctx(1.0));
+            const auto handle = protocol.GetStatus().sceneHandle;
+            protocol.OnCue(handle, "suitprotocol.stow.suspend");
+            protocol.OnCue(handle, "suitprotocol.hair.fade_out");
+            protocol.OnCue(handle, "suitprotocol.helmet.show_head");
+            protocol.OnCue(handle, "suitprotocol.transition.commit");
+            CHECK(protocol.GetStatus().committed && protocol.GetStatus().commitLocked);
+
+            protocol.Submit(RequestFor(TargetState::Unsealed, RequestKind::Manual));
+            CHECK(protocol.GetStatus().desired == TargetState::Unsealed);
+
+            protocol.Interrupt(InterruptReason::Combat);
+            CHECK(!protocol.GetStatus().active);
+            CHECK(protocol.GetStatus().stable == TargetState::Sealed);
+            CHECK(protocol.GetStatus().desired == TargetState::Unsealed);
+            CHECK(protocol.GetStatus().pending && protocol.GetStatus().pending->target == TargetState::Unsealed);
+            CHECK(protocol.GetStatus().pending->kind == RequestKind::Manual);
+
+            // Leaving combat starts the requested Unseal animation.
+            protocol.Tick(Ctx(2.0));
+            CHECK(protocol.GetStatus().active && protocol.GetStatus().phase == Phase::Unsealing);
+        }
+
+        // 3. In-flight LowerToStow with buffered manual reversal back to Sealed interrupted by combat:
+        //    abort finishes Unsealed and queues Sealed for recovery once combat clears.
+        {
+            auto [runtime, protocol] = Rig{ TargetState::Unsealed };
+            runtime.allowRedirect = true;
+            runtime.nodeTransitionState = NodeTransitionState::Pending;
+            protocol.Submit(RequestFor(TargetState::Sealed, RequestKind::Manual));
+            protocol.Tick(Ctx(1.0));
+            const auto handle = protocol.GetStatus().sceneHandle;
+            protocol.OnCue(handle, "suitprotocol.stow.suspend");
+
+            protocol.Submit(RequestFor(TargetState::Unsealed, RequestKind::Manual));
+            protocol.Submit(RequestFor(TargetState::Sealed, RequestKind::Manual));
+            CHECK(protocol.GetStatus().redirecting && protocol.GetStatus().desired == TargetState::Sealed);
+
+            protocol.Interrupt(InterruptReason::Combat);
+            CHECK(!protocol.GetStatus().active);
+            CHECK(protocol.GetStatus().stable == TargetState::Unsealed);
+            CHECK(protocol.GetStatus().desired == TargetState::Sealed);
+            CHECK(protocol.GetStatus().pending && protocol.GetStatus().pending->target == TargetState::Sealed);
+        }
+
+        // 4. Automatic seal with manual buffered reversal to Unsealed interrupted by combat preserves the manual reversal.
+        {
+            auto [runtime, protocol] = Rig{ TargetState::Unsealed };
+            runtime.allowRedirect = true;
+            protocol.Submit(RequestFor(TargetState::Sealed, RequestKind::Automatic));
+            protocol.Tick(Ctx(1.0));
+            const auto handle = protocol.GetStatus().sceneHandle;
+            protocol.OnCue(handle, "suitprotocol.stow.suspend");
+            protocol.OnCue(handle, "suitprotocol.hair.fade_out");
+            protocol.OnCue(handle, "suitprotocol.transition.commit");
+            protocol.Submit(RequestFor(TargetState::Unsealed, RequestKind::Manual));
+
+            protocol.Interrupt(InterruptReason::Combat);
+            CHECK(protocol.GetStatus().stable == TargetState::Sealed);
+            CHECK(protocol.GetStatus().pending && protocol.GetStatus().pending->target == TargetState::Unsealed);
+            CHECK(protocol.GetStatus().pending->kind == RequestKind::Manual);
+        }
+    }
 }
 
 int main()

@@ -111,12 +111,7 @@ namespace SuitProtocol
             next.fromHelmetHold = preserveHold;
             m_pending.reset();
             Abort(false, preserveHold);
-            if (next.target == m_stable) {
-                m_desired = m_stable;
-            } else {
-                m_desired = next.target;
-                m_pending = std::move(next);
-            }
+            QueuePending(std::move(next));
             break;
         }
         case InFlightReplacement::Kind::PromoteHoldToSeal: {
@@ -130,12 +125,7 @@ namespace SuitProtocol
             m_runtime.StopTransitionAudio();
             EndHelmetHold(true);
             m_pending.reset();
-            if (next.target == m_stable) {
-                m_desired = m_stable;
-            } else {
-                m_desired = next.target;
-                m_pending = std::move(next);
-            }
+            QueuePending(std::move(next));
             break;
         }
         case InFlightReplacement::Kind::HoldRelease: {
@@ -304,6 +294,64 @@ namespace SuitProtocol
         return true;
     }
 
+    void Protocol::QueuePending(Request request)
+    {
+        if (request.target == m_stable) {
+            if (m_pending && m_pending->fromHelmetHold) m_runtime.SetStowedHelmetVisible(true);
+            m_desired = m_stable;
+            m_pending.reset();
+            return;
+        }
+        if (m_pending) {
+            request.fromHelmetHold |= m_pending->fromHelmetHold;
+            if (m_pending->kind == RequestKind::Manual) request.kind = RequestKind::Manual;
+        }
+        m_desired = request.target;
+        m_pending = std::move(request);
+    }
+
+    void Protocol::BufferReverse(Request request, bool boostSeatingSpeed)
+    {
+        if (!m_active) return;
+        if (boostSeatingSpeed && !m_active->bufferedReverse && m_pausedSceneHandle != m_active->sceneHandle) {
+            const auto currentSpeed = m_runtime.SceneSpeed(m_active->sceneHandle);
+            m_active->preBoostSpeed = (std::isfinite(currentSpeed) && currentSpeed > 0.0F) ? currentSpeed : 1.0F;
+        }
+        m_active->bufferedReverse = std::move(request);
+        m_desired = m_active->bufferedReverse->target;
+        if (boostSeatingSpeed && m_pausedSceneHandle != m_active->sceneHandle) {
+            m_runtime.SetSceneSpeed(m_active->sceneHandle, 1.25F);
+        }
+    }
+
+    void Protocol::ClearBufferedReverse()
+    {
+        if (!m_active || !m_active->bufferedReverse) return;
+        m_active->bufferedReverse.reset();
+        if (m_active->commitLocked && m_pausedSceneHandle != m_active->sceneHandle) {
+            m_runtime.SetSceneSpeed(m_active->sceneHandle, m_active->preBoostSpeed);
+        }
+        m_desired = m_active->request.target;
+    }
+
+    std::optional<Request> Protocol::ManualRecoveryIntent() const
+    {
+        if (!m_active) return std::nullopt;
+        if (m_active->bufferedReverse) {
+            if (m_active->bufferedReverse->kind != RequestKind::Manual) return std::nullopt;
+            Request intent = *m_active->bufferedReverse;
+            intent.fromHelmetHold = false;
+            return intent;
+        }
+        if (!m_active->committed && !m_active->holdingHelmet &&
+            m_active->request.kind == RequestKind::Manual) {
+            Request intent = m_active->request;
+            intent.fromHelmetHold = false;
+            return intent;
+        }
+        return std::nullopt;
+    }
+
     void Protocol::FlushBufferedReverse()
     {
         if (!m_active || m_active->commitLocked || HasInFlightReplacement() || !m_active->bufferedReverse) return;
@@ -322,28 +370,12 @@ namespace SuitProtocol
         }
 
         if (!m_active) {
-            if (request.target == m_stable) {
-                if (m_pending && m_pending->fromHelmetHold) m_runtime.SetStowedHelmetVisible(true);
-                m_desired = request.target;
-                m_pending.reset();
-            } else {
-                if (m_pending) {
-                    request.fromHelmetHold |= m_pending->fromHelmetHold;
-                    if (m_pending->kind == RequestKind::Manual) request.kind = RequestKind::Manual;
-                }
-                m_desired = request.target;
-                m_pending = std::move(request);
-            }
+            QueuePending(std::move(request));
             return;
         }
 
         if (request.target == m_active->request.target) {
-            if (m_active->bufferedReverse) {
-                m_active->bufferedReverse.reset();
-                if (m_active->commitLocked && m_pausedSceneHandle != m_active->sceneHandle) {
-                    m_runtime.SetSceneSpeed(m_active->sceneHandle, m_active->preBoostSpeed);
-                }
-            }
+            ClearBufferedReverse();
             if (request.kind == RequestKind::Manual) m_active->request.kind = RequestKind::Manual;
             m_desired = request.target;
             return;
@@ -359,20 +391,11 @@ namespace SuitProtocol
         // micro-buffering across the brief seating overlap and coalescing rapid taps.
         if (request.kind == RequestKind::Manual) {
             if (m_active->commitLocked) {
-                if (!m_active->bufferedReverse && m_pausedSceneHandle != m_active->sceneHandle) {
-                    const auto currentSpeed = m_runtime.SceneSpeed(m_active->sceneHandle);
-                    m_active->preBoostSpeed = (std::isfinite(currentSpeed) && currentSpeed > 0.0F) ? currentSpeed : 1.0F;
-                }
-                m_active->bufferedReverse = std::move(request);
-                m_desired = m_active->bufferedReverse->target;
-                if (m_pausedSceneHandle != m_active->sceneHandle) {
-                    m_runtime.SetSceneSpeed(m_active->sceneHandle, 1.25F);
-                }
+                BufferReverse(std::move(request), true);
                 return;
             }
             if (HasInFlightReplacement(m_active->sceneHandle)) {
-                m_active->bufferedReverse = std::move(request);
-                m_desired = m_active->bufferedReverse->target;
+                BufferReverse(std::move(request), false);
                 return;
             }
 
@@ -402,11 +425,7 @@ namespace SuitProtocol
             request.fromHelmetHold = request.target == TargetState::Sealed && m_active->holdingHelmet;
             m_pending.reset();
             Abort(false, request.fromHelmetHold);
-            if (request.target == m_stable) m_desired = m_stable;
-            else {
-                m_desired = request.target;
-                m_pending = std::move(request);
-            }
+            QueuePending(std::move(request));
             return;
         }
     }
@@ -437,7 +456,11 @@ namespace SuitProtocol
         }
         if (m_pending && m_pending->target == TargetState::Unsealed) {
             m_pending.reset();
-            m_desired = m_stable;
+            if (!m_active) m_desired = m_stable;
+        }
+        if (m_active && m_active->bufferedReverse &&
+            m_active->bufferedReverse->target == TargetState::Unsealed) {
+            ClearBufferedReverse();
         }
         if (m_active && m_active->request.target == TargetState::Unsealed) {
             if (m_active->carrier == HelmetCarrier::Hand && !HasInFlightReplacement(m_active->sceneHandle) &&
@@ -695,9 +718,8 @@ namespace SuitProtocol
         } else {
             Restore(finished.snapshot, !IsSealed(target));
         }
-        if (finished.bufferedReverse && finished.bufferedReverse->target != m_stable) {
-            m_desired = finished.bufferedReverse->target;
-            m_pending = std::move(*finished.bufferedReverse);
+        if (finished.bufferedReverse) {
+            QueuePending(std::move(*finished.bufferedReverse));
         }
     }
 
@@ -768,20 +790,17 @@ namespace SuitProtocol
         m_runtime.SetHairFade(1.0F, kHairFadeInSeconds);
         m_runtime.StopTransitionAudio();
         EndHelmetHold(true);
-        // Transient blockers retry an uncommitted manual transition; AutoPolicy
-        // re-evaluates automatic transitions naturally once busy clears.
+        // Transient blockers recover the latest manual intent (including a buffered
+        // reversal) after abort; AutoPolicy re-evaluates automatic transitions once busy clears.
         const bool transient = reason != InterruptReason::Loading && reason != InterruptReason::CellChanged &&
             reason != InterruptReason::EquipmentChanged && reason != InterruptReason::CameraChanged;
         std::optional<Request> retry;
-        if (transient && !forceDesired && m_active && !m_active->committed && !m_active->holdingHelmet &&
-            m_active->request.kind == RequestKind::Manual) {
-            retry = m_active->request;
-            retry->fromHelmetHold = false;
+        if (transient && !forceDesired) {
+            retry = ManualRecoveryIntent();
         }
         Abort(forceDesired);
         if (retry) {
-            m_desired = retry->target;
-            m_pending = std::move(*retry);
+            QueuePending(std::move(*retry));
         }
     }
 

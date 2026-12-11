@@ -111,6 +111,10 @@ namespace SuitProtocol
         void ReplayDeferredSceneEvents(std::int32_t sceneHandle);
         bool PromoteHelmetHoldToSeal(Request request, bool urgent);
         bool TryRedirectActive(RedirectKind kind, Request request, bool urgent);
+        void QueuePending(Request request);
+        void BufferReverse(Request request, bool boostSeatingSpeed);
+        void ClearBufferedReverse();
+        std::optional<Request> ManualRecoveryIntent() const;
         void FlushBufferedReverse();
         void Settle(TargetState stable, bool visualSealed, bool showStow);
         void Finish(TargetState target, bool restoreStow = true);
