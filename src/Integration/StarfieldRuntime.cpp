@@ -1962,25 +1962,29 @@ namespace SuitProtocol
         };
     }
 
-    bool StarfieldRuntime::IsCompanionSuitAllowed(RE::Actor& actor, const PlayerSuitContext& player,
+    CompanionSuitBindCheck StarfieldRuntime::CheckCompanionSuitForBind(RE::Actor& actor, const PlayerSuitContext& player,
         const PresentationActorValues* actorValues)
     {
-        if (EngineMutationBlocked() || !EnsureVanillaForms(true)) return false;
+        if (EngineMutationBlocked() || !EnsureVanillaForms(true)) return CompanionSuitBindCheck::Unavailable;
+        auto* spacesuitBodyKeyword = LookupForm<RE::BGSKeyword>(kArmorTypeSpacesuitBodyFormID);
+        if (!spacesuitBodyKeyword) return CompanionSuitBindCheck::Unavailable;
+        if (!HasEquippedKeyword(actor, spacesuitBodyKeyword)) return CompanionSuitBindCheck::NoSpacesuitBody;
+
         const PresentationActorValues avs = actorValues ? *actorValues : ResolvePresentationActorValues();
         const auto* helmetHideCondition = LookupForm<RE::BGSConditionForm>(kHelmetHideConditionFormID);
         const auto* showSuitCondition = LookupForm<RE::BGSConditionForm>(kShowSuitConditionFormID);
         const auto* suitCosmeticCondition = LookupForm<RE::BGSConditionForm>(kSuitCosmeticConditionFormID);
-        auto* spacesuitBodyKeyword = LookupForm<RE::BGSKeyword>(kArmorTypeSpacesuitBodyFormID);
         if (!avs.Valid() || !helmetHideCondition || !showSuitCondition || !suitCosmeticCondition) {
-            return false;
+            return CompanionSuitBindCheck::Unavailable;
         }
         const auto hideHelmet = ReadActorValueGuarded(actor, *avs.hideHelmet);
         const auto showSuit = ReadActorValueGuarded(actor, *avs.showSuit);
         const auto hideSettlement = ReadActorValueGuarded(actor, *avs.hideSuitSettlement);
         const auto forceHideSuit = ReadActorValueGuarded(actor, *avs.forceHideSuit);
-        if (!hideHelmet || !showSuit || !hideSettlement || !forceHideSuit) return false;
-        if (*forceHideSuit >= 0.5F) return false;
-        if (!HasEquippedKeyword(actor, spacesuitBodyKeyword)) return false;
+        if (!hideHelmet || !showSuit || !hideSettlement || !forceHideSuit) {
+            return CompanionSuitBindCheck::Unavailable;
+        }
+        if (*forceHideSuit >= 0.5F) return CompanionSuitBindCheck::HiddenByPolicy;
 
         std::array<ActorValueOverride, 1> helmetOv{};
         const auto helmetOvCount = AppendOverrideIfDifferent(helmetOv, 0, avs.hideHelmet, *hideHelmet, 1.0F);
@@ -2005,7 +2009,9 @@ namespace SuitProtocol
             .suitCosmeticCondition = suitCosmeticCondition
         };
         const LiveActorValueSample live{ *hideHelmet, *showSuit, *hideSettlement };
-        return EvaluateCompanionSuitDecision(actor, input, forms, live).allowed;
+        return EvaluateCompanionSuitDecision(actor, input, forms, live).allowed
+            ? CompanionSuitBindCheck::Allowed
+            : CompanionSuitBindCheck::HiddenByPolicy;
     }
 
     PlayerSuitContext StarfieldRuntime::GetPlayerSuitContext(const ActorPlace& place) const

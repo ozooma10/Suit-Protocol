@@ -659,7 +659,7 @@ namespace SuitProtocol
 
     void RuntimeService::Handle(EquipmentCommand& value, const CommandContext& context)
     {
-        m_suppressedCompanions.erase(value.actorID);
+        if (m_suppressedCompanions.erase(value.actorID) > 0) m_nextCompanionBindAt = 0.0;
         if (value.actorID == kPlayerFormID) HandleEquipmentChange(value, context);
         else if (auto it = m_companions.find(value.actorID); it != m_companions.end()) it->second->EquipmentChanged();
     }
@@ -940,11 +940,17 @@ namespace SuitProtocol
             }
             // Respect native settlement hiding and auto-hide mods before binding an
             // automatic follower so Suit Protocol never promotes A73F8 in areas where
-            // spacesuits should stay hidden. Leave the follower unsuppressed so they
-            // enroll automatically once entering an area where suits are shown.
-            if (automatic && (!playerSuit || !playerSuit->valid ||
-                !StarfieldRuntime::IsCompanionSuitAllowed(*actor, *playerSuit, actorValues))) {
-                return;
+            // spacesuits should stay hidden. Suppress followers who aren't wearing a
+            // spacesuit body at all until a TESEquipEvent arrives; leave policy-hidden
+            // followers unsuppressed so they enroll once entering an area where suits show.
+            if (automatic) {
+                if (!playerSuit || !playerSuit->valid) return;
+                const auto check = StarfieldRuntime::CheckCompanionSuitForBind(*actor, *playerSuit, actorValues);
+                if (check == CompanionSuitBindCheck::NoSpacesuitBody) {
+                    m_suppressedCompanions.insert(actorID);
+                    return;
+                }
+                if (check != CompanionSuitBindCheck::Allowed) return;
             }
         }
         auto session = std::make_unique<CompanionSession>(m_settings, m_variation, actor, automatic);

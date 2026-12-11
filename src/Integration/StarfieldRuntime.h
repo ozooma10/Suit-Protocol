@@ -48,6 +48,14 @@ namespace SuitProtocol
     void InstallMenuStateSink() noexcept;
     void ResyncMenuStateMask() noexcept;
 
+    enum class CompanionSuitBindCheck : std::uint8_t
+    {
+        Allowed,
+        HiddenByPolicy,
+        NoSpacesuitBody,
+        Unavailable
+    };
+
     // Frame-scoped AVIF pointers resolved once per Tick and shared across
     // player and companions without retaining TESForm* across frames.
     struct PresentationActorValues
@@ -94,7 +102,7 @@ namespace SuitProtocol
         bool CompanionPresentationAllowed() const { return m_companionSuitAllowed && !m_suitOverrideChanged; }
         bool ExternalSuitOverrideChanged() const { return m_suitOverrideChanged; }
         static PresentationActorValues ResolvePresentationActorValues() noexcept;
-        static bool IsCompanionSuitAllowed(RE::Actor& actor, const PlayerSuitContext& player,
+        static CompanionSuitBindCheck CheckCompanionSuitForBind(RE::Actor& actor, const PlayerSuitContext& player,
             const PresentationActorValues* actorValues = nullptr);
         PlayerSuitContext GetPlayerSuitContext(const ActorPlace& place) const;
         void DiscardRetiredWorld(DetachedActorVisuals* outVisuals = nullptr);
