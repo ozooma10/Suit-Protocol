@@ -9,6 +9,7 @@
 #include "RE/M/Main.h"
 #include "RE/P/PlayerCharacter.h"
 #include "RE/U/UI.h"
+#include "REL/FHookStore.h"
 #include "REL/THook.h"
 
 #include <chrono>
@@ -33,8 +34,22 @@ namespace SuitProtocol::Telemetry
         using ModelNodeUpdate_t = std::uint64_t(RE::BGSModelNode*, void*, void*, void*);
         using PerformInputProcessing_t = void(RE::BSInputEventReceiver*, const RE::InputEvent*);
 
-        std::optional<REL::THookVFT<ModelNodeUpdate_t>> g_modelNodeHook;
-        std::optional<REL::THookVFT<PerformInputProcessing_t>> g_inputHook;
+        using ModelNodeHook = REL::THookVFT<ModelNodeUpdate_t>;
+        using InputHook = REL::THookVFT<PerformInputProcessing_t>;
+
+        std::optional<ModelNodeHook>& ModelNodeHookSlot()
+        {
+            (void)REL::FHookStore::GetSingleton();
+            static std::optional<ModelNodeHook> hook;
+            return hook;
+        }
+
+        std::optional<InputHook>& InputHookSlot()
+        {
+            (void)REL::FHookStore::GetSingleton();
+            static std::optional<InputHook> hook;
+            return hook;
+        }
 
         // Verified 1.16.244 vtables and offsets (shared with OSF Animation & OSF Locomotion).
         constexpr REL::ID kBGSModelNodeVtbl{ 400534 };
@@ -260,7 +275,7 @@ namespace SuitProtocol::Telemetry
             }
 
             // Strictly read-only: always forward the untouched input queue.
-            (*g_inputHook)(a_this, a_queueHead);
+            (*InputHookSlot())(a_this, a_queueHead);
 
             if (toggleRecord) {
                 PoseTelemetry::Get().ToggleRecording();
@@ -277,7 +292,7 @@ namespace SuitProtocol::Telemetry
         {
             // Zero overhead when not recording: single relaxed atomic branch.
             if (!g_recording.load(std::memory_order_relaxed) || !a_this) {
-                return (*g_modelNodeHook)(a_this, a_parentTransform, a_updateData, a_outputTransform);
+                return (*ModelNodeHookSlot())(a_this, a_parentTransform, a_updateData, a_outputTransform);
             }
 
             // Lock-free fast reject for all non-player skeletons game-wide.
@@ -296,12 +311,12 @@ namespace SuitProtocol::Telemetry
                 }
             }
             if (!maybePlayer) {
-                return (*g_modelNodeHook)(a_this, a_parentTransform, a_updateData, a_outputTransform);
+                return (*ModelNodeHookSlot())(a_this, a_parentTransform, a_updateData, a_outputTransform);
             }
 
             // Let OSF Locomotion, OSF Animation (with ClipPoseFilter & twist drivers), and Starfield's
             // native rig compose run FIRST so rig->local and rig->world hold the final rendered pose.
-            const auto result = (*g_modelNodeHook)(a_this, a_parentTransform, a_updateData, a_outputTransform);
+            const auto result = (*ModelNodeHookSlot())(a_this, a_parentTransform, a_updateData, a_outputTransform);
 
             if (!g_recording.load(std::memory_order_relaxed)) {
                 return result;
@@ -504,11 +519,12 @@ namespace SuitProtocol::Telemetry
     bool PoseTelemetry::InstallComposeHook()
     {
 #if SUIT_PROTOCOL_DEV_TELEMETRY
-        if (g_modelNodeHook && g_modelNodeHook->GetEnabled()) return true;
-        g_modelNodeHook.emplace("[PoseTelemetry] BGSModelNode::Update", kBGSModelNodeVtbl, kModelNodeUpdateSlot, &Hook_ModelNodeUpdate);
-        if (!g_modelNodeHook->Enable()) {
+        auto& hook = ModelNodeHookSlot();
+        if (hook && hook->GetEnabled()) return true;
+        hook.emplace("[PoseTelemetry] BGSModelNode::Update", kBGSModelNodeVtbl, kModelNodeUpdateSlot, &Hook_ModelNodeUpdate);
+        if (!hook->Enable()) {
             REX::WARN("[PoseTelemetry] failed to enable BGSModelNode::Update hook");
-            g_modelNodeHook.reset();
+            hook.reset();
             return false;
         }
         REX::INFO("[PoseTelemetry] installed BGSModelNode::Update capture hook (auto-capture on transitions, F10 manual, F11 marker)");
@@ -521,12 +537,13 @@ namespace SuitProtocol::Telemetry
     bool PoseTelemetry::InstallInputHook()
     {
 #if SUIT_PROTOCOL_DEV_TELEMETRY
-        if (g_inputHook && g_inputHook->GetEnabled()) return true;
-        g_inputHook.emplace("[PoseTelemetry] UI::PerformInputProcessing", kInputReceiverVtbl, kInputProcessingSlot,
+        auto& hook = InputHookSlot();
+        if (hook && hook->GetEnabled()) return true;
+        hook.emplace("[PoseTelemetry] UI::PerformInputProcessing", kInputReceiverVtbl, kInputProcessingSlot,
             &Hook_PerformInputProcessing);
-        if (!g_inputHook->Enable()) {
+        if (!hook->Enable()) {
             REX::WARN("[PoseTelemetry] failed to enable UI::PerformInputProcessing hook");
-            g_inputHook.reset();
+            hook.reset();
             return false;
         }
         REX::INFO("[PoseTelemetry] installed dev hotkey observer (F10 record CSV, F11 marker)");
@@ -548,7 +565,8 @@ namespace SuitProtocol::Telemetry
     void PoseTelemetry::ToggleRecording()
     {
 #if SUIT_PROTOCOL_DEV_TELEMETRY
-        if (!g_modelNodeHook || !g_modelNodeHook->GetEnabled()) {
+        const auto& hook = ModelNodeHookSlot();
+        if (!hook || !hook->GetEnabled()) {
             REX::WARN("[PoseTelemetry] cannot start recording: compose hook unavailable");
             QueueHudNotice("SUIT PROTOCOL: POSE CAPTURE UNAVAILABLE");
             return;
@@ -581,7 +599,8 @@ namespace SuitProtocol::Telemetry
     void PoseTelemetry::UpdateAutoCapture(bool motionActive, bool paused, double nowSeconds)
     {
 #if SUIT_PROTOCOL_DEV_TELEMETRY
-        if (!g_modelNodeHook || !g_modelNodeHook->GetEnabled()) return;
+        const auto& hook = ModelNodeHookSlot();
+        if (!hook || !hook->GetEnabled()) return;
         AutoCaptureAction action = AutoCaptureAction::None;
         {
             std::scoped_lock l{ g_session.lock };

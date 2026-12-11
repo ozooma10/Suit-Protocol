@@ -1,5 +1,4 @@
 #include "RuntimeService.h"
-#include "Papyrus.h"
 #include "Core/DiagnosticNames.h"
 #include "Integration/ActorFrame.h"
 #include "Integration/AirlockAccess.h"
@@ -1207,9 +1206,6 @@ namespace SuitProtocol
     RE::BSEventNotifyControl RuntimeService::ProcessEvent(const RE::TESLoadGameEvent&, RE::BSTEventSource<RE::TESLoadGameEvent>*)
     {
         SP_PROFILE_SCOPE("Event.LoadGame");
-        if (!Papyrus::BindHookInstalled() && !Papyrus::Register()) {
-            REX::ERROR("[Papyrus] could not re-register natives after load (GameVM unavailable)");
-        }
         Enqueue(ReconcileCommand{ ReconcileOrigin::Load });
         return RE::BSEventNotifyControl::kContinue;
     }

@@ -58,7 +58,6 @@ namespace
         if constexpr (SuitProtocol::Build::kDevTelemetry) {
             (void)SuitProtocol::Telemetry::PoseTelemetry::Get().InstallComposeHook();
         }
-        if (!SP_PROFILE_CALL("Boot.PapyrusRegister", SuitProtocol::Papyrus::RegisterIfNeeded())) REX::ERROR("[Boot] Papyrus VM unavailable; native functions were not registered");
         if (!SP_PROFILE_CALL("Boot.RuntimeInit", SuitProtocol::RuntimeService::Get().Initialize())) REX::ERROR("[Boot] Suit Protocol runtime failed to initialize");
     }
 }

@@ -30,14 +30,13 @@ namespace SuitProtocol::Papyrus
             return hook;
         }
 
-        std::atomic_bool g_boundFromHook{ false };
+        void Bind(VM& vm);
 
         void BindEverythingToScript(VM** vm)
         {
             (*BindHookSlot())(vm);
             if (vm && *vm) {
-                Register(*vm);
-                g_boundFromHook.store(true, std::memory_order_release);
+                Bind(**vm);
             }
         }
 
@@ -143,6 +142,28 @@ namespace SuitProtocol::Papyrus
             }
             RuntimeService::Get().QueueFollowerReport(token, std::move(snapshot));
         }
+
+        void Bind(VM& vm)
+        {
+            vm.BindNativeMethod(kScript, "RequestState", &RequestState, false, false);
+            vm.BindNativeMethod(kScript, "ToggleManual", &ToggleManual, false, false);
+            vm.BindNativeMethod(kScript, "ToggleHelmetHold", &ToggleHelmetHold, false, false);
+            vm.BindNativeMethod(kScript, "ForceReconciliation", &ForceReconciliation, false, false);
+            vm.BindNativeMethod(kScript, "GetHelmetState", &GetHelmetState, false, false);
+            vm.BindNativeMethod(kScript, "GetHelmetLocation", &GetHelmetLocation, false, false);
+            vm.BindNativeMethod(kScript, "IsHelmetOn", &IsHelmetOn, false, false);
+            vm.BindNativeMethod(kScript, "DebugDumpHelmet", &Queue<Action::HelmetDiagnostics>, false, false);
+            vm.BindNativeMethod(kScript, "DebugDumpProtocol", &Queue<Action::ProtocolDiagnostics>, false, false);
+            vm.BindNativeMethod(kScript, "DebugDumpPerf", &Queue<Action::PerfDiagnostics>, false, false);
+            vm.BindNativeMethod(kScript, "DebugBindCompanion", &DebugBindCompanion, false, false);
+            vm.BindNativeMethod(kScript, "DebugRequestCompanionState", &DebugRequestCompanionState, false, false);
+            vm.BindNativeMethod(kScript, "DebugReleaseCompanion", &DebugReleaseCompanion, false, false);
+            vm.BindNativeMethod(kScript, "DebugDumpCompanion", &Queue<Action::CompanionDiagnostics>, false, false);
+            vm.BindNativeMethod(kScript, "ReportFollowers", &ReportFollowers, false, false);
+            vm.BindNativeMethod(kScript, "IsFollowerWatchCurrent", &IsFollowerWatchCurrent, false, false);
+            vm.BindNativeMethod(kScript, "ReportFollowerWatch", &ReportFollowerWatch, false, false);
+            REX::DEBUG("[Papyrus] registered natives on script '{}'", kScript);
+        }
     }
 
     bool InstallBindHook()
@@ -154,67 +175,24 @@ namespace SuitProtocol::Papyrus
         const auto start = text.GetAddress();
         const auto end = start + text.GetSize();
         if (!ctor || ctor < start || ctor + kBindCallOffset + 8 > end) {
-            REX::WARN("[Papyrus] GameVM::Ctor out of .text range; falling back to kPostDataLoad/TESLoadGameEvent binding");
+            REX::ERROR("[Papyrus] GameVM::Ctor out of .text range; '{}' natives will not be bound", kScript);
             return false;
         }
         const auto* site = reinterpret_cast<const std::uint8_t*>(ctor + kBindCallOffset);
         if (std::memcmp(site - kBindBefore.size(), kBindBefore.data(), kBindBefore.size()) != 0 ||
             *site != 0xE8 ||
             std::memcmp(site + 5, kBindAfter.data(), kBindAfter.size()) != 0) {
-            REX::WARN("[Papyrus] GameVM::Ctor+0x{:X} bind site mismatch; falling back to kPostDataLoad/TESLoadGameEvent binding",
-                kBindCallOffset);
+            REX::ERROR("[Papyrus] GameVM::Ctor+0x{:X} bind site mismatch; '{}' natives will not be bound",
+                kBindCallOffset, kScript);
             return false;
         }
         hook.emplace("[Papyrus] BindEverythingToScript", RE::ID::GameVM::Ctor, kBindCallOffset, &BindEverythingToScript);
         if (!hook->Init() || !hook->Enable()) {
             hook.reset();
-            REX::ERROR("[Papyrus] could not install GameVM bind hook; falling back to kPostDataLoad/TESLoadGameEvent binding");
+            REX::ERROR("[Papyrus] could not install GameVM bind hook; '{}' natives will not be bound", kScript);
             return false;
         }
         REX::DEBUG("[Papyrus] installed GameVM::Ctor bind hook");
         return true;
-    }
-
-    bool BindHookInstalled()
-    {
-        const auto& hook = BindHookSlot();
-        return hook && hook->GetEnabled();
-    }
-
-    void Register(RE::BSScript::IVirtualMachine* vm)
-    {
-        vm->BindNativeMethod(kScript, "RequestState", &RequestState, false, false);
-        vm->BindNativeMethod(kScript, "ToggleManual", &ToggleManual, false, false);
-        vm->BindNativeMethod(kScript, "ToggleHelmetHold", &ToggleHelmetHold, false, false);
-        vm->BindNativeMethod(kScript, "ForceReconciliation", &ForceReconciliation, false, false);
-        vm->BindNativeMethod(kScript, "GetHelmetState", &GetHelmetState, false, false);
-        vm->BindNativeMethod(kScript, "GetHelmetLocation", &GetHelmetLocation, false, false);
-        vm->BindNativeMethod(kScript, "IsHelmetOn", &IsHelmetOn, false, false);
-        vm->BindNativeMethod(kScript, "DebugDumpHelmet", &Queue<Action::HelmetDiagnostics>, false, false);
-        vm->BindNativeMethod(kScript, "DebugDumpProtocol", &Queue<Action::ProtocolDiagnostics>, false, false);
-        vm->BindNativeMethod(kScript, "DebugDumpPerf", &Queue<Action::PerfDiagnostics>, false, false);
-        vm->BindNativeMethod(kScript, "DebugBindCompanion", &DebugBindCompanion, false, false);
-        vm->BindNativeMethod(kScript, "DebugRequestCompanionState", &DebugRequestCompanionState, false, false);
-        vm->BindNativeMethod(kScript, "DebugReleaseCompanion", &DebugReleaseCompanion, false, false);
-        vm->BindNativeMethod(kScript, "DebugDumpCompanion", &Queue<Action::CompanionDiagnostics>, false, false);
-        vm->BindNativeMethod(kScript, "ReportFollowers", &ReportFollowers, false, false);
-        vm->BindNativeMethod(kScript, "IsFollowerWatchCurrent", &IsFollowerWatchCurrent, false, false);
-        vm->BindNativeMethod(kScript, "ReportFollowerWatch", &ReportFollowerWatch, false, false);
-        REX::DEBUG("[Papyrus] registered natives on script '{}'", kScript);
-    }
-
-    bool Register()
-    {
-        auto* game = RE::GameVM::GetSingleton();
-        auto* vm = game ? game->GetVM() : nullptr;
-        if (!vm) return false;
-        Register(vm);
-        return true;
-    }
-
-    bool RegisterIfNeeded()
-    {
-        if (g_boundFromHook.load(std::memory_order_acquire)) return true;
-        return Register();
     }
 }
