@@ -1,6 +1,14 @@
 {
   "schemaVersion": 1,
-  "expectedSettingsVersion": "1.3.0",
+  "version": "1.1.0",
+  "expectedSettingsVersion": "1.3.1",
+  "dependencies": {
+    "osfsettings": "1.3.1",
+    "osf.animation.engine": {
+      "version": "2.1.0",
+      "nexusModId": 17457
+    }
+  },
   "title": "Suit Protocol",
   "description": "Animated helmet handling for you and your companions. Your real helmet stays equipped and its stats stay unchanged.",
   "groups": {

@@ -12,7 +12,7 @@
 
 namespace
 {
-    // OSF Animation before 2.0 cannot report this itself, and its HUD warning fires before there is a HUD.
+    // OSF Animation before 2.0 cannot report this itself, and when absent or outdated Suit Protocol stays disabled.
     void ReportAnimationIssue(const char* title)
     {
         namespace Diagnostics = OSFSettings::API::Diagnostics;
@@ -24,7 +24,7 @@ namespace
             .severity = Diagnostics::Severity::Error,
             .title = title,
             .impact = "Suit Protocol is turned off. Helmets will not animate.",
-            .nextSteps = "Install OSF Animation 2.0.0 or newer."
+            .nextSteps = "Install OSF Animation 2.1.0 or newer."
         });
         if (status != OSFSettings::API::Status::Ok) {
             REX::WARN("[Boot] could not list the OSF Animation problem in Mod Issues ({})", static_cast<unsigned>(status));
@@ -47,13 +47,15 @@ namespace
         if (message->type != SFSE::MessagingInterface::kPostDataLoad) return;
         SP_PROFILE_SCOPE("Boot.PostDataLoad");
 
-        const auto minimumOSF = OSF::API::ReportMinimumVersion("Suit Protocol", 2, 0, 0);
+        const auto minimumOSF = OSF::API::ReportMinimumVersion("Suit Protocol", 2, 1, 0);
         if (minimumOSF == OSF::API::MinimumVersionResult::kUpgradeRequired) {
-            REX::ERROR("[Boot] installed OSF Animation is older than required 2.0.0");
+            REX::ERROR("[Boot] installed OSF Animation is older than required 2.1.0");
             ReportAnimationIssue("OSF Animation is too old");
+            return;
         } else if (minimumOSF == OSF::API::MinimumVersionResult::kUnavailable) {
-            REX::ERROR("[Boot] OSF Animation 2.0.0 is required; runtime cannot start without its frame service");
+            REX::ERROR("[Boot] OSF Animation 2.1.0 is required; runtime cannot start without its frame service");
             ReportAnimationIssue("OSF Animation is not installed");
+            return;
         }
         SP_PROFILE_CALL("Boot.GripInstall", SuitProtocol::Grip::Install());
         if constexpr (SuitProtocol::Build::kDevTelemetry) {

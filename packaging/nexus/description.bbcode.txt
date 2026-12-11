@@ -9,6 +9,7 @@ When you enter breathable air, you and your followers will unequip your helmet,Â
 [*][b]Automatic or Manual[/b] - Automatic tries to predict when you would want to equip/unequip your helmet. Manual gives you a [b]Toggle helmet[/b] hotkey.[/*]
 [*][b]Helmet on your hip[/b] - on a belt clip with physics, tucked against the hip, or hidden.[/*]
 [*][b]Carry helmet[/b] - a second hotkey to carry the helmet under your arm.[/*]
+[*][b]Favorites support[/b] - activating a favorited standalone helmet takes it off onto your hip, puts it back on, or swaps to it.[/*]
 [*][b]Modded helmets[/b] - vanilla helmets are fitted by hand. Other standalone helmets are fitted automatically.[/*]
 [/list]
 
@@ -18,28 +19,24 @@ Keep Starfield's [b]Hide helmet in breathable areas[/b] option on. Wear a helmet
 Settings are under [b]Mod Settings > Suit Protocol[/b] in the pause menu. Both hotkeys start unbound.
 
 [left][b]Requirements[/b][/left]
+[list]
 [*][url=https://www.nexusmods.com/starfield/mods/106]Starfield Script Extender (SFSE)[/url][/*]
 [*][url=https://www.nexusmods.com/starfield/mods/3256]Address Library for SFSE Plugins[/url][/*]
-[*][url=https://www.nexusmods.com/starfield/mods/18326]OSF Settings[/url] 1.3.0 or newer[/*]
-[*][url=https://www.nexusmods.com/starfield/mods/17457]OSF Animation[/url] 2.0.0 or newer.
+[*][url=https://www.nexusmods.com/starfield/mods/18326]OSF Settings[/url] 1.3.1 or newer[/*]
+[*][url=https://www.nexusmods.com/starfield/mods/17457]OSF Animation[/url] 2.1.0 or newer[/*]
+[/list]
 
 
 [b]Notes[/b]
 [list]
 [*]Suits with a built-in helmet (Starborn, Apollo, Heavy Miner Powered Rig and similar) are left alone.[/*]
-[*]If Starfield is hiding your spacesuit in a settlement, the helmet is hidden with it.[/*]
+[*]If Starfield or an auto-hide mod hides your spacesuit (such as in a settlement), your helmet and your followers' spacesuits stay hidden with it.[/*]
 [*]Helmet mod authors can ship their own fit as a JSON file in [font=Courier New]Data/SFSE/Plugins/SuitProtocol/HelmetGrips/[/font].[/*]
 [/list]
 
 [b]Credits[/b]
 [list]
-[*][b]ianpatt and the SFSE team[/b], [b]meh321[/b] (Address Library) and the [b]CommonLibSF[/b] contributors[/*]
-[/list]
-[heading]Credits[/heading]
-[list]
 [*][b]istayzoomin[/b] ([url=https://www.nexusmods.com/skyrimspecialedition/mods/77605]Read the Room[/url]) - Inspiration for mod[/*]
-[*]ianpatt for SFSE[/*]
-[*]meh321 for Address Library[/*]
+[*][b]ianpatt and the SFSE team[/b], [b]meh321[/b] (Address Library), and the [b]CommonLibSF[/b] contributors[/*]
 [/list]
 [url=https://github.com/ozooma10/Suit-Protocol]Source Code[/url]
-[/*]
