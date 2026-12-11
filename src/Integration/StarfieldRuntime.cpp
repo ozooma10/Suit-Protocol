@@ -516,18 +516,16 @@ namespace SuitProtocol
             kMenuMain = 1U << 1,
             kMenuFader = 1U << 2,
             kMenuConsole = 1U << 3,
-            kMenuPause = 1U << 4,
-            kMenuPhotoMode = 1U << 5,
-            kMenuDialogue = 1U << 6,
-            kMenuOSFSettings = 1U << 7,
-            kMenuInventory = 1U << 8,
-            kMenuData = 1U << 9,
-            kMenuContainer = 1U << 10,
-            kMenuChargen = 1U << 11,
-            kMenuWorkshop = 1U << 12,
-            kMenuSpaceshipEditor = 1U << 13,
+            kMenuPhotoMode = 1U << 4,
+            kMenuDialogue = 1U << 5,
+            kMenuOSFSettings = 1U << 6,
+            kMenuInventory = 1U << 7,
+            kMenuContainer = 1U << 8,
+            kMenuChargen = 1U << 9,
+            kMenuWorkshop = 1U << 10,
+            kMenuSpaceshipEditor = 1U << 11,
             kMenuLoadingMask = kMenuLoading | kMenuMain,
-            kMenuBlockingMask = kMenuConsole | kMenuOSFSettings | kMenuInventory | kMenuData |
+            kMenuBlockingMask = kMenuConsole | kMenuOSFSettings | kMenuInventory |
                 kMenuContainer | kMenuChargen | kMenuWorkshop | kMenuSpaceshipEditor
         };
 
@@ -537,17 +535,15 @@ namespace SuitProtocol
             std::uint32_t bit;
         };
 
-        constexpr std::array<MenuEntry, 14> kTrackedMenus{{
+        constexpr std::array<MenuEntry, 12> kTrackedMenus{{
             { "LoadingMenu", kMenuLoading },
             { "MainMenu", kMenuMain },
             { "FaderMenu", kMenuFader },
             { "Console", kMenuConsole },
-            { "PauseMenu", kMenuPause },
             { "PhotoModeMenu", kMenuPhotoMode },
             { "DialogueMenu", kMenuDialogue },
             { "OSFSettingsMenu", kMenuOSFSettings },
             { "InventoryMenu", kMenuInventory },
-            { "DataMenu", kMenuData },
             { "ContainerMenu", kMenuContainer },
             { "ChargenMenu", kMenuChargen },
             { "WorkshopMenu", kMenuWorkshop },
@@ -660,39 +656,18 @@ namespace SuitProtocol
         auto* ui = RE::UI::GetSingleton();
         const auto* camera = RE::PlayerCamera::GetSingleton();
         const bool photoCamera = camera && camera->QCameraEquals(RE::CameraState::kPhotoMode);
-        const auto& tracker = MenuStateTracker::Get();
-        if (tracker.Installed()) {
-            const std::uint32_t open = tracker.Mask();
-            return ClassifyFrameUI({
-                .loading = (open & kMenuLoadingMask) != 0U,
-                .fading = (open & kMenuFader) != 0U,
-                .blockingMenu = (open & kMenuBlockingMask) != 0U,
-                .photoModeMenu = (open & kMenuPhotoMode) != 0U,
-                .pauseMenu = (open & kMenuPause) != 0U,
-                .photoCamera = photoCamera,
-                .dialogueMenu = (open & kMenuDialogue) != 0U,
-                .hasUIPauseCount = ui != nullptr,
-                .uiPauseRequestCount = ui ? ui->pauseRequestCount : 0U,
-                .mainGameMenuPaused = main->isGameMenuPaused
-            });
+        auto& tracker = MenuStateTracker::Get();
+        if (!tracker.Installed() && ui) {
+            tracker.Install();
         }
-
-        static const RE::BSFixedString loadingMenu{ "LoadingMenu" }, faderMenu{ "FaderMenu" },
-            mainMenu{ "MainMenu" }, console{ "Console" }, pauseMenu{ "PauseMenu" },
-            photoModeMenu{ "PhotoModeMenu" }, dialogueMenu{ "DialogueMenu" },
-            osfSettingsMenu{ "OSFSettingsMenu" }, inventoryMenu{ "InventoryMenu" },
-            dataMenu{ "DataMenu" }, containerMenu{ "ContainerMenu" }, chargenMenu{ "ChargenMenu" },
-            workshopMenu{ "WorkshopMenu" }, spaceshipEditorMenu{ "SpaceshipEditorMenu" };
+        const std::uint32_t open = tracker.Installed() ? tracker.Mask() : 0U;
         return ClassifyFrameUI({
-            .loading = ui && (ui->IsMenuOpen(loadingMenu) || ui->IsMenuOpen(mainMenu)),
-            .fading = ui && ui->IsMenuOpen(faderMenu),
-            .blockingMenu = ui && (ui->IsMenuOpen(console) || ui->IsMenuOpen(osfSettingsMenu) ||
-                ui->IsMenuOpen(inventoryMenu) || ui->IsMenuOpen(dataMenu) || ui->IsMenuOpen(containerMenu) ||
-                ui->IsMenuOpen(chargenMenu) || ui->IsMenuOpen(workshopMenu) || ui->IsMenuOpen(spaceshipEditorMenu)),
-            .photoModeMenu = ui && ui->IsMenuOpen(photoModeMenu),
-            .pauseMenu = ui && ui->IsMenuOpen(pauseMenu),
+            .loading = (open & kMenuLoadingMask) != 0U,
+            .fading = (open & kMenuFader) != 0U,
+            .blockingMenu = (open & kMenuBlockingMask) != 0U,
+            .photoModeMenu = (open & kMenuPhotoMode) != 0U,
             .photoCamera = photoCamera,
-            .dialogueMenu = ui && ui->IsMenuOpen(dialogueMenu),
+            .dialogueMenu = (open & kMenuDialogue) != 0U,
             .hasUIPauseCount = ui != nullptr,
             .uiPauseRequestCount = ui ? ui->pauseRequestCount : 0U,
             .mainGameMenuPaused = main->isGameMenuPaused
@@ -1733,7 +1708,7 @@ namespace SuitProtocol
         // Treat that interval as unavailable for presentation, without treating
         // a screen fade as a world reset or dropping the committed helmet state.
         if (!actor || ui.loading || ui.fading || !ResolveActorRoot()) return InterruptReason::Loading;
-        if (ui.menuPaused) return InterruptReason::Menu;
+        if (ui.blockingMenu) return InterruptReason::Menu;
         if (actor->IsDead()) return InterruptReason::ExternalScene;
         if (actor->combatController) return InterruptReason::Combat;
 
@@ -1765,9 +1740,10 @@ namespace SuitProtocol
                 return InterruptReason::CameraChanged;
             }
         }
-        // Photo mode freezes active third-person motion and holds; hard blockers
-        // and first-person camera switches still take precedence above.
-        if (ui.photoModeOpen) return InterruptReason::PhotoMode;
+        // Non-blocking pausing menus and Photo Mode freeze active third-person
+        // motion and holds; hard blockers and first-person camera switches still
+        // take precedence above.
+        if (ui.pauseFrozen) return InterruptReason::PhotoMode;
         // Dialogue may retain an existing held pose. Hard blockers must win
         // when they overlap it, including combat, weapon draw and furniture.
         if (ui.dialogueOpen || process->high->dialoguewithPlayer) return InterruptReason::Dialogue;

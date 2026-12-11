@@ -8361,25 +8361,23 @@ namespace
 
     TEST(TestFrameUIClassifiesPauseAndPhotoModeHandoffWithoutStalePauseCancel)
     {
-        // PauseMenu -> PhotoModeMenu handoff: PauseMenu closes synchronously in
-        // UI::UpdateMenus (clearing pauseMenu and uiPauseRequestCount -> 0) while
-        // PhotoModeMenu loads its SWF asynchronously and Main::isGameMenuPaused
-        // remains stale-true for one frame.
+        // Freeze-by-default on non-blocking pausing menus (DataMenu, PauseMenu,
+        // SkillsMenu, StarMap, etc.) and PhotoModeMenu, using live UI::pauseRequestCount
+        // so 1-frame stale Main::isGameMenuPaused on close never triggers a cancel.
         {
-            const auto pauseOpen = ClassifyFrameUI({
-                .pauseMenu = true,
+            const auto pausingMenu = ClassifyFrameUI({
                 .hasUIPauseCount = true,
                 .uiPauseRequestCount = 1U,
                 .mainGameMenuPaused = true
             });
-            CHECK(!pauseOpen.menuPaused && pauseOpen.photoModeOpen);
+            CHECK(!pausingMenu.blockingMenu && pausingMenu.pauseFrozen && !pausingMenu.photoMode);
 
             const auto handoffGap = ClassifyFrameUI({
                 .hasUIPauseCount = true,
                 .uiPauseRequestCount = 0U,
                 .mainGameMenuPaused = true
             });
-            CHECK(!handoffGap.menuPaused && !handoffGap.photoModeOpen);
+            CHECK(!handoffGap.blockingMenu && !handoffGap.pauseFrozen && !handoffGap.photoMode);
 
             const auto photoAdmitted = ClassifyFrameUI({
                 .photoModeMenu = true,
@@ -8388,7 +8386,7 @@ namespace
                 .uiPauseRequestCount = 0U,
                 .mainGameMenuPaused = false
             });
-            CHECK(!photoAdmitted.menuPaused && photoAdmitted.photoModeOpen);
+            CHECK(!photoAdmitted.blockingMenu && photoAdmitted.pauseFrozen && photoAdmitted.photoMode);
 
             const auto photoPaused = ClassifyFrameUI({
                 .photoModeMenu = true,
@@ -8397,33 +8395,37 @@ namespace
                 .uiPauseRequestCount = 1U,
                 .mainGameMenuPaused = true
             });
-            CHECK(!photoPaused.menuPaused && photoPaused.photoModeOpen);
+            CHECK(!photoPaused.blockingMenu && photoPaused.pauseFrozen && photoPaused.photoMode);
 
             const auto photoClosing = ClassifyFrameUI({
                 .hasUIPauseCount = true,
                 .uiPauseRequestCount = 0U,
                 .mainGameMenuPaused = true
             });
-            CHECK(!photoClosing.menuPaused && !photoClosing.photoModeOpen);
+            CHECK(!photoClosing.blockingMenu && !photoClosing.pauseFrozen && !photoClosing.photoMode);
         }
 
-        // Other pausing menus and tracked blocking menus still report menuPaused.
+        // Only explicit conflicting menus (inventory/console/settings/etc.) cancel,
+        // even if overlaid on PauseMenu or PhotoModeMenu. Fallback when UI singleton
+        // is unavailable freezes on mainGameMenuPaused rather than cancelling.
         {
-            const auto otherPausingMenu = ClassifyFrameUI({
-                .hasUIPauseCount = true,
-                .uiPauseRequestCount = 1U,
-                .mainGameMenuPaused = true
-            });
-            CHECK(otherPausingMenu.menuPaused && !otherPausingMenu.photoModeOpen);
-
             const auto blockingOverPause = ClassifyFrameUI({
                 .blockingMenu = true,
-                .pauseMenu = true,
                 .hasUIPauseCount = true,
                 .uiPauseRequestCount = 1U,
                 .mainGameMenuPaused = true
             });
-            CHECK(blockingOverPause.menuPaused && !blockingOverPause.photoModeOpen);
+            CHECK(blockingOverPause.blockingMenu && !blockingOverPause.pauseFrozen && !blockingOverPause.photoMode);
+
+            const auto blockingOverPhoto = ClassifyFrameUI({
+                .blockingMenu = true,
+                .photoModeMenu = true,
+                .photoCamera = true,
+                .hasUIPauseCount = true,
+                .uiPauseRequestCount = 1U,
+                .mainGameMenuPaused = true
+            });
+            CHECK(blockingOverPhoto.blockingMenu && !blockingOverPhoto.pauseFrozen && !blockingOverPhoto.photoMode);
 
             const auto nonPausingBlocking = ClassifyFrameUI({
                 .blockingMenu = true,
@@ -8431,17 +8433,17 @@ namespace
                 .uiPauseRequestCount = 0U,
                 .mainGameMenuPaused = false
             });
-            CHECK(nonPausingBlocking.menuPaused && !nonPausingBlocking.photoModeOpen);
+            CHECK(nonPausingBlocking.blockingMenu && !nonPausingBlocking.pauseFrozen && !nonPausingBlocking.photoMode);
 
-            // Fallback when UI singleton is unavailable uses Main::isGameMenuPaused.
             const auto fallbackPaused = ClassifyFrameUI({
                 .hasUIPauseCount = false,
                 .mainGameMenuPaused = true
             });
-            CHECK(fallbackPaused.menuPaused && !fallbackPaused.photoModeOpen);
+            CHECK(!fallbackPaused.blockingMenu && fallbackPaused.pauseFrozen && !fallbackPaused.photoMode);
         }
 
-        // End-to-end waist hold across PauseMenu -> PhotoModeMenu -> gameplay.
+        // End-to-end waist hold across DataMenu -> PauseMenu -> PhotoModeMenu -> gameplay,
+        // then cancelled cleanly when entering InventoryMenu (blockingMenu).
         {
             auto [runtime, protocol] = Rig{ TargetState::Unsealed };
             CHECK(protocol.ToggleHelmetHold());
@@ -8454,8 +8456,8 @@ namespace
                 const auto ui = ClassifyFrameUI(sample);
                 std::optional<InterruptReason> blocker;
                 if (ui.loading || ui.fading) blocker = InterruptReason::Loading;
-                else if (ui.menuPaused) blocker = InterruptReason::Menu;
-                else if (ui.photoModeOpen) blocker = InterruptReason::PhotoMode;
+                else if (ui.blockingMenu) blocker = InterruptReason::Menu;
+                else if (ui.pauseFrozen) blocker = InterruptReason::PhotoMode;
                 else if (ui.dialogueOpen) blocker = InterruptReason::Dialogue;
                 if (blocker && (protocol.GetStatus().active || protocol.GetStatus().helmetHoldSceneHandle)) {
                     protocol.Interrupt(*blocker);
@@ -8469,8 +8471,8 @@ namespace
                 });
             };
 
-            // 1. Open PauseMenu: hold freezes at speed 0.
-            stepFrame({ .pauseMenu = true, .hasUIPauseCount = true, .uiPauseRequestCount = 1U, .mainGameMenuPaused = true });
+            // 1. Open DataMenu or PauseMenu (TAB / ESC): hold freezes at speed 0.
+            stepFrame({ .hasUIPauseCount = true, .uiPauseRequestCount = 1U, .mainGameMenuPaused = true });
             CHECK(protocol.GetStatus().helmetHoldSceneHandle == handle);
             CHECK(protocol.GetStatus().photoModeHeld);
             CHECK(runtime.sceneSpeed == 0.0F);
@@ -8501,6 +8503,12 @@ namespace
             CHECK(!protocol.GetStatus().photoModeHeld);
             CHECK(!runtime.stowedHelmetVisible);
             CHECK(runtime.sceneSpeed == 1.0F);
+
+            // 5. Open InventoryMenu (conflicting blocking menu): cancels hold and restores hip stow.
+            stepFrame({ .blockingMenu = true, .hasUIPauseCount = true, .uiPauseRequestCount = 1U, .mainGameMenuPaused = true });
+            CHECK(protocol.GetStatus().helmetHoldSceneHandle == 0);
+            CHECK(!protocol.GetStatus().holdingHelmet);
+            CHECK(runtime.stowedHelmetVisible);
         }
     }
 }

@@ -149,7 +149,7 @@ namespace SuitProtocol
         if (m_automatic) frame.ObserveActivity(automaticPolicy);
 
         BusyReason loggedBusy{ BusyReason::None };
-        if (!ui.photoModeOpen && (automaticPolicy || !breathable)) {
+        if (!ui.pauseFrozen && (automaticPolicy || !breathable)) {
             const auto mirroredOverride = SamePlace(playerPlace, m_place.Current()) ? playerOverride : std::nullopt;
             const auto natural = AutoPolicy::NaturalTarget(breathable, anticipatedSeal);
             const auto desired = (!breathable || anticipatedSeal) ? natural : mirroredOverride.value_or(natural);
@@ -187,12 +187,12 @@ namespace SuitProtocol
                         EnumName(desired, kTargetNames), EnumName(busy, kBusyNames));
                 }
             }
-        } else if (!ui.photoModeOpen) {
+        } else if (!ui.pauseFrozen) {
             // A safe observation ends this exposure's timeout even for actors
             // whose ordinary helmet movement is controlled manually.
             m_autoPolicy.Reset();
         }
-        if (!ui.photoModeOpen && breathable && !automaticPolicy && m_automatic && follower == FollowerState::Following) {
+        if (!ui.pauseFrozen && breathable && !automaticPolicy && m_automatic && follower == FollowerState::Following) {
             if (manualCommand) m_manualFollow.Queue(*manualCommand);
             if (auto request = m_manualFollow.TakeReady(nowSeconds, player, status, proximityRank, ActorFormID())) {
                 m_protocol.Submit(*request);
@@ -214,6 +214,20 @@ namespace SuitProtocol
             m_runtime.TickHairVisibility(false);
             m_runtime.TickHeadlamp(nowSeconds, false);
         }
+    }
+
+    void CompanionSession::TickPaused(double nowSeconds, const FrameUIState& ui, bool animationAvailable)
+    {
+        if (m_released) return;
+        auto status = m_protocol.GetStatus();
+        if (!status.active && !status.pending && !status.helmetHoldSceneHandle &&
+            !status.photoModeHeld && !status.dialogueHeld) {
+            return;
+        }
+        SP_PROFILE_SCOPE("Companion.PausedTick");
+        ActorFrame frame{ m_runtime, m_protocol, m_activity, nowSeconds, ui, !m_runtime.ActorLoaded(), animationAvailable };
+        const auto blocker = frame.CheckAvailability(status, false);
+        frame.TickProtocol(blocker);
     }
 
     void CompanionSession::RequestState(bool sealed)

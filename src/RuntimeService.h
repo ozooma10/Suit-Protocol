@@ -111,7 +111,7 @@ namespace SuitProtocol
         static bool CanWaitForWorld(const Command& command);
         void SuspendWorldCommands();
         static bool AcceptCommand(const Command& command, bool current);
-        void DrainCommands(bool loading, bool fading, bool animationAvailable, std::uint64_t epoch, double nowSeconds);
+        bool DrainCommands(bool loading, bool fading, bool animationAvailable, std::uint64_t epoch, double nowSeconds);
         void Handle(const Request& value, const CommandContext& context);
         void Handle(EquipmentCommand& value, const CommandContext& context);
         void Handle(CompanionCommand& value, const CommandContext& context);

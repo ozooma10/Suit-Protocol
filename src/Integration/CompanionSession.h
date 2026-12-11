@@ -24,6 +24,7 @@ namespace SuitProtocol
             FollowerState follower, const Status& player, std::optional<Request> manualCommand,
             const PlayerSuitContext& playerSuit, bool playerExposedExterior, std::optional<TargetState> playerOverride,
             const PresentationActorValues* actorValues = nullptr);
+        void TickPaused(double nowSeconds, const FrameUIState& ui, bool animationAvailable);
         void RequestState(bool sealed);
         void EquipmentChanged();
         bool OnSceneEvent(const OSF::API::OSFSceneEvent& event);

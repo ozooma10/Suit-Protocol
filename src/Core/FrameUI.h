@@ -10,8 +10,9 @@ namespace SuitProtocol
     {
         bool loading{};
         bool fading{};
-        bool menuPaused{};
-        bool photoModeOpen{};
+        bool blockingMenu{};
+        bool pauseFrozen{};
+        bool photoMode{};
         bool dialogueOpen{};
     };
 
@@ -21,7 +22,6 @@ namespace SuitProtocol
         bool fading{};
         bool blockingMenu{};
         bool photoModeMenu{};
-        bool pauseMenu{};
         bool photoCamera{};
         bool dialogueMenu{};
         bool hasUIPauseCount{};
@@ -29,24 +29,28 @@ namespace SuitProtocol
         bool mainGameMenuPaused{};
     };
 
+    // Policy: cancel only on genuinely conflicting menus (blockingMenu), and freeze
+    // by default on Photo Mode and all other pausing menus (PauseMenu, DataMenu,
+    // SkillsMenu, StarMap, etc.).
+    //
     // Main::isGameMenuPaused is recomputed at the top of Main's update (99406)
     // before UI::UpdateMenus drains MenuOpenCloseEvent and UI::pauseRequestCount.
-    // On the frame PauseMenu or PhotoModeMenu closes (including the PauseMenu ->
-    // PhotoModeMenu async LoadMovie handoff), mainGameMenuPaused stays true for
-    // one stale tick after pauseMenu/photoModeMenu have already cleared. Reading
-    // UI::pauseRequestCount directly stays synchronized with MenuOpenCloseEvent.
+    // Reading UI::pauseRequestCount directly stays synchronized with menu open/close
+    // so the 1-frame stale mainGameMenuPaused on menu close never causes a spurious
+    // pause or cancel (including the PauseMenu -> PhotoModeMenu async handoff).
     [[nodiscard]] constexpr FrameUIState ClassifyFrameUI(const FrameUISample& sample) noexcept
     {
         if (sample.loading) return { .loading = true };
         if (sample.fading) return { .fading = true };
-        const bool photoOrPause = !sample.blockingMenu &&
-            (sample.photoCamera || sample.photoModeMenu || sample.pauseMenu);
         const bool gameMenuPaused = sample.hasUIPauseCount
             ? (sample.uiPauseRequestCount > 0U)
             : sample.mainGameMenuPaused;
+        const bool photoMode = !sample.blockingMenu && (sample.photoCamera || sample.photoModeMenu);
+        const bool pauseFrozen = !sample.blockingMenu && (photoMode || gameMenuPaused);
         return {
-            .menuPaused = !photoOrPause && (gameMenuPaused || sample.blockingMenu),
-            .photoModeOpen = photoOrPause,
+            .blockingMenu = sample.blockingMenu,
+            .pauseFrozen = pauseFrozen,
+            .photoMode = photoMode,
             .dialogueOpen = sample.dialogueMenu
         };
     }

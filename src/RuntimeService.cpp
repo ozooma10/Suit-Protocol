@@ -306,201 +306,255 @@ namespace SuitProtocol
             ResetWorld();
         }
 
-        bool areaChanged = false;
-        PresentationActorValues frameActorValues{};
-        const PresentationActorValues* frameActorValuesPtr = nullptr;
-        if (loading) {
-            PublishFavoriteHelmetState(false);
-            ResetPendingFavoriteEquip();
-            m_place.MarkFaded();
-            m_airlock.Reset();
-            m_loadDoor.Reset();
-            m_companionStagger.Reset();
-        } else {
-            SP_PROFILE_SCOPE("Tick.Environment");
-            FrameProfiler::Scope environmentTime{ PerfZone::Environment };
-            if (Grip::HasPendingRuntimeFit()) {
-                SP_PROFILE_CALL("Tick.CollectFit", Grip::CollectRuntimeFit());
+        const bool pauseSkipped = !loading && !m_needsReconcile && ui.pauseFrozen;
+        if (pauseSkipped) {
+            // Non-blocking pausing menus and Photo Mode freeze gameplay simulation.
+            // Drain queued commands, freeze any active player/companion scenes, and
+            // skip per-frame environment, policy, and companion polling until resume.
+            bool drainedCommands = false;
+            {
+                SP_PROFILE_SCOPE("Tick.DrainCommands");
+                FrameProfiler::Scope scope{ PerfZone::DrainCommands };
+                drainedCommands = DrainCommands(false, ui.fading, animationAvailable, commandEpoch, nowSeconds);
             }
-            const auto step = SP_PROFILE_CALL("Tick.PlaceObserve",
-                m_place.Observe(m_runtime->ReadPlace(&m_place.Current()), ui.fading, m_needsReconcile));
-            areaChanged = step.areaChanged;
-
-            frameActorValues = StarfieldRuntime::ResolvePresentationActorValues();
-            frameActorValuesPtr = &frameActorValues;
-            const auto protocolStatus = m_protocol->GetStatus();
-            const bool forceConditions = m_needsReconcile || areaChanged || step.cellChanged ||
-                HelmetPolicyCadence::NeedsFreshPolicy(protocolStatus);
-            SP_PROFILE_CALL("Tick.HelmetPresentation",
-                m_runtime->RefreshHelmetPresentation(nowSeconds, forceConditions, &protocolStatus, nullptr, nullptr, frameActorValuesPtr));
-            if (m_needsReconcile) {
-                ExecuteReconciliation(ReconcileOrigin::Load);
-                m_needsReconcile = false;
-            } else {
-                m_place.Commit(step.place);
-                // Vanilla starts or stops drawing the suit on a settlement
-                // boundary or a suit change, with no helmet equipment event.
-                if (const bool excluded = m_runtime->HelmetPresentationExcluded(); excluded != m_excluded) {
-                    REX::INFO("[Runtime] helmet presentation {}; reconciling", excluded ? "yields to vanilla" : "resumes");
-                    m_runtime->DestroyProxy();
-                    ExecuteReconciliation(ReconcileOrigin::Forced);
-                    m_nextCompanionBindAt = 0.0;
-                }
-            }
-            if (areaChanged || step.cellChanged) m_nextCompanionBindAt = 0.0;
-            m_airlock.Observe(m_place.Current().cell, m_settings.mode == BehaviorMode::Automatic, nowSeconds);
-            if (m_airlock.PollDue(nowSeconds)) PollAirlock(nowSeconds);
-            PollLoadDoor(step.place.valid ? m_place.Current().cell : 0U, ui.fading, nowSeconds);
-            if (m_runtime->VanillaSealed()) {
-                SP_PROFILE_CALL("Tick.ExposureAudio",
-                    m_runtime->ObserveExposure(nowSeconds, m_runtime->CanHideHelmet(),
-                        m_airlock.Active(nowSeconds) || m_loadDoor.Active(nowSeconds)));
-            }
-        }
-
-        {
-            SP_PROFILE_SCOPE("Tick.DrainCommands");
-            FrameProfiler::Scope scope{ PerfZone::DrainCommands };
-            m_frameManualCommand.reset();
-            DrainCommands(loading, ui.fading, animationAvailable, commandEpoch, nowSeconds);
-        }
-
-        const bool automatic = m_settings.mode == BehaviorMode::Automatic;
-        ActorFrame frame{ *m_runtime, *m_protocol, m_activity, nowSeconds, ui, loading, animationAvailable };
-        {
-            FrameProfiler::Scope scope{ PerfZone::ProxyMaintenance };
-            SP_PROFILE_CALL("Tick.ProxyMaintenance", m_runtime->TickProxyMaintenance(loading));
-        }
-        if (SP_PROFILE_CALL("Tick.ActivityObserve", frame.ObserveActivity(automatic))) {
-            REX::DEBUG("[Automatic] combat ended; automatic removal waits {:.2f}s", kPostCombatCalmSeconds);
-        }
-
-        const bool loadDoorSealing = !loading && m_loadDoor.Active(nowSeconds);
-        auto status = m_protocol->GetStatus();
-        std::optional<InterruptReason> blocker;
-        bool blockerSampled = false;
-        const auto ensureBlocker = [&](bool recordZone = true) -> std::optional<InterruptReason> {
-            if (!blockerSampled) {
-                SP_PROFILE_SCOPE("Tick.Availability");
-                if (recordZone) {
+            auto status = m_protocol->GetStatus();
+            if (status.active || status.pending || status.helmetHoldSceneHandle ||
+                status.photoModeHeld || status.dialogueHeld) {
+                ActorFrame frame{ *m_runtime, *m_protocol, m_activity, nowSeconds, ui, false, animationAvailable };
+                std::optional<InterruptReason> blocker;
+                {
+                    SP_PROFILE_SCOPE("Tick.Availability");
                     FrameProfiler::Scope scope{ PerfZone::AvailabilityCheck };
-                    blocker = frame.CheckAvailability(status, loadDoorSealing);
-                } else {
-                    blocker = frame.CheckAvailability(status, loadDoorSealing);
+                    blocker = frame.CheckAvailability(status, false);
                 }
-                blockerSampled = true;
-            }
-            return blocker;
-        };
-        {
-            FrameProfiler::Scope scope{ PerfZone::AvailabilityCheck };
-            if (loading || status.active || status.pending || status.helmetHoldSceneHandle ||
-                status.photoModeHeld || status.dialogueHeld || m_protocolDiagnosticsFollowup) {
-                (void)ensureBlocker(false);
-            }
-        }
-        const bool canPerspectiveHandoff = status.active && !status.redirecting &&
-            (!status.committed || (!IsSealed(status.active->target) &&
-                                   status.carrier == HelmetCarrier::Hand &&
-                                   !status.holdingHelmet));
-        if (!loading && !ui.fading && !blocker && canPerspectiveHandoff &&
-            m_runtime->CanSwitchToFirstPerson(status.sceneHandle) &&
-            SP_PROFILE_CALL("Tick.PerspectiveHandoff", m_protocol->TrySwitchPerspective(true))) {
-            status = m_protocol->GetStatus();
-        }
-        if (m_protocolDiagnosticsFollowup && !loading && blocker != InterruptReason::Menu) {
-            m_protocolDiagnosticsFollowup = false;
-            REX::INFO("[ProtocolDump] follow-up after diagnostic menu closed");
-            LogProtocolDiagnostics();
-        }
-
-        {
-            SP_PROFILE_SCOPE("Tick.PolicyObservation");
-            FrameProfiler::Scope scope{ PerfZone::PolicyObservation };
-            if (!loading && !ui.photoModeOpen && m_runtime->HasEquippedHelmet() &&
-                !m_runtime->HelmetPresentationExcluded() && m_runtime->VanillaSealed()) {
-                const bool breathable = m_runtime->CanHideHelmet();
-                const bool airlockSealing = m_airlock.Active(nowSeconds);
-                const bool anticipatedSeal = airlockSealing || loadDoorSealing;
-                if (!breathable || (anticipatedSeal && !ensureBlocker() && m_runtime->ReadBodyBusy() == BusyReason::None)) {
-                    m_protocol->AbortUnseal();
-                    status = m_protocol->GetStatus();
+                {
+                    SP_PROFILE_SCOPE("Tick.Protocol");
+                    FrameProfiler::Scope scope{ PerfZone::ProtocolTick };
+                    frame.TickProtocol(blocker);
                 }
-                const auto natural = AutoPolicy::NaturalTarget(breathable, anticipatedSeal);
-                const auto effectiveDesired = !automatic && breathable ? status.stable :
-                    (areaChanged || !breathable || anticipatedSeal) ? natural : m_autoPolicy.ManualOverride().value_or(natural);
-                const bool wantsChange = effectiveDesired != status.stable && !status.active;
-                const auto busy = wantsChange ? frame.ReadBusy(ensureBlocker(), !IsSealed(effectiveDesired)) : BusyReason::None;
-                const auto action = m_autoPolicy.Update({
-                    .now = nowSeconds,
-                    .breathable = breathable,
-                    .airlockSealing = anticipatedSeal,
-                    .busy = busy != BusyReason::None,
-                    .areaChanged = areaChanged,
-                    .carriable = !wantsChange || m_runtime->EquippedHelmetCarriable(),
-                    .animationAvailable = animationAvailable,
-                    .current = status.stable,
-                    .animating = status.active.has_value(),
-                    .mode = m_settings.mode
-                });
-                LogBusy(wantsChange ? busy : BusyReason::None, wantsChange);
-                if (action != AutoAction::None) {
-                    const bool sealing = action == AutoAction::AnimateSeal || action == AutoAction::SnapSeal;
-                    REX::INFO("[Automatic] action -> {} (breathable={} airlock={} loadDoor={} areaChanged={})",
-                        sealing ? "SEALED" : "UNSEALED",
-                        breathable, airlockSealing, loadDoorSealing, areaChanged);
-                    frame.ApplyAutoAction(action);
-                }
-            } else {
-                LogBusy(BusyReason::None, false);
+                status = m_protocol->GetStatus();
             }
-        }
-
-        if (!loading) SP_PROFILE_CALL("Tick.MaintainPresentation", m_runtime->MaintainHelmetPresentation());
-        {
-            SP_PROFILE_SCOPE("Tick.Protocol");
-            FrameProfiler::Scope scope{ PerfZone::ProtocolTick };
-            frame.TickProtocol(blocker);
-        }
-        status = m_protocol->GetStatus();
-        {
-            FrameProfiler::Scope scope{ PerfZone::HairMaintenance };
-            if (!status.photoModeHeld) {
-                SP_PROFILE_CALL("Tick.HairVisibility", m_runtime->TickHairVisibility(loading));
-                SP_PROFILE_CALL("Tick.FirstPersonFade", m_runtime->TickFirstPersonFade(loading));
-                SP_PROFILE_CALL("Tick.Headlamp", m_runtime->TickHeadlamp(nowSeconds, loading));
+            if (ui.photoMode) {
+                FrameProfiler::Scope scope{ PerfZone::ProxyMaintenance };
+                SP_PROFILE_CALL("Tick.ProxyMaintenance", m_runtime->TickProxyMaintenance(false));
             }
-        }
-
-        {
-            SP_PROFILE_SCOPE("Tick.CompanionTick");
-            FrameProfiler::Scope scope{ PerfZone::CompanionTick };
-            SP_PROFILE_GAUGE("Companion.ActiveCount", static_cast<std::int64_t>(m_companions.size()));
-            if (!loading && !ui.photoModeOpen) {
-                if (!m_companions.empty() && m_companionStagger.NeedsProximitySample(status, automatic)) {
-                    SP_PROFILE_CALL("Tick.CompanionProximity", SampleCompanionProximity(m_proximityScratch));
-                    SP_PROFILE_CALL("Tick.CompanionStagger",
-                        m_companionStagger.Observe(nowSeconds, frame.Cell(), status, automatic, m_proximityScratch));
-                } else {
-                    m_companionStagger.Observe(nowSeconds, frame.Cell(), status, automatic, {});
+            if (ui.photoMode && !status.photoModeHeld) {
+                FrameProfiler::Scope scope{ PerfZone::HairMaintenance };
+                SP_PROFILE_CALL("Tick.HairVisibility", m_runtime->TickHairVisibility(false));
+            }
+            if (!m_companions.empty()) {
+                SP_PROFILE_SCOPE("Tick.CompanionTick");
+                FrameProfiler::Scope scope{ PerfZone::CompanionTick };
+                SP_PROFILE_GAUGE("Companion.ActiveCount", static_cast<std::int64_t>(m_companions.size()));
+                for (auto& [id, session] : m_companions) {
+                    session->TickPaused(nowSeconds, ui, animationAvailable);
                 }
             }
-            TickCompanion(nowSeconds, ui, loading, animationAvailable, status, frameActorValuesPtr);
-        }
-        // A load screen keeps the last report; a new world starts empty.
-        if (!loading) {
-            PublishHelmetStates(status);
-            PublishFavoriteHelmetState(true);
-        }
-
-        if constexpr (Build::kDevTelemetry) {
-            if (!loading) {
+            if (drainedCommands) {
+                PublishHelmetStates(status);
+            }
+            if constexpr (Build::kDevTelemetry) {
                 SP_PROFILE_SCOPE("Tick.DevTelemetry");
-                const bool paused = ui.menuPaused || ui.photoModeOpen || status.photoModeHeld || status.dialogueHeld;
-                const bool motionActive = IsPlayerTelemetryMotionActive(status, *m_runtime);
-                Telemetry::PoseTelemetry::Get().UpdateAutoCapture(motionActive, paused, nowSeconds);
-                if (Telemetry::PoseTelemetry::Get().IsRecording()) {
-                    PublishPlayerTelemetry();
+                Telemetry::PoseTelemetry::Get().UpdateAutoCapture(false, true, nowSeconds);
+            }
+        } else {
+            bool areaChanged = false;
+            PresentationActorValues frameActorValues{};
+            const PresentationActorValues* frameActorValuesPtr = nullptr;
+            if (loading) {
+                m_frameManualCommand.reset();
+                PublishFavoriteHelmetState(false);
+                ResetPendingFavoriteEquip();
+                m_place.MarkFaded();
+                m_airlock.Reset();
+                m_loadDoor.Reset();
+                m_companionStagger.Reset();
+            } else {
+                SP_PROFILE_SCOPE("Tick.Environment");
+                FrameProfiler::Scope environmentTime{ PerfZone::Environment };
+                if (Grip::HasPendingRuntimeFit()) {
+                    SP_PROFILE_CALL("Tick.CollectFit", Grip::CollectRuntimeFit());
+                }
+                const auto step = SP_PROFILE_CALL("Tick.PlaceObserve",
+                    m_place.Observe(m_runtime->ReadPlace(&m_place.Current()), ui.fading, m_needsReconcile));
+                areaChanged = step.areaChanged;
+
+                frameActorValues = StarfieldRuntime::ResolvePresentationActorValues();
+                frameActorValuesPtr = &frameActorValues;
+                const auto protocolStatus = m_protocol->GetStatus();
+                const bool forceConditions = m_needsReconcile || areaChanged || step.cellChanged ||
+                    HelmetPolicyCadence::NeedsFreshPolicy(protocolStatus);
+                SP_PROFILE_CALL("Tick.HelmetPresentation",
+                    m_runtime->RefreshHelmetPresentation(nowSeconds, forceConditions, &protocolStatus, nullptr, nullptr, frameActorValuesPtr));
+                if (m_needsReconcile) {
+                    ExecuteReconciliation(ReconcileOrigin::Load);
+                    m_needsReconcile = false;
+                } else {
+                    m_place.Commit(step.place);
+                    // Vanilla starts or stops drawing the suit on a settlement
+                    // boundary or a suit change, with no helmet equipment event.
+                    if (const bool excluded = m_runtime->HelmetPresentationExcluded(); excluded != m_excluded) {
+                        REX::INFO("[Runtime] helmet presentation {}; reconciling", excluded ? "yields to vanilla" : "resumes");
+                        m_runtime->DestroyProxy();
+                        ExecuteReconciliation(ReconcileOrigin::Forced);
+                        m_nextCompanionBindAt = 0.0;
+                    }
+                }
+                if (areaChanged || step.cellChanged) m_nextCompanionBindAt = 0.0;
+                m_airlock.Observe(m_place.Current().cell, m_settings.mode == BehaviorMode::Automatic, nowSeconds);
+                if (m_airlock.PollDue(nowSeconds)) PollAirlock(nowSeconds);
+                PollLoadDoor(step.place.valid ? m_place.Current().cell : 0U, ui.fading, nowSeconds);
+                if (m_runtime->VanillaSealed()) {
+                    SP_PROFILE_CALL("Tick.ExposureAudio",
+                        m_runtime->ObserveExposure(nowSeconds, m_runtime->CanHideHelmet(),
+                            m_airlock.Active(nowSeconds) || m_loadDoor.Active(nowSeconds)));
+                }
+            }
+
+            {
+                SP_PROFILE_SCOPE("Tick.DrainCommands");
+                FrameProfiler::Scope scope{ PerfZone::DrainCommands };
+                (void)DrainCommands(loading, ui.fading, animationAvailable, commandEpoch, nowSeconds);
+            }
+
+            const bool automatic = m_settings.mode == BehaviorMode::Automatic;
+            ActorFrame frame{ *m_runtime, *m_protocol, m_activity, nowSeconds, ui, loading, animationAvailable };
+            {
+                FrameProfiler::Scope scope{ PerfZone::ProxyMaintenance };
+                SP_PROFILE_CALL("Tick.ProxyMaintenance", m_runtime->TickProxyMaintenance(loading));
+            }
+            if (SP_PROFILE_CALL("Tick.ActivityObserve", frame.ObserveActivity(automatic))) {
+                REX::DEBUG("[Automatic] combat ended; automatic removal waits {:.2f}s", kPostCombatCalmSeconds);
+            }
+
+            const bool loadDoorSealing = !loading && m_loadDoor.Active(nowSeconds);
+            auto status = m_protocol->GetStatus();
+            std::optional<InterruptReason> blocker;
+            bool blockerSampled = false;
+            const auto ensureBlocker = [&](bool recordZone = true) -> std::optional<InterruptReason> {
+                if (!blockerSampled) {
+                    SP_PROFILE_SCOPE("Tick.Availability");
+                    if (recordZone) {
+                        FrameProfiler::Scope scope{ PerfZone::AvailabilityCheck };
+                        blocker = frame.CheckAvailability(status, loadDoorSealing);
+                    } else {
+                        blocker = frame.CheckAvailability(status, loadDoorSealing);
+                    }
+                    blockerSampled = true;
+                }
+                return blocker;
+            };
+            {
+                FrameProfiler::Scope scope{ PerfZone::AvailabilityCheck };
+                if (loading || status.active || status.pending || status.helmetHoldSceneHandle ||
+                    status.photoModeHeld || status.dialogueHeld || m_protocolDiagnosticsFollowup) {
+                    (void)ensureBlocker(false);
+                }
+            }
+            const bool canPerspectiveHandoff = status.active && !status.redirecting &&
+                (!status.committed || (!IsSealed(status.active->target) &&
+                                       status.carrier == HelmetCarrier::Hand &&
+                                       !status.holdingHelmet));
+            if (!loading && !ui.fading && !blocker && canPerspectiveHandoff &&
+                m_runtime->CanSwitchToFirstPerson(status.sceneHandle) &&
+                SP_PROFILE_CALL("Tick.PerspectiveHandoff", m_protocol->TrySwitchPerspective(true))) {
+                status = m_protocol->GetStatus();
+            }
+            if (m_protocolDiagnosticsFollowup && !loading && blocker != InterruptReason::Menu) {
+                m_protocolDiagnosticsFollowup = false;
+                REX::INFO("[ProtocolDump] follow-up after diagnostic menu closed");
+                LogProtocolDiagnostics();
+            }
+
+            {
+                SP_PROFILE_SCOPE("Tick.PolicyObservation");
+                FrameProfiler::Scope scope{ PerfZone::PolicyObservation };
+                if (!loading && !ui.pauseFrozen && m_runtime->HasEquippedHelmet() &&
+                    !m_runtime->HelmetPresentationExcluded() && m_runtime->VanillaSealed()) {
+                    const bool breathable = m_runtime->CanHideHelmet();
+                    const bool airlockSealing = m_airlock.Active(nowSeconds);
+                    const bool anticipatedSeal = airlockSealing || loadDoorSealing;
+                    if (!breathable || (anticipatedSeal && !ensureBlocker() && m_runtime->ReadBodyBusy() == BusyReason::None)) {
+                        m_protocol->AbortUnseal();
+                        status = m_protocol->GetStatus();
+                    }
+                    const auto natural = AutoPolicy::NaturalTarget(breathable, anticipatedSeal);
+                    const auto effectiveDesired = !automatic && breathable ? status.stable :
+                        (areaChanged || !breathable || anticipatedSeal) ? natural : m_autoPolicy.ManualOverride().value_or(natural);
+                    const bool wantsChange = effectiveDesired != status.stable && !status.active;
+                    const auto busy = wantsChange ? frame.ReadBusy(ensureBlocker(), !IsSealed(effectiveDesired)) : BusyReason::None;
+                    const auto action = m_autoPolicy.Update({
+                        .now = nowSeconds,
+                        .breathable = breathable,
+                        .airlockSealing = anticipatedSeal,
+                        .busy = busy != BusyReason::None,
+                        .areaChanged = areaChanged,
+                        .carriable = !wantsChange || m_runtime->EquippedHelmetCarriable(),
+                        .animationAvailable = animationAvailable,
+                        .current = status.stable,
+                        .animating = status.active.has_value(),
+                        .mode = m_settings.mode
+                    });
+                    LogBusy(wantsChange ? busy : BusyReason::None, wantsChange);
+                    if (action != AutoAction::None) {
+                        const bool sealing = action == AutoAction::AnimateSeal || action == AutoAction::SnapSeal;
+                        REX::INFO("[Automatic] action -> {} (breathable={} airlock={} loadDoor={} areaChanged={})",
+                            sealing ? "SEALED" : "UNSEALED",
+                            breathable, airlockSealing, loadDoorSealing, areaChanged);
+                        frame.ApplyAutoAction(action);
+                    }
+                } else {
+                    LogBusy(BusyReason::None, false);
+                }
+            }
+
+            if (!loading) SP_PROFILE_CALL("Tick.MaintainPresentation", m_runtime->MaintainHelmetPresentation());
+            {
+                SP_PROFILE_SCOPE("Tick.Protocol");
+                FrameProfiler::Scope scope{ PerfZone::ProtocolTick };
+                frame.TickProtocol(blocker);
+            }
+            status = m_protocol->GetStatus();
+            {
+                FrameProfiler::Scope scope{ PerfZone::HairMaintenance };
+                if (!status.photoModeHeld) {
+                    SP_PROFILE_CALL("Tick.HairVisibility", m_runtime->TickHairVisibility(loading));
+                    SP_PROFILE_CALL("Tick.FirstPersonFade", m_runtime->TickFirstPersonFade(loading));
+                    SP_PROFILE_CALL("Tick.Headlamp", m_runtime->TickHeadlamp(nowSeconds, loading));
+                }
+            }
+
+            {
+                SP_PROFILE_SCOPE("Tick.CompanionTick");
+                FrameProfiler::Scope scope{ PerfZone::CompanionTick };
+                SP_PROFILE_GAUGE("Companion.ActiveCount", static_cast<std::int64_t>(m_companions.size()));
+                if (!loading && !ui.pauseFrozen) {
+                    if (!m_companions.empty() && m_companionStagger.NeedsProximitySample(status, automatic)) {
+                        SP_PROFILE_CALL("Tick.CompanionProximity", SampleCompanionProximity(m_proximityScratch));
+                        SP_PROFILE_CALL("Tick.CompanionStagger",
+                            m_companionStagger.Observe(nowSeconds, frame.Cell(), status, automatic, m_proximityScratch));
+                    } else {
+                        m_companionStagger.Observe(nowSeconds, frame.Cell(), status, automatic, {});
+                    }
+                }
+                TickCompanion(nowSeconds, ui, loading, animationAvailable, status, frameActorValuesPtr);
+                m_frameManualCommand.reset();
+            }
+            // A load screen keeps the last report; a new world starts empty.
+            if (!loading) {
+                PublishHelmetStates(status);
+                PublishFavoriteHelmetState(true);
+            }
+
+            if constexpr (Build::kDevTelemetry) {
+                if (!loading) {
+                    SP_PROFILE_SCOPE("Tick.DevTelemetry");
+                    const bool paused = ui.blockingMenu || ui.pauseFrozen || status.photoModeHeld || status.dialogueHeld;
+                    const bool motionActive = IsPlayerTelemetryMotionActive(status, *m_runtime);
+                    Telemetry::PoseTelemetry::Get().UpdateAutoCapture(motionActive, paused, nowSeconds);
+                    if (Telemetry::PoseTelemetry::Get().IsRecording()) {
+                        PublishPlayerTelemetry();
+                    }
                 }
             }
         }
@@ -565,6 +619,7 @@ namespace SuitProtocol
             m_helmetStates.clear();
         }
         m_companionStagger.Reset();
+        m_frameManualCommand.reset();
         m_airlock.Reset();
         m_loadDoor.Reset();
         m_autoPolicy.Reset();
@@ -614,20 +669,20 @@ namespace SuitProtocol
             *action == Action::PerfDiagnostics || *action == Action::CompanionDiagnostics);
     }
 
-    void RuntimeService::DrainCommands(bool loading, bool fading, bool animationAvailable, std::uint64_t epoch, double nowSeconds)
+    bool RuntimeService::DrainCommands(bool loading, bool fading, bool animationAvailable, std::uint64_t epoch, double nowSeconds)
     {
-        if (m_worldOpen.load(std::memory_order_acquire) && !m_hasCommands.load(std::memory_order_acquire)) return;
+        if (m_worldOpen.load(std::memory_order_acquire) && !m_hasCommands.load(std::memory_order_acquire)) return false;
         m_drainScratch.clear();
         {
             SP_PROFILE_LOCK(std::scoped_lock<std::mutex>, lock, "Lock.CommandQueue", m_commandLock);
-            if (epoch != m_commandEpoch.load(std::memory_order_acquire)) return;
+            if (epoch != m_commandEpoch.load(std::memory_order_acquire)) return false;
             m_worldCommandsOpen = true;
             m_worldOpen.store(true, std::memory_order_release);
             m_drainScratch.swap(m_commands);
             m_hasCommands.store(false, std::memory_order_release);
         }
         SP_PROFILE_GAUGE("Tick.CommandBatchSize", static_cast<std::int64_t>(m_drainScratch.size()));
-        if (m_drainScratch.empty()) return;
+        if (m_drainScratch.empty()) return false;
         const CommandContext context{ loading, fading, animationAvailable, nowSeconds };
         for (auto& envelope : m_drainScratch) {
             if (!AcceptCommand(envelope.command, !loading && envelope.epoch == epoch)) {
@@ -637,6 +692,7 @@ namespace SuitProtocol
             std::visit([&](auto& value) { Handle(value, context); }, envelope.command);
         }
         m_drainScratch.clear();
+        return true;
     }
 
     void RuntimeService::Handle(const Request& value, const CommandContext&)
