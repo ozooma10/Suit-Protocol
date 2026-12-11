@@ -8,6 +8,7 @@
 #include "Integration/ControllerHaptics.h"
 #include "Integration/HelmetAcoustics.h"
 #include "Integration/HelmetGripRuntime.h"
+#include "Integration/HelmetVisorHUD.h"
 #include "Integration/PluginPaths.h"
 #include "Core/HelmetScenes.h"
 #include "Integration/PapyrusDispatch.h"
@@ -379,6 +380,8 @@ namespace SuitProtocol
                 for (std::size_t i = 0; i < kTrackedMenus.size(); ++i) {
                     m_names[i] = kTrackedMenus[i].name;
                 }
+                m_hudMenuName = "HUDMenu";
+                m_monocleMenuName = "MonocleMenu";
                 m_namesReady = true;
             }
 
@@ -391,6 +394,7 @@ namespace SuitProtocol
                     if (ui->IsMenuOpen(m_names[i])) bits |= kTrackedMenus[i].bit;
                 }
                 m_mask.store(bits, std::memory_order_release);
+                HelmetVisorHUD::SeedMenuOpenState(ui->IsMenuOpen(m_hudMenuName), ui->IsMenuOpen(m_monocleMenuName));
             }
 
             void Install() noexcept
@@ -430,11 +434,18 @@ namespace SuitProtocol
                         break;
                     }
                 }
+                if (event.menuName == m_hudMenuName) {
+                    HelmetVisorHUD::NotifyMenuOpenClose(true, event.opening);
+                } else if (event.menuName == m_monocleMenuName) {
+                    HelmetVisorHUD::NotifyMenuOpenClose(false, event.opening);
+                }
                 return RE::BSEventNotifyControl::kContinue;
             }
 
         private:
             std::array<RE::BSFixedString, kTrackedMenus.size()> m_names{};
+            RE::BSFixedString m_hudMenuName{};
+            RE::BSFixedString m_monocleMenuName{};
             bool m_namesReady{};
             std::atomic<std::uint32_t> m_mask{};
             std::atomic_bool m_installed{};
@@ -535,6 +546,7 @@ namespace SuitProtocol
     void StarfieldRuntime::DiscardRetiredWorld()
     {
         // No traversal, detach or AV restoration in a replaced world.
+        if (!m_actor) HelmetVisorHUD::ResetCachedState();
         Grip::Clear(ActorFormID());
         ResetFirstPersonForLoad(true);
         ResetHelmetSceneAppearance();
@@ -1942,8 +1954,9 @@ namespace SuitProtocol
     void StarfieldRuntime::SyncPlayerHelmetAcoustics(bool force)
     {
         if (m_actor || EngineMutationBlocked()) return;
+        const bool equipped = HasEquippedHelmet();
         bool acousticSealed = false;
-        if (!HasEquippedHelmet()) {
+        if (!equipped) {
             acousticSealed = false;
         } else if (m_equippedIntegratedSuit) {
             acousticSealed = m_vanillaSealed.value_or(true);
@@ -1953,6 +1966,7 @@ namespace SuitProtocol
             acousticSealed = VisualSealed();
         }
         (void)HelmetAcoustics::SetPlayerHelmetAcousticState(acousticSealed, force);
+        HelmetVisorHUD::SyncPlayerHelmetState(equipped, acousticSealed, force);
     }
 
     void StarfieldRuntime::ObserveExposure(double nowSeconds, bool breathable, bool airlockActive)
