@@ -1484,11 +1484,13 @@ namespace SuitProtocol
 
     void StarfieldRuntime::LogHelmetDiagnostics() const
     {
-        REX::INFO("[Presentation {:08X}] visual={} showSuit={} suitAllowed={} externalSuitChange={} ownership={:#x} canHide={} airlockInterior={} excluded={} integrated={} suitShown={}",
+        REX::INFO("[Presentation {:08X}] visual={} showSuit={} suitAllowed={} externalSuitChange={} ownership={:#x} canHide={} airlockInterior={} excluded={} integrated={} suitShown={} holdShowSuit={} nativelyShown={}",
             ActorFormID(), SealedName(VisualSealed()), m_presentationValues.showSuit,
             m_companionSuitAllowed, m_suitOverrideChanged, m_presentation.Snapshot(),
             CanHideHelmet(), HasAirlockInteriorKeyword(), HelmetPresentationExcluded(),
-            EquippedIntegratedSuit(), m_suitShown);
+            EquippedIntegratedSuit(), m_suitShown,
+            m_actor ? m_companionDecision.holdShowSuit : false,
+            m_actor ? m_companionDecision.nativelyShown : m_playerSuitShown);
         REX::INFO("[Hair] diagnostic: fade alpha={:.2f} scalp targets={}", m_hairVisibility.Alpha(), m_hairVisibility.TargetCount());
         std::size_t equippedArmorCount{};
         if (auto* actor = GetActor()) {

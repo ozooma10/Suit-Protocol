@@ -537,6 +537,9 @@ namespace SuitProtocol
                         m_companionStagger.Observe(nowSeconds, frame.Cell(), status, automatic, {});
                     }
                 }
+                if (frameActorValuesPtr) {
+                    frameActorValues.playerLiveHideHelmet = m_runtime->LiveHideHelmetValue();
+                }
                 TickCompanion(nowSeconds, ui, loading, animationAvailable, status, frameActorValuesPtr);
                 m_frameManualCommand.reset();
             }

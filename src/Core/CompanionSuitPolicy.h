@@ -6,7 +6,7 @@ namespace SuitProtocol
 {
     // Player-side spacesuit visibility snapshot sampled once per frame and shared
     // with followers so companions respect vanilla settlement hiding as well as
-    // mods that expand spacesuit auto-hide to breathable areas.
+    // mods that expand spacesuit auto-hide or link companions to the player.
     struct PlayerSuitContext
     {
         ActorPlace place{};
@@ -17,8 +17,7 @@ namespace SuitProtocol
         bool hideSuitInSettlements{};     // Player AV 0x000B120C >= 0.5
         bool forceHideSuit{};             // Player AV 0x000B120E >= 0.5
         bool cosmeticSuitAllowed{ true }; // Player CNDF 0x000E55E4
-        bool wearsSuitAndApparel{};       // Player wears spacesuit body AND civilian apparel
-        bool suitShown{ true };           // Player CNDF 0x00194ABF
+        bool suitShown{ true };           // Player wears spacesuit body AND CNDF 0x00194ABF
 
         bool operator==(const PlayerSuitContext&) const = default;
     };
@@ -49,6 +48,7 @@ namespace SuitProtocol
         bool allowed{};                   // Companion spacesuit is shown under native/mod policy
         bool holdShowSuit{};              // Suit Protocol should hold companion AV 0x000A73F8 = 1
         bool nativelyShown{};             // Companion spacesuit is shown without promoting A73F8
+        bool externalConflict{};          // External A73F8 write contradicted an otherwise-allowed suit
 
         bool operator==(const CompanionSuitDecision&) const = default;
     };
@@ -75,10 +75,9 @@ namespace SuitProtocol
             (!sameEnvironment || (
                 !in.player.forceHideSuit &&
                 in.player.cosmeticSuitAllowed &&
-                (!in.player.wearsSuitAndApparel || in.player.suitShown))));
+                in.player.suitShown)));
 
-        const bool allowPromotion = !in.externalSuitOverride &&
-            in.hasWornSpacesuitBody &&
+        const bool allowPromotion = in.hasWornSpacesuitBody &&
             !in.companionForceHideSuit &&
             playerAllowsCosmetic;
 
@@ -99,16 +98,30 @@ namespace SuitProtocol
         const CompanionSuitEvalInputs& eval, bool suitShownWithPolicy, bool suitShownNatively,
         bool cosmeticAllowedOnCompanion) noexcept
     {
-        if (in.externalSuitOverride || !in.hasWornSpacesuitBody || in.companionForceHideSuit) {
+        if (!in.hasWornSpacesuitBody || in.companionForceHideSuit) {
             return {};
         }
         const bool promotedAllowed = eval.allowCosmeticPromotion && suitShownWithPolicy;
-        const bool allowed = suitShownNatively || promotedAllowed;
-        const bool holdShowSuit = promotedAllowed && cosmeticAllowedOnCompanion;
+        const bool policyAllowed = suitShownNatively || promotedAllowed;
+        if (in.externalSuitOverride) {
+            return {
+                .allowed = false,
+                .holdShowSuit = false,
+                .nativelyShown = false,
+                .externalConflict = policyAllowed
+            };
+        }
+        // In breathable air, a natively shown suit (e.g. Linked Companion Spacesuit,
+        // no civilian apparel, or SpacesuitShowAlways) needs no A73F8 promotion.
+        // In exposed/unbreathable air, hold A73F8 when cosmetic suits are allowed so
+        // airlock pressurization never strips the suit before the next policy sample.
+        const bool holdShowSuit = promotedAllowed && cosmeticAllowedOnCompanion &&
+            !(in.companionCanHideHelmet && suitShownNatively);
         return {
-            .allowed = allowed,
+            .allowed = policyAllowed,
             .holdShowSuit = holdShowSuit,
-            .nativelyShown = suitShownNatively
+            .nativelyShown = suitShownNatively,
+            .externalConflict = false
         };
     }
 }

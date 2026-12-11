@@ -55,6 +55,7 @@ namespace SuitProtocol
         RE::ActorValueInfo* showSuit{};
         RE::ActorValueInfo* hideSuitSettlement{};
         RE::ActorValueInfo* forceHideSuit{};
+        std::optional<float> playerLiveHideHelmet;
 
         [[nodiscard]] bool Valid() const noexcept
         {
@@ -91,6 +92,7 @@ namespace SuitProtocol
         void BeginPresentationRelease() { m_releasingPresentation = true; }
         bool CompanionPresentationAllowed() const { return m_companionSuitAllowed && !m_suitOverrideChanged; }
         bool ExternalSuitOverrideChanged() const { return m_suitOverrideChanged; }
+        std::optional<float> LiveHideHelmetValue() const noexcept { return m_liveHideHelmet; }
         static PresentationActorValues ResolvePresentationActorValues() noexcept;
         static CompanionSuitBindCheck CheckCompanionSuitForBind(RE::Actor& actor, const PlayerSuitContext& player,
             const PresentationActorValues* actorValues = nullptr);
@@ -165,7 +167,6 @@ namespace SuitProtocol
         }
         bool HasEquippedHelmet() const { return EquippedHelmetForm() != 0; }
         bool HasEquippedSpacesuitBody() const;
-        bool HasEquippedCivilianApparel() const;
         bool EquippedIntegratedSuit() const { return HasEquippedHelmet() && m_equippedIntegratedSuit; }
         // Vanilla draws the helmet only with the spacesuit. With no suit worn,
         // or one hidden for a settlement, there is no worn state to perform.
@@ -353,12 +354,12 @@ namespace SuitProtocol
         bool m_apparelRefreshPending{};
         bool m_observedVisualSealed{ true };
         bool m_lastVisualSealed{ true };
+        std::optional<float> m_liveHideHelmet;
         mutable std::uint32_t m_hideValueFaults{};
         // Engaged 0 means a completed scan found no helmet.
         mutable std::optional<std::uint32_t> m_equippedHelmetForm;
         mutable const HelmetProfile* m_equippedProfile{};
         mutable bool m_equippedSpacesuitBody{};
-        mutable bool m_equippedCivilianApparel{};
         mutable bool m_equippedSuitContainer{};
         mutable bool m_equippedSkinnedGround{};
         mutable bool m_equippedIntegratedSuit{}; // The worn spacesuit body is also the helmet.
