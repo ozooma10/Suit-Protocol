@@ -11,7 +11,6 @@
 #include "Integration/ReferenceState.h"
 #include "Profiling/Profile.h"
 #include "Profiling/ProfilerHost.h"
-#include "RE/M/Main.h"
 #include "Util/Clock.h"
 #include "Util/FrameProfiler.h"
 
@@ -115,16 +114,13 @@ namespace SuitProtocol
             self.SuspendWorldCommands();
             // Drop companion NiPointer<RE::Actor> refs synchronously before world teardown so
             // old-universe actors destruct cleanly during Main::ResetWorld (Unity/NG+, New Game).
-            // During an unconditional engine reset/quit (Main+0x2E / +0x28), discard player refs
-            // now too; for SaveLoadEvent loads that may be refused (e.g. F9 with no quicksave),
-            // let Tick's ResetProxyForLoad detach cleanly if the old skeleton stays live.
-            std::unique_lock<std::recursive_mutex> lock{ self.m_protocolLock, std::try_to_lock };
-            if (lock.owns_lock() && self.m_initialized) {
-                const auto* main = RE::Main::GetSingleton();
-                const bool engineResetting = main &&
-                    (*reinterpret_cast<const std::uint8_t*>(&main->resetGame) != 0 ||
-                     *reinterpret_cast<const std::uint8_t*>(&main->quitGame) != 0);
-                self.ReleaseRetiredWorldRefsLocked(engineResetting);
+            // During an unconditional engine reset/quit (Main+0x2E / +0x28), discard all refs
+            // now; for SaveLoadEvent loads that may be refused (e.g. F9 with no quicksave),
+            // retain only our cloned companion visuals so Tick can detach them if the old
+            // skeleton stays live.
+            std::scoped_lock lock{ self.m_protocolLock };
+            if (self.m_initialized) {
+                self.ReleaseRetiredWorldRefsLocked(EngineMutationBlocked());
             }
         }, this);
         if (!m_engineEventToken) return fail("Animation world-reset subscription failed");
@@ -528,7 +524,16 @@ namespace SuitProtocol
 
     void RuntimeService::ReleaseRetiredWorldRefsLocked(bool discardPlayer)
     {
-        for (auto& [id, session] : m_companions) session->DiscardRetiredWorld();
+        if (discardPlayer) m_detachedCompanionVisuals.clear();
+        for (auto& [id, session] : m_companions) {
+            if (discardPlayer) {
+                session->DiscardRetiredWorld();
+            } else {
+                DetachedActorVisuals detached;
+                session->DiscardRetiredWorld(&detached);
+                if (!detached.Empty()) m_detachedCompanionVisuals.push_back(std::move(detached));
+            }
+        }
         m_companions.clear();
         m_followingActors.clear();
         m_suppressedCompanions.clear();
@@ -547,6 +552,7 @@ namespace SuitProtocol
         Telemetry::PoseTelemetry::Get().OnWorldReset(retiredWorld ? "retired-world" : "world-reset");
         Grip::ResetWorld();
         ReleaseRetiredWorldRefsLocked(false);
+        StarfieldRuntime::CleanupDetachedVisuals(m_detachedCompanionVisuals, retiredWorld);
         m_followers.Reset();
         ResetFollowerWatch();
         {

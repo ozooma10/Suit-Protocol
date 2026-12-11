@@ -266,12 +266,12 @@ namespace SuitProtocol
         m_runtime.ApplySettings(settings);
     }
 
-    void CompanionSession::DiscardRetiredWorld()
+    void CompanionSession::DiscardRetiredWorld(DetachedActorVisuals* outVisuals)
     {
         m_autoPolicy.Reset();
         m_staleAirlock.Reset();
         m_protocol.ResetForLoad();
-        m_runtime.DiscardRetiredWorld();
+        m_runtime.DiscardRetiredWorld(outVisuals);
     }
 
     void CompanionSession::Dump() const

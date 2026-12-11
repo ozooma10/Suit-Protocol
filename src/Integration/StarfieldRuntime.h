@@ -48,6 +48,20 @@ namespace SuitProtocol
     void InstallMenuStateSink() noexcept;
     void ResyncMenuStateMask() noexcept;
 
+    // Owned cloned proxy/tether visuals moved out of a companion session on a
+    // non-resetting WorldReset (e.g. SaveLoadEvent begin) so the companion's
+    // Actor and BSFadeNode refs release immediately while a refused quickload
+    // can still detach our clones cleanly on the next verified frame drain.
+    struct DetachedActorVisuals
+    {
+        std::uint32_t actorFormID{};
+        std::uintptr_t expectedRootAddr{};
+        RE::NiPointer<RE::NiAVObject> proxy;
+        RE::NiPointer<RE::NiAVObject> tether;
+
+        [[nodiscard]] bool Empty() const noexcept { return !proxy && !tether; }
+    };
+
     // The engine side of the protocol. Every method runs in OSF Animation's
     // verified frame drain or a synchronous scene callback from it.
     class StarfieldRuntime final : public IRuntime
@@ -65,7 +79,8 @@ namespace SuitProtocol
         bool ExternalSuitOverrideChanged() const { return m_suitOverrideChanged; }
         static bool IsCompanionSuitAllowed(RE::Actor& actor, const PlayerSuitContext& player);
         PlayerSuitContext GetPlayerSuitContext(const ActorPlace& place) const;
-        void DiscardRetiredWorld();
+        void DiscardRetiredWorld(DetachedActorVisuals* outVisuals = nullptr);
+        static void CleanupDetachedVisuals(std::vector<DetachedActorVisuals>& visuals, bool retiredWorld);
         std::uint64_t PresentationEpoch() const { return m_presentationEpoch; }
         bool ActorLoaded() const
         {

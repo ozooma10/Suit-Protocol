@@ -39,7 +39,7 @@ namespace SuitProtocol
             return ReportHelmetState(m_protocol.GetStatus(), !m_released && !m_unavailable &&
                 m_runtime.HasEquippedHelmet() && !m_runtime.HelmetPresentationExcluded());
         }
-        void DiscardRetiredWorld();
+        void DiscardRetiredWorld(DetachedActorVisuals* outVisuals = nullptr);
         std::uint32_t ActorFormID() const { return m_runtime.ActorFormID(); }
         RE::Actor* LoadedActor() const { return m_runtime.ActorLoaded() ? m_runtime.GetActor() : nullptr; }
         void Dump() const;

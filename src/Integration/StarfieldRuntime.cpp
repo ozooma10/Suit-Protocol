@@ -715,8 +715,14 @@ namespace SuitProtocol
         return true;
     }
 
-    void StarfieldRuntime::DiscardRetiredWorld()
+    void StarfieldRuntime::DiscardRetiredWorld(DetachedActorVisuals* outVisuals)
     {
+        if (outVisuals && m_proxyActorRoot && (m_proxy || m_tether)) {
+            outVisuals->actorFormID = ActorFormID();
+            outVisuals->expectedRootAddr = reinterpret_cast<std::uintptr_t>(m_proxyActorRoot.get());
+            outVisuals->proxy = std::move(m_proxy);
+            outVisuals->tether = std::move(m_tether);
+        }
         // No traversal, detach or AV restoration in a replaced world.
         if (!m_actor) HelmetVisorHUD::ResetCachedState();
         Grip::Clear(ActorFormID());
@@ -735,6 +741,32 @@ namespace SuitProtocol
         ForgetProxyFailures();
         InvalidateEquippedHelmet();
         m_equippedHelmetInstance.reset();
+    }
+
+    void StarfieldRuntime::CleanupDetachedVisuals(std::vector<DetachedActorVisuals>& visuals, bool retiredWorld)
+    {
+        if (visuals.empty()) return;
+        if (!retiredWorld && !EngineMutationBlocked()) {
+            for (auto& entry : visuals) {
+                if (!entry.actorFormID || !entry.expectedRootAddr || entry.Empty()) continue;
+                auto* actor = LookupForm<RE::Actor>(entry.actorFormID);
+                if (!actor || !actor->parentCell || !actor->parentCell->IsAttached()) continue;
+                RE::NiPointer<RE::NiAVObject> liveRoot;
+                {
+                    const auto loaded = actor->loadedData.LockRead();
+                    if (*loaded) liveRoot = (*loaded)->data3D;
+                }
+                if (!liveRoot || reinterpret_cast<std::uintptr_t>(liveRoot.get()) != entry.expectedRootAddr) continue;
+                const auto detachIfLive = [&](const RE::NiPointer<RE::NiAVObject>& object) {
+                    if (object && object->parent && Util::IsInSubtree(object.get(), liveRoot.get())) {
+                        (void)Util::DetachChild(object->parent, object.get());
+                    }
+                };
+                detachIfLive(entry.tether);
+                detachIfLive(entry.proxy);
+            }
+        }
+        visuals.clear();
     }
 
     bool StarfieldRuntime::Initialize()

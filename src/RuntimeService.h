@@ -181,6 +181,7 @@ namespace SuitProtocol
         std::unique_ptr<Protocol> m_protocol;
         AutoPolicy m_autoPolicy;
         std::map<std::uint32_t, std::unique_ptr<CompanionSession>> m_companions;
+        std::vector<DetachedActorVisuals> m_detachedCompanionVisuals;
         std::set<std::uint32_t> m_followingActors;
         std::set<std::uint32_t> m_suppressedCompanions;
         FollowerDiscovery m_followers;
