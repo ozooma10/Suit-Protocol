@@ -5,14 +5,12 @@
 #include "Integration/StarfieldRuntimeDetail.h"
 #include "RuntimeService.h"
 
-#include "REL/ASM.h"
 #include "REL/FHookStore.h"
 #include "REL/THook.h"
 
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <cstring>
 #include <optional>
 
 namespace SuitProtocol::FavoriteHelmetHook
@@ -23,31 +21,21 @@ namespace SuitProtocol::FavoriteHelmetHook
         constexpr RE::TESFormID kArmorTypeSpacesuitBodyFormID = 0x0023C7C0;
         constexpr std::uint32_t kHelmetSlotMask = 1U << (36U - 30U); // Biped slot 36.
 
-        // Starfield 1.16.244.0: all three Favorites activation paths funnel into
-        // FavoritesManager::UseQuickkey (ID 113918, RVA 0x1EBF380):
-        //   0. FavoritesManager::OnButtonEvent (ID 113916 + 0x5F, CALL5) — keyboard quickkeys 1-0, [, ]
-        //   1. FavoritesMenu selection          (ID 113938 + 0xBA, CALL5) — direct cross selection
-        //   2. FavoritesMenu UI task thunk      (ID 114003 + 0x0B, JMP5)  — deferred cross selection
-        constexpr REL::ID kUseQuickkeyID{ 113918 };
-        constexpr std::array<std::uint8_t, 25> kUseQuickkeyPrologue{
-            0x40, 0x55, 0x53, 0x56, 0x57, 0x41, 0x54, 0x41,
-            0x55, 0x41, 0x56, 0x41, 0x57, 0x48, 0x8D, 0x6C,
-            0x24, 0xE1, 0x48, 0x81, 0xEC, 0x88, 0x00, 0x00,
-            0x00
-        };
-
+        // All three Favorites activation paths funnel into FavoritesManager::UseQuickkey (113918):
+        //   0. FavoritesManager::OnButtonEvent (113916 + 0x5F) — keyboard quickkeys 1-0, [, ]
+        //   1. FavoritesMenu selection          (113938 + 0xBA) — direct cross selection
+        //   2. FavoritesMenu UI task thunk      (114003 + 0x0B) — deferred cross selection
         struct HookSite
         {
             const char* name;
             REL::ID callerID;
             std::ptrdiff_t offset;
-            std::uint8_t opcode;
         };
 
         constexpr std::array<HookSite, 3> kHookSites{{
-            { "[Favorites] UseQuickkey (OnButtonEvent)", REL::ID{ 113916 }, 0x5F, 0xE8 },
-            { "[Favorites] UseQuickkey (FavoritesMenu)", REL::ID{ 113938 }, 0xBA, 0xE8 },
-            { "[Favorites] UseQuickkey (FavoritesMenuTask)", REL::ID{ 114003 }, 0x0B, 0xE9 }
+            { "[Favorites] UseQuickkey (OnButtonEvent)", REL::ID{ 113916 }, 0x5F },
+            { "[Favorites] UseQuickkey (FavoritesMenu)", REL::ID{ 113938 }, 0xBA },
+            { "[Favorites] UseQuickkey (FavoritesMenuTask)", REL::ID{ 114003 }, 0x0B }
         }};
 
         using UseQuickkeyHook = REL::THook<bool(void*, std::uint8_t)>;
@@ -57,24 +45,6 @@ namespace SuitProtocol::FavoriteHelmetHook
             (void)REL::FHookStore::GetSingleton();
             static std::array<std::optional<UseQuickkeyHook>, kHookSites.size()> hooks;
             return hooks;
-        }
-
-        bool VerifyPrologue(std::uintptr_t address) noexcept
-        {
-            if (!address) return false;
-            return std::memcmp(reinterpret_cast<const void*>(address), kUseQuickkeyPrologue.data(),
-                kUseQuickkeyPrologue.size()) == 0;
-        }
-
-        bool VerifyBranchSite(std::uintptr_t site, std::uint8_t expectedOpcode, std::uintptr_t expectedTarget) noexcept
-        {
-            if (!site || !expectedTarget) return false;
-            const auto op = *reinterpret_cast<const std::uint8_t*>(site);
-            if (op != expectedOpcode) return false;
-            const auto target = expectedOpcode == 0xE8
-                ? REL::ASM::CALL5::TARGET(site)
-                : REL::ASM::JMP5::TARGET(site);
-            return target == expectedTarget;
         }
 
         bool IsStandaloneHelmetArmor(const RE::TESObjectARMO& armor)
@@ -158,19 +128,6 @@ namespace SuitProtocol::FavoriteHelmetHook
     {
         auto& slots = HookSlots();
         if (slots[0] && slots[0]->GetEnabled()) return true;
-
-        const auto target = kUseQuickkeyID.address();
-        if (!VerifyPrologue(target)) {
-            REX::WARN("[Favorites] FavoritesManager::UseQuickkey prologue mismatch; favorite helmet toggle disabled");
-            return false;
-        }
-        for (const auto& site : kHookSites) {
-            const auto address = site.callerID.address() + site.offset;
-            if (!VerifyBranchSite(address, site.opcode, target)) {
-                REX::WARN("[Favorites] branch site '{}' mismatch; favorite helmet toggle disabled", site.name);
-                return false;
-            }
-        }
 
         for (std::size_t i = 0; i < kHookSites.size(); ++i) {
             const auto& site = kHookSites[i];
