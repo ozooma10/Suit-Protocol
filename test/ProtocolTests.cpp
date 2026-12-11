@@ -3426,13 +3426,16 @@ namespace
         }
         HelmetPresentation presentation;
         presentation.Observe({ false, true }); // Another owner hides the helmet.
+        CHECK(presentation.BaselineForceHide());
         const auto sealed = presentation.Present(true, true);
         CHECK(sealed.forceHide); // Never clear another owner's force-hide.
         CHECK(!presentation.VanillaSealed(false));
         presentation.Restore(0); // A save without our record carries no old ownership.
         presentation.Observe({ false, false });
+        CHECK(!presentation.BaselineForceHide());
         CHECK(presentation.VanillaSealed(true));
-        presentation.Present(false, false);
+        const auto manualUnseal = presentation.Present(false, false);
+        CHECK(manualUnseal.forceHide && !presentation.BaselineForceHide());
         presentation.Observe({ true, false }); // External writes supersede ours.
         CHECK(presentation.Snapshot() == 0);
         CHECK(!presentation.VanillaSealed(true));

@@ -705,7 +705,8 @@ namespace SuitProtocol
         if (value.kind == RequestKind::Manual) {
             if (!IsSealed(value.target)) m_runtime->RefreshHelmetPresentation();
             if (!IsSealed(value.target) && !m_runtime->CanHideHelmet()) {
-                REX::INFO("[Command] manual removal requires confirmed safe air");
+                REX::INFO("[Command] manual removal requires confirmed safe air (vanillaSealed={} canHide={})",
+                    m_runtime->VanillaSealed().has_value(), m_runtime->CanHideHelmet());
                 m_runtime->Notify("EXTERNAL ENVIRONMENT UNSAFE");
                 return;
             }

@@ -42,7 +42,10 @@ namespace SuitProtocol
         constexpr RE::TESFormID kVanillaHideHelmetActorValueFormID = 0x000B120B;
         constexpr RE::TESFormID kHideSuitSettlementActorValueFormID = 0x000B120C;
         constexpr RE::TESFormID kForceHideHelmetActorValueFormID = 0x000B120D;
-        constexpr RE::TESFormID kHelmetHideConditionFormID = 0x000B1208;
+        // Evaluate ActorShouldHideSpacesuitHelmetCosmetic (000B1209), which in vanilla
+        // delegates to 000B1208 (breathable + non-hazard) and in auto-hide mods may
+        // carry extra ship/settlement/companion branches directly.
+        constexpr RE::TESFormID kHelmetHideConditionFormID = 0x000B1209;
         constexpr RE::TESFormID kBreathableAtmosphereConditionFormID = 0x0020E1D9;
         // Spacesuit visibility preferences and native condition forms.
         constexpr RE::TESFormID kShowSuitActorValueFormID = 0x000A73F8;
@@ -209,7 +212,7 @@ namespace SuitProtocol
             RE::TESObjectREFR* player, std::span<const ActorValueOverride> playerOverrides, int depth)
         {
             if (!form || !actor) return false;
-            if ((overrides.empty() && playerOverrides.empty()) || depth > 8) {
+            if ((overrides.empty() && playerOverrides.empty()) || depth > 16) {
                 using IsTrue_t = bool (*)(const RE::TESCondition*, RE::ConditionCheckParams*);
                 static const REL::Relocation<IsTrue_t> isTrue{ REL::ID(71422) };
                 RE::ConditionCheckParams params{};
@@ -2303,12 +2306,21 @@ namespace SuitProtocol
                     : (playerActor ? ReadActorValueGuarded(*playerActor, *avs.hideHelmet) : std::nullopt))
                 : std::optional<float>{ *preference };
 
-            std::array<ActorValueOverride, 1> helmetOv{};
-            const auto helmetOvCount = AppendOverrideIfDifferent(helmetOv, 0, avs.hideHelmet, *preference, 1.0F);
-            std::array<ActorValueOverride, 1> playerHelmetOv{};
-            const auto playerHelmetOvCount = (playerActor && playerLiveHideHelmet)
-                ? AppendOverrideIfDifferent(playerHelmetOv, 0, avs.hideHelmet, *playerLiveHideHelmet, 1.0F)
-                : 0U;
+            const float baselineForceHide = m_presentation.BaselineForceHide() ? 1.0F : 0.0F;
+            std::array<ActorValueOverride, 2> helmetOv{};
+            std::size_t helmetOvCount = 0;
+            helmetOvCount = AppendOverrideIfDifferent(helmetOv, helmetOvCount, avs.hideHelmet, *preference, 1.0F);
+            helmetOvCount = AppendOverrideIfDifferent(helmetOv, helmetOvCount, avs.forceHideHelmet, *force, baselineForceHide);
+            std::array<ActorValueOverride, 2> playerHelmetOv{};
+            std::size_t playerHelmetOvCount = 0;
+            if (playerActor && playerLiveHideHelmet) {
+                playerHelmetOvCount = AppendOverrideIfDifferent(
+                    playerHelmetOv, playerHelmetOvCount, avs.hideHelmet, *playerLiveHideHelmet, 1.0F);
+            }
+            if (!m_actor) {
+                playerHelmetOvCount = AppendOverrideIfDifferent(
+                    playerHelmetOv, playerHelmetOvCount, avs.forceHideHelmet, *force, baselineForceHide);
+            }
             m_canHideHelmet = EvaluateConditionForm(
                 helmetHideCondition, actor, std::span{ helmetOv.data(), helmetOvCount },
                 playerActor, std::span{ playerHelmetOv.data(), playerHelmetOvCount });
@@ -2337,13 +2349,16 @@ namespace SuitProtocol
                 m_companionSuitAllowed = m_companionDecision.allowed;
                 m_suitOverrideChanged = m_companionDecision.externalConflict;
             } else {
-                // Evaluate player suit visibility against the player's real baseline B120B
-                // so Suit Protocol's temporary sealed-helmet hold never masks a mod that
-                // reuses CNDF 0x000B1208 / B120B inside suit auto-hide conditions.
+                // Evaluate player suit visibility against the player's real baseline B120B/B120D
+                // so Suit Protocol's temporary helmet presentation writes never mask a mod that
+                // reuses helmet conditions inside suit auto-hide checks.
                 const float baselineHideHelmet = m_presentation.BaselineHideInBreathable() ? 1.0F : 0.0F;
-                std::array<ActorValueOverride, 1> playerOv{};
-                const auto playerOvCount = AppendOverrideIfDifferent(
-                    playerOv, 0, avs.hideHelmet, *preference, baselineHideHelmet);
+                std::array<ActorValueOverride, 2> playerOv{};
+                std::size_t playerOvCount = 0;
+                playerOvCount = AppendOverrideIfDifferent(
+                    playerOv, playerOvCount, avs.hideHelmet, *preference, baselineHideHelmet);
+                playerOvCount = AppendOverrideIfDifferent(
+                    playerOv, playerOvCount, avs.forceHideHelmet, *force, baselineForceHide);
                 const std::span playerOverrides{ playerOv.data(), playerOvCount };
                 m_playerCosmeticAllowed = EvaluateConditionForm(
                     suitCosmeticCondition, actor, playerOverrides, actor, playerOverrides);

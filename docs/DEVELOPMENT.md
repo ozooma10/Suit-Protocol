@@ -32,7 +32,8 @@ anywhere else, queue a command. Commands from before a load are dropped.
 
 ### Automatic mode
 
-- The target comes from vanilla's own "can hide helmet" condition (`000B1208`), checked per actor.
+- The target comes from vanilla's cosmetic helmet-hide condition (`000B1209`, which delegates to `000B1208`),
+  checked per actor.
 - It waits while the actor is busy: combat and 4 s after, weapon drawn, menus, dialogue, furniture,
   swimming or another scene.
 - A removal waits as long as it has to. A seal in unsafe air snaps on after 5 s.

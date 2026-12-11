@@ -37,6 +37,7 @@ namespace SuitProtocol
 
         bool SuitOverrideChanged(bool actual) const { return m_suit.owned && actual != m_suit.written; }
         bool BaselineHideInBreathable() const noexcept { return m_preference.baseline; }
+        bool BaselineForceHide() const noexcept { return m_force.baseline; }
         bool BaselineShowSuit() const noexcept { return m_suit.baseline; }
 
         Values Present(bool sealed, bool canHide, bool showSuit = false)
