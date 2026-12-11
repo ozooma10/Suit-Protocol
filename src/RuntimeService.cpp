@@ -207,7 +207,7 @@ namespace SuitProtocol
 
     std::uint64_t RuntimeService::BeginFavoriteEquip(std::uint32_t formID)
     {
-        if (!formID || m_initFailed || !m_worldOpen.load(std::memory_order_acquire)) return 0;
+        if (!formID || !m_worldOpen.load(std::memory_order_acquire)) return 0;
         std::scoped_lock lock{ m_favoriteEquipLock };
         return m_pendingFavoriteEquip.Arm(formID, Util::NowSeconds());
     }
@@ -217,6 +217,13 @@ namespace SuitProtocol
         if (!token) return;
         std::scoped_lock lock{ m_favoriteEquipLock };
         m_pendingFavoriteEquip.Cancel(token);
+    }
+
+    bool RuntimeService::HasPendingFavoriteEquip(std::uint32_t formID, double nowSeconds)
+    {
+        if (!formID) return false;
+        std::scoped_lock lock{ m_favoriteEquipLock };
+        return m_pendingFavoriteEquip.Matches(formID, nowSeconds);
     }
 
     bool RuntimeService::ConsumeFavoriteEquip(std::uint32_t formID, double nowSeconds)
@@ -1133,7 +1140,7 @@ namespace SuitProtocol
         }
     }
 
-    void RuntimeService::ExecuteReconciliation(ReconcileOrigin origin, bool animationAvailable)
+    void RuntimeService::ExecuteReconciliation(ReconcileOrigin origin, bool animationAvailable, bool fading)
     {
         SP_PROFILE_SCOPE("Tick.Reconciliation");
         FrameProfiler::Scope scope{ PerfZone::Reconciliation };
@@ -1142,14 +1149,26 @@ namespace SuitProtocol
         m_runtime->RefreshHelmetPresentation();
         const bool excluded = m_runtime->HelmetPresentationExcluded();
         const bool carriable = m_runtime->EquippedHelmetCarriable();
-        REX::INFO("[Command] {} (helmet={:08X} excluded={} integrated={} suitShown={} carriable={})",
+        bool stageStowToHead = false;
+        if (origin == ReconcileOrigin::FavoriteEquip && !excluded && carriable && animationAvailable && !fading) {
+            stageStowToHead = ShouldStageFavoriteEquip({
+                .excluded = excluded,
+                .carriable = carriable,
+                .animationAvailable = animationAvailable,
+                .fading = fading,
+                .breathable = m_runtime->CanHideHelmet(),
+                .blocker = m_runtime->TransitionBlocker(0),
+                .bodyBusy = m_runtime->ReadBodyBusy()
+            });
+        }
+        const bool snapFavoriteSeal = origin == ReconcileOrigin::FavoriteEquip && !excluded && !stageStowToHead;
+        REX::INFO("[Command] {} (helmet={:08X} excluded={} integrated={} suitShown={} carriable={}{})",
             origin == ReconcileOrigin::Load ? "LoadReconciliation"
                 : (origin == ReconcileOrigin::FavoriteEquip ? "FavoriteEquipReconciliation" : "ForceReconciliation"),
             m_runtime->EquippedHelmetForm(), excluded,
             m_runtime->EquippedIntegratedSuit(), !m_runtime->HelmetWithoutVisibleSuit(),
-            carriable);
-        const bool stageStowToHead = origin == ReconcileOrigin::FavoriteEquip && !excluded && carriable && animationAvailable;
-        const bool snapFavoriteSeal = origin == ReconcileOrigin::FavoriteEquip && !excluded && !stageStowToHead;
+            carriable,
+            origin == ReconcileOrigin::FavoriteEquip ? (stageStowToHead ? " stage=stow" : " stage=snap") : "");
         std::optional<TargetState> forced;
         if (stageStowToHead) {
             forced = TargetState::Unsealed;
@@ -1168,7 +1187,8 @@ namespace SuitProtocol
         m_excluded = excluded;
         PublishFavoriteHelmetState(true);
         if (stageStowToHead) {
-            Handle(Request{ .target = TargetState::Sealed, .kind = RequestKind::Manual, .instant = false }, {});
+            if (m_settings.mode == BehaviorMode::Automatic) m_autoPolicy.SetManualOverride(TargetState::Sealed);
+            m_protocol->Submit(Request{ .target = TargetState::Sealed, .kind = RequestKind::Manual, .instant = false });
         } else if (snapFavoriteSeal && m_settings.mode == BehaviorMode::Automatic) {
             m_autoPolicy.SetManualOverride(TargetState::Sealed);
         }
@@ -1195,13 +1215,21 @@ namespace SuitProtocol
         HelmetAcoustics::ResetCachedState();
         const auto equippedHelmet = m_runtime->EquippedHelmetForm();
         const bool excluded = m_runtime->HelmetPresentationExcluded();
+        // Swapping Helmet A -> favorited Helmet B emits (A, unequipped) before (B, equipped),
+        // while live inventory already has B equipped. Defer to the in-flight equip event
+        // so we don't reconcile B twice or flash it on the head for a frame.
+        if (!command.equipped && equippedHelmet != 0 && HasPendingFavoriteEquip(equippedHelmet, context.nowSeconds)) {
+            REX::DEBUG("[Runtime] deferring unequip {:08X} for pending favorite equip {:08X}",
+                command.formID, equippedHelmet);
+            return;
+        }
         const bool favoriteEquip = command.equipped && equippedHelmet != 0 &&
             command.formID == equippedHelmet &&
             ConsumeFavoriteEquip(equippedHelmet, context.nowSeconds);
         if (favoriteEquip) {
-            REX::INFO("[Runtime] player equipped favorited helmet {:08X}; staging stow-to-head", command.formID);
+            REX::INFO("[Runtime] player equipped favorited helmet {:08X}; reconciling", command.formID);
             m_runtime->DestroyProxy();
-            ExecuteReconciliation(ReconcileOrigin::FavoriteEquip, context.animationAvailable);
+            ExecuteReconciliation(ReconcileOrigin::FavoriteEquip, context.animationAvailable, context.fading);
         } else if (command.formID == equippedHelmet || command.formID == previousHelmet ||
             equippedHelmet != previousHelmet || excluded != previousExcluded ||
             (!command.equipped && equippedHelmet == 0)) {

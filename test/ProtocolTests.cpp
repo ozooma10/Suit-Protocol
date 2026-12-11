@@ -8119,15 +8119,78 @@ namespace
         pending.Cancel(token3);
         CHECK(!pending.Active());
 
+        // Non-consuming Matches lets an old-helmet unequip defer to the in-flight favorite equip.
+        (void)pending.Arm(kHelmetB, 30.0);
+        CHECK(!pending.Matches(kHelmetA, 30.05));
+        CHECK(pending.Matches(kHelmetB, 30.05));
+        CHECK(pending.Active() && pending.FormID() == kHelmetB);
+        CHECK(pending.Consume(kHelmetB, 30.1));
+        CHECK(!pending.Active());
+
         // Expired intent does not fire later (e.g., if the player later equips via Inventory).
         (void)pending.Arm(kHelmetA, 30.0);
-        CHECK(!pending.Consume(kHelmetA, 30.0 + kPendingFavoriteEquipSeconds + 0.01));
+        CHECK(!pending.Matches(kHelmetA, 30.0 + kPendingFavoriteEquipSeconds + 0.01));
+        CHECK(!pending.Active());
+        (void)pending.Arm(kHelmetA, 35.0);
+        CHECK(!pending.Consume(kHelmetA, 35.0 + kPendingFavoriteEquipSeconds + 0.01));
         CHECK(!pending.Active());
 
         // Explicit reset (e.g., world reset or toggle) clears immediately.
         (void)pending.Arm(kHelmetA, 40.0);
         pending.Reset();
         CHECK(!pending.Active());
+    }
+
+    TEST(TestShouldStageFavoriteEquipRespectsBlockersAndEnvironment)
+    {
+        const FavoriteEquipPlanInput cleanBreathable{
+            .excluded = false,
+            .carriable = true,
+            .animationAvailable = true,
+            .fading = false,
+            .breathable = true,
+            .blocker = std::nullopt,
+            .bodyBusy = BusyReason::None
+        };
+        CHECK(ShouldStageFavoriteEquip(cleanBreathable));
+
+        // Clean unbreathable air still stages so the helmet animates straight onto the head.
+        auto cleanVacuum = cleanBreathable;
+        cleanVacuum.breathable = false;
+        CHECK(ShouldStageFavoriteEquip(cleanVacuum));
+
+        // Closing FavoritesMenu pause may last 1 frame: allow staging in safe air, snap in unsafe air.
+        auto menuBreathable = cleanBreathable;
+        menuBreathable.blocker = InterruptReason::Menu;
+        CHECK(ShouldStageFavoriteEquip(menuBreathable));
+        auto menuVacuum = menuBreathable;
+        menuVacuum.breathable = false;
+        CHECK(!ShouldStageFavoriteEquip(menuVacuum));
+
+        // Physical / session blockers must snap sealed instead of stranding the helmet on the hip.
+        for (const auto reason : { InterruptReason::WeaponDrawn, InterruptReason::Combat,
+                                   InterruptReason::Furniture, InterruptReason::Dialogue,
+                                   InterruptReason::PhotoMode, InterruptReason::Loading,
+                                   InterruptReason::ExternalScene }) {
+            auto blocked = cleanBreathable;
+            blocked.blocker = reason;
+            CHECK(!ShouldStageFavoriteEquip(blocked));
+        }
+        for (const auto busy : { BusyReason::Swimming, BusyReason::ScriptedScene }) {
+            auto bodyBlocked = cleanBreathable;
+            bodyBlocked.bodyBusy = busy;
+            CHECK(!ShouldStageFavoriteEquip(bodyBlocked));
+        }
+
+        // Excluded, non-carriable, unavailable animation, or screen fade never stages to hip.
+        auto excluded = cleanBreathable; excluded.excluded = true;
+        CHECK(!ShouldStageFavoriteEquip(excluded));
+        auto nonCarriable = cleanBreathable; nonCarriable.carriable = false;
+        CHECK(!ShouldStageFavoriteEquip(nonCarriable));
+        auto noAnim = cleanBreathable; noAnim.animationAvailable = false;
+        CHECK(!ShouldStageFavoriteEquip(noAnim));
+        auto fading = cleanBreathable; fading.fading = true;
+        CHECK(!ShouldStageFavoriteEquip(fading));
     }
 
     TEST(TestFavoriteHelmetEquipFromStowProtocolSequence)

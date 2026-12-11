@@ -1,6 +1,9 @@
 #pragma once
 
+#include "Core/Types.h"
+
 #include <cstdint>
+#include <optional>
 
 namespace SuitProtocol
 {
@@ -88,14 +91,19 @@ namespace SuitProtocol
             if (token != 0 && m_token == token) Reset();
         }
 
-        bool Consume(std::uint32_t formID, double nowSeconds) noexcept
+        bool Matches(std::uint32_t formID, double nowSeconds) noexcept
         {
             if (!m_token || !formID) return false;
             if (nowSeconds - m_armedAt > kPendingFavoriteEquipSeconds) {
                 Reset();
                 return false;
             }
-            if (m_formID != formID) return false;
+            return m_formID == formID;
+        }
+
+        bool Consume(std::uint32_t formID, double nowSeconds) noexcept
+        {
+            if (!Matches(formID, nowSeconds)) return false;
             Reset();
             return true;
         }
@@ -116,4 +124,27 @@ namespace SuitProtocol
         std::uint32_t m_formID{};
         double m_armedAt{};
     };
+
+    struct FavoriteEquipPlanInput
+    {
+        bool excluded{};
+        bool carriable{};
+        bool animationAvailable{};
+        bool fading{};
+        bool breathable{};
+        std::optional<InterruptReason> blocker;
+        BusyReason bodyBusy{ BusyReason::None };
+    };
+
+    // Decide whether a newly equipped favorited helmet should snap to stow and
+    // animate onto the head, or snap straight onto the head. Only stage to hip
+    // when the player can actually start the seal animation without getting
+    // stuck bareheaded (allowing a 1-frame closing FavoritesMenu pause in safe air).
+    constexpr bool ShouldStageFavoriteEquip(const FavoriteEquipPlanInput& in) noexcept
+    {
+        if (in.excluded || !in.carriable || !in.animationAvailable || in.fading) return false;
+        if (in.bodyBusy != BusyReason::None) return false;
+        if (!in.blocker) return true;
+        return in.breathable && *in.blocker == InterruptReason::Menu;
+    }
 }

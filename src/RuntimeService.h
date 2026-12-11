@@ -136,8 +136,9 @@ namespace SuitProtocol
         void RefreshEquipmentActors();
         void TickCompanion(double nowSeconds, const FrameUIState& ui, bool loading, bool animationAvailable, const Status& player);
         void SampleCompanionProximity(std::vector<FollowerProximity>& out) const;
-        void ExecuteReconciliation(ReconcileOrigin origin, bool animationAvailable = false);
+        void ExecuteReconciliation(ReconcileOrigin origin, bool animationAvailable = false, bool fading = false);
         void PublishFavoriteHelmetState(bool ready) noexcept;
+        bool HasPendingFavoriteEquip(std::uint32_t formID, double nowSeconds);
         bool ConsumeFavoriteEquip(std::uint32_t formID, double nowSeconds);
         void ResetPendingFavoriteEquip();
         void LogBusy(BusyReason busy, bool wantsChange);
