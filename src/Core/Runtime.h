@@ -31,8 +31,10 @@ namespace SuitProtocol
         // Returns true when ReplaceNode was accepted in-place; false falls back safely.
         virtual bool SwitchPerspective(std::int32_t /*handle*/, bool /*toFirstPerson*/, const Request& /*activeRequest*/,
             bool /*committed*/ = false) { return false; }
-        // True while an in-session RedirectTransition is still preparing in OSF.
-        virtual bool RedirectPending(std::int32_t /*handle*/) const { return false; }
+        // Polls an accepted asynchronous node replacement (RedirectTransition, SwitchPerspective,
+        // or AdvanceHelmetHold). Returns Committed only if the expected replacement committed,
+        // Pending while OSF is still preparing, and Failed if preparation ended without committing.
+        virtual NodeTransitionState PollNodeTransition(std::int32_t /*handle*/) { return NodeTransitionState::Failed; }
         // Stops owned transition audio on clean cancel so aborted sounds do not ring out.
         virtual void StopTransitionAudio() {}
         // Operate only on this actor's exact owned scene; -1 means unavailable.

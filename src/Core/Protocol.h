@@ -46,6 +46,16 @@ namespace SuitProtocol
             bool visualSealed{ true };
         };
 
+        struct HelmetHoldState
+        {
+            std::int32_t sceneHandle{};
+            HelmetCarrier carrier{ HelmetCarrier::Hip };
+            bool entered{};
+            bool releasing{};
+
+            void Reset() noexcept { *this = {}; }
+        };
+
         struct Transition
         {
             Request request;
@@ -55,9 +65,31 @@ namespace SuitProtocol
             bool committed{};
             bool holdingHelmet{};
             bool commitLocked{};
-            bool redirectInFlight{};
+            bool perspectiveSwitchDeclined{};
             float preBoostSpeed{ 1.0F };
             std::optional<Request> bufferedReverse;
+        };
+
+        struct InFlightReplacement
+        {
+            enum class Kind : std::uint8_t
+            {
+                ActiveRedirect,
+                PromoteHoldToSeal,
+                HoldRelease,
+                PerspectiveSwitch
+            };
+
+            Kind kind{ Kind::ActiveRedirect };
+            std::int32_t handle{};
+            RedirectKind redirectKind{ RedirectKind::RaiseFromHand };
+            Request targetRequest{};
+            bool urgent{};
+            bool toFirstPerson{};
+            TargetState prevStable{ TargetState::Sealed };
+            Phase prevPhase{ Phase::Sealed };
+            std::optional<Transition> prevActive;
+            HelmetHoldState prevHold{};
         };
 
         struct DeferredSceneEvent
@@ -69,6 +101,11 @@ namespace SuitProtocol
             bool runtimeSucceeded{};
         };
 
+        template <class Fn>
+        auto CallWithDeferredEvents(Fn&& fn) -> decltype(fn());
+        bool HasInFlightReplacement(std::int32_t handle = 0) const noexcept;
+        void CommitInFlightReplacement(std::int32_t handle);
+        void HandleFailedReplacement();
         void Start(const Request& request, const Context& context);
         std::int32_t StartScene(const Request* transition); // Null starts the helmet hold.
         void ReplayDeferredSceneEvents(std::int32_t sceneHandle);
@@ -92,11 +129,8 @@ namespace SuitProtocol
         TargetState m_desired{ TargetState::Sealed };
         std::optional<Request> m_pending;
         std::optional<Transition> m_active;
-        std::int32_t m_helmetHoldSceneHandle{};
-        HelmetCarrier m_helmetHoldCarrier{ HelmetCarrier::Hip };
-        bool m_helmetHoldEntered{};
-        bool m_helmetHoldReleasing{};
-        bool m_helmetHoldRedirectInFlight{};
+        HelmetHoldState m_helmetHold{};
+        std::optional<InFlightReplacement> m_inFlightReplacement;
         std::vector<DeferredSceneEvent> m_deferredSceneEvents;
         bool m_sceneStartInProgress{};
         std::int32_t m_pausedSceneHandle{};

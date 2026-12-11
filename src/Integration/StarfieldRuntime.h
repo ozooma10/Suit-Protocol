@@ -11,6 +11,7 @@
 #include "Core/HelmetProfiles.h"
 #include "Core/HelmetModelFits.h"
 #include "Core/HelmetFitCatalog.h"
+#include "Core/RedirectMotion.h"
 #include "Core/Runtime.h"
 #include "Core/SceneOwnership.h"
 #include "Core/HelmetVariation.h"
@@ -32,6 +33,11 @@ namespace SuitProtocol
     namespace Telemetry { struct RuntimeSnapshot; }
     // Quit and reset tear the world down under us; no engine write may start then.
     bool EngineMutationBlocked() noexcept;
+
+    [[nodiscard]] constexpr bool SceneEndCompleted(const OSF::API::OSFSceneEvent& event) noexcept
+    {
+        return IsSceneEndCompleted(event.cause);
+    }
 
     FrameUIState SampleFrameUI() noexcept;
     void InstallMenuStateSink() noexcept;
@@ -101,7 +107,7 @@ namespace SuitProtocol
         void StopTransition(std::int32_t handle) override;
         bool RedirectTransition(std::int32_t handle, const RedirectPlan& plan) override;
         bool SwitchPerspective(std::int32_t handle, bool toFirstPerson, const Request& activeRequest, bool committed = false) override;
-        bool RedirectPending(std::int32_t handle) const override;
+        NodeTransitionState PollNodeTransition(std::int32_t handle) override;
         bool CanSwitchToFirstPerson(std::int32_t handle) const;
         void StopTransitionAudio() override;
         float SceneSpeed(std::int32_t handle) const override;
@@ -244,7 +250,7 @@ namespace SuitProtocol
         void EnsureActorAudioChannel(RE::Actor* actor);
         void StopActorAudioChannel(bool rebind, RE::Actor* actor = nullptr);
         void PlayActorAudio(RE::Actor* actor, const char* spec, std::uint64_t detectedNs = 0);
-        void ApplyPendingRedirectCommit(std::int32_t handle, std::string_view activeNode);
+        void CommitPendingNodeTransition(std::int32_t handle, std::string_view activeNode);
         void BeginFirstPersonFade(bool fadeIn, std::optional<float> durationOverride = std::nullopt);
         void EndFirstPersonFade(bool retiredWorld = false);
         RE::TESObjectARMO* ResolveEquippedHelmet() const;
@@ -341,17 +347,36 @@ namespace SuitProtocol
         RE::BSTSmartPointer<RE::TBO_InstanceData> m_proxyHelmetInstance;
         SceneOwnership m_sceneOwnership;
         std::string m_activeNodeId;
-        std::string m_pendingRedirectNode;
-        struct PendingRedirectCommit
+        struct PendingNodeTransition
         {
+            enum class Kind : std::uint8_t { HoldRelease, Redirect, PerspectiveSwitch };
+            Kind kind{ Kind::Redirect };
             std::int32_t handle{};
-            std::string targetNode;
+            std::string targetNode; // Empty when Navigate("stow") lets OSF pick the edge target.
+            bool firstPersonTarget{};
+            bool updateGrip{};
             bool removeGrip{};
             bool applySpeed{};
             float scaledSpeed{ 1.0F };
-            bool active{};
+            bool commitVariationChoice{};
+            HelmetEquip committedStyle{ HelmetEquip::Lin };
+            double variationCommitTime{};
+            bool resetAudio{};
+            RedirectAudioCue audioCue{ RedirectAudioCue::None };
+            bool armFirstPersonStowAudio{};
+            bool armThirdPersonHoldAudioCut{};
+            bool recoverFirstPersonFade{};
+            bool armPendingFirstPersonFadeOut{};
+            float pendingFirstPersonFadeDuration{ FirstPerson::kBrowSweepFadeOutSeconds };
+            bool applyMissedHairFadeOut{};
+            float missedHairFadeDuration{ 0.0F };
+
+            [[nodiscard]] bool Matches(std::int32_t eventHandle, std::string_view eventNode) const noexcept
+            {
+                return handle == eventHandle && (targetNode.empty() || eventNode == targetNode);
+            }
         };
-        PendingRedirectCommit m_pendingRedirectCommit{};
+        std::optional<PendingNodeTransition> m_pendingNodeTransition;
         RE::NiPointer<RE::NiAVObject> m_appearanceSceneProp;
         bool m_activeFirstPersonScene{};
         std::uint64_t m_firstPersonAudioChannel{};

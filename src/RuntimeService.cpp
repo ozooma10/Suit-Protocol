@@ -1364,7 +1364,7 @@ namespace SuitProtocol
                         self.PublishPlayerTelemetry();
                     }
                 } else if (event->eventType == OSF::API::SceneEventType::kSceneEnd) {
-                    self.m_protocol->OnSceneEnd(event->sceneHandle, event->result == 0);
+                    self.m_protocol->OnSceneEnd(event->sceneHandle, SceneEndCompleted(*event));
                     SP_PROFILE_HOST_SCENE_END("player");
                     if (Telemetry::PoseTelemetry::Get().IsRecording()) {
                         Telemetry::PoseTelemetry::Get().NoteEvent("scene_end");

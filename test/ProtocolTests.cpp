@@ -91,7 +91,7 @@ namespace
         std::vector<std::pair<std::int32_t, float>> speedChanges;
         bool allowRedirect{};
         bool allowPerspectiveSwitch{};
-        bool redirectPending{};
+        NodeTransitionState nodeTransitionState{ NodeTransitionState::Pending };
         struct RedirectRecord { std::int32_t handle{}; RedirectPlan plan; };
         struct PerspectiveSwitchRecord { std::int32_t handle{}; bool toFirstPerson{}; Request request; bool committed{}; };
         std::vector<RedirectRecord> redirects;
@@ -116,7 +116,7 @@ namespace
             events.push_back(toFirstPerson ? "scene:switch:1p" : "scene:switch:3p");
             return true;
         }
-        bool RedirectPending(std::int32_t) const override { return redirectPending; }
+        NodeTransitionState PollNodeTransition(std::int32_t) override { return nodeTransitionState; }
         void StopTransitionAudio() override
         {
             ++audioStops;
@@ -884,6 +884,7 @@ namespace
         CHECK(protocol.ToggleHelmetHold());
         CHECK(runtime.events.size() == 1);
 
+        protocol.OnNodeTransition(100);
         protocol.OnCue(100, "suitprotocol.hold.exit");
         CHECK(!protocol.GetStatus().holdingHelmet);
         protocol.OnCue(100, "suitprotocol.stow.handoff");
@@ -4182,7 +4183,7 @@ namespace
             CHECK(!runtime.stowedHelmetVisible);
 
             runtime.events.clear();
-            runtime.redirectPending = true;
+            runtime.nodeTransitionState = NodeTransitionState::Pending;
             protocol.Submit(RequestFor(TargetState::Unsealed, RequestKind::Manual));
             const auto redirected = protocol.GetStatus();
             CHECK(redirected.active && redirected.sceneHandle == handle);
@@ -4199,7 +4200,6 @@ namespace
             protocol.OnCue(handle, "suitprotocol.helmet.show_head");
             CHECK(!runtime.visualSealed);
 
-            runtime.redirectPending = false;
             protocol.OnNodeTransition(handle);
             CHECK(!protocol.GetStatus().redirecting);
             protocol.OnCue(handle, "suitprotocol.stow.handoff");
@@ -4389,6 +4389,7 @@ namespace
             protocol.OnCue(handle, "suitprotocol.stow.suspend");
             protocol.OnCue(handle, "suitprotocol.hold.enter");
             CHECK(protocol.ToggleHelmetHold());
+            protocol.OnNodeTransition(handle);
             protocol.OnCue(handle, "suitprotocol.hold.exit");
             protocol.OnCue(handle, "suitprotocol.stow.handoff");
 
@@ -4444,7 +4445,7 @@ namespace
             const auto handle = protocol.GetStatus().sceneHandle;
             protocol.OnCue(handle, "suitprotocol.stow.suspend");
 
-            runtime.redirectPending = true;
+            runtime.nodeTransitionState = NodeTransitionState::Pending;
             protocol.Submit(RequestFor(TargetState::Unsealed, RequestKind::Manual));
             CHECK(runtime.redirects.size() == 1);
             CHECK(protocol.GetStatus().redirecting);
@@ -4466,8 +4467,8 @@ namespace
             CHECK(protocol.GetStatus().redirecting);
         }
 
-        // Hang-proof recovery: if OnNodeTransition never arrives (async refusal), Tick clears redirectInFlight
-        // once RedirectPending drops to false and flushes any buffered reverse.
+        // Async refusal recovery: when ReplaceNode fails after being accepted (PollNodeTransition -> Failed),
+        // Protocol rolls back to pre-redirect state, stops the resumed old scene, and preserves latest intent.
         {
             auto [runtime, protocol] = Rig{ TargetState::Unsealed };
             runtime.allowRedirect = true;
@@ -4476,7 +4477,7 @@ namespace
             const auto handle = protocol.GetStatus().sceneHandle;
             protocol.OnCue(handle, "suitprotocol.stow.suspend");
 
-            runtime.redirectPending = true;
+            runtime.nodeTransitionState = NodeTransitionState::Pending;
             protocol.Submit(RequestFor(TargetState::Unsealed, RequestKind::Manual));
             protocol.Submit(RequestFor(TargetState::Sealed, RequestKind::Manual));
             CHECK(runtime.redirects.size() == 1);
@@ -4485,10 +4486,15 @@ namespace
             CHECK(protocol.GetStatus().redirecting);
             CHECK(runtime.redirects.size() == 1);
 
-            runtime.redirectPending = false;
+            runtime.nodeTransitionState = NodeTransitionState::Failed;
+            runtime.events.clear();
             protocol.Tick(Ctx(1.2));
-            CHECK(runtime.redirects.size() == 2);
-            CHECK(runtime.redirects[1].plan.kind == RedirectKind::RaiseFromHand);
+            CHECK(Contains(runtime.events, "scene:stop"));
+            CHECK(!protocol.GetStatus().redirecting);
+            CHECK(protocol.GetStatus().desired == TargetState::Sealed);
+            // Fresh Seal starts immediately because latest buffered intent was Sealed.
+            CHECK(protocol.GetStatus().active && protocol.GetStatus().sceneHandle != handle);
+            CHECK(protocol.GetStatus().phase == Phase::Sealing);
         }
     }
 
@@ -6621,7 +6627,7 @@ namespace
             const auto handle = protocol.GetStatus().sceneHandle;
             CHECK(handle != 0);
 
-            runtime.redirectPending = true;
+            runtime.nodeTransitionState = NodeTransitionState::Pending;
             protocol.Interrupt(InterruptReason::CameraChanged);
             const auto switching = protocol.GetStatus();
             CHECK(switching.active && switching.sceneHandle == handle);
@@ -6640,7 +6646,6 @@ namespace
             CHECK(runtime.perspectiveSwitches.size() == 1);
 
             // Node transition completes handoff; new node commits and ends cleanly.
-            runtime.redirectPending = false;
             protocol.OnNodeTransition(handle);
             CHECK(!protocol.GetStatus().redirecting);
             protocol.OnCue(handle, "suitprotocol.transition.commit");
@@ -6660,11 +6665,10 @@ namespace
             const auto handle = protocol.GetStatus().sceneHandle;
             CHECK(handle != 0);
 
-            runtime.redirectPending = true;
+            runtime.nodeTransitionState = NodeTransitionState::Pending;
             CHECK(protocol.TrySwitchPerspective(true));
             CHECK(protocol.GetStatus().redirecting);
             CHECK(runtime.perspectiveSwitches.size() == 1 && runtime.perspectiveSwitches[0].toFirstPerson);
-            runtime.redirectPending = false;
             protocol.OnNodeTransition(handle);
             CHECK(!protocol.GetStatus().redirecting);
             protocol.OnCue(handle, "suitprotocol.transition.commit");
@@ -6701,7 +6705,7 @@ namespace
             CHECK(protocol.GetStatus().carrier == HelmetCarrier::Hand);
             CHECK(!protocol.GetStatus().holdingHelmet);
 
-            runtime.redirectPending = true;
+            runtime.nodeTransitionState = NodeTransitionState::Pending;
             protocol.Interrupt(InterruptReason::CameraChanged);
             CHECK(protocol.GetStatus().active);
             CHECK(protocol.GetStatus().redirecting);
@@ -6709,7 +6713,6 @@ namespace
             CHECK(!runtime.perspectiveSwitches[0].toFirstPerson);
             CHECK(runtime.perspectiveSwitches[0].committed);
 
-            runtime.redirectPending = false;
             protocol.OnNodeTransition(handle);
             // Destination re-fires hide_head/commit idempotently without disturbing committed state.
             protocol.OnCue(handle, "suitprotocol.helmet.hide_head");
@@ -7966,6 +7969,195 @@ namespace
             CHECK(protocol.GetStatus().helmetHoldSceneHandle == 0);
             CHECK(!protocol.GetStatus().holdingHelmet);
             CHECK(runtime.stowedHelmetVisible);
+        }
+    }
+
+    TEST(TestAsyncNodeReplacementFailureFallsBackCleanly)
+    {
+        // 1. Exposure AbortUnseal promotes HelmetHold -> RaiseFromHand, then OSF refuses ReplaceNode
+        //    asynchronously (resuming the infinite hold loop). Protocol must stop the hold and queue
+        //    a fresh seal instead of stranding the helmet in hand indefinitely.
+        {
+            auto [runtime, protocol] = Rig{ TargetState::Unsealed };
+            runtime.allowRedirect = true;
+            runtime.nodeTransitionState = NodeTransitionState::Pending;
+            CHECK(protocol.ToggleHelmetHold());
+            const auto holdHandle = protocol.GetStatus().helmetHoldSceneHandle;
+            protocol.OnCue(holdHandle, "suitprotocol.stow.suspend");
+            protocol.OnCue(holdHandle, "suitprotocol.hold.enter");
+            CHECK(protocol.GetStatus().holdingHelmet);
+
+            protocol.AbortUnseal();
+            CHECK(protocol.GetStatus().active && protocol.GetStatus().sceneHandle == holdHandle);
+            CHECK(protocol.GetStatus().redirecting && protocol.GetStatus().phase == Phase::Sealing);
+
+            // OSF preparation fails without kNodeTransition; hold scene stays alive until stopped.
+            runtime.nodeTransitionState = NodeTransitionState::Failed;
+            runtime.currentActorScene = holdHandle;
+            runtime.events.clear();
+            protocol.Tick(Ctx(1.0));
+            CHECK(Contains(runtime.events, "scene:stop"));
+            CHECK(!protocol.GetStatus().redirecting);
+            CHECK(!protocol.GetStatus().active);
+            CHECK(protocol.GetStatus().helmetHoldSceneHandle == 0);
+            CHECK(runtime.stowedHelmetVisible);
+            CHECK(protocol.GetStatus().pending && protocol.GetStatus().pending->target == TargetState::Sealed);
+            CHECK(!protocol.GetStatus().pending->fromHelmetHold);
+
+            // Once OSF releases the actor from the stopped hold, fresh seal starts and completes.
+            runtime.currentActorScene = 0;
+            protocol.Tick(Ctx(1.1));
+            const auto sealHandle = protocol.GetStatus().sceneHandle;
+            CHECK(sealHandle != 0 && sealHandle != holdHandle);
+            CHECK(protocol.GetStatus().phase == Phase::Sealing);
+            protocol.OnCue(sealHandle, "suitprotocol.transition.commit");
+            protocol.OnSceneEnd(sealHandle, true);
+            CHECK(protocol.GetStatus().stable == TargetState::Sealed && runtime.visualSealed);
+        }
+
+        // 2. ToggleHelmetHold release (both AdvanceHelmetHold and pickup LowerToStow) failing
+        //    asynchronously stops the hold and restores hip stow instead of sticking helmetHoldReleasing.
+        for (const bool alreadyEntered : { true, false }) {
+            auto [runtime, protocol] = Rig{ TargetState::Unsealed };
+            runtime.allowRedirect = true;
+            runtime.nodeTransitionState = NodeTransitionState::Pending;
+            CHECK(protocol.ToggleHelmetHold());
+            const auto holdHandle = protocol.GetStatus().helmetHoldSceneHandle;
+            protocol.OnCue(holdHandle, "suitprotocol.stow.suspend");
+            if (alreadyEntered) protocol.OnCue(holdHandle, "suitprotocol.hold.enter");
+
+            CHECK(protocol.ToggleHelmetHold());
+            CHECK(protocol.GetStatus().helmetHoldSceneHandle == holdHandle);
+            CHECK(protocol.GetStatus().helmetHoldReleasing);
+            CHECK(protocol.GetStatus().redirecting);
+
+            runtime.nodeTransitionState = NodeTransitionState::Failed;
+            runtime.events.clear();
+            protocol.Tick(Ctx(2.0));
+            CHECK(Contains(runtime.events, "scene:stop"));
+            CHECK(protocol.GetStatus().helmetHoldSceneHandle == 0);
+            CHECK(!protocol.GetStatus().helmetHoldReleasing);
+            CHECK(!protocol.GetStatus().redirecting);
+            CHECK(runtime.stowedHelmetVisible);
+        }
+
+        // 3. LowerToStow failing asynchronously without another tap stops the resumed equip clip
+        //    and settles Unsealed (never letting the old equip clip seat the helmet on head).
+        {
+            auto [runtime, protocol] = Rig{ TargetState::Unsealed };
+            runtime.allowRedirect = true;
+            runtime.nodeTransitionState = NodeTransitionState::Pending;
+            protocol.Submit(RequestFor(TargetState::Sealed, RequestKind::Manual));
+            protocol.Tick(Ctx(1.0));
+            const auto handle = protocol.GetStatus().sceneHandle;
+            protocol.OnCue(handle, "suitprotocol.stow.suspend");
+
+            protocol.Submit(RequestFor(TargetState::Unsealed, RequestKind::Manual));
+            CHECK(protocol.GetStatus().redirecting && protocol.GetStatus().phase == Phase::Unsealing);
+
+            runtime.nodeTransitionState = NodeTransitionState::Failed;
+            runtime.events.clear();
+            protocol.Tick(Ctx(1.1));
+            CHECK(Contains(runtime.events, "scene:stop"));
+            CHECK(!protocol.GetStatus().active && !protocol.GetStatus().pending && !protocol.GetStatus().redirecting);
+            CHECK(protocol.GetStatus().stable == TargetState::Unsealed);
+            CHECK(protocol.GetStatus().desired == TargetState::Unsealed);
+            CHECK(!runtime.visualSealed && runtime.stowedHelmetVisible);
+        }
+
+        // 4. Urgent RaiseFromHand during committed unseal failing asynchronously stops the resumed
+        //    unseal clip and queues an automatic seal.
+        {
+            auto [runtime, protocol] = Rig{ TargetState::Sealed };
+            runtime.allowRedirect = true;
+            runtime.nodeTransitionState = NodeTransitionState::Pending;
+            protocol.Submit(RequestFor(TargetState::Unsealed, RequestKind::Manual));
+            protocol.Tick(Ctx(1.0));
+            const auto handle = protocol.GetStatus().sceneHandle;
+            protocol.OnCue(handle, "suitprotocol.helmet.hide_head");
+            protocol.OnCue(handle, "suitprotocol.transition.commit");
+            protocol.OnCue(handle, "suitprotocol.hold.enter");
+
+            protocol.AbortUnseal();
+            CHECK(protocol.GetStatus().redirecting && protocol.GetStatus().phase == Phase::Sealing);
+
+            runtime.nodeTransitionState = NodeTransitionState::Failed;
+            runtime.currentActorScene = handle;
+            runtime.events.clear();
+            protocol.Tick(Ctx(1.1));
+            CHECK(Contains(runtime.events, "scene:stop"));
+            CHECK(!protocol.GetStatus().active && !protocol.GetStatus().redirecting);
+            CHECK(runtime.stowedHelmetVisible);
+            CHECK(protocol.GetStatus().pending && protocol.GetStatus().pending->target == TargetState::Sealed);
+            CHECK(!protocol.GetStatus().pending->fromHelmetHold);
+        }
+
+        // 5. Perspective switch async failures:
+        //    a) 1P -> 3P failure aborts the 1P scene cleanly (same as synchronous CameraChanged fallback).
+        {
+            auto [runtime, protocol] = Rig{ TargetState::Unsealed };
+            runtime.allowPerspectiveSwitch = true;
+            runtime.nodeTransitionState = NodeTransitionState::Pending;
+            protocol.Submit(RequestFor(TargetState::Sealed, RequestKind::Manual));
+            protocol.Tick(Ctx(1.0));
+            CHECK(protocol.GetStatus().sceneHandle != 0);
+
+            protocol.Interrupt(InterruptReason::CameraChanged);
+            CHECK(protocol.GetStatus().active && protocol.GetStatus().redirecting);
+
+            runtime.nodeTransitionState = NodeTransitionState::Failed;
+            runtime.events.clear();
+            protocol.Tick(Ctx(1.1));
+            CHECK(Contains(runtime.events, "scene:stop"));
+            CHECK(!protocol.GetStatus().active && !protocol.GetStatus().redirecting);
+            CHECK(protocol.GetStatus().stable == TargetState::Unsealed);
+            CHECK(!runtime.visualSealed && runtime.stowedHelmetVisible);
+        }
+        //    b) 3P -> 1P failure keeps the 3P scene running and declines repeat 3P->1P attempts on it.
+        {
+            auto [runtime, protocol] = Rig{ TargetState::Unsealed };
+            runtime.allowPerspectiveSwitch = true;
+            runtime.nodeTransitionState = NodeTransitionState::Pending;
+            protocol.Submit(RequestFor(TargetState::Sealed, RequestKind::Manual));
+            protocol.Tick(Ctx(1.0));
+            const auto handle = protocol.GetStatus().sceneHandle;
+
+            CHECK(protocol.TrySwitchPerspective(true));
+            CHECK(protocol.GetStatus().redirecting);
+
+            runtime.nodeTransitionState = NodeTransitionState::Failed;
+            runtime.events.clear();
+            protocol.Tick(Ctx(1.1));
+            CHECK(!Contains(runtime.events, "scene:stop"));
+            CHECK(protocol.GetStatus().active && protocol.GetStatus().sceneHandle == handle);
+            CHECK(!protocol.GetStatus().redirecting);
+            CHECK(!protocol.TrySwitchPerspective(true)); // Does not retry-spam on the same scene.
+            protocol.OnCue(handle, "suitprotocol.transition.commit");
+            protocol.OnSceneEnd(handle, true);
+            CHECK(protocol.GetStatus().stable == TargetState::Sealed);
+        }
+    }
+
+    TEST(TestSceneEndCancellationUsesCauseNotResult)
+    {
+        CHECK(IsSceneEndCompleted(0));
+        CHECK(!IsSceneEndCompleted(1));  // cancelled
+        CHECK(!IsSceneEndCompleted(2));  // interrupted
+        CHECK(!IsSceneEndCompleted(-1)); // unset / invalid
+
+        // A manual equip cancelled (cause=1) or interrupted (cause=2) before commit must
+        // roll back to Unsealed rather than snapping the helmet onto the head.
+        for (const std::int32_t cause : { 1, 2 }) {
+            auto [runtime, protocol] = Rig{ TargetState::Unsealed };
+            protocol.Submit(RequestFor(TargetState::Sealed, RequestKind::Manual));
+            protocol.Tick(Ctx(1.0));
+            const auto handle = protocol.GetStatus().sceneHandle;
+            CHECK(handle != 0 && !protocol.GetStatus().committed);
+
+            protocol.OnSceneEnd(handle, IsSceneEndCompleted(cause));
+            CHECK(!protocol.GetStatus().active);
+            CHECK(protocol.GetStatus().stable == TargetState::Unsealed);
+            CHECK(!runtime.visualSealed && runtime.stowedHelmetVisible);
         }
     }
 }
