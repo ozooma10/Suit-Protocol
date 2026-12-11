@@ -64,8 +64,8 @@ try {
             $result.lift = Invoke-Input 'capture' @('--path',(Join-Path $script:Run.path ($name+'-lift.png')),'--frames','3','--interval-ms','300','--timeout-ms','12000')
             if (-not $result.lift.completed) { throw 'Removal capture incomplete.' }
             $result.unsealed = Endpoint 'UNSEALED'
-            if ($Automatic -and $result.unsealed -notmatch 'vanillaHidePreferenceAV=1\.000 ') {
-                throw 'Automatic stimulus did not settle at preference 1; do not accept its rendered result.'
+            if ($Automatic -and $result.unsealed -notmatch 'breathable=true') {
+                throw 'Automatic stimulus did not settle in confirmed breathable state; do not accept its rendered result.'
             }
             Command ('player.setangle z ' + $StowAngle)
             Start-Sleep -Milliseconds ([int](200 + 1000 * $CaptureSettleSeconds))

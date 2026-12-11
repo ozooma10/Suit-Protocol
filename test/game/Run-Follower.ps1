@@ -53,7 +53,7 @@ try {
     $null = State 'no live session; saved binding 00000000'
     $line = (Get-LogMark $log)
     Command ('load ' + $save)
-    $null = Wait-Observed 'automatic ownership restored' { Since $line } { param($s) $s -match 'restored automatic follower session' } 30
+    $null = Wait-Observed 'automatic ownership restored' { Since $line } { param($s) $s -match '\[Companion 00005986\] bound automatic follower session' } 30
     $null = State 'phase=0 desired=0 scene=0 hold=0 .*automatic=true'
     Command '00005986.moveto player 1.5 2 0'
     Start-Sleep -Seconds 2
@@ -96,7 +96,7 @@ try {
     $line = Get-LogMark $log
     Command ('load ' + $save)
     $null = Wait-Observed 'both party sessions restored' { Since $line } {
-        param($s) $s -match '\[Companion 00005986\] restored automatic' -and $s -match '\[Companion 000059A9\] restored automatic'
+        param($s) $s -match '\[Companion 00005986\] bound automatic' -and $s -match '\[Companion 000059A9\] bound automatic'
     } 30
     $null = Wait-Observed 'both party members settled' { Dump } { param($s) $s -match $sarah -and $s -match $andreja } 25
     Fixture 'RemovePartyFollower'

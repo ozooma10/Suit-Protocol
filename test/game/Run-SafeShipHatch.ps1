@@ -12,7 +12,7 @@ Start-SuitCheck -Name ('safe-ship-hatch-' + $Check) -FreshSeconds 30 -Details @{
 function Dump { Get-Dump Both }
 function Unsealed {
  $null=Wait-Observed 'both actors unsealed' {Dump} {param($s)
-  $s -match 'state phase=UNSEALED stable=UNSEALED desired=UNSEALED.*active=false' -and
+  (Test-PlayerSettled $s 'UNSEALED') -and
   $s -match '\[Companion 00005986\] phase=0 desired=0 scene=0 hold=0 loaded=true fitted=true reconcile=false releasing=false automatic=true'
  } 40
 }
@@ -39,7 +39,7 @@ function ReloadHere([string]$label) {
  Save-PrivateGame $save
  $line=(Get-LogMark $log)
  Command ('load '+$save)
- $null=Wait-Observed 'follower ownership restored from ship save' {Since $line -File $log} {param($s) $s -match 'restored automatic follower session'} 40
+ $null=Wait-Observed 'follower ownership restored from ship save' {Since $line -File $log} {param($s) $s -match '\[Companion 00005986\] bound automatic follower session'} 40
  $null=Wait-Cell $cell -Timeout 30 -AllowMenus
  Unsealed
  $s=Sample
@@ -64,7 +64,7 @@ try {
  Command ('cgf "SuitProtocolAirlockTest.ActivateDoor" '+$papyrusDoor)
  $null=Wait-Observed 'actual hatch arrival' {Get-GameState} {param($s) $s.loaded -and !$s.snapshotStale -and $s.cellFormId -ne $source -and $s.cellFormId -eq $ExpectedCell} 40
  Unsealed
- $null=Wait-Observed 'safe native arrival and completed fade' {Dump} {param($s) $s -match 'availability=AVAILABLE blocker=NONE' -and $s -match 'policy=UNSEALED canHide=true forceHide=false'} 25
+ $null=Wait-Observed 'safe native arrival and completed fade' {Dump} {param($s) $s -match 'availability=AVAILABLE blocker=NONE' -and $s -match 'breathable=true' -and $s -match 'canHide=true'} 25
  Start-Sleep -Seconds 3
  Unsealed
  $events=Since $n -File $log

@@ -58,10 +58,12 @@ try {
             foreach ($cycle in 1..2) {
                 Command 'cgf "SuitProtocolNative.RequestState" false 1 true'
                 $shown = Endpoint 'UNSEALED'
-                if ($shown -notmatch 'vanillaHidePreferenceAV=0\.000 ') { throw 'Manual request changed the vanilla preference.' }
                 Command ('player.setangle z ' + $StowAngle)
                 Start-Sleep -Milliseconds 800
                 $shownGraph = Dump 'Helmet' 'computed proxy from root:'
+                if ($shownGraph -notmatch '\[Presentation 00000014\] visual=UNSEALED .*override=UNSEALED .*vanillaSealed=true') {
+                    throw 'Manual request altered vanilla visibility or failed to apply hook override.'
+                }
                 CheckScale $shownGraph $true
                 $capture = Save-Capture ($name + '-hip-' + $cycle)
                 Command 'cgf "SuitProtocolNative.RequestState" true 1 true'

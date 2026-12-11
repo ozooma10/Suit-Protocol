@@ -37,7 +37,7 @@ try {
         $cycle = Get-LogMark
         Command 'player.setav 000B120B 1'
         $unsealed = Wait-PlayerSettled UNSEALED -NoPending
-        if ($unsealed -notmatch 'NO_FITTED_PROFILE.*fitted=false' -or $unsealed -notmatch 'vanillaHidePreferenceAV=1\.000 ') {
+        if ($unsealed -notmatch 'carriable=false fitted=false' -or $unsealed -notmatch 'breathable=true') {
             throw 'Unsupported helmet did not use the expected automatic fallback.'
         }
         $null = Save-Capture ($attempt+'-'+$case.formId+'-hidden')

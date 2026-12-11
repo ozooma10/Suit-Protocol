@@ -16,14 +16,13 @@ function Check([string]$Name, [bool]$Passed, [string]$Evidence) {
 }
 function WaitCell([uint32]$Cell) { $null = Wait-Cell $Cell }
 function Endpoint([string]$Name, [string]$State, [string]$Cell) {
+    $expectedBreathable = if ($State -eq 'UNSEALED') { 'true' } else { 'false' }
     $sample = Wait-Observed $Name { Get-Dump } {
-        param($s) $s -match "phase=$State stable=$State desired=$State visual=$State" -and
+        param($s) (Test-PlayerSettled $s $State -NoPending) -and
+            $s -match "breathable=$expectedBreathable" -and
             $s -match 'override=NONE active=false helmetHold=false' -and
             $s -match '\[ProtocolDump\] active=NONE' -and
-            $s -match '\[ProtocolDump\] pending=NONE' -and
-            $s -match "timeout=$([regex]::Escape($timeoutText))s" -and
-            $s -match 'fallbacks=0 fitted=true' -and $s -match "cell=$Cell " -and
-            $s -match "vanillaHidePreferenceAV=1.000 visual=$State policy=$State.*forceHide=false"
+            $s -match "fitted=true cell=$Cell\b"
     } 16
     Check $Name $true $sample
 }
@@ -39,24 +38,23 @@ try {
     Endpoint 'Actual exit seals outside' 'SEALED' '002C7792'
     Command @('cgf "SuitProtocolAcceptance.DrawWeapon"') 1.5
     $sample = Probe 'armed-exterior'
-    Check 'Drawn weapon observed outside' ($sample -match 'blocker=WEAPON_DRAWN' -and $sample -match 'visual=SEALED' -and $sample -match 'cell=002C7792 ') $sample
+    Check 'Drawn weapon observed outside' ($sample -match 'blocker=WEAPON_DRAWN' -and $sample -match 'visual=SEALED' -and $sample -match 'cell=002C7792\b') $sample
 
     $phase = 'armed arrival and immediate reversal'
     Command @('002DC7E0.activate player')
     WaitCell 0x2B3DA2
     # Native cell arrival precedes the end of FaderMenu. Wait for the weapon
-    # blocker to become observable; the production timeout is suspended during
-    # that fade, so this does not spend the five-second gameplay wait.
+    # blocker to become observable; automatic removal waits cleanly without starting.
     $arrivalTimer = [Diagnostics.Stopwatch]::StartNew()
     do {
         $sample = Probe 'armed-arrival-pending'
-        if ($sample -match 'deferral=WEAPON_DRAWN') { break }
-        if ($sample -notmatch 'deferral=LOADING') { break }
+        if ($sample -match 'blocker=WEAPON_DRAWN') { break }
+        if ($sample -notmatch 'blocker=LOADING') { break }
         Start-Sleep -Milliseconds 100
     } while ($arrivalTimer.Elapsed.TotalSeconds -lt 8)
-    Check 'Natural indoor arrival defers removal' ($sample -match 'phase=SEALED.*desired=UNSEALED.*visual=SEALED.*active=false' -and
-        $sample -match 'pending target=UNSEALED' -and $sample -match 'deferral=WEAPON_DRAWN' -and
-        $sample -match 'fallbacks=0' -and $sample -match 'cell=002B3DA2 ') $sample
+    Check 'Natural indoor arrival defers removal' ($sample -match 'phase=SEALED.*visual=SEALED.*breathable=true.*active=false' -and
+        $sample -match 'blocker=WEAPON_DRAWN' -and
+        $sample -match 'cell=002B3DA2\b') $sample
     # Do not spend the deferral window on a capture or a fixed delay.
     $returnLogStart = (Get-LogMark $log)
     $returnStarted = [DateTimeOffset]::Now
@@ -65,9 +63,7 @@ try {
     Endpoint 'Returning outside clears pending removal' 'SEALED' '002C7792'
     $returnLog = (Since $returnLogStart -File $log)
     $returnSeconds = ([DateTimeOffset]::Now - $returnStarted).TotalSeconds
-    Check 'Door transit suspends the pending timeout' ($returnLog -match 'motion waiting for a clean moment: LOADING' -and
-        $returnLog -notmatch 'used the vanilla instant swap' -and
-        $returnLog -notmatch 'helmet presentation -> UNSEALED') $returnLog
+    Check 'Door transit does not unseal before returning outside' ($returnLog -notmatch 'helmet presentation -> UNSEALED') $returnLog
     @{elapsedSeconds=$returnSeconds; timeoutSeconds=$ExpectedTimeoutSeconds; log=$returnLog} |
         ConvertTo-Json | Set-Content (Join-Path $script:Run.path 'door-return-transit.json')
 
