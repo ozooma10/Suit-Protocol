@@ -528,8 +528,7 @@ namespace SuitProtocol
             kMenuSpaceshipEditor = 1U << 13,
             kMenuLoadingMask = kMenuLoading | kMenuMain,
             kMenuBlockingMask = kMenuConsole | kMenuOSFSettings | kMenuInventory | kMenuData |
-                kMenuContainer | kMenuChargen | kMenuWorkshop | kMenuSpaceshipEditor,
-            kMenuPhotoOrPauseMask = kMenuPhotoMode | kMenuPause
+                kMenuContainer | kMenuChargen | kMenuWorkshop | kMenuSpaceshipEditor
         };
 
         struct MenuEntry
@@ -658,20 +657,24 @@ namespace SuitProtocol
         if (!main || main->quitGame || main->resetGame) {
             return { .loading = true };
         }
+        auto* ui = RE::UI::GetSingleton();
+        const auto* camera = RE::PlayerCamera::GetSingleton();
+        const bool photoCamera = camera && camera->QCameraEquals(RE::CameraState::kPhotoMode);
         const auto& tracker = MenuStateTracker::Get();
         if (tracker.Installed()) {
             const std::uint32_t open = tracker.Mask();
-            if ((open & kMenuLoadingMask) != 0U) return { .loading = true };
-            if ((open & kMenuFader) != 0U) return { .fading = true };
-            const auto* camera = RE::PlayerCamera::GetSingleton();
-            const bool photoCamera = camera && camera->QCameraEquals(RE::CameraState::kPhotoMode);
-            const bool blockingMenu = (open & kMenuBlockingMask) != 0U;
-            const bool photoOrPause = !blockingMenu && (photoCamera || (open & kMenuPhotoOrPauseMask) != 0U);
-            return {
-                .menuPaused = !photoOrPause && (main->isGameMenuPaused || blockingMenu),
-                .photoModeOpen = photoOrPause,
-                .dialogueOpen = (open & kMenuDialogue) != 0U
-            };
+            return ClassifyFrameUI({
+                .loading = (open & kMenuLoadingMask) != 0U,
+                .fading = (open & kMenuFader) != 0U,
+                .blockingMenu = (open & kMenuBlockingMask) != 0U,
+                .photoModeMenu = (open & kMenuPhotoMode) != 0U,
+                .pauseMenu = (open & kMenuPause) != 0U,
+                .photoCamera = photoCamera,
+                .dialogueMenu = (open & kMenuDialogue) != 0U,
+                .hasUIPauseCount = ui != nullptr,
+                .uiPauseRequestCount = ui ? ui->pauseRequestCount : 0U,
+                .mainGameMenuPaused = main->isGameMenuPaused
+            });
         }
 
         static const RE::BSFixedString loadingMenu{ "LoadingMenu" }, faderMenu{ "FaderMenu" },
@@ -680,23 +683,20 @@ namespace SuitProtocol
             osfSettingsMenu{ "OSFSettingsMenu" }, inventoryMenu{ "InventoryMenu" },
             dataMenu{ "DataMenu" }, containerMenu{ "ContainerMenu" }, chargenMenu{ "ChargenMenu" },
             workshopMenu{ "WorkshopMenu" }, spaceshipEditorMenu{ "SpaceshipEditorMenu" };
-        auto* ui = RE::UI::GetSingleton();
-        if (ui && (ui->IsMenuOpen(loadingMenu) || ui->IsMenuOpen(mainMenu))) {
-            return { .loading = true };
-        }
-        if (ui && ui->IsMenuOpen(faderMenu)) return { .fading = true };
-        const auto* camera = RE::PlayerCamera::GetSingleton();
-        const bool photoCamera = camera && camera->QCameraEquals(RE::CameraState::kPhotoMode);
-        const bool blockingMenu = ui && (ui->IsMenuOpen(console) || ui->IsMenuOpen(osfSettingsMenu) ||
-            ui->IsMenuOpen(inventoryMenu) || ui->IsMenuOpen(dataMenu) || ui->IsMenuOpen(containerMenu) ||
-            ui->IsMenuOpen(chargenMenu) || ui->IsMenuOpen(workshopMenu) || ui->IsMenuOpen(spaceshipEditorMenu));
-        const bool photoOrPause = !blockingMenu && (photoCamera ||
-            (ui && (ui->IsMenuOpen(photoModeMenu) || ui->IsMenuOpen(pauseMenu))));
-        return {
-            .menuPaused = !photoOrPause && (main->isGameMenuPaused || blockingMenu),
-            .photoModeOpen = photoOrPause,
-            .dialogueOpen = ui && ui->IsMenuOpen(dialogueMenu)
-        };
+        return ClassifyFrameUI({
+            .loading = ui && (ui->IsMenuOpen(loadingMenu) || ui->IsMenuOpen(mainMenu)),
+            .fading = ui && ui->IsMenuOpen(faderMenu),
+            .blockingMenu = ui && (ui->IsMenuOpen(console) || ui->IsMenuOpen(osfSettingsMenu) ||
+                ui->IsMenuOpen(inventoryMenu) || ui->IsMenuOpen(dataMenu) || ui->IsMenuOpen(containerMenu) ||
+                ui->IsMenuOpen(chargenMenu) || ui->IsMenuOpen(workshopMenu) || ui->IsMenuOpen(spaceshipEditorMenu)),
+            .photoModeMenu = ui && ui->IsMenuOpen(photoModeMenu),
+            .pauseMenu = ui && ui->IsMenuOpen(pauseMenu),
+            .photoCamera = photoCamera,
+            .dialogueMenu = ui && ui->IsMenuOpen(dialogueMenu),
+            .hasUIPauseCount = ui != nullptr,
+            .uiPauseRequestCount = ui ? ui->pauseRequestCount : 0U,
+            .mainGameMenuPaused = main->isGameMenuPaused
+        });
     }
 
     StarfieldRuntime::StarfieldRuntime(const LiveSettings& settings, HelmetVariation& variation, RE::Actor* actor) :

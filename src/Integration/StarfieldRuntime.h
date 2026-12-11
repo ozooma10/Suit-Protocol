@@ -3,6 +3,7 @@
 #include "Core/BeltTether.h"
 #include "Core/CompanionSuitPolicy.h"
 #include "Core/FirstPersonJuice.h"
+#include "Core/FrameUI.h"
 #include "Core/HeadlampPolicy.h"
 #include "Core/HelmetAudio.h"
 #include "Core/LiveSettings.h"
@@ -32,17 +33,6 @@ namespace SuitProtocol
     namespace Telemetry { struct RuntimeSnapshot; }
     // Quit and reset tear the world down under us; no engine write may start then.
     bool EngineMutationBlocked() noexcept;
-
-    // UI and pause menus sampled once per engine tick and shared across the
-    // player and all active companions.
-    struct FrameUIState
-    {
-        bool loading{};
-        bool fading{};
-        bool menuPaused{};
-        bool photoModeOpen{};
-        bool dialogueOpen{};
-    };
 
     FrameUIState SampleFrameUI() noexcept;
     void InstallMenuStateSink() noexcept;

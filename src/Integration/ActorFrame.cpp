@@ -1,4 +1,5 @@
 #include "Integration/ActorFrame.h"
+#include "Core/DiagnosticNames.h"
 
 namespace SuitProtocol
 {
@@ -38,8 +39,15 @@ namespace SuitProtocol
             // in-progress load-door seal onto the head instead of snapping back to hip.
             const bool forceSeal = finishSealOnFade && *blocker == InterruptReason::Loading &&
                 m_ui.fading && !m_ui.loading && status.active && IsSealed(status.active->target);
+            const auto beforeScene = status.sceneHandle;
+            const auto beforeHold = status.helmetHoldSceneHandle;
             m_protocol.Interrupt(*blocker, forceSeal);
             status = m_protocol.GetStatus();
+            if ((beforeScene && status.sceneHandle != beforeScene) ||
+                (beforeHold && status.helmetHoldSceneHandle != beforeHold)) {
+                REX::DEBUG("[Protocol {:08X}] interrupted scene={:#010x} hold={:#010x} reason={} forceSeal={}",
+                    m_runtime.ActorFormID(), beforeScene, beforeHold, EnumName(*blocker, kInterruptReasonNames), forceSeal);
+            }
             if (*blocker == InterruptReason::CameraChanged && status.active && status.redirecting) {
                 blocker.reset();
             }

@@ -39,6 +39,7 @@
 #include "Core/SettingsBridge.h"
 #include "Core/PoseTelemetryMath.h"
 #include "Core/FirstPersonJuice.h"
+#include "Core/FrameUI.h"
 #include "Core/RedirectMotion.h"
 #include "FirstPersonPoseFixture.h"
 #include "Util/FrameProfiler.h"
@@ -8355,6 +8356,151 @@ namespace
             CHECK(s.NeedsProbe(kMenuB, 1U, t + 61.0, false));
             s.RecordProbe(kMenuB, 1U, true, t + 61.0);
             CHECK(!s.InvokeExhausted() && s.ShouldInvoke(true, true, t + 61.0, false));
+        }
+    }
+
+    TEST(TestFrameUIClassifiesPauseAndPhotoModeHandoffWithoutStalePauseCancel)
+    {
+        // PauseMenu -> PhotoModeMenu handoff: PauseMenu closes synchronously in
+        // UI::UpdateMenus (clearing pauseMenu and uiPauseRequestCount -> 0) while
+        // PhotoModeMenu loads its SWF asynchronously and Main::isGameMenuPaused
+        // remains stale-true for one frame.
+        {
+            const auto pauseOpen = ClassifyFrameUI({
+                .pauseMenu = true,
+                .hasUIPauseCount = true,
+                .uiPauseRequestCount = 1U,
+                .mainGameMenuPaused = true
+            });
+            CHECK(!pauseOpen.menuPaused && pauseOpen.photoModeOpen);
+
+            const auto handoffGap = ClassifyFrameUI({
+                .hasUIPauseCount = true,
+                .uiPauseRequestCount = 0U,
+                .mainGameMenuPaused = true
+            });
+            CHECK(!handoffGap.menuPaused && !handoffGap.photoModeOpen);
+
+            const auto photoAdmitted = ClassifyFrameUI({
+                .photoModeMenu = true,
+                .photoCamera = true,
+                .hasUIPauseCount = true,
+                .uiPauseRequestCount = 0U,
+                .mainGameMenuPaused = false
+            });
+            CHECK(!photoAdmitted.menuPaused && photoAdmitted.photoModeOpen);
+
+            const auto photoPaused = ClassifyFrameUI({
+                .photoModeMenu = true,
+                .photoCamera = true,
+                .hasUIPauseCount = true,
+                .uiPauseRequestCount = 1U,
+                .mainGameMenuPaused = true
+            });
+            CHECK(!photoPaused.menuPaused && photoPaused.photoModeOpen);
+
+            const auto photoClosing = ClassifyFrameUI({
+                .hasUIPauseCount = true,
+                .uiPauseRequestCount = 0U,
+                .mainGameMenuPaused = true
+            });
+            CHECK(!photoClosing.menuPaused && !photoClosing.photoModeOpen);
+        }
+
+        // Other pausing menus and tracked blocking menus still report menuPaused.
+        {
+            const auto otherPausingMenu = ClassifyFrameUI({
+                .hasUIPauseCount = true,
+                .uiPauseRequestCount = 1U,
+                .mainGameMenuPaused = true
+            });
+            CHECK(otherPausingMenu.menuPaused && !otherPausingMenu.photoModeOpen);
+
+            const auto blockingOverPause = ClassifyFrameUI({
+                .blockingMenu = true,
+                .pauseMenu = true,
+                .hasUIPauseCount = true,
+                .uiPauseRequestCount = 1U,
+                .mainGameMenuPaused = true
+            });
+            CHECK(blockingOverPause.menuPaused && !blockingOverPause.photoModeOpen);
+
+            const auto nonPausingBlocking = ClassifyFrameUI({
+                .blockingMenu = true,
+                .hasUIPauseCount = true,
+                .uiPauseRequestCount = 0U,
+                .mainGameMenuPaused = false
+            });
+            CHECK(nonPausingBlocking.menuPaused && !nonPausingBlocking.photoModeOpen);
+
+            // Fallback when UI singleton is unavailable uses Main::isGameMenuPaused.
+            const auto fallbackPaused = ClassifyFrameUI({
+                .hasUIPauseCount = false,
+                .mainGameMenuPaused = true
+            });
+            CHECK(fallbackPaused.menuPaused && !fallbackPaused.photoModeOpen);
+        }
+
+        // End-to-end waist hold across PauseMenu -> PhotoModeMenu -> gameplay.
+        {
+            auto [runtime, protocol] = Rig{ TargetState::Unsealed };
+            CHECK(protocol.ToggleHelmetHold());
+            const auto handle = protocol.GetStatus().helmetHoldSceneHandle;
+            protocol.OnCue(handle, "suitprotocol.stow.suspend");
+            protocol.OnCue(handle, "suitprotocol.hold.enter");
+            CHECK(protocol.GetStatus().holdingHelmet && !runtime.stowedHelmetVisible);
+
+            const auto stepFrame = [&](const FrameUISample& sample) {
+                const auto ui = ClassifyFrameUI(sample);
+                std::optional<InterruptReason> blocker;
+                if (ui.loading || ui.fading) blocker = InterruptReason::Loading;
+                else if (ui.menuPaused) blocker = InterruptReason::Menu;
+                else if (ui.photoModeOpen) blocker = InterruptReason::PhotoMode;
+                else if (ui.dialogueOpen) blocker = InterruptReason::Dialogue;
+                if (blocker && (protocol.GetStatus().active || protocol.GetStatus().helmetHoldSceneHandle)) {
+                    protocol.Interrupt(*blocker);
+                }
+                protocol.Tick(Context{
+                    .loading = ui.loading,
+                    .playerStable = !blocker,
+                    .animationAvailable = true,
+                    .dialogue = blocker == InterruptReason::Dialogue,
+                    .photoMode = blocker == InterruptReason::PhotoMode
+                });
+            };
+
+            // 1. Open PauseMenu: hold freezes at speed 0.
+            stepFrame({ .pauseMenu = true, .hasUIPauseCount = true, .uiPauseRequestCount = 1U, .mainGameMenuPaused = true });
+            CHECK(protocol.GetStatus().helmetHoldSceneHandle == handle);
+            CHECK(protocol.GetStatus().photoModeHeld);
+            CHECK(runtime.sceneSpeed == 0.0F);
+            CHECK(!runtime.stowedHelmetVisible);
+
+            // 2. Click Photo Mode: PauseMenu closes while PhotoModeMenu loads asynchronously
+            // and Main::isGameMenuPaused stays stale-true for one frame. Hold must NOT cancel.
+            stepFrame({ .hasUIPauseCount = true, .uiPauseRequestCount = 0U, .mainGameMenuPaused = true });
+            CHECK(protocol.GetStatus().helmetHoldSceneHandle == handle);
+            CHECK(protocol.GetStatus().holdingHelmet);
+            CHECK(!runtime.stowedHelmetVisible);
+            CHECK(runtime.sceneSpeed == 1.0F);
+
+            // 3. PhotoModeMenu opens and enters kPhotoMode camera, then engages kPausesGame.
+            stepFrame({ .photoModeMenu = true, .photoCamera = true, .hasUIPauseCount = true, .uiPauseRequestCount = 0U, .mainGameMenuPaused = false });
+            CHECK(protocol.GetStatus().helmetHoldSceneHandle == handle);
+            CHECK(protocol.GetStatus().photoModeHeld);
+            CHECK(runtime.sceneSpeed == 0.0F);
+            stepFrame({ .photoModeMenu = true, .photoCamera = true, .hasUIPauseCount = true, .uiPauseRequestCount = 1U, .mainGameMenuPaused = true });
+            CHECK(protocol.GetStatus().helmetHoldSceneHandle == handle);
+            CHECK(protocol.GetStatus().photoModeHeld);
+            CHECK(runtime.sceneSpeed == 0.0F);
+
+            // 4. Exit Photo Mode: stale mainGameMenuPaused must NOT cancel the hold.
+            stepFrame({ .hasUIPauseCount = true, .uiPauseRequestCount = 0U, .mainGameMenuPaused = true });
+            CHECK(protocol.GetStatus().helmetHoldSceneHandle == handle);
+            CHECK(protocol.GetStatus().holdingHelmet);
+            CHECK(!protocol.GetStatus().photoModeHeld);
+            CHECK(!runtime.stowedHelmetVisible);
+            CHECK(runtime.sceneSpeed == 1.0F);
         }
     }
 }
