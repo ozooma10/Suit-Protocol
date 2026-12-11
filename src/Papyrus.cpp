@@ -5,9 +5,6 @@
 
 #include "REL/FHookStore.h"
 #include "REL/THook.h"
-#include "REX/FModule.h"
-
-#include <cstring>
 
 namespace SuitProtocol::Papyrus
 {
@@ -16,11 +13,8 @@ namespace SuitProtocol::Papyrus
         using VM = RE::BSScript::IVirtualMachine;
         using Action = RuntimeService::Action;
         constexpr std::string_view kScript = "SuitProtocolNative";
-        // Verified 1.16.244: GameVM::Ctor (116472)+0x802 is the sole call to BindEverythingToScript (117899).
-        // Gate surrounding instructions rather than CALL5::TARGET so multiple plugins chain cleanly.
+        // GameVM::Ctor (116472)+0x802 calls BindEverythingToScript (117899).
         constexpr std::ptrdiff_t kBindCallOffset = 0x802;
-        constexpr std::array<std::uint8_t, 3> kBindBefore{ 0x49, 0x8B, 0xCD };  // mov rcx, r13
-        constexpr std::array<std::uint8_t, 3> kBindAfter{ 0x48, 0x83, 0x3D };   // cmp qword ptr [rip+...], 0
 
         using BindHook = REL::THook<void(VM**)>;
         std::optional<BindHook>& BindHookSlot()
@@ -170,22 +164,6 @@ namespace SuitProtocol::Papyrus
     {
         auto& hook = BindHookSlot();
         if (hook) return hook->GetEnabled();
-        const auto text = REX::FModule::GetExecutingModule().GetSection(".text");
-        const auto ctor = RE::ID::GameVM::Ctor.address();
-        const auto start = text.GetAddress();
-        const auto end = start + text.GetSize();
-        if (!ctor || ctor < start || ctor + kBindCallOffset + 8 > end) {
-            REX::ERROR("[Papyrus] GameVM::Ctor out of .text range; '{}' natives will not be bound", kScript);
-            return false;
-        }
-        const auto* site = reinterpret_cast<const std::uint8_t*>(ctor + kBindCallOffset);
-        if (std::memcmp(site - kBindBefore.size(), kBindBefore.data(), kBindBefore.size()) != 0 ||
-            *site != 0xE8 ||
-            std::memcmp(site + 5, kBindAfter.data(), kBindAfter.size()) != 0) {
-            REX::ERROR("[Papyrus] GameVM::Ctor+0x{:X} bind site mismatch; '{}' natives will not be bound",
-                kBindCallOffset, kScript);
-            return false;
-        }
         hook.emplace("[Papyrus] BindEverythingToScript", RE::ID::GameVM::Ctor, kBindCallOffset, &BindEverythingToScript);
         if (!hook->Init() || !hook->Enable()) {
             hook.reset();
