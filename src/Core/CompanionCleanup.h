@@ -4,7 +4,14 @@
 
 namespace SuitProtocol
 {
-    enum class CompanionReleaseReason { SelectionChanged, RosterUnavailable, Explicit, PresentationConflict };
+    enum class CompanionReleaseReason
+    {
+        SelectionChanged,
+        RosterUnavailable,
+        Explicit,
+        PresentationConflict,
+        SuitHidden
+    };
 
     // Cleanup may wait for the actor's 3D to return. Keep its enrollment policy
     // separate from the asynchronous follower reports arriving during that wait.
@@ -14,10 +21,11 @@ namespace SuitProtocol
         void Request(CompanionReleaseReason reason)
         {
             m_requested = true;
-            // An expired/missing query is not a new selection. Preserve any
-            // explicit or presentation-conflict suppression until an actual
-            // roster/settings change authorizes retrying the restored actor.
-            if (reason != CompanionReleaseReason::RosterUnavailable)
+            // An expired/missing query or a temporary native/mod suit-hide (e.g.
+            // entering a settlement or breathable area with an auto-hide mod) is
+            // not a permanent conflict. Preserve any explicit or external-write
+            // suppression until an actual roster/settings change authorizes retrying.
+            if (reason != CompanionReleaseReason::RosterUnavailable && reason != CompanionReleaseReason::SuitHidden)
                 m_suppressRebind = reason == CompanionReleaseReason::Explicit || reason == CompanionReleaseReason::PresentationConflict;
         }
         bool Requested() const { return m_requested; }

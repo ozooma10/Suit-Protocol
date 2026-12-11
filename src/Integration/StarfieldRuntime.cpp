@@ -1,6 +1,7 @@
 #include "Integration/StarfieldRuntime.h"
 #include "Integration/StarfieldRuntimeDetail.h"
 #include "Profiling/Profile.h"
+#include "Core/ConditionEval.h"
 #include "Core/EquippedArmorSelection.h"
 #include "Core/GripMotion.h"
 #include "Core/HapticPatterns.h"
@@ -20,12 +21,14 @@
 
 #include "RE/B/BSScriptUtil.h"
 #include "RE/S/Script.h"
+#include "RE/T/TESGlobal.h"
 #include "Util/Clock.h"
 #include "Util/FrameProfiler.h"
 #include "Util/SceneGraph.h"
 #include "Util/SceneGraphRead.h"
 
 #include <bit>
+#include <span>
 #include "Core/Types.h"
 
 namespace SuitProtocol
@@ -36,18 +39,22 @@ namespace SuitProtocol
         namespace Read = Util::GraphRead;
 
         constexpr RE::TESFormID kVanillaHideHelmetActorValueFormID = 0x000B120B;
+        constexpr RE::TESFormID kHideSuitSettlementActorValueFormID = 0x000B120C;
         constexpr RE::TESFormID kForceHideHelmetActorValueFormID = 0x000B120D;
         constexpr RE::TESFormID kHelmetHideConditionFormID = 0x000B1208;
         constexpr RE::TESFormID kBreathableAtmosphereConditionFormID = 0x0020E1D9;
-        // Companion suit presentation (NPC show-suit preference and settlement suppression).
+        // Spacesuit visibility preferences and native condition forms.
         constexpr RE::TESFormID kShowSuitActorValueFormID = 0x000A73F8;
         constexpr RE::TESFormID kForceHideSuitActorValueFormID = 0x000B120E;
         constexpr RE::TESFormID kSuitCosmeticConditionFormID = 0x000E55E4;
-        constexpr RE::TESFormID kHelmetWornSuitConditionFormID = 0x000BEA53;
         constexpr RE::TESFormID kShowSuitConditionFormID = 0x00194ABF;
         constexpr RE::TESFormID kArmorTypeSpacesuitHelmetFormID = 0x0023C7C1;
         constexpr RE::TESFormID kArmorTypeSpacesuitBodyFormID = 0x0023C7C0;
+        constexpr RE::TESFormID kInventoryCategoryApparelFormID = 0x001F0A14;
         constexpr RE::TESFormID kAirlockInsideActorsKeywordFormID = 0x00046614; // SQ_Airlock InsideActors alias keyword.
+
+        static_assert(offsetof(RE::BGSConditionForm, conditions) == 0x38);
+        static_assert(offsetof(RE::TESGlobal, value) == 0x48);
         constexpr std::uint32_t kHelmetSlotMask = 1U << (36U - 30U); // Biped slot 36.
         constexpr float kFirstPersonScaleGuard = 0.0001F;
         constexpr float kFirstPersonBlendInSeconds = 0.15F;
@@ -120,11 +127,124 @@ namespace SuitProtocol
             return item ? item->next : nullptr;
         }
 
-        bool EvaluateFor(RE::TESConditionItem& item, RE::TESObjectREFR* actor)
+        struct ActorValueOverride
         {
+            const RE::ActorValueInfo* info{};
+            float value{};
+        };
+
+        // Verified 1.16.244 TESConditionItem layout (TESCondition::IsTrue RVA 0xE466F0,
+        // TESConditionItem::IsTrue RVA 0xE46D70):
+        // +0x08 next, +0x10 comparisonValue/TESGlobal*, +0x20 functionID, +0x28 param1,
+        // +0x38 flags (bit 0 = OR, bit 1 = swapTarget, bit 2 = useGlobal, bits 5..7 = op),
+        // +0x39 runOn (0 = Subject).
+        struct ConditionItemLayout
+        {
+            void* unk00;
+            RE::TESConditionItem* next;
+            union
+            {
+                float value;
+                const RE::TESGlobal* global;
+            } comparison;
+            std::uint64_t unk18;
+            std::uint16_t functionID;
+            std::uint16_t pad22;
+            std::uint32_t pad24;
+            const void* param1;
+            const void* param2;
+            std::uint8_t flags;
+            std::uint8_t runOn;
+        };
+        static_assert(offsetof(ConditionItemLayout, next) == 0x08);
+        static_assert(offsetof(ConditionItemLayout, comparison) == 0x10);
+        static_assert(offsetof(ConditionItemLayout, functionID) == 0x20);
+        static_assert(offsetof(ConditionItemLayout, param1) == 0x28);
+        static_assert(offsetof(ConditionItemLayout, flags) == 0x38);
+        static_assert(offsetof(ConditionItemLayout, runOn) == 0x39);
+
+        // Evaluates any vanilla or modded BGSConditionForm using Starfield's own
+        // TESCondition::IsTrue (1.16.244 RVA 0xE466F0, AddrLib 71422), or mirrors
+        // that exact AND/OR state machine when substituting virtual Subject
+        // GetValue(AV) overrides without mutating actor values.
+        bool EvaluateConditionFormImpl(const RE::BGSConditionForm* form, RE::TESObjectREFR* actor,
+            std::span<const ActorValueOverride> overrides, int depth)
+        {
+            if (!form || !actor) return false;
+            if (overrides.empty() || depth > 8) {
+                using IsTrue_t = bool (*)(const RE::TESCondition*, RE::ConditionCheckParams*);
+                static const REL::Relocation<IsTrue_t> isTrue{ REL::ID(71422) };
+                RE::ConditionCheckParams params{};
+                params.actionRef.reset(actor);
+                params.targetRef.reset(actor);
+                params.scopeQuest = form->quest;
+                return isTrue(&form->conditions, &params);
+            }
+
+            constexpr std::uint16_t kFnGetValue = 14;
+            constexpr std::uint16_t kFnGetBaseValue = 277;
+            constexpr std::uint16_t kFnIsTrueForConditionForm = 837;
+
             RE::ConditionCheckParams params{};
             params.actionRef.reset(actor);
-            return item.IsTrue(params);
+            params.targetRef.reset(actor);
+            params.scopeQuest = form->quest;
+
+            const auto layoutOf = [](const RE::TESConditionItem* item) {
+                return reinterpret_cast<const ConditionItemLayout*>(item);
+            };
+
+            return EvaluateConditionChain(
+                form->conditions.head,
+                [](RE::TESConditionItem* item) { return NextCondition(item); },
+                [&](const RE::TESConditionItem* item) { return (layoutOf(item)->flags & 0x01U) != 0U; },
+                [&](RE::TESConditionItem* item) -> bool {
+                    const auto* raw = layoutOf(item);
+                    const bool swapTarget = (raw->flags & 0x02U) != 0U;
+                    const bool useGlobal = (raw->flags & 0x04U) != 0U;
+                    const auto op = static_cast<std::uint8_t>((raw->flags >> 5) & 0x07U);
+
+                    const auto readRhs = [&](float& out) -> bool {
+                        if (useGlobal) {
+                            if (!raw->comparison.global) return false;
+                            out = raw->comparison.global->value;
+                            return true;
+                        }
+                        out = raw->comparison.value;
+                        return true;
+                    };
+
+                    // Only intercept Subject conditions (runOn == 0, !swapTarget).
+                    // Reference-targeted checks (e.g. PlayerRef) evaluate natively.
+                    if (raw->runOn == 0 && !swapTarget) {
+                        if (raw->functionID == kFnGetValue || raw->functionID == kFnGetBaseValue) {
+                            const auto* av = static_cast<const RE::ActorValueInfo*>(raw->param1);
+                            for (const auto& ov : overrides) {
+                                if (ov.info && ov.info == av) {
+                                    float rhs{};
+                                    if (readRhs(rhs)) return CompareConditionValue(op, ov.value, rhs);
+                                    break;
+                                }
+                            }
+                        } else if (raw->functionID == kFnIsTrueForConditionForm && raw->param1) {
+                            const auto* subForm = static_cast<const RE::BGSConditionForm*>(raw->param1);
+                            if (subForm->GetFormType() == RE::FormType::kCNDF) {
+                                float rhs{};
+                                if (readRhs(rhs)) {
+                                    const bool sub = EvaluateConditionFormImpl(subForm, actor, overrides, depth + 1);
+                                    return CompareConditionValue(op, sub ? 1.0F : 0.0F, rhs);
+                                }
+                            }
+                        }
+                    }
+                    return item->IsTrue(params);
+                });
+        }
+
+        bool EvaluateConditionForm(const RE::BGSConditionForm* form, RE::TESObjectREFR* actor,
+            std::span<const ActorValueOverride> overrides = {})
+        {
+            return EvaluateConditionFormImpl(form, actor, overrides, 0);
         }
 
         // Fault: the cache was being rebuilt. Miss: not cached or dirty, so the
@@ -214,40 +334,92 @@ namespace SuitProtocol
             return LookupForm<RE::BGSConditionForm>(kBreathableAtmosphereConditionFormID);
         }
 
-        bool ResolveHelmetHideConditions(RE::TESConditionItem*& breathable, RE::TESConditionItem*& hazard)
+        bool HasEquippedKeyword(RE::Actor& actor, RE::BGSKeyword* keyword)
         {
-            const auto* hideCondition = LookupForm<RE::BGSConditionForm>(kHelmetHideConditionFormID);
-            // Starfield.esm B1208: GetValue(B120B)==1 AND
-            // EvaluateConditionForm(B1205)==0 AND EvaluateConditionForm(11F365)==0.
-            breathable = hideCondition ? NextCondition(hideCondition->conditions.head) : nullptr;
-            hazard = NextCondition(breathable);
-            return breathable && hazard;
+            if (!keyword) return false;
+            bool found = false;
+            actor.ForEachEquippedItem([&](const RE::BGSInventoryItem& item) {
+                const auto* armor = item.object ? item.object->As<RE::TESObjectARMO>() : nullptr;
+                if (armor && armor->HasKeyword(keyword)) {
+                    found = true;
+                    return RE::BSContainer::ForEachResult::kStop;
+                }
+                return RE::BSContainer::ForEachResult::kContinue;
+            });
+            return found;
         }
 
-        bool ResolvePlayerSuitShownConditions(std::array<RE::TESConditionItem*, 7>& slots)
+        ActorPlace ReadActorPlace(RE::Actor* actor, const ActorPlace* previous = nullptr)
         {
-            // Starfield.esm 194ABF (ActorShouldShowSpacesuit): allowed race AND
-            // not force-hidden AND worn spacesuit body AND (no apparel worn OR
-            // gameplay need OR cosmetic preference OR show-spacesuit location).
-            const auto* showSuit = LookupForm<RE::BGSConditionForm>(kShowSuitConditionFormID);
-            auto* item = showSuit ? showSuit->conditions.head : nullptr;
-            for (auto& slot : slots) {
-                slot = item;
-                item = NextCondition(item);
+            auto* cell = actor ? actor->parentCell : nullptr;
+            if (!actor || !cell || !cell->IsAttached()) return {};
+            if (previous && previous->valid && previous->cell == cell->formID) return *previous;
+            const bool exterior = cell->IsExterior();
+            // Only SameExteriorWalk reads ship, so interior cells never need it.
+            auto* ship = exterior ? actor->GetSpaceship(false) : nullptr;
+            return {
+                .cell = cell->formID,
+                .worldspace = cell->cellWorldspace ? cell->cellWorldspace->formID : 0,
+                .ship = ship ? ship->formID : 0,
+                .exterior = exterior,
+                .valid = true
+            };
+        }
+
+        std::optional<float> ReadActorValueGuarded(RE::Actor& actor, RE::ActorValueInfo& value, std::uint32_t* faultCounter = nullptr)
+        {
+            auto* owner = static_cast<RE::ActorValueOwner*>(&actor);
+            float cached{};
+            switch (ReadCachedActorValue(actor, value, cached)) {
+            case CacheRead::Hit: return cached;
+            case CacheRead::Fault:
+                if (faultCounter && (*faultCounter)++ == 0) {
+                    REX::WARN("[Runtime] hide-helmet value cache was being rebuilt; kept the last presentation state");
+                }
+                return std::nullopt;
+            case CacheRead::Miss: break;
             }
-            return slots.back() != nullptr;
+            return owner->GetActorValue(value);
         }
 
-        bool ResolveCompanionSuitConditions(RE::TESConditionItem*& cosmeticAllowed, RE::TESConditionItem*& wornSuit)
+        std::optional<CompanionSuitDecision> EvaluateCompanionSuitDecision(RE::Actor& actor,
+            const CompanionSuitPolicyInput& input)
         {
-            const auto* cosmetic = LookupForm<RE::BGSConditionForm>(kSuitCosmeticConditionFormID);
-            const auto* helmet = LookupForm<RE::BGSConditionForm>(kHelmetWornSuitConditionFormID);
-            // Starfield.esm forms: show-suit preference AND no settlement
-            // suppression; the helmet also requires an equipped spacesuit.
-            // Reuse the native predicates, including their complete nested rules.
-            cosmeticAllowed = cosmetic ? NextCondition(cosmetic->conditions.head) : nullptr;
-            wornSuit = helmet ? NextCondition(NextCondition(NextCondition(helmet->conditions.head))) : nullptr;
-            return cosmeticAllowed && wornSuit;
+            const auto* hideHelmetAV = LookupForm<RE::ActorValueInfo>(kVanillaHideHelmetActorValueFormID);
+            const auto* showSuitAV = LookupForm<RE::ActorValueInfo>(kShowSuitActorValueFormID);
+            const auto* hideSuitSettlementAV = LookupForm<RE::ActorValueInfo>(kHideSuitSettlementActorValueFormID);
+            const auto* showSuitCondition = LookupForm<RE::BGSConditionForm>(kShowSuitConditionFormID);
+            const auto* suitCosmeticCondition = LookupForm<RE::BGSConditionForm>(kSuitCosmeticConditionFormID);
+            if (!hideHelmetAV || !showSuitAV || !hideSuitSettlementAV || !showSuitCondition || !suitCosmeticCondition) {
+                return std::nullopt;
+            }
+            const auto eval = PlanCompanionSuitEvaluation(input);
+            const ActorValueOverride nativeOverrides[] = {
+                { showSuitAV, input.companionBaselineShowSuit ? 1.0F : 0.0F },
+                { hideHelmetAV, input.companionBaselineHideHelmet ? 1.0F : 0.0F }
+            };
+            const bool suitShownNatively = EvaluateConditionForm(showSuitCondition, &actor, nativeOverrides);
+            bool suitShownWithPolicy = suitShownNatively;
+            if (eval.effectiveShowSuit != input.companionBaselineShowSuit ||
+                eval.effectiveHideSettlement != input.companionHideSettlement ||
+                eval.effectiveHideHelmet != input.companionBaselineHideHelmet) {
+                const ActorValueOverride policyOverrides[] = {
+                    { showSuitAV, eval.effectiveShowSuit ? 1.0F : 0.0F },
+                    { hideSuitSettlementAV, eval.effectiveHideSettlement ? 1.0F : 0.0F },
+                    { hideHelmetAV, eval.effectiveHideHelmet ? 1.0F : 0.0F }
+                };
+                suitShownWithPolicy = EvaluateConditionForm(showSuitCondition, &actor, policyOverrides);
+            }
+            bool cosmeticAllowedOnCompanion = false;
+            if (eval.allowCosmeticPromotion && (suitShownWithPolicy || suitShownNatively)) {
+                const ActorValueOverride cosmeticOverrides[] = {
+                    { showSuitAV, 1.0F },
+                    { hideSuitSettlementAV, eval.effectiveHideSettlement ? 1.0F : 0.0F },
+                    { hideHelmetAV, eval.effectiveHideHelmet ? 1.0F : 0.0F }
+                };
+                cosmeticAllowedOnCompanion = EvaluateConditionForm(suitCosmeticCondition, &actor, cosmeticOverrides);
+            }
+            return DecideCompanionSuit(input, eval, suitShownWithPolicy, suitShownNatively, cosmeticAllowedOnCompanion);
         }
 
         bool EnsureVanillaForms(bool companion)
@@ -255,14 +427,9 @@ namespace SuitProtocol
             if (!g_formsValidated.baseReady) {
                 const auto* hideHelmetAV = LookupForm<RE::ActorValueInfo>(kVanillaHideHelmetActorValueFormID);
                 const auto* forceHideHelmetAV = LookupForm<RE::ActorValueInfo>(kForceHideHelmetActorValueFormID);
-                RE::TESConditionItem* breathable{};
-                RE::TESConditionItem* hazard{};
-                if (!hideHelmetAV || !forceHideHelmetAV || !LookupForm<RE::BGSConditionForm>(kHelmetHideConditionFormID)) {
+                const auto* helmetHideCondition = LookupForm<RE::BGSConditionForm>(kHelmetHideConditionFormID);
+                if (!hideHelmetAV || !forceHideHelmetAV || !helmetHideCondition) {
                     REX::ERROR("[Runtime] vanilla helmet presentation forms missing");
-                    return false;
-                }
-                if (!ResolveHelmetHideConditions(breathable, hazard)) {
-                    REX::ERROR("[Runtime] vanilla helmet conditions missing; presentation disabled");
                     return false;
                 }
 
@@ -288,19 +455,24 @@ namespace SuitProtocol
                 g_formsValidated.baseReady = true;
             }
             if (!companion && !g_formsValidated.playerReady) {
-                std::array<RE::TESConditionItem*, 7> suitShownItems{};
-                if (!ResolvePlayerSuitShownConditions(suitShownItems)) {
-                    REX::ERROR("[Runtime] vanilla spacesuit visibility condition missing; presentation disabled");
+                const auto* showSuitAV = LookupForm<RE::ActorValueInfo>(kShowSuitActorValueFormID);
+                const auto* hideSuitSettlementAV = LookupForm<RE::ActorValueInfo>(kHideSuitSettlementActorValueFormID);
+                const auto* forceHideSuitAV = LookupForm<RE::ActorValueInfo>(kForceHideSuitActorValueFormID);
+                const auto* showSuitCondition = LookupForm<RE::BGSConditionForm>(kShowSuitConditionFormID);
+                const auto* suitCosmeticCondition = LookupForm<RE::BGSConditionForm>(kSuitCosmeticConditionFormID);
+                if (!showSuitAV || !hideSuitSettlementAV || !forceHideSuitAV || !showSuitCondition || !suitCosmeticCondition) {
+                    REX::ERROR("[Runtime] vanilla spacesuit visibility forms missing; presentation disabled");
                     return false;
                 }
                 g_formsValidated.playerReady = true;
             }
             if (companion && !g_formsValidated.companionReady) {
                 const auto* showSuitAV = LookupForm<RE::ActorValueInfo>(kShowSuitActorValueFormID);
+                const auto* hideSuitSettlementAV = LookupForm<RE::ActorValueInfo>(kHideSuitSettlementActorValueFormID);
                 const auto* forceHideSuitAV = LookupForm<RE::ActorValueInfo>(kForceHideSuitActorValueFormID);
-                RE::TESConditionItem* suitCosmeticAllowedItem{};
-                RE::TESConditionItem* wornSuitItem{};
-                if (!showSuitAV || !forceHideSuitAV || !ResolveCompanionSuitConditions(suitCosmeticAllowedItem, wornSuitItem)) {
+                const auto* showSuitCondition = LookupForm<RE::BGSConditionForm>(kShowSuitConditionFormID);
+                const auto* suitCosmeticCondition = LookupForm<RE::BGSConditionForm>(kSuitCosmeticConditionFormID);
+                if (!showSuitAV || !hideSuitSettlementAV || !forceHideSuitAV || !showSuitCondition || !suitCosmeticCondition) {
                     REX::ERROR("[Runtime] NPC suit visibility forms missing; companion disabled");
                     return false;
                 }
@@ -544,6 +716,9 @@ namespace SuitProtocol
         m_hairVisibility.Release(true);
         m_apparelRefreshPending = false;
         m_adoptPlayerForceHide = false;
+        m_lastPlayerSuit = {};
+        m_companionDecision = { .allowed = true, .holdShowSuit = true, .nativelyShown = false };
+        m_companionSuitAllowed = true;
         DiscardProxy();
         ForgetProxyFailures();
         InvalidateEquippedHelmet();
@@ -1548,20 +1723,7 @@ namespace SuitProtocol
 
     ActorPlace StarfieldRuntime::ReadPlace(const ActorPlace* previous) const
     {
-        auto* actor = GetActor();
-        auto* cell = actor ? actor->parentCell : nullptr;
-        if (!actor || !cell || !cell->IsAttached()) return {};
-        if (previous && previous->valid && previous->cell == cell->formID) return *previous;
-        const bool exterior = cell->IsExterior();
-        // Only SameExteriorWalk reads ship, so interior cells never need it.
-        auto* ship = exterior ? actor->GetSpaceship(false) : nullptr;
-        return {
-            .cell = cell->formID,
-            .worldspace = cell->cellWorldspace ? cell->cellWorldspace->formID : 0,
-            .ship = ship ? ship->formID : 0,
-            .exterior = exterior,
-            .valid = true
-        };
+        return ReadActorPlace(GetActor(), previous);
     }
 
     bool StarfieldRuntime::HasAirlockInteriorKeyword() const
@@ -1581,11 +1743,10 @@ namespace SuitProtocol
         bool IsExteriorReferenceExposed(RE::TESObjectREFR* reference, RE::TESObjectCELL* cell)
         {
             auto* breathableCondition = LookupBreathableAtmosphereCondition();
-            auto* atmosphere = breathableCondition ? breathableCondition->conditions.head : nullptr;
-            if (!reference || !cell || !cell->IsExterior() || !atmosphere) return false;
+            if (!reference || !cell || !cell->IsExterior() || !breathableCondition) return false;
             auto* notSealedEnvironmentKeyword = LookupEditorID<RE::BGSKeyword>("ENV_Loc_NotSealedEnvironment");
             if (HasKeywordInLocationHierarchy(ResolveCurrentLocation(reference), notSealedEnvironmentKeyword)) return true;
-            return !EvaluateFor(*atmosphere, reference);
+            return !EvaluateConditionForm(breathableCondition, reference);
         }
     }
 
@@ -1634,6 +1795,7 @@ namespace SuitProtocol
         SP_PROFILE_SCOPE("Presentation.InventoryScan");
         auto* spacesuitHelmetKeyword = LookupForm<RE::BGSKeyword>(kArmorTypeSpacesuitHelmetFormID);
         auto* spacesuitBodyKeyword = LookupForm<RE::BGSKeyword>(kArmorTypeSpacesuitBodyFormID);
+        auto* apparelKeyword = LookupForm<RE::BGSKeyword>(kInventoryCategoryApparelFormID);
         auto* helmetKeyword = LookupEditorID<RE::BGSKeyword>("ArmorTypeHelmet");
         const auto hasWornModel = [](const RE::TESObjectARMO& armor) {
             for (const auto& entry : armor.modelArray) {
@@ -1647,11 +1809,16 @@ namespace SuitProtocol
         };
         RE::TESObjectARMO* helmet{};
         int bestRank = -1;
+        m_equippedSpacesuitBody = false;
+        m_equippedCivilianApparel = false;
         m_equippedIntegratedSuit = false;
         m_equippedHelmetInstance.reset();
         actor->ForEachEquippedItem([&](const RE::BGSInventoryItem& item) {
             auto* armor = item.object ? item.object->As<RE::TESObjectARMO>() : nullptr;
             if (!armor) return RE::BSContainer::ForEachResult::kContinue;
+            const bool hasBody = spacesuitBodyKeyword && armor->HasKeyword(spacesuitBodyKeyword);
+            if (hasBody) m_equippedSpacesuitBody = true;
+            if (apparelKeyword && armor->HasKeyword(apparelKeyword)) m_equippedCivilianApparel = true;
             const auto slots = armor->bipedModelData.bipedObjectSlots | AddonSlots(*armor);
             const bool hasHelmetKeyword = (spacesuitHelmetKeyword && armor->HasKeyword(spacesuitHelmetKeyword)) ||
                 (helmetKeyword && armor->HasKeyword(helmetKeyword));
@@ -1661,7 +1828,6 @@ namespace SuitProtocol
             // the helmet slot so no standalone helmet can be worn with it.
             // Scan all equipped items so a dual-keyword overlay/shield item
             // (e.g. N12 Energy Shields) cannot shadow a real standalone helmet.
-            const bool hasBody = spacesuitBodyKeyword && armor->HasKeyword(spacesuitBodyKeyword);
             const char* armorGround = armor->worldModels[0].model.c_str();
             const bool hasGround = armorGround && *armorGround;
             const int rank = HelmetCandidateRank({
@@ -1693,6 +1859,70 @@ namespace SuitProtocol
         if (m_equippedHelmetForm) return *m_equippedHelmetForm;
         const auto* helmet = ResolveEquippedHelmet();
         return helmet ? helmet->formID : 0;
+    }
+
+    bool StarfieldRuntime::HasEquippedSpacesuitBody() const
+    {
+        if (!m_equippedHelmetForm) (void)ResolveEquippedHelmet();
+        return m_equippedSpacesuitBody;
+    }
+
+    bool StarfieldRuntime::HasEquippedCivilianApparel() const
+    {
+        if (!m_equippedHelmetForm) (void)ResolveEquippedHelmet();
+        return m_equippedCivilianApparel;
+    }
+
+    bool StarfieldRuntime::IsCompanionSuitAllowed(RE::Actor& actor, const PlayerSuitContext& player)
+    {
+        if (EngineMutationBlocked() || !EnsureVanillaForms(true)) return false;
+        auto* hideHelmetAV = LookupForm<RE::ActorValueInfo>(kVanillaHideHelmetActorValueFormID);
+        auto* showSuitAV = LookupForm<RE::ActorValueInfo>(kShowSuitActorValueFormID);
+        auto* hideSuitSettlementAV = LookupForm<RE::ActorValueInfo>(kHideSuitSettlementActorValueFormID);
+        auto* forceHideSuitAV = LookupForm<RE::ActorValueInfo>(kForceHideSuitActorValueFormID);
+        const auto* helmetHideCondition = LookupForm<RE::BGSConditionForm>(kHelmetHideConditionFormID);
+        auto* spacesuitBodyKeyword = LookupForm<RE::BGSKeyword>(kArmorTypeSpacesuitBodyFormID);
+        if (!hideHelmetAV || !showSuitAV || !hideSuitSettlementAV || !forceHideSuitAV || !helmetHideCondition) return false;
+        const auto hideHelmet = ReadActorValueGuarded(actor, *hideHelmetAV);
+        const auto showSuit = ReadActorValueGuarded(actor, *showSuitAV);
+        const auto hideSettlement = ReadActorValueGuarded(actor, *hideSuitSettlementAV);
+        const auto forceHideSuit = ReadActorValueGuarded(actor, *forceHideSuitAV);
+        if (!hideHelmet || !showSuit || !hideSettlement || !forceHideSuit) return false;
+        if (*forceHideSuit >= 0.5F) return false;
+        if (!HasEquippedKeyword(actor, spacesuitBodyKeyword)) return false;
+
+        const ActorValueOverride helmetPrefOverride[] = { { hideHelmetAV, 1.0F } };
+        const bool canHideHelmet = EvaluateConditionForm(helmetHideCondition, &actor, helmetPrefOverride);
+        const CompanionSuitPolicyInput input{
+            .hasWornSpacesuitBody = true,
+            .companionForceHideSuit = false,
+            .companionBaselineShowSuit = *showSuit >= 0.5F,
+            .companionBaselineHideHelmet = *hideHelmet >= 0.5F,
+            .companionHideSettlement = *hideSettlement >= 0.5F,
+            .externalSuitOverride = false,
+            .companionCanHideHelmet = canHideHelmet,
+            .companionPlace = ReadActorPlace(&actor),
+            .player = player
+        };
+        const auto decision = EvaluateCompanionSuitDecision(actor, input);
+        return decision && decision->allowed;
+    }
+
+    PlayerSuitContext StarfieldRuntime::GetPlayerSuitContext(const ActorPlace& place) const
+    {
+        if (m_actor || !m_vanillaSealed) return {};
+        return {
+            .place = place,
+            .valid = true,
+            .canHideHelmet = m_canHideHelmet,
+            .hideHelmetInBreathable = m_presentation.BaselineHideInBreathable(),
+            .showSuitCosmetic = m_playerShowSuitCosmetic,
+            .hideSuitInSettlements = m_hideSuitSettlement,
+            .forceHideSuit = m_forceHideSuit,
+            .cosmeticSuitAllowed = m_playerCosmeticAllowed,
+            .wearsSuitAndApparel = HasEquippedSpacesuitBody() && HasEquippedCivilianApparel(),
+            .suitShown = m_playerSuitShown
+        };
     }
 
     std::uint32_t StarfieldRuntime::StandaloneHelmetForm() const
@@ -1840,16 +2070,7 @@ namespace SuitProtocol
 
     std::optional<float> StarfieldRuntime::ReadHideActorValue(RE::Actor& actor, RE::ActorValueInfo& value) const
     {
-        auto* owner = static_cast<RE::ActorValueOwner*>(&actor);
-        float cached{};
-        switch (ReadCachedActorValue(actor, value, cached)) {
-        case CacheRead::Hit: return cached;
-        case CacheRead::Fault:
-            if (m_hideValueFaults++ == 0) REX::WARN("[Runtime] hide-helmet value cache was being rebuilt; kept the last presentation state");
-            return std::nullopt;
-        case CacheRead::Miss: break;
-        }
-        return owner->GetActorValue(value);
+        return ReadActorValueGuarded(actor, value, &m_hideValueFaults);
     }
 
     void StarfieldRuntime::RefreshHelmetPresentation()
@@ -1858,7 +2079,8 @@ namespace SuitProtocol
         RefreshHelmetPresentation(now, true);
     }
 
-    bool StarfieldRuntime::RefreshHelmetPresentation(double now, bool forceConditions, const Status* status)
+    bool StarfieldRuntime::RefreshHelmetPresentation(double now, bool forceConditions, const Status* status,
+        const PlayerSuitContext* playerSuit, const ActorPlace* actorPlace)
     {
         const bool hadSample = m_vanillaSealed.has_value();
         forceConditions |= !hadSample;
@@ -1877,61 +2099,101 @@ namespace SuitProtocol
         if (!actor) return false;
         auto* hideHelmetAV = LookupForm<RE::ActorValueInfo>(kVanillaHideHelmetActorValueFormID);
         auto* forceHideHelmetAV = LookupForm<RE::ActorValueInfo>(kForceHideHelmetActorValueFormID);
-        if (!hideHelmetAV || !forceHideHelmetAV) return false;
+        auto* showSuitAV = LookupForm<RE::ActorValueInfo>(kShowSuitActorValueFormID);
+        auto* hideSuitSettlementAV = LookupForm<RE::ActorValueInfo>(kHideSuitSettlementActorValueFormID);
+        auto* forceHideSuitAV = LookupForm<RE::ActorValueInfo>(kForceHideSuitActorValueFormID);
+        if (!hideHelmetAV || !forceHideHelmetAV || !showSuitAV || !hideSuitSettlementAV || !forceHideSuitAV) return false;
         const auto preference = ReadHideActorValue(*actor, *hideHelmetAV);
         if (!preference) return false;
         const auto force = ReadHideActorValue(*actor, *forceHideHelmetAV);
         if (!force) return false;
+        const auto suit = ReadHideActorValue(*actor, *showSuitAV);
+        if (!suit) return false;
+        const auto hideSettlement = ReadHideActorValue(*actor, *hideSuitSettlementAV);
+        if (!hideSettlement) return false;
+        const auto forceSuit = ReadHideActorValue(*actor, *forceHideSuitAV);
+        if (!forceSuit) return false;
 
         // Observe writes from vanilla, mods and the user every frame, even
         // when the more expensive native conditions can reuse their result.
         HelmetPresentation::Values actual{ *preference >= 0.5F, *force >= 0.5F };
+        const bool showSuitVal = *suit >= 0.5F;
+        const bool hideSettlementVal = *hideSettlement >= 0.5F;
+        const bool forceSuitVal = *forceSuit >= 0.5F;
+        forceConditions |= m_forceHideSuit != forceSuitVal || m_hideSuitSettlement != hideSettlementVal;
         if (m_actor) {
-            auto* showSuitAV = LookupForm<RE::ActorValueInfo>(kShowSuitActorValueFormID);
-            auto* forceHideSuitAV = LookupForm<RE::ActorValueInfo>(kForceHideSuitActorValueFormID);
-            if (!showSuitAV || !forceHideSuitAV) return false;
-            const auto suit = ReadHideActorValue(*actor, *showSuitAV);
-            if (!suit) return false;
-            const auto forceSuit = ReadHideActorValue(*actor, *forceHideSuitAV);
-            if (!forceSuit) return false;
-            actual.showSuit = *suit >= 0.5F;
-            forceConditions |= m_forceHideSuit != (*forceSuit >= 0.5F);
-            m_forceHideSuit = *forceSuit >= 0.5F;
-            m_suitOverrideChanged |= m_presentation.SuitOverrideChanged(actual.showSuit);
+            actual.showSuit = showSuitVal;
+            if (playerSuit && playerSuit->valid && *playerSuit != m_lastPlayerSuit) {
+                forceConditions = true;
+                m_lastPlayerSuit = *playerSuit;
+            }
+        } else {
+            forceConditions |= m_playerShowSuitCosmetic != showSuitVal;
         }
         const bool valuesChanged = actual != m_presentationValues;
         const bool visualSealed = m_lastVisualSealed && m_observedVisualSealed;
         const bool cadenceDue = status ? m_policyCadence.Due(now, visualSealed, *status)
                                        : m_policyCadence.Due(now, visualSealed);
-        if (forceConditions || valuesChanged || cadenceDue) {
-            SP_PROFILE_SCOPE("Presentation.Conditions");
-            FrameProfiler::Get().CountHelmetPolicyRead();
-            RE::TESConditionItem* helmetBreathableItem{};
-            RE::TESConditionItem* helmetHazardItem{};
-            if (!ResolveHelmetHideConditions(helmetBreathableItem, helmetHazardItem)) return false;
-            RE::TESConditionItem* suitCosmeticAllowedItem{};
-            RE::TESConditionItem* wornSuitItem{};
-            std::array<RE::TESConditionItem*, 7> suitShownItems{};
-            const bool checkPlayerSuit = !m_actor && HasEquippedHelmet() && !m_equippedIntegratedSuit;
-            if (m_actor && !ResolveCompanionSuitConditions(suitCosmeticAllowedItem, wornSuitItem)) return false;
-            if (checkPlayerSuit && !ResolvePlayerSuitShownConditions(suitShownItems)) return false;
 
-            m_canHideHelmet = EvaluateFor(*helmetBreathableItem, actor) && EvaluateFor(*helmetHazardItem, actor);
-            if (m_actor) m_companionSuitAllowed = !m_forceHideSuit && EvaluateFor(*suitCosmeticAllowedItem, actor) &&
-                EvaluateFor(*wornSuitItem, actor);
-            else if (checkPlayerSuit) {
-                const auto holds = [&](std::size_t index) { return EvaluateFor(*suitShownItems[index], actor); };
-                m_suitShown = holds(0) && holds(1) && holds(2) && (holds(3) || holds(4) || holds(5) || holds(6));
-            } else {
-                m_suitShown = true;
-            }
-            m_policyCadence.Sampled(now);
+        const auto* helmetHideCondition = LookupForm<RE::BGSConditionForm>(kHelmetHideConditionFormID);
+        const auto* showSuitCondition = LookupForm<RE::BGSConditionForm>(kShowSuitConditionFormID);
+        const auto* suitCosmeticCondition = LookupForm<RE::BGSConditionForm>(kSuitCosmeticConditionFormID);
+        if ((forceConditions || valuesChanged || cadenceDue) &&
+            (!helmetHideCondition || !showSuitCondition || !suitCosmeticCondition)) {
+            return false;
+        }
+
+        m_forceHideSuit = forceSuitVal;
+        m_hideSuitSettlement = hideSettlementVal;
+        if (m_actor) {
+            m_suitOverrideChanged |= m_presentation.SuitOverrideChanged(actual.showSuit);
+        } else {
+            m_playerShowSuitCosmetic = showSuitVal;
         }
         m_presentationValues = actual;
         m_presentation.Observe(m_presentationValues);
         if (std::exchange(m_adoptPlayerForceHide, false) && m_presentation.AdoptForceHide()) {
             REX::INFO("[Presentation] adopted unowned player force-hide after load without saved record");
         }
+
+        if (forceConditions || valuesChanged || cadenceDue) {
+            SP_PROFILE_SCOPE("Presentation.Conditions");
+            FrameProfiler::Get().CountHelmetPolicyRead();
+
+            const ActorValueOverride helmetPrefOverride[] = { { hideHelmetAV, 1.0F } };
+            m_canHideHelmet = EvaluateConditionForm(helmetHideCondition, actor, helmetPrefOverride);
+            if (m_actor) {
+                const CompanionSuitPolicyInput input{
+                    .hasWornSpacesuitBody = HasEquippedSpacesuitBody(),
+                    .companionForceHideSuit = m_forceHideSuit,
+                    .companionBaselineShowSuit = m_presentation.BaselineShowSuit(),
+                    .companionBaselineHideHelmet = m_presentation.BaselineHideInBreathable(),
+                    .companionHideSettlement = m_hideSuitSettlement,
+                    .externalSuitOverride = m_suitOverrideChanged,
+                    .companionCanHideHelmet = m_canHideHelmet,
+                    .companionPlace = actorPlace ? *actorPlace : ReadPlace(),
+                    .player = m_lastPlayerSuit
+                };
+                const auto decision = EvaluateCompanionSuitDecision(*actor, input);
+                if (!decision) return false;
+                m_companionDecision = *decision;
+                m_companionSuitAllowed = m_companionDecision.allowed;
+            } else {
+                // Evaluate player suit visibility against the player's real baseline B120B
+                // so Suit Protocol's temporary sealed-helmet hold never masks a mod that
+                // reuses CNDF 0x000B1208 / B120B inside suit auto-hide conditions.
+                const ActorValueOverride playerBaselineHelmet[] = {
+                    { hideHelmetAV, m_presentation.BaselineHideInBreathable() ? 1.0F : 0.0F }
+                };
+                m_playerCosmeticAllowed = EvaluateConditionForm(suitCosmeticCondition, actor, playerBaselineHelmet);
+                const bool checkPlayerSuit = HasEquippedHelmet() && !m_equippedIntegratedSuit;
+                const bool evaluateSuit = checkPlayerSuit || HasEquippedSpacesuitBody();
+                m_playerSuitShown = evaluateSuit ? EvaluateConditionForm(showSuitCondition, actor, playerBaselineHelmet) : true;
+                m_suitShown = checkPlayerSuit ? m_playerSuitShown : true;
+            }
+            m_policyCadence.Sampled(now);
+        }
+
         m_vanillaSealed = m_presentation.VanillaSealed(m_canHideHelmet);
         m_observedVisualSealed = ObservedSealed();
         if (const auto current = m_presentation.Snapshot(); m_published != std::pair{ current, m_presentationEpoch })
@@ -1980,8 +2242,9 @@ namespace SuitProtocol
 
     bool StarfieldRuntime::ObservedSealed() const
     {
-        return HelmetPresentation::Sealed(m_presentationValues, m_canHideHelmet) &&
-            (!m_actor || (m_presentationValues.showSuit && m_companionSuitAllowed));
+        if (!HelmetPresentation::Sealed(m_presentationValues, m_canHideHelmet)) return false;
+        if (!m_actor) return true;
+        return m_companionSuitAllowed && (m_companionDecision.nativelyShown || m_presentationValues.showSuit);
     }
 
     void StarfieldRuntime::SetVisualSealed(bool sealed)
@@ -2009,7 +2272,7 @@ namespace SuitProtocol
         const bool releasing = excluded || m_releasingPresentation;
         if (releasing) sealed = *m_vanillaSealed;
         const auto values = releasing ? m_presentation.Release() : m_presentation.Present(sealed, m_canHideHelmet,
-            m_actor && CompanionPresentationAllowed());
+            m_actor && CompanionPresentationAllowed() && m_companionDecision.holdShowSuit);
         const bool preferenceChanged = values.hideInBreathable != m_presentationValues.hideInBreathable;
         const bool forceChanged = values.forceHide != m_presentationValues.forceHide;
         const bool suitChanged = m_actor && values.showSuit != m_presentationValues.showSuit;

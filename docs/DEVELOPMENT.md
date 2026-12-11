@@ -45,6 +45,10 @@ anywhere else, queue a command. Commands from before a load are dropped.
 
 The roster is vanilla's `ActiveFollowers` collection, so multi-follower mods work. Papyrus polling is the
 fallback. Each follower uses its own surroundings and starts a moment after the player, nearest first.
+Followers only promote cosmetic spacesuit visibility (`000A73F8`) when Starfield's live suit conditions
+(`00194ABF`, `000E55E4`, `000B1208`) and the player's suit-hiding preferences (`000B120C`, `000B120B`,
+`000A73F8`, `000B120E`) allow spacesuits there. When a settlement or spacesuit auto-hide mod hides suits,
+followers release without suppressing automatic re-enrollment once suits are shown again.
 
 ### Saves
 

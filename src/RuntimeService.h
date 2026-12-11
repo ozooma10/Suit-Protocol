@@ -120,7 +120,8 @@ namespace SuitProtocol
         void PollLoadDoor(std::uint32_t cell, bool fading, double nowSeconds);
         std::vector<std::uint32_t> CompanionIDs() const;
         void HandleCompanion(const CompanionCommand& command);
-        void BindCompanion(std::uint32_t actor, bool restoring, bool automatic = false);
+        void BindCompanion(std::uint32_t actor, bool restoring, bool automatic = false,
+            const PlayerSuitContext* playerSuit = nullptr);
         void PollFollower(double nowSeconds);
         void ResetFollowerWatch();
         void ObserveFollowers(FollowerSnapshot members, double now);
@@ -182,6 +183,7 @@ namespace SuitProtocol
         AirlockCycle m_airlock;
         LoadDoorSeal m_loadDoor;
         PlaceTracker m_place;
+        PlayerSuitContext m_lastPlayerSuit{};
         bool m_needsReconcile{ true };
         bool m_excluded{}; // Helmet presentation exclusion as of the last reconciliation.
         bool m_wasLoading{};

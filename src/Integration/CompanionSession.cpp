@@ -25,7 +25,7 @@ namespace SuitProtocol
     void CompanionSession::Tick(double nowSeconds, const FrameUIState& ui, bool loading, bool animationAvailable,
         const CompanionStagger& stagger, std::size_t proximityRank, bool airlockSealing, bool loadDoorSealing,
         FollowerState follower, const Status& player, std::optional<Request> manualCommand,
-        const ActorPlace& playerPlace, bool playerExposedExterior, std::optional<TargetState> playerOverride)
+        const PlayerSuitContext& playerSuit, bool playerExposedExterior, std::optional<TargetState> playerOverride)
     {
         if (m_released) return;
         SP_PROFILE_SCOPE("Companion.SessionTick");
@@ -58,12 +58,13 @@ namespace SuitProtocol
             }
             return *hasAirlockInteriorCache;
         };
+        const auto& playerPlace = playerSuit.place;
         const auto currentStatus = m_protocol.GetStatus();
         const bool staleClearFinished = m_staleAirlock.ClearedInFlight() &&
             m_staleAirlock.NeedsFreshConditions(readAirlockInterior());
         m_runtime.RefreshHelmetPresentation(nowSeconds, m_needsReconcile || areaChanged || cellChanged ||
             HelmetPolicyCadence::NeedsFreshPolicy(currentStatus) || m_cleanup.Requested() || manualCommand ||
-            staleClearFinished, &currentStatus);
+            staleClearFinished, &currentStatus, &playerSuit, &place);
         if (!m_runtime.VanillaSealed()) return;
 
         auto* actor = frame.Actor();
@@ -71,8 +72,13 @@ namespace SuitProtocol
         if ((actor->IsDead() || !carriable) && !m_cleanup.Requested())
             RequestRelease(CompanionReleaseReason::PresentationConflict);
         if (!m_runtime.CompanionPresentationAllowed() && !m_cleanup.Requested()) {
-            REX::WARN("[Companion {:08X}] releasing: suit unavailable, hidden by native policy, or externally changed", ActorFormID());
-            RequestRelease(CompanionReleaseReason::PresentationConflict);
+            if (m_runtime.ExternalSuitOverrideChanged()) {
+                REX::WARN("[Companion {:08X}] releasing: spacesuit visibility externally changed", ActorFormID());
+                RequestRelease(CompanionReleaseReason::PresentationConflict);
+            } else {
+                REX::INFO("[Companion {:08X}] releasing: spacesuit hidden by native or mod policy", ActorFormID());
+                RequestRelease(CompanionReleaseReason::SuitHidden);
+            }
         }
         if (m_cleanup.Requested()) {
             m_runtime.BeginPresentationRelease();

@@ -52,7 +52,7 @@ Open **Mod Settings > Suit Protocol** from the pause menu.
 - Followers copy your **Toggle helmet**. **Carry helmet** is player-only.
 - A helmet you are holding stays in your hand through dialogue and Photo Mode.
 - Suits with a built-in helmet (Starborn, Apollo, Heavy Miner Powered Rig, and similar) or helmets without ground models are ignored.
-- If Starfield is hiding your spacesuit in a settlement, the helmet is hidden with it.
+- If Starfield or a spacesuit auto-hide mod hides your spacesuit (for example in settlements or breathable areas), your helmet and your followers' spacesuits stay hidden with it.
 - Crew assigned only to a ship or outpost keep their normal outfits.
 
 ## Custom helmet fits

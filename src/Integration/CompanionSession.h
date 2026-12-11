@@ -22,7 +22,7 @@ namespace SuitProtocol
         void Tick(double nowSeconds, const FrameUIState& ui, bool loading, bool animationAvailable,
             const CompanionStagger& stagger, std::size_t proximityRank, bool airlockSealing, bool loadDoorSealing,
             FollowerState follower, const Status& player, std::optional<Request> manualCommand,
-            const ActorPlace& playerPlace, bool playerExposedExterior, std::optional<TargetState> playerOverride);
+            const PlayerSuitContext& playerSuit, bool playerExposedExterior, std::optional<TargetState> playerOverride);
         void RequestState(bool sealed);
         void EquipmentChanged();
         bool OnSceneEvent(const OSF::API::OSFSceneEvent& event);

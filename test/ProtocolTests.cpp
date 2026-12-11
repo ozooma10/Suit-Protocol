@@ -30,6 +30,8 @@
 #include "Core/CompanionStagger.h"
 #include "Core/PacingPolicy.h"
 #include "Core/CompanionCleanup.h"
+#include "Core/CompanionSuitPolicy.h"
+#include "Core/ConditionEval.h"
 #include "Core/SceneOwnership.h"
 #include "Core/PlayerActivityTracker.h"
 #include "Core/SettingsBridge.h"
@@ -7697,6 +7699,345 @@ namespace
         CHECK(pickSuit({ invisibleSuit, realSuit }) == 1);
         CHECK(pickSuit({ shieldBody, helmetOnly }) == 0);
         CHECK(pickSuit({ helmetOnly }) == -1);
+    }
+
+    TEST(TestConditionChainMatchesStarfieldBooleanSemantics)
+    {
+        struct FakeItem
+        {
+            bool value{};
+            bool isOr{};
+            int evalCount{};
+            FakeItem* next{};
+        };
+
+        const auto run = [](FakeItem* head) {
+            return EvaluateConditionChain(
+                head,
+                [](FakeItem* item) { return item->next; },
+                [](const FakeItem* item) { return item->isOr; },
+                [](FakeItem* item) { ++item->evalCount; return item->value; });
+        };
+
+        // Empty list evaluates to true, matching TESCondition::IsTrue (0x140E466F0).
+        CHECK(run(nullptr));
+
+        // Vanilla 7-item 0x00194ABF shape: 0 && 1 && 2 && (3 || 4 || 5 || 6), trailing OR on [6].
+        for (unsigned mask = 0; mask < 128U; ++mask) {
+            FakeItem items[7]{};
+            for (int i = 0; i < 7; ++i) {
+                items[i].value = ((mask >> i) & 1U) != 0U;
+                items[i].isOr = i >= 3;
+                items[i].next = (i < 6) ? &items[i + 1] : nullptr;
+            }
+            const bool expected = items[0].value && items[1].value && items[2].value &&
+                (items[3].value || items[4].value || items[5].value || items[6].value);
+            CHECK(run(&items[0]) == expected);
+        }
+
+        // Mixed precedence: A AND (B OR C) AND D with short-circuiting.
+        for (unsigned mask = 0; mask < 16U; ++mask) {
+            FakeItem a{ (mask & 1U) != 0U, false }, b{ (mask & 2U) != 0U, true },
+                c{ (mask & 4U) != 0U, false }, d{ (mask & 8U) != 0U, false };
+            a.next = &b; b.next = &c; c.next = &d;
+            const bool expected = a.value && (b.value || c.value) && d.value;
+            CHECK(run(&a) == expected);
+            if (!a.value) CHECK(b.evalCount == 0 && c.evalCount == 0 && d.evalCount == 0);
+            if (a.value && b.value) CHECK(c.evalCount == 0);
+        }
+
+        // Modded 8-item 0x00194ABF: 0 && 1 && 2 && (3 || 4 || 5 || 6) && 7.
+        {
+            FakeItem items[8]{};
+            for (int i = 0; i < 8; ++i) {
+                items[i].value = (i != 7);
+                items[i].isOr = (i >= 3 && i <= 5);
+                items[i].next = (i < 7) ? &items[i + 1] : nullptr;
+            }
+            CHECK(!run(&items[0]));
+            items[7].value = true;
+            CHECK(run(&items[0]));
+        }
+
+        // Comparison operators and NaN handling.
+        CHECK(CompareConditionValue(0, 1.0F, 1.0F) && !CompareConditionValue(0, 0.0F, 1.0F));
+        CHECK(CompareConditionValue(1, 0.0F, 1.0F) && !CompareConditionValue(1, 1.0F, 1.0F));
+        CHECK(CompareConditionValue(2, 2.0F, 1.0F) && !CompareConditionValue(2, 1.0F, 1.0F));
+        CHECK(CompareConditionValue(3, 1.0F, 1.0F) && !CompareConditionValue(3, 0.0F, 1.0F));
+        CHECK(CompareConditionValue(4, 0.0F, 1.0F) && !CompareConditionValue(4, 1.0F, 1.0F));
+        CHECK(CompareConditionValue(5, 1.0F, 1.0F) && !CompareConditionValue(5, 2.0F, 1.0F));
+        CHECK(!CompareConditionValue(6, 1.0F, 1.0F));
+        const float nan = std::numeric_limits<float>::quiet_NaN();
+        for (std::uint8_t op = 0; op < 6; ++op) {
+            CHECK(!CompareConditionValue(op, nan, 1.0F));
+            CHECK(!CompareConditionValue(op, 1.0F, nan));
+        }
+    }
+
+    TEST(TestCompanionSuitPolicyRespectsSettlementAndAutoHideMods)
+    {
+        const ActorPlace cellA{ .cell = 0x100, .valid = true };
+        const ActorPlace cellB{ .cell = 0x200, .valid = true };
+
+        // Simulate Starfield's 0x00194ABF / 0x000E55E4 / 0x000B120A evaluation
+        // for vanilla and auto-hide mods.
+        const auto evaluate = [](const CompanionSuitPolicyInput& in, bool gameplayNeed, bool settlement,
+            bool mod2095BreathableHide, bool companionHasCivilianApparel = true) {
+            const auto eval = PlanCompanionSuitEvaluation(in);
+            const auto hide0B120A = [&](bool b120c) {
+                return b120c && (settlement || (mod2095BreathableHide && in.companionCanHideHelmet));
+            };
+            const auto cosmetic0E55E4 = [&](bool a73f8, bool b120c) {
+                return a73f8 && !hide0B120A(b120c);
+            };
+            const auto suit194ABF = [&](bool a73f8, bool b120c) {
+                return !in.companionForceHideSuit && in.hasWornSpacesuitBody &&
+                    (!companionHasCivilianApparel || gameplayNeed || cosmetic0E55E4(a73f8, b120c));
+            };
+            const bool nativeShown = suit194ABF(in.companionBaselineShowSuit, in.companionHideSettlement);
+            const bool policyShown = suit194ABF(eval.effectiveShowSuit, eval.effectiveHideSettlement);
+            const bool cosmeticAllowed = eval.allowCosmeticPromotion && cosmetic0E55E4(true, eval.effectiveHideSettlement);
+            return DecideCompanionSuit(in, eval, policyShown, nativeShown, cosmeticAllowed);
+        };
+
+        // 1. Vanilla settlement (New Atlantis) with Player "Hide Spacesuit in Settlements" ON:
+        // Sarah has B120C=0, A73F8=0; she must stay in civilian clothes.
+        {
+            CompanionSuitPolicyInput in{
+                .hasWornSpacesuitBody = true,
+                .companionCanHideHelmet = true,
+                .companionPlace = cellA,
+                .player = { .place = cellA, .valid = true, .canHideHelmet = true,
+                    .showSuitCosmetic = true, .hideSuitInSettlements = true,
+                    .cosmeticSuitAllowed = false, .wearsSuitAndApparel = true, .suitShown = false }
+            };
+            const auto d = evaluate(in, /*gameplay=*/false, /*settlement=*/true, /*mod2095=*/false);
+            CHECK(!d.allowed && !d.holdShowSuit && !d.nativelyShown);
+        }
+
+        // 2. Vanilla breathable non-settlement (Ship / QASmoke / Moonbase) with Player B120C=1:
+        // Sarah keeps her spacesuit on so helmet animations and hip stow work alongside the player.
+        {
+            CompanionSuitPolicyInput in{
+                .hasWornSpacesuitBody = true,
+                .companionCanHideHelmet = true,
+                .companionPlace = cellA,
+                .player = { .place = cellA, .valid = true, .canHideHelmet = true,
+                    .showSuitCosmetic = true, .hideSuitInSettlements = true,
+                    .cosmeticSuitAllowed = true, .wearsSuitAndApparel = true, .suitShown = true }
+            };
+            const auto d = evaluate(in, false, false, false);
+            CHECK(d.allowed && d.holdShowSuit && !d.nativelyShown);
+        }
+
+        // 3. Vanilla with Player B120C=0 ("Hide Spacesuit in Settlements" OFF, e.g. Cydonia test):
+        {
+            CompanionSuitPolicyInput in{
+                .hasWornSpacesuitBody = true,
+                .companionCanHideHelmet = true,
+                .companionPlace = cellA,
+                .player = { .place = cellA, .valid = true, .canHideHelmet = true,
+                    .showSuitCosmetic = true, .hideSuitInSettlements = false,
+                    .cosmeticSuitAllowed = true, .wearsSuitAndApparel = true, .suitShown = true }
+            };
+            const auto d = evaluate(in, false, true, false);
+            CHECK(d.allowed && d.holdShowSuit);
+        }
+
+        // 4. Hide Spacesuit in Breathable Areas (Mod 2095) with Player B120C=1 in ANY breathable area:
+        // Both when player is in the same breathable place AND when player stepped out into vacuum!
+        for (const bool playerOutside : { false, true }) {
+            CompanionSuitPolicyInput in{
+                .hasWornSpacesuitBody = true,
+                .companionCanHideHelmet = true,
+                .companionPlace = cellA,
+                .player = { .place = playerOutside ? cellB : cellA, .valid = true,
+                    .canHideHelmet = !playerOutside, .showSuitCosmetic = true,
+                    .hideSuitInSettlements = true, .cosmeticSuitAllowed = playerOutside,
+                    .wearsSuitAndApparel = true, .suitShown = playerOutside }
+            };
+            const auto d = evaluate(in, false, false, /*mod2095=*/true);
+            CHECK(!d.allowed && !d.holdShowSuit && !d.nativelyShown);
+        }
+
+        // 5. Mod 2095 in unbreathable vacuum: companion wears suit natively via Gameplay.
+        {
+            CompanionSuitPolicyInput in{
+                .hasWornSpacesuitBody = true,
+                .companionCanHideHelmet = false,
+                .companionPlace = cellA,
+                .player = { .place = cellA, .valid = true, .canHideHelmet = false,
+                    .showSuitCosmetic = true, .hideSuitInSettlements = true,
+                    .cosmeticSuitAllowed = true, .wearsSuitAndApparel = true, .suitShown = true }
+            };
+            const auto d = evaluate(in, /*gameplay=*/true, false, /*mod2095=*/true);
+            CHECK(d.allowed && d.nativelyShown);
+        }
+
+        // 6. Mod 2095 with Player B120C=0 (user turned Hide Spacesuit OFF): both wear suits + animate helmets.
+        {
+            CompanionSuitPolicyInput in{
+                .hasWornSpacesuitBody = true,
+                .companionCanHideHelmet = true,
+                .companionPlace = cellA,
+                .player = { .place = cellA, .valid = true, .canHideHelmet = true,
+                    .showSuitCosmetic = true, .hideSuitInSettlements = false,
+                    .cosmeticSuitAllowed = true, .wearsSuitAndApparel = true, .suitShown = true }
+            };
+            const auto d = evaluate(in, false, false, /*mod2095=*/true);
+            CHECK(d.allowed && d.holdShowSuit);
+        }
+
+        // 7. Mod disables cosmetic suits via Player A73F8=0:
+        // Breathable -> companion stays in civilian clothes; Vacuum -> companion shows suit natively without promoting A73F8.
+        {
+            CompanionSuitPolicyInput breathable{
+                .hasWornSpacesuitBody = true,
+                .companionCanHideHelmet = true,
+                .companionPlace = cellA,
+                .player = { .place = cellA, .valid = true, .canHideHelmet = true,
+                    .showSuitCosmetic = false, .cosmeticSuitAllowed = false,
+                    .wearsSuitAndApparel = true, .suitShown = false }
+            };
+            const auto db = evaluate(breathable, false, false, false);
+            CHECK(!db.allowed && !db.holdShowSuit);
+
+            auto vacuum = breathable;
+            vacuum.companionCanHideHelmet = false;
+            vacuum.player.canHideHelmet = false;
+            vacuum.player.suitShown = true;
+            const auto dv = evaluate(vacuum, /*gameplay=*/true, false, false);
+            CHECK(dv.allowed && !dv.holdShowSuit && dv.nativelyShown);
+        }
+
+        // 8. Scripted/SFSE mod sets Player B120E=1 in breathable air:
+        // Companion in same breathable air stays in civilian clothes; companion still outside in vacuum keeps suit.
+        {
+            CompanionSuitPolicyInput sameBreathable{
+                .hasWornSpacesuitBody = true,
+                .companionCanHideHelmet = true,
+                .companionPlace = cellA,
+                .player = { .place = cellA, .valid = true, .canHideHelmet = true,
+                    .showSuitCosmetic = true, .forceHideSuit = true,
+                    .cosmeticSuitAllowed = true, .wearsSuitAndApparel = true, .suitShown = false }
+            };
+            const auto db = evaluate(sameBreathable, false, false, false);
+            CHECK(!db.allowed && !db.holdShowSuit);
+
+            auto companionVacuum = sameBreathable;
+            companionVacuum.companionCanHideHelmet = false;
+            const auto dv = evaluate(companionVacuum, /*gameplay=*/true, false, false);
+            CHECK(dv.allowed && dv.nativelyShown);
+        }
+
+        // 9. Mod directly hides player suit in 0x00194ABF without touching 0x000E55E4:
+        // If player wears suit+apparel and suitShown==false, do not promote companion suit;
+        // if player simply unequipped their spacesuit, do not falsely block companions.
+        {
+            CompanionSuitPolicyInput directHide{
+                .hasWornSpacesuitBody = true,
+                .companionCanHideHelmet = true,
+                .companionPlace = cellA,
+                .player = { .place = cellA, .valid = true, .canHideHelmet = true,
+                    .showSuitCosmetic = true, .cosmeticSuitAllowed = true,
+                    .wearsSuitAndApparel = true, .suitShown = false }
+            };
+            CHECK(!evaluate(directHide, false, false, false).allowed);
+
+            auto playerNoSuit = directHide;
+            playerNoSuit.player.wearsSuitAndApparel = false;
+            const auto d = evaluate(playerNoSuit, false, false, false);
+            CHECK(d.allowed && d.holdShowSuit);
+        }
+
+        // 10. Companion without civilian clothes (would be naked if suit hidden) in a settlement:
+        // Suit is shown natively without Suit Protocol writing A73F8.
+        {
+            CompanionSuitPolicyInput nakedUnderSuit{
+                .hasWornSpacesuitBody = true,
+                .companionCanHideHelmet = true,
+                .companionPlace = cellA,
+                .player = { .place = cellA, .valid = true, .canHideHelmet = true,
+                    .showSuitCosmetic = true, .hideSuitInSettlements = true,
+                    .cosmeticSuitAllowed = false, .wearsSuitAndApparel = true, .suitShown = false }
+            };
+            const auto d = evaluate(nakedUnderSuit, false, true, false, /*hasCivilianApparel=*/false);
+            CHECK(d.allowed && !d.holdShowSuit && d.nativelyShown);
+        }
+
+        // 11. Companion with native baseline A73F8=1 (e.g. quest NPC) keeps own suit without promotion;
+        // whereas a v1.0.1 saved session owning A73F8=1 over baseline 0 reports BaselineShowSuit()==false.
+        {
+            HelmetPresentation restored;
+            restored.Restore(0x140); // Owned A73F8: baseline=0, written=1.
+            restored.Observe({ false, false, true });
+            CHECK(!restored.BaselineShowSuit());
+
+            HelmetPresentation nativeOptIn;
+            nativeOptIn.Observe({ false, false, true });
+            CHECK(nativeOptIn.BaselineShowSuit());
+
+            CompanionSuitPolicyInput questNpc{
+                .hasWornSpacesuitBody = true,
+                .companionBaselineShowSuit = nativeOptIn.BaselineShowSuit(),
+                .companionCanHideHelmet = true,
+                .companionPlace = cellA,
+                .player = { .place = cellA, .valid = true, .canHideHelmet = true,
+                    .showSuitCosmetic = true, .hideSuitInSettlements = true,
+                    .cosmeticSuitAllowed = false, .wearsSuitAndApparel = true, .suitShown = false }
+            };
+            const auto d = evaluate(questNpc, false, true, false);
+            CHECK(d.allowed && !d.holdShowSuit && d.nativelyShown);
+        }
+
+        // 12. External A73F8 override, companion B120E=1, or missing spacesuit body always reject.
+        {
+            CompanionSuitPolicyInput base{
+                .hasWornSpacesuitBody = true,
+                .companionCanHideHelmet = true,
+                .companionPlace = cellA,
+                .player = { .place = cellA, .valid = true, .canHideHelmet = true,
+                    .showSuitCosmetic = true, .cosmeticSuitAllowed = true, .suitShown = true }
+            };
+            auto ext = base; ext.externalSuitOverride = true;
+            CHECK(!evaluate(ext, true, false, false).allowed);
+            auto forceHide = base; forceHide.companionForceHideSuit = true;
+            CHECK(!evaluate(forceHide, true, false, false).allowed);
+            auto noBody = base; noBody.hasWornSpacesuitBody = false;
+            CHECK(!evaluate(noBody, true, false, false).allowed);
+        }
+
+        // 13. Mod linking suit hide to CNDF 0x000B1208 (B120B): PlanCompanionSuitEvaluation
+        // mirrors the player's baseline B120B for companions that did not natively set A73F8=1.
+        {
+            CompanionSuitPolicyInput linkedMod{
+                .hasWornSpacesuitBody = true,
+                .companionCanHideHelmet = true,
+                .companionPlace = cellA,
+                .player = { .place = cellB, .valid = true, .canHideHelmet = false,
+                    .hideHelmetInBreathable = true, .showSuitCosmetic = true,
+                    .hideSuitInSettlements = true, .cosmeticSuitAllowed = true, .suitShown = true }
+            };
+            const auto plan = PlanCompanionSuitEvaluation(linkedMod);
+            CHECK(plan.effectiveHideHelmet && plan.effectiveHideSettlement);
+        }
+    }
+
+    TEST(TestCompanionCleanupSuitHiddenDoesNotSuppressRebind)
+    {
+        constexpr std::uint32_t actor = 0x5986;
+        CompanionCleanup cleanup;
+        cleanup.Request(CompanionReleaseReason::SuitHidden);
+        CHECK(cleanup.Requested() && !cleanup.SuppressRebind());
+        CHECK(cleanup.SuppressedActor(actor, true) == 0);
+
+        // If an explicit or external-write conflict was already recorded, a later
+        // SuitHidden tick must not clear that suppression.
+        cleanup.Request(CompanionReleaseReason::PresentationConflict);
+        CHECK(cleanup.SuppressRebind());
+        cleanup.Request(CompanionReleaseReason::SuitHidden);
+        CHECK(cleanup.SuppressRebind());
+        CHECK(cleanup.SuppressedActor(actor, true) == actor);
     }
 }
 

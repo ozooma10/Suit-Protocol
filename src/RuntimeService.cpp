@@ -286,8 +286,10 @@ namespace SuitProtocol
                     REX::INFO("[Runtime] helmet presentation {}; reconciling", excluded ? "yields to vanilla" : "resumes");
                     m_runtime->DestroyProxy();
                     ExecuteReconciliation(ReconcileOrigin::Forced);
+                    m_nextCompanionBindAt = 0.0;
                 }
             }
+            if (areaChanged || step.cellChanged) m_nextCompanionBindAt = 0.0;
             m_airlock.Observe(m_place.Current().cell, m_settings.mode == BehaviorMode::Automatic, nowSeconds);
             if (m_airlock.PollDue(nowSeconds)) PollAirlock(nowSeconds);
             PollLoadDoor(step.place.valid ? m_place.Current().cell : 0U, ui.fading, nowSeconds);
@@ -494,6 +496,7 @@ namespace SuitProtocol
         m_loadDoor.Reset();
         m_autoPolicy.Reset();
         m_place.Reset();
+        m_lastPlayerSuit = {};
         m_nextCompanionBindAt = 0;
         m_variation.Reset();
         m_protocol->ResetForLoad();
@@ -828,7 +831,8 @@ namespace SuitProtocol
         m_loggedBusy = busy;
     }
 
-    void RuntimeService::BindCompanion(std::uint32_t actorID, bool restoring, bool automatic)
+    void RuntimeService::BindCompanion(std::uint32_t actorID, bool restoring, bool automatic,
+        const PlayerSuitContext* playerSuit)
     {
         SP_PROFILE_SCOPE("Companion.Bind");
         if (m_companions.contains(actorID)) return;
@@ -848,6 +852,13 @@ namespace SuitProtocol
             if (actor->IsDead() || !raceName || std::string_view{ raceName } != "HumanRace") {
                 REX::WARN("[Companion] {:08X} is not a living human reference", actorID);
                 if (automatic) m_suppressedCompanions.insert(actorID);
+                return;
+            }
+            // Respect native settlement hiding and auto-hide mods before binding an
+            // automatic follower so Suit Protocol never promotes A73F8 in areas where
+            // spacesuits should stay hidden. Leave the follower unsuppressed so they
+            // enroll automatically once entering an area where suits are shown.
+            if (automatic && (!playerSuit || !playerSuit->valid || !StarfieldRuntime::IsCompanionSuitAllowed(*actor, *playerSuit))) {
                 return;
             }
         }
@@ -998,14 +1009,19 @@ namespace SuitProtocol
             m_followers.Reset();
             m_nextNativeFollowerAt = 0.0;
         } else if (enabled) PollFollower(nowSeconds);
+        const PlayerSuitContext playerSuit = loading ? PlayerSuitContext{} : m_runtime->GetPlayerSuitContext(m_place.Current());
+        if (!loading && playerSuit.valid && playerSuit != m_lastPlayerSuit) {
+            m_lastPlayerSuit = playerSuit;
+            m_nextCompanionBindAt = 0.0;
+        }
         if (!loading && nowSeconds >= m_nextCompanionBindAt) {
             m_nextCompanionBindAt = nowSeconds + 1.0;
             const auto saved = PresentationPersistence::Companions();
-            for (const auto& [id, state] : saved) BindCompanion(id, true, state.automatic);
+            for (const auto& [id, state] : saved) BindCompanion(id, true, state.automatic, &playerSuit);
             if (enabled) {
                 for (const auto id : m_followingActors)
                     if (!saved.contains(id) && !m_suppressedCompanions.contains(id) &&
-                        m_followers.StateFor(id, nowSeconds) == FollowerState::Following) BindCompanion(id, false, true);
+                        m_followers.StateFor(id, nowSeconds) == FollowerState::Following) BindCompanion(id, false, true, &playerSuit);
             }
         }
         if (m_companions.empty()) return;
@@ -1042,7 +1058,7 @@ namespace SuitProtocol
             const std::size_t rank = manualRankFor(id);
             session->Tick(nowSeconds, ui, loading || awaitingActor, animationAvailable,
                 m_companionStagger, rank, airlockSealing, loadDoorSealing, state, player, m_frameManualCommand,
-                m_place.Current(), playerExposedExterior, m_autoPolicy.ManualOverride());
+                playerSuit, playerExposedExterior, m_autoPolicy.ManualOverride());
             if (session->ReleaseComplete()) {
                 if (session->SuppressedActorAfterRelease()) m_suppressedCompanions.insert(id);
                 m_variation.Forget(id);

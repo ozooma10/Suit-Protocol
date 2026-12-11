@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Core/BeltTether.h"
+#include "Core/CompanionSuitPolicy.h"
 #include "Core/FirstPersonJuice.h"
 #include "Core/HeadlampPolicy.h"
 #include "Core/HelmetAudio.h"
@@ -61,6 +62,9 @@ namespace SuitProtocol
         bool ReleasePresentation();
         void BeginPresentationRelease() { m_releasingPresentation = true; }
         bool CompanionPresentationAllowed() const { return m_companionSuitAllowed && !m_suitOverrideChanged; }
+        bool ExternalSuitOverrideChanged() const { return m_suitOverrideChanged; }
+        static bool IsCompanionSuitAllowed(RE::Actor& actor, const PlayerSuitContext& player);
+        PlayerSuitContext GetPlayerSuitContext(const ActorPlace& place) const;
         void DiscardRetiredWorld();
         std::uint64_t PresentationEpoch() const { return m_presentationEpoch; }
         bool ActorLoaded() const
@@ -129,6 +133,8 @@ namespace SuitProtocol
             m_equippedCarriableCache.reset();
         }
         bool HasEquippedHelmet() const { return EquippedHelmetForm() != 0; }
+        bool HasEquippedSpacesuitBody() const;
+        bool HasEquippedCivilianApparel() const;
         bool EquippedIntegratedSuit() const { return HasEquippedHelmet() && m_equippedIntegratedSuit; }
         // Vanilla draws the helmet only with the spacesuit. With no suit worn,
         // or one hidden for a settlement, there is no worn state to perform.
@@ -152,7 +158,8 @@ namespace SuitProtocol
 
         // Worn-helmet presentation through vanilla's own hide values.
         void RefreshHelmetPresentation();
-        bool RefreshHelmetPresentation(double now, bool forceConditions, const Status* status = nullptr);
+        bool RefreshHelmetPresentation(double now, bool forceConditions, const Status* status = nullptr,
+            const PlayerSuitContext* playerSuit = nullptr, const ActorPlace* actorPlace = nullptr);
         void MaintainHelmetPresentation();
         void SyncPlayerHelmetAcoustics(bool force = false);
         void ObserveExposure(double nowSeconds, bool breathable, bool airlockActive);
@@ -296,12 +303,18 @@ namespace SuitProtocol
         HelmetPolicyCadence m_policyCadence;
         HelmetPresentation::Values m_presentationValues;
         bool m_forceHideSuit{};
+        bool m_hideSuitSettlement{};
+        bool m_playerShowSuitCosmetic{ true };
+        bool m_playerCosmeticAllowed{ true };
+        bool m_playerSuitShown{ true };
         bool m_adoptPlayerForceHide{};
         std::uint64_t m_presentationEpoch{};
         std::optional<std::pair<std::uint32_t, std::uint64_t>> m_published; // Last stored snapshot and epoch.
         std::optional<bool> m_vanillaSealed; // Null when this frame's sample is unavailable.
         bool m_canHideHelmet{};
         bool m_companionSuitAllowed{ true };
+        CompanionSuitDecision m_companionDecision{ .allowed = true, .holdShowSuit = true, .nativelyShown = false };
+        PlayerSuitContext m_lastPlayerSuit{};
         bool m_suitShown{ true }; // Player only: vanilla draws the worn spacesuit here.
         bool m_suitOverrideChanged{};
         bool m_releasingPresentation{};
@@ -312,6 +325,8 @@ namespace SuitProtocol
         // Engaged 0 means a completed scan found no helmet.
         mutable std::optional<std::uint32_t> m_equippedHelmetForm;
         mutable const HelmetProfile* m_equippedProfile{};
+        mutable bool m_equippedSpacesuitBody{};
+        mutable bool m_equippedCivilianApparel{};
         mutable bool m_equippedSuitContainer{};
         mutable bool m_equippedSkinnedGround{};
         mutable bool m_equippedIntegratedSuit{}; // The worn spacesuit body is also the helmet.
