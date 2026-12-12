@@ -6,6 +6,17 @@ to `build/` and copy into `dist/` only with `--stage` or `--promote`.
 They need `pip install -r authoring/requirements.txt`. The motion builders also need the sibling `glb2af`
 checkout (or `SUIT_GLB2AF`) and private game extracts in `authoring/local/`, which must never be committed.
 
+## Hip fits
+
+Build `xmake build -y suit-protocol-hip-survey` and run `python authoring/survey_hip_fits.py "<Starfield>/Data"`.
+This checks the shipped `HipFits.json` against automatic placement. Use `--fits path/to/HipFits.json` to try a candidate.
+
+`build/hip-survey/survey.csv` covers both adult body meshes and standalone helmets in `Starfield.esm`.
+It measures projected area hidden by the suit in mm² for Belt clip, Tucked and the moving tether. Front and back
+are counts of covered clamp samples out of 475. A correction must keep at least 90% of the back seated
+without increasing coverage of the face, helmet or tether. This is a neutral pose viewed from the clip side.
+Check motion and body morphs in game.
+
 ## What makes what
 
 Clips are in `dist/OSF/SuitProtocol/Animations`, sounds in `dist/Sound/OSF/SuitProtocol`.

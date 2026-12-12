@@ -15,6 +15,10 @@
 
 namespace SuitProtocol
 {
+#ifdef SUIT_PROTOCOL_HIP_SURVEY
+    void SampleSuitTriangle(const std::array<float, 3>&, const std::array<float, 3>&, const std::array<float, 3>&);
+#endif
+
     namespace
     {
         constexpr float kDegToRad = std::numbers::pi_v<float> / 180.0F;
@@ -877,6 +881,10 @@ namespace SuitProtocol
                     const auto& v0 = skinnedPos[tri[0]];
                     const auto& v1 = skinnedPos[tri[1]];
                     const auto& v2 = skinnedPos[tri[2]];
+#ifdef SUIT_PROTOCOL_HIP_SURVEY
+                    // Offline only. Sample the same bind pose before the sparse runtime ray cull.
+                    SampleSuitTriangle(v0, v1, v2);
+#endif
                     const float zMin = std::min({ v0[2], v1[2], v2[2] });
                     const float zMax = std::max({ v0[2], v1[2], v2[2] });
                     const bool inBeltBand = zMax >= 0.024F && zMin <= 0.038F;
