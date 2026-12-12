@@ -1296,7 +1296,9 @@ namespace
         CHECK(document["placement"] == "followActor");
         CHECK(document["tags"] == nlohmann::json::array({ "suitprotocol", "helmet" }));
         CHECK(document["roles"] == nlohmann::json::array({
-            { { "name", "player" }, { "mask", "upperBody" } } }));
+            { { "name", "player" }, { "mask", "upperBody" },
+              { "preserveBones", nlohmann::json::array({ "Weapon", "WeaponLeft" }) } } }));
+        CHECK(document["props"]["helmet"]["attachmentNode"] == "R_AnimObject1");
         CHECK(document["props"]["helmet"]["source"]["equippedArmor"]["excludeKeyword"] ==
             nlohmann::json::array({ "ArmorTypeSpacesuitBody" }));
         CHECK(SceneRoutes().size() == HelmetScenes::All.size());
@@ -1314,6 +1316,9 @@ namespace
                 if (firstPerson) {
                     CHECK(clip.at("mask") == "arms");
                 } else {
+                    // All third-person stages inherit the engine's holster pose from the shared role.
+                    CHECK(!SceneRoutes()[index].contains("roles"));
+                    CHECK(!clip.contains("preserveBones"));
                     const bool upperBody = file.ends_with("helmet_head_to_held.af") || file.ends_with("helmet_held_to_head.af") ||
                         file.ends_with("helmet_held_to_head_heller.af") ||
                         file.ends_with("helmet_stowed_to_head.af") || file.ends_with("helmet_stowed_to_head_heller.af") ||
