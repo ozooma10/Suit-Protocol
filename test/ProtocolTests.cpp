@@ -4791,6 +4791,75 @@ namespace
         std::filesystem::remove(file);
     }
 
+    TEST(TestPublishedAndPersonalHipFits)
+    {
+        namespace fs = std::filesystem;
+        const auto root = FindProjectRoot() / "build" / ("test-hip-library-" +
+            std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+        const auto data = root / "Data", user = root / "Documents";
+        const auto base = data / "HipFits.json", packs = data / "HipFits";
+        const auto legacy = user / "HipFits.json", custom = user / "HipFits_Custom.json";
+        const HipFitKey a{ "starfield.esm|1E2B18", "starfield.esm|1E2B17" }, b{ a.suit, "other.esm|000123" };
+        const HipFit suit{ 1, 2, 3 }, pair{ 7, -4, 0 }, changed{ -2, 10, 9 }, zero{};
+        HipFitLibrary fits;
+        CHECK(fits.Load(data, user).empty() && fits.Empty());
+        HipFits published;
+        published.Set(a, FitScope::Suit, suit);
+        published.Write(base);
+        HipFits pack;
+        pack.Set(b, FitScope::Pair, pair);
+        pack.Write(packs / "90-last.json");
+        pack.Set(b, FitScope::Pair, changed);
+        pack.Write(packs / "10-first.json");
+        CHECK(fits.Load(data, user).empty() && !fits.Empty());
+        CHECK(fits.Resolve(a).fromAuthor && !fits.Resolve(a).CanReset() && fits.Resolve(a).mm == suit);
+        CHECK(fits.Resolve(b).fromAuthor && fits.Resolve(b).mm == pair);
+        CHECK(!fs::exists(custom));
+
+        // A personal suit default covers published pairs. A zero override
+        // is meaningful, and removing it reveals the next applicable layer.
+        fits.Save(a, FitScope::Suit, &changed);
+        CHECK(fits.Resolve(b).mm == changed && fits.Resolve(b).CanReset());
+        fits.Save(b, FitScope::Pair, &zero);
+        CHECK(fits.Load(data, user).empty());
+        CHECK(fits.Resolve(b).scope == FitScope::Pair && fits.Resolve(b).mm == zero);
+        fits.Save(b, FitScope::Pair, nullptr);
+        CHECK(fits.Resolve(b).mm == changed);
+        fits.Save(a, FitScope::Suit, nullptr);
+        CHECK(fits.Resolve(b).mm == pair && fits.Resolve(b).fromAuthor);
+        CHECK(HipFits::Read(custom).Empty() && !fs::exists(legacy));
+        CHECK(HipFits::Read(base).Resolve(a).mm == suit);
+        CHECK(HipFits::Read(packs / "90-last.json").Resolve(b).mm == pair);
+
+        // Existing Documents files are imported only while no custom file
+        // exists. A reset must stay reset after restarting.
+        fs::remove(custom);
+        pack.Write(legacy);
+        CHECK(fits.Load(data, user).empty() && fits.Resolve(b).mm == changed);
+        CHECK(!fits.Resolve(b).fromAuthor && !fs::exists(custom));
+        fits.Save(a, FitScope::Pair, &zero);
+        CHECK(HipFits::Read(custom).Resolve(b).mm == changed);
+        fits.Save(b, FitScope::Pair, nullptr);
+        CHECK(fits.Load(data, user).empty() && fits.Resolve(b).mm == pair);
+        CHECK(HipFits::Read(legacy).Resolve(b).mm == changed);
+
+        // A broken pack cannot disable personal edits. A broken personal
+        // file cannot be replaced by an edit or silently fall back to legacy.
+        std::ofstream(packs / "90-last.json") << "bad";
+        CHECK(fits.Load(data, user).size() == 1);
+        CHECK(fits.Resolve(b).fromAuthor && fits.Resolve(b).mm == changed);
+        fits.Save(a, FitScope::Pair, nullptr);
+        CHECK(HipFits::Read(custom).Empty());
+        std::ofstream(custom) << "bad";
+        CHECK(fits.Load(data, user).size() == 2);
+        CHECK(fits.Resolve(a).fromAuthor && fits.Resolve(a).mm == suit);
+        bool rejected{};
+        try { fits.Save(a, FitScope::Suit, &zero); } catch (const std::exception&) { rejected = true; }
+        CHECK(rejected && fs::file_size(custom) == 3 && fits.Resolve(a).mm == suit);
+        for (const auto& file : { custom, legacy, base, packs / "10-first.json", packs / "90-last.json",
+                 packs, user, data, root }) fs::remove(file);
+    }
+
     TEST(TestHelmetThumbnailCache)
     {
         using namespace Thumbnail;

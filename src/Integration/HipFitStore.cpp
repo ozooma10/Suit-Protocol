@@ -1,4 +1,5 @@
 #include "Integration/HipFitStore.h"
+#include "Integration/PluginPaths.h"
 #include "RE/T/TESDataHandler.h"
 #include "RE/T/TESFile.h"
 
@@ -7,8 +8,7 @@ namespace SuitProtocol::HipFitStore
     namespace
     {
         // Read at installation, then accessed only by menu and gameplay ticks.
-        HipFits fits;
-        std::filesystem::path storage;
+        HipFitLibrary fits;
 
         std::string FormKey(std::uint32_t id)
         {
@@ -31,15 +31,12 @@ namespace SuitProtocol::HipFitStore
     void Load()
     {
         try {
-            if (const auto logs = SFSE::log::log_directory()) {
-                const auto path = logs->parent_path() / "SuitProtocol" / "HipFits.json";
-                fits = HipFits::Read(path);
-                storage = path;
-            }
+            const auto logs = SFSE::log::log_directory();
+            const auto personal = logs ? logs->parent_path() / "SuitProtocol" : std::filesystem::path{};
+            for (const auto& error : fits.Load(PluginPaths::Data(), personal))
+                REX::ERROR("[HipFit] Cannot load {}", error);
         } catch (const std::exception& e) {
-            // Leave a damaged or newer file untouched, including on the next save.
-            storage.clear();
-            REX::ERROR("[HipFit] Cannot read HipFits.json: {}", e.what());
+            REX::ERROR("[HipFit] Cannot initialize fits: {}", e.what());
         }
     }
 
@@ -54,16 +51,12 @@ namespace SuitProtocol::HipFitStore
     {
         if (!key.Valid() || scope == FitScope::Automatic) return false;
         try {
-            auto next = fits;
-            if (mm) next.Set(key, scope, *mm);
-            else next.Reset(key, scope);
-            next.Write(storage);
-            fits = std::move(next);
+            fits.Save(key, scope, mm);
             REX::INFO("[HipFit] {} {} for {} / {}", mm ? "saved" : "reset",
                 scope == FitScope::Pair ? "pair" : "suit", key.suit, key.helmet);
             return true;
         } catch (const std::exception& e) {
-            REX::ERROR("[HipFit] Cannot save HipFits.json: {}", e.what());
+            REX::ERROR("[HipFit] Cannot save HipFits_Custom.json: {}", e.what());
             return false;
         }
     }

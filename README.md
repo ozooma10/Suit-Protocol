@@ -51,9 +51,11 @@ Thumbnails are generated locally as you browse, including for modded helmets. Af
 
 Under **Advanced**, **Show unowned helmets** adds other standalone helmets from the game and loaded mods after your own. It starts off. **Rebuild thumbnail cache** refreshes the helmets included by that setting, for example after installing a texture replacer. Cancelling keeps completed thumbnails. Neither option changes your equipment or saved fits.
 
-**Save for this suit** fits current and future helmets on that suit. **Save for this pair only** keeps a separate correction. **Use suit default** removes that exception. Save or discard edits before changing helmets. Back closes the picker. Leaving the editor drops unsaved edits.
+**Save for this suit** fits current and future helmets on that suit. **Save for this pair only** keeps a separate correction. Removing a custom fit restores the next applicable fit. Save or discard edits before changing helmets. Back closes the picker. Leaving the editor drops unsaved edits.
 
-Fits apply to matching gear on you and your companions. They are stored separately from Settings profiles in `Documents/My Games/Starfield/SFSE/SuitProtocol/HipFits.json`. Without the preview build, the three global sliders remain available. Their values apply underneath the saved fits.
+Fits apply to matching gear on you and your companions across saves. The editor writes only your changes to `Documents/My Games/Starfield/SFSE/SuitProtocol/HipFits_Custom.json`. If that file is missing, it reads your old `HipFits.json` in the same folder and carries those fits forward on the next save.
+
+Your pair fit wins, then your suit default, then the author's pair fit, then the author's suit default. Otherwise the fit is automatic. The three global offsets apply underneath all fits.
 
 - **Automatic** animates whenever Starfield would show or hide your helmet.
   **Toggle helmet** works as an override.
@@ -71,6 +73,22 @@ Fits apply to matching gear on you and your companions. They are stored separate
 - Crew assigned only to a ship or outpost keep their normal outfits.
 
 ## Custom helmet fits
+
+For hip placement, copy just the entries you want to share from `HipFits_Custom.json`. Publish a base `Data/SFSE/Plugins/SuitProtocol/HipFits.json` or use `Data/SFSE/Plugins/SuitProtocol/HipFits/<mod-name>.json` so multiple packs can coexist. The game loads the base first, then packs in filename order. Later files replace only matching entries. Restart the game to load updates.
+
+Keys use the lowercase plugin name and six-digit uppercase local FormID. The empty helmet key sets the suit default. Each array gives along-belt, height and clearance offsets in whole millimetres from −50 to +50.
+
+```json
+{
+  "version": 1,
+  "suits": {
+    "starfield.esm|1E2B18": {
+      "": [7, -2, 3],
+      "starfield.esm|052792": [-3, 9, 12]
+    }
+  }
+}
+```
 
 Helmet mod authors can ship their own hand grip and carry fit as a JSON file in `Data/SFSE/Plugins/SuitProtocol/HelmetGrips/`. See [fitting a helmet](docs/HELMET_GRIPS.md).
 

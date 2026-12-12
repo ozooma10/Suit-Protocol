@@ -5,6 +5,7 @@
 #include <filesystem>
 #include <map>
 #include <string>
+#include <vector>
 
 namespace SuitProtocol
 {
@@ -15,6 +16,9 @@ namespace SuitProtocol
     {
         HipFit mm{};
         FitScope scope{};
+        bool fromAuthor{};
+
+        bool CanReset() const { return scope != FitScope::Automatic && !fromAuthor; }
     };
     struct HipFitKey
     {
@@ -31,12 +35,27 @@ namespace SuitProtocol
         void Set(const HipFitKey& key, FitScope scope, const HipFit& mm);
         void Reset(const HipFitKey& key, FitScope scope);
         static HipFits Read(const std::filesystem::path& path);
+        void Overlay(const HipFits& other);
         void Write(const std::filesystem::path& path) const;
         bool Empty() const { return m_suits.empty(); }
 
     private:
         // Empty helmet key denotes the suit default.
         std::map<std::string, std::map<std::string, HipFit>> m_suits;
+    };
+
+    // Author data lives under Data. Only personal entries are ever serialized.
+    class HipFitLibrary
+    {
+    public:
+        std::vector<std::string> Load(const std::filesystem::path& data, const std::filesystem::path& personal);
+        HipFitSelection Resolve(const HipFitKey& key) const;
+        void Save(const HipFitKey& key, FitScope scope, const HipFit* mm);
+        bool Empty() const { return m_published.Empty() && m_custom.Empty(); }
+
+    private:
+        HipFits m_published, m_custom;
+        std::filesystem::path m_storage;
     };
 
     std::array<float, 3> AdjustedHipOffset(std::array<float, 3> globalCm, const HipFit& mm);

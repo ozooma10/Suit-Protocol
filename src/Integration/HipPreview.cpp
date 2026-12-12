@@ -297,13 +297,13 @@ namespace SuitProtocol
                 if (command == Discard) { Select(key); return; }
                 const bool remove = command == Remove;
                 if (remove) {
-                    if (Dirty() || baseline.scope == FitScope::Automatic) return;
+                    if (Dirty() || !baseline.CanReset()) return;
                     if (!confirming) { confirming = true; notice = "Select again to remove the saved fit."; return; }
                 } else if (!Dirty() || (command != SaveSuit && command != SavePair) ||
-                    (command == SaveSuit && baseline.scope == FitScope::Pair)) return;
+                    (command == SaveSuit && baseline.scope == FitScope::Pair && !baseline.fromAuthor)) return;
                 const auto scope = remove ? baseline.scope : command == SavePair ? FitScope::Pair : FitScope::Suit;
                 if (!HipFitStore::Save(key, scope, remove ? nullptr : &draft)) {
-                    notice = "Save failed. Check HipFits.json and the plugin log.";
+                    notice = "Save failed. Check HipFits_Custom.json and the plugin log.";
                     return;
                 }
                 saved = true;
@@ -393,14 +393,17 @@ namespace SuitProtocol
         void Describe(OSFSettings::Preview::Panel& panel, Editor& state, const HipFitKey& key,
             const std::string& suit, const std::string& helmet, bool clipped, bool pending)
         {
-            const bool pair = state.baseline.scope == FitScope::Pair;
+            const bool published = state.baseline.fromAuthor;
+            const bool pair = !published && state.baseline.scope == FitScope::Pair;
             const bool automatic = state.baseline.scope == FitScope::Automatic;
             const bool dirty = state.Dirty();
             Label(panel.subject, suit);
             Label(panel.detail, state.picker.selected ? "Preview only" : "Equipped helmet");
             Label(panel.status, !key.Valid() ? "Equip a permanent suit and helmet to save." :
                 !state.notice.empty() ? state.notice.c_str() : pending ? "Measuring equipment..." :
-                dirty ? "Unsaved changes" : pair ? "Custom fit for this pair" :
+                dirty ? "Unsaved changes" : published ?
+                    (state.baseline.scope == FitScope::Pair ? "Author fit for this pair" : "Author suit default") :
+                pair ? "Custom fit for this pair" :
                 automatic ? "Automatic fit" : "Using suit default");
             Label(panel.help, clipped ? "Drag the ring to move the clip. Clearance moves it away from the suit." :
                 "Drag the ring to move the helmet. Clearance moves it away from the suit.");
@@ -420,8 +423,9 @@ namespace SuitProtocol
             add(4, pair ? "Save for this pair" : "Save for this suit", dirty && key.Valid() && !pending, pair ? SavePair : SaveSuit);
             if (!pair) add(5, "Save for this pair only", dirty && key.Valid() && !pending, SavePair);
             add(pair ? 5 : 6, "Discard changes", dirty, Discard);
-            add(pair ? 6 : 7, state.confirming ? "Confirm removal" : pair ? "Use suit default" : "Reset suit to automatic",
-                !dirty && !automatic, Remove);
+            if (state.baseline.CanReset())
+                add(pair ? 6 : 7, state.confirming ? "Confirm removal" : pair ? "Remove custom pair fit" : "Remove custom suit fit",
+                    !dirty, Remove);
         }
     }
 

@@ -55,6 +55,14 @@ namespace SuitProtocol
         return result;
     }
 
+    void HipFits::Overlay(const HipFits& other)
+    {
+        for (const auto& [suit, entries] : other.m_suits) {
+            auto& target = m_suits[suit];
+            for (const auto& [helmet, mm] : entries) target.insert_or_assign(helmet, mm);
+        }
+    }
+
     void HipFits::Write(const std::filesystem::path& path) const
     {
         if (path.empty()) throw std::runtime_error("No hip fit storage");
@@ -67,6 +75,70 @@ namespace SuitProtocol
         out << nlohmann::json{ { "version", 1 }, { "suits", m_suits } }.dump(2);
         out.close();
         std::filesystem::rename(temp, path);
+    }
+
+    std::vector<std::string> HipFitLibrary::Load(const std::filesystem::path& data, const std::filesystem::path& personal)
+    {
+        namespace fs = std::filesystem;
+        *this = {};
+        std::vector<std::string> errors;
+        const auto loadPublished = [&](const fs::path& path) {
+            try {
+                m_published.Overlay(HipFits::Read(path));
+            } catch (const std::exception& e) {
+                errors.push_back(path.string() + ": " + e.what());
+            }
+        };
+        loadPublished(data / "HipFits.json");
+        const auto packs = data / "HipFits";
+        try {
+            if (fs::exists(packs)) {
+                std::vector<fs::path> paths;
+                for (const auto& entry : fs::directory_iterator(packs)) {
+                    if (entry.path().extension() == ".json" && entry.is_regular_file())
+                        paths.push_back(entry.path());
+                }
+                std::sort(paths.begin(), paths.end());
+                for (const auto& path : paths) loadPublished(path);
+            }
+        } catch (const std::exception& e) {
+            errors.push_back(packs.string() + ": " + e.what());
+        }
+
+        if (personal.empty()) return errors;
+        const auto custom = personal / "HipFits_Custom.json";
+        auto source = custom;
+        try {
+            // Older editors wrote personal fits in Documents under the base
+            // name. Carry them forward on the first edit, leaving the original intact.
+            if (!fs::exists(custom)) source = personal / "HipFits.json";
+            m_custom = HipFits::Read(source);
+            m_storage = custom;
+        } catch (const std::exception& e) {
+            // Leave storage disabled so a bad or newer file cannot be overwritten.
+            errors.push_back(source.string() + ": " + e.what());
+        }
+        return errors;
+    }
+
+    HipFitSelection HipFitLibrary::Resolve(const HipFitKey& key) const
+    {
+        const auto custom = m_custom.Resolve(key);
+        if (custom.scope != FitScope::Automatic) return custom;
+        auto published = m_published.Resolve(key);
+        published.fromAuthor = published.scope != FitScope::Automatic;
+        return published;
+    }
+
+    void HipFitLibrary::Save(const HipFitKey& key, FitScope scope, const HipFit* mm)
+    {
+        if (m_storage.empty()) throw std::runtime_error("Personal hip fit storage unavailable");
+        if (!key.Valid() || scope == FitScope::Automatic) throw std::invalid_argument("Invalid hip fit");
+        auto next = m_custom;
+        if (mm) next.Set(key, scope, *mm);
+        else next.Reset(key, scope);
+        next.Write(m_storage);
+        m_custom = std::move(next);
     }
 
     void NudgeHipFit(HipFit& fit, unsigned axis, int mm)
