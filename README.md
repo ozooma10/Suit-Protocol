@@ -40,7 +40,11 @@ Open **Mod Settings > Suit Protocol** from the pause menu.
 | **Toggle helmet** | Hotkey, unbound by default |
 | **Carry helmet** | Hotkey, unbound by default |
 
-With the paired OSF Settings preview build on Steam 1.16.244, open **Hip position → Adjust hip fit**. Equip a spacesuit and a standalone helmet and select Belt clip or Tucked. Drag the ring to position the helmet, drag the background to rotate and scroll to zoom. Use the arrows or D-pad to select a row and adjust it in 1 mm steps. Clearance moves the helmet away from the suit.
+With the paired OSF Settings preview build on Steam 1.16.244, open **Hip position → Adjust hip fit**. Equip a spacesuit and a standalone helmet and select Belt clip or Tucked.
+
+- Drag the ring to position the helmet. Drag elsewhere in the preview to rotate and scroll to zoom.
+- Use the arrow keys or D-pad to select a row with up/down and adjust it with left/right in 1 mm steps. **Clearance** moves the helmet away from the suit.
+- On a controller, use LB/RB to rotate, X to zoom out and Y to zoom in.
 
 **Save for this suit** fits current and future helmets on that suit. **Save for this pair only** keeps a separate correction. **Use suit default** removes that exception. Save or discard before cycling through owned helmets. Browsing leaves your equipment unchanged. Back drops unsaved edits.
 
