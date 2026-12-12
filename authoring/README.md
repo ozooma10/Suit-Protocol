@@ -6,6 +6,14 @@ to `build/` and copy into `dist/` only with `--stage` or `--promote`.
 They need `pip install -r authoring/requirements.txt`. The motion builders also need the sibling `glb2af`
 checkout (or `SUIT_GLB2AF`) and private game extracts in `authoring/local/`, which must never be committed.
 
+## Mark M 1.3 helmet
+
+`python authoring/fix_mark_m_helmet.py "<MO2>/mods/Mark M" build/MarkM-Helmet-Fix.zip`
+
+Install the ZIP with higher priority than Mark M. It removes three missing lower-detail mesh
+references from the worn helmet so the shell and visor use their full-detail meshes. The ZIP
+is for local use and stays out of the Suit Protocol release.
+
 ## Hip fits
 
 Build `xmake build -y suit-protocol-hip-survey` and run `python authoring/survey_hip_fits.py "<Starfield>/Data"`.
