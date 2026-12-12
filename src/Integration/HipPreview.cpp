@@ -1,4 +1,6 @@
 #include "Integration/HipPreview.h"
+#include "Core/HelmetPicker.h"
+#include "RE/T/TESDataHandler.h"
 #include "Integration/HelmetAppearance.h"
 #include "Integration/HelmetGripRuntime.h"
 #include "Integration/HipFitStore.h"
@@ -17,15 +19,119 @@ namespace SuitProtocol
         // Only the Settings menu tick owns the preview. Keep inventory IDs,
         // never gameplay skeletons or pointers into the inventory list.
         std::optional<HipPreview> preview;
-        enum Command { Previous = 1, Next, Backward, Forward, Down, Up, Inward, Outward,
+        enum Command { Backward = 3, Forward, Down, Up, Inward, Outward,
             SaveSuit, SavePair, Discard, Remove };
+
+        RE::BSTSmartPointer<RE::TBO_InstanceData> InventoryAppearance(RE::Actor& actor, RE::TESObjectARMO* armor)
+        {
+            RE::BSTSmartPointer<RE::TBO_InstanceData> instance;
+            actor.ForEachInventoryItem([&](const RE::BGSInventoryItem& item) {
+                if (item.object != armor) return RE::BSContainer::ForEachResult::kContinue;
+                instance = item.instanceData;
+                return RE::BSContainer::ForEachResult::kStop;
+            });
+            return instance;
+        }
+
+        void BuildCatalog(HelmetPicker& picker, RE::Actor& actor, std::uint32_t equipped, const std::string& equippedName)
+        {
+            using namespace RuntimeDetail;
+            picker.Add(equipped, equippedName.empty() ? "Helmet" : equippedName, true);
+            auto* space = RE::TESForm::LookupByID<RE::BGSKeyword>(kArmorTypeSpacesuitHelmetFormID);
+            auto* helmet = LookupEditorID<RE::BGSKeyword>("ArmorTypeHelmet");
+            auto* body = RE::TESForm::LookupByID<RE::BGSKeyword>(kArmorTypeSpacesuitBodyFormID);
+            auto add = [&](RE::TESObjectARMO* armor, bool owned) {
+                if (!armor || armor->IsDeleted() || armor->formID == equipped ||
+                    (!owned && (armor->formID >> 24) == 0xFF) ||
+                    (!(space && armor->HasKeyword(space)) && !(helmet && armor->HasKeyword(helmet))) ||
+                    (body && armor->HasKeyword(body))) return;
+                const auto* path = armor->worldModels[0].model.c_str();
+                if (!path || !*path || IsSuitContainerModel(path)) return;
+                if (const char* name = armor->GetFullName(); name && *name)
+                    picker.Add(armor->formID, name, owned);
+            };
+            actor.ForEachInventoryItem([&](const RE::BGSInventoryItem& item) {
+                if (item.object) add(item.object->As<RE::TESObjectARMO>(), true);
+                return RE::BSContainer::ForEachResult::kContinue;
+            });
+            if (auto* data = RE::TESDataHandler::GetSingleton()) {
+                auto& armors = data->formArrays[std::to_underlying(RE::FormType::kARMO)];
+                RE::BSAutoReadLock lock(armors.lock);
+                for (const auto& form : armors.formArray) {
+                    if (form) add(form->As<RE::TESObjectARMO>(), false);
+                }
+            }
+            picker.Finish();
+            REX::INFO("[HipPreview] picker inventory={} all={}", picker.Count(false), picker.Count(true));
+        }
+
+        struct Tile
+        {
+            RE::NiPointer<RE::NiAVObject> model;
+            // Some ground models have no bound until their first render. Fall
+            // back to the measured Constellation centre in ground-model space.
+            RE::NiPoint3 center{0.F, 0.009F, 0.143F};
+            float diameter{0.44F};
+            std::uint32_t form{};
+
+            void Clear()
+            {
+                if (model && model->parent) Util::DetachChild(model->parent, model.get());
+                model.reset();
+                form = 0;
+                center = {0.F, 0.009F, 0.143F};
+                diameter = 0.44F;
+            }
+
+            void Load(RE::Actor& actor, RE::NiNode* parent, const HelmetPicker::Item& item)
+            {
+                form = item.form;
+                auto* armor = RE::TESForm::LookupByID<RE::TESObjectARMO>(form);
+                if (!armor) return;
+                const char* path = armor->worldModels[0].model.c_str();
+                if (!path || !*path || Grip::HasSkinnedGroundModel(path)) return;
+                RE::NiPointer<RE::NiAVObject> clone;
+                if (!Util::CreateEquippedHelmetVisual(armor, clone)) return;
+                auto instance = item.owned ? InventoryAppearance(actor, armor) : RE::BSTSmartPointer<RE::TBO_InstanceData>{};
+                if (!ApplyHelmetAppearance(clone.get(), armor, instance.get())) return;
+                clone->local.MakeIdentity();
+                if (!Util::UpdateOwnedVisual(clone.get(), nullptr)) return;
+                const auto& bound = clone->worldBound;
+                if (bound.radius > 0.04F && bound.radius < 1.5F &&
+                    std::isfinite(bound.center.x + bound.center.y + bound.center.z)) {
+                    center = bound.center;
+                    diameter = bound.radius * 2.F;
+                }
+                clone->name = "SuitProtocol_PickerHelmet";
+                if (Util::AttachChild(parent, clone.get())) model = std::move(clone);
+            }
+
+            void Place(RE::NiAVObject* root, const OSFSettings::Preview::Thumbnail& target) const
+            {
+                using namespace RuntimeDetail;
+                if (!model || !model->parent) return;
+                // Turn 25 degrees from the camera for a three-quarter view.
+                const float c = target.rightX * 0.9063F - target.rightY * 0.4226F;
+                const float s = target.rightY * 0.9063F + target.rightX * 0.4226F;
+                const float scale = target.diameter / diameter;
+                const ModelPlacement world{ {c,-s,0, s,c,0, 0,0,1},
+                    { target.x - scale * (c * center.x - s * center.y),
+                      target.y - scale * (s * center.x + c * center.y), target.z - scale * center.z }, scale };
+                if (auto local = RelativeHelmetPlacement(world, PlacementFromTransform(model->parent->world))) {
+                    model->local = TransformFromPlacement(*local);
+                    Util::UpdateOwnedVisual(model.get(), root);
+                }
+            }
+        };
 
         struct Editor : HipFitDraft
         {
-            std::vector<std::uint32_t> helmets;
-            std::size_t selected{};
+            HelmetPicker picker;
+            std::array<Tile, HelmetPicker::PageSize> tiles{};
             std::string notice;
             bool confirming{};
+
+            ~Editor() { for (auto& tile : tiles) tile.Clear(); }
 
             void Select(const HipFitKey& key)
             {
@@ -81,6 +187,52 @@ namespace SuitProtocol
             dst[n] = 0;
         }
 
+        void DescribePicker(Editor& state, RE::Actor& actor, RE::NiNode* parent,
+            OSFSettings::Preview::View& view, OSFSettings::Preview::Panel& panel)
+        {
+            const auto& source = state.picker;
+            auto& picker = panel.picker;
+            picker.present = true;
+            picker.open = source.open;
+            picker.page = source.page;
+            picker.pages = source.Pages();
+            picker.activeTab = source.all ? 1 : 0;
+            picker.close = HelmetPicker::Close;
+            picker.previous = source.page > 0 ? HelmetPicker::Previous : 0;
+            picker.next = source.page + 1 < source.Pages() ? HelmetPicker::Next : 0;
+            Label(picker.tabs[0].label, std::format("Inventory   {}", source.Count(false)));
+            Label(picker.tabs[1].label, std::format("All   {}", source.Count(true)));
+            picker.tabs[0].primary = HelmetPicker::Inventory;
+            picker.tabs[1].primary = HelmetPicker::All;
+            // Never instantiate the entire catalog. Release off-page clones immediately
+            // and amortize model loads over successive menu ticks.
+            int budget = 2;
+            for (int i = 0; i < HelmetPicker::PageSize; ++i) {
+                const int index = source.open ? source.Index(i) : (i == 0 ? source.selected : -1);
+                auto& tile = state.tiles[i];
+                if (index < 0) { if (tile.form) tile.Clear(); continue; }
+                const auto& item = source.items[index];
+                if (tile.form != item.form) {
+                    if (tile.form) tile.Clear();
+                    if (budget > 0) {
+                        --budget;
+                        tile.Load(actor, parent, item);
+                        if (!tile.model) REX::WARN("[HipPreview] no thumbnail for {:08X}", item.form);
+                    }
+                }
+                auto& choice = picker.choices[i];
+                Label(choice.label, item.name);
+                choice.command = HelmetPicker::Choose + index;
+                choice.selected = index == source.selected;
+                choice.ready = bool(tile.model);
+                choice.failed = tile.form && !tile.model;
+            }
+            view.placeThumbnail = [](void* root, unsigned index, const OSFSettings::Preview::Thumbnail& target) noexcept {
+                if (editor && index < editor->tiles.size())
+                    editor->tiles[index].Place(static_cast<RE::NiAVObject*>(root), target);
+            };
+        }
+
         void Describe(OSFSettings::Preview::Panel& panel, const Editor& state, const HipFitKey& key,
             const std::string& suit, const std::string& helmet, bool clipped, bool pending)
         {
@@ -88,7 +240,7 @@ namespace SuitProtocol
             const bool automatic = state.baseline.scope == FitScope::Automatic;
             const bool dirty = state.Dirty();
             Label(panel.subject, suit);
-            Label(panel.detail, helmet + (state.selected ? "  /  Preview only" : "  /  Equipped"));
+            Label(panel.detail, state.picker.selected ? "Preview only" : "Equipped helmet");
             Label(panel.status, !key.Valid() ? "Equip a permanent suit and helmet to save." :
                 !state.notice.empty() ? state.notice.c_str() : pending ? "Measuring equipment..." :
                 dirty ? "Unsaved changes" : pair ? "Custom fit for this pair" :
@@ -104,8 +256,7 @@ namespace SuitProtocol
                 item.primary = primary;
                 item.secondary = secondary;
             };
-            add(0, "Helmet", !dirty && state.helmets.size() > 1, Previous, Next,
-                std::format("{} / {}", state.selected + 1, state.helmets.size()));
+            add(0, dirty ? "Save or discard to switch" : "Helmet", !dirty, HelmetPicker::Open, 0, helmet);
             constexpr const char* names[]{ "Along belt", "Height", "Clearance" };
             for (int i = 0; i < 3; ++i)
                 add(i+1, names[i], true, Backward + 2*i, Forward + 2*i, std::format("{:+} mm", state.draft[i]));
@@ -146,38 +297,30 @@ namespace SuitProtocol
             preview.emplace(std::move(candidate));
             return true;
         };
-        const auto target = editor ? editor->helmets[editor->selected] : equip;
+        const auto target = editor ? editor->picker.items[editor->picker.selected].form : equip;
         if ((!preview || preview->m_form != target ||
              (preview->m_pendingMeasure && *preview->m_pendingMeasure != Grip::CompletedSuitMeasures()) ||
              (preview->m_pendingHelmet && *preview->m_pendingHelmet != Grip::CompletedFits())) && !replace(target))
             return false;
         if (input.expanded && !editor) {
             editor.emplace();
-            auto& helmets = editor->helmets;
-            helmets.push_back(equip);
-            actor->ForEachInventoryItem([&](const RE::BGSInventoryItem& item) {
-                auto* armor = item.object ? item.object->As<RE::TESObjectARMO>() : nullptr;
-                if (armor && armor->formID != equip && player->HasHelmetKeyword(*armor) &&
-                    !player->HasSpacesuitBodyKeyword(*armor)) {
-                    const char* ground = armor->worldModels[0].model.c_str();
-                    if (ground && *ground && !IsSuitContainerModel(ground) &&
-                        !std::ranges::contains(helmets, armor->formID)) helmets.push_back(armor->formID);
-                }
-                return RE::BSContainer::ForEachResult::kContinue;
-            });
+            BuildCatalog(editor->picker, *actor, equip, preview->m_helmetName);
             editor->Select(preview->m_key);
         }
-        if (editor && !editor->Dirty() && (input.command == Previous || input.command == Next)) {
-            auto& list = editor->helmets;
-            while (list.size() > 1) {
-                const auto i = (editor->selected + (input.command == Next ? 1 : list.size()-1)) % list.size();
-                if (replace(list[i])) {
-                    editor->selected = i;
+        if (editor && input.command >= HelmetPicker::Open) {
+            auto& picker = editor->picker;
+            const int index = picker.Request(input.command, editor->Dirty());
+            editor->confirming = false;
+            editor->notice.clear();
+            if (index >= 0) {
+                if (index == picker.selected || replace(picker.items[index].form)) {
+                    REX::INFO("[HipPreview] previewing {:08X} owned={}", picker.items[index].form, picker.items[index].owned);
+                    picker.selected = index;
                     editor->Select(preview->m_key);
-                    break;
+                } else {
+                    editor->notice = "Helmet unavailable. Kept the current fit.";
                 }
-                list.erase(list.begin()+i);
-                if (i < editor->selected) --editor->selected;
+                picker.open = false;
             }
         }
         const auto& hips = preview->m_bones[0]->world;
@@ -195,9 +338,11 @@ namespace SuitProtocol
             const float az = view.azimuth + input.orbit;
             const float direction = (hip[2].x*tangent[0] + hip[1].x*tangent[1])*std::sin(az)
                                   - (hip[2].y*tangent[0] + hip[1].y*tangent[1])*std::cos(az);
-            editor->Adjust(input, direction, view.width);
+            const bool editing = !editor->picker.open && input.command < HelmetPicker::Open;
+            if (editing) editor->Adjust(input, direction, view.width);
             const bool pending = preview->m_pendingMeasure || preview->m_pendingHelmet;
-            if (!pending || input.command == Discard) editor->Apply(input.command, preview->m_key, saved);
+            if (editing && (!pending || input.command == Discard)) editor->Apply(input.command, preview->m_key, saved);
+            DescribePicker(*editor, *actor, preview->m_bones[0]->GetAsNiNode(), view, panel);
             Describe(panel, *editor, preview->m_key, preview->m_suitName, preview->m_helmetName, bool(preview->m_clip), pending);
         }
         const auto mm = editor ? editor->draft : HipFitStore::Resolve(preview->m_key).mm;
@@ -238,13 +383,7 @@ namespace SuitProtocol
         if (fit) m_fit = *fit;
         RE::BSTSmartPointer<RE::TBO_InstanceData> instance;
         if (equipped) instance = player.m_equippedHelmetInstance;
-        else {
-            actor->ForEachInventoryItem([&](const RE::BGSInventoryItem& item) {
-                if (item.object != armor) return RE::BSContainer::ForEachResult::kContinue;
-                instance = item.instanceData;
-                return RE::BSContainer::ForEachResult::kStop;
-            });
-        }
+        else instance = InventoryAppearance(*actor, armor);
         if (!Util::CreateEquippedHelmetVisual(armor, m_helmet)) return false;
         if (!ApplyHelmetAppearance(m_helmet.get(), armor, instance.get())) return false;
         m_helmet->name = "SuitProtocol_PreviewHelmet";

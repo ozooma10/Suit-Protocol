@@ -5,6 +5,13 @@
 // UTF-8. Every pointer except the process-lifetime callback is borrowed.
 namespace OSFSettings::Preview
 {
+    // World-space framing for one provider-owned, menu-only thumbnail.
+    struct Thumbnail
+    {
+        float x, y, z, diameter;
+        float rightX, rightY;
+    };
+
     struct View
     {
         float x, y, z;   // world-space focus
@@ -12,6 +19,7 @@ namespace OSFSettings::Preview
         float width;     // visible width at focus, in metres
         bool marker;     // optional interactive point in the scene
         float markerX, markerY, markerZ;
+        void (*placeThumbnail)(void* root, unsigned index, const Thumbnail& target) noexcept {};
     };
 
     struct Input
@@ -29,10 +37,27 @@ namespace OSFSettings::Preview
         bool enabled{};
     };
 
+    struct Choice
+    {
+        char label[192]{};
+        int command{};
+        bool selected{}, ready{}, failed{};
+    };
+
+    struct Picker
+    {
+        // The first control becomes a thumbnail selector when present.
+        bool present{}, open{};
+        int activeTab{}, page{}, pages{}, previous{}, next{}, close{};
+        Control tabs[2]{};
+        Choice choices[12]{};
+    };
+
     struct Panel
     {
         char subject[192]{}, detail[192]{}, status[224]{}, help[160]{};
         Control controls[8]{};
+        Picker picker{};
     };
 
     // Runs on menu ticks. Only attach owned objects to the private actor root.
@@ -49,5 +74,5 @@ namespace OSFSettings::Preview
         const char* hint{};
     };
     using Register = bool (*)(const char* mod, const char* const* keys, std::uint32_t count, const Provider* provider) noexcept;
-    inline constexpr char Export[] = "OSFSettings_RegisterPlayerPreview2";
+    inline constexpr char Export[] = "OSFSettings_RegisterPlayerPreview3";
 }
