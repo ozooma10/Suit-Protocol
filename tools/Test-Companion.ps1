@@ -2,7 +2,7 @@
 [CmdletBinding()]
 param(
     [ValidateSet('Start','Status','Command','Capture','Preview','Finish','Stop')][string]$Action = 'Status',
-    [ValidateSet('State','Editor','Picker','Tab','Next','Previous','Choice','GridAction','Back','Rotate','Zoom','Close')]
+    [ValidateSet('State','Editor','Rebuild','ToggleUnowned','Picker','Next','Previous','Choice','Back','Rotate','Zoom','Close')]
     [string]$Step = 'State',
     [ValidateRange(0,11)][int]$Index = 0,
     [string]$FixtureSave = '',
@@ -280,15 +280,19 @@ try {
                 }
             } elseif ($Step -ne 'State') {
                 if (!$settings.menuOpen) {
-                    if ($Step -ne 'Editor') { throw 'Open the hip editor first.' }
+                    if ($Step -notin 'Editor','Rebuild','ToggleUnowned') { throw 'Open the hip editor first.' }
                     $null = Invoke-GameCommand 'settings-test' @{operation='performanceMenu'; open=$true}
                 }
                 $settings = Wait-Observed 'Settings ready for preview command' { Get-SettingsState } {
                     param($s) $s.menuOpen -and $s.ui['initialized'] -and !$s.ui['refreshing'] -and !$s.ui['closing']
                 }
                 $token = [guid]::NewGuid().ToString('N')
-                $request = @{operation='playerPreview'; action=$Step.ToLowerInvariant(); mod='osf.suit-protocol';
-                    key='proxy.rightCm'; index=$Index; token=$token; deadline=[DateTimeOffset]::UtcNow.AddSeconds(5).ToUnixTimeMilliseconds()}
+                $previewAction = $Step.ToLowerInvariant()
+                $key = 'proxy.rightCm'
+                if ($Step -eq 'Rebuild') { $previewAction = 'editor'; $key = 'rebuildThumbnails' }
+                if ($Step -eq 'ToggleUnowned') { $previewAction = 'togglebool'; $key = 'picker.showUnowned' }
+                $request = @{operation='playerPreview'; action=$previewAction; mod='osf.suit-protocol';
+                    key=$key; index=$Index; token=$token; deadline=[DateTimeOffset]::UtcNow.AddSeconds(5).ToUnixTimeMilliseconds()}
                 $null = Invoke-GameCommand 'settings-test' $request 8
                 $settings = Wait-Observed "Movie acknowledged $Step" { Get-SettingsState } {
                     param($s) $s.ui['previewToken'] -eq $token -or $s.ui['diagnosticError']
@@ -300,11 +304,11 @@ try {
                     param($s)
                     if (!$s.menuOpen -or $s.ui['previewToken'] -ne $token -or $s.ui['frame'] -lt $ackFrame + 6) {return $false}
                     $panel = $s.ui['playerView']
-                    if (!$panel) {return $Step -eq 'Back'}
+                    if (!$panel) {return $Step -in 'Back','ToggleUnowned'}
                     if (!$panel.ready -or !$panel.inputReady) {return $false}
                     switch ($Step) {
                         'Picker' {return $panel.expanded}
-                        'Tab' {return $panel.expanded -and $panel.index -eq $Index}
+                        'Rebuild' {return $panel.expanded}
                         'Choice' {return !$panel.expanded}
                         'Back' {return !$panel.expanded}
                         default {return $true}

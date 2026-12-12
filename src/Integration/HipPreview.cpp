@@ -56,7 +56,7 @@ namespace SuitProtocol
                 if (item.object) add(item.object->As<RE::TESObjectARMO>(), true);
                 return RE::BSContainer::ForEachResult::kContinue;
             });
-            if (auto* data = RE::TESDataHandler::GetSingleton()) {
+            if (auto* data = picker.IncludesUnowned() ? RE::TESDataHandler::GetSingleton() : nullptr) {
                 auto& armors = data->formArrays[std::to_underlying(RE::FormType::kARMO)];
                 RE::BSAutoReadLock lock(armors.lock);
                 for (const auto& form : armors.formArray) {
@@ -64,7 +64,7 @@ namespace SuitProtocol
                 }
             }
             picker.Finish();
-            REX::INFO("[HipPreview] picker inventory={} all={}", picker.Count(false), picker.Count(true));
+            REX::INFO("[HipPreview] picker count={} showUnowned={}", picker.Count(), picker.IncludesUnowned());
         }
 
         struct Tile
@@ -152,6 +152,7 @@ namespace SuitProtocol
 
         struct Editor : HipFitDraft
         {
+            explicit Editor(bool showUnowned) : picker(showUnowned) {}
             HelmetPicker picker;
             std::array<Tile, HelmetPicker::PageSize> tiles{};
             std::string notice;
@@ -178,27 +179,6 @@ namespace SuitProtocol
                 for (auto& tile : tiles) tile.Clear();
             }
 
-            int Request(int command)
-            {
-                if (picker.rebuilding && command != HelmetPicker::Close && command != HelmetPicker::StopRebuild)
-                    return -1;
-                const bool wasRebuilding = picker.rebuilding;
-                CancelCapture();
-                cacheStatus.clear();
-                const int index = picker.Request(command, Dirty());
-                if (picker.rebuilding != wasRebuilding) {
-                    for (auto& tile : tiles) tile.Clear();
-                    if (picker.rebuilding) {
-                        updated = 0;
-                        rejected.clear();
-                    } else {
-                        attemptedCapture = true;
-                        cacheStatus = "Rebuild stopped. Saved thumbnails kept.";
-                    }
-                }
-                return index;
-            }
-
             // Change pages only between ticks, before the menu and camera read
             // the next set of slots. A failed page never erases previous files.
             void PollCapture()
@@ -212,7 +192,7 @@ namespace SuitProtocol
                 }
                 if (!picker.rebuilding) return;
                 if (unavailable) {
-                    Request(HelmetPicker::StopRebuild);
+                    picker.rebuilding = false;
                     cacheStatus = "Capture unavailable. Saved thumbnails kept.";
                     return;
                 }
@@ -220,15 +200,14 @@ namespace SuitProtocol
                     CancelCapture();
                     return;
                 }
-                for (auto& tile : tiles) tile.Clear();
-                const int total = picker.Count(true);
+                const int total = picker.Count();
                 cacheStatus = updated == total ?
                     std::format("Rebuilt {} thumbnails. Restart to load new files.", updated) :
                     std::format("Rebuilt {} of {} thumbnails. Skipped {}.", updated, total, total-updated);
                 REX::INFO("[HipPreview] {}", cacheStatus);
             }
 
-            void CachePage()
+            void CachePage(const OSFSettings::Preview::Panel& panel)
             {
                 if (!picker.open || attemptedCapture) return;
                 for (const auto& tile : tiles)
@@ -238,6 +217,7 @@ namespace SuitProtocol
                 if (now - stable < std::chrono::milliseconds(500)) return;
                 attemptedCapture = true;
                 auto page = std::make_shared<Thumbnail::Page>();
+                page->layout = OSFSettings::Preview::Layout(panel);
                 unsigned count{};
                 for (unsigned i = 0; i < tiles.size(); ++i) {
                     const auto& tile = tiles[i];
@@ -318,6 +298,17 @@ namespace SuitProtocol
             dst[n] = 0;
         }
 
+        void FrameHip(const RE::NiTransform& hips, OSFSettings::Preview::View& view)
+        {
+            // Fixed framing relative to the body. Following the helmet would hide adjustments.
+            const auto& right = hips.rotate[2]; // negative actor right
+            const auto& back = hips.rotate[1];
+            const float x = -0.13F * right.x + 0.18F * back.x;
+            const float y = -0.13F * right.y + 0.18F * back.y;
+            view = { hips.translate.x + x, hips.translate.y + y, hips.translate.z - 0.12F,
+                std::atan2(y, x) + 0.45F, 0.66F };
+        }
+
         void DescribePicker(Editor& state, RE::Actor& actor, RE::NiNode* parent,
             OSFSettings::Preview::View& view, OSFSettings::Preview::Panel& panel)
         {
@@ -327,24 +318,9 @@ namespace SuitProtocol
             picker.open = source.open;
             picker.page = source.page;
             picker.pages = source.Pages();
-            picker.activeTab = source.all ? 1 : 0;
             picker.close = HelmetPicker::Close;
             picker.previous = source.page > 0 ? HelmetPicker::Previous : 0;
             picker.next = source.page + 1 < source.Pages() ? HelmetPicker::Next : 0;
-            Label(picker.tabs[0].label, std::format("Inventory   {}", source.Count(false)));
-            Label(picker.tabs[1].label, std::format("All   {}", source.Count(true)));
-            picker.tabs[0].primary = HelmetPicker::Inventory;
-            picker.tabs[1].primary = HelmetPicker::All;
-            if (source.open) {
-                auto& action = panel.pickerAction;
-                panel.pickerBusy = source.rebuilding;
-                action.enabled = true;
-                action.primary = source.rebuilding ? HelmetPicker::StopRebuild : HelmetPicker::Rebuild;
-                Label(action.label, source.rebuilding ? "Cancel rebuild" : "Rebuild thumbnail cache");
-                Label(action.value, source.rebuilding ?
-                    std::format("Rebuilding thumbnails   {} / {}", source.page * HelmetPicker::PageSize, source.Count(true)) :
-                    state.cacheStatus);
-            }
             // Never instantiate the entire catalog. Release off-page clones immediately
             // and amortize model loads over successive menu ticks.
             int budget = 2;
@@ -369,7 +345,7 @@ namespace SuitProtocol
                 choice.ready = bool(tile.model) || !tile.image.empty();
                 choice.failed = tile.attempted && !tile.model;
             }
-            state.CachePage();
+            state.CachePage(panel);
             view.placeThumbnail = [](void* root, unsigned index, const OSFSettings::Preview::Thumbnail& target) noexcept {
                 if (editor && index < editor->tiles.size())
                     editor->tiles[index].Place(static_cast<RE::NiAVObject*>(root), target);
@@ -418,6 +394,36 @@ namespace SuitProtocol
         editor.reset();
     }
 
+    // Advanced maintenance opens the grid directly. No fitted helmet, clip
+    // or fit draft is needed, even when stowed helmets are hidden.
+    bool HipPreview::Rebuild(RE::NiAVObject* root, bool showUnowned, OSFSettings::Preview::View& view,
+        OSFSettings::Preview::Panel& panel)
+    {
+        auto* player = RuntimeService::Get().StudioPlayer();
+        auto* actor = player ? player->GetActor() : nullptr;
+        auto* bone = root->GetObjectByName(RE::BSFixedString("C_Hips"));
+        auto* hips = bone ? bone->GetAsNiNode() : nullptr;
+        if (!actor || !hips) return false;
+        if (!editor) {
+            editor.emplace(showUnowned);
+            const auto equip = player->StandaloneHelmetForm();
+            const auto* armor = equip ? RE::TESForm::LookupByID<RE::TESObjectARMO>(equip) : nullptr;
+            const char* name = armor ? armor->GetFullName() : nullptr;
+            BuildCatalog(editor->picker, *actor, equip, name ? name : "");
+            editor->picker.StartRebuild();
+            if (!editor->picker.Count()) editor->cacheStatus = "No helmets to rebuild.";
+        }
+        editor->PollCapture();
+        FrameHip(hips->world, view);
+        DescribePicker(*editor, *actor, hips, view, panel);
+        const auto& picker = editor->picker;
+        panel.pickerBusy = picker.rebuilding;
+        Label(panel.status, picker.rebuilding ?
+            std::format("Rebuilding thumbnails   {} / {}", picker.page * HelmetPicker::PageSize, picker.Count()) :
+            editor->cacheStatus);
+        return true;
+    }
+
     bool HipPreview::Update(RE::NiAVObject* root, LiveSettings settings, const OSFSettings::Preview::Input& input,
         OSFSettings::Preview::View& view, OSFSettings::Preview::Panel& panel, bool& saved)
     {
@@ -446,7 +452,7 @@ namespace SuitProtocol
              (preview->m_pendingHelmet && *preview->m_pendingHelmet != Grip::CompletedFits())) && !replace(target))
             return false;
         if (input.expanded && !editor) {
-            editor.emplace();
+            editor.emplace(settings.showUnownedHelmets);
             BuildCatalog(editor->picker, *actor, equip, preview->m_helmetName);
             editor->Select(preview->m_key);
         }
@@ -462,7 +468,8 @@ namespace SuitProtocol
         }
         if (editor && input.command >= HelmetPicker::Open) {
             auto& picker = editor->picker;
-            const int index = editor->Request(input.command);
+            editor->CancelCapture();
+            const int index = picker.Request(input.command, editor->Dirty());
             editor->confirming = false;
             editor->notice.clear();
             if (index >= 0) {
@@ -478,13 +485,7 @@ namespace SuitProtocol
         }
         if (editor) editor->PollCapture();
         const auto& hips = preview->m_bones[0]->world;
-        // Fixed framing relative to the body. Following the helmet would hide adjustments.
-        const auto& right = hips.rotate[2]; // negative actor right
-        const auto& back = hips.rotate[1];
-        const float x = -0.13F * right.x + 0.18F * back.x;
-        const float y = -0.13F * right.y + 0.18F * back.y;
-        view = { hips.translate.x + x, hips.translate.y + y, hips.translate.z - 0.12F,
-            std::atan2(y, x) + 0.45F, 0.66F };
+        FrameHip(hips, view);
 
         if (editor) {
             const auto& hip = hips.rotate;

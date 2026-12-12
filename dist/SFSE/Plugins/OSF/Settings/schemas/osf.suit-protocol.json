@@ -75,6 +75,22 @@
         "label": "Down / up (cm)",
         "hint": "Positive moves the stowed helmet and belt clip up. Negative moves them down. Applies to you and your companions."
       }
+    ],
+    "Advanced": [
+      {
+        "key": "picker.showUnowned",
+        "type": "bool",
+        "default": false,
+        "label": "Show unowned helmets",
+        "hint": "Include helmets from the game and loaded mods after the helmets you own. Previewing one does not equip it."
+      },
+      {
+        "type": "action",
+        "id": "rebuildThumbnails",
+        "label": "Rebuild thumbnail cache",
+        "button": "Rebuild",
+        "hint": "Refresh images for the helmets shown in the picker after changing textures. New helmets generate thumbnails automatically as you browse."
+      }
     ]
   },
   "hotkeys": {

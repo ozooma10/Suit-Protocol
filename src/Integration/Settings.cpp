@@ -20,6 +20,7 @@ namespace SuitProtocol::API
         std::mutex g_refreshMutex;
         LiveSettings g_live;
 
+        template <bool Rebuild>
         bool PreviewFrame(void* root, const char*, const OSFSettings::Preview::Input* input,
             OSFSettings::Preview::View* view, OSFSettings::Preview::Panel* panel) noexcept
         {
@@ -34,6 +35,8 @@ namespace SuitProtocol::API
                     draft = g_live;
                 }
                 if (!input || !view || !panel) return false;
+                if constexpr (Rebuild)
+                    return HipPreview::Rebuild(static_cast<RE::NiAVObject*>(root), draft.showUnownedHelmets, *view, *panel);
                 bool saved{};
                 const bool ready = HipPreview::Update(static_cast<RE::NiAVObject*>(root), draft, *input, *view, *panel, saved);
                 if (saved) {
@@ -149,10 +152,13 @@ namespace SuitProtocol::API
                 REX::W32::GetProcAddress(module, OSFSettings::Preview::Export));
             if (add) {
                 constexpr const char* keys[]{ "proxy.rightCm", "proxy.forwardCm", "proxy.upCm" };
-                const OSFSettings::Preview::Provider provider{ PreviewFrame, 0x05, "Adjust hip fit",
+                const OSFSettings::Preview::Provider provider{ PreviewFrame<false>, 0x05, "Adjust hip fit",
                     "Position the stowed helmet on your equipped suit. Save a suit default or fine-tune a single pair." };
                 const bool registered = add(kModId, keys, std::size(keys), &provider);
-                REX::INFO("[HipPreview] expanded preview registered={}", registered);
+                constexpr const char* cacheKeys[]{ "rebuildThumbnails" };
+                const OSFSettings::Preview::Provider cache{ PreviewFrame<true>, 0x05 };
+                const bool maintenance = add(kModId, cacheKeys, std::size(cacheKeys), &cache);
+                REX::INFO("[HipPreview] expanded preview registered={} cache action={}", registered, maintenance);
             }
         }
         for (const auto* id : { "toggle", "holdHelmet" }) {

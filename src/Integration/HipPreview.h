@@ -15,6 +15,8 @@ namespace SuitProtocol
     public:
         static bool Update(RE::NiAVObject* root, LiveSettings settings, const OSFSettings::Preview::Input& input,
             OSFSettings::Preview::View& view, OSFSettings::Preview::Panel& panel, bool& saved);
+        static bool Rebuild(RE::NiAVObject* root, bool showUnowned, OSFSettings::Preview::View& view,
+            OSFSettings::Preview::Panel& panel);
         static void Close();
 
     private:

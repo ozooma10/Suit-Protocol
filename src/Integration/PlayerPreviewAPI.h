@@ -67,6 +67,32 @@ namespace OSFSettings::Preview
         bool pickerBusy{};
     };
 
+    // Shared 1920x1080 stage geometry for the movie, camera and tile captures.
+    // Keep pages aligned as the player scrolls. A single short list can use
+    // the full area without reserving empty slots for later pages.
+    struct GridLayout
+    {
+        unsigned columns{4}, rows{3};
+        float left{124.F}, top{184.F}, scale{1.F};
+
+        float CenterX(unsigned i) const { return left + (204.5F + 421.F*(i%columns))*scale; }
+        float CenterY(unsigned i) const { return top + (94.F + 249.F*(i/columns))*scale; }
+    };
+
+    inline GridLayout Layout(const Panel& panel)
+    {
+        const auto& picker = panel.picker;
+        if (!picker.open || picker.pages != 1 || *picker.tabs[0].label || *panel.pickerAction.label) return {};
+        unsigned count = 0;
+        for (const auto& item : picker.choices) if (*item.label) ++count;
+        if (!count || count > 9) return {};
+        const unsigned columns = count <= 3 ? count : count == 4 ? 2 : count <= 6 || count == 9 ? 3 : 4;
+        const unsigned rows = (count + columns - 1) / columns;
+        const float scale = count <= 2 ? 1.6F : count == 4 ? 1.4F : count <= 6 ? 1.25F : 1.F;
+        return {columns, rows, 960.F - (421.F*columns - 12.F)*scale*0.5F,
+            553.F - (249.F*rows - 9.F)*scale*0.5F, scale};
+    }
+
     // Runs on menu ticks. Only attach owned objects to the private actor root.
     // A null root ends the session before the actor is released.
     using Frame = bool (*)(void* root, const char* key, const Input* input, View* view, Panel* panel) noexcept;

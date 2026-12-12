@@ -42,14 +42,14 @@ Open **Mod Settings > Suit Protocol** from the pause menu.
 
 With the paired OSF Settings preview build on Steam 1.16.244, open **Hip position → Adjust hip fit**. Equip a spacesuit and a standalone helmet and select Belt clip or Tucked.
 
-- Select the helmet thumbnail to browse **Inventory** or **All**. All includes standalone helmets from loaded mods. Choose one to preview it on the suit without changing your equipment. On a controller, switch tabs with LB/RB and turn pages with X/Y.
+- Select the helmet thumbnail to browse your inventory. Choose a helmet to preview it on the suit without changing your equipment. Scroll or press X/Y to turn pages.
 - Drag the ring to position the helmet. Drag elsewhere in the preview to rotate and scroll to zoom.
 - Use the arrow keys or D-pad to select a row with up/down and adjust it with left/right in 1 mm steps. **Clearance** moves the helmet away from the suit.
 - On a controller, use LB/RB to rotate, X to zoom out and Y to zoom in.
 
 Thumbnails are generated locally as you browse, including for modded helmets. After a page settles for half a second, Windows Graphics Capture reads the Starfield window and saves only missing helmet tiles as 160×160 DDS files in `textures/SuitProtocol/HipThumbnails`. MO2 picks up new files on the next game launch. If capture is unavailable the picker keeps showing live models.
 
-After installing a texture replacer, select **Rebuild thumbnail cache** above the grid. With a controller, press Up from the first row and confirm. The picker cycles through all pages and returns to your previous tab and page. **Cancel rebuild** keeps completed thumbnails. Neither action changes your gear or saved fits.
+Under **Advanced**, **Show unowned helmets** adds other standalone helmets from the game and loaded mods after your own. It starts off. **Rebuild thumbnail cache** refreshes the helmets included by that setting, for example after installing a texture replacer. Cancelling keeps completed thumbnails. Neither option changes your equipment or saved fits.
 
 **Save for this suit** fits current and future helmets on that suit. **Save for this pair only** keeps a separate correction. **Use suit default** removes that exception. Save or discard edits before changing helmets. Back closes the picker. Leaving the editor drops unsaved edits.
 

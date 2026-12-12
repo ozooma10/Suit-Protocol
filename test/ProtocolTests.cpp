@@ -16,6 +16,7 @@
 #include "Core/HipFits.h"
 #include "Core/HelmetPicker.h"
 #include "Core/HelmetThumbnail.h"
+#include "Integration/ThumbnailCapture.h"
 #include "Core/StarfieldNif.h"
 #include "Core/GripMotion.h"
 #include "Core/HapticPatterns.h"
@@ -2254,6 +2255,7 @@ namespace
         LiveSettings applied;
         applied.mode = BehaviorMode::Manual;
         applied.companionEnabled = false;
+        applied.showUnownedHelmets = true;
         applied.stowDisplay = StowDisplayMode::Hidden;
         applied.hipOffsetCm = { 1, 2, 3 };
         CHECK(!(applied == LiveSettings{}));
@@ -2297,14 +2299,18 @@ namespace
             "proxy.mode",
             "proxy.rightCm",
             "proxy.forwardCm",
-            "proxy.upCm"
+            "proxy.upCm",
+            "picker.showUnowned"
         };
         CHECK(schemaKeys.size() == expectedKeys.size());
         for (const auto& key : expectedKeys) {
             CHECK(Contains(schemaKeys, key));
         }
         const auto ordered = nlohmann::ordered_json::parse(ProjectText("dist/SFSE/Plugins/OSF/Settings/schemas/osf.suit-protocol.json"));
-        CHECK(ordered["groups"].size() == 2);
+        CHECK(ordered["groups"].size() == 3);
+        const auto& advanced = ordered["groups"]["Advanced"];
+        CHECK(advanced.size() == 2 && advanced[0]["key"] == "picker.showUnowned");
+        CHECK(advanced[1]["type"] == "action" && advanced[1]["id"] == "rebuildThumbnails");
         CHECK(ordered["groups"].begin().key() == "General");
         CHECK(ordered["groups"]["General"].size() == 3);
         CHECK(ordered["groups"]["General"][0]["key"] == "mode");
@@ -2351,6 +2357,7 @@ namespace
         CHECK(builtIn.sealSettleSeconds == 0.15);
         expect("companion.enabled", true);
         expect("proxy.mode", "clipped");
+        expect("picker.showUnowned", false);
         // Both modes and all three stowed-helmet modes stay selectable with expected labels.
         bool sawMode = false;
         bool sawCompanion = false;
@@ -2426,7 +2433,11 @@ namespace
             CHECK(ApplySetting(key, "F10", settings) == SettingApply::Ignored);
             CHECK(ApplySetting(key, "", settings) == SettingApply::Ignored);
         }
-        // Anything outside the three controls is rejected without effect; the
+        CHECK(ApplySetting("picker.showUnowned", true, settings) == SettingApply::Applied);
+        CHECK(ApplySetting("picker.showUnowned", 0, settings) == SettingApply::BadValue);
+        CHECK(settings.showUnownedHelmets);
+        CHECK(ApplySetting("picker.showUnowned", false, settings) == SettingApply::Applied);
+        // Unknown controls are rejected without effect; the
         // format is unreleased, so retired names get no special handling.
         CHECK(ApplySetting("behavior.departureAnticipation", false, settings) == SettingApply::UnknownKey);
         CHECK(ApplySetting("nonsense.key", 8.0, settings) == SettingApply::UnknownKey);
@@ -4794,6 +4805,24 @@ namespace
         CHECK(first.left == 208 && first.top == 217 && first.side == 158);
         CHECK(Region(1920,1080,12).side == 0 && !Region(320,240,0).side);
         CHECK(Region(2560,1080,11).left == 1822);
+        OSFSettings::Preview::Panel panel{};
+        panel.picker.open = true;
+        panel.picker.pages = 1;
+        for (unsigned i = 0; i < 12; ++i) {
+            panel.picker.choices[i].label[0] = 'A';
+            const auto layout = OSFSettings::Preview::Layout(panel);
+            CHECK(layout.rows * layout.columns >= i+1);
+            for (unsigned slot = 0; slot <= i; ++slot) {
+                const auto box = Region(1680,1050,slot,layout);
+                CHECK(box.side && box.left + box.side < 1680 && box.top + box.side < 1050);
+            }
+            if (i == 1) {
+                CHECK(layout.scale > 1.F && layout.rows == 1 && layout.columns == 2);
+                CHECK(std::abs(layout.CenterX(0) + layout.CenterX(1) - 1920.F) < 0.001F);
+            }
+        }
+        panel.picker.pages = 2;
+        CHECK(OSFSettings::Preview::Layout(panel).columns == 4);
 
         constexpr unsigned pitch = Size*4+32;
         std::vector<std::uint8_t> frame(Size*pitch, 19);
@@ -4822,52 +4851,53 @@ namespace
 
     TEST(TestHelmetThumbnailRebuild)
     {
-        HelmetPicker picker;
-        for (unsigned i = 1; i <= 25; ++i) picker.Add(i, "Helmet", i < 15);
-        picker.Finish();
-        picker.Request(HelmetPicker::Rebuild, false);
-        CHECK(!picker.open && !picker.rebuilding);
-        picker.selected = 13;
-        picker.Request(HelmetPicker::Open, false);
-        CHECK(!picker.all && picker.page == 1);
-        picker.Request(HelmetPicker::Rebuild, true);
-        CHECK(!picker.rebuilding);
-        picker.Request(HelmetPicker::Rebuild, false);
-        CHECK(picker.rebuilding && picker.all && picker.page == 0);
-        CHECK(picker.Request(HelmetPicker::Choose + 2, false) == -1);
-        picker.Request(HelmetPicker::Inventory, false);
-        picker.Request(HelmetPicker::Next, false);
-        CHECK(picker.all && picker.page == 0);
-        CHECK(picker.AdvanceRebuild() && picker.page == 1);
-        CHECK(picker.AdvanceRebuild() && picker.page == 2 && picker.Index(1) == -1);
-        CHECK(!picker.AdvanceRebuild() && !picker.rebuilding);
-        CHECK(picker.open && !picker.all && picker.page == 1 && picker.selected == 13);
-        picker.Request(HelmetPicker::All, false);
-        picker.Request(HelmetPicker::Next, false);
-        picker.Request(HelmetPicker::Rebuild, false);
-        picker.Request(HelmetPicker::StopRebuild, false);
-        CHECK(picker.open && !picker.rebuilding && picker.all && picker.page == 1);
-        picker.Request(HelmetPicker::Rebuild, false);
-        picker.Request(HelmetPicker::Close, false);
-        CHECK(!picker.open && !picker.rebuilding && picker.page == 1 && picker.selected == 13);
+        for (bool includeUnowned : {false, true}) {
+            HelmetPicker picker(includeUnowned);
+            for (unsigned i = 1; i <= 25; ++i) picker.Add(i, "Helmet", i < 15);
+            picker.Finish();
+            picker.StartRebuild();
+            CHECK(picker.rebuilding && picker.page == 0);
+            CHECK(picker.Count() == (includeUnowned ? 25 : 14));
+            CHECK(picker.Request(HelmetPicker::Choose + 2, false) == -1);
+            picker.Request(HelmetPicker::Next, false);
+            CHECK(picker.page == 0);
+            CHECK(picker.AdvanceRebuild() && picker.page == 1);
+            if (includeUnowned) CHECK(picker.AdvanceRebuild() && picker.page == 2);
+            CHECK(!picker.AdvanceRebuild() && !picker.rebuilding);
+            picker.StartRebuild();
+            picker.Request(HelmetPicker::Close, false);
+            CHECK(!picker.open && !picker.rebuilding);
+        }
+        HelmetPicker empty;
+        empty.StartRebuild();
+        CHECK(!empty.rebuilding && empty.Index(0) == -1);
     }
 
     TEST(TestHelmetPicker)
     {
-        HelmetPicker picker;
-        picker.Add(50, "Equipped", true);
-        picker.Add(50, "Duplicate", false);
-        picker.Add(60, "Z", true);
-        for (unsigned i = 1; i <= 13; ++i) picker.Add(i, "Other", false);
-        picker.Finish();
-        CHECK(picker.Count(false) == 2 && picker.Count(true) == 15);
-        CHECK(picker.Index(0) == 0 && picker.Index(1) == 14 && picker.Index(2) == -1);
-        picker.Request(HelmetPicker::Open, true);
-        CHECK(!picker.open);
+        auto populate = [](HelmetPicker& picker) {
+            picker.Add(50, "Equipped", true);
+            picker.Add(50, "Duplicate", false);
+            picker.Add(60, "Z", true);
+            for (unsigned i = 1; i <= 13; ++i) picker.Add(i, "Other", false);
+            picker.Finish();
+        };
+        HelmetPicker inventory;
+        populate(inventory);
+        CHECK(!inventory.IncludesUnowned() && inventory.Count() == 2);
+        CHECK(inventory.items[0].form == 50 && inventory.items[1].form == 60);
+        inventory.Request(HelmetPicker::Open, true);
+        CHECK(!inventory.open);
+        inventory.Request(HelmetPicker::Open, false);
+        inventory.Request(HelmetPicker::Next, false);
+        CHECK(inventory.open && inventory.Pages() == 1 && inventory.page == 0);
+        CHECK(inventory.Request(HelmetPicker::Choose + 1, false) == 1);
+        CHECK(inventory.Request(HelmetPicker::Choose + 2, false) == -1);
+
+        HelmetPicker picker(true);
+        populate(picker);
+        CHECK(picker.Count() == 15 && picker.items[1].form == 60 && !picker.items[2].owned);
         picker.Request(HelmetPicker::Open, false);
-        CHECK(picker.open && !picker.all && picker.Pages() == 1);
-        CHECK(picker.Request(HelmetPicker::Choose + 1, false) == -1);
-        picker.Request(HelmetPicker::All, false);
         CHECK(picker.Pages() == 2 && picker.Index(11) == 11);
         picker.Request(HelmetPicker::Next, false);
         picker.Request(HelmetPicker::Next, false);
@@ -4875,11 +4905,10 @@ namespace
         CHECK(picker.Request(HelmetPicker::Choose + 1, false) == -1);
         CHECK(picker.Request(HelmetPicker::Choose + 13, false) == 13 && picker.selected == 0);
         picker.selected = 13;
-        picker.Request(HelmetPicker::Inventory, false);
         picker.Request(HelmetPicker::Close, false);
         CHECK(!picker.open && picker.selected == 13);
         picker.Request(HelmetPicker::Open, false);
-        CHECK(picker.open && picker.all && picker.page == 1);
+        CHECK(picker.open && picker.page == 1);
     }
 
     TEST(TestHipFitAxes)

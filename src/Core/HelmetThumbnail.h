@@ -47,21 +47,6 @@ namespace SuitProtocol::Thumbnail
             && header == Header;
     }
 
-    struct Crop { unsigned left, top, side; };
-
-    // PlayerViewPicker uses a centred 1920x1080 stage. Stay inside its
-    // 188-unit aperture, clear of the frame, selection diamond and caption.
-    inline Crop Region(unsigned width, unsigned height, unsigned slot)
-    {
-        if (slot >= 12) return {};
-        const float scale = std::min(width / 1920.F, height / 1080.F);
-        const float x = width*0.5F + (328.5F + 421.F*(slot%4) - 960.F)*scale;
-        const float y = height*0.5F + (278.F + 249.F*(slot/4) - 540.F)*scale;
-        const auto side = unsigned(std::round(180.F*scale));
-        if (side < 96 || side > 1024) return {};
-        return {unsigned(std::round(x-side*0.5F)), unsigned(std::round(y-side*0.5F)), side};
-    }
-
     // Reject empty, obscured and misaligned cells before publishing anything.
     // The four corners and most of the rim must show the dark preview stage.
     inline std::vector<std::uint32_t> Pixels(std::span<const std::uint8_t> bgra, unsigned pitch, unsigned side)

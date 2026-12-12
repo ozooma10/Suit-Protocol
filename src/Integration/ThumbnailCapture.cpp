@@ -81,7 +81,7 @@ namespace SuitProtocol::Thumbnail
             const auto size = item.Size();
             RECT client{};
             if (!GetClientRect(window,&client) || size.Width != client.right || size.Height != client.bottom ||
-                size.Width > 8192 || size.Height > 8192 || !Region(size.Width,size.Height,0).side)
+                size.Width > 8192 || size.Height > 8192 || !Region(size.Width,size.Height,0,page.layout).side)
                 throw std::runtime_error("Unrecognized game client dimensions");
 
             winrt::com_ptr<ID3D11Device> device;
@@ -118,7 +118,7 @@ namespace SuitProtocol::Thumbnail
 
             // Only the missing thumbnail squares cross from GPU to CPU. The
             // worker never reads the desktop, writes a full frame or touches RE.
-            desc.Width = desc.Height = Region(size.Width,size.Height,0).side;
+            desc.Width = desc.Height = Region(size.Width,size.Height,0,page.layout).side;
             desc.BindFlags = desc.MiscFlags = 0;
             desc.Usage = D3D11_USAGE_STAGING;
             desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
@@ -127,7 +127,7 @@ namespace SuitProtocol::Thumbnail
             std::array<std::vector<std::uint32_t>,12> images;
             for (unsigned i = 0; i < images.size() && !page.cancelled; ++i) {
                 if (page.files[i].empty()) continue;
-                const auto [x,y,side] = Region(size.Width,size.Height,i);
+                const auto [x,y,side] = Region(size.Width,size.Height,i,page.layout);
                 const D3D11_BOX box{x,y,0,x+side,y+side,1};
                 context->CopySubresourceRegion(tile.get(),0,0,0,0,source.get(),0,&box);
                 D3D11_MAPPED_SUBRESOURCE read{};
