@@ -835,12 +835,9 @@ namespace SuitProtocol::Grip
         if (!ground || !*ground) return nullptr;
         return CachedHelmetProfile(NormalizeModelPath(ground), fit);
     }
-    SuitHipProfile ResolveSuitHipProfile(RE::Actor* actor, std::uint32_t* outSuitForm, bool* outPending)
+    RE::TESObjectARMO* EquippedSuit(RE::Actor* actor)
     {
-        if (outSuitForm) *outSuitForm = 0;
-        if (outPending) *outPending = false;
-        SuitHipProfile base{};
-        if (!actor) return base;
+        if (!actor) return nullptr;
 
         constexpr RE::TESFormID kSpacesuitBodyKeywordID = 0x0023C7C0;
         constexpr RE::TESFormID kSpacesuitHelmetKeywordID = 0x0023C7C1;
@@ -887,6 +884,18 @@ namespace SuitProtocol::Grip
             });
         }
 
+        return suitArmor;
+    }
+
+    SuitHipProfile ResolveSuitHipProfile(RE::Actor* actor, std::uint32_t* outSuitForm, bool* outPending)
+    {
+        if (outSuitForm) *outSuitForm = 0;
+        if (outPending) *outPending = false;
+        SuitHipProfile base{};
+        if (!actor) return base;
+        const auto* npc = actor->GetNPC();
+        const bool female = npc && npc->IsFemale();
+        const auto* suitArmor = EquippedSuit(actor);
         BodyMorphWeights morph{};
         if (npc) {
             morph.thin = npc->morphWeight.thin;

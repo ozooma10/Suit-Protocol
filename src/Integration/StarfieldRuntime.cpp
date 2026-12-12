@@ -610,7 +610,7 @@ namespace SuitProtocol
     {
         m_policyCadence.Invalidate();
         const bool placementChanged = m_settings.stowDisplay != live.stowDisplay ||
-            m_settings.hipOffsetCm != live.hipOffsetCm;
+            m_settings.hipOffsetCm != live.hipOffsetCm || m_settings.hipFitsRevision != live.hipFitsRevision;
         static_cast<LiveSettings&>(m_settings) = live;
         if (!placementChanged) return;
         if (!m_settings.ShowStowedHelmet()) {

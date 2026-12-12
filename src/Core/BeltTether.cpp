@@ -1,4 +1,5 @@
 #include "Core/BeltTether.h"
+#include "Core/HipFits.h"
 #include "Core/RuntimeHelmetFit.h"
 #include "Core/StarfieldNif.h"
 
@@ -1071,6 +1072,16 @@ namespace SuitProtocol
         out.upperHipRadius = std::clamp(baseUpper + extra, 0.085F, 0.315F);
         out.lowerHipRadius = std::clamp(baseLower + extra, 0.085F, 0.315F);
         return out;
+    }
+
+    std::array<float, 3> AdjustedHipOffset(std::array<float, 3> globalCm, const HipFit& mm)
+    {
+        const float az = kBeltAzDeg * kDegToRad;
+        const float along = mm[0] * 0.1F, outward = mm[2] * 0.1F;
+        globalCm[0] += outward * std::cos(az) - along * std::sin(az);
+        globalCm[1] += outward * std::sin(az) + along * std::cos(az);
+        globalCm[2] += mm[1] * 0.1F;
+        return globalCm;
     }
 
     void ApplyHipOffset(std::array<float, 3>& positionInHips, const std::array<float, 3>& offsetCm) noexcept

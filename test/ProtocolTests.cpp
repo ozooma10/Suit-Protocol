@@ -13,6 +13,7 @@
 #include "Core/HairGeometryNames.h"
 #include "Core/GeometryFadeState.h"
 #include "Core/BeltTether.h"
+#include "Core/HipFits.h"
 #include "Core/StarfieldNif.h"
 #include "Core/GripMotion.h"
 #include "Core/HapticPatterns.h"
@@ -4741,6 +4742,55 @@ namespace
             totalVerts += cloud.size();
         }
         CHECK(totalVerts >= 300 && totalVerts <= 800);
+    }
+
+    TEST(TestHipFitInheritanceAndPersistence)
+    {
+        const auto file = FindProjectRoot() / "build" / "test-hip-fits.json";
+        HipFits fits;
+        const HipFitKey a{ "starfield.esm|1", "starfield.esm|2" }, b{ a.suit, "mod.esm|3" };
+        const HipFit base{ 7, -4, 1 }, other{ 0, 12, 9 };
+        CHECK(fits.Resolve(a).scope == FitScope::Automatic);
+        fits.Set(a, FitScope::Suit, base);
+        CHECK(fits.Resolve(b).mm == base);
+        fits.Set(b, FitScope::Pair, {});
+        fits.Write(file);
+        fits.Set(a, FitScope::Suit, other);
+        fits.Write(file);
+        fits = HipFits::Read(file);
+        CHECK(fits.Resolve(a).mm == other);
+        CHECK(fits.Resolve({ "another.esm|1", b.helmet }).scope == FitScope::Automatic);
+        CHECK(fits.Resolve(b).scope == FitScope::Pair);
+        CHECK(fits.Resolve(b).mm == HipFit{});
+        fits.Reset(b, FitScope::Pair);
+        CHECK(fits.Resolve(b).mm == other);
+        fits.Set(b, FitScope::Pair, base);
+        fits.Reset(a, FitScope::Suit);
+        CHECK(fits.Resolve(a).scope == FitScope::Automatic);
+        CHECK(fits.Resolve(b).mm == base);
+        fits.Reset(b, FitScope::Pair);
+        fits.Write(file);
+        CHECK(HipFits::Read(file).Empty());
+        std::ofstream(file) << R"({"version":1,"suits":{"bad":{"":[1,2,51]}}})";
+        bool rejected{};
+        try { (void)HipFits::Read(file); } catch (const std::exception&) { rejected = true; }
+        CHECK(rejected);
+        std::filesystem::remove(file);
+    }
+
+    TEST(TestHipFitAxes)
+    {
+        HipFit fit{};
+        NudgeHipFit(fit, 1, 300);
+        CHECK(fit[1] == 50);
+        NudgeHipFit(fit, 1, -101);
+        CHECK(fit[1] == -50);
+        const auto up = AdjustedHipOffset({ 1, 2, 3 }, fit);
+        CHECK(up[0] == 1 && up[1] == 2 && up[2] == -2);
+        const auto forward = AdjustedHipOffset({}, { 10, 0, 0 });
+        const auto outward = AdjustedHipOffset({}, { 0, 0, 10 });
+        CHECK(forward[0] > 0 && forward[1] > 0 && outward[0] > 0 && outward[1] < 0);
+        CHECK(std::abs(forward[0]*outward[0] + forward[1]*outward[1]) < 0.00001F);
     }
 
     TEST(TestHipOffsetMovesClipHelmetAndReachTogether)

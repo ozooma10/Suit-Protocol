@@ -12,6 +12,7 @@ namespace SuitProtocol
         StowDisplayMode stowDisplay{ StowDisplayMode::Clipped };
         bool companionEnabled{ true };
         std::array<float, 3> hipOffsetCm{}; // right, forward, up
+        std::uint64_t hipFitsRevision{};
 
         constexpr bool ShowStowedHelmet() const noexcept { return stowDisplay != StowDisplayMode::Hidden; }
         constexpr bool UseBeltClip() const noexcept { return stowDisplay == StowDisplayMode::Clipped; }

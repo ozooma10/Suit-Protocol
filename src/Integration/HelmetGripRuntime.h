@@ -32,6 +32,7 @@ namespace SuitProtocol::Grip
     std::optional<std::array<float, 3>> HipClearanceOffset(RE::TESObjectARMO* armor, const HelmetModelFit* fit);
     // Cached measured helmet profile (including chin-collar hook point) for belt-tether placement.
     const HelmetProfile* CachedProfileForHelmet(RE::TESObjectARMO* armor, const HelmetModelFit* fit);
+    RE::TESObjectARMO* EquippedSuit(RE::Actor* actor);
     // Measure/lookup the equipped spacesuit's rear-right belt & hip radii (adjusted for actor body morphs).
     // On a cold cache miss, schedules staged VFS preload + off-thread measurement and returns the
     // baseline profile with *outPending = true until CompletedSuitMeasures() advances.

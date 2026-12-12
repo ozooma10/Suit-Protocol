@@ -2,6 +2,7 @@
 #include "Integration/OSFSettingsRegistry.h"
 #include "Integration/PlayerPreviewAPI.h"
 #include "Integration/HipPreview.h"
+#include "Integration/HipFitStore.h"
 #include "Core/SettingsBridge.h"
 #include "RuntimeService.h"
 
@@ -124,6 +125,7 @@ namespace SuitProtocol::API
 
     void InstallSettings()
     {
+        HipFitStore::Load();
         using OSFSettings::API::Status;
         if (!g_settings.Init() || !g_settings.IsReady()) {
             REX::ERROR("[Config] OSF Settings is required for settings and hotkeys; using Automatic defaults");

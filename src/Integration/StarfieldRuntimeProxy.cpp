@@ -2,6 +2,7 @@
 #include "Integration/StarfieldRuntimeDetail.h"
 #include "Profiling/Profile.h"
 #include "Integration/HelmetGripRuntime.h"
+#include "Integration/HipFitStore.h"
 #include "Core/HelmetScenes.h"
 #include "Integration/PluginPaths.h"
 #include "Integration/PapyrusDispatch.h"
@@ -266,7 +267,7 @@ namespace SuitProtocol
         const auto suitProfile = Grip::ResolveSuitHipProfile(GetActor(), &suitForm, &suitPending);
         const auto* helmetProfile = helmet ? Grip::CachedProfileForHelmet(ResolveStandaloneHelmet(), fit) : nullptr;
         auto next = SolveBeltTetherLayout(suitProfile, helmetProfile);
-        ApplyHipOffset(next.anchorInHips.translation, m_settings.hipOffsetCm);
+        ApplyHipOffset(next.anchorInHips.translation, HipFitStore::Placement(m_settings.hipOffsetCm, suitForm, helmetForm));
         bool anchorChanged = !m_tetherLayoutReady ||
             m_tetherSuitForm != suitForm ||
             std::abs(next.anchorInHips.translation[0] - m_tetherLayout.anchorInHips.translation[0]) > 1e-4F ||
@@ -527,7 +528,11 @@ namespace SuitProtocol
                 for (std::size_t i = 0; i < 3; ++i) adjusted.position[i] += (*shift)[i];
             }
         }
-        if (adjusted.node == "C_Hips") ApplyHipOffset(adjusted.position, m_settings.hipOffsetCm);
+        if (adjusted.node == "C_Hips") {
+            const auto* suit = Grip::EquippedSuit(GetActor());
+            ApplyHipOffset(adjusted.position, HipFitStore::Placement(m_settings.hipOffsetCm,
+                suit ? suit->formID : 0U, m_proxyHelmetForm));
+        }
         ApplyTransform(*m_proxy, adjusted, fit);
     }
 
@@ -1158,8 +1163,10 @@ namespace SuitProtocol
         else if (m_proxyLocation != ProxyLocation::Stow) AttachStowedProxy(loading);
         else if (!loading && !m_sceneOwnership.Active()) {
             if (m_waitingForModelFit && m_completedFits != Grip::CompletedFits()) (void)ResolveEquippedModelFit();
-            if (std::exchange(m_stowFitChanged, false)) {
-                m_tetherSuitDirty = true;
+            if (std::exchange(m_stowFitChanged, false) ||
+                (m_tetherSuitDirty && !UseBeltTetherFor(m_proxyHelmetForm))) {
+                // Tucked placements don't run RefreshTetherLayout on suit changes.
+                m_tetherSuitDirty = UseBeltTetherFor(m_proxyHelmetForm);
                 ApplyProxyTransform(ResolveProfile(m_proxyHelmetForm).stow);
                 RefreshProxyVisual();
             }
