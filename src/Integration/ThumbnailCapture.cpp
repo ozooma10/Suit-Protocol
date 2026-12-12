@@ -70,6 +70,18 @@ namespace SuitProtocol::Thumbnail
 
         void ReadPage(Page& page)
         {
+            // MO2 may not mount files written earlier in this session. Check
+            // the physical cache on the worker before opening a capture session.
+            static const auto dir = LocateMod();
+            if (dir.empty()) throw std::runtime_error("Missing thumbnail output directory");
+            std::array<unsigned, 12> slots{};
+            unsigned count{};
+            for (unsigned i = 0; i < page.files.size() && !page.cancelled; ++i) {
+                if (page.files[i].empty() || (!page.refresh && Valid(dir / page.files[i]))) continue;
+                slots[count++] = i;
+            }
+            if (!count || page.cancelled) return;
+
             Apartment apartment;
             HWND window{};
             EnumWindows(FindGame,reinterpret_cast<LPARAM>(&window));
@@ -116,47 +128,47 @@ namespace SuitProtocol::Thumbnail
                 desc.Width < unsigned(size.Width) || desc.Height < unsigned(size.Height))
                 throw std::runtime_error("Unexpected frame format");
 
-            // Only the missing thumbnail squares cross from GPU to CPU. The
-            // worker never reads the desktop, writes a full frame or touches RE.
-            desc.Width = desc.Height = Region(size.Width,size.Height,0,page.layout).side;
+            // Pack only missing squares into a vertical strip. Queue every
+            // GPU copy before the single blocking Map, including sparse pages.
+            desc.Width = Region(size.Width,size.Height,0,page.layout).side;
+            desc.Height = desc.Width * count;
             desc.BindFlags = desc.MiscFlags = 0;
             desc.Usage = D3D11_USAGE_STAGING;
             desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
-            winrt::com_ptr<ID3D11Texture2D> tile;
-            winrt::check_hresult(device->CreateTexture2D(&desc,nullptr,tile.put()));
-            std::array<std::vector<std::uint32_t>,12> images;
-            for (unsigned i = 0; i < images.size() && !page.cancelled; ++i) {
-                if (page.files[i].empty()) continue;
-                const auto [x,y,side] = Region(size.Width,size.Height,i,page.layout);
+            winrt::com_ptr<ID3D11Texture2D> strip;
+            winrt::check_hresult(device->CreateTexture2D(&desc,nullptr,strip.put()));
+            for (unsigned row = 0; row < count; ++row) {
+                if (page.cancelled) return;
+                const auto [x,y,side] = Region(size.Width,size.Height,slots[row],page.layout);
+                if (side != desc.Width || x > unsigned(size.Width)-side || y > unsigned(size.Height)-side)
+                    throw std::runtime_error("Invalid thumbnail bounds");
                 const D3D11_BOX box{x,y,0,x+side,y+side,1};
-                context->CopySubresourceRegion(tile.get(),0,0,0,0,source.get(),0,&box);
-                D3D11_MAPPED_SUBRESOURCE read{};
-                winrt::check_hresult(context->Map(tile.get(),0,D3D11_MAP_READ,0,&read));
-                try {
-                    images[i] = Pixels({static_cast<const std::uint8_t*>(read.pData),read.RowPitch*side},read.RowPitch,side);
-                } catch (...) { context->Unmap(tile.get(),0); throw; }
-                context->Unmap(tile.get(),0);
+                context->CopySubresourceRegion(strip.get(),0,0,row*side,0,source.get(),0,&box);
             }
+            std::array<std::vector<std::uint32_t>,12> images;
+            D3D11_MAPPED_SUBRESOURCE read{};
+            winrt::check_hresult(context->Map(strip.get(),0,D3D11_MAP_READ,0,&read));
+            try {
+                const auto stride = std::size_t(read.RowPitch) * desc.Width;
+                const auto* pixels = static_cast<const std::uint8_t*>(read.pData);
+                for (unsigned row = 0; row < count && !page.cancelled; ++row)
+                    images[slots[row]] = Pixels({pixels + row*stride, stride}, read.RowPitch, desc.Width);
+            } catch (...) { context->Unmap(strip.get(),0); throw; }
+            context->Unmap(strip.get(),0);
             frame.Close();
             session.capture.Close();
             session.capture = nullptr;
             if (page.cancelled) return;
             std::error_code ec;
-            fs::create_directories(OutputDirectory(),ec);
+            fs::create_directories(dir,ec);
             if (ec) throw std::system_error(ec, "Creating thumbnail cache");
-            for (unsigned i = 0; i < images.size() && !page.cancelled; ++i) {
-                if (page.files[i].empty()) continue;
+            for (unsigned row = 0; row < count && !page.cancelled; ++row) {
+                const auto i = slots[row];
                 if (images[i].empty()) page.error += std::format(" rejected[{}]",i);
-                else if (!Save(OutputDirectory()/page.files[i],images[i])) page.error += std::format(" write failed[{}]",i);
+                else if (!Save(dir/page.files[i],images[i])) page.error += std::format(" write failed[{}]",i);
                 else ++page.saved;
             }
         }
-    }
-
-    const std::filesystem::path& OutputDirectory()
-    {
-        static const auto path = LocateMod();
-        return path;
     }
 
     void Capture(const std::shared_ptr<Page>& page)

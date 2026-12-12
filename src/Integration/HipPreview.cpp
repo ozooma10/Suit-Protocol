@@ -168,7 +168,7 @@ namespace SuitProtocol
             bool confirming{};
 
             std::shared_ptr<Thumbnail::Page> capture;
-            std::chrono::steady_clock::time_point stable{};
+            Thumbnail::Settle stable;
             bool attemptedCapture{};
             int updated{};
             std::string cacheStatus;
@@ -196,6 +196,11 @@ namespace SuitProtocol
                 if (capture) {
                     REX::INFO("[HipPreview] DDS saved={} error='{}'", capture->saved, capture->error);
                     if (picker.rebuilding) updated += capture->saved;
+                    else if (!unavailable && capture->error.empty()) {
+                        // No need to ask the worker again on a return visit.
+                        // Page changes cancel the request before it reaches here.
+                        for (auto& tile : tiles) if (tile.model) tile.asset->file.clear();
+                    }
                     capture.reset();
                 }
                 if (!picker.rebuilding) return;
@@ -225,29 +230,19 @@ namespace SuitProtocol
                     if (tile.model && !tile.asset->file.empty()) needed = true;
                 }
                 if (!needed) { attemptedCapture = true; return; }
-                const auto now = std::chrono::steady_clock::now();
-                if (stable == decltype(stable){}) stable = now;
-                if (now - stable < std::chrono::milliseconds(500)) return;
+                if (!stable.Ready(std::chrono::steady_clock::now(), picker.rebuilding)) return;
                 attemptedCapture = true;
                 auto page = std::make_shared<Thumbnail::Page>();
                 page->layout = OSFSettings::Preview::Layout(panel);
+                page->refresh = picker.rebuilding;
                 unsigned count{};
                 for (unsigned i = 0; i < tiles.size(); ++i) {
                     const auto& tile = tiles[i];
                     if (!tile.model || tile.asset->file.empty()) continue;
-                    const auto& dir = Thumbnail::OutputDirectory();
-                    if (dir.empty()) {
-                        page->unavailable = true;
-                        page->error = "Missing thumbnail output directory";
-                        break;
-                    }
-                    if (!picker.rebuilding && Thumbnail::Valid(dir / tile.asset->file)) continue;
                     page->files[i] = tile.asset->file;
                     ++count;
                 }
-                if (!count && !page->unavailable) return;
                 capture = std::move(page);
-                if (capture->unavailable) { capture->done = true; return; }
                 REX::INFO("[HipPreview] DDS capture={} page={} rebuild={}", count, picker.page, picker.rebuilding);
                 try { Thumbnail::Capture(capture); }
                 catch (const std::system_error& e) {

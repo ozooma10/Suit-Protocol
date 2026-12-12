@@ -4852,6 +4852,22 @@ namespace
         std::filesystem::remove(file);
     }
 
+    TEST(TestThumbnailWaitsForRenderingAndStablePage)
+    {
+        using namespace std::chrono_literals;
+        const Thumbnail::Settle::Clock::time_point start{};
+        Thumbnail::Settle wait;
+        for (int i = 0; i < 12; ++i) CHECK(!wait.Ready(start + i * 10ms, false));
+        CHECK(!wait.Ready(start + 499ms, false));
+        CHECK(wait.Ready(start + 500ms, false));
+        wait = {};
+        for (int i = 0; i < 12; ++i) CHECK(!wait.Ready(start + i * 10ms, true));
+        CHECK(wait.Ready(start + 250ms, true));
+        wait = {};
+        for (int i = 0; i < 11; ++i) CHECK(!wait.Ready(start + i * 50ms, true));
+        CHECK(wait.Ready(start + 550ms, true));
+    }
+
     TEST(TestHelmetThumbnailRebuild)
     {
         for (bool includeUnowned : {false, true}) {

@@ -4,7 +4,7 @@
 #include <cmath>
 #include <array>
 #include <atomic>
-#include <filesystem>
+#include <chrono>
 #include <memory>
 #include <string>
 
@@ -24,10 +24,27 @@ namespace SuitProtocol::Thumbnail
         return {unsigned(std::round(x-side*0.5F)), unsigned(std::round(y-side*0.5F)), side};
     }
 
+    struct Settle
+    {
+        using Clock = std::chrono::steady_clock;
+        Clock::time_point start{};
+        unsigned frames{};
+
+        // Give streamed textures time to settle even on slower machines.
+        // Only ordinary browsing needs the longer pause to debounce paging.
+        bool Ready(Clock::time_point now, bool rebuilding)
+        {
+            if (!frames) start = now;
+            ++frames;
+            return frames >= 12 && now - start >= std::chrono::milliseconds(rebuilding ? 250 : 500);
+        }
+    };
+
     struct Page
     {
         OSFSettings::Preview::GridLayout layout;
         std::array<std::string,12> files{};
+        bool refresh{};
         std::atomic_bool cancelled{};
         std::atomic_bool done{};
         int saved{};
@@ -35,7 +52,5 @@ namespace SuitProtocol::Thumbnail
         std::string error;
     };
 
-    // Physical mod directory, outside the game's virtual Data mount when using MO2.
-    const std::filesystem::path& OutputDirectory();
     void Capture(const std::shared_ptr<Page>& page);
 }
