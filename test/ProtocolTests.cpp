@@ -14,6 +14,7 @@
 #include "Core/GeometryFadeState.h"
 #include "Core/BeltTether.h"
 #include "Core/HipFits.h"
+#include "Core/HelmetPicker.h"
 #include "Core/StarfieldNif.h"
 #include "Core/GripMotion.h"
 #include "Core/HapticPatterns.h"
@@ -4776,6 +4777,36 @@ namespace
         try { (void)HipFits::Read(file); } catch (const std::exception&) { rejected = true; }
         CHECK(rejected);
         std::filesystem::remove(file);
+    }
+
+    TEST(TestHelmetPicker)
+    {
+        HelmetPicker picker;
+        picker.Add(50, "Equipped", true);
+        picker.Add(50, "Duplicate", false);
+        picker.Add(60, "Z", true);
+        for (unsigned i = 1; i <= 13; ++i) picker.Add(i, "Other", false);
+        picker.Finish();
+        CHECK(picker.Count(false) == 2 && picker.Count(true) == 15);
+        CHECK(picker.Index(0) == 0 && picker.Index(1) == 14 && picker.Index(2) == -1);
+        picker.Request(HelmetPicker::Open, true);
+        CHECK(!picker.open);
+        picker.Request(HelmetPicker::Open, false);
+        CHECK(picker.open && !picker.all && picker.Pages() == 1);
+        CHECK(picker.Request(HelmetPicker::Choose + 1, false) == -1);
+        picker.Request(HelmetPicker::All, false);
+        CHECK(picker.Pages() == 2 && picker.Index(11) == 11);
+        picker.Request(HelmetPicker::Next, false);
+        picker.Request(HelmetPicker::Next, false);
+        CHECK(picker.page == 1 && picker.Index(2) == 14 && picker.Index(3) == -1);
+        CHECK(picker.Request(HelmetPicker::Choose + 1, false) == -1);
+        CHECK(picker.Request(HelmetPicker::Choose + 13, false) == 13 && picker.selected == 0);
+        picker.selected = 13;
+        picker.Request(HelmetPicker::Inventory, false);
+        picker.Request(HelmetPicker::Close, false);
+        CHECK(!picker.open && picker.selected == 13);
+        picker.Request(HelmetPicker::Open, false);
+        CHECK(picker.open && picker.all && picker.page == 1);
     }
 
     TEST(TestHipFitAxes)
