@@ -53,6 +53,8 @@ Under **Advanced**, **Show unowned helmets** adds other standalone helmets from 
 
 **Save for this suit** fits current and future helmets on that suit. **Save for this pair only** keeps a separate correction. Removing a custom fit restores the next applicable fit. Save or discard edits before changing helmets. Back closes the picker. Leaving the editor drops unsaved edits.
 
+Suit Protocol includes base fits for selected vanilla suits and helmet combinations. They use the original meshes. Body shape, movement and mesh replacers can change the fit.
+
 Fits apply to matching gear on you and your companions across saves. The editor writes only your changes to `Documents/My Games/Starfield/SFSE/SuitProtocol/HipFits_Custom.json`. If that file is missing, it reads your old `HipFits.json` in the same folder and carries those fits forward on the next save.
 
 Your pair fit wins, then your suit default, then the author's pair fit, then the author's suit default. Otherwise the fit is automatic. The three global offsets apply underneath all fits.
@@ -74,7 +76,7 @@ Your pair fit wins, then your suit default, then the author's pair fit, then the
 
 ## Custom helmet fits
 
-For hip placement, copy just the entries you want to share from `HipFits_Custom.json`. Publish a base `Data/SFSE/Plugins/SuitProtocol/HipFits.json` or use `Data/SFSE/Plugins/SuitProtocol/HipFits/<mod-name>.json` so multiple packs can coexist. The game loads the base first, then packs in filename order. Later files replace only matching entries. Restart the game to load updates.
+For hip placement, copy just the entries you want to share from `HipFits_Custom.json`. Use `Data/SFSE/Plugins/SuitProtocol/HipFits/<mod-name>.json` so your pack can coexist with the included `HipFits.json` and other packs. The game loads the base first, then packs in filename order. Later files replace only matching entries. Restart the game to load updates.
 
 Keys use the lowercase plugin name and six-digit uppercase local FormID. The empty helmet key sets the suit default. Each array gives along-belt, height and clearance offsets in whole millimetres from −50 to +50.
 

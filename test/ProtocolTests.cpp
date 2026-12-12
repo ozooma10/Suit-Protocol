@@ -4791,6 +4791,21 @@ namespace
         std::filesystem::remove(file);
     }
 
+    TEST(TestVanillaHipFits)
+    {
+        HipFitLibrary fits;
+        CHECK(fits.Load(FindProjectRoot() / "dist/SFSE/Plugins/SuitProtocol", {}).empty());
+        const auto ranger = fits.Resolve({ "starfield.esm|227CA0", "starfield.esm|1E2B17" });
+        CHECK(ranger.fromAuthor && ranger.scope == FitScope::Suit && !ranger.CanReset());
+        CHECK((ranger.mm == HipFit{ 14, 4, 10 }));
+
+        const auto mercury = fits.Resolve({ "starfield.esm|1D0F96", "starfield.esm|257806" });
+        CHECK(mercury.fromAuthor && mercury.scope == FitScope::Pair && !mercury.CanReset());
+        CHECK((mercury.mm == HipFit{ 9, -5, 10 }));
+        CHECK(fits.Resolve({ "starfield.esm|1D0F96", "starfield.esm|1E2B17" }).scope == FitScope::Automatic);
+        CHECK(fits.Resolve({ "starfield.esm|1E2B18", "starfield.esm|1E2B17" }).scope == FitScope::Automatic);
+    }
+
     TEST(TestPublishedAndPersonalHipFits)
     {
         namespace fs = std::filesystem;
