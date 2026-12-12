@@ -13,6 +13,7 @@ namespace SuitProtocol::Thumbnail
         std::atomic_bool cancelled{};
         std::atomic_bool done{};
         int saved{};
+        bool unavailable{};
         std::string error;
     };
 

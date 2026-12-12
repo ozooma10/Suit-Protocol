@@ -19,9 +19,9 @@ namespace SuitProtocol
             std::string name;
             bool owned;
         };
-        enum Command { Open = 20, Close, Inventory, All, Previous, Next, Choose = 100 };
+        enum Command { Open = 20, Close, Inventory, All, Previous, Next, Rebuild, StopRebuild, Choose = 100 };
         static constexpr int PageSize = 12;
-        bool open{}, all{};
+        bool open{}, all{}, rebuilding{};
         int page{}, selected{};
         std::vector<Item> items;
 
@@ -51,10 +51,25 @@ namespace SuitProtocol
             return all ? i : inventory[i];
         }
 
+        // The full catalog is a temporary view. Never replace the user's
+        // selection, and restore the exact tab and page even after cancellation.
+        bool AdvanceRebuild()
+        {
+            if (!rebuilding) return false;
+            if (page + 1 < Pages()) { ++page; return true; }
+            EndRebuild();
+            return false;
+        }
+
         // Only commit a new selection after the preview clone attaches successfully.
         int Request(int command, bool dirty)
         {
-            if (command == Close) { open = false; return -1; }
+            if (command == Close || command == StopRebuild) {
+                if (rebuilding) EndRebuild();
+                if (command == Close) open = false;
+                return -1;
+            }
+            if (rebuilding) return -1;
             if (dirty || items.empty()) return -1;
             if (!open) {
                 if (command != Open) return -1;
@@ -62,6 +77,11 @@ namespace SuitProtocol
                 if (!items[selected].owned) all = true;
                 page = all ? selected / PageSize :
                     static_cast<int>(std::ranges::find(inventory, selected) - inventory.begin()) / PageSize;
+            } else if (command == Rebuild) {
+                savedAll = all;
+                savedPage = page;
+                rebuilding = all = true;
+                page = 0;
             } else if (command == Inventory || command == All) {
                 all = command == All;
                 page = 0;
@@ -76,6 +96,15 @@ namespace SuitProtocol
         }
 
     private:
+        void EndRebuild()
+        {
+            rebuilding = false;
+            all = savedAll;
+            page = savedPage;
+        }
+
+        bool savedAll{};
+        int savedPage{};
         std::unordered_set<std::uint32_t> seen;
         std::vector<int> inventory;
     };

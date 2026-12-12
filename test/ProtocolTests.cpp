@@ -4820,6 +4820,38 @@ namespace
         std::filesystem::remove(file);
     }
 
+    TEST(TestHelmetThumbnailRebuild)
+    {
+        HelmetPicker picker;
+        for (unsigned i = 1; i <= 25; ++i) picker.Add(i, "Helmet", i < 15);
+        picker.Finish();
+        picker.Request(HelmetPicker::Rebuild, false);
+        CHECK(!picker.open && !picker.rebuilding);
+        picker.selected = 13;
+        picker.Request(HelmetPicker::Open, false);
+        CHECK(!picker.all && picker.page == 1);
+        picker.Request(HelmetPicker::Rebuild, true);
+        CHECK(!picker.rebuilding);
+        picker.Request(HelmetPicker::Rebuild, false);
+        CHECK(picker.rebuilding && picker.all && picker.page == 0);
+        CHECK(picker.Request(HelmetPicker::Choose + 2, false) == -1);
+        picker.Request(HelmetPicker::Inventory, false);
+        picker.Request(HelmetPicker::Next, false);
+        CHECK(picker.all && picker.page == 0);
+        CHECK(picker.AdvanceRebuild() && picker.page == 1);
+        CHECK(picker.AdvanceRebuild() && picker.page == 2 && picker.Index(1) == -1);
+        CHECK(!picker.AdvanceRebuild() && !picker.rebuilding);
+        CHECK(picker.open && !picker.all && picker.page == 1 && picker.selected == 13);
+        picker.Request(HelmetPicker::All, false);
+        picker.Request(HelmetPicker::Next, false);
+        picker.Request(HelmetPicker::Rebuild, false);
+        picker.Request(HelmetPicker::StopRebuild, false);
+        CHECK(picker.open && !picker.rebuilding && picker.all && picker.page == 1);
+        picker.Request(HelmetPicker::Rebuild, false);
+        picker.Request(HelmetPicker::Close, false);
+        CHECK(!picker.open && !picker.rebuilding && picker.page == 1 && picker.selected == 13);
+    }
+
     TEST(TestHelmetPicker)
     {
         HelmetPicker picker;

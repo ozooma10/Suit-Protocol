@@ -90,17 +90,17 @@ namespace SuitProtocol
                 diameter = 0.44F;
             }
 
-            void Prepare(RE::Actor& actor, const HelmetPicker::Item& item, bool rejected)
+            void Prepare(RE::Actor& actor, const HelmetPicker::Item& item, bool rejected, bool refresh)
             {
                 Clear();
                 form = item.form;
                 auto* armor = RE::TESForm::LookupByID<RE::TESObjectARMO>(form);
-                if (!armor || rejected) return;
+                if (!armor || (rejected && !refresh)) return;
                 const char* path = armor->worldModels[0].model.c_str();
                 if (!path || !*path) return;
                 const bool instance = item.owned && bool(InventoryAppearance(actor, armor));
                 file = Thumbnail::Filename(HipFitStore::Identify(0, form).helmet, path, instance);
-                if (file.empty()) return;
+                if (file.empty() || refresh) return;
                 auto url = std::string(Thumbnail::Directory) + file;
                 if (Thumbnail::Valid(std::filesystem::path("Data") / url)) {
                     image = std::move(url);
@@ -161,6 +161,8 @@ namespace SuitProtocol
             std::shared_ptr<Thumbnail::Page> capture;
             std::chrono::steady_clock::time_point stable{};
             bool attemptedCapture{};
+            int updated{};
+            std::string cacheStatus;
 
             void CancelCapture()
             {
@@ -176,12 +178,58 @@ namespace SuitProtocol
                 for (auto& tile : tiles) tile.Clear();
             }
 
-            void CachePage()
+            int Request(int command)
             {
-                if (capture && capture->done) {
+                if (picker.rebuilding && command != HelmetPicker::Close && command != HelmetPicker::StopRebuild)
+                    return -1;
+                const bool wasRebuilding = picker.rebuilding;
+                CancelCapture();
+                cacheStatus.clear();
+                const int index = picker.Request(command, Dirty());
+                if (picker.rebuilding != wasRebuilding) {
+                    for (auto& tile : tiles) tile.Clear();
+                    if (picker.rebuilding) {
+                        updated = 0;
+                        rejected.clear();
+                    } else {
+                        attemptedCapture = true;
+                        cacheStatus = "Rebuild stopped. Saved thumbnails kept.";
+                    }
+                }
+                return index;
+            }
+
+            // Change pages only between ticks, before the menu and camera read
+            // the next set of slots. A failed page never erases previous files.
+            void PollCapture()
+            {
+                if (!attemptedCapture || (capture && !capture->done)) return;
+                const bool unavailable = capture && capture->unavailable;
+                if (capture) {
                     REX::INFO("[HipPreview] DDS saved={} error='{}'", capture->saved, capture->error);
+                    if (picker.rebuilding) updated += capture->saved;
                     capture.reset();
                 }
+                if (!picker.rebuilding) return;
+                if (unavailable) {
+                    Request(HelmetPicker::StopRebuild);
+                    cacheStatus = "Capture unavailable. Saved thumbnails kept.";
+                    return;
+                }
+                if (picker.AdvanceRebuild()) {
+                    CancelCapture();
+                    return;
+                }
+                for (auto& tile : tiles) tile.Clear();
+                const int total = picker.Count(true);
+                cacheStatus = updated == total ?
+                    std::format("Rebuilt {} thumbnails. Restart to load new files.", updated) :
+                    std::format("Rebuilt {} of {} thumbnails. Skipped {}.", updated, total, total-updated);
+                REX::INFO("[HipPreview] {}", cacheStatus);
+            }
+
+            void CachePage()
+            {
                 if (!picker.open || attemptedCapture) return;
                 for (const auto& tile : tiles)
                     if (tile.form && tile.image.empty() && !tile.attempted) return;
@@ -195,17 +243,24 @@ namespace SuitProtocol
                     const auto& tile = tiles[i];
                     if (!tile.model || tile.file.empty()) continue;
                     const auto& dir = Thumbnail::OutputDirectory();
-                    if (dir.empty() || Thumbnail::Valid(dir / tile.file)) continue;
+                    if (dir.empty()) {
+                        page->unavailable = true;
+                        page->error = "Missing thumbnail output directory";
+                        break;
+                    }
+                    if (!picker.rebuilding && Thumbnail::Valid(dir / tile.file)) continue;
                     page->files[i] = tile.file;
                     ++count;
                 }
-                if (!count) return;
-                REX::INFO("[HipPreview] DDS missing={} page={}", count, picker.page);
+                if (!count && !page->unavailable) return;
                 capture = std::move(page);
+                if (capture->unavailable) { capture->done = true; return; }
+                REX::INFO("[HipPreview] DDS capture={} page={} rebuild={}", count, picker.page, picker.rebuilding);
                 try { Thumbnail::Capture(capture); }
                 catch (const std::system_error& e) {
-                    REX::WARN("[HipPreview] Cannot start thumbnail capture: {}", e.what());
-                    capture.reset();
+                    capture->error = e.what();
+                    capture->unavailable = true;
+                    capture->done = true;
                 }
             }
 
@@ -280,6 +335,16 @@ namespace SuitProtocol
             Label(picker.tabs[1].label, std::format("All   {}", source.Count(true)));
             picker.tabs[0].primary = HelmetPicker::Inventory;
             picker.tabs[1].primary = HelmetPicker::All;
+            if (source.open) {
+                auto& action = panel.pickerAction;
+                panel.pickerBusy = source.rebuilding;
+                action.enabled = true;
+                action.primary = source.rebuilding ? HelmetPicker::StopRebuild : HelmetPicker::Rebuild;
+                Label(action.label, source.rebuilding ? "Cancel rebuild" : "Rebuild thumbnail cache");
+                Label(action.value, source.rebuilding ?
+                    std::format("Rebuilding thumbnails   {} / {}", source.page * HelmetPicker::PageSize, source.Count(true)) :
+                    state.cacheStatus);
+            }
             // Never instantiate the entire catalog. Release off-page clones immediately
             // and amortize model loads over successive menu ticks.
             int budget = 2;
@@ -288,7 +353,8 @@ namespace SuitProtocol
                 auto& tile = state.tiles[i];
                 if (index < 0) { if (tile.form) tile.Clear(); continue; }
                 const auto& item = source.items[index];
-                if (tile.form != item.form) tile.Prepare(actor, item, state.rejected.contains(item.form));
+                if (tile.form != item.form)
+                    tile.Prepare(actor, item, state.rejected.contains(item.form), source.rebuilding);
                 if (!tile.image.empty()) {
                     Label(panel.images[i], tile.image);
                 } else if (!tile.attempted && budget > 0) {
@@ -395,9 +461,8 @@ namespace SuitProtocol
             }
         }
         if (editor && input.command >= HelmetPicker::Open) {
-            editor->CancelCapture();
             auto& picker = editor->picker;
-            const int index = picker.Request(input.command, editor->Dirty());
+            const int index = editor->Request(input.command);
             editor->confirming = false;
             editor->notice.clear();
             if (index >= 0) {
@@ -411,6 +476,7 @@ namespace SuitProtocol
                 picker.open = false;
             }
         }
+        if (editor) editor->PollCapture();
         const auto& hips = preview->m_bones[0]->world;
         // Fixed framing relative to the body. Following the helmet would hide adjustments.
         const auto& right = hips.rotate[2]; // negative actor right

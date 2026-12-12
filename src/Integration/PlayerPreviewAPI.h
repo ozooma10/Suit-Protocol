@@ -61,6 +61,10 @@ namespace OSFSettings::Preview
         Picker picker{};
         // Optional Data-relative DDS paths, indexed like picker.choices.
         char images[12][257]{};
+        // Optional action above the grid. Its value is a short status line.
+        // While busy only the action and Back remain available.
+        Control pickerAction{};
+        bool pickerBusy{};
     };
 
     // Runs on menu ticks. Only attach owned objects to the private actor root.
@@ -77,5 +81,5 @@ namespace OSFSettings::Preview
         const char* hint{};
     };
     using Register = bool (*)(const char* mod, const char* const* keys, std::uint32_t count, const Provider* provider) noexcept;
-    inline constexpr char Export[] = "OSFSettings_RegisterPlayerPreview4";
+    inline constexpr char Export[] = "OSFSettings_RegisterPlayerPreview5";
 }

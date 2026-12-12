@@ -47,9 +47,9 @@ With the paired OSF Settings preview build on Steam 1.16.244, open **Hip positio
 - Use the arrow keys or D-pad to select a row with up/down and adjust it with left/right in 1 mm steps. **Clearance** moves the helmet away from the suit.
 - On a controller, use LB/RB to rotate, X to zoom out and Y to zoom in.
 
-The picker uses 160×160 DDS thumbnails. Leave a page open for half a second to cache missing helmets, including those added by mods. Windows Graphics Capture reads the Starfield window and only the missing tiles are saved. If capture is unavailable the picker keeps showing live models. MO2 picks up new files on the next game launch.
+Thumbnails are generated locally as you browse, including for modded helmets. After a page settles for half a second, Windows Graphics Capture reads the Starfield window and saves only missing helmet tiles as 160×160 DDS files in `textures/SuitProtocol/HipThumbnails`. MO2 picks up new files on the next game launch. If capture is unavailable the picker keeps showing live models.
 
-The cache is in `textures/SuitProtocol/HipThumbnails` beside the mod’s other files. To refresh a texture replacer that keeps the same model path, clear that folder with the game closed. Saved fits are separate.
+After installing a texture replacer, select **Rebuild thumbnail cache** above the grid. With a controller, press Up from the first row and confirm. The picker cycles through all pages and returns to your previous tab and page. **Cancel rebuild** keeps completed thumbnails. Neither action changes your gear or saved fits.
 
 **Save for this suit** fits current and future helmets on that suit. **Save for this pair only** keeps a separate correction. **Use suit default** removes that exception. Save or discard edits before changing helmets. Back closes the picker. Leaving the editor drops unsaved edits.
 

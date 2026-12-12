@@ -168,9 +168,9 @@ namespace SuitProtocol::Thumbnail
                 std::scoped_lock lock(gate);
                 if (!page->cancelled) ReadPage(*page);
             }
-            catch (const winrt::hresult_error& e) { page->error = winrt::to_string(e.message()); }
-            catch (const std::exception& e) { page->error = e.what(); }
-            catch (...) { page->error = "Unknown capture error"; }
+            catch (const winrt::hresult_error& e) { page->unavailable = true; page->error = winrt::to_string(e.message()); }
+            catch (const std::exception& e) { page->unavailable = true; page->error = e.what(); }
+            catch (...) { page->unavailable = true; page->error = "Unknown capture error"; }
             page->done = true;
         }).detach();
     }

@@ -2,7 +2,7 @@
 [CmdletBinding()]
 param(
     [ValidateSet('Start','Status','Command','Capture','Preview','Finish','Stop')][string]$Action = 'Status',
-    [ValidateSet('State','Editor','Picker','Tab','Next','Previous','Choice','Back','Rotate','Zoom','Close')]
+    [ValidateSet('State','Editor','Picker','Tab','Next','Previous','Choice','GridAction','Back','Rotate','Zoom','Close')]
     [string]$Step = 'State',
     [ValidateRange(0,11)][int]$Index = 0,
     [string]$FixtureSave = '',
