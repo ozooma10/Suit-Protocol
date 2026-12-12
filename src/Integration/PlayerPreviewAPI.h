@@ -28,6 +28,7 @@ namespace OSFSettings::Preview
         bool expanded{};
         int command{};   // provider-defined button ID, 0 for no button
         float dx{}, dy{}; // marker drag in viewport widths, +right and +up
+        int failedImage{}; // choice command whose DDS failed to load, or zero
     };
 
     struct Control
@@ -58,6 +59,8 @@ namespace OSFSettings::Preview
         char subject[192]{}, detail[192]{}, status[224]{}, help[160]{};
         Control controls[8]{};
         Picker picker{};
+        // Optional Data-relative DDS paths, indexed like picker.choices.
+        char images[12][257]{};
     };
 
     // Runs on menu ticks. Only attach owned objects to the private actor root.
@@ -74,5 +77,5 @@ namespace OSFSettings::Preview
         const char* hint{};
     };
     using Register = bool (*)(const char* mod, const char* const* keys, std::uint32_t count, const Provider* provider) noexcept;
-    inline constexpr char Export[] = "OSFSettings_RegisterPlayerPreview3";
+    inline constexpr char Export[] = "OSFSettings_RegisterPlayerPreview4";
 }

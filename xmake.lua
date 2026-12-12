@@ -31,6 +31,7 @@ target("Suit Protocol")
     -- Building never touches the live mod; suit-protocol-deploy does.
     set_values("commonlib.plugin.install", false)
 
+    add_syslinks("user32", "d3d11", "dxgi", "windowsapp", "runtimeobject")
     add_options("dev_telemetry", "profiling")
     add_packages("nlohmann_json")
     add_files("src/**.cpp")

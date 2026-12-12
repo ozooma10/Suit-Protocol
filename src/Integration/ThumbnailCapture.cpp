@@ -1,0 +1,177 @@
+#include "Integration/ThumbnailCapture.h"
+#include "Core/HelmetThumbnail.h"
+
+#include <Windows.h>
+#include <d3d11.h>
+#include <windows.graphics.capture.interop.h>
+#include <windows.graphics.directx.direct3d11.interop.h>
+#include <winrt/Windows.Foundation.h>
+#include <winrt/Windows.Graphics.Capture.h>
+#include <winrt/Windows.Graphics.DirectX.Direct3D11.h>
+#include <mutex>
+#include <thread>
+
+namespace SuitProtocol::Thumbnail
+{
+    namespace
+    {
+        namespace WGC = winrt::Windows::Graphics::Capture;
+        namespace DX = winrt::Windows::Graphics::DirectX;
+        namespace fs = std::filesystem;
+
+        fs::path LocateMod()
+        {
+            // Resolve the installed plugin through the file handle. Creating new
+            // paths in virtual Data would put generated files in MO2's overwrite.
+            auto file = CreateFileW(L"Data\\SFSE\\Plugins\\Suit Protocol.dll", FILE_READ_ATTRIBUTES,
+                FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, 0, nullptr);
+            if (file == INVALID_HANDLE_VALUE) return {};
+            wchar_t path[2048]{};
+            const auto length = GetFinalPathNameByHandleW(file,path,std::size(path),FILE_NAME_NORMALIZED);
+            CloseHandle(file);
+            if (!length || length >= std::size(path)) return {};
+            fs::path plugins = fs::path(path).parent_path();
+            const auto root = plugins.parent_path().parent_path();
+            if (_wcsicmp(plugins.filename().c_str(),L"Plugins") ||
+                _wcsicmp(plugins.parent_path().filename().c_str(),L"SFSE") ||
+                !_wcsicmp(root.filename().c_str(),L"overwrite")) return {};
+            return (root / Directory).make_preferred();
+        }
+
+        BOOL CALLBACK FindGame(HWND window, LPARAM out)
+        {
+            DWORD pid{};
+            GetWindowThreadProcessId(window,&pid);
+            if (pid != GetCurrentProcessId() || !IsWindowVisible(window) || IsIconic(window) ||
+                GetWindow(window,GW_OWNER)) return TRUE;
+            wchar_t title[128]{};
+            GetWindowTextW(window,title,std::size(title));
+            if (!std::wstring_view(title).starts_with(L"Starfield")) return TRUE;
+            *reinterpret_cast<HWND*>(out) = window;
+            return FALSE;
+        }
+
+        struct Apartment
+        {
+            Apartment() { winrt::init_apartment(winrt::apartment_type::multi_threaded); }
+            ~Apartment() { winrt::uninit_apartment(); }
+        };
+
+        struct Session
+        {
+            WGC::Direct3D11CaptureFramePool pool{nullptr};
+            WGC::GraphicsCaptureSession capture{nullptr};
+            ~Session()
+            {
+                try { if (capture) capture.Close(); } catch (...) {}
+                try { if (pool) pool.Close(); } catch (...) {}
+            }
+        };
+
+        void ReadPage(Page& page)
+        {
+            Apartment apartment;
+            HWND window{};
+            EnumWindows(FindGame,reinterpret_cast<LPARAM>(&window));
+            if (!window || !WGC::GraphicsCaptureSession::IsSupported())
+                throw std::runtime_error("Game window capture unavailable");
+            auto factory = winrt::get_activation_factory<WGC::GraphicsCaptureItem,IGraphicsCaptureItemInterop>();
+            WGC::GraphicsCaptureItem item{nullptr};
+            winrt::check_hresult(factory->CreateForWindow(window,winrt::guid_of<WGC::GraphicsCaptureItem>(),winrt::put_abi(item)));
+            const auto size = item.Size();
+            RECT client{};
+            if (!GetClientRect(window,&client) || size.Width != client.right || size.Height != client.bottom ||
+                size.Width > 8192 || size.Height > 8192 || !Region(size.Width,size.Height,0).side)
+                throw std::runtime_error("Unrecognized game client dimensions");
+
+            winrt::com_ptr<ID3D11Device> device;
+            winrt::com_ptr<ID3D11DeviceContext> context;
+            winrt::check_hresult(D3D11CreateDevice(nullptr,D3D_DRIVER_TYPE_HARDWARE,nullptr,
+                D3D11_CREATE_DEVICE_BGRA_SUPPORT,nullptr,0,D3D11_SDK_VERSION,device.put(),nullptr,context.put()));
+            auto dxgi = device.as<IDXGIDevice>();
+            winrt::com_ptr<::IInspectable> inspectable;
+            winrt::check_hresult(CreateDirect3D11DeviceFromDXGIDevice(dxgi.get(),inspectable.put()));
+            Session session;
+            session.pool = WGC::Direct3D11CaptureFramePool::CreateFreeThreaded(
+                inspectable.as<DX::Direct3D11::IDirect3DDevice>(),DX::DirectXPixelFormat::B8G8R8A8UIntNormalized,1,size);
+            session.capture = session.pool.CreateCaptureSession(item);
+            session.capture.IsCursorCaptureEnabled(false);
+            if (page.cancelled) return;
+            session.capture.StartCapture();
+            WGC::Direct3D11CaptureFrame frame{nullptr};
+            for (int i = 0; !page.cancelled && i < 80; ++i) {
+                frame = session.pool.TryGetNextFrame();
+                if (frame) break;
+                Sleep(10);
+            }
+            if (page.cancelled) return;
+            if (!frame || frame.ContentSize().Width != size.Width || frame.ContentSize().Height != size.Height)
+                throw std::runtime_error("Game frame unavailable or resized");
+            auto access = frame.Surface().as<::Windows::Graphics::DirectX::Direct3D11::IDirect3DDxgiInterfaceAccess>();
+            winrt::com_ptr<ID3D11Texture2D> source;
+            winrt::check_hresult(access->GetInterface(__uuidof(ID3D11Texture2D),source.put_void()));
+            D3D11_TEXTURE2D_DESC desc{};
+            source->GetDesc(&desc);
+            if (desc.Format != DXGI_FORMAT_B8G8R8A8_UNORM || desc.SampleDesc.Count != 1 ||
+                desc.Width < unsigned(size.Width) || desc.Height < unsigned(size.Height))
+                throw std::runtime_error("Unexpected frame format");
+
+            // Only the missing thumbnail squares cross from GPU to CPU. The
+            // worker never reads the desktop, writes a full frame or touches RE.
+            desc.Width = desc.Height = Region(size.Width,size.Height,0).side;
+            desc.BindFlags = desc.MiscFlags = 0;
+            desc.Usage = D3D11_USAGE_STAGING;
+            desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+            winrt::com_ptr<ID3D11Texture2D> tile;
+            winrt::check_hresult(device->CreateTexture2D(&desc,nullptr,tile.put()));
+            std::array<std::vector<std::uint32_t>,12> images;
+            for (unsigned i = 0; i < images.size() && !page.cancelled; ++i) {
+                if (page.files[i].empty()) continue;
+                const auto [x,y,side] = Region(size.Width,size.Height,i);
+                const D3D11_BOX box{x,y,0,x+side,y+side,1};
+                context->CopySubresourceRegion(tile.get(),0,0,0,0,source.get(),0,&box);
+                D3D11_MAPPED_SUBRESOURCE read{};
+                winrt::check_hresult(context->Map(tile.get(),0,D3D11_MAP_READ,0,&read));
+                try {
+                    images[i] = Pixels({static_cast<const std::uint8_t*>(read.pData),read.RowPitch*side},read.RowPitch,side);
+                } catch (...) { context->Unmap(tile.get(),0); throw; }
+                context->Unmap(tile.get(),0);
+            }
+            frame.Close();
+            session.capture.Close();
+            session.capture = nullptr;
+            if (page.cancelled) return;
+            std::error_code ec;
+            fs::create_directories(OutputDirectory(),ec);
+            if (ec) throw std::system_error(ec, "Creating thumbnail cache");
+            for (unsigned i = 0; i < images.size() && !page.cancelled; ++i) {
+                if (page.files[i].empty()) continue;
+                if (images[i].empty()) page.error += std::format(" rejected[{}]",i);
+                else if (!Save(OutputDirectory()/page.files[i],images[i])) page.error += std::format(" write failed[{}]",i);
+                else ++page.saved;
+            }
+        }
+    }
+
+    const std::filesystem::path& OutputDirectory()
+    {
+        static const auto path = LocateMod();
+        return path;
+    }
+
+    void Capture(const std::shared_ptr<Page>& page)
+    {
+        std::thread([page] {
+            // A closing menu may still be releasing its capture resources.
+            static std::mutex gate;
+            try {
+                std::scoped_lock lock(gate);
+                if (!page->cancelled) ReadPage(*page);
+            }
+            catch (const winrt::hresult_error& e) { page->error = winrt::to_string(e.message()); }
+            catch (const std::exception& e) { page->error = e.what(); }
+            catch (...) { page->error = "Unknown capture error"; }
+            page->done = true;
+        }).detach();
+    }
+}

@@ -1,5 +1,7 @@
 #include "Integration/HipPreview.h"
 #include "Core/HelmetPicker.h"
+#include "Core/HelmetThumbnail.h"
+#include "Integration/ThumbnailCapture.h"
 #include "RE/T/TESDataHandler.h"
 #include "Integration/HelmetAppearance.h"
 #include "Integration/HelmetGripRuntime.h"
@@ -73,19 +75,42 @@ namespace SuitProtocol
             RE::NiPoint3 center{0.F, 0.009F, 0.143F};
             float diameter{0.44F};
             std::uint32_t form{};
+            std::string file, image;
+            bool attempted{};
 
             void Clear()
             {
                 if (model && model->parent) Util::DetachChild(model->parent, model.get());
                 model.reset();
                 form = 0;
+                file.clear();
+                image.clear();
+                attempted = false;
                 center = {0.F, 0.009F, 0.143F};
                 diameter = 0.44F;
             }
 
+            void Prepare(RE::Actor& actor, const HelmetPicker::Item& item, bool rejected)
+            {
+                Clear();
+                form = item.form;
+                auto* armor = RE::TESForm::LookupByID<RE::TESObjectARMO>(form);
+                if (!armor || rejected) return;
+                const char* path = armor->worldModels[0].model.c_str();
+                if (!path || !*path) return;
+                const bool instance = item.owned && bool(InventoryAppearance(actor, armor));
+                file = Thumbnail::Filename(HipFitStore::Identify(0, form).helmet, path, instance);
+                if (file.empty()) return;
+                auto url = std::string(Thumbnail::Directory) + file;
+                if (Thumbnail::Valid(std::filesystem::path("Data") / url)) {
+                    image = std::move(url);
+                    REX::DEBUG("[HipPreview] DDS hit {:08X} {}", form, file);
+                }
+            }
+
             void Load(RE::Actor& actor, RE::NiNode* parent, const HelmetPicker::Item& item)
             {
-                form = item.form;
+                attempted = true;
                 auto* armor = RE::TESForm::LookupByID<RE::TESObjectARMO>(form);
                 if (!armor) return;
                 const char* path = armor->worldModels[0].model.c_str();
@@ -132,7 +157,57 @@ namespace SuitProtocol
             std::string notice;
             bool confirming{};
 
-            ~Editor() { for (auto& tile : tiles) tile.Clear(); }
+            std::unordered_set<std::uint32_t> rejected;
+            std::shared_ptr<Thumbnail::Page> capture;
+            std::chrono::steady_clock::time_point stable{};
+            bool attemptedCapture{};
+
+            void CancelCapture()
+            {
+                if (capture) capture->cancelled = true;
+                capture.reset();
+                stable = {};
+                attemptedCapture = false;
+            }
+
+            ~Editor()
+            {
+                CancelCapture();
+                for (auto& tile : tiles) tile.Clear();
+            }
+
+            void CachePage()
+            {
+                if (capture && capture->done) {
+                    REX::INFO("[HipPreview] DDS saved={} error='{}'", capture->saved, capture->error);
+                    capture.reset();
+                }
+                if (!picker.open || attemptedCapture) return;
+                for (const auto& tile : tiles)
+                    if (tile.form && tile.image.empty() && !tile.attempted) return;
+                const auto now = std::chrono::steady_clock::now();
+                if (stable == decltype(stable){}) stable = now;
+                if (now - stable < std::chrono::milliseconds(500)) return;
+                attemptedCapture = true;
+                auto page = std::make_shared<Thumbnail::Page>();
+                unsigned count{};
+                for (unsigned i = 0; i < tiles.size(); ++i) {
+                    const auto& tile = tiles[i];
+                    if (!tile.model || tile.file.empty()) continue;
+                    const auto& dir = Thumbnail::OutputDirectory();
+                    if (dir.empty() || Thumbnail::Valid(dir / tile.file)) continue;
+                    page->files[i] = tile.file;
+                    ++count;
+                }
+                if (!count) return;
+                REX::INFO("[HipPreview] DDS missing={} page={}", count, picker.page);
+                capture = std::move(page);
+                try { Thumbnail::Capture(capture); }
+                catch (const std::system_error& e) {
+                    REX::WARN("[HipPreview] Cannot start thumbnail capture: {}", e.what());
+                    capture.reset();
+                }
+            }
 
             void Select(const HipFitKey& key)
             {
@@ -213,21 +288,22 @@ namespace SuitProtocol
                 auto& tile = state.tiles[i];
                 if (index < 0) { if (tile.form) tile.Clear(); continue; }
                 const auto& item = source.items[index];
-                if (tile.form != item.form) {
-                    if (tile.form) tile.Clear();
-                    if (budget > 0) {
-                        --budget;
-                        tile.Load(actor, parent, item);
-                        if (!tile.model) REX::WARN("[HipPreview] no thumbnail for {:08X}", item.form);
-                    }
+                if (tile.form != item.form) tile.Prepare(actor, item, state.rejected.contains(item.form));
+                if (!tile.image.empty()) {
+                    Label(panel.images[i], tile.image);
+                } else if (!tile.attempted && budget > 0) {
+                    --budget;
+                    tile.Load(actor, parent, item);
+                    if (!tile.model) REX::WARN("[HipPreview] no thumbnail for {:08X}", item.form);
                 }
                 auto& choice = picker.choices[i];
                 Label(choice.label, item.name);
                 choice.command = HelmetPicker::Choose + index;
                 choice.selected = index == source.selected;
-                choice.ready = bool(tile.model);
-                choice.failed = tile.form && !tile.model;
+                choice.ready = bool(tile.model) || !tile.image.empty();
+                choice.failed = tile.attempted && !tile.model;
             }
+            state.CachePage();
             view.placeThumbnail = [](void* root, unsigned index, const OSFSettings::Preview::Thumbnail& target) noexcept {
                 if (editor && index < editor->tiles.size())
                     editor->tiles[index].Place(static_cast<RE::NiAVObject*>(root), target);
@@ -308,7 +384,18 @@ namespace SuitProtocol
             BuildCatalog(editor->picker, *actor, equip, preview->m_helmetName);
             editor->Select(preview->m_key);
         }
+        if (editor && input.failedImage >= HelmetPicker::Choose) {
+            const auto index = std::size_t(input.failedImage - HelmetPicker::Choose);
+            if (index < editor->picker.items.size()) {
+                const auto form = editor->picker.items[index].form;
+                if (editor->rejected.insert(form).second) {
+                    REX::WARN("[HipPreview] DDS load failed for {:08X}, using live model", form);
+                    for (auto& tile : editor->tiles) if (tile.form == form) tile.Clear();
+                }
+            }
+        }
         if (editor && input.command >= HelmetPicker::Open) {
+            editor->CancelCapture();
             auto& picker = editor->picker;
             const int index = picker.Request(input.command, editor->Dirty());
             editor->confirming = false;

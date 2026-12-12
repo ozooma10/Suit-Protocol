@@ -15,6 +15,7 @@
 #include "Core/BeltTether.h"
 #include "Core/HipFits.h"
 #include "Core/HelmetPicker.h"
+#include "Core/HelmetThumbnail.h"
 #include "Core/StarfieldNif.h"
 #include "Core/GripMotion.h"
 #include "Core/HapticPatterns.h"
@@ -4776,6 +4777,46 @@ namespace
         bool rejected{};
         try { (void)HipFits::Read(file); } catch (const std::exception&) { rejected = true; }
         CHECK(rejected);
+        std::filesystem::remove(file);
+    }
+
+    TEST(TestHelmetThumbnailCache)
+    {
+        using namespace Thumbnail;
+        const auto key = Filename("mod.esm|001234", "helmets\\a.nif", false);
+        CHECK(key == Filename("Mod.ESM|001234", "Helmets/A.nif", false));
+        CHECK(key != Filename("other.esm|001234", "helmets/a.nif", false));
+        CHECK(key != Filename("mod.esm|001234", "helmets/b.nif", false));
+        CHECK(key != Filename("mod.esm|001234", "helmets/a.nif", true));
+        CHECK(Filename({}, "a.nif", false).empty());
+        CHECK(Filename("../a.esm|000123", "../a.nif", false).find_first_of("/\\") == std::string::npos);
+        const auto first = Region(1680,1050,0);
+        CHECK(first.left == 208 && first.top == 217 && first.side == 158);
+        CHECK(Region(1920,1080,12).side == 0 && !Region(320,240,0).side);
+        CHECK(Region(2560,1080,11).left == 1822);
+
+        constexpr unsigned pitch = Size*4+32;
+        std::vector<std::uint8_t> frame(Size*pitch, 19);
+        CHECK(Pixels(frame,pitch,Size).empty());
+        for (int y = 45; y < 115; ++y)
+            for (int x = 45; x < 115; ++x)
+                frame[y*pitch+x*4+2] = 235;
+        const auto pixels = Pixels(frame,pitch,Size);
+        CHECK(pixels.size() == Size*Size);
+        CHECK(!pixels.empty() && pixels[80*Size+80] == 0xFF1313EB);
+        CHECK(!pixels.empty() && (pixels[0] >> 24) == 0);
+        CHECK(!pixels.empty() && (pixels[30*Size+30] >> 24) == 0);
+        frame[(Size-3)*pitch+4*(Size-3)] = 255;
+        CHECK(Pixels(frame,pitch,Size).empty());
+        CHECK(Pixels(frame,pitch-50,Size).empty());
+        const auto file = FindProjectRoot() / "build" / "test-helmet-thumbnail.dds";
+        CHECK(Save(file,pixels) && Valid(file));
+        CHECK(!Save(file,{}) && Valid(file));
+        std::ofstream(file,std::ios::binary|std::ios::in|std::ios::out) << "bad!";
+        CHECK(!Valid(file));
+        std::ofstream(file) << "DDS ";
+        CHECK(!Valid(file));
+        CHECK(Save(file,pixels) && Valid(file));
         std::filesystem::remove(file);
     }
 
