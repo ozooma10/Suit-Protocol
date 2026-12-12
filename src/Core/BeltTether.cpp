@@ -1073,6 +1073,12 @@ namespace SuitProtocol
         return out;
     }
 
+    void ApplyHipOffset(std::array<float, 3>& positionInHips, const std::array<float, 3>& offsetCm) noexcept
+    {
+        const auto delta = MulVec3(kHipsFromActor, offsetCm);
+        for (std::size_t i = 0; i < 3; ++i) positionInHips[i] += delta[i] * 0.01F;
+    }
+
     BeltTetherLayout SolveBeltTetherLayout(const SuitHipProfile& suit,
                                            const Grip::HelmetProfile* helmetProfile,
                                            const TetherTuning& tuning) noexcept

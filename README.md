@@ -40,6 +40,8 @@ Open **Mod Settings > Suit Protocol** from the pause menu.
 | **Toggle helmet** | Hotkey, unbound by default |
 | **Carry helmet** | Hotkey, unbound by default |
 
+Under **Hip position**, adjust left/right, back/forward and down/up by up to 5 cm each. The clip and helmet move together for you and your companions. In Tucked mode only the helmet moves. Try 0.5 cm at a time and set all three sliders to zero to restore the original fit.
+
 - **Automatic** animates whenever Starfield would show or hide your helmet.
   **Toggle helmet** works as an override.
 - **Manual** leaves the helmet to you: press **Toggle helmet** in breathable air to take it off or put it back on. Press again mid-animation to reverse it.

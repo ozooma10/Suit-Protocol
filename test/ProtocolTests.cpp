@@ -2252,6 +2252,7 @@ namespace
         applied.mode = BehaviorMode::Manual;
         applied.companionEnabled = false;
         applied.stowDisplay = StowDisplayMode::Hidden;
+        applied.hipOffsetCm = { 1, 2, 3 };
         CHECK(!(applied == LiveSettings{}));
 
         std::vector<std::string> schemaKeys;
@@ -2290,21 +2291,28 @@ namespace
         const std::vector<std::string> expectedKeys{
             "mode",
             "companion.enabled",
-            "proxy.mode"
+            "proxy.mode",
+            "proxy.rightCm",
+            "proxy.forwardCm",
+            "proxy.upCm"
         };
         CHECK(schemaKeys.size() == expectedKeys.size());
         for (const auto& key : expectedKeys) {
             CHECK(Contains(schemaKeys, key));
         }
         const auto ordered = nlohmann::ordered_json::parse(ProjectText("dist/SFSE/Plugins/OSF/Settings/schemas/osf.suit-protocol.json"));
-        CHECK(ordered["groups"].size() == 1);
+        CHECK(ordered["groups"].size() == 2);
         CHECK(ordered["groups"].begin().key() == "General");
         CHECK(ordered["groups"]["General"].size() == 3);
         CHECK(ordered["groups"]["General"][0]["key"] == "mode");
         for (const auto& hotkey : ordered["hotkeys"]) CHECK(hotkey["group"] == "General");
-        for (const auto wrapped : SchemaControls()) {
-            const auto& item = wrapped.get();
-            CHECK(item["type"] != "float");
+        CHECK(ordered["groups"]["Hip position"].size() == 3);
+        for (const auto& item : ordered["groups"]["Hip position"]) {
+            CHECK(item["type"] == "float");
+            CHECK(item["default"] == 0.0);
+            CHECK(item["min"] == -5.0);
+            CHECK(item["max"] == 5.0);
+            CHECK(item["step"] == 0.1);
         }
 
         // The stowed helmet's procedural spring was removed, and with it the
@@ -4733,6 +4741,29 @@ namespace
             totalVerts += cloud.size();
         }
         CHECK(totalVerts >= 300 && totalVerts <= 800);
+    }
+
+    TEST(TestHipOffsetMovesClipHelmetAndReachTogether)
+    {
+        LiveSettings settings;
+        CHECK(ApplySetting("proxy.rightCm", 1, settings) == SettingApply::Applied);
+        CHECK(ApplySetting("proxy.forwardCm", -2, settings) == SettingApply::Applied);
+        CHECK(ApplySetting("proxy.upCm", 0.5, settings) == SettingApply::Applied);
+        CHECK(ApplySetting("proxy.upCm", 5.1, settings) == SettingApply::BadValue);
+        CHECK(ApplySetting("proxy.rightCm", "2", settings) == SettingApply::BadValue);
+
+        auto layout = SolveBeltTetherLayout(SuitHipProfile{}, nullptr);
+        const auto before = EvaluateTetheredHelmetInHips(layout, 0.2F, 0.1F, nullptr);
+        ApplyHipOffset(layout.anchorInHips.translation, settings.hipOffsetCm);
+        const auto after = EvaluateTetheredHelmetInHips(layout, 0.2F, 0.1F, nullptr);
+        const auto reach = SolveBeltTetherReachDeltaActor(layout);
+        constexpr std::array hipDelta{ -0.005F, 0.02F, -0.01F };
+        constexpr std::array actorDelta{ 0.01F, -0.02F, 0.005F };
+        CHECK(before.rotation == after.rotation);
+        for (std::size_t i = 0; i < 3; ++i) {
+            CHECK(std::abs(after.translation[i] - before.translation[i] - hipDelta[i]) < 1e-5F);
+            CHECK(std::abs(reach[i] - actorDelta[i]) < 1e-5F);
+        }
     }
 
     TEST(TestBeltTetherReachDeltaActor)

@@ -43,6 +43,38 @@
         "label": "Stowed helmet",
         "hint": "How the removed helmet is carried at the hip: clipped to a belt carabiner with physics, tucked against the hip, or hidden."
       }
+    ],
+    "Hip position": [
+      {
+        "key": "proxy.rightCm",
+        "type": "float",
+        "default": 0.0,
+        "min": -5.0,
+        "max": 5.0,
+        "step": 0.1,
+        "label": "Left / right (cm)",
+        "hint": "Positive moves the stowed helmet and belt clip right. Negative moves them left. Applies to you and your companions."
+      },
+      {
+        "key": "proxy.forwardCm",
+        "type": "float",
+        "default": 0.0,
+        "min": -5.0,
+        "max": 5.0,
+        "step": 0.1,
+        "label": "Back / forward (cm)",
+        "hint": "Positive moves the stowed helmet and belt clip forward. Negative moves them back. Applies to you and your companions."
+      },
+      {
+        "key": "proxy.upCm",
+        "type": "float",
+        "default": 0.0,
+        "min": -5.0,
+        "max": 5.0,
+        "step": 0.1,
+        "label": "Down / up (cm)",
+        "hint": "Positive moves the stowed helmet and belt clip up. Negative moves them down. Applies to you and your companions."
+      }
     ]
   },
   "hotkeys": {

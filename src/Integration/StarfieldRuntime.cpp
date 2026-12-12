@@ -609,9 +609,10 @@ namespace SuitProtocol
     void StarfieldRuntime::ApplySettings(const LiveSettings& live)
     {
         m_policyCadence.Invalidate();
-        const auto stowWas = m_settings.stowDisplay;
+        const bool placementChanged = m_settings.stowDisplay != live.stowDisplay ||
+            m_settings.hipOffsetCm != live.hipOffsetCm;
         static_cast<LiveSettings&>(m_settings) = live;
-        if (stowWas == m_settings.stowDisplay) return;
+        if (!placementChanged) return;
         if (!m_settings.ShowStowedHelmet()) {
             // m_stowedHelmetDesired is kept so re-enabling restores the stow
             // without a reconcile; EnsureProxy refuses while Hidden is selected.
