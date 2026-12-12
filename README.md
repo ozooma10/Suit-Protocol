@@ -40,24 +40,28 @@ Open **Mod Settings > Suit Protocol** from the pause menu.
 | **Toggle helmet** | Hotkey, unbound by default |
 | **Carry helmet** | Hotkey, unbound by default |
 
-With the paired OSF Settings preview build on Steam 1.16.244, open **Hip position → Adjust hip fit**. Equip a spacesuit and a standalone helmet and select Belt clip or Tucked.
+### Helmet fit
+
+With the OSF Settings preview build on Steam 1.16.244, equip a spacesuit and a separate helmet. Set **Stowed helmet** to **Belt clip** or **Tucked**, then open **Hip position → Helmet fit**.
 
 - Select the helmet thumbnail to browse your inventory. Choose a helmet to preview it on the suit without changing your equipment. Scroll or press X/Y to turn pages.
-- Drag the ring to position the helmet. Drag elsewhere in the preview to rotate and scroll to zoom.
-- Use the arrow keys or D-pad to select a row with up/down and adjust it with left/right in 1 mm steps. **Clearance** moves the helmet away from the suit.
+- Drag the ring to position the helmet. Drag elsewhere to rotate. Scroll to zoom out if the ring moves out of view.
+- Use Up/Down on the keyboard or D-pad to select a row. Left/Right changes the value by 1 mm, up to 500 mm in either direction. Increase **Suit clearance** to move the helmet away from the suit.
 - On a controller, use LB/RB to rotate, X to zoom out and Y to zoom in.
 
-Thumbnails are generated locally as you browse, including for modded helmets. After a page settles for half a second, Windows Graphics Capture reads the Starfield window and saves only missing helmet tiles as 160×160 DDS files in `textures/SuitProtocol/HipThumbnails`. MO2 picks up new files on the next game launch. If capture is unavailable the picker keeps showing live models.
-
-Under **Advanced**, **Show unowned helmets** adds other standalone helmets from the game and loaded mods after your own. It starts off. **Rebuild thumbnail cache** refreshes the helmets included by that setting, for example after installing a texture replacer. Cancelling keeps completed thumbnails. Neither option changes your equipment or saved fits.
-
-**Save for this suit** fits current and future helmets on that suit. **Save for this pair only** keeps a separate correction. Removing a custom fit restores the next applicable fit. Save or discard edits before changing helmets. Back closes the picker. Leaving the editor drops unsaved edits.
+**Save as suit default** applies to every helmet on that suit unless you saved a separate fit with **Save for this suit and helmet**. Remove a saved fit to see the next applicable fit. Save or discard changes before switching helmets. Back closes the picker. Leaving the editor discards unsaved changes.
 
 Suit Protocol includes base fits for selected vanilla suits and helmet combinations. They use the original meshes. Body shape, movement and mesh replacers can change the fit.
 
 Fits apply to matching gear on you and your companions across saves. The editor writes only your changes to `Documents/My Games/Starfield/SFSE/SuitProtocol/HipFits_Custom.json`. If that file is missing, it reads your old `HipFits.json` in the same folder and carries those fits forward on the next save.
 
-Your pair fit wins, then your suit default, then the author's pair fit, then the author's suit default. Otherwise the fit is automatic. The three global offsets apply underneath all fits.
+Your helmet fit takes priority over your suit default. Both override the included fits. If there's no matching fit, placement is automatic. The three global offsets apply to all fits.
+
+Under **Advanced**, **Show unowned helmets** lists other helmets after yours. **Rebuild helmet thumbnails** refreshes the images after a texture change. Cancelling keeps completed thumbnails.
+
+Thumbnails are generated locally as you browse. After half a second, Windows Graphics Capture reads the Starfield window and saves missing helmet tiles as 160×160 DDS files in `textures/SuitProtocol/HipThumbnails`. MO2 picks up new files on the next game launch. If capture is unavailable the picker keeps showing live models.
+
+### Helmet controls
 
 - **Automatic** animates whenever Starfield would show or hide your helmet.
   **Toggle helmet** works as an override.

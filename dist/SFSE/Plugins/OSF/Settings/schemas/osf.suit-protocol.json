@@ -41,7 +41,7 @@
           "hidden": "Hidden"
         },
         "label": "Stowed helmet",
-        "hint": "How the removed helmet is carried at the hip: clipped to a belt carabiner with physics, tucked against the hip, or hidden."
+        "hint": "Hang the helmet from a belt clip, tuck it against your hip, or hide it."
       }
     ],
     "Hip position": [
@@ -53,7 +53,7 @@
         "max": 50.0,
         "step": 0.1,
         "label": "Left / right (cm)",
-        "hint": "Positive moves the stowed helmet and belt clip right. Negative moves them left. Applies to you and your companions."
+        "hint": "Move stowed helmets left (-) or right (+) for you and your companions."
       },
       {
         "key": "proxy.forwardCm",
@@ -63,7 +63,7 @@
         "max": 50.0,
         "step": 0.1,
         "label": "Back / forward (cm)",
-        "hint": "Positive moves the stowed helmet and belt clip forward. Negative moves them back. Applies to you and your companions."
+        "hint": "Move stowed helmets back (-) or forward (+) for you and your companions."
       },
       {
         "key": "proxy.upCm",
@@ -73,7 +73,7 @@
         "max": 50.0,
         "step": 0.1,
         "label": "Down / up (cm)",
-        "hint": "Positive moves the stowed helmet and belt clip up. Negative moves them down. Applies to you and your companions."
+        "hint": "Move stowed helmets down (-) or up (+) for you and your companions."
       }
     ],
     "Advanced": [
@@ -82,14 +82,14 @@
         "type": "bool",
         "default": false,
         "label": "Show unowned helmets",
-        "hint": "Include helmets from the game and loaded mods after the helmets you own. Previewing one does not equip it."
+        "hint": "Preview helmets you don't own, including modded ones. Your helmets appear first."
       },
       {
         "type": "action",
         "id": "rebuildThumbnails",
-        "label": "Rebuild thumbnail cache",
+        "label": "Rebuild helmet thumbnails",
         "button": "Rebuild",
-        "hint": "Refresh images for the helmets shown in the picker after changing textures. New helmets generate thumbnails automatically as you browse."
+        "hint": "Use after changing helmet textures. New thumbnails appear as you browse."
       }
     ]
   },

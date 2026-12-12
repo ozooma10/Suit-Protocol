@@ -178,7 +178,7 @@ namespace SuitProtocol
             std::string_view AxisValue(unsigned axis)
             {
                 if (values[axis].empty() || displayed[axis] != draft[axis]) {
-                    values[axis] = std::format("{:+} mm", draft[axis]);
+                    values[axis] = draft[axis] ? std::format("{:+} mm", draft[axis]) : "0 mm";
                     displayed[axis] = draft[axis];
                 }
                 return values[axis];
@@ -222,7 +222,7 @@ namespace SuitProtocol
                 if (!picker.rebuilding) return;
                 if (unavailable) {
                     picker.rebuilding = false;
-                    cacheStatus = "Capture unavailable. Saved thumbnails kept.";
+                    cacheStatus = "Couldn't capture the game window.";
                     return;
                 }
                 if (picker.AdvanceRebuild()) {
@@ -231,9 +231,8 @@ namespace SuitProtocol
                     return;
                 }
                 const int total = picker.Count();
-                cacheStatus = updated == total ?
-                    std::format("Rebuilt {} thumbnails. Restart to load new files.", updated) :
-                    std::format("Rebuilt {} of {} thumbnails. Skipped {}.", updated, total, total-updated);
+                cacheStatus = updated ? std::format("Updated {} of {}. Restart Starfield to see the new thumbnails.", updated, total) :
+                    "Couldn't update any thumbnails.";
                 REX::INFO("[HipPreview] {}", cacheStatus);
             }
 
@@ -298,18 +297,21 @@ namespace SuitProtocol
                 const bool remove = command == Remove;
                 if (remove) {
                     if (Dirty() || !baseline.CanReset()) return;
-                    if (!confirming) { confirming = true; notice = "Select again to remove the saved fit."; return; }
+                    if (!confirming) {
+                        confirming = true;
+                        notice = baseline.scope == FitScope::Pair ? "Remove the saved fit for this helmet?" : "Remove your suit default?";
+                        return;
+                    }
                 } else if (!Dirty() || (command != SaveSuit && command != SavePair) ||
                     (command == SaveSuit && baseline.scope == FitScope::Pair && !baseline.fromAuthor)) return;
                 const auto scope = remove ? baseline.scope : command == SavePair ? FitScope::Pair : FitScope::Suit;
                 if (!HipFitStore::Save(key, scope, remove ? nullptr : &draft)) {
-                    notice = "Save failed. Check HipFits_Custom.json and the plugin log.";
+                    notice = "Couldn't save. Check HipFits_Custom.json.";
                     return;
                 }
                 saved = true;
                 Select(key);
-                notice = remove ? "Restored inherited fit." : scope == FitScope::Pair ?
-                    "Saved for this pair." : "Suit default saved. Custom pairs preserved.";
+                if (!remove) notice = scope == FitScope::Pair ? "Saved for this suit and helmet." : "Suit default saved.";
             }
         };
         std::optional<Editor> editor;
@@ -399,14 +401,14 @@ namespace SuitProtocol
             const bool dirty = state.Dirty();
             Label(panel.subject, suit);
             Label(panel.detail, state.picker.selected ? "Preview only" : "Equipped helmet");
-            Label(panel.status, !key.Valid() ? "Equip a permanent suit and helmet to save." :
-                !state.notice.empty() ? state.notice.c_str() : pending ? "Measuring equipment..." :
+            Label(panel.status, key.suit.empty() ? "Equip a spacesuit to save a fit." :
+                key.helmet.empty() ? "Can't save a fit for this helmet." :
+                !state.notice.empty() ? state.notice.c_str() : pending ? "Checking fit..." :
                 dirty ? "Unsaved changes" : published ?
-                    (state.baseline.scope == FitScope::Pair ? "Author fit for this pair" : "Author suit default") :
-                pair ? "Custom fit for this pair" :
-                automatic ? "Automatic fit" : "Using suit default");
-            Label(panel.help, clipped ? "Drag the ring to move the clip. Clearance moves it away from the suit." :
-                "Drag the ring to move the helmet. Clearance moves it away from the suit.");
+                    (state.baseline.scope == FitScope::Pair ? "Default fit for this helmet" : "Default fit for this suit") :
+                pair ? "Your fit for this helmet" :
+                automatic ? "Automatic fit" : "Your suit default");
+            Label(panel.help, clipped ? "Drag the ring to move the clip." : "Drag the ring to move the helmet.");
             auto add = [&](int index, std::string_view label, bool enabled, int primary, int secondary = 0,
                            std::string_view value = {}) {
                 auto& item = panel.controls[index];
@@ -416,15 +418,17 @@ namespace SuitProtocol
                 item.primary = primary;
                 item.secondary = secondary;
             };
-            add(0, dirty ? "Save or discard to switch" : "Helmet", !dirty, HelmetPicker::Open, 0, helmet);
-            constexpr const char* names[]{ "Along belt", "Height", "Clearance" };
+            add(0, dirty ? "Save or discard changes first" : "Choose helmet", !dirty, HelmetPicker::Open, 0, helmet);
+            constexpr const char* names[]{ "Along belt", "Height", "Suit clearance" };
             for (int i = 0; i < 3; ++i)
                 add(i+1, names[i], true, Backward + 2*i, Forward + 2*i, state.AxisValue(i));
-            add(4, pair ? "Save for this pair" : "Save for this suit", dirty && key.Valid() && !pending, pair ? SavePair : SaveSuit);
-            if (!pair) add(5, "Save for this pair only", dirty && key.Valid() && !pending, SavePair);
-            add(pair ? 5 : 6, "Discard changes", dirty, Discard);
+            const bool canSave = dirty && key.Valid() && !pending;
+            int next = 4;
+            if (!pair) add(next++, "Save as suit default", canSave, SaveSuit);
+            add(next++, "Save for this suit and helmet", canSave, SavePair);
+            add(next++, "Discard changes", dirty, Discard);
             if (state.baseline.CanReset())
-                add(pair ? 6 : 7, state.confirming ? "Confirm removal" : pair ? "Remove custom pair fit" : "Remove custom suit fit",
+                add(next, state.confirming ? "Confirm removal" : pair ? "Remove helmet fit" : "Remove suit default",
                     !dirty, Remove);
         }
     }
@@ -454,7 +458,7 @@ namespace SuitProtocol
             BuildCatalog(editor->picker, editor->assets, *actor, equip, name ? name : "");
             editor->picker.StartRebuild();
             if (editor->picker.rebuilding) editor->ShowProgress();
-            else editor->cacheStatus = "No helmets to rebuild.";
+            else editor->cacheStatus = "No helmets found.";
         }
         editor->PollCapture();
         FrameHip(hips->world, view);
@@ -522,7 +526,7 @@ namespace SuitProtocol
                     picker.selected = index;
                     editor->Select(preview->m_key);
                 } else {
-                    editor->notice = "Helmet unavailable. Kept the current fit.";
+                    editor->notice = "Can't preview that helmet.";
                 }
                 picker.open = false;
             }
@@ -535,6 +539,9 @@ namespace SuitProtocol
         if (editor) editor->PollCapture();
         const auto& hips = preview->m_bones[0]->world;
         FrameHip(hips, view);
+        // Widen the view when zooming out so a large offset can be brought
+        // back on screen. Drag and camera must use the same width.
+        if (input.zoom < 1.F) view.width /= input.zoom;
 
         if (editor) {
             const bool pending = preview->m_pendingMeasure || preview->m_pendingHelmet;

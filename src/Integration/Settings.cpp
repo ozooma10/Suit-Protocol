@@ -152,8 +152,8 @@ namespace SuitProtocol::API
                 REX::W32::GetProcAddress(module, OSFSettings::Preview::Export));
             if (add) {
                 constexpr const char* keys[]{ "proxy.rightCm", "proxy.forwardCm", "proxy.upCm" };
-                const OSFSettings::Preview::Provider provider{ PreviewFrame<false>, 0x05, "Adjust hip fit",
-                    "Position the stowed helmet on your equipped suit. Save a suit default or fine-tune a single pair." };
+                const OSFSettings::Preview::Provider provider{ PreviewFrame<false>, 0x05, "Helmet fit",
+                    "Adjust where your helmet sits on your hip. Set Stowed helmet to Belt clip or Tucked first." };
                 const bool registered = add(kModId, keys, std::size(keys), &provider);
                 constexpr const char* cacheKeys[]{ "rebuildThumbnails" };
                 const OSFSettings::Preview::Provider cache{ PreviewFrame<true>, 0x05 };
