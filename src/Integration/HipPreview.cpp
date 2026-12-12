@@ -110,9 +110,10 @@ namespace SuitProtocol
             {
                 using namespace RuntimeDetail;
                 if (!model || !model->parent) return;
-                // Turn 25 degrees from the camera for a three-quarter view.
-                const float c = target.rightX * 0.9063F - target.rightY * 0.4226F;
-                const float s = target.rightY * 0.9063F + target.rightX * 0.4226F;
+                // The ground model faces +Y. Aim the visor towards the camera,
+                // then turn it 25 degrees so its silhouette is visible too.
+                const float c = -target.rightX * 0.9063F + target.rightY * 0.4226F;
+                const float s = -target.rightY * 0.9063F - target.rightX * 0.4226F;
                 const float scale = target.diameter / diameter;
                 const ModelPlacement world{ {c,-s,0, s,c,0, 0,0,1},
                     { target.x - scale * (c * center.x - s * center.y),
