@@ -32,10 +32,24 @@ xmake build -y 'Suit Protocol'
 
 Results and captures go to `build/companion-acceptance`. A pass only covers state, so look at the captures too.
 
-For the hip preview, pass `-CandidateSettings` with the root of an OSF Settings test harness build
-to the automatic fixture. Select a **Hip position** slider with a separate helmet and suit equipped.
-Check the clip and helmet at zero, while dragging, and after a reset. Compare the same offsets in
-third person with the helmet stowed. The preview uses a resting pose while gameplay allows swing.
+### Hip editor
+
+Start the automatic fixture with a separate helmet and suit equipped. Pass `-CandidateSettings`
+pointing to a staged OSF Settings build with `--test_harness=y`. Before stopping the fixture,
+run individual steps without sending keyboard or mouse input. If you set `-BenchDirectory`
+at launch, pass it to each command.
+
+```powershell
+./tools/Test-Companion.ps1 -Action Preview -Step Editor -Name editor
+./tools/Test-Companion.ps1 -Action Preview -Step Picker -Name inventory
+./tools/Test-Companion.ps1 -Action Preview -Step Tab -Index 1 -Name all
+./tools/Test-Companion.ps1 -Action Preview -Step Choice -Index 2 -Name third-helmet
+./tools/Test-Companion.ps1 -Action Preview -Step Close
+```
+
+Tab and choice indexes start at zero. Use `Next` and `Previous` inside the picker, `Rotate`
+and `Zoom` inside the editor, or `Back` to leave one level. `State` reads the current screen.
+Omit `-Name` to skip the screenshot. Check physical inputs and the stowed fit separately.
 
 | Script | Checks | Start with |
 | --- | --- | --- |
