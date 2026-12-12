@@ -225,6 +225,7 @@ namespace SuitProtocol
 
     private:
         friend class ActorFrame;
+        friend class HipPreview;
         enum class ProxyLocation
         {
             Detached,

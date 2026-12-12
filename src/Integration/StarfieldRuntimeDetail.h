@@ -5,6 +5,7 @@
 // Helpers shared by StarfieldRuntime.cpp and StarfieldRuntimeProxy.cpp.
 namespace SuitProtocol::RuntimeDetail
 {
+    inline constexpr char kBeltTetherMeshPath[] = "SuitProtocol\\helmet_carabiner.nif";
     inline constexpr RE::TESFormID kArmorTypeSpacesuitHelmetFormID = 0x0023C7C1;
     inline constexpr RE::TESFormID kArmorTypeSpacesuitBodyFormID = 0x0023C7C0;
     inline constexpr std::uint32_t kHelmetSlotMask = 1U << (36U - 30U); // Biped slot 36.

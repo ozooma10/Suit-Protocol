@@ -1,5 +1,7 @@
 #include "Integration/Settings.h"
 #include "Integration/OSFSettingsRegistry.h"
+#include "Integration/PlayerPreviewAPI.h"
+#include "Integration/HipPreview.h"
 #include "Core/SettingsBridge.h"
 #include "RuntimeService.h"
 
@@ -16,6 +18,27 @@ namespace SuitProtocol::API
         OSFSettings::API::Subscription g_subscription{};
         std::mutex g_refreshMutex;
         LiveSettings g_live;
+
+        bool PreviewFrame(void* root, const char* key, float value, OSFSettings::Preview::View* view) noexcept
+        {
+            try {
+                if (!root) {
+                    HipPreview::Close();
+                    return true;
+                }
+                LiveSettings draft;
+                {
+                    std::lock_guard lock{ g_refreshMutex };
+                    draft = g_live;
+                }
+                // Native sliders save on release. Only the preview sees an uncommitted value.
+                if (!view || !key || ApplySetting(key, value, draft) != SettingApply::Applied) return false;
+                return HipPreview::Update(static_cast<RE::NiAVObject*>(root), draft, *view);
+            } catch (...) {
+                REX::WARN("[HipPreview] could not prepare menu model");
+                return false;
+            }
+        }
 
         std::string Copy(OSFSettings::API::TextView text)
         {
@@ -112,6 +135,16 @@ namespace SuitProtocol::API
             return;
         }
         OnSetting(nullptr, nullptr, nullptr);
+        if (const auto module = REX::W32::GetModuleHandleW(OSFSettings::API::kModuleName)) {
+            const auto add = reinterpret_cast<OSFSettings::Preview::Register>(
+                REX::W32::GetProcAddress(module, OSFSettings::Preview::Export));
+            if (add) {
+                for (const auto* key : { "proxy.rightCm", "proxy.forwardCm", "proxy.upCm" }) {
+                    const bool registered = add(kModId, key, PreviewFrame);
+                    REX::INFO("[HipPreview] {} registered={}", key, registered);
+                }
+            }
+        }
         for (const auto* id : { "toggle", "holdHelmet" }) {
             const auto result = g_settings.RegisterHotkey(kModId, id, &OnHotkey, nullptr);
             if (result != Status::Ok) REX::ERROR("[Config] hotkey '{}' registration failed ({})", id, static_cast<unsigned>(result));

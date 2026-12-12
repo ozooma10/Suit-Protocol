@@ -5696,6 +5696,25 @@ namespace
             (liveWorld[1] - gpuWorldSum[1]) * (liveWorld[1] - gpuWorldSum[1]) +
             (liveWorld[2] - gpuWorldSum[2]) * (liveWorld[2] - gpuWorldSum[2]));
         CHECK(errWorld < 5e-5F); // < 0.05 mm!
+
+        // Compare a sequence of edits and a reset with the running game's two-stage
+        // layout calculation for the same posed skeleton, including model correction.
+        const auto* previewFit = &HelmetModelFits().front();
+        const auto original = layout.anchorInHips.translation;
+        for (const auto offset : { std::array{ 5.F, -3.F, 1.F }, std::array{ -2.F, 2.F, -5.F }, std::array<float, 3>{} }) {
+            const auto preview = EvaluateHipPreview(layout, posedBones, offset, previewFit);
+            auto gameplay = layout;
+            ApplyHipOffset(gameplay.anchorInHips.translation, offset);
+            gameplay.anchorInHips = EvaluateLiveBeltAnchorInHips(gameplay, posedBones);
+            const auto helmet = EvaluateTetheredHelmetInHips(gameplay, TetherPose{
+                .strapOutRad = gameplay.loadedRestOutRad }, previewFit);
+            CHECK(preview.clipInHips.translation == gameplay.anchorInHips.translation);
+            CHECK(preview.clipInHips.rotation == gameplay.anchorInHips.rotation);
+            CHECK(preview.helmetInHips.translation == helmet.translation);
+            CHECK(preview.helmetInHips.rotation == helmet.rotation);
+            CHECK(preview.pivotInClip.translation == layout.pivotOriginInAnchor);
+            CHECK(layout.anchorInHips.translation == original);
+        }
         // Confirm real movement occurred (anchor moved > 25 mm relative to static C_Hips!).
         const float movedInHips = std::sqrt(
             (liveAnchor.translation[0] - layout.anchorInHips.translation[0]) * (liveAnchor.translation[0] - layout.anchorInHips.translation[0]) +

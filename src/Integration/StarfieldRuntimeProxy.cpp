@@ -36,7 +36,6 @@ namespace SuitProtocol
         // Hidden-stow scale: sub-pixel at any distance, but far enough from
         // zero that nothing in the engine divides by a degenerate scale.
         constexpr float kStashedProxyScale = 0.0001F;
-        constexpr char kBeltTetherMeshPath[] = "SuitProtocol\\helmet_carabiner.nif";
         // Balanced Guided Catch fly-through stow clips onto the carabiner IN MOTION at F16
         // (1-frame moving overlap until osf.prop.destroy at F17) with ZERO freeze frame, inheriting
         // live carried angular velocity directly into TetherPendulum!

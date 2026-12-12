@@ -1399,6 +1399,19 @@ namespace SuitProtocol
         }, fit);
     }
 
+    HipPreviewPose EvaluateHipPreview(BeltTetherLayout layout,
+        const std::array<BeltSkinBoneWorld, kBeltSkinBoneCount>& bones,
+        const std::array<float, 3>& offsetCm, const HelmetModelFit* fit) noexcept
+    {
+        ApplyHipOffset(layout.anchorInHips.translation, offsetCm);
+        layout.anchorInHips = EvaluateLiveBeltAnchorInHips(layout, bones);
+        return {
+            layout.anchorInHips,
+            BuildTetherPivotPlacement(layout.pivotOriginInAnchor, layout.loadedRestOutRad, 0.F),
+            EvaluateTetheredHelmetInHips(layout, layout.loadedRestOutRad, 0.F, fit)
+        };
+    }
+
     std::array<float, 3> SolveBeltTetherReachDeltaActor(const BeltTetherLayout& layout) noexcept
     {
         auto evalCradleInHips = [](const BeltTetherLayout& l) noexcept {
