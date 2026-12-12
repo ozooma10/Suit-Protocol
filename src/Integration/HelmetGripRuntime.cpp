@@ -50,6 +50,7 @@ namespace SuitProtocol::Grip
             std::shared_ptr<const Motion> motion;
             WaistHoldPose waistHoldPose{};
             bool hasWaistHoldPose{};
+            float waistInset{};
             std::array<float, 3> tetherReachDelta{};
             bool hasTetherReachDelta{};
         };
@@ -395,11 +396,13 @@ namespace SuitProtocol::Grip
             auto motion = PreparedGrip(row);
             const auto* profile = CachedHelmetProfile(row.ground, fit);
             const auto waist = (row.edit.wideBrim || !profile) ? std::nullopt : EstimateWaistHoldPose(*profile);
+            const float inset = (row.edit.wideBrim || !profile) ? 0.0F : profile->waistInset;
             const bool hasReach = HasReachDelta(tetherReachDelta);
             if (current) {
                 if (const auto existing = std::ranges::find(*current, actor, &ActorBinding::actor);
                     existing != current->end() && existing->motion == motion && SameWaistHold(*existing, waist) &&
-                    existing->hasTetherReachDelta == hasReach && existing->tetherReachDelta == tetherReachDelta) {
+                    existing->waistInset == inset && existing->hasTetherReachDelta == hasReach &&
+                    existing->tetherReachDelta == tetherReachDelta) {
                     return;
                 }
             }
@@ -418,6 +421,7 @@ namespace SuitProtocol::Grip
                 std::move(motion),
                 waist.value_or(WaistHoldPose{}),
                 waist.has_value(),
+                inset,
                 tetherReachDelta,
                 hasReach,
             };
@@ -463,14 +467,26 @@ namespace SuitProtocol::Grip
                 }
             });
         }
+        // Only the hold and the matching ends of the stow clips share this arm pose.
+        // Fade the inset over the five frames nearest the hold, before the arm sweeps
+        // past the hip. Solve once so the hand and helmet stay together throughout.
+        void ApplyCarryPose(const ActorBinding& b, float* const* slots, float waistW,
+                            float framesFromHold, float reachW = 0.0F) noexcept
+        {
+            const float inset = slots[3] ? b.waistInset * SmoothWeight(1.0F - framesFromHold / 5.0F) : 0.0F;
+            if (inset > 0.0F || (reachW > 0.0F && b.hasTetherReachDelta)) {
+                const auto& d = b.tetherReachDelta;
+                (void)ApplyTetherReachShift(slots, 3, { d[0] * reachW - inset, d[1] * reachW, d[2] * reachW }, 1.0F);
+            }
+            if (waistW > 0.0F && b.hasWaistHoldPose && slots[3])
+                ApplyWaistHoldCarrierPose(slots[3], b.waistHoldPose, waistW);
+        }
         void SampleWaistHold(unsigned actor, float seconds, float* const* slots, unsigned count) noexcept
         {
             SP_PROFILE_SCOPE("Anim.SampleWaistHold");
-            if (seconds < 0.0F || !std::isfinite(seconds) || !slots || count < 1 || !slots[0]) return;
+            if (seconds < 0.0F || !std::isfinite(seconds) || !slots || count < kTetherArmBones) return;
             WithBoundActor(actor, [&](const ActorBinding& b) {
-                if (b.hasWaistHoldPose) {
-                    ApplyWaistHoldCarrierPose(slots[0], b.waistHoldPose, 1.0F);
-                }
+                ApplyCarryPose(b, slots, 1.0F, 0.0F);
             });
         }
         void SampleHeldToStow(unsigned actor, float seconds, float* const* slots, unsigned count) noexcept
@@ -487,12 +503,7 @@ namespace SuitProtocol::Grip
             // Pre-stow down-right hip glance (~220 ms smoothstep bell leading the F16 carabiner clip).
             const auto glance = Juice::EvaluateHipGlance(frame, 5.0F, 12.5F, 20.5F);
             WithBoundActor(actor, [&](const ActorBinding& b) {
-                if (reachW > 0.0F && b.hasTetherReachDelta) {
-                    (void)ApplyTetherReachShift(slots, 3, b.tetherReachDelta, reachW);
-                }
-                if (waistW > 0.0F && b.hasWaistHoldPose && slots[3]) {
-                    ApplyWaistHoldCarrierPose(slots[3], b.waistHoldPose, waistW);
-                }
+                ApplyCarryPose(b, slots, waistW, frame, reachW);
                 Juice::ApplyHeadNeckAdditive(slots[4], slots[5], glance);
             });
         }
@@ -509,39 +520,30 @@ namespace SuitProtocol::Grip
             // Pre-unstow down-right hip glance (~220 ms smoothstep bell across grab F11 -> unclip F21).
             const auto glance = Juice::EvaluateHipGlance(frame, 3.0F, 12.0F, 21.0F);
             WithBoundActor(actor, [&](const ActorBinding& b) {
-                if (reachW > 0.0F && b.hasTetherReachDelta) {
-                    (void)ApplyTetherReachShift(slots, 3, b.tetherReachDelta, reachW);
-                }
-                if (waistW > 0.0F && b.hasWaistHoldPose && slots[3]) {
-                    ApplyWaistHoldCarrierPose(slots[3], b.waistHoldPose, waistW);
-                }
+                ApplyCarryPose(b, slots, waistW, 33.0F - frame, reachW);
                 Juice::ApplyHeadNeckAdditive(slots[4], slots[5], glance);
             });
         }
         void SampleHeldToStowTucked(unsigned actor, float seconds, float* const* slots, unsigned count) noexcept
         {
             SP_PROFILE_SCOPE("Anim.SampleHeldToStowTucked");
-            if (seconds < 0.0F || !std::isfinite(seconds) || !slots || count < 1 || !slots[0]) return;
+            if (seconds < 0.0F || !std::isfinite(seconds) || !slots || count < kTetherArmBones) return;
             const float frame = seconds * static_cast<float>(kLibraryFps);
             const float w = 1.0F - SmoothWeight((frame - 2.0F) / 14.0F);
             if (w <= 0.0F) return;
             WithBoundActor(actor, [&](const ActorBinding& b) {
-                if (b.hasWaistHoldPose) {
-                    ApplyWaistHoldCarrierPose(slots[0], b.waistHoldPose, w);
-                }
+                ApplyCarryPose(b, slots, w, frame);
             });
         }
         void SampleStowToHeldTucked(unsigned actor, float seconds, float* const* slots, unsigned count) noexcept
         {
             SP_PROFILE_SCOPE("Anim.SampleStowToHeldTucked");
-            if (seconds < 0.0F || !std::isfinite(seconds) || !slots || count < 1 || !slots[0]) return;
+            if (seconds < 0.0F || !std::isfinite(seconds) || !slots || count < kTetherArmBones) return;
             const float frame = seconds * static_cast<float>(kLibraryFps);
             const float w = SmoothWeight((frame - 15.0F) / 9.0F);
             if (w <= 0.0F) return;
             WithBoundActor(actor, [&](const ActorBinding& b) {
-                if (b.hasWaistHoldPose) {
-                    ApplyWaistHoldCarrierPose(slots[0], b.waistHoldPose, w);
-                }
+                ApplyCarryPose(b, slots, w, 24.0F - frame);
             });
         }
         template <EquipClip Clip> void SampleEquip(unsigned actor, float seconds, float* const* slots, unsigned count) noexcept
@@ -1242,17 +1244,16 @@ namespace SuitProtocol::Grip
             }
             if (g_ready) {
                 const char* stowGlance[]{ "R_Biceps", "R_Forearm", "R_Wrist", "R_AnimObject1", "C_Neck", "C_Head" };
-                const char* carrierOnly[]{ "R_AnimObject1" };
                 const bool hold = fn("OSF/SuitProtocol/Animations/helmet_hold.af",
-                    carrierOnly, 1U, SampleWaistHold);
+                    stowGlance, kTetherArmBones, SampleWaistHold);
                 const bool toStow = fn("OSF/SuitProtocol/Animations/helmet_held_to_stow.af",
                     stowGlance, static_cast<std::uint32_t>(kStowGlanceBones), SampleHeldToStow);
                 const bool fromStow = fn("OSF/SuitProtocol/Animations/helmet_stow_to_held.af",
                     stowGlance, static_cast<std::uint32_t>(kStowGlanceBones), SampleStowToHeld);
                 const bool toStowTucked = fn("OSF/SuitProtocol/Animations/helmet_held_to_stow_tucked.af",
-                    carrierOnly, 1U, SampleHeldToStowTucked);
+                    stowGlance, kTetherArmBones, SampleHeldToStowTucked);
                 const bool fromStowTucked = fn("OSF/SuitProtocol/Animations/helmet_stow_to_held_tucked.af",
-                    carrierOnly, 1U, SampleStowToHeldTucked);
+                    stowGlance, kTetherArmBones, SampleStowToHeldTucked);
                 if (!(hold && toStow && fromStow && toStowTucked && fromStowTucked)) {
                     REX::WARN("[HelmetGrip] waist-hold playback registration incomplete: Hold={} HeldToStow={} StowToHeld={} Tucked=({},{})",
                         hold, toStow, fromStow, toStowTucked, fromStowTucked);
