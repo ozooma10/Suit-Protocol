@@ -165,6 +165,8 @@ namespace SuitProtocol
             Assets assets;
             std::array<Tile, HelmetPicker::PageSize> tiles{};
             std::string notice;
+            HipFit displayed{};
+            std::array<std::string, 3> values;
             bool confirming{};
 
             std::shared_ptr<Thumbnail::Page> capture;
@@ -172,6 +174,20 @@ namespace SuitProtocol
             bool attemptedCapture{};
             int updated{};
             std::string cacheStatus;
+
+            std::string_view AxisValue(unsigned axis)
+            {
+                if (values[axis].empty() || displayed[axis] != draft[axis]) {
+                    values[axis] = std::format("{:+} mm", draft[axis]);
+                    displayed[axis] = draft[axis];
+                }
+                return values[axis];
+            }
+
+            void ShowProgress()
+            {
+                cacheStatus = std::format("Rebuilding thumbnails   {} / {}", picker.page * HelmetPicker::PageSize, picker.Count());
+            }
 
             void CancelCapture()
             {
@@ -211,6 +227,7 @@ namespace SuitProtocol
                 }
                 if (picker.AdvanceRebuild()) {
                     CancelCapture();
+                    ShowProgress();
                     return;
                 }
                 const int total = picker.Count();
@@ -373,7 +390,7 @@ namespace SuitProtocol
             };
         }
 
-        void Describe(OSFSettings::Preview::Panel& panel, const Editor& state, const HipFitKey& key,
+        void Describe(OSFSettings::Preview::Panel& panel, Editor& state, const HipFitKey& key,
             const std::string& suit, const std::string& helmet, bool clipped, bool pending)
         {
             const bool pair = state.baseline.scope == FitScope::Pair;
@@ -399,7 +416,7 @@ namespace SuitProtocol
             add(0, dirty ? "Save or discard to switch" : "Helmet", !dirty, HelmetPicker::Open, 0, helmet);
             constexpr const char* names[]{ "Along belt", "Height", "Clearance" };
             for (int i = 0; i < 3; ++i)
-                add(i+1, names[i], true, Backward + 2*i, Forward + 2*i, std::format("{:+} mm", state.draft[i]));
+                add(i+1, names[i], true, Backward + 2*i, Forward + 2*i, state.AxisValue(i));
             add(4, pair ? "Save for this pair" : "Save for this suit", dirty && key.Valid() && !pending, pair ? SavePair : SaveSuit);
             if (!pair) add(5, "Save for this pair only", dirty && key.Valid() && !pending, SavePair);
             add(pair ? 5 : 6, "Discard changes", dirty, Discard);
@@ -432,16 +449,14 @@ namespace SuitProtocol
             const char* name = armor ? armor->GetFullName() : nullptr;
             BuildCatalog(editor->picker, editor->assets, *actor, equip, name ? name : "");
             editor->picker.StartRebuild();
-            if (!editor->picker.Count()) editor->cacheStatus = "No helmets to rebuild.";
+            if (editor->picker.rebuilding) editor->ShowProgress();
+            else editor->cacheStatus = "No helmets to rebuild.";
         }
         editor->PollCapture();
         FrameHip(hips->world, view);
         DescribePicker(*editor, hips, view, panel);
-        const auto& picker = editor->picker;
-        panel.pickerBusy = picker.rebuilding;
-        Label(panel.status, picker.rebuilding ?
-            std::format("Rebuilding thumbnails   {} / {}", picker.page * HelmetPicker::PageSize, picker.Count()) :
-            editor->cacheStatus);
+        panel.pickerBusy = editor->picker.rebuilding;
+        Label(panel.status, editor->cacheStatus);
         return true;
     }
 
@@ -614,23 +629,12 @@ namespace SuitProtocol
     bool HipPreview::Place(RE::NiAVObject* root, const LiveSettings& draft, OSFSettings::Preview::View& view)
     {
         using namespace RuntimeDetail;
-        // The doll can move without input. Reuse the solved pose only if
-        // every contributing bone and the requested offset are unchanged.
-        std::array<BeltSkinBoneWorld, kBeltSkinBoneCount> bones{};
-        for (std::size_t i = 0; i < m_bones.size(); ++i) {
-            if (m_bones[i]) bones[i] = { PlacementFromTransform(m_bones[i]->world), true };
-        }
-        const auto mark = [&] {
-            const auto& marker = (m_clip ? m_clip : m_helmet)->world.translate;
-            view.marker = true;
-            view.markerX = marker.x; view.markerY = marker.y; view.markerZ = marker.z;
-        };
-        if (m_lastOffset == draft.hipOffsetCm && m_lastBones == bones) {
-            mark();
-            return true;
-        }
         ModelPlacement helmet = m_tucked;
         if (m_clip) {
+            std::array<BeltSkinBoneWorld, kBeltSkinBoneCount> bones{};
+            for (std::size_t i = 0; i < m_bones.size(); ++i) {
+                if (m_bones[i]) bones[i] = { PlacementFromTransform(m_bones[i]->world), true };
+            }
             const auto pose = EvaluateHipPreview(m_base, bones, draft.hipOffsetCm, m_fit ? &*m_fit : nullptr);
             m_clip->local = TransformFromPlacement(pose.clipInHips);
             m_pivot->local = TransformFromPlacement(pose.pivotInClip);
@@ -642,8 +646,9 @@ namespace SuitProtocol
         }
         m_helmet->local = TransformFromPlacement(helmet);
         if (!Util::UpdateOwnedVisual(m_helmet.get(), root)) return false;
-        m_lastBones = bones;
-        mark();
+        const auto& marker = (m_clip ? m_clip : m_helmet)->world.translate;
+        view.marker = true;
+        view.markerX = marker.x; view.markerY = marker.y; view.markerZ = marker.z;
         if (m_lastOffset != draft.hipOffsetCm) {
             m_lastOffset = draft.hipOffsetCm;
             const auto& cm = draft.hipOffsetCm;

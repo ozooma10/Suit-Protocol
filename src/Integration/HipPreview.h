@@ -29,7 +29,6 @@ namespace SuitProtocol
         BeltTetherLayout m_base{};
         std::optional<HelmetModelFit> m_fit;
         ModelPlacement m_tucked{};
-        std::array<BeltSkinBoneWorld, kBeltSkinBoneCount> m_lastBones{};
         std::optional<std::array<float, 3>> m_lastOffset;
         std::optional<std::uint64_t> m_pendingMeasure;
         std::optional<std::uint64_t> m_pendingHelmet;
