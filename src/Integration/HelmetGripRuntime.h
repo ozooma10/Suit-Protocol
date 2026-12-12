@@ -40,7 +40,8 @@ namespace SuitProtocol::Grip
     std::uint64_t CompletedSuitMeasures();
     // Returns true when the ground NIF carries a skin reference or points at
     // skinned external .mesh resources (weightsPerVertex > 0).
-    bool HasSkinnedGroundModel(std::string_view ground);
+    enum class GroundCheck { Fit, Thumbnail };
+    bool HasSkinnedGroundModel(std::string_view ground, GroundCheck check = GroundCheck::Fit);
     std::uint64_t FitRevision(RE::Actor* actor);
     void Clear(unsigned actor);
     void ResetWorld();

@@ -27,11 +27,12 @@ namespace SuitProtocol
 
         explicit HelmetPicker(bool includeUnowned = false) : showUnowned(includeUnowned) {}
 
-        void Add(std::uint32_t form, std::string name, bool owned)
+        bool Add(std::uint32_t form, std::string name, bool owned)
         {
             if ((!owned && !showUnowned) || !form || name.empty() || items.size() > 65535 - Choose ||
-                !seen.insert(form).second) return;
+                !seen.insert(form).second) return false;
             items.push_back({form, std::move(name), owned});
+            return true;
         }
 
         void Finish()
@@ -48,6 +49,10 @@ namespace SuitProtocol
         bool IncludesUnowned() const { return showUnowned; }
         int Count() const { return static_cast<int>(items.size()); }
         int Pages() const { return (Count() + PageSize - 1) / PageSize; }
+        int SelectedSlot() const
+        {
+            return selected < Count() && selected / PageSize == page ? selected % PageSize : -1;
+        }
         int Index(int slot) const
         {
             const int i = page * PageSize + slot;

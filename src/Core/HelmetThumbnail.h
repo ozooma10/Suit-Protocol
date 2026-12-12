@@ -40,10 +40,11 @@ namespace SuitProtocol::Thumbnail
 
     inline bool Valid(const std::filesystem::path& path)
     {
-        std::error_code ec;
-        if (std::filesystem::file_size(path,ec) != Bytes || ec) return false;
+        // One open through the virtual filesystem for both length and header.
+        std::ifstream stream(path, std::ios::binary | std::ios::ate);
+        if (!stream || stream.tellg() != std::streamoff(Bytes)) return false;
         std::array<std::uint32_t,32> header{};
-        return std::ifstream(path,std::ios::binary).read(reinterpret_cast<char*>(header.data()),sizeof(header))
+        return stream.seekg(0).read(reinterpret_cast<char*>(header.data()),sizeof(header))
             && header == Header;
     }
 

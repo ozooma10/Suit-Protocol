@@ -4841,6 +4841,9 @@ namespace
         const auto file = FindProjectRoot() / "build" / "test-helmet-thumbnail.dds";
         CHECK(Save(file,pixels) && Valid(file));
         CHECK(!Save(file,{}) && Valid(file));
+        std::ofstream(file,std::ios::binary|std::ios::app) << "extra";
+        CHECK(!Valid(file));
+        CHECK(Save(file,pixels) && Valid(file));
         std::ofstream(file,std::ios::binary|std::ios::in|std::ios::out) << "bad!";
         CHECK(!Valid(file));
         std::ofstream(file) << "DDS ";
@@ -4876,14 +4879,17 @@ namespace
     TEST(TestHelmetPicker)
     {
         auto populate = [](HelmetPicker& picker) {
-            picker.Add(50, "Equipped", true);
-            picker.Add(50, "Duplicate", false);
+            CHECK(picker.Add(50, "Equipped", true));
+            CHECK(!picker.Add(50, "Duplicate", true));
+            CHECK(!picker.Add(50, "Duplicate", false));
             picker.Add(60, "Z", true);
             for (unsigned i = 1; i <= 13; ++i) picker.Add(i, "Other", false);
             picker.Finish();
         };
         HelmetPicker inventory;
+        CHECK(inventory.SelectedSlot() == -1);
         populate(inventory);
+        CHECK(inventory.SelectedSlot() == 0);
         CHECK(!inventory.IncludesUnowned() && inventory.Count() == 2);
         CHECK(inventory.items[0].form == 50 && inventory.items[1].form == 60);
         inventory.Request(HelmetPicker::Open, true);
@@ -4902,6 +4908,7 @@ namespace
         picker.Request(HelmetPicker::Next, false);
         picker.Request(HelmetPicker::Next, false);
         CHECK(picker.page == 1 && picker.Index(2) == 14 && picker.Index(3) == -1);
+        CHECK(picker.SelectedSlot() == -1);
         CHECK(picker.Request(HelmetPicker::Choose + 1, false) == -1);
         CHECK(picker.Request(HelmetPicker::Choose + 13, false) == 13 && picker.selected == 0);
         picker.selected = 13;
@@ -4909,6 +4916,7 @@ namespace
         CHECK(!picker.open && picker.selected == 13);
         picker.Request(HelmetPicker::Open, false);
         CHECK(picker.open && picker.page == 1);
+        CHECK(picker.SelectedSlot() == 1);
     }
 
     TEST(TestHipFitAxes)

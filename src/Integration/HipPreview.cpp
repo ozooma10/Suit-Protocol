@@ -13,29 +13,30 @@
 #include <algorithm>
 #include <cmath>
 #include <format>
+#include <unordered_map>
 
 namespace SuitProtocol
 {
     namespace
     {
-        // Only the Settings menu tick owns the preview. Keep inventory IDs,
-        // never gameplay skeletons or pointers into the inventory list.
+        // Only the Settings menu tick owns the preview. Never retain pointers
+        // into the inventory list or the gameplay skeleton.
         std::optional<HipPreview> preview;
         enum Command { Backward = 3, Forward, Down, Up, Inward, Outward,
             SaveSuit, SavePair, Discard, Remove };
 
-        RE::BSTSmartPointer<RE::TBO_InstanceData> InventoryAppearance(RE::Actor& actor, RE::TESObjectARMO* armor)
+        // One inventory walk per editor. Keep the first stack's ref-counted
+        // appearance and lazily check each visible helmet's DDS only once.
+        struct Asset
         {
             RE::BSTSmartPointer<RE::TBO_InstanceData> instance;
-            actor.ForEachInventoryItem([&](const RE::BGSInventoryItem& item) {
-                if (item.object != armor) return RE::BSContainer::ForEachResult::kContinue;
-                instance = item.instanceData;
-                return RE::BSContainer::ForEachResult::kStop;
-            });
-            return instance;
-        }
+            std::string file, image;
+            bool checked{};
+        };
+        using Assets = std::unordered_map<std::uint32_t, Asset>;
 
-        void BuildCatalog(HelmetPicker& picker, RE::Actor& actor, std::uint32_t equipped, const std::string& equippedName)
+        void BuildCatalog(HelmetPicker& picker, Assets& assets, RE::Actor& actor,
+            std::uint32_t equipped, const std::string& equippedName)
         {
             using namespace RuntimeDetail;
             picker.Add(equipped, equippedName.empty() ? "Helmet" : equippedName, true);
@@ -46,14 +47,19 @@ namespace SuitProtocol
                 if (!armor || armor->IsDeleted() || armor->formID == equipped ||
                     (!owned && (armor->formID >> 24) == 0xFF) ||
                     (!(space && armor->HasKeyword(space)) && !(helmet && armor->HasKeyword(helmet))) ||
-                    (body && armor->HasKeyword(body))) return;
+                    (body && armor->HasKeyword(body))) return false;
                 const auto* path = armor->worldModels[0].model.c_str();
-                if (!path || !*path || IsSuitContainerModel(path)) return;
-                if (const char* name = armor->GetFullName(); name && *name)
-                    picker.Add(armor->formID, name, owned);
+                if (!path || !*path || IsSuitContainerModel(path)) return false;
+                const char* name = armor->GetFullName();
+                return name && *name && picker.Add(armor->formID, name, owned);
             };
             actor.ForEachInventoryItem([&](const RE::BGSInventoryItem& item) {
-                if (item.object) add(item.object->As<RE::TESObjectARMO>(), true);
+                if (auto* armor = item.object ? item.object->As<RE::TESObjectARMO>() : nullptr) {
+                    if (armor->formID == equipped || add(armor, true)) {
+                        const auto [entry, first] = assets.try_emplace(armor->formID);
+                        if (first) entry->second.instance = item.instanceData;
+                    }
+                }
                 return RE::BSContainer::ForEachResult::kContinue;
             });
             if (auto* data = picker.IncludesUnowned() ? RE::TESDataHandler::GetSingleton() : nullptr) {
@@ -75,7 +81,8 @@ namespace SuitProtocol
             RE::NiPoint3 center{0.F, 0.009F, 0.143F};
             float diameter{0.44F};
             std::uint32_t form{};
-            std::string file, image;
+            std::optional<ModelPlacement> lastParent;
+            Asset* asset{}; // Stable until the owning editor closes.
             bool attempted{};
 
             void Clear()
@@ -83,42 +90,40 @@ namespace SuitProtocol
                 if (model && model->parent) Util::DetachChild(model->parent, model.get());
                 model.reset();
                 form = 0;
-                file.clear();
-                image.clear();
+                lastParent.reset();
+                asset = nullptr;
                 attempted = false;
                 center = {0.F, 0.009F, 0.143F};
                 diameter = 0.44F;
             }
 
-            void Prepare(RE::Actor& actor, const HelmetPicker::Item& item, bool rejected, bool refresh)
+            void CheckImage(bool refresh)
             {
-                Clear();
-                form = item.form;
+                auto& data = *asset;
+                data.checked = true;
                 auto* armor = RE::TESForm::LookupByID<RE::TESObjectARMO>(form);
-                if (!armor || (rejected && !refresh)) return;
+                if (!armor) return;
                 const char* path = armor->worldModels[0].model.c_str();
                 if (!path || !*path) return;
-                const bool instance = item.owned && bool(InventoryAppearance(actor, armor));
-                file = Thumbnail::Filename(HipFitStore::Identify(0, form).helmet, path, instance);
-                if (file.empty() || refresh) return;
-                auto url = std::string(Thumbnail::Directory) + file;
+                data.file = Thumbnail::Filename(HipFitStore::Identify(0, form).helmet, path, bool(data.instance));
+                if (data.file.empty() || refresh) return;
+                auto url = std::string(Thumbnail::Directory) + data.file;
                 if (Thumbnail::Valid(std::filesystem::path("Data") / url)) {
-                    image = std::move(url);
-                    REX::DEBUG("[HipPreview] DDS hit {:08X} {}", form, file);
+                    data.image = std::move(url);
+                    REX::DEBUG("[HipPreview] DDS hit {:08X} {}", form, data.file);
                 }
             }
 
-            void Load(RE::Actor& actor, RE::NiNode* parent, const HelmetPicker::Item& item)
+            void Load(RE::NiNode* parent)
             {
                 attempted = true;
                 auto* armor = RE::TESForm::LookupByID<RE::TESObjectARMO>(form);
                 if (!armor) return;
                 const char* path = armor->worldModels[0].model.c_str();
-                if (!path || !*path || Grip::HasSkinnedGroundModel(path)) return;
+                if (!path || !*path || Grip::HasSkinnedGroundModel(path, Grip::GroundCheck::Thumbnail)) return;
                 RE::NiPointer<RE::NiAVObject> clone;
                 if (!Util::CreateEquippedHelmetVisual(armor, clone)) return;
-                auto instance = item.owned ? InventoryAppearance(actor, armor) : RE::BSTSmartPointer<RE::TBO_InstanceData>{};
-                if (!ApplyHelmetAppearance(clone.get(), armor, instance.get())) return;
+                if (!ApplyHelmetAppearance(clone.get(), armor, asset->instance.get())) return;
                 clone->local.MakeIdentity();
                 if (!Util::UpdateOwnedVisual(clone.get(), nullptr)) return;
                 const auto& bound = clone->worldBound;
@@ -131,7 +136,7 @@ namespace SuitProtocol
                 if (Util::AttachChild(parent, clone.get())) model = std::move(clone);
             }
 
-            void Place(RE::NiAVObject* root, const OSFSettings::Preview::Thumbnail& target) const
+            void Place(RE::NiAVObject* root, const OSFSettings::Preview::Thumbnail& target)
             {
                 using namespace RuntimeDetail;
                 if (!model || !model->parent) return;
@@ -143,9 +148,12 @@ namespace SuitProtocol
                 const ModelPlacement world{ {c,-s,0, s,c,0, 0,0,1},
                     { target.x - scale * (c * center.x - s * center.y),
                       target.y - scale * (s * center.x + c * center.y), target.z - scale * center.z }, scale };
-                if (auto local = RelativeHelmetPlacement(world, PlacementFromTransform(model->parent->world))) {
+                const auto parent = PlacementFromTransform(model->parent->world);
+                if (auto local = RelativeHelmetPlacement(world, parent)) {
+                    if (lastParent == parent && *local == PlacementFromTransform(model->local)) return;
                     model->local = TransformFromPlacement(*local);
-                    Util::UpdateOwnedVisual(model.get(), root);
+                    lastParent.reset();
+                    if (Util::UpdateOwnedVisual(model.get(), root)) lastParent = parent;
                 }
             }
         };
@@ -154,11 +162,11 @@ namespace SuitProtocol
         {
             explicit Editor(bool showUnowned) : picker(showUnowned) {}
             HelmetPicker picker;
+            Assets assets;
             std::array<Tile, HelmetPicker::PageSize> tiles{};
             std::string notice;
             bool confirming{};
 
-            std::unordered_set<std::uint32_t> rejected;
             std::shared_ptr<Thumbnail::Page> capture;
             std::chrono::steady_clock::time_point stable{};
             bool attemptedCapture{};
@@ -210,8 +218,13 @@ namespace SuitProtocol
             void CachePage(const OSFSettings::Preview::Panel& panel)
             {
                 if (!picker.open || attemptedCapture) return;
-                for (const auto& tile : tiles)
-                    if (tile.form && tile.image.empty() && !tile.attempted) return;
+                bool needed = false;
+                for (const auto& tile : tiles) {
+                    if (!tile.form || !tile.asset->image.empty()) continue;
+                    if (!tile.attempted) return;
+                    if (tile.model && !tile.asset->file.empty()) needed = true;
+                }
+                if (!needed) { attemptedCapture = true; return; }
                 const auto now = std::chrono::steady_clock::now();
                 if (stable == decltype(stable){}) stable = now;
                 if (now - stable < std::chrono::milliseconds(500)) return;
@@ -221,15 +234,15 @@ namespace SuitProtocol
                 unsigned count{};
                 for (unsigned i = 0; i < tiles.size(); ++i) {
                     const auto& tile = tiles[i];
-                    if (!tile.model || tile.file.empty()) continue;
+                    if (!tile.model || tile.asset->file.empty()) continue;
                     const auto& dir = Thumbnail::OutputDirectory();
                     if (dir.empty()) {
                         page->unavailable = true;
                         page->error = "Missing thumbnail output directory";
                         break;
                     }
-                    if (!picker.rebuilding && Thumbnail::Valid(dir / tile.file)) continue;
-                    page->files[i] = tile.file;
+                    if (!picker.rebuilding && Thumbnail::Valid(dir / tile.asset->file)) continue;
+                    page->files[i] = tile.asset->file;
                     ++count;
                 }
                 if (!count && !page->unavailable) return;
@@ -309,7 +322,7 @@ namespace SuitProtocol
                 std::atan2(y, x) + 0.45F, 0.66F };
         }
 
-        void DescribePicker(Editor& state, RE::Actor& actor, RE::NiNode* parent,
+        void DescribePicker(Editor& state, RE::NiNode* parent,
             OSFSettings::Preview::View& view, OSFSettings::Preview::Panel& panel)
         {
             const auto& source = state.picker;
@@ -323,26 +336,39 @@ namespace SuitProtocol
             picker.next = source.page + 1 < source.Pages() ? HelmetPicker::Next : 0;
             // Never instantiate the entire catalog. Release off-page clones immediately
             // and amortize model loads over successive menu ticks.
-            int budget = 2;
+            // A single VFS read or clone can't be interrupted. Defer starting
+            // any more after half a millisecond, even on all-DDS pages.
+            int loaded = 0;
+            using Clock = std::chrono::steady_clock;
+            Clock::time_point deadline{};
+            const auto budget = [&] {
+                const auto now = Clock::now();
+                if (deadline == Clock::time_point{}) deadline = now + std::chrono::microseconds(500);
+                return now < deadline;
+            };
             for (int i = 0; i < HelmetPicker::PageSize; ++i) {
                 const int index = source.open ? source.Index(i) : (i == 0 ? source.selected : -1);
                 auto& tile = state.tiles[i];
                 if (index < 0) { if (tile.form) tile.Clear(); continue; }
                 const auto& item = source.items[index];
-                if (tile.form != item.form)
-                    tile.Prepare(actor, item, state.rejected.contains(item.form), source.rebuilding);
-                if (!tile.image.empty()) {
-                    Label(panel.images[i], tile.image);
-                } else if (!tile.attempted && budget > 0) {
-                    --budget;
-                    tile.Load(actor, parent, item);
+                if (tile.form != item.form) {
+                    tile.Clear();
+                    tile.form = item.form;
+                    tile.asset = &state.assets[item.form];
+                }
+                if (!tile.asset->checked && budget()) tile.CheckImage(source.rebuilding);
+                if (!tile.asset->image.empty()) {
+                    Label(panel.images[i], tile.asset->image);
+                } else if (tile.asset->checked && !tile.attempted && loaded < 2 && budget()) {
+                    ++loaded;
+                    tile.Load(parent);
                     if (!tile.model) REX::WARN("[HipPreview] no thumbnail for {:08X}", item.form);
                 }
                 auto& choice = picker.choices[i];
                 Label(choice.label, item.name);
                 choice.command = HelmetPicker::Choose + index;
                 choice.selected = index == source.selected;
-                choice.ready = bool(tile.model) || !tile.image.empty();
+                choice.ready = bool(tile.model) || !tile.asset->image.empty();
                 choice.failed = tile.attempted && !tile.model;
             }
             state.CachePage(panel);
@@ -409,13 +435,13 @@ namespace SuitProtocol
             const auto equip = player->StandaloneHelmetForm();
             const auto* armor = equip ? RE::TESForm::LookupByID<RE::TESObjectARMO>(equip) : nullptr;
             const char* name = armor ? armor->GetFullName() : nullptr;
-            BuildCatalog(editor->picker, *actor, equip, name ? name : "");
+            BuildCatalog(editor->picker, editor->assets, *actor, equip, name ? name : "");
             editor->picker.StartRebuild();
             if (!editor->picker.Count()) editor->cacheStatus = "No helmets to rebuild.";
         }
         editor->PollCapture();
         FrameHip(hips->world, view);
-        DescribePicker(*editor, *actor, hips, view, panel);
+        DescribePicker(*editor, hips, view, panel);
         const auto& picker = editor->picker;
         panel.pickerBusy = picker.rebuilding;
         Label(panel.status, picker.rebuilding ?
@@ -453,14 +479,17 @@ namespace SuitProtocol
             return false;
         if (input.expanded && !editor) {
             editor.emplace(settings.showUnownedHelmets);
-            BuildCatalog(editor->picker, *actor, equip, preview->m_helmetName);
+            BuildCatalog(editor->picker, editor->assets, *actor, equip, preview->m_helmetName);
             editor->Select(preview->m_key);
         }
         if (editor && input.failedImage >= HelmetPicker::Choose) {
             const auto index = std::size_t(input.failedImage - HelmetPicker::Choose);
             if (index < editor->picker.items.size()) {
                 const auto form = editor->picker.items[index].form;
-                if (editor->rejected.insert(form).second) {
+                auto& asset = editor->assets[form];
+                if (!asset.image.empty()) {
+                    asset.image.clear();
+                    asset.file.clear();
                     REX::WARN("[HipPreview] DDS load failed for {:08X}, using live model", form);
                     for (auto& tile : editor->tiles) if (tile.form == form) tile.Clear();
                 }
@@ -469,6 +498,7 @@ namespace SuitProtocol
         if (editor && input.command >= HelmetPicker::Open) {
             auto& picker = editor->picker;
             editor->CancelCapture();
+            const bool wasOpen = picker.open;
             const int index = picker.Request(input.command, editor->Dirty());
             editor->confirming = false;
             editor->notice.clear();
@@ -482,23 +512,30 @@ namespace SuitProtocol
                 }
                 picker.open = false;
             }
+            // The collapsed card uses slot zero. Move its already-loaded
+            // model between there and its grid slot on open, pick or Back.
+            const int slot = picker.SelectedSlot();
+            if (wasOpen != picker.open && slot > 0)
+                std::swap(editor->tiles[0], editor->tiles[slot]);
         }
         if (editor) editor->PollCapture();
         const auto& hips = preview->m_bones[0]->world;
         FrameHip(hips, view);
 
         if (editor) {
-            const auto& hip = hips.rotate;
-            const auto tangent = AdjustedHipOffset({}, { 10, 0, 0 });
-            const float az = view.azimuth + input.orbit;
-            const float direction = (hip[2].x*tangent[0] + hip[1].x*tangent[1])*std::sin(az)
-                                  - (hip[2].y*tangent[0] + hip[1].y*tangent[1])*std::cos(az);
-            const bool editing = !editor->picker.open && input.command < HelmetPicker::Open;
-            if (editing) editor->Adjust(input, direction, view.width);
             const bool pending = preview->m_pendingMeasure || preview->m_pendingHelmet;
-            if (editing && (!pending || input.command == Discard)) editor->Apply(input.command, preview->m_key, saved);
-            DescribePicker(*editor, *actor, preview->m_bones[0]->GetAsNiNode(), view, panel);
+            if (!editor->picker.open && input.command < HelmetPicker::Open && (input.command || input.dx || input.dy)) {
+                const auto& hip = hips.rotate;
+                const auto tangent = AdjustedHipOffset({}, { 10, 0, 0 });
+                const float az = view.azimuth + input.orbit;
+                const float direction = (hip[2].x*tangent[0] + hip[1].x*tangent[1])*std::sin(az)
+                                      - (hip[2].y*tangent[0] + hip[1].y*tangent[1])*std::cos(az);
+                editor->Adjust(input, direction, view.width);
+                if (!pending || input.command == Discard) editor->Apply(input.command, preview->m_key, saved);
+            }
+            DescribePicker(*editor, preview->m_bones[0]->GetAsNiNode(), view, panel);
             Describe(panel, *editor, preview->m_key, preview->m_suitName, preview->m_helmetName, bool(preview->m_clip), pending);
+            if (editor->picker.open) return true; // The grid hides both the hip and its marker.
         }
         const auto mm = editor ? editor->draft : HipFitStore::Resolve(preview->m_key).mm;
         settings.hipOffsetCm = AdjustedHipOffset(settings.hipOffsetCm, mm);
@@ -538,7 +575,7 @@ namespace SuitProtocol
         if (fit) m_fit = *fit;
         RE::BSTSmartPointer<RE::TBO_InstanceData> instance;
         if (equipped) instance = player.m_equippedHelmetInstance;
-        else instance = InventoryAppearance(*actor, armor);
+        else if (editor) instance = editor->assets[helmet].instance;
         if (!Util::CreateEquippedHelmetVisual(armor, m_helmet)) return false;
         if (!ApplyHelmetAppearance(m_helmet.get(), armor, instance.get())) return false;
         m_helmet->name = "SuitProtocol_PreviewHelmet";
@@ -582,12 +619,23 @@ namespace SuitProtocol
     bool HipPreview::Place(RE::NiAVObject* root, const LiveSettings& draft, OSFSettings::Preview::View& view)
     {
         using namespace RuntimeDetail;
+        // The doll can move without input. Reuse the solved pose only if
+        // every contributing bone and the requested offset are unchanged.
+        std::array<BeltSkinBoneWorld, kBeltSkinBoneCount> bones{};
+        for (std::size_t i = 0; i < m_bones.size(); ++i) {
+            if (m_bones[i]) bones[i] = { PlacementFromTransform(m_bones[i]->world), true };
+        }
+        const auto mark = [&] {
+            const auto& marker = (m_clip ? m_clip : m_helmet)->world.translate;
+            view.marker = true;
+            view.markerX = marker.x; view.markerY = marker.y; view.markerZ = marker.z;
+        };
+        if (m_lastOffset == draft.hipOffsetCm && m_lastBones == bones) {
+            mark();
+            return true;
+        }
         ModelPlacement helmet = m_tucked;
         if (m_clip) {
-            std::array<BeltSkinBoneWorld, kBeltSkinBoneCount> bones{};
-            for (std::size_t i = 0; i < m_bones.size(); ++i) {
-                if (m_bones[i]) bones[i] = { PlacementFromTransform(m_bones[i]->world), true };
-            }
             const auto pose = EvaluateHipPreview(m_base, bones, draft.hipOffsetCm, m_fit ? &*m_fit : nullptr);
             m_clip->local = TransformFromPlacement(pose.clipInHips);
             m_pivot->local = TransformFromPlacement(pose.pivotInClip);
@@ -599,9 +647,8 @@ namespace SuitProtocol
         }
         m_helmet->local = TransformFromPlacement(helmet);
         if (!Util::UpdateOwnedVisual(m_helmet.get(), root)) return false;
-        const auto& marker = (m_clip ? m_clip : m_helmet)->world.translate;
-        view.marker = true;
-        view.markerX = marker.x; view.markerY = marker.y; view.markerZ = marker.z;
+        m_lastBones = bones;
+        mark();
         if (m_lastOffset != draft.hipOffsetCm) {
             m_lastOffset = draft.hipOffsetCm;
             const auto& cm = draft.hipOffsetCm;

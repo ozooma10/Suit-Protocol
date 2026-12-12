@@ -39,6 +39,7 @@ namespace SuitProtocol
     {
         ModelPlacement world{};
         bool valid{};
+        bool operator==(const BeltSkinBoneWorld&) const = default;
     };
 
     // Radial profile of a worn spacesuit around C_Hips in the rear-right tether wedge (-55 deg +/- 12 deg).

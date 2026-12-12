@@ -236,7 +236,7 @@ namespace SuitProtocol::Grip
             }
             return key;
         }
-        const CachedGroundAsset* CachedGround(const std::string& ground)
+        const CachedGroundAsset* CachedGround(const std::string& ground, GroundCheck check = GroundCheck::Fit)
         {
             if (!IsValidMeshPath(ground) || IsSuitContainerModel(ground)) return nullptr;
             if (const auto it = g_groundSkinnedCache.find(ground); it != g_groundSkinnedCache.end() && it->second) return nullptr;
@@ -254,8 +254,12 @@ namespace SuitProtocol::Grip
             if (!nif.empty()) {
                 asset.parts = ParseGroundNifGeometry(nif);
                 if (!asset.parts.empty()) {
-                    asset.partVertices = std::make_shared<const GroundPartVertices>(LoadGroundPartVertices(
-                        asset.parts, [](const std::string& path) { return ReadResourceBytes(path); }, &skinned));
+                    const auto load = [](const std::string& path) { return ReadResourceBytes(path); };
+                    // Thumbnails need the same rigid-model guard, but decoding
+                    // vertices for the whole grid would evict gameplay fits.
+                    if (check == GroundCheck::Thumbnail) skinned = HasSkinnedGroundGeometry(asset.parts, load);
+                    else asset.partVertices = std::make_shared<const GroundPartVertices>(
+                        LoadGroundPartVertices(asset.parts, load, &skinned));
                 }
             }
             if (asset.parts.empty()) {
@@ -273,6 +277,7 @@ namespace SuitProtocol::Grip
                 }
                 return nullptr;
             }
+            if (check == GroundCheck::Thumbnail) return nullptr;
             if (g_groundCache.size() >= kMaxGroundAssets) g_groundCache.pop_back();
             g_groundCache.insert(g_groundCache.begin(), std::move(asset));
             return &g_groundCache.front();
@@ -947,13 +952,13 @@ namespace SuitProtocol::Grip
         }
         return ApplyBodyMorphToSuitProfile(base, morph);
     }
-    bool HasSkinnedGroundModel(std::string_view ground)
+    bool HasSkinnedGroundModel(std::string_view ground, GroundCheck check)
     {
         const auto normGround = NormalizeModelPath(ground);
         if (!IsValidMeshPath(normGround) || IsSuitContainerModel(normGround)) return false;
         if (const auto it = g_groundSkinnedCache.find(normGround); it != g_groundSkinnedCache.end()) return it->second;
         if (g_missingGrounds.contains(normGround)) return false;
-        (void)CachedGround(normGround);
+        (void)CachedGround(normGround, check);
         const auto it = g_groundSkinnedCache.find(normGround);
         return it != g_groundSkinnedCache.end() && it->second;
     }
