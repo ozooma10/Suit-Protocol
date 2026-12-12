@@ -1,4 +1,5 @@
 #include "Core/SettingsBridge.h"
+#include "Core/HipFits.h"
 
 #include <nlohmann/json.hpp>
 
@@ -33,7 +34,7 @@ namespace SuitProtocol
         {
             if (!value.is_number()) return false;
             const auto cm = value.get<double>();
-            if (!std::isfinite(cm) || std::abs(cm) > 5.0) return false;
+            if (!std::isfinite(cm) || std::abs(cm) > kHipFitLimitMm / 10.0) return false;
             settings.hipOffsetCm[Axis] = static_cast<float>(cm);
             return true;
         }

@@ -2319,8 +2319,8 @@ namespace
         for (const auto& item : ordered["groups"]["Hip position"]) {
             CHECK(item["type"] == "float");
             CHECK(item["default"] == 0.0);
-            CHECK(item["min"] == -5.0);
-            CHECK(item["max"] == 5.0);
+            CHECK(item["min"] == -kHipFitLimitMm / 10.0);
+            CHECK(item["max"] == kHipFitLimitMm / 10.0);
             CHECK(item["step"] == 0.1);
         }
 
@@ -4762,7 +4762,7 @@ namespace
         const auto file = FindProjectRoot() / "build" / "test-hip-fits.json";
         HipFits fits;
         const HipFitKey a{ "starfield.esm|1", "starfield.esm|2" }, b{ a.suit, "mod.esm|3" };
-        const HipFit base{ 7, -4, 1 }, other{ 0, 12, 9 };
+        const HipFit base{ 7, -4, 1 }, other{ -500, 51, 500 };
         CHECK(fits.Resolve(a).scope == FitScope::Automatic);
         fits.Set(a, FitScope::Suit, base);
         CHECK(fits.Resolve(b).mm == base);
@@ -4784,10 +4784,12 @@ namespace
         fits.Reset(b, FitScope::Pair);
         fits.Write(file);
         CHECK(HipFits::Read(file).Empty());
-        std::ofstream(file) << R"({"version":1,"suits":{"bad":{"":[1,2,51]}}})";
-        bool rejected{};
-        try { (void)HipFits::Read(file); } catch (const std::exception&) { rejected = true; }
-        CHECK(rejected);
+        for (const auto* invalid : { "501", "-501", "1.5", "4294967296" }) {
+            std::ofstream(file) << R"({"version":1,"suits":{"bad":{"":[1,2,)" << invalid << "]}}}";
+            bool rejected{};
+            try { (void)HipFits::Read(file); } catch (const std::exception&) { rejected = true; }
+            CHECK(rejected);
+        }
         std::filesystem::remove(file);
     }
 
@@ -4815,7 +4817,7 @@ namespace
         const auto base = data / "HipFits.json", packs = data / "HipFits";
         const auto legacy = user / "HipFits.json", custom = user / "HipFits_Custom.json";
         const HipFitKey a{ "starfield.esm|1E2B18", "starfield.esm|1E2B17" }, b{ a.suit, "other.esm|000123" };
-        const HipFit suit{ 1, 2, 3 }, pair{ 7, -4, 0 }, changed{ -2, 10, 9 }, zero{};
+        const HipFit suit{ 1, 2, 3 }, pair{ 7, -4, 0 }, changed{ -125, 83, 51 }, zero{};
         HipFitLibrary fits;
         CHECK(fits.Load(data, user).empty() && fits.Empty());
         HipFits published;
@@ -5023,11 +5025,15 @@ namespace
     {
         HipFit fit{};
         NudgeHipFit(fit, 1, 300);
-        CHECK(fit[1] == 50);
-        NudgeHipFit(fit, 1, -101);
-        CHECK(fit[1] == -50);
+        CHECK(fit[1] == 300);
+        NudgeHipFit(fit, 1, std::numeric_limits<int>::max());
+        CHECK(fit[1] == 500);
+        NudgeHipFit(fit, 1, -1001);
+        CHECK(fit[1] == -500);
+        NudgeHipFit(fit, 1, 1);
+        CHECK(fit[1] == -499);
         const auto up = AdjustedHipOffset({ 1, 2, 3 }, fit);
-        CHECK(up[0] == 1 && up[1] == 2 && up[2] == -2);
+        CHECK(up[0] == 1 && up[1] == 2 && std::abs(up[2] + 46.9F) < 1e-5F);
         const auto forward = AdjustedHipOffset({}, { 10, 0, 0 });
         const auto outward = AdjustedHipOffset({}, { 0, 0, 10 });
         CHECK(forward[0] > 0 && forward[1] > 0 && outward[0] > 0 && outward[1] < 0);
@@ -5044,7 +5050,9 @@ namespace
         edit.Drag(1.F, 0, -0.5F);
         CHECK(edit.draft[0] == 1);
         edit.Drag(100.F, -100.F, 0);
-        CHECK((edit.draft == HipFit{ 50, -50, 7 }));
+        CHECK((edit.draft == HipFit{ 251, -98, 7 }));
+        edit.Drag(400.F, -500.F, 1);
+        CHECK((edit.draft == HipFit{ 500, -500, 7 }));
         edit.Begin(edit.baseline);
         CHECK(!edit.Dirty());
         CHECK((edit.draft == HipFit{ 2, 4, 7 }));
@@ -5054,10 +5062,14 @@ namespace
     TEST(TestHipOffsetMovesClipHelmetAndReachTogether)
     {
         LiveSettings settings;
+        CHECK(ApplySetting("proxy.upCm", 50.0, settings) == SettingApply::Applied);
+        CHECK(ApplySetting("proxy.rightCm", -50.0, settings) == SettingApply::Applied);
+        CHECK(ApplySetting("proxy.upCm", 50.1, settings) == SettingApply::BadValue);
+        CHECK(ApplySetting("proxy.rightCm", -50.1, settings) == SettingApply::BadValue);
+        CHECK(settings.hipOffsetCm[2] == 50.0F && settings.hipOffsetCm[0] == -50.0F);
         CHECK(ApplySetting("proxy.rightCm", 1, settings) == SettingApply::Applied);
         CHECK(ApplySetting("proxy.forwardCm", -2, settings) == SettingApply::Applied);
         CHECK(ApplySetting("proxy.upCm", 0.5, settings) == SettingApply::Applied);
-        CHECK(ApplySetting("proxy.upCm", 5.1, settings) == SettingApply::BadValue);
         CHECK(ApplySetting("proxy.rightCm", "2", settings) == SettingApply::BadValue);
 
         auto layout = SolveBeltTetherLayout(SuitHipProfile{}, nullptr);

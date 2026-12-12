@@ -78,7 +78,7 @@ Your pair fit wins, then your suit default, then the author's pair fit, then the
 
 For hip placement, copy just the entries you want to share from `HipFits_Custom.json`. Use `Data/SFSE/Plugins/SuitProtocol/HipFits/<mod-name>.json` so your pack can coexist with the included `HipFits.json` and other packs. The game loads the base first, then packs in filename order. Later files replace only matching entries. Restart the game to load updates.
 
-Keys use the lowercase plugin name and six-digit uppercase local FormID. The empty helmet key sets the suit default. Each array gives along-belt, height and clearance offsets in whole millimetres from −50 to +50.
+Keys use the lowercase plugin name and six-digit uppercase local FormID. The empty helmet key sets the suit default. Each array gives along-belt, height and clearance offsets in whole millimetres from −500 to +500.
 
 ```json
 {

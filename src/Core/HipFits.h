@@ -11,6 +11,7 @@ namespace SuitProtocol
 {
     // Signed millimetres along the belt, up, and away from the suit.
     using HipFit = std::array<int, 3>;
+    inline constexpr int kHipFitLimitMm = 500;
     enum class FitScope { Automatic, Suit, Pair };
     struct HipFitSelection
     {

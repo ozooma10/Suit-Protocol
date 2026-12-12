@@ -22,7 +22,7 @@ namespace SuitProtocol
     void HipFits::Set(const HipFitKey& key, FitScope scope, const HipFit& mm)
     {
         if (key.suit.empty() || scope == FitScope::Automatic || (scope == FitScope::Pair && !key.Valid()) ||
-            std::ranges::any_of(mm, [](int v) { return v < -50 || v > 50; }))
+            std::ranges::any_of(mm, [](int v) { return v < -kHipFitLimitMm || v > kHipFitLimitMm; }))
             throw std::invalid_argument("Invalid hip fit");
         m_suits[key.suit][scope == FitScope::Pair ? key.helmet : ""] = mm;
     }
@@ -47,7 +47,7 @@ namespace SuitProtocol
             for (const auto& [helmet, value] : entries.items()) {
                 if (!value.is_array() || value.size() != 3) throw std::runtime_error("Expected three offsets");
                 for (const auto& axis : value)
-                    if (!axis.is_number_integer() || axis.get<double>() < -50 || axis.get<double>() > 50)
+                    if (!axis.is_number_integer() || std::abs(axis.get<double>()) > kHipFitLimitMm)
                         throw std::runtime_error("Invalid hip offset");
                 result.Set({ suit, helmet }, helmet.empty() ? FitScope::Suit : FitScope::Pair, value.get<HipFit>());
             }
@@ -143,7 +143,9 @@ namespace SuitProtocol
 
     void NudgeHipFit(HipFit& fit, unsigned axis, int mm)
     {
-        if (axis < fit.size()) fit[axis] = std::clamp(fit[axis] + std::clamp(mm, -100, 100), -50, 50);
+        if (axis >= fit.size()) return;
+        const auto next = std::int64_t{ fit[axis] } + mm;
+        fit[axis] = static_cast<int>(std::clamp<std::int64_t>(next, -kHipFitLimitMm, kHipFitLimitMm));
     }
 
     void HipFitDraft::Begin(HipFitSelection selection)
