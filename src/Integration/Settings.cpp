@@ -20,7 +20,8 @@ namespace SuitProtocol::API
         std::mutex g_refreshMutex;
         LiveSettings g_live;
 
-        bool PreviewFrame(void* root, const char* key, float value, OSFSettings::Preview::View* view) noexcept
+        bool PreviewFrame(void* root, const char*, const OSFSettings::Preview::Input* input,
+            OSFSettings::Preview::View* view, OSFSettings::Preview::Panel* panel) noexcept
         {
             try {
                 if (!root) {
@@ -32,9 +33,15 @@ namespace SuitProtocol::API
                     std::lock_guard lock{ g_refreshMutex };
                     draft = g_live;
                 }
-                // Native sliders save on release. Only the preview sees an uncommitted value.
-                if (!view || !key || ApplySetting(key, value, draft) != SettingApply::Applied) return false;
-                return HipPreview::Update(static_cast<RE::NiAVObject*>(root), draft, *view);
+                if (!input || !view || !panel) return false;
+                bool saved{};
+                const bool ready = HipPreview::Update(static_cast<RE::NiAVObject*>(root), draft, *input, *view, *panel, saved);
+                if (saved) {
+                    std::lock_guard lock{ g_refreshMutex };
+                    ++g_live.hipFitsRevision;
+                    RuntimeService::Get().QueueApplySettings(g_live);
+                }
+                return ready;
             } catch (...) {
                 REX::WARN("[HipPreview] could not prepare menu model");
                 return false;
@@ -141,10 +148,11 @@ namespace SuitProtocol::API
             const auto add = reinterpret_cast<OSFSettings::Preview::Register>(
                 REX::W32::GetProcAddress(module, OSFSettings::Preview::Export));
             if (add) {
-                for (const auto* key : { "proxy.rightCm", "proxy.forwardCm", "proxy.upCm" }) {
-                    const bool registered = add(kModId, key, PreviewFrame);
-                    REX::INFO("[HipPreview] {} registered={}", key, registered);
-                }
+                constexpr const char* keys[]{ "proxy.rightCm", "proxy.forwardCm", "proxy.upCm" };
+                const OSFSettings::Preview::Provider provider{ PreviewFrame, 0x05, "Adjust hip fit",
+                    "Position the stowed helmet on your equipped suit. Save a suit default or fine-tune a single pair." };
+                const bool registered = add(kModId, keys, std::size(keys), &provider);
+                REX::INFO("[HipPreview] expanded preview registered={}", registered);
             }
         }
         for (const auto* id : { "toggle", "holdHelmet" }) {

@@ -1874,6 +1874,17 @@ namespace SuitProtocol
         m_equippedModelFitDisabled = false;
         m_equippedModelFitVerified = false;
         if (!m_equippedProfile || !m_equippedProfile->SupportsProxy()) return nullptr;
+        bool solved{};
+        const auto* fit = ResolveModelFit(actor, helmet, female, m_authoredModelFit, m_equippedModelFitDisabled,
+            m_equippedModelFitVerified, m_waitingForModelFit, solved);
+        if (solved) m_stowFitChanged = m_proxyLocation == ProxyLocation::Stow;
+        m_equippedModelFit = fit;
+        return fit;
+    }
+
+    const HelmetModelFit* StarfieldRuntime::ResolveModelFit(RE::Actor* actor, RE::TESObjectARMO* helmet, bool female,
+        HelmetModelFit& storage, bool& disabled, bool& verified, bool& pending, bool& solved)
+    {
         const char* ground = helmet->worldModels[0].model.c_str();
         if (!ground) return nullptr;
         const HelmetModelFit* fit{};
@@ -1892,7 +1903,7 @@ namespace SuitProtocol
             wornPaths.emplace_back(worn);
             const auto found = s_modelFits.Lookup(ground, worn);
             if (found.disabled) {
-                m_equippedModelFitDisabled = true;
+                disabled = true;
                 return nullptr;
             }
             if (!found.fit) continue;
@@ -1900,24 +1911,22 @@ namespace SuitProtocol
             fit = found.fit;
         }
         if (auto alignment = Grip::CarriedFit(actor, helmet)) {
-            m_authoredModelFit = alignment->Fit();
-            fit = &m_authoredModelFit;
+            storage = alignment->Fit();
+            fit = &storage;
         } else if (ambiguous) fit = nullptr;
-        m_equippedModelFitVerified = (fit != nullptr);
+        verified = (fit != nullptr);
         if (!fit && !ambiguous && !IsSuitContainerModel(ground)) {
-            if (auto runtimeFit = Grip::RuntimeHelmetFit(ground, wornPaths, m_waitingForModelFit)) {
-                m_authoredModelFit = *runtimeFit;
-                fit = &m_authoredModelFit;
-                m_equippedModelFitVerified = true;
-                m_stowFitChanged = m_proxyLocation == ProxyLocation::Stow;
+            if (auto runtimeFit = Grip::RuntimeHelmetFit(ground, wornPaths, pending)) {
+                storage = *runtimeFit;
+                fit = &storage;
+                verified = solved = true;
             } else if (auto centered = Grip::AutoCenterFit(ground)) {
-                m_authoredModelFit = *centered;
-                fit = &m_authoredModelFit;
+                storage = *centered;
+                fit = &storage;
                 REX::DEBUG("[HelmetFit] auto-centered '{}' by ({:+.1f}, {:+.1f}, {:+.1f}) mm",
                     ground, fit->translation[0] * 1000.0F, fit->translation[1] * 1000.0F, fit->translation[2] * 1000.0F);
             }
         }
-        m_equippedModelFit = fit;
         return fit;
     }
 

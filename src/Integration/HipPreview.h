@@ -2,6 +2,7 @@
 
 #include "Core/LiveSettings.h"
 #include "Core/BeltTether.h"
+#include "Core/HipFits.h"
 #include <optional>
 #include "Integration/PlayerPreviewAPI.h"
 
@@ -12,11 +13,12 @@ namespace SuitProtocol
     class HipPreview
     {
     public:
-        static bool Update(RE::NiAVObject* root, const LiveSettings& draft, OSFSettings::Preview::View& view);
+        static bool Update(RE::NiAVObject* root, LiveSettings settings, const OSFSettings::Preview::Input& input,
+            OSFSettings::Preview::View& view, OSFSettings::Preview::Panel& panel, bool& saved);
         static void Close();
 
     private:
-        bool Attach(StarfieldRuntime& player, RE::NiAVObject* root, bool clipped);
+        bool Attach(StarfieldRuntime& player, RE::NiAVObject* root, bool clipped, std::uint32_t helmet);
         void Detach();
         bool Place(RE::NiAVObject* root, const LiveSettings& draft, OSFSettings::Preview::View& view);
 
@@ -27,5 +29,9 @@ namespace SuitProtocol
         ModelPlacement m_tucked{};
         std::optional<std::array<float, 3>> m_lastOffset;
         std::optional<std::uint64_t> m_pendingMeasure;
+        std::optional<std::uint64_t> m_pendingHelmet;
+        HipFitKey m_key;
+        std::string m_suitName, m_helmetName;
+        std::uint32_t m_form{};
     };
 }

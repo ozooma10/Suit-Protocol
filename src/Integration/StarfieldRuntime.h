@@ -268,6 +268,8 @@ namespace SuitProtocol
         std::optional<std::uint32_t> ResolveProfileForm(std::string_view form) const;
         const HelmetProfile& ResolveProfile(std::uint32_t formID) const;
         const HelmetModelFit* ResolveEquippedModelFit() const;
+        static const HelmetModelFit* ResolveModelFit(RE::Actor* actor, RE::TESObjectARMO* helmet, bool female,
+            HelmetModelFit& storage, bool& disabled, bool& verified, bool& pending, bool& solved);
         void ApplyProxyTransform(const ProxyAttachment& attachment);
         bool RefreshProxyVisual();
 

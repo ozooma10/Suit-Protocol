@@ -4793,6 +4793,23 @@ namespace
         CHECK(std::abs(forward[0]*outward[0] + forward[1]*outward[1]) < 0.00001F);
     }
 
+    TEST(TestHipDraftDragAndDiscard)
+    {
+        HipFitDraft edit;
+        edit.Begin({ { 2, 4, 7 }, FitScope::Suit });
+        for (int i = 0; i < 10; ++i) edit.Drag(0.1F, -0.2F, 1);
+        CHECK(edit.Dirty());
+        CHECK((edit.draft == HipFit{ 3, 2, 7 }));
+        edit.Drag(1.F, 0, -0.5F);
+        CHECK(edit.draft[0] == 1);
+        edit.Drag(100.F, -100.F, 0);
+        CHECK((edit.draft == HipFit{ 50, -50, 7 }));
+        edit.Begin(edit.baseline);
+        CHECK(!edit.Dirty());
+        CHECK((edit.draft == HipFit{ 2, 4, 7 }));
+        CHECK(edit.along == 0 && edit.height == 0);
+    }
+
     TEST(TestHipOffsetMovesClipHelmetAndReachTogether)
     {
         LiveSettings settings;

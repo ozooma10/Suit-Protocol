@@ -1,6 +1,7 @@
 #include "Core/HipFits.h"
 
 #include <algorithm>
+#include <cmath>
 #include <fstream>
 #include <nlohmann/json.hpp>
 
@@ -71,5 +72,25 @@ namespace SuitProtocol
     void NudgeHipFit(HipFit& fit, unsigned axis, int mm)
     {
         if (axis < fit.size()) fit[axis] = std::clamp(fit[axis] + std::clamp(mm, -100, 100), -50, 50);
+    }
+
+    void HipFitDraft::Begin(HipFitSelection selection)
+    {
+        baseline = selection;
+        draft = selection.mm;
+        along = height = 0;
+    }
+
+    void HipFitDraft::Drag(float rightMm, float upMm, float projectedTangent)
+    {
+        // Keep fractional movement across frames and limit the gain when
+        // the belt is nearly edge-on. Orbiting to the other side reverses X.
+        along += rightMm / std::copysign(std::max(std::abs(projectedTangent), 0.4F), projectedTangent);
+        height += upMm;
+        const auto horizontal = int(std::round(along)), vertical = int(std::round(height));
+        along -= horizontal;
+        height -= vertical;
+        NudgeHipFit(draft, 0, horizontal);
+        NudgeHipFit(draft, 1, vertical);
     }
 }

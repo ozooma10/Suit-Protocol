@@ -41,4 +41,15 @@ namespace SuitProtocol
 
     std::array<float, 3> AdjustedHipOffset(std::array<float, 3> globalCm, const HipFit& mm);
     void NudgeHipFit(HipFit& fit, unsigned axis, int mm);
+
+    struct HipFitDraft
+    {
+        HipFitSelection baseline{};
+        HipFit draft{};
+        float along{}, height{};
+
+        bool Dirty() const { return draft != baseline.mm; }
+        void Begin(HipFitSelection selection);
+        void Drag(float rightMm, float upMm, float projectedTangent);
+    };
 }

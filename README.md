@@ -40,7 +40,11 @@ Open **Mod Settings > Suit Protocol** from the pause menu.
 | **Toggle helmet** | Hotkey, unbound by default |
 | **Carry helmet** | Hotkey, unbound by default |
 
-Under **Hip position**, adjust left/right, back/forward and down/up by up to 5 cm each. The clip and helmet move together for you and your companions. In Tucked mode only the helmet moves. Try 0.5 cm at a time and set all three sliders to zero to restore the original fit.
+With the paired OSF Settings preview build on Steam 1.16.244, open **Hip position → Adjust hip fit**. Equip a spacesuit and a standalone helmet and select Belt clip or Tucked. Drag the ring to position the helmet, drag the background to rotate and scroll to zoom. Use the arrows or D-pad to select a row and adjust it in 1 mm steps. Clearance moves the helmet away from the suit.
+
+**Save for this suit** fits current and future helmets on that suit. **Save for this pair only** keeps a separate correction. **Use suit default** removes that exception. Save or discard before cycling through owned helmets. Browsing leaves your equipment unchanged. Back drops unsaved edits.
+
+Fits apply to matching gear on you and your companions. They are stored separately from Settings profiles in `Documents/My Games/Starfield/SFSE/SuitProtocol/HipFits.json`. Without the preview build, the three global sliders remain available. Their values apply underneath the saved fits.
 
 - **Automatic** animates whenever Starfield would show or hide your helmet.
   **Toggle helmet** works as an override.
@@ -61,7 +65,7 @@ Under **Hip position**, adjust left/right, back/forward and down/up by up to 5 c
 
 Helmet mod authors can ship their own hand grip and carry fit as a JSON file in `Data/SFSE/Plugins/SuitProtocol/HelmetGrips/`. See [fitting a helmet](docs/HELMET_GRIPS.md).
 
-To change the hip placement yourself, copy `profiles.example.json` to `profiles.json` in `Data/SFSE/Plugins/SuitProtocol/` and restart the game.
+To author a base placement manually, copy `profiles.example.json` to `profiles.json` in `Data/SFSE/Plugins/SuitProtocol/` and restart the game.
 
 ## Script API
 
