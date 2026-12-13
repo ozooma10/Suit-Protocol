@@ -167,12 +167,13 @@ namespace SuitProtocol
         return true;
     }
 
-    void RuntimeService::Enqueue(Command command)
+    bool RuntimeService::Enqueue(Command command)
     {
         SP_PROFILE_LOCK(std::scoped_lock<std::mutex>, lock, "Lock.CommandQueue", m_commandLock);
-        if (m_initFailed || (!m_worldCommandsOpen && !CanWaitForWorld(command))) return;
+        if (m_initFailed || (!m_worldCommandsOpen && !CanWaitForWorld(command))) return false;
         m_commands.push_back({ std::move(command), m_commandEpoch.load(std::memory_order_acquire) });
         m_hasCommands.store(true, std::memory_order_release);
+        return true;
     }
 
     void RuntimeService::QueueApplySettings(LiveSettings settings)
@@ -200,10 +201,10 @@ namespace SuitProtocol
         Enqueue(CompanionCommand{ action, actor, sealed });
     }
 
-    void RuntimeService::QueueFavoriteToggle()
+    bool RuntimeService::QueueFavoriteToggle(std::uint32_t formID)
     {
         ResetPendingFavoriteEquip();
-        Enqueue(Action::FavoriteToggle);
+        return Enqueue(FavoriteToggleCommand{ formID });
     }
 
     std::uint64_t RuntimeService::BeginFavoriteEquip(std::uint32_t formID)
@@ -798,11 +799,18 @@ namespace SuitProtocol
         else ExecuteReconciliation(value.origin);
     }
 
-    void RuntimeService::Handle(Action& action, const CommandContext& context)
+    void RuntimeService::Handle(FavoriteToggleCommand& value, const CommandContext& context)
+    {
+        Handle(Action::FavoriteToggle, context, value.formID);
+    }
+
+    void RuntimeService::Handle(Action action, const CommandContext& context, std::uint32_t favoriteForm)
     {
         if (context.loading && action != Action::PerfDiagnostics) return;
         if (action == Action::Toggle || action == Action::FavoriteToggle || action == Action::HelmetHold) {
             m_runtime->InvalidateEquipmentObservation();
+            // A swap between the click and this frame must not toggle a different helmet.
+            if (action == Action::FavoriteToggle && m_runtime->EquippedHelmetForm() != favoriteForm) return;
             if (m_runtime->HelmetPresentationExcluded()) {
                 if (action == Action::FavoriteToggle) {
                     REX::DEBUG("[Command] FavoriteToggle silently ignored: excluded (helmet={:08X})", m_runtime->EquippedHelmetForm());

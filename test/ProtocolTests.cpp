@@ -8049,6 +8049,29 @@ namespace
         CHECK(DecideFavoriteQuickkey({ true, true, false, kHelmetB, excludedA }) == FavoriteQuickkeyAction::EquipUnequipped);
     }
 
+    TEST(TestGridUnequipRoutesOnlyTheEquippedPlayerHelmet)
+    {
+        constexpr auto helmet = 0x001E2B17U;
+        constexpr FavoriteHelmetSnapshot ready{ true, false, helmet };
+        constexpr GridUnequip grid{ .gridCaller = true, .player = true, .standaloneHelmet = true,
+            .playSounds = true, .applyNow = true };
+        int queued = 0;
+        const auto enqueue = [&](std::uint32_t form) { CHECK(form == helmet); ++queued; return true; };
+        CHECK(RouteGridUnequip(grid, ready, helmet, enqueue));
+        for (const auto field : { &GridUnequip::gridCaller, &GridUnequip::player, &GridUnequip::standaloneHelmet,
+                 &GridUnequip::explicitSlot, &GridUnequip::queued, &GridUnequip::forced, &GridUnequip::playSounds,
+                 &GridUnequip::applyNow, &GridUnequip::replacing }) {
+            auto other = grid;
+            other.*field = !(other.*field);
+            CHECK(!RouteGridUnequip(other, ready, helmet, enqueue));
+        }
+        CHECK(!RouteGridUnequip(grid, ready, helmet + 1, enqueue));
+        CHECK(!RouteGridUnequip(grid, { true, true, helmet }, helmet, enqueue));
+        CHECK(!RouteGridUnequip(grid, { false, false, helmet }, helmet, enqueue));
+        CHECK(!RouteGridUnequip(grid, ready, helmet, [](auto) { return false; }));
+        CHECK(queued == 1);
+    }
+
     TEST(TestPendingFavoriteEquipLifecycle)
     {
         constexpr std::uint32_t kHelmetA = 0x001E2B17U;
