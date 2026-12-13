@@ -18,6 +18,7 @@
 #include "Integration/HeadlampControl.h"
 #include "Integration/HelmetModelSelection.h"
 #include "Integration/OSFEngineAPI.h"
+#include "Integration/VRBody.h"
 
 #include "RE/B/BSScriptUtil.h"
 #include "RE/S/Script.h"
@@ -35,6 +36,19 @@ namespace SuitProtocol
     {
         using namespace RuntimeDetail;
         namespace Read = Util::GraphRead;
+
+        VRBody& PlayerVRBody()
+        {
+            static VRBody bridge = [] {
+                const auto module = REX::W32::GetModuleHandleW(L"dxgi.dll");
+                if (!module) return VRBody{ nullptr, nullptr };
+                const auto query = reinterpret_cast<VRBody::Query>(REX::W32::GetProcAddress(module, "SFVR_PlayerBodyActiveV1"));
+                const auto arms = reinterpret_cast<VRBody::SetArms>(REX::W32::GetProcAddress(module, "SFVR_SetAnimatedArmsV1"));
+                if (query && arms) REX::INFO("[VR] Starfield2VR body and animated arm controls connected");
+                return VRBody{ query, arms };
+            }();
+            return bridge;
+        }
 
         // Legacy v1.0.x / v1.1.0 AV FormIDs (used only for one-shot save migration).
         constexpr RE::TESFormID kLegacyHideHelmetActorValueFormID = 0x000B120B;
@@ -667,7 +681,7 @@ namespace SuitProtocol
 
     RE::NiPointer<RE::NiAVObject> StarfieldRuntime::ActiveFirstPersonRoot(RE::Actor* player) const
     {
-        if (m_actor || !player) return {};
+        if (m_actor || !player || PlayerVRBody().Active()) return {};
         auto* camera = RE::PlayerCamera::GetSingleton();
         if (!camera || !camera->IsInFirstPerson()) return {};
         static const RE::BSFixedString kFirstPersonVar{ "bIsFirstPerson" };
@@ -947,8 +961,16 @@ namespace SuitProtocol
         return handle;
     }
 
+    void StarfieldRuntime::SyncVRArms(std::int32_t sceneHandle)
+    {
+        if (m_actor) return;
+        const bool owned = !m_activeFirstPersonScene && m_sceneOwnership.Owns(sceneHandle);
+        PlayerVRBody().Sync(owned ? std::string_view{ m_activeNodeId } : std::string_view{});
+    }
+
     void StarfieldRuntime::ResetHelmetSceneAppearance()
     {
+        SyncVRArms(0);
         EndFirstPersonFade();
         StopActorAudioChannel(false);
         m_activeFirstPersonScene = false;
