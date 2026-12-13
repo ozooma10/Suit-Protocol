@@ -75,7 +75,7 @@ Thumbnails are generated locally as you browse. After half a second, Windows Gra
 - Followers copy your **Toggle helmet**. **Carry helmet** is player-only.
 - A helmet you are holding stays in your hand through dialogue and Photo Mode.
 - Suits with a built-in helmet (Starborn, Apollo, Heavy Miner Powered Rig, and similar) or helmets without ground models are ignored.
-- Suit Protocol never edits your spacesuit or helmet Actor Values. If Starfield or an auto-hide/companion spacesuit mod hides your spacesuit or a follower's spacesuit, Suit Protocol leaves them in their normal outfits and only animates followers while their spacesuit is already shown.
+- During normal play Suit Protocol leaves spacesuit and helmet Actor Values alone. Followers animate while Starfield or your auto-hide mod shows their spacesuit.
 - Crew assigned only to a ship or outpost keep their normal outfits.
 
 ## Compatibility
@@ -112,6 +112,8 @@ Other mods can read helmet state through `SuitProtocolNative`: `GetHelmetState`,
 `IsHelmetOn`, for the player or a follower. The values are listed in `Scripts/Source/SuitProtocolNative.psc`.
 
 ## Troubleshooting
+
+If a companion always wears a spacesuit and hides their helmet even in vacuum after an upgrade, stand within 3 m of them, away from other active human companions. Open **Advanced → Recover companion visibility** and confirm. Recovery uses that companion's saved settings when available. Without a record, it clears the forced suit and hidden helmet only when both overrides are on. Another mod may have set them intentionally.
 
 Logs are in `Documents/My Games/Starfield/SFSE/Logs`. These console commands
 help with a bug report (close the console afterwards so they can run):

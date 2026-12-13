@@ -1865,6 +1865,26 @@ namespace SuitProtocol
         return true;
     }
 
+    StarfieldRuntime::RecoveryResult StarfieldRuntime::RecoverUnrecordedCompanionVisibility(RE::Actor& actor)
+    {
+        if (EngineMutationBlocked() || actor.formID == kPlayerFormID) return RecoveryResult::Unavailable;
+        auto* suit = LookupForm<RE::ActorValueInfo>(kLegacyShowSuitActorValueFormID);
+        auto* helmet = LookupForm<RE::ActorValueInfo>(kLegacyForceHideHelmetActorValueFormID);
+        if (!suit || !helmet) return RecoveryResult::Unavailable;
+        const auto showSuit = ReadActorValueGuarded(actor, *suit);
+        const auto hideHelmet = ReadActorValueGuarded(actor, *helmet);
+        if (!showSuit || !hideHelmet) return RecoveryResult::Unavailable;
+        if (!HasStuckCompanionVisibility(*showSuit, *hideHelmet)) return RecoveryResult::NoMatch;
+
+        actor.SetActorValue(*suit, 0.0F);
+        actor.SetActorValue(*helmet, 0.0F);
+        (void)ApparelVisibilityHook::RefreshActorApparel(actor);
+        if (ReadActorValueGuarded(actor, *suit) != 0.0F || ReadActorValueGuarded(actor, *helmet) != 0.0F)
+            return RecoveryResult::StillOverridden;
+        REX::INFO("[Presentation {:08X}] manually cleared companion suit and helmet overrides", actor.formID);
+        return RecoveryResult::Recovered;
+    }
+
     std::uint32_t StarfieldRuntime::StandaloneHelmetForm() const
     {
         const auto form = EquippedHelmetForm();

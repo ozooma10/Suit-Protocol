@@ -2311,8 +2311,10 @@ namespace
         const auto ordered = nlohmann::ordered_json::parse(ProjectText("dist/SFSE/Plugins/OSF/Settings/schemas/osf.suit-protocol.json"));
         CHECK(ordered["groups"].size() == 3);
         const auto& advanced = ordered["groups"]["Advanced"];
-        CHECK(advanced.size() == 2 && advanced[0]["key"] == "picker.showUnowned");
+        CHECK(advanced.size() == 3 && advanced[0]["key"] == "picker.showUnowned");
         CHECK(advanced[1]["type"] == "action" && advanced[1]["id"] == "rebuildThumbnails");
+        CHECK(advanced[2]["type"] == "action" && advanced[2]["id"] == "recoverCompanionVisibility");
+        CHECK(!advanced[2].at("confirmation").get<std::string>().empty());
         CHECK(ordered["groups"].begin().key() == "General");
         CHECK(ordered["groups"]["General"].size() == 3);
         CHECK(ordered["groups"]["General"][0]["key"] == "mode");
@@ -3141,6 +3143,11 @@ namespace
 
     TEST(TestLegacyPresentationMigrationStoreAndDecoder)
     {
+        CHECK(HasStuckCompanionVisibility(1.0F, 1.0F));
+        CHECK(!HasStuckCompanionVisibility(1.0F, 0.0F));
+        CHECK(!HasStuckCompanionVisibility(0.0F, 1.0F));
+        CHECK(!HasStuckCompanionVisibility(0.0F, 0.0F));
+        CHECK(!HasStuckCompanionVisibility(2.0F, 1.0F));
         // Decode legacy v1.0.x / v1.1.0 owned AV triplets (000B120B, 000B120D, 000A73F8).
         {
             // Companion owning A73F8=1 over baseline 0 (0x140 = (1 | 0 | 4) << 6)

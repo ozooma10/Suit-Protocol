@@ -120,6 +120,12 @@ namespace SuitProtocol
         }
     };
 
+    // The manual repair is for the specific combination left by an older helmet session.
+    [[nodiscard]] constexpr bool HasStuckCompanionVisibility(float showSuit, float forceHideHelmet) noexcept
+    {
+        return showSuit == 1.0F && forceHideHelmet == 1.0F;
+    }
+
     struct LegacyActorValueMigration
     {
         LegacyOwnedActorValue hideHelmet;

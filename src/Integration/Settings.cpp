@@ -1,4 +1,5 @@
 #include "Integration/Settings.h"
+#include "Integration/OSFEngineAPI.h"
 #include "Integration/OSFSettingsRegistry.h"
 #include "Integration/PlayerPreviewAPI.h"
 #include "Integration/HipPreview.h"
@@ -119,6 +120,28 @@ namespace SuitProtocol::API
             }
         }
 
+        void OnRecoverCompanion(OSFSettings::API::Invocation invocation, const char*, const char*, void*) noexcept
+        {
+            const auto* engine = OSF::API::RequestEngineAPI();
+            const auto recover = [](void* context, bool execute) noexcept {
+                const auto token = reinterpret_cast<std::uintptr_t>(context);
+                if (!execute) {
+                    g_settings.CompleteAction(token, false, "Recovery cancelled because the game changed saves.");
+                    return;
+                }
+                try {
+                    const auto [ok, message] = RuntimeService::Get().RecoverCompanionVisibility();
+                    g_settings.CompleteAction(token, ok, message.c_str());
+                } catch (...) {
+                    g_settings.CompleteAction(token, false, "Could not complete companion visibility recovery.");
+                }
+            };
+            static_assert(sizeof(invocation) == sizeof(std::uintptr_t));
+            if (!engine || !engine->Post(recover, reinterpret_cast<void*>(invocation))) {
+                g_settings.CompleteAction(invocation, false, "Load a save with OSF Animation active and try again.");
+            }
+        }
+
         void OnHotkey(const char*, const char* id, void*) noexcept
         {
             try {
@@ -161,6 +184,9 @@ namespace SuitProtocol::API
                 REX::INFO("[HipPreview] expanded preview registered={} cache action={}", registered, maintenance);
             }
         }
+        const auto recovery = g_settings.RegisterAction(kModId, "recoverCompanionVisibility", &OnRecoverCompanion, nullptr);
+        if (recovery != Status::Ok)
+            REX::ERROR("[Config] companion visibility recovery registration failed ({})", static_cast<unsigned>(recovery));
         for (const auto* id : { "toggle", "holdHelmet" }) {
             const auto result = g_settings.RegisterHotkey(kModId, id, &OnHotkey, nullptr);
             if (result != Status::Ok) REX::ERROR("[Config] hotkey '{}' registration failed ({})", id, static_cast<unsigned>(result));

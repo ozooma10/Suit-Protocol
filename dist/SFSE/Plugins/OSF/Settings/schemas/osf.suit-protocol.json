@@ -90,6 +90,14 @@
         "label": "Rebuild helmet thumbnails",
         "button": "Rebuild",
         "hint": "Use after changing helmet textures. New thumbnails appear as you browse."
+      },
+      {
+        "type": "action",
+        "id": "recoverCompanionVisibility",
+        "label": "Recover companion visibility",
+        "button": "Recover",
+        "hint": "For a follower stuck in a spacesuit with their helmet always hidden after an upgrade. Stand within 3 m of that companion, away from other human followers.",
+        "confirmation": "Recover the nearby companion's saved visibility settings? If both overrides are on and no recovery record is available, this clears them even if another mod enabled them."
       }
     ]
   },

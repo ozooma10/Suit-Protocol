@@ -1002,6 +1002,58 @@ namespace SuitProtocol
         m_loggedBusy = busy;
     }
 
+    std::pair<bool, std::string> RuntimeService::RecoverCompanionVisibility()
+    {
+        std::scoped_lock lock{ m_protocolLock };
+        if (!HasPlayerWorld() || !m_worldOpen.load(std::memory_order_acquire) ||
+            m_worldResetPending.load(std::memory_order_acquire) || SampleFrameUI().loading) {
+            return { false, "Load a save and stand beside the affected companion." };
+        }
+
+        auto* player = RE::PlayerCharacter::GetSingleton();
+        FollowerMembers confirmed;
+        const auto roster = FollowerRoster::Read(confirmed);
+        // If a distant handle is unloaded, the roster still reports locally confirmed actors.
+        const auto& members = roster ? *roster : confirmed;
+        RE::Actor* target{};
+        for (const auto& [id, state] : members) {
+            if (state != FollowerState::Following && state != FollowerState::Waiting) continue;
+            auto* actor = RE::TESForm::LookupByID<RE::Actor>(id);
+            if (!actor || actor == player || actor->parentCell != player->parentCell || actor->IsDead() ||
+                !(actor->data.location.GetSquaredDistance(player->data.location) <= 9.0F)) continue;
+            const auto* npc = actor->GetNPC();
+            const auto* race = npc ? npc->GetRace() : nullptr;
+            const auto* name = race ? race->GetFormEditorID() : nullptr;
+            if (!name || std::string_view{ name } != "HumanRace") continue;
+            if (target) return { false, "Several human companions are within 3 m. Stand beside just the one to recover." };
+            target = actor;
+        }
+        if (!target) return { false, "Stand within 3 m of an active human companion and try again." };
+
+        const char* fullName = target->GetNPC()->GetFullName();
+        const std::string_view name = fullName && *fullName ? fullName : "Companion";
+        PresentationState::Companions pending;
+        std::uint64_t epoch{};
+        if (PresentationPersistence::TakeLegacyCompanions(pending, epoch)) {
+            if (const auto it = pending.find(target->formID); it != pending.end()) {
+                if (!StarfieldRuntime::MigrateLegacyActorValues(*target, it->second.bits, true))
+                    return { false, std::format("Could not read the saved visibility settings for {}. Try again.", name) };
+                (void)PresentationPersistence::ClearLegacyCompanion(target->formID, epoch);
+                return { true, std::format("Processed the saved visibility settings for {}.", name) };
+            }
+        }
+        switch (StarfieldRuntime::RecoverUnrecordedCompanionVisibility(*target)) {
+        case StarfieldRuntime::RecoveryResult::Recovered:
+            return { true, std::format("Cleared the forced spacesuit and hidden helmet for {}.", name) };
+        case StarfieldRuntime::RecoveryResult::NoMatch:
+            return { true, std::format("{} does not have both visibility overrides. No changes made.", name) };
+        case StarfieldRuntime::RecoveryResult::StillOverridden:
+            return { false, std::format("Tried to clear both overrides for {}. Could not verify that both are off.", name) };
+        default:
+            return { false, std::format("Could not read visibility settings for {}. Try again.", name) };
+        }
+    }
+
     void RuntimeService::MigrateLegacyCompanions()
     {
         if (!PresentationPersistence::HasLegacyCompanions()) return;

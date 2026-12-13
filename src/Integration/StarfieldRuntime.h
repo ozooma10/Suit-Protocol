@@ -84,6 +84,8 @@ namespace SuitProtocol
         static CompanionSuitBindCheck CheckCompanionSuitForBind(RE::Actor& actor);
         // One-shot restore of legacy v1.0.x / v1.1.0 owned Actor Values from old .osf sidecars.
         static bool MigrateLegacyActorValues(RE::Actor& actor, std::uint32_t bits, bool isCompanion);
+        enum class RecoveryResult { Recovered, NoMatch, Unavailable, StillOverridden };
+        static RecoveryResult RecoverUnrecordedCompanionVisibility(RE::Actor& actor);
         void DiscardRetiredWorld(DetachedActorVisuals* outVisuals = nullptr);
         static void CleanupDetachedVisuals(std::vector<DetachedActorVisuals>& visuals, bool retiredWorld);
         bool ActorLoaded() const

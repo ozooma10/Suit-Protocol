@@ -59,6 +59,8 @@ namespace SuitProtocol
 
         bool Initialize();
         void Tick();
+        // Called only from an OSF Animation world-scoped frame callback.
+        std::pair<bool, std::string> RecoverCompanionVisibility();
 
         void QueueRequest(Request request) { Enqueue(std::move(request)); }
         void QueueAction(Action action) { Enqueue(action); }
