@@ -1,5 +1,6 @@
 #include "BuildConfig.h"
 #include "Integration/ApparelVisibilityHook.h"
+#include "Integration/AstroNAV.h"
 #include "Integration/FavoriteHelmetHook.h"
 #include "Integration/Settings.h"
 #include "Integration/HelmetGripRuntime.h"
@@ -83,6 +84,7 @@ SFSE_PLUGIN_LOAD(const SFSE::LoadInterface* sfse)
     REX::INFO("[Boot] {} v{} loading on Starfield {}{}", SFSE::GetPluginName(), SFSE::GetPluginVersion().string(),
         version.string(), SuitProtocol::Build::kDevTelemetry ? " [dev-telemetry]" : "");
     SuitProtocol::Papyrus::InstallBindHook();
+    SuitProtocol::AstroNAV::Install();
     SFSE::GetMessagingInterface()->RegisterListener(OnMessage);
     return true;
 }

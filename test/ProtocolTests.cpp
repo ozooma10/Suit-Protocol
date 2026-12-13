@@ -37,6 +37,7 @@
 #include "Core/PacingPolicy.h"
 #include "Core/CompanionCleanup.h"
 #include "Core/VisorHUDState.h"
+#include "Core/AstroNAVState.h"
 #include "Integration/VRBody.h"
 #include "Core/SceneOwnership.h"
 #include "Core/PlayerActivityTracker.h"
@@ -8241,6 +8242,63 @@ namespace
         protocol.Tick({ .loading = false, .animationAvailable = true });
         CHECK(runtime.startedTransitions.size() == 2U);
         CHECK(runtime.startedTransitions.back().target == TargetState::Unsealed);
+    }
+
+    TEST(TestAstroNAVHelmetPresentation)
+    {
+        AstroNAV::HelmetSignal helmet;
+        AstroNAV::MovieState hud, scanner;
+        CHECK(!hud.NeedsRefresh(helmet.Read()));
+        helmet.Publish(true, true, false);
+        CHECK(!hud.NeedsRefresh(helmet.Read()));
+
+        // Hotkey and Favorites commit a visual stow with the item still equipped.
+        helmet.Publish(true, false, false);
+        const auto off = helmet.Read();
+        CHECK(hud.NeedsRefresh(off));
+        CHECK(hud.BeginRefresh(off, 1.0));
+        CHECK(!hud.BeginRefresh(off, 1.1)); // provider still loading
+        CHECK(hud.BeginRefresh(off, 1.5));
+        hud.subscribed = true;
+        hud.Refreshed(true);
+        CHECK(!hud.BeginRefresh(off, 1.8));
+        CHECK(hud.BeginRefresh(off, 2.0));
+        hud.Refreshed(false);
+        helmet.Publish(true, false, false);
+        CHECK(!hud.NeedsRefresh(helmet.Read()));
+
+        // A scanner opened while stowed gets an independent initial delivery.
+        CHECK(scanner.NeedsRefresh(off));
+        CHECK(scanner.BeginRefresh(off, 2.2));
+        scanner.subscribed = true;
+        scanner.Refreshed(true);
+        int dispatched = 0;
+        auto replace = [&] {
+            ++dispatched;
+            CHECK(!hud.Replace(off, 1.0, [] { return true; })); // nested dispatch
+            return true;
+        };
+        CHECK(hud.Replace(off, 1.0, replace));
+        CHECK(hud.Replace(off, 0.35, replace)); // later game update
+        CHECK(!hud.Replace(off, 0.0, replace)); // no fabricated protection
+        CHECK(!hud.Replace(off, 0.35, [] { return false; })); // original must pass through
+        CHECK(dispatched == 2);
+
+        helmet.Publish(true, true, false);
+        const auto on = helmet.Read();
+        CHECK(hud.NeedsRefresh(on) && scanner.NeedsRefresh(on));
+        CHECK(scanner.BeginRefresh(on, 2.3)); // bypass old replay timer
+        CHECK(!hud.Replace(on, 0.35, replace));
+        scanner.Refreshed(false);
+        CHECK(!scanner.NeedsRefresh(on));
+        helmet.Publish(true, true, true);
+        CHECK(scanner.NeedsRefresh(helmet.Read()));
+        helmet.Publish(false, false, false);
+        CHECK(hud.Replace(helmet.Read(), 0.35, [&] { return true; }));
+        helmet.Reset();
+        CHECK(hud.NeedsRefresh(helmet.Read()));
+        CHECK(!hud.Replace(helmet.Read(), 0.35, replace));
+        CHECK(dispatched == 2);
     }
 
     TEST(TestVisorHUDMenuStateDeferredProbeAndInvokeBackoff)

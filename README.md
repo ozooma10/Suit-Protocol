@@ -80,7 +80,7 @@ Thumbnails are generated locally as you browse. After half a second, Windows Gra
 
 ## Compatibility
 
-- **AstroNAV VisorHUD 1.3** uses suit protection to detect a helmet. To also follow animated stows, run `python authoring/patch_astronav.py "<AstroNAV folder>/Interface" "<new mod folder>"` with FFDec 26 installed. Load the generated files after AstroNAV. Keep `hide_without_helmet` and `scan_hide_without_helmet` enabled in its INI.
+- **AstroNAV VisorHUD 1.3** is detected automatically. Its HUD and scanner follow helmet changes from the hotkey, vanilla Favorites and Grid. AstroNAV's own visibility settings still apply. Suit Protocol leaves suit protection and menu files unchanged.
 - **Favorites Menu Grid 1.1.1** is detected automatically. Selecting your equipped standalone helmet toggles it without removing it from your equipment. Other items keep Grid's normal second-click behavior.
 - **Starfield2VR 1.3.0** hides the normal first-person arms with **Body and motion controls** on. The experimental [VR source patch](tools/compatibility/Starfield2VR-1.3.0.patch) lets Suit Protocol animate the visible body. Apply it with `git apply` in the [v1.3.0 checkout](https://github.com/Kingmemarley/Starfield2VR/tree/v1.3.0) and build the Steam 1.16.244 preset. Only the arms used by each helmet clip pause controller tracking.
 

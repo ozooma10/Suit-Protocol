@@ -1,4 +1,5 @@
 #include "Integration/HelmetVisorHUD.h"
+#include "Integration/AstroNAV.h"
 #include "Core/VisorHUDState.h"
 #include "Profiling/Profile.h"
 #include "Util/Clock.h"
@@ -59,6 +60,7 @@ namespace SuitProtocol::HelmetVisorHUD
 
     void ResetCachedState() noexcept
     {
+        AstroNAV::Reset();
         for (std::size_t i = 0; i < g_slots.size(); ++i) {
             g_slots[i].state.Reset(g_menuGeneration[i].load(std::memory_order_acquire));
         }
@@ -66,6 +68,7 @@ namespace SuitProtocol::HelmetVisorHUD
 
     void SyncPlayerHelmetState(bool equipped, bool sealed, bool force) noexcept
     {
+        AstroNAV::Publish(equipped, sealed, force);
         auto* ui = RE::UI::GetSingleton();
         if (!ui) return;
 
