@@ -52,6 +52,13 @@ namespace SuitProtocol
         FavoriteHelmetSnapshot state{};
     };
 
+    // A replacement menu can defer its own unequip to the same quickkey
+    // dispatch as vanilla. Only claim the equipped, eligible player helmet.
+    constexpr bool HandlesEquippedFavorite(FavoriteHelmetSnapshot state, std::uint32_t formID) noexcept
+    {
+        return state.ready && !state.excluded && formID != 0 && state.equippedHelmet == formID;
+    }
+
     // Pure routing rule for FavoritesManager::UseQuickkey.
     // - Non-helmets, integrated suits, empty slots, and excluded states pass through silently to vanilla.
     // - The player's currently equipped standalone helmet toggles head <-> stowed via Suit Protocol.
@@ -62,7 +69,7 @@ namespace SuitProtocol
             return FavoriteQuickkeyAction::PassThrough;
         }
         if (in.itemEquipped) {
-            if (in.state.excluded || in.state.equippedHelmet != in.formID) {
+            if (!HandlesEquippedFavorite(in.state, in.formID)) {
                 return FavoriteQuickkeyAction::PassThrough;
             }
             return FavoriteQuickkeyAction::ToggleEquipped;

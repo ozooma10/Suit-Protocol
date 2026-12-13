@@ -1,0 +1,20 @@
+--- a/src/favorites_core.cpp
++++ b/src/favorites_core.cpp
+@@ -1706,4 +1706,17 @@ namespace FB
+             }
+
++            // Leave the equipped helmet in inventory. The vanilla dispatch
++            // below runs Suit Protocol's normal quickkey handler exactly once.
++            if (resolved.object) {
++                if (const auto mod = GetModuleHandleW(L"Suit Protocol.dll")) {
++                    using HandlesHelmet = bool (*)(std::uint32_t) noexcept;
++                    const auto handles = reinterpret_cast<HandlesHelmet>(
++                        GetProcAddress(mod, "SuitProtocol_HandlesFavoriteHelmetV1"));
++                    if (handles && handles(resolved.object->GetFormID())) {
++                        return false;
++                    }
++                }
++            }
++
+             auto* equipManager = RE::ActorEquipManager::GetSingleton();
+             if (!equipManager) {

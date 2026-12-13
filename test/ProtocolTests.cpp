@@ -7955,6 +7955,13 @@ namespace
         const FavoriteHelmetSnapshot noHelmet{ .ready = true, .excluded = false, .equippedHelmet = 0U };
         const FavoriteHelmetSnapshot notReady{ .ready = false, .excluded = false, .equippedHelmet = kHelmetA };
 
+        CHECK(HandlesEquippedFavorite(wearingA, kHelmetA));
+        CHECK(!HandlesEquippedFavorite(wearingA, kHelmetB));
+        CHECK(!HandlesEquippedFavorite(excludedA, kHelmetA));
+        CHECK(!HandlesEquippedFavorite(notReady, kHelmetA));
+        CHECK(!HandlesEquippedFavorite(noHelmet, 0));
+        CHECK(!HandlesEquippedFavorite(noHelmet, kHelmetA));
+
         // World not ready, empty slot, weapon, or integrated suit always pass through silently.
         CHECK(DecideFavoriteQuickkey({ true, true, true, kHelmetA, notReady }) == FavoriteQuickkeyAction::PassThrough);
         CHECK(DecideFavoriteQuickkey({ false, false, false, 0U, wearingA }) == FavoriteQuickkeyAction::PassThrough);

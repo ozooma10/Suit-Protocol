@@ -9,6 +9,7 @@
 #include "REL/THook.h"
 
 #include <array>
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -17,6 +18,8 @@ namespace SuitProtocol::FavoriteHelmetHook
 {
     namespace
     {
+        std::atomic_bool g_installed{};
+
         // All three Favorites activation paths funnel into FavoritesManager::UseQuickkey (113918):
         //   0. FavoritesManager::OnButtonEvent (113916 + 0x5F) — keyboard quickkeys 1-0, [, ]
         //   1. FavoritesMenu selection          (113938 + 0xBA) — direct cross selection
@@ -105,6 +108,14 @@ namespace SuitProtocol::FavoriteHelmetHook
         }};
     }
 
+    // Called while a replacement menu holds its own inventory lock. Never
+    // rescan inventory or queue a second activation from this query.
+    extern "C" __declspec(dllexport) bool SuitProtocol_HandlesFavoriteHelmetV1(std::uint32_t formID) noexcept
+    {
+        return g_installed.load(std::memory_order_acquire) && !EngineMutationBlocked() &&
+            HandlesEquippedFavorite(RuntimeService::Get().FavoriteHelmetState(), formID);
+    }
+
     bool Install()
     {
         auto& slots = HookSlots();
@@ -125,6 +136,7 @@ namespace SuitProtocol::FavoriteHelmetHook
             }
         }
 
+        g_installed.store(true, std::memory_order_release);
         REX::INFO("[Feature] favorite helmet toggle hooked");
         return true;
     }
