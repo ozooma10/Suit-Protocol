@@ -1,7 +1,7 @@
 #include "Integration/Settings.h"
 #include "Integration/OSFEngineAPI.h"
 #include "Integration/OSFSettingsRegistry.h"
-#include "Integration/PlayerPreviewAPI.h"
+#include <OSFSettings_PlayerPreview.h>
 #include "Integration/HipPreview.h"
 #include "Integration/HipFitStore.h"
 #include "Core/SettingsBridge.h"

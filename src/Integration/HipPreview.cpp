@@ -334,7 +334,6 @@ namespace SuitProtocol
         {
             const auto& source = state.picker;
             auto& picker = panel.picker;
-            picker.present = source.open || source.SelectedForm();
             picker.open = source.open;
             picker.page = source.page;
             picker.pages = source.Pages();
@@ -363,15 +362,15 @@ namespace SuitProtocol
                     tile.form = item.form;
                     tile.asset = &state.assets[item.form];
                 }
+                auto& choice = picker.choices[i];
                 if (!tile.asset->checked && budget()) tile.CheckImage(source.rebuilding);
                 if (!tile.asset->image.empty()) {
-                    Label(panel.images[i], tile.asset->image);
+                    Label(choice.image, tile.asset->image);
                 } else if (tile.asset->checked && !tile.attempted && loaded < 2 && budget()) {
                     ++loaded;
                     tile.Load(parent);
                     if (!tile.model) REX::WARN("[HipPreview] no thumbnail for {:08X}", item.form);
                 }
-                auto& choice = picker.choices[i];
                 Label(choice.label, item.name);
                 choice.command = HelmetPicker::Choose + index;
                 choice.selected = index == source.selected;
@@ -456,7 +455,7 @@ namespace SuitProtocol
         editor->PollCapture();
         FrameHip(hips->world, view);
         DescribePicker(*editor, hips, view, panel);
-        panel.pickerBusy = editor->picker.rebuilding;
+        panel.picker.busy = editor->picker.rebuilding;
         Label(panel.status, editor->cacheStatus);
         return true;
     }

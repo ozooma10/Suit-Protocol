@@ -4902,6 +4902,12 @@ namespace
         CHECK(Region(1920,1080,12).side == 0 && !Region(320,240,0).side);
         CHECK(Region(2560,1080,11).left == 1822);
         OSFSettings::Preview::Panel panel{};
+        CHECK(!panel.picker.Visible());
+        panel.picker.open = true;
+        CHECK(panel.picker.Visible()); // Empty rebuild grid.
+        panel.picker.open = false;
+        panel.picker.choices[0].label[0] = 'A';
+        CHECK(panel.picker.Visible()); // Selected helmet card.
         panel.picker.open = true;
         panel.picker.pages = 1;
         for (unsigned i = 0; i < 12; ++i) {
@@ -5073,7 +5079,7 @@ namespace
         HipPreviewPanel::NoSuit(view, panel, 12.F);
         CHECK(std::string_view(panel.status) == "Equip a spacesuit to adjust helmet fit.");
         CHECK(view.width > 0 && view.z > 14.F && !view.marker && !view.placeThumbnail);
-        CHECK(!panel.picker.present && !*panel.controls[0].label);
+        CHECK(!panel.picker.Visible() && !*panel.controls[0].label);
 
         HelmetPicker picker;
         picker.Add(20, "Explorer", true);

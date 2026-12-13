@@ -22,6 +22,8 @@ option("profiling")
     add_defines("SUIT_PROTOCOL_PROFILING=1")
 option_end()
 
+add_includedirs(os.getenv("OSF_SETTINGS_SDK") or "../OSF Settings/sdk")
+
 target("Suit Protocol")
     add_rules("commonlibsf.plugin", {
         name = "Suit Protocol",

@@ -131,7 +131,9 @@ The last two are the same as the **Toggle helmet** and **Carry helmet** hotkeys.
 
 ## Building from source
 
-Needs XMake and MSVC (C++23). Compile the Papyrus scripts into `dist/Scripts` first; see
+Needs XMake, MSVC (C++23) and the OSF Settings SDK. Place the OSF Settings checkout at `../OSF Settings` or set `OSF_SETTINGS_SDK` to its `sdk` directory.
+
+Compile the Papyrus scripts into `dist/Scripts` first; see
 the [Papyrus build instructions](docs/DEVELOPMENT.md#papyrus-compilation).
 
 ```powershell

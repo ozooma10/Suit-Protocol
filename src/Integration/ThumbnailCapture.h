@@ -1,5 +1,5 @@
 #pragma once
-#include "Integration/PlayerPreviewAPI.h"
+#include <OSFSettings_PlayerPreview.h>
 #include <algorithm>
 #include <cmath>
 #include <array>

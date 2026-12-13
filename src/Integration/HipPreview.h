@@ -4,7 +4,7 @@
 #include "Core/BeltTether.h"
 #include "Core/HipFits.h"
 #include <optional>
-#include "Integration/PlayerPreviewAPI.h"
+#include <OSFSettings_PlayerPreview.h>
 
 namespace SuitProtocol
 {
