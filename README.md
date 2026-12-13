@@ -45,9 +45,9 @@ Open **Mod Settings > Suit Protocol** from the pause menu.
 With the OSF Settings preview build on Steam 1.16.244, equip a spacesuit and a separate helmet. Set **Stowed helmet** to **Belt clip** or **Tucked**, then open **Hip position → Helmet fit**.
 
 - Select the helmet thumbnail to browse your inventory. Choose a helmet to preview it on the suit without changing your equipment. Scroll or press X/Y to turn pages.
-- Drag the ring to position the helmet. Drag elsewhere to rotate. Scroll to zoom out if the ring moves out of view.
+- Drag the ring to change **Horizontal position** and **Height**. Drag elsewhere to rotate and scroll to zoom.
+- On a controller, move the ring with the right stick. Use LB/RB to rotate, X to zoom out and Y to zoom in.
 - Use Up/Down on the keyboard or D-pad to select a row. Left/Right changes the value by 1 mm, up to 500 mm in either direction. Increase **Suit clearance** to move the helmet away from the suit.
-- On a controller, use LB/RB to rotate, X to zoom out and Y to zoom in.
 
 **Save as suit default** applies to every helmet on that suit unless you saved a separate fit with **Save for this suit and helmet**. Remove a saved fit to see the next applicable fit. Save or discard changes before switching helmets. Back closes the picker. Leaving the editor discards unsaved changes.
 
@@ -82,7 +82,7 @@ Thumbnails are generated locally as you browse. After half a second, Windows Gra
 
 For hip placement, copy just the entries you want to share from `HipFits_Custom.json`. Use `Data/SFSE/Plugins/SuitProtocol/HipFits/<mod-name>.json` so your pack can coexist with the included `HipFits.json` and other packs. The game loads the base first, then packs in filename order. Later files replace only matching entries. Restart the game to load updates.
 
-Keys use the lowercase plugin name and six-digit uppercase local FormID. The empty helmet key sets the suit default. Each array gives along-belt, height and clearance offsets in whole millimetres from −500 to +500.
+Keys use the lowercase plugin name and six-digit uppercase local FormID. The empty helmet key sets the suit default. Each array gives horizontal position (along the waist), height and suit clearance in whole millimetres from −500 to +500.
 
 ```json
 {

@@ -419,7 +419,7 @@ namespace SuitProtocol
                 item.secondary = secondary;
             };
             add(0, dirty ? "Save or discard changes first" : "Choose helmet", !dirty, HelmetPicker::Open, 0, helmet);
-            constexpr const char* names[]{ "Along belt", "Height", "Suit clearance" };
+            constexpr const char* names[]{ "Horizontal position", "Height", "Suit clearance" };
             for (int i = 0; i < 3; ++i)
                 add(i+1, names[i], true, Backward + 2*i, Forward + 2*i, state.AxisValue(i));
             const bool canSave = dirty && key.Valid() && !pending;
