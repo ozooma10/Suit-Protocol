@@ -81,8 +81,6 @@ Clips are in `dist/OSF/SuitProtocol/Animations`, sounds in `dist/Sound/OSF/SuitP
 - `fit_helmet_hip.py` and `build_handling_foley.py` still use the untucked filenames. Don't use `--stage` with
   `build_handling_foley.py`: it overwrites the belt clip sounds.
 - Rebuild `grip-library.json` after changing a clip.
-- `history/` and `experiments/` don't make anything that ships. The face-clearance experiments there were
-  rejected in game.
 
 ## Scene cues
 
