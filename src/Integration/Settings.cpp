@@ -153,7 +153,7 @@ namespace SuitProtocol::API
             if (add) {
                 constexpr const char* keys[]{ "proxy.rightCm", "proxy.forwardCm", "proxy.upCm" };
                 const OSFSettings::Preview::Provider provider{ PreviewFrame<false>, 0x05, "Helmet fit",
-                    "Adjust where your helmet sits on your hip. Set Stowed helmet to Belt clip or Tucked first." };
+                    "Equip a spacesuit and set Stowed helmet to Belt clip or Tucked. You can choose a helmet here without equipping it." };
                 const bool registered = add(kModId, keys, std::size(keys), &provider);
                 constexpr const char* cacheKeys[]{ "rebuildThumbnails" };
                 const OSFSettings::Preview::Provider cache{ PreviewFrame<true>, 0x05 };

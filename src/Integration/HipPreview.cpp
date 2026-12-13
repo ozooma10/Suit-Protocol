@@ -1,5 +1,5 @@
 #include "Integration/HipPreview.h"
-#include "Core/HelmetPicker.h"
+#include "Integration/HipPreviewPanel.h"
 #include "Core/HelmetThumbnail.h"
 #include "Integration/ThumbnailCapture.h"
 #include "RE/T/TESDataHandler.h"
@@ -39,7 +39,7 @@ namespace SuitProtocol
             std::uint32_t equipped, const std::string& equippedName)
         {
             using namespace RuntimeDetail;
-            picker.Add(equipped, equippedName.empty() ? "Helmet" : equippedName, true);
+            if (equipped) picker.Add(equipped, equippedName.empty() ? "Helmet" : equippedName, true);
             auto* space = RE::TESForm::LookupByID<RE::BGSKeyword>(kArmorTypeSpacesuitHelmetFormID);
             auto* helmet = LookupEditorID<RE::BGSKeyword>("ArmorTypeHelmet");
             auto* body = RE::TESForm::LookupByID<RE::BGSKeyword>(kArmorTypeSpacesuitBodyFormID);
@@ -69,7 +69,7 @@ namespace SuitProtocol
                     if (form) add(form->As<RE::TESObjectARMO>(), false);
                 }
             }
-            picker.Finish();
+            picker.Finish(equipped);
             REX::INFO("[HipPreview] picker count={} showUnowned={}", picker.Count(), picker.IncludesUnowned());
         }
 
@@ -316,14 +316,7 @@ namespace SuitProtocol
         };
         std::optional<Editor> editor;
 
-        template <std::size_t N>
-        void Label(char (&dst)[N], std::string_view text)
-        {
-            auto n = std::min(text.size(), N-1);
-            while (n && n < text.size() && (static_cast<unsigned char>(text[n]) & 0xC0) == 0x80) --n;
-            if (n) std::memcpy(dst, text.data(), n);
-            dst[n] = 0;
-        }
+        using HipPreviewPanel::Label;
 
         void FrameHip(const RE::NiTransform& hips, OSFSettings::Preview::View& view)
         {
@@ -341,7 +334,7 @@ namespace SuitProtocol
         {
             const auto& source = state.picker;
             auto& picker = panel.picker;
-            picker.present = true;
+            picker.present = source.open || source.SelectedForm();
             picker.open = source.open;
             picker.page = source.page;
             picker.pages = source.Pages();
@@ -400,8 +393,8 @@ namespace SuitProtocol
             const bool automatic = state.baseline.scope == FitScope::Automatic;
             const bool dirty = state.Dirty();
             Label(panel.subject, suit);
-            Label(panel.detail, state.picker.selected ? "Preview only" : "Equipped helmet");
-            Label(panel.status, key.suit.empty() ? "Equip a spacesuit to save a fit." :
+            Label(panel.detail, state.picker.IsEquipped() ? "Equipped helmet" : "Preview only");
+            Label(panel.status, key.suit.empty() ? "Can't save a fit for this spacesuit." :
                 key.helmet.empty() ? "Can't save a fit for this helmet." :
                 !state.notice.empty() ? state.notice.c_str() : pending ? "Checking fit..." :
                 dirty ? "Unsaved changes" : published ?
@@ -471,15 +464,19 @@ namespace SuitProtocol
     bool HipPreview::Update(RE::NiAVObject* root, LiveSettings settings, const OSFSettings::Preview::Input& input,
         OSFSettings::Preview::View& view, OSFSettings::Preview::Panel& panel, bool& saved)
     {
-        if (!settings.ShowStowedHelmet()) return false;
         auto* player = RuntimeService::Get().StudioPlayer();
         auto* actor = player ? player->GetActor() : nullptr;
         if (!actor) return false;
+        if (!player->HasEquippedSpacesuitBody()) {
+            Close();
+            HipPreviewPanel::NoSuit(view, panel, root->world.translate.z);
+            return true;
+        }
+        if (!settings.ShowStowedHelmet()) return false;
         if (preview && !Util::IsInSubtree(preview->m_bones[0].get(), root)) Close();
         if (!input.expanded) editor.reset();
         Grip::CollectRuntimeFit();
         const auto equip = player->StandaloneHelmetForm();
-        if (!equip) return false;
         const auto replace = [&](std::uint32_t form) {
             HipPreview candidate;
             if (!candidate.Attach(*player, root, settings.UseBeltClip(), form)) {
@@ -490,7 +487,7 @@ namespace SuitProtocol
             preview.emplace(std::move(candidate));
             return true;
         };
-        const auto target = editor ? editor->picker.items[editor->picker.selected].form : equip;
+        const auto target = editor ? editor->picker.SelectedForm() : equip;
         if ((!preview || preview->m_form != target ||
              (preview->m_pendingMeasure && *preview->m_pendingMeasure != Grip::CompletedSuitMeasures()) ||
              (preview->m_pendingHelmet && *preview->m_pendingHelmet != Grip::CompletedFits())) && !replace(target))
@@ -498,7 +495,7 @@ namespace SuitProtocol
         if (input.expanded && !editor) {
             editor.emplace(settings.showUnownedHelmets);
             BuildCatalog(editor->picker, editor->assets, *actor, equip, preview->m_helmetName);
-            editor->Select(preview->m_key);
+            if (preview->m_helmet) editor->Select(preview->m_key);
         }
         if (editor && input.failedImage >= HelmetPicker::Choose) {
             const auto index = std::size_t(input.failedImage - HelmetPicker::Choose);
@@ -543,6 +540,13 @@ namespace SuitProtocol
         // back on screen. Drag and camera must use the same width.
         if (input.zoom < 1.F) view.width /= input.zoom;
 
+        if (!preview->m_helmet) {
+            if (editor) {
+                DescribePicker(*editor, preview->m_bones[0]->GetAsNiNode(), view, panel);
+                HipPreviewPanel::ChooseHelmet(panel, editor->picker, preview->m_suitName, editor->notice);
+            }
+            return true;
+        }
         if (editor) {
             const bool pending = preview->m_pendingMeasure || preview->m_pendingHelmet;
             if (!editor->picker.open && input.command < HelmetPicker::Open && (input.command || input.dx || input.dy)) {
@@ -567,23 +571,27 @@ namespace SuitProtocol
     {
         using namespace RuntimeDetail;
         auto* actor = player.GetActor();
-        auto* armor = RE::TESForm::LookupByID<RE::TESObjectARMO>(helmet);
-        if (!actor || !armor) return false;
-        const bool equipped = helmet == player.StandaloneHelmetForm();
-        if (equipped && !player.EquippedHelmetCarriable()) return false;
-        const auto* ground = armor->worldModels[0].model.c_str();
-        if (!ground || !*ground || (!equipped && Grip::HasSkinnedGroundModel(ground))) return false;
-        auto* suitArmor = Grip::EquippedSuit(actor);
-        m_form = helmet;
-        m_key = HipFitStore::Identify(suitArmor ? suitArmor->formID : 0, helmet);
-        m_suitName = suitArmor && suitArmor->GetFullName() ? suitArmor->GetFullName() : "No spacesuit";
-        m_helmetName = armor->GetFullName() ? armor->GetFullName() : "Helmet";
-        const auto& profile = player.ResolveProfile(armor->formID);
-        if (!profile.SupportsProxy() || profile.stow.node != "C_Hips") return false;
+        if (!actor) return false;
         auto* bone = root->GetObjectByName(RE::BSFixedString("C_Hips"));
         auto* hips = bone ? bone->GetAsNiNode() : nullptr;
         if (!hips) return false;
         m_bones[0].reset(hips);
+        auto* suitArmor = Grip::EquippedSuit(actor);
+        m_suitName = suitArmor && suitArmor->GetFullName() ? suitArmor->GetFullName() : "Spacesuit";
+        // A suit-only preview still supplies the camera and thumbnail parent.
+        // The first successful choice replaces it with a fitted clone.
+        if (!helmet) return true;
+        auto* armor = RE::TESForm::LookupByID<RE::TESObjectARMO>(helmet);
+        if (!armor) return false;
+        const bool equipped = helmet == player.StandaloneHelmetForm();
+        if (equipped && !player.EquippedHelmetCarriable()) return false;
+        const auto* ground = armor->worldModels[0].model.c_str();
+        if (!ground || !*ground || (!equipped && Grip::HasSkinnedGroundModel(ground))) return false;
+        m_form = helmet;
+        m_key = HipFitStore::Identify(suitArmor ? suitArmor->formID : 0, helmet);
+        m_helmetName = armor->GetFullName() ? armor->GetFullName() : "Helmet";
+        const auto& profile = player.ResolveProfile(armor->formID);
+        if (!profile.SupportsProxy() || profile.stow.node != "C_Hips") return false;
         const bool inherited = !StarfieldRuntime::s_resolvedProfiles.contains(armor->formID);
         const auto* npc = actor->GetNPC();
         HelmetModelFit storage{};

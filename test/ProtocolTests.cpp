@@ -16,6 +16,7 @@
 #include "Core/HipFits.h"
 #include "Core/HelmetPicker.h"
 #include "Core/HelmetThumbnail.h"
+#include "Integration/HipPreviewPanel.h"
 #include "Integration/ThumbnailCapture.h"
 #include "Core/StarfieldNif.h"
 #include "Core/GripMotion.h"
@@ -4960,7 +4961,7 @@ namespace
         for (bool includeUnowned : {false, true}) {
             HelmetPicker picker(includeUnowned);
             for (unsigned i = 1; i <= 25; ++i) picker.Add(i, "Helmet", i < 15);
-            picker.Finish();
+            picker.Finish(1);
             picker.StartRebuild();
             CHECK(picker.rebuilding && picker.page == 0);
             CHECK(picker.Count() == (includeUnowned ? 25 : 14));
@@ -4987,12 +4988,13 @@ namespace
             CHECK(!picker.Add(50, "Duplicate", false));
             picker.Add(60, "Z", true);
             for (unsigned i = 1; i <= 13; ++i) picker.Add(i, "Other", false);
-            picker.Finish();
+            picker.Finish(50);
         };
         HelmetPicker inventory;
         CHECK(inventory.SelectedSlot() == -1);
         populate(inventory);
         CHECK(inventory.SelectedSlot() == 0);
+        CHECK(inventory.IsEquipped() && inventory.SelectedForm() == 50 && !inventory.open);
         CHECK(!inventory.IncludesUnowned() && inventory.Count() == 2);
         CHECK(inventory.items[0].form == 50 && inventory.items[1].form == 60);
         inventory.Request(HelmetPicker::Open, true);
@@ -5015,11 +5017,72 @@ namespace
         CHECK(picker.Request(HelmetPicker::Choose + 1, false) == -1);
         CHECK(picker.Request(HelmetPicker::Choose + 13, false) == 13 && picker.selected == 0);
         picker.selected = 13;
+        CHECK(!picker.IsEquipped());
         picker.Request(HelmetPicker::Close, false);
         CHECK(!picker.open && picker.selected == 13);
         picker.Request(HelmetPicker::Open, false);
         CHECK(picker.open && picker.page == 1);
         CHECK(picker.SelectedSlot() == 1);
+    }
+
+    TEST(TestHelmetPickerWithoutEquippedHelmet)
+    {
+        HelmetPicker empty;
+        CHECK(!empty.Add(0, "Helmet", true));
+        CHECK(!empty.Add(10, "Unowned", false));
+        empty.Finish(0);
+        CHECK(!empty.open && !empty.SelectedForm() && empty.SelectedSlot() == -1);
+        CHECK(empty.Request(HelmetPicker::Open, false) == -1 && !empty.open);
+
+        HelmetPicker picker(true);
+        picker.Add(30, "Z", true);
+        picker.Add(20, "A", true);
+        for (unsigned i = 1; i <= 12; ++i) picker.Add(i, "Other", false);
+        picker.Finish(0);
+        CHECK(picker.open && !picker.SelectedForm() && picker.SelectedSlot() == -1);
+        CHECK(picker.items[0].form == 20 && picker.items[1].form == 30 && !picker.items[2].owned);
+        picker.Request(HelmetPicker::Next, false);
+        CHECK(picker.page == 1 && picker.Request(HelmetPicker::Choose, false) == -1);
+        picker.Request(HelmetPicker::Close, false);
+        CHECK(!picker.open && !picker.SelectedForm());
+        picker.Request(HelmetPicker::Open, false);
+        CHECK(picker.open && picker.page == 0);
+        const int first = picker.Request(HelmetPicker::Choose, false);
+        CHECK(first == 0 && first != picker.selected && !picker.IsEquipped());
+        // A failed attachment leaves no selection. A successful retry can use slot zero.
+        CHECK(!picker.SelectedForm());
+        picker.selected = first;
+        picker.Request(HelmetPicker::Close, false);
+        CHECK(picker.SelectedForm() == 20 && !picker.IsEquipped() && picker.SelectedSlot() == 0);
+        picker.Request(HelmetPicker::Open, false);
+        CHECK(picker.open && picker.SelectedForm() == 20);
+    }
+
+    TEST(TestHipPreviewMissingEquipment)
+    {
+        OSFSettings::Preview::View view{};
+        OSFSettings::Preview::Panel panel{};
+        HipPreviewPanel::NoSuit(view, panel, 12.F);
+        CHECK(std::string_view(panel.status) == "Equip a spacesuit to adjust helmet fit.");
+        CHECK(view.width > 0 && view.z > 14.F && !view.marker && !view.placeThumbnail);
+        CHECK(!panel.picker.present && !*panel.controls[0].label);
+
+        HelmetPicker picker;
+        picker.Add(20, "Explorer", true);
+        picker.Finish(0);
+        picker.Request(HelmetPicker::Close, false);
+        panel = {};
+        HipPreviewPanel::ChooseHelmet(panel, picker, "Armada", {});
+        CHECK(std::string_view(panel.subject) == "Armada");
+        CHECK(panel.controls[0].enabled && panel.controls[0].primary == HelmetPicker::Open);
+        CHECK(!*panel.controls[1].label && !picker.SelectedForm());
+        picker.Request(panel.controls[0].primary, false);
+        CHECK(picker.open && picker.Request(HelmetPicker::Choose, false) == 0);
+
+        panel = {};
+        HipPreviewPanel::ChooseHelmet(panel, HelmetPicker{}, "Armada", {});
+        CHECK(!*panel.controls[0].label && *panel.status);
+        CHECK(std::string_view(panel.help).find("Show unowned helmets") != std::string_view::npos);
     }
 
     TEST(TestHipFitAxes)

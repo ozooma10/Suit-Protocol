@@ -9,7 +9,7 @@
 namespace SuitProtocol
 {
     // One snapshot per editor session. Commands identify a form in the snapshot,
-    // never a mutable slot on a page. Index zero is the equipped helmet.
+    // never a mutable slot on a page. A suit can start without a helmet.
     class HelmetPicker
     {
     public:
@@ -22,7 +22,7 @@ namespace SuitProtocol
         enum Command { Open = 20, Close, Previous, Next, Choose = 100 };
         static constexpr int PageSize = 12;
         bool open{}, rebuilding{};
-        int page{}, selected{};
+        int page{}, selected{ -1 };
         std::vector<Item> items;
 
         explicit HelmetPicker(bool includeUnowned = false) : showUnowned(includeUnowned) {}
@@ -35,23 +35,30 @@ namespace SuitProtocol
             return true;
         }
 
-        void Finish()
+        void Finish(std::uint32_t equipped)
         {
-            if (items.empty()) return;
-            // The equipped helmet occupies slot zero. Keep the rest of the
-            // inventory together even when the full catalog is visible.
-            std::sort(items.begin() + 1, items.end(), [](const Item& a, const Item& b) {
+            // BuildCatalog adds the equipped helmet first when there is one.
+            // Otherwise sort the entire list and wait for an explicit choice.
+            equippedForm = equipped;
+            selected = !items.empty() && items.front().form == equipped ? 0 : -1;
+            std::sort(items.begin() + (selected == 0 ? 1 : 0), items.end(), [](const Item& a, const Item& b) {
                 if (a.owned != b.owned) return a.owned;
                 return a.name == b.name ? a.form < b.form : a.name < b.name;
             });
+            if (selected < 0) Request(Open, false);
         }
 
         bool IncludesUnowned() const { return showUnowned; }
         int Count() const { return static_cast<int>(items.size()); }
         int Pages() const { return (Count() + PageSize - 1) / PageSize; }
+        std::uint32_t SelectedForm() const
+        {
+            return selected >= 0 && selected < Count() ? items[selected].form : 0;
+        }
+        bool IsEquipped() const { return equippedForm && SelectedForm() == equippedForm; }
         int SelectedSlot() const
         {
-            return selected < Count() && selected / PageSize == page ? selected % PageSize : -1;
+            return selected >= 0 && selected < Count() && selected / PageSize == page ? selected % PageSize : -1;
         }
         int Index(int slot) const
         {
@@ -82,7 +89,7 @@ namespace SuitProtocol
             if (!open) {
                 if (command != Open) return -1;
                 open = true;
-                page = selected / PageSize;
+                page = selected < 0 ? 0 : selected / PageSize;
             } else if (command == Previous && page > 0) --page;
             else if (command == Next && page + 1 < Pages()) ++page;
             else if (command >= Choose) {
@@ -94,6 +101,7 @@ namespace SuitProtocol
 
     private:
         bool showUnowned{};
+        std::uint32_t equippedForm{};
         std::unordered_set<std::uint32_t> seen;
     };
 }

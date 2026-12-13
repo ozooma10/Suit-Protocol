@@ -42,7 +42,7 @@ Open **Mod Settings > Suit Protocol** from the pause menu.
 
 ### Helmet fit
 
-With the OSF Settings preview build on Steam 1.16.244, equip a spacesuit and a separate helmet. Set **Stowed helmet** to **Belt clip** or **Tucked**, then open **Hip position → Helmet fit**.
+With the OSF Settings preview build on Steam 1.16.244, equip a spacesuit. Set **Stowed helmet** to **Belt clip** or **Tucked**, then open **Hip position → Helmet fit**. If you have no separate helmet equipped, the helmet picker opens automatically.
 
 - Select the helmet thumbnail to browse your inventory. Choose a helmet to preview it on the suit without changing your equipment. Scroll or press X/Y to turn pages.
 - Drag the ring to change **Horizontal position** and **Height**. Drag elsewhere to rotate and scroll to zoom.
