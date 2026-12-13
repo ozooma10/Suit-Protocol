@@ -42,12 +42,11 @@ at launch, pass it to each command.
 ```powershell
 ./tools/Test-Companion.ps1 -Action Preview -Step Editor -Name editor
 ./tools/Test-Companion.ps1 -Action Preview -Step Picker -Name inventory
-./tools/Test-Companion.ps1 -Action Preview -Step Tab -Index 1 -Name all
 ./tools/Test-Companion.ps1 -Action Preview -Step Choice -Index 2 -Name third-helmet
 ./tools/Test-Companion.ps1 -Action Preview -Step Close
 ```
 
-Tab and choice indexes start at zero. Use `Next` and `Previous` inside the picker, `Rotate`
+Choice indexes start at zero. Use `Next` and `Previous` inside the picker, `Rotate`
 and `Zoom` inside the editor, or `Back` to leave one level. `State` reads the current screen.
 Omit `-Name` to skip the screenshot. Check physical inputs and the stowed fit separately.
 

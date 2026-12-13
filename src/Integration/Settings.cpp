@@ -22,7 +22,7 @@ namespace SuitProtocol::API
         LiveSettings g_live;
 
         template <bool Rebuild>
-        bool PreviewFrame(void* root, const char*, const OSFSettings::Preview::Input* input,
+        bool PreviewFrame(void* root, const OSFSettings::Preview::Input* input,
             OSFSettings::Preview::View* view, OSFSettings::Preview::Panel* panel) noexcept
         {
             try {
