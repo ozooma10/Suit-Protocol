@@ -43,4 +43,7 @@ namespace SuitProtocol
         SetArms m_setArms;
         bool m_requested{};
     };
+
+    // Discover the optional bridge once, on first use by the player runtime.
+    VRBody& PlayerVRBody();
 }

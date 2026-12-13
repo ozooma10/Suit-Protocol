@@ -37,29 +37,6 @@ namespace SuitProtocol
         using namespace RuntimeDetail;
         namespace Read = Util::GraphRead;
 
-        VRBody& PlayerVRBody()
-        {
-            static VRBody bridge = [] {
-                // The VR proxy also loads System32's dxgi.dll. Prefer the copy
-                // beside Starfield.exe when both modules share the same name.
-                std::wstring exe(32768, L'\0');
-                const auto length = REX::W32::GetModuleFileNameW(nullptr, exe.data(), static_cast<std::uint32_t>(exe.size()));
-                REX::W32::HMODULE module{};
-                if (length && length < exe.size()) {
-                    exe.resize(length);
-                    const auto proxy = std::filesystem::path(exe).parent_path() / L"dxgi.dll";
-                    module = REX::W32::GetModuleHandleW(proxy.c_str());
-                }
-                if (!module) module = REX::W32::GetModuleHandleW(L"dxgi.dll");
-                if (!module) return VRBody{ nullptr, nullptr };
-                const auto query = reinterpret_cast<VRBody::Query>(REX::W32::GetProcAddress(module, "SFVR_PlayerBodyActiveV1"));
-                const auto arms = reinterpret_cast<VRBody::SetArms>(REX::W32::GetProcAddress(module, "SFVR_SetAnimatedArmsV1"));
-                if (query && arms) REX::INFO("[VR] Starfield2VR body and animated arm controls connected");
-                return VRBody{ query, arms };
-            }();
-            return bridge;
-        }
-
         // Legacy v1.0.x / v1.1.0 AV FormIDs (used only for one-shot save migration).
         constexpr RE::TESFormID kLegacyHideHelmetActorValueFormID = 0x000B120B;
         constexpr RE::TESFormID kLegacyForceHideHelmetActorValueFormID = 0x000B120D;
