@@ -19,7 +19,7 @@ namespace SuitProtocol
 {
     namespace
     {
-        // Only the Settings menu tick owns the preview. Never retain pointers
+        // Only the helmet fit menu tick owns the preview. Never retain pointers
         // into the inventory list or the gameplay skeleton.
         std::optional<HipPreview> preview;
         enum Command { Backward = 3, Forward, Down, Up, Inward, Outward,
@@ -136,7 +136,7 @@ namespace SuitProtocol
                 if (Util::AttachChild(parent, clone.get())) model = std::move(clone);
             }
 
-            void Place(RE::NiAVObject* root, const OSFSettings::Preview::Thumbnail& target)
+            void Place(RE::NiAVObject* root, const Fit::Thumbnail& target)
             {
                 using namespace RuntimeDetail;
                 if (!model || !model->parent) return;
@@ -167,7 +167,7 @@ namespace SuitProtocol
             std::string notice;
             HipFit displayed{};
             std::array<std::string, 3> values;
-            bool confirming{};
+            bool confirming{}, maintenance{};
 
             std::shared_ptr<Thumbnail::Page> capture;
             Thumbnail::Settle stable;
@@ -236,7 +236,7 @@ namespace SuitProtocol
                 REX::INFO("[HipPreview] {}", cacheStatus);
             }
 
-            void CachePage(const OSFSettings::Preview::Panel& panel)
+            void CachePage(const Fit::Panel& panel)
             {
                 if (!picker.open || attemptedCapture) return;
                 bool needed = false;
@@ -249,7 +249,7 @@ namespace SuitProtocol
                 if (!stable.Ready(std::chrono::steady_clock::now(), picker.rebuilding)) return;
                 attemptedCapture = true;
                 auto page = std::make_shared<Thumbnail::Page>();
-                page->layout = OSFSettings::Preview::Layout(panel);
+                page->layout = Fit::Layout(panel);
                 page->refresh = picker.rebuilding;
                 unsigned count{};
                 for (unsigned i = 0; i < tiles.size(); ++i) {
@@ -275,7 +275,7 @@ namespace SuitProtocol
                 notice.clear();
             }
 
-            void Adjust(const OSFSettings::Preview::Input& input, float direction, float width)
+            void Adjust(const Fit::Input& input, float direction, float width)
             {
                 if (input.command || input.dx || input.dy) {
                     notice.clear();
@@ -318,7 +318,7 @@ namespace SuitProtocol
 
         using HipPreviewPanel::Label;
 
-        void FrameHip(const RE::NiTransform& hips, OSFSettings::Preview::View& view)
+        void FrameHip(const RE::NiTransform& hips, Fit::View& view)
         {
             // Fixed framing relative to the body. Following the helmet would hide adjustments.
             const auto& right = hips.rotate[2]; // negative actor right
@@ -330,7 +330,7 @@ namespace SuitProtocol
         }
 
         void DescribePicker(Editor& state, RE::NiNode* parent,
-            OSFSettings::Preview::View& view, OSFSettings::Preview::Panel& panel)
+            Fit::Panel& panel)
         {
             const auto& source = state.picker;
             auto& picker = panel.picker;
@@ -378,13 +378,9 @@ namespace SuitProtocol
                 choice.failed = tile.attempted && !tile.model;
             }
             state.CachePage(panel);
-            view.placeThumbnail = [](void* root, unsigned index, const OSFSettings::Preview::Thumbnail& target) noexcept {
-                if (editor && index < editor->tiles.size())
-                    editor->tiles[index].Place(static_cast<RE::NiAVObject*>(root), target);
-            };
         }
 
-        void Describe(OSFSettings::Preview::Panel& panel, Editor& state, const HipFitKey& key,
+        void Describe(Fit::Panel& panel, Editor& state, const HipFitKey& key,
             const std::string& suit, const std::string& helmet, bool clipped, bool pending)
         {
             const bool published = state.baseline.fromAuthor;
@@ -425,6 +421,11 @@ namespace SuitProtocol
         }
     }
 
+    void HipPreview::PlaceThumbnail(RE::NiAVObject* root, unsigned index, const Fit::Thumbnail& target)
+    {
+        if (editor && index < editor->tiles.size()) editor->tiles[index].Place(root, target);
+    }
+
     void HipPreview::Close()
     {
         if (preview) preview->Detach();
@@ -434,8 +435,8 @@ namespace SuitProtocol
 
     // Advanced maintenance opens the grid directly. No fitted helmet, clip
     // or fit draft is needed, even when stowed helmets are hidden.
-    bool HipPreview::Rebuild(RE::NiAVObject* root, bool showUnowned, OSFSettings::Preview::View& view,
-        OSFSettings::Preview::Panel& panel)
+    bool HipPreview::Rebuild(RE::NiAVObject* root, bool showUnowned, Fit::View& view,
+        Fit::Panel& panel)
     {
         auto* player = RuntimeService::Get().StudioPlayer();
         auto* actor = player ? player->GetActor() : nullptr;
@@ -444,6 +445,7 @@ namespace SuitProtocol
         if (!actor || !hips) return false;
         if (!editor) {
             editor.emplace(showUnowned);
+            editor->maintenance = true;
             const auto equip = player->StandaloneHelmetForm();
             const auto* armor = equip ? RE::TESForm::LookupByID<RE::TESObjectARMO>(equip) : nullptr;
             const char* name = armor ? armor->GetFullName() : nullptr;
@@ -454,14 +456,29 @@ namespace SuitProtocol
         }
         editor->PollCapture();
         FrameHip(hips->world, view);
-        DescribePicker(*editor, hips, view, panel);
+        DescribePicker(*editor, hips, panel);
+        panel.picker.maintenance = true;
         panel.picker.busy = editor->picker.rebuilding;
         Label(panel.status, editor->cacheStatus);
         return true;
     }
 
-    bool HipPreview::Update(RE::NiAVObject* root, LiveSettings settings, const OSFSettings::Preview::Input& input,
-        OSFSettings::Preview::View& view, OSFSettings::Preview::Panel& panel, bool& saved)
+    bool HipPreview::Update(RE::NiAVObject* root, LiveSettings settings, const Fit::Input& input,
+        Fit::View& view, Fit::Panel& panel, bool& saved)
+    {
+        // A rebuild owns the gallery until Done or Cancel. Never discard a pending fit.
+        if (editor && editor->maintenance) return Rebuild(root, settings.showUnownedHelmets, view, panel);
+        if (input.command == HipPreviewPanel::RebuildImages && (!editor || (!editor->Dirty() && !editor->picker.open))) {
+            Close();
+            return Rebuild(root, settings.showUnownedHelmets, view, panel);
+        }
+        if (!Edit(root, settings, input, view, panel, saved)) return false;
+        HipPreviewPanel::AddRebuild(panel, editor && editor->Dirty());
+        return true;
+    }
+
+    bool HipPreview::Edit(RE::NiAVObject* root, LiveSettings settings, const Fit::Input& input,
+        Fit::View& view, Fit::Panel& panel, bool& saved)
     {
         auto* player = RuntimeService::Get().StudioPlayer();
         auto* actor = player ? player->GetActor() : nullptr;
@@ -471,9 +488,13 @@ namespace SuitProtocol
             HipPreviewPanel::NoSuit(view, panel, root->world.translate.z);
             return true;
         }
-        if (!settings.ShowStowedHelmet()) return false;
+        if (!settings.ShowStowedHelmet()) {
+            Close();
+            HipPreviewPanel::NoSuit(view, panel, root->world.translate.z);
+            Label(panel.status, "Set Stowed helmet to Belt clip or Tucked to adjust fit.");
+            return true;
+        }
         if (preview && !Util::IsInSubtree(preview->m_bones[0].get(), root)) Close();
-        if (!input.expanded) editor.reset();
         Grip::CollectRuntimeFit();
         const auto equip = player->StandaloneHelmetForm();
         const auto replace = [&](std::uint32_t form) {
@@ -489,14 +510,16 @@ namespace SuitProtocol
         const auto target = editor ? editor->picker.SelectedForm() : equip;
         if ((!preview || preview->m_form != target ||
              (preview->m_pendingMeasure && *preview->m_pendingMeasure != Grip::CompletedSuitMeasures()) ||
-             (preview->m_pendingHelmet && *preview->m_pendingHelmet != Grip::CompletedFits())) && !replace(target))
-            return false;
-        if (input.expanded && !editor) {
+             (preview->m_pendingHelmet && *preview->m_pendingHelmet != Grip::CompletedFits())) && !replace(target)) {
+            // An unsupported equipped helmet should not block browsing or maintenance.
+            if (editor || !target || !replace(0)) return false;
+        }
+        if (!editor) {
             editor.emplace(settings.showUnownedHelmets);
-            BuildCatalog(editor->picker, editor->assets, *actor, equip, preview->m_helmetName);
+            BuildCatalog(editor->picker, editor->assets, *actor, preview->m_form, preview->m_helmetName);
             if (preview->m_helmet) editor->Select(preview->m_key);
         }
-        if (editor && input.failedImage >= HelmetPicker::Choose) {
+        if (input.failedImage >= HelmetPicker::Choose) {
             const auto index = std::size_t(input.failedImage - HelmetPicker::Choose);
             if (index < editor->picker.items.size()) {
                 const auto form = editor->picker.items[index].form;
@@ -509,7 +532,7 @@ namespace SuitProtocol
                 }
             }
         }
-        if (editor && input.command >= HelmetPicker::Open) {
+        if (input.command >= HelmetPicker::Open) {
             auto& picker = editor->picker;
             editor->CancelCapture();
             const bool wasOpen = picker.open;
@@ -532,7 +555,7 @@ namespace SuitProtocol
             if (wasOpen != picker.open && slot > 0)
                 std::swap(editor->tiles[0], editor->tiles[slot]);
         }
-        if (editor) editor->PollCapture();
+        editor->PollCapture();
         const auto& hips = preview->m_bones[0]->world;
         FrameHip(hips, view);
         // Widen the view when zooming out so a large offset can be brought
@@ -540,29 +563,24 @@ namespace SuitProtocol
         if (input.zoom < 1.F) view.width /= input.zoom;
 
         if (!preview->m_helmet) {
-            if (editor) {
-                DescribePicker(*editor, preview->m_bones[0]->GetAsNiNode(), view, panel);
-                HipPreviewPanel::ChooseHelmet(panel, editor->picker, preview->m_suitName, editor->notice);
-            }
+            DescribePicker(*editor, preview->m_bones[0]->GetAsNiNode(), panel);
+            HipPreviewPanel::ChooseHelmet(panel, editor->picker, preview->m_suitName, editor->notice);
             return true;
         }
-        if (editor) {
-            const bool pending = preview->m_pendingMeasure || preview->m_pendingHelmet;
-            if (!editor->picker.open && input.command < HelmetPicker::Open && (input.command || input.dx || input.dy)) {
-                const auto& hip = hips.rotate;
-                const auto tangent = AdjustedHipOffset({}, { 10, 0, 0 });
-                const float az = view.azimuth + input.orbit;
-                const float direction = (hip[2].x*tangent[0] + hip[1].x*tangent[1])*std::sin(az)
-                                      - (hip[2].y*tangent[0] + hip[1].y*tangent[1])*std::cos(az);
-                editor->Adjust(input, direction, view.width);
-                if (!pending || input.command == Discard) editor->Apply(input.command, preview->m_key, saved);
-            }
-            DescribePicker(*editor, preview->m_bones[0]->GetAsNiNode(), view, panel);
-            Describe(panel, *editor, preview->m_key, preview->m_suitName, preview->m_helmetName, bool(preview->m_clip), pending);
-            if (editor->picker.open) return true; // The grid hides both the hip and its marker.
+        const bool pending = preview->m_pendingMeasure || preview->m_pendingHelmet;
+        if (!editor->picker.open && input.command < HelmetPicker::Open && (input.command || input.dx || input.dy)) {
+            const auto& hip = hips.rotate;
+            const auto tangent = AdjustedHipOffset({}, { 10, 0, 0 });
+            const float az = view.azimuth + input.orbit;
+            const float direction = (hip[2].x*tangent[0] + hip[1].x*tangent[1])*std::sin(az)
+                                  - (hip[2].y*tangent[0] + hip[1].y*tangent[1])*std::cos(az);
+            editor->Adjust(input, direction, view.width);
+            if (!pending || input.command == Discard) editor->Apply(input.command, preview->m_key, saved);
         }
-        const auto mm = editor ? editor->draft : HipFitStore::Resolve(preview->m_key).mm;
-        settings.hipOffsetCm = AdjustedHipOffset(settings.hipOffsetCm, mm);
+        DescribePicker(*editor, preview->m_bones[0]->GetAsNiNode(), panel);
+        Describe(panel, *editor, preview->m_key, preview->m_suitName, preview->m_helmetName, bool(preview->m_clip), pending);
+        if (editor->picker.open) return true; // The grid hides both the hip and its marker.
+        settings.hipOffsetCm = AdjustedHipOffset(settings.hipOffsetCm, editor->draft);
         return preview->Place(root, settings, view);
     }
 
@@ -644,7 +662,7 @@ namespace SuitProtocol
         }
     }
 
-    bool HipPreview::Place(RE::NiAVObject* root, const LiveSettings& draft, OSFSettings::Preview::View& view)
+    bool HipPreview::Place(RE::NiAVObject* root, const LiveSettings& draft, Fit::View& view)
     {
         using namespace RuntimeDetail;
         ModelPlacement helmet = m_tucked;

@@ -10,6 +10,7 @@
 #include "Integration/HelmetAcoustics.h"
 #include "Integration/HelmetGripRuntime.h"
 #include "Integration/HelmetVisorHUD.h"
+#include "Integration/HelmetFitMenu.h"
 #include "Integration/PluginPaths.h"
 #include "Core/HelmetScenes.h"
 #include "Integration/PapyrusDispatch.h"
@@ -310,8 +311,9 @@ namespace SuitProtocol
             kMenuChargen = 1U << 9,
             kMenuWorkshop = 1U << 10,
             kMenuSpaceshipEditor = 1U << 11,
+            kMenuHelmetFit = 1U << 12,
             kMenuLoadingMask = kMenuLoading | kMenuMain,
-            kMenuBlockingMask = kMenuConsole | kMenuOSFSettings | kMenuInventory |
+            kMenuBlockingMask = kMenuConsole | kMenuOSFSettings | kMenuHelmetFit | kMenuInventory |
                 kMenuContainer | kMenuChargen | kMenuWorkshop | kMenuSpaceshipEditor
         };
 
@@ -321,7 +323,7 @@ namespace SuitProtocol
             std::uint32_t bit;
         };
 
-        constexpr std::array<MenuEntry, 12> kTrackedMenus{{
+        constexpr std::array<MenuEntry, 13> kTrackedMenus{{
             { "LoadingMenu", kMenuLoading },
             { "MainMenu", kMenuMain },
             { "FaderMenu", kMenuFader },
@@ -329,6 +331,7 @@ namespace SuitProtocol
             { "PhotoModeMenu", kMenuPhotoMode },
             { "DialogueMenu", kMenuDialogue },
             { "OSFSettingsMenu", kMenuOSFSettings },
+            { kHelmetFitMenuName, kMenuHelmetFit },
             { "InventoryMenu", kMenuInventory },
             { "ContainerMenu", kMenuContainer },
             { "ChargenMenu", kMenuChargen },

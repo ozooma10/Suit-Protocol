@@ -4,7 +4,7 @@
 #include "Core/BeltTether.h"
 #include "Core/HipFits.h"
 #include <optional>
-#include <OSFSettings_PlayerPreview.h>
+#include "Integration/FitPanel.h"
 
 namespace SuitProtocol
 {
@@ -13,16 +13,19 @@ namespace SuitProtocol
     class HipPreview
     {
     public:
-        static bool Update(RE::NiAVObject* root, LiveSettings settings, const OSFSettings::Preview::Input& input,
-            OSFSettings::Preview::View& view, OSFSettings::Preview::Panel& panel, bool& saved);
-        static bool Rebuild(RE::NiAVObject* root, bool showUnowned, OSFSettings::Preview::View& view,
-            OSFSettings::Preview::Panel& panel);
+        static bool Update(RE::NiAVObject* root, LiveSettings settings, const Fit::Input& input,
+            Fit::View& view, Fit::Panel& panel, bool& saved);
+        static void PlaceThumbnail(RE::NiAVObject* root, unsigned index, const Fit::Thumbnail& target);
         static void Close();
 
     private:
+        static bool Edit(RE::NiAVObject* root, LiveSettings settings, const Fit::Input& input,
+            Fit::View& view, Fit::Panel& panel, bool& saved);
+        static bool Rebuild(RE::NiAVObject* root, bool showUnowned, Fit::View& view,
+            Fit::Panel& panel);
         bool Attach(StarfieldRuntime& player, RE::NiAVObject* root, bool clipped, std::uint32_t helmet);
         void Detach();
-        bool Place(RE::NiAVObject* root, const LiveSettings& draft, OSFSettings::Preview::View& view);
+        bool Place(RE::NiAVObject* root, const LiveSettings& draft, Fit::View& view);
 
         RE::NiPointer<RE::NiAVObject> m_helmet, m_clip, m_pivot;
         std::array<RE::NiPointer<RE::NiAVObject>, kBeltSkinBoneCount> m_bones{};

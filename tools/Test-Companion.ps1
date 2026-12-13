@@ -1,10 +1,7 @@
 #requires -Version 7.2
 [CmdletBinding()]
 param(
-    [ValidateSet('Start','Status','Command','Capture','Preview','Finish','Stop')][string]$Action = 'Status',
-    [ValidateSet('State','Editor','Rebuild','ToggleUnowned','Picker','Next','Previous','Choice','Back','Rotate','Zoom','Close')]
-    [string]$Step = 'State',
-    [ValidateRange(0,11)][int]$Index = 0,
+    [ValidateSet('Start','Status','Command','Capture','Finish','Stop')][string]$Action = 'Status',
     [string]$FixtureSave = '',
     [string]$CandidateDll = $env:SUIT_TEST_DLL,
     [string]$CandidateData = '',
@@ -161,7 +158,17 @@ try {
                 # Keep the original default for older locally built comparison fixtures.
                 $CandidateDll = Join-Path $repo 'build/testhooks/windows/x64/releasedbg/Suit Protocol.dll'
             }
+            $menuMovies = @()
             if ($CandidateDll) {
+                $movieRoot = Split-Path (Resolve-Path -LiteralPath $CandidateDll).Path
+                foreach ($movie in 'SuitProtocolHelmetFitMenu.swf','SuitProtocolHelmetFitMenu_LRG.swf') {
+                    $source = Join-Path $movieRoot $movie
+                    if (!(Test-Path -LiteralPath $source)) { continue }
+                    $target = Join-Path $payload "Interface/$movie"
+                    [IO.Directory]::CreateDirectory((Split-Path $target)) | Out-Null
+                    Copy-Item -LiteralPath $source -Destination $target -Force
+                    $menuMovies += $target
+                }
                 $dll = Join-Path $pluginDir 'Suit Protocol.dll'
                 Copy-Item -LiteralPath $CandidateDll -Destination $dll -Force
             }
@@ -242,7 +249,7 @@ try {
                     }
                 })
             # Keep the candidate DLL first for existing report consumers.
-            $payloadFiles = @($dll) + @($staged | Where-Object { $_ -ne $dll } | Sort-Object -Unique)
+            $payloadFiles = @($dll) + @(($staged + $menuMovies) | Where-Object { $_ -ne $dll } | Sort-Object -Unique)
             Write-JsonFile (Join-Path $script:Run.path 'payload.json') @($payloadFiles | ForEach-Object {
                 @{path=$_; sha256=(Get-FileHash -LiteralPath $_).Hash}
             })
@@ -268,58 +275,6 @@ try {
         'Status' { Get-GameState | ConvertTo-Json -Depth 10 }
         'Command' { foreach ($text in $Commands) { Invoke-ConsoleCommand $text | ConvertTo-Json -Depth 10 } }
         'Capture' { Save-Capture $Name | ConvertTo-Json -Depth 10 }
-        'Preview' {
-            $settings = Get-SettingsState
-            if (!$script:Run['settingsValues'] -or $settings.valuesDirectory -ne $script:Run.settingsValues) {
-                throw 'Preview steps require the private Settings test build and values directory.'
-            }
-            if ($Step -eq 'Close') {
-                if ($settings.menuOpen) {
-                    $null = Invoke-GameCommand 'settings-test' @{operation='performanceMenu'; open=$false}
-                    $settings = Wait-Observed 'Settings closed' { Get-SettingsState } { param($s) !$s.menuOpen }
-                }
-            } elseif ($Step -ne 'State') {
-                if (!$settings.menuOpen) {
-                    if ($Step -notin 'Editor','Rebuild','ToggleUnowned') { throw 'Open the hip editor first.' }
-                    $null = Invoke-GameCommand 'settings-test' @{operation='performanceMenu'; open=$true}
-                }
-                $settings = Wait-Observed 'Settings ready for preview command' { Get-SettingsState } {
-                    param($s) $s.menuOpen -and $s.ui['initialized'] -and !$s.ui['refreshing'] -and !$s.ui['closing']
-                }
-                $token = [guid]::NewGuid().ToString('N')
-                $previewAction = $Step.ToLowerInvariant()
-                $key = 'proxy.rightCm'
-                if ($Step -eq 'Rebuild') { $previewAction = 'editor'; $key = 'rebuildThumbnails' }
-                if ($Step -eq 'ToggleUnowned') { $previewAction = 'togglebool'; $key = 'picker.showUnowned' }
-                $request = @{operation='playerPreview'; action=$previewAction; mod='osf.suit-protocol';
-                    key=$key; index=$Index; token=$token; deadline=[DateTimeOffset]::UtcNow.AddSeconds(5).ToUnixTimeMilliseconds()}
-                $null = Invoke-GameCommand 'settings-test' $request 8
-                $settings = Wait-Observed "Movie acknowledged $Step" { Get-SettingsState } {
-                    param($s) $s.ui['previewToken'] -eq $token -or $s.ui['diagnosticError']
-                } 8
-                if ($settings.ui['diagnosticError']) { throw $settings.ui['diagnosticError'] }
-                if ($settings.ui['previewError']) { throw $settings.ui['previewError'] }
-                $ackFrame = $settings.ui['frame']
-                $settings = Wait-Observed "Settled preview after $Step" { Get-SettingsState } {
-                    param($s)
-                    if (!$s.menuOpen -or $s.ui['previewToken'] -ne $token -or $s.ui['frame'] -lt $ackFrame + 6) {return $false}
-                    $panel = $s.ui['playerView']
-                    if (!$panel) {return $Step -in 'Back','ToggleUnowned'}
-                    if (!$panel.ready -or !$panel.inputReady) {return $false}
-                    switch ($Step) {
-                        'Picker' {return $panel.expanded}
-                        'Rebuild' {return $panel.expanded}
-                        'Choice' {return !$panel.expanded}
-                        'Back' {return !$panel.expanded}
-                        default {return $true}
-                    }
-                } 18
-            }
-            $capture = if ($PSBoundParameters.ContainsKey('Name')) { Save-Capture $Name }
-            [pscustomobject]@{open=$settings.menuOpen; frame=$settings.ui['frame']; mod=$settings.ui['mod'];
-                panel=$settings.ui['playerView']; diagnostic=$settings.ui['diagnosticError']; error=$settings.ui['previewError'];
-                screenshot=$capture} | ConvertTo-Json -Depth 8
-        }
         'Finish' { Finish-RunArtifacts $Outcome $ResultMessage }
         'Stop' {
             $game = Get-OwnedGame

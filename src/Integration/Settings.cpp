@@ -1,8 +1,6 @@
 #include "Integration/Settings.h"
 #include "Integration/OSFEngineAPI.h"
 #include "Integration/OSFSettingsRegistry.h"
-#include <OSFSettings_PlayerPreview.h>
-#include "Integration/HipPreview.h"
 #include "Integration/HipFitStore.h"
 #include "Core/SettingsBridge.h"
 #include "RuntimeService.h"
@@ -20,37 +18,6 @@ namespace SuitProtocol::API
         OSFSettings::API::Subscription g_subscription{};
         std::mutex g_refreshMutex;
         LiveSettings g_live;
-
-        template <bool Rebuild>
-        bool PreviewFrame(void* root, const OSFSettings::Preview::Input* input,
-            OSFSettings::Preview::View* view, OSFSettings::Preview::Panel* panel) noexcept
-        {
-            try {
-                if (!root) {
-                    HipPreview::Close();
-                    return true;
-                }
-                LiveSettings draft;
-                {
-                    std::lock_guard lock{ g_refreshMutex };
-                    draft = g_live;
-                }
-                if (!input || !view || !panel) return false;
-                if constexpr (Rebuild)
-                    return HipPreview::Rebuild(static_cast<RE::NiAVObject*>(root), draft.showUnownedHelmets, *view, *panel);
-                bool saved{};
-                const bool ready = HipPreview::Update(static_cast<RE::NiAVObject*>(root), draft, *input, *view, *panel, saved);
-                if (saved) {
-                    std::lock_guard lock{ g_refreshMutex };
-                    ++g_live.hipFitsRevision;
-                    RuntimeService::Get().QueueApplySettings(g_live);
-                }
-                return ready;
-            } catch (...) {
-                REX::WARN("[HipPreview] could not prepare menu model");
-                return false;
-            }
-        }
 
         std::string Copy(OSFSettings::API::TextView text)
         {
@@ -156,6 +123,25 @@ namespace SuitProtocol::API
         }
     }
 
+    LiveSettings CurrentSettings()
+    {
+        std::lock_guard lock{ g_refreshMutex };
+        return g_live;
+    }
+
+    bool UseJapaneseLabels()
+    {
+        std::string language;
+        return g_settings.GetLanguage(language) == OSFSettings::API::Status::Ok && language == "ja";
+    }
+
+    void NotifyFitSaved()
+    {
+        std::lock_guard lock{ g_refreshMutex };
+        ++g_live.hipFitsRevision;
+        RuntimeService::Get().QueueApplySettings(g_live);
+    }
+
     void InstallSettings()
     {
         HipFitStore::Load();
@@ -170,20 +156,6 @@ namespace SuitProtocol::API
             return;
         }
         OnSetting(nullptr, nullptr, nullptr);
-        if (const auto module = REX::W32::GetModuleHandleW(OSFSettings::API::kModuleName)) {
-            const auto add = reinterpret_cast<OSFSettings::Preview::Register>(
-                REX::W32::GetProcAddress(module, OSFSettings::Preview::Export));
-            if (add) {
-                constexpr const char* keys[]{ "proxy.rightCm", "proxy.forwardCm", "proxy.upCm" };
-                const OSFSettings::Preview::Provider provider{ PreviewFrame<false>, 0x05, "Helmet fit",
-                    "Equip a spacesuit and set Stowed helmet to Belt clip or Tucked. You can choose a helmet here without equipping it." };
-                const bool registered = add(kModId, keys, std::size(keys), &provider);
-                constexpr const char* cacheKeys[]{ "rebuildThumbnails" };
-                const OSFSettings::Preview::Provider cache{ PreviewFrame<true>, 0x05 };
-                const bool maintenance = add(kModId, cacheKeys, std::size(cacheKeys), &cache);
-                REX::INFO("[HipPreview] expanded preview registered={} cache action={}", registered, maintenance);
-            }
-        }
         const auto recovery = g_settings.RegisterAction(kModId, "recoverCompanionVisibility", &OnRecoverCompanion, nullptr);
         if (recovery != Status::Ok)
             REX::ERROR("[Config] companion visibility recovery registration failed ({})", static_cast<unsigned>(recovery));

@@ -1,5 +1,5 @@
 #pragma once
-#include <OSFSettings_PlayerPreview.h>
+#include "Integration/FitPanel.h"
 #include <algorithm>
 #include <cmath>
 #include <array>
@@ -13,7 +13,7 @@ namespace SuitProtocol::Thumbnail
     struct Crop { unsigned left, top, side; };
 
     inline Crop Region(unsigned width, unsigned height, unsigned slot,
-        const OSFSettings::Preview::GridLayout& layout = {})
+        const Fit::GridLayout& layout = {})
     {
         if (slot >= layout.columns*layout.rows) return {};
         const float scale = std::min(width / 1920.F, height / 1080.F);
@@ -42,7 +42,7 @@ namespace SuitProtocol::Thumbnail
 
     struct Page
     {
-        OSFSettings::Preview::GridLayout layout;
+        Fit::GridLayout layout;
         std::array<std::string,12> files{};
         bool refresh{};
         std::atomic_bool cancelled{};

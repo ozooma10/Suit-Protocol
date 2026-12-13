@@ -22,8 +22,6 @@ option("profiling")
     add_defines("SUIT_PROTOCOL_PROFILING=1")
 option_end()
 
-add_includedirs(os.getenv("OSF_SETTINGS_SDK") or "../OSF Settings/sdk")
-
 target("Suit Protocol")
     add_rules("commonlibsf.plugin", {
         name = "Suit Protocol",
@@ -44,6 +42,11 @@ target("Suit Protocol")
     add_includedirs("src")
     set_pcxxheader("src/pch.h")
     add_defines("NOMINMAX", "WIN32_LEAN_AND_MEAN")
+    before_build(function(target)
+        os.execv("python", { "-B", path.join(os.projectdir(), "tools", "build-fit-menu.py"), target:targetdir() })
+    end)
+    add_installfiles("$(builddir)/$(plat)/$(arch)/$(mode)/SuitProtocolHelmetFitMenu.swf",
+        "$(builddir)/$(plat)/$(arch)/$(mode)/SuitProtocolHelmetFitMenu_LRG.swf", { prefixdir = "Interface" })
     add_installfiles("dist/(**)")
 
 -- Installs the DLL, PDB and dist/** to XSE_SF_MODS_PATH/Suit Protocol (or XSE_SF_GAME_PATH/Data).

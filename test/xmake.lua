@@ -16,6 +16,9 @@ native_test("suit-protocol-test", "ProtocolTests.cpp", "../src/Core/*.cpp",
     "../src/Util/FrameProfiler.cpp", "../src/Util/SceneGraphRead.cpp")
     add_tests("protocol")
 
+native_test("suit-protocol-menu-test", "FitMenuTests.cpp", "../src/Integration/FitInput.cpp")
+    add_tests("helmet-fit-menu")
+
 native_test("suit-protocol-fit-check", "HelmetFitCatalogCheck.cpp",
     "../src/Core/HelmetFitCatalog.cpp", "../src/Core/HelmetModelFits.cpp")
     add_tests("catalog", { runargs = data .. "HelmetFits/60-vanilla-reviewed.json" })

@@ -3,6 +3,8 @@
 #include "Integration/AstroNAV.h"
 #include "Integration/FavoriteHelmetHook.h"
 #include "Integration/Settings.h"
+#include "Integration/HelmetFitMenu.h"
+#include "SFSE/Version.h"
 #include "Integration/HelmetGripRuntime.h"
 #include "Integration/OSFSceneAPI.h"
 #include "Integration/OSFSettings_Diagnostics.h"
@@ -14,6 +16,8 @@
 
 namespace
 {
+    bool fitMenuSupported{};
+
     // OSF Animation before 2.0 cannot report this itself, and when absent or outdated Suit Protocol stays disabled.
     void ReportAnimationIssue(const char* title)
     {
@@ -70,6 +74,7 @@ namespace
         if (!SP_PROFILE_CALL("Boot.RuntimeInit", SuitProtocol::RuntimeService::Get().Initialize())) {
             REX::ERROR("[Boot] Suit Protocol runtime failed to initialize");
         } else {
+            if (fitMenuSupported) SuitProtocol::RegisterHelmetFitMenu();
             SP_PROFILE_CALL("Boot.FavoriteHelmetHook", SuitProtocol::FavoriteHelmetHook::Install());
         }
     }
@@ -79,6 +84,7 @@ SFSE_PLUGIN_LOAD(const SFSE::LoadInterface* sfse)
 {
     SFSE::Init(sfse, { .trampoline = true, .trampolineSize = 256 });
     const auto version = sfse->RuntimeVersion();
+    fitMenuSupported = version == SFSE::RUNTIME_SF_1_16_244;
     SP_PROFILE_HOST_INIT(version.string());
     SP_PROFILE_SCOPE("Boot.PluginLoad");
     REX::INFO("[Boot] {} v{} loading on Starfield {}{}", SFSE::GetPluginName(), SFSE::GetPluginVersion().string(),

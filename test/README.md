@@ -19,7 +19,7 @@ xmake build -y 'Suit Protocol'
 ```
 
 ```powershell
-./tools/Test-Companion.ps1 -Action Start -Automatic -FixtureSave 'C:\path\to\test.sfs' -CandidateDll 'build/revival/windows/x64/releasedbg/Suit Protocol.dll' -CandidateData dist
+./tools/Test-Companion.ps1 -Action Start -Automatic -FixtureSave 'C:\path\to\test.sfs' -CandidateDll 'build/windows/x64/releasedbg/Suit Protocol.dll' -CandidateData dist
 ```
 
 ```powershell
@@ -32,23 +32,16 @@ xmake build -y 'Suit Protocol'
 
 Results and captures go to `build/companion-acceptance`. A pass only covers state, so look at the captures too.
 
-### Hip editor
+### Helmet Fit Editor
 
-Start the automatic fixture with a separate helmet and suit equipped. Pass `-CandidateSettings`
-pointing to a staged OSF Settings build with `--test_harness=y`. Before stopping the fixture,
-run individual steps without sending keyboard or mouse input. If you set `-BenchDirectory`
-at launch, pass it to each command.
+Use the automatic fixture above with a suit and helmet equipped. The candidate DLL's two adjacent SWFs are staged with it. Check the normal and large-text menus.
 
-```powershell
-./tools/Test-Companion.ps1 -Action Preview -Step Editor -Name editor
-./tools/Test-Companion.ps1 -Action Preview -Step Picker -Name inventory
-./tools/Test-Companion.ps1 -Action Preview -Step Choice -Index 2 -Name third-helmet
-./tools/Test-Companion.ps1 -Action Preview -Step Close
-```
+1. Open the Helmet Fit Editor launcher from the Suit Protocol page. Verify the game stays paused, the cursor works and the three original **Hip position** sliders remain available in Settings.
+2. Move the marker with the mouse and right stick, rotate and zoom. Verify a dirty fit blocks helmet selection and thumbnail rebuild until saved or discarded.
+3. Choose a helmet on another page. Save the fit, exit to gameplay, then reopen from Home and confirm the fit persisted. Back from the gallery must return to the editor.
+4. Try an empty helmet slot and no suit. Rebuild thumbnails, cancel midway and check that completed thumbnails remain. Verify the cursor and game controls recover when the menu closes.
 
-Choice indexes start at zero. Use `Next` and `Previous` inside the picker, `Rotate`
-and `Zoom` inside the editor, or `Back` to leave one level. `State` reads the current screen.
-Omit `-Name` to skip the screenshot. Check physical inputs and the stowed fit separately.
+Capture any step with `./tools/Test-Companion.ps1 -Action Capture -Name editor`. The editor runs in Suit Protocol and needs no Settings test commands.
 
 | Script | Checks | Start with |
 | --- | --- | --- |

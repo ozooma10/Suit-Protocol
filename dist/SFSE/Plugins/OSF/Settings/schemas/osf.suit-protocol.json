@@ -11,6 +11,13 @@
   },
   "title": "Suit Protocol",
   "description": "Animated helmet handling for you and your companions. Your real helmet stays equipped and its stats stay unchanged.",
+  "menus": {
+    "helmetFit": {
+      "title": "Helmet Fit Editor",
+      "menu": "SuitProtocolHelmetFitMenu",
+      "description": "Adjust helmet placement for a suit, preview other helmets or rebuild thumbnails."
+    }
+  },
   "groups": {
     "General": [
       {
@@ -83,13 +90,6 @@
         "default": false,
         "label": "Show unowned helmets",
         "hint": "Preview helmets you don't own, including modded ones. Your helmets appear first."
-      },
-      {
-        "type": "action",
-        "id": "rebuildThumbnails",
-        "label": "Rebuild helmet thumbnails",
-        "button": "Rebuild",
-        "hint": "Use after changing helmet textures. New thumbnails appear as you browse."
       },
       {
         "type": "action",

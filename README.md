@@ -42,22 +42,22 @@ Open **Mod Settings > Suit Protocol** from the pause menu.
 
 ### Helmet fit
 
-With the OSF Settings preview build on Steam 1.16.244, equip a spacesuit. Set **Stowed helmet** to **Belt clip** or **Tucked**, then open **Hip position → Helmet fit**. If you have no separate helmet equipped, the helmet picker opens automatically.
+On Steam 1.16.244, equip a spacesuit and set **Stowed helmet** to **Belt clip** or **Tucked**. Select **Helmet Fit Editor** on the Suit Protocol page or Home in OSF Settings. Settings closes and Suit Protocol opens its own paused menu. If you have no separate helmet equipped, the picker opens automatically.
 
 - Select the helmet thumbnail to browse your inventory. Choose a helmet to preview it on the suit without changing your equipment. Scroll or press X/Y to turn pages.
 - Drag the ring to change **Horizontal position** and **Height**. Drag elsewhere to rotate and scroll to zoom.
 - On a controller, move the ring with the right stick. Use LB/RB to rotate, X to zoom out and Y to zoom in.
 - Use Up/Down on the keyboard or D-pad to select a row. Left/Right changes the value by 1 mm, up to 500 mm in either direction. Increase **Suit clearance** to move the helmet away from the suit.
 
-**Save as suit default** applies to every helmet on that suit unless you saved a separate fit with **Save for this suit and helmet**. Remove a saved fit to see the next applicable fit. Save or discard changes before switching helmets. Back closes the picker. Leaving the editor discards unsaved changes.
+**Save as suit default** applies to every helmet on that suit unless you saved a separate fit with **Save for this suit and helmet**. Remove a saved fit to see the next applicable fit. Save or discard changes before switching helmets. Back closes the picker. Back from the editor discards unsaved changes and returns to gameplay.
 
 Suit Protocol includes base fits for selected vanilla suits and helmet combinations. They use the original meshes. Body shape, movement and mesh replacers can change the fit.
 
 Fits apply to matching gear on you and your companions across saves. The editor writes only your changes to `Documents/My Games/Starfield/SFSE/SuitProtocol/HipFits_Custom.json`. If that file is missing, it reads your old `HipFits.json` in the same folder and carries those fits forward on the next save.
 
-Your helmet fit takes priority over your suit default. Both override the included fits. If there's no matching fit, placement is automatic. The three global offsets apply to all fits.
+Your helmet fit takes priority over your suit default. Both override the included fits. If there's no matching fit, placement is automatic. The three global offsets under **Hip position** in Settings apply to all fits.
 
-Under **Advanced**, **Show unowned helmets** lists other helmets after yours. **Rebuild helmet thumbnails** refreshes the images after a texture change. Cancelling keeps completed thumbnails.
+Under **Advanced**, **Show unowned helmets** lists other helmets after yours. Choose **Rebuild helmet thumbnails** in the editor to refresh the images after a texture change. Save or discard any edits first. Cancel keeps completed thumbnails. Both Cancel and Done return to gameplay.
 
 Thumbnails are generated locally as you browse. After half a second, Windows Graphics Capture reads the Starfield window and saves missing helmet tiles as 160×160 DDS files in `textures/SuitProtocol/HipThumbnails`. MO2 picks up new files on the next game launch. If capture is unavailable the picker keeps showing live models.
 
@@ -131,7 +131,7 @@ The last two are the same as the **Toggle helmet** and **Carry helmet** hotkeys.
 
 ## Building from source
 
-Needs XMake, MSVC (C++23) and the OSF Settings SDK. Place the OSF Settings checkout at `../OSF Settings` or set `OSF_SETTINGS_SDK` to its `sdk` directory.
+Needs XMake, MSVC (C++23), Python 3.9+ and a Scaleform toolchain. To install the tools locally, run `pwsh "../OSF Settings/tools/setup.ps1"` from this directory. The menu build looks in `../OSF Settings/external` by default. For a standalone checkout, set `SUIT_SCALEFORM_TOOLS` to a directory containing `flex/` (Apache Flex 4.16.1 with playerglobal 10.3) and `temurin8/` (JDK 8).
 
 Compile the Papyrus scripts into `dist/Scripts` first; see
 the [Papyrus build instructions](docs/DEVELOPMENT.md#papyrus-compilation).

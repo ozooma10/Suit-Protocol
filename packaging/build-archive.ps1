@@ -71,6 +71,9 @@ try {
 
     $dll = Join-Path $repo 'build\release\windows\x64\releasedbg\Suit Protocol.dll'
     Add-ToStage $dll 'SFSE\Plugins\Suit Protocol.dll'
+    foreach ($movie in 'SuitProtocolHelmetFitMenu.swf','SuitProtocolHelmetFitMenu_LRG.swf') {
+        Add-ToStage (Join-Path (Split-Path $dll) $movie) "Interface\$movie"
+    }
     if ($IncludePdb) { Add-ToStage ([IO.Path]::ChangeExtension($dll, 'pdb')) 'SFSE\Plugins\Suit Protocol.pdb' }
     foreach ($file in $distFiles) { Add-ToStage (Join-Path $dist $file) $file }
     Add-ToStage "$repo\README.md" 'SFSE\Plugins\SuitProtocol\README.md'

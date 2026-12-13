@@ -1,7 +1,7 @@
 #pragma once
 
 #include "Core/HelmetPicker.h"
-#include <OSFSettings_PlayerPreview.h>
+#include "Integration/FitPanel.h"
 
 #include <algorithm>
 #include <cstring>
@@ -18,15 +18,31 @@ namespace SuitProtocol::HipPreviewPanel
         dst[n] = 0;
     }
 
-    inline void NoSuit(OSFSettings::Preview::View& view, OSFSettings::Preview::Panel& panel, float rootHeight)
+    inline constexpr int RebuildImages = 1;
+
+    // This action replaces the old Settings-only maintenance panel. It works
+    // even without a suit and must never abandon a draft.
+    inline void AddRebuild(Fit::Panel& panel, bool dirty)
     {
-        // Settings needs a valid camera even for a message. Frame empty space
+        if (panel.picker.open) return;
+        for (auto& button : panel.controls) {
+            if (*button.label) continue;
+            Label(button.label, "Rebuild helmet thumbnails");
+            button.primary = RebuildImages;
+            button.enabled = !dirty;
+            return;
+        }
+    }
+
+    inline void NoSuit(Fit::View& view, Fit::Panel& panel, float rootHeight)
+    {
+        // The menu needs a valid camera even for a message. Frame empty space
         // above the doll since the suit mask hides its civilian clothes.
         view = { 0.F, 0.F, rootHeight + 4.F, 0.F, 0.66F };
         Label(panel.status, "Equip a spacesuit to adjust helmet fit.");
     }
 
-    inline void ChooseHelmet(OSFSettings::Preview::Panel& panel, const HelmetPicker& picker,
+    inline void ChooseHelmet(Fit::Panel& panel, const HelmetPicker& picker,
         std::string_view suit, std::string_view notice)
     {
         Label(panel.subject, suit);
