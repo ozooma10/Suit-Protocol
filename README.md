@@ -42,7 +42,7 @@ Open **Mod Settings > Suit Protocol** from the pause menu.
 
 ### Helmet fit
 
-On Steam 1.16.244, equip a spacesuit and set **Stowed helmet** to **Belt clip** or **Tucked**. Select **Helmet Fit Editor** on the Suit Protocol page or Home in OSF Settings. Settings closes and Suit Protocol opens its own paused menu. If you have no separate helmet equipped, the picker opens automatically.
+On Steam 1.16.244, equip a spacesuit and set **Stowed helmet** to **Belt clip** or **Tucked**. Under **Hip position**, select **Open** beside **Helmet Fit Editor**. You can also open the editor from Home in OSF Settings. Settings closes and Suit Protocol opens its own paused menu. If you have no separate helmet equipped, the picker opens automatically.
 
 - Select the helmet thumbnail to browse your inventory. Choose a helmet to preview it on the suit without changing your equipment. Scroll or press X/Y to turn pages.
 - Drag the ring to change **Horizontal position** and **Height**. Drag elsewhere to rotate and scroll to zoom.
@@ -55,7 +55,7 @@ Suit Protocol includes base fits for selected vanilla suits and helmet combinati
 
 Fits apply to matching gear on you and your companions across saves. The editor writes only your changes to `Documents/My Games/Starfield/SFSE/SuitProtocol/HipFits_Custom.json`. If that file is missing, it reads your old `HipFits.json` in the same folder and carries those fits forward on the next save.
 
-Your helmet fit takes priority over your suit default. Both override the included fits. If there's no matching fit, placement is automatic. The three global offsets under **Hip position** in Settings apply to all fits.
+Your helmet fit takes priority over your suit default. Both override the included fits. If there's no matching fit, placement is automatic.
 
 Under **Advanced**, **Show unowned helmets** lists other helmets after yours. Choose **Rebuild helmet thumbnails** in the editor to refresh the images after a texture change. Save or discard any edits first. Cancel keeps completed thumbnails. Both Cancel and Done return to gameplay.
 

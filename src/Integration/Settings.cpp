@@ -1,12 +1,16 @@
 #include "Integration/Settings.h"
+#include "Integration/HelmetFitMenu.h"
 #include "Integration/OSFEngineAPI.h"
 #include "Integration/OSFSettingsRegistry.h"
 #include "Integration/HipFitStore.h"
 #include "Core/SettingsBridge.h"
 #include "RuntimeService.h"
+#include "RE/U/UI.h"
+#include "RE/U/UIMessageQueue.h"
 
 #include <nlohmann/json.hpp>
 
+#include <atomic>
 #include <span>
 
 namespace SuitProtocol::API
@@ -16,6 +20,7 @@ namespace SuitProtocol::API
         constexpr const char* kModId = "osf.suit-protocol";
         OSFSettings::API::Client g_settings;
         OSFSettings::API::Subscription g_subscription{};
+        std::atomic<OSFSettings::API::Invocation> g_fitRequest{};
         std::mutex g_refreshMutex;
         LiveSettings g_live;
 
@@ -87,6 +92,22 @@ namespace SuitProtocol::API
             }
         }
 
+        void OnOpenHelmetFit(OSFSettings::API::Invocation invocation, const char*, const char*, void*) noexcept
+        {
+            auto* ui = RE::UI::GetSingleton();
+            auto* queue = RE::UIMessageQueue::GetSingleton();
+            if (!ui || !queue || !ui->IsMenuRegistered(kHelmetFitMenuName) || !ui->IsMenuOpen("OSFSettingsMenu") ||
+                ui->IsMenuOpen("MainMenu") || ui->IsMenuOpen("LoadingMenu")) {
+                g_settings.CompleteAction(invocation, false, "Helmet Fit Editor is unavailable right now.");
+                return;
+            }
+
+            // An action runs inside Settings. Wait for its close event before giving the editor the cursor.
+            g_fitRequest.store(invocation);
+            if (ui->IsMenuOpen("PauseMenu")) queue->AddMessage("PauseMenu", RE::UI_MESSAGE_TYPE::kHide);
+            queue->AddMessage("OSFSettingsMenu", RE::UI_MESSAGE_TYPE::kHide);
+        }
+
         void OnRecoverCompanion(OSFSettings::API::Invocation invocation, const char*, const char*, void*) noexcept
         {
             const auto* engine = OSF::API::RequestEngineAPI();
@@ -123,6 +144,18 @@ namespace SuitProtocol::API
         }
     }
 
+    void OnSettingsClosed() noexcept
+    {
+        const auto invocation = g_fitRequest.exchange(0);
+        if (!invocation) return;
+        auto* ui = RE::UI::GetSingleton();
+        auto* queue = RE::UIMessageQueue::GetSingleton();
+        const bool ready = ui && queue && !ui->IsMenuOpen("MainMenu") && !ui->IsMenuOpen("LoadingMenu");
+        // A save change expires the invocation and cancels the handoff.
+        if (g_settings.CompleteAction(invocation, ready) == OSFSettings::API::Status::Ok && ready)
+            queue->AddMessage(kHelmetFitMenuName, RE::UI_MESSAGE_TYPE::kShow);
+    }
+
     LiveSettings CurrentSettings()
     {
         std::lock_guard lock{ g_refreshMutex };
@@ -156,6 +189,9 @@ namespace SuitProtocol::API
             return;
         }
         OnSetting(nullptr, nullptr, nullptr);
+        const auto editor = g_settings.RegisterAction(kModId, kOpenHelmetFitAction, &OnOpenHelmetFit, nullptr);
+        if (editor != Status::Ok)
+            REX::ERROR("[Config] helmet fit action registration failed ({})", static_cast<unsigned>(editor));
         const auto recovery = g_settings.RegisterAction(kModId, "recoverCompanionVisibility", &OnRecoverCompanion, nullptr);
         if (recovery != Status::Ok)
             REX::ERROR("[Config] companion visibility recovery registration failed ({})", static_cast<unsigned>(recovery));

@@ -11,6 +11,7 @@
 #include "Integration/HelmetGripRuntime.h"
 #include "Integration/HelmetVisorHUD.h"
 #include "Integration/HelmetFitMenu.h"
+#include "Integration/Settings.h"
 #include "Integration/PluginPaths.h"
 #include "Core/HelmetScenes.h"
 #include "Integration/PapyrusDispatch.h"
@@ -405,6 +406,7 @@ namespace SuitProtocol
                     if (event.menuName == m_names[i]) {
                         if (event.opening) m_mask.fetch_or(kTrackedMenus[i].bit, std::memory_order_acq_rel);
                         else m_mask.fetch_and(~kTrackedMenus[i].bit, std::memory_order_acq_rel);
+                        if (!event.opening && kTrackedMenus[i].bit == kMenuOSFSettings) API::OnSettingsClosed();
                         break;
                     }
                 }

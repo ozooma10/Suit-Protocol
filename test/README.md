@@ -36,7 +36,7 @@ Results and captures go to `build/companion-acceptance`. A pass only covers stat
 
 Use the automatic fixture above with a suit and helmet equipped. The candidate DLL's two adjacent SWFs are staged with it. Check the normal and large-text menus.
 
-1. Open the Helmet Fit Editor launcher from the Suit Protocol page. Verify the game stays paused, the cursor works and the three original **Hip position** sliders remain available in Settings.
+1. Verify **Hip position** contains only **Helmet Fit Editor**. Select **Open** and check that Settings closes, the game stays paused and the cursor works in the editor.
 2. Move the marker with the mouse and right stick, rotate and zoom. Verify a dirty fit blocks helmet selection and thumbnail rebuild until saved or discarded.
 3. Choose a helmet on another page. Save the fit, exit to gameplay, then reopen from Home and confirm the fit persisted. Back from the gallery must return to the editor.
 4. Try an empty helmet slot and no suit. Rebuild thumbnails, cancel midway and check that completed thumbnails remain. Verify the cursor and game controls recover when the menu closes.

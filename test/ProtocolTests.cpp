@@ -2261,7 +2261,6 @@ namespace
         applied.companionEnabled = false;
         applied.showUnownedHelmets = true;
         applied.stowDisplay = StowDisplayMode::Hidden;
-        applied.hipOffsetCm = { 1, 2, 3 };
         CHECK(!(applied == LiveSettings{}));
 
         std::vector<std::string> schemaKeys;
@@ -2301,9 +2300,6 @@ namespace
             "mode",
             "companion.enabled",
             "proxy.mode",
-            "proxy.rightCm",
-            "proxy.forwardCm",
-            "proxy.upCm",
             "picker.showUnowned"
         };
         CHECK(schemaKeys.size() == expectedKeys.size());
@@ -2321,14 +2317,12 @@ namespace
         CHECK(ordered["groups"]["General"].size() == 3);
         CHECK(ordered["groups"]["General"][0]["key"] == "mode");
         for (const auto& hotkey : ordered["hotkeys"]) CHECK(hotkey["group"] == "General");
-        CHECK(ordered["groups"]["Hip position"].size() == 3);
-        for (const auto& item : ordered["groups"]["Hip position"]) {
-            CHECK(item["type"] == "float");
-            CHECK(item["default"] == 0.0);
-            CHECK(item["min"] == -kHipFitLimitMm / 10.0);
-            CHECK(item["max"] == kHipFitLimitMm / 10.0);
-            CHECK(item["step"] == 0.1);
-        }
+        const auto& hip = ordered["groups"]["Hip position"];
+        CHECK(hip.size() == 1);
+        CHECK(hip[0]["type"] == "action" && hip[0]["id"] == SuitProtocol::kOpenHelmetFitAction);
+        CHECK(hip[0]["label"] == ordered["menus"]["helmetFit"]["title"]);
+        CHECK(hip[0]["button"] == "Open");
+        CHECK(!hip[0].contains("confirmation"));
 
         // The stowed helmet's procedural spring was removed, and with it the
         // only presets the schema had. An empty preset list would still render
