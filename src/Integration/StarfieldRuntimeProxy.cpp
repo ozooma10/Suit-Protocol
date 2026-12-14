@@ -547,8 +547,8 @@ namespace SuitProtocol
         if (m_proxyFailures >= kMaxProxyFailures && m_proxyFailedForm == helmet->formID &&
             m_proxyFailedInstance.get() == m_equippedHelmetInstance.get()) return false;
         DestroyProxy();
-        if (m_proxy) {
-            REX::ERROR("[Proxy] previous proxy could not be released; refusing to replace it");
+        if (m_proxy || m_tether) {
+            REX::ERROR("[Proxy] previous helmet or belt carabiner still attached; refusing to replace it");
             return false;
         }
         const auto& profile = ResolveProfile(helmet->formID);
