@@ -24,12 +24,12 @@ namespace SuitProtocol
         enum Command { Backward = 3, Forward, Down, Up, Inward, Outward,
             SaveSuit, SavePair, Discard, Remove };
 
-        // One inventory walk per editor. Keep the first stack's ref-counted
-        // appearance and lazily check each visible helmet's DDS only once.
+        // One inventory walk per editor. Prefer the worn stack over other copies.
         struct Asset
         {
             RE::BSTSmartPointer<RE::TBO_InstanceData> instance;
             std::string file, image;
+            std::shared_ptr<Thumbnail::CacheCheck> check;
             bool checked{};
         };
         using Assets = std::unordered_map<std::uint32_t, Asset>;
@@ -56,7 +56,7 @@ namespace SuitProtocol
                 if (auto* armor = item.object ? item.object->As<RE::TESObjectARMO>() : nullptr) {
                     if (armor->formID == equipped || add(armor, true)) {
                         const auto [entry, first] = assets.try_emplace(armor->formID);
-                        if (first) entry->second.instance = item.instanceData;
+                        if (first || item.IsEquipped()) entry->second.instance = item.instanceData;
                     }
                 }
                 return RE::BSContainer::ForEachResult::kContinue;
@@ -99,6 +99,17 @@ namespace SuitProtocol
             void CheckImage(bool refresh)
             {
                 auto& data = *asset;
+                if (data.check) {
+                    const auto state = data.check->load();
+                    if (state == Thumbnail::CacheState::Pending) return;
+                    if (state == Thumbnail::CacheState::Hit) {
+                        data.image = std::string(Thumbnail::Directory) + data.file;
+                        REX::DEBUG("[HipPreview] DDS hit {:08X} {}", form, data.file);
+                    }
+                    data.check.reset();
+                    data.checked = true;
+                    return;
+                }
                 data.checked = true;
                 auto* armor = RE::TESForm::LookupByID<RE::TESObjectARMO>(form);
                 if (!armor) return;
@@ -106,11 +117,8 @@ namespace SuitProtocol
                 if (!path || !*path) return;
                 data.file = Thumbnail::Filename(HipFitStore::Identify(0, form).helmet, path, bool(data.instance));
                 if (data.file.empty() || refresh) return;
-                auto url = std::string(Thumbnail::Directory) + data.file;
-                if (Thumbnail::Valid(std::filesystem::path("Data") / url)) {
-                    data.image = std::move(url);
-                    REX::DEBUG("[HipPreview] DDS hit {:08X} {}", form, data.file);
-                }
+                data.check = Thumbnail::CheckCache(std::string(Thumbnail::Directory) + data.file);
+                data.checked = false;
             }
 
             void Load(RE::NiNode* parent)
@@ -169,9 +177,10 @@ namespace SuitProtocol
             bool confirming{}, maintenance{};
 
             std::shared_ptr<Thumbnail::Page> capture;
+            std::shared_ptr<Thumbnail::CaptureDevice> device;
             Thumbnail::Settle stable;
             bool attemptedCapture{};
-            int updated{};
+            int updated{}, cacheable{};
             std::string cacheStatus;
 
             std::string_view AxisValue(unsigned axis)
@@ -190,7 +199,7 @@ namespace SuitProtocol
 
             void CancelCapture()
             {
-                if (capture) capture->cancelled = true;
+                if (capture) capture->cancellation.request_stop();
                 capture.reset();
                 stable = {};
                 attemptedCapture = false;
@@ -229,8 +238,8 @@ namespace SuitProtocol
                     ShowProgress();
                     return;
                 }
-                const int total = picker.Count();
-                cacheStatus = updated ? std::format("Updated {} of {}. Restart Starfield to see the new thumbnails.", updated, total) :
+                cacheStatus = !cacheable ? "These helmets use live previews." :
+                    updated ? std::format("Updated {} of {}. Restart Starfield to see the new thumbnails.", updated, cacheable) :
                     "Couldn't update any thumbnails.";
                 REX::INFO("[HipPreview] {}", cacheStatus);
             }
@@ -239,14 +248,18 @@ namespace SuitProtocol
             {
                 if (!picker.open || attemptedCapture) return;
                 bool needed = false;
+                int eligible = 0;
                 for (const auto& tile : tiles) {
                     if (!tile.form || !tile.asset->image.empty()) continue;
                     if (!tile.attempted) return;
-                    if (tile.model && !tile.asset->file.empty()) needed = true;
+                    if (tile.asset->file.empty()) continue;
+                    ++eligible;
+                    if (tile.model) needed = true;
                 }
-                if (!needed) { attemptedCapture = true; return; }
-                if (!stable.Ready(std::chrono::steady_clock::now(), picker.rebuilding)) return;
+                if (needed && !stable.Ready(std::chrono::steady_clock::now(), picker.rebuilding)) return;
                 attemptedCapture = true;
+                if (picker.rebuilding) cacheable += eligible;
+                if (!needed) return;
                 auto page = std::make_shared<Thumbnail::Page>();
                 page->layout = Fit::Layout(panel);
                 page->refresh = picker.rebuilding;
@@ -259,7 +272,7 @@ namespace SuitProtocol
                 }
                 capture = std::move(page);
                 REX::INFO("[HipPreview] DDS capture={} page={} rebuild={}", count, picker.page, picker.rebuilding);
-                try { Thumbnail::Capture(capture); }
+                try { Thumbnail::Capture(capture, device); }
                 catch (const std::system_error& e) {
                     capture->error = e.what();
                     capture->unavailable = true;
@@ -341,8 +354,7 @@ namespace SuitProtocol
             picker.next = source.page + 1 < source.Pages() ? HelmetPicker::Next : 0;
             // Never instantiate the entire catalog. Release off-page clones immediately
             // and amortize model loads over successive menu ticks.
-            // A single VFS read or clone can't be interrupted. Defer starting
-            // any more after half a millisecond, even on all-DDS pages.
+            // Cache checks run off-thread. Limit model loads and new work per tick.
             int loaded = 0;
             using Clock = std::chrono::steady_clock;
             Clock::time_point deadline{};

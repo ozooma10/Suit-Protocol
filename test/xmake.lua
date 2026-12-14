@@ -16,7 +16,9 @@ native_test("suit-protocol-test", "ProtocolTests.cpp", "../src/Core/*.cpp",
     "../src/Util/FrameProfiler.cpp", "../src/Util/SceneGraphRead.cpp")
     add_tests("protocol")
 
-native_test("suit-protocol-menu-test", "FitMenuTests.cpp", "../src/Integration/FitInput.cpp")
+native_test("suit-protocol-menu-test", "FitMenuTests.cpp", "../src/Integration/FitInput.cpp",
+    "../src/Integration/ThumbnailCapture.cpp")
+    add_syslinks("user32", "d3d11", "dxgi", "windowsapp", "runtimeobject")
     add_tests("helmet-fit-menu")
 
 native_test("suit-protocol-fit-check", "HelmetFitCatalogCheck.cpp",

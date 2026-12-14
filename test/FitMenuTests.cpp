@@ -1,6 +1,9 @@
 #include "Integration/FitInput.h"
+#include "Integration/ThumbnailCapture.h"
+#include "Core/HelmetThumbnail.h"
 #include <cmath>
 #include <iostream>
+#include <thread>
 
 int main()
 {
@@ -44,6 +47,31 @@ int main()
     }
 
     using namespace std::chrono_literals;
+    {
+        using namespace SuitProtocol::Thumbnail;
+        const auto waitFor = [](auto ready) {
+            const auto limit = std::chrono::steady_clock::now() + 5s;
+            while (!ready() && std::chrono::steady_clock::now() < limit) std::this_thread::sleep_for(1ms);
+            return ready();
+        };
+        const auto file = std::filesystem::absolute("build/test-menu-cache.dds");
+        check(Save(file, std::vector<std::uint32_t>(Size * Size)), "write cache fixture");
+        auto hit = CheckCache(file.string());
+        auto miss = CheckCache(file.string() + ".missing");
+        check(waitFor([&] { return hit->load() != CacheState::Pending && miss->load() != CacheState::Pending; }),
+            "cache workers finish");
+        check(hit->load() == CacheState::Hit && miss->load() == CacheState::Miss, "validate cached images off-thread");
+        std::filesystem::remove(file);
+
+        // Exercise cancellation and release the menu's reference before worker completion.
+        std::shared_ptr<CaptureDevice> device;
+        auto page = std::make_shared<Page>();
+        page->cancellation.request_stop();
+        Capture(page, device);
+        device.reset();
+        check(waitFor([&] { return page->done.load(); }) && !page->unavailable && !page->saved,
+            "a cancelled job skips window capture and releases the device");
+    }
     PanelInput controls;
     const PanelInput::Clock::time_point start{};
     Input drag{};

@@ -4891,7 +4891,7 @@ namespace
         CHECK(key == Filename("Mod.ESM|001234", "Helmets/A.nif", false));
         CHECK(key != Filename("other.esm|001234", "helmets/a.nif", false));
         CHECK(key != Filename("mod.esm|001234", "helmets/b.nif", false));
-        CHECK(key != Filename("mod.esm|001234", "helmets/a.nif", true));
+        CHECK(!key.empty() && Filename("mod.esm|001234", "helmets/a.nif", true).empty());
         CHECK(Filename({}, "a.nif", false).empty());
         CHECK(Filename("../a.esm|000123", "../a.nif", false).find_first_of("/\\") == std::string::npos);
         const auto first = Region(1680,1050,0);

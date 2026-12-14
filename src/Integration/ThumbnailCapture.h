@@ -6,6 +6,7 @@
 #include <atomic>
 #include <chrono>
 #include <memory>
+#include <stop_token>
 #include <string>
 
 namespace SuitProtocol::Thumbnail
@@ -45,12 +46,18 @@ namespace SuitProtocol::Thumbnail
         Fit::GridLayout layout;
         std::array<std::string,12> files{};
         bool refresh{};
-        std::atomic_bool cancelled{};
+        std::stop_source cancellation;
+        bool Cancelled() const noexcept { return cancellation.stop_requested(); }
         std::atomic_bool done{};
         int saved{};
         bool unavailable{};
         std::string error;
     };
 
-    void Capture(const std::shared_ptr<Page>& page);
+    enum class CacheState { Pending, Miss, Hit };
+    using CacheCheck = std::atomic<CacheState>;
+    std::shared_ptr<CacheCheck> CheckCache(std::string url);
+
+    struct CaptureDevice;
+    void Capture(const std::shared_ptr<Page>& page, std::shared_ptr<CaptureDevice>& device);
 }

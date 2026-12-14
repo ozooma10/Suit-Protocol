@@ -17,7 +17,9 @@ namespace SuitProtocol::Thumbnail
 
     inline std::string Filename(std::string_view formKey, std::string_view model, bool instance)
     {
-        if (formKey.empty() || model.empty()) return {};
+        // A form and ground model cannot identify an instance's material swaps.
+        // Keep those thumbnails live, including when an old "-owned" DDS exists.
+        if (instance || formKey.empty() || model.empty()) return {};
         // Hash bytes, never let a plugin or model name contribute path components.
         std::uint64_t hash = 14695981039346656037ull;
         for (auto field : {formKey, model}) {
@@ -27,7 +29,7 @@ namespace SuitProtocol::Thumbnail
             }
             hash *= 1099511628211ull;
         }
-        return std::format("v1-{:016x}{}.dds", hash, instance ? "-owned" : "");
+        return std::format("v1-{:016x}.dds", hash);
     }
 
     // Legacy DDS with straight alpha. The menu reads a DX10 header as BC7.

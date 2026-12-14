@@ -59,7 +59,7 @@ Your helmet fit takes priority over your suit default. Both override the include
 
 Under **Advanced**, **Show unowned helmets** lists other helmets after yours. Choose **Rebuild helmet thumbnails** in the editor to refresh the images after a texture change. Save or discard any edits first. Cancel keeps completed thumbnails. Both Cancel and Done return to gameplay.
 
-Thumbnails are generated locally as you browse. After half a second, Windows Graphics Capture reads the Starfield window and saves missing helmet tiles as 160×160 DDS files in `textures/SuitProtocol/HipThumbnails`. MO2 picks up new files on the next game launch. If capture is unavailable the picker keeps showing live models.
+Thumbnails are generated locally as you browse. After half a second, Windows Graphics Capture reads the Starfield window and saves missing helmet tiles as 160×160 DDS files in `textures/SuitProtocol/HipThumbnails`. MO2 picks up new files on the next game launch. Helmets with instance data use live models so the picker shows their current skin. The picker also uses live models when capture is unavailable.
 
 ### Helmet controls
 
