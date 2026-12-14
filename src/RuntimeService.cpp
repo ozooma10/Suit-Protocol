@@ -311,9 +311,14 @@ namespace SuitProtocol
             ResetWorld();
         }
 
+        // Blocking menus still interrupt scenes, but their paused time cannot advance a door.
+        const double pausedSeconds = m_doorPause.Update(nowSeconds, !loading && ui.simulationPaused);
+        if (!loading && pausedSeconds > 0.0) {
+            m_loadDoor.ShiftClock(pausedSeconds);
+            m_airlock.ShiftClock(pausedSeconds);
+        }
         const bool pauseSkipped = !loading && !m_needsReconcile && ui.pauseFrozen;
         if (pauseSkipped) {
-            if (!m_pauseFrozenSince) m_pauseFrozenSince = nowSeconds;
             // Non-blocking pausing menus and Photo Mode freeze gameplay simulation.
             // Drain queued commands, freeze any active player/companion scenes, and
             // skip per-frame environment, policy, and companion polling until resume.
@@ -364,16 +369,8 @@ namespace SuitProtocol
                 Telemetry::PoseTelemetry::Get().UpdateAutoCapture(false, true, nowSeconds);
             }
         } else {
-            if (m_pauseFrozenSince) {
-                const double pausedSeconds = nowSeconds - *std::exchange(m_pauseFrozenSince, std::nullopt);
-                if (!loading && pausedSeconds > 0.0) {
-                    m_loadDoor.ShiftClock(pausedSeconds);
-                    m_airlock.ShiftClock(pausedSeconds);
-                }
-            }
             bool areaChanged = false;
             if (loading) {
-                m_pauseFrozenSince.reset();
                 m_frameManualCommand.reset();
                 PublishFavoriteHelmetState(false);
                 ResetPendingFavoriteEquip();
@@ -411,9 +408,11 @@ namespace SuitProtocol
                     }
                 }
                 if (areaChanged || step.cellChanged) m_nextCompanionBindAt = 0.0;
-                m_airlock.Observe(m_place.Current().cell, m_settings.mode == BehaviorMode::Automatic, nowSeconds);
-                if (m_airlock.PollDue(nowSeconds)) PollAirlock(nowSeconds);
-                PollLoadDoor(step.place.valid ? m_place.Current().cell : 0U, ui.fading, nowSeconds);
+                if (!ui.simulationPaused) {
+                    m_airlock.Observe(m_place.Current().cell, m_settings.mode == BehaviorMode::Automatic, nowSeconds);
+                    if (m_airlock.PollDue(nowSeconds)) PollAirlock(nowSeconds);
+                    PollLoadDoor(step.place.valid ? m_place.Current().cell : 0U, ui.fading, nowSeconds);
+                }
                 if (m_runtime->HasPresentationSample()) {
                     SP_PROFILE_CALL("Tick.ExposureAudio",
                         m_runtime->ObserveExposure(nowSeconds, m_runtime->AtmosphereSafe(),
@@ -634,7 +633,7 @@ namespace SuitProtocol
         m_frameManualCommand.reset();
         m_airlock.Reset();
         m_loadDoor.Reset();
-        m_pauseFrozenSince.reset();
+        m_doorPause = {};
         m_autoPolicy.Reset();
         m_place.Reset();
         m_lastPlayerSuitShown = true;

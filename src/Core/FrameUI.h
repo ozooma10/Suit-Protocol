@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <optional>
 
 namespace SuitProtocol
 {
@@ -11,9 +12,27 @@ namespace SuitProtocol
         bool loading{};
         bool fading{};
         bool blockingMenu{};
+        bool simulationPaused{};
         bool pauseFrozen{};
         bool photoMode{};
         bool dialogueOpen{};
+    };
+
+    // Account for each paused interval before consuming this frame's commands.
+    // A door armed during a pause must only inherit the remaining pause time.
+    class MenuPauseClock
+    {
+    public:
+        double Update(double now, bool paused)
+        {
+            const double elapsed = now - m_previous.value_or(now);
+            if (paused) m_previous = now;
+            else m_previous.reset();
+            return elapsed > 0.0 ? elapsed : 0.0;
+        }
+
+    private:
+        std::optional<double> m_previous;
     };
 
     struct FrameUISample
@@ -45,12 +64,13 @@ namespace SuitProtocol
         const bool gameMenuPaused = sample.hasUIPauseCount
             ? (sample.uiPauseRequestCount > 0U)
             : sample.mainGameMenuPaused;
-        const bool photoMode = !sample.blockingMenu && (sample.photoCamera || sample.photoModeMenu);
-        const bool pauseFrozen = !sample.blockingMenu && (photoMode || gameMenuPaused);
+        const bool photoMode = sample.photoCamera || sample.photoModeMenu;
+        const bool paused = photoMode || gameMenuPaused;
         return {
             .blockingMenu = sample.blockingMenu,
-            .pauseFrozen = pauseFrozen,
-            .photoMode = photoMode,
+            .simulationPaused = paused,
+            .pauseFrozen = !sample.blockingMenu && paused,
+            .photoMode = !sample.blockingMenu && photoMode,
             .dialogueOpen = sample.dialogueMenu
         };
     }

@@ -4,6 +4,7 @@
 #include "Core/AutoPolicy.h"
 #include "Core/FavoriteHelmetPolicy.h"
 #include "Core/FollowerDiscovery.h"
+#include "Core/FrameUI.h"
 #include "Core/HelmetStateReport.h"
 #include "Core/LiveSettings.h"
 #include "Core/LoadDoorSeal.h"
@@ -207,7 +208,7 @@ namespace SuitProtocol
         bool m_needsReconcile{ true };
         bool m_excluded{}; // Helmet presentation exclusion as of the last reconciliation.
         bool m_wasLoading{};
-        std::optional<double> m_pauseFrozenSince;
+        MenuPauseClock m_doorPause;
         bool m_protocolDiagnosticsFollowup{};
         bool m_perfResetPending{};
         BusyReason m_loggedBusy{ BusyReason::None };

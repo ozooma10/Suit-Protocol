@@ -9021,6 +9021,39 @@ namespace
         CHECK(!follow.NeedsRank());
     }
 
+    TEST(TestDoorClocksAcrossBlockingAndNonblockingPause)
+    {
+        const auto editor = ClassifyFrameUI({ .blockingMenu = true, .hasUIPauseCount = true, .uiPauseRequestCount = 1 });
+        CHECK(editor.simulationPaused && editor.blockingMenu && !editor.pauseFrozen);
+        const auto console = ClassifyFrameUI({ .blockingMenu = true });
+        CHECK(!console.simulationPaused && console.blockingMenu);
+        const auto photo = ClassifyFrameUI({ .photoCamera = true });
+        CHECK(photo.simulationPaused && photo.pauseFrozen);
+
+        LoadDoorSeal seal;
+        AirlockCycle airlock;
+        MenuPauseClock clock;
+        CHECK(seal.TryArm(1, 2, {}, 2, false, 30.0));
+        const auto frame = [&](double now, FrameUIState ui) {
+            const double delta = clock.Update(now, ui.simulationPaused);
+            seal.ShiftClock(delta);
+            airlock.ShiftClock(delta);
+        };
+        frame(30.1, editor);
+        frame(31.1, editor);
+        CHECK(seal.Confirming() && !seal.Active(31.1));
+        CHECK(airlock.TryStart(1, 3, { 2, 3, {}, 1, 3, true }, true, true, 31.1));
+        frame(60.1, photo);
+        frame(94.1, console);
+        CHECK(airlock.Active(94.1) && !airlock.PollDue(94.1));
+        CHECK(airlock.PollDue(94.4));
+        seal.Observe(1, true, true, 2, false, 94.1);
+        CHECK(seal.Confirming());
+        seal.Observe(1, true, true, 1, false, 94.53);
+        CHECK(!seal.PendingOrActive());
+        CHECK(clock.Update(97.0, false) == 0.0);
+    }
+
     TEST(TestLoadDoorTimingEdgeCases)
     {
         // 1. Expired closed-door confirmation window must reset even if openState=2 arrives at/after
