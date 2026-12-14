@@ -7,7 +7,7 @@ namespace SuitProtocol::HipFitStore
 {
     namespace
     {
-        // Read at installation, then accessed only by menu and gameplay ticks.
+        // Loaded at installation. RuntimeService serializes gameplay and preview access.
         HipFitLibrary fits;
 
         std::string FormKey(std::uint32_t id)

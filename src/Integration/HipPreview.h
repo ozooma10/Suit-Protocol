@@ -13,15 +13,15 @@ namespace SuitProtocol
     class HipPreview
     {
     public:
-        static bool Update(RE::NiAVObject* root, LiveSettings settings, const Fit::Input& input,
+        static bool Update(StarfieldRuntime& player, RE::NiAVObject* root, LiveSettings settings, const Fit::Input& input,
             Fit::View& view, Fit::Panel& panel, bool& saved);
         static void PlaceThumbnail(RE::NiAVObject* root, unsigned index, const Fit::Thumbnail& target);
         static void Close();
 
     private:
-        static bool Edit(RE::NiAVObject* root, LiveSettings settings, const Fit::Input& input,
+        static bool Edit(StarfieldRuntime& player, RE::NiAVObject* root, LiveSettings settings, const Fit::Input& input,
             Fit::View& view, Fit::Panel& panel, bool& saved);
-        static bool Rebuild(RE::NiAVObject* root, bool showUnowned, Fit::View& view,
+        static bool Rebuild(StarfieldRuntime& player, RE::NiAVObject* root, bool showUnowned, Fit::View& view,
             Fit::Panel& panel);
         bool Attach(StarfieldRuntime& player, RE::NiAVObject* root, bool clipped, std::uint32_t helmet);
         void Detach();

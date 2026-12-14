@@ -7,7 +7,6 @@
 #include "Integration/HelmetGripRuntime.h"
 #include "Integration/HipFitStore.h"
 #include "Integration/StarfieldRuntimeDetail.h"
-#include "RuntimeService.h"
 #include "Util/SceneGraph.h"
 
 #include <algorithm>
@@ -435,18 +434,17 @@ namespace SuitProtocol
 
     // Advanced maintenance opens the grid directly. No fitted helmet, clip
     // or fit draft is needed, even when stowed helmets are hidden.
-    bool HipPreview::Rebuild(RE::NiAVObject* root, bool showUnowned, Fit::View& view,
+    bool HipPreview::Rebuild(StarfieldRuntime& player, RE::NiAVObject* root, bool showUnowned, Fit::View& view,
         Fit::Panel& panel)
     {
-        auto* player = RuntimeService::Get().StudioPlayer();
-        auto* actor = player ? player->GetActor() : nullptr;
+        auto* actor = player.GetActor();
         auto* bone = root->GetObjectByName(RE::BSFixedString("C_Hips"));
         auto* hips = bone ? bone->GetAsNiNode() : nullptr;
         if (!actor || !hips) return false;
         if (!editor) {
             editor.emplace(showUnowned);
             editor->maintenance = true;
-            const auto equip = player->StandaloneHelmetForm();
+            const auto equip = player.StandaloneHelmetForm();
             const auto* armor = equip ? RE::TESForm::LookupByID<RE::TESObjectARMO>(equip) : nullptr;
             const char* name = armor ? armor->GetFullName() : nullptr;
             BuildCatalog(editor->picker, editor->assets, *actor, equip, name ? name : "");
@@ -463,27 +461,26 @@ namespace SuitProtocol
         return true;
     }
 
-    bool HipPreview::Update(RE::NiAVObject* root, LiveSettings settings, const Fit::Input& input,
+    bool HipPreview::Update(StarfieldRuntime& player, RE::NiAVObject* root, LiveSettings settings, const Fit::Input& input,
         Fit::View& view, Fit::Panel& panel, bool& saved)
     {
         // A rebuild owns the gallery until Done or Cancel. Never discard a pending fit.
-        if (editor && editor->maintenance) return Rebuild(root, settings.showUnownedHelmets, view, panel);
+        if (editor && editor->maintenance) return Rebuild(player, root, settings.showUnownedHelmets, view, panel);
         if (input.command == HipPreviewPanel::RebuildImages && (!editor || (!editor->Dirty() && !editor->picker.open))) {
             Close();
-            return Rebuild(root, settings.showUnownedHelmets, view, panel);
+            return Rebuild(player, root, settings.showUnownedHelmets, view, panel);
         }
-        if (!Edit(root, settings, input, view, panel, saved)) return false;
+        if (!Edit(player, root, settings, input, view, panel, saved)) return false;
         HipPreviewPanel::AddRebuild(panel, editor && editor->Dirty());
         return true;
     }
 
-    bool HipPreview::Edit(RE::NiAVObject* root, LiveSettings settings, const Fit::Input& input,
+    bool HipPreview::Edit(StarfieldRuntime& player, RE::NiAVObject* root, LiveSettings settings, const Fit::Input& input,
         Fit::View& view, Fit::Panel& panel, bool& saved)
     {
-        auto* player = RuntimeService::Get().StudioPlayer();
-        auto* actor = player ? player->GetActor() : nullptr;
+        auto* actor = player.GetActor();
         if (!actor) return false;
-        if (!player->HasEquippedSpacesuitBody()) {
+        if (!player.HasEquippedSpacesuitBody()) {
             Close();
             HipPreviewPanel::NoSuit(view, panel, root->world.translate.z);
             return true;
@@ -496,10 +493,10 @@ namespace SuitProtocol
         }
         if (preview && !Util::IsInSubtree(preview->m_bones[0].get(), root)) Close();
         Grip::CollectRuntimeFit();
-        const auto equip = player->StandaloneHelmetForm();
+        const auto equip = player.StandaloneHelmetForm();
         const auto replace = [&](std::uint32_t form) {
             HipPreview candidate;
-            if (!candidate.Attach(*player, root, settings.UseBeltClip(), form)) {
+            if (!candidate.Attach(player, root, settings.UseBeltClip(), form)) {
                 candidate.Detach();
                 return false;
             }

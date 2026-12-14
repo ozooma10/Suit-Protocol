@@ -1,5 +1,6 @@
 #pragma once
 #include "Integration/FitPanel.h"
+#include <array>
 #include <cstddef>
 #include <chrono>
 
@@ -26,6 +27,22 @@ namespace SuitProtocol::Fit
         bool gamepad{}, marker{};
         float markerX{ -1 }, markerY{ -1 };
         Panel panel{};
+    };
+
+    // The movie may poll several times between menu ticks. Keep ordered edits
+    // separate from the current camera and the pending image failure.
+    class InputQueue
+    {
+    public:
+        void Poll(const Input& input, bool ready) noexcept;
+        Input Take() noexcept;
+        bool Busy() const noexcept { return m_count != 0; }
+
+    private:
+        struct Edit { int command; float dx, dy; };
+        std::array<Edit, 64> m_edits{};
+        std::size_t m_first{}, m_count{};
+        Input m_live{};
     };
 
     // The right stick uses the same viewport-relative units as a mouse drag.

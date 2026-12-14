@@ -43,6 +43,19 @@ namespace SuitProtocol
         }
         StarfieldRuntime* StudioPlayer() const { return m_runtime.get(); }
 
+        // The editor owns its doll, but shares equipment and fit caches with the frame drain.
+        // Never let an open editor carry a draft across a world change.
+        template <class Update>
+        bool WithPreviewPlayer(std::uint64_t& epoch, Update update)
+        {
+            std::scoped_lock lock{ m_protocolLock };
+            const auto current = m_commandEpoch.load(std::memory_order_acquire);
+            if (!m_runtime || !m_worldOpen.load(std::memory_order_acquire) || EngineMutationBlocked() ||
+                m_worldResetPending.load(std::memory_order_acquire) || (epoch && epoch != current)) return false;
+            epoch = current;
+            return update(*m_runtime);
+        }
+
         enum class Action : std::uint8_t
         {
             Toggle,

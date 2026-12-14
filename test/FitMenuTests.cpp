@@ -24,6 +24,25 @@ int main()
     apparel.visible = apparel.requested = 0x07;
     check(!apparel.Request(5) && apparel.requested == 0x05, "keep the worn helmet off the preview head");
 
+    InputQueue queue;
+    queue.Poll({ .command = 3 }, false);
+    check(!queue.Busy(), "ignore edits before the preview is ready");
+    queue.Poll({ .command = 4 }, true);
+    queue.Poll({ .dx = 0.25F }, true);
+    queue.Poll({ .dx = 0.25F, .dy = -0.5F, .failedImage = 101 }, true);
+    queue.Poll({ .orbit = 2.F, .zoom = 3.F }, true);
+    const auto click = queue.Take();
+    check(click.command == 4 && click.orbit == 2.F && click.zoom == 2.F && click.failedImage == 101,
+        "use the current camera and report a failed thumbnail while draining an older click");
+    queue.Poll({ .orbit = 3.F, .zoom = 0.F }, true);
+    const auto movement = queue.Take();
+    check(movement.dx == 0.5F && movement.dy == -0.5F && movement.orbit == 3.F && movement.zoom == 0.5F &&
+        !movement.command && !movement.failedImage && !queue.Busy(), "coalesce drags without replaying errors");
+    for (int i = 1; i <= 128; ++i) {
+        queue.Poll({ .command = i }, true);
+        check(queue.Take().command == i, "preserve edit order across wraparound");
+    }
+
     using namespace std::chrono_literals;
     PanelInput controls;
     const PanelInput::Clock::time_point start{};

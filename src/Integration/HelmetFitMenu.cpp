@@ -2,6 +2,7 @@
 #include "Integration/FitInput.h"
 #include "Integration/HipPreview.h"
 #include "Integration/Settings.h"
+#include "RuntimeService.h"
 #include "RE/G/GameMenuBase.h"
 
 #undef near
@@ -20,7 +21,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <deque>
 #include <mutex>
 #include <type_traits>
 
@@ -108,9 +108,9 @@ namespace SuitProtocol
             // Movie and input callbacks exchange only plain data with the menu tick.
             std::mutex m_lock;
             Fit::PanelInput m_controls;
-            Fit::Input m_input;
-            std::deque<Fit::Input> m_events;
+            Fit::InputQueue m_input;
             Fit::Result m_result;
+            std::uint64_t m_worldEpoch{};
             RE::BSFixedString m_name;
             struct Doll;
             Doll* m_doll{};
@@ -235,26 +235,15 @@ namespace SuitProtocol
     Fit::Result HelmetFitMenu::Poll(Fit::Input input)
     {
         std::scoped_lock lock(m_lock);
-        input.zoom = std::clamp(input.zoom, 0.5F, 2.F);
-        if ((input.command || input.dx || input.dy) && m_result.ready) {
-            if (!input.command && !m_events.empty() && !m_events.back().command) {
-                m_events.back().dx += input.dx;
-                m_events.back().dy += input.dy;
-            } else if (m_events.size() < 64) {
-                m_events.push_back(input);
-            }
-            m_result.busy = true;
-        }
-        input.command = 0;
-        input.dx = input.dy = 0;
-        m_input = input;
+        m_input.Poll(input, m_result.ready);
+        if (m_input.Busy()) m_result.busy = true;
         auto result = m_result;
         result.gamepad = m_controls.Gamepad();
         m_result.changed = false;
         return result;
     }
 
-    void HelmetFitMenu::Call(const RE::Scaleform::GFx::FunctionHandler::Params& params) noexcept
+    void HelmetFitMenu::Call(const RE::Scaleform::GFx::FunctionHandler::Params& params) noexcept try
     {
         using Value = RE::Scaleform::GFx::Value;
         if (!params.ret || !params.movie || !params.movie->asMovieRoot) return;
@@ -347,6 +336,12 @@ namespace SuitProtocol
             data.SetMember("choices", choices);
             out.SetMember("picker", data);
         }
+    } catch (...) {
+        // The movie can request the entire panel again after a failed conversion.
+        try {
+            std::scoped_lock lock(m_lock);
+            m_result.changed = true;
+        } catch (...) {}
     }
 
     void HelmetFitMenu::Release()
@@ -370,7 +365,7 @@ namespace SuitProtocol
         m_stopped = true;
         Release();
         std::scoped_lock lock(m_lock);
-        m_events.clear();
+        m_input = {};
         m_result = { false, true };
     }
 
@@ -448,15 +443,14 @@ namespace SuitProtocol
         Fit::Result result{};
         {
             std::scoped_lock lock(m_lock);
-            input = m_input;
-            if (!m_events.empty()) {
-                input = m_events.front();
-                m_events.pop_front();
-            }
+            input = m_input.Take();
             m_controls.Move(input, m_result.marker, Fit::PanelInput::Clock::now());
         }
         bool saved{};
-        if (!HipPreview::Update(root.get(), API::CurrentSettings(), input, view, result.panel, saved))
+        const auto settings = API::CurrentSettings();
+        if (!RuntimeService::Get().WithPreviewPlayer(m_worldEpoch, [&](StarfieldRuntime& runtime) {
+                return HipPreview::Update(runtime, root.get(), settings, input, view, result.panel, saved);
+            }))
             return Fail("helmet fit unavailable");
         if (saved) API::NotifyFitSaved();
         if (!m_attached) {
@@ -472,7 +466,7 @@ namespace SuitProtocol
         result.ready = true;
         result.marker = view.marker && !result.panel.picker.open;
         std::scoped_lock lock(m_lock);
-        result.busy = !m_events.empty();
+        result.busy = m_input.Busy();
         static_assert(std::has_unique_object_representations_v<Fit::Panel>);
         result.changed = !m_result.ready || m_result.changed ||
             std::memcmp(&result.panel, &m_result.panel, sizeof(result.panel)) != 0;
