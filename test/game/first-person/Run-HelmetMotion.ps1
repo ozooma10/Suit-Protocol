@@ -82,15 +82,28 @@ try {
                 param($s) $s -match '\[FirstPerson\] scene 0x[0-9a-f]+ committed'
             } 8
         }
+        $started = Since $mark
+        if ($started -notmatch "OSF scene '$escapedScene' -> handle (0x(?!00000000)[0-9a-f]+) actor=00000014") {
+            throw 'Missing player scene for the camera switch.'
+        }
+        $handle = $Matches[1]
+        $switchMark = Get-LogMark
         Command 'cgf "Game.ForceThirdPerson"'
-        $null = Wait-Observed '1P scene cancelled after view change' { Since $mark } {
-            param($s) $s -match '\[FirstPerson\] stopping scene 0x[0-9a-f]+' -or $s -match '\[FirstPerson\] scene 0x[0-9a-f]+ ended cause=[12]'
-        } 8
-        if ($Case -eq 'BeforeCommit' -and (Since $mark) -match '\[FirstPerson\] scene 0x[0-9a-f]+ committed') {
-            throw 'View change missed the pre-commit window.'
+        if ($equip -and $Case -eq 'AfterCommit') {
+            # The helmet is already on the head. There is no prop left to transfer.
+            $null = Wait-Observed 'committed equip stops on view change' { Since $switchMark } {
+                param($s) $s -match "\[FirstPerson\] stopping scene $handle\b" -or
+                    $s -match "\[FirstPerson\] scene $handle ended cause=[12]"
+            } 8
+        } else {
+            $committed = ($Case -eq 'AfterCommit').ToString().ToLowerInvariant()
+            $null = Wait-Observed 'same scene hands off to third person' { Since $switchMark } {
+                param($s) $s -match "perspective handoff scene $handle .*1P->3P committed=$committed\)"
+            } 8
+            Record "$Direction $Case transferred $handle to third person"
         }
     }
-    $expected = if ($Case -eq 'BeforeCommit') { $startState } else { $endState }
+    $expected = $endState
     $result.after = Wait-PlayerSettled $expected -NoPending
     $proxyMark = Get-LogMark
     Command 'cgf "SuitProtocolNative.DebugDumpHelmet"'
