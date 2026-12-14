@@ -38,7 +38,6 @@
 #include "Core/PacingPolicy.h"
 #include "Core/CompanionCleanup.h"
 #include "Core/VisorHUDState.h"
-#include "Integration/VRBody.h"
 #include "Core/SceneOwnership.h"
 #include "Core/PlayerActivityTracker.h"
 #include "Core/SettingsBridge.h"
@@ -7971,43 +7970,6 @@ namespace
         cleanup.Request(CompanionReleaseReason::SuitHidden);
         CHECK(cleanup.SuppressRebind());
         CHECK(cleanup.SuppressedActor(actor, true) == actor);
-    }
-
-    TEST(TestVRBodyUsesShippedArmMasksAndReleasesControllers)
-    {
-        static bool active;
-        static std::vector<std::uint32_t> calls;
-        active = true;
-        calls.clear();
-        const auto query = []() noexcept { return active; };
-        const auto publish = [](std::uint32_t mask) noexcept { calls.push_back(mask); };
-        VRBody missingQuery{ nullptr, publish };
-        VRBody missingControl{ query, nullptr };
-        CHECK(!missingQuery.Active() && !missingControl.Active());
-        missingQuery.Sync(HelmetScenes::Seal);
-        missingControl.Sync(HelmetScenes::Seal);
-
-        VRBody body{ query, publish };
-        CHECK(body.Active());
-        for (const auto& node : SceneDocument().at("nodes")) {
-            const auto id = node.at("id").get<std::string>();
-            const auto mask = node.at("stages").at(0).at("clips").at(0).at("mask").get<std::string>();
-            CHECK(VRBody::ArmMask(id) == (mask == "upperBody" ? 3U : mask == "rightArm" ? 1U : 0U));
-        }
-        body.Sync(HelmetScenes::Remove1P);
-        body.Sync(HelmetScenes::Seal);
-        body.Sync(HelmetScenes::Seal);
-        body.Sync(HelmetScenes::HoldTucked);
-        active = false;
-        CHECK(!body.Active());
-        body.Sync(HelmetScenes::HoldTucked);
-        body.Sync(HelmetScenes::Seal);
-        active = true;
-        body.Sync(HelmetScenes::Seal);
-        body.Sync({});
-        body.Sync({});
-        const std::vector<std::uint32_t> expected{ 3, 3, 1, 0, 3, 0 };
-        CHECK(calls == expected);
     }
 
     TEST(TestFavoriteHelmetSnapshotPacking)

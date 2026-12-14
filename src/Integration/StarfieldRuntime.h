@@ -197,7 +197,6 @@ namespace SuitProtocol
 
         // First-person helmet face-fade and audio lifecycle.
         void TickFirstPersonFade(bool loading);
-        void SyncVRArms(std::int32_t sceneHandle);
         void ResetFirstPersonForLoad(bool retiredWorld = false);
 
         // Headlamp & visor light continuity.

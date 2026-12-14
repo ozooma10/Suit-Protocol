@@ -78,10 +78,6 @@ Thumbnails are generated locally as you browse. After half a second, Windows Gra
 - During normal play Suit Protocol leaves spacesuit and helmet Actor Values alone. Followers animate while Starfield or your auto-hide mod shows their spacesuit.
 - Crew assigned only to a ship or outpost keep their normal outfits.
 
-## Compatibility
-
-- **Starfield2VR 1.3.0** hides the normal first-person arms with **Body and motion controls** on. The experimental [VR source patch](tools/compatibility/Starfield2VR-1.3.0.patch) lets Suit Protocol animate the visible body. Apply it with `git apply` in the [v1.3.0 checkout](https://github.com/Kingmemarley/Starfield2VR/tree/v1.3.0) and build the Steam 1.16.244 preset. Only the arms used by each helmet clip pause controller tracking.
-
 ## Custom helmet fits
 
 For hip placement, copy just the entries you want to share from `HipFits_Custom.json`. Use `Data/SFSE/Plugins/SuitProtocol/HipFits/<mod-name>.json` so your pack can coexist with the included `HipFits.json` and other packs. The game loads the base first, then packs in filename order. Later files replace only matching entries. Restart the game to load updates.
