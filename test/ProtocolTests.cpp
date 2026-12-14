@@ -2440,6 +2440,8 @@ namespace
         // Unknown controls are rejected without effect; the
         // format is unreleased, so retired names get no special handling.
         CHECK(ApplySetting("behavior.departureAnticipation", false, settings) == SettingApply::UnknownKey);
+        for (auto key : { "proxy.rightCm", "proxy.forwardCm", "proxy.upCm" })
+            CHECK(ApplySetting(key, 1, settings) == SettingApply::UnknownKey);
         CHECK(ApplySetting("nonsense.key", 8.0, settings) == SettingApply::UnknownKey);
         CHECK(settings == LiveSettings{});
     }
@@ -5121,10 +5123,10 @@ namespace
         CHECK(fit[1] == -500);
         NudgeHipFit(fit, 1, 1);
         CHECK(fit[1] == -499);
-        const auto up = AdjustedHipOffset({ 1, 2, 3 }, fit);
-        CHECK(up[0] == 1 && up[1] == 2 && std::abs(up[2] + 46.9F) < 1e-5F);
-        const auto forward = AdjustedHipOffset({}, { 10, 0, 0 });
-        const auto outward = AdjustedHipOffset({}, { 0, 0, 10 });
+        const auto up = HipOffsetCm(fit);
+        CHECK(up[0] == 0 && up[1] == 0 && std::abs(up[2] + 49.9F) < 1e-5F);
+        const auto forward = HipOffsetCm({ 10, 0, 0 });
+        const auto outward = HipOffsetCm({ 0, 0, 10 });
         CHECK(forward[0] > 0 && forward[1] > 0 && outward[0] > 0 && outward[1] < 0);
         CHECK(std::abs(forward[0]*outward[0] + forward[1]*outward[1]) < 0.00001F);
     }
@@ -5150,20 +5152,9 @@ namespace
 
     TEST(TestHipOffsetMovesClipHelmetAndReachTogether)
     {
-        LiveSettings settings;
-        CHECK(ApplySetting("proxy.upCm", 50.0, settings) == SettingApply::Applied);
-        CHECK(ApplySetting("proxy.rightCm", -50.0, settings) == SettingApply::Applied);
-        CHECK(ApplySetting("proxy.upCm", 50.1, settings) == SettingApply::BadValue);
-        CHECK(ApplySetting("proxy.rightCm", -50.1, settings) == SettingApply::BadValue);
-        CHECK(settings.hipOffsetCm[2] == 50.0F && settings.hipOffsetCm[0] == -50.0F);
-        CHECK(ApplySetting("proxy.rightCm", 1, settings) == SettingApply::Applied);
-        CHECK(ApplySetting("proxy.forwardCm", -2, settings) == SettingApply::Applied);
-        CHECK(ApplySetting("proxy.upCm", 0.5, settings) == SettingApply::Applied);
-        CHECK(ApplySetting("proxy.rightCm", "2", settings) == SettingApply::BadValue);
-
         auto layout = SolveBeltTetherLayout(SuitHipProfile{}, nullptr);
         const auto before = EvaluateTetheredHelmetInHips(layout, 0.2F, 0.1F, nullptr);
-        ApplyHipOffset(layout.anchorInHips.translation, settings.hipOffsetCm);
+        ApplyHipOffset(layout.anchorInHips.translation, { 1.F, -2.F, 0.5F });
         const auto after = EvaluateTetheredHelmetInHips(layout, 0.2F, 0.1F, nullptr);
         const auto reach = SolveBeltTetherReachDeltaActor(layout);
         constexpr std::array hipDelta{ -0.005F, 0.02F, -0.01F };

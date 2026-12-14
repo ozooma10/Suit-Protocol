@@ -461,7 +461,7 @@ namespace SuitProtocol
         return true;
     }
 
-    bool HipPreview::Update(StarfieldRuntime& player, RE::NiAVObject* root, LiveSettings settings, const Fit::Input& input,
+    bool HipPreview::Update(StarfieldRuntime& player, RE::NiAVObject* root, const LiveSettings& settings, const Fit::Input& input,
         Fit::View& view, Fit::Panel& panel, bool& saved)
     {
         // A rebuild owns the gallery until Done or Cancel. Never discard a pending fit.
@@ -475,7 +475,7 @@ namespace SuitProtocol
         return true;
     }
 
-    bool HipPreview::Edit(StarfieldRuntime& player, RE::NiAVObject* root, LiveSettings settings, const Fit::Input& input,
+    bool HipPreview::Edit(StarfieldRuntime& player, RE::NiAVObject* root, const LiveSettings& settings, const Fit::Input& input,
         Fit::View& view, Fit::Panel& panel, bool& saved)
     {
         auto* actor = player.GetActor();
@@ -571,7 +571,7 @@ namespace SuitProtocol
         const bool pending = preview->m_pendingMeasure || preview->m_pendingHelmet;
         if (!editor->picker.open && input.command < HelmetPicker::Open && (input.command || input.dx || input.dy)) {
             const auto& hip = hips.rotate;
-            const auto tangent = AdjustedHipOffset({}, { 10, 0, 0 });
+            const auto tangent = HipOffsetCm({ 10, 0, 0 });
             const float az = view.azimuth + input.orbit;
             const float direction = (hip[2].x*tangent[0] + hip[1].x*tangent[1])*std::sin(az)
                                   - (hip[2].y*tangent[0] + hip[1].y*tangent[1])*std::cos(az);
@@ -581,8 +581,7 @@ namespace SuitProtocol
         DescribePicker(*editor, preview->m_bones[0]->GetAsNiNode(), panel);
         Describe(panel, *editor, preview->m_key, preview->m_suitName, preview->m_helmetName, bool(preview->m_clip), pending);
         if (editor->picker.open) return true; // The grid hides both the hip and its marker.
-        settings.hipOffsetCm = AdjustedHipOffset(settings.hipOffsetCm, editor->draft);
-        return preview->Place(root, settings, view);
+        return preview->Place(root, HipOffsetCm(editor->draft), view);
     }
 
     bool HipPreview::Attach(StarfieldRuntime& player, RE::NiAVObject* root, bool clipped, std::uint32_t helmet)
@@ -676,7 +675,7 @@ namespace SuitProtocol
         }
     }
 
-    bool HipPreview::Place(RE::NiAVObject* root, const LiveSettings& draft, Fit::View& view)
+    bool HipPreview::Place(RE::NiAVObject* root, const std::array<float, 3>& offsetCm, Fit::View& view)
     {
         using namespace RuntimeDetail;
         ModelPlacement helmet = m_tucked;
@@ -685,23 +684,23 @@ namespace SuitProtocol
             for (std::size_t i = 0; i < m_bones.size(); ++i) {
                 if (m_bones[i]) bones[i] = { PlacementFromTransform(m_bones[i]->world), true };
             }
-            const auto pose = EvaluateHipPreview(m_base, bones, draft.hipOffsetCm, m_fit ? &*m_fit : nullptr);
+            const auto pose = EvaluateHipPreview(m_base, bones, offsetCm, m_fit ? &*m_fit : nullptr);
             m_clip->local = TransformFromPlacement(pose.clipInHips);
             m_pivot->local = TransformFromPlacement(pose.pivotInClip);
             const std::array<RE::NiAVObject*, 1> children{ m_pivot.get() };
             if (!Util::UpdateOwnedVisualSubtree(m_clip.get(), children, root)) return false;
             helmet = pose.helmetInHips;
         } else {
-            ApplyHipOffset(helmet.translation, draft.hipOffsetCm);
+            ApplyHipOffset(helmet.translation, offsetCm);
         }
         m_helmet->local = TransformFromPlacement(helmet);
         if (!Util::UpdateOwnedVisual(m_helmet.get(), root)) return false;
         const auto& marker = (m_clip ? m_clip : m_helmet)->world.translate;
         view.marker = true;
         view.markerX = marker.x; view.markerY = marker.y; view.markerZ = marker.z;
-        if (m_lastOffset != draft.hipOffsetCm) {
-            m_lastOffset = draft.hipOffsetCm;
-            const auto& cm = draft.hipOffsetCm;
+        if (m_lastOffset != offsetCm) {
+            m_lastOffset = offsetCm;
+            const auto& cm = offsetCm;
             const auto& p = helmet.translation;
             REX::DEBUG("[HipPreview] cm=({:.1f},{:.1f},{:.1f}) clipped={} helmetInHips=({:.4f},{:.4f},{:.4f})",
                 cm[0], cm[1], cm[2], bool(m_clip), p[0], p[1], p[2]);

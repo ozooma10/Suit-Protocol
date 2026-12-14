@@ -2,8 +2,6 @@
 
 #include "Core/Types.h"
 
-#include <array>
-
 namespace SuitProtocol
 {
     struct LiveSettings
@@ -11,7 +9,6 @@ namespace SuitProtocol
         BehaviorMode mode{ BehaviorMode::Automatic };
         StowDisplayMode stowDisplay{ StowDisplayMode::Clipped };
         bool companionEnabled{ true };
-        std::array<float, 3> hipOffsetCm{}; // right, forward, up
         std::uint64_t hipFitsRevision{};
         bool showUnownedHelmets{};
 

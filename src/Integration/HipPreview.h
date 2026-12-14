@@ -13,13 +13,13 @@ namespace SuitProtocol
     class HipPreview
     {
     public:
-        static bool Update(StarfieldRuntime& player, RE::NiAVObject* root, LiveSettings settings, const Fit::Input& input,
+        static bool Update(StarfieldRuntime& player, RE::NiAVObject* root, const LiveSettings& settings, const Fit::Input& input,
             Fit::View& view, Fit::Panel& panel, bool& saved);
         static void PlaceThumbnail(RE::NiAVObject* root, unsigned index, const Fit::Thumbnail& target);
         static void Close();
 
     private:
-        static bool Edit(StarfieldRuntime& player, RE::NiAVObject* root, LiveSettings settings, const Fit::Input& input,
+        static bool Edit(StarfieldRuntime& player, RE::NiAVObject* root, const LiveSettings& settings, const Fit::Input& input,
             Fit::View& view, Fit::Panel& panel, bool& saved);
         static bool Rebuild(StarfieldRuntime& player, RE::NiAVObject* root, bool showUnowned, Fit::View& view,
             Fit::Panel& panel);
@@ -27,7 +27,7 @@ namespace SuitProtocol
         bool RefreshFit(StarfieldRuntime& player, RE::NiAVObject* root, RE::TESObjectARMO* armor,
             const RE::TESObjectARMO* suit, bool clipped);
         void Detach();
-        bool Place(RE::NiAVObject* root, const LiveSettings& draft, Fit::View& view);
+        bool Place(RE::NiAVObject* root, const std::array<float, 3>& offsetCm, Fit::View& view);
 
         RE::NiPointer<RE::NiAVObject> m_helmet, m_clip, m_pivot;
         std::array<RE::NiPointer<RE::NiAVObject>, kBeltSkinBoneCount> m_bones{};

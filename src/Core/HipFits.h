@@ -28,7 +28,7 @@ namespace SuitProtocol
     };
 
     // Per-helmet values replace the suit correction. The game's automatic
-    // placement and the user's existing all-gear calibration are preserved.
+    // placement remains the starting point.
     class HipFits
     {
     public:
@@ -59,7 +59,7 @@ namespace SuitProtocol
         std::filesystem::path m_storage;
     };
 
-    std::array<float, 3> AdjustedHipOffset(std::array<float, 3> globalCm, const HipFit& mm);
+    std::array<float, 3> HipOffsetCm(const HipFit& mm) noexcept;
     void NudgeHipFit(HipFit& fit, unsigned axis, int mm);
 
     struct HipFitDraft

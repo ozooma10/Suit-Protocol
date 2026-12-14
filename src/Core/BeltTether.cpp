@@ -1082,14 +1082,12 @@ namespace SuitProtocol
         return out;
     }
 
-    std::array<float, 3> AdjustedHipOffset(std::array<float, 3> globalCm, const HipFit& mm)
+    std::array<float, 3> HipOffsetCm(const HipFit& mm) noexcept
     {
         const float az = kBeltAzDeg * kDegToRad;
         const float along = mm[0] * 0.1F, outward = mm[2] * 0.1F;
-        globalCm[0] += outward * std::cos(az) - along * std::sin(az);
-        globalCm[1] += outward * std::sin(az) + along * std::cos(az);
-        globalCm[2] += mm[1] * 0.1F;
-        return globalCm;
+        return { outward * std::cos(az) - along * std::sin(az),
+            outward * std::sin(az) + along * std::cos(az), mm[1] * 0.1F };
     }
 
     void ApplyHipOffset(std::array<float, 3>& positionInHips, const std::array<float, 3>& offsetCm) noexcept

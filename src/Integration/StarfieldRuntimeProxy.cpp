@@ -269,7 +269,7 @@ namespace SuitProtocol
         const auto suitProfile = Grip::ResolveSuitHipProfile(actor, suit, &suitPending);
         const auto* helmetProfile = helmet ? Grip::CachedProfileForHelmet(helmet, fit) : nullptr;
         auto next = SolveBeltTetherLayout(suitProfile, helmetProfile);
-        ApplyHipOffset(next.anchorInHips.translation, HipFitStore::Placement(m_settings.hipOffsetCm, suitForm, helmetForm));
+        ApplyHipOffset(next.anchorInHips.translation, HipFitStore::Placement(suitForm, helmetForm));
         bool anchorChanged = !m_tetherLayoutReady ||
             m_tetherSuitForm != suitForm ||
             std::abs(next.anchorInHips.translation[0] - m_tetherLayout.anchorInHips.translation[0]) > 1e-4F ||
@@ -532,8 +532,7 @@ namespace SuitProtocol
         }
         if (adjusted.node == "C_Hips") {
             const auto* suit = Grip::EquippedSuit(GetActor());
-            ApplyHipOffset(adjusted.position, HipFitStore::Placement(m_settings.hipOffsetCm,
-                suit ? suit->formID : 0U, m_proxyHelmetForm));
+            ApplyHipOffset(adjusted.position, HipFitStore::Placement(suit ? suit->formID : 0U, m_proxyHelmetForm));
         }
         ApplyTransform(*m_proxy, adjusted, fit);
     }

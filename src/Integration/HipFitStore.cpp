@@ -61,8 +61,9 @@ namespace SuitProtocol::HipFitStore
         }
     }
 
-    std::array<float, 3> Placement(std::array<float, 3> globalCm, std::uint32_t suit, std::uint32_t helmet)
+    std::array<float, 3> Placement(std::uint32_t suit, std::uint32_t helmet)
     {
-        return fits.Empty() ? globalCm : AdjustedHipOffset(globalCm, Resolve(Identify(suit, helmet)).mm);
+        if (fits.Empty()) return {};
+        return HipOffsetCm(Resolve(Identify(suit, helmet)).mm);
     }
 }

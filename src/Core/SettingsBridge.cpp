@@ -1,11 +1,9 @@
 #include "Core/SettingsBridge.h"
-#include "Core/HipFits.h"
 
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
 #include <array>
-#include <cmath>
 
 namespace SuitProtocol
 {
@@ -29,16 +27,6 @@ namespace SuitProtocol
             return true;
         }
 
-        template <std::size_t Axis>
-        bool ReadHipOffset(const Json& value, LiveSettings& settings)
-        {
-            if (!value.is_number()) return false;
-            const auto cm = value.get<double>();
-            if (!std::isfinite(cm) || std::abs(cm) > kHipFitLimitMm / 10.0) return false;
-            settings.hipOffsetCm[Axis] = static_cast<float>(cm);
-            return true;
-        }
-
         struct Setting
         {
             std::string_view key;
@@ -49,10 +37,7 @@ namespace SuitProtocol
             Setting{ "companion.enabled", [](const Json& value, LiveSettings& settings) { return ReadBool(value, settings.companionEnabled); } },
             Setting{ "mode", [](const Json& value, LiveSettings& settings) { return ReadEnum(value, settings.mode, ParseBehaviorMode); } },
             Setting{ "proxy.mode", [](const Json& value, LiveSettings& settings) { return ReadEnum(value, settings.stowDisplay, ParseStowDisplayMode); } },
-            Setting{ "picker.showUnowned", [](const Json& value, LiveSettings& settings) { return ReadBool(value, settings.showUnownedHelmets); } },
-            Setting{ "proxy.rightCm", ReadHipOffset<0> },
-            Setting{ "proxy.forwardCm", ReadHipOffset<1> },
-            Setting{ "proxy.upCm", ReadHipOffset<2> }
+            Setting{ "picker.showUnowned", [](const Json& value, LiveSettings& settings) { return ReadBool(value, settings.showUnownedHelmets); } }
         };
 
         // OSF also delivers hotkey values; their bindings are handled separately.
