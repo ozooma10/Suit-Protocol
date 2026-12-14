@@ -1,7 +1,7 @@
 includes("lib/commonlibsf")
 
 set_project("Suit Protocol")
-set_version("1.1.0")
+set_version("1.2.0")
 set_license("GPL-3.0-or-later")
 set_languages("c++23")
 set_warnings("allextra")
@@ -31,6 +31,7 @@ target("Suit Protocol")
     -- Building never touches the live mod; suit-protocol-deploy does.
     set_values("commonlib.plugin.install", false)
 
+    add_syslinks("user32", "d3d11", "dxgi", "windowsapp", "runtimeobject")
     add_options("dev_telemetry", "profiling")
     add_packages("nlohmann_json")
     add_files("src/**.cpp")
@@ -41,6 +42,11 @@ target("Suit Protocol")
     add_includedirs("src")
     set_pcxxheader("src/pch.h")
     add_defines("NOMINMAX", "WIN32_LEAN_AND_MEAN")
+    before_build(function(target)
+        os.execv("python", { "-B", path.join(os.projectdir(), "tools", "build-fit-menu.py"), target:targetdir() })
+    end)
+    add_installfiles("$(builddir)/$(plat)/$(arch)/$(mode)/SuitProtocolHelmetFitMenu.swf",
+        "$(builddir)/$(plat)/$(arch)/$(mode)/SuitProtocolHelmetFitMenu_LRG.swf", { prefixdir = "Interface" })
     add_installfiles("dist/(**)")
 
 -- Installs the DLL, PDB and dist/** to XSE_SF_MODS_PATH/Suit Protocol (or XSE_SF_GAME_PATH/Data).

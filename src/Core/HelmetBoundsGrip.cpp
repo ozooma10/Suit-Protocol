@@ -204,6 +204,32 @@ namespace SuitProtocol::Grip
         // for the built-in stow rotation (16.745165, -150.558502, -58.589766) deg.
         constexpr std::array<float, 3> kHelmetHipOutwardDir{ -0.18825788F, 0.74890124F, 0.63537855F };
 
+        float MeasureWaistInset(const HelmetProfile& profile,
+                                std::span<const std::array<float, 3>> cloud,
+                                std::vector<float>& projections)
+        {
+            if (profile.hasWideBrim || profile.leftPalmX <= kRefLeftPalmX) return 0.0F;
+
+            // R_AnimObject1 in helmet_hold.af with the rightArm mask over a neutral torso.
+            // Seat the rim first, then compare the body-facing edge with Constellation's
+            // 0.5th percentile. A few isolated antenna vertices shouldn't set the reach.
+            float hold[16]{
+                0.997744F, -0.028092F, 0.060969F, 0.0F,
+                0.054545F, 0.868676F, -0.492369F, 0.0F,
+                -0.039131F, 0.494584F, 0.868249F, 0.0F,
+                0.305001F, 0.008396F, 1.045036F, 1.0F
+            };
+            if (const auto pose = EstimateWaistHoldPose(profile))
+                ApplyWaistHoldCarrierPose(hold, *pose, 1.0F);
+            projections.clear();
+            for (const auto& p : cloud)
+                projections.push_back(hold[0] * p[0] + hold[4] * p[1] + hold[8] * p[2] + hold[12]);
+
+            constexpr double kRefInnerEdge = 0.177532;
+            const double gap = Percentile(projections, 0.005) - kRefInnerEdge;
+            return gap > 0.002 ? static_cast<float>(std::min(gap, 0.025)) : 0.0F;
+        }
+
         // Orthonormal F62 palm axes (along, across, normal) in Constellation helmet space.
         constexpr std::array<std::array<std::array<double, 3>, 3>, 2> kPalmAxes{ {
             { { { 0.086, -0.836, 0.541 }, { -0.441, -0.519, -0.732 }, { 0.893, -0.176, -0.413 } } },
@@ -553,8 +579,8 @@ namespace SuitProtocol::Grip
                     float lMinY = std::numeric_limits<float>::max(), lMaxY = -lMinY;
                     float rMinY = lMinY, rMaxY = -lMinY;
                     std::vector<float> cradleZ, backZ;
-                    std::vector<float> hipProj;
-                    hipProj.reserve(cloud.size());
+                    std::vector<float> projections;
+                    projections.reserve(cloud.size());
                     const float collarZHi = shellMin[2] + 0.025F;
                     std::vector<std::array<float, 3>> collarPts;
 
@@ -581,7 +607,7 @@ namespace SuitProtocol::Grip
                         if (p[0] >= -0.10F && p[0] <= 0.10F && p[1] <= -0.04F)
                             backZ.push_back(p[2]);
                         if (p[2] <= collarZHi) collarPts.push_back(p);
-                        hipProj.push_back(
+                        projections.push_back(
                             p[0] * kHelmetHipOutwardDir[0] +
                             p[1] * kHelmetHipOutwardDir[1] +
                             p[2] * kHelmetHipOutwardDir[2]);
@@ -671,8 +697,9 @@ namespace SuitProtocol::Grip
                         profile.hasWaistBack = true;
                     }
 
-                    profile.hipBodyProj = Percentile(hipProj, 0.005);
+                    profile.hipBodyProj = Percentile(projections, 0.005);
                     profile.hasHipBodyProj = true;
+                    profile.waistInset = MeasureWaistInset(profile, cloud, projections);
 
                     // Extract the chin-collar rim hook point at azimuth +115 deg (Candidate B)
                     // from the bottom 2.5 cm neck-seal band.

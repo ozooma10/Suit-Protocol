@@ -13,6 +13,12 @@
 #include "Core/HairGeometryNames.h"
 #include "Core/GeometryFadeState.h"
 #include "Core/BeltTether.h"
+#include "Core/HipFits.h"
+#include "Core/HelmetPicker.h"
+#include "Core/HelmetThumbnail.h"
+#include "Integration/HipPreviewPanel.h"
+#include "Integration/HelmetFitMenu.h"
+#include "Integration/ThumbnailCapture.h"
 #include "Core/StarfieldNif.h"
 #include "Core/GripMotion.h"
 #include "Core/HapticPatterns.h"
@@ -32,6 +38,8 @@
 #include "Core/PacingPolicy.h"
 #include "Core/CompanionCleanup.h"
 #include "Core/VisorHUDState.h"
+#include "Core/AstroNAVState.h"
+#include "Integration/VRBody.h"
 #include "Core/SceneOwnership.h"
 #include "Core/PlayerActivityTracker.h"
 #include "Core/SettingsBridge.h"
@@ -91,7 +99,7 @@ namespace
         std::vector<std::pair<std::int32_t, float>> speedChanges;
         bool allowRedirect{};
         bool allowPerspectiveSwitch{};
-        bool redirectPending{};
+        NodeTransitionState nodeTransitionState{ NodeTransitionState::Pending };
         struct RedirectRecord { std::int32_t handle{}; RedirectPlan plan; };
         struct PerspectiveSwitchRecord { std::int32_t handle{}; bool toFirstPerson{}; Request request; bool committed{}; };
         std::vector<RedirectRecord> redirects;
@@ -116,7 +124,7 @@ namespace
             events.push_back(toFirstPerson ? "scene:switch:1p" : "scene:switch:3p");
             return true;
         }
-        bool RedirectPending(std::int32_t) const override { return redirectPending; }
+        NodeTransitionState PollNodeTransition(std::int32_t) override { return nodeTransitionState; }
         void StopTransitionAudio() override
         {
             ++audioStops;
@@ -884,6 +892,7 @@ namespace
         CHECK(protocol.ToggleHelmetHold());
         CHECK(runtime.events.size() == 1);
 
+        protocol.OnNodeTransition(100);
         protocol.OnCue(100, "suitprotocol.hold.exit");
         CHECK(!protocol.GetStatus().holdingHelmet);
         protocol.OnCue(100, "suitprotocol.stow.handoff");
@@ -1295,7 +1304,9 @@ namespace
         CHECK(document["placement"] == "followActor");
         CHECK(document["tags"] == nlohmann::json::array({ "suitprotocol", "helmet" }));
         CHECK(document["roles"] == nlohmann::json::array({
-            { { "name", "player" }, { "mask", "upperBody" } } }));
+            { { "name", "player" }, { "mask", "upperBody" },
+              { "preserveBones", nlohmann::json::array({ "Weapon", "WeaponLeft" }) } } }));
+        CHECK(document["props"]["helmet"]["attachmentNode"] == "R_AnimObject1");
         CHECK(document["props"]["helmet"]["source"]["equippedArmor"]["excludeKeyword"] ==
             nlohmann::json::array({ "ArmorTypeSpacesuitBody" }));
         CHECK(SceneRoutes().size() == HelmetScenes::All.size());
@@ -1313,6 +1324,9 @@ namespace
                 if (firstPerson) {
                     CHECK(clip.at("mask") == "arms");
                 } else {
+                    // All third-person stages inherit the engine's holster pose from the shared role.
+                    CHECK(!SceneRoutes()[index].contains("roles"));
+                    CHECK(!clip.contains("preserveBones"));
                     const bool upperBody = file.ends_with("helmet_head_to_held.af") || file.ends_with("helmet_held_to_head.af") ||
                         file.ends_with("helmet_held_to_head_heller.af") ||
                         file.ends_with("helmet_stowed_to_head.af") || file.ends_with("helmet_stowed_to_head_heller.af") ||
@@ -2245,6 +2259,7 @@ namespace
         LiveSettings applied;
         applied.mode = BehaviorMode::Manual;
         applied.companionEnabled = false;
+        applied.showUnownedHelmets = true;
         applied.stowDisplay = StowDisplayMode::Hidden;
         CHECK(!(applied == LiveSettings{}));
 
@@ -2284,22 +2299,30 @@ namespace
         const std::vector<std::string> expectedKeys{
             "mode",
             "companion.enabled",
-            "proxy.mode"
+            "proxy.mode",
+            "picker.showUnowned"
         };
         CHECK(schemaKeys.size() == expectedKeys.size());
         for (const auto& key : expectedKeys) {
             CHECK(Contains(schemaKeys, key));
         }
         const auto ordered = nlohmann::ordered_json::parse(ProjectText("dist/SFSE/Plugins/OSF/Settings/schemas/osf.suit-protocol.json"));
-        CHECK(ordered["groups"].size() == 1);
+        CHECK(ordered["groups"].size() == 3);
+        const auto& advanced = ordered["groups"]["Advanced"];
+        CHECK(advanced.size() == 2 && advanced[0]["key"] == "picker.showUnowned");
+        CHECK(ordered["menus"]["helmetFit"]["menu"] == SuitProtocol::kHelmetFitMenuName);
+        CHECK(advanced[1]["type"] == "action" && advanced[1]["id"] == "recoverCompanionVisibility");
+        CHECK(!advanced[1].at("confirmation").get<std::string>().empty());
         CHECK(ordered["groups"].begin().key() == "General");
         CHECK(ordered["groups"]["General"].size() == 3);
         CHECK(ordered["groups"]["General"][0]["key"] == "mode");
         for (const auto& hotkey : ordered["hotkeys"]) CHECK(hotkey["group"] == "General");
-        for (const auto wrapped : SchemaControls()) {
-            const auto& item = wrapped.get();
-            CHECK(item["type"] != "float");
-        }
+        const auto& hip = ordered["groups"]["Hip position"];
+        CHECK(hip.size() == 1);
+        CHECK(hip[0]["type"] == "action" && hip[0]["id"] == SuitProtocol::kOpenHelmetFitAction);
+        CHECK(hip[0]["label"] == ordered["menus"]["helmetFit"]["title"]);
+        CHECK(hip[0]["button"] == "Open");
+        CHECK(!hip[0].contains("confirmation"));
 
         // The stowed helmet's procedural spring was removed, and with it the
         // only presets the schema had. An empty preset list would still render
@@ -2334,6 +2357,7 @@ namespace
         CHECK(builtIn.sealSettleSeconds == 0.15);
         expect("companion.enabled", true);
         expect("proxy.mode", "clipped");
+        expect("picker.showUnowned", false);
         // Both modes and all three stowed-helmet modes stay selectable with expected labels.
         bool sawMode = false;
         bool sawCompanion = false;
@@ -2409,9 +2433,15 @@ namespace
             CHECK(ApplySetting(key, "F10", settings) == SettingApply::Ignored);
             CHECK(ApplySetting(key, "", settings) == SettingApply::Ignored);
         }
-        // Anything outside the three controls is rejected without effect; the
+        CHECK(ApplySetting("picker.showUnowned", true, settings) == SettingApply::Applied);
+        CHECK(ApplySetting("picker.showUnowned", 0, settings) == SettingApply::BadValue);
+        CHECK(settings.showUnownedHelmets);
+        CHECK(ApplySetting("picker.showUnowned", false, settings) == SettingApply::Applied);
+        // Unknown controls are rejected without effect; the
         // format is unreleased, so retired names get no special handling.
         CHECK(ApplySetting("behavior.departureAnticipation", false, settings) == SettingApply::UnknownKey);
+        for (auto key : { "proxy.rightCm", "proxy.forwardCm", "proxy.upCm" })
+            CHECK(ApplySetting(key, 1, settings) == SettingApply::UnknownKey);
         CHECK(ApplySetting("nonsense.key", 8.0, settings) == SettingApply::UnknownKey);
         CHECK(settings == LiveSettings{});
     }
@@ -3111,6 +3141,11 @@ namespace
 
     TEST(TestLegacyPresentationMigrationStoreAndDecoder)
     {
+        CHECK(HasStuckCompanionVisibility(1.0F, 1.0F));
+        CHECK(!HasStuckCompanionVisibility(1.0F, 0.0F));
+        CHECK(!HasStuckCompanionVisibility(0.0F, 1.0F));
+        CHECK(!HasStuckCompanionVisibility(0.0F, 0.0F));
+        CHECK(!HasStuckCompanionVisibility(2.0F, 1.0F));
         // Decode legacy v1.0.x / v1.1.0 owned AV triplets (000B120B, 000B120D, 000A73F8).
         {
             // Companion owning A73F8=1 over baseline 0 (0x140 = (1 | 0 | 4) << 6)
@@ -4182,7 +4217,7 @@ namespace
             CHECK(!runtime.stowedHelmetVisible);
 
             runtime.events.clear();
-            runtime.redirectPending = true;
+            runtime.nodeTransitionState = NodeTransitionState::Pending;
             protocol.Submit(RequestFor(TargetState::Unsealed, RequestKind::Manual));
             const auto redirected = protocol.GetStatus();
             CHECK(redirected.active && redirected.sceneHandle == handle);
@@ -4199,7 +4234,6 @@ namespace
             protocol.OnCue(handle, "suitprotocol.helmet.show_head");
             CHECK(!runtime.visualSealed);
 
-            runtime.redirectPending = false;
             protocol.OnNodeTransition(handle);
             CHECK(!protocol.GetStatus().redirecting);
             protocol.OnCue(handle, "suitprotocol.stow.handoff");
@@ -4389,6 +4423,7 @@ namespace
             protocol.OnCue(handle, "suitprotocol.stow.suspend");
             protocol.OnCue(handle, "suitprotocol.hold.enter");
             CHECK(protocol.ToggleHelmetHold());
+            protocol.OnNodeTransition(handle);
             protocol.OnCue(handle, "suitprotocol.hold.exit");
             protocol.OnCue(handle, "suitprotocol.stow.handoff");
 
@@ -4444,7 +4479,7 @@ namespace
             const auto handle = protocol.GetStatus().sceneHandle;
             protocol.OnCue(handle, "suitprotocol.stow.suspend");
 
-            runtime.redirectPending = true;
+            runtime.nodeTransitionState = NodeTransitionState::Pending;
             protocol.Submit(RequestFor(TargetState::Unsealed, RequestKind::Manual));
             CHECK(runtime.redirects.size() == 1);
             CHECK(protocol.GetStatus().redirecting);
@@ -4466,8 +4501,8 @@ namespace
             CHECK(protocol.GetStatus().redirecting);
         }
 
-        // Hang-proof recovery: if OnNodeTransition never arrives (async refusal), Tick clears redirectInFlight
-        // once RedirectPending drops to false and flushes any buffered reverse.
+        // Async refusal recovery: when ReplaceNode fails after being accepted (PollNodeTransition -> Failed),
+        // Protocol rolls back to pre-redirect state, stops the resumed old scene, and preserves latest intent.
         {
             auto [runtime, protocol] = Rig{ TargetState::Unsealed };
             runtime.allowRedirect = true;
@@ -4476,7 +4511,7 @@ namespace
             const auto handle = protocol.GetStatus().sceneHandle;
             protocol.OnCue(handle, "suitprotocol.stow.suspend");
 
-            runtime.redirectPending = true;
+            runtime.nodeTransitionState = NodeTransitionState::Pending;
             protocol.Submit(RequestFor(TargetState::Unsealed, RequestKind::Manual));
             protocol.Submit(RequestFor(TargetState::Sealed, RequestKind::Manual));
             CHECK(runtime.redirects.size() == 1);
@@ -4485,10 +4520,15 @@ namespace
             CHECK(protocol.GetStatus().redirecting);
             CHECK(runtime.redirects.size() == 1);
 
-            runtime.redirectPending = false;
+            runtime.nodeTransitionState = NodeTransitionState::Failed;
+            runtime.events.clear();
             protocol.Tick(Ctx(1.2));
-            CHECK(runtime.redirects.size() == 2);
-            CHECK(runtime.redirects[1].plan.kind == RedirectKind::RaiseFromHand);
+            CHECK(Contains(runtime.events, "scene:stop"));
+            CHECK(!protocol.GetStatus().redirecting);
+            CHECK(protocol.GetStatus().desired == TargetState::Sealed);
+            // Fresh Seal starts immediately because latest buffered intent was Sealed.
+            CHECK(protocol.GetStatus().active && protocol.GetStatus().sceneHandle != handle);
+            CHECK(protocol.GetStatus().phase == Phase::Sealing);
         }
     }
 
@@ -4722,6 +4762,408 @@ namespace
             totalVerts += cloud.size();
         }
         CHECK(totalVerts >= 300 && totalVerts <= 800);
+    }
+
+    TEST(TestHipFitInheritanceAndPersistence)
+    {
+        const auto file = FindProjectRoot() / "build" / "test-hip-fits.json";
+        HipFits fits;
+        const HipFitKey a{ "starfield.esm|1", "starfield.esm|2" }, b{ a.suit, "mod.esm|3" };
+        const HipFit base{ 7, -4, 1 }, other{ -500, 51, 500 };
+        CHECK(fits.Resolve(a).scope == FitScope::Automatic);
+        fits.Set(a, FitScope::Suit, base);
+        CHECK(fits.Resolve(b).mm == base);
+        fits.Set(b, FitScope::Pair, {});
+        fits.Write(file);
+        fits.Set(a, FitScope::Suit, other);
+        fits.Write(file);
+        fits = HipFits::Read(file);
+        CHECK(fits.Resolve(a).mm == other);
+        CHECK(fits.Resolve({ "another.esm|1", b.helmet }).scope == FitScope::Automatic);
+        CHECK(fits.Resolve(b).scope == FitScope::Pair);
+        CHECK(fits.Resolve(b).mm == HipFit{});
+        fits.Reset(b, FitScope::Pair);
+        CHECK(fits.Resolve(b).mm == other);
+        fits.Set(b, FitScope::Pair, base);
+        fits.Reset(a, FitScope::Suit);
+        CHECK(fits.Resolve(a).scope == FitScope::Automatic);
+        CHECK(fits.Resolve(b).mm == base);
+        fits.Reset(b, FitScope::Pair);
+        fits.Write(file);
+        CHECK(HipFits::Read(file).Empty());
+        for (const auto* invalid : { "501", "-501", "1.5", "4294967296" }) {
+            std::ofstream(file) << R"({"version":1,"suits":{"bad":{"":[1,2,)" << invalid << "]}}}";
+            bool rejected{};
+            try { (void)HipFits::Read(file); } catch (const std::exception&) { rejected = true; }
+            CHECK(rejected);
+        }
+        std::filesystem::remove(file);
+    }
+
+    TEST(TestVanillaHipFits)
+    {
+        HipFitLibrary fits;
+        CHECK(fits.Load(FindProjectRoot() / "dist/SFSE/Plugins/SuitProtocol", {}).empty());
+        const auto ranger = fits.Resolve({ "starfield.esm|227CA0", "starfield.esm|1E2B17" });
+        CHECK(ranger.fromAuthor && ranger.scope == FitScope::Suit && !ranger.CanReset());
+        CHECK((ranger.mm == HipFit{ 14, 4, 10 }));
+
+        const auto mercury = fits.Resolve({ "starfield.esm|1D0F96", "starfield.esm|257806" });
+        CHECK(mercury.fromAuthor && mercury.scope == FitScope::Pair && !mercury.CanReset());
+        CHECK((mercury.mm == HipFit{ 9, -5, 10 }));
+        CHECK(fits.Resolve({ "starfield.esm|1D0F96", "starfield.esm|1E2B17" }).scope == FitScope::Automatic);
+        CHECK(fits.Resolve({ "starfield.esm|1E2B18", "starfield.esm|1E2B17" }).scope == FitScope::Automatic);
+    }
+
+    TEST(TestPublishedAndPersonalHipFits)
+    {
+        namespace fs = std::filesystem;
+        const auto root = FindProjectRoot() / "build" / ("test-hip-library-" +
+            std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+        const auto data = root / "Data", user = root / "Documents";
+        const auto base = data / "HipFits.json", packs = data / "HipFits";
+        const auto legacy = user / "HipFits.json", custom = user / "HipFits_Custom.json";
+        const HipFitKey a{ "starfield.esm|1E2B18", "starfield.esm|1E2B17" }, b{ a.suit, "other.esm|000123" };
+        const HipFit suit{ 1, 2, 3 }, pair{ 7, -4, 0 }, changed{ -125, 83, 51 }, zero{};
+        HipFitLibrary fits;
+        CHECK(fits.Load(data, user).empty() && fits.Empty());
+        HipFits published;
+        published.Set(a, FitScope::Suit, suit);
+        published.Write(base);
+        HipFits pack;
+        pack.Set(b, FitScope::Pair, pair);
+        pack.Write(packs / "90-last.json");
+        pack.Set(b, FitScope::Pair, changed);
+        pack.Write(packs / "10-first.json");
+        CHECK(fits.Load(data, user).empty() && !fits.Empty());
+        CHECK(fits.Resolve(a).fromAuthor && !fits.Resolve(a).CanReset() && fits.Resolve(a).mm == suit);
+        CHECK(fits.Resolve(b).fromAuthor && fits.Resolve(b).mm == pair);
+        CHECK(!fs::exists(custom));
+
+        // A personal suit default covers published pairs. A zero override
+        // is meaningful, and removing it reveals the next applicable layer.
+        fits.Save(a, FitScope::Suit, &changed);
+        CHECK(fits.Resolve(b).mm == changed && fits.Resolve(b).CanReset());
+        fits.Save(b, FitScope::Pair, &zero);
+        CHECK(fits.Load(data, user).empty());
+        CHECK(fits.Resolve(b).scope == FitScope::Pair && fits.Resolve(b).mm == zero);
+        fits.Save(b, FitScope::Pair, nullptr);
+        CHECK(fits.Resolve(b).mm == changed);
+        fits.Save(a, FitScope::Suit, nullptr);
+        CHECK(fits.Resolve(b).mm == pair && fits.Resolve(b).fromAuthor);
+        CHECK(HipFits::Read(custom).Empty() && !fs::exists(legacy));
+        CHECK(HipFits::Read(base).Resolve(a).mm == suit);
+        CHECK(HipFits::Read(packs / "90-last.json").Resolve(b).mm == pair);
+
+        // Existing Documents files are imported only while no custom file
+        // exists. A reset must stay reset after restarting.
+        fs::remove(custom);
+        pack.Write(legacy);
+        CHECK(fits.Load(data, user).empty() && fits.Resolve(b).mm == changed);
+        CHECK(!fits.Resolve(b).fromAuthor && !fs::exists(custom));
+        fits.Save(a, FitScope::Pair, &zero);
+        CHECK(HipFits::Read(custom).Resolve(b).mm == changed);
+        fits.Save(b, FitScope::Pair, nullptr);
+        CHECK(fits.Load(data, user).empty() && fits.Resolve(b).mm == pair);
+        CHECK(HipFits::Read(legacy).Resolve(b).mm == changed);
+
+        // A broken pack cannot disable personal edits. A broken personal
+        // file cannot be replaced by an edit or silently fall back to legacy.
+        std::ofstream(packs / "90-last.json") << "bad";
+        CHECK(fits.Load(data, user).size() == 1);
+        CHECK(fits.Resolve(b).fromAuthor && fits.Resolve(b).mm == changed);
+        fits.Save(a, FitScope::Pair, nullptr);
+        CHECK(HipFits::Read(custom).Empty());
+        std::ofstream(custom) << "bad";
+        CHECK(fits.Load(data, user).size() == 2);
+        CHECK(fits.Resolve(a).fromAuthor && fits.Resolve(a).mm == suit);
+        bool rejected{};
+        try { fits.Save(a, FitScope::Suit, &zero); } catch (const std::exception&) { rejected = true; }
+        CHECK(rejected && fs::file_size(custom) == 3 && fits.Resolve(a).mm == suit);
+        for (const auto& file : { custom, legacy, base, packs / "10-first.json", packs / "90-last.json",
+                 packs, user, data, root }) fs::remove(file);
+    }
+
+    TEST(TestHelmetThumbnailCache)
+    {
+        using namespace Thumbnail;
+        const auto key = Filename("mod.esm|001234", "helmets\\a.nif", false);
+        CHECK(key == Filename("Mod.ESM|001234", "Helmets/A.nif", false));
+        CHECK(key != Filename("other.esm|001234", "helmets/a.nif", false));
+        CHECK(key != Filename("mod.esm|001234", "helmets/b.nif", false));
+        CHECK(!key.empty() && Filename("mod.esm|001234", "helmets/a.nif", true).empty());
+        CHECK(Filename({}, "a.nif", false).empty());
+        CHECK(Filename("../a.esm|000123", "../a.nif", false).find_first_of("/\\") == std::string::npos);
+        const auto first = Region(1680,1050,0);
+        CHECK(first.left == 208 && first.top == 217 && first.side == 158);
+        CHECK(Region(1920,1080,12).side == 0 && !Region(320,240,0).side);
+        CHECK(Region(2560,1080,11).left == 1822);
+        SuitProtocol::Fit::Panel panel{};
+        CHECK(!panel.picker.Visible());
+        panel.picker.open = true;
+        CHECK(panel.picker.Visible()); // Empty rebuild grid.
+        panel.picker.open = false;
+        panel.picker.choices[0].label[0] = 'A';
+        CHECK(panel.picker.Visible()); // Selected helmet card.
+        panel.picker.open = true;
+        panel.picker.pages = 1;
+        for (unsigned i = 0; i < 12; ++i) {
+            panel.picker.choices[i].label[0] = 'A';
+            const auto layout = SuitProtocol::Fit::Layout(panel);
+            CHECK(layout.rows * layout.columns >= i+1);
+            for (unsigned slot = 0; slot <= i; ++slot) {
+                const auto box = Region(1680,1050,slot,layout);
+                CHECK(box.side && box.left + box.side < 1680 && box.top + box.side < 1050);
+            }
+            if (i == 1) {
+                CHECK(layout.scale > 1.F && layout.rows == 1 && layout.columns == 2);
+                CHECK(std::abs(layout.CenterX(0) + layout.CenterX(1) - 1920.F) < 0.001F);
+            }
+        }
+        panel.picker.pages = 2;
+        CHECK(SuitProtocol::Fit::Layout(panel).columns == 4);
+
+        constexpr unsigned pitch = Size*4+32;
+        std::vector<std::uint8_t> frame(Size*pitch, 19);
+        CHECK(Pixels(frame,pitch,Size).empty());
+        for (int y = 45; y < 115; ++y)
+            for (int x = 45; x < 115; ++x)
+                frame[y*pitch+x*4+2] = 235;
+        const auto pixels = Pixels(frame,pitch,Size);
+        CHECK(pixels.size() == Size*Size);
+        CHECK(!pixels.empty() && pixels[80*Size+80] == 0xFF1313EB);
+        CHECK(!pixels.empty() && (pixels[0] >> 24) == 0);
+        CHECK(!pixels.empty() && (pixels[30*Size+30] >> 24) == 0);
+        frame[(Size-3)*pitch+4*(Size-3)] = 255;
+        CHECK(Pixels(frame,pitch,Size).empty());
+        CHECK(Pixels(frame,pitch-50,Size).empty());
+        const auto file = FindProjectRoot() / "build" / "test-helmet-thumbnail.dds";
+        CHECK(Save(file,pixels) && Valid(file));
+        CHECK(!Save(file,{}) && Valid(file));
+        std::ofstream(file,std::ios::binary|std::ios::app) << "extra";
+        CHECK(!Valid(file));
+        CHECK(Save(file,pixels) && Valid(file));
+        std::ofstream(file,std::ios::binary|std::ios::in|std::ios::out) << "bad!";
+        CHECK(!Valid(file));
+        std::ofstream(file) << "DDS ";
+        CHECK(!Valid(file));
+        CHECK(Save(file,pixels) && Valid(file));
+        std::filesystem::remove(file);
+    }
+
+    TEST(TestThumbnailWaitsForRenderingAndStablePage)
+    {
+        using namespace std::chrono_literals;
+        const Thumbnail::Settle::Clock::time_point start{};
+        Thumbnail::Settle wait;
+        for (int i = 0; i < 12; ++i) CHECK(!wait.Ready(start + i * 10ms, false));
+        CHECK(!wait.Ready(start + 499ms, false));
+        CHECK(wait.Ready(start + 500ms, false));
+        wait = {};
+        for (int i = 0; i < 12; ++i) CHECK(!wait.Ready(start + i * 10ms, true));
+        CHECK(wait.Ready(start + 250ms, true));
+        wait = {};
+        for (int i = 0; i < 11; ++i) CHECK(!wait.Ready(start + i * 50ms, true));
+        CHECK(wait.Ready(start + 550ms, true));
+    }
+
+    TEST(TestHelmetThumbnailRebuild)
+    {
+        for (bool includeUnowned : {false, true}) {
+            HelmetPicker picker(includeUnowned);
+            for (unsigned i = 1; i <= 25; ++i) picker.Add(i, "Helmet", i < 15);
+            picker.Finish(1);
+            picker.StartRebuild();
+            CHECK(picker.rebuilding && picker.page == 0);
+            CHECK(picker.Count() == (includeUnowned ? 25 : 14));
+            CHECK(picker.Request(HelmetPicker::Choose + 2, false) == -1);
+            picker.Request(HelmetPicker::Next, false);
+            CHECK(picker.page == 0);
+            CHECK(picker.AdvanceRebuild() && picker.page == 1);
+            if (includeUnowned) CHECK(picker.AdvanceRebuild() && picker.page == 2);
+            CHECK(!picker.AdvanceRebuild() && !picker.rebuilding);
+            picker.StartRebuild();
+            picker.Request(HelmetPicker::Close, false);
+            CHECK(!picker.open && !picker.rebuilding);
+        }
+        HelmetPicker empty;
+        empty.StartRebuild();
+        CHECK(!empty.rebuilding && empty.Index(0) == -1);
+    }
+
+    TEST(TestHelmetPicker)
+    {
+        auto populate = [](HelmetPicker& picker) {
+            CHECK(picker.Add(50, "Equipped", true));
+            CHECK(!picker.Add(50, "Duplicate", true));
+            CHECK(!picker.Add(50, "Duplicate", false));
+            picker.Add(60, "Z", true);
+            for (unsigned i = 1; i <= 13; ++i) picker.Add(i, "Other", false);
+            picker.Finish(50);
+        };
+        HelmetPicker inventory;
+        CHECK(inventory.SelectedSlot() == -1);
+        populate(inventory);
+        CHECK(inventory.SelectedSlot() == 0);
+        CHECK(inventory.IsEquipped() && inventory.SelectedForm() == 50 && !inventory.open);
+        CHECK(!inventory.IncludesUnowned() && inventory.Count() == 2);
+        CHECK(inventory.items[0].form == 50 && inventory.items[1].form == 60);
+        inventory.Request(HelmetPicker::Open, true);
+        CHECK(!inventory.open);
+        inventory.Request(HelmetPicker::Open, false);
+        inventory.Request(HelmetPicker::Next, false);
+        CHECK(inventory.open && inventory.Pages() == 1 && inventory.page == 0);
+        CHECK(inventory.Request(HelmetPicker::Choose + 1, false) == 1);
+        CHECK(inventory.Request(HelmetPicker::Choose + 2, false) == -1);
+
+        HelmetPicker picker(true);
+        populate(picker);
+        CHECK(picker.Count() == 15 && picker.items[1].form == 60 && !picker.items[2].owned);
+        picker.Request(HelmetPicker::Open, false);
+        CHECK(picker.Pages() == 2 && picker.Index(11) == 11);
+        picker.Request(HelmetPicker::Next, false);
+        picker.Request(HelmetPicker::Next, false);
+        CHECK(picker.page == 1 && picker.Index(2) == 14 && picker.Index(3) == -1);
+        CHECK(picker.SelectedSlot() == -1);
+        CHECK(picker.Request(HelmetPicker::Choose + 1, false) == -1);
+        CHECK(picker.Request(HelmetPicker::Choose + 13, false) == 13 && picker.selected == 0);
+        picker.selected = 13;
+        CHECK(!picker.IsEquipped());
+        picker.Request(HelmetPicker::Close, false);
+        CHECK(!picker.open && picker.selected == 13);
+        picker.Request(HelmetPicker::Open, false);
+        CHECK(picker.open && picker.page == 1);
+        CHECK(picker.SelectedSlot() == 1);
+    }
+
+    TEST(TestHelmetPickerWithoutEquippedHelmet)
+    {
+        HelmetPicker empty;
+        CHECK(!empty.Add(0, "Helmet", true));
+        CHECK(!empty.Add(10, "Unowned", false));
+        empty.Finish(0);
+        CHECK(!empty.open && !empty.SelectedForm() && empty.SelectedSlot() == -1);
+        CHECK(empty.Request(HelmetPicker::Open, false) == -1 && !empty.open);
+
+        HelmetPicker picker(true);
+        picker.Add(30, "Z", true);
+        picker.Add(20, "A", true);
+        for (unsigned i = 1; i <= 12; ++i) picker.Add(i, "Other", false);
+        picker.Finish(0);
+        CHECK(picker.open && !picker.SelectedForm() && picker.SelectedSlot() == -1);
+        CHECK(picker.items[0].form == 20 && picker.items[1].form == 30 && !picker.items[2].owned);
+        picker.Request(HelmetPicker::Next, false);
+        CHECK(picker.page == 1 && picker.Request(HelmetPicker::Choose, false) == -1);
+        picker.Request(HelmetPicker::Close, false);
+        CHECK(!picker.open && !picker.SelectedForm());
+        picker.Request(HelmetPicker::Open, false);
+        CHECK(picker.open && picker.page == 0);
+        const int first = picker.Request(HelmetPicker::Choose, false);
+        CHECK(first == 0 && first != picker.selected && !picker.IsEquipped());
+        // A failed attachment leaves no selection. A successful retry can use slot zero.
+        CHECK(!picker.SelectedForm());
+        picker.selected = first;
+        picker.Request(HelmetPicker::Close, false);
+        CHECK(picker.SelectedForm() == 20 && !picker.IsEquipped() && picker.SelectedSlot() == 0);
+        picker.Request(HelmetPicker::Open, false);
+        CHECK(picker.open && picker.SelectedForm() == 20);
+    }
+
+    TEST(TestHipPreviewMissingEquipment)
+    {
+        SuitProtocol::Fit::View view{};
+        SuitProtocol::Fit::Panel panel{};
+        HipPreviewPanel::NoSuit(view, panel, 12.F);
+        CHECK(std::string_view(panel.status) == "Equip a spacesuit to adjust helmet fit.");
+        CHECK(view.width > 0 && view.z > 14.F && !view.marker);
+        CHECK(!panel.picker.Visible() && !*panel.controls[0].label);
+
+        HelmetPicker picker;
+        picker.Add(20, "Explorer", true);
+        picker.Finish(0);
+        picker.Request(HelmetPicker::Close, false);
+        panel = {};
+        HipPreviewPanel::ChooseHelmet(panel, picker, "Armada", {});
+        CHECK(std::string_view(panel.subject) == "Armada");
+        CHECK(panel.controls[0].enabled && panel.controls[0].primary == HelmetPicker::Open);
+        CHECK(!*panel.controls[1].label && !picker.SelectedForm());
+        picker.Request(panel.controls[0].primary, false);
+        CHECK(picker.open && picker.Request(HelmetPicker::Choose, false) == 0);
+
+        panel = {};
+        HipPreviewPanel::ChooseHelmet(panel, HelmetPicker{}, "Armada", {});
+        CHECK(!*panel.controls[0].label && *panel.status);
+        CHECK(std::string_view(panel.help).find("Show unowned helmets") != std::string_view::npos);
+    }
+
+    TEST(TestHelmetFitMaintenance)
+    {
+        SuitProtocol::Fit::Panel panel{};
+        HipPreviewPanel::AddRebuild(panel, false);
+        CHECK(panel.controls[0].enabled && panel.controls[0].primary == HipPreviewPanel::RebuildImages);
+        panel = {};
+        panel.picker.open = true;
+        HipPreviewPanel::AddRebuild(panel, false);
+        CHECK(!*panel.controls[0].label);
+        panel.picker.open = false;
+        for (int i = 0; i < 8; ++i) HipPreviewPanel::Label(panel.controls[i].label, "Fit control");
+        HipPreviewPanel::AddRebuild(panel, true);
+        CHECK(panel.controls[8].primary == HipPreviewPanel::RebuildImages && !panel.controls[8].enabled);
+        CHECK(!panel.controls[7].primary);
+    }
+
+    TEST(TestHipFitAxes)
+    {
+        HipFit fit{};
+        NudgeHipFit(fit, 1, 300);
+        CHECK(fit[1] == 300);
+        NudgeHipFit(fit, 1, std::numeric_limits<int>::max());
+        CHECK(fit[1] == 500);
+        NudgeHipFit(fit, 1, -1001);
+        CHECK(fit[1] == -500);
+        NudgeHipFit(fit, 1, 1);
+        CHECK(fit[1] == -499);
+        const auto up = HipOffsetCm(fit);
+        CHECK(up[0] == 0 && up[1] == 0 && std::abs(up[2] + 49.9F) < 1e-5F);
+        const auto forward = HipOffsetCm({ 10, 0, 0 });
+        const auto outward = HipOffsetCm({ 0, 0, 10 });
+        CHECK(forward[0] > 0 && forward[1] > 0 && outward[0] > 0 && outward[1] < 0);
+        CHECK(std::abs(forward[0]*outward[0] + forward[1]*outward[1]) < 0.00001F);
+    }
+
+    TEST(TestHipDraftDragAndDiscard)
+    {
+        HipFitDraft edit;
+        edit.Begin({ { 2, 4, 7 }, FitScope::Suit });
+        for (int i = 0; i < 10; ++i) edit.Drag(0.1F, -0.2F, 1);
+        CHECK(edit.Dirty());
+        CHECK((edit.draft == HipFit{ 3, 2, 7 }));
+        edit.Drag(1.F, 0, -0.5F);
+        CHECK(edit.draft[0] == 1);
+        edit.Drag(100.F, -100.F, 0);
+        CHECK((edit.draft == HipFit{ 251, -98, 7 }));
+        edit.Drag(400.F, -500.F, 1);
+        CHECK((edit.draft == HipFit{ 500, -500, 7 }));
+        edit.Begin(edit.baseline);
+        CHECK(!edit.Dirty());
+        CHECK((edit.draft == HipFit{ 2, 4, 7 }));
+        CHECK(edit.along == 0 && edit.height == 0);
+    }
+
+    TEST(TestHipOffsetMovesClipHelmetAndReachTogether)
+    {
+        auto layout = SolveBeltTetherLayout(SuitHipProfile{}, nullptr);
+        const auto before = EvaluateTetheredHelmetInHips(layout, 0.2F, 0.1F, nullptr);
+        ApplyHipOffset(layout.anchorInHips.translation, { 1.F, -2.F, 0.5F });
+        const auto after = EvaluateTetheredHelmetInHips(layout, 0.2F, 0.1F, nullptr);
+        const auto reach = SolveBeltTetherReachDeltaActor(layout);
+        constexpr std::array hipDelta{ -0.005F, 0.02F, -0.01F };
+        constexpr std::array actorDelta{ 0.01F, -0.02F, 0.005F };
+        CHECK(before.rotation == after.rotation);
+        for (std::size_t i = 0; i < 3; ++i) {
+            CHECK(std::abs(after.translation[i] - before.translation[i] - hipDelta[i]) < 1e-5F);
+            CHECK(std::abs(reach[i] - actorDelta[i]) < 1e-5F);
+        }
     }
 
     TEST(TestBeltTetherReachDeltaActor)
@@ -5654,6 +6096,25 @@ namespace
             (liveWorld[1] - gpuWorldSum[1]) * (liveWorld[1] - gpuWorldSum[1]) +
             (liveWorld[2] - gpuWorldSum[2]) * (liveWorld[2] - gpuWorldSum[2]));
         CHECK(errWorld < 5e-5F); // < 0.05 mm!
+
+        // Compare a sequence of edits and a reset with the running game's two-stage
+        // layout calculation for the same posed skeleton, including model correction.
+        const auto* previewFit = &HelmetModelFits().front();
+        const auto original = layout.anchorInHips.translation;
+        for (const auto offset : { std::array{ 5.F, -3.F, 1.F }, std::array{ -2.F, 2.F, -5.F }, std::array<float, 3>{} }) {
+            const auto preview = EvaluateHipPreview(layout, posedBones, offset, previewFit);
+            auto gameplay = layout;
+            ApplyHipOffset(gameplay.anchorInHips.translation, offset);
+            gameplay.anchorInHips = EvaluateLiveBeltAnchorInHips(gameplay, posedBones);
+            const auto helmet = EvaluateTetheredHelmetInHips(gameplay, TetherPose{
+                .strapOutRad = gameplay.loadedRestOutRad }, previewFit);
+            CHECK(preview.clipInHips.translation == gameplay.anchorInHips.translation);
+            CHECK(preview.clipInHips.rotation == gameplay.anchorInHips.rotation);
+            CHECK(preview.helmetInHips.translation == helmet.translation);
+            CHECK(preview.helmetInHips.rotation == helmet.rotation);
+            CHECK(preview.pivotInClip.translation == layout.pivotOriginInAnchor);
+            CHECK(layout.anchorInHips.translation == original);
+        }
         // Confirm real movement occurred (anchor moved > 25 mm relative to static C_Hips!).
         const float movedInHips = std::sqrt(
             (liveAnchor.translation[0] - layout.anchorInHips.translation[0]) * (liveAnchor.translation[0] - layout.anchorInHips.translation[0]) +
@@ -6621,7 +7082,7 @@ namespace
             const auto handle = protocol.GetStatus().sceneHandle;
             CHECK(handle != 0);
 
-            runtime.redirectPending = true;
+            runtime.nodeTransitionState = NodeTransitionState::Pending;
             protocol.Interrupt(InterruptReason::CameraChanged);
             const auto switching = protocol.GetStatus();
             CHECK(switching.active && switching.sceneHandle == handle);
@@ -6640,7 +7101,6 @@ namespace
             CHECK(runtime.perspectiveSwitches.size() == 1);
 
             // Node transition completes handoff; new node commits and ends cleanly.
-            runtime.redirectPending = false;
             protocol.OnNodeTransition(handle);
             CHECK(!protocol.GetStatus().redirecting);
             protocol.OnCue(handle, "suitprotocol.transition.commit");
@@ -6660,11 +7120,10 @@ namespace
             const auto handle = protocol.GetStatus().sceneHandle;
             CHECK(handle != 0);
 
-            runtime.redirectPending = true;
+            runtime.nodeTransitionState = NodeTransitionState::Pending;
             CHECK(protocol.TrySwitchPerspective(true));
             CHECK(protocol.GetStatus().redirecting);
             CHECK(runtime.perspectiveSwitches.size() == 1 && runtime.perspectiveSwitches[0].toFirstPerson);
-            runtime.redirectPending = false;
             protocol.OnNodeTransition(handle);
             CHECK(!protocol.GetStatus().redirecting);
             protocol.OnCue(handle, "suitprotocol.transition.commit");
@@ -6701,7 +7160,7 @@ namespace
             CHECK(protocol.GetStatus().carrier == HelmetCarrier::Hand);
             CHECK(!protocol.GetStatus().holdingHelmet);
 
-            runtime.redirectPending = true;
+            runtime.nodeTransitionState = NodeTransitionState::Pending;
             protocol.Interrupt(InterruptReason::CameraChanged);
             CHECK(protocol.GetStatus().active);
             CHECK(protocol.GetStatus().redirecting);
@@ -6709,7 +7168,6 @@ namespace
             CHECK(!runtime.perspectiveSwitches[0].toFirstPerson);
             CHECK(runtime.perspectiveSwitches[0].committed);
 
-            runtime.redirectPending = false;
             protocol.OnNodeTransition(handle);
             // Destination re-fires hide_head/commit idempotently without disturbing committed state.
             protocol.OnCue(handle, "suitprotocol.helmet.hide_head");
@@ -7466,21 +7924,21 @@ namespace
         //    suit shown, vanilla hides helmet, unsealing allowed.
         {
             const auto s = EvaluateApparelPresentation({ .vanillaMask = kUnsealed, .atmosphereSafe = true });
-            CHECK(s.suitShown && !s.vanillaSealed && s.canHideHelmet);
+            CHECK(s.suitShown && !s.vanillaSealed && s.atmosphereSafe && s.canHideHelmet);
         }
 
         // 2. Breathable ship/interior with vanilla "Hide Helmet" OFF (or Better Auto-Hide keeping helmet visible):
         //    suit shown, vanilla shows helmet, pure atmosphere safety STILL permits manual & automatic unsealing.
         {
             const auto s = EvaluateApparelPresentation({ .vanillaMask = kSealed, .atmosphereSafe = true });
-            CHECK(s.suitShown && s.vanillaSealed && s.canHideHelmet);
+            CHECK(s.suitShown && s.vanillaSealed && s.atmosphereSafe && s.canHideHelmet);
         }
 
         // 3. Vacuum or hazardous environment:
         //    suit shown, vanilla shows helmet, atmosphere unsafe -> blocks unsealing ("EXTERNAL ENVIRONMENT UNSAFE").
         {
             const auto s = EvaluateApparelPresentation({ .vanillaMask = kSealed, .atmosphereSafe = false });
-            CHECK(s.suitShown && s.vanillaSealed && !s.canHideHelmet);
+            CHECK(s.suitShown && s.vanillaSealed && !s.atmosphereSafe && !s.canHideHelmet);
         }
 
         // 4. Settlement / Hide Spacesuit in Breathable Areas / Linked Companion Spacesuit hiding suit:
@@ -7488,14 +7946,14 @@ namespace
         //    atmosphereSafe == true keeps exposure tracking aware the area is breathable.
         {
             const auto s = EvaluateApparelPresentation({ .vanillaMask = kCivilian, .atmosphereSafe = true });
-            CHECK(!s.suitShown && !s.vanillaSealed && s.canHideHelmet);
+            CHECK(!s.suitShown && !s.vanillaSealed && s.atmosphereSafe && s.canHideHelmet);
         }
 
         // 5. Mod or quest explicitly hides the helmet while showing the spacesuit (e.g. B120D=1 or custom 000B1209):
-        //    respected as hide-permitted regardless of atmosphereSafe.
+        //    respected as hide-permitted while keeping atmospheric safety independently false.
         {
             const auto s = EvaluateApparelPresentation({ .vanillaMask = kUnsealed, .atmosphereSafe = false });
-            CHECK(s.suitShown && !s.vanillaSealed && s.canHideHelmet);
+            CHECK(s.suitShown && !s.vanillaSealed && !s.atmosphereSafe && s.canHideHelmet);
         }
     }
 
@@ -7514,6 +7972,43 @@ namespace
         cleanup.Request(CompanionReleaseReason::SuitHidden);
         CHECK(cleanup.SuppressRebind());
         CHECK(cleanup.SuppressedActor(actor, true) == actor);
+    }
+
+    TEST(TestVRBodyUsesShippedArmMasksAndReleasesControllers)
+    {
+        static bool active;
+        static std::vector<std::uint32_t> calls;
+        active = true;
+        calls.clear();
+        const auto query = []() noexcept { return active; };
+        const auto publish = [](std::uint32_t mask) noexcept { calls.push_back(mask); };
+        VRBody missingQuery{ nullptr, publish };
+        VRBody missingControl{ query, nullptr };
+        CHECK(!missingQuery.Active() && !missingControl.Active());
+        missingQuery.Sync(HelmetScenes::Seal);
+        missingControl.Sync(HelmetScenes::Seal);
+
+        VRBody body{ query, publish };
+        CHECK(body.Active());
+        for (const auto& node : SceneDocument().at("nodes")) {
+            const auto id = node.at("id").get<std::string>();
+            const auto mask = node.at("stages").at(0).at("clips").at(0).at("mask").get<std::string>();
+            CHECK(VRBody::ArmMask(id) == (mask == "upperBody" ? 3U : mask == "rightArm" ? 1U : 0U));
+        }
+        body.Sync(HelmetScenes::Remove1P);
+        body.Sync(HelmetScenes::Seal);
+        body.Sync(HelmetScenes::Seal);
+        body.Sync(HelmetScenes::HoldTucked);
+        active = false;
+        CHECK(!body.Active());
+        body.Sync(HelmetScenes::HoldTucked);
+        body.Sync(HelmetScenes::Seal);
+        active = true;
+        body.Sync(HelmetScenes::Seal);
+        body.Sync({});
+        body.Sync({});
+        const std::vector<std::uint32_t> expected{ 3, 3, 1, 0, 3, 0 };
+        CHECK(calls == expected);
     }
 
     TEST(TestFavoriteHelmetSnapshotPacking)
@@ -7539,6 +8034,13 @@ namespace
         const FavoriteHelmetSnapshot noHelmet{ .ready = true, .excluded = false, .equippedHelmet = 0U };
         const FavoriteHelmetSnapshot notReady{ .ready = false, .excluded = false, .equippedHelmet = kHelmetA };
 
+        CHECK(HandlesEquippedFavorite(wearingA, kHelmetA));
+        CHECK(!HandlesEquippedFavorite(wearingA, kHelmetB));
+        CHECK(!HandlesEquippedFavorite(excludedA, kHelmetA));
+        CHECK(!HandlesEquippedFavorite(notReady, kHelmetA));
+        CHECK(!HandlesEquippedFavorite(noHelmet, 0));
+        CHECK(!HandlesEquippedFavorite(noHelmet, kHelmetA));
+
         // World not ready, empty slot, weapon, or integrated suit always pass through silently.
         CHECK(DecideFavoriteQuickkey({ true, true, true, kHelmetA, notReady }) == FavoriteQuickkeyAction::PassThrough);
         CHECK(DecideFavoriteQuickkey({ false, false, false, 0U, wearingA }) == FavoriteQuickkeyAction::PassThrough);
@@ -7561,6 +8063,29 @@ namespace
         CHECK(DecideFavoriteQuickkey({ true, true, false, kHelmetB, wearingA }) == FavoriteQuickkeyAction::EquipUnequipped);
         CHECK(DecideFavoriteQuickkey({ true, true, false, kHelmetA, wearingA }) == FavoriteQuickkeyAction::EquipUnequipped);
         CHECK(DecideFavoriteQuickkey({ true, true, false, kHelmetB, excludedA }) == FavoriteQuickkeyAction::EquipUnequipped);
+    }
+
+    TEST(TestGridUnequipRoutesOnlyTheEquippedPlayerHelmet)
+    {
+        constexpr auto helmet = 0x001E2B17U;
+        constexpr FavoriteHelmetSnapshot ready{ true, false, helmet };
+        constexpr GridUnequip grid{ .gridCaller = true, .player = true, .standaloneHelmet = true,
+            .playSounds = true, .applyNow = true };
+        int queued = 0;
+        const auto enqueue = [&](std::uint32_t form) { CHECK(form == helmet); ++queued; return true; };
+        CHECK(RouteGridUnequip(grid, ready, helmet, enqueue));
+        for (const auto field : { &GridUnequip::gridCaller, &GridUnequip::player, &GridUnequip::standaloneHelmet,
+                 &GridUnequip::explicitSlot, &GridUnequip::queued, &GridUnequip::forced, &GridUnequip::playSounds,
+                 &GridUnequip::applyNow, &GridUnequip::replacing }) {
+            auto other = grid;
+            other.*field = !(other.*field);
+            CHECK(!RouteGridUnequip(other, ready, helmet, enqueue));
+        }
+        CHECK(!RouteGridUnequip(grid, ready, helmet + 1, enqueue));
+        CHECK(!RouteGridUnequip(grid, { true, true, helmet }, helmet, enqueue));
+        CHECK(!RouteGridUnequip(grid, { false, false, helmet }, helmet, enqueue));
+        CHECK(!RouteGridUnequip(grid, ready, helmet, [](auto) { return false; }));
+        CHECK(queued == 1);
     }
 
     TEST(TestPendingFavoriteEquipLifecycle)
@@ -7725,6 +8250,75 @@ namespace
         protocol.Tick({ .loading = false, .animationAvailable = true });
         CHECK(runtime.startedTransitions.size() == 2U);
         CHECK(runtime.startedTransitions.back().target == TargetState::Unsealed);
+    }
+
+    TEST(TestAstroNAVDispatchExceptionAllowsNextEvent)
+    {
+        AstroNAV::HelmetSignal helmet;
+        helmet.Publish(true, false, false);
+        AstroNAV::MovieState movie;
+        try {
+            (void)movie.Replace(helmet.Read(), 1.0, []() -> bool { throw std::runtime_error("dispatch failed"); });
+        } catch (const std::runtime_error&) {}
+        CHECK(!movie.forwarding);
+        CHECK(movie.Replace(helmet.Read(), 1.0, [] { return true; }));
+    }
+
+    TEST(TestAstroNAVHelmetPresentation)
+    {
+        AstroNAV::HelmetSignal helmet;
+        AstroNAV::MovieState hud, scanner;
+        CHECK(!hud.NeedsRefresh(helmet.Read()));
+        helmet.Publish(true, true, false);
+        CHECK(!hud.NeedsRefresh(helmet.Read()));
+
+        // Hotkey and Favorites commit a visual stow with the item still equipped.
+        helmet.Publish(true, false, false);
+        const auto off = helmet.Read();
+        CHECK(hud.NeedsRefresh(off));
+        CHECK(hud.BeginRefresh(off, 1.0));
+        CHECK(!hud.BeginRefresh(off, 1.1)); // provider still loading
+        CHECK(hud.BeginRefresh(off, 1.5));
+        hud.subscribed = true;
+        hud.Refreshed(true);
+        CHECK(!hud.BeginRefresh(off, 1.8));
+        CHECK(hud.BeginRefresh(off, 2.0));
+        hud.Refreshed(false);
+        helmet.Publish(true, false, false);
+        CHECK(!hud.NeedsRefresh(helmet.Read()));
+
+        // A scanner opened while stowed gets an independent initial delivery.
+        CHECK(scanner.NeedsRefresh(off));
+        CHECK(scanner.BeginRefresh(off, 2.2));
+        scanner.subscribed = true;
+        scanner.Refreshed(true);
+        int dispatched = 0;
+        auto replace = [&] {
+            ++dispatched;
+            CHECK(!hud.Replace(off, 1.0, [] { return true; })); // nested dispatch
+            return true;
+        };
+        CHECK(hud.Replace(off, 1.0, replace));
+        CHECK(hud.Replace(off, 0.35, replace)); // later game update
+        CHECK(!hud.Replace(off, 0.0, replace)); // no fabricated protection
+        CHECK(!hud.Replace(off, 0.35, [] { return false; })); // original must pass through
+        CHECK(dispatched == 2);
+
+        helmet.Publish(true, true, false);
+        const auto on = helmet.Read();
+        CHECK(hud.NeedsRefresh(on) && scanner.NeedsRefresh(on));
+        CHECK(scanner.BeginRefresh(on, 2.3)); // bypass old replay timer
+        CHECK(!hud.Replace(on, 0.35, replace));
+        scanner.Refreshed(false);
+        CHECK(!scanner.NeedsRefresh(on));
+        helmet.Publish(true, true, true);
+        CHECK(scanner.NeedsRefresh(helmet.Read()));
+        helmet.Publish(false, false, false);
+        CHECK(hud.Replace(helmet.Read(), 0.35, [&] { return true; }));
+        helmet.Reset();
+        CHECK(hud.NeedsRefresh(helmet.Read()));
+        CHECK(!hud.Replace(helmet.Read(), 0.35, replace));
+        CHECK(dispatched == 2);
     }
 
     TEST(TestVisorHUDMenuStateDeferredProbeAndInvokeBackoff)
@@ -7966,6 +8560,545 @@ namespace
             CHECK(protocol.GetStatus().helmetHoldSceneHandle == 0);
             CHECK(!protocol.GetStatus().holdingHelmet);
             CHECK(runtime.stowedHelmetVisible);
+        }
+    }
+
+    TEST(TestAsyncNodeReplacementFailureFallsBackCleanly)
+    {
+        // 1. Exposure AbortUnseal promotes HelmetHold -> RaiseFromHand, then OSF refuses ReplaceNode
+        //    asynchronously (resuming the infinite hold loop). Protocol must stop the hold and queue
+        //    a fresh seal instead of stranding the helmet in hand indefinitely.
+        {
+            auto [runtime, protocol] = Rig{ TargetState::Unsealed };
+            runtime.allowRedirect = true;
+            runtime.nodeTransitionState = NodeTransitionState::Pending;
+            CHECK(protocol.ToggleHelmetHold());
+            const auto holdHandle = protocol.GetStatus().helmetHoldSceneHandle;
+            protocol.OnCue(holdHandle, "suitprotocol.stow.suspend");
+            protocol.OnCue(holdHandle, "suitprotocol.hold.enter");
+            CHECK(protocol.GetStatus().holdingHelmet);
+
+            protocol.AbortUnseal();
+            CHECK(protocol.GetStatus().active && protocol.GetStatus().sceneHandle == holdHandle);
+            CHECK(protocol.GetStatus().redirecting && protocol.GetStatus().phase == Phase::Sealing);
+
+            // OSF preparation fails without kNodeTransition; hold scene stays alive until stopped.
+            runtime.nodeTransitionState = NodeTransitionState::Failed;
+            runtime.currentActorScene = holdHandle;
+            runtime.events.clear();
+            protocol.Tick(Ctx(1.0));
+            CHECK(Contains(runtime.events, "scene:stop"));
+            CHECK(!protocol.GetStatus().redirecting);
+            CHECK(!protocol.GetStatus().active);
+            CHECK(protocol.GetStatus().helmetHoldSceneHandle == 0);
+            CHECK(runtime.stowedHelmetVisible);
+            CHECK(protocol.GetStatus().pending && protocol.GetStatus().pending->target == TargetState::Sealed);
+            CHECK(!protocol.GetStatus().pending->fromHelmetHold);
+
+            // Once OSF releases the actor from the stopped hold, fresh seal starts and completes.
+            runtime.currentActorScene = 0;
+            protocol.Tick(Ctx(1.1));
+            const auto sealHandle = protocol.GetStatus().sceneHandle;
+            CHECK(sealHandle != 0 && sealHandle != holdHandle);
+            CHECK(protocol.GetStatus().phase == Phase::Sealing);
+            protocol.OnCue(sealHandle, "suitprotocol.transition.commit");
+            protocol.OnSceneEnd(sealHandle, true);
+            CHECK(protocol.GetStatus().stable == TargetState::Sealed && runtime.visualSealed);
+        }
+
+        // 2. ToggleHelmetHold release (both AdvanceHelmetHold and pickup LowerToStow) failing
+        //    asynchronously stops the hold and restores hip stow instead of sticking helmetHoldReleasing.
+        for (const bool alreadyEntered : { true, false }) {
+            auto [runtime, protocol] = Rig{ TargetState::Unsealed };
+            runtime.allowRedirect = true;
+            runtime.nodeTransitionState = NodeTransitionState::Pending;
+            CHECK(protocol.ToggleHelmetHold());
+            const auto holdHandle = protocol.GetStatus().helmetHoldSceneHandle;
+            protocol.OnCue(holdHandle, "suitprotocol.stow.suspend");
+            if (alreadyEntered) protocol.OnCue(holdHandle, "suitprotocol.hold.enter");
+
+            CHECK(protocol.ToggleHelmetHold());
+            CHECK(protocol.GetStatus().helmetHoldSceneHandle == holdHandle);
+            CHECK(protocol.GetStatus().helmetHoldReleasing);
+            CHECK(protocol.GetStatus().redirecting);
+
+            runtime.nodeTransitionState = NodeTransitionState::Failed;
+            runtime.events.clear();
+            protocol.Tick(Ctx(2.0));
+            CHECK(Contains(runtime.events, "scene:stop"));
+            CHECK(protocol.GetStatus().helmetHoldSceneHandle == 0);
+            CHECK(!protocol.GetStatus().helmetHoldReleasing);
+            CHECK(!protocol.GetStatus().redirecting);
+            CHECK(runtime.stowedHelmetVisible);
+        }
+
+        // 3. LowerToStow failing asynchronously without another tap stops the resumed equip clip
+        //    and settles Unsealed (never letting the old equip clip seat the helmet on head).
+        {
+            auto [runtime, protocol] = Rig{ TargetState::Unsealed };
+            runtime.allowRedirect = true;
+            runtime.nodeTransitionState = NodeTransitionState::Pending;
+            protocol.Submit(RequestFor(TargetState::Sealed, RequestKind::Manual));
+            protocol.Tick(Ctx(1.0));
+            const auto handle = protocol.GetStatus().sceneHandle;
+            protocol.OnCue(handle, "suitprotocol.stow.suspend");
+
+            protocol.Submit(RequestFor(TargetState::Unsealed, RequestKind::Manual));
+            CHECK(protocol.GetStatus().redirecting && protocol.GetStatus().phase == Phase::Unsealing);
+
+            runtime.nodeTransitionState = NodeTransitionState::Failed;
+            runtime.events.clear();
+            protocol.Tick(Ctx(1.1));
+            CHECK(Contains(runtime.events, "scene:stop"));
+            CHECK(!protocol.GetStatus().active && !protocol.GetStatus().pending && !protocol.GetStatus().redirecting);
+            CHECK(protocol.GetStatus().stable == TargetState::Unsealed);
+            CHECK(protocol.GetStatus().desired == TargetState::Unsealed);
+            CHECK(!runtime.visualSealed && runtime.stowedHelmetVisible);
+        }
+
+        // 4. Urgent RaiseFromHand during committed unseal failing asynchronously stops the resumed
+        //    unseal clip and queues an automatic seal.
+        {
+            auto [runtime, protocol] = Rig{ TargetState::Sealed };
+            runtime.allowRedirect = true;
+            runtime.nodeTransitionState = NodeTransitionState::Pending;
+            protocol.Submit(RequestFor(TargetState::Unsealed, RequestKind::Manual));
+            protocol.Tick(Ctx(1.0));
+            const auto handle = protocol.GetStatus().sceneHandle;
+            protocol.OnCue(handle, "suitprotocol.helmet.hide_head");
+            protocol.OnCue(handle, "suitprotocol.transition.commit");
+            protocol.OnCue(handle, "suitprotocol.hold.enter");
+
+            protocol.AbortUnseal();
+            CHECK(protocol.GetStatus().redirecting && protocol.GetStatus().phase == Phase::Sealing);
+
+            runtime.nodeTransitionState = NodeTransitionState::Failed;
+            runtime.currentActorScene = handle;
+            runtime.events.clear();
+            protocol.Tick(Ctx(1.1));
+            CHECK(Contains(runtime.events, "scene:stop"));
+            CHECK(!protocol.GetStatus().active && !protocol.GetStatus().redirecting);
+            CHECK(runtime.stowedHelmetVisible);
+            CHECK(protocol.GetStatus().pending && protocol.GetStatus().pending->target == TargetState::Sealed);
+            CHECK(!protocol.GetStatus().pending->fromHelmetHold);
+        }
+
+        // 5. Perspective switch async failures:
+        //    a) 1P -> 3P failure aborts the 1P scene cleanly (same as synchronous CameraChanged fallback).
+        {
+            auto [runtime, protocol] = Rig{ TargetState::Unsealed };
+            runtime.allowPerspectiveSwitch = true;
+            runtime.nodeTransitionState = NodeTransitionState::Pending;
+            protocol.Submit(RequestFor(TargetState::Sealed, RequestKind::Manual));
+            protocol.Tick(Ctx(1.0));
+            CHECK(protocol.GetStatus().sceneHandle != 0);
+
+            protocol.Interrupt(InterruptReason::CameraChanged);
+            CHECK(protocol.GetStatus().active && protocol.GetStatus().redirecting);
+
+            runtime.nodeTransitionState = NodeTransitionState::Failed;
+            runtime.events.clear();
+            protocol.Tick(Ctx(1.1));
+            CHECK(Contains(runtime.events, "scene:stop"));
+            CHECK(!protocol.GetStatus().active && !protocol.GetStatus().redirecting);
+            CHECK(protocol.GetStatus().stable == TargetState::Unsealed);
+            CHECK(!runtime.visualSealed && runtime.stowedHelmetVisible);
+        }
+        //    b) 3P -> 1P failure keeps the 3P scene running and declines repeat 3P->1P attempts on it.
+        {
+            auto [runtime, protocol] = Rig{ TargetState::Unsealed };
+            runtime.allowPerspectiveSwitch = true;
+            runtime.nodeTransitionState = NodeTransitionState::Pending;
+            protocol.Submit(RequestFor(TargetState::Sealed, RequestKind::Manual));
+            protocol.Tick(Ctx(1.0));
+            const auto handle = protocol.GetStatus().sceneHandle;
+
+            CHECK(protocol.TrySwitchPerspective(true));
+            CHECK(protocol.GetStatus().redirecting);
+
+            runtime.nodeTransitionState = NodeTransitionState::Failed;
+            runtime.events.clear();
+            protocol.Tick(Ctx(1.1));
+            CHECK(!Contains(runtime.events, "scene:stop"));
+            CHECK(protocol.GetStatus().active && protocol.GetStatus().sceneHandle == handle);
+            CHECK(!protocol.GetStatus().redirecting);
+            CHECK(!protocol.TrySwitchPerspective(true)); // Does not retry-spam on the same scene.
+            protocol.OnCue(handle, "suitprotocol.transition.commit");
+            protocol.OnSceneEnd(handle, true);
+            CHECK(protocol.GetStatus().stable == TargetState::Sealed);
+        }
+    }
+
+    TEST(TestReverseDuringFailingCameraChange)
+    {
+        auto [runtime, protocol] = Rig{ TargetState::Sealed };
+        runtime.allowPerspectiveSwitch = true;
+        protocol.Submit(RequestFor(TargetState::Unsealed, RequestKind::Manual));
+        protocol.Tick(Ctx(1.0));
+        const auto handle = protocol.GetStatus().sceneHandle;
+        CHECK(handle);
+        protocol.OnCue(handle, "suitprotocol.helmet.hide_head");
+        protocol.OnCue(handle, "suitprotocol.transition.commit");
+        CHECK(protocol.GetStatus().committed);
+        protocol.Interrupt(InterruptReason::CameraChanged);
+        CHECK(protocol.GetStatus().redirecting);
+        protocol.Submit(RequestFor(TargetState::Sealed, RequestKind::Manual));
+        CHECK(protocol.GetStatus().desired == TargetState::Sealed);
+        runtime.nodeTransitionState = NodeTransitionState::Failed;
+        protocol.Tick(Ctx(1.1));
+        CHECK(protocol.GetStatus().desired == TargetState::Sealed);
+        CHECK(protocol.GetStatus().active && protocol.GetStatus().sceneHandle != handle);
+        CHECK(protocol.GetStatus().phase == Phase::Sealing);
+    }
+
+    TEST(TestSceneEndsBeforeFastRemovalCommits)
+    {
+        auto [runtime, protocol] = Rig{ TargetState::Unsealed };
+        runtime.allowRedirect = true;
+        protocol.Submit(RequestFor(TargetState::Sealed, RequestKind::Manual));
+        protocol.Tick(Ctx(1.0));
+        const auto handle = protocol.GetStatus().sceneHandle;
+        for (const char* cue : { "suitprotocol.stow.suspend", "suitprotocol.hair.fade_out",
+                "suitprotocol.helmet.show_head", "suitprotocol.transition.commit", "suitprotocol.seat.settled" })
+            protocol.OnCue(handle, cue);
+        protocol.Submit(RequestFor(TargetState::Unsealed, RequestKind::Manual));
+        CHECK(runtime.redirects.size() == 1);
+        CHECK(runtime.redirects[0].plan.kind == RedirectKind::FastRemoveFromHead);
+        CHECK(protocol.GetStatus().redirecting);
+        CHECK(runtime.unsealStartedCount == 0 && runtime.unsealAbortedCount == 0);
+        // Failed preparation couldn't resume the outgoing scene. There was no kNodeTransition.
+        protocol.OnSceneEnd(handle, false);
+        const auto end = protocol.GetStatus();
+        CHECK(!end.active && !end.redirecting && end.stable == TargetState::Sealed);
+        CHECK(end.pending && end.pending->target == TargetState::Unsealed && !end.pending->fromHelmetHold);
+        CHECK(!Contains(runtime.events, "scene:stop"));
+        CHECK(runtime.unsealStartedCount == 0 && runtime.unsealAbortedCount == 0);
+        protocol.Tick(Ctx(1.1));
+        CHECK(protocol.GetStatus().phase == Phase::Unsealing && runtime.unsealStartedCount == 1);
+    }
+
+    TEST(TestSceneEndsDuringHoldPromotion)
+    {
+        for (bool reverse : { false, true }) {
+            auto [runtime, protocol] = Rig{ TargetState::Unsealed };
+            runtime.allowRedirect = true;
+            CHECK(protocol.ToggleHelmetHold());
+            const auto handle = protocol.GetStatus().helmetHoldSceneHandle;
+            protocol.OnCue(handle, "suitprotocol.hold.enter");
+            protocol.Submit(RequestFor(TargetState::Sealed, RequestKind::Manual));
+            CHECK(protocol.GetStatus().redirecting);
+            if (reverse) protocol.Submit(RequestFor(TargetState::Unsealed, RequestKind::Manual));
+            protocol.OnSceneEnd(handle, false);
+            const auto end = protocol.GetStatus();
+            CHECK(!end.active && !end.redirecting && !end.helmetHoldSceneHandle);
+            CHECK(runtime.stowedHelmetVisible && !Contains(runtime.events, "scene:stop"));
+            CHECK(bool(end.pending) == !reverse);
+            if (end.pending) CHECK(!end.pending->fromHelmetHold && end.pending->target == TargetState::Sealed);
+        }
+    }
+
+    TEST(TestSceneEndCancellationUsesCauseNotResult)
+    {
+        CHECK(IsSceneEndCompleted(0));
+        CHECK(!IsSceneEndCompleted(1));  // cancelled
+        CHECK(!IsSceneEndCompleted(2));  // interrupted
+        CHECK(!IsSceneEndCompleted(-1)); // unset / invalid
+
+        // A manual equip cancelled (cause=1) or interrupted (cause=2) before commit must
+        // roll back to Unsealed rather than snapping the helmet onto the head.
+        for (const std::int32_t cause : { 1, 2 }) {
+            auto [runtime, protocol] = Rig{ TargetState::Unsealed };
+            protocol.Submit(RequestFor(TargetState::Sealed, RequestKind::Manual));
+            protocol.Tick(Ctx(1.0));
+            const auto handle = protocol.GetStatus().sceneHandle;
+            CHECK(handle != 0 && !protocol.GetStatus().committed);
+
+            protocol.OnSceneEnd(handle, IsSceneEndCompleted(cause));
+            CHECK(!protocol.GetStatus().active);
+            CHECK(protocol.GetStatus().stable == TargetState::Unsealed);
+            CHECK(!runtime.visualSealed && runtime.stowedHelmetVisible);
+        }
+    }
+
+    TEST(TestAbortUnsealDropsBufferedRemoval)
+    {
+        // 1. Buffered removal queued during commit-locked seating must be cleared by AbortUnseal
+        //    (e.g. stepping into unsafe air), restoring scene speed and preventing post-seal removal.
+        {
+            auto [runtime, protocol] = Rig{ TargetState::Unsealed };
+            runtime.allowRedirect = true;
+            protocol.Submit(RequestFor(TargetState::Sealed, RequestKind::Manual));
+            protocol.Tick(Ctx(1.0));
+            const auto handle = protocol.GetStatus().sceneHandle;
+            protocol.OnCue(handle, "suitprotocol.stow.suspend");
+            protocol.OnCue(handle, "suitprotocol.hair.fade_out");
+            CHECK(protocol.GetStatus().commitLocked);
+
+            protocol.Submit(RequestFor(TargetState::Unsealed, RequestKind::Manual));
+            CHECK(protocol.GetStatus().desired == TargetState::Unsealed);
+            CHECK(runtime.sceneSpeed == 1.25F);
+
+            protocol.AbortUnseal();
+            CHECK(protocol.GetStatus().desired == TargetState::Sealed);
+            CHECK(runtime.sceneSpeed == 1.0F);
+
+            protocol.OnCue(handle, "suitprotocol.helmet.show_head");
+            protocol.OnCue(handle, "suitprotocol.transition.commit");
+            protocol.OnCue(handle, "suitprotocol.seat.settled");
+            CHECK(runtime.redirects.empty());
+            protocol.OnSceneEnd(handle, true);
+            CHECK(!protocol.GetStatus().active && !protocol.GetStatus().pending);
+            CHECK(protocol.GetStatus().stable == TargetState::Sealed);
+            CHECK(protocol.GetStatus().desired == TargetState::Sealed);
+            CHECK(runtime.visualSealed);
+        }
+
+        // 2. Buffered removal queued during an in-flight RaiseFromHand must also be cleared by AbortUnseal.
+        {
+            auto [runtime, protocol] = Rig{ TargetState::Sealed };
+            runtime.allowRedirect = true;
+            runtime.nodeTransitionState = NodeTransitionState::Pending;
+            protocol.Submit(RequestFor(TargetState::Unsealed, RequestKind::Manual));
+            protocol.Tick(Ctx(1.0));
+            const auto handle = protocol.GetStatus().sceneHandle;
+            protocol.OnCue(handle, "suitprotocol.helmet.hide_head");
+            protocol.OnCue(handle, "suitprotocol.transition.commit");
+
+            protocol.Submit(RequestFor(TargetState::Sealed, RequestKind::Manual));
+            CHECK(protocol.GetStatus().redirecting && protocol.GetStatus().phase == Phase::Sealing);
+            protocol.Submit(RequestFor(TargetState::Unsealed, RequestKind::Manual));
+            CHECK(protocol.GetStatus().desired == TargetState::Unsealed);
+
+            protocol.AbortUnseal();
+            CHECK(protocol.GetStatus().desired == TargetState::Sealed);
+
+            protocol.OnNodeTransition(handle);
+            CHECK(runtime.redirects.size() == 1); // No LowerToStow flushed after RaiseFromHand commits!
+            protocol.OnCue(handle, "suitprotocol.transition.commit");
+            protocol.OnSceneEnd(handle, true);
+            CHECK(!protocol.GetStatus().active && !protocol.GetStatus().pending);
+            CHECK(protocol.GetStatus().stable == TargetState::Sealed);
+            CHECK(runtime.visualSealed);
+        }
+    }
+
+    TEST(TestInterruptPreservesLatestManualReversal)
+    {
+        // 1. Pre-commit manual seal with buffered manual reversal to Unsealed interrupted by combat:
+        //    abort restores Unsealed and must NOT re-queue the superseded Seal request.
+        {
+            auto [runtime, protocol] = Rig{ TargetState::Unsealed };
+            runtime.allowRedirect = true;
+            protocol.Submit(RequestFor(TargetState::Sealed, RequestKind::Manual));
+            protocol.Tick(Ctx(1.0));
+            const auto handle = protocol.GetStatus().sceneHandle;
+            protocol.OnCue(handle, "suitprotocol.stow.suspend");
+            protocol.OnCue(handle, "suitprotocol.hair.fade_out");
+            CHECK(!protocol.GetStatus().committed && protocol.GetStatus().commitLocked);
+
+            protocol.Submit(RequestFor(TargetState::Unsealed, RequestKind::Manual));
+            CHECK(protocol.GetStatus().desired == TargetState::Unsealed);
+
+            protocol.Interrupt(InterruptReason::Combat);
+            CHECK(!protocol.GetStatus().active);
+            CHECK(!protocol.GetStatus().pending);
+            CHECK(protocol.GetStatus().stable == TargetState::Unsealed);
+            CHECK(protocol.GetStatus().desired == TargetState::Unsealed);
+            CHECK(!runtime.visualSealed && runtime.stowedHelmetVisible);
+
+            // Leaving combat must keep the helmet Unsealed (not seal it).
+            protocol.Tick(Ctx(2.0));
+            CHECK(!protocol.GetStatus().active && protocol.GetStatus().stable == TargetState::Unsealed);
+        }
+
+        // 2. Post-commit commit-locked seal with buffered manual reversal to Unsealed interrupted by combat:
+        //    abort finishes Sealed and MUST queue the manual Unsealed reversal to execute after combat.
+        {
+            auto [runtime, protocol] = Rig{ TargetState::Unsealed };
+            runtime.allowRedirect = true;
+            protocol.Submit(RequestFor(TargetState::Sealed, RequestKind::Manual));
+            protocol.Tick(Ctx(1.0));
+            const auto handle = protocol.GetStatus().sceneHandle;
+            protocol.OnCue(handle, "suitprotocol.stow.suspend");
+            protocol.OnCue(handle, "suitprotocol.hair.fade_out");
+            protocol.OnCue(handle, "suitprotocol.helmet.show_head");
+            protocol.OnCue(handle, "suitprotocol.transition.commit");
+            CHECK(protocol.GetStatus().committed && protocol.GetStatus().commitLocked);
+
+            protocol.Submit(RequestFor(TargetState::Unsealed, RequestKind::Manual));
+            CHECK(protocol.GetStatus().desired == TargetState::Unsealed);
+
+            protocol.Interrupt(InterruptReason::Combat);
+            CHECK(!protocol.GetStatus().active);
+            CHECK(protocol.GetStatus().stable == TargetState::Sealed);
+            CHECK(protocol.GetStatus().desired == TargetState::Unsealed);
+            CHECK(protocol.GetStatus().pending && protocol.GetStatus().pending->target == TargetState::Unsealed);
+            CHECK(protocol.GetStatus().pending->kind == RequestKind::Manual);
+
+            // Leaving combat starts the requested Unseal animation.
+            protocol.Tick(Ctx(2.0));
+            CHECK(protocol.GetStatus().active && protocol.GetStatus().phase == Phase::Unsealing);
+        }
+
+        // 3. In-flight LowerToStow with buffered manual reversal back to Sealed interrupted by combat:
+        //    abort finishes Unsealed and queues Sealed for recovery once combat clears.
+        {
+            auto [runtime, protocol] = Rig{ TargetState::Unsealed };
+            runtime.allowRedirect = true;
+            runtime.nodeTransitionState = NodeTransitionState::Pending;
+            protocol.Submit(RequestFor(TargetState::Sealed, RequestKind::Manual));
+            protocol.Tick(Ctx(1.0));
+            const auto handle = protocol.GetStatus().sceneHandle;
+            protocol.OnCue(handle, "suitprotocol.stow.suspend");
+
+            protocol.Submit(RequestFor(TargetState::Unsealed, RequestKind::Manual));
+            protocol.Submit(RequestFor(TargetState::Sealed, RequestKind::Manual));
+            CHECK(protocol.GetStatus().redirecting && protocol.GetStatus().desired == TargetState::Sealed);
+
+            protocol.Interrupt(InterruptReason::Combat);
+            CHECK(!protocol.GetStatus().active);
+            CHECK(protocol.GetStatus().stable == TargetState::Unsealed);
+            CHECK(protocol.GetStatus().desired == TargetState::Sealed);
+            CHECK(protocol.GetStatus().pending && protocol.GetStatus().pending->target == TargetState::Sealed);
+        }
+
+        // 4. Automatic seal with manual buffered reversal to Unsealed interrupted by combat preserves the manual reversal.
+        {
+            auto [runtime, protocol] = Rig{ TargetState::Unsealed };
+            runtime.allowRedirect = true;
+            protocol.Submit(RequestFor(TargetState::Sealed, RequestKind::Automatic));
+            protocol.Tick(Ctx(1.0));
+            const auto handle = protocol.GetStatus().sceneHandle;
+            protocol.OnCue(handle, "suitprotocol.stow.suspend");
+            protocol.OnCue(handle, "suitprotocol.hair.fade_out");
+            protocol.OnCue(handle, "suitprotocol.transition.commit");
+            protocol.Submit(RequestFor(TargetState::Unsealed, RequestKind::Manual));
+
+            protocol.Interrupt(InterruptReason::Combat);
+            CHECK(protocol.GetStatus().stable == TargetState::Sealed);
+            CHECK(protocol.GetStatus().pending && protocol.GetStatus().pending->target == TargetState::Unsealed);
+            CHECK(protocol.GetStatus().pending->kind == RequestKind::Manual);
+        }
+    }
+
+    TEST(TestFollowerProximitySortStrictWeakOrderingAndManualRankNeed)
+    {
+        // Previously, an epsilon comparator (|sa - sb| > 1e-4) violated transitivity on chains of
+        // closely spaced followers (1.00000, 1.00008, 1.00016 with descending actorIDs).
+        std::vector<FollowerProximity> base{
+            { .actorID = 3, .distanceM = 1.00000F, .inLineOfSight = false },
+            { .actorID = 2, .distanceM = 1.00008F, .inLineOfSight = false },
+            { .actorID = 1, .distanceM = 1.00016F, .inLineOfSight = false },
+            { .actorID = 5, .distanceM = 2.3F,     .inLineOfSight = true },  // effective 1.7m, LOS wins tie
+            { .actorID = 4, .distanceM = 1.7F,     .inLineOfSight = false }, // effective 1.7m
+            { .actorID = 6, .distanceM = std::numeric_limits<float>::quiet_NaN(), .inLineOfSight = false }
+        };
+        std::vector<std::uint32_t> expectedOrder{ 3, 2, 1, 5, 4, 6 };
+
+        // Every permutation must sort to the exact same deterministic order.
+        std::vector<std::size_t> perm{ 0, 1, 2, 3, 4, 5 };
+        do {
+            std::vector<FollowerProximity> sample;
+            sample.reserve(base.size());
+            for (const auto idx : perm) sample.push_back(base[idx]);
+            SortFollowersByProximity(sample);
+            for (std::size_t i = 0; i < sample.size(); ++i) {
+                CHECK(sample[i].actorID == expectedOrder[i]);
+            }
+        } while (std::next_permutation(perm.begin(), perm.end()));
+
+        // ManualCompanionFollow::NeedsRank is true only while waiting to assign a stagger deadline.
+        ManualCompanionFollow follow;
+        CHECK(!follow.NeedsRank());
+        follow.Queue(Request{ .target = TargetState::Unsealed, .kind = RequestKind::Manual, .instant = true });
+        CHECK(!follow.NeedsRank());
+        follow.Queue(Request{ .target = TargetState::Unsealed, .kind = RequestKind::Manual, .instant = false });
+        CHECK(follow.NeedsRank());
+
+        Status player{};
+        player.desired = TargetState::Unsealed;
+        Status companion{};
+        companion.stable = companion.desired = TargetState::Sealed;
+        // First TakeReady schedules m_startAfter; subsequent frames no longer need proximity rank.
+        CHECK(!follow.TakeReady(10.0, player, companion, 1, 0x5986).has_value());
+        CHECK(!follow.NeedsRank());
+    }
+
+    TEST(TestDoorClocksAcrossBlockingAndNonblockingPause)
+    {
+        const auto editor = ClassifyFrameUI({ .blockingMenu = true, .hasUIPauseCount = true, .uiPauseRequestCount = 1 });
+        CHECK(editor.simulationPaused && editor.blockingMenu && !editor.pauseFrozen);
+        const auto console = ClassifyFrameUI({ .blockingMenu = true });
+        CHECK(!console.simulationPaused && console.blockingMenu);
+        const auto photo = ClassifyFrameUI({ .photoCamera = true });
+        CHECK(photo.simulationPaused && photo.pauseFrozen);
+
+        LoadDoorSeal seal;
+        AirlockCycle airlock;
+        MenuPauseClock clock;
+        CHECK(seal.TryArm(1, 2, {}, 2, false, 30.0));
+        const auto frame = [&](double now, FrameUIState ui) {
+            const double delta = clock.Update(now, ui.simulationPaused);
+            seal.ShiftClock(delta);
+            airlock.ShiftClock(delta);
+        };
+        frame(30.1, editor);
+        frame(31.1, editor);
+        CHECK(seal.Confirming() && !seal.Active(31.1));
+        CHECK(airlock.TryStart(1, 3, { 2, 3, {}, 1, 3, true }, true, true, 31.1));
+        frame(60.1, photo);
+        frame(94.1, console);
+        CHECK(airlock.Active(94.1) && !airlock.PollDue(94.1));
+        CHECK(airlock.PollDue(94.4));
+        seal.Observe(1, true, true, 2, false, 94.1);
+        CHECK(seal.Confirming());
+        seal.Observe(1, true, true, 1, false, 94.53);
+        CHECK(!seal.PendingOrActive());
+        CHECK(clock.Update(97.0, false) == 0.0);
+    }
+
+    TEST(TestLoadDoorTimingEdgeCases)
+    {
+        // 1. Expired closed-door confirmation window must reset even if openState=2 arrives at/after
+        //    kConfirmWindowSeconds, and a fresh TryArm after expiry must re-arm with fresh state.
+        {
+            LoadDoorSeal seal;
+            CHECK(seal.TryArm(0x10, 0x200, { 0x1 }, 3, false, 5.0));
+            seal.Observe(0x10, true, true, 2, false, 5.0 + LoadDoorSeal::kConfirmWindowSeconds);
+            CHECK(!seal.PendingOrActive());
+
+            CHECK(seal.TryArm(0x10, 0x200, { 0x1 }, 3, false, 10.0));
+            // Without an intervening Observe, a fresh activation past kConfirmWindowSeconds re-arms cleanly.
+            CHECK(seal.TryArm(0x10, 0x200, { 0x2 }, 2, false, 10.0 + LoadDoorSeal::kConfirmWindowSeconds + 0.1));
+            CHECK(seal.Confirming());
+            CHECK(seal.Companions().size() == 1 && seal.Companions()[0] == 0x2);
+        }
+
+        // 2. Door closing/closed (openState 3 or 4) during Sealing releases immediately instead of
+        //    holding sealing for kPostOpenGraceSeconds.
+        for (const std::int32_t cancelledState : { 3, 4 }) {
+            LoadDoorSeal seal;
+            CHECK(seal.TryArm(0x10, 0x201, {}, 2, false, 20.0));
+            seal.Observe(0x10, true, true, 2, false, 20.0 + LoadDoorSeal::kMinOpenDelaySeconds);
+            CHECK(seal.Active(20.0 + LoadDoorSeal::kMinOpenDelaySeconds));
+            seal.Observe(0x10, true, true, cancelledState, false, 21.0);
+            CHECK(!seal.PendingOrActive() && !seal.Active(21.0));
+        }
+
+        // 3. Pausing menu time shifted via ShiftClock prevents a fast load door (0.53 s) from
+        //    falsely crossing kMinOpenDelaySeconds (0.75 s) on unpause.
+        {
+            LoadDoorSeal seal;
+            CHECK(seal.TryArm(0x10, 0x202, {}, 2, false, 30.0));
+            seal.Observe(0x10, true, true, 2, false, 30.10);
+            CHECK(seal.Confirming() && !seal.Active(30.10));
+
+            // Simulate a 2.0 s pause menu while the door animation is frozen.
+            seal.ShiftClock(2.0);
+            seal.Observe(0x10, true, true, 2, false, 32.10); // Unpaused elapsed = 0.10 s
+            CHECK(seal.Confirming() && !seal.Active(32.10));
+            seal.Observe(0x10, true, true, 1, false, 32.53); // Fast door finishes at 0.53 s unpaused
+            CHECK(!seal.PendingOrActive() && !seal.Active(32.53));
         }
     }
 }

@@ -162,6 +162,13 @@ function Wait-Cell([uint32]$Cell, [int]$Timeout = 40, [switch]$AllowMenus) {
     } $Timeout
 }
 
+function Show-FixtureSuits([switch]$IncludeAndreja) {
+    # The disposable seed lets vanilla hide the entire suit indoors. These
+    # scenarios require a visible suit so the helmet stays under test.
+    Command '00005986.setav A73F8 1'
+    if ($IncludeAndreja) { Command '000059A9.setav A73F8 1' }
+}
+
 function Assert-FixtureUnchanged($Fixture) {
     foreach ($file in $Fixture.files) {
         $source = Join-Path (Split-Path $Fixture.sourceSave -Parent) $file.name

@@ -40,6 +40,29 @@ Open **Mod Settings > Suit Protocol** from the pause menu.
 | **Toggle helmet** | Hotkey, unbound by default |
 | **Carry helmet** | Hotkey, unbound by default |
 
+### Helmet fit
+
+On Steam 1.16.244, equip a spacesuit and set **Stowed helmet** to **Belt clip** or **Tucked**. Under **Hip position**, select **Open** beside **Helmet Fit Editor**. You can also open the editor from Home in OSF Settings. Settings closes and Suit Protocol opens its own paused menu. If you have no separate helmet equipped, the picker opens automatically.
+
+- Select the helmet thumbnail to browse your inventory. Choose a helmet to preview it on the suit without changing your equipment. Scroll or press X/Y to turn pages.
+- Drag the ring to change **Horizontal position** and **Height**. Drag elsewhere to rotate and scroll to zoom.
+- On a controller, move the ring with the right stick. Use LB/RB to rotate, X to zoom out and Y to zoom in.
+- Use Up/Down on the keyboard or D-pad to select a row. Left/Right changes the value by 1 mm, up to 500 mm in either direction. Increase **Suit clearance** to move the helmet away from the suit.
+
+**Save as suit default** applies to every helmet on that suit unless you saved a separate fit with **Save for this suit and helmet**. Remove a saved fit to see the next applicable fit. Save or discard changes before switching helmets. Back closes the picker. Back from the editor discards unsaved changes and returns to gameplay.
+
+Suit Protocol includes base fits for selected vanilla suits and helmet combinations. They use the original meshes. Body shape, movement and mesh replacers can change the fit.
+
+Fits apply to matching gear on you and your companions across saves. The editor writes only your changes to `Documents/My Games/Starfield/SFSE/SuitProtocol/HipFits_Custom.json`. If that file is missing, it reads your old `HipFits.json` in the same folder and carries those fits forward on the next save.
+
+Your helmet fit takes priority over your suit default. Both override the included fits. If there's no matching fit, placement is automatic.
+
+Under **Advanced**, **Show unowned helmets** lists other helmets after yours. Choose **Rebuild helmet thumbnails** in the editor to refresh the images after a texture change. Save or discard any edits first. Cancel keeps completed thumbnails. Both Cancel and Done return to gameplay.
+
+Thumbnails are generated locally as you browse. After half a second, Windows Graphics Capture reads the Starfield window and saves missing helmet tiles as 160×160 DDS files in `textures/SuitProtocol/HipThumbnails`. MO2 picks up new files on the next game launch. Helmets with instance data use live models so the picker shows their current skin. The picker also uses live models when capture is unavailable.
+
+### Helmet controls
+
 - **Automatic** animates whenever Starfield would show or hide your helmet.
   **Toggle helmet** works as an override.
 - **Manual** leaves the helmet to you: press **Toggle helmet** in breathable air to take it off or put it back on. Press again mid-animation to reverse it.
@@ -52,14 +75,36 @@ Open **Mod Settings > Suit Protocol** from the pause menu.
 - Followers copy your **Toggle helmet**. **Carry helmet** is player-only.
 - A helmet you are holding stays in your hand through dialogue and Photo Mode.
 - Suits with a built-in helmet (Starborn, Apollo, Heavy Miner Powered Rig, and similar) or helmets without ground models are ignored.
-- Suit Protocol never edits your spacesuit or helmet Actor Values. If Starfield or an auto-hide/companion spacesuit mod hides your spacesuit or a follower's spacesuit, Suit Protocol leaves them in their normal outfits and only animates followers while their spacesuit is already shown.
+- During normal play Suit Protocol leaves spacesuit and helmet Actor Values alone. Followers animate while Starfield or your auto-hide mod shows their spacesuit.
 - Crew assigned only to a ship or outpost keep their normal outfits.
+
+## Compatibility
+
+- **AstroNAV VisorHUD 1.3** is detected automatically. Its HUD and scanner follow helmet changes from the hotkey, vanilla Favorites and Grid. AstroNAV's own visibility settings still apply. Suit Protocol leaves suit protection and menu files unchanged.
+- **Favorites Menu Grid 1.1.1** is detected automatically. Selecting your equipped standalone helmet toggles it without removing it from your equipment. Other items keep Grid's normal second-click behavior.
+- **Starfield2VR 1.3.0** hides the normal first-person arms with **Body and motion controls** on. The experimental [VR source patch](tools/compatibility/Starfield2VR-1.3.0.patch) lets Suit Protocol animate the visible body. Apply it with `git apply` in the [v1.3.0 checkout](https://github.com/Kingmemarley/Starfield2VR/tree/v1.3.0) and build the Steam 1.16.244 preset. Only the arms used by each helmet clip pause controller tracking.
 
 ## Custom helmet fits
 
+For hip placement, copy just the entries you want to share from `HipFits_Custom.json`. Use `Data/SFSE/Plugins/SuitProtocol/HipFits/<mod-name>.json` so your pack can coexist with the included `HipFits.json` and other packs. The game loads the base first, then packs in filename order. Later files replace only matching entries. Restart the game to load updates.
+
+Keys use the lowercase plugin name and six-digit uppercase local FormID. The empty helmet key sets the suit default. Each array gives horizontal position (along the waist), height and suit clearance in whole millimetres from −500 to +500.
+
+```json
+{
+  "version": 1,
+  "suits": {
+    "starfield.esm|1E2B18": {
+      "": [7, -2, 3],
+      "starfield.esm|052792": [-3, 9, 12]
+    }
+  }
+}
+```
+
 Helmet mod authors can ship their own hand grip and carry fit as a JSON file in `Data/SFSE/Plugins/SuitProtocol/HelmetGrips/`. See [fitting a helmet](docs/HELMET_GRIPS.md).
 
-To change the hip placement yourself, copy `profiles.example.json` to `profiles.json` in `Data/SFSE/Plugins/SuitProtocol/` and restart the game.
+To author a base placement manually, copy `profiles.example.json` to `profiles.json` in `Data/SFSE/Plugins/SuitProtocol/` and restart the game.
 
 ## Script API
 
@@ -67,6 +112,8 @@ Other mods can read helmet state through `SuitProtocolNative`: `GetHelmetState`,
 `IsHelmetOn`, for the player or a follower. The values are listed in `Scripts/Source/SuitProtocolNative.psc`.
 
 ## Troubleshooting
+
+If a companion always wears a spacesuit and hides their helmet even in vacuum after an upgrade, stand within 3 m of them, away from other active human companions. Open **Advanced → Recover companion visibility** and confirm. Recovery uses that companion's saved settings when available. Without a record, it clears the forced suit and hidden helmet only when both overrides are on. Another mod may have set them intentionally.
 
 Logs are in `Documents/My Games/Starfield/SFSE/Logs`. These console commands
 help with a bug report (close the console afterwards so they can run):
@@ -84,7 +131,9 @@ The last two are the same as the **Toggle helmet** and **Carry helmet** hotkeys.
 
 ## Building from source
 
-Needs XMake and MSVC (C++23). Compile the Papyrus scripts into `dist/Scripts` first; see
+Needs XMake, MSVC (C++23), Python 3.9+ and a Scaleform toolchain. To install the tools locally, run `pwsh "../OSF Settings/tools/setup.ps1"` from this directory. The menu build looks in `../OSF Settings/external` by default. For a standalone checkout, set `SUIT_SCALEFORM_TOOLS` to a directory containing `flex/` (Apache Flex 4.16.1 with playerglobal 10.3) and `temurin8/` (JDK 8).
+
+Compile the Papyrus scripts into `dist/Scripts` first; see
 the [Papyrus build instructions](docs/DEVELOPMENT.md#papyrus-compilation).
 
 ```powershell

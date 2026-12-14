@@ -167,12 +167,13 @@ namespace SuitProtocol
         return true;
     }
 
-    void RuntimeService::Enqueue(Command command)
+    bool RuntimeService::Enqueue(Command command)
     {
         SP_PROFILE_LOCK(std::scoped_lock<std::mutex>, lock, "Lock.CommandQueue", m_commandLock);
-        if (m_initFailed || (!m_worldCommandsOpen && !CanWaitForWorld(command))) return;
+        if (m_initFailed || (!m_worldCommandsOpen && !CanWaitForWorld(command))) return false;
         m_commands.push_back({ std::move(command), m_commandEpoch.load(std::memory_order_acquire) });
         m_hasCommands.store(true, std::memory_order_release);
+        return true;
     }
 
     void RuntimeService::QueueApplySettings(LiveSettings settings)
@@ -200,10 +201,10 @@ namespace SuitProtocol
         Enqueue(CompanionCommand{ action, actor, sealed });
     }
 
-    void RuntimeService::QueueFavoriteToggle()
+    bool RuntimeService::QueueFavoriteToggle(std::uint32_t formID)
     {
         ResetPendingFavoriteEquip();
-        Enqueue(Action::FavoriteToggle);
+        return Enqueue(FavoriteToggleCommand{ formID });
     }
 
     std::uint64_t RuntimeService::BeginFavoriteEquip(std::uint32_t formID)
@@ -310,6 +311,12 @@ namespace SuitProtocol
             ResetWorld();
         }
 
+        // Blocking menus still interrupt scenes, but their paused time cannot advance a door.
+        const double pausedSeconds = m_doorPause.Update(nowSeconds, !loading && ui.simulationPaused);
+        if (!loading && pausedSeconds > 0.0) {
+            m_loadDoor.ShiftClock(pausedSeconds);
+            m_airlock.ShiftClock(pausedSeconds);
+        }
         const bool pauseSkipped = !loading && !m_needsReconcile && ui.pauseFrozen;
         if (pauseSkipped) {
             // Non-blocking pausing menus and Photo Mode freeze gameplay simulation.
@@ -401,12 +408,14 @@ namespace SuitProtocol
                     }
                 }
                 if (areaChanged || step.cellChanged) m_nextCompanionBindAt = 0.0;
-                m_airlock.Observe(m_place.Current().cell, m_settings.mode == BehaviorMode::Automatic, nowSeconds);
-                if (m_airlock.PollDue(nowSeconds)) PollAirlock(nowSeconds);
-                PollLoadDoor(step.place.valid ? m_place.Current().cell : 0U, ui.fading, nowSeconds);
-                if (m_runtime->VanillaSealed()) {
+                if (!ui.simulationPaused) {
+                    m_airlock.Observe(m_place.Current().cell, m_settings.mode == BehaviorMode::Automatic, nowSeconds);
+                    if (m_airlock.PollDue(nowSeconds)) PollAirlock(nowSeconds);
+                    PollLoadDoor(step.place.valid ? m_place.Current().cell : 0U, ui.fading, nowSeconds);
+                }
+                if (m_runtime->HasPresentationSample()) {
                     SP_PROFILE_CALL("Tick.ExposureAudio",
-                        m_runtime->ObserveExposure(nowSeconds, m_runtime->CanHideHelmet(),
+                        m_runtime->ObserveExposure(nowSeconds, m_runtime->AtmosphereSafe(),
                             m_airlock.Active(nowSeconds) || m_loadDoor.Active(nowSeconds)));
                 }
             }
@@ -515,6 +524,7 @@ namespace SuitProtocol
                 frame.TickProtocol(blocker);
             }
             status = m_protocol->GetStatus();
+            m_runtime->SyncVRArms(loading ? 0 : status.OwnedSceneHandle());
             {
                 FrameProfiler::Scope scope{ PerfZone::HairMaintenance };
                 if (!status.photoModeHeld) {
@@ -623,6 +633,7 @@ namespace SuitProtocol
         m_frameManualCommand.reset();
         m_airlock.Reset();
         m_loadDoor.Reset();
+        m_doorPause = {};
         m_autoPolicy.Reset();
         m_place.Reset();
         m_lastPlayerSuitShown = true;
@@ -787,11 +798,18 @@ namespace SuitProtocol
         else ExecuteReconciliation(value.origin);
     }
 
-    void RuntimeService::Handle(Action& action, const CommandContext& context)
+    void RuntimeService::Handle(FavoriteToggleCommand& value, const CommandContext& context)
+    {
+        Handle(Action::FavoriteToggle, context, value.formID);
+    }
+
+    void RuntimeService::Handle(Action action, const CommandContext& context, std::uint32_t favoriteForm)
     {
         if (context.loading && action != Action::PerfDiagnostics) return;
         if (action == Action::Toggle || action == Action::FavoriteToggle || action == Action::HelmetHold) {
             m_runtime->InvalidateEquipmentObservation();
+            // A swap between the click and this frame must not toggle a different helmet.
+            if (action == Action::FavoriteToggle && m_runtime->EquippedHelmetForm() != favoriteForm) return;
             if (m_runtime->HelmetPresentationExcluded()) {
                 if (action == Action::FavoriteToggle) {
                     REX::DEBUG("[Command] FavoriteToggle silently ignored: excluded (helmet={:08X})", m_runtime->EquippedHelmetForm());
@@ -829,6 +847,17 @@ namespace SuitProtocol
         case Action::HelmetHold:
             REX::INFO("[Command] ToggleHelmetHold");
             if (!m_protocol->GetStatus().helmetHoldSceneHandle) {
+                if (!m_runtime->HasEquippedHelmet()) {
+                    REX::INFO("[Command] helmet hold rejected: no equipped helmet");
+                    m_runtime->Notify("EQUIP A HELMET FIRST");
+                    break;
+                }
+                if (!m_runtime->EquippedHelmetCarriable()) {
+                    REX::INFO("[Command] helmet hold rejected: helmet {:08X} is not carriable",
+                        m_runtime->EquippedHelmetForm());
+                    m_runtime->Notify("HELMET HOLD UNAVAILABLE");
+                    break;
+                }
                 if (const auto blocker = m_runtime->TransitionBlocker(0)) {
                     REX::INFO("[Command] helmet hold rejected: {}", EnumName(*blocker, kInterruptReasonNames));
                     m_runtime->Notify("HANDS BUSY");
@@ -880,7 +909,7 @@ namespace SuitProtocol
         const bool wasActive = m_airlock.Active(nowSeconds);
         const bool hadProgress = m_airlock.Progress();
         m_airlock.Update(sample.value_or(AirlockSnapshot{}), m_runtime->InSafeAirlockInterior(),
-            m_runtime->CanHideHelmet(), nowSeconds);
+            m_runtime->AtmosphereSafe(), nowSeconds);
         if (wasActive != m_airlock.Active(nowSeconds) || hadProgress != m_airlock.Progress()) {
             REX::DEBUG("[Airlock] active={} progress={} chamber={:08X} outer={:08X}",
                 m_airlock.Active(nowSeconds), m_airlock.Progress(), m_airlock.Volume(), m_airlock.OutsideDoor());
@@ -914,7 +943,7 @@ namespace SuitProtocol
     void RuntimeService::HandleActivation(const ActivationCommand& command, bool fading, double nowSeconds)
     {
         SP_PROFILE_SCOPE("Airlock.Activation");
-        if (m_settings.mode != BehaviorMode::Automatic || m_airlock.Active(nowSeconds) || !m_runtime->CanHideHelmet()) return;
+        if (m_settings.mode != BehaviorMode::Automatic || m_airlock.Active(nowSeconds) || !m_runtime->AtmosphereSafe()) return;
         auto* reference = RE::TESForm::LookupByID<RE::TESObjectREFR>(command.formID);
         auto* player = RE::PlayerCharacter::GetSingleton();
         const auto base = reference ? reference->GetBaseObject() : nullptr;
@@ -970,6 +999,58 @@ namespace SuitProtocol
         if (busy != BusyReason::None) REX::INFO("[Automatic] waiting for a clean moment: {}", EnumName(busy, kBusyNames));
         else if (wantsChange) REX::DEBUG("[Automatic] clean moment after {}", EnumName(m_loggedBusy, kBusyNames));
         m_loggedBusy = busy;
+    }
+
+    std::pair<bool, std::string> RuntimeService::RecoverCompanionVisibility()
+    {
+        std::scoped_lock lock{ m_protocolLock };
+        if (!HasPlayerWorld() || !m_worldOpen.load(std::memory_order_acquire) ||
+            m_worldResetPending.load(std::memory_order_acquire) || SampleFrameUI().loading) {
+            return { false, "Load a save and stand beside the affected companion." };
+        }
+
+        auto* player = RE::PlayerCharacter::GetSingleton();
+        FollowerMembers confirmed;
+        const auto roster = FollowerRoster::Read(confirmed);
+        // If a distant handle is unloaded, the roster still reports locally confirmed actors.
+        const auto& members = roster ? *roster : confirmed;
+        RE::Actor* target{};
+        for (const auto& [id, state] : members) {
+            if (state != FollowerState::Following && state != FollowerState::Waiting) continue;
+            auto* actor = RE::TESForm::LookupByID<RE::Actor>(id);
+            if (!actor || actor == player || actor->parentCell != player->parentCell || actor->IsDead() ||
+                !(actor->data.location.GetSquaredDistance(player->data.location) <= 9.0F)) continue;
+            const auto* npc = actor->GetNPC();
+            const auto* race = npc ? npc->GetRace() : nullptr;
+            const auto* name = race ? race->GetFormEditorID() : nullptr;
+            if (!name || std::string_view{ name } != "HumanRace") continue;
+            if (target) return { false, "Several human companions are within 3 m. Stand beside just the one to recover." };
+            target = actor;
+        }
+        if (!target) return { false, "Stand within 3 m of an active human companion and try again." };
+
+        const char* fullName = target->GetNPC()->GetFullName();
+        const std::string_view name = fullName && *fullName ? fullName : "Companion";
+        PresentationState::Companions pending;
+        std::uint64_t epoch{};
+        if (PresentationPersistence::TakeLegacyCompanions(pending, epoch)) {
+            if (const auto it = pending.find(target->formID); it != pending.end()) {
+                if (!StarfieldRuntime::MigrateLegacyActorValues(*target, it->second.bits, true))
+                    return { false, std::format("Could not read the saved visibility settings for {}. Try again.", name) };
+                (void)PresentationPersistence::ClearLegacyCompanion(target->formID, epoch);
+                return { true, std::format("Processed the saved visibility settings for {}.", name) };
+            }
+        }
+        switch (StarfieldRuntime::RecoverUnrecordedCompanionVisibility(*target)) {
+        case StarfieldRuntime::RecoveryResult::Recovered:
+            return { true, std::format("Cleared the forced spacesuit and hidden helmet for {}.", name) };
+        case StarfieldRuntime::RecoveryResult::NoMatch:
+            return { true, std::format("{} does not have both visibility overrides. No changes made.", name) };
+        case StarfieldRuntime::RecoveryResult::StillOverridden:
+            return { false, std::format("Tried to clear both overrides for {}. Could not verify that both are off.", name) };
+        default:
+            return { false, std::format("Could not read visibility settings for {}. Try again.", name) };
+        }
     }
 
     void RuntimeService::MigrateLegacyCompanions()
@@ -1189,7 +1270,12 @@ namespace SuitProtocol
         if (m_companions.empty()) return;
 
         m_manualRanksScratch.clear();
-        if (!loading && m_companions.size() > 1 && m_settings.mode == BehaviorMode::Manual) {
+        const bool needManualRanks = !loading && m_companions.size() > 1 && m_settings.mode == BehaviorMode::Manual &&
+            ((m_frameManualCommand && !m_frameManualCommand->instant) ||
+                std::ranges::any_of(m_companions, [](const auto& entry) {
+                    return entry.second && entry.second->NeedsManualFollowRank();
+                }));
+        if (needManualRanks) {
             SampleCompanionProximity(m_proximityScratch);
             SortFollowersByProximity(m_proximityScratch);
             if (m_manualRanksScratch.capacity() < m_proximityScratch.size()) {
@@ -1206,7 +1292,7 @@ namespace SuitProtocol
             return 0;
         };
         const bool playerExposedExterior = !loading && m_place.Current().valid && m_place.Current().exterior &&
-            m_runtime->VanillaSealed() && !m_runtime->CanHideHelmet() && !m_runtime->HasAirlockInteriorKeyword();
+            m_runtime->HasPresentationSample() && !m_runtime->AtmosphereSafe() && !m_runtime->HasAirlockInteriorKeyword();
         for (auto it = m_companions.begin(); it != m_companions.end();) {
             const auto& [id, session] = *it;
             const auto state = m_followers.StateFor(id, nowSeconds);
@@ -1364,7 +1450,7 @@ namespace SuitProtocol
                         self.PublishPlayerTelemetry();
                     }
                 } else if (event->eventType == OSF::API::SceneEventType::kSceneEnd) {
-                    self.m_protocol->OnSceneEnd(event->sceneHandle, event->result == 0);
+                    self.m_protocol->OnSceneEnd(event->sceneHandle, SceneEndCompleted(*event));
                     SP_PROFILE_HOST_SCENE_END("player");
                     if (Telemetry::PoseTelemetry::Get().IsRecording()) {
                         Telemetry::PoseTelemetry::Get().NoteEvent("scene_end");

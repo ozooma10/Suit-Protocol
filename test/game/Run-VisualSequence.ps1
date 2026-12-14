@@ -17,7 +17,7 @@ try {
  $result.before=Dump
  $opposite=if($Sealed){'UNSEALED'}else{'SEALED'}
  $phase=if($Sealed){0}else{2}
- if($result.before -notmatch ('state phase='+$opposite+' stable='+$opposite+'.*active=false') -or
+ if($result.before -notmatch ('\[ProtocolDump\] phase='+$opposite+' stable='+$opposite+'.*active=false') -or
     $result.before -notmatch ('\[Companion 00005986\] phase='+$phase+' .*scene=0 hold=0 loaded=true')){throw 'Both actors must start settled in the opposite state.'}
 
  $status=Invoke-Input 'status'
@@ -39,7 +39,7 @@ try {
  $target=if($Sealed){'SEALED'}else{'UNSEALED'}
  $phase=if($Sealed){2}else{0}
  $result.after=Wait-Observed 'expected endpoints after captured motion' {Dump} {param($s)
-  $player=$s -match ('state phase='+$target+' stable='+$target+' desired='+$target+' visual='+$target+'.*active=false')
+  $player=Test-PlayerSettled $s $target
   $companion=if($ReleaseCompanion){$s -match 'no live session; saved binding 00000000'}else{$s -match ('\[Companion 00005986\] phase='+$phase+' .*scene=0 hold=0 loaded=true')}
   $player -and $companion
  } 25

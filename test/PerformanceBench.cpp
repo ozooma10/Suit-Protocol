@@ -352,7 +352,7 @@ namespace
         void StopTransition(std::int32_t handle) override { if (handle == activeScene) activeScene = 0; }
         bool RedirectTransition(std::int32_t handle, const RedirectPlan&) override { return handle != 0 && handle == activeScene; }
         bool SwitchPerspective(std::int32_t handle, bool, const Request&, bool) override { return handle != 0 && handle == activeScene; }
-        bool RedirectPending(std::int32_t) const override { return false; }
+        NodeTransitionState PollNodeTransition(std::int32_t) override { return NodeTransitionState::Pending; }
         float SceneSpeed(std::int32_t handle) const override { return handle == activeScene ? speed : -1.0F; }
         bool SetSceneSpeed(std::int32_t handle, float s) override
         {

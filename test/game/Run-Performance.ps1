@@ -22,6 +22,15 @@ function Dump-Perf([string]$Name) {
     $text | Set-Content -LiteralPath ($script:SuitCheck.Path + '-' + $Name + '.log')
     return $text
 }
+function Save-PerformanceCapture([string]$Name) {
+    try { $null = Save-Capture $Name }
+    catch {
+        if ($_.Exception.Message -notlike '*Game window resized during capture*') { throw }
+        # Retry only the screenshot, outside the measured window.
+        Start-Sleep -Milliseconds 500
+        $null = Save-Capture ($Name + '-retry')
+    }
+}
 function Measure-Window([string]$Name, [scriptblock]$Work) {
     $before = Get-GameState
     $process = Get-OwnedGame
@@ -35,7 +44,11 @@ function Measure-Window([string]$Name, [scriptblock]$Work) {
         $boot = $script:SuitCheck.Path + '-exterior-idle-preceding.log'
         $result.startupSummary = $script:SuitCheck.Path + '-startup.json'
         $gate = & python (Join-Path $repo 'tools/Summarize-Performance.py') $boot --window transition --require-zone initializeRuntime --budgets $recordedBudgets --output $result.startupSummary
-        if ($LASTEXITCODE) { throw ($gate -join [Environment]::NewLine) }
+        if ($LASTEXITCODE) {
+            # Still collect the gameplay windows. Fail the run after both checks.
+            $result.startupFailure = $gate -join [Environment]::NewLine
+            Write-Warning $result.startupFailure
+        }
         # Keep startup assessment I/O outside the first measured idle window.
         $null = Dump-Perf 'exterior-idle-measurement-start'
     }
@@ -77,6 +90,7 @@ try {
         Copy-Item -LiteralPath (Join-Path $script:ProfileRoot $ini) -Destination ($script:SuitCheck.Path + '-' + $ini)
     }
     Command 'cgf "Game.ForceThirdPerson"'
+    Show-FixtureSuits
     $null = Wait-Dump 'breathable=false mode=AUTOMATIC'
     $null = Wait-PlayerSettled SEALED -NoPending
     $roster = Get-Dump Companion
@@ -99,7 +113,7 @@ try {
         $null = Wait-PlayerSettled UNSEALED
         $null = Wait-CompanionSettled 0
     }
-    $null = Save-Capture ($attempt + '-stowed-' + $Label)
+    Save-PerformanceCapture ($attempt + '-stowed-' + $Label)
     Measure-Window 'interior-stowed' { Start-Sleep -Seconds $Seconds }
     for ($cycle = 1; $cycle -le $Cycles; ++$cycle) {
         Measure-Window ('warm-cycle-' + $cycle) { Both $true; Both $false }
@@ -109,7 +123,7 @@ try {
         try { Measure-Window 'first-person-cycle' { Both $true; Both $false } }
         finally { Command 'cgf "Game.ForceThirdPerson"' }
     }
-    $null = Save-Capture ($attempt + '-cycled-' + $Label)
+    Save-PerformanceCapture ($attempt + '-cycled-' + $Label)
     # Load the populated vanilla cell directly without depending on a door reference.
     Measure-Window 'cydonia-arrival' {
         Command 'coc CityCydoniaMainLevel'
@@ -127,4 +141,5 @@ try {
     $gate = & python (Join-Path $repo 'tools/Summarize-Performance.py') $report --budgets $recordedBudgets --output ($script:SuitCheck.Path + '-summary.json')
     $gate | Set-Content -LiteralPath ($script:SuitCheck.Path + '-budget-check.txt')
     if ($LASTEXITCODE -ne 0) { throw ($gate -join [Environment]::NewLine) }
+    if ($result.ContainsKey('startupFailure')) { throw $result.startupFailure }
 } catch { Set-SuitCheckFailure $_; throw } finally { Complete-SuitCheck }

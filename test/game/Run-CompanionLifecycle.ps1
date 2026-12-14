@@ -24,6 +24,7 @@ function BeginRemoval {
     $null = State '\[Companion 00005986\] phase=3 desired=0 scene=[1-9][0-9]* hold=0 loaded=true'
 }
 try {
+    Show-FixtureSuits -IncludeAndreja
     Fixture 'FollowSarah'
     SarahIdle 2
     Command 'coc QASmoke'
@@ -32,7 +33,8 @@ try {
     SarahIdle 0 '002BE3A9'
 
     Command '00005986.moveto 002B3BC7'
-    $unloaded = State '\[Companion 00005986\].*scene=0 hold=0 loaded=false .*reconcile=true releasing=false'
+    # An adopted follower enters the Reconciling phase without requesting a new adoption.
+    $unloaded = State '\[Companion 00005986\] phase=4 .*scene=0 hold=0 loaded=false fitted=false .*releasing=false automatic=true cell=00000000'
     if ($unloaded -match '\[Presentation 00005986\]') { throw 'Helmet diagnostics inspected Sarah after her 3D unloaded.' }
     Command '00005986.moveto player 1.5 2 0'
     SarahIdle 0 '002BE3A9'
@@ -97,8 +99,10 @@ try {
     Command '00005986.moveto player 1.5 2 0'
     SarahIdle 2 '002C7792'
     $exitLog = Since $exitLine
-    if ($exitLog -notmatch 'OSF scene .*stowed_to_head.*actor=00005986' -or
-        $exitLog -match '\[Companion 00005986\] (released|bound)') { throw 'Door exit skipped motion by releasing/rebinding the companion.' }
+    # Automatic arrivals in unsafe air seal immediately. The original session
+    # must make that decision, even when no animation is needed.
+    if ($exitLog -match '\[Companion 00005986\] (released|bound)') { throw 'Door exit replaced the companion session.' }
+    if ($exitLog -notmatch '\[Companion 00005986\] automatic -> SEALED') { throw 'Missing automatic seal on door exit.' }
     Capture 'outdoors-sealed'
     Record 'actual-door-exit-seals-companion'
 

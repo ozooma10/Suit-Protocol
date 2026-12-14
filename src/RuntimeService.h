@@ -4,6 +4,7 @@
 #include "Core/AutoPolicy.h"
 #include "Core/FavoriteHelmetPolicy.h"
 #include "Core/FollowerDiscovery.h"
+#include "Core/FrameUI.h"
 #include "Core/HelmetStateReport.h"
 #include "Core/LiveSettings.h"
 #include "Core/LoadDoorSeal.h"
@@ -42,6 +43,19 @@ namespace SuitProtocol
         }
         StarfieldRuntime* StudioPlayer() const { return m_runtime.get(); }
 
+        // The editor owns its doll, but shares equipment and fit caches with the frame drain.
+        // Never let an open editor carry a draft across a world change.
+        template <class Update>
+        bool WithPreviewPlayer(std::uint64_t& epoch, Update update)
+        {
+            std::scoped_lock lock{ m_protocolLock };
+            const auto current = m_commandEpoch.load(std::memory_order_acquire);
+            if (!m_runtime || !m_worldOpen.load(std::memory_order_acquire) || EngineMutationBlocked() ||
+                m_worldResetPending.load(std::memory_order_acquire) || (epoch && epoch != current)) return false;
+            epoch = current;
+            return update(*m_runtime);
+        }
+
         enum class Action : std::uint8_t
         {
             Toggle,
@@ -59,10 +73,12 @@ namespace SuitProtocol
 
         bool Initialize();
         void Tick();
+        // Called only from an OSF Animation world-scoped frame callback.
+        std::pair<bool, std::string> RecoverCompanionVisibility();
 
         void QueueRequest(Request request) { Enqueue(std::move(request)); }
         void QueueAction(Action action) { Enqueue(action); }
-        void QueueFavoriteToggle();
+        bool QueueFavoriteToggle(std::uint32_t formID);
         FavoriteHelmetSnapshot FavoriteHelmetState() const noexcept
         { return UnpackFavoriteHelmetSnapshot(m_favoriteHelmetState.load(std::memory_order_acquire)); }
         std::uint64_t BeginFavoriteEquip(std::uint32_t formID);
@@ -87,13 +103,14 @@ namespace SuitProtocol
         enum class ReconcileOrigin : std::uint8_t { Forced, Load, FavoriteEquip };
         struct ApplySettingsCommand { LiveSettings settings; };
         struct EquipmentCommand { std::uint32_t actorID; std::uint32_t formID; bool equipped; };
+        struct FavoriteToggleCommand { std::uint32_t formID; };
         struct CompanionCommand { CompanionAction action; std::uint32_t actorID; bool sealed; };
         struct FollowerReport { std::int32_t token; FollowerSnapshot members; };
         struct FollowerWatchReport { std::int32_t token; bool ready; std::vector<std::uint32_t> actors; };
         struct ActivationCommand { std::uint32_t formID; };
         struct ReconcileCommand { ReconcileOrigin origin; };
         using Command = std::variant<Request, ApplySettingsCommand, EquipmentCommand, ActivationCommand,
-            ReconcileCommand, CompanionCommand, FollowerReport, FollowerWatchReport, Action>;
+            ReconcileCommand, CompanionCommand, FollowerReport, FollowerWatchReport, Action, FavoriteToggleCommand>;
         struct CommandEnvelope
         {
             Command command;
@@ -102,7 +119,7 @@ namespace SuitProtocol
 
         RuntimeService();
         bool InitializeOnFrame();
-        void Enqueue(Command command);
+        bool Enqueue(Command command);
 
         void TrackLifecycle(bool loading);
         void ReleaseRetiredWorldRefsLocked(bool discardPlayer);
@@ -114,13 +131,14 @@ namespace SuitProtocol
         bool DrainCommands(bool loading, bool fading, bool animationAvailable, std::uint64_t epoch, double nowSeconds);
         void Handle(const Request& value, const CommandContext& context);
         void Handle(EquipmentCommand& value, const CommandContext& context);
+        void Handle(FavoriteToggleCommand& value, const CommandContext& context);
         void Handle(CompanionCommand& value, const CommandContext& context);
         void Handle(FollowerReport& value, const CommandContext& context);
         void Handle(FollowerWatchReport& value, const CommandContext& context);
         void Handle(ActivationCommand& value, const CommandContext& context);
         void Handle(ApplySettingsCommand& value, const CommandContext& context);
         void Handle(ReconcileCommand& value, const CommandContext& context);
-        void Handle(Action& value, const CommandContext& context);
+        void Handle(Action value, const CommandContext& context, std::uint32_t favoriteForm = 0);
         void HandleEquipmentChange(const EquipmentCommand& command, const CommandContext& context);
         void HandleActivation(const ActivationCommand& command, bool fading, double nowSeconds);
         void PollAirlock(double nowSeconds);
@@ -203,6 +221,7 @@ namespace SuitProtocol
         bool m_needsReconcile{ true };
         bool m_excluded{}; // Helmet presentation exclusion as of the last reconciliation.
         bool m_wasLoading{};
+        MenuPauseClock m_doorPause;
         bool m_protocolDiagnosticsFollowup{};
         bool m_perfResetPending{};
         BusyReason m_loggedBusy{ BusyReason::None };

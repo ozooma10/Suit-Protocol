@@ -38,6 +38,7 @@ namespace SuitProtocol
         std::array<float, 9> rotation;
         std::array<float, 3> translation;
         float scale;
+        bool operator==(const ModelPlacement&) const = default;
     };
 
     // Compose authored placement * model correction; always start from the

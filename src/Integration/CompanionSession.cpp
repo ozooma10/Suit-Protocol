@@ -61,7 +61,13 @@ namespace SuitProtocol
         m_runtime.RefreshHelmetPresentation(nowSeconds, m_needsReconcile || areaChanged || cellChanged ||
             HelmetPolicyCadence::NeedsFreshPolicy(currentStatus) || m_cleanup.Requested() || manualCommand ||
             staleClearFinished, &currentStatus);
-        if (!m_runtime.VanillaSealed()) return;
+        if (!m_runtime.HasPresentationSample()) {
+            if (m_cleanup.Requested()) {
+                m_runtime.BeginPresentationRelease();
+                m_protocol.Interrupt(InterruptReason::Loading);
+            }
+            return;
+        }
 
         auto* actor = frame.Actor();
         const bool carriable = m_runtime.EquippedHelmetCarriable();
@@ -209,6 +215,11 @@ namespace SuitProtocol
     void CompanionSession::TickPaused(double nowSeconds, const FrameUIState& ui, bool animationAvailable)
     {
         if (m_released) return;
+        if (m_cleanup.Requested()) {
+            m_runtime.BeginPresentationRelease();
+            m_protocol.Interrupt(InterruptReason::Loading);
+            return;
+        }
         auto status = m_protocol.GetStatus();
         if (!status.active && !status.pending && !status.helmetHoldSceneHandle &&
             !status.photoModeHeld && !status.dialogueHeld) {
@@ -257,7 +268,7 @@ namespace SuitProtocol
         if (m_cleanup.Requested() || m_needsReconcile || !m_runtime.HandleHelmetSceneEvent(event, m_needsReconcile)) return false;
         if (event.eventType == OSF::API::SceneEventType::kCue) m_protocol.OnCue(event.sceneHandle, event.cue ? event.cue : "");
         else if (event.eventType == OSF::API::SceneEventType::kNodeTransition) m_protocol.OnNodeTransition(event.sceneHandle);
-        else if (event.eventType == OSF::API::SceneEventType::kSceneEnd) m_protocol.OnSceneEnd(event.sceneHandle, event.result == 0);
+        else if (event.eventType == OSF::API::SceneEventType::kSceneEnd) m_protocol.OnSceneEnd(event.sceneHandle, SceneEndCompleted(event));
         return true;
     }
 

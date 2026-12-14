@@ -1,0 +1,49 @@
+diff --git a/src/CreationEngine/body/BodyIK.cpp b/src/CreationEngine/body/BodyIK.cpp
+--- a/src/CreationEngine/body/BodyIK.cpp
++++ b/src/CreationEngine/body/BodyIK.cpp
+@@ -220,4 +220,14 @@ namespace body
+         }
+
++        // The animation owner refreshes this each game tick. A stalled or unloaded
++        // client cannot leave controller posing disabled. Bit 0 right, bit 1 left.
++        std::atomic<std::uint64_t> g_animatedArms{ 0 };
++
++        std::uint32_t AnimatedArms()
++        {
++            const auto state = g_animatedArms.load(std::memory_order_relaxed);
++            return state && (state >> 2) > static_cast<std::uint64_t>(SteadyMs()) ? (state & 3u) : 0u;
++        }
++
+         // (fix202) The game's "third person" mark (read under a guard; false if it cannot be read).
+         bool GameThirdPersonMark(RE::PlayerCharacter* player)
+@@ -4986,5 +4996,6 @@ namespace body
+             // (fix195) The gun and the hands on it placed with this frame's room turn (HandWorld's carry_turn): only with a gun out.
+             const bool gun_turn = HandGrab::GunKnownOut();
+-            if (r.biceps >= 0 && r.forearm >= 0 && r.wrist >= 0 && r.shape.valid) {
++            const auto animated = AnimatedArms();
++            if (!(animated & 1u) && r.biceps >= 0 && r.forearm >= 0 && r.wrist >= 0 && r.shape.valid) {
+                 auto grip = HandWorld(tracking::GripPose(false), nullptr, gun_turn);
+                 auto aim  = HandWorld(tracking::AimPose(false), nullptr, gun_turn);
+@@ -5314,5 +5325,5 @@ namespace body
+
+             auto& l = g_bones.left;
+-            if (l.biceps >= 0 && l.forearm >= 0 && l.wrist >= 0 && l.shape.valid) {
++            if (!(animated & 2u) && l.biceps >= 0 && l.forearm >= 0 && l.wrist >= 0 && l.shape.valid) {
+                 glm::vec3 grip_from{ 0.0f };
+                 auto      grip = HandWorld(tracking::GripPose(true), &grip_from);
+@@ -6562,4 +6573,15 @@ namespace body
+     }
+
++    extern "C" __declspec(dllexport) bool SFVR_PlayerBodyActiveV1() noexcept
++    {
++        return IsActive() && !g_ik_failed.load();
++    }
++
++    extern "C" __declspec(dllexport) void SFVR_SetAnimatedArmsV1(std::uint32_t mask) noexcept
++    {
++        const auto until = static_cast<std::uint64_t>(SteadyMs() + 250);
++        g_animatedArms.store(mask ? (until << 2) | (mask & 3u) : 0, std::memory_order_relaxed);
++    }
++
+     bool LadderHeadWorld(float head[3])
+     {

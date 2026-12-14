@@ -3,6 +3,13 @@
 
 namespace SuitProtocol
 {
+    // OSF Animation kSceneEnd reports termination in event.cause
+    // (completed=0, cancelled=1, interrupted=2); event.result is unused on kSceneEnd.
+    [[nodiscard]] constexpr bool IsSceneEndCompleted(std::int32_t cause) noexcept
+    {
+        return cause == 0;
+    }
+
     // A start may synchronously emit cues before its returned handle is known.
     // Only that actor's current scene can be admitted during this interval.
     class SceneOwnership

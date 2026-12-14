@@ -74,7 +74,8 @@ namespace SuitProtocol
         std::uint32_t vanillaMask{};
         bool suitShown{};
         bool vanillaSealed{};
-        bool canHideHelmet{};
+        bool atmosphereSafe{}; // Pure environment safety (!NotBreathable && !Hazardous).
+        bool canHideHelmet{};  // Helmet hiding permitted by atmosphereSafe or vanilla/mod mask.
     };
 
     [[nodiscard]] constexpr ApparelPresentationSample EvaluateApparelPresentation(
@@ -92,6 +93,7 @@ namespace SuitProtocol
             .vanillaMask = in.vanillaMask,
             .suitShown = suitShown,
             .vanillaSealed = vanillaHelmetShown,
+            .atmosphereSafe = in.atmosphereSafe,
             .canHideHelmet = canHide
         };
     }
@@ -117,6 +119,12 @@ namespace SuitProtocol
             return baseline;
         }
     };
+
+    // The manual repair is for the specific combination left by an older helmet session.
+    [[nodiscard]] constexpr bool HasStuckCompanionVisibility(float showSuit, float forceHideHelmet) noexcept
+    {
+        return showSuit == 1.0F && forceHideHelmet == 1.0F;
+    }
 
     struct LegacyActorValueMigration
     {

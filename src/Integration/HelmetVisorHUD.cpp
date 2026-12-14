@@ -1,4 +1,5 @@
 #include "Integration/HelmetVisorHUD.h"
+#include "Integration/AstroNAV.h"
 #include "Core/VisorHUDState.h"
 #include "Profiling/Profile.h"
 #include "Util/Clock.h"
@@ -7,6 +8,7 @@
 #include "RE/S/ScaleformGFxValue.h"
 #include "RE/U/UI.h"
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <cstdint>
@@ -59,6 +61,7 @@ namespace SuitProtocol::HelmetVisorHUD
 
     void ResetCachedState() noexcept
     {
+        AstroNAV::Reset();
         for (std::size_t i = 0; i < g_slots.size(); ++i) {
             g_slots[i].state.Reset(g_menuGeneration[i].load(std::memory_order_acquire));
         }
@@ -66,6 +69,7 @@ namespace SuitProtocol::HelmetVisorHUD
 
     void SyncPlayerHelmetState(bool equipped, bool sealed, bool force) noexcept
     {
+        AstroNAV::Publish(equipped, sealed, force);
         auto* ui = RE::UI::GetSingleton();
         if (!ui) return;
 
@@ -90,14 +94,20 @@ namespace SuitProtocol::HelmetVisorHUD
                 continue;
             }
 
-            const auto* entry = ui->GetMenuEntry(menuName);
-            auto* menu = entry ? entry->menu.get() : nullptr;
-            if (!menu || !menu->uiMovie.get() || !menu->uiMovie->asMovieRoot.get() || !menu->menuObj.IsObject()) {
-                // Menu is still loading its Scaleform movie; retry on the next tick.
+            // IsMenuOpen also accepts a pending show. LoadMovie publishes the
+            // movie and root before the worker finishes binding HUD data.
+            // Even a forced resync must wait for this instance to be active.
+            const auto menu = ui->GetMenu(menuName);
+            if (!menu || !std::ranges::contains(ui->menuArray, menu) ||
+                (menu->flags & RE::IMenu::kAdvancesMovie) == 0U ||
+                g_menuGeneration[i].load(std::memory_order_acquire) != gen) {
+                continue;
+            }
+            if (!menu->uiMovie || !menu->uiMovie->asMovieRoot || !menu->menuObj.IsObject()) {
                 continue;
             }
 
-            const auto menuAddr = reinterpret_cast<std::uintptr_t>(menu);
+            const auto menuAddr = reinterpret_cast<std::uintptr_t>(menu.get());
 
             SP_PROFILE_SCOPE("UI.VisorHUDSync");
 
@@ -112,7 +122,8 @@ namespace SuitProtocol::HelmetVisorHUD
                 }
             }
 
-            if (!state.ShouldInvoke(equipped, sealed, now, force)) {
+            if (!state.ShouldInvoke(equipped, sealed, now, force) ||
+                g_menuGeneration[i].load(std::memory_order_acquire) != gen) {
                 continue;
             }
 

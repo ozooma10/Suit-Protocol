@@ -60,6 +60,8 @@ namespace SuitProtocol::Grip
         std::array<double, 3> collarRimOut{ -0.42261826, 0.90630779, 0.0 };
         double collarOuterRadius{};
         bool hasCollarHook{};
+        // Inward travel of the right wrist in the underarm hold, in metres.
+        float waistInset{};
     };
 
     struct WaistHoldPose

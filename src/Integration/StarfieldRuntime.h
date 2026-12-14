@@ -11,6 +11,7 @@
 #include "Core/HelmetProfiles.h"
 #include "Core/HelmetModelFits.h"
 #include "Core/HelmetFitCatalog.h"
+#include "Core/RedirectMotion.h"
 #include "Core/Runtime.h"
 #include "Core/SceneOwnership.h"
 #include "Core/HelmetVariation.h"
@@ -32,6 +33,11 @@ namespace SuitProtocol
     namespace Telemetry { struct RuntimeSnapshot; }
     // Quit and reset tear the world down under us; no engine write may start then.
     bool EngineMutationBlocked() noexcept;
+
+    [[nodiscard]] constexpr bool SceneEndCompleted(const OSF::API::OSFSceneEvent& event) noexcept
+    {
+        return IsSceneEndCompleted(event.cause);
+    }
 
     FrameUIState SampleFrameUI() noexcept;
     void InstallMenuStateSink() noexcept;
@@ -65,18 +71,21 @@ namespace SuitProtocol
     {
     public:
         StarfieldRuntime(const LiveSettings& settings, HelmetVariation& variation, RE::Actor* actor = nullptr);
+        ~StarfieldRuntime() override;
 
         // A companion binding owns this exact actor until frame-drain teardown.
         // The player uses its normal singleton across world replacement.
         RE::Actor* GetActor() const;
-        std::uint32_t ActorFormID() const;
+        std::uint32_t ActorFormID() const noexcept { return m_actorFormID; }
         bool ReleasePresentation();
-        void BeginPresentationRelease() { m_releasingPresentation = true; }
+        void BeginPresentationRelease();
         bool CompanionPresentationAllowed() const { return m_suitShown; }
         bool SuitShown() const noexcept { return m_suitShown; }
         static CompanionSuitBindCheck CheckCompanionSuitForBind(RE::Actor& actor);
         // One-shot restore of legacy v1.0.x / v1.1.0 owned Actor Values from old .osf sidecars.
         static bool MigrateLegacyActorValues(RE::Actor& actor, std::uint32_t bits, bool isCompanion);
+        enum class RecoveryResult { Recovered, NoMatch, Unavailable, StillOverridden };
+        static RecoveryResult RecoverUnrecordedCompanionVisibility(RE::Actor& actor);
         void DiscardRetiredWorld(DetachedActorVisuals* outVisuals = nullptr);
         static void CleanupDetachedVisuals(std::vector<DetachedActorVisuals>& visuals, bool retiredWorld);
         bool ActorLoaded() const
@@ -84,7 +93,9 @@ namespace SuitProtocol
             auto* actor = GetActor();
             return actor && actor->parentCell && actor->parentCell->IsAttached() && ResolveActorRoot();
         }
-        bool CanHideHelmet() const { return m_vanillaSealed && m_canHideHelmet; }
+        bool HasPresentationSample() const noexcept { return m_vanillaSealed.has_value(); }
+        bool AtmosphereSafe() const noexcept { return m_vanillaSealed.has_value() && m_atmosphereSafe; }
+        bool CanHideHelmet() const noexcept { return m_vanillaSealed.has_value() && m_canHideHelmet; }
 
         bool Initialize();
         void ApplySettings(const LiveSettings& live);
@@ -101,7 +112,7 @@ namespace SuitProtocol
         void StopTransition(std::int32_t handle) override;
         bool RedirectTransition(std::int32_t handle, const RedirectPlan& plan) override;
         bool SwitchPerspective(std::int32_t handle, bool toFirstPerson, const Request& activeRequest, bool committed = false) override;
-        bool RedirectPending(std::int32_t handle) const override;
+        NodeTransitionState PollNodeTransition(std::int32_t handle) override;
         bool CanSwitchToFirstPerson(std::int32_t handle) const;
         void StopTransitionAudio() override;
         float SceneSpeed(std::int32_t handle) const override;
@@ -186,6 +197,7 @@ namespace SuitProtocol
 
         // First-person helmet face-fade and audio lifecycle.
         void TickFirstPersonFade(bool loading);
+        void SyncVRArms(std::int32_t sceneHandle);
         void ResetFirstPersonForLoad(bool retiredWorld = false);
 
         // Headlamp & visor light continuity.
@@ -216,6 +228,7 @@ namespace SuitProtocol
 
     private:
         friend class ActorFrame;
+        friend class HipPreview;
         enum class ProxyLocation
         {
             Detached,
@@ -244,7 +257,7 @@ namespace SuitProtocol
         void EnsureActorAudioChannel(RE::Actor* actor);
         void StopActorAudioChannel(bool rebind, RE::Actor* actor = nullptr);
         void PlayActorAudio(RE::Actor* actor, const char* spec, std::uint64_t detectedNs = 0);
-        void ApplyPendingRedirectCommit(std::int32_t handle, std::string_view activeNode);
+        void CommitPendingNodeTransition(std::int32_t handle, std::string_view activeNode);
         void BeginFirstPersonFade(bool fadeIn, std::optional<float> durationOverride = std::nullopt);
         void EndFirstPersonFade(bool retiredWorld = false);
         RE::TESObjectARMO* ResolveEquippedHelmet() const;
@@ -258,6 +271,8 @@ namespace SuitProtocol
         std::optional<std::uint32_t> ResolveProfileForm(std::string_view form) const;
         const HelmetProfile& ResolveProfile(std::uint32_t formID) const;
         const HelmetModelFit* ResolveEquippedModelFit() const;
+        static const HelmetModelFit* ResolveModelFit(RE::Actor* actor, RE::TESObjectARMO* helmet, bool female,
+            HelmetModelFit& storage, bool& disabled, bool& verified, bool& pending, bool& solved);
         void ApplyProxyTransform(const ProxyAttachment& attachment);
         bool RefreshProxyVisual();
 
@@ -290,7 +305,7 @@ namespace SuitProtocol
         void StashTether();
         bool DetachTether();
         void ClearTetherBinding();
-        void DestroyTether();
+        bool DestroyTether();
         void DiscardTether();
         void BeginTetherUnstowPull();
         void HandleTetherUnclipCue();
@@ -303,6 +318,7 @@ namespace SuitProtocol
 
         LiveSettings m_settings;
         RE::NiPointer<RE::Actor> m_actor;
+        std::uint32_t m_actorFormID{ kPlayerFormID };
         OSF::API::IOSFSceneAPI* m_osf{};
         mutable const OSF::API::OSFEngineAPI* m_engine{};
 
@@ -311,6 +327,7 @@ namespace SuitProtocol
         std::uint32_t m_vanillaMask{};
         HelmetMaskOverride m_activeOverride{ HelmetMaskOverride::None };
         std::optional<bool> m_vanillaSealed; // Null when this frame's sample is unavailable.
+        bool m_atmosphereSafe{};
         bool m_canHideHelmet{};
         bool m_suitShown{ true }; // Vanilla/mod spacesuit body bit (0x01) from ComputeApparelVisibilityMask.
         bool m_releasingPresentation{};
@@ -341,17 +358,36 @@ namespace SuitProtocol
         RE::BSTSmartPointer<RE::TBO_InstanceData> m_proxyHelmetInstance;
         SceneOwnership m_sceneOwnership;
         std::string m_activeNodeId;
-        std::string m_pendingRedirectNode;
-        struct PendingRedirectCommit
+        struct PendingNodeTransition
         {
+            enum class Kind : std::uint8_t { HoldRelease, Redirect, PerspectiveSwitch };
+            Kind kind{ Kind::Redirect };
             std::int32_t handle{};
-            std::string targetNode;
+            std::string targetNode; // Empty when Navigate("stow") lets OSF pick the edge target.
+            bool firstPersonTarget{};
+            bool updateGrip{};
             bool removeGrip{};
             bool applySpeed{};
             float scaledSpeed{ 1.0F };
-            bool active{};
+            bool commitVariationChoice{};
+            HelmetEquip committedStyle{ HelmetEquip::Lin };
+            double variationCommitTime{};
+            bool resetAudio{};
+            RedirectAudioCue audioCue{ RedirectAudioCue::None };
+            bool armFirstPersonStowAudio{};
+            bool armThirdPersonHoldAudioCut{};
+            bool recoverFirstPersonFade{};
+            bool armPendingFirstPersonFadeOut{};
+            float pendingFirstPersonFadeDuration{ FirstPerson::kBrowSweepFadeOutSeconds };
+            bool applyMissedHairFadeOut{};
+            float missedHairFadeDuration{ 0.0F };
+
+            [[nodiscard]] bool Matches(std::int32_t eventHandle, std::string_view eventNode) const noexcept
+            {
+                return handle == eventHandle && (targetNode.empty() || eventNode == targetNode);
+            }
         };
-        PendingRedirectCommit m_pendingRedirectCommit{};
+        std::optional<PendingNodeTransition> m_pendingNodeTransition;
         RE::NiPointer<RE::NiAVObject> m_appearanceSceneProp;
         bool m_activeFirstPersonScene{};
         std::uint64_t m_firstPersonAudioChannel{};

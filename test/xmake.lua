@@ -16,6 +16,11 @@ native_test("suit-protocol-test", "ProtocolTests.cpp", "../src/Core/*.cpp",
     "../src/Util/FrameProfiler.cpp", "../src/Util/SceneGraphRead.cpp")
     add_tests("protocol")
 
+native_test("suit-protocol-menu-test", "FitMenuTests.cpp", "../src/Integration/FitInput.cpp",
+    "../src/Integration/ThumbnailCapture.cpp")
+    add_syslinks("user32", "d3d11", "dxgi", "windowsapp", "runtimeobject")
+    add_tests("helmet-fit-menu")
+
 native_test("suit-protocol-fit-check", "HelmetFitCatalogCheck.cpp",
     "../src/Core/HelmetFitCatalog.cpp", "../src/Core/HelmetModelFits.cpp")
     add_tests("catalog", { runargs = data .. "HelmetFits/60-vanilla-reviewed.json" })
@@ -35,4 +40,10 @@ native_test("suit-protocol-profiler-test")
 
 -- Timing gates, kept out of `xmake test` because parallel tests would skew them.
 native_test("suit-protocol-bench", "PerformanceBench.cpp", "../src/Core/*.cpp", "../src/Util/FrameProfiler.cpp")
+
+-- Offline authoring tool. Requires a local copy of the base game's mesh archives.
+native_test("suit-protocol-hip-survey", "../authoring/HipSurvey.cpp", "../src/Core/HipFits.cpp",
+    "../src/Core/BeltTether.cpp", "../src/Core/HelmetFitCatalog.cpp", "../src/Core/HelmetModelFits.cpp",
+    "../src/Core/StarfieldNif.cpp", "../src/Core/HelmetBoundsGrip.cpp", "../src/Core/RuntimeHelmetFit.cpp")
+    add_defines("SUIT_PROTOCOL_HIP_SURVEY=1")
 target_end()

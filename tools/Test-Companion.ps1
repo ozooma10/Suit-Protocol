@@ -14,7 +14,8 @@ param(
     [string[]]$Commands = @(),
     [string]$Name = 'capture',
     [ValidateSet('passed','failed','blocked')][string]$Outcome = 'blocked',
-    [string]$ResultMessage = 'Companion acceptance has not completed.'
+    [string]$ResultMessage = 'Companion acceptance has not completed.',
+    [string]$CandidateSettings = ''
 )
 $ErrorActionPreference = 'Stop'
 if ($Action -eq 'Start' -and $MotionCapture -and -not $Automatic) { throw '-MotionCapture requires -Automatic.' }
@@ -113,7 +114,20 @@ try {
             if ($Automatic -or $FirstPersonCandidate) {
                 $override = Join-Path $script:Config.MO2 'overwrite/SFSE/Plugins/OSFSettingsTestHarness.json'
                 if (Test-Path -LiteralPath $override) { throw 'Shared overwrite would override private Settings isolation.' }
-                Copy-Tree (Join-Path $script:HarnessRoot 'staging/OSF Settings') $payload
+                $settingsRoot = if ($CandidateSettings) { (Resolve-Path -LiteralPath $CandidateSettings).Path }
+                    else { Join-Path $script:HarnessRoot 'staging/OSF Settings' }
+                if ($CandidateSettings -and !(Test-Path -LiteralPath (Join-Path $settingsRoot 'OSFSettingsAcceptance.esm'))) {
+                    throw 'CandidateSettings requires a Settings test_harness build for private values.'
+                }
+                Copy-Tree $settingsRoot $payload
+                if ($CandidateSettings) {
+                    foreach ($relative in 'SFSE/Plugins/OSFSettings.dll','Interface/OSFSettingsMenu.swf','Interface/OSFSettingsMenu_LRG.swf') {
+                        if ((Get-FileHash -LiteralPath (Join-Path $settingsRoot $relative)).Hash -ne
+                            (Get-FileHash -LiteralPath (Join-Path $payload $relative)).Hash) {
+                            throw "Settings candidate mismatch for $relative"
+                        }
+                    }
+                }
                 $values = Join-Path $script:Run.path 'settings-values'
                 Write-JsonFile (Join-Path $pluginDir 'OSFSettingsTestHarness.json') @{valuesDir=$values; translationRegistration=$false}
                 $settingsValues = if ($Automatic) { @{mode='automatic'; 'companion.enabled'=$true} }
@@ -144,7 +158,17 @@ try {
                 # Keep the original default for older locally built comparison fixtures.
                 $CandidateDll = Join-Path $repo 'build/testhooks/windows/x64/releasedbg/Suit Protocol.dll'
             }
+            $menuMovies = @()
             if ($CandidateDll) {
+                $movieRoot = Split-Path (Resolve-Path -LiteralPath $CandidateDll).Path
+                foreach ($movie in 'SuitProtocolHelmetFitMenu.swf','SuitProtocolHelmetFitMenu_LRG.swf') {
+                    $source = Join-Path $movieRoot $movie
+                    if (!(Test-Path -LiteralPath $source)) { continue }
+                    $target = Join-Path $payload "Interface/$movie"
+                    [IO.Directory]::CreateDirectory((Split-Path $target)) | Out-Null
+                    Copy-Item -LiteralPath $source -Destination $target -Force
+                    $menuMovies += $target
+                }
                 $dll = Join-Path $pluginDir 'Suit Protocol.dll'
                 Copy-Item -LiteralPath $CandidateDll -Destination $dll -Force
             }
@@ -225,7 +249,7 @@ try {
                     }
                 })
             # Keep the candidate DLL first for existing report consumers.
-            $payloadFiles = @($dll) + @($staged | Where-Object { $_ -ne $dll } | Sort-Object -Unique)
+            $payloadFiles = @($dll) + @(($staged + $menuMovies) | Where-Object { $_ -ne $dll } | Sort-Object -Unique)
             Write-JsonFile (Join-Path $script:Run.path 'payload.json') @($payloadFiles | ForEach-Object {
                 @{path=$_; sha256=(Get-FileHash -LiteralPath $_).Hash}
             })

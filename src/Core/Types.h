@@ -52,6 +52,14 @@ namespace SuitProtocol
         QuickPickupFromHip  // Helmet just docked on hip -> grab right back off hip
     };
 
+    // Status of an accepted asynchronous in-session node replacement (ReplaceNode / Navigate).
+    enum class NodeTransitionState : std::uint8_t
+    {
+        Pending,   // OSF is still preparing the replacement node.
+        Committed, // The replacement node committed (kNodeTransition delivered).
+        Failed     // Preparation ended without committing the replacement node.
+    };
+
     enum class RequestKind : std::uint8_t
     {
         Automatic,

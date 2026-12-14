@@ -32,14 +32,16 @@ namespace SuitProtocol::Grip
     std::optional<std::array<float, 3>> HipClearanceOffset(RE::TESObjectARMO* armor, const HelmetModelFit* fit);
     // Cached measured helmet profile (including chin-collar hook point) for belt-tether placement.
     const HelmetProfile* CachedProfileForHelmet(RE::TESObjectARMO* armor, const HelmetModelFit* fit);
+    RE::TESObjectARMO* EquippedSuit(RE::Actor* actor);
     // Measure/lookup the equipped spacesuit's rear-right belt & hip radii (adjusted for actor body morphs).
     // On a cold cache miss, schedules staged VFS preload + off-thread measurement and returns the
     // baseline profile with *outPending = true until CompletedSuitMeasures() advances.
-    SuitHipProfile ResolveSuitHipProfile(RE::Actor* actor, std::uint32_t* outSuitForm = nullptr, bool* outPending = nullptr);
+    SuitHipProfile ResolveSuitHipProfile(RE::Actor* actor, const RE::TESObjectARMO* suitArmor, bool* outPending);
     std::uint64_t CompletedSuitMeasures();
     // Returns true when the ground NIF carries a skin reference or points at
     // skinned external .mesh resources (weightsPerVertex > 0).
-    bool HasSkinnedGroundModel(std::string_view ground);
+    enum class GroundCheck { Fit, Thumbnail };
+    bool HasSkinnedGroundModel(std::string_view ground, GroundCheck check = GroundCheck::Fit);
     std::uint64_t FitRevision(RE::Actor* actor);
     void Clear(unsigned actor);
     void ResetWorld();

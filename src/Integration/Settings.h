@@ -1,8 +1,13 @@
 #pragma once
+#include "Core/LiveSettings.h"
 
 namespace SuitProtocol::API
 {
     // Process-lifetime subscription and native hotkeys, installed once at kPostLoad.
-    // Callbacks only copy values or enqueue commands; engine work runs in Animation's frame queue.
+    // Settings and hotkeys queue gameplay work. Preview attachments belong to the menu tick.
     void InstallSettings();
+    void OnSettingsClosed() noexcept;
+    LiveSettings CurrentSettings();
+    bool UseJapaneseLabels();
+    void NotifyFitSaved();
 }

@@ -107,7 +107,7 @@ namespace SuitProtocol
         bool TryStart(std::uint32_t cell, std::uint32_t activation, const AirlockSnapshot& sample,
             bool exteriorExposed, bool safeInside, double now)
         {
-            if (!safeInside || !cell || !activation || Active(now)) return false;
+            if (!std::isfinite(now) || !safeInside || !cell || !activation || Active(now)) return false;
             if (!exteriorExposed || !ValidSnapshot(sample) || sample.outsideDoor != activation ||
                 !sample.inChamber || sample.outsideState == 4) return false;
             m_cell = cell;
@@ -132,7 +132,13 @@ namespace SuitProtocol
             UpdateSample(sample, safeInside, canHideHelmet, now);
         }
 
-        bool Active(double now) const { return m_volume != 0 && now < m_started + 60.0; }
+        bool Active(double now) const { return m_volume != 0 && std::isfinite(now) && now >= m_started && now < m_started + 60.0; }
+        void ShiftClock(double deltaSeconds) noexcept
+        {
+            if (!m_volume || !std::isfinite(deltaSeconds) || deltaSeconds <= 0.0) return;
+            m_started += deltaSeconds;
+            m_lastPoll += deltaSeconds;
+        }
         std::uint32_t Cell() const { return m_cell; }
         std::uint32_t Volume() const { return m_volume; }
         std::uint32_t OutsideDoor() const { return m_outside; }

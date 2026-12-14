@@ -316,10 +316,10 @@ namespace
                 throw std::runtime_error("Constellation should not trigger auto-centering");
             if (EstimateHipClearanceOffset(*meshProfile).has_value())
                 throw std::runtime_error("Constellation should not trigger hip clearance");
-            if (EstimateWaistHoldPose(*meshProfile).has_value())
+            if (EstimateWaistHoldPose(*meshProfile).has_value() || meshProfile->waistInset != 0.0F)
                 throw std::runtime_error("Constellation should not trigger waist-hold tuck");
             const auto aabbProfile = MeasureBoundsFromParts(parts, nullptr);
-            if (!aabbProfile || aabbProfile->fromMesh)
+            if (!aabbProfile || aabbProfile->fromMesh || aabbProfile->waistInset != 0.0F)
                 throw std::runtime_error("failed to measure Constellation AABB bounds profile");
             if (EstimateAutoCenterFit(*aabbProfile).has_value())
                 throw std::runtime_error("Constellation AABB bounds should not trigger auto-centering");
@@ -363,6 +363,41 @@ namespace
                     throw std::runtime_error("runtime fitter on Constellation drifted from identity");
             }
         }
+    }
+
+    void CheckWaistInset()
+    {
+        // A narrow, high-rimmed shell with a wider attachment on the arm side.
+        // Only the torso-facing edge should determine how far the arm moves.
+        const Test::RuntimeFitFixture fixture;
+        auto shell = fixture.groundVerts;
+        for (auto& p : shell) {
+            if (p[0] < 0) p[0] *= 0.88F;
+            p[2] += 0.022F;
+        }
+        auto measure = [&](const SuitProtocol::HelmetModelFit* fit = nullptr) {
+            const auto profile = MeasureHelmetProfileFromVertices(
+                std::span{ &fixture.groundPart, 1 }, std::span{ &shell, 1 }, fit);
+            if (!profile || !profile->fromMesh) throw std::runtime_error("missing waist inset mesh");
+            return profile->waistInset;
+        };
+        const float inset = measure();
+        if (inset < 0.010F || inset > 0.020F)
+            throw std::runtime_error("narrow helmet did not move inward at the waist");
+        shell.push_back({ -0.210F, 0.0F, 0.20F });
+        if (std::abs(measure() - inset) > 0.001F)
+            throw std::runtime_error("isolated vertex changed waist reach");
+
+        // Honor fitted placement and cap the correction for unusually small models.
+        SuitProtocol::HelmetModelFit fit{ .rotation = { 1, 0, 0, 0, 1, 0, 0, 0, 1 } };
+        fit.translation[0] = -0.020F;
+        if (measure(&fit) != 0.0F) throw std::runtime_error("already seated helmet moved inward");
+        fit.translation[0] = 0.030F;
+        if (measure(&fit) != 0.025F) throw std::runtime_error("uncapped waist inset");
+
+        // A substantial side piece outside the palm band must still clear the torso.
+        for (int i = 0; i < 20; ++i) shell.push_back({ -0.140F, -0.060F, 0.08F + i * 0.002F });
+        if (measure() != 0.0F) throw std::runtime_error("waist inset ignored side attachment");
     }
 
     void CheckRuntimeHelmetFit()
@@ -757,7 +792,7 @@ namespace
         if (hipLen <= 0.046 || hipLen > 0.096)
             throw std::runtime_error("wide-brim hip clearance offset outside expected 46..95 mm range");
 
-        if (EstimateWaistHoldPose(*brimProf).has_value())
+        if (EstimateWaistHoldPose(*brimProf).has_value() || brimProf->waistInset != 0.0F)
             throw std::runtime_error("wide-brim waist-hold pose should remain neutral");
 
         // Helmet with wide upper side ear-flaps (mirrors Kellic): flaps stick out in +/-X high on
@@ -885,6 +920,7 @@ int main(int argc, char** argv)
         auto library = Json::parse(input);
         CheckCarriedAlignment();
         CheckBoundsGrip(library);
+        CheckWaistInset();
         CheckRuntimeHelmetFit();
         CheckWideBrim(library);
         CheckFirstPersonLive(library);

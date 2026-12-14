@@ -36,7 +36,8 @@ namespace SuitProtocol
         const std::array kSettings{
             Setting{ "companion.enabled", [](const Json& value, LiveSettings& settings) { return ReadBool(value, settings.companionEnabled); } },
             Setting{ "mode", [](const Json& value, LiveSettings& settings) { return ReadEnum(value, settings.mode, ParseBehaviorMode); } },
-            Setting{ "proxy.mode", [](const Json& value, LiveSettings& settings) { return ReadEnum(value, settings.stowDisplay, ParseStowDisplayMode); } }
+            Setting{ "proxy.mode", [](const Json& value, LiveSettings& settings) { return ReadEnum(value, settings.stowDisplay, ParseStowDisplayMode); } },
+            Setting{ "picker.showUnowned", [](const Json& value, LiveSettings& settings) { return ReadBool(value, settings.showUnownedHelmets); } }
         };
 
         // OSF also delivers hotkey values; their bindings are handled separately.

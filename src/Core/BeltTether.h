@@ -134,6 +134,20 @@ namespace SuitProtocol
         float restStrapDeg{ 11.0F }; // base loaded strap outward tilt (deg)
     };
 
+    void ApplyHipOffset(std::array<float, 3>& positionInHips, const std::array<float, 3>& offsetCm) noexcept;
+
+    struct HipPreviewPose
+    {
+        ModelPlacement clipInHips;
+        ModelPlacement pivotInClip;
+        ModelPlacement helmetInHips;
+    };
+
+    // Recompute from the unshifted suit fit on every edit, with the pendulum at rest.
+    HipPreviewPose EvaluateHipPreview(BeltTetherLayout layout,
+        const std::array<BeltSkinBoneWorld, kBeltSkinBoneCount>& bones,
+        const std::array<float, 3>& offsetCm, const HelmetModelFit* fit) noexcept;
+
     // Solve Candidate B belt-carabiner anchor, pivot standoff, taut gravity rest tilt,
     // and crown-down chin-collar hang placement for any spacesuit + helmet combination.
     BeltTetherLayout SolveBeltTetherLayout(const SuitHipProfile& suit,

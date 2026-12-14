@@ -11,7 +11,11 @@
   "roles": [
     {
       "name": "player",
-      "mask": "upperBody"
+      "mask": "upperBody",
+      "preserveBones": [
+        "Weapon",
+        "WeaponLeft"
+      ]
     }
   ],
   "props": {
