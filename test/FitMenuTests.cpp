@@ -45,6 +45,16 @@ int main()
         queue.Poll({ .command = i }, true);
         check(queue.Take().command == i, "preserve edit order across wraparound");
     }
+    // Back up the movie across a full turn of the ring. Later camera changes
+    // must still reach the oldest edit even when no more edits will fit.
+    for (int i = 1; i <= 64; ++i) queue.Poll({ .command = i }, true);
+    queue.Poll({ .orbit = 4.F, .zoom = 1.5F, .command = 65, .failedImage = 102 }, true);
+    for (int i = 1; i <= 64; ++i) {
+        const auto edit = queue.Take();
+        check(edit.command == i && edit.orbit == 4.F && edit.zoom == 1.5F &&
+            edit.failedImage == (i == 1 ? 102 : 0), "preserve queued clicks, update camera and consume errors once");
+    }
+    check(!queue.Busy(), "overflow cannot overwrite queued edits or leave the editor busy");
 
     using namespace std::chrono_literals;
     {
@@ -63,14 +73,24 @@ int main()
         check(hit->load() == CacheState::Hit && miss->load() == CacheState::Miss, "validate cached images off-thread");
         std::filesystem::remove(file);
 
-        // Exercise cancellation and release the menu's reference before worker completion.
+        // A fast sequence of page changes can leave several jobs finishing
+        // after the menu drops its last reference to the shared device.
         std::shared_ptr<CaptureDevice> device;
-        auto page = std::make_shared<Page>();
-        page->cancellation.request_stop();
-        Capture(page, device);
+        std::weak_ptr<CaptureDevice> original;
+        std::array<std::shared_ptr<Page>, 12> pages;
+        for (auto& page : pages) {
+            page = std::make_shared<Page>();
+            page->cancellation.request_stop();
+            Capture(page, device);
+            if (page == pages.front()) original = device;
+            check(device && original.lock() == device, "reuse the same capture device across pages");
+        }
         device.reset();
-        check(waitFor([&] { return page->done.load(); }) && !page->unavailable && !page->saved,
-            "a cancelled job skips window capture and releases the device");
+        check(waitFor([&] { return original.expired(); }), "workers release the device after closing the menu");
+        for (const auto& page : pages) {
+            check(page->done.load() && !page->unavailable && !page->saved && page->error.empty(),
+                "each cancelled page finishes without capturing or writing");
+        }
     }
     PanelInput controls;
     const PanelInput::Clock::time_point start{};
