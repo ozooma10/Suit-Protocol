@@ -120,6 +120,8 @@ namespace SuitProtocol
         void Finish(TargetState target, bool restoreStow = true);
         void Restore(const Snapshot& snapshot, bool notifyUnsealAborted = false);
         void Abort(bool forceDesired, bool preserveHelmetHandoff = false, bool notifyHeadlampRollback = true);
+        void SettleInterrupted(const Transition& interrupted, bool forceDesired = false,
+            bool preserveHelmetHandoff = false, bool notifyHeadlampRollback = true);
         void AbandonAll(bool notifyHeadlampRollback = true);
         void EndHelmetHold(bool restoreStow);
         bool PauseScene(std::int32_t handle);

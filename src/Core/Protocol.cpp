@@ -142,11 +142,10 @@ namespace SuitProtocol
                     FlushBufferedReverse();
                 }
             } else {
-                // 1P -> 3P failed asynchronously after the camera left 1P:
-                // fall back identically to synchronous CameraChanged rejection.
+                // The old 1P scene cannot continue in 3P. Keep any newer toggle.
                 m_runtime.SetHairFade(1.0F, kHairFadeInSeconds);
-                m_runtime.StopTransitionAudio();
                 Abort(false);
+                if (bufferedReverse) QueuePending(std::move(*bufferedReverse));
             }
             break;
         }
@@ -702,7 +701,25 @@ namespace SuitProtocol
             return;
         }
         ForgetPausedScene(sceneHandle);
-        if (HasInFlightReplacement(sceneHandle)) m_inFlightReplacement.reset();
+        if (HasInFlightReplacement(sceneHandle)) {
+            const auto failed = *std::exchange(m_inFlightReplacement, std::nullopt);
+            // Preparation can terminate the source without ever entering the target.
+            // Settle only the source, then retry from the resulting stable state.
+            if (m_active && m_active->sceneHandle == sceneHandle &&
+                (failed.kind == InFlightReplacement::Kind::ActiveRedirect ||
+                 failed.kind == InFlightReplacement::Kind::PromoteHoldToSeal)) {
+                auto next = m_active->bufferedReverse.value_or(failed.targetRequest);
+                next.fromHelmetHold = false;
+                m_active.reset();
+                if (failed.prevActive) {
+                    SettleInterrupted(*failed.prevActive);
+                } else {
+                    Finish(failed.prevStable);
+                }
+                QueuePending(std::move(next));
+                return;
+            }
+        }
         if (m_helmetHold.sceneHandle && m_helmetHold.sceneHandle == sceneHandle) {
             m_helmetHold.Reset();
             if (m_stable == TargetState::Unsealed && m_desired == TargetState::Unsealed) m_runtime.SetStowedHelmetVisible(true);
@@ -732,6 +749,12 @@ namespace SuitProtocol
         m_runtime.StopTransitionAudio();
         m_runtime.StopTransition(interrupted.sceneHandle);
 
+        SettleInterrupted(interrupted, forceDesired, preserveHelmetHandoff, notifyHeadlampRollback);
+    }
+
+    void Protocol::SettleInterrupted(const Transition& interrupted, bool forceDesired, bool preserveHelmetHandoff,
+        bool notifyHeadlampRollback)
+    {
         if (interrupted.committed || forceDesired) Finish(interrupted.request.target, !preserveHelmetHandoff);
         else Restore(interrupted.snapshot, notifyHeadlampRollback && !IsSealed(interrupted.request.target));
     }

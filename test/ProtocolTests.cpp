@@ -8726,6 +8726,74 @@ namespace
         }
     }
 
+    TEST(TestReverseDuringFailingCameraChange)
+    {
+        auto [runtime, protocol] = Rig{ TargetState::Sealed };
+        runtime.allowPerspectiveSwitch = true;
+        protocol.Submit(RequestFor(TargetState::Unsealed, RequestKind::Manual));
+        protocol.Tick(Ctx(1.0));
+        const auto handle = protocol.GetStatus().sceneHandle;
+        CHECK(handle);
+        protocol.OnCue(handle, "suitprotocol.helmet.hide_head");
+        protocol.OnCue(handle, "suitprotocol.transition.commit");
+        CHECK(protocol.GetStatus().committed);
+        protocol.Interrupt(InterruptReason::CameraChanged);
+        CHECK(protocol.GetStatus().redirecting);
+        protocol.Submit(RequestFor(TargetState::Sealed, RequestKind::Manual));
+        CHECK(protocol.GetStatus().desired == TargetState::Sealed);
+        runtime.nodeTransitionState = NodeTransitionState::Failed;
+        protocol.Tick(Ctx(1.1));
+        CHECK(protocol.GetStatus().desired == TargetState::Sealed);
+        CHECK(protocol.GetStatus().active && protocol.GetStatus().sceneHandle != handle);
+        CHECK(protocol.GetStatus().phase == Phase::Sealing);
+    }
+
+    TEST(TestSceneEndsBeforeFastRemovalCommits)
+    {
+        auto [runtime, protocol] = Rig{ TargetState::Unsealed };
+        runtime.allowRedirect = true;
+        protocol.Submit(RequestFor(TargetState::Sealed, RequestKind::Manual));
+        protocol.Tick(Ctx(1.0));
+        const auto handle = protocol.GetStatus().sceneHandle;
+        for (const char* cue : { "suitprotocol.stow.suspend", "suitprotocol.hair.fade_out",
+                "suitprotocol.helmet.show_head", "suitprotocol.transition.commit", "suitprotocol.seat.settled" })
+            protocol.OnCue(handle, cue);
+        protocol.Submit(RequestFor(TargetState::Unsealed, RequestKind::Manual));
+        CHECK(runtime.redirects.size() == 1);
+        CHECK(runtime.redirects[0].plan.kind == RedirectKind::FastRemoveFromHead);
+        CHECK(protocol.GetStatus().redirecting);
+        CHECK(runtime.unsealStartedCount == 0 && runtime.unsealAbortedCount == 0);
+        // Failed preparation couldn't resume the outgoing scene. There was no kNodeTransition.
+        protocol.OnSceneEnd(handle, false);
+        const auto end = protocol.GetStatus();
+        CHECK(!end.active && !end.redirecting && end.stable == TargetState::Sealed);
+        CHECK(end.pending && end.pending->target == TargetState::Unsealed && !end.pending->fromHelmetHold);
+        CHECK(!Contains(runtime.events, "scene:stop"));
+        CHECK(runtime.unsealStartedCount == 0 && runtime.unsealAbortedCount == 0);
+        protocol.Tick(Ctx(1.1));
+        CHECK(protocol.GetStatus().phase == Phase::Unsealing && runtime.unsealStartedCount == 1);
+    }
+
+    TEST(TestSceneEndsDuringHoldPromotion)
+    {
+        for (bool reverse : { false, true }) {
+            auto [runtime, protocol] = Rig{ TargetState::Unsealed };
+            runtime.allowRedirect = true;
+            CHECK(protocol.ToggleHelmetHold());
+            const auto handle = protocol.GetStatus().helmetHoldSceneHandle;
+            protocol.OnCue(handle, "suitprotocol.hold.enter");
+            protocol.Submit(RequestFor(TargetState::Sealed, RequestKind::Manual));
+            CHECK(protocol.GetStatus().redirecting);
+            if (reverse) protocol.Submit(RequestFor(TargetState::Unsealed, RequestKind::Manual));
+            protocol.OnSceneEnd(handle, false);
+            const auto end = protocol.GetStatus();
+            CHECK(!end.active && !end.redirecting && !end.helmetHoldSceneHandle);
+            CHECK(runtime.stowedHelmetVisible && !Contains(runtime.events, "scene:stop"));
+            CHECK(bool(end.pending) == !reverse);
+            if (end.pending) CHECK(!end.pending->fromHelmetHold && end.pending->target == TargetState::Sealed);
+        }
+    }
+
     TEST(TestSceneEndCancellationUsesCauseNotResult)
     {
         CHECK(IsSceneEndCompleted(0));
