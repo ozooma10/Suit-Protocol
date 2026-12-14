@@ -505,11 +505,15 @@ namespace SuitProtocol
             return true;
         };
         const auto target = editor ? editor->picker.SelectedForm() : equip;
-        if ((!preview || preview->m_form != target ||
-             (preview->m_pendingMeasure && *preview->m_pendingMeasure != Grip::CompletedSuitMeasures()) ||
-             (preview->m_pendingHelmet && *preview->m_pendingHelmet != Grip::CompletedFits())) && !replace(target)) {
+        if (!preview || preview->m_form != target) {
             // An unsupported equipped helmet should not block browsing or maintenance.
-            if (editor || !target || !replace(0)) return false;
+            if (!replace(target) && (editor || !target || !replace(0))) return false;
+        } else if ((preview->m_pendingMeasure && *preview->m_pendingMeasure != Grip::CompletedSuitMeasures()) ||
+                   (preview->m_pendingHelmet && *preview->m_pendingHelmet != Grip::CompletedFits())) {
+            // The scene graph and instance appearance are unchanged. Only update placement.
+            auto* armor = RE::TESForm::LookupByID<RE::TESObjectARMO>(target);
+            const auto* suit = preview->m_suitForm ? RE::TESForm::LookupByID<RE::TESObjectARMO>(preview->m_suitForm) : nullptr;
+            if (!armor || !preview->RefreshFit(player, root, armor, suit, bool(preview->m_clip))) return false;
         }
         if (!editor) {
             editor.emplace(settings.showUnownedHelmets);
@@ -602,10 +606,32 @@ namespace SuitProtocol
         const auto* ground = armor->worldModels[0].model.c_str();
         if (!ground || !*ground || (!equipped && Grip::HasSkinnedGroundModel(ground))) return false;
         m_form = helmet;
-        m_key = HipFitStore::Identify(suitArmor ? suitArmor->formID : 0, helmet);
+        m_suitForm = suitArmor ? suitArmor->formID : 0;
+        m_key = HipFitStore::Identify(m_suitForm, helmet);
         m_helmetName = armor->GetFullName() ? armor->GetFullName() : "Helmet";
+        clipped = clipped && !StarfieldRuntime::s_resolvedProfiles.contains(helmet);
+        if (!RefreshFit(player, root, armor, suitArmor, clipped)) return false;
+        RE::BSTSmartPointer<RE::TBO_InstanceData> instance;
+        if (equipped) instance = player.m_equippedHelmetInstance;
+        else if (editor) instance = editor->assets[helmet].instance;
+        if (!Util::CreateEquippedHelmetVisual(armor, m_helmet)) return false;
+        if (!ApplyHelmetAppearance(m_helmet.get(), armor, instance.get())) return false;
+        m_helmet->name = "SuitProtocol_PreviewHelmet";
+        if (clipped) {
+            if (!Util::CreateLooseModelVisual(kBeltTetherMeshPath, m_clip)) return false;
+            m_clip->name = "SuitProtocol_PreviewClip";
+            m_pivot.reset(m_clip->GetObjectByName(RE::BSFixedString("TetherPivot")));
+            if (!m_pivot || !Util::AttachChild(hips, m_clip.get())) return false;
+        }
+        return Util::AttachChild(hips, m_helmet.get());
+    }
+
+    bool HipPreview::RefreshFit(StarfieldRuntime& player, RE::NiAVObject* root, RE::TESObjectARMO* armor,
+        const RE::TESObjectARMO* suit, bool clipped)
+    {
+        auto* actor = player.GetActor();
         const auto& profile = player.ResolveProfile(armor->formID);
-        if (!profile.SupportsProxy() || profile.stow.node != "C_Hips") return false;
+        if (!actor || !profile.SupportsProxy() || profile.stow.node != "C_Hips") return false;
         const bool inherited = !StarfieldRuntime::s_resolvedProfiles.contains(armor->formID);
         const auto* npc = actor->GetNPC();
         HelmetModelFit storage{};
@@ -614,32 +640,23 @@ namespace SuitProtocol
         const auto* fit = inherited ? StarfieldRuntime::ResolveModelFit(actor, armor, npc && npc->IsFemale(),
             storage, disabled, verified, pendingFit, solved) : nullptr;
         if (disabled) return false;
+        m_pendingHelmet.reset();
+        m_pendingMeasure.reset();
+        m_fit.reset();
         if (pendingFit) m_pendingHelmet = completedFits;
         if (fit) m_fit = *fit;
-        RE::BSTSmartPointer<RE::TBO_InstanceData> instance;
-        if (equipped) instance = player.m_equippedHelmetInstance;
-        else if (editor) instance = editor->assets[helmet].instance;
-        if (!Util::CreateEquippedHelmetVisual(armor, m_helmet)) return false;
-        if (!ApplyHelmetAppearance(m_helmet.get(), armor, instance.get())) return false;
-        m_helmet->name = "SuitProtocol_PreviewHelmet";
-        if (clipped && inherited) {
-            if (!Util::CreateLooseModelVisual(kBeltTetherMeshPath, m_clip)) return false;
-            m_clip->name = "SuitProtocol_PreviewClip";
-            m_pivot.reset(m_clip->GetObjectByName(RE::BSFixedString("TetherPivot")));
-            if (!m_pivot) return false;
-            std::uint32_t suit{};
+        if (clipped) {
             bool pending{};
             const auto completed = Grip::CompletedSuitMeasures();
-            const auto shape = Grip::ResolveSuitHipProfile(player.GetActor(), &suit, &pending);
+            const auto shape = Grip::ResolveSuitHipProfile(actor, suit, &pending);
             if (pending) m_pendingMeasure = completed;
             m_base = SolveBeltTetherLayout(shape, Grip::CachedProfileForHelmet(armor, fit));
             for (std::size_t i = 1; i < m_bones.size(); ++i) {
-                if (m_base.beltSkinWeights[i] <= 1e-4F) continue;
+                if (m_bones[i] || m_base.beltSkinWeights[i] <= 1e-4F) continue;
                 const std::string name{ BeltSkinBoneName(static_cast<BeltSkinBone>(i)) };
                 m_bones[i].reset(root->GetObjectByName(RE::BSFixedString(name.c_str())));
             }
-            if (!Util::AttachChild(hips, m_clip.get())) return false;
-            REX::INFO("[HipPreview] suit={:08X} pending={} helmet={:08X}", suit, pending, armor->formID);
+            REX::DEBUG("[HipPreview] suit={:08X} pending={} helmet={:08X}", m_suitForm, pending, armor->formID);
         } else {
             auto attachment = profile.stow;
             if (inherited) {
@@ -649,7 +666,7 @@ namespace SuitProtocol
             }
             m_tucked = AlignHelmetPlacement(attachment, fit);
         }
-        return Util::AttachChild(hips, m_helmet.get());
+        return true;
     }
 
     void HipPreview::Detach()

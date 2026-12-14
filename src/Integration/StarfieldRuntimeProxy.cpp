@@ -252,7 +252,7 @@ namespace SuitProtocol
             return;
         }
         SP_PROFILE_SCOPE("Tether.RefreshLayout");
-        const auto* helmet = ResolveStandaloneHelmet();
+        auto* helmet = ResolveStandaloneHelmet();
         const std::uint32_t helmetForm = helmet ? helmet->formID : 0U;
         const auto* fit = helmetForm ? ResolveEquippedModelFit() : nullptr;
         const std::string_view fitId = fit ? std::string_view{ fit->id } : std::string_view{};
@@ -262,10 +262,12 @@ namespace SuitProtocol
             m_tetherHelmetForm == helmetForm && m_tetherFitId == fitId) {
             return;
         }
-        std::uint32_t suitForm{};
+        auto* actor = GetActor();
+        const auto* suit = Grip::EquippedSuit(actor);
+        const auto suitForm = suit ? suit->formID : 0U;
         bool suitPending{};
-        const auto suitProfile = Grip::ResolveSuitHipProfile(GetActor(), &suitForm, &suitPending);
-        const auto* helmetProfile = helmet ? Grip::CachedProfileForHelmet(ResolveStandaloneHelmet(), fit) : nullptr;
+        const auto suitProfile = Grip::ResolveSuitHipProfile(actor, suit, &suitPending);
+        const auto* helmetProfile = helmet ? Grip::CachedProfileForHelmet(helmet, fit) : nullptr;
         auto next = SolveBeltTetherLayout(suitProfile, helmetProfile);
         ApplyHipOffset(next.anchorInHips.translation, HipFitStore::Placement(m_settings.hipOffsetCm, suitForm, helmetForm));
         bool anchorChanged = !m_tetherLayoutReady ||

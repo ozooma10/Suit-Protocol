@@ -894,15 +894,13 @@ namespace SuitProtocol::Grip
         return suitArmor;
     }
 
-    SuitHipProfile ResolveSuitHipProfile(RE::Actor* actor, std::uint32_t* outSuitForm, bool* outPending)
+    SuitHipProfile ResolveSuitHipProfile(RE::Actor* actor, const RE::TESObjectARMO* suitArmor, bool* outPending)
     {
-        if (outSuitForm) *outSuitForm = 0;
         if (outPending) *outPending = false;
         SuitHipProfile base{};
         if (!actor) return base;
         const auto* npc = actor->GetNPC();
         const bool female = npc && npc->IsFemale();
-        const auto* suitArmor = EquippedSuit(actor);
         BodyMorphWeights morph{};
         if (npc) {
             morph.thin = npc->morphWeight.thin;
@@ -910,7 +908,6 @@ namespace SuitProtocol::Grip
             morph.heavy = npc->morphWeight.fat;
         }
         if (!suitArmor) return ApplyBodyMorphToSuitProfile(base, morph);
-        if (outSuitForm) *outSuitForm = suitArmor->formID;
 
         std::vector<std::string> wornPaths;
         std::vector<std::string> unfilteredPaths;

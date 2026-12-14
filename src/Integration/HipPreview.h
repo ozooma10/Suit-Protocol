@@ -24,6 +24,8 @@ namespace SuitProtocol
         static bool Rebuild(StarfieldRuntime& player, RE::NiAVObject* root, bool showUnowned, Fit::View& view,
             Fit::Panel& panel);
         bool Attach(StarfieldRuntime& player, RE::NiAVObject* root, bool clipped, std::uint32_t helmet);
+        bool RefreshFit(StarfieldRuntime& player, RE::NiAVObject* root, RE::TESObjectARMO* armor,
+            const RE::TESObjectARMO* suit, bool clipped);
         void Detach();
         bool Place(RE::NiAVObject* root, const LiveSettings& draft, Fit::View& view);
 
@@ -37,6 +39,6 @@ namespace SuitProtocol
         std::optional<std::uint64_t> m_pendingHelmet;
         HipFitKey m_key;
         std::string m_suitName, m_helmetName;
-        std::uint32_t m_form{};
+        std::uint32_t m_form{}, m_suitForm{};
     };
 }
