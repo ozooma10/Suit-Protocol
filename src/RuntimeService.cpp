@@ -524,7 +524,6 @@ namespace SuitProtocol
                 frame.TickProtocol(blocker);
             }
             status = m_protocol->GetStatus();
-            m_runtime->SyncVRArms(loading ? 0 : status.OwnedSceneHandle());
             {
                 FrameProfiler::Scope scope{ PerfZone::HairMaintenance };
                 if (!status.photoModeHeld) {

@@ -5,16 +5,12 @@
 #include "Integration/StarfieldRuntimeDetail.h"
 #include "RuntimeService.h"
 
-#include "RE/A/ActorEquipManager.h"
-#include "RE/B/BGSObjectInstance.h"
 #include "REL/FHookStore.h"
 #include "REL/THook.h"
 
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <cstring>
-#include <intrin.h>
 #include <optional>
 
 namespace SuitProtocol::FavoriteHelmetHook
@@ -106,68 +102,6 @@ namespace SuitProtocol::FavoriteHelmetHook
             &OnUseQuickkey<1>,
             &OnUseQuickkey<2>
         }};
-
-        using Unequip = bool (*)(RE::ActorEquipManager*, RE::Actor*, const RE::BGSObjectInstance&,
-            const RE::BGSEquipSlot*, bool, bool, bool, bool, const RE::BGSEquipSlot*);
-        Unequip g_unequip{};
-        REX::W32::HMODULE g_grid{};
-
-        bool OnUnequip(RE::ActorEquipManager* manager, RE::Actor* actor, const RE::BGSObjectInstance& item,
-            const RE::BGSEquipSlot* slot, bool queued, bool forced, bool sounds, bool now, const RE::BGSEquipSlot* replacing)
-        {
-            // The game owns this entry. Grid's synchronous selection is the
-            // only caller we handle, even if another mod runs with the wheel open.
-            if (actor && actor == RE::PlayerCharacter::GetSingleton() && item.object && !EngineMutationBlocked()) {
-                auto& service = RuntimeService::Get();
-                const auto state = service.FavoriteHelmetState();
-                const auto form = item.object->formID;
-                if (HandlesEquippedFavorite(state, form)) {
-                    REX::W32::MEMORY_BASIC_INFORMATION info{};
-                    const bool fromGrid = REX::W32::VirtualQuery(_ReturnAddress(), &info, sizeof(info)) &&
-                        info.allocationBase == g_grid;
-                    const auto* armor = item.object->As<RE::TESObjectARMO>();
-                    try {
-                        if (RouteGridUnequip({
-                                .gridCaller = fromGrid, .player = true,
-                                .standaloneHelmet = fromGrid && armor && RuntimeDetail::IsStandaloneHelmetArmor(*armor),
-                                .explicitSlot = slot != nullptr, .queued = queued, .forced = forced,
-                                .playSounds = sounds, .applyNow = now, .replacing = replacing != nullptr },
-                                state, form, [&](auto id) { return service.QueueFavoriteToggle(id); })) {
-                            return true;
-                        }
-                    } catch (...) {
-                        REX::WARN("[Favorites] Grid toggle unavailable, keeping the original unequip");
-                    }
-                }
-            }
-            return g_unequip(manager, actor, item, slot, queued, forced, sounds, now, replacing);
-        }
-
-        void InstallGrid()
-        {
-            g_grid = REX::W32::GetModuleHandleW(L"FavoritesMenuGrid.dll");
-            if (!g_grid) return;
-            // 1.16.244 ActorEquipManager::UnequipObject starts with a single
-            // five-byte, position-independent mov [rsp+18h], rbx. Leave an
-            // unfamiliar or previously detoured entry untouched.
-            constexpr std::array<std::uint8_t, 5> first{ 0x48, 0x89, 0x5C, 0x24, 0x18 };
-            constexpr auto size = first.size() + sizeof(REL::ASM::JMP14);
-            REL::Relocation<std::uintptr_t> target{ RE::ID::ActorEquipManager::UnequipObject };
-            const auto address = target.address();
-            auto& trampoline = REL::GetTrampoline();
-            if (!address || std::memcmp(reinterpret_cast<const void*>(address), first.data(), first.size()) != 0 ||
-                trampoline.free_size() < size + sizeof(REL::ASM::JMP14)) {
-                REX::WARN("[Favorites] Grid detected but unequip hook unavailable, leaving Grid unchanged");
-                return;
-            }
-            auto* gateway = static_cast<std::byte*>(trampoline.allocate(size));
-            std::memcpy(gateway, first.data(), first.size());
-            const REL::ASM::JMP14 resume{ address + first.size() };
-            std::memcpy(gateway + first.size(), &resume, sizeof(resume));
-            g_unequip = reinterpret_cast<Unequip>(gateway);
-            target.write_jmp<5>(&OnUnequip);
-            REX::INFO("[Favorites] Favorites Menu Grid detected, equipped helmet routing active");
-        }
     }
 
     bool Install()
@@ -190,7 +124,6 @@ namespace SuitProtocol::FavoriteHelmetHook
             }
         }
 
-        InstallGrid();
         REX::INFO("[Feature] favorite helmet toggle hooked");
         return true;
     }

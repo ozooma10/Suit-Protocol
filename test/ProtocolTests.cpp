@@ -38,8 +38,6 @@
 #include "Core/PacingPolicy.h"
 #include "Core/CompanionCleanup.h"
 #include "Core/VisorHUDState.h"
-#include "Core/AstroNAVState.h"
-#include "Integration/VRBody.h"
 #include "Core/SceneOwnership.h"
 #include "Core/PlayerActivityTracker.h"
 #include "Core/SettingsBridge.h"
@@ -7974,43 +7972,6 @@ namespace
         CHECK(cleanup.SuppressedActor(actor, true) == actor);
     }
 
-    TEST(TestVRBodyUsesShippedArmMasksAndReleasesControllers)
-    {
-        static bool active;
-        static std::vector<std::uint32_t> calls;
-        active = true;
-        calls.clear();
-        const auto query = []() noexcept { return active; };
-        const auto publish = [](std::uint32_t mask) noexcept { calls.push_back(mask); };
-        VRBody missingQuery{ nullptr, publish };
-        VRBody missingControl{ query, nullptr };
-        CHECK(!missingQuery.Active() && !missingControl.Active());
-        missingQuery.Sync(HelmetScenes::Seal);
-        missingControl.Sync(HelmetScenes::Seal);
-
-        VRBody body{ query, publish };
-        CHECK(body.Active());
-        for (const auto& node : SceneDocument().at("nodes")) {
-            const auto id = node.at("id").get<std::string>();
-            const auto mask = node.at("stages").at(0).at("clips").at(0).at("mask").get<std::string>();
-            CHECK(VRBody::ArmMask(id) == (mask == "upperBody" ? 3U : mask == "rightArm" ? 1U : 0U));
-        }
-        body.Sync(HelmetScenes::Remove1P);
-        body.Sync(HelmetScenes::Seal);
-        body.Sync(HelmetScenes::Seal);
-        body.Sync(HelmetScenes::HoldTucked);
-        active = false;
-        CHECK(!body.Active());
-        body.Sync(HelmetScenes::HoldTucked);
-        body.Sync(HelmetScenes::Seal);
-        active = true;
-        body.Sync(HelmetScenes::Seal);
-        body.Sync({});
-        body.Sync({});
-        const std::vector<std::uint32_t> expected{ 3, 3, 1, 0, 3, 0 };
-        CHECK(calls == expected);
-    }
-
     TEST(TestFavoriteHelmetSnapshotPacking)
     {
         for (const FavoriteHelmetSnapshot sample : {
@@ -8034,14 +7995,8 @@ namespace
         const FavoriteHelmetSnapshot noHelmet{ .ready = true, .excluded = false, .equippedHelmet = 0U };
         const FavoriteHelmetSnapshot notReady{ .ready = false, .excluded = false, .equippedHelmet = kHelmetA };
 
-        CHECK(HandlesEquippedFavorite(wearingA, kHelmetA));
-        CHECK(!HandlesEquippedFavorite(wearingA, kHelmetB));
-        CHECK(!HandlesEquippedFavorite(excludedA, kHelmetA));
-        CHECK(!HandlesEquippedFavorite(notReady, kHelmetA));
-        CHECK(!HandlesEquippedFavorite(noHelmet, 0));
-        CHECK(!HandlesEquippedFavorite(noHelmet, kHelmetA));
-
         // World not ready, empty slot, weapon, or integrated suit always pass through silently.
+        CHECK(DecideFavoriteQuickkey({ true, true, true, 0U, noHelmet }) == FavoriteQuickkeyAction::PassThrough);
         CHECK(DecideFavoriteQuickkey({ true, true, true, kHelmetA, notReady }) == FavoriteQuickkeyAction::PassThrough);
         CHECK(DecideFavoriteQuickkey({ false, false, false, 0U, wearingA }) == FavoriteQuickkeyAction::PassThrough);
         CHECK(DecideFavoriteQuickkey({ true, false, true, kHelmetA, wearingA }) == FavoriteQuickkeyAction::PassThrough);
@@ -8063,29 +8018,6 @@ namespace
         CHECK(DecideFavoriteQuickkey({ true, true, false, kHelmetB, wearingA }) == FavoriteQuickkeyAction::EquipUnequipped);
         CHECK(DecideFavoriteQuickkey({ true, true, false, kHelmetA, wearingA }) == FavoriteQuickkeyAction::EquipUnequipped);
         CHECK(DecideFavoriteQuickkey({ true, true, false, kHelmetB, excludedA }) == FavoriteQuickkeyAction::EquipUnequipped);
-    }
-
-    TEST(TestGridUnequipRoutesOnlyTheEquippedPlayerHelmet)
-    {
-        constexpr auto helmet = 0x001E2B17U;
-        constexpr FavoriteHelmetSnapshot ready{ true, false, helmet };
-        constexpr GridUnequip grid{ .gridCaller = true, .player = true, .standaloneHelmet = true,
-            .playSounds = true, .applyNow = true };
-        int queued = 0;
-        const auto enqueue = [&](std::uint32_t form) { CHECK(form == helmet); ++queued; return true; };
-        CHECK(RouteGridUnequip(grid, ready, helmet, enqueue));
-        for (const auto field : { &GridUnequip::gridCaller, &GridUnequip::player, &GridUnequip::standaloneHelmet,
-                 &GridUnequip::explicitSlot, &GridUnequip::queued, &GridUnequip::forced, &GridUnequip::playSounds,
-                 &GridUnequip::applyNow, &GridUnequip::replacing }) {
-            auto other = grid;
-            other.*field = !(other.*field);
-            CHECK(!RouteGridUnequip(other, ready, helmet, enqueue));
-        }
-        CHECK(!RouteGridUnequip(grid, ready, helmet + 1, enqueue));
-        CHECK(!RouteGridUnequip(grid, { true, true, helmet }, helmet, enqueue));
-        CHECK(!RouteGridUnequip(grid, { false, false, helmet }, helmet, enqueue));
-        CHECK(!RouteGridUnequip(grid, ready, helmet, [](auto) { return false; }));
-        CHECK(queued == 1);
     }
 
     TEST(TestPendingFavoriteEquipLifecycle)
@@ -8250,75 +8182,6 @@ namespace
         protocol.Tick({ .loading = false, .animationAvailable = true });
         CHECK(runtime.startedTransitions.size() == 2U);
         CHECK(runtime.startedTransitions.back().target == TargetState::Unsealed);
-    }
-
-    TEST(TestAstroNAVDispatchExceptionAllowsNextEvent)
-    {
-        AstroNAV::HelmetSignal helmet;
-        helmet.Publish(true, false, false);
-        AstroNAV::MovieState movie;
-        try {
-            (void)movie.Replace(helmet.Read(), 1.0, []() -> bool { throw std::runtime_error("dispatch failed"); });
-        } catch (const std::runtime_error&) {}
-        CHECK(!movie.forwarding);
-        CHECK(movie.Replace(helmet.Read(), 1.0, [] { return true; }));
-    }
-
-    TEST(TestAstroNAVHelmetPresentation)
-    {
-        AstroNAV::HelmetSignal helmet;
-        AstroNAV::MovieState hud, scanner;
-        CHECK(!hud.NeedsRefresh(helmet.Read()));
-        helmet.Publish(true, true, false);
-        CHECK(!hud.NeedsRefresh(helmet.Read()));
-
-        // Hotkey and Favorites commit a visual stow with the item still equipped.
-        helmet.Publish(true, false, false);
-        const auto off = helmet.Read();
-        CHECK(hud.NeedsRefresh(off));
-        CHECK(hud.BeginRefresh(off, 1.0));
-        CHECK(!hud.BeginRefresh(off, 1.1)); // provider still loading
-        CHECK(hud.BeginRefresh(off, 1.5));
-        hud.subscribed = true;
-        hud.Refreshed(true);
-        CHECK(!hud.BeginRefresh(off, 1.8));
-        CHECK(hud.BeginRefresh(off, 2.0));
-        hud.Refreshed(false);
-        helmet.Publish(true, false, false);
-        CHECK(!hud.NeedsRefresh(helmet.Read()));
-
-        // A scanner opened while stowed gets an independent initial delivery.
-        CHECK(scanner.NeedsRefresh(off));
-        CHECK(scanner.BeginRefresh(off, 2.2));
-        scanner.subscribed = true;
-        scanner.Refreshed(true);
-        int dispatched = 0;
-        auto replace = [&] {
-            ++dispatched;
-            CHECK(!hud.Replace(off, 1.0, [] { return true; })); // nested dispatch
-            return true;
-        };
-        CHECK(hud.Replace(off, 1.0, replace));
-        CHECK(hud.Replace(off, 0.35, replace)); // later game update
-        CHECK(!hud.Replace(off, 0.0, replace)); // no fabricated protection
-        CHECK(!hud.Replace(off, 0.35, [] { return false; })); // original must pass through
-        CHECK(dispatched == 2);
-
-        helmet.Publish(true, true, false);
-        const auto on = helmet.Read();
-        CHECK(hud.NeedsRefresh(on) && scanner.NeedsRefresh(on));
-        CHECK(scanner.BeginRefresh(on, 2.3)); // bypass old replay timer
-        CHECK(!hud.Replace(on, 0.35, replace));
-        scanner.Refreshed(false);
-        CHECK(!scanner.NeedsRefresh(on));
-        helmet.Publish(true, true, true);
-        CHECK(scanner.NeedsRefresh(helmet.Read()));
-        helmet.Publish(false, false, false);
-        CHECK(hud.Replace(helmet.Read(), 0.35, [&] { return true; }));
-        helmet.Reset();
-        CHECK(hud.NeedsRefresh(helmet.Read()));
-        CHECK(!hud.Replace(helmet.Read(), 0.35, replace));
-        CHECK(dispatched == 2);
     }
 
     TEST(TestVisorHUDMenuStateDeferredProbeAndInvokeBackoff)

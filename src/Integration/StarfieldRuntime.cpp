@@ -20,7 +20,6 @@
 #include "Integration/HeadlampControl.h"
 #include "Integration/HelmetModelSelection.h"
 #include "Integration/OSFEngineAPI.h"
-#include "Integration/VRBody.h"
 
 #include "RE/B/BSScriptUtil.h"
 #include "RE/S/Script.h"
@@ -673,7 +672,7 @@ namespace SuitProtocol
 
     RE::NiPointer<RE::NiAVObject> StarfieldRuntime::ActiveFirstPersonRoot(RE::Actor* player) const
     {
-        if (m_actor || !player || PlayerVRBody().Active()) return {};
+        if (m_actor || !player) return {};
         auto* camera = RE::PlayerCamera::GetSingleton();
         if (!camera || !camera->IsInFirstPerson()) return {};
         static const RE::BSFixedString kFirstPersonVar{ "bIsFirstPerson" };
@@ -953,16 +952,8 @@ namespace SuitProtocol
         return handle;
     }
 
-    void StarfieldRuntime::SyncVRArms(std::int32_t sceneHandle)
-    {
-        if (m_actor) return;
-        const bool owned = !m_activeFirstPersonScene && m_sceneOwnership.Owns(sceneHandle);
-        PlayerVRBody().Sync(owned ? std::string_view{ m_activeNodeId } : std::string_view{});
-    }
-
     void StarfieldRuntime::ResetHelmetSceneAppearance()
     {
-        SyncVRArms(0);
         EndFirstPersonFade();
         StopActorAudioChannel(false);
         m_activeFirstPersonScene = false;
