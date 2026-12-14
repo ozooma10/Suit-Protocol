@@ -52,35 +52,6 @@ namespace SuitProtocol
         FavoriteHelmetSnapshot state{};
     };
 
-    // Both input paths must refer to the same eligible player helmet.
-    constexpr bool HandlesEquippedFavorite(FavoriteHelmetSnapshot state, std::uint32_t formID) noexcept
-    {
-        return state.ready && !state.excluded && formID != 0 && state.equippedHelmet == formID;
-    }
-
-    struct GridUnequip
-    {
-        bool gridCaller{};
-        bool player{};
-        bool standaloneHelmet{};
-        bool explicitSlot{};
-        bool queued{};
-        bool forced{};
-        bool playSounds{};
-        bool applyNow{};
-        bool replacing{};
-    };
-
-    // Grid 1.1.1 handles the second click itself and suppresses UseQuickkey.
-    // Never consume an inventory unequip, a slot replacement or a failed enqueue.
-    constexpr bool RouteGridUnequip(const GridUnequip& call, FavoriteHelmetSnapshot state,
-        std::uint32_t formID, auto&& enqueue)
-    {
-        return call.gridCaller && call.player && call.standaloneHelmet && !call.explicitSlot &&
-            !call.queued && !call.forced && call.playSounds && call.applyNow && !call.replacing &&
-            HandlesEquippedFavorite(state, formID) && enqueue(formID);
-    }
-
     // Pure routing rule for FavoritesManager::UseQuickkey.
     // - Non-helmets, integrated suits, empty slots, and excluded states pass through silently to vanilla.
     // - The player's currently equipped standalone helmet toggles head <-> stowed via Suit Protocol.
@@ -91,7 +62,7 @@ namespace SuitProtocol
             return FavoriteQuickkeyAction::PassThrough;
         }
         if (in.itemEquipped) {
-            if (!HandlesEquippedFavorite(in.state, in.formID)) {
+            if (in.state.excluded || in.state.equippedHelmet != in.formID) {
                 return FavoriteQuickkeyAction::PassThrough;
             }
             return FavoriteQuickkeyAction::ToggleEquipped;
