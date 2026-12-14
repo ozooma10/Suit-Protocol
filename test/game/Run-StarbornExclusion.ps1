@@ -19,14 +19,22 @@ try {
         $null = Read-StarbornEquipment $form
         $start = Get-LogMark
         foreach ($preference in 0,1) {
-            Command @("player.setav 000B120B $preference", 'cgf "SuitProtocolNative.ToggleManual"',
+            # Built-in helmets can stay visible even with cosmetic hiding enabled.
+            # Compare against the game's mask before issuing plugin commands.
+            Command "player.setav 000B120B $preference"
+            $baseline = Read-StarbornEquipment $form
+            if ($baseline -notmatch '\[Presentation 00000014\] visual=\w+ vanillaMask=0x([0-9A-F]+) override=NONE .*excluded=true integrated=true') {
+                throw "Missing vanilla presentation for integrated suit $form."
+            }
+            $mask = $Matches[1]
+            $expectedVisual = if ([Convert]::ToUInt32($mask, 16) -band 2) { 'SEALED' } else { 'UNSEALED' }
+            Command @('cgf "SuitProtocolNative.ToggleManual"',
                 'cgf "SuitProtocolNative.ToggleHelmetHold"', 'cgf "SuitProtocolNative.RequestState" false 0 false',
                 'cgf "SuitProtocolNative.RequestState" true 1 true')
             $state = Get-Dump
             $equipment = Read-StarbornEquipment $form
-            $expectedVisual = if ($preference -eq 0) { 'SEALED' } else { 'UNSEALED' }
             if ($equipment -notmatch 'diagnostic: proxy=absent location=detached desiredVisible=false' -or
-                $equipment -notmatch ("\[Presentation 00000014\] visual=$expectedVisual .*override=NONE\b") -or
+                $equipment -notmatch "\[Presentation 00000014\] visual=$expectedVisual vanillaMask=0x$mask override=NONE .*excluded=true integrated=true" -or
                 $state -notmatch 'override=NONE active=false helmetHold=false' -or
                 $state -notmatch '\[ProtocolDump\] pending=NONE') {
                 throw "Suit Protocol took control of $form with vanilla hide preference $preference."

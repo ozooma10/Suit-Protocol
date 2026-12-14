@@ -28,6 +28,7 @@ function Held {
     [int]([regex]::Match($sample, '\[Companion 00005986\].*scene=(\d+) ').Groups[1].Value)
 }
 try {
+    Show-FixtureSuits
     Command 'cgf "SuitProtocolFollowerTest.FollowSarah"'
     $null = State 'phase=2 desired=1 scene=0 hold=0 .*automatic=true'
     $line = (Get-LogMark $log)
@@ -57,8 +58,10 @@ try {
     Dialogue $false
     $null = State 'phase=0 desired=0 scene=0 hold=0 .*dialogueHeld=false'
     $observed = Since $line
-    if ($observed -notmatch "\[DialogueHold 00005986\] scene=$scene speed=0.000" -or
-        $observed -notmatch "\[DialogueHold 00005986\] scene=$scene speed=1.000") { throw 'The owned scene pause/resume was not observed.' }
+    $speed = '[SceneSpeed 00005986] scene=0x{0:x8} speed=' -f $scene
+    $paused = $observed.IndexOf($speed + '0.000', [StringComparison]::Ordinal)
+    $resumed = $observed.IndexOf($speed + '1.000', [StringComparison]::Ordinal)
+    if ($paused -lt 0 -or $resumed -le $paused) { throw "Scene $scene did not pause and resume in order." }
     Capture 'sarah-stowed-after-dialogue'
     Record 'real-dialogue-preserves-held-scene-and-resumes'
 

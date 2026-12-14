@@ -51,6 +51,7 @@ Capture any step with `./tools/Test-Companion.ps1 -Action Capture -Name editor`.
 | `Run-HeldDialogue` | Holding the helmet through dialogue | `-Automatic` |
 | `Run-Airlock` | Sealing in a real airlock. Run `-Check Prepare` first | `-Automatic -AirlockCandidate` |
 | `Run-ManualExposure` | Manual mode going into vacuum | `-Automatic` |
+| `Run-StowedHelmet` | Switch between belt clip, tucked, hidden and back | `-Automatic`, pass `-BenchDirectory` and start unsealed indoors with the Constellation helmet |
 | `Run-Performance` | Frame cost in play | `-Automatic` |
 | `first-person/Run-HelmetMotion` | First-person motion and camera switches | `-FirstPersonCandidate`, no `-Automatic` |
 | `Run-Deferrals`, `Run-DoorReversal`, `Run-HelmetVariants`, `Run-HelmetVisibility` | Waiting, doors, helmet models | `tools/Test-Arrival.ps1` |

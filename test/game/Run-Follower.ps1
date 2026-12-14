@@ -8,6 +8,7 @@ function Fixture([string]$name) { Command ('cgf "SuitProtocolFollowerTest.' + $n
 function Capture([string]$name) { $null = Save-Capture ($attempt + '-' + $name) }
 
 try {
+    Show-FixtureSuits -IncludeAndreja
     Fixture 'FollowSarah'
     $null = State 'phase=2 desired=1 scene=0 hold=0 .*automatic=true'
     Capture 'automatic-exposed-enrollment'
