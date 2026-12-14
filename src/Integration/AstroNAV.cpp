@@ -7,6 +7,8 @@
 #include "RE/S/ScaleformGFxFunctionHandler.h"
 #include "RE/S/ScaleformGFxValue.h"
 
+#include <memory>
+
 namespace SuitProtocol::AstroNAV
 {
     namespace
@@ -90,7 +92,7 @@ namespace SuitProtocol::AstroNAV
                 return display.Invoke("addEventListener", nullptr, args, 2);
             }
 
-            void Call(const Params& params) override
+            void Call(const Params& params) noexcept override try
             {
                 if (m_state.forwarding || !params.movie || !params.movie->asMovieRoot ||
                     !params.args || !params.argCount || !params.args[0].IsObject()) return;
@@ -115,6 +117,8 @@ namespace SuitProtocol::AstroNAV
                 })) {
                     event.Invoke("stopImmediatePropagation");
                 }
+            } catch (...) {
+                REX::WARN("[AstroNAV] listener failed, leaving the original event intact");
             }
 
         private:
@@ -150,7 +154,7 @@ namespace SuitProtocol::AstroNAV
             return nullptr;
         }
 
-        void OnMovie(RE::IMenu* menu)
+        void OnMovie(RE::IMenu* menu) noexcept try
         {
             if (!menu || !menu->uiMovie || !menu->uiMovie->asMovieRoot) return;
             const char* name = VisorClass(menu->menuName.c_str());
@@ -165,10 +169,12 @@ namespace SuitProtocol::AstroNAV
             if (display.HasMember("OnSuitProtocolHelmetState") || !Resolve(root, display, name, definition)) return;
 
             // The movie owns the AS functions. Keep no UI handles across frames.
-            auto* listener = new Listener();
+            const auto release = [](Listener* listener) { listener->Release(); };
+            std::unique_ptr<Listener, decltype(release)> listener{ new Listener(), release };
             const bool armed = listener->Attach(root, display);
-            listener->Release();
             REX::INFO("[AstroNAV] detected {}, helmet listener installed={}", name, armed);
+        } catch (...) {
+            REX::WARN("[AstroNAV] could not install the helmet listener");
         }
     }
 

@@ -8261,6 +8261,18 @@ namespace
         CHECK(runtime.startedTransitions.back().target == TargetState::Unsealed);
     }
 
+    TEST(TestAstroNAVDispatchExceptionAllowsNextEvent)
+    {
+        AstroNAV::HelmetSignal helmet;
+        helmet.Publish(true, false, false);
+        AstroNAV::MovieState movie;
+        try {
+            (void)movie.Replace(helmet.Read(), 1.0, []() -> bool { throw std::runtime_error("dispatch failed"); });
+        } catch (const std::runtime_error&) {}
+        CHECK(!movie.forwarding);
+        CHECK(movie.Replace(helmet.Read(), 1.0, [] { return true; }));
+    }
+
     TEST(TestAstroNAVHelmetPresentation)
     {
         AstroNAV::HelmetSignal helmet;

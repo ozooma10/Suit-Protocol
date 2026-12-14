@@ -66,9 +66,12 @@ namespace SuitProtocol::AstroNAV
         {
             if (forwarding || !HelmetSignal::Hidden(signal) || !(protection > 0.0)) return false;
             forwarding = true;
-            const bool success = dispatch();
-            forwarding = false;
-            return success;
+            struct Reset
+            {
+                bool& flag;
+                ~Reset() { flag = false; }
+            } reset{ forwarding };
+            return dispatch();
         }
 
     private:
