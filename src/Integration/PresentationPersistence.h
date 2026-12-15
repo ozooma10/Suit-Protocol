@@ -5,6 +5,9 @@
 namespace SuitProtocol::PresentationPersistence
 {
     bool Register();
+    ManualHelmet GetManualHelmet() noexcept;
+    void SetManualHelmet(ManualHelmet helmet) noexcept;
+
     // Legacy v1.0.x / v1.1.0 save migration helpers. Callbacks exchange scalar state
     // only; actual one-shot Actor Value restoration runs on the verified frame drain.
     bool HasLegacyPlayer() noexcept;

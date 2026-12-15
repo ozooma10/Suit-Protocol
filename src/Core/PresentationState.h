@@ -7,6 +7,26 @@
 
 namespace SuitProtocol
 {
+    // MANU v1 stores only the settled player presentation. Scene handles, held
+    // poses and pending requests belong to the outgoing world.
+    enum class ManualHelmet : std::uint32_t { Unset = 0, Sealed = 1, Stowed = 2 };
+
+    [[nodiscard]] constexpr ManualHelmet SavedManualHelmet(const Status& player) noexcept
+    {
+        // Match Protocol::SettleInterrupted on either side of the commit cue.
+        const auto target = player.committed && player.active ? player.active->target : player.stable;
+        return IsSealed(target) ? ManualHelmet::Sealed : ManualHelmet::Stowed;
+    }
+
+    [[nodiscard]] constexpr std::optional<TargetState> PlayerLoadTarget(
+        BehaviorMode mode, ManualHelmet saved, bool canHideHelmet) noexcept
+    {
+        if (!canHideHelmet) return TargetState::Sealed;
+        if (mode == BehaviorMode::Automatic) return std::nullopt;
+        // Older saves have no manual choice. Vanilla auto-hide isn't a request to remove it.
+        return saved == ManualHelmet::Stowed ? TargetState::Unsealed : TargetState::Sealed;
+    }
+
     // Legacy v1.0.x / v1.1.0 save migration state for owned Actor Values stored in
     // older .osf sidecars. New saves never acquire AV ownership and clear migrated entries.
     class PresentationState

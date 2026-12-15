@@ -35,6 +35,7 @@
 #include "Core/HelmetPolicyCadence.h"
 #include "Core/HelmetStateReport.h"
 #include "Core/PresentationState.h"
+#include "Integration/ManualHelmetRecord.h"
 #include "Core/FollowerDiscovery.h"
 #include "Core/CompanionStagger.h"
 #include "Core/PacingPolicy.h"
@@ -3170,6 +3171,91 @@ namespace
             cleanup.Request(CompanionReleaseReason::SelectionChanged);
             CHECK(cleanup.SuppressedActor(actor, true) == 0);
         }
+    }
+
+    TEST(TestManualHelmetRecord)
+    {
+        struct Record { std::uint32_t type{}, version{}, length{}, data{}; } record;
+        OSFRecordWriterV1 writer{
+            .size = sizeof(OSFRecordWriterV1), .context = &record,
+            .OpenRecord = [](OSFRecordWriterV1* w, std::uint32_t type, std::uint32_t version) -> std::uint8_t {
+                *static_cast<Record*>(w->context) = { type, version };
+                return 1;
+            },
+            .WriteRecordData = [](OSFRecordWriterV1* w, const void* data, std::uint32_t length) -> std::uint8_t {
+                auto& r = *static_cast<Record*>(w->context);
+                if (length != sizeof(r.data)) return 0;
+                r.length = length;
+                std::memcpy(&r.data, data, length);
+                return 1;
+            }
+        };
+        OSFRecordReaderV1 reader{
+            .size = sizeof(OSFRecordReaderV1), .context = &record,
+            .ReadRecordData = [](OSFRecordReaderV1* r, void* data, std::uint32_t length) -> std::uint32_t {
+                const auto& item = *static_cast<Record*>(r->context);
+                if (length != item.length) return 0;
+                std::memcpy(data, &item.data, length);
+                return length;
+            }
+        };
+        CHECK(ManualHelmetRecord::Write(&writer, ManualHelmet::Unset) && !record.type);
+        for (const auto saved : { ManualHelmet::Sealed, ManualHelmet::Stowed }) {
+            CHECK(ManualHelmetRecord::Write(&writer, saved));
+            CHECK(record.type == OSF_PERSISTENCE_FOURCC('M', 'A', 'N', 'U'));
+            auto restored = ManualHelmet::Unset;
+            CHECK(ManualHelmetRecord::Read(&reader, record.version, record.length, restored));
+            CHECK(restored == saved);
+            CHECK(!ManualHelmetRecord::Read(&reader, record.version, record.length, restored));
+        }
+        auto restored = ManualHelmet::Unset;
+        CHECK(!ManualHelmetRecord::Read(&reader, 2, record.length, restored));
+        CHECK(!ManualHelmetRecord::Read(&reader, 1, record.length - 1, restored));
+        record.data = 3;
+        CHECK(!ManualHelmetRecord::Read(&reader, 1, record.length, restored));
+        CHECK(restored == ManualHelmet::Unset);
+    }
+
+    TEST(TestManualReloadRestoresTheSaveEvenWhenVanillaDisagrees)
+    {
+        for (const auto target : { TargetState::Sealed, TargetState::Unsealed }) {
+            Rig rig{ target };
+            const auto saved = SavedManualHelmet(rig.protocol.GetStatus());
+            // Change the live state after saving. Neither that state nor vanilla's
+            // breathable-area mask should determine what comes back after death.
+            rig.protocol.Snap(TargetFor(!IsSealed(target)));
+            rig.protocol.ResetForLoad();
+            rig.runtime.visualSealed = !IsSealed(target);
+            const auto restore = PlayerLoadTarget(BehaviorMode::Manual, saved, true);
+            rig.protocol.Reconcile(restore);
+            rig.protocol.Reconcile(restore); // TESLoadGameEvent can repeat reconciliation.
+            const auto status = rig.protocol.GetStatus();
+            CHECK(status.stable == target && status.desired == target);
+            CHECK(rig.runtime.visualSealed == IsSealed(target));
+            CHECK(rig.runtime.stowedHelmetVisible == !IsSealed(target));
+            CHECK(!status.active && !status.pending && rig.runtime.startedTransitions.empty());
+        }
+        CHECK(PlayerLoadTarget(BehaviorMode::Manual, ManualHelmet::Unset, true) == TargetState::Sealed);
+        CHECK(PlayerLoadTarget(BehaviorMode::Manual, ManualHelmet::Stowed, false) == TargetState::Sealed);
+        CHECK(!PlayerLoadTarget(BehaviorMode::Automatic, ManualHelmet::Sealed, true));
+        CHECK(PlayerLoadTarget(BehaviorMode::Automatic, ManualHelmet::Stowed, false) == TargetState::Sealed);
+    }
+
+    TEST(TestManualSaveUsesCommitNotPendingMotion)
+    {
+        Rig rig{ TargetState::Sealed };
+        rig.protocol.Submit({ .target = TargetState::Unsealed, .kind = RequestKind::Manual });
+        CHECK(SavedManualHelmet(rig.protocol.GetStatus()) == ManualHelmet::Sealed);
+        rig.protocol.Tick({});
+        const auto handle = rig.protocol.GetStatus().sceneHandle;
+        CHECK(handle != 0);
+        rig.protocol.OnCue(handle, "suitprotocol.helmet.hide_head");
+        CHECK(!rig.runtime.visualSealed);
+        CHECK(SavedManualHelmet(rig.protocol.GetStatus()) == ManualHelmet::Sealed);
+        rig.protocol.OnCue(handle, "suitprotocol.transition.commit");
+        CHECK(SavedManualHelmet(rig.protocol.GetStatus()) == ManualHelmet::Stowed);
+        rig.protocol.OnSceneEnd(handle, true);
+        CHECK(SavedManualHelmet(rig.protocol.GetStatus()) == ManualHelmet::Stowed);
     }
 
     TEST(TestLegacyPresentationMigrationStoreAndDecoder)

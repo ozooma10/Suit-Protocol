@@ -103,7 +103,7 @@ namespace SuitProtocol
             return fail("SFSE tasks and OSF Animation Engine Services API are required");
         }
         if (!PresentationPersistence::Register()) {
-            REX::WARN("[Runtime] OSF per-save persistence unavailable; legacy v1.1 save AV migration skipped");
+            REX::WARN("[Runtime] OSF per-save persistence unavailable; manual helmet position and legacy AV migration disabled");
         }
         m_engineEventToken = engine->Subscribe([](OSF::API::EngineEvent event, void* context) {
             if (event != OSF::API::EngineEvent::WorldReset) return;
@@ -124,6 +124,8 @@ namespace SuitProtocol
             // retain only our cloned companion visuals so Tick can detach them if the old
             // skeleton stays live.
             std::scoped_lock lock{ self.m_protocolLock };
+            // Also clear the outgoing choice when the optional persistence client is unavailable.
+            PresentationPersistence::SetManualHelmet(ManualHelmet::Unset);
             if (self.m_initialized) {
                 self.ReleaseRetiredWorldRefsLocked(EngineMutationBlocked());
             }
@@ -395,7 +397,6 @@ namespace SuitProtocol
                     m_runtime->RefreshHelmetPresentation(nowSeconds, forceConditions, &protocolStatus));
                 if (m_needsReconcile) {
                     ExecuteReconciliation(ReconcileOrigin::Load);
-                    m_needsReconcile = false;
                 } else {
                     m_place.Commit(step.place);
                     // Vanilla starts or stops drawing the suit on a settlement
@@ -1322,6 +1323,11 @@ namespace SuitProtocol
         m_runtime->ResetHeadlamp();
         m_runtime->InvalidateEquippedHelmet();
         m_runtime->RefreshHelmetPresentation();
+        if (origin == ReconcileOrigin::Load && m_settings.mode == BehaviorMode::Manual && !m_runtime->HasPresentationSample()) {
+            // Don't replace a saved stow with a seal while the first mask is unavailable.
+            m_needsReconcile = true;
+            return;
+        }
         const bool excluded = m_runtime->HelmetPresentationExcluded();
         const bool carriable = m_runtime->EquippedHelmetCarriable();
         bool stageStowToHead = false;
@@ -1349,10 +1355,15 @@ namespace SuitProtocol
             forced = TargetState::Unsealed;
         } else if (snapFavoriteSeal) {
             forced = TargetState::Sealed;
+        } else if ((origin == ReconcileOrigin::Load || m_excluded) && !excluded &&
+                   m_runtime->HasEquippedHelmet() && m_runtime->HasPresentationSample()) {
+            // The entire suit may have been hidden on the first frame of a load.
+            forced = PlayerLoadTarget(m_settings.mode, PresentationPersistence::GetManualHelmet(), m_runtime->CanHideHelmet());
         } else if (m_settings.mode == BehaviorMode::Automatic && m_runtime->VanillaSealed() && !m_runtime->CanHideHelmet()) {
             forced = TargetState::Sealed;
         }
         m_protocol->Reconcile(forced);
+        if (origin == ReconcileOrigin::Load) m_needsReconcile = false;
         m_runtime->SyncPlayerHelmetAcoustics(true);
         m_autoPolicy.Reset();
         m_airlock.Reset();
@@ -1456,6 +1467,10 @@ namespace SuitProtocol
                         self.PublishPlayerTelemetry();
                     }
                 }
+                // A save can start between a synchronous commit cue and the next frame.
+                if (self.m_settings.mode == BehaviorMode::Manual && !self.m_worldResetPending.load(std::memory_order_acquire)) {
+                    PresentationPersistence::SetManualHelmet(SavedManualHelmet(self.m_protocol->GetStatus()));
+                }
                 return;
             }
             if (event->actor) {
@@ -1485,8 +1500,16 @@ namespace SuitProtocol
     void RuntimeService::PublishHelmetStates(const Status& player)
     {
         m_helmetStateScratch.clear();
-        m_helmetStateScratch.emplace_back(kPlayerFormID, ReportHelmetState(player,
-            m_runtime->HasEquippedHelmet() && !m_runtime->HelmetPresentationExcluded()));
+        const bool equipped = m_runtime->HasEquippedHelmet();
+        const bool handled = equipped && !m_runtime->HelmetPresentationExcluded();
+        m_helmetStateScratch.emplace_back(kPlayerFormID, ReportHelmetState(player, handled));
+        if (!m_needsReconcile && m_runtime->HasPresentationSample()) {
+            if (m_settings.mode != BehaviorMode::Manual || !equipped || m_runtime->EquippedIntegratedSuit()) {
+                PresentationPersistence::SetManualHelmet(ManualHelmet::Unset);
+            } else if (handled && player.phase != Phase::Reconciling) {
+                PresentationPersistence::SetManualHelmet(SavedManualHelmet(player));
+            }
+        }
         for (const auto& [id, session] : m_companions) m_helmetStateScratch.emplace_back(id, session->HelmetState());
         std::scoped_lock lock{ m_helmetStateLock };
         m_helmetStates.swap(m_helmetStateScratch);

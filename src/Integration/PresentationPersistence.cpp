@@ -1,5 +1,5 @@
 #include "Integration/PresentationPersistence.h"
-#include "Integration/OSFPersistenceAPI.h"
+#include "Integration/ManualHelmetRecord.h"
 
 #include <atomic>
 #include <mutex>
@@ -13,6 +13,7 @@ namespace SuitProtocol::PresentationPersistence
         constexpr auto kCompanion = OSF_PERSISTENCE_FOURCC('C', 'O', 'M', 'P');
         std::mutex g_lock;
         PresentationState g_state;
+        std::atomic<ManualHelmet> g_manualHelmet{ ManualHelmet::Unset };
         std::atomic_bool g_hasLegacyPlayer{ false };
         std::atomic_bool g_hasLegacyCompanions{ false };
 
@@ -22,10 +23,11 @@ namespace SuitProtocol::PresentationPersistence
             g_hasLegacyCompanions.store(g_state.HasPendingCompanions(), std::memory_order_release);
         }
 
-        void Loaded(PresentationState::Snapshot state)
+        void Loaded(PresentationState::Snapshot state, ManualHelmet helmet = ManualHelmet::Unset)
         {
             std::scoped_lock lock{ g_lock };
             g_state.Load(std::move(state));
+            SetManualHelmet(helmet);
             SyncFlagsLocked();
         }
 
@@ -33,6 +35,7 @@ namespace SuitProtocol::PresentationPersistence
         {
             PresentationState::Snapshot saved;
             { std::scoped_lock lock{ g_lock }; saved = g_state.Save(); }
+            if (!ManualHelmetRecord::Write(writer, GetManualHelmet())) return 0;
             if (!writer->OpenRecord(writer, kRecord, 1) || !writer->WriteRecordData(writer, &saved.player, sizeof(saved.player))) return 0;
             for (const auto& [actor, state] : saved.companions) {
                 const std::uint32_t companion[]{ actor, state.bits, state.automatic ? 1U : 0U };
@@ -40,20 +43,23 @@ namespace SuitProtocol::PresentationPersistence
             }
             return 1;
         } catch (const std::exception& e) {
-            REX::ERROR("[Persistence] could not save legacy presentation migration state: {}", e.what());
+            REX::ERROR("[Persistence] could not save helmet presentation: {}", e.what());
             return 0;
         } catch (...) {
-            REX::ERROR("[Persistence] could not save legacy presentation migration state");
+            REX::ERROR("[Persistence] could not save helmet presentation");
             return 0;
         }
 
         std::uint8_t Load(void*, OSFRecordReaderV1* reader) noexcept try
         {
             PresentationState::Snapshot saved;
+            auto helmet = ManualHelmet::Unset;
             std::uint32_t type{}, version{}, length{};
             bool playerSeen{};
             while (reader->GetNextRecordInfo(reader, &type, &version, &length)) {
-                if (type == kRecord) {
+                if (type == ManualHelmetRecord::kType) {
+                    if (!ManualHelmetRecord::Read(reader, version, length, helmet)) return 0;
+                } else if (type == kRecord) {
                     if (playerSeen || version != 1 || length != sizeof(saved.player) ||
                         reader->ReadRecordData(reader, &saved.player, sizeof(saved.player)) != sizeof(saved.player) ||
                         (saved.player & ~PresentationState::kPlayerMask)) return 0;
@@ -72,13 +78,13 @@ namespace SuitProtocol::PresentationPersistence
                     }
                 }
             }
-            Loaded(std::move(saved));
+            Loaded(std::move(saved), helmet);
             return 1;
         } catch (const std::exception& e) {
-            REX::ERROR("[Persistence] could not load legacy presentation migration state: {}", e.what());
+            REX::ERROR("[Persistence] could not load helmet presentation: {}", e.what());
             return 0;
         } catch (...) {
-            REX::ERROR("[Persistence] could not load legacy presentation migration state");
+            REX::ERROR("[Persistence] could not load helmet presentation");
             return 0;
         }
     }
@@ -98,6 +104,16 @@ namespace SuitProtocol::PresentationPersistence
             .revert = [](void*) { Loaded({}); }
         };
         return api->RegisterClient(api, &client) != 0;
+    }
+
+    ManualHelmet GetManualHelmet() noexcept
+    {
+        return g_manualHelmet.load(std::memory_order_relaxed);
+    }
+
+    void SetManualHelmet(ManualHelmet helmet) noexcept
+    {
+        g_manualHelmet.store(helmet, std::memory_order_relaxed);
     }
 
     bool HasLegacyPlayer() noexcept

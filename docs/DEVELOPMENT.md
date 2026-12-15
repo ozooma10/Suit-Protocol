@@ -59,6 +59,10 @@ visibility mask), and release cleanly without suppressing re-enrollment whenever
 
 ### Saves
 
+Manual mode stores the player's last committed helmet position in the `.osf` sidecar (`MANU` v1).
+On load, a stowed helmet stays stowed only where hiding is allowed. Missing records default to worn.
+Automatic mode ignores this record. Neither mode resumes an interrupted animation.
+
 Suit Protocol does not mutate cosmetic Actor Values during normal play. On loads of older v1.0.x / v1.1.0
 saves whose `.osf` sidecar recorded owned `000B120B`, `000B120D`, or `000A73F8` values, a one-shot migration
 restores any still-matching values back to their saved baselines and clears the record.
