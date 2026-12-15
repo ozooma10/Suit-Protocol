@@ -21,6 +21,7 @@
 #include "Integration/ThumbnailCapture.h"
 #include "Core/StarfieldNif.h"
 #include "Core/GripMotion.h"
+#include "Core/HelmetMirror.h"
 #include "Core/HapticPatterns.h"
 #include "Core/HelmetAudio.h"
 #include "Core/ProceduralPoseJuice.h"
@@ -64,6 +65,7 @@
 #include <functional>
 #include <iostream>
 #include <map>
+#include <utility>
 #include <set>
 #include <memory>
 #include <limits>
@@ -366,6 +368,35 @@ namespace
                     }
                 }
                 result.push_back(std::move(route));
+            }
+            // Validate every mirrored node against its original, including
+            // all intermediate transitions, cue timings and prop lifetimes.
+            const auto originalNodes = visited;
+            for (const auto& id : originalNodes) {
+                CHECK(HelmetScenes::PlaybackNode(id, false) == id);
+                const auto target = HelmetScenes::PlaybackNode(id, true);
+                CHECK(HelmetScenes::BaseNode(target) == id);
+                if (id == HelmetScenes::Equip1P || id == HelmetScenes::Remove1P || id.contains(".tucked")) {
+                    CHECK(target == id);
+                    continue;
+                }
+                CHECK(visited.insert(target).second);
+                auto expected = *nodes.at(id);
+                expected["id"] = target;
+                expected["name"] = expected.at("name").get<std::string>() + " - Left";
+                if (expected.contains("edges")) {
+                    for (auto& edge : expected["edges"]) {
+                        const auto next = edge.at("to").get<std::string>();
+                        edge["to"] = HelmetScenes::PlaybackNode(next, true);
+                    }
+                }
+                for (auto& clip : expected["stages"][0]["clips"])
+                    if (clip["mask"] == "rightArm") clip["mask"] = "leftArm";
+                if (expected.contains("action")) {
+                    for (auto& action : expected["action"])
+                        if (action["type"] == "osf.prop.attach") action["attachmentNode"] = "L_AnimObject1";
+                }
+                CHECK(*nodes.at(target) == expected);
             }
             CHECK(visited.size() == nodes.size());
             return result;
@@ -4613,6 +4644,22 @@ namespace
               std::abs(hRest[1] - hSwing[1]) < 1e-4F &&
               std::abs(hRest[2] - hSwing[2]) < 1e-4F);
 
+        // Opposite rim on the left. Neither the clip nor the helmet is a
+        // reflected mesh, and the collar stays locked even when twisted.
+        for (const int angle : { -180, -47, 0, 90, 180 }) {
+            auto left = layout;
+            ApplyBeltFit(left, { { 22, -17, 8 }, true, angle });
+            const auto pivot = ComposePlacement(left.anchorInHips, BuildTetherPivotPlacement(
+                left.pivotOriginInAnchor, activePose.strapOutRad, activePose.strapTanRad));
+            const auto shell = EvaluateTetheredHelmetInHips(left, activePose, nullptr);
+            const auto rim = mapPt(shell, -hx, hy, hz);
+            const auto seat = mapPt(pivot, left.cradleInPivot[0], left.cradleInPivot[1], left.cradleInPivot[2]);
+            for (int i = 0; i < 3; ++i) CHECK(std::abs(rim[i] - seat[i]) < 1e-5F);
+            CHECK(std::abs(det3(left.anchorInHips.rotation) - 1.F) < 1e-5F);
+            CHECK(std::abs(det3(shell.rotation) - 1.F) < 1e-5F);
+            CHECK(shell.scale == 1.F && left.anchorInHips.scale == 1.F);
+        }
+
         // 2. Wasp-waisted armored suits (hip wider than waist) increase pivot standoff & loaded rest angle.
         const SuitHipProfile varuun{ .beltRadius = 0.140F, .upperHipRadius = 0.167F, .lowerHipRadius = 0.160F, .measured = true };
         const auto varuunLayout = SolveBeltTetherLayout(varuun, &helmet);
@@ -4799,28 +4846,43 @@ namespace
         const auto file = FindProjectRoot() / "build" / "test-hip-fits.json";
         HipFits fits;
         const HipFitKey a{ "starfield.esm|1", "starfield.esm|2" }, b{ a.suit, "mod.esm|3" };
-        const HipFit base{ 7, -4, 1 }, other{ -500, 51, 500 };
+        const HipFit base{ { 7, -4, 1 } }, other{ { -500, 51, 500 }, true, -180 };
         CHECK(fits.Resolve(a).scope == FitScope::Automatic);
         fits.Set(a, FitScope::Suit, base);
-        CHECK(fits.Resolve(b).mm == base);
+        CHECK(fits.Resolve(b).fit == base);
         fits.Set(b, FitScope::Pair, {});
         fits.Write(file);
         fits.Set(a, FitScope::Suit, other);
         fits.Write(file);
+        const auto json = nlohmann::json::parse(std::ifstream(file));
+        CHECK(json.at("suits").at(a.suit).at("") == other.mm);
+        CHECK(json.at("clips").at(a.suit).at("").at("side") == "left");
+        CHECK(!json.at("clips").at(a.suit).contains(b.helmet));
         fits = HipFits::Read(file);
-        CHECK(fits.Resolve(a).mm == other);
+        CHECK(fits.Resolve(a).fit == other);
         CHECK(fits.Resolve({ "another.esm|1", b.helmet }).scope == FitScope::Automatic);
         CHECK(fits.Resolve(b).scope == FitScope::Pair);
-        CHECK(fits.Resolve(b).mm == HipFit{});
+        CHECK(fits.Resolve(b).fit == HipFit{});
         fits.Reset(b, FitScope::Pair);
-        CHECK(fits.Resolve(b).mm == other);
+        CHECK(fits.Resolve(b).fit == other);
         fits.Set(b, FitScope::Pair, base);
         fits.Reset(a, FitScope::Suit);
         CHECK(fits.Resolve(a).scope == FitScope::Automatic);
-        CHECK(fits.Resolve(b).mm == base);
+        CHECK(fits.Resolve(b).fit == base);
         fits.Reset(b, FitScope::Pair);
         fits.Write(file);
         CHECK(HipFits::Read(file).Empty());
+        CHECK(!nlohmann::json::parse(std::ifstream(file)).contains("clips"));
+        for (const auto* invalid : { R"({"side":"left","angle":181})", R"({"side":"right","angle":-181})",
+                 R"({"side":"right","angle":1.5})", R"({"side":"center","angle":0})",
+                 R"({"side":"left","angle":4294967296})", R"({"side":"left"})" }) {
+            auto bad = json;
+            bad["clips"][a.suit][""] = nlohmann::json::parse(invalid);
+            std::ofstream(file) << bad;
+            bool rejected{};
+            try { (void)HipFits::Read(file); } catch (const std::exception&) { rejected = true; }
+            CHECK(rejected);
+        }
         for (const auto* invalid : { "501", "-501", "1.5", "4294967296" }) {
             std::ofstream(file) << R"({"version":1,"suits":{"bad":{"":[1,2,)" << invalid << "]}}}";
             bool rejected{};
@@ -4836,11 +4898,11 @@ namespace
         CHECK(fits.Load(FindProjectRoot() / "dist/SFSE/Plugins/SuitProtocol", {}).empty());
         const auto ranger = fits.Resolve({ "starfield.esm|227CA0", "starfield.esm|1E2B17" });
         CHECK(ranger.fromAuthor && ranger.scope == FitScope::Suit && !ranger.CanReset());
-        CHECK((ranger.mm == HipFit{ 14, 4, 10 }));
+        CHECK((ranger.fit == HipFit{ 14, 4, 10 }));
 
         const auto mercury = fits.Resolve({ "starfield.esm|1D0F96", "starfield.esm|257806" });
         CHECK(mercury.fromAuthor && mercury.scope == FitScope::Pair && !mercury.CanReset());
-        CHECK((mercury.mm == HipFit{ 9, -5, 10 }));
+        CHECK((mercury.fit == HipFit{ 9, -5, 10 }));
         CHECK(fits.Resolve({ "starfield.esm|1D0F96", "starfield.esm|1E2B17" }).scope == FitScope::Automatic);
         CHECK(fits.Resolve({ "starfield.esm|1E2B18", "starfield.esm|1E2B17" }).scope == FitScope::Automatic);
     }
@@ -4854,7 +4916,7 @@ namespace
         const auto base = data / "HipFits.json", packs = data / "HipFits";
         const auto legacy = user / "HipFits.json", custom = user / "HipFits_Custom.json";
         const HipFitKey a{ "starfield.esm|1E2B18", "starfield.esm|1E2B17" }, b{ a.suit, "other.esm|000123" };
-        const HipFit suit{ 1, 2, 3 }, pair{ 7, -4, 0 }, changed{ -125, 83, 51 }, zero{};
+        const HipFit suit{ { 1, 2, 3 } }, pair{ { 7, -4, 0 }, false, 15 }, changed{ { -125, 83, 51 }, true, -31 }, zero{};
         HipFitLibrary fits;
         CHECK(fits.Load(data, user).empty() && fits.Empty());
         HipFits published;
@@ -4866,50 +4928,50 @@ namespace
         pack.Set(b, FitScope::Pair, changed);
         pack.Write(packs / "10-first.json");
         CHECK(fits.Load(data, user).empty() && !fits.Empty());
-        CHECK(fits.Resolve(a).fromAuthor && !fits.Resolve(a).CanReset() && fits.Resolve(a).mm == suit);
-        CHECK(fits.Resolve(b).fromAuthor && fits.Resolve(b).mm == pair);
+        CHECK(fits.Resolve(a).fromAuthor && !fits.Resolve(a).CanReset() && fits.Resolve(a).fit == suit);
+        CHECK(fits.Resolve(b).fromAuthor && fits.Resolve(b).fit == pair);
         CHECK(!fs::exists(custom));
 
         // A personal suit default covers published pairs. A zero override
         // is meaningful, and removing it reveals the next applicable layer.
         fits.Save(a, FitScope::Suit, &changed);
-        CHECK(fits.Resolve(b).mm == changed && fits.Resolve(b).CanReset());
+        CHECK(fits.Resolve(b).fit == changed && fits.Resolve(b).CanReset());
         fits.Save(b, FitScope::Pair, &zero);
         CHECK(fits.Load(data, user).empty());
-        CHECK(fits.Resolve(b).scope == FitScope::Pair && fits.Resolve(b).mm == zero);
+        CHECK(fits.Resolve(b).scope == FitScope::Pair && fits.Resolve(b).fit == zero);
         fits.Save(b, FitScope::Pair, nullptr);
-        CHECK(fits.Resolve(b).mm == changed);
+        CHECK(fits.Resolve(b).fit == changed);
         fits.Save(a, FitScope::Suit, nullptr);
-        CHECK(fits.Resolve(b).mm == pair && fits.Resolve(b).fromAuthor);
+        CHECK(fits.Resolve(b).fit == pair && fits.Resolve(b).fromAuthor);
         CHECK(HipFits::Read(custom).Empty() && !fs::exists(legacy));
-        CHECK(HipFits::Read(base).Resolve(a).mm == suit);
-        CHECK(HipFits::Read(packs / "90-last.json").Resolve(b).mm == pair);
+        CHECK(HipFits::Read(base).Resolve(a).fit == suit);
+        CHECK(HipFits::Read(packs / "90-last.json").Resolve(b).fit == pair);
 
         // Existing Documents files are imported only while no custom file
         // exists. A reset must stay reset after restarting.
         fs::remove(custom);
         pack.Write(legacy);
-        CHECK(fits.Load(data, user).empty() && fits.Resolve(b).mm == changed);
+        CHECK(fits.Load(data, user).empty() && fits.Resolve(b).fit == changed);
         CHECK(!fits.Resolve(b).fromAuthor && !fs::exists(custom));
         fits.Save(a, FitScope::Pair, &zero);
-        CHECK(HipFits::Read(custom).Resolve(b).mm == changed);
+        CHECK(HipFits::Read(custom).Resolve(b).fit == changed);
         fits.Save(b, FitScope::Pair, nullptr);
-        CHECK(fits.Load(data, user).empty() && fits.Resolve(b).mm == pair);
-        CHECK(HipFits::Read(legacy).Resolve(b).mm == changed);
+        CHECK(fits.Load(data, user).empty() && fits.Resolve(b).fit == pair);
+        CHECK(HipFits::Read(legacy).Resolve(b).fit == changed);
 
         // A broken pack cannot disable personal edits. A broken personal
         // file cannot be replaced by an edit or silently fall back to legacy.
         std::ofstream(packs / "90-last.json") << "bad";
         CHECK(fits.Load(data, user).size() == 1);
-        CHECK(fits.Resolve(b).fromAuthor && fits.Resolve(b).mm == changed);
+        CHECK(fits.Resolve(b).fromAuthor && fits.Resolve(b).fit == changed);
         fits.Save(a, FitScope::Pair, nullptr);
         CHECK(HipFits::Read(custom).Empty());
         std::ofstream(custom) << "bad";
         CHECK(fits.Load(data, user).size() == 2);
-        CHECK(fits.Resolve(a).fromAuthor && fits.Resolve(a).mm == suit);
+        CHECK(fits.Resolve(a).fromAuthor && fits.Resolve(a).fit == suit);
         bool rejected{};
         try { fits.Save(a, FitScope::Suit, &zero); } catch (const std::exception&) { rejected = true; }
-        CHECK(rejected && fs::file_size(custom) == 3 && fits.Resolve(a).mm == suit);
+        CHECK(rejected && fs::file_size(custom) == 3 && fits.Resolve(a).fit == suit);
         for (const auto& file : { custom, legacy, base, packs / "10-first.json", packs / "90-last.json",
                  packs, user, data, root }) fs::remove(file);
     }
@@ -5128,7 +5190,7 @@ namespace
 
     TEST(TestHipFitAxes)
     {
-        HipFit fit{};
+        HipOffsets fit{};
         NudgeHipFit(fit, 1, 300);
         CHECK(fit[1] == 300);
         NudgeHipFit(fit, 1, std::numeric_limits<int>::max());
@@ -5153,7 +5215,7 @@ namespace
         CHECK(edit.Dirty());
         CHECK((edit.draft == HipFit{ 3, 2, 7 }));
         edit.Drag(1.F, 0, -0.5F);
-        CHECK(edit.draft[0] == 1);
+        CHECK(edit.draft.mm[0] == 1);
         edit.Drag(100.F, -100.F, 0);
         CHECK((edit.draft == HipFit{ 251, -98, 7 }));
         edit.Drag(400.F, -500.F, 1);
@@ -5162,6 +5224,81 @@ namespace
         CHECK(!edit.Dirty());
         CHECK((edit.draft == HipFit{ 2, 4, 7 }));
         CHECK(edit.along == 0 && edit.height == 0);
+    }
+
+    TEST(TestBeltFitEditorCommands)
+    {
+        using namespace HipPreviewPanel;
+        HipFitDraft edit;
+        edit.Begin({ { { 7, 6, 5 } }, FitScope::Suit });
+        Adjust(edit, ClipLeft, false);
+        Adjust(edit, AngleMore, false);
+        CHECK(!edit.Dirty());
+        Adjust(edit, ClipLeft, true);
+        Adjust(edit, ClipLeft, true);
+        CHECK(edit.Dirty() && edit.draft.leftClip);
+        Adjust(edit, ClipRight, true);
+        CHECK(!edit.Dirty());
+        Adjust(edit, AngleLess, true);
+        CHECK(edit.Dirty() && edit.draft.clipAngleDeg == -1);
+        Adjust(edit, AngleMore, true);
+        CHECK(!edit.Dirty());
+        edit.TurnClip(999);
+        CHECK(edit.draft.clipAngleDeg == 180);
+        edit.TurnClip(-999);
+        CHECK(edit.draft.clipAngleDeg == -180);
+        Adjust(edit, ClipLeft, true);
+        edit.Begin({ edit.draft, FitScope::Pair });
+        Adjust(edit, Forward, false);
+        CHECK((edit.draft == HipFit{ { 8, 6, 5 }, true, -180 }));
+        edit.Begin(edit.baseline);
+        CHECK(!edit.Dirty() && edit.draft.mm[0] == 7);
+    }
+
+    TEST(TestBeltFitSideAndAngle)
+    {
+        SuitHipProfile shape{ .beltNormalAzRad = -1.08F, .beltNormalPitchRad = .07F };
+        shape.beltSkinWeights = { .50F, 0.F, 0.F, 0.F, 0.F, .25F, .05F, .15F, .05F };
+        const auto base = SolveBeltTetherLayout(shape, nullptr);
+        constexpr HipOffsets mm{ 18, -9, 14 };
+        const auto automatic = EvaluateHipPreview(base, {}, {}, nullptr);
+        CHECK(automatic.clipInHips.translation == base.anchorInHips.translation);
+        CHECK(automatic.clipInHips.rotation == base.anchorInHips.rotation);
+        const auto right = EvaluateHipPreview(base, {}, { mm }, nullptr);
+        const auto turned = EvaluateHipPreview(base, {}, { mm, false, 90 }, nullptr);
+        CHECK(turned.clipInHips.translation == right.clipInHips.translation);
+        // Yaw +90 about -X in hips space takes (x,y,z) to (x,z,-y).
+        for (int i = 0; i < 3; ++i) {
+            const auto& r = right.clipInHips.rotation;
+            const auto& t = turned.clipInHips.rotation;
+            CHECK(std::abs(r[i] - t[i]) < 1e-6F);
+            CHECK(std::abs(r[6+i] - t[3+i]) < 1e-6F);
+            CHECK(std::abs(r[3+i] + t[6+i]) < 1e-6F);
+        }
+        for (const int angle : { 0, -23, 90 }) {
+            const auto left = EvaluateHipPreview(base, {}, { mm, true, angle }, nullptr);
+            const auto opposite = EvaluateHipPreview(base, {}, { mm, false, angle }, nullptr);
+            CHECK(left.clipInHips.translation[2] > 0 && opposite.clipInHips.translation[2] < 0);
+            for (int i = 0; i < 3; ++i) {
+                const float sign = i == 2 ? -1.F : 1.F;
+                CHECK(left.clipInHips.translation[i] == sign * opposite.clipInHips.translation[i]);
+                CHECK(std::abs(left.helmetInHips.translation[i] - sign * opposite.helmetInHips.translation[i]) < 1e-6F);
+                // Clip outward and helmet forward should both face the mirrored direction.
+                CHECK(left.clipInHips.rotation[3*i] == sign * opposite.clipInHips.rotation[3*i]);
+                CHECK(std::abs(left.helmetInHips.rotation[3*i+1] - sign * opposite.helmetInHips.rotation[3*i+1]) < 1e-6F);
+            }
+        }
+        auto mirrored = base;
+        ApplyBeltFit(mirrored, { mm, true, 90 });
+        CHECK(base.StrideBone() == BeltSkinBone::RThigh && mirrored.StrideBone() == BeltSkinBone::LThigh);
+        CHECK(mirrored.beltSkinWeights[std::to_underlying(BeltSkinBone::LButt)] ==
+              base.beltSkinWeights[std::to_underlying(BeltSkinBone::RButt)]);
+        CHECK(mirrored.beltSkinWeights[std::to_underlying(BeltSkinBone::LThigh)] ==
+              base.beltSkinWeights[std::to_underlying(BeltSkinBone::RThigh)]);
+        auto normal = base;
+        ApplyBeltFit(normal, { mm, false, 90 });
+        CHECK(SolveBeltTetherReachDeltaActor(mirrored) == SolveBeltTetherReachDeltaActor(normal));
+        CHECK((SolveBeltTetherReachDeltaActor(mirrored) != std::array<float, 3>{}));
     }
 
     TEST(TestHipOffsetMovesClipHelmetAndReachTogether)
@@ -5296,6 +5433,66 @@ namespace
         CHECK(std::abs(dist3(afterLower, afterW) - origB) < 1e-4F);
     }
 
+    TEST(TestLeftHandHelmetPose)
+    {
+        using namespace Grip;
+        const auto library = nlohmann::json::parse(ProjectText("dist/SFSE/Plugins/SuitProtocol/grip-library.json"));
+        const auto motion = Prepare(library, "constellation-v1", {}, false);
+        CHECK(motion);
+        for (unsigned i = 0; i < kOutputBones; ++i) CHECK(library.at("output")[i] == Mirror::Joints[i]);
+        using Matrix = std::array<float, 16>;
+        constexpr auto count = Mirror::Joints.size();
+        std::array<Matrix, count> pose{};
+        std::array<float*, count> slots{};
+        for (unsigned i = 0; i < count; ++i) {
+            const float angle = .017F * (i + 1);
+            const float s = std::sin(angle), c = std::cos(angle);
+            pose[i] = { c, s, 0, 0, -s, c, 0, 0, 0, 0, 1, 0, .01F * i, .04F, .03F, 1 };
+            slots[i] = pose[i].data();
+        }
+        const auto joint = [](std::string_view name) {
+            const auto it = std::ranges::find(Mirror::Joints, name);
+            CHECK(it != Mirror::Joints.end());
+            return static_cast<unsigned>(it - Mirror::Joints.begin());
+        };
+        const auto world = [&](std::initializer_list<const char*> chain) {
+            Matrix m{ 1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1 };
+            for (const auto* name : chain) {
+                const auto& local = pose[joint(name)];
+                Matrix product{};
+                for (int c = 0; c < 4; ++c) for (int r = 0; r < 4; ++r)
+                    for (int k = 0; k < 4; ++k) product[4*c+r] += m[4*k+r] * local[4*c+k];
+                m = product;
+            }
+            return m;
+        };
+        const auto carry = Mirror::CarrySlots(slots.data());
+        CHECK(carry[0] == slots[joint("R_Biceps")] && carry[3] == slots[joint("R_AnimObject1")]);
+        for (int frame = kGripFirstFrame; frame <= kGripLastFrame; ++frame) {
+            motion->Apply(float(frame) / kLibraryFps, slots.data(), kOutputBones);
+            const auto before = pose;
+            const auto right = world({ "C_Spine", "C_Spine1", "C_Spine2", "C_Chest",
+                "R_Clavicle", "R_Biceps", "R_Forearm", "R_Wrist", "R_AnimObject1" });
+            Mirror::Apply(slots.data(), count);
+            const auto left = world({ "C_Spine", "C_Spine1", "C_Spine2", "C_Chest",
+                "L_Clavicle", "L_Biceps", "L_Forearm", "L_Wrist", "L_AnimObject1" });
+            for (int c = 0; c < 4; ++c) for (int r = 0; r < 4; ++r) {
+                const float sign = (c == 0) != (r == 0) ? -1.F : 1.F;
+                CHECK(std::abs(left[4*c+r] - sign * right[4*c+r]) < 1.e-5F);
+            }
+            CHECK(pose[joint("L_Index")][13] == -before[joint("R_Index")][13]);
+            CHECK(pose[joint("R_Thumb2")][12] == before[joint("L_Thumb2")][12]);
+            Mirror::Apply(slots.data(), count);
+            CHECK(pose == before);
+        }
+        const auto before = pose;
+        Mirror::Apply(slots.data(), count - 1);
+        CHECK(pose == before);
+        slots[joint("L_Wrist_Twist2")] = nullptr;
+        Mirror::Apply(slots.data(), count);
+        CHECK(pose[joint("R_Wrist_Twist2")] == before[joint("R_Wrist_Twist2")]);
+    }
+
     TEST(TestBeltTetherReleaseDecomposeAndGravityDrop)
     {
         const auto layout = SolveBeltTetherLayout(SuitHipProfile{}, nullptr);
@@ -5315,6 +5512,34 @@ namespace
             .helmTwistRad = 25.0F * kDeg,
         };
         const auto exactInHips = EvaluateTetheredHelmetInHips(layout, authored, &fit);
+
+        auto left = layout;
+        ApplyBeltFit(left, { .leftClip = true });
+        auto leftPose = authored;
+        leftPose.strapTanRad *= -1.F;
+        leftPose.helmTanRad *= -1.F;
+        leftPose.helmTwistRad *= -1.F;
+        const auto leftInHips = EvaluateTetheredHelmetInHips(left, leftPose, &fit);
+        const auto catchPose = DecomposeBeltTetherRelease(left, leftInHips, &fit);
+        CHECK(std::abs(catchPose.strapTanRad - leftPose.strapTanRad) < 1e-3F);
+        CHECK(std::abs(catchPose.helmTanRad - leftPose.helmTanRad) < 1e-3F);
+        CHECK(std::abs(catchPose.helmTwistRad - leftPose.helmTwistRad) < 1e-3F);
+        for (float v : catchPose.residualOffsetInHips) CHECK(std::abs(v) < 1e-4F);
+        TetherPendulum rightDrop, leftDrop;
+        rightDrop.BeginReleaseDrop(authored.strapOutRad, authored.strapTanRad, authored.helmOutRad,
+            authored.helmTanRad, authored.helmTwistRad);
+        leftDrop.BeginReleaseDrop(leftPose.strapOutRad, leftPose.strapTanRad, leftPose.helmOutRad,
+            leftPose.helmTanRad, leftPose.helmTwistRad, nullptr, true);
+        CHECK(rightDrop.Velocity().strapTan == -leftDrop.Velocity().strapTan);
+        CHECK(rightDrop.Velocity().helmTan == -leftDrop.Velocity().helmTan);
+        CHECK(rightDrop.Velocity().helmTwist == -leftDrop.Velocity().helmTwist);
+        rightDrop.SetDrivenStrap(.4F, 1.28F);
+        leftDrop.SetDrivenStrap(.4F, -1.28F, true);
+        CHECK(rightDrop.TanSwayRad() == -leftDrop.TanSwayRad());
+        rightDrop.BeginEmptyRelease(.4F, rightDrop.TanSwayRad());
+        leftDrop.BeginEmptyRelease(.4F, leftDrop.TanSwayRad(), true);
+        CHECK(rightDrop.TanSwayRad() == -leftDrop.TanSwayRad());
+        CHECK(rightDrop.Velocity().strapTan == -leftDrop.Velocity().strapTan);
 
         // Analytical Link 1 strap IK must recover exact swung strap angles with zero cradle gap.
         const auto solvedStrap = SolveBeltTetherStrapToHook(layout, exactInHips, &fit, layout.loadedRestOutRad);
@@ -6115,10 +6340,10 @@ namespace
         // layout calculation for the same posed skeleton, including model correction.
         const auto* previewFit = &HelmetModelFits().front();
         const auto original = layout.anchorInHips.translation;
-        for (const auto offset : { std::array{ 5.F, -3.F, 1.F }, std::array{ -2.F, 2.F, -5.F }, std::array<float, 3>{} }) {
-            const auto preview = EvaluateHipPreview(layout, posedBones, offset, previewFit);
+        for (const auto placement : { HipFit{ { 50, -30, 10 }, false, -27 }, HipFit{ { -20, 20, -50 }, true, 42 }, HipFit{} }) {
+            const auto preview = EvaluateHipPreview(layout, posedBones, placement, previewFit);
             auto gameplay = layout;
-            ApplyHipOffset(gameplay.anchorInHips.translation, offset);
+            ApplyBeltFit(gameplay, placement);
             gameplay.anchorInHips = EvaluateLiveBeltAnchorInHips(gameplay, posedBones);
             const auto helmet = EvaluateTetheredHelmetInHips(gameplay, TetherPose{
                 .strapOutRad = gameplay.loadedRestOutRad }, previewFit);

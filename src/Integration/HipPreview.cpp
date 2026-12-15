@@ -21,8 +21,7 @@ namespace SuitProtocol
         // Only the helmet fit menu tick owns the preview. Never retain pointers
         // into the inventory list or the gameplay skeleton.
         std::optional<HipPreview> preview;
-        enum Command { Backward = 3, Forward, Down, Up, Inward, Outward,
-            SaveSuit, SavePair, Discard, Remove };
+        using enum HipPreviewPanel::Command;
 
         // One inventory walk per editor. Prefer the worn stack over other copies.
         struct Asset
@@ -174,6 +173,7 @@ namespace SuitProtocol
             std::string notice;
             HipFit displayed{};
             std::array<std::string, 3> values;
+            std::string angle;
             bool confirming{};
 
             std::shared_ptr<Thumbnail::Page> capture;
@@ -185,11 +185,20 @@ namespace SuitProtocol
 
             std::string_view AxisValue(unsigned axis)
             {
-                if (values[axis].empty() || displayed[axis] != draft[axis]) {
-                    values[axis] = draft[axis] ? std::format("{:+} mm", draft[axis]) : "0 mm";
-                    displayed[axis] = draft[axis];
+                if (values[axis].empty() || displayed.mm[axis] != draft.mm[axis]) {
+                    values[axis] = draft.mm[axis] ? std::format("{:+} mm", draft.mm[axis]) : "0 mm";
+                    displayed.mm[axis] = draft.mm[axis];
                 }
                 return values[axis];
+            }
+
+            std::string_view AngleValue()
+            {
+                if (angle.empty() || displayed.clipAngleDeg != draft.clipAngleDeg) {
+                    angle = draft.clipAngleDeg ? std::format("{:+} deg", draft.clipAngleDeg) : "0 deg";
+                    displayed.clipAngleDeg = draft.clipAngleDeg;
+                }
+                return angle;
             }
 
             void ShowProgress()
@@ -287,16 +296,13 @@ namespace SuitProtocol
                 notice.clear();
             }
 
-            void Adjust(const Fit::Input& input, float direction, float width)
+            void Adjust(const Fit::Input& input, float direction, float width, bool clipped)
             {
                 if (input.command || input.dx || input.dy) {
                     notice.clear();
                     if (input.command != Remove) confirming = false;
                 }
-                if (input.command >= Backward && input.command <= Outward) {
-                    const int i = input.command - Backward;
-                    NudgeHipFit(draft, i / 2, (i % 2) ? 1 : -1);
-                }
+                HipPreviewPanel::Adjust(*this, input.command, clipped);
                 if (input.dx || input.dy) {
                     const float mm = width * 1000.F / input.zoom;
                     Drag(input.dx * mm, input.dy * mm, direction);
@@ -330,15 +336,16 @@ namespace SuitProtocol
 
         using HipPreviewPanel::Label;
 
-        void FrameHip(const RE::NiTransform& hips, Fit::View& view)
+        void FrameHip(const RE::NiTransform& hips, Fit::View& view, bool left = false)
         {
             // Fixed framing relative to the body. Following the helmet would hide adjustments.
             const auto& right = hips.rotate[2]; // negative actor right
             const auto& back = hips.rotate[1];
-            const float x = -0.13F * right.x + 0.18F * back.x;
-            const float y = -0.13F * right.y + 0.18F * back.y;
+            const float side = left ? -1.F : 1.F;
+            const float x = -0.13F * side * right.x + 0.18F * back.x;
+            const float y = -0.13F * side * right.y + 0.18F * back.y;
             view = { hips.translate.x + x, hips.translate.y + y, hips.translate.z - 0.12F,
-                std::atan2(y, x) + 0.45F, 0.66F };
+                std::atan2(y, x) + 0.45F * side, 0.66F };
         }
 
         void DescribePicker(Editor& state, RE::NiNode* parent,
@@ -423,6 +430,10 @@ namespace SuitProtocol
                 add(i+1, names[i], true, Backward + 2*i, Forward + 2*i, state.AxisValue(i));
             const bool canSave = dirty && key.Valid() && !pending;
             int next = 4;
+            if (clipped) {
+                add(next++, "Clip side", true, ClipLeft, ClipRight, state.draft.leftClip ? "Left" : "Right");
+                add(next++, "Clip angle", true, AngleLess, AngleMore, state.AngleValue());
+            }
             if (!pair) add(next++, "Save as suit default", canSave, SaveSuit);
             add(next++, "Save for this suit and helmet", canSave, SavePair);
             add(next++, "Discard changes", dirty, Discard);
@@ -555,10 +566,13 @@ namespace SuitProtocol
         }
         editor->PollCapture();
         const auto& hips = preview->m_bones[0]->world;
-        FrameHip(hips, view);
-        // Widen the view when zooming out so a large offset can be brought
-        // back on screen. Drag and camera must use the same width.
-        if (input.zoom < 1.F) view.width /= input.zoom;
+        const bool clipped = bool(preview->m_clip);
+        const auto frame = [&] {
+            FrameHip(hips, view, clipped && editor->draft.leftClip);
+            // Drag and camera must use the same width when zooming out.
+            if (input.zoom < 1.F) view.width /= input.zoom;
+        };
+        frame();
 
         if (!preview->m_helmet) {
             DescribePicker(*editor, preview->m_bones[0]->GetAsNiNode(), panel);
@@ -568,17 +582,19 @@ namespace SuitProtocol
         const bool pending = preview->m_pendingMeasure || preview->m_pendingHelmet;
         if (!editor->picker.open && input.command < HelmetPicker::Open && (input.command || input.dx || input.dy)) {
             const auto& hip = hips.rotate;
-            const auto tangent = HipOffsetCm({ 10, 0, 0 });
+            const bool wasLeft = editor->draft.leftClip;
+            const auto tangent = HipOffsetCm({ 10, 0, 0 }, clipped && wasLeft);
             const float az = view.azimuth + input.orbit;
             const float direction = (hip[2].x*tangent[0] + hip[1].x*tangent[1])*std::sin(az)
                                   - (hip[2].y*tangent[0] + hip[1].y*tangent[1])*std::cos(az);
-            editor->Adjust(input, direction, view.width);
+            editor->Adjust(input, direction, view.width, clipped);
             if (!pending || input.command == Discard) editor->Apply(input.command, preview->m_key, saved);
+            if (wasLeft != editor->draft.leftClip) frame();
         }
         DescribePicker(*editor, preview->m_bones[0]->GetAsNiNode(), panel);
-        Describe(panel, *editor, preview->m_key, preview->m_suitName, preview->m_helmetName, bool(preview->m_clip), pending);
+        Describe(panel, *editor, preview->m_key, preview->m_suitName, preview->m_helmetName, clipped, pending);
         if (editor->picker.open) return true; // The grid hides both the hip and its marker.
-        return preview->Place(root, HipOffsetCm(editor->draft), view);
+        return preview->Place(root, editor->draft, view);
     }
 
     bool HipPreview::Attach(StarfieldRuntime& player, RE::NiAVObject* root, bool clipped, std::uint32_t helmet)
@@ -647,8 +663,10 @@ namespace SuitProtocol
             const auto shape = Grip::ResolveSuitHipProfile(actor, suit, &pending);
             if (pending) m_pendingMeasure = completed;
             m_base = SolveBeltTetherLayout(shape, Grip::CachedProfileForHelmet(armor, fit));
+            // Bind both sides once. Switching sides swaps the active weights
+            // without recreating the preview or remeasuring the suit.
             for (std::size_t i = 1; i < m_bones.size(); ++i) {
-                if (m_bones[i] || m_base.beltSkinWeights[i] <= 1e-4F) continue;
+                if (m_bones[i]) continue;
                 const std::string name{ BeltSkinBoneName(static_cast<BeltSkinBone>(i)) };
                 m_bones[i].reset(root->GetObjectByName(RE::BSFixedString(name.c_str())));
             }
@@ -672,7 +690,7 @@ namespace SuitProtocol
         }
     }
 
-    bool HipPreview::Place(RE::NiAVObject* root, const std::array<float, 3>& offsetCm, Fit::View& view)
+    bool HipPreview::Place(RE::NiAVObject* root, const HipFit& placement, Fit::View& view)
     {
         using namespace RuntimeDetail;
         ModelPlacement helmet = m_tucked;
@@ -681,26 +699,26 @@ namespace SuitProtocol
             for (std::size_t i = 0; i < m_bones.size(); ++i) {
                 if (m_bones[i]) bones[i] = { PlacementFromTransform(m_bones[i]->world), true };
             }
-            const auto pose = EvaluateHipPreview(m_base, bones, offsetCm, m_fit ? &*m_fit : nullptr);
+            const auto pose = EvaluateHipPreview(m_base, bones, placement, m_fit ? &*m_fit : nullptr);
             m_clip->local = TransformFromPlacement(pose.clipInHips);
             m_pivot->local = TransformFromPlacement(pose.pivotInClip);
             const std::array<RE::NiAVObject*, 1> children{ m_pivot.get() };
             if (!Util::UpdateOwnedVisualSubtree(m_clip.get(), children, root)) return false;
             helmet = pose.helmetInHips;
         } else {
-            ApplyHipOffset(helmet.translation, offsetCm);
+            ApplyHipOffset(helmet.translation, HipOffsetCm(placement.mm));
         }
         m_helmet->local = TransformFromPlacement(helmet);
         if (!Util::UpdateOwnedVisual(m_helmet.get(), root)) return false;
         const auto& marker = (m_clip ? m_clip : m_helmet)->world.translate;
         view.marker = true;
         view.markerX = marker.x; view.markerY = marker.y; view.markerZ = marker.z;
-        if (m_lastOffset != offsetCm) {
-            m_lastOffset = offsetCm;
-            const auto& cm = offsetCm;
+        if (m_lastPlacement != placement) {
+            m_lastPlacement = placement;
+            const auto& mm = placement.mm;
             const auto& p = helmet.translation;
-            REX::DEBUG("[HipPreview] cm=({:.1f},{:.1f},{:.1f}) clipped={} helmetInHips=({:.4f},{:.4f},{:.4f})",
-                cm[0], cm[1], cm[2], bool(m_clip), p[0], p[1], p[2]);
+            REX::DEBUG("[HipPreview] mm=({},{},{}) clipped={} left={} angle={} helmetInHips=({:.4f},{:.4f},{:.4f})",
+                mm[0], mm[1], mm[2], bool(m_clip), placement.leftClip, placement.clipAngleDeg, p[0], p[1], p[2]);
         }
         return true;
     }

@@ -76,7 +76,7 @@ namespace
         }
 
         // Projected area (mm²) obscured by the suit, allowing 2 mm for grazing contact.
-        int Covered(const Surface& prop, const HipFit& mm) const
+        int Covered(const Surface& prop, const HipOffsets& mm) const
         {
             int covered = 0;
             for (int y = std::max(0, -mm[1]); y < height - std::max(0, mm[1]); ++y) {
@@ -89,7 +89,7 @@ namespace
         }
 
         // Sample each flat face inside the chamfer of the 14 x 23 x 29 mm clamp.
-        int Embedded(const ModelPlacement& pose, float face, const HipFit& mm) const
+        int Embedded(const ModelPlacement& pose, float face, const HipOffsets& mm) const
         {
             int count = 0;
             for (int y = -9; y <= 9; ++y) {
@@ -263,15 +263,17 @@ int main(int argc, char** argv) try
             if (std::ranges::min(areas) == 0) throw std::runtime_error("Missing geometry for " + key.front());
 
             // Cache identical model pairs. Named variants may still have distinct form overrides.
-            std::map<HipFit, std::array<int, 5>> scores;
+            std::map<HipOffsets, std::array<int, 5>> scores;
             for (const auto& pair : forms) {
                 const auto suit = pair.at(0).get<std::string>();
                 for (const auto& form : helmet.forms) {
-                    const auto fit = adjustments.Resolve({ suit, form }).mm;
+                    const auto fit = adjustments.Resolve({ suit, form }).fit;
+                    if (fit.leftClip || fit.clipAngleDeg)
+                        throw std::runtime_error("The fixed right-side projection cannot score a rotated or left clip");
                     report << suit << ',' << pair.at(1).get<std::string>() << ',' << form;
-                    for (int v : fit) report << ',' << v;
+                    for (int v : fit.mm) report << ',' << v;
                     for (int v : areas) report << ',' << v;
-                    for (const auto& mm : { HipFit{}, fit }) {
+                    for (const auto& mm : { HipOffsets{}, fit.mm }) {
                         if (!scores.contains(mm)) {
                             scores[mm] = { body.Covered(shell, mm), body.Covered(helmet.tucked, mm),
                                 body.Covered(strap, mm), body.Embedded(pose.clipInHips, .009F, mm),

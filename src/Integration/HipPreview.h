@@ -26,14 +26,14 @@ namespace SuitProtocol
         bool RefreshFit(StarfieldRuntime& player, RE::NiAVObject* root, RE::TESObjectARMO* armor,
             const RE::TESObjectARMO* suit, bool clipped);
         void Detach();
-        bool Place(RE::NiAVObject* root, const std::array<float, 3>& offsetCm, Fit::View& view);
+        bool Place(RE::NiAVObject* root, const HipFit& placement, Fit::View& view);
 
         RE::NiPointer<RE::NiAVObject> m_helmet, m_clip, m_pivot;
         std::array<RE::NiPointer<RE::NiAVObject>, kBeltSkinBoneCount> m_bones{};
         BeltTetherLayout m_base{};
         std::optional<HelmetModelFit> m_fit;
         ModelPlacement m_tucked{};
-        std::optional<std::array<float, 3>> m_lastOffset;
+        std::optional<HipFit> m_lastPlacement;
         std::optional<std::uint64_t> m_pendingMeasure;
         std::optional<std::uint64_t> m_pendingHelmet;
         HipFitKey m_key;

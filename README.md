@@ -47,7 +47,11 @@ On Steam 1.16.244, equip a spacesuit and set **Stowed helmet** to **Belt clip** 
 - Select the helmet thumbnail to browse your inventory. Choose a helmet to preview it on the suit without changing your equipment. Scroll or press X/Y to turn pages.
 - Drag the ring to change **Horizontal position** and **Height**. Drag elsewhere to rotate and scroll to zoom.
 - On a controller, move the ring with the right stick. Use LB/RB to rotate, X to zoom out and Y to zoom in.
-- Use Up/Down on the keyboard or D-pad to select a row. Left/Right changes the value by 1 mm, up to 500 mm in either direction. Increase **Suit clearance** to move the helmet away from the suit.
+- Use Up/Down on the keyboard or D-pad to select a row. Left/Right adjusts position by 1 mm, up to 500 mm in either direction. Increase **Suit clearance** to move the helmet away from the suit.
+- In **Belt clip** mode, choose **Left** or **Right** under **Clip side** to mirror the hook, helmet and position adjustments together. If you previously moved the helmet across your body by hand, undo that offset first.
+- **Clip angle** turns the hook and helmet together around the belt attachment in 1° steps from −180° to +180°. Existing fits start at **Right** and **0°**. **Tucked** uses only the position adjustments.
+
+In third person, you and your companions use the hand on the clip side to pick up, carry and stow the helmet. Changing sides also mirrors the motion of putting the helmet on and taking it off. First-person animations stay the same. Large position or angle adjustments can put the hook beyond the hand's reach.
 
 **Save as suit default** applies to every helmet on that suit unless you saved a separate fit with **Save for this suit and helmet**. Remove a saved fit to see the next applicable fit. Save or discard changes before switching helmets. Back closes the picker. Back from the editor discards unsaved changes and returns to gameplay.
 
@@ -84,6 +88,8 @@ For hip placement, copy just the entries you want to share from `HipFits_Custom.
 
 Keys use the lowercase plugin name and six-digit uppercase local FormID. The empty helmet key sets the suit default. Each array gives horizontal position (along the waist), height and suit clearance in whole millimetres from −500 to +500.
 
+When sharing a fit, copy its matching `clips` entry if present. Each entry sets `side` to `"left"` or `"right"` and `angle` to a whole number of degrees from −180 to +180. A helmet-specific fit replaces the full suit default, including side and angle. Without a matching `clips` entry, the fit uses the right side at 0°.
+
 ```json
 {
   "version": 1,
@@ -91,6 +97,11 @@ Keys use the lowercase plugin name and six-digit uppercase local FormID. The emp
     "starfield.esm|1E2B18": {
       "": [7, -2, 3],
       "starfield.esm|052792": [-3, 9, 12]
+    }
+  },
+  "clips": {
+    "starfield.esm|1E2B18": {
+      "starfield.esm|052792": { "side": "left", "angle": -15 }
     }
   }
 }

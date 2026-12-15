@@ -10,12 +10,22 @@
 namespace SuitProtocol
 {
     // Signed millimetres along the belt, up, and away from the suit.
-    using HipFit = std::array<int, 3>;
+    using HipOffsets = std::array<int, 3>;
     inline constexpr int kHipFitLimitMm = 500;
+    inline constexpr int kClipAngleLimitDeg = 180;
+    struct HipFit
+    {
+        HipOffsets mm{};
+        bool leftClip{};
+        int clipAngleDeg{};
+
+        bool operator==(const HipFit&) const = default;
+    };
+
     enum class FitScope { Automatic, Suit, Pair };
     struct HipFitSelection
     {
-        HipFit mm{};
+        HipFit fit{};
         FitScope scope{};
         bool fromAuthor{};
 
@@ -33,7 +43,7 @@ namespace SuitProtocol
     {
     public:
         HipFitSelection Resolve(const HipFitKey& key) const;
-        void Set(const HipFitKey& key, FitScope scope, const HipFit& mm);
+        void Set(const HipFitKey& key, FitScope scope, const HipFit& fit);
         void Reset(const HipFitKey& key, FitScope scope);
         static HipFits Read(const std::filesystem::path& path);
         void Overlay(const HipFits& other);
@@ -51,7 +61,7 @@ namespace SuitProtocol
     public:
         std::vector<std::string> Load(const std::filesystem::path& data, const std::filesystem::path& personal);
         HipFitSelection Resolve(const HipFitKey& key) const;
-        void Save(const HipFitKey& key, FitScope scope, const HipFit* mm);
+        void Save(const HipFitKey& key, FitScope scope, const HipFit* fit);
         bool Empty() const { return m_published.Empty() && m_custom.Empty(); }
 
     private:
@@ -59,8 +69,8 @@ namespace SuitProtocol
         std::filesystem::path m_storage;
     };
 
-    std::array<float, 3> HipOffsetCm(const HipFit& mm) noexcept;
-    void NudgeHipFit(HipFit& fit, unsigned axis, int mm);
+    std::array<float, 3> HipOffsetCm(const HipOffsets& mm, bool left = false) noexcept;
+    void NudgeHipFit(HipOffsets& fit, unsigned axis, int mm);
 
     struct HipFitDraft
     {
@@ -68,8 +78,10 @@ namespace SuitProtocol
         HipFit draft{};
         float along{}, height{};
 
-        bool Dirty() const { return draft != baseline.mm; }
+        bool Dirty() const { return draft != baseline.fit; }
         void Begin(HipFitSelection selection);
+        void SetClipSide(bool left);
+        void TurnClip(int degrees);
         void Drag(float rightMm, float upMm, float projectedTangent);
     };
 }

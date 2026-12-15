@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Core/HelmetPicker.h"
+#include "Core/HipFits.h"
 #include "Integration/FitPanel.h"
 
 #include <algorithm>
@@ -16,6 +17,21 @@ namespace SuitProtocol::HipPreviewPanel
         while (n && n < text.size() && (static_cast<unsigned char>(text[n]) & 0xC0) == 0x80) --n;
         if (n) std::memcpy(dst, text.data(), n);
         dst[n] = 0;
+    }
+
+    enum Command { Backward = 3, Forward, Down, Up, Inward, Outward,
+        SaveSuit, SavePair, Discard, Remove, ClipLeft, ClipRight, AngleLess, AngleMore };
+    static_assert(int(AngleMore) < int(HelmetPicker::Open));
+
+    inline void Adjust(HipFitDraft& edit, int command, bool clipped)
+    {
+        if (command >= Backward && command <= Outward) {
+            const int i = command - Backward;
+            NudgeHipFit(edit.draft.mm, i / 2, (i % 2) ? 1 : -1);
+        } else if (clipped) {
+            if (command == ClipLeft || command == ClipRight) edit.SetClipSide(command == ClipLeft);
+            if (command == AngleLess || command == AngleMore) edit.TurnClip(command == AngleLess ? -1 : 1);
+        }
     }
 
     inline void NoSuit(Fit::View& view, Fit::Panel& panel, float rootHeight)

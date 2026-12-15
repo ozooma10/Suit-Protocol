@@ -297,7 +297,10 @@ namespace SuitProtocol
         bool UseBeltTetherFor(std::uint32_t helmetForm) const;
         bool UseBeltClipRoutes() const;
         std::array<float, 3> ResolveBeltTetherReachDelta();
+        void SelectSceneGrip(bool removal, bool starting);
+        RE::NiAVObject* ThirdPersonCarrier(const RE::NiPointer<RE::NiAVObject>& root) const;
         void RefreshTetherLayout(bool force = false);
+        RE::NiAVObject* ResolveTetherBone(RE::NiAVObject& root, BeltSkinBone bone);
         BeltTetherLayout ResolveLiveTetherLayout(const RE::NiPointer<RE::NiAVObject>& root, RE::NiAVObject* hipsNode = nullptr);
         bool EnsureTether(bool loading = false);
         bool AttachTether(const RE::NiPointer<RE::NiAVObject>& root, bool loading = false);
@@ -357,6 +360,7 @@ namespace SuitProtocol
         RE::BSTSmartPointer<RE::TBO_InstanceData> m_proxyHelmetInstance;
         SceneOwnership m_sceneOwnership;
         std::string m_activeNodeId;
+        bool m_leftHand{}; // Third-person hand locked for the entire scene, including redirects.
         struct PendingNodeTransition
         {
             enum class Kind : std::uint8_t { HoldRelease, Redirect, PerspectiveSwitch };
@@ -481,7 +485,6 @@ namespace SuitProtocol
         TetherApproachSample m_tetherApproachCurr{};
         RE::NiPointer<RE::NiAVObject> m_tether;
         RE::NiPointer<RE::NiAVObject> m_tetherPivot;
-        RE::NiPointer<RE::NiAVObject> m_tetherRightThigh;
         std::array<RE::NiPointer<RE::NiAVObject>, kBeltSkinBoneCount> m_tetherSkinBones{};
         std::array<bool, kBeltSkinBoneCount> m_tetherSkinBoneLookedUp{};
         ProxyLocation m_tetherLocation{ ProxyLocation::Detached };

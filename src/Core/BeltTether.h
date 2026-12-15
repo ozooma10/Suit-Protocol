@@ -13,6 +13,8 @@
 
 namespace SuitProtocol
 {
+    struct HipFit;
+
     // Skeleton bones that deform spacesuit waist/belt geometry via Linear Blend Skinning (LBS).
     // In Starfield's human skeleton, C_Spine and C_Waist are siblings of C_Hips under COM rather
     // than children of C_Hips, so spacesuit belts typically carry 50-94% non-Hips skinning weight.
@@ -91,6 +93,10 @@ namespace SuitProtocol
         ModelPlacement helmetInPivot{};
         float emptyRestOutRad{ 0.08726646F };  // ~5 deg flat against belt when unclipped
         float loadedRestOutRad{ 0.19198622F }; // ~11 deg taut gravity hang on tapered suits
+        bool leftClip{};
+
+        BeltSkinBone StrideBone() const noexcept { return leftClip ? BeltSkinBone::LThigh : BeltSkinBone::RThigh; }
+        float SideSign() const noexcept { return leftClip ? -1.F : 1.F; }
     };
 
     // Evaluate the live LBS-deformed belt anchor in C_Hips local coordinates so the carabiner base
@@ -126,7 +132,7 @@ namespace SuitProtocol
         float damping{ 0.40F };      // Link 2 damping ratio (Link 1 = +0.10, twist = +0.08)
         float stiffness{ 4.10F };    // Link 2 natural freq omega (Link 1 = *1.42)
         float maxSwingDeg{ 17.5F };  // max outward/tangential swing envelope (deg)
-        float thighPush{ 0.36F };    // right-thigh back-stride outward clearance gain
+        float thighPush{ 0.36F };    // back-stride outward clearance gain
         float strideSway{ 0.28F };   // smooth footstep-synced fore/aft + outward hip-stride sway
         float speedTrail{ 0.026F };  // subtle rearward trail lean while running/sprinting (rad per m/s)
         float filterMs{ 50.0F };     // fast velocity smoothing window (ms)
@@ -135,6 +141,8 @@ namespace SuitProtocol
     };
 
     void ApplyHipOffset(std::array<float, 3>& positionInHips, const std::array<float, 3>& offsetCm) noexcept;
+    // Apply once to a fresh right-side solve, before evaluating the live skeleton.
+    void ApplyBeltFit(BeltTetherLayout& layout, const HipFit& placement) noexcept;
 
     struct HipPreviewPose
     {
@@ -146,7 +154,7 @@ namespace SuitProtocol
     // Recompute from the unshifted suit fit on every edit, with the pendulum at rest.
     HipPreviewPose EvaluateHipPreview(BeltTetherLayout layout,
         const std::array<BeltSkinBoneWorld, kBeltSkinBoneCount>& bones,
-        const std::array<float, 3>& offsetCm, const HelmetModelFit* fit) noexcept;
+        const HipFit& placement, const HelmetModelFit* fit) noexcept;
 
     // Solve Candidate B belt-carabiner anchor, pivot standoff, taut gravity rest tilt,
     // and crown-down chin-collar hang placement for any spacesuit + helmet combination.
@@ -183,7 +191,8 @@ namespace SuitProtocol
 
     // Actor-space (+X right, +Y forward, +Z up) translation delta from the baked Constellation
     // Candidate B hang target to this suit+helmet layout's actual rest target, clamped to a
-    // comfortable ergonomic reach sphere (<= 60 mm) for live right-arm IK adaptation.
+    // comfortable ergonomic reach sphere (<= 60 mm). The solve uses the authored
+    // right arm before the optional left-hand reflection.
     std::array<float, 3> SolveBeltTetherReachDeltaActor(const BeltTetherLayout& layout) noexcept;
 
     // Analytical Link 1 inverse kinematics: aims TetherPivot's cradle directly at a live
@@ -231,19 +240,19 @@ namespace SuitProtocol
 
     // Coupled 2-link gravity-aligned, inward-clamped double pendulum for the belt tether & helmet.
     // Driven by true world linear acceleration, yaw-turn centrifugal/tangential forces, gravity,
-    // and live right-thigh stride contact.
+    // and live stride contact on the clip side.
     class TetherPendulum
     {
     public:
         void Reset(float restOutRad) noexcept;
-        void SetDrivenStrap(float strapOutRad, float strapTanRad) noexcept;
+        void SetDrivenStrap(float strapOutRad, float strapTanRad, bool leftClip = false) noexcept;
         void BeginReleaseDrop(float initStrapOutRad,
                               float initStrapTanRad,
                               float initHelmOutRad,
                               float initHelmTanRad,
                               float initHelmTwistRad,
-                              const TetherVelocity* measuredVel = nullptr) noexcept;
-        void BeginEmptyRelease(float initStrapOutRad, float initStrapTanRad) noexcept;
+                              const TetherVelocity* measuredVel = nullptr, bool leftClip = false) noexcept;
+        void BeginEmptyRelease(float initStrapOutRad, float initStrapTanRad, bool leftClip = false) noexcept;
         void KickReleaseImpulse(const TetherTuning& tuning = {}) noexcept;
         void Step(float dt,
                   const std::array<float, 9>& anchorWorldRotation,

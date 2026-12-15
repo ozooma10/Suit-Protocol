@@ -10,9 +10,11 @@ package
     public final class FitPanel extends Sprite
     {
         private static const VIEW_TOP:int = 116;
-        private static const ROW_HEIGHT:int = 68;
+        // The longest clip panel fits the 824 px opening, including the
+        // 124 px helmet card, status line and ten rows with gaps.
+        private static const ROW_HEIGHT:int = 56;
         private static const ROW_GAP:int = 6;
-        private static const STATUS_HEIGHT:int = 74;
+        private static const STATUS_HEIGHT:int = 68;
 
         private var code:Object;
         private var closed:Function;
@@ -99,7 +101,7 @@ package
             legend = field(this,"",876,1016,920,FitStyle.SMALL_SIZE,FitStyle.muted,true);
 
             var textTop:int = (ROW_HEIGHT - FitStyle.BODY_SIZE - 8) / 2;
-            for (var i:int = 0; i < 9; ++i) {
+            for (var i:int = 0; i < 10; ++i) {
                 var b:Sprite = new Sprite();
                 b.x = 124; b.name = String(i); b.mouseChildren = false; b.buttonMode = true;
                 b.addEventListener(MouseEvent.CLICK, clickRow);
