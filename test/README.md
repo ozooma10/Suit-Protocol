@@ -32,6 +32,19 @@ xmake build -y 'Suit Protocol'
 
 Results and captures go to `build/companion-acceptance`. A pass only covers state, so look at the captures too.
 
+### Manual mode after death
+
+Run the installed mod through the desktop watcher with a disposable save that has a spacesuit. Add
+`-DeployBuild` to the script arguments only when deploying the verified build first.
+
+```powershell
+& '..\OSF Test Harness\Submit-StarfieldTest.ps1' -Action script -ScriptPath 'Suit Protocol\tools\Test-ManualDeathReload.ps1' -ScriptArgs @('-FixtureSave','C:\path\to\fixture.sfs') -TimeoutSeconds 3600
+```
+
+The test quicksaves in Cydonia with the helmet worn, then stowed. Each time it observes player death,
+waits for the game to reload that quicksave and checks helmet visibility against the opposite vanilla setting.
+See `build/manual-death-reload` for captures, saves and logs.
+
 ### Helmet Fit Editor
 
 Use the automatic fixture above with a suit and helmet equipped. The candidate DLL's two adjacent SWFs are staged with it. Check the normal and large-text menus.
@@ -51,6 +64,7 @@ Capture any step with `./tools/Test-Companion.ps1 -Action Capture -Name editor`.
 | `Run-HeldDialogue` | Holding the helmet through dialogue | `-Automatic` |
 | `Run-Airlock` | Sealing in a real airlock. Run `-Check Prepare` first | `-Automatic -AirlockCandidate` |
 | `Run-ManualExposure` | Manual mode going into vacuum | `-Automatic` |
+| `Run-FirstPersonReload` | Manual saves with the helmet on and off against opposite vanilla hide settings, including an interrupted equip | `-Automatic`, pass `-BenchDirectory` and start in breathable air with a visible suit |
 | `Run-StowedHelmet` | Switch between belt clip, tucked, hidden and back | `-Automatic`, pass `-BenchDirectory` and start unsealed indoors with the Constellation helmet |
 | `Run-Performance` | Frame cost in play | `-Automatic` |
 | `first-person/Run-HelmetMotion` | First-person motion and camera switches | `-FirstPersonCandidate`, no `-Automatic` |

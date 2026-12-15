@@ -177,7 +177,7 @@ try {
             $fixtureScripts = @('SuitProtocolCompanionTest')
             $candidateScripts = @()
             if ($Automatic) {
-                $fixtureScripts += @('SuitProtocolDoorTest','SuitProtocolFollowerTest','SuitProtocolShipTest')
+                $fixtureScripts += @('SuitProtocolDoorTest','SuitProtocolFollowerTest','SuitProtocolShipTest','SuitProtocolDeathTest')
                 if ($MotionCapture) { $fixtureScripts += 'SuitProtocolVisualTest' }
                 if ($AirlockCandidate) {
                     $candidateScripts += 'SuitProtocolNative'
@@ -210,8 +210,12 @@ try {
                 # Measure the supplied binary payload, including scripts compiled for an older DLL.
                 $supplied = $candidateScript -and $CandidateData -and (Test-Path -LiteralPath (Join-Path $dataRoot "Scripts/$name.pex") -PathType Leaf)
                 if (!$supplied) {
-                    & $compiler ($name+'.psc') "-i=$sourceDir;$sourceScripts;$imports" "-o=$scripts" "-f=$imports/Starfield_Papyrus_Flags.flg"
-                    if ($LASTEXITCODE) { throw "Private fixture Papyrus compile failed: $name" }
+                    # Papyrus recursively imports its working directory. Keep previous runs' deep MO2 paths out of it.
+                    Push-Location -LiteralPath $sourceDir
+                    try {
+                        & $compiler ($name+'.psc') "-i=$sourceDir;$sourceScripts;$imports" "-o=$scripts" "-f=$imports/Starfield_Papyrus_Flags.flg"
+                        if ($LASTEXITCODE) { throw "Private fixture Papyrus compile failed: $name" }
+                    } finally { Pop-Location }
                 }
                 if (Test-Path -LiteralPath $source) { Copy-Item -LiteralPath $source -Destination $script:Run.path }
                 if ($candidateScript) {
