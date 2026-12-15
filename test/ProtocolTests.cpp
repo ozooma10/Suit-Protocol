@@ -71,6 +71,7 @@
 #include <limits>
 #include <string>
 #include <sstream>
+#include <thread>
 #include <vector>
 
 namespace
@@ -5039,7 +5040,22 @@ namespace
         CHECK(!Valid(file));
         std::ofstream(file) << "DDS ";
         CHECK(!Valid(file));
-        CHECK(Save(file,pixels) && Valid(file));
+        // A Windows reader can temporarily prevent the rebuild from replacing the tile.
+        {
+            std::ifstream reader(file, std::ios::binary);
+            CHECK(reader.is_open());
+            std::jthread release([&reader] {
+                std::this_thread::sleep_for(std::chrono::milliseconds(8));
+                reader.close();
+            });
+            CHECK(Save(file,pixels) && Valid(file));
+        }
+        {
+            std::ifstream reader(file, std::ios::binary);
+            CHECK(reader.is_open());
+            CHECK(!Save(file, pixels));
+            CHECK(Valid(file) && !std::filesystem::exists(file.string() + ".tmp"));
+        }
         std::filesystem::remove(file);
     }
 
