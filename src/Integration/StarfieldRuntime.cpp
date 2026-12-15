@@ -61,16 +61,16 @@ namespace SuitProtocol
         constexpr char kStowFoleySound[] = "Sound/OSF/SuitProtocol/helmet_stow_foley.wav";
         constexpr char kStowFoleyTuckedSound[] = "Sound/OSF/SuitProtocol/helmet_stow_foley_tucked.wav";
 
-        const RE::BSFixedString& CarrierNodeName()
+        const RE::BSFixedString& CarrierNodeName(bool left = false)
         {
-            static const RE::BSFixedString kCarrier{ "R_AnimObject1" };
-            return kCarrier;
+            static const RE::BSFixedString rightHand{ "R_AnimObject1" }, leftHand{ "L_AnimObject1" };
+            return left ? leftHand : rightHand;
         }
 
-        RE::NiPointer<RE::NiAVObject> FindSceneProp(const RE::NiPointer<RE::NiAVObject>& root, bool* ambiguous = nullptr)
+        RE::NiPointer<RE::NiAVObject> FindSceneProp(const RE::NiPointer<RE::NiAVObject>& root, bool left, bool* ambiguous = nullptr)
         {
             if (ambiguous) *ambiguous = false;
-            auto* carrier = root ? root->GetObjectByName(CarrierNodeName()) : nullptr;
+            auto* carrier = root ? root->GetObjectByName(CarrierNodeName(left)) : nullptr;
             if (!carrier) return {};
             std::vector<RE::NiPointer<RE::NiAVObject>> objects;
             Util::CollectObjects(carrier, objects);
@@ -405,7 +405,7 @@ namespace SuitProtocol
                     if (event.menuName == m_names[i]) {
                         if (event.opening) m_mask.fetch_or(kTrackedMenus[i].bit, std::memory_order_acq_rel);
                         else m_mask.fetch_and(~kTrackedMenus[i].bit, std::memory_order_acq_rel);
-                        if (!event.opening && kTrackedMenus[i].bit == kMenuOSFSettings) API::OnSettingsClosed();
+                        if (kTrackedMenus[i].bit == kMenuOSFSettings) API::OnSettingsMenu(event.opening);
                         break;
                     }
                 }
@@ -774,7 +774,7 @@ namespace SuitProtocol
         if (!m_firstPersonProp) {
             const auto root = FirstPersonRoot();
             bool ambiguous = false;
-            if (auto prop = FindSceneProp(root, &ambiguous)) {
+            if (auto prop = FindSceneProp(root, false, &ambiguous)) {
                 m_firstPersonProp = std::move(prop);
                 m_firstPersonPropRoot = root;
                 CollectGeometryObjects(m_firstPersonProp.get(), m_firstPersonPropObjects);
@@ -899,6 +899,22 @@ namespace SuitProtocol
         m_pendingFirstPersonFadeOut = false;
     }
 
+    RE::NiAVObject* StarfieldRuntime::ThirdPersonCarrier(const RE::NiPointer<RE::NiAVObject>& root) const
+    {
+        return root ? root->GetObjectByName(CarrierNodeName(m_leftHand)) : nullptr;
+    }
+
+    void StarfieldRuntime::SelectSceneGrip(bool removal, bool starting)
+    {
+        auto* actor = GetActor();
+        auto* helmet = ResolveStandaloneHelmet();
+        const auto* fit = ResolveEquippedModelFit();
+        const auto reach = ResolveBeltTetherReachDelta();
+        const bool left = starting ? (helmet && UseBeltTetherFor(helmet->formID) && m_tetherLayout.leftClip) : m_leftHand;
+        const bool bound = Grip::Select(actor, helmet, removal, fit, reach, left);
+        if (starting) m_leftHand = left && bound;
+    }
+
     std::int32_t StarfieldRuntime::StartActorScene(const char* scene, float blendIn, bool firstPerson, float speed)
     {
         auto* osf = SceneAPI();
@@ -921,7 +937,8 @@ namespace SuitProtocol
         EndFirstPersonFade();
         // Synchronous frame-0 cues can arrive inside StartScene before it returns.
         m_activeFirstPersonScene = firstPerson;
-        m_activeNodeId = scene ? scene : "";
+        const auto playback = HelmetScenes::PlaybackNode(scene ? scene : "", m_leftHand);
+        m_activeNodeId = playback;
         m_pendingNodeTransition.reset();
         m_pendingFirstPersonFadeOut = false;
         m_firstPersonRedirectAudio = false;
@@ -931,12 +948,12 @@ namespace SuitProtocol
         m_frameRoot.reset();
         try {
             FrameProfiler::Scope scope{ PerfZone::SceneStart };
-            handle = osf->StartScene(actors, 1, scene, options);
+            handle = osf->StartScene(actors, 1, playback.c_str(), options);
         } catch (...) {
             // The ABI reports rejection as zero. Release first-person state
             // and temporary cue ownership on an exceptional return as well.
             m_sceneOwnership.Reset();
-            REX::WARN("[Runtime] OSF threw while starting scene '{}'", scene);
+            REX::WARN("[Runtime] OSF threw while starting scene '{}'", playback);
         }
         m_frameRoot.reset();
         m_sceneOwnership.EndStart(handle);
@@ -948,7 +965,7 @@ namespace SuitProtocol
                 (void)engine->SetSceneSpeed(handle, effectiveSpeed);
             }
         }
-        REX::INFO("[Runtime] OSF scene '{}' -> handle {:#010x} actor={:08X} speed={:.3f}", scene, handle, actor->formID, effectiveSpeed);
+        REX::INFO("[Runtime] OSF scene '{}' -> handle {:#010x} actor={:08X} speed={:.3f}", playback, handle, actor->formID, effectiveSpeed);
         return handle;
     }
 
@@ -958,6 +975,7 @@ namespace SuitProtocol
         StopActorAudioChannel(false);
         m_activeFirstPersonScene = false;
         m_activeNodeId.clear();
+        m_leftHand = false;
         m_pendingNodeTransition.reset();
         m_pendingFirstPersonFadeOut = false;
         m_firstPersonRedirectAudio = false;
@@ -1061,8 +1079,8 @@ namespace SuitProtocol
                     }
                 }
             } else if (!m_activeFirstPersonScene && cue == "suitprotocol.stow.suspend") {
-                if (m_activeNodeId != HelmetScenes::SealFromHold &&
-                    m_activeNodeId != HelmetScenes::SealFromHoldHeller) {
+                const auto base = HelmetScenes::BaseNode(m_activeNodeId);
+                if (base != HelmetScenes::SealFromHold && base != HelmetScenes::SealFromHoldHeller) {
                     BeginTetherUnstowPull();
                 }
             } else if (!m_activeFirstPersonScene && cue == "suitprotocol.tether.unclip") {
@@ -1119,7 +1137,7 @@ namespace SuitProtocol
         const auto* fit = ResolveEquippedModelFit();
         const auto root = firstPerson ? FirstPersonRoot() : ResolveActorRoot();
         bool ambiguous = false;
-        auto prop = FindSceneProp(root, &ambiguous);
+        auto prop = FindSceneProp(root, !firstPerson && m_leftHand, &ambiguous);
         if (ambiguous) { REX::WARN("[HelmetAppearance] ambiguous scene props; skipping"); return; }
         if (!prop) return;
         (void)Util::StripCollision(prop.get());
@@ -1164,10 +1182,8 @@ namespace SuitProtocol
     std::int32_t StarfieldRuntime::StartTransition(const Request& request)
     {
         const bool equip = IsSealed(request.target);
-        const auto* fit = ResolveEquippedModelFit();
         auto* actor = GetActor();
-        auto* helmet = ResolveStandaloneHelmet();
-        Grip::Select(actor, helmet, !equip, fit, ResolveBeltTetherReachDelta());
+        SelectSceneGrip(!equip, true);
 
         if (!m_actor && !request.fromHelmetHold && EquippedHelmetCarriable() && CanStartFirstPerson(actor)) {
             m_activeEquipStyle = HelmetEquip::Lin;
@@ -1202,8 +1218,7 @@ namespace SuitProtocol
             REX::INFO("[Runtime] helmet hold unavailable: no carriable standalone helmet");
             return 0;
         }
-        const auto* fit = ResolveEquippedModelFit();
-        Grip::Select(GetActor(), helmet, false, fit, ResolveBeltTetherReachDelta());
+        SelectSceneGrip(false, true);
         return StartActorScene(HelmetScenes::HoldRoute(UseBeltClipRoutes()), 0.25F, false);
     }
 
@@ -1219,10 +1234,10 @@ namespace SuitProtocol
         if (const auto* engine = EngineAPI(); engine && engine->ReplaceNode) {
             const bool activeTucked = m_activeNodeId.find(".tucked") != std::string::npos;
             const bool beltClip = m_activeNodeId.empty() ? UseBeltClipRoutes() : !activeTucked;
-            const char* stowNode = HelmetScenes::HoldStow(beltClip);
+            const auto stowNode = HelmetScenes::PlaybackNode(HelmetScenes::HoldStow(beltClip), m_leftHand);
             OSF::API::OSFTransitionOptions opts{};
             opts.blendIn = 0.14F;
-            if (engine->ReplaceNode(handle, stowNode, nullptr, 0, &opts)) {
+            if (engine->ReplaceNode(handle, stowNode.c_str(), nullptr, 0, &opts)) {
                 m_pendingNodeTransition = PendingNodeTransition{
                     .kind = PendingNodeTransition::Kind::HoldRelease,
                     .handle = handle,
@@ -1275,11 +1290,7 @@ namespace SuitProtocol
         if (commit.kind == PendingNodeTransition::Kind::PerspectiveSwitch) {
             CancelPickupBlend();
         }
-        if (commit.updateGrip) {
-            if (auto* helmet = ResolveStandaloneHelmet(); actor && helmet) {
-                Grip::Select(actor, helmet, commit.removeGrip, ResolveEquippedModelFit(), ResolveBeltTetherReachDelta());
-            }
-        }
+        if (commit.updateGrip && actor) SelectSceneGrip(commit.removeGrip, false);
         if (commit.applySpeed) {
             if (const auto* engine = EngineAPI(); engine && engine->SetSceneSpeed) {
                 (void)engine->SetSceneSpeed(handle, commit.scaledSpeed);
@@ -1357,11 +1368,11 @@ namespace SuitProtocol
         const float progress = pb.duration > 0.0F ? std::clamp(pb.time / pb.duration, 0.0F, 1.0F) : 0.0F;
         const double now = Util::NowSeconds();
         const bool handPropAlive = !firstPerson && plan.kind == RedirectKind::QuickPickupFromHip &&
-            FindSceneProp(ResolveActorRoot()) != nullptr;
+            FindSceneProp(ResolveActorRoot(), m_leftHand) != nullptr;
 
         const auto motion = PlanRedirectMotion({
             .kind = plan.kind,
-            .activeNode = m_activeNodeId,
+            .activeNode = HelmetScenes::BaseNode(m_activeNodeId),
             .currentFrame = currentFrame,
             .progress = progress,
             .firstPerson = firstPerson,
@@ -1376,9 +1387,10 @@ namespace SuitProtocol
         OSF::API::OSFTransitionOptions opts{};
         opts.blendIn = motion.blendInSec;
         opts.startTime = motion.targetFrame / 30.0F;
-        if (!engine->ReplaceNode(handle, motion.targetNode, nullptr, 0, &opts)) {
+        const auto target = HelmetScenes::PlaybackNode(motion.targetNode, m_leftHand);
+        if (!engine->ReplaceNode(handle, target.c_str(), nullptr, 0, &opts)) {
             REX::WARN("[Runtime] redirect aborted: ReplaceNode({:#010x} -> '{}' @{:.1f}f) failed (opts.size={})",
-                handle, motion.targetNode, motion.targetFrame, opts.size);
+                handle, target, motion.targetFrame, opts.size);
             return false;
         }
 
@@ -1387,7 +1399,7 @@ namespace SuitProtocol
         m_pendingNodeTransition = PendingNodeTransition{
             .kind = PendingNodeTransition::Kind::Redirect,
             .handle = handle,
-            .targetNode = motion.targetNode,
+            .targetNode = target,
             .firstPersonTarget = firstPerson,
             .updateGrip = true,
             .removeGrip = !IsSealed(plan.request.target),
@@ -1403,7 +1415,7 @@ namespace SuitProtocol
             .recoverFirstPersonFade = motion.recoverFirstPersonFade
         };
         REX::INFO("[Runtime] redirected scene {:#010x} ({} @{:.1f}f -> '{}' @{:.1f}f blend={:.2f}s speed={:.2f}x gap~{:.0f}mm{})",
-            handle, m_activeNodeId, currentFrame, motion.targetNode, motion.targetFrame,
+            handle, m_activeNodeId, currentFrame, target, motion.targetFrame,
             motion.blendInSec, motion.speed, motion.estimatedGapMm, firstPerson ? " 1P" : "");
         return true;
     }
@@ -1412,7 +1424,7 @@ namespace SuitProtocol
     {
         if (m_actor || !handle || m_activeFirstPersonScene || m_pendingNodeTransition) return false;
         if (!m_sceneOwnership.Owns(handle)) return false;
-        if (!FirstPerson::SupportsPerspectiveHandoffNode(m_activeNodeId)) return false;
+        if (!FirstPerson::SupportsPerspectiveHandoffNode(HelmetScenes::BaseNode(m_activeNodeId))) return false;
         auto* actor = GetActor();
         return actor && EquippedHelmetCarriable() && CanStartFirstPerson(actor);
     }
@@ -1449,9 +1461,9 @@ namespace SuitProtocol
                 return false;
             }
             const auto root3P = ResolveActorRoot();
-            auto* carrier3P = root3P ? root3P->GetObjectByName(CarrierNodeName()) : nullptr;
+            auto* carrier3P = ThirdPersonCarrier(root3P);
             if (!carrier3P || !carrier3P->GetAsNiNode()) {
-                REX::DEBUG("[Runtime] 1P->3P perspective handoff skipped: 3P carrier '{}' unavailable", CarrierNodeName());
+                REX::DEBUG("[Runtime] 1P->3P perspective handoff skipped: 3P carrier '{}' unavailable", CarrierNodeName(m_leftHand));
                 return false;
             }
         }
@@ -1464,7 +1476,7 @@ namespace SuitProtocol
         }
 
         const auto plan = FirstPerson::PlanPerspectiveHandoff({
-            .currentNode = m_activeNodeId,
+            .currentNode = HelmetScenes::BaseNode(m_activeNodeId),
             .currentTimeSec = pb.time,
             .toFirstPerson = toFirstPerson,
             .committed = committed,
@@ -1483,9 +1495,10 @@ namespace SuitProtocol
         OSF::API::OSFTransitionOptions opts{};
         opts.blendIn = plan->blendInSec;
         opts.startTime = plan->startTimeSec;
-        if (!engine->ReplaceNode(handle, plan->targetNode, nullptr, 0, &opts)) {
+        const auto target = HelmetScenes::PlaybackNode(plan->targetNode, m_leftHand);
+        if (!engine->ReplaceNode(handle, target.c_str(), nullptr, 0, &opts)) {
             REX::WARN("[Runtime] perspective handoff failed: ReplaceNode({:#010x} -> '{}' @{:.1f}f) rejected (opts.size={})",
-                handle, plan->targetNode, plan->targetFrame, opts.size);
+                handle, target, plan->targetFrame, opts.size);
             return false;
         }
 
@@ -1496,7 +1509,7 @@ namespace SuitProtocol
         m_pendingNodeTransition = PendingNodeTransition{
             .kind = PendingNodeTransition::Kind::PerspectiveSwitch,
             .handle = handle,
-            .targetNode = plan->targetNode,
+            .targetNode = target,
             .firstPersonTarget = toFirstPerson,
             .updateGrip = true,
             .removeGrip = !IsSealed(activeRequest.target),
@@ -1509,7 +1522,7 @@ namespace SuitProtocol
             .missedHairFadeDuration = plan->remainingToCommitSec
         };
         REX::INFO("[Runtime] perspective handoff scene {:#010x} ({} @{:.1f}f -> '{}' @{:.1f}f {} committed={})",
-            handle, m_activeNodeId, pb.time * FirstPerson::kFps, plan->targetNode, plan->targetFrame,
+            handle, m_activeNodeId, pb.time * FirstPerson::kFps, target, plan->targetFrame,
             toFirstPerson ? "3P->1P" : "1P->3P", committed);
         return true;
     }

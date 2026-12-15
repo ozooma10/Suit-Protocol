@@ -269,7 +269,14 @@ namespace SuitProtocol
         const auto suitProfile = Grip::ResolveSuitHipProfile(actor, suit, &suitPending);
         const auto* helmetProfile = helmet ? Grip::CachedProfileForHelmet(helmet, fit) : nullptr;
         auto next = SolveBeltTetherLayout(suitProfile, helmetProfile);
-        ApplyHipOffset(next.anchorInHips.translation, HipFitStore::Placement(suitForm, helmetForm));
+        ApplyBeltFit(next, HipFitStore::Placement(suitForm, helmetForm));
+        if (next.leftClip != m_tetherLayout.leftClip) {
+            EndTetherStrapTracking();
+            m_tetherReleaseActive = false;
+            m_tetherHasTick = false;
+            m_tetherSleepRefValid = false;
+            m_tetherProxySynced = false;
+        }
         bool anchorChanged = !m_tetherLayoutReady ||
             m_tetherSuitForm != suitForm ||
             std::abs(next.anchorInHips.translation[0] - m_tetherLayout.anchorInHips.translation[0]) > 1e-4F ||
@@ -305,6 +312,17 @@ namespace SuitProtocol
         }
     }
 
+    RE::NiAVObject* StarfieldRuntime::ResolveTetherBone(RE::NiAVObject& root, BeltSkinBone bone)
+    {
+        const auto i = static_cast<std::size_t>(bone);
+        if (!m_tetherSkinBoneLookedUp[i]) {
+            const std::string name{ BeltSkinBoneName(bone) };
+            m_tetherSkinBones[i].reset(root.GetObjectByName(RE::BSFixedString{ name.c_str() }));
+            m_tetherSkinBoneLookedUp[i] = true;
+        }
+        return m_tetherSkinBones[i].get();
+    }
+
     BeltTetherLayout StarfieldRuntime::ResolveLiveTetherLayout(
         const RE::NiPointer<RE::NiAVObject>& root, RE::NiAVObject* hipsNode)
     {
@@ -329,18 +347,8 @@ namespace SuitProtocol
         };
         for (std::size_t i = 1; i < kBeltSkinBoneCount; ++i) {
             if (live.beltSkinWeights[i] <= 1e-4F) continue;
-            if (!m_tetherSkinBoneLookedUp[i]) {
-                m_tetherSkinBoneLookedUp[i] = true;
-                const auto name = BeltSkinBoneName(static_cast<BeltSkinBone>(i));
-                if (!name.empty()) {
-                    const std::string key{ name };
-                    m_tetherSkinBones[i] = RE::NiPointer<RE::NiAVObject>{
-                        root->GetObjectByName(RE::BSFixedString{ key.c_str() })
-                    };
-                }
-            }
-            if (m_tetherSkinBones[i]) {
-                bones[i] = { PlacementFromTransform(m_tetherSkinBones[i]->world), true };
+            if (const auto* bone = ResolveTetherBone(*root, static_cast<BeltSkinBone>(i))) {
+                bones[i] = { PlacementFromTransform(bone->world), true };
             }
         }
         live.anchorInHips = EvaluateLiveBeltAnchorInHips(m_tetherLayout, bones);
@@ -450,7 +458,6 @@ namespace SuitProtocol
         m_tetherProxySynced = false;
         m_tetherSleepRefValid = false;
         m_tetherEnvValid = false;
-        m_tetherRightThigh.reset();
         for (auto& bone : m_tetherSkinBones) bone.reset();
         m_tetherSkinBoneLookedUp.fill(false);
     }
@@ -480,21 +487,21 @@ namespace SuitProtocol
 
     void StarfieldRuntime::BeginTetherUnstowPull()
     {
-        if (m_activeFirstPersonScene || !UseBeltTetherFor(m_proxyHelmetForm)) return;
+        if (m_activeFirstPersonScene || m_tetherLayout.leftClip != m_leftHand || !UseBeltTetherFor(m_proxyHelmetForm)) return;
         m_tetherStrapTrack = TetherStrapTrackMode::UnstowPull;
     }
 
     void StarfieldRuntime::HandleTetherUnclipCue()
     {
         if (m_activeFirstPersonScene || !UseBeltTetherFor(m_proxyHelmetForm)) return;
+        if (!m_actor) ControllerHaptics::TriggerPlayerCue(HapticCue::CarabinerSnap);
+        if (m_tetherLayout.leftClip != m_leftHand) return;
         m_tetherStrapTrack = TetherStrapTrackMode::PostUnclip;
         const auto pose = m_tetherPendulum.Pose();
         const float outRad = std::abs(pose.strapTanRad) > 0.15F ? pose.strapOutRad : kDefaultStowClipStrapOutRad;
-        const float tanRad = std::abs(pose.strapTanRad) > 0.15F ? pose.strapTanRad : kDefaultStowClipStrapTanRad;
-        m_tetherPendulum.BeginEmptyRelease(outRad, tanRad);
-        if (!m_actor) {
-            ControllerHaptics::TriggerPlayerCue(HapticCue::CarabinerSnap);
-        }
+        const float tanRad = std::abs(pose.strapTanRad) > 0.15F ? pose.strapTanRad :
+            m_tetherLayout.SideSign() * kDefaultStowClipStrapTanRad;
+        m_tetherPendulum.BeginEmptyRelease(outRad, tanRad, m_tetherLayout.leftClip);
         REX::DEBUG("[Proxy] tether unclip spring-back from strap=({:+.1f},{:+.1f})deg",
             outRad * (180.0F / std::numbers::pi_v<float>),
             tanRad * (180.0F / std::numbers::pi_v<float>));
@@ -504,7 +511,7 @@ namespace SuitProtocol
     {
         if (m_tetherStrapTrack == TetherStrapTrackMode::UnstowPull) {
             const auto pose = m_tetherPendulum.Pose();
-            m_tetherPendulum.BeginEmptyRelease(pose.strapOutRad, pose.strapTanRad);
+            m_tetherPendulum.BeginEmptyRelease(pose.strapOutRad, pose.strapTanRad, m_tetherLayout.leftClip);
         }
         m_tetherStrapTrack = TetherStrapTrackMode::None;
         m_tetherApproachPrev = {};
@@ -532,7 +539,8 @@ namespace SuitProtocol
         }
         if (adjusted.node == "C_Hips") {
             const auto* suit = Grip::EquippedSuit(GetActor());
-            ApplyHipOffset(adjusted.position, HipFitStore::Placement(suit ? suit->formID : 0U, m_proxyHelmetForm));
+            const auto placement = HipFitStore::Placement(suit ? suit->formID : 0U, m_proxyHelmetForm);
+            ApplyHipOffset(adjusted.position, HipOffsetCm(placement.mm));
         }
         ApplyTransform(*m_proxy, adjusted, fit);
     }
@@ -866,17 +874,22 @@ namespace SuitProtocol
         }
         if (m_stowHandoffPhase == StowHandoffPhase::Pending) {
             // Capture the rendered source before attaching/rebuilding the rig.
-            // The authored pose is only a fallback: rightArm leaves the live
-            // torso untouched, so its exact release varies with the idle pose.
+            // Blending with the actor's idle can change the exact release pose.
             std::optional<RE::NiTransform> source;
             auto* actor = GetActor();
             const auto root = ResolveActorRoot();
-            static const RE::BSFixedString kCarrier{ "R_AnimObject1" };
-            auto* carrier = root ? root->GetObjectByName(kCarrier) : nullptr;
+            auto* carrier = ThirdPersonCarrier(root);
             auto* target = root ? ResolveProxyTarget(root, profile.stow.node) : nullptr;
+            const bool tethered = UseBeltTetherFor(m_proxyHelmetForm);
             if (actor && m_osf && m_sceneOwnership.Owns(m_osf->GetSceneForActor(actor)) &&
                 m_appearanceSceneProp && carrier && target &&
                 m_appearanceSceneProp->parent == carrier) {
+                // The F16 handoff overlaps the hand copy until F17. On the
+                // opposite hip, keep the handoff pending until that copy detaches.
+                if (tethered) {
+                    RefreshTetherLayout();
+                    if (m_tetherLayout.leftClip != m_leftHand) return;
+                }
                 // Convert both native matrices before doing world-to-local
                 // math. Treating engine rows as column-vector rows can mirror
                 // the below-hip offset upward and reverse rotation order.
@@ -885,21 +898,23 @@ namespace SuitProtocol
                 if (local) source = TransformFromPlacement(*local);
             }
             if (!AttachProxy(profile.stow, loading)) return;
-            if (UseBeltTetherFor(m_proxyHelmetForm)) {
-                // Capture exact live 2-link clip pose + angular velocity at F16 (Balanced Guided Catch)
-                // and launch the coupled 2-link 1g gravity catch IMMEDIATELY (zero freeze frame!).
+            if (tethered) {
+                // Inherit the active hand's release pose and velocity.
                 const auto liveLayout = ResolveLiveTetherLayout(root, target);
                 const auto* fit = ResolveEquippedModelFit();
                 const auto now = std::chrono::steady_clock::now();
                 BeltTetherReleaseState rel{
                     .strapOutRad = kDefaultStowClipStrapOutRad,
-                    .strapTanRad = kDefaultStowClipStrapTanRad,
+                    .strapTanRad = liveLayout.SideSign() * kDefaultStowClipStrapTanRad,
                     .helmOutRad = kDefaultStowClipOutRad,
-                    .helmTanRad = kDefaultStowClipTanRad,
-                    .helmTwistRad = kDefaultStowClipTwistRad,
+                    .helmTanRad = liveLayout.SideSign() * kDefaultStowClipTanRad,
+                    .helmTwistRad = liveLayout.SideSign() * kDefaultStowClipTwistRad,
                 };
                 std::optional<TetherVelocity> measuredVel;
-                if (source) {
+                if (liveLayout.leftClip != m_leftHand) {
+                    // A side change during the scene must not drag the shell through the suit.
+                    rel = { .strapOutRad = liveLayout.loadedRestOutRad };
+                } else if (source) {
                     rel = DecomposeBeltTetherRelease(liveLayout, PlacementFromTransform(*source), fit);
                     // Derive true C1 angular velocity from the live carried-helmet approach history.
                     const TetherApproachSample* refSample = nullptr;
@@ -927,7 +942,7 @@ namespace SuitProtocol
                 m_tetherApproachCurr = {};
                 m_tetherPendulum.BeginReleaseDrop(
                     rel.strapOutRad, rel.strapTanRad, rel.helmOutRad, rel.helmTanRad, rel.helmTwistRad,
-                    measuredVel ? &*measuredVel : nullptr);
+                    measuredVel ? &*measuredVel : nullptr, liveLayout.leftClip);
                 if (!m_actor) {
                     ControllerHaptics::TriggerPlayerCue(HapticCue::CarabinerSnap);
                 }
@@ -1011,7 +1026,7 @@ namespace SuitProtocol
                                             const RE::NiTransform& targetLocal)
     {
         if (!prop || !root || !prop->parent || !m_proxy || m_proxyLocation != ProxyLocation::Stow ||
-            !m_stowedHelmetDesired || !UseBeltTetherFor(m_proxyHelmetForm)) {
+            !m_stowedHelmetDesired || m_tetherLayout.leftClip != m_leftHand || !UseBeltTetherFor(m_proxyHelmetForm)) {
             return;
         }
         const auto captured = RelativeHelmetPlacement(
@@ -1286,21 +1301,16 @@ namespace SuitProtocol
             actorLoc.z + hipsRelRoot[2] + anchorOffsetInHips[2] + anchorWorld.scale * (ar[6] * po[0] + ar[7] * po[1] + ar[8] * po[2]),
         };
 
-        // Sample live right-thigh rearward stride angle so walking/jogging/sprinting physically
-        // bumps the hanging helmet outward off the leg instead of clipping through it.
-        if (!m_tetherRightThigh) {
-            static const RE::BSFixedString kRightThigh{ "R_Thigh" };
-            m_tetherRightThigh = RE::NiPointer<RE::NiAVObject>{ root->GetObjectByName(kRightThigh) };
-        }
+        // The stride impulse comes from the leg directly beneath the clip.
         float thighRearward = 0.0F;
         float thighForward = 0.0F;
-        if (m_tetherRightThigh) {
-            const auto thighWorld = PlacementFromTransform(m_tetherRightThigh->world);
-            // Column 0 of R_Thigh is the +X bone axis pointing from hip down to knee.
+        if (const auto* thigh = ResolveTetherBone(*root, liveLayout.StrideBone())) {
+            const auto thighWorld = PlacementFromTransform(thigh->world);
+            // Both thigh bones point down to the knee along their +X axis.
             const float tx = thighWorld.rotation[0];
             const float ty = thighWorld.rotation[3];
             const float tz = thighWorld.rotation[6];
-            // Project onto anchor outward axis uOut (rear-right -55 deg) and tangent axis uTan (+35 deg).
+            // Project into the clip's outward and tangent axes.
             const float dotOut = tx * ar[0] + ty * ar[3] + tz * ar[6];
             const float dotTan = tx * ar[1] + ty * ar[4] + tz * ar[7];
             thighRearward = std::clamp(dotOut - 0.06F, 0.0F, 0.70F);
@@ -1332,12 +1342,11 @@ namespace SuitProtocol
             const HelmetModelFit* fit{};
         };
         const auto sampleLiveCarried = [&]() -> std::optional<LiveCarriedSample> {
-            if (!actor || !m_osf || !m_sceneOwnership.Owns(m_osf->GetSceneForActor(const_cast<RE::Actor*>(actor))) ||
+            if (liveLayout.leftClip != m_leftHand || !actor || !m_osf || !m_sceneOwnership.Owns(m_osf->GetSceneForActor(const_cast<RE::Actor*>(actor))) ||
                 m_activeFirstPersonScene || !m_appearanceSceneProp) {
                 return std::nullopt;
             }
-            static const RE::BSFixedString kCarrier{ "R_AnimObject1" };
-            auto* carrier = root->GetObjectByName(kCarrier);
+            auto* carrier = ThirdPersonCarrier(root);
             if (!carrier || m_appearanceSceneProp->parent != carrier) return std::nullopt;
             const auto local = RelativeHelmetPlacement(
                 PlacementFromTransform(m_appearanceSceneProp->world),
@@ -1369,7 +1378,7 @@ namespace SuitProtocol
             // Unstow F11..F21: keep the carabiner locked to the moving helmet's chin-collar hook
             // as the player pulls it forward-outward before fly-through unclip at F21.
             if (const auto carried = sampleLiveCarried()) {
-                m_tetherPendulum.SetDrivenStrap(carried->strap.strapOutRad, carried->strap.strapTanRad);
+                m_tetherPendulum.SetDrivenStrap(carried->strap.strapOutRad, carried->strap.strapTanRad, liveLayout.leftClip);
             }
             pose = m_tetherPendulum.Pose();
             m_tetherSleepRefValid = false;
@@ -1385,7 +1394,7 @@ namespace SuitProtocol
                 }
             } else if (m_tetherWasLoaded) {
                 const auto cur = m_tetherPendulum.Pose();
-                m_tetherPendulum.BeginEmptyRelease(cur.strapOutRad, cur.strapTanRad);
+                m_tetherPendulum.BeginEmptyRelease(cur.strapOutRad, cur.strapTanRad, liveLayout.leftClip);
                 m_tetherSleepRefValid = false;
             }
             const float minOut = loaded ? liveLayout.loadedRestOutRad : liveLayout.emptyRestOutRad;
@@ -1650,10 +1659,9 @@ namespace SuitProtocol
         }
         static_assert(sizeof(RE::NiTransform) == 16 * sizeof(float));
 
-        // Capture live scene prop under R_AnimObject1 (check current carrier directly so attach/destroy is exact).
+        // Check the active carrier directly so attach/destroy is exact.
         if (root) {
-            static const RE::BSFixedString kCarrier{ "R_AnimObject1" };
-            if (auto* carrier = root->GetObjectByName(kCarrier)) {
+            if (auto* carrier = ThirdPersonCarrier(root)) {
                 RE::NiAVObject* liveProp = nullptr;
                 if (m_appearanceSceneProp && m_appearanceSceneProp->parent == carrier) {
                     liveProp = m_appearanceSceneProp.get();

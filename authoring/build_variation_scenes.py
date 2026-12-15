@@ -1,4 +1,4 @@
-"""Regenerate the Heller, Constellation, and classic Tucked routes from the base scenes."""
+"""Regenerate Heller, Constellation, Tucked and left-hand routes from the base scenes."""
 import argparse
 import copy
 import json
@@ -246,6 +246,25 @@ def build(document):
         scenes.append(tucked(source))
 
     result = write_routes(document, scenes)
+    # The native pose callback mirrors each fitted sample before masking.
+    # Keep the same prop ID so OSF can reattach it across camera changes.
+    for original in list(result['nodes']):
+        if '.tucked' in original['id']:
+            continue
+        node = copy.deepcopy(original)
+        node['id'] += '.left'
+        node['name'] += ' - Left'
+        for edge in node.get('edges', []):
+            if edge['to'] != '$end':
+                edge['to'] += '.left'
+        for stage in node['stages']:
+            for clip in stage['clips']:
+                if clip['mask'] == 'rightArm':
+                    clip['mask'] = 'leftArm'
+        for action in node.get('action', []):
+            if action['type'] == 'osf.prop.attach':
+                action['attachmentNode'] = 'L_AnimObject1'
+        result['nodes'].append(node)
     result['nodes'].extend(copy.deepcopy(node) for node in document['nodes']
                            if not node['id'].startswith(PREFIX))
     return result

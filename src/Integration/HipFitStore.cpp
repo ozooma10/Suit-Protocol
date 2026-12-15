@@ -47,12 +47,12 @@ namespace SuitProtocol::HipFitStore
 
     HipFitSelection Resolve(const HipFitKey& key) { return fits.Resolve(key); }
 
-    bool Save(const HipFitKey& key, FitScope scope, const HipFit* mm)
+    bool Save(const HipFitKey& key, FitScope scope, const HipFit* fit)
     {
         if (!key.Valid() || scope == FitScope::Automatic) return false;
         try {
-            fits.Save(key, scope, mm);
-            REX::INFO("[HipFit] {} {} for {} / {}", mm ? "saved" : "reset",
+            fits.Save(key, scope, fit);
+            REX::INFO("[HipFit] {} {} for {} / {}", fit ? "saved" : "reset",
                 scope == FitScope::Pair ? "pair" : "suit", key.suit, key.helmet);
             return true;
         } catch (const std::exception& e) {
@@ -61,9 +61,9 @@ namespace SuitProtocol::HipFitStore
         }
     }
 
-    std::array<float, 3> Placement(std::uint32_t suit, std::uint32_t helmet)
+    HipFit Placement(std::uint32_t suit, std::uint32_t helmet)
     {
         if (fits.Empty()) return {};
-        return HipOffsetCm(Resolve(Identify(suit, helmet)).mm);
+        return Resolve(Identify(suit, helmet)).fit;
     }
 }

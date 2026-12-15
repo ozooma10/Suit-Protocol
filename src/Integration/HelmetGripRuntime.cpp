@@ -1,6 +1,7 @@
 #include "Integration/HelmetGripRuntime.h"
 #include "Core/EquippedArmorSelection.h"
 #include "Core/GripMotion.h"
+#include "Core/HelmetMirror.h"
 #include "Core/HelmetBoundsGrip.h"
 #include "Core/ProceduralPoseJuice.h"
 #include "Core/RuntimeHelmetFit.h"
@@ -37,11 +38,7 @@ namespace SuitProtocol::Grip
             bool female{};
         };
         std::vector<Entry> g_defaults, g_overrides;
-        constexpr std::size_t kStowedToHeadBones = kOutputBones + 2; // + C_Neck, C_Head (pre-unstow hip glance)
-        constexpr std::size_t kIdxGlanceNeck = kOutputBones + 0;
-        constexpr std::size_t kIdxGlanceHead = kOutputBones + 1;
-
-        constexpr std::size_t kStowGlanceBones = 6; // R_Biceps, R_Forearm, R_Wrist, R_AnimObject1, C_Neck, C_Head
+        constexpr unsigned kStowedToHeadBones = Mirror::Head + 1;
 
         // Game-thread writers publish a complete snapshot for animation worker callbacks.
         struct ActorBinding
@@ -53,6 +50,7 @@ namespace SuitProtocol::Grip
             float waistInset{};
             std::array<float, 3> tetherReachDelta{};
             bool hasTetherReachDelta{};
+            bool leftHand{};
         };
         using Bindings = std::vector<ActorBinding>;
         std::atomic<std::shared_ptr<const Bindings>> g_bindings;
@@ -91,6 +89,7 @@ namespace SuitProtocol::Grip
         std::uint64_t g_completedSuitMeasures{};
         std::unordered_set<std::string> g_loggedAutoSized;
         bool g_ready = false;
+        bool g_leftReady = false;
         struct StudioState
         {
             unsigned form{};
@@ -389,11 +388,11 @@ namespace SuitProtocol::Grip
         void Publish(unsigned actor,
                      const Entry& row,
                      const HelmetModelFit* fit = nullptr,
-                     const std::array<float, 3>& tetherReachDelta = {})
+                     const std::array<float, 3>& tetherReachDelta = {}, bool leftHand = false)
         {
             SP_PROFILE_SCOPE("Fit.PublishBinding");
             const auto current = g_bindings.load();
-            auto motion = PreparedGrip(row);
+            auto motion = row.preset.empty() ? nullptr : PreparedGrip(row);
             const auto* profile = CachedHelmetProfile(row.ground, fit);
             const auto waist = (row.edit.wideBrim || !profile) ? std::nullopt : EstimateWaistHoldPose(*profile);
             const float inset = (row.edit.wideBrim || !profile) ? 0.0F : profile->waistInset;
@@ -402,7 +401,7 @@ namespace SuitProtocol::Grip
                 if (const auto existing = std::ranges::find(*current, actor, &ActorBinding::actor);
                     existing != current->end() && existing->motion == motion && SameWaistHold(*existing, waist) &&
                     existing->waistInset == inset && existing->hasTetherReachDelta == hasReach &&
-                    existing->tetherReachDelta == tetherReachDelta) {
+                    existing->tetherReachDelta == tetherReachDelta && existing->leftHand == leftHand) {
                     return;
                 }
             }
@@ -424,6 +423,7 @@ namespace SuitProtocol::Grip
                 inset,
                 tetherReachDelta,
                 hasReach,
+                leftHand,
             };
             auto found = std::ranges::find(*next, actor, &ActorBinding::actor);
             if (found != next->end()) *found = std::move(updated);
@@ -444,6 +444,14 @@ namespace SuitProtocol::Grip
                 }
             }
         }
+        template <class Fn>
+        void ThirdPersonPose(unsigned actor, float* const* slots, unsigned count, Fn&& fit) noexcept
+        {
+            WithBoundActor(actor, [&](const ActorBinding& b) {
+                fit(b);
+                if (b.leftHand) Mirror::Apply(slots, count);
+            });
+        }
         float SmoothWeight(float x) noexcept
         {
             const float t = std::clamp(x, 0.0F, 1.0F);
@@ -456,7 +464,7 @@ namespace SuitProtocol::Grip
             const float frame = seconds * static_cast<float>(kLibraryFps);
             const bool inGrip = seconds <= float(kGripLastFrame) / kLibraryFps;
             const float waistW = SmoothWeight((frame - 120.0F) / 18.0F);
-            WithBoundActor(actor, [&](const ActorBinding& b) {
+            ThirdPersonPose(actor, slots, count, [&](const ActorBinding& b) {
                 if (inGrip && b.motion) {
                     SP_PROFILE_SCOPE("Anim.MotionApply");
                     b.motion->Apply(seconds, slots, static_cast<unsigned>(kOutputBones));
@@ -484,15 +492,15 @@ namespace SuitProtocol::Grip
         void SampleWaistHold(unsigned actor, float seconds, float* const* slots, unsigned count) noexcept
         {
             SP_PROFILE_SCOPE("Anim.SampleWaistHold");
-            if (seconds < 0.0F || !std::isfinite(seconds) || !slots || count < kTetherArmBones) return;
-            WithBoundActor(actor, [&](const ActorBinding& b) {
-                ApplyCarryPose(b, slots, 1.0F, 0.0F);
+            if (seconds < 0.0F || !std::isfinite(seconds) || !slots || count < Mirror::Joints.size()) return;
+            ThirdPersonPose(actor, slots, count, [&](const ActorBinding& b) {
+                ApplyCarryPose(b, Mirror::CarrySlots(slots).data(), 1.0F, 0.0F);
             });
         }
         void SampleHeldToStow(unsigned actor, float seconds, float* const* slots, unsigned count) noexcept
         {
             SP_PROFILE_SCOPE("Anim.SampleHeldToStow");
-            if (seconds < 0.0F || !std::isfinite(seconds) || !slots || count < kStowGlanceBones) return;
+            if (seconds < 0.0F || !std::isfinite(seconds) || !slots || count < Mirror::Joints.size()) return;
             const float frame = seconds * static_cast<float>(kLibraryFps);
             // Fade per-helmet waist-hold carrier offset smoothly out across F02..F12, and ramp
             // bulky-suit belt reach shift smoothly into the F16..F17 fly-through clip and back by F25.
@@ -502,15 +510,15 @@ namespace SuitProtocol::Grip
                 : (frame <= 17.0F ? 1.0F : 1.0F - SmoothWeight((frame - 17.0F) / 8.0F)));
             // Pre-stow down-right hip glance (~220 ms smoothstep bell leading the F16 carabiner clip).
             const auto glance = Juice::EvaluateHipGlance(frame, 5.0F, 12.5F, 20.5F);
-            WithBoundActor(actor, [&](const ActorBinding& b) {
-                ApplyCarryPose(b, slots, waistW, frame, reachW);
-                Juice::ApplyHeadNeckAdditive(slots[4], slots[5], glance);
+            ThirdPersonPose(actor, slots, count, [&](const ActorBinding& b) {
+                ApplyCarryPose(b, Mirror::CarrySlots(slots).data(), waistW, frame, reachW);
+                Juice::ApplyHeadNeckAdditive(slots[Mirror::Neck], slots[Mirror::Head], glance);
             });
         }
         void SampleStowToHeld(unsigned actor, float seconds, float* const* slots, unsigned count) noexcept
         {
             SP_PROFILE_SCOPE("Anim.SampleStowToHeld");
-            if (seconds < 0.0F || !std::isfinite(seconds) || !slots || count < kStowGlanceBones) return;
+            if (seconds < 0.0F || !std::isfinite(seconds) || !slots || count < Mirror::Joints.size()) return;
             const float frame = seconds * static_cast<float>(kLibraryFps);
             // Hold bulky-suit belt reach shift across grab (F11) through the carabiner-coupled
             // pull to fly-through unclip (F21), then release smoothly and fade waist-hold tuck into F33.
@@ -519,9 +527,9 @@ namespace SuitProtocol::Grip
                 : (frame <= 21.0F ? 1.0F : 1.0F - SmoothWeight((frame - 21.0F) / 10.0F));
             // Pre-unstow down-right hip glance (~220 ms smoothstep bell across grab F11 -> unclip F21).
             const auto glance = Juice::EvaluateHipGlance(frame, 3.0F, 12.0F, 21.0F);
-            WithBoundActor(actor, [&](const ActorBinding& b) {
-                ApplyCarryPose(b, slots, waistW, 33.0F - frame, reachW);
-                Juice::ApplyHeadNeckAdditive(slots[4], slots[5], glance);
+            ThirdPersonPose(actor, slots, count, [&](const ActorBinding& b) {
+                ApplyCarryPose(b, Mirror::CarrySlots(slots).data(), waistW, 33.0F - frame, reachW);
+                Juice::ApplyHeadNeckAdditive(slots[Mirror::Neck], slots[Mirror::Head], glance);
             });
         }
         void SampleHeldToStowTucked(unsigned actor, float seconds, float* const* slots, unsigned count) noexcept
@@ -552,7 +560,7 @@ namespace SuitProtocol::Grip
             if (seconds < 0.0F || !std::isfinite(seconds) || !slots || count < kEquipBones) return;
             constexpr float kWaistFadeFrames = Clip == EquipClip::Lin ? 28.0F : 20.0F;
             const float frame = seconds * static_cast<float>(kLibraryFps);
-            WithBoundActor(actor, [&](const ActorBinding& b) {
+            ThirdPersonPose(actor, slots, count, [&](const ActorBinding& b) {
                 if (b.motion) b.motion->ApplyEquip(Clip, seconds, slots, static_cast<unsigned>(kEquipBones));
                 if (frame < kWaistFadeFrames && b.hasWaistHoldPose && slots[kShellBone]) {
                     const float w = 1.0F - SmoothWeight(frame / kWaistFadeFrames);
@@ -576,7 +584,7 @@ namespace SuitProtocol::Grip
                 : 0.0F;
             const bool inTail = frame >= static_cast<float>(OutSpliceFrame);
             const bool hasGlance = count >= kStowedToHeadBones;
-            WithBoundActor(actor, [&](const ActorBinding& b) {
+            ThirdPersonPose(actor, slots, count, [&](const ActorBinding& b) {
                 if (reachW > 0.0F && b.hasTetherReachDelta) {
                     (void)ApplyTetherReachShift(slots + 3, 3, b.tetherReachDelta, reachW);
                 }
@@ -589,7 +597,7 @@ namespace SuitProtocol::Grip
                     const auto glance = BeltClip
                         ? Juice::EvaluateHipGlance(frame, 3.0F, 12.0F, 21.0F)
                         : Juice::EvaluateHipGlance(frame, 5.0F, 14.0F, 23.0F);
-                    Juice::ApplyHeadNeckAdditive(slots[kIdxGlanceNeck], slots[kIdxGlanceHead], glance);
+                    Juice::ApplyHeadNeckAdditive(slots[Mirror::Neck], slots[Mirror::Head], glance);
                 }
             });
         }
@@ -1203,33 +1211,30 @@ namespace SuitProtocol::Grip
             auto module = REX::W32::GetModuleHandleW(L"OSF Animation.dll");
             auto fn =
                 module ? reinterpret_cast<OSF::API::RegisterClipPose>(REX::W32::GetProcAddress(module, "OSF_RegisterClipPoseV1")) : nullptr;
-            std::array<const char*, kOutputBones> gripPointers{};
-            for (size_t i = 0; i < names.size(); ++i) gripPointers[i] = names[i].c_str();
-            std::array<const char*, kStowedToHeadBones> stowedToHeadPointers{};
-            for (size_t i = 0; i < names.size(); ++i) stowedToHeadPointers[i] = names[i].c_str();
-            stowedToHeadPointers[kIdxGlanceNeck] = "C_Neck";
-            stowedToHeadPointers[kIdxGlanceHead] = "C_Head";
-            g_ready = fn && fn(kGripResource, gripPointers.data(), static_cast<std::uint32_t>(kOutputBones), SampleGrip);
+            if (!std::equal(names.begin(), names.end(), Mirror::Joints.begin()))
+                throw std::runtime_error("Unexpected grip-library joint order");
+            const auto registerThirdPerson = [fn](const char* file, OSF::API::ClipPoseCallback sample) {
+                return fn && fn(file, Mirror::Joints.data(), static_cast<unsigned>(Mirror::Joints.size()), sample);
+            };
+            g_ready = registerThirdPerson(kGripResource, SampleGrip);
+            g_leftReady = false;
             if (g_ready && g_library.HasEquipReference()) {
-                const bool lin = fn("OSF/SuitProtocol/Animations/helmet_held_to_head.af",
-                    gripPointers.data(), static_cast<std::uint32_t>(kOutputBones), SampleEquip<EquipClip::Lin>);
-                const bool heller = fn("OSF/SuitProtocol/Animations/helmet_held_to_head_heller.af",
-                    gripPointers.data(), static_cast<std::uint32_t>(kOutputBones), SampleEquip<EquipClip::Heller>);
-                const bool contLin = fn(
+                const bool lin = registerThirdPerson("OSF/SuitProtocol/Animations/helmet_held_to_head.af", SampleEquip<EquipClip::Lin>);
+                const bool heller = registerThirdPerson("OSF/SuitProtocol/Animations/helmet_held_to_head_heller.af", SampleEquip<EquipClip::Heller>);
+                const bool contLin = registerThirdPerson(
                     "OSF/SuitProtocol/Animations/helmet_stowed_to_head.af",
-                    stowedToHeadPointers.data(), static_cast<std::uint32_t>(kStowedToHeadBones),
                     SampleStowedToHead<EquipClip::Lin, true, kContinuousLinOutSplice, kContinuousLinFrameOffset>);
-                const bool contHeller = fn(
+                const bool contHeller = registerThirdPerson(
                     "OSF/SuitProtocol/Animations/helmet_stowed_to_head_heller.af",
-                    stowedToHeadPointers.data(), static_cast<std::uint32_t>(kStowedToHeadBones),
                     SampleStowedToHead<EquipClip::Heller, true, kContinuousHellerOutSplice, kContinuousHellerFrameOffset>);
+                g_leftReady = lin && heller && contLin && contHeller;
                 const bool contTuckedLin = fn(
                     "OSF/SuitProtocol/Animations/helmet_stowed_to_head_tucked.af",
-                    stowedToHeadPointers.data(), static_cast<std::uint32_t>(kStowedToHeadBones),
+                    Mirror::Joints.data(), kStowedToHeadBones,
                     SampleStowedToHead<EquipClip::Lin, false, kContinuousTuckedLinOutSplice, kContinuousTuckedLinFrameOffset>);
                 const bool contTuckedHeller = fn(
                     "OSF/SuitProtocol/Animations/helmet_stowed_to_head_heller_tucked.af",
-                    stowedToHeadPointers.data(), static_cast<std::uint32_t>(kStowedToHeadBones),
+                    Mirror::Joints.data(), kStowedToHeadBones,
                     SampleStowedToHead<EquipClip::Heller, false, kContinuousTuckedHellerOutSplice, kContinuousTuckedHellerFrameOffset>);
                 if (!(lin && heller && contLin && contHeller && contTuckedLin && contTuckedHeller)) {
                     REX::WARN("[HelmetGrip] equip playback registration incomplete: Lin={} Heller={} Continuous=({},{}) Tucked=({},{})",
@@ -1240,13 +1245,11 @@ namespace SuitProtocol::Grip
                 }
             }
             if (g_ready) {
-                const char* stowGlance[]{ "R_Biceps", "R_Forearm", "R_Wrist", "R_AnimObject1", "C_Neck", "C_Head" };
-                const bool hold = fn("OSF/SuitProtocol/Animations/helmet_hold.af",
-                    stowGlance, kTetherArmBones, SampleWaistHold);
-                const bool toStow = fn("OSF/SuitProtocol/Animations/helmet_held_to_stow.af",
-                    stowGlance, static_cast<std::uint32_t>(kStowGlanceBones), SampleHeldToStow);
-                const bool fromStow = fn("OSF/SuitProtocol/Animations/helmet_stow_to_held.af",
-                    stowGlance, static_cast<std::uint32_t>(kStowGlanceBones), SampleStowToHeld);
+                const bool hold = registerThirdPerson("OSF/SuitProtocol/Animations/helmet_hold.af", SampleWaistHold);
+                const bool toStow = registerThirdPerson("OSF/SuitProtocol/Animations/helmet_held_to_stow.af", SampleHeldToStow);
+                const bool fromStow = registerThirdPerson("OSF/SuitProtocol/Animations/helmet_stow_to_held.af", SampleStowToHeld);
+                g_leftReady = g_leftReady && hold && toStow && fromStow;
+                const char* stowGlance[]{ "R_Biceps", "R_Forearm", "R_Wrist", "R_AnimObject1" };
                 const bool toStowTucked = fn("OSF/SuitProtocol/Animations/helmet_held_to_stow_tucked.af",
                     stowGlance, kTetherArmBones, SampleHeldToStowTucked);
                 const bool fromStowTucked = fn("OSF/SuitProtocol/Animations/helmet_stow_to_held_tucked.af",
@@ -1273,8 +1276,8 @@ namespace SuitProtocol::Grip
                     REX::DEBUG("[HelmetGrip] first-person playback Equip={} Remove={}", fpEquip, fpRemove);
                 }
             }
-            REX::INFO("[HelmetGrip] shared playback {} ({} fitted profiles, cache={})",
-                g_ready, g_defaults.size(), cacheHit ? "hit" : "built");
+            REX::INFO("[HelmetGrip] shared playback {} (leftHand={}, {} fitted profiles, cache={})",
+                g_ready, g_leftReady, g_defaults.size(), cacheHit ? "hit" : "built");
             return g_ready;
         } catch (const std::exception& e) {
             REX::WARN("[HelmetGrip] {}", e.what());
@@ -1285,13 +1288,17 @@ namespace SuitProtocol::Grip
                 RE::TESObjectARMO* armor,
                 bool removal,
                 const HelmetModelFit* fit,
-                const std::array<float, 3>& tetherReachDeltaActor)
+                const std::array<float, 3>& tetherReachDeltaActor, bool leftHand)
     {
         if (!actor || !g_ready) return false;
         try {
             auto e = SelectEntry(actor, armor, removal, fit);
-            if (!e.preset.empty()) {
-                Publish(actor->formID, e, fit, tetherReachDeltaActor);
+            if (leftHand && !g_leftReady) {
+                Clear(actor->formID);
+                return false;
+            }
+            if (!e.preset.empty() || leftHand) {
+                Publish(actor->formID, e, fit, tetherReachDeltaActor, leftHand);
                 REX::DEBUG("[HelmetGrip] actor {:08X} using {}", actor->formID, e.preset);
                 return true;
             }

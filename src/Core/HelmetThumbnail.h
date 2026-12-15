@@ -1,6 +1,7 @@
 #pragma once
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <filesystem>
@@ -8,6 +9,8 @@
 #include <fstream>
 #include <span>
 #include <string_view>
+#include <system_error>
+#include <thread>
 #include <vector>
 
 namespace SuitProtocol::Thumbnail
@@ -94,8 +97,14 @@ namespace SuitProtocol::Thumbnail
         stream.write(reinterpret_cast<const char*>(Header.data()),sizeof(Header));
         stream.write(reinterpret_cast<const char*>(pixels.data()),pixels.size_bytes());
         stream.close();
-        if (stream) std::filesystem::rename(temporary,path,ec);
-        if (stream && !ec) return true;
+        // Cache readers can briefly block replacement on Windows. Retry only
+        // the atomic rename on the capture worker, leaving the old tile intact.
+        for (unsigned retry = 0; stream; ++retry) {
+            std::filesystem::rename(temporary, path, ec);
+            if (!ec) return true;
+            if (retry == 4 || (ec != std::errc::permission_denied && ec != std::errc::no_lock_available)) break;
+            std::this_thread::sleep_for(std::chrono::milliseconds(2u << retry));
+        }
         std::filesystem::remove(temporary,ec);
         return false;
     }

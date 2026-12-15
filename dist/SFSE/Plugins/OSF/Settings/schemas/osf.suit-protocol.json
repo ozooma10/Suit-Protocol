@@ -15,7 +15,7 @@
     "helmetFit": {
       "title": "Helmet Fit Editor",
       "menu": "SuitProtocolHelmetFitMenu",
-      "description": "Adjust helmet placement for a suit, preview other helmets or rebuild thumbnails."
+      "description": "Adjust helmet placement for a suit and preview other helmets."
     }
   },
   "groups": {
@@ -67,6 +67,13 @@
         "default": false,
         "label": "Show unowned helmets",
         "hint": "Preview helmets you don't own, including modded ones. Your helmets appear first."
+      },
+      {
+        "type": "action",
+        "id": "rebuildThumbnailCache",
+        "label": "Rebuild Thumbnail Cache",
+        "button": "Rebuild",
+        "hint": "Open the gallery to refresh helmet images after a texture change. Restart Starfield to see the new thumbnails."
       },
       {
         "type": "action",

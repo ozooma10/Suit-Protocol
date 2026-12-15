@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Core/HelmetPicker.h"
+#include "Core/HipFits.h"
 #include "Integration/FitPanel.h"
 
 #include <algorithm>
@@ -18,19 +19,18 @@ namespace SuitProtocol::HipPreviewPanel
         dst[n] = 0;
     }
 
-    inline constexpr int RebuildImages = 1;
+    enum Command { Backward = 3, Forward, Down, Up, Inward, Outward,
+        SaveSuit, SavePair, Discard, Remove, ClipLeft, ClipRight, AngleLess, AngleMore };
+    static_assert(int(AngleMore) < int(HelmetPicker::Open));
 
-    // This action replaces the old Settings-only maintenance panel. It works
-    // even without a suit and must never abandon a draft.
-    inline void AddRebuild(Fit::Panel& panel, bool dirty)
+    inline void Adjust(HipFitDraft& edit, int command, bool clipped)
     {
-        if (panel.picker.open) return;
-        for (auto& button : panel.controls) {
-            if (*button.label) continue;
-            Label(button.label, "Rebuild helmet thumbnails");
-            button.primary = RebuildImages;
-            button.enabled = !dirty;
-            return;
+        if (command >= Backward && command <= Outward) {
+            const int i = command - Backward;
+            NudgeHipFit(edit.draft.mm, i / 2, (i % 2) ? 1 : -1);
+        } else if (clipped) {
+            if (command == ClipLeft || command == ClipRight) edit.SetClipSide(command == ClipLeft);
+            if (command == AngleLess || command == AngleMore) edit.TurnClip(command == AngleLess ? -1 : 1);
         }
     }
 

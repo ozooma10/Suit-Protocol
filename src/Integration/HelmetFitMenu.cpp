@@ -115,6 +115,7 @@ namespace SuitProtocol
             struct Doll;
             Doll* m_doll{};
             unsigned m_wait{}, m_readyFrames{};
+            const bool m_rebuild{ API::TakeThumbnailRebuild() };
             bool m_attached{}, m_stopped{};
         };
 
@@ -449,7 +450,8 @@ namespace SuitProtocol
         bool saved{};
         const auto settings = API::CurrentSettings();
         if (!RuntimeService::Get().WithPreviewPlayer(m_worldEpoch, [&](StarfieldRuntime& runtime) {
-                return HipPreview::Update(runtime, root.get(), settings, input, view, result.panel, saved);
+                if (m_rebuild) return HipPreview::Rebuild(runtime, root.get(), settings.showUnownedHelmets, view, result.panel);
+                return HipPreview::Edit(runtime, root.get(), settings, input, view, result.panel, saved);
             }))
             return Fail("helmet fit unavailable");
         if (saved) API::NotifyFitSaved();

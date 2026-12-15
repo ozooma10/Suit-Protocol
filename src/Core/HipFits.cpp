@@ -19,12 +19,13 @@ namespace SuitProtocol
         return {};
     }
 
-    void HipFits::Set(const HipFitKey& key, FitScope scope, const HipFit& mm)
+    void HipFits::Set(const HipFitKey& key, FitScope scope, const HipFit& fit)
     {
         if (key.suit.empty() || scope == FitScope::Automatic || (scope == FitScope::Pair && !key.Valid()) ||
-            std::ranges::any_of(mm, [](int v) { return v < -kHipFitLimitMm || v > kHipFitLimitMm; }))
+            fit.clipAngleDeg < -kClipAngleLimitDeg || fit.clipAngleDeg > kClipAngleLimitDeg ||
+            std::ranges::any_of(fit.mm, [](int v) { return v < -kHipFitLimitMm || v > kHipFitLimitMm; }))
             throw std::invalid_argument("Invalid hip fit");
-        m_suits[key.suit][scope == FitScope::Pair ? key.helmet : ""] = mm;
+        m_suits[key.suit][scope == FitScope::Pair ? key.helmet : ""] = fit;
     }
 
     void HipFits::Reset(const HipFitKey& key, FitScope scope)
@@ -49,7 +50,25 @@ namespace SuitProtocol
                 for (const auto& axis : value)
                     if (!axis.is_number_integer() || std::abs(axis.get<double>()) > kHipFitLimitMm)
                         throw std::runtime_error("Invalid hip offset");
-                result.Set({ suit, helmet }, helmet.empty() ? FitScope::Suit : FitScope::Pair, value.get<HipFit>());
+                result.Set({ suit, helmet }, helmet.empty() ? FitScope::Suit : FitScope::Pair, { value.get<HipOffsets>() });
+            }
+        }
+        // Keep the version 1 offset triples readable by older editors. Clip
+        // adjustments belong to the same entry and never inherit independently.
+        if (const auto clips = doc.find("clips"); clips != doc.end()) {
+            if (!clips->is_object()) throw std::runtime_error("Invalid clip records");
+            for (const auto& [suit, entries] : clips->items()) {
+                if (!entries.is_object()) throw std::runtime_error("Invalid suit clip record");
+                for (const auto& [helmet, value] : entries.items()) {
+                    auto& fit = result.m_suits.at(suit).at(helmet);
+                    const auto& side = value.at("side");
+                    const auto& angle = value.at("angle");
+                    if ((side != "left" && side != "right") || !angle.is_number_integer() ||
+                        std::abs(angle.get<double>()) > kClipAngleLimitDeg)
+                        throw std::runtime_error("Invalid clip side or angle");
+                    fit.leftClip = side == "left";
+                    fit.clipAngleDeg = angle.get<int>();
+                }
             }
         }
         return result;
@@ -59,7 +78,7 @@ namespace SuitProtocol
     {
         for (const auto& [suit, entries] : other.m_suits) {
             auto& target = m_suits[suit];
-            for (const auto& [helmet, mm] : entries) target.insert_or_assign(helmet, mm);
+            for (const auto& [helmet, fit] : entries) target.insert_or_assign(helmet, fit);
         }
     }
 
@@ -72,7 +91,15 @@ namespace SuitProtocol
         std::ofstream out;
         out.exceptions(std::ios::failbit | std::ios::badbit);
         out.open(temp, std::ios::trunc);
-        out << nlohmann::json{ { "version", 1 }, { "suits", m_suits } }.dump(2);
+        nlohmann::json doc{ { "version", 1 }, { "suits", nlohmann::json::object() } };
+        for (const auto& [suit, entries] : m_suits) {
+            for (const auto& [helmet, fit] : entries) {
+                doc["suits"][suit][helmet] = fit.mm;
+                if (fit.leftClip || fit.clipAngleDeg)
+                    doc["clips"][suit][helmet] = { { "side", fit.leftClip ? "left" : "right" }, { "angle", fit.clipAngleDeg } };
+            }
+        }
+        out << doc.dump(2);
         out.close();
         std::filesystem::rename(temp, path);
     }
@@ -130,18 +157,18 @@ namespace SuitProtocol
         return published;
     }
 
-    void HipFitLibrary::Save(const HipFitKey& key, FitScope scope, const HipFit* mm)
+    void HipFitLibrary::Save(const HipFitKey& key, FitScope scope, const HipFit* fit)
     {
         if (m_storage.empty()) throw std::runtime_error("Personal hip fit storage unavailable");
         if (!key.Valid() || scope == FitScope::Automatic) throw std::invalid_argument("Invalid hip fit");
         auto next = m_custom;
-        if (mm) next.Set(key, scope, *mm);
+        if (fit) next.Set(key, scope, *fit);
         else next.Reset(key, scope);
         next.Write(m_storage);
         m_custom = std::move(next);
     }
 
-    void NudgeHipFit(HipFit& fit, unsigned axis, int mm)
+    void NudgeHipFit(HipOffsets& fit, unsigned axis, int mm)
     {
         if (axis >= fit.size()) return;
         const auto next = std::int64_t{ fit[axis] } + mm;
@@ -151,8 +178,20 @@ namespace SuitProtocol
     void HipFitDraft::Begin(HipFitSelection selection)
     {
         baseline = selection;
-        draft = selection.mm;
+        draft = selection.fit;
         along = height = 0;
+    }
+
+    void HipFitDraft::SetClipSide(bool left)
+    {
+        if (draft.leftClip != left) along = 0;
+        draft.leftClip = left;
+    }
+
+    void HipFitDraft::TurnClip(int degrees)
+    {
+        const auto angle = std::int64_t{ draft.clipAngleDeg } + degrees;
+        draft.clipAngleDeg = static_cast<int>(std::clamp<std::int64_t>(angle, -kClipAngleLimitDeg, kClipAngleLimitDeg));
     }
 
     void HipFitDraft::Drag(float rightMm, float upMm, float projectedTangent)
@@ -164,7 +203,7 @@ namespace SuitProtocol
         const auto horizontal = int(std::round(along)), vertical = int(std::round(height));
         along -= horizontal;
         height -= vertical;
-        NudgeHipFit(draft, 0, horizontal);
-        NudgeHipFit(draft, 1, vertical);
+        NudgeHipFit(draft.mm, 0, horizontal);
+        NudgeHipFit(draft.mm, 1, vertical);
     }
 }

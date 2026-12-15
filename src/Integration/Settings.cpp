@@ -12,6 +12,7 @@
 
 #include <atomic>
 #include <span>
+#include <utility>
 
 namespace SuitProtocol::API
 {
@@ -20,7 +21,14 @@ namespace SuitProtocol::API
         constexpr const char* kModId = "osf.suit-protocol";
         OSFSettings::API::Client g_settings;
         OSFSettings::API::Subscription g_subscription{};
-        std::atomic<OSFSettings::API::Invocation> g_fitRequest{};
+        struct FitRequest
+        {
+            OSFSettings::API::Invocation invocation{};
+            bool rebuild{};
+        };
+        std::mutex g_fitMutex;
+        FitRequest g_fitRequest;
+        std::atomic<bool> g_rebuildOnOpen{};
         std::mutex g_refreshMutex;
         LiveSettings g_live;
 
@@ -92,7 +100,7 @@ namespace SuitProtocol::API
             }
         }
 
-        void OnOpenHelmetFit(OSFSettings::API::Invocation invocation, const char*, const char*, void*) noexcept
+        void OnOpenHelmetFit(OSFSettings::API::Invocation invocation, const char*, const char* id, void*) noexcept
         {
             auto* ui = RE::UI::GetSingleton();
             auto* queue = RE::UIMessageQueue::GetSingleton();
@@ -103,7 +111,10 @@ namespace SuitProtocol::API
             }
 
             // An action runs inside Settings. Wait for its close event before giving the editor the cursor.
-            g_fitRequest.store(invocation);
+            {
+                std::lock_guard lock{ g_fitMutex };
+                g_fitRequest = { invocation, id && std::string_view(id) == kRebuildThumbnailAction };
+            }
             if (ui->IsMenuOpen("PauseMenu")) queue->AddMessage("PauseMenu", RE::UI_MESSAGE_TYPE::kHide);
             queue->AddMessage("OSFSettingsMenu", RE::UI_MESSAGE_TYPE::kHide);
         }
@@ -144,16 +155,33 @@ namespace SuitProtocol::API
         }
     }
 
-    void OnSettingsClosed() noexcept
+    bool TakeThumbnailRebuild() noexcept
     {
-        const auto invocation = g_fitRequest.exchange(0);
+        return g_rebuildOnOpen.exchange(false);
+    }
+
+    void OnSettingsMenu(bool opening) noexcept
+    {
+        // A fresh Settings session also owns the launcher card. A missed show
+        // from a previous session must never turn that card into a rebuild.
+        if (opening) {
+            g_rebuildOnOpen.store(false);
+            std::lock_guard lock{ g_fitMutex };
+            g_fitRequest = {};
+            return;
+        }
+        std::unique_lock lock{ g_fitMutex };
+        const auto [invocation, rebuild] = std::exchange(g_fitRequest, FitRequest{});
+        lock.unlock();
         if (!invocation) return;
         auto* ui = RE::UI::GetSingleton();
         auto* queue = RE::UIMessageQueue::GetSingleton();
         const bool ready = ui && queue && !ui->IsMenuOpen("MainMenu") && !ui->IsMenuOpen("LoadingMenu");
         // A save change expires the invocation and cancels the handoff.
-        if (g_settings.CompleteAction(invocation, ready) == OSFSettings::API::Status::Ok && ready)
+        if (g_settings.CompleteAction(invocation, ready) == OSFSettings::API::Status::Ok && ready) {
+            g_rebuildOnOpen.store(rebuild);
             queue->AddMessage(kHelmetFitMenuName, RE::UI_MESSAGE_TYPE::kShow);
+        }
     }
 
     LiveSettings CurrentSettings()
@@ -192,6 +220,9 @@ namespace SuitProtocol::API
         const auto editor = g_settings.RegisterAction(kModId, kOpenHelmetFitAction, &OnOpenHelmetFit, nullptr);
         if (editor != Status::Ok)
             REX::ERROR("[Config] helmet fit action registration failed ({})", static_cast<unsigned>(editor));
+        const auto rebuild = g_settings.RegisterAction(kModId, kRebuildThumbnailAction, &OnOpenHelmetFit, nullptr);
+        if (rebuild != Status::Ok)
+            REX::ERROR("[Config] thumbnail rebuild registration failed ({})", static_cast<unsigned>(rebuild));
         const auto recovery = g_settings.RegisterAction(kModId, "recoverCompanionVisibility", &OnRecoverCompanion, nullptr);
         if (recovery != Status::Ok)
             REX::ERROR("[Config] companion visibility recovery registration failed ({})", static_cast<unsigned>(recovery));

@@ -2,6 +2,8 @@
 
 #include "Core/HelmetVariation.h"
 #include <array>
+#include <string>
+#include <string_view>
 
 namespace SuitProtocol::HelmetScenes
 {
@@ -36,6 +38,23 @@ namespace SuitProtocol::HelmetScenes
         SealHeller, SealFromHoldHeller, UnsealConstellation, UnsealHoldConstellation,
         SealTucked, UnsealTucked, UnsealHoldTucked, AbortToStowedTucked, HoldTucked, SealHellerTucked,
         Equip1P, Remove1P };
+
+    // OSF tracks the exact node ID. The timing planners share the same frames
+    // and cues for either hand, including intermediate hold and abort segments.
+    inline constexpr std::string_view LeftSuffix = ".left";
+    inline std::string_view BaseNode(std::string_view node) noexcept
+    {
+        if (node.ends_with(LeftSuffix)) node.remove_suffix(LeftSuffix.size());
+        return node;
+    }
+    inline std::string PlaybackNode(std::string_view node, bool leftHand)
+    {
+        node = BaseNode(node);
+        std::string id{ node };
+        if (leftHand && node.starts_with("suitprotocol.route.helmet.") && !node.contains(".tucked"))
+            id.append(LeftSuffix);
+        return id;
+    }
 
     inline const char* Equip(HelmetEquip style, bool fromHold, bool beltClip = true)
     {

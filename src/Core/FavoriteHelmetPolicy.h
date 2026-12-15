@@ -10,7 +10,7 @@ namespace SuitProtocol
     inline constexpr std::uint8_t kMaxFavoriteQuickkeySlot = 11U;
     inline constexpr double kPendingFavoriteEquipSeconds = 2.0;
 
-    // Frame-published player helmet state read lock-free from the Favorites hook.
+    // Frame-published player helmet state read lock-free by the Favorites and Papyrus hooks.
     struct FavoriteHelmetSnapshot
     {
         bool ready{};

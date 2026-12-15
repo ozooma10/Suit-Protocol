@@ -11,6 +11,7 @@
 #include <numbers>
 #include <optional>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace SuitProtocol
@@ -1082,11 +1083,12 @@ namespace SuitProtocol
         return out;
     }
 
-    std::array<float, 3> HipOffsetCm(const HipFit& mm) noexcept
+    std::array<float, 3> HipOffsetCm(const HipOffsets& mm, bool left) noexcept
     {
         const float az = kBeltAzDeg * kDegToRad;
         const float along = mm[0] * 0.1F, outward = mm[2] * 0.1F;
-        return { outward * std::cos(az) - along * std::sin(az),
+        const float right = outward * std::cos(az) - along * std::sin(az);
+        return { left ? -right : right,
             outward * std::sin(az) + along * std::cos(az), mm[1] * 0.1F };
     }
 
@@ -1094,6 +1096,35 @@ namespace SuitProtocol
     {
         const auto delta = MulVec3(kHipsFromActor, offsetCm);
         for (std::size_t i = 0; i < 3; ++i) positionInHips[i] += delta[i] * 0.01F;
+    }
+
+    void ApplyBeltFit(BeltTetherLayout& layout, const HipFit& placement) noexcept
+    {
+        auto& anchor = layout.anchorInHips;
+        // Actor up is -X in C_Hips. Yaw the hardware about its seat, leaving
+        // the drag and clearance axes fixed to the belt on either side.
+        if (placement.clipAngleDeg)
+            anchor.rotation = Mul3(RotX(-placement.clipAngleDeg * kDegToRad), anchor.rotation);
+
+        layout.leftClip = placement.leftClip;
+        if (layout.leftClip) {
+            // Reflect the parent and child frames together to keep det(R) = +1.
+            // Actor left/right is hips Z, clip tangent Y and helmet lateral X.
+            // This seats the opposite collar rim without flipping the mesh or its text.
+            const auto mirror = [](ModelPlacement& pose, int parentAxis, int childAxis) {
+                pose.translation[parentAxis] *= -1.F;
+                for (int i = 0; i < 3; ++i) {
+                    pose.rotation[3 * parentAxis + i] *= -1.F;
+                    pose.rotation[3 * i + childAxis] *= -1.F;
+                }
+            };
+            mirror(anchor, 2, 1);
+            mirror(layout.helmetInPivot, 1, 0);
+            auto& weights = layout.beltSkinWeights;
+            std::swap(weights[std::to_underlying(BeltSkinBone::RButt)], weights[std::to_underlying(BeltSkinBone::LButt)]);
+            std::swap(weights[std::to_underlying(BeltSkinBone::RThigh)], weights[std::to_underlying(BeltSkinBone::LThigh)]);
+        }
+        ApplyHipOffset(anchor.translation, HipOffsetCm(placement.mm, layout.leftClip));
     }
 
     BeltTetherLayout SolveBeltTetherLayout(const SuitHipProfile& suit,
@@ -1418,9 +1449,9 @@ namespace SuitProtocol
 
     HipPreviewPose EvaluateHipPreview(BeltTetherLayout layout,
         const std::array<BeltSkinBoneWorld, kBeltSkinBoneCount>& bones,
-        const std::array<float, 3>& offsetCm, const HelmetModelFit* fit) noexcept
+        const HipFit& placement, const HelmetModelFit* fit) noexcept
     {
-        ApplyHipOffset(layout.anchorInHips.translation, offsetCm);
+        ApplyBeltFit(layout, placement);
         layout.anchorInHips = EvaluateLiveBeltAnchorInHips(layout, bones);
         return {
             layout.anchorInHips,
@@ -1443,7 +1474,9 @@ namespace SuitProtocol
         };
         const auto refLayout = SolveBeltTetherLayout(SuitHipProfile{}, nullptr);
         const auto refCradle = evalCradleInHips(refLayout);
-        const auto actualCradle = evalCradleInHips(layout);
+        auto actualCradle = evalCradleInHips(layout);
+        // IK runs on the authored pose before the left-hand reflection.
+        if (layout.leftClip) actualCradle[2] *= -1.F;
         const std::array<float, 3> dHips{
             actualCradle[0] - refCradle[0],
             actualCradle[1] - refCradle[1],
@@ -1525,7 +1558,8 @@ namespace SuitProtocol
 
         const float safeMinOut = std::isfinite(minOutRad) ? std::clamp(minOutRad, 0.0F, 0.85F) : layout.emptyRestOutRad;
         out.strapOutRad = std::clamp(rawOut, safeMinOut, 55.0F * kDegToRad);
-        out.strapTanRad = std::clamp(rawTan, -45.0F * kDegToRad, 85.0F * kDegToRad);
+        const float side = layout.SideSign();
+        out.strapTanRad = side * std::clamp(side * rawTan, -45.0F * kDegToRad, 85.0F * kDegToRad);
 
         const auto solvedRot = Mul3(RotX(out.strapTanRad), RotY(-out.strapOutRad));
         const auto solvedCradle = MulVec3(solvedRot, layout.cradleInPivot);
@@ -1623,12 +1657,18 @@ namespace SuitProtocol
         m_settledFrames = 0;
     }
 
-    void TetherPendulum::SetDrivenStrap(float strapOutRad, float strapTanRad) noexcept
+    static float ClampStrapSway(float angle, bool leftClip) noexcept
+    {
+        if (!std::isfinite(angle)) return 0.F;
+        return leftClip ? std::clamp(angle, -1.55F, 1.05F) : std::clamp(angle, -1.05F, 1.55F);
+    }
+
+    void TetherPendulum::SetDrivenStrap(float strapOutRad, float strapTanRad, bool leftClip) noexcept
     {
         m_settledFrames = 0;
         m_pose = {};
         m_pose.strapOutRad = std::isfinite(strapOutRad) ? std::clamp(strapOutRad, 0.0F, 1.10F) : 0.08726646F;
-        m_pose.strapTanRad = std::isfinite(strapTanRad) ? std::clamp(strapTanRad, -1.05F, 1.55F) : 0.0F;
+        m_pose.strapTanRad = ClampStrapSway(strapTanRad, leftClip);
         m_strapOutVel = 0.0F;
         m_strapTanVel = 0.0F;
         m_helmOutVel = 0.0F;
@@ -1648,11 +1688,12 @@ namespace SuitProtocol
                                           float initHelmOutRad,
                                           float initHelmTanRad,
                                           float initHelmTwistRad,
-                                          const TetherVelocity* measuredVel) noexcept
+                                          const TetherVelocity* measuredVel, bool leftClip) noexcept
     {
+        const float side = leftClip ? -1.F : 1.F;
         m_pose = {};
         m_pose.strapOutRad = std::isfinite(initStrapOutRad) ? std::clamp(initStrapOutRad, 0.0F, 1.10F) : 0.19198622F;
-        m_pose.strapTanRad = std::isfinite(initStrapTanRad) ? std::clamp(initStrapTanRad, -1.05F, 1.55F) : 0.0F;
+        m_pose.strapTanRad = ClampStrapSway(initStrapTanRad, leftClip);
         m_pose.helmOutRad = std::isfinite(initHelmOutRad) ? std::clamp(initHelmOutRad, -0.45F, 2.75F) : 0.0F;
         m_pose.helmTanRad = std::isfinite(initHelmTanRad) ? std::clamp(initHelmTanRad, -1.40F, 1.40F) : 0.0F;
         m_pose.helmTwistRad = std::isfinite(initHelmTwistRad) ? std::clamp(initHelmTwistRad, -1.55F, 1.55F) : 0.0F;
@@ -1675,21 +1716,21 @@ namespace SuitProtocol
             // with gentle hitch-protection floors so a frame stall on F16 never freezes the drop
             // while never artificially accelerating a smooth handoff.
             m_strapOutVel = std::clamp(measuredVel->strapOut, -3.50F, 3.50F);
-            m_strapTanVel = std::clamp(measuredVel->strapTan, -4.50F, 2.50F);
+            m_strapTanVel = side * std::clamp(side * measuredVel->strapTan, -4.50F, 2.50F);
             m_helmOutVel = std::clamp(measuredVel->helmOut, -5.50F, 2.50F);
             m_helmTanVel = std::clamp(measuredVel->helmTan, -3.50F, 3.50F);
             m_helmTwistVel = std::clamp(measuredVel->helmTwist, -3.50F, 3.50F);
             if (swungDrop) {
                 if (m_pose.helmOutRad > 0.45F) m_helmOutVel = std::min(m_helmOutVel, -1.80F);
-                if (m_pose.strapTanRad > 0.30F) m_strapTanVel = std::min(m_strapTanVel, -1.30F);
-                if (m_pose.helmTwistRad > 0.20F) m_helmTwistVel = std::min(m_helmTwistVel, -0.55F);
+                if (side * m_pose.strapTanRad > 0.30F) m_strapTanVel = side * std::min(side * m_strapTanVel, -1.30F);
+                if (side * m_pose.helmTwistRad > 0.20F) m_helmTwistVel = side * std::min(side * m_helmTwistVel, -0.55F);
             }
         } else if (swungDrop) {
             // Authored Balanced Guided Catch fly-through velocity fallback (matched to F16 stow).
             m_strapOutVel = -0.28F;
             m_strapTanVel = std::abs(m_pose.strapTanRad) > 0.10F ? -std::copysign(2.85F, m_pose.strapTanRad) : 0.0F;
             m_helmOutVel = -3.70F;
-            m_helmTanVel = 0.78F;
+            m_helmTanVel = side * 0.78F;
             m_helmTwistVel = std::abs(m_pose.helmTwistRad) > 0.10F ? -std::copysign(1.25F, m_pose.helmTwistRad) : 0.0F;
         } else {
             m_strapOutVel = 0.35F;
@@ -1700,11 +1741,11 @@ namespace SuitProtocol
         }
     }
 
-    void TetherPendulum::BeginEmptyRelease(float initStrapOutRad, float initStrapTanRad) noexcept
+    void TetherPendulum::BeginEmptyRelease(float initStrapOutRad, float initStrapTanRad, bool leftClip) noexcept
     {
         m_pose = {};
         m_pose.strapOutRad = std::isfinite(initStrapOutRad) ? std::clamp(initStrapOutRad, 0.0F, 1.10F) : 0.08726646F;
-        m_pose.strapTanRad = std::isfinite(initStrapTanRad) ? std::clamp(initStrapTanRad, -1.05F, 1.55F) : 0.0F;
+        m_pose.strapTanRad = ClampStrapSway(initStrapTanRad, leftClip);
         m_strapOutVel = 0.0F;
         m_strapTanVel = std::abs(m_pose.strapTanRad) > 0.25F ? -std::copysign(1.60F, m_pose.strapTanRad) : 0.0F;
         m_helmOutVel = 0.0F;
@@ -1855,7 +1896,7 @@ namespace SuitProtocol
             m_hasPrevYaw = true;
         }
 
-        // 3. Smooth right-thigh stride clearance (soft contact follow, no velocity spikes).
+        // 3. Smooth thigh stride clearance (soft contact follow, no velocity spikes).
         const float alphaThigh = std::clamp(dt / (0.055F + dt), 0.0F, 1.0F);
         m_filteredThighRear += alphaThigh * (safeThigh - m_filteredThighRear);
         const float prevFwd = m_filteredThighFwd;
