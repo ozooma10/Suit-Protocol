@@ -30,6 +30,7 @@
 #include "Core/ModelPath.h"
 #include "Core/HelmetScenes.h"
 #include "Core/ApparelVisibility.h"
+#include "Core/PapyrusHelmetVisibility.h"
 #include "Core/HelmetPolicyCadence.h"
 #include "Core/HelmetStateReport.h"
 #include "Core/PresentationState.h"
@@ -3274,6 +3275,35 @@ namespace
         playerScene.Reset(); // An end callback arrived inside StartScene.
         playerScene.EndStart(102);
         CHECK(!playerScene.Active() && !accepts(playerScene, 102, true, 102));
+    }
+
+    TEST(TestPapyrusHelmetConditionOnlyMatchesPlayerHelmet)
+    {
+        constexpr auto helmet = 0x000BEA53U;
+        CHECK(IsPlayerHelmetCondition(helmet, kPlayerFormID));
+        CHECK(!IsPlayerHelmetCondition(helmet, 0U));
+        CHECK(!IsPlayerHelmetCondition(helmet, 0x0000059FU));
+        CHECK(!IsPlayerHelmetCondition(0x000BEA52U, kPlayerFormID)); // Pack
+        CHECK(!IsPlayerHelmetCondition(0x00194ABFU, kPlayerFormID)); // Suit
+        CHECK(!IsPlayerHelmetCondition(0x000B1205U, kPlayerFormID)); // Not breathable
+        CHECK(!IsPlayerHelmetCondition(0x0011F365U, kPlayerFormID)); // Hazardous
+    }
+
+    TEST(TestPapyrusHelmetConditionTracksHeadVisibilityAndReleases)
+    {
+        using Mode = HelmetMaskOverride;
+        constexpr FavoriteHelmetSnapshot equipped{ .ready = true, .equippedHelmet = 42U };
+        for (bool original : { false, true }) {
+            CHECK(ResolvePlayerHelmetCondition(original, equipped, Mode::Sealed));
+            CHECK(!ResolvePlayerHelmetCondition(original, equipped, Mode::Unsealed));
+            CHECK(ResolvePlayerHelmetCondition(original, equipped, Mode::None) == original);
+
+            // A stale override must not leak through a load, unequip, hidden suit or integrated helmet.
+            const auto opposite = original ? Mode::Unsealed : Mode::Sealed;
+            CHECK(ResolvePlayerHelmetCondition(original, { .equippedHelmet = 42U }, opposite) == original);
+            CHECK(ResolvePlayerHelmetCondition(original, { .ready = true }, opposite) == original);
+            CHECK(ResolvePlayerHelmetCondition(original, { true, true, 42U }, opposite) == original);
+        }
     }
 
     TEST(TestApparelVisibilityMaskOverridesAndRefreshGuard)

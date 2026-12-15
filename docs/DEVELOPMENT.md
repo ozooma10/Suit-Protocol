@@ -36,6 +36,9 @@ anywhere else, queue a command. Commands from before a load are dropped.
   `Actor` and `PlayerCharacter`, plus all seven direct engine call sites) rather than mutating cosmetic Actor
   Values (`000B120B`, `000B120D`, `000A73F8`). The hook overrides only the helmet and headwear bits (`0x12`)
   while the actor's spacesuit body bit (`0x01`) is shown.
+- On Steam 1.16.244, Papyrus calls to `ActorShouldShowSpacesuitHelmet.IsTrue(player)` (`000BEA53`)
+  follow the same head visibility cues. Scripts such as Atmospheric Audio see the change on their next
+  check. Loading, unmanaged helmets, other actors and other conditions keep their original results.
 - Safe-air decisions come from Starfield's unmodified visibility mask together with the pure environment
   conditions (`000B1205` not-breathable and `0011F365` hazardous), checked per actor.
 - It waits while the actor is busy: combat and 4 s after, weapon drawn, menus, dialogue, furniture,
