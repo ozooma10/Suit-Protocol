@@ -174,7 +174,7 @@ namespace SuitProtocol
             std::string notice;
             HipFit displayed{};
             std::array<std::string, 3> values;
-            bool confirming{}, maintenance{};
+            bool confirming{};
 
             std::shared_ptr<Thumbnail::Page> capture;
             std::shared_ptr<Thumbnail::CaptureDevice> device;
@@ -455,7 +455,6 @@ namespace SuitProtocol
         if (!actor || !hips) return false;
         if (!editor) {
             editor.emplace(showUnowned);
-            editor->maintenance = true;
             const auto equip = player.StandaloneHelmetForm();
             const auto* armor = equip ? RE::TESForm::LookupByID<RE::TESObjectARMO>(equip) : nullptr;
             const char* name = armor ? armor->GetFullName() : nullptr;
@@ -470,20 +469,6 @@ namespace SuitProtocol
         panel.picker.maintenance = true;
         panel.picker.busy = editor->picker.rebuilding;
         Label(panel.status, editor->cacheStatus);
-        return true;
-    }
-
-    bool HipPreview::Update(StarfieldRuntime& player, RE::NiAVObject* root, const LiveSettings& settings, const Fit::Input& input,
-        Fit::View& view, Fit::Panel& panel, bool& saved)
-    {
-        // A rebuild owns the gallery until Done or Cancel. Never discard a pending fit.
-        if (editor && editor->maintenance) return Rebuild(player, root, settings.showUnownedHelmets, view, panel);
-        if (input.command == HipPreviewPanel::RebuildImages && (!editor || (!editor->Dirty() && !editor->picker.open))) {
-            Close();
-            return Rebuild(player, root, settings.showUnownedHelmets, view, panel);
-        }
-        if (!Edit(player, root, settings, input, view, panel, saved)) return false;
-        HipPreviewPanel::AddRebuild(panel, editor && editor->Dirty());
         return true;
     }
 
@@ -518,7 +503,7 @@ namespace SuitProtocol
         };
         const auto target = editor ? editor->picker.SelectedForm() : equip;
         if (!preview || preview->m_form != target) {
-            // An unsupported equipped helmet should not block browsing or maintenance.
+            // An unsupported equipped helmet should not block browsing.
             if (!replace(target) && (editor || !target || !replace(0))) return false;
         } else if ((preview->m_pendingMeasure && *preview->m_pendingMeasure != Grip::CompletedSuitMeasures()) ||
                    (preview->m_pendingHelmet && *preview->m_pendingHelmet != Grip::CompletedFits())) {

@@ -405,7 +405,7 @@ namespace SuitProtocol
                     if (event.menuName == m_names[i]) {
                         if (event.opening) m_mask.fetch_or(kTrackedMenus[i].bit, std::memory_order_acq_rel);
                         else m_mask.fetch_and(~kTrackedMenus[i].bit, std::memory_order_acq_rel);
-                        if (!event.opening && kTrackedMenus[i].bit == kMenuOSFSettings) API::OnSettingsClosed();
+                        if (kTrackedMenus[i].bit == kMenuOSFSettings) API::OnSettingsMenu(event.opening);
                         break;
                     }
                 }

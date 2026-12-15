@@ -16,7 +16,7 @@ package
             "preview.playerControls": "Drag to rotate    •    Scroll to zoom",
             "preview.stickMove": "Move the ring with the right stick.",
             "fit.title": "Helmet Fit Editor",
-            "fit.rebuild": "Rebuild helmet thumbnails"
+            "fit.rebuild": "Rebuild Thumbnail Cache"
         };
         private static const ja:Object = {
             "buttons.back": "戻る",

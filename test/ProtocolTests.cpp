@@ -2308,10 +2308,12 @@ namespace
         const auto ordered = nlohmann::ordered_json::parse(ProjectText("dist/SFSE/Plugins/OSF/Settings/schemas/osf.suit-protocol.json"));
         CHECK(ordered["groups"].size() == 3);
         const auto& advanced = ordered["groups"]["Advanced"];
-        CHECK(advanced.size() == 2 && advanced[0]["key"] == "picker.showUnowned");
+        CHECK(advanced.size() == 3 && advanced[0]["key"] == "picker.showUnowned");
         CHECK(ordered["menus"]["helmetFit"]["menu"] == SuitProtocol::kHelmetFitMenuName);
-        CHECK(advanced[1]["type"] == "action" && advanced[1]["id"] == "recoverCompanionVisibility");
-        CHECK(!advanced[1].at("confirmation").get<std::string>().empty());
+        CHECK(advanced[1]["type"] == "action" && advanced[1]["id"] == SuitProtocol::kRebuildThumbnailAction);
+        CHECK(advanced[1]["label"] == "Rebuild Thumbnail Cache" && advanced[1]["button"] == "Rebuild");
+        CHECK(advanced[2]["type"] == "action" && advanced[2]["id"] == "recoverCompanionVisibility");
+        CHECK(!advanced[2].at("confirmation").get<std::string>().empty());
         CHECK(ordered["groups"].begin().key() == "General");
         CHECK(ordered["groups"]["General"].size() == 3);
         CHECK(ordered["groups"]["General"][0]["key"] == "mode");
@@ -5122,22 +5124,6 @@ namespace
         HipPreviewPanel::ChooseHelmet(panel, HelmetPicker{}, "Armada", {});
         CHECK(!*panel.controls[0].label && *panel.status);
         CHECK(std::string_view(panel.help).find("Show unowned helmets") != std::string_view::npos);
-    }
-
-    TEST(TestHelmetFitMaintenance)
-    {
-        SuitProtocol::Fit::Panel panel{};
-        HipPreviewPanel::AddRebuild(panel, false);
-        CHECK(panel.controls[0].enabled && panel.controls[0].primary == HipPreviewPanel::RebuildImages);
-        panel = {};
-        panel.picker.open = true;
-        HipPreviewPanel::AddRebuild(panel, false);
-        CHECK(!*panel.controls[0].label);
-        panel.picker.open = false;
-        for (int i = 0; i < 8; ++i) HipPreviewPanel::Label(panel.controls[i].label, "Fit control");
-        HipPreviewPanel::AddRebuild(panel, true);
-        CHECK(panel.controls[8].primary == HipPreviewPanel::RebuildImages && !panel.controls[8].enabled);
-        CHECK(!panel.controls[7].primary);
     }
 
     TEST(TestHipFitAxes)

@@ -402,9 +402,6 @@ package
             setLabel(subject,result.subject); setLabel(detail,result.detail);
             setLabel(status,result.status);
             var next:Array = result.controls;
-            for each (var control:Object in next) {
-                if (control.primary == 1) control.label = FitText.getLabel("fit.rebuild");
-            }
             layoutControls(next);
             var changed:Boolean = restore || wasSelector != selector || next.length != controls.length;
             for (var i:int = 0; !changed && i < next.length; ++i) {

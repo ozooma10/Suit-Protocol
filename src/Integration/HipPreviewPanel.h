@@ -18,22 +18,6 @@ namespace SuitProtocol::HipPreviewPanel
         dst[n] = 0;
     }
 
-    inline constexpr int RebuildImages = 1;
-
-    // This action replaces the old Settings-only maintenance panel. It works
-    // even without a suit and must never abandon a draft.
-    inline void AddRebuild(Fit::Panel& panel, bool dirty)
-    {
-        if (panel.picker.open) return;
-        for (auto& button : panel.controls) {
-            if (*button.label) continue;
-            Label(button.label, "Rebuild helmet thumbnails");
-            button.primary = RebuildImages;
-            button.enabled = !dirty;
-            return;
-        }
-    }
-
     inline void NoSuit(Fit::View& view, Fit::Panel& panel, float rootHeight)
     {
         // The menu needs a valid camera even for a message. Frame empty space
