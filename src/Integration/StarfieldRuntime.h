@@ -19,6 +19,7 @@
 #include "Integration/GeometryModelFade.h"
 #include "Integration/HairVisibility.h"
 #include "Integration/OSFSceneAPI.h"
+#include "Util/SceneGraph.h"
 
 #include <chrono>
 #include <optional>
@@ -413,6 +414,7 @@ namespace SuitProtocol
         float m_firstPersonFadeDuration{ 0.30F };
         RE::NiPointer<RE::NiAVObject> m_firstPersonProp;
         RE::NiPointer<RE::NiAVObject> m_firstPersonPropRoot;
+        Util::OwnedRigCache m_firstPersonPropRigCache{};
         std::vector<RE::NiPointer<RE::NiAVObject>> m_firstPersonPropObjects;
         bool m_firstPersonScaleGuarded{};
         float m_firstPersonRestoredScale{ 1.0F };
@@ -455,8 +457,10 @@ namespace SuitProtocol
             bool active{};
         };
         PickupBlend m_pickupBlend{};
+        Util::OwnedRigCache m_pickupBlendRigCache{};
         RE::NiPointer<RE::NiAVObject> m_proxy;
         RE::NiPointer<RE::NiAVObject> m_proxyActorRoot;
+        Util::OwnedRigCache m_proxyRigCache{};
         std::uint32_t m_proxyHelmetForm{};
         ProxyLocation m_proxyLocation{ ProxyLocation::Detached };
         RE::NiPointer<RE::NiAVObject> m_proxyTarget;
@@ -491,6 +495,7 @@ namespace SuitProtocol
         TetherApproachSample m_tetherApproachCurr{};
         RE::NiPointer<RE::NiAVObject> m_tether;
         RE::NiPointer<RE::NiAVObject> m_tetherPivot;
+        Util::OwnedRigCache m_tetherRigCache{};
         std::array<RE::NiPointer<RE::NiAVObject>, kBeltSkinBoneCount> m_tetherSkinBones{};
         std::array<bool, kBeltSkinBoneCount> m_tetherSkinBoneLookedUp{};
         ProxyLocation m_tetherLocation{ ProxyLocation::Detached };
@@ -516,5 +521,10 @@ namespace SuitProtocol
         float m_tetherLastThighFwd{};
         float m_tetherLastMinOut{};
         float m_tetherLastGravityG{ 1.0F };
+        std::array<std::array<float, 3>, kBeltSkinBoneCount> m_tetherLastSkinPos{};
+        std::array<std::array<float, 9>, kBeltSkinBoneCount> m_tetherLastSkinRot{};
+        std::array<bool, kBeltSkinBoneCount> m_tetherLastSkinValid{};
+        std::array<float, 3> m_tetherLastThighAxis{};
+        bool m_tetherLastThighAxisValid{};
     };
 }

@@ -398,7 +398,7 @@ namespace SuitProtocol
                 BuildTetherPivotPlacement(layout.pivotOriginInAnchor, strapOutRad, strapTanRad));
         }
         const std::array<RE::NiAVObject*, 1> rigChildren{ m_tetherPivot.get() };
-        return Util::UpdateOwnedVisualSubtree(m_tether.get(), rigChildren, root.get());
+        return Util::UpdateOwnedVisualSubtree(m_tether.get(), rigChildren, root.get(), &m_tetherRigCache);
     }
 
     bool StarfieldRuntime::AttachTether(const RE::NiPointer<RE::NiAVObject>& root, bool loading)
@@ -410,6 +410,7 @@ namespace SuitProtocol
         const auto liveLayout = ResolveLiveTetherLayout(root, target);
         m_tether->local = TransformFromPlacement(liveLayout.anchorInHips);
         if (m_tether->parent != target) {
+            m_tetherRigCache.Reset();
             if (!Util::AttachChild(target, m_tether.get())) {
                 REX::ERROR("[Proxy] AttachChild('C_Hips') failed for belt carabiner");
                 DestroyTether();
@@ -438,7 +439,7 @@ namespace SuitProtocol
         m_tetherSleepRefValid = false;
         if (!m_tether || m_tetherLocation != ProxyLocation::Stow) return;
         m_tether->local.scale = kStashedProxyScale;
-        Util::UpdateOwnedVisual(m_tether.get(), m_proxyActorRoot.get());
+        Util::UpdateOwnedVisual(m_tether.get(), m_proxyActorRoot.get(), &m_tetherRigCache);
         m_tetherLocation = ProxyLocation::Stashed;
     }
 
@@ -458,6 +459,9 @@ namespace SuitProtocol
         m_tetherProxySynced = false;
         m_tetherSleepRefValid = false;
         m_tetherEnvValid = false;
+        m_tetherRigCache.Reset();
+        m_tetherLastSkinValid.fill(false);
+        m_tetherLastThighAxisValid = false;
         for (auto& bone : m_tetherSkinBones) bone.reset();
         m_tetherSkinBoneLookedUp.fill(false);
     }
@@ -632,7 +636,7 @@ namespace SuitProtocol
     bool StarfieldRuntime::RefreshProxyVisual()
     {
         FrameProfiler::Scope scope{ PerfZone::ProxyTransformUpdate };
-        if (Util::UpdateOwnedVisual(m_proxy.get(), m_proxyActorRoot.get())) return true;
+        if (Util::UpdateOwnedVisual(m_proxy.get(), m_proxyActorRoot.get(), &m_proxyRigCache)) return true;
         REX::ERROR("[Proxy] visual update failed");
         return false;
     }
@@ -653,6 +657,7 @@ namespace SuitProtocol
         m_proxyTarget.reset();
         m_proxyTargetName.clear();
         m_proxyLocation = ProxyLocation::Detached;
+        m_proxyRigCache.Reset();
     }
 
     bool StarfieldRuntime::DetachProxyForRebind()
@@ -719,6 +724,7 @@ namespace SuitProtocol
         ApplyProxyTransform(attachment);
         auto* currentParent = m_proxy->parent;
         if (currentParent != target) {
+            m_proxyRigCache.Reset();
             auto& profiler = FrameProfiler::Get();
             const FrameProfiler::ZoneDelta attachTime{ profiler, PerfZone::ProxyAttach };
             const FrameProfiler::ZoneDelta nativeTime{ profiler, PerfZone::ProxyAttachNative, PerfZone::ProxyDetachNative };
@@ -1019,6 +1025,7 @@ namespace SuitProtocol
     void StarfieldRuntime::CancelPickupBlend()
     {
         m_pickupBlend = {};
+        m_pickupBlendRigCache.Reset();
     }
 
     void StarfieldRuntime::BeginPickupBlend(const RE::NiPointer<RE::NiAVObject>& prop,
@@ -1054,8 +1061,9 @@ namespace SuitProtocol
             .started = std::chrono::steady_clock::now(),
             .active = true
         };
+        m_pickupBlendRigCache.Reset();
         prop->local = from;
-        (void)Util::UpdateOwnedVisual(prop.get(), root.get());
+        (void)Util::UpdateOwnedVisual(prop.get(), root.get(), &m_pickupBlendRigCache);
     }
 
     void StarfieldRuntime::TickPickupBlend(bool loading)
@@ -1079,7 +1087,7 @@ namespace SuitProtocol
             local.translate = m_pickupBlend.lerp.toPos;
             m_pickupBlend.lerp.toRot.ToMatrix(local.rotate);
             local.scale = m_pickupBlend.lerp.toScale;
-            (void)Util::UpdateOwnedVisual(m_pickupBlend.prop.get(), root.get());
+            (void)Util::UpdateOwnedVisual(m_pickupBlend.prop.get(), root.get(), &m_pickupBlendRigCache);
             CancelPickupBlend();
             return;
         }
@@ -1088,7 +1096,7 @@ namespace SuitProtocol
         local.translate = m_pickupBlend.lerp.fromPos * (1.0F - t) + m_pickupBlend.lerp.toPos * t;
         RE::NiQuaternion::Slerp(m_pickupBlend.lerp.fromRot, m_pickupBlend.lerp.toRot, t).Normalize().ToMatrix(local.rotate);
         local.scale = std::lerp(m_pickupBlend.lerp.fromScale, m_pickupBlend.lerp.toScale, t);
-        (void)Util::UpdateOwnedVisual(m_pickupBlend.prop.get(), root.get());
+        (void)Util::UpdateOwnedVisual(m_pickupBlend.prop.get(), root.get(), &m_pickupBlendRigCache);
     }
 
     void StarfieldRuntime::TickProxyMaintenance(bool loading)
@@ -1210,7 +1218,7 @@ namespace SuitProtocol
         if (loading) {
             if (m_tetherAnchorDirty && m_tether && m_tetherLocation == ProxyLocation::Stow) {
                 m_tether->local = TransformFromPlacement(m_tetherLayout.anchorInHips);
-                Util::UpdateOwnedVisual(m_tether.get(), root.get());
+                Util::UpdateOwnedVisual(m_tether.get(), root.get(), &m_tetherRigCache);
                 m_tetherAnchorDirty = false;
                 m_tetherVisualSynced = false;
             }
@@ -1251,20 +1259,57 @@ namespace SuitProtocol
         const auto tetherEnv = m_tetherEnvCache;
         const auto hipsWorld = PlacementFromTransform(hipsNode->world);
 
-        // Empty-clip standing idle fast-path: the empty carabiner is already parented to C_Hips,
-        // so while the actor stands still with a settled carabiner in gravity, skip LBS, pendulum,
-        // and scene-graph writes completely until real movement, rotation, or a scene begins.
-        if (!loaded && !handoffActive && !m_tetherReleaseActive && !m_tetherAnchorDirty &&
-            m_tetherVisualSynced && m_tetherSleepRefValid && m_tetherWasLoaded == loaded &&
-            m_tetherStrapTrack == TetherStrapTrackMode::None && !m_appearanceSceneProp &&
-            tetherEnv.gravityG >= 0.05F && m_tetherPendulum.IsSettled() &&
-            std::abs(tetherEnv.gravityG - m_tetherLastGravityG) <= 1e-2F &&
-            DistSq3(actorLocArr, m_tetherLastActorLoc) <= (8e-3F * 8e-3F) &&
-            DistSq3(hipsWorld.translation, m_tetherLastHipsPos) <= (1.2e-2F * 1.2e-2F) &&
-            RotationsClose(hipsWorld.rotation, m_tetherLastHipsRot, 1.5e-2F)) {
-            m_tetherLastTick = now;
-            m_tetherHasTick = true;
-            return;
+        // Standing-idle fast-path (empty carabiner and settled stowed helmet): while the actor
+        // stands still with a settled pendulum in gravity, skip LBS, pendulum stepping, and
+        // scene-graph writes until real movement, posture/breathing drift, rotation, or a scene begins.
+        if (!handoffActive && !m_tetherReleaseActive && !m_tetherLastReleaseActive && !m_tetherAnchorDirty &&
+            m_tetherVisualSynced && (!loaded || m_tetherProxySynced) && m_tetherSleepRefValid &&
+            m_tetherWasLoaded == loaded && m_tetherStrapTrack == TetherStrapTrackMode::None &&
+            !m_appearanceSceneProp && tetherEnv.gravityG >= 0.05F && m_tetherPendulum.IsSettled() &&
+            std::abs(tetherEnv.gravityG - m_tetherLastGravityG) <= 1e-2F) {
+            const float locEpsSq = loaded ? (4e-3F * 4e-3F) : (8e-3F * 8e-3F);
+            const float hipsPosEpsSq = loaded ? (5e-3F * 5e-3F) : (1.2e-2F * 1.2e-2F);
+            const float hipsRotEps = loaded ? 4e-3F : 1.5e-2F;
+            bool idle =
+                DistSq3(actorLocArr, m_tetherLastActorLoc) <= locEpsSq &&
+                DistSq3(hipsWorld.translation, m_tetherLastHipsPos) <= hipsPosEpsSq &&
+                RotationsClose(hipsWorld.rotation, m_tetherLastHipsRot, hipsRotEps);
+            if (idle && loaded) {
+                for (std::size_t i = 1; i < kBeltSkinBoneCount; ++i) {
+                    if (m_tetherLayout.beltSkinWeights[i] <= 1e-4F) continue;
+                    const auto* bone = ResolveTetherBone(*root, static_cast<BeltSkinBone>(i));
+                    if (!bone) {
+                        if (m_tetherLastSkinValid[i]) {
+                            idle = false;
+                            break;
+                        }
+                        continue;
+                    }
+                    const auto boneWorld = PlacementFromTransform(bone->world);
+                    if (!m_tetherLastSkinValid[i] ||
+                        DistSq3(boneWorld.translation, m_tetherLastSkinPos[i]) > hipsPosEpsSq ||
+                        !RotationsClose(boneWorld.rotation, m_tetherLastSkinRot[i], hipsRotEps)) {
+                        idle = false;
+                        break;
+                    }
+                }
+                if (idle) {
+                    if (const auto* thigh = ResolveTetherBone(*root, m_tetherLayout.StrideBone())) {
+                        const auto thighWorld = PlacementFromTransform(thigh->world);
+                        const std::array<float, 3> axis{ thighWorld.rotation[0], thighWorld.rotation[3], thighWorld.rotation[6] };
+                        if (!m_tetherLastThighAxisValid || DistSq3(axis, m_tetherLastThighAxis) > (6e-3F * 6e-3F)) {
+                            idle = false;
+                        }
+                    } else if (m_tetherLastThighAxisValid) {
+                        idle = false;
+                    }
+                }
+            }
+            if (idle) {
+                m_tetherLastTick = now;
+                m_tetherHasTick = true;
+                return;
+            }
         }
 
         // Evaluate live multi-bone LBS belt anchor in C_Hips local space so SP_BeltClip stays
@@ -1426,6 +1471,23 @@ namespace SuitProtocol
                 m_tetherLastThighFwd = thighForward;
                 m_tetherLastMinOut = minOut;
                 m_tetherLastGravityG = tetherEnv.gravityG;
+                m_tetherLastSkinValid.fill(false);
+                for (std::size_t i = 1; i < kBeltSkinBoneCount; ++i) {
+                    if (m_tetherLayout.beltSkinWeights[i] <= 1e-4F) continue;
+                    if (const auto* bone = ResolveTetherBone(*root, static_cast<BeltSkinBone>(i))) {
+                        const auto boneWorld = PlacementFromTransform(bone->world);
+                        m_tetherLastSkinPos[i] = boneWorld.translation;
+                        m_tetherLastSkinRot[i] = boneWorld.rotation;
+                        m_tetherLastSkinValid[i] = true;
+                    }
+                }
+                if (const auto* thigh = ResolveTetherBone(*root, liveLayout.StrideBone())) {
+                    const auto thighWorld = PlacementFromTransform(thigh->world);
+                    m_tetherLastThighAxis = { thighWorld.rotation[0], thighWorld.rotation[3], thighWorld.rotation[6] };
+                    m_tetherLastThighAxisValid = true;
+                } else {
+                    m_tetherLastThighAxisValid = false;
+                }
                 m_tetherSleepRefValid = true;
             }
             pose = m_tetherPendulum.Pose();

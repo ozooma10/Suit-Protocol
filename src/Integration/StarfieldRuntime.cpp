@@ -780,6 +780,7 @@ namespace SuitProtocol
             if (auto prop = FindSceneProp(root, false, &ambiguous)) {
                 m_firstPersonProp = std::move(prop);
                 m_firstPersonPropRoot = root;
+                m_firstPersonPropRigCache.Reset();
                 CollectGeometryObjects(m_firstPersonProp.get(), m_firstPersonPropObjects);
             } else if (ambiguous) {
                 REX::WARN("[FirstPerson] ambiguous scene props; skipping fade");
@@ -818,7 +819,7 @@ namespace SuitProtocol
         case FadeCleanup::Restore:
             if (m_firstPersonScaleGuarded && m_firstPersonProp) {
                 m_firstPersonProp->local.scale = m_firstPersonRestoredScale;
-                Util::UpdateOwnedVisual(m_firstPersonProp.get(), m_firstPersonPropRoot.get());
+                Util::UpdateOwnedVisual(m_firstPersonProp.get(), m_firstPersonPropRoot.get(), &m_firstPersonPropRigCache);
             }
             m_firstPersonFade.Restore();
             break;
@@ -834,6 +835,7 @@ namespace SuitProtocol
         m_firstPersonRestoredScale = 1.0F;
         m_firstPersonProp.reset();
         m_firstPersonPropRoot.reset();
+        m_firstPersonPropRigCache.Reset();
         m_firstPersonPropObjects.clear();
     }
 
@@ -857,7 +859,7 @@ namespace SuitProtocol
             if (t >= 1.0F) {
                 if (m_firstPersonScaleGuarded) {
                     m_firstPersonProp->local.scale = m_firstPersonRestoredScale;
-                    Util::UpdateOwnedVisual(m_firstPersonProp.get(), root.get());
+                    Util::UpdateOwnedVisual(m_firstPersonProp.get(), root.get(), &m_firstPersonPropRigCache);
                     m_firstPersonScaleGuarded = false;
                 }
                 m_firstPersonFade.Restore();
@@ -873,12 +875,12 @@ namespace SuitProtocol
                 if (!m_firstPersonScaleGuarded) {
                     m_firstPersonRestoredScale = m_firstPersonProp->local.scale;
                     m_firstPersonProp->local.scale = kFirstPersonScaleGuard;
-                    Util::UpdateOwnedVisual(m_firstPersonProp.get(), root.get());
+                    Util::UpdateOwnedVisual(m_firstPersonProp.get(), root.get(), &m_firstPersonPropRigCache);
                     m_firstPersonScaleGuarded = true;
                 }
             } else if (m_firstPersonScaleGuarded) {
                 m_firstPersonProp->local.scale = m_firstPersonRestoredScale;
-                Util::UpdateOwnedVisual(m_firstPersonProp.get(), root.get());
+                Util::UpdateOwnedVisual(m_firstPersonProp.get(), root.get(), &m_firstPersonPropRigCache);
                 m_firstPersonScaleGuarded = false;
             }
             return;
@@ -889,7 +891,7 @@ namespace SuitProtocol
         const auto applied = m_firstPersonFade.Apply(m_firstPersonPropObjects, opacity);
         if (m_firstPersonScaleGuarded && applied == m_firstPersonPropObjects.size()) {
             m_firstPersonProp->local.scale = m_firstPersonRestoredScale;
-            Util::UpdateOwnedVisual(m_firstPersonProp.get(), root.get());
+            Util::UpdateOwnedVisual(m_firstPersonProp.get(), root.get(), &m_firstPersonPropRigCache);
             m_firstPersonScaleGuarded = false;
         }
     }
@@ -1175,6 +1177,7 @@ namespace SuitProtocol
         if (firstPerson) {
             m_firstPersonProp = prop;
             m_firstPersonPropRoot = root;
+            m_firstPersonPropRigCache.Reset();
             CollectGeometryObjects(prop.get(), m_firstPersonPropObjects);
             if (std::exchange(m_pendingFirstPersonFadeOut, false)) {
                 BeginFirstPersonFade(false, m_pendingFirstPersonFadeDuration);
@@ -1559,7 +1562,11 @@ namespace SuitProtocol
     bool StarfieldRuntime::IsLoading() const
     {
         static const RE::BSFixedString loadingMenu{ "LoadingMenu" };
-        return EngineMutationBlocked() || IsMenuOpen(loadingMenu) || (m_actor ? !ActorLoaded() : !GetActor());
+        const auto& tracker = MenuStateTracker::Get();
+        const bool loadingMenuOpen = tracker.Installed()
+            ? (tracker.Mask() & kMenuLoading) != 0U
+            : IsMenuOpen(loadingMenu);
+        return EngineMutationBlocked() || loadingMenuOpen || (m_actor ? !ActorLoaded() : !GetActor());
     }
 
     const OSF::API::OSFEngineAPI* StarfieldRuntime::EngineAPI() const
@@ -2329,13 +2336,15 @@ namespace SuitProtocol
 
     void StarfieldRuntime::TickHeadlamp(double nowSeconds, bool loading)
     {
+        const bool needsTick = m_headlampPolicy.SuppressedByProtocol() || m_headlampPolicy.RestorePending();
+        if (!needsTick && !m_headlampPolicy.FaceLightSuppressed()) return;
         SP_PROFILE_SCOPE("Vfx.HeadlampTick");
-        if (loading || IsLoading() || EngineMutationBlocked()) return;
+        if (loading || EngineMutationBlocked() || IsLoading()) return;
         if (HelmetPresentationExcluded() || !HasEquippedHelmet()) {
             m_headlampPolicy.Reset();
             return;
         }
-        if (!m_headlampPolicy.SuppressedByProtocol() && !m_headlampPolicy.RestorePending()) return;
+        if (!needsTick) return;
         auto* actor = GetActor();
         if (!actor || !ActorLoaded()) return;
         const bool isPlayer = !m_actor;

@@ -76,15 +76,17 @@ namespace SuitProtocol::Util
 
     bool UpdateOwnedVisualSubtree(::RE::NiAVObject* root,
                                   std::span<::RE::NiAVObject* const> rigSyncChildren,
-                                  ::RE::NiAVObject* actorRoot)
+                                  ::RE::NiAVObject* actorRoot,
+                                  OwnedRigCache* cache)
     {
         if (!root) return false;
         // Keep the actor rig's local buffer entries in sync for root and any articulated children
-        // in one linear pass over model->nodes, then issue a single top-down NiAVObject::Update.
+        // using the verified slot cache (falling back to one linear pass over model->nodes on miss),
+        // then issue a single top-down NiAVObject::Update.
         auto* fadeRoot = actorRoot ? actorRoot->GetAsFadeNode() : nullptr;
         if (auto* model = fadeRoot ? fadeRoot->bgsModelNode.get() : nullptr) {
             SuitProtocol::FrameProfiler::Scope scope{ SuitProtocol::PerfZone::OwnedRigSync };
-            constexpr std::size_t kMaxTargets = 4;
+            constexpr std::size_t kMaxTargets = OwnedRigCache::kMaxTargets;
             std::array<::RE::NiAVObject*, kMaxTargets> targets{};
             std::array<const ::RE::BGSModelNode::NodeEntry*, kMaxTargets> matches{};
             std::size_t targetCount = 0;
@@ -95,13 +97,62 @@ namespace SuitProtocol::Util
                 }
             }
 
-            for (const auto& entry : model->nodes) {
-                auto* node = entry.node;
-                if (!node) continue;
+            const auto* nodesData = model->nodes.data();
+            const auto nodesSize = model->nodes.size();
+            bool cacheHit = false;
+            if (cache &&
+                cache->model == model &&
+                cache->rig == model->rig &&
+                cache->nodesData == nodesData &&
+                cache->nodesSize == nodesSize &&
+                cache->rigBoneCount == model->rigBoneCount &&
+                cache->targetCount == targetCount) {
+                cacheHit = true;
                 for (std::size_t i = 0; i < targetCount; ++i) {
-                    if (node != targets[i]) continue;
-                    if (matches[i]) return false;
-                    matches[i] = &entry;
+                    if (cache->targets[i] != targets[i]) {
+                        cacheHit = false;
+                        break;
+                    }
+                    const auto slot = cache->nodeSlots[i];
+                    if (slot == OwnedRigCache::kInvalidSlot) continue;
+                    if (slot >= nodesSize || !nodesData || nodesData[slot].node != targets[i]) {
+                        cacheHit = false;
+                        break;
+                    }
+                    matches[i] = &nodesData[slot];
+                }
+            }
+
+            if (!cacheHit) {
+                matches.fill(nullptr);
+                std::array<std::uint32_t, kMaxTargets> foundSlots{};
+                foundSlots.fill(OwnedRigCache::kInvalidSlot);
+                for (std::uint32_t slot = 0; slot < nodesSize; ++slot) {
+                    const auto& entry = nodesData[slot];
+                    auto* node = entry.node;
+                    if (!node) continue;
+                    for (std::size_t i = 0; i < targetCount; ++i) {
+                        if (node != targets[i]) continue;
+                        if (matches[i]) {
+                            if (cache) cache->Reset();
+                            return false;
+                        }
+                        matches[i] = &entry;
+                        foundSlots[i] = slot;
+                    }
+                }
+                if (cache) {
+                    cache->model = model;
+                    cache->rig = model->rig;
+                    cache->nodesData = nodesData;
+                    cache->nodesSize = nodesSize;
+                    cache->rigBoneCount = model->rigBoneCount;
+                    cache->targetCount = static_cast<std::uint8_t>(targetCount);
+                    cache->targets.fill(nullptr);
+                    for (std::size_t i = 0; i < targetCount; ++i) {
+                        cache->targets[i] = targets[i];
+                    }
+                    cache->nodeSlots = foundSlots;
                 }
             }
 
@@ -110,7 +161,10 @@ namespace SuitProtocol::Util
             for (std::size_t i = 0; i < targetCount; ++i) {
                 const auto* match = matches[i];
                 if (!match) continue;
-                if (match->rigIndex >= model->rigBoneCount || !localData) return false;
+                if (match->rigIndex >= model->rigBoneCount || !localData) {
+                    if (cache) cache->Reset();
+                    return false;
+                }
                 auto& local = localData[match->rigIndex];
                 auto* target = targets[i];
                 if (i == 0 && std::abs(local.scale - target->local.scale) > 0.00001F) {
@@ -126,9 +180,9 @@ namespace SuitProtocol::Util
         return true;
     }
 
-    bool UpdateOwnedVisual(::RE::NiAVObject* root, ::RE::NiAVObject* actorRoot)
+    bool UpdateOwnedVisual(::RE::NiAVObject* root, ::RE::NiAVObject* actorRoot, OwnedRigCache* cache)
     {
-        return UpdateOwnedVisualSubtree(root, {}, actorRoot);
+        return UpdateOwnedVisualSubtree(root, {}, actorRoot, cache);
     }
 
     std::size_t StripCollision(::RE::NiAVObject* root)
