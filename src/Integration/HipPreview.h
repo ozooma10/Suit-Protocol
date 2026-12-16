@@ -5,6 +5,7 @@
 #include "Core/HipFits.h"
 #include <optional>
 #include "Integration/FitPanel.h"
+#include "Util/SceneGraph.h"
 
 namespace SuitProtocol
 {
@@ -29,6 +30,7 @@ namespace SuitProtocol
         bool Place(RE::NiAVObject* root, const HipFit& placement, Fit::View& view);
 
         RE::NiPointer<RE::NiAVObject> m_helmet, m_clip, m_pivot;
+        Util::OwnedRigCache m_clipRigCache{}, m_helmetRigCache{};
         std::array<RE::NiPointer<RE::NiAVObject>, kBeltSkinBoneCount> m_bones{};
         BeltTetherLayout m_base{};
         std::optional<HelmetModelFit> m_fit;

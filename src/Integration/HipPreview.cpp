@@ -629,6 +629,8 @@ namespace SuitProtocol
         if (!Util::CreateEquippedHelmetVisual(armor, m_helmet)) return false;
         if (!ApplyHelmetAppearance(m_helmet.get(), armor, instance.get())) return false;
         m_helmet->name = "SuitProtocol_PreviewHelmet";
+        m_clipRigCache.Reset();
+        m_helmetRigCache.Reset();
         if (clipped) {
             if (!Util::CreateLooseModelVisual(kBeltTetherMeshPath, m_clip)) return false;
             m_clip->name = "SuitProtocol_PreviewClip";
@@ -688,6 +690,8 @@ namespace SuitProtocol
         for (auto* model : { m_helmet.get(), m_clip.get() }) {
             if (model && model->parent) Util::DetachChild(model->parent, model);
         }
+        m_clipRigCache.Reset();
+        m_helmetRigCache.Reset();
     }
 
     bool HipPreview::Place(RE::NiAVObject* root, const HipFit& placement, Fit::View& view)
@@ -703,13 +707,13 @@ namespace SuitProtocol
             m_clip->local = TransformFromPlacement(pose.clipInHips);
             m_pivot->local = TransformFromPlacement(pose.pivotInClip);
             const std::array<RE::NiAVObject*, 1> children{ m_pivot.get() };
-            if (!Util::UpdateOwnedVisualSubtree(m_clip.get(), children, root)) return false;
+            if (!Util::UpdateOwnedVisualSubtree(m_clip.get(), children, root, &m_clipRigCache)) return false;
             helmet = pose.helmetInHips;
         } else {
             ApplyHipOffset(helmet.translation, HipOffsetCm(placement.mm));
         }
         m_helmet->local = TransformFromPlacement(helmet);
-        if (!Util::UpdateOwnedVisual(m_helmet.get(), root)) return false;
+        if (!Util::UpdateOwnedVisual(m_helmet.get(), root, &m_helmetRigCache)) return false;
         const auto& marker = (m_clip ? m_clip : m_helmet)->world.translate;
         view.marker = true;
         view.markerX = marker.x; view.markerY = marker.y; view.markerZ = marker.z;

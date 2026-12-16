@@ -217,7 +217,7 @@ namespace SuitProtocol
         // Stowed helmet proxy.
         void SetStowedHelmetVisible(bool visible) override;
         void BeginStowedHelmetHandoff() override;
-        void TickProxyMaintenance(bool loading);
+        void TickProxyMaintenance(double nowSeconds, bool loading);
         // Releases the stow clone entirely; also the diagnostic "clear" command.
         void DestroyProxy();
         void ResetProxyForLoad();
@@ -293,12 +293,12 @@ namespace SuitProtocol
         void DiscardProxy();
         bool NoteProxyFailure(std::uint32_t helmetForm, bool loading);
         void ForgetProxyFailures();
-        void TickStowHandoff(bool loading = false);
+        void TickStowHandoff(double nowSeconds, bool loading = false);
         void CancelStowHandoff() { m_stowHandoffPhase = StowHandoffPhase::Inactive; }
         void BeginPickupBlend(const RE::NiPointer<RE::NiAVObject>& prop,
                               const RE::NiPointer<RE::NiAVObject>& root,
                               const RE::NiTransform& targetLocal);
-        void TickPickupBlend(bool loading);
+        void TickPickupBlend(double nowSeconds, bool loading);
         void CancelPickupBlend();
         void ResetStowRetry(std::uint32_t form) { m_stowedRetryHelmetForm = form; m_stowedRetryFrames = 0; }
         bool UseBeltTetherFor(std::uint32_t helmetForm) const;
@@ -323,7 +323,7 @@ namespace SuitProtocol
                                      const BeltTetherLayout& layout,
                                      float strapOutRad,
                                      float strapTanRad);
-        void TickBeltTether(const RE::NiPointer<RE::NiAVObject>& root, bool loading);
+        void TickBeltTether(const RE::NiPointer<RE::NiAVObject>& root, double nowSeconds, bool loading);
 
         LiveSettings m_settings;
         RE::NiPointer<RE::Actor> m_actor;
@@ -446,14 +446,14 @@ namespace SuitProtocol
             float fromScale{ 1.0F }, toScale{ 1.0F };
         };
         StowHandoffPhase m_stowHandoffPhase{ StowHandoffPhase::Inactive };
-        std::chrono::steady_clock::time_point m_stowHandoffStarted{};
+        double m_stowHandoffStarted{};
         StowHandoffLerp m_stowHandoffLerp{}; // Precomputed origin/target in the stow parent's space.
         struct PickupBlend
         {
             RE::NiPointer<RE::NiAVObject> prop;
             RE::NiPointer<RE::NiAVObject> parent;
             StowHandoffLerp lerp{};
-            std::chrono::steady_clock::time_point started{};
+            double started{};
             bool active{};
         };
         PickupBlend m_pickupBlend{};
@@ -469,7 +469,7 @@ namespace SuitProtocol
         // Grounded belt carabiner / quickdraw tether hardware + damped pendulum.
         BeltTetherLayout m_tetherLayout{};
         TetherPendulum m_tetherPendulum{};
-        std::chrono::steady_clock::time_point m_tetherLastTick{};
+        double m_tetherLastTick{};
         bool m_tetherHasTick{};
         bool m_tetherLayoutReady{};
         bool m_tetherSuitDirty{ true };
@@ -482,13 +482,13 @@ namespace SuitProtocol
         std::uint32_t m_tetherHelmetForm{};
         std::string m_tetherFitId;
         std::array<float, 3> m_tetherReleaseOffsetInHips{};
-        std::chrono::steady_clock::time_point m_tetherReleaseStarted{};
+        double m_tetherReleaseStarted{};
         bool m_tetherReleaseActive{};
         TetherStrapTrackMode m_tetherStrapTrack{ TetherStrapTrackMode::None };
         struct TetherApproachSample
         {
             BeltTetherReleaseState pose{};
-            std::chrono::steady_clock::time_point time{};
+            double time{};
             bool valid{};
         };
         TetherApproachSample m_tetherApproachPrev{};
@@ -502,7 +502,7 @@ namespace SuitProtocol
         // Cached environment gravity and dirty/sleep state to avoid redundant scene-graph writes & pendulum steps at rest.
         TetherEnvironment m_tetherEnvCache{};
         std::uint32_t m_tetherEnvCell{};
-        std::chrono::steady_clock::time_point m_tetherEnvSampledAt{};
+        double m_tetherEnvSampledAt{};
         bool m_tetherEnvValid{};
         bool m_tetherVisualSynced{};
         ModelPlacement m_tetherLastWrittenAnchor{};

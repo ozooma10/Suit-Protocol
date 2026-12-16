@@ -864,10 +864,10 @@ namespace SuitProtocol
         m_stowedHelmetDesired = true;
         m_stowedRetryFrames = 0;
         m_stowHandoffPhase = StowHandoffPhase::Pending;
-        TickStowHandoff();
+        TickStowHandoff(Util::NowSeconds());
     }
 
-    void StarfieldRuntime::TickStowHandoff(bool loading)
+    void StarfieldRuntime::TickStowHandoff(double nowSeconds, bool loading)
     {
         SP_PROFILE_SCOPE("Proxy.StowHandoff");
         if (m_stowHandoffPhase == StowHandoffPhase::Inactive || !m_stowedHelmetDesired) return;
@@ -908,7 +908,6 @@ namespace SuitProtocol
                 // Inherit the active hand's release pose and velocity.
                 const auto liveLayout = ResolveLiveTetherLayout(root, target);
                 const auto* fit = ResolveEquippedModelFit();
-                const auto now = std::chrono::steady_clock::now();
                 BeltTetherReleaseState rel{
                     .strapOutRad = kDefaultStowClipStrapOutRad,
                     .strapTanRad = liveLayout.SideSign() * kDefaultStowClipStrapTanRad,
@@ -925,7 +924,7 @@ namespace SuitProtocol
                     // Derive true C1 angular velocity from the live carried-helmet approach history.
                     const TetherApproachSample* refSample = nullptr;
                     auto dtOf = [&](const TetherApproachSample& s) {
-                        return std::chrono::duration<float>(now - s.time).count();
+                        return static_cast<float>(nowSeconds - s.time);
                     };
                     if (m_tetherApproachCurr.valid && dtOf(m_tetherApproachCurr) >= 0.012F && dtOf(m_tetherApproachCurr) <= 0.120F) {
                         refSample = &m_tetherApproachCurr;
@@ -953,7 +952,7 @@ namespace SuitProtocol
                     ControllerHaptics::TriggerPlayerCue(HapticCue::CarabinerSnap);
                 }
                 m_tetherReleaseOffsetInHips = rel.residualOffsetInHips;
-                m_tetherReleaseStarted = now;
+                m_tetherReleaseStarted = nowSeconds;
                 m_tetherReleaseActive = true;
                 m_tetherWasLoaded = true;
                 const auto pose = m_tetherPendulum.Pose();
@@ -995,7 +994,7 @@ namespace SuitProtocol
                 .fromScale = origin.scale,
                 .toScale = targetTransform.scale
             };
-            m_stowHandoffStarted = std::chrono::steady_clock::now();
+            m_stowHandoffStarted = nowSeconds;
             m_stowHandoffPhase = StowHandoffPhase::Active;
             return;
         }
@@ -1004,7 +1003,7 @@ namespace SuitProtocol
             return;
         }
 
-        const float elapsedMs = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - m_stowHandoffStarted).count();
+        const float elapsedMs = static_cast<float>((nowSeconds - m_stowHandoffStarted) * 1000.0);
         const float holdMs = static_cast<float>(profile.handoffHoldMs);
         const float settleMs = static_cast<float>(profile.handoffSettleMs);
         if (elapsedMs < holdMs) return;
@@ -1058,7 +1057,7 @@ namespace SuitProtocol
                 .fromScale = from.scale,
                 .toScale = targetLocal.scale
             },
-            .started = std::chrono::steady_clock::now(),
+            .started = Util::NowSeconds(),
             .active = true
         };
         m_pickupBlendRigCache.Reset();
@@ -1066,7 +1065,7 @@ namespace SuitProtocol
         (void)Util::UpdateOwnedVisual(prop.get(), root.get(), &m_pickupBlendRigCache);
     }
 
-    void StarfieldRuntime::TickPickupBlend(bool loading)
+    void StarfieldRuntime::TickPickupBlend(double nowSeconds, bool loading)
     {
         if (!m_pickupBlend.active) return;
         SP_PROFILE_SCOPE("Proxy.PickupBlend");
@@ -1080,8 +1079,7 @@ namespace SuitProtocol
             CancelPickupBlend();
             return;
         }
-        const float elapsedMs = std::chrono::duration<float, std::milli>(
-            std::chrono::steady_clock::now() - m_pickupBlend.started).count();
+        const float elapsedMs = static_cast<float>((nowSeconds - m_pickupBlend.started) * 1000.0);
         auto& local = m_pickupBlend.prop->local;
         if (elapsedMs >= kPickupBlendMs) {
             local.translate = m_pickupBlend.lerp.toPos;
@@ -1099,9 +1097,9 @@ namespace SuitProtocol
         (void)Util::UpdateOwnedVisual(m_pickupBlend.prop.get(), root.get(), &m_pickupBlendRigCache);
     }
 
-    void StarfieldRuntime::TickProxyMaintenance(bool loading)
+    void StarfieldRuntime::TickProxyMaintenance(double nowSeconds, bool loading)
     {
-        TickPickupBlend(loading);
+        TickPickupBlend(nowSeconds, loading);
         if (loading) ForgetProxyFailures();
         if ((m_proxy || m_tether || m_settings.ShowStowedHelmet()) && HelmetPresentationExcluded()) {
             m_stowedHelmetDesired = false;
@@ -1170,7 +1168,7 @@ namespace SuitProtocol
                 }
                 return;
             }
-            if (m_stowHandoffPhase != StowHandoffPhase::Inactive) TickStowHandoff(loading);
+            if (m_stowHandoffPhase != StowHandoffPhase::Inactive) TickStowHandoff(nowSeconds, loading);
             else AttachStowedProxy(loading);
             if (!m_proxy) m_stowedRetryFrames = 60;
             else if (!m_stowedHelmetDesired) StashProxy();
@@ -1183,7 +1181,7 @@ namespace SuitProtocol
         // every frame.
         if (!m_stowedHelmetDesired) StashProxy();
         else if (m_stowedRetryFrames > 0) --m_stowedRetryFrames;
-        else if (m_stowHandoffPhase != StowHandoffPhase::Inactive) TickStowHandoff(loading);
+        else if (m_stowHandoffPhase != StowHandoffPhase::Inactive) TickStowHandoff(nowSeconds, loading);
         else if (m_proxyLocation != ProxyLocation::Stow) AttachStowedProxy(loading);
         else if (!loading && !m_sceneOwnership.Active()) {
             if (m_waitingForModelFit && m_completedFits != Grip::CompletedFits()) (void)ResolveEquippedModelFit();
@@ -1196,10 +1194,10 @@ namespace SuitProtocol
             }
         }
 
-        TickBeltTether(root, loading);
+        TickBeltTether(root, nowSeconds, loading);
     }
 
-    void StarfieldRuntime::TickBeltTether(const RE::NiPointer<RE::NiAVObject>& root, bool loading)
+    void StarfieldRuntime::TickBeltTether(const RE::NiPointer<RE::NiAVObject>& root, double nowSeconds, bool loading)
     {
         SP_PROFILE_SCOPE("Tether.Tick");
         const bool companionSuitHidden = m_actor && !m_suitShown;
@@ -1245,15 +1243,14 @@ namespace SuitProtocol
         auto* hipsNode = ResolveProxyTarget(root, "C_Hips");
         if (!hipsNode) return;
 
-        const auto now = std::chrono::steady_clock::now();
         const auto actorLocPt = actor ? actor->data.location : RE::NiPoint3{};
         const std::array<float, 3> actorLocArr{ actorLocPt.x, actorLocPt.y, actorLocPt.z };
         const std::uint32_t envCell = (actor && actor->parentCell) ? actor->parentCell->formID : 0U;
         if (!m_tetherEnvValid || envCell != m_tetherEnvCell ||
-            std::chrono::duration<float>(now - m_tetherEnvSampledAt).count() >= 0.50F) {
+            (nowSeconds - m_tetherEnvSampledAt) >= 0.50) {
             m_tetherEnvCache = SP_PROFILE_CALL("Tether.Environment", SampleTetherEnvironment(actor));
             m_tetherEnvCell = envCell;
-            m_tetherEnvSampledAt = now;
+            m_tetherEnvSampledAt = nowSeconds;
             m_tetherEnvValid = true;
         }
         const auto tetherEnv = m_tetherEnvCache;
@@ -1306,7 +1303,7 @@ namespace SuitProtocol
                 }
             }
             if (idle) {
-                m_tetherLastTick = now;
+                m_tetherLastTick = nowSeconds;
                 m_tetherHasTick = true;
                 return;
             }
@@ -1318,9 +1315,9 @@ namespace SuitProtocol
 
         float dt = 1.0F / 60.0F;
         if (m_tetherHasTick) {
-            dt = std::chrono::duration<float>(now - m_tetherLastTick).count();
+            dt = static_cast<float>(nowSeconds - m_tetherLastTick);
         }
-        m_tetherLastTick = now;
+        m_tetherLastTick = nowSeconds;
         m_tetherHasTick = true;
 
         const auto anchorWorld = ComposePlacement(hipsWorld, liveLayout.anchorInHips);
@@ -1368,7 +1365,7 @@ namespace SuitProtocol
         bool holdingRelease = false;
         float releaseSeatWeight = 0.0F;
         if (loaded && m_tetherReleaseActive) {
-            const float relMs = std::chrono::duration<float, std::milli>(now - m_tetherReleaseStarted).count();
+            const float relMs = static_cast<float>((nowSeconds - m_tetherReleaseStarted) * 1000.0);
             if (relMs < kTetherReleaseHoldMs) {
                 holdingRelease = true;
                 releaseSeatWeight = 1.0F;
@@ -1408,7 +1405,7 @@ namespace SuitProtocol
 
         if (handoffActive) {
             const auto& profile = ResolveProfile(m_proxyHelmetForm);
-            const float elapsedMs = std::chrono::duration<float, std::milli>(now - m_stowHandoffStarted).count();
+            const float elapsedMs = static_cast<float>((nowSeconds - m_stowHandoffStarted) * 1000.0);
             const float totalMs = std::max(1.0F, static_cast<float>(profile.handoffHoldMs + profile.handoffSettleMs));
             const float u = std::clamp(elapsedMs / totalMs, 0.0F, 1.0F);
             const float s = u * u * (3.0F - 2.0F * u);
@@ -1502,12 +1499,12 @@ namespace SuitProtocol
                     // Record live carried 2-link pose on final approach so F16 stow.handoff
                     // inherits exact C1 linear & angular momentum into TetherPendulum.
                     const bool pushSample = !m_tetherApproachCurr.valid ||
-                        std::chrono::duration<float>(now - m_tetherApproachCurr.time).count() >= 0.010F;
+                        (nowSeconds - m_tetherApproachCurr.time) >= 0.010;
                     if (pushSample) {
                         m_tetherApproachPrev = m_tetherApproachCurr;
                         m_tetherApproachCurr = {
                             DecomposeBeltTetherRelease(liveLayout, carried->localInHips, carried->fit),
-                            now,
+                            nowSeconds,
                             true,
                         };
                     }

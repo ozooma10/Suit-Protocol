@@ -347,7 +347,7 @@ namespace SuitProtocol
             }
             if (ui.photoMode) {
                 FrameProfiler::Scope scope{ PerfZone::ProxyMaintenance };
-                SP_PROFILE_CALL("Tick.ProxyMaintenance", m_runtime->TickProxyMaintenance(false));
+                SP_PROFILE_CALL("Tick.ProxyMaintenance", m_runtime->TickProxyMaintenance(nowSeconds, false));
             }
             if (ui.photoMode && !status.photoModeHeld) {
                 FrameProfiler::Scope scope{ PerfZone::HairMaintenance };
@@ -430,7 +430,7 @@ namespace SuitProtocol
             ActorFrame frame{ *m_runtime, *m_protocol, m_activity, nowSeconds, ui, loading, animationAvailable };
             {
                 FrameProfiler::Scope scope{ PerfZone::ProxyMaintenance };
-                SP_PROFILE_CALL("Tick.ProxyMaintenance", m_runtime->TickProxyMaintenance(loading));
+                SP_PROFILE_CALL("Tick.ProxyMaintenance", m_runtime->TickProxyMaintenance(nowSeconds, loading));
             }
             if (SP_PROFILE_CALL("Tick.ActivityObserve", frame.ObserveActivity(automatic))) {
                 REX::DEBUG("[Automatic] combat ended; automatic removal waits {:.2f}s", kPostCombatCalmSeconds);

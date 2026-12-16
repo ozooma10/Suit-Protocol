@@ -204,7 +204,7 @@ namespace SuitProtocol
         }
         m_loggedBusy = loggedBusy;
         m_runtime.MaintainHelmetPresentation();
-        m_runtime.TickProxyMaintenance(false);
+        m_runtime.TickProxyMaintenance(nowSeconds, false);
         frame.TickProtocol(blocker);
         if (!m_protocol.GetStatus().photoModeHeld) {
             m_runtime.TickHairVisibility(false);
