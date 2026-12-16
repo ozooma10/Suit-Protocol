@@ -222,11 +222,14 @@ namespace SuitProtocol
         const auto prevStable = m_stable;
         const auto prevPhase = m_phase;
         const auto prevHold = m_helmetHold;
-        ForgetPausedScene(handle);
+        const bool wasPaused = m_pausedSceneHandle == handle;
+        const float resumeSpeed = m_pausedResumeSpeed;
         const bool accepted = CallWithDeferredEvents([&] {
             return m_runtime.RedirectTransition(handle, { .kind = *kind, .request = request, .urgent = urgent });
         });
         if (!accepted) return false;
+        ForgetPausedScene(handle);
+        if (wasPaused) m_runtime.SetSceneSpeed(handle, resumeSpeed);
 
         m_helmetHold.Reset();
         m_pending.reset();
@@ -256,11 +259,14 @@ namespace SuitProtocol
     {
         if (!m_active || HasInFlightReplacement()) return false;
         const auto handle = m_active->sceneHandle;
-        ForgetPausedScene(handle);
+        const bool wasPaused = m_pausedSceneHandle == handle;
+        const float resumeSpeed = m_pausedResumeSpeed;
         const bool accepted = CallWithDeferredEvents([&] {
             return m_runtime.RedirectTransition(handle, { .kind = kind, .request = request, .urgent = urgent });
         });
         if (!accepted) return false;
+        ForgetPausedScene(handle);
+        if (wasPaused) m_runtime.SetSceneSpeed(handle, resumeSpeed);
 
         const auto prevStable = m_stable;
         const auto prevPhase = m_phase;
@@ -304,6 +310,7 @@ namespace SuitProtocol
         if (m_pending) {
             request.fromHelmetHold |= m_pending->fromHelmetHold;
             if (m_pending->kind == RequestKind::Manual) request.kind = RequestKind::Manual;
+            request.allowInDialogue |= m_pending->allowInDialogue;
         }
         m_desired = request.target;
         m_pending = std::move(request);
@@ -375,7 +382,10 @@ namespace SuitProtocol
 
         if (request.target == m_active->request.target) {
             ClearBufferedReverse();
-            if (request.kind == RequestKind::Manual) m_active->request.kind = RequestKind::Manual;
+            if (request.kind == RequestKind::Manual) {
+                m_active->request.kind = RequestKind::Manual;
+                if (request.allowInDialogue) m_active->request.allowInDialogue = true;
+            }
             m_desired = request.target;
             return;
         }
@@ -526,7 +536,9 @@ namespace SuitProtocol
             const auto handle = std::exchange(m_pausedSceneHandle, 0);
             // Restore only a pause we still own; settle if the scene was changed externally.
             const auto speed = m_runtime.SceneSpeed(handle);
-            if (!context.playerStable || !context.animationAvailable || !std::isfinite(speed) || speed < 0.0F ||
+            const bool stableForResume = context.playerStable ||
+                (context.dialogue && m_active && m_active->sceneHandle == handle && m_active->request.allowInDialogue);
+            if (!stableForResume || !context.animationAvailable || !std::isfinite(speed) || speed < 0.0F ||
                 (speed == 0.0F && !m_runtime.SetSceneSpeed(handle, m_pausedResumeSpeed))) {
                 Interrupt(InterruptReason::ExternalScene);
             }
@@ -541,7 +553,8 @@ namespace SuitProtocol
         }
 
         if (!request.instant) {
-            if (!context.playerStable) return;
+            const bool stableForRequest = context.playerStable || (context.dialogue && request.allowInDialogue);
+            if (!stableForRequest) return;
             // After a countermand stops an owned scene, OSF may still reserve
             // the actor until it processes the stop.
             if (context.animationAvailable && m_runtime.CurrentActorScene()) return;
@@ -806,7 +819,10 @@ namespace SuitProtocol
     void Protocol::Interrupt(InterruptReason reason, bool forceDesired)
     {
         if (!forceDesired) {
-            if (reason == InterruptReason::Dialogue && HoldForDialogue()) return;
+            if (reason == InterruptReason::Dialogue) {
+                if (m_active && m_active->request.allowInDialogue) return;
+                if (HoldForDialogue()) return;
+            }
             if (reason == InterruptReason::PhotoMode && HoldForPhotoMode()) return;
             if (reason == InterruptReason::CameraChanged && TrySwitchPerspective(false)) return;
         }

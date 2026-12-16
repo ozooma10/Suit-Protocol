@@ -2326,7 +2326,9 @@ namespace
         CHECK(keyControls == 0);
         CHECK(schema.at("hotkeys").size() == 2);
         CHECK(!schema.at("hotkeys").at("toggle").contains("default"));
+        CHECK(schema.at("hotkeys").at("toggle").value("allowInDialogue", false) == true);
         CHECK(!schema.at("hotkeys").at("holdHelmet").contains("default"));
+        CHECK(!schema.at("hotkeys").at("holdHelmet").contains("allowInDialogue"));
 
         const std::vector<std::string> expectedKeys{
             "mode",
@@ -9305,6 +9307,154 @@ namespace
             CHECK(seal.Confirming() && !seal.Active(32.10));
             seal.Observe(0x10, true, true, 1, false, 32.53); // Fast door finishes at 0.53 s unpaused
             CHECK(!seal.PendingOrActive() && !seal.Active(32.53));
+        }
+    }
+
+    TEST(TestManualDialogueToggleRunsThroughConversationAndRespectsHardBlockers)
+    {
+        const Context conversation{ .playerStable = false, .animationAvailable = true, .dialogue = true };
+
+        // 1. Explicit dialogue manual unseal starts and runs to completion during DialogueMenu
+        //    without being aborted or paused by Interrupt(Dialogue).
+        {
+            auto [runtime, protocol] = Rig{ TargetState::Sealed };
+            protocol.Submit(Request{
+                .target = TargetState::Unsealed,
+                .kind = RequestKind::Manual,
+                .allowInDialogue = true
+            });
+            protocol.Tick(conversation);
+            CHECK(protocol.GetStatus().active.has_value());
+            const auto handle = protocol.GetStatus().sceneHandle;
+            CHECK(handle != 0);
+
+            protocol.Interrupt(InterruptReason::Dialogue);
+            protocol.Tick(conversation);
+            CHECK(protocol.GetStatus().sceneHandle == handle);
+            CHECK(!protocol.GetStatus().dialogueHeld);
+            CHECK(runtime.sceneSpeed == 1.0F);
+
+            protocol.OnCue(handle, "suitprotocol.transition.commit");
+            protocol.OnCue(handle, "suitprotocol.hold.enter");
+            protocol.Interrupt(InterruptReason::Dialogue);
+            protocol.Tick(conversation);
+            CHECK(protocol.GetStatus().sceneHandle == handle);
+            CHECK(!protocol.GetStatus().dialogueHeld);
+            CHECK(runtime.sceneSpeed == 1.0F);
+
+            protocol.OnCue(handle, "suitprotocol.hold.exit");
+            protocol.OnCue(handle, "suitprotocol.stow.handoff");
+            protocol.OnSceneEnd(handle, true);
+            CHECK(protocol.GetStatus().phase == Phase::Unsealed);
+            CHECK(!protocol.GetStatus().active.has_value());
+            CHECK(!runtime.visualSealed && runtime.stowedHelmetVisible);
+        }
+
+        // 2. Explicit dialogue manual seal also runs during dialogue, and a hard blocker (Combat)
+        //    still aborts it cleanly.
+        {
+            auto [runtime, protocol] = Rig{ TargetState::Unsealed };
+            protocol.Submit(Request{
+                .target = TargetState::Sealed,
+                .kind = RequestKind::Manual,
+                .allowInDialogue = true
+            });
+            protocol.Tick(conversation);
+            CHECK(protocol.GetStatus().active.has_value());
+            const auto handle = protocol.GetStatus().sceneHandle;
+
+            protocol.Interrupt(InterruptReason::Dialogue);
+            CHECK(protocol.GetStatus().sceneHandle == handle);
+
+            protocol.Interrupt(InterruptReason::Combat);
+            CHECK(!protocol.GetStatus().active.has_value());
+            CHECK(protocol.GetStatus().pending.has_value());
+            CHECK(protocol.GetStatus().pending->allowInDialogue);
+        }
+
+        // 3. Pressing manual toggle while already paused in HoldForDialogue redirects straight
+        //    onto the head, clears dialogueHeld, restores speed from 0, and stays active in dialogue.
+        {
+            FakeRuntime runtime;
+            runtime.allowRedirect = true;
+            Protocol protocol{ runtime };
+            const auto handle = StartHeldRemoval(protocol);
+            runtime.sceneSpeed = 0.8F;
+            protocol.Interrupt(InterruptReason::Dialogue);
+            CHECK(protocol.GetStatus().dialogueHeld);
+            CHECK(runtime.sceneSpeed == 0.0F);
+
+            protocol.Submit(Request{
+                .target = TargetState::Sealed,
+                .kind = RequestKind::Manual,
+                .allowInDialogue = true
+            });
+            CHECK(!protocol.GetStatus().dialogueHeld);
+            CHECK(protocol.GetStatus().active.has_value());
+            CHECK(protocol.GetStatus().active->target == TargetState::Sealed);
+            CHECK(protocol.GetStatus().active->allowInDialogue);
+            CHECK(runtime.sceneSpeed == 0.8F);
+            CHECK(runtime.redirects.size() == 1);
+            CHECK(runtime.redirects[0].plan.kind == RedirectKind::RaiseFromHand);
+
+            protocol.OnNodeTransition(handle);
+            protocol.Interrupt(InterruptReason::Dialogue);
+            protocol.Tick(conversation);
+            CHECK(protocol.GetStatus().sceneHandle == handle);
+            CHECK(!protocol.GetStatus().dialogueHeld);
+
+            protocol.OnCue(handle, "suitprotocol.transition.commit");
+            protocol.OnSceneEnd(handle, true);
+            CHECK(protocol.GetStatus().phase == Phase::Sealed);
+            CHECK(runtime.visualSealed);
+        }
+
+        // 4. Same redirect works from ToggleHelmetHold paused in dialogue.
+        {
+            FakeRuntime runtime;
+            runtime.allowRedirect = true;
+            Protocol protocol{ runtime };
+            protocol.Reconcile(TargetState::Unsealed);
+            CHECK(protocol.ToggleHelmetHold());
+            const auto holdHandle = protocol.GetStatus().helmetHoldSceneHandle;
+            protocol.OnCue(holdHandle, "suitprotocol.hold.enter");
+            protocol.Interrupt(InterruptReason::Dialogue);
+            CHECK(protocol.GetStatus().dialogueHeld);
+            CHECK(runtime.sceneSpeed == 0.0F);
+
+            protocol.Submit(Request{
+                .target = TargetState::Sealed,
+                .kind = RequestKind::Manual,
+                .allowInDialogue = true
+            });
+            CHECK(!protocol.GetStatus().dialogueHeld);
+            CHECK(protocol.GetStatus().sceneHandle == holdHandle);
+            CHECK(runtime.sceneSpeed == 1.0F);
+            protocol.OnNodeTransition(holdHandle);
+            protocol.Interrupt(InterruptReason::Dialogue);
+            CHECK(protocol.GetStatus().sceneHandle == holdHandle);
+            protocol.OnCue(holdHandle, "suitprotocol.transition.commit");
+            protocol.OnSceneEnd(holdHandle, true);
+            CHECK(protocol.GetStatus().phase == Phase::Sealed);
+        }
+
+        // 5. Dialogue manual toggle still freezes cleanly in Photo Mode.
+        {
+            auto [runtime, protocol] = Rig{ TargetState::Sealed };
+            protocol.Submit(Request{
+                .target = TargetState::Unsealed,
+                .kind = RequestKind::Manual,
+                .allowInDialogue = true
+            });
+            protocol.Tick(conversation);
+            const auto handle = protocol.GetStatus().sceneHandle;
+            protocol.Interrupt(InterruptReason::PhotoMode);
+            CHECK(protocol.GetStatus().photoModeHeld);
+            CHECK(runtime.sceneSpeed == 0.0F);
+            protocol.Tick(conversation);
+            CHECK(!protocol.GetStatus().photoModeHeld);
+            CHECK(runtime.sceneSpeed == 1.0F);
+            CHECK(protocol.GetStatus().sceneHandle == handle);
         }
     }
 }

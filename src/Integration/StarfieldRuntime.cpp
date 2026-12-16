@@ -312,7 +312,9 @@ namespace SuitProtocol
             kMenuWorkshop = 1U << 10,
             kMenuSpaceshipEditor = 1U << 11,
             kMenuHelmetFit = 1U << 12,
+            kMenuShipDialogue = 1U << 13,
             kMenuLoadingMask = kMenuLoading | kMenuMain,
+            kMenuDialogueMask = kMenuDialogue | kMenuShipDialogue,
             kMenuBlockingMask = kMenuConsole | kMenuOSFSettings | kMenuHelmetFit | kMenuInventory |
                 kMenuContainer | kMenuChargen | kMenuWorkshop | kMenuSpaceshipEditor
         };
@@ -323,13 +325,14 @@ namespace SuitProtocol
             std::uint32_t bit;
         };
 
-        constexpr std::array<MenuEntry, 13> kTrackedMenus{{
+        constexpr std::array<MenuEntry, 14> kTrackedMenus{{
             { "LoadingMenu", kMenuLoading },
             { "MainMenu", kMenuMain },
             { "FaderMenu", kMenuFader },
             { "Console", kMenuConsole },
             { "PhotoModeMenu", kMenuPhotoMode },
             { "DialogueMenu", kMenuDialogue },
+            { "ShipDialogueMenu", kMenuShipDialogue },
             { "OSFSettingsMenu", kMenuOSFSettings },
             { kHelmetFitMenuName, kMenuHelmetFit },
             { "InventoryMenu", kMenuInventory },
@@ -457,7 +460,7 @@ namespace SuitProtocol
             .blockingMenu = (open & kMenuBlockingMask) != 0U,
             .photoModeMenu = (open & kMenuPhotoMode) != 0U,
             .photoCamera = photoCamera,
-            .dialogueMenu = (open & kMenuDialogue) != 0U,
+            .dialogueMenu = (open & kMenuDialogueMask) != 0U,
             .hasUIPauseCount = ui != nullptr,
             .uiPauseRequestCount = ui ? ui->pauseRequestCount : 0U,
             .mainGameMenuPaused = main->isGameMenuPaused
@@ -1633,6 +1636,14 @@ namespace SuitProtocol
         // when they overlap it, including combat, weapon draw and furniture.
         if (ui.dialogueOpen || process->high->dialoguewithPlayer) return InterruptReason::Dialogue;
         return std::nullopt;
+    }
+
+    bool StarfieldRuntime::InDialogue(const FrameUIState& ui) const
+    {
+        if (ui.dialogueOpen) return true;
+        const auto* actor = GetActor();
+        const auto* process = actor ? actor->currentProcess : nullptr;
+        return process && process->high && process->high->dialoguewithPlayer;
     }
 
     BusyReason StarfieldRuntime::ReadBodyBusy() const

@@ -70,6 +70,7 @@ Thumbnails are generated locally as you browse. After half a second, Windows Gra
 - **Automatic** animates whenever Starfield would show or hide your helmet.
   **Toggle helmet** works as an override.
 - In **Manual** mode, press **Toggle helmet** in breathable air to take it off or put it back on. Press again mid-animation to reverse it. Reloading restores whether you wore or stowed the helmet when you saved. Older saves without that choice start with it on.
+- **Toggle helmet** also works during conversations (with dialogue hotkey support in OSF Settings).
 - **Carry helmet** moves the stowed helmet from your hip to under your arm. Press it again to stow it, or press **Toggle helmet** to put it straight on.
 - **Favorites** also toggles a favorited standalone helmet (keyboard quickkeys or controller D-pad): activating your equipped helmet takes it off onto your hip or puts it back on, and activating an unequipped helmet equips it and puts it on from your hip.
 

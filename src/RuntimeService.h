@@ -124,11 +124,11 @@ namespace SuitProtocol
         void TrackLifecycle(bool loading);
         void ReleaseRetiredWorldRefsLocked(bool discardPlayer);
         void ResetWorld(bool retiredWorld = false);
-        struct CommandContext { bool loading; bool fading; bool animationAvailable; double nowSeconds; };
+        struct CommandContext { FrameUIState ui; bool loading; bool fading; bool animationAvailable; double nowSeconds; };
         static bool CanWaitForWorld(const Command& command);
         void SuspendWorldCommands();
         static bool AcceptCommand(const Command& command, bool current);
-        bool DrainCommands(bool loading, bool fading, bool animationAvailable, std::uint64_t epoch, double nowSeconds);
+        bool DrainCommands(const FrameUIState& ui, bool loading, bool animationAvailable, std::uint64_t epoch, double nowSeconds);
         void Handle(const Request& value, const CommandContext& context);
         void Handle(EquipmentCommand& value, const CommandContext& context);
         void Handle(FavoriteToggleCommand& value, const CommandContext& context);

@@ -126,6 +126,7 @@ namespace SuitProtocol
         // Why the bound actor cannot start or continue helmet motion now; nullopt when free.
         std::optional<InterruptReason> TransitionBlocker(std::int32_t ownSceneHandle);
         std::optional<InterruptReason> TransitionBlocker(std::int32_t ownSceneHandle, const FrameUIState& ui);
+        bool InDialogue(const FrameUIState& ui) const;
         // Swimming and scripted-scene busy signals from the actor's own flag word.
         BusyReason ReadBodyBusy() const;
         ActorPlace ReadPlace(const ActorPlace* previous = nullptr) const;

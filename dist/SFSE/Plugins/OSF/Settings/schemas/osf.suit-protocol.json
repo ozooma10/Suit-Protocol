@@ -88,7 +88,8 @@
   "hotkeys": {
     "toggle": {
       "label": "Toggle helmet",
-      "group": "General"
+      "group": "General",
+      "allowInDialogue": true
     },
     "holdHelmet": {
       "label": "Carry helmet",

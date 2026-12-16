@@ -163,6 +163,8 @@ namespace SuitProtocol
         // Swap without playing a scene.
         bool instant{};
         bool fromHelmetHold{};
+        // Explicit player manual toggle initiated during dialogue (may start and run in dialogue).
+        bool allowInDialogue{};
     };
 
     struct RedirectPlan

@@ -328,7 +328,7 @@ namespace SuitProtocol
             {
                 SP_PROFILE_SCOPE("Tick.DrainCommands");
                 FrameProfiler::Scope scope{ PerfZone::DrainCommands };
-                drainedCommands = DrainCommands(false, ui.fading, animationAvailable, commandEpoch, nowSeconds);
+                drainedCommands = DrainCommands(ui, false, animationAvailable, commandEpoch, nowSeconds);
             }
             auto status = m_protocol->GetStatus();
             if (status.active || status.pending || status.helmetHoldSceneHandle ||
@@ -424,7 +424,7 @@ namespace SuitProtocol
             {
                 SP_PROFILE_SCOPE("Tick.DrainCommands");
                 FrameProfiler::Scope scope{ PerfZone::DrainCommands };
-                (void)DrainCommands(loading, ui.fading, animationAvailable, commandEpoch, nowSeconds);
+                (void)DrainCommands(ui, loading, animationAvailable, commandEpoch, nowSeconds);
             }
 
             const bool automatic = m_settings.mode == BehaviorMode::Automatic;
@@ -682,7 +682,7 @@ namespace SuitProtocol
             *action == Action::PerfDiagnostics || *action == Action::CompanionDiagnostics);
     }
 
-    bool RuntimeService::DrainCommands(bool loading, bool fading, bool animationAvailable, std::uint64_t epoch, double nowSeconds)
+    bool RuntimeService::DrainCommands(const FrameUIState& ui, bool loading, bool animationAvailable, std::uint64_t epoch, double nowSeconds)
     {
         if (m_worldOpen.load(std::memory_order_acquire) && !m_hasCommands.load(std::memory_order_acquire)) return false;
         m_drainScratch.clear();
@@ -696,7 +696,7 @@ namespace SuitProtocol
         }
         SP_PROFILE_GAUGE("Tick.CommandBatchSize", static_cast<std::int64_t>(m_drainScratch.size()));
         if (m_drainScratch.empty()) return false;
-        const CommandContext context{ loading, fading, animationAvailable, nowSeconds };
+        const CommandContext context{ ui, loading, ui.fading, animationAvailable, nowSeconds };
         for (auto& envelope : m_drainScratch) {
             if (!AcceptCommand(envelope.command, !loading && envelope.epoch == epoch)) {
                 REX::DEBUG("[Command] discarded stale or lifecycle-blocked command (kind={})", envelope.command.index());
@@ -723,8 +723,11 @@ namespace SuitProtocol
             if (m_settings.mode == BehaviorMode::Automatic) m_autoPolicy.SetManualOverride(value.target);
         }
         m_protocol->Submit(value);
-        if (value.kind == RequestKind::Manual && m_settings.mode == BehaviorMode::Manual && m_settings.companionEnabled)
+        if (value.kind == RequestKind::Manual && m_settings.mode == BehaviorMode::Manual && m_settings.companionEnabled) {
             m_frameManualCommand = value;
+            // Companions stay governed by their own dialogue guard even when the player toggles during dialogue.
+            m_frameManualCommand->allowInDialogue = false;
+        }
     }
 
     void RuntimeService::Handle(EquipmentCommand& value, const CommandContext& context)
@@ -838,9 +841,16 @@ namespace SuitProtocol
             }
             const auto target = TargetFor(!IsSealed(m_protocol->GetStatus().desired));
             const bool nonCarriable = !m_runtime->EquippedHelmetCarriable();
-            REX::INFO("[Command] {} -> {}{}", action == Action::FavoriteToggle ? "FavoriteToggle" : "ToggleManual",
-                EnumName(target, kTargetNames), nonCarriable ? " (instant)" : "");
-            Handle(Request{ .target = target, .kind = RequestKind::Manual, .instant = nonCarriable }, context);
+            const bool allowInDialogue = action == Action::Toggle && m_runtime->InDialogue(context.ui);
+            REX::INFO("[Command] {} -> {}{}{}", action == Action::FavoriteToggle ? "FavoriteToggle" : "ToggleManual",
+                EnumName(target, kTargetNames), nonCarriable ? " (instant)" : "",
+                allowInDialogue ? " (dialogue)" : "");
+            Handle(Request{
+                .target = target,
+                .kind = RequestKind::Manual,
+                .instant = nonCarriable,
+                .allowInDialogue = allowInDialogue
+            }, context);
             if (nonCarriable && m_frameManualCommand) m_frameManualCommand->instant = false;
             break;
         }
