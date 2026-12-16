@@ -119,7 +119,6 @@ namespace SuitProtocol
         double PercentileUpperMs(unsigned percentile) const;
         void CountHelmetPolicyRead() { ++m_helmetPolicyReads; }
         void CountFollowerRead() { ++m_followerReads; }
-        void CountFollowerEvent() { ++m_followerEvents; }
 
         std::string FormatLastFrame() const { return FormatFrame(m_lastFrameZoneMs, m_lastFrameTotalMs); }
         std::vector<std::string> SummaryLines() const;
@@ -140,7 +139,7 @@ namespace SuitProtocol
         double m_worstFrameTotalMs{};
         std::uint64_t m_frames{};
         std::uint64_t m_spikes{};
-        std::uint64_t m_helmetPolicyReads{}, m_followerReads{}, m_followerEvents{};
+        std::uint64_t m_helmetPolicyReads{}, m_followerReads{};
         double m_totalFrameMs{};
         // One bounded increment per completed gameplay tick. The overflow
         // bucket uses the observed maximum as its upper bound.
@@ -206,7 +205,6 @@ namespace SuitProtocol
         constexpr double PercentileUpperMs(unsigned) const noexcept { return 0.0; }
         constexpr void CountHelmetPolicyRead() noexcept {}
         constexpr void CountFollowerRead() noexcept {}
-        constexpr void CountFollowerEvent() noexcept {}
 
         std::string FormatLastFrame() const { return {}; }
         std::vector<std::string> SummaryLines() const

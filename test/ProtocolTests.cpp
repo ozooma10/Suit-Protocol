@@ -2778,12 +2778,11 @@ namespace
         profiler.CountHelmetPolicyRead();
         profiler.CountHelmetPolicyRead();
         profiler.CountFollowerRead();
-        profiler.CountFollowerEvent();
         profiler.EndFrameAt(4.0);
         CHECK(profiler.Frames() == 1);
         CHECK(profiler.Spikes() == 1);
         CHECK(std::ranges::any_of(profiler.SummaryLines(), [](const auto& line) {
-            return line == "helmet policy reads 2, follower roster reads 1, follower change notifications 1";
+            return line == "helmet policy reads 2, follower roster reads 1";
         }));
 
         profiler.Reset();
@@ -2801,7 +2800,7 @@ namespace
         profiler.BeginFrameAt(100.0);
         profiler.EndFrameAt(100.5);
         CHECK(std::ranges::any_of(profiler.SummaryLines(), [](const auto& line) {
-            return line == "helmet policy reads 0, follower roster reads 0, follower change notifications 0";
+            return line == "helmet policy reads 0, follower roster reads 0";
         }));
     }
 

@@ -127,7 +127,6 @@ help with a bug report (close the console afterwards so they can run):
 ```text
 cgf "SuitProtocolNative.DebugDumpProtocol"
 cgf "SuitProtocolNative.DebugDumpHelmet"
-cgf "SuitProtocolNative.DebugDumpPerf"
 cgf "SuitProtocolNative.ForceReconciliation"
 cgf "SuitProtocolNative.ToggleManual"
 cgf "SuitProtocolNative.ToggleHelmetHold"

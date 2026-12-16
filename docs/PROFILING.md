@@ -38,7 +38,9 @@ pwsh tools/profiling/Invoke-Profiler.ps1 -Command dump -Label airlock -Show -Foc
 ```
 
 Open the `.trace.json` file at [ui.perfetto.dev](https://ui.perfetto.dev) for a timeline. Use
-`Show-ProfileStats.ps1` to compare two dumps. Disable the mod when you're done.
+`Show-ProfileStats.ps1` to compare two dumps. `cgf "SuitProtocolNative.DebugDumpPerf"` also logs
+per-zone `FrameProfiler` totals and resets its counters on profiling builds. Disable the mod when
+you're done.
 
 ## Whole game
 

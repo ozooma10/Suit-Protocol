@@ -102,8 +102,8 @@ namespace SuitProtocol
         lines.push_back("worst frame: " + FormatFrame(m_worstFrameZoneMs, m_worstFrameTotalMs));
         lines.push_back(std::format("tick distribution: p50<={:.4f} ms, p95<={:.4f} ms, p99<={:.4f} ms",
             PercentileUpperMs(50), PercentileUpperMs(95), PercentileUpperMs(99)));
-        lines.push_back(std::format("helmet policy reads {}, follower roster reads {}, follower change notifications {}",
-            m_helmetPolicyReads, m_followerReads, m_followerEvents));
+        lines.push_back(std::format("helmet policy reads {}, follower roster reads {}",
+            m_helmetPolicyReads, m_followerReads));
         for (std::size_t index = 0; index < m_zones.size(); ++index) {
             const auto& stats = m_zones[index];
             if (stats.calls == 0) continue;
