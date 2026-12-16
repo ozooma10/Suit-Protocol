@@ -1,4 +1,5 @@
 #include "Core/GripMotion.h"
+#include "Core/ModelPath.h"
 #include "Core/ProceduralPoseJuice.h"
 #include <algorithm>
 #include <cmath>
@@ -1038,6 +1039,25 @@ namespace SuitProtocol::Grip
     {
         constexpr char kGripBinMagic[4] = { 'S', 'P', 'G', 'L' };
         constexpr std::uint32_t kGripBinVersion = 1;
+        constexpr char kGripPkgMagic[4] = { 'S', 'P', 'G', 'P' };
+        constexpr std::uint32_t kGripPkgVersion = 1;
+
+        bool IsValidLibraryMeshPath(const std::string& p) noexcept
+        {
+            return !p.empty() && p.size() <= 512 && p.front() != '/' && p.ends_with(".nif") && p.find(':') == p.npos &&
+                   p.find('\0') == p.npos && p.find("..") == p.npos;
+        }
+
+        std::vector<std::string> NormalizeLibraryPaths(std::vector<std::string> keys)
+        {
+            for (auto& p : keys) {
+                p = NormalizeModelPath(p);
+                if (!IsValidLibraryMeshPath(p)) throw std::runtime_error("invalid worn mesh path");
+            }
+            std::ranges::sort(keys);
+            keys.erase(std::unique(keys.begin(), keys.end()), keys.end());
+            return keys;
+        }
 
         template <class T>
         void WritePod(std::vector<std::uint8_t>& out, const T& val)
@@ -1046,6 +1066,12 @@ namespace SuitProtocol::Grip
             const auto off = out.size();
             out.resize(off + sizeof(T));
             std::memcpy(out.data() + off, &val, sizeof(T));
+        }
+
+        void WriteStr(std::vector<std::uint8_t>& out, std::string_view s)
+        {
+            WritePod(out, static_cast<std::uint32_t>(s.size()));
+            out.insert(out.end(), s.begin(), s.end());
         }
 
         template <class T>
@@ -1162,10 +1188,15 @@ namespace SuitProtocol::Grip
             }
         }
 
-        WritePod(out, static_cast<std::uint32_t>(impl.presets.size()));
-        for (const auto& [name, preset] : impl.presets) {
-            WritePod(out, static_cast<std::uint32_t>(name.size()));
-            out.insert(out.end(), name.begin(), name.end());
+        std::vector<std::string> presetNames;
+        presetNames.reserve(impl.presets.size());
+        for (const auto& [name, _] : impl.presets) presetNames.push_back(name);
+        std::ranges::sort(presetNames);
+
+        WritePod(out, static_cast<std::uint32_t>(presetNames.size()));
+        for (const auto& name : presetNames) {
+            const auto& preset = impl.presets.at(name);
+            WriteStr(out, name);
             for (const auto& side : preset.curves) {
                 for (const auto& c : side) WriteCurve(out, c);
             }
@@ -1276,6 +1307,132 @@ namespace SuitProtocol::Grip
         CompiledLibrary out;
         out.m_impl = std::move(impl);
         return out;
+    }
+
+    LibraryMatch ParseLibraryMatch(const Json& j, const CompiledLibrary& library)
+    {
+        LibraryMatch e;
+        e.meshes = NormalizeLibraryPaths(j.at("wornMeshes").get<std::vector<std::string>>());
+        if (e.meshes.empty() || e.meshes.size() > 64) throw std::runtime_error("expected one or more worn meshes");
+        e.ground = NormalizeModelPath(j.value("ground", ""));
+        e.preset = j.value("baseGrip", "constellation-v1");
+        if (!library.HasPreset(e.preset)) throw std::runtime_error("unknown baseGrip: " + e.preset);
+        e.edit = ReadAdjustment(j);
+        if (j.contains("carriedAlignment")) {
+            if (!IsValidLibraryMeshPath(e.ground) || IsSuitContainerModel(e.ground))
+                throw std::runtime_error("Carried alignment requires an exact ground helmet mesh.");
+            e.alignment = j.at("carriedAlignment").get<CarriedAlignment>();
+        }
+        return e;
+    }
+
+    LibraryPackage CompilePackage(const Json& libraryJson)
+    {
+        if (libraryJson.at("schema") != 1 || libraryJson.at("fps") != kLibraryFps || libraryJson.at("first") != kGripFirstFrame)
+            throw std::runtime_error("invalid grip library");
+        LibraryPackage pkg;
+        pkg.outputNames = libraryJson.at("output").get<std::array<std::string, kOutputBones>>();
+        pkg.library = CompileLibrary(libraryJson);
+        const auto& labels = libraryJson.at("labels");
+        if (!labels.is_object()) throw std::runtime_error("invalid grip library labels");
+        for (const auto& [k, v] : labels.items()) {
+            pkg.labels.emplace(k, v.get<std::string>());
+        }
+        const auto& matches = libraryJson.at("matches");
+        if (!matches.is_array()) throw std::runtime_error("invalid grip library matches");
+        pkg.matches.reserve(matches.size());
+        for (const auto& entry : matches) {
+            pkg.matches.push_back(ParseLibraryMatch(entry, pkg.library));
+        }
+        return pkg;
+    }
+
+    bool LibraryPackage::Serialize(std::vector<std::uint8_t>& out) const
+    {
+        if (!library) return false;
+        std::vector<std::uint8_t> libBlob;
+        if (!library.Serialize(libBlob)) return false;
+
+        out.clear();
+        out.reserve(libBlob.size() + 32 * 1024);
+        out.insert(out.end(), std::begin(kGripPkgMagic), std::end(kGripPkgMagic));
+        WritePod(out, kGripPkgVersion);
+        for (const auto& name : outputNames) WriteStr(out, name);
+        WritePod(out, static_cast<std::uint32_t>(labels.size()));
+        for (const auto& [k, v] : labels) {
+            WriteStr(out, k);
+            WriteStr(out, v);
+        }
+        WritePod(out, static_cast<std::uint32_t>(matches.size()));
+        for (const auto& e : matches) {
+            WritePod(out, static_cast<std::uint32_t>(e.meshes.size()));
+            for (const auto& m : e.meshes) WriteStr(out, m);
+            WriteStr(out, e.ground);
+            WriteStr(out, e.preset);
+            WritePod(out, e.edit.hands);
+            WritePod(out, e.edit.liftClearanceMm);
+            const std::uint8_t flags = (e.edit.wideBrim ? 1U : 0U) | (e.female ? 2U : 0U) | (e.alignment ? 4U : 0U);
+            WritePod(out, flags);
+            if (e.alignment) {
+                WritePod(out, e.alignment->positionMm);
+                WritePod(out, e.alignment->rotationDegrees);
+            }
+        }
+        WritePod(out, static_cast<std::uint32_t>(libBlob.size()));
+        out.insert(out.end(), libBlob.begin(), libBlob.end());
+        return true;
+    }
+
+    std::optional<LibraryPackage> LibraryPackage::Deserialize(std::span<const std::uint8_t> bytes)
+    {
+        BinReader r{ bytes, 0 };
+        char magic[4]{};
+        std::uint32_t ver{};
+        if (!r.ReadPod(magic) || std::memcmp(magic, kGripPkgMagic, 4) != 0 ||
+            !r.ReadPod(ver) || ver != kGripPkgVersion) {
+            return std::nullopt;
+        }
+        LibraryPackage pkg;
+        for (auto& n : pkg.outputNames) {
+            if (!r.ReadString(n, 256) || n.empty()) return std::nullopt;
+        }
+        std::uint32_t labelCount{};
+        if (!r.ReadPod(labelCount) || labelCount > 4096) return std::nullopt;
+        for (std::uint32_t i = 0; i < labelCount; ++i) {
+            std::string k, v;
+            if (!r.ReadString(k, 256) || !r.ReadString(v, 512)) return std::nullopt;
+            pkg.labels.emplace(std::move(k), std::move(v));
+        }
+        std::uint32_t matchCount{};
+        if (!r.ReadPod(matchCount) || matchCount > 8192) return std::nullopt;
+        pkg.matches.reserve(matchCount);
+        for (std::uint32_t i = 0; i < matchCount; ++i) {
+            LibraryMatch e{};
+            std::uint32_t meshCount{};
+            if (!r.ReadPod(meshCount) || meshCount > 256) return std::nullopt;
+            e.meshes.resize(meshCount);
+            for (auto& m : e.meshes) {
+                if (!r.ReadString(m, 1024)) return std::nullopt;
+            }
+            if (!r.ReadString(e.ground, 1024) || !r.ReadString(e.preset, 256)) return std::nullopt;
+            if (!r.ReadPod(e.edit.hands) || !r.ReadPod(e.edit.liftClearanceMm)) return std::nullopt;
+            std::uint8_t flags{};
+            if (!r.ReadPod(flags)) return std::nullopt;
+            e.edit.wideBrim = (flags & 1U) != 0;
+            e.female = (flags & 2U) != 0;
+            if ((flags & 4U) != 0) {
+                CarriedAlignment ca{};
+                if (!r.ReadPod(ca.positionMm) || !r.ReadPod(ca.rotationDegrees)) return std::nullopt;
+                e.alignment = ca;
+            }
+            pkg.matches.push_back(std::move(e));
+        }
+        std::uint32_t libSize{};
+        if (!r.ReadPod(libSize) || libSize > bytes.size() - r.pos || r.pos + libSize != bytes.size()) return std::nullopt;
+        auto lib = CompiledLibrary::Deserialize(bytes.subspan(r.pos, libSize));
+        if (!lib) return std::nullopt;
+        pkg.library = std::move(*lib);
+        return pkg;
     }
 
     bool ApplyTetherReachShift(float* const* slots,

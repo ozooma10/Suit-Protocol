@@ -139,5 +139,5 @@ if __name__=="__main__":
     p.add_argument("--rig",type=Path,default=RIG)
     p.add_argument("--calumi",type=Path,default=CALUMI)
     p.add_argument("--tools",type=Path,default=TOOLS)
-    p.add_argument("--output",type=Path,default=ROOT/"dist/SFSE/Plugins/SuitProtocol/grip-library.json")
+    p.add_argument("--output",type=Path,default=ROOT/"authoring/grip-library.json")
     build(p.parse_args())

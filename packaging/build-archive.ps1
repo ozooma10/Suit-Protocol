@@ -19,7 +19,7 @@ $dist = Join-Path $repo 'dist'
 $distFiles = @(
     'SFSE\Plugins\OSF\Settings\schemas\osf.suit-protocol.json'
     'SFSE\Plugins\SuitProtocol\profiles.example.json'
-    'SFSE\Plugins\SuitProtocol\grip-library.json'
+    'SFSE\Plugins\SuitProtocol\grip-library.bin'
     'SFSE\Plugins\SuitProtocol\HelmetFits\60-vanilla-reviewed.json'
     'SFSE\Plugins\SuitProtocol\HipFits.json'
     'OSF\SuitProtocol\suitprotocol.osf.json'

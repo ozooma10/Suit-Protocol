@@ -24,7 +24,7 @@ function Stage([string] $Overlay, [string] $Relative, [string] $Source) {
 
 try {
     foreach ($name in 'Suit Protocol.dll', 'OSF Animation.dll') { Stage game "SFSE\Plugins\$name" (Join-Path $BinaryDir $name) }
-    foreach ($file in 'SFSE\Plugins\SuitProtocol\grip-library.json', 'SFSE\Plugins\SuitProtocol\HelmetFits\60-vanilla-reviewed.json', 'OSF') {
+    foreach ($file in 'SFSE\Plugins\SuitProtocol\grip-library.bin', 'SFSE\Plugins\SuitProtocol\HelmetFits\60-vanilla-reviewed.json', 'OSF') {
         Stage game $file (Join-Path $repo "dist\$file")
     }
 

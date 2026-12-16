@@ -30,8 +30,8 @@ native_test("suit-protocol-grip-check", "GripMotionCheck.cpp",
     "../src/Core/GripMotion.cpp", "../src/Core/ProceduralPoseJuice.cpp", "../src/Core/CarriedAlignment.cpp",
     "../src/Core/HelmetModelFits.cpp", "../src/Core/StarfieldNif.cpp", "../src/Core/HelmetBoundsGrip.cpp",
     "../src/Core/RuntimeHelmetFit.cpp")
-    add_tests("third-person", { runargs = data .. "grip-library.json" })
-    add_tests("first-person", { runargs = { data .. "grip-library.json", "--first-person" } })
+    add_tests("third-person", { runargs = "authoring/grip-library.json" })
+    add_tests("first-person", { runargs = { "authoring/grip-library.json", "--first-person" } })
 
 native_test("suit-protocol-profiler-test")
     add_files("ProfilerTests.cpp", "../src/Profiling/Profiler.cpp", "../src/Profiling/AllocationHooks.cpp",

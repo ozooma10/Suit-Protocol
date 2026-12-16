@@ -906,6 +906,25 @@ namespace
 int main(int argc, char** argv)
 {
     try {
+        if (argc == 4 && std::string_view(argv[1]) == "--compile") {
+            std::ifstream in(argv[2]);
+            if (!in) throw std::runtime_error(std::string("failed to open ") + argv[2]);
+            const auto library = Json::parse(in);
+            const auto pkg = CompilePackage(library);
+            std::vector<std::uint8_t> blob;
+            if (!pkg.Serialize(blob)) throw std::runtime_error("failed to serialize grip library package");
+            const auto check = LibraryPackage::Deserialize(blob);
+            if (!check || check->outputNames != pkg.outputNames || check->labels != pkg.labels || check->matches != pkg.matches)
+                throw std::runtime_error("serialized grip library package failed round-trip check");
+            std::filesystem::path outPath(argv[3]);
+            if (outPath.has_parent_path()) std::filesystem::create_directories(outPath.parent_path());
+            std::ofstream out(outPath, std::ios::binary | std::ios::trunc);
+            if (!out.write(reinterpret_cast<const char*>(blob.data()), static_cast<std::streamsize>(blob.size())))
+                throw std::runtime_error(std::string("failed to write ") + argv[3]);
+            std::cout << "Compiled " << argv[2] << " -> " << argv[3] << " (" << blob.size() << " bytes, "
+                      << pkg.matches.size() << " matches)\n";
+            return 0;
+        }
         if (argc == 3 && std::string_view(argv[2]) == "--first-person") {
             std::ifstream in(argv[1]);
             const auto library = Json::parse(in);

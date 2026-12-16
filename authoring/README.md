@@ -31,7 +31,8 @@ Clips are in `dist/OSF/SuitProtocol/Animations`, sounds in `dist/Sound/OSF/SuitP
 | `helmet_stowed_to_head*.af` | `build_continuous_equip.py` |
 | `helmet_1p_*.af` | `test/game/first-person/build_fixture.py` |
 | `suitprotocol.osf.json` variants | `build_variation_scenes.py` |
-| `grip-library.json` | `build_grip_library.py` |
+| `authoring/grip-library.json` | `build_grip_library.py` |
+| `dist/.../grip-library.bin` | `xmake run suit-protocol-grip-check --compile authoring/grip-library.json dist/SFSE/Plugins/SuitProtocol/grip-library.bin` |
 | `HelmetModelFits.generated.h` | `build_helmet_model_fits.py` |
 | `helmet_unequip_foley.wav` | `build_removal_foley.py` |
 | `helmet_stow_foley.wav`, `helmet_unstow_foley.wav` | `layer_carabiner_foley.py` |
@@ -41,7 +42,7 @@ Clips are in `dist/OSF/SuitProtocol/Animations`, sounds in `dist/Sound/OSF/SuitP
 
 - `fit_helmet_hip.py` and `build_handling_foley.py` still use the untucked filenames. Don't use `--stage` with
   `build_handling_foley.py`: it overwrites the belt clip sounds.
-- Rebuild `grip-library.json` after changing a clip.
+- Rebuild `authoring/grip-library.json` and recompile `dist/SFSE/Plugins/SuitProtocol/grip-library.bin` after changing a clip.
 
 ## Scene cues
 

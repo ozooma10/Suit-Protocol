@@ -1,6 +1,8 @@
 #pragma once
+#include "Core/CarriedAlignment.h"
 #include <array>
 #include <cstdint>
+#include <map>
 #include <memory>
 #include <optional>
 #include <span>
@@ -54,6 +56,7 @@ namespace SuitProtocol::Grip
         std::array<Hand, 2> hands{};
         std::array<double, 2> liftClearanceMm{};
         bool wideBrim{};
+        bool operator==(const Adjustment&) const = default;
     };
     struct Sample
     {
@@ -109,6 +112,27 @@ namespace SuitProtocol::Grip
         std::shared_ptr<const Impl> m_impl;
     };
     CompiledLibrary CompileLibrary(const Json& library);
+    struct LibraryMatch
+    {
+        std::vector<std::string> meshes;
+        std::string ground, preset;
+        Adjustment edit;
+        std::optional<CarriedAlignment> alignment;
+        bool female{};
+        bool operator==(const LibraryMatch&) const = default;
+    };
+    struct LibraryPackage
+    {
+        std::array<std::string, kOutputBones> outputNames{};
+        std::map<std::string, std::string> labels;
+        std::vector<LibraryMatch> matches;
+        CompiledLibrary library;
+
+        bool Serialize(std::vector<std::uint8_t>& out) const;
+        static std::optional<LibraryPackage> Deserialize(std::span<const std::uint8_t> bytes);
+    };
+    LibraryMatch ParseLibraryMatch(const Json& entry, const CompiledLibrary& library);
+    LibraryPackage CompilePackage(const Json& library);
     std::shared_ptr<const Motion> Prepare(const Json& library, const std::string& preset, const Adjustment& edit, bool female = false);
     const std::array<std::string, 21>& Channels();
     Adjustment ReadAdjustment(const Json& file);

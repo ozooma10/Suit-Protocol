@@ -857,29 +857,36 @@ namespace
     void BenchPoseAndWorkers(Bench& bench, CompiledLibrary& library, std::shared_ptr<const Motion>& motion)
     {
         const std::string preset = "constellation-v1";
-        const auto libraryPath = kAssets / "grip-library.json";
+        const auto libraryPath = std::filesystem::path("authoring/grip-library.json");
         const auto libraryJson = ReadJson(libraryPath);
+        const auto shippedBinPath = kAssets / "grip-library.bin";
+        std::vector<std::uint8_t> shippedBin;
+        {
+            std::ifstream in(shippedBinPath, std::ios::binary | std::ios::ate);
+            if (!in) throw std::runtime_error("missing shipped grip-library.bin");
+            const auto sz = in.tellg();
+            shippedBin.resize(static_cast<std::size_t>(sz));
+            in.seekg(0);
+            if (!in.read(reinterpret_cast<char*>(shippedBin.data()), sz)) throw std::runtime_error("failed reading grip-library.bin");
+        }
 
         bench.Measure("grip_library_startup", "pose", "startup_or_cold",
-            "ReadJson + CompileLibrary on shipped grip-library.json", 1, [&](unsigned) {
+            "ReadJson + CompileLibrary on authoring grip-library.json", 1, [&](unsigned) {
                 library = CompileLibrary(ReadJson(libraryPath));
-                if (!library.HasPreset(preset)) throw std::runtime_error("missing shipped grip");
+                if (!library.HasPreset(preset)) throw std::runtime_error("missing authored grip");
                 return 1;
             });
         bench.Measure("grip_library_compile_only", "pose", "startup_or_cold",
             "CompileLibrary from parsed JSON (isolates compile vs JSON parse)", 1, [&](unsigned) {
                 library = CompileLibrary(libraryJson);
-                if (!library.HasPreset(preset)) throw std::runtime_error("missing shipped grip");
+                if (!library.HasPreset(preset)) throw std::runtime_error("missing authored grip");
                 return 1;
             });
-        std::vector<std::uint8_t> gripBlob;
-        if (!library) library = CompileLibrary(libraryJson);
-        if (!library.Serialize(gripBlob)) throw std::runtime_error("grip binary serialize failed");
         bench.Measure("grip_library_binary_load", "pose", "startup_or_cold",
-            "CompiledLibrary::Deserialize warm binary cache load", 4, [&](unsigned) {
-                auto loaded = CompiledLibrary::Deserialize(gripBlob);
-                if (!loaded || !loaded->HasPreset(preset)) throw std::runtime_error("missing cached grip");
-                return gripBlob.size();
+            "LibraryPackage::Deserialize shipped grip-library.bin", 4, [&](unsigned) {
+                auto loaded = LibraryPackage::Deserialize(shippedBin);
+                if (!loaded || !loaded->library.HasPreset(preset)) throw std::runtime_error("missing shipped grip");
+                return shippedBin.size();
             });
         if (!library) library = CompileLibrary(libraryJson);
 

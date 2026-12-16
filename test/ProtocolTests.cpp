@@ -5541,7 +5541,7 @@ namespace
     TEST(TestLeftHandHelmetPose)
     {
         using namespace Grip;
-        const auto library = nlohmann::json::parse(ProjectText("dist/SFSE/Plugins/SuitProtocol/grip-library.json"));
+        const auto library = nlohmann::json::parse(ProjectText("authoring/grip-library.json"));
         const auto motion = Prepare(library, "constellation-v1", {}, false);
         CHECK(motion);
         for (unsigned i = 0; i < kOutputBones; ++i) CHECK(library.at("output")[i] == Mirror::Joints[i]);
@@ -6977,7 +6977,7 @@ namespace
         CHECK(FingerRollAcquireWeight(61.0, 59.0, 63.0, 0) > FingerRollAcquireWeight(61.0, 59.0, 63.0, 4));
 
         // Verify live grip-library.json EquipFrame carries staggered fingerWeights and exact 1.0 peak contact.
-        const auto libPath = FindProjectRoot() / "dist/SFSE/Plugins/SuitProtocol/grip-library.json";
+        const auto libPath = FindProjectRoot() / "authoring/grip-library.json";
         if (std::filesystem::is_regular_file(libPath)) {
             std::ifstream in(libPath);
             const auto libJson = nlohmann::json::parse(in);
@@ -8081,7 +8081,7 @@ namespace
 
     TEST(TestCompiledGripLibraryBinaryRoundTrip)
     {
-        const auto libraryPath = std::filesystem::path("dist/SFSE/Plugins/SuitProtocol/grip-library.json");
+        const auto libraryPath = FindProjectRoot() / "authoring/grip-library.json";
         std::ifstream in(libraryPath);
         CHECK(in.good());
         const auto json = Grip::Json::parse(in);
@@ -8103,6 +8103,31 @@ namespace
         const auto fromBin = Grip::CompiledLibrary::Deserialize(blob);
         CHECK(fromBin.has_value());
         CHECK(fromBin->HasEquipReference() == fromJson.HasEquipReference());
+
+        // Shipped pre-compiled grip-library.bin must match authoring/grip-library.json byte-for-byte.
+        const auto pkgFromJson = Grip::CompilePackage(json);
+        std::vector<std::uint8_t> expectedPkgBlob;
+        CHECK(pkgFromJson.Serialize(expectedPkgBlob));
+        CHECK(!Grip::LibraryPackage::Deserialize({}).has_value());
+        auto badPkgMagic = expectedPkgBlob;
+        badPkgMagic[0] = 'X';
+        CHECK(!Grip::LibraryPackage::Deserialize(badPkgMagic).has_value());
+
+        const auto shippedPath = FindProjectRoot() / "dist/SFSE/Plugins/SuitProtocol/grip-library.bin";
+        std::ifstream shippedIn(shippedPath, std::ios::binary | std::ios::ate);
+        CHECK(shippedIn.good());
+        const auto shippedSize = shippedIn.tellg();
+        CHECK(shippedSize > 1024);
+        std::vector<std::uint8_t> shippedBytes(static_cast<std::size_t>(shippedSize));
+        shippedIn.seekg(0);
+        CHECK(static_cast<bool>(shippedIn.read(reinterpret_cast<char*>(shippedBytes.data()), shippedSize)));
+        CHECK(shippedBytes == expectedPkgBlob);
+
+        const auto shippedPkg = Grip::LibraryPackage::Deserialize(shippedBytes);
+        CHECK(shippedPkg.has_value());
+        CHECK(shippedPkg->outputNames == pkgFromJson.outputNames);
+        CHECK(shippedPkg->labels == pkgFromJson.labels);
+        CHECK(shippedPkg->matches == pkgFromJson.matches);
 
         for (const std::string& preset : { std::string("constellation-v1"), std::string("h00"), std::string("h05") }) {
             CHECK(fromBin->HasPreset(preset));
