@@ -3,9 +3,11 @@
 
 #include "Profiling/Profile.h"
 #include "Profiling/ProfilerHost.h"
+#include "Util/FrameProfiler.h"
 
 #include <mutex>
 #include <stdexcept>
+#include <type_traits>
 
 namespace SuitProtocol::Profiling::Test
 {
@@ -56,6 +58,23 @@ namespace SuitProtocol::Profiling::Test
         auto task = SP_PROFILE_TASK("Noop.Task", [&]() { return bump(); });
         if (task() != 42 || sideEffects != 2) {
             throw std::runtime_error("SP_PROFILE_TASK did not preserve callable in production build");
+        }
+
+        // FrameProfiler must compile down to trivial empty no-ops in production builds.
+        static_assert(!SuitProtocol::FrameProfiler::kEnabled);
+        static_assert(std::is_empty_v<SuitProtocol::FrameProfiler::Scope>);
+        static_assert(std::is_empty_v<SuitProtocol::FrameProfiler::ZoneDelta>);
+        auto& fp = SuitProtocol::FrameProfiler::Get();
+        fp.BeginFrame();
+        {
+            SuitProtocol::FrameProfiler::Scope scope{ SuitProtocol::PerfZone::ProtocolTick };
+            SuitProtocol::FrameProfiler::ZoneDelta delta{ fp, SuitProtocol::PerfZone::ProxyAttach };
+            if (delta.Milliseconds() != 0.0) {
+                throw std::runtime_error("FrameProfiler::ZoneDelta must be 0.0 in production build");
+            }
+        }
+        if (fp.EndFrame() != 0.0 || fp.Frames() != 0 || fp.SummaryLines().empty()) {
+            throw std::runtime_error("FrameProfiler production stub behaved unexpectedly");
         }
     }
 } // namespace SuitProtocol::Profiling::Test

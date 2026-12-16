@@ -6,6 +6,14 @@
 #include <string>
 #include <vector>
 
+#ifndef SUIT_PROTOCOL_FRAME_PROFILER
+#    if defined(SUIT_PROTOCOL_PROFILING) && SUIT_PROTOCOL_PROFILING
+#        define SUIT_PROTOCOL_FRAME_PROFILER 1
+#    else
+#        define SUIT_PROTOCOL_FRAME_PROFILER 0
+#    endif
+#endif
+
 namespace SuitProtocol
 {
     enum class PerfZone : std::uint8_t
@@ -49,9 +57,11 @@ namespace SuitProtocol
         Count
     };
 
+#if SUIT_PROTOCOL_FRAME_PROFILER
     class FrameProfiler
     {
     public:
+        static constexpr bool kEnabled = true;
         static constexpr double kDefaultSpikeThresholdMs = 4.0;
 
         struct ZoneStats
@@ -138,4 +148,71 @@ namespace SuitProtocol
         std::array<std::uint64_t, kTickBoundsMs.size() + 1> m_tickHistogram{};
         std::array<ZoneStats, static_cast<std::size_t>(PerfZone::Count)> m_zones{};
     };
+#else
+    class FrameProfiler
+    {
+    public:
+        static constexpr bool kEnabled = false;
+        static constexpr double kDefaultSpikeThresholdMs = 4.0;
+
+        struct ZoneStats
+        {
+            std::uint64_t calls{};
+            double totalMs{};
+            double maxMs{};
+        };
+
+        class Scope
+        {
+        public:
+            constexpr explicit Scope(PerfZone) noexcept {}
+            constexpr Scope(FrameProfiler&, PerfZone) noexcept {}
+            ~Scope() = default;
+            Scope(const Scope&) = delete;
+            Scope& operator=(const Scope&) = delete;
+        };
+
+        class ZoneDelta
+        {
+        public:
+            constexpr ZoneDelta(const FrameProfiler&, PerfZone, PerfZone = PerfZone::Count) noexcept {}
+            constexpr double Milliseconds() const noexcept { return 0.0; }
+        };
+
+        static FrameProfiler& Get() noexcept
+        {
+            static FrameProfiler profiler;
+            return profiler;
+        }
+
+        constexpr explicit FrameProfiler(double = kDefaultSpikeThresholdMs) noexcept {}
+
+        constexpr void BeginFrame() noexcept {}
+        constexpr double EndFrame() noexcept { return 0.0; }
+        constexpr void BeginFrameAt(double) noexcept {}
+        constexpr double EndFrameAt(double) noexcept { return 0.0; }
+        constexpr void Record(PerfZone, double) noexcept {}
+        constexpr void Reset() noexcept {}
+
+        constexpr double SpikeThresholdMs() const noexcept { return kDefaultSpikeThresholdMs; }
+        const ZoneStats& Zone(PerfZone) const noexcept
+        {
+            static constexpr ZoneStats kEmpty{};
+            return kEmpty;
+        }
+        constexpr std::uint64_t Frames() const noexcept { return 0; }
+        constexpr std::uint64_t Spikes() const noexcept { return 0; }
+        constexpr double WorstFrameMs() const noexcept { return 0.0; }
+        constexpr double PercentileUpperMs(unsigned) const noexcept { return 0.0; }
+        constexpr void CountHelmetPolicyRead() noexcept {}
+        constexpr void CountFollowerRead() noexcept {}
+        constexpr void CountFollowerEvent() noexcept {}
+
+        std::string FormatLastFrame() const { return {}; }
+        std::vector<std::string> SummaryLines() const
+        {
+            return { "frame profiler disabled in production build (build with --profiling=y)" };
+        }
+    };
+#endif
 }

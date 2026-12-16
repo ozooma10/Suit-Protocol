@@ -1,5 +1,7 @@
 #include "Util/FrameProfiler.h"
 
+#if SUIT_PROTOCOL_FRAME_PROFILER
+
 #include <algorithm>
 #include <format>
 #include <utility>
@@ -111,3 +113,4 @@ namespace SuitProtocol
         return lines;
     }
 }
+#endif

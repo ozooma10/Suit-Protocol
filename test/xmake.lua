@@ -14,6 +14,7 @@ local data = "dist/SFSE/Plugins/SuitProtocol/"
 
 native_test("suit-protocol-test", "ProtocolTests.cpp", "../src/Core/*.cpp",
     "../src/Util/FrameProfiler.cpp", "../src/Util/SceneGraphRead.cpp")
+    add_defines("SUIT_PROTOCOL_FRAME_PROFILER=1")
     add_tests("protocol")
 
 native_test("suit-protocol-menu-test", "FitMenuTests.cpp", "../src/Integration/FitInput.cpp",
@@ -40,6 +41,7 @@ native_test("suit-protocol-profiler-test")
 
 -- Timing gates, kept out of `xmake test` because parallel tests would skew them.
 native_test("suit-protocol-bench", "PerformanceBench.cpp", "../src/Core/*.cpp", "../src/Util/FrameProfiler.cpp")
+    add_defines("SUIT_PROTOCOL_FRAME_PROFILER=1")
 
 -- Offline authoring tool. Requires a local copy of the base game's mesh archives.
 native_test("suit-protocol-hip-survey", "../authoring/HipSurvey.cpp", "../src/Core/HipFits.cpp",

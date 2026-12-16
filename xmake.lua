@@ -36,7 +36,7 @@ target("Suit Protocol")
     add_packages("nlohmann_json")
     add_files("src/**.cpp")
     if not has_config("profiling") then
-        remove_files("src/Profiling/**.cpp")
+        remove_files("src/Profiling/**.cpp", "src/Util/FrameProfiler.cpp")
     end
     add_headerfiles("src/**.h")
     add_includedirs("src")
