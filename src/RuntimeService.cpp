@@ -318,6 +318,7 @@ namespace SuitProtocol
         if (!loading && pausedSeconds > 0.0) {
             m_loadDoor.ShiftClock(pausedSeconds);
             m_airlock.ShiftClock(pausedSeconds);
+            m_weaponHolster.ShiftClock(pausedSeconds);
         }
         const bool pauseSkipped = !loading && !m_needsReconcile && ui.pauseFrozen;
         if (pauseSkipped) {
@@ -379,6 +380,7 @@ namespace SuitProtocol
                 m_place.MarkFaded();
                 m_airlock.Reset();
                 m_loadDoor.Reset();
+                m_weaponHolster.Reset();
                 m_companionStagger.Reset();
             } else {
                 SP_PROFILE_SCOPE("Tick.Environment");
@@ -457,7 +459,8 @@ namespace SuitProtocol
             {
                 FrameProfiler::Scope scope{ PerfZone::AvailabilityCheck };
                 if (loading || status.active || status.pending || status.helmetHoldSceneHandle ||
-                    status.photoModeHeld || status.dialogueHeld || m_protocolDiagnosticsFollowup) {
+                    status.photoModeHeld || status.dialogueHeld || m_weaponHolster.Active() ||
+                    m_protocolDiagnosticsFollowup) {
                     (void)ensureBlocker(false);
                 }
             }
@@ -474,6 +477,33 @@ namespace SuitProtocol
                 m_protocolDiagnosticsFollowup = false;
                 REX::INFO("[ProtocolDump] follow-up after diagnostic menu closed");
                 LogProtocolDiagnostics();
+            }
+
+            if (!loading && m_weaponHolster.Active()) {
+                const auto weaponState = m_runtime->WeaponState();
+                const auto holsterAction = m_weaponHolster.UpdateBeforeProtocol({
+                    .now = nowSeconds,
+                    .weapon = weaponState,
+                    .aiming = m_runtime->IsAiming(),
+                    .blocker = ensureBlocker(false),
+                    .pauseFrozen = ui.pauseFrozen,
+                    .helmetExcluded = m_runtime->HelmetPresentationExcluded(),
+                    .helmetCarriable = m_runtime->EquippedHelmetCarriable(),
+                    .hasHelmet = m_runtime->HasEquippedHelmet(),
+                    .currentSceneBusy = m_runtime->CurrentActorScene() != 0,
+                    .protocol = status
+                });
+                if (holsterAction == WeaponHolsterAction::SubmitToggle) {
+                    const CommandContext holsterContext{ ui, loading, ui.fading, animationAvailable, nowSeconds };
+                    if (!SubmitRequest(m_weaponHolster.PendingRequest(), holsterContext, true)) {
+                        if (m_weaponHolster.OnToggleRejected(weaponState, nowSeconds) == WeaponHolsterAction::DrawWeapon) {
+                            (void)m_runtime->DrawWeapon(true);
+                        }
+                    }
+                    status = m_protocol->GetStatus();
+                } else if (holsterAction == WeaponHolsterAction::DrawWeapon) {
+                    (void)m_runtime->DrawWeapon(true);
+                }
             }
 
             {
@@ -525,6 +555,23 @@ namespace SuitProtocol
                 frame.TickProtocol(blocker);
             }
             status = m_protocol->GetStatus();
+            if (!loading && m_weaponHolster.Active()) {
+                const auto holsterAction = m_weaponHolster.UpdateAfterProtocol({
+                    .now = nowSeconds,
+                    .weapon = m_runtime->WeaponState(),
+                    .aiming = m_runtime->IsAiming(),
+                    .blocker = ensureBlocker(false),
+                    .pauseFrozen = ui.pauseFrozen,
+                    .helmetExcluded = m_runtime->HelmetPresentationExcluded(),
+                    .helmetCarriable = m_runtime->EquippedHelmetCarriable(),
+                    .hasHelmet = m_runtime->HasEquippedHelmet(),
+                    .currentSceneBusy = m_runtime->CurrentActorScene() != 0,
+                    .protocol = status
+                });
+                if (holsterAction == WeaponHolsterAction::DrawWeapon) {
+                    (void)m_runtime->DrawWeapon(true);
+                }
+            }
             {
                 FrameProfiler::Scope scope{ PerfZone::HairMaintenance };
                 if (!status.photoModeHeld) {
@@ -633,6 +680,7 @@ namespace SuitProtocol
         m_frameManualCommand.reset();
         m_airlock.Reset();
         m_loadDoor.Reset();
+        m_weaponHolster.Reset();
         m_doorPause = {};
         m_autoPolicy.Reset();
         m_place.Reset();
@@ -708,17 +756,21 @@ namespace SuitProtocol
         return true;
     }
 
-    void RuntimeService::Handle(const Request& value, const CommandContext&)
+    bool RuntimeService::SubmitRequest(const Request& value, const CommandContext&, bool fromWeaponHolster)
     {
+        if (!fromWeaponHolster && m_weaponHolster.Active() &&
+            m_weaponHolster.CurrentState() != ManualWeaponHolster::State::WaitingForToggle) {
+            m_weaponHolster.Reset();
+        }
         m_runtime->InvalidateEquipmentObservation();
-        if (m_runtime->HelmetPresentationExcluded()) return;
+        if (m_runtime->HelmetPresentationExcluded()) return false;
         if (value.kind == RequestKind::Manual) {
             if (!IsSealed(value.target)) m_runtime->RefreshHelmetPresentation();
             if (!IsSealed(value.target) && !m_runtime->CanHideHelmet()) {
                 REX::INFO("[Command] manual removal requires confirmed safe air (vanillaSealed={} canHide={})",
                     m_runtime->VanillaSealed().has_value(), m_runtime->CanHideHelmet());
                 m_runtime->Notify("EXTERNAL ENVIRONMENT UNSAFE");
-                return;
+                return false;
             }
             if (m_settings.mode == BehaviorMode::Automatic) m_autoPolicy.SetManualOverride(value.target);
         }
@@ -728,6 +780,12 @@ namespace SuitProtocol
             // Companions stay governed by their own dialogue guard even when the player toggles during dialogue.
             m_frameManualCommand->allowInDialogue = false;
         }
+        return true;
+    }
+
+    void RuntimeService::Handle(const Request& value, const CommandContext& context)
+    {
+        (void)SubmitRequest(value, context, false);
     }
 
     void RuntimeService::Handle(EquipmentCommand& value, const CommandContext& context)
@@ -839,22 +897,52 @@ namespace SuitProtocol
                 m_runtime->Notify("EQUIP A HELMET FIRST");
                 break;
             }
-            const auto target = TargetFor(!IsSealed(m_protocol->GetStatus().desired));
+            const auto status = m_protocol->GetStatus();
+            const auto currentDesired = m_weaponHolster.PendingTarget().value_or(status.desired);
+            const auto target = TargetFor(!IsSealed(currentDesired));
             const bool nonCarriable = !m_runtime->EquippedHelmetCarriable();
             const bool allowInDialogue = action == Action::Toggle && m_runtime->InDialogue(context.ui);
-            REX::INFO("[Command] {} -> {}{}{}", action == Action::FavoriteToggle ? "FavoriteToggle" : "ToggleManual",
+            const char* actionName = action == Action::FavoriteToggle ? "FavoriteToggle" : "ToggleManual";
+            if (!nonCarriable) {
+                if (!IsSealed(target) && target != status.stable) {
+                    m_runtime->RefreshHelmetPresentation();
+                    if (!m_runtime->CanHideHelmet()) {
+                        REX::INFO("[Command] manual removal requires confirmed safe air (vanillaSealed={} canHide={})",
+                            m_runtime->VanillaSealed().has_value(), m_runtime->CanHideHelmet());
+                        m_runtime->Notify("EXTERNAL ENVIRONMENT UNSAFE");
+                        break;
+                    }
+                }
+                const bool canHolster = !context.loading && context.animationAvailable &&
+                    !status.active && !status.helmetHoldSceneHandle && !status.pending && !status.redirecting &&
+                    m_runtime->CanHolsterForManualToggle(context.ui, allowInDialogue);
+                bool handled = false;
+                const auto holsterAction = m_weaponHolster.OnManualToggle(target, status.stable, allowInDialogue,
+                    m_runtime->WeaponState(), canHolster, context.nowSeconds, handled);
+                if (holsterAction == WeaponHolsterAction::SheatheWeapon) {
+                    REX::INFO("[Command] {} -> {} (holstering weapon{})",
+                        actionName, EnumName(target, kTargetNames), allowInDialogue ? ", dialogue" : "");
+                    if (!m_runtime->DrawWeapon(false)) m_weaponHolster.Reset();
+                } else if (holsterAction == WeaponHolsterAction::DrawWeapon) {
+                    REX::INFO("[Command] {} cancelled pending holster; drawing weapon", actionName);
+                    (void)m_runtime->DrawWeapon(true);
+                }
+                if (handled) break;
+            }
+            REX::INFO("[Command] {} -> {}{}{}", actionName,
                 EnumName(target, kTargetNames), nonCarriable ? " (instant)" : "",
                 allowInDialogue ? " (dialogue)" : "");
-            Handle(Request{
+            (void)SubmitRequest(Request{
                 .target = target,
                 .kind = RequestKind::Manual,
                 .instant = nonCarriable,
                 .allowInDialogue = allowInDialogue
-            }, context);
+            }, context, false);
             if (nonCarriable && m_frameManualCommand) m_frameManualCommand->instant = false;
             break;
         }
         case Action::HelmetHold:
+            m_weaponHolster.Reset();
             REX::INFO("[Command] ToggleHelmetHold");
             if (!m_protocol->GetStatus().helmetHoldSceneHandle) {
                 if (!m_runtime->HasEquippedHelmet()) {
@@ -1378,6 +1466,7 @@ namespace SuitProtocol
         m_autoPolicy.Reset();
         m_airlock.Reset();
         m_loadDoor.Reset();
+        m_weaponHolster.Reset();
         m_activity.Reset();
         m_place.Set(m_runtime->ReadPlace());
         m_excluded = excluded;
@@ -1398,6 +1487,7 @@ namespace SuitProtocol
         const bool previousExcluded = m_runtime->HelmetPresentationExcluded();
         m_runtime->InvalidateEquipmentObservation();
         if (command.equipped && RE::TESForm::LookupByID<RE::TESObjectWEAP>(command.formID)) {
+            m_weaponHolster.Reset();
             const auto status = m_protocol->GetStatus();
             if (status.active || status.helmetHoldSceneHandle) {
                 REX::INFO("[Runtime] player equipped weapon {:08X}; interrupting helmet presentation", command.formID);

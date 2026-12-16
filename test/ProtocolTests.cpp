@@ -10,6 +10,7 @@
 #include "Core/PollToken.h"
 #include "Core/AirlockCycle.h"
 #include "Core/LoadDoorSeal.h"
+#include "Core/ManualWeaponHolster.h"
 #include "Core/HairGeometryNames.h"
 #include "Core/GeometryFadeState.h"
 #include "Core/BeltTether.h"
@@ -9455,6 +9456,244 @@ namespace
             CHECK(!protocol.GetStatus().photoModeHeld);
             CHECK(runtime.sceneSpeed == 1.0F);
             CHECK(protocol.GetStatus().sceneHandle == handle);
+        }
+    }
+
+    TEST(TestManualWeaponHolsterChoreographyAndEdgeCases)
+    {
+        const auto runEndToEnd = [](TargetState startState, TargetState endState, bool inDialogue) {
+            auto [runtime, protocol] = Rig{ startState };
+            ManualWeaponHolster holster;
+            bool handled = false;
+            const auto first = holster.OnManualToggle(endState, startState, inDialogue,
+                WeaponDrawState::Drawn, true, 10.0, handled);
+            CHECK(handled);
+            CHECK(first == WeaponHolsterAction::SheatheWeapon);
+            CHECK(holster.CurrentState() == ManualWeaponHolster::State::Holstering);
+            CHECK(holster.PendingTarget() == endState);
+
+            // Weapon transitions Drawn -> Sheathing -> Sheathed.
+            WeaponHolsterFrame f{};
+            f.now = 10.1;
+            f.weapon = WeaponDrawState::Sheathing;
+            f.blocker = InterruptReason::WeaponDrawn;
+            f.protocol = protocol.GetStatus();
+            CHECK(holster.UpdateBeforeProtocol(f) == WeaponHolsterAction::None);
+
+            f.now = 10.7;
+            f.weapon = WeaponDrawState::Sheathed;
+            f.blocker = inDialogue ? std::optional{ InterruptReason::Dialogue } : std::nullopt;
+            CHECK(holster.UpdateBeforeProtocol(f) == WeaponHolsterAction::SubmitToggle);
+            CHECK(holster.CurrentState() == ManualWeaponHolster::State::WaitingForToggle);
+
+            const auto req = holster.PendingRequest();
+            CHECK(req.target == endState && req.kind == RequestKind::Manual && !req.instant && req.allowInDialogue == inDialogue);
+            protocol.Submit(req);
+            const Context ctx{
+                .playerStable = !inDialogue,
+                .animationAvailable = true,
+                .dialogue = inDialogue
+            };
+            protocol.Tick(ctx);
+            CHECK(protocol.GetStatus().active.has_value());
+            const auto handle = protocol.GetStatus().sceneHandle;
+
+            f.protocol = protocol.GetStatus();
+            CHECK(holster.UpdateAfterProtocol(f) == WeaponHolsterAction::None);
+
+            // Long 3P animation (5 s) runs cleanly, then scene finishes with 1 frame of OSF currentSceneBusy.
+            f.now = 15.7;
+            f.protocol = protocol.GetStatus();
+            CHECK(holster.UpdateBeforeProtocol(f) == WeaponHolsterAction::None);
+            CHECK(holster.UpdateAfterProtocol(f) == WeaponHolsterAction::None);
+
+            protocol.OnCue(handle, "suitprotocol.transition.commit");
+            protocol.OnSceneEnd(handle, true);
+            CHECK(protocol.GetStatus().stable == endState);
+            CHECK(!protocol.GetStatus().active.has_value());
+
+            f.now = 15.8;
+            f.protocol = protocol.GetStatus();
+            f.currentSceneBusy = true;
+            CHECK(holster.UpdateBeforeProtocol(f) == WeaponHolsterAction::None);
+            CHECK(holster.UpdateAfterProtocol(f) == WeaponHolsterAction::None);
+            CHECK(holster.Active());
+
+            f.now = 15.85;
+            f.currentSceneBusy = false;
+            CHECK(holster.UpdateAfterProtocol(f) == WeaponHolsterAction::DrawWeapon);
+            CHECK(!holster.Active());
+        };
+
+        // 1. Happy paths: Sealed -> Unsealed, Unsealed -> Sealed, normal gameplay & dialogue.
+        runEndToEnd(TargetState::Sealed, TargetState::Unsealed, false);
+        runEndToEnd(TargetState::Unsealed, TargetState::Sealed, false);
+        runEndToEnd(TargetState::Sealed, TargetState::Unsealed, true);
+        runEndToEnd(TargetState::Unsealed, TargetState::Sealed, true);
+
+        // 2. Already sheathed or player-initiated sheathing does NOT hijack or re-draw weapon.
+        for (const auto state : { WeaponDrawState::Sheathed, WeaponDrawState::WantToSheathe, WeaponDrawState::Sheathing }) {
+            ManualWeaponHolster holster;
+            bool handled = true;
+            CHECK(holster.OnManualToggle(TargetState::Unsealed, TargetState::Sealed, false, state, true, 1.0, handled) ==
+                WeaponHolsterAction::None);
+            CHECK(!handled && !holster.Active());
+        }
+
+        // 3. Double-tap during Holstering cancels toggle and re-draws weapon once sheathing completes;
+        //    a third tap during Rearming resumes Holstering cleanly.
+        {
+            ManualWeaponHolster holster;
+            bool handled = false;
+            CHECK(holster.OnManualToggle(TargetState::Unsealed, TargetState::Sealed, false,
+                WeaponDrawState::Drawn, true, 1.0, handled) == WeaponHolsterAction::SheatheWeapon);
+            CHECK(handled);
+
+            // Second tap while Sheathing -> enters Rearming.
+            CHECK(holster.OnManualToggle(TargetState::Sealed, TargetState::Sealed, false,
+                WeaponDrawState::Sheathing, true, 1.2, handled) == WeaponHolsterAction::None);
+            CHECK(handled && holster.CurrentState() == ManualWeaponHolster::State::Rearming);
+
+            // Third tap while still Sheathing -> resumes Holstering without an extra SheatheWeapon call.
+            CHECK(holster.OnManualToggle(TargetState::Unsealed, TargetState::Sealed, false,
+                WeaponDrawState::Sheathing, true, 1.3, handled) == WeaponHolsterAction::None);
+            CHECK(handled && holster.CurrentState() == ManualWeaponHolster::State::Holstering);
+
+            // Fourth tap cancels again -> Rearming -> weapon reaches Sheathed -> DrawWeapon!
+            CHECK(holster.OnManualToggle(TargetState::Sealed, TargetState::Sealed, false,
+                WeaponDrawState::Sheathing, true, 1.4, handled) == WeaponHolsterAction::None);
+            CHECK(holster.CurrentState() == ManualWeaponHolster::State::Rearming);
+
+            WeaponHolsterFrame f{ .now = 1.8, .weapon = WeaponDrawState::Sheathed };
+            CHECK(holster.UpdateBeforeProtocol(f) == WeaponHolsterAction::DrawWeapon);
+            CHECK(!holster.Active());
+        }
+
+        // 4. Mid-animation manual countermand passes straight through to Protocol and still rearms once finished.
+        {
+            auto [runtime, protocol] = Rig{ TargetState::Sealed };
+            runtime.allowRedirect = true;
+            ManualWeaponHolster holster;
+            bool handled = false;
+            CHECK(holster.OnManualToggle(TargetState::Unsealed, TargetState::Sealed, false,
+                WeaponDrawState::Drawn, true, 1.0, handled) == WeaponHolsterAction::SheatheWeapon);
+            WeaponHolsterFrame f{ .now = 1.5, .weapon = WeaponDrawState::Sheathed, .protocol = protocol.GetStatus() };
+            CHECK(holster.UpdateBeforeProtocol(f) == WeaponHolsterAction::SubmitToggle);
+            protocol.Submit(holster.PendingRequest());
+            protocol.Tick(Ctx(1.5));
+            const auto handle = protocol.GetStatus().sceneHandle;
+            f.protocol = protocol.GetStatus();
+            CHECK(holster.UpdateAfterProtocol(f) == WeaponHolsterAction::None);
+
+            // Second tap mid-animation: OnManualToggle lets Protocol handle countermand, keeps WaitingForToggle.
+            CHECK(holster.OnManualToggle(TargetState::Sealed, TargetState::Sealed, false,
+                WeaponDrawState::Sheathed, false, 2.0, handled) == WeaponHolsterAction::None);
+            CHECK(!handled && holster.CurrentState() == ManualWeaponHolster::State::WaitingForToggle);
+            protocol.Submit(Request{ .target = TargetState::Sealed, .kind = RequestKind::Manual });
+            protocol.OnCue(handle, "suitprotocol.transition.commit");
+            protocol.OnSceneEnd(handle, true);
+
+            f.now = 3.0;
+            f.protocol = protocol.GetStatus();
+            CHECK(holster.UpdateAfterProtocol(f) == WeaponHolsterAction::DrawWeapon);
+            CHECK(!holster.Active());
+        }
+
+        // 5. Combat eruption during Holstering or WaitingForToggle gives the player's weapon back.
+        {
+            ManualWeaponHolster holster;
+            bool handled = false;
+            CHECK(holster.OnManualToggle(TargetState::Unsealed, TargetState::Sealed, false,
+                WeaponDrawState::Drawn, true, 1.0, handled) == WeaponHolsterAction::SheatheWeapon);
+            WeaponHolsterFrame f{ .now = 1.2, .weapon = WeaponDrawState::Sheathing, .blocker = InterruptReason::Combat };
+            CHECK(holster.UpdateBeforeProtocol(f) == WeaponHolsterAction::None);
+            CHECK(holster.CurrentState() == ManualWeaponHolster::State::Rearming);
+            f.now = 1.6;
+            f.weapon = WeaponDrawState::Sheathed;
+            CHECK(holster.UpdateBeforeProtocol(f) == WeaponHolsterAction::DrawWeapon);
+            CHECK(!holster.Active());
+        }
+        {
+            ManualWeaponHolster holster;
+            bool handled = false;
+            CHECK(holster.OnManualToggle(TargetState::Unsealed, TargetState::Sealed, false,
+                WeaponDrawState::Drawn, true, 1.0, handled) == WeaponHolsterAction::SheatheWeapon);
+            WeaponHolsterFrame f{ .now = 1.5, .weapon = WeaponDrawState::Sheathed };
+            CHECK(holster.UpdateBeforeProtocol(f) == WeaponHolsterAction::SubmitToggle);
+            f.now = 2.0;
+            f.blocker = InterruptReason::Combat;
+            CHECK(holster.UpdateBeforeProtocol(f) == WeaponHolsterAction::DrawWeapon);
+            CHECK(!holster.Active());
+        }
+
+        // 6. Player manually drawing/aiming mid-holster or mid-toggle aborts cleanly without redundant DrawWeapon.
+        {
+            ManualWeaponHolster holster;
+            bool handled = false;
+            CHECK(holster.OnManualToggle(TargetState::Unsealed, TargetState::Sealed, false,
+                WeaponDrawState::Drawn, true, 1.0, handled) == WeaponHolsterAction::SheatheWeapon);
+            WeaponHolsterFrame f{ .now = 1.1, .weapon = WeaponDrawState::Sheathing, .blocker = InterruptReason::WeaponDrawn };
+            CHECK(holster.UpdateBeforeProtocol(f) == WeaponHolsterAction::None);
+            f.now = 1.3;
+            f.weapon = WeaponDrawState::Drawing;
+            CHECK(holster.UpdateBeforeProtocol(f) == WeaponHolsterAction::None);
+            CHECK(!holster.Active());
+        }
+
+        // 7. Unsafe air rejection after holster immediately re-draws the weapon.
+        {
+            ManualWeaponHolster holster;
+            bool handled = false;
+            CHECK(holster.OnManualToggle(TargetState::Unsealed, TargetState::Sealed, false,
+                WeaponDrawState::Drawn, true, 1.0, handled) == WeaponHolsterAction::SheatheWeapon);
+            WeaponHolsterFrame f{ .now = 1.5, .weapon = WeaponDrawState::Sheathed };
+            CHECK(holster.UpdateBeforeProtocol(f) == WeaponHolsterAction::SubmitToggle);
+            CHECK(holster.OnToggleRejected(WeaponDrawState::Sheathed, 1.5) == WeaponHolsterAction::DrawWeapon);
+            CHECK(!holster.Active());
+        }
+
+        // 8. Hard blockers (Loading/Menu/Furniture/ExternalScene) and unexpected Dialogue abort without drawing;
+        //    Pause/PhotoMode shifts the clock so timeouts never expire while paused.
+        for (const auto reason : { InterruptReason::Loading, InterruptReason::Menu,
+            InterruptReason::Furniture, InterruptReason::ExternalScene, InterruptReason::Dialogue }) {
+            ManualWeaponHolster holster;
+            bool handled = false;
+            CHECK(holster.OnManualToggle(TargetState::Unsealed, TargetState::Sealed, false,
+                WeaponDrawState::Drawn, true, 1.0, handled) == WeaponHolsterAction::SheatheWeapon);
+            WeaponHolsterFrame f{ .now = 1.2, .weapon = WeaponDrawState::Sheathing, .blocker = reason };
+            CHECK(holster.UpdateBeforeProtocol(f) == WeaponHolsterAction::None);
+            CHECK(!holster.Active());
+        }
+        {
+            ManualWeaponHolster holster;
+            bool handled = false;
+            CHECK(holster.OnManualToggle(TargetState::Unsealed, TargetState::Sealed, false,
+                WeaponDrawState::Drawn, true, 1.0, handled) == WeaponHolsterAction::SheatheWeapon);
+            WeaponHolsterFrame f{ .now = 1.1, .weapon = WeaponDrawState::Sheathing, .blocker = InterruptReason::WeaponDrawn };
+            CHECK(holster.UpdateBeforeProtocol(f) == WeaponHolsterAction::None);
+            // Pause for 10 seconds -> ShiftClock keeps holster alive.
+            holster.ShiftClock(10.0);
+            f.now = 11.2;
+            f.pauseFrozen = true;
+            f.blocker = InterruptReason::PhotoMode;
+            CHECK(holster.UpdateBeforeProtocol(f) == WeaponHolsterAction::None);
+            CHECK(holster.CurrentState() == ManualWeaponHolster::State::Holstering);
+            f.pauseFrozen = false;
+            f.blocker = std::nullopt;
+            f.weapon = WeaponDrawState::Sheathed;
+            CHECK(holster.UpdateBeforeProtocol(f) == WeaponHolsterAction::SubmitToggle);
+        }
+
+        // 9. Refused holster (stays Drawn past kStartSheatheTimeoutSeconds) gives up cleanly without touching gun.
+        {
+            ManualWeaponHolster holster;
+            bool handled = false;
+            CHECK(holster.OnManualToggle(TargetState::Unsealed, TargetState::Sealed, false,
+                WeaponDrawState::Drawn, true, 1.0, handled) == WeaponHolsterAction::SheatheWeapon);
+            WeaponHolsterFrame f{ .now = 1.0 + ManualWeaponHolster::kStartSheatheTimeoutSeconds,
+                .weapon = WeaponDrawState::Drawn, .blocker = InterruptReason::WeaponDrawn };
+            CHECK(holster.UpdateBeforeProtocol(f) == WeaponHolsterAction::None);
+            CHECK(!holster.Active());
         }
     }
 }

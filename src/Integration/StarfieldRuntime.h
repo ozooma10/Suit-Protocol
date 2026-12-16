@@ -7,6 +7,7 @@
 #include "Core/HeadlampPolicy.h"
 #include "Core/HelmetAudio.h"
 #include "Core/LiveSettings.h"
+#include "Core/ManualWeaponHolster.h"
 #include "Core/HelmetPolicyCadence.h"
 #include "Core/HelmetProfiles.h"
 #include "Core/HelmetModelFits.h"
@@ -127,6 +128,10 @@ namespace SuitProtocol
         std::optional<InterruptReason> TransitionBlocker(std::int32_t ownSceneHandle);
         std::optional<InterruptReason> TransitionBlocker(std::int32_t ownSceneHandle, const FrameUIState& ui);
         bool InDialogue(const FrameUIState& ui) const;
+        bool CanHolsterForManualToggle(const FrameUIState& ui, bool allowInDialogue);
+        WeaponDrawState WeaponState() const noexcept;
+        bool IsAiming() const noexcept;
+        bool DrawWeapon(bool draw);
         // Swimming and scripted-scene busy signals from the actor's own flag word.
         BusyReason ReadBodyBusy() const;
         ActorPlace ReadPlace(const ActorPlace* previous = nullptr) const;

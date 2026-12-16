@@ -8,6 +8,7 @@
 #include "Core/HelmetStateReport.h"
 #include "Core/LiveSettings.h"
 #include "Core/LoadDoorSeal.h"
+#include "Core/ManualWeaponHolster.h"
 #include "Core/PlayerActivityTracker.h"
 #include "Core/Protocol.h"
 #include "Integration/CompanionSession.h"
@@ -129,6 +130,7 @@ namespace SuitProtocol
         void SuspendWorldCommands();
         static bool AcceptCommand(const Command& command, bool current);
         bool DrainCommands(const FrameUIState& ui, bool loading, bool animationAvailable, std::uint64_t epoch, double nowSeconds);
+        bool SubmitRequest(const Request& value, const CommandContext& context, bool fromWeaponHolster = false);
         void Handle(const Request& value, const CommandContext& context);
         void Handle(EquipmentCommand& value, const CommandContext& context);
         void Handle(FavoriteToggleCommand& value, const CommandContext& context);
@@ -216,6 +218,7 @@ namespace SuitProtocol
         PlayerActivityTracker m_activity;
         AirlockCycle m_airlock;
         LoadDoorSeal m_loadDoor;
+        ManualWeaponHolster m_weaponHolster;
         PlaceTracker m_place;
         bool m_lastPlayerSuitShown{ true };
         bool m_needsReconcile{ true };

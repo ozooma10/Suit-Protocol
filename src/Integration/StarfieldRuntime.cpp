@@ -1646,6 +1646,49 @@ namespace SuitProtocol
         return process && process->high && process->high->dialoguewithPlayer;
     }
 
+    bool StarfieldRuntime::CanHolsterForManualToggle(const FrameUIState& ui, bool allowInDialogue)
+    {
+        if (ui.loading || ui.fading || ui.blockingMenu || ui.pauseFrozen) return false;
+        auto* actor = GetActor();
+        if (!actor || !ResolveActorRoot() || actor->IsDead() || actor->combatController) return false;
+        auto* process = actor->currentProcess;
+        if (!process || !process->high || !process->middleHigh) return false;
+        if (process->middleHigh->currentFurniture || process->middleHigh->occupiedFurniture) {
+            if (!m_actor || Sleeping(actor)) return false;
+        }
+        if (CurrentActorScene() != 0) return false;
+        if (!allowInDialogue && (ui.dialogueOpen || process->high->dialoguewithPlayer)) return false;
+        return true;
+    }
+
+    WeaponDrawState StarfieldRuntime::WeaponState() const noexcept
+    {
+        const auto* actor = GetActor();
+        if (!actor) return WeaponDrawState::Sheathed;
+        const auto bits = static_cast<std::uint8_t>(actor->actorState2 & 7U);
+        return bits <= static_cast<std::uint8_t>(WeaponDrawState::Sheathing)
+            ? static_cast<WeaponDrawState>(bits)
+            : WeaponDrawState::Drawn;
+    }
+
+    bool StarfieldRuntime::IsAiming() const noexcept
+    {
+        const auto* actor = GetActor();
+        const auto* process = actor ? actor->currentProcess : nullptr;
+        return process && process->middleHigh && process->middleHigh->aimingTarget;
+    }
+
+    bool StarfieldRuntime::DrawWeapon(bool draw)
+    {
+        if (EngineMutationBlocked()) return false;
+        auto* actor = GetActor();
+        if (!actor || actor->IsDead()) return false;
+        actor->DrawWeaponMagicHands(draw);
+        REX::INFO("[Weapon {:08X}] {} weapon (state={})",
+            ActorFormID(), draw ? "drawing" : "holstering", static_cast<unsigned>(actor->actorState2 & 7U));
+        return true;
+    }
+
     BusyReason StarfieldRuntime::ReadBodyBusy() const
     {
         const auto* actor = GetActor();
