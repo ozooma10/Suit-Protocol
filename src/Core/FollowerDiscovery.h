@@ -18,65 +18,6 @@ namespace SuitProtocol
     // An empty collection confirms dismissal. A missing snapshot permits bounded recovery.
     using FollowerSnapshot = std::optional<FollowerMembers>;
 
-    // The VM may restore an older listener from a save or deliver a previous
-    // setup call late. Only the current generation can acknowledge or notify.
-    class FollowerWatch
-    {
-    public:
-        FollowerWatch() = default;
-        explicit FollowerWatch(std::int32_t previous) : m_setup(previous) {}
-        std::optional<std::int32_t> Begin(double now)
-        {
-            if (m_ready) return {};
-            const auto token = m_setup.Poll(now, 5.0, 5.0);
-            if (token) m_token = *token;
-            return token;
-        }
-        bool Acknowledge(std::int32_t token, std::vector<std::uint32_t> actors, double now)
-        {
-            if (!m_setup.Accept(token, now)) return false;
-            m_ready = true;
-            m_watchedActors = std::move(actors);
-            return true;
-        }
-        bool AcceptEvent(std::int32_t token, std::vector<std::uint32_t> actors)
-        {
-            if (!m_ready || token != m_token) return false;
-            m_watchedActors = std::move(actors);
-            return true;
-        }
-        // The alias may have changed before the VM registered its event, or
-        // a membership event may have been lost. Subscribe again if a current
-        // member is missing from the listener.
-        bool RepairActors(const FollowerMembers& actors, double now)
-        {
-            if (!m_ready || now < m_nextRepair || std::ranges::all_of(actors, [&](const auto& member) {
-                return std::ranges::contains(m_watchedActors, member.first);
-            })) return false;
-            Reset();
-            m_nextRepair = now + 2.0;
-            return true;
-        }
-        // An acknowledged listener delivers changes immediately. The recovery
-        // snapshot also covers missed notifications before roster freshness
-        // expires at three seconds.
-        double ReadInterval() const { return m_ready ? 2.0 : 0.25; }
-        void Reset()
-        {
-            m_setup.Reset();
-            m_token = 0;
-            m_ready = false;
-            m_watchedActors.clear();
-            m_nextRepair = 0.0;
-        }
-    private:
-        PollToken m_setup;
-        std::int32_t m_token{};
-        std::vector<std::uint32_t> m_watchedActors;
-        double m_nextRepair{};
-        bool m_ready{};
-    };
-
     // Each enrolled actor gets its own grace period after travel or a stale query.
     class FollowerRecovery
     {

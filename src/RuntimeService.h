@@ -89,10 +89,6 @@ namespace SuitProtocol
         void QueueCompanion(CompanionAction action, std::uint32_t actor, bool sealed = true);
         void QueueFollowerReport(std::int32_t token, FollowerSnapshot members)
         { Enqueue(FollowerReport{ token, std::move(members) }); }
-        bool IsFollowerWatchCurrent(std::int32_t token) const
-        { return token == m_followerWatchToken.load(std::memory_order_acquire); }
-        void QueueFollowerWatch(std::int32_t token, bool ready, std::vector<std::uint32_t> actors)
-        { if (token > 0 && IsFollowerWatchCurrent(token)) Enqueue(FollowerWatchReport{ token, ready, std::move(actors) }); }
         // Last published state for the player or a handled follower. Safe from any thread.
         HelmetStateReport HelmetState(std::uint32_t actorID) const;
 
@@ -107,11 +103,10 @@ namespace SuitProtocol
         struct FavoriteToggleCommand { std::uint32_t formID; };
         struct CompanionCommand { CompanionAction action; std::uint32_t actorID; bool sealed; };
         struct FollowerReport { std::int32_t token; FollowerSnapshot members; };
-        struct FollowerWatchReport { std::int32_t token; bool ready; std::vector<std::uint32_t> actors; };
         struct ActivationCommand { std::uint32_t formID; };
         struct ReconcileCommand { ReconcileOrigin origin; };
         using Command = std::variant<Request, ApplySettingsCommand, EquipmentCommand, ActivationCommand,
-            ReconcileCommand, CompanionCommand, FollowerReport, FollowerWatchReport, Action, FavoriteToggleCommand>;
+            ReconcileCommand, CompanionCommand, FollowerReport, Action, FavoriteToggleCommand>;
         struct CommandEnvelope
         {
             Command command;
@@ -136,7 +131,6 @@ namespace SuitProtocol
         void Handle(FavoriteToggleCommand& value, const CommandContext& context);
         void Handle(CompanionCommand& value, const CommandContext& context);
         void Handle(FollowerReport& value, const CommandContext& context);
-        void Handle(FollowerWatchReport& value, const CommandContext& context);
         void Handle(ActivationCommand& value, const CommandContext& context);
         void Handle(ApplySettingsCommand& value, const CommandContext& context);
         void Handle(ReconcileCommand& value, const CommandContext& context);
@@ -150,7 +144,6 @@ namespace SuitProtocol
         void BindCompanion(std::uint32_t actor, bool automatic = false);
         void MigrateLegacyCompanions();
         void PollFollower(double nowSeconds);
-        void ResetFollowerWatch();
         void ObserveFollowers(FollowerSnapshot members, double now);
         void RefreshFollowingActors(double now);
         void RefreshEquipmentActors();
@@ -206,8 +199,6 @@ namespace SuitProtocol
         std::set<std::uint32_t> m_followingActors;
         std::set<std::uint32_t> m_suppressedCompanions;
         FollowerDiscovery m_followers;
-        FollowerWatch m_followerWatch;
-        std::atomic<std::int32_t> m_followerWatchToken{};
         bool m_nativeFollowers{};
         double m_nextNativeFollowerAt{};
         CompanionStagger m_companionStagger;

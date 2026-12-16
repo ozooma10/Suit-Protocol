@@ -28,7 +28,5 @@ bool Function DebugRequestCompanionState(int aiActorFormID, bool abSealed) Globa
 Function DebugReleaseCompanion(int aiActorFormID) Global Native
 Function DebugDumpCompanion() Global Native
 
-; Internal follower roster callbacks.
+; Internal follower roster callback.
 Function ReportFollowers(int aiToken, bool abAvailable, int[] aiFollowing, int[] aiWaiting) Global Native
-bool Function IsFollowerWatchCurrent(int aiToken) Global Native
-Function ReportFollowerWatch(int aiToken, bool abReady, int[] aiWatchedActors) Global Native

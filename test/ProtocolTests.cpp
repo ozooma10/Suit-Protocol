@@ -2967,39 +2967,6 @@ namespace
         CHECK(!followers.Members(5.0));
     }
 
-    TEST(TestFollowerEventRegistrationTracksLoadsSelectionAndRecovery)
-    {
-        FollowerWatch watch{ 0x7FFFFFFE };
-        const auto first = watch.Begin(0.0);
-        CHECK(first && *first == 0x7FFFFFFF);
-        CHECK(!watch.AcceptEvent(*first, { 0x5986 }));
-        CHECK(watch.ReadInterval() == 0.25 && !watch.Begin(4.0));
-        const auto retry = watch.Begin(5.0);
-        CHECK(retry && *retry == 1); // Always a positive Papyrus int.
-        CHECK(!watch.Acknowledge(*first, { 0x5986 }, 5.1));
-        CHECK(watch.Acknowledge(*retry, { 0x5986 }, 5.1));
-        CHECK(!watch.Begin(50.0) && watch.ReadInterval() == 2.0);
-        CHECK(!watch.AcceptEvent(*first, { 0x59A9 }));
-        CHECK(watch.AcceptEvent(*retry, { 0x59A9 }));
-        CHECK(!watch.RepairActors({ { 0x59A9, FollowerState::Following } }, 50.0)); // Correct event binding.
-
-        const FollowerMembers party{ { 0x5986, FollowerState::Following }, { 0x59A9, FollowerState::Waiting } };
-        CHECK(watch.RepairActors(party, 50.1)); // The second member was already subscribed.
-        CHECK(!watch.AcceptEvent(*retry, { 0x59A9 }));
-        const auto repaired = watch.Begin(50.1);
-        CHECK(repaired && *repaired != *retry && watch.Acknowledge(*repaired, {}, 50.2));
-        CHECK(!watch.RepairActors({ { 0x5986, FollowerState::Following } }, 50.3)); // VM alias still catching up.
-        CHECK(watch.RepairActors({ { 0x5986, FollowerState::Following } }, 52.2));
-        const auto loading = watch.Begin(52.2);
-        CHECK(loading);
-        watch.Reset();
-        CHECK(!watch.Acknowledge(*loading, { 0x5986 }, 52.3));
-        const auto loaded = watch.Begin(52.3);
-        CHECK(loaded && *loaded != *loading);
-        CHECK(watch.Acknowledge(*loaded, { 0x59A9, 0x5986 }, 52.4));
-        CHECK(!watch.RepairActors(party, 52.5));
-    }
-
     TEST(TestFollowerSourceChangeRetiresDelayedRepliesAndImmediatelyResumesPolling)
     {
         FollowerDiscovery followers;

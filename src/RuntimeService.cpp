@@ -76,9 +76,7 @@ namespace SuitProtocol
         };
     }
 
-    RuntimeService::RuntimeService() :
-        m_followerWatch(static_cast<std::int32_t>(std::chrono::steady_clock::now().time_since_epoch().count() & 0x7FFFFFFF))
-    {}
+    RuntimeService::RuntimeService() = default;
 
     RuntimeService& RuntimeService::Get()
     {
@@ -111,7 +109,6 @@ namespace SuitProtocol
             SP_PROFILE_HOST_WORLD_RESET("engine-world-reset");
             ApparelVisibilityHook::ClearAllOverrides();
             auto& self = *static_cast<RuntimeService*>(context);
-            self.m_followerWatchToken.store(0, std::memory_order_release);
             self.m_commandEpoch.fetch_add(1, std::memory_order_acq_rel);
             self.m_worldResetPending.store(true, std::memory_order_release);
             self.PublishFavoriteHelmetState(false);
@@ -671,7 +668,7 @@ namespace SuitProtocol
         ReleaseRetiredWorldRefsLocked(false);
         StarfieldRuntime::CleanupDetachedVisuals(m_detachedCompanionVisuals, retiredWorld);
         m_followers.Reset();
-        ResetFollowerWatch();
+        m_nextNativeFollowerAt = 0.0;
         {
             std::scoped_lock lock{ m_helmetStateLock };
             m_helmetStates.clear();
@@ -800,20 +797,6 @@ namespace SuitProtocol
         HandleCompanion(value);
     }
 
-    void RuntimeService::Handle(FollowerWatchReport& value, const CommandContext& context)
-    {
-        if (!IsFollowerWatchCurrent(value.token) || !m_settings.companionEnabled) return;
-        if (value.ready) {
-            if (!m_followerWatch.Acknowledge(value.token, std::move(value.actors), context.nowSeconds)) return;
-            REX::DEBUG("[Follower] event subscriptions ready");
-        } else {
-            if (!m_followerWatch.AcceptEvent(value.token, std::move(value.actors))) return;
-            FrameProfiler::Get().CountFollowerEvent();
-        }
-        m_nextNativeFollowerAt = 0.0;
-        if (!m_nativeFollowers) m_followers.RestartPolling();
-    }
-
     void RuntimeService::Handle(FollowerReport& value, const CommandContext& context)
     {
         if (m_nativeFollowers) return;
@@ -835,10 +818,9 @@ namespace SuitProtocol
         }
         if (value.settings.companionEnabled != m_settings.companionEnabled) {
             m_followers.Reset();
-            ResetFollowerWatch();
+            m_nextNativeFollowerAt = 0.0;
             m_followingActors.clear();
             RefreshEquipmentActors();
-            if (!value.settings.companionEnabled) FollowerRoster::Subscribe(0);
         }
         m_settings = value.settings;
         m_runtime->ApplySettings(value.settings);
@@ -854,7 +836,7 @@ namespace SuitProtocol
 
     void RuntimeService::Handle(ReconcileCommand& value, const CommandContext& context)
     {
-        if (value.origin == ReconcileOrigin::Load) ResetFollowerWatch();
+        if (value.origin == ReconcileOrigin::Load) m_nextNativeFollowerAt = 0.0;
         if (context.loading) m_needsReconcile = true;
         else ExecuteReconciliation(value.origin);
     }
@@ -1230,22 +1212,9 @@ namespace SuitProtocol
         }
     }
 
-    void RuntimeService::ResetFollowerWatch()
-    {
-        m_followerWatchToken.store(0, std::memory_order_release);
-        m_followerWatch.Reset();
-        m_nextNativeFollowerAt = 0.0;
-    }
-
     void RuntimeService::PollFollower(double nowSeconds)
     {
-        if (const auto token = m_followerWatch.Begin(nowSeconds)) {
-            m_followerWatchToken.store(*token, std::memory_order_release);
-            if (!FollowerRoster::Subscribe(*token)) {
-                static bool warned{};
-                if (!std::exchange(warned, true)) REX::WARN("[Follower] event listener unavailable; using roster polling");
-            }
-        }
+        constexpr double kNativeFollowerPollSeconds = 0.5;
         if (nowSeconds >= m_nextNativeFollowerAt) {
             SP_PROFILE_SCOPE("Companion.FollowerRead");
             FrameProfiler::Scope scope{ PerfZone::FollowerRead };
@@ -1253,7 +1222,7 @@ namespace SuitProtocol
             FollowerMembers confirmed;
             auto native = FollowerRoster::Read(confirmed);
             m_followers.ObservePartial(std::move(confirmed), nowSeconds);
-            m_nextNativeFollowerAt = nowSeconds + (!native ? 0.25 : m_followerWatch.ReadInterval());
+            m_nextNativeFollowerAt = nowSeconds + kNativeFollowerPollSeconds;
             if (native.has_value() != m_nativeFollowers) {
                 m_followers.RestartPolling();
                 REX::DEBUG("[Follower] roster source -> {}", native ? "native" : "Papyrus");
@@ -1296,8 +1265,6 @@ namespace SuitProtocol
         const auto* current = m_followers.Members(now);
         const auto& confirmed = m_followers.Confirmed(now);
         if (!current && confirmed.empty()) return;
-        if (m_followerWatch.RepairActors(current ? *current : confirmed, now))
-            m_followerWatchToken.store(0, std::memory_order_release);
         auto following = current ? std::set<std::uint32_t>{} : m_followingActors;
         if (current) for (const auto& [id, state] : *current)
             if (state == FollowerState::Following) following.insert(id);
