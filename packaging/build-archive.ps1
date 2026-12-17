@@ -76,6 +76,7 @@ try {
     if ($IncludePdb) { Add-ToStage ([IO.Path]::ChangeExtension($dll, 'pdb')) 'SFSE\Plugins\Suit Protocol.pdb' }
     foreach ($file in $distFiles) { Add-ToStage (Join-Path $dist $file) $file }
     Add-ToStage "$repo\README.md" 'SFSE\Plugins\SuitProtocol\README.md'
+    Add-ToStage "$repo\CHANGELOG.md" 'SFSE\Plugins\SuitProtocol\CHANGELOG.md'
     Add-ToStage "$repo\LICENSE" 'SFSE\Plugins\SuitProtocol\LICENSE'
 
     $scripts = Join-Path $dist 'Scripts\Source'

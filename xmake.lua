@@ -1,7 +1,7 @@
 includes("lib/commonlibsf")
 
 set_project("Suit Protocol")
-set_version("1.3.1")
+set_version("1.3.2")
 set_license("GPL-3.0-or-later")
 set_languages("c++23")
 set_warnings("allextra")
