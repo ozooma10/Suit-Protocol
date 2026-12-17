@@ -64,7 +64,7 @@ Push-Location $repo
 try {
     # Release options stay out of the development configuration in .xmake.
     $env:XMAKE_CONFIGDIR = Join-Path $repo 'build\release'
-    xmake f -y -m releasedbg -o build/release --dev_telemetry=n --profiling=n
+    xmake f -y -m releasedbg -o build/release --dev_telemetry=n --profiling=n --hotpatch=n
     xmake build -y 'Suit Protocol'
     xmake test -y
 

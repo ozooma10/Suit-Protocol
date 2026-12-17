@@ -10,6 +10,25 @@ add_rules("mode.debug", "mode.releasedbg")
 add_rules("plugin.vsxmake.autoupdate")
 add_requires("nlohmann_json 3.11.3")
 
+if os.isfile("../OSF HotPatch/xmake/hotpatch.lua") then
+    includes("../OSF HotPatch/xmake/hotpatch.lua")
+else
+    option("hotpatch")
+        set_default(false)
+        set_showmenu(true)
+        set_description("Enable dev-only /FUNCTIONPADMIN:16 hot-patchable prologue padding (never ship)")
+    option_end()
+    rule("osf.hotpatch")
+        on_config(function (target)
+            if has_config("hotpatch") then
+                target:set("values", "osf.hotpatch", true)
+                target:add("defines", "OSF_HOTPATCH=1")
+                target:add("shflags", "/FUNCTIONPADMIN:16", "/OPT:NOREF", "/OPT:NOICF", "/DEBUG:FULL", "/INCREMENTAL:NO", { force = true })
+            end
+        end)
+    rule_end()
+end
+
 option("dev_telemetry")
     set_default(false)
     set_description("F10/F11 pose and helmet mesh CSV capture (opt-in, development only; never ship)")
@@ -28,6 +47,7 @@ target("Suit Protocol")
         author = "skunko",
         description = "Transactional animated helmet presentation for Starfield"
     })
+    add_rules("osf.hotpatch")
     -- Building never touches the live mod; suit-protocol-deploy does.
     set_values("commonlib.plugin.install", false)
 
