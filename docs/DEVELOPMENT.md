@@ -25,6 +25,10 @@ commands for it.
 OSF Animation plays the scenes and owns the helmet in the hand. Suit Protocol owns the helmet on the hip.
 Scene cues tell it when to swap them. See [authoring](../authoring/README.md#scene-cues).
 
+At `kPostDataLoad`, Suit Protocol checks the Animation version and registers for per-save persistence.
+Animation publishes its frame service during its own `kPostDataLoad` callback. Suit Protocol waits for
+`kPostPostDataLoad` to request that service, so either plugin can load first.
+
 ### Threads
 
 Touch the engine only from `RuntimeService::Tick`, which runs in OSF Animation's frame callback. From

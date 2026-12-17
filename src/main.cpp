@@ -8,6 +8,8 @@
 #include "Integration/OSFSceneAPI.h"
 #include "Integration/OSFSettings_Diagnostics.h"
 #include "Integration/PoseTelemetry.h"
+#include "Integration/PresentationPersistence.h"
+#include "Integration/RuntimeStartup.h"
 #include "Papyrus.h"
 #include "Profiling/Profile.h"
 #include "Profiling/ProfilerHost.h"
@@ -36,31 +38,22 @@ namespace
         }
     }
 
-    void OnMessage(SFSE::MessagingInterface::Message* message)
+    bool PrepareRuntime()
     {
-        if (!message) return;
-        if (message->type == SFSE::MessagingInterface::kPostLoad) {
-            SuitProtocol::API::InstallSettings();
-            return;
-        }
-        if (message->type == SFSE::MessagingInterface::kPostPostDataLoad) {
-            if constexpr (SuitProtocol::Build::kDevTelemetry) {
-                (void)SuitProtocol::Telemetry::PoseTelemetry::Get().InstallInputHook();
-            }
-            return;
-        }
-        if (message->type != SFSE::MessagingInterface::kPostDataLoad) return;
         SP_PROFILE_SCOPE("Boot.PostDataLoad");
 
         const auto minimumOSF = OSF::API::ReportMinimumVersion("Suit Protocol", 2, 1, 0);
         if (minimumOSF == OSF::API::MinimumVersionResult::kUpgradeRequired) {
             REX::ERROR("[Boot] installed OSF Animation is older than required 2.1.0");
             ReportAnimationIssue("OSF Animation is too old");
-            return;
+            return false;
         } else if (minimumOSF == OSF::API::MinimumVersionResult::kUnavailable) {
             REX::ERROR("[Boot] OSF Animation 2.1.0 is required; runtime cannot start without its frame service");
             ReportAnimationIssue("OSF Animation is not installed");
-            return;
+            return false;
+        } else if (minimumOSF != OSF::API::MinimumVersionResult::kSupported) {
+            REX::ERROR("[Boot] could not verify OSF Animation version");
+            return false;
         }
         SP_PROFILE_CALL("Boot.GripInstall", SuitProtocol::Grip::Install());
         if constexpr (SuitProtocol::Build::kDevTelemetry) {
@@ -68,17 +61,45 @@ namespace
         }
         if (!SP_PROFILE_CALL("Boot.ApparelVisibilityHook", SuitProtocol::ApparelVisibilityHook::Install())) {
             REX::ERROR("[Boot] apparel visibility hook failed to install; helmets keep vanilla presentation");
-            return;
+            return false;
+        }
+        // Animation initializes persistence at plugin load, independently of the frame service.
+        if (!SuitProtocol::PresentationPersistence::Register()) {
+            REX::WARN("[Boot] OSF per-save persistence unavailable; manual helmet position and legacy AV migration disabled");
+        }
+        return true;
+    }
+
+    void StartRuntime()
+    {
+        SP_PROFILE_SCOPE("Boot.PostPostDataLoad");
+        if constexpr (SuitProtocol::Build::kDevTelemetry) {
+            (void)SuitProtocol::Telemetry::PoseTelemetry::Get().InstallInputHook();
         }
         if (!SP_PROFILE_CALL("Boot.RuntimeInit", SuitProtocol::RuntimeService::Get().Initialize())) {
             REX::ERROR("[Boot] Suit Protocol runtime failed to initialize");
-        } else {
-            if (runtime116244) {
-                SuitProtocol::RegisterHelmetFitMenu();
-                SuitProtocol::Papyrus::InstallHelmetConditionHook();
-            }
-            SP_PROFILE_CALL("Boot.FavoriteHelmetHook", SuitProtocol::FavoriteHelmetHook::Install());
+            return;
         }
+        if (runtime116244) {
+            SuitProtocol::RegisterHelmetFitMenu();
+            SuitProtocol::Papyrus::InstallHelmetConditionHook();
+        }
+        SP_PROFILE_CALL("Boot.FavoriteHelmetHook", SuitProtocol::FavoriteHelmetHook::Install());
+    }
+
+    void OnMessage(SFSE::MessagingInterface::Message* message) noexcept try
+    {
+        if (!message) return;
+        if (message->type == SFSE::MessagingInterface::kPostLoad) {
+            SuitProtocol::API::InstallSettings();
+            return;
+        }
+        static SuitProtocol::RuntimeStartup<SFSE::MessagingInterface> startup;
+        startup.OnMessage(message->type, PrepareRuntime, StartRuntime);
+    } catch (const std::exception& e) {
+        REX::ERROR("[Boot] startup failed: {}", e.what());
+    } catch (...) {
+        REX::ERROR("[Boot] startup failed");
     }
 }
 

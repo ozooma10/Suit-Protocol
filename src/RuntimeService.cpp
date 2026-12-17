@@ -96,12 +96,12 @@ namespace SuitProtocol
             return false;
         };
         const auto* tasks = SFSE::GetTaskInterface();
-        const auto* engine = OSF::API::RequestEngineAPI();
-        if (!tasks || tasks->Version() < SFSE::TaskInterface::kVersion || !engine) {
-            return fail("SFSE tasks and OSF Animation Engine Services API are required");
+        if (!tasks || tasks->Version() < SFSE::TaskInterface::kVersion) {
+            return fail("SFSE task interface unavailable or outdated");
         }
-        if (!PresentationPersistence::Register()) {
-            REX::WARN("[Runtime] OSF per-save persistence unavailable; manual helmet position and legacy AV migration disabled");
+        const auto* engine = OSF::API::RequestEngineAPI();
+        if (!engine || !engine->Post || !engine->Subscribe) {
+            return fail("OSF Animation Engine Services API unavailable or incompatible at kPostPostDataLoad");
         }
         m_engineEventToken = engine->Subscribe([](OSF::API::EngineEvent event, void* context) {
             if (event != OSF::API::EngineEvent::WorldReset) return;

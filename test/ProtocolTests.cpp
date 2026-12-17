@@ -37,6 +37,7 @@
 #include "Core/HelmetStateReport.h"
 #include "Core/PresentationState.h"
 #include "Integration/ManualHelmetRecord.h"
+#include "Integration/RuntimeStartup.h"
 #include "Core/FollowerDiscovery.h"
 #include "Core/CompanionStagger.h"
 #include "Core/PacingPolicy.h"
@@ -518,6 +519,53 @@ namespace
         CHECK(handle != 0);
         protocol.OnCue(handle, "suitprotocol.transition.commit");
         protocol.OnSceneEnd(handle, true);
+    }
+
+    struct StartupMessages
+    {
+        enum : std::uint32_t { kPostLoad, kPostPostLoad, kPostDataLoad, kPostPostDataLoad };
+    };
+
+    TEST(RuntimeWaitsForAnimationInEitherListenerOrder)
+    {
+        for (bool animationFirst : { false, true }) {
+            CaseContext context{ animationFirst ? "Animation first" : "Suit Protocol first" };
+            RuntimeStartup<StartupMessages> startup;
+            int preparations{}, starts{};
+            bool engineReady{};
+            const auto prepare = [&] { ++preparations; return true; };
+            const auto start = [&] {
+                CHECK(engineReady);
+                ++starts;
+            };
+
+            startup.OnMessage(StartupMessages::kPostPostLoad, prepare, start);
+            CHECK(preparations == 0 && starts == 0);
+            // Animation publishes its API during its own kPostDataLoad callback.
+            if (animationFirst) engineReady = true;
+            startup.OnMessage(StartupMessages::kPostDataLoad, prepare, start);
+            if (!animationFirst) engineReady = true;
+            CHECK(preparations == 1 && starts == 0);
+            startup.OnMessage(StartupMessages::kPostPostDataLoad, prepare, start);
+            CHECK(starts == 1);
+
+            startup.OnMessage(StartupMessages::kPostDataLoad, prepare, start);
+            startup.OnMessage(StartupMessages::kPostPostDataLoad, prepare, start);
+            CHECK(preparations == 1 && starts == 1);
+        }
+    }
+
+    TEST(RuntimeStaysDisabledWithoutSuccessfulPreparation)
+    {
+        RuntimeStartup<StartupMessages> startup;
+        int starts{};
+        const auto prepare = [] { return false; };
+        const auto start = [&] { ++starts; };
+        startup.OnMessage(StartupMessages::kPostPostDataLoad, prepare, start);
+        CHECK(starts == 0);
+        startup.OnMessage(StartupMessages::kPostDataLoad, prepare, start);
+        startup.OnMessage(StartupMessages::kPostPostDataLoad, prepare, start);
+        CHECK(starts == 0);
     }
 
     TEST(PartialNativeRosterSurvivesDelayedOrMissingPapyrus)
