@@ -3871,16 +3871,45 @@ namespace
     TEST(TestAutoPolicyAreaArrivalSnapsOnlyInVacuum)
     {
         AutoPolicy policy;
-        // Arriving via load/fade/cell transition into vacuum snaps sealed immediately, even while busy/fading.
-        CHECK(policy.Update({ .now = 1.0, .breathable = false, .busy = true, .areaChanged = true,
+        // Arriving behind a load or fade into vacuum snaps sealed immediately, even while busy/fading.
+        CHECK(policy.Update({ .now = 1.0, .breathable = false, .busy = true, .areaChanged = true, .behindFade = true,
             .current = TargetState::Unsealed }) == AutoAction::SnapSeal);
+        CHECK(policy.Update({ .now = 1.5, .breathable = false, .areaChanged = true, .behindFade = true,
+            .current = TargetState::Unsealed, .animating = true }) == AutoAction::SnapSeal);
         // Already sealed on vacuum arrival does nothing.
-        CHECK(policy.Update({ .now = 2.0, .breathable = false, .busy = true, .areaChanged = true,
+        CHECK(policy.Update({ .now = 2.0, .breathable = false, .busy = true, .areaChanged = true, .behindFade = true,
             .current = TargetState::Sealed }) == AutoAction::None);
         // Arriving via load/fade into breathable air keeps helmet on and animates off after settle.
-        CHECK(policy.Update({ .now = 3.0, .breathable = true, .areaChanged = true,
+        CHECK(policy.Update({ .now = 3.0, .breathable = true, .areaChanged = true, .behindFade = true,
             .current = TargetState::Sealed }) == AutoAction::None);
         CHECK(policy.Update({ .now = 3.6, .breathable = true, .current = TargetState::Sealed }) == AutoAction::AnimateUnseal);
+    }
+
+    TEST(TestAutoPolicySeamlessCrossingIntoVacuumNeverSnaps)
+    {
+        // Bareheaded through an open door: the helmet goes on with its animation after the settle.
+        AutoPolicy policy;
+        CHECK(policy.Update({ .now = 1.0, .breathable = false, .areaChanged = true,
+            .current = TargetState::Unsealed }) == AutoAction::None);
+        CHECK(policy.Update({ .now = 1.15, .breathable = false, .current = TargetState::Unsealed }) == AutoAction::AnimateSeal);
+
+        // A seal that is still playing at the doorway plays on.
+        CHECK(policy.Update({ .now = 10.0, .breathable = false, .areaChanged = true,
+            .current = TargetState::Unsealed, .animating = true }) == AutoAction::None);
+        CHECK(policy.Update({ .now = 11.0, .breathable = false,
+            .current = TargetState::Unsealed, .animating = true }) == AutoAction::None);
+
+        // A busy actor still gets the helmet after the unsafe-air timeout.
+        CHECK(policy.Update({ .now = 20.0, .breathable = false, .busy = true, .areaChanged = true,
+            .current = TargetState::Unsealed }) == AutoAction::None);
+        CHECK(policy.Update({ .now = 25.0, .breathable = false, .busy = true,
+            .current = TargetState::Unsealed }) == AutoAction::SnapSeal);
+
+        // Without a carriable helmet or OSF Animation there is nothing to play.
+        CHECK(policy.Update({ .now = 30.0, .breathable = false, .areaChanged = true, .carriable = false,
+            .current = TargetState::Unsealed }) == AutoAction::SnapSeal);
+        CHECK(policy.Update({ .now = 40.0, .breathable = false, .areaChanged = true, .animationAvailable = false,
+            .current = TargetState::Unsealed }) == AutoAction::SnapSeal);
     }
 
     TEST(TestManualModeRetainsIndoorStateAndSealsInExposure)
@@ -4155,16 +4184,29 @@ namespace
         // Fading before an exterior cell change makes it an area change.
         tracker.Observe(extB, true);
         step = tracker.Observe(extA, false);
-        CHECK(step.cellChanged && step.areaChanged);
+        CHECK(step.cellChanged && step.areaChanged && step.behindFade);
         tracker.Commit(step.place);
 
         // Entering an interior cell is an area change unless reconciling.
         step = tracker.Observe(interior, false, true);
-        CHECK(step.cellChanged && !step.areaChanged);
+        CHECK(step.cellChanged && !step.areaChanged && !step.behindFade);
         step = tracker.Observe(interior, false, false);
-        CHECK(step.cellChanged && step.areaChanged);
+        CHECK(step.cellChanged && step.areaChanged && !step.behindFade);
         tracker.Set(interior);
         CHECK(tracker.Current() == interior);
+
+        // A load hides the change, and so does a fade that is still up. One that ended before does not.
+        tracker.MarkFaded();
+        step = tracker.Observe(extA, false);
+        CHECK(step.areaChanged && step.behindFade);
+        tracker.Commit(step.place);
+        step = tracker.Observe(interior, true);
+        CHECK(step.areaChanged && step.behindFade);
+        tracker.Commit(step.place);
+        tracker.Observe(interior, true);
+        tracker.Observe(interior, false);
+        step = tracker.Observe(extA, false);
+        CHECK(step.areaChanged && !step.behindFade);
 
         CHECK(NormalizeModelPath("./Data\\Meshes\\Clothes\\Helmet.NIF") == "clothes/helmet.nif");
         CHECK(SameModelPath("DATA/meshes/A/B.nif", "a\\b.NIF"));
@@ -8003,38 +8045,97 @@ namespace
         seal.Observe(0x10, true, true, 3, true, 10.02);
         CHECK(!seal.PendingOrActive());
 
-        // Door that opens (2 -> 1) without ever fading (e.g. script-cancelled teleport)
-        // releases cleanly after kPostOpenGraceSeconds.
-        startSealing(0x10, 0x102, 20.0);
-        seal.Observe(0x10, true, true, 1, false, 22.0);
-        CHECK(seal.Active(22.0));
-        seal.Observe(0x10, true, true, 1, false, 23.4);
-        CHECK(seal.Active(23.4));
-        seal.Observe(0x10, true, true, 1, false, 23.5);
-        CHECK(!seal.PendingOrActive() && !seal.Active(23.5));
-
-        // Repeated Use (same or different door) during Sealing cannot downgrade or extend kMaxSealingSeconds.
+        // Repeated Use (same or different door) during Opening cannot downgrade or extend kMaxOpeningSeconds.
         startSealing(0x10, 0x103, 30.0);
         const double sealStart = 30.0 + LoadDoorSeal::kMinOpenDelaySeconds;
         CHECK(!seal.TryArm(0x10, 0x103, {}, 2, false, 40.0));
         CHECK(!seal.TryArm(0x10, 0x199, {}, 3, false, 35.0));
         CHECK(seal.Active(35.0) && seal.Door() == 0x103);
-        CHECK(seal.Active(sealStart + LoadDoorSeal::kMaxSealingSeconds - 0.1));
-        CHECK(!seal.Active(sealStart + LoadDoorSeal::kMaxSealingSeconds));
-        seal.Observe(0x10, true, true, 2, false, sealStart + LoadDoorSeal::kMaxSealingSeconds);
+        CHECK(seal.Active(sealStart + LoadDoorSeal::kMaxOpeningSeconds - 0.1));
+        CHECK(!seal.Active(sealStart + LoadDoorSeal::kMaxOpeningSeconds));
+        seal.Observe(0x10, true, true, 2, false, sealStart + LoadDoorSeal::kMaxOpeningSeconds);
         CHECK(!seal.PendingOrActive());
 
-        // Non-finite or backward clock samples reset cleanly (including during post-open grace).
+        // Non-finite or backward clock samples reset cleanly (including during the release grace).
         startSealing(0x10, 0x104, 60.0);
         CHECK(!seal.Active(dnan));
-        seal.Observe(0x10, true, true, 1, false, 62.0);
-        CHECK(seal.Active(62.0));
-        seal.Observe(0x10, true, true, 1, false, 61.5);
+        seal.Observe(0x10, true, true, 1, false, 62.0, false);
+        CHECK(seal.Active(62.0) && !seal.Active(dnan));
+        seal.Observe(0x10, true, true, 1, false, 61.5, false);
         CHECK(!seal.PendingOrActive());
 
         startSealing(0x10, 0x104, 70.0);
         seal.Observe(0x10, true, true, 2, false, 69.0);
         CHECK(!seal.PendingOrActive());
+    }
+
+    TEST(TestLoadDoorSealHoldsWhileDoorStandsOpen)
+    {
+        const auto open = [](double t0) {
+            LoadDoorSeal seal;
+            CHECK(seal.TryArm(0x10, 0x100, { 0x5986 }, 2, false, t0));
+            seal.Observe(0x10, true, true, 2, false, t0 + LoadDoorSeal::kMinOpenDelaySeconds);
+            seal.Observe(0x10, true, true, 1, false, t0 + 2.7);
+            CHECK(seal.Active(t0 + 2.7) && seal.CurrentState() == LoadDoorSeal::State::Open);
+            return seal;
+        };
+
+        // A seamless ship door stands open until the player walks through, here 22 s after they
+        // used it. The helmet must not come off meanwhile, even past kMaxOpeningSeconds.
+        {
+            auto seal = open(4.3);
+            AutoPolicy policy;
+            for (double now = 7.0; now < 26.6; now += 0.1) {
+                seal.Observe(0x10, true, true, 1, false, now);
+                CHECK(policy.Update({ .now = now, .breathable = true, .airlockSealing = seal.Active(now),
+                    .current = TargetState::Sealed }) == AutoAction::None);
+            }
+            CHECK(seal.Active(26.6) && seal.Companions().size() == 1);
+            seal.Observe(0x20, true, true, 1, false, 26.62);
+            CHECK(!seal.PendingOrActive());
+            CHECK(policy.Update({ .now = 26.62, .breathable = false, .areaChanged = true,
+                .current = TargetState::Sealed }) == AutoAction::None);
+        }
+
+        // Shutting the door without going through releases at once.
+        for (const std::int32_t shut : { 3, 4 }) {
+            auto seal = open(10.0);
+            seal.Observe(0x10, true, true, shut, false, 60.0);
+            CHECK(!seal.PendingOrActive());
+        }
+
+        // Walking away releases after the grace. Coming back within it keeps the seal.
+        {
+            auto seal = open(10.0);
+            seal.Observe(0x10, true, true, 1, false, 20.0, false);
+            seal.Observe(0x10, true, true, 1, false, 21.4, false);
+            CHECK(seal.Active(21.4));
+            seal.Observe(0x10, true, true, 1, false, 21.5, true);
+            seal.Observe(0x10, true, true, 1, false, 30.0, false);
+            CHECK(seal.Active(30.0));
+            seal.Observe(0x10, true, true, 1, false, 30.0 + LoadDoorSeal::kReleaseGraceSeconds, false);
+            CHECK(!seal.PendingOrActive());
+        }
+
+        // So does a door that disappears, unless a fade shows that travel has begun.
+        {
+            auto seal = open(10.0);
+            seal.Observe(0x10, true, false, 0, false, 20.0, false);
+            seal.Observe(0x10, true, false, 0, true, 21.0, false);
+            seal.Observe(0x10, true, false, 0, false, 22.0, false);
+            CHECK(seal.Active(22.0));
+            seal.Observe(0x10, true, false, 0, false, 23.5, false);
+            CHECK(!seal.PendingOrActive());
+        }
+
+        // Distance doesn't matter while a slow door still opens.
+        {
+            LoadDoorSeal seal;
+            CHECK(seal.TryArm(0x10, 0x100, {}, 2, false, 10.0));
+            seal.Observe(0x10, true, true, 2, false, 10.75, false);
+            seal.Observe(0x10, true, true, 2, false, 15.0, false);
+            CHECK(seal.Active(15.0) && seal.CurrentState() == LoadDoorSeal::State::Opening);
+        }
     }
 
     TEST(TestLoadDoorFadeInterruptStopsSceneAndSettlesSealed)
@@ -9322,8 +9423,8 @@ namespace
             CHECK(seal.Companions().size() == 1 && seal.Companions()[0] == 0x2);
         }
 
-        // 2. Door closing/closed (openState 3 or 4) during Sealing releases immediately instead of
-        //    holding sealing for kPostOpenGraceSeconds.
+        // 2. Door closing/closed (openState 3 or 4) during Opening releases immediately instead of
+        //    holding sealing for kReleaseGraceSeconds.
         for (const std::int32_t cancelledState : { 3, 4 }) {
             LoadDoorSeal seal;
             CHECK(seal.TryArm(0x10, 0x201, {}, 2, false, 20.0));

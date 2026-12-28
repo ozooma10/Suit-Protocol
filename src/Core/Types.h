@@ -134,6 +134,7 @@ namespace SuitProtocol
             ActorPlace place{};
             bool cellChanged{};
             bool areaChanged{};
+            bool behindFade{}; // areaChanged while a fade or load hid the actor
         };
 
         Step Observe(const ActorPlace& place, bool fading, bool reconciling = false)
@@ -141,8 +142,9 @@ namespace SuitProtocol
             if (fading) m_faded = true;
             const bool cellChanged = m_place.valid && place.valid && place.cell != m_place.cell;
             const bool areaChanged = !reconciling && cellChanged && (m_faded || !SameExteriorWalk(m_place, place));
+            const bool behindFade = areaChanged && m_faded;
             if (place.valid && (areaChanged || !fading)) m_faded = false;
-            return { place, cellChanged, areaChanged };
+            return { place, cellChanged, areaChanged, behindFade };
         }
 
         void Commit(const ActorPlace& place) { if (place.valid) m_place = place; }

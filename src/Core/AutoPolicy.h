@@ -32,6 +32,7 @@ namespace SuitProtocol
         bool airlockSealing{};   // Outward vanilla airlock cycle active for this actor
         bool busy{};             // Combat/post-combat, weapon drawn, menu/fade, furniture, dialogue, swimming, scripted/external scene
         bool areaChanged{};      // Cell/load/fade transition (false when walking across exterior cell grid)
+        bool behindFade{};       // areaChanged behind a fade or load (false at a seamless door)
         bool carriable{ true };  // Standalone carriable helmet (false -> instant swap)
         bool animationAvailable{ true };
         TargetState current{ TargetState::Sealed };

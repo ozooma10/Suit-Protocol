@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Bug fixes
+
+- Fixed the helmet coming off while a seamless door to unsafe air stood open, then snapping on as you walked through. It now stays on until the door shuts or you walk away.
+- Walking through a seamless door into unsafe air now plays the helmet animation instead of snapping the helmet on.
+
 ## 1.3.2
 
 ### Gameplay

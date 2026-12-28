@@ -48,9 +48,11 @@ anywhere else, queue a command. Commands from before a load are dropped.
 - It waits while the actor is busy: combat and 4 s after, weapon drawn, menus, dialogue, furniture,
   swimming or another scene.
 - A removal waits as long as it has to. A seal in unsafe air snaps on after 5 s.
-- Arriving somewhere unsafe through a load starts already sealed.
+- Arriving somewhere unsafe behind a fade or load starts already sealed. At a seamless door, which has neither,
+  a running seal plays on and a missing one animates.
 - Opening the outer door of a vanilla airlock seals early. So does a load door to an exposed exterior if it
-  takes more than 0.75 s to open. Ship hatches are too quick.
+  takes more than 0.75 s to open. Ship hatches are too quick. The helmet stays on while that door is open and
+  the player is within 12 m of it.
 - **Toggle helmet** overrides all this until the area changes or the air turns unsafe.
 
 ### Followers

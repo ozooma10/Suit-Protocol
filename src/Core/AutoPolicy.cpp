@@ -20,10 +20,11 @@ namespace SuitProtocol
             : (m_manualOverride ? m_manualOverride : in.mirroredOverride);
         const TargetState desired = effectiveOverride.value_or(natural);
 
-        // Arriving via load/fade/cell transition into unsafe air starts already sealed.
+        // Arriving behind a fade or load into unsafe air starts already sealed. A seamless
+        // crossing is in plain view, so a running seal plays on and a missing one animates.
         if (in.areaChanged && in.mode == BehaviorMode::Automatic) {
             ResetTimers();
-            if (!in.breathable && (in.current != TargetState::Sealed || in.animating)) {
+            if (in.behindFade && !in.breathable && (in.current != TargetState::Sealed || in.animating)) {
                 return AutoAction::SnapSeal;
             }
         }

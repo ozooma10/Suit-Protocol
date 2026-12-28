@@ -44,6 +44,12 @@ namespace SuitProtocol
                 runtime.HasActiveTelemetryMotion());
         }
 
+        bool IsNearDoor(const RE::PlayerCharacter& player, const RE::TESObjectREFR& door)
+        {
+            constexpr float kNearMeters = 12.0F;
+            return player.data.location.GetSquaredDistance(door.data.location) <= kNearMeters * kNearMeters;
+        }
+
         // SFSE supplies a beat, never an engine execution context. Animation owns
         // the verified frame drain and cancels queued work on world replacement.
         class FrameTickTask final : public SFSE::ITaskDelegate
@@ -370,6 +376,7 @@ namespace SuitProtocol
             }
         } else {
             bool areaChanged = false;
+            bool behindFade = false;
             if (loading) {
                 m_frameManualCommand.reset();
                 PublishFavoriteHelmetState(false);
@@ -388,6 +395,7 @@ namespace SuitProtocol
                 const auto step = SP_PROFILE_CALL("Tick.PlaceObserve",
                     m_place.Observe(m_runtime->ReadPlace(&m_place.Current()), ui.fading, m_needsReconcile));
                 areaChanged = step.areaChanged;
+                behindFade = step.behindFade;
 
                 const auto protocolStatus = m_protocol->GetStatus();
                 const bool forceConditions = m_needsReconcile || areaChanged || step.cellChanged ||
@@ -526,6 +534,7 @@ namespace SuitProtocol
                         .airlockSealing = anticipatedSeal,
                         .busy = busy != BusyReason::None,
                         .areaChanged = areaChanged,
+                        .behindFade = behindFade,
                         .carriable = !wantsChange || m_runtime->EquippedHelmetCarriable(),
                         .animationAvailable = animationAvailable,
                         .current = status.stable,
@@ -535,9 +544,10 @@ namespace SuitProtocol
                     LogBusy(wantsChange ? busy : BusyReason::None, wantsChange);
                     if (action != AutoAction::None) {
                         const bool sealing = action == AutoAction::AnimateSeal || action == AutoAction::SnapSeal;
-                        REX::INFO("[Automatic] action -> {} (breathable={} airlock={} loadDoor={} areaChanged={})",
+                        const bool instant = action == AutoAction::SnapSeal || action == AutoAction::SnapUnseal;
+                        REX::INFO("[Automatic] action -> {} (breathable={} airlock={} loadDoor={} areaChanged={} instant={})",
                             sealing ? "SEALED" : "UNSEALED",
-                            breathable, airlockSealing, loadDoorSealing, areaChanged);
+                            breathable, airlockSealing, loadDoorSealing, areaChanged, instant);
                         frame.ApplyAutoAction(action);
                     }
                 } else {
@@ -1004,19 +1014,27 @@ namespace SuitProtocol
         const bool present = door && !door->IsDisabled() && !door->IsDeleted() &&
             door->parentCell && door->parentCell->IsAttached() && ReferenceState::Is3DLoaded(*door);
         const std::int32_t openState = present ? ReferenceState::GetOpenState(*door) : 0;
-        const bool wasActive = m_loadDoor.Active(nowSeconds);
+        const auto* player = RE::PlayerCharacter::GetSingleton();
+        const bool playerNear = present && player && IsNearDoor(*player, *door);
         const auto prevState = m_loadDoor.CurrentState();
         const auto trackedDoor = m_loadDoor.Door();
         m_loadDoor.Observe(cell, m_settings.mode == BehaviorMode::Automatic,
-            present, openState, fading, nowSeconds);
-        if (prevState != m_loadDoor.CurrentState()) {
-            if (m_loadDoor.Active(nowSeconds)) {
-                REX::INFO("[LoadDoor] outward seal started door={:08X} cell={:08X} openState={} companions={}",
-                    m_loadDoor.Door(), m_loadDoor.Cell(), openState, m_loadDoor.Companions().size());
-            } else {
-                REX::DEBUG("[LoadDoor] {} door={:08X} openState={} fading={}",
-                    wasActive ? "outward seal ended" : "fast or blocked door skipped", trackedDoor, openState, fading);
-            }
+            present, openState, fading, nowSeconds, playerNear);
+        const auto state = m_loadDoor.CurrentState();
+        if (state == prevState) return;
+        switch (state) {
+        case LoadDoorSeal::State::Opening:
+            REX::INFO("[LoadDoor] outward seal started door={:08X} cell={:08X} openState={} companions={}",
+                trackedDoor, cell, openState, m_loadDoor.Companions().size());
+            break;
+        case LoadDoorSeal::State::Open:
+            REX::DEBUG("[LoadDoor] door={:08X} is open; outward seal holds", trackedDoor);
+            break;
+        default:
+            REX::DEBUG("[LoadDoor] {} door={:08X} openState={} fading={} playerNear={}",
+                prevState == LoadDoorSeal::State::Confirming ? "fast or blocked door skipped" : "outward seal ended",
+                trackedDoor, openState, fading, playerNear);
+            break;
         }
     }
 
@@ -1033,7 +1051,7 @@ namespace SuitProtocol
             !reference->parentCell || !reference->parentCell->IsAttached()) return;
         if ((player->parentCell->IsInterior() || reference->parentCell->IsInterior()) &&
             reference->parentCell != player->parentCell) return;
-        if (!(player->data.location.GetSquaredDistance(reference->data.location) <= 144.0F)) return;
+        if (!IsNearDoor(*player, *reference)) return;
 
         if (m_runtime->InSafeAirlockInterior()) {
             const auto ids = m_companions.empty() ? std::vector<std::uint32_t>{} : CompanionIDs();
@@ -1063,13 +1081,8 @@ namespace SuitProtocol
             }
         }
         if (m_loadDoor.TryArm(cell, command.formID, std::move(nearbyCompanions), openState, fading, nowSeconds)) {
-            if (m_loadDoor.Active(nowSeconds)) {
-                REX::INFO("[LoadDoor] outward seal started door={:08X} cell={:08X} openState={} companions={}",
-                    m_loadDoor.Door(), m_loadDoor.Cell(), openState, m_loadDoor.Companions().size());
-            } else {
-                REX::DEBUG("[LoadDoor] awaiting door open door={:08X} cell={:08X} openState={} companions={}",
-                    m_loadDoor.Door(), m_loadDoor.Cell(), openState, m_loadDoor.Companions().size());
-            }
+            REX::DEBUG("[LoadDoor] awaiting door open door={:08X} cell={:08X} openState={} companions={}",
+                m_loadDoor.Door(), m_loadDoor.Cell(), openState, m_loadDoor.Companions().size());
         }
     }
 

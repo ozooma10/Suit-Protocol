@@ -15,10 +15,14 @@ namespace SuitProtocol
     // After the player activates an eligible load door, the tracker waits up to
     // kConfirmWindowSeconds for the door's animation graph to enter state 2
     // (Opening), then requires state 2 to sustain for kMinOpenDelaySeconds
-    // without fading before entering Sealing. Instant/non-animated load doors,
+    // without fading before entering Opening. Instant/non-animated load doors,
     // locked/script-blocked doors, and fast standard load doors (~0.45-0.70 s
     // such as ship hatches or industrial doors) therefore never trigger a
     // short aborted arm motion.
+    //
+    // Most doors fade and travel as soon as they are open. Seamless doors stay open
+    // until the player walks through, so an open door holds the seal until it shuts
+    // or the player leaves it.
     class LoadDoorSeal
     {
     public:
@@ -30,17 +34,18 @@ namespace SuitProtocol
         // Filters out fast vanilla load doors (0.46-0.67 s) while firing well
         // in time for delayed airlocks/temples/gates (1.7-5.5 s).
         static constexpr double kMinOpenDelaySeconds = 0.75;
-        // Grace period after a door leaves Opening (2 -> 1) for FaderMenu to
-        // start before releasing a door that opened without teleporting.
-        static constexpr double kPostOpenGraceSeconds = 1.5;
-        // Hard upper bound so a stuck/script-cancelled door cannot hold sealing forever.
-        static constexpr double kMaxSealingSeconds = 20.0;
+        // Grace period for FaderMenu to start once the door is gone, or is open with
+        // the player no longer near it.
+        static constexpr double kReleaseGraceSeconds = 1.5;
+        // Hard upper bound so a door stuck in Opening cannot hold sealing forever.
+        static constexpr double kMaxOpeningSeconds = 20.0;
 
         enum class State : std::uint8_t
         {
             Inactive,
             Confirming,
-            Sealing
+            Opening,
+            Open
         };
 
         void Reset() noexcept
@@ -51,7 +56,7 @@ namespace SuitProtocol
             m_companions.clear();
             m_startedAt = 0.0;
             m_openingSince = -1.0;
-            m_openFinishedAt = -1.0;
+            m_releasingSince = -1.0;
         }
 
         // Attempts to arm tracking on player activation of an accessible,
@@ -80,19 +85,21 @@ namespace SuitProtocol
             m_companions = std::move(companions);
             m_startedAt = now;
             m_openingSince = (openState == 2) ? now : -1.0;
-            m_openFinishedAt = -1.0;
+            m_releasingSince = -1.0;
             m_state = State::Confirming;
             return true;
         }
 
         // Per-frame observation while PendingOrActive(). Pass present=false if
-        // the door reference unloaded, disabled, or disappeared.
+        // the door reference unloaded, disabled, or disappeared. playerNear only
+        // matters once the door is open.
         void Observe(std::uint32_t cell,
                      bool enabled,
                      bool present,
                      std::int32_t openState,
                      bool fading,
-                     double now)
+                     double now,
+                     bool playerNear = true)
         {
             if (m_state == State::Inactive) return;
             if (!std::isfinite(now) || !enabled || !cell || cell != m_cell || now < m_startedAt) {
@@ -124,26 +131,23 @@ namespace SuitProtocol
                     return;
                 }
                 if (now - m_openingSince >= kMinOpenDelaySeconds) {
-                    m_state = State::Sealing;
+                    m_state = State::Opening;
                     m_startedAt = now;
-                    m_openFinishedAt = -1.0;
                 }
                 return;
             }
 
-            // State::Sealing
-            if (now >= m_startedAt + kMaxSealingSeconds) {
+            // State::Opening or State::Open
+            if (!Active(now)) {
                 Reset();
                 return;
             }
-            if (fading) {
-                // FaderMenu is actively fading out to the teleport destination;
-                // hold sealing until LoadingMenu or cell change resets us.
-                m_openFinishedAt = -1.0;
-                return;
-            }
-            if (present && openState == 2) {
-                m_openFinishedAt = -1.0;
+            if (present && openState == 1) m_state = State::Open;
+            const bool holding = present && (m_state == State::Open ? openState == 1 && playerNear : openState == 2);
+            if (fading || holding) {
+                // FaderMenu fades out to the teleport destination; LoadingMenu or
+                // the cell change resets us.
+                m_releasingSince = -1.0;
                 return;
             }
             if (present && openState != 1) {
@@ -151,11 +155,11 @@ namespace SuitProtocol
                 Reset();
                 return;
             }
-            // Door finished opening (state 1) or vanished without fading yet: allow a short
-            // grace window for HandleOpenFinish -> FaderMenu, then release if travel didn't start.
-            if (m_openFinishedAt < 0.0) {
-                m_openFinishedAt = now;
-            } else if (now < m_openFinishedAt || now - m_openFinishedAt >= kPostOpenGraceSeconds) {
+            // The door vanished, or the player left it open: HandleOpenFinish -> FaderMenu can
+            // still follow, so release only if travel doesn't start.
+            if (m_releasingSince < 0.0) {
+                m_releasingSince = now;
+            } else if (now < m_releasingSince || now - m_releasingSince >= kReleaseGraceSeconds) {
                 Reset();
             }
         }
@@ -167,15 +171,15 @@ namespace SuitProtocol
             if (m_state == State::Inactive || !std::isfinite(deltaSeconds) || deltaSeconds <= 0.0) return;
             m_startedAt += deltaSeconds;
             if (m_openingSince >= 0.0) m_openingSince += deltaSeconds;
-            if (m_openFinishedAt >= 0.0) m_openFinishedAt += deltaSeconds;
+            if (m_releasingSince >= 0.0) m_releasingSince += deltaSeconds;
         }
 
         bool PendingOrActive() const noexcept { return m_state != State::Inactive; }
         bool Confirming() const noexcept { return m_state == State::Confirming; }
         bool Active(double now) const noexcept
         {
-            return m_state == State::Sealing && std::isfinite(now) &&
-                now >= m_startedAt && now < m_startedAt + kMaxSealingSeconds;
+            return std::isfinite(now) && now >= m_startedAt &&
+                (m_state == State::Open || (m_state == State::Opening && now < m_startedAt + kMaxOpeningSeconds));
         }
         State CurrentState() const noexcept { return m_state; }
         std::uint32_t Cell() const noexcept { return m_cell; }
@@ -189,6 +193,6 @@ namespace SuitProtocol
         std::vector<std::uint32_t> m_companions;
         double m_startedAt{};
         double m_openingSince{ -1.0 };
-        double m_openFinishedAt{ -1.0 };
+        double m_releasingSince{ -1.0 };
     };
 }

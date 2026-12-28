@@ -46,7 +46,8 @@ namespace SuitProtocol
         if (m_unavailable) m_runtime.InvalidateEquippedHelmet();
         m_unavailable = false;
 
-        const auto [place, cellChanged, areaChanged] = m_place.Observe(m_runtime.ReadPlace(&m_place.Current()), ui.fading);
+        const auto [place, cellChanged, areaChanged, behindFade] =
+            m_place.Observe(m_runtime.ReadPlace(&m_place.Current()), ui.fading);
 
         std::optional<bool> hasAirlockInteriorCache;
         const auto readAirlockInterior = [&]() {
@@ -164,6 +165,7 @@ namespace SuitProtocol
                 .airlockSealing = anticipatedSeal,
                 .busy = busy != BusyReason::None,
                 .areaChanged = areaChanged,
+                .behindFade = behindFade,
                 .carriable = carriable,
                 .animationAvailable = animationAvailable,
                 .current = status.stable,
