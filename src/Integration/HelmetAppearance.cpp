@@ -3,18 +3,33 @@
 
 namespace SuitProtocol
 {
-    bool ApplyHelmetAppearance(RE::NiAVObject* clone, RE::TESObjectARMO* armor, RE::TBO_InstanceData* instance)
+    void ApplyHelmetAppearance(const RE::NiPointer<RE::NiAVObject>& clone, RE::TESObjectARMO& armor,
+        RE::TBO_InstanceData* instance, const RE::Actor& wearer)
     {
-        // 1.16.244: Clone3D's finalizer (A6F38C) calls this only when given a
-        // requester. A null requester is required for our ground-model clones,
-        // so replay this omitted step explicitly. R8 is unused. The helper
-        // enumerates TESModel swaps, then instance vslot 0x78's swap array.
-        using Apply = void (*)(RE::NiAVObject*, RE::TESModel*, std::uintptr_t, RE::TBO_InstanceData*);
-        static const REL::Relocation<Apply> apply{ REL::ID(41678) };
-        if (!clone || !armor) return false;
         FrameProfiler::Scope scope{ PerfZone::MaterialSwap };
-        apply(clone, &armor->worldModels[0], 0, instance);
-        REX::INFO("[HelmetAppearance] applied helmet {:08X} material swaps to '{}'", armor->formID, clone->name.c_str());
-        return true;
+        // Clone3D(nullptr) skips the native model and instance swaps.
+        using ApplySwaps = void (*)(RE::NiAVObject*, RE::TESModel*, std::uintptr_t, RE::TBO_InstanceData*);
+        static const REL::Relocation<ApplySwaps> applySwaps{ REL::ID(41678) };
+        applySwaps(clone.get(), &armor.worldModels[0], 0, instance);
+
+        // Workbench skins can also supply AVM keywords. Replay only the AVM
+        // branch after swaps, using the wearer for sex-specific variants.
+        // Steam 1.16.244, OSF RE rendering.helmet_clone_materials.
+        std::uint32_t skinKeywords = 0;
+        if (auto* keywords = instance ? instance->GetKeywordData() : nullptr) {
+            using MatchesAVM = bool (*)(const RE::BGSKeyword*, const RE::TESObjectREFR*);
+            using ApplyAVM = void (*)(const RE::NiPointer<RE::NiAVObject>&, const RE::BGSKeyword*);
+            static const REL::Relocation<MatchesAVM> matchesAVM{ REL::ID(37552) };
+            static const REL::Relocation<ApplyAVM> applyAVM{ REL::ID(37331) };
+            keywords->ForEachKeyword([&](const RE::BGSKeyword* keyword) {
+                if (matchesAVM(keyword, &wearer)) {
+                    applyAVM(clone, keyword);
+                    ++skinKeywords;
+                }
+                return RE::BSContainer::ForEachResult::kContinue;
+            });
+        }
+        REX::INFO("[HelmetAppearance] applied helmet {:08X} material swaps to '{}' (AVM keywords={})",
+            armor.formID, clone->name.c_str(), skinKeywords);
     }
 }

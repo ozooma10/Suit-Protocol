@@ -2,7 +2,7 @@
 
 namespace SuitProtocol
 {
-    // OSF frame drain only, on a privately owned ground-model clone. Replays
-    // the engine's model and equipped-instance material swaps, in that order.
-    bool ApplyHelmetAppearance(RE::NiAVObject* clone, RE::TESObjectARMO* armor, RE::TBO_InstanceData* instance);
+    // Apply once to a new, privately owned ground model on the frame drain or fit menu tick.
+    void ApplyHelmetAppearance(const RE::NiPointer<RE::NiAVObject>& clone, RE::TESObjectARMO& armor,
+        RE::TBO_InstanceData* instance, const RE::Actor& wearer);
 }

@@ -1,7 +1,11 @@
 # Fitting a helmet
 
-Standalone helmets work without any setup: the mod centers the model and sizes the grip from its mesh.
+For standalone helmets with a rigid ground model, Suit Protocol centers the model and sizes the grip from its mesh.
 Make a profile if the result looks off. It is one JSON file you ship with your helmet mod.
+
+For workbench skins, include the ground model's geometry names in your AVM texture entries alongside the worn names.
+For example, the Pirate Corsair shell uses `PirateSet_Officer_Helmet_M:1` when worn and `OfficerHelmet_GO:1` when carried.
+A grip file only changes placement.
 
 ## With Helmet Studio
 

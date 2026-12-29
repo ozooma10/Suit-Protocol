@@ -85,8 +85,9 @@ $compiler = 'C:\Program Files (x86)\Steam\steamapps\common\Starfield\Tools\Papyr
 
 Found on 1.16.244. Full notes are in the OSF RE repo under `tools/ghidra/context_repo/modules`.
 
-- `Clone3D` needs a null requester or the helmet comes back without geometry. That skips material swaps, so
-  `HelmetAppearance` applies them afterwards.
+- `Clone3D` needs a null requester or the helmet comes back without geometry. On each new clone,
+  `HelmetAppearance` replays the model and instance material swaps, then the instance's AVM skin keywords.
+  The wearer selects the sex-specific variant. See `rendering.helmet_clone_materials`.
 - CommonLibSF reads armor slot fields as zero. Match helmets by model path instead.
 - Refresh only the helmet and headwear bits of a follower's apparel mask. Refreshing the whole outfit made
   suits disappear after a load.

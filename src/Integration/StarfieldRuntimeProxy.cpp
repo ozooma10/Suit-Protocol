@@ -555,7 +555,8 @@ namespace SuitProtocol
         if (!m_settings.ShowStowedHelmet() || m_releasingPresentation) return false;
         if (!EquippedHelmetCarriable()) return false;
         auto* helmet = ResolveStandaloneHelmet();
-        if (!helmet) return false;
+        const auto* actor = GetActor();
+        if (!helmet || !actor) return false;
         if (m_proxy && m_proxyHelmetForm == helmet->formID && m_proxyHelmetInstance.get() == m_equippedHelmetInstance.get()) return true;
         if (m_proxyFailures >= kMaxProxyFailures && m_proxyFailedForm == helmet->formID &&
             m_proxyFailedInstance.get() == m_equippedHelmetInstance.get()) return false;
@@ -588,9 +589,8 @@ namespace SuitProtocol
         }
         clone->name = "SuitProtocol_HelmetProxy";
         (void)ResolveEquippedModelFit();
-        if (!m_equippedModelFitDisabled && !ApplyHelmetAppearance(clone.get(), helmet, m_equippedHelmetInstance.get())) {
-            NoteProxyFailure(helmet->formID, loading);
-            return false;
+        if (!m_equippedModelFitDisabled) {
+            ApplyHelmetAppearance(clone, *helmet, m_equippedHelmetInstance.get(), *actor);
         }
         // Failures are forgotten only once AttachProxy places the clone.
         m_proxy = std::move(clone);

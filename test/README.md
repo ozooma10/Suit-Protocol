@@ -32,6 +32,16 @@ xmake build -y 'Suit Protocol'
 
 Results and captures go to `build/companion-acceptance`. A pass only covers state, so look at the captures too.
 
+### Workbench helmet skins
+
+Use a disposable save with kine's Pirate Skin Pack and two Pirate Corsair helmets (`00066829`). Leave one stock and apply **White** to the other at a spacesuit workbench.
+
+1. Equip the white copy. Compare the worn shell, removal in both camera views, carry, belt, fit editor and re-equip. The shell should stay white throughout.
+2. Equip the stock copy and repeat. The helmet should be red again. Switch back to white and confirm that the belt follows the equipped copy.
+3. Check the `[HelmetAppearance] applied` lines for `OSF_SceneProp` and `SuitProtocol_HelmetProxy`. Expect one AVM keyword on white and zero on stock. The count records calls to the engine. Only the images establish the color.
+
+For a material swap without a workbench skin, check that the Cydonia helmet (`0003B424`) keeps its yellow details.
+
 ### Manual mode after death
 
 Run the installed mod through the desktop watcher with a disposable save that has a spacesuit. Add

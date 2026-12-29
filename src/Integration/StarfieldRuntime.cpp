@@ -1137,7 +1137,7 @@ namespace SuitProtocol
 
     void StarfieldRuntime::ApplySceneHelmetAppearance(RE::Actor* actor, std::int32_t sceneHandle, bool restoreIdentity)
     {
-        if (!m_osf || m_osf->GetSceneForActor(actor) != sceneHandle) return;
+        if (!actor || !m_osf || m_osf->GetSceneForActor(actor) != sceneHandle) return;
         const bool firstPerson = !m_actor && m_activeFirstPersonScene;
         const auto* fit = ResolveEquippedModelFit();
         const auto root = firstPerson ? FirstPersonRoot() : ResolveActorRoot();
@@ -1146,11 +1146,12 @@ namespace SuitProtocol
         if (ambiguous) { REX::WARN("[HelmetAppearance] ambiguous scene props; skipping"); return; }
         if (!prop) return;
         (void)Util::StripCollision(prop.get());
-        // Material swaps mutate the clone once; a reattach only needs the fit.
-        // Always apply material swaps to non-disabled helmets even when no model fit is installed.
-        if (!m_equippedModelFitDisabled && prop.get() != m_appearanceSceneProp.get() &&
-            ApplyHelmetAppearance(prop.get(), ResolveEquippedHelmet(), m_equippedHelmetInstance.get())) {
-            m_appearanceSceneProp = prop;
+        // A reattach only needs the fit. A fresh prop needs its skin even without a fit.
+        if (!m_equippedModelFitDisabled && prop.get() != m_appearanceSceneProp.get()) {
+            if (auto* helmet = ResolveEquippedHelmet()) {
+                ApplyHelmetAppearance(prop, *helmet, m_equippedHelmetInstance.get(), *actor);
+                m_appearanceSceneProp = prop;
+            }
         }
         CancelPickupBlend();
         if (fit || restoreIdentity) {

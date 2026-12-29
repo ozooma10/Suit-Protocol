@@ -14,6 +14,7 @@ Suit Protocol automatically removes your helmet when you enter breathable air, a
 - **Helmet stowed on your hip.** On a belt clip with physics, tucked against the hip, or hidden.
 - **Carry helmet.** Hotkey to carry helmet under arm.
 - **Modded helmets.** Vanilla helmets are fitted by hand. Other standalone helmets are fitted automatically.
+- **Helmet skins.** Workbench skins carry over to the animation, belt and fit editor when the skin covers the helmet's ground model.
 
 ## Requirements
 
@@ -80,6 +81,7 @@ Thumbnails are generated locally as you browse. After half a second, Windows Gra
 - Followers copy your **Toggle helmet**. **Carry helmet** is player-only.
 - A helmet you are holding stays in your hand through dialogue and Photo Mode.
 - Suits with a built-in helmet (Starborn, Apollo, Heavy Miner Powered Rig, and similar) or helmets without ground models are ignored.
+- Suit Protocol uses the same model you see when you drop a helmet. If a skin only changes the worn model, the helmet can still show its original colors in your hand or on your belt.
 - During normal play Suit Protocol leaves spacesuit and helmet Actor Values alone. Followers animate while Starfield or your auto-hide mod shows their spacesuit.
 - Crew assigned only to a ship or outpost keep their normal outfits.
 

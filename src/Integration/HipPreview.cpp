@@ -120,7 +120,7 @@ namespace SuitProtocol
                 data.checked = false;
             }
 
-            void Load(RE::NiNode* parent)
+            void Load(RE::NiNode* parent, const RE::Actor& wearer)
             {
                 attempted = true;
                 auto* armor = RE::TESForm::LookupByID<RE::TESObjectARMO>(form);
@@ -129,7 +129,7 @@ namespace SuitProtocol
                 if (!path || !*path || Grip::HasSkinnedGroundModel(path, Grip::GroundCheck::Thumbnail)) return;
                 RE::NiPointer<RE::NiAVObject> clone;
                 if (!Util::CreateEquippedHelmetVisual(armor, clone)) return;
-                if (!ApplyHelmetAppearance(clone.get(), armor, asset->instance.get())) return;
+                ApplyHelmetAppearance(clone, *armor, asset->instance.get(), wearer);
                 clone->local.MakeIdentity();
                 if (!Util::UpdateOwnedVisual(clone.get(), nullptr)) return;
                 const auto& bound = clone->worldBound;
@@ -348,7 +348,7 @@ namespace SuitProtocol
                 std::atan2(y, x) + 0.45F * side, 0.66F };
         }
 
-        void DescribePicker(Editor& state, RE::NiNode* parent,
+        void DescribePicker(Editor& state, RE::NiNode* parent, const RE::Actor& wearer,
             Fit::Panel& panel)
         {
             const auto& source = state.picker;
@@ -386,7 +386,7 @@ namespace SuitProtocol
                     Label(choice.image, tile.asset->image);
                 } else if (tile.asset->checked && !tile.attempted && loaded < 2 && budget()) {
                     ++loaded;
-                    tile.Load(parent);
+                    tile.Load(parent, wearer);
                     if (!tile.model) REX::WARN("[HipPreview] no thumbnail for {:08X}", item.form);
                 }
                 Label(choice.label, item.name);
@@ -476,7 +476,7 @@ namespace SuitProtocol
         }
         editor->PollCapture();
         FrameHip(hips->world, view);
-        DescribePicker(*editor, hips, panel);
+        DescribePicker(*editor, hips, *actor, panel);
         panel.picker.maintenance = true;
         panel.picker.busy = editor->picker.rebuilding;
         Label(panel.status, editor->cacheStatus);
@@ -575,7 +575,7 @@ namespace SuitProtocol
         frame();
 
         if (!preview->m_helmet) {
-            DescribePicker(*editor, preview->m_bones[0]->GetAsNiNode(), panel);
+            DescribePicker(*editor, preview->m_bones[0]->GetAsNiNode(), *actor, panel);
             HipPreviewPanel::ChooseHelmet(panel, editor->picker, preview->m_suitName, editor->notice);
             return true;
         }
@@ -591,7 +591,7 @@ namespace SuitProtocol
             if (!pending || input.command == Discard) editor->Apply(input.command, preview->m_key, saved);
             if (wasLeft != editor->draft.leftClip) frame();
         }
-        DescribePicker(*editor, preview->m_bones[0]->GetAsNiNode(), panel);
+        DescribePicker(*editor, preview->m_bones[0]->GetAsNiNode(), *actor, panel);
         Describe(panel, *editor, preview->m_key, preview->m_suitName, preview->m_helmetName, clipped, pending);
         if (editor->picker.open) return true; // The grid hides both the hip and its marker.
         return preview->Place(root, editor->draft, view);
@@ -627,7 +627,7 @@ namespace SuitProtocol
         if (equipped) instance = player.m_equippedHelmetInstance;
         else if (editor) instance = editor->assets[helmet].instance;
         if (!Util::CreateEquippedHelmetVisual(armor, m_helmet)) return false;
-        if (!ApplyHelmetAppearance(m_helmet.get(), armor, instance.get())) return false;
+        ApplyHelmetAppearance(m_helmet, *armor, instance.get(), *actor);
         m_helmet->name = "SuitProtocol_PreviewHelmet";
         m_clipRigCache.Reset();
         m_helmetRigCache.Reset();
