@@ -56,6 +56,7 @@ name, local armor ID and editor ID. Tachy Suit 1.1 has two spacesuit helmets to 
 ```powershell
 ./test/game/Run-ModdedHelmet.ps1 -LocalID 0x901 -EditorID Tachy_Helmet_SS -ExpectWorn
 ./test/game/Run-ModdedHelmet.ps1 -LocalID 0x902 -EditorID Tachy_Helmet_2_SS -ExpectWorn
+./test/game/Run-ModdedHelmet.ps1 -VanillaControl -LocalID 0x2392B4 -EditorID Spacesuit_Groundcrew_Helmet
 ```
 
 Compare the worn, removal, belt, equip and restored images. Verify the selected helmet matches
