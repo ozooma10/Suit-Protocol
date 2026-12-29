@@ -506,6 +506,7 @@ namespace SuitProtocol
         m_headlampPolicy.Reset();
         m_hairVisibility.Release(false);
         StopActorAudioChannel(false);
+        ReleaseWornHand();
         SetStowedHelmetVisible(false);
         DestroyProxy();
         if (m_proxy || m_tether || m_apparelRefreshPending ||
@@ -535,6 +536,12 @@ namespace SuitProtocol
 
     void StarfieldRuntime::DiscardRetiredWorld(DetachedActorVisuals* outVisuals)
     {
+        if (outVisuals && m_wornHandRoot) {
+            outVisuals->actorFormID = m_actorFormID;
+            outVisuals->handRootAddr = m_wornHandRoot;
+            outVisuals->hand = std::move(m_appearanceSceneProp);
+        }
+        m_wornHandRoot = 0;
         if (outVisuals && m_proxyActorRoot && (m_proxy || m_tether)) {
             outVisuals->actorFormID = m_actorFormID;
             outVisuals->expectedRootAddr = reinterpret_cast<std::uintptr_t>(m_proxyActorRoot.get());
@@ -571,7 +578,7 @@ namespace SuitProtocol
         if (visuals.empty()) return;
         if (!retiredWorld && !EngineMutationBlocked()) {
             for (auto& entry : visuals) {
-                if (!entry.actorFormID || !entry.expectedRootAddr || entry.Empty()) continue;
+                if (!entry.actorFormID || entry.Empty()) continue;
                 auto* actor = LookupForm<RE::Actor>(entry.actorFormID);
                 if (!actor || !actor->parentCell || !actor->parentCell->IsAttached()) continue;
                 RE::NiPointer<RE::NiAVObject> liveRoot;
@@ -579,14 +586,18 @@ namespace SuitProtocol
                     const auto loaded = actor->loadedData.LockRead();
                     if (*loaded) liveRoot = (*loaded)->data3D;
                 }
-                if (!liveRoot || reinterpret_cast<std::uintptr_t>(liveRoot.get()) != entry.expectedRootAddr) continue;
+                if (!liveRoot) continue;
+                const auto rootAddr = reinterpret_cast<std::uintptr_t>(liveRoot.get());
                 const auto detachIfLive = [&](const RE::NiPointer<RE::NiAVObject>& object) {
                     if (object && object->parent && Util::IsInSubtree(object.get(), liveRoot.get())) {
                         (void)Util::DetachChild(object->parent, object.get());
                     }
                 };
-                detachIfLive(entry.tether);
-                detachIfLive(entry.proxy);
+                if (rootAddr == entry.handRootAddr) detachIfLive(entry.hand);
+                if (rootAddr == entry.expectedRootAddr) {
+                    detachIfLive(entry.tether);
+                    detachIfLive(entry.proxy);
+                }
             }
         }
         visuals.clear();
@@ -938,8 +949,9 @@ namespace SuitProtocol
 
         RE::Actor* actors[]{ actor };
         std::int32_t handle{};
-        m_appearanceSceneProp.reset();
         EndFirstPersonFade();
+        ReleaseWornHand();
+        m_appearanceSceneProp.reset();
         // Synchronous frame-0 cues can arrive inside StartScene before it returns.
         m_activeFirstPersonScene = firstPerson;
         const auto playback = HelmetScenes::PlaybackNode(scene ? scene : "", m_leftHand);
@@ -977,6 +989,7 @@ namespace SuitProtocol
     void StarfieldRuntime::ResetHelmetSceneAppearance()
     {
         EndFirstPersonFade();
+        ReleaseWornHand();
         StopActorAudioChannel(false);
         m_activeFirstPersonScene = false;
         m_activeNodeId.clear();
@@ -1076,6 +1089,7 @@ namespace SuitProtocol
                     ControllerHaptics::TriggerPlayerCue(HapticCue::CollarLock);
                 }
                 if (m_activeFirstPersonScene) EndFirstPersonFade(false);
+                ReleaseWornHand();
             } else if (cue == "suitprotocol.helmet.hide_head") {
                 if (VisualSealed()) {
                     const bool recentlyExposed = m_exposureTracker.ConsumeUnsealPressureState(Util::NowSeconds());
@@ -1129,10 +1143,32 @@ namespace SuitProtocol
                     REX::INFO("[FirstPerson] scene {:#010x} committed", event.sceneHandle);
                 } else if (cue == "suitprotocol.stow.resume") {
                     EndFirstPersonFade(false);
+                    ReleaseWornHand();
                 }
             }
         }
         return true;
+    }
+
+    RE::NiPointer<RE::NiAVObject> StarfieldRuntime::TakeWornShell()
+    {
+        if (m_preparedShell) return std::move(m_preparedShell);
+        return m_wornHelmet ? CreateWornHelmet(*m_wornHelmet) : nullptr;
+    }
+
+    void StarfieldRuntime::ReleaseWornHand()
+    {
+        if (!m_wornHandRoot) return;
+        const auto root = m_wornHandFirstPerson ? FirstPersonRoot() : ResolveActorRoot();
+        if (reinterpret_cast<std::uintptr_t>(root.get()) == m_wornHandRoot && m_appearanceSceneProp &&
+            m_appearanceSceneProp->parent && Util::IsInSubtree(m_appearanceSceneProp.get(), root.get())) {
+            if (!Util::DetachChild(m_appearanceSceneProp->parent, m_appearanceSceneProp.get())) {
+                REX::WARN("[Proxy] could not detach worn helmet copy");
+            }
+        }
+        m_wornHandRoot = 0;
+        m_appearanceSceneProp.reset();
+        CancelPickupBlend();
     }
 
     void StarfieldRuntime::ApplySceneHelmetAppearance(RE::Actor* actor, std::int32_t sceneHandle, bool restoreIdentity)
@@ -1144,17 +1180,36 @@ namespace SuitProtocol
         bool ambiguous = false;
         auto prop = FindSceneProp(root, !firstPerson && m_leftHand, &ambiguous);
         if (ambiguous) { REX::WARN("[HelmetAppearance] ambiguous scene props; skipping"); return; }
+        if (m_wornHandRoot && prop.get() != m_appearanceSceneProp.get()) ReleaseWornHand();
+        const bool needsAppearance = !prop || prop.get() != m_appearanceSceneProp.get();
+        // OSF creates the ordinary prop from Clone3D. With no world model
+        // there is no OSF prop to move or destroy, so own just this copy.
+        if (!prop && root && !restoreIdentity && EquippedHelmetCarriable() && m_wornHelmet) {
+            auto* carrier = root->GetObjectByName(CarrierNodeName(!firstPerson && m_leftHand));
+            if (!carrier || !carrier->GetAsNiNode()) return;
+            prop = TakeWornShell();
+            if (!prop || !Util::AttachChild(carrier->GetAsNiNode(), prop.get())) {
+                REX::WARN("[Proxy] could not attach worn helmet copy to the hand");
+                return;
+            }
+            prop->name = "OSF_SceneProp";
+            m_appearanceSceneProp = prop;
+            m_wornHandRoot = reinterpret_cast<std::uintptr_t>(root.get());
+            m_wornHandFirstPerson = firstPerson;
+            if (firstPerson) SetFirstPersonHelmetLayer(*prop);
+        }
         if (!prop) return;
         (void)Util::StripCollision(prop.get());
         // A reattach only needs the fit. A fresh prop needs its skin even without a fit.
-        if (!m_equippedModelFitDisabled && prop.get() != m_appearanceSceneProp.get()) {
+        if (needsAppearance && !m_equippedModelFitDisabled) {
             if (auto* helmet = ResolveEquippedHelmet()) {
-                ApplyHelmetAppearance(prop, *helmet, m_equippedHelmetInstance.get(), *actor);
+                ApplyHelmetAppearance(prop, *helmet, m_equippedHelmetInstance.get(), *actor,
+                    m_wornHandRoot && m_wornHelmet ? m_wornHelmet->addonID : 0);
                 m_appearanceSceneProp = prop;
             }
         }
         CancelPickupBlend();
-        if (fit || restoreIdentity) {
+        if (fit || restoreIdentity || m_wornHandRoot) {
             // Every attach resets OSF's local transform, even for the same object.
             // Every built-in scene attaches at identity. Rebuild from identity
             // on every cue, never from the already-corrected local transform.
@@ -1973,7 +2028,22 @@ namespace SuitProtocol
         m_equippedModelFit = nullptr;
         m_equippedModelFitDisabled = false;
         m_equippedModelFitVerified = false;
+        m_wornHelmet.reset();
+        m_preparedShell.reset();
         if (!m_equippedProfile || !m_equippedProfile->SupportsProxy()) return nullptr;
+        // Cache the selection and failed lookups with the fit, keyed by armor
+        // and wearer sex. An inventory refresh alone need not reread the NIF.
+        const char* ground = helmet->worldModels[0].model.c_str();
+        if (!ground || !*ground) {
+            m_wornHelmet = Grip::SelectWornHelmet(*helmet, female);
+            // Require a usable private copy before a scene can hide the real helmet.
+            if (m_wornHelmet) m_preparedShell = CreateWornHelmet(*m_wornHelmet);
+            if (!m_preparedShell) m_wornHelmet.reset();
+            m_equippedModelFitDisabled = !m_wornHelmet;
+            REX::DEBUG("[Proxy] helmet {:08X} has no world model, worn shell '{}'", helmet->formID,
+                m_wornHelmet ? m_wornHelmet->path.c_str() : "unavailable");
+            return nullptr;
+        }
         bool solved{};
         const auto* fit = ResolveModelFit(actor, helmet, female, m_authoredModelFit, m_equippedModelFitDisabled,
             m_equippedModelFitVerified, m_waitingForModelFit, solved);
@@ -1986,7 +2056,7 @@ namespace SuitProtocol
         HelmetModelFit& storage, bool& disabled, bool& verified, bool& pending, bool& solved)
     {
         const char* ground = helmet->worldModels[0].model.c_str();
-        if (!ground) return nullptr;
+        if (!ground || !*ground) return nullptr;
         const HelmetModelFit* fit{};
         bool ambiguous = false;
         std::vector<std::string> wornPaths;
@@ -2047,12 +2117,12 @@ namespace SuitProtocol
             m_equippedCarriableCache = false;
             return false;
         }
+        ResolveEquippedModelFit();
         const char* ground = helmet->worldModels[0].model.c_str();
         if (!ground || !*ground) {
-            m_equippedCarriableCache = false;
-            return false;
+            const auto* actor = GetActor();
+            return actor && actor->GetNPC() && m_wornHelmet.has_value();
         }
-        ResolveEquippedModelFit();
         const bool carriable = !m_equippedModelFitDisabled;
         if (!m_waitingForModelFit) m_equippedCarriableCache = carriable;
         return carriable;

@@ -10,6 +10,7 @@
 #include "Core/ModelPath.h"
 #include "Integration/OSFClipPose.h"
 #include "Integration/HelmetModelSelection.h"
+#include "Integration/WornHelmet.h"
 #include "Integration/PluginPaths.h"
 #include "Profiling/Profile.h"
 #include "RE/B/BSResourceNiBinaryStream.h"
@@ -63,6 +64,7 @@ namespace SuitProtocol::Grip
         std::unordered_set<std::string> g_missingGrounds;
         std::unordered_map<std::string, bool> g_groundSkinnedCache;
         std::unordered_set<std::string> g_loggedSkinnedGrounds;
+        bool g_wornHelmetsEnabled{};
         std::unordered_map<std::string, std::optional<HelmetProfile>> g_profileCache;
         std::unordered_map<std::string, SuitHipProfile> g_suitHipCache;
         std::unordered_map<std::string, std::optional<HelmetModelFit>> g_runtimeFitCache;
@@ -680,6 +682,30 @@ namespace SuitProtocol::Grip
             return e;
         }
     } // namespace
+    void EnableWornHelmets() { g_wornHelmetsEnabled = true; }
+
+    std::optional<WornHelmet> SelectWornHelmet(const RE::TESObjectARMO& armor, bool female)
+    {
+        if (!g_wornHelmetsEnabled) return {};
+        std::optional<WornHelmet> result;
+        for (const auto& entry : armor.modelArray) {
+            const auto* model = ResolveHelmetWornModel(entry.armorAddon, female);
+            const auto* raw = model ? model->model.c_str() : nullptr;
+            if (!raw || !*raw) continue;
+            auto path = NormalizeModelPath(raw);
+            if (!IsValidMeshPath(path) || IsSuitContainerModel(path) ||
+                path.contains("_1st") || path.contains("1stperson") || (result && path == result->path)) continue;
+            auto pieces = RigidHeadPieces(ParseWornNifGeometry(ReadResourceBytes("meshes/" + path)),
+                [](const std::string& resource) { return ReadResourceBytes(resource); });
+            if (pieces.empty()) continue;
+            // Don't guess between multiple independent head accessories.
+            if (result) return {};
+            result.emplace(WornHelmet{ std::move(path), std::move(pieces), entry.armorAddon->formID });
+        }
+        if (result) std::ranges::replace(result->path, '/', '\\');
+        return result;
+    }
+
     std::uint64_t FitRevision(RE::Actor* actor)
     {
         const bool draft =

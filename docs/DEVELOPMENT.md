@@ -88,6 +88,15 @@ Found on 1.16.244. Full notes are in the OSF RE repo under `tools/ghidra/context
 - `Clone3D` needs a null requester or the helmet comes back without geometry. On each new clone,
   `HelmetAppearance` replays the model and instance material swaps, then the instance's AVM skin keywords.
   The wearer selects the sex-specific variant. See `rendering.helmet_clone_materials`.
+- An empty world path on a standalone helmet selects the wearer's third-person ARMA on 1.16.244.
+  `RigidHeadPieces` keeps one unambiguous model with named head shapes. A mixed shape must have at least
+  100 rigid head vertices. Separate neck pieces are omitted. Non-head bones in a shared shape are held in
+  the bind pose so a visor or faceplate on that shape comes along. The fit cache retains the selection
+  by form and sex. A failed preflight keeps the instant toggle.
+- `CreateWornHelmet` binds a detached clone to private anchors in Constellation prop space. No bones
+  point at the actor. OSF Animation may log a failed `Clone3D` attempt for the missing world model.
+  Suit Protocol attaches its own copy at the appearance cue, releases it at handoff or scene cleanup
+  and uses the same model and appearance path for the belt. Fit previews still require a dropped model.
 - CommonLibSF reads armor slot fields as zero. Match helmets by model path instead.
 - Refresh only the helmet and headwear bits of a follower's apparel mask. Refreshing the whole outfit made
   suits disappear after a load.

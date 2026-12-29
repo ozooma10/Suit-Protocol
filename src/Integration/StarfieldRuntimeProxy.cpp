@@ -159,9 +159,7 @@ namespace SuitProtocol
 
     void StarfieldRuntime::ResolveHelmetProfiles()
     {
-        m_equippedHelmetForm.reset();
-        m_equippedProfile = nullptr;
-        m_equippedModelFit.reset();
+        InvalidateEquippedHelmet();
         s_resolvedProfiles.clear();
         for (const auto& profile : s_profiles.Profiles()) {
             const auto formID = ResolveProfileForm(profile.form);
@@ -557,7 +555,8 @@ namespace SuitProtocol
         auto* helmet = ResolveStandaloneHelmet();
         const auto* actor = GetActor();
         if (!helmet || !actor) return false;
-        if (m_proxy && m_proxyHelmetForm == helmet->formID && m_proxyHelmetInstance.get() == m_equippedHelmetInstance.get()) return true;
+        if (m_proxy && m_proxyHelmetForm == helmet->formID && m_proxyHelmetInstance.get() == m_equippedHelmetInstance.get() &&
+            (m_wornHelmet ? m_proxyWornPath == m_wornHelmet->path : m_proxyWornPath.empty())) return true;
         if (m_proxyFailures >= kMaxProxyFailures && m_proxyFailedForm == helmet->formID &&
             m_proxyFailedInstance.get() == m_equippedHelmetInstance.get()) return false;
         DestroyProxy();
@@ -580,21 +579,27 @@ namespace SuitProtocol
             // Clone3D can synchronously touch model data, making it the prime
             // hitch suspect on the seal/unseal edge.
             FrameProfiler::Scope scope{ PerfZone::ProxyClone };
-            cloned = Util::CreateEquippedHelmetVisual(helmet, clone);
+            if (m_wornHelmet) {
+                clone = TakeWornShell();
+                cloned = clone != nullptr;
+            } else cloned = Util::CreateEquippedHelmetVisual(helmet, clone);
         }
         if (!cloned) {
-            REX::WARN("[Proxy] helmet {:08X} Clone3D produced no visual", helmet->formID);
+            REX::WARN("[Proxy] helmet {:08X} produced no visual", helmet->formID);
             NoteProxyFailure(helmet->formID, loading);
             return false;
         }
         clone->name = "SuitProtocol_HelmetProxy";
         (void)ResolveEquippedModelFit();
         if (!m_equippedModelFitDisabled) {
-            ApplyHelmetAppearance(clone, *helmet, m_equippedHelmetInstance.get(), *actor);
+            ApplyHelmetAppearance(clone, *helmet, m_equippedHelmetInstance.get(), *actor,
+                m_wornHelmet ? m_wornHelmet->addonID : 0);
         }
         // Failures are forgotten only once AttachProxy places the clone.
         m_proxy = std::move(clone);
         m_proxyHelmetForm = helmet->formID;
+        if (m_wornHelmet) m_proxyWornPath = m_wornHelmet->path;
+        else m_proxyWornPath.clear();
         m_proxyHelmetInstance = m_equippedHelmetInstance;
         // Clone3D(nullptr, ...) is independent of the actor's current 3D. Keep
         // the owned clone unbound until a live root is available for attachment.
@@ -865,6 +870,7 @@ namespace SuitProtocol
         m_stowedRetryFrames = 0;
         m_stowHandoffPhase = StowHandoffPhase::Pending;
         TickStowHandoff(Util::NowSeconds());
+        ReleaseWornHand();
     }
 
     void StarfieldRuntime::TickStowHandoff(double nowSeconds, bool loading)
@@ -1615,6 +1621,7 @@ namespace SuitProtocol
         LogAttachment("stow node", profile.stow);
         const auto* fit = ResolveEquippedModelFit();
         const std::string_view alignmentLabel = fit ? fit->id
+            : m_wornHelmet ? std::string_view{ "worn shell" }
             : m_equippedSkinnedGround ? std::string_view{ "none (skinned ground model)" }
             : std::string_view{ "none (profile placement)" };
         REX::INFO("[Proxy] model alignment: {}; ground='{}'; explicit hip placement={}",

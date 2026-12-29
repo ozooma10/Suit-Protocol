@@ -45,6 +45,7 @@ namespace SuitProtocol::Util
     // Load and clone a Starfield NIF directly from VFS (Data\Meshes\<meshPath> or BA2)
     // via BSModelDB::Demand + NiObject::Clone, requiring no ESM form.
     bool CreateLooseModelVisual(const char* meshPath, ::RE::NiPointer<::RE::NiAVObject>& out);
+    ::RE::NiPointer<::RE::NiAVObject> CloneVisual(::RE::NiAVObject& source);
 
     // Verified cache of BGSModelNode::nodes slot indices for a fixed set of owned visuals.
     // Checked in O(targets) against the live rig/array identity and node pointers; falls back

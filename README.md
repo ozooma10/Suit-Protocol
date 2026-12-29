@@ -14,7 +14,7 @@ Suit Protocol automatically removes your helmet when you enter breathable air, a
 - **Helmet stowed on your hip.** On a belt clip with physics, tucked against the hip, or hidden.
 - **Carry helmet.** Hotkey to carry helmet under arm.
 - **Modded helmets.** Vanilla helmets are fitted by hand. Other standalone helmets are fitted automatically.
-- **Helmet skins.** Workbench skins carry over to the animation, belt and fit editor when the skin covers the helmet's ground model.
+- **Helmet skins.** Workbench skins carry over to the animation and belt when the skin covers the model being carried. The fit editor uses the dropped model.
 
 ## Requirements
 
@@ -80,8 +80,9 @@ Thumbnails are generated locally as you browse. After half a second, Windows Gra
 - The helmet goes on when you are exposed, in either mode. Automatic mode also seals early when you open an airlock or a slow door into vacuum. After other doors, such as leaving your ship, you arrive with it already on.
 - Followers copy your **Toggle helmet**. **Carry helmet** is player-only.
 - A helmet you are holding stays in your hand through dialogue and Photo Mode.
-- Suits with a built-in helmet (Starborn, Apollo, Heavy Miner Powered Rig, and similar) or helmets without ground models are ignored.
-- Suit Protocol uses the same model you see when you drop a helmet. If a skin only changes the worn model, the helmet can still show its original colors in your hand or on your belt.
+- Suits with a built-in helmet (Starborn, Apollo, Heavy Miner Powered Rig, and similar) are ignored.
+- Suit Protocol normally uses the model you see when you drop a helmet. If a skin only changes the worn model, the dropped model can still show its original colors in your hand or on your belt.
+- On Starfield 1.16.244, a standalone helmet with no dropped model can use a copy of its worn model in the animation and on the belt. It needs an identifiable shell bound to the head. If the mod can't isolate one, the helmet skips the animation and belt. Fit and attached neck trim can vary by helmet.
 - During normal play Suit Protocol leaves spacesuit and helmet Actor Values alone. Followers animate while Starfield or your auto-hide mod shows their spacesuit.
 - Crew assigned only to a ship or outpost keep their normal outfits.
 

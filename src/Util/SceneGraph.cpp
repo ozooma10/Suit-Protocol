@@ -249,15 +249,15 @@ namespace SuitProtocol::Util
             static const REL::Relocation<Demand> demand{ REL::ID(127172) };
             return demand(path, outEntry, args);
         }
-
-        // NiObject::Clone
-        ::RE::NiObject* CloneObject(::RE::NiObject* proto)
-        {
-            using Clone = ::RE::NiObject* (*)(::RE::NiObject*);
-            static const REL::Relocation<Clone> clone{ REL::ID(147157) };
-            return clone(proto);
-        }
     } // namespace
+
+    ::RE::NiPointer<::RE::NiAVObject> CloneVisual(::RE::NiAVObject& source)
+    {
+        // NiObject::Clone returns a fresh refcount-0 clone.
+        using Clone = ::RE::NiObject* (*)(::RE::NiObject*);
+        static const REL::Relocation<Clone> clone{ REL::ID(147157) };
+        return ::RE::NiPointer<::RE::NiAVObject>{ static_cast<::RE::NiAVObject*>(clone(&source)) };
+    }
 
     bool CreateLooseModelVisual(const char* meshPath, ::RE::NiPointer<::RE::NiAVObject>& out)
     {
@@ -274,12 +274,7 @@ namespace SuitProtocol::Util
         //   entry->vtable[+0x08](entry) = release entry reference
         auto* proto = *reinterpret_cast<::RE::NiAVObject* const*>(reinterpret_cast<const std::byte*>(entry) + 0x20);
         ::RE::NiPointer<::RE::NiAVObject> cloned;
-        if (proto) {
-            // NiObject::Clone returns a fresh refcount-0 clone; NiPointer construction bumps 0 -> 1.
-            if (auto* raw = CloneObject(proto)) {
-                cloned = ::RE::NiPointer<::RE::NiAVObject>{ static_cast<::RE::NiAVObject*>(raw) };
-            }
-        }
+        if (proto) cloned = CloneVisual(*proto);
         using ReleaseEntryFn = void (*)(void*);
         const auto vtbl = *reinterpret_cast<const std::uintptr_t* const*>(entry);
         reinterpret_cast<ReleaseEntryFn>(vtbl[1])(entry);

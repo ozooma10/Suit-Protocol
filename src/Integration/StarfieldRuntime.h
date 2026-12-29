@@ -18,6 +18,7 @@
 #include "Core/HelmetVariation.h"
 #include "Integration/GeometryModelFade.h"
 #include "Integration/HairVisibility.h"
+#include "Integration/WornHelmet.h"
 #include "Integration/OSFSceneAPI.h"
 #include "Util/SceneGraph.h"
 
@@ -63,8 +64,10 @@ namespace SuitProtocol
         std::uintptr_t expectedRootAddr{};
         RE::NiPointer<RE::NiAVObject> proxy;
         RE::NiPointer<RE::NiAVObject> tether;
+        RE::NiPointer<RE::NiAVObject> hand;
+        std::uintptr_t handRootAddr{};
 
-        [[nodiscard]] bool Empty() const noexcept { return !proxy && !tether; }
+        [[nodiscard]] bool Empty() const noexcept { return !proxy && !tether && !hand; }
     };
 
     // The engine side of the protocol. Every method runs in OSF Animation's
@@ -155,12 +158,13 @@ namespace SuitProtocol
         void InvalidateEquippedHelmet()
         {
             InvalidateEquipmentObservation();
+            m_wornHelmet.reset();
+            m_preparedShell.reset();
             m_equippedModelFit.reset();
             m_equippedModelFitForm = 0;
             m_waitingForModelFit = false;
             m_stowFitChanged = false;
             m_equippedModelFitDisabled = false;
-            m_equippedCarriableCache.reset();
         }
         bool HasEquippedHelmet() const { return EquippedHelmetForm() != 0; }
         bool HasEquippedSpacesuitBody() const;
@@ -178,7 +182,7 @@ namespace SuitProtocol
         std::uint32_t StandaloneHelmetForm() const;
         // A measured or authored fit. Diagnostics only; animation does not require one.
         bool EquippedHelmetFitted() const;
-        // A standalone helmet whose ground model can be carried, fitted or not.
+        // A standalone helmet with a ground model or a private rigid head copy.
         // The player and companions animate any such helmet; an unfitted one gets no model correction.
         bool EquippedHelmetCarriable() const;
         bool StudioHipAvailable() const { return m_settings.ShowStowedHelmet(); }
@@ -254,6 +258,8 @@ namespace SuitProtocol
         const OSF::API::OSFEngineAPI* EngineAPI() const;
         std::int32_t StartActorScene(const char* scene, float blendIn = 0.25F, bool firstPerson = false, float speed = 1.0F);
         void ApplySceneHelmetAppearance(RE::Actor* actor, std::int32_t sceneHandle, bool restoreIdentity = false);
+        void ReleaseWornHand();
+        RE::NiPointer<RE::NiAVObject> TakeWornShell();
         RE::NiPointer<RE::NiAVObject> FirstPersonRoot() const;
         RE::NiPointer<RE::NiAVObject> ActiveFirstPersonRoot(RE::Actor* player) const;
         bool IsPlayerInFirstPersonView(RE::Actor* player) const;
@@ -349,6 +355,8 @@ namespace SuitProtocol
         mutable bool m_equippedSpacesuitBody{};
         mutable bool m_equippedSuitContainer{};
         mutable bool m_equippedSkinnedGround{};
+        mutable std::optional<WornHelmet> m_wornHelmet;
+        mutable RE::NiPointer<RE::NiAVObject> m_preparedShell;
         mutable bool m_equippedIntegratedSuit{}; // The worn spacesuit body is also the helmet.
         mutable std::optional<const HelmetModelFit*> m_equippedModelFit;
         mutable std::uint32_t m_equippedModelFitForm{};
@@ -399,6 +407,8 @@ namespace SuitProtocol
         };
         std::optional<PendingNodeTransition> m_pendingNodeTransition;
         RE::NiPointer<RE::NiAVObject> m_appearanceSceneProp;
+        std::uintptr_t m_wornHandRoot{};
+        bool m_wornHandFirstPerson{};
         bool m_activeFirstPersonScene{};
         std::uint64_t m_firstPersonAudioChannel{};
         std::uint64_t m_actorAudioChannel{};
@@ -462,6 +472,7 @@ namespace SuitProtocol
         RE::NiPointer<RE::NiAVObject> m_proxyActorRoot;
         Util::OwnedRigCache m_proxyRigCache{};
         std::uint32_t m_proxyHelmetForm{};
+        std::string m_proxyWornPath;
         ProxyLocation m_proxyLocation{ ProxyLocation::Detached };
         RE::NiPointer<RE::NiAVObject> m_proxyTarget;
         std::string m_proxyTargetName;

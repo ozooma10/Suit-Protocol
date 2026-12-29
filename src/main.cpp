@@ -5,6 +5,7 @@
 #include "Integration/HelmetFitMenu.h"
 #include "SFSE/Version.h"
 #include "Integration/HelmetGripRuntime.h"
+#include "Integration/WornHelmet.h"
 #include "Integration/OSFSceneAPI.h"
 #include "Integration/OSFSettings_Diagnostics.h"
 #include "Integration/PoseTelemetry.h"
@@ -81,6 +82,7 @@ namespace
             return;
         }
         if (runtime116244) {
+            SuitProtocol::Grip::EnableWornHelmets();
             SuitProtocol::RegisterHelmetFitMenu();
             SuitProtocol::Papyrus::InstallHelmetConditionHook();
         }
