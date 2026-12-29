@@ -413,6 +413,36 @@ namespace
 
         const Test::RuntimeFitFixture fixture;
         const auto& groundPart = fixture.groundPart;
+        auto pieces = ParseWornNifGeometry(fixture("meshes/clothes/test/boba.nif"));
+        auto rigid = RigidHeadPieces(pieces, fixture);
+        if (rigid.size() != 1 || rigid[0].shape != "TestHelmet:0" || rigid[0].boneCount != 2)
+            throw std::runtime_error("failed to select rigid helmet from SkinAttach");
+        pieces.push_back(pieces.front());
+        if (!RigidHeadPieces(pieces, fixture).empty()) throw std::runtime_error("accepted ambiguous worn shapes");
+        pieces.back().shape = "HelmetWithNeckSeal";
+        pieces.back().bones[1].boneName = "C_Neck1";
+        rigid = RigidHeadPieces(pieces, fixture);
+        if (rigid.size() != 2 || rigid.back().fixed.size() != 1 || rigid.back().fixed.front().index != 1)
+            throw std::runtime_error("lost head geometry sharing a shape with the neck");
+        // Both fixture bones have the same rotation. The offset in the second
+        // mesh-to-bone transform must cancel in prop space or the panel tears.
+        const auto& anchor = rigid.back().fixed.front().placement;
+        const auto& offset = pieces.back().bones[1].translation;
+        const auto head = HeadInPropSpace();
+        for (std::size_t row = 0; row < 3; ++row) {
+            auto origin = anchor.translation[row];
+            for (std::size_t col = 0; col < 3; ++col) origin += anchor.rotation[3 * row + col] * offset[col];
+            if (std::abs(origin - head.translation[row]) > 0.0001F)
+                throw std::runtime_error("neck and head bind poses separated");
+        }
+        if (!RigidHeadPieces(pieces, {}).empty()) throw std::runtime_error("accepted mixed shape without mesh data");
+        pieces.back().bones[0].boneName = "C_Neck1";
+        if (RigidHeadPieces(pieces, fixture).size() != 1) throw std::runtime_error("included neck-only geometry");
+        pieces.front().bones.clear();
+        if (!RigidHeadPieces(pieces, fixture).empty()) throw std::runtime_error("accepted mesh without a head binding");
+        if (head.scale != 1.0F || std::abs(head.translation[2] - 0.09556F) > 0.0001F ||
+            std::abs(head.rotation[2] + 1.0F) > 0.0001F)
+            throw std::runtime_error("wrong C_Head to prop space transform");
         const auto& groundVerts = fixture.groundVerts;
         const auto& groundRot90 = fixture.groundRot90;
         const auto loader = std::cref(fixture);

@@ -757,9 +757,79 @@ namespace SuitProtocol::Grip
                     if (!bd.ok) { bdOk = false; break; }
                     part.bones.push_back(std::move(bone));
                 }
-                if (bdOk && !part.bones.empty()) parts.push_back(std::move(part));
+                if (bdOk && !part.bones.empty()) {
+                    part.shape = nodeName(id);
+                    parts.push_back(std::move(part));
+                }
             }
             return parts;
+    }
+
+    namespace
+    {
+        ModelPlacement AsPlacement(const Rigid4& transform) noexcept
+        {
+            ModelPlacement placement{ .scale = 1.0F };
+            for (std::size_t i = 0; i < 9; ++i) placement.rotation[i] = static_cast<float>(transform.r[i]);
+            for (std::size_t i = 0; i < 3; ++i) placement.translation[i] = static_cast<float>(transform.t[i]);
+            return placement;
+        }
+
+        std::optional<Rigid4> SkinTransform(const WornBoneSkin& bone) noexcept
+        {
+            if (!std::isfinite(bone.scale) || std::abs(bone.scale - 1.0F) > 0.05F) return {};
+            Rigid4 skin{};
+            std::ranges::copy(bone.rotation, skin.r.begin());
+            std::ranges::copy(bone.translation, skin.t.begin());
+            if (!IsFinite(skin.t) || !IsNearProperRotation(skin.r)) return {};
+            skin.r = Orthonormalize(skin.r);
+            return skin;
+        }
+    }
+
+    std::vector<HeadPiece> RigidHeadPieces(std::span<const WornGeometryPart> parts, const MeshBytesLoader& load)
+    {
+        if (parts.size() > 128) return {};
+        std::vector<HeadPiece> result;
+        const auto isHead = [](const WornBoneSkin& bone) { return EqualNoCase(bone.boneName, "C_Head"); };
+        std::size_t fixedBones{};
+        auto remaining = Detail::kMaxFitVertices;
+        for (const auto& part : parts) {
+            const auto head = std::ranges::find_if(part.bones, isHead);
+            if (head == part.bones.end()) continue;
+            const auto headSkin = SkinTransform(*head);
+            if (!headSkin) return {};
+            HeadPiece piece{ part.shape, static_cast<std::uint32_t>(part.bones.size()), {} };
+            if (!std::ranges::all_of(part.bones, isHead)) {
+                if (!load || part.lod0Vertices > remaining) return {};
+                const auto index = static_cast<std::uint16_t>(head - part.bones.begin());
+                const auto mesh = ReadSkinnedMeshBone(load(part.lod0MeshPath), index);
+                if (!mesh || mesh->vertices.size() > remaining) return {};
+                remaining -= static_cast<std::uint32_t>(mesh->vertices.size());
+                if (mesh->rigidCount < 100) continue; // same minimum as the shell fitter
+                // Keep the bind pose rigid. For each mesh-to-bone transform B,
+                // its anchor A satisfies A * B = propFromHead * headFromMesh.
+                const auto propFromMesh = Compose(Inverse(kConstellationRef), *headSkin);
+                for (std::uint32_t i = 0; i < piece.boneCount; ++i) {
+                    if (isHead(part.bones[i])) continue;
+                    const auto bone = SkinTransform(part.bones[i]);
+                    if (!bone || ++fixedBones > 32) return {};
+                    piece.fixed.push_back({ i, AsPlacement(Compose(propFromMesh, Inverse(*bone))) });
+                }
+            }
+            // The engine can reorder children. Reject ambiguous matches instead of using block order.
+            if (part.shape.empty() || part.shape.contains('\0') ||
+                std::ranges::count(parts, part.shape, &WornGeometryPart::shape) != 1) return {};
+            result.push_back(std::move(piece));
+        }
+        return result;
+    }
+
+    ModelPlacement HeadInPropSpace() noexcept
+    {
+        // The skin already maps its vertices into C_Head space. The animation
+        // and belt both use the Constellation dropped helmet as their origin.
+        return AsPlacement(Inverse(kConstellationRef));
     }
 
     namespace
@@ -867,13 +937,8 @@ namespace SuitProtocol::Grip
                     const auto header = Detail::ParseMeshHeader(meshBytes);
                     if (!header) continue;
                     for (const std::uint16_t hi : headBones) {
-                        const auto& bone = wp.bones[hi];
-                        if (!std::isfinite(bone.scale) || std::abs(bone.scale - 1.0F) > 0.05F) continue;
-                        Rigid4 skin{};
-                        for (std::size_t k = 0; k < 9; ++k) skin.r[k] = bone.rotation[k];
-                        for (std::size_t k = 0; k < 3; ++k) skin.t[k] = bone.translation[k];
-                        if (!IsFinite(skin.t) || !IsNearProperRotation(skin.r)) continue;
-                        skin.r = Orthonormalize(skin.r);
+                        const auto skin = SkinTransform(wp.bones[hi]);
+                        if (!skin) continue;
 
                         if (header->count > remainingWornVertices) return {};
                         remainingWornVertices -= header->count;
@@ -882,7 +947,7 @@ namespace SuitProtocol::Grip
 
                         WornCandidate cand{};
                         cand.wornPath = wornPath;
-                        cand.skin = skin;
+                        cand.skin = *skin;
                         cand.rigidVerts.reserve(skinned->rigidCount);
                         for (std::size_t i = 0; i < skinned->vertices.size(); ++i) {
                             if (skinned->rigidMask[i] && IsFinite3(skinned->vertices[i]))

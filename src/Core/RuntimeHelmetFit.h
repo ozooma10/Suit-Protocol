@@ -28,7 +28,24 @@ namespace SuitProtocol::Grip
         std::uint32_t lod0Vertices{};
         std::string lod0MeshPath; // Normalized "geometries/<dir>/<hash>.mesh" when external.
         std::vector<WornBoneSkin> bones;
+        std::string shape;
     };
+
+    // Mixed shapes can contain both a faceplate and a flexible neck seal.
+    // Each non-head bone gets a private fixed pose relative to the prop.
+    struct FixedBone
+    {
+        std::uint32_t index;
+        ModelPlacement placement;
+    };
+    struct HeadPiece
+    {
+        std::string shape;
+        std::uint32_t boneCount;
+        std::vector<FixedBone> fixed;
+    };
+    std::vector<HeadPiece> RigidHeadPieces(std::span<const WornGeometryPart> parts, const MeshBytesLoader& load);
+    ModelPlacement HeadInPropSpace() noexcept;
 
     struct RuntimeFitResult
     {
