@@ -120,7 +120,8 @@ namespace SuitProtocol::Grip::Test
             };
 
             auto buildWornNif = [&](std::string_view meshFactory, std::uint32_t numVerts,
-                                    const std::array<float, 9>& skinR, const std::array<float, 3>& skinT) {
+                                    const std::array<float, 9>& skinR, const std::array<float, 3>& skinT,
+                                    std::span<const std::uint8_t> embedded = {}) {
                 std::vector<std::uint8_t> root;
                 appendU32(root, 0); appendU32(root, 0); appendI32(root, -1); appendU32(root, 0);
                 for (int k = 0; k < 3; ++k) appendF32(root, 0.0F);
@@ -131,20 +132,21 @@ namespace SuitProtocol::Grip::Test
 
                 std::vector<std::uint8_t> geo;
                 appendU32(geo, 1); appendU32(geo, 1); appendI32(geo, 2); // extra = block 2 (SkinAttach)
-                appendI32(geo, -1); appendU32(geo, 0);
+                appendI32(geo, -1); appendU32(geo, embedded.empty() ? 0 : 0x200);
                 for (int k = 0; k < 3; ++k) appendF32(geo, 0.0F);
                 for (float v : eye) appendF32(geo, v);
                 appendF32(geo, 1.0F); appendI32(geo, -1);
                 for (int k = 0; k < 10; ++k) appendF32(geo, 0.0F); // sphere + aabb
                 appendI32(geo, 3); appendI32(geo, -1); appendU32(geo, 0); // skin = block 3
                 appendU8(geo, 1); appendU32(geo, 0); appendU32(geo, numVerts); appendU32(geo, 0x40U);
-                appendStr32(geo, meshFactory);
+                if (embedded.empty()) appendStr32(geo, meshFactory);
+                else geo.insert(geo.end(), embedded.begin(), embedded.end());
 
                 // Duplicate C_Head entries with bone refs = -1 (mirrors modded Boba Fett 1313 NIFs).
                 std::vector<std::uint8_t> sa;
                 appendU32(sa, 2); appendU32(sa, 2);
                 appendStr32(sa, "C_Head");
-                appendStr32(sa, "C_Head");
+                appendStr32(sa, embedded.empty() ? "C_Head" : "C_Neck1");
 
                 std::vector<std::uint8_t> skinInst;
                 appendI32(skinInst, 0); appendI32(skinInst, 4); appendU32(skinInst, 2);
@@ -221,6 +223,8 @@ namespace SuitProtocol::Grip::Test
 
             vfs["geometries/test/boba_go.mesh"] = buildMesh(groundVerts, false);
             vfs["geometries/test/boba_worn.mesh"] = buildMesh(wornVerts, true, 0);
+            // An embedded LOD with stale outer counts and the external factory flag.
+            vfs["meshes/test/inline.nif"] = buildWornNif("", 4, skinR, skinT, vfs.at("geometries/test/boba_worn.mesh"));
             vfs["meshes/clothes/test/boba.nif"] = buildWornNif("test\\boba_worn", static_cast<std::uint32_t>(wornVerts.size()), skinR, skinT);
             // Unrelated flightcap addon to verify multi-addon filtering.
             std::vector<std::array<float, 3>> capVerts;

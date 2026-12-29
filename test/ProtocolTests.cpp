@@ -3582,6 +3582,11 @@ namespace
 
     TEST(TestHelmetModelFitsRequireBothPaths)
     {
+        constexpr auto ground = "Clothes\\Spacesuit_GroundCrew\\SpaceSuit_GroundCrew_01_Helmet_GO.nif";
+        CHECK(IsPlaceholderHelmetPair(ground, "Data/Meshes/Clothes/Tachy/Helmet_F.nif"));
+        CHECK(IsPlaceholderHelmetPair(ground, "clothes/tachy/helmet_2_f.nif"));
+        CHECK(!IsPlaceholderHelmetPair(ground, "clothes/spacesuit_groundcrew/spacesuit_groundcrew_helmet_m.nif"));
+        CHECK(!IsPlaceholderHelmetPair("custom/helmet_go.nif", "clothes/tachy/helmet_f.nif"));
         const auto fits = HelmetModelFits();
         CHECK(fits.size() == 19);
         for (const auto& fit : fits) {

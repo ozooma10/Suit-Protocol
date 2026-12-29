@@ -99,7 +99,8 @@ namespace SuitProtocol::Grip::Detail
 
     bool ReadAVObjectHeader(BinaryReader& in,
                             NifRigidTransform* outTransform,
-                            std::vector<std::int32_t>* outExtras)
+                            std::vector<std::int32_t>* outExtras,
+                            std::uint32_t* outFlags)
     {
         (void)in.Get<std::uint32_t>(); // name index
         const auto extraCount = in.Get<std::uint32_t>();
@@ -111,17 +112,18 @@ namespace SuitProtocol::Grip::Detail
         } else if (!in.Skip(std::size_t(extraCount) * 4)) {
             return false;
         }
+        (void)in.Get<std::int32_t>(); // controller
+        const auto flags = in.Get<std::uint32_t>();
+        if (outFlags) *outFlags = flags;
         if (outTransform) {
-            (void)in.Get<std::int32_t>();  // controller
-            (void)in.Get<std::uint32_t>(); // flags
             for (float& v : outTransform->t) v = in.Get<float>();
             for (float& v : outTransform->r) v = in.Get<float>();
             outTransform->s = in.Get<float>();
             (void)in.Get<std::int32_t>(); // collision
             return in.ok && IsValidTransform(*outTransform) && outTransform->s <= 100.0F;
         }
-        // Skip controller (4), flags (4), T (12), R (36), S (4), collision (4).
-        return in.Skip(4 + 4 + 12 + 36 + 4 + 4);
+        // Skip T (12), R (36), S (4), collision (4).
+        return in.Skip(12 + 36 + 4 + 4);
     }
 
     void ReadLod0ExternalMesh(BinaryReader& in, std::uint32_t& outVertices, std::string& outMeshPath)
@@ -132,8 +134,8 @@ namespace SuitProtocol::Grip::Detail
         (void)in.Get<std::uint32_t>(); // numIndices
         const auto numVerts = in.Get<std::uint32_t>();
         const auto meshFlags = in.Get<std::uint32_t>();
-        // Flag bit 6 (0x40) marks an external .mesh path; internal meshes carry
-        // inline vertex buffers instead of a path string.
+        // External meshes use bit 6. Embedded BSGeometry can also have
+        // this bit set, so the caller must check the object's flags first.
         if (in.ok && (meshFlags & 0x40U) != 0) {
             const auto meshStr = in.SizedView32();
             if (in.ok) {

@@ -29,10 +29,12 @@ namespace SuitProtocol::Grip
         std::string lod0MeshPath; // Normalized "geometries/<dir>/<hash>.mesh" when external.
         std::vector<WornBoneSkin> bones;
         std::string shape;
+        std::optional<std::uint32_t> embeddedHeadVertices;
     };
 
     // Mixed shapes can contain both a faceplate and a flexible neck seal.
     // Each non-head bone gets a private fixed pose relative to the prop.
+    inline constexpr std::size_t kMaxFixedAnchors = 32;
     struct FixedBone
     {
         std::uint32_t index;
@@ -62,7 +64,9 @@ namespace SuitProtocol::Grip
 
     // Parse a skinned Starfield NIF (v20.2.0.7, bsVersion 170..180) and return every
     // BSGeometry block carrying BSSkin::Instance / BSSkin::BoneData bone transforms.
-    std::vector<WornGeometryPart> ParseWornNifGeometry(std::span<const std::uint8_t> nif);
+    // The fit and belt readers request external mesh paths only. Shell selection
+    // can also measure head weights directly from inline vertex buffers.
+    std::vector<WornGeometryPart> ParseWornNifGeometry(std::span<const std::uint8_t> nif, bool includeEmbedded = false);
 
     // Parse quantized positions (metres) and rigid C_Head vertex mask (weight >= 0.999)
     // from a Starfield .mesh resource for a single bone index.

@@ -19,5 +19,6 @@ namespace SuitProtocol
     }
 
     RE::NiPointer<RE::NiAVObject> CreateWornHelmet(const WornHelmet& helmet);
+    bool ReplaceHelmetVisual(RE::NiAVObject& sceneProp, RE::NiAVObject& shell);
     void SetFirstPersonHelmetLayer(RE::NiAVObject& object);
 }

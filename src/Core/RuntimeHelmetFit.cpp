@@ -668,7 +668,7 @@ namespace SuitProtocol::Grip
         }
     } // namespace
 
-    std::vector<WornGeometryPart> ParseWornNifGeometry(std::span<const std::uint8_t> nif)
+    std::vector<WornGeometryPart> ParseWornNifGeometry(std::span<const std::uint8_t> nif, bool includeEmbedded)
     {
         const auto parsed = Detail::ParseNifContainer(nif, true, false);
             if (!parsed) return {};
@@ -685,12 +685,16 @@ namespace SuitProtocol::Grip
             };
 
             std::vector<WornGeometryPart> parts;
+            auto remainingEmbedded = Detail::kMaxFitVertices;
             std::vector<std::int32_t> extras;
             for (std::uint32_t id = 0; id < blockCount; ++id) {
                 if (parsed->BlockType(id) != "BSGeometry") continue;
                 BinaryReader geo{ parsed->blocks[id] };
                 extras.clear();
-                if (!Detail::ReadAVObjectHeader(geo, nullptr, &extras)) continue;
+                std::uint32_t flags{};
+                if (!Detail::ReadAVObjectHeader(geo, nullptr, &extras, &flags)) continue;
+                const bool embedded = (flags & 0x200U) != 0;
+                if (embedded && !includeEmbedded) continue;
                 // Skip bounding sphere (16), AABB center (12) + half-extents (12).
                 if (!geo.Skip(16 + 12 + 12)) continue;
                 const auto skinId = geo.Get<std::int32_t>();
@@ -700,8 +704,14 @@ namespace SuitProtocol::Grip
                 if (parsed->BlockType(static_cast<std::uint32_t>(skinId)) != "BSSkin::Instance") continue;
 
                 WornGeometryPart part{};
-                Detail::ReadLod0ExternalMesh(geo, part.lod0Vertices, part.lod0MeshPath);
-                if (part.lod0MeshPath.empty()) continue;
+                if (embedded) {
+                    // The outer LOD counts can be stale. The inline mesh after
+                    // numIndices, numVertices and flags has its own header.
+                    if (geo.Get<std::uint8_t>() != 1 || !geo.Skip(12)) continue;
+                } else {
+                    Detail::ReadLod0ExternalMesh(geo, part.lod0Vertices, part.lod0MeshPath);
+                    if (part.lod0MeshPath.empty()) continue;
+                }
 
                 BinaryReader skin{ parsed->blocks[static_cast<std::uint32_t>(skinId)] };
                 (void)skin.Get<std::int32_t>(); // skeleton root
@@ -758,6 +768,19 @@ namespace SuitProtocol::Grip
                     part.bones.push_back(std::move(bone));
                 }
                 if (bdOk && !part.bones.empty()) {
+                    if (embedded) {
+                        const auto head = std::ranges::find_if(part.bones, [](const WornBoneSkin& bone) {
+                            return EqualNoCase(bone.boneName, "C_Head");
+                        });
+                        if (head == part.bones.end()) continue;
+                        const auto header = Detail::ParseMeshHeader(geo.rest);
+                        if (!header || header->count > remainingEmbedded) return {};
+                        remainingEmbedded -= header->count;
+                        const auto mesh = ReadSkinnedMeshBone(geo.rest, static_cast<std::uint16_t>(head - part.bones.begin()));
+                        if (!mesh) return {};
+                        part.lod0Vertices = header->count;
+                        part.embeddedHeadVertices = mesh->rigidCount;
+                    }
                     part.shape = nodeName(id);
                     parts.push_back(std::move(part));
                 }
@@ -792,7 +815,7 @@ namespace SuitProtocol::Grip
         if (parts.size() > 128) return {};
         std::vector<HeadPiece> result;
         const auto isHead = [](const WornBoneSkin& bone) { return EqualNoCase(bone.boneName, "C_Head"); };
-        std::size_t fixedBones{};
+        std::uint32_t headVertices{};
         auto remaining = Detail::kMaxFitVertices;
         for (const auto& part : parts) {
             const auto head = std::ranges::find_if(part.bones, isHead);
@@ -800,20 +823,30 @@ namespace SuitProtocol::Grip
             const auto headSkin = SkinTransform(*head);
             if (!headSkin) return {};
             HeadPiece piece{ part.shape, static_cast<std::uint32_t>(part.bones.size()), {} };
-            if (!std::ranges::all_of(part.bones, isHead)) {
-                if (!load || part.lod0Vertices > remaining) return {};
+            if (part.lod0Vertices > remaining) return {};
+            auto vertices = part.lod0Vertices;
+            auto rigid = part.embeddedHeadVertices.value_or(vertices);
+            const bool mixed = !std::ranges::all_of(part.bones, isHead);
+            if (mixed && !part.embeddedHeadVertices) {
+                if (!load) return {};
                 const auto index = static_cast<std::uint16_t>(head - part.bones.begin());
                 const auto mesh = ReadSkinnedMeshBone(load(part.lod0MeshPath), index);
                 if (!mesh || mesh->vertices.size() > remaining) return {};
-                remaining -= static_cast<std::uint32_t>(mesh->vertices.size());
-                if (mesh->rigidCount < 100) continue; // same minimum as the shell fitter
+                vertices = static_cast<std::uint32_t>(mesh->vertices.size());
+                rigid = mesh->rigidCount;
+            }
+            remaining -= vertices;
+            // Keep small rigid trim, but leave neck- and torso-dominated shapes on the suit.
+            if (!rigid || rigid * 2 < vertices) continue;
+            headVertices += rigid;
+            if (mixed) {
                 // Keep the bind pose rigid. For each mesh-to-bone transform B,
                 // its anchor A satisfies A * B = propFromHead * headFromMesh.
                 const auto propFromMesh = Compose(Inverse(kConstellationRef), *headSkin);
                 for (std::uint32_t i = 0; i < piece.boneCount; ++i) {
                     if (isHead(part.bones[i])) continue;
                     const auto bone = SkinTransform(part.bones[i]);
-                    if (!bone || ++fixedBones > 32) return {};
+                    if (!bone || piece.fixed.size() >= kMaxFixedAnchors) return {};
                     piece.fixed.push_back({ i, AsPlacement(Compose(propFromMesh, Inverse(*bone))) });
                 }
             }
@@ -822,6 +855,8 @@ namespace SuitProtocol::Grip
                 std::ranges::count(parts, part.shape, &WornGeometryPart::shape) != 1) return {};
             result.push_back(std::move(piece));
         }
+        // A separate face-light addon can have a four-vertex dummy head skin.
+        if (headVertices < 100) return {};
         return result;
     }
 

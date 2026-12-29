@@ -124,7 +124,8 @@ namespace SuitProtocol::Grip::Detail
     // reads and validates the local rigid transform (otherwise skips those bytes).
     bool ReadAVObjectHeader(BinaryReader& in,
                             NifRigidTransform* outTransform,
-                            std::vector<std::int32_t>* outExtras = nullptr);
+                            std::vector<std::int32_t>* outExtras = nullptr,
+                            std::uint32_t* outFlags = nullptr);
 
     // Parse the optional LOD0 external .mesh reference at the tail of a BSGeometry block.
     void ReadLod0ExternalMesh(BinaryReader& in, std::uint32_t& outVertices, std::string& outMeshPath);

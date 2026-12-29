@@ -25,7 +25,14 @@ namespace SuitProtocol
         static_assert(offsetof(Skin, bones) == 0x18 && offsetof(Skin, transforms) == 0x28 &&
                       offsetof(Skin, root) == 0x38);
 
-        bool BindHead(RE::NiAVObject& geometry, const Grip::HeadPiece& piece, RE::NiNode& root, RE::NiNode& head)
+        struct FixedAnchor
+        {
+            ModelPlacement placement;
+            RE::NiAVObject* node; // Owned by the private root during binding.
+        };
+
+        bool BindHead(RE::NiAVObject& geometry, const Grip::HeadPiece& piece, RE::NiNode& root, RE::NiNode& head,
+            std::vector<FixedAnchor>& fixedAnchors)
         {
             const auto count = piece.boneCount;
             const Skin* shared{};
@@ -35,11 +42,19 @@ namespace SuitProtocol
 
             std::vector<RE::NiAVObject*> anchors(count, &head);
             for (const auto& fixed : piece.fixed) {
+                // Multi-part shells often repeat the entire bone table for every shape.
+                const auto found = std::ranges::find(fixedAnchors, fixed.placement, &FixedAnchor::placement);
+                if (found != fixedAnchors.end()) {
+                    anchors[fixed.index] = found->node;
+                    continue;
+                }
+                if (fixedAnchors.size() >= Grip::kMaxFixedAnchors) return false;
                 const auto anchor = Util::CloneVisual(head);
                 if (!anchor || anchor->parent || !anchor->GetAsNiNode()) return false;
                 anchor->name = "";
                 anchor->local = RuntimeDetail::TransformFromPlacement(fixed.placement);
                 if (!Util::AttachChild(&root, anchor.get())) return false;
+                fixedAnchors.push_back({ fixed.placement, anchor.get() });
                 anchors[fixed.index] = anchor.get();
             }
             // NiObject::Clone may share the original skin. Only ever edit a
@@ -94,6 +109,7 @@ namespace SuitProtocol
         head->name = "SuitProtocol_PropHead";
         head->local = RuntimeDetail::TransformFromPlacement(Grip::HeadInPropSpace());
         if (!Util::AttachChild(root.get(), head)) return {};
+        std::vector<FixedAnchor> fixedAnchors;
         for (const auto& piece : helmet.pieces) {
             RE::NiAVObject* geometry{};
             for (const auto& object : objects) {
@@ -101,7 +117,7 @@ namespace SuitProtocol
                 if (geometry) return {};
                 geometry = object.get();
             }
-            if (!geometry || !BindHead(*geometry, piece, *root, *head)) {
+            if (!geometry || !BindHead(*geometry, piece, *root, *head, fixedAnchors)) {
                 REX::WARN("[Proxy] worn model '{}' failed to bind '{}' (shape found={}, expected bones={})",
                     helmet.path, piece.shape, geometry != nullptr, piece.boneCount);
                 return {};
@@ -109,6 +125,25 @@ namespace SuitProtocol
             if (!Util::AttachChild(root.get(), geometry)) return {};
         }
         return root;
+    }
+
+    bool ReplaceHelmetVisual(RE::NiAVObject& sceneProp, RE::NiAVObject& shell)
+    {
+        auto* target = sceneProp.GetAsNiNode();
+        if (!target || shell.parent) return false;
+        std::vector<RE::NiPointer<RE::NiAVObject>> originals;
+        for (std::uint16_t i = 0; i < target->childrenSize; ++i) {
+            if (auto* child = target->children[i]) originals.emplace_back(child);
+        }
+        if (!Util::AttachChild(target, &shell)) return false;
+        for (const auto& original : originals) {
+            if (Util::DetachChild(target, original.get())) continue;
+            (void)Util::DetachChild(target, &shell);
+            for (const auto& restore : originals)
+                if (!restore->parent) (void)Util::AttachChild(target, restore.get());
+            return false;
+        }
+        return true;
     }
 
     void SetFirstPersonHelmetLayer(RE::NiAVObject& object)

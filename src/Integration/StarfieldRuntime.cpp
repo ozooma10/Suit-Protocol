@@ -1182,9 +1182,17 @@ namespace SuitProtocol
         if (ambiguous) { REX::WARN("[HelmetAppearance] ambiguous scene props; skipping"); return; }
         if (m_wornHandRoot && prop.get() != m_appearanceSceneProp.get()) ReleaseWornHand();
         const bool needsAppearance = !prop || prop.get() != m_appearanceSceneProp.get();
-        // OSF creates the ordinary prop from Clone3D. With no world model
-        // there is no OSF prop to move or destroy, so own just this copy.
-        if (!prop && root && !restoreIdentity && EquippedHelmetCarriable() && m_wornHelmet) {
+        if (prop && needsAppearance && m_wornHelmet) {
+            // Keep OSF's attachment, transforms and detach ownership for a
+            // borrowed dropped model. Replace only this scene clone's contents.
+            const auto shell = TakeWornShell();
+            if (!shell || !ReplaceHelmetVisual(*prop, *shell)) {
+                REX::WARN("[Proxy] failed to replace placeholder hand model");
+                return;
+            }
+            if (firstPerson) SetFirstPersonHelmetLayer(*shell);
+        } else if (!prop && root && !restoreIdentity && m_wornHelmet && EquippedHelmetCarriable()) {
+            // With no dropped model OSF has no prop to move or destroy.
             auto* carrier = root->GetObjectByName(CarrierNodeName(!firstPerson && m_leftHand));
             if (!carrier || !carrier->GetAsNiNode()) return;
             prop = TakeWornShell();
@@ -1204,12 +1212,12 @@ namespace SuitProtocol
         if (needsAppearance && !m_equippedModelFitDisabled) {
             if (auto* helmet = ResolveEquippedHelmet()) {
                 ApplyHelmetAppearance(prop, *helmet, m_equippedHelmetInstance.get(), *actor,
-                    m_wornHandRoot && m_wornHelmet ? m_wornHelmet->addonID : 0);
+                    m_wornHelmet ? m_wornHelmet->addonID : 0);
                 m_appearanceSceneProp = prop;
             }
         }
         CancelPickupBlend();
-        if (fit || restoreIdentity || m_wornHandRoot) {
+        if (fit || restoreIdentity || m_wornHelmet) {
             // Every attach resets OSF's local transform, even for the same object.
             // Every built-in scene attaches at identity. Rebuild from identity
             // on every cue, never from the already-corrected local transform.
@@ -2034,14 +2042,26 @@ namespace SuitProtocol
         // Cache the selection and failed lookups with the fit, keyed by armor
         // and wearer sex. An inventory refresh alone need not reread the NIF.
         const char* ground = helmet->worldModels[0].model.c_str();
-        if (!ground || !*ground) {
+        const bool missing = !ground || !*ground;
+        if (!missing) {
+            for (const auto& entry : helmet->modelArray) {
+                const auto* model = ResolveHelmetWornModel(entry.armorAddon, female);
+                const char* worn = model ? model->model.c_str() : nullptr;
+                if (!worn || !IsPlaceholderHelmetPair(ground, worn)) continue;
+                const auto overrideFit = s_modelFits.Lookup(ground, worn);
+                if (!overrideFit.disabled && !overrideFit.fit) m_wornHelmet = Grip::SelectWornHelmet(*helmet, female);
+                break;
+            }
+        } else {
             m_wornHelmet = Grip::SelectWornHelmet(*helmet, female);
+        }
+        if (missing || m_wornHelmet) {
             // Require a usable private copy before a scene can hide the real helmet.
             if (m_wornHelmet) m_preparedShell = CreateWornHelmet(*m_wornHelmet);
             if (!m_preparedShell) m_wornHelmet.reset();
             m_equippedModelFitDisabled = !m_wornHelmet;
-            REX::DEBUG("[Proxy] helmet {:08X} has no world model, worn shell '{}'", helmet->formID,
-                m_wornHelmet ? m_wornHelmet->path.c_str() : "unavailable");
+            REX::DEBUG("[Proxy] helmet {:08X} has {} world model, worn shell '{}'", helmet->formID,
+                missing ? "no" : "placeholder", m_wornHelmet ? m_wornHelmet->path.c_str() : "unavailable");
             return nullptr;
         }
         bool solved{};
@@ -2119,7 +2139,7 @@ namespace SuitProtocol
         }
         ResolveEquippedModelFit();
         const char* ground = helmet->worldModels[0].model.c_str();
-        if (!ground || !*ground) {
+        if (!ground || !*ground || m_wornHelmet) {
             const auto* actor = GetActor();
             return actor && actor->GetNPC() && m_wornHelmet.has_value();
         }

@@ -695,7 +695,7 @@ namespace SuitProtocol::Grip
             auto path = NormalizeModelPath(raw);
             if (!IsValidMeshPath(path) || IsSuitContainerModel(path) ||
                 path.contains("_1st") || path.contains("1stperson") || (result && path == result->path)) continue;
-            auto pieces = RigidHeadPieces(ParseWornNifGeometry(ReadResourceBytes("meshes/" + path)),
+            auto pieces = RigidHeadPieces(ParseWornNifGeometry(ReadResourceBytes("meshes/" + path), true),
                 [](const std::string& resource) { return ReadResourceBytes(resource); });
             if (pieces.empty()) continue;
             // Don't guess between multiple independent head accessories.

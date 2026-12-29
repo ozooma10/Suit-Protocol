@@ -413,10 +413,21 @@ namespace
 
         const Test::RuntimeFitFixture fixture;
         const auto& groundPart = fixture.groundPart;
+        const auto embedded = fixture("meshes/test/inline.nif");
+        auto inlineParts = ParseWornNifGeometry(embedded, true);
+        if (inlineParts.size() != 1 || inlineParts[0].lod0Vertices != fixture.groundVerts.size() ||
+            !inlineParts[0].lod0MeshPath.empty() || !ParseWornNifGeometry(embedded).empty() ||
+            RigidHeadPieces(inlineParts, {}).size() != 1)
+            throw std::runtime_error("embedded helmet did not use its inline vertex and weight buffers");
+        inlineParts[0].embeddedHeadVertices = 108;
+        if (!RigidHeadPieces(inlineParts, {}).empty()) throw std::runtime_error("kept a neck-dominated shape");
         auto pieces = ParseWornNifGeometry(fixture("meshes/clothes/test/boba.nif"));
         auto rigid = RigidHeadPieces(pieces, fixture);
         if (rigid.size() != 1 || rigid[0].shape != "TestHelmet:0" || rigid[0].boneCount != 2)
             throw std::runtime_error("failed to select rigid helmet from SkinAttach");
+        auto light = pieces;
+        light.front().lod0Vertices = 4;
+        if (!RigidHeadPieces(light, fixture).empty()) throw std::runtime_error("mistook face light for a helmet");
         pieces.push_back(pieces.front());
         if (!RigidHeadPieces(pieces, fixture).empty()) throw std::runtime_error("accepted ambiguous worn shapes");
         pieces.back().shape = "HelmetWithNeckSeal";
@@ -936,6 +947,19 @@ namespace
 int main(int argc, char** argv)
 {
     try {
+        if (argc == 4 && std::string_view(argv[1]) == "--worn-shell") {
+            const std::filesystem::path data(argv[2]);
+            const auto load = [&](const std::string& path) {
+                std::ifstream input(data / path, std::ios::binary);
+                if (!input) throw std::runtime_error("missing asset " + path);
+                return std::vector<std::uint8_t>(std::istreambuf_iterator<char>(input), {});
+            };
+            const auto parts = ParseWornNifGeometry(load(argv[3]), true);
+            const auto shell = RigidHeadPieces(parts, load);
+            for (const auto& shape : shell) std::cout << shape.shape << '\n';
+            std::cout << shell.size() << " of " << parts.size() << " shapes selected\n";
+            return shell.empty() ? 1 : 0;
+        }
         if (argc == 4 && std::string_view(argv[1]) == "--compile") {
             std::ifstream in(argv[2]);
             if (!in) throw std::runtime_error(std::string("failed to open ") + argv[2]);
