@@ -34,7 +34,19 @@ Results and captures go to `build/companion-acceptance`. A pass only covers stat
 
 ### Workbench helmet skins
 
-Use a disposable save with kine's Pirate Skin Pack and two Pirate Corsair helmets (`00066829`). Leave one stock and apply **White** to the other at a spacesuit workbench.
+For the third-person Corsair check, extract only `kine_spacesuit_pirate.esm` and `kine_spacesuit_pirate - Textures.ba2` to `build/skin-inspection`. Deploy the candidate to the MO2 mod named `Suit Protocol`. The test uses the harness seed in cell `002BE3A9`, a private profile and a fresh inventory stack per cycle. It attaches the pack's White OMOD (`932`) by file and local ID. No workbench input or change to Default is needed.
+
+```powershell
+$harness = Resolve-Path '../OSF Test Harness'
+$seed = (Get-Content "$harness/fixtures/fixture.json" -Raw | ConvertFrom-Json).files[0].name
+$pack = (Resolve-Path build/skin-inspection).Path
+$payload = @("$env:XSE_SF_MODS_PATH/Suit Protocol/SFSE/Plugins/Suit Protocol.dll", (Resolve-Path test/game/SuitProtocolCorsairTest.psc).Path) + @(Get-ChildItem $pack -File | ForEach-Object FullName)
+& "$harness/Submit-GameRun.ps1" -Script 'Suit Protocol\tools\Test-Companion.ps1' -ScriptArgs @('-Action','Start','-FixtureSave',"$harness/fixtures/saves/$seed",'-CandidateData',$pack,'-CorsairSkin') -Purpose 'Check Corsair skin in hand and on the belt' -Payload $payload -Look -Wait
+```
+
+After startup, run `./test/game/Run-CorsairSkin.ps1 -Skin White`, then repeat with `Stock` and `White`. Review the worn, removal, belt, equip and restored PNGs under `build/companion-acceptance/artifacts/<run>`. The script checks the equipped armor, transitions, visible proxy and AVM counts. A successful startup or script exit alone does not establish color. Stop the owned fixture with `Test-Companion.ps1 -Action Stop` as above, recording the actual outcome even if a check failed.
+
+To test switching between existing stacks, use a disposable save with kine's Pirate Skin Pack and two Pirate Corsair helmets (`00066829`). Leave one stock and apply **White** to the other at a spacesuit workbench.
 
 1. Equip the white copy. Compare the worn shell, removal in both camera views, carry, belt, fit editor and re-equip. The shell should stay white throughout.
 2. Equip the stock copy and repeat. The helmet should be red again. Switch back to white and confirm that the belt follows the equipped copy.
@@ -78,6 +90,7 @@ Capture any step with `./tools/Test-Companion.ps1 -Action Capture -Name editor`.
 | `Run-StowedHelmet` | Switch between belt clip, tucked, hidden and back | `-Automatic`, pass `-BenchDirectory` and start unsealed indoors with the Constellation helmet |
 | `Run-Performance` | Frame cost in play | `-Automatic` |
 | `first-person/Run-HelmetMotion` | First-person motion and camera switches | `-FirstPersonCandidate`, no `-Automatic` |
+| `Run-CorsairSkin` | White and stock Corsair captures | `-CorsairSkin` with the extracted pack as `-CandidateData` |
 | `Run-Deferrals`, `Run-DoorReversal`, `Run-HelmetVariants`, `Run-HelmetVisibility` | Waiting, doors, helmet models | `tools/Test-Arrival.ps1` |
 | `Run-InstalledHelmetCycles`, `Run-InstalledHelmetExclusions` | Modded helmets | `tools/Test-HelmetFits.ps1` |
 

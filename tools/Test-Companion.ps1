@@ -11,6 +11,7 @@ param(
     [switch]$AirlockCandidate,
     [switch]$MotionCapture,
     [switch]$FirstPersonCandidate,
+    [switch]$CorsairSkin,
     [string[]]$Commands = @(),
     [string]$Name = 'capture',
     [ValidateSet('passed','failed','blocked')][string]$Outcome = 'blocked',
@@ -19,8 +20,17 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 if ($Action -eq 'Start' -and $MotionCapture -and -not $Automatic) { throw '-MotionCapture requires -Automatic.' }
-if ($Action -eq 'Start' -and $FirstPersonCandidate -and $Automatic) {
-    throw 'First-person testing runs in Manual mode.'
+$manualFixture = $FirstPersonCandidate -or $CorsairSkin
+if ($Action -eq 'Start' -and $manualFixture -and $Automatic) {
+    throw 'First-person and Corsair testing run in Manual mode.'
+}
+if ($Action -eq 'Start' -and $CorsairSkin) {
+    if ($FirstPersonCandidate) { throw 'Choose either -CorsairSkin or -FirstPersonCandidate for the private fixture.' }
+    foreach ($asset in 'kine_spacesuit_pirate.esm','kine_spacesuit_pirate - Textures.ba2') {
+        if (!$CandidateData -or !(Test-Path -LiteralPath (Join-Path $CandidateData $asset) -PathType Leaf)) {
+            throw "Corsair testing requires $asset in -CandidateData."
+        }
+    }
 }
 $repo = Split-Path $PSScriptRoot -Parent
 $bench = Join-Path $repo 'build/companion-acceptance'
@@ -69,6 +79,14 @@ try {
             $lines = @(Get-Content -LiteralPath (Join-Path $sourceProfile 'modlist.txt'))
             $disabled = @('OSF Test Harness','OSF Testing - Auto Load','Auto Load')
             $required = @('Suit Protocol','OSF Animation')
+            if ($CorsairSkin -and '+Trainwreck - A Crash Logger' -in $lines) {
+                $required += 'Trainwreck - A Crash Logger'
+            }
+            if ($manualFixture) {
+                foreach ($mod in $required) {
+                    if ("-$mod" -notin $lines -and "+$mod" -notin $lines) { $lines += "+$mod" }
+                }
+            }
             if ($GangsAllHere) {
                 $gangMod = "The Gang's All Here - Multiple Companions and Crew"
                 $gangPlugin = 'Aurie_TheGangsAllHere.esm'
@@ -89,14 +107,16 @@ try {
                 $script:Run.gangsAllHere = $gangPlugin
             }
             $lines = @($lines | ForEach-Object {
-                if ($FirstPersonCandidate -and $_.StartsWith('+') -and $_.Substring(1) -notin ($required + @('OSF Settings','OSF UI','Baka Achievement Enabler (SFSE)','Undelayed Launching - Latest Version')) -and $_ -notlike '+*Address Library*') { '-' + $_.Substring(1) }
+                if ($manualFixture -and $_.StartsWith('+') -and $_.Substring(1) -notin ($required + @('OSF Settings','OSF UI','Baka Achievement Enabler (SFSE)','Undelayed Launching - Latest Version')) -and $_ -notlike '+*Address Library*') { '-' + $_.Substring(1) }
                 elseif ($_.StartsWith('+') -and $_.Substring(1) -in $disabled) { '-' + $_.Substring(1) }
                 elseif ($_.StartsWith('-') -and $_.Substring(1) -in $required) { '+' + $_.Substring(1) }
                 else { $_ }
             })
             $lines = @(@($outputName, $script:HarnessModName, $script:AutoLoadModName) | ForEach-Object { '+' + $_ }) + $lines
             [IO.File]::WriteAllLines((Join-Path $script:ProfileRoot 'modlist.txt'), $lines)
-            Copy-Tree (Join-Path $script:ModRoot 'Auto Load') (Join-Path $script:ModRoot $script:AutoLoadModName)
+            $autoLoad = Join-Path $script:ModRoot 'Auto Load'
+            if (!(Test-Path -LiteralPath $autoLoad)) { $autoLoad = Join-Path $script:ModRoot 'OSF Testing - Auto Load' }
+            Copy-Tree $autoLoad (Join-Path $script:ModRoot $script:AutoLoadModName)
             $payload = Join-Path $script:ModRoot $script:HarnessModName
             $pluginDir = Join-Path $payload 'SFSE/Plugins'
             [IO.Directory]::CreateDirectory($pluginDir) | Out-Null
@@ -111,7 +131,7 @@ try {
                     Copy-Item -LiteralPath $file.FullName -Destination $destination
                 }
             }
-            if ($Automatic -or $FirstPersonCandidate) {
+            if ($Automatic -or $manualFixture) {
                 $override = Join-Path $script:Config.MO2 'overwrite/SFSE/Plugins/OSFSettingsTestHarness.json'
                 if (Test-Path -LiteralPath $override) { throw 'Shared overwrite would override private Settings isolation.' }
                 $settingsRoot = if ($CandidateSettings) { (Resolve-Path -LiteralPath $CandidateSettings).Path }
@@ -136,20 +156,20 @@ try {
                 $script:Run.automaticCompanion = [bool]$Automatic
                 $script:Run.settingsValues = $values
             }
-            if ($FirstPersonCandidate) {
+            if ($manualFixture) {
                 $plugins = Join-Path $script:ProfileRoot 'plugins.txt'
                 $entries = @(Get-Content -LiteralPath $plugins)
-                foreach ($plugin in @('SuitProtocolHelmetFixture.esm')) {
-                    if ((Test-Path -LiteralPath (Join-Path $payload $plugin)) -and $entries -notcontains "*$plugin") {
-                        $entries = @($entries | Where-Object { $_ -ne $plugin }) + "*$plugin"
-                    }
+                $plugin = if ($CorsairSkin) { 'kine_spacesuit_pirate.esm' } else { 'SuitProtocolHelmetFixture.esm' }
+                if ((Test-Path -LiteralPath (Join-Path $payload $plugin)) -and $entries -notcontains "*$plugin") {
+                    $entries = @($entries | Where-Object { $_ -ne $plugin }) + "*$plugin"
                 }
                 [IO.File]::WriteAllLines($plugins, $entries)
                 $custom = Join-Path $script:ProfileRoot 'StarfieldCustom.ini'
                 Set-IniValue $custom Archive bInvalidateOlderFiles 1
                 Set-IniValue $custom Archive sResourceDataDirsFinal ''
                 Set-IniValue $custom Camera bDisableAutoVanityMode 1
-                $script:Run.firstPersonCandidate = $true
+                $script:Run.firstPersonCandidate = [bool]$FirstPersonCandidate
+                $script:Run.corsairSkin = [bool]$CorsairSkin
             }
             $scripts = Join-Path $payload 'Scripts'
             [IO.Directory]::CreateDirectory($scripts) | Out-Null
@@ -174,7 +194,7 @@ try {
             }
             $imports = 'C:/Modding/Starfield/PapyrusSource'
             $compiler = Join-Path $script:Config.Game 'Tools/Papyrus Compiler/PapyrusCompiler.exe'
-            $fixtureScripts = @('SuitProtocolCompanionTest')
+            $fixtureScripts = @(if ($CorsairSkin) { 'SuitProtocolCorsairTest' } else { 'SuitProtocolCompanionTest' })
             $candidateScripts = @()
             if ($Automatic) {
                 $fixtureScripts += @('SuitProtocolDoorTest','SuitProtocolFollowerTest','SuitProtocolShipTest','SuitProtocolDeathTest')
@@ -239,7 +259,7 @@ try {
             Set-IniValue $settings 'custom_overwrites' ($script:Config.Executable.Replace(' ', '%20')) $outputName
             $relative = [IO.Path]::GetRelativePath($script:GameDocuments, $script:SaveRoot) + '\'
             foreach ($ini in @('Starfield.ini','StarfieldCustom.ini')) { Set-IniValue (Join-Path $script:ProfileRoot $ini) 'General' 'sLocalSavePath' $relative }
-            if ($Automatic -or $FirstPersonCandidate) {
+            if ($Automatic -or $manualFixture) {
                 foreach ($key in @('bEnableLogging','bEnableTrace')) { Set-IniValue (Join-Path $script:ProfileRoot 'StarfieldCustom.ini') 'Papyrus' $key '1' }
             }
             foreach ($key in @('bSaveOnPause','bSaveOnTravel','bSaveOnWait','bSaveOnRest')) { Set-IniValue (Join-Path $script:ProfileRoot 'StarfieldPrefs.ini') 'GamePlay' $key '0' }
