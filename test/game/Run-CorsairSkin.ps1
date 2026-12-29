@@ -36,7 +36,17 @@ try {
     Command @('cgf "SuitProtocolNative.ForceReconciliation"', "player.setangle z $FrontAngle")
     $null = Wait-PlayerSettled SEALED -NoPending
     Command 'cgf "SuitProtocolNative.DebugDumpHelmet"'
-    $null = Wait-Observed 'equipped Corsair' { Since $mark } { param($s) $s -match 'diagnostic: helmet 00066829 ' } 5
+    $observed = Wait-Observed 'equipped Corsair' { Since $mark } {
+        param($s) $s -match 'diagnostic: helmet 00066829 ' -and $s -match 'model alignment:'
+    } 5
+    if ($script:Run['corsairNoWorld']) {
+        Assert-SuitObservation 'missing world model and resolved shell' (
+            $observed -match "equipped ARMO 00066829 .*ground=''" -and
+            $observed -match "model alignment: worn shell; ground=''"
+        ) $observed
+    } else {
+        Assert-SuitObservation 'normal world model' ($observed -match "equipped ARMO 00066829 .*ground='[^']+\.nif'") $observed
+    }
     $null = Save-Capture "$attempt-corsair-$Skin-worn"
     Capture-Transition 'remove' 'UNSEALED'
     Command "player.setangle z $StowAngle" 0.4

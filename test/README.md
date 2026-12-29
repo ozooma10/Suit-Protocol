@@ -46,6 +46,8 @@ $payload = @("$env:XSE_SF_MODS_PATH/Suit Protocol/SFSE/Plugins/Suit Protocol.dll
 
 After startup, run `./test/game/Run-CorsairSkin.ps1 -Skin White`, then repeat with `Stock` and `White`. Review the worn, removal, belt, equip and restored PNGs under `build/companion-acceptance/artifacts/<run>`. The script checks the equipped armor, transitions, visible proxy and AVM counts. A successful startup or script exit alone does not establish color. Stop the owned fixture with `Test-Companion.ps1 -Action Stop` as above, recording the actual outcome even if a check failed.
 
+For a missing-world-model test, put the same two pack files in a separate private directory. With NumPy installed, run `python test/game/build_corsair_fixture.py "<game>/Data/Starfield.esm" "<private directory>"` and point `$pack` above at that directory. This adds an override of just the Corsair armor, keeping its original worn addon. The runner requires an empty world path in the equipped armor dump and a successful worn-shell selection. Never ship this fixture.
+
 To test switching between existing stacks, use a disposable save with kine's Pirate Skin Pack and two Pirate Corsair helmets (`00066829`). Leave one stock and apply **White** to the other at a spacesuit workbench.
 
 1. Equip the white copy. Compare the worn shell, removal in both camera views, carry, belt, fit editor and re-equip. The shell should stay white throughout.

@@ -159,10 +159,13 @@ try {
             if ($manualFixture) {
                 $plugins = Join-Path $script:ProfileRoot 'plugins.txt'
                 $entries = @(Get-Content -LiteralPath $plugins)
-                $plugin = if ($CorsairSkin) { 'kine_spacesuit_pirate.esm' } else { 'SuitProtocolHelmetFixture.esm' }
-                if ((Test-Path -LiteralPath (Join-Path $payload $plugin)) -and $entries -notcontains "*$plugin") {
-                    $entries = @($entries | Where-Object { $_ -ne $plugin }) + "*$plugin"
+                $fixtures = if ($CorsairSkin) { 'kine_spacesuit_pirate.esm','SuitProtocolCorsairNoWorld.esm' } else { 'SuitProtocolHelmetFixture.esm' }
+                foreach ($plugin in $fixtures) {
+                    if ((Test-Path -LiteralPath (Join-Path $payload $plugin)) -and $entries -notcontains "*$plugin") {
+                        $entries = @($entries | Where-Object { $_ -ne $plugin }) + "*$plugin"
+                    }
                 }
+                $script:Run.corsairNoWorld = '*SuitProtocolCorsairNoWorld.esm' -in $entries
                 [IO.File]::WriteAllLines($plugins, $entries)
                 $custom = Join-Path $script:ProfileRoot 'StarfieldCustom.ini'
                 Set-IniValue $custom Archive bInvalidateOlderFiles 1
