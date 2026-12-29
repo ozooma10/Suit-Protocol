@@ -12,6 +12,7 @@ param(
     [switch]$MotionCapture,
     [switch]$FirstPersonCandidate,
     [switch]$CorsairSkin,
+    [ValidatePattern('^[^\\/:*?"<>|\r\n]+\.es[mpl]$')][string]$HelmetPlugin,
     [string[]]$Commands = @(),
     [string]$Name = 'capture',
     [ValidateSet('passed','failed','blocked')][string]$Outcome = 'blocked',
@@ -20,9 +21,15 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 if ($Action -eq 'Start' -and $MotionCapture -and -not $Automatic) { throw '-MotionCapture requires -Automatic.' }
-$manualFixture = $FirstPersonCandidate -or $CorsairSkin
+$manualFixture = $FirstPersonCandidate -or $CorsairSkin -or $HelmetPlugin
 if ($Action -eq 'Start' -and $manualFixture -and $Automatic) {
-    throw 'First-person and Corsair testing run in Manual mode.'
+    throw 'First-person and helmet testing run in Manual mode.'
+}
+if ($Action -eq 'Start' -and $HelmetPlugin) {
+    if ($FirstPersonCandidate -or $CorsairSkin) { throw 'Use one manual helmet fixture at a time.' }
+    if (!$CandidateData -or !(Test-Path -LiteralPath (Join-Path $CandidateData $HelmetPlugin) -PathType Leaf)) {
+        throw "Missing helmet plugin in -CandidateData: $HelmetPlugin"
+    }
 }
 if ($Action -eq 'Start' -and $CorsairSkin) {
     if ($FirstPersonCandidate) { throw 'Choose either -CorsairSkin or -FirstPersonCandidate for the private fixture.' }
@@ -79,7 +86,7 @@ try {
             $lines = @(Get-Content -LiteralPath (Join-Path $sourceProfile 'modlist.txt'))
             $disabled = @('OSF Test Harness','OSF Testing - Auto Load','Auto Load')
             $required = @('Suit Protocol','OSF Animation')
-            if ($CorsairSkin -and '+Trainwreck - A Crash Logger' -in $lines) {
+            if (($CorsairSkin -or $HelmetPlugin) -and '+Trainwreck - A Crash Logger' -in $lines) {
                 $required += 'Trainwreck - A Crash Logger'
             }
             if ($manualFixture) {
@@ -159,7 +166,9 @@ try {
             if ($manualFixture) {
                 $plugins = Join-Path $script:ProfileRoot 'plugins.txt'
                 $entries = @(Get-Content -LiteralPath $plugins)
-                $fixtures = if ($CorsairSkin) { 'kine_spacesuit_pirate.esm','SuitProtocolCorsairNoWorld.esm' } else { 'SuitProtocolHelmetFixture.esm' }
+                $fixtures = if ($HelmetPlugin) { $HelmetPlugin }
+                    elseif ($CorsairSkin) { 'kine_spacesuit_pirate.esm','SuitProtocolCorsairNoWorld.esm' }
+                    else { 'SuitProtocolHelmetFixture.esm' }
                 foreach ($plugin in $fixtures) {
                     if ((Test-Path -LiteralPath (Join-Path $payload $plugin)) -and $entries -notcontains "*$plugin") {
                         $entries = @($entries | Where-Object { $_ -ne $plugin }) + "*$plugin"
@@ -173,6 +182,7 @@ try {
                 Set-IniValue $custom Camera bDisableAutoVanityMode 1
                 $script:Run.firstPersonCandidate = [bool]$FirstPersonCandidate
                 $script:Run.corsairSkin = [bool]$CorsairSkin
+                $script:Run.helmetPlugin = $HelmetPlugin
             }
             $scripts = Join-Path $payload 'Scripts'
             [IO.Directory]::CreateDirectory($scripts) | Out-Null
@@ -197,7 +207,9 @@ try {
             }
             $imports = 'C:/Modding/Starfield/PapyrusSource'
             $compiler = Join-Path $script:Config.Game 'Tools/Papyrus Compiler/PapyrusCompiler.exe'
-            $fixtureScripts = @(if ($CorsairSkin) { 'SuitProtocolCorsairTest' } else { 'SuitProtocolCompanionTest' })
+            $fixtureScripts = @(if ($HelmetPlugin) { 'SuitProtocolHelmetTest' }
+                elseif ($CorsairSkin) { 'SuitProtocolCorsairTest' }
+                else { 'SuitProtocolCompanionTest' })
             $candidateScripts = @()
             if ($Automatic) {
                 $fixtureScripts += @('SuitProtocolDoorTest','SuitProtocolFollowerTest','SuitProtocolShipTest','SuitProtocolDeathTest')

@@ -48,6 +48,20 @@ After startup, run `./test/game/Run-CorsairSkin.ps1 -Skin White`, then repeat wi
 
 For a missing-world-model test, put the same two pack files in a separate private directory. With NumPy installed, run `python test/game/build_corsair_fixture.py "<game>/Data/Starfield.esm" "<private directory>"` and point `$pack` above at that directory. This adds an override of just the Corsair armor, keeping its original worn addon. The runner requires an empty world path in the equipped armor dump and a successful worn-shell selection. Never ship this fixture.
 
+For another plugin, use the same queue command with its extracted Data directory as `$pack`.
+Replace `-CorsairSkin` with `'-HelmetPlugin','Tachy.esm'` in the argument array and pin
+`test/game/SuitProtocolHelmetTest.psc` in place of the Corsair script. Use the plugin's own
+name, local armor ID and editor ID. Tachy Suit 1.1 has two spacesuit helmets to check.
+
+```powershell
+./test/game/Run-ModdedHelmet.ps1 -LocalID 0x901 -EditorID Tachy_Helmet_SS -ExpectWorn
+./test/game/Run-ModdedHelmet.ps1 -LocalID 0x902 -EditorID Tachy_Helmet_2_SS -ExpectWorn
+```
+
+Compare the worn, removal, belt, equip and restored images. Verify the selected helmet matches
+the worn version throughout. Stop and clean up the owned profile as above. For an offline check
+with loose meshes, run `suit-protocol-grip-check --worn-shell <Data> meshes/clothes/tachy/helmet_f.nif`.
+
 To test switching between existing stacks, use a disposable save with kine's Pirate Skin Pack and two Pirate Corsair helmets (`00066829`). Leave one stock and apply **White** to the other at a spacesuit workbench.
 
 1. Equip the white copy. Compare the worn shell, removal in both camera views, carry, belt, fit editor and re-equip. The shell should stay white throughout.
