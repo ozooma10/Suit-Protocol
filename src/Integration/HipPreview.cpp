@@ -648,17 +648,15 @@ namespace SuitProtocol
         if (!actor || !profile.SupportsProxy() || profile.stow.node != "C_Hips") return false;
         const bool inherited = !StarfieldRuntime::s_resolvedProfiles.contains(armor->formID);
         const auto* npc = actor->GetNPC();
-        HelmetModelFit storage{};
-        bool disabled{}, verified{}, pendingFit{}, solved{};
         const auto completedFits = Grip::CompletedFits();
-        const auto* fit = inherited ? StarfieldRuntime::ResolveModelFit(actor, armor, npc && npc->IsFemale(),
-            storage, disabled, verified, pendingFit, solved) : nullptr;
-        if (disabled) return false;
+        const auto model = inherited ? StarfieldRuntime::ResolveModelFit(*actor, *armor, npc && npc->IsFemale(),
+            StarfieldRuntime::ModelUse::kPreview) : StarfieldRuntime::HelmetModel{};
+        if (model.disabled) return false;
         m_pendingHelmet.reset();
         m_pendingMeasure.reset();
-        m_fit.reset();
-        if (pendingFit) m_pendingHelmet = completedFits;
-        if (fit) m_fit = *fit;
+        if (model.pending) m_pendingHelmet = completedFits;
+        m_fit = model.fit;
+        const auto* fit = model.Fit();
         if (clipped) {
             bool pending{};
             const auto completed = Grip::CompletedSuitMeasures();

@@ -7,6 +7,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 #include <nlohmann/json.hpp>
 
@@ -121,6 +122,10 @@ namespace SuitProtocol::Grip
         bool female{};
         bool operator==(const LibraryMatch&) const = default;
     };
+    // Only the shipped matches describe the original dropped/worn pairings.
+    bool UsesBorrowedHelmetModel(std::span<const LibraryMatch> defaults, std::string_view ground,
+        std::span<const std::string> wornPaths) noexcept;
+
     struct LibraryPackage
     {
         std::array<std::string, kOutputBones> outputNames{};

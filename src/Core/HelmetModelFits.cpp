@@ -15,14 +15,6 @@ namespace SuitProtocol
         return StartsWithPath(path, "setdressing/spacesuitcontainer") || StartsWithPath(path, "setdressing/outfitcontainer");
     }
 
-    bool IsPlaceholderHelmetPair(std::string_view ground, std::string_view worn) noexcept
-    {
-        // Tachy Suit 1.1 uses Ground Crew for both spacesuit helmets. Match
-        // both paths so vanilla helmets and replacements with their own props keep their model.
-        return SameModelPath(ground, "clothes/spacesuit_groundcrew/spacesuit_groundcrew_01_helmet_go.nif") &&
-               (SameModelPath(worn, "clothes/tachy/helmet_f.nif") || SameModelPath(worn, "clothes/tachy/helmet_2_f.nif"));
-    }
-
     const HelmetModelFit* FindHelmetModelFit(std::string_view ground, std::string_view worn) noexcept
     {
         for (const auto& fit : kHelmetModelFits) {

@@ -30,10 +30,6 @@ namespace SuitProtocol
     // Integrated suit ground models are storage cases, unsuitable for a helmet prop.
     bool IsSuitContainerModel(std::string_view path) noexcept;
 
-    // Some standalone helmets reuse an unrelated vanilla dropped mesh.
-    bool IsPlaceholderHelmetPair(std::string_view ground, std::string_view worn) noexcept;
-
-
     struct ModelPlacement
     {
         // Row-major storage of a standard column-vector rotation; metres.

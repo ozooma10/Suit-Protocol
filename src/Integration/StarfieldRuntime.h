@@ -158,13 +158,9 @@ namespace SuitProtocol
         void InvalidateEquippedHelmet()
         {
             InvalidateEquipmentObservation();
-            m_wornHelmet.reset();
-            m_preparedShell.reset();
-            m_equippedModelFit.reset();
+            m_helmetModel = {};
             m_equippedModelFitForm = 0;
-            m_waitingForModelFit = false;
             m_stowFitChanged = false;
-            m_equippedModelFitDisabled = false;
         }
         bool HasEquippedHelmet() const { return EquippedHelmetForm() != 0; }
         bool HasEquippedSpacesuitBody() const;
@@ -283,8 +279,20 @@ namespace SuitProtocol
         std::optional<std::uint32_t> ResolveProfileForm(std::string_view form) const;
         const HelmetProfile& ResolveProfile(std::uint32_t formID) const;
         const HelmetModelFit* ResolveEquippedModelFit() const;
-        static const HelmetModelFit* ResolveModelFit(RE::Actor* actor, RE::TESObjectARMO* helmet, bool female,
-            HelmetModelFit& storage, bool& disabled, bool& verified, bool& pending, bool& solved);
+        enum class ModelUse { kCarry, kPreview };
+        struct HelmetModel
+        {
+            std::optional<HelmetModelFit> fit;
+            std::optional<WornHelmet> worn;
+            RE::NiPointer<RE::NiAVObject> preparedShell;
+            bool disabled{};
+            bool verified{};
+            bool pending{};
+            bool solved{};
+
+            const HelmetModelFit* Fit() const noexcept { return fit ? &*fit : nullptr; }
+        };
+        static HelmetModel ResolveModelFit(RE::Actor& actor, RE::TESObjectARMO& helmet, bool female, ModelUse use);
         void ApplyProxyTransform(const ProxyAttachment& attachment);
         bool RefreshProxyVisual();
 
@@ -355,18 +363,12 @@ namespace SuitProtocol
         mutable bool m_equippedSpacesuitBody{};
         mutable bool m_equippedSuitContainer{};
         mutable bool m_equippedSkinnedGround{};
-        mutable std::optional<WornHelmet> m_wornHelmet;
-        mutable RE::NiPointer<RE::NiAVObject> m_preparedShell;
         mutable bool m_equippedIntegratedSuit{}; // The worn spacesuit body is also the helmet.
-        mutable std::optional<const HelmetModelFit*> m_equippedModelFit;
+        mutable HelmetModel m_helmetModel;
         mutable std::uint32_t m_equippedModelFitForm{};
-        mutable bool m_waitingForModelFit{};
         mutable bool m_stowFitChanged{};
         mutable std::uint64_t m_completedFits{};
-        mutable HelmetModelFit m_authoredModelFit{};
         mutable std::uint64_t m_fitRevision{};
-        mutable bool m_equippedModelFitDisabled{};
-        mutable bool m_equippedModelFitVerified{};
         mutable bool m_equippedModelFemale{};
         mutable std::optional<bool> m_equippedCarriableCache;
         bool m_samplingFrame{};

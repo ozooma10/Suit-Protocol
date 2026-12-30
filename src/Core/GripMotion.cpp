@@ -1309,6 +1309,25 @@ namespace SuitProtocol::Grip
         return out;
     }
 
+    bool UsesBorrowedHelmetModel(std::span<const LibraryMatch> defaults, std::string_view ground,
+        std::span<const std::string> wornPaths) noexcept
+    {
+        if (ground.empty() || wornPaths.empty()) return false;
+        bool knownGround = false;
+        for (const auto& entry : defaults) {
+            if (!SameModelPath(ground, entry.ground)) continue;
+            knownGround = true;
+            // Some helmets have several variants or extra addons. Keep the
+            // dropped model if any selected mesh belongs with it.
+            for (const auto& expected : entry.meshes) {
+                for (const auto& worn : wornPaths) {
+                    if (SameModelPath(worn, expected)) return false;
+                }
+            }
+        }
+        return knownGround;
+    }
+
     LibraryMatch ParseLibraryMatch(const Json& j, const CompiledLibrary& library)
     {
         LibraryMatch e;

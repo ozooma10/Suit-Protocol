@@ -246,7 +246,7 @@ namespace SuitProtocol
     {
         if (!force && m_tetherLayoutReady && !m_tetherSuitDirty && !m_waitingForSuitMeasure &&
             m_equippedHelmetForm && *m_equippedHelmetForm == m_tetherHelmetForm &&
-            m_equippedModelFit.has_value()) {
+            m_equippedModelFitForm != 0) {
             return;
         }
         SP_PROFILE_SCOPE("Tether.RefreshLayout");
@@ -556,7 +556,7 @@ namespace SuitProtocol
         const auto* actor = GetActor();
         if (!helmet || !actor) return false;
         if (m_proxy && m_proxyHelmetForm == helmet->formID && m_proxyHelmetInstance.get() == m_equippedHelmetInstance.get() &&
-            (m_wornHelmet ? m_proxyWornPath == m_wornHelmet->path : m_proxyWornPath.empty())) return true;
+            (m_helmetModel.worn ? m_proxyWornPath == m_helmetModel.worn->path : m_proxyWornPath.empty())) return true;
         if (m_proxyFailures >= kMaxProxyFailures && m_proxyFailedForm == helmet->formID &&
             m_proxyFailedInstance.get() == m_equippedHelmetInstance.get()) return false;
         DestroyProxy();
@@ -579,7 +579,7 @@ namespace SuitProtocol
             // Clone3D can synchronously touch model data, making it the prime
             // hitch suspect on the seal/unseal edge.
             FrameProfiler::Scope scope{ PerfZone::ProxyClone };
-            if (m_wornHelmet) {
+            if (m_helmetModel.worn) {
                 clone = TakeWornShell();
                 cloned = clone != nullptr;
             } else cloned = Util::CreateEquippedHelmetVisual(helmet, clone);
@@ -591,14 +591,14 @@ namespace SuitProtocol
         }
         clone->name = "SuitProtocol_HelmetProxy";
         (void)ResolveEquippedModelFit();
-        if (!m_equippedModelFitDisabled) {
+        if (!m_helmetModel.disabled) {
             ApplyHelmetAppearance(clone, *helmet, m_equippedHelmetInstance.get(), *actor,
-                m_wornHelmet ? m_wornHelmet->addonID : 0);
+                m_helmetModel.worn ? m_helmetModel.worn->addonID : 0);
         }
         // Failures are forgotten only once AttachProxy places the clone.
         m_proxy = std::move(clone);
         m_proxyHelmetForm = helmet->formID;
-        if (m_wornHelmet) m_proxyWornPath = m_wornHelmet->path;
+        if (m_helmetModel.worn) m_proxyWornPath = m_helmetModel.worn->path;
         else m_proxyWornPath.clear();
         m_proxyHelmetInstance = m_equippedHelmetInstance;
         // Clone3D(nullptr, ...) is independent of the actor's current 3D. Keep
@@ -1190,7 +1190,7 @@ namespace SuitProtocol
         else if (m_stowHandoffPhase != StowHandoffPhase::Inactive) TickStowHandoff(nowSeconds, loading);
         else if (m_proxyLocation != ProxyLocation::Stow) AttachStowedProxy(loading);
         else if (!loading && !m_sceneOwnership.Active()) {
-            if (m_waitingForModelFit && m_completedFits != Grip::CompletedFits()) (void)ResolveEquippedModelFit();
+            if (m_helmetModel.pending && m_completedFits != Grip::CompletedFits()) (void)ResolveEquippedModelFit();
             if (std::exchange(m_stowFitChanged, false) ||
                 (m_tetherSuitDirty && !UseBeltTetherFor(m_proxyHelmetForm))) {
                 // Tucked placements don't run RefreshTetherLayout on suit changes.
@@ -1621,7 +1621,7 @@ namespace SuitProtocol
         LogAttachment("stow node", profile.stow);
         const auto* fit = ResolveEquippedModelFit();
         const std::string_view alignmentLabel = fit ? fit->id
-            : m_wornHelmet ? std::string_view{ "worn shell" }
+            : m_helmetModel.worn ? std::string_view{ "worn shell" }
             : m_equippedSkinnedGround ? std::string_view{ "none (skinned ground model)" }
             : std::string_view{ "none (profile placement)" };
         REX::INFO("[Proxy] model alignment: {}; ground='{}'; explicit hip placement={}",

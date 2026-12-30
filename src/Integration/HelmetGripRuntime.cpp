@@ -684,9 +684,12 @@ namespace SuitProtocol::Grip
     } // namespace
     void EnableWornHelmets() { g_wornHelmetsEnabled = true; }
 
-    std::optional<WornHelmet> SelectWornHelmet(const RE::TESObjectARMO& armor, bool female)
+    std::optional<WornHelmet> SelectWornHelmet(const RE::TESObjectARMO& armor, bool female,
+        std::span<const std::string> wornPaths)
     {
         if (!g_wornHelmetsEnabled) return {};
+        const auto* ground = armor.worldModels[0].model.c_str();
+        if (ground && *ground && !UsesBorrowedHelmetModel(g_defaults, ground, wornPaths)) return {};
         std::optional<WornHelmet> result;
         for (const auto& entry : armor.modelArray) {
             const auto* model = ResolveHelmetWornModel(entry.armorAddon, female);

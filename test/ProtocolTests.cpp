@@ -3582,11 +3582,6 @@ namespace
 
     TEST(TestHelmetModelFitsRequireBothPaths)
     {
-        constexpr auto ground = "Clothes\\Spacesuit_GroundCrew\\SpaceSuit_GroundCrew_01_Helmet_GO.nif";
-        CHECK(IsPlaceholderHelmetPair(ground, "Data/Meshes/Clothes/Tachy/Helmet_F.nif"));
-        CHECK(IsPlaceholderHelmetPair(ground, "clothes/tachy/helmet_2_f.nif"));
-        CHECK(!IsPlaceholderHelmetPair(ground, "clothes/spacesuit_groundcrew/spacesuit_groundcrew_helmet_m.nif"));
-        CHECK(!IsPlaceholderHelmetPair("custom/helmet_go.nif", "clothes/tachy/helmet_f.nif"));
         const auto fits = HelmetModelFits();
         CHECK(fits.size() == 19);
         for (const auto& fit : fits) {
@@ -8199,6 +8194,34 @@ namespace
         }
     }
 
+    void CheckBorrowedHelmetModels(std::span<const Grip::LibraryMatch> defaults)
+    {
+        constexpr auto ground = "Clothes\\Spacesuit_GroundCrew\\SpaceSuit_GroundCrew_01_Helmet_GO.nif";
+        const std::string lights = "Clothes/Spacesuit_FaceLights/Spacesuit_GenericFaceLights_m.nif";
+        const std::string original = "Data/Meshes/Clothes/Spacesuit_GroundCrew/Spacesuit_Groundcrew_Helmet_M.nif";
+        const std::array<std::string, 1> custom{ "AnotherPack/Visor_F.nif" };
+        const std::array<std::string, 2> skull{ "Clothes\\Tachy\\helmet_f.nif", lights };
+        const std::array<std::string, 2> open{ lights, "Meshes/Clothes/Tachy/helmet_2_f.nif" };
+        CHECK(Grip::UsesBorrowedHelmetModel(defaults, ground, skull));
+        CHECK(Grip::UsesBorrowedHelmetModel(defaults, ground, open));
+        CHECK(!Grip::UsesBorrowedHelmetModel(defaults, ground, std::array{ lights, original }));
+        CHECK(!Grip::UsesBorrowedHelmetModel(defaults, "AnotherPack/Visor_GO.nif", skull));
+        CHECK(!Grip::UsesBorrowedHelmetModel(defaults, "SpaceSuit_GroundCrew_01_Helmet_GO.nif", custom));
+        CHECK(!Grip::UsesBorrowedHelmetModel(defaults, "", custom));
+        CHECK(!Grip::UsesBorrowedHelmetModel(defaults, ground, {}));
+        CHECK(!Grip::UsesBorrowedHelmetModel({}, ground, custom));
+
+        // Exercise every shipped pairing, including shared ground paths, with
+        // the normal mesh, an extra accessory and an unrelated replacement.
+        for (const auto& entry : defaults) {
+            auto withLight = entry.meshes;
+            withLight.insert(withLight.begin(), lights);
+            CHECK(!Grip::UsesBorrowedHelmetModel(defaults, entry.ground, entry.meshes));
+            CHECK(!Grip::UsesBorrowedHelmetModel(defaults, entry.ground, withLight));
+            CHECK(Grip::UsesBorrowedHelmetModel(defaults, entry.ground, custom) == !entry.ground.empty());
+        }
+    }
+
     TEST(TestCompiledGripLibraryBinaryRoundTrip)
     {
         const auto libraryPath = FindProjectRoot() / "authoring/grip-library.json";
@@ -8248,6 +8271,7 @@ namespace
         CHECK(shippedPkg->outputNames == pkgFromJson.outputNames);
         CHECK(shippedPkg->labels == pkgFromJson.labels);
         CHECK(shippedPkg->matches == pkgFromJson.matches);
+        CheckBorrowedHelmetModels(shippedPkg->matches);
 
         for (const std::string& preset : { std::string("constellation-v1"), std::string("h00"), std::string("h05") }) {
             CHECK(fromBin->HasPreset(preset));

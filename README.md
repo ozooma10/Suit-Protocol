@@ -83,7 +83,7 @@ Thumbnails are generated locally as you browse. After half a second, Windows Gra
 - Suits with a built-in helmet (Starborn, Apollo, Heavy Miner Powered Rig, and similar) are ignored.
 - Suit Protocol normally uses the model you see when you drop a helmet. If a skin only changes the worn model, the dropped model can still show its original colors in your hand or on your belt.
 - On Starfield 1.16.244, a standalone helmet with no dropped model can use a copy of its worn model in the animation and on the belt. It needs an identifiable shell bound to the head. If the mod can't isolate one, the helmet skips the animation and belt. Fit and attached neck trim can vary by helmet.
-- Tachy Suit 1.1 assigns the Ground Crew dropped model to both spacesuit helmets. Suit Protocol selects their custom worn shells for the hand and belt. The item you drop in the world stays unchanged.
+- If a mod pairs a vanilla helmet's dropped model with a different worn mesh, Suit Protocol automatically tries to use the worn shell in your hand and on your belt. This works for both Tachy Suit helmets. If the shell can't be isolated, the dropped model remains in use. The actual item you drop stays unchanged.
 - During normal play Suit Protocol leaves spacesuit and helmet Actor Values alone. Followers animate while Starfield or your auto-hide mod shows their spacesuit.
 - Crew assigned only to a ship or outpost keep their normal outfits.
 

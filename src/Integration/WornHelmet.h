@@ -15,7 +15,8 @@ namespace SuitProtocol
     namespace Grip
     {
         void EnableWornHelmets();
-        std::optional<WornHelmet> SelectWornHelmet(const RE::TESObjectARMO& armor, bool female);
+        std::optional<WornHelmet> SelectWornHelmet(const RE::TESObjectARMO& armor, bool female,
+            std::span<const std::string> wornPaths);
     }
 
     RE::NiPointer<RE::NiAVObject> CreateWornHelmet(const WornHelmet& helmet);

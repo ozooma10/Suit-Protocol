@@ -1152,8 +1152,8 @@ namespace SuitProtocol
 
     RE::NiPointer<RE::NiAVObject> StarfieldRuntime::TakeWornShell()
     {
-        if (m_preparedShell) return std::move(m_preparedShell);
-        return m_wornHelmet ? CreateWornHelmet(*m_wornHelmet) : nullptr;
+        if (m_helmetModel.preparedShell) return std::move(m_helmetModel.preparedShell);
+        return m_helmetModel.worn ? CreateWornHelmet(*m_helmetModel.worn) : nullptr;
     }
 
     void StarfieldRuntime::ReleaseWornHand()
@@ -1182,7 +1182,7 @@ namespace SuitProtocol
         if (ambiguous) { REX::WARN("[HelmetAppearance] ambiguous scene props; skipping"); return; }
         if (m_wornHandRoot && prop.get() != m_appearanceSceneProp.get()) ReleaseWornHand();
         const bool needsAppearance = !prop || prop.get() != m_appearanceSceneProp.get();
-        if (prop && needsAppearance && m_wornHelmet) {
+        if (prop && needsAppearance && m_helmetModel.worn) {
             // Keep OSF's attachment, transforms and detach ownership for a
             // borrowed dropped model. Replace only this scene clone's contents.
             const auto shell = TakeWornShell();
@@ -1191,7 +1191,7 @@ namespace SuitProtocol
                 return;
             }
             if (firstPerson) SetFirstPersonHelmetLayer(*shell);
-        } else if (!prop && root && !restoreIdentity && m_wornHelmet && EquippedHelmetCarriable()) {
+        } else if (!prop && root && !restoreIdentity && m_helmetModel.worn && EquippedHelmetCarriable()) {
             // With no dropped model OSF has no prop to move or destroy.
             auto* carrier = root->GetObjectByName(CarrierNodeName(!firstPerson && m_leftHand));
             if (!carrier || !carrier->GetAsNiNode()) return;
@@ -1209,15 +1209,15 @@ namespace SuitProtocol
         if (!prop) return;
         (void)Util::StripCollision(prop.get());
         // A reattach only needs the fit. A fresh prop needs its skin even without a fit.
-        if (needsAppearance && !m_equippedModelFitDisabled) {
+        if (needsAppearance && !m_helmetModel.disabled) {
             if (auto* helmet = ResolveEquippedHelmet()) {
                 ApplyHelmetAppearance(prop, *helmet, m_equippedHelmetInstance.get(), *actor,
-                    m_wornHelmet ? m_wornHelmet->addonID : 0);
+                    m_helmetModel.worn ? m_helmetModel.worn->addonID : 0);
                 m_appearanceSceneProp = prop;
             }
         }
         CancelPickupBlend();
-        if (fit || restoreIdentity || m_wornHelmet) {
+        if (fit || restoreIdentity || m_helmetModel.worn) {
             // Every attach resets OSF's local transform, even for the same object.
             // Every built-in scene attaches at identity. Rebuild from identity
             // on every cue, never from the already-corrected local transform.
@@ -2007,9 +2007,9 @@ namespace SuitProtocol
         const auto* helmet = ResolveStandaloneHelmet();
         if (!helmet) return false;
         (void)ResolveEquippedModelFit();
-        if (m_equippedModelFitDisabled) return false;
+        if (m_helmetModel.disabled) return false;
         const auto it = s_resolvedProfiles.find(helmet->formID);
-        return HasFittedProfile(it != s_resolvedProfiles.end() ? it->second : nullptr, m_equippedModelFitVerified);
+        return HasFittedProfile(it != s_resolvedProfiles.end() ? it->second : nullptr, m_helmetModel.verified);
     }
 
     const HelmetModelFit* StarfieldRuntime::ResolveEquippedModelFit() const
@@ -2022,102 +2022,87 @@ namespace SuitProtocol
         if (!helmet || !npc) return nullptr;
         const bool female = npc->IsFemale();
         const auto revision = Grip::FitRevision(actor);
-        if (m_equippedModelFit && helmet->formID == m_equippedModelFitForm &&
-            female == m_equippedModelFemale && m_fitRevision == revision) {
+        if (helmet->formID == m_equippedModelFitForm && female == m_equippedModelFemale && m_fitRevision == revision) {
             // Keep the current hand placement through an authored scene/handoff.
-            if (!m_waitingForModelFit || m_completedFits == Grip::CompletedFits() || m_sceneOwnership.Active() ||
-                m_stowHandoffPhase != StowHandoffPhase::Inactive) return *m_equippedModelFit;
+            if (!m_helmetModel.pending || m_completedFits == Grip::CompletedFits() || m_sceneOwnership.Active() ||
+                m_stowHandoffPhase != StowHandoffPhase::Inactive) return m_helmetModel.Fit();
         }
-        m_waitingForModelFit = false;
+        // Cache the selection and failed lookups with the fit. An inventory
+        // refresh alone need not reread the NIF.
         m_completedFits = Grip::CompletedFits();
         m_fitRevision = revision;
         m_equippedModelFitForm = helmet->formID;
         m_equippedModelFemale = female;
-        m_equippedModelFit = nullptr;
-        m_equippedModelFitDisabled = false;
-        m_equippedModelFitVerified = false;
-        m_wornHelmet.reset();
-        m_preparedShell.reset();
+        m_helmetModel = {};
         if (!m_equippedProfile || !m_equippedProfile->SupportsProxy()) return nullptr;
-        // Cache the selection and failed lookups with the fit, keyed by armor
-        // and wearer sex. An inventory refresh alone need not reread the NIF.
-        const char* ground = helmet->worldModels[0].model.c_str();
-        const bool missing = !ground || !*ground;
-        if (!missing) {
-            for (const auto& entry : helmet->modelArray) {
-                const auto* model = ResolveHelmetWornModel(entry.armorAddon, female);
-                const char* worn = model ? model->model.c_str() : nullptr;
-                if (!worn || !IsPlaceholderHelmetPair(ground, worn)) continue;
-                const auto overrideFit = s_modelFits.Lookup(ground, worn);
-                if (!overrideFit.disabled && !overrideFit.fit) m_wornHelmet = Grip::SelectWornHelmet(*helmet, female);
-                break;
-            }
-        } else {
-            m_wornHelmet = Grip::SelectWornHelmet(*helmet, female);
-        }
-        if (missing || m_wornHelmet) {
-            // Require a usable private copy before a scene can hide the real helmet.
-            if (m_wornHelmet) m_preparedShell = CreateWornHelmet(*m_wornHelmet);
-            if (!m_preparedShell) m_wornHelmet.reset();
-            m_equippedModelFitDisabled = !m_wornHelmet;
-            REX::DEBUG("[Proxy] helmet {:08X} has {} world model, worn shell '{}'", helmet->formID,
-                missing ? "no" : "placeholder", m_wornHelmet ? m_wornHelmet->path.c_str() : "unavailable");
-            return nullptr;
-        }
-        bool solved{};
-        const auto* fit = ResolveModelFit(actor, helmet, female, m_authoredModelFit, m_equippedModelFitDisabled,
-            m_equippedModelFitVerified, m_waitingForModelFit, solved);
-        if (solved) m_stowFitChanged = m_proxyLocation == ProxyLocation::Stow;
-        m_equippedModelFit = fit;
-        return fit;
+        m_helmetModel = ResolveModelFit(*actor, *helmet, female, ModelUse::kCarry);
+        if (m_helmetModel.solved) m_stowFitChanged = m_proxyLocation == ProxyLocation::Stow;
+        return m_helmetModel.Fit();
     }
 
-    const HelmetModelFit* StarfieldRuntime::ResolveModelFit(RE::Actor* actor, RE::TESObjectARMO* helmet, bool female,
-        HelmetModelFit& storage, bool& disabled, bool& verified, bool& pending, bool& solved)
+    StarfieldRuntime::HelmetModel StarfieldRuntime::ResolveModelFit(
+        RE::Actor& actor, RE::TESObjectARMO& helmet, bool female, ModelUse use)
     {
-        const char* ground = helmet->worldModels[0].model.c_str();
-        if (!ground || !*ground) return nullptr;
-        const HelmetModelFit* fit{};
-        bool ambiguous = false;
+        HelmetModel result;
+        const auto* ground = helmet.worldModels[0].model.c_str();
+        const bool missing = !ground || !*ground;
         std::vector<std::string> wornPaths;
-        // The survey admits only standalone helmets. Match its complete pair
-        // among all addons, including helmets with separate caps/lights.
-        // CommonLib's biped slot fields read zero on the live 1.16.244 forms;
-        // they cannot identify the shell or validate this selection.
-        for (const auto& entry : helmet->modelArray) {
-            const auto* addon = entry.armorAddon;
-            if (!addon) continue;
-            const auto* model = ResolveHelmetWornModel(addon, female);
-            const char* worn = model ? model->model.c_str() : nullptr;
-            if (!worn || !*worn) continue;
-            wornPaths.emplace_back(worn);
-            const auto found = s_modelFits.Lookup(ground, worn);
-            if (found.disabled) {
-                disabled = true;
-                return nullptr;
+        if (!missing) {
+            // Check all selected addons before deciding that a dropped model
+            // is borrowed. Caps and lights can precede the real shell.
+            const HelmetModelFit* fit{};
+            bool ambiguous = false;
+            for (const auto& entry : helmet.modelArray) {
+                const auto* model = ResolveHelmetWornModel(entry.armorAddon, female);
+                const auto* worn = model ? model->model.c_str() : nullptr;
+                if (!worn || !*worn) continue;
+                wornPaths.emplace_back(worn);
+                const auto found = s_modelFits.Lookup(ground, worn);
+                if (found.disabled) {
+                    result.disabled = true;
+                    return result;
+                }
+                if (!found.fit) continue;
+                if (fit) ambiguous = true;
+                fit = found.fit;
             }
-            if (!found.fit) continue;
-            if (fit) ambiguous = true;
-            fit = found.fit;
-        }
-        if (auto alignment = Grip::CarriedFit(actor, helmet)) {
-            storage = alignment->Fit();
-            fit = &storage;
-        } else if (ambiguous) fit = nullptr;
-        verified = (fit != nullptr);
-        if (!fit && !ambiguous && !IsSuitContainerModel(ground)) {
-            if (auto runtimeFit = Grip::RuntimeHelmetFit(ground, wornPaths, pending)) {
-                storage = *runtimeFit;
-                fit = &storage;
-                verified = solved = true;
-            } else if (auto centered = Grip::AutoCenterFit(ground)) {
-                storage = *centered;
-                fit = &storage;
-                REX::DEBUG("[HelmetFit] auto-centered '{}' by ({:+.1f}, {:+.1f}, {:+.1f}) mm",
-                    ground, fit->translation[0] * 1000.0F, fit->translation[1] * 1000.0F, fit->translation[2] * 1000.0F);
+            if (const auto alignment = Grip::CarriedFit(&actor, &helmet)) result.fit = alignment->Fit();
+            else if (ambiguous) return result;
+            else if (fit) result.fit = *fit;
+            if (result.fit || IsSuitContainerModel(ground)) {
+                result.verified = result.fit.has_value();
+                return result;
             }
         }
-        return fit;
+
+        if (use == ModelUse::kCarry) {
+            result.worn = Grip::SelectWornHelmet(helmet, female, wornPaths);
+            // Verify a private copy before a scene can hide the real helmet.
+            if (result.worn) {
+                result.preparedShell = CreateWornHelmet(*result.worn);
+                if (result.preparedShell) {
+                    REX::DEBUG("[Proxy] helmet {:08X} has {} world model, worn shell '{}'", helmet.formID,
+                        missing ? "no" : "borrowed", result.worn->path.c_str());
+                    return result;
+                }
+                result.worn.reset();
+            }
+        }
+        if (missing) {
+            result.disabled = true;
+            return result;
+        }
+
+        // Keep a usable dropped model if the worn shell couldn't be isolated.
+        result.fit = Grip::RuntimeHelmetFit(ground, wornPaths, result.pending);
+        if (result.fit) {
+            result.verified = result.solved = true;
+        } else if (const auto centered = Grip::AutoCenterFit(ground)) {
+            result.fit = centered;
+            REX::DEBUG("[HelmetFit] auto-centered '{}' by ({:+.1f}, {:+.1f}, {:+.1f}) mm",
+                ground, centered->translation[0] * 1000.0F, centered->translation[1] * 1000.0F, centered->translation[2] * 1000.0F);
+        }
+        return result;
     }
 
     RE::TESObjectARMO* StarfieldRuntime::ResolveStandaloneHelmet() const
@@ -2128,7 +2113,7 @@ namespace SuitProtocol
 
     bool StarfieldRuntime::EquippedHelmetCarriable() const
     {
-        if (m_equippedCarriableCache && !m_waitingForModelFit && m_equippedHelmetForm &&
+        if (m_equippedCarriableCache && !m_helmetModel.pending && m_equippedHelmetForm &&
             m_fitRevision == Grip::FitRevision(GetActor())) {
             return *m_equippedCarriableCache;
         }
@@ -2139,18 +2124,18 @@ namespace SuitProtocol
         }
         ResolveEquippedModelFit();
         const char* ground = helmet->worldModels[0].model.c_str();
-        if (!ground || !*ground || m_wornHelmet) {
+        if (!ground || !*ground || m_helmetModel.worn) {
             const auto* actor = GetActor();
-            return actor && actor->GetNPC() && m_wornHelmet.has_value();
+            return actor && actor->GetNPC() && m_helmetModel.worn.has_value();
         }
-        const bool carriable = !m_equippedModelFitDisabled;
-        if (!m_waitingForModelFit) m_equippedCarriableCache = carriable;
+        const bool carriable = !m_helmetModel.disabled;
+        if (!m_helmetModel.pending) m_equippedCarriableCache = carriable;
         return carriable;
     }
 
     void StarfieldRuntime::RefreshStudioAlignment()
     {
-        m_equippedModelFit.reset();
+        m_equippedModelFitForm = 0;
         m_equippedCarriableCache.reset();
         m_tetherSuitDirty = true;
         if (IsLoading() || !ActorLoaded()) return;

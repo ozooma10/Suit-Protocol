@@ -98,10 +98,13 @@ Found on 1.16.244. Full notes are in the OSF RE repo under `tools/ghidra/context
   point at the actor. OSF Animation may log a failed `Clone3D` attempt for the missing world model.
   Suit Protocol attaches its own copy at the appearance cue, releases it at handoff or scene cleanup
   and uses the same model and appearance path for the belt. Fit previews still require a dropped model.
-- `IsPlaceholderHelmetPair` matches the two Tachy spacesuit meshes only when paired with the vanilla
-  Ground Crew dropped model. Explicit catalog fits and exclusions take priority. OSF owns that scene
-  prop throughout playback. Only the children of its private visual are replaced. The belt gets a
-  separate copy, and the plugin leaves the ARMO, shared source geometry and dropped item alone.
+- `UsesBorrowedHelmetModel` compares the dropped mesh and all sex-selected addon paths with the
+  shipped grip library. A known dropped path with no matching worn mesh triggers a worn shell attempt.
+  Normal pairs, including workbench skins and extra accessories, keep their dropped model. Paths alone
+  cannot detect a replacer that overwrites the original files. Catalog fits, exclusions and explicit
+  carried alignments take priority. If a private shell can't be prepared, the dropped model stays in use.
+  OSF still owns the scene prop. Only its visual children are replaced, and the belt gets a separate copy.
+  The ARMO, shared source geometry and dropped item stay unchanged.
 - CommonLibSF reads armor slot fields as zero. Match helmets by model path instead.
 - Refresh only the helmet and headwear bits of a follower's apparel mask. Refreshing the whole outfit made
   suits disappear after a load.
