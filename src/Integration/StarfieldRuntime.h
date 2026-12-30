@@ -442,6 +442,7 @@ namespace SuitProtocol
         inline static HelmetProfileSet s_profiles;
         inline static HelmetFitCatalog s_modelFits;
         inline static std::unordered_map<std::uint32_t, const HelmetProfile*> s_resolvedProfiles;
+        inline static std::unordered_set<std::string> s_verifiedShells; // Worn paths that have built a private copy.
         bool m_stowedHelmetDesired{};
         std::uint16_t m_stowedRetryFrames{};
         std::uint32_t m_stowedRetryHelmetForm{};

@@ -92,8 +92,9 @@ Found on 1.16.244. Full notes are in the OSF RE repo under `tools/ghidra/context
   `RigidHeadPieces` keeps one unambiguous model with at least 100 rigid head vertices in total.
   The shell reader supports embedded and external meshes. It omits shapes with fewer than half their
   vertices rigidly attached to the head. Non-head bones in a shared shape are held in
-  the bind pose so a visor or faceplate on that shape comes along. The fit cache retains the selection
-  by form and sex. A failed preflight keeps the instant toggle.
+  the bind pose so a visor or faceplate on that shape comes along. Parsed shapes are cached by worn mesh
+  path, and a path that has built one private copy skips the preflight. A failed preflight keeps the
+  instant toggle.
 - `CreateWornHelmet` binds a detached clone to private anchors in Constellation prop space. No bones
   point at the actor. OSF Animation may log a failed `Clone3D` attempt for the missing world model.
   Suit Protocol attaches its own copy at the appearance cue, releases it at handoff or scene cleanup

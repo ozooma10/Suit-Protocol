@@ -2078,9 +2078,12 @@ namespace SuitProtocol
         if (use == ModelUse::kCarry) {
             result.worn = Grip::SelectWornHelmet(helmet, female, wornPaths);
             // Verify a private copy before a scene can hide the real helmet.
+            // Later resolves, including each loading frame, build it on use.
             if (result.worn) {
-                result.preparedShell = CreateWornHelmet(*result.worn);
-                if (result.preparedShell) {
+                const bool verified = s_verifiedShells.contains(result.worn->path);
+                if (!verified) result.preparedShell = CreateWornHelmet(*result.worn);
+                if (verified || result.preparedShell) {
+                    s_verifiedShells.insert(result.worn->path);
                     REX::DEBUG("[Proxy] helmet {:08X} has {} world model, worn shell '{}'", helmet.formID,
                         missing ? "no" : "borrowed", result.worn->path.c_str());
                     return result;

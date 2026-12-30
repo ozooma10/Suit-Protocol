@@ -68,6 +68,7 @@ namespace SuitProtocol::Grip
         std::unordered_map<std::string, std::optional<HelmetProfile>> g_profileCache;
         std::unordered_map<std::string, SuitHipProfile> g_suitHipCache;
         std::unordered_map<std::string, std::optional<HelmetModelFit>> g_runtimeFitCache;
+        std::unordered_map<std::string, std::vector<HeadPiece>> g_headPieceCache; // Empty when no shell can be isolated.
         // SFSE plugins are process-lifetime. Keep the future alive through DLL
         // shutdown so the Windows loader lock is never held while joining it.
         DeferredHelmetFit& FitWorker()
@@ -279,6 +280,15 @@ namespace SuitProtocol::Grip
             if (g_profileCache.size() >= 256) g_profileCache.clear();
             const auto [it, _] = g_profileCache.emplace(key, std::move(result));
             return it->second ? &*it->second : nullptr;
+        }
+        const std::vector<HeadPiece>& CachedHeadPieces(const std::string& worn)
+        {
+            if (const auto it = g_headPieceCache.find(worn); it != g_headPieceCache.end()) return it->second;
+            SP_PROFILE_SCOPE("Fit.WornShellLoad");
+            auto pieces = RigidHeadPieces(ParseWornNifGeometry(ReadResourceBytes("meshes/" + worn), true),
+                [](const std::string& path) { return ReadResourceBytes(path); });
+            if (g_headPieceCache.size() >= 256) g_headPieceCache.clear();
+            return g_headPieceCache.emplace(worn, std::move(pieces)).first->second;
         }
         std::optional<Adjustment> EstimateFromGroundModel(const std::string& ground, const HelmetModelFit* fit)
         {
@@ -698,12 +708,11 @@ namespace SuitProtocol::Grip
             auto path = NormalizeModelPath(raw);
             if (!IsValidMeshPath(path) || IsSuitContainerModel(path) ||
                 path.contains("_1st") || path.contains("1stperson") || (result && path == result->path)) continue;
-            auto pieces = RigidHeadPieces(ParseWornNifGeometry(ReadResourceBytes("meshes/" + path), true),
-                [](const std::string& resource) { return ReadResourceBytes(resource); });
+            const auto& pieces = CachedHeadPieces(path);
             if (pieces.empty()) continue;
             // Don't guess between multiple independent head accessories.
             if (result) return {};
-            result.emplace(WornHelmet{ std::move(path), std::move(pieces), entry.armorAddon->formID });
+            result.emplace(WornHelmet{ std::move(path), pieces, entry.armorAddon->formID });
         }
         if (result) std::ranges::replace(result->path, '/', '\\');
         return result;
