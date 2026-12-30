@@ -173,7 +173,7 @@ namespace SuitProtocol
             std::string notice;
             HipFit displayed{};
             std::array<std::string, 3> values;
-            std::string angle;
+            std::string angle, tilt;
             bool confirming{};
 
             std::shared_ptr<Thumbnail::Page> capture;
@@ -183,23 +183,19 @@ namespace SuitProtocol
             int updated{}, cacheable{};
             std::string cacheStatus;
 
-            std::string_view AxisValue(unsigned axis)
+            // Reformat only when the value behind a row changes.
+            static std::string_view Value(std::string& text, int& shown, int value, std::string_view unit)
             {
-                if (values[axis].empty() || displayed.mm[axis] != draft.mm[axis]) {
-                    values[axis] = draft.mm[axis] ? std::format("{:+} mm", draft.mm[axis]) : "0 mm";
-                    displayed.mm[axis] = draft.mm[axis];
+                if (text.empty() || shown != value) {
+                    text = value ? std::format("{:+} {}", value, unit) : std::format("0 {}", unit);
+                    shown = value;
                 }
-                return values[axis];
+                return text;
             }
 
-            std::string_view AngleValue()
-            {
-                if (angle.empty() || displayed.clipAngleDeg != draft.clipAngleDeg) {
-                    angle = draft.clipAngleDeg ? std::format("{:+} deg", draft.clipAngleDeg) : "0 deg";
-                    displayed.clipAngleDeg = draft.clipAngleDeg;
-                }
-                return angle;
-            }
+            std::string_view AxisValue(unsigned axis) { return Value(values[axis], displayed.mm[axis], draft.mm[axis], "mm"); }
+            std::string_view AngleValue() { return Value(angle, displayed.clipAngleDeg, draft.clipAngleDeg, "deg"); }
+            std::string_view TiltValue() { return Value(tilt, displayed.helmetTiltDeg, draft.helmetTiltDeg, "deg"); }
 
             void ShowProgress()
             {
@@ -433,6 +429,7 @@ namespace SuitProtocol
             if (clipped) {
                 add(next++, "Clip side", true, ClipLeft, ClipRight, state.draft.leftClip ? "Left" : "Right");
                 add(next++, "Clip angle", true, AngleLess, AngleMore, state.AngleValue());
+                add(next++, "Helmet tilt", true, TiltLess, TiltMore, state.TiltValue());
             }
             if (!pair) add(next++, "Save as suit default", canSave, SaveSuit);
             add(next++, "Save for this suit and helmet", canSave, SavePair);
@@ -719,8 +716,8 @@ namespace SuitProtocol
             m_lastPlacement = placement;
             const auto& mm = placement.mm;
             const auto& p = helmet.translation;
-            REX::DEBUG("[HipPreview] mm=({},{},{}) clipped={} left={} angle={} helmetInHips=({:.4f},{:.4f},{:.4f})",
-                mm[0], mm[1], mm[2], bool(m_clip), placement.leftClip, placement.clipAngleDeg, p[0], p[1], p[2]);
+            REX::DEBUG("[HipPreview] mm=({},{},{}) clipped={} left={} angle={} tilt={} helmetInHips=({:.4f},{:.4f},{:.4f})",
+                mm[0], mm[1], mm[2], bool(m_clip), placement.leftClip, placement.clipAngleDeg, placement.helmetTiltDeg, p[0], p[1], p[2]);
         }
         return true;
     }

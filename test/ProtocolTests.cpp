@@ -4794,7 +4794,7 @@ namespace
         // reflected mesh, and the collar stays locked even when twisted.
         for (const int angle : { -180, -47, 0, 90, 180 }) {
             auto left = layout;
-            ApplyBeltFit(left, { { 22, -17, 8 }, true, angle });
+            ApplyBeltFit(left, { { 22, -17, 8 }, true, angle, angle / 2 });
             const auto pivot = ComposePlacement(left.anchorInHips, BuildTetherPivotPlacement(
                 left.pivotOriginInAnchor, activePose.strapOutRad, activePose.strapTanRad));
             const auto shell = EvaluateTetheredHelmetInHips(left, activePose, nullptr);
@@ -4992,7 +4992,7 @@ namespace
         const auto file = FindProjectRoot() / "build" / "test-hip-fits.json";
         HipFits fits;
         const HipFitKey a{ "starfield.esm|1", "starfield.esm|2" }, b{ a.suit, "mod.esm|3" };
-        const HipFit base{ { 7, -4, 1 } }, other{ { -500, 51, 500 }, true, -180 };
+        const HipFit base{ { 7, -4, 1 } }, other{ { -500, 51, 500 }, true, -180, 45 };
         CHECK(fits.Resolve(a).scope == FitScope::Automatic);
         fits.Set(a, FitScope::Suit, base);
         CHECK(fits.Resolve(b).fit == base);
@@ -5003,6 +5003,7 @@ namespace
         const auto json = nlohmann::json::parse(std::ifstream(file));
         CHECK(json.at("suits").at(a.suit).at("") == other.mm);
         CHECK(json.at("clips").at(a.suit).at("").at("side") == "left");
+        CHECK(json.at("clips").at(a.suit).at("").at("tilt") == other.helmetTiltDeg);
         CHECK(!json.at("clips").at(a.suit).contains(b.helmet));
         fits = HipFits::Read(file);
         CHECK(fits.Resolve(a).fit == other);
@@ -5021,7 +5022,9 @@ namespace
         CHECK(!nlohmann::json::parse(std::ifstream(file)).contains("clips"));
         for (const auto* invalid : { R"({"side":"left","angle":181})", R"({"side":"right","angle":-181})",
                  R"({"side":"right","angle":1.5})", R"({"side":"center","angle":0})",
-                 R"({"side":"left","angle":4294967296})", R"({"side":"left"})" }) {
+                 R"({"side":"left","angle":4294967296})", R"({"side":"left"})",
+                 R"({"side":"left","angle":0,"tilt":91})", R"({"side":"left","angle":0,"tilt":-91})",
+                 R"({"side":"left","angle":0,"tilt":"5"})" }) {
             auto bad = json;
             bad["clips"][a.suit][""] = nlohmann::json::parse(invalid);
             std::ofstream(file) << bad;
@@ -5029,6 +5032,16 @@ namespace
             try { (void)HipFits::Read(file); } catch (const std::exception&) { rejected = true; }
             CHECK(rejected);
         }
+        // Fits saved before helmet tilt existed still load, and tilt alone is worth saving.
+        auto older = json;
+        older["clips"][a.suit][""].erase("tilt");
+        std::ofstream(file) << older;
+        fits = HipFits::Read(file);
+        CHECK((fits.Resolve(a).fit == HipFit{ other.mm, other.leftClip, other.clipAngleDeg }));
+        const HipFit tilted{ .helmetTiltDeg = -90 };
+        fits.Set(a, FitScope::Suit, tilted);
+        fits.Write(file);
+        CHECK(HipFits::Read(file).Resolve(a).fit == tilted);
         for (const auto* invalid : { "501", "-501", "1.5", "4294967296" }) {
             std::ofstream(file) << R"({"version":1,"suits":{"bad":{"":[1,2,)" << invalid << "]}}}";
             bool rejected{};
@@ -5408,10 +5421,21 @@ namespace
         CHECK(edit.draft.clipAngleDeg == 180);
         edit.TurnClip(-999);
         CHECK(edit.draft.clipAngleDeg == -180);
+        Adjust(edit, TiltMore, false);
+        CHECK(edit.draft.helmetTiltDeg == 0);
+        Adjust(edit, TiltMore, true);
+        CHECK(edit.draft.helmetTiltDeg == 1);
+        Adjust(edit, TiltLess, true);
+        Adjust(edit, TiltLess, true);
+        CHECK(edit.draft.helmetTiltDeg == -1);
+        edit.TiltHelmet(-999);
+        CHECK(edit.draft.helmetTiltDeg == -90);
+        edit.TiltHelmet(999);
+        CHECK(edit.draft.helmetTiltDeg == 90);
         Adjust(edit, ClipLeft, true);
         edit.Begin({ edit.draft, FitScope::Pair });
         Adjust(edit, Forward, false);
-        CHECK((edit.draft == HipFit{ { 8, 6, 5 }, true, -180 }));
+        CHECK((edit.draft == HipFit{ { 8, 6, 5 }, true, -180, 90 }));
         edit.Begin(edit.baseline);
         CHECK(!edit.Dirty() && edit.draft.mm[0] == 7);
     }
@@ -5447,6 +5471,29 @@ namespace
                 // Clip outward and helmet forward should both face the mirrored direction.
                 CHECK(left.clipInHips.rotation[3*i] == sign * opposite.clipInHips.rotation[3*i]);
                 CHECK(std::abs(left.helmetInHips.rotation[3*i+1] - sign * opposite.helmetInHips.rotation[3*i+1]) < 1e-6F);
+            }
+        }
+        // Tilt lifts the crown away from the suit however the clip is turned, moves only the
+        // helmet, and mirrors with the clip side.
+        const auto& belt = base.anchorInHips.rotation;
+        const auto crownOut = [&](const HipPreviewPose& pose, float side) {
+            const auto& h = pose.helmetInHips.rotation;
+            return h[2] * belt[0] + h[5] * belt[3] + side * h[8] * belt[6];
+        };
+        for (const int angle : { 0, -23, 90, 180 }) {
+            const auto level = EvaluateHipPreview(base, {}, { mm, false, angle }, nullptr);
+            const auto up = EvaluateHipPreview(base, {}, { mm, false, angle, 25 }, nullptr);
+            const auto left = EvaluateHipPreview(base, {}, { mm, true, angle, 25 }, nullptr);
+            CHECK(up.clipInHips.translation == level.clipInHips.translation);
+            CHECK(up.clipInHips.rotation == level.clipInHips.rotation);
+            CHECK(up.pivotInClip.rotation == level.pivotInClip.rotation);
+            CHECK(crownOut(up, 1.F) > crownOut(level, 1.F) + .05F);
+            // Actor up is -X in hips space. Turned sideways or inward, the crown swings out more than up.
+            if (std::abs(angle) < 90) CHECK(up.helmetInHips.rotation[2] < level.helmetInHips.rotation[2] - .05F);
+            CHECK(std::abs(crownOut(up, 1.F) - crownOut(left, -1.F)) < 1e-5F);
+            for (int i = 0; i < 3; ++i) {
+                const float sign = i == 2 ? -1.F : 1.F;
+                CHECK(std::abs(left.helmetInHips.translation[i] - sign * up.helmetInHips.translation[i]) < 1e-6F);
             }
         }
         auto mirrored = base;
@@ -6501,7 +6548,7 @@ namespace
         // layout calculation for the same posed skeleton, including model correction.
         const auto* previewFit = &HelmetModelFits().front();
         const auto original = layout.anchorInHips.translation;
-        for (const auto placement : { HipFit{ { 50, -30, 10 }, false, -27 }, HipFit{ { -20, 20, -50 }, true, 42 }, HipFit{} }) {
+        for (const auto placement : { HipFit{ { 50, -30, 10 }, false, -27, 35 }, HipFit{ { -20, 20, -50 }, true, 42, -18 }, HipFit{} }) {
             const auto preview = EvaluateHipPreview(layout, posedBones, placement, previewFit);
             auto gameplay = layout;
             ApplyBeltFit(gameplay, placement);

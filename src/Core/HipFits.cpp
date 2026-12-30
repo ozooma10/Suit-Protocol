@@ -7,6 +7,21 @@
 
 namespace SuitProtocol
 {
+    namespace
+    {
+        int Step(int value, int by, int limit)
+        {
+            return static_cast<int>(std::clamp<std::int64_t>(std::int64_t{ value } + by, -limit, limit));
+        }
+
+        int ReadDegrees(const nlohmann::json& value, int limit)
+        {
+            if (!value.is_number_integer() || std::abs(value.get<double>()) > limit)
+                throw std::runtime_error("Invalid clip angle or helmet tilt");
+            return value.get<int>();
+        }
+    }
+
     HipFitSelection HipFits::Resolve(const HipFitKey& key) const
     {
         if (key.suit.empty()) return {};
@@ -23,6 +38,7 @@ namespace SuitProtocol
     {
         if (key.suit.empty() || scope == FitScope::Automatic || (scope == FitScope::Pair && !key.Valid()) ||
             fit.clipAngleDeg < -kClipAngleLimitDeg || fit.clipAngleDeg > kClipAngleLimitDeg ||
+            fit.helmetTiltDeg < -kHelmetTiltLimitDeg || fit.helmetTiltDeg > kHelmetTiltLimitDeg ||
             std::ranges::any_of(fit.mm, [](int v) { return v < -kHipFitLimitMm || v > kHipFitLimitMm; }))
             throw std::invalid_argument("Invalid hip fit");
         m_suits[key.suit][scope == FitScope::Pair ? key.helmet : ""] = fit;
@@ -62,12 +78,12 @@ namespace SuitProtocol
                 for (const auto& [helmet, value] : entries.items()) {
                     auto& fit = result.m_suits.at(suit).at(helmet);
                     const auto& side = value.at("side");
-                    const auto& angle = value.at("angle");
-                    if ((side != "left" && side != "right") || !angle.is_number_integer() ||
-                        std::abs(angle.get<double>()) > kClipAngleLimitDeg)
-                        throw std::runtime_error("Invalid clip side or angle");
+                    if (side != "left" && side != "right") throw std::runtime_error("Invalid clip side");
                     fit.leftClip = side == "left";
-                    fit.clipAngleDeg = angle.get<int>();
+                    fit.clipAngleDeg = ReadDegrees(value.at("angle"), kClipAngleLimitDeg);
+                    // Fits saved before tilt was added have no entry for it.
+                    if (const auto tilt = value.find("tilt"); tilt != value.end())
+                        fit.helmetTiltDeg = ReadDegrees(*tilt, kHelmetTiltLimitDeg);
                 }
             }
         }
@@ -95,8 +111,9 @@ namespace SuitProtocol
         for (const auto& [suit, entries] : m_suits) {
             for (const auto& [helmet, fit] : entries) {
                 doc["suits"][suit][helmet] = fit.mm;
-                if (fit.leftClip || fit.clipAngleDeg)
-                    doc["clips"][suit][helmet] = { { "side", fit.leftClip ? "left" : "right" }, { "angle", fit.clipAngleDeg } };
+                if (fit.leftClip || fit.clipAngleDeg || fit.helmetTiltDeg)
+                    doc["clips"][suit][helmet] = { { "side", fit.leftClip ? "left" : "right" },
+                        { "angle", fit.clipAngleDeg }, { "tilt", fit.helmetTiltDeg } };
             }
         }
         out << doc.dump(2);
@@ -170,9 +187,7 @@ namespace SuitProtocol
 
     void NudgeHipFit(HipOffsets& fit, unsigned axis, int mm)
     {
-        if (axis >= fit.size()) return;
-        const auto next = std::int64_t{ fit[axis] } + mm;
-        fit[axis] = static_cast<int>(std::clamp<std::int64_t>(next, -kHipFitLimitMm, kHipFitLimitMm));
+        if (axis < fit.size()) fit[axis] = Step(fit[axis], mm, kHipFitLimitMm);
     }
 
     void HipFitDraft::Begin(HipFitSelection selection)
@@ -190,8 +205,12 @@ namespace SuitProtocol
 
     void HipFitDraft::TurnClip(int degrees)
     {
-        const auto angle = std::int64_t{ draft.clipAngleDeg } + degrees;
-        draft.clipAngleDeg = static_cast<int>(std::clamp<std::int64_t>(angle, -kClipAngleLimitDeg, kClipAngleLimitDeg));
+        draft.clipAngleDeg = Step(draft.clipAngleDeg, degrees, kClipAngleLimitDeg);
+    }
+
+    void HipFitDraft::TiltHelmet(int degrees)
+    {
+        draft.helmetTiltDeg = Step(draft.helmetTiltDeg, degrees, kHelmetTiltLimitDeg);
     }
 
     void HipFitDraft::Drag(float rightMm, float upMm, float projectedTangent)

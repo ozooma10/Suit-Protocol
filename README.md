@@ -50,7 +50,9 @@ On Steam 1.16.244, equip a spacesuit and set **Stowed helmet** to **Belt clip** 
 - On a controller, move the ring with the right stick. Use LB/RB to rotate, X to zoom out and Y to zoom in.
 - Use Up/Down on the keyboard or D-pad to select a row. Left/Right adjusts position by 1 mm, up to 500 mm in either direction. Increase **Suit clearance** to move the helmet away from the suit.
 - In **Belt clip** mode, choose **Left** or **Right** under **Clip side** to mirror the hook, helmet and position adjustments together. If you previously moved the helmet across your body by hand, undo that offset first.
-- **Clip angle** turns the hook and helmet together around the belt attachment in 1° steps from −180° to +180°. Existing fits start at **Right** and **0°**. **Tucked** uses only the position adjustments.
+- **Clip angle** turns the hook and helmet together around the belt attachment in 1° steps from −180° to +180°. Existing fits start at **Right** and **0°**.
+- **Helmet tilt** tips the helmet up and away from the suit, or down and in, in 1° steps from −90° to +90°. The hook stays where it is. Raise it if the helmet clips into the suit below the belt.
+- **Tucked** uses only the position adjustments.
 
 In third person, you and your companions use the hand on the clip side to pick up, carry and stow the helmet. Changing sides also mirrors the motion of putting the helmet on and taking it off. First-person animations stay the same. Large position or angle adjustments can put the hook beyond the hand's reach.
 
@@ -93,7 +95,7 @@ For hip placement, copy just the entries you want to share from `HipFits_Custom.
 
 Keys use the lowercase plugin name and six-digit uppercase local FormID. The empty helmet key sets the suit default. Each array gives horizontal position (along the waist), height and suit clearance in whole millimetres from −500 to +500.
 
-When sharing a fit, copy its matching `clips` entry if present. Each entry sets `side` to `"left"` or `"right"` and `angle` to a whole number of degrees from −180 to +180. A helmet-specific fit replaces the full suit default, including side and angle. Without a matching `clips` entry, the fit uses the right side at 0°.
+When sharing a fit, copy its matching `clips` entry if present. Each entry sets `side` to `"left"` or `"right"` and `angle` to a whole number of degrees from −180 to +180. `tilt` is optional and takes −90 to +90, where positive tips the helmet away from the suit. A helmet-specific fit replaces the full suit default, including side, angle and tilt. Without a matching `clips` entry, the fit uses the right side with no angle or tilt.
 
 ```json
 {
@@ -106,7 +108,7 @@ When sharing a fit, copy its matching `clips` entry if present. Each entry sets 
   },
   "clips": {
     "starfield.esm|1E2B18": {
-      "starfield.esm|052792": { "side": "left", "angle": -15 }
+      "starfield.esm|052792": { "side": "left", "angle": -15, "tilt": 20 }
     }
   }
 }

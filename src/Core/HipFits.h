@@ -13,11 +13,13 @@ namespace SuitProtocol
     using HipOffsets = std::array<int, 3>;
     inline constexpr int kHipFitLimitMm = 500;
     inline constexpr int kClipAngleLimitDeg = 180;
+    inline constexpr int kHelmetTiltLimitDeg = 90;
     struct HipFit
     {
         HipOffsets mm{};
         bool leftClip{};
         int clipAngleDeg{};
+        int helmetTiltDeg{}; // positive tips the helmet up and away from the suit
 
         bool operator==(const HipFit&) const = default;
     };
@@ -82,6 +84,7 @@ namespace SuitProtocol
         void Begin(HipFitSelection selection);
         void SetClipSide(bool left);
         void TurnClip(int degrees);
+        void TiltHelmet(int degrees);
         void Drag(float rightMm, float upMm, float projectedTangent);
     };
 }

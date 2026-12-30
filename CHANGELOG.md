@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Helmet Fit Editor
+
+- Added **Helmet tilt** for belt-clipped helmets. It tips the helmet up and away from the suit, which helps on suits with a narrow waist where the helmet clips into the hips.
+
 ## 1.3.4 - 2026-12-30
 
 ### Mod compatibility

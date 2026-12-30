@@ -20,8 +20,8 @@ namespace SuitProtocol::HipPreviewPanel
     }
 
     enum Command { Backward = 3, Forward, Down, Up, Inward, Outward,
-        SaveSuit, SavePair, Discard, Remove, ClipLeft, ClipRight, AngleLess, AngleMore };
-    static_assert(int(AngleMore) < int(HelmetPicker::Open));
+        SaveSuit, SavePair, Discard, Remove, ClipLeft, ClipRight, AngleLess, AngleMore, TiltLess, TiltMore };
+    static_assert(int(TiltMore) < int(HelmetPicker::Open));
 
     inline void Adjust(HipFitDraft& edit, int command, bool clipped)
     {
@@ -31,6 +31,7 @@ namespace SuitProtocol::HipPreviewPanel
         } else if (clipped) {
             if (command == ClipLeft || command == ClipRight) edit.SetClipSide(command == ClipLeft);
             if (command == AngleLess || command == AngleMore) edit.TurnClip(command == AngleLess ? -1 : 1);
+            if (command == TiltLess || command == TiltMore) edit.TiltHelmet(command == TiltLess ? -1 : 1);
         }
     }
 

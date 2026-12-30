@@ -1101,10 +1101,25 @@ namespace SuitProtocol
     void ApplyBeltFit(BeltTetherLayout& layout, const HipFit& placement) noexcept
     {
         auto& anchor = layout.anchorInHips;
+        const auto seat = anchor.rotation;
         // Actor up is -X in C_Hips. Yaw the hardware about its seat, leaving
         // the drag and clearance axes fixed to the belt on either side.
         if (placement.clipAngleDeg)
             anchor.rotation = Mul3(RotX(-placement.clipAngleDeg * kDegToRad), anchor.rotation);
+
+        if (placement.helmetTiltDeg) {
+            // Tip the shell about its hook, leaving the strap at rest. The axis follows the belt
+            // rather than the turned clip, so a positive tilt always lifts away from the suit.
+            const auto rest = Mul3(anchor.rotation, RotY(-layout.loadedRestOutRad));
+            const auto tiltInHips = Mul3(Mul3(seat, RotY(-placement.helmetTiltDeg * kDegToRad)), Transpose3(seat));
+            const auto tilt = Mul3(Transpose3(rest), Mul3(tiltInHips, rest));
+            auto& helmet = layout.helmetInPivot;
+            const auto& hook = layout.cradleInPivot;
+            helmet.rotation = Mul3(tilt, helmet.rotation);
+            const auto arm = MulVec3(tilt, { helmet.translation[0] - hook[0],
+                helmet.translation[1] - hook[1], helmet.translation[2] - hook[2] });
+            for (std::size_t i = 0; i < 3; ++i) helmet.translation[i] = hook[i] + arm[i];
+        }
 
         layout.leftClip = placement.leftClip;
         if (layout.leftClip) {

@@ -10,7 +10,7 @@ checkout (or `SUIT_GLB2AF`) and private game extracts in `authoring/local/`, whi
 
 Build `xmake build -y suit-protocol-hip-survey` and run `python authoring/survey_hip_fits.py "<Starfield>/Data"`.
 This checks the shipped `HipFits.json` against automatic placement. Use `--fits path/to/HipFits.json` to try a candidate.
-The survey uses a fixed right-side view and accepts only right-side clips at 0°. Check other placements in the Helmet Fit Editor.
+The survey uses a fixed right-side view and accepts only right-side clips with no angle or tilt. Check other placements in the Helmet Fit Editor.
 
 `build/hip-survey/survey.csv` covers both adult body meshes and standalone helmets in `Starfield.esm`.
 It measures projected area hidden by the suit in mm² for Belt clip, Tucked and the moving tether. Front and back

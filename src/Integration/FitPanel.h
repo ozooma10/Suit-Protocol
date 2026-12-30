@@ -60,8 +60,8 @@ namespace SuitProtocol::Fit
     struct Panel
     {
         char subject[192]{}, detail[192]{}, status[224]{}, help[160]{};
-        // Picker, three offsets, side, angle, two saves, discard, remove.
-        Control controls[10]{};
+        // Picker, three offsets, side, angle, tilt, two saves, discard, remove. FitPanel.as has a row for each.
+        Control controls[11]{};
         Picker picker{};
     };
 

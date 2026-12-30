@@ -268,8 +268,8 @@ int main(int argc, char** argv) try
                 const auto suit = pair.at(0).get<std::string>();
                 for (const auto& form : helmet.forms) {
                     const auto fit = adjustments.Resolve({ suit, form }).fit;
-                    if (fit.leftClip || fit.clipAngleDeg)
-                        throw std::runtime_error("The fixed right-side projection cannot score a rotated or left clip");
+                    if (fit.leftClip || fit.clipAngleDeg || fit.helmetTiltDeg)
+                        throw std::runtime_error("The fixed right-side projection cannot score a left clip, clip angle or helmet tilt");
                     report << suit << ',' << pair.at(1).get<std::string>() << ',' << form;
                     for (int v : fit.mm) report << ',' << v;
                     for (int v : areas) report << ',' << v;
