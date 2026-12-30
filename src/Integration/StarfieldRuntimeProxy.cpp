@@ -896,11 +896,13 @@ namespace SuitProtocol
             if (actor && m_osf && m_sceneOwnership.Owns(m_osf->GetSceneForActor(actor)) &&
                 m_appearanceSceneProp && carrier && target &&
                 m_appearanceSceneProp->parent == carrier) {
-                // The F16 handoff overlaps the hand copy until F17. On the
+                // The F16 handoff overlaps OSF's hand copy until F17. On the
                 // opposite hip, keep the handoff pending until that copy detaches.
+                // BeginStowedHelmetHandoff releases a worn copy right after this.
+                // Attach now so the helmet never misses a frame.
                 if (tethered) {
                     RefreshTetherLayout();
-                    if (m_tetherLayout.leftClip != m_leftHand) return;
+                    if (m_tetherLayout.leftClip != m_leftHand && !m_wornHandRoot) return;
                 }
                 // Convert both native matrices before doing world-to-local
                 // math. Treating engine rows as column-vector rows can mirror

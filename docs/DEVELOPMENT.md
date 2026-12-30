@@ -97,8 +97,9 @@ Found on 1.16.244. Full notes are in the OSF RE repo under `tools/ghidra/context
   instant toggle.
 - `CreateWornHelmet` binds a detached clone to private anchors in Constellation prop space. No bones
   point at the actor. OSF Animation may log a failed `Clone3D` attempt for the missing world model.
-  Suit Protocol attaches its own copy at the appearance cue, releases it at handoff or scene cleanup
-  and uses the same model and appearance path for the belt. Fit previews still require a dropped model.
+  Suit Protocol attaches its own copy at the appearance cue, swaps it for the belt copy at handoff,
+  releases it at scene cleanup and uses the same model and appearance path for the belt. Fit previews
+  still require a dropped model.
 - `UsesBorrowedHelmetModel` compares the dropped mesh and all sex-selected addon paths with the
   shipped grip library. A known dropped path with no matching worn mesh triggers a worn shell attempt.
   Normal pairs, including workbench skins and extra accessories, keep their dropped model. Paths alone
