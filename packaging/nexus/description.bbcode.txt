@@ -11,6 +11,7 @@ When you enter breathable air, you and your followers will unequip your helmet,Â
 [*][b]Carry helmet[/b] - a second hotkey to carry the helmet under your arm.[/*]
 [*][b]Favorites support[/b] - activating a favorited standalone helmet takes it off onto your hip, puts it back on, or swaps to it.[/*]
 [*][b]Modded helmets[/b] - vanilla helmets are fitted by hand. Other standalone helmets are fitted automatically.[/*]
+[*][b]Helmet skins[/b] - workbench skins like the white Corsair from kine's Pirate Skin Pack stay on your helmet during animations and on your belt.[/*]
 [/list]
 
 [b]How to use[/b]
@@ -30,6 +31,8 @@ Settings are under [b]Mod Settings > Suit Protocol[/b] in the pause menu. Both h
 [b]Notes[/b]
 [list]
 [*]Suits with a built-in helmet (Starborn, Apollo, Heavy Miner Powered Rig and similar) are left alone.[/*]
+[*]Suit Protocol normally uses the model you see when you drop a helmet. Skins that only change the worn model may still show the original colors in your hands, on your belt or in the Helmet Fit Menu.[/*]
+[*]If a helmet has no dropped model or borrows one from a different vanilla helmet, Suit Protocol can copy the worn shell for animations and the belt. This requires a shell that can be separated from the outfit. Both Tachy Suit helmets work automatically.[/*]
 [*]If Starfield or an auto-hide mod hides your spacesuit (such as in a settlement), your helmet and your followers' spacesuits stay hidden with it.[/*]
 [*]Helmet mod authors can ship their own fit as a JSON file in [font=Courier New]Data/SFSE/Plugins/SuitProtocol/HelmetGrips/[/font].[/*]
 [/list]
